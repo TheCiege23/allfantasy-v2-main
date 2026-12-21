@@ -1,0 +1,353 @@
+// Run on the isolated worker with node --conditions=react-server --import tsx scripts/salary-cap-room-rehearsal.cjs.
+// CAP_QA_BROWSER=1 also requires @sparticuz/chromium on the test worker and the private web service.
+// Calendar scans must never run alongside unrelated leagues. Dates and the draft pool are synthetic.
+const assert = require('node:assert/strict'),
+  { randomUUID } = require('node:crypto')
+const E = process.env
+const url = new URL(E.DATABASE_URL)
+if (url.hostname === '127.0.0.1') assert.equal(url.pathname, '/salary_cap_qa')
+else {
+  assert.equal(E.RAILWAY_ENVIRONMENT_ID, 'f0c7fa84-c1a7-4e5e-803c-f4daaf15439d')
+  assert.equal(E.RAILWAY_SERVICE_NAME, 'salary-cap-worker')
+  assert.equal(url.hostname, 'postgres.railway.internal')
+  assert.equal(url.pathname, '/railway')
+}
+async function openBrowser() {
+  const chrome = (await import('@sparticuz/chromium')).default
+  return require('playwright').chromium.launch({
+    args: chrome.args,
+    executablePath: await chrome.executablePath(),
+    headless: true,
+  })
+}
+async function checkWeb(browser, leagueId, room, uid, sport) {
+  const host = 'http://salary-cap-web.railway.internal:' + Number(E.CAP_QA_PORT || 3000)
+  const email = uid + '@example.invalid',
+    password = randomUUID()
+  await db.appUser.update({
+    where: { id: uid },
+    data: {
+      emailVerified: new Date(),
+      passwordHash: await require('bcryptjs').hash(password, 8),
+      profile: {
+        create: {
+          ageConfirmedAt: new Date(),
+          emailVerifiedAt: new Date(),
+          profileComplete: true,
+          onboardingCompletedAt: new Date(),
+        },
+      },
+    },
+  })
+  const cookies = new Map()
+  async function request(path, init = {}) {
+    const r = await fetch(host + path, {
+      ...init,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(40000),
+      headers: { cookie: [...cookies].map(([k, v]) => k + '=' + v).join('; '), ...init.headers },
+    })
+    for (const line of r.headers.getSetCookie()) {
+      const part = line.split(';')[0],
+        pos = part.indexOf('=')
+      cookies.set(part.slice(0, pos), part.slice(pos + 1))
+    }
+    return r
+  }
+  const cr = await request('/api/auth/csrf')
+  assert.equal(cr.status, 200, 'CSRF ' + cr.status)
+  const csrf = await cr.json()
+  await request('/api/auth/callback/credentials?json=true', {
+    method: 'POST',
+    body: new URLSearchParams({ csrfToken: csrf.csrfToken, login: email, password, json: 'true' }),
+  })
+  const s = await request('/api/auth/session')
+  assert.equal((await s.json()).user?.id, uid, 'session')
+  const summary = await request('/api/leagues/' + leagueId + '/salary-cap/summary')
+  assert.equal(summary.status, 200, 'summary ' + summary.status)
+  console.log('RESULT authenticated', sport, summary.status)
+  const ctx = await browser.newContext({ serviceWorkers: 'block' })
+  try {
+    const origin = 'https://salary-cap-web.railway.internal'
+    await ctx.addCookies(
+      [...cookies].map(([name, value]) => ({ name, value, url: origin, secure: true, httpOnly: true })),
+    )
+    // The web service has private HTTP only. Keep secure browser cookies on the same hostname.
+    await ctx.route('**/*', async (route) => {
+      const url = new URL(route.request().url())
+      if (url.origin !== origin) return route.abort()
+      try {
+        const headers = await route.request().allHeaders()
+        const response = await route.fetch({
+          url: host + url.pathname + url.search,
+          headers: { ...headers, cookie: [...cookies].map(([k, v]) => k + '=' + v).join('; ') },
+          maxRedirects: 0,
+        })
+        const out = response.headers()
+        if (out.location) out.location = out.location.replace(host, origin)
+        await route.fulfill({ response, headers: out })
+      } catch {
+        await route.abort().catch(() => {})
+      }
+    })
+    const page = await ctx.newPage()
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.name))
+    for (const [kind, path] of [
+      ['home', '/league/' + leagueId],
+      ['room', '/drafts/' + room.id],
+    ]) {
+      const r = await page.goto(origin + path, { waitUntil: 'domcontentloaded', timeout: 45000 })
+      assert.equal(r?.status(), 200, kind + ' HTTP ' + r?.status())
+      await page
+        .getByText(
+          kind === 'home' ? /QA |salary cap/i : /nominate|on the clock|draft board|player pool|auction|round 1/i,
+        )
+        .first()
+        .waitFor({ timeout: 20000 })
+      assert.ok(page.url().includes(kind === 'room' ? room.id : leagueId), 'unexpected redirect ' + kind)
+      console.log('RESULT browser', sport, kind, errors.length)
+    }
+    assert.equal(errors.length, 0, 'browser errors ' + errors.join(','))
+  } finally {
+    await ctx.close()
+  }
+}
+
+const { submitPick } = require('../lib/live-draft-engine/PickSubmissionService')
+const auction = require('../lib/live-draft-engine/auction/AuctionEngine')
+const { prisma: db } = require('../lib/prisma')
+const { ensureDynastyNextSeason } = require('../lib/redraft/offseason/startDynastyNewSeason')
+const { openDynastyRookieDraftsOnCalendar } = require('../lib/redraft/offseason/openRookieDraftsOnCalendar')
+const { startScheduledDynastyDrafts } = require('../lib/draft/startScheduledRedraftDrafts')
+const { resolveDraftPoolCacheContext } = require('../lib/draft-room/ensureDraftPoolReady')
+async function run() {
+  assert.equal(await db.league.count(), 0, 'Dedicated test database must be empty')
+  const browser = E.CAP_QA_BROWSER === '1' ? await openBrowser() : null
+  try {
+    const tenantId = 'allfantasy'
+    for (const sport of ['NFL', 'NBA', 'MLB', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER']) {
+      const uid = randomUUID(),
+        other = randomUUID(),
+        leagueId = randomUUID(),
+        a = randomUUID(),
+        b = randomUUID()
+      const owners = [uid, other, randomUUID(), randomUUID(), randomUUID(), randomUUID()]
+      const ids = [a, b, randomUUID(), randomUUID(), randomUUID(), randomUUID()]
+      const position = { NFL: 'QB', NBA: 'PG', MLB: 'OF', NHL: 'C', NCAAF: 'QB', NCAAB: 'PG', SOCCER: 'FWD' }[
+        sport
+      ]
+      const method = sport === 'NBA' ? 'auction' : sport === 'NFL' ? 'linear' : 'snake'
+      const createdAt = new Date('2025-01-01')
+      await db.appUser.createMany({
+        data: owners.map((id) => ({ id, email: id + '@example.invalid', username: 'qa' + id.slice(0, 12) })),
+      })
+      try {
+        await db.league.create({
+          data: {
+            id: leagueId,
+            tenantId,
+            userId: uid,
+            platform: 'allfantasy',
+            platformLeagueId: leagueId,
+            name: 'QA ' + sport,
+            sport,
+            season: 2031,
+            leagueType: 'salary_cap',
+            isDynasty: true,
+            leagueSize: 6,
+            playoffTeams: 4,
+            settings: {
+              isTestLeague: true,
+              simulatedNflRookieClass:
+                sport === 'NFL'
+                  ? Array.from({ length: 32 }, (_, i) => ({
+                      id: 'test-' + leagueId + '-rookie-' + i,
+                      name: 'Test ' + i,
+                      position,
+                      team: 'FA',
+                      year: 2032,
+                      yearsExp: 0,
+                    }))
+                  : [],
+              capStartYear: 2031,
+              rosterPositions: ['BN', 'BN'],
+              dynasty_rookie_draft_calendar: { autoOpen: true, autoStartDays: 7 },
+            },
+            status: 'complete',
+            lifecycleState: 'offseason',
+          },
+        })
+        await db.salaryCapLeagueConfig.create({
+          data: {
+            leagueId,
+            startupCap: 200,
+            capGrowthPercent: 5,
+            auctionHoldback: 0,
+            weightedLotteryEnabled: true,
+            futureDraftType: method,
+          },
+        })
+        await db.dynastyLeagueConfig.create({
+          data: {
+            leagueId,
+            rookieDraftRounds: 2,
+            rookiePickOrderMethod: 'weighted_lottery',
+            rookieDraftType: method,
+          },
+        })
+        const prior = await db.redraftSeason.create({
+          data: {
+            leagueId,
+            season: 2031,
+            sport,
+            status: 'complete',
+            totalWeeks: 17,
+            playoffStartWeek: 15,
+            createdAt,
+          },
+        })
+        for (const [idx, id] of ids.entries()) {
+          const user = owners[idx],
+            p = 'Manager ' + idx
+          const rr = await db.redraftRoster.create({
+            data: {
+              leagueId,
+              seasonId: prior.id,
+              ownerId: user,
+              ownerName: p,
+              teamName: p,
+              wins: idx + 1,
+              losses: 9 - idx,
+              pointsFor: 800 + idx * 20,
+            },
+          })
+          await db.roster.create({
+            data: { id, leagueId, platformUserId: user, redraftRosterId: rr.id, playerData: { players: [] } },
+          })
+          await db.leagueTeam.create({
+            data: {
+              leagueId,
+              externalId: id,
+              platformUserId: user,
+              claimedByUserId: user,
+              teamName: p,
+              ownerName: p,
+              currentRank: 6 - idx,
+              wins: idx + 1,
+              losses: 9 - idx,
+              pointsFor: 800 + 20 * idx,
+            },
+          })
+        }
+        await db.draftSession.create({
+          data: { leagueId, draftType: 'auction', rounds: 4, teamCount: 6, status: 'completed', createdAt },
+        })
+        const next = await ensureDynastyNextSeason(leagueId, prior.id)
+        const tick = () =>
+          openDynastyRookieDraftsOnCalendar({
+            now: new Date('2032-10-01'),
+            limit: 10,
+            actorUserId: uid,
+            nativePlatforms: ['allfantasy'],
+            resolveWeek: async () => ({ ok: true, phase: 'preseason' }),
+          })
+        const opened = await tick()
+        await tick()
+        assert.ok(opened, 'open failed')
+        const { getDraftOrderModeAndLotteryConfig } = require('../lib/draft-lottery/lotteryConfigStorage')
+        const lottery = (await getDraftOrderModeAndLotteryConfig(leagueId)).lotteryLastResult
+        assert.equal(lottery?.slotOrder?.length, 6, JSON.stringify(opened))
+        const schedule = await db.leagueSettings.findUniqueOrThrow({ where: { leagueId } })
+        const { rosterFp, standardCacheKey } = await resolveDraftPoolCacheContext(leagueId)
+        const entries = Array.from({ length: 32 }, (_, i) => ({
+          playerId: 'test-' + leagueId + '-rookie-' + i,
+          name: 'Test ' + i,
+          position,
+          team: 'FA',
+          isRookie: true,
+          adp: i + 1,
+        }))
+        await db.draftPoolCache.create({
+          data: {
+            leagueId,
+            cacheKey: standardCacheKey,
+            sourceFingerprint: rosterFp,
+            entryCount: 32,
+            sport,
+            poolType: 'pro',
+            expiresAt: new Date(Date.now() + 3600000),
+            payload: { entries, sport, count: 32 },
+          },
+        })
+        const t = await startScheduledDynastyDrafts(schedule.draftDateUtc)
+        const rooms = await db.draftSession.findMany({ where: { leagueId, draftModeLabel: 'rookie' } })
+        console.log('RESULT', sport, rooms.length, rooms[0]?.draftType, rooms[0]?.status, t.started)
+        assert.equal(rooms.length, 1, JSON.stringify(opened))
+        assert.equal(rooms[0].status, 'in_progress')
+        assert.equal(rooms[0].draftType, method)
+        const room = rooms[0]
+        assert.deepEqual(
+          room.slotOrder.map((s) => s.rosterId),
+          lottery.slotOrder.map((s) => s.rosterId),
+        )
+        assert.deepEqual(lottery.lotteryDraws.map((d) => d.rosterId).sort(), ids.slice(0, 2).sort())
+        if (browser) {
+          await db.draftSession.update({ where: { id: room.id }, data: { timerEndAt: new Date(Date.now() + 300000) } })
+          await checkWeb(browser, leagueId, room, uid, sport)
+        }
+        const read = () => db.draftSession.findUniqueOrThrow({ where: { id: room.id }, include: { picks: true } })
+        for (let i = 0; i < room.rounds * room.teamCount; i++) {
+          const current = await read()
+          const slot =
+            method === 'auction'
+              ? current.auctionState.nominationOrderIndex
+              : method === 'snake' && Math.floor(i / 6) % 2
+                ? 5 - (i % 6)
+                : i % 6
+          const rosterId = room.slotOrder[slot].rosterId
+          const player = { playerName: entries[i].name, playerId: entries[i].playerId, position, team: 'FA' }
+          const check = (r) => assert.equal(r.success, true, JSON.stringify(r).slice(0, 220))
+          if (method === 'auction') {
+            check(await auction.nominatePlayer(leagueId, player, rosterId))
+            await db.draftSession.update({ where: { id: room.id }, data: { timerEndAt: new Date(0) } })
+            const sale = await auction.resolveAuctionWin(leagueId)
+            check(sale)
+            assert.ok(sale.sold)
+          } else
+            check(
+              await submitPick({
+                leagueId,
+                ...player,
+                rosterId,
+                source: 'user',
+                madeByUserId: owners[ids.indexOf(rosterId)],
+                expectedOverall: i + 1,
+              }),
+            )
+        }
+        const done = await read()
+        assert.equal(done.status, 'completed')
+        const contracts = await db.playerContract.findMany({ where: { leagueId } })
+        assert.equal(contracts.length, done.picks.length)
+        assert.ok(contracts.every((c) => c.salary > 0 && c.yearsTotal > 0))
+        console.log('RESULT contracts', sport, contracts.length)
+      } catch (e) {
+        process.exitCode = 1
+        console.log('RESULT ERROR', sport, String(e.message).split('\n')[0].slice(0, 160), e.cause?.code)
+      } finally {
+        await db.draftPoolCache.deleteMany({ where: { leagueId } })
+        await db.league.deleteMany({ where: { id: leagueId, tenantId, userId: uid } })
+        await db.appUser.deleteMany({ where: { id: { in: owners }, email: { endsWith: '@example.invalid' } } })
+      }
+    }
+  } finally {
+    await browser?.close()
+  }
+}
+run()
+  .then(() => process.exit(process.exitCode || 0))
+  .catch((e) => {
+    console.error('RESULT', e.code, e.name, String(e.message).split('\n')[0].slice(0, 140), e.cause?.code)
+    process.exit(1)
+  })

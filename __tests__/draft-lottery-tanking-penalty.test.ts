@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 const m = vi.hoisted(() => ({ settings: {} as Record<string, unknown>, completed: [] as Array<{ createdAt: Date }> }))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
-    league: { findUnique: vi.fn(async () => ({ settings: m.settings })) },
+    league: { findUnique: vi.fn(async () => ({ settings: m.settings, playoffTeams: 2 })) },
     draftSession: { findMany: vi.fn(async () => m.completed) },
   },
 }))
@@ -19,6 +19,16 @@ import { DEFAULT_WEIGHTED_LOTTERY_CONFIG, type WeightedLotteryConfig } from '@/l
 
 const config: WeightedLotteryConfig = { ...DEFAULT_WEIGHTED_LOTTERY_CONFIG, enabled: true, eligibilityMode: 'all_teams', lotteryTeamCount: 4, lotteryPickCount: 4 }
 const odds = async () => Object.fromEntries((await previewLotteryOdds('L', config))!.eligible.map((e) => [e.rosterId, e.oddsPercent]))
+
+it('uses the native playoff cutoff for both the rookie draw and its preview', async () => {
+  m.settings = {}
+  const rules = { ...config, eligibilityMode: 'non_playoff' as const }
+  const preview = await previewLotteryOdds('L', rules)
+  const draw = await runWeightedLottery('L', rules, 'two-of-four')
+  expect(preview?.eligible.map(t => t.rosterId).sort()).toEqual(['r3', 'r4'])
+  expect(draw?.lotteryDraws.map(t => t.rosterId).sort()).toEqual(['r3', 'r4'])
+  expect(draw?.slotOrder).toHaveLength(4)
+})
 
 describe('lottery odds with a tanking penalty', () => {
   it('halves the team’s weight and re-shares the odds over the league', async () => {

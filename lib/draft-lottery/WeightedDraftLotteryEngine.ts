@@ -120,11 +120,16 @@ export function runWeightedDraw(
 async function getPlayoffTeamCount(leagueId: string): Promise<number> {
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { settings: true },
+    select: { settings: true, playoffTeams: true },
   })
   const settings = (league?.settings as Record<string, unknown>) ?? {}
-  const count = settings.playoff_team_count as number | undefined
-  return typeof count === 'number' && count >= 0 ? count : DEFAULT_PLAYOFF_TEAM_COUNT
+  // Native league creation can persist the cutoff only on League.playoffTeams.
+  // Keep an explicit zero and the legacy setting when present.
+  const nested = settings.playoffSettings as Record<string, unknown> | undefined
+  for (const count of [settings.playoff_team_count, league?.playoffTeams, nested?.playoff_team_count, nested?.playoffTeams]) {
+    if (typeof count === 'number' && Number.isInteger(count) && count >= 0) return count
+  }
+  return DEFAULT_PLAYOFF_TEAM_COUNT
 }
 
 /**
