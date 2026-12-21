@@ -139,7 +139,7 @@ describe('the War Room advice', () => {
 
   it('every fixed sentence is still written by an engine or the panel', () => {
     // Built by the panel from an engine value: `confidence ${level}`, `${urgency} urgency`, posture with its underscore spaced.
-    const built = /^(confidence (none|low|high)|(low|medium|high) urgency|ceiling needed)$/
+    const built = /^(confidence (none|low|high)|(low|medium|high) urgency|ceiling needed|Questionable|Doubtful|Out|Probable|Suspended)$/
     const gone = Object.keys(GUILLY_WARROOM_ES).filter((en) => !built.test(en) && !sources.includes(en))
     expect(gone).toEqual([])
   })
@@ -163,6 +163,7 @@ describe('the War Room advice', () => {
     expect(es('0 rostered TE for 1 starting slot(s) — a hole drags your weekly floor down.')).toBe('0 TE en plantilla para 1 puesto(s) titular(es): un hueco baja tu piso de cada semana.')
     expect(es('Chopped in week 3: there is no lineup to set and no bids to make.')).toBe('Eliminado en la semana 3: no hay alineación que poner ni ofertas que hacer.')
     expect(es('9 teams alive · 3 chopped')).toBe('9 equipos vivos · 3 eliminados')
+    expect(es('Questionable')).toBe('Dudoso')
     expect(es('1 team chopped each week · danger within 10 points of the chop line')).toBe('1 equipo eliminado cada semana · peligro a menos de 10 puntos de la línea de corte')
     expect(es('+12.4 points over the chop line')).toBe('+12.4 puntos sobre la línea de corte')
   })

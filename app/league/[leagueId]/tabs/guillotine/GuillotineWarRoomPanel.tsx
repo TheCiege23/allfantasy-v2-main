@@ -78,6 +78,9 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
 
   const [tool, setTool] = useState<Tool>(null)
   const [toolBusy, setToolBusy] = useState(false)
+  // 🛑 A tool that failed used to set the PANEL's error, which replaced the whole War Room with one line and no
+  // way back (2026-12-20). Its failure is its own: shown under the buttons, cleared by the next run.
+  const [toolError, setToolError] = useState<string | null>(null)
   const [rosterRisk, setRosterRisk] = useState<GuillotineRosterRiskResult | null>(null)
   const [lineupSafety, setLineupSafety] = useState<GuillotineLineupSafetyResult | null>(null)
   const [faab, setFaab] = useState<GuillotineFaabPlanResult | null>(null)
@@ -136,6 +139,7 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
     async (which: Exclude<Tool, null>) => {
       setTool(which)
       setToolBusy(true)
+      setToolError(null)
       try {
         if (which === 'roster-risk') setRosterRisk((await fetchGuillotineRosterRisk(leagueId)).rosterRisk)
         else if (which === 'lineup-safety') setLineupSafety((await fetchGuillotineLineupSafety(leagueId)).lineupSafety)
@@ -153,7 +157,7 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
           if (!tradeOutgoingId && fallback) setTradeOutgoingId(fallback)
         }
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Tool failed.')
+        setToolError(e instanceof Error ? e.message : 'Tool failed.')
       } finally {
         setToolBusy(false)
       }
@@ -289,17 +293,22 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
       </div>
 
       {toolBusy && <p className="flex items-center gap-1.5 text-[12px] text-[var(--muted)]"><Loader2 className="h-3 w-3 animate-spin" /> {t('Running…')}</p>}
+      {toolError && !toolBusy && (
+        <p role="alert" className="rounded-lg border border-[var(--line)] bg-[var(--warn-soft)] px-3 py-2 text-[12px] text-[var(--warn)]" data-testid="guillotine-war-room-tool-error">
+          {t('That did not run.')} {t(toolError)} {t('Tap the button to try again.')}
+        </p>
+      )}
 
-      {tool === 'roster-risk' && rosterRisk && !toolBusy && (
+      {tool === 'roster-risk' && rosterRisk && !toolBusy && !toolError && (
         <div className="rounded-lg border border-[var(--line)] bg-[var(--surface2)] p-3 text-[12px] text-[var(--text2)]" data-testid="guillotine-war-room-roster-risk-result">
           <p className="mb-1 font-semibold text-[var(--text)]">{t(`Floor risk: ${rosterRisk.floorRiskScore}/100`)}</p>
           {rosterRisk.weaknesses.map((w) => (<p key={w.position}>⚠ {w.position} ({t(w.severity)}) — {t(w.reason)}</p>))}
-          {rosterRisk.injuredStarters.map((p) => (<p key={p.playerId} className="text-[var(--bad)]">🚑 {p.playerName} ({p.position}) {p.status}</p>))}
+          {rosterRisk.injuredStarters.map((p) => (<p key={p.playerId} className="text-[var(--bad)]">🚑 {p.playerName} ({p.position}) {t(p.status)}</p>))}
           {rosterRisk.weaknesses.length === 0 && rosterRisk.injuredStarters.length === 0 && <p className="text-[var(--muted)]">{t('No structural holes or injured starters.')}</p>}
         </div>
       )}
 
-      {tool === 'lineup-safety' && lineupSafety && !toolBusy && (
+      {tool === 'lineup-safety' && lineupSafety && !toolBusy && !toolError && (
         <div className="rounded-lg border border-[var(--line)] bg-[var(--surface2)] p-3 text-[12px] text-[var(--text2)]" data-testid="guillotine-war-room-lineup-safety-result">
           <p className="mb-1 font-semibold text-[var(--text)]">{t('Safest lineup')} ({t(lineupSafety.posture.replace('_', ' '))}, {t(`confidence ${lineupSafety.confidence}`)})</p>
           {lineupSafety.suggestedStarters.map((s, i) => (<p key={`${s.position}-${i}`}><span className="text-[var(--muted)]">{s.position}:</span> {s.playerName ?? '—'}{s.value != null && <span className="text-[var(--muted)]"> ({s.value})</span>}</p>))}
@@ -307,14 +316,14 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
         </div>
       )}
 
-      {tool === 'faab-plan' && faab && !toolBusy && (
+      {tool === 'faab-plan' && faab && !toolBusy && !toolError && (
         <div className="rounded-lg border border-[var(--line)] bg-[var(--surface2)] p-3 text-[12px] text-[var(--text2)]" data-testid="guillotine-war-room-faab-plan-result">
           <p className="mb-1 font-semibold text-[var(--text)]">FAAB: {t(faab.posture === 'none' ? 'no bids' : faab.posture)}{faab.suggestedMaxBid != null ? ` · ${t('max bid')} ~${faab.suggestedMaxBid}` : ''}</p>
           {faab.explanationFacts.map((f) => (<p key={f}>{t(f)}</p>))}
         </div>
       )}
 
-      {tool === 'waivers' && waivers && !toolBusy && (
+      {tool === 'waivers' && waivers && !toolBusy && !toolError && (
         <div className="rounded-lg border border-[var(--line)] bg-[var(--surface2)] p-3 text-[12px] text-[var(--text2)]" data-testid="guillotine-war-room-waivers-result">
           <p className="mb-1 font-semibold text-[var(--text)]">{t('Waivers')} ({t(`${waivers.urgency} urgency`)}) · {t('target')} {waivers.targetPositions.join(', ') || t('none')}</p>
           {waivers.recommendedAdds.map((a) => (<p key={a.playerId}>+ {a.playerName} ({a.position}) — {t(a.reason)}</p>))}
@@ -323,7 +332,7 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
         </div>
       )}
 
-      {tool === 'dropped-players' && dropped && !toolBusy && (
+      {tool === 'dropped-players' && dropped && !toolBusy && !toolError && (
         <div className="rounded-lg border border-[var(--line)] bg-[var(--surface2)] p-3 text-[12px] text-[var(--text2)]" data-testid="guillotine-war-room-dropped-players-result">
           {!dropped.available ? <p className="text-[var(--warn)]">{t('No players from chopped teams are on waivers yet.')}</p> : (
             <>
