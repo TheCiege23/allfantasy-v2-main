@@ -355,7 +355,9 @@ describe('readWeekSlate — a soccer gameweek', () => {
   it('a future gameweek is held open by its scheduled games', async () => {
     byLeague()
     const cache = memoryCache()
-    await syncRiSeasonSchedule({ sport: 'SOCCER', season: 2026, db: cache.db as never })
+    // Synced BEFORE the gameweek, which is what makes it a future one. A schedule re-read more than three days
+    // after a game's start that still calls it `scheduled` reads it as never played (weekFinalizer.ts).
+    await syncRiSeasonSchedule({ sport: 'SOCCER', season: 2026, db: cache.db as never, now: new Date('2026-09-20T12:00:00Z') })
     const window = resolveDailySportWeekWindow('SOCCER', 2026, 7)!
     const slate = await readWeekSlate(prismaWith(cache.db), { sport: 'SOCCER', season: 2026, week: 7, seasonType: 'regular', dateWindow: window })
     const inWeek = LEAGUES.flatMap((l) => parseRiScheduleSeason(ROWS[l])).filter((g) => g.day >= '2026-10-09' && g.day < '2026-10-16')

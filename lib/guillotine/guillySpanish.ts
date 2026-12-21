@@ -104,7 +104,7 @@ export const GUILLY_ES: Readonly<Record<string, string>> = {
   'Player you give': 'Jugador que das',
   'Player you get': 'Jugador que recibes',
   'Trades are disabled in this Guilly league.': 'Los intercambios están desactivados en esta liga Guilly.',
-  'No players from chopped teams are on waivers yet.': 'Aún no hay jugadores de equipos eliminados en waivers.',
+  'No players from chopped teams are on waivers yet.': 'Aún no hay jugadores de equipos eliminados en agentes libres.',
   safe: 'a salvo',
   'points over the chop line': 'puntos sobre el corte',
   'points under the chop line': 'puntos bajo el corte',

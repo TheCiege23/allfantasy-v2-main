@@ -405,18 +405,17 @@ export async function readWeekSlate(
     // MLB's original postponed fixture is also a blank: RI keeps it under the old date,
     // then lists the makeup separately. Measured 2026: all 27 postponed originals have only
     // zero placeholder boxes, and all 2,429 completed regular games have ingested stat lines.
+    const postponedIsBlank = ['SOCCER', 'MLB'].includes(args.sport.toUpperCase())
     /*
-     * 🛑 NCAAB TOO (2026-12-20). A postponed college game either comes back under a new id (the old one turns
-     * `replaced`) or is never played. Measured on production: three games postponed on 14-15 Nov were still
-     * `postponed` five weeks later in a schedule synced that morning, and counted as unfinished they held their
-     * week open for good, so no NCAAB league's week containing them could ever seal or chop.
-     */
-    const postponedIsBlank = ['SOCCER', 'MLB', 'NCAAB'].includes(args.sport.toUpperCase())
-    /*
-     * A game still `scheduled` three days after its start was not played: the schedule is re-synced daily, and a
-     * played game turns `completed` within hours (same measurement: UL Lafayette v LSU New Orleans, 9 Nov, still
-     * `scheduled` on 20 Dec). It has no box score to wait for, so it is a blank rather than a game that holds the
-     * week open forever. A game inside the three days is still open, as before.
+     * 🛑 A GAME THAT WAS NEVER PLAYED HELD ITS WEEK OPEN FOR GOOD (2026-12-20). Measured on production NCAAB: three
+     * games postponed on 14-15 Nov were still `postponed`, and UL Lafayette v LSU New Orleans (9 Nov) still
+     * `scheduled`, in a schedule synced on 20 Dec. Counted as unfinished, no league's week containing them could
+     * ever seal or chop.
+     *
+     * A game still `scheduled` or `postponed` three days after its start was not played: the schedule is re-synced
+     * daily, a played game turns `completed` within hours, and a rescheduled one comes back under a new id. It has
+     * no box score to wait for, so it is a blank. Inside the three days it still holds the week open, as before:
+     * a college game postponed yesterday can be made up tomorrow, in the same week.
      *
      * 🛑 MEASURED FROM THE SCHEDULE'S OWN LAST SYNC, NOT FROM THE CLOCK. An old `scheduled` row can also be a feed
      * that stopped syncing, and then the game may well have been played: sealing on it would chop a team on points
@@ -455,7 +454,7 @@ export async function readWeekSlate(
         else unfinished += 1
       } else if (status === 'final') final += 1
       else if (status === 'cancelled' || (postponedIsBlank && status === 'postponed')) cancelled += 1
-      else if (status === 'scheduled' && neverPlayed(g)) cancelled += 1
+      else if ((status === 'scheduled' || status === 'postponed') && neverPlayed(g)) cancelled += 1
       else unfinished += 1
       if (g.startTime && (lastStart == null || g.startTime > lastStart)) lastStart = g.startTime
     }

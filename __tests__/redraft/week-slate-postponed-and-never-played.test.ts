@@ -36,7 +36,7 @@ const slate = (sport: string, games: G[], synced: string | null) =>
   readWeekSlate(db(sport, games, synced), { sport, season: 2026, week: 2, seasonType: 'regular', dateWindow: window, now: new Date('2026-12-20T12:00:00Z') })
 
 describe('the stored-schedule slate', () => {
-  it('🛑 a postponed NCAAB game is a blank: the week can seal', async () => {
+  it('🛑 an NCAAB game still postponed in a schedule re-read more than three days later is a blank: the week can seal', async () => {
     const s = await slate('NCAAB', [game('a', '2026-11-13', 'completed'), game('b', '2026-11-14', 'postponed')], '2026-12-20T12:00:00Z')
     expect(s).toMatchObject({ games: 2, final: 1, unfinished: 0, cancelled: 1 })
   })
@@ -48,6 +48,11 @@ describe('the stored-schedule slate', () => {
 
   it('[control] re-read within three days of the start, a "scheduled" game still holds the week open', async () => {
     const s = await slate('NCAAB', [game('a', '2026-11-13', 'completed'), game('c', '2026-11-15', 'scheduled')], '2026-11-16T12:00:00Z')
+    expect(s).toMatchObject({ final: 1, unfinished: 1, cancelled: 0 })
+  })
+
+  it('[control] an NCAAB game postponed this week still holds it open: it can be made up before the week ends', async () => {
+    const s = await slate('NCAAB', [game('a', '2026-11-13', 'completed'), game('b', '2026-11-14', 'postponed')], '2026-11-15T12:00:00Z')
     expect(s).toMatchObject({ final: 1, unfinished: 1, cancelled: 0 })
   })
 
