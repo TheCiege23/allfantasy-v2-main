@@ -1,8 +1,8 @@
 // @vitest-environment node
 /**
  * The basketball devy measurement (contracts/cbbd GAPS B-02, B-05): P(drafted | rank band, position) and the
- * drafted slot, from STORED rows only. Every input here is synthetic and lives in this file; the committed
- * generated table stays EMPTY, and that is asserted too.
+ * drafted slot, from STORED rows only. Every measurement input here is synthetic and lives in this file. The
+ * committed generated table was measured on 2026-12-21 from classes 2017-2021; its shape is asserted too.
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -13,7 +13,10 @@ import {
   BasketballMeasurementAbort,
   BASKETBALL_MIN_DRAFTED,
   BASKETBALL_MIN_RECRUITS,
+  classIdCoverage,
   measureBasketballDraftRates,
+  MIN_WINDOW_ID_SHARE,
+  recruitLinkCheck,
   renderBasketballDraftRatesFile,
   type BasketballDraftRateCell,
 } from '@/lib/devy/basketballDraftRates'
@@ -104,15 +107,99 @@ describe('the minimum-n rule', () => {
 })
 
 describe('the committed table', () => {
-  it('is EMPTY and says it is not measured — no invented rate ships', () => {
-    expect(BASKETBALL_DRAFT_RATES).toEqual([])
-    expect(BASKETBALL_DRAFT_RATE_PROVENANCE).toMatchObject({ measured: false, totalRecruits: 0, join: null })
-    expect(BASKETBALL_DRAFT_RATE_PROVENANCE.status).toMatch(/^NOT MEASURED/)
-    // The committed file is exactly the renderer's empty state, so it was generated, not hand-filled.
+  it('is measured from classes whose drafts carry athlete ids, and nothing older', () => {
+    const p = BASKETBALL_DRAFT_RATE_PROVENANCE
+    expect(p).toMatchObject({ measured: true, status: 'measured', minWindowIdShare: MIN_WINDOW_ID_SHARE })
+    expect(p.recruitClasses.length).toBeGreaterThan(0)
+    // GAPS B-06: no class from before 2017 may be in it, and each one left out says why.
+    expect(Math.min(...p.recruitClasses)).toBeGreaterThanOrEqual(2017)
+    expect(p.excludedClasses!.map((c) => c.classYear)).toEqual([2009, 2010, 2011, 2012, 2013, 2014, 2015, 2016])
+    for (const c of p.excludedClasses!) expect(c.reason.length).toBeGreaterThan(10)
+    // The id link was checked and held.
+    expect(p.link!.matchRate).toBeGreaterThanOrEqual(0.5)
+    expect(p.totalDrafted).toBe(BASKETBALL_DRAFT_RATES.reduce((a, c) => a + c.drafted, 0))
+    expect(p.totalRecruits).toBe(BASKETBALL_DRAFT_RATES.reduce((a, c) => a + c.recruits, 0))
+  })
+
+  it('was generated, not hand-filled: it is exactly what the renderer writes for its own contents', () => {
     const committed = readFileSync(join(process.cwd(), 'lib/devy/basketballDraftRates.generated.ts'), 'utf8')
-    expect(committed).toBe(renderBasketballDraftRatesFile(null))
-    // With the default (committed) table, nobody prices.
-    expect(basketballDraftRateFor('G', 1)).toBeNull()
+    expect(committed).toBe(renderBasketballDraftRatesFile({ cells: BASKETBALL_DRAFT_RATES, provenance: BASKETBALL_DRAFT_RATE_PROVENANCE }))
+  })
+
+  it('every cell is internally consistent, and only a cell at the floor prices', () => {
+    for (const c of BASKETBALL_DRAFT_RATES) {
+      expect(c.drafted).toBeLessThanOrEqual(c.recruits)
+      expect(c.rate).toBeCloseTo(c.drafted / c.recruits, 5)
+      expect(c.slots.reduce((a, x) => a + x.count, 0)).toBe(c.drafted)
+      const priced = basketballDraftRateFor(c.position, c.rankMin) != null
+      expect(priced).toBe(c.recruits >= BASKETBALL_MIN_RECRUITS && c.drafted >= BASKETBALL_MIN_DRAFTED)
+    }
+    // A better rank band is never drafted less often than the worst one, within a position.
+    for (const position of ['G', 'F', 'C'] as const) {
+      const cells = BASKETBALL_DRAFT_RATES.filter((c) => c.position === position).sort((x, y) => x.rankMin - y.rankMin)
+      if (cells.length > 1) expect(cells[0].rate).toBeGreaterThan(cells[cells.length - 1].rate)
+    }
+  })
+})
+
+describe('classIdCoverage: a class whose drafts lack athlete ids is left out (GAPS B-06)', () => {
+  /** A class with five drafts of ten college picks each; `withId` of every ten carry an athlete id. */
+  const world = (classYear: number, withId: number, recruitIds = true) => ({
+    classes: new Map([[classYear, recruitClass(classYear, [{ athleteId: recruitIds ? 1 : null, name: 'R', position: 'G' as const, nationalRank: 1 }])]]),
+    drafts: new Map([1, 2, 3, 4, 5].map((d) => [classYear + d, draft(classYear + d, Array.from({ length: 10 }, (_, i) => pick(i < withId ? 1000 + d * 10 + i : null, i + 1)))])),
+  })
+
+  it('keeps a class at or above the share and reports the counts', () => {
+    expect(classIdCoverage(world(2018, 10))).toEqual([{ classYear: 2018, collegePicks: 50, withAthleteId: 50, windowIdShare: 1, recruitsWithId: 1, excluded: null }])
+    expect(classIdCoverage({ ...world(2018, 9), minShare: 0.9 })[0].excluded).toBeNull()
+  })
+
+  it('leaves out a class under the share, and says the share', () => {
+    const [c] = classIdCoverage(world(2012, 3))
+    expect(c).toMatchObject({ windowIdShare: 0.3, withAthleteId: 15 })
+    expect(c.excluded).toBe("only 30% of its drafts' college picks carry an athlete id (needs 95%)")
+    // 92% is not 95%: the 2016 class is out by default.
+    expect(classIdCoverage({ ...world(2016, 9) })[0].excluded).toMatch(/only 90%/)
+  })
+
+  it('leaves out a class none of whose recruits carries an id, whatever its drafts look like', () => {
+    expect(classIdCoverage(world(2012, 10, false))[0].excluded).toBe('no recruit in the class carries an athlete id')
+  })
+
+  it('leaves out a class with a draft missing from its window', () => {
+    const w = world(2018, 10)
+    w.drafts.delete(2021)
+    expect(classIdCoverage(w)[0].excluded).toBe('the 2021 draft is not stored')
+  })
+
+  it('a non-college pick with no id does not count against the class', () => {
+    const w = world(2018, 10)
+    w.drafts.set(2019, draft(2019, [...w.drafts.get(2019)!.picks, pick(null, 40, false), pick(null, 41, false)]))
+    expect(classIdCoverage(w)[0]).toMatchObject({ collegePicks: 50, windowIdShare: 1, excluded: null })
+  })
+})
+
+describe('recruitLinkCheck: the id link, asked only of drafts whose feeder classes are all stored', () => {
+  const classes = new Map([2014, 2015, 2016, 2017, 2018].map((y) => [y, recruitClass(y, [{ athleteId: y, name: `R${y}`, position: 'G' as const, nationalRank: 1 }])]))
+  const drafts = new Map([
+    // 2019 draws on classes 2014-2018, all stored: three of its four id-carrying college picks are recruits.
+    [2019, draft(2019, [pick(2014, 1), pick(2016, 2), pick(2018, 3), pick(777, 4), pick(null, 5), pick(2015, 6, false)])],
+    // 2020 draws on 2015-2019, and 2019 is not stored: its picks say nothing about the link.
+    [2020, draft(2020, [pick(9001, 1), pick(9002, 2)])],
+  ])
+
+  it('counts only the fully fed draft, against every stored class', () => {
+    expect(recruitLinkCheck({ classes, drafts, draftYears: [2019, 2020] })).toEqual({ draftYears: [2019], collegePicksInWindow: 4, matchedToRecruit: 3, matchRate: 0.75 })
+  })
+
+  it('is null when no draft has its whole feeder window stored', () => {
+    expect(recruitLinkCheck({ classes, drafts, draftYears: [2020] })).toBeNull()
+  })
+
+  it('a class with no ids does not feed a draft', () => {
+    const noIds = new Map(classes)
+    noIds.set(2016, recruitClass(2016, [{ athleteId: null, name: 'R', position: 'G', nationalRank: 1 }]))
+    expect(recruitLinkCheck({ classes: noIds, drafts, draftYears: [2019] })).toBeNull()
   })
 })
 
