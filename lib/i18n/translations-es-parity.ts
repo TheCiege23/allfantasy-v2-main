@@ -1727,6 +1727,7 @@ export const translationsEsParity: Record<string, string> = {
   "settings.notifications.category.bracket_updates": "Actualizaciones de brackets",
   "settings.notifications.category.career_milestones": "Hitos de carrera — títulos, premios y récords",
   "settings.notifications.category.breaking_news": "Noticias deportivas — lesiones, traspasos y titulares",
+  "settings.notifications.category.wrestling": "Noticias y resultados de lucha libre (WWE y AEW)",
   "settings.notifications.category.live_game_alerts": "Momentos en vivo — partidos cerrados, prórroga y playoffs",
   "settings.notifications.category.imported_scoring": "Puntuación de ligas importadas",
   "settings.notifications.category.imported_lineup": "Cambios de alineación de ligas importadas",

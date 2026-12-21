@@ -44,6 +44,8 @@ export const PUSH_NOTIFICATION_CATEGORIES = [
   "career_milestones",
   // Real-world breaking news and live game moments (2026-10-15). Both capped per person per day.
   "breaking_news",
+  // WWE/AEW news (2026-12-21). Opt-in, and a result-style headline never pushes (spoilers).
+  "wrestling",
   "live_game_alerts",
   "imported_scoring",
   "imported_lineup",
