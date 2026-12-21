@@ -20,6 +20,12 @@ const client = vi.hoisted(() => ({
   askGuillotineWarRoom: vi.fn(),
 }))
 vi.mock('@/lib/guillotine-war-room/client', () => client)
+// The reader's language, switchable per test.
+const reader = vi.hoisted(() => ({ language: 'en' as 'en' | 'es' }))
+vi.mock('@/components/guillotine/useGuillyT', async () => {
+  const { guillyText } = await import('@/lib/guillotine/guillySpanish')
+  return { useGuillyT: () => (english: string) => guillyText(reader.language, english) }
+})
 vi.mock('@/components/subscription/PlanLockedButton', () => ({
   PlanLockedButton: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }))
@@ -33,6 +39,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })))
 })
 afterEach(() => {
+  reader.language = 'en'
   cleanup()
   vi.clearAllMocks()
   vi.unstubAllGlobals()
@@ -52,6 +59,16 @@ describe('a War Room tool that fails', () => {
     expect(screen.getByTestId('guillotine-war-room-weekly-plan')).toBeTruthy()
     expect(screen.getByTestId('guillotine-war-room-standings')).toBeTruthy()
     expect(screen.getByTestId('guillotine-war-room-tool-faab-plan')).toBeTruthy()
+  })
+
+  it('a Spanish reader is not shown the server\'s English sentence', async () => {
+    reader.language = 'es'
+    client.fetchGuillotineRosterRisk.mockRejectedValue(new Error('Request failed (500)'))
+    render(<GuillotineWarRoomPanel leagueId="L" />)
+    fireEvent.click(await screen.findByTestId('guillotine-war-room-tool-roster-risk'))
+
+    const alert = await screen.findByTestId('guillotine-war-room-tool-error')
+    expect(alert.textContent).toBe('No se pudo ejecutar. Toca el botón para intentarlo de nuevo.')
   })
 
   it('the next run that works clears the failure and shows its result', async () => {
