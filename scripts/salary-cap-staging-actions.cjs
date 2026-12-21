@@ -134,14 +134,26 @@ module.exports = async function actions({ leagueId, owners, ids, sport, position
     body.set('message','For my '+sport+' salary cap dynasty league, explain in two sentences how our cap growth affects keeping veterans versus rookies. Include the current league cap amount from my settings.')
     body.set('leagueId',leagueId)
     body.set('sport',sport)
-    body.set('confirmTokenSpend','true')
-    const res = await clients.get(0)('/api/chat/chimmy',{method:'POST',body,signal:AbortSignal.timeout(100000)})
-    const data = await res.json().catch(()=>null)
+    const requestId = require('node:crypto').randomUUID()
+    body.set('requestId', requestId)
+    const send = async () => {
+      const res = await clients.get(0)('/api/chat/chimmy',{method:'POST',body,
+        headers:{'x-chimmy-request-id':requestId},signal:AbortSignal.timeout(100000)})
+      return {res,data:await res.json().catch(()=>null)}
+    }
+    let {res,data}=await send()
+    if (res.status===409 && data?.code==='token_confirmation_required') {
+      const preview=data.analysisPreview
+      assert.ok(preview?.canUnlock && preview.quote && preview.tokenCost<=100,'invalid test quote')
+      body.set('confirmTokenSpend','true')
+      body.set('tokenQuote',preview.quote)
+      ;({res,data}=await send())
+    }
     const providers = data?.meta?.providerStatus ?? {}
     const text = String(data?.response || '')
     log(sport,'provider',res.status,JSON.stringify(providers).slice(0,140),String(data?.code||data?.source||'').slice(0,45),text.length,
       data?.meta?.leagueGrounding?.leagueId===leagueId,/210/.test(text))
-    assert.ok(res.ok && text.length>30 && Object.values(providers).some(x=>/^(ok|success|completed|available|used)$/i.test(String(x))) && /210/.test(text),'no verified live cap reply')
+    assert.ok(res.ok && data?.meta?.leagueGrounding?.leagueId===leagueId && text.length>30 && Object.values(providers).some(x=>/^(ok|success|completed|available|used)$/i.test(String(x))) && /210/.test(text),'no verified live cap reply')
   }
   return { api, control, cron, controls, exercise, create, trade, waivers, live }
 }
