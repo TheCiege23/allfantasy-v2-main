@@ -31,6 +31,8 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { makeNativeLeagueHref } from '@/lib/league/makeNativeLeague'
 import { CreateLeagueVideoTile } from '@/components/create-league-v2/CreateLeagueVideoTile'
+import { FormatLinkTile } from '@/components/create-league-v2/FormatLinkTile'
+import { FORMAT_LINKS } from '@/lib/create-league-v2/format-links'
 import { useEntitlements } from '@/hooks/useEntitlements'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import { canRunSeasonForSport } from '@/lib/sport-scope'
@@ -1132,16 +1134,19 @@ export function LeagueBasicsStep({
           </div>
         </div>
       ) : null}
-      {specialtyTiles.length > 0 && (
-        <details className="space-y-2.5" open={specialtyTiles.some((tile) => tile.selected) || undefined} data-testid="g30-specialty-formats">
-          <summary tabIndex={0} data-step-field="leagueType" className="min-h-11 cursor-pointer py-3 text-sm font-bold text-violet-700 dark:text-violet-300">
-            {tx(t, 'createLeague.g30.formats.specialty', 'Explore specialty formats')}
-          </summary>
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
-            {specialtyTiles.map(renderFormatTile('min-h-[7.25rem] sm:min-h-36'))}
-          </div>
-        </details>
-      )}
+      {/* Always open (owner, 2026-12-20): collapsed behind a link, managers did not know these existed.
+          Tournament and King of the Hill follow as links: neither is made by this form (format-links.ts). */}
+      <div className="space-y-2.5" data-testid="g30-specialty-formats">
+        <p tabIndex={-1} data-step-field="leagueType" className="text-xs font-black uppercase tracking-[0.16em] text-[color:var(--text-tertiary)] outline-none">
+          {tx(t, 'createLeague.g30.formats.specialty', 'Specialty formats')}
+        </p>
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
+          {specialtyTiles.map(renderFormatTile('min-h-[7.25rem] sm:min-h-36'))}
+          {FORMAT_LINKS.map((link) => (
+            <FormatLinkTile key={link.id} link={link} language={language} />
+          ))}
+        </div>
+      </div>
       <FieldError message={survivorAvailability && getEffectiveLeagueType(state) === 'survivor'
         ? survivorAvailabilityMessage(state.sport, survivorAvailability, language)
         : fieldErrors?.leagueType} />

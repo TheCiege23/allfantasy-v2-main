@@ -4,7 +4,8 @@
  * The create flow most people take: "What do you want to do?", then sport → format → name → Create.
  *
  * Approved mockup: artifacts/simplify-phase2 (owner, 2026-12-03). Three decisions from that review:
- *   1. Classic formats first; specialty formats behind "Try something different".
+ *   1. Classic formats first; specialty formats under them on the same screen, then the formats made
+ *      elsewhere (lib/create-league-v2/format-links.ts).
  *   2. A format that cannot fit this season is greyed out with when it is back, here, before it is
  *      picked — not refused at the end (`getFormatSeasonAvailability`).
  *   3. Late in a season new leagues start the next one (lib/season-week/leagueCreationSeason.ts).
@@ -33,6 +34,7 @@ import { listScoringPresetOptions } from '@/lib/league-creation-preset/scoring-p
 import { makeNativeLeagueHref } from '@/lib/league/makeNativeLeague'
 import { BestBallRulesSummary } from '@/components/create-league-v2/BestBallSetupPanel'
 import { fillCopy, quickCreateCopy } from '@/lib/i18n/quick-create-copy'
+import { FORMAT_LINKS, comingSoonLabel, formatLinkCopy } from '@/lib/create-league-v2/format-links'
 import type { LeagueTypeId } from '@/lib/league-creation-wizard/types'
 import {
   nextStateForIdp,
@@ -42,8 +44,8 @@ import {
   type ImportedLeagueSummary,
 } from '@/components/create-league-v2/CreateLeagueWizard'
 
-export type QuickCreateStep = 'start' | 'bring' | 'sport' | 'format' | 'more' | 'name'
-const QUICK_CREATE_STEPS: readonly QuickCreateStep[] = ['start', 'bring', 'sport', 'format', 'more', 'name']
+export type QuickCreateStep = 'start' | 'bring' | 'sport' | 'format' | 'name'
+const QUICK_CREATE_STEPS: readonly QuickCreateStep[] = ['start', 'bring', 'sport', 'format', 'name']
 export function isQuickCreateStep(value: unknown): value is QuickCreateStep {
   return typeof value === 'string' && (QUICK_CREATE_STEPS as readonly string[]).includes(value)
 }
@@ -190,7 +192,7 @@ export function QuickCreate(props: Props) {
       ? nextStateForIdp(state)
       : { ...nextStateForLeagueType({ ...state, idpSelected: false }, id as LeagueTypeId), idpSelected: false }
     onChange({ ...patch, leagueTypeTouched: true })
-    props.onOpenWizard('basics', { step: 'more' })
+    props.onOpenWizard('basics', { step: 'format' })
   }
 
   const placed = props.completionIssues.map((issue) => placeIssue(issue, state))
@@ -297,58 +299,59 @@ export function QuickCreate(props: Props) {
                 <Row key={id} onClick={() => pickClassic(id)} title={copy.format.classics[id][0]} hint={copy.format.classics[id][1]} testId={`quick-create-format-${id}`} />
               ))}
             </div>
-            {specialties.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => go('more')}
-                data-testid="quick-create-more"
-                className="mt-4 flex w-full touch-manipulation items-center justify-between gap-3 rounded-2xl border border-dashed border-[color:var(--border-subtle)] px-4 py-3.5 text-left transition hover:border-violet-500"
-              >
-                <span>
-                  <span className="block font-bold">{copy.format.more[0]}</span>
-                  <span className="block text-sm text-[color:var(--text-secondary)]">{copy.format.more[1]}</span>
-                </span>
-                <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 text-[color:var(--text-tertiary)]" />
-              </button>
-            ) : null}
-          </Screen>
-        ) : null}
-
-        {step === 'more' ? (
-          <Screen headingRef={headingRef} closeLabel={copy.close} title={copy.more.title} sub={copy.more.sub} back={{ label: copy.back, onClick: () => goBack('format') }} dots={2} progressLabel={fillCopy(copy.progress, { n: 2 })}>
-            <div className="flex flex-col gap-2.5">
-              {open.map((id) => (
-                <Row key={id} onClick={() => pickSpecialty(id)} title={formatTitle(id)} hint={formatHint(id)} testId={`quick-create-format-${id}`} />
-              ))}
-            </div>
-            {later.length > 0 ? (
-              <div className="mt-5" data-testid="quick-create-later">
-                <p className="mb-2 text-xs font-black uppercase tracking-[0.14em] text-[color:var(--text-tertiary)]">{copy.more.laterLabel}</p>
-                <div className="flex flex-col gap-2.5">
-                  {later.map((id) => (
-                    // Reachable and read aloud with the season it is back for; dimmed by a dashed edge, not by
-                    // opacity, which took the hint text below readable contrast.
-                    <button
-                      key={id}
-                      type="button"
-                      aria-disabled="true"
-                      aria-describedby={`quick-create-back-${id}`}
-                      onClick={(event) => event.preventDefault()}
-                      data-testid={`quick-create-format-${id}`}
-                      className="flex w-full cursor-not-allowed items-center gap-3 rounded-2xl border border-dashed border-[color:var(--border-subtle)] bg-transparent px-4 py-3.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500"
-                    >
-                      <span className="min-w-0">
-                        <span className="block font-bold text-[color:var(--text-secondary)]">{formatTitle(id)}</span>
-                        <span className="block text-sm text-[color:var(--text-secondary)]">{formatHint(id)}</span>
-                      </span>
-                      <span id={`quick-create-back-${id}`} className="ml-auto shrink-0 rounded-full bg-[color:var(--surface-card-soft)] px-2.5 py-1 text-xs font-bold text-[color:var(--text-secondary)]" data-testid={`quick-create-back-${id}`}>
-                        {backLabel(availability.get(id)!)}
-                      </span>
-                    </button>
-                  ))}
-                </div>
+            {/* Specialty formats sit on this screen, open (owner, 2026-12-20): behind a "Try something
+                different" row, managers did not know they existed. Tournament and King of the Hill follow
+                as links: neither is made by this form (lib/create-league-v2/format-links.ts). */}
+            <div className="mt-6" data-testid="quick-create-specialty">
+              <p className="text-xs font-black uppercase tracking-[0.14em] text-[color:var(--text-tertiary)]">{copy.more.title}</p>
+              <p className="mb-2.5 mt-1 text-sm text-[color:var(--text-secondary)]">{copy.more.sub}</p>
+              <div className="flex flex-col gap-2.5">
+                {open.map((id) => (
+                  <Row key={id} onClick={() => pickSpecialty(id)} title={formatTitle(id)} hint={formatHint(id)} testId={`quick-create-format-${id}`} />
+                ))}
+                {FORMAT_LINKS.map((link) => {
+                  const text = formatLinkCopy(link, language)
+                  return (
+                    <RowLink
+                      key={link.id}
+                      href={link.href}
+                      title={text.title}
+                      hint={text.hint}
+                      badge={link.comingSoon ? comingSoonLabel(language) : undefined}
+                      testId={`quick-create-link-${link.id}`}
+                    />
+                  )
+                })}
               </div>
-            ) : null}
+              {later.length > 0 ? (
+                <div className="mt-5" data-testid="quick-create-later">
+                  <p className="mb-2 text-xs font-black uppercase tracking-[0.14em] text-[color:var(--text-tertiary)]">{copy.more.laterLabel}</p>
+                  <div className="flex flex-col gap-2.5">
+                    {later.map((id) => (
+                      // Reachable and read aloud with the season it is back for; dimmed by a dashed edge, not by
+                      // opacity, which took the hint text below readable contrast.
+                      <button
+                        key={id}
+                        type="button"
+                        aria-disabled="true"
+                        aria-describedby={`quick-create-back-${id}`}
+                        onClick={(event) => event.preventDefault()}
+                        data-testid={`quick-create-format-${id}`}
+                        className="flex w-full cursor-not-allowed items-center gap-3 rounded-2xl border border-dashed border-[color:var(--border-subtle)] bg-transparent px-4 py-3.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-500"
+                      >
+                        <span className="min-w-0">
+                          <span className="block font-bold text-[color:var(--text-secondary)]">{formatTitle(id)}</span>
+                          <span className="block text-sm text-[color:var(--text-secondary)]">{formatHint(id)}</span>
+                        </span>
+                        <span id={`quick-create-back-${id}`} className="ml-auto shrink-0 rounded-full bg-[color:var(--surface-card-soft)] px-2.5 py-1 text-xs font-bold text-[color:var(--text-secondary)]" data-testid={`quick-create-back-${id}`}>
+                          {backLabel(availability.get(id)!)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+            </div>
           </Screen>
         ) : null}
 
@@ -494,7 +497,7 @@ const rowClass = (primary?: boolean) =>
     primary ? 'border-violet-500 ring-1 ring-inset ring-violet-500' : 'border-[color:var(--border-subtle)]'
   }`
 
-function RowBody({ icon, title, hint }: { icon?: React.ReactNode; title: string; hint: string }) {
+function RowBody({ icon, title, hint, badge }: { icon?: React.ReactNode; title: string; hint: string; badge?: string }) {
   return (
     <>
       {icon ? (
@@ -504,7 +507,10 @@ function RowBody({ icon, title, hint }: { icon?: React.ReactNode; title: string;
         <span className="block text-base font-bold">{title}</span>
         {hint ? <span className="mt-0.5 block text-sm leading-5 text-[color:var(--text-secondary)]">{hint}</span> : null}
       </span>
-      <ChevronRight aria-hidden="true" className="ml-auto h-5 w-5 shrink-0 text-[color:var(--text-tertiary)]" />
+      {badge ? (
+        <span className="ml-auto shrink-0 rounded-full bg-[color:var(--surface-card-soft)] px-2.5 py-1 text-xs font-bold text-[color:var(--text-secondary)]">{badge}</span>
+      ) : null}
+      <ChevronRight aria-hidden="true" className={`${badge ? '' : 'ml-auto '}h-5 w-5 shrink-0 text-[color:var(--text-tertiary)]`} />
     </>
   )
 }
@@ -517,7 +523,7 @@ function Row({ onClick, primary, testId, ...body }: { onClick: () => void; prima
   )
 }
 
-function RowLink({ href, testId, ...body }: { href: string; testId?: string; icon?: React.ReactNode; title: string; hint: string }) {
+function RowLink({ href, testId, ...body }: { href: string; testId?: string; icon?: React.ReactNode; title: string; hint: string; badge?: string }) {
   return (
     <Link href={href} className={rowClass()} data-testid={testId}>
       <RowBody {...body} />
