@@ -15,28 +15,28 @@ else {
 async function openBrowser() {
   const chrome = (await import('@sparticuz/chromium')).default
   return require('playwright').chromium.launch({
-    args: chrome.args,
+    args: chrome.args.filter((arg) => arg !== '--single-process'),
     executablePath: await chrome.executablePath(),
     headless: true,
   })
 }
 async function checkWeb(browser, leagueId, room, uid, sport) {
+  assert.equal(E.RAILWAY_SERVICE_NAME, 'salary-cap-worker')
   const host = 'http://salary-cap-web.railway.internal:' + Number(E.CAP_QA_PORT || 3000)
   const email = uid + '@example.invalid',
     password = randomUUID()
+  const verified = {
+    ageConfirmedAt: new Date(),
+    emailVerifiedAt: new Date(),
+    profileComplete: true,
+    onboardingCompletedAt: new Date(),
+  }
   await db.appUser.update({
     where: { id: uid },
     data: {
       emailVerified: new Date(),
       passwordHash: await require('bcryptjs').hash(password, 8),
-      profile: {
-        create: {
-          ageConfirmedAt: new Date(),
-          emailVerifiedAt: new Date(),
-          profileComplete: true,
-          onboardingCompletedAt: new Date(),
-        },
-      },
+      profile: { upsert: { create: verified, update: verified } },
     },
   })
   const cookies = new Map()
@@ -293,8 +293,17 @@ async function run() {
         )
         assert.deepEqual(lottery.lotteryDraws.map((d) => d.rosterId).sort(), ids.slice(0, 2).sort())
         if (browser) {
-          await db.draftSession.update({ where: { id: room.id }, data: { timerEndAt: new Date(Date.now() + 300000) } })
-          await checkWeb(browser, leagueId, room, uid, sport)
+          await db.draftSession.update({
+            where: { id: room.id },
+            data: { timerEndAt: new Date(Date.now() + 300000) },
+          })
+          try {
+            await checkWeb(browser, leagueId, room, uid, sport)
+          } catch (error) {
+            process.exitCode = 1
+            console.error('RESULT browser failure', sport, error.code, error.cause?.code,
+              String(error.message).trim().split('\n')[0].slice(0, 120))
+          }
         }
         const read = () => db.draftSession.findUniqueOrThrow({ where: { id: room.id }, include: { picks: true } })
         for (let i = 0; i < room.rounds * room.teamCount; i++) {
@@ -331,10 +340,59 @@ async function run() {
         const contracts = await db.playerContract.findMany({ where: { leagueId } })
         assert.equal(contracts.length, done.picks.length)
         assert.ok(contracts.every((c) => c.salary > 0 && c.yearsTotal > 0))
+        // Check every slot against the persisted contract, then query the same roster through both readers.
+        assert.equal(next.season, 2032)
+        for (const pick of done.picks) {
+          const contract = contracts.find((c) => c.playerId === pick.playerId)
+          assert.ok(contract, 'missing contract at ' + pick.overall)
+          assert.equal(contract.yearSigned, next.season)
+          assert.equal(contract.rosterId, pick.rosterId)
+        }
+        const { buildSalaryCapContextForChimmy } = require('../lib/salary-cap/ai/salaryCapContextForChimmy')
+        const { prepareProposalCap } = require('../lib/trade-value-console/proposalCap')
+        const mine = contracts.filter((c) => c.rosterId === a)
+        const theirs = contracts.filter((c) => c.rosterId === b)
+        assert.equal(mine.length, 2)
+        assert.equal(theirs.length, 2)
+        const context = await buildSalaryCapContextForChimmy(leagueId, uid, 'What contracts are on my roster?')
+        assert.ok(
+          context.includes('League cap year: 2032') && context.includes('$210'),
+          'Chimmy cap year or growth mismatch',
+        )
+        for (const c of mine) {
+          assert.ok(
+            context.includes(
+              JSON.stringify({
+                player: c.playerName ?? c.playerId,
+                salary: c.salary,
+                seasonsLeftIncludingCurrent: c.yearsTotal,
+                lastSeason: c.yearSigned + c.yearsTotal - 1,
+                onYourRoster: true,
+                status: c.status,
+              }),
+            ),
+            'Chimmy contract mismatch',
+          )
+        }
+        const review = await prepareProposalCap({
+          leagueId,
+          userId: uid,
+          opponentTeamExternalId: b,
+          requiresCap: true,
+        })
+        const swap = await review(
+          [{ kind: 'player', playerId: mine[0].playerId }],
+          [{ kind: 'player', playerId: theirs[0].playerId }],
+        )
+        const impact = swap.impact?.years?.[0]
+        assert.ok(impact, 'OS cap result unavailable: ' + swap.status)
+        assert.equal(impact.fromCapHit, mine[1].salary + theirs[0].salary)
+        assert.equal(impact.toCapHit, theirs[1].salary + mine[0].salary)
+        console.log('RESULT Chimmy and OS', sport, impact.fromCapHit, impact.toCapHit)
         console.log('RESULT contracts', sport, contracts.length)
       } catch (e) {
         process.exitCode = 1
-        console.log('RESULT ERROR', sport, String(e.message).split('\n')[0].slice(0, 160), e.cause?.code)
+        console.log('RESULT ERROR', sport, e.code, String(e.message).trim().split('\n')[0].slice(0, 160), e.cause?.code)
       } finally {
         await db.draftPoolCache.deleteMany({ where: { leagueId } })
         await db.league.deleteMany({ where: { id: leagueId, tenantId, userId: uid } })

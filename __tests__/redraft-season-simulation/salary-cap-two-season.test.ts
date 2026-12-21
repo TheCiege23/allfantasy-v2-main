@@ -12,11 +12,10 @@ import { ensureRedraftSeason, ensureScheduleForNewSeason } from '@/lib/redraft/f
 import { recalculateMatchupsForSeasonWeek, buildLeagueStatScorer } from '@/lib/redraft/scoringEngine'
 import { finalizeRedraftWeek } from '@/lib/redraft/weekFinalizer'
 import { updateStandings } from '@/lib/redraft/standingsEngine'
-import { advanceNflRedraftScheduleWeek } from '@/lib/schedule-runtime/resolveNflRedraftScheduleRuntime'
 import { scoreActivePlayoffRound } from '@/lib/playoff-runtime/playoffRoundScoring'
 import { loadSeasonRecapInput } from '@/lib/season-recap/loadSeasonRecapInput'
 import { computeSeasonRecap } from '@/lib/season-recap/computeSeasonRecap'
-import { rollPostseason } from '@/lib/season-week/rollSeasonWeek'
+import { rollSeasonWeeks, rollPostseason } from '@/lib/season-week/rollSeasonWeek'
 import { ensureDynastyNextSeason } from '@/lib/redraft/offseason/startDynastyNewSeason'
 import { applySalaryCapRenewal } from '@/lib/salary-cap/SalaryCapOffseasonCalendar'
 
@@ -37,7 +36,13 @@ vi.mock('@/lib/season-week/deriveDailySportSeasonStart', async importOriginal =>
   } }
 })
 
-const state = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof createInMemoryPrisma>, final: false }))
+const state = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof createInMemoryPrisma>, final: false, week: 1 }))
+vi.mock('@/lib/season-week/seasonWeekService', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/season-week/seasonWeekService')>(),
+  resolveSeasonWeekForRedraftSeason: async () => ({
+    ok: true, phase: 'regular', sportWeek: state.week, sportWeekComplete: state.final,
+  }),
+}))
 vi.mock('@/lib/prisma', () => ({ get prisma() { return state.db }, get default() { return state.db } }))
 vi.mock('@/lib/redraft/weekGames', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/redraft/weekGames')>(),
@@ -130,8 +135,24 @@ it.each(fixtures)('%s corrects weekly results and records two dynasty champions 
         slot.rosterId = team.id
         for (const p of players.filter(p => p.slot === slot.slot)) p.rosterId = team.id
       }
-      await db.redraftSeason.update({ where: { id: seasonId }, data: { status: 'active', currentWeek: 1 } })
-      await db.league.update({ where: { id: leagueId }, data: { lifecycleState: 'in_season' } })
+      state.week = 1
+      state.final = false
+      const held = await rollSeasonWeeks({ prisma: db as any })
+      expect(held.dynastyKickoff, JSON.stringify(held)).toMatchObject([{ seasonId, action: 'held', detail: 'SALARY_CAP_ROOKIE_DRAFT_REQUIRED' }])
+      // The PostgreSQL rehearsal drives the room. Reproduce its completed-board handoff here.
+      const generic = rowsOf(db, 'Roster')
+      const order = slots.map(s => ({ ...s, rosterId: generic.find(r => r.platformUserId === s.userId)!.id }))
+      const rookie = await db.draftSession.create({ data: {
+        leagueId, status: 'completed', draftModeLabel: 'rookie', sportType: sport,
+        draftType: 'linear', rounds: 1, teamCount, slotOrder: order,
+      } })
+      for (const s of order) {
+        const playerId = 'rookie-' + s.slot
+        await db.draftPick.create({ data: { sessionId: rookie.id, overall: s.slot, round: 1, slot: s.slot,
+          rosterId: s.rosterId, playerId, playerName: playerId, position, team: 'FA' } })
+      }
+      const kickoff = await rollSeasonWeeks({ prisma: db as any })
+      expect(kickoff.dynastyKickoff, JSON.stringify(kickoff)).toMatchObject([{ seasonId, action: 'activated' }])
     }
     vi.setSystemTime(new Date((season + 1) + '-08-01T16:00:00Z'))
     const unit = buildLeagueStatScorer({ sport, settings })!({ [stat]: 1 }, position)
@@ -152,6 +173,7 @@ it.each(fixtures)('%s corrects weekly results and records two dynasty champions 
       })) })
     }
     for (let week = 1; week < row.playoffStartWeek; week++) {
+      state.week = week
       await scores(week, false)
       const expected = new Map(slots.map(s => [s.rosterId, s.slot * unit]))
       if (week === 2) {
@@ -178,8 +200,9 @@ it.each(fixtures)('%s corrects weekly results and records two dynasty champions 
           record.pointsAgainst += opponent
         }
       }
-      const advanced = await advanceNflRedraftScheduleWeek({ seasonId, action: 'advance_week', week, actorUserId: userId })
-      expect(advanced.ok, JSON.stringify(advanced)).toBe(true)
+      const advanced = await rollSeasonWeeks({ prisma: db as any })
+      expect(advanced.advanced, JSON.stringify(advanced)).toBe(1)
+      expect((await rollSeasonWeeks({ prisma: db as any })).advanced).toBe(0)
       const saved = standings()
       for (const r of saved) expect(r).toMatchObject(records.get(r.id)!)
       expect(await seal(week)).toMatchObject({ alreadyFinal: true })
