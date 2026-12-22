@@ -29,3 +29,16 @@ export function inventoryLot(session: Board, pick: Selection): DispersalAsset | 
       Number.isSafeInteger(lot.faabAmount) && Number(lot.faabAmount) > 0) return lot
   return null
 }
+
+export function lotName(lot: DispersalAsset) {
+  return lot.assetType === 'faab' ? lot.faabAmount + ' FAAB' : lot.pickLabel || 'Future pick'
+}
+
+export function visibleLots(session: Board & { picks: Selection[] }) {
+  if (session.draftModeLabel !== 'dispersal') return []
+  const assets = (session.dispersalPoolConfig as { assets?: DispersalAsset[] } | null)?.assets
+  if (!Array.isArray(assets)) return []
+  return assets.filter(a => a?.id && !session.picks.some(p => p.playerId === a.id) &&
+    inventoryLot(session, { assetType: 'dispersal_asset', playerId: a.id }))
+    .map(a => ({ id: a.id, name: lotName(a), sourceRosterId: a.sourceRosterId, originalRosterId: a.originalOwnerRosterId }))
+}
