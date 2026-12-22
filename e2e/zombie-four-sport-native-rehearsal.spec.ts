@@ -1,4 +1,4 @@
-import { separateFixtureWhisperers, seedFinalNflFixtureTotals, fixtureNflDraftPositions, acceptFixtureNflWhispererOffer } from './helpers/zombie-current-policy-fixture'
+import { separateFixtureWhisperers, seedFinalFixtureTotals, fixtureDraftPositions, acceptFixtureWhispererOffers } from './helpers/zombie-current-policy-fixture'
 import { finalizeRosterAssignments } from '../lib/live-draft-engine/RosterAssignmentService'
 import { startDraftSession } from '../lib/live-draft-engine/DraftSessionService'
 import { createZombieLeague } from '../lib/zombie/setupEngine'
@@ -142,9 +142,7 @@ test('signed-in NFL, NBA, NHL, MLB Zombie leagues draft and settle one week @zom
 
       const draft = await prisma.draftSession.findFirstOrThrow({ where: { leagueId } })
       await prisma.draftPick.deleteMany({ where: { sessionId: draft.id } })
-      const positions = sport === 'NFL' ? await fixtureNflDraftPositions(leagueId) :
-        sport === 'NBA' ? ['PG', 'SG', 'SF', 'PF', 'C'] :
-        sport === 'NHL' ? ['C', 'LW', 'RW', 'D', 'G'] : ['P', 'C', '1B', '2B', 'SS', 'OF']
+      const positions = await fixtureDraftPositions(leagueId, sport)
       await prisma.draftPick.createMany({ data: Array.from({ length: draft.rounds * 8 }, (_, i) => {
         const round = Math.floor(i / 8)
         const slot = i % 8
@@ -152,7 +150,7 @@ test('signed-in NFL, NBA, NHL, MLB Zombie leagues draft and settle one week @zom
         return {
           sessionId: draft.id, overall: i + 1, round: round + 1, slot: owner + 1,
           rosterId: rosters[owner].id, playerId: `${marker}-${sport}-${i}`,
-          playerName: `Fixture Player ${i + 1}`, position: sport === 'NFL' ? (positions[round] ?? 'RB') : positions[round % positions.length],
+          playerName: `Fixture Player ${i + 1}`, position: positions[round % positions.length],
           sportType: sport, source: 'simulation_fixture',
         }
       }) })
@@ -163,7 +161,7 @@ test('signed-in NFL, NBA, NHL, MLB Zombie leagues draft and settle one week @zom
       const season = await prisma.redraftSeason.findFirstOrThrow({ where: { leagueId } })
       const activated = await ensureZombieSeasonActivated({ leagueId, redraftSeasonId: season.id })
       expect(activated.ok, `${sport}: ${JSON.stringify(activated)}`).toBe(true)
-      await acceptFixtureNflWhispererOffer(leagueId)
+      await acceptFixtureWhispererOffers(leagueId)
       const active = await prisma.zombieLeague.findUniqueOrThrow({ where: { leagueId } })
       expect(active.status).toBe('active')
       const lockedRules = await page.request.patch('/api/zombie/settings', {
@@ -216,7 +214,7 @@ test('signed-in NFL, NBA, NHL, MLB Zombie leagues draft and settle one week @zom
         fixtureTotals.set(matchup.awayRosterId!, awayScore)
         await prisma.redraftMatchup.update({ where: { id: matchup.id }, data: { homeScore, awayScore, status: 'final' } })
       }
-      if (sport === 'NFL') await seedFinalNflFixtureTotals(leagueId, season.id, season.season, week, fixtureTotals)
+      await seedFinalFixtureTotals(leagueId, sport, season.id, season.season, week, fixtureTotals)
       const settled = await runWeeklyResolution(active.id, week)
       expect(settled.resolution?.status, `${sport} week ${week}`).toBe('complete')
       expect(settled.resolution?.infectionCount).toBeGreaterThanOrEqual(1)
@@ -265,7 +263,7 @@ test('signed-in NFL, NBA, NHL, MLB Zombie leagues draft and settle one week @zom
     }
   } finally {
     await prisma.sportsGame.deleteMany({ where: { source: { in: ['zombie_synthetic_fixture', 'api_sports'] }, OR: leagueIds.map(id => ({ externalId: { startsWith: `zombie-fixture:${id}:` } })) } })
-    await prisma.playerWeeklyScore.deleteMany({ where: { playerId: { startsWith: marker + '-NFL-' } } })
+    await prisma.playerWeeklyScore.deleteMany({ where: { playerId: { startsWith: marker + '-' } } })
     await prisma.analyticsEvent.deleteMany({ where: { userId: { in: userIds } } })
     for (const leagueId of leagueIds) await prisma.automationLock.deleteMany({ where: { lockKey: `draft:${leagueId}:pick` } })
     await prisma.league.deleteMany({ where: { id: { in: leagueIds } } })
