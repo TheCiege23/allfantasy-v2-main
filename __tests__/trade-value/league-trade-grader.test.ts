@@ -19,6 +19,13 @@ const h = vi.hoisted(() => ({
   dynastySettings: false,
   overlayCalls: [] as Array<Record<string, unknown>>,
   overlayResult: undefined as unknown,
+  teams: null as unknown,
+  teamRequests: [] as unknown[],
+}))
+
+// Both teams' rosters and standings (`loadDealTeams.ts`), read only when a deal is graded from the viewer's side.
+vi.mock('@/lib/decision-os/trade/loadDealTeams', () => ({
+  createDealTeams: () => async (request: unknown) => (h.teamRequests.push(request), h.teams),
 }))
 
 // The learned market (owner's call, 2026-11-22): every grade on today's chart loads it. A spy records each load;
@@ -161,6 +168,8 @@ beforeEach(() => {
   h.dynastySettings = false
   h.overlayCalls = []
   h.overlayResult = undefined
+  h.teams = null
+  h.teamRequests = []
   delete process.env.TRADE_MARKET_IN_GRADES
 })
 
@@ -323,6 +332,48 @@ describe('createLeagueTradeGrader', () => {
     expect(h.rosterNeedCalls).toEqual([{ players: ['p1'] }])
     expect(h.needCalls).toBe(0)
     expect(view.rosterFit?.percentDiff).toBeGreaterThan(0)
+  })
+
+  describe('each team’s own letter (2026-12-22)', () => {
+    const seat = (rosterId: string, ids: string[], window: unknown = null) => ({ rosterId, playerData: { players: ids }, ids, activeIds: ids, window })
+    const contending = { status: 'contending', nowWeight: 1.25, standing: '1st of 12, 4 games clear of the last playoff spot', source: 'standings' }
+    const rebuilding = { status: 'rebuilding', nowWeight: 0.75, standing: '12th of 12, 5 games behind the last playoff spot', source: 'standings' }
+    const deal = { give: [{ kind: 'player' as const, name: 'Drake London', playerId: 'NFL:2', providerIdentity: { provider: 'sleeper' as const, id: '2' } }], get: [{ kind: 'player' as const, name: 'Jaxon Smith-Njigba', playerId: 'NFL:3', providerIdentity: { provider: 'sleeper' as const, id: '3' } }], viewerSide: true }
+
+    it('prices the other roster from ITS side: what they receive is what you send', async () => {
+      h.teams = { you: seat('r1', ['2']), others: [], partner: seat('r2', ['3']), nflSeasonLeft: 0.5 }
+      const v = graded(await (await createLeagueTradeGrader({ leagueId: 'L1', userId: 'u' }))!.grade({ ...deal, partner: 'r2' }))
+      expect(h.teamRequests).toEqual([{ needRoster: null, partner: 'r2' }])
+      expect(h.rosterNeedCalls).toEqual([{ players: ['3'] }])
+      // The stub pays 20% more for what a roster RECEIVES, so Drake London is worth 4,800 to them.
+      expect(v.partnerFit).toMatchObject({ giveValue: 5000, getValue: 4800, percentDiff: -4 })
+      expect(v.partnerFit!.moves.map((m) => [m.side, m.name])).toEqual([['get', 'Drake London']])
+      expect([v.partnerLetter, v.partnerLetterBasis]).toEqual(['C', 'their_team'])
+    })
+
+    it('weighs a veteran up for a contender and down for a rebuilder, off his one-season price', async () => {
+      h.chart = [
+        { player: { name: 'Drake London', position: 'WR', sleeperId: '2' }, value: 4000, redraftValue: 6000 },
+        { player: { name: 'Jaxon Smith-Njigba', position: 'WR', sleeperId: '3' }, value: 5000, redraftValue: 500 },
+      ]
+      h.prices.set('Jaxon Smith-Njigba', 4000)
+      h.teams = { you: seat('r1', ['2'], rebuilding), others: [], partner: seat('r2', ['3'], contending), nflSeasonLeft: 1 }
+      const v = graded(await (await createLeagueTradeGrader({ leagueId: 'L1', userId: 'u' }))!.grade(deal))
+      const [veteran, young] = v.lines
+      expect(veteran!.nowShare!).toBeGreaterThan(young!.nowShare! * 5)
+      expect(v.rosterFit!.giveValue).toBeLessThan(4000)
+      expect(v.partnerFit!.getValue).toBeGreaterThan(4800)
+      expect(v.standingNotes?.you).toMatch(/^You’re outside the playoff spots/)
+      expect(v.standingNotes?.partner).toMatch(/^They’re contending/)
+      expect(v.market!.letter).toBe('C')
+    })
+
+    it('never reads the teams for a completed trade or a grade with no viewer', async () => {
+      h.teams = { you: seat('r1', ['2'], contending), others: [], partner: seat('r2', ['3'], rebuilding), nflSeasonLeft: 1 }
+      const v = graded(await (await createLeagueTradeGrader({ leagueId: 'L1', userId: 'u' }))!.grade({ ...deal, viewerSide: false }))
+      expect(h.teamRequests).toEqual([])
+      expect([v.partnerFit, v.standingNotes]).toEqual([undefined, undefined])
+    })
   })
 
   it('roster need is priced only when the graded side is the viewer', async () => {

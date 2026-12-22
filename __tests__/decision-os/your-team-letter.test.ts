@@ -1,7 +1,8 @@
 /**
  * The your-team NFL letter (Guap's ruling, 2026-10-10): on the viewer's own trades the headline letter is
- * league value adjusted for THEIR roster need; the league-value grade is kept beside it in `market`, the
- * partner's letter stays on it, and contention does not move it.
+ * league value adjusted for THEIR roster need; the league-value grade is kept beside it in `market`. With no
+ * roster read for the partner, their letter stays on it; `team-letters.test.ts` covers the two-team rule
+ * and contending or rebuilding (2026-12-22).
  */
 import { describe, expect, it } from 'vitest'
 import {

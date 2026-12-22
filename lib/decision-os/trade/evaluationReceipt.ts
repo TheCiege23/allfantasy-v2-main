@@ -19,6 +19,9 @@ const grade = z.discriminatedUnion('graded', [
     leagueType: leagueTypeBasis, moves: z.array(move).max(48).optional(), needGap: z.string().max(6000).nullable().optional(),
     recommendation: z.string().max(6000).optional(),
     rosterFit: z.object({ giveValue: z.number().finite(), getValue: z.number().finite(), percentDiff: z.number().finite(), moves: z.array(move).max(48) }).nullable().optional(),
+    // Why the standings moved a letter (2026-12-22). The other team's roster detail (`partnerFit`) is not saved.
+    standingNotes: z.object({ you: z.string().max(600).optional(), partner: z.string().max(600).optional() }).nullable().optional(),
+    partnerLetterBasis: z.literal('their_team').optional(),
     // The roster-spot credit inside giveValue/getValue (`rosterSpotCharge.ts`); kept so a receipt still adds up.
     rosterSpot: z.object({ side: z.enum(['give', 'get']), spots: z.number().int().positive(), valuePerSpot: z.number().finite().nonnegative(), value: z.number().finite().nonnegative() }).nullable().optional(),
     // How the letter was taken (`withYourTeamLetter`, 2026-10-10) and, under a your-team headline, the

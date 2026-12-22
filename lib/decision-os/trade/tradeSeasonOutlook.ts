@@ -74,6 +74,32 @@ export function completeRemainingSchedule(ids: string[], rows: ScheduleRow[], we
   return new Map(ids.map((id) => [id, Math.max(0, last - week + 1)]))
 }
 
+/**
+ * The standings to read a team's place from. AllFantasy's own leagues keep the live record on the season's rosters,
+ * not on `LeagueTeam`; an import's `LeagueTeam` rows are returned as they are, with `season` null.
+ */
+export async function nativeStandings<T extends OutlookTeam>(
+  league: Pick<OutlookLeague, 'id' | 'season' | 'platform' | 'platformLeagueId'>, standings: T[], rosters: OutlookRoster[],
+) {
+  const season = nativeWeeklyLeague(league) ? await prisma.redraftSeason.findUnique({
+    where: { leagueId_season: { leagueId: league.id, season: league.season } },
+    select: { id: true, currentWeek: true, playoffStartWeek: true, medianGame: true },
+  }) : null
+  if (!season) return { season, standings }
+  const rows = await prisma.redraftRoster.findMany({ where: { seasonId: season.id },
+    select: { id: true, wins: true, losses: true, ties: true, pointsFor: true } })
+  const byTeam = new Map(rosters.flatMap((roster) => {
+    const team = teamForTradeRoster(roster, standings)
+    const row = rows.find((entry) => entry.id === roster.redraftRosterId)
+    return team && row ? [[team.id, row] as const] : []
+  }))
+  if (byTeam.size !== standings.length) return { season, standings }
+  return { season, standings: standings.map((team) => {
+    const { wins, losses, ties, pointsFor } = byTeam.get(team.id)!
+    return { ...team, wins, losses, ties, pointsFor }
+  }) }
+}
+
 export async function loadTradeSeasonOutlook(league: OutlookLeague, standings: OutlookTeam[], rosters: OutlookRoster[]) {
   const out = new Map<string, TradeAdviceSeason>()
   const format = weeklyFormat(league)
@@ -127,23 +153,8 @@ export async function loadTradeSeasonOutlook(league: OutlookLeague, standings: O
   const simpleRace = nativeLeague && format === 'head-to-head' && !standings.some((team) => team.divisionId) &&
     canCertifyWeeklyPlayoffStatus(settings, playoffFormat.playoffTeamsSource)
 
-  const native = nativeLeague ? await prisma.redraftSeason.findUnique({
-    where: { leagueId_season: { leagueId: league.id, season: league.season } },
-    select: { id: true, currentWeek: true, playoffStartWeek: true, medianGame: true },
-  }) : null
-  if (native) {
-    const rows = await prisma.redraftRoster.findMany({ where: { seasonId: native.id },
-      select: { id: true, wins: true, losses: true, ties: true, pointsFor: true } })
-    const byTeam = new Map(rosters.flatMap((roster) => {
-      const team = teamForTradeRoster(roster, standings)
-      const row = rows.find((entry) => entry.id === roster.redraftRosterId)
-      return team && row ? [[team.id, row] as const] : []
-    }))
-    if (byTeam.size === standings.length) standings = standings.map((team) => {
-      const { wins, losses, ties, pointsFor } = byTeam.get(team.id)!
-      return { ...team, wins, losses, ties, pointsFor }
-    })
-  }
+  const { season: native, standings: current } = await nativeStandings(league, standings, rosters)
+  standings = current
   const week = native?.currentWeek || leagueWeekFromSettings(settings)
   const playoffStart = native?.playoffStartWeek ?? (nativeLeague ? league.playoffStartWeek : null)
   const last = playoffStart && playoffStart > 1 ? playoffStart - 1 : playoffFormat.regularSeasonEndWeek

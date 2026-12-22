@@ -343,10 +343,12 @@ function verdictFromGradeLabel(label: string | null | undefined): VerdictKey {
     case "Major win (you)":
       return "SMASH ACCEPT"
     case "Slightly favors you":
+    case "Good for both teams":
       return "LEAN ACCEPT"
     case "Even":
       return "FAIR"
     case "Slightly favors opponent":
+    case "Bad for both teams":
       return "LEAN DECLINE"
     case "Major overpay":
       return "SMASH DECLINE"

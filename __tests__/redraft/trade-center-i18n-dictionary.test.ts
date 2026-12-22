@@ -205,6 +205,6 @@ describe('tradeCenter.* dictionary — the child panels', () => {
           (v.includes(' ') && [`'${v}'`, `"${v}"`, `\`${v}\``].some((q) => code.includes(q))),
       )
     // The one grade's labels arrive from the server in English; the block panel matches them to translate.
-    expect(leaks.sort()).toEqual(['Major overpay', 'Major win (you)', 'Slightly favors opponent', 'Slightly favors you'])
+    expect(leaks.sort()).toEqual(['Bad for both teams', 'Good for both teams', 'Major overpay', 'Major win (you)', 'Slightly favors opponent', 'Slightly favors you'])
   })
 })

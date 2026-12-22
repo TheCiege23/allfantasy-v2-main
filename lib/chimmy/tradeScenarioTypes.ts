@@ -110,11 +110,14 @@ export type ReadyTradeScenario = {
     /** Why there is no grade, when there is none. */
     withheld?: string | null
     divisionImpacts?: readonly TradeDivisionImpact[]
-    /** The other team's letter for the same deal, on league value — the mirror of the market letter. */
+    /** The other team's letter for the same deal: for their own team when `partnerForTheirTeam`, else on league value. */
     partnerGrade?: string | null
+    partnerForTheirTeam?: boolean
+    /** Why contending or rebuilding moved each team's letter, verbatim from the grade. */
+    standingNotes?: { you?: string; partner?: string } | null
     /**
      * Set when `grade` is the YOUR-TEAM letter (league value adjusted for the viewer's roster need,
-     * 2026-10-10): the same deal's league-value letter, which the other manager and trade history see.
+     * 2026-10-10): the same deal's league-value letter, which trade history shows.
      */
     marketGrade?: string | null
     /**

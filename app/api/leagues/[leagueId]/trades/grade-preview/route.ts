@@ -25,7 +25,8 @@ export const dynamic = 'force-dynamic'
  * Membership is checked here (`assertLeagueMember`), which is what `createLeagueTradeGrader` requires
  * of its caller.
  *
- * TWO TEAMS: `{ give, get }` from the viewer's side, answered as `{ grade }`.
+ * TWO TEAMS: `{ give, get, partnerRosterId }` from the viewer's side, answered as `{ grade }`. The partner gives the other
+ * team its own letter even when you ask only for picks, which name nobody.
  * THREE TO FIVE TEAMS (2026-12-02): `{ teams: [rosterId…], moves: [{ from, to, asset }] }`, answered as
  * `{ multi: { teams: [{ rosterId, grade }], fairness } }`: every team graded on what it sends against what it
  * gets, by the same grader (`multiTeamTradeGrade.ts`). More than five teams is refused in plain words.
@@ -85,7 +86,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
   const gate = await assertLeagueMember(leagueId, userId)
   if (!gate.ok) return NextResponse.json({ error: 'Forbidden' }, { status: gate.status })
 
-  const body = (await req.json().catch(() => null)) as { give?: unknown; get?: unknown; teams?: unknown; moves?: unknown } | null
+  const body = (await req.json().catch(() => null)) as { give?: unknown; get?: unknown; partnerRosterId?: unknown; teams?: unknown; moves?: unknown } | null
   const multi = readMultiTeam(body)
   if (multi) {
     if ('tooMany' in multi) return NextResponse.json({ multi: { teams: [], fairness: null, reason: TOO_MANY_TEAMS_REASON } })
@@ -119,7 +120,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
 
   try {
     const grader = await createLeagueTradeGrader({ leagueId, userId }).catch(() => null)
-    const g = await gradeDeal(grader, { give: composerGradeInputs(give), get: composerGradeInputs(get), viewerSide: true })
+    // Matched against this league's own rosters; an id from anywhere else names no team.
+    const partner = typeof body?.partnerRosterId === 'string' ? body.partnerRosterId : null
+    const g = await gradeDeal(grader, { give: composerGradeInputs(give), get: composerGradeInputs(get), viewerSide: true, partner })
     return NextResponse.json({ grade: suggestionGradeFrom(g) })
   } catch {
     return NextResponse.json({ grade: { graded: false, reason: 'This trade could not be graded just now.' } })

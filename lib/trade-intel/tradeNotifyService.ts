@@ -937,7 +937,8 @@ async function notifyOffers(args: {
           const grader = await createLeagueTradeGrader({ leagueId: row.id, userId: recipient.id }).catch(() => null)
           const give = gradeInputsFromPending(assetsGiven, 'sleeper')
           const get = gradeInputsFromPending(assetsReceived, 'sleeper')
-          const grade = await gradeDeal(grader, { give, get, viewerSide: true }).catch(() => null)
+          const others = offer.rosterIds.filter((id) => id !== rosterId)
+          const grade = await gradeDeal(grader, { give, get, viewerSide: true, partner: others.length === 1 ? String(others[0]) : null }).catch(() => null)
           // The emailed letter, on record for this recipient (Trade OS), linked to the Sleeper offer.
           // `receiptIdForGrade` never throws, so a failed save cannot cost the recipient their alert.
           if (grade) {

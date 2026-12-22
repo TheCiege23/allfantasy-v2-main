@@ -192,11 +192,24 @@ describe('POST /api/leagues/[leagueId]/trades/grade-preview', () => {
     const { grade } = await response.json()
     expect(grade).toMatchObject({ letter: 'C', leagueValueLetter: 'D', partnerLetter: 'B' })
     render(<ComposerGradeLine grade={grade} partnerName="Jordan" />)
-    expect(screen.getByTestId('composer-grade').textContent).toContain('For your roster: C · League value: You D · Jordan B')
+    expect(screen.getByTestId('composer-grade').textContent).toContain('For your team: C · League value: You D · Jordan B')
+  })
+
+  it('shows each team’s own letter, and why the standings moved them (2026-12-22)', async () => {
+    const standingNotes = { you: 'You’re contending (1st of 12, 4 games clear of the last playoff spot), so this season’s points count 25% more for you.' }
+    h.gradeDeal.mockResolvedValue({
+      ...GRADED, letter: 'B', partnerLetter: 'B', partnerLetterBasis: 'their_team', letterBasis: 'your_team', label: 'Good for both teams', standingNotes,
+      market: { letter: 'C', partnerLetter: 'C', label: 'Even', giveValue: 6100, getValue: 6100, percentDiff: 0 },
+    })
+    const response = await call({ give: [{ kind: 'player', id: '6813', name: 'Travis Kelce' }], get: [{ kind: 'faab', amount: 25 }], partnerRosterId: 'r2' })
+    const { grade } = await response.json()
+    render(<ComposerGradeLine grade={grade} partnerName="Jordan" />)
+    expect(screen.getByTestId('composer-grade').textContent).toContain('For your team: B · For Jordan: B · League value: C')
+    expect(screen.getByTestId('composer-grade-standing').textContent).toBe(`You: ${standingNotes.you}`)
   })
 
   it('grades the composed deal from the viewer’s side on the league’s own grader', async () => {
-    const res = await call({ give: [{ kind: 'player', id: '6813', name: 'Travis Kelce' }], get: [{ kind: 'pick', season: 2027, round: 1, label: '2027 1st' }] })
+    const res = await call({ give: [{ kind: 'player', id: '6813', name: 'Travis Kelce' }], get: [{ kind: 'pick', season: 2027, round: 1, label: '2027 1st' }], partnerRosterId: 'r2' })
     expect(await res.json()).toEqual({ grade: GRADED })
     expect(h.createGrader).toHaveBeenCalledWith({ leagueId: 'L1', userId: 'u1' })
     expect(h.gradeDeal).toHaveBeenCalledWith(
@@ -205,6 +218,8 @@ describe('POST /api/leagues/[leagueId]/trades/grade-preview', () => {
         give: { assets: [{ kind: 'player', playerId: '6813', name: 'Travis Kelce' }], unpriceable: [] },
         get: { assets: [{ kind: 'pick', year: 2027, round: 1, label: '2027 1st' }], unpriceable: [] },
         viewerSide: true,
+        // Only picks are asked for, so nothing but this names the other team.
+        partner: 'r2',
       },
     )
   })
@@ -216,6 +231,7 @@ describe('wiring', () => {
 
   it('the composer asks for the composed deal’s grade and shows "% value match" only without one', () => {
     expect(modal).toMatch(/\/trades\/grade-preview/)
+    expect(modal).toMatch(/JSON\.stringify\(\{ give, get, partnerRosterId: partnerRoster\.rosterId \}\)/)
     expect(modal).toMatch(/proposal\.grade \? reasonWithoutValueGap\(proposal\.reason\) : `\$\{proposal\.fairness\}% value match/)
     // Changed 2026-12-02: three-team deals are graded now (every team, plus one fairness line).
     expect(modal).not.toMatch(/Three-team trades aren&apos;t graded\./)

@@ -167,12 +167,12 @@ export async function runTradeAgentForLeague(leagueId: string, runDate: string, 
         const give = toAgentAssets(pkg.giveAssets)
         const get = toAgentAssets(pkg.receiveAssets)
         if (!give || !get) continue
-        const viewer = await grader.grade({ give: toInputs(give), get: toInputs(get), viewerSide: true, needRoster: { playerData: myRoster.playerData } })
+        const viewer = await grader.grade({ give: toInputs(give), get: toInputs(get), viewerSide: true, needRoster: { playerData: myRoster.playerData, rosterId: myRoster.id } })
         result.graded += 1
         // The cheap half first: most packages fail on the viewer's side, and need not be graded twice.
         // "Fair on paper" is the league-value letter, never the your-team headline (`qualifyDeal`).
         if (!viewer.graded || marketLetterOf(viewer) !== 'C' || !(viewer.rosterFit && viewer.rosterFit.percentDiff > 0)) continue
-        const theirs = await grader.grade({ give: toInputs(get), get: toInputs(give), viewerSide: true, needRoster: { playerData: partnerRoster.playerData } })
+        const theirs = await grader.grade({ give: toInputs(get), get: toInputs(give), viewerSide: true, needRoster: { playerData: partnerRoster.playerData, rosterId: partnerRoster.id } })
         result.graded += 1
         const verdict = qualifyDeal(viewer, theirs)
         // A suggestion is stored on league value — its premise — and carries each side's fit beside it.

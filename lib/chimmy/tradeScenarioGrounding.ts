@@ -529,7 +529,10 @@ export async function buildTradeScenario(
           basis: grade.basis,
           withheld: null,
           // A multi-team trade grades the viewer's side only: where the viewer's players go is not known.
-          partnerGrade: !multiTeam && receipt.partnerGrade.graded ? receipt.partnerGrade.letter : null,
+          // The letter the Trade Center shows them: their own team's when their roster was read, else league value.
+          partnerGrade: multiTeam ? null : grade.partnerLetter,
+          ...(!multiTeam && grade.partnerLetterBasis === 'their_team' ? { partnerForTheirTeam: true } : {}),
+          ...(!multiTeam && grade.standingNotes ? { standingNotes: grade.standingNotes } : {}),
           marketGrade: grade.letterBasis === 'your_team' && grade.market ? grade.market.letter : null,
           marketEvidence: marketEvidenceOf(grade),
           adjustmentReasons: adjustmentEvidenceOf(grade),
@@ -670,9 +673,11 @@ export function renderTradeScenarioBlock(scenario: TradeScenario): string {
         (s.value.marketGrade
           // A your-team letter: the league values above adjusted for this user's roster need. Both letters are stated so
           // the model can never present the market letter as the user's grade, or the reverse.
-          ? `; grade ${s.value.grade} for your team${s.value.label ? ` — ${s.value.label}` : ''}, taken on these league values adjusted for your roster's needs; market grade ${s.value.marketGrade} on league value alone`
+          ? `; grade ${s.value.grade} for your team${s.value.label ? ` — ${s.value.label}` : ''}, taken on these league values adjusted for your roster's needs and your place in the standings; market grade ${s.value.marketGrade} on league value alone`
           : `; grade ${s.value.grade}${s.value.label ? ` — ${s.value.label}` : ''}`) +
-        (s.value.partnerGrade ? ` (${s.partnerTeamName}'s side grades ${s.value.partnerGrade}${s.value.marketGrade ? ' on the market' : ''})` : '') +
+        (s.value.partnerGrade ? ` (${s.partnerTeamName}'s side grades ${s.value.partnerGrade}${s.value.partnerForTheirTeam ? ' for their own team' : s.value.marketGrade ? ' on the market' : ''})` : '') +
+        (s.value.standingNotes?.you ? `. Why your letter leans: ${s.value.standingNotes.you.replace(/\.$/, '')}` : '') +
+        (s.value.standingNotes?.partner ? `. Why theirs leans: ${s.value.standingNotes.partner.replace(/\.$/, '')}` : '') +
         '. This is the same grade the Trade Center gives this trade. Quote these letters exactly; state no other grade.'
       : `- Grade: NOT GRADED — ${(s.value.withheld ?? "the trade could not be priced on this league's chart").replace(/\.$/, '')}. Do not grade it yourself.`,
     /*

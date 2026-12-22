@@ -504,7 +504,7 @@ async function resolvePendingOffers(
     const provider = t.provider ?? 'sleeper'
     const give = gradeInputsFromPending(t.assetsGiven, provider)
     const get = gradeInputsFromPending(t.assetsReceived, provider)
-    const grade = await gradeDeal(grader, { give, get, viewerSide: true })
+    const grade = await gradeDeal(grader, { give, get, viewerSide: true, partner: t.counterpartyRosterExternalId ?? null })
     grades.set(t.transactionId, grade)
     // The receipt for this letter (Trade OS); linked to the offer when it is a Sleeper one — the only provider a stored-trade link names.
     receiptIds.set(t.transactionId, await receiptIdForGrade({

@@ -242,10 +242,10 @@ export function computeRosterNeed(args: {
  */
 const NEED_PREMIUM_PER_DEFICIT = 0.06
 /** Cap when the position can simply be replaced off waivers. */
-const NEED_PREMIUM_CAP = 0.15
+export const NEED_PREMIUM_CAP = 0.15
 /** Cap when nothing at the position is available anywhere. */
 const SCARCE_PREMIUM_CAP = 0.6
-const SURPLUS_DISCOUNT = 0.04
+export const SURPLUS_DISCOUNT = 0.04
 
 /**
  * How hard this position is to fill without trading, from 0 (walk to the waiver

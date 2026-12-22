@@ -32,7 +32,9 @@ export function ComposerGradeLine({
     <span data-testid={testId} className="mt-1 block">
       <span className={compact ? 'text-[11px] font-semibold text-white/85' : 'text-[13px] font-bold text-white'}>
         {grade.leagueValueLetter
-          ? <>For your roster: {grade.letter} · League value: You {grade.leagueValueLetter} · {them} {grade.partnerLetter}</>
+          ? grade.partnerForTheirTeam
+            ? <>For your team: {grade.letter} · For {them}: {grade.partnerLetter} · League value: {grade.leagueValueLetter}</>
+            : <>For your team: {grade.letter} · League value: You {grade.leagueValueLetter} · {them} {grade.partnerLetter}</>
           : <>Grade: You {grade.letter} · {them} {grade.partnerLetter}</>}
         {grade.label && !grade.leagueValueLetter ? <span className="font-normal text-white/60"> — {grade.label}</span> : null}
       </span>
@@ -41,6 +43,10 @@ export function ComposerGradeLine({
           You get {Math.round(grade.getValue).toLocaleString()} for {Math.round(grade.giveValue).toLocaleString()} in league value
         </span>
       )}
+      {/* A letter the standings moved says so. A package card stays one line. */}
+      {compact ? null : [grade.standingNotes?.you ? `You: ${grade.standingNotes.you}` : null, grade.standingNotes?.partner ? `${them}: ${grade.standingNotes.partner}` : null]
+        .filter((note): note is string => Boolean(note))
+        .map((note) => <span key={note} data-testid={`${testId}-standing`} className="mt-0.5 block text-[11px] leading-snug text-white/70">{note}</span>)}
     </span>
   )
 }
