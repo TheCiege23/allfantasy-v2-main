@@ -112,7 +112,10 @@ module.exports=async function roomControls({page,sport,season,click,dismissNotic
       for(let i=0;i<2;i++){
         await setting.click({timeout:5000})
         await patch(()=>click('draft-room-settings-save'))
-        await page.waitForFunction(()=>document.querySelector('[data-testid="draft-room-settings-save"]')?.disabled)
+        await page.waitForFunction(()=>{
+          const save=document.querySelector('[data-testid="draft-room-settings-save"]')
+          return save?.disabled && save.textContent.includes('Save changes')
+        })
       }
       console.log('CAP_ROOM',sport,season,label,'preferences',await boxes.count(),seen.size)
       await modal.getByRole('button',{name:'Close draft settings'}).click({timeout:5000})

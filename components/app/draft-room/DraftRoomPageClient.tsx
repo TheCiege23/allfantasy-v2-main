@@ -388,6 +388,9 @@ export function DraftRoomPageClient({
    * snapshot. Polling continues for queue/chat freshness — only the session/settings merges
    * are skipped while the ref is > 0. */
   const controlActionInflightRef = useRef(0)
+  // Invalidate polls started before or during a settings write, even if
+  // their responses arrive after the server has acknowledged the change.
+  const settingsRevision = useRef(0)
   const [governanceBanner, setGovernanceBanner] = useState<{
     variant: 'success' | 'error' | 'info'
     message: string
@@ -1417,12 +1420,13 @@ export function DraftRoomPageClient({
   }, [effectiveRosterSlots])
 
   const fetchDraftSettings = useCallback(async () => {
+    const revision = settingsRevision.current
     try {
       const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/draft/settings`, { cache: 'no-store' })
       const data = await res.json().catch(() => ({}))
       if (res.ok) {
         // Don't clobber an optimistic toggle while a PATCH is still in flight.
-        if (data.draftUISettings && controlActionInflightRef.current === 0) setDraftUISettings(data.draftUISettings)
+        if (data.draftUISettings && revision === settingsRevision.current && controlActionInflightRef.current === 0) setDraftUISettings(data.draftUISettings)
         if (typeof data.orphanAiProviderAvailable === 'boolean') {
           setOrphanAiProviderAvailableState(data.orphanAiProviderAvailable)
         }
@@ -2500,6 +2504,7 @@ export function DraftRoomPageClient({
        * returns. Apply locally first, then bump the in-flight ref so a 2-second poll's
        * fetchDraftSettings can't clobber the optimistic value mid-flight. Roll back on failure. */
       let priorSettings: DraftUISettings | null = null
+      settingsRevision.current += 1
       controlActionInflightRef.current += 1
       setDraftUISettings((prev) => {
         priorSettings = prev
@@ -2525,6 +2530,7 @@ export function DraftRoomPageClient({
         if (priorSettings) setDraftUISettings(priorSettings)
         setGovernanceBanner({ variant: 'error', message: 'Network error — try the toggle again.' })
       } finally {
+        settingsRevision.current += 1
         controlActionInflightRef.current = Math.max(0, controlActionInflightRef.current - 1)
       }
     },
@@ -5844,6 +5850,7 @@ export function DraftRoomPageClient({
       presentationVariant={presentationVariant}
       draftIsAuction={session?.draftType === 'auction'}
       onSaved={() => {
+        settingsRevision.current += 1
         void fetchDraftSettings()
       }}
     />

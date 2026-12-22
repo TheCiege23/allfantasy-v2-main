@@ -87,6 +87,28 @@ function renderEditor(overrides: Partial<SalaryCapSummary['config']> = {}) {
   return { fetchMock, onSaved, sentBody }
 }
 
+describe('Offseason retention in the commissioner editor', () => {
+  it('sends the retention deadline independently of the franchise tag', async () => {
+    const { sentBody, onSaved } = renderEditor({ retentionAllowance: 0, franchiseTagEnabled: false })
+    expect(screen.queryByLabelText(/Offseason retention deadline/)).toBeNull()
+    fireEvent.change(screen.getByLabelText(/Offseason retention only/), { target: { value: '12' } })
+    fireEvent.change(screen.getByLabelText(/Offseason retention deadline/), { target: { value: '2099-03-02' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save 2 changes' }))
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalled())
+    expect(sentBody()).toEqual({ retentionAllowance: 12, retentionEndsOn: '2099-03-02' })
+  })
+
+  it('restores the Eastern day and clears the deadline when the allowance is removed', async () => {
+    const { sentBody, onSaved } = renderEditor({ retentionAllowance: 12, retentionDeadline: '2099-02-12T04:59:00.000Z' })
+    const day = screen.getByLabelText(/Offseason retention deadline/) as HTMLInputElement
+    expect(day.value).toBe('2099-02-11')
+    fireEvent.change(screen.getByLabelText(/Offseason retention only/), { target: { value: '0' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save 2 changes' }))
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalled())
+    expect(sentBody()).toEqual({ retentionAllowance: 0, retentionEndsOn: null })
+  })
+})
+
 describe('Edit league rules: the tag window field', () => {
   it('sends the chosen day, and only that', async () => {
     const { sentBody, onSaved } = renderEditor()
