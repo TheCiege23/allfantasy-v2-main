@@ -175,6 +175,8 @@ export interface NormalizedDraftEntry {
   projectedLandingSpot?: string | null
   /** Devy: draft-eligible year */
   draftEligibleYear?: number | null
+  /** A college prospect's national recruiting rank (1 is best). Orders a devy board that has no ADP. */
+  recruitingRank?: number | null
   /** Devy: true when player has graduated to NFL (promotion pipeline) */
   graduatedToNFL?: boolean
   /** C2C: explicit pool for Campus-to-Canton (college vs pro) */

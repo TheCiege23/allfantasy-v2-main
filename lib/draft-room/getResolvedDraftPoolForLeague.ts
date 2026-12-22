@@ -186,6 +186,7 @@ export type DraftPoolRawRow = {
   draftGrade?: string | null
   projectedLandingSpot?: string | null
   draftEligibleYear?: number | null
+  recruitingRank?: number | null
   graduatedToNFL?: boolean
   poolType?: 'college' | 'pro'
   imageUrl?: string | null
@@ -1646,6 +1647,15 @@ async function buildResolvedDraftPoolForLeague(
     .then((evidence) => evidence.athletes.map((athlete) => athlete.id))
     .catch(() => [])
 
+  /*
+   * A devy league's college draft is a draft of pro prospects, so its board follows national recruiting rank.
+   * The query's ORDER BY only decides WHICH prospects are read: the final sort below re-orders every entry
+   * (ADP, then projected scoring, then name), and a prospect has no ADP, so without this the best recruit
+   * was listed by name. Not for C2C, whose college players score: that board stays on projected scoring.
+   */
+  const devyBoardRank = (p: { recruitingRanking?: number | null }) =>
+    isDevyDynasty && !isC2C && typeof p.recruitingRanking === 'number' ? { recruitingRank: p.recruitingRanking } : {}
+
   if (strictPoolSeparation && (poolType === 'devy' || poolType === 'college' || poolType === 'startup_college')) {
     // Scoped to the league's college sport: unscoped, an NBA devy league drew NCAAF players and an
     // NFL one drew NCAAB players. Sports with no college layer (null) keep the old unscoped read.
@@ -1670,6 +1680,7 @@ async function buildResolvedDraftPoolForLeague(
       draftGrade: p.draftGrade ?? null,
       projectedLandingSpot: p.nflTeam ?? null,
       draftEligibleYear: p.draftEligibleYear ?? null,
+      ...devyBoardRank(p),
       graduatedToNFL: false,
       playerId: p.id ?? null,
       ...(isC2C || devyEnabled ? { poolType: 'college' as const } : {}),
@@ -1887,6 +1898,7 @@ async function buildResolvedDraftPoolForLeague(
           draftGrade: p.draftGrade ?? null,
           projectedLandingSpot: p.nflTeam ?? null,
           draftEligibleYear: p.draftEligibleYear ?? null,
+          ...devyBoardRank(p),
           graduatedToNFL: false,
           playerId: p.id ?? null,
           ...(c2cEnabled || devyEnabled ? { poolType: 'college' as const } : {}),

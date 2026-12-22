@@ -41,6 +41,8 @@ export type RawDraftPlayerLike = {
   draftGrade?: string | null
   projectedLandingSpot?: string | null
   draftEligibleYear?: number | null
+  /** A college prospect's national recruiting rank (1 is best). Orders a devy board that has no ADP. */
+  recruitingRank?: number | null
   graduatedToNFL?: boolean
   /** C2C: 'college' | 'pro' */
   poolType?: 'college' | 'pro'
@@ -244,6 +246,7 @@ export function normalizeDraftPlayer(
     draftGrade: raw.draftGrade != null ? String(raw.draftGrade).trim() : undefined,
     projectedLandingSpot: raw.projectedLandingSpot != null ? String(raw.projectedLandingSpot).trim() : undefined,
     draftEligibleYear: draftEligibleYear ?? undefined,
+    recruitingRank: typeof raw.recruitingRank === 'number' && Number.isFinite(raw.recruitingRank) && raw.recruitingRank > 0 ? raw.recruitingRank : undefined,
     graduatedToNFL: graduatedToNFL || undefined,
     poolType: raw.poolType ?? (isDevy ? 'college' : undefined),
     nflDraftProjectionSplits: raw.nflDraftProjectionSplits ?? undefined,
