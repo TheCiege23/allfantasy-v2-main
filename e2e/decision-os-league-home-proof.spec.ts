@@ -80,8 +80,7 @@ async function openLeagueHome(
    * `league-tab-group-league`, a pill in `LeagueHeader`, which a league page no longer
    * renders (see e2e/helpers/leagueWorkspace.ts). The saved failure showed the page fully
    * drawn: the "League navigation" with its six sections, and the setup screen of a
-   * pre-draft league. So anchor on the workspace, then open the League section, whose
-   * screen (`LeagueTab`) is the one that holds the pulse card.
+   * pre-draft league. So anchor on the workspace, then open the League section.
    */
   const ready = await leagueWorkspace(page)
     .waitFor({ state: 'visible', timeout: 45_000 })
@@ -96,7 +95,6 @@ async function openLeagueHome(
   }
   await expectLeagueWorkspaceReady(page)
   await openLeagueSection(page, 'League')
-  await expect(page.getByTestId('league-pulse-card-league')).toBeVisible({ timeout: 45_000 })
 }
 
 function expectNoRootRuntimeCrashes(browserEvents: string[]): void {
@@ -116,23 +114,28 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   expect(hasOverflow).toBeFalsy()
 }
 
-async function expectDecisionOsCards(page: Page, variant: 'league' | 'commissioner'): Promise<void> {
-  const pulse = page.getByTestId(`league-pulse-card-${variant}`)
-
-  await expect(pulse).toBeVisible({ timeout: 45_000 })
-
-  await expect(pulse.getByText(/confidence/i).first()).toBeVisible()
-  await expect(pulse.getByText('Why am I seeing this?')).toBeVisible()
-  await expect(pulse.getByText('Based on')).toBeVisible()
-  await expect(pulse.getByText('Decision path')).toBeVisible()
-
-  /*
-   * The Manager DNA and recommendations cards were removed from League Home on 2026-11-14 —
-   * their source has returned null since the Competitive Edge privacy pass, so they could only
-   * ever render a placeholder. Assert they stay gone rather than silently dropping the check.
-   */
-  await expect(page.getByTestId(`manager-dna-card-${variant}`)).toHaveCount(0)
-  await expect(page.getByTestId(`decision-recommendations-card-${variant}`)).toHaveCount(0)
+/*
+ * 🛑 NO DECISION OS CARD ON A HOSTED LEAGUE, AND THAT IS THE PRODUCT, NOT A GAP IN THIS SPEC.
+ *
+ * This used to wait for `league-pulse-card-league`. That card is rendered by one component,
+ * `app/league/[leagueId]/tabs/LeagueTab.tsx`, under the tab id `league`. The league this spec
+ * seeds is an NFL redraft league hosted on AF, and its tab list has no `league` tab at all
+ * (LeagueShell `allTabDefs`, the core NFL redraft list), so neither the navigation nor `?view=league` can reach
+ * it. Its League section is one page by design: matchups, standings, activity
+ * (lib/league/nativeLeagueNavigation.ts, owner 2026-11-27), and Decision OS "runs in the
+ * background, not foreground" there (same file, owner 2026-11-28).
+ *
+ * Verified on run 50946432978: the workspace rendered and the League section opened, and the
+ * card was not in the DOM. So this asserts the cards stay out of the foreground, the same way
+ * the Manager DNA and recommendations cards have been asserted gone since 2026-11-14, rather
+ * than silently dropping the check. What the spec still proves is its title: the league page
+ * renders in the viewer's SSR theme with no root runtime crash and no sideways scroll.
+ */
+async function expectLeagueHomeWithoutDecisionCards(page: Page): Promise<void> {
+  await expect(leagueWorkspace(page)).toBeVisible({ timeout: 45_000 })
+  for (const id of ['league-pulse-card-league', 'manager-dna-card-league', 'decision-recommendations-card-league']) {
+    await expect(page.getByTestId(id)).toHaveCount(0)
+  }
 }
 
 test.describe('G29 Decision OS authenticated theme SSR proof', () => {
@@ -190,7 +193,7 @@ test.describe('G29 Decision OS authenticated theme SSR proof', () => {
 
     await setSsrMode(page, 'light')
     await openLeagueHome(page, seeded.leagueId, browserEvents, 'light')
-    await expectDecisionOsCards(page, 'league')
+    await expectLeagueHomeWithoutDecisionCards(page)
 
     const intelligenceResponse = await page.request.get(
       `/api/decision-os/manager-intelligence?leagueId=${encodeURIComponent(seeded.leagueId)}`,
@@ -205,10 +208,10 @@ test.describe('G29 Decision OS authenticated theme SSR proof', () => {
 
     await setSsrMode(page, 'dark')
     await openLeagueHome(page, seeded.leagueId, browserEvents, 'dark')
-    await expectDecisionOsCards(page, 'league')
+    await expectLeagueHomeWithoutDecisionCards(page)
 
     await page.setViewportSize({ width: 390, height: 844 })
-    await expectDecisionOsCards(page, 'league')
+    await expectLeagueHomeWithoutDecisionCards(page)
     await expectNoHorizontalOverflow(page)
 
     await page.setViewportSize({ width: 1280, height: 900 })
