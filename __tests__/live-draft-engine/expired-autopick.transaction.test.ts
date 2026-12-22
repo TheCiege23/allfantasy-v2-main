@@ -118,6 +118,7 @@ const ctx = vi.hoisted(() => {
         findFirst: vi.fn(async () => null),
         create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'archive-event', ...data })),
       },
+      draftFinalization: { upsert: vi.fn() },
       draftSession: {
         // leagueId reads are findFirst now (DraftSession.leagueId is not unique); answer them from findUnique
         findFirst(...a: unknown[]) { return (this as any).findUnique(...a) },
@@ -513,7 +514,7 @@ describe('expired autopick — submitPick with source auto (same path as queue/B
       source: 'auto',
       expectedOverall: 1,
     })
-    expect(completeDraftSessionMock).toHaveBeenCalledWith('league-1')
+    expect(completeDraftSessionMock).toHaveBeenCalledWith('league-1', 'session-1')
   })
 })
 

@@ -1,10 +1,17 @@
 // @vitest-environment node
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
-const mocks = vi.hoisted(() => ({ order: [] as Array<{ slot: number; rosterId: string; displayName: string }>, finalize: vi.fn(async () => {}) }))
+const mocks = vi.hoisted(() => ({ order: [] as Array<{ slot: number; rosterId: string; displayName: string }>, finalize: vi.fn() }))
 vi.mock('@/lib/draft/draftLock', () => ({ withAuctionLock: async (_id: string, run: () => Promise<unknown>) => ({ acquired: true, value: await run() }) }))
 vi.mock('@/lib/league/league-roster-draft-gate', () => ({ isLeagueRosterDraftReady: async () => true }))
-vi.mock('@/lib/live-draft-engine/postDraftFinalizeArtifacts', () => ({ runPostDraftFinalizationArtifacts: mocks.finalize }))
+vi.mock('@/lib/live-draft-engine/postDraftFinalizeArtifacts', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/live-draft-engine/postDraftFinalizeArtifacts')>()
+  return { ...actual, runPostDraftFinalizationArtifacts: async (leagueId: string, sessionId: string) => {
+    mocks.finalize(leagueId, sessionId)
+    await actual.runPostDraftFinalizationArtifacts(leagueId, sessionId)
+  } }
+})
+vi.mock('@/lib/notifications/NotificationDispatcher', () => ({ dispatchNotification: vi.fn() }))
 vi.mock('@/lib/live-draft-engine/serverRookieStatus', () => ({ isRookieRestrictedPlayerPool: (pool: string) => pool === 'rookies_only', resolveServerRookieStatus: async () => true, isEligibleForPlayerPool: (_pool: string, status: boolean | null) => status !== false }))
 vi.mock('@/lib/live-draft-engine/DraftSessionService', () => ({ buildSlotOrderForLeague: async () => mocks.order }))
 vi.mock('@/lib/redraft/offseason/carryDynastyRosters', async original => ({ ...await original<typeof import('@/lib/redraft/offseason/carryDynastyRosters')>(), carryDynastyRostersForward: async () => ({ playersCopied: 0 }) }))
@@ -18,12 +25,22 @@ import { buildInitialAuctionSessionUpdate, nominatePlayer, placeBid, resolveAuct
 import { consumeNativeFuturePicksForDraft, lockNativeFuturePicks, transferNativeFuturePick } from '@/lib/league-trade-engine/nativeFuturePicks'
 import { planRookieAuction } from '@/lib/live-draft-engine/auction/rookieAuctionPickPolicy'
 
+function assertPilotTarget() {
+  const url = process.env.DATABASE_URL!
+  const target = new URL(url)
+  // The Prisma runtime adds connection-pool parameters to its resolved URL.
+  target.searchParams.delete('connection_limit')
+  target.searchParams.delete('pool_timeout')
+  const local = 'postgresql://draft_test@127.0.0.1:56391/phase1_full_test'
+  if (process.env.PHASE_ONE_FULL_DB === local && target.href === local) return
+  expect(target.hostname).toBe('ep-billowing-shadow-ado0fgzv-pooler.c-2.us-east-1.aws.neon.tech')
+  expect(target.pathname).toBe('/neondb')
+}
+
 const pilot = process.env.ROOKIE_AUCTION_PILOT === '1' ? describe : describe.skip
 pilot('rookie auction pick settlement on isolated Postgres', () => {
   it('rolls back a blocked draft and commits a budget conversion without losing the pick', async () => {
-    const target = new URL(process.env.DATABASE_URL!)
-    expect(target.hostname).toBe('ep-billowing-shadow-ado0fgzv-pooler.c-2.us-east-1.aws.neon.tech')
-    expect(target.pathname).toBe('/neondb')
+    assertPilotTarget()
     const id = `auction-pilot-${randomUUID()}`
     const userId = `${id}-owner`
     const order = [{ slot: 1, rosterId: `${id}-a`, displayName: 'A' }, { slot: 2, rosterId: `${id}-b`, displayName: 'B' }]
@@ -51,9 +68,7 @@ pilot('rookie auction pick settlement on isolated Postgres', () => {
   }, 90000)
 
   it('creates a future rookie auction through the real service and rolls back its default block', async () => {
-    const target = new URL(process.env.DATABASE_URL!)
-    expect(target.hostname).toBe('ep-billowing-shadow-ado0fgzv-pooler.c-2.us-east-1.aws.neon.tech')
-    expect(target.pathname).toBe('/neondb')
+    assertPilotTarget()
     const id = `auction-service-${randomUUID()}`
     const userId = `${id}-owner`
     const order = [{ slot: 1, rosterId: `${id}-a`, displayName: 'A' }, { slot: 2, rosterId: `${id}-b`, displayName: 'B' }]
@@ -94,8 +109,13 @@ pilot('rookie auction pick settlement on isolated Postgres', () => {
       expect(final.status).toBe('completed')
       expect(final.auctionBudgets).toEqual({ [order[0]!.rosterId]: 12, [order[1]!.rosterId]: 23 })
       expect(final.picks.map(row => row.rosterId)).toEqual([order[1]!.rosterId, order[0]!.rosterId])
+      expect(await prisma.draftFinalization.findUniqueOrThrow({ where: { sessionId: created.id } })).toMatchObject({
+        state: 'ready', issue: null, seasonId: result.seasonId,
+      })
+      expect((await prisma.league.findUniqueOrThrow({ where: { id } })).season).toBe(2028)
+      expect(await prisma.redraftRosterPlayer.count({ where: { roster: { seasonId: result.seasonId } } })).toBe(2)
       expect((await prisma.league.findUniqueOrThrow({ where: { id } })).lifecycleState).toBe('post_draft')
-      expect(mocks.finalize).toHaveBeenCalledWith(id)
+      expect(mocks.finalize).toHaveBeenCalledWith(id, created.id)
     } finally {
       await prisma.league.deleteMany({ where: { id } })
       await prisma.appUser.deleteMany({ where: { id: userId } })
@@ -103,8 +123,7 @@ pilot('rookie auction pick settlement on isolated Postgres', () => {
   }, 90000)
 
   it('serializes a pick trade behind auction creation and refuses the stale trade', async () => {
-    const target = new URL(process.env.DATABASE_URL!)
-    expect(target.hostname).toBe('ep-billowing-shadow-ado0fgzv-pooler.c-2.us-east-1.aws.neon.tech')
+    assertPilotTarget()
     const id = `auction-race-${randomUUID()}`
     const userId = `${id}-owner`
     const order = [{ slot: 1, rosterId: `${id}-a`, displayName: 'A' }, { slot: 2, rosterId: `${id}-b`, displayName: 'B' }]

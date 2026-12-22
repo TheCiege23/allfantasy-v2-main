@@ -1,5 +1,7 @@
 import { ANNUAL_C2C_DRAFT } from './annualC2CDraft'
 import { syncDraftProgressPointer } from '@/lib/live-draft-engine/draftProgressPointer'
+import { enqueueFinalization } from './finalizationJob'
+import { nativeBoard } from './validateFinalBoard'
 import { isOfflineDraft } from '@/lib/live-draft-engine/offlineDraft'
 import { listAutoDraftRosterIds } from './instantAutopick'
 import { zombieRenewalDraftReadiness } from '@/lib/zombie/zombieRenewalDraftReadiness'
@@ -20,7 +22,7 @@ import { updateSessionWithArchive, recordArchiveEvent } from '@/lib/draft-archiv
 import { prisma } from '@/lib/prisma'
 import { getPlatformEvents, EVENT } from '@/lib/events'
 import { logAction } from '@/server/services/auditService'
-import { applyDraftingLifecycleOnDraftResetInTransaction, applyPostDraftLifecycleInTransaction, ensureDraftingLifecycleForActiveSession } from '@/server/services/leagueLifecycleService'
+import { applyDraftingLifecycleOnDraftResetInTransaction, ensureDraftingLifecycleForActiveSession } from '@/server/services/leagueLifecycleService'
 import { getDraftConfigForLeague } from '@/lib/draft-defaults/DraftRoomConfigResolver'
 import { resolveCurrentOnTheClock } from './CurrentOnTheClockResolver'
 import { isDraftPickRowEmpty, resolveNextOpenPickOverall } from './draftPickEmpty'
@@ -759,6 +761,7 @@ export async function buildSessionSnapshot(
     draftType: session.draftType as any,
     rounds: session.rounds,
     teamCount: session.teamCount,
+    playerCopies: session.playerCopies ?? 1,
     thirdRoundReversal: session.thirdRoundReversal,
     reversalRound: (session as { reversalRound?: number | null }).reversalRound ?? null,
     onClockTradeTimerBehavior:
@@ -1495,7 +1498,7 @@ export async function swapDraftManagers(
  * whose write changed the row (count 1) runs the once-only side effects. Under Postgres READ COMMITTED
  * the blocked second update re-checks its WHERE against the committed row and matches nothing.
  */
-export async function completeDraftSession(leagueId: string): Promise<boolean> {
+export async function completeDraftSession(leagueId: string, expectedId?: string): Promise<boolean> {
   const season = await completeSeasonDraftWithOutcome(leagueId)
   if (season !== null) {
     if (season.transitioned) await import('@/lib/draft-notifications').then(m => m.notifyDraftLifecycle(leagueId, 'draft_ended', season.sessionId ?? undefined)).catch(err => console.error('[draft] completion notification failed', err))
@@ -1503,7 +1506,7 @@ export async function completeDraftSession(leagueId: string): Promise<boolean> {
   }
   const outcome = await prisma.$transaction(async (tx) => {
     const session = await tx.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER })
-    if (!session) return { ok: false as const, transitioned: false as const, lifecycle: null }
+    if (!session || (expectedId && expectedId !== session.id) || !nativeBoard(session)) return { ok: false as const, transitioned: false as const, lifecycle: null }
 
     /** Idempotent: board already finalized in DB — outer callers may heal artifacts. */
     if (session.status === 'completed') {
@@ -1522,7 +1525,7 @@ export async function completeDraftSession(leagueId: string): Promise<boolean> {
 
     const completedAt = session.completedAt ?? new Date()
     const claimed = await tx.draftSession.updateMany({
-      where: { id: session.id, status: { not: COMPLETED_DRAFT_SESSION_STATUS } },
+      where: { id: session.id, version: session.version, status: { in: ['paused','in_progress'] } },
       data: {
         status: 'completed',
         timerEndAt: null,
@@ -1550,39 +1553,27 @@ export async function completeDraftSession(leagueId: string): Promise<boolean> {
     // the season waits for the rookie draft.
     const { openStartupRookieDraftInTransaction } = await import('@/lib/draft-defaults/startupRookieDraft')
     const rookieDraftId = collegeDraftId ? null : await openStartupRookieDraftInTransaction(tx as never, leagueId, session as never)
-    const lifecycle = collegeDraftId || rookieDraftId ? null : await applyPostDraftLifecycleInTransaction(tx as Prisma.TransactionClient, leagueId)
-    return { ok: true as const, transitioned: true as const, lifecycle, sessionId: session.id, rookieDraftId }
+    if (collegeDraftId || rookieDraftId) {
+      // The second board owns season activation. Keep the first board out of recovery.
+      await tx.draftFinalization.deleteMany({ where: { sessionId: session.id } })
+      return { ok: true as const, transitioned: true as const, sessionId: session.id, followUp: true }
+    }
+    await enqueueFinalization(tx, leagueId, session.id)
+    await tx.draftFinalization.updateMany({
+      where: { sessionId: session.id, step: 'board', readyAt: null },
+      data: { state: 'pending', nextAttempt: new Date(), issue: null },
+    })
+    return { ok: true as const, transitioned: true as const, sessionId: session.id }
   })
 
   if (!outcome.ok) return false
-
-  if (outcome.lifecycle?.applied && outcome.lifecycle.commissionerUserId && outcome.lifecycle.from != null && outcome.lifecycle.to != null) {
-    void logAction({
-      leagueId,
-      userId: outcome.lifecycle.commissionerUserId,
-      actionType: 'lifecycle_transition',
-      entityType: 'league',
-      entityId: leagueId,
-      beforeState: { lifecycleState: outcome.lifecycle.from },
-      afterState: { lifecycleState: outcome.lifecycle.to },
-      metadata: { source: 'draft_completion' },
-    }).catch(() => {})
-  }
-
-  try {
-    if (outcome.rookieDraftId) {
-      // The new rookie draft is now the current session. Materialize the finished veteran
-      // board by ID and leave the season setup until the rookie board is complete.
-      const { finalizeRosterAssignments } = await import('@/lib/live-draft-engine/RosterAssignmentService')
-      await finalizeRosterAssignments(leagueId, outcome.sessionId)
-    } else {
-      const { runPostDraftFinalizationArtifacts } = await import('@/lib/live-draft-engine/postDraftFinalizeArtifacts')
-      await runPostDraftFinalizationArtifacts(leagueId)
-    }
-  } catch (err) {
-    console.error('[completeDraftSession] post-draft artifacts failed', {
-      leagueId,
-      error: err instanceof Error ? err.message : String(err),
+  if ('followUp' in outcome && outcome.followUp) {
+    const { finalizeRosterAssignments } = await import('./RosterAssignmentService')
+    await finalizeRosterAssignments(leagueId, outcome.sessionId)
+  } else {
+    const { runPostDraftFinalizationArtifacts } = await import('./postDraftFinalizeArtifacts')
+    await runPostDraftFinalizationArtifacts(leagueId, outcome.sessionId).catch(() => {
+      console.error('[draft] preparation pending', { leagueId, sessionId: outcome.sessionId })
     })
   }
 
@@ -1614,7 +1605,7 @@ export async function completeDraftSession(leagueId: string): Promise<boolean> {
     // native setup is also awaited/retried by the artifact path above.
     try {
       const { runSurvivorPostDraftBootstrap } = await import('@/lib/survivor/SurvivorDraftBootstrapService')
-      await runSurvivorPostDraftBootstrap(leagueId)
+      await runSurvivorPostDraftBootstrap(leagueId, { legacyOnly: true })
     } catch (error) {
       console.error('[completeDraftSession] Survivor bootstrap failed', { leagueId, error: error instanceof Error ? error.message : String(error) })
     }
@@ -1666,6 +1657,7 @@ export async function resetDraftSession(
       const { removeRookieDraftContract } = await import('@/lib/salary-cap/RookieContractService')
       for (const pick of archivedPicks) await removeRookieDraftContract(tx, leagueId, pick)
     }
+    await tx.draftFinalization.deleteMany({ where: { sessionId: session.id } })
     await tx.draftPick.deleteMany({ where: { sessionId: session.id } })
     await tx.draftSession.update({
       where: { id: session.id, ...(session.draftType === 'auction' && { version: session.version }) },

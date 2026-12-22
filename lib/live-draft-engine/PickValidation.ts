@@ -1,3 +1,4 @@
+import { hasPlayerCopy } from './draftInventory'
 /**
  * Pick validation: no duplicate player, correct slot, session state, devy eligibility.
  *
@@ -21,7 +22,8 @@ export interface ValidatePickInput {
   position: string
   rosterId: string
   currentOnClockRosterId: string
-  existingPicks: { playerName: string; position: string; playerId?: string | null }[]
+  playerCopies?: number
+  existingPicks: { rosterId?: string | null; playerName: string; position: string; playerId?: string | null }[]
   /**
    * The pick's player id, when the room sent one. Two different players can share a name (common in a
    * deep college or minor-league pool); with an id on both sides they are told apart by id, not name.
@@ -71,7 +73,7 @@ export function validatePickSubmission(input: ValidatePickInput): PickValidation
   }
   const cleanPicks = input.existingPicks.filter((p) => !isDraftPickRowEmpty(p))
   const newId = String(input.playerId ?? '').trim()
-  if (newId && cleanPicks.some((p) => String(p.playerId ?? '').trim() === newId)) {
+  if (newId && !hasPlayerCopy(cleanPicks, newId, input.rosterId, input.playerCopies)) {
     return { valid: false, error: `Duplicate draft violation: ${name} selected more than once`, code: DRAFT_PICK_DUPLICATE_PLAYER }
   }
   // A drafted player with a different id is a different person, whatever the name. A pick with no id
