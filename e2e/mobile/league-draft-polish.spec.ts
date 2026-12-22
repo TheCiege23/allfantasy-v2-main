@@ -36,12 +36,28 @@ test('league section picker and switcher stay tappable through rotation', async 
   await page.getByRole('button', { name: 'Sunday Night Dynasty, switch league' }).tap()
   await expect(page.getByRole('dialog', { name: 'Switch league' })).toBeVisible()
   await page.getByRole('button', { name: 'Close league switcher' }).tap()
-  await page.getByRole('button', { name: 'Open league navigation' }).tap()
+  /*
+   * The phone navigation is a bottom bar with a "More" sheet now (NativeLeagueWorkspace: `nav.nl-bottom-nav`
+   * and `dialog#nl-more-dialog`). The "Open league navigation" menu button this test tapped, and the
+   * `.nl-menu-open` state it expected rotation to clear, no longer exist, so the tap waited out the whole
+   * test: 60 s on all three attempts in both phone browsers (run 51047728863).
+   *
+   * The sheet is a native modal dialog and does not close by itself when the phone turns. What has to hold
+   * through rotation is therefore different: turned sideways with the sheet open, its close button is still
+   * on screen and works, and turned back, the bar is still there to tap.
+   */
+  const more = page.getByRole('navigation', { name: 'Mobile league navigation' }).getByRole('button', { name: 'More', exact: true })
+  await more.tap()
+  const sheet = page.getByRole('dialog', { name: 'More league tools' })
+  await expect(sheet).toBeVisible()
   const original = page.viewportSize()!
   await page.setViewportSize({ width: 900, height: 420 })
-  await expect(page.locator('.nl-menu-open')).toHaveCount(0)
+  const closeSheet = sheet.getByRole('button', { name: 'Close league switcher' })
+  await expect(closeSheet).toBeInViewport()
+  await closeSheet.tap()
+  await expect(sheet).toBeHidden()
   await page.setViewportSize(original)
-  await expect(page.getByRole('button', { name: 'Open league navigation' })).toHaveAttribute('aria-expanded', 'false')
+  await expect(more).toBeVisible()
   await section.selectOption('draft')
   await expect(page.getByRole('heading', { name: 'draft', exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
