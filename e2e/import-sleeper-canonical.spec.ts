@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { signInAs } from './helpers/session-cookie'
+import { clickHydrated } from './helpers/hydration'
 
 /**
  * Batch 1 — Canonical Sleeper import via the REAL `/import` route.
@@ -160,7 +161,13 @@ test.describe('Canonical Sleeper import — real /import route', () => {
     await expect(page.getByTestId('import-discovery-account')).toHaveValue('commish_user', { timeout: 30_000 })
 
     // 1) Discover leagues from the prefilled Sleeper account identifier.
-    await page.getByTestId('import-discovery-find').click()
+    //
+    // clickHydrated, not click: this button does its work in a client handler, and the two
+    // assertions above pass on the server-rendered page, before React has attached it. A click
+    // that early is simply lost. Core run 51007064985: two of three attempts sat on "Find your
+    // leagues" with the button idle (no spinner, no result, no error) until the 15 s wait for
+    // the league list ran out. It only showed once the first assertion stopped taking 90 s.
+    await clickHydrated(page.getByTestId('import-discovery-find'))
 
     /*
      * ⚠ THE GAP RECORDED HERE IS CLOSED, AND THIS IS HOW IT WAS CLOSED. The note used to
