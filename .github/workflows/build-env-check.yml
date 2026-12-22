@@ -29,28 +29,111 @@ on:
 permissions:
   contents: read
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      # The build must not reach a real database. instrumentation.ts throws in
-      # production when these are unset, and this guard is the codebase's own
-      # signal for "this is a build, not a serving process".
-      DISABLE_INSTRUMENTATION_DURING_BUILD: '1'
-      DATABASE_URL: 'postgresql://user:pass@localhost:5432/db?schema=public'
-      DIRECT_URL: 'postgresql://user:pass@localhost:5432/db?schema=public'
-      NEXTAUTH_SECRET: 'build-only-not-a-real-secret'
-      NEXTAUTH_URL: 'http://localhost:3000'
-      # Take the same branches inside the build scripts that Railway takes.
-      RAILWAY_ENVIRONMENT: 'production'
-      # NODE_ENV is deliberately NOT set here. At job level it makes npm ci skip
-      # devDependencies, and next.config.js requires @next/bundle-analyzer
-      # unconditionally, so the build dies before it starts. next build sets
-      # NODE_ENV=production itself.
+env:
+  # The build must not reach a real database. instrumentation.ts throws in
+  # production when these are unset, and this guard is the codebase's own
+  # signal for "this is a build, not a serving process".
+  DISABLE_INSTRUMENTATION_DURING_BUILD: '1'
+  DATABASE_URL: 'postgresql://user:pass@localhost:5432/db?schema=public'
+  DIRECT_URL: 'postgresql://user:pass@localhost:5432/db?schema=public'
+  NEXTAUTH_SECRET: 'build-only-not-a-real-secret'
+  NEXTAUTH_URL: 'http://localhost:3000'
+  # Take the same branches inside the build scripts that Railway takes.
+  RAILWAY_ENVIRONMENT: 'production'
+  # NODE_ENV is deliberately NOT set here. At job level it makes npm ci skip
+  # devDependencies, and next.config.js requires @next/bundle-analyzer
+  # unconditionally, so the build dies before it starts. next build sets
+  # NODE_ENV=production itself.
 
+jobs:
+  typescript:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: f806b9843882031468c422818d684d5f0d2d872d
+          fetch-depth: 150
+
+      - name: Verify the reviewed Core patch on pinned main
+        run: |
+          set -euo pipefail
+          head=555630fc0209a4eca4b5fd83bd0fc17b8eaebab8
+          base=58f8c67ede1d67f25da12eab746271342d248f72
+          git fetch --no-tags --depth=5 origin refs/pull/4963/head
+          test "$(git rev-parse FETCH_HEAD)" = "$head"
+          test "$(git merge-base HEAD "$head")" = "$base"
+          git diff --binary "$base" "$head" > "$RUNNER_TEMP/core.patch"
+          git apply --index "$RUNNER_TEMP/core.patch"
+          tree=$(git write-tree)
+          test "$(git rev-parse HEAD^)" = "f1874ef8436bff45dd744996da8c79a617eec8ba"
+          echo "Main $(git rev-parse HEAD^) Profile $(git rev-parse HEAD) Core $head tree $tree"
+          test "$tree" = "7aebd68448157014053d605a471b83ef89b093e7"
+          git diff --cached --stat
+          test "$(git merge-tree --write-tree HEAD "$head")" = "$tree"
+          git diff --exit-code
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: 'npm'
+
+      - name: Install
+        # --include=dev is explicit: the build needs tailwindcss, autoprefixer
+        # and @next/bundle-analyzer, all devDependencies.
+        run: npm ci --include=dev --no-audit --no-fund
+
+      - name: Check full-project TypeScript error baseline
+        run: npm run ts:ratchet
+
+      - name: Check redraft strict TypeScript
+        run: npm run ts:redraft
+
+      - name: Profile loading, viewer isolation and Core Home regressions
+        run: |
+          node node_modules/vitest/vitest.mjs run --maxWorkers 1 --reporter=verbose \
+            __tests__/settings-profile-shared-load.test.tsx \
+            __tests__/settings-refocus-keeps-page.test.tsx \
+            __tests__/core-app/home-review.test.tsx \
+            __tests__/core-app/league-view-saved.test.tsx \
+            __tests__/core-app/home-access.test.tsx \
+            __tests__/core-commissioner-overview.test.tsx \
+            __tests__/core-home-cards-stream.test.tsx \
+            __tests__/core-rail-default-open.test.tsx \
+            __tests__/pirate/pirateDeckPreview.test.tsx
+
+      - name: Verify source tree after TypeScript and tests
+        run: |
+          git diff --exit-code --quiet
+          test "$(git write-tree)" = "7aebd68448157014053d605a471b83ef89b093e7"
+
+  build:
+    needs: typescript
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f806b9843882031468c422818d684d5f0d2d872d
+          fetch-depth: 150
+
+      - name: Verify the reviewed Core patch on pinned main
+        run: |
+          set -euo pipefail
+          head=555630fc0209a4eca4b5fd83bd0fc17b8eaebab8
+          base=58f8c67ede1d67f25da12eab746271342d248f72
+          git fetch --no-tags --depth=5 origin refs/pull/4963/head
+          test "$(git rev-parse FETCH_HEAD)" = "$head"
+          test "$(git merge-base HEAD "$head")" = "$base"
+          git diff --binary "$base" "$head" > "$RUNNER_TEMP/core.patch"
+          git apply --index "$RUNNER_TEMP/core.patch"
+          tree=$(git write-tree)
+          test "$(git rev-parse HEAD^)" = "f1874ef8436bff45dd744996da8c79a617eec8ba"
+          echo "Main $(git rev-parse HEAD^) Profile $(git rev-parse HEAD) Core $head tree $tree"
+          test "$tree" = "7aebd68448157014053d605a471b83ef89b093e7"
+          git diff --cached --stat
+          test "$(git merge-tree --write-tree HEAD "$head")" = "$tree"
+          git diff --exit-code
 
       - uses: actions/setup-node@v4
         with:
@@ -68,8 +151,16 @@ jobs:
             if [ -d "node_modules/$pkg" ]; then echo "present: $pkg"; else echo "MISSING: $pkg"; fi
           done
 
+      - name: Verify source tree before build
+        run: |
+          git diff --exit-code --quiet
+          test "$(git write-tree)" = "7aebd68448157014053d605a471b83ef89b093e7"
+
       - name: Build the way Railway builds
         run: npm run build:railway
+
+      - name: Check root layout CSS in the Railway build
+        run: node scripts/lib/layout-css-gate.cjs
 
       - name: Report what the build emitted for the root layout
         if: always()
