@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { waitForHydrated } from "./helpers/hydration"
 
 test.describe.configure({ timeout: 180_000 })
 
@@ -151,6 +152,14 @@ test.describe("@story story creator click audit", () => {
       }
     }
 
+    /*
+     * Wait for React to own the style button before clicking it. Its onClick is what sets the
+     * style, and clickAny above reports nothing when a click does not take. Clicked too early,
+     * the story is generated with the default style: every earlier run failed its first attempt
+     * right here with `Expected: "announcer", Received: "recap"` and passed the retry, and core
+     * run 51007064985 failed all three.
+     */
+    await waitForHydrated(modal.getByTestId("league-story-style-announcer-button").last())
     await clickAny("league-story-type-weekly_recap-button")
     await clickAny("league-story-style-announcer-button")
     const generateLocator = modal.getByTestId("league-story-generate-button")
