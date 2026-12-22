@@ -1,0 +1,577 @@
+/* Commissioner-picked league skins (lib/league/leagueCustomSkin.ts decides WHICH one).
+ *
+ * LeagueShell stamps `data-league-custom-skin` on the SAME wrapper that carries `data-league-skin`,
+ * so both layers are always present together: the league TYPE supplies the accent (`--lsk-accent`,
+ * `--lsk-rgb`) and its own art; the picked skin supplies the world around them. Owner's rule: the
+ * concept's visuals stay and get restyled — nothing here hides or swaps a concept's art.
+ *
+ * ⚠ `--lsk-*` cannot be redefined from itself on the wrapper (a custom property that reads its own
+ * name is cyclic and becomes invalid). The skin's ground is therefore computed into `--lcs-*` on the
+ * wrapper and handed to `--lsk-*` / the AF Core tokens one level DOWN, on `.af-core`.
+ *
+ * Dark and AF modes get the full skin. In light mode the page keeps its light ground (see
+ * league-type-skin.css) and only the lettering, shapes and art treatment apply.
+ * Nothing here animates, so there is no reduced-motion branch to keep in step.
+ */
+
+[data-league-custom-skin='cyberpunk'] {
+  --lcs-magenta: #ff2bd6;
+  --lcs-cyan: #00f0ff;
+  --lcs-font: 'Chakra Petch', var(--font-archivo, 'Archivo'), system-ui, sans-serif;
+  --lcs-notch: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+  --lcs-grid: rgba(0, 240, 255, 0.09);
+  --lcs-scan: repeating-linear-gradient(rgba(0, 0, 0, 0.42) 0 2px, transparent 2px 4px);
+  /* Magenta → the league's own colour → cyan: the tint laid over concept art. */
+  --lcs-tint: linear-gradient(120deg, rgba(255, 43, 214, 0.62), rgba(var(--lsk-rgb), 0.5) 50%, rgba(0, 240, 255, 0.58));
+  /* Dark backing under the hero copy; the art shows through on the right. */
+  --lcs-scrim: linear-gradient(90deg, rgba(4, 3, 10, 0.94) 0%, rgba(4, 3, 10, 0.8) 40%, rgba(4, 3, 10, 0.1) 74%);
+  --lcs-bg: color-mix(in srgb, var(--lsk-bg) 40%, #04030a);
+  --lcs-surface: color-mix(in srgb, var(--lsk-surface) 55%, #0d0a1c);
+  --lcs-surface2: color-mix(in srgb, var(--lsk-surface2) 55%, #1a1433);
+  --lcs-line: color-mix(in srgb, var(--lsk-accent) 34%, #2a1f4a);
+}
+
+/* ── Ground: the skin's dark, still tinted by the league type ─────────────── */
+html:not([data-mode='light']) [data-league-custom-skin='cyberpunk'] .af-core.af-core {
+  --hero: none;
+  --lsk-bg: var(--lcs-bg);
+  --lsk-surface: var(--lcs-surface);
+  --lsk-surface2: var(--lcs-surface2);
+  --lsk-line: var(--lcs-line);
+  --bg: var(--lcs-bg);
+  --rail: var(--lcs-bg);
+  --surface: var(--lcs-surface);
+  --surface2: var(--lcs-surface2);
+  --line: var(--lcs-line);
+  --line2: var(--lcs-line);
+}
+/* The grid sits on its own layer ABOVE the page's background and below its content, so whatever a
+   concept already paints there (field art, the pirate sea, a zombie scene) is kept, not replaced. */
+html:not([data-mode='light']) [data-league-custom-skin='cyberpunk'] :is(.af-lsk-main, .nl-workspace .nl-main) {
+  position: relative;
+  isolation: isolate;
+}
+html:not([data-mode='light']) [data-league-custom-skin='cyberpunk'] :is(.af-lsk-main, .nl-workspace .nl-main)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--lcs-grid) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, var(--lcs-grid) 1px, transparent 1px) 0 0 / 32px 32px;
+}
+
+/* ── Lettering ────────────────────────────────────────────────────────────── */
+[data-league-custom-skin='cyberpunk'] :is(
+  h1, h2, h3,
+  .af-lsk-tab, .af-lsk-subtab, .af-lsk-chip, .af-lsk-hero-kicker,
+  .nl-chip, .nl-nav-group button, .nl-subtabs button
+) {
+  font-family: var(--lcs-font);
+}
+[data-league-custom-skin='cyberpunk'] :is(.af-lsk-hero-title, .nl-heading-name h1) {
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+html:not([data-mode='light']) [data-league-custom-skin='cyberpunk'] :is(.af-lsk-hero-title, .nl-heading-name h1) {
+  text-shadow: 2px 0 var(--lcs-cyan), -2px 0 var(--lcs-magenta), 0 0 16px rgba(var(--lsk-rgb), 0.7);
+}
+
+/* ── Header and tabs ──────────────────────────────────────────────────────── */
+html:not([data-mode='light']) [data-league-custom-skin='cyberpunk'] .af-lsk-header {
+  border-bottom: 2px solid var(--lsk-accent);
+  box-shadow: 0 0 26px rgba(var(--lsk-rgb), 0.32), 0 12px 34px rgba(0, 0, 0, 0.46);
+}
+[data-league-custom-skin='cyberpunk'] [data-testid='league-command-center-tabs'] .af-lsk-tab[aria-pressed='true']::after {
+  width: calc(100% - 28px);
+  border-radius: 0;
+  background: var(--lcs-cyan);
+  box-shadow: 0 0 12px var(--lcs-cyan);
+}
+[data-league-custom-skin='cyberpunk'] :is(.af-lsk-chip, .af-lsk-subtab, .nl-chip) { border-radius: 2px; }
+html:not([data-mode='light']) [data-league-custom-skin='cyberpunk'] :is(.nl-nav-group, .nl-subtabs) button[aria-current='page'] {
+  text-shadow: 0 0 12px rgba(var(--lsk-rgb), 0.8);
+}
+
+/* ── Hero: the concept's own art, restyled ────────────────────────────────── */
+[data-league-custom-skin='cyberpunk'] .af-lsk-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 220px;
+  border-radius: 0;
+  border: 2px solid var(--lsk-accent);
+  clip-path: var(--lcs-notch);
+  background: var(--lcs-bg);
+  color: #ffffff;
+  box-shadow: inset 0 0 40px rgba(var(--lsk-rgb), 0.5);
+}
+/* Layers, top to bottom: scanlines · left-hand scrim so the copy stays readable · the colour
+   tint (blended as COLOUR, so the art's own light and shade survive) · the art itself. */
+[data-league-custom-skin='cyberpunk'] .af-lsk-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background:
+    var(--lcs-scan),
+    var(--lcs-scrim),
+    var(--lcs-tint),
+    var(--lcs-art, none) right 45% / auto 165% no-repeat;
+  background-blend-mode: normal, normal, color, normal;
+  filter: saturate(1.5) contrast(1.25);
+}
+/* Two displaced bands of the same art: the glitch. */
+[data-league-custom-skin='cyberpunk'] .af-lsk-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--lcs-art, none) right 45% / auto 165% no-repeat;
+  clip-path: polygon(46% 16%, 100% 16%, 100% 24%, 46% 24%, 46% 58%, 100% 58%, 100% 64%, 46% 64%);
+  transform: translateX(14px);
+  filter: hue-rotate(-60deg) saturate(2.6);
+  mix-blend-mode: screen;
+  opacity: 0.85;
+  pointer-events: none;
+}
+[data-league-custom-skin='cyberpunk'] .af-lsk-hero :is(.af-lsk-hero-title, .af-lsk-hero-line, .af-lsk-hero-sub) { color: #ffffff; }
+[data-league-custom-skin='cyberpunk'] .af-lsk-hero .af-lsk-hero-kicker {
+  align-self: flex-start;
+  padding: 2px 8px;
+  background: var(--lsk-accent);
+  color: var(--lsk-accent-ink);
+}
+[data-league-custom-skin='cyberpunk'] .af-lsk-hero-crest { display: none; }
+
+/* ── Concept art that lives elsewhere on the page gets the same finish ────── */
+[data-league-custom-skin='cyberpunk'] :is(.nl-zombie-art, .nl-guillotine-art) {
+  filter: saturate(1.9) contrast(1.4) brightness(1.08);
+}
+[data-league-custom-skin='cyberpunk'] .nl-league-heading:has(.nl-zombie-art, .nl-guillotine-art)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: var(--lcs-scan), var(--lcs-tint);
+  mix-blend-mode: color;
+  pointer-events: none;
+}
+[data-league-custom-skin='cyberpunk'] .nl-league-heading:has(.nl-zombie-art, .nl-guillotine-art) {
+  border-radius: 0;
+  border: 2px solid var(--lsk-accent);
+  box-shadow: inset 0 0 36px rgba(var(--lsk-rgb), 0.45);
+}
+/* Zombie's per-tab scene banner. */
+[data-league-custom-skin='cyberpunk'] .nl-zombie-scene { isolation: isolate; box-shadow: inset 0 0 0 2px var(--lsk-accent), inset 0 0 36px rgba(var(--lsk-rgb), 0.45); }
+[data-league-custom-skin='cyberpunk'] .nl-zombie-scene > * { position: relative; z-index: 1; }
+[data-league-custom-skin='cyberpunk'] .nl-zombie-scene::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: var(--lcs-scan), var(--lcs-tint);
+  background-blend-mode: normal, normal;
+  mix-blend-mode: color;
+  pointer-events: none;
+}
+[data-league-custom-skin='cyberpunk'] .nl-zombie-scene strong {
+  font-family: var(--lcs-font);
+  text-transform: uppercase;
+  text-shadow: 2px 0 var(--lcs-cyan), -2px 0 var(--lcs-magenta);
+}
+/* Pirate's ship: the home banner and the season horizon. */
+[data-league-custom-skin='cyberpunk'] .pr-home-art::before { filter: saturate(1.9) contrast(1.35) hue-rotate(-14deg); }
+[data-league-custom-skin='cyberpunk'] :is(.pr-home-art, .ps .ps-horizon, .pr .pr-banner) {
+  box-shadow: inset 0 0 0 2px var(--lsk-accent), inset 0 0 36px rgba(var(--lsk-rgb), 0.45);
+  border-radius: 0;
+}
+[data-league-custom-skin='cyberpunk'] :is(.ps .ps-horizon, .pr .pr-banner) {
+  background-blend-mode: normal, normal, luminosity;
+  background-color: #2a0f4a;
+}
+
+/* ── The full-screen backdrop of Survivor, Big Brother, Tournament and Guilly ──
+   It renders OUTSIDE the skin wrapper, so it is reached through the page: the backdrop is the
+   element stamped `data-af-atmosphere`. LeagueShell's atmosphere lines stay untouched
+   (__tests__/league/guillotine-atmosphere.test.tsx pins them). */
+body:has([data-league-custom-skin='cyberpunk']) .af-atmo-layer { filter: saturate(1.8) contrast(1.3) hue-rotate(18deg); }
+body:has([data-league-custom-skin='cyberpunk']) [data-af-atmosphere]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    repeating-linear-gradient(rgba(0, 0, 0, 0.3) 0 2px, transparent 2px 4px),
+    linear-gradient(120deg, rgba(255, 43, 214, 0.28), transparent 45%, rgba(0, 240, 255, 0.24));
+  mix-blend-mode: overlay;
+}
+
+/* On a phone the art sits behind the copy rather than beside it, so the backing covers the full width. */
+@media (max-width: 560px) {
+  [data-league-custom-skin='cyberpunk'] {
+    --lcs-scrim: linear-gradient(180deg, rgba(4, 3, 10, 0.08) 0%, rgba(4, 3, 10, 0.3) 24%, rgba(4, 3, 10, 0.9) 44%, rgba(4, 3, 10, 0.94) 100%);
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════════════════════════
+   Retro arcade · Gridiron classic · Synthwave sunset (2026-12-21)
+
+   These three share ONE set of structural rules ("the kit", below) and differ only in the `--lcs-*`
+   values each sets on the wrapper. Cyberpunk keeps its own rules above (it has a glitch layer the
+   others do not), so the kit's selector leaves it out.
+
+   The same two promises hold for every skin: the league type's accent (`--lsk-accent`, `--lsk-rgb`)
+   is never set here, and a concept's art is restyled, never hidden or swapped.
+   ═══════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ── Retro arcade: a CRT cabinet. Pixel lettering, scanlines, hard shadows, square corners. ── */
+[data-league-custom-skin='retro-arcade'] {
+  --lcs-font: 'Silkscreen', ui-monospace, 'Courier New', monospace;
+  --lcs-bg: color-mix(in srgb, var(--lsk-bg) 30%, #05050f);
+  --lcs-surface: color-mix(in srgb, var(--lsk-surface) 45%, #0c0c1f);
+  --lcs-surface2: color-mix(in srgb, var(--lsk-surface2) 45%, #15153a);
+  --lcs-line: color-mix(in srgb, var(--lsk-accent) 40%, #2b2b6b);
+  /* A field of pixels. */
+  --lcs-pattern:
+    radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1.6px) 0 0 / 12px 12px;
+  --lcs-title-case: uppercase;
+  --lcs-title-space: 0.02em;
+  --lcs-title-shadow: 3px 3px 0 #000000, 6px 6px 0 rgba(var(--lsk-rgb), 0.55);
+  --lcs-header-border: 4px solid var(--lsk-accent);
+  --lcs-header-shadow: 0 6px 0 rgba(0, 0, 0, 0.6);
+  --lcs-tab: #ffd600;
+  --lcs-tab-glow: none;
+  --lcs-chip-radius: 0;
+  --lcs-hero-radius: 0;
+  --lcs-hero-border: 4px solid var(--lsk-accent);
+  --lcs-hero-shadow: 8px 8px 0 rgba(0, 0, 0, 0.75);
+  --lcs-hero-outline: none;
+  --lcs-over: repeating-linear-gradient(rgba(0, 0, 0, 0.5) 0 3px, transparent 3px 6px);
+  --lcs-scrim: linear-gradient(90deg, rgba(5, 5, 15, 0.95) 0%, rgba(5, 5, 15, 0.82) 40%, rgba(5, 5, 15, 0.12) 74%);
+  --lcs-tint: linear-gradient(120deg, rgba(255, 214, 0, 0.5), rgba(var(--lsk-rgb), 0.5) 50%, rgba(0, 190, 255, 0.5));
+  --lcs-tint-blend: color;
+  --lcs-art-filter: saturate(1.8) contrast(1.3) brightness(1.15);
+  --lcs-art2-filter: saturate(1.8) contrast(1.5);
+  --lcs-frame: inset 0 0 0 4px var(--lsk-accent);
+  --lcs-frame-radius: 0;
+}
+
+/* ── Gridiron classic: a coach's chalkboard. Yard lines, block lettering, leather and stitching. ── */
+[data-league-custom-skin='gridiron-classic'] {
+  --lcs-font: 'Graduate', Georgia, 'Times New Roman', serif;
+  --lcs-bg: color-mix(in srgb, var(--lsk-bg) 35%, #0b1a13);
+  --lcs-surface: color-mix(in srgb, var(--lsk-surface) 45%, #12261c);
+  --lcs-surface2: color-mix(in srgb, var(--lsk-surface2) 45%, #1a3325);
+  --lcs-line: color-mix(in srgb, var(--lsk-accent) 30%, #3d5a48);
+  /* Yard lines every 64px, with hash marks between them. */
+  --lcs-pattern:
+    linear-gradient(rgba(255, 255, 255, 0.1) 2px, transparent 2px) 0 0 / 100% 64px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.07) 2px, transparent 2px) 50% 0 / 96px 16px;
+  --lcs-title-case: uppercase;
+  --lcs-title-space: 0.06em;
+  --lcs-title-shadow: 0 2px 0 rgba(0, 0, 0, 0.65);
+  --lcs-header-border: 3px double rgba(255, 255, 255, 0.7);
+  --lcs-header-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  --lcs-tab: #f4efe2;
+  --lcs-tab-glow: none;
+  --lcs-chip-radius: 4px;
+  --lcs-hero-radius: 8px;
+  --lcs-hero-border: 3px solid #6b4423;
+  --lcs-hero-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  /* Leather stitching, just inside the frame. */
+  --lcs-hero-outline: 2px dashed rgba(244, 239, 226, 0.6);
+  --lcs-over: linear-gradient(rgba(255, 255, 255, 0.04), rgba(0, 0, 0, 0.12));
+  --lcs-scrim: linear-gradient(90deg, rgba(11, 26, 19, 0.95) 0%, rgba(11, 26, 19, 0.82) 40%, rgba(11, 26, 19, 0.12) 74%);
+  --lcs-tint: linear-gradient(120deg, rgba(150, 92, 44, 0.75), rgba(var(--lsk-rgb), 0.3) 60%, rgba(96, 58, 28, 0.7));
+  --lcs-tint-blend: color;
+  --lcs-art-filter: sepia(0.45) contrast(1.15) saturate(0.95);
+  --lcs-art2-filter: sepia(0.5) contrast(1.12);
+  --lcs-frame: inset 0 0 0 3px #6b4423, inset 0 0 0 5px rgba(244, 239, 226, 0.35);
+  --lcs-frame-radius: 8px;
+}
+
+/* ── Synthwave sunset: a purple night, a pink grid, and the league art under a sunset. ── */
+[data-league-custom-skin='synthwave-sunset'] {
+  --lcs-font: 'Orbitron', var(--font-archivo, 'Archivo'), system-ui, sans-serif;
+  --lcs-bg: color-mix(in srgb, var(--lsk-bg) 30%, #12041f);
+  --lcs-surface: color-mix(in srgb, var(--lsk-surface) 45%, #1c0a30);
+  --lcs-surface2: color-mix(in srgb, var(--lsk-surface2) 45%, #2a1046);
+  --lcs-line: color-mix(in srgb, var(--lsk-accent) 30%, #5a2a7a);
+  /* A sunset glow at the top over a pink grid. */
+  --lcs-pattern:
+    radial-gradient(900px 380px at 50% 0, rgba(255, 130, 70, 0.16), transparent 70%) 0 0 / 100% 100% no-repeat,
+    linear-gradient(rgba(255, 60, 172, 0.11) 1px, transparent 1px) 0 0 / 40px 40px,
+    linear-gradient(90deg, rgba(255, 60, 172, 0.11) 1px, transparent 1px) 0 0 / 40px 40px;
+  --lcs-title-case: uppercase;
+  --lcs-title-space: 0.05em;
+  --lcs-title-shadow: 0 0 16px rgba(255, 60, 172, 0.85), 0 2px 0 #ff9a3c;
+  --lcs-header-border: 2px solid #ff3cac;
+  --lcs-header-shadow: 0 0 26px rgba(255, 60, 172, 0.35), 0 12px 34px rgba(0, 0, 0, 0.46);
+  --lcs-tab: linear-gradient(90deg, #ff3cac, #ff9a3c);
+  --lcs-tab-glow: 0 0 12px rgba(255, 60, 172, 0.8);
+  --lcs-chip-radius: 999px;
+  --lcs-hero-radius: 16px;
+  --lcs-hero-border: 2px solid #ff3cac;
+  --lcs-hero-shadow: 0 0 30px rgba(255, 60, 172, 0.4), inset 0 0 40px rgba(255, 154, 60, 0.25);
+  --lcs-hero-outline: none;
+  /* The striped sun. */
+  /* ONE layer only: the hero's blend list is positional, so a second layer here would shift every blend below it. */
+  --lcs-over: repeating-linear-gradient(transparent 0 11px, rgba(18, 4, 31, 0.4) 11px 14px);
+  --lcs-scrim: linear-gradient(90deg, rgba(18, 4, 31, 0.95) 0%, rgba(18, 4, 31, 0.8) 40%, rgba(18, 4, 31, 0.1) 74%);
+  --lcs-tint: linear-gradient(180deg, rgba(255, 60, 172, 0.7), rgba(var(--lsk-rgb), 0.35) 50%, rgba(255, 154, 60, 0.75));
+  --lcs-tint-blend: color;
+  --lcs-art-filter: saturate(1.6) contrast(1.2);
+  --lcs-art2-filter: saturate(1.6) contrast(1.2) hue-rotate(-20deg);
+  --lcs-frame: inset 0 0 0 2px #ff3cac, inset 0 0 36px rgba(255, 154, 60, 0.3);
+  --lcs-frame-radius: 16px;
+}
+
+/* ── The kit: structure shared by every skin but Cyberpunk ────────────────── */
+html:not([data-mode='light']) [data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .af-core.af-core {
+  --hero: none;
+  --lsk-bg: var(--lcs-bg);
+  --lsk-surface: var(--lcs-surface);
+  --lsk-surface2: var(--lcs-surface2);
+  --lsk-line: var(--lcs-line);
+  --bg: var(--lcs-bg);
+  --rail: var(--lcs-bg);
+  --surface: var(--lcs-surface);
+  --surface2: var(--lcs-surface2);
+  --line: var(--lcs-line);
+  --line2: var(--lcs-line);
+}
+/* The pattern sits on its own layer above the page's background and below its content, so whatever
+   a concept already paints there is kept (the same reasoning as Cyberpunk's grid). */
+html:not([data-mode='light']) [data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) :is(.af-lsk-main, .nl-workspace .nl-main) {
+  position: relative;
+  isolation: isolate;
+}
+html:not([data-mode='light']) [data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) :is(.af-lsk-main, .nl-workspace .nl-main)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--lcs-pattern);
+}
+
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) :is(
+  h1, h2, h3,
+  .af-lsk-tab, .af-lsk-subtab, .af-lsk-chip, .af-lsk-hero-kicker,
+  .nl-chip, .nl-nav-group button, .nl-subtabs button
+) {
+  font-family: var(--lcs-font);
+}
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) :is(.af-lsk-hero-title, .nl-heading-name h1) {
+  text-transform: var(--lcs-title-case);
+  letter-spacing: var(--lcs-title-space);
+}
+html:not([data-mode='light']) [data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .nl-heading-name h1,
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .af-lsk-hero-title {
+  text-shadow: var(--lcs-title-shadow);
+}
+
+html:not([data-mode='light']) [data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .af-lsk-header {
+  border-bottom: var(--lcs-header-border);
+  box-shadow: var(--lcs-header-shadow);
+}
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) [data-testid='league-command-center-tabs'] .af-lsk-tab[aria-pressed='true']::after {
+  width: calc(100% - 28px);
+  border-radius: 0;
+  background: var(--lcs-tab);
+  box-shadow: var(--lcs-tab-glow);
+}
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) :is(.af-lsk-chip, .af-lsk-subtab, .nl-chip) {
+  border-radius: var(--lcs-chip-radius);
+}
+
+/* Hero: the concept's own art, restyled. Layers, top to bottom: the skin's overlay · the left-hand
+   scrim that keeps the copy readable · the colour tint · the art itself. */
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .af-lsk-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 220px;
+  border-radius: var(--lcs-hero-radius);
+  border: var(--lcs-hero-border);
+  outline: var(--lcs-hero-outline);
+  outline-offset: -10px;
+  background: var(--lcs-bg);
+  color: #ffffff;
+  box-shadow: var(--lcs-hero-shadow);
+}
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .af-lsk-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background:
+    var(--lcs-over),
+    var(--lcs-scrim),
+    var(--lcs-tint),
+    var(--lcs-art, none) right 45% / auto 165% no-repeat;
+  background-blend-mode: normal, normal, var(--lcs-tint-blend), normal;
+  filter: var(--lcs-art-filter);
+}
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .af-lsk-hero :is(.af-lsk-hero-title, .af-lsk-hero-line, .af-lsk-hero-sub) { color: #ffffff; }
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .af-lsk-hero .af-lsk-hero-kicker {
+  align-self: flex-start;
+  padding: 2px 8px;
+  background: var(--lsk-accent);
+  color: var(--lsk-accent-ink);
+}
+/* The crest is the type's small badge over the art; the art itself now fills the frame. */
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .af-lsk-hero-crest { opacity: 0; }
+
+/* Concept art elsewhere on the page gets the same finish. */
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) :is(.nl-zombie-art, .nl-guillotine-art) {
+  filter: var(--lcs-art2-filter);
+}
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .nl-league-heading:has(.nl-zombie-art, .nl-guillotine-art) {
+  border-radius: var(--lcs-frame-radius);
+  box-shadow: var(--lcs-frame);
+}
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .nl-zombie-scene {
+  box-shadow: var(--lcs-frame);
+  border-radius: var(--lcs-frame-radius);
+}
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .nl-zombie-scene strong {
+  font-family: var(--lcs-font);
+  text-transform: var(--lcs-title-case);
+}
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .pr-home-art::before { filter: var(--lcs-art2-filter); }
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) :is(.pr-home-art, .ps .ps-horizon, .pr .pr-banner) {
+  box-shadow: var(--lcs-frame);
+  border-radius: var(--lcs-frame-radius);
+}
+
+/* The full-screen backdrop of Survivor, Big Brother, Tournament and Guilly (outside the wrapper). */
+body:has([data-league-custom-skin='retro-arcade']) .af-atmo-layer { filter: saturate(1.8) contrast(1.5); }
+body:has([data-league-custom-skin='retro-arcade']) [data-af-atmosphere]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(rgba(0, 0, 0, 0.4) 0 3px, transparent 3px 6px);
+}
+body:has([data-league-custom-skin='gridiron-classic']) .af-atmo-layer { filter: sepia(0.5) contrast(1.1); }
+body:has([data-league-custom-skin='gridiron-classic']) [data-af-atmosphere]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(rgba(255, 255, 255, 0.08) 2px, transparent 2px) 0 0 / 100% 64px;
+}
+body:has([data-league-custom-skin='synthwave-sunset']) .af-atmo-layer { filter: saturate(1.6) contrast(1.2) hue-rotate(-20deg); }
+body:has([data-league-custom-skin='synthwave-sunset']) [data-af-atmosphere]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(255, 60, 172, 0.26), transparent 50%, rgba(255, 154, 60, 0.26));
+  mix-blend-mode: overlay;
+}
+
+/* On a phone the art sits behind the copy rather than beside it, so the backing covers the full width. */
+@media (max-width: 560px) {
+  [data-league-custom-skin='retro-arcade'] {
+    --lcs-scrim: linear-gradient(180deg, rgba(5, 5, 15, 0.08) 0%, rgba(5, 5, 15, 0.3) 24%, rgba(5, 5, 15, 0.9) 44%, rgba(5, 5, 15, 0.94) 100%);
+    --lcs-hero-shadow: 4px 4px 0 rgba(0, 0, 0, 0.75);
+    /* One hard shadow: the doubled one smears the pixel lettering at phone sizes. */
+    --lcs-title-shadow: 2px 2px 0 #000000;
+    --lcs-title-space: 0;
+    /* Lighter scanlines and a brighter picture: at this size the desktop values turn the art to mud. */
+    --lcs-over: repeating-linear-gradient(rgba(0, 0, 0, 0.3) 0 3px, transparent 3px 6px);
+    --lcs-art-filter: saturate(1.5) contrast(1.1) brightness(1.45);
+  }
+  [data-league-custom-skin='gridiron-classic'] {
+    --lcs-scrim: linear-gradient(180deg, rgba(11, 26, 19, 0.08) 0%, rgba(11, 26, 19, 0.3) 24%, rgba(11, 26, 19, 0.9) 44%, rgba(11, 26, 19, 0.94) 100%);
+  }
+  [data-league-custom-skin='synthwave-sunset'] {
+    --lcs-scrim: linear-gradient(180deg, rgba(18, 4, 31, 0.08) 0%, rgba(18, 4, 31, 0.3) 24%, rgba(18, 4, 31, 0.9) 44%, rgba(18, 4, 31, 0.94) 100%);
+  }
+}
+
+/* Native league pages: the workspace IS the .af-core, and a concept (Pirate, Zombie) names its own title
+   font at (0,3,1). The skin's lettering is the skin's, so the title is named again above that. The
+   doubled .af-core in the ground rules above is for the same pages: app/field-brand.css sets the
+   palette on 'body .af-core' at (0,3,2), which outranked the single form there. */
+[data-league-custom-skin] .nl-workspace.nl-workspace .nl-heading-name h1 {
+  font-family: var(--lcs-font);
+}
+
+/* ── League chat (every skin) ───────────────────────────────────────────────────────────────────
+   The chat is the comms surface (`.af-cm`, components/core-app/af-comms.css). A skin gives it the
+   skin's bubble shape and edge, its panel ground, and its lettering on the channel strip and day
+   dividers. Your own messages keep the stock fill (`--cm-mine`), so they still read as yours and keep
+   the contrast that fill was chosen for. Message text keeps its own font: lettering is for labels. */
+[data-league-custom-skin='cyberpunk'] {
+  --lcs-chat-radius: 3px;
+  --lcs-chat-edge: rgba(0, 240, 255, 0.34);
+  --lcs-chat-shadow: inset 2px 0 0 rgba(255, 43, 214, 0.6);
+}
+[data-league-custom-skin='retro-arcade'] {
+  --lcs-chat-radius: 0;
+  --lcs-chat-edge: color-mix(in srgb, var(--lsk-accent) 70%, transparent);
+  --lcs-chat-shadow: 3px 3px 0 rgba(0, 0, 0, 0.7);
+}
+[data-league-custom-skin='gridiron-classic'] {
+  --lcs-chat-radius: 6px;
+  --lcs-chat-edge: #6b4423;
+  --lcs-chat-shadow: inset 0 0 0 1px rgba(244, 239, 226, 0.12);
+}
+[data-league-custom-skin='synthwave-sunset'] {
+  --lcs-chat-radius: 16px;
+  --lcs-chat-edge: rgba(255, 60, 172, 0.55);
+  --lcs-chat-shadow: 0 0 12px rgba(255, 60, 172, 0.2);
+}
+html:not([data-mode='light']) [data-league-custom-skin] .af-cm {
+  --cm-raised: var(--lcs-surface2);
+  --cm-raised-line: var(--lcs-chat-edge);
+}
+/* The row is named three times to outrank the stock corner rule for the first bubble of a run. */
+[data-league-custom-skin] .af-cm .af-cm-row.af-cm-row.af-cm-row .af-cm-bubble {
+  border-radius: var(--lcs-chat-radius);
+}
+html:not([data-mode='light']) [data-league-custom-skin] .af-cm .af-cm-row:not([data-mine='true']) .af-cm-bubble {
+  box-shadow: var(--lcs-chat-shadow);
+}
+[data-league-custom-skin] .af-cm .af-cm-composer .af-cm-input {
+  border-radius: var(--lcs-chat-radius);
+}
+[data-league-custom-skin] :is(.lcc-strip, .lcc-chip, .af-cm .af-cm-day) {
+  font-family: var(--lcs-font);
+}
+[data-league-custom-skin] .lcc-strip .lcc-chip.lcc-chip.lcc-chip {
+  border-radius: var(--lcs-chat-radius);
+}
+/* The panel itself, its tab row and its message box (LeagueChatPanel). */
+[data-league-custom-skin] [data-testid='league-chat-panel'],
+[data-league-custom-skin] [data-testid='league-chat-panel'] .af-chat-box {
+  border-radius: var(--lcs-chat-radius);
+}
+html:not([data-mode='light']) [data-league-custom-skin] [data-testid='league-chat-panel'],
+html:not([data-mode='light']) [data-league-custom-skin] [data-testid='league-chat-panel'] .af-chat-box {
+  border-color: var(--lcs-chat-edge);
+}
+[data-league-custom-skin] [data-testid='league-chat-panel'] button:is([aria-selected], [aria-pressed], [aria-current]) {
+  border-radius: var(--lcs-chat-radius);
+  font-family: var(--lcs-font);
+}
+
+/* Phone: an art band above the copy (every skin). Beside-the-copy does not fit at this width, and a full-width
+   backing hid the art, so the copy moves down and the art shows clear in the top third. The backing
+   (each skin's phone `--lcs-scrim`, above) now runs top to bottom: light over the band, solid under the copy.
+   The four layers are the same four as on desktop, in the same order; only the art layer is re-placed. */
+@media (max-width: 560px) {
+  [data-league-custom-skin] .af-lsk-hero.af-lsk-hero {
+    padding-top: 124px;
+  }
+  [data-league-custom-skin] .af-lsk-hero::before {
+    background-size: auto, auto, auto, 100% auto;
+    background-position: 0 0, 0 0, 0 0, center top -18vw;
+  }
+  /* Cyberpunk's two glitch stripes sit at 16% and 58% of the frame on desktop; on a phone 58% is the title
+     line, so both move up into the art band. */
+  [data-league-custom-skin='cyberpunk'] .af-lsk-hero::after {
+    clip-path: polygon(46% 7%, 100% 7%, 100% 13%, 46% 13%, 46% 28%, 100% 28%, 100% 35%, 46% 35%);
+  }
+}

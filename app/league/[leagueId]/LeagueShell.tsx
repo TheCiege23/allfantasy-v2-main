@@ -20,11 +20,15 @@ import { dynastySeasonClock as leagueSeasonClock } from '@/lib/league-media/dyna
 import '@/components/core-app/af-core.css'
 import '@/components/league/league-workspace.css'
 import '@/components/league/league-type-skin.css'
+import '@/components/league/league-custom-skin.css'
 import { LeagueTypeHero } from '@/components/league/LeagueTypeHero'
 import { CompetitionTracker } from '@/components/league/CompetitionTracker'
 import { LeagueActivityTab } from '@/components/league/LeagueActivityTab'
 import { LeaguePlayerNewsTab } from '@/components/league/LeaguePlayerNewsTab'
 import { redraftSkinSport, resolveLeagueSkin } from '@/lib/league/leagueTypeSkin'
+import { LEAGUE_CUSTOM_SKIN_COPY, leagueConceptArtUrl, readLeagueCustomSkin, type LeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
+import { resolveShownSkin } from '@/lib/league/personalSkin'
+import { useLeagueSkinsHidden } from '@/hooks/useLeagueSkinsHidden'
 import { ImportedLeagueQuickActions } from '@/components/league/ImportedLeagueQuickActions'
 import { DevyBucketCounts, IdpViewSwitch } from '@/components/league/native/ImportedLeagueExtras'
 
@@ -34,7 +38,7 @@ import { lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 import { DefenseHubClient } from '@/app/idp/defense-hub/[leagueId]/DefenseHubClient'
 import { KickerValuePanel } from '@/components/league/KickerValuePanel'
 import { ValuesPageLink } from '@/components/values/ValuesPageLink'
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { normalizeOpenChatQueryParam } from '@/lib/dashboard/open-chat-query'
 import { COMMS_OPEN_EVENT } from '@/components/core-app/comms/commsEvents'
 import { fetchRedraftSeason, type RedraftSeasonClient } from '@/lib/redraft/client'
@@ -389,6 +393,8 @@ export type LeagueShellProps = {
   sleeperUsersByPlatformId: SleeperMemberMap
   currentSleeperUserId: string | null
   discordConnected?: boolean
+  /** The viewer's own skin (AF Pro, already plan-checked on the server). Shown only where the commissioner picked none. */
+  viewerPersonalSkin?: LeagueCustomSkin | null
   /** Deep-link prefill for league chat composer (`?zombieChimmy=`). */
   zombieChimmyPrefill?: string | null
   /** Active dispersal draft - show join/setup banner on league home. */
@@ -430,6 +436,7 @@ export function LeagueShell({
   sleeperUsersByPlatformId,
   currentSleeperUserId,
   discordConnected = false,
+  viewerPersonalSkin = null,
   zombieChimmyPrefill = null,
   dispersalDraftInProgress = null,
   seasonSnapshot = null,
@@ -447,6 +454,19 @@ export function LeagueShell({
   // something else.
   const leagueSkin = zombieLeague ? 'zombie' : resolveLeagueSkin(league)
   const leagueSkinSport = leagueSkin === 'redraft' ? redraftSkinSport(league.sport) : undefined
+  // The look the commissioner picked, layered over the type's skin (lib/league/leagueCustomSkin.ts).
+  // The concept's own art is handed to the stylesheet as --lcs-art so the skin restyles it, never swaps it.
+  // A manager can turn picked skins off for themselves (hooks/useLeagueSkinsHidden.ts); the type's own look stays.
+  const [leagueSkinsHidden] = useLeagueSkinsHidden()
+  const leagueCustomSkin = resolveShownSkin({
+    hidden: leagueSkinsHidden,
+    leagueSkin: readLeagueCustomSkin(league.settings),
+    personalSkin: viewerPersonalSkin,
+  })
+  const leagueCustomSkinFont = leagueCustomSkin ? LEAGUE_CUSTOM_SKIN_COPY[leagueCustomSkin].fontHref : null
+  const leagueCustomSkinStyle = leagueCustomSkin
+    ? ({ '--lcs-art': `url('${leagueConceptArtUrl(league)}')` } as CSSProperties)
+    : undefined
   const router = useRouter()
   const pathname = usePathname()
   // Server props own the league name, format and joined seats. Refresh after saves and when
@@ -1900,7 +1920,10 @@ export function LeagueShell({
         data-embed-mode={embedMode ? '1' : undefined}
         data-league-skin={leagueSkin}
         data-league-sport={leagueSkinSport}
+        data-league-custom-skin={leagueCustomSkin ?? undefined}
+        style={leagueCustomSkinStyle}
       >
+        {leagueCustomSkinFont ? <link rel="stylesheet" href={leagueCustomSkinFont} /> : null}
         {!embedMode ? (
           <ChimmyBubble
             selectedLeague={selectedLeague}

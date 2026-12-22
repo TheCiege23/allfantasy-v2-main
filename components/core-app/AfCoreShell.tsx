@@ -128,6 +128,10 @@ import './af-journey.css'
 import '@/components/league/native/redraft-identity.css'
 import '@/components/core-app/af-core-redraft.css'
 import '@/components/core-app/af-core-dynasty.css'
+import '@/components/core-app/af-core-personal-skin.css'
+import { LEAGUE_CUSTOM_SKIN_COPY, type LeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
+import { resolveHomeSkin } from '@/lib/league/personalSkin'
+import { useLeagueSkinsHidden } from '@/hooks/useLeagueSkinsHidden'
 import '@/components/core-app/af-survivor-theme.css'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import { cfpPromoLive } from '@/lib/brackets/hubTournaments'
@@ -413,6 +417,12 @@ type AfCoreShellProps = {
    * to gold and lay the dynasty art. Ignored when a redraft sport or a league theme is set.
    */
   dynastyEra?: boolean
+  /**
+   * The viewer's own skin (AF Pro, already plan-checked on the server; lib/league/personalSkin.ts).
+   * Stamped on the root as `data-personal-skin` on a home view only, which is all
+   * components/core-app/af-core-personal-skin.css needs. Null or absent keeps the default look.
+   */
+  personalSkin?: LeagueCustomSkin | null
   /**
    * Where the open imported league's lineup is changed (lib/core-app/shellLineupHandoff.ts): the
    * platform's verified lineup screen, else its league page, else null. The Updates menu turns its
@@ -1464,6 +1474,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   const { language } = useOptionalLanguage()
   const copy = (english: string) => coreUiCopy(english, language)
   const msg = useMessages(coreShellMessages)
+  const [skinsHidden] = useLeagueSkinsHidden()
   const railMsg = useMessages(railRowMessages)
   /* The CFP card's window: Nov 1 (weekly rankings, projected bracket) – Jan 25 (lib/brackets/hubTournaments.ts). */
   const cfpSeasonLive = cfpPromoLive()
@@ -2303,10 +2314,18 @@ function AfCoreShell(incoming: AfCoreShellProps) {
     restoreFallbackRef: mobileMoreButtonRef,
   })
 
+  const homeSkin = resolveHomeSkin({
+    hidden: skinsHidden,
+    personalSkin: props.personalSkin,
+    active,
+    hasLeagueLook: Boolean(props.leagueTheme || props.redraftSport || props.dynastyEra),
+  })
+
   return (
     <div
       className="af-core af-shell"
       data-home-view={!props.leagueTheme && ['home', 'my-leagues', 'portfolio', 'players', 'notifications', 'commissioner'].includes(active) ? active : undefined}
+      data-personal-skin={homeSkin ?? undefined}
       data-journey={props.journeyViewerId ? 'true' : undefined}
       data-format={props.redraftSport ? 'redraft' : undefined}
       data-sport={props.redraftSport ?? undefined}
@@ -2327,6 +2346,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
         railChoice === 'open' ? 'true' : railChoice === 'closed' ? 'false' : undefined
       }
     >
+      {/* The skin's lettering font, only while a personal skin is showing. A <link> is display:none, so it is no grid item. */}
+      {homeSkin && LEAGUE_CUSTOM_SKIN_COPY[homeSkin].fontHref ? <link rel="stylesheet" href={LEAGUE_CUSTOM_SKIN_COPY[homeSkin].fontHref ?? undefined} /> : null}
       {/*
         Keyboard users land on the rail, then the nav, then the search box —
         three groups and roughly thirty tabbable controls — before reaching the

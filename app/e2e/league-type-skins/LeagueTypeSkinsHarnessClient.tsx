@@ -11,6 +11,11 @@ import { LeagueWorkspaceNavigation } from '@/components/league/LeagueWorkspaceNa
 import '@/components/core-app/af-core.css'
 import '@/components/league/league-workspace.css'
 import '@/components/league/league-type-skin.css'
+import '@/components/league/league-custom-skin.css'
+import type { CSSProperties } from 'react'
+import { useLeagueSkinsHidden } from '@/hooks/useLeagueSkinsHidden'
+import { resolveShownSkin } from '@/lib/league/personalSkin'
+import { LEAGUE_CUSTOM_SKIN_COPY, leagueConceptArtUrl, readLeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 import { LEAGUE_SKINS, redraftSkinSport, resolveLeagueSkin, type LeagueSkin } from '@/lib/league/leagueTypeSkin'
 
 /** Sample leagues, one per skin — SAMPLE DATA, used only by this harness. */
@@ -52,6 +57,15 @@ export function LeagueTypeSkinsHarnessClient() {
   const sample = SAMPLES[skinKey]
   const sport = sportParam ? sportParam.toUpperCase() : sample.sport
   const [activeTab, setActiveTab] = useState('decide')
+  // ?custom=cyberpunk layers a commissioner-picked skin over the type's skin, read through the same
+  // settings reader the page uses.
+  const [skinsHidden] = useLeagueSkinsHidden()
+  // ?custom= is the commissioner's pick, ?personal= the viewer's own (AF Pro); the same rule as LeagueShell.
+  const customSkin = resolveShownSkin({
+    hidden: skinsHidden,
+    leagueSkin: readLeagueCustomSkin({ af_league_skin: params?.get('custom') }),
+    personalSkin: readLeagueCustomSkin({ af_league_skin: params?.get('personal') }),
+  })
 
   // Resolve through the same function the page uses, so the harness proves the mapping too.
   const skin = resolveLeagueSkin({ leagueType: sample.leagueType, leagueVariant: sample.leagueVariant, isDynasty: sample.isDynasty })
@@ -74,8 +88,11 @@ export function LeagueTypeSkinsHarnessClient() {
     <div
       data-league-skin={skin}
       data-league-sport={skin === 'redraft' ? redraftSkinSport(sport) : undefined}
+      data-league-custom-skin={customSkin ?? undefined}
+      style={customSkin ? ({ '--lcs-art': `url('${leagueConceptArtUrl({ leagueType: sample.leagueType, leagueVariant: sample.leagueVariant, isDynasty: sample.isDynasty })}')` } as CSSProperties) : undefined}
       data-testid="league-type-skins-harness"
     >
+     {customSkin && LEAGUE_CUSTOM_SKIN_COPY[customSkin].fontHref ? <link rel="stylesheet" href={LEAGUE_CUSTOM_SKIN_COPY[customSkin].fontHref ?? undefined} /> : null}
      <div className="af-core af-league-workspace min-h-[100dvh]">
       <main className="af-lsk-main min-h-[100dvh]" data-testid="league-command-center-surface">
         <LeagueWorkspaceNavigation

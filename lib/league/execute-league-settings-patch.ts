@@ -75,6 +75,7 @@ import {
   type PriorWaiverProcessing,
 } from '@/lib/waivers/dailyWaiverSchedule'
 import { upsertLeagueWaiverSettings } from '@/lib/waiver-wire/settings-service'
+import { LEAGUE_CUSTOM_SKIN_SETTINGS_KEY, isLeagueCustomSkin, readLeagueCustomSkin, type LeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 import { WAIVER_EXTRAS_SETTINGS_KEY, anyWaiverExtraOn, parseWaiverExtras, readWaiverExtras, type WaiverExtras } from '@/lib/waivers/waiverExtras'
 import { syncTaxiSlotsToDynastyConfig } from '@/lib/taxi/taxiSlotsSync'
 import { syncTaxiEligibilityToDynastyConfig } from '@/lib/taxi/taxiEligibilitySync'
@@ -931,6 +932,7 @@ export async function executeLeagueSettingsPatch(
   if (merge && typeof merge === 'object' && !Array.isArray(merge)) {
     for (const [key, field] of [
       [WAIVER_EXTRAS_SETTINGS_KEY, 'waiverExtras'],
+      [LEAGUE_CUSTOM_SKIN_SETTINGS_KEY, 'leagueSkin'],
       [DAILY_WAIVER_SCHEDULE_SETTINGS_KEY, 'dailyWaiverSchedule'],
       [DAILY_WAIVER_PRIOR_PROCESSING_SETTINGS_KEY, 'dailyWaiverSchedule'],
     ] as const) {
@@ -1080,6 +1082,23 @@ export async function executeLeagueSettingsPatch(
    * AF Commissioner waiver extras (lib/waivers/waiverExtras.ts). Same gate as the day-by-day schedule:
    * turning extras off, or re-saving what the league has, is free; turning one on or changing it is not.
    */
+  /*
+   * The league skin the commissioner picks (lib/league/leagueCustomSkin.ts). Same gate as the waiver
+   * extras: going back to the standard look, or re-saving the skin the league has, is free; picking
+   * a skin is AF Commissioner. `null` (or 'standard') clears it.
+   */
+  let leagueSkinToStore: { value: LeagueCustomSkin | null } | null = null
+  if (body.leagueSkin !== undefined) {
+    const raw = body.leagueSkin === 'standard' ? null : body.leagueSkin
+    if (raw !== null && !isLeagueCustomSkin(raw)) return jsonError('Invalid leagueSkin', 400)
+    if (raw !== null && raw !== readLeagueCustomSkin(league.settings) && !hasSub) {
+      return NextResponse.json(
+        { error: 'League skins are part of AF Commissioner.', code: 'LEAGUE_SKIN_REQUIRES_AF_COMMISSIONER' },
+        { status: 403 },
+      )
+    }
+    leagueSkinToStore = { value: raw }
+  }
   let waiverExtrasToStore: WaiverExtras | null = null
   if (body.waiverExtras !== undefined) {
     const extras = parseWaiverExtras(body.waiverExtras)
@@ -1401,6 +1420,14 @@ export async function executeLeagueSettingsPatch(
       },
     })
     updatedFieldNames.push('draft_rounds')
+  }
+
+  if (leagueSkinToStore) {
+    const prev = { ...(await readCurrentLeagueSettings(leagueId)) } as Record<string, unknown>
+    if (leagueSkinToStore.value) prev[LEAGUE_CUSTOM_SKIN_SETTINGS_KEY] = leagueSkinToStore.value
+    else delete prev[LEAGUE_CUSTOM_SKIN_SETTINGS_KEY]
+    await prisma.league.update({ where: { id: leagueId }, data: { settings: prev as Prisma.InputJsonValue } })
+    updatedFieldNames.push(LEAGUE_CUSTOM_SKIN_SETTINGS_KEY)
   }
 
   if (waiverExtrasToStore) {

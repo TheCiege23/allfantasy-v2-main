@@ -117,6 +117,7 @@ import { loadLeagueShareView } from '@/lib/core-app/playerSharesLeague'
 import { resolveLeagueScope } from '@/lib/core-app/finderLeaguePicks'
 import { getFinderLeaguePicks } from '@/lib/core-app/finderLeaguePicksStore'
 import { getLeaguePreferences } from '@/lib/core-app/leaguePreferencesStore'
+import { getViewerPersonalSkin } from '@/lib/league/personalSkinStore'
 import { hasSmsConsent } from '@/lib/sms/smsConsent'
 import { shouldShowTeamFollowPrompt } from '@/lib/follows/teamFollows'
 import { followKeyFor, isFollowingPlayer } from '@/lib/follows/playerFollows'
@@ -841,7 +842,7 @@ export default async function AfCorePage({
    * The "follow your teams" prompt (lib/follows/teamFollows): shown once — never seen, follows none,
    * follows available. Read in the same wave; it never throws (a failed read answers false).
    */
-  const [leagueListPayload, pausedSyncKeys, leaguePrefs, teamFollowPromptEligible] = await Promise.all([
+  const [leagueListPayload, pausedSyncKeys, leaguePrefs, teamFollowPromptEligible, viewerPersonalSkin] = await Promise.all([
     shellTimer.time(
       'leagueList',
       getDashboardLeagueListForUser(userId, { rosterDetail: 'count', requireCoreLeagues: true }).catch(() => null),
@@ -849,6 +850,8 @@ export default async function AfCorePage({
     shellTimer.time('pausedSync', getPausedSyncKeys(userId).catch(() => null)),
     shellTimer.time('leaguePrefs', getLeaguePreferences(userId)),
     shellTimer.time('followPrompt', shouldShowTeamFollowPrompt(userId)),
+    // The viewer's own skin (AF Pro) for the home views. Same wave, never throws; the plan is checked only when one is saved.
+    shellTimer.time('personalSkin', getViewerPersonalSkin(userId)),
   ])
   shellTimer.lap('listWave')
   const leagues = (leagueListPayload?.leagues ?? []) as unknown as UserLeague[]
@@ -1863,6 +1866,7 @@ export default async function AfCorePage({
     <AfCoreShell
       journeyViewerId={userId}
       viewerId={userId}
+      personalSkin={viewerPersonalSkin}
       welcomeUsername={shellUser?.username}
       nativeLeague={!!selectedLeagueId && !!selectedLeaguePlatform && !isImportedPlatform(selectedLeaguePlatform)}
       /* Redraft identity for a native or positively-redraft imported ?league= (lib/core-app/coreShellRedraftIdentity.ts); null = default look. */

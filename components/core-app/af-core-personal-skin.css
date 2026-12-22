@@ -1,0 +1,189 @@
+/* A manager's own skin ("My skin", AF Pro) on the /core home pages (lib/league/personalSkin.ts).
+ *
+ * AfCoreShell stamps `data-personal-skin="<skin>"` on its root only on a home view with no league
+ * open, so a league's own identity (redraft sport, Dynasty Era, a league theme) is never competing
+ * with it. This file does for home what components/league/league-custom-skin.css does for a league
+ * page: the skin's ground, accents, lettering and card shape.
+ *
+ * SHAPE: each skin has ONE block of values (palette tokens plus `--pks-*` look values); the rules
+ * below them are shared and read the `--pks-*` values. Adding a skin is adding a block.
+ *
+ * The attribute is on the same element as the palette tokens it sets, so every palette value is
+ * literal: a token defined from itself on one element is cyclic and invalid (see
+ * league-custom-skin.css). The home body is a second `.af-core` (`.af3a-shell`) that re-declares
+ * the stock palette, so each palette is set on it too; without that the cards keep the stock blue.
+ *
+ * SPECIFICITY IS THE MODE SWITCH, as in af-core-dynasty.css. /core's palettes are `.af-core` (0,1,0)
+ * and `html[data-mode=x] .af-core` (0,2,1). The dark blocks below are (0,4,1), so they cover the
+ * dark, AF and legacy grounds. Light mode keeps its own palette and takes only the lettering: these
+ * skins are night scenes, and their colours on a pale ground fail contrast.
+ *
+ * CONTRAST: every skin's grounds are darker than the stock dark palette's (--bg #06111e), so --text,
+ * --muted and --faint only gain contrast. Each accent and its ink are measured in
+ * __tests__/league/personal-skin-home-css.test.ts. */
+
+/* ── Cyberpunk ── */
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin='cyberpunk'],
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin='cyberpunk'] .af-core {
+  --bg: #06070f;
+  --rail: #05060c;
+  --surface: #0b0e1c;
+  --surface2: #0e1224;
+  --line: #1d3c55;
+  --line2: #3b2a63;
+  --accent: #5ef2ff;
+  --accent-ink: #04060c;
+  --accent-soft: rgba(0, 240, 255, 0.14);
+  --accent-line: rgba(0, 240, 255, 0.42);
+}
+.af-core.af-shell[data-personal-skin='cyberpunk'] {
+  --pks-font: 'Chakra Petch', ui-sans-serif, system-ui, sans-serif;
+  --pks-space: 0.03em;
+  /* A glow in each top corner over a fine grid. */
+  --pks-ground:
+    radial-gradient(720px 380px at 12% 0, rgba(255, 43, 214, 0.13), transparent 70%) 0 0 / auto no-repeat,
+    radial-gradient(720px 380px at 92% 0, rgba(0, 240, 255, 0.11), transparent 70%) 0 0 / auto no-repeat,
+    linear-gradient(rgba(0, 240, 255, 0.06) 1px, transparent 1px) 0 0 / 44px 44px,
+    linear-gradient(90deg, rgba(0, 240, 255, 0.06) 1px, transparent 1px) 0 0 / 44px 44px;
+  --pks-topbar: rgba(255, 43, 214, 0.45);
+  --pks-nav: rgba(0, 240, 255, 0.42);
+  --pks-h1-shadow: 1.5px 0 0 rgba(0, 240, 255, 0.7), -1.5px 0 0 rgba(255, 43, 214, 0.7);
+  --pks-card-radius: 4px;
+  --pks-card-border: rgba(0, 240, 255, 0.3);
+  --pks-card-bg: rgba(11, 14, 28, 0.86);
+  --pks-card-shadow: inset 2px 0 0 rgba(255, 43, 214, 0.55);
+}
+
+/* ── Retro arcade ── */
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin='retro-arcade'],
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin='retro-arcade'] .af-core {
+  --bg: #05050f;
+  --rail: #04040c;
+  --surface: #0c0c1f;
+  --surface2: #12122c;
+  --line: #2b2b6b;
+  --line2: #3a2a6b;
+  --accent: #ffd600;
+  --accent-ink: #0a0a14;
+  --accent-soft: rgba(255, 214, 0, 0.14);
+  --accent-line: rgba(255, 214, 0, 0.45);
+}
+.af-core.af-shell[data-personal-skin='retro-arcade'] {
+  --pks-font: 'Silkscreen', ui-monospace, 'Courier New', monospace;
+  --pks-space: 0.01em;
+  /* A field of pixels. */
+  --pks-ground: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1.6px) 0 0 / 12px 12px;
+  --pks-topbar: #ffd600;
+  --pks-nav: rgba(0, 190, 255, 0.55);
+  --pks-h1-shadow: 3px 3px 0 #000000, 5px 5px 0 rgba(255, 43, 120, 0.6);
+  --pks-card-radius: 0;
+  --pks-card-border: #ffd600;
+  --pks-card-bg: rgba(12, 12, 31, 0.9);
+  --pks-card-shadow: 5px 5px 0 rgba(0, 0, 0, 0.7);
+}
+
+/* ── Gridiron classic ── */
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin='gridiron-classic'],
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin='gridiron-classic'] .af-core {
+  --bg: #08130d;
+  --rail: #060f0a;
+  --surface: #0b1a13;
+  --surface2: #0d1e16;
+  --line: #3d5a48;
+  --line2: #4d6a56;
+  --accent: #f4efe2;
+  --accent-ink: #14241b;
+  --accent-soft: rgba(244, 239, 226, 0.12);
+  --accent-line: rgba(244, 239, 226, 0.42);
+}
+.af-core.af-shell[data-personal-skin='gridiron-classic'] {
+  --pks-font: 'Graduate', Georgia, 'Times New Roman', serif;
+  --pks-space: 0.05em;
+  /* Yard lines every 64px, with hash marks between them. */
+  --pks-ground:
+    linear-gradient(rgba(255, 255, 255, 0.09) 2px, transparent 2px) 0 0 / 100% 64px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.06) 2px, transparent 2px) 50% 0 / 96px 16px;
+  --pks-topbar: rgba(244, 239, 226, 0.6);
+  --pks-nav: rgba(244, 239, 226, 0.35);
+  --pks-h1-shadow: 0 2px 0 rgba(0, 0, 0, 0.65);
+  --pks-card-radius: 8px;
+  --pks-card-border: #6b4423;
+  --pks-card-bg: rgba(11, 26, 19, 0.9);
+  --pks-card-shadow: inset 0 0 0 2px rgba(244, 239, 226, 0.16);
+}
+
+/* ── Synthwave sunset ── */
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin='synthwave-sunset'],
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin='synthwave-sunset'] .af-core {
+  --bg: #12041f;
+  --rail: #0e0318;
+  --surface: #1c0a30;
+  --surface2: #240d3c;
+  --line: #5a2a7a;
+  --line2: #7a2a6a;
+  --accent: #ffb3de;
+  --accent-ink: #1a0626;
+  --accent-soft: rgba(255, 60, 172, 0.16);
+  --accent-line: rgba(255, 60, 172, 0.5);
+}
+.af-core.af-shell[data-personal-skin='synthwave-sunset'] {
+  --pks-font: 'Orbitron', ui-sans-serif, system-ui, sans-serif;
+  --pks-space: 0.04em;
+  /* A sunset glow at the top over a pink grid. */
+  --pks-ground:
+    radial-gradient(900px 380px at 50% 0, rgba(255, 130, 70, 0.18), transparent 70%) 0 0 / auto no-repeat,
+    linear-gradient(rgba(255, 60, 172, 0.1) 1px, transparent 1px) 0 0 / 40px 40px,
+    linear-gradient(90deg, rgba(255, 60, 172, 0.1) 1px, transparent 1px) 0 0 / 40px 40px;
+  --pks-topbar: #ff3cac;
+  --pks-nav: rgba(255, 154, 60, 0.5);
+  --pks-h1-shadow: 0 0 14px rgba(255, 60, 172, 0.8), 0 2px 0 #ff9a3c;
+  --pks-card-radius: 14px;
+  --pks-card-border: rgba(255, 60, 172, 0.55);
+  --pks-card-bg: rgba(28, 10, 48, 0.88);
+  --pks-card-shadow: 0 0 18px rgba(255, 60, 172, 0.18);
+}
+
+/* ── Shared rules: every skin, reading its `--pks-*` values ──────────────────────────────────── */
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin] {
+  background: var(--pks-ground);
+  background-color: var(--bg);
+}
+/* The home body paints its own solid ground, which would cover the pattern. */
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin] :is(.af3a-shell, .af3a-main) {
+  background: transparent;
+}
+/* ...and lays the stock palette's blue glow over it, which fights every skin's own colours. */
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin],
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin] .af-core {
+  --hero: none;
+}
+/* Chrome that reads no accent token: the top bar's divider and a rule down the nav column. */
+/* app/field-brand.css paints the brand's pitch artwork and a blue glow straight onto the content area
+   (not through `--hero`). Under a skin the skin's ground is the backdrop, so that layer comes off. */
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin] .af-content {
+  background-image: none;
+}
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin] .af-topbar {
+  border-bottom-color: var(--pks-topbar);
+}
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin] .af-nav {
+  border-right-color: var(--pks-nav);
+}
+/* Lettering, in every mode. The font is loaded by a <link> AfCoreShell renders while the skin is on. */
+/* The card label is named a second time with its card: the leagues card restyles its label at (0,4,0), which
+   ties with the plain form and wins on load order. */
+.af-core.af-shell[data-personal-skin] :is(h1, h2, .af3a-label, .af3a-card .af3a-cardhead .af3a-label, .af-hgl-kicker > span:first-child) {
+  font-family: var(--pks-font);
+  letter-spacing: var(--pks-space);
+}
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin] h1 {
+  text-shadow: var(--pks-h1-shadow);
+}
+/* Cards: the skin's corner and edge, slightly see-through so the pattern reads behind them. The home
+   overview's head ("Fantasy home") and the My leagues head are cards by another name. */
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin] :is(.af3a-card, .af-hgl .af-hgl-head, .af-mlg-head) {
+  border-radius: var(--pks-card-radius);
+  border-color: var(--pks-card-border);
+  background: var(--pks-card-bg);
+  box-shadow: var(--pks-card-shadow);
+}
