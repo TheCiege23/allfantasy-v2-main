@@ -269,7 +269,7 @@ const HELP = {
   timezone: ['createLeague.g30.help.timezone', "The draft time is set in this timezone, and it is your league's home timezone. It starts on your device's timezone."],
   tePremium: ['createLeague.g30.help.tePremium', 'TE premium gives tight ends extra points for every catch, on top of the league\'s normal points per catch. Turn it on, then choose how much each tight-end catch is worth.'],
   medianGame: ['createLeague.g30.help.medianGame', 'Each week every team also plays the league median score. Beat it for an extra win, so a high score in a bad matchup still counts.'],
-  devy: ['createLeague.g30.help.devy', 'Extra draft rounds for college players. You hold their rights until they reach the NFL.'],
+  devy: ['createLeague.g30.help.devy', 'Extra draft rounds for college players. You hold their rights until they turn pro.'],
   keeperMax: ['createLeague.g30.help.keeperMax', 'How many players each team may carry over into next season. Everyone else goes back into the draft pool.'],
   keeperCost: ['createLeague.g30.help.keeperCost', 'The draft pick you give up to keep a player. Same round: a player drafted in round 5 costs your round 5 pick. One round earlier: your round 4 pick. One round later: your round 6 pick.'],
   keeperYears: ['createLeague.g30.help.keeperYears', 'How many seasons in a row the same player can be kept before he goes back into the draft. "No limit" means forever.'],

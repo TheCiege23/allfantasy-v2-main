@@ -46,8 +46,9 @@ export async function checkPromotionLimit(args: {
 }
 
 /**
- * Mark a devy player as graduated (NFL: graduatedToNFL; NBA: would need graduatedToNBA if we add NcaabDevyPlayer).
- * This is a thin wrapper; actual DevyPlayer update lives in admin/devy-graduate or equivalent.
+ * Mark one devy player as graduated by hand. NFL sets `graduatedToNFL`. NBA sets the state the rights lifecycle
+ * reads for basketball: not devy-eligible, draft status `drafted` (see lib/devy/ncaabDraftGraduation.ts, which
+ * does the same from the stored NBA draft on a schedule).
  */
 export async function markDevyPlayerGraduated(args: {
   playerId: string
@@ -65,8 +66,10 @@ export async function markDevyPlayerGraduated(args: {
   }
   if (s === 'NBA') {
     const nbaResult = await prisma.devyPlayer.updateMany({
-      where: { id: playerId },
-      data: { devyEligible: false },
+      where: { id: playerId, sport: 'NCAAB' },
+      data: graduatedToPro
+        ? { devyEligible: false, draftStatus: 'drafted', league: 'NBA' }
+        : { devyEligible: true, draftStatus: 'college', league: 'NCAA' },
     })
     return { ok: true, updated: nbaResult.count }
   }

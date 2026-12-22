@@ -98,6 +98,7 @@ async function runAutoGraduationAfterDraft(payload: DevyJobPayload): Promise<Dev
         draftYear: seasonYear,
         graduatedToNFL: false,
         league: 'NCAA',
+        sport: { not: 'NCAAB' },
       },
       data: { graduatedToNFL: true },
     })

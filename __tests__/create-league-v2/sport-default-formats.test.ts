@@ -82,7 +82,8 @@ describe('every sport starts on its specialty default', () => {
   it('a picked format the new sport does not allow falls back to that sport\'s default', () => {
     const fresh = freshCreateLeagueState(DEFAULT_V2_STATE)
     const devy = { ...fresh, ...nextStateForLeagueType(fresh, 'devy'), leagueTypeTouched: true }
-    expect({ ...devy, ...nextStateForSport(devy, 'NBA') }.leagueType).toBe('survivor')
+    // NBA allows Devy since 2026-12-21, so a picked Devy survives the switch to NBA and still falls back elsewhere.
+    expect({ ...devy, ...nextStateForSport(devy, 'NBA') }.leagueType).toBe('devy')
     expect({ ...devy, ...nextStateForSport(devy, 'SOCCER') }.leagueType).toBe('guillotine')
   })
 })
