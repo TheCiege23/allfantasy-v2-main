@@ -42,6 +42,7 @@ function skipWithoutBaseline(name: string): void {
 }
 
 import { createLeagueId, gotoDraftRoomHarness, openDraftRoomHarness, mockDraftRoomApis, prepareDraftRoomUsability } from './helpers/draftRoomUsability'
+import { clickHydrated } from './helpers/hydration'
 
 test.beforeEach(async ({ page }) => prepareDraftRoomUsability(page))
 test.afterEach(async ({ context }) => {
@@ -61,9 +62,17 @@ test('captures NFL desktop draft-room layout with AI ADP enabled', async ({ page
 
   const desktop = page.getByTestId('draft-desktop-layout')
 
-  // Smoke: player panel renders and AI ADP column populates.
+  // Smoke: the player panel renders and the pool is populated.
   await expect(desktop.getByTestId('draft-player-panel')).toBeVisible()
-  await expect(desktop.getByTestId('sleeper-pool-row-0-ai-adp')).toContainText('8.4')
+  /*
+   * THE POOL TABLE HAS NO CHIMMY ADP COLUMN ANY MORE, ON PURPOSE. AF ADP replaced it
+   * (lib/draft-room/sleeperPoolTableLayout.ts: "showing both would be the same evidence twice")
+   * and Chimmy ADP stays on the row for sorting. This used to wait for a
+   * `sleeper-pool-row-0-ai-adp` cell reading 8.4, which no layout draws, so it failed on every
+   * run with "element(s) not found". What the table shows for a row is its market ADP.
+   */
+  await expect(desktop.getByTestId('sleeper-pool-row-0-name').first()).toContainText('Atlas Runner')
+  await expect(desktop.getByTestId('sleeper-pool-row-0-adp').first()).toContainText('12.1')
 
   // Visual regression: full desktop layout at 1440×1100 against committed baseline.
   skipWithoutBaseline('draft-room-nfl-desktop')
@@ -80,12 +89,29 @@ test('renders NBA player pool with AI ADP enabled', async ({ page }) => {
   const desktop = page.getByTestId('draft-desktop-layout')
   const playerPanel = desktop.getByTestId('draft-player-panel')
 
-  // Smoke: AI ADP toggle visible and player name + value render.
   await expect(playerPanel).toBeVisible()
-  await playerPanel.getByTestId('draft-player-search-input').fill('Hoops Floor General')
+  /*
+   * Chimmy ADP is on, so it sets the ORDER, which is the one place it still shows in the table
+   * (see the NFL test above for where the column went). The fixture makes that checkable:
+   * Hoops Floor General has the best Chimmy ADP of the five (5.2) and the worst market ADP
+   * (99.9), so he is the first row only if the pool is sorted by Chimmy ADP.
+   */
+  await expect(playerPanel.getByTestId('sleeper-pool-row-0-name').first()).toContainText('Hoops Floor General')
+  await expect(playerPanel.getByTestId('sleeper-pool-row-0-adp').first()).toContainText('99.9')
+
+  // The "Chimmy ADP" badge now sits with the extra filters, which start collapsed. It was in
+  // the page all along, hidden, which is what this test reported: "Received: hidden".
+  const filtersToggle = playerPanel.getByTestId('draft-mobile-filters-toggle')
+  const filterRows = playerPanel.getByTestId('draft-player-more-filter-rows')
+  await clickHydrated(filtersToggle)
+  await expect(filterRows).toHaveAttribute('data-expanded', 'true')
   await expect(playerPanel.getByText('Chimmy ADP').first()).toBeVisible()
+  // Close them again so the screenshot below is of the panel as it opens.
+  await filtersToggle.click()
+  await expect(filterRows).toHaveAttribute('data-expanded', 'false')
+
+  await playerPanel.getByTestId('draft-player-search-input').fill('Hoops Floor General')
   await expect(playerPanel.getByText('Hoops Floor General').first()).toBeVisible()
-  await expect(playerPanel.getByTestId('sleeper-pool-row-0-ai-adp')).toContainText('5.2')
 
   // Visual regression: player panel element at 1440×1100 against committed baseline.
   skipWithoutBaseline('draft-room-nba-player-pool')
