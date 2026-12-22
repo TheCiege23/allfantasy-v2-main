@@ -53,6 +53,10 @@ vi.mock('@/lib/league/permissions', () => ({
   getLeagueRole: vi.fn(async () => state.role),
   isCommissionerRole: (r: string) => r === 'commissioner' || r === 'co_commissioner',
 }))
+// The freeze asks the one commissioner rule (lib/league/commissionerAccess), not the older role lookup above,
+// which only PUT's league resolver still uses. Mock the module the route actually calls.
+const canCommissionerAct = vi.fn(async (_leagueId: string, _userId: string, _need: string) => state.role === 'commissioner' || state.role === 'co_commissioner')
+vi.mock('@/lib/league/commissionerAccess', () => ({ canCommissionerAct }))
 
 import { buildDemoLeagueView } from '@/lib/demo-league/view'
 import { freezableWeeks, freezeSnapshotAtWeek, parseFrozenDemo, serializeFrozenDemo, type FrozenDemo } from '@/lib/demo-league/freezeWeek'
@@ -289,7 +293,12 @@ describe('/api/admin/demo-league — freezing', () => {
     expect((await POST(req('POST', { week: 2 }))).status).toBe(403)
     state.admin = { status: 'admin', user: { id: 'usr-admin', email: 'owner@example.test' } }
     state.role = 'member'
-    expect((await POST(req('POST', { week: 2 }))).status).toBe(403)
+    canCommissionerAct.mockClear()
+    const refused = await POST(req('POST', { week: 2 }))
+    expect(refused.status).toBe(403)
+    // This 403 is the commissioner gate's own, not one of the two before it, and it asked the shared rule.
+    expect(((await refused.json()) as { error: string }).error).toBe('You can only freeze a league you commission.')
+    expect(canCommissionerAct).toHaveBeenCalledWith('lg-1', 'usr-admin', 'view')
     expect(config.has(FROZEN_KEY)).toBe(false)
   })
 
