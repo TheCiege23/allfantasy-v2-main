@@ -61,7 +61,11 @@ test('league section picker and switcher stay tappable through rotation', async 
   await section.selectOption('draft')
   await expect(page.getByRole('heading', { name: 'draft', exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await section.selectOption('native_home')
+  // The section picker no longer lists the league home (its options start at Draft HQ), so this select waited
+  // out the rest of the test (run 51079377058). The bar's "League" button is the way home now.
+  const home = page.getByRole('navigation', { name: 'Mobile league navigation' }).getByRole('button', { name: 'League', exact: true })
+  await home.tap()
+  await expect(home).toHaveAttribute('aria-current', 'page')
   await testInfo.attach('league-mobile', { body: await page.screenshot(), contentType: 'image/png' })
 })
 
