@@ -5,7 +5,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { DraftInventorySettings, DispersalChoices } from '@/components/app/draft-room/DraftInventorySettings'
 import type { DraftSessionSnapshot } from '@/lib/live-draft-engine/types'
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+let language = 'en'
+vi.mock('@/components/i18n/LanguageProviderClient', () => ({
+  useOptionalLanguage: () => ({ language }),
+}))
+
+afterEach(() => { language = 'en'; cleanup(); vi.unstubAllGlobals() })
 
 it('sends the observed session version, selected lots and FAAB amount without a client owner', async () => {
   const view = {
@@ -50,4 +55,37 @@ it('disables the on-clock team’s own lot and reports stale claims before refre
   fireEvent.click(screen.getByText(/2027 pick/))
   expect((await screen.findByRole('alert')).textContent).toBe('Board changed')
   expect(refresh).toHaveBeenCalledOnce()
+})
+
+it('shows Spanish pick ownership and stale version guidance', async () => {
+  language = 'es'
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(Response.json({
+      sessionId: 's', version: 1, copies: 1, teams: 2, canDisperse: true, unavailable: 0,
+      options: [{ key: 'pick', label: 'Blue pick', labelEs: 'Blue · Selección de 2027, ronda 1', selected: false }],
+    }))
+    .mockResolvedValueOnce(Response.json({ error: 'The draft changed. Reload inventory before saving.' }, { status: 409 })))
+  render(<DraftInventorySettings leagueId="l" />)
+  fireEvent.click(screen.getByText('Copias de jugadores y activos de dispersión'))
+  fireEvent.click(await screen.findByLabelText(/Blue · Selección de 2027/))
+  fireEvent.click(screen.getByText('Guardar inventario'))
+  await screen.findByText(/El draft cambió/)
+  expect(screen.queryByText(/The draft changed/)).toBeNull()
+})
+
+it('allows another attempt after a rejected board refresh', async () => {
+  language = 'es'
+  const session = {
+    currentPick: { rosterId: 'blue', overall: 3 },
+    slotOrder: [{ rosterId: 'gold', displayName: 'Gold' }],
+    dispersalAssets: [{ id: 'b', name: '2027 pick', nameEs: 'Selección de 2027', sourceRosterId: 'gold' }],
+  } as DraftSessionSnapshot
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({})))
+  const refresh = vi.fn().mockRejectedValue(new Error('offline'))
+  render(<DispersalChoices session={session} leagueId="l" canDraft offline={false} refresh={refresh} />)
+  fireEvent.click(screen.getByText(/Activos de dispersión disponibles/))
+  const claim = screen.getByText('Seleccionar Selección de 2027 de Gold') as HTMLButtonElement
+  fireEvent.click(claim)
+  await screen.findByText('Vuelve a cargar el tablero.')
+  expect(claim.disabled).toBe(false)
 })

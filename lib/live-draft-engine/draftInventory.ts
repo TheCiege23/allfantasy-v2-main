@@ -34,11 +34,18 @@ export function lotName(lot: DispersalAsset) {
   return lot.assetType === 'faab' ? lot.faabAmount + ' FAAB' : lot.pickLabel || 'Future pick'
 }
 
+export function lotNameEs(lot: DispersalAsset) {
+  if (lot.assetType === 'faab') return lotName(lot)
+  return lot.pickYear && lot.pickRound
+    ? 'Selección de ' + lot.pickYear + ', ronda ' + lot.pickRound
+    : lot.pickLabel || 'Selección futura'
+}
+
 export function visibleLots(session: Board & { picks: Selection[] }) {
   if (session.draftModeLabel !== 'dispersal') return []
   const assets = (session.dispersalPoolConfig as { assets?: DispersalAsset[] } | null)?.assets
   if (!Array.isArray(assets)) return []
   return assets.filter(a => a?.id && !session.picks.some(p => p.playerId === a.id) &&
     inventoryLot(session, { assetType: 'dispersal_asset', playerId: a.id }))
-    .map(a => ({ id: a.id, name: lotName(a), sourceRosterId: a.sourceRosterId, originalRosterId: a.originalOwnerRosterId }))
+    .map(a => ({ id: a.id, name: lotName(a), nameEs: lotNameEs(a), sourceRosterId: a.sourceRosterId, originalRosterId: a.originalOwnerRosterId }))
 }
