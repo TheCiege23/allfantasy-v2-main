@@ -251,9 +251,16 @@ test.describe('@dynasty full click audit', () => {
     await page.getByLabel('Dynasty comparison selector B').selectOption('teamC')
     await page.getByRole('button', { name: "Get Chimmy's dynasty advice" }).click()
     await expect(page.getByText(/Move one aging scorer/i)).toBeVisible()
+    /*
+     * The link opens the trade analyzer for THIS league: `/trade-evaluator?leagueId=…`. The page
+     * reads leagueId (and mode, sport, review, previewSender/Receiver) and takes the format from
+     * the league; it has never read a `context` parameter, and no link in the app sends one. This
+     * used to expect `context=dynasty` in the href, which is what the spec failed on once the
+     * advice step above could run (core run 50971590179).
+     */
     await expect(page.getByRole('link', { name: 'Open trade analyzer with dynasty context' })).toHaveAttribute(
       'href',
-      /context=dynasty/
+      /\/trade-evaluator\?leagueId=league_dyn_1/
     )
     await page.getByRole('button', { name: 'Back to league overview' }).click()
     await expect(page.getByRole('heading', { name: 'League Snapshot' })).toBeVisible()
