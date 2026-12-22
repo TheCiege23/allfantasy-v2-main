@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { secondsFor } from '@/lib/demo-league/replayPlayback'
 
 type Recording = {
   recording: { fromWeek: number; toWeek: number; startedAt: string } | null
@@ -11,7 +12,7 @@ type Recording = {
 
 type State =
   | { configured: false }
-  | { configured: true; source: { leagueId: string; setAt: string }; league: { id: string; name: string | null; platform: string; sport: string; season: number } | null; frozen?: { week: number; season: number | null; capturedAt: string } | null; finishedWeeks?: number[]; recording?: Recording | null }
+  | { configured: true; replay?: { week: number; steps: number } | null; source: { leagueId: string; setAt: string }; league: { id: string; name: string | null; platform: string; sport: string; season: number } | null; frozen?: { week: number; season: number | null; capturedAt: string } | null; finishedWeeks?: number[]; recording?: Recording | null }
 
 const NO_RECORDING: Recording = { recording: null, recorded: [], recordableWeeks: [], supported: false }
 
@@ -175,6 +176,13 @@ export default function DemoLeagueAdminClient() {
           <p className="mt-1 text-sm leading-6 text-white/50">
             Rosters are saved as they are today, so freeze a week soon after it ends.
           </p>
+          {frozen ? (
+            <p className="mt-1 text-sm leading-6 text-white/70" data-testid="demo-league-replay">
+              {state.replay
+                ? `Replay on: visitors can watch Week ${state.replay.week} play out in about ${secondsFor(state.replay.steps)} seconds.`
+                : 'No replay for this week. A week gets one when it was recorded while it was played.'}
+            </p>
+          ) : null}
           {finishedWeeks.length === 0 ? (
             <p className="mt-3 text-sm text-white/60">No finished weeks to freeze yet.</p>
           ) : (

@@ -128,4 +128,41 @@ export type DemoLeagueView = {
   alerts: DemoAlert[]
 }
 
+/**
+ * One recorded week, prepared for a replay on the demo home (lib/demo-league/weekReplay.ts).
+ *
+ * The same kinds of data as `matchups`: public seat numbers, team scores, and the time each score
+ * stood. `points[i]` belongs to `slots[i]`. No roster id, no team id, no team or manager name: a
+ * key moment names a SEAT, and the page words it with the alias it already shows for that seat.
+ */
+
+/**
+ * The most telling thing between two steps. `lead`: the team in `slot` went ahead by `up`, and when one
+ * starter did most of it, who and by how much. `play`: one starter added `added` for the team in `slot`.
+ * `player` is a real, public player name, the same kind the rosters carry.
+ */
+export type DemoReplayNote =
+  | { kind: 'lead'; slot: number; up: number; player?: string; added?: number }
+  | { kind: 'play'; slot: number; player: string; added: number }
+
+export type DemoReplayStep = {
+  /** When this score stood, epoch milliseconds. */
+  t: number
+  points: number[]
+  note?: DemoReplayNote
+}
+
+/** A stretch of games ("Sun early"). `from` is the index of its first step. */
+export type DemoReplayWindow = { label: string; from: number }
+
+export type DemoReplay = {
+  v: 1
+  season: number
+  week: number
+  slots: number[]
+  windows: DemoReplayWindow[]
+  /** Oldest first. Only moments when a score changed; the quiet hours between games are left out. */
+  steps: DemoReplayStep[]
+}
+
 export type DemoUnavailable = { demo: true; available: false; reason: 'not_configured' | 'source_missing' | 'error' }

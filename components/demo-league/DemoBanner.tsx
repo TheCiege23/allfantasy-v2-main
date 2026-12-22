@@ -8,6 +8,11 @@ export function DemoFrozenMark({ week }: { week: number | null | undefined }) {
   return week == null ? null : <span hidden data-demo-frozen-week={week} />
 }
 
+/** Rendered by the demo home when its frozen week can be replayed. Invisible, like the mark above. */
+export function DemoReplayMark({ week }: { week: number }) {
+  return <span hidden data-demo-replay-week={week} />
+}
+
 /**
  * Shown at the top of EVERY demo page (rendered by app/demo/layout.tsx, so a new demo
  * page cannot forget it).
@@ -19,8 +24,9 @@ export function DemoFrozenMark({ week }: { week: number | null | undefined }) {
  *
  * The same rule covers a FROZEN demo (lib/demo-league/freezeWeek.ts): one finished week held still
  * is real, but it is not live. This banner sits in the layout, which must stay free of database
- * reads (the format samples render without one), so it cannot ask. Instead it carries BOTH lines,
- * and a frozen page drops a `DemoFrozenMark` that CSS uses to swap them (demo-core.css).
+ * reads (the format samples render without one), so it cannot ask. Instead it carries every line,
+ * and a frozen page drops a `DemoFrozenMark` that CSS uses to swap them (demo-core.css). A frozen
+ * week that can be REPLAYED drops a `DemoReplayMark` as well, and the line says so.
  */
 export function DemoBanner() {
   const path = usePathname() ?? '/demo'
@@ -44,6 +50,7 @@ export function DemoBanner() {
             <>
               <span data-demo-wording="live">Demo league — live sample data</span>
               <span data-demo-wording="frozen">Demo league — sample data from a finished week</span>
+              <span data-demo-wording="replay">Demo league — replay of a real week</span>
             </>
           )}
           <span className="ml-2 font-normal af-muted">

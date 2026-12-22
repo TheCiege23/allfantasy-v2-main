@@ -225,6 +225,39 @@ export async function readRecordedMoment(leagueId: string, season: number, week:
   return { capturedAt: frameRow.capturedAt, final: frame.final, snapshot: momentToSnapshot(base, players, frame, week), frame, players }
 }
 
+export type RecordedWeek = {
+  /** ⚠ REAL league data, like a moment's snapshot. For the wall and for seat lookups, never for a response. */
+  base: SourceSnapshot
+  players: PlayerDirectory
+  /** Every readable frame of the week, oldest first. Ids and numbers only. */
+  frames: Array<{ capturedAt: Date; frame: WeekFrame }>
+}
+
+/**
+ * A whole recorded week at once, for preparing its replay (service.ts `prepareDemoReplay`). Null when
+ * the week was not recorded or its league snapshot cannot be read whole. A damaged frame is skipped:
+ * one bad row must not cost the week.
+ */
+export async function readRecordedWeek(leagueId: string, season: number, week: number): Promise<RecordedWeek | null> {
+  const where = { leagueId, season, week }
+  const rows = await prisma.demoWeekFrame.findMany({
+    where: { ...where, kind: 'frame' },
+    orderBy: { capturedAt: 'asc' },
+    select: { capturedAt: true, payload: true },
+    take: 5000,
+  })
+  const frames = rows.flatMap((r) => {
+    const frame = parseWeekFrame(r.payload)
+    return frame ? [{ capturedAt: r.capturedAt, frame }] : []
+  })
+  if (frames.length === 0) return null
+
+  const baseRow = await prisma.demoWeekFrame.findFirst({ where: { ...where, kind: 'base' }, orderBy: { capturedAt: 'desc' }, select: { payload: true } })
+  const base = parseBase(baseRow?.payload, leagueId)
+  if (!base) return null
+  return { base, players: await latestPlayerDirectory(where), frames }
+}
+
 /** When each recorded moment of a week was taken, oldest first: the positions a replay can stop at. */
 export async function listRecordedMoments(leagueId: string, season: number, week: number): Promise<Date[]> {
   const rows = await prisma.demoWeekFrame.findMany({
