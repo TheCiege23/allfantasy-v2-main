@@ -98,7 +98,7 @@ function emptyToNull(s: string | null | undefined): string | null {
   return t ? t : null
 }
 
-async function resolvePlayers(platform: string, sport: string, ids: string[]): Promise<Map<string, SourcePlayer>> {
+export async function resolvePlayers(platform: string, sport: string, ids: string[]): Promise<Map<string, SourcePlayer>> {
   const out = new Map<string, SourcePlayer>()
   if (ids.length === 0) return out
   const p = platform.toLowerCase()
