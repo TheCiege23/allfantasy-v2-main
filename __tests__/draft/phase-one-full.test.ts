@@ -204,7 +204,9 @@ describe.skipIf(!url)('full PostgreSQL draft completion', () => {
   it.each([true, false])('settles FAAB and a future pick atomically when eligible (dynasty=%s)', async (dynasty) => {
     const { leagueId, session, seats } = await createBoard('NFL', 'QB', 'snake')
     const [b, a] = seats.map(s => s.rosterId)
-    if (dynasty) await db.league.update({ where: { id: leagueId }, data: { leagueType: 'dynasty', isDynasty: true } })
+    await db.league.update({ where: { id: leagueId }, data: {
+      platform: 'manual', leagueType: dynasty ? 'dynasty' : 'redraft', isDynasty: dynasty,
+    } })
     const year = 2027
     const future = await db.futureDraftPick.create({ data: {
       leagueId, pickSeason: year, round: 1, originalRosterId: b, currentOwnerId: b,
