@@ -255,10 +255,15 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
           throw Error('browser did not reach ' + expected)
         }
         try {
-          await click('draft-commissioner-pause')
-          await state('paused')
-          await click('draft-commissioner-resume')
-          await state('in_progress')
+          for(const [action,expected] of [['pause','paused'],['resume','in_progress']]){
+            const [res]=await Promise.all([
+              page.waitForResponse(r=>r.url().includes('/draft/controls') &&
+                r.request().method()==='POST' && r.request().postDataJSON()?.action===action,{timeout:15000}),
+              click('draft-commissioner-'+action)
+            ])
+            assert.ok(res.ok(),action+' failed '+res.status())
+            await state(expected)
+          }
           await page.getByTestId('draft-commissioner-timer-preset').selectOption('120s',{timeout:4500})
           const [timer]=await Promise.all([
             page.waitForResponse(r=>r.url().includes('/draft/controls') && r.request().postData()?.includes('set_timer_seconds'),{timeout:8000}),
