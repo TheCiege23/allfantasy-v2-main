@@ -336,6 +336,14 @@ async function run() {
     await db.appUser.createMany({
       data: managers.map(id => ({ id, email: id + '@example.invalid', username: 'qa' + id.slice(0, 12) })),
     })
+    if (E.CAP_QA_WIZARD==='1') {
+      for (const sport of sports) {
+        for (const mobile of [false,true]) {
+          await require('./salary-cap-staging-ui.cjs')({browser,db,uid:managers[Number(mobile)],login,sport,mobile})
+        }
+      }
+      return
+    }
     for (const sport of sports) {
       const uid = managers[0],
         other = managers[1],
