@@ -207,3 +207,19 @@
   .af-hgl .af-hgl-actions { flex-wrap: nowrap; }
   .af-hgl .af-hgl-chimmy { flex-shrink: 0; }
 }
+
+/*
+ * The 44px thumb floor for the home card's "My leagues" link.
+ *
+ * It is a one-line grid, so it measured 75x19 at 390px (e2e/mobile/authed-phone.spec.ts, run
+ * 51047728863). The text does not move within its row; the link's box grows around it.
+ *
+ * Its own top-level block at end of file. Putting an @media inside one of the @container blocks
+ * above would close that block early and reparent every rule under it.
+ */
+@media (max-width: 720px), (pointer: coarse) {
+  .af-hgl-totals > a {
+    min-height: 44px;
+    align-content: center;
+  }
+}

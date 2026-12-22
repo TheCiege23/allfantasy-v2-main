@@ -96,6 +96,26 @@ describe('the My Team prompt', () => {
     expect(screen.getByTestId('team-follow-NFL-GB').getAttribute('aria-pressed')).toBe('false')
   })
 
+  it('every control carries the phone and touch 44px floor, and the search field the 16px one', async () => {
+    /*
+     * jsdom applies no media queries, so this cannot measure a pixel; the phone lane does that
+     * (e2e/mobile/authed-phone.spec.ts). What it pins is that no control in the dialog is left out,
+     * and that the field's 16px is !important: the inline 14px beside it would beat a plain class.
+     */
+    render(<TeamFollowPrompt eligible />)
+    await screen.findByTestId('team-follow-NFL-GB')
+    const dialog = screen.getByTestId('team-follow-prompt')
+    const buttons = Array.from(dialog.querySelectorAll('button'))
+    expect(buttons.length).toBeGreaterThanOrEqual(7) // 3 sports, 2 teams, Not now, Done
+    for (const button of buttons) {
+      for (const cls of ['max-[720px]:min-h-[44px]', 'max-[720px]:min-w-[44px]', '[@media(pointer:coarse)]:min-h-[44px]', '[@media(pointer:coarse)]:min-w-[44px]']) {
+        expect(button.className.split(' '), `${button.getAttribute('data-testid')} is missing ${cls}`).toContain(cls)
+      }
+    }
+    const field = screen.getByTestId('team-follow-search')
+    expect(field.className.split(' ')).toEqual(expect.arrayContaining(['max-[720px]:!text-[16px]', '[@media(pointer:coarse)]:!text-[16px]', 'max-[720px]:min-h-[44px]', '[@media(pointer:coarse)]:min-h-[44px]']))
+  })
+
   it('closes itself when follows are unavailable on the server (no table yet)', async () => {
     follows = null
     render(<TeamFollowPrompt eligible />)
