@@ -9,6 +9,26 @@ test.describe('@dynasty full click audit', () => {
     const dynastyAdvicePosts: Array<Record<string, unknown>> = []
     const dynastyInsightsGets: Array<{ sport: string | null; ai: string | null }> = []
 
+    /*
+     * Chimmy's dynasty advice is an AF Pro feature: DynastyProjectionPanel wraps its button in
+     * `<FeatureGate featureId="dynasty_ai">`. Without this the viewer has no plan, the gate draws
+     * "Chimmy's dynasty advice is locked" in the button's place (the saved page snapshot of the
+     * nightly failure shows exactly that), and the click below waits out the whole test timeout.
+     * This spec audits the advice flow itself, so it runs as a viewer who has the feature.
+     */
+    await page.route('**/api/subscription/entitlements**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          entitlement: { plans: ['pro'], status: 'active', currentPeriodEnd: null, gracePeriodEnd: null },
+          hasAccess: true,
+          message: '',
+          requiredPlan: null,
+        }),
+      })
+    })
+
     await page.route('**/api/legacy/identity', async (route) => {
       await route.fulfill({
         status: 200,
