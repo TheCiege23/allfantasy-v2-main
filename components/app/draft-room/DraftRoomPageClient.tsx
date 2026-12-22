@@ -141,6 +141,7 @@ import { buildDraftLookahead } from '@/lib/draft-room/draftIntelLookahead'
 import type { ManagerHistorySummary } from '@/lib/draft-room/managerDraftHistory'
 import { buildPlayerDraftOutlook, pickYoureUpSuggestion } from '@/lib/draft-room/playerDraftOutlook'
 import { YoureUpAlert } from '@/components/app/draft-room/YoureUpAlert'
+import { DraftPreparation } from './DraftPreparation'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import {
   formatDynastyDraftKindLabel,
@@ -5419,6 +5420,9 @@ export function DraftRoomPageClient({
               </button>
             </div>
           ) : null}
+          {!isMirroredFromSleeper && session?.status === 'completed' && (
+            <DraftPreparation key={session.id} leagueId={leagueId} sessionId={session.id} commissioner={isCommissioner} />
+          )}
           {isMirroredFromSleeper && session?.status !== 'completed' ? (
             <div
               role="status"

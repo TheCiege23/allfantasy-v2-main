@@ -1,5 +1,7 @@
+import { isNonplayer } from '@/lib/live-draft-engine/draftInventory'
 import { resolveMissingNflPickPlayerId } from '@/lib/draft/resolveMissingPickPlayerId'
 import { placeDraftedRookiesOnTaxi, rowsForTaxiPlacement, type DraftedRookieRow } from '@/lib/redraft/offseason/placeDraftedRookiesOnTaxi'
+import { DraftBlocker } from '@/lib/live-draft-engine/validateFinalBoard'
 import { readGamesPerWeek } from '@/lib/schedule-runtime/gamesPerWeek'
 import { createScheduleRowsOnce } from '@/lib/redraft/scheduleWriteLock'
 import { sgDraftScoringCalendar } from '@/lib/survivor-guillotine/draftSeason'
@@ -174,10 +176,10 @@ function inferSlotTypeFromGenericRosterPlayerData(
   return 'bench'
 }
 
-export async function ensureRedraftSeason(leagueId: string) {
+export async function ensureRedraftSeason(leagueId: string, deferActivation = false) {
   const existing = await prisma.redraftSeason.findFirst({
     where: { leagueId },
-    orderBy: { createdAt: 'desc' },
+    orderBy: [{ createdAt: 'desc' }, { season: 'desc' }],
   })
   if (existing) return { season: existing, created: false }
 
@@ -239,7 +241,7 @@ export async function ensureRedraftSeason(leagueId: string) {
        * with no team or one team as already won, and counted its starting field short. `setup` keeps the
        * scoring jobs off it until the sync has written every team and activates it.
        */
-      status: guillotine && !combined ? 'setup' : 'active',
+      status: deferActivation || (guillotine && !combined) ? 'setup' : 'active',
       totalWeeks,
       playoffStartWeek,
       currentWeek: readSurvivorFullSeasonPlan(league.settings)?.startWeek ?? 1,
@@ -352,8 +354,8 @@ async function ensureRedraftRosterForGenericRoster(params: {
             ownerName: team?.ownerName ?? existing.ownerName,
             teamName: team?.teamName ?? team?.ownerName ?? existing.teamName,
             avatarUrl: team?.avatarUrl ?? existing.avatarUrl,
-            faabBalance: genericRoster.faabRemaining ?? existing.faabBalance,
-            waiverPriority: genericRoster.waiverPriority ?? existing.waiverPriority,
+            faabBalance: existing.faabBalance ?? genericRoster.faabRemaining,
+            waiverPriority: existing.waiverPriority ?? genericRoster.waiverPriority,
           },
         })
         return { redraftRoster: repaired, created: false, genericRoster }
@@ -366,8 +368,8 @@ async function ensureRedraftRosterForGenericRoster(params: {
         ownerName: team?.ownerName ?? existing.ownerName,
         teamName: team?.teamName ?? team?.ownerName ?? existing.teamName,
         avatarUrl: team?.avatarUrl ?? existing.avatarUrl,
-        faabBalance: genericRoster.faabRemaining ?? existing.faabBalance,
-        waiverPriority: genericRoster.waiverPriority ?? existing.waiverPriority,
+        faabBalance: existing.faabBalance ?? genericRoster.faabRemaining,
+        waiverPriority: existing.waiverPriority ?? genericRoster.waiverPriority,
       },
     })
     return { redraftRoster: refreshed, created: false, genericRoster }
@@ -513,6 +515,7 @@ export async function ensureScheduleForNewSeason(params: {
  */
 export async function syncCompletedDraftToRedraftSeason(
   leagueId: string,
+  job?: { sessionId: string; seats: string[]; seasonId?: string; attempt: number },
 ): Promise<RedraftDraftFinalizationSummary> {
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
@@ -524,7 +527,7 @@ export async function syncCompletedDraftToRedraftSeason(
 
   // A FAAB league's teams carry its budget into the season. Without this, a roster that was never
   // seeded entered the season with the hardcoded 100 below instead of the commissioner's budget.
-  await seedNullFaabBalances(leagueId).catch(() => undefined)
+
 
   /*
    * 🛑 THIS GATE READ `leagueType === 'redraft' || isDynasty === false`, WHICH IS NOT A
@@ -561,6 +564,7 @@ export async function syncCompletedDraftToRedraftSeason(
     where: { leagueId },
     orderBy: CURRENT_DRAFT_SESSION_ORDER,
     include: {
+      finalization: true,
       picks: { orderBy: { overall: 'asc' } },
     },
   })
@@ -568,6 +572,10 @@ export async function syncCompletedDraftToRedraftSeason(
   if (!session) return { ...EMPTY_SUMMARY, reason: 'draft_session_not_found' }
   if (session.status !== 'completed') return { ...EMPTY_SUMMARY, reason: 'draft_not_completed' }
 
+  if (session.sleeperDraftId || session.sessionKind === 'mock' || (session.finalization && !job) ||
+      (job && (session.id !== job.sessionId || session.finalization?.attempt !== job.attempt ||
+        session.finalization.state !== 'processing'))) throw new DraftBlocker('authority')
+  await seedNullFaabBalances(leagueId)
   // A split startup has two boards and one season. Only the rookie draft immediately
   // following the startup veterans can include that veteran board in this season.
   const previousDraft = session.draftModeLabel === STARTUP_ROOKIE_DRAFT_LABEL && readStartupRookieDraft(league.settings)?.status === 'open'
@@ -589,7 +597,13 @@ export async function syncCompletedDraftToRedraftSeason(
   const completedBoards = veteranDraft ? [veteranDraft, session] : [session]
 
   if (league.survivorMode) await withSurvivorSetupTransaction(leagueId, db => reconcileSurvivorDraftPlan(db, leagueId, session.id))
-  const { season } = await ensureRedraftSeason(leagueId)
+  const { season } = await ensureRedraftSeason(leagueId, Boolean(job))
+  if (job) {
+    if (job.seasonId && job.seasonId !== season.id) throw new DraftBlocker('season_changed')
+    await prisma.draftFinalization.update({
+      where: { sessionId: job.sessionId, attempt: job.attempt, state: 'processing' }, data: { seasonId: season.id },
+    })
+  }
 
   /*
    * 🛑 THE PICK'S OWN `byeWeek` IS NOT A SOURCE, IT IS PASSTHROUGH. `PickSubmissionService` writes
@@ -640,8 +654,23 @@ export async function syncCompletedDraftToRedraftSeason(
     }
   }
 
+  if (job) {
+    for (const id of job.seats) {
+      const mapping = await ensureRedraftRosterForGenericRoster({ seasonId: season.id, leagueId, genericRosterId: id })
+      if (!mapping.redraftRoster || !mapping.genericRoster) throw new DraftBlocker('mapping', id)
+      if (mapping.genericRoster.redraftRosterId && mapping.genericRoster.redraftRosterId !== mapping.redraftRoster.id) {
+        throw new DraftBlocker('mapping', id)
+      }
+      if (mapping.created) redraftRostersCreated++
+      redraftRosterByGenericRosterId.set(id, mapping)
+    }
+    if (new Set([...redraftRosterByGenericRosterId.values()].map(m => m.redraftRoster?.id)).size !== job.seats.length) {
+      throw new DraftBlocker('mapping')
+    }
+  }
   const picksToSync = completedBoards.flatMap((board) => board.picks.map((pick) => ({ draftId: board.id, pick })))
   for (const { draftId, pick } of picksToSync) {
+    if (isNonplayer(pick) || pick.assetType === 'devy_pick' || pick.assetType === 'c2c_college') continue
     if (
       (session.draftModeLabel === ANNUAL_C2C_DRAFT && pick.assetType === 'c2c_college') ||
       isDraftPickSkipped(pick) ||
@@ -733,12 +762,22 @@ export async function syncCompletedDraftToRedraftSeason(
     const rosterId = mapping.redraftRoster.id
     const createdRow = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${season.id}), hashtext(${playerId}))`
+      if (job) {
+        await tx.draftFinalization.update({
+          where: { sessionId: job.sessionId, attempt: job.attempt, step: 'season', state: 'processing' },
+          data: { nextAttempt: new Date(Date.now() + 300_000) },
+        })
+      }
+      const copies = session.playerCopies ?? 1
+      if (copies > 1 && await tx.redraftRosterPlayer.count({
+        where: { playerId, droppedAt: null, roster: { seasonId: season.id }, rosterId: { not: rosterId } },
+      }) >= copies) throw new DraftBlocker('inventory', pick.rosterId)
       const existingActive =
         (await tx.redraftRosterPlayer.findFirst({
           where: { rosterId, playerId },
           select: { id: true },
         })) ??
-        (await tx.redraftRosterPlayer.findFirst({
+        (copies === 1 && await tx.redraftRosterPlayer.findFirst({
           where: { playerId, droppedAt: null, roster: { seasonId: season.id } },
           select: { id: true },
         }))
@@ -762,11 +801,10 @@ export async function syncCompletedDraftToRedraftSeason(
       redraftPlayersAlreadyPresent += 1
       continue
     }
+    redraftPlayersCreated += 1
     if (draftId === session.id && slotType === 'bench' && createdRow.id) {
       draftedBenchRows.push({ rowId: createdRow.id, rosterId, playerId })
     }
-
-    redraftPlayersCreated += 1
   }
 
   /*
@@ -831,6 +869,7 @@ export async function syncCompletedDraftToRedraftSeason(
    * only NULL links, and must not fail draft completion.
    */
   await reconcileRosterRedraftLinks(leagueId).catch((err) => {
+    if (job) throw err
     console.warn('[syncCompletedDraftToRedraftSeason] roster season links not reconciled', {
       leagueId,
       seasonId: season.id,
@@ -846,6 +885,7 @@ export async function syncCompletedDraftToRedraftSeason(
    */
   // A failure here must not fail draft completion: it falls back to week 1, the old behavior.
   const scheduleStartWeek = await resolveStartWeekForFreshSeason(leagueId, season).catch((err) => {
+    if (job) throw err
     console.warn('[syncCompletedDraftToRedraftSeason] start week unresolved; starting at week 1', {
       leagueId,
       seasonId: season.id,
@@ -858,24 +898,11 @@ export async function syncCompletedDraftToRedraftSeason(
     await prisma.redraftSeason.update({
       where: { id: season.id },
       data: {
-        status: 'active',
+        ...(job ? {} : { status: 'active' }),
         currentWeek: Math.max(1, season.currentWeek ?? 1, scheduleStartWeek),
       },
     })
-    /*
-     * A dynasty league's rookie draft starting year two: re-check the carried taxi and IR players
-     * and flag any team the draft took over its roster size. A no-op for every other league and for
-     * a first season (see `afterDynastyNewSeasonActivated`), and it must not fail draft completion.
-     */
-    if (season.status === 'setup') {
-      await afterDynastyNewSeasonActivated(leagueId, season.id).catch((err) => {
-        console.warn('[syncCompletedDraftToRedraftSeason] dynasty rollover housekeeping skipped', {
-          leagueId,
-          seasonId: season.id,
-          error: err instanceof Error ? err.message : String(err),
-        })
-      })
-    }
+
   }
 
   /*
@@ -916,6 +943,7 @@ export async function syncCompletedDraftToRedraftSeason(
     medianGame: season.medianGame,
     startWeek: scheduleStartWeek,
   }).catch((err) => {
+    if (job) throw err
     console.warn('[syncCompletedDraftToRedraftSeason] schedule sync skipped', {
       leagueId,
       seasonId: season.id,
@@ -947,18 +975,7 @@ export async function syncCompletedDraftToRedraftSeason(
   // G15.2 / G12: DRAFT_COMPLETED is now emitted generically from completeDraftSession
   // (all league types). SEASON_ACTIVATED remains here — it carries the season-specific
   // payload and is Redraft-concept-specific.
-  const events = getPlatformEvents()
-  await events.emit(EVENT.SEASON_ACTIVATED, {
-    leagueId,
-    seasonId: season.id,
-    sport: season.sport ?? null,
-    leagueConcept: 'redraft',
-    actor: { type: 'system' },
-    idempotencyKey: `season.activated:${season.id}`,
-    source: 'engine:draft-finalize',
-    subjects: [{ kind: 'season', id: season.id }],
-    payload: { seasonId: season.id, season: season.season ?? undefined },
-  })
+  if (!job) await emitSeasonActivated(leagueId, season)
 
   // The League page's draft recap, once per draft (lib/league/format-artifact-service.ts). Best-effort: a recap that
   // could not be written never undoes a finalized draft.
@@ -977,4 +994,33 @@ export async function syncCompletedDraftToRedraftSeason(
     redraftPlayersAlreadyPresent,
     skippedPicks,
   }
+}
+
+export async function emitSeasonActivated(leagueId: string, season: { id: string; sport: string; season: number; status: string }) {
+  /*
+   * A dynasty league's rookie draft starting year two: re-check the carried taxi and IR players
+   * and flag any team the draft took over its roster size. A no-op for every other league and for
+   * a first season (see `afterDynastyNewSeasonActivated`), and it must not fail draft completion.
+   */
+  if (season.status === 'setup') {
+    await afterDynastyNewSeasonActivated(leagueId, season.id).catch((err) => {
+      console.warn('[syncCompletedDraftToRedraftSeason] dynasty rollover housekeeping skipped', {
+        leagueId,
+        seasonId: season.id,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    })
+  }
+  const events = getPlatformEvents()
+  await events.emit(EVENT.SEASON_ACTIVATED, {
+    leagueId,
+    seasonId: season.id,
+    sport: season.sport ?? null,
+    leagueConcept: 'redraft',
+    actor: { type: 'system' },
+    idempotencyKey: `season.activated:${season.id}`,
+    source: 'engine:draft-finalize',
+    subjects: [{ kind: 'season', id: season.id }],
+    payload: { seasonId: season.id, season: season.season ?? undefined },
+  }).catch(() => console.warn('[draft] season event pending', { leagueId }))
 }

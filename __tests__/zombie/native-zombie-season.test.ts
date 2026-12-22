@@ -245,6 +245,19 @@ describe('ensureZombieSeasonActivated', () => {
     spy.mockRestore()
   })
 
+  it('accepts a replay only for the active season and preserves role assignments', async () => {
+    overrides.set('zombieLeague.findUnique', async () => ({ id: 'z1', status: 'active', season: 2026 }))
+    overrides.set('redraftSeason.findFirst', async () => ({ season: 2026 }))
+    const input = { leagueId: 'L1', redraftSeasonId: 's1' }
+    expect(await ensureZombieSeasonActivated(input)).toEqual({
+      ok: true, activated: false, whispererPicked: false, zombieLeagueId: 'z1',
+    })
+    overrides.set('redraftSeason.findFirst', async () => ({ season: 2027 }))
+    expect(await ensureZombieSeasonActivated(input)).toEqual({ ok: false, reason: 'NOT_STARTABLE' })
+    expect(m.ensureLeagueTeamRows).not.toHaveBeenCalled()
+    expect(argsOf('zombieLeague.updateMany')).toHaveLength(0)
+  })
+
   it('leaves a paused (or finished) league alone', async () => {
     overrides.set('zombieLeague.findUnique', async () => ({ id: 'z1', status: 'paused' }))
     expect(await ensureZombieSeasonActivated({ leagueId: 'L1', redraftSeasonId: 's1' })).toEqual({ ok: false, reason: 'NOT_STARTABLE' })

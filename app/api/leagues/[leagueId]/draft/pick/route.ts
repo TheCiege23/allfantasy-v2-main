@@ -20,6 +20,7 @@ import {
   type PickAuthorityCode,
 } from '@/lib/live-draft-engine/pickAuthorityCodes'
 import { buildSessionSnapshot } from '@/lib/live-draft-engine/DraftSessionService'
+import { isNonplayer } from '@/lib/live-draft-engine/draftInventory'
 import { appendPickToRosterDraftSnapshot } from '@/lib/live-draft-engine/RosterAssignmentService'
 import {
   notifyDraftIntelOnClockUrgent,
@@ -315,7 +316,7 @@ export const POST = withTimedRoute('draft_pick', async (
   void notifyDraftIntelPickConfirmation(leagueId, effectiveRosterId, String(playerName).trim()).catch(() => {})
 
   try {
-    if (result.snapshot?.rosterId) {
+    if (result.snapshot?.rosterId && !isNonplayer({ assetType: body.assetType ?? body.asset_type })) {
       await appendPickToRosterDraftSnapshot(
         leagueId,
         result.snapshot.rosterId,

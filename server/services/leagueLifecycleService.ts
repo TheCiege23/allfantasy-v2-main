@@ -578,6 +578,19 @@ export async function assertLifecycleActionAllowed(
     return { ok: false, err: { status: 404, error: 'League not found', code: 'NOT_FOUND' } }
   }
 
+  // Pending preparation overrides even a previously active season during a follow-up draft.
+  // Read-only views and correction tools stay available to resolve the blocker.
+  if (['roster_edit','trade_act','waiver_claim_submit','waiver_process_run','scoring_process_week',
+      'scoring_correction','standings_manual_edit','renewal_initiate','renewal_execute'].includes(action)) {
+    const board = await prisma.draftSession.findFirst({
+      where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER,
+      select: { finalization: { select: { readyAt: true } } },
+    })
+    if (board?.finalization && !board.finalization.readyAt) {
+      return { ok: false, err: { status: 409, code: 'DRAFT_PREPARATION_PENDING', error: 'League preparation is pending.' } }
+    }
+  }
+
   const seasonDraftAction = action === 'draft_start' || action === 'draft_pick' || action === 'draft_commissioner_control'
   const releasedDraftAction = seasonSetupBlocked(row.settings) && seasonDraftAction && await hasSeasonDraftRelease(leagueId, row.settings)
   if (seasonSetupBlocked(row.settings) && action !== 'standings_view' && !releasedDraftAction) return { ok: false, err: { status: 409, code: 'SEASON_TOURNAMENT_SETUP_BLOCKED', error: 'Tournament setup is locked while native rule enforcement and launch readiness are completed.' } }

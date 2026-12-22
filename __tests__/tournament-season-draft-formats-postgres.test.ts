@@ -19,6 +19,12 @@ import { runSeasonTournament } from '@/lib/tournament/seasonTournamentAutomation
 import { POST as postPick } from '@/app/api/leagues/[leagueId]/draft/pick/route'
 
 const auth = vi.hoisted(() => ({ userId: '' }))
+// Direct route calls have no Next request scope. Drain deferred work after each response.
+const deferred = vi.hoisted(() => [] as Array<() => Promise<void>>)
+vi.mock('next/server', async original => ({
+  ...await original<typeof import('next/server')>(),
+  after: (work: () => Promise<void>) => { deferred.push(work) },
+}))
 vi.mock('next-auth', () => ({ getServerSession: async () => ({ user: { id: auth.userId } }) }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
 const draftIntel = vi.hoisted(() => ({ publish: vi.fn(async () => []) }))
@@ -146,6 +152,7 @@ async function enterOfflinePicks(room: Room) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...firstPlayer, rosterId: slots[1]!.rosterId, source: 'commissioner', expectedOverall: 1 }),
     }), { params: Promise.resolve({ leagueId }) })
+    for (const work of deferred.splice(0)) await work()
     return { status: response.status, body: await response.json() }
   }
   expect((await postFirst(firstManager)).status).toBe(403)

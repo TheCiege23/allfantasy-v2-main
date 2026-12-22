@@ -1,3 +1,6 @@
+import { isNonplayer } from './draftInventory'
+import { DraftBlocker } from './validateFinalBoard'
+import type { Prisma } from '@prisma/client'
 import { ANNUAL_C2C_DRAFT } from './annualC2CDraft'
 import { isSeasonTournamentDraft } from '@/lib/tournament/seasonDraftMutationGate'
 /**
@@ -95,138 +98,178 @@ const EMPTY_FINALIZE_SUMMARY: FinalizeRosterAssignmentsSummary = {
 export async function finalizeRosterAssignments(
   leagueId: string,
   draftId?: string,
+  job?: { attempt: number; seats: string[] },
 ): Promise<FinalizeRosterAssignmentsSummary> {
   if (await isSeasonTournamentDraft(leagueId)) return EMPTY_FINALIZE_SUMMARY
   // A league can hold several drafts; without an order this took whichever row Postgres returned.
   const session = await prisma.draftSession.findFirst({
     where: { leagueId, ...(draftId ? { id: draftId } : {}) },
     orderBy: CURRENT_DRAFT_SESSION_ORDER,
-    include: { picks: { orderBy: { overall: 'asc' } } },
+    include: { finalization: true, picks: { orderBy: { overall: 'asc' } } },
   })
   if (!session || session.status !== 'completed') return EMPTY_FINALIZE_SUMMARY
 
+  if ((!job && session.finalization) || session.sleeperDraftId || session.sessionKind === 'mock') return EMPTY_FINALIZE_SUMMARY
   const rosterPayload = await getLeagueDraftTemplatePayload(leagueId).catch(() => null)
   const rosterTemplate = rosterPayload?.template ?? null
   // Startup taxi rounds (lib/taxi/startupTaxiRounds.ts): those picks go straight to the taxi squad.
   const taxiRounds = await loadStartupTaxiRounds(leagueId, session)
 
-  let skippedPlayers = 0
-  const byRoster = new Map<string, AssignedPlayer[]>()
-  for (const p of session.picks) {
-    if (
-      isDraftPickSkipped(p) ||
-      isDraftPickRowEmpty({
-        playerName: p.playerName,
-        position: p.position,
-        pickMetadata: (p as { pickMetadata?: unknown | null }).pickMetadata ?? null,
-      })
-    ) {
-      skippedPlayers += 1
-      continue
-    }
-    const list = byRoster.get(p.rosterId) ?? []
-    list.push({
-      playerName: p.playerName,
-      position: p.position,
-      team: p.team,
-      playerId: p.playerId,
-      byeWeek: p.byeWeek,
-      assetType: p.assetType,
-      ...(taxiRounds.includes(p.round) ? { taxiRound: true } : {}),
-    })
-    byRoster.set(p.rosterId, list)
-  }
-
-  const playersSynced = [...byRoster.values()].reduce((acc, list) => acc + list.length, 0)
-  let teamsSynced = 0
-  let missingRosterRows = 0
-
-  /*
-   * 🛑 A LEAGUE'S SECOND DRAFT IS NOT A RE-RUN OF ITS FIRST.
-   * "Keep an existing lineup" protects manual edits when this same draft is finalized again — but
-   * it also kept LAST YEAR's lineup through a keeper league's year-two draft, and a rookie
-   * draft's picks replaced `draftPicks` (the roster fallback) with four rookies. So:
-   *   - a follow-up draft (rookie / supplemental / dispersal) ADDS its players to the roster;
-   *   - a full draft rebuilds the lineup when it is a different draft from the one that built it.
-   */
-  const annualCombined = session.draftModeLabel === ANNUAL_C2C_DRAFT
-  const followUp = annualCombined || FOLLOW_UP_DRAFT_LABELS.has(String(session.draftModeLabel ?? '').toLowerCase())
-  let hasEarlierDraft = false
-  try {
-    hasEarlierDraft =
-      (await prisma.draftSession.count({
-        where: { leagueId, status: 'completed', createdAt: { lt: session.createdAt } },
-      })) > 0
-  } catch {
-    // Unknown: keep the long-standing behaviour (an existing lineup is kept).
-  }
-
-  let recovered: Map<AssignedPlayer, string> | undefined
-  for (const [rosterId, players] of byRoster) {
-    const roster = await prisma.roster.findFirst({
-      where: { leagueId, id: rosterId },
-    })
-    if (!roster) {
-      missingRosterRows += 1
-      continue
-    }
-    const data = (roster.playerData as Record<string, unknown>) ?? {}
-
-    if (followUp) {
-      await prisma.roster.update({
-        where: { id: rosterId },
-        data: { playerData: toPrismaJsonInput(addFollowUpDraftPlayers(data, players, rosterTemplate, annualCombined)) },
-      })
-      teamsSynced += 1
-      continue
-    }
-
-    const collegePlayers = players.filter(isCollegePick)
-    const proPlayers = players.filter((p) => !isCollegePick(p))
-    // Always refresh the flat draftPicks audit trail.
-    let nextPlayerData: Record<string, unknown> = { ...data, draftPicks: players }
-
-    // Only materialize a starter lineup when the roster doesn't already have
-    // one from THIS draft — commissioner manual edits or a re-run of
-    // finalization must not clobber user-configured lineups.
-    const builtBy = typeof data.lineup_draft_session_id === 'string' ? data.lineup_draft_session_id : null
-    const lineupFromAnotherDraft = builtBy ? builtBy !== session.id : hasEarlierDraft
-    // An empty lineup from this draft may be intentional (for example, after a chop).
-    // Only an uninitialized lineup or a different draft may materialize the board again.
-    if (rosterTemplate && ((!hasExistingLineup(data) && builtBy !== session.id) || lineupFromAnotherDraft)) {
-      // Scoring can resolve a name-only pick. Without its ID here the generic
-      // lineup would skip that pick and the scoring roster would bench it.
-      if (!recovered && session.sessionKind === 'live' && session.sportType === rosterPayload?.sport &&
-          proPlayers.some(p => !p.playerId?.trim())) {
-        const { resolveDraftLineupIds } = await import('./resolveDraftLineupIds')
-        recovered = await resolveDraftLineupIds(session.sportType, [...byRoster.values()].flat())
+  if (job) {
+    if (!rosterPayload || !rosterTemplate) throw new Error('template')
+    const { getDraftEligiblePositionsFromPayload } = await import('@/lib/league/league-draft-template-payload')
+    const { draftPoolRowMatchesEligiblePositions, normalizedPlayerPositionForDraftFilter } = await import('@/lib/draft-room/draft-pool-eligible-positions')
+    const eligible = getDraftEligiblePositionsFromPayload(rosterPayload)
+    for (const token of [...eligible]) eligible.add(normalizedPlayerPositionForDraftFilter(token))
+    for (const pick of session.picks) {
+      if (isNonplayer(pick) || isDraftPickSkipped(pick) || isCollegePick(pick)) continue
+      if (!draftPoolRowMatchesEligiblePositions(pick.position, eligible, rosterPayload.sport)) {
+        throw new DraftBlocker('eligibility', pick.rosterId)
       }
-      const sections = buildLineupSectionsFromPicks(
-        proPlayers.map((p) => ({
-          playerId: recovered?.get(p) ?? p.playerId ?? null,
+    }
+  }
+  const persist = async (db: Prisma.TransactionClient) => {
+    let skippedPlayers = 0
+    const byRoster = new Map<string, AssignedPlayer[]>()
+    for (const id of job?.seats ?? []) byRoster.set(id, [])
+    for (const p of session.picks) {
+      if (isNonplayer(p)) continue
+      if (
+        isDraftPickSkipped(p) ||
+        isDraftPickRowEmpty({
           playerName: p.playerName,
           position: p.position,
-          team: p.team ?? null,
-          ...(p.taxiRound ? { taxi: true } : {}),
-        })),
-        rosterTemplate,
-      )
-      nextPlayerData = {
-        ...buildPlayerDataFromSections(nextPlayerData, sections),
-        draftPicks: players,
-        lineup_draft_session_id: session.id,
+          pickMetadata: (p as { pickMetadata?: unknown | null }).pickMetadata ?? null,
+        })
+      ) {
+        skippedPlayers += 1
+        continue
       }
+      const list = byRoster.get(p.rosterId) ?? []
+      list.push({
+        playerName: p.playerName,
+        position: p.position,
+        team: p.team,
+        playerId: p.playerId,
+        byeWeek: p.byeWeek,
+        assetType: p.assetType,
+        ...(taxiRounds.includes(p.round) ? { taxiRound: true } : {}),
+      })
+      byRoster.set(p.rosterId, list)
     }
 
-    nextPlayerData = mergeNbaCollegeDraftPlayers(nextPlayerData, collegePlayers)
-    await prisma.roster.update({
-      where: { id: rosterId },
-      data: { playerData: toPrismaJsonInput(nextPlayerData) },
-    })
-    teamsSynced += 1
-  }
+    const playersSynced = [...byRoster.values()].reduce((acc, list) => acc + list.length, 0)
+    let teamsSynced = 0
+    let missingRosterRows = 0
 
-  return { teamsSynced, playersSynced, skippedPlayers, missingRosterRows }
+    /*
+     * 🛑 A LEAGUE'S SECOND DRAFT IS NOT A RE-RUN OF ITS FIRST.
+     * "Keep an existing lineup" protects manual edits when this same draft is finalized again — but
+     * it also kept LAST YEAR's lineup through a keeper league's year-two draft, and a rookie
+     * draft's picks replaced `draftPicks` (the roster fallback) with four rookies. So:
+     *   - a follow-up draft (rookie / supplemental / dispersal) ADDS its players to the roster;
+     *   - a full draft rebuilds the lineup when it is a different draft from the one that built it.
+     */
+    const annualCombined = session.draftModeLabel === ANNUAL_C2C_DRAFT
+    const followUp = annualCombined || FOLLOW_UP_DRAFT_LABELS.has(String(session.draftModeLabel ?? '').toLowerCase())
+    let hasEarlierDraft = false
+    try {
+      hasEarlierDraft =
+        (await db.draftSession.count({
+          where: { leagueId, status: 'completed', createdAt: { lt: session.createdAt } },
+        })) > 0
+    } catch {
+      if (job) throw new Error('draft history')
+      // Unknown: keep the long-standing behaviour (an existing lineup is kept).
+    }
+
+    let recovered: Map<AssignedPlayer, string> | undefined
+    for (const [rosterId, players] of byRoster) {
+      const roster = await db.roster.findFirst({
+        where: { leagueId, id: rosterId },
+      })
+      if (!roster) {
+        if (job) throw new DraftBlocker('membership', rosterId)
+        missingRosterRows += 1
+        continue
+      }
+      const data = (roster.playerData as Record<string, unknown>) ?? {}
+
+      if (job && players.length > rosterPayload!.totalRosterSlots) throw new DraftBlocker('capacity', rosterId)
+      if (followUp) {
+        await db.roster.update({
+          where: { id: rosterId },
+          data: { playerData: toPrismaJsonInput(addFollowUpDraftPlayers(data, players, rosterTemplate, annualCombined)) },
+        })
+        teamsSynced += 1
+        continue
+      }
+
+      const collegePlayers = players.filter(isCollegePick)
+      const proPlayers = players.filter((p) => !isCollegePick(p))
+      // Always refresh the flat draftPicks audit trail.
+      let nextPlayerData: Record<string, unknown> = { ...data, draftPicks: players }
+
+      // Only materialize a starter lineup when the roster doesn't already have
+      // one from THIS draft — commissioner manual edits or a re-run of
+      // finalization must not clobber user-configured lineups.
+      const builtBy = typeof data.lineup_draft_session_id === 'string' ? data.lineup_draft_session_id : null
+      const lineupFromAnotherDraft = builtBy ? builtBy !== session.id : hasEarlierDraft
+      // An empty lineup from this draft may be intentional (for example, after a chop).
+      // Only an uninitialized lineup or a different draft may materialize the board again.
+      if (rosterTemplate && ((!hasExistingLineup(data) && builtBy !== session.id) || lineupFromAnotherDraft)) {
+        // Scoring can resolve a name-only pick. Without its ID here the generic
+        // lineup would skip that pick and the scoring roster would bench it.
+        if (!recovered && session.sessionKind === 'live' && session.sportType === rosterPayload?.sport &&
+            proPlayers.some(p => !p.playerId?.trim())) {
+          const { resolveDraftLineupIds } = await import('./resolveDraftLineupIds')
+          recovered = await resolveDraftLineupIds(session.sportType, [...byRoster.values()].flat())
+        }
+        const sections = buildLineupSectionsFromPicks(
+          proPlayers.map((p) => ({
+            playerId: recovered?.get(p) ?? p.playerId ?? null,
+            playerName: p.playerName,
+            position: p.position,
+            team: p.team ?? null,
+            ...(p.taxiRound ? { taxi: true } : {}),
+          })),
+          rosterTemplate,
+        )
+        nextPlayerData = {
+          ...buildPlayerDataFromSections(nextPlayerData, sections),
+          draftPicks: players,
+          lineup_draft_session_id: session.id,
+        }
+      }
+
+      nextPlayerData = mergeNbaCollegeDraftPlayers(nextPlayerData, collegePlayers)
+      await db.roster.update({
+        where: { id: rosterId },
+        data: { playerData: toPrismaJsonInput(nextPlayerData) },
+      })
+      teamsSynced += 1
+    }
+
+    if (job) {
+      const written = await db.roster.findMany({ where: { leagueId, id: { in: job.seats } }, select: { id: true, playerData: true } })
+      for (const [id, expected] of byRoster) {
+        const data = written.find(r => r.id === id)?.playerData as Record<string, unknown> | undefined
+        const ids = Array.isArray(data?.players) ? data.players.map(String) : []
+        if (!data || expected.some(p => !ids.includes(String(p.playerId)))) throw new DraftBlocker('roster_write', id)
+      }
+      await db.draftFinalization.update({
+        where: { sessionId: session.id, attempt: job.attempt, state: 'processing', step: 'rosters' },
+        data: { step: 'season' },
+      })
+    }
+    return { teamsSynced, playersSynced, skippedPlayers, missingRosterRows }
+  }
+  if (!job) return persist(prisma)
+  return prisma.$transaction(async tx => {
+    const latest = await tx.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER })
+    if (latest?.id !== session.id || latest.version !== session.version) throw new DraftBlocker('superseded')
+    return persist(tx)
+  }, { isolationLevel: 'Serializable', timeout: 15000 })
 }
 
 /** Drafts that add to rosters a league already has, rather than building them. */

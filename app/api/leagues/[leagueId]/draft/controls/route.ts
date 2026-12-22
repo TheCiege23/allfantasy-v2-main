@@ -1,3 +1,4 @@
+import { appendPickToRosterDraftSnapshot } from '@/lib/live-draft-engine/RosterAssignmentService'
 /**
  * POST: Commissioner controls — start, pause, resume, reset_timer, undo_pick, force_autopick, complete, etc.
  */
@@ -29,7 +30,6 @@ import { runKeeperAutomationTick } from '@/lib/live-draft-engine/keeper'
 import { runSlowDraftAutomationTick } from '@/lib/live-draft-engine/slow-draft/SlowDraftRuntimeService'
 import { submitPick } from '@/lib/live-draft-engine/PickSubmissionService'
 import { httpStatusForPickAuthorityCode, type PickAuthorityCode } from '@/lib/live-draft-engine/pickAuthorityCodes'
-import { appendPickToRosterDraftSnapshot, finalizeRosterAssignments } from '@/lib/live-draft-engine/RosterAssignmentService'
 import { resolveCurrentOnTheClock } from '@/lib/live-draft-engine/CurrentOnTheClockResolver'
 import { isDraftPickRowEmpty } from '@/lib/live-draft-engine/draftPickEmpty'
 import { resolvePickOwner } from '@/lib/live-draft-engine/PickOwnershipResolver'
@@ -755,7 +755,6 @@ async function handleDraftControl(
     if (action === 'complete') {
       const ok = await completeDraftSession(leagueId)
       if (!ok) return NextResponse.json({ error: 'Draft not complete or already completed' }, { status: 400 })
-      await finalizeRosterAssignments(leagueId).catch(() => {})
       const snapshot = await buildSessionSnapshot(leagueId)
       void (async () => {
         const userIds = await getLeagueMemberAppUserIds(leagueId).catch(() => [])
@@ -888,7 +887,6 @@ async function handleDraftControl(
       if (!result.success) return NextResponse.json({ error: result.error }, { status: 400 })
       const snapshot = await buildSessionSnapshot(leagueId)
       if (snapshot?.status === 'completed') {
-        await finalizeRosterAssignments(leagueId).catch(() => {})
         const { runSurvivorPostDraftBootstrap } = await import('@/lib/survivor/SurvivorDraftBootstrapService')
         await runSurvivorPostDraftBootstrap(leagueId).catch(() => {})
       }
