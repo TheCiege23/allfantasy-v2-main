@@ -352,7 +352,9 @@ async function run() {
     // Prepare leagues serially so a calendar sweep cannot race another setup.
     // Resume each generator only after all sports have reached the same boundary.
     const scheduled = E.CAP_QA_SCHEDULE==='1'
-    if (scheduled) assert.equal(E.CAP_QA_ACTIONS,'1')
+    const lifecycle=E.CAP_QA_CONTRACTS==='1'
+    const interactive=!scheduled && !lifecycle
+    if (scheduled || lifecycle) assert.equal(E.CAP_QA_ACTIONS,'1')
     async function* exerciseSport(sport) {
       const uid = managers[0],
         other = managers[1],
@@ -371,7 +373,7 @@ async function run() {
       try {
         const actions = E.CAP_QA_ACTIONS === '1'
           ? await require('./salary-cap-staging-actions.cjs')({leagueId,owners,ids,sport,position,login}) : null
-        if (actions && !scheduled) await actions.exercise('create',actions.create)
+        if (actions && interactive) await actions.exercise('create',actions.create)
         await db.league.create({
           data: {
             id: leagueId,
@@ -489,7 +491,7 @@ async function run() {
             position,
             team: 'FA',
           }
-          if (actions && !scheduled) {
+          if (actions && interactive) {
             if (index===0) await actions.controls(startup)
             await actions.api(index,'auction/nominate',vet)
             if (index===0) {
@@ -525,7 +527,7 @@ async function run() {
           const winner = ids[(index + 1) % ids.length]
           const bid = await auction.placeBid(leagueId, winner, 15 + index, 3)
           assert.ok(bid.success, bid.error)
-          if (!scheduled && index === 0) await visitRoom(browser, leagueId, startup, uid, sport, 2031)
+          if (interactive && index === 0) await visitRoom(browser, leagueId, startup, uid, sport, 2031)
           await db.draftSession.update({ where: { id: startup.id }, data: { timerEndAt: new Date(0) } })
           const award = await auction.resolveAuctionWin(leagueId)
           assert.ok(award.sold, award.error)
@@ -585,11 +587,11 @@ async function run() {
         if (scheduled) {
           assert.equal(await db.draftSession.count({where:{leagueId,status:'pre_draft'}}),1)
           yield {leagueId,sport}
-        } else if (actions) {
+        } else if (actions && interactive) {
           await db.leagueSettings.update({where:{leagueId},data:{draftDateUtc:new Date(Date.now()-30000)}})
           await actions.exercise('draft-cron',()=>actions.cron('draft-tick'))
         }
-        const t = actions ? {started:'cron'} : await startScheduledDynastyDrafts(schedule.draftDateUtc)
+        const t = actions && !lifecycle ? {started:'cron'} : await startScheduledDynastyDrafts(schedule.draftDateUtc)
         const rooms = await db.draftSession.findMany({ where: { leagueId, draftModeLabel: 'rookie' } })
         console.log('RESULT', sport, rooms.length, rooms[0]?.draftType, rooms[0]?.status, t.started)
         assert.equal(rooms.length, 1, JSON.stringify(opened))
@@ -601,7 +603,7 @@ async function run() {
           lottery.slotOrder.map((s) => s.rosterId),
         )
         assert.deepEqual(lottery.lotteryDraws.map((d) => d.rosterId).sort(), ids.slice(0, 2).sort())
-        if (actions && !scheduled) {
+        if (actions && interactive) {
           await actions.exercise('reset-and-restart',async()=>{
             await actions.control('reset_draft')
             const before = await db.draftSession.findUniqueOrThrow({where:{id:room.id}})
@@ -612,7 +614,7 @@ async function run() {
           })
           await actions.controls(room)
         }
-        if (!scheduled) await visitRoom(browser, leagueId, room, uid, sport, 2032)
+        if (interactive) await visitRoom(browser, leagueId, room, uid, sport, 2032)
         const read = () => db.draftSession.findUniqueOrThrow({ where: { id: room.id }, include: { picks: true } })
         for (let i = 0; i < room.rounds * room.teamCount; i++) {
           const current = await read()
@@ -624,7 +626,7 @@ async function run() {
                 : i % 6
           const rosterId = room.slotOrder[slot].rosterId
           const player = { playerName: entries[i].name, playerId: entries[i].playerId, position, team: 'FA' }
-          if (actions && !scheduled) {
+          if (actions && interactive) {
             const idx=ids.indexOf(rosterId)
             if (method==='auction') {
               await actions.api(idx,'auction/nominate',player)
@@ -688,6 +690,10 @@ async function run() {
           assert.ok(contract, 'missing contract at ' + pick.overall)
           assert.equal(contract.yearSigned, next.season)
           assert.equal(contract.rosterId, pick.rosterId)
+        }
+        if (lifecycle) {
+          await require('./salary-cap-staging-contracts.cjs')({browser,leagueId,owners,ids,sport,db,login})
+          return
         }
         if (scheduled) {
           yield await actions.waivers(entries,true)

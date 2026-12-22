@@ -52,15 +52,7 @@ async function rules(page,db,leagueId) {
   assert.equal(await form.locator('#sc-rule-capGrowthPercent').inputValue(),'6')
   await form.getByRole('button',{name:'Cancel'}).click()
 }
-module.exports=async function creation({browser,uid,login,db,sport,mobile}){
-  const {cookies,host}=await login(uid)
-  const ctx=await browser.newContext({serviceWorkers:'block',isMobile:mobile,hasTouch:mobile,
-    viewport:mobile?{width:390,height:844}:{width:1440,height:900}})
-  const label=sport+' '+(mobile?'phone':'desktop')
-  const name='QA Cap '+sport+' '+require('node:crypto').randomUUID().slice(0,8)
-  let step='initial',page
-  const errors=[]
-  try {
+async function bridge(ctx,cookies,host){
     await ctx.addCookies(
       [...cookies].map(([name, value]) => ({ name, value, url: origin, secure: true, httpOnly: true })),
     )
@@ -82,6 +74,17 @@ module.exports=async function creation({browser,uid,login,db,sport,mobile}){
         await route.abort().catch(() => {})
       }
     })
+}
+module.exports=async function creation({browser,uid,login,db,sport,mobile}){
+  const {cookies,host}=await login(uid)
+  const ctx=await browser.newContext({serviceWorkers:'block',isMobile:mobile,hasTouch:mobile,
+    viewport:mobile?{width:390,height:844}:{width:1440,height:900}})
+  const label=sport+' '+(mobile?'phone':'desktop')
+  const name='QA Cap '+sport+' '+require('node:crypto').randomUUID().slice(0,8)
+  let step='initial',page
+  const errors=[]
+  try {
+    await bridge(ctx,cookies,host)
     page=await ctx.newPage()
     page.setDefaultTimeout(10000)
     page.setDefaultNavigationTimeout(35000)
@@ -168,4 +171,16 @@ module.exports=async function creation({browser,uid,login,db,sport,mobile}){
     await ctx.close()
     await db.league.deleteMany({where:{userId:uid,name}})
   }
+}
+module.exports.privatePage=async function privatePage(browser,login,uid,mobile){
+  const {cookies,host}=await login(uid)
+  const ctx=await browser.newContext({serviceWorkers:'block',isMobile:mobile,hasTouch:mobile,
+    viewport:mobile?{width:390,height:844}:{width:1440,height:900}})
+  try{
+    await bridge(ctx,cookies,host)
+    const page=await ctx.newPage()
+    page.setDefaultTimeout(10000)
+    page.setDefaultNavigationTimeout(30000)
+    return page
+  }catch(error){await ctx.close();throw error}
 }
