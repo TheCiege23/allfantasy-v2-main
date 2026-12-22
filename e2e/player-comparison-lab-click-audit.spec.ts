@@ -99,7 +99,14 @@ test.describe("@player-comparison-lab click audit", () => {
       })
     })
 
-    await page.route("**/api/instant/player-search**", async (route) => {
+    /*
+     * The lab searches /api/players/search now (PlayerComparisonPage `searchPlayers`), not
+     * /api/instant/player-search. With the old URL mocked, the real endpoint answered from an
+     * empty CI database, no suggestion rendered, and the click on "Josh Allen" waited out the
+     * whole test timeout; the saved page snapshot shows the box holding "Josh" with no list under
+     * it. The row shape is unchanged: an array of { name, position, team }.
+     */
+    await page.route("**/api/players/search**", async (route) => {
       const url = new URL(route.request().url())
       const q = (url.searchParams.get("q") ?? "").toLowerCase()
       const rows: Array<{ name: string; position: string; team: string }> = []
