@@ -58,7 +58,10 @@ test.describe("@growth seo + aso click audit", () => {
     const sportResponse = await request.get("/sports/fantasy-football")
     expect(sportResponse.ok()).toBeTruthy()
     const sportHtml = await sportResponse.text()
-    expect(sportHtml).toContain("Fantasy Football Tools")
+    // lib/seo-landing/config.ts: the title and h1 are "Free Fantasy Football Leagues…" now. The old
+    // "Fantasy Football Tools" wording is gone from the page; its server HTML still carries the
+    // title, h1, og/twitter tags, canonical and JSON-LD (checked against the live page 2026-12-22).
+    expect(sportHtml).toContain("Free Fantasy Football Leagues")
     expect(sportHtml).toContain("property=\"og:title\"")
     expect(sportHtml).toContain("name=\"twitter:card\"")
     expect(sportHtml).toMatch(/<link[^>]+rel="canonical"[^>]+sports\/fantasy-football/i)
