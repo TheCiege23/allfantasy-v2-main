@@ -31,7 +31,9 @@ import { signInAs } from './helpers/session-cookie'
  * one that tips it over: `/core` is large and compiles on demand under `next dev`.
  * Matches the 180s its sibling specs already declare.
  */
-test.describe.configure({ timeout: 180_000 })
+// 480 s, up from 180 s: the last step below can spend most of 300 s waiting for `next dev` to
+// build /core on its first visit, after a wizard that takes up to a minute.
+test.describe.configure({ timeout: 480_000 })
 
 const CANONICAL_LEAGUE_ID = '11111111-2222-3333-4444-555555555555'
 const SLEEPER_LEAGUE_ID = '987654321'
@@ -207,8 +209,14 @@ test.describe('Canonical Sleeper import — real /import route', () => {
     // which can exceed the budget on a cold `next dev` compile — a dev-server build cost,
     // never a latency a user would see.
     await openCanonical.click()
+    //
+    // 300 s, up from 120 s, and measured, not guessed. This click is the run's first visit to
+    // /core, so the dev server builds it then. In core run 50994201249 the spec reached this
+    // line with the wizard finished and the right link on screen; the trace shows the first
+    // request for /core taking 51 s and being aborted, a second answering at 116 s, and the
+    // page's own script still loading when 120 s ran out. In flight, not stuck.
     await page.waitForURL(`**/core?league=${CANONICAL_LEAGUE_ID}**`, {
-      timeout: 120_000,
+      timeout: 300_000,
       waitUntil: 'commit',
     })
     const landed = new URL(page.url())
