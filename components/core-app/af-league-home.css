@@ -835,6 +835,20 @@
   .af-sb-game:not(:has(> .af-sb-margin)) { grid-template-columns: minmax(0, 1fr); }
 }
 
+/*
+ * Phone only: a board where no team shows a win chance (a finished week, the demo) gives that column
+ * back to the team names too (2026-12-22). It sat reserved and empty beside every score while the
+ * names were cut to "Gridiron…" at 390px, "Grid…" at 360px and to nothing at all at 280px.
+ * Decided for the whole BOARD, not game by game: in a week where some games show a chance and others
+ * do not, a per-game rule would put the points in two different columns.
+ * Phone only for the reason given above: the WIN heading is hidden here and shown on wider screens.
+ * Its own top-level query, like the rule above.
+ */
+@media (max-width: 640px) {
+  .af-sb:not(:has(.af-sb-win:not(.af-sb-win--none))) .af-sb-side { grid-template-columns: 14px 22px minmax(0, 1fr) 58px; }
+  .af-sb:not(:has(.af-sb-win:not(.af-sb-win--none))) .af-sb-win { display: none; }
+}
+
 /* ── Power board: all-play + movement ────────────────────────────────── */
 .af-lh-power-panel {
   grid-column: 1 / -1;
