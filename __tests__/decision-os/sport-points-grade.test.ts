@@ -21,6 +21,7 @@ import {
   replacementFromLineups,
   replacementFromRosters,
   resolveBoardPlayer,
+  withUnmatchedHeld,
   sampleGamesFromReasons,
   sportPointsBasis,
   type BoardPlayer,
@@ -126,6 +127,24 @@ describe('replacement level', () => {
     expect(priceBoardPlayer({ playerId: 'swing' }, league)).toMatchObject({ ok: true, replacementSlot: 'C', replacementPerGame: 10, value: 22 * 79 })
     expect(priceBoardPlayer({ playerId: 'swing' }, { ...league, replacementSlots: league.replacementSlots?.slice(1) }))
       .toMatchObject({ ok: true, replacementSlot: 'UTIL', replacementPerGame: 25, value: 7 * 79 })
+  })
+
+  it('🛑 a star whose roster id matched nobody is not a free agent (Doncic and Jokic in every Sleeper NBA league, 2026-12-22)', () => {
+    const linked = board.map((x) => (x.id === 'pim-jokic' ? x : { ...x, rosterAlias: `s-${x.id}` }))
+    const matched = new Set(['pim-sga', 'pim-c2', 'pim-pg2'])
+    // One roster id matched nobody, and the best player with no id here is Jokic: he is taken to be held.
+    const held = withUnmatchedHeld(linked, matched, 1, (x) => Boolean(x.rosterAlias))
+    expect(replacementFromRosters(linked, held).get('C')).toEqual({ name: 'Waiver Center', perGame: 20 })
+    // Every roster id matched somebody, so he really is on no roster.
+    expect(withUnmatchedHeld(linked, matched, 0, (x) => Boolean(x.rosterAlias))).toBe(matched)
+    // A board that carries none of this league's ids has nothing to compare, so nobody is taken as held.
+    expect(withUnmatchedHeld(board, matched, 1, (x) => Boolean(x.rosterAlias))).toBe(matched)
+  })
+
+  it('takes as many players as there are unmatched ids, best first, and never a thin projection', () => {
+    const linked = [...board.map((x) => ({ ...x, rosterAlias: `s-${x.id}` })),
+      p('u1', 'Unlinked One', 'C', 55), p('u2', 'Unlinked Two', 'C', 45), p('u3', 'Unlinked Three', 'C', 40), p('thin', 'Thin Star', 'C', 90, { sampleGames: 2 })]
+    expect([...withUnmatchedHeld(linked, new Set(['pim-jokic']), 2, (x) => Boolean(x.rosterAlias))].sort()).toEqual(['pim-jokic', 'u1', 'u2'])
   })
 
   it('never lets a thin projection set the replacement level', () => {

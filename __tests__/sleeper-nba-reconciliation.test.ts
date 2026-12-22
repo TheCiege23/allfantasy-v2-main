@@ -54,6 +54,39 @@ describe('Sleeper NBA reconciliation', () => {
     expect(planSleeperNbaReconciliation([a, { ...a, sleeperId: '101' }], [b], [c]).links).toEqual([])
   })
 
+  it.each([
+    ['Luka Dončić', 'Luka Doncic', 'PG', 'PG'],
+    ['Alperen Şengün', 'Alperen Sengun', 'C', 'PF'],
+    ['CJ McCollum', 'C.J. McCollum', 'PG', 'SG'],
+    ['Jimmy Butler III', 'Jimmy Butler', 'SF', 'PF'],
+  ])('🛑 links %s to %s: accents, dots and a Jr. or III are spelling, not a different player', (sleeperName, riName, sleeperPosition, riPosition) => {
+    // Production 2026-12-22: 26 players, Doncic and Jokic among them, had no link, and the registry has no birthday for them.
+    const source = sleeper('100', { name: sleeperName, position: sleeperPosition })
+    const provider = ri('200', { name: riName, position: riPosition })
+    const target = identity('nba', '200', { canonicalName: riName, position: riPosition, dob: null, currentTeam: 'Boston Celtics' })
+    const plan = (s = source, p = provider, i = target) => planSleeperNbaReconciliation([s], [p], [i]).links
+    expect(plan()).toMatchObject([{ identityId: 'nba', sleeperId: '100' }])
+    expect(plan({ ...source, dob: '2001-01-01' })).toEqual([])
+    expect(plan({ ...source, team: 'LAL' })).toEqual([])
+  })
+
+  it('never links a father and son: a dropped Jr. needs the same birthday on both sides', () => {
+    const son = sleeper('100', { name: 'Alex Example Jr.', dob: null })
+    expect(planSleeperNbaReconciliation([son], [ri('200')], [identity('nba', '200', { currentTeam: 'BOS' })]).links).toEqual([])
+    // An accent alone is the same name, so the position and club still settle it without a birthday.
+    expect(planSleeperNbaReconciliation([sleeper('100', { name: 'Aléx Example', dob: null })], [ri('200')], [identity('nba', '200')]).links)
+      .toHaveLength(1)
+  })
+
+  it('reads a birthday with its day and month swapped as the same one (Pascal Siakam), only with the same name and club', () => {
+    const source = sleeper('100', { dob: '1994-04-02', position: 'PF' })
+    const provider = ri('200', { dob: '1994-02-04', position: 'C' })
+    const target = identity('nba', '200', { dob: null, position: 'C', currentTeam: 'BOS' })
+    expect(planSleeperNbaReconciliation([source], [provider], [target]).links).toHaveLength(1)
+    expect(planSleeperNbaReconciliation([{ ...source, name: 'Other' }], [provider], [target]).links).toEqual([])
+    expect(planSleeperNbaReconciliation([{ ...source, dob: '1994-04-03' }], [provider], [target]).links).toEqual([])
+  })
+
   it('refuses duplicate targets, conflicting owners, and teamless rows', () => {
     expect(planSleeperNbaReconciliation([sleeper('100'), sleeper('101')], [ri('200')], [identity('nba-person', '200')]).links).toEqual([])
     expect(planSleeperNbaReconciliation([sleeper('100')], [ri('200')],
