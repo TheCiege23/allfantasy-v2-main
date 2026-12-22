@@ -3560,12 +3560,13 @@ export function LeagueHeader({
 
   const capPct =
     capSummary && capSummary.totalCap > 0 ? capSummary.availableCap / capSummary.totalCap : 0
+  // The af-lsk-tone-* classes re-colour these pale tints for light mode (league-type-skin.css).
   const capPillClass =
     capPct > 0.3
-      ? 'border-cap-green/50 bg-cap-green/15 text-emerald-100'
+      ? 'af-lsk-tone-good border-cap-green/50 bg-cap-green/15 text-emerald-100'
       : capPct > 0.1
-        ? 'border-cap-amber/45 bg-cap-amber/15 text-amber-100'
-        : 'border-cap-red/45 bg-cap-red/15 text-red-100'
+        ? 'af-lsk-tone-warn border-cap-amber/45 bg-cap-amber/15 text-amber-100'
+        : 'af-lsk-tone-bad border-cap-red/45 bg-cap-red/15 text-red-100'
   return (
     <div
       className="af-lsk-header sticky top-0 z-[45] isolate flex-shrink-0 backdrop-blur-xl"
@@ -3616,7 +3617,7 @@ export function LeagueHeader({
             </h1>
             {isCommissioner ? (
               <span
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-400/35 bg-amber-400/10 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-200/90"
+                className="af-lsk-tone-warn inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-400/35 bg-amber-400/10 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-200/90"
                 data-testid="league-header-commissioner-badge"
                 title="You are a commissioner of this league"
               >
@@ -3641,7 +3642,7 @@ export function LeagueHeader({
             <span className="inline-flex min-h-6 items-center rounded-full border border-white/10 bg-white/[0.04] px-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white/65">
               {headerSeasonLabel}
             </span>
-            <span className="inline-flex min-h-6 items-center rounded-full border border-emerald-300/20 bg-emerald-500/[0.08] px-2 text-[11px] font-bold uppercase tracking-[0.12em] text-emerald-100/85">
+            <span className="af-lsk-tone-good inline-flex min-h-6 items-center rounded-full border border-emerald-300/20 bg-emerald-500/[0.08] px-2 text-[11px] font-bold uppercase tracking-[0.12em] text-emerald-100/85" data-testid="league-header-status-chip">
               {headerStatusLabel}
             </span>
             {isCollegeProPairable(league.platform) ? <CollegeProPairChip leagueId={leagueId} /> : null}
