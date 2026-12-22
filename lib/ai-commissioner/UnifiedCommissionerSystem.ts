@@ -7,6 +7,7 @@ import { appendAICommissionerActionLog, ensureAICommissionerConfig, runAICommiss
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { bestBallLineupSetsItself } from '@/lib/bestball/bestBallLeagueState'
 import { leagueCommissionerAccountId } from '@/lib/commissioner/leagueCommissionerAccount'
+import { leagueHasNoPlayoffs } from '@/lib/playoff-settings/noPlayoffFormats'
 
 type SpecialtyModeKey =
   | 'guillotine'
@@ -236,6 +237,12 @@ export async function getUnifiedCommissionerAssessment(input: {
     ? []
     : ['automated commissioner cycle', 'advanced conflict playbooks', 'ai notification fanout']
 
+  /*
+   * A league with no playoffs (guillotine, survivor, Big Brother: the last team standing wins) was told its
+   * playoff settings "need action", offered "Apply playoff defaults" (a save the settings patch then refuses) and
+   * handed a "Playoff horizon update" to post. All three are left out for it. Same rule as the settings hub.
+   */
+  const noPlayoffs = leagueHasNoPlayoffs(league)
   const setupChecks: UnifiedAssessment['setupAssistant']['checks'] = [
     {
       key: 'timezone',
@@ -252,15 +259,19 @@ export async function getUnifiedCommissionerAssessment(input: {
           ? `Current review window: ${league.tradeReviewHours}h.`
           : 'Trade review window missing.',
     },
-    {
-      key: 'playoff_settings',
-      label: 'Playoff settings configured',
-      status: league.playoffStartWeek && league.playoffTeams ? 'ok' : 'needs_action',
-      detail:
-        league.playoffStartWeek && league.playoffTeams
-          ? `Playoffs start week ${league.playoffStartWeek}, teams ${league.playoffTeams}.`
-          : 'Playoff start week or team count is not fully configured.',
-    },
+    ...(noPlayoffs
+      ? []
+      : [
+          {
+            key: 'playoff_settings',
+            label: 'Playoff settings configured',
+            status: league.playoffStartWeek && league.playoffTeams ? ('ok' as const) : ('needs_action' as const),
+            detail:
+              league.playoffStartWeek && league.playoffTeams
+                ? `Playoffs start week ${league.playoffStartWeek}, teams ${league.playoffTeams}.`
+                : 'Playoff start week or team count is not fully configured.',
+          },
+        ]),
     {
       key: 'commissioner_alerts',
       label: 'Chimmy commissioner alerts enabled',
@@ -309,7 +320,7 @@ export async function getUnifiedCommissionerAssessment(input: {
         : 'low'
 
   const split = payoutSplitForLeagueSize(league.leagueSize)
-  const periodsUntilPlayoffs = analysis.scheduleContext.periodsUntilPlayoffs
+  const periodsUntilPlayoffs = noPlayoffs ? null : analysis.scheduleContext.periodsUntilPlayoffs
   const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000
   const logs30d = recentActionLogs.filter((row) => row.createdAt.getTime() >= cutoff)
   const automationActionsLast30d = logs30d.filter(
@@ -336,6 +347,22 @@ export async function getUnifiedCommissionerAssessment(input: {
           ? 'collect_evidence'
           : 'monitor'
 
+  const playoffDefaultsAction: UnifiedActionProposal[] = noPlayoffs
+    ? []
+    : [
+        {
+          key: 'set_playoff_defaults',
+          title: 'Apply playoff defaults',
+          summary: 'Set a sane playoff schedule from league size and current settings.',
+          requiresSubscription: false,
+          requiresConfirmation: true,
+          suggestedPayload: {
+            playoffTeams: league.playoffTeams ?? (league.leagueSize && league.leagueSize >= 12 ? 6 : 4),
+            playoffWeeksPerRound: league.playoffWeeksPerRound ?? 1,
+          },
+        },
+      ]
+
   const proposedActions: UnifiedActionProposal[] = [
     {
       key: 'enable_ai_alerts',
@@ -359,17 +386,7 @@ export async function getUnifiedCommissionerAssessment(input: {
       requiresConfirmation: true,
       suggestedPayload: { tradeReviewHours: 24 },
     },
-    {
-      key: 'set_playoff_defaults',
-      title: 'Apply playoff defaults',
-      summary: 'Set a sane playoff schedule from league size and current settings.',
-      requiresSubscription: false,
-      requiresConfirmation: true,
-      suggestedPayload: {
-        playoffTeams: league.playoffTeams ?? (league.leagueSize && league.leagueSize >= 12 ? 6 : 4),
-        playoffWeeksPerRound: league.playoffWeeksPerRound ?? 1,
-      },
-    },
+    ...playoffDefaultsAction,
     {
       key: 'promote_commissioner_notifications',
       title: 'Enable Chimmy notification fanout',
@@ -433,14 +450,18 @@ export async function getUnifiedCommissionerAssessment(input: {
           title: 'Trade review policy reminder',
           body: `Trades are subject to a ${league.tradeReviewHours ?? 48}-hour review window. Keep offers fair and include rationale when needed.`,
         },
-        {
-          type: 'playoff',
-          title: 'Playoff horizon update',
-          body:
-            periodsUntilPlayoffs == null
-              ? 'Playoff timeline will be posted once current period data syncs.'
-              : `${periodsUntilPlayoffs} scoring period(s) until playoffs. Tiebreakers and seeding rules remain in effect as configured.`,
-        },
+        ...(noPlayoffs
+          ? []
+          : [
+              {
+                type: 'playoff' as const,
+                title: 'Playoff horizon update',
+                body:
+                  periodsUntilPlayoffs == null
+                    ? 'Playoff timeline will be posted once current period data syncs.'
+                    : `${periodsUntilPlayoffs} scoring period(s) until playoffs. Tiebreakers and seeding rules remain in effect as configured.`,
+              },
+            ]),
       ],
     },
     conflictResolution: {
@@ -489,12 +510,13 @@ export async function getUnifiedCommissionerAssessment(input: {
       recommendedNextRunHours: periodsUntilPlayoffs != null && periodsUntilPlayoffs <= 2 ? 6 : 24,
     },
     scheduleAndPlayoffs: {
-      playoffStartWeek: league.playoffStartWeek ?? null,
-      playoffTeams: league.playoffTeams ?? null,
-      playoffWeeksPerRound: league.playoffWeeksPerRound ?? null,
+      playoffStartWeek: noPlayoffs ? null : league.playoffStartWeek ?? null,
+      playoffTeams: noPlayoffs ? null : league.playoffTeams ?? null,
+      playoffWeeksPerRound: noPlayoffs ? null : league.playoffWeeksPerRound ?? null,
       periodsUntilPlayoffs,
-      recommendation:
-        periodsUntilPlayoffs != null && periodsUntilPlayoffs <= 1
+      recommendation: noPlayoffs
+        ? 'Maintain the weekly governance cycle. The last team standing wins, so there is no bracket to prepare.'
+        : periodsUntilPlayoffs != null && periodsUntilPlayoffs <= 1
           ? 'Freeze major rule changes and switch to reminder-heavy enforcement.'
           : 'Maintain weekly governance cycle and publish playoff policy reminders.',
     },

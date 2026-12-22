@@ -324,6 +324,11 @@
 .nl-league-heading[data-format=guillotine]>.nl-button{background:rgba(12,4,5,.6)}
 .nl-league-heading[data-format=guillotine]>.nl-button:hover{background:rgba(255,255,255,.1)}
 .nl-league-heading[data-format=guillotine] .nl-heading-avatar{background:rgba(12,4,5,.6)}
+/* 12px floor (owner's device rule). The shared header sets the sport line and the stage rail at 11px on wide
+   screens; a phone already gets 12px from `.nl-workspace .nl-heading-name>p`. Measured 2026-12-22 on the War
+   Room at 772, 791 and 1114 wide (a Fold held open, a Surface Duo spanned). Scoped to this format on purpose:
+   another league's longest stage label ("Regular season") has not been measured at 12px in a fifth of the row. */
+.nl-league-heading[data-format=guillotine] :is(.nl-phase li,.nl-heading-name>p:not(.nl-guillotine-line)){font-size:12px}
 .nl-workspace .nl-guillotine-chip{color:#ffb08f;border-color:rgba(255,122,69,.45);background:rgba(255,122,69,.14)}
 .nl-heading-name .nl-guillotine-line{margin:0 0 6px;color:#ffb08f;font:700 13px/1.4 var(--font-jetbrains-mono,'JetBrains Mono',ui-monospace,monospace);letter-spacing:.02em;font-variant-numeric:tabular-nums}
 .nl-workspace[data-guillotine-mood=chop_week] .nl-league-heading[data-format=guillotine]{border-color:rgba(248,113,113,.5)}

@@ -52,6 +52,22 @@ describe('readPlayoffFormat', () => {
     expect(readPlayoffFormat({ playoff_teams: 20 }, 12)).toMatchObject({ playoffTeams: 6, playoffTeamsSource: 'default' })
   })
 
+  it('🛑 a league that states zero playoff teams has no regular-season cutoff, whatever its other blocks say', () => {
+    // The native NBA guillotine league on production (2026-12-22): cleared block, a stale twin beside it.
+    const guillotine = {
+      playoffSettings: { playoffTeams: 0, playoff_team_count: 0, playoffStartWeek: null },
+      playoff_settings: { enabled: true, playoffTeams: 4, playoffStartWeek: 23, regularSeasonEndWeek: 22 },
+      playoff_structure: { playoff_team_count: 0, playoff_start_week: 15 },
+      playoff_start_week: 15,
+      regular_season_length: 14,
+    }
+    expect(readPlayoffFormat(guillotine, 4).regularSeasonEndWeek).toBeNull()
+    // The field size is unchanged by this rule: still the default, and still marked as a default.
+    expect(readPlayoffFormat(guillotine, 12)).toMatchObject({ playoffTeams: 6, playoffTeamsSource: 'default' })
+    // Control: one playoff team more than zero and the same blocks cut the season at week 22 again.
+    expect(readPlayoffFormat({ ...guillotine, playoffSettings: { playoffTeams: 4 } }, 8).regularSeasonEndWeek).toBe(22)
+  })
+
   it('derives the last regular week from the playoff start when only that is stated', () => {
     expect(readPlayoffFormat({ playoff_week_start: 15 }, 12).regularSeasonEndWeek).toBe(14)
     expect(readPlayoffFormat({}, 12).regularSeasonEndWeek).toBeNull()

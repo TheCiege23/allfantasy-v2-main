@@ -29,7 +29,13 @@ const BANNER_LINE: Record<GuillotineHarnessMood, string> = {
   eliminated: 'Chopped wk 3 · 9 alive',
 }
 
-/** Harness only (app/e2e is 404 in production). Real components; data from ./fixtures.ts. */
+/**
+ * Harness only (app/e2e is 404 in production). Real components; data from ./fixtures.ts.
+ *
+ * `selectInitialTab={false}`: the workspace otherwise opens a league on its landing tab unless the link carries
+ * `?tab=` or `?view=`, which moved `/e2e/guillotine-league/war_room` to the Chop page on every load. That read as
+ * "the preview cannot show the War Room" for several rounds of device checks (2026-12-22). Here the path names the tab.
+ */
 export default function GuillotineLeagueHarnessClient({ tab, mood }: { tab: GuillotineHarnessTab; mood: GuillotineHarnessMood }) {
   // Synchronously, during the first render, so it is in place before any child effect fetches.
   useState(() => installGuillotineHarnessFetch(mood))
@@ -60,6 +66,7 @@ export default function GuillotineLeagueHarnessClient({ tab, mood }: { tab: Guil
       <SpecialtyLeagueAtmosphere variant="guillotine" mood={mood} />
       <NativeLeagueWorkspace
         native
+        selectInitialTab={false}
         league={league}
         leagues={[league]}
         tabs={TABS}
