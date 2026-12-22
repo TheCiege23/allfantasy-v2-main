@@ -20,6 +20,22 @@ import { dismissTeamFollowPrompt, sportLabelKey, useTeamFollows } from '@/compon
 export function TeamFollowPrompt({ eligible, initialSport }: { eligible: boolean; initialSport?: string }) {
   const [open, setOpen] = useState(eligible)
   useEffect(() => setOpen(eligible), [eligible])
+  /*
+   * Ask for one of the dialog's strings here, where the server render reaches it.
+   *
+   * On the /core home the dialog itself is never drawn on the server: a prompt gets its turn only
+   * after its claim registers in an effect (HomePromptSlot). The page's English seed carries the
+   * namespaces the server render used and nothing else (lib/i18n/englishRuntime.ts), so `follows.*`
+   * was missing from it, and the dialog opened with no title, unnamed sport tabs and blank
+   * "Not now" / "Done" buttons until the full dictionary had downloaded. Seen on a signed-in phone
+   * run (51127384445): the dialog mounted, nine `follows.*` keys were asked for and missed, and the
+   * dictionary chunk had not arrived.
+   *
+   * One lookup is enough: a key the server used brings its whole namespace into the seed. Only when
+   * `eligible`, so every other viewer's page stays as small as it was.
+   */
+  const { t } = useOptionalLanguage()
+  if (eligible) t('follows.prompt.title')
   // One optional prompt at a time on the /core home (HomePromptSlot).
   const turn = useHomePromptTurn('team-follow', open)
   if (!turn) return null
