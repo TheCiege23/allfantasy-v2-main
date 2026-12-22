@@ -28,6 +28,7 @@ async function rules(page,db,leagueId) {
   assert.equal(await form.locator('input[type=number]').count(),Object.keys(changes).length)
   for(const [key,value] of Object.entries(changes)) await set(key,value)
   const day=new Date(Date.now()+14*86400000).toISOString().slice(0,10)
+  await set('retentionEndsOn',day)
   await set('tagWindowEndsOn',day)
   await form.getByRole('button',{name:'Remove'}).click()
   await set('tagWindowEndsOn',day)
@@ -43,6 +44,7 @@ async function rules(page,db,leagueId) {
   for(const [key,value] of Object.entries(changes)) assert.equal(Number(found[key]),value,key)
   await page.reload({waitUntil:'domcontentloaded'})
   await edit.click({timeout:18000})
+  assert.equal(await form.locator('#sc-rule-retentionEndsOn').inputValue(),day)
   assert.equal(await form.locator('#sc-rule-capGrowthPercent').inputValue(),'6')
   await form.getByRole('button',{name:'Cancel'}).click()
 }

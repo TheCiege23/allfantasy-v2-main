@@ -82,6 +82,8 @@ export function SalaryCapSettingsEditor({
   // The tag window's closing day (11:59 PM Eastern), as the date field shows it; '' is no end date.
   const savedTagDay = config.offseasonPhaseEndsAt ? easternDayOf(config.offseasonPhaseEndsAt) : ''
   const [tagDay, setTagDay] = useState(savedTagDay)
+  const savedRetentionDay = config.retentionDeadline ? easternDayOf(config.retentionDeadline) : ''
+  const [retentionDay, setRetentionDay] = useState(savedRetentionDay)
   const savedExtensionDay = config.extensionWindowEndsAt ? easternDayOf(config.extensionWindowEndsAt) : ''
   const [extensionDay, setExtensionDay] = useState(savedExtensionDay)
   const [today] = useState(() => easternDayOf(new Date()))
@@ -96,9 +98,12 @@ export function SalaryCapSettingsEditor({
       if (draft[key] !== before) out[key] = draft[key]
     }
     if (tagDay !== savedTagDay) out.tagWindowEndsOn = tagDay || null
+    if (retentionDay !== savedRetentionDay || (draft.retentionAllowance === 0 && config.retentionAllowance)) {
+      out.retentionEndsOn = draft.retentionAllowance ? retentionDay || null : null
+    }
     if (extensionDay !== savedExtensionDay) out.extensionDeadlineOn = extensionDay || null
     return out
-  }, [config, draft, tagDay, savedTagDay, extensionDay, savedExtensionDay])
+  }, [config, draft, retentionDay, savedRetentionDay, tagDay, savedTagDay, extensionDay, savedExtensionDay])
 
   const set = <K extends keyof Config>(key: K, value: Config[K]) => {
     setError(null)
@@ -174,6 +179,24 @@ export function SalaryCapSettingsEditor({
           </select>
         </label>
 
+        {(draft.retentionAllowance ?? 0) > 0 && (
+          <label htmlFor="sc-rule-retentionEndsOn" className="block sm:col-span-2">
+            <span className="text-sm font-medium">Offseason retention deadline</span>
+            <input
+              id="sc-rule-retentionEndsOn"
+              type="date"
+              required
+              min={today}
+              max={lastDay}
+              value={retentionDay}
+              onChange={e => { setError(null); setRetentionDay(e.target.value) }}
+              className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-[var(--line)] bg-black/20 px-3 text-base text-[var(--text)]"
+            />
+            <span className="mt-1 block text-xs text-[var(--muted)]">
+              Teams must be back under the cap by 11:59 PM Eastern on this date. Set the allowance to zero to remove it.
+            </span>
+          </label>
+        )}
         {draft.franchiseTagEnabled || draft.restrictedFreeAgencyEnabled ? (
           <div className="block sm:col-span-2" data-testid="sc-rule-tag-window">
             <label htmlFor="sc-rule-tagWindowEndsOn" className="text-sm text-[var(--text2)]">{draft.restrictedFreeAgencyEnabled ? 'Tag and tender window closes' : 'Franchise tag window closes'}</label>
