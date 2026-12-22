@@ -57,8 +57,9 @@ module.exports=async function contracts({browser,leagueId,owners,ids,sport,db,lo
       const filter=contracts.getByPlaceholder('Player, position or team')
       await filter.fill('Test')
       await filter.fill('')
-      const team=contracts.getByLabel('Team',{exact:true}).first()
+      const team=contracts.locator('select').filter({has:manager.locator('option[value=""]',{hasText:'All teams'})})
       await team.selectOption('')
+      step='my team'
       await team.selectOption(ids[i])
       await btn(contracts,'Expiring only').click()
       await btn(contracts,'Expiring only').click()
@@ -108,7 +109,7 @@ module.exports=async function contracts({browser,leagueId,owners,ids,sport,db,lo
       console.log('CAP_LIFE',label,'tenders PASS')
     }catch(e){
       process.exitCode=1
-      console.log('CAP_LIFE',label,'FAIL',step,e.message.split('\n')[0].slice(0,155))
+      console.log('CAP_LIFE',label,'FAIL',step,e.message.split('\n').slice(0,4).join(' ').slice(0,175))
     }finally{
       for(const p of pages)await p.context().close()
     }
