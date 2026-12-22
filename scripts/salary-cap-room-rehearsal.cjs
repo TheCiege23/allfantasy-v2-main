@@ -220,7 +220,8 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
           assert.ok(await page.getByTestId('auction-bid-button').filter({visible:true}).first().isDisabled())
           await amount.fill('12',{timeout:8000})
           const years=page.getByTestId('contract-years-picker').filter({visible:true}).first().getByRole('button').filter({hasText:/\b3\b/}).first()
-          await years.click({timeout:4500})
+          await dismissNotices()
+          await years.click({timeout:12000})
           assert.equal(await years.getAttribute('aria-pressed'),'true')
           console.log('FLOW',sport,'bid cap',await amount.getAttribute('max'))
           await click('auction-bid-plus')
@@ -329,11 +330,11 @@ async function reclaimFixture(leagueId) {
   console.log('RESULT reclaimed interrupted fixture', league.sport)
 }
 async function run() {
-  if (E.CAP_QA_INTERRUPTED === 'sole-NCAAB') {
+  if (['sole-NCAAB','sole-NFL'].includes(E.CAP_QA_INTERRUPTED)) {
     const rows = await db.league.findMany({ select: { id: true, sport: true } })
     if (rows.length) {
       assert.equal(rows.length, 1)
-      assert.equal(rows[0].sport, 'NCAAB')
+      assert.equal(rows[0].sport, E.CAP_QA_INTERRUPTED.slice(5))
       await reclaimFixture(rows[0].id)
     }
   } else if (E.CAP_QA_INTERRUPTED) await reclaimFixture(E.CAP_QA_INTERRUPTED)
@@ -342,7 +343,7 @@ async function run() {
   const browser = E.CAP_QA_BROWSER === '1' ? await openBrowser() : null
   try {
     const tenantId = 'allfantasy'
-    const groups = { pro: ['MLB','NHL'], college: ['NCAAF','NCAAB'], smoke: ['NFL'], a: ['SOCCER', 'NBA', 'NFL'], b: ['MLB', 'NHL', 'NCAAF', 'NCAAB'] }
+    const groups = { pair: ['SOCCER','NBA'], pro: ['MLB','NHL'], college: ['NCAAF','NCAAB'], smoke: ['NFL'], a: ['SOCCER', 'NBA', 'NFL'], b: ['MLB', 'NHL', 'NCAAF', 'NCAAB'] }
     const sports = E.CAP_QA_GROUP ? groups[E.CAP_QA_GROUP] : [...groups.a, ...groups.b]
     assert.ok(Array.isArray(sports) && sports.length > 0)
     await db.appUser.createMany({
