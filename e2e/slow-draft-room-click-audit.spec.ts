@@ -637,7 +637,9 @@ test.describe('@slow-draft-room click audit', () => {
      * state, and this spec already scopes `draft-topbar-timer-value` with `.first()` for
      * the same reason.
      */
-    await expect(page.locator('header').first()).toContainText('paused')
+    // The top bar reads "Paused" (capital P, DraftTopBar). A string here is case-sensitive, so the
+    // lowercase 'paused' this used to pass stopped matching a header that does say it is paused.
+    await expect(page.locator('header').first()).toContainText(/paused/i)
 
     // Return to active mode, force expiry, then submit from queue.
     await openCommissionerControls(page)
