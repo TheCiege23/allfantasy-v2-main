@@ -14,6 +14,7 @@ import {
   republishCanonicalSettingsForRefresh,
 } from '@/lib/league-import/ImportedLeagueCommitService'
 import { clearPlayoffFieldForGuillotine, guillotinePlayoffColumnPatch } from '@/lib/league-import/guillotineNoPlayoffs'
+import { readPlayoffFormat } from '@/lib/core-app/outlookFormat'
 
 type Bundle = Parameters<typeof republishCanonicalSettingsForRefresh>[2]
 
@@ -92,6 +93,38 @@ describe('imported guillotine league: no playoff field', () => {
     expect('playoff_teams' in without).toBe(false)
     const redraft = republishCanonicalSettingsForRefresh({ conceptRules: { concept: 'redraft' } }, { ...fresh, playoff_teams: 6 }, bundle('redraft'))
     expect(redraft.playoff_teams).toBe(6)
+  })
+
+  it("the host's start week and a leftover redraft twin stop naming a playoff week", () => {
+    const twin = { enabled: true, playoffTeams: 6, playoffStartWeek: 15, regularSeasonEndWeek: 14, championshipWeek: 17, tiebreakers: ['points_for'] }
+    const existing = { conceptRules: { concept: 'guillotine' }, playoff_settings: twin }
+    const merged = republishCanonicalSettingsForRefresh(existing, { ...fresh, playoff_start_week: 15 }, bundle('guillotine'))
+    expect(merged.playoff_start_week).toBe(0)
+    expect(merged.playoff_settings).toMatchObject({ enabled: false, playoffTeams: 0, playoffStartWeek: null, regularSeasonEndWeek: null, championshipWeek: null })
+    // What the twin says about anything else is left alone.
+    expect((merged.playoff_settings as Record<string, unknown>).tiebreakers).toEqual(['points_for'])
+    // The standings reader then finds no regular-season cutoff anywhere in these settings.
+    expect(readPlayoffFormat(merged, 12).regularSeasonEndWeek).toBeNull()
+    // Control: the same settings on a redraft league still end the regular season in week 14.
+    const redraft = republishCanonicalSettingsForRefresh({ conceptRules: { concept: 'redraft' }, playoff_settings: twin }, { ...fresh, playoff_start_week: 15 }, bundle('redraft'))
+    expect(redraft.playoff_start_week).toBe(15)
+    expect(readPlayoffFormat(redraft, 12).regularSeasonEndWeek).toBe(14)
+  })
+
+  it("a person's confirmed type outranks the stored concept, in both directions", () => {
+    // The ESPN knockout league on production: confirmed guillotine, the import still says redraft.
+    const confirmedGuillotine = {
+      conceptRules: { concept: 'redraft' },
+      leagueTypeConfirmation: { type: 'guillotine', confirmedAt: '2026-11-08T03:02:00.478Z' },
+      playoff_structure: { ...HOST_STRUCTURE },
+    }
+    const merged = republishCanonicalSettingsForRefresh(confirmedGuillotine, fresh, bundle('redraft', false))
+    expect(bracketOf(merged)).toEqual({ top: 0, teams: 0, start: null, structure: 0 })
+    expect(guillotinePlayoffColumnPatch(merged)).toEqual({ playoffTeams: 0, playoffStartWeek: null })
+    // The other way: a league the import calls guillotine that a person confirmed as redraft keeps its bracket.
+    const confirmedRedraft = { conceptRules: { concept: 'guillotine' }, leagueTypeConfirmation: { type: 'redraft' }, playoffSettings: { ...HOST_BRACKET } }
+    expect(clearPlayoffFieldForGuillotine(confirmedRedraft)).toBe(confirmedRedraft)
+    expect(guillotinePlayoffColumnPatch(confirmedRedraft)).toEqual({})
   })
 
   it('the helper leaves a league with no concept alone', () => {

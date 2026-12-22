@@ -129,7 +129,16 @@ export function readPlayoffFormat(
    * board gets it through this function too.
    */
   const length = positive(s.regular_season_length)
-  const regularSeasonEndWeek = end != null ? end : start != null && start > 1 ? start - 1 : length
+  /*
+   * 🛑 A LEAGUE THAT STATES ZERO PLAYOFF TEAMS HAS NO PLAYOFF WEEKS, so no week is past its regular season
+   * (2026-12-22). Guillotine, season-total best ball and a Yahoo league with playoffs off all state 0. Their
+   * other blocks can still carry a start week or a last regular-season week nobody cleared: a native NBA
+   * guillotine league held `playoff_settings.regularSeasonEndWeek: 22` in a 25-week chop season, and 21 imported
+   * ones a bracket starting week 15. Read as a cutoff, the standings stopped counting weeks that league plays.
+   * The field size is left as it was (the default, marked as such): elimination leagues draw no playoff line.
+   */
+  const statesNoPlayoffs = num(asObj(s.playoffSettings)?.playoffTeams) === 0
+  const regularSeasonEndWeek = statesNoPlayoffs ? null : end != null ? end : start != null && start > 1 ? start - 1 : length
 
   return { playoffTeams, playoffTeamsSource, byeTeams, byeSource, regularSeasonEndWeek }
 }
