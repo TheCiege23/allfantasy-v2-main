@@ -135,7 +135,7 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
       for (let pass=0;pass<4;pass++) {
         // The intro can appear while clicking the on-clock alert. Re-evaluate
         // the foreground before retrying. Never force a click under a modal.
-        const target=await page.evaluate(()=>{
+        const target=await page.locator('body').evaluate(()=>{
           for (const id of ['draft-intro-skip','draft-youre-up-dismiss']) {
             for (const el of document.querySelectorAll('[data-testid="'+id+'"]')) {
               const box=el.getBoundingClientRect()
@@ -154,7 +154,9 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
       }
     }
     // Record only structural differences in the synthetic page on a hydration error.
-    await page.addInitScript(() => {
+    // Whole-DOM snapshots on each mutation are expensive on the live clock.
+    // Keep pageerror assertions active, enable snapshots for diagnostics only.
+    if (E.CAP_QA_HYDRATION_DEBUG==='1') await page.addInitScript(() => {
       const brief = el => [el.tagName, el.getAttribute('data-testid'), el.classList[0]].filter(Boolean).join('.')
       const snapshot = () => Array.from(document.querySelectorAll('body *'))
         .filter(el => !['SCRIPT','STYLE','LINK','NOSCRIPT','META','TEMPLATE'].includes(el.tagName))
@@ -201,7 +203,7 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
             const toggle=page.getByTestId('draft-topbar-menu-toggle').filter({visible:true}).first()
             if (await toggle.getAttribute('aria-expanded')==='false') await toggle.click({timeout:3500})
           }
-          try { await page.getByTestId(id).filter({visible:true}).first().click({timeout:6500}) }
+          try { await page.getByTestId(id).filter({visible:true}).first().click({timeout:15000}) }
           catch (error) {
             const hit = await page.getByTestId(id).filter({visible:true}).first().evaluate(el=>{
               const r=el.getBoundingClientRect()
@@ -270,7 +272,11 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
             click('draft-commissioner-set-timer'),
           ])
           assert.ok(timer.ok(),'timer failed '+timer.status())
-          await click('draft-commissioner-reset-timer')
+          const [reset] = await Promise.all([
+            page.waitForResponse(r=>r.url().includes('/draft/controls') && r.request().postData()?.includes('reset_timer'),{timeout:20000}),
+            click('draft-commissioner-reset-timer'),
+          ])
+          assert.ok(reset.ok(),'reset failed '+reset.status())
           await click('draft-commissioner-close')
           console.log('FLOW',sport,'browser-controls',season,'PASS')
           await page.setViewportSize({width:390,height:844})
