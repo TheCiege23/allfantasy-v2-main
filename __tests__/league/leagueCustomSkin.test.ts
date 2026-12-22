@@ -34,6 +34,9 @@ describe('leagueConceptArtUrl', () => {
     expect(leagueConceptArtUrl({ leagueType: 'pirate' })).toBe('/league-art/pirate-hero.webp')
     expect(leagueConceptArtUrl({ leagueType: 'zombie' })).toBe('/league-art/league-type-zombie.webp')
     expect(leagueConceptArtUrl({ leagueVariant: 'tournament_mode' })).toBe('/league-art/league-type-tournament.webp')
+    expect(leagueConceptArtUrl({ leagueType: 'survivor' })).toBe('/league-art/league-type-survivor.webp')
+    expect(leagueConceptArtUrl({ leagueType: 'big_brother' })).toBe('/league-art/league-type-big-brother.webp')
+    expect(leagueConceptArtUrl({ leagueType: 'guillotine' })).toBe('/league-art/league-type-guillotine.webp')
     expect(leagueConceptArtUrl({ isDynasty: true })).toBe('/league-art/league-type-dynasty.webp')
   })
 

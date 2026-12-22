@@ -63,7 +63,9 @@ html:not([data-mode='light']) [data-league-custom-skin='cyberpunk'] :is(.af-lsk-
 }
 
 /* ── Lettering ────────────────────────────────────────────────────────────── */
-[data-league-custom-skin='cyberpunk'] :is(
+/* The attribute is named twice on purpose: the stock heading rule '.af-core :is(h1, …):not(…)' is (0,3,0), and a
+   single attribute here is (0,2,0), which left every league NAME in the stock display face under this skin. */
+[data-league-custom-skin='cyberpunk'][data-league-custom-skin] :is(
   h1, h2, h3,
   .af-lsk-tab, .af-lsk-subtab, .af-lsk-chip, .af-lsk-hero-kicker,
   .nl-chip, .nl-nav-group button, .nl-subtabs button
@@ -196,7 +198,9 @@ html:not([data-mode='light']) [data-league-custom-skin='cyberpunk'] :is(.nl-nav-
    It renders OUTSIDE the skin wrapper, so it is reached through the page: the backdrop is the
    element stamped `data-af-atmosphere`. LeagueShell's atmosphere lines stay untouched
    (__tests__/league/guillotine-atmosphere.test.tsx pins them). */
-body:has([data-league-custom-skin='cyberpunk']) .af-atmo-layer { filter: saturate(1.8) contrast(1.3) hue-rotate(18deg); }
+/* !important because the Survivor, Big Brother and Guilly layers ANIMATE filter, and an animation outranks any
+   normal declaration: without it only the Tournament backdrop took the skin (measured 2026-12-22). */
+body:has([data-league-custom-skin='cyberpunk']) .af-atmo-layer { filter: saturate(1.8) contrast(1.3) hue-rotate(18deg) !important; }
 body:has([data-league-custom-skin='cyberpunk']) [data-af-atmosphere]::after {
   content: '';
   position: absolute;
@@ -447,21 +451,21 @@ html:not([data-mode='light']) [data-league-custom-skin]:not([data-league-custom-
 }
 
 /* The full-screen backdrop of Survivor, Big Brother, Tournament and Guilly (outside the wrapper). */
-body:has([data-league-custom-skin='retro-arcade']) .af-atmo-layer { filter: saturate(1.8) contrast(1.5); }
+body:has([data-league-custom-skin='retro-arcade']) .af-atmo-layer { filter: saturate(1.8) contrast(1.5) !important; }
 body:has([data-league-custom-skin='retro-arcade']) [data-af-atmosphere]::after {
   content: '';
   position: absolute;
   inset: 0;
   background: repeating-linear-gradient(rgba(0, 0, 0, 0.4) 0 3px, transparent 3px 6px);
 }
-body:has([data-league-custom-skin='gridiron-classic']) .af-atmo-layer { filter: sepia(0.5) contrast(1.1); }
+body:has([data-league-custom-skin='gridiron-classic']) .af-atmo-layer { filter: sepia(0.5) contrast(1.1) !important; }
 body:has([data-league-custom-skin='gridiron-classic']) [data-af-atmosphere]::after {
   content: '';
   position: absolute;
   inset: 0;
   background: linear-gradient(rgba(255, 255, 255, 0.08) 2px, transparent 2px) 0 0 / 100% 64px;
 }
-body:has([data-league-custom-skin='synthwave-sunset']) .af-atmo-layer { filter: saturate(1.6) contrast(1.2) hue-rotate(-20deg); }
+body:has([data-league-custom-skin='synthwave-sunset']) .af-atmo-layer { filter: saturate(1.6) contrast(1.2) hue-rotate(-20deg) !important; }
 body:has([data-league-custom-skin='synthwave-sunset']) [data-af-atmosphere]::after {
   content: '';
   position: absolute;
@@ -488,6 +492,16 @@ body:has([data-league-custom-skin='synthwave-sunset']) [data-af-atmosphere]::aft
   [data-league-custom-skin='synthwave-sunset'] {
     --lcs-scrim: linear-gradient(180deg, rgba(18, 4, 31, 0.08) 0%, rgba(18, 4, 31, 0.3) 24%, rgba(18, 4, 31, 0.9) 44%, rgba(18, 4, 31, 0.94) 100%);
   }
+}
+
+/* Tournament, Survivor and Big Brother leagues that are not native use a see-through root over their backdrop
+   ('af-league-deck-ground', no .af-core), so the ground rules above never reach them. The side columns read
+   these four tokens; the centre stays see-through so the concept's backdrop art is kept. */
+html:not([data-mode='light']) [data-league-custom-skin] .af-league-deck-ground.af-league-deck-ground {
+  --bg: var(--lcs-bg);
+  --panel: var(--lcs-surface);
+  --panel2: var(--lcs-bg);
+  --border: var(--lcs-line);
 }
 
 /* Native league pages: the workspace IS the .af-core, and a concept (Pirate, Zombie) names its own title

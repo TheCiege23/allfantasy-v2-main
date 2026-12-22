@@ -8,8 +8,10 @@ import { LeagueHeader } from '@/app/league/[leagueId]/LeagueShell'
 import { ImportedLeagueQuickActions } from '@/components/league/ImportedLeagueQuickActions'
 import { LeagueTypeHero } from '@/components/league/LeagueTypeHero'
 import { LeagueWorkspaceNavigation } from '@/components/league/LeagueWorkspaceNavigation'
+import { SpecialtyLeagueAtmosphere } from '@/components/league-atmosphere/SpecialtyLeagueAtmosphere'
 import '@/components/core-app/af-core.css'
 import '@/components/league/league-workspace.css'
+import '@/components/decide/broadcast-deck.css'
 import '@/components/league/league-type-skin.css'
 import '@/components/league/league-custom-skin.css'
 import type { CSSProperties } from 'react'
@@ -83,8 +85,24 @@ export function LeagueTypeSkinsHarnessClient() {
     settings: {},
   } as unknown as UserLeague
 
+  // ?atmo= mounts the full-screen backdrop the page puts behind Tournament, Survivor, Big Brother and Guilly
+  // leagues, as a sibling of the skin wrapper exactly as LeagueShell does, so a skin's backdrop rule can be seen.
+  const atmoParam = params?.get('atmo')
+  const atmo = atmoParam === 'tournament' || atmoParam === 'survivor' || atmoParam === 'big_brother' || atmoParam === 'guillotine' ? atmoParam : null
+  // LeagueShell's 'specialtyImmersive': those three get the see-through deck ground instead of .af-core, and
+  // Survivor and Big Brother a tinted see-through centre. Guilly keeps the ordinary root. Copied from LeagueShell.
+  const immersive = atmo === 'tournament' || atmo === 'survivor' || atmo === 'big_brother'
+  const mainSurface =
+    atmo === 'survivor'
+      ? 'border-x border-emerald-500/12 bg-gradient-to-b from-black/50 via-emerald-950/15 to-black/55'
+      : atmo === 'big_brother'
+        ? 'border-x border-fuchsia-500/12 bg-gradient-to-b from-black/50 via-violet-950/20 to-black/58'
+        : 'af-lsk-main'
+
   return (
-    // Same nesting as the page: the skin is stamped on a wrapper ABOVE the af-core workspace root.
+    <>
+    {atmo ? <SpecialtyLeagueAtmosphere variant={atmo} /> : null}
+    {/* Same nesting as the page: the skin is stamped on a wrapper ABOVE the af-core workspace root. */}
     <div
       data-league-skin={skin}
       data-league-sport={skin === 'redraft' ? redraftSkinSport(sport) : undefined}
@@ -93,8 +111,8 @@ export function LeagueTypeSkinsHarnessClient() {
       data-testid="league-type-skins-harness"
     >
      {customSkin && LEAGUE_CUSTOM_SKIN_COPY[customSkin].fontHref ? <link rel="stylesheet" href={LEAGUE_CUSTOM_SKIN_COPY[customSkin].fontHref ?? undefined} /> : null}
-     <div className="af-core af-league-workspace min-h-[100dvh]">
-      <main className="af-lsk-main min-h-[100dvh]" data-testid="league-command-center-surface">
+     <div className={`${immersive ? 'af-league-deck-ground' : 'af-core af-league-workspace'} min-h-[100dvh]`}>
+      <main className={`relative z-[1] ${mainSurface} min-h-[100dvh]`} data-testid="league-command-center-surface">
         <LeagueWorkspaceNavigation
           variant="strip"
           leagueId="harness-league"
@@ -122,5 +140,6 @@ export function LeagueTypeSkinsHarnessClient() {
       </main>
      </div>
     </div>
+    </>
   )
 }
