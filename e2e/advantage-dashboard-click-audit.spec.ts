@@ -1,6 +1,14 @@
 import { expect, test, type Page } from '@playwright/test'
 
-test.describe.configure({ mode: 'serial', timeout: 120_000 })
+/*
+ * 480 s, up from 120 s. The second test follows four cards, and each click is the first visit
+ * this run makes to that tool, so `next dev` builds the route then. The waits below were 15 s
+ * to `load`; they are now 90 s to `commit` (the address changing is what the test is about, not
+ * the tool finishing its first render). Measured: this test failed or needed a retry in every
+ * core run of 2026-12-22, always on one of these waits, e.g. "navigated to
+ * /app/matchup-simulation, domcontentloaded event fired" and then 15 s gone before `load`.
+ */
+test.describe.configure({ mode: 'serial', timeout: 480_000 })
 
 async function openHarness(page: Page) {
   await page.goto('/e2e/advantage-dashboard', { waitUntil: 'domcontentloaded' })
@@ -28,7 +36,7 @@ test.describe('@advantage dashboard click audit', () => {
     const trendCard = page.getByTestId('advantage-card-trend-alerts')
     await expect(trendCard).toHaveAttribute('href', '/app/trend-feed')
     await Promise.all([
-      page.waitForURL(/\/app\/trend-feed/, { timeout: 15_000 }),
+      page.waitForURL(/\/app\/trend-feed/, { timeout: 90_000, waitUntil: 'commit' }),
       trendCard.click(),
     ])
 
@@ -37,7 +45,7 @@ test.describe('@advantage dashboard click audit', () => {
     const coachCard = page.getByTestId('advantage-card-coach-advice')
     await expect(coachCard).toHaveAttribute('href', '/app/coach')
     await Promise.all([
-      page.waitForURL(/\/app\/coach/, { timeout: 15_000 }),
+      page.waitForURL(/\/app\/coach/, { timeout: 90_000, waitUntil: 'commit' }),
       coachCard.click(),
     ])
 
@@ -56,7 +64,7 @@ test.describe('@advantage dashboard click audit', () => {
     const powerCard = page.getByTestId('advantage-card-power-rankings')
     await expect(powerCard).toHaveAttribute('href', '/core/rankings?scope=league&panel=power')
     await Promise.all([
-      page.waitForURL(/\/core\/rankings\?scope=league&panel=power/, { timeout: 15_000 }),
+      page.waitForURL(/\/core\/rankings\?scope=league&panel=power/, { timeout: 90_000, waitUntil: 'commit' }),
       powerCard.click(),
     ])
 
@@ -65,7 +73,7 @@ test.describe('@advantage dashboard click audit', () => {
     const simulationCard = page.getByTestId('advantage-card-simulation-insights')
     await expect(simulationCard).toHaveAttribute('href', '/app/matchup-simulation')
     await Promise.all([
-      page.waitForURL(/\/app\/matchup-simulation/, { timeout: 15_000 }),
+      page.waitForURL(/\/app\/matchup-simulation/, { timeout: 90_000, waitUntil: 'commit' }),
       simulationCard.click(),
     ])
   })

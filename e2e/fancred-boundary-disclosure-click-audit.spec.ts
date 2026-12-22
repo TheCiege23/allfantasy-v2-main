@@ -125,12 +125,36 @@ async function mockBracketPaidSettingsHarnessApis(page: Page) {
 
 test.describe('@monetization fancred boundary disclosure click audit', () => {
   test('paid league creation flow shows FanCred boundary disclosure copy', async ({ page }) => {
+    /*
+     * ⚠ THIS TEST USED TO PASS BY RACING THE PAGE, AND FAILED WHENEVER THE PAGE WON.
+     *
+     * It opened the NFL pool and looked for the FanCred notice. The NFL pool has never shown it:
+     * NFL, College Football and NBA Cup are single-game pools (isSingleGamePool in
+     * app/brackets/leagues/new/page.tsx) and carry their own, stricter line instead ("AllFantasy
+     * offers no prizes, gambling, betting, bracket entry fees, or in-app payouts"). But the page
+     * starts on NCAAB and applies ?sport= in an effect, so for a moment after load the notice IS
+     * on screen. Three quick assertions fit in that moment on some runs (passed in core runs
+     * 50964986452 and 50994201249) and not on others (failed all attempts in 50991116115 and
+     * 51007064985, on a page showing "Build an NFL Playoffs Playoff Challenge pool").
+     *
+     * So: wait for the sport to be applied, then assert each rule on the pool it belongs to.
+     */
+    const notice = page.getByTestId('bracket-create-paid-boundary-copy')
+
+    // A multi-game playoff pool (NBA) shows the FanCred notice.
+    await page.goto('/brackets/leagues/new?sport=NBA&challengeType=playoff_challenge')
+    await expect(page.getByText('Build an NBA Playoff Challenge pool.')).toBeVisible({ timeout: 45_000 })
+    await expect(notice).toBeVisible()
+    await expect(notice).toContainText('FanCred')
+    await expect(notice).toContainText('does not process league dues')
+
+    // A single-game pool (NFL) shows the no-prizes line in its place.
     await page.goto('/brackets/leagues/new?sport=NFL&challengeType=playoff_challenge')
-    await expect(page.getByTestId('bracket-create-paid-boundary-copy')).toBeVisible()
-    await expect(page.getByTestId('bracket-create-paid-boundary-copy')).toContainText('FanCred')
-    await expect(page.getByTestId('bracket-create-paid-boundary-copy')).toContainText(
-      'does not process league dues'
-    )
+    await expect(page.getByText('Build an NFL Playoffs Playoff Challenge pool.')).toBeVisible({ timeout: 45_000 })
+    await expect(
+      page.getByText('AllFantasy offers no prizes, gambling, betting, bracket entry fees, or in-app payouts.', { exact: false }),
+    ).toBeVisible()
+    await expect(notice).toHaveCount(0)
   })
 
   test('league settings paid mode section exposes disclosure and live FanCred action', async ({ page }) => {
