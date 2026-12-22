@@ -302,7 +302,7 @@ export async function executeDraftPickForOrphan(
   const teamRoster = myPicks.map((p) => ({ position: p.position }))
   // The same starter guard autopick applies (autopickStarterGuard.ts): once this team's remaining picks
   // only just cover its open starting spots, Chimmy chooses only among players who can start in one.
-  const guard = await loadStarterGuard(leagueId, myPicks.map((p) => p.position), snapshot.rounds)
+  const guard = await loadStarterGuard(leagueId, myPicks.map((p) => p.position), snapshot.rounds, sessionPool)
   const candidates = guardCandidates(guard, available, (p) => p.position)
   const rosterSlots = await getRosterSlotLabelsForLeagueDraft(leagueId, String(sport))
 

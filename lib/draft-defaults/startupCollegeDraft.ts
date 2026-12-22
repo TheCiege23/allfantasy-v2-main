@@ -153,6 +153,21 @@ export function poolTypeForStartupDraftLabel(
   return null
 }
 
+/**
+ * A Devy league's college draft: every pick goes to a DEVY seat. Nothing drafted here fills a starting
+ * spot (the pro draft built the lineup), so the lineup rules auto-pick applies to an ordinary draft, the
+ * starter guard and a "need-based" pick, have nothing to read.
+ *
+ * Not a C2C league's college draft: its college players are set in a college lineup and score.
+ */
+export function isDevyCollegeDraft(
+  session: { draftModeLabel?: string | null; devyConfig?: unknown } | null | undefined,
+): boolean {
+  if (String(session?.draftModeLabel ?? '').toLowerCase() !== STARTUP_COLLEGE_DRAFT_LABEL) return false
+  const config = session?.devyConfig
+  return Boolean(config && typeof config === 'object' && (config as { enabled?: unknown }).enabled === true)
+}
+
 type SessionRow = {
   id: string
   draftModeLabel: string | null

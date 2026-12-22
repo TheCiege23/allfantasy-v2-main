@@ -14,6 +14,7 @@
  * exactly as before.
  */
 import { getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-template-payload'
+import { isDevyCollegeDraft } from '@/lib/draft-defaults/startupCollegeDraft'
 import {
   fitsOpenStarterSlot,
   mustFillStarter,
@@ -45,8 +46,22 @@ export function starterGuardFor(
   return { mustFill: true, open, allows: (position) => fitsOpenStarterSlot(String(position ?? ''), open) }
 }
 
-/** The guard for one league's on-clock team. Fails open (no guard) when the template cannot be read. */
-export async function loadStarterGuard(leagueId: string, ownPositions: readonly string[], rounds: number): Promise<StarterGuard> {
+/**
+ * The guard for one league's on-clock team. Fails open (no guard) when the template cannot be read.
+ *
+ * 🛑 PASS THE DRAFT SESSION. A devy league's college draft fills DEVY seats, never a starting spot, and
+ * the guard ran there anyway (2026-12-22): 5 college rounds against the NBA devy lineup's 7 starting
+ * spots made it bite from the first pick, and a college "G" fits no G slot (PG/SG) and a college "F" no
+ * F slot (SF/PF). Only centers were allowed, so auto-pick took every center by name and a manager's
+ * queued guard was skipped. That draft gets no guard.
+ */
+export async function loadStarterGuard(
+  leagueId: string,
+  ownPositions: readonly string[],
+  rounds: number,
+  session?: { draftModeLabel?: string | null; devyConfig?: unknown } | null,
+): Promise<StarterGuard> {
+  if (isDevyCollegeDraft(session)) return OPEN_GUARD
   const template = (await getLeagueDraftTemplatePayload(leagueId).catch(() => null))?.template
   return starterGuardFor(template?.slots, ownPositions, rounds)
 }

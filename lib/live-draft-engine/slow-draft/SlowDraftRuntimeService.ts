@@ -158,7 +158,7 @@ export async function tryQueueAutoPick(
    * who can, the queue yields no pick and best available — which applies the same guard — makes it.
    */
   const ownPositions = draftSession.picks.filter((p) => p.rosterId === rosterId).map((p) => p.position)
-  const guard = await loadStarterGuard(leagueId, ownPositions, draftSession.rounds)
+  const guard = await loadStarterGuard(leagueId, ownPositions, draftSession.rounds, draftSession)
   if (guard.mustFill) {
     eligibleQueueCandidates = eligibleQueueCandidates.filter((entry) => guard.allows(String(entry.position ?? '')))
   }

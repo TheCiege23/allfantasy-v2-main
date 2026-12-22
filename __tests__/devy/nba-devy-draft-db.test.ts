@@ -55,6 +55,7 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     const { buildSessionSnapshot, startDraftSession } = await import('@/lib/live-draft-engine/DraftSessionService')
     const { CURRENT_DRAFT_SESSION_ORDER } = await import('@/lib/draft-room/currentDraftSession')
     const { submitPick } = await import('@/lib/live-draft-engine/PickSubmissionService')
+    const { submitBestAvailableAutopickForExpiredTimer } = await import('@/lib/live-draft-engine/autopickBestAvailableSubmit')
     const { getResolvedDraftPoolForLeague } = await import('@/lib/draft-room/getResolvedDraftPoolForLeague')
     const { currentNcaabSeasonYear, makeEspnNcaabRosterSnapshot, storeEspnNcaabRosterSnapshot } = await import('@/lib/espn/ncaabRosterSnapshot')
     const { materializeNcaabRosterPool } = await import('@/lib/devy/ncaabRosterPool')
@@ -191,17 +192,32 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     const collegePicks = college.rounds * college.teamCount
     const order = onBoard.map((e) => ({ playerId: idOf(e), playerName: String(e.name), position: String(e.position) }))
     expect(order.length).toBeGreaterThanOrEqual(collegePicks)
+    const AUTO_PICKS = 3
+    const autoPicked: Array<{ playerId: string | null; position: string }> = []
     for (let overall = 1; overall <= collegePicks; overall++) {
       const current = (await buildSessionSnapshot(leagueId, new Date(), null, { skipRepair: true }))?.currentPick
       expect(current?.overall, 'college pick on the clock').toBe(overall)
       const player = order[overall - 1]!
+      if (overall <= AUTO_PICKS) {
+        // The clock's own auto-pick, not this test, makes the first picks: it must go down the board, best
+        // recruit first, whatever his position. It took centers by name (the starter guard read a DEVY seat
+        // as a starting spot, and a college G or F fits no NBA guard or forward slot), then the alphabet.
+        const auto = await submitBestAvailableAutopickForExpiredTimer(leagueId, current!.rosterId, overall)
+        expect(auto.ok, JSON.stringify({ overall, auto })).toBe(true)
+        if (auto.ok) autoPicked.push({ playerId: auto.pick.playerId, position: auto.pick.position })
+        expect(auto.ok ? auto.pick.playerId : null, `auto-pick ${overall} is board entry ${overall}`).toBe(player.playerId)
+        continue
+      }
       const result = await submitPick({ leagueId, rosterId: current!.rosterId, ...player, madeByUserId: user.id, source: 'user', expectedOverall: overall })
       expect(result.success, JSON.stringify({ overall, result, player })).toBe(true)
-      if (overall === 1) {
+      if (overall === AUTO_PICKS + 1) {
         const again = await submitPick({ leagueId, rosterId: current!.rosterId, ...player, source: 'user' })
         expect(again.success, 'the same prospect twice').toBe(false)
       }
     }
+    // The three best recruits are a guard, a center and a forward: no position is preferred.
+    expect(new Set(autoPicked.map((p) => p.position)).size, JSON.stringify(autoPicked)).toBe(AUTO_PICKS)
+    console.info('NBA_DEVY', 'auto-picks', autoPicked)
     expect((await prisma.draftSession.findUniqueOrThrow({ where: { id: college.id } })).status).toBe('completed')
     const picks = await prisma.draftPick.findMany({ where: { sessionId: college.id }, orderBy: { overall: 'asc' } })
     expect(picks).toHaveLength(collegePicks)

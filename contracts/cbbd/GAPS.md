@@ -384,3 +384,32 @@ The same run found two more, neither about CBBD:
   half is fixed here (`syncCompletedDraftToRedraftSeason` now includes the pro board for a college draft, as
   it already did the veteran board for a rookie draft).
 
+## B-11 — B-10 SAID AUTO-PICK WAS FIXED. IT WAS NOT — **CORRECTED 2026-12-22**
+
+B-10 reads as if carrying `recruitingRank` to "both sorts" fixed the board AND auto-pick. It fixed the board.
+Auto-pick has a third sort of its own (`resolveBestAvailableAutopickCandidate`), and the end-to-end test made
+every college pick itself, so nothing exercised it. The claim also went into #4997's description.
+
+Seen the same day on a seeded NBA devy league (96 real prospects): 25 automatic picks took every center in name
+order, then everyone else by first name, while three prospects ranked #17 were never taken. Two causes:
+
+- **The starter guard ran in a draft where no pick is a starter** (`autopickStarterGuard.ts`). A devy league's
+  college draft fills DEVY seats; the pro draft built the lineup. Five college rounds against the NBA devy
+  lineup's seven starting spots made the guard bite from pick 1, and a college `G` fits no G slot (`PG`/`SG`)
+  and a college `F` no F slot (`SF`/`PF`). Only centers were allowed. The same guard skipped a manager's QUEUED
+  guard or forward when his clock ran out. `loadStarterGuard` now takes the session and returns no guard for
+  `isDevyCollegeDraft` (`startupCollegeDraft.ts`); all three callers pass it.
+- **The order fell to the name.** No ADP, no projection, and the rank was dropped when the pool entry became an
+  auto-pick candidate. It is carried now and compared where the board compares it: after ADP, before name.
+
+A "need-based" auto-pick setting also skips the pro-lineup recommender in that draft, for the same reason.
+
+Not for C2C, whose college players are set in a lineup and score. ⚠ Not checked there: whether the guard reads
+a C2C league's college draft against the PRO lineup in the same way.
+
+⚠ Not checked: a team with no manager in a devy college draft. `OrphanAIManagerService` builds its candidates
+from the league sport's PRO pool (`getPlayerPoolForLeague`), which a college-only round refuses. It routes the
+annual C2C draft to the shared best-available pick; it does not route this one.
+
+`__tests__/devy/nba-devy-draft-db.test.ts` now makes the first three college picks through the real auto-pick
+and asserts they are the board's first three, a guard, a center and a forward.
