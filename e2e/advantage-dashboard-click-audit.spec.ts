@@ -64,7 +64,14 @@ test.describe('@advantage dashboard click audit', () => {
     const powerCard = page.getByTestId('advantage-card-power-rankings')
     await expect(powerCard).toHaveAttribute('href', '/core/rankings?scope=league&panel=power')
     await Promise.all([
-      page.waitForURL(/\/core\/rankings\?scope=league&panel=power/, { timeout: 90_000, waitUntil: 'commit' }),
+      /*
+       * 240 s for this card only. It is the one that opens something under `/core`, and the dev
+       * server's first build of `/core` is slow: 78-126 s where it was timed on other specs
+       * (`/core/partners`). On core run 51020442252 the two cards before this one answered in
+       * 5-8 s and this one had not answered when the 90 s wait ended; the retry, with `/core`
+       * built, passed in 51 s.
+       */
+      page.waitForURL(/\/core\/rankings\?scope=league&panel=power/, { timeout: 240_000, waitUntil: 'commit' }),
       powerCard.click(),
     ])
 
