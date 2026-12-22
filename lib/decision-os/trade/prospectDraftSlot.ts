@@ -13,6 +13,13 @@ export function prospectDraftSlot(pick: { round: number; overall?: number; round
   return { overall: before + (exact ?? pickSlotInRound(pick.tier, teams) + 1), exact: exact != null }
 }
 
+/** A pick the standings can place (`./sportPickSlots.ts`): the next draft's, owner known, and nobody named its slot. */
+export function isProjectablePick(asset: TradeAssetInput, nextDraftYear: number): asset is Pick {
+  return asset.kind === 'pick' && asset.year === nextDraftYear && Boolean(asset.originalRosterId?.trim()) &&
+    asset.tier == null && asset.overall == null && asset.roundPick == null &&
+    asset.pool !== 'devy' && asset.draftSide !== 'campus' && asset.draftSide !== 'combined'
+}
+
 /** A representative position in the requested third of a round, zero based. */
 export function pickSlotInRound(tier: Pick['tier'], teams: number): number {
   const n = Math.max(1, Math.round(teams))

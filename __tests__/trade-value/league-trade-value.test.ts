@@ -95,6 +95,26 @@ describe('allocateNeedFactors — which assets a roster need applies to', () => 
     expect(plentiful.get[0]!.reason).toMatch(/30 are on waivers, so this is a claim away/)
   })
 
+  it('🛑 superflex with one quarterback: the better of two incoming ones gets the premium, and sending yours away costs more', () => {
+    const sf = readSlotRequirements(['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'SUPER_FLEX', 'BN'])!
+    const skill = ['RB', 'RB', 'RB', 'RB', 'WR', 'WR', 'WR', 'TE']
+    const sfNeed = (qbs: string[]) => computeRosterNeed({ requirements: sf, rostered: [...qbs, ...skill] })
+    const out = allocateNeedFactors({
+      give: [], get: [line('QB two', 'QB', 3000), line('QB one', 'QB', 6000)],
+      needAfterOutgoing: sfNeed(['QB']), needAfterTrade: sfNeed(['QB', 'QB', 'QB']), scarcity: emptyWire('QB'),
+    })
+    expect(out.get[1]!.factor).toBeGreaterThan(1)
+    expect(out.get[1]!.reason).toContain('you have no second quarterback for your superflex spot')
+    expect(out.get[0]).toBeNull()
+
+    const sold = allocateNeedFactors({
+      give: [line('My QB two', 'QB', 6000)], get: [line('Some WR', 'WR', 6000)],
+      needAfterOutgoing: sfNeed(['QB']), needAfterTrade: sfNeed(['QB']), scarcity: emptyWire('QB'),
+    })
+    expect(sold.give[0]!.factor).toBeGreaterThan(1)
+    expect(sold.give[0]!.reason).toMatch(/^after this trade you have no second quarterback/)
+  })
+
   it('🛑 two receivers for ONE empty slot: only the better one gets the premium', () => {
     const oneWrShort = needOf(['QB', 'RB', 'RB', 'WR', 'TE'])
     const out = allocateNeedFactors({

@@ -10,7 +10,7 @@ import { combinedDraftPickValue } from './combinedC2CDraftValue'
 import { getC2CPhaseConfig } from '@/lib/merged-devy-c2c/draft/C2CDraftOrchestration'
 import { campusPointsToMarket } from './footballCampusTradeValue'
 import type { loadSportPointsBase, SportPointsLeague } from './sportPointsContext'
-import { gradeSportDynastyDeal, FULL_SEASON_GAMES, genericProspectFloor, genericProspectFloorNote, lowestEvidencedProspectValue, nbaProspectValue, pickDynastyValue, pickLabel, playerDynastyValue, priceSportDynastySides, youngPlayerPool } from './sportDynastyValue'
+import { gradeSportDynastyDeal, FULL_SEASON_GAMES, genericProspectFloor, genericProspectFloorNote, lowestEvidencedProspectValue, nbaProspectValue, pickDynastyValue, pickLabel, playerDynastyValue, priceSportDynastySides, typicalDynastyStarter, youngPlayerPool } from './sportDynastyValue'
 import { meetsSampleBar, type SportPointsContext } from './sportPointsValue'
 import { gradeTrade, separateStandingsTradeGrade, type TradeGradeLine, type TradeGradeView } from './tradeGrade'
 
@@ -193,6 +193,7 @@ export function createNbaCampusTradeGrader(league: SportPointsLeague, loadBase: 
     return gradeTrade({
       giveValue: Math.max(0.01, giveValue), getValue: Math.max(0.01, getValue),
       giveMarket: giveValue, getMarket: getValue, unpriced: 0, giveCount: give.length, getCount: get.length,
+      typicalStarter: dynasty && proContext ? typicalDynastyStarter(proContext, dynasty) : null,
       basis, scoringApplied: true, needApplied: false, needGap: null, lines, moves: [],
     })
   }

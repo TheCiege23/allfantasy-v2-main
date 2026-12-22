@@ -98,6 +98,31 @@ describe('a player over five seasons', () => {
     expect(young).toBeGreaterThan(vet * 1.2)
   })
 
+  /*
+   * 🛑 A 38-YEAR-OLD WAS WORTH THREE TIMES A 33-YEAR-OLD (trade engine audit, 2026-12-21). The shared curve stops
+   * falling at its hard cliff, so past it every later season divided one floor by the same floor and the oldest
+   * players kept their full line for five years: a 45-point NBA guard was 1,831 at 33 and 5,442 at 38.
+   */
+  it('🛑 the same player is never worth more a year older, at any age, position or sport', () => {
+    const positions: Record<string, string[]> = {
+      NBA: ['PG', 'SF', 'C'], NHL: ['C', 'D', 'G'], MLB: ['OF', 'C', 'SP', 'RP'], SOCCER: ['FWD', 'MID', 'DEF', 'GK'],
+    }
+    for (const [sport, list] of Object.entries(positions)) for (const position of list) {
+      const at = (age: number) => playerDynastyValue({
+        sport: sport as DynastyGradedSport, player: { position, perGame: 45 }, age, replacementPerGame: 25, gamesRemaining: 50,
+      })
+      for (let age = 18; age < 45; age++) expect(at(age + 1), `${sport} ${position} ${age} → ${age + 1}`).toBeLessThanOrEqual(at(age) + 1e-6)
+      // [control] the curve still bites: a veteran is worth clearly less than the same player in his prime.
+      expect(at(36)).toBeLessThan(at(26) * 0.5)
+    }
+  })
+
+  it('a player past his cliff still counts this season in full', () => {
+    const value = (age: number) => playerDynastyValue({ sport: 'NBA', player: { position: 'PG', perGame: 45 }, age, replacementPerGame: 25, gamesRemaining: 50 })
+    expect(value(38)).toBe((45 - 25) * 50)
+    expect(value(33)).toBeGreaterThan(value(38))
+  })
+
   it('never counts a season below the free agent as worth less than nothing', () => {
     const fading = playerDynastyValue({ sport: 'NHL', player: p('x', 'Old Winger', 'LW', 20), age: 36, replacementPerGame: 19, gamesRemaining: 70 })
     expect(fading).toBeGreaterThanOrEqual((20 - 19) * 70)
