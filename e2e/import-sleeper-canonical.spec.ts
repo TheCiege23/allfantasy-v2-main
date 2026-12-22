@@ -146,7 +146,15 @@ test.describe('Canonical Sleeper import — real /import route', () => {
     // compile. The default 5s is a bet that the page is already built, which is
     // true locally and false on a cold CI runner — it failed there at exactly this
     // line while every later step passed.
-    await expect(page.getByTestId('import-tab-sleeper')).toBeVisible({ timeout: 90_000 })
+    //
+    // WHAT PROVES "SLEEPER IS SELECTED" CHANGED. `import-tab-<platform>` is a row of the platform
+    // list, which is step one of the wizard. Arriving with ?provider=sleeper skips that step and
+    // opens "Find your leagues" (ImportV4), where the chosen platform is the back button:
+    // "Sleeper — choose a different platform". The tab is not on this screen, so waiting for it
+    // spent the whole 90 s (core run 50975617006, three attempts) on a page that was ready.
+    await expect(page.getByTestId('import-back-to-platforms')).toHaveAttribute('aria-label', /^Sleeper\b/, {
+      timeout: 90_000,
+    })
     await expect(page.getByTestId('import-discovery-account')).toHaveValue('commish_user', { timeout: 30_000 })
 
     // 1) Discover leagues from the prefilled Sleeper account identifier.
