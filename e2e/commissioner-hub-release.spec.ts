@@ -97,20 +97,27 @@ test.describe('Commissioner Hub release', () => {
       } }))
       await page.goto(guide + '?format=guillotine&plan=supreme', { waitUntil: 'domcontentloaded' })
       const charts = page.getByTestId('commissioner-visuals')
+      // Manager activity opens on the "Columns" chart; the per-week cells live under "Calendar".
+      await charts.getByRole('group', { name: 'Manager activity view' }).getByRole('button', { name: 'Calendar', exact: true }).click()
       await expect(charts.getByRole('button', { name: /Active Team, week of .+, 1 active day/ })).toBeVisible()
       await expect(charts.getByRole('button', { name: /Unknown Team, week of .* activity unverified/ }).first()).toHaveText('—')
-      await expect(charts.getByLabel('Measured league health history').locator('span')).toHaveCount(2)
+      // The history is an SVG plot now: one focusable point per recorded day.
+      await expect(charts.locator('figure[aria-label="Measured league health history"] .af-ch-office-point')).toHaveCount(2)
       const chartCell = charts.getByRole('button', { name: /Active Team, week of .+, 1 active day/ })
       await chartCell.focus()
       await page.keyboard.press('Enter')
-      await expect(charts.getByRole('status')).toContainText(today)
+      // Every plot carries its own status line; this one belongs to the calendar cell just opened.
+      await expect(charts.getByRole('status').filter({ hasText: 'Active Team' })).toContainText(today)
       const horizontalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
       expect(horizontalOverflow).toBe(false)
+      // The export buttons sit in a folded "Export chart" menu, one per chart.
+      const activityExport = charts.locator('details.af-ch-export').filter({ has: page.getByLabel('Export chart · Manager activity calendar') })
+      await activityExport.locator(':scope > summary').click()
       const download = page.waitForEvent('download')
-      await charts.getByRole('button', { name: 'Download CSV', exact: true }).last().click()
+      await activityExport.getByRole('button', { name: 'Download CSV', exact: true }).click()
       expect((await download).suggestedFilename()).toBe('commissioner-manager-activity.csv')
       if (viewport.width === 1440) {
-        await charts.getByRole('button', { name: 'Copy chart image', exact: true }).last().click()
+        await activityExport.getByRole('button', { name: 'Copy chart image', exact: true }).click()
         await expect(charts.getByRole('status').filter({ hasText: /Chart copied\.|Chart downloaded\./ })).toBeVisible({ timeout: 15000 })
       }
       await charts.getByRole('link', { name: 'Full activity calendar' }).click()
