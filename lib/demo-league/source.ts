@@ -80,6 +80,11 @@ export type SourceSnapshot = {
    * scores rule alone decides which weeks are finished.
    */
   inProgressWeek?: number | null
+  /**
+   * Set only on a FROZEN snapshot (`freezeWeek.ts`): the finished week the demo stays on. The live
+   * loader never sets it, so a live demo keeps showing the first unfinished week.
+   */
+  pinnedWeek?: number | null
   rosters: SourceRoster[]
   trades: RecentTrade[]
   openAlertHeadlines: string[]
