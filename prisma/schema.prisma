@@ -15022,6 +15022,31 @@ model PlatformConfig {
   @@map("platform_config")
 }
 
+/// One row of a recorded demo week (lib/demo-league/weekTimeline.ts): how one NFL week unfolded in
+/// the demo's source league, kept so a later replay can show it moment by moment.
+///   kind 'base'    the league as it stood that day (a whole SourceSnapshot)
+///   kind 'players' the names behind the player ids the frames use
+///   kind 'frame'   one moment: lineups, each player's points, the NFL scoreboard. Ids and numbers.
+/// ⚠ 'base' and 'players' rows hold REAL, identifying league data, exactly like the frozen demo week.
+/// Read and write only through lib/demo-league/weekTimelineStore.ts. Written only while an admin has
+/// recording switched on (platform_config key demo_league.recording.v1); off by default.
+model DemoWeekFrame {
+  id          String   @id @default(cuid())
+  /// Our League.id of the demo's source league when the row was written.
+  leagueId    String   @db.VarChar(64)
+  season      Int
+  week        Int
+  kind        String   @db.VarChar(8)
+  capturedAt  DateTime
+  /// sha256 of the payload, so a moment where nothing moved is never stored twice.
+  contentHash String   @db.VarChar(64)
+  payload     Json
+  createdAt   DateTime @default(now())
+
+  @@index([leagueId, season, week, kind, capturedAt])
+  @@map("demo_week_frames")
+}
+
 model AIRuleViolationLog {
   id        String   @id @default(uuid())
   userId    String?
