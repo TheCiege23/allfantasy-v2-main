@@ -28,8 +28,18 @@ vi.mock('@/lib/league/league-draft-template-payload', () => ({
 vi.mock('@/lib/post-draft-manager-ranking', () => ({ computeAndPersistDraftRankings: async () => { throw new Error('offline') } }))
 afterAll(() => db.$disconnect())
 
+async function createTestLeague() {
+  await db.tenant.upsert({ where: { id: 'allfantasy' }, create: { id: 'allfantasy', slug: 'allfantasy', name: 'Local test' }, update: {} })
+  const user = await db.appUser.create({ data: { username: 'test' + randomUUID().slice(0, 15), email: randomUUID() + '@example.invalid' } })
+  const league = await db.league.create({ data: {
+    userId: user.id, name: 'Local journal', platform: 'allfantasy', platformLeagueId: randomUUID(),
+    sport: 'NBA', season: 2026, leagueType: 'redraft', settings: {},
+  } })
+  return league.id
+}
+
 async function fixture() {
-  const leagueId = randomUUID()
+  const leagueId = await createTestLeague()
   const { id: sessionId } = await db.draftSession.create({ data: { leagueId, status:'completed', rounds:1, teamCount:1,
     slotOrder:[{slot:1,rosterId:'missing'}] } })
   await db.$transaction(tx => enqueueFinalization(tx,leagueId,sessionId))
@@ -44,7 +54,7 @@ describe.skipIf(!url)('PostgreSQL finalization journal', () => {
     expect(claims.find(Boolean)?.attempt).toBe(1)
   })
   it('rolls back enqueue on an interrupted transaction', async () => {
-    const leagueId=randomUUID()
+    const leagueId = await createTestLeague()
     const {id}=await db.draftSession.create({data:{leagueId}})
     await expect(db.$transaction(async tx=>{
       await enqueueFinalization(tx,leagueId,id)
@@ -80,7 +90,7 @@ describe.skipIf(!url)('PostgreSQL generic roster checkpoint', () => {
   it.each([['NFL','QB'],['NBA','PG'],['NHL','C'],['MLB','SS'],['NCAAF','WR'],['NCAAB','G'],['SOCCER','GK']])(
     'persists %s and fences a second write', async (sportType,position) => {
       const { finalizeRosterAssignments } = await import('@/lib/live-draft-engine/RosterAssignmentService')
-      const leagueId = randomUUID()
+      const leagueId = await createTestLeague()
       const { id: rosterId } = await db.roster.create({ data: { leagueId, platformUserId: randomUUID(), playerData: {} } })
       const { id } = await db.draftSession.create({ data: { leagueId, status:'completed', sportType,
         picks: { create: [{ rosterId, overall:1, slot:1, round:1, playerId:'p', playerName:'Fixture', position }] },
@@ -96,9 +106,9 @@ describe.skipIf(!url)('PostgreSQL generic roster checkpoint', () => {
 
 describe.skipIf(!url)('PostgreSQL season verification with fixture bootstrap', () => {
   it('recovers after specialty failure, verifies persisted ownership, then protects a later drop', async () => {
-    const leagueId=randomUUID()
+    const leagueId = await createTestLeague()
     const season=await db.redraftSeason.create({data:{leagueId,season:2026,sport:'NBA',status:'active',totalWeeks:10,playoffStartWeek:9}})
-    const team=await db.redraftRoster.create({data:{leagueId,seasonId:season.id,ownerId:randomUUID(),ownerName:'Owner',faabBalance:27}})
+    const team=await db.redraftRoster.create({data:{leagueId,seasonId:season.id,ownerId:(await db.league.findUniqueOrThrow({ where: { id: leagueId } })).userId,ownerName:'Owner',faabBalance:27}})
     const roster=await db.roster.create({data:{leagueId,redraftRosterId:team.id,platformUserId:team.ownerId,playerData:{players:['p']}}})
     const session=await db.draftSession.create({data:{leagueId,status:'completed',rounds:1,teamCount:1,
       slotOrder:[{slot:1,rosterId:roster.id}],picks:{create:[{slot:1,round:1,overall:1,rosterId:roster.id,playerName:'Fixture',playerId:'p',position:'G'}]}}})

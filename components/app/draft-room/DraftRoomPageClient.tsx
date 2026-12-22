@@ -676,22 +676,30 @@ export function DraftRoomPageClient({
    * (walked locally 2026-11-20: keepers costing rounds 5 and 10 listed as available in round 1).
    */
   const keeperLocks = (session as DraftSessionSnapshot | null)?.keeper?.locks
-  const draftedNames = useMemo(
-    () =>
-      new Set(
-        [...(session?.picks ?? []), ...(keeperLocks ?? [])]
-          .map((p) => normalizeDraftedPlayerName(p.playerName))
-          .filter(Boolean),
-      ),
-    [session?.picks, keeperLocks],
-  )
-  const draftedPlayerIds = useMemo(() => {
-    const s = new Set<string>()
-    for (const p of [...(session?.picks ?? []), ...(keeperLocks ?? [])]) {
-      if (p.playerId) s.add(String(p.playerId).trim())
+  const { draftedNames, draftedPlayerIds } = useMemo(() => {
+    const holder = session?.currentPick?.rosterId ?? (session as { currentUserRosterId?: string } | null)?.currentUserRosterId
+    const copies = session?.playerCopies ?? 1
+    const picks = session?.picks ?? []
+    const owners = new Map<string, Set<string>>()
+    for (const pick of picks) {
+      const id = pick.playerId?.trim()
+      if (!id) continue
+      const teams = owners.get(id) ?? new Set<string>()
+      teams.add(pick.rosterId)
+      owners.set(id, teams)
     }
-    return s
-  }, [session?.picks, keeperLocks])
+    const draftedNames = new Set<string>()
+    const draftedPlayerIds = new Set<string>()
+    for (const pick of [...picks, ...(keeperLocks ?? [])]) {
+      const id = pick.playerId?.trim()
+      const teams = id && owners.get(id)
+      if (copies > 1 && teams && teams.size < copies && !teams.has(holder ?? '') && !('isKeeper' in pick)) continue
+      if (id) draftedPlayerIds.add(id)
+      const name = normalizeDraftedPlayerName(pick.playerName)
+      if (name) draftedNames.add(name)
+    }
+    return { draftedNames, draftedPlayerIds }
+  }, [session, keeperLocks])
   /** Single source for on-clock team, overall, and timer anchor — derived only from `session`. */
   const draftCore = useMemo(
     () => (session ? buildDraftRoomCoreState(session) : null),

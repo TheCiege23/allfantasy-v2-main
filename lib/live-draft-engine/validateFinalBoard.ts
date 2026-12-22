@@ -41,7 +41,7 @@ export function validateFinalBoard(s: DraftSession & { picks: DraftPick[] }, mem
   if (!Number.isSafeInteger(copies) || copies < 1) throw new DraftBlocker('inventory')
   if (!auction && s.picks.length !== teamCount * rounds) throw new DraftBlocker('inventory')
   for (const [i,p] of s.picks.entries()) {
-    const slot = getSlotInRoundForOverall({ overall: p.overall, teamCount, draftType: type, thirdRoundReversal })
+    const slot = getSlotInRoundForOverall({ overall: p.overall, teamCount, draftType: type, thirdRoundReversal, reversalRound: s.reversalRound })
     if (p.overall !== i + 1 || isDraftPickRowEmpty(p) || p.round !== Math.ceil(p.overall / teamCount) ||
         p.slot !== slot || p.sessionId !== s.id) throw new DraftBlocker('inventory')
     if (!order.some(x => x.rosterId === p.rosterId) || (!auction &&

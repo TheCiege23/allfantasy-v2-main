@@ -761,6 +761,7 @@ export async function buildSessionSnapshot(
     draftType: session.draftType as any,
     rounds: session.rounds,
     teamCount: session.teamCount,
+    playerCopies: session.playerCopies ?? 1,
     thirdRoundReversal: session.thirdRoundReversal,
     reversalRound: (session as { reversalRound?: number | null }).reversalRound ?? null,
     onClockTradeTimerBehavior:

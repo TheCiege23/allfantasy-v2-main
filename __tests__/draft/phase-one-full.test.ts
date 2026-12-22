@@ -201,10 +201,11 @@ describe.skipIf(!url)('full PostgreSQL draft completion', () => {
     expect(new Set(players.map(p => p.rosterId)).size).toBe(2)
   }, 360000)
 
-  it('settles a future pick and FAAB together once without creating phantom players', async () => {
+  it.each([true, false])('settles FAAB and a future pick atomically when eligible (dynasty=%s)', async (dynasty) => {
     const { leagueId, session, seats } = await createBoard('NFL', 'QB', 'snake')
-    const [a, b] = seats.map(s => s.rosterId)
-    const year = new Date().getUTCFullYear() + 1
+    const [b, a] = seats.map(s => s.rosterId)
+    if (dynasty) await db.league.update({ where: { id: leagueId }, data: { leagueType: 'dynasty', isDynasty: true } })
+    const year = 2027
     const future = await db.futureDraftPick.create({ data: {
       leagueId, pickSeason: year, round: 1, originalRosterId: b, currentOwnerId: b,
     } })
@@ -217,13 +218,21 @@ describe.skipIf(!url)('full PostgreSQL draft completion', () => {
     } })
     for (const p of session.picks) {
       await db.draftPick.update({ where: { id: p.id }, data: {
-        playerId: assets[p.overall - 1].id, assetType: 'dispersal_asset', position: 'ASSET',
+        playerId: assets[2 - p.overall].id, assetType: 'dispersal_asset', position: 'ASSET',
       } })
     }
     const { completeDraftSession } = await import('@/lib/live-draft-engine/DraftSessionService')
     await completeDraftSession(leagueId, session.id)
     await completeDraftSession(leagueId, session.id)
-    expect(await db.draftFinalization.findUniqueOrThrow({ where: { sessionId: session.id } })).toMatchObject({ state: 'ready' })
+    const journal = await db.draftFinalization.findUniqueOrThrow({ where: { sessionId: session.id } })
+    if (!dynasty) {
+      expect(journal.readyAt).toBeNull()
+      expect(journal.step).toBe('verify')
+      expect((await db.roster.findMany({ where: { leagueId } })).map(r => r.faabRemaining)).toEqual([37, 37])
+      expect((await db.redraftRoster.findMany({ where: { leagueId } })).map(r => r.faabBalance)).toEqual([37, 37])
+      return
+    }
+    expect(journal.state).toBe('ready')
     expect(await db.futureDraftPick.findUniqueOrThrow({ where: { id: future.id } })).toMatchObject({ currentOwnerId: a })
     const balances = await Promise.all([a, b].map(id => db.roster.findUniqueOrThrow({ where: { id } })))
     expect(balances.map(x => x.faabRemaining)).toEqual([30, 44])
