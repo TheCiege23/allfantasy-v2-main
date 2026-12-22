@@ -70,8 +70,12 @@ module.exports=async function contracts({browser,leagueId,owners,ids,sport,db,lo
       await contracts.getByLabel('Player to extend').selectOption(veteran.id)
       await contracts.getByLabel('Added seasons').selectOption({index:0})
       await act(manager,'extension',btn(contracts,'Confirm extension'))
+      await btn(contracts,'Confirm extension').waitFor({state:'hidden'})
+      const renewed=await db.playerContract.findUniqueOrThrow({where:{id:veteran.id}})
+      assert.equal(renewed.source,'extension')
+      assert.ok(renewed.yearSigned+renewed.yearsTotal-1>2032)
       step='tag'
-      const last=await db.playerContract.findFirstOrThrow({where:{leagueId,rosterId:ids[i],yearSigned:2032,optionExercisedAt:null}})
+      const last=await db.playerContract.findFirstOrThrow({where:{leagueId,rosterId:ids[i],yearSigned:2032,yearsTotal:1,optionExercisedAt:null}})
       await contracts.getByLabel('Expiring player').selectOption(last.id)
       await act(manager,'franchise-tag',btn(contracts,'Preview franchise tag'),'GET')
       await act(manager,'franchise-tag',btn(contracts,'Confirm franchise tag'))
