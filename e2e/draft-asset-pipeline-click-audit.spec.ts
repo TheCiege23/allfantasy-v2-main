@@ -443,12 +443,20 @@ test.describe('@draft-asset-pipeline click audit', () => {
      * None of this was reachable until two upstream bugs were fixed: the bootstrap
      * starved the pool fetch, and NFL renders the Sleeper table instead of cards.
      */
+    /*
+     * Looked up on the PAGE, not inside the desktop layout: PlayerDetailModal portals itself to
+     * document.body (createPortal at the end of PlayerDetailModal.tsx), so it is never a
+     * descendant of `draft-desktop-layout`. Scoped to `desktop` this waited 15 s for a window
+     * that was open the whole time -- the page saved by core run 50975617006 shows it, with the
+     * player's name, Draft and + Queue, outside the layout.
+     */
+    const playerDetail = page.getByTestId('player-detail-modal')
     await expect(
-      desktop.getByTestId('player-detail-modal'),
+      playerDetail,
       pageErrors.length ? `page threw before this assertion: ${pageErrors.join(' | ')}` : undefined,
     ).toBeVisible({ timeout: 15_000 })
     await page.keyboard.press('Escape')
-    await expect(desktop.getByTestId('player-detail-modal')).toHaveCount(0)
+    await expect(playerDetail).toHaveCount(0)
 
     await clickHydrated(desktop.getByTestId('draft-queue-add-0'))
     /*

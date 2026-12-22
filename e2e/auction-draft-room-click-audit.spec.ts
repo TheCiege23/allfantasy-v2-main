@@ -902,7 +902,15 @@ test.describe('@auction-draft-room click audit', () => {
     const openAiHelper = desktop.getByTestId('draft-chat-open-ai-helper').first()
     await expect(openAiHelper).toBeVisible()
     await clickHydrated(openAiHelper)
-    await expect(openAiHelper).toBeVisible()
+    /*
+     * The button opens Chimmy in the right dock (DraftRoomPageClient `openChimmy`, surface
+     * `right_dock` at this width), and the dock shows one panel at a time, so the chat panel the
+     * button sits in is hidden. This used to assert the button stayed visible, which only held
+     * while the button did nothing: it called setMobileTab alone with no helper panel mounted.
+     */
+    await expect(page.getByTestId('draft-right-dock-panel-chimmy').first()).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('draft-right-dock-tab-chimmy').first()).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByTestId('draft-right-dock-panel-chat').first()).toBeHidden()
 
     // Commissioner auction controls are wired.
     await openCommissionerControls(page)

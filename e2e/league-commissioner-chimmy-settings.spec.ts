@@ -216,7 +216,9 @@ test.describe('@commissioner league commissioner Chimmy settings', () => {
       prefPatches.some((p) => Array.isArray(p.mutedClasses) && (p.mutedClasses as string[]).includes('trade')),
     ).toBe(true)
 
-    await page.getByRole('button', { name: 'Push notifications' }).click()
+    // These toggles render as role="switch" now (saved page snapshot of the nightly failure);
+    // asking for a button of that name waited out the whole test timeout.
+    await page.getByRole('switch', { name: 'Push notifications' }).click()
     await expect.poll(() =>
       prefPatches.some(
         (p) =>
@@ -226,7 +228,7 @@ test.describe('@commissioner league commissioner Chimmy settings', () => {
       ),
     ).toBe(true)
 
-    await page.getByRole('button', { name: 'Enable commissioner alerts' }).click()
+    await page.getByRole('switch', { name: 'Enable commissioner alerts' }).click()
     await expect.poll(() =>
       prefPatches.some(
         (p) =>
