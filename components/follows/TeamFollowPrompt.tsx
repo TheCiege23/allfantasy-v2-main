@@ -26,6 +26,22 @@ export function TeamFollowPrompt({ eligible, initialSport }: { eligible: boolean
   return <TeamFollowPromptDialog onClose={() => setOpen(false)} initialSport={initialSport} />
 }
 
+/*
+ * The phone contract, for a dialog that covers the whole first screen of /core.
+ *
+ * Measured by e2e/mobile/authed-phone.spec.ts on run 51047728863, the first time that lane ran to the
+ * end: the search field was 14px, and every control here was about 30px tall (12-13px text plus
+ * 6-8px of padding). A field under 16px makes iOS Safari zoom in on focus and never back out; a
+ * control under 44px is a missed tap, and behind this dialog a missed tap does nothing at all.
+ *
+ * Scoped the way GlobalModeToggle and ChimmyChatShell scope theirs: at phone widths and on any touch
+ * screen. A mouse on a wide window keeps the compact sizes: the inline 14px on the field stays, and
+ * the 16px is `!important` only because an inline value otherwise beats a class. Nothing inline sets
+ * a minimum size, so those need no `!`.
+ */
+const TAP_FLOOR = 'max-[720px]:min-h-[44px] max-[720px]:min-w-[44px] [@media(pointer:coarse)]:min-h-[44px] [@media(pointer:coarse)]:min-w-[44px]'
+const FIELD_FLOOR = 'max-[720px]:min-h-[44px] max-[720px]:!text-[16px] [@media(pointer:coarse)]:min-h-[44px] [@media(pointer:coarse)]:!text-[16px]'
+
 function TeamFollowPromptDialog({ onClose, initialSport }: { onClose: () => void; initialSport?: string }) {
   const { t, tInterpolate } = useOptionalLanguage()
   // Chosen on the server from the account's leagues: College Football for college fans, else NFL.
@@ -120,6 +136,7 @@ function TeamFollowPromptDialog({ onClose, initialSport }: { onClose: () => void
                 setQuery('')
               }}
               data-testid={`team-follow-sport-${s}`}
+              className={TAP_FLOOR}
               style={{
                 padding: '6px 10px',
                 borderRadius: 999,
@@ -141,6 +158,8 @@ function TeamFollowPromptDialog({ onClose, initialSport }: { onClose: () => void
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t('follows.prompt.search')}
           aria-label={t('follows.prompt.search')}
+          data-testid="team-follow-search"
+          className={FIELD_FLOOR}
           style={{
             padding: '8px 10px',
             borderRadius: 10,
@@ -168,6 +187,7 @@ function TeamFollowPromptDialog({ onClose, initialSport }: { onClose: () => void
                   aria-pressed={on}
                   onClick={() => void tf.toggle(tf.sport, team)}
                   data-testid={`team-follow-${tf.sport}-${team.abbr}`}
+                  className={TAP_FLOOR}
                   style={{
                     padding: '7px 10px',
                     borderRadius: 10,
@@ -200,6 +220,7 @@ function TeamFollowPromptDialog({ onClose, initialSport }: { onClose: () => void
               type="button"
               onClick={close}
               data-testid="team-follow-not-now"
+              className={TAP_FLOOR}
               style={{ padding: '8px 12px', borderRadius: 10, fontSize: 13, background: 'transparent', color: 'var(--text2, #b6c2cf)', border: '1px solid var(--line2, rgba(255,255,255,0.12))' }}
             >
               {t('follows.prompt.notNow')}
@@ -208,6 +229,7 @@ function TeamFollowPromptDialog({ onClose, initialSport }: { onClose: () => void
               type="button"
               onClick={close}
               data-testid="team-follow-done"
+              className={TAP_FLOOR}
               style={{ padding: '8px 14px', borderRadius: 10, fontSize: 13, fontWeight: 700, background: 'var(--accent, #22d3ee)', color: 'var(--accent-ink, #06202a)', border: 'none' }}
             >
               {t('follows.prompt.done')}
