@@ -1,4 +1,5 @@
 import { IMPORTED_POINTS_AGAINST_KEY, importedPointsAgainstSnapshot } from './importedPointsAgainst'
+import { clearPlayoffFieldForGuillotine } from './guillotineNoPlayoffs'
 import { randomUUID } from 'crypto'
 import { Prisma } from '@prisma/client'
 import { waitUntil } from '@vercel/functions'
@@ -503,7 +504,7 @@ export function mergeCanonicalBundleIntoLeagueSettingsJson(
   bundle: CanonicalImportBundle,
 ): Record<string, unknown> {
   const snap = bundle.settingsSnapshot
-  return {
+  return clearPlayoffFieldForGuillotine({
     ...base,
     snapshotVersion: SETTINGS_SNAPSHOT_VERSION,
     rosterSettings: snap.rosterSettings ?? (base as { rosterSettings?: unknown }).rosterSettings,
@@ -521,7 +522,7 @@ export function mergeCanonicalBundleIntoLeagueSettingsJson(
       draftType: bundle.draftType,
       inferredConcept: bundle.inferredConcept,
     },
-  }
+  })
 }
 
 /**
@@ -596,7 +597,8 @@ export function republishCanonicalSettingsForRefresh(
     republishedAt: new Date().toISOString(),
   }
 
-  return merged
+  // After the concept is settled above: a guillotine league keeps no playoff field, whatever the host reports.
+  return clearPlayoffFieldForGuillotine(merged)
 }
 
 function asSettingsRecord(value: unknown): Record<string, unknown> {
