@@ -29,26 +29,74 @@ on:
 permissions:
   contents: read
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      # The build must not reach a real database. instrumentation.ts throws in
-      # production when these are unset, and this guard is the codebase's own
-      # signal for "this is a build, not a serving process".
-      DISABLE_INSTRUMENTATION_DURING_BUILD: '1'
-      DATABASE_URL: 'postgresql://user:pass@localhost:5432/db?schema=public'
-      DIRECT_URL: 'postgresql://user:pass@localhost:5432/db?schema=public'
-      NEXTAUTH_SECRET: 'build-only-not-a-real-secret'
-      NEXTAUTH_URL: 'http://localhost:3000'
-      # Take the same branches inside the build scripts that Railway takes.
-      RAILWAY_ENVIRONMENT: 'production'
-      # NODE_ENV is deliberately NOT set here. At job level it makes npm ci skip
-      # devDependencies, and next.config.js requires @next/bundle-analyzer
-      # unconditionally, so the build dies before it starts. next build sets
-      # NODE_ENV=production itself.
+env:
+  # The build must not reach a real database. instrumentation.ts throws in
+  # production when these are unset, and this guard is the codebase's own
+  # signal for "this is a build, not a serving process".
+  DISABLE_INSTRUMENTATION_DURING_BUILD: '1'
+  DATABASE_URL: 'postgresql://user:pass@localhost:5432/db?schema=public'
+  DIRECT_URL: 'postgresql://user:pass@localhost:5432/db?schema=public'
+  NEXTAUTH_SECRET: 'build-only-not-a-real-secret'
+  NEXTAUTH_URL: 'http://localhost:3000'
+  # Take the same branches inside the build scripts that Railway takes.
+  RAILWAY_ENVIRONMENT: 'production'
+  # NODE_ENV is deliberately NOT set here. At job level it makes npm ci skip
+  # devDependencies, and next.config.js requires @next/bundle-analyzer
+  # unconditionally, so the build dies before it starts. next build sets
+  # NODE_ENV=production itself.
 
+jobs:
+  typescript:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f196eefc6b16cf5089ab4b1cfebb1d71cf8e3b41
+          fetch-depth: 150
+
+      - name: Verify the reviewed Core patch on pinned main
+        run: |
+          set -euo pipefail
+          head=555630fc0209a4eca4b5fd83bd0fc17b8eaebab8
+          base=58f8c67ede1d67f25da12eab746271342d248f72
+          git fetch --no-tags --depth=5 origin refs/pull/4963/head
+          test "$(git rev-parse FETCH_HEAD)" = "$head"
+          test "$(git merge-base HEAD "$head")" = "$base"
+          git diff --binary "$base" "$head" > "$RUNNER_TEMP/core.patch"
+          git apply --index "$RUNNER_TEMP/core.patch"
+          tree=$(git write-tree)
+          echo "Main $(git rev-parse HEAD) Core $head tree $tree"
+          test "$tree" = "d68b9dca31ee1ab9b760aab8ee134326400bf151"
+          git diff --cached --stat
+          test "$(git merge-tree --write-tree HEAD "$head")" = "$tree"
+          git diff --exit-code
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: 'npm'
+
+      - name: Install
+        # --include=dev is explicit: the build needs tailwindcss, autoprefixer
+        # and @next/bundle-analyzer, all devDependencies.
+        run: npm ci --include=dev --no-audit --no-fund
+
+      - name: Check full-project TypeScript error baseline
+        run: npm run ts:ratchet
+
+      - name: Check redraft strict TypeScript
+        run: npm run ts:redraft
+
+      - name: Verify source tree after TypeScript
+        run: |
+          git diff --exit-code --quiet
+          test "$(git write-tree)" = "d68b9dca31ee1ab9b760aab8ee134326400bf151"
+
+  build:
+    needs: typescript
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -88,13 +136,7 @@ jobs:
             if [ -d "node_modules/$pkg" ]; then echo "present: $pkg"; else echo "MISSING: $pkg"; fi
           done
 
-      - name: Check full-project TypeScript error baseline
-        run: npm run ts:ratchet
-
-      - name: Check redraft strict TypeScript
-        run: npm run ts:redraft
-
-      - name: Verify source tree after TypeScript
+      - name: Verify source tree before build
         run: |
           git diff --exit-code --quiet
           test "$(git write-tree)" = "d68b9dca31ee1ab9b760aab8ee134326400bf151"
