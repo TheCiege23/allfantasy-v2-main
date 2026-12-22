@@ -1,5 +1,6 @@
 import { ANNUAL_C2C_DRAFT } from './annualC2CDraft'
 import { syncDraftProgressPointer } from '@/lib/live-draft-engine/draftProgressPointer'
+import { visibleLots } from './draftInventory'
 import { enqueueFinalization } from './finalizationJob'
 import { nativeBoard } from './validateFinalBoard'
 import { isOfflineDraft } from '@/lib/live-draft-engine/offlineDraft'
@@ -762,6 +763,7 @@ export async function buildSessionSnapshot(
     rounds: session.rounds,
     teamCount: session.teamCount,
     playerCopies: session.playerCopies ?? 1,
+    dispersalAssets: visibleLots(session),
     thirdRoundReversal: session.thirdRoundReversal,
     reversalRound: (session as { reversalRound?: number | null }).reversalRound ?? null,
     onClockTradeTimerBehavior:

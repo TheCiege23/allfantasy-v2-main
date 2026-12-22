@@ -288,6 +288,115 @@ describe.skipIf(!url)('full PostgreSQL draft completion', () => {
     expect(await db.draftFinalization.findUniqueOrThrow({where:{sessionId:session.id}})).toMatchObject({state:'ready'})
   },360000)
 
+  it('advances a pending finalization via the authenticated scheduler and records its scan', async () => {
+    const { leagueId, session } = await createBoard('NFL', 'QB', 'snake')
+    const where = { sessionId: session.id }
+    await db.draftSession.update({ where: { id: session.id }, data: { status: 'completed', completedAt: new Date() } })
+    await db.draftFinalization.create({ data: { ...where, leagueId, nextAttempt: new Date(0) } })
+    const key = randomUUID()
+    vi.stubEnv('CRON_SECRET', key)
+    vi.stubEnv('DRAFT_TICK_CRON_ENABLED', 'false')
+    try {
+      const { GET } = await import('@/app/api/cron/draft-tick/route')
+      const tick = (token: string) => GET(new Request('http://localhost/api/cron/draft-tick', {
+        headers: { authorization: 'Bearer ' + token },
+      }) as never)
+      expect((await tick('invalid')).status).toBe(401)
+      expect(await db.draftFinalization.findUniqueOrThrow({ where })).toMatchObject({ state: 'pending', attempt: 0 })
+      const startedAt = new Date()
+      const response = await tick(key)
+      expect(response.status).toBe(200)
+      const { recovery } = await response.json()
+      expect(recovery.scanned).toBeGreaterThan(0)
+      expect(recovery.errors).toBe(0)
+      const run = await db.syncJobRun.findFirstOrThrow({ where: { jobName: 'cron-draft-tick', startedAt: { gte: startedAt } }, orderBy: { startedAt: 'desc' } })
+      expect(run.metadata).toMatchObject({ recovery })
+      const ready = await db.draftFinalization.findUniqueOrThrow({ where })
+      expect(ready).toMatchObject({ state: 'ready', attempt: 1, readyAt: expect.any(Date) })
+      expect((await tick(key)).status).toBe(200)
+      expect(await db.draftFinalization.findUniqueOrThrow({ where })).toMatchObject({ attempt: 1, readyAt: ready.readyAt })
+      expect(await db.redraftRosterPlayer.count({ where: { roster: { leagueId }, droppedAt: null } })).toBe(2)
+    } finally { vi.unstubAllEnvs() }
+  }, 360000)
+
+  it('recovers a controlled pending board once across competing scans and a later tick', async () => {
+    const { leagueId, session } = await createBoard('NFL', 'QB', 'snake')
+    const where = { sessionId: session.id }
+    const { recoverDrafts } = await import('@/lib/live-draft-engine/finalizationJob')
+    await db.$transaction(async tx => {
+      await tx.draftSession.update({ where: { id: session.id }, data: { status: 'completed', completedAt: new Date() } })
+      await tx.draftFinalization.create({ data: { ...where, leagueId, nextAttempt: new Date(0) } })
+    })
+    expect(await db.draftFinalization.findUniqueOrThrow({ where })).toMatchObject({ state: 'pending', step: 'board', attempt: 0, readyAt: null })
+    expect(await db.redraftRosterPlayer.count({ where: { roster: { leagueId } } })).toBe(0)
+    const scans = await Promise.all([recoverDrafts(), recoverDrafts()])
+    expect(scans.some(s => s.scanned > 0)).toBe(true)
+    const ready = await db.draftFinalization.findUniqueOrThrow({ where })
+    expect(ready).toMatchObject({ state: 'ready', step: 'done', attempt: 1, readyAt: expect.any(Date), issue: null })
+    await recoverDrafts()
+    expect(await db.draftFinalization.findUniqueOrThrow({ where })).toMatchObject({ attempt: 1, readyAt: ready.readyAt })
+    expect(await db.redraftRosterPlayer.count({ where: { roster: { leagueId }, droppedAt: null } })).toBe(2)
+    expect(announcements(leagueId)).toHaveLength(0)
+  }, 360000)
+
+  it('configures copies and owned lots before the draft and settles only submitted assets', async () => {
+    const { leagueId, session, seats } = await createBoard('NFL', 'QB', 'snake')
+    const { commissionerInventory } = await import('@/lib/live-draft-engine/commissionerInventory')
+    const { visibleLots } = await import('@/lib/live-draft-engine/draftInventory')
+    const { submitPick } = await import('@/lib/live-draft-engine/PickSubmissionService')
+    const league = await db.league.update({ where: { id: leagueId }, data: { platform: 'manual', leagueType: 'dynasty', isDynasty: true } })
+    await db.draftPick.deleteMany({ where: { sessionId: session.id } })
+    await db.draftSession.update({ where: { id: session.id }, data: { status: 'pre_draft' } })
+    const season = await db.redraftSeason.create({ data: { leagueId, season: 2026, sport: 'NFL', status: 'setup', totalWeeks: 17, playoffStartWeek: 15 } })
+    for (const seat of seats) {
+      const r = await db.roster.findUniqueOrThrow({ where: { id: seat.rosterId } })
+      const team = await db.redraftRoster.create({ data: { leagueId, seasonId: season.id, ownerId: r.platformUserId!, ownerName: seat.displayName, faabBalance: 37 } })
+      await db.roster.update({ where: { id: r.id }, data: { redraftRosterId: team.id } })
+    }
+    const [a,b] = seats.map(s => s.rosterId)
+    const view = await commissionerInventory(leagueId, league.userId)
+    const budget = view.options.find(o => o.max === 37 && o.label.startsWith('Team 1'))!
+    const pick = view.options.find(o => !o.max && o.label.startsWith('Team 0') && o.label.includes('2027'))!
+    expect(budget).toBeDefined()
+    expect(pick).toBeDefined()
+    const request = { sessionId: session.id, version: view.version, copies: 2, selections: [{ key: budget.key, amount: 7 }, { key: pick.key }] }
+    const save = (data = request) => commissionerInventory(leagueId, league.userId, data)
+    await expect(save({ ...request, copies: 3 })).rejects.toThrow(/copies|copy/)
+    await expect(save({ ...request, selections: [{ key: budget.key, amount: 38 }] })).rejects.toThrow(/FAAB/)
+    await expect(save({ ...request, selections: [{ key: pick.key }, { key: pick.key }] })).rejects.toThrow(/Duplicate/)
+    await expect(save({ ...request, selections: [{ key: 'unowned' }] })).rejects.toThrow(/unavailable/)
+    const saved = await save()
+    expect(saved.copies).toBe(2)
+    expect(saved.options.filter(o => o.selected)).toHaveLength(2)
+    await expect(save()).rejects.toThrow(/changed/)
+    const clear = await save({ ...request, version: saved.version, selections: [] })
+    expect((await db.draftSession.findUniqueOrThrow({ where: { id: session.id } })).draftModeLabel).toBeNull()
+    await save({ ...request, version: clear.version })
+    expect(await db.leagueAuditLog.count({ where: { leagueId, actionType: 'draft_inventory_updated' } })).toBe(3)
+    const board = await db.draftSession.update({ where: { id: session.id }, data: { status: 'in_progress' }, include: { picks: true } })
+    await expect(save()).rejects.toThrow(/before/)
+    const lots = visibleLots(board)
+    expect(lots).toHaveLength(2)
+    const { buildSessionSnapshot } = await import('@/lib/live-draft-engine/DraftSessionService')
+    const snapshot = await buildSessionSnapshot(leagueId, new Date(), undefined, { skipRepair: true })
+    expect(snapshot?.playerCopies).toBe(2)
+    expect(snapshot?.dispersalAssets).toEqual(lots)
+    const invalid = { leagueId, rosterId: a, playerName: 'Forged', position: 'QB', expectedOverall: 1, source: 'user' as const }
+    expect(await submitPick({ ...invalid, playerId: lots[0].id })).toMatchObject({ success: false })
+    expect(await submitPick({ ...invalid, playerId: lots.find(l => l.sourceRosterId === a)!.id,
+      assetType: 'dispersal_asset' })).toMatchObject({ success: false })
+    for (const [index, rosterId] of [a,b].entries()) {
+      const lot = lots.find(l => l.sourceRosterId !== rosterId)!
+      expect(await submitPick({ leagueId, rosterId, playerId: lot.id, playerName: 'Forged', position: 'ASSET',
+        assetType: 'dispersal_asset', expectedOverall: index + 1, source: 'user' })).toMatchObject({ success: true })
+    }
+    expect(await db.draftFinalization.findUniqueOrThrow({ where: { sessionId: session.id } })).toMatchObject({ state: 'ready' })
+    expect(await db.draftPick.count({ where: { sessionId: session.id, playerName: 'Forged' } })).toBe(0)
+    expect((await db.roster.findUniqueOrThrow({ where: { id: a } })).faabRemaining).toBe(44)
+    expect((await db.roster.findUniqueOrThrow({ where: { id: b } })).faabRemaining).toBe(30)
+    expect(await db.futureDraftPick.count({ where: { leagueId, currentOwnerId: b, originalRosterId: a } })).toBe(1)
+  }, 360000)
+
   it('reclaims a crashed worker after its roster commit without overwriting subsequent FAAB',async()=>{
     const {leagueId,session,seats}=await createBoard('NFL','QB','snake')
     await db.draftSession.update({where:{id:session.id},data:{status:'completed',completedAt:new Date()}})

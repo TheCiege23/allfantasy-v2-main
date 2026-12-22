@@ -141,6 +141,7 @@ import { buildDraftLookahead } from '@/lib/draft-room/draftIntelLookahead'
 import type { ManagerHistorySummary } from '@/lib/draft-room/managerDraftHistory'
 import { buildPlayerDraftOutlook, pickYoureUpSuggestion } from '@/lib/draft-room/playerDraftOutlook'
 import { YoureUpAlert } from '@/components/app/draft-room/YoureUpAlert'
+import { DispersalChoices } from './DraftInventorySettings'
 import { DraftPreparation } from './DraftPreparation'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import {
@@ -5429,6 +5430,11 @@ export function DraftRoomPageClient({
               </button>
             </div>
           ) : null}
+          {!isMirroredFromSleeper && session?.status === 'in_progress' && !!session.dispersalAssets?.length && (
+            <DispersalChoices leagueId={leagueId} session={session} canDraft={canDraft}
+              offline={draftUISettings?.executionMode === 'offline' && isCommissioner}
+              refresh={fetchSession} />
+          )}
           {!isMirroredFromSleeper && session?.status === 'completed' && (
             <DraftPreparation key={session.id} leagueId={leagueId} sessionId={session.id} commissioner={isCommissioner} />
           )}
@@ -5902,6 +5908,7 @@ export function DraftRoomPageClient({
         {/* No overflow here: the modal's own body is the one scroll container. */}
         <div className="w-full max-w-2xl">
           <CommissionerControlCenterModal
+            onInventorySaved={() => { void fetchSession() }}
             leagueId={leagueId}
             draftStatus={session?.status ?? 'pre_draft'}
             draftType={session?.draftType}

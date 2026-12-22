@@ -1,9 +1,21 @@
-# Phase 1 release verification
+# Phase 1 draft inventory and recovery
 
-The existing draft-tick cron scans the finalization journal. Apply the additive migration through the guarded league release before starting the new application. Verify the deployed commit and look for recurring `[draft-recovery]` entries with numeric `scanned` and `errors` values in the web service. A zero scan confirms an idle cycle only. A scheduler HTTP success by itself cannot verify the scan.
+## Commissioner controls
 
-DraftSession.playerCopies defaults to one. Higher values require server-side configuration before drafting. A roster cannot take the same player twice. Ordinary keeper locks remain reserved. No commissioner setting is added in this release.
+Before starting a draft, open **Commissioner controls → Live → Player copies and dispersal assets**. Choose the number of copies per player, then select **Save inventory**. The limit defaults to one and cannot exceed the team count. Each roster may draft a player only once. Keeper locks stay reserved.
 
-Native dispersal boards use server-provisioned dispersalPoolConfig.assets. A selection references its lot ID. The journal settles native future picks and FAAB transfers in the readiness transaction. Future picks must belong to a supported native dynasty league. An ineligible transfer rolls the transaction back. The independent dispersal engine retains its own settlement policy.
+For eligible native snake and linear drafts, select future picks or enter whole FAAB amounts up to each source team's balance. Saving the first asset enables dispersal. Clear all selected assets and save to restore the previous board mode. Unavailable selections require confirmation before removal. Reloading discards unsaved changes.
 
-The local PostgreSQL suites must run against disposable databases with the full Prisma schema, including foreign keys. The live release still needs production scan evidence. Physical-device and push verification remain blocked. Phase 1 stays open.
+The server requires league commissioner access and checks the session, version, asset ownership and balances on save. The board must be unstarted with no recorded picks. Salary cap, managed tournament, external mirror, mock and incompatible specialty boards cannot use these settings. Eligible auctions support copy limits only. Each successful save creates a league audit entry.
+
+During the draft, open **Available dispersal assets**. A team cannot claim its own asset. The draft records an opaque lot ID and the server supplies the name and amount. The finalization transaction settles future picks and FAAB transfers together. A stale or ineligible transfer prevents readiness and rolls back all transfers. The independent dispersal engine retains its existing settlement rules.
+
+## Verification
+
+The original journal migration shipped in [PR 4991](https://github.com/TheCiege23/allfantasy-v2-main/pull/4991). The [worker release](https://github.com/TheCiege23/allfantasy-v2-main/actions/runs/50976881151) recorded three successful idle scans from 05:23 through 05:25 UTC on 2026-12-22. The scheduler calls the separate Railway worker. Check its `[draft-recovery]` counts against `sync_job_runs` metadata for `cron-draft-tick`.
+
+The controlled pending-job tests in `__tests__/draft/phase-one-full.test.ts` use a disposable loopback PostgreSQL database with the full schema. They exercise the authenticated tick, check the journal and telemetry, race two scans and repeat recovery to detect duplicate assignments. No live league is required. The new controls reuse the existing schema.
+
+In the isolated single-job run on 2026-12-22, the first authenticated tick recovered the pending board. The second tick processed its grading step. Both scans recorded one row and zero errors. The final journal had one completion attempt, one grading attempt, a grading timestamp and no scheduled retry. No production data was created for this test.
+
+Physical-device browser and push notification tests remain blocked. Phase 1 stays open.

@@ -82,8 +82,8 @@ export const POST = withTimedRoute('draft_pick', async (
   if (!allowed) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
   const body = await req.json().catch(() => ({}))
-  const playerName = body.playerName ?? body.player_name
-  const position = body.position ?? ''
+  let playerName = body.playerName ?? body.player_name
+  let position = body.position ?? ''
   const rosterId = body.rosterId ?? body.roster_id ?? null
   if (!String(playerName ?? '').trim() || !position) {
     console.info('[draft-pick-debug] pick route rejected: missing payload', {
@@ -108,6 +108,15 @@ export const POST = withTimedRoute('draft_pick', async (
     return NextResponse.json({ error: 'Draft is complete or not started' }, { status: 400 })
   }
   const expectedRosterId = preSubmitSnapshot.currentPick.rosterId
+  const asset = preSubmitSnapshot.dispersalAssets?.find(a => a.id === (body.playerId ?? body.player_id))
+  const nonplayer = isNonplayer({ assetType: body.assetType ?? body.asset_type })
+  if (nonplayer !== Boolean(asset)) {
+    return NextResponse.json({ error: 'Select an available asset from this draft.' }, { status: 409 })
+  }
+  if (asset) {
+    playerName = asset.name
+    position = 'ASSET'
+  }
 
   const rawSource = String(body.source ?? 'user').toLowerCase()
   // `keeper` is never taken from a request: the engine sets it itself when it places keepers, and it skips
@@ -313,7 +322,7 @@ export const POST = withTimedRoute('draft_pick', async (
   }
   const offlineCommissionerPick = source === 'commissioner' && await isOfflineDraft(leagueId)
   if (!offlineCommissionerPick) await notifyOnTheClockAfterPick(leagueId)
-  void notifyDraftIntelPickConfirmation(leagueId, effectiveRosterId, String(playerName).trim()).catch(() => {})
+  if (!nonplayer) void notifyDraftIntelPickConfirmation(leagueId, effectiveRosterId, String(playerName).trim()).catch(() => {})
 
   try {
     if (result.snapshot?.rosterId && !isNonplayer({ assetType: body.assetType ?? body.asset_type })) {
@@ -334,7 +343,7 @@ export const POST = withTimedRoute('draft_pick', async (
   const updated = await buildSessionSnapshot(leagueId, new Date(), undefined, { skipRepair: true })
   const currentUserRosterId = await getCurrentUserRosterIdForLeague(leagueId, userId)
   // Evidence-only certified sports context for the committed pick (never affects the authoritative result above).
-  const sportsDataDecision = await draftPickSportsEvidence(leagueId, body.playerId ?? body.player_id, String(playerName).trim())
+  const sportsDataDecision = nonplayer ? undefined : await draftPickSportsEvidence(leagueId, body.playerId ?? body.player_id, String(playerName).trim())
   if (!offlineCommissionerPick) void (async () => {
     const states = await publishDraftIntelForUpcomingManagers({
       leagueId,

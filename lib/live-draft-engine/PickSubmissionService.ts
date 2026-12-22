@@ -1,4 +1,4 @@
-import { inventoryLot, isNonplayer, hasPlayerCopy } from './draftInventory'
+import { lotName, inventoryLot, isNonplayer, hasPlayerCopy } from './draftInventory'
 import { enqueueFinalization } from './finalizationJob'
 import { seasonDraftSessionError } from '@/lib/tournament/seasonDraftBoard'
 import { pickClockSecondsForOverall } from '@/lib/draft-order/pickTimer'
@@ -209,9 +209,15 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
   const effectiveRosterId = input.rosterId ?? resolvedOwner?.rosterId ?? current.rosterId
   const onClockRosterId = resolvedOwner?.rosterId ?? current.rosterId
   const nonplayer = isNonplayer(input)
-  if (nonplayer && !inventoryLot(session, { ...input, rosterId: effectiveRosterId })) {
+  const configuredLots = (session.dispersalPoolConfig as { assets?: Array<{ id: string }> } | null)?.assets
+  if (!nonplayer && Array.isArray(configuredLots) && configuredLots.some(a => a?.id === input.playerId)) {
+    return { success: false, error: 'Dispersal assets cannot be drafted as players.' }
+  }
+  const lot = nonplayer && inventoryLot(session, { ...input, rosterId: effectiveRosterId })
+  if (nonplayer && !lot) {
     return { success: false, error: 'Select an available asset from this dispersal inventory.' }
   }
+  if (lot) input = { ...input, position: 'ASSET', playerName: lotName(lot), team: null }
   const playerCopies = seasonContext || (input.assetType && input.assetType !== 'player') ? 1 : session.playerCopies ?? 1
   const validation = validatePickSubmission({
     playerCopies,
@@ -281,9 +287,10 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
    * draft redistributes rostered players; the tournament season flow has its own frozen validation; a
    * SKIP and a non-player asset name no player.
    */
-  const isDispersalDraft =
+  const managedLots = Object.prototype.hasOwnProperty.call(session.dispersalPoolConfig ?? {}, 'inventoryOrigin')
+  const isDispersalDraft = !managedLots && (
     String((session as { draftModeLabel?: string | null }).draftModeLabel ?? '').toLowerCase() === 'dispersal' ||
-    (session as { dispersalPoolConfig?: unknown }).dispersalPoolConfig != null
+    (session as { dispersalPoolConfig?: unknown }).dispersalPoolConfig != null)
   const annualCombined = session.draftModeLabel === ANNUAL_C2C_DRAFT
   const skip = (input.position || '').toUpperCase() === 'SKIP'
   const authorizedSkip = skip && (input.source === 'commissioner' || (input.source === 'auto' && !input.madeByUserId))
