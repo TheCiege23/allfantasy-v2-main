@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/adminAuth'
 import { prisma } from '@/lib/prisma'
 import { getLeagueRole, isCommissionerRole } from '@/lib/league/permissions'
+import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { clearDemoSourceConfig, getDemoSourceConfig, setDemoSourceConfig } from '@/lib/demo-league/config'
 import { resetDemoCache } from '@/lib/demo-league/service'
 import { clearFrozenDemo, freezeDemoAtWeek, getFrozenDemo, listFreezableWeeks } from '@/lib/demo-league/frozenStore'
@@ -130,8 +131,9 @@ export async function POST(req: Request) {
 
   const cfg = await getDemoSourceConfig()
   if (!cfg) return NextResponse.json({ error: 'Set a demo source league first.' }, { status: 409 })
-  // The source was set by someone who commissioned it then; check again now, for whoever is freezing.
-  if (!isCommissionerRole(await getLeagueRole(cfg.leagueId, userId))) {
+  // The source was set by someone who commissioned it then; ask the one rule again now, for whoever is
+  // freezing. 'view' = any commissioner of the league: the freeze changes what the demo shows, nothing in the league.
+  if (!(await canCommissionerAct(cfg.leagueId, userId, 'view'))) {
     return NextResponse.json({ error: 'You can only freeze a league you commission.' }, { status: 403 })
   }
 
