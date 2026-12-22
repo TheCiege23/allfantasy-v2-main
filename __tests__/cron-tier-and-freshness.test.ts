@@ -13,6 +13,7 @@ import {
 import {
   allowanceFor,
   classifyFreshness,
+  degradedDetail,
   HEALTHY_STATES,
   heartbeatState,
   maxGapMs,
@@ -458,5 +459,22 @@ describe('honest job statuses (work order 2026-12-12 §2d)', () => {
       expect(heartbeatState('OK', s, s)).toBe('OK')
       expect(normalizeRunStatus(s)).toBe('success')
     }
+  })
+})
+
+describe('a DEGRADED alert says why (#4988)', () => {
+  it('tells a repeated partial from a failing run', () => {
+    expect(degradedDetail('partial')).toMatch(/PARTIAL twice in a row/)
+    expect(degradedDetail('failed')).toMatch(/FAILING.*"failed"/)
+    expect(degradedDetail('timed_out')).toMatch(/FAILING.*"timed_out"/)
+  })
+
+  it('puts the reason in `detail`, the only reason field the alert workflow prints', () => {
+    const workflow = readFileSync(join(process.cwd(), '.github/workflows/cron-freshness.yml'), 'utf8')
+    expect(workflow).toContain('detail: r.detail ?? null')
+    expect(workflow).not.toContain('r.caveat')
+
+    const checker = readFileSync(join(process.cwd(), 'scripts/cron-freshness-check.mjs'), 'utf8')
+    expect(checker).toMatch(/^\s*\.\.\.\(state === 'DEGRADED' \? \{ detail: degradedDetail\(latestStatus\) \} : \{\}\),$/m)
   })
 })
