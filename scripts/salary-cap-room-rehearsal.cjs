@@ -129,11 +129,11 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
     })
     const page = await ctx.newPage()
     await page.addLocatorHandler(page.getByTestId('draft-intro-skip'), async button => {
-      await button.click()
-      console.log('FLOW',sport,'intro skipped',season)
+      await button.click({timeout:2000}).catch(()=>{})
+      if (!(await button.isVisible().catch(()=>false))) console.log('FLOW',sport,'intro skipped',season)
     })
     await page.addLocatorHandler(page.getByTestId('draft-youre-up-dismiss').first(), async button => {
-      await button.click()
+      await button.click({timeout:2000}).catch(()=>{})
     })
     // Record only structural differences in the synthetic page on a hydration error.
     await page.addInitScript(() => {
@@ -176,6 +176,10 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
       assert.ok(page.url().includes(kind === 'room' ? room.id : leagueId), 'unexpected redirect ' + kind)
       if (kind === 'room' && E.CAP_QA_ACTIONS === '1') {
         const click = async id => {
+          if (['draft-topbar-timer-mute-toggle','draft-topbar-open-settings'].includes(id)) {
+            const toggle=page.getByTestId('draft-topbar-menu-toggle').filter({visible:true}).first()
+            if (await toggle.getAttribute('aria-expanded')==='false') await toggle.click({timeout:3500})
+          }
           try { await page.getByTestId(id).filter({visible:true}).first().click({timeout:6500}) }
           catch (error) {
             const hit = await page.getByTestId(id).filter({visible:true}).first().evaluate(el=>{
@@ -212,6 +216,10 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
             assert.equal(current.auctionState.currentBidYears,3)
           console.log('FLOW',sport,'browser bid PASS')
         }
+        // A late intro or on-clock notification can dismiss an open menu.
+        // Let the intro request settle before interacting with the menu.
+        const intro = page.getByTestId('draft-intro-skip')
+        await intro.waitFor({state:'visible',timeout:2200}).catch(()=>{})
         await click('draft-topbar-menu-toggle')
         const mute=page.getByTestId('draft-topbar-timer-mute-toggle').filter({visible:true}).first()
         const initial=await mute.getAttribute('aria-pressed',{timeout:4500})
