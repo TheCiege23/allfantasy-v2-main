@@ -41,7 +41,7 @@ module.exports = async function actions({ leagueId, owners, ids, sport, position
     const fast = route !== 'season-week-roll'
     const args = [fast ? 'scripts/cron-fast-tier-loop.mjs' : 'scripts/cron-dispatch.mjs', '--path', path]
     if (fast) {
-      if (route==='draft-tick' && (sport==='NFL'||sport==='NHL')) args.push('--window-minutes','1.1')
+      if (E.CAP_QA_ROOMS!=='1' && route==='draft-tick' && (sport==='NFL'||sport==='NHL')) args.push('--window-minutes','1.1')
       else args.push('--once')
     }
     const { stdout } = await require('node:util').promisify(require('node:child_process').execFile)(

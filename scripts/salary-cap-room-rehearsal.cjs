@@ -270,6 +270,11 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
           await page.setViewportSize({width:390,height:844})
           for (const tab of ['players','queue','chat','board']) await click('draft-mobile-tab-'+tab)
           console.log('FLOW',sport,'mobile',season,'PASS')
+          if (E.CAP_QA_ROOMS==='1') {
+            await request('/api/leagues/'+leagueId+'/draft/controls',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'pause'})})
+            await state('paused')
+            await require('./salary-cap-room-controls.cjs')({page,sport,season,click,dismissNotices,room})
+          }
         } finally {
           if ((await db.draftSession.findUniqueOrThrow({where:{id:room.id}})).status === 'paused')
             await request('/api/leagues/'+leagueId+'/draft/controls',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'resume'})})
@@ -330,7 +335,7 @@ async function run() {
   const browser = E.CAP_QA_BROWSER === '1' ? await openBrowser() : null
   try {
     const tenantId = 'allfantasy'
-    const groups = { a: ['SOCCER', 'NBA', 'NFL'], b: ['MLB', 'NHL', 'NCAAF', 'NCAAB'] }
+    const groups = { smoke: ['NFL'], a: ['SOCCER', 'NBA', 'NFL'], b: ['MLB', 'NHL', 'NCAAF', 'NCAAB'] }
     const sports = E.CAP_QA_GROUP ? groups[E.CAP_QA_GROUP] : [...groups.a, ...groups.b]
     assert.ok(Array.isArray(sports) && sports.length > 0)
     await db.appUser.createMany({
