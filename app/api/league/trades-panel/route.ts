@@ -127,6 +127,7 @@ async function gradeProviderOffers(
       give: gradeInputsFromPending(t.assetsGiven, t.provider ?? 'sleeper'),
       get: gradeInputsFromPending(t.assetsReceived, t.provider ?? 'sleeper'),
       viewerSide: true,
+      partner: t.counterpartyRosterExternalId ?? null,
     }))
   }))
   return out
@@ -524,7 +525,7 @@ async function buildNativeActiveTrades(
       const openGive = gradeInputsFromNativeItems(t.items.filter((i) => i.fromRosterId === viewRosterId), nameForId)
       const openGet = gradeInputsFromNativeItems(t.items.filter((i) => i.toRosterId === viewRosterId), nameForId)
       const openGrade: TradeGradeView = participantIds.length === 2
-        ? await gradeDeal(await grader(), { give: openGive, get: openGet, viewerSide: partyView })
+        ? await gradeDeal(await grader(), { give: openGive, get: openGet, viewerSide: partyView, partner: participantIds.find((id) => id !== viewRosterId) ?? null })
         : { graded: false, reason: 'Only two-team trades are graded — one value gap cannot give three teams a letter each.', basis: null }
       const graded = openGradeFields(openGrade, partyView ? 'viewer' : 'proposer')
       // The receipt for exactly this letter (Trade OS). Null until the receipts migration is applied.

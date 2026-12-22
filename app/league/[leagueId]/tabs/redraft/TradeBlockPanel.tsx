@@ -17,13 +17,15 @@ import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { tOr } from '@/lib/i18n/tInterpolate'
 import { localizeTradeReason, serverErrorText } from '@/lib/i18n/trade-center-server-text'
 
-/** The one grade's five labels (`tradeGradeLabel`), arriving from the server in English. */
+/** The one grade's labels (`tradeGradeLabel`, and the two both-teams labels), arriving from the server in English. */
 const GRADE_LABEL_KEY: Record<string, string> = {
   'Major win (you)': 'tradeCenter.block.gradeLabel.majorWin',
   'Slightly favors you': 'tradeCenter.block.gradeLabel.slightlyYou',
   Even: 'tradeCenter.block.gradeLabel.even',
   'Slightly favors opponent': 'tradeCenter.block.gradeLabel.slightlyOpponent',
   'Major overpay': 'tradeCenter.block.gradeLabel.majorOverpay',
+  'Good for both teams': 'tradeCenter.block.gradeLabel.goodForBoth',
+  'Bad for both teams': 'tradeCenter.block.gradeLabel.badForBoth',
 }
 
 /**

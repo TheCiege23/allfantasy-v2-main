@@ -171,24 +171,32 @@ export type NbaRecruitingProspect = {
 const round1 = (n: number) => Math.round(n * 10) / 10
 
 /** A player's dynasty value: seasons over replacement, this one first, each later one aged and discounted. */
-export function playerDynastyValue(args: {
+export function playerDynastyValue(args: PlayerDynastyArgs): number {
+  return playerDynastySplit(args).value
+}
+
+type PlayerDynastyArgs = {
   sport: DynastyGradedSport
   player: Pick<BoardPlayer, 'position' | 'perGame' | 'tradeMarket'>
   age?: number
   collegeSeasons?: number
   replacementPerGame: number
   gamesRemaining: number
-}): number {
+}
+
+/** The same value, with the share of it this season's remaining games carry (null when he is worth nothing). */
+export function playerDynastySplit(args: PlayerDynastyArgs): { value: number; nowShare: number | null } {
   const { sport, player, age, replacementPerGame } = args
   const now = age == null ? 1 : projectedAgeMultiplier(sport, player.position, age)
-  let total = Math.max(0, player.perGame - replacementPerGame) * Math.max(0, args.gamesRemaining)
+  const thisSeason = Math.max(0, player.perGame - replacementPerGame) * Math.max(0, args.gamesRemaining)
+  let total = thisSeason
   for (let y = 1; y < (args.collegeSeasons ?? DYNASTY_SEASONS); y++) {
     // Past the end of the curve no later season is expected: only this one counts.
     const perGame = age == null ? player.perGame
       : now > 0 ? (player.perGame * projectedAgeMultiplier(sport, player.position, age + y)) / now : 0
     total += Math.max(0, perGame - replacementPerGame) * FULL_SEASON_GAMES[sport] * FUTURE_DISCOUNT ** y
   }
-  return total * (1 + (player.tradeMarket?.percent ?? 0) / 100)
+  return { value: total * (1 + (player.tradeMarket?.percent ?? 0) / 100), nowShare: total > 0 ? thisSeason / total : null }
 }
 
 /**
@@ -499,7 +507,8 @@ function sportDynastyBasis(ctx: DynastyGradeContext, availableCampusPool: boolea
   )
 }
 
-type Priced = { name: string; value: number; kind: 'player' | 'pick' | 'faab'; prospectBasis?: 'draft' | 'adp' | 'nba_rank' | 'nba_measured' | 'floor'; asOf?: string }
+/** `nowShare` is set on a projected player; a pick or a prospect plays in later seasons, and FAAB is spent in this one. */
+type Priced = { name: string; value: number; nowShare?: number | null; kind: 'player' | 'pick' | 'faab'; prospectBasis?: 'draft' | 'adp' | 'nba_rank' | 'nba_measured' | 'floor'; asOf?: string }
 
 /**
  * The dynasty grade for one deal. `give` is what the graded side sends. Withheld, with the reason,
@@ -704,7 +713,7 @@ export function priceSportDynastySides(args: DynastyDeal) {
       }
       priced.push({
         name: player.name,
-        value: playerDynastyValue({ sport: ctx.sport, player, age, collegeSeasons, replacementPerGame: replacement.perGame, gamesRemaining: ctx.window.gamesRemaining }),
+        ...playerDynastySplit({ sport: ctx.sport, player, age, collegeSeasons, replacementPerGame: replacement.perGame, gamesRemaining: ctx.window.gamesRemaining }),
         kind: 'player',
       })
     }
@@ -748,6 +757,8 @@ export function priceSportDynastySides(args: DynastyDeal) {
     source,
     valueSource: p.kind === 'faab' ? 'faab_formula' : p.kind === 'pick' || p.prospectBasis ? 'pick_curve' : 'sport_projection',
     valueAsOf: p.asOf ?? null,
+    // A player worth nothing has no split to read; 0 keeps the rest of the deal's readable.
+    nowShare: p.kind === 'faab' ? 1 : p.kind === 'pick' || p.prospectBasis ? 0 : p.nowShare ?? 0,
   })
   return { graded: true as const, giveTotal, getTotal, basis: dealBasis, lines: [...give.priced.map(line('give')), ...get.priced.map(line('get'))] }
 }

@@ -19,7 +19,10 @@ import { marketBookFor, type ChartProfile, type DatedMarket, type MarketBook } f
 import { fantasyCalcSettingsForChart } from '@/lib/fantasycalc-profile-capture'
 import { snapshotFromLoaded } from '@/lib/trade-value-console/quick-badges'
 import type { TradeAssetInput, TradeConsolePlayerLine } from '@/lib/trade-value-console/types'
-import { gradeTrade, signedGapPct, withYourTeamLetter, type TradeGradeLine, type TradeGradeMove, type TradeGradeView } from './tradeGrade'
+import { gradeTrade, signedGapPct, type TradeGradeLine, type TradeGradeMove, type TradeGradeView } from './tradeGrade'
+import { partnerHolding, teamFit, withTeamLetters, type DealTeams } from './teamGrade'
+import { createDealTeams } from './loadDealTeams'
+import { nflNowShares } from './nflNowShare'
 import {
   rosterSpotBasisSentence,
   rosterSpotCredit,
@@ -216,6 +219,8 @@ export async function gradePricedSides(args: {
   getPriced: PricedAsset[]
   /** Estimate separate roster utility for the viewer, who is the `give` side. */
   need: NeedScope | null
+  /** Both teams' rosters and standings (`./loadDealTeams.ts`), so each gets its own letter. Absent: need alone, the viewer's. */
+  teams?: (DealTeams & { nflSeasonLeft?: number | null }) | null
   /** Why this deal cannot be graded at all, when the caller already knows (e.g. no league). */
   withheld?: string | null
   /** Explicit global analyzer mode: price on the market chart without requiring league settings. */
@@ -238,7 +243,14 @@ export async function gradePricedSides(args: {
 }): Promise<{ leagueGrade: LeagueGrade; grade: TradeGradeView; needFactors: NeedFactors | null }> {
   const { chart } = args
 
+  const teams = args.teams ?? null
+  const partner = teams ? teams.partner ?? partnerHolding(teams, (team) => {
+    const ids = new Set(team.ids.map((id) => id.replace(/^sleeper:/, '')))
+    return args.getLines.filter((l) => !isNonPlayerLine(l) && ids.has(sleeperIdOfLine(l) ?? '')).length
+  }) : null
+
   let needFactors: NeedFactors | null = null
+  let partnerNeed: NeedFactors | null = null
   if (chart.marketCtx && args.need) {
     const toNeed = (lines: TradeConsolePlayerLine[], priced: PricedAsset[]) =>
       lines.map((l, i) => ({
@@ -258,10 +270,13 @@ export async function gradePricedSides(args: {
       give: toNeed(args.giveLines, args.givePriced),
       get: toNeed(args.getLines, args.getPriced),
     }
-    needFactors =
+    ;[needFactors, partnerNeed] = await Promise.all([
       args.need.playerData !== undefined
-        ? await loadRosterNeedFactors({ ...needArgs, playerData: args.need.playerData })
-        : await loadViewerNeedFactors({ ...needArgs, userId: args.need.userId })
+        ? loadRosterNeedFactors({ ...needArgs, playerData: args.need.playerData })
+        : loadViewerNeedFactors({ ...needArgs, userId: args.need.userId, ...(teams?.you?.window ? { posture: false } : {}) }),
+      // The same question from the other side: what they send is what the viewer receives.
+      partner ? loadRosterNeedFactors({ ...needArgs, playerData: partner.playerData, give: needArgs.get, get: needArgs.give, subject: 'they' }) : null,
+    ])
     args.mark?.('need_factors')
   }
 
@@ -279,21 +294,23 @@ export async function gradePricedSides(args: {
     learnedPicks: args.learnedPicks ?? null,
   })
 
-  const rosterFitGrade = needFactors && !needFactors.gap
-    ? gradeOnLeagueValue({
-        giveLines: args.giveLines,
-        getLines: args.getLines,
-        givePriced: args.givePriced,
-        getPriced: args.getPriced,
-        league: chart.marketCtx ? { scoringSettings: chart.marketCtx.scoring.settings } : null,
-        chart: { dynasty: chart.chartIsDynasty, superflex: chart.isSuperFlex, teams: chart.leagueSize, ppr: chart.pprNfl },
-        needFactors,
-        tradeMarket: args.tradeMarket ?? null,
-        lineup: args.lineup ?? null,
-        lineupNote: args.lineupNote ?? null,
-        learnedPicks: args.learnedPicks ?? null,
-      })
-    : null
+  const withNeed = (factors: NeedFactors) => gradeOnLeagueValue({
+    giveLines: args.giveLines,
+    getLines: args.getLines,
+    givePriced: args.givePriced,
+    getPriced: args.getPriced,
+    league: chart.marketCtx ? { scoringSettings: chart.marketCtx.scoring.settings } : null,
+    chart: { dynasty: chart.chartIsDynasty, superflex: chart.isSuperFlex, teams: chart.leagueSize, ppr: chart.pprNfl },
+    needFactors: factors,
+    tradeMarket: args.tradeMarket ?? null,
+    lineup: args.lineup ?? null,
+    lineupNote: args.lineupNote ?? null,
+    learnedPicks: args.learnedPicks ?? null,
+  })
+  const rosterFitGrade = needFactors && !needFactors.gap ? withNeed(needFactors) : null
+  // Priced on the same lines, so the partner's `get` factors belong to the viewer's `give` lines.
+  const partnerFitGrade = partnerNeed && !partnerNeed.gap
+    ? withNeed({ give: partnerNeed.get, get: partnerNeed.give, gap: null }) : null
 
   /*
    * 🛑 AN UNEVEN DEAL COSTS ROSTER SPOTS (trade grade audit, 2026-10-09). The side receiving more players
@@ -303,10 +320,7 @@ export async function gradePricedSides(args: {
    * (`rosterSpotCharge.ts` holds the measurement), as a visible line, before the gap is taken.
    */
   const spot = rosterSpotFor(chart, args.giveLines, args.getLines)
-  if (spot) {
-    applyRosterSpotCredit(leagueGrade, spot.credit)
-    if (rosterFitGrade) applyRosterSpotCredit(rosterFitGrade, spot.credit)
-  }
+  if (spot) applyRosterSpotCredit(leagueGrade, spot.credit)
 
   const placeholder = [...leagueGrade.giveLines, ...leagueGrade.getLines].find((l) => l.dataSource === 'placeholder')
   leagueGrade.valueBasis.needGap = args.need ? needFactors?.gap ?? null : null
@@ -323,6 +337,20 @@ export async function gradePricedSides(args: {
     (chart.marketCtx || args.allowGenericMarketGrade ? null : 'League settings are unavailable, so this league trade cannot be graded.') ??
     (placeholder ? `${placeholder.name} is priced from a placeholder, not a real value.` : null)
 
+  // Only a dynasty chart holds later seasons, and only a deal with a team behind it is weighed by the standings.
+  const withNowShares = (lines: TradeGradeLine[]): TradeGradeLine[] => {
+    if (!chart.chartIsDynasty || !(teams?.you?.window || partner?.window)) return lines
+    const shares = nflNowShares({
+      chart: chart.fcPlayers,
+      seasonLeft: teams?.nflSeasonLeft ?? null,
+      lines: [...args.giveLines, ...args.getLines].map((l) => ({
+        kind: l.pricedSource === 'pick' ? 'pick' as const : l.pricedSource === 'faab' ? 'faab' as const : l.dataSource === 'devy-option' ? 'prospect' as const : 'player' as const,
+        sleeperId: sleeperIdOfLine(l),
+      })),
+    })
+    return lines.map((line, i) => ({ ...line, nowShare: shares[i] ?? null }))
+  }
+
   const t = leagueGrade.totals
   const grade = gradeTrade({
     giveValue: t.giveLeague,
@@ -338,7 +366,7 @@ export async function gradePricedSides(args: {
     needGap: args.need ? needFactors?.gap ?? null : null,
     // One line per traded asset — completed-trade pricing and every per-asset table rely on it — so the
     // roster-spot credit travels as its own field, already inside the totals above.
-    lines: linesOf(leagueGrade, { give: args.givePriced, get: args.getPriced }, chart.fcSyncedAt ?? null),
+    lines: withNowShares(linesOf(leagueGrade, { give: args.givePriced, get: args.getPriced }, chart.fcSyncedAt ?? null)),
     moves: movesOf(leagueGrade),
     withheld,
     rosterSpot: spot?.credit ?? null,
@@ -350,22 +378,26 @@ export async function gradePricedSides(args: {
    * kept in `market` (`withYourTeamLetter`). Every viewer surface (Trade Center, offers, email, push,
    * Chimmy) reads this one view, so they change together; completed-trade history and the open analyzer
    * pass no `need` and keep the league-value letter.
+   *
+   * 🛑 AND THE OTHER TEAM'S (owner, 2026-12-22). Their letter was the exact opposite of yours, so nobody could ever
+   * both win. It is now taken on their own roster and standings, read the same way; contending or rebuilding moves
+   * each side's letter (`./teamWindow.ts`).
    */
-  return {
-    leagueGrade,
-    grade: grade.graded ? withYourTeamLetter({
-      ...grade,
-      rosterFit: rosterFitGrade && rosterFitGrade.totals.unpriced === 0 ? {
-        giveValue: rosterFitGrade.totals.giveLeague,
-        getValue: rosterFitGrade.totals.getLeague,
-        percentDiff: rosterFitGrade.totals.percentDiff,
-        moves: movesOf(rosterFitGrade).filter((move) =>
-          rosterFitGrade[move.side === 'give' ? 'giveLines' : 'getLines'].some((line) =>
-            line.name === move.name && line.valueAdjustments?.some((adjustment) => adjustment.kind === 'need'))),
-      } : null,
-    }) : grade,
-    needFactors,
+  if (!grade.graded) return { leagueGrade, grade, needFactors }
+  const fittedFrom = (fit: LeagueGrade, sends: 'give' | 'get') => {
+    const values = (lines: TradeConsolePlayerLine[]) => lines.map((l) => l.leagueValue ?? 0)
+    const moves = movesOf(fit).filter((move) =>
+      fit[move.side === 'give' ? 'giveLines' : 'getLines'].some((line) =>
+        line.name === move.name && line.valueAdjustments?.some((adjustment) => adjustment.kind === 'need')))
+    return sends === 'give'
+      ? { give: values(fit.giveLines), get: values(fit.getLines), moves }
+      : { give: values(fit.getLines), get: values(fit.giveLines), moves: moves.map((m) => ({ ...m, side: m.side === 'give' ? 'get' as const : 'give' as const })) }
   }
+  const you = teamFit({ view: grade, side: 'give', need: null, who: 'you', window: teams?.you?.window ?? null,
+    fitted: rosterFitGrade && rosterFitGrade.totals.unpriced === 0 ? fittedFrom(rosterFitGrade, 'give') : null })
+  const them = partner ? teamFit({ view: grade, side: 'get', need: null, who: 'they', window: partner.window,
+    fitted: partnerFitGrade && partnerFitGrade.totals.unpriced === 0 ? fittedFrom(partnerFitGrade, 'get') : null }) : null
+  return { leagueGrade, grade: withTeamLetters({ ...grade, rosterFit: null }, you, them), needFactors }
 }
 
 export type LeagueTradeGrader = {
@@ -394,7 +426,12 @@ export type LeagueTradeGrader = {
     get: TradeAssetInput[]
     viewerSide: boolean
     /** Price roster fit for this roster (the `give` side's) rather than the grader's user's. */
-    needRoster?: { playerData: unknown }
+    needRoster?: { playerData: unknown; rosterId?: string }
+    /**
+     * The other team, by roster id or team id, when the surface knows it. Without it the other team is read off who
+     * holds the players being received, which a deal for picks alone cannot answer.
+     */
+    partner?: string | null
     /**
      * The remaining board of the startup/redraft draft being run now. A pick carrying `liveBoardOverall`
      * is priced from it (`draftBoardPickPricing.ts`); without it such a pick withholds the deal.
@@ -613,12 +650,14 @@ export async function createLeagueTradeGrader(args: {
       viewerSide,
       needRoster,
       draftBoard,
+      teams = null,
     }: {
       give: TradeAssetInput[]
       get: TradeAssetInput[]
       viewerSide: boolean
       needRoster?: { playerData: unknown }
       draftBoard?: LiveDraftBoard | null
+      teams?: Awaited<ReturnType<typeof dealTeams>>
     },
   ): Promise<TradeGradeView> => {
     try {
@@ -628,14 +667,14 @@ export async function createLeagueTradeGrader(args: {
         case 'withheld':
           return { graded: false, reason: rule.reason ?? 'This league type has no trade-grading rule yet, so this deal is not graded.', basis: null }
         case 'zombie':
-          return zombie ? await zombie.grade(give, get) : unwired
+          return zombie ? await zombie.grade(give, get, teams) : unwired
         case 'ncaaf_college':
           // Final, like every sub-grader here: an NCAAF deal never falls through to the NFL chart (2026-11-26).
-          return (college ? await college.grade(give, get) : null) ?? unwired
+          return (college ? await college.grade(give, get, teams) : null) ?? unwired
         case 'guillotine':
-          return guillotine ? await guillotine.grade(give, get) : unwired
+          return guillotine ? await guillotine.grade(give, get, teams) : unwired
         case 'sport_points':
-          return sportPoints ? await sportPoints.grade(give, get) : unwired
+          return sportPoints ? await sportPoints.grade(give, get, teams) : unwired
         case 'market_chart':
           break
       }
@@ -788,6 +827,7 @@ export async function createLeagueTradeGrader(args: {
         : undefined
       const { grade } = await gradePricedSides({
         chart,
+        teams,
         giveLines: gd.lines,
         getLines: td.lines,
         givePriced,
@@ -818,6 +858,7 @@ export async function createLeagueTradeGrader(args: {
     }
   }
 
+  const dealTeams = createDealTeams({ leagueId: args.leagueId, userId: args.userId ?? null })
   const pirateLeague = isPirateLeague({ name: leagueRow.name, settings: leagueRow.settings })
   /*
    * Only an NFL league with a market context prices on the stored FantasyCalc books. A college league
@@ -841,7 +882,9 @@ export async function createLeagueTradeGrader(args: {
       // A dated grade is never priced for roster need: the roster it would read is today's.
       // Today's learned market only on today's chart: never on a dated grade, never on a marketless grader.
       const useMarket = !dated && !args.marketless && !useYahooArchive
-      const view = await gradeOnce(chart, floorWindow, useMarket, dated ? { ...deal, viewerSide: false, needRoster: undefined } : deal)
+      const teams = !dated && (deal.needRoster || deal.viewerSide)
+        ? await dealTeams({ needRoster: deal.needRoster ?? null, partner: deal.partner ?? null }) : null
+      const view = await gradeOnce(chart, floorWindow, useMarket, dated ? { ...deal, viewerSide: false, needRoster: undefined } : { ...deal, teams })
       return withType(footballFormat ? await footballFormat(view, chart, [...deal.give, ...deal.get], dated) : view)
     },
     ...(book
@@ -898,6 +941,8 @@ export async function gradeDeal(
     give: GradeInputs
     get: GradeInputs
     viewerSide: boolean
+    /** The other team, by roster id or team id, when the surface knows it (`LeagueTradeGrader.grade`). */
+    partner?: string | null
     draftBoard?: LiveDraftBoard | null
     /**
      * Players the GIVE side releases when the deal executes — an ESPN conditional drop. They leave
@@ -942,6 +987,7 @@ export async function gradeDeal(
     give,
     get,
     viewerSide: args.viewerSide,
+    ...(args.partner ? { partner: args.partner } : {}),
     ...(draftBoard ? { draftBoard } : {}),
   })
 }

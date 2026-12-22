@@ -519,7 +519,7 @@ export function ProposeTradeModal({
         const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/trades/grade-preview`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ give, get }),
+          body: JSON.stringify({ give, get, partnerRosterId: partnerRoster.rosterId }),
         })
         const data = (await res.json().catch(() => null)) as { grade?: SuggestionGrade } | null
         if (seq !== composedSeq.current) return

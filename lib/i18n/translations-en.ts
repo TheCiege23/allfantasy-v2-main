@@ -7433,6 +7433,8 @@ export const translationsEn: Record<string, string> = {
   "tradeCenter.block.gradeLabel.even": "Even",
   "tradeCenter.block.gradeLabel.slightlyOpponent": "Slightly favors opponent",
   "tradeCenter.block.gradeLabel.majorOverpay": "Major overpay",
+  "tradeCenter.block.gradeLabel.goodForBoth": "Good for both teams",
+  "tradeCenter.block.gradeLabel.badForBoth": "Bad for both teams",
   "tradeCenter.block.loadFailed": "Failed to load trade block",
   "tradeCenter.block.actionFailed": "Action failed",
   "tradeCenter.block.toggle": "Trade Block & Interests",

@@ -56,6 +56,7 @@ import { gradePricedSides } from '@/lib/decision-os/trade/leagueTradeGrader'
 import { createNcaafLeagueGrader } from '@/lib/decision-os/trade/ncaafLeagueGrader'
 import { applyCollegeGrade } from '@/lib/decision-os/trade/ncaafRedraftValue'
 import { createSportPointsGrader } from '@/lib/decision-os/trade/sportPointsGrader'
+import { createDealTeams } from '@/lib/decision-os/trade/loadDealTeams'
 import { createFootballTradeFormatGrader } from '@/lib/decision-os/trade/footballTradeFormatGrade'
 import { createFootballCombinedPickQuote, optionChartFactor } from '@/lib/decision-os/trade/footballCampusTradeValue'
 import { createFootballCampusDraftGrader } from '@/lib/decision-os/trade/footballCampusDraftGrade'
@@ -474,8 +475,13 @@ export async function runTradeConsoleAnalysis(
    * composite survives only where it always belonged: the driver model below (accept probability,
    * lineup simulation), which is secondary and labelled as such.
    */
+  const dealTeams = leagueRow && input.leagueId && input.userId
+    ? await createDealTeams({ leagueId: input.leagueId.trim(), userId: input.userId })({ partner: input.opponentTeamExternalId ?? null })
+    : null
+  mark('deal_teams')
   const graded = await gradePricedSides({
     chart,
+    teams: dealTeams,
     giveLines,
     getLines,
     givePriced: gP,
@@ -509,7 +515,7 @@ export async function runTradeConsoleAnalysis(
     ? createFootballCampusDraftGrader({
         id: input.leagueId.trim(), platform: leagueRow.platform, season: leagueRow.season, leagueSize: leagueRow.leagueSize, status: leagueRow.status, type: consoleLeagueType.type,
       }) : null
-  const collegeView = await (collegeGrader?.grade(input.sideGive, input.sideGet) ?? campusDraft?.(input.sideGive, input.sideGet, false, chart)) ?? null
+  const collegeView = await (collegeGrader?.grade(input.sideGive, input.sideGet, dealTeams) ?? campusDraft?.(input.sideGive, input.sideGet, false, chart)) ?? null
   if (collegeView) applyCollegeGrade(leagueGrade, collegeView)
   /*
    * NBA, college basketball and NHL take the points-over-replacement grade `createLeagueTradeGrader` gives
@@ -567,11 +573,11 @@ export async function runTradeConsoleAnalysis(
     ? createFootballTradeFormatGrader({ id: input.leagueId.trim(), platform: leagueRow.platform, season: leagueRow.season, type: consoleLeagueType.type }) : null
   const formatView = footballFormat ? await footballFormat(graded.grade, chart, [...give, ...get]) : null
   if (formatView) applyCollegeGrade(leagueGrade, formatView)
-  const sportView = sportPointsGrader ? await sportPointsGrader.grade(input.sideGive, input.sideGet) : null
+  const sportView = sportPointsGrader ? await sportPointsGrader.grade(input.sideGive, input.sideGet, dealTeams) : null
   if (sportView) applyCollegeGrade(leagueGrade, sportView)
-  const guillotineView = guillotineGrader ? await guillotineGrader.grade(input.sideGive, input.sideGet) : null
+  const guillotineView = guillotineGrader ? await guillotineGrader.grade(input.sideGive, input.sideGet, dealTeams) : null
   if (guillotineView) applyCollegeGrade(leagueGrade, guillotineView)
-  const zombieView = zombieGrader ? await zombieGrader.grade(input.sideGive, input.sideGet) : null
+  const zombieView = zombieGrader ? await zombieGrader.grade(input.sideGive, input.sideGet, dealTeams) : null
   if (zombieView) applyCollegeGrade(leagueGrade, zombieView)
   /**
    * THE grade — the same object every other trade surface shows for this deal — with the league type
@@ -917,11 +923,11 @@ export async function runTradeConsoleAnalysis(
         providerIdentity: a.valuationIdentity, playerId: a.valuationPlayerId })),
     evaluate: async (counterGive, counterGet) => {
       // A counter in a college league is graded on the same basis as the deal it counters.
-      const collegeCounter = collegeGrader ? await collegeGrader.grade(counterGive, counterGet) : null
+      const collegeCounter = collegeGrader ? await collegeGrader.grade(counterGive, counterGet, dealTeams) : null
       if (collegeCounter) return collegeCounter
-      if (guillotineGrader) return guillotineGrader.grade(counterGive, counterGet)
-      if (zombieGrader) return zombieGrader.grade(counterGive, counterGet)
-      if (sportPointsGrader) return sportPointsGrader.grade(counterGive, counterGet)
+      if (guillotineGrader) return guillotineGrader.grade(counterGive, counterGet, dealTeams)
+      if (zombieGrader) return zombieGrader.grade(counterGive, counterGet, dealTeams)
+      if (sportPointsGrader) return sportPointsGrader.grade(counterGive, counterGet, dealTeams)
       const counterPickWhy = assetPolicy?.pickRefusal([...counterGive, ...counterGet]) ?? null
       if (counterPickWhy) return { graded: false, reason: counterPickWhy, basis: null }
       const opts = { effectiveSport, nflCtx: chart.nflCtx, waiverBudget: chart.waiverBudget, faabState: chart.faabState ?? null,
@@ -936,7 +942,7 @@ export async function runTradeConsoleAnalysis(
           ])
         : [{ ...g, devyPriced: 0, floored: [] as string[] }, { ...t, devyPriced: 0, floored: [] as string[] }]
       const { grade: counterGrade } = await gradePricedSides({
-        chart, giveLines: gd.lines, getLines: td.lines,
+        chart, teams: dealTeams, giveLines: gd.lines, getLines: td.lines,
         givePriced: applyChartTePremium(chart, gd.priced), getPriced: applyChartTePremium(chart, td.priced),
         basisNotes: [...(gd.devyPriced + td.devyPriced > 0 ? [DEVY_BASIS_NOTE] : []), ...((gd.floored ?? []).length + (td.floored ?? []).length ? [devyFloorNote([...(gd.floored ?? []), ...(td.floored ?? [])])] : [])],
         need: marketCtx && leagueRow && input.leagueId && input.userId

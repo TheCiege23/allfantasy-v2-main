@@ -4,6 +4,9 @@ import type { TradeAssetInput } from '@/lib/trade-value-console/types'
 import type { TradeGradeView } from './tradeGrade'
 import { loadGuillotineContext, type GuillotineContextResult, type GuillotineLeague } from './guillotineContext'
 import { gradeGuillotineDeal, isGuillotineTradeLeague } from './guillotineValue'
+import { withBoardTeams } from './boardTeamNeed'
+import { guillotineNeedBoard } from './needBoards'
+import type { DealTeams } from './teamGrade'
 
 /**
  * The guillotine half of the one grade (`createLeagueTradeGrader`): a guillotine league (NFL, NBA, NHL, MLB, NCAAB, soccer) is graded on
@@ -16,7 +19,7 @@ import { gradeGuillotineDeal, isGuillotineTradeLeague } from './guillotineValue'
  * Not `survivor_guillotine`: that format allows no trades.
  */
 type GuillotineGrader = {
-  grade(give: readonly TradeAssetInput[], get: readonly TradeAssetInput[]): Promise<TradeGradeView>
+  grade(give: readonly TradeAssetInput[], get: readonly TradeAssetInput[], teams?: DealTeams | null): Promise<TradeGradeView>
 }
 
 type GuillotineGraderDeps = { loadContext: typeof loadGuillotineContext }
@@ -38,10 +41,11 @@ export function createGuillotineGrader(
       .catch((): GuillotineContextResult => ({ ok: false, reason: 'This Guilly league’s values could not be loaded just now.' })))
 
   return {
-    async grade(give, get) {
+    async grade(give, get, teams) {
       const loaded = await ctxOnce()
       if (!loaded.ok) return { graded: false, reason: loaded.reason, basis: null }
-      return gradeGuillotineDeal({ give, get, ctx: loaded.ctx })
+      const view = gradeGuillotineDeal({ give, get, ctx: loaded.ctx })
+      return teams ? withBoardTeams(view, { give, get, teams, board: guillotineNeedBoard(loaded.ctx) }) : view
     },
   }
 }

@@ -1648,10 +1648,10 @@ html[data-mode='light'] .af-core .af-tc {
   font-size: 12px;
   font-weight: 800;
   color: var(--text);
-  max-width: 140px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  max-width: 160px;
+  /* Whose team a letter is for is the point of the label, so a long manager name wraps instead of hiding it. */
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 .af-tc-score {
   display: flex;

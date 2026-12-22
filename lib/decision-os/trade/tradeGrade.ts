@@ -75,6 +75,11 @@ export type TradeGradeLine = {
   valueAsOf?: string | null
   /** The period a league-computed value projects over, e.g. "2026 week 3" for a defender. */
   valueScope?: string | null
+  /**
+   * How much of `leagueValue` is this season's, 0 to 1; the rest is later seasons. Set only where future
+   * seasons count (dynasty, devy). Absent: the split is not known, or the league has only one season.
+   */
+  nowShare?: number | null
 }
 
 /** One asset whose league value differs from its market value, and why. */
@@ -96,6 +101,8 @@ export type TradeRosterFit = {
   getValue: number
   percentDiff: number
   moves: TradeGradeMove[]
+  /** Contending or rebuilding, when it moved this team's values (`./teamWindow.ts`), and the sentence that says so. */
+  window?: { status: 'contending' | 'rebuilding' | 'out'; text: string } | null
 }
 
 /** The league-value grade of a deal whose headline is the your-team letter — what the partner and history see. */
@@ -126,8 +133,8 @@ export type TradeGradeView =
        */
       letter: GradeLetter
       /**
-       * For the other side, on LEAGUE VALUE: the mirror of the market letter (`market.letter` under a
-       * your-team headline, `letter` otherwise). The other manager's roster is not the one being read.
+       * For the other side. With `partnerFit` it is THEIR your-team letter, taken on their own roster and
+       * standings, so both teams can win (owner, 2026-12-22). Without it, the mirror of the market letter.
        */
       partnerLetter: GradeLetter
       /** Signed from the `give` side, on league value: + means that side receives more. */
@@ -160,6 +167,15 @@ export type TradeGradeView =
       rosterSpot?: TradeRosterSpot | null
       /** The viewer's roster utility; the your-team letter is taken on it (see `letterBasis`). */
       rosterFit?: TradeRosterFit | null
+      /** The same for the other team, from THEIR side: `giveValue` is what they send. `partnerLetter` is taken on it. */
+      partnerFit?: TradeRosterFit | null
+      /** `their_team` when `partnerLetter` was taken on the other team's own roster and standings, not mirrored. */
+      partnerLetterBasis?: 'their_team'
+      /**
+       * Why each letter leans on the standings, in one sentence each. Shown to everyone, unlike the roster detail
+       * in `rosterFit`: a letter the standings moved must always say so.
+       */
+      standingNotes?: { you?: string; partner?: string } | null
       /**
        * How `letter`, `percentDiff`, `label`, `action` and `recommendation` were taken. `your_team`
        * (Guap's ruling, 2026-10-10): on the viewer's own trades the headline is league value adjusted for
@@ -218,6 +234,18 @@ export type TradeGradeView =
  * existing caller.
  */
 export { signedGapPct }
+
+/** Each team graded on its own roster can both come out ahead, or both behind (owner, 2026-12-22). */
+export const BOTH_WIN_LABEL = 'Good for both teams'
+/** Each team's own gain, in percent, before a deal is called good for both. Below it, it is about even. */
+export const BOTH_GAIN_PCT = 3
+export const BOTH_LOSE_LABEL = 'Bad for both teams'
+const isWin = (letter: GradeLetter) => letter === 'A' || letter === 'B'
+const isLoss = (letter: GradeLetter) => letter === 'D' || letter === 'F'
+
+/** True when both teams are graded on their own rosters and both come out ahead: there is nothing to even out. */
+export const bothTeamsWin = (view: TradeGradeView): boolean =>
+  view.graded && view.partnerLetterBasis === 'their_team' && view.label === BOTH_WIN_LABEL
 
 /** The label for a signed gap. Reads off the letter's own bands, so the two always agree. */
 export function tradeGradeLabel(percentDiff: number): { label: string; sideAdvantage: TradeGradeSideAdvantage } {
@@ -412,10 +440,10 @@ export function mirrorLetter(letter: GradeLetter | null | undefined): GradeLette
  * waivers makes the player who fills it worth more to you, and sending surplus depth costs you less. The
  * same bands, so a your-team B is the same distance from even as a market B.
  *
- * The league-value grade is kept whole in `market`, and the partner's letter stays on it: their roster
- * is not the one being read, and a partner letter derived from the viewer's need would be a guess about
- * someone else's team. Contention (a contender's or a seller's window) does NOT move this letter yet —
- * it stays the sentence beside it until a win-now vs future value split has been measured.
+ * The league-value grade is kept whole in `market`. The partner's letter is taken the same way on THEIR
+ * roster (`partnerFit`) when it could be read, never derived from the viewer's; otherwise it stays on league
+ * value. So both teams can win a trade, and contending or rebuilding moves each letter (owner's decisions,
+ * 2026-12-22; `./teamWindow.ts`).
  *
  * Unchanged when there is no roster fit (need not priced, or a gap): the headline stays on league value.
  */
@@ -424,11 +452,24 @@ export function withYourTeamLetter(view: TradeGradeView): TradeGradeView {
   const fit = view.rosterFit
   const letter = projectedLetterFor({ percentDiff: fit.percentDiff, hasSignal: true })
   if (!letter) return view
-  const { label, sideAdvantage } = tradeGradeLabel(fit.percentDiff)
+  const partnerLetter = (view.partnerFit && projectedLetterFor({ percentDiff: view.partnerFit.percentDiff, hasSignal: true })) || view.partnerLetter
+  const standingNotes = {
+    ...(fit.window ? { you: fit.window.text } : {}),
+    ...(view.partnerFit?.window ? { partner: view.partnerFit.window.text } : {}),
+  }
+  const { label: gapLabel, sideAdvantage } = tradeGradeLabel(fit.percentDiff)
+  // "Slightly favors you" would be untrue of a deal that is as good for the other team, on its own roster.
+  // Two C's can still be a deal both teams are better off for: it says so once each gains a real amount.
+  const bothGain = view.partnerFit && Math.min(fit.percentDiff, view.partnerFit.percentDiff) >= BOTH_GAIN_PCT
+  const label = bothGain || (view.partnerFit && isWin(letter) && isWin(partnerLetter)) ? BOTH_WIN_LABEL
+    : view.partnerFit && isLoss(letter) && isLoss(partnerLetter) ? BOTH_LOSE_LABEL : gapLabel
   const packageReview = tradePackageReview(view.lines, { rosterSpotCharged: Boolean(view.rosterSpot) })
   return {
     ...view,
     letter,
+    partnerLetter,
+    ...(view.partnerFit ? { partnerLetterBasis: 'their_team' as const } : {}),
+    ...(Object.keys(standingNotes).length ? { standingNotes } : {}),
     percentDiff: fit.percentDiff,
     label,
     sideAdvantage,
@@ -460,7 +501,7 @@ export function marketView(view: TradeGradeView): TradeGradeView {
   const m = view.market
   const { label, sideAdvantage } = tradeGradeLabel(m.percentDiff)
   const packageReview = tradePackageReview(view.lines, { rosterSpotCharged: Boolean(view.rosterSpot) })
-  const { letterBasis: _basis, market: _market, ...rest } = view
+  const { letterBasis: _basis, market: _market, standingNotes: _notes, partnerLetterBasis: _partnerBasis, ...rest } = view
   return {
     ...rest,
     letter: m.letter,
@@ -532,8 +573,10 @@ export function mirrorTradeGrade(input: TradeGradeView): TradeGradeView {
     moves: view.moves.map((m) => ({ ...m, side: m.side === 'give' ? 'get' : 'give' })),
     // The credit stays with the same TOTAL, which this view calls the other side.
     ...(view.rosterSpot ? { rosterSpot: { ...view.rosterSpot, side: view.rosterSpot.side === 'give' ? 'get' : 'give' } as TradeRosterSpot } : {}),
-    // The original viewer's personal utility is not the other manager's roster fit.
+    // The original viewer's personal utility is not the other manager's roster fit, and a goal a manager saved
+    // for themselves must not reach the other side.
     rosterFit: null,
+    ...(view.partnerFit ? { partnerFit: null } : {}),
     // Today's re-evaluation flips with the original, or the other side reads the wrong "now".
     current: view.current
       ? { letter: view.current.partnerLetter, partnerLetter: view.current.letter, giveValue: view.current.getValue, getValue: view.current.giveValue }

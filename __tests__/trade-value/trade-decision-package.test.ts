@@ -37,6 +37,20 @@ describe('actionable trade summaries',()=>{
     expect(summary.hesitate.join(' ')).toContain('10.0 points less')
     expect(summary.change.join(' ')).toContain('If values shift 10% either way')
   })
+  it('never quotes a your-team percent beside league totals (2026-12-22)',()=>{
+    if(!grade.graded)throw new Error('withheld')
+    // Even on league value, +17% for this team.
+    const market={letter:'C',partnerLetter:'C',label:'Even',giveValue:3200,getValue:3250,percentDiff:2} as never
+    const yours={...grade,giveValue:3200,getValue:3250,percentDiff:17,letterBasis:'your_team' as const,market,rosterFit:{giveValue:3240,getValue:3918.7,percentDiff:17,moves:[]}}
+    const text=decisionSummary({grade:yours}).accept.join(' ')
+    expect(text).toContain('To your team, what you get is worth 3,919 and what you send is worth 3,240.')
+    expect(text).not.toContain('17% more')
+    // A plan without the roster detail reads the league's totals with the league's own percent.
+    expect(decisionSummary({grade:{...yours,rosterFit:null}}).accept.join(' ')).toContain('gets 3,250 in value and sends 3,200 (2% more)')
+    const worse=decisionSummary({grade:{...yours,percentDiff:-17,rosterFit:{giveValue:3918.7,getValue:3240,percentDiff:-17,moves:[]}}})
+    expect(worse.hesitate.join(' ')).toContain('To your team, what you send is worth 679 more than what you get.')
+    expect(worse.change.join(' ')).toContain('ask for about 679 more in value')
+  })
   it('withholds a verdict and keeps generic analysis independent of league projections',()=>{
     expect(decisionSummary({grade:{graded:false,reason:'Missing asset',basis:null}})).toMatchObject({headline:'Not enough values to grade',hesitate:['Missing asset']})
     expect(decisionSummary({grade,generic:true}).hesitate.join(' ')).toContain('doesn’t check league rosters')

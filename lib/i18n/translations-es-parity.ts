@@ -5247,6 +5247,8 @@ export const translationsEsParity: Record<string, string> = {
   "tradeCenter.block.gradeLabel.even": "Equilibrado",
   "tradeCenter.block.gradeLabel.slightlyOpponent": "Favorece ligeramente al rival",
   "tradeCenter.block.gradeLabel.majorOverpay": "Pagas mucho de más",
+  "tradeCenter.block.gradeLabel.goodForBoth": "Bueno para ambos equipos",
+  "tradeCenter.block.gradeLabel.badForBoth": "Malo para ambos equipos",
   "tradeCenter.block.loadFailed": "No se pudo cargar el bloque de intercambios",
   "tradeCenter.block.actionFailed": "No se pudo completar la acción",
   "tradeCenter.block.toggle": "Bloque de intercambios e intereses",

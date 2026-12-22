@@ -312,6 +312,9 @@ function money(v: number | null | undefined): string {
   return typeof v === 'number' && Number.isFinite(v) ? v.toLocaleString(getAppIntlLocale()) : '—'
 }
 
+/** A reason is written to sit mid-sentence; on its own line it starts with a capital. */
+const asSentence = (text: string) => text.charAt(0).toLocaleUpperCase() + text.slice(1)
+
 /**
  * The value a row is counted at: the league value once an analysis has priced it, the market value
  * before. One rule for every total on the page, so the totals always add up to the grade beside them.
@@ -2668,7 +2671,9 @@ export function TradeCenter(props: {
           <div className="af-tc-verdict-head">
             <span className="af-label af-tc-verdict-eyebrow">{copy(rotoAdvice ? 'Rotisserie trade outlook' : 'The verdict')}</span>
             <span className="af-tc-row-sub">
-              {copy(rotoAdvice ? 'Projected category standings and player values' : 'value today — not roster fit or future points')}
+              {copy(rotoAdvice ? 'Projected category standings and player values'
+                : serverGrade?.graded && serverGrade.letterBasis === 'your_team' ? 'value today, for each team — not a points forecast'
+                : 'value today — not roster fit or future points')}
             </span>
             <TopicTip topic="tradeGrade" />
           </div>
@@ -2688,7 +2693,7 @@ export function TradeCenter(props: {
             <summary>{copy(rotoAdvice ? 'How player values were calculated' : 'How this was graded')}</summary>
             <p>{copy(result.grade?.basis ?? result.valueBasis?.label ?? 'Current available market values.')}</p>
             <p>{copy(serverGrade?.graded && serverGrade.letterBasis === 'your_team'
-              ? 'Your grade compares value, adjusted for your roster. It doesn’t predict whether they’ll accept or how players will score.'
+              ? 'Your grade compares value, adjusted for your roster and your place in the standings. It doesn’t predict whether they’ll accept or how players will score.'
               : 'The grade compares value only. Roster fit, whether they’ll accept, and how players score are separate.')}</p>
             {analyzedAt ? <p>{copy('Evaluated')} {new Date(analyzedAt).toLocaleString(tradeIntlLocale(language))}{copy(".")}</p> : null}
             {serverGrade?.graded ? <ul>{serverGrade.lines.map((line, index) => <li key={`${line.side}-${line.name}-${index}`}>{copy(line.side === 'give' ? 'You send' : 'You receive')} {line.name}{copy(": ")}{line.leagueValue == null ? copy('unpriced') : money(line.leagueValue)}</li>)}
@@ -2714,7 +2719,14 @@ export function TradeCenter(props: {
               {serverGrade.letterBasis === 'your_team' && serverGrade.market ? (
                 <span data-testid="trade-grade-market">{copy('Market')} {serverGrade.market.letter}</span>
               ) : null}
-              <span>{copy(serverGrade.letterBasis === 'your_team' ? 'Their grade, on the market' : 'Their grade')} {serverGrade.partnerLetter} <TradeReaction letter={serverGrade.partnerLetter} /></span>
+              <span>{copy(serverGrade.partnerLetterBasis === 'their_team' ? 'Their grade, for their team' : serverGrade.letterBasis === 'your_team' ? 'Their grade, on the market' : 'Their grade')} {serverGrade.partnerLetter} <TradeReaction letter={serverGrade.partnerLetter} /></span>
+            </div>
+          ) : null}
+          {/* A letter the standings moved always says so, for both teams, with or without the paid detail. */}
+          {serverGrade?.graded && (serverGrade.standingNotes?.you || serverGrade.standingNotes?.partner) ? (
+            <div data-testid="trade-standing-notes">
+              {serverGrade.standingNotes.you ? <p className="af-tc-row-sub"><b>{copy('You')}</b>{copy(": ")}{copy(serverGrade.standingNotes.you)}</p> : null}
+              {serverGrade.standingNotes.partner ? <p className="af-tc-row-sub"><b>{theirLabel}</b>{copy(": ")}{copy(serverGrade.standingNotes.partner)}</p> : null}
             </div>
           ) : null}
           {/* Why the values moved, measured from completed trades — verbatim from the grade, as Chimmy cites it. */}
@@ -2723,8 +2735,9 @@ export function TradeCenter(props: {
           {serverGrade?.graded ? (
             <p className="af-tc-row-sub" data-testid="trade-value-grade-basis">
               {copy(serverGrade.letterBasis === 'your_team'
-                ? 'Your grade is for your team: league value, adjusted for your roster. A player who fills an empty starting spot counts for more; extra depth counts for less. The market grade is the same trade on league value alone — that’s what the other manager and trade history see. Your place in the standings doesn’t change it. Values change over time, so a later grade can differ.'
+                ? 'Your grade is for your team: league value, adjusted for your roster and whether you’re playing for this season. A player who fills an empty starting spot counts for more; extra depth counts for less. The market grade is the same trade on league value alone — that’s what trade history shows. Values change over time, so a later grade can differ.'
                 : 'This grade uses the same rules as your trade history and emails. Values change over time, so a later grade can differ.')}
+              {serverGrade.partnerLetterBasis === 'their_team' ? <>{' '}{copy('The other team is graded the same way, on its own roster and standing, so both teams can win a trade.')}</> : null}
             </p>
           ) : null}
           {result?.evaluationReceipt?.status === 'saved' ? <p><Link href={result.evaluationReceipt.href}>{copy('Open this saved grade')}</Link>{copy(" · ")}{copy('Values saved')} {new Date(result.evaluationReceipt.evaluatedAt).toLocaleString(tradeIntlLocale(language))}{copy(".")}</p>
@@ -2732,11 +2745,11 @@ export function TradeCenter(props: {
           {serverGrade?.graded && serverGrade.rosterFit && !depthLocked ? (
             <div className="af-tc-cap-check" data-testid="trade-roster-fit">
               <div className="af-label">{copy(serverGrade.letterBasis === 'your_team' ? 'How it fits your roster · used for your grade' : 'How it fits your roster')} <TopicTip topic="tradeRosterFit" /></div>
-              <p>{copy('Value to your team:')} {money(serverGrade.rosterFit.giveValue)} {copy('sent,')} {money(serverGrade.rosterFit.getValue)} {copy('received.')}
+              <p>{copy('Value to your team:')} {money(Math.round(serverGrade.rosterFit.giveValue))} {copy('sent,')} {money(Math.round(serverGrade.rosterFit.getValue))} {copy('received.')}
                 {' '}{copy('This shows how the trade fits your roster. It doesn’t predict who wins the trade.')}</p>
               {serverGrade.rosterFit.moves.map((move, index) => (
                 <p key={`${move.side}:${move.name}:${index}`}>
-                  {move.name}{copy(": ")}{money(move.base)} {copy('market →')} {money(move.leagueValue)} {copy('for your team.')} {move.reasons.map(reason=>copy(reason)).join('; ')}{copy(". ")}</p>
+                  {move.name}{copy(": ")}{money(Math.round(move.base))} {copy('market →')} {money(Math.round(move.leagueValue))} {copy('for your team.')} {asSentence(move.reasons.map(reason=>copy(reason)).join('; '))}{copy(". ")}</p>
               ))}
             </div>
           ) : null}
@@ -2772,7 +2785,7 @@ export function TradeCenter(props: {
                     ? [
                         { label: copy('You, for your team'), letter: yourGrade },
                         { label: copy('Market'), letter: serverGrade.market.letter },
-                        { label: `${theirLabel}${copy(', on the market')}`, letter: theirGrade },
+                        { label: `${theirLabel}${copy(serverGrade.partnerLetterBasis === 'their_team' ? ', for their team' : ', on the market')}`, letter: theirGrade },
                       ]
                     : [
                         { label: copy('You'), letter: yourGrade },

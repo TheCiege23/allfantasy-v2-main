@@ -127,7 +127,7 @@ describe('🛑 the page shows the numbers the grade is taken on', () => {
     // The totals stay the league values the lines add up to.
     expect(container.querySelector('.af-tc-stepbar-totals')!.textContent).toContain('Get 5,153')
     expect(screen.getByTestId('trade-roster-fit').textContent).toContain('used for your grade')
-    expect(screen.getByTestId('trade-roster-fit').textContent).toContain('you cannot fill 1 TE slot')
+    expect(screen.getByTestId('trade-roster-fit').textContent).toContain('for your team. You cannot fill 1 TE slot')
     expect(screen.getByTestId('trade-value-grade-basis').textContent).toContain('Your grade is for your team')
   })
 

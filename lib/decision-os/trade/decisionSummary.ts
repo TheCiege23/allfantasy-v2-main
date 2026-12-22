@@ -29,9 +29,21 @@ export function decisionSummary(args: { grade: TradeGradeView; evaluatedAt?: str
   if (![giveValue,getValue].every(value=>Number.isFinite(value)&&value>0)) return {headline:'Not enough values to grade',accept:[],hesitate:['Some values are missing. Grade it again before you rely on this.'],change:['Fill in the missing values and grade it again.']}
   const locale=getIntlLocale(args.language??'en')
   const who = generic ? 'Team A' : 'Your team'
+  /*
+   * A your-team letter is measured on your team's totals, not the league's, so its percent is quoted beside those
+   * (2026-12-22). League totals beside it read "gets 3,250 and sends 3,200 (17% more)".
+   */
+  const yourTeam = !generic && grade.letterBasis === 'your_team'
+  const fit = yourTeam ? grade.rosterFit : null
+  // Without the roster detail (a locked plan), the league totals are quoted with the league's own percent.
+  const leaguePct = yourTeam && grade.market ? grade.market.percentDiff : grade.percentDiff
+  const sent = Math.round(fit?.giveValue ?? giveValue), received = Math.round(fit?.getValue ?? getValue)
   const accept: string[] = [], hesitate: string[] = [], change: string[] = []
   const evidence = tradeEvidence(grade.lines, args.evaluatedAt ?? '', args.gaps)
-  if (grade.percentDiff >= 0) accept.push(`${who} gets ${getValue.toLocaleString(locale)} in value and sends ${giveValue.toLocaleString(locale)} (${grade.percentDiff}% more).`)
+  if (fit) {
+    if (grade.percentDiff >= 0) accept.push(`To your team, what you get is worth ${received.toLocaleString(locale)} and what you send is worth ${sent.toLocaleString(locale)}.`)
+    else hesitate.push(`To your team, what you send is worth ${Math.max(0, sent - received).toLocaleString(locale)} more than what you get.`)
+  } else if (leaguePct >= 0) accept.push(`${who} gets ${getValue.toLocaleString(locale)} in value and sends ${giveValue.toLocaleString(locale)} (${leaguePct}% more).`)
   else hesitate.push(`${who} sends ${Math.round(giveValue - getValue).toLocaleString(locale)} more in value than it gets back.`)
   const impact = visual?.impact
   if (!generic && impact && !impact.blockedReason && impact.startingPointsDelta != null && Number.isFinite(impact.startingPointsDelta)) {
@@ -50,8 +62,8 @@ export function decisionSummary(args: { grade: TradeGradeView; evaluatedAt?: str
     change.push('Some values are old or estimated. Fresher values could change the grade.')
   }
   if (visual?.packageCost?.requiredDrops) hesitate.unshift(`You’d need to drop ${visual.packageCost.requiredDrops} players to fit this trade. The lineup numbers don’t include those drops yet.`)
-  if (grade.percentDiff < 0) change.push(`To make it even, ask for about ${Math.round(giveValue - getValue).toLocaleString(locale)} more in value or send that much less. Grade it again after any change.`)
-  const sensitivity = tradeValueSensitivity(giveValue, getValue, 10)
+  if (grade.percentDiff < 0 && sent > received) change.push(`To make it even, ask for about ${(sent - received).toLocaleString(locale)} more in value or send that much less. Grade it again after any change.`)
+  const sensitivity = tradeValueSensitivity(fit?.giveValue ?? giveValue, fit?.getValue ?? getValue, 10)
   if (sensitivity) {
     const low = projectedLetterFor({ percentDiff: sensitivity.low, hasSignal: true })
     const high = projectedLetterFor({ percentDiff: sensitivity.high, hasSignal: true })
