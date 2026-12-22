@@ -585,7 +585,10 @@ export async function assertLifecycleActionAllowed(
     const board = await prisma.draftSession.findFirst({
       where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER,
       select: { finalization: { select: { readyAt: true } } },
-    })
+    }).catch(() => undefined)
+    if (board === undefined) {
+      return { ok: false, err: { status: 503, code: 'DRAFT_READINESS_UNAVAILABLE', error: 'Unable to check draft readiness. Please retry.' } }
+    }
     if (board?.finalization && !board.finalization.readyAt) {
       return { ok: false, err: { status: 409, code: 'DRAFT_PREPARATION_PENDING', error: 'League preparation is pending.' } }
     }

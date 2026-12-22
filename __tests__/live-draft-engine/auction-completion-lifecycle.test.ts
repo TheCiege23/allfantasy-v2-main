@@ -40,22 +40,23 @@ describe('rookie auction initialization', () => {
 })
 
 describe('auction completion', () => {
-  it('transitions lifecycle in the final sale transaction and syncs season rosters', async () => {
-    const tx = { draftPick: { create: m.pick }, draftSession: { findUnique: vi.fn(async () => null), update: m.update, updateMany: vi.fn(async () => ({ count: 1 })) } }
+  it('journals the final sale transaction before handing off lifecycle and season rosters', async () => {
+    const tx = { draftFinalization: { upsert: vi.fn() }, draftPick: { create: m.pick }, draftSession: { findUnique: vi.fn(async () => null), update: m.update, updateMany: vi.fn(async () => ({ count: 1 })) } }
     m.transaction.mockImplementation(async (run: (tx: unknown) => unknown) => run(tx))
     m.archive.mockResolvedValue({ eventId: 'event', context: {}, selected: {} })
-    m.session.mockResolvedValue({ id: 'draft', leagueId: 'league', draftType: 'auction', status: 'in_progress', teamCount: 1, rounds: 1, timerSeconds: 30, timerEndAt: new Date('2026-01-01'), playerPool: 'all', slotOrder: [{ slot: 1, rosterId: 'a', displayName: 'A' }], auctionBudgetPerTeam: 200, auctionBudgets: { a: 200 }, auctionState: { nominationOrderIndex: 0, currentNomination: { playerName: 'Player', position: 'QB', playerId: 'p', team: null }, currentBid: 5, currentBidderRosterId: 'a' }, picks: [] })
+    m.session.mockResolvedValue({ id: 'draft', leagueId: 'league', sessionKind: 'live', draftType: 'auction', status: 'in_progress', teamCount: 1, rounds: 1, timerSeconds: 30, timerEndAt: new Date('2026-01-01'), playerPool: 'all', slotOrder: [{ slot: 1, rosterId: 'a', displayName: 'A' }], auctionBudgetPerTeam: 200, auctionBudgets: { a: 200 }, auctionState: { nominationOrderIndex: 0, currentNomination: { playerName: 'Player', position: 'QB', playerId: 'p', team: null }, currentBid: 5, currentBidderRosterId: 'a' }, picks: [] })
     const result = await resolveAuctionWin('league', { force: true })
     expect(result).toMatchObject({ success: true, sold: true, winnerRosterId: 'a' })
-    expect(m.lifecycle).toHaveBeenCalledWith(tx, 'league')
+    expect(tx.draftFinalization.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: { leagueId: 'league', sessionId: 'draft' } }))
+    expect(m.lifecycle).not.toHaveBeenCalled()
     expect(m.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'completed' }) }))
-    expect(m.finalize).toHaveBeenCalledWith('league')
+    expect(m.finalize).toHaveBeenCalledWith('league', 'draft')
   })
   it('refuses a stale concurrent resolution without recording another sale', async () => {
     vi.clearAllMocks()
-    const tx = { draftPick: { create: m.pick }, draftSession: { findUnique: vi.fn(async () => null), update: m.update, updateMany: vi.fn(async () => ({ count: 0 })) } }
+    const tx = { draftFinalization: { upsert: vi.fn() }, draftPick: { create: m.pick }, draftSession: { findUnique: vi.fn(async () => null), update: m.update, updateMany: vi.fn(async () => ({ count: 0 })) } }
     m.transaction.mockImplementation(async (run: (tx: unknown) => unknown) => run(tx))
-    m.session.mockResolvedValue({ id: 'draft', leagueId: 'league', version: 2, draftType: 'auction', status: 'in_progress', teamCount: 1, rounds: 1, timerSeconds: 30, timerEndAt: new Date('2026-01-01'), playerPool: 'all', slotOrder: [{ slot: 1, rosterId: 'a', displayName: 'A' }], auctionBudgetPerTeam: 200, auctionBudgets: { a: 200 }, auctionState: { nominationOrderIndex: 0, currentNomination: { playerName: 'Player', position: 'QB', playerId: 'p', team: null }, currentBid: 5, currentBidderRosterId: 'a' }, picks: [] })
+    m.session.mockResolvedValue({ id: 'draft', leagueId: 'league', sessionKind: 'live', version: 2, draftType: 'auction', status: 'in_progress', teamCount: 1, rounds: 1, timerSeconds: 30, timerEndAt: new Date('2026-01-01'), playerPool: 'all', slotOrder: [{ slot: 1, rosterId: 'a', displayName: 'A' }], auctionBudgetPerTeam: 200, auctionBudgets: { a: 200 }, auctionState: { nominationOrderIndex: 0, currentNomination: { playerName: 'Player', position: 'QB', playerId: 'p', team: null }, currentBid: 5, currentBidderRosterId: 'a' }, picks: [] })
     expect(await resolveAuctionWin('league', { force: true })).toMatchObject({ success: false, error: 'Auction changed. Reload and retry.' })
     expect(m.pick).not.toHaveBeenCalled()
     expect(m.lifecycle).not.toHaveBeenCalled()
@@ -72,10 +73,10 @@ describe('auction completion — the "draft ended" notice', () => {
   const slotOrder = [{ slot: 1, rosterId: 'a', displayName: 'A' }]
   const arrange = (rounds: number, claimed = 1) => {
     vi.clearAllMocks()
-    const tx = { draftPick: { create: m.pick }, draftSession: { findUnique: vi.fn(async () => null), update: m.update, updateMany: vi.fn(async () => ({ count: claimed })) } }
+    const tx = { draftFinalization: { upsert: vi.fn() }, draftPick: { create: m.pick }, draftSession: { findUnique: vi.fn(async () => null), update: m.update, updateMany: vi.fn(async () => ({ count: claimed })) } }
     m.transaction.mockImplementation(async (run: (tx: unknown) => unknown) => run(tx))
     m.archive.mockResolvedValue({ eventId: 'event', context: {}, selected: {} })
-    m.session.mockResolvedValue({ id: 'draft', leagueId: 'league', draftType: 'auction', status: 'in_progress', teamCount: 1, rounds, timerSeconds: 30, timerEndAt: new Date('2026-01-01'), playerPool: 'all', slotOrder, auctionBudgetPerTeam: 200, auctionBudgets: { a: 200 }, auctionState: { nominationOrderIndex: 0, currentNomination: { playerName: 'Player', position: 'QB', playerId: 'p', team: null }, currentBid: 5, currentBidderRosterId: 'a' }, picks: [] })
+    m.session.mockResolvedValue({ id: 'draft', leagueId: 'league', sessionKind: 'live', draftType: 'auction', status: 'in_progress', teamCount: 1, rounds, timerSeconds: 30, timerEndAt: new Date('2026-01-01'), playerPool: 'all', slotOrder, auctionBudgetPerTeam: 200, auctionBudgets: { a: 200 }, auctionState: { nominationOrderIndex: 0, currentNomination: { playerName: 'Player', position: 'QB', playerId: 'p', team: null }, currentBid: 5, currentBidderRosterId: 'a' }, picks: [] })
   }
 
   it('🛑 the final sale sends it once, keyed on the draft, after the season rosters are written', async () => {

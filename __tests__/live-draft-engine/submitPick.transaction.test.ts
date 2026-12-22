@@ -102,6 +102,7 @@ const ctx = vi.hoisted(() => {
         findFirst: vi.fn(async () => null),
         create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'archive-event', ...data })),
       },
+      draftFinalization: { upsert: vi.fn() },
       draftSession: {
         updateMany: vi.fn(async (args: any) => { if (store.rejectVersionClaim || args.where.version !== store.session.version || args.where.status !== store.session.status) return { count: 0 }; await txSessionUpdate(args.data); return { count: 1 } }),
         // leagueId reads are findFirst now (DraftSession.leagueId is not unique); answer them from findUnique
@@ -522,7 +523,7 @@ describe('PickSubmissionService.submitPick (mocked Prisma transaction)', () => {
       expectedOverall: 1,
     })
     expect(r.success).toBe(true)
-    expect(completeDraftSessionMock).toHaveBeenCalledWith('league-1')
+    expect(completeDraftSessionMock).toHaveBeenCalledWith('league-1', 'session-1')
   })
 
   it('timer deadline is server-authoritative: timerEndAt ≈ now + timerSeconds', async () => {

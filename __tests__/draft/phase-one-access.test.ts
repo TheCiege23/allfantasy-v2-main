@@ -8,8 +8,7 @@ vi.mock('next/server', () => ({ NextResponse: Response }))
 vi.mock('next-auth', () => ({ getServerSession: async () => ({ user: { id: 'actor' } }) }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
 vi.mock('@/lib/prisma', () => ({ prisma: { draftSession: { findFirst: mock.findFirst } } }))
-vi.mock('@/lib/commissioner/permissions', () => ({ isCommissioner: mock.commissioner }))
-vi.mock('@/lib/league/commissionerAccess', () => ({ commissionerAccessResponse: async () => null }))
+vi.mock('@/lib/league/commissionerAccess', () => ({ canCommissionerAct: mock.commissioner }))
 vi.mock('@/lib/live-draft-engine/auth', () => ({ canAccessLeagueDraft: mock.access }))
 vi.mock('@/lib/draft-room/commissionerDraftActions', () => ({ refuseIfSleeperMirrored: mock.mirror }))
 vi.mock('@/lib/live-draft-engine/finalizationJob', () => ({ prepareLeague: mock.retry }))
@@ -40,7 +39,7 @@ it('redacts diagnostics and rejects manager recovery', async () => {
 })
 it('passes the scoped identity and audit actor', async () => {
   expect((await POST(req, context)).status).toBe(200)
-  expect(mock.commissioner).toHaveBeenCalledWith('league','actor')
+  expect(mock.commissioner).toHaveBeenCalledWith('league','actor','league')
   expect(mock.retry).toHaveBeenCalledWith('league','draft','actor')
 })
 it('rejects a replaced session', async () => {

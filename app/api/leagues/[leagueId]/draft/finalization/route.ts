@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
-import { isCommissioner } from '@/lib/commissioner/permissions'
-import { commissionerAccessResponse } from '@/lib/league/commissionerAccess'
+import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { canAccessLeagueDraft } from '@/lib/live-draft-engine/auth'
 import { refuseIfSleeperMirrored } from '@/lib/draft-room/commissionerDraftActions'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
@@ -18,11 +17,9 @@ async function serve(req: NextRequest, context: Context, retry: boolean) {
   const user = await getServerSession(authOptions)
   const actor = user?.user?.id
   if (!actor || !await canAccessLeagueDraft(leagueId, actor)) return new NextResponse(null, { status: 403 })
-  const commissioner = await isCommissioner(leagueId, actor)
+  const commissioner = await canCommissionerAct(leagueId, actor, 'league')
   if (retry) {
     if (!commissioner) return new NextResponse(null, { status: 403 })
-    const denied = await commissionerAccessResponse(leagueId, actor, 'league')
-    if (denied) return denied
     if (await refuseIfSleeperMirrored(leagueId)) return new NextResponse(null, { status: 409 })
   }
   const session = await prisma.draftSession.findFirst({

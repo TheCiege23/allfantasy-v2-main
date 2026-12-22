@@ -18,7 +18,7 @@ const m = vi.hoisted(() => ({
     league: { findUnique: vi.fn() },
     roster: { findFirst: vi.fn() },
     leagueTeam: { findFirst: vi.fn() },
-    draftSession: { count: vi.fn() },
+    draftSession: { findFirst: vi.fn(async () => null), count: vi.fn() },
     redraftSeason: { count: vi.fn() },
   },
   executeAdd: vi.fn(),
