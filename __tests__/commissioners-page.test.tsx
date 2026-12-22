@@ -81,16 +81,16 @@ describe('/commissioners', () => {
     expect(roadmap).not.toMatch(/dues/i)
   })
 
-  it('platform chips follow the import config — Yahoo marked coming soon, never named as importable', async () => {
+  it('platform chips follow the import config — Yahoo is live and named as importable', async () => {
     const doc = await renderCommissioners()
     for (const p of getImportPlatforms()) {
       const chip = doc.querySelector(`.af-lp-connect[data-provider="${p.provider}"]`)
       expect(chip, p.provider).not.toBeNull()
       expect(chip!.getAttribute('data-state')).toBe(p.status === 'live' ? 'live' : 'soon')
     }
-    expect(doc.querySelector('.af-lp-connect[data-provider="yahoo"]')?.textContent).toMatch(/coming soon/i)
+    expect(doc.querySelector('.af-lp-connect[data-provider="yahoo"]')?.textContent).not.toMatch(/coming soon/i)
     const hub = doc.getElementById('league-hub')?.textContent ?? ''
-    expect(hub).not.toMatch(/Yahoo/)
+    expect(hub).toMatch(/Yahoo/)
     expect(hub).toMatch(/Sleeper/)
   })
 
