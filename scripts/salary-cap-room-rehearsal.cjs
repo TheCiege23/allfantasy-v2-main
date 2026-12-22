@@ -704,7 +704,9 @@ async function run() {
         if (actions) {
           await actions.exercise('complete-retry', async () => {
             const count = await db.playerContract.count({where:{leagueId}})
-            await actions.control('complete')
+            // Once the draft finishes, the league leaves the draft phase.
+            const rejected = await actions.control('complete',{},0,true)
+            assert.equal(rejected.code,'LIFECYCLE_BLOCKED')
             assert.equal(await db.playerContract.count({where:{leagueId}}),count)
           })
           await actions.exercise('finished-room-guards', async () => {
