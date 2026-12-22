@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback, useRef } from "react"
+import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { useSession } from "next-auth/react"
 import { dispatchStateRefreshEvent } from "@/lib/state-consistency/state-events"
 import type { UserProfileForSettings, ProfileUpdatePayload } from "@/lib/user-settings/types"
@@ -83,6 +83,7 @@ async function loadProfileFromServer(): Promise<ProfileLoad> {
 const SHARED_LOAD_MAX_AGE_MS = 10_000
 
 type SharedLoad = {
+  viewer: Viewer
   promise: Promise<ProfileLoad>
   startedAt: number
   /** Set once the load settles; undefined while it is in flight. */
@@ -94,8 +95,8 @@ type Viewer = { signedIn: boolean | null; userId: string | null }
 
 let sharedLoad: SharedLoad | null = null
 
-function startLoad(): SharedLoad {
-  const entry: SharedLoad = { promise: loadProfileFromServer(), startedAt: Date.now() }
+function startLoad(viewer: Viewer): SharedLoad {
+  const entry: SharedLoad = { viewer, promise: loadProfileFromServer(), startedAt: Date.now() }
   sharedLoad = entry
   void entry.promise.then((result) => {
     entry.result = result
@@ -107,7 +108,8 @@ function startLoad(): SharedLoad {
 }
 
 function reusable(entry: SharedLoad | null, viewer: Viewer): entry is SharedLoad {
-  if (!entry) return false
+  if (!entry || viewer.signedIn === null) return false
+  if (entry.viewer.signedIn !== viewer.signedIn || entry.viewer.userId !== viewer.userId) return false
   if (Date.now() - entry.startedAt >= SHARED_LOAD_MAX_AGE_MS) return false
   const found = entry.result
   if (found?.profile) {
@@ -125,13 +127,24 @@ export function __resetSharedProfileLoadForTests(): void {
 
 export function useSettingsProfile() {
   const { data: session, status, update: updateSession } = useSession()
+  const sessionId = (session?.user as { id?: unknown } | undefined)?.id
+  const userId = status === "authenticated" && typeof sessionId === "string" ? sessionId : null
+  const viewer = useMemo<Viewer>(() => ({
+    signedIn: status === "authenticated" ? true : status === "unauthenticated" ? false : null,
+    userId,
+  }), [status, userId])
+  // Hide the previous viewer's state during render, before effects run. A new visit to
+  // the same account also gets a new token, so an older request cannot win an A/B/A race.
+  const [owner, setOwner] = useState(viewer)
+  const active = useRef<Viewer | null>(null)
+  const request = useRef(0)
   const [profile, setProfile] = useState<UserProfileForSettings | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   /*
-   * The last profile that loaded, readable from inside fetchProfile (which is memoized once).
+   * The last profile that loaded, readable from inside fetchProfile (which is stable for this viewer).
    * A REFETCH never replaces it with nothing: Connected Accounts refetches on window focus, and a
    * null here makes SettingsApp swap the whole page for its full-screen error. Two paths did that:
    * a failed request, and a 200 from /api/user/profile with no userId — which is what it answers a
@@ -140,20 +153,20 @@ export function useSettingsProfile() {
   const profileRef = useRef<UserProfileForSettings | null>(null)
   const [sessionExpired, setSessionExpired] = useState(false)
 
-  // Read at mount, to decide whether a load another component started is this viewer's.
-  const sessionUserId = (session?.user as { id?: unknown } | undefined)?.id
-  const viewerRef = useRef<Viewer>({ signedIn: null, userId: null })
-  viewerRef.current = {
-    signedIn: status === "authenticated" ? true : status === "unauthenticated" ? false : null,
-    userId: typeof sessionUserId === "string" ? sessionUserId : null,
-  }
-
   const applyLoad = useCallback(async (entry: SharedLoad) => {
+    const id = ++request.current
     setLoading(true)
     setError(null)
     try {
       const found = await entry.promise
+      if (id !== request.current || active.current !== viewer) return
       if (found.profile) {
+        if (viewer.signedIn === false || (viewer.signedIn && found.profile.userId !== viewer.userId)) {
+          profileRef.current = null
+          setProfile(null)
+          setSessionExpired(true)
+          return
+        }
         profileRef.current = found.profile
         setProfile(found.profile)
         setSessionExpired(false)
@@ -180,19 +193,36 @@ export function useSettingsProfile() {
             : "Failed to load profile"),
       )
     } finally {
-      setLoading(false)
+      if (id === request.current && active.current === viewer) setLoading(false)
     }
-  }, [])
+  }, [viewer])
 
   /** Asks the server again, whatever was loaded before. */
-  const fetchProfile = useCallback(() => applyLoad(startLoad()), [applyLoad])
+  const fetchProfile = useCallback(async () => {
+    if (active.current === viewer) await applyLoad(startLoad(viewer))
+  }, [applyLoad, viewer])
 
   useEffect(() => {
-    void applyLoad(reusable(sharedLoad, viewerRef.current) ? sharedLoad : startLoad())
-  }, [applyLoad])
+    setOwner(viewer)
+    profileRef.current = null
+    setProfile(null)
+    setError(null)
+    setSessionExpired(false)
+    setSaving(false)
+    setLoading(true)
+    if (status === "loading") return
+
+    active.current = viewer
+    void applyLoad(reusable(sharedLoad, viewer) ? sharedLoad : startLoad(viewer))
+    return () => {
+      active.current = null
+      request.current++
+    }
+  }, [applyLoad, status, viewer])
 
   const updateProfile = useCallback(
     async (payload: ProfileUpdatePayload) => {
+      if (active.current !== viewer) return false
       setSaving(true)
       setError(null)
       try {
@@ -207,16 +237,19 @@ export function useSettingsProfile() {
           window.clearTimeout(timeoutId)
         })
         const data = await res.json()
+        if (active.current !== viewer) return false
         if (!res.ok) {
           setError(data?.error ?? "Failed to save")
           return false
         }
         await fetchProfile()
+        if (active.current !== viewer) return false
         try {
           await updateSession?.()
         } catch {
           // Non-fatal: settings save succeeded even if session refresh fails.
         }
+        if (active.current !== viewer) return false
         dispatchStateRefreshEvent({
           domain: "auth",
           reason: "profile_update",
@@ -224,14 +257,17 @@ export function useSettingsProfile() {
         })
         return true
       } catch {
-        setError("Failed to save")
+        if (active.current === viewer) setError("Failed to save")
         return false
       } finally {
-        setSaving(false)
+        if (active.current === viewer) setSaving(false)
       }
     },
-    [fetchProfile]
+    [fetchProfile, viewer, updateSession]
   )
 
+  if (owner !== viewer) {
+    return { profile: null, loading: true, saving: false, error: null, sessionExpired: false, fetchProfile, updateProfile }
+  }
   return { profile, loading, saving, error, sessionExpired, fetchProfile, updateProfile }
 }
