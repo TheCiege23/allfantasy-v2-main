@@ -117,92 +117,116 @@ function TeamFollowPromptDialog({ onClose, initialSport }: { onClose: () => void
           color: 'var(--text, #fff)',
         }}
       >
-        <div>
-          <h2 id="af-team-follow-title" style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
-            {t('follows.prompt.title')}
-          </h2>
-          <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--text2, #b6c2cf)' }}>{t('follows.prompt.body')}</p>
-        </div>
-
-        <div role="tablist" aria-label={t('follows.prompt.sportsAria')} style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          {(tf.sports.length ? tf.sports : ['NFL']).map((s) => (
-            <button
-              key={s}
-              type="button"
-              role="tab"
-              aria-selected={tf.sport === s}
-              onClick={() => {
-                tf.setSport(s)
-                setQuery('')
-              }}
-              data-testid={`team-follow-sport-${s}`}
-              className={TAP_FLOOR}
-              style={{
-                padding: '6px 10px',
-                borderRadius: 999,
-                fontSize: 12,
-                fontWeight: 600,
-                border: '1px solid var(--line2, rgba(255,255,255,0.12))',
-                background: tf.sport === s ? 'var(--accent-soft, rgba(34,211,238,0.15))' : 'transparent',
-                color: tf.sport === s ? 'var(--accent, #22d3ee)' : 'var(--text2, #b6c2cf)',
-              }}
-            >
-              {t(sportLabelKey(s))}
-            </button>
-          ))}
-        </div>
-
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t('follows.prompt.search')}
-          aria-label={t('follows.prompt.search')}
-          data-testid="team-follow-search"
-          className={FIELD_FLOOR}
+        {/*
+          Everything above the footer scrolls as one when it cannot all fit, so "Not now" and "Done" stay
+          on screen. Measured 2026-12-22 on run 51127384445, at 320x568 with the 44px controls: the
+          title, the rows of sport tabs, the field and the list's 120px floor add up to more than the
+          panel, and the footer was pushed out of it and off the bottom of the screen, behind a page
+          that does not scroll. Where everything fits, nothing here scrolls and the list keeps its own
+          scroll, exactly as before. The 4px of padding, taken back by the margin, is room for a
+          focus ring, which a scrolling box clips at its edge.
+        */}
+        <div
+          data-testid="team-follow-body"
           style={{
-            padding: '8px 10px',
-            borderRadius: 10,
-            fontSize: 14,
-            border: '1px solid var(--line2, rgba(255,255,255,0.12))',
-            background: 'var(--chip, rgba(255,255,255,0.04))',
-            color: 'var(--text, #fff)',
+            flex: '1 1 auto',
+            minHeight: 0,
+            overflowY: 'auto',
+            overscrollBehavior: 'contain',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+            padding: 4,
+            margin: -4,
           }}
-        />
+        >
+          <div>
+            <h2 id="af-team-follow-title" style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
+              {t('follows.prompt.title')}
+            </h2>
+            <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--text2, #b6c2cf)' }}>{t('follows.prompt.body')}</p>
+          </div>
 
-        <div style={{ overflowY: 'auto', minHeight: 120, display: 'flex', flexWrap: 'wrap', gap: 6, alignContent: 'flex-start' }}>
-          {tf.loadError ? (
-            <p role="alert" style={{ fontSize: 13, color: 'var(--text2, #b6c2cf)' }}>
-              {t('follows.prompt.loadError')}
-            </p>
-          ) : tf.teams === null ? (
-            <p style={{ fontSize: 13, color: 'var(--text2, #b6c2cf)' }}>{t('follows.prompt.loading')}</p>
-          ) : (
-            shown.map((team) => {
-              const on = tf.isFollowing(tf.sport, team.abbr)
-              return (
-                <button
-                  key={team.abbr}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => void tf.toggle(tf.sport, team)}
-                  data-testid={`team-follow-${tf.sport}-${team.abbr}`}
-                  className={TAP_FLOOR}
-                  style={{
-                    padding: '7px 10px',
-                    borderRadius: 10,
-                    fontSize: 13,
-                    border: `1px solid ${on ? 'var(--accent, #22d3ee)' : 'var(--line2, rgba(255,255,255,0.12))'}`,
-                    background: on ? 'var(--accent-soft, rgba(34,211,238,0.15))' : 'transparent',
-                    color: 'var(--text, #fff)',
-                  }}
-                >
-                  {on ? '★ ' : ''}
-                  {team.name}
-                </button>
-              )
-            })
-          )}
+          <div role="tablist" aria-label={t('follows.prompt.sportsAria')} style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {(tf.sports.length ? tf.sports : ['NFL']).map((s) => (
+              <button
+                key={s}
+                type="button"
+                role="tab"
+                aria-selected={tf.sport === s}
+                onClick={() => {
+                  tf.setSport(s)
+                  setQuery('')
+                }}
+                data-testid={`team-follow-sport-${s}`}
+                className={TAP_FLOOR}
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: 999,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  border: '1px solid var(--line2, rgba(255,255,255,0.12))',
+                  background: tf.sport === s ? 'var(--accent-soft, rgba(34,211,238,0.15))' : 'transparent',
+                  color: tf.sport === s ? 'var(--accent, #22d3ee)' : 'var(--text2, #b6c2cf)',
+                }}
+              >
+                {t(sportLabelKey(s))}
+              </button>
+            ))}
+          </div>
+
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t('follows.prompt.search')}
+            aria-label={t('follows.prompt.search')}
+            data-testid="team-follow-search"
+            className={FIELD_FLOOR}
+            style={{
+              padding: '8px 10px',
+              borderRadius: 10,
+              fontSize: 14,
+              border: '1px solid var(--line2, rgba(255,255,255,0.12))',
+              background: 'var(--chip, rgba(255,255,255,0.04))',
+              color: 'var(--text, #fff)',
+            }}
+          />
+
+          <div style={{ overflowY: 'auto', minHeight: 120, display: 'flex', flexWrap: 'wrap', gap: 6, alignContent: 'flex-start' }}>
+            {tf.loadError ? (
+              <p role="alert" style={{ fontSize: 13, color: 'var(--text2, #b6c2cf)' }}>
+                {t('follows.prompt.loadError')}
+              </p>
+            ) : tf.teams === null ? (
+              <p style={{ fontSize: 13, color: 'var(--text2, #b6c2cf)' }}>{t('follows.prompt.loading')}</p>
+            ) : (
+              shown.map((team) => {
+                const on = tf.isFollowing(tf.sport, team.abbr)
+                return (
+                  <button
+                    key={team.abbr}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => void tf.toggle(tf.sport, team)}
+                    data-testid={`team-follow-${tf.sport}-${team.abbr}`}
+                    className={TAP_FLOOR}
+                    style={{
+                      padding: '7px 10px',
+                      borderRadius: 10,
+                      fontSize: 13,
+                      border: `1px solid ${on ? 'var(--accent, #22d3ee)' : 'var(--line2, rgba(255,255,255,0.12))'}`,
+                      background: on ? 'var(--accent-soft, rgba(34,211,238,0.15))' : 'transparent',
+                      color: 'var(--text, #fff)',
+                    }}
+                  >
+                    {on ? '★ ' : ''}
+                    {team.name}
+                  </button>
+                )
+              })
+            )}
+          </div>
         </div>
 
         {tf.saveError ? (
