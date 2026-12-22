@@ -994,6 +994,7 @@ export async function getTradesBoard(
     const pickRef = (p: TradeAsset & { drafted?: string | null; draftedId?: string | null }) => ({
       season: p.pickSeason ?? null,
       round: p.pickRound ?? null,
+      originalRosterId: p.originalRosterId ?? null,
       label: p.name,
       drafted: p.drafted ?? null,
       draftedId: p.draftedId ?? null,

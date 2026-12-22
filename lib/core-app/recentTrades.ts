@@ -98,7 +98,7 @@ export type RecentTradeAsset = {
    * scan, the durable feed). Structured, never parsed back out of `name`. `null`: it cannot be
    * priced, and the letter is withheld with the reason — never graded as if it were worth zero.
    */
-  gradeAs?: { kind: 'player'; name: string } | { kind: 'pick'; season: number; round: number } | null
+  gradeAs?: { kind: 'player'; name: string } | { kind: 'pick'; season: number; round: number; originalRosterId?: string } | null
 }
 
 export type RecentTradeSide = {
@@ -409,7 +409,10 @@ export function liveCompletedTrade(
     headshotUrl: null,
     teamLogoUrl: null,
     gradeAs: asset.isPick
-      ? asset.pickYear && asset.pickRoundNumber ? { kind: 'pick', season: asset.pickYear, round: asset.pickRoundNumber } : null
+      ? asset.pickYear && asset.pickRoundNumber
+        ? { kind: 'pick', season: asset.pickYear, round: asset.pickRoundNumber,
+            ...(asset.pickOriginalRosterExternalId ? { originalRosterId: asset.pickOriginalRosterExternalId } : {}) }
+        : null
       : asset.faabAmount != null || !asset.playerName ? null : { kind: 'player', name: asset.playerName },
   })
   const sides: RecentTradeSide[] = [
@@ -567,10 +570,10 @@ async function gradeFromAssets(
 ): Promise<TradeGradeView> {
   const split = (side: RecentTradeSide) => {
     const players: ArchivedPlayer[] = []
-    const picks: Array<{ season: number | null; round: number | null; label: string }> = []
+    const picks: Array<{ season: number | null; round: number | null; originalRosterId?: string; label: string }> = []
     for (const asset of side.received) {
       const g = asset.gradeAs
-      if (g?.kind === 'pick') picks.push({ season: g.season, round: g.round, label: asset.name })
+      if (g?.kind === 'pick') picks.push({ season: g.season, round: g.round, originalRosterId: g.originalRosterId, label: asset.name })
       // `playerId` is a Sleeper id (set only for NFL Sleeper assets): priced by it, as the live paths are.
       else if (g?.kind === 'player') players.push({ name: g.name, sleeperId: asset.playerId, position: asset.position })
       else if (asset.kind === 'pick') picks.push({ season: null, round: null, label: asset.name })

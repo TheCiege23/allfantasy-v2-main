@@ -83,11 +83,11 @@ export async function persistedRecentTrades(leagues: RecentTradesLeague[], cutof
     })
     for (const raw of Array.isArray(row.picksReceived) ? row.picksReceived : []) {
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
-      const pick = raw as { season?: unknown; round?: unknown }
-      const season = Number(pick.season), round = Number(pick.round)
+      const pick = raw as { season?: unknown; round?: unknown; originalRosterId?: unknown }
+      const season = Number(pick.season), round = Number(pick.round), originalRosterId = String(pick.originalRosterId ?? '').trim()
       received.push({ kind: 'pick', playerId: null, name: `${pick.season ?? 'Future'} round ${pick.round ?? '?'}`,
         position: null, team: null, headshotUrl: null, teamLogoUrl: null,
-        gradeAs: Number.isInteger(season) && Number.isInteger(round) && round > 0 ? { kind: 'pick', season, round } : null })
+        gradeAs: Number.isInteger(season) && Number.isInteger(round) && round > 0 ? { kind: 'pick', season, round, ...(originalRosterId ? { originalRosterId } : {}) } : null })
     }
     trade.sides.push({ rosterId, managerName: team?.ownerName ?? 'Manager', teamName: team?.teamName ?? null,
       avatarUrl: team?.avatarUrl ?? null, received, grade: null, gradeBasis: null, gradeReason: 'Trade received. Grade pending.' })

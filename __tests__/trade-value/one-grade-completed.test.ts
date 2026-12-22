@@ -130,6 +130,18 @@ describe('gradeArchivedTrade — a row graded from its own side', () => {
     })
   })
 
+  it('a pick keeps the team it came from, so it is priced where that team finishes', async () => {
+    const { calls, grader } = recorder()
+    await gradeArchivedTrade(grader, {
+      received: ['Alpha Back'], gave: ['Beta Wide'],
+      picksIn: [{ season: '2027', round: 1, originalRosterId: '7', label: '2027 1st' }],
+      picksOut: [{ season: '2027', round: 1, originalRosterId: 3, label: '2027 1st' }, { season: '2028', round: 2, originalRosterId: ' ', label: '2028 2nd' }],
+      currentSeason: 2026,
+    })
+    expect(calls[0]!.get.at(-1)).toEqual({ kind: 'pick', year: 2027, round: 1, originalRosterId: '7' })
+    expect(calls[0]!.give.slice(1)).toEqual([{ kind: 'pick', year: 2027, round: 1, originalRosterId: '3' }, { kind: 'pick', year: 2028, round: 2 }])
+  })
+
   it('a used pick or an unnamed player withholds the letter, named — never priced as zero', async () => {
     const { calls, grader } = recorder()
     const g = await gradeArchivedTrade(grader, {
