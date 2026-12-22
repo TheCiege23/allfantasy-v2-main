@@ -171,7 +171,10 @@ test.describe('@monetization fancred boundary disclosure click audit', () => {
 
     const card = page.getByTestId('find-league-card-paid-alpha')
     await expect(card).toBeVisible()
-    await expect(card).toContainText('Paid league dues and payouts are managed externally via FanCred.')
+    // The card's own line (findLeague.card.paidNote). It was reworded; the disclosure itself never left.
+    await expect(card).toContainText(
+      'Dues and payouts are handled by the commissioner through FanCred. AllFantasy never holds the money.',
+    )
 
     const paidBadge = card.locator('span', { hasText: /^Paid$/ }).first()
     await expect(paidBadge).toHaveAttribute('title', /FanCred/)
