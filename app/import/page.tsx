@@ -6,6 +6,7 @@ import { ImportV4 } from "@/components/core-app/screens/ImportV4";
 import { normalizeIncomingImportProvider } from "@/lib/import/importSearchParams";
 import { IMPORT_PROVIDER_UI_OPTIONS } from "@/lib/league-import/provider-ui-config";
 import { prisma } from "@/lib/prisma";
+import { isYahooOpenForUser } from "@/lib/yahoo/yahooAvailability";
 import { safeInternalPathOr } from "@/lib/auth/auth-intent-resolver";
 import { isReferralCode } from "@/lib/referral/referralShareLink";
 
@@ -85,14 +86,6 @@ export default async function ImportPage(
    */
   const providerRaw = pickQuery(sp, "provider");
   const requestedProvider = normalizeIncomingImportProvider(providerRaw);
-  const requestedIsAvailable =
-    requestedProvider != null &&
-    IMPORT_PROVIDER_UI_OPTIONS.some((p) => p.provider === requestedProvider && p.available);
-  /*
-   * Undefined when no usable `?provider=` came in. ImportV4 still falls back to Sleeper, but it
-   * also reads "no provider named" as "ask which platform first" (Phase 4's first screen).
-   */
-  const defaultProvider = requestedIsAvailable && requestedProvider ? requestedProvider : undefined;
   const initialSleeperUsername = pickQuery(sp, "username");
   const initialLeagueSourceId =
     pickQuery(sp, "leagueId") || pickQuery(sp, "sourceId");
@@ -158,6 +151,18 @@ export default async function ImportPage(
     redirect(`/login?callbackUrl=${callbackUrl}`);
   }
 
+  /* Owner preview: this account may import from Yahoo while it is coming soon for everyone else. */
+  const yahooOpen = isYahooOpenForUser(session.user.id);
+  const requestedIsAvailable =
+    requestedProvider != null &&
+    (IMPORT_PROVIDER_UI_OPTIONS.some((p) => p.provider === requestedProvider && p.available) ||
+      (requestedProvider === "yahoo" && yahooOpen));
+  /*
+   * Undefined when no usable `?provider=` came in. ImportV4 still falls back to Sleeper, but it
+   * also reads "no provider named" as "ask which platform first" (Phase 4's first screen).
+   */
+  const defaultProvider = requestedIsAvailable && requestedProvider ? requestedProvider : undefined;
+
   /*
    * Never throws: the import page's job is importing, and a failed lookup here
    * should degrade to "offer to connect" rather than take the page down. That
@@ -189,6 +194,7 @@ export default async function ImportPage(
       yahooError={yahooError}
       yahooErrorDesc={yahooErrorDesc}
       yahooConnected={yahooConnected}
+      yahooOpen={yahooOpen}
       viewerEmail={session.user.email ?? null}
     />
   );

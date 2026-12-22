@@ -43,11 +43,16 @@ export const IMPORT_PROVIDER_UI_OPTIONS: {
    * read-only, existing Client ID). Left `true`, every manager who picked Yahoo would connect, approve,
    * and then hit a refusal nothing on their side can fix.
    *
+   * 2026-12-22: YAHOO SAYS ACCESS IS LIVE. Its email adds that an app created BEFORE Fantasy Sports access
+   * was turned on may keep failing, that editing that app will not fix it, and that the remedy is a NEW
+   * app (API Permissions: Fantasy Sports) whose Client ID is submitted at
+   * https://sports.yahoo.com/developer/application-confirmation/. So a 403 from here on points at the
+   * Client ID in YAHOO_CLIENT_ID. This replaces the older note here that the app must never be recreated.
+   *
    * FLIP BACK ONLY WHEN BOTH ARE TRUE: Yahoo has approved the app, and a real account has connected
    * and imported — `select count(*) from import_runs where provider='yahoo'` non-zero. The landing
-   * strip and chips follow this flag on their own.
-   *
-   * The Yahoo app must NOT be deleted or recreated; new apps are not offered Fantasy Sports at all.
+   * strip and chips follow this flag on their own. Accounts in YAHOO_PREVIEW_USER_IDS can do that first
+   * import now (lib/yahoo/yahooAvailability.ts).
    */
   { provider: 'yahoo', label: 'Yahoo', available: false, supportsDiscovery: true, supportedSports: ['NFL'] },
   /*
@@ -155,7 +160,7 @@ export type ImportPlatform = {
  * customer should hear are listed; the rest fall back to a plain "coming soon".
  */
 const COMING_SOON_REASON: Partial<Record<ImportProvider, string>> = {
-  yahoo: "we're waiting on Yahoo to approve our API access",
+  yahoo: "we're testing our new Yahoo connection",
 };
 
 /** Every platform, in config order, with its status. The list every surface should render from. */

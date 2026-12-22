@@ -41,7 +41,7 @@ describe('the platform list is the single source of truth', () => {
   it('the coming-soon sentence names the reason and the platforms that do work', () => {
     const msg = importComingSoonMessage('yahoo')
     expect(msg).toMatch(/^Yahoo import is coming soon/)
-    expect(msg).toMatch(/approve our API access/)
+    expect(msg).toMatch(/testing our new Yahoo connection/)
     expect(msg).toMatch(/Sleeper/)
     expect(msg).not.toMatch(/You can import from[^.]*Yahoo/)
   })

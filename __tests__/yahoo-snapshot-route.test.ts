@@ -196,7 +196,7 @@ describe('building a snapshot', () => {
 })
 
 // Each case re-imports the whole import route (vi.resetModules), ~25s cold under a busy box.
-describe('the import routes let a snapshot through — and only a snapshot', { timeout: 120_000 }, () => {
+describe('the import routes let a snapshot through', { timeout: 120_000 }, () => {
   beforeEach(() => {
     vi.doMock('@/lib/league-import/commissionerGate', () => ({
       // Reaching the commissioner gate at all proves the provider gate let the request through.
@@ -227,8 +227,8 @@ describe('the import routes let a snapshot through — and only a snapshot', { t
     expect(r.body.error).toBe('REACHED_COMMISSIONER_GATE')
   })
 
-  it('a Yahoo API league is still refused as coming soon, even for that user', async () => {
-    signedIn(OWNER)
+  it('a Yahoo API league is refused as coming soon for a user outside the preview', async () => {
+    signedIn('cccccccc-0000-4000-8000-000000000000')
     const r = await preview('nfl.l.987654')
     expect(r.body.code).toBe('coming_soon')
   })
