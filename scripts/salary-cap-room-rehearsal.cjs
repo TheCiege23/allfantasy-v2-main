@@ -132,12 +132,25 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
     // notification is behind it. Dismiss in stacking order, without
     // competing locator handlers or clicking through an overlay.
     const dismissNotices = async () => {
-      for (const id of ['draft-intro-skip','draft-youre-up-dismiss']) {
-        const button = page.getByTestId(id).filter({visible:true}).first()
-        if (!await button.isVisible()) continue
-        try { await button.click({timeout:2500}) }
-        catch (error) { if (await button.isVisible()) throw error }
-        await button.waitFor({state:'hidden',timeout:2500})
+      for (let pass=0;pass<4;pass++) {
+        // The intro can appear while clicking the on-clock alert. Re-evaluate
+        // the foreground before retrying. Never force a click under a modal.
+        const target=await page.evaluate(()=>{
+          for (const id of ['draft-intro-skip','draft-youre-up-dismiss']) {
+            for (const el of document.querySelectorAll('[data-testid="'+id+'"]')) {
+              const box=el.getBoundingClientRect()
+              if (box.width && el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2))) return id
+            }
+          }
+        })
+        if (!target) return
+        const button=page.getByTestId(target).filter({visible:true}).first()
+        try {
+          await button.click({timeout:1800})
+          await button.waitFor({state:'hidden',timeout:1500})
+        } catch(error) {
+          if (pass===3 && await button.isVisible()) throw Error(target+' '+error.message.split('\n')[0])
+        }
       }
     }
     // Record only structural differences in the synthetic page on a hydration error.
