@@ -73,17 +73,35 @@
 .nl-heading-avatar{display:grid;place-items:center;flex:none;width:64px;height:64px;border:1px solid var(--accent-line);border-radius:14px;background:var(--accent-soft);color:var(--accent);font-size:26px;font-weight:900}
 .nl-heading-name{min-width:0;flex:1}
 .nl-heading-name h1{font-size:30px;font-weight:900;line-height:1.2;letter-spacing:-.03em;margin:6px 0}
-.nl-heading-name p{font-size:11px;margin:0}
+.nl-heading-name p{font-size:12px;margin:0}
 .nl-badges{display:flex;flex-wrap:wrap;gap:8px}
 /* /core's `.af-btn` geometry; the ghost colours of its secondary button. */
 .nl-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:9px 15px;border:1px solid var(--line2);border-radius:10px;font-size:13px!important;font-weight:800!important;color:var(--text2)!important;background:transparent}
 .nl-button:hover{background:var(--chip)}
 .nl-workspace .nl-primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)!important}
-.nl-phase{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:100%;gap:6px;list-style:none;padding:0;margin:4px 0 0}
-.nl-phase li{position:relative;padding-top:13px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--faint)}
+/* 12px floor (owner's device rule) for the sport line above and the stage labels here, in every format: both
+   were 11px on screens 768px and wider. Measured 2026-12-22: at 12px "Regular season" needs 125px, so it takes
+   two lines in the 115-118px cell of a 768-791px screen and one line from about 823px up.
+   The rail is sized by its stages: a Guilly league has four, and five fixed columns left the last fifth empty. */
+.nl-phase{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);width:100%;gap:6px;list-style:none;padding:0;margin:4px 0 0}
+.nl-phase li{position:relative;padding-top:13px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--faint)}
 .nl-phase li::before{content:'';position:absolute;top:0;width:100%;height:4px;background:var(--line2);border-radius:2px}
 .nl-phase li[aria-current=step]{color:var(--accent)}
 .nl-phase li[aria-current=step]::before{background:var(--accent)}
+/* A phone held sideways (780x360, 874x402) is wide enough for the desktop layout and under 500px tall, and the
+   full heading filled its first screen. Measured 2026-12-22 at 780x360: the heading ended 355px down in a zombie
+   league, 345px in the Guilly War Room and 318px in a dynasty league; with this it ends at 175-199px. Same shape
+   as the compact heading a redraft tab and the Chop page already use (one row, no stage rail, no badges), which
+   keep their own rules: hence :not([data-compact=true]). The sport line and the rules link share a line. */
+@media(min-width:768px) and (max-height:500px){
+  .nl-league-heading:not([data-compact=true]){flex-wrap:nowrap;padding:12px 18px;margin-bottom:14px}
+  .nl-league-heading:not([data-compact=true]) :is(.nl-phase,.nl-badges){display:none}
+  .nl-league-heading:not([data-compact=true]) .nl-heading-avatar{width:44px;height:44px;flex-basis:44px;font-size:15px}
+  .nl-league-heading:not([data-compact=true]) .nl-heading-name{display:flex;flex-wrap:wrap;align-items:center;column-gap:10px}
+  .nl-league-heading:not([data-compact=true]) .nl-heading-name>*{flex-basis:100%}
+  .nl-league-heading:not([data-compact=true]) .nl-heading-name>:is(p:not([class]),a){flex:0 1 auto}
+  .nl-league-heading:not([data-compact=true]) .nl-heading-name h1{font-size:22px;margin:0}
+}
 .nl-home{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(240px,1fr);gap:24px}
 .nl-home-primary,.nl-home-secondary{display:flex;flex-direction:column;gap:24px;min-width:0}
 /* /core's `.af-card`. */
@@ -162,7 +180,6 @@
   .nl-heading-name h1{font-size:26px;margin:0 0 7px;overflow-wrap:anywhere}
   .nl-heading-name{display:flex;flex-direction:column}
   .nl-badges{order:3;margin-top:12px}
-  .nl-heading-name p{font-size:11px}
   .nl-league-heading>.nl-button{width:44px;min-height:44px;padding:0}
   .nl-league-heading>.nl-button>span{display:none}
   .nl-phase{display:none}
@@ -324,11 +341,6 @@
 .nl-league-heading[data-format=guillotine]>.nl-button{background:rgba(12,4,5,.6)}
 .nl-league-heading[data-format=guillotine]>.nl-button:hover{background:rgba(255,255,255,.1)}
 .nl-league-heading[data-format=guillotine] .nl-heading-avatar{background:rgba(12,4,5,.6)}
-/* 12px floor (owner's device rule). The shared header sets the sport line and the stage rail at 11px on wide
-   screens; a phone already gets 12px from `.nl-workspace .nl-heading-name>p`. Measured 2026-12-22 on the War
-   Room at 772, 791 and 1114 wide (a Fold held open, a Surface Duo spanned). Scoped to this format on purpose:
-   another league's longest stage label ("Regular season") has not been measured at 12px in a fifth of the row. */
-.nl-league-heading[data-format=guillotine] :is(.nl-phase li,.nl-heading-name>p:not(.nl-guillotine-line)){font-size:12px}
 .nl-workspace .nl-guillotine-chip{color:#ffb08f;border-color:rgba(255,122,69,.45);background:rgba(255,122,69,.14)}
 .nl-heading-name .nl-guillotine-line{margin:0 0 6px;color:#ffb08f;font:700 13px/1.4 var(--font-jetbrains-mono,'JetBrains Mono',ui-monospace,monospace);letter-spacing:.02em;font-variant-numeric:tabular-nums}
 .nl-workspace[data-guillotine-mood=chop_week] .nl-league-heading[data-format=guillotine]{border-color:rgba(248,113,113,.5)}
