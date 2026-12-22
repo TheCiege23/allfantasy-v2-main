@@ -347,6 +347,22 @@ export async function getUnifiedCommissionerAssessment(input: {
           ? 'collect_evidence'
           : 'monitor'
 
+  const playoffDefaultsAction: UnifiedActionProposal[] = noPlayoffs
+    ? []
+    : [
+        {
+          key: 'set_playoff_defaults',
+          title: 'Apply playoff defaults',
+          summary: 'Set a sane playoff schedule from league size and current settings.',
+          requiresSubscription: false,
+          requiresConfirmation: true,
+          suggestedPayload: {
+            playoffTeams: league.playoffTeams ?? (league.leagueSize && league.leagueSize >= 12 ? 6 : 4),
+            playoffWeeksPerRound: league.playoffWeeksPerRound ?? 1,
+          },
+        },
+      ]
+
   const proposedActions: UnifiedActionProposal[] = [
     {
       key: 'enable_ai_alerts',
@@ -370,21 +386,7 @@ export async function getUnifiedCommissionerAssessment(input: {
       requiresConfirmation: true,
       suggestedPayload: { tradeReviewHours: 24 },
     },
-    ...(noPlayoffs
-      ? []
-      : [
-          {
-            key: 'set_playoff_defaults' as const,
-            title: 'Apply playoff defaults',
-            summary: 'Set a sane playoff schedule from league size and current settings.',
-            requiresSubscription: false,
-            requiresConfirmation: true,
-            suggestedPayload: {
-              playoffTeams: league.playoffTeams ?? (league.leagueSize && league.leagueSize >= 12 ? 6 : 4),
-              playoffWeeksPerRound: league.playoffWeeksPerRound ?? 1,
-            },
-          },
-        ]),
+    ...playoffDefaultsAction,
     {
       key: 'promote_commissioner_notifications',
       title: 'Enable Chimmy notification fanout',
