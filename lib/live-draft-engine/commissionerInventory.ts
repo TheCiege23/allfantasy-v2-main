@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { buildNativeAssetPool, isNativeDispersalLeague } from '@/lib/dispersal-draft/nativeDispersal'
 import type { DispersalAsset } from '@/lib/dispersal-draft/types'
+import { lotNameEs } from './draftInventory'
 import { nativeBoard } from './validateFinalBoard'
 import type { SlotOrderEntry } from './types'
 
@@ -19,7 +20,7 @@ export type InventoryChange = {
 export type InventoryView = Omit<InventoryChange, 'selections'> & {
   teams: number
   canDisperse: boolean
-  options: { key: string; label: string; max?: number; selected: boolean; amount?: number }[]
+  options: { key: string; label: string; labelEs?: string; max?: number; selected: boolean; amount?: number }[]
   unavailable: number
 }
 
@@ -100,7 +101,9 @@ export async function commissionerInventory(leagueId: string, actor: string, cha
       const current = chosen.get(key)
       const original = lot.originalOwnerRosterId && names.get(lot.originalOwnerRosterId)
       const label = lot.assetType === 'faab' ? 'FAAB' : lot.pickLabel + (original ? ' · originally ' + original : '')
-      return { key, label: names.get(lot.sourceRosterId) + ' · ' + label, selected: !!current,
+      const labelEs = names.get(lot.sourceRosterId) + ' · ' + (lot.assetType === 'faab' ? 'FAAB' :
+        lotNameEs(lot) + (original ? ' · del equipo original ' + original : ''))
+      return { key, labelEs, label: names.get(lot.sourceRosterId) + ' · ' + label, selected: !!current,
         max: lot.faabAmount, amount: current?.faabAmount }
     })
     return { sessionId: board.id, version: board.version + (change ? 1 : 0), copies, teams: board.teamCount,

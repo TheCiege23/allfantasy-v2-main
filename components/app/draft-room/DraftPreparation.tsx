@@ -35,6 +35,16 @@ function correction(job: Progress, es: boolean) {
       return es ? 'Verifica el identificador de cada jugador seleccionado.' : 'Check the player ID on each selection.'
     case 'capacity':
       return es ? 'Revisa el límite de jugadores de la plantilla.' : 'Check the roster size limit.'
+    case 'inventory':
+      return es ? 'Verifica la disponibilidad de las selecciones futuras y el saldo de FAAB.' : 'Check future pick availability and FAAB balances.'
+    case 'price':
+    case 'budget':
+      return es ? 'Revisa los precios y el presupuesto de la subasta.' : 'Check auction prices and the team budget.'
+    case 'keeper':
+      return es ? 'Compara las selecciones con los jugadores retenidos.' : 'Compare picks with keeper assignments.'
+    case 'season_changed':
+      return es ? 'Verifica que la temporada coincida con el draft.' : 'Check that the season matches the draft.'
+    case 'ownership':
     case 'mapping':
     case 'membership':
       return es ? 'Verifica el equipo asignado a cada puesto del draft.' : 'Check which team owns each draft slot.'

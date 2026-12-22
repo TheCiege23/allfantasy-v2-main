@@ -288,6 +288,30 @@ describe.skipIf(!url)('full PostgreSQL draft completion', () => {
     expect(await db.draftFinalization.findUniqueOrThrow({where:{sessionId:session.id}})).toMatchObject({state:'ready'})
   },360000)
 
+  it('refreshes during season preparation and finishes once despite a recap outage', async () => {
+    const { leagueId, session } = await createBoard('NFL', 'QB', 'snake')
+    const { completeDraftSession, buildSessionSnapshot } = await import('@/lib/live-draft-engine/DraftSessionService')
+    const artifacts = await import('@/lib/league/format-artifact-service')
+    const where = { sessionId: session.id }
+    let during: unknown
+    const recap = vi.spyOn(artifacts, 'ensureDraftRecapArtifact').mockImplementationOnce(async () => {
+      const snapshot = await buildSessionSnapshot(leagueId, new Date(), undefined, { skipRepair: true })
+      const job = await db.draftFinalization.findUniqueOrThrow({ where })
+      during = { picks: snapshot?.picks.length, readyAt: job.readyAt, state: job.state }
+      throw new Error('simulated draft recap outage')
+    })
+    try {
+      await completeDraftSession(leagueId, session.id)
+      await completeDraftSession(leagueId, session.id)
+      expect(recap).toHaveBeenCalledExactlyOnceWith(leagueId, session.id)
+      expect(during).toEqual({ picks: 2, readyAt: null, state: 'processing' })
+      expect(await db.draftFinalization.findUniqueOrThrow({ where })).toMatchObject({ state: 'ready', attempt: 1 })
+      expect(announcements(leagueId)).toHaveLength(1)
+    } finally {
+      recap.mockRestore()
+    }
+  }, 360000)
+
   it('advances a pending finalization via the authenticated scheduler and records its scan', async () => {
     const { leagueId, session } = await createBoard('NFL', 'QB', 'snake')
     const where = { sessionId: session.id }
