@@ -224,12 +224,16 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     const proOnRoster = (data.players ?? []) as unknown[]
     console.info('NBA_DEVY', 'first roster after both drafts', { keys: Object.keys(data), devy: devyOnRoster.length, players: proOnRoster.length })
     expect(devyOnRoster.length, 'drafted prospects are on the roster devy section').toBe(college.rounds)
-    // Both boards are on every roster, and on the season roster the lineups and scoring read.
+    // Both boards are on every roster.
     for (const roster of rosters) expect(playersOf(roster.playerData)?.length, `players on roster ${roster.id}`).toBe(pro.draft.rounds + college.rounds)
+    // The season roster, which lineups and scoring read, holds every pro. The season is built when the COLLEGE
+    // draft completes, so it must reach back to the pro board: built from the newest draft alone it held nobody.
+    // Prospects are not season players: they are held as rights and on the roster's devy section
+    // (syncCompletedDraftToRedraftSeason skips `devy_pick`).
     const seasonPlayers = await prisma.redraftRosterPlayer.findMany({ where: { roster: { leagueId } }, select: { slotType: true, playerId: true } })
-    expect(seasonPlayers).toHaveLength(pro.picks + collegePicks)
-    expect(seasonPlayers.filter((p) => p.slotType === 'devy')).toHaveLength(collegePicks)
     expect(seasonPlayers.filter((p) => p.playerId.startsWith(`nbadevy-${tag}-pro-`))).toHaveLength(pro.picks)
+    expect(seasonPlayers).toHaveLength(pro.picks)
+    expect(seasonPlayers.some((p) => p.playerId.startsWith('espn:ncaab:'))).toBe(false)
 
     // A drafted prospect is off the board for everyone.
     const after = await getResolvedDraftPoolForLeague(leagueId, { limit: 500, modeOverride: { draftModeLabel: 'college', playerPool: 'all' } })
