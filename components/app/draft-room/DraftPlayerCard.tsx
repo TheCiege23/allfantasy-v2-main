@@ -38,6 +38,8 @@ type DraftPlayerCardProps = {
   /** Devy: school (e.g. "Ohio State") */
   school?: string | null
   classYearLabel?: string | null
+  /** A college prospect's rank and draft chance, already worded (lib/draft-room/collegeProspectFacts.ts). */
+  prospectFacts?: readonly string[]
   draftGrade?: string | null
   projectedLandingSpot?: string | null
   /** Devy: promoted to NFL */
@@ -176,6 +178,7 @@ function DraftPlayerCardInner({
   isDevy = false,
   school = null,
   classYearLabel = null,
+  prospectFacts,
   draftGrade = null,
   projectedLandingSpot = null,
   graduatedToNFL = false,
@@ -514,6 +517,17 @@ function DraftPlayerCardInner({
           <span className="font-medium text-white/88">{teamAbbr ?? 'Free agent'}</span>
           {!rs ? ` · ${position}` : ''}
           {resolvedClassYearLabel ? ` · ${resolvedClassYearLabel}` : ''}
+          {/*
+            Each fact wraps as a unit: a narrow phone breaks between facts, never inside "19% NBA draft chance".
+            The separator sits OUTSIDE the unbreakable span. Inside it, two facts in a row had no place to break
+            between them and ran as one line past a 280px cover screen.
+          */}
+          {(prospectFacts ?? []).map((fact) => (
+            <span key={fact}>
+              {' · '}
+              <span className="whitespace-nowrap" data-testid={testId ? `${testId}-prospect-fact` : 'draft-player-prospect-fact'}>{fact}</span>
+            </span>
+          ))}
           {resolvedProjectedLandingSpot ? ` · ${resolvedProjectedLandingSpot}` : ''}
           {/* Phone only: the ADP/Bye box is hidden there, so its two numbers ride this line. */}
           {adpCellValue != null ? <span className="md:hidden" data-testid={testId ? `${testId}-adp-inline` : 'draft-player-adp-inline'}>

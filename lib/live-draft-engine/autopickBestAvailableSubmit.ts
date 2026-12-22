@@ -50,6 +50,8 @@ export type AutopickFallbackPoolEntry = {
   projectedPointsPerGame?: number | null
   /** A college prospect's national recruiting rank (1 is best). Only a devy league's college entries carry one. */
   recruitingRank?: number | null
+  /** College basketball: chance of being drafted in the drafts he has left, 0-100. Listed before rank. */
+  draftOutlookPct?: number | null
 }
 
 export type AutopickDraftContext = {
@@ -72,9 +74,10 @@ export type AutopickDraftContext = {
     }>
     slotOrder: unknown
     tradedPicks: unknown
-    /** With `devyConfig`, says whether this is a devy league's college draft (startupCollegeDraft.ts). */
+    /** What the starter guard reads of the session: which draft of a Devy or C2C startup this is. */
     draftModeLabel?: string | null
     devyConfig?: unknown
+    c2cConfig?: unknown
   }
   current: CurrentOnTheClock
   onClockRosterId: string
@@ -171,6 +174,7 @@ function toFallbackPoolEntry(e: ResolvedPoolEntry): AutopickFallbackPoolEntry {
     adp: e.adp ?? null,
     projectedPointsPerGame: finiteRate(e.display?.stats?.projectedPointsPerGame),
     recruitingRank: finiteRate(e.recruitingRank),
+    draftOutlookPct: finiteRate(e.draftOutlookPct),
   }
 }
 
@@ -398,6 +402,7 @@ export async function loadAutopickDraftContextForOnClock(
       tradedPicks: draftSession.tradedPicks,
       draftModeLabel: draftSession.draftModeLabel,
       devyConfig: draftSession.devyConfig,
+      c2cConfig: draftSession.c2cConfig,
     },
     current,
     onClockRosterId,
@@ -578,9 +583,15 @@ export async function resolveBestAvailableAutopickCandidate(
       const adpA = aiAdpByKey?.[keyA] ?? a.adp ?? 999
       const adpB = aiAdpByKey?.[keyB] ?? b.adp ?? 999
       if (adpA !== adpB) return adpA - adpB
-      // A devy league's college board: the better recruit first, a ranked prospect before an unranked
-      // one. This is the order the draft board lists them in (compareDraftEntriesByStableRank), which
-      // never reached auto-pick: with no ADP and no projection a prospect was taken by first name.
+      // A devy league's college board: the likelier draftee first, then the better recruit, a ranked
+      // prospect before an unranked one. This is the order the draft board lists them in
+      // (compareDraftEntriesByStableRank), which never reached auto-pick: with no ADP and no projection a
+      // prospect was taken by first name.
+      const outlookA = a.draftOutlookPct ?? null
+      const outlookB = b.draftOutlookPct ?? null
+      if (outlookA != null && outlookB != null && outlookA !== outlookB) return outlookB - outlookA
+      if (outlookA != null && outlookB == null) return -1
+      if (outlookA == null && outlookB != null) return 1
       const rankA = a.recruitingRank ?? null
       const rankB = b.recruitingRank ?? null
       if (rankA != null && rankB != null && rankA !== rankB) return rankA - rankB
@@ -604,7 +615,9 @@ export async function resolveBestAvailableAutopickCandidate(
         playerId: top.playerId,
         byeWeek: top.byeWeek,
         reason:
-          devyCollegeDraft && top.recruitingRank != null
+          devyCollegeDraft && top.draftOutlookPct != null
+            ? 'Queue empty; selected the prospect with the best draft outlook available.'
+            : devyCollegeDraft && top.recruitingRank != null
             ? 'Queue empty; selected the best-ranked prospect available.'
             : autopickBehavior === 'need-based' || chimmyQueue
               ? 'Need-based fallback unavailable; selected best ranked available player.'

@@ -14,7 +14,7 @@
  * exactly as before.
  */
 import { getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-template-payload'
-import { isDevyCollegeDraft } from '@/lib/draft-defaults/startupCollegeDraft'
+import { c2cStartupDraftSide, isDevyCollegeDraft } from '@/lib/draft-defaults/startupCollegeDraft'
 import {
   fitsOpenStarterSlot,
   mustFillStarter,
@@ -32,6 +32,28 @@ type StarterGuard = {
 }
 
 const OPEN_GUARD: StarterGuard = { mustFill: false, open: [], allows: () => true }
+
+/** A draft session, as far as the guard reads it. */
+export type StarterGuardSession = { draftModeLabel?: string | null; devyConfig?: unknown; c2cConfig?: unknown }
+
+/** A C2C league's campus (college) lineup slots: C2C_QB, C2C_G, C2C_UTIL… Its pro slots carry no prefix. */
+const isCampusSlot = (slot: { slotName?: string | null }) => String(slot.slotName ?? '').toUpperCase().startsWith('C2C_')
+
+/**
+ * The template slots ONE draft fills.
+ *
+ * 🛑 A C2C LEAGUE HAS TWO LINEUPS IN ONE TEMPLATE, AND ITS TWO STARTUP DRAFTS FILL ONE EACH. Read whole, each
+ * draft's picks were seated in the other lineup's spots: an NBA point guard fits C2C_G and C2C_UTIL, so the
+ * pro draft allowed nine of them where the pro lineup takes four, and with eight campus spots always "open"
+ * the last pick was never forced to be the missing starter. A college center, likewise, was seated at the
+ * pro C before the campus one. Measured on the templates creation writes (2026-12-22). The pro draft now reads
+ * the pro slots and the college draft the campus slots. Every other draft reads the template as it is.
+ */
+export function templateSlotsForDraft<T extends { slotName?: string | null }>(slots: readonly T[], session?: StarterGuardSession | null): readonly T[] {
+  const side = c2cStartupDraftSide(session)
+  if (!side) return slots
+  return slots.filter((slot) => isCampusSlot(slot) === (side === 'college'))
+}
 
 /** Pure: the guard for a team, from the template's slots, its own picks so far and the draft's rounds. */
 export function starterGuardFor(
@@ -59,11 +81,11 @@ export async function loadStarterGuard(
   leagueId: string,
   ownPositions: readonly string[],
   rounds: number,
-  session?: { draftModeLabel?: string | null; devyConfig?: unknown } | null,
+  session?: StarterGuardSession | null,
 ): Promise<StarterGuard> {
   if (isDevyCollegeDraft(session)) return OPEN_GUARD
   const template = (await getLeagueDraftTemplatePayload(leagueId).catch(() => null))?.template
-  return starterGuardFor(template?.slots, ownPositions, rounds)
+  return starterGuardFor(template?.slots ? templateSlotsForDraft(template.slots, session) : template?.slots, ownPositions, rounds)
 }
 
 /**

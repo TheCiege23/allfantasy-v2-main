@@ -202,6 +202,22 @@ describe("a devy league's college draft auto-picks the best-ranked prospect", ()
     expect(r).toMatchObject({ ok: true, pick: { playerName: 'Has Adp' } })
   })
 
+  it('a measured draft outlook decides before the rank, as it does on the board', async () => {
+    // Ranks are per class: the top-ten recruit of four years ago has been passed over in three drafts.
+    const withOutlook = (name: string, rank: number, draftOutlookPct: number) => ({ ...prospect(name, 'G', rank), draftOutlookPct })
+    hm.getWarmDraftPoolSnapshotFast.mockResolvedValue(
+      warm([withOutlook('Old Top Ten', 4, 6.5), ...filler(), prospect('Ranked No Figure', 'F', 2), withOutlook('Young Thirtieth', 30, 18.9)]),
+    )
+    hm.draftSessionFindFirst.mockResolvedValue(session(true))
+
+    const r = await submitBestAvailableAutopickForExpiredTimer('L1', 'on-clock')
+
+    expect(r).toMatchObject({
+      ok: true,
+      pick: { playerName: 'Young Thirtieth', reason: 'Queue empty; selected the prospect with the best draft outlook available.' },
+    })
+  })
+
   it('with nobody ranked it still makes a pick, by name', async () => {
     hm.getWarmDraftPoolSnapshotFast.mockResolvedValue(warm([prospect('Aaron Center', 'C', null), ...filler(), prospect('Zion Guard', 'G', null)]))
     hm.draftSessionFindFirst.mockResolvedValue(session(true))

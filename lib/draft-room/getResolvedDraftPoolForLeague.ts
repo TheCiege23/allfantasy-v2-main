@@ -40,6 +40,7 @@ import { usageDepthNote } from '@/lib/college/usageDepth'
 import { loadUsageDepthIndex, usageForSchool } from '@/lib/college/usageDepthStore'
 import { devySchoolsInScope, loadDevySchoolConferences } from '@/lib/college/devySchoolConferences'
 import { currentNcaabRosterEvidence } from '@/lib/devy/ncaabRosterPool'
+import { ncaabBoardOutlook } from '@/lib/devy/ncaabProspectProfile'
 import { getPromotedProPlayerIdsExcludedFromRookiePool } from '@/lib/devy'
 import { isC2CLeague, getC2CPromotedProPlayerIdsExcludedFromRookiePool } from '@/lib/merged-devy-c2c'
 import type { LeagueSport } from '@prisma/client'
@@ -187,6 +188,10 @@ export type DraftPoolRawRow = {
   projectedLandingSpot?: string | null
   draftEligibleYear?: number | null
   recruitingRank?: number | null
+  /** A college basketball prospect's chance of being drafted in the drafts he has left, 0-100 (ncaabBoardOutlook). */
+  draftOutlookPct?: number | null
+  /** True when that figure is a lower rank band's: he is at least this likely. */
+  draftOutlookFloor?: boolean
   graduatedToNFL?: boolean
   poolType?: 'college' | 'pro'
   imageUrl?: string | null
@@ -1653,8 +1658,18 @@ async function buildResolvedDraftPoolForLeague(
    * (ADP, then projected scoring, then name), and a prospect has no ADP, so without this the best recruit
    * was listed by name. Not for C2C, whose college players score: that board stays on projected scoring.
    */
-  const devyBoardRank = (p: { recruitingRanking?: number | null }) =>
-    isDevyDynasty && !isC2C && typeof p.recruitingRanking === 'number' ? { recruitingRank: p.recruitingRanking } : {}
+  const devyBoardRank = (p: { sport?: string | null; position?: string | null; classYear?: number | null; recruitingRanking?: number | null; draftProjectionScore?: number | null }) => {
+    if (!isDevyDynasty || isC2C) return {}
+    const rank = typeof p.recruitingRanking === 'number' ? p.recruitingRanking : null
+    // College basketball has a measured draft outlook, and the board lists it before rank (ncaabBoardOutlook).
+    const outlook = p.sport === 'NCAAB'
+      ? ncaabBoardOutlook({ position: p.position ?? null, recruitingRanking: rank, collegeYear: p.classYear ?? null, draftProjectionScore: p.draftProjectionScore ?? null })
+      : null
+    return {
+      ...(rank != null ? { recruitingRank: rank } : {}),
+      ...(outlook ? { draftOutlookPct: outlook.pct, draftOutlookFloor: outlook.floor } : {}),
+    }
+  }
 
   if (strictPoolSeparation && (poolType === 'devy' || poolType === 'college' || poolType === 'startup_college')) {
     // Scoped to the league's college sport: unscoped, an NBA devy league drew NCAAF players and an
