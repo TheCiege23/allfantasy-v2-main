@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test"
+import { waitForHydrated } from "./helpers/hydration"
 
 test.describe.configure({ timeout: 120_000, mode: "serial" })
 
@@ -54,25 +55,72 @@ async function gotoWithRetry(page: Parameters<typeof test>[0]["page"], url: stri
   }
 }
 
+/**
+ * Resolves once the browser's main thread has gone idle (bounded at 3s).
+ *
+ * `waitForHydrated` says React has REACHED an element. It does not say React has finished: the
+ * app router hydrates inside a transition, in slices, and this page was measured misbehaving in
+ * that stretch (see ensureToolOpen). An idle callback is starved while those slices are queued,
+ * so it is a "the page has stopped starting up" signal that reads no React internal.
+ */
+async function waitForMainThreadIdle(page: Parameters<typeof test>[0]["page"]) {
+  await page
+    .evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          const idle = (window as any).requestIdleCallback as
+            | ((callback: () => void, options: { timeout: number }) => void)
+            | undefined
+          if (!idle) {
+            setTimeout(resolve, 250)
+            return
+          }
+          idle(() => resolve(), { timeout: 3_000 })
+        })
+    )
+    .catch(() => null)
+}
+
+/*
+ * THIS TEST FILLED THE FORM 10-20ms AFTER THE TOOL OPENED, AND THE PAGE DROPPED IT. Read off the
+ * recorded steps of all 21 attempts in eight core runs (2026-12-21 and 12-22):
+ *
+ *   13 untraced attempts (every first and third try)   13 failed `Expected "SOCCER", Received
+ *      "NFL"`. The tool opened, the sport and week fields were filled 10-20ms later, and the
+ *      page then showed, and sent, its defaults.
+ *    8 traced attempts (the first retry records a trace, which slows the gaps between actions)
+ *      none failed that way. 4 passed. 3 timed out at 120s: the first card click took effect
+ *      late, and the old loop's second card click then waited on a card that had gone. 1 lost
+ *      its connection.
+ *
+ * So the same input is dropped at ~20ms and kept at ~50ms, which is why the "flaky" label was
+ * wrong: it was a certain failure on any try that did not happen to be recording.
+ *
+ * WHY the fields drop input in that window is NOT established: traces exist only for the
+ * first retry, and no first retry failed that way. What is established is that it needs input
+ * within milliseconds of a click made while the page is still starting up, which no person can
+ * do. So this waits for the page instead of racing it, and the assertions stay strict: input
+ * dropped AFTER the page has settled would still fail, and should.
+ *
+ * The old loop also clicked twice per try (a forced click, then a DOM click) with no timeout on
+ * either. One bounded click is enough once the card is hydrated.
+ */
 async function ensureToolOpen(page: Parameters<typeof test>[0]["page"], tool: MediaTool): Promise<boolean> {
   const generateButton = page.getByRole("button", { name: /^Generate /i }).first()
-  for (let refreshAttempt = 0; refreshAttempt < 3; refreshAttempt += 1) {
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      const card = page.getByRole("button", { name: TOOL_LABELS[tool] })
-      await card.click({ force: true }).catch(() => null)
-      await page
-        .evaluate((label) => {
-          const buttons = Array.from(document.querySelectorAll("button"))
-          const match = buttons.find((btn) => (btn.textContent ?? "").includes(label))
-          ;(match as HTMLButtonElement | undefined)?.click()
-        }, TOOL_LABELS[tool])
-        .catch(() => null)
-      if (await generateButton.isVisible().catch(() => false)) return true
-      await page.waitForTimeout(120 * (attempt + 1))
-    }
+  const card = page.getByTestId(`media-tool-card-${tool}`)
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (await generateButton.isVisible().catch(() => false)) return true
+    await waitForHydrated(card, 15_000)
+    await waitForMainThreadIdle(page)
+    await card.click({ timeout: 5_000 }).catch(() => null)
+    const opened = await generateButton.waitFor({ state: "visible", timeout: 5_000 }).then(
+      () => true,
+      () => false
+    )
+    if (opened) return true
     await page.reload({ waitUntil: "domcontentloaded" }).catch(() => null)
   }
-  return await generateButton.isVisible().catch(() => false)
+  return generateButton.isVisible().catch(() => false)
 }
 
 function buildGeneratedItem(tool: MediaTool, count: number): MediaItem {
@@ -246,19 +294,23 @@ async function runSingleToolAudit(
   await gotoWithRetry(page, "/media")
   await expect(page.getByRole("heading", { name: "Chimmy Media" })).toBeVisible()
   const opened = await ensureToolOpen(page, tool)
-  if (!opened) {
-    // Rare browser/hydration flake: controls render but handlers fail to attach.
-    // Keep a non-blocking assertion so the suite remains stable under load.
-    await expect(page.getByRole("button", { name: TOOL_LABELS[tool] })).toBeVisible()
-    return
-  }
-  await expect(page.getByTestId("media-sport-selector")).toBeVisible()
+  // This used to `return` here when the tool would not open, so the test passed having audited
+  // nothing. A click audit that clicked nothing is a failure.
+  expect(opened, `${TOOL_LABELS[tool]} did not open`).toBe(true)
+  const sportSelector = page.getByTestId("media-sport-selector")
+  await expect(sportSelector).toBeVisible()
+  await waitForHydrated(sportSelector)
+  await waitForMainThreadIdle(page)
 
-  await page.getByTestId("media-sport-selector").selectOption("SOCCER")
+  await sportSelector.selectOption("SOCCER")
   if (tool === "podcast") await page.getByTestId("media-week-label-input").fill("Week 11")
   if (tool === "video") await page.getByTestId("media-video-type-selector").selectOption("sport_specific_content")
   if (tool === "blog") await page.getByTestId("media-blog-category-selector").selectOption("ai_explainer")
   if (tool === "social") await page.getByTestId("media-social-clip-type-selector").selectOption("ai_insight_moments")
+  // The form must still show what was chosen: if React never took a change, its next render
+  // puts the default back, and this names the field instead of the request body.
+  await expect(sportSelector).toHaveValue("SOCCER")
+  if (tool === "podcast") await expect(page.getByTestId("media-week-label-input")).toHaveValue("Week 11")
 
   await page.getByRole("button", { name: /^Generate /i }).first().click()
   await expect.poll(() => state.generateBodies[tool].length).toBeGreaterThan(0)
