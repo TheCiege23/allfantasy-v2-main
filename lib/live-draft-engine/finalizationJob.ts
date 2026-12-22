@@ -1,4 +1,5 @@
-import { isNonplayer, settleInventory } from './draftInventory'
+import { isNonplayer } from './draftInventory'
+import { settleInventory } from './settleInventory'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
