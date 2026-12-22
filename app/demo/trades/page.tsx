@@ -2,6 +2,7 @@ import { cookies } from 'next/headers'
 import { LANG_COOKIE_KEY } from '@/lib/i18n/constants'
 import { getDemoLeagueView, isDemoUnavailable } from '@/lib/demo-league/service'
 import { DemoUnavailableCard } from '@/components/demo-league/DemoUnavailable'
+import { DemoFrozenMark } from '@/components/demo-league/DemoBanner'
 import { DemoTradesScreen } from '@/components/demo-league/DemoScreens'
 
 export const dynamic = 'force-dynamic'
@@ -16,5 +17,10 @@ export default async function DemoTradesPage() {
   const [view, cookieStore] = await Promise.all([getDemoLeagueView(), cookies()])
   const language = cookieStore.get(LANG_COOKIE_KEY)?.value
   if (isDemoUnavailable(view)) return <DemoUnavailableCard />
-  return <DemoTradesScreen view={view} language={language} />
+  return (
+    <>
+      <DemoFrozenMark week={view.frozenWeek} />
+      <DemoTradesScreen view={view} language={language} />
+    </>
+  )
 }

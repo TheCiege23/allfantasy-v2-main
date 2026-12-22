@@ -52,3 +52,12 @@
   }
   .af-core.af-shell[data-demo-league] .af-topbar-right { flex: 0 0 auto; overflow: visible; max-width: none; }
 }
+
+/*
+ * The banner line, live or frozen. The banner (in the layout) carries both; a page showing a frozen
+ * week renders a [data-demo-frozen-week] mark, and these rules swap the line. Without the mark the
+ * live line shows, so a page that forgets the mark is wrong only when the demo is frozen.
+ */
+[data-demo-wording='frozen'] { display: none; }
+.af-core[data-demo-league]:has([data-demo-frozen-week]) [data-demo-wording='live'] { display: none; }
+.af-core[data-demo-league]:has([data-demo-frozen-week]) [data-demo-wording='frozen'] { display: inline; }

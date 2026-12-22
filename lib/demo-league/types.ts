@@ -100,6 +100,11 @@ export type DemoLeagueView = {
   leagueName: string
   settings: DemoLeagueSettings
   currentWeek: number | null
+  /**
+   * Set when the demo is a FROZEN finished week rather than the league as it is right now — a week
+   * number, nothing more. The pages use it to say "final" instead of "synced 3 min ago".
+   */
+  frozenWeek?: number | null
   /** When the source last synced, so the page can say how live "live" is. */
   lastSyncedAt: string | null
   teams: DemoTeam[]

@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { getLeagueRole, isCommissionerRole } from '@/lib/league/permissions'
 import { clearDemoSourceConfig, getDemoSourceConfig, setDemoSourceConfig } from '@/lib/demo-league/config'
 import { resetDemoCache } from '@/lib/demo-league/service'
+import { clearFrozenDemo, freezeDemoAtWeek, getFrozenDemo, listFreezableWeeks } from '@/lib/demo-league/frozenStore'
 
 export const dynamic = 'force-dynamic'
 
@@ -60,7 +61,12 @@ async function describe() {
   const cfg = await getDemoSourceConfig()
   if (!cfg) return { configured: false as const }
   const league = await prisma.league.findUnique({ where: { id: cfg.leagueId }, select: { id: true, name: true, platform: true, sport: true, season: true } })
-  return { configured: true as const, source: cfg, league }
+  // Only what the admin screen shows: never the snapshot itself.
+  const frozenRow = await getFrozenDemo().catch(() => null)
+  const frozen = frozenRow && frozenRow.leagueId === cfg.leagueId
+    ? { week: frozenRow.week, season: frozenRow.season, capturedAt: frozenRow.capturedAt }
+    : null
+  return { configured: true as const, source: cfg, league, frozen, finishedWeeks: await listFreezableWeeks(cfg.leagueId) }
 }
 
 export async function GET() {
@@ -96,9 +102,60 @@ export async function PUT(req: Request) {
     return NextResponse.json({ error: 'You can only use a league you commission as the demo source.' }, { status: 403 })
   }
 
+  // A frozen week belongs to the league it was taken from; a new source starts live.
+  await clearFrozenDemo()
   await setDemoSourceConfig(resolved.id, userId)
   resetDemoCache()
   console.info('[admin/demo-league] demo source changed', { by: userId })
+  return NextResponse.json(await describe())
+}
+
+/**
+ * Freeze the demo on one finished week, or go back to live: `{ "week": 12 }` / `{ "week": null }`.
+ * Same three gates as PUT. The week must be finished in the source league as it is right now.
+ */
+export async function POST(req: Request) {
+  const a = await requireAdmin()
+  if (!a.ok) return a.res
+  const userId = a.user?.id
+  if (!userId) return NextResponse.json({ error: 'Sign in with your admin account (not only the admin password) to freeze the demo.' }, { status: 403 })
+  if (!allowedEmail(a.user?.email)) return NextResponse.json({ error: 'This admin account may not change the demo league.' }, { status: 403 })
+
+  let week: unknown
+  try {
+    week = ((await req.json()) as { week?: unknown }).week
+  } catch {
+    return NextResponse.json({ error: 'Send JSON: { "week": 12 } to freeze, or { "week": null } to go back to live.' }, { status: 400 })
+  }
+
+  const cfg = await getDemoSourceConfig()
+  if (!cfg) return NextResponse.json({ error: 'Set a demo source league first.' }, { status: 409 })
+  // The source was set by someone who commissioned it then; check again now, for whoever is freezing.
+  if (!isCommissionerRole(await getLeagueRole(cfg.leagueId, userId))) {
+    return NextResponse.json({ error: 'You can only freeze a league you commission.' }, { status: 403 })
+  }
+
+  if (week === null) {
+    await clearFrozenDemo()
+    resetDemoCache()
+    console.info('[admin/demo-league] demo unfrozen', { by: userId })
+    return NextResponse.json(await describe())
+  }
+  if (typeof week !== 'number' || !Number.isInteger(week) || week < 1 || week > 30) {
+    return NextResponse.json({ error: 'week must be a whole number, or null to go back to live.' }, { status: 400 })
+  }
+
+  const result = await freezeDemoAtWeek(cfg.leagueId, week, userId)
+  if (!result.ok) {
+    const weeks = result.finishedWeeks.length ? ` Finished weeks: ${result.finishedWeeks.join(', ')}.` : ''
+    const error =
+      result.reason === 'source_missing' ? 'The demo source league could not be read.'
+      : result.reason === 'no_such_week' ? `The league has no week ${week}.${weeks}`
+      : `Week ${week} is not finished yet, so it cannot be frozen.${weeks}`
+    return NextResponse.json({ error }, { status: result.reason === 'source_missing' ? 404 : 409 })
+  }
+  resetDemoCache()
+  console.info('[admin/demo-league] demo frozen', { by: userId, week })
   return NextResponse.json(await describe())
 }
 
@@ -106,6 +163,7 @@ export async function DELETE() {
   const a = await requireAdmin()
   if (!a.ok) return a.res
   if (!a.user?.id || !allowedEmail(a.user?.email)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  await clearFrozenDemo()
   await clearDemoSourceConfig()
   resetDemoCache()
   return NextResponse.json({ configured: false })

@@ -123,7 +123,9 @@ export function buildDemoLeagueView(src: SourceSnapshot, aliasIndex: Map<string,
   }
 
   // ── Current week + matchups ────────────────────────────────────────────────
-  const currentWeek = weeks.find((w) => !weekIsComplete(w)) ?? weeks[weeks.length - 1] ?? null
+  // A frozen demo stays on its finished week; a pin naming a week the source does not hold is ignored.
+  const pinnedWeek = src.pinnedWeek != null && weeks.includes(src.pinnedWeek) ? src.pinnedWeek : null
+  const currentWeek = pinnedWeek ?? weeks.find((w) => !weekIsComplete(w)) ?? weeks[weeks.length - 1] ?? null
 
   const matchups: DemoMatchup[] = []
   if (currentWeek != null) {
@@ -284,6 +286,7 @@ export function buildDemoLeagueView(src: SourceSnapshot, aliasIndex: Map<string,
       waiverType: src.league.waiverType,
     },
     currentWeek,
+    frozenWeek: pinnedWeek,
     lastSyncedAt: src.league.lastSyncedAt ? src.league.lastSyncedAt.toISOString() : null,
     teams,
     standings,

@@ -14,6 +14,7 @@
 import 'server-only'
 import { getDemoSourceConfig, ensureTeamAliases } from './config'
 import { loadDemoSource } from './source'
+import { getFrozenDemo } from './frozenStore'
 import { buildDemoLeagueView } from './view'
 import { DemoRedactor } from './redactor'
 import type { DemoLeagueView, DemoUnavailable } from './types'
@@ -48,11 +49,16 @@ export async function getDemoContext(): Promise<DemoContext | DemoUnavailable> {
   if (cache && cache.sourceId === cfg.leagueId && Date.now() - cache.at < CACHE_TTL_MS) return cache.ctx
 
   try {
-    const src = await loadDemoSource(cfg.leagueId)
+    // A frozen week, when one was taken FOR THIS source league, replaces the live read. One taken
+    // for a different league is ignored (the admin route clears it when the source changes; this is
+    // the second lock). An unreadable one reads as "none", so the demo falls back to live.
+    const frozen = await getFrozenDemo().catch(() => null)
+    const useFrozen = frozen != null && frozen.leagueId === cfg.leagueId
+    const src = useFrozen ? frozen.snapshot : await loadDemoSource(cfg.leagueId)
     if (!src) return { demo: true, available: false, reason: 'source_missing' }
 
     const aliases = await ensureTeamAliases(cfg.leagueId, src.teams.map((t) => t.key))
-    const built = buildDemoLeagueView(src, aliases)
+    const built = buildDemoLeagueView(src, aliases, useFrozen ? new Date(frozen.capturedAt) : new Date())
     const redactor = new DemoRedactor(built.sensitive, built.protectedStrings)
 
     let view = redactor.scrubDeep(built.view)
