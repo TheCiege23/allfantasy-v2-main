@@ -48,26 +48,38 @@ function buildState() {
   })
 }
 
+type PlayoffMatchup = NflRedraftPlayoffRuntimeState['bracket']['rounds'][number]['matchups'][number]
+
+function scoreMatchup(matchup: PlayoffMatchup, index: number, baseScore: number): PlayoffMatchup {
+  return matchup.bye
+    ? matchup
+    : { ...matchup, homeScore: baseScore + index, awayScore: baseScore - 8 - index, status: 'final' }
+}
+
+/*
+ * Scores the round being played in BOTH brackets.
+ *
+ * The lower bracket plays alongside the championship round of the same number, and
+ * finalizeNflRedraftPlayoffChampion refuses while it is unfinished ("The consolation bracket is
+ * not complete."): its result is part of the final standings, and nothing scores it once the
+ * season completes. This page used to score the championship rounds alone, so the consolation
+ * game between the two non-playoff teams never got a result and "Finalize" could not crown a
+ * champion. __tests__/g40-nfl-redraft-playoff-runtime.test.ts scores both the same way.
+ */
 function scoreActiveRound(state: NflRedraftPlayoffRuntimeState, baseScore: number): NflRedraftPlayoffRuntimeState {
+  const active = state.bracket.rounds.find((round) => round.status === 'active')
   return {
     ...state,
     bracket: {
       ...state.bracket,
       rounds: state.bracket.rounds.map((round) =>
         round.status === 'active'
-          ? {
-              ...round,
-              matchups: round.matchups.map((matchup, index) =>
-                matchup.bye
-                  ? matchup
-                  : {
-                      ...matchup,
-                      homeScore: baseScore + index,
-                      awayScore: baseScore - 8 - index,
-                      status: 'final',
-                    },
-              ),
-            }
+          ? { ...round, matchups: round.matchups.map((matchup, index) => scoreMatchup(matchup, index, baseScore)) }
+          : round,
+      ),
+      consolationRounds: state.bracket.consolationRounds.map((round) =>
+        active && round.roundNumber === active.roundNumber
+          ? { ...round, matchups: round.matchups.map((matchup, index) => scoreMatchup(matchup, index, baseScore)) }
           : round,
       ),
     },
