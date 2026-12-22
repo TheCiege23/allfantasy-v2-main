@@ -2,6 +2,8 @@
 
 import '@/components/league/league-admin.css'
 
+import { ConvertDynasty } from '@/components/salary-cap/ConvertDynasty'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import type { ReactNode } from 'react'
 import type { SubPanelContext } from '@/app/league/[leagueId]/components/LeagueSettingsSubPanels'
 import type { SettingsSubPageId } from '@/lib/league-settings-home/buildLeagueSettingsHome'
@@ -52,7 +54,17 @@ export function LeagueSettingsSubPageBody({
       body = <ConceptRulesTab {...props} />
       break
     case 'roster':
-      body = <RostersTab {...props} />
+      body = (
+        <>
+          {ctx.isCommissioner && ctx.league.isDynasty && ctx.league.leagueType === 'dynasty' &&
+            isNativePlatform(ctx.league.platform) && (
+              <div className="px-4 pt-4 sm:px-6">
+                <ConvertDynasty leagueId={leagueId} key={leagueId} />
+              </div>
+            )}
+          <RostersTab {...props} />
+        </>
+      )
       break
     case 'scoring':
       body = <ScoringTab {...props} />

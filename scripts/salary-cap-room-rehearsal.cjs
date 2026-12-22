@@ -353,9 +353,10 @@ async function run() {
     // Resume each generator only after all sports have reached the same boundary.
     const scheduled = E.CAP_QA_SCHEDULE==='1'
     const lifecycle=E.CAP_QA_CONTRACTS==='1'
-    const interactive=!scheduled && !lifecycle
+    const conversion=E.CAP_QA_CONVERSION==='1'
+    const interactive=!scheduled && !lifecycle && !conversion
     if (scheduled || lifecycle) assert.equal(E.CAP_QA_ACTIONS,'1')
-    async function* exerciseSport(sport) {
+    async function* exerciseSport(sport,mobile=false) {
       const uid = managers[0],
         other = managers[1],
         leagueId = randomUUID(),
@@ -384,7 +385,7 @@ async function run() {
             name: 'QA ' + sport,
             sport,
             season: 2031,
-            leagueType: 'salary_cap',
+            leagueType: conversion?'dynasty':'salary_cap',
             isDynasty: true,
             leagueSize: 6,
             playoffTeams: 4,
@@ -414,10 +415,10 @@ async function run() {
               dynasty_rookie_draft_calendar: { autoOpen: true, autoStartDays: 7 },
             },
             status: 'active',
-            lifecycleState: 'drafting',
+            lifecycleState: conversion?'offseason':'drafting',
           },
         })
-        await db.salaryCapLeagueConfig.create({
+        if(!conversion) await db.salaryCapLeagueConfig.create({
           data: {
             leagueId,
             startupCap: 200,
@@ -450,7 +451,7 @@ async function run() {
             },
           })
           await db.roster.create({
-            data: { id, leagueId, platformUserId: user, redraftRosterId: rr.id, playerData: { players: [] } },
+            data: { id, leagueId, platformUserId: user, redraftRosterId: rr.id, playerData: { players: conversion?['test-'+leagueId+'-owned-'+idx]:[] } },
           })
           await db.leagueTeam.create({
             data: {
@@ -462,6 +463,10 @@ async function run() {
               ownerName: p,
             },
           })
+        }
+        if(conversion){
+          await require('./salary-cap-staging-ui.cjs').convert({browser,db,uid,leagueId,login,sport,mobile})
+          return
         }
         // Begin with one auctioned veteran per team. Each bidder wins the previous manager's nomination.
         const startup = await db.draftSession.create({
@@ -811,7 +816,8 @@ async function run() {
         await db.league.deleteMany({ where: { id: leagueId, tenantId, userId: uid } })
       }
     }
-    const fixtures = sports.map(exerciseSport)
+    const fixtures = sports.flatMap(sport=>conversion
+      ? [exerciseSport(sport,false),exerciseSport(sport,true)] : [exerciseSport(sport)])
     try {
       const drafts=[]
       for (const fixture of fixtures) {

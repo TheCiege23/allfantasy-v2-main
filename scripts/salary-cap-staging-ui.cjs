@@ -172,6 +172,40 @@ module.exports=async function creation({browser,uid,login,db,sport,mobile}){
     await db.league.deleteMany({where:{userId:uid,name}})
   }
 }
+module.exports.convert=async function convert({browser,db,uid,leagueId,login,sport,mobile}){
+  const page=await module.exports.privatePage(browser,login,uid,mobile)
+  const label=sport+' '+(mobile?'phone':'desktop')
+  try {
+    await page.goto(origin+'/league/'+leagueId+'?settingsPanel=roster',{waitUntil:'domcontentloaded'})
+    const heading=page.getByText('Convert dynasty to salary cap',{exact:true})
+    await heading.click({timeout:16000})
+    const panel=page.locator('details').filter({has:heading}).last()
+    await panel.getByLabel(/Team cap/).fill('300')
+    const submit=async name=>{
+      const [r]=await Promise.all([
+        page.waitForResponse(r=>r.url().endsWith('/salary-cap/convert')&&r.request().method()==='POST'),
+        panel.getByRole('button',{name}).click()
+      ])
+      assert.ok(r.ok(),name+' '+r.status())
+    }
+    await submit('Preview rosters')
+    const rows=panel.locator('fieldset')
+    await rows.first().waitFor()
+    assert.equal(await rows.count(),6)
+    for(const group of await rows.all()){
+      await group.getByLabel('salary',{exact:true}).fill('11')
+      await group.getByLabel('years',{exact:true}).fill('2')
+    }
+    await submit('Apply contracts and convert league')
+    const updated=await db.league.findUniqueOrThrow({where:{id:leagueId}})
+    assert.ok(updated.isDynasty && updated.leagueType==='salary_cap')
+    assert.equal(await db.playerContract.count({where:{leagueId,salary:11,yearsTotal:2}}),6)
+    console.log('CAP_CONVERT',label,'PASS')
+  }catch(e){
+    console.log('CAP_CONVERT',label,'FAIL',e.message.split('\n')[0].slice(0,125))
+    process.exitCode=1
+  }finally{await page.context().close()}
+}
 module.exports.privatePage=async function privatePage(browser,login,uid,mobile){
   const {cookies,host}=await login(uid)
   const ctx=await browser.newContext({serviceWorkers:'block',isMobile:mobile,hasTouch:mobile,
