@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { encode } from 'next-auth/jwt'
 import { hasFeatureAccessForPlans } from '../lib/subscription/feature-access'
+import { clickHydrated } from './helpers/hydration'
 
 const guide = '/e2e/commissioner-hub-guide'
 const flag = {
@@ -97,21 +98,40 @@ test.describe('Commissioner Hub release', () => {
       } }))
       await page.goto(guide + '?format=guillotine&plan=supreme', { waitUntil: 'domcontentloaded' })
       const charts = page.getByTestId('commissioner-visuals')
+      /*
+       * THE PANEL THIS TEST WAS WRITTEN FOR GAINED TWO VIEWS (#4688, #4691, 2026-12-09), and the
+       * test kept describing the old one. Manager activity now opens on "Columns" (managers active
+       * by week); the per-manager cells this test checks are the "Calendar" view, one click away.
+       * The health history is a plotted line whose points are buttons, where it used to be one
+       * <span> per score. And every chart's export buttons sit inside a closed "Export chart"
+       * disclosure. Nothing here was removed from the product; the test just has to get to it.
+       */
+      const activityView = charts.getByRole('group', { name: 'Manager activity view' })
+      const calendar = activityView.getByRole('button', { name: 'Calendar', exact: true })
+      await clickHydrated(calendar)
+      await expect(calendar).toHaveAttribute('aria-pressed', 'true')
       await expect(charts.getByRole('button', { name: /Active Team, week of .+, 1 active day/ })).toBeVisible()
       await expect(charts.getByRole('button', { name: /Unknown Team, week of .* activity unverified/ }).first()).toHaveText('—')
-      await expect(charts.getByLabel('Measured league health history').locator('span')).toHaveCount(2)
+      // Two recorded scores in the fixture, so two points on the health line.
+      await expect(charts.getByRole('figure', { name: 'Measured league health history' }).getByRole('button')).toHaveCount(2)
       const chartCell = charts.getByRole('button', { name: /Active Team, week of .+, 1 active day/ })
       await chartCell.focus()
       await page.keyboard.press('Enter')
-      await expect(charts.getByRole('status')).toContainText(today)
+      // Each chart has its own status line now, so name the one this cell fills.
+      await expect(charts.getByRole('status').filter({ hasText: 'Active Team' })).toContainText(today)
       const horizontalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
       expect(horizontalOverflow).toBe(false)
+      // The activity chart's own export disclosure (its label names the view on screen).
+      const activityExport = charts.locator('details.af-ch-export').filter({
+        has: page.locator('summary[aria-label="Export chart · Manager activity calendar"]'),
+      })
+      await activityExport.locator('summary').click()
       const download = page.waitForEvent('download')
-      await charts.getByRole('button', { name: 'Download CSV', exact: true }).last().click()
+      await activityExport.getByRole('button', { name: 'Download CSV', exact: true }).click()
       expect((await download).suggestedFilename()).toBe('commissioner-manager-activity.csv')
       if (viewport.width === 1440) {
-        await charts.getByRole('button', { name: 'Copy chart image', exact: true }).last().click()
-        await expect(charts.getByRole('status').filter({ hasText: /Chart copied\.|Chart downloaded\./ })).toBeVisible({ timeout: 15000 })
+        await activityExport.getByRole('button', { name: 'Copy chart image', exact: true }).click()
+        await expect(activityExport.getByRole('status').filter({ hasText: /Chart copied\.|Chart downloaded\./ })).toBeVisible({ timeout: 15000 })
       }
       await charts.getByRole('link', { name: 'Full activity calendar' }).click()
       await expect(page.getByTestId('hub-operations-activity')).toHaveAttribute('open', '')
