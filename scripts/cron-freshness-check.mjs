@@ -973,6 +973,21 @@ export function heartbeatState(freshness, latestStatus, previousStatus = null) {
   return 'OK'
 }
 
+/**
+ * Why a heartbeat is DEGRADED, in the one field the alert prints.
+ *
+ * .github/workflows/cron-freshness.yml builds its alert from `detail` and never reads `caveat`. The
+ * reason used to live only in `caveat`, so every DEGRADED line on the alert issue ended after the path
+ * and nobody could tell a failing job from a partial one (#4988).
+ *
+ * ⚠ STATUS WORDS ONLY, NEVER THE ROW'S error_message: the alert issue is public.
+ */
+export function degradedDetail(latestStatus) {
+  return latestStatus === 'partial'
+    ? 'arriving on cadence and PARTIAL twice in a row — read the errors on the last two runs'
+    : `arriving on cadence and FAILING — latest run status "${latestStatus}"`
+}
+
 // ───────────────────────────── formatting ────────────────────────────────
 
 function fmtAge(ms) {
@@ -1140,11 +1155,10 @@ async function main() {
           ageMs,
           latestStatus,
           state,
+          ...(state === 'DEGRADED' ? { detail: degradedDetail(latestStatus) } : {}),
           caveat:
-            state === 'DEGRADED' && latestStatus === 'partial'
-              ? 'arriving on cadence and PARTIAL twice in a row — read the errors on the last two runs'
-              : state === 'DEGRADED'
-              ? `arriving on cadence and FAILING — latest run status "${latestStatus}"`
+            state === 'DEGRADED'
+              ? null
               : latestStatus === 'partial'
                 ? 'heartbeat: on cadence; latest run was PARTIAL — check what the job means by that'
                 : 'heartbeat: proves the job RAN, not that it succeeded',
@@ -1319,6 +1333,7 @@ async function main() {
         : r.state === 'IDLE' ? 'idle'
         : r.state === 'STALE' ? 'STALE'
         : r.state === 'EMPTY' ? 'EMPTY'
+        : r.state === 'DEGRADED' ? 'DEGRADED'
         : r.state === 'UNPOPULATED' ? 'NULLCOL'
         : 'CONFIG'
       /*
@@ -1329,7 +1344,7 @@ async function main() {
        */
       const age = r.detail ?? `${fmtAge(r.ageMs)} old (allow ${fmtAge(r.allowanceMs)})`
       const kind = r.kind === 'heartbeat' ? 'hb ' : '   '
-      console.log(`  ${mark.padEnd(7)} ${r.tier.padEnd(5)} ${kind}${r.path.padEnd(52)} ${age}`)
+      console.log(`  ${mark.padEnd(8)} ${r.tier.padEnd(5)} ${kind}${r.path.padEnd(52)} ${age}`)
       if (r.caveat) console.log(`             ^ ${r.caveat}`)
     }
     if (unmonitored.length > 0) {
