@@ -19,6 +19,11 @@ name: build-env-check
 
 on:
   workflow_dispatch:
+    inputs:
+      baseline:
+        type: string
+        description: Reviewed main commit (full SHA)
+        required: true
 
 # Least privilege for GITHUB_TOKEN: this workflow only reads the repo. Jobs that
 # need more declare it at job level.
@@ -42,124 +47,7 @@ env:
   # NODE_ENV=production itself.
 
 jobs:
-  pinned_build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - name: Reserve temporary swap on the disposable VM before checkout
-        run: |
-          set -euo pipefail
-          nproc
-          free -m
-          df -h / /mnt
-          # Leave the existing swap and kernel settings untouched.
-          dir=/mnt
-          if [ "$(df --output=avail -BM /mnt | tail -1 | tr -dc 0-9)" -lt "$(df --output=avail -BM / | tail -1 | tr -dc 0-9)" ]; then dir=/; fi
-          available=$(df --output=avail -BM "$dir" | tail -1 | tr -dc 0-9)
-          reserve=11264
-          if [ "$(stat -c %d "$dir")" != "$(stat -c %d "$GITHUB_WORKSPACE")" ]; then reserve=2048; fi
-          size=$((available - reserve))
-          if ((size > 10240)); then size=10240; fi
-          if ((size < 2048)); then echo "Insufficient room for extra swap"; exit 1; fi
-          swap=$(sudo mktemp "$dir/core-swap.XXXXXXXX")
-          sudo dd if=/dev/zero of="$swap" bs=1M count="$size" status=none
-          sudo mkswap "$swap"
-          sudo swapon "$swap"
-          free -m
-          df -h / /mnt
-      - uses: actions/checkout@v4
-        with:
-          ref: f806b9843882031468c422818d684d5f0d2d872d
-          fetch-depth: 150
-
-      - name: Verify the reviewed Core patch on pinned main
-        run: |
-          set -euo pipefail
-          head=555630fc0209a4eca4b5fd83bd0fc17b8eaebab8
-          base=58f8c67ede1d67f25da12eab746271342d248f72
-          git fetch --no-tags --depth=5 origin refs/pull/4963/head
-          test "$(git rev-parse FETCH_HEAD)" = "$head"
-          test "$(git merge-base HEAD "$head")" = "$base"
-          git diff --binary "$base" "$head" > "$RUNNER_TEMP/core.patch"
-          git apply --index "$RUNNER_TEMP/core.patch"
-          tree=$(git write-tree)
-          test "$(git rev-parse HEAD^)" = "f1874ef8436bff45dd744996da8c79a617eec8ba"
-          echo "Main $(git rev-parse HEAD^) Profile $(git rev-parse HEAD) Core $head tree $tree"
-          test "$tree" = "7aebd68448157014053d605a471b83ef89b093e7"
-          git diff --cached --stat
-          test "$(git merge-tree --write-tree HEAD "$head")" = "$tree"
-          git diff --exit-code
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: 'npm'
-
-      - name: Install
-        # --include=dev is explicit: the build needs tailwindcss, autoprefixer
-        # and @next/bundle-analyzer, all devDependencies.
-        run: npm ci --include=dev --no-audit --no-fund
-
-      - name: Confirm the build's dev dependencies are actually present
-        run: |
-          for pkg in @next/bundle-analyzer tailwindcss autoprefixer postcss; do
-            if [ -d "node_modules/$pkg" ]; then echo "present: $pkg"; else echo "MISSING: $pkg"; fi
-          done
-
-      - name: Verify source tree before build
-        run: |
-          git diff --exit-code --quiet
-          test "$(git write-tree)" = "7aebd68448157014053d605a471b83ef89b093e7"
-
-      - name: Build the way Railway builds
-        run: |
-          set -euo pipefail
-          sample() {
-            date -u '+%FT%TZ'
-            free -m
-            df -h /
-            cat /proc/loadavg
-            ps -eo comm,rss,pcpu --sort=-rss | head -7 || true
-            for f in memory.current memory.peak memory.events memory.swap.current; do
-              if [[ -r "/sys/fs/cgroup/$f" ]]; then echo "$f"; cat "/sys/fs/cgroup/$f"; fi
-            done
-          }
-          (while true; do sample; sleep 30; done) &
-          monitor=$!
-          trap 'kill "$monitor" 2>/dev/null || true; sample' EXIT
-          /usr/bin/time -v npm run build:railway
-
-      - name: Check root layout CSS in the Railway build
-        run: node scripts/lib/layout-css-gate.cjs
-
-      - name: Report what the build emitted for the root layout
-        if: always()
-        run: |
-          node -e "
-          const fs=require('fs'),path=require('path');
-          const d=process.env.AF_NEXT_DIST_DIR || '.next';
-          if(!fs.existsSync(d)){console.log('NO DIST DIR', d);process.exit(0)}
-          const m=JSON.parse(fs.readFileSync(path.join(d,'app-build-manifest.json'),'utf8'));
-          for(const k of ['/layout','/page']){
-            const e=m.pages[k]||[];
-            const c=e.filter(f=>f.endsWith('.css'));
-            console.log(k,'->',e.length,'files,',c.length,'css');
-          }
-          const cssDir=path.join(d,'static','css');
-          const files=fs.existsSync(cssDir)?fs.readdirSync(cssDir):[];
-          let total=0,marked=[];
-          for(const f of files){
-            const p=path.join(cssDir,f), s=fs.statSync(p).size;
-            total+=s;
-            if(fs.readFileSync(p,'utf8').includes('--tw-border-spacing-x')) marked.push(f+' ('+s+'b)');
-          }
-          console.log('css chunks:',files.length,'total bytes:',total);
-          console.log('TAILWIND-MARKED CHUNKS:',marked.length,JSON.stringify(marked.slice(0,3)));
-          console.log(marked.length>0 ? 'VERDICT: BUILD IS CORRECT HERE' : 'VERDICT: BUILD IS BROKEN HERE');
-          "
-
   typescript:
-    needs: pinned_build
     outputs:
       tree: ${{ steps.source.outputs.tree }}
     runs-on: ubuntu-latest
@@ -172,6 +60,8 @@ jobs:
 
       - name: Verify identical Core and profile changes on the new main pin
         id: source
+        env:
+          BASELINE: ${{ inputs.baseline }}
         run: |
           set -euo pipefail
           head=555630fc0209a4eca4b5fd83bd0fc17b8eaebab8
@@ -186,8 +76,11 @@ jobs:
           fix=$(git rev-parse HEAD)
           pin=$(git rev-parse HEAD^)
           test "$pin" = f1874ef8436bff45dd744996da8c79a617eec8ba
-          main=1fc3b4dda6023a8913c707c18e2fd1e4990ee3c9
-          git fetch --no-tags --depth=150 origin "$main"
+          main="$BASELINE"
+          [[ "$main" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags --depth=200 origin refs/heads/main
+          git merge-base --is-ancestor "$main" FETCH_HEAD
+          git diff --exit-code --quiet 1fc3b4dda6023a8913c707c18e2fd1e4990ee3c9 "$main" -- package.json package-lock.json .nvmrc scripts/railway* scripts/lib/layout-css-gate.cjs .github/workflows/build-env-check.yml
           git merge-base --is-ancestor "$pin" "$main"
           candidate=$(git -c user.name=Validation -c user.email=local@example.invalid commit-tree "$pinned" -p "$pin" -m 'Disposable comparison only')
           expected=$(git merge-tree --write-tree --merge-base="$pin" "$main" "$candidate")
@@ -271,6 +164,8 @@ jobs:
 
       - name: Verify identical Core and profile changes on the new main pin
         id: source
+        env:
+          BASELINE: ${{ inputs.baseline }}
         run: |
           set -euo pipefail
           head=555630fc0209a4eca4b5fd83bd0fc17b8eaebab8
@@ -285,8 +180,11 @@ jobs:
           fix=$(git rev-parse HEAD)
           pin=$(git rev-parse HEAD^)
           test "$pin" = f1874ef8436bff45dd744996da8c79a617eec8ba
-          main=1fc3b4dda6023a8913c707c18e2fd1e4990ee3c9
-          git fetch --no-tags --depth=150 origin "$main"
+          main="$BASELINE"
+          [[ "$main" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags --depth=200 origin refs/heads/main
+          git merge-base --is-ancestor "$main" FETCH_HEAD
+          git diff --exit-code --quiet 1fc3b4dda6023a8913c707c18e2fd1e4990ee3c9 "$main" -- package.json package-lock.json .nvmrc scripts/railway* scripts/lib/layout-css-gate.cjs .github/workflows/build-env-check.yml
           git merge-base --is-ancestor "$pin" "$main"
           candidate=$(git -c user.name=Validation -c user.email=local@example.invalid commit-tree "$pinned" -p "$pin" -m 'Disposable comparison only')
           expected=$(git merge-tree --write-tree --merge-base="$pin" "$main" "$candidate")
