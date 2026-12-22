@@ -275,6 +275,26 @@ jobs:
         # guarantee zero. If they persist, the next lever is fewer specs per shard,
         # not more memory.
         NODE_OPTIONS: --max-old-space-size=8192
+        # 10 GB for the SERVER only (2026-12-22, #4976); the test runner keeps the 8 GB above.
+        #
+        # The restarts persisted at 8 GB. Measured on four core runs that night, the three shards
+        # together logged 16-27 "approaching the used memory threshold" warnings per run (by shard:
+        # 9-17, 4-5, 6-7), 7-8 connection errors and 43-49 test-timeout lines, in 1.1-1.4 h a shard.
+        #
+        # One run at 10 GB (50991961815): 9 warnings (4 / 2 / 3), 4 connection errors, 14 timeout
+        # lines, 55-60 min a shard. Its branch also carried six spec fixes, which account for a
+        # few of the timeout lines; the restart count does not depend on them.
+        #
+        # DO NOT GO TO 12 GB ON THIS RUNNER. Run 50975617006 tried it: shards 1 and 2 logged 3 and 1
+        # warnings, but shard 3 never finished. On BOTH attempts the runner "received a shutdown
+        # signal" (exit 143) at the same point, the 19th test (the league page), with no restart
+        # warning before it. The likely reading is that the 16 GB runner ran out of memory before
+        # the heap reached the 9.8 GB restart line; the logs do not prove it. One run is one run:
+        # if a core shard ever dies with that shutdown message, come back here first.
+        #
+        # The note above says the next lever is fewer specs per shard. That still holds for what
+        # remains: this cuts the restarts by about 60%, it does not remove them.
+        PLAYWRIGHT_SERVER_NODE_OPTIONS: --max-old-space-size=10240
       run: npm run test:e2e:core -- --shard=${{ matrix.shard }}
     - name: Run Playwright tests (retention engagement)
       if: matrix.lane == 'retention-engagement'
