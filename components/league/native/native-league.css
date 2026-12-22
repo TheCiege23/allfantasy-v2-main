@@ -95,10 +95,13 @@
    keep their own rules: hence :not([data-compact=true]). The sport line and the rules link share a line.
    An imported league also carries a Go-to button and a note, and still ended 272px down. So the settings
    button is icon-only here, as it already is on a phone (it keeps its aria-label), and the note sits beside
-   the Go-to button when there is 220px for it: 219px. */
+   the Go-to button when there is 220px for it: 219px.
+   A redraft league's HOME tab is not compact: it shows the full heading with the season track (.nl-rd-track)
+   where other formats have the rail. It is hidden with the rail, or it stays in the one row as a full-width
+   item and squeezes the league name. */
 @media(min-width:768px) and (max-height:500px){
   .nl-league-heading:not([data-compact=true]){flex-wrap:nowrap;padding:12px 18px;margin-bottom:14px}
-  .nl-league-heading:not([data-compact=true]) :is(.nl-phase,.nl-badges){display:none}
+  .nl-league-heading:not([data-compact=true]) :is(.nl-phase,.nl-badges,.nl-rd-track){display:none}
   .nl-league-heading:not([data-compact=true]) .nl-heading-avatar{width:44px;height:44px;flex-basis:44px;font-size:15px}
   .nl-league-heading:not([data-compact=true]) .nl-heading-name{display:flex;flex-wrap:wrap;align-items:center;column-gap:10px}
   .nl-league-heading:not([data-compact=true]) .nl-heading-name>*{flex-basis:100%}
