@@ -41,6 +41,10 @@ async function rules(page,db,leagueId) {
   if(!response.ok()) throw Error('rule save '+response.status()+' '+(await response.json()).error)
   const found=await db.salaryCapLeagueConfig.findUniqueOrThrow({where:{leagueId}})
   assert.equal(found.futureDraftType,'linear')
+  for (const key of ['deadMoneyEnabled','rolloverEnabled','capFloorEnabled','extensionsEnabled',
+    'franchiseTagEnabled','weightedLotteryEnabled','rookieOptionEnabled','restrictedFreeAgencyEnabled',
+    'holdbackUntilDraftsFinish']) assert.equal(found[key],true,key)
+  assert.ok(found.retentionDeadline && found.extensionWindowEndsAt && found.offseasonPhaseEndsAt)
   for(const [key,value] of Object.entries(changes)) assert.equal(Number(found[key]),value,key)
   await page.reload({waitUntil:'domcontentloaded'})
   await edit.click({timeout:18000})
@@ -98,7 +102,17 @@ module.exports=async function creation({browser,uid,login,db,sport,mobile}){
     await click('g30-privacy-private')
     await click('g30-next')
     await id('g30-draft-step').waitFor()
-    const fieldset=page.locator('fieldset').filter({hasText:'Salary cap rules'})
+    const fieldset=page.locator('fieldset').filter({has:page.locator('legend',{hasText:'Salary cap rules'})}).last()
+    assert.equal(await id('g31-draft-type-auction').getAttribute('aria-pressed'),'true')
+    if(await id('g30-te-premium-toggle').isVisible()){
+      const toggle=id('g30-te-premium-toggle')
+      const before=await toggle.isChecked()
+      await toggle.check()
+      for (const preset of await page.locator('button[data-testid^=g30-te-premium-option-]').all()) await preset.click()
+      await click('g30-te-premium-custom')
+      await fill('g30-te-premium-custom-input','0.5')
+      if(!before) await toggle.uncheck()
+    }
     await fieldset.getByLabel(/Reserve for after/).waitFor()
     for(const tile of await page.locator('button[data-testid^="g31-draft-type-"]:visible').all()){
       if(await tile.isEnabled()) await tile.click()
@@ -106,7 +120,7 @@ module.exports=async function creation({browser,uid,login,db,sport,mobile}){
     await click('g31-draft-type-auction')
     await fieldset.getByLabel(/Team salary cap/).fill('300')
     await fieldset.getByLabel(/Reserve for after/).fill('30')
-    await fieldset.getByRole('checkbox').check()
+    await fieldset.getByRole('checkbox',{name:/Allow franchise tags/}).check()
     const scoring=id('g30-scoring-preset')
     if(await scoring.isVisible()){
       const value=await scoring.inputValue()
