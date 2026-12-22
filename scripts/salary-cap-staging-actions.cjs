@@ -121,16 +121,26 @@ module.exports = async function actions({ leagueId, owners, ids, sport, position
     const add = entries.at(-1)
     const existing = await db.playerContract.findFirstOrThrow({ where: { leagueId, rosterId: ids[2], yearSigned: 2032 } })
     const base = '/api/waiver-wire/leagues/' + leagueId
-    await call(2,base+'/claims',{ addPlayerId:add.playerId,dropPlayerId:existing.playerId,
+    if(scheduled){
+      // Several sports default to immediate free agency. Use a pending FAAB
+      // claim so a successful signing proves a scheduled sweep was required.
+      const {upsertLeagueWaiverSettings}=require('../lib/waiver-wire/settings-service')
+      await upsertLeagueWaiverSettings(leagueId,{waiverType:'faab',faabBudget:100,instantFaAfterClear:false})
+    }
+    const submitted=await call(2,base+'/claims',{ addPlayerId:add.playerId,dropPlayerId:existing.playerId,
       faabBid: 1, metadata: { playerName:add.name,position,team:'FA' } })
     const due = new Date(Date.now()+(scheduled?3600000:-60000))
     await db.leagueWaiverState.upsert({ where: { leagueId }, create: { leagueId, nextRunAt:due }, update:{nextRunAt:due} })
     if (scheduled) {
+      assert.equal(submitted.fcfsProcessedImmediately,false)
+      assert.equal(submitted.claim.status,'pending')
       const where={leagueId,playerId:add.playerId}
       assert.equal(await db.playerContract.count({where}),0)
       return {sport,ready:async()=>{
         const deal=await db.playerContract.findFirst({where})
         if(!deal) return false
+        const processed=await db.waiverClaim.findUniqueOrThrow({where:{id:submitted.claim.id}})
+        assert.notEqual(processed.status,'pending')
         assert.ok(deal.rosterId===ids[2] && deal.salary>0 && deal.yearsTotal>0,'wrong waiver terms')
         return true
       }}
