@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { parseSettingsSnapshot } from '@/lib/league-contract/types'
+import { readConfirmedLeagueConcept } from '@/lib/league/leagueConceptOptions'
 
 export type AutomationTrigger =
   | 'onWeekFinalized'
@@ -111,7 +112,14 @@ export function resolveSpecialtyConceptKey(league: {
   const fromType = normalizeConceptString(league.leagueType)
   const fromVariant = normalizeConceptString(league.leagueVariant)
 
-  const candidates = [fromRules, fromType, fromVariant].filter(Boolean)
+  /*
+   * 🛑 A PERSON'S CONFIRMED TYPE OUTRANKS THE STORED CONCEPT (2026-12-22). The confirmation writes the column;
+   * the stored concept can still be an import's old guess, and it was read FIRST here. A league whose name
+   * made the import say `guillotine`, then confirmed as redraft by its commissioner, would still have been
+   * run as a guillotine league. Once somebody has answered, the column and variant decide.
+   */
+  const confirmed = readConfirmedLeagueConcept(league.settings) != null
+  const candidates = [confirmed ? '' : fromRules, fromType, fromVariant].filter(Boolean)
 
   const pick = (s: string): SpecialtyConceptKey | null => {
     if (!s || s === 'standard' || s === 'redraft' || s === 'dynasty' || s === 'keeper') return null

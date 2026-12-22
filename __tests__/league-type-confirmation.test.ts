@@ -110,6 +110,24 @@ describe('confirming', () => {
     expect(s.keep).toBe(true)
   })
 
+  it("an imported league's stored concept follows the confirmation", async () => {
+    const rules = { concept: 'redraft', version: 1, extensions: { importSource: 'sleeper' } }
+    h.findUnique.mockResolvedValue(league({ platform: 'sleeper', settings: { conceptRules: rules } }))
+    await confirmLeagueType({ leagueId: 'L1', type: 'guillotine', userId: 'u1' })
+    expect(h.update.mock.calls[0][0].data.settings.conceptRules).toEqual({ ...rules, concept: 'guillotine' })
+    // A label over another format stores its base, exactly as the column does.
+    h.update.mockClear()
+    await confirmLeagueType({ leagueId: 'L1', type: 'pirate', baseFormat: 'dynasty', userId: 'u1' })
+    expect(h.update.mock.calls[0][0].data.leagueType).toBe('dynasty')
+    expect(h.update.mock.calls[0][0].data.settings.conceptRules.concept).toBe('dynasty')
+  })
+
+  it('does not invent a concept block on an imported league that has none', async () => {
+    h.findUnique.mockResolvedValue(league({ platform: 'sleeper', settings: { keep: true } }))
+    await confirmLeagueType({ leagueId: 'L1', type: 'guillotine', userId: 'u1' })
+    expect(h.update.mock.calls[0][0].data.settings).not.toHaveProperty('conceptRules')
+  })
+
   it('rejects a type that is not a real format', async () => {
     const r = await confirmLeagueType({ leagueId: 'L1', type: 'best_ball_xyz', userId: 'u1' })
     expect(r).toEqual({ ok: false, reason: 'invalid-type' })

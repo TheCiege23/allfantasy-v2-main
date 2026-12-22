@@ -106,6 +106,47 @@ export function readConfirmedLeagueConcept(settings: unknown): LeagueConceptType
 }
 
 /**
+ * What to write to the `League.leagueType` COLUMN for a confirmed concept.
+ *
+ * 🛑 THE COLUMN ALWAYS HOLDS A BASE FORMAT THE REST OF THE APP UNDERSTANDS.
+ * It is read directly by ~40 call sites, many as `leagueType === 'dynasty'`
+ * (LeagueShell's dynasty tabs, keeper-policy, specialty automation). A concept
+ * that is only a label over another format therefore writes its BASE, and the
+ * specialty lives in `leagueTypeConfirmation.type` alone (user decision,
+ * 2026-09-16):
+ *
+ *   - `pirate`              → the commissioner's answer, `dynasty` or `redraft`
+ *   - `efl`                 → `dynasty`
+ *   - `survivor_guillotine` → `guillotine`, its chassis
+ *   - everything else       → its own id, as before
+ *
+ * ⚠ SO NOTHING MAY LEARN A SPECIALTY FROM THE COLUMN. `readFormatRules` reads the
+ * confirmation first (`resolveLeagueConcept`), which is how the pirate trade
+ * notes switch on — and why they now survive an importer rewriting the column.
+ *
+ * A Pirate call without an answer cannot reach `confirmLeagueType`'s write (it
+ * refuses it); the `dynasty` fallback matches the value book's default.
+ *
+ * Lives here, not beside `confirmLeagueType`, since 2026-12-22: the import's concept hold
+ * (lib/league-import/leagueTypeWrite.ts) needs the same mapping and must not import prisma to get it.
+ */
+export function leagueTypeColumnFor(type: LeagueConceptType, baseFormat: PirateBaseFormat | null): string {
+  if (type === 'pirate') return baseFormat ?? 'dynasty'
+  if (type === 'efl') return 'dynasty'
+  if (type === 'survivor_guillotine') return 'guillotine'
+  return type
+}
+
+/**
+ * The base format a person's confirmation stands for: what it wrote to the `leagueType` column, and what
+ * `settings.conceptRules.concept` should say. Null when nobody has confirmed the league's type.
+ */
+export function readConfirmedLeagueColumn(settings: unknown): string | null {
+  const confirmed = readConfirmedLeagueConcept(settings)
+  return confirmed ? leagueTypeColumnFor(confirmed, readConfirmedPirateBase(settings)) : null
+}
+
+/**
  * The host platform's own KEEPER fact, as the importer stored it — Sleeper `settings.type: 1` lands
  * in `conceptRules.extensions.keeperProvenance.isKeeper`. Only a `provider`-sourced fact counts.
  */

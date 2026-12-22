@@ -10,6 +10,7 @@ import {
 import {
   isLeagueConceptType,
   isPirateBaseFormat,
+  leagueTypeColumnFor,
   readConfirmedPirateBase,
   readProviderKeeperFact,
   type PirateBaseFormat,
@@ -93,37 +94,7 @@ function readLeagueTypeConfirmation(settings: unknown): LeagueTypeConfirmation |
   }
 }
 
-/**
- * What to write to the `League.leagueType` COLUMN for a confirmed concept.
- *
- * 🛑 THE COLUMN ALWAYS HOLDS A BASE FORMAT THE REST OF THE APP UNDERSTANDS.
- * It is read directly by ~40 call sites, many as `leagueType === 'dynasty'`
- * (LeagueShell's dynasty tabs, keeper-policy, specialty automation). A concept
- * that is only a label over another format therefore writes its BASE, and the
- * specialty lives in `leagueTypeConfirmation.type` alone (user decision,
- * 2026-09-16):
- *
- *   - `pirate`              → the commissioner's answer, `dynasty` or `redraft`
- *   - `efl`                 → `dynasty`
- *   - `survivor_guillotine` → `guillotine`, its chassis
- *   - everything else       → its own id, as before
- *
- * ⚠ SO NOTHING MAY LEARN A SPECIALTY FROM THE COLUMN. `readFormatRules` reads the
- * confirmation first (`resolveLeagueConcept`), which is how the pirate trade
- * notes switch on — and why they now survive an importer rewriting the column.
- *
- * A Pirate call without an answer cannot reach here (`confirmLeagueType`
- * refuses it); the `dynasty` fallback matches the value book's default.
- */
-function leagueTypeColumnFor(
-  type: SuggestedType,
-  baseFormat: PirateBaseFormat | null,
-): string {
-  if (type === 'pirate') return baseFormat ?? 'dynasty'
-  if (type === 'efl') return 'dynasty'
-  if (type === 'survivor_guillotine') return 'guillotine'
-  return type
-}
+// `leagueTypeColumnFor` (what a confirmed concept writes to the column) lives in lib/league/leagueConceptOptions.ts.
 
 /** Current state for one league — what is stored, what we suggest, what is confirmed. */
 export async function leagueTypeState(leagueId: string): Promise<LeagueTypeState | null> {
@@ -231,9 +202,22 @@ export async function confirmLeagueType(input: {
     if (changesRuntime && await structuralSettingsLockReason(input.leagueId)) {
       return { ok: false, reason: 'structure-locked' }
     }
+    /*
+     * 🛑 AN IMPORTED LEAGUE'S STORED CONCEPT FOLLOWS THE ANSWER TOO (2026-12-22). A native league gets it
+     * from `nativeFormatPatch`; an imported one kept the import's guess, and the sync then held that guess
+     * for good (it may not reclassify a confirmed league). On production 54 of 219 confirmed leagues
+     * carried a `conceptRules.concept` that disagreed with the person's answer. Same value as the column,
+     * so the two cannot disagree; only an existing block is updated.
+     */
+    const storedSettings = (existing?.settings as Record<string, unknown> | null) ?? {}
+    const storedRules = storedSettings.conceptRules
+    const importedRules = !native && storedRules && typeof storedRules === 'object' && !Array.isArray(storedRules)
+      ? { conceptRules: { ...(storedRules as Record<string, unknown>), concept: nextType } }
+      : {}
     const merged = {
-      ...((existing?.settings as Record<string, unknown> | null) ?? {}),
+      ...storedSettings,
       ...(runtime?.settings ?? {}),
+      ...importedRules,
       [KEY]: confirmation,
     }
     /*
