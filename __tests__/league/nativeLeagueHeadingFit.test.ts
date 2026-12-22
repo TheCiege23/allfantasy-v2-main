@@ -99,7 +99,21 @@ describe('a phone held sideways (wide enough for the desktop layout, under 500px
     const avatar = rule('.nl-heading-avatar')
     expect(avatar).toHaveLength(1)
     expect(avatar[0].body).toContain('width:44px')
-    // Nothing in the block shrinks a button or a link: the settings button and the rules link keep their own size.
-    expect(short.some((r) => /min-height|(^|;)height:/.test(r.body) && !r.selector.includes('.nl-heading-avatar'))).toBe(false)
+    // The settings button goes icon-only, as it already is on a phone, and stays a full-size touch target.
+    const button = short.filter((r) => r.selector === '.nl-league-heading:not([data-compact=true])>.nl-button')
+    expect(button).toHaveLength(1)
+    expect(button[0].body).toContain('width:44px')
+    expect(button[0].body).toContain('min-height:44px')
+    // No rule in the block sets a size under 44px on anything.
+    const sizes = short.flatMap((r) => [...r.body.matchAll(/(?:^|;)(?:min-)?(?:width|height):(\d+)px/g)].map((m) => Number(m[1])))
+    expect(sizes.length).toBeGreaterThan(0)
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(44)
+  })
+
+  it("an imported league's note sits beside its Go-to button when there is room", () => {
+    // Measured 2026-12-22 at 780x360: with the note on its own row the heading ended 272px down; beside the button, 219px.
+    const note = rule('.nl-synced-bar .nl-synced-note')
+    expect(note).toHaveLength(1)
+    expect(note[0].body).toMatch(/flex:1 1 \d+px/)
   })
 })
