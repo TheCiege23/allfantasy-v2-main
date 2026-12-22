@@ -128,13 +128,18 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
       }
     })
     const page = await ctx.newPage()
-    await page.addLocatorHandler(page.getByTestId('draft-intro-skip'), async button => {
-      await button.click({timeout:2000}).catch(()=>{})
-      if (!(await button.isVisible().catch(()=>false))) console.log('FLOW',sport,'intro skipped',season)
-    })
-    await page.addLocatorHandler(page.getByTestId('draft-youre-up-dismiss').first(), async button => {
-      await button.click({timeout:2000}).catch(()=>{})
-    })
+    // The intro can close itself on a video error while the on-clock
+    // notification is behind it. Dismiss in stacking order, without
+    // competing locator handlers or clicking through an overlay.
+    const dismissNotices = async () => {
+      for (const id of ['draft-intro-skip','draft-youre-up-dismiss']) {
+        const button = page.getByTestId(id).filter({visible:true}).first()
+        if (!await button.isVisible()) continue
+        try { await button.click({timeout:2500}) }
+        catch (error) { if (await button.isVisible()) throw error }
+        await button.waitFor({state:'hidden',timeout:2500})
+      }
+    }
     // Record only structural differences in the synthetic page on a hydration error.
     await page.addInitScript(() => {
       const brief = el => [el.tagName, el.getAttribute('data-testid'), el.classList[0]].filter(Boolean).join('.')
@@ -175,7 +180,10 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
         .waitFor({ timeout: 20000 })
       assert.ok(page.url().includes(kind === 'room' ? room.id : leagueId), 'unexpected redirect ' + kind)
       if (kind === 'room' && E.CAP_QA_ACTIONS === '1') {
+        await page.getByTestId('draft-intro-skip').waitFor({state:'visible',timeout:3000}).catch(()=>{})
+        await dismissNotices()
         const click = async id => {
+          if (!id.startsWith('draft-commissioner-')) await dismissNotices()
           if (['draft-topbar-timer-mute-toggle','draft-topbar-open-settings'].includes(id)) {
             const toggle=page.getByTestId('draft-topbar-menu-toggle').filter({visible:true}).first()
             if (await toggle.getAttribute('aria-expanded')==='false') await toggle.click({timeout:3500})
@@ -189,7 +197,7 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
                 target?.closest('[data-testid]')?.getAttribute('data-testid'),target?.className?.toString().slice(0,65)]
             },null,{timeout:1000}).catch(()=>[])
             console.log('FLOW',sport,'pointer',id,JSON.stringify(hit))
-            throw Error('room click failed ' + id)
+            throw Error('room click failed ' + id + ' ' + error.message.split('\n')[0])
           }
         }
         if (season===2031) {
@@ -216,10 +224,6 @@ async function checkWeb(browser, leagueId, room, uid, sport, season) {
             assert.equal(current.auctionState.currentBidYears,3)
           console.log('FLOW',sport,'browser bid PASS')
         }
-        // A late intro or on-clock notification can dismiss an open menu.
-        // Let the intro request settle before interacting with the menu.
-        const intro = page.getByTestId('draft-intro-skip')
-        await intro.waitFor({state:'visible',timeout:2200}).catch(()=>{})
         await click('draft-topbar-menu-toggle')
         const mute=page.getByTestId('draft-topbar-timer-mute-toggle').filter({visible:true}).first()
         const initial=await mute.getAttribute('aria-pressed',{timeout:4500})
