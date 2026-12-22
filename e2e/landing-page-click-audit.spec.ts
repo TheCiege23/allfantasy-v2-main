@@ -138,7 +138,10 @@ test.describe("@growth landing page click audit", () => {
         }
       })
       expect(measurements.overflow, `${width}px landing page scrolls sideways`).toBeFalsy()
-      expect(measurements.navHeight, `${width}px mobile header should remain one row`).toBeLessThanOrEqual(66)
+      // Two rows by design below 640px (home-tour.css, 2026-12-15): crest and menu on the first,
+      // the EN / ES switch with Sign in and Sign up on the second. Measured 117px at 320px. A third
+      // row would be about 170px, so this still catches the header wrapping again.
+      expect(measurements.navHeight, `${width}px mobile header should be at most two rows`).toBeLessThanOrEqual(128)
       expect(measurements.ctaHeight, `${width}px mobile CTA target`).toBeGreaterThanOrEqual(44)
       expect(measurements.menuWidth, `${width}px menu target width`).toBeGreaterThanOrEqual(44)
       expect(measurements.menuHeight, `${width}px menu target height`).toBeGreaterThanOrEqual(44)
