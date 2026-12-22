@@ -240,7 +240,12 @@ test.describe('@dynasty full click audit', () => {
     await signInAs(page, { id: 'e2e-dynasty-user' })
     await page.goto('/leagues/league_dyn_1?tab=Standings%2FPlayoffs')
     await page.getByRole('button', { name: 'Standings/Playoffs' }).click()
-    await expect(page.getByRole('heading', { name: 'Dynasty projections' })).toBeVisible()
+    /*
+     * First assertion after opening a tab whose code this run has not built yet. Under `next dev`
+     * that build happens on the click, and the default 5 s lost the race on the first attempt and
+     * won it on the retry (core run 50991116115: failed 21 s here, then passed 56 s end to end).
+     */
+    await expect(page.getByRole('heading', { name: 'Dynasty projections' })).toBeVisible({ timeout: 45_000 })
 
     await page.getByLabel('Dynasty sport filter').selectOption('NCAAB')
     await page.getByRole('button', { name: 'Refresh dynasty projections' }).click()
