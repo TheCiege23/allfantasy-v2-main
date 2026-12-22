@@ -219,6 +219,11 @@ function WeekPicker({
 export type LeagueHomeProps = {
   hiddenSections?: LeagueSectionId[]
   data: LeagueHomeData
+  /**
+   * Drawn inside the scoreboard panel, above the games. The public demo puts its replay control here
+   * (components/demo-league/DemoReplayHome.tsx), next to the scores it moves. Nothing in the app passes it.
+   */
+  scoreboardLead?: React.ReactNode
   /** The enforced trade deadline as a countdown ("Trade deadline in 3d 4h" / "Trades closed"). */
   tradeDeadline?: TradeDeadlineCountdown | null
   /** How many outstanding issues exist in OTHER leagues. */
@@ -581,6 +586,7 @@ export function LeagueHome({
   lineups = null,
   tradeDeadline = null,
   rail = null,
+  scoreboardLead = null,
 }: LeagueHomeProps) {
   const { language } = useOptionalLanguage()
   const m = useMessages(leagueHomeMessages)
@@ -743,6 +749,7 @@ export function LeagueHome({
                 )}
               </p>
             ) : null}
+            {scoreboardLead}
             <LeagueScoreboardPanel
               board={board}
               winProbability={data.matchup.available ? data.matchup.data.winProbability : null}

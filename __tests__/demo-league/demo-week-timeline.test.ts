@@ -693,7 +693,7 @@ describe('a recorded moment on its way to a visitor', () => {
 
     // The admin route may switch recording on and off and count rows. It may not read one.
     const adminRoute = fs.readFileSync(path.join(root, 'app/api/admin/demo-league/route.ts'), 'utf8')
-    for (const reader of ['readRecordedMoment', 'listRecordedMoments', 'latestPlayerDirectory', 'momentToSnapshot']) expect(adminRoute, reader).not.toContain(reader)
+    for (const reader of ['readRecordedMoment', 'readRecordedWeek', 'listRecordedMoments', 'latestPlayerDirectory', 'momentToSnapshot']) expect(adminRoute, reader).not.toContain(reader)
     // And the service hands a recorded snapshot to the wall, and to nothing else.
     const service = fs.readFileSync(path.join(root, 'lib/demo-league/service.ts'), 'utf8')
     expect(service.match(/moment\.snapshot/g)).toEqual(['moment.snapshot'])
