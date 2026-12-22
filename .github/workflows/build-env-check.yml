@@ -52,10 +52,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: f196eefc6b16cf5089ab4b1cfebb1d71cf8e3b41
           fetch-depth: 150
 
-      - name: Verify the reviewed Core patch on current main
+      - name: Verify the reviewed Core patch on pinned main
         run: |
           set -euo pipefail
           head=555630fc0209a4eca4b5fd83bd0fc17b8eaebab8
@@ -67,6 +67,7 @@ jobs:
           git apply --index "$RUNNER_TEMP/core.patch"
           tree=$(git write-tree)
           echo "Main $(git rev-parse HEAD) Core $head tree $tree"
+          test "$tree" = "d68b9dca31ee1ab9b760aab8ee134326400bf151"
           git diff --cached --stat
           test "$(git merge-tree --write-tree HEAD "$head")" = "$tree"
           git diff --exit-code
@@ -86,6 +87,17 @@ jobs:
           for pkg in @next/bundle-analyzer tailwindcss autoprefixer postcss; do
             if [ -d "node_modules/$pkg" ]; then echo "present: $pkg"; else echo "MISSING: $pkg"; fi
           done
+
+      - name: Check full-project TypeScript error baseline
+        run: npm run ts:ratchet
+
+      - name: Check redraft strict TypeScript
+        run: npm run ts:redraft
+
+      - name: Verify source tree after TypeScript
+        run: |
+          git diff --exit-code --quiet
+          test "$(git write-tree)" = "d68b9dca31ee1ab9b760aab8ee134326400bf151"
 
       - name: Build the way Railway builds
         run: npm run build:railway
