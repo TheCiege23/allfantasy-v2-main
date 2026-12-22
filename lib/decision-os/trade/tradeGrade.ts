@@ -43,6 +43,7 @@ import type { LeagueTypeBasis } from '@/lib/league/leagueTypeGrading'
 import type { TradeValueSource } from './valueSource'
 import { tradePackageReview } from './tradeEvidence'
 import type { RosterSpotCredit } from '@/lib/trade-value/rosterSpotCharge'
+import { nameList } from '@/lib/trade-value/baseChartPrice'
 
 /**
  * The open-roster-spot credit an uneven deal earned (`lib/trade-value/rosterSpotCharge.ts`), already inside
@@ -144,6 +145,8 @@ export type TradeGradeView =
       /** Market value each way, before this league's adjustments. */
       giveMarket: number
       getMarket: number
+      /** What the gap was measured against when both sides are worth less than it (`SMALL_DEAL_BASIS`). */
+      gapScale?: number
       /** What the chart underneath is, in a manager's words ("Dynasty · Superflex · 12 teams · PPR"). */
       basis: string
       scoringApplied: boolean
@@ -273,6 +276,17 @@ export function tradeGradeRecommendation(args: {
   }
 }
 
+/** Why two bench-level sides grade close to even. */
+export const SMALL_DEAL_BASIS =
+  'Both sides here are worth less than a typical starter in this league, so the gap is measured against one.'
+
+/** "Mike Evans has", "A and B have" — the assets with no price, by name. The count when a line has no name for one. */
+function unpricedAssetWords(lines: readonly TradeGradeLine[], count: number): string {
+  const names = lines.filter((l) => l.marketValue == null).map((l) => l.name)
+  if (names.length !== count || names.some((n) => !n.trim())) return `${count} asset${count === 1 ? ' has' : 's have'}`
+  return `${nameList(names)} ${count === 1 ? 'has' : 'have'}`
+}
+
 /**
  * Grade a deal from its league-value totals.
  *
@@ -303,6 +317,14 @@ export function gradeTrade(args: {
   rosterSpot?: TradeRosterSpot | null
   /** The caller verified a zero price for every asset on this side. */
   marketZeroSide?: 'give' | 'get'
+  /**
+   * A typical starter's value here, on a scale that counts from the best free agent (every sport but the NFL).
+   *
+   * 🛑 A 26-POINT BENCH PLAYER FOR A 27-POINT ONE GRADED A AND F (trade engine audit, 2026-12-21): one is worth 1
+   * over the wire and the other 2, so the gap read "50%". Two sides both worth less than a typical starter are
+   * measured against one instead; any deal holding more than that is untouched.
+   */
+  typicalStarter?: number | null
 }): TradeGradeView {
   const basis = args.basis || null
   if (args.withheld) return { graded: false, reason: args.withheld, basis }
@@ -312,7 +334,7 @@ export function gradeTrade(args: {
   if (args.unpriced > 0) {
     return {
       graded: false,
-      reason: `${args.unpriced} asset${args.unpriced === 1 ? ' has' : 's have'} no value on this league's chart, and a missing asset is not graded as worthless.`,
+      reason: `${unpricedAssetWords(args.lines, args.unpriced)} no value on this league's chart, and a missing asset is not graded as worthless.`,
       basis,
     }
   }
@@ -326,7 +348,9 @@ export function gradeTrade(args: {
     return { graded: false, reason: 'The priced assets carry no usable value.', basis }
   }
 
-  const percentDiff = signedGapPct(args.giveValue, args.getValue)
+  const typical = args.typicalStarter ?? 0
+  const gapScale = Number.isFinite(typical) && typical > Math.max(args.giveValue, args.getValue) ? typical : 0
+  const percentDiff = signedGapPct(args.giveValue, args.getValue, gapScale)
   const letter = projectedLetterFor({ percentDiff, hasSignal: true })
   const partnerLetter = projectedLetterFor({ percentDiff: -percentDiff, hasSignal: true })
   if (!letter || !partnerLetter) return { graded: false, reason: 'The value gap could not be measured.', basis }
@@ -348,7 +372,8 @@ export function gradeTrade(args: {
     getValue: Math.round(args.getValue),
     giveMarket: Math.round(args.giveMarket),
     getMarket: Math.round(args.getMarket),
-    basis: args.basis,
+    ...(gapScale > 0 ? { gapScale } : {}),
+    basis: gapScale > 0 ? `${args.basis} ${SMALL_DEAL_BASIS}` : args.basis,
     scoringApplied: args.scoringApplied,
     needApplied: args.needApplied,
     needGap: args.needGap,

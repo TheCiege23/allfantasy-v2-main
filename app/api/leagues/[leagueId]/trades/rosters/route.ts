@@ -17,6 +17,7 @@ import { resolveNativeRosterPlayers } from '@/lib/player-identity/resolveNativeR
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { byeForTeam, resolveTeamByeWeeks } from '@/lib/schedule/teamByeWeeks'
 import { getFantasyCalcValuesDbFirst, readFantasyCalcValuesFromDb } from '@/lib/fantasycalc-db'
+import { baseChartLookup } from '@/lib/trade-value/leagueBaseChart'
 import { fantasyCalcSettingsForChart, LARGE_LEAGUE_PICK_THRESHOLD } from '@/lib/fantasycalc-profile-capture'
 import { marketContextFor } from '@/lib/trade-intel/marketContext'
 import { priceLeagueTradePick } from '@/lib/trade-value-console/leagueTradePricing'
@@ -821,6 +822,8 @@ export async function GET(
   const projectionWeek = metrics?.week != null ? { week: metrics.week, season: metrics.season } : null
   const metricByRosterId = new Map(metrics?.rows.map(row => [row.rosterPlayerId, row]))
   const marketRows = loadedMarketRows ?? []
+  // A player AllFantasy has too few recent trades for shows the chart price his grade will use.
+  const chartPrice = baseChartLookup(marketRows)
   const pickPreviewBook: TradePickPreviewBook = { leagueId, values: {} }
   const requestedPicks = new Map<string, { year: number; round: number }>()
   const rememberPick = (year: number, round: number) => {
@@ -893,7 +896,9 @@ export async function GET(
       }
       const row = metricByRosterId.get(player.id)
       const quote = resolvedForLeague.has(player.id) ? metrics?.rosterTradeQuotes?.[player.id] : undefined
-      player.value = row?.dynastyTradeValue ?? row?.tradeValue ?? quote?.value ?? null
+      const chartValue = resolvedForLeague.has(player.id) && !quote?.reason
+        ? chartPrice(quote?.sleeperId ?? (platform === 'sleeper' ? player.id : null), player.position) : null
+      player.value = row?.dynastyTradeValue ?? row?.tradeValue ?? quote?.value ?? chartValue
       player.weeklyProjection = metrics?.unit === 'fantasy points' ? row?.weekly ?? null : null
       if (player.weeklyProjection != null) player.afProjection = player.weeklyProjection
       player.unpricedReason = player.value == null

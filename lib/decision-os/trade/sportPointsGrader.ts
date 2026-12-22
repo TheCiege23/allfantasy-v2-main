@@ -22,6 +22,7 @@ import { createNbaCampusTradeGrader } from './nbaCampusTradeValue'
 import { pointsSeasonsFromLeagueBook } from './conceptGradingRegistry'
 import { leagueVariantFor } from '@/lib/core-app/valueBook'
 import { loadPointsKeeperCosts } from './sportPointsKeeperCosts'
+import { sportPickSlots, type LoadSportPickSlots } from './sportPickSlots'
 import type { PointsKeeperCosts } from './sportPointsKeeper'
 
 /**
@@ -47,6 +48,8 @@ type SportPointsGraderDeps = {
   loadLeagueBase?: (args: { sport: PointsGradedSport; league: SportPointsLeague }) => Promise<SportPointsBaseResult>
   /** A KEEPER league's costs (`./sportPointsKeeperCosts.ts`). Absent: the production loader. */
   loadKeeperCosts?: (league: SportPointsLeague) => Promise<PointsKeeperCosts>
+  /** Where the next rookie draft's picks land. Absent: this league's stored standings and draft order. */
+  loadPickSlots?: LoadSportPickSlots
 }
 
 /**
@@ -97,6 +100,7 @@ export function createSportPointsGrader(
     (keeperCosts ??= (deps.loadKeeperCosts ?? loadPointsKeeperCosts)(league!)
       .catch((): PointsKeeperCosts => ({ ok: false, reason: 'This league’s keeper costs could not be read just now.' })))
 
+  const pickSlotsFor = sportPickSlots(league, sport, deps.loadPickSlots)
   let devyDraft: Promise<SportDynastyContext['nbaDevyDraft']> | undefined
   const loadDevyDraft = async (teams: number, nextDraftYear: number) => {
     if (!league || !isNbaDevyLeague(league.leagueType, sport)) return undefined
@@ -127,7 +131,9 @@ export function createSportPointsGrader(
         const nbaDevyDraft = hasDevyPick
           ? await (devyDraft ??= loadDevyDraft(ctx.teams, ctx.dynasty.nextDraftYear).catch(() => undefined))
           : undefined
-        return gradeSportDynastyDeal({ give, get, ctx: { ...ctx, sport: ctx.sport }, dynasty: { ...ctx.dynasty, ...(nbaDevyDraft ? { nbaDevyDraft } : {}) } })
+        const pickSlots = await pickSlotsFor([...give, ...get], ctx.dynasty.nextDraftYear)
+        return gradeSportDynastyDeal({ give, get, ctx: { ...ctx, sport: ctx.sport },
+          dynasty: { ...ctx.dynasty, ...(nbaDevyDraft ? { nbaDevyDraft } : {}), ...(pickSlots ? { pickSlots } : {}) } })
       }
       if (isKeeper) {
         const costs = await keeperCostsOnce()

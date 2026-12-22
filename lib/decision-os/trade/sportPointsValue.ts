@@ -131,6 +131,8 @@ export type SportPointsContext = {
   replacementByPosition: ReadonlyMap<string, { name: string; perGame: number }>
   replacementSlots?: readonly LineupSlot[]
   replacementWireEstimated?: boolean
+  /** Starting slots per team, for what a typical starter is worth (`typicalStarterValue`). */
+  startersPerTeam?: number
   window: SportSeasonWindow
   /** How the scoring was chosen: this league's rules, or the sport's defaults with no league. */
   scoringBasis: 'league' | 'default' | 'default_in_league' | 'partial_fantrax_soccer'
@@ -582,6 +584,41 @@ export function replacementForBoardPlayer(
   return best ?? ctx.replacementByPosition.get(position)
 }
 
+/**
+ * What a typical starter is worth: the middle value among the league's starters, taking its most valuable
+ * players as the ones who start. Null when the lineup or the values are not known. PURE.
+ */
+export function typicalStarterValue(values: Iterable<number>, starters: number): number | null {
+  if (!Number.isFinite(starters) || starters < 1) return null
+  const best = [...values].filter(Number.isFinite).sort((a, b) => b - a).slice(0, Math.round(starters))
+  const middle = best[Math.floor((best.length - 1) / 2)]
+  return middle != null && middle > 0 ? middle : null
+}
+
+const starterMemo = new WeakMap<object, { key: readonly unknown[]; value: number | null }>()
+
+/** The league board's typical starter under one way of valuing a player, computed once per loaded board. */
+export function typicalBoardStarter(
+  ctx: Pick<SportPointsContext, 'board' | 'replacementByPosition' | 'replacementSlots' | 'startersPerTeam' | 'teams' | 'window'>,
+  key: readonly unknown[],
+  valueOf: (player: BoardPlayer, replacementPerGame: number) => number | null,
+): number | null {
+  if (!ctx.startersPerTeam) return null
+  const full = [ctx.replacementByPosition, ctx.window.gamesRemaining, ctx.teams, ctx.startersPerTeam, ...key]
+  const hit = starterMemo.get(ctx.board)
+  if (hit && hit.key.length === full.length && hit.key.every((k, i) => k === full[i])) return hit.value
+  const values: number[] = []
+  for (const player of ctx.board) {
+    if (!meetsSampleBar(player)) continue
+    const replacement = replacementForBoardPlayer(ctx, player)
+    const value = replacement ? valueOf(player, replacement.perGame) : null
+    if (value != null) values.push(value)
+  }
+  const value = typicalStarterValue(values, ctx.teams * ctx.startersPerTeam)
+  starterMemo.set(ctx.board, { key: full, value })
+  return value
+}
+
 type Priced = { name: string; value: number; kind?: 'pick' | 'faab' }
 
 /** One player's price on the board, or why not — what a value lookup and the trade grade both read. */
@@ -739,6 +776,8 @@ export function gradeSportPointsDeal(args: {
     unpriced: 0,
     giveCount: args.give.length,
     getCount: args.get.length,
+    typicalStarter: typicalBoardStarter(ctx, ['season'], (player, replacement) =>
+      Math.max(0, player.perGame - replacement) * ctx.window.gamesRemaining),
     basis,
     scoringApplied: ctx.scoringBasis === 'league',
     needApplied: false,

@@ -35,6 +35,7 @@ import {
   type UnpricedReason,
 } from '@/lib/trade-value/unpricedReason'
 import { belowChartFloorAsset, isFloorEligible } from '@/lib/trade-value/belowChartFloor'
+import { AF_BASE_CHART_SOURCE } from '@/lib/trade-value/baseChartPrice'
 import { marketContextFor } from '@/lib/trade-intel/marketContext'
 import { pricesOnDynastyChart } from '@/lib/core-app/valueBook'
 import type { LoadedTradeLeague } from './league-loader'
@@ -49,6 +50,7 @@ import {
   projectionFromOrder,
   projectPickSlots,
   RULE_UNCERTAINTY,
+  weeklyRecords,
   type PickSlotProjection,
 } from '@/lib/trade-value/pickSlotProjection'
 import { playoffSpots, regularSeasonWeeks } from '@/lib/core-app/seasonTimeline'
@@ -610,6 +612,8 @@ export async function loadPickSlotProjection(args: {
   season: number | null | undefined
   /** The provider's own league status (`pre_draft`, `drafting`, `in_season`, `complete`). */
   status?: string | null
+  /** The league's sport, for its weeks. NFL when omitted; the others come through `sportPickSlots.ts`. */
+  sport?: string
 }): Promise<PickSlotProjection | null> {
   if (!args.season) return null
   const status = String(args.status ?? '').toLowerCase()
@@ -655,18 +659,21 @@ export async function loadPickSlotProjection(args: {
       where: { leagueId: args.leagueId, lifecycleState: { not: 'ARCHIVED' } },
       select: { externalId: true, wins: true, losses: true, ties: true, pointsFor: true },
     }),
-    resolveSportWeek('NFL', args.season).catch(() => null),
+    resolveSportWeek(args.sport ?? 'NFL', args.season).catch(() => null),
   ])
-  const teams = rows.map((r) => ({ id: r.externalId, wins: r.wins, losses: r.losses, ties: r.ties, pointsFor: r.pointsFor }))
+  const standings = rows.map((r) => ({ id: r.externalId, wins: r.wins, losses: r.losses, ties: r.ties, pointsFor: r.pointsFor }))
   // Weeks the schedule says are over: the median-game test needs it (`gamesPerWeekFrom`).
   const weeksDone = week?.ok
     ? week.seasonType === 'post' ? seasonWeeks : week.state === 'played' ? week.sportWeek : week.sportWeek - 1
     : null
+  // Only outside the NFL can one week hold nine decisions (each-category leagues).
+  const teams = !args.sport || args.sport === 'NFL' ? standings : weeklyRecords(standings, weeksDone, seasonWeeks)
   // The regular season is over: once its playoffs are decided, the order is no longer a projection.
   if (status === 'complete' || (weeksDone != null && weeksDone >= seasonWeeks)) {
-    const known = await finishedSeasonOrder(args.leagueId, args.season, teams).catch(() => null)
+    const known = await finishedSeasonOrder(args.leagueId, args.season, standings).catch(() => null)
     if (known) return projectionFromOrder({ ...known, draftYear: args.season + 1 })
   }
+  if (!teams) return null
   return projectPickSlots({
     teams,
     seasonWeeks,
@@ -1025,24 +1032,32 @@ export async function resolveAssets(
           value: defenseValue, name: displayName, position: 'DEF', basis: 'dst-flat' as const, sleeperId: yahooDefenseId,
         }]]),
       } : args.nflCtx
-      let pa: PricedAsset
+      let pa: PricedAsset | null = null
       const afBook = args.nflCtx.afLeagueMarketBook
+      // An id nobody could match is never priced by a name that looks the same.
+      const knownPlayer = Boolean(knownSleeperId) || (!raw.playerId && !raw.providerIdentity)
       if (afBook) {
         const id = knownSleeperId
         const market = await loadAfNflMarketQuote({ book: afBook, sleeperId: id, name: displayName, position,
           allowNameLookup: !raw.playerId && !raw.providerIdentity }).catch(() => null)
-        const specialty = (id || (!raw.playerId && !raw.providerIdentity)) ? leagueValueForPlayer({
+        const specialty = knownPlayer ? leagueValueForPlayer({
           name: displayName, identity: { sleeperId: id, position },
           bySleeperId: valuationContext.leagueValueBySleeperId, byNameLower: valuationContext.leagueValueByNameLower,
         }) : null
         const price = market?.marketValue ?? specialty?.value
-        pa = price == null ? unpricedAsset({ name: displayName, type: 'player', position,
-          reason: { code: 'priced_on_analysis', label: 'AF has no verified league trade price for this player.' } })
-          : { name: displayName, type: 'player', position: position ?? market?.position ?? specialty?.position ?? undefined, value: price,
-              source: market ? 'allfantasy' : specialty?.basis ?? 'allfantasy',
-              ...(market ? { valueAsOf: market.generatedAt.toISOString() } : {}),
-              assetValue: { marketValue: price, impactValue: price, vorpValue: price, volatility: 0 } }
-      } else {
+        if (price != null) {
+          pa = { name: displayName, type: 'player', position: position ?? market?.position ?? specialty?.position ?? undefined, value: price,
+            source: market ? 'allfantasy' : specialty?.basis ?? 'allfantasy',
+            ...(market ? { valueAsOf: market.generatedAt.toISOString() } : {}),
+            assetValue: { marketValue: price, impactValue: price, vorpValue: price, volatility: 0 } }
+        } else if (!knownPlayer) {
+          pa = unpricedAsset({ name: displayName, type: 'player', position,
+            reason: { code: 'priced_on_analysis', label: 'AF has no verified league trade price for this player.' } })
+        }
+      }
+      // No AllFantasy price (too few recent trades): this league's own chart, unadjusted (`baseChartPrice.ts`).
+      const onBaseChart = Boolean(afBook) && pa == null
+      if (pa == null) {
         pa = await pricePlayer(displayName, valuationContext, { sleeperId: knownSleeperId, position })
         if (
           pa.unpriced && knownSleeperId && args.fcPlayers.length > 0 &&
@@ -1058,6 +1073,11 @@ export async function resolveAssets(
             else belowFloor.push(displayName)
           }
         }
+        // The driver model reads one shape for every player in a saved league, whichever price he carries.
+        if (onBaseChart && !pa.unpriced) {
+          const price = pa.assetValue.marketValue
+          pa = { ...pa, assetValue: { marketValue: price, impactValue: price, vorpValue: price, volatility: 0 } }
+        }
       }
       const defenderProjection = pa.source === 'idp-vorp' ? leagueValueForPlayer({
         name: displayName, identity: { sleeperId: knownSleeperId, position },
@@ -1069,7 +1089,7 @@ export async function resolveAssets(
           ?? args.nflCtx.leagueUnpricedReasonByNameLower?.get(displayName.trim().toLowerCase())
         : null
       if (unpricedReason) args.dataGaps.push(`${displayName}: ${unpricedReason.label}.`)
-      else if (!afBook && !matched && row && pa.source !== 'idp-vorp' && pa.source !== 'kicker-flat' && pa.source !== 'dst-flat') {
+      else if ((!afBook || onBaseChart) && !matched && row && pa.source !== 'idp-vorp' && pa.source !== 'kicker-flat' && pa.source !== 'dst-flat') {
         args.dataGaps.push(`No market-feed match for "${displayName}"; ${pa.unpriced ? 'no value available' : 'using fallback pricing'}.`)
       }
       priced.push(pa)
@@ -1093,7 +1113,8 @@ export async function resolveAssets(
           logoUrl: row?.logoUrl ?? null,
           injuryStatus: row?.injuryStatus ?? null,
           pricedSource: src,
-          dataSource: afBook ? 'allfantasy' : row?.dataSource ?? 'fantasycalc+rolling',
+          dataSource: onBaseChart && src === 'fantasycalc' ? AF_BASE_CHART_SOURCE
+            : afBook ? 'allfantasy' : row?.dataSource ?? 'fantasycalc+rolling',
           position: pa.position ?? row?.position ?? '—',
           ...(defenderProjection ? {
             effectiveProjection: defenderProjection.points,

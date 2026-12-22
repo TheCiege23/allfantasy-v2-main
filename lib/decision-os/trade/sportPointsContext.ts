@@ -1095,6 +1095,7 @@ async function finishBoard(args: {
       board,
       replacementByPosition,
       ...(counts.size ? { replacementSlots: lineup.slots, replacementWireEstimated: !verifiedWire } : {}),
+      startersPerTeam: lineup.slots.reduce((n, s) => n + s.count, 0),
       ...(rosterIndex ? { rosterIndex } : {}),
       ...(requireProviderId ? { requireProviderId } : {}),
       ...(rosterProvider ? { rosterProvider } : {}),

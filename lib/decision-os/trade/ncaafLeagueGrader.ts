@@ -12,7 +12,9 @@ import { gradeSportDynastyDeal, priceSportDynastySides, FULL_SEASON_GAMES } from
 import { collegeGradingFor } from './conceptGradingRegistry'
 import { nextRookieDraftYear } from './sportPointsContext'
 import { indexBoard, type BoardPlayer } from './sportPointsValue'
+import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
 import { loadLeagueFaab } from './leagueFaabBalances'
+import { sportPickSlots, type LoadSportPickSlots } from './sportPickSlots'
 import type { LeagueFaab } from './boardFaabValue'
 
 /**
@@ -35,6 +37,18 @@ type NcaafLeagueGraderDeps = {
   loadClassYears?: typeof loadNcaafClassYears
   /** The league's FAAB budget and balances; read only for a deal that carries FAAB. Absent: the production loader. */
   loadFaab?: (leagueId: string) => Promise<LeagueFaab | null>
+  /** Where the next entry draft's picks land. Absent: this league's stored standings and draft order. */
+  loadPickSlots?: LoadSportPickSlots
+}
+
+/** Starting slots per team, or null when the lineup cannot be read. */
+function collegeStartersPerTeam(settings: unknown): number | null {
+  try {
+    const slots = [...resolveRedraftRosterConfig('NCAAF', settings).starterCapacities].reduce((n, [, count]) => n + count, 0)
+    return slots > 0 ? slots : null
+  } catch {
+    return null
+  }
 }
 
 export function createNcaafLeagueGrader(
@@ -65,6 +79,9 @@ export function createNcaafLeagueGrader(
   const faabOnce = () => (faab ??= (deps.loadFaab ?? loadLeagueFaab)(league.id).catch(() => null))
   let base: Promise<NcaafRedraftBaseResult> | null = null
   let eligibility: Promise<Map<string, number>> | null = null
+  const startersPerTeam = collegeStartersPerTeam(league.settings)
+  // A Campus side's draft has its own order, so only a whole-league draft follows these standings.
+  const pickSlotsFor = sportPickSlots(league.campusOnly ? null : league, 'NCAAF', deps.loadPickSlots)
   const baseOnce = () =>
     (base ??= deps
       .loadBase({ id: league.id, platform: league.platform, settings: league.settings, ...(league.campusOnly ? { campusOnly: true } : {}) })
@@ -93,8 +110,8 @@ export function createNcaafLeagueGrader(
       return { graded: false, reason: 'Each player needs a verified Campus roster ID and projections for this league season.', basis: null }
     }
     const dealPositions = ncaafDealPositions(assets, rostered, perGameByRosterId)
-    // FAAB and a keeper pick are measured against the whole rostered board, so every position needs its replacement.
-    const wholeBoard = assets.some((asset) => asset.kind === 'faab' || (isKeeper && asset.kind === 'pick'))
+    // FAAB, a keeper pick and a typical starter are measured against the whole rostered board, so every position needs its replacement.
+    const wholeBoard = startersPerTeam != null || assets.some((asset) => asset.kind === 'faab' || (isKeeper && asset.kind === 'pick'))
     const positions = wholeBoard
       ? [...new Set([...dealPositions, ...rostered.flatMap((player) => {
           const position = String(perGameByRosterId.get(player.rosterPlayerId)?.position ?? player.position ?? '').trim().toUpperCase()
@@ -133,20 +150,24 @@ export function createNcaafLeagueGrader(
           replacementPerGame: free.perGame, gamesRemaining: FULL_SEASON_GAMES.NCAAF })
         return value > 0 ? [value] : []
       }).sort((a, b) => b - a)
+      const nextDraftYear = nextRookieDraftYear(league, window.season, window.weeks, FULL_SEASON_GAMES.NCAAF)
+      const pickSlots = await pickSlotsFor(assets, nextDraftYear)
       return priceDynasty({
         give, get,
         ctx: {
           sport: 'NCAAF', board, rosterIndex: indexBoard(board, true), replacementByPosition,
           window: { season: window.season, seasonLabel: String(window.season), gamesRemaining: window.weeks },
           scoringBasis: 'league', teams: teams ?? 12, faab: leagueFaab,
+          ...(teams && startersPerTeam ? { startersPerTeam } : {}),
         },
-        dynasty: { ages: new Map(), classYears, campusDraftValues, nextDraftYear: nextRookieDraftYear(league, window.season, window.weeks, FULL_SEASON_GAMES.NCAAF) },
+        dynasty: { ages: new Map(), classYears, campusDraftValues, nextDraftYear, ...(pickSlots ? { pickSlots } : {}) },
       })
     }
     const replacementByPosition = await loaded.base.replacementFor(positions)
     return gradeNcaafRedraftDeal({
       give, get,
-      ctx: { rostered, perGameByRosterId, replacementByPosition, window, faab: leagueFaab, ...(isKeeper ? { keeper: { teams: league.leagueSize ?? null } } : {}) },
+      ctx: { rostered, perGameByRosterId, replacementByPosition, window, faab: leagueFaab,
+        ...(league.leagueSize && startersPerTeam ? { starters: league.leagueSize * startersPerTeam } : {}), ...(isKeeper ? { keeper: { teams: league.leagueSize ?? null } } : {}) },
     })
   }
   return {
