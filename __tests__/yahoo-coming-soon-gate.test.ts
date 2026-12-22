@@ -1,10 +1,10 @@
 /**
- * Yahoo is `coming_soon` in lib/league-import/provider-ui-config.ts, so nothing may START or SERVE a
+ * When Yahoo is `coming_soon` in lib/league-import/provider-ui-config.ts, nothing may START or SERVE a
  * Yahoo import: the three Yahoo entry points refuse before any login, cookie or Yahoo round trip,
  * with the same friendly sentence the rest of the product uses — never a 5xx, never an empty list.
  *
- * These run the real handlers against the real config (no availability mock), so if Yahoo is ever
- * flipped live without this file being updated, the first assertion says so in plain words.
+ * Yahoo went live 2026-12-22; this pins what switching it back off does. The live side is
+ * yahoo-open-to-everyone.test.ts.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { createMockNextRequest } from '@/__tests__/helpers/createMockNextRequest'
@@ -17,6 +17,12 @@ import {
 const getServerSessionMock = vi.hoisted(() => vi.fn())
 const requireVerifiedUserMock = vi.hoisted(() => vi.fn())
 
+/* Yahoo is live, so these run against the config with it switched off: closing it must still close it all. */
+vi.mock('@/lib/league-import/provider-ui-config', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/league-import/provider-ui-config')>()
+  real.IMPORT_PROVIDER_UI_OPTIONS.find((o) => o.provider === 'yahoo')!.available = false
+  return real
+})
 vi.mock('next-auth', () => ({ getServerSession: getServerSessionMock }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
 vi.mock('@/lib/auth-guard', () => ({ requireVerifiedUser: requireVerifiedUserMock, requireAgeConfirmedUser: requireVerifiedUserMock }))
@@ -29,7 +35,7 @@ vi.mock('@/lib/telemetry/usage', () => ({
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 
 describe('the platform list is the single source of truth', () => {
-  it('Yahoo is coming soon, and the live set is what the code actually imports', () => {
+  it('with Yahoo off, the live set is what the code actually imports', () => {
     expect(getImportPlatformStatus('yahoo')).toBe('coming_soon')
     const live = getImportPlatforms()
       .filter((p) => p.status === 'live')

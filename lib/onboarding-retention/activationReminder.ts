@@ -72,7 +72,7 @@ export function renderActivationReminder(
     "Ask Chimmy anything about your team, scored under your league's own rules.",
   ]
   const body = `<ul style="margin:0 0 16px 0;padding-left:18px;color:#d4d4d8">${perks.map(li).join('')}</ul>
-<div style="margin:0 0 4px 0;color:#a1a1aa">Sleeper, ESPN, Fantrax, MFL and Fleaflicker. Read-only: nothing changes on your platform.</div>
+<div style="margin:0 0 4px 0;color:#a1a1aa">Sleeper, ESPN, Yahoo, Fantrax, MFL and Fleaflicker. Read-only: nothing changes on your platform.</div>
 <div style="margin:22px 0 0 0;padding-top:12px;border-top:1px solid #27272a;color:#71717a;font-size:12px">${
     n === 2 ? "This is the last reminder we'll send about it. " : ''
   }You're getting this because you signed up for AllFantasy. <a href="${esc(opts.unsubscribeUrl)}" style="color:#a1a1aa;text-decoration:underline">Unsubscribe</a></div>`

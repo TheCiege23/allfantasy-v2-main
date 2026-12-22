@@ -5,9 +5,9 @@
  * Fantasy Sports API access). The Phase 1 simplification (docs/simplify/PLAN.md) removed the strip;
  * platforms are now named only in sentences that read the live list.
  *
- * So the guarantee is the half that still applies: while the config keeps Yahoo off, the landing page
- * does not name it at all (a stranger cannot be promised it), names no platform we never supported,
- * and the day Yahoo is switched on it appears in the platforms answer with no copy change.
+ * Yahoo went live 2026-12-22, so the landing page names it. The guarantee that still applies: it names
+ * no platform we never supported, and if the config switches Yahoo off, the page stops naming it (a
+ * stranger cannot be promised it) with no copy change.
  *
  * (components/landing/journey/PlatformImportPicker.tsx, which advertised Underdog and League
  * Tycoon, is not rendered anywhere live — it is reached only through LandingPageClient, which no
@@ -32,29 +32,24 @@ afterEach(() => {
   vi.resetModules()
 })
 
-describe('landing: Yahoo is not promised while it is off', () => {
-  it.each(LANDING_LANGS)('%s: the platforms answer lists the live platforms, not Yahoo, and no unsupported platform appears', async (lang) => {
+describe('landing: Yahoo is named only while it is live', () => {
+  it.each(LANDING_LANGS)('%s: the platforms answer lists every live platform, and no unsupported platform appears', async (lang) => {
     const doc = await render(lang)
     const answer = appsAnswer(doc)
     // Positive control: this is the platforms answer, and it names the live platforms.
-    for (const name of ['Sleeper', 'ESPN', 'Fantrax', 'MFL', 'Fleaflicker']) expect(answer, name).toContain(name)
-    expect(doc.body.textContent).not.toMatch(/Yahoo/)
+    for (const name of ['Sleeper', 'ESPN', 'Yahoo', 'Fantrax', 'MFL', 'Fleaflicker']) expect(answer, name).toContain(name)
     expect(doc.body.textContent).not.toMatch(/Underdog|League Tycoon|\bCBS\b/)
   })
 
-  it('follows the config: once Yahoo is switched on, the platforms answer names it', async () => {
-    // Before the flip Yahoo is absent, so its presence below is caused by the flag.
-    expect(appsAnswer(await render('en'))).not.toMatch(/Yahoo/)
+  it('follows the config: with Yahoo switched off, the page does not name it at all', async () => {
     vi.resetModules()
     vi.doMock('@/lib/league-import/provider-ui-config', async (importOriginal) => {
       const real = await importOriginal<typeof import('@/lib/league-import/provider-ui-config')>()
-      return {
-        ...real,
-        IMPORT_PROVIDER_UI_OPTIONS: real.IMPORT_PROVIDER_UI_OPTIONS.map((o) =>
-          o.provider === 'yahoo' ? { ...o, available: true } : o,
-        ),
-      }
+      real.IMPORT_PROVIDER_UI_OPTIONS.find((o) => o.provider === 'yahoo')!.available = false
+      return real
     })
-    expect(appsAnswer(await render('en'))).toMatch(/Yahoo/)
+    const doc = await render('en')
+    expect(appsAnswer(doc)).toMatch(/Sleeper/)
+    expect(doc.body.textContent).not.toMatch(/Yahoo/)
   })
 })

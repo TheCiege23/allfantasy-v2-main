@@ -28,33 +28,19 @@ export const IMPORT_PROVIDER_UI_OPTIONS: {
   { provider: 'sleeper', label: 'Sleeper', available: true, supportsDiscovery: true, supportedSports: ['NFL'] },
   { provider: 'espn', label: 'ESPN', available: true, supportedSports: ['NFL', 'MLB'] },
   /*
-   * yahoo: NOT AVAILABLE — switched back off 2026-09-13, the same day it was switched on (#795).
+   * yahoo: LIVE since 2026-12-22. Yahoo enabled our Fantasy Sports API access that day, and the owner
+   * then imported a real 10-team league end to end before this flag moved.
    *
-   * 🛑 YAHOO GATES THE FANTASY SPORTS API BEHIND AN APPROVAL, AND ALLFANTASY IS NOT APPROVED YET.
-   * Everything on our side now works: `PUBLIC_SITE_URL` points at www, connect reaches Yahoo, a real
-   * consent screen names "Yahoo Fantasy Sports — Read", and the token is saved to `league_auths`.
-   * Measured in production that day, Yahoo then answered every fantasy call — the account-wide league
-   * list AND a single named league — with 403 "This application is not authorized to perform this
-   * action", after a fresh consent as well as a cached one. The Yahoo Sports Developer Portal describes
-   * an application → review → access process, and an unapproved app gets exactly that 403 on every
-   * call however it is configured; re-authorizing, re-saving or recreating the app does not change it.
+   * 🛑 YAHOO ENABLES ONE APP, NOT THE ACCOUNT. An app it has not enabled connects and shows consent, then
+   * answers every fantasy call with 403 "This application is not authorized to perform this action"
+   * (measured 2026-09-13; this flag was switched off that day because of it). If that returns, check
+   * YAHOO_CLIENT_ID first: Yahoo says the remedy is a NEW app (API Permissions: Fantasy Sports) whose
+   * Client ID is submitted at https://sports.yahoo.com/developer/application-confirmation/.
    *
-   * The owner submitted the access request on 2026-09-13 (https://sports.yahoo.com/developer/access/,
-   * read-only, existing Client ID). Left `true`, every manager who picked Yahoo would connect, approve,
-   * and then hit a refusal nothing on their side can fix.
-   *
-   * 2026-12-22: YAHOO SAYS ACCESS IS LIVE. Its email adds that an app created BEFORE Fantasy Sports access
-   * was turned on may keep failing, that editing that app will not fix it, and that the remedy is a NEW
-   * app (API Permissions: Fantasy Sports) whose Client ID is submitted at
-   * https://sports.yahoo.com/developer/application-confirmation/. So a 403 from here on points at the
-   * Client ID in YAHOO_CLIENT_ID. This replaces the older note here that the app must never be recreated.
-   *
-   * FLIP BACK ONLY WHEN BOTH ARE TRUE: Yahoo has approved the app, and a real account has connected
-   * and imported — `select count(*) from import_runs where provider='yahoo'` non-zero. The landing
-   * strip and chips follow this flag on their own. Accounts in YAHOO_PREVIEW_USER_IDS can do that first
-   * import now (lib/yahoo/yahooAvailability.ts).
+   * Setting this to false closes every Yahoo entry point at once, except to YAHOO_PREVIEW_USER_IDS
+   * (lib/yahoo/yahooAvailability.ts).
    */
-  { provider: 'yahoo', label: 'Yahoo', available: false, supportsDiscovery: true, supportedSports: ['NFL'] },
+  { provider: 'yahoo', label: 'Yahoo', available: true, supportsDiscovery: true, supportedSports: ['NFL'] },
   /*
    * fantrax: LIVE. Fantrax turned out to have a real read API (`fxea`), so the
    * CSV upload is no longer the only way in — a league id is enough.
