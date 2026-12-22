@@ -9,7 +9,10 @@ import { LEAGUE_CUSTOM_SKINS } from '@/lib/league/leagueCustomSkin'
  * The contrast numbers are measured from the file's own values, so a re-colour that drops below
  * the floor fails here instead of shipping.
  */
-const css = readFileSync(join(process.cwd(), 'components/core-app/af-core-personal-skin.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+const css = readFileSync(join(process.cwd(), 'components/core-app/af-core-personal-skin.css'), 'utf8')
+  // A Windows checkout (core.autocrlf) hands this file back with CRLF; the assertions below are about the rules.
+  .replace(/\r\n/g, '\n')
+  .replace(/\/\*[\s\S]*?\*\//g, '')
 
 function paletteOf(skin: string): Record<string, string> {
   const head = `[data-personal-skin='${skin}'] .af-core {`

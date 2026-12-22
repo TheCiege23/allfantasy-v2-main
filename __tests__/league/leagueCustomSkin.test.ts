@@ -43,7 +43,7 @@ describe('leagueConceptArtUrl', () => {
 })
 
 describe('league-custom-skin.css', () => {
-  const css = readFileSync(resolve(process.cwd(), 'components/league/league-custom-skin.css'), 'utf8')
+  const css = readFileSync(resolve(process.cwd(), 'components/league/league-custom-skin.css'), 'utf8').replace(/\r\n/g, '\n')
   // Declarations only: the file's comments describe the rules below and must not trip them.
   const rules = css.replace(/\/\*[\s\S]*?\*\//g, '')
 
