@@ -117,14 +117,24 @@ module.exports = async function actions({ leagueId, owners, ids, sport, position
     assert.ok(moved.some(c=>c.id===left.id && c.rosterId===ids[1] && c.salary===left.salary))
     assert.ok(moved.some(c=>c.id===right.id && c.rosterId===ids[0] && c.salary===right.salary))
   }
-  async function waivers(entries) {
+  async function waivers(entries,scheduled=false) {
     const add = entries.at(-1)
     const existing = await db.playerContract.findFirstOrThrow({ where: { leagueId, rosterId: ids[2], yearSigned: 2032 } })
     const base = '/api/waiver-wire/leagues/' + leagueId
     await call(2,base+'/claims',{ addPlayerId:add.playerId,dropPlayerId:existing.playerId,
       faabBid: 1, metadata: { playerName:add.name,position,team:'FA' } })
-    const due = new Date(Date.now()-60000)
+    const due = new Date(Date.now()+(scheduled?3600000:-60000))
     await db.leagueWaiverState.upsert({ where: { leagueId }, create: { leagueId, nextRunAt:due }, update:{nextRunAt:due} })
+    if (scheduled) {
+      const where={leagueId,playerId:add.playerId}
+      assert.equal(await db.playerContract.count({where}),0)
+      return {sport,ready:async()=>{
+        const deal=await db.playerContract.findFirst({where})
+        if(!deal) return false
+        assert.ok(deal.rosterId===ids[2] && deal.salary>0 && deal.yearsTotal>0,'wrong waiver terms')
+        return true
+      }}
+    }
     await cron('waivers?leagueId='+leagueId)
     const claim = await db.waiverClaim.findFirst({ where:{ leagueId,addPlayerId:add.playerId } })
     const signed = await db.playerContract.findFirst({where:{leagueId,playerId:add.playerId}})

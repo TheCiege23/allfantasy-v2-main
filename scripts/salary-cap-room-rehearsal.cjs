@@ -344,7 +344,11 @@ async function run() {
       }
       return
     }
-    for (const sport of sports) {
+    // Prepare leagues serially so a calendar sweep cannot race another setup.
+    // Resume each generator only after all sports have reached the same boundary.
+    const scheduled = E.CAP_QA_SCHEDULE==='1'
+    if (scheduled) assert.equal(E.CAP_QA_ACTIONS,'1')
+    async function* exerciseSport(sport) {
       const uid = managers[0],
         other = managers[1],
         leagueId = randomUUID(),
@@ -362,7 +366,7 @@ async function run() {
       try {
         const actions = E.CAP_QA_ACTIONS === '1'
           ? await require('./salary-cap-staging-actions.cjs')({leagueId,owners,ids,sport,position,login}) : null
-        if (actions) await actions.exercise('create',actions.create)
+        if (actions && !scheduled) await actions.exercise('create',actions.create)
         await db.league.create({
           data: {
             id: leagueId,
@@ -480,7 +484,7 @@ async function run() {
             position,
             team: 'FA',
           }
-          if (actions) {
+          if (actions && !scheduled) {
             if (index===0) await actions.controls(startup)
             await actions.api(index,'auction/nominate',vet)
             if (index===0) {
@@ -516,7 +520,7 @@ async function run() {
           const winner = ids[(index + 1) % ids.length]
           const bid = await auction.placeBid(leagueId, winner, 15 + index, 3)
           assert.ok(bid.success, bid.error)
-          if (index === 0) await visitRoom(browser, leagueId, startup, uid, sport, 2031)
+          if (!scheduled && index === 0) await visitRoom(browser, leagueId, startup, uid, sport, 2031)
           await db.draftSession.update({ where: { id: startup.id }, data: { timerEndAt: new Date(0) } })
           const award = await auction.resolveAuctionWin(leagueId)
           assert.ok(award.sold, award.error)
@@ -573,7 +577,10 @@ async function run() {
             payload: { entries, sport, count: 32 },
           },
         })
-        if (actions) {
+        if (scheduled) {
+          assert.equal(await db.draftSession.count({where:{leagueId,status:'pre_draft'}}),1)
+          yield {leagueId,sport}
+        } else if (actions) {
           await db.leagueSettings.update({where:{leagueId},data:{draftDateUtc:new Date(Date.now()-30000)}})
           await actions.exercise('draft-cron',()=>actions.cron('draft-tick'))
         }
@@ -589,7 +596,7 @@ async function run() {
           lottery.slotOrder.map((s) => s.rosterId),
         )
         assert.deepEqual(lottery.lotteryDraws.map((d) => d.rosterId).sort(), ids.slice(0, 2).sort())
-        if (actions) {
+        if (actions && !scheduled) {
           await actions.exercise('reset-and-restart',async()=>{
             await actions.control('reset_draft')
             const before = await db.draftSession.findUniqueOrThrow({where:{id:room.id}})
@@ -600,7 +607,7 @@ async function run() {
           })
           await actions.controls(room)
         }
-        await visitRoom(browser, leagueId, room, uid, sport, 2032)
+        if (!scheduled) await visitRoom(browser, leagueId, room, uid, sport, 2032)
         const read = () => db.draftSession.findUniqueOrThrow({ where: { id: room.id }, include: { picks: true } })
         for (let i = 0; i < room.rounds * room.teamCount; i++) {
           const current = await read()
@@ -612,7 +619,7 @@ async function run() {
                 : i % 6
           const rosterId = room.slotOrder[slot].rosterId
           const player = { playerName: entries[i].name, playerId: entries[i].playerId, position, team: 'FA' }
-          if (actions) {
+          if (actions && !scheduled) {
             const idx=ids.indexOf(rosterId)
             if (method==='auction') {
               await actions.api(idx,'auction/nominate',player)
@@ -676,6 +683,10 @@ async function run() {
           assert.ok(contract, 'missing contract at ' + pick.overall)
           assert.equal(contract.yearSigned, next.season)
           assert.equal(contract.rosterId, pick.rosterId)
+        }
+        if (scheduled) {
+          yield await actions.waivers(entries,true)
+          return
         }
         const { buildSalaryCapContextForChimmy } = require('../lib/salary-cap/ai/salaryCapContextForChimmy')
         const { prepareProposalCap } = require('../lib/trade-value-console/proposalCap')
@@ -788,6 +799,46 @@ async function run() {
         await db.draftPoolCache.deleteMany({ where: { leagueId } })
         await db.league.deleteMany({ where: { id: leagueId, tenantId, userId: uid } })
       }
+    }
+    const fixtures = sports.map(exerciseSport)
+    try {
+      const drafts=[]
+      for (const fixture of fixtures) {
+        const step=await fixture.next()
+        if (scheduled) {
+          assert.ok(!step.done,'Could not prepare draft')
+          drafts.push(step.value)
+        } else assert.ok(step.done)
+      }
+      if (!scheduled) return
+      const waitFor = async (kind, checks, maxSeconds) => {
+        const until=Date.now()+maxSeconds*1000
+        for (const {sport,ready} of checks) {
+          while (!await ready()) {
+            assert.ok(Date.now()<until,kind+' timed out for '+sport)
+            await new Promise(resolve=>setTimeout(resolve,1500))
+          }
+          console.log('CAP_DUE',kind,sport,'PASS',new Date().toISOString())
+        }
+      }
+      const leagueIds=drafts.map(d=>d.leagueId)
+      const due=new Date(Date.now()+2000)
+      console.log('CAP_DUE scheduling',drafts.length,'drafts',due.toISOString())
+      await db.leagueSettings.updateMany({where:{leagueId:{in:leagueIds}},data:{draftDateUtc:due}})
+      await waitFor('draft',drafts.map(({sport,leagueId})=>({sport,ready:async()=>
+        (await db.draftSession.count({where:{leagueId,draftModeLabel:'rookie',status:'in_progress'}}))===1})),100)
+      const claims=[]
+      for(const fixture of fixtures){
+        const claim=await fixture.next()
+        assert.ok(!claim.done,'Could not prepare waiver')
+        claims.push(claim.value)
+      }
+      const nextRunAt=new Date(Date.now()+2000)
+      console.log('CAP_DUE scheduling',claims.length,'waivers',nextRunAt.toISOString())
+      await db.leagueWaiverState.updateMany({where:{leagueId:{in:leagueIds}},data:{nextRunAt}})
+      await waitFor('waivers',claims,360)
+    } finally {
+      for (const fixture of fixtures) await fixture.return()
     }
   } finally {
     await browser?.close()
