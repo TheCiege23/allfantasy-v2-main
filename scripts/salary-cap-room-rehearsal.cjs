@@ -329,13 +329,20 @@ async function reclaimFixture(leagueId) {
   console.log('RESULT reclaimed interrupted fixture', league.sport)
 }
 async function run() {
-  if (E.CAP_QA_INTERRUPTED) await reclaimFixture(E.CAP_QA_INTERRUPTED)
+  if (E.CAP_QA_INTERRUPTED === 'sole-NCAAB') {
+    const rows = await db.league.findMany({ select: { id: true, sport: true } })
+    if (rows.length) {
+      assert.equal(rows.length, 1)
+      assert.equal(rows[0].sport, 'NCAAB')
+      await reclaimFixture(rows[0].id)
+    }
+  } else if (E.CAP_QA_INTERRUPTED) await reclaimFixture(E.CAP_QA_INTERRUPTED)
   assert.equal(await db.league.count(), 0, 'Dedicated test database must be empty')
   const managers = Array.from({ length: 6 }, () => randomUUID())
   const browser = E.CAP_QA_BROWSER === '1' ? await openBrowser() : null
   try {
     const tenantId = 'allfantasy'
-    const groups = { smoke: ['NFL'], a: ['SOCCER', 'NBA', 'NFL'], b: ['MLB', 'NHL', 'NCAAF', 'NCAAB'] }
+    const groups = { pro: ['MLB','NHL'], college: ['NCAAF','NCAAB'], smoke: ['NFL'], a: ['SOCCER', 'NBA', 'NFL'], b: ['MLB', 'NHL', 'NCAAF', 'NCAAB'] }
     const sports = E.CAP_QA_GROUP ? groups[E.CAP_QA_GROUP] : [...groups.a, ...groups.b]
     assert.ok(Array.isArray(sports) && sports.length > 0)
     await db.appUser.createMany({
