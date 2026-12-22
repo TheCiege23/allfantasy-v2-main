@@ -186,7 +186,7 @@ module.exports.convert=async function convert({browser,db,uid,leagueId,login,spo
         page.waitForResponse(r=>r.url().endsWith('/salary-cap/convert')&&r.request().method()==='POST'),
         panel.getByRole('button',{name}).click()
       ])
-      assert.ok(r.ok(),name+' '+r.status())
+      if (!r.ok()) throw Error(name+' '+r.status()+' '+(await r.json()).error)
     }
     await submit('Preview rosters')
     const rows=panel.locator('fieldset')
@@ -202,7 +202,9 @@ module.exports.convert=async function convert({browser,db,uid,leagueId,login,spo
     assert.equal(await db.playerContract.count({where:{leagueId,salary:11,yearsTotal:2}}),6)
     console.log('CAP_CONVERT',label,'PASS')
   }catch(e){
-    console.log('CAP_CONVERT',label,'FAIL',e.message.split('\n')[0].slice(0,125))
+    console.log('CAP_CONVERT',label,'FAIL',new URL(page.url()).searchParams.get('view'),
+      await page.locator('#af-lsh-panel').count(),await page.locator('summary').count(),
+      e.message.split('\n').slice(0,4).join(' ').slice(0,125))
     process.exitCode=1
   }finally{await page.context().close()}
 }

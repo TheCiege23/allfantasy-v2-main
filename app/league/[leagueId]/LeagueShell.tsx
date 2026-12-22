@@ -1723,11 +1723,19 @@ export function LeagueShell({
     openLeagueSettingsModal(panel)
     const params = new URLSearchParams(searchParams?.toString() ?? '')
     params.delete('settingsPanel')
+    // Consuming the panel without a view would trigger the native landing
+    // effect again and unmount the inline editor before it could load.
+    if (nativeWorkspace && resolveLegacySettingsPanel(panel) !== undefined) {
+      const screen = activeTabNow.current === 'commissioner' ? 'commissioner' : 'settings'
+      params.set('view', screen)
+      pendingIncomingTabRef.current = screen
+      userPickedTabRef.current = true
+    }
     const q = params.toString()
     const base = pathname ?? `/league/${league.id}`
     // Shallow — a router.replace here remounted the page and wiped the modal state.
     window.history.replaceState(null, '', q ? `${base}?${q}` : base)
-  }, [searchParams, pathname, league.id, openLeagueSettingsModal])
+  }, [searchParams, pathname, league.id, openLeagueSettingsModal, nativeWorkspace])
 
   /**
    * Slice H - listen for the navigation-free `af-pre-draft-fix-action`
