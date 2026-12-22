@@ -59,7 +59,7 @@ describe('5E-f Draft — live pick route preserves all pick authorities', () => 
   it('submitPick remains the authoritative persist + duplicate/roster-construction authority', () => {
     expect(src).toMatch(/const result = await submitPick\(/)
     // evidence is computed AFTER submitPick (at its call site), never gating it
-    expect(src.indexOf('const result = await submitPick(')).toBeLessThan(src.indexOf('const sportsDataDecision = await draftPickSportsEvidence('))
+    expect(src.indexOf('const result = await submitPick(')).toBeLessThan(src.indexOf('const sportsDataDecision = nonplayer ? undefined : await draftPickSportsEvidence('))
   })
   it('idempotent replay + exactly-once side effects are preserved', () => {
     expect(src).toMatch(/result\.idempotentReplay/)
