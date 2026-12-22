@@ -32,6 +32,7 @@ test.describe('@zombie iPhone commissioner accessibility', () => {
   const leagueId = 'e2e-zombie-phone-league'
 
   test('the phone Commissioner button is a full tap target and opens the Commissioner Hub', async ({ page }) => {
+    test.setTimeout(120_000)
     await installZombieLeagueE2EMocks(page, leagueId)
     // The hub is the real league page, which needs a league in the database. Where the button goes is what is
     // under test here; what the hub then draws is the next test.
@@ -43,7 +44,9 @@ test.describe('@zombie iPhone commissioner accessibility', () => {
       await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Commissioner Hub</title><main>Commissioner Hub</main>' })
     })
     await page.goto(`/zombie/${leagueId}`)
-    await expect(page.getByRole('main').getByRole('heading', { name: 'E2E Zombie League' })).toBeVisible({ timeout: 30_000 })
+    // 60 s: the league name arrives after the shell, and on a cold first visit 30 s was not enough once in
+    // Mobile Safari (run 51090322855; it passed on retry).
+    await expect(page.getByRole('main').getByRole('heading', { name: 'E2E Zombie League' })).toBeVisible({ timeout: 60_000 })
 
     const opener = page.getByTestId('zombie-mobile-ops')
     await expect(opener).toBeVisible()
@@ -76,8 +79,20 @@ test.describe('@zombie iPhone commissioner accessibility', () => {
     })
     await page.goto(hubUrl('hub'))
 
+    /*
+     * The hub opens on "Needs you now" with its tools folded into four sections (2026-12-05). The Zombie card is
+     * inside "Rules and settings", so that section is opened first, as a commissioner would (run 51090322855:
+     * the card is not on the page until it is).
+     */
+    const section = page.getByTestId('hub-door-rules')
+    const sectionHead = section.locator('summary')
+    await expect(sectionHead).toHaveText('Rules and settings', { timeout: 60_000 })
+    expect(await sectionHead.evaluate(head => head.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44)
+    await clickHydrated(sectionHead)
+    await expect(section).toHaveAttribute('open', '')
+
     const card = page.locator('#af-lsh-zombie')
-    await expect(card.getByRole('heading', { name: 'Zombie', exact: true })).toBeVisible({ timeout: 60_000 })
+    await expect(card.getByRole('heading', { name: 'Zombie', exact: true })).toBeVisible()
     const rows = card.locator('button.af-lsh-nav')
     for (const row of ['status', 'updates', 'automation', 'overrides', 'audit', 'paid']) {
       await expect(card.getByTestId(`hub-zombie-${row}`)).toBeVisible()
