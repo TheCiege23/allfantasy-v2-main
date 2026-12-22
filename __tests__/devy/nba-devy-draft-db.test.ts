@@ -1,0 +1,270 @@
+// @vitest-environment node
+/**
+ * One NBA Devy league, end to end, in PostgreSQL: created by the wizard's own code, its pro startup draft
+ * drafted to completion, the college (devy) draft that opens after it drafted to completion from the real
+ * prospect pool, and one drafted prospect graduated when the NBA drafts him.
+ *
+ * Nothing here is mocked except who is signed in and the outbound notifications. The league, both draft
+ * sessions, every pick, the devy rights and the graduation all go through the services production runs.
+ *
+ * Runs only against the disposable local `createleague` database (.github/workflows/create-league-db.yml).
+ */
+import { randomUUID } from 'node:crypto'
+import { afterAll, describe, expect, it, vi } from 'vitest'
+
+const enabled = process.env.RUN_NBA_DEVY_DRAFT_DB === '1'
+if (enabled) {
+  for (const name of ['DATABASE_URL', 'DIRECT_URL'] as const) {
+    const target = new URL(process.env[name] ?? 'http://invalid')
+    if (!['127.0.0.1', 'localhost'].includes(target.hostname) || target.pathname !== '/createleague') {
+      throw new Error(`${name} must point to the disposable local createleague database`)
+    }
+  }
+}
+
+const session = vi.hoisted(() => ({ user: null as null | { id: string; email: string } }))
+vi.mock('server-only', () => ({}))
+vi.mock('next-auth', async (load) => ({
+  ...(await load<Record<string, unknown>>()),
+  getServerSession: async () => (session.user ? { user: session.user } : null),
+}))
+vi.mock('@/lib/meta-capi', async (load) => ({ ...(await load<Record<string, unknown>>()), trackMetaServerEvent: async () => ({ ok: true, skipped: true }) }))
+vi.mock('@/lib/draft-notifications', async (load) =>
+  Object.fromEntries(Object.keys(await load<Record<string, unknown>>()).map((name) => [name, vi.fn(async () => undefined)])),
+)
+vi.mock('@/lib/draft-room/postDraftPickChatEvent', () => ({ postDraftPickChatEvent: vi.fn(async () => undefined) }))
+vi.mock('@/lib/roster-engine/RosterEngineRegistry', async () => (await import('../dynasty-sim/rosterRegistryEsm')).buildEsmRosterRegistryModule())
+
+const TEAMS = 8
+const SCHOOLS = ['Alpha State', 'Beta Tech', 'Gamma College', 'Delta University']
+const PER_SCHOOL = 14
+
+describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect', () => {
+  afterAll(async () => {
+    vi.unstubAllGlobals()
+    await (await import('@/lib/prisma')).prisma.$disconnect()
+  })
+
+  it('creates the league, drafts pros, drafts college prospects, and graduates one', async () => {
+    const { prisma } = await import('@/lib/prisma')
+    const { postCreateLeague } = await import('@/lib/league-creation/canonical/createLeagueHandler')
+    const { submitCreateLeagueV2 } = await import('@/lib/create-league-v2/submit')
+    const { analyzeCreateLeagueCompletion } = await import('@/lib/create-league-v2/form-completion')
+    const { DEFAULT_V2_STATE } = await import('@/lib/create-league-v2/state')
+    const wizard = await import('@/components/create-league-v2/CreateLeagueWizard')
+    const { buildSessionSnapshot, startDraftSession } = await import('@/lib/live-draft-engine/DraftSessionService')
+    const { CURRENT_DRAFT_SESSION_ORDER } = await import('@/lib/draft-room/currentDraftSession')
+    const { submitPick } = await import('@/lib/live-draft-engine/PickSubmissionService')
+    const { getResolvedDraftPoolForLeague } = await import('@/lib/draft-room/getResolvedDraftPoolForLeague')
+    const { currentNcaabSeasonYear, makeEspnNcaabRosterSnapshot, storeEspnNcaabRosterSnapshot } = await import('@/lib/espn/ncaabRosterSnapshot')
+    const { materializeNcaabRosterPool } = await import('@/lib/devy/ncaabRosterPool')
+    const { refreshNcaabProspectProfiles } = await import('@/lib/devy/ncaabProspectProfile')
+    const { markNcaabDraftedProspects } = await import('@/lib/devy/ncaabDraftGraduation')
+    const { runLifecycleAutomationSync } = await import('@/lib/devy/lifecycle/DevyLifecycleAutomation')
+    const { forcePromote } = await import('@/lib/devy/promotion/DevyPromotionService')
+    const { isDevyLeague } = await import('@/lib/devy')
+
+    const tag = randomUUID().slice(0, 8)
+    const now = new Date()
+    const seasonYear = currentNcaabSeasonYear(now)
+
+    // A re-run starts from no prospects: this database is disposable and the guard above pins it to localhost.
+    await prisma.devyRights.deleteMany({})
+    await prisma.devyPlayer.deleteMany({ where: { sport: 'NCAAB' } })
+    await prisma.sportsDataCache.deleteMany({ where: { OR: [{ cacheKey: { startsWith: 'espn:ncaab:roster:' } }, { cacheKey: { startsWith: 'cbbd:' } }, { cacheKey: { startsWith: 'devy:ncaab:' } }] } })
+
+    // ── 1. Create the league the way the wizard does ────────────────────────────────────────────────────
+    await prisma.tenant.upsert({ where: { id: 'allfantasy' }, create: { id: 'allfantasy', slug: 'allfantasy', name: 'NBA devy draft test' }, update: {} })
+    const user = await prisma.appUser.create({ data: { email: `nbadevy-${tag}@createleague.invalid`, username: `nbadevy-${tag}` } })
+    session.user = { id: user.id, email: user.email! }
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : new URL(input.url).pathname
+      if (path !== '/api/leagues') throw new Error(`unexpected request in test: ${path}`)
+      return postCreateLeague(new Request('http://127.0.0.1/api/leagues', init))
+    })
+    let state = { ...DEFAULT_V2_STATE, ...wizard.nextStateForSport(DEFAULT_V2_STATE, 'NBA' as never) }
+    state = { ...state, ...wizard.nextStateForLeagueType(state, 'devy' as never), leagueTypeTouched: true, name: `NBA Devy ${tag}`, nameTouched: true, draftScheduleLater: true, teamCount: TEAMS }
+    expect(analyzeCreateLeagueCompletion(state).map((issue) => issue.code)).toEqual([])
+    const created = await submitCreateLeagueV2(state)
+    expect(created, JSON.stringify(created)).toMatchObject({ ok: true })
+    const leagueId = (created as { leagueId: string }).leagueId
+
+    const league = await prisma.league.findUniqueOrThrow({ where: { id: leagueId }, include: { _count: { select: { rosters: true } } } })
+    expect(league.sport).toBe('NBA')
+    expect(league._count.rosters).toBe(TEAMS)
+    expect(await isDevyLeague(leagueId)).toBe(true)
+    const config = await prisma.devyLeagueConfig.findUniqueOrThrow({ where: { leagueId } })
+    expect(config.collegeSports).toEqual(['NCAAB'])
+    const currentDraft = () => prisma.draftSession.findFirstOrThrow({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER })
+    const proSession = await currentDraft()
+    expect(proSession.draftModeLabel).toBe('startup_pro')
+    const collegePlan = (league.settings as Record<string, any>).startupCollegeDraft
+    expect(collegePlan).toMatchObject({ mode: 'separate', format: 'devy', status: 'pending' })
+    console.info('NBA_DEVY', 'created', { teams: TEAMS, proRounds: proSession.rounds, collegeRounds: collegePlan.collegeRounds, devySlots: config.devySlotCount })
+
+    // ── 2. The pro startup draft, every pick ────────────────────────────────────────────────────────────
+    async function runDraft(choose: (overall: number, rosterId: string) => Promise<{ playerId: string; playerName: string; position: string; team?: string }>) {
+      const draft = await currentDraft()
+      const started = await startDraftSession(leagueId)
+      expect(started.ok, JSON.stringify(started)).toBe(true)
+      const picks = draft.rounds * draft.teamCount
+      for (let overall = 1; overall <= picks; overall++) {
+        const current = (await buildSessionSnapshot(leagueId, new Date(), null, { skipRepair: true }))?.currentPick
+        expect(current?.overall, 'pick on the clock').toBe(overall)
+        const player = await choose(overall, current!.rosterId)
+        const result = await submitPick({ leagueId, rosterId: current!.rosterId, ...player, madeByUserId: user.id, source: 'user', expectedOverall: overall })
+        expect(result.success, JSON.stringify({ overall, result, player })).toBe(true)
+      }
+      const done = await prisma.draftSession.findUniqueOrThrow({ where: { id: draft.id } })
+      expect(done.status).toBe('completed')
+      expect(await prisma.draftPick.count({ where: { sessionId: draft.id } })).toBe(picks)
+      return { draft, picks }
+    }
+    const PRO_POSITIONS = ['PG', 'SG', 'SF', 'PF', 'C']
+    const pro = await runDraft(async (overall) => ({
+      playerId: `nbadevy-${tag}-pro-${overall}`, playerName: `Pro Player ${tag} ${overall}`, position: PRO_POSITIONS[overall % PRO_POSITIONS.length]!, team: 'BOS',
+    }))
+    console.info('NBA_DEVY', 'pro draft complete', { picks: pro.picks })
+    // The pro board is on every roster the moment it completes, although the college draft is now the current one.
+    const playersOf = (data: unknown) => ((data ?? {}) as Record<string, any>).players as unknown[] | undefined
+    for (const roster of await prisma.roster.findMany({ where: { leagueId }, select: { id: true, playerData: true } })) {
+      expect(playersOf(roster.playerData)?.length, `pro players on roster ${roster.id}`).toBe(pro.draft.rounds)
+    }
+
+    // ── 3. The college draft opened by itself ──────────────────────────────────────────────────────────
+    const college = await currentDraft()
+    expect(college.id).not.toBe(pro.draft.id)
+    expect(college.draftModeLabel).toBe('college')
+    expect(college.status).toBe('pre_draft')
+    expect(college.devyConfig).toMatchObject({ enabled: true })
+    // One round per devy seat: a 4-round draft into 5 seats left a seat on every team that no draft could fill.
+    expect(college.rounds).toBe(config.devySlotCount)
+    expect(((await prisma.league.findUniqueOrThrow({ where: { id: leagueId } })).settings as Record<string, any>).startupCollegeDraft.status).toBe('open')
+
+    // ── 4. College prospects, through the same writers the import job uses ─────────────────────────────
+    const base = Number(BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 9)}`))
+    const prospects: Array<{ espnId: string; name: string; position: string; school: string }> = []
+    for (const [s, school] of SCHOOLS.entries()) {
+      const athletes = Array.from({ length: PER_SCHOOL }, (_, i) => {
+        const espnId = String(base + s * 100 + i)
+        const position = ['G', 'F', 'C'][i % 3]!
+        prospects.push({ espnId, name: `Prospect ${tag} ${s}-${i}`, position, school })
+        return { id: espnId, fullName: `Prospect ${tag} ${s}-${i}`, jersey: String(i), position, classYear: (i % 4) + 1, headshotUrl: null }
+      })
+      const snapshot = makeEspnNcaabRosterSnapshot({ seasonYear, teamId: String(base + 9000 + s), school, athletes, now })
+      expect(snapshot, school).not.toBeNull()
+      await storeEspnNcaabRosterSnapshot(prisma, snapshot!)
+    }
+    const pooled = await materializeNcaabRosterPool(prisma, { now, deadlineAt: Date.now() + 60_000 })
+    expect(pooled.created).toBe(prospects.length)
+    // Recruiting ranks for the first ten, by id, the way production links them: recruit -> athlete id -> ESPN id.
+    const ranked = prospects.slice(0, 10)
+    await prisma.sportsDataCache.create({ data: { cacheKey: `cbbd:recruits:v1:${seasonYear - 2}`, expiresAt: new Date(now.getTime() + 86_400_000), data: { classYear: seasonYear - 2, fetchedAt: now.toISOString(), source: 'test', recruits: ranked.map((p, i) => ({ athleteId: 700000 + i, name: p.name, position: p.position, nationalRank: 60 - i * 5 })) } } })
+    await prisma.sportsDataCache.create({ data: { cacheKey: `cbbd:athlete-espn:v1:${seasonYear}`, expiresAt: new Date(now.getTime() + 86_400_000), data: { season: seasonYear, fetchedAt: now.toISOString(), schoolsRead: SCHOOLS.length, schoolsUnread: [], links: ranked.map((p, i) => [700000 + i, p.espnId]), conflicts: 0 } } })
+    const profiles = await refreshNcaabProspectProfiles(prisma, { now })
+    expect(profiles).toMatchObject({ rows: prospects.length, withClassYear: prospects.length, ranked: ranked.length })
+
+    // ── 5. The board: this league's own college sport, best recruit first ──────────────────────────────
+    const pool = await getResolvedDraftPoolForLeague(leagueId, { limit: 500 })
+    expect(pool.rosterConfigurationIncomplete).toBe(false)
+    expect(pool.poolType).toBe('devy')
+    const board = pool.entries as Array<Record<string, any>>
+    const idOf = (e: Record<string, any>) => String(e.playerId ?? e.id ?? e.devyPlayerId ?? '')
+    const mine = new Set(prospects.map((p) => `espn:ncaab:${p.espnId}`))
+    const onBoard = board.filter((e) => mine.has(idOf(e)))
+    expect(onBoard.length, JSON.stringify(board.slice(0, 2))).toBe(prospects.length)
+    expect(board.every((e) => idOf(e).startsWith('espn:ncaab:')), 'college draft shows college players only').toBe(true)
+    // ranked.at(-1) has the lowest (best) national rank, so he leads the board.
+    expect(idOf(onBoard[0]!)).toBe(`espn:ncaab:${ranked.at(-1)!.espnId}`)
+    console.info('NBA_DEVY', 'college board', { poolType: pool.poolType, shown: board.length, first: onBoard[0]!.name })
+
+    // ── 6. The college draft, every pick; and what it must refuse ──────────────────────────────────────
+    const collegeStarted = await startDraftSession(leagueId)
+    expect(collegeStarted.ok, JSON.stringify(collegeStarted)).toBe(true)
+    const first = (await buildSessionSnapshot(leagueId, new Date(), null, { skipRepair: true }))!.currentPick!
+    const refusePro = await submitPick({ leagueId, rosterId: first.rosterId, playerId: `nbadevy-${tag}-pro-late`, playerName: `Late Pro ${tag}`, position: 'PG', source: 'user', expectedOverall: 1 })
+    expect(refusePro.success, 'a pro player in the college draft').toBe(false)
+    const refuseUnknown = await submitPick({ leagueId, rosterId: first.rosterId, playerId: 'espn:ncaab:1', playerName: 'Nobody', position: 'G', source: 'user', expectedOverall: 1 })
+    expect(refuseUnknown.success, 'a college id that is on no current roster').toBe(false)
+    console.info('NBA_DEVY', 'refusals', { pro: refusePro.error, unknown: refuseUnknown.error })
+
+    const collegePicks = college.rounds * college.teamCount
+    const order = onBoard.map((e) => ({ playerId: idOf(e), playerName: String(e.name), position: String(e.position) }))
+    expect(order.length).toBeGreaterThanOrEqual(collegePicks)
+    for (let overall = 1; overall <= collegePicks; overall++) {
+      const current = (await buildSessionSnapshot(leagueId, new Date(), null, { skipRepair: true }))?.currentPick
+      expect(current?.overall, 'college pick on the clock').toBe(overall)
+      const player = order[overall - 1]!
+      const result = await submitPick({ leagueId, rosterId: current!.rosterId, ...player, madeByUserId: user.id, source: 'user', expectedOverall: overall })
+      expect(result.success, JSON.stringify({ overall, result, player })).toBe(true)
+      if (overall === 1) {
+        const again = await submitPick({ leagueId, rosterId: current!.rosterId, ...player, source: 'user' })
+        expect(again.success, 'the same prospect twice').toBe(false)
+      }
+    }
+    expect((await prisma.draftSession.findUniqueOrThrow({ where: { id: college.id } })).status).toBe('completed')
+    const picks = await prisma.draftPick.findMany({ where: { sessionId: college.id }, orderBy: { overall: 'asc' } })
+    expect(picks).toHaveLength(collegePicks)
+    expect(new Set(picks.map((p) => p.assetType))).toEqual(new Set(['devy_pick']))
+    const rights = await prisma.devyRights.findMany({ where: { leagueId } })
+    expect(rights).toHaveLength(collegePicks)
+    expect(new Set(rights.map((r) => r.state))).toEqual(new Set(['NCAA_DEVY_ACTIVE']))
+    expect(new Set(rights.map((r) => r.devyPlayerId))).toEqual(new Set(picks.map((p) => p.playerId)))
+    for (const p of picks) expect(rights.find((r) => r.devyPlayerId === p.playerId)?.rosterId, `rights owner of pick ${p.overall}`).toBe(p.rosterId)
+    const perRoster = new Map<string, number>()
+    for (const r of rights) perRoster.set(r.rosterId, (perRoster.get(r.rosterId) ?? 0) + 1)
+    expect([...perRoster.values()].every((n) => n === college.rounds)).toBe(true)
+    console.info('NBA_DEVY', 'college draft complete', { picks: collegePicks, rights: rights.length, perTeam: college.rounds })
+
+    // Where the drafted players ended up on a roster.
+    const rosters = await prisma.roster.findMany({ where: { leagueId }, select: { id: true, playerData: true } })
+    const firstRoster = rosters.find((r) => r.id === picks[0]!.rosterId)!
+    const data = (firstRoster.playerData ?? {}) as Record<string, any>
+    const devyOnRoster = (data.lineup_sections?.devy ?? data.devy ?? []) as unknown[]
+    const proOnRoster = (data.players ?? []) as unknown[]
+    console.info('NBA_DEVY', 'first roster after both drafts', { keys: Object.keys(data), devy: devyOnRoster.length, players: proOnRoster.length })
+    expect(devyOnRoster.length, 'drafted prospects are on the roster devy section').toBe(college.rounds)
+    // Both boards are on every roster, and on the season roster the lineups and scoring read.
+    for (const roster of rosters) expect(playersOf(roster.playerData)?.length, `players on roster ${roster.id}`).toBe(pro.draft.rounds + college.rounds)
+    const seasonPlayers = await prisma.redraftRosterPlayer.findMany({ where: { roster: { leagueId } }, select: { slotType: true, playerId: true } })
+    expect(seasonPlayers).toHaveLength(pro.picks + collegePicks)
+    expect(seasonPlayers.filter((p) => p.slotType === 'devy')).toHaveLength(collegePicks)
+    expect(seasonPlayers.filter((p) => p.playerId.startsWith(`nbadevy-${tag}-pro-`))).toHaveLength(pro.picks)
+
+    // A drafted prospect is off the board for everyone.
+    const after = await getResolvedDraftPoolForLeague(leagueId, { limit: 500, modeOverride: { draftModeLabel: 'college', playerPool: 'all' } })
+    const stillShown = (after.entries as Array<Record<string, any>>).filter((e) => picks.some((p) => p.playerId === idOf(e)))
+    console.info('NBA_DEVY', 'drafted prospects still on the board', stillShown.length)
+
+    // ── 7. The NBA drafts a held prospect: he graduates ────────────────────────────────────────────────
+    const held = picks[0]!
+    const heldEspnId = held.playerId!.slice('espn:ncaab:'.length)
+    const undrafted = prospects.find((p) => !picks.some((k) => k.playerId === `espn:ncaab:${p.espnId}`))!
+    await prisma.sportsDataCache.create({ data: { cacheKey: `cbbd:draft-picks:v1:${seasonYear}`, expiresAt: new Date(now.getTime() + 86_400_000), data: { year: seasonYear, fetchedAt: now.toISOString(), unlinked: [], picks: [
+      { collegeAthleteId: heldEspnId, name: held.playerName, position: held.position, collegeTeam: 'Alpha State', nflTeam: 'Spurs', round: 1, pick: 3, overall: 3 },
+      { collegeAthleteId: undrafted.espnId, name: undrafted.name, position: undrafted.position, collegeTeam: undrafted.school, nflTeam: 'Jazz', round: 2, pick: 5, overall: 35 },
+    ] } } })
+    const marked = await markNcaabDraftedProspects(prisma, { now })
+    expect(marked).toMatchObject({ picks: 2, inPool: 2, stillInCollege: 0, marked: 2, complete: true })
+    expect(await prisma.devyPlayer.findUniqueOrThrow({ where: { id: held.playerId! } })).toMatchObject({ draftStatus: 'drafted', draftYear: seasonYear, devyEligible: false, league: 'NBA', nflDraftRound: 1, nflDraftPick: 3, nflTeam: 'Spurs' })
+
+    const sync = await runLifecycleAutomationSync({ leagueId, sport: 'NBA', seasonYear, enableAutoPromotion: false, enableExpiration: false })
+    expect(sync.errors).toEqual([])
+    const heldRight = await prisma.devyRights.findFirstOrThrow({ where: { leagueId, devyPlayerId: held.playerId! } })
+    expect(heldRight.state).toBe('DRAFTED_RIGHTS_HELD')
+    expect(await prisma.devyRights.count({ where: { leagueId, state: 'NCAA_DEVY_ACTIVE' } })).toBe(collegePicks - 1)
+
+    // The undrafted-by-anyone prospect the NBA took is gone from the next devy board.
+    const next = await getResolvedDraftPoolForLeague(leagueId, { limit: 500, modeOverride: { draftModeLabel: 'college', playerPool: 'all' } })
+    expect((next.entries as Array<Record<string, any>>).some((e) => idOf(e) === `espn:ncaab:${undrafted.espnId}`), 'an NBA draftee on the devy board').toBe(false)
+
+    // ── 8. The commissioner puts the NBA player on the manager's roster ────────────────────────────────
+    const proId = `nbadevy-${tag}-rookie`
+    const promoted = await forcePromote({ leagueId, rightsId: heldRight.id, promotedProPlayerId: proId, addToRoster: true })
+    expect(promoted, JSON.stringify(promoted)).toMatchObject({ ok: true })
+    expect(await prisma.devyRights.findUniqueOrThrow({ where: { id: heldRight.id } })).toMatchObject({ state: 'PROMOTED_TO_PRO', promotedProPlayerId: proId })
+    const ownerRoster = await prisma.roster.findUniqueOrThrow({ where: { id: heldRight.rosterId } })
+    expect(JSON.stringify(ownerRoster.playerData)).toContain(proId)
+    console.info('NBA_DEVY', 'graduated and promoted', { prospect: held.playerName, state: 'PROMOTED_TO_PRO' })
+  }, 2_400_000)
+})

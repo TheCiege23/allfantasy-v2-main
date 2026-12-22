@@ -28,6 +28,7 @@ import { byeForTeam, resolveTeamByeWeeks } from '@/lib/schedule/teamByeWeeks'
 import { getPlatformEvents, EVENT } from '@/lib/events'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { readStartupRookieDraft, STARTUP_ROOKIE_DRAFT_LABEL, STARTUP_VETERAN_DRAFT_LABEL } from '@/lib/draft-defaults/startupRookieDraft'
+import { readStartupCollegeDraft, STARTUP_COLLEGE_DRAFT_LABEL, STARTUP_PRO_DRAFT_LABEL } from '@/lib/draft-defaults/startupCollegeDraft'
 import { getGuillotineConfig, isGuillotineLeague } from '@/lib/guillotine/GuillotineLeagueConfig'
 import { resolveSeasonStartWeek } from '@/lib/redraft/seasonStartWeek'
 import { STANDARD_WEEKLY_SEASON_FORMATS } from '@/lib/season-week/standardSeasonScope'
@@ -578,7 +579,13 @@ export async function syncCompletedDraftToRedraftSeason(
   await seedNullFaabBalances(leagueId)
   // A split startup has two boards and one season. Only the rookie draft immediately
   // following the startup veterans can include that veteran board in this season.
-  const previousDraft = session.draftModeLabel === STARTUP_ROOKIE_DRAFT_LABEL && readStartupRookieDraft(league.settings)?.status === 'open'
+  //
+  // The same holds for a Devy / C2C startup, whose pro draft opens a college draft: the college board is the
+  // newest session when the season is built, so without this the season held the college picks and none of
+  // the pro ones (found by __tests__/devy/nba-devy-draft-db.test.ts: 40 college players, 0 of 168 pros).
+  const afterVeterans = session.draftModeLabel === STARTUP_ROOKIE_DRAFT_LABEL && readStartupRookieDraft(league.settings)?.status === 'open'
+  const afterPros = String(session.draftModeLabel ?? '').toLowerCase() === STARTUP_COLLEGE_DRAFT_LABEL && readStartupCollegeDraft(league.settings)?.status === 'open'
+  const previousDraft = afterVeterans || afterPros
     ? await prisma.draftSession.findFirst({
         where: {
           leagueId,
@@ -591,7 +598,8 @@ export async function syncCompletedDraftToRedraftSeason(
         include: { picks: { orderBy: { overall: 'asc' } } },
       })
     : null
-  const veteranDraft = previousDraft?.status === 'completed' && previousDraft.draftModeLabel === STARTUP_VETERAN_DRAFT_LABEL
+  const firstBoardLabel = afterVeterans ? STARTUP_VETERAN_DRAFT_LABEL : afterPros ? STARTUP_PRO_DRAFT_LABEL : null
+  const veteranDraft = previousDraft?.status === 'completed' && firstBoardLabel != null && String(previousDraft.draftModeLabel ?? '').toLowerCase() === firstBoardLabel
     ? previousDraft
     : null
   const completedBoards = veteranDraft ? [veteranDraft, session] : [session]

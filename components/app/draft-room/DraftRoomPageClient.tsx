@@ -806,6 +806,7 @@ export function DraftRoomPageClient({
             isDevy: e.isDevy,
             school: e.school ?? null,
             classYearLabel: e.classYearLabel ?? e.display?.metadata?.classYearLabel ?? null,
+            recruitingRank: typeof e.recruitingRank === 'number' ? e.recruitingRank : null,
             transferNote: e.transferNote ?? null,
             depthNote: e.depthNote ?? null,
             draftGrade: e.draftGrade ?? e.display?.metadata?.draftGrade ?? null,
