@@ -52,7 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f196eefc6b16cf5089ab4b1cfebb1d71cf8e3b41
+          ref: f1874ef8436bff45dd744996da8c79a617eec8ba
           fetch-depth: 150
 
       - name: Verify the reviewed Core patch on pinned main
@@ -67,7 +67,7 @@ jobs:
           git apply --index "$RUNNER_TEMP/core.patch"
           tree=$(git write-tree)
           echo "Main $(git rev-parse HEAD) Core $head tree $tree"
-          test "$tree" = "d68b9dca31ee1ab9b760aab8ee134326400bf151"
+          test "$tree" = "40d8aa333380906afd13e75b6ffc90c646bb81fd"
           git diff --cached --stat
           test "$(git merge-tree --write-tree HEAD "$head")" = "$tree"
           git diff --exit-code
@@ -88,10 +88,23 @@ jobs:
       - name: Check redraft strict TypeScript
         run: npm run ts:redraft
 
-      - name: Verify source tree after TypeScript
+      - name: Profile loading, viewer isolation and Core Home regressions
+        run: |
+          node node_modules/vitest/vitest.mjs run --maxWorkers 1 --reporter=verbose \
+            __tests__/settings-profile-shared-load.test.tsx \
+            __tests__/settings-refocus-keeps-page.test.tsx \
+            __tests__/core-app/home-review.test.tsx \
+            __tests__/core-app/league-view-saved.test.tsx \
+            __tests__/core-app/home-access.test.tsx \
+            __tests__/core-commissioner-overview.test.tsx \
+            __tests__/core-home-cards-stream.test.tsx \
+            __tests__/core-rail-default-open.test.tsx \
+            __tests__/pirate/pirateDeckPreview.test.tsx
+
+      - name: Verify source tree after TypeScript and tests
         run: |
           git diff --exit-code --quiet
-          test "$(git write-tree)" = "d68b9dca31ee1ab9b760aab8ee134326400bf151"
+          test "$(git write-tree)" = "40d8aa333380906afd13e75b6ffc90c646bb81fd"
 
   build:
     needs: typescript
@@ -100,7 +113,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f196eefc6b16cf5089ab4b1cfebb1d71cf8e3b41
+          ref: f1874ef8436bff45dd744996da8c79a617eec8ba
           fetch-depth: 150
 
       - name: Verify the reviewed Core patch on pinned main
@@ -115,7 +128,7 @@ jobs:
           git apply --index "$RUNNER_TEMP/core.patch"
           tree=$(git write-tree)
           echo "Main $(git rev-parse HEAD) Core $head tree $tree"
-          test "$tree" = "d68b9dca31ee1ab9b760aab8ee134326400bf151"
+          test "$tree" = "40d8aa333380906afd13e75b6ffc90c646bb81fd"
           git diff --cached --stat
           test "$(git merge-tree --write-tree HEAD "$head")" = "$tree"
           git diff --exit-code
@@ -139,7 +152,7 @@ jobs:
       - name: Verify source tree before build
         run: |
           git diff --exit-code --quiet
-          test "$(git write-tree)" = "d68b9dca31ee1ab9b760aab8ee134326400bf151"
+          test "$(git write-tree)" = "40d8aa333380906afd13e75b6ffc90c646bb81fd"
 
       - name: Build the way Railway builds
         run: npm run build:railway
