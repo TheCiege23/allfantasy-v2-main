@@ -73,7 +73,7 @@ export async function gradeSleeperActivityTrade(args: {
     const picksTo = (rid: number) =>
       (tx.draft_picks ?? [])
         .filter((p) => p.owner_id === rid)
-        .map((p) => ({ season: Number(p.season), round: p.round, label: `${p.season} round ${p.round}` }))
+        .map((p) => ({ season: Number(p.season), round: p.round, originalRosterId: p.roster_id, label: `${p.season} round ${p.round}` }))
     const g = await gradeArchivedTrade(await completedTradeGraderFor(args.afLeagueId), {
       received: playersTo(a),
       gave: playersTo(b),

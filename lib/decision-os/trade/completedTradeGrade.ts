@@ -496,6 +496,11 @@ type ArchivedPick = {
   round: number | null
   label: string
   /**
+   * The team whose pick it was first, when the row has it: its finish decides where the pick lands, as in `completedSideInputs`.
+   * Without it a bad team's 1st and a good team's 1st were one price in trade history.
+   */
+  originalRosterId?: string | number | null
+  /**
    * The player drafted with this pick, when the league's graded ledger resolved it
    * (`lib/core-app/archivedPickOutcomes.ts`). Absent means unknown, not unused.
    */
@@ -537,7 +542,10 @@ function archivedSide(players: ReadonlyArray<ArchivedPlayer>, picks: ReadonlyArr
       out.assets.push({ kind: 'player', name: drafted, rosterPlayerId: p.numbered.drafted.playerId })
     } else if (p.numbered && !drafted) out.unpriceable.push(p.label)
     else if (drafted) out.assets.push(sleeperPlayerInput(drafted, p.draftedId))
-    else if (Number.isFinite(year) && year >= currentSeason && p.round != null && p.round > 0) out.assets.push({ kind: 'pick', year, round: p.round })
+    else if (Number.isFinite(year) && year >= currentSeason && p.round != null && p.round > 0) {
+      const owner = String(p.originalRosterId ?? '').trim()
+      out.assets.push({ kind: 'pick', year, round: p.round, ...(owner ? { originalRosterId: owner } : {}) })
+    }
     else out.unpriceable.push(p.label)
   }
   // FAAB LAST, as `completedTradeInputs` orders a side: players, picks, FAAB.
