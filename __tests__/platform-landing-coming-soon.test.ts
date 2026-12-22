@@ -17,10 +17,10 @@ describe('platform landing copy follows availability', () => {
     const yahoo = getPlatformLandingForDisplay('yahoo')!
     expect(yahoo.heading).toMatch(/coming soon/i)
     expect(yahoo.title).toMatch(/coming soon/i)
-    expect(yahoo.description).toMatch(/waiting on Yahoo/i)
+    expect(yahoo.description).toMatch(/testing its new Yahoo connection/i)
     const faqText = yahoo.faq.map((f) => `${f.q} ${f.a}`).join(' ')
     expect(faqText).not.toMatch(/by ID instead/i)
-    expect(faqText).toMatch(/approves/i)
+    expect(faqText).toMatch(/testing our new Yahoo connection/i)
   })
 
   it('a live platform keeps its live copy untouched', async () => {

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
  * whose sport matched the request OR had no sport at all, so an unreadable sport was listed as
  * whatever was asked for. Now a league must name the requested sport AND pass the same
  * `checkImportSportSupported` the import runs. Yahoo stays switched off (`available: false`); the
- * discovery switch is forced on here only so the Yahoo branch can be reached in a test.
+ * user is let through here only so the Yahoo branch can be reached in a test.
  */
 
 const requireVerifiedUserMock = vi.fn()
@@ -24,9 +24,9 @@ vi.mock('@/lib/prisma', () => ({
 
 vi.mock('@/lib/auth-guard', () => ({ requireVerifiedUser: requireVerifiedUserMock, requireAgeConfirmedUser: requireVerifiedUserMock }))
 
-vi.mock('@/lib/league-import/provider-ui-config', async (orig) => ({
+vi.mock('@/lib/yahoo/yahooAvailability', async (orig) => ({
   ...(await orig<object>()),
-  supportsImportProviderDiscovery: () => true,
+  isImportProviderOpenForUser: () => true,
 }))
 
 vi.mock('@/lib/league-import/yahoo/YahooLeagueFetchService', async (orig) => ({
