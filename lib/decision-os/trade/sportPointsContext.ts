@@ -59,6 +59,7 @@ import {
   MIN_SAMPLE_GAMES,
   replacementFromLineups,
   replacementFromRosters,
+  withUnmatchedHeld,
   sampleGamesFromReasons,
   type BoardPlayer,
   type LineupSlot,
@@ -1065,7 +1066,8 @@ async function finishBoard(args: {
       }
       const completeRosters = args.rosterRows.length === teams && args.rosterRows.every((row) => rosteredIdsOf(row.playerData).length > 0)
       if ((!counts.size || completeRosters) && mapped / rostered.length >= MIN_ROSTER_MAPPING) {
-        replacementByPosition = replacementFromRosters(board, onBoard, { splitPositions: counts.size > 0 })
+        const held = withUnmatchedHeld(board, onBoard, rostered.length - mapped, (p) => Boolean(p.rosterAlias))
+        replacementByPosition = replacementFromRosters(board, held, { splitPositions: counts.size > 0 })
         verifiedWire = replacementByPosition.size > 0
       }
       else if (sport === 'NCAAB' && rosterProvider === 'fantrax' && completeRosters) {

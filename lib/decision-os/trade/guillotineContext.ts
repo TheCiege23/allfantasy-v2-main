@@ -12,7 +12,7 @@ import { getDailyRedraftRosterLayout } from '@/lib/sportConfig/dailySportRedraft
 import { BENCH_SLOTS, startingSlots } from '@/lib/core-app/slotEligibility'
 import { getGuillotineSportConfig } from '@/lib/guillotine/sportConfig'
 import { dailySportWeekForInstant, resolveDailySportSeasonStart, resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
-import { indexBoard, sampleGamesFromReasons, type BoardPlayer } from './sportPointsValue'
+import { indexBoard, sampleGamesFromReasons, withUnmatchedHeld, type BoardPlayer } from './sportPointsValue'
 import { lineupSlotsFor, loadSportPointsBase, seasonLabelFor } from './sportPointsContext'
 import { loadCachedLeagueBoardBase } from '../value-os/leagueBoard'
 import {
@@ -385,7 +385,10 @@ function assembleGuillotineContext(args: {
   }
 
   // Zombie has free, instant adds and no chopped-player auction: the best available player is replacement.
-  const replacementBySlot = slotReplacement(board, rostered, seats, args.mode === 'zombie' ? 0 : live.length, minGames)
+  const held = withUnmatchedHeld(board, rostered, ids - mapped,
+    (p) => (args.espn ? Boolean(p.rosterAlias) : p.aliases.length > 0),
+    (p) => p.sampleGames == null || p.sampleGames >= minGames)
+  const replacementBySlot = slotReplacement(board, held, seats, args.mode === 'zombie' ? 0 : live.length, minGames)
   const survival = args.mode === 'zombie' ? [Math.max(0, weeksLeft)] : survivalCurve(live.length, weeksLeft)
   const byId = new Map(board.map((p) => [p.id, p]))
   return {
@@ -404,7 +407,7 @@ function assembleGuillotineContext(args: {
       survival,
       liveFaab: live.reduce((s, r) => s + Math.max(0, r.faab ?? 0), 0),
       releaseValue: args.mode === 'zombie' ? 0 : releaseValue({ rosters: live, board: byId, seats, replacementBySlot, survival }),
-      wireValue: args.mode === 'zombie' ? 0 : wireValue({ board, rostered, seats, replacementBySlot, survival, minGames }),
+      wireValue: args.mode === 'zombie' ? 0 : wireValue({ board, rostered: held, seats, replacementBySlot, survival, minGames }),
       lineupLabel: lineupLabel(seats),
     },
   }
