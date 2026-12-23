@@ -1710,7 +1710,7 @@ export const translationsEsParity: Record<string, string> = {
   "settings.hub.desc.profile": "Nombre visible, avatar, biografía y deportes preferidos.",
   "settings.hub.desc.preferences": "Idioma, zona horaria, deporte predeterminado, tema y tu lista de ligas.",
   "settings.hub.desc.notifications": "Qué te llega, por categoría, por correo, push y en la app.",
-  "settings.hub.desc.security": "Correo, teléfono, contraseña, verificación en dos pasos y sesiones activas.",
+  "settings.hub.desc.security": "Correo, teléfono, contraseña, claves de acceso y sesiones activas.",
   "settings.hub.desc.connected": "Proveedores de inicio de sesión, Discord y plataformas de fantasy.",
   "settings.hub.desc.billing": "Tu plan, la renovación y tu saldo de tokens de Chimmy.",
   "settings.hub.desc.rank": "Tu rango, XP y trayectoria en todas las ligas de AllFantasy.",

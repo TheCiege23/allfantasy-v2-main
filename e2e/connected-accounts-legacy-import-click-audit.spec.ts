@@ -139,8 +139,8 @@ test.describe("@db @connected @legacy connected accounts + legacy import click a
     // Provider status cards + fallback connect path
     await expect(page.getByText("Google", { exact: true })).toBeVisible()
     await expect(page.getByText("Apple", { exact: true })).toBeVisible()
-    await page.locator('li:has([data-provider="facebook"])').getByRole("button", { name: "Connect" }).click()
-    await expect(page.getByText("Facebook sign-in is planned. Follow updates for when it's available.")).toBeVisible()
+    // A provider this server is not set up for is not offered: its Connect button could only fail.
+    await expect(page.locator('[data-provider="facebook"]')).toHaveCount(0)
 
     // Safe disconnect path
     // In-app confirmation (ConfirmDialog), not window.confirm.

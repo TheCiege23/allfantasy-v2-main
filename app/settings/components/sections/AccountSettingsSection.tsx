@@ -1,10 +1,14 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import Link from "next/link"
+import { CreditCard, Download, LogOut, Trash2 } from "lucide-react"
 import { signOutAndPurge } from "@/lib/pwa/signOutAndPurge"
 import { useLanguage } from "@/components/i18n/LanguageProviderClient"
+import { useMessages } from "@/components/i18n/useMessages"
 import { useEntitlements } from "@/hooks/useEntitlements"
 import { summarizePlans } from "../planSummary"
+import { accountScreenMessages } from "./accountScreensMessages"
 
 export function AccountSettingsSection({
   accountCreatedAt,
@@ -13,7 +17,8 @@ export function AccountSettingsSection({
   accountCreatedAt: string | null
   planLabel: string | null
 }) {
-  const { t, tInterpolate } = useLanguage()
+  const { t, tInterpolate, language } = useLanguage()
+  const m = useMessages(accountScreenMessages)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState("")
   const [deleteBusy, setDeleteBusy] = useState(false)
@@ -91,7 +96,7 @@ export function AccountSettingsSection({
   }, [deleteOpen, deleteBusy])
 
   const createdLabel = accountCreatedAt
-    ? new Date(accountCreatedAt).toLocaleDateString(undefined, {
+    ? new Date(accountCreatedAt).toLocaleDateString(language, {
         year: "numeric",
         month: "long",
         day: "numeric",
@@ -105,7 +110,7 @@ export function AccountSettingsSection({
   const planTopName = summarizePlans(ents).topName
   const derivedPlanDisplay =
     ents.error && !planTopName ? t("settings.billing.unableToVerify") : (planTopName ?? t("settings.account.planFree"))
-  const planDisplay = planLabel?.trim() || (ents.loading ? "..." : derivedPlanDisplay)
+  const planDisplay = planLabel?.trim() || (ents.loading ? m.checkingPlan : derivedPlanDisplay)
 
   // Real erasure flow (app/api/user/delete): revokes OAuth links + reset tokens,
   // nulls the password hash, and anonymizes PII in one transaction. This button
@@ -183,83 +188,80 @@ export function AccountSettingsSection({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="nsx-screen">
       <div>
-        <h2 className="text-lg font-semibold" style={{ color: "var(--text)" }}>{t("settings.account.title")}</h2>
-        <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
-          {t("settings.account.subtitle")}
-        </p>
+        <h2 className="text-lg font-semibold">{t("settings.account.title")}</h2>
+        <p style={{ color: "var(--ns-muted)" }}>{t("settings.account.subtitle")}</p>
       </div>
 
-      <div
-        className="rounded-xl border p-4 space-y-3"
-        style={{ borderColor: "var(--border)", background: "var(--panel2)" }}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-sm font-medium" style={{ color: "var(--text)" }}>{t("settings.account.plan")}</span>
-          <span
-            className="rounded-full border px-3 py-0.5 text-xs font-semibold"
-            style={{ borderColor: "var(--accent-cyan)", color: "var(--accent-cyan)" }}
-          >
-            {planDisplay}
-          </span>
+      <section className="nsx-panel nsx-stack">
+        <div className="nsx-panel-head" data-wrap="true">
+          <span className="nsx-row-icon" aria-hidden="true"><CreditCard /></span>
+          <div className="nsx-panel-copy">
+            <p className="nsx-row-title">
+              {t("settings.account.plan")}
+              <span className="nsx-pill" data-tone="accent">{planDisplay}</span>
+            </p>
+            {createdLabel ? (
+              <p className="nsx-row-sub">{tInterpolate("settings.account.memberSince", { date: createdLabel })}</p>
+            ) : null}
+          </div>
+          <div className="nsx-row-action">
+            <Link href="/settings?tab=billing" className="ns-btn-ghost" data-testid="settings-account-billing-link">
+              {m.openBilling}
+            </Link>
+          </div>
         </div>
-        {ents.isAdminBypassAccount && (
-          <p className="text-xs italic" style={{ color: "var(--muted)" }} data-testid="settings-account-bypass-notice">
-            {t("settings.account.bypassNotice")}
-          </p>
-        )}
-        {createdLabel && (
-          <p className="text-sm" style={{ color: "var(--muted)" }}>
-            {tInterpolate("settings.account.memberSince", { date: createdLabel })}
-          </p>
-        )}
-      </div>
+        {ents.isAdminBypassAccount ? (
+          <p className="nsx-hint" data-testid="settings-account-bypass-notice">{t("settings.account.bypassNotice")}</p>
+        ) : null}
+      </section>
 
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => void signOutAndPurge({ callbackUrl: "/" })}
-          className="rounded-xl border px-4 py-2 text-sm font-semibold"
-          style={{ borderColor: "var(--border)", color: "var(--text)" }}
-          data-testid="settings-account-sign-out"
-        >
-          {t("settings.account.signOut")}
-        </button>
-      </div>
+      <section className="nsx-panel">
+        <div className="nsx-panel-head" data-wrap="true">
+          <span className="nsx-row-icon" aria-hidden="true"><LogOut /></span>
+          <div className="nsx-panel-copy">
+            <p className="nsx-row-title">{m.signOutTitle}</p>
+            <p className="nsx-row-sub">{m.signOutDesc}</p>
+          </div>
+          <div className="nsx-row-action">
+            <button
+              type="button"
+              onClick={() => void signOutAndPurge({ callbackUrl: "/" })}
+              className="ns-btn-ghost"
+              data-testid="settings-account-sign-out"
+            >
+              {t("settings.account.signOut")}
+            </button>
+          </div>
+        </div>
+      </section>
 
-      <div
-        className="rounded-xl border p-4 space-y-3"
-        style={{ borderColor: "var(--border)", background: "var(--panel2)" }}
-        data-testid="settings-account-data"
-      >
-        <p className="text-sm font-medium" style={{ color: "var(--text)" }}>
-          {t("settings.account.dataHeading")}
-        </p>
-        <p className="text-xs" style={{ color: "var(--muted)" }}>{t("settings.account.dataIntro")}</p>
-        <button
-          type="button"
-          onClick={() => void handleDownloadData()}
-          disabled={dataBusy}
-          aria-busy={dataBusy}
-          className="rounded-xl border px-4 py-2 text-sm font-semibold disabled:cursor-wait disabled:opacity-60"
-          style={{ borderColor: "var(--border)", color: "var(--text)" }}
-          data-testid="settings-account-data-download"
-        >
-          {dataBusy ? t("settings.account.dataPreparing") : t("settings.account.dataDownload")}
-        </button>
+      <section className="nsx-panel nsx-stack" data-testid="settings-account-data">
+        <div className="nsx-panel-head" data-wrap="true">
+          <span className="nsx-row-icon" aria-hidden="true"><Download /></span>
+          <div className="nsx-panel-copy">
+            <p className="nsx-row-title">{t("settings.account.dataHeading")}</p>
+            <p className="nsx-row-sub">{t("settings.account.dataIntro")}</p>
+          </div>
+          <div className="nsx-row-action">
+            <button
+              type="button"
+              onClick={() => void handleDownloadData()}
+              disabled={dataBusy}
+              aria-busy={dataBusy}
+              className="ns-btn-ghost"
+              data-testid="settings-account-data-download"
+            >
+              {dataBusy ? t("settings.account.dataPreparing") : t("settings.account.dataDownload")}
+            </button>
+          </div>
+        </div>
         {dataStatus ? (
           <p
             role={dataStatus.kind === "ready" ? "status" : "alert"}
-            className="text-xs"
-            style={{
-              color:
-                dataStatus.kind === "error"
-                  ? "var(--accent-red-strong)"
-                  : dataStatus.kind === "partial"
-                    ? "#fbbf24"
-                    : "var(--muted)",
-            }}
+            className="nsx-msg"
+            data-tone={dataStatus.kind === "error" ? "error" : dataStatus.kind === "partial" ? "warn" : "ok"}
             data-testid="settings-account-data-status"
           >
             {dataStatus.kind === "ready"
@@ -269,31 +271,33 @@ export function AccountSettingsSection({
                 : dataStatus.message || t("settings.account.dataError")}
           </p>
         ) : null}
-      </div>
+      </section>
 
-      <div className="rounded-xl border border-red-500/30 p-4 space-y-3" style={{ background: "var(--panel2)" }}>
-        <p className="text-sm font-medium" style={{ color: "var(--accent-red-strong)" }}>
-          {t("settings.account.deleteHeading")}
-        </p>
-        <p className="text-xs" style={{ color: "var(--muted)" }}>{t("settings.account.deleteIntro")}</p>
-        <button
-          ref={openerRef}
-          type="button"
-          onClick={() => {
-            setDeleteOpen(true)
-            setDeleteConfirm("")
-            setDeleteError(null)
-          }}
-          className="rounded-xl border px-4 py-2 text-sm font-semibold"
-          style={{
-            borderColor: "color-mix(in srgb, var(--accent-red) 55%, var(--border))",
-            color: "var(--accent-red-strong)",
-          }}
-          data-testid="settings-account-delete-open"
-        >
-          {t("settings.account.startDeletion")}
-        </button>
-      </div>
+      <section className="nsx-panel nsx-stack" data-tone="danger">
+        <div className="nsx-panel-head" data-wrap="true">
+          <span className="nsx-row-icon" aria-hidden="true"><Trash2 /></span>
+          <div className="nsx-panel-copy">
+            <p className="nsx-row-title">{t("settings.account.deleteHeading")}</p>
+            <p className="nsx-row-sub">{t("settings.account.deleteIntro")}</p>
+          </div>
+          <div className="nsx-row-action">
+            <button
+              ref={openerRef}
+              type="button"
+              onClick={() => {
+                setDeleteOpen(true)
+                setDeleteConfirm("")
+                setDeleteError(null)
+              }}
+              className="nsx-btn-danger"
+              data-testid="settings-account-delete-open"
+            >
+              {t("settings.account.startDeletion")}
+            </button>
+          </div>
+        </div>
+        <p className="nsx-hint">{t("settings.account.deletionFooter")}</p>
+      </section>
 
       {deleteOpen && (
         <div
@@ -340,10 +344,14 @@ export function AccountSettingsSection({
               style={{ borderColor: "var(--border)", background: "var(--panel2)", color: "var(--text)" }}
               placeholder={t("settings.account.deletePlaceholder")}
               autoComplete="off"
+              /* The word is checked exactly; a phone keyboard would otherwise offer "Delete". */
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
               data-testid="settings-account-delete-confirm-input"
             />
             {deleteError && (
-              <p className="mt-2 text-xs" style={{ color: "var(--accent-red-strong)" }}>
+              <p role="alert" className="mt-2 text-xs" style={{ color: "var(--accent-red-strong)" }}>
                 {deleteError}
               </p>
             )}
@@ -375,8 +383,6 @@ export function AccountSettingsSection({
           </div>
         </div>
       )}
-
-      <p className="text-xs" style={{ color: "var(--muted)" }}>{t("settings.account.deletionFooter")}</p>
     </div>
   )
 }

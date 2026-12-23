@@ -567,3 +567,136 @@
   font: 800 14px/1.25 var(--ns-sans);
   color: var(--ns-text) !important;
 }
+
+/* ── Fields: a text box, password or dropdown built from named pieces ───── */
+.nocturne-settings .nsx-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 460px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ns-border-soft);
+}
+.nocturne-settings .nsx-panel .nsx-form { max-width: none; }
+.nocturne-settings .nsx-panel .nsx-form > * { width: 100%; max-width: 460px; }
+.nocturne-settings .nsx-field {
+  display: block;
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 12px;
+  border: 1px solid var(--ns-border);
+  border-radius: 9px;
+  background-color: var(--ns-panel-2);
+  color: var(--ns-text);
+  font: 500 13px/1.4 var(--ns-sans);
+}
+/* Chrome does not centre a select's text in a min-height, so the line fills the box instead. */
+.nocturne-settings select.nsx-field { padding-block: 0; line-height: 40px; }
+.nocturne-settings .nsx-field::placeholder { color: var(--ns-dim); }
+.nocturne-settings .nsx-field:focus { border-color: var(--ns-accent); outline: none; box-shadow: 0 0 0 1px var(--ns-accent); }
+.nocturne-settings .nsx-field[data-has-button='true'] { padding-right: 48px; }
+.nocturne-settings .nsx-field[data-fit='true'] { width: auto; min-width: 132px; }
+.nocturne-settings .nsx-field[data-code='true'] { max-width: 160px; font: 600 17px/1.3 var(--ns-mono); letter-spacing: 0.24em; }
+.nocturne-settings .nsx-field-wrap { position: relative; }
+.nocturne-settings .nsx-field-btn {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ns-muted);
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+.nocturne-settings .nsx-field-btn:hover { color: var(--ns-text); }
+.nocturne-settings .nsx-field-btn > svg { width: 16px; height: 16px; }
+
+/*
+ * Dropdowns had no arrow. @tailwindcss/forms draws it as a background-image, and every Settings
+ * dropdown sets the `background` shorthand (inline or in CSS), which clears it — so "Off" and "NFL"
+ * looked like text boxes. `!important` because the inline shorthand can be beaten no other way.
+ */
+.nocturne-settings[data-view='tab'] .ns-content-card select:not([multiple]):not([size]) {
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2394a9bf' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") !important;
+  background-position: right 11px center !important;
+  background-repeat: no-repeat !important;
+  background-size: 14px 14px !important;
+  appearance: none;
+}
+
+.nocturne-settings .nsx-panel-head > .nsx-row-action { align-self: center; }
+.nocturne-settings .nsx-link[data-inline='true'] { font-size: inherit; line-height: inherit; }
+
+/* On a phone a card's buttons take their own line under its text; the icon keeps the text's line. */
+@media (max-width: 620px) {
+  .nocturne-settings .nsx-panel-head[data-wrap='true'] { flex-wrap: wrap; }
+  .nocturne-settings .nsx-panel-head[data-wrap='true'] > .nsx-panel-copy { flex: 1 1 calc(100% - 50px); }
+  .nocturne-settings .nsx-panel-head[data-wrap='true'] > .nsx-row-action { width: 100%; justify-content: flex-start; }
+  .nocturne-settings .nsx-panel-head[data-wrap='true'] > .nsx-row-action > :is(button, a, select) { flex: 1 1 auto; }
+}
+/* 16px stops iOS zooming into a focused field; 44px is the app's touch floor. */
+@media (max-width: 720px), (pointer: coarse) {
+  .nocturne-settings .nsx-field { min-height: 44px; font-size: 16px; }
+  .nocturne-settings select.nsx-field { line-height: 42px; }
+}
+
+/* ── Preferences ────────────────────────────────────────────────────────── */
+.nocturne-settings .nsx-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 24px;
+  align-items: start;
+}
+.nocturne-settings .nsx-field-grid .ns-field-label { margin-top: 0; }
+.nocturne-settings .nsx-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.nocturne-settings .nsx-choice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--ns-border);
+  border-radius: 9px;
+  background: var(--ns-panel-2);
+  color: var(--ns-muted);
+  font: 700 12.5px/1 var(--ns-sans);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+.nocturne-settings .nsx-choice:hover { color: var(--ns-text); }
+.nocturne-settings .nsx-choice[aria-checked='true'] {
+  border-color: var(--ns-accent);
+  background: color-mix(in srgb, var(--ns-accent) 13%, var(--ns-panel-2));
+  color: var(--ns-text);
+}
+/* A panel that opens: its summary is the whole closed card. */
+.nocturne-settings .nsx-fold-panel { padding: 0; }
+.nocturne-settings .nsx-fold-panel > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 52px;
+  padding: 10px 18px;
+  color: var(--ns-text);
+  font: 800 14px/1.25 var(--ns-sans);
+  cursor: pointer;
+  list-style: none;
+}
+.nocturne-settings .nsx-fold-panel > summary::-webkit-details-marker { display: none; }
+.nocturne-settings .nsx-fold-panel .nsx-fold-caret { width: 16px; height: 16px; flex: none; color: var(--ns-muted); transition: transform 0.15s; }
+.nocturne-settings .nsx-fold-panel[open] > summary .nsx-fold-caret { transform: rotate(180deg); }
+.nocturne-settings .nsx-fold-panel-body { display: flex; flex-direction: column; gap: 18px; padding: 0 18px 18px; }
+@media (max-width: 720px) {
+  .nocturne-settings .nsx-field-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .nocturne-settings .nsx-choice { min-height: 44px; }
+}

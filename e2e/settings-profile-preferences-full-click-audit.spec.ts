@@ -209,7 +209,7 @@ test.describe("@db @settings full settings profile preferences click audit", () 
     await expect(displayNameInput).toHaveValue("Settings Audit Updated")
 
     // Navigate to full profile editor from settings profile tab
-    await page.getByRole("link", { name: /Edit full profile/i }).click()
+    await page.getByTestId("settings-profile-open-profile").click()
     await expect(page).toHaveURL(/\/profile/)
     await expect(page.getByRole("heading", { name: "Profile" }).first()).toBeVisible()
 
@@ -236,8 +236,9 @@ test.describe("@db @settings full settings profile preferences click audit", () 
     await expect(page).toHaveURL(/\/settings/)
     await page.getByRole("button", { name: "Preferences" }).click()
     await expect(page.getByRole("heading", { name: "Preferences" })).toBeVisible()
-    await page.locator("select").first().selectOption("America/Chicago")
+    await page.getByLabel("Timezone", { exact: true }).selectOption("America/Chicago")
     await page.getByRole("button", { name: "Cancel changes" }).click()
+    await expect(page.getByTestId("settings-preferences-save")).toBeDisabled()
 
     // Referral tab interactions
     await page.getByRole("button", { name: "Referrals" }).click()

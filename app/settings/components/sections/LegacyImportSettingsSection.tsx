@@ -21,11 +21,10 @@ import {
 import { tOr } from "@/lib/i18n/tInterpolate"
 import { EmptyStateRenderer } from "@/components/ui-states"
 import { resolveNoResultsState } from "@/lib/ui-state"
-import { formatInTimezone } from "@/lib/preferences/TimezoneFormattingResolver"
 import { ImportedLeaguesPanel } from "./ImportedLeaguesPanel"
 
 export function LegacyImportSettingsSection() {
-  const { t, tInterpolate } = useLanguage()
+  const { t, tInterpolate, language } = useLanguage()
   const [legacyStatus, setLegacyStatus] = useState<LegacyImportStatusResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -121,9 +120,14 @@ export function LegacyImportSettingsSection() {
             </button>
           </div>
           {lastUpdatedAt && (
-            <p className="text-xs" style={{ color: "var(--muted)" }}>
+            <p className="text-xs" style={{ color: "var(--muted)" }} data-testid="legacy-last-updated">
               {tInterpolate("settings.legacy.lastUpdated", {
-                time: formatInTimezone(lastUpdatedAt, undefined, undefined, "en"),
+                /* When THIS screen last checked, so the device's own clock. formatInTimezone showed US
+                   Eastern: it was given no zone, and it knows only North American ones. */
+                time: new Intl.DateTimeFormat(language === "es" ? "es-MX" : "en-US", {
+                  dateStyle: "short",
+                  timeStyle: "short",
+                }).format(lastUpdatedAt),
               })}
             </p>
           )}

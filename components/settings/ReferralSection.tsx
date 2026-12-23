@@ -1,9 +1,11 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useCallback, useState, useEffect, useRef } from "react"
 import Link from "next/link"
 import { Copy, Check, Users, UserPlus, Gift, Loader2 } from "lucide-react"
 import { useLanguage } from "@/components/i18n/LanguageProviderClient"
+import { useMessages } from "@/components/i18n/useMessages"
+import { claimErrorText, referralSectionMessages } from "./referralSectionMessages"
 import { ReferralShareBar } from "@/components/referral/ReferralShareBar"
 import { ProWeekOfferCard } from "@/components/referral/ProWeekOfferCard"
 import { copyText, selectField } from "@/lib/clipboard/copyText"
@@ -30,6 +32,7 @@ type Reward = {
 
 export function ReferralSection() {
   const { t } = useLanguage()
+  const m = useMessages(referralSectionMessages)
   const [code, setCode] = useState<string | null>(null)
   const [link, setLink] = useState<string | null>(null)
   const [stats, setStats] = useState<Stats | null>(null)
@@ -43,36 +46,41 @@ export function ReferralSection() {
   const codeInputRef = useRef<HTMLInputElement>(null)
   const linkInputRef = useRef<HTMLInputElement>(null)
 
+  // Set true on mount (not only at init) so a StrictMode remount does not leave it false.
+  const mounted = useRef(true)
   useEffect(() => {
-    let cancelled = false
-    async function run() {
-      try {
-        const [linkRes, statsRes, rewardsRes] = await Promise.all([
-          fetch("/api/referral/link"),
-          fetch("/api/referral/stats"),
-          fetch("/api/referral/rewards"),
-        ])
-        if (cancelled) return
-        if (linkRes.ok) {
-          const d = await linkRes.json()
-          if (d.code) setCode(d.code)
-          if (d.link) setLink(d.link)
-        }
-        if (statsRes.ok) {
-          const d = await statsRes.json()
-          if (d.stats) setStats(d.stats)
-        }
-        if (rewardsRes.ok) {
-          const d = await rewardsRes.json()
-          if (Array.isArray(d.rewards)) setRewards(d.rewards)
-        }
-      } finally {
-        if (!cancelled) setLoading(false)
-      }
+    mounted.current = true
+    return () => {
+      mounted.current = false
     }
-    run()
-    return () => { cancelled = true }
   }, [])
+
+  /*
+   * Each read stands on its own: a dropped connection on one used to reject all three, unhandled, and
+   * the only way back was to reload the page.
+   */
+  const load = useCallback(async () => {
+    setLoading(true)
+    const read = (url: string) =>
+      fetch(url)
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null)
+    const [linkData, statsData, rewardsData] = await Promise.all([
+      read("/api/referral/link"),
+      read("/api/referral/stats"),
+      read("/api/referral/rewards"),
+    ])
+    if (!mounted.current) return
+    if (linkData?.code) setCode(linkData.code)
+    if (linkData?.link) setLink(linkData.link)
+    if (statsData?.stats) setStats(statsData.stats)
+    if (Array.isArray(rewardsData?.rewards)) setRewards(rewardsData.rewards)
+    setLoading(false)
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
 
   /*
    * lib/clipboard/copyText tries the async clipboard API, then the legacy copy command, which still
@@ -84,7 +92,7 @@ export function ReferralSection() {
     setCopyError(null)
     if (await copyText(text)) return true
     selectField(input)
-    setCopyError("Couldn't copy automatically — the text is selected, so copy it from the field.")
+    setCopyError(m.copyFailed)
     return false
   }
 
@@ -116,7 +124,7 @@ export function ReferralSection() {
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
       // A refused redeem used to vanish: the route's 400 message was read and dropped.
       if (!res.ok || !data.ok) {
-        setRedeemError(typeof data.error === "string" && data.error ? data.error : "Couldn't redeem that reward. Please try again.")
+        setRedeemError(claimErrorText(m, data.error))
       }
       if (res.ok && data.ok) {
         setRewards((prev) =>
@@ -134,7 +142,7 @@ export function ReferralSection() {
         )
       }
     } catch {
-      setRedeemError("Couldn't redeem that reward. Check your connection and try again.")
+      setRedeemError(m.claimOffline)
     } finally {
       setRedeemingId(null)
     }
@@ -268,7 +276,7 @@ export function ReferralSection() {
             {t("settings.referral.rewardsHeading")}
           </h3>
           {redeemError ? (
-            <p className="mb-2 text-xs text-red-600" role="alert" data-testid="referral-redeem-error">
+            <p className="mb-2 text-xs" style={{ color: "var(--accent-red-strong)" }} role="alert" data-testid="referral-redeem-error">
               {redeemError}
             </p>
           ) : null}
@@ -318,11 +326,21 @@ export function ReferralSection() {
       )}
 
       {!link && !code && !loading && (
-        <p className="text-sm" style={{ color: "var(--muted)" }}>
-          {t("settings.referral.loadFailed")}{" "}
-          <Link href="/referral" className="underline">{t("settings.referral.openDashboard")}</Link>{" "}
-          {t("settings.referral.tryRefresh")}
-        </p>
+        <div role="alert" className="flex flex-wrap items-center gap-3">
+          <p className="text-sm" style={{ color: "var(--muted)" }}>{t("settings.referral.loadFailed")}</p>
+          <button
+            type="button"
+            onClick={() => void load()}
+            data-testid="referral-load-retry"
+            className="rounded-lg border px-3 py-2 text-sm font-medium"
+            style={{ borderColor: "var(--accent-cyan)", color: "var(--text)" }}
+          >
+            {t("settings.tryAgain")}
+          </button>
+          <Link href="/referral" className="text-sm underline" style={{ color: "var(--muted)" }}>
+            {t("settings.referral.openDashboard")}
+          </Link>
+        </div>
       )}
     </div>
   )

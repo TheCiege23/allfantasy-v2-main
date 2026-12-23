@@ -166,6 +166,11 @@ const LEAGUE_AUTH: Record<State, unknown> = {
   clear: { auths: [] },
 }
 
+const PASSKEYS = [
+  { id: 'pk-phone', label: 'iPhone', createdAt: '2026-09-14T00:00:00Z', lastUsedAt: '2026-12-20T00:00:00Z' },
+  { id: 'pk-laptop', label: 'MacBook', createdAt: '2026-10-02T00:00:00Z', lastUsedAt: null },
+]
+
 /** GET reads a tab makes on mount. Anything not listed (and every write) gets the 503 below. */
 function readFixture(pathname: string, state: State): unknown | undefined {
   if (pathname === '/api/subscription/entitlements') {
@@ -179,6 +184,11 @@ function readFixture(pathname: string, state: State): unknown | undefined {
     return PROVIDERS[state]
   }
   if (pathname === '/api/league/auth') return LEAGUE_AUTH[state]
+  if (pathname === '/api/user/passkeys') {
+    // `?passkeys=error`: the list cannot be read (the card must say so, not claim there are none).
+    if (new URLSearchParams(window.location.search).get('passkeys') === 'error') return undefined
+    return { passkeys: state === 'one' ? PASSKEYS : [] }
+  }
   if (pathname === '/api/tokens/balance') return { balance: state === 'clear' ? 5 : 240, isAdminBypassAccount: false }
   return undefined
 }
@@ -250,6 +260,8 @@ const PROFILES: Record<State, typeof BASE> = {
     bio: 'Dynasty lifer. Trades on Tuesdays.',
     phone: null as unknown as string,
     phoneVerifiedAt: null as unknown as string,
+    hasPassword: false,
+    preferredSports: [],
     discordUserId: null,
     discordUsername: null,
     spotifyConnectedAt: null,
@@ -302,6 +314,36 @@ export default function SettingsHarnessClient({ state, tab: initialTab }: { stat
       }
       if (pathname === '/api/user/profile' && method === 'PATCH' && typeof body === 'string' && body.includes('"avatarUrl":null')) {
         setFixture((prev) => ({ ...prev, profileImageUrl: null }))
+        return json({ ok: true })
+      }
+      /*
+       * Security. `WrongPass1` is the wrong current password and `000000` the wrong text code; after
+       * a password change the server reports it could not end the other sessions when the page was
+       * opened with `?sessions=stuck`.
+       */
+      const sent = (typeof body === 'string' ? JSON.parse(body) : {}) as Record<string, string>
+      const refuse = (error: string, status = 400) =>
+        new Response(JSON.stringify({ error }), { status, headers: { 'Content-Type': 'application/json' } })
+      if (pathname === '/api/user/password/change') {
+        if (sent.currentPassword === 'WrongPass1') return refuse('WRONG_PASSWORD')
+        const stuck = new URLSearchParams(window.location.search).get('sessions') === 'stuck'
+        return json({ ok: true, otherSessionsSignedOut: !stuck })
+      }
+      if (pathname === '/api/user/contact/email') {
+        if (sent.currentPassword === 'WrongPass1') return refuse('WRONG_PASSWORD')
+        setFixture((prev) => ({ ...prev, email: sent.email ?? prev.email, emailVerifiedAt: null as unknown as string }))
+        return json({ ok: true, verificationEmailSent: true })
+      }
+      if (pathname === '/api/auth/verify-email/send') return json({ ok: true })
+      if (pathname === '/api/verify/phone/start') return json({ ok: true })
+      if (pathname === '/api/verify/phone/check') {
+        if (sent.code === '000000') return refuse('INVALID_CODE')
+        setFixture((prev) => ({ ...prev, phone: sent.phone ?? prev.phone, phoneVerifiedAt: '2026-12-23T00:00:00Z' }))
+        return json({ ok: true })
+      }
+      if (pathname.startsWith('/api/user/passkeys/') && method === 'DELETE') {
+        const at = PASSKEYS.findIndex((p) => p.id === pathname.split('/').pop())
+        if (at >= 0) PASSKEYS.splice(at, 1)
         return json({ ok: true })
       }
       // Connected Accounts: disconnects succeed and the fixture forgets the link.
