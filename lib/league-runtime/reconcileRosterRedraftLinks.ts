@@ -205,10 +205,12 @@ export async function reconcileRosterRedraftLinks(leagueId: string): Promise<Rec
     }
 
     if (rostersByTeam.size > 0) {
-      const teams = await prisma.leagueTeam.findMany({
-        where: { leagueId, externalId: { in: [...rostersByTeam.keys()] } },
+      // Every team, not only the unplaced ones: whether a manager id is shared is a fact about the league.
+      const allTeams = await prisma.leagueTeam.findMany({
+        where: { leagueId },
         select: { id: true, externalId: true, platformUserId: true },
       })
+      const teams = allTeams.filter((t) => rostersByTeam.has(t.externalId))
       const ownerKeys = teams.flatMap((t) => [t.id, t.platformUserId].filter((v): v is string => Boolean(v)))
       const candidates = ownerKeys.length
         ? await prisma.redraftRoster.findMany({
@@ -217,17 +219,36 @@ export async function reconcileRosterRedraftLinks(leagueId: string): Promise<Rec
           })
         : []
 
-      for (const [externalId, rosterIds] of rostersByTeam) {
-        const team = teams.find((t) => t.externalId === externalId)
-        if (!team) continue
-        const keys = [team.id, team.platformUserId].filter((v): v is string => Boolean(v))
-        const targets = candidates.filter((c) => keys.includes(c.ownerId) && !taken.has(c.id))
+      const teamsWith = (managerId: string) => allTeams.filter((t) => t.platformUserId === managerId).length
+      const placed = new Set<string>()
+      const link = async (externalId: string, ownerIds: string[]) => {
+        const rosterIds = rostersByTeam.get(externalId) ?? []
+        const targets = candidates.filter((c) => ownerIds.includes(c.ownerId) && !taken.has(c.id))
         // One roster for this team, one free redraft roster for it — or leave it NULL.
-        if (rosterIds.length !== 1 || targets.length !== 1) continue
+        if (rosterIds.length !== 1 || targets.length !== 1) return
         await prisma.roster.update({ where: { id: rosterIds[0] }, data: { redraftRosterId: targets[0].id } })
         taken.add(targets[0].id)
         linkedNow.add(rosterIds[0])
+        placed.add(externalId)
         linked += 1
+      }
+
+      /*
+       * 🛑 A MANAGER ID SEVERAL TEAMS SHARE NAMES THE SAME REDRAFT ROSTER FOR EACH OF THEM, AND WHICHEVER
+       * TEAM CAME FIRST TOOK IT. A Yahoo league ended with one team's row linked to another team's roster
+       * (production, 2026-12-23: every manager id hidden behind one placeholder). So a shared id does not
+       * place anybody in the first pass — only the team's own row id does — and in the second it places a
+       * team only when no other team is still asking for it. An id one team has works exactly as before.
+       */
+      for (const team of teams) {
+        const manager = team.platformUserId && teamsWith(team.platformUserId) === 1 ? [team.platformUserId] : []
+        await link(team.externalId, [team.id, ...manager])
+      }
+      for (const team of teams) {
+        const managerId = team.platformUserId
+        if (!managerId || placed.has(team.externalId) || teamsWith(managerId) === 1) continue
+        const asking = teams.filter((t) => t.platformUserId === managerId && !placed.has(t.externalId))
+        if (asking.length === 1) await link(team.externalId, [managerId])
       }
     }
   }
