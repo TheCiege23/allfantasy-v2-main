@@ -18,6 +18,7 @@
  * before this existed rather than a refusal of the caller's own league.
  */
 import { prisma } from '@/lib/prisma'
+import { platformLeagueIdWhere } from '@/lib/league-import/samePlatformLeague'
 import { isSystemLeagueOwner } from '@/lib/league-import/systemLeagueOwner'
 
 type LeagueCopyTarget =
@@ -31,12 +32,18 @@ export async function resolveLeagueCopyTarget(input: {
   platformLeagueId: string
   /** Omit to consider every season (the legacy path learns the season only after fetching). */
   season?: number | null
+  /** With the season, finds a Yahoo league that is still stored under a pasted league's id. */
+  sport?: string | null
 }): Promise<LeagueCopyTarget> {
   try {
+    const id = String(input.platformLeagueId)
     const rows = (await prisma.league.findMany({
       where: {
         platform: input.platform,
-        platformLeagueId: String(input.platformLeagueId),
+        platformLeagueId:
+          input.platform === 'yahoo'
+            ? await platformLeagueIdWhere('yahoo', id, { season: input.season, sport: input.sport })
+            : id,
         ...(typeof input.season === 'number' ? { season: input.season } : {}),
       },
       select: { id: true, userId: true },

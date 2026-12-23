@@ -24,12 +24,14 @@ type Claim = {
   platformUserId: string | null
   isConfirmed: boolean
 }
-type LeagueRow = { id: string; name: string; sport: string; userId: string; platform: string; platformLeagueId: string; season: number }
+type LeagueRow = { id: string; name: string; sport: string; userId: string; platform: string; platformLeagueId: string; season: number; settings?: unknown }
 
 const db = vi.hoisted(() => ({
   leagues: [] as LeagueRow[],
   teams: [] as Team[],
   claims: [] as Claim[],
+  rosters: [] as Array<{ leagueId: string; redraftRosterId: string; playerData: unknown }>,
+  seasonRosters: [] as Array<{ id: string; leagueId: string; ownerId: string }>,
   seq: 0,
 }))
 
@@ -40,6 +42,7 @@ function matches(row: Record<string, unknown>, where: Record<string, unknown>): 
       const cond = v as Record<string, unknown>
       if ('not' in cond) return actual !== cond.not
       if ('in' in cond) return (cond.in as unknown[]).includes(actual)
+      if ('endsWith' in cond) return String(actual).endsWith(cond.endsWith as string)
     }
     return actual === v
   })
@@ -53,6 +56,7 @@ vi.mock('@/lib/prisma', () => {
       hit.forEach((t) => Object.assign(t, data))
       return { count: hit.length }
     }),
+    findMany: vi.fn(async ({ where }: any) => db.teams.filter((t) => matches(t, where))),
   }
   const leagueManagerClaim = {
     findFirst: vi.fn(async ({ where }: any) => db.claims.find((c) => matches(c, where)) ?? null),
@@ -82,6 +86,11 @@ vi.mock('@/lib/prisma', () => {
     },
     leagueTeam,
     leagueManagerClaim,
+    roster: { findMany: vi.fn(async ({ where }: any) => db.rosters.filter((r) => matches(r, where))) },
+    redraftRoster: {
+      findMany: vi.fn(async ({ where }: any) => db.seasonRosters.filter((r) => matches(r, where))),
+      update: vi.fn(async ({ where, data }: any) => Object.assign(db.seasonRosters.find((r) => r.id === where.id)!, data)),
+    },
     $transaction: vi.fn(async (arg: any) => (typeof arg === 'function' ? arg(prisma) : Promise.all(arg))),
   }
   return { prisma }
@@ -136,6 +145,8 @@ beforeEach(() => {
   db.leagues = []
   db.teams = []
   db.claims = []
+  db.rosters = []
+  db.seasonRosters = []
   db.seq = 0
   persistAsOwner.mockClear()
 })
@@ -207,7 +218,8 @@ describe('importPublicEspnLeagueAsMember — pasted Yahoo league', () => {
   }
   const persistYahoo = vi.fn(async (ownerUserId: string, _opts?: { allowUpdateExisting: boolean }) => {
     if (!db.leagues.some((l) => l.id === 'LY')) {
-      db.leagues.push({ id: 'LY', name: 'Moonbase', sport: 'NFL', userId: ownerUserId, platform: 'yahoo', platformLeagueId: 'nfl.l.424242', season: 2026 })
+      // The stamp every pasted import leaves, and what tells it from one Yahoo keeps up to date.
+      db.leagues.push({ id: 'LY', name: 'Moonbase', sport: 'NFL', userId: ownerUserId, platform: 'yahoo', platformLeagueId: 'nfl.l.424242', season: 2026, settings: { yahoo_settings: { source: 'yahoo_paste_snapshot' } } })
       for (const r of YAHOO.rosters) {
         db.teams.push({ id: `LY-${r.source_team_id}`, leagueId: 'LY', externalId: r.source_team_id, claimedByUserId: null, isCommissioner: false, isCoCommissioner: false, platformUserId: r.source_manager_id })
       }
@@ -246,6 +258,50 @@ describe('importPublicEspnLeagueAsMember — pasted Yahoo league', () => {
     // The holder's update reaches the persist with allowUpdateExisting, as the system owner.
     expect(await run('alice', 'nfl.l.424242.t.2', { refreshExisting: true })).toMatchObject({ ok: true, existed: true })
     expect(persistYahoo).toHaveBeenCalledWith('SYSTEM', { allowUpdateExisting: true })
+  })
+
+  describe('once a connected account has brought the league to life', () => {
+    /* A league mate connected Yahoo: the shared row is under Yahoo's own id now and updates by itself. The
+       pages this person pastes still say `nfl.l.…`; their teams were given the stored keys on the way in. */
+    const LIVE: any = {
+      ...YAHOO,
+      rosters: [
+        { source_team_id: '470.l.424242.t.7', source_manager_id: 'nfl.l.424242.t.1' },
+        { source_team_id: '470.l.424242.t.3', source_manager_id: 'nfl.l.424242.t.2' },
+      ],
+    }
+    const pasteIntoLive = (userId: string, team: string, extra: Record<string, unknown> = {}) =>
+      importPublicEspnLeagueAsMember({ userId, normalized: LIVE, claimSourceTeamId: team, platform: 'yahoo', persistAsOwner: persistYahoo, ...extra })
+    beforeEach(() => {
+      db.leagues.push({ id: 'LIVE', name: 'Moonbase', sport: 'NFL', userId: 'SYSTEM', platform: 'yahoo', platformLeagueId: '470.l.424242', season: 2026, settings: { yahoo_settings: { scoring_type: 'head' } } })
+      for (const t of ['470.l.424242.t.7', '470.l.424242.t.3']) {
+        db.teams.push({ id: `LIVE-${t}`, leagueId: 'LIVE', externalId: t, claimedByUserId: null, isCommissioner: t.endsWith('.7'), isCoCommissioner: false, platformUserId: t })
+      }
+    })
+
+    it('🛑 a league mate who pastes joins that league, instead of starting a second one', async () => {
+      expect(await pasteIntoLive('alice', '470.l.424242.t.3')).toMatchObject({ ok: true, joinedExisting: true, league: { id: 'LIVE' } })
+      expect(persistYahoo).not.toHaveBeenCalled()
+      expect(db.teams.find((t) => t.id === 'LIVE-470.l.424242.t.3')!.claimedByUserId).toBe('alice')
+    })
+
+    it('🛑 pasted pages never overwrite it, even for a member asking to update', async () => {
+      await pasteIntoLive('alice', '470.l.424242.t.3')
+      expect(await pasteIntoLive('alice', '470.l.424242.t.3', { refreshExisting: true })).toMatchObject({ ok: true, existed: true })
+      expect(persistYahoo).not.toHaveBeenCalled()
+    })
+
+    it('a team Yahoo marks as the commissioner\'s is not picked from a list, and the way to prove it is named', async () => {
+      const res = await pasteIntoLive('alice', '470.l.424242.t.7')
+      expect(res).toMatchObject({ ok: false, code: 'COMMISSIONER_TEAM_NEEDS_PROOF' })
+      expect((res as { error: string }).error).toContain('connect your Yahoo account')
+    })
+
+    it('a league of the same number in another season is a different league', async () => {
+      db.leagues.find((l) => l.id === 'LIVE')!.season = 2025
+      expect(await run('alice', 'nfl.l.424242.t.2')).toMatchObject({ ok: true, joinedExisting: false, league: { id: 'LY' } })
+      expect(persistYahoo).toHaveBeenCalledWith('SYSTEM')
+    })
   })
 
   it('a member "update" of a league they run as commissioner is sent to the commissioner choice', async () => {
@@ -301,6 +357,19 @@ describe('confirmOrTakeOverUnprovenClaim (proof beats a pick)', () => {
     expect(await confirmOrTakeOverUnprovenClaim({ leagueId: 'L1', userId: 'bob', sourceManagerId: '{M2}' })).toBe('took-over')
     expect(db.teams.find((t) => t.externalId === '4')!.claimedByUserId).toBeNull()
     expect(db.teams.find((t) => t.externalId === '2')!.claimedByUserId).toBe('bob')
+  })
+
+  it('🛑 nobody keeps opening a team they no longer hold: both season rosters go back to their own team', async () => {
+    seedTeams('L1')
+    await claimTeamUnconfirmed({ leagueId: 'L1', userId: 'bob', teamExternalId: '4' })
+    await claimTeamUnconfirmed({ leagueId: 'L1', userId: 'mallory', teamExternalId: '2' })
+    // Each opened a lineup, which moved the season roster to their account.
+    for (const [team, ownerId] of [['4', 'bob'], ['2', 'mallory'], ['3', '{M3}']] as const) {
+      db.seasonRosters.push({ id: `season-${team}`, leagueId: 'L1', ownerId })
+      db.rosters.push({ leagueId: 'L1', redraftRosterId: `season-${team}`, playerData: { source_team_id: team } })
+    }
+    expect(await confirmOrTakeOverUnprovenClaim({ leagueId: 'L1', userId: 'bob', sourceManagerId: '{M2}' })).toBe('took-over')
+    expect(db.seasonRosters.map((r) => r.ownerId)).toEqual(['L1-t4', 'L1-t2', '{M3}'])
   })
 
   it('never displaces a CONFIRMED holder', async () => {

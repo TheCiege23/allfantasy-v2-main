@@ -12,7 +12,11 @@
  */
 import { prisma } from '@/lib/prisma'
 import { YahooImportLeagueNotFoundError } from '@/lib/league-import/yahoo/YahooLeagueFetchService'
+import { loadStoredYahooTeams } from '@/lib/league-import/yahoo/storedYahooTeams'
+import { platformLeagueIdWhere } from '@/lib/league-import/samePlatformLeague'
+import { SYSTEM_LEAGUE_OWNER_ID } from '@/lib/league-import/systemLeagueOwner'
 import type { YahooImportPayload } from '@/lib/league-import/adapters/yahoo/types'
+import { alignPastedYahooTeams } from './alignPastedYahooTeams'
 import { buildYahooSnapshotPayload, parseYahooSnapshotSourceId } from './yahooSnapshotModel'
 import { resolveYahooSnapshotPlayerIds } from './yahooSnapshotPlayerIdResolver'
 import { emptyYahooSnapshot, type YahooLeagueSnapshot } from './yahooSnapshotTypes'
@@ -76,5 +80,32 @@ export async function loadYahooSnapshotPayload(userId: string, sourceId: string)
    * league is stored with ids every screen reads. A re-import ("Update my existing league") of a
    * league stored before this existed rewrites its rosters with the resolved ids.
    */
-  return (await resolveYahooSnapshotPlayerIds(buildYahooSnapshotPayload(snapshot))).payload
+  const { payload } = await resolveYahooSnapshotPlayerIds(buildYahooSnapshotPayload(snapshot))
+  return keepStoredTeamKeys(userId, payload)
+}
+
+/**
+ * HERE, so the team someone picks on the preview is the same one the commit claims. The league this paste
+ * can reach is the account's own copy, else the one AllFantasy holds for its members; anybody else's is
+ * joined by invite, never from a paste. AFTER the players are resolved, because who is on a team is how a
+ * renamed one is recognised.
+ *
+ * ⚠ A failed read is not caught, on purpose. Carrying on with the paste's own numbering would write each
+ * team over whichever one held that place last time, and move people between teams. Trying again costs nothing.
+ */
+async function keepStoredTeamKeys(userId: string, payload: YahooImportPayload): Promise<YahooImportPayload> {
+  const { leagueKey, season, sport } = payload.league
+  if (season == null) return payload
+  const copies = await prisma.league.findMany({
+    where: {
+      platform: 'yahoo',
+      platformLeagueId: await platformLeagueIdWhere('yahoo', leagueKey, { season, sport }),
+      season,
+      userId: { in: [userId, SYSTEM_LEAGUE_OWNER_ID] },
+    },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true, userId: true },
+  })
+  const copy = copies.find((row) => row.userId === userId) ?? copies[0]
+  return copy ? alignPastedYahooTeams(payload, await loadStoredYahooTeams(copy.id)) : payload
 }

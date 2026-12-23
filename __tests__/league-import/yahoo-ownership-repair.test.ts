@@ -14,17 +14,20 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-type Row = { id: string; leagueId: string; platformUserId: string; playerData: any }
-type Team = { id: string; leagueId: string; externalId: string; claimedByUserId: string | null; platformUserId: string | null }
+type Row = { id: string; leagueId: string; platformUserId: string; playerData: any; redraftRosterId?: string }
+type Team = { id: string; leagueId: string; externalId: string; claimedByUserId: string | null; platformUserId: string | null; teamName?: string }
 type Claim = { leagueId: string; afUserId: string; teamExternalId: string }
 
 const db = vi.hoisted(() => ({
   rosters: [] as Row[],
   teams: [] as Team[],
   claims: [] as Claim[],
+  seasonRosters: [] as Array<{ id: string; leagueId: string; ownerId: string }>,
   seq: 0,
   /** Make the account's own claim rows unreadable. */
   claimsThrow: false,
+  /** Make the season's rosters unreadable. */
+  seasonThrow: false,
   /** Every `leagueTeam.updateMany` the bootstrap issued. */
   releases: [] as Array<{ where: any; data: any }>,
   /** Reads of ONE account's claim rows: the repair's own query. */
@@ -47,7 +50,12 @@ function lazy<T>(fn: () => T): PromiseLike<T> {
 
 vi.mock('@/lib/prisma', () => {
   const roster = {
-    findMany: ({ where }: any) => lazy(() => db.rosters.filter((r) => r.leagueId === where.leagueId).map((r) => ({ ...r }))),
+    findMany: ({ where }: any) =>
+      lazy(() =>
+        db.rosters
+          .filter((r) => r.leagueId === where.leagueId && (!where.redraftRosterId || where.redraftRosterId.in.includes(r.redraftRosterId)))
+          .map((r) => ({ ...r })),
+      ),
     update: ({ where, data }: any) =>
       lazy(() => {
         const r = db.rosters.find((x) => x.id === where.id)
@@ -71,7 +79,10 @@ vi.mock('@/lib/prisma', () => {
       }),
   }
   const leagueTeam = {
-    findMany: ({ where }: any) => lazy(() => db.teams.filter((t) => t.leagueId === where.leagueId).map((t) => ({ ...t }))),
+    findMany: ({ where }: any) =>
+      lazy(() =>
+        db.teams.filter((t) => t.leagueId === where.leagueId && (!where.externalId || where.externalId.in.includes(t.externalId))).map((t) => ({ ...t })),
+      ),
     upsert: ({ where, create, update }: any) =>
       lazy(() => {
         const key = where.leagueId_externalId
@@ -87,19 +98,31 @@ vi.mock('@/lib/prisma', () => {
         let count = 0
         for (const t of db.teams) {
           if (t.leagueId !== where.leagueId) continue
-          if (!where.externalId.in.includes(t.externalId)) continue
-          if (t.claimedByUserId !== where.claimedByUserId) continue
+          if (!(where.externalId.in ?? [where.externalId]).includes(t.externalId)) continue
+          if ('claimedByUserId' in where && t.claimedByUserId !== where.claimedByUserId) continue
           Object.assign(t, data)
           count++
         }
         return { count }
       }),
   }
+  const seasonRosters = (where: any) => {
+    if (db.seasonThrow) throw new Error('season rosters unavailable')
+    return db.seasonRosters.filter((r) => r.leagueId === where.leagueId && (where.ownerId === undefined || r.ownerId === where.ownerId))
+  }
   return {
     prisma: {
       roster,
       leagueTeam,
+      redraftRoster: {
+        findMany: ({ where }: any) => lazy(() => seasonRosters(where).map((r) => ({ ...r }))),
+        update: ({ where, data }: any) => lazy(() => Object.assign(db.seasonRosters.find((r) => r.id === where.id)!, data)),
+        updateMany: ({ where, data }: any) => lazy(() => ({ count: seasonRosters(where).map((r) => Object.assign(r, data)).length })),
+      },
+      franchiseLeagueMember: { updateMany: () => lazy(() => ({ count: 0 })) },
       leagueManagerClaim: {
+        updateMany: ({ where, data }: any) =>
+          lazy(() => ({ count: db.claims.filter((c) => c.teamExternalId === where.teamExternalId).map((c) => Object.assign(c, data)).length })),
         findMany: ({ where }: any) =>
           lazy(() => {
             // The bootstrap also sweeps the league's UNCONFIRMED claims (no account in the `where`);
@@ -196,8 +219,10 @@ beforeEach(() => {
   db.rosters = []
   db.teams = []
   db.claims = []
+  db.seasonRosters = []
   db.seq = 0
   db.claimsThrow = false
+  db.seasonThrow = false
   db.releases = []
   db.claimReads = 0
   vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -271,6 +296,53 @@ describe('🛑 a background sync repairs a league the old import claimed wholesa
     // What `claimExistingLeagueForMember` looks for: this manager's team, held by nobody.
     const theirs = db.teams.find((t) => t.platformUserId === T(7) && t.claimedByUserId === null)
     expect(theirs?.externalId).toBe(T(7))
+  })
+})
+
+describe('🛑 a team the importer lets go stops opening as theirs', () => {
+  it('its season roster goes back to the team, and the one on the team they keep stays with them', async () => {
+    seedProductionState()
+    // Opening a lineup moves a team's season roster to the account that holds the team.
+    for (const n of [2, 4, 7]) {
+      db.rosters.find((r) => r.playerData.source_team_id === T(n))!.redraftRosterId = `season-${n}`
+      db.seasonRosters.push({ id: `season-${n}`, leagueId: L, ownerId: n === 7 ? HIDDEN : ME })
+    }
+    await bootstrapLeagueFromNormalizedImport(L, normalized())
+    expect(Object.fromEntries(db.seasonRosters.map((r) => [r.id, r.ownerId]))).toEqual({ 'season-2': `t-${T(2)}`, 'season-4': ME, 'season-7': HIDDEN })
+  })
+})
+
+describe('letting go of a team when its season roster cannot be reached', () => {
+  it('still lets go, and the rest of this same sync still sees it that way', async () => {
+    seedProductionState()
+    db.seasonThrow = true
+    await bootstrapLeagueFromNormalizedImport(L, normalized())
+    expect(claimedTeams()).toEqual([T(4)])
+    // The roster keys are derived from the claims, so a stale view would have kept the wrong team as "mine".
+    expect([rosterKeyOf(1), rosterKeyOf(4)]).toEqual([T(1), ME])
+  })
+})
+
+describe('🛑 the first read from Yahoo of a league that was pasted', () => {
+  /** Pasted: numbered by the table, so team 4 is the paste's team 1. Yahoo's own numbers never match. */
+  const pasted = (n: number) => `nfl.l.${KEY.split('.l.')[1]}.t.${n === 4 ? 1 : n < 4 ? n + 1 : n}`
+
+  it('writes onto the teams that are there, claims and all, instead of adding ten more', async () => {
+    for (const n of TEAMS) {
+      db.teams.push({ id: `row-${n}`, leagueId: L, externalId: pasted(n), teamName: `Team ${n}`, claimedByUserId: n === 4 ? ME : n === 6 ? MATE : null, platformUserId: pasted(n) })
+      db.rosters.push({ id: `roster-${n}`, leagueId: L, platformUserId: n === 4 ? ME : n === 6 ? MATE : pasted(n), playerData: { source_team_id: pasted(n), players: [] } })
+      db.seasonRosters.push({ id: `season-${n}`, leagueId: L, ownerId: pasted(n) })
+    }
+    db.claims.push({ leagueId: L, afUserId: MATE, teamExternalId: pasted(6) })
+
+    await bootstrapLeagueFromNormalizedImport(L, normalized())
+
+    expect(db.teams.map((t) => [t.id, t.externalId, t.platformUserId])).toEqual(TEAMS.map((n) => [`row-${n}`, T(n), T(n)]))
+    expect([claimOf(4), claimOf(6), claimedTeams().length]).toEqual([ME, MATE, 2])
+    // The rosters were read again after the rename: the same ten rows, now with Yahoo's players on them.
+    expect(db.rosters.map((r) => [r.id, r.playerData.source_team_id, r.playerData.players])).toEqual(TEAMS.map((n) => [`roster-${n}`, T(n), [`sleeper:${n}00`]]))
+    expect(db.seasonRosters.map((r) => r.ownerId)).toEqual(TEAMS.map(T))
+    expect(db.claims[0]!.teamExternalId).toBe(T(6))
   })
 })
 

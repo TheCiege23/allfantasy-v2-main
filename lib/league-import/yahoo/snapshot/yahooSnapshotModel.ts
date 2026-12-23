@@ -8,7 +8,9 @@
  * approves the app and the commissioner connects, the existing syncs can read this league directly.
  *
  * ⚠ TEAM KEYS ARE PROVISIONAL. Copied page text carries no Yahoo team numbers, so teams are keyed by
- * standings order (`nfl.l.<id>.t.<n>`). A later API import must match teams by NAME, not by key.
+ * standings order (`nfl.l.<id>.t.<n>`), and the order moves. A league that is already stored keeps the keys
+ * it has: a later paste takes them over (`alignPastedYahooTeams`) and the first read from Yahoo itself
+ * renames them (`rekeyPastedYahooTeams`). Both match teams by who they are, never by key.
  *
  * ⚠ PLAYER IDS ARE SYNTHETIC (`yahoo-paste:<name>|<pos>|<team>`). That is no weaker than the API
  * path: our player tables hold no Yahoo ids at all, so Yahoo players resolve by name, position and
@@ -53,6 +55,18 @@ export function isYahooSnapshotYahooSettings(yahooSettings: unknown): boolean {
     !!yahooSettings &&
     typeof yahooSettings === 'object' &&
     (yahooSettings as Record<string, unknown>).source === YAHOO_SNAPSHOT_RAW_SOURCE
+  )
+}
+
+/**
+ * True while a stored Yahoo league is still only a paste. The stamp lives in `League.settings.yahoo_settings`,
+ * which the first read from Yahoo itself replaces whole, so a league that has gone live answers false.
+ */
+export function isPastedYahooLeagueSettings(leagueSettings: unknown): boolean {
+  return (
+    !!leagueSettings &&
+    typeof leagueSettings === 'object' &&
+    isYahooSnapshotYahooSettings((leagueSettings as Record<string, unknown>).yahoo_settings)
   )
 }
 

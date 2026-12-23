@@ -14,6 +14,8 @@ import { isMatchupFactProvider, writeCurrentSeasonMatchupFacts } from './current
 import { stripCommissionerFlagsFromUnprovenClaims } from '../espn/espnPublicMemberImport'
 import { loadTeamsRunOnAllFantasy } from '@/lib/league/switching/switchedTeamsServer'
 import { planYahooClaimRepair } from '../yahoo/yahooClaimRepair'
+import { rekeyPastedYahooTeams } from '../yahoo/rekeyPastedYahooTeams'
+import { releaseSeasonRosterKeys } from '@/lib/league-runtime/releaseSeasonRosterKeys'
 
 interface SleeperLeagueBootstrapResult {
   leagueTeamsCreated: number
@@ -131,6 +133,8 @@ async function releaseMisclaimedYahooTeams<T extends { externalId: string; claim
       where: { leagueId, externalId: { in: release }, claimedByUserId: viewerUserId },
       data: { claimedByUserId: null },
     })
+    // Best effort: the claims are already released, and the caller below must see them that way.
+    await releaseSeasonRosterKeys(prisma, { leagueId, userId: viewerUserId, teamExternalIds: release }).catch(() => 0)
     // Counts and the league only: no account, no team, no name.
     console.warn('[yahoo-import] released teams an earlier import claimed for the wrong account', {
       leagueId,
@@ -226,7 +230,7 @@ export async function bootstrapLeagueFromNormalizedImport(
    * ever add a claim, so a claim made through an invite keeps its roster key.
    */
   const provider = normalized.source.source_provider
-  const [storedRosters, loadedTeams, runOnAllFantasy] = await Promise.all([
+  const readStored = () => Promise.all([
     prisma.roster.findMany({
       where: { leagueId },
       select: { id: true, platformUserId: true, playerData: true, faabRemaining: true, waiverPriority: true },
@@ -237,6 +241,12 @@ export async function bootstrapLeagueFromNormalizedImport(
     }),
     loadTeamsRunOnAllFantasy(leagueId),
   ])
+  let stored = await readStored()
+  // A pasted Yahoo league that Yahoo now answers for: its teams take Yahoo's keys, then everything is read again.
+  if (await rekeyPastedYahooTeams({ leagueId, normalized, storedTeamKeys: stored[1].map((team) => team.externalId) })) {
+    stored = await readStored()
+  }
+  const [storedRosters, loadedTeams, runOnAllFantasy] = stored
   /*
    * BEFORE anything below reads who holds what: the roster keys and the claims this pass writes are
    * both derived from the stored claims, so a wrong one released afterwards would already have been

@@ -114,7 +114,8 @@ describe('the import uses it, and refuses a second copy for anyone it cannot pla
   it('runs after the team claim and the commissioner join, only when this account has no copy', () => {
     const mate = svc.indexOf('const mate = await joinExistingLeagueAsLeagueMate({')
     expect(mate).toBeGreaterThan(svc.indexOf('if (joinedAsCo) return joinedAsCo'))
-    expect(mate).toBeLessThan(svc.indexOf('const resolvedSport = resolveImportedLeagueSport(normalized)'))
+    // Before anything is worked out for a NEW league row.
+    expect(mate).toBeLessThan(svc.indexOf('const resolvedVariant = resolveImportedLeagueVariant(normalized)'))
   })
   it('an importer the provider did not vouch for is pointed at the invite link, from the import route only', () => {
     expect(svc).toMatch(/\} else if \(options\.refuseSecondCopy && await otherAccountsCopy\(/)

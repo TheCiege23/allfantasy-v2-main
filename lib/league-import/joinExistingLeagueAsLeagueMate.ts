@@ -17,7 +17,7 @@
  *
  * Returns null when there is no other account's copy, so an ordinary first import is untouched.
  */
-import { platformLeagueIdWhere } from './samePlatformLeague'
+import { equivalentPlatformLeagueIds } from './samePlatformLeague'
 import { prisma } from '@/lib/prisma'
 import { IMPORT_VIEWERS_KEY, importViewerIds } from '@/lib/league/importViewers'
 import { readSourceTeamId } from '@/lib/leagues/rosterTeamIdentity'
@@ -34,20 +34,49 @@ export function coOwnedSourceTeamId(rosters: ReadonlyArray<CoOwnedRoster> | null
   return hit ? String(hit.source_team_id) : null
 }
 
-/** Whether another account already holds a copy of this provider league. */
-export async function otherAccountsCopy(args: { userId: string; provider: string; platformLeagueId: string; seasonYear: number }) {
-  return prisma.league.findFirst({
-    where: { userId: { not: args.userId }, platform: args.provider, platformLeagueId: await platformLeagueIdWhere(args.provider, args.platformLeagueId), season: args.seasonYear },
-    orderBy: { createdAt: 'asc' },
-    select: { id: true, name: true, sport: true, userId: true, settings: true },
-  })
-}
-
-export async function joinExistingLeagueAsLeagueMate(args: {
+/** Which league an import is looking for among the copies other accounts hold. */
+export type OtherAccountsLeague = {
   userId: string
   provider: string
   platformLeagueId: string
   seasonYear: number
+  /** Yahoo needs it to tell a pasted league from another sport's league of the same number. */
+  sport?: string | null
+  /** Copies this importer must not be joined to: see `planOtherPastedYahooCopies`. */
+  notJoinable?: readonly string[]
+}
+
+/**
+ * The copy of this provider league another account holds, if any: the one every join below puts an importer
+ * in. The same provider league under any id it is stored by (Fantrax, Yahoo: see samePlatformLeague.ts).
+ *
+ * Oldest first: with several copies already present, always the same one, never an arbitrary pick. For
+ * Yahoo a copy under Yahoo's own id comes before one still under a pasted league's id, whatever their age:
+ * it is the copy league mates were already being joined to.
+ */
+export async function otherAccountsCopy(args: OtherAccountsLeague) {
+  const ids = await equivalentPlatformLeagueIds(args.provider, args.platformLeagueId, { season: args.seasonYear, sport: args.sport })
+  const find = (platformLeagueId: string | { in: string[] }) =>
+    prisma.league.findFirst({
+      where: {
+        userId: { not: args.userId },
+        platform: args.provider,
+        platformLeagueId,
+        season: args.seasonYear,
+        ...(args.notJoinable?.length ? { id: { notIn: [...args.notJoinable] } } : {}),
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, name: true, sport: true, userId: true, settings: true },
+    })
+  if (args.provider !== 'yahoo') return find(ids.length > 1 ? { in: ids } : args.platformLeagueId)
+  for (const id of ids) {
+    const copy = await find(id)
+    if (copy) return copy
+  }
+  return null
+}
+
+export async function joinExistingLeagueAsLeagueMate(args: OtherAccountsLeague & {
   sourceManagerId: string
   rosters: ReadonlyArray<CoOwnedRoster> | null | undefined
 }): Promise<LeagueMateJoin | null> {
