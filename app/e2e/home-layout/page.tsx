@@ -1,4 +1,5 @@
 import HomeLayoutHarnessClient from './HomeLayoutHarnessClient'
+import { isLeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 
 /**
  * DB-free render of the /core home body (Dashboard3A) inside the real AfCoreShell, for checking the
@@ -14,5 +15,6 @@ export default async function HomeLayoutHarnessPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const sp = await searchParams
-  return <HomeLayoutHarnessClient main={sp.main === '1'} side={sp.side !== '0'} />
+  // ?personal=cyberpunk shows the viewer's own skin (AF Pro) on the home view.
+  return <HomeLayoutHarnessClient main={sp.main === '1'} side={sp.side !== '0'} personal={isLeagueCustomSkin(sp.personal) ? sp.personal : null} />
 }

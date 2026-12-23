@@ -37,6 +37,7 @@ import { getRailPlayoffBrackets } from '@/lib/core-app/railPlayoffBrackets'
 import { getRailRecords } from '@/lib/core-app/railRecords'
 import { readUrgencyLeagueIds } from '@/lib/core-app/urgencyBadges'
 import { getLeaguePreferences } from '@/lib/core-app/leaguePreferencesStore'
+import { resolveViewerPersonalSkin } from '@/lib/league/personalSkinStore'
 import { fantraxSourceLeagueIds, linkableSourceLeagueId } from '@/lib/league-links/resolveSourceLinkForLeague'
 import { imageOf, type Dash34LeagueRow } from '@/lib/core-app/dash34'
 import { getLeagueTypeMedia, resolveLeagueCardTypeKey } from '@/lib/league-media/leagueTypeMedia'
@@ -396,7 +397,7 @@ export default async function LeaguePage(
                         prisma.userProfile
                           .findUnique({
                                         where: { userId },
-                                        select: { sleeperUserId: true, discordUserId: true, notificationPreferences: true },
+                                        select: { sleeperUserId: true, discordUserId: true, notificationPreferences: true, corePreferences: true },
                           })
                           .catch((err) => {
                                         console.error('[league page] userProfile query failed', { userId, err })
@@ -526,6 +527,8 @@ export default async function LeaguePage(
             }).catch(() => null)
           : null,
       ])
+      // The viewer's own skin (AF Pro). The plan is checked only when a skin is saved, so most loads add no query.
+      const viewerPersonalSkin = await resolveViewerPersonalSkin(userId, userProfile?.corePreferences)
       const keeperSelection = keeperSeason?.keeperSelectionSession
       // The deadline can pass before the keeper lock job clears the league's active flag.
       const keeperSelectionOpen = keeperSelection?.status === 'open' && !isKeeperDeadlinePassed(keeperSelection.deadline)
@@ -597,6 +600,7 @@ export default async function LeaguePage(
             sleeperUsersByPlatformId={sleeperUsersByPlatformId}
             currentSleeperUserId={currentSleeperUserId}
             discordConnected={Boolean(userProfile?.discordUserId)}
+            viewerPersonalSkin={viewerPersonalSkin}
             zombieChimmyPrefill={zombieChimmyPrefill}
             dispersalDraftInProgress={dispersalDraftInProgress}
             seasonSnapshot={seasonSnapshot}
