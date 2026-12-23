@@ -136,8 +136,13 @@ async function screen(stage,input){
       const mute=await ready('draft-topbar-timer-mute-toggle')
       const before=mute.getAttribute('aria-pressed')
       await press(mute)
-      check(id('draft-topbar-timer-mute-toggle').getAttribute('aria-pressed')!==before,'mute')
+      const muteState=async()=>{
+        if(!id('draft-topbar-timer-mute-toggle'))await menu()
+        return (await ready('draft-topbar-timer-mute-toggle')).getAttribute('aria-pressed')
+      }
+      check(await muteState()!==before,'mute')
       await click('draft-topbar-timer-mute-toggle')
+      check(await muteState()===before,'restore mute')
       await dismiss()
       await click('draft-topbar-open-settings')
       return await target('draft-commissioner-pause')
