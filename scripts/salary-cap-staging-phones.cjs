@@ -368,7 +368,7 @@ async function runFull({rows,owner,server,browser}){
     url:()=>driver('GET',prefix+'/url'),
     async act(stage,input={}){
       const out=await send('/execute/async',{script:'const done=arguments[2];('+screen.toString()+')(arguments[0],arguments[1]).then(done,e=>done({failure:e.message}))',args:[stage,input]})
-      if(out.failure)throw Error(JSON.stringify(out))
+      if(out.failure)throw Error(out.failure+' '+out.controls?.join(','))
       if(out.button){
         assert.ok(out.button[element])
         await send('/element/'+out.button[element]+'/click',{})

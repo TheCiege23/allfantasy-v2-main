@@ -107,23 +107,30 @@ async function screen(stage,input){
     }
     if(stage==='bid'){
       await ready('draft-topbar-menu-toggle')
-      await sleep(450)
+      await sleep(1000)
       await dismiss()
       if(id('draft-mobile-tab-board'))await click('draft-mobile-tab-board')
       await wait(()=>id('auction-bid-input')||id('auction-dock-custom'),'auction controls')
       const dock=!id('auction-bid-input')
-      if(dock)await click('auction-dock-custom')
+      if(dock){
+        await click('auction-dock-custom')
+        await sleep(450)
+        if(id('auction-dock-custom'))await click('auction-dock-custom')
+        const field=await ready('auction-dock-custom-input')
+        field.blur()
+        await sleep(350)
+      }
       const amount=await ready(dock?'auction-dock-custom-input':'auction-bid-input')
       const send=dock?'auction-dock-custom-send':'auction-bid-button'
       await fill(amount,'999')
       if(!dock)await wait(()=>id('auction-bid-over-max'),'cap warning')
-      check(id(send).disabled,'allowed overage')
+      await wait(()=>id(send)?.disabled,'overage block')
       await fill(amount,'12.5')
-      check(id(send).disabled,'fractional bid')
+      await wait(()=>id(send)?.disabled,'fraction block')
       await fill(amount,'12')
       const years=all('button',await ready('contract-years-picker')).find(b=>/\b3\b/.test(b.textContent))
       await press(years)
-      check(years.getAttribute('aria-pressed')==='true','term')
+      await wait(()=>years.getAttribute('aria-pressed')==='true','three-year selection')
       if(dock){amount.blur();return await target(send)}
       await click('auction-bid-plus')
       check(amount.value==='13','plus')
