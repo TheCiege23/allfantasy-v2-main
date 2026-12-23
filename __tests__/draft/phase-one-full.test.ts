@@ -20,11 +20,11 @@ function announcements(leagueId:string) {
 }
 afterAll(() => db.$disconnect())
 
-async function createBoard(sport: 'NFL'|'NBA'|'NHL'|'MLB'|'NCAAB'|'NCAAF'|'SOCCER', position: string, type: string) {
+async function createBoard(sport: 'NFL'|'NBA'|'NHL'|'MLB'|'NCAAB'|'NCAAF'|'SOCCER', position: string, type: string, teamCount = 2) {
   await db.tenant.upsert({where:{id:'allfantasy'},create:{id:'allfantasy',slug:'allfantasy',name:'Local test'},update:{}})
-  const managers = await Promise.all([0,1].map(() => db.appUser.create({ data: { username: 'test'+randomUUID().slice(0,15), email: randomUUID()+'@example.invalid' } })))
+  const managers = await Promise.all(Array.from({ length: teamCount }, () => db.appUser.create({ data: { username: 'test'+randomUUID().slice(0,15), email: randomUUID()+'@example.invalid' } })))
   const league = await db.league.create({ data: {
-    name: 'Local integration', userId: managers[0].id, platform: 'allfantasy', platformLeagueId: randomUUID(),
+    name: 'Local integration', ...(teamCount > 2 && { leagueSize: teamCount }), userId: managers[0].id, platform: 'allfantasy', platformLeagueId: randomUUID(),
     sport, season: 2026, leagueType: 'redraft', lifecycleState: 'drafting', settings: {},
   } })
   const leagueId = league.id
@@ -36,7 +36,7 @@ async function createBoard(sport: 'NFL'|'NBA'|'NHL'|'MLB'|'NCAAB'|'NCAAF'|'SOCCE
   }))
   const auction = type === 'auction'
   const session = await db.draftSession.create({ data: {
-    leagueId, status:'in_progress', teamCount:2, rounds:1, slotOrder:seats, draftType:type, sportType:sport,
+    leagueId, status:'in_progress', teamCount, rounds:1, slotOrder:seats, draftType:type, sportType:sport,
     ...(auction ? { auctionBudgetPerTeam: 140, auctionBudgets: Object.fromEntries(seats.map(s=>[s.rosterId,120])), auctionState:{currentBid:0} } : {}),
     picks:{create:seats.map((s,i)=>({ rosterId:s.rosterId, round:1, overall:i+1, slot:i+1, position, playerName:'Fixture '+i,
       playerId:randomUUID(), amount:auction?20:null }))},
@@ -263,12 +263,12 @@ describe.skipIf(!url)('full PostgreSQL draft completion', () => {
     const allowed = await assertLifecycleActionAllowed(leagueId,'trade_act',userId)
     if (!allowed.ok) expect(allowed.err.code).not.toBe('DRAFT_PREPARATION_PENDING')
   },360000)
-  it('commits one final pick when two independent requests race', async () => {
+  it.each([2, 12])('commits one final pick when %i independent requests race', async count => {
     const { leagueId, session } = await createBoard('NFL','QB','snake')
     const last = session.picks.find(p=>p.overall === 2)!
     await db.draftPick.delete({where:{id:last.id}})
     const { submitPick } = await import('@/lib/live-draft-engine/PickSubmissionService')
-    const results = await Promise.all(['North','West'].map(name=>submitPick({
+    const results = await Promise.all(Array.from({length: count}, (_, name) => submitPick({
       leagueId, playerId:randomUUID(), playerName:'Fixture '+name, position:'QB',
       team:'FA', source:'commissioner', expectedOverall:2, rosterId:last.rosterId,
     })))
@@ -421,12 +421,12 @@ describe.skipIf(!url)('full PostgreSQL draft completion', () => {
     expect(await db.futureDraftPick.count({ where: { leagueId, currentOwnerId: b, originalRosterId: a } })).toBe(1)
   }, 360000)
 
-  it('reclaims a crashed worker after its roster commit without overwriting subsequent FAAB',async()=>{
+  it.each(['season', 'specialty', 'verify'])('reclaims a crashed worker at %s without overwriting subsequent FAAB',async checkpoint=>{
     const {leagueId,session,seats}=await createBoard('NFL','QB','snake')
     await db.draftSession.update({where:{id:session.id},data:{status:'completed',completedAt:new Date()}})
     await db.draftFinalization.create({data:{leagueId,sessionId:session.id}})
     const exitCode=await new Promise<number|null>((resolve,reject)=>{
-      const child=spawn(process.execPath,['--conditions=react-server','--import','tsx','__tests__/draft/phase-one-crash-worker.cjs',leagueId,session.id],{
+      const child=spawn(process.execPath,['--conditions=react-server','--import','tsx','__tests__/draft/phase-one-crash-worker.cjs',leagueId,session.id,checkpoint],{
         env:{...process.env,DATABASE_URL:url,DIRECT_URL:url,TEST_DATABASE_URL:url},
         stdio:'inherit',windowsHide:true,timeout:285000,
       })
@@ -435,7 +435,7 @@ describe.skipIf(!url)('full PostgreSQL draft completion', () => {
     })
     expect(exitCode).toBe(73)
     const where={sessionId:session.id}
-    expect(await db.draftFinalization.findUniqueOrThrow({where})).toMatchObject({attempt:1,state:'processing',step:'season'})
+    expect(await db.draftFinalization.findUniqueOrThrow({where})).toMatchObject({attempt:1,state:'processing',step:checkpoint})
     const {recoverDrafts}=await import('@/lib/live-draft-engine/finalizationJob')
     await db.roster.update({where:{id:seats[0].rosterId},data:{faabRemaining:11}})
     await db.draftFinalization.update({where,data:{nextAttempt:new Date(0)}})
@@ -445,6 +445,115 @@ describe.skipIf(!url)('full PostgreSQL draft completion', () => {
     expect(roster.faabRemaining).toBe(11)
     expect(await db.redraftRosterPlayer.count({where:{roster:{leagueId},droppedAt:null}})).toBe(2)
   },360000)
+
+  it('drains more than one recovery batch in order without duplicate assignments', async () => {
+    const jobs: { leagueId: string; sessionId: string }[] = []
+    for (let i = 0; i < 7; i++) {
+      const { leagueId, session } = await createBoard('NFL', 'QB', 'snake')
+      const sessionId = session.id
+      await db.draftSession.update({ where: { id: sessionId }, data: { status: 'completed', completedAt: new Date() } })
+      // Sort before any grading retries left by other tests in this disposable database.
+      await db.draftFinalization.create({ data: { leagueId, sessionId, nextAttempt: new Date(-10000 + i) } })
+      jobs.push({ leagueId, sessionId })
+    }
+    const { recoverDrafts } = await import('@/lib/live-draft-engine/finalizationJob')
+    const states = () => db.draftFinalization.findMany({
+      where: { sessionId: { in: jobs.map(j => j.sessionId) } }, select: { state: true, attempt: true },
+    })
+    expect(await recoverDrafts()).toEqual({ scanned: 5, errors: 0 })
+    expect((await states()).filter(j => j.state === 'ready')).toHaveLength(5)
+    expect((await states()).filter(j => j.state === 'pending')).toHaveLength(2)
+    await Promise.all([recoverDrafts(), recoverDrafts()])
+    expect(await states()).toEqual(jobs.map(() => ({ state: 'ready', attempt: 1 })))
+    for (const { leagueId } of jobs) {
+      expect(await db.redraftRosterPlayer.count({ where: { roster: { leagueId }, droppedAt: null } })).toBe(2)
+    }
+  }, 360000)
+
+  it('hands a native best ball tournament to weekly scoring without duplicating entries', async () => {
+    const { leagueId, session } = await createBoard('NFL', 'QB', 'snake', 4)
+    const { id: contestId } = await db.bestBallContest.create({ data: {
+      name: 'Local scoring handoff', sport: 'NFL', podSize: 4, rosterSize: 1, rounds: 1,
+    } })
+    await db.league.update({ where: { id: leagueId }, data: {
+      bbContestId: contestId, bestBallMode: true, settings: {
+        best_ball_settings: { contestStructure: 'tournament', regularSeasonLength: 14, tournamentAdvancementRounds: 0 },
+      },
+    } })
+    const { completeDraftSession } = await import('@/lib/live-draft-engine/DraftSessionService')
+    const { runNativeTournamentWeek } = await import('@/lib/bestball/nativeTournament')
+    await completeDraftSession(leagueId, session.id)
+    const job = await db.draftFinalization.findUniqueOrThrow({ where: { sessionId: session.id } })
+    expect(job.state).toBe('ready')
+    const seasonId = job.seasonId!
+    const where = { seasonId, week: 1, isMedianMatchup: false }
+    expect(await db.redraftMatchup.count({ where })).toBe(2)
+    expect(await runNativeTournamentWeek(seasonId, 1)).toBe('waiting_for_final_scores')
+    await db.redraftMatchup.updateMany({ where, data: { status: 'final', homeScore: 92, awayScore: 81 } })
+    for (let i = 0; i < 2; i++) {
+      expect(await runNativeTournamentWeek(seasonId, 1)).toBe('scored')
+      await completeDraftSession(leagueId, session.id)
+      const entries = await db.bestBallEntry.findMany({ where: { contestId } })
+      expect(entries.map(e => e.totalPoints).sort()).toEqual([81, 81, 92, 92])
+      expect(entries.every(e => Array.isArray(e.weeklyScores) && e.weeklyScores.length === 1)).toBe(true)
+      expect(await db.bestBallPod.count({ where: { contestId, draftSessionId: session.id, status: 'active' } })).toBe(1)
+    }
+  }, 360000)
+
+  it('fences missing Survivor Guillotine setup, then recovers balanced tribes exactly once', async () => {
+    const { leagueId, session, seats } = await createBoard('NFL', 'QB', 'snake', 22)
+    const { defaultSGConfig } = await import('@/lib/survivor-guillotine/config')
+    const where = { sessionId: session.id }
+    await db.redraftSeason.create({ data: { leagueId, sport: 'NFL', season: 2026, status: 'setup', totalWeeks: 17, playoffStartWeek: 18 } })
+    await db.league.update({ where: { id: leagueId }, data: { leagueVariant: 'survivor_guillotine' } })
+    const { completeDraftSession } = await import('@/lib/live-draft-engine/DraftSessionService')
+    const { prepareLeague } = await import('@/lib/live-draft-engine/finalizationJob')
+    await completeDraftSession(leagueId, session.id)
+    expect(await db.draftFinalization.findUniqueOrThrow({ where })).toMatchObject({
+      state: 'retry', step: 'specialty', readyAt: null,
+    })
+    await db.survivorGuillotineLeague.create({ data: { leagueId, config: {
+      ...defaultSGConfig('NFL'), tribeFormation: 'random',
+    } } })
+    await db.draftFinalization.update({ where, data: { nextAttempt: new Date(0) } })
+    await Promise.all([prepareLeague(leagueId, session.id), prepareLeague(leagueId, session.id)])
+    expect(await db.draftFinalization.findUniqueOrThrow({ where })).toMatchObject({ state: 'ready', attempt: 2 })
+    const read = () => db.survivorGuillotineLeague.findUniqueOrThrow({ where: { leagueId } })
+    const { tribes, revision } = await read()
+    const members = tribes as { rosterId: string; tribeId: string }[]
+    expect(members.map(m => m.rosterId).sort()).toEqual(seats.map(s => s.rosterId).sort())
+    expect(members.filter(m => m.tribeId === 'tribe-0')).toHaveLength(11)
+    expect(members.filter(m => m.tribeId === 'tribe-1')).toHaveLength(11)
+    await completeDraftSession(leagueId, session.id)
+    expect(await read()).toMatchObject({ tribes, revision })
+    expect(await db.redraftRosterPlayer.count({ where: { roster: { leagueId }, droppedAt: null } })).toBe(22)
+  }, 360000)
+
+  it('initializes native Survivor once and preserves its tribes, chats and ready marker on replay', async () => {
+    const { leagueId, session, seats } = await createBoard('NFL', 'QB', 'snake', 12)
+    await db.league.update({ where: { id: leagueId }, data: { leagueVariant: 'survivor', survivorMode: true, platform: 'manual',
+      settings: { survivorFoundationSettingsVersion: 1, tribeCount: 2, tribeAssignmentMode: 'random', idolsEnabled: false, commissionerParticipationMode: 'participating_player' },
+    } })
+    await db.survivorLeagueConfig.create({ data: { leagueId, tribeCount: 2, tribeSize: 6, idolCount: 0 } })
+    const { completeDraftSession } = await import('@/lib/live-draft-engine/DraftSessionService')
+    await completeDraftSession(leagueId, session.id)
+    const where = { sessionId: session.id }
+    expect(await db.draftFinalization.findUniqueOrThrow({ where })).toMatchObject({ state: 'ready' })
+    const snapshot = async () => ({
+      tribes: await db.survivorTribe.findMany({ where: { leagueId }, orderBy: { id: 'asc' }, select: { id: true } }),
+      members: await db.survivorTribeMember.findMany({ where: { rosterId: { in: seats.map(s => s.rosterId) } },
+        orderBy: { rosterId: 'asc' }, select: { tribeId: true, rosterId: true } }),
+      channels: await db.survivorChatChannel.findMany({ where: { leagueId }, orderBy: { id: 'asc' }, select: { id: true } }),
+      markers: await db.survivorAuditEntry.count({ where: { leagueId, relatedEntityId: session.id, action: 'draft_setup_ready' } }),
+    })
+    const before = await snapshot()
+    expect(before.tribes).toHaveLength(2)
+    expect(before.members.map(m => m.rosterId)).toEqual(seats.map(s => s.rosterId).sort())
+    expect(before.channels.length).toBeGreaterThanOrEqual(2)
+    expect(before.markers).toBe(1)
+    await completeDraftSession(leagueId, session.id)
+    expect(await snapshot()).toEqual(before)
+  }, 360000)
 
   it('initializes a guillotine season once without scheduling head-to-head opponents',async()=>{
     const {leagueId,session}=await createBoard('NFL','QB','snake')

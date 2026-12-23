@@ -1,3 +1,4 @@
+import { retryDraftTransaction } from './retryDraftTransaction'
 import { isNonplayer } from './draftInventory'
 import { settleInventory } from './settleInventory'
 import type { Prisma } from '@prisma/client'
@@ -98,7 +99,7 @@ export async function prepareLeague(leagueId: string, sessionId: string, actor?:
       await prisma.draftFinalization.update({ where, data: { step: 'verify' } })
     }
     step = 'verify'
-    const { lifecycle, activated } = await prisma.$transaction(async tx => {
+    const { lifecycle, activated } = await retryDraftTransaction(() => prisma.$transaction(async tx => {
       const latest = await tx.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER })
       if (latest?.id !== sessionId || latest.status !== 'completed' || latest.version !== session.version) throw new DraftBlocker('superseded')
       const season = await tx.redraftSeason.findFirst({ where: { leagueId }, orderBy: [{ createdAt: 'desc' }, { season: 'desc' }] })
@@ -131,7 +132,7 @@ export async function prepareLeague(leagueId: string, sessionId: string, actor?:
         state: 'ready', step: 'done', readyAt: new Date(), nextAttempt: new Date(), issue: null, affectedRoster: null,
       } })
       return { lifecycle: transition, activated: season }
-    }, { isolationLevel: 'Serializable', timeout: 15000 })
+    }, { isolationLevel: 'Serializable', timeout: 15000 }))
     await import('@/lib/redraft/finalizeDraftToRedraftSeason')
       .then(m => m.emitSeasonActivated(leagueId, activated))
       .catch(() => console.warn('[draft] season event pending', { leagueId }))

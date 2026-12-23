@@ -5,7 +5,7 @@ if (!/^postgresql:\/\/draft_test@127\.0\.0\.1:\d+\/phase1_full_test$/.test(targe
   throw new Error('Expected the disposable loopback database')
 }
 async function main() {
-  const [leagueId, sessionId] = process.argv.slice(2)
+  const [leagueId, sessionId, checkpoint = 'season'] = process.argv.slice(2)
   const { PrismaClient } = require('@prisma/client')
   const db = new PrismaClient({ datasourceUrl: target })
   const { claimFinalization } = require('../../lib/live-draft-engine/finalizationJob.ts')
@@ -15,7 +15,19 @@ async function main() {
   const seats = (await db.roster.findMany({ where: { leagueId } })).map(r=>r.id)
   await db.draftFinalization.update({ where: { sessionId, leagueId, attempt: job.attempt }, data: { step:'rosters' } })
   await finalizeRosterAssignments(leagueId,sessionId,{ seats,attempt:job.attempt })
-  // Exit before season initialization or a graceful lease release.
+  if (checkpoint !== 'season') {
+    const { syncCompletedDraftToRedraftSeason } = require('../../lib/redraft/finalizeDraftToRedraftSeason.ts')
+    const result = await syncCompletedDraftToRedraftSeason(leagueId, { sessionId, seats, attempt: job.attempt })
+    if (result.skipped || !result.seasonId) throw new Error('Expected season initialization')
+    const where = { sessionId, leagueId, attempt: job.attempt, state: 'processing' }
+    await db.draftFinalization.update({ where, data: { step: 'specialty', seasonId: result.seasonId } })
+    if (checkpoint === 'verify') {
+      const { initializeSpecialty } = require('../../lib/live-draft-engine/postDraftFinalizeArtifacts.ts')
+      await initializeSpecialty(leagueId, result.seasonId)
+      await db.draftFinalization.update({ where, data: { step: 'verify' } })
+    }
+  }
+  // Terminate without releasing the lease so a different process must recover it.
   process.exit(73)
 }
 main().catch(error=>{ console.error(error); process.exit(1) })

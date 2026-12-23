@@ -206,7 +206,7 @@ export async function POST(
           ],
           temperature: 0.5,
           maxTokens: 600,
-        }),
+        }).catch(() => ({ ok: false as const })),
         invocation.maxLatencyMs
       )
 

@@ -17,8 +17,15 @@ const pilot = process.env.NBA_CAMPUS_POSTGRES_PILOT === '1' ? describe : describ
 pilot('NBA campus live draft submission on isolated Postgres', () => {
   it('verifies and persists a current college pick and assigns its drafted rights', async () => {
     const target = new URL(process.env.DATABASE_URL!)
-    expect(target.hostname).toBe('ep-billowing-shadow-ado0fgzv-pooler.c-2.us-east-1.aws.neon.tech')
-    expect(target.pathname).toBe('/neondb')
+    const local = 'postgresql://draft_test@127.0.0.1:56422/createleague'
+    if (process.env.DIRECT_URL === local) {
+      target.searchParams.delete('connection_limit')
+      target.searchParams.delete('pool_timeout')
+      expect(target.href).toBe(local)
+    } else {
+      expect(target.hostname).toBe('ep-billowing-shadow-ado0fgzv-pooler.c-2.us-east-1.aws.neon.tech')
+      expect(target.pathname).toBe('/neondb')
+    }
     const id = `campus-draft-${randomUUID()}`, owner = `${id}-owner`, rr = `${id}-redraft`, roster = `${id}-roster`
     const athleteId = String(BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 12)}`))
     const teamId = String(BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 12)}`))
