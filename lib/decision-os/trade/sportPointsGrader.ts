@@ -9,6 +9,7 @@ import type { SportDynastyContext } from './sportDynastyValue'
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
 import type { TradeGradeView } from './tradeGrade'
 import {
+  lineupSlotsFor,
   loadSportPointsBase,
   type SportPointsBaseResult,
   type SportPointsLeague,
@@ -16,7 +17,9 @@ import {
 } from './sportPointsContext'
 import { gradeSportPointsDeal, isPointsGradedSport, type PointsGradedSport } from './sportPointsValue'
 import { loadCachedLeagueBoardBase } from '../value-os/leagueBoard'
-import { gradeSportDynastyDeal, isDynastyGradedSport } from './sportDynastyValue'
+import { boardDynastyValues, gradeSportDynastyDeal, isDynastyGradedSport, isSalaryCapLeagueType } from './sportDynastyValue'
+import { gradeSalaryCapBoardDeal } from './salaryCapBoardGrade'
+import { loadContracts } from './loadContracts'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { createNbaCampusTradeGrader } from './nbaCampusTradeValue'
 import { pointsSeasonsFromLeagueBook } from './conceptGradingRegistry'
@@ -24,6 +27,9 @@ import { leagueVariantFor } from '@/lib/core-app/valueBook'
 import { loadPointsKeeperCosts } from './sportPointsKeeperCosts'
 import { sportPickSlots, type LoadSportPickSlots } from './sportPickSlots'
 import type { PointsKeeperCosts } from './sportPointsKeeper'
+import { withBoardTeams } from './boardTeamNeed'
+import { sportNeedBoard } from './needBoards'
+import type { DealTeams } from './teamGrade'
 
 /**
  * The daily-sport half of the one grade — NBA, college basketball, NHL — shared by
@@ -36,7 +42,8 @@ import type { PointsKeeperCosts } from './sportPointsKeeper'
  * never falls through to the NFL chart, which prices none of these sports.
  */
 type SportPointsGrader = {
-  grade(give: readonly TradeAssetInput[], get: readonly TradeAssetInput[]): Promise<TradeGradeView>
+  /** `teams` gives each side its own letter (`./boardTeamNeed.ts`); without it the grade is league value. */
+  grade(give: readonly TradeAssetInput[], get: readonly TradeAssetInput[], teams?: DealTeams | null): Promise<TradeGradeView>
 }
 
 type SportPointsGraderDeps = {
@@ -48,6 +55,8 @@ type SportPointsGraderDeps = {
   loadLeagueBase?: (args: { sport: PointsGradedSport; league: SportPointsLeague }) => Promise<SportPointsBaseResult>
   /** A KEEPER league's costs (`./sportPointsKeeperCosts.ts`). Absent: the production loader. */
   loadKeeperCosts?: (league: SportPointsLeague) => Promise<PointsKeeperCosts>
+  /** A SALARY-CAP league's contracts. Absent: the production loader. */
+  loadContracts?: typeof loadContracts
   /** Where the next rookie draft's picks land. Absent: this league's stored standings and draft order. */
   loadPickSlots?: LoadSportPickSlots
 }
@@ -100,6 +109,8 @@ export function createSportPointsGrader(
     (keeperCosts ??= (deps.loadKeeperCosts ?? loadPointsKeeperCosts)(league!)
       .catch((): PointsKeeperCosts => ({ ok: false, reason: 'This league’s keeper costs could not be read just now.' })))
 
+  let contracts: ReturnType<typeof loadContracts> | undefined
+
   const pickSlotsFor = sportPickSlots(league, sport, deps.loadPickSlots)
   let devyDraft: Promise<SportDynastyContext['nbaDevyDraft']> | undefined
   const loadDevyDraft = async (teams: number, nextDraftYear: number) => {
@@ -121,10 +132,13 @@ export function createSportPointsGrader(
   }
 
   return {
-    async grade(give, get) {
+    async grade(give, get, teams) {
       const loaded = await baseOnce()
       if (!loaded.ok) return { graded: false, reason: loaded.reason, basis: null, ...(loaded.valuationGap ? { valuationGap: loaded.valuationGap } : {}) }
       const { ctx } = loaded
+      const forTeams = (view: TradeGradeView) => teams ? withBoardTeams(view, {
+        give, get, teams, board: sportNeedBoard(ctx, () => lineupSlotsFor(ctx.sport, league?.settings ?? null).slots),
+      }) : view
       // An NBA, NHL or MLB dynasty league: five seasons and draft picks (`./sportDynastyValue.ts`).
       if (ctx.dynasty && isDynastyGradedSport(ctx.sport)) {
         const hasDevyPick = [...give, ...get].some((asset) => asset.kind === 'pick' && asset.pool === 'devy')
@@ -132,15 +146,23 @@ export function createSportPointsGrader(
           ? await (devyDraft ??= loadDevyDraft(ctx.teams, ctx.dynasty.nextDraftYear).catch(() => undefined))
           : undefined
         const pickSlots = await pickSlotsFor([...give, ...get], ctx.dynasty.nextDraftYear)
-        return gradeSportDynastyDeal({ give, get, ctx: { ...ctx, sport: ctx.sport },
-          dynasty: { ...ctx.dynasty, ...(nbaDevyDraft ? { nbaDevyDraft } : {}), ...(pickSlots ? { pickSlots } : {}) } })
+        const board = { ...ctx, sport: ctx.sport }
+        const dynasty = { ...ctx.dynasty, ...(nbaDevyDraft ? { nbaDevyDraft } : {}), ...(pickSlots ? { pickSlots } : {}) }
+        const view = gradeSportDynastyDeal({ give, get, ctx: board, dynasty })
+        if (!league || !isSalaryCapLeagueType(league.leagueType)) return forTeams(view)
+        const season = league.season ?? ctx.window.season
+        return forTeams(gradeSalaryCapBoardDeal(view, {
+          assets: [...give, ...get], season, board: ctx.board, rosterIndex: ctx.rosterIndex,
+          contracts: await (contracts ??= (deps.loadContracts ?? loadContracts)(league.id, season).catch(() => new Map())),
+          values: () => boardDynastyValues(board, dynasty),
+        }))
       }
       if (isKeeper) {
         const costs = await keeperCostsOnce()
-        if (!costs.ok) return { graded: false, reason: costs.reason, basis: null }
-        return gradeSportPointsDeal({ give, get, ctx, keeperCosts: costs.byId })
+        return forTeams(gradeSportPointsDeal({ give, get, ctx,
+          ...(costs.ok ? { keeperCosts: costs.byId, ...(costs.auction ? { keeperAuction: costs.auction } : {}) } : { keeperGap: costs.reason }) }))
       }
-      return gradeSportPointsDeal({ give, get, ctx })
+      return forTeams(gradeSportPointsDeal({ give, get, ctx }))
     },
   }
 }

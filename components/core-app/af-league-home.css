@@ -818,21 +818,61 @@
 
 @media (max-width: 640px) {
   /* Coverage is the first thing to go — the scores must stay aligned. */
-  .af-sb-side { grid-template-columns: 14px 22px minmax(0, 1fr) 58px 42px; }
+  /*
+   * The home/away slot goes too (2026-12-23). It has been an empty, hidden span since 2026-11-13,
+   * kept so the rows line up with the column headings. A phone hides those headings (two lines
+   * down), so here the slot lined up with nothing and cost every team name 24px: a 14px track and
+   * a 10px gap.
+   */
+  .af-sb-side { grid-template-columns: 22px minmax(0, 1fr) 58px 42px; }
+  .af-sb-ha { display: none; }
   .af-sb-cols { display: none; }
   .af-sb-cov { display: none; }
-  .af-sb-game { grid-template-columns: 1fr 60px; padding: 8px 10px; }
+  /*
+   * The lead sits UNDER the two teams, not beside them (2026-12-23). Beside them it took 72px from
+   * every team name, a 60px column and a 12px gap. On a board showing win chances that left a name
+   * 36px wide on a 360px phone and 66px on a 390px one, with every name cut short. Under the two
+   * scores it reads as their difference.
+   * This replaces the 2026-11-23 rule that gave the column back only for a game with no lead yet.
+   */
+  .af-sb-game { grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px 10px; }
 }
 
 /*
- * Phone only: a game with nothing in its lead column — every game before kickoff — gives that column
- * back to the team names (2026-11-23). It was reserved empty on every row and cut "Fourth & Long" to
- * "Fourth &…". Phone only because the phone hides the column headings (`.af-sb-cols` above); on a wider
- * screen collapsing it would slide the win chance out from under its WIN heading.
+ * Phone only: a board where no team shows a win chance (a finished week, the demo) gives that column
+ * back to the team names too (2026-12-22). It sat reserved and empty beside every score while the
+ * names were cut to "Gridiron…" at 390px, "Grid…" at 360px and to nothing at all at 280px.
+ * Decided for the whole BOARD, not game by game: in a week where some games show a chance and others
+ * do not, a per-game rule would put the points in two different columns.
+ * Phone only: a phone hides the column headings (`.af-sb-cols` above). On a wider screen dropping the
+ * column would slide the points out from under their heading.
  * Its own top-level query, not inserted into the one above (a rule placed inside a query moves with it).
  */
 @media (max-width: 640px) {
-  .af-sb-game:not(:has(> .af-sb-margin)) { grid-template-columns: minmax(0, 1fr); }
+  .af-sb:not(:has(.af-sb-win:not(.af-sb-win--none))) .af-sb-side { grid-template-columns: 22px minmax(0, 1fr) 58px; }
+  .af-sb:not(:has(.af-sb-win:not(.af-sb-win--none))) .af-sb-win { display: none; }
+}
+
+/*
+ * The narrowest screens (a folded Galaxy Fold cover is 280px wide): the win chance goes as well
+ * (2026-12-23), the way coverage already does on every phone. With it a team name got 52px there,
+ * about seven letters. Names and scores come first.
+ * `.af-sb` in both selectors so they outrank the phone rules above wherever this block sits.
+ * Its own top-level query, like the one above.
+ */
+@media (max-width: 319px) {
+  .af-sb .af-sb-side { grid-template-columns: 22px minmax(0, 1fr) 58px; }
+  .af-sb .af-sb-win { display: none; }
+}
+
+/*
+ * On a phone board that shows win chances, the lead lines up under the POINTS it compares, not under
+ * the win chance to their right (2026-12-23). 52px is that column: its 42px track and the 10px gap.
+ * From 320px up, because narrower screens hide the win chance (the rule above) and need no offset.
+ * Decided for the whole board, like the rules above, so every lead on it sits in one column.
+ */
+@media (min-width: 320px) and (max-width: 640px) {
+  .af-sb:has(.af-sb-win:not(.af-sb-win--none)) .af-sb-margin { padding-right: 52px; }
 }
 
 /* ── Power board: all-play + movement ────────────────────────────────── */

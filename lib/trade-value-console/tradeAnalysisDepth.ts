@@ -119,7 +119,7 @@ export function applyTradeAnalysisDepth<T extends object>(
    */
   const grade = kept.grade
   if (grade && typeof grade === 'object' && !Array.isArray(grade)) {
-    const { moves: _moves, rosterFit: _rosterFit, ...basic } = grade as Record<string, unknown>
+    const { moves: _moves, rosterFit: _rosterFit, partnerFit: _partnerFit, ...basic } = grade as Record<string, unknown>
     kept.grade = basic
   }
   return { ...(kept as T), depth: access }

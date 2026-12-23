@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /*
  * The Tuesday sweep's wiring: every Sleeper league (no fixed hundred), a league already recapped this
@@ -12,6 +12,7 @@ const m = vi.hoisted(() => ({
   recapped: [] as string[],
   findManyArgs: [] as unknown[],
   posted: [] as string[],
+  onLeague: () => {},
   notifyRecaps: vi.fn(async (_posted: unknown[], _options?: unknown) => ({ notified: new Set(['owner-a']), sent: 1, skipped: 0, emailed: 0 })),
   notifyStories: vi.fn(async (_now?: Date, _pushed?: ReadonlySet<string>) => ({ targeted: 0, sent: 0, skipped: 0 })),
   hold: vi.fn(async (_draft: unknown) => 'held' as const),
@@ -35,13 +36,15 @@ vi.mock('@/lib/prisma', () => ({
     leagueTeam: { groupBy: vi.fn(async () => []) },
   },
 }))
-vi.mock('@/lib/league-history/sleeperH2HService', () => ({
+vi.mock('@/lib/league-history/sleeperH2HService', async (original) => ({
   AGG_PREFIX: 'h2h:v2:',
-  getLeagueH2H: vi.fn(async () => ({
-    managers: [],
-    records: {},
-    latestWeekAwards: { season: '2026', week: 5 },
-  })),
+  reuseSleeperReads: (await original<typeof import('@/lib/league-history/sleeperH2HService')>()).reuseSleeperReads,
+  // The real sync reads the league's rosters, users and every week through the reader it is given.
+  getLeagueH2H: vi.fn(async (id: string, read: (path: string) => Promise<unknown> = async () => null) => {
+    m.onLeague()
+    await Promise.all([read(`/league/${id}/users`), read(`/league/${id}/rosters`), read(`/league/${id}/matchups/5`)])
+    return { managers: [], records: {}, latestWeekAwards: { season: '2026', week: 5 } }
+  }),
 }))
 vi.mock('@/lib/league-chat/weeklyRecapMoment', () => ({
   buildWeeklyRecap: vi.fn(() => 'recap'),
@@ -91,6 +94,7 @@ beforeEach(() => {
   m.recapped = []
   m.findManyArgs = []
   m.posted = []
+  m.onLeague = () => {}
   m.notifyRecaps.mockClear()
   m.notifyStories.mockClear()
   m.hold.mockClear()
@@ -100,7 +104,33 @@ beforeEach(() => {
   ) as never
 })
 
+afterEach(() => vi.useRealTimers())
+
 describe('the weekly recap sweep', () => {
+  it('asks Sleeper for each thing once: the NFL state per fire, and a league\'s feeds shared with its sync', async () => {
+    await GET(cronRequest())
+    expect(m.posted.sort()).toEqual(['a', 'b', 'c'])
+    const urls = (globalThis.fetch as unknown as { mock: { calls: Array<[string]> } }).mock.calls.map(([url]) => String(url))
+    expect(urls.filter((url) => url.endsWith('/state/nfl'))).toHaveLength(1)
+    expect(urls).toHaveLength(1 + 3 * 3)
+    expect(new Set(urls).size).toBe(urls.length)
+  })
+
+  it('still sends the weekly story when the sweep runs out of time', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-22T14:00:00Z') })
+    m.onLeague = () => vi.setSystemTime(Date.now() + 125_000)
+    await GET(cronRequest())
+    expect(m.posted).toEqual(['a', 'b'])
+    expect(m.notifyStories).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the weekly story to the next fire when this one is nearly out of time', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-22T14:00:00Z') })
+    m.onLeague = () => vi.setSystemTime(Date.now() + 275_000)
+    await GET(cronRequest())
+    expect(m.notifyStories).not.toHaveBeenCalled()
+  })
+
   it('reads every Sleeper league, with no fixed cap', async () => {
     await GET(cronRequest())
     const sleeperRead = m.findManyArgs.find((a) => (a as { where?: { platform?: unknown } }).where?.platform === 'sleeper') as { take?: number }

@@ -3,10 +3,16 @@ import { LANG_COOKIE_KEY } from '@/lib/i18n/constants'
 import { notFound } from 'next/navigation'
 import { getDemoLeagueView, isDemoUnavailable } from '@/lib/demo-league/service'
 import { DemoUnavailableCard } from '@/components/demo-league/DemoUnavailable'
+import { demoPageMetadata } from '@/lib/demo-league/demoPageMetadata'
 import { DemoFrozenMark } from '@/components/demo-league/DemoBanner'
 import { DemoTeamScreen } from '@/components/demo-league/DemoScreens'
 
 export const dynamic = 'force-dynamic'
+
+/** The tab title says "live" or "finished week", whichever the banner on the page says. */
+export async function generateMetadata() {
+  return demoPageMetadata()
+}
 
 export default async function DemoTeamPage(props: { params: Promise<{ slot: string }> }) {
   const { slot: raw } = await props.params

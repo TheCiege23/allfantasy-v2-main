@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const CSS = readFileSync(join(process.cwd(), 'components/league/native/native-league.css'), 'utf8')
+const REDRAFT_CSS = readFileSync(join(process.cwd(), 'components/league/native/redraft-identity.css'), 'utf8')
 
 type Rule = { at: string | null; selector: string; body: string }
 
@@ -66,6 +67,35 @@ describe('the shared league heading', () => {
     expect(under).toEqual([])
   })
 
+  it("a redraft league's season track label is 12px or larger too", () => {
+    const head = rulesOf(REDRAFT_CSS).filter((r) => r.selector === '.nl-rd-track-head')
+    expect(head.length).toBeGreaterThan(0)
+    for (const r of head) {
+      const size = /font:[^;]*?(\d+(?:\.\d+)?)px/.exec(r.body) ?? /font-size:\s*(\d+(?:\.\d+)?)px/.exec(r.body)
+      expect(size, `no size on ${r.selector}`).not.toBeNull()
+      expect(Number(size?.[1])).toBeGreaterThanOrEqual(12)
+    }
+  })
+
+  it('the status pill is 12px at its source, so the heading no longer overrides its size', () => {
+    // The pill sets its size in an inline style, which only the component can change for every screen at once.
+    const source = readFileSync(join(process.cwd(), 'components/core-app/LeagueProgress.tsx'), 'utf8')
+    const sizes = [...source.matchAll(/fontSize:\s*(\d+)/g)].map((m) => Number(m[1]))
+    expect(sizes.length).toBeGreaterThan(0)
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(12)
+    const pill = RULES.filter((r) => r.at === null && r.selector === '.nl-heading-name [data-league-progress]')
+    expect(pill).toHaveLength(1)
+    expect(pill[0].body).not.toMatch(/font-size/)
+    // On a line of its own under the name, the pill lines up with the sport line below it.
+    expect(pill[0].body).toMatch(/margin-inline-start:\s*0\s*!important/)
+  })
+
+  it("the member menu's second lines are 12px or larger", () => {
+    const lines = RULES.filter((r) => r.selector === '.nl-member-menu span')
+    expect(lines.length).toBeGreaterThan(0)
+    for (const r of lines) expect(fontPx(r.body)).toBeGreaterThanOrEqual(12)
+  })
+
   it('sizes the stage rail by its stages, so four stages fill the row as five do', () => {
     const rail = RULES.filter((r) => r.at === null && r.selector === '.nl-phase')
     expect(rail).toHaveLength(1)
@@ -82,9 +112,19 @@ describe('a phone held sideways (wide enough for the desktop layout, under 500px
     const heading = short.filter((r) => r.selector === '.nl-league-heading:not([data-compact=true])')
     expect(heading).toHaveLength(1)
     expect(heading[0].body).toContain('flex-wrap:nowrap')
-    const hidden = rule(':is(.nl-phase,.nl-badges)')
+    const hidden = short.filter((r) => r.body.includes('display:none') && r.selector.includes(':is('))
     expect(hidden).toHaveLength(1)
-    expect(hidden[0].body).toContain('display:none')
+    expect(hidden[0].selector).toContain('.nl-phase')
+    expect(hidden[0].selector).toContain('.nl-badges')
+  })
+
+  it("hides a redraft league's season track with the rail, so it cannot stay in the one row", () => {
+    // A redraft HOME tab shows the full heading with `.nl-rd-track` (width:100%) where other formats have the rail.
+    const track = rulesOf(REDRAFT_CSS).filter((r) => r.at === null && r.selector === '.nl-rd-track')
+    expect(track).toHaveLength(1)
+    expect(track[0].body).toContain('width:100%')
+    const hidden = short.filter((r) => r.body.includes('display:none') && r.selector.includes('.nl-rd-track'))
+    expect(hidden).toHaveLength(1)
   })
 
   it('leaves the headings that are already compact (a redraft tab, the Chop page) to their own rules', () => {
@@ -110,10 +150,56 @@ describe('a phone held sideways (wide enough for the desktop layout, under 500px
     expect(Math.min(...sizes)).toBeGreaterThanOrEqual(44)
   })
 
+  it("a member's menu button goes icon-only too, as it does on a phone", () => {
+    // An imported league's member gets a menu button in a wrapper, so the commissioner's `>.nl-button` rules miss it.
+    const button = short.filter((r) => r.selector === '.nl-league-heading:not([data-compact=true]) .nl-member-menu-wrap>.nl-button')
+    expect(button).toHaveLength(1)
+    expect(button[0].body).toContain('width:44px')
+    expect(button[0].body).toContain('min-height:44px')
+    const hiddenParts = short.filter((r) => r.selector.includes('.nl-member-menu-wrap>.nl-button>') && r.body.includes('display:none'))
+    expect(hiddenParts).toHaveLength(1)
+    expect(hiddenParts[0].selector).toContain('>span')
+    expect(hiddenParts[0].selector).toContain('>svg:last-child')
+  })
+
   it("an imported league's note sits beside its Go-to button when there is room", () => {
     // Measured 2026-12-22 at 780x360: with the note on its own row the heading ended 272px down; beside the button, 219px.
     const note = rule('.nl-synced-bar .nl-synced-note')
     expect(note).toHaveLength(1)
     expect(note[0].body).toMatch(/flex:1 1 \d+px/)
+  })
+})
+
+describe('a phone, where the top bar already shows the league picture, name and settings gear', () => {
+  const HEAD = '.nl-workspace:has(>.nl-mobile-top) .nl-league-heading:not([data-format]):not([data-compact=true])'
+  const phone = RULES.filter((r) => r.at === '@media(max-width:767px)' && r.selector.includes(':has(>.nl-mobile-top)'))
+  const sideways = RULES.filter((r) => r.at === '@media(max-width:767px)and(max-height:500px)')
+
+  it('does not repeat them in the heading below', () => {
+    // Measured 2026-12-23 at 280x653 (Fold cover): an imported league's heading ended 496px down with them, 343px without.
+    const hidden = phone.filter((r) => /display:\s*none/.test(r.body))
+    expect(hidden).toHaveLength(1)
+    const parts = hidden[0].selector.split(',').map((one) => one.trim().slice(HEAD.length))
+    // Direct children only: the Go-to button inside the synced bar is an .nl-button too, and it must stay.
+    expect(parts.sort()).toEqual(['>.nl-button', '>.nl-heading-avatar', '>.nl-member-menu-wrap'])
+  })
+
+  it('keeps the league name in the page for screen readers instead of removing it', () => {
+    const name = phone.filter((r) => endsOn(r.selector, /\.nl-heading-name>h1$/))
+    expect(name).toHaveLength(1)
+    expect(name[0].body).toContain('clip:rect(0 0 0 0)')
+    expect(name[0].body).not.toMatch(/display:\s*none|visibility:\s*hidden/)
+  })
+
+  it('only where a top bar exists, and never on an art banner or the compact strip', () => {
+    expect(phone.length).toBe(2)
+    expect(sideways.length).toBeGreaterThan(0)
+    for (const r of [...phone, ...sideways]) for (const one of r.selector.split(',')) expect(one.trim().startsWith(HEAD)).toBe(true)
+  })
+
+  it('held sideways, the badges go and the note sits beside its button', () => {
+    expect(sideways.some((r) => endsOn(r.selector, /\.nl-badges$/) && /display:\s*none/.test(r.body))).toBe(true)
+    expect(sideways.some((r) => endsOn(r.selector, /\.nl-heading-name$/) && /flex-direction:\s*row/.test(r.body) && /flex-wrap:\s*wrap/.test(r.body))).toBe(true)
+    expect(sideways.some((r) => endsOn(r.selector, /\.nl-synced-note$/) && /flex:\s*1 1 220px/.test(r.body))).toBe(true)
   })
 })

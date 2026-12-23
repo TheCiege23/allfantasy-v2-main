@@ -20,8 +20,11 @@
  *
  * Balances not on file (most imported leagues): the NFL fallback, the amount's share of ONE budget
  * (`normalizedFaabValue`), scaled by the season left. No budget on file: the standard $100.
+ *
+ * Both are scaled by the league's waiver wire (`waiverWire`): a 32-team league that holds every NBA player worth
+ * having has nobody left to spend it on.
  */
-import { leagueFaabValue, normalizedFaabValue } from '@/lib/trade-value/faabValue'
+import { leagueFaabValue, normalizedFaabValue, waiverWireNote, type WaiverWire } from '@/lib/trade-value/faabValue'
 
 /** The top of the NFL trade chart, which `FAAB_FULL_BUDGET_VALUE` (1800) is measured against. */
 const NFL_CHART_TOP = 10000
@@ -32,6 +35,8 @@ export type LeagueFaab = {
   budget: number | null
   /** Each team's remaining FAAB. Empty when the platform does not say. */
   balances: readonly number[]
+  /** How good this league's free agents are, or null when that is not known. */
+  wire?: WaiverWire | null
 }
 
 export function boardFaabValue(args: {
@@ -47,16 +52,16 @@ export function boardFaabValue(args: {
   const full = args.fullSeasonGames > 0 ? args.fullSeasonGames : 1
   const left = Math.max(0, Math.min(full, args.gamesRemaining))
   const onNflScale =
-    leagueFaabValue(args.amount, args.faab?.balances.length ? { balances: args.faab.balances, weeksLeft: left, seasonWeeks: full } : null) ??
-    normalizedFaabValue(args.amount, args.faab?.budget ?? null) * (left / full)
+    leagueFaabValue(args.amount, args.faab?.balances.length ? { balances: args.faab.balances, weeksLeft: left, seasonWeeks: full, wire: args.faab.wire } : null) ??
+    normalizedFaabValue(args.amount, args.faab?.budget ?? null) * (left / full) * (args.faab?.wire?.strength ?? 1)
   return (onNflScale / NFL_CHART_TOP) * top
 }
 
 /** The sentence a grade's basis carries when the deal holds FAAB. */
 export function boardFaabBasis(faab: LeagueFaab | null | undefined): string {
-  return faab?.balances.length
+  return (faab?.balances.length
     ? ' FAAB is worth its share of the FAAB this league still holds, for the season left: a whole untouched budget is worth 18% of the best player on this board.'
-    : ' FAAB is worth its share of one season budget, for the season left: a whole budget is worth 18% of the best player on this board.'
+    : ' FAAB is worth its share of one season budget, for the season left: a whole budget is worth 18% of the best player on this board.') + waiverWireNote(faab?.wire)
 }
 
 export const faabLineName = (amount: number) => `$${amount} FAAB`

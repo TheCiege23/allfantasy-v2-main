@@ -50,8 +50,9 @@ export function renderDecisionScenario(s: ReadyChimmyScenario): string {
   }
   return [tradeDecisionRecommendation(s),
     `You give ${names(s.give)}; you receive ${names(s.get)} from ${s.partnerTeamName}.`,
-    s.value.divisionImpacts ? s.value.withheld ?? '' : s.value.grade ? `Trade Center grade: ${s.value.grade}${s.value.label ? ` — ${s.value.label}` : ''}.` : `No trade grade: ${s.value.withheld ?? 'league values are incomplete'}.`,
-    ...(s.value.divisionImpacts ? [] : [`League value (${s.value.basis ?? 'league chart'}): ${points(s.value.given)} given, ${points(s.value.received)} received. Coverage: ${s.value.coveragePct}%.`]),
+    s.value.divisionImpacts && !s.value.grade ? s.value.withheld ?? '' : s.value.grade ? `Trade Center grade: ${s.value.grade}${s.value.label ? ` — ${s.value.label}` : ''}.` : `No trade grade: ${s.value.withheld ?? 'league values are incomplete'}.`,
+    ...(s.value.grade ? (s.value.divisionImpacts ?? []).map((d) => `${d.division} division on its own scale: ${points(d.giveValue)} given, ${points(d.getValue)} received.`) : []),
+    ...(s.value.divisionImpacts && !s.value.grade ? [] : [`League value (${s.value.basis ?? 'league chart'}): ${points(s.value.given)} given, ${points(s.value.received)} received. Coverage: ${s.value.coveragePct}%.`]),
     // The measured evidence behind the values, verbatim from the grade (`marketEvidenceOf`).
     ...(s.value.marketEvidence ?? []).map((e) => `Measured from completed trades — ${e}.`),
     ...(s.value.adjustmentReasons ?? []).map((e) => `League or roster adjustment · ${e}`),
@@ -222,7 +223,7 @@ async function prepareSingleDecisionAnswer(args: DecisionArgs): Promise<ChimmyDe
     if (scenario?.status === 'ready' && 'value' in scenario) scenario = await withDeadline(scenario)
     if (scenario?.status === 'ready') {
       if ('value' in scenario && imageTrade.assetCount != null && imageTrade.assetCount !== scenario.give.length + scenario.get.length) return gap('screenshot_assets_unresolved', 'I received the screenshot, but not every asset resolved against the league roster. No complete-package verdict was computed.', 'Confirm every player and pick on both sides before deciding.')
-      if ('value' in scenario && scenario.value.divisionImpacts?.length) return gap('separate_standings', scenario.value.withheld ?? 'Campus and Canton standings are measured separately.', 'Review the impact on each division separately.', scenario)
+      if ('value' in scenario && !scenario.value.grade && scenario.value.divisionImpacts?.length) return gap('separate_standings', scenario.value.withheld ?? 'Campus and Canton standings are measured separately.', 'Review the impact on each division separately.', scenario)
       // A resolved trade with no grade and no impact is still a missing answer, never a paid verdict.
       if ('value' in scenario && !scenario.value.grade && !scenario.lineup) return gap('valuation_missing', scenario.value.withheld ?? 'This trade could not be priced.', 'Sync league values and projections, then retry.')
       if ('value' in scenario && (!scenario.value.grade || !scenario.lineup || scenario.unpricedExcluded)) return gap('trade_impact_incomplete', renderDecisionScenario(scenario), 'This is a partial analysis. Sync league values and complete weekly projections before treating it as an acceptance decision.', scenario)

@@ -16,7 +16,6 @@ import {
   gradeSportPointsDeal,
   indexBoard,
   meetsSampleBar,
-  multiSeasonFormatReason,
   priceBoardPlayer,
   replacementFromLineups,
   replacementFromRosters,
@@ -311,18 +310,6 @@ describe('leagues this grade must not answer for', () => {
     expect(categoryLeagueReason({ scoring_mode: 'h2h_category' }, 'NHL')).toMatch(/no NHL category grades yet/)
     expect(categoryLeagueReason({ scoring_mode: 'h2h_category' }, 'NCAAB')).toMatch(/no college basketball category grades yet/)
   })
-
-  it('a keeper league is no longer refused at the format step (owner, 2026-11-30: graded with a keeper option); the dynasty rules stand', () => {
-    expect(multiSeasonFormatReason('keeper', 'NHL')).toBeNull()
-    expect(multiSeasonFormatReason('salary_cap', 'NHL')).toMatch(/count this season only/)
-    expect(multiSeasonFormatReason('dynasty', 'NCAAB')).toBeNull()
-    expect(multiSeasonFormatReason('dynasty', 'SOCCER')).toBeNull()
-    // NBA, NHL and MLB dynasty leagues have their own five-season grade (sport-dynasty-grade.test.ts).
-    expect(multiSeasonFormatReason('dynasty', 'NBA')).toBeNull()
-    expect(multiSeasonFormatReason('dynasty', 'MLB')).toBeNull()
-    expect(multiSeasonFormatReason('redraft', 'NBA')).toBeNull()
-    expect(multiSeasonFormatReason(null, 'NBA')).toBeNull()
-  })
 })
 
 describe('the grader', () => {
@@ -378,9 +365,9 @@ describe('wired into both grading surfaces', () => {
     // Since the concept registry (`conceptGradingRegistry.ts`) the grader is built when its rule names it and
     // dispatched by `switch (rule.grader)` — the same contract as the old if-chain, in table form.
     expect(src).toMatch(/^\s*const sportPoints = rule\.grader !== 'sport_points' \? null : createSportPointsGrader\(/m)
-    expect(src).toMatch(/^\s*return sportPoints \? await sportPoints\.grade\(give, get\) : unwired/m)
+    expect(src).toMatch(/^\s*return sportPoints \? await sportPoints\.grade\(give, get, teams\) : unwired/m)
     // …and it returns BEFORE the NFL chart path is reached.
-    const dispatch = src.search(/^\s*return sportPoints \? await sportPoints\.grade\(give, get\)/m)
+    const dispatch = src.search(/^\s*return sportPoints \? await sportPoints\.grade\(give, get, teams\)/m)
     const chartPath = src.search(/^\s*const pickWhy = assets\.pickRefusal\(/m)
     expect(dispatch).toBeGreaterThan(-1)
     expect(chartPath).toBeGreaterThan(dispatch)

@@ -952,6 +952,42 @@ function findAll(node: unknown, pred: (el: AnyEl) => boolean, out: AnyEl[] = [])
   return out
 }
 
+describe('Progressive Home', () => {
+  function pending(count: number, managed: number, scoped = false, paused = 0) {
+    const scope = { label: 'Home', key: scoped ? 'fav' : 'all', scoped, count, total: scoped ? 98 : count, managed }
+    const tree = CoreHomeCards({ ...homeCards(scope).props, scope,
+      leagueData: { oldestAt: null, neverSynced: 1, syncable: 1, paused } })
+    const boundary = findAll(tree, el => el.props.card === 'headline')[0]
+    return (boundary?.props.children as AnyEl | undefined)?.props.fallback as React.ReactElement | undefined
+  }
+
+  it('shows scoped facts before any team result, never a false all-clear', () => {
+    const manager = en(pending(98, 0)!)
+    expect(manager).toContain('98 leagues on Home')
+    expect(manager).toContain('Checking which teams need attention')
+    expect(manager).toContain('Some league data is delayed or missing')
+    expect(manager).not.toMatch(/You run|All set|Fix lineup|You are caught up/i)
+    cleanup()
+    expect(en(pending(98, 64)!)).toContain('You run 64 leagues in this view')
+    cleanup()
+    const scoped = es(pending(1, 1, true, 1)!)
+    expect(scoped).toContain('Administras 1 liga en esta vista')
+    expect(scoped).toContain('Algunas conexiones de ligas están en pausa')
+    expect(scoped).not.toMatch(/98|64|Checking|All set/)
+    expect(pending(0, 0, true)).toBeUndefined()
+  })
+
+  it('keeps one pinned draft ahead of the summary and honors hidden drafts', () => {
+    const scope = { label: 'Home', key: 'all', scoped: false, count: 1, total: 1 }
+    const names = (hidden: boolean) => findAll(CoreHomeCards({
+      ...homeCards(scope).props, order: { ...ORDER, bands: ['drafts'] },
+      pinnedSections: new Set(['drafts']), hiddenSections: new Set(hidden ? ['drafts'] : []),
+    }), el => el.props.card === 'headline' || el.props.card === 'drafts').map(el => el.props.card)
+    expect(names(false)).toEqual(['drafts', 'headline'])
+    expect(names(true)).toEqual(['headline'])
+  })
+})
+
 describe('HomeCards — the scope note, the empty scope and the read-failure panel', () => {
   const ENGLISH = /Showing|of \d+ leagues?|Everything below|Show all leagues|No leagues in this view|None of your leagues|star a league|Your leagues|could not read|read failure/
 

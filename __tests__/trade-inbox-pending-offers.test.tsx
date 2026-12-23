@@ -142,7 +142,7 @@ describe('⚠ the route reports the scan, not just its result', () => {
      */
     expect(ROUTE.split('pending: {').length - 1).toBe(4)
     expect(ROUTE).toContain('scanned: pendingScan.scanned')
-    expect(ROUTE).toContain('pendingOffers: builderOffers(providerPending, providerEvaluations, providerGrades)')
+    expect(ROUTE).toContain('pendingOffers: await builderOffers(providerPending, providerEvaluations, providerGrades, viewer)')
   })
 
   it('says which platform it could not read, and which two it can', () => {

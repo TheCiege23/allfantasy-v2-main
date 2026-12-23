@@ -28,6 +28,8 @@ const config = new Map<string, string>()
 const frames: FrameRow[] = []
 const state = {
   admin: { status: 'admin' as 'admin' | 'none', user: { id: 'usr-admin', email: 'owner@example.test' } as { id?: string; email?: string } },
+  /** The AllFantasy account signed in to the same browser, as `getAppSessionAdminCandidate` reports it. */
+  account: { status: 'unauthenticated', source: 'none' } as { status: 'admin' | 'forbidden' | 'unauthenticated'; source: string; user?: { id?: string; email?: string } },
   role: 'commissioner',
   live: {} as Record<string, SourceSnapshot | null>,
   league: { platform: 'sleeper', platformLeagueId: 'pid-real-123456', sport: 'NFL', season: 2026 } as { platform: string; platformLeagueId: string | null; sport: string; season: number },
@@ -130,7 +132,13 @@ vi.mock('@/lib/adminAuth', () => ({
       ? { ok: true, user: state.admin.user }
       : { ok: false, res: new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 }) },
   ),
+  // The route asks this when the admin session names no account (lib/demo-league/adminActor.ts).
+  getAppSessionAdminCandidate: vi.fn(async () => state.account),
 }))
+// Nobody is signed in beside the admin session unless a test says so.
+beforeEach(() => {
+  state.account = { status: 'unauthenticated', source: 'none' }
+})
 vi.mock('@/lib/league/permissions', () => ({
   getLeagueRole: vi.fn(async () => state.role),
   isCommissionerRole: (r: string) => r === 'commissioner' || r === 'co_commissioner',
@@ -693,7 +701,7 @@ describe('a recorded moment on its way to a visitor', () => {
 
     // The admin route may switch recording on and off and count rows. It may not read one.
     const adminRoute = fs.readFileSync(path.join(root, 'app/api/admin/demo-league/route.ts'), 'utf8')
-    for (const reader of ['readRecordedMoment', 'listRecordedMoments', 'latestPlayerDirectory', 'momentToSnapshot']) expect(adminRoute, reader).not.toContain(reader)
+    for (const reader of ['readRecordedMoment', 'readRecordedWeek', 'listRecordedMoments', 'latestPlayerDirectory', 'momentToSnapshot']) expect(adminRoute, reader).not.toContain(reader)
     // And the service hands a recorded snapshot to the wall, and to nothing else.
     const service = fs.readFileSync(path.join(root, 'lib/demo-league/service.ts'), 'utf8')
     expect(service.match(/moment\.snapshot/g)).toEqual(['moment.snapshot'])
@@ -723,7 +731,8 @@ describe('/api/admin/demo-league — recording', () => {
     state.admin = { status: 'admin', user: {} }
     const passwordOnly = await start()
     expect(passwordOnly.status).toBe(403)
-    expect(await errorOf(passwordOnly)).toContain('to record a week')
+    // It says what is missing (an account), where it used to say "not only the admin password".
+    expect(await errorOf(passwordOnly)).toMatch(/not signed in to an AllFantasy account/)
     state.admin = { status: 'admin', user: { id: 'usr-admin', email: 'owner@example.test' } }
     state.role = 'member'
     const refused = await start()

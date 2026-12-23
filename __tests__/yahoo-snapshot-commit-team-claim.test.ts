@@ -17,7 +17,10 @@ const h = vi.hoisted(() => ({
   snapshotOpen: vi.fn(() => true),
 }))
 
-vi.mock('@/lib/yahoo/yahooAvailability', () => ({ isYahooSnapshotImportOpenFor: h.snapshotOpen }))
+vi.mock('@/lib/yahoo/yahooAvailability', () => ({
+  isYahooSnapshotImportOpenFor: h.snapshotOpen,
+  isImportProviderOpenForUser: () => false,
+}))
 vi.mock('@/lib/auth-guard', () => ({ requireVerifiedUser: h.requireVerifiedUser, requireAgeConfirmedUser: h.requireVerifiedUser }))
 vi.mock('@/lib/league-import/commissionerGate', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/league-import/commissionerGate')>()),

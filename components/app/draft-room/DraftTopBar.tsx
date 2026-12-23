@@ -1207,7 +1207,7 @@ export function DraftTopBar({
         {poolIssue && (
           <div role="status" className="col-span-full order-last flex flex-wrap items-center justify-center gap-x-2 text-xs text-amber-200">
             {poolIssue}
-            <button type="button" onClick={onRetryPool} className="px-2 underline">Retry pool</button>
+            <button type="button" onClick={onRetryPool} className="px-2 underline">{language === 'es' ? 'Volver a cargar la lista' : 'Retry pool'}</button>
           </div>
         )}
         <div className="draft-room-actions order-2 flex flex-wrap items-center justify-end gap-1 lg:order-none">

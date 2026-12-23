@@ -205,7 +205,7 @@ export const translationsEsParity: Record<string, string> = {
   "dashboard.onboarding.step1.label": "Elige deportes favoritos",
   "dashboard.onboarding.step2.cta": "Conectar",
   "dashboard.onboarding.step2.desc":
-    "Sleeper, Discord, ESPN, Fantrax, MFL, Fleaflicker: importa o vincula cuentas. Yahoo llega pronto.",
+    "Sleeper, Discord, ESPN, Yahoo, Fantrax, MFL, Fleaflicker: importa o vincula cuentas.",
   "dashboard.onboarding.step2.label": "Conecta una plataforma",
   "dashboard.onboarding.step3.cta": "Explorar",
   "dashboard.onboarding.step3.desc": "Entra en una liga para que el shell abra el modo liga.",
@@ -5247,6 +5247,8 @@ export const translationsEsParity: Record<string, string> = {
   "tradeCenter.block.gradeLabel.even": "Equilibrado",
   "tradeCenter.block.gradeLabel.slightlyOpponent": "Favorece ligeramente al rival",
   "tradeCenter.block.gradeLabel.majorOverpay": "Pagas mucho de más",
+  "tradeCenter.block.gradeLabel.goodForBoth": "Bueno para ambos equipos",
+  "tradeCenter.block.gradeLabel.badForBoth": "Malo para ambos equipos",
   "tradeCenter.block.loadFailed": "No se pudo cargar el bloque de intercambios",
   "tradeCenter.block.actionFailed": "No se pudo completar la acción",
   "tradeCenter.block.toggle": "Bloque de intercambios e intereses",

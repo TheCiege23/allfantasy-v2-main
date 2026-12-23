@@ -44,3 +44,13 @@ export function isSameCachedDraftPool(prev: PoolLike, next: PoolLike): boolean {
     prev.entries.length === next.entries.length
   )
 }
+
+// A missing roster schema and an applied rookie filter are authoritative empty
+// results. Neither can be filled from an earlier, less restrictive pool.
+export function canRetainDraftPool(next: {
+  entries: readonly unknown[]
+  rosterConfigurationIncomplete?: boolean
+  rookieFilterState?: string
+}): boolean {
+  return next.entries.length === 0 && !next.rosterConfigurationIncomplete && next.rookieFilterState !== 'applied'
+}

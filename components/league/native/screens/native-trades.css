@@ -66,7 +66,7 @@
 .nls-trade-row-head > span:first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nls-trade-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 .nls-trade-sides > div { min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface2); }
-.nls-trade-side-label { display: block; margin-bottom: 6px; color: var(--muted); font: 700 11px/1.25 var(--nl-mono, inherit); letter-spacing: .04em; text-transform: uppercase; overflow-wrap: anywhere; }
+.nls-trade-side-label { display: block; margin-bottom: 6px; color: var(--muted); font: 700 12px/1.25 var(--nl-mono, inherit); letter-spacing: .04em; text-transform: uppercase; overflow-wrap: anywhere; }
 .nls-trade-faces { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .nls-trade-faces > li { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; font-weight: 600; }
 .nls-trade-face-text { min-width: 0; }

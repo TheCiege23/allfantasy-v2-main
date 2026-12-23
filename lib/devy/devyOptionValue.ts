@@ -126,6 +126,15 @@ export const OBSERVED_BOARD_TO_PICK_CURVE_RATIO = {
   caveat: 'upper bound — hindsight-selected. Not a sanctioned conversion factor.',
 } as const
 
+/**
+ * Drafts he must wait past the next one: 0 = eligible for the next NFL draft. `season` is the one being played, and
+ * its draft was held before it began. (Until 2026-12-22 this counted from the season itself, so nobody in college
+ * could ever score a zero wait and every prospect lost a quarter of his value for nothing.)
+ */
+export function draftsToWait(draftEligibleYear: number | null | undefined, season: number): number | null {
+  return draftEligibleYear == null || !Number.isFinite(draftEligibleYear) ? null : Math.max(0, draftEligibleYear - (season + 1))
+}
+
 /** Discount for the wait, mirroring `devyOutlook`'s table so the two agree. */
 const HORIZON_DISCOUNT = [1, 0.75, 0.5, 0.3]
 const BEYOND_HORIZON_DISCOUNT = 0.2
@@ -169,7 +178,12 @@ export type DevyOptionValueArgs = {
   /** Continuous recruiting composite (0.70-1.00). Preferred over stars. */
   recruitingComposite?: number | null
   recruitingStars: number | null
+  /** The first NFL draft he can enter. */
   draftEligibleYear: number | null
+  /**
+   * The season being played. The next NFL draft is the spring after it, and the wait is counted from that draft: a
+   * junior and a senior in the 2026 season both enter the 2027 draft, so neither has a year to wait.
+   */
   currentSeason: number
   name?: string | null
 }
@@ -247,10 +261,7 @@ export function devyOptionValue(args: DevyOptionValueArgs): DevyOptionValue {
   const arrival = position ? arrivalValueFor(position) : null
   if (!arrival) missing.push(`arrivalValue(${position ?? 'unknown position'})`)
 
-  const horizonYears =
-    draftEligibleYear == null || !Number.isFinite(draftEligibleYear)
-      ? null
-      : Math.max(0, draftEligibleYear - currentSeason)
+  const horizonYears = draftsToWait(draftEligibleYear, currentSeason)
   if (horizonYears == null) missing.push('draftEligibleYear')
 
   const horizonDiscount =
@@ -285,8 +296,8 @@ export function devyOptionValue(args: DevyOptionValueArgs): DevyOptionValue {
     horizonYears === 0
       ? 'eligible for the next NFL draft'
       : horizonYears === 1
-        ? 'a year from draft eligibility'
-        : `${horizonYears} years from draft eligibility`
+        ? 'one draft away from being eligible'
+        : `${horizonYears} drafts away from being eligible`
 
   return {
     scale: DEVY_MARKET_SCALE,

@@ -3,6 +3,7 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { readImportedPlayerMetadata } from '@/lib/league-import/importedPlayerMetadata'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
+import { declaredSleeperId } from '@/lib/core-app/declaredSleeperId'
 import { collegePlayerIds } from '@/lib/c2c/campusLineup'
 import { ourIdOrSleeperIdWhere, playerNamesAgree, providerIdWhere } from '@/lib/player-identity/externalIdNamespace'
 import { providerIdentityColumn, resolveProviderRosterPlayers } from '@/lib/player-identity/resolveProviderRosterPlayers'
@@ -115,7 +116,15 @@ export async function resolveTradePlayers(
         }
       }
     }
+    // A Yahoo roster stores a player the import identified as `sleeper:<id>`: that says who he is by itself.
+    const declaredIds = sport === 'NFL' ? ids.filter((id) => declaredSleeperId(id)) : []
+    const declared = declaredIds.length ? await resolveTradePlayers(declaredIds, { space: 'sleeper', sport }) : null
     for (const id of ids) {
+      const known = declared?.get(id)
+      if (known?.ok) {
+        out.set(id, known)
+        continue
+      }
       const p = found.get(id)
       out.set(id, p?.name ? { ok: true, name: p.name, position: p.position ?? null, ...(p.sleeperId ? { sleeperId: p.sleeperId } : {}) }
         : ambiguous.has(id) ? { ok: false, why: 'ambiguous' } : decidePlayerIdentity(names.get(id) ?? []))

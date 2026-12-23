@@ -10,19 +10,27 @@
  * which read the snapshot back through the pipeline — see lib/league-import/yahoo/snapshot/.
  *
  * ⚠ NO YAHOO CALL HAPPENS ANYWHERE ON THIS PATH. The commissioner opens their own pages; we only read
- * what they hand us. That is the whole reason this works while Yahoo's API access is unapproved.
+ * what they hand us. It began as the way in while Yahoo's API access was unapproved, and stays as the
+ * way in for a commissioner who cannot or would rather not connect a Yahoo account.
  */
+import { createHash } from 'node:crypto'
 import { NextResponse, type NextRequest } from 'next/server'
 import { withApiUsage } from '@/lib/telemetry/usage'
 import { requireAgeConfirmedUser } from '@/lib/auth-guard'
 import { consumeRateLimit } from '@/lib/rate-limit'
-import { isYahooSnapshotImportOpenFor } from '@/lib/yahoo/yahooAvailability'
+import { consumeDailyLimit } from '@/lib/rate-limit-daily'
+import {
+  isImportProviderOpenForUser,
+  isYahooSnapshotImportOpenFor,
+  yahooSnapshotSiteDailyPages,
+} from '@/lib/yahoo/yahooAvailability'
 import {
   extractYahooSnapshotPage,
   YAHOO_SNAPSHOT_IMAGE_TYPES,
   YAHOO_SNAPSHOT_MAX_IMAGE_BYTES,
   YAHOO_SNAPSHOT_MAX_TEXT_CHARS,
 } from '@/lib/league-import/yahoo/snapshot/extractYahooSnapshotPage'
+import { alertOwnerYahooSnapshotSiteLimitReached } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotSiteLimitAlert'
 import {
   mergeYahooSnapshotPage,
   parseYahooLeagueId,
@@ -35,7 +43,27 @@ import {
   saveYahooSnapshot,
 } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotStore'
 
+/**
+ * Pages one account may have read per UTC day. Each page is an AI call, and this is open to every
+ * signed-in user, so the hourly limit alone (40, in memory, reset by every deploy) is not a ceiling.
+ * A full 14-team league is 17 pages (settings, standings, draft, one roster per team); this leaves
+ * room for several leagues and re-pastes. Counted in Postgres, so it survives a restart.
+ *
+ * It bounds one account, not the bill: see the site-wide ceiling in the POST handler for that.
+ */
+const DAILY_PAGES = 120
+
 const BAD_LEAGUE = 'Paste your Yahoo league link (it looks like football.fantasysports.yahoo.com/f1/123456) or the league ID.'
+
+/** How long until the day's count starts again, rounded UP so nobody is sent back too early. */
+function reopensIn(seconds: number): string {
+  if (seconds < 3600) {
+    const minutes = Math.max(1, Math.ceil(seconds / 60))
+    return minutes === 1 ? 'about a minute' : `about ${minutes} minutes`
+  }
+  const hours = Math.ceil(seconds / 3600)
+  return hours === 1 ? 'about an hour' : `about ${hours} hours`
+}
 
 function closed(): NextResponse {
   return NextResponse.json({ enabled: false, error: 'Pasting a Yahoo league is not available on your account yet.' }, { status: 403 })
@@ -103,6 +131,23 @@ export const POST = withApiUsage({ endpoint: '/api/leagues/import/yahoo-snapshot
       }
     }
 
+    /*
+     * The site-wide daily page limit, read once for this request. 0 pauses pasting for everyone, and a
+     * paused request is refused here, before any counter, so it uses nobody's allowance.
+     */
+    const siteLimit = yahooSnapshotSiteDailyPages()
+    // Connecting reads no pages, so it is the way in when pasting is shut; only offered to someone who can use it.
+    const connectInstead = isImportProviderOpenForUser('yahoo', auth.userId)
+    if (siteLimit === 0) {
+      return NextResponse.json(
+        {
+          error: `Copy-paste import is paused right now.${connectInstead ? ' You can still import by connecting your Yahoo account.' : ''}`,
+          code: 'site_paused',
+        },
+        { status: 503 },
+      )
+    }
+
     // Checked after validation so a malformed request does not spend the user's allowance.
     const limit = consumeRateLimit({
       scope: 'yahoo_snapshot',
@@ -118,7 +163,63 @@ export const POST = withApiUsage({ endpoint: '/api/leagues/import/yahoo-snapshot
       )
     }
 
-    const result = await extractYahooSnapshotPage(text ? { text } : { image: image! })
+    /*
+     * Fails OPEN on a database error, like the trade-screenshot reader: a limiter outage must not
+     * take the import down with it, and the hourly limit above still holds.
+     */
+    const daily = await consumeDailyLimit({
+      provider: 'yahoo_snapshot',
+      endpoint: `extract:${createHash('sha256').update(auth.userId).digest('hex').slice(0, 20)}`,
+      callsLimit: DAILY_PAGES,
+    }).catch(() => ({ success: true, retryAfterSec: 0 }))
+    if (!daily.success) {
+      return NextResponse.json(
+        { error: `You've pasted ${DAILY_PAGES} pages today, which is the daily limit. Import what you have, or add the rest tomorrow.` },
+        { status: 429, headers: { 'Retry-After': String(daily.retryAfterSec) } },
+      )
+    }
+
+    /*
+     * The SITE-WIDE ceiling (lib/yahoo/yahooAvailability.ts): one count for every account, taken before
+     * the page is read so the ceiling cannot be overshot. A page the reader then fails on still counts.
+     *
+     * AFTER the per-account limit, on purpose. An account past its own limit is refused above and
+     * never reaches this counter, so one account cannot spend everyone's day on requests that were
+     * going to be refused anyway. The price is that a page refused HERE has already used one of the
+     * account's own 120, which costs nothing: both counts start again at the same UTC midnight.
+     *
+     * Its own counter key (`yahoo_snapshot_site`), so the admin rate view, which sums a provider's
+     * rows, never adds the per-account rows to it.
+     *
+     * Fails CLOSED, unlike the per-account limit. This is the number that bounds the AI bill: if it
+     * cannot be counted, the page is not read. The snapshot is stored in the same database, so a read
+     * we could not count is one we could not have saved either.
+     */
+    const site = await consumeDailyLimit({ provider: 'yahoo_snapshot_site', endpoint: 'extract', callsLimit: siteLimit }).catch(
+      () => null,
+    )
+    if (!site) {
+      console.warn('[YahooSnapshot] site-wide page counter unavailable, page not read')
+      return NextResponse.json({ error: 'Reading pages is unavailable right now. Try again in a few minutes.' }, { status: 503 })
+    }
+    if (!site.success) {
+      const reopens = reopensIn(site.retryAfterSec)
+      console.warn('[YahooSnapshot] site-wide daily page limit reached limit=%d', siteLimit)
+      // One email to the owner per day; it never throws and does not wait for the mail provider.
+      await alertOwnerYahooSnapshotSiteLimitReached({ limit: siteLimit, reopensIn: reopens })
+      return NextResponse.json(
+        {
+          error:
+            `Copy-paste import has reached its daily limit and reopens in ${reopens}. ` +
+            `Pages you've already pasted are saved.${connectInstead ? ' You can still import now by connecting your Yahoo account.' : ''}`,
+          code: 'site_daily_limit',
+        },
+        { status: 429, headers: { 'Retry-After': String(site.retryAfterSec) } },
+      )
+    }
+
+    // The account goes with the page so the spend meter can say who each read was for.
+    const result = await extractYahooSnapshotPage(text ? { text } : { image: image! }, { userId: auth.userId })
     if (result.status === 'disabled' || result.status === 'unavailable') {
       return NextResponse.json({ error: 'Reading pages is unavailable right now. Try again in a few minutes.' }, { status: 503 })
     }

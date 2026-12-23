@@ -11,7 +11,8 @@
  * and the reply is parsed as JSON only — nothing in it is ever executed, fetched or followed.
  *
  * Screenshots go through `readImageWithVision`, the one shared vision call (Claude first, then
- * OpenAI), so they inherit its spend switch and provider order.
+ * OpenAI), so they inherit its spend switch, its provider order and its spend record: a screenshot
+ * page is recorded under the same feature name as a text page.
  *
  * 🛑 AND IF THAT FAILS, EVERY OTHER CONFIGURED PROVIDER. Measured in production 2026-11-15: the first
  * real page sent was refused with Anthropic 401 `invalid x-api-key` — the same key that had been
@@ -25,9 +26,21 @@ import { isAiSpendEnabled } from '@/lib/ai/aiSpendGuard'
 import { resolveChimmyClaudeModel } from '@/lib/ai/chimmyClaudeConfig'
 import { readImageWithVision } from '@/lib/chimmy/screenshotVision'
 import { routeTextCall, type RouterImage } from '@/lib/ai/providerRouter'
+import { anthropicTokenUsage, recordLlmCall } from '@/lib/telemetry/llm-usage'
 import { yahooSnapshotExtractionSchema, type YahooSnapshotExtraction } from './yahooSnapshotTypes'
 
 export const YAHOO_SNAPSHOT_MAX_TEXT_CHARS = 200_000
+
+/** What the spend meter calls this feature. The direct Claude read and the fallback router share it. */
+const METER_FEATURE = 'yahoo_snapshot_import'
+/**
+ * A 14-team, 16-round draft is ~9k tokens of JSON. 20k leaves room and stays under the SDK's
+ * non-streaming ceiling (~21k), above which it refuses the request outright.
+ */
+const CLAUDE_MAX_TOKENS = 20_000
+
+/** Who pasted the page, so the spend meter can attribute the read to an account. */
+export type YahooSnapshotReadMeta = { userId?: string | null }
 export const YAHOO_SNAPSHOT_MAX_IMAGE_BYTES = 5 * 1024 * 1024
 export const YAHOO_SNAPSHOT_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const
 
@@ -100,7 +113,7 @@ const FALLBACK_TIMEOUT_MS = 60_000
  * A truncated answer cannot slip through as a short table: it is not valid JSON, so the schema check
  * rejects it.
  */
-async function readWithRouter(args: { text?: string; image?: RouterImage }): Promise<string | null> {
+async function readWithRouter(args: { text?: string; image?: RouterImage; userId?: string | null }): Promise<string | null> {
   const result = await routeTextCall({
     messages: [
       { role: 'system', content: YAHOO_SNAPSHOT_SYSTEM_PROMPT },
@@ -114,24 +127,31 @@ async function readWithRouter(args: { text?: string; image?: RouterImage }): Pro
     temperature: 0,
     skipCache: true,
     timeoutMs: FALLBACK_TIMEOUT_MS,
-    feature: 'yahoo_snapshot_import',
+    feature: METER_FEATURE,
+    userId: args.userId ?? null,
   })
   if (!result.ok || !result.text.trim()) return null
   console.info('[YahooSnapshot] read by fallback provider=%s', result.provider)
   return result.text
 }
 
-async function readTextWithClaude(text: string): Promise<string | null> {
+async function readTextWithClaude(text: string, userId: string | null): Promise<string | null> {
   // Trimmed like every other Claude caller in the app: a stray newline in the env value is a 401.
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
   if (!apiKey) return null
+  const model = resolveChimmyClaudeModel()
+  /*
+   * Metered HERE because this is a direct call: the router meters its own, and until 2026-12-23 this
+   * one recorded nothing, so the feature's main spend was invisible (20 page reads in production,
+   * not one row in the usage table). `recordLlmCall` returns at once and never throws.
+   */
+  const meter = { feature: METER_FEATURE, provider: 'anthropic', userId, maxTokens: CLAUDE_MAX_TOKENS }
+  const startedAt = Date.now()
   try {
     const client = new Anthropic({ apiKey, maxRetries: 1, timeout: 90_000 })
     const response = await client.messages.create({
-      model: resolveChimmyClaudeModel(),
-      // A 14-team, 16-round draft is ~9k tokens of JSON. 20k leaves room and stays under the SDK's
-      // non-streaming ceiling (~21k), above which it refuses the request outright.
-      max_tokens: 20_000,
+      model,
+      max_tokens: CLAUDE_MAX_TOKENS,
       system: YAHOO_SNAPSHOT_SYSTEM_PROMPT,
       messages: [
         {
@@ -139,6 +159,14 @@ async function readTextWithClaude(text: string): Promise<string | null> {
           content: userMessage(text),
         },
       ],
+    })
+    // Recorded before the truncation check: a page cut off at the token ceiling was still paid for.
+    recordLlmCall({
+      ...meter,
+      model: response.model || model,
+      usage: anthropicTokenUsage(response.usage),
+      ok: true,
+      durationMs: Date.now() - startedAt,
     })
     // A truncated reply would parse as a SHORTER table, which is worse than no table.
     if (response.stop_reason === 'max_tokens') return null
@@ -148,6 +176,7 @@ async function readTextWithClaude(text: string): Promise<string | null> {
       .join('\n')
       .trim()
   } catch (error) {
+    recordLlmCall({ ...meter, model, ok: false, durationMs: Date.now() - startedAt })
     const status = error && typeof error === 'object' && 'status' in error ? (error as { status: unknown }).status : null
     console.warn('[YahooSnapshot] text extraction failed provider=anthropic status=%s', status ?? 'none')
     return null
@@ -163,12 +192,14 @@ async function toRouterImage(file: File): Promise<RouterImage> {
 
 export async function extractYahooSnapshotPage(
   input: { text: string } | { image: File },
+  meta: YahooSnapshotReadMeta = {},
 ): Promise<YahooSnapshotExtractResult> {
   if (!isAiSpendEnabled()) return { status: 'disabled' }
+  const userId = meta.userId ?? null
 
   if ('text' in input) {
     const text = input.text.slice(0, YAHOO_SNAPSHOT_MAX_TEXT_CHARS)
-    const reply = (await readTextWithClaude(text)) ?? (await readWithRouter({ text }))
+    const reply = (await readTextWithClaude(text, userId)) ?? (await readWithRouter({ text, userId }))
     return reply ? parseYahooSnapshotReply(reply) : { status: 'unavailable' }
   }
 
@@ -177,10 +208,11 @@ export async function extractYahooSnapshotPage(
     system: YAHOO_SNAPSHOT_SYSTEM_PROMPT,
     question: 'Transcribe this screenshot of a Yahoo league page as instructed.',
     maxTokens: 8_000,
+    meter: { feature: METER_FEATURE, userId },
   })
   if (read.status === 'ok') return parseYahooSnapshotReply(read.text)
   if (read.status === 'disabled') return { status: 'disabled' }
   // Both vision providers failed: try the rest of the chain with the image attached.
-  const reply = await readWithRouter({ image: await toRouterImage(input.image) })
+  const reply = await readWithRouter({ image: await toRouterImage(input.image), userId })
   return reply ? parseYahooSnapshotReply(reply) : { status: 'unavailable' }
 }

@@ -21,7 +21,10 @@ export async function initializeSpecialty(leagueId: string, redraftSeasonId: str
   const zombie = await ensureZombieSeasonActivated({ leagueId, redraftSeasonId })
   if (!zombie.ok && zombie.reason !== 'NOT_ZOMBIE') throw new Error(zombie.reason)
   const { bootstrapSGAfterDraft } = await import('@/lib/survivor-guillotine/operations')
-  if ((await bootstrapSGAfterDraft(leagueId)).status === 'draft_incomplete') throw new Error('SG')
+  const combined = await bootstrapSGAfterDraft(leagueId)
+  if (combined.status === 'missing_setup' || combined.status === 'draft_incomplete') {
+    throw new Error('Survivor Guillotine setup pending: ' + combined.status)
+  }
   const { runSurvivorPostDraftBootstrap } = await import('@/lib/survivor/SurvivorDraftBootstrapService')
   const survivor = await runSurvivorPostDraftBootstrap(leagueId, { canonicalOnly: true })
   if (survivor.setupComplete === false) throw new Error('Survivor')

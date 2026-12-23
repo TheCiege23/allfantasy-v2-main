@@ -1,7 +1,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
-import { keeperCostsBySleeperId, measureKeeperCostRule } from '@/lib/keeper/importedKeeperCost'
+import { keeperCostsFromDrafts, keeperPickFromFact } from '@/lib/keeper/importedKeeperCost'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import type { KeeperCost, PointsKeeperCosts } from './sportPointsKeeper'
 
@@ -10,17 +10,16 @@ import type { KeeperCost, PointsKeeperCosts } from './sportPointsKeeper'
  * NFL keeper grade reads (`footballTradeFormatGrade.ts` `loadKeeperCosts`):
  *
  *  - SLEEPER: the league's own drafts (`dw_draft_facts`), under the cost rule MEASURED from its flagged keepers
- *    (`measureKeeperCostRule`: same round, or nothing). An unmeasured rule withholds the grade with that rule's reason.
+ *    (`keeperCostsFromDrafts`: same round, or last season's auction price plus a raise).
  *  - NATIVE: `KeeperEligibility` for the league's season — eligibility, projected cost round, or "Free".
- *  - Anything else: no costs on file, withheld. DB-first; no provider call.
+ *  - Anything else: no costs on file. DB-first; no provider call.
+ *
+ * `ok: false` does not stop the grade: it is graded on this season, and the reason says keeper value is not in it.
  */
 type Db = {
   draftFact: { findMany(args: unknown): Promise<Array<{ playerId: string; season: number | null; round: number; metadata: unknown }>> }
   keeperEligibility: { findMany(args: unknown): Promise<Array<{ playerId: string; isEligible: boolean; projectedCostRound: number | null; projectedCost: string | null }>> }
 }
-
-const isKeeperFlag = (metadata: unknown) =>
-  !!metadata && typeof metadata === 'object' && !Array.isArray(metadata) && (metadata as Record<string, unknown>).isKeeper === true
 
 export async function loadPointsKeeperCosts(
   league: { id: string; platform?: string | null; season?: number | null },
@@ -32,15 +31,14 @@ export async function loadPointsKeeperCosts(
       where: { leagueId: league.id, season: { lte: league.season ?? undefined, not: null } },
       select: { playerId: true, season: true, round: true, metadata: true },
     })
-    const picks = rows.flatMap((r) => (r.season == null ? [] : [{ playerId: r.playerId, season: r.season, round: r.round, isKeeper: isKeeperFlag(r.metadata) }]))
-    const rule = measureKeeperCostRule(picks)
-    if (rule.rule !== 'same_round') return { ok: false, reason: `${rule.reason}. Keeper deals in this league are not graded until it is.` }
-    if (league.season != null && rule.season !== league.season) {
-      return { ok: false, reason: `This league’s ${league.season} draft is not on file, so next season’s keeper costs are unknown and keeper deals are not graded.` }
-    }
+    const picks = rows.flatMap((r) => keeperPickFromFact(r) ?? [])
+    const latest = picks.reduce((max, p) => Math.max(max, p.season), 0)
+    const measured = keeperCostsFromDrafts(picks, league.season ?? latest)
+    if (!measured.ok) return { ok: false, reason: `${measured.reason}.` }
     const byId = new Map<string, KeeperCost>()
-    for (const [id, row] of keeperCostsBySleeperId(picks, rule)) byId.set(id, { eligible: true, round: row.costRound, free: false })
-    return { ok: true, byId, source: 'sleeper_measured' }
+    if (measured.by === 'round') for (const [id, c] of measured.byId) byId.set(id, { eligible: true, round: c.round, free: false })
+    else for (const [id, c] of measured.byId) byId.set(id, { eligible: true, round: null, free: false, price: c.price })
+    return { ok: true, byId, source: 'sleeper_measured', ...(measured.by === 'price' ? { auction: { season: measured.season, raise: measured.raise, openBuys: measured.openBuys } } : {}) }
   }
   if (isNativePlatform(league.platform)) {
     if (!league.season) return { ok: false, reason: 'The league season is needed to read its keeper costs.' }
@@ -48,7 +46,7 @@ export async function loadPointsKeeperCosts(
       where: { leagueId: league.id, season: { season: league.season } },
       select: { playerId: true, isEligible: true, projectedCostRound: true, projectedCost: true },
     })
-    if (rows.length === 0) return { ok: false, reason: 'No keeper eligibility has been computed for this season yet, so keeper deals are not graded.' }
+    if (rows.length === 0) return { ok: false, reason: 'No keeper costs have been worked out for this season yet.' }
     const byId = new Map<string, KeeperCost>()
     const duplicates = new Set<string>()
     for (const row of rows) {
@@ -59,5 +57,5 @@ export async function loadPointsKeeperCosts(
     for (const id of duplicates) byId.delete(id)
     return { ok: true, byId, source: 'native' }
   }
-  return { ok: false, reason: `Keeper costs for ${platform || 'this platform'}’s leagues are not on file, so keeper deals are not graded.` }
+  return { ok: false, reason: `Keeper costs for ${platform || 'this platform'}’s leagues are not on file.` }
 }

@@ -25,7 +25,7 @@ import {
   type DynastyGradedSport,
   type SportDynastyContext,
 } from '@/lib/decision-os/trade/sportDynastyValue'
-import { multiSeasonFormatReason, type BoardPlayer, type SportPointsContext } from '@/lib/decision-os/trade/sportPointsValue'
+import { type BoardPlayer, type SportPointsContext } from '@/lib/decision-os/trade/sportPointsValue'
 import { createSportPointsGrader } from '@/lib/decision-os/trade/sportPointsGrader'
 import { nextRookieDraftYear, pickBoardAges, type SportPointsBaseResult } from '@/lib/decision-os/trade/sportPointsContext'
 import { rankFantraxProspectAdp } from '@/lib/adp/fantraxProspectAdp'
@@ -361,13 +361,12 @@ describe('devy and C2C leagues are graded like dynasty, with the prospect on the
     for (const sport of ['NBA', 'NHL', 'MLB', 'SOCCER', 'NCAAB'] as const) {
       expect(gradesFiveSeasons('devy', sport), `devy × ${sport}`).toBe(true)
       expect(gradesFiveSeasons('c2c', sport), `c2c × ${sport}`).toBe(true)
-      expect(multiSeasonFormatReason('devy', sport)).toBeNull()
-      expect(multiSeasonFormatReason('c2c', sport)).toBeNull()
+      // Owner, 2026-12-22 (step 3): salary cap rosters carry over too, so the players count five seasons.
+      expect(gradesFiveSeasons('salary_cap', sport), `salary_cap × ${sport}`).toBe(true)
     }
-    // Controls: a one-season league is not five seasons, and salary cap keeps its refusal.
+    // Controls: a one-season league is not five seasons.
     expect(gradesFiveSeasons('redraft', 'NHL')).toBe(false)
     expect(gradesFiveSeasons('keeper', 'MLB')).toBe(false)
-    expect(multiSeasonFormatReason('salary_cap', 'NHL')).toMatch(/count this season only/)
   })
 
   it.each(['NHL', 'MLB'] as const)('%s: a prospect held under another platform’s id is priced by name from the prospect ranks, on the pick curve', (sport) => {

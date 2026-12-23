@@ -80,6 +80,30 @@ describe('getCommissionerOverview', () => {
     signals.readReviewSignals.mockResolvedValue({ byLeague: new Map(), partial: false })
   })
 
+  it('starts authorized review reads early and includes late issues only for admitted leagues', async () => {
+    run.listBroadcastLeagues.mockResolvedValue([{ id: 'A', platform: 'sleeper', native: false }])
+    m.league.findMany.mockResolvedValue([row('A')])
+    type Issue = import('@/lib/core-app/outstandingIssues').CoreIssue
+    let finish!: (issues: Issue[]) => void
+    const issues = new Promise<Issue[]>(resolve => { finish = resolve })
+    let done = false
+    const result = getCommissionerOverview({ userId: USER, candidateLeagueIds: ['A', 'B'], issues, now: NOW })
+      .then(data => { done = true; return data })
+    try {
+      await vi.waitFor(() => expect(signals.readReviewSignals).toHaveBeenCalledTimes(1))
+      expect(signals.readReviewSignals.mock.calls[0][0]).toEqual([expect.objectContaining({ id: 'A' })])
+      expect(done).toBe(false)
+    } finally {
+      finish(['A', 'B'].map((id): Issue => ({
+        id: id + ':review', leagueId: id, leagueName: id, platform: 'sleeper',
+        severity: 'bad', title: 'Review ' + id, glyph: '!', meta: '', deadline: null, action: null,
+      })))
+    }
+    const data = await result
+    expect(data.queue.map(q => q.title)).toContain('Review A')
+    expect(data.queue.map(q => q.title)).not.toContain('Review B')
+  })
+
   it('keeps only the candidates the one-league gate admits, and asks it about nothing else', async () => {
     run.listBroadcastLeagues.mockResolvedValue([{ id: 'A', platform: 'sleeper', native: false }])
     m.league.findMany.mockResolvedValue([row('A')])

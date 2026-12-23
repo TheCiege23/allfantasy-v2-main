@@ -240,7 +240,7 @@ export async function loadTradeAdvice(input: {
   if (isC2C && !nativeWeeklyLeague(league)) lineupGap = 'Campus and Canton lineup changes require linked division rosters.'
 
   if (!lineupGap && isPointsGradedSport(sport)) {
-    const base = await loadSportPointsBase({ sport, league, productionOnly: capApplies || isC2C, includeScheduleEvidence: ['MLB', 'NHL', 'NBA', 'SOCCER', 'NCAAB'].includes(sport) }).catch(() => null)
+    const base = await loadSportPointsBase({ sport, league, includeScheduleEvidence: ['MLB', 'NHL', 'NBA', 'SOCCER', 'NCAAB'].includes(sport) }).catch(() => null)
     if (base?.ok && base.ctx.scoringBasis === 'league') {
       lineupProjectionSeason = base.ctx.window?.season ?? null
       for (const id of allIds) {

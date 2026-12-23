@@ -3587,6 +3587,33 @@ html[data-mode='light'] .af-atmo-guillotine-embers:where(:not(.af-draft-dark, .a
 }
 
 /*
+ * ── The floating support button and the floating theme pill share a row ──────
+ * The support button (SupportCrestWidget, `data-af-support-opener`) is always 48px wide. The
+ * theme pill (GlobalModeToggle) is as wide as its label, which changes with the theme and the
+ * language. So the button publishes where it is, and the pill starts 8px to its left.
+ *
+ * `--af-support-fab-right` is the button's own right offset: left of the signed-in shell's
+ * floating Chimmy button (56px at right 1rem, then 4px), and further left from 1024px up, where
+ * that button moves to right 1.5rem / bottom 1.5rem. These are the values the button already had
+ * as Tailwind classes (right-[4.75rem], lg:right-28); they moved here so both controls read one.
+ *
+ * `--af-mode-pill-right` is set by PRESENCE, with `:has()`, so it is right in the server's HTML
+ * and the pill does not jump after hydration. Not set where the chat dock is mounted: the support
+ * button is hidden there (`[html[data-af-comms-dock]_&]:hidden`), and the pill keeps the corner.
+ */
+:root {
+  --af-support-fab-right: 4.75rem;
+}
+@media (min-width: 1024px) {
+  :root {
+    --af-support-fab-right: 7rem;
+  }
+}
+html:not([data-af-comms-dock]):has([data-af-support-opener]) {
+  --af-mode-pill-right: calc(var(--af-support-fab-right) + 48px + 8px);
+}
+
+/*
  * ── Inside the native iOS app ─────────────────────────────────────────────────
  * `html[data-ios-app]` is set before first paint by the root layout's
  * af-ios-app-flag script (lib/platform/iosApp). Two App Store rules:

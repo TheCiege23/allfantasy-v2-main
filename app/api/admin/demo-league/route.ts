@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/adminAuth'
+import { resolveDemoAdminActor } from '@/lib/demo-league/adminActor'
 import { prisma } from '@/lib/prisma'
 import { getLeagueRole, isCommissionerRole } from '@/lib/league/permissions'
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { clearDemoSourceConfig, getDemoSourceConfig, setDemoSourceConfig } from '@/lib/demo-league/config'
-import { resetDemoCache } from '@/lib/demo-league/service'
+import { describeDemoReplay, dropDemoReplay, prepareDemoReplay, resetDemoCache } from '@/lib/demo-league/service'
 import { clearFrozenDemo, freezeDemoAtWeek, getFrozenDemo, listFreezableWeeks } from '@/lib/demo-league/frozenStore'
 import { recordingOverview, startRecording, stopRecording } from '@/lib/demo-league/weekTimelineStore'
 
@@ -16,7 +17,9 @@ export const dynamic = 'force-dynamic'
  * Three gates, all required to WRITE:
  *   1. `requireAdmin()` — the platform admin check (mutations never take the bearer variant).
  *   2. A real signed-in admin USER (an id), not only the shared admin password cookie —
- *      the next gate needs to know whose league it is.
+ *      the next gate needs to know whose league it is. When the admin session names no
+ *      account, the admin account signed in to the same browser supplies it
+ *      (lib/demo-league/adminActor.ts).
  *   3. That user commissions the league. You can only publish a league you run.
  * Optionally narrowed further by DEMO_LEAGUE_ADMIN_EMAILS (comma-separated): when set,
  * only those admin emails may write, even among admins.
@@ -73,11 +76,19 @@ async function describe() {
     source: cfg,
     league,
     frozen,
+    // The replay visitors can watch on the frozen week, when that week was recorded: its length only.
+    replay: frozen ? await replayFor(frozen.week) : null,
     finishedWeeks: await listFreezableWeeks(cfg.leagueId),
     // The recording switch and what has been recorded: weeks, counts and times. Never a recorded row.
     // A failed read shows the panel as "cannot record" rather than taking the whole screen down.
     recording: await recordingOverview(cfg.leagueId).catch(() => null),
   }
+}
+
+/** The stored replay, only when it is for the week the demo is frozen on. Never its content. */
+async function replayFor(week: number): Promise<{ week: number; steps: number } | null> {
+  const replay = await describeDemoReplay().catch(() => null)
+  return replay && replay.week === week ? { week: replay.week, steps: replay.steps } : null
 }
 
 export async function GET() {
@@ -89,9 +100,10 @@ export async function GET() {
 export async function PUT(req: Request) {
   const a = await requireAdmin()
   if (!a.ok) return a.res
-  const userId = a.user?.id
-  if (!userId) return NextResponse.json({ error: 'Sign in with your admin account (not only the admin password) to set the demo league.' }, { status: 403 })
-  if (!allowedEmail(a.user?.email)) return NextResponse.json({ error: 'This admin account may not change the demo league.' }, { status: 403 })
+  const actor = await resolveDemoAdminActor(a.user)
+  if (!actor.ok) return NextResponse.json({ error: actor.say }, { status: 403 })
+  const userId = actor.id
+  if (!allowedEmail(actor.email)) return NextResponse.json({ error: 'This admin account may not change the demo league.' }, { status: 403 })
 
   let leagueId = ''
   try {
@@ -115,7 +127,9 @@ export async function PUT(req: Request) {
 
   // A frozen week belongs to the league it was taken from; a new source starts live. So does a
   // recording: it stops, and what it already recorded stays under the league it was recorded from.
+  // The replay goes with the frozen week it was prepared for.
   await clearFrozenDemo()
+  await dropDemoReplay()
   await stopRecording()
   await setDemoSourceConfig(resolved.id, userId)
   resetDemoCache()
@@ -146,11 +160,11 @@ export async function POST(req: Request) {
     readable = false
   }
   const recording = 'record' in body
-  const doing = recording ? 'record a week' : 'freeze the demo'
 
-  const userId = a.user?.id
-  if (!userId) return NextResponse.json({ error: `Sign in with your admin account (not only the admin password) to ${doing}.` }, { status: 403 })
-  if (!allowedEmail(a.user?.email)) return NextResponse.json({ error: 'This admin account may not change the demo league.' }, { status: 403 })
+  const actor = await resolveDemoAdminActor(a.user)
+  if (!actor.ok) return NextResponse.json({ error: actor.say }, { status: 403 })
+  const userId = actor.id
+  if (!allowedEmail(actor.email)) return NextResponse.json({ error: 'This admin account may not change the demo league.' }, { status: 403 })
   if (!readable) {
     return NextResponse.json({ error: 'Send JSON: { "week": 12 } to freeze, or { "week": null } to go back to live.' }, { status: 400 })
   }
@@ -168,6 +182,7 @@ export async function POST(req: Request) {
 
   if (week === null) {
     await clearFrozenDemo()
+    await dropDemoReplay()
     resetDemoCache()
     console.info('[admin/demo-league] demo unfrozen', { by: userId })
     return NextResponse.json(await describe())
@@ -185,8 +200,12 @@ export async function POST(req: Request) {
       : `Week ${week} is not finished yet, so it cannot be frozen.${weeks}`
     return NextResponse.json({ error }, { status: result.reason === 'source_missing' ? 404 : 409 })
   }
+  // Freezing on a week that was recorded is what turns its replay on. A week that was not recorded,
+  // or cannot be replayed, simply has none: the freeze stands either way, so this never fails it.
+  const season = result.frozen.season
+  const replay = season == null ? null : await prepareDemoReplay(season, week).catch(() => null)
   resetDemoCache()
-  console.info('[admin/demo-league] demo frozen', { by: userId, week })
+  console.info('[admin/demo-league] demo frozen', { by: userId, week, replay: replay?.ok ? replay.steps : replay?.reason ?? 'none' })
   return NextResponse.json(await describe())
 }
 
@@ -219,8 +238,11 @@ async function recordWeeks(leagueId: string, userId: string, record: unknown) {
 export async function DELETE() {
   const a = await requireAdmin()
   if (!a.ok) return a.res
-  if (!a.user?.id || !allowedEmail(a.user?.email)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const actor = await resolveDemoAdminActor(a.user)
+  if (!actor.ok) return NextResponse.json({ error: actor.say }, { status: 403 })
+  if (!allowedEmail(actor.email)) return NextResponse.json({ error: 'This admin account may not change the demo league.' }, { status: 403 })
   await clearFrozenDemo()
+  await dropDemoReplay()
   await stopRecording()
   await clearDemoSourceConfig()
   resetDemoCache()

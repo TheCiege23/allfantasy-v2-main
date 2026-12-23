@@ -4,7 +4,7 @@
  * season moved by the player's age on his sport's aging curve. Draft picks are priced too.
  *
  * Owner's decision, 2026-10-27: dynasty leagues in these sports get a grade managers see, and picks get
- * a value. Before this every dynasty deal in them was withheld (`multiSeasonFormatReason`), so the
+ * a value. Before this every dynasty deal in them was withheld, so the
  * lopsided, repeat-partner and deadline-rush collusion checks could never run there — they read the
  * one grade (`./tradeReviewContext.ts`).
  *
@@ -83,15 +83,21 @@ export function isDynastyGradedSport(sport: string | null | undefined): sport is
   return s === 'NBA' || s === 'NHL' || s === 'MLB' || s === 'SOCCER' || s === 'NCAAF' || s === 'NCAAB'
 }
 
-/** League types this grade covers. Keeper, salary-cap, devy and C2C keep their own refusal — except NBA devy (`gradesFiveSeasons`). */
+/** A league whose type says dynasty. Devy, C2C and salary cap are graded over five seasons too (`gradesFiveSeasons`). */
 export function isDynastyLeagueType(leagueType: string | null | undefined): boolean {
   return String(leagueType ?? '').trim().toLowerCase().includes('dynasty')
+}
+
+export function isSalaryCapLeagueType(leagueType: string | null | undefined): boolean {
+  return String(leagueType ?? '').trim().toLowerCase() === 'salary_cap'
 }
 
 /** `isDynastyLeagueType` for the points loader in one sport: an NBA devy league is graded as dynasty too (`isNbaDevyLeague`). */
 export function gradesFiveSeasons(leagueType: string | null | undefined, sport: string | null | undefined): boolean {
   // Devy and C2C in every sport this grade covers since 2026-12-02 (`isProspectLeagueType`).
-  return isDynastyLeagueType(leagueType) || isNbaDevyLeague(leagueType, sport) || (isDynastyGradedSport(sport) && isProspectLeagueType(leagueType))
+  // Salary cap since 2026-12-22: its players are held for years, and its contracts are counted on top (`./leagueCosts.ts`).
+  return isDynastyLeagueType(leagueType) || isNbaDevyLeague(leagueType, sport)
+    || (isDynastyGradedSport(sport) && (isProspectLeagueType(leagueType) || isSalaryCapLeagueType(leagueType)))
 }
 
 /** This season and the next four. */
@@ -171,24 +177,32 @@ export type NbaRecruitingProspect = {
 const round1 = (n: number) => Math.round(n * 10) / 10
 
 /** A player's dynasty value: seasons over replacement, this one first, each later one aged and discounted. */
-export function playerDynastyValue(args: {
+export function playerDynastyValue(args: PlayerDynastyArgs): number {
+  return playerDynastySplit(args).value
+}
+
+type PlayerDynastyArgs = {
   sport: DynastyGradedSport
   player: Pick<BoardPlayer, 'position' | 'perGame' | 'tradeMarket'>
   age?: number
   collegeSeasons?: number
   replacementPerGame: number
   gamesRemaining: number
-}): number {
+}
+
+/** The same value, with the share of it this season's remaining games carry (null when he is worth nothing). */
+export function playerDynastySplit(args: PlayerDynastyArgs): { value: number; nowShare: number | null } {
   const { sport, player, age, replacementPerGame } = args
   const now = age == null ? 1 : projectedAgeMultiplier(sport, player.position, age)
-  let total = Math.max(0, player.perGame - replacementPerGame) * Math.max(0, args.gamesRemaining)
+  const thisSeason = Math.max(0, player.perGame - replacementPerGame) * Math.max(0, args.gamesRemaining)
+  let total = thisSeason
   for (let y = 1; y < (args.collegeSeasons ?? DYNASTY_SEASONS); y++) {
     // Past the end of the curve no later season is expected: only this one counts.
     const perGame = age == null ? player.perGame
       : now > 0 ? (player.perGame * projectedAgeMultiplier(sport, player.position, age + y)) / now : 0
     total += Math.max(0, perGame - replacementPerGame) * FULL_SEASON_GAMES[sport] * FUTURE_DISCOUNT ** y
   }
-  return total * (1 + (player.tradeMarket?.percent ?? 0) / 100)
+  return { value: total * (1 + (player.tradeMarket?.percent ?? 0) / 100), nowShare: total > 0 ? thisSeason / total : null }
 }
 
 /**
@@ -499,7 +513,8 @@ function sportDynastyBasis(ctx: DynastyGradeContext, availableCampusPool: boolea
   )
 }
 
-type Priced = { name: string; value: number; kind: 'player' | 'pick' | 'faab'; prospectBasis?: 'draft' | 'adp' | 'nba_rank' | 'nba_measured' | 'floor'; asOf?: string }
+/** `nowShare` is set on a projected player; a pick or a prospect plays in later seasons, and FAAB is spent in this one. */
+type Priced = { name: string; value: number; nowShare?: number | null; kind: 'player' | 'pick' | 'faab'; prospectBasis?: 'draft' | 'adp' | 'nba_rank' | 'nba_measured' | 'floor'; asOf?: string }
 
 /**
  * The dynasty grade for one deal. `give` is what the graded side sends. Withheld, with the reason,
@@ -704,7 +719,7 @@ export function priceSportDynastySides(args: DynastyDeal) {
       }
       priced.push({
         name: player.name,
-        value: playerDynastyValue({ sport: ctx.sport, player, age, collegeSeasons, replacementPerGame: replacement.perGame, gamesRemaining: ctx.window.gamesRemaining }),
+        ...playerDynastySplit({ sport: ctx.sport, player, age, collegeSeasons, replacementPerGame: replacement.perGame, gamesRemaining: ctx.window.gamesRemaining }),
         kind: 'player',
       })
     }
@@ -748,21 +763,40 @@ export function priceSportDynastySides(args: DynastyDeal) {
     source,
     valueSource: p.kind === 'faab' ? 'faab_formula' : p.kind === 'pick' || p.prospectBasis ? 'pick_curve' : 'sport_projection',
     valueAsOf: p.asOf ?? null,
+    // A player worth nothing has no split to read; 0 keeps the rest of the deal's readable.
+    nowShare: p.kind === 'faab' ? 1 : p.kind === 'pick' || p.prospectBasis ? 0 : p.nowShare ?? 0,
   })
   return { graded: true as const, giveTotal, getTotal, basis: dealBasis, lines: [...give.priced.map(line('give')), ...get.priced.map(line('get'))] }
 }
 
 /** A typical starter's dynasty value in this league, over the same seasons and ages the grade uses. */
 export function typicalDynastyStarter(ctx: DynastyGradeContext, dynasty: SportDynastyContext): number | null {
+  return typicalBoardStarter(ctx, ['dynasty', dynasty.ages, dynasty.classYears], dynastyValueOn(ctx, dynasty))
+}
+
+/** Any board player's five-season value, by any id the board knows him by. What a salary is measured against. */
+export function boardDynastyValues(ctx: DynastyGradeContext, dynasty: SportDynastyContext): Map<string, number> {
+  const valueOf = dynastyValueOn(ctx, dynasty)
+  const out = new Map<string, number>()
+  for (const player of ctx.board) {
+    const replacement = meetsSampleBar(player) ? replacementForBoardPlayer(ctx, player) : null
+    const value = replacement ? valueOf(player, replacement.perGame) : null
+    if (value == null) continue
+    for (const id of [player.id, player.rosterAlias, ...player.aliases]) if (id) out.set(id, value)
+  }
+  return out
+}
+
+function dynastyValueOn(ctx: DynastyGradeContext, dynasty: SportDynastyContext) {
   const college = ctx.sport === 'NCAAF' || ctx.sport === 'NCAAB'
-  return typicalBoardStarter(ctx, ['dynasty', dynasty.ages, dynasty.classYears], (player, replacementPerGame) => {
+  return (player: BoardPlayer, replacementPerGame: number): number | null => {
     const year = college ? dynasty.classYears?.get(player.id) : undefined
     if (college && (year == null || !Number.isInteger(year) || year < 1 || year > 4)) return null
     return playerDynastyValue({
       sport: ctx.sport, player, replacementPerGame, gamesRemaining: ctx.window.gamesRemaining,
       ...(college ? { age: undefined, collegeSeasons: 5 - year! } : { age: dynasty.ages.get(player.id) ?? missingAgeAssumption(ctx.sport, player.position) }),
     })
-  })
+  }
 }
 
 export function gradeSportDynastyDeal(args: DynastyDeal): TradeGradeView {

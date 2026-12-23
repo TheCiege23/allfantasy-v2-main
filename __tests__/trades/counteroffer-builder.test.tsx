@@ -44,7 +44,8 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 describe('native counteroffer builder', () => {
   it('rechecks the edited return with the parent attached before sending the counter', async () => {
     const { fetchMock, onSubmitted } = setup()
-    const alpha = await screen.findByRole('button', { name: /^Alpha/ })
+    // The first test in the file also loads the builder, which takes longer than the default second on a busy machine.
+    const alpha = await screen.findByRole('button', { name: /^Alpha/ }, { timeout: 30000 })
     await waitFor(() => expect(alpha.getAttribute('aria-pressed')).toBe('true'))
     fireEvent.click(screen.getByTestId('propose-trade-next'))
     fireEvent.click(screen.getByRole('button', { name: 'Check both teams' }))

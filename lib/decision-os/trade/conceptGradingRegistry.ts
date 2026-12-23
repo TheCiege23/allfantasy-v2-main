@@ -109,9 +109,11 @@ const POINTS_DYNASTY: ConceptGradingRule = {
   grader: 'sport_points',
   basis: 'Five seasons of points over replacement plus rookie-draft picks (sport dynasty grade); NCAAB uses class years.',
 }
-const POINTS_MULTI_SEASON_REFUSED: ConceptGradingRule = {
+const CAP_BASIS = 'Each contract on file is then counted against the league’s own going rate over the years left on it (`leagueCosts.ts`); with no salaries on file the grade is on player value and says so.'
+/** Salary cap outside football (2026-12-22): refused before, because the only cap model read NFL auction values. */
+const POINTS_CAP: ConceptGradingRule = {
   grader: 'sport_points',
-  basis: 'Withheld inside the points grader (`multiSeasonFormatReason`): a season-only grade would ignore every later season.',
+  basis: `Five seasons of points over replacement plus rookie-draft picks (sport dynasty grade). ${CAP_BASIS}`,
 }
 /** Devy and Campus-to-Canton outside football (2026-12-02): the dynasty grade, prospects on the pro board. */
 const POINTS_PROSPECT: ConceptGradingRule = {
@@ -120,7 +122,7 @@ const POINTS_PROSPECT: ConceptGradingRule = {
 }
 const POINTS_KEEPER_OPTION: ConceptGradingRule = {
   grader: 'sport_points',
-  basis: 'This season over replacement plus a one-season keeper option at 85% of full-season surplus over the keeper round (`sportPointsKeeper.ts`); picks priced at the board player ranked at that slot, FAAB by the NFL rule on this board; withheld when the keeper costs are not on file.',
+  basis: 'This season over replacement plus a one-season keeper option at 85% of full-season surplus over the keeper round (`sportPointsKeeper.ts`); or over last season’s auction price plus the league’s own raise; picks priced at the board player ranked at that slot, FAAB by the NFL rule on this board. A missing cost leaves keeper value out for both teams, or changes nothing when the letter is the same either way (`keeperDeal.ts`).',
 }
 const COLLEGE_REDRAFT: ConceptGradingRule = {
   grader: 'ncaaf_college',
@@ -158,8 +160,6 @@ const COLLEGE_KEEPER: ConceptGradingRule = {
   college: 'rest_of_season',
   basis: 'College points over replacement for the rest of the season on the league’s stored projections; a draft pick is worth the rostered player ranked at that slot (a later draft at 85% a season). Keeper costs are not counted: the keeper option has no college form yet.',
 }
-export const NCAAF_SALARY_CAP_REASON =
-  'This college salary-cap league’s contracts have no college price yet — cap surplus is only modelled against NFL auction values — so this deal is not graded rather than priced on NFL values.'
 export const NCAAF_UNCONFIRMED_REASON =
   'This college league’s type is not confirmed yet, and a college deal is graded on its type’s own basis, so this deal is not graded. Confirm the league type in League Settings.'
 
@@ -184,15 +184,15 @@ export const CONCEPT_GRADING_REGISTRY = {
     ...pointsSports(POINTS_DYNASTY),
   },
   keeper: {
-    NFL: { grader: 'market_chart', format: 'keeper_option', basis: `${CHART_BASIS} Then a one-season keeper option at 85% of surplus over the verified keeper cost.` },
+    NFL: { grader: 'market_chart', format: 'keeper_option', basis: `${CHART_BASIS} Then what keeping each player is worth over his cost: 85% of next season on a one-season chart, his later seasons on a dynasty chart.` },
     // Graded since 2026-12-02 (owner: a college keeper deal was withheld entirely). Keeper costs have no college form yet; the basis says so.
     NCAAF: COLLEGE_KEEPER,
     ...pointsSports(POINTS_KEEPER_OPTION),
   },
   salary_cap: {
-    NFL: { grader: 'market_chart', format: 'salary_cap_surplus', basis: `${CHART_BASIS} Then surplus over present salary, priced from this season’s startup auction.` },
-    NCAAF: { grader: 'withheld', basis: 'Withheld: cap surplus is priced against NFL auction values, and no college form of it exists.', reason: NCAAF_SALARY_CAP_REASON },
-    ...pointsSports(POINTS_MULTI_SEASON_REFUSED),
+    NFL: { grader: 'market_chart', format: 'salary_cap_surplus', basis: `${CHART_BASIS} ${CAP_BASIS}` },
+    NCAAF: { ...COLLEGE_MULTI_SEASON, basis: `${COLLEGE_MULTI_SEASON.basis} ${CAP_BASIS}` },
+    ...pointsSports(POINTS_CAP),
   },
   c2c: {
     NFL: {

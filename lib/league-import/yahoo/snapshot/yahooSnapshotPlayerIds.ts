@@ -1,5 +1,5 @@
 /**
- * Pasted Yahoo players → our own player ids, decided at import time. Pure: the registry read lives in
+ * Yahoo players → our own player ids, decided at import time. Pure: the registry read lives in
  * `yahooSnapshotPlayerIdResolver.ts`.
  *
  * 🛑 WHY. A pasted league has no Yahoo ids — the page text names a player, his position and his NFL
@@ -7,6 +7,11 @@
  * Nothing in the app reads that: My Team, the matchup board, values, projections and Chimmy all join
  * on Sleeper ids, and a Yahoo league is a foreign id space they strip. Measured on production
  * 2026-11-25: one pasted league, 10 rosters, 15–16 players each, every one a `yahoo-paste:` string.
+ *
+ * A CONNECTED LEAGUE HAS THE SAME PROBLEM (2026-12-23). Yahoo's API keys a player `470.p.40896`, no
+ * table of ours holds that key, and every Sleeper-id reader drops it, so a connected league showed no
+ * value or projection for anybody. Its payload names each player, his position and his club too, so
+ * the same rule decides both; `collectYahooConnectedPlayerRefs` is the only difference.
  *
  * THE RULE IS THE FANTRAX NFL LINKER'S, NOT A NEW ONE (`lib/player-identity/nflFantraxIdentityPlan.ts`):
  * the same name (punctuation aside, `looseNflNameKey`), a recognised CURRENT NFL club that matches the
@@ -17,6 +22,8 @@
  *    the team code (`PHI`).
  *  - Fitting rows that carry DIFFERENT Sleeper ids are two people: refused, counted `ambiguous`.
  *    Several rows carrying the SAME Sleeper id are one person filed twice, and resolve.
+ *  - A name nobody is filed under may be the short or long form of one ("Cam Ward" / "Cameron Ward"):
+ *    same surname, club and position, and one Sleeper id, or it is refused (`relatedFirstNames`).
  *  - Two pasted players landing on one Sleeper id means one of them is wrong: both refused.
  *  - Anything else stays `yahoo-paste:` and is counted — never guessed. An unresolved player keeps his
  *    name, position and club in `player_metadata`, exactly as before.
@@ -30,8 +37,10 @@ import { teamDefenseSleeperId } from '@/lib/core-app/teamDefenseCrosswalk'
 import {
   compatibleRoles,
   looseNflNameKey,
+  nflNameParts,
   nflPositionGroups,
   nflTeamCode,
+  relatedFirstNames,
 } from '@/lib/player-identity/nflFantraxIdentityPlan'
 import type { YahooImportPayload } from '@/lib/league-import/adapters/yahoo/types'
 
@@ -67,15 +76,29 @@ export function isYahooPastePlayerId(id: string): boolean {
 
 /** Every distinct pasted player in a payload: rosters first (they carry the playerMap), then draft picks. */
 export function collectYahooPastePlayerRefs(payload: YahooImportPayload): YahooPastePlayerRef[] {
+  return collectRefs(payload, isYahooPastePlayerId)
+}
+
+/** A player key from Yahoo's API: `470.p.40896`. A bare number is never one: it could be anybody's id. */
+export function isYahooPlayerKey(id: string): boolean {
+  return /^(?:\d{1,6}|[a-z]{2,8})\.p\.\d{1,14}$/i.test(id)
+}
+
+/** The same, for a league read from Yahoo's API. NFL only: the registry this resolves against is NFL. */
+export function collectYahooConnectedPlayerRefs(payload: YahooImportPayload): YahooPastePlayerRef[] {
+  return payload.league.sport.trim().toUpperCase() === 'NFL' ? collectRefs(payload, isYahooPlayerKey) : []
+}
+
+function collectRefs(payload: YahooImportPayload, wanted: (id: string) => boolean): YahooPastePlayerRef[] {
   const byId = new Map<string, YahooPastePlayerRef>()
   for (const team of payload.teams) {
     for (const [id, p] of Object.entries(team.playerMap ?? {})) {
-      if (isYahooPastePlayerId(id) && !byId.has(id)) byId.set(id, { id, name: p.name, position: p.position, team: p.team })
+      if (wanted(id) && !byId.has(id)) byId.set(id, { id, name: p.name, position: p.position, team: p.team })
     }
   }
   for (const pick of payload.draftPicks ?? []) {
     const id = String(pick.playerId ?? '')
-    if (!isYahooPastePlayerId(id) || byId.has(id)) continue
+    if (!wanted(id) || byId.has(id)) continue
     byId.set(id, {
       id,
       name: String(pick.playerName ?? ''),
@@ -104,6 +127,8 @@ export function yahooPasteNameKeys(refs: readonly YahooPastePlayerRef[]): { exac
 export function planYahooSnapshotPlayerIds(
   refs: readonly YahooPastePlayerRef[],
   rows: readonly YahooPasteIdentityRow[],
+  /** EVERY NFL row sharing a surname with a player `rows` could not name. Empty switches the short-name rule off. */
+  surnameRows: readonly YahooPasteIdentityRow[] = [],
 ): { ids: Map<string, string>; coverage: YahooSnapshotPlayerIdCoverage } {
   const byName = new Map<string, YahooPasteIdentityRow[]>()
   for (const row of rows) {
@@ -130,7 +155,13 @@ export function planYahooSnapshotPlayerIds(
       coverage.unmatched++
       continue
     }
-    const fitting = (byName.get(looseNflNameKey(normalizePlayerName(ref.name))) ?? []).filter(
+    const key = looseNflNameKey(normalizePlayerName(ref.name))
+    const named = byName.get(key)
+    const { first, surname } = nflNameParts(key)
+    const fitting = (named ?? surnameRows.filter((row) => {
+      const other = nflNameParts(looseNflNameKey(normalizePlayerName(row.canonicalName ?? '')))
+      return surname !== '' && other.surname === surname && relatedFirstNames(first, other.first)
+    })).filter(
       (row) => nflTeamCode(row.currentTeam) === team && compatibleRoles(nflPositionGroups(row.position), roles),
     )
     const sleeperIds = new Set(fitting.map((row) => row.sleeperId?.trim()).filter((id): id is string => Boolean(id)))
@@ -155,7 +186,13 @@ export function planYahooSnapshotPlayerIds(
   return { ids, coverage }
 }
 
-/** The payload with every resolved pasted id replaced; anything unresolved is left exactly as it was. */
+/**
+ * The payload with every resolved id replaced; anything unresolved is left exactly as it was.
+ *
+ * 🛑 `transactions` KEEP YAHOO'S IDS. They are stored as immutable facts whose key includes the player
+ * id (`deterministicTransactionFactId`), so the same trade under a second id would be saved twice and
+ * read as moving each player twice. A trade row names its own players (`playerMetadata`) instead.
+ */
 export function applyYahooSnapshotPlayerIds(
   payload: YahooImportPayload,
   ids: ReadonlyMap<string, string>,

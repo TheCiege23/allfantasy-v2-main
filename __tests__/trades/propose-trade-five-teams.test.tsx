@@ -5,7 +5,7 @@
  */
 import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 vi.mock('next-auth/react', () => ({ useSession: () => ({ data: { user: { id: 'u1' } } }) }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
@@ -125,7 +125,8 @@ describe('five teams in the builder', () => {
     fireEvent.click(next())
 
     // The grade line shows every team's grade from the grade-preview route.
-    await waitFor(() => expect(screen.getByTestId('composer-multi-fairness').textContent).toBe('Even for all 5 teams'))
+    await waitFor(() => expect(screen.getByTestId('deal-fairness').textContent).toMatch(/5 teams/))
+    expect(within(screen.getByTestId('team-letters')).getAllByRole('listitem')).toHaveLength(5)
     const preview = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/grade-preview')).pop()!
     expect(JSON.parse(String(preview[1]?.body)).teams).toEqual(['r1', 'r2', 'r3', 'r4', 'r5'])
 

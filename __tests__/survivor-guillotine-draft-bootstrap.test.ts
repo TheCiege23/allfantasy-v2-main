@@ -5,7 +5,7 @@ const { db } = vi.hoisted(() => ({
   db: {
     league: { findUnique: vi.fn(async () => ({ leagueVariant: 'survivor_guillotine' })) },
     survivorGuillotineLeague: {
-      findUnique: vi.fn(async () => ({
+      findUnique: vi.fn(async (): Promise<Record<string, unknown> | null> => ({
         status: 'setup', currentPeriod: 0, revision: 1, tribes: [],
         config: { teamCount: 8, tribeCount: 2, tribeFormation: 'random', eliminationPlan: { firstPeriod: 1, overrides: {} } },
       })),
@@ -33,6 +33,12 @@ vi.mock('@/lib/survivor-guillotine/live', () => ({
 import { bootstrapSGAfterDraft } from '@/lib/survivor-guillotine/operations'
 
 describe('Survivor Guillotine draft completion', () => {
+  it('reports missing setup for a combined league with no rules row', async () => {
+    db.survivorGuillotineLeague.findUnique.mockResolvedValueOnce(null)
+    await expect(bootstrapSGAfterDraft('league')).resolves.toEqual({ status: 'missing_setup' })
+    expect(db.survivorGuillotineLeague.updateMany).not.toHaveBeenCalled()
+  })
+
   it('forms balanced tribes without adding drafted-player idols in a planned season', async () => {
     await expect(bootstrapSGAfterDraft('league')).resolves.toEqual({ status: 'ready' })
     expect(db.survivorGuillotineLeague.updateMany).toHaveBeenCalledWith(expect.objectContaining({

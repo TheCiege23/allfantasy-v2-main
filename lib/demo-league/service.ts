@@ -6,6 +6,10 @@
  * "Load real source" is one of three things: the live league, a frozen week, or one recorded moment
  * of a recorded week. All three go through `getDemoContextForSnapshot`, the single wall.
  *
+ * A fourth thing leaves through here too: the REPLAY of a recorded week (`prepareDemoReplay`). It is
+ * built once, when the demo is frozen on that week, checked by `demoJsonBody` like any other response,
+ * and stored already anonymized. A visitor is only ever handed that stored replay.
+ *
  * The leak assertion is the last thing before any response: the serialized view is
  * scanned for every real identifier of the source league, and a non-zero count FAILS
  * CLOSED (the demo shows "unavailable") rather than shipping. Logs carry counts only.
@@ -18,10 +22,13 @@ import 'server-only'
 import { getDemoSourceConfig, ensureTeamAliases } from './config'
 import { loadDemoSource, type SourceSnapshot } from './source'
 import { getFrozenDemo } from './frozenStore'
-import { readRecordedMoment } from './weekTimelineStore'
-import { buildDemoLeagueView } from './view'
+import { readRecordedMoment, readRecordedWeek } from './weekTimelineStore'
+import { momentToSnapshot } from './weekTimeline'
+import { buildWeekReplay } from './weekReplay'
+import { clearStoredReplay, getStoredReplay, saveStoredReplay } from './replayStore'
+import { buildDemoLeagueView, seatOfRoster } from './view'
 import { DemoRedactor } from './redactor'
-import type { DemoLeagueView, DemoUnavailable } from './types'
+import type { DemoLeagueView, DemoReplay, DemoUnavailable } from './types'
 
 const CACHE_TTL_MS = 60_000
 
@@ -124,6 +131,79 @@ export async function getDemoContextAtRecordedMoment(season: number, week: numbe
     console.error('[demo-league] recorded moment build failed', { name: error instanceof Error ? error.name : 'unknown' })
     return { demo: true, available: false, reason: 'error' }
   }
+}
+
+export type PrepareReplayResult =
+  | { ok: true; week: number; steps: number }
+  /** not_recorded: no frames for that week. too_short: too few score changes to replay. blocked: the leak check refused it. */
+  | { ok: false; reason: 'not_configured' | 'not_recorded' | 'too_short' | 'blocked' | 'error' }
+
+/**
+ * Turn a recorded week into the replay the demo home plays, and store it. Run when the demo is frozen
+ * on a week (the admin route): freezing on a week that was recorded is what turns its replay on.
+ *
+ * Any replay stored before is dropped FIRST, so a week with no recording, or one this cannot build,
+ * leaves the demo with no replay rather than with another week's.
+ *
+ *   recorded week → the wall, on its last moment (aliases + the redactor that knows this league)
+ *                 → buildWeekReplay (frames, public player names, seat numbers; no snapshot)
+ *                 → demoJsonBody (scrub + leak assert on the final bytes, fails CLOSED)
+ *                 → stored as exactly that text
+ */
+export async function prepareDemoReplay(season: number, week: number, now = new Date()): Promise<PrepareReplayResult> {
+  const cfg = await getDemoSourceConfig()
+  if (!cfg) return { ok: false, reason: 'not_configured' }
+  try {
+    await clearStoredReplay()
+    const recorded = await readRecordedWeek(cfg.leagueId, season, week)
+    if (!recorded) return { ok: false, reason: 'not_recorded' }
+
+    const last = recorded.frames[recorded.frames.length - 1]
+    const ctx = await getDemoContextForSnapshot(cfg.leagueId, momentToSnapshot(recorded.base, recorded.players, last.frame, week), last.capturedAt)
+    if (!('view' in ctx)) return { ok: false, reason: 'error' }
+
+    const aliases = await ensureTeamAliases(cfg.leagueId, recorded.base.teams.map((t) => t.key))
+    const replay = buildWeekReplay({ season, week, frames: recorded.frames, players: recorded.players, seatOf: seatOfRoster(recorded.base, aliases) })
+    if (!replay) return { ok: false, reason: 'too_short' }
+
+    const body = demoJsonBody(ctx, replay)
+    if (!body.ok) return { ok: false, reason: 'blocked' }
+    const stored = await saveStoredReplay(cfg.leagueId, body.text, now)
+    return stored ? { ok: true, week, steps: stored.replay.steps.length } : { ok: false, reason: 'error' }
+  } catch (error) {
+    console.error('[demo-league] replay build failed', { name: error instanceof Error ? error.name : 'unknown' })
+    return { ok: false, reason: 'error' }
+  }
+}
+
+/** Drop the stored replay (the demo left its frozen week, or its source league changed). */
+export async function dropDemoReplay(): Promise<void> {
+  await clearStoredReplay()
+}
+
+/**
+ * The replay for the view a visitor is being shown, or null. Only when the demo is frozen on the very
+ * week the replay was prepared for, for the league it was prepared from: a replay of another week
+ * under this week's scoreboard would be a made-up result. An unreadable one reads as none.
+ */
+export async function getDemoReplayForView(view: DemoLeagueView): Promise<DemoReplay | null> {
+  if (view.frozenWeek == null) return null
+  try {
+    const [cfg, stored] = await Promise.all([getDemoSourceConfig(), getStoredReplay()])
+    if (!cfg || !stored || stored.leagueId !== cfg.leagueId) return null
+    // The week is enough: freezing on a week drops any stored replay before preparing that week's own.
+    return stored.replay.week === view.frozenWeek ? stored.replay : null
+  } catch (error) {
+    console.error('[demo-league] replay read failed', { name: error instanceof Error ? error.name : 'unknown' })
+    return null
+  }
+}
+
+/** What the admin screen says about the replay: which week it is for and how long. Counts only. */
+export async function describeDemoReplay(): Promise<{ week: number; season: number; steps: number; builtAt: string } | null> {
+  const [cfg, stored] = await Promise.all([getDemoSourceConfig(), getStoredReplay().catch(() => null)])
+  if (!cfg || !stored || stored.leagueId !== cfg.leagueId) return null
+  return { week: stored.replay.week, season: stored.replay.season, steps: stored.replay.steps.length, builtAt: stored.builtAt }
 }
 
 export async function getDemoLeagueView(): Promise<DemoLeagueView | DemoUnavailable> {

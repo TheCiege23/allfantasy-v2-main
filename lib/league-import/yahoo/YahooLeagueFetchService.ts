@@ -12,6 +12,7 @@ import type {
   YahooImportTeam,
   YahooImportTransaction,
 } from '@/lib/league-import/adapters/yahoo/types'
+import { resolveYahooConnectedPlayerIds } from './snapshot/yahooSnapshotPlayerIdResolver'
 
 const YAHOO_API_BASE = 'https://fantasysports.yahooapis.com/fantasy/v2' // db-first-exception: ingestion service endpoint
 const YAHOO_LEAGUE_LIST_URL =
@@ -136,6 +137,16 @@ function parseBoolean(value: unknown): boolean {
   return false
 }
 
+/*
+ * YAHOO'S JSON NESTING, which every parser below goes through these helpers to read. No live capture
+ * exists yet (contracts/yahoo/GAPS.md); the shapes are the ones two published clients read
+ * (npm `yahoo-fantasy`, PyPI `yahoo_fantasy_api`):
+ *   - an entity with subresources is `[[...metadata], { subresource }, ...]`: a roster player's
+ *     `selected_position` and a transaction player's `transaction_data` sit OUTSIDE the inner array;
+ *   - `roster`, `scoreboard` and `matchup` hold their collection one level down, under the key "0",
+ *     beside their own fields: `roster: { "0": { players }, coverage_type, ... }`;
+ *   - settings lists (`roster_positions`, `stats`) are plain arrays, not `{ "0": ..., count }`.
+ */
 function getYahooProperty(source: unknown, key: string): any {
   if (!source) return undefined
   if (Array.isArray(source)) {
@@ -144,11 +155,15 @@ function getYahooProperty(source: unknown, key: string): any {
     }
     return undefined
   }
-  if (isRecord(source) && key in source) return source[key]
+  if (isRecord(source)) {
+    if (key in source) return source[key]
+    if (isRecord(source['0']) && key in source['0']) return source['0'][key]
+  }
   return undefined
 }
 
 function getYahooCollectionItems(source: unknown): any[] {
+  if (Array.isArray(source)) return source.filter(Boolean)
   if (!isRecord(source)) return []
   return Object.keys(source)
     .filter((key) => key !== 'count')
@@ -159,7 +174,7 @@ function getYahooCollectionItems(source: unknown): any[] {
 function mergeYahooEntityFragments(wrapper: unknown, entityKey: string): Record<string, any> {
   const entity = isRecord(wrapper) ? wrapper[entityKey] : wrapper
   if (Array.isArray(entity)) {
-    const fragments = Array.isArray(entity[0]) ? entity[0] : entity
+    const fragments = Array.isArray(entity[0]) ? [...entity[0], ...entity.slice(1)] : entity
     const merged: Record<string, any> = {}
     for (const fragment of fragments) {
       if (isRecord(fragment)) Object.assign(merged, fragment)
@@ -800,7 +815,7 @@ function parseYahooStandings(standingsData: any): Map<string, YahooStandingDetai
   const standingsByTeamKey = new Map<string, YahooStandingDetails>()
 
   for (const wrapper of teams) {
-    const team = mergeYahooScoringEntity(wrapper, 'team')
+    const team = mergeYahooEntityFragments(wrapper, 'team')
     const teamKey = String(team.team_key ?? '')
     if (!teamKey) continue
     const outcomeTotals = getYahooProperty(getYahooProperty(team, 'team_standings'), 'outcome_totals')
@@ -865,7 +880,11 @@ function parseYahooRoster(rosterData: any): {
 } {
   const teamNode = rosterData?.fantasy_content?.team
   const roster = getYahooProperty(teamNode, 'roster')
-  const players = getYahooCollectionItems(getYahooProperty(roster, 'players'))
+  const playersNode = getYahooProperty(roster, 'players')
+  // An empty roster still carries `players`. Without it we did not read the roster, and saying
+  // "nobody" would clear a real one, so the caller records this team as failed instead.
+  if (playersNode === undefined) throw new Error('Yahoo roster response had no players list')
+  const players = getYahooCollectionItems(playersNode)
 
   const playerIds: string[] = []
   const starterIds: string[] = []
@@ -941,16 +960,6 @@ function parseYahooRoster(rosterData: any): {
   return { playerIds, starterIds, reserveIds, minorsIds, playerMap }
 }
 
-function mergeYahooScoringEntity(wrapper: unknown, key: string) {
-  const entity = isRecord(wrapper) ? wrapper[key] : wrapper
-  const merged = mergeYahooEntityFragments(wrapper, key)
-  // Yahoo puts metadata in an inner array and scoring subresources alongside it.
-  if (Array.isArray(entity) && Array.isArray(entity[0])) {
-    for (const extra of entity.slice(1)) if (isRecord(extra)) Object.assign(merged, extra)
-  }
-  return merged
-}
-
 function parseYahooMatchupCategories(team: Record<string, any>): Record<string, number> | undefined {
   const raw = getYahooProperty(getYahooProperty(team, 'team_stats'), 'stats')
   const stats = Array.isArray(raw) ? raw : getYahooCollectionItems(raw)
@@ -974,7 +983,7 @@ function parseYahooMatchupCategories(team: Record<string, any>): Record<string, 
 
 export function parseYahooSeasonCategoryTotals(data: unknown, teamKey: string) {
   const content = isRecord(data) && isRecord(data.fantasy_content) ? data.fantasy_content : {}
-  const team = mergeYahooScoringEntity({ team: content.team }, 'team')
+  const team = mergeYahooEntityFragments({ team: content.team }, 'team')
   if (team.team_key !== teamKey || getYahooProperty(getYahooProperty(team, 'team_stats'), 'coverage_type') !== 'season') return undefined
   return parseYahooMatchupCategories(team)
 }
@@ -994,9 +1003,9 @@ function parseYahooScoreboard(scoreboardData: any, season: number): YahooImportS
 
   const matchups = matchupWrappers
     .map((wrapper) => {
-      const matchup = mergeYahooScoringEntity(wrapper, 'matchup')
+      const matchup = mergeYahooEntityFragments(wrapper, 'matchup')
       const teams = getYahooCollectionItems(getYahooProperty(matchup, 'teams'))
-        .map((teamWrapper) => mergeYahooScoringEntity(teamWrapper, 'team'))
+        .map((teamWrapper) => mergeYahooEntityFragments(teamWrapper, 'team'))
         .filter((team) => team.team_key)
 
       if (teams.length !== 2) return null
@@ -1034,7 +1043,7 @@ function parseYahooTeamMatchups(matchupsData: any, season: number): YahooImportS
   const dates = new Map<number, ReturnType<typeof yahooMatchupDates>>()
 
   for (const wrapper of matchupWrappers) {
-    const matchup = mergeYahooScoringEntity(wrapper, 'matchup')
+    const matchup = mergeYahooEntityFragments(wrapper, 'matchup')
     const week = parseNumber(matchup.week, null)
     if (week == null) continue
     const days = yahooMatchupDates(matchup)
@@ -1042,7 +1051,7 @@ function parseYahooTeamMatchups(matchupsData: any, season: number): YahooImportS
     dates.set(week, dates.has(week) && (previous?.startDay !== days?.startDay || previous?.endDay !== days?.endDay) ? null : days)
 
     const teams = getYahooCollectionItems(getYahooProperty(matchup, 'teams'))
-      .map((teamWrapper) => mergeYahooScoringEntity(teamWrapper, 'team'))
+      .map((teamWrapper) => mergeYahooEntityFragments(teamWrapper, 'team'))
       .filter((team) => team.team_key)
 
     if (teams.length !== 2) continue
@@ -1100,7 +1109,11 @@ export function parseYahooTransactions(transactionsData: any): YahooImportTransa
             team: typeof player.editorial_team_abbr === 'string' ? player.editorial_team_abbr : null,
           }
         }
-        const transactionData = getYahooProperty(player, 'transaction_data')
+        // An array of one for an add or trade leg, a bare object for a drop.
+        const rawTransactionData = getYahooProperty(player, 'transaction_data')
+        const transactionData = Array.isArray(rawTransactionData)
+          ? mergeYahooEntityFragments(rawTransactionData, 'transaction_data')
+          : rawTransactionData
         const actionType = String(transactionData?.type ?? '').toLowerCase()
         const destinationTeamKey = String(transactionData?.destination_team_key ?? '')
         const sourceTeamKey = String(transactionData?.source_team_key ?? '')
@@ -1468,7 +1481,12 @@ export async function fetchYahooLeagueForImport(
     draftResultsResult.status === 'fulfilled' ? parseYahooDraftResults(draftResultsResult.value) : []
   const previousSeasons = await discoverYahooPreviousSeasons(league, context)
 
-  return {
+  /*
+   * Yahoo's player keys become our own ids HERE, so the import, every later sync and the season history
+   * all store the same id for a player. Resolved in one caller only, the next sync would write Yahoo's
+   * keys back over the rosters, and nearly every league screen drops those (`rosterIdSpace.ts`).
+   */
+  const { payload } = await resolveYahooConnectedPlayerIds({
     sourceInput,
     resolvedFromLeagueList: resolvedLeague.resolvedFromLeagueList,
     league,
@@ -1484,7 +1502,8 @@ export async function fetchYahooLeagueForImport(
     commissionerTeamKeys,
     headCommissionerTeamKeys,
     failedRosterTeamKeys,
-  }
+  })
+  return payload
 }
 
 /**

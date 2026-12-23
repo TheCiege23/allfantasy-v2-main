@@ -5,6 +5,7 @@ import { resolveCanonicalWorld } from '@/lib/decision-os/world'
 import { evaluateCanonicalTrade, type CanonicalTradeEvaluation } from '@/lib/decision-os/trade/canonicalEvaluator'
 import type { TradeAssetSummary } from '@/lib/decision-os/trade/dco'
 import { summarizeRosterImpact, type LineupImpactSummary } from '@/lib/decision-os/trade/rosterImpactSummary'
+import { declaredSleeperId } from '@/lib/core-app/declaredSleeperId'
 import { EVENT } from '@/lib/events/catalog'
 import { getPlatformEvents } from '@/lib/events/producers'
 import type { PendingProviderTrade, PendingTradeAsset } from './scanPendingSleeperTrades'
@@ -25,12 +26,14 @@ function summary(
   rosterForExternal: (externalId: string | null | undefined) => string | null,
 ): TradeAssetSummary {
   const assetType = asset.isPick ? 'draft_pick' : asset.faabAmount != null ? 'faab' : 'player'
+  // The world reads a declared roster id (`sleeper:4984`) as its bare Sleeper id, so the offer must too.
+  const playerId = declaredSleeperId(asset.playerId) ?? asset.playerId
   return {
     assetType,
-    itemReference: asset.playerId ?? asset.pickRound ?? null,
+    itemReference: playerId ?? asset.pickRound ?? null,
     fromRosterId,
     toRosterId,
-    playerId: asset.playerId,
+    playerId,
     playerName: asset.playerName,
     position: asset.position === '—' ? null : asset.position,
     team: asset.team === '—' ? null : asset.team,

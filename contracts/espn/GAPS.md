@@ -134,7 +134,18 @@ Owner-chosen public league, 10 teams, week 9 of 14, read without cookies; redact
   `espnId`, so a league drafting deeper players can still leave some unnamed.
 - `T-01` UPDATED: `kona_league_communication` answers **401 `AUTH_COMMUNICATION_NOT_VISIBLE` without
   cookies even for a public league**. Its shape is still uncaptured.
-- `T-02` STILL OPEN: this league has no trade (`transactionCounter.trades` 0 for every team, and
+- `T-02` RESOLVED 2026-12-23 WITHOUT A PROBE. The parser now joins a topic's trade messages (244) into one
+  trade (`mergeEspnTradeMessages`). Two things stood in for the capture this entry asked for: the grouping is
+  the feed's own nesting (`topics[].messages[]`), which the parser already walked, and production confirms it.
+  The 171 ESPN rows in `LeagueTrade` (8 leagues, 2026) fall into 58 groups on league + the topic's exact
+  timestamp; 48 of those have both teams receiving a player, the largest has 7 players, and no trade appears
+  twice at two timestamps with the same direction. The trade's id is its smallest MESSAGE id, never the
+  topic's: message ids are what is stored and known to be unique and stable; `topics[].id` has never been
+  stored or captured, so nothing depends on it. A capture is still worth committing when a league with a
+  trade is next probed for another reason. Still unknown: the message type of a traded DRAFT PICK. Ten of
+  the 58 trades have one side receiving nothing, which is what a player-for-pick trade looks like when the
+  pick's message is an unmapped type; the unmapped-type tally in the import log will name it.
+- `T-02` (2026-11-08, superseded by the entry above): this league has no trade (`transactionCounter.trades` 0 for every team, and
   `mTransactions2` returned 8 recent roster moves only). Needs a league with a completed multi-player trade,
   read with cookies.
 - `K-01` OPEN: keepers — `keeperCount` is 0 here, so keeper fields are unverified.

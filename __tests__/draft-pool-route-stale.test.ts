@@ -39,6 +39,7 @@ vi.mock('@/lib/draft-room/ensureDraftPoolReady', () => ({
   waitForInFlightDraftPoolBuild: h.waitBuild,
 }))
 
+import { canRetainDraftPool } from '@/lib/draft-room/draftPoolRenderHelpers'
 import { GET } from '@/app/api/leagues/[leagueId]/draft/pool/route'
 
 const call = () => GET(new NextRequest('http://localhost/api/leagues/lg/draft/pool'), { params: Promise.resolve({ leagueId: 'lg' }) })
@@ -82,6 +83,24 @@ describe('GET /draft/pool after the cache row expires', () => {
     await call()
     expect(h.resolve).toHaveBeenCalledTimes(1)
     expect(h.trigger).not.toHaveBeenCalled()
+  })
+
+  it('clears the old list when roster settings are missing and accepts the repaired pool', async () => {
+    h.readStale.mockResolvedValue(null)
+    h.getTemplate.mockResolvedValue({ sport: 'NFL', hasPersistedRosterSchema: false })
+    h.resolve.mockResolvedValueOnce({ sport: 'NFL', entries: [], count: 0, rosterConfigurationIncomplete: true })
+    const blocked = await call()
+    expect(blocked.status).toBe(200)
+    const empty = await blocked.json()
+    expect(empty).toMatchObject({ entries: [], rosterConfigurationIncomplete: true })
+    expect(canRetainDraftPool(empty)).toBe(false)
+
+    h.getTemplate.mockResolvedValue({ sport: 'NFL', hasPersistedRosterSchema: true })
+    h.findFirst.mockResolvedValue({ payload: { sport: 'NFL', entries: [{ playerId: 'qb1', name: 'Quarterback' }], count: 1 },
+      entryCount: 1, syncedAt: new Date(), cacheKey: 'key-1' })
+    const restored = await call()
+    expect(restored.status).toBe(200)
+    expect((await restored.json()).entries).toHaveLength(1)
   })
 
   it('joins a prewarm already building this pool instead of running a second build', async () => {

@@ -22,12 +22,15 @@ import { DynastyPickChip } from '@/components/dynasty/DynastyPickChip'
 import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
 import { readTradeDropsNeeded, type TradeDropsNeeded } from '@/lib/league-trade-engine/tradeDropsClient'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
+import { DealGrade, TradeSentence } from '@/components/trades/TradeParts'
+import { gradeParts } from '@/lib/trades/gradeParts'
+import { sentenceOfTrade } from '@/lib/trades/tradeSides'
 
 /**
  * Trades — handoff §3, `Trades.png` / `MobileTrades.png`.
  *
  * One read, the same as the Trades tab: `/api/league/trades-panel`. The AF grade on an offer is the
- * panel's own `leagueGrade` (THE grade every trade surface shows — `lib/decision-os/trade/tradeGrade.ts`);
+ * panel's own `dealGrades`, a letter for each team (THE grade every trade surface shows — `lib/decision-os/trade/tradeGrade.ts`);
  * nothing is re-graded here. Accept / Decline / Cancel / commissioner review call the same routes as
  * the Trades tab, and building or countering an offer opens the existing `ProposeTradeModal`, which
  * owns rosters, picks, FAAB and its own grade preview.
@@ -42,13 +45,6 @@ type Panel = {
   tradeBlock?: BlockItem[]
   activeTrades?: LeagueTradeHistoryItem[]
   historyTrades?: LeagueTradeHistoryItem[]
-}
-
-function gradeTone(letter: string | null | undefined): 'good' | 'warn' | 'bad' {
-  const l = String(letter ?? '').trim().toUpperCase()
-  if (l.startsWith('A') || l.startsWith('B')) return 'good'
-  if (l.startsWith('C')) return 'warn'
-  return 'bad'
 }
 
 function AssetList({ assets, dynasty = false, teamName, sport }: { assets: LeagueTradeAsset[]; dynasty?: boolean; teamName?: (rosterId: string) => string | null; sport?: string | null }) {
@@ -339,26 +335,16 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
     })
 
   const offerCards = offers.map((t) => {
-        const g = t.leagueGrade && t.leagueGrade.graded ? t.leagueGrade : null
         const isReview = t.status === 'awaiting_commissioner'
+        const deal = sentenceOfTrade(t, { you: 'You', otherTeam: 'the other team' })
         return (
           <section key={t.id} className={`nls-card${rd ? ' nls-rd-offer' : ''}`} data-tone="warn" data-rd-state={rd ? (isReview ? 'review' : 'offer') : undefined} aria-label={`Offer from ${t.partnerName}`}>
             <div className="nls-offer-head">
               <span className="nls-chip" data-tone={rd && !isReview ? 'accent' : 'warn'}>{isReview ? 'Needs your review' : 'Offer received'}</span>
               <strong>{isReview ? `${t.proposerName ?? t.partnerName} ⇄ ${t.receiverName ?? 'partner'}` : t.partnerName}</strong>
               <small>{ago(t.timestamp)}</small>
-              {g && !isReview && !rd ? (
-                <span className="nls-offer-grade" data-pts={gradeTone(g.letter) === 'good' ? 'good' : gradeTone(g.letter) === 'bad' ? 'bad' : undefined}>
-                  AF grade for you · {g.letter}
-                </span>
-              ) : null}
-              {g && !isReview && rd ? (
-                <>
-                  <span className="nls-rd-grade" data-pts={gradeTone(g.letter)}><span className="nls-sr">AF grade for you · </span>{g.letter}</span>
-                  <span className="nls-rd-grade-label" aria-hidden>AF grade for you</span>
-                </>
-              ) : null}
             </div>
+            <TradeSentence {...deal} />
             <div className="nls-givegets" data-neutral={isReview || undefined}>
               <div>
                 <h4 className="nls-label">{isReview ? `${t.proposerName ?? 'Proposer'} gives` : 'You give'}</h4>
@@ -369,7 +355,7 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
                 <AssetList assets={t.received} dynasty={dynasty} teamName={teamName} sport={league.sport} />
               </div>
             </div>
-            {g && !isReview && g.recommendation ? <p className="nls-muted nls-offer-note">{g.recommendation}</p> : null}
+            <DealGrade teams={deal.teams} grades={t.dealGrades} parts={isReview ? [] : gradeParts(t.leagueGrade)} />
             <div className="nls-actions nls-offer-actions">
               {isReview ? (
                 <>

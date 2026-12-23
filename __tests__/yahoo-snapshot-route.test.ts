@@ -4,8 +4,13 @@
  * gate and the commissioner gate. Real handlers, real store logic, an in-memory cache table, and the
  * AI extraction stubbed (its parsing is covered in yahoo-snapshot-model.test.ts).
  *
+ * Copy-paste is open to every signed-in user (2026-12-23), so most of this runs with the switch that
+ * closes it (`YAHOO_SNAPSHOT_IMPORT_OPEN=0`): closing it must still close all of it.
+ *
  * What must hold:
- *   - only allowlisted users can use any of it, and a refused request never reaches the AI;
+ *   - while closed, only allowlisted users can use any of it, and a refused request never reaches the AI;
+ *   - open or closed, one account cannot read pages without limit: each page is an AI call;
+ *   - nor can the whole site: a daily ceiling across every account, which fails closed;
  *   - snapshots are per user: one user's `yahoo-snapshot:<id>` is invisible to another;
  *   - the import routes let a SNAPSHOT through, never a Yahoo API league;
  *   - a full import of a pasted league requires the commissioner's recorded confirmation.
@@ -18,8 +23,15 @@ const h = vi.hoisted(() => ({
   requireVerifiedUser: vi.fn(),
   extract: vi.fn(),
   assertGate: vi.fn(),
+  daily: vi.fn(),
 }))
 
+/* Yahoo is live, so these run against the config with it switched off: closing it must still close it all. */
+vi.mock('@/lib/league-import/provider-ui-config', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/league-import/provider-ui-config')>()
+  real.IMPORT_PROVIDER_UI_OPTIONS.find((o) => o.provider === 'yahoo')!.available = false
+  return real
+})
 vi.mock('@/lib/telemetry/usage', () => ({ withApiUsage: () => <T>(handler: T) => handler }))
 vi.mock('@/lib/auth-guard', () => ({ requireVerifiedUser: h.requireVerifiedUser, requireAgeConfirmedUser: h.requireVerifiedUser }))
 vi.mock('@/lib/prisma', () => ({
@@ -35,6 +47,7 @@ vi.mock('@/lib/prisma', () => ({
     },
   },
 }))
+vi.mock('@/lib/rate-limit-daily', () => ({ consumeDailyLimit: h.daily }))
 vi.mock('@/lib/league-import/yahoo/snapshot/extractYahooSnapshotPage', async (orig) => ({
   ...(await orig<typeof import('@/lib/league-import/yahoo/snapshot/extractYahooSnapshotPage')>()),
   extractYahooSnapshotPage: h.extract,
@@ -70,23 +83,28 @@ function postPage(fields: Record<string, string | File>) {
   return createMockNextRequest(ENDPOINT, { method: 'POST', body: form })
 }
 
+/** The wrapped handlers take (req, ctx). These read no ctx, so the tests call them with the request alone. */
+type Handler = (req: never) => Promise<Response>
 async function route() {
-  return import('@/app/api/leagues/import/yahoo-snapshot/route')
+  return (await import('@/app/api/leagues/import/yahoo-snapshot/route')) as unknown as { GET: Handler; POST: Handler; DELETE: Handler }
 }
 
 let savedEnv: string | undefined
 beforeEach(() => {
   savedEnv = process.env.YAHOO_PREVIEW_USER_IDS
   process.env.YAHOO_PREVIEW_USER_IDS = `${OWNER},${OTHER}`
-  delete process.env.YAHOO_SNAPSHOT_IMPORT_OPEN
+  process.env.YAHOO_SNAPSHOT_IMPORT_OPEN = '0'
   h.store.clear()
   h.requireVerifiedUser.mockReset()
   h.extract.mockReset()
+  h.daily.mockReset()
+  h.daily.mockResolvedValue({ success: true, retryAfterSec: 0 })
   vi.spyOn(console, 'info').mockImplementation(() => {})
 })
 afterEach(() => {
   if (savedEnv === undefined) delete process.env.YAHOO_PREVIEW_USER_IDS
   else process.env.YAHOO_PREVIEW_USER_IDS = savedEnv
+  delete process.env.YAHOO_SNAPSHOT_IMPORT_OPEN
   vi.restoreAllMocks()
 })
 
@@ -107,11 +125,209 @@ describe('who may use it', () => {
     expect(h.extract).not.toHaveBeenCalled()
   })
 
-  it('YAHOO_SNAPSHOT_IMPORT_OPEN=1 opens it to any signed-in user', async () => {
-    process.env.YAHOO_SNAPSHOT_IMPORT_OPEN = '1'
+  it('is open to any signed-in user unless the switch closes it', async () => {
+    delete process.env.YAHOO_SNAPSHOT_IMPORT_OPEN
     signedIn('cccccccc-0000-4000-8000-000000000000')
-    const { GET } = await route()
+    const { GET, POST } = await route()
     expect(await (await GET(createMockNextRequest(ENDPOINT) as never)).json()).toEqual({ enabled: true })
+    h.extract.mockResolvedValueOnce({ status: 'ok', page: settingsPage })
+    const res = await POST(postPage({ league: LEAGUE_URL, text: 'settings page text' }) as never)
+    expect(res.status).toBe(200)
+    expect((await res.json()).page).toBe('settings')
+  })
+})
+
+const ACCOUNT_COUNTER = 'yahoo_snapshot'
+const SITE_COUNTER = 'yahoo_snapshot_site'
+type LimiterCall = { provider: string; endpoint: string; callsLimit: number }
+
+function limiterCalls(provider: string): LimiterCall[] {
+  return h.daily.mock.calls.map((c) => c[0] as LimiterCall).filter((c) => c.provider === provider)
+}
+
+/** Answer each counter by name. One left out has room; `full` refuses; `down` is a database error. */
+function limiters(answers: Record<string, 'full' | 'down'>) {
+  h.daily.mockImplementation(async ({ provider }: LimiterCall) => {
+    if (answers[provider] === 'down') throw new Error('database unavailable')
+    return answers[provider] === 'full' ? { success: false, retryAfterSec: 12_000 } : { success: true, retryAfterSec: 0 }
+  })
+}
+
+describe('page limits: one account', () => {
+  it('stops at the daily limit before spending an AI call, and says when to come back', async () => {
+    signedIn(OWNER)
+    limiters({ [ACCOUNT_COUNTER]: 'full' })
+    const { POST } = await route()
+    const res = await POST(postPage({ league: LEAGUE_URL, text: 'settings page text' }) as never)
+    expect(res.status).toBe(429)
+    expect(res.headers.get('Retry-After')).toBe('12000')
+    expect((await res.json()).error).toMatch(/120 pages today/)
+    expect(h.extract).not.toHaveBeenCalled()
+    expect(h.store.size).toBe(0)
+  })
+
+  it('an account past its own limit never reaches the site-wide counter', async () => {
+    signedIn(OWNER)
+    limiters({ [ACCOUNT_COUNTER]: 'full' })
+    const { POST } = await route()
+    await POST(postPage({ league: LEAGUE_URL, text: 'settings page text' }) as never)
+    await POST(postPage({ league: LEAGUE_URL, text: 'settings page text' }) as never)
+    expect(limiterCalls(ACCOUNT_COUNTER)).toHaveLength(2)
+    expect(limiterCalls(SITE_COUNTER)).toHaveLength(0)
+  })
+
+  it('counts per account, without writing the user id into the limiter key', async () => {
+    signedIn(OWNER)
+    h.extract.mockResolvedValueOnce({ status: 'ok', page: settingsPage })
+    const { POST } = await route()
+    await POST(postPage({ league: LEAGUE_URL, text: 'settings page text' }) as never)
+    const [mine] = limiterCalls(ACCOUNT_COUNTER)
+    expect(limiterCalls(ACCOUNT_COUNTER)).toHaveLength(1)
+    expect(mine.callsLimit).toBe(120)
+    expect(mine.endpoint).toMatch(/^extract:[0-9a-f]{20}$/)
+    expect(mine.endpoint).not.toContain(OWNER)
+
+    signedIn(OTHER)
+    h.extract.mockResolvedValueOnce({ status: 'ok', page: settingsPage })
+    await POST(postPage({ league: LEAGUE_URL, text: 'settings page text' }) as never)
+    expect(limiterCalls(ACCOUNT_COUNTER)[1].endpoint).not.toBe(mine.endpoint)
+  })
+
+  it('does not count a request it refuses for its shape', async () => {
+    signedIn(OWNER)
+    const { POST } = await route()
+    const res = await POST(postPage({ league: LEAGUE_URL }) as never)
+    expect(res.status).toBe(400)
+    expect(h.daily).not.toHaveBeenCalled()
+  })
+
+  it('an outage of the per-account counter does not take the import down, and the site-wide one still counts', async () => {
+    signedIn(OWNER)
+    limiters({ [ACCOUNT_COUNTER]: 'down' })
+    h.extract.mockResolvedValueOnce({ status: 'ok', page: settingsPage })
+    const { POST } = await route()
+    const res = await POST(postPage({ league: LEAGUE_URL, text: 'settings page text' }) as never)
+    expect(res.status).toBe(200)
+    expect(limiterCalls(SITE_COUNTER)).toHaveLength(1)
+  })
+})
+
+describe('page limits: the whole site', () => {
+  let savedSiteLimit: string | undefined
+  beforeEach(() => {
+    savedSiteLimit = process.env.YAHOO_SNAPSHOT_SITE_DAILY_PAGES
+    delete process.env.YAHOO_SNAPSHOT_SITE_DAILY_PAGES
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+  afterEach(() => {
+    if (savedSiteLimit === undefined) delete process.env.YAHOO_SNAPSHOT_SITE_DAILY_PAGES
+    else process.env.YAHOO_SNAPSHOT_SITE_DAILY_PAGES = savedSiteLimit
+  })
+
+  it('stops at the site-wide limit before spending an AI call, and says when it reopens', async () => {
+    signedIn(OWNER)
+    limiters({ [SITE_COUNTER]: 'full' })
+    const { POST } = await route()
+    const res = await POST(postPage({ league: LEAGUE_URL, text: 'settings page text' }) as never)
+    expect(res.status).toBe(429)
+    expect(res.headers.get('Retry-After')).toBe('12000')
+    const body = await res.json()
+    expect(body.code).toBe('site_daily_limit')
+    expect(body.error).toMatch(/reached its daily limit/)
+    // 12,000 seconds is 3h20m: rounded up, never down to a time that has not come yet.
+    expect(body.error).toMatch(/reopens in about 4 hours\./)
+    expect(body.error).toMatch(/Pages you've already pasted are saved\./)
+    expect(h.extract).not.toHaveBeenCalled()
+    expect(h.store.size).toBe(0)
+  })
+
+  it.each([
+    [0, 'about a minute'],
+    [45, 'about a minute'],
+    [61, 'about 2 minutes'],
+    [3599, 'about 60 minutes'],
+    [3600, 'about an hour'],
+    [3601, 'about 2 hours'],
+    [86_400, 'about 24 hours'],
+  ])('with %d seconds left it says it reopens in %s', async (retryAfterSec, phrase) => {
+    signedIn(OWNER)
+    h.daily.mockImplementation(async ({ provider }: LimiterCall) =>
+      provider === SITE_COUNTER ? { success: false, retryAfterSec } : { success: true, retryAfterSec: 0 },
+    )
+    const { POST } = await route()
+    const res = await POST(postPage({ league: LEAGUE_URL, text: 'x' }) as never)
+    expect(res.headers.get('Retry-After')).toBe(String(retryAfterSec))
+    expect((await res.json()).error).toContain(`reopens in ${phrase}.`)
+  })
+
+  it('points someone who can connect Yahoo at that, since connecting reads no pages', async () => {
+    signedIn(OWNER) // on the preview list, so Yahoo's own connection is open to them in this file
+    limiters({ [SITE_COUNTER]: 'full' })
+    const { POST } = await route()
+    const body = await (await POST(postPage({ league: LEAGUE_URL, text: 'x' }) as never)).json()
+    expect(body.error).toMatch(/You can still import now by connecting your Yahoo account\./)
+  })
+
+  it('does not send someone to a Yahoo connection they cannot use', async () => {
+    delete process.env.YAHOO_SNAPSHOT_IMPORT_OPEN // copy-paste open to all; Yahoo itself is off in this file
+    signedIn('cccccccc-0000-4000-8000-000000000000')
+    limiters({ [SITE_COUNTER]: 'full' })
+    const { POST } = await route()
+    const res = await POST(postPage({ league: LEAGUE_URL, text: 'x' }) as never)
+    expect(res.status).toBe(429)
+    const body = await res.json()
+    expect(body.code).toBe('site_daily_limit')
+    expect(body.error).not.toMatch(/connecting your Yahoo account/i)
+    expect(body.error).toMatch(/Pages you've already pasted are saved\.$/)
+  })
+
+  it('counts every account on one key, against 500 pages a day unless told otherwise', async () => {
+    const { POST } = await route()
+    for (const user of [OWNER, OTHER]) {
+      signedIn(user)
+      h.extract.mockResolvedValueOnce({ status: 'ok', page: settingsPage })
+      await POST(postPage({ league: LEAGUE_URL, text: 'settings page text' }) as never)
+    }
+    expect(limiterCalls(SITE_COUNTER)).toEqual([
+      { provider: SITE_COUNTER, endpoint: 'extract', callsLimit: 500 },
+      { provider: SITE_COUNTER, endpoint: 'extract', callsLimit: 500 },
+    ])
+  })
+
+  it('takes the limit from YAHOO_SNAPSHOT_SITE_DAILY_PAGES', async () => {
+    process.env.YAHOO_SNAPSHOT_SITE_DAILY_PAGES = '2,500'
+    signedIn(OWNER)
+    h.extract.mockResolvedValueOnce({ status: 'ok', page: settingsPage })
+    const { POST } = await route()
+    await POST(postPage({ league: LEAGUE_URL, text: 'settings page text' }) as never)
+    expect(limiterCalls(SITE_COUNTER)[0].callsLimit).toBe(2500)
+  })
+
+  it('a limit of 0 pauses it: no page is read, nothing is counted, and no reopening time is promised', async () => {
+    process.env.YAHOO_SNAPSHOT_SITE_DAILY_PAGES = '0'
+    signedIn(OWNER)
+    const { POST } = await route()
+    const res = await POST(postPage({ league: LEAGUE_URL, text: 'settings page text' }) as never)
+    expect(res.status).toBe(503)
+    expect(res.headers.get('Retry-After')).toBeNull()
+    const body = await res.json()
+    expect(body.code).toBe('site_paused')
+    expect(body.error).toMatch(/paused right now/)
+    expect(body.error).not.toMatch(/reopens|daily limit/)
+    // Refused before any counter: a paused request uses nobody's allowance.
+    expect(h.daily).not.toHaveBeenCalled()
+    expect(h.extract).not.toHaveBeenCalled()
+  })
+
+  it('fails closed: a page is not read when the site-wide count cannot be taken', async () => {
+    signedIn(OWNER)
+    limiters({ [SITE_COUNTER]: 'down' })
+    const { POST } = await route()
+    const res = await POST(postPage({ league: LEAGUE_URL, text: 'settings page text' }) as never)
+    expect(res.status).toBe(503)
+    expect((await res.json()).error).toMatch(/unavailable right now/)
+    expect(h.extract).not.toHaveBeenCalled()
+    expect(h.store.size).toBe(0)
   })
 })
 
@@ -134,7 +350,8 @@ describe('building a snapshot', () => {
     const b = await (await POST(postPage({ league: '987654', text: 'standings page text' }) as never)).json()
     expect(b.checklist.ready).toBe(true)
     expect(b.checklist.teams.map((t: { name: string }) => t.name)).toEqual(['Turf Toe', 'Punt Club'])
-    expect(h.extract).toHaveBeenCalledWith({ text: 'standings page text' })
+    // The account goes with the page, so the spend meter can say who each read was for.
+    expect(h.extract).toHaveBeenCalledWith({ text: 'standings page text' }, { userId: OWNER })
   })
 
   it('keeps one user\'s snapshot invisible to another', async () => {
@@ -196,7 +413,7 @@ describe('building a snapshot', () => {
 })
 
 // Each case re-imports the whole import route (vi.resetModules), ~25s cold under a busy box.
-describe('the import routes let a snapshot through — and only a snapshot', { timeout: 120_000 }, () => {
+describe('the import routes let a snapshot through', { timeout: 120_000 }, () => {
   beforeEach(() => {
     vi.doMock('@/lib/league-import/commissionerGate', () => ({
       // Reaching the commissioner gate at all proves the provider gate let the request through.
@@ -227,8 +444,8 @@ describe('the import routes let a snapshot through — and only a snapshot', { t
     expect(r.body.error).toBe('REACHED_COMMISSIONER_GATE')
   })
 
-  it('a Yahoo API league is still refused as coming soon, even for that user', async () => {
-    signedIn(OWNER)
+  it('a Yahoo API league is refused as coming soon for a user outside the preview', async () => {
+    signedIn('cccccccc-0000-4000-8000-000000000000')
     const r = await preview('nfl.l.987654')
     expect(r.body.code).toBe('coming_soon')
   })

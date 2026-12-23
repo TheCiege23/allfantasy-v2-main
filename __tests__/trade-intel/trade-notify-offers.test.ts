@@ -266,6 +266,8 @@ describe('🛑 an offer goes only to the managers in it, linked to their own cop
         give: { assets: [{ kind: 'player', name: 'C.J. Stroud', rosterPlayerId: 'p2', providerIdentity: { provider: 'sleeper', id: 'p2', position: 'QB', team: 'HOU' } }], unpriceable: [] },
         get: { assets: [{ kind: 'player', name: 'Nico Collins', rosterPlayerId: 'p1', providerIdentity: { provider: 'sleeper', id: 'p1', position: 'WR', team: 'HOU' } }], unpriceable: [] },
         viewerSide: true,
+        // The other roster in the offer, so it gets its own letter.
+        partner: '4',
       },
     )
     expect(mail.html).toContain('https://af.test/core?league=af-B#league-type')
@@ -302,6 +304,7 @@ describe('🛑 an offer goes only to the managers in it, linked to their own cop
       get: { assets: [{ kind: 'player', name: 'Luka Doncic', rosterPlayerId: 'p1',
         providerIdentity: { provider: 'sleeper', id: 'p1', position: 'PG', team: 'LAL' } }], unpriceable: [] },
       viewerSide: true,
+      partner: '4',
     })
     expect(h.sendEmail.mock.calls[0][0].subject).toContain('B for you: you get Luka Doncic for Jayson Tatum')
   })

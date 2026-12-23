@@ -89,6 +89,48 @@ export type LeagueFaabState = {
   weeksLeft: number
   /** Regular-season weeks in all. */
   seasonWeeks: number
+  /** How good this league's free agents are against a standard league's (`waiverWire`). Absent = not known, and unmoved. */
+  wire?: WaiverWire | null
+}
+
+/** Players a standard 12-team league holds, by sport: what "the usual waiver wire" is measured from. */
+const STANDARD_HELD: Record<string, number> = { NFL: 180, NFL_DYNASTY: 300, NBA: 156, NHL: 228, MLB: 300, NCAAB: 156, NCAAF: 216, SOCCER: 180 }
+/** A deep league's wire is thin, never worthless; a shallow one's is better, never a second roster. */
+const WIRE_FLOOR = 0.25
+const WIRE_CEILING = 1.25
+
+export type WaiverWire = { held: number; strength: number }
+
+/**
+ * What FAAB can buy depends on who is left to buy (2026-12-22). Measured on our own leagues: an NFL league holds
+ * anywhere from about 160 players to 670, and on the dynasty chart the best player nobody holds is worth over 1,000
+ * in the first and under 50 in the second. Yet $10 was worth the same in both. The players a league already holds are
+ * a fact on file for every sport and platform, so the strength of its wire is the standard league's count over its own.
+ *
+ * Null when the league holds under half the standard: it has not drafted yet, so its wire says nothing.
+ */
+export function waiverWire(held: number, sport: string | null | undefined, dynastyBook = false): WaiverWire | null {
+  const key = String(sport ?? '').trim().toUpperCase()
+  const standard = STANDARD_HELD[key === 'NFL' && dynastyBook ? 'NFL_DYNASTY' : key]
+  if (!standard || !Number.isFinite(held) || held < standard / 2) return null
+  return { held, strength: Math.max(WIRE_FLOOR, Math.min(WIRE_CEILING, standard / held)) }
+}
+
+/** The fact behind the wire's move, or nothing when it moved the price by less than 5%. */
+export function waiverWireNote(wire: WaiverWire | null | undefined): string {
+  const pct = wire ? Math.round(Math.abs(wire.strength - 1) * 100) : 0
+  if (!wire || pct < 5) return ''
+  const held = wire.held.toLocaleString('en-US')
+  return wire.strength < 1
+    ? ` This league already holds ${held} players, so its waiver wire is thin and FAAB counts ${pct}% less.`
+    : ` This league holds only ${held} players, so better free agents are left and FAAB counts ${pct}% more.`
+}
+
+/** What a grade on the NFL chart says about the FAAB in it. */
+export function leagueFaabNote(state: LeagueFaabState): string {
+  if (state.weeksLeft <= 0) return 'The regular season is over, so FAAB buys nothing more this year.'
+  const share = state.balances.length ? 'its share of the FAAB this league still holds' : 'its share of one season budget'
+  return `FAAB is worth ${share}, with ${state.weeksLeft} of ${state.seasonWeeks} weeks left to spend it.${waiverWireNote(state.wire)}`
 }
 
 /**
@@ -96,7 +138,7 @@ export type LeagueFaabState = {
  * already uses, for every other league): its share of the FAAB the league still holds, times what the
  * waiver wire has left to give this season.
  *
- *   value = 1800 × amount ÷ (the league's average remaining FAAB) × (weeks left ÷ season weeks)
+ *   value = 1800 × amount ÷ (the league's average remaining FAAB) × (weeks left ÷ season weeks) × the wire
  *
  * ANCHORED TO THE LINEAR FORMULA, so it moves nothing it should not: in week 1, with every team holding the
  * full budget, it IS `normalizedFaabValue` — the whole wire's worth is 1800 per team's budget then, and a
@@ -126,7 +168,14 @@ export function leagueFaabValue(
   const share = Math.min(amt / total, 1)
   const time = Math.max(0, Math.min(1, left / weeks))
   // The whole wire's worth now: one full budget's value per team, scaled to the season left.
-  return Math.round(share * FAAB_FULL_BUDGET_VALUE * balances.length * time)
+  return Math.round(share * FAAB_FULL_BUDGET_VALUE * balances.length * time * (state.wire?.strength ?? 1))
+}
+
+/** The same rule when the league's balances are not on file: a share of ONE budget, for the season left, on its wire. */
+export function budgetShareFaabValue(amount: number | null | undefined, budget: number | null | undefined, state: LeagueFaabState | null | undefined): number {
+  const whole = normalizedFaabValue(amount, budget)
+  if (!state || !(state.seasonWeeks > 0)) return whole
+  return Math.round(whole * Math.max(0, Math.min(1, state.weeksLeft / state.seasonWeeks)) * (state.wire?.strength ?? 1))
 }
 
 export interface SituationalFaabInput {

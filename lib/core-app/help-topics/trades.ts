@@ -6,7 +6,7 @@ import type { HelpTopic } from '../helpTopics'
  * claim rests on.
  *
  *   tradeGrade ............... lib/decision-os/trade/tradeGrade.ts signedGapPct (÷ the LARGER side), gradeTrade
- *                              (any unpriced asset withholds), partnerLetter = mirror; lib/trade-intel/gradeScale.ts
+ *                              (any unpriced asset withholds), partnerLetter = mirror until withYourTeamLetter; lib/trade-intel/gradeScale.ts
  *                              projectedLetterFor, PROJECTED_EVEN_BAND 10 / PROJECTED_STRONG_BAND 25
  *   tradeFairnessScore ....... lib/lineup-optimizer.ts computeValueFairness (50 + 50·tanh(gap ÷ 0.3·total));
  *                              runTradeConsoleAnalysis.ts (league totals; label = tradeGradeLabel);
@@ -43,21 +43,21 @@ export const TRADES_TOPICS = {
   tradeGrade: {
     en: {
       title: 'The trade grade',
-      body: 'The letter compares the value a side receives with the value it sends, as a percent of the larger side. Within 10% is a C (even); 10–24% is a B or a D; 25% or more is an A or an F. The other team’s letter is the exact mirror, so the partner in an A deal holds an F. If any asset can’t be priced, no letter is given — a missing price is never counted as zero.',
+      body: 'The letter compares the value a side receives with the value it sends, as a percent of the larger side. Within 10% is a C (even); 10–24% is a B or a D; 25% or more is an A or an F. In your trade history the other team’s letter is the exact mirror. On your own trades each team is graded on its own roster, so both can win. If any asset can’t be priced, no letter is given — a missing price is never counted as zero.',
     },
     es: {
       title: 'La calificación del intercambio',
-      body: 'La letra compara el valor que recibe un lado con el que envía, como porcentaje del lado mayor. Dentro del 10% es una C (equilibrado); del 10 al 24%, una B o una D; 25% o más, una A o una F. La letra del otro equipo es el reflejo exacto, así que el socio de un intercambio A tiene una F. Si algún activo no tiene precio, no se da letra: un precio que falta nunca cuenta como cero.',
+      body: 'La letra compara el valor que recibe un lado con el que envía, como porcentaje del lado mayor. Dentro del 10% es una C (equilibrado); del 10 al 24%, una B o una D; 25% o más, una A o una F. En tu historial de intercambios, la letra del otro equipo es el reflejo exacto. En tus propios intercambios cada equipo se califica con su propia plantilla, así que ambos pueden ganar. Si algún activo no tiene precio, no se da letra: un precio que falta nunca cuenta como cero.',
     },
   },
   tradeFairnessScore: {
     en: {
       title: 'Score out of 100',
-      body: '50 is even. Above 50 the deal favours you, below 50 it favours the other team, and it flattens toward 0 or 100 as the gap grows: 50 + 50 × tanh(the value gap ÷ 30% of both sides’ combined value). It uses the same league values as the letter, and the word beside it uses the letter’s own bands.',
+      body: '50 is even. Above 50 the deal favours you, below 50 it favours the other team, and it flattens toward 0 or 100 as the gap grows: 50 + 50 × tanh(the value gap ÷ 30% of both sides’ combined value). It uses the same league values as the letter, and the word beside it uses the letter’s own bands. “Good for both teams” means each team gains at least 3% on its own roster.',
     },
     es: {
       title: 'Puntuación sobre 100',
-      body: '50 es equilibrado. Por encima de 50 el intercambio te favorece, por debajo favorece al otro equipo, y se aplana hacia 0 o 100 a medida que crece la diferencia: 50 + 50 × tanh(diferencia de valor ÷ 30% del valor combinado de ambos lados). Usa los mismos valores de liga que la letra, y la palabra de al lado usa las mismas franjas que la letra.',
+      body: '50 es equilibrado. Por encima de 50 el intercambio te favorece, por debajo favorece al otro equipo, y se aplana hacia 0 o 100 a medida que crece la diferencia: 50 + 50 × tanh(diferencia de valor ÷ 30% del valor combinado de ambos lados). Usa los mismos valores de liga que la letra, y la palabra de al lado usa las mismas franjas que la letra. «Bueno para ambos equipos» significa que cada equipo gana al menos un 3% con su propia plantilla.',
     },
   },
   tradeValueBalance: {
@@ -83,11 +83,11 @@ export const TRADES_TOPICS = {
   tradeRosterFit: {
     en: {
       title: 'How it fits your roster',
-      body: 'The same trade, valued for your roster. A player who fills an empty starting spot is worth more to you, especially if nobody good is on waivers at that position. Sending away a starter you can’t replace costs more, and sending away extra depth costs a little less. On your own trades, your grade uses these numbers. The market grade next to it is the same trade on league value alone — that’s what the other manager and trade history see. Your place in the standings doesn’t change it, and it isn’t a chance of winning.',
+      body: 'The same trade, valued for your roster. A player who fills an empty starting spot is worth more to you, especially if nobody good is on waivers at that position. Sending away a starter you can’t replace costs more, and sending away extra depth costs a little less. On your own trades, your grade uses these numbers. The market grade next to it is the same trade on league value alone — that’s what trade history shows. In leagues where future seasons count, your place in the standings matters too: this season’s points count 25% more if you’re clear of the last playoff spot and 25% less if you’re well behind it. It isn’t a chance of winning.',
     },
     es: {
       title: 'Cómo encaja en tu plantilla',
-      body: 'El mismo intercambio, valorado para tu plantilla. Un jugador que cubre un puesto titular vacío vale más para ti, sobre todo si no hay nadie bueno en esa posición entre los agentes libres. Enviar a un titular que no puedes reemplazar cuesta más, y enviar profundidad sobrante cuesta un poco menos. En tus propios intercambios, tu nota usa estos números. La nota de mercado a su lado es el mismo intercambio solo por valor de liga: es lo que ven el otro mánager y el historial. Tu posición en la clasificación no la cambia, y no es una probabilidad de ganar.',
+      body: 'El mismo intercambio, valorado para tu plantilla. Un jugador que cubre un puesto titular vacío vale más para ti, sobre todo si no hay nadie bueno en esa posición entre los agentes libres. Enviar a un titular que no puedes reemplazar cuesta más, y enviar profundidad sobrante cuesta un poco menos. En tus propios intercambios, tu nota usa estos números. La nota de mercado a su lado es el mismo intercambio solo por valor de liga: es lo que muestra el historial. En las ligas donde cuentan las temporadas futuras, tu lugar en la clasificación también importa: los puntos de esta temporada cuentan un 25% más si estás claramente por encima del último puesto de playoffs y un 25% menos si estás muy por debajo. No es una probabilidad de ganar.',
     },
   },
   tradeAfThisWeek: {

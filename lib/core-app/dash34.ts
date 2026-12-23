@@ -711,14 +711,14 @@ async function loadDash34Data(
   const injuryRowsPromise = timing.read('injuries', () => readInjuryFeed(sports, options))
   const nflFixturesPromise = timing.read('schedule', () =>
     sports.includes('NFL') ? readNflFixtures(now, options) : Promise.resolve([]))
-  const [teams, nextGames, injuryChecks, formatRows, chopped] = await Promise.all([
-    timing.read('league', () => prisma.leagueTeam.findMany({
-      where: { claimedByUserId: userId, leagueId: { in: activeIds } },
-      select: {
-        leagueId: true, id: true, teamName: true, ownerName: true,
-        platformUserId: true, externalId: true, isCommissioner: true, isCoCommissioner: true,
-      },
-    }).catch(fellBack(options, 'teams', []))),
+  const teamsRead = timing.read('league', () => prisma.leagueTeam.findMany({
+    where: { claimedByUserId: userId, leagueId: { in: activeIds } },
+    select: {
+      leagueId: true, id: true, teamName: true, ownerName: true,
+      platformUserId: true, externalId: true, isCommissioner: true, isCoCommissioner: true,
+    },
+  }).catch(fellBack(options, 'teams', [])))
+  const contextRead = Promise.all([
     readNextGames(sports, now, options, userId),
     Promise.all(sports.filter(s => s !== 'SOCCER').map(s => readInjurySyncFreshness(s))),
     timing.read('format', () => prisma.league.findMany({
@@ -730,12 +730,12 @@ async function loadDash34Data(
       select: { leagueId: true, rosterId: true },
     }).catch(() => []),
   ])
+  // Ownership alone gates roster reads. Let the bounded provider pool work while
+  // unrelated league context loads. Observe early rejection until the join below,
+  // which still propagates the original failure.
+  void contextRead.catch(() => {})
+  const teams = await teamsRead
   const teamByLeague = new Map(teams.map((t) => [t.leagueId, t]))
-  const formatByLeague = new Map(formatRows.map(l => [l.id, l]))
-  const platformByLeague = new Map(active.map((l) => [l.id, formatByLeague.get(l.id)?.platform ?? l.platform]))
-  // A native league of another sport holds Rolling Insights ids, never Sleeper ids (rosterIdSpace.ts).
-  const sportByLeague = new Map(active.map((l) => [l.id, l.sport]))
-  const choppedTeams = new Set(chopped.map(r => `${r.leagueId}:${r.rosterId}`))
   /*
    * ⚠ ROSTERS ARE MATCHED PER LEAGUE, NOT AGAINST ONE GLOBAL CANDIDATE LIST.
    * `LeagueTeam.externalId` holds values like "4" — a global `platformUserId IN
@@ -755,7 +755,7 @@ async function loadDash34Data(
   }))
 
   const sleeperLeagues = active.filter((l) => String(l.platform).toLowerCase() === 'sleeper')
-  const [storedRosters, eliminatedRows, liveRosters] = await Promise.all([
+  const [storedRosters, eliminatedRows, liveRosters, context] = await Promise.all([
     timing.read('roster', () => rosterOr.length
       ? prisma.roster.findMany({
           where: { OR: rosterOr },
@@ -791,7 +791,14 @@ async function loadDash34Data(
       })
       return found.flatMap((row) => (row ? [row] : []))
     }),
+    contextRead,
   ])
+  const [nextGames, injuryChecks, formatRows, chopped] = context
+  const formatByLeague = new Map(formatRows.map(l => [l.id, l]))
+  const platformByLeague = new Map(active.map((l) => [l.id, formatByLeague.get(l.id)?.platform ?? l.platform]))
+  // A native league of another sport holds Rolling Insights ids, never Sleeper ids (rosterIdSpace.ts).
+  const sportByLeague = new Map(active.map((l) => [l.id, l.sport]))
+  const choppedTeams = new Set(chopped.map(r => `${r.leagueId}:${r.rosterId}`))
   const sleeperIds = new Set(sleeperLeagues.map((l) => l.id))
   // In Sleeper ids: an ESPN roster translated (ESPN 12483 is Stafford, Sleeper 12483 Jack Bech), any
   // other foreign one emptied. One read covers every ESPN league.

@@ -16,16 +16,22 @@
  * differs from it, among them an 18-team ESPN knockout league confirmed as guillotine whose stored concept
  * still says `redraft`. Reading the concept alone skipped that league, and would have cleared the bracket of
  * a league somebody confirmed as redraft.
+ *
+ * 🛑 AND IT IS READ AS ITS BASE FORMAT, NOT BY NAME (2026-12-23). Survivor Guilly (`survivor_guillotine`) is one
+ * format on the guillotine chassis: it chops every week and has no playoffs. Matching the confirmed type against
+ * `guillotine` by name skipped it, so the one production league confirmed as Survivor Guilly got its host's 6-team
+ * bracket back on its first refresh after the rule above reached the worker. `readConfirmedLeagueColumn` gives the
+ * base format a confirmation stands for: Survivor Guilly is guillotine, Pirate is the commissioner's own answer.
  */
-import { readConfirmedLeagueConcept } from '@/lib/league/leagueConceptOptions'
+import { readConfirmedLeagueColumn } from '@/lib/league/leagueConceptOptions'
 
 function asObject(v: unknown): Record<string, unknown> | null {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
 }
 
-/** The confirmed type when a person gave one, else the concept the import settled on. */
+/** The base format of the confirmed type when a person gave one, else the concept the import settled on. */
 function isGuillotine(settings: Record<string, unknown>): boolean {
-  return (readConfirmedLeagueConcept(settings) ?? asObject(settings.conceptRules)?.concept) === 'guillotine'
+  return (readConfirmedLeagueColumn(settings) ?? asObject(settings.conceptRules)?.concept) === 'guillotine'
 }
 
 export function clearPlayoffFieldForGuillotine(settings: Record<string, unknown>): Record<string, unknown> {

@@ -104,8 +104,11 @@ function card(trade: LeagueTradeHistoryItem, extra: Partial<React.ComponentProps
 
 describe('PendingTradeCard — the provider card shape with the AF read on top', () => {
   it('puts the proposer first, like the provider does', () => {
-    const t = card(INCOMING).container.textContent ?? ''
-    expect(t).toContain('Cold Takes FC has proposed a trade')
+    const { container } = card(INCOMING)
+    // The headline says the whole deal (2026-12-23); the two blocks follow it.
+    const headline = container.querySelector('[data-testid="pending-trade-headline"]')!.textContent!
+    expect(headline).toMatch(/^Cold Takes FC offers Bijan Robinson and .*2027.* for your CeeDee Lamb\.$/)
+    const t = (container.textContent ?? '').replace(headline, '')
     expect(t.indexOf('Cold Takes FC')).toBeLessThan(t.indexOf('You'))
     // Each block lists what that manager GETS: Cold Takes gets CeeDee (yours), you get Bijan (theirs).
     expect(t.indexOf('CeeDee Lamb')).toBeLessThan(t.indexOf('Bijan Robinson'))
@@ -232,6 +235,8 @@ describe('PendingTradeCard — the provider card shape with the AF read on top',
     expect(t).toContain('$25 FAAB')
     expect(t).toContain('Improves survival odds.')
     expect(t).toContain('Adds waiver flexibility.')
+    // Who got what is unknown, so the headline names the proposer and guesses nothing.
+    expect(t).toContain('Alpha has proposed a trade')
     // No `received` on a three-team row: who got what is unknown, so it keeps "sends" rather than "gets: Nothing".
     expect(t).not.toContain('Nothing')
     expect(t).toContain('sends')
@@ -249,11 +254,30 @@ describe('PendingTradeCard — the provider card shape with the AF read on top',
         { rosterId: 'r3', name: 'Gamma', avatarUrl: null, isViewer: false, assets: [asset('c1', '$25 FAAB')], received: [asset('b1', '2027 1st')], grade: 'C', reason: null },
       ],
     })
-    const t = container.textContent ?? ''
+    const headline = container.querySelector('[data-testid="pending-trade-headline"]')!.textContent!
+    for (const word of ['Alpha', 'Gamma', 'Josh Allen', '2027 1st', '$25 FAAB']) expect(headline).toContain(word)
+    const t = (container.textContent ?? '').replace(headline, '')
     expect(t).not.toContain('sends')
     expect(t.indexOf('Alpha')).toBeLessThan(t.indexOf('$25 FAAB'))
     expect(t.indexOf('$25 FAAB')).toBeLessThan(t.indexOf('Beta'))
     expect(t.indexOf('Beta')).toBeLessThan(t.indexOf('Josh Allen'))
     expect(t.indexOf('Gamma')).toBeLessThan(t.indexOf('2027 1st'))
+  })
+
+  // 2026-12-23: a 3 to 5 team deal is graded once per team; the old card had no letter for any of them.
+  it('a three-team proposal shows each team its own letter', () => {
+    const asset = (id: string, label: string) => ({ id, label, sublabel: null, headshotUrl: null, accent: 'teal' as const })
+    const side = (rosterId: string, name: string, isViewer: boolean, out: string, back: string) => ({ rosterId, name, avatarUrl: null, isViewer, assets: [asset(out, `Player ${out}`)], received: [asset(back, `Player ${back}`)], grade: null, reason: null })
+    const own = (letter: 'A' | 'B' | 'C') => ({ graded: true as const, letter, partnerLetter: 'C' as const, label: 'x', giveValue: 1, getValue: 1 })
+    const { container } = card({
+      ...INCOMING, direction: 'complete', proposerName: 'Alpha', proposerRosterId: 'r1',
+      participantSides: [side('r1', 'Alpha', false, 'a', 'c'), side('r2', 'Beta', true, 'b', 'a'), side('r3', 'Gamma', false, 'c', 'b')],
+      dealGrades: { teams: [{ rosterId: 'r1', grade: own('A') }, { rosterId: 'r2', grade: own('B') }, { rosterId: 'r3', grade: own('C') }] },
+    })
+    const t = (container.textContent ?? '').replace(container.querySelector('[data-testid="pending-trade-headline"]')!.textContent!, '')
+    const block = (name: string, next?: string) => t.slice(t.indexOf(name), next ? t.indexOf(next) : undefined)
+    expect(block('Alpha', 'Beta')).toMatch(/A(?![a-z])/)
+    expect(block('Beta', 'Gamma')).toMatch(/B(?![a-z])/)
+    expect(block('Gamma')).toMatch(/C(?![a-z])/)
   })
 })

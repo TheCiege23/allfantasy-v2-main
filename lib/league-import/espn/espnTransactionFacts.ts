@@ -81,7 +81,19 @@ export function espnTransactionFactRows(
 ): ProviderTransactionFactInput[] {
   const season = payload.league.season ?? null
   const sport = payload.league.sport
-  return payload.transactions.flatMap((transaction) =>
+  /*
+   * 🛑 A WHOLE TRADE IS STILL WRITTEN HERE ONE MESSAGE AT A TIME. A fact row's id is derived from the message
+   * id, the player and the entry's position, and 590 trade rows were written that way before a trade's
+   * messages were joined (`mergeEspnTradeMessages`). Writing the joined trade under its own id would leave
+   * every one of those rows beside a second copy. So each message keeps the rows it always had, and gains
+   * `espnTradeId`, the trade they belong to.
+   */
+  const messages = payload.transactions.flatMap((transaction) =>
+    transaction.pieces && transaction.pieces.length > 1
+      ? transaction.pieces.map((piece) => ({ transaction: piece, espnTradeId: transaction.transactionId as string | null }))
+      : [{ transaction, espnTradeId: null as string | null }],
+  )
+  return messages.flatMap(({ transaction, espnTradeId }) =>
     buildEspnTransactionEntries(transaction).map((entry, entryIndex) => ({
       provider: 'espn',
       upstreamTransactionId: transaction.transactionId,
@@ -92,7 +104,7 @@ export function espnTransactionFactRows(
       playerId: entry.playerId ?? null,
       managerId: entry.rosterId ?? null,
       rosterId: entry.rosterId ?? null,
-      payload: entry.payload,
+      payload: espnTradeId ? { ...entry.payload, espnTradeId } : entry.payload,
       season,
       weekOrPeriod: null,
       occurredAt: entry.createdAt,

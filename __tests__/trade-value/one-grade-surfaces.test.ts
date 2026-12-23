@@ -454,7 +454,7 @@ describe('College redraft — points over replacement, never the private scale (
     // (`conceptGradingRegistry.ts`; parity with the old `sport === 'NCAAF'` gate is in concept-grading-registry.test.ts).
     expect(src).toMatch(/rule\.grader === 'ncaaf_college'\s*\?\s*createNcaafLeagueGrader\(/)
     expect(code('lib/decision-os/trade/conceptGradingRegistry.ts')).toMatch(/redraft: \{ NFL: CHART, NCAAF: COLLEGE_REDRAFT/)
-    const college = src.indexOf('await college.grade(give, get)')
+    const college = src.indexOf('await college.grade(give, get, teams)')
     const chart = src.indexOf('resolveAssets(give, opts)')
     expect(college).toBeGreaterThan(-1)
     expect(chart).toBeGreaterThan(college)
@@ -464,7 +464,7 @@ describe('College redraft — points over replacement, never the private scale (
     const src = code('lib/trade-value-console/runTradeConsoleAnalysis.ts')
     expect(src).toMatch(/effectiveSport === 'NCAAF'[\s\S]{0,80}createNcaafLeagueGrader\(/)
     expect(src).toMatch(/applyCollegeGrade\(leagueGrade, collegeView\)/)
-    expect(src).toMatch(/collegeGrader \? await collegeGrader\.grade\(counterGive, counterGet\)/)
+    expect(src).toMatch(/collegeGrader \? await collegeGrader\.grade\(counterGive, counterGet, dealTeams\)/)
   })
 
   it('the college value reads no chart and no private scale', () => {
@@ -510,8 +510,8 @@ describe('Nightly trade agent — suggests only what the one grade reads C for b
   it('grades every package with the one grader, from each side with that side’s own roster', () => {
     const src = code('lib/decision-os/trade/tradeAgent.ts')
     expect(src).toMatch(/createLeagueTradeGrader/)
-    expect(src).toMatch(/grader\.grade\(\{ give: toInputs\(give\), get: toInputs\(get\), viewerSide: true, needRoster: \{ playerData: myRoster\.playerData \} \}\)/)
-    expect(src).toMatch(/grader\.grade\(\{ give: toInputs\(get\), get: toInputs\(give\), viewerSide: true, needRoster: \{ playerData: partnerRoster\.playerData \} \}\)/)
+    expect(src).toMatch(/grader\.grade\(\{ give: toInputs\(give\), get: toInputs\(get\), viewerSide: true, needRoster: \{ playerData: myRoster\.playerData, rosterId: myRoster\.id \} \}\)/)
+    expect(src).toMatch(/grader\.grade\(\{ give: toInputs\(get\), get: toInputs\(give\), viewerSide: true, needRoster: \{ playerData: partnerRoster\.playerData, rosterId: partnerRoster\.id \} \}\)/)
     expect(src).toMatch(/qualifyDeal\(viewer, theirs\)/)
   })
 

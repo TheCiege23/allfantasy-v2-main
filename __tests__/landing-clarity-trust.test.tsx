@@ -56,10 +56,12 @@ describe('what it is, in the first screen', () => {
 })
 
 describe('platforms: every sentence reads the live list', () => {
-  // Positive control: the config really has several live platforms and at least one "soon".
-  it('control: the config has live and soon platforms to tell apart', () => {
+  // Positive control: there are live platforms to look for, and every platform is on one list or the
+  // other. None is "soon" since Yahoo went live 2026-12-22; landing-yahoo-soon-note.test.tsx switches
+  // one off and checks the page stops naming it.
+  it('control: every platform is either live or soon, and several are live', () => {
     expect(LIVE.length).toBeGreaterThan(2)
-    expect(SOON.length).toBeGreaterThan(0)
+    expect([...LIVE, ...SOON].sort()).toEqual(getLandingConnectPlatforms().map((p) => p.name).sort())
   })
 
   it.each(LANDING_LANGS)('%s: platform claims follow the live list, and no "soon" platform is named', (lang) => {

@@ -8,10 +8,16 @@ import type { TradeAssetInput } from '@/lib/trade-value-console/types'
 import type { TradeGradeView } from './tradeGrade'
 import { loadNcaafClassYears, loadNcaafRedraftBase, type NcaafRedraftBaseResult } from './ncaafRedraftContext'
 import { gradeNcaafRedraftDeal, ncaafDealPositions, ncaafPickRefusal, NCAAF_C2C_PICK_REASON, NCAAF_SEASON_ONLY_PICKS_REASON } from './ncaafRedraftValue'
-import { gradeSportDynastyDeal, priceSportDynastySides, FULL_SEASON_GAMES } from './sportDynastyValue'
+import { boardDynastyValues, gradeSportDynastyDeal, isSalaryCapLeagueType, priceSportDynastySides, FULL_SEASON_GAMES } from './sportDynastyValue'
+import { gradeSalaryCapBoardDeal } from './salaryCapBoardGrade'
+import { loadContracts } from './loadContracts'
 import { collegeGradingFor } from './conceptGradingRegistry'
 import { nextRookieDraftYear } from './sportPointsContext'
-import { indexBoard, type BoardPlayer } from './sportPointsValue'
+import { indexBoard, type BoardPlayer, type LineupSlot } from './sportPointsValue'
+import { withBoardTeams } from './boardTeamNeed'
+import { sportNeedBoard } from './needBoards'
+import type { DealTeams } from './teamGrade'
+import { allowedPositionsForSlot } from '@/lib/redraft/lineupValidation'
 import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
 import { loadLeagueFaab } from './leagueFaabBalances'
 import { sportPickSlots, type LoadSportPickSlots } from './sportPickSlots'
@@ -27,8 +33,11 @@ import type { LeagueFaab } from './boardFaabValue'
  * the reason where the format's adjustment has no college form. Never the NFL chart.
  */
 type NcaafLeagueGrader = {
-  /** A grade, or null when another sub-grader owns this league type (Zombie). */
-  grade(give: readonly TradeAssetInput[], get: readonly TradeAssetInput[]): Promise<TradeGradeView | null>
+  /**
+   * A grade, or null when another sub-grader owns this league type (Zombie). `teams` gives each side its own letter
+   * (`./boardTeamNeed.ts`); without it the grade is league value.
+   */
+  grade(give: readonly TradeAssetInput[], get: readonly TradeAssetInput[], teams?: DealTeams | null): Promise<TradeGradeView | null>
   priceDivision(give: readonly TradeAssetInput[], get: readonly TradeAssetInput[]): Promise<TradeGradeView | ReturnType<typeof priceSportDynastySides> | null>
 }
 
@@ -39,15 +48,18 @@ type NcaafLeagueGraderDeps = {
   loadFaab?: (leagueId: string) => Promise<LeagueFaab | null>
   /** Where the next entry draft's picks land. Absent: this league's stored standings and draft order. */
   loadPickSlots?: LoadSportPickSlots
+  /** A SALARY-CAP league's contracts. Absent: the production loader. */
+  loadContracts?: typeof loadContracts
 }
 
-/** Starting slots per team, or null when the lineup cannot be read. */
-function collegeStartersPerTeam(settings: unknown): number | null {
+/** The league's starting slots; empty when the lineup cannot be read. */
+function collegeLineup(settings: unknown): LineupSlot[] {
   try {
-    const slots = [...resolveRedraftRosterConfig('NCAAF', settings).starterCapacities].reduce((n, [, count]) => n + count, 0)
-    return slots > 0 ? slots : null
+    return [...resolveRedraftRosterConfig('NCAAF', settings).starterCapacities].map(([slot, count]) => ({
+      slot, count, eligible: allowedPositionsForSlot('NCAAF', slot),
+    }))
   } catch {
-    return null
+    return []
   }
 }
 
@@ -77,9 +89,15 @@ export function createNcaafLeagueGrader(
   const isKeeper = String(league.leagueType.type).toLowerCase() === 'keeper'
   let faab: Promise<LeagueFaab | null> | null = null
   const faabOnce = () => (faab ??= (deps.loadFaab ?? loadLeagueFaab)(league.id).catch(() => null))
+  const isCap = isSalaryCapLeagueType(league.leagueType.type)
+  let contracts: ReturnType<typeof loadContracts> | null = null
+  const contractsOnce = async () => league.season
+    ? (contracts ??= (deps.loadContracts ?? loadContracts)(league.id, league.season).catch(() => new Map()))
+    : new Map<string, never>()
   let base: Promise<NcaafRedraftBaseResult> | null = null
   let eligibility: Promise<Map<string, number>> | null = null
-  const startersPerTeam = collegeStartersPerTeam(league.settings)
+  const lineup = collegeLineup(league.settings)
+  const startersPerTeam = lineup.reduce((n, slot) => n + slot.count, 0) || null
   // A Campus side's draft has its own order, so only a whole-league draft follows these standings.
   const pickSlotsFor = sportPickSlots(league.campusOnly ? null : league, 'NCAAF', deps.loadPickSlots)
   const baseOnce = () =>
@@ -87,7 +105,7 @@ export function createNcaafLeagueGrader(
       .loadBase({ id: league.id, platform: league.platform, settings: league.settings, ...(league.campusOnly ? { campusOnly: true } : {}) })
       .catch((): NcaafRedraftBaseResult => ({ ok: false, reason: 'This league’s college values could not be loaded just now.' })))
 
-  async function evaluate<T>(give: readonly TradeAssetInput[], get: readonly TradeAssetInput[], priceDynasty: (args: Parameters<typeof gradeSportDynastyDeal>[0]) => T): Promise<TradeGradeView | T | null> {
+  async function evaluate<T>(give: readonly TradeAssetInput[], get: readonly TradeAssetInput[], priceDynasty: (args: Parameters<typeof gradeSportDynastyDeal>[0]) => T, teams: DealTeams | null = null): Promise<TradeGradeView | T | null> {
     if (!plan) return null
     if ('withheld' in plan) return { graded: false, reason: plan.withheld, basis: null }
     if (!isDynasty) {
@@ -164,14 +182,31 @@ export function createNcaafLeagueGrader(
       })
     }
     const replacementByPosition = await loaded.base.replacementFor(positions)
-    return gradeNcaafRedraftDeal({
+    const view = gradeNcaafRedraftDeal({
       give, get,
       ctx: { rostered, perGameByRosterId, replacementByPosition, window, faab: leagueFaab,
         ...(league.leagueSize && startersPerTeam ? { starters: league.leagueSize * startersPerTeam } : {}), ...(isKeeper ? { keeper: { teams: league.leagueSize ?? null } } : {}) },
     })
+    if (!teams) return view
+    const board: BoardPlayer[] = rostered.flatMap((player) => {
+      const line = perGameByRosterId.get(player.rosterPlayerId)
+      const position = line?.position ?? player.position
+      return line && position ? [{ id: player.rosterPlayerId, name: player.name, position, perGame: line.perGame, aliases: [], sampleGames: null }] : []
+    })
+    return withBoardTeams(view, { give, get, teams, board: sportNeedBoard({ board, replacementByPosition, rosterIndex: indexBoard(board, true) }, () => lineup) })
   }
   return {
-    grade: (give, get) => evaluate(give, get, gradeSportDynastyDeal),
+    grade: async (give, get, teams) => {
+      const capContracts = isCap ? await contractsOnce() : null
+      return evaluate(give, get, (deal) => {
+        const plain = gradeSportDynastyDeal(deal)
+        const view = capContracts ? gradeSalaryCapBoardDeal(plain, {
+          assets: [...give, ...get], season: league.season ?? deal.ctx.window.season, board: deal.ctx.board, rosterIndex: deal.ctx.rosterIndex,
+          contracts: capContracts, values: () => boardDynastyValues(deal.ctx, deal.dynasty),
+        }) : plain
+        return teams ? withBoardTeams(view, { give, get, teams, board: sportNeedBoard(deal.ctx, () => lineup) }) : view
+      }, teams ?? null)
+    },
     priceDivision: (give, get) => evaluate(give, get, priceSportDynastySides),
   }
 }

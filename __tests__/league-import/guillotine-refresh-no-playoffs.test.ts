@@ -127,6 +127,24 @@ describe('imported guillotine league: no playoff field', () => {
     expect(guillotinePlayoffColumnPatch(confirmedRedraft)).toEqual({})
   })
 
+  it('a league confirmed as Survivor Guilly counts as guillotine: it chops weekly and has no playoffs', () => {
+    // Production, 2026-12-23: the confirmed type `survivor_guillotine` was matched against `guillotine` by name,
+    // skipped, and the host's 6-team bracket came back on the league's next refresh.
+    const hybrid = {
+      conceptRules: { concept: 'guillotine' },
+      leagueTypeConfirmation: { type: 'survivor_guillotine', confirmedAt: '2026-09-27T20:17:59.702Z' },
+      playoff_structure: { ...HOST_STRUCTURE },
+    }
+    const merged = republishCanonicalSettingsForRefresh(hybrid, fresh, bundle('guillotine'))
+    expect(bracketOf(merged)).toEqual({ top: 0, teams: 0, start: null, structure: 0 })
+    expect(guillotinePlayoffColumnPatch(merged)).toEqual({ playoffTeams: 0, playoffStartWeek: null })
+    // A Pirate league stands for its commissioner's base answer, so one on a redraft base keeps its bracket
+    // even where the import's stored concept says guillotine.
+    const pirate = { conceptRules: { concept: 'guillotine' }, leagueTypeConfirmation: { type: 'pirate', baseFormat: 'redraft' }, playoffSettings: { ...HOST_BRACKET } }
+    expect(clearPlayoffFieldForGuillotine(pirate)).toBe(pirate)
+    expect(guillotinePlayoffColumnPatch(pirate)).toEqual({})
+  })
+
   it('the helper leaves a league with no concept alone', () => {
     const settings = { playoffSettings: { ...HOST_BRACKET } }
     expect(clearPlayoffFieldForGuillotine(settings)).toBe(settings)

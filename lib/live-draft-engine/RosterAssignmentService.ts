@@ -1,3 +1,4 @@
+import { retryDraftTransaction } from './retryDraftTransaction'
 import { isNonplayer } from './draftInventory'
 import { DraftBlocker } from './validateFinalBoard'
 import type { Prisma } from '@prisma/client'
@@ -265,11 +266,11 @@ export async function finalizeRosterAssignments(
     return { teamsSynced, playersSynced, skippedPlayers, missingRosterRows }
   }
   if (!job) return persist(prisma)
-  return prisma.$transaction(async tx => {
+  return retryDraftTransaction(() => prisma.$transaction(async tx => {
     const latest = await tx.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER })
     if (latest?.id !== session.id || latest.version !== session.version) throw new DraftBlocker('superseded')
     return persist(tx)
-  }, { isolationLevel: 'Serializable', timeout: 15000 })
+  }, { isolationLevel: 'Serializable', timeout: 15000 }))
 }
 
 /** Drafts that add to rosters a league already has, rather than building them. */

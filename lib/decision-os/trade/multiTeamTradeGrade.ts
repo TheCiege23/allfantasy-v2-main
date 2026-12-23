@@ -15,6 +15,7 @@
  * measure); any asset the league's grader cannot price (that team has no letter, with the grader's reason).
  */
 import { projectedLetterFor, signedGapPct, type GradeLetter } from '@/lib/trade-intel/gradeScale'
+import type { gradeDeal as GradeDeal, LeagueTradeGrader } from './leagueTradeGrader'
 import { marketView, type TradeGradeView } from './tradeGrade'
 import type { GradeInputs } from './tradeGradeInputs'
 
@@ -104,6 +105,17 @@ export async function gradeMultiTeamDeal(args: {
     }),
   )
   return { teams, fairness: multiTeamFairness(teams) }
+}
+
+/**
+ * How every surface grades one team of an OPEN deal: the viewer's side on the viewer's roster, and each other team on
+ * its own (owner, 2026-12-22: every team gets its own letter). `gradeDeal` is passed in, so this module stays pure.
+ */
+export function gradeTeamWith(gradeDeal: typeof GradeDeal, grader: LeagueTradeGrader | null, viewerRosterId: string | null) {
+  return (side: MultiTeamSide): Promise<TradeGradeView> => {
+    const mine = viewerRosterId != null && side.rosterId === viewerRosterId
+    return gradeDeal(grader, { give: side.give, get: side.get, viewerSide: mine, ...(mine ? {} : { ownTeam: side.rosterId }) })
+  }
 }
 
 /**

@@ -70,6 +70,19 @@ function scoringLabel(scoring: string | null): string | null {
   return null
 }
 
+/**
+ * The public seat a provider roster id sits in. ONE rule, used by the view below and by the replay
+ * (service.ts `prepareDemoReplay`), so a replayed score can never land on a different seat than the
+ * one the page shows that team in. Null for a roster the demo has no alias for.
+ */
+export function seatOfRoster(src: Pick<SourceSnapshot, 'teams'>, aliasIndex: Map<string, number>): (rosterId: string) => number | null {
+  return (rosterId) => {
+    const team = src.teams.find((t) => rosterIdsMatch(t.externalId, rosterId))
+    const idx = team ? aliasIndex.get(team.key) : undefined
+    return idx === undefined ? null : aliasTeam(idx).slot
+  }
+}
+
 export type BuildResult = { view: DemoLeagueView; sensitive: SensitiveTerm[]; protectedStrings: string[] }
 
 export function buildDemoLeagueView(src: SourceSnapshot, aliasIndex: Map<string, number>, now = new Date()): BuildResult {
@@ -85,6 +98,7 @@ export function buildDemoLeagueView(src: SourceSnapshot, aliasIndex: Map<string,
   const teamByAnyId = (id: string): SourceTeam | undefined =>
     teamByRosterId(id) ?? src.teams.find((t) => t.platformUserId === id || t.claimedByUserId === id)
   const slotOf = (t: SourceTeam | undefined): number | null => (t ? aliasFor.get(t.key)?.slot ?? null : null)
+  const seatOf = seatOfRoster(src, aliasIndex)
 
   // ── Which weeks are over ───────────────────────────────────────────────────
   // One rule for the standings, the current week and Chimmy's recent form — see weekProgress.ts for
@@ -98,7 +112,7 @@ export function buildDemoLeagueView(src: SourceSnapshot, aliasIndex: Map<string,
   if (scored.length > 0) {
     const agg = new Map<number, Omit<DemoStandingRow, 'rank'>>()
     for (const r of scored) {
-      const slot = slotOf(teamByRosterId(r.rosterId))
+      const slot = seatOf(r.rosterId)
       if (slot == null) continue
       const a = agg.get(slot) ?? { slot, wins: 0, losses: 0, ties: 0, pointsFor: 0, pointsAgainst: 0 }
       if (r.pointsFor > r.pointsAgainst) a.wins += 1
@@ -138,9 +152,9 @@ export function buildDemoLeagueView(src: SourceSnapshot, aliasIndex: Map<string,
     }
     for (const pair of byMatchup.values()) {
       const [a, b] = pair
-      const aSlot = a ? slotOf(teamByRosterId(a.rosterId)) : null
+      const aSlot = a ? seatOf(a.rosterId) : null
       if (aSlot == null) continue
-      const bSlot = b ? slotOf(teamByRosterId(b.rosterId)) : null
+      const bSlot = b ? seatOf(b.rosterId) : null
       // Per game, not per week: in a live week a game that has not kicked off is "upcoming", not "live 0–0".
       const started = (a!.pointsFor > 0 || a!.pointsAgainst > 0) || Boolean(b && (b.pointsFor > 0 || b.pointsAgainst > 0))
       const status: DemoMatchup['status'] = weekFinal ? 'final' : started ? 'live' : 'upcoming'
@@ -160,7 +174,7 @@ export function buildDemoLeagueView(src: SourceSnapshot, aliasIndex: Map<string,
     const scores: DemoWeekScores['scores'] = []
     for (const r of src.weekRows) {
       if (r.week !== week) continue
-      const slot = slotOf(teamByRosterId(r.rosterId))
+      const slot = seatOf(r.rosterId)
       if (slot != null) scores.push({ slot, points: round1(r.pointsFor), matchupId: r.matchupId ?? null })
     }
     if (scores.length > 0) weeklyScores.push({ week, scores: scores.sort((a, b) => a.slot - b.slot) })
@@ -173,7 +187,7 @@ export function buildDemoLeagueView(src: SourceSnapshot, aliasIndex: Map<string,
     const games = new Map<number, number[]>()
     for (const r of src.weekRows) {
       if (r.week !== week || r.matchupId == null || r.pointsFor > 0 || r.pointsAgainst > 0) continue
-      const slot = slotOf(teamByRosterId(r.rosterId))
+      const slot = seatOf(r.rosterId)
       if (slot == null) continue
       games.set(r.matchupId, [...(games.get(r.matchupId) ?? []), slot])
     }

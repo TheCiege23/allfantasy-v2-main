@@ -1,5 +1,8 @@
 import { rosterSourceTeamId } from '@/lib/league-import/importedRosterIdentity'
 import { isRosterManagedBy } from '@/lib/league/rosterManager'
+import { isCollegeProspect } from '@/lib/core-app/dynastyRosterMarkers'
+import { rosterSlotReader } from '@/lib/trades/rosterSlots'
+import type { RosterSlot } from '@/lib/trades/rosterGroups'
 import { acceptedCoOwnerRosterId } from '@/lib/team-coowners/access'
 import { chimmyTradeTeams } from '@/lib/league-trade-engine/chimmyActor'
 import { rosterManagerHandles } from '@/lib/trade-screenshot/managerHandles'
@@ -109,6 +112,11 @@ export type TradeableRosterPlayer = {
   byeWeek: number | null
   /** Designation when one is on file; absence is not a statement of health. */
   injuryStatus: string | null
+  /**
+   * His spot on this roster: starter, bench, injured reserve, taxi or college. Null: no lineup is on file.
+   * Optional for the same rollout reason as `stock`.
+   */
+  slot?: RosterSlot | null
   /**
    * Which way this player's market value has moved over thirty days.
    *
@@ -635,6 +643,7 @@ export async function GET(
     rosters.map(async (r) => {
       const playerIds = rosterPlayerIds(r)
       const piratePlayers = pirateRoster(r)
+      const slotOf = rosterSlotReader(r.playerData)
       let players: TradeableRosterPlayer[] = playerIds.map((id) => ({
         id, name: id, position: null, team: null, imageUrl: null, byeWeek: null,
         injuryStatus: null, value: null, weeklyProjection: null, unpricedReason: null,
@@ -674,6 +683,7 @@ export async function GET(
            */
           byeWeek: byeForTeam(byeByTeam, hit?.team),
           injuryStatus: null,
+          slot: slotOf(id, isCollegeProspect(hit?.sport, league?.sport)),
           weeklyProjection: null,
         stock: null,
         stockDelta: null,

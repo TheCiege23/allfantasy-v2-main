@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const config = new Map<string, string>()
 const state = {
   admin: { status: 'admin' as 'admin' | 'none', user: { id: 'usr-admin', email: 'owner@example.test' } as { id?: string; email?: string } },
+  /** The AllFantasy account signed in to the same browser, as `getAppSessionAdminCandidate` reports it. */
+  account: { status: 'unauthenticated', source: 'none' } as { status: 'admin' | 'forbidden' | 'unauthenticated'; source: string; user?: { id?: string; email?: string } },
   role: 'commissioner',
   /** Per-league role override; falls back to `role`. */
   roles: {} as Record<string, string>,
@@ -70,7 +72,13 @@ vi.mock('@/lib/adminAuth', () => ({
       ? { ok: true, user: state.admin.user }
       : { ok: false, res: new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 }) },
   ),
+  // The route asks this when the admin session names no account (lib/demo-league/adminActor.ts).
+  getAppSessionAdminCandidate: vi.fn(async () => state.account),
 }))
+// Nobody is signed in beside the admin session unless a test says so.
+beforeEach(() => {
+  state.account = { status: 'unauthenticated', source: 'none' }
+})
 vi.mock('@/lib/league/permissions', () => ({
   getLeagueRole: vi.fn(async (leagueId: string) => state.roles[leagueId] ?? state.role),
   isCommissionerRole: (r: string) => r === 'commissioner' || r === 'co_commissioner',
@@ -98,11 +106,55 @@ describe('/api/admin/demo-league — only the admin who commissions the league c
     expect(config.size).toBe(0)
   })
 
-  it('refuses the shared admin password session (no user id)', async () => {
+  it('refuses the shared admin password session (no user id), and says an account is what is missing', async () => {
     state.admin.user = {}
+    const { PUT, DELETE } = await import('@/app/api/admin/demo-league/route')
+    const res = await PUT(put({ leagueId: 'lg-1' }))
+    expect(res.status).toBe(403)
+    const { error } = (await res.json()) as { error: string }
+    expect(error).toMatch(/not signed in to an AllFantasy account/)
+    expect(error).not.toMatch(/admin password/i)
+    expect((await DELETE()).status).toBe(403)
+    expect(config.size).toBe(0)
+  })
+
+  it('takes the account from the browser when the admin session names none', async () => {
+    state.admin.user = {}
+    const { PUT, DELETE } = await import('@/app/api/admin/demo-league/route')
+
+    // An ordinary account signed in beside the admin session is refused.
+    state.account = { status: 'forbidden', source: 'app_session', user: { id: 'usr-member', email: 'member@example.test' } }
+    const ordinary = await PUT(put({ leagueId: 'lg-1' }))
+    expect(ordinary.status).toBe(403)
+    expect(((await ordinary.json()) as { error: string }).error).toMatch(/not an admin account/)
+    expect(config.size).toBe(0)
+
+    // An admin account is accepted, and the source is recorded against it.
+    state.account = { status: 'admin', source: 'app_session', user: { id: 'usr-owner', email: 'owner-account@example.test' } }
+    expect((await PUT(put({ leagueId: 'lg-1' }))).status).toBe(200)
+    expect(JSON.parse(config.get('demo_league.source.v1')!).setByUserId).toBe('usr-owner')
+    expect((await DELETE()).status).toBe(200)
+    expect(config.has('demo_league.source.v1')).toBe(false)
+  })
+
+  it('still refuses a browser account that does not commission the league', async () => {
+    state.admin.user = {}
+    state.account = { status: 'admin', source: 'app_session', user: { id: 'usr-owner', email: 'owner-account@example.test' } }
+    state.role = 'member'
     const { PUT } = await import('@/app/api/admin/demo-league/route')
     expect((await PUT(put({ leagueId: 'lg-1' }))).status).toBe(403)
     expect(config.size).toBe(0)
+  })
+
+  it('checks DEMO_LEAGUE_ADMIN_EMAILS against the browser account when the admin session names no email', async () => {
+    state.admin.user = {}
+    state.account = { status: 'admin', source: 'app_session', user: { id: 'usr-owner', email: 'owner-account@example.test' } }
+    const { PUT } = await import('@/app/api/admin/demo-league/route')
+    process.env.DEMO_LEAGUE_ADMIN_EMAILS = 'someone-else@example.test'
+    expect((await PUT(put({ leagueId: 'lg-1' }))).status).toBe(403)
+    expect(config.size).toBe(0)
+    process.env.DEMO_LEAGUE_ADMIN_EMAILS = 'owner-account@example.test'
+    expect((await PUT(put({ leagueId: 'lg-1' }))).status).toBe(200)
   })
 
   it('refuses a league the admin does not commission', async () => {

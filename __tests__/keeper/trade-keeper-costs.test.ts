@@ -14,7 +14,9 @@ import {
   MIN_MEASURED_KEEPERS,
   draftedIdForName,
   keeperCostsBySleeperId,
+  keeperCostsFromDrafts,
   measureKeeperCostRule,
+  measureKeeperPriceRule,
   type KeeperDraftPick,
 } from '@/lib/keeper/importedKeeperCost'
 import { loadTradeKeeperCosts, roundCostOnChart } from '@/lib/keeper/tradeKeeperCosts'
@@ -33,6 +35,46 @@ function sameRoundLeague(keepers = 6): KeeperDraftPick[] {
   out.push(pick('gone', 2025, 2)) // drafted last season, not this one
   return out
 }
+
+describe('auction keeper prices, and a draft that flags no keepers', () => {
+  const buy = (playerId: string, season: number, price: number, isKeeper = false) => ({ playerId, season, round: 1, isKeeper, price })
+  const auction = (raise: number, kept = 6) => [
+    ...Array.from({ length: kept }, (_, i) => [buy(`k${i}`, 2025, 10 + i), buy(`k${i}`, 2026, 10 + i + raise, true)]).flat(),
+    ...Array.from({ length: 24 }, (_, i) => buy(`open${i}`, 2026, 5 + i)),
+  ]
+
+  it('measures the league’s own raise', () => {
+    expect(measureKeeperPriceRule(auction(5))).toEqual({ season: 2026, raise: 5, measured: 6, agreeing: 6 })
+    expect(measureKeeperPriceRule(auction(2))).toMatchObject({ raise: 2 })
+  })
+
+  it('assumes nothing from too few keepers, mixed raises or a snake draft', () => {
+    expect(measureKeeperPriceRule(auction(5, MIN_MEASURED_KEEPERS - 1))).toBeNull()
+    const mixed = auction(5).map((p, i) => (p.isKeeper ? { ...p, price: p.price + i } : p))
+    expect(measureKeeperPriceRule(mixed)).toBeNull()
+    expect(measureKeeperPriceRule(sameRoundLeague())).toBeNull()
+  })
+
+  it('next season costs what he went for plus the raise, and open buys leave the keepers out', () => {
+    const costs = keeperCostsFromDrafts(auction(5), 2026)
+    if (!costs.ok || costs.by !== 'price') throw new Error('expected prices')
+    expect(costs.byId.get('open3')).toEqual({ price: 13 })
+    expect(costs.byId.get('k0')).toEqual({ price: 20 })
+    expect(costs.openBuys).toHaveLength(24)
+  })
+
+  it('reads the rule from the newest earlier draft when this one flags no keepers', () => {
+    const flagged = sameRoundLeague().map((p) => ({ ...p, season: p.season - 1 }))
+    const now = [{ playerId: 'z', season: 2026, round: 9, isKeeper: false }]
+    expect(measureKeeperCostRule([...flagged, ...now])).toMatchObject({ rule: 'same_round', season: 2026, measuredIn: 2025 })
+    const costs = keeperCostsFromDrafts([...flagged, ...now], 2026)
+    expect(costs.ok && costs.byId.get('z')).toEqual({ round: 9 })
+  })
+
+  it('CONTROL: an older draft is never used as this season’s costs', () => {
+    expect(keeperCostsFromDrafts(sameRoundLeague(), 2027)).toMatchObject({ ok: false, reason: expect.stringMatching(/2027 draft is not on file/) })
+  })
+})
 
 describe('measureKeeperCostRule', () => {
   it('measures the same-round rule from the league’s own flagged keepers', () => {

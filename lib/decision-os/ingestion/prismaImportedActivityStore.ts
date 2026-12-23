@@ -51,6 +51,8 @@ export interface DecisionOsImportedActivityDelegate {
     update: UpdateInput
   }): Promise<DecisionOsImportedActivityRow>
   count(args?: { where?: Record<string, unknown> }): Promise<number>
+  /** Optional so in-memory fakes without it keep working; the real Prisma delegate has it. */
+  deleteMany?(args: { where: { externalSourceKey: { in: string[] } } }): Promise<{ count: number }>
 }
 
 /** Map the provider-neutral persistence record to the row's create input (honest nullable defaults). */
@@ -144,6 +146,19 @@ export class PrismaImportedActivityStore implements ImportedActivityStore {
     // Absent keys are recorded too (as ''), so "not in the table" is known without another read.
     for (const k of keys) if (!known.has(k)) known.set(k, '')
     this.known = known
+  }
+
+  /** Remove rows by natural key (the one-player ESPN trade rows a whole trade replaces). Returns how many went. */
+  async deleteByNaturalKeys(naturalKeys: readonly string[]): Promise<number> {
+    if (!this.delegate.deleteMany) return 0
+    const keys = [...new Set(naturalKeys)]
+    let removed = 0
+    for (let i = 0; i < keys.length; i += PREFETCH_CHUNK) {
+      const chunk = keys.slice(i, i + PREFETCH_CHUNK)
+      removed += (await this.delegate.deleteMany({ where: { externalSourceKey: { in: chunk } } })).count
+      for (const k of chunk) this.known?.delete(k)
+    }
+    return removed
   }
 
   async upsertByNaturalKey(record: PersistedActivityRecord): Promise<UpsertResult> {
