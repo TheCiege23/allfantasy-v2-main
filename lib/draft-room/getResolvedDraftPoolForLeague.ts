@@ -30,7 +30,14 @@ import { availableNflRookies } from '@/lib/draft-room/availableNflRookies'
 import { isClassMember, testNflClass } from '@/lib/draft-room/nflDraftClass'
 import { isRookieDraftEligible, type RookieRuleEntry } from '@/lib/draft-room/dynastyRookieRule'
 import { resolveDraftIdProvenance, type DraftIdProvenance } from './draftIdProvenance'
-import { applySoccerClubNames, applyStoredTeamLogos, loadDraftPoolTeamLogoResolver, loadSoccerClubNames } from '@/lib/draft-room/draftPoolTeamLogos'
+import {
+  applySoccerClubNames,
+  applyStoredTeamLogos,
+  isCollegeDraftEntry,
+  loadCollegeSchoolLogoResolver,
+  loadDraftPoolTeamLogoResolver,
+  loadSoccerClubNames,
+} from '@/lib/draft-room/draftPoolTeamLogos'
 import { getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-template-payload'
 import { poolTypeForStartupDraftLabel } from '@/lib/draft-defaults/startupCollegeDraft'
 import { isDevyLeague } from '@/lib/devy'
@@ -3146,8 +3153,14 @@ async function buildResolvedDraftPoolForLeague(
       throw new Error('The verified NBA draft pool has fewer players than the scheduled picks. Refresh player data before drafting.')
     }
   }
-  // Stored crests over the static registry's guesses (see draftPoolTeamLogos.ts).
-  entries = applyStoredTeamLogos(entries, await loadDraftPoolTeamLogoResolver(sport))
+  // Stored crests over the static registry's guesses (see draftPoolTeamLogos.ts). A college prospect
+  // in a devy or C2C league is also looked up under the league's COLLEGE sport: his school is not an
+  // NBA or NFL club, so the draft sport's lookup alone left every prospect without a crest.
+  entries = applyStoredTeamLogos(
+    entries,
+    await loadDraftPoolTeamLogoResolver(sport),
+    devyCollegeSport && entries.some(isCollegeDraftEntry) ? await loadCollegeSchoolLogoResolver(devyCollegeSport) : null,
+  )
   // Soccer shows the club, not Rolling Insights' numeric club id ("17" → Tottenham Hotspur). Display only.
   if (sport === 'SOCCER') entries = applySoccerClubNames(entries, await loadSoccerClubNames().catch(() => new Map()))
   entries = filterExcludedDraftEntries(

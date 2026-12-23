@@ -164,6 +164,23 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     const profiles = await refreshNcaabProspectProfiles(prisma, { now })
     expect(profiles).toMatchObject({ rows: prospects.length, withClassYear: prospects.length, ranked: ranked.length })
 
+    // Two of the four schools have a stored crest, each the way production keeps one: a college
+    // basketball team row for the first, and for the second ESPN's own display name in the identity
+    // tables, which is the name the prospect pool stores. Earlier runs' rows go first: one school name
+    // under two crests would leave the answer to row order.
+    const crestOf = (school: string) => `https://crests.test/${tag}/${school.replaceAll(' ', '-').toLowerCase()}.png`
+    await prisma.teamImage.deleteMany({ where: { url: { startsWith: 'https://crests.test/' } } })
+    await prisma.teamProviderIdentity.deleteMany({ where: { providerTeamId: { startsWith: 'devy-e2e-crest-' } } })
+    await prisma.team.deleteMany({ where: { sportKey: 'NCAAB', normalizedName: { startsWith: 'devy-e2e-crest ' } } })
+    await prisma.sportsTeam.deleteMany({ where: { sport: 'NCAAB', externalId: { startsWith: 'devy-e2e-crest-' } } })
+    await prisma.sportsTeam.create({
+      data: { sport: 'NCAAB', externalId: `devy-e2e-crest-${tag}`, name: SCHOOLS[0]!, logo: crestOf(SCHOOLS[0]!), source: 'thesportsdb', expiresAt: new Date(now.getTime() + 86_400_000) },
+    })
+    const crestTeam = await prisma.team.create({ data: { sportKey: 'NCAAB', canonicalName: `Crest Test University (${tag})`, normalizedName: `devy-e2e-crest ${tag}` } })
+    await prisma.teamProviderIdentity.create({ data: { teamId: crestTeam.id, sportKey: 'NCAAB', provider: 'espn', providerTeamId: `devy-e2e-crest-${tag}`, displayName: SCHOOLS[1]! } })
+    await prisma.teamImage.create({ data: { teamId: crestTeam.id, sportKey: 'NCAAB', imageType: 'logo', url: crestOf(SCHOOLS[1]!), isPrimary: true, fetchedAt: now } })
+    ;(await import('@/lib/draft-room/draftPoolTeamLogos')).clearCollegeSchoolLogoCache()
+
     // ── 5. The board: this league's own college sport, best recruit first ──────────────────────────────
     const pool = await getResolvedDraftPoolForLeague(leagueId, { limit: 500 })
     expect(pool.rosterConfigurationIncomplete).toBe(false)
@@ -173,6 +190,17 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     const mine = new Set(prospects.map((p) => `espn:ncaab:${p.espnId}`))
     const onBoard = board.filter((e) => mine.has(idOf(e)))
     expect(onBoard.length, JSON.stringify(board.slice(0, 2))).toBe(prospects.length)
+    // Each prospect carries his school's crest, looked up under the league's COLLEGE sport: from the
+    // stored team row for one school, from ESPN's identity name for another. A school with neither
+    // keeps what the draft sport's lookup gave it, which is never a stored college crest.
+    const crestUrl = (e: Record<string, any>) => String(e.display?.assets?.teamLogoUrl ?? '')
+    const from = (school: string) => onBoard.filter((e) => e.team === school)
+    expect(from(SCHOOLS[0]!), 'prospects at the school with a stored team row').toHaveLength(PER_SCHOOL)
+    expect(from(SCHOOLS[1]!), 'prospects at the school known by its identity name').toHaveLength(PER_SCHOOL)
+    expect(from(SCHOOLS[0]!).every((e) => crestUrl(e) === crestOf(SCHOOLS[0]!)), `stored team row crest, got ${crestUrl(from(SCHOOLS[0]!)[0]!)}`).toBe(true)
+    expect(from(SCHOOLS[1]!).every((e) => crestUrl(e) === crestOf(SCHOOLS[1]!)), `identity name crest, got ${crestUrl(from(SCHOOLS[1]!)[0]!)}`).toBe(true)
+    expect(from(SCHOOLS[1]!).every((e) => e.display?.team?.logoUrl === crestOf(SCHOOLS[1]!)), 'the team block carries the crest too').toBe(true)
+    expect([...from(SCHOOLS[2]!), ...from(SCHOOLS[3]!)].some((e) => crestUrl(e).startsWith('https://crests.test/')), 'no crest for a school without one').toBe(false)
     expect(board.every((e) => idOf(e).startsWith('espn:ncaab:')), 'college draft shows college players only').toBe(true)
     // ranked.at(-1) has the lowest (best) national rank, so he leads the board.
     expect(idOf(onBoard[0]!)).toBe(`espn:ncaab:${ranked.at(-1)!.espnId}`)
