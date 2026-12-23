@@ -3679,7 +3679,7 @@ export const translationsEn: Record<string, string> = {
   "dashboard.onboarding.step1.cta": "Choose",
   "dashboard.onboarding.step2.label": "Connect a platform",
   "dashboard.onboarding.step2.desc":
-    "Sleeper, Discord, ESPN, Fantrax, MFL, Fleaflicker — import or link accounts. Yahoo is coming soon.",
+    "Sleeper, Discord, ESPN, Yahoo, Fantrax, MFL, Fleaflicker — import or link accounts.",
   "dashboard.onboarding.step2.cta": "Connect",
   "dashboard.onboarding.step3.label": "Join or create a league",
   "dashboard.onboarding.step3.desc": "Get into a league so the shell can open league mode.",
@@ -4670,6 +4670,7 @@ export const translationsEn: Record<string, string> = {
   "settings.notifications.importedHint": "Sleeper leagues: choose additional AF alerts for matchup score changes, your starting lineup changes, completed league trades, and draft starts, picks, or completion. Updates arrive after a league sync; these are not play-by-play or on-the-clock alerts. Scoring and lineup alerts require your linked Sleeper account to match a team in the league. Turn on the categories you want, then save.",
   "settings.notifications.category.career_milestones": "Career milestones — titles, awards & records",
   "settings.notifications.category.breaking_news": "Sports news — injuries, trades & headlines",
+  "settings.notifications.category.wrestling": "Wrestling news & results (WWE & AEW)",
   "settings.notifications.category.live_game_alerts": "Live game moments — close games, OT & playoff updates",
   "settings.notifications.leagues.title": "Per-league settings",
   "settings.notifications.leagues.customised": "{{count}} customised",
@@ -4853,7 +4854,7 @@ export const translationsEn: Record<string, string> = {
   "settings.connected.connectedLabel": "Connected",
   "settings.connected.fantasyPlatformsTitle": "Fantasy platforms & import",
   "settings.connected.fantasyPlatformsBody":
-    "Link Sleeper for rankings and imports. Use Import for ESPN, MFL, Fleaflicker, and Fantrax leagues. Yahoo is coming soon.",
+    "Link Sleeper for rankings and imports. Use Import for ESPN, Yahoo, MFL, Fleaflicker, and Fantrax leagues.",
   "settings.connected.sleeper": "Sleeper",
   "settings.connected.linkedAs": "Linked as @{{username}}",
   "settings.connected.notLinked": "Not linked",
@@ -5278,7 +5279,7 @@ export const translationsEn: Record<string, string> = {
   // Import league (wired)
   "import.title": "Import Your League",
   "import.subtitle":
-    "Sleeper has the broadest automated import (all seasons we find). ESPN currently imports teams and weekly scores; Fantrax, MFL, and Fleaflicker use preview + League Sync flows. Yahoo is coming soon.",
+    "Sleeper has the broadest automated import (all seasons we find). ESPN currently imports teams and weekly scores; Fantrax, MFL, and Fleaflicker use preview + League Sync flows. Yahoo imports NFL leagues after you sign in with Yahoo.",
   "import.settingsLink": "Connect external accounts in",
   "import.settingsWord": "Settings",
   "import.providerStatus": "Provider status",
@@ -5308,7 +5309,7 @@ export const translationsEn: Record<string, string> = {
   "import.provider.sleeper.detail": "Any league member with a linked Sleeper account can import.",
   "import.provider.espn.detail":
     "Any league member with a linked ESPN account can import. Private leagues require your ESPN cookies saved in Settings.",
-  "import.provider.yahoo.detail": "Not available yet — we're waiting on Yahoo to approve our access.",
+  "import.provider.yahoo.detail": "Sign in with Yahoo and approve read-only access, then pick your NFL leagues.",
   "import.provider.fantrax.detail": "Any league member can import with the Fantrax league ID.",
   "import.provider.mfl.detail":
     "Any league member can import with the MFL league ID and their MFL API key, saved in Settings.",

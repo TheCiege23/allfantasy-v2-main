@@ -2,6 +2,8 @@ import { cookies } from 'next/headers'
 import { LANG_COOKIE_KEY } from '@/lib/i18n/constants'
 import { notFound } from 'next/navigation'
 import { DemoCoreShell } from '@/components/demo-league/DemoCoreShell'
+import { DemoFrozenMark } from '@/components/demo-league/DemoBanner'
+import { freezeSnapshotAtWeek } from '@/lib/demo-league/freezeWeek'
 import { DemoLeagueExtras, DemoTeamScreen, DemoTradesScreen } from '@/components/demo-league/DemoScreens'
 import { Standings } from '@/components/core-app/screens/Standings'
 import { demoLeagueStandings } from '@/lib/demo-league/coreStandings'
@@ -17,6 +19,9 @@ import type { SourceSnapshot } from '@/lib/demo-league/source'
  * The "source" below is SAMPLE data with invented real-looking names. It goes through the
  * real `buildDemoLeagueView`, so what renders here is exactly what the anonymizer emits —
  * not a hand-written mock of its output.
+ *
+ * `?frozen=<week>` shows the same league frozen on that finished week (lib/demo-league/freezeWeek.ts);
+ * a week that cannot be frozen falls back to the live sample.
  */
 const NFL = [
   ['Josh Allen', 'QB', 'BUF'], ['Bijan Robinson', 'RB', 'ATL'], ["Ja'Marr Chase", 'WR', 'CIN'], ['Sam LaPorta', 'TE', 'DET'],
@@ -88,11 +93,14 @@ function sampleSource(): SourceSnapshot {
   } as unknown as SourceSnapshot
 }
 
-export default async function DemoLeagueHarness(props: { params: Promise<{ screen?: string[] }> }) {
+export default async function DemoLeagueHarness(props: { params: Promise<{ screen?: string[] }>; searchParams?: Promise<{ frozen?: string }> }) {
   if (process.env.NODE_ENV === 'production') notFound()
   const { screen = [] } = await props.params
   const language = (await cookies()).get(LANG_COOKIE_KEY)?.value
-  const src = sampleSource()
+  const live = sampleSource()
+  const frozenParam = Number((await props.searchParams)?.frozen)
+  const frozen = Number.isInteger(frozenParam) ? freezeSnapshotAtWeek(live, frozenParam, null) : null
+  const src = frozen?.ok ? frozen.snapshot : live
   const { view } = buildDemoLeagueView(src, new Map(src.teams.map((t, i) => [t.key, i])))
 
   let body
@@ -114,5 +122,10 @@ export default async function DemoLeagueHarness(props: { params: Promise<{ scree
   }
 
   // The same frame and Home as /demo (app/demo/layout.tsx, app/demo/page.tsx), on sample data.
-  return <DemoCoreShell rail={demoRailItems()}>{body}</DemoCoreShell>
+  return (
+    <DemoCoreShell rail={demoRailItems()}>
+      <DemoFrozenMark week={view.frozenWeek} />
+      {body}
+    </DemoCoreShell>
+  )
 }

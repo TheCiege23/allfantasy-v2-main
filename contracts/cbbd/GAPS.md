@@ -100,7 +100,7 @@ capture mode exists (B-04), the measurement script and an EMPTY generated table 
 measured-cohort path that prices nobody until the table is filled. The owner's run order is B-05. No CBBD call was
 made building any of it: the session had no key.
 
-## B-03 — A multi-year NBA draft history — **BUILT 2026-11-28, NOT YET RUN**
+## B-03 — A multi-year NBA draft history — **RUN 2026-12-21: 2010-2026 stored, older years lack athlete ids (B-06)**
 
 B-02 item 2. `/draft/picks?year=Y` is captured (`fixtures/draft-picks-2025.json`), so this needed no new shape.
 
@@ -119,7 +119,15 @@ B-02 item 2. `/draft/picks?year=Y` is captured (`fixtures/draft-picks-2025.json`
   (0 extra calls), before the roster reads, and both rows carry the 2100 expiry instead of two years. It writes
   only its own year's keys and deletes nothing.
 
-## B-04 — Does CBBD serve basketball recruiting, and in what shape? — **OPEN 2026-11-28: endpoint unverified**
+## B-04 — Does CBBD serve basketball recruiting, and in what shape? — **ANSWERED 2026-12-21: yes, with the athlete id**
+
+**Answer.** `/recruiting/players?year=Y` exists. `fixtures/recruiting-2019.json` holds 534 rows; `ENDPOINTS.yaml`
+`recruiting_players` lists every field. A row carries `athleteId`, the same id `/draft/picks` uses, so the join is
+by id. `year` is the graduating class. Positions are PG / SG / CG / SF / PF / C; the writer folds them to G / F / C.
+Steps 1 and 2 below are done: the writer is `lib/devy/cbbdRecruitsIngest.ts`, its backfill is
+`scripts/backfill-cbbd-recruits.ts`, and classes 2009-2021 are stored (13 calls). Step 3 was done on 2026-12-21: B-07.
+
+The text below is the 2026-11-28 record.
 
 B-02 item 1, the denominator of P(drafted). `ENDPOINTS.yaml` `recruiting_players` records the belief:
 `/recruiting/players?year=Y`, **confidence none**. The only evidence is that CFBD serves football recruits at that
@@ -144,6 +152,8 @@ and the position and rank vocabulary are all unknown.
 
 ## B-05 — Owner run commands for the basketball devy measurement
 
+**Run 2026-12-21: steps 0-4 done (31 calls). Step 4 measured classes 2017-2021 only: see B-06.**
+
 The key is on Railway, not in this repo. Run from a checkout of `main`, with the Railway CLI linked to the project.
 **`railway run` injects that service's `DATABASE_URL` — production.** The backfills WRITE `sportsDataCache` rows
 there (new keys only; nothing is deleted); the probe and the measurement write no database rows. A local `.env`
@@ -164,8 +174,9 @@ git add contracts/cbbd/fixtures/recruiting-2019.json && git commit -m "contracts
 railway run --service $SVC $RUN scripts/backfill-cbbd-draft-history.ts --dry-run   # 0 calls: lists what it would fetch
 railway run --service $SVC $RUN scripts/backfill-cbbd-draft-history.ts
 
-# 3. (A session's work, not a command) write the recruiting parser + ingestion from the step-1 fixture (B-04
-#    step 2) and run its backfill for classes 2009-2021: ~13 calls if a class is one response — unmeasured.
+# 3. Recruiting classes 2009-2021 (13 calls, one a class; a re-run makes 0). Written 2026-12-21.
+railway run --service $SVC $RUN scripts/backfill-cbbd-recruits.ts --dry-run
+railway run --service $SVC $RUN scripts/backfill-cbbd-recruits.ts
 
 # 4. Measure (0 calls: reads stored rows only), then commit the generated table.
 railway run --service $SVC $RUN scripts/basketball-devy-draft-rate-backfill.ts --dry-run
@@ -182,3 +193,194 @@ leaving the committed table EMPTY — the correct result, not a failure to chase
 whose five-draft window has closed (2009-2021 today: a class C is drafted in C+1..C+5), aborts if any of those
 drafts is missing, and aborts if fewer than half the window's college picks match a stored recruit by id. A cell
 prices only at ≥ 50 recruits and ≥ 10 drafted (`lib/devy/basketballDraftRates.ts`).
+
+## B-06 — Drafts before 2018 mostly lack `athleteId`, so the measurement undercounts old classes — **GUARDED 2026-12-21: old classes are left out; the ids are still missing**
+
+Found running B-05. `/draft/picks` returns no `athleteId` for most college picks in older drafts, and a pick with
+no id can never be matched to a recruit. College picks carrying an id, by draft:
+
+    2010 0/53   2011 31/47   2012 0/52   2013 0/46   2014 0/46   2015 13/46   2016 24/44   2017 35/50
+    2018 47/52  2019 52/53   2020 48/48  2021 50/50  2022 44/44  2023 46/46   2024 43/43   2025 45/46   2026 54/54
+
+The 2012 recruiting class also has no `athleteId` on any row. The effect, per class (share of the class's
+five-draft window that carries an id, then top-25 recruits counted as drafted):
+
+    2009 13% 0/25   2010 19% 0/25   2011 16% 0/25   2012 31% 0/25   2013 50% 0/25   2014 70% 18/25
+    2015 83% 14/25  2016 92% 15/25  2017 98% 16/25  2018 100% 15/25 2019 100% 15/25 2020 100% 15/25  2021 100% 18/25
+
+Zero of the top 25 recruits drafted in five straight classes is the missing ids, not basketball. Over all 13
+classes the measurement reads guards ranked 1-10 at 45.7% drafted; over 2017-2021 alone it reads 60.0%, and
+forwards ranked 1-10 move from 42.9% to 90.0%.
+
+🛑 **The join check does not catch this.** It counts only picks that HAVE an id (331 of 532 matched, 62.2%, which
+passes `--min-join 0.5`), so a draft with no ids at all drops out of both sides and the check stays green.
+
+**So `lib/devy/basketballDraftRates.generated.ts` was NOT written on 2026-12-21** and is still the empty table.
+Before step 4 of B-05 writes it, the measurement needs a per-class guard on the id share of its window, and an
+owner decision on the trade it forces: classes 2017-2021 are clean but small, and at the current floors
+(50 recruits, 10 drafted) only five cells price (G 26-50, G 51-100, G 101-300, F 51-100, F 101-300); no top-25 cell does.
+Do not lower `--min-join` or name-match picks to recover the old drafts (B-01).
+
+**Owner's decision, 2026-12-21: measure 2017-2021 only, keep the floors.** What changed:
+
+- `classIdCoverage` (`lib/devy/basketballDraftRates.ts`) leaves a class out when under 95% of its five drafts'
+  college picks carry an athlete id (`MIN_WINDOW_ID_SHARE`, `--min-id-share`), when none of its own recruits does,
+  or when a draft in its window is not stored. 95% keeps 2017 (98%) on and drops 2016 (92%) and earlier. The
+  classes left out, with the reason for each, are printed and written into the generated file's provenance.
+- `--min-join` now gates `recruitLinkCheck`: the id link, asked only of drafts whose whole feeder window of classes
+  (Y-5..Y-1) is stored, against every stored class. The old check compared every pick in the measured drafts with
+  the measured classes only, so narrowing the classes made it read 49.2% (players from other classes counted as
+  misses). Measured the new way: 218 of 241 college picks in drafts 2018-2022 are a stored recruit, 90.5%.
+- `lib/devy/basketballDraftRates.generated.ts` is written: 1,523 recruits, 199 drafted, classes 2017-2021.
+
+**What prices at the floors (50 recruits, 10 drafted):** G 26-50 23.3%, G 51-100 13.9%, G 101-300 4.0%, F 51-100
+15.2%, F 101-300 6.9%. No top-25 cell and no centre cell does: the top bands hold 20 to 37 recruits over five
+classes. They are in the file with their counts and return null from the lookup. Each June adds a class (2022
+next, once the 2027 draft is held).
+
+**Still open.** The missing ids themselves. A source that links pre-2018 picks to recruits by id would bring back
+up to eight classes; a name join is still not acceptable (B-01). B-04 step 3 is done: see B-07.
+
+## B-07 — Recruiting ranks feed NBA prospect pricing — **BUILT AND RUN 2026-12-21; this season's freshmen cannot be linked yet**
+
+B-04 step 3. `nbaProspectRecruiting` on the NBA dynasty context is now filled, so a held college prospect with no
+usable pre-draft rank is priced from the measured table instead of the generic floor, when his cell has enough
+history.
+
+**The chain, all by id:**
+
+```
+cbbd:recruits:v1:<classYear>     name, position, national rank, athleteId, committedTo   lib/devy/cbbdRecruitsIngest.ts
+cbbd:athlete-espn:v1:<season>    athleteId -> ESPN athlete id                            lib/devy/cbbdAthleteEspnLinkIngest.ts
+                                 read together, keyed espn:ncaab:<id>                    lib/devy/nbaProspectRecruiting.ts
+```
+
+- **`committedTo` is an object on the wire** (`{ id, name, conference }`), not a string. The recruiting row now
+  stores its `name`: it is the school name `/teams/roster` accepts. Classes stored before 2026-12-21 lack it.
+- **The link** is one `/teams/roster?season=S&team=<name>` call per school a stored recruit committed to. A roster
+  player's `id` is the athlete id and `sourceId` the ESPN id (B-01). An id seen with two partners is dropped.
+- **The price is over the drafts still ahead of him.** The table now records which draft of the window each
+  drafted recruit went in (`byDraftOffset`). A guard ranked 26-50 is drafted 14 of 60 times, but 8 of those go in
+  the first draft: among those still in college after it, 6 of 52. Pricing a sophomore at 23% would be wrong, and
+  6 is under the floor, so he is not priced from the table at all. `remainingDraftWindow` applies the same
+  minimum n (50 at risk, 10 drafted) to the part of the window that is left.
+
+**Run 2026-12-21 (294 calls):** classes 2022-2026 stored (5 calls); season 2027 links stored from 287 of 288
+schools (289 calls with the one-school check; "Chicago" returned no roster), 4,393 links, 0 conflicts.
+
+**What it prices today**, measured on production: the loader returns 927 college players, 920 of them in our
+prospect pool. 292 get a measured price (class 2025: 166, 2024: 72, 2023: 54, 2022: 0). The rest are in a cell
+with too little history for their year, and price as before.
+
+**Limits:**
+
+1. **Class 2026, this season's freshmen, has no athlete id on any of its 400 rows.** CBBD had not linked them on
+   2026-12-21, so no freshman can be joined to a roster and none is priced from the table. Classes 2022-2025 carry
+   one on about 87% of rows. Store the class again once CBBD fills it: delete nothing, the backfill skips a stored
+   class, so that needs a `--refresh` it does not have yet. A name join is still not acceptable.
+2. **Nothing refreshes these rows on a schedule.** Both backfills are hand-run. A stale link row still covers
+   every returning player (the loader also reads last season's row); it misses players new to a roster. Each
+   autumn: store the new class, then run the link backfill for the new season.
+3. **The slots are pooled over the whole window.** The table says how many went in each draft and at which
+   overall picks, not which pick went in which draft.
+4. **`lowestEvidencedProspectValue` now sees these prices.** The generic floor is capped at the lowest evidenced
+   prospect value in the league, and a low-probability measured price (a 3.5% cell) is now among them, so the
+   floor for an unpriced NBA prospect can be lower than it was.
+
+**Yearly commands** (production, under `railway run` as in B-05):
+
+```bash
+railway run --service $SVC $RUN scripts/backfill-cbbd-recruits.ts --from=2027 --to=2027
+railway run --service $SVC $RUN scripts/backfill-cbbd-athlete-espn-links.ts --dry-run      # lists the school count, 0 calls
+railway run --service $SVC $RUN scripts/backfill-cbbd-athlete-espn-links.ts --schools=Duke # 1 call: does the season have rosters?
+railway run --service $SVC $RUN scripts/backfill-cbbd-athlete-espn-links.ts                # about 290 calls
+```
+
+## B-08 — Class year, recruiting rank and draft outlook on prospect rows — **BUILT AND RUN 2026-12-21**
+
+Every NCAAB `DevyPlayer` row (source `espn_ncaab_roster`) had no class year, no rank and no value, and the devy
+draft pool ordered by `devyAdp`, which is null on all of them: it returned an arbitrary 200 of about 5,500.
+
+`lib/devy/ncaabProspectProfile.ts` fills those rows from stored rows only (no provider call) and runs on the
+`/api/cron/import-players` tick after the roster pool, so it stays current without a hand-run:
+
+| column | from |
+|---|---|
+| `classYear`, `classYearLabel` | the ESPN roster snapshot for the season (1-4) |
+| `draftEligibleYear` | this season's NBA draft: every player on a college roster is eligible for it |
+| `recruitingRanking` | his national rank as a recruit, by id through the B-07 link |
+| `draftProjectionScore` | 0-100: the measured chance he is drafted in what is left of his five-draft window |
+| `devyValue` | 0-1000: that chance times how high such recruits went. An ordering index, not a trade price |
+
+The outlook uses his own position's cell when what is left of it reaches the minimum n (50 undrafted, 10 later
+drafted), else his rank band over every position under the same minimum, else nothing.
+
+The draft pool now orders basketball by `recruitingRanking`, nulls last (`devyPoolOrderBy`).
+
+**Run 2026-12-21 on production:** 5,547 rows; 5,533 with a class year; 920 ranked; 552 with an outlook. A second
+run changes nothing.
+
+**Limits:**
+
+1. **The best recruits still in college have a rank and no outlook.** A top-25 recruit who stayed past his first
+   draft is in a cohort of about 16: under the minimum, so no number is shown. They still sort first, by rank.
+2. **This season's freshmen have no rank** (B-07 limit 1), so they sort after every ranked player.
+3. **ESPN's class year is the college year, not the recruiting class.** 37 players ESPN lists as freshmen carry a
+   rank from an earlier recruiting class (redshirts and late enrollees). The outlook uses the recruiting class.
+4. `devyAdp` is left null: it is a real average draft position (Fantrax, football), and nothing here is one.
+
+## B-09 — NBA draft graduation, and Devy opened to NBA — **BUILT 2026-12-21**
+
+The rights lifecycle already had a basketball branch (`syncDraftedStatus`: not devy-eligible, draft status
+`drafted`, draft year), and nothing ever wrote that state. Three things were in the way:
+
+1. **No writer.** `lib/devy/ncaabDraftGraduation.ts` now marks a prospect row from the stored NBA draft
+   (`cbbd:draft-picks:v1:<year>`), by ESPN id, on the `/api/cron/import-players` tick. No provider call.
+2. **The football classifier undid it daily.** `classifyDraftStatus` read every `DevyPlayer` row with no sport
+   filter; a basketball row is on no CFB roster, so each one was rewritten to college / devy-eligible every day.
+   It now skips NCAAB.
+3. **The commissioner's sync assumed football.** `devy/admin/automation` defaulted `sport` to NFL. It reads the
+   league's sport.
+
+A player on a college roster in a season AFTER his draft is not marked: 1 of the 54 college picks of 2026 is on
+a 2026-27 roster. Dry run on production 2026-12-21: 54 picks, 1 with a prospect row, that 1 still in college,
+0 to mark. No league held a basketball prospect on that date (0 `devy_rights` rows on NCAAB players).
+
+**Where it stops, on purpose: "drafted, rights held".** Putting the NBA player on the manager's pro roster needs
+his NBA player id. The stored pick carries his COLLEGE ESPN id and the NBA team's name; ESPN numbers college and
+NBA athletes separately and `PlayerIdentityMap` has no join between them. This stack does not match by name, so
+that step is the commissioner's (`force-promote`), exactly as in a single-league football devy league, where
+automation also ends at `DRAFTED_RIGHTS_HELD`. Only the paired college + pro football leagues promote on their
+own (`footballDraftPromotion.ts`), and they can because `DevyPlayer.sleeperId` exists for football.
+
+**Devy on NBA in the create catalog** (`options-catalog-seed-data.ts`): sport list, `nba_points`, 8 to 30 teams.
+League creation had football-only fallbacks: an NBA devy league was given `collegeSports: ['NCAAF']`. It now gets
+`['NCAAB']`, 5 devy seats and a 4-seat taxi, the constants `defaultCommissionerSettings` already used. Proved by
+`create-every-format-db.test.ts` against a local PostgreSQL: 85 of 85 pairs, NBA Devy among them.
+
+**Not built:** an NBA devy settings snapshot (the preset engine builds one for football only, so the NBA league's
+roster comes from the NBA dynasty template), college-side scoring for an NBA devy league (it is stash-only), and
+the id link that would let promotion run without the commissioner.
+
+## B-10 — B-08's "the draft pool now orders basketball by recruiting rank" WAS ONLY HALF TRUE — **CORRECTED 2026-12-22**
+
+B-08 changed the QUERY's `ORDER BY`. That decides which 200 prospects are read and nothing else: two later sorts
+re-order every entry by ADP, then projected scoring, then name (`compareDraftEntriesByStableRank` on the server,
+`applyPoolSort` in the draft room), and a prospect has no ADP. So the board, and auto-pick, did not lead with
+the best recruit. The claim was written from the query and never checked against a board.
+
+Found by running one NBA Devy league end to end (`__tests__/devy/nba-devy-draft-db.test.ts`, real PostgreSQL):
+the first assertion on the board failed. Fixed by carrying `recruitingRank` on a devy league's college entries
+through to both sorts. Not for C2C, whose college players score: that board stays on projected scoring.
+
+The same run found two more, neither about CBBD:
+
+- **The college draft had 4 rounds for 5 devy seats** in an NBA devy league (a football-only fallback).
+- **A Devy / C2C league's pro startup picks never reached a roster.** When the pro draft completes it opens the
+  college draft, and the finalizer read the newest session, the unstarted college one. The season roster was
+  later built from the college board alone: 40 prospects and 0 of 168 pros in the test league. Any sport. No
+  production league had completed both drafts on 2026-12-22, so nothing live was damaged. The roster half was
+  fixed the same day by the draft-recovery rework (#4991, `followUp` in `completeDraftSession`); the season
+  half is fixed here (`syncCompletedDraftToRedraftSeason` now includes the pro board for a college draft, as
+  it already did the veteran board for a rookie draft).
+

@@ -30,7 +30,7 @@ vi.mock('@/lib/prisma', () => {
   return {
     prisma: {
       league: { findUnique: h.leagueFindUnique },
-      draftSession: { count: vi.fn().mockResolvedValue(1) },
+      draftSession: { findFirst: vi.fn().mockResolvedValue(null), count: vi.fn().mockResolvedValue(1) },
       redraftSeason: { count: vi.fn().mockResolvedValue(1) },
       roster: { findFirst: h.rosterFindFirst, findMany: vi.fn() },
       afLeagueTrade: { findFirst: h.parentFindFirst, create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },

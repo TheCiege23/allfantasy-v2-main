@@ -164,7 +164,8 @@
   .gsb-score-row { gap: 10px 20px; margin-top: 14px; }
   .gsb-score-row b { font-size: 23px; }
   .gsb-actions { margin-top: 16px; }
-  .gsb .gsb-btn[data-primary] { flex: 1 1 auto; justify-content: center; }
+  /* Every action grows, not only the first: a longer label (Spanish) wraps the second button onto its own row, and it should fill that row rather than sit small on the left. */
+  .gsb .gsb-btn { flex: 1 1 auto; justify-content: center; padding: 0 14px; }
   .gsb-race { display: none; }
   .gsb-clock { justify-content: flex-start; }
   .gsb-card-head { padding: 12px 14px; }

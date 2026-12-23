@@ -10,7 +10,7 @@ import { leagueUnverifiedClause } from '@/lib/core-app/foreignIdSpaceCopy'
 import { latestProjectionWeek } from '@/lib/core-app/playerProjections'
 import {
   computeRosterNeed,
-  counterpartyPriceDelta,
+  counterpartyPriceDelta, openSpots,
   readSlotRequirements,
   type RosterNeed,
   type RosteredSlot,
@@ -185,13 +185,13 @@ export function allocateNeedFactors(args: {
       const row = need.byPosition.find((p) => p.position === pos)
       // A premium covers at most the open slots, best asset first; a surplus discount covers every one.
       const ordered = [...idxs].sort((a, b) => (lines[b]!.base ?? -1) - (lines[a]!.base ?? -1))
-      const covered = delta.factor > 1 ? ordered.slice(0, Math.max(0, row?.deficit ?? 0)) : ordered
+      const covered = delta.factor > 1 ? ordered.slice(0, openSpots(row)) : ordered
       /*
        * TRADE_LEARNED_NEED=on: a premium (an open slot) is the one MEASURED for teams short at this position, where the
        * daily run published one — in place of the hand-set 6% per open slot. A discount (surplus) is left as it is.
        */
       // Short only this week: the hole is a ruled-out starter, not missing depth.
-      const thisWeek = depth != null && (depth.byPosition.find((p) => p.position === pos)?.deficit ?? 0) <= 0
+      const thisWeek = depth != null && openSpots(depth.byPosition.find((p) => p.position === pos)) <= 0
       const level = thisWeek ? 'short_this_week' : 'short'
       const board = args.learned?.board ?? null
       const measured = !(delta.factor > 1) || !args.learned?.need ? null : board ? learnedBoardNeedPremium(board, pos) : learnedNeedPremium(args.learned.tables, args.learned.book, pos, level)

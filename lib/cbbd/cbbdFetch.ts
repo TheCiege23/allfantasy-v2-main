@@ -12,8 +12,9 @@ import { getCfbdApiKey } from '@/lib/cfbd-env'
  * client's docs: the wire is camelCase.
  *
  * DB-first: `CBBD_BASE_URL` is a monitored identifier in scripts/check-db-first-api-boundary.mjs and
- * this file is allowlisted by exact path. Its only runtime importers are the two ingestion modules,
- * lib/devy/cbbdDraftPicksStore.ts and lib/devy/cbbdDraftHistoryIngest.ts. Keep it that way — a request path that needs draft picks reads
+ * this file is allowlisted by exact path. Its only runtime importers are the four ingestion modules:
+ * lib/devy/cbbdDraftPicksStore.ts, lib/devy/cbbdDraftHistoryIngest.ts, lib/devy/cbbdRecruitsIngest.ts and
+ * lib/devy/cbbdAthleteEspnLinkIngest.ts. Keep it that way — a request path that needs any of it reads
  * the stored row, never this.
  */
 
@@ -48,6 +49,32 @@ export type CbbdRosterTeam = {
   team: string
   season: number
   players: Array<{ id: number; sourceId: string | null; name: string }>
+}
+
+/**
+ * One recruit from `/recruiting/players` (contracts/cbbd/fixtures/recruiting-2019.json, 534 rows). Only the
+ * fields the ingestion reads are typed; the capture also carries school, hometown, committedTo, height, weight.
+ */
+export type CbbdRecruit = {
+  /** CBBD's recruit row id. NOT the athlete id. */
+  id: number
+  /** CBBD's athlete id, the one `/draft/picks` uses. Null for a recruit CBBD never linked (fixture: 102 of 534). */
+  athleteId: number | null
+  /** The high-school class year the row was asked for. */
+  year: number
+  name: string
+  /** Fixture vocabulary: PG, SG, CG, SF, PF, C. */
+  position: string | null
+  stars: number | null
+  rating: number | null
+  /** National rank in the class, 1 = best. Unique through 150 in the fixture; tied ratings share a rank below that. */
+  ranking: number | null
+  /** The school he committed to, an object on the wire (fixture: `{ id: 163, name: "Memphis", conference: "American" }`). Null when uncommitted (70 of 534). */
+  committedTo?: { id: number; name: string; conference?: string | null } | null
+}
+
+export function getCbbdRecruits(year: number): Promise<CfbdResult<CbbdRecruit[]>> {
+  return cfbdGet<CbbdRecruit[]>(`/recruiting/players?year=${year}`, getCfbdApiKey(), CBBD_BASE_URL)
 }
 
 export function getCbbdDraftPicks(year: number): Promise<CfbdResult<CbbdDraftPick[]>> {

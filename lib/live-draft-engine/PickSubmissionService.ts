@@ -1,3 +1,5 @@
+import { lotName, inventoryLot, isNonplayer, hasPlayerCopy } from './draftInventory'
+import { enqueueFinalization } from './finalizationJob'
 import { seasonDraftSessionError } from '@/lib/tournament/seasonDraftBoard'
 import { pickClockSecondsForOverall } from '@/lib/draft-order/pickTimer'
 import { syncDraftProgressPointer } from '@/lib/live-draft-engine/draftProgressPointer'
@@ -206,14 +208,26 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
   const resolvedOwner = resolvePickOwner(round, slot, slotOrder, tradedPicks)
   const effectiveRosterId = input.rosterId ?? resolvedOwner?.rosterId ?? current.rosterId
   const onClockRosterId = resolvedOwner?.rosterId ?? current.rosterId
+  const nonplayer = isNonplayer(input)
+  const configuredLots = (session.dispersalPoolConfig as { assets?: Array<{ id: string }> } | null)?.assets
+  if (!nonplayer && Array.isArray(configuredLots) && configuredLots.some(a => a?.id === input.playerId)) {
+    return { success: false, error: 'Dispersal assets cannot be drafted as players.' }
+  }
+  const lot = nonplayer && inventoryLot(session, { ...input, rosterId: effectiveRosterId })
+  if (nonplayer && !lot) {
+    return { success: false, error: 'Select an available asset from this dispersal inventory.' }
+  }
+  if (lot) input = { ...input, position: 'ASSET', playerName: lotName(lot), team: null }
+  const playerCopies = seasonContext || (input.assetType && input.assetType !== 'player') ? 1 : session.playerCopies ?? 1
   const validation = validatePickSubmission({
+    playerCopies,
     playerName: input.playerName,
     position: input.position,
     rosterId: effectiveRosterId,
     currentOnClockRosterId: onClockRosterId,
     existingPicks: session.picks
       .filter((p) => !isDraftPickRowEmpty(p))
-      .map((p) => ({ playerName: p.playerName, position: p.position, playerId: p.playerId ?? null })),
+      .map((p) => ({ rosterId: p.rosterId, playerName: p.playerName, position: p.position, playerId: p.playerId ?? null })),
     playerId: input.playerId ?? null,
     sessionStatus: session.status,
     commissionerOverride: !seasonContext && (input.commissionerOverride === true || input.source === 'commissioner'),
@@ -273,9 +287,10 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
    * draft redistributes rostered players; the tournament season flow has its own frozen validation; a
    * SKIP and a non-player asset name no player.
    */
-  const isDispersalDraft =
+  const managedLots = Object.prototype.hasOwnProperty.call(session.dispersalPoolConfig ?? {}, 'inventoryOrigin')
+  const isDispersalDraft = !managedLots && (
     String((session as { draftModeLabel?: string | null }).draftModeLabel ?? '').toLowerCase() === 'dispersal' ||
-    (session as { dispersalPoolConfig?: unknown }).dispersalPoolConfig != null
+    (session as { dispersalPoolConfig?: unknown }).dispersalPoolConfig != null)
   const annualCombined = session.draftModeLabel === ANNUAL_C2C_DRAFT
   const skip = (input.position || '').toUpperCase() === 'SKIP'
   const authorizedSkip = skip && (input.source === 'commissioner' || (input.source === 'auto' && !input.madeByUserId))
@@ -297,7 +312,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
   const seasonError = await validateSeasonDraftPlayer(input.leagueId, effectiveRosterId, session.picks, input)
   if (seasonError) return { success: false, error: seasonError }
 
-  const rosterFit = seasonContext || annualAsset === 'c2c_college' ? { valid: true } : await validateRosterFitForDraftPick({
+  const rosterFit = nonplayer || seasonContext || annualAsset === 'c2c_college' ? { valid: true } : await validateRosterFitForDraftPick({
     leagueId: input.leagueId,
     rosterId: effectiveRosterId,
     existingPicks: session.picks
@@ -580,6 +595,9 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       if (locked.picks.length !== picksCountAtSubmit) {
         throw new Error('Draft state changed; please retry')
       }
+      if (playerCopies > 1 && (locked.playerCopies !== playerCopies || !input.playerId ||
+          !hasPlayerCopy(locked.picks, input.playerId, effectiveRosterId, playerCopies))) throw new Error('Draft inventory changed')
+      if (nonplayer && !inventoryLot(locked, { ...input, rosterId: effectiveRosterId })) throw new Error('Dispersal inventory changed')
       const existingAtOverall = locked.picks.find((p: any) => p.overall === overall)
       // If a real (non-empty) pick already landed at this slot, reject as stale
       if (existingAtOverall && !isDraftPickRowEmpty(existingAtOverall)) {
@@ -677,6 +695,9 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       })}})
       await syncDraftProgressPointer(tx as any, session.id)
 
+      if (!seasonContext && nextOverall > totalPicks && !session.sleeperDraftId && session.sessionKind === 'live') {
+        await enqueueFinalization(tx, input.leagueId, session.id)
+      }
       return created
     })
   } catch (error) {
@@ -806,53 +827,6 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
     // non-fatal
   }
 
-  const attemptCompletion = async () => {
-    if (!seasonContext) return completeDraftSession(input.leagueId)
-    try { return await completeDraftSession(input.leagueId) } catch (error) {
-      logStructured('error', 'submit_pick', 'tournament_completion_pending', { leagueId: input.leagueId, error: String(error) })
-      return false // The pick is committed; checkpoint repair can retry without inserting another pick.
-    }
-  }
-
-  if (overall >= totalPicks) {
-    let completed = await attemptCompletion()
-    if (!completed) {
-      completed = await attemptCompletion()
-    }
-    if (!completed) {
-      const { repairDraftCompletionIfBoardFull } = await import('@/lib/live-draft-engine/postDraftFinalizeArtifacts')
-      completed = seasonContext ? await attemptCompletion() : await repairDraftCompletionIfBoardFull(input.leagueId)
-      if (!completed) {
-        logStructured('error', 'submit_pick', 'draft_completion_failed', {
-          leagueId: input.leagueId,
-          overall,
-          totalPicks,
-          note: 'completion may heal on next state poll',
-        })
-      }
-    }
-  } else {
-    // For boards with commissioner-cleared gaps: the filled slot may not be the
-    // highest overall, but the board might now be complete. Check explicitly.
-    const allPickRows = await prisma.draftPick.findMany({
-      where: { sessionId: session.id },
-      select: { overall: true, playerName: true, position: true, pickMetadata: true },
-    })
-    if (
-      isDraftBoardFull(
-        allPickRows.map((p) => ({
-          overall: p.overall,
-          playerName: p.playerName,
-          position: p.position,
-          pickMetadata: (p as { pickMetadata?: unknown | null }).pickMetadata ?? null,
-        })),
-        totalPicks,
-      )
-    ) {
-      await attemptCompletion()
-    }
-  }
-
   // Salary Cap contract writes use the same slot scale as the draft room.
   if (namesAPlayer && !isDispersalDraft) {
     try {
@@ -905,6 +879,52 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
         rosterId: effectiveRosterId,
         error: e instanceof Error ? e.message : String(e),
       })
+    }
+  }
+
+  const attemptCompletion = async () => {
+    try { return await completeDraftSession(input.leagueId, session.id) } catch (error) {
+      logStructured('error', 'submit_pick', 'tournament_completion_pending', { leagueId: input.leagueId, error: String(error) })
+      return false // The pick is committed; checkpoint repair can retry without inserting another pick.
+    }
+  }
+
+  if (overall >= totalPicks) {
+    let completed = await attemptCompletion()
+    if (!completed) {
+      completed = await attemptCompletion()
+    }
+    if (!completed) {
+      const { repairDraftCompletionIfBoardFull } = await import('@/lib/live-draft-engine/postDraftFinalizeArtifacts')
+      completed = seasonContext ? await attemptCompletion() : await repairDraftCompletionIfBoardFull(input.leagueId)
+      if (!completed) {
+        logStructured('error', 'submit_pick', 'draft_completion_failed', {
+          leagueId: input.leagueId,
+          overall,
+          totalPicks,
+          note: 'completion may heal on next state poll',
+        })
+      }
+    }
+  } else {
+    // For boards with commissioner-cleared gaps: the filled slot may not be the
+    // highest overall, but the board might now be complete. Check explicitly.
+    const allPickRows = await prisma.draftPick.findMany({
+      where: { sessionId: session.id },
+      select: { overall: true, playerName: true, position: true, pickMetadata: true },
+    })
+    if (
+      isDraftBoardFull(
+        allPickRows.map((p) => ({
+          overall: p.overall,
+          playerName: p.playerName,
+          position: p.position,
+          pickMetadata: (p as { pickMetadata?: unknown | null }).pickMetadata ?? null,
+        })),
+        totalPicks,
+      )
+    ) {
+      await attemptCompletion()
     }
   }
 

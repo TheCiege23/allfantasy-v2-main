@@ -91,19 +91,17 @@ describe('⚠ the redirect loop', () => {
 })
 
 describe('⚠ Yahoo status is the diagnosis, and it was discarded', () => {
-  it('says a 403 is Yahoo not having approved the app, and does not send anyone round a reconnect loop', () => {
+  it('says a 403 is ours to fix, and does not send anyone round a reconnect loop', () => {
     /*
-     * ⚠ THIS TEST PINNED THE WRONG DIAGNOSIS FOR TWO WEEKS. It required the message to blame a stale
-     * approval and tell people to remove the app under Yahoo account settings and reconnect. On
-     * 2026-09-13 a fresh consent that named "Yahoo Fantasy Sports — Read", with the permission ticked,
-     * still got 403 on every fantasy call: Yahoo gates the Fantasy Sports API behind an approval
-     * AllFantasy does not have yet. Nothing on the manager's side can fix that, so the message must say
-     * so and must not ask them to repeat steps that cannot work.
+     * On 2026-09-13 a fresh consent that named "Yahoo Fantasy Sports — Read" still got 403 on every
+     * fantasy call, because Yahoo had not enabled the app. Yahoo announced access on 2026-12-22, so the
+     * message no longer says we are waiting for it; it still must not ask for steps that cannot work.
      */
     const m = describeYahooRejection(403)
-    expect(m).toContain('approved AllFantasy')
-    expect(m).toContain('Nothing is wrong with your Yahoo account')
-    expect(m).toContain('reconnecting won’t change it')
+    expect(m).toContain('Reconnecting won’t change it')
+    expect(m).toContain('ours to fix')
+    expect(m).toContain('belongs to the Yahoo account you connected')
+    expect(m).not.toMatch(/approve|applied for access/i)
     for (const retired of ['Remove AllFantasy', 'developer console', 'remove the app under your Yahoo account settings', 'Try again']) {
       expect(m).not.toContain(retired)
     }

@@ -4,19 +4,36 @@
  * P(drafted in the NBA draft | recruiting national-rank band, position) for a college basketball recruit, and
  * the overall pick of each one drafted. Lookup and min-n rule: lib/devy/basketballDraftRates.ts.
  *
- * 🛑 EMPTY ON PURPOSE — NOT MEASURED. No basketball recruiting rows are stored and no rate has been
- * measured, so every lookup returns null and every earlier-class NBA prospect withholds. Do not fill this by
- * hand. Run the steps in contracts/cbbd/GAPS.md B-05, then scripts/basketball-devy-draft-rate-backfill.ts.
+ * Measured from stored CBBD recruiting classes 2017, 2018, 2019, 2020, 2021
+ * against stored NBA drafts 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026.
+ * Athlete-id link: 218 of 241 college picks in drafts 2018, 2019, 2020, 2021, 2022 matched a stored recruit (90.5%).
+ * Classes left out, because their drafts lack athlete ids (contracts/cbbd GAPS B-06): 2009, 2010, 2011, 2012, 2013, 2014, 2015, 2016.
  *
  * ⚠ THIS IS "DRAFTED", NOT "FANTASY RELEVANT", and sample sizes are part of the data.
  */
 import type { BasketballDraftRateCell, BasketballDraftRateProvenance } from './basketballDraftRates'
 
 export const BASKETBALL_DRAFT_RATE_PROVENANCE: BasketballDraftRateProvenance = {
-  "measured": false,
-  "status": "NOT MEASURED: no basketball recruiting rows or NBA draft history are stored yet. Run the owner steps in contracts/cbbd/GAPS.md B-05, then scripts/basketball-devy-draft-rate-backfill.ts.",
-  "recruitClasses": [],
-  "draftYears": [],
+  "measured": true,
+  "status": "measured",
+  "recruitClasses": [
+    2017,
+    2018,
+    2019,
+    2020,
+    2021
+  ],
+  "draftYears": [
+    2018,
+    2019,
+    2020,
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+  ],
   "outcomeWindowYears": [
     1,
     2,
@@ -24,9 +41,1024 @@ export const BASKETBALL_DRAFT_RATE_PROVENANCE: BasketballDraftRateProvenance = {
     4,
     5
   ],
-  "totalRecruits": 0,
-  "totalDrafted": 0,
-  "join": null
+  "totalRecruits": 1523,
+  "totalDrafted": 199,
+  "join": {
+    "collegePicksInWindow": 429,
+    "matchedToRecruit": 211,
+    "matchRate": 0.4918
+  },
+  "minWindowIdShare": 0.95,
+  "excludedClasses": [
+    {
+      "classYear": 2009,
+      "windowIdShare": 0.127,
+      "reason": "only 13% of its drafts' college picks carry an athlete id (needs 95%)"
+    },
+    {
+      "classYear": 2010,
+      "windowIdShare": 0.1857,
+      "reason": "only 19% of its drafts' college picks carry an athlete id (needs 95%)"
+    },
+    {
+      "classYear": 2011,
+      "windowIdShare": 0.1581,
+      "reason": "only 16% of its drafts' college picks carry an athlete id (needs 95%)"
+    },
+    {
+      "classYear": 2012,
+      "windowIdShare": 0.3103,
+      "reason": "no recruit in the class carries an athlete id"
+    },
+    {
+      "classYear": 2013,
+      "windowIdShare": 0.5,
+      "reason": "only 50% of its drafts' college picks carry an athlete id (needs 95%)"
+    },
+    {
+      "classYear": 2014,
+      "windowIdShare": 0.698,
+      "reason": "only 70% of its drafts' college picks carry an athlete id (needs 95%)"
+    },
+    {
+      "classYear": 2015,
+      "windowIdShare": 0.834,
+      "reason": "only 83% of its drafts' college picks carry an athlete id (needs 95%)"
+    },
+    {
+      "classYear": 2016,
+      "windowIdShare": 0.917,
+      "reason": "only 92% of its drafts' college picks carry an athlete id (needs 95%)"
+    }
+  ],
+  "link": {
+    "draftYears": [
+      2018,
+      2019,
+      2020,
+      2021,
+      2022
+    ],
+    "collegePicksInWindow": 241,
+    "matchedToRecruit": 218,
+    "matchRate": 0.9046
+  }
 }
 
-export const BASKETBALL_DRAFT_RATES: BasketballDraftRateCell[] = []
+export const BASKETBALL_DRAFT_RATES: BasketballDraftRateCell[] = [
+  {
+    "position": "G",
+    "rankMin": 1,
+    "rankMax": 11,
+    "recruits": 20,
+    "drafted": 12,
+    "rate": 0.6,
+    "slots": [
+      {
+        "overall": 1,
+        "count": 2
+      },
+      {
+        "overall": 3,
+        "count": 1
+      },
+      {
+        "overall": 7,
+        "count": 1
+      },
+      {
+        "overall": 8,
+        "count": 1
+      },
+      {
+        "overall": 14,
+        "count": 1
+      },
+      {
+        "overall": 15,
+        "count": 1
+      },
+      {
+        "overall": 21,
+        "count": 1
+      },
+      {
+        "overall": 25,
+        "count": 1
+      },
+      {
+        "overall": 38,
+        "count": 1
+      },
+      {
+        "overall": 48,
+        "count": 1
+      },
+      {
+        "overall": 51,
+        "count": 1
+      }
+    ],
+    "byDraftOffset": [
+      11,
+      0,
+      1,
+      0,
+      0
+    ]
+  },
+  {
+    "position": "G",
+    "rankMin": 11,
+    "rankMax": 26,
+    "recruits": 31,
+    "drafted": 20,
+    "rate": 0.645161,
+    "slots": [
+      {
+        "overall": 5,
+        "count": 3
+      },
+      {
+        "overall": 7,
+        "count": 1
+      },
+      {
+        "overall": 18,
+        "count": 2
+      },
+      {
+        "overall": 21,
+        "count": 1
+      },
+      {
+        "overall": 24,
+        "count": 1
+      },
+      {
+        "overall": 25,
+        "count": 1
+      },
+      {
+        "overall": 27,
+        "count": 1
+      },
+      {
+        "overall": 28,
+        "count": 1
+      },
+      {
+        "overall": 29,
+        "count": 1
+      },
+      {
+        "overall": 31,
+        "count": 1
+      },
+      {
+        "overall": 35,
+        "count": 1
+      },
+      {
+        "overall": 37,
+        "count": 1
+      },
+      {
+        "overall": 41,
+        "count": 1
+      },
+      {
+        "overall": 42,
+        "count": 1
+      },
+      {
+        "overall": 48,
+        "count": 1
+      },
+      {
+        "overall": 53,
+        "count": 1
+      },
+      {
+        "overall": 56,
+        "count": 1
+      }
+    ],
+    "byDraftOffset": [
+      15,
+      4,
+      0,
+      1,
+      0
+    ]
+  },
+  {
+    "position": "G",
+    "rankMin": 26,
+    "rankMax": 51,
+    "recruits": 60,
+    "drafted": 14,
+    "rate": 0.233333,
+    "slots": [
+      {
+        "overall": 11,
+        "count": 1
+      },
+      {
+        "overall": 13,
+        "count": 2
+      },
+      {
+        "overall": 14,
+        "count": 1
+      },
+      {
+        "overall": 15,
+        "count": 1
+      },
+      {
+        "overall": 17,
+        "count": 1
+      },
+      {
+        "overall": 20,
+        "count": 1
+      },
+      {
+        "overall": 30,
+        "count": 1
+      },
+      {
+        "overall": 38,
+        "count": 1
+      },
+      {
+        "overall": 40,
+        "count": 1
+      },
+      {
+        "overall": 43,
+        "count": 1
+      },
+      {
+        "overall": 51,
+        "count": 1
+      },
+      {
+        "overall": 54,
+        "count": 1
+      },
+      {
+        "overall": 55,
+        "count": 1
+      }
+    ],
+    "byDraftOffset": [
+      8,
+      4,
+      2,
+      0,
+      0
+    ]
+  },
+  {
+    "position": "G",
+    "rankMin": 51,
+    "rankMax": 101,
+    "recruits": 115,
+    "drafted": 16,
+    "rate": 0.13913,
+    "slots": [
+      {
+        "overall": 5,
+        "count": 1
+      },
+      {
+        "overall": 9,
+        "count": 1
+      },
+      {
+        "overall": 11,
+        "count": 1
+      },
+      {
+        "overall": 12,
+        "count": 1
+      },
+      {
+        "overall": 13,
+        "count": 1
+      },
+      {
+        "overall": 14,
+        "count": 2
+      },
+      {
+        "overall": 26,
+        "count": 1
+      },
+      {
+        "overall": 28,
+        "count": 1
+      },
+      {
+        "overall": 40,
+        "count": 1
+      },
+      {
+        "overall": 41,
+        "count": 1
+      },
+      {
+        "overall": 42,
+        "count": 1
+      },
+      {
+        "overall": 43,
+        "count": 1
+      },
+      {
+        "overall": 46,
+        "count": 1
+      },
+      {
+        "overall": 47,
+        "count": 1
+      },
+      {
+        "overall": 55,
+        "count": 1
+      }
+    ],
+    "byDraftOffset": [
+      1,
+      8,
+      5,
+      2,
+      0
+    ]
+  },
+  {
+    "position": "G",
+    "rankMin": 101,
+    "rankMax": 301,
+    "recruits": 451,
+    "drafted": 18,
+    "rate": 0.039911,
+    "slots": [
+      {
+        "overall": 10,
+        "count": 1
+      },
+      {
+        "overall": 11,
+        "count": 1
+      },
+      {
+        "overall": 12,
+        "count": 1
+      },
+      {
+        "overall": 16,
+        "count": 1
+      },
+      {
+        "overall": 19,
+        "count": 1
+      },
+      {
+        "overall": 24,
+        "count": 1
+      },
+      {
+        "overall": 25,
+        "count": 1
+      },
+      {
+        "overall": 31,
+        "count": 1
+      },
+      {
+        "overall": 34,
+        "count": 1
+      },
+      {
+        "overall": 35,
+        "count": 1
+      },
+      {
+        "overall": 36,
+        "count": 1
+      },
+      {
+        "overall": 38,
+        "count": 2
+      },
+      {
+        "overall": 44,
+        "count": 1
+      },
+      {
+        "overall": 45,
+        "count": 1
+      },
+      {
+        "overall": 49,
+        "count": 2
+      },
+      {
+        "overall": 53,
+        "count": 1
+      }
+    ],
+    "byDraftOffset": [
+      3,
+      6,
+      4,
+      4,
+      1
+    ]
+  },
+  {
+    "position": "F",
+    "rankMin": 1,
+    "rankMax": 11,
+    "recruits": 20,
+    "drafted": 18,
+    "rate": 0.9,
+    "slots": [
+      {
+        "overall": 1,
+        "count": 3
+      },
+      {
+        "overall": 2,
+        "count": 1
+      },
+      {
+        "overall": 3,
+        "count": 1
+      },
+      {
+        "overall": 4,
+        "count": 2
+      },
+      {
+        "overall": 6,
+        "count": 1
+      },
+      {
+        "overall": 7,
+        "count": 1
+      },
+      {
+        "overall": 10,
+        "count": 2
+      },
+      {
+        "overall": 14,
+        "count": 1
+      },
+      {
+        "overall": 25,
+        "count": 1
+      },
+      {
+        "overall": 28,
+        "count": 2
+      },
+      {
+        "overall": 43,
+        "count": 1
+      },
+      {
+        "overall": 49,
+        "count": 1
+      },
+      {
+        "overall": 56,
+        "count": 1
+      }
+    ],
+    "byDraftOffset": [
+      16,
+      2,
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "position": "F",
+    "rankMin": 11,
+    "rankMax": 26,
+    "recruits": 37,
+    "drafted": 16,
+    "rate": 0.432432,
+    "slots": [
+      {
+        "overall": 9,
+        "count": 1
+      },
+      {
+        "overall": 12,
+        "count": 1
+      },
+      {
+        "overall": 15,
+        "count": 1
+      },
+      {
+        "overall": 16,
+        "count": 1
+      },
+      {
+        "overall": 18,
+        "count": 1
+      },
+      {
+        "overall": 20,
+        "count": 2
+      },
+      {
+        "overall": 29,
+        "count": 1
+      },
+      {
+        "overall": 30,
+        "count": 1
+      },
+      {
+        "overall": 32,
+        "count": 2
+      },
+      {
+        "overall": 41,
+        "count": 1
+      },
+      {
+        "overall": 43,
+        "count": 1
+      },
+      {
+        "overall": 48,
+        "count": 2
+      },
+      {
+        "overall": 49,
+        "count": 1
+      }
+    ],
+    "byDraftOffset": [
+      12,
+      2,
+      2,
+      0,
+      0
+    ]
+  },
+  {
+    "position": "F",
+    "rankMin": 26,
+    "rankMax": 51,
+    "recruits": 43,
+    "drafted": 17,
+    "rate": 0.395349,
+    "slots": [
+      {
+        "overall": 4,
+        "count": 1
+      },
+      {
+        "overall": 5,
+        "count": 1
+      },
+      {
+        "overall": 16,
+        "count": 1
+      },
+      {
+        "overall": 20,
+        "count": 1
+      },
+      {
+        "overall": 22,
+        "count": 2
+      },
+      {
+        "overall": 26,
+        "count": 1
+      },
+      {
+        "overall": 32,
+        "count": 1
+      },
+      {
+        "overall": 38,
+        "count": 1
+      },
+      {
+        "overall": 40,
+        "count": 1
+      },
+      {
+        "overall": 41,
+        "count": 1
+      },
+      {
+        "overall": 45,
+        "count": 1
+      },
+      {
+        "overall": 47,
+        "count": 1
+      },
+      {
+        "overall": 49,
+        "count": 1
+      },
+      {
+        "overall": 54,
+        "count": 1
+      },
+      {
+        "overall": 57,
+        "count": 1
+      },
+      {
+        "overall": 59,
+        "count": 1
+      }
+    ],
+    "byDraftOffset": [
+      5,
+      4,
+      4,
+      0,
+      4
+    ]
+  },
+  {
+    "position": "F",
+    "rankMin": 51,
+    "rankMax": 101,
+    "recruits": 99,
+    "drafted": 15,
+    "rate": 0.151515,
+    "slots": [
+      {
+        "overall": 18,
+        "count": 2
+      },
+      {
+        "overall": 27,
+        "count": 1
+      },
+      {
+        "overall": 29,
+        "count": 2
+      },
+      {
+        "overall": 30,
+        "count": 1
+      },
+      {
+        "overall": 36,
+        "count": 1
+      },
+      {
+        "overall": 37,
+        "count": 1
+      },
+      {
+        "overall": 40,
+        "count": 1
+      },
+      {
+        "overall": 45,
+        "count": 1
+      },
+      {
+        "overall": 46,
+        "count": 1
+      },
+      {
+        "overall": 50,
+        "count": 1
+      },
+      {
+        "overall": 51,
+        "count": 1
+      },
+      {
+        "overall": 58,
+        "count": 1
+      },
+      {
+        "overall": 59,
+        "count": 1
+      }
+    ],
+    "byDraftOffset": [
+      2,
+      3,
+      3,
+      4,
+      3
+    ]
+  },
+  {
+    "position": "F",
+    "rankMin": 101,
+    "rankMax": 301,
+    "recruits": 419,
+    "drafted": 29,
+    "rate": 0.069212,
+    "slots": [
+      {
+        "overall": 6,
+        "count": 1
+      },
+      {
+        "overall": 8,
+        "count": 2
+      },
+      {
+        "overall": 9,
+        "count": 1
+      },
+      {
+        "overall": 14,
+        "count": 1
+      },
+      {
+        "overall": 15,
+        "count": 1
+      },
+      {
+        "overall": 17,
+        "count": 1
+      },
+      {
+        "overall": 19,
+        "count": 1
+      },
+      {
+        "overall": 21,
+        "count": 1
+      },
+      {
+        "overall": 24,
+        "count": 1
+      },
+      {
+        "overall": 30,
+        "count": 1
+      },
+      {
+        "overall": 31,
+        "count": 1
+      },
+      {
+        "overall": 35,
+        "count": 2
+      },
+      {
+        "overall": 36,
+        "count": 1
+      },
+      {
+        "overall": 37,
+        "count": 1
+      },
+      {
+        "overall": 39,
+        "count": 1
+      },
+      {
+        "overall": 40,
+        "count": 1
+      },
+      {
+        "overall": 42,
+        "count": 1
+      },
+      {
+        "overall": 43,
+        "count": 1
+      },
+      {
+        "overall": 44,
+        "count": 2
+      },
+      {
+        "overall": 46,
+        "count": 1
+      },
+      {
+        "overall": 51,
+        "count": 1
+      },
+      {
+        "overall": 52,
+        "count": 1
+      },
+      {
+        "overall": 54,
+        "count": 1
+      },
+      {
+        "overall": 57,
+        "count": 1
+      },
+      {
+        "overall": 58,
+        "count": 1
+      },
+      {
+        "overall": 59,
+        "count": 1
+      }
+    ],
+    "byDraftOffset": [
+      2,
+      7,
+      6,
+      11,
+      3
+    ]
+  },
+  {
+    "position": "C",
+    "rankMin": 1,
+    "rankMax": 11,
+    "recruits": 10,
+    "drafted": 8,
+    "rate": 0.8,
+    "slots": [
+      {
+        "overall": 2,
+        "count": 2
+      },
+      {
+        "overall": 3,
+        "count": 1
+      },
+      {
+        "overall": 13,
+        "count": 1
+      },
+      {
+        "overall": 16,
+        "count": 1
+      },
+      {
+        "overall": 32,
+        "count": 1
+      },
+      {
+        "overall": 44,
+        "count": 1
+      },
+      {
+        "overall": 53,
+        "count": 1
+      }
+    ],
+    "byDraftOffset": [
+      7,
+      0,
+      1,
+      0,
+      0
+    ]
+  },
+  {
+    "position": "C",
+    "rankMin": 11,
+    "rankMax": 26,
+    "recruits": 7,
+    "drafted": 5,
+    "rate": 0.714286,
+    "slots": [
+      {
+        "overall": 6,
+        "count": 1
+      },
+      {
+        "overall": 10,
+        "count": 1
+      },
+      {
+        "overall": 22,
+        "count": 1
+      },
+      {
+        "overall": 29,
+        "count": 1
+      },
+      {
+        "overall": 42,
+        "count": 1
+      }
+    ],
+    "byDraftOffset": [
+      2,
+      2,
+      1,
+      0,
+      0
+    ]
+  },
+  {
+    "position": "C",
+    "rankMin": 26,
+    "rankMax": 51,
+    "recruits": 22,
+    "drafted": 4,
+    "rate": 0.181818,
+    "slots": [
+      {
+        "overall": 15,
+        "count": 1
+      },
+      {
+        "overall": 22,
+        "count": 1
+      },
+      {
+        "overall": 33,
+        "count": 1
+      },
+      {
+        "overall": 57,
+        "count": 1
+      }
+    ],
+    "byDraftOffset": [
+      1,
+      2,
+      0,
+      1,
+      0
+    ]
+  },
+  {
+    "position": "C",
+    "rankMin": 51,
+    "rankMax": 101,
+    "recruits": 36,
+    "drafted": 4,
+    "rate": 0.111111,
+    "slots": [
+      {
+        "overall": 19,
+        "count": 1
+      },
+      {
+        "overall": 34,
+        "count": 2
+      },
+      {
+        "overall": 57,
+        "count": 1
+      }
+    ],
+    "byDraftOffset": [
+      0,
+      4,
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "position": "C",
+    "rankMin": 101,
+    "rankMax": 301,
+    "recruits": 153,
+    "drafted": 3,
+    "rate": 0.019608,
+    "slots": [
+      {
+        "overall": 33,
+        "count": 1
+      },
+      {
+        "overall": 34,
+        "count": 1
+      },
+      {
+        "overall": 52,
+        "count": 1
+      }
+    ],
+    "byDraftOffset": [
+      0,
+      0,
+      1,
+      1,
+      1
+    ]
+  }
+]

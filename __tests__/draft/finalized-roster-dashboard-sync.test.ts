@@ -350,19 +350,19 @@ describe('Source contract — write-side self-heal wired in /api/league/roster',
 describe('runPostDraftFinalizationArtifacts is the canonical materializer (write-side contract)', () => {
   const src = read('lib/live-draft-engine/postDraftFinalizeArtifacts.ts')
 
-  it('runPostDraftFinalizationArtifacts calls finalizeRosterAssignments', () => {
-    expect(src).toMatch(
-      /export async function runPostDraftFinalizationArtifacts[\s\S]+?await finalizeRosterAssignments\(leagueId\)/,
-    )
+  it('dispatches native materialization with the current session and worker attempt', () => {
+    expect(src).toContain('await prepareLeague(leagueId, session.id)')
+    const job = read('lib/live-draft-engine/finalizationJob.ts')
+    expect(job).toContain('await finalizeRosterAssignments(leagueId, sessionId, { attempt: job.attempt, seats })')
   })
 
-  it('syncPostDraftArtifactsIfCompletedThrottled gates on session.status === "completed"', () => {
-    expect(src).toMatch(/session\?\.status !== 'completed'/)
+  it('requires a completed board for dashboard repair', () => {
+    expect(src).toContain("if (session?.status === 'completed' && session.finalization?.nextAttempt")
   })
 
-  it('throttle is 60s success window, deletes throttle key on failure (so next call retries)', () => {
-    expect(src).toMatch(/POST_DRAFT_ARTIFACT_STABLE_THROTTLE_MS = 60_000/)
-    expect(src).toMatch(/postDraftArtifactOkAt\.delete\(leagueId\)/)
+  it('uses the persisted retry deadline and session identity across dashboard processes', () => {
+    expect(src).toContain('session.finalization.nextAttempt <= new Date()')
+    expect(src).toContain('await runPostDraftFinalizationArtifacts(leagueId, session.id)')
   })
 })
 
@@ -395,14 +395,14 @@ describe('No mechanics regression (sanity)', () => {
     const sps = read('lib/live-draft-engine/PickSubmissionService.ts')
     expect(sps).toMatch(/import \{ completeDraftSession \} from '\.\/DraftSessionService'/)
     expect(sps).toMatch(/if \(overall >= totalPicks\)/)
-    expect(sps).toMatch(/await completeDraftSession\(input\.leagueId\)/)
+    expect(sps).toMatch(/await completeDraftSession\(input\.leagueId, session\.id\)/)
   })
 
   it('completeDraftSession still calls runPostDraftFinalizationArtifacts after the transaction', () => {
     const ds = read('lib/live-draft-engine/DraftSessionService.ts')
     expect(ds).toMatch(
-      /export async function completeDraftSession[\s\S]+?const \{ runPostDraftFinalizationArtifacts \} = await import\('@\/lib\/live-draft-engine\/postDraftFinalizeArtifacts'\)/,
+      /export async function completeDraftSession[\s\S]+?const \{ runPostDraftFinalizationArtifacts \} = await import\('\.\/postDraftFinalizeArtifacts'\)/,
     )
-    expect(ds).toMatch(/await runPostDraftFinalizationArtifacts\(leagueId\)/)
+    expect(ds).toMatch(/await runPostDraftFinalizationArtifacts\(leagueId, outcome\.sessionId\)/)
   })
 })

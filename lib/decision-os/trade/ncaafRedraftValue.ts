@@ -31,6 +31,7 @@
  */
 
 import { gradeTrade, type TradeGradeLine, type TradeGradeView } from './tradeGrade'
+import { typicalStarterValue } from './sportPointsValue'
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
 import type { LeagueGrade } from '@/lib/trade-value-console/leagueGrade'
 import { playerNamesAgree } from '@/lib/player-identity/externalIdNamespace'
@@ -66,6 +67,8 @@ export type NcaafRedraftContext = {
   window: NcaafSeasonWindow
   /** The league's FAAB budget and balances. Absent: FAAB prices on the standard $100 budget. */
   faab?: LeagueFaab | null
+  /** Starting slots across the whole league, for what a typical starter is worth. */
+  starters?: number
   /** A college keeper league: picks are priced, and the basis says keeper costs are not counted. */
   keeper?: { teams: number | null }
 }
@@ -267,6 +270,7 @@ export function gradeNcaafRedraftDeal(args: {
     unpriced: 0,
     giveCount: args.give.length,
     getCount: args.get.length,
+    typicalStarter: ctx.starters ? typicalStarterValue(overReplacementPerGame(ctx).map((v) => v * ctx.window.weeks), ctx.starters) : null,
     basis,
     scoringApplied: true,
     needApplied: false,

@@ -283,7 +283,8 @@ describe('PickSubmissionService.ts — Bug 3: gap-board completion check', () =>
 
   it('calls completeDraftSession in the else branch when board is full', () => {
     // Must appear at least twice: once in the if branch, once in the else branch
-    const matches = [...src.matchAll(/completeDraftSession\(/g)]
+    expect(src).toContain('completeDraftSession(input.leagueId, session.id)')
+    const matches = [...src.matchAll(/await attemptCompletion\(/g)]
     expect(matches.length).toBeGreaterThanOrEqual(2)
   })
 

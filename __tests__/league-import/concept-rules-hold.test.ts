@@ -66,6 +66,22 @@ describe('scheduled refresh (republishCanonicalSettingsForRefresh)', () => {
     expect((merged.conceptRules as Record<string, unknown>).concept).toBe('guillotine')
   })
 
+  it("a person's confirmation decides the concept, over a stale stored one in either direction", () => {
+    const conceptAfter = (stored: Record<string, unknown>, bundle = unconfident()) =>
+      (republishCanonicalSettingsForRefresh(stored, {}, bundle).conceptRules as Record<string, unknown>).concept
+    // The ESPN knockout league on production: confirmed guillotine, stored concept still the import's `redraft`.
+    const stale = { conceptRules: { concept: 'redraft', version: 1 }, leagueTypeConfirmation: { type: 'guillotine' } }
+    expect(conceptAfter(stale)).toBe('guillotine')
+    expect(conceptAfter(stale, confidentDynasty())).toBe('guillotine')
+    // A label over another format stores its base, exactly as the column does.
+    expect(conceptAfter({ conceptRules: { concept: 'redraft' }, leagueTypeConfirmation: { type: 'pirate', baseFormat: 'dynasty' } })).toBe('dynasty')
+    expect(conceptAfter({ conceptRules: { concept: 'redraft' }, leagueTypeConfirmation: { type: 'survivor_guillotine' } })).toBe('guillotine')
+    // The other way: a stored specialty guess does not outlive a person saying "redraft".
+    expect(conceptAfter({ conceptRules: { concept: 'guillotine' }, leagueTypeConfirmation: { type: 'redraft' } })).toBe('redraft')
+    // A malformed confirmation is nobody's answer: the stored concept stands, as before.
+    expect(conceptAfter({ conceptRules: { concept: 'guillotine' }, leagueTypeConfirmation: { type: 'not-a-format' } })).toBe('guillotine')
+  })
+
   it('writes the fresh concept when nothing is stored', () => {
     const merged = republishCanonicalSettingsForRefresh({}, {}, unconfident())
     expect((merged.conceptRules as Record<string, unknown>).concept).toBe('redraft')

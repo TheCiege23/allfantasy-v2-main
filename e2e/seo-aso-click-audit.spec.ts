@@ -18,7 +18,9 @@ test.describe("@growth seo + aso click audit", () => {
     expect(xShareHref ?? "").toContain("twitter.com/intent/tweet")
     expect(fbShareHref ?? "").toContain("facebook.com/sharer/sharer.php")
     expect(liShareHref ?? "").toContain("linkedin.com/sharing/share-offsite/")
-    expect(xShareHref ?? "").toContain(encodeURIComponent("https://www.allfantasy.ai/tools/trade-analyzer"))
+    // The page shares its own canonical address. The origin comes from the environment (the real
+    // domain in production, localhost here), so the check is on the page path, not on one host.
+    expect(decodeURIComponent(xShareHref ?? "")).toMatch(/[?&]url=https?:\/\/[^/&]+\/tools\/trade-analyzer(&|$)/)
 
     await clickHydrated(page.getByTestId("tool-landing-install-link"))
     await expect(page).toHaveURL(/\/install$/, { timeout: 20_000 })
@@ -56,7 +58,10 @@ test.describe("@growth seo + aso click audit", () => {
     const sportResponse = await request.get("/sports/fantasy-football")
     expect(sportResponse.ok()).toBeTruthy()
     const sportHtml = await sportResponse.text()
-    expect(sportHtml).toContain("Fantasy Football Tools")
+    // lib/seo-landing/config.ts: the title and h1 are "Free Fantasy Football Leagues…" now. The old
+    // "Fantasy Football Tools" wording is gone from the page; its server HTML still carries the
+    // title, h1, og/twitter tags, canonical and JSON-LD (checked against the live page 2026-12-22).
+    expect(sportHtml).toContain("Free Fantasy Football Leagues")
     expect(sportHtml).toContain("property=\"og:title\"")
     expect(sportHtml).toContain("name=\"twitter:card\"")
     expect(sportHtml).toMatch(/<link[^>]+rel="canonical"[^>]+sports\/fantasy-football/i)

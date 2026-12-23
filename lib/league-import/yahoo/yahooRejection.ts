@@ -18,8 +18,8 @@
  * this action" to every fantasy endpoint — the account-wide league list AND a
  * single named league. That is Yahoo refusing the APP, so revoking and
  * reconnecting cannot change it, and telling someone to try again sends them
- * round a loop they have already been round. The fix is in Yahoo's developer
- * console, on the app the client id belongs to.
+ * round a loop they have already been round. The fix is the app the client id
+ * belongs to.
  */
 export function describeYahooRejection(status: number): string {
   if (status === 401) {
@@ -27,17 +27,16 @@ export function describeYahooRejection(status: number): string {
   }
   if (status === 403) {
     /*
-     * ⚠ THIS SENTENCE SENT PEOPLE ROUND A LOOP, AND IT WAS WRONG ABOUT THE CAUSE.
-     * It said the fix was re-approving the app: remove AllFantasy under Yahoo account settings and
-     * connect again. Measured 2026-09-13: a fresh consent that named "Yahoo Fantasy Sports — Read",
-     * with the permission ticked on the app, still got this 403 on every fantasy call. Yahoo gates the
-     * Fantasy Sports API behind an approval process, and until AllFantasy is approved there is nothing
-     * a manager can do — so say that, and do not ask them to repeat steps that cannot work.
+     * ⚠ DO NOT TELL ANYONE TO RECONNECT. Measured 2026-09-13: a fresh consent naming "Yahoo Fantasy
+     * Sports — Read" still got this 403 on every call, because Yahoo had not enabled the app. Yahoo
+     * reported access live on 2026-12-22, but only for an app it has enabled, so a 403 on everything
+     * now means YAHOO_CLIENT_ID is not that app (see the yahoo note in provider-ui-config.ts).
+     * A 403 on one league can also be a league this account is not in.
      */
     return (
-      'Yahoo hasn’t approved AllFantasy to read fantasy leagues yet, so Yahoo is turning down every ' +
-      'request from us. Nothing is wrong with your Yahoo account, and reconnecting won’t change it. ' +
-      'We’ve applied for access, and Yahoo import will open as soon as Yahoo approves it.'
+      'Yahoo turned down AllFantasy’s request to read this. Reconnecting won’t change it. If you entered ' +
+      'one league, check that it belongs to the Yahoo account you connected. Otherwise nothing is wrong ' +
+      'with your account, and this is ours to fix.'
     )
   }
   if (status === 404) {

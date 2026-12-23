@@ -638,6 +638,22 @@ describe('🛑 market value on the roster rows', () => {
     expect(players[1]!.value).toBeNull()
   })
 
+  it('🛑 a player AllFantasy has too few recent trades for shows the chart price his grade will use', async () => {
+    metricRows.mockResolvedValue(leagueRows({ p1: 1801 }))
+    getFantasyCalcValues.mockResolvedValue([
+      { player: { name: 'Perry Vance', position: 'WR', sleeperId: 'p1' }, value: 1700 },
+      { player: { name: 'Nobody Onboard', position: 'RB', sleeperId: 'p2' }, value: 940 },
+    ])
+    const load = async () => ((await (await GET(new Request('http://localhost/api/leagues/league-1/trades/rosters') as never, ctx('league-1'))).json()) as
+      { rosters: Array<{ players: Array<Record<string, unknown>> }> }).rosters[0]!.players
+    const players = await load()
+    expect(players[0]!.value).toBe(1801) // his AllFantasy price wins
+    expect(players[1]).toMatchObject({ value: 940, unpricedReason: null })
+    // [control] a chart row for another position is not him.
+    getFantasyCalcValues.mockResolvedValue([{ player: { name: 'Nobody Onboard', position: 'WR', sleeperId: 'p2' }, value: 940 }])
+    expect((await load())[1]!.value).toBeNull()
+  })
+
   it('🛑 resolves the whole league in ONE call, not one per roster', async () => {
     /*
      * Every roster draws from the same valuation snapshot. A lookup inside the per-roster loop would

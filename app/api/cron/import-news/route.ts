@@ -299,6 +299,31 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
       console.error('[cron/import-news] clubhouse schedule failed:', clubhouse)
     }
 
+    /*
+     * WWE/AEW NEWS for the people who switched "Wrestling news & results" on (owner, 2026-12-21).
+     * Rides the hourly NewsAPI pass because NewsAPI has a quota; one extra query an hour. The
+     * articles go straight to the sender and are never written to sports_news (see
+     * `fetchWrestlingNewsArticles`). Isolated like the dispatch above: it never touches `ok`.
+     */
+    let wrestling: unknown = null
+    if (full && !sports) {
+      if (budget.exhausted()) wrestling = { skipped: 'run budget exhausted before phase start' }
+      else try {
+        const { fetchWrestlingNewsArticles } = await import('@/app/api/sports/news/sync-helper')
+        const { WRESTLING_NEWS_QUERY, WRESTLING_NEWS_DOMAINS } = await import('@/lib/wrestling/wrestlingNewsRules')
+        const { dispatchWrestlingNewsAlerts } = await import('@/lib/wrestling/wrestlingNewsAlerts')
+        const articles = await fetchWrestlingNewsArticles({
+          query: WRESTLING_NEWS_QUERY,
+          domains: WRESTLING_NEWS_DOMAINS.join(','),
+          from: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+        })
+        wrestling = await dispatchWrestlingNewsAlerts({ articles, budget })
+      } catch (err) {
+        wrestling = { error: err instanceof Error ? err.message.slice(0, 200) : String(err) }
+        console.error('[cron/import-news] wrestling alerts failed:', wrestling)
+      }
+    }
+
     // `imported` counts rows OFFERED to createMany, not rows inserted
     // (skipDuplicates), so it cannot stand in for freshness. `articlesFetched` is
     // the number that actually moves sports_news forward.
@@ -318,6 +343,7 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
         dispatch,
         dispatchError,
         clubhouse,
+        wrestling,
         durationMs: Date.now() - startedAt,
         timestamp: new Date().toISOString(),
       },

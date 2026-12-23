@@ -91,9 +91,13 @@ export function realizedGradeDisplay(args: {
  * so −9.5 became −9 (a C) while +9.5 became 10 (a B): the two managers in one offer, each graded
  * from their own side, could read "you C, them C" and "you B, them D". Rounding the magnitude and
  * restoring the sign makes grading the swapped deal and mirroring the grade the same operation.
+ *
+ * `gapScale` is the least the gap may be measured against, for values counted ABOVE a free agent: there the
+ * larger side can be nearly nothing, and a share of nearly nothing is not a size (`typicalStarterValue`).
+ * The same number for both sides, so the mirror stays exact.
  */
-export function signedGapPct(giveValue: number, getValue: number): number {
-  const raw = ((getValue - giveValue) / Math.max(giveValue, getValue, 1)) * 100
+export function signedGapPct(giveValue: number, getValue: number, gapScale = 0): number {
+  const raw = ((getValue - giveValue) / Math.max(giveValue, getValue, gapScale, 1)) * 100
   return raw < 0 ? -Math.round(-raw) : Math.round(raw)
 }
 

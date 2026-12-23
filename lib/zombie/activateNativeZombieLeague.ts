@@ -34,16 +34,21 @@ export async function ensureZombieSeasonActivated(input: {
 }): Promise<ZombieActivationResult> {
   const z = await prisma.zombieLeague.findUnique({
     where: { leagueId: input.leagueId },
-    select: { id: true, leagueId: true, universeId: true, status: true, sport: true, experienceMode: true, whispererAmbushCount: true, whispererSelectionMode: true, whispererCount: true },
+    select: { id: true, leagueId: true, universeId: true, season: true, status: true, sport: true, experienceMode: true, whispererAmbushCount: true, whispererSelectionMode: true, whispererCount: true },
   })
   if (!z) return { ok: false, reason: 'NOT_ZOMBIE' }
-  if (!STARTABLE.includes(z.status)) return { ok: false, reason: 'NOT_STARTABLE' }
+  if (z.status !== 'active' && !STARTABLE.includes(z.status)) return { ok: false, reason: 'NOT_STARTABLE' }
 
   const season = await prisma.redraftSeason.findFirst({
     where: { id: input.redraftSeasonId, leagueId: input.leagueId },
     select: { season: true, totalWeeks: true },
   })
   if (!season) return { ok: false, reason: 'REDRAFT_SEASON_NOT_FOUND' }
+  // A worker can exit between activation and the specialty checkpoint.
+  if (z.status === 'active') {
+    if (z.season !== season.season) return { ok: false, reason: 'NOT_STARTABLE' }
+    return { ok: true, activated: false, whispererPicked: false, zombieLeagueId: z.id }
+  }
   // The zombie season is the weeks that have head-to-head matchups, not `totalWeeks` (which runs into
   // the playoffs, where there are none). See `getLastScheduledWeek`.
   const lastScheduledWeek = await getLastScheduledWeek(input.redraftSeasonId)

@@ -4,7 +4,6 @@
 
 import { importComingSoonMessage, isImportProviderAvailable } from './provider-ui-config';
 import { parseFantraxLeagueId } from './fantrax/fantraxApi';
-import { isYahooSnapshotSourceId } from './yahoo/snapshot/yahooSnapshotModel';
 import type { ImportProvider } from './types';
 import type { ImportReviewOverrides } from './review/types';
 
@@ -237,6 +236,15 @@ function failedResponseMessage(
   return getImportApiErrorMessage(data as { error?: string }, fallback);
 }
 
+/**
+ * A provider that is off for everyone is refused without a request. Yahoo is not one of those: preview
+ * accounts and pasted leagues may import while it is coming soon, and only the server knows whose they
+ * are, so its answer (the same coming-soon sentence for everyone else) is the one shown.
+ */
+function isRefusedBeforeAsking(provider: ImportProvider): boolean {
+  return provider !== 'yahoo' && !isImportProviderAvailable(provider);
+}
+
 export async function fetchImportPreview(
   provider: ImportProvider,
   sourceInput: string,
@@ -247,8 +255,7 @@ export async function fetchImportPreview(
    */
   options?: { allowPreviewOnly?: boolean }
 ): Promise<FetchPreviewResult> {
-  // A pasted Yahoo league (yahoo-snapshot:<id>) is allowed through; the server decides who may use it.
-  if (!isImportProviderAvailable(provider) && !(provider === 'yahoo' && isYahooSnapshotSourceId(sourceInput))) {
+  if (isRefusedBeforeAsking(provider)) {
     return { ok: false, error: importComingSoonMessage(provider) };
   }
   const trimmed = sourceInput?.trim();
@@ -331,8 +338,7 @@ export async function submitImportCreation(
     rookieDraftDone?: boolean | null
   }
 ): Promise<SubmitImportResult> {
-  // A pasted Yahoo league (yahoo-snapshot:<id>) is allowed through; the server decides who may use it.
-  if (!isImportProviderAvailable(provider) && !(provider === 'yahoo' && isYahooSnapshotSourceId(sourceInput))) {
+  if (isRefusedBeforeAsking(provider)) {
     return { ok: false, error: importComingSoonMessage(provider) };
   }
   const trimmed = sourceInput?.trim();
@@ -393,7 +399,7 @@ export async function discoverProviderLeagues(
   accountIdentifier: string,
   options?: { season?: string; sport?: string }
 ): Promise<DiscoverProviderLeaguesResult> {
-  if (!isImportProviderAvailable(provider)) {
+  if (isRefusedBeforeAsking(provider)) {
     return { ok: false, error: importComingSoonMessage(provider) };
   }
 

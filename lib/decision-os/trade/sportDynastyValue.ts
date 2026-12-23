@@ -44,9 +44,12 @@
  * The grade's basis names every player and pick priced this way.
  */
 
-import { ageMultiplierAtAge } from '@/lib/dynasty-engine/AgingCurveService'
+import { projectedAgeMultiplier } from '@/lib/dynasty-engine/AgingCurveService'
 import { getPeakAgeRange } from '@/lib/dynasty-engine/SportDynastyResolver'
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
+import {
+  describeOdds, describeTierOdds, projectedPickPrice, projectedPicksNote, RULE_UNCERTAINTY, type PickSlotProjection,
+} from '@/lib/trade-value/pickSlotProjection'
 import { gradeTrade, type TradeGradeLine, type TradeGradeView } from './tradeGrade'
 import {
   indexBoard,
@@ -58,6 +61,7 @@ import {
   resolveBoardPlayer,
   sportFaabValue,
   sportPointsBasis,
+  typicalBoardStarter,
   type BoardPlayer,
   type SportPointsContext,
 } from './sportPointsValue'
@@ -65,10 +69,10 @@ import {
 import type { RookieDraftEvidence } from './rookieDraftEvidence'
 import type { NbaProspectRank } from '@/lib/adp/nbaProspectRanks'
 import { LARGE_LEAGUE_PICK_THRESHOLD } from '@/lib/fantasycalc-profile-capture'
-import { basketballDraftRateFor, type BasketballDraftRateCell } from '@/lib/devy/basketballDraftRates'
+import { basketballDraftRateFor, remainingDraftWindow, type BasketballDraftRateCell } from '@/lib/devy/basketballDraftRates'
 import { boardFaabBasis, faabLineName } from './boardFaabValue'
 import { playerNamesAgree } from '@/lib/player-identity/externalIdNamespace'
-import { prospectDraftSlot } from './prospectDraftSlot'
+import { isProjectablePick, prospectDraftSlot } from './prospectDraftSlot'
 export { pickSlotInRound } from './prospectDraftSlot'
 
 export type DynastyGradedSport = 'NBA' | 'NHL' | 'MLB' | 'SOCCER' | 'NCAAF' | 'NCAAB'
@@ -121,6 +125,8 @@ export type SportDynastyContext = {
   classYears?: ReadonlyMap<string, number>
   /** The next rookie draft's year: a pick for an earlier one has been used. */
   nextDraftYear: number
+  /** Where that draft's picks land, by original owner (`./sportPickSlots.ts`). Absent: the middle of the round. */
+  pickSlots?: PickSlotProjection | null
   rookieDraftEvidence?: ReadonlyMap<string, RookieDraftEvidence>
   prospectAdp?: ReadonlyMap<string, { name: string; rank: number }>
   nbaProspectRanks?: ReadonlyMap<string, NbaProspectRank>
@@ -133,9 +139,9 @@ export type SportDynastyContext = {
   campusDraftValues?: readonly number[]
   /**
    * NBA only: a college prospect's recruiting evidence, for the MEASURED path (`nbaMeasuredProspectValue`).
-   * ⚠ NO LOADER FILLS THIS YET: it needs stored NCAAB recruiting rows (`cbbd:recruits:v1:*`) linked to our
-   * ESPN ids, and the recruiting feed is uncaptured (`contracts/cbbd/GAPS.md` B-04). Until then it is absent
-   * and every unranked prospect withholds, exactly as before.
+   * Filled by `loadNbaProspectRecruiting` (`lib/devy/nbaProspectRecruiting.ts`) from stored recruiting rows
+   * (`cbbd:recruits:v1:*`) linked to our ESPN ids (`cbbd:athlete-espn:v1:*`), keyed `espn:ncaab:<id>`. A
+   * prospect with no stored link is absent, and prices as he did before: the generic floor, or not at all.
    */
   nbaProspectRecruiting?: ReadonlyMap<string, NbaRecruitingProspect>
   /**
@@ -153,8 +159,13 @@ export type NbaRecruitingProspect = {
   position: string | null
   /** National rank in his recruiting class, 1 = best. */
   nationalRank: number | null
-  /** The NBA draft he is expected to enter. */
+  /** The NBA draft he is expected to enter. Read only when `classYear` is absent. */
   draftYear: number | null
+  /**
+   * His high-school class year, from the recruiting row. When set, he is priced on the drafts of his five-draft
+   * window that are still ahead of him, each at its own year, and `draftYear` is not read.
+   */
+  classYear?: number | null
 }
 
 const round1 = (n: number) => Math.round(n * 10) / 10
@@ -169,10 +180,12 @@ export function playerDynastyValue(args: {
   gamesRemaining: number
 }): number {
   const { sport, player, age, replacementPerGame } = args
-  const now = age == null ? 0 : ageMultiplierAtAge(sport, player.position, age)
+  const now = age == null ? 1 : projectedAgeMultiplier(sport, player.position, age)
   let total = Math.max(0, player.perGame - replacementPerGame) * Math.max(0, args.gamesRemaining)
   for (let y = 1; y < (args.collegeSeasons ?? DYNASTY_SEASONS); y++) {
-    const perGame = age != null && now > 0 ? (player.perGame * ageMultiplierAtAge(sport, player.position, age + y)) / now : player.perGame
+    // Past the end of the curve no later season is expected: only this one counts.
+    const perGame = age == null ? player.perGame
+      : now > 0 ? (player.perGame * projectedAgeMultiplier(sport, player.position, age + y)) / now : 0
     total += Math.max(0, perGame - replacementPerGame) * FULL_SEASON_GAMES[sport] * FUTURE_DISCOUNT ** y
   }
   return total * (1 + (player.tradeMarket?.percent ?? 0) / 100)
@@ -247,6 +260,42 @@ export function pickDynastyValue(args: {
 }
 
 /**
+ * A pick priced where its original owner's finish puts it: the known slot, else the odds of an early, middle or
+ * late pick — the same arithmetic as an NFL pick (`projectedPickPrice`), on this league's own rookie pick curve.
+ * A pick the projection cannot place is `pickDynastyValue`, the middle of its round.
+ */
+export function placedPickValue(
+  args: Parameters<typeof pickDynastyValue>[0],
+  slots: PickSlotProjection | null | undefined,
+): ReturnType<typeof pickDynastyValue> & { projection?: string } {
+  const generic = pickDynastyValue(args)
+  const { pick } = args
+  if (!generic.ok || !slots || slots.draftYear !== args.nextDraftYear || !isProjectablePick(pick, args.nextDraftYear)) return generic
+  const owner = pick.originalRosterId!.trim()
+  const odds = slots.oddsByTeam.get(owner)
+  if (!odds) return generic
+  const at = (over: { tier?: 'early' | 'mid' | 'late'; roundPick?: number }) => pickDynastyValue({ ...args, pick: { ...pick, ...over } })
+  const ord = `${pick.year} ${ordinal(pick.round)}`
+  const slot = slots.slotByTeam?.get(owner)
+  const exact = slot != null ? at({ roundPick: slot }) : null
+  if (slot != null && exact?.ok) {
+    const set = slots.orderSource === 'draft_order_set'
+    const share = set ? 0 : RULE_UNCERTAINTY
+    return {
+      ...exact, value: (1 - share) * exact.value + share * generic.value,
+      projection: `${ord} pick ${pick.round}.${String(slot).padStart(2, '0')}${set ? ', the draft order the league set' : ', by last season’s finish and playoffs'}`,
+    }
+  }
+  const [early, mid, late] = [at({ tier: 'early' }), at({ tier: 'mid' }), at({ tier: 'late' })]
+  if (!early.ok || !mid.ok || !late.ok) return generic
+  return {
+    ...generic,
+    value: projectedPickPrice(odds, { early: early.value, mid: mid.value, late: late.value, generic: generic.value }),
+    projection: slots.basis ? `${ord} ${describeTierOdds(odds)} · ${slots.basis}` : `${ord} ${describeOdds(odds)}`,
+  }
+}
+
+/**
  * A college prospect with a verified pre-draft NBA rank: the pick that rank implies, on this league's own rookie
  * pick curve, discounted to his draft year. Used by NBA dynasty, NBA devy (`isNbaDevyLeague`) and Campus-to-Canton.
  *
@@ -291,8 +340,12 @@ export function nbaProspectValue(rank: NbaProspectRank, args: {
  * `FUTURE_DISCOUNT` per season until that draft — one horizon rule for both NBA prospect paths.
  *
  * ⚠ NULL, NEVER ZERO, when the cell is missing or under its minimum n, the draft year is unknown or already
- * past, or any slot cannot be priced. The committed table is EMPTY (not measured), so in production this
- * returns null for everyone until the owner runs the measurement (`contracts/cbbd/GAPS.md` B-05).
+ * past, or any slot cannot be priced. The committed table was measured on 2026-12-21 from classes 2017-2021
+ * (`contracts/cbbd/GAPS.md` B-06); most of its cells are under their minimum n and price nobody.
+ *
+ * WITH A CLASS YEAR (what the loader supplies) the price is over the drafts of his window still ahead of him,
+ * among recruits not drafted before them (`remainingDraftWindow`), each draft at its own year. A sophomore is
+ * not priced on the freshmen who already left.
  * `table` is a test seam; production reads the generated file.
  */
 export function nbaMeasuredProspectValue(prospect: NbaRecruitingProspect, args: {
@@ -303,23 +356,51 @@ export function nbaMeasuredProspectValue(prospect: NbaRecruitingProspect, args: 
   table?: readonly BasketballDraftRateCell[]
 }): { value: number; pDrafted: number; recruits: number; drafted: number; expectedIfDrafted: number } | null {
   const { pool, teams, season, nextDraftYear } = args
-  const draftYear = prospect.draftYear
-  if (draftYear == null || !Number.isInteger(draftYear) || draftYear < nextDraftYear) return null
   const cell = basketballDraftRateFor(prospect.position, prospect.nationalRank, args.table)
   if (!cell) return null
-  let weighted = 0
-  let counted = 0
-  for (const { overall, count } of cell.slots) {
-    const at = pickDynastyValue({
-      sport: 'NBA', pool, teams, nextDraftYear,
-      pick: { kind: 'pick', year: draftYear, round: Math.ceil(overall / Math.max(1, Math.round(teams))), overall },
-    })
-    if (!at.ok) return null
-    weighted += at.value * count
-    counted += count
+  /** E[the league's pick value at the slots drafted recruits of this cell went at], for a pick in `year`'s draft. */
+  const expectedAt = (year: number): number | null => {
+    let weighted = 0
+    let counted = 0
+    for (const { overall, count } of cell.slots) {
+      const at = pickDynastyValue({
+        sport: 'NBA', pool, teams, nextDraftYear,
+        pick: { kind: 'pick', year, round: Math.ceil(overall / Math.max(1, Math.round(teams))), overall },
+      })
+      if (!at.ok) return null
+      weighted += at.value * count
+      counted += count
+    }
+    return counted === 0 || counted !== cell.drafted ? null : weighted / counted
   }
-  if (counted === 0 || counted !== cell.drafted) return null
-  const expectedIfDrafted = weighted / counted
+
+  const classYear = prospect.classYear
+  if (classYear != null) {
+    /*
+     * A player still in college: the drafts of his window already held cannot be his, and the recruits who left
+     * in them are no longer his cohort. So the rate is over those still undrafted, and each remaining draft is
+     * priced at its own year. The slots are the cell's, pooled over every draft of the window: the table does
+     * not say which slot went in which year.
+     */
+    if (!Number.isInteger(classYear)) return null
+    const left = remainingDraftWindow(cell, nextDraftYear - classYear - 1)
+    if (!left) return null
+    let value = 0
+    let ifDrafted = 0
+    for (const [offset, count] of left.byOffset) {
+      const year = classYear + offset
+      const at = expectedAt(year)
+      if (at == null) return null
+      value += (count / left.atRisk) * at * FUTURE_DISCOUNT ** Math.max(0, year - season)
+      ifDrafted += (count / left.drafted) * at
+    }
+    return { value, pDrafted: left.rate, recruits: left.atRisk, drafted: left.drafted, expectedIfDrafted: ifDrafted }
+  }
+
+  const draftYear = prospect.draftYear
+  if (draftYear == null || !Number.isInteger(draftYear) || draftYear < nextDraftYear) return null
+  const expectedIfDrafted = expectedAt(draftYear)
+  if (expectedIfDrafted == null) return null
   const value = cell.rate * expectedIfDrafted * FUTURE_DISCOUNT ** Math.max(0, draftYear - season)
   return { value, pDrafted: cell.rate, recruits: cell.recruits, drafted: cell.drafted, expectedIfDrafted }
 }
@@ -467,6 +548,7 @@ export function priceSportDynastySides(args: DynastyDeal) {
   const devyPickNotes: string[] = []
   const assumedAge: string[] = []
   const deepPicks: string[] = []
+  const placedPicks: string[] = []
   const floored: string[] = []
   let evidencedLowest: number | null | undefined
 
@@ -504,9 +586,10 @@ export function priceSportDynastySides(args: DynastyDeal) {
         if (campus && (!collegeSlot || collegeSlot.overall > campus.length)) {
           return { withheld: 'The verified available college prospects do not cover this Campus pick’s draft slot.' }
         }
-        const p = pickDynastyValue({ sport: ctx.sport, pick: asset, pool: campus ?? pool, teams: ctx.teams, nextDraftYear: dynasty.nextDraftYear })
+        const p = placedPickValue({ sport: ctx.sport, pick: asset, pool: campus ?? pool, teams: ctx.teams, nextDraftYear: dynasty.nextDraftYear }, dynasty.pickSlots)
         if (!p.ok) return { withheld: p.reason }
         if (p.deep) deepPicks.push(pickLabel(asset))
+        if (p.projection) placedPicks.push(p.projection)
         priced.push({ name: pickLabel(asset), value: p.value, kind: 'pick' })
         continue
       }
@@ -637,6 +720,7 @@ export function priceSportDynastySides(args: DynastyDeal) {
   const getTotal = get.priced.reduce((s, p) => s + p.value, 0)
   const notes = [
     ...new Set(devyPickNotes),
+    projectedPicksNote(placedPicks) ?? '',
     assumedAge.length ? `${assumedAge.join(', ')} ${assumedAge.length === 1 ? 'has' : 'have'} no age on file, so ${assumedAge.length === 1 ? 'his later seasons are' : 'their later seasons are'} valued as a player at the end of his peak.` : '',
     deepPicks.length ? `${deepPicks.join(', ')} ${deepPicks.length === 1 ? 'is' : 'are'} deeper than the young players with a projection, so ${deepPicks.length === 1 ? 'it is' : 'they are'} priced as a long shot: the weakest of them, cut to ${Math.round(DEEP_PICK_ROUND_SHARE * 100)}% for each round deeper.` : '',
   ].filter(Boolean)
@@ -668,6 +752,19 @@ export function priceSportDynastySides(args: DynastyDeal) {
   return { graded: true as const, giveTotal, getTotal, basis: dealBasis, lines: [...give.priced.map(line('give')), ...get.priced.map(line('get'))] }
 }
 
+/** A typical starter's dynasty value in this league, over the same seasons and ages the grade uses. */
+export function typicalDynastyStarter(ctx: DynastyGradeContext, dynasty: SportDynastyContext): number | null {
+  const college = ctx.sport === 'NCAAF' || ctx.sport === 'NCAAB'
+  return typicalBoardStarter(ctx, ['dynasty', dynasty.ages, dynasty.classYears], (player, replacementPerGame) => {
+    const year = college ? dynasty.classYears?.get(player.id) : undefined
+    if (college && (year == null || !Number.isInteger(year) || year < 1 || year > 4)) return null
+    return playerDynastyValue({
+      sport: ctx.sport, player, replacementPerGame, gamesRemaining: ctx.window.gamesRemaining,
+      ...(college ? { age: undefined, collegeSeasons: 5 - year! } : { age: dynasty.ages.get(player.id) ?? missingAgeAssumption(ctx.sport, player.position) }),
+    })
+  })
+}
+
 export function gradeSportDynastyDeal(args: DynastyDeal): TradeGradeView {
   const priced = priceSportDynastySides(args)
   if (!priced.graded) return priced
@@ -689,6 +786,7 @@ export function gradeSportDynastyDeal(args: DynastyDeal): TradeGradeView {
     unpriced: 0,
     giveCount: args.give.length,
     getCount: args.get.length,
+    typicalStarter: typicalDynastyStarter(args.ctx, args.dynasty),
     basis,
     scoringApplied: args.ctx.scoringBasis === 'league',
     needApplied: false,

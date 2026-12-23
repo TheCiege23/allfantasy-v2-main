@@ -116,89 +116,35 @@
     "PICKER ROUTES. /core/live renders with or without a league, so it cannot show",
     "the cross-league picker -- but it falls back to a bare 'we could not read the",
     "slate' notice when getLivePageData returns null, and that notice is NOT",
-    ".af-live. Without the assertion a failed slate read is measured and passes."
+    ".af-live. Without the assertion a failed slate read is measured and passes.",
+    "",
+    "THE HELP DOTS ARE GONE FROM THIS FILE (2026-12-22), AND NOT BECAUSE THEY GREW. Run 51047728863 was",
+    "the first time this lane ran to the end, and it reported both dots as stale on all five /core routes,",
+    "on both browsers, with the topbar gate passing. The shell changed under them: \"Read-only by design\" no",
+    "longer exists in AfCoreShell, and \"Plan tokens\" is no longer on the first screen of a phone since the",
+    "journey navigation (2026-12-15). Neither was resized. If a help dot comes back into the first screen it",
+    "will be reported as new, which is correct.",
+    "",
+    "/core/live GAINED ONE ENTRY IN THE SAME RUN: the info tip beside \"Live scores\". See its `why`.",
+    "",
+    "WHAT THAT RUN ALSO FOUND ON /core AND WHY IT IS NOT BASELINED HERE: the follow-your-teams prompt",
+    "(components/follows/TeamFollowPrompt.tsx) has a 14px search field and controls about 30px tall, and the",
+    "home card's \"My leagues\" link is 19px tall. Those are mechanical, so they are to be FIXED, not listed."
   ],
   "routes": {
     "/commissioner-os": [],
-    "/core": [
-      {
-        "cls": "af-help-dot",
-        "label": "Read-only by design",
-        "w": 15,
-        "h": 15,
-        "why": "THE SAME TWO SHELL CONTROLS ALREADY DEFERRED ON /core/trades, not new debt. They live in AfCoreShell's topbar, so they are on EVERY /core screen; measuring a second route was always going to re-report them. Deferred for the reason recorded below: a 15x15 info dot cannot reach 44x44 by min-height, it needs an expanded hit area that shifts layout around a deliberately small affordance. Retire both routes' entries together when the shell's help affordances are next touched."
-      },
-      {
-        "cls": "af-help-dot",
-        "label": "Plan tokens",
-        "w": 15,
-        "h": 15,
-        "why": "Same control, second instance. See above."
-      }
-    ],
+    "/core": [],
     "/core/live": [
       {
-        "cls": "af-help-dot",
-        "label": "Read-only by design",
-        "w": 15,
-        "h": 15,
-        "why": "Shell topbar control, already deferred on every other /core route. Retire them together."
-      },
-      {
-        "cls": "af-help-dot",
-        "label": "Plan tokens",
-        "w": 15,
-        "h": 15,
-        "why": "Same control, second instance. See above."
+        "cls": "af-info-tip",
+        "label": "What “Live scores” means",
+        "w": 14,
+        "h": 14,
+        "why": "The same kind of control the help dots were: a 14px painted dot whose HIT AREA is 44px on a touch screen (af-core.css, `.af-core .af-info-tip::after { inset: -15px }` under `pointer: coarse`). geometryProbe measures the painted box, so it reads 14x14. Deferred for the reason the dots were: reaching 44px in the box changes the design, not the stylesheet."
       }
     ],
-    "/core/matchup": [
-      {
-        "cls": "af-help-dot",
-        "label": "Read-only by design",
-        "w": 15,
-        "h": 15,
-        "why": "Shell topbar control, already deferred on /core, /core/my-team and /core/trades. Retire all four routes' entries together."
-      },
-      {
-        "cls": "af-help-dot",
-        "label": "Plan tokens",
-        "w": 15,
-        "h": 15,
-        "why": "Same control, second instance. See above."
-      }
-    ],
-    "/core/my-team": [
-      {
-        "cls": "af-help-dot",
-        "label": "Read-only by design",
-        "w": 15,
-        "h": 15,
-        "why": "Shell topbar control, already deferred on /core and /core/trades. Retire all three routes' entries together when the help affordances are next touched."
-      },
-      {
-        "cls": "af-help-dot",
-        "label": "Plan tokens",
-        "w": 15,
-        "h": 15,
-        "why": "Same control, second instance. See above."
-      }
-    ],
-    "/core/trades": [
-      {
-        "cls": "af-help-dot",
-        "label": "Read-only by design",
-        "w": 15,
-        "h": 15,
-        "why": "DEFERRED DESIGN WORK, NOT A SIZING OVERSIGHT. A 15x15 info dot cannot reach 44x44 by min-height: it needs an expanded hit area (a pseudo-element or padding that does not move the dot), which shifts layout around a deliberately small affordance. That is a design decision, not a CSS one. Sized alongside its sibling below when the shell's help affordances are next touched."
-      },
-      {
-        "cls": "af-help-dot",
-        "label": "Plan tokens",
-        "w": 15,
-        "h": 15,
-        "why": "Same control, second instance. See above."
-      }
-    ]
+    "/core/matchup": [],
+    "/core/my-team": [],
+    "/core/trades": []
   }
 }

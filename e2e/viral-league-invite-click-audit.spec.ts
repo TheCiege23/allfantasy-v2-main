@@ -381,7 +381,9 @@ test.describe('@growth viral invite engine click audit', () => {
     })
 
     await gotoInviteAcceptAndWait(page, 'VALID142', 'Invite Audit League')
-    await page.getByRole('button', { name: 'Accept invite' }).click()
+    // app/invite/accept/page.tsx: a signed-in viewer of a league invite gets "Join league";
+    // "Accept invite" is only the label for other invite kinds.
+    await page.getByRole('button', { name: 'Join league' }).click()
     await expect(page.getByRole('heading', { name: 'Viral Invite Engine Harness' })).toBeVisible({
       timeout: 15_000,
     })

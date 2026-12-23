@@ -267,6 +267,21 @@ describe('loadSportPointsBase', () => {
     expect(out.ctx.scoringBasis).toBe('league')
   })
 
+  it('🛑 a rostered star with no Sleeper id on file never becomes the league’s best free agent', async () => {
+    nbaPlayer('star', 'Luka Star', 'PG', { points: 60 })
+    nbaPlayer('sga', 'Shai Guard', 'PG', { points: 50 })
+    nbaPlayer('free', 'Free Guard', 'PG', { points: 20 })
+    schedule(['T1', 'T2'], 10, null)
+    for (const row of db.identities) if (row.id !== 'star') Object.assign(row, { sleeperNbaId: `s-${row.id}` })
+    db.rosters = [{ playerData: { players: ['s-star'] } }, { playerData: { players: ['s-sga'] } }]
+    const out = await loadSportPointsBase({
+      sport: 'NBA', now: NOW,
+      league: { id: 'L1', platform: 'sleeper', settings: { scoring_settings: { pts: 1 } }, leagueType: 'redraft', leagueSize: 2 },
+    })
+    if (!out.ok) throw new Error(out.reason)
+    expect(out.ctx.replacementByPosition.get('PG')).toEqual({ name: 'Free Guard', perGame: 20 })
+  })
+
   it('refuses a category league before reading anything; a keeper league is no longer refused here (owner, 2026-11-30)', async () => {
     const cat = await loadSportPointsBase({ sport: 'NBA', league: { id: 'L', settings: { scoring_mode: 'h2h_category' }, leagueType: 'redraft', leagueSize: 12 }, now: NOW })
     expect(cat).toMatchObject({ ok: false })

@@ -111,6 +111,8 @@ export type PlayerEntry = Pick<
   /** Devy: school (e.g. "Ohio State") */
   school?: string | null
   classYearLabel?: string | null
+  /** A college prospect's national recruiting rank (1 is best); orders a devy board that has no ADP. */
+  recruitingRank?: number | null
   /** A college player's transfer-portal move, one line (lib/devy/portalMoves.ts). */
   transferNote?: string | null
   /** A college football player's place at his school by usage (lib/college/usageDepth.ts). */

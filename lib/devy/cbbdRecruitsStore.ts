@@ -2,14 +2,10 @@
  * Stored college basketball recruiting classes — the DENOMINATOR of the basketball devy measurement
  * (`contracts/cbbd/GAPS.md` B-02 item 1, B-04). Read side only.
  *
- * 🛑 NOTHING WRITES THIS KEY YET, AND NOTHING MAY UNTIL THE ENDPOINT IS CAPTURED. CBBD's recruiting endpoint is
- * unverified (`contracts/cbbd/ENDPOINTS.yaml` `recruiting_players`, confidence none): its path, its field names
- * and whether its rows carry CBBD's `athleteId` are all unknown. The writer — fetch, map wire fields to
- * `StoredBasketballRecruit`, store — is written FROM `fixtures/recruiting-<YEAR>.json` once
- * `contracts/cbbd/scripts/probe.sh recruiting <YEAR>` has captured one, and not before.
+ * WRITER: `lib/devy/cbbdRecruitsIngest.ts`, written from `contracts/cbbd/fixtures/recruiting-2019.json` and run
+ * by `scripts/backfill-cbbd-recruits.ts`. Classes 2009-2021 were stored on 2026-12-21.
  *
- * What is defined here needs no wire field name: OUR stored shape and its key. `StoredBasketballRecruit` is the
- * contract the future writer must FILL, not a description of what CBBD sends:
+ * `StoredBasketballRecruit` is OUR stored shape, not a description of what CBBD sends:
  *
  *   athleteId     the id that joins a recruit to `cbbd:draft-history:v1:<year>` picks (CBBD's athlete id).
  *                 If the captured rows carry no such id, the join must be redesigned from the fixture —
@@ -30,6 +26,12 @@ export type StoredBasketballRecruit = {
   name: string
   position: BasketballPosition | null
   nationalRank: number | null
+  /**
+   * The school CBBD says he committed to, in CBBD's own team naming (`committedTo.name` on the wire). Stored from
+   * 2026-12-21 on, so classes written before that lack it. It is where to look for him on a roster
+   * (`lib/devy/cbbdAthleteEspnLinkIngest.ts`), not proof he is still there.
+   */
+  committedTo?: string | null
 }
 
 export type StoredBasketballRecruitClass = {
@@ -52,7 +54,8 @@ export function parseStoredRecruitClass(data: unknown): StoredBasketballRecruitC
       typeof r.name === 'string' &&
       (r.athleteId === null || Number.isInteger(r.athleteId)) &&
       (r.nationalRank === null || (Number.isInteger(r.nationalRank) && r.nationalRank >= 1)) &&
-      (r.position === null || POSITIONS.has(r.position)),
+      (r.position === null || POSITIONS.has(r.position)) &&
+      (r.committedTo === undefined || r.committedTo === null || typeof r.committedTo === 'string'),
   )
   return { classYear: d.classYear, fetchedAt: d.fetchedAt, source: String(d.source ?? ''), recruits }
 }

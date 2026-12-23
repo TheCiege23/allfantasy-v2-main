@@ -403,19 +403,19 @@ describe('DraftRoomPageClient — draftedNames and draftedPlayerIds from session
 
   it('draftedPlayerIds is a Set built from picks[].playerId', () => {
     expect(clientSrc).toMatch(/draftedPlayerIds[\s\S]*?session\?\.picks/)
-    expect(clientSrc).toMatch(/p\.playerId/)
+    expect(clientSrc).toContain('pick.playerId?.trim()')
   })
 
   it('draftedNames updates after a pick or keeper lock changes', () => {
     const match = clientSrc.match(
-      /const draftedNames = useMemo\([\s\S]*?\[session\?\.picks, keeperLocks\],?\s*\)/,
+      /const \{ draftedNames, draftedPlayerIds \} = useMemo\([\s\S]*?\[session, keeperLocks\],?\s*\)/,
     )
     expect(match).not.toBeNull()
   })
 
   it('draftedPlayerIds updates after a pick or keeper lock changes', () => {
     const match = clientSrc.match(
-      /const draftedPlayerIds = useMemo\([\s\S]*?\[session\?\.picks, keeperLocks\],?\s*\)/,
+      /const \{ draftedNames, draftedPlayerIds \} = useMemo\([\s\S]*?\[session, keeperLocks\],?\s*\)/,
     )
     expect(match).not.toBeNull()
   })
@@ -637,7 +637,7 @@ describe('playerId wiring through pick → drafted detection (Behavior 18)', () 
   })
 
   it('draftedPlayerIds uses p.playerId from picks (stable ID detection)', () => {
-    expect(clientSrc).toMatch(/if \(p\.playerId\) s\.add\(String\(p\.playerId\)/)
+    expect(clientSrc).toContain('if (id) draftedPlayerIds.add(id)')
   })
 
   it('isPickCommitAllowed blocks by playerId matching draftedPlayerIds (blocks drafted player)', () => {

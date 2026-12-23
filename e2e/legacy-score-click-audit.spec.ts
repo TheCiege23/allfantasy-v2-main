@@ -179,7 +179,14 @@ test.describe("@legacy-score full click audit", () => {
     expect(breakdownHref).toContain(`/app/league/${leagueId}/legacy/breakdown`)
     await page.goto(String(breakdownHref))
 
-    await expect(page.getByText(/Legacy score breakdown/i)).toBeVisible()
+    /*
+     * First assertion after landing on a route this run has not visited yet. Under `next dev` the
+     * page is compiled on that visit, and until it hydrates it shows its server-rendered
+     * "Loading score breakdown…". The default 5 s lost that race on the first attempt and won it on
+     * the retry, once the route was built (core run 50975617006: failed 49 s, passed 32 s; the
+     * saved page is the loading line and nothing else).
+     */
+    await expect(page.getByText(/Legacy score breakdown/i)).toBeVisible({ timeout: 45_000 })
     await expect(page.getByRole("button", { name: /why is this score high/i })).toBeVisible()
     await expect(page.getByRole("link", { name: /back to legacy/i })).toHaveAttribute(
       "href",

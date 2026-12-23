@@ -126,7 +126,7 @@ export async function fillAutoDraftBoard(leagueId: string, opts: FillAutoDraftBo
     })
     if (!current) {
       // Board full: finish through the one path that runs every post-draft hook.
-      const completed = await completeDraftSession(leagueId)
+      const completed = await completeDraftSession(leagueId, session.id)
       invalidateLeagueDraftCaches(leagueId)
       return stop(completed ? 'board_full' : 'complete_refused', completed)
     }

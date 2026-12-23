@@ -13,7 +13,12 @@
  */
 
 import { NextResponse } from 'next/server'
-import { getImportPlatformStatus, importComingSoonMessage } from '@/lib/league-import/provider-ui-config'
+import {
+  getImportPlatformStatus,
+  importComingSoonMessage,
+  isImportProviderAvailable,
+} from '@/lib/league-import/provider-ui-config'
+import type { ImportProvider } from '@/lib/league-import/types'
 
 /** The `yahoo_error` value a redirecting entry point uses; ImportV4 renders it as a friendly notice. */
 export const YAHOO_COMING_SOON_ERROR = 'coming_soon'
@@ -27,20 +32,20 @@ export function yahooComingSoonMessage(): string {
 }
 
 /**
- * Owner preview: app user ids allowed through the Yahoo CONNECT flow and `/api/yahoo/leagues`
- * while Yahoo is still coming soon for everyone else. Comma-separated, whitespace ignored.
+ * Owner preview: app user ids allowed through the whole Yahoo import (connect, league list, preview,
+ * commit) while Yahoo is still coming soon for everyone else. Comma-separated, whitespace ignored.
  *
  * WHY. Yahoo's approval is a precondition nobody here controls, and the switch above is all or
- * nothing — so there was no way to connect a real account, prove the token/refresh/read chain
- * (`scripts/yahoo-live-check.ts`), and only THEN open Yahoo to every manager.
+ * nothing — so there was no way to connect a real account, import a real league, and only THEN open
+ * Yahoo to every manager.
  *
  * ⚠ UNSET MEANS EXACTLY THE OLD BEHAVIOUR. With no list configured, the entry points refuse before
  * reading a session, as they always have — the "coming soon" path costs nothing and asks nobody to
  * sign in. The session is read only when there is a list to check it against.
  *
- * ⚠ IT OPENS CONNECT AND THE LEAGUE LIST, NOT THE IMPORT SCREENS. Those gate on the client-side
- * `available` flag in provider-ui-config, which cannot see a server env var; the import routes
- * still refuse Yahoo. A preview user can connect and run the live check, not import through the UI.
+ * The import screen cannot read a server env var, so `app/import/page.tsx` asks `isYahooOpenForUser`
+ * and passes the answer down. That only decides what is drawn: the discover, preview and commit
+ * routes each check `isImportProviderOpenForUser` themselves.
  */
 export const YAHOO_PREVIEW_USER_IDS_ENV = 'YAHOO_PREVIEW_USER_IDS'
 
@@ -60,7 +65,7 @@ export function isYahooPreviewConfigured(): boolean {
 }
 
 /**
- * May this user use the Yahoo connect flow and league list right now?
+ * May this user connect Yahoo and import from it right now?
  * Live → everyone (the callers keep their own sign-in checks). Coming soon → allowlisted users only.
  */
 export function isYahooOpenForUser(userId: string | null | undefined): boolean {
@@ -74,18 +79,23 @@ export function isYahooOpenForUser(userId: string | null | undefined): boolean {
   return open
 }
 
+/** May this user import from this provider's API right now? Live for everyone, or Yahoo in owner preview. */
+export function isImportProviderOpenForUser(provider: ImportProvider, userId: string | null | undefined): boolean {
+  return isImportProviderAvailable(provider) || (provider === 'yahoo' && isYahooOpenForUser(userId))
+}
+
 /**
  * Pasted-league (snapshot) import — `lib/league-import/yahoo/snapshot/`. Needs no Yahoo API access at
  * all, so it is NOT tied to Yahoo's approval: preview users get it first, and
- * `YAHOO_SNAPSHOT_IMPORT_OPEN=1` opens it to every signed-in user without touching the API's
- * coming-soon state. Owner decision 2026-11-14: allowlist first, then open.
+ * `YAHOO_SNAPSHOT_IMPORT_OPEN=1` opens it to every signed-in user. Owner decision 2026-11-14:
+ * allowlist first, then open. Opening the API import does not open this: each page costs an AI call.
  */
 export const YAHOO_SNAPSHOT_IMPORT_OPEN_ENV = 'YAHOO_SNAPSHOT_IMPORT_OPEN'
 
 export function isYahooSnapshotImportOpenFor(userId: string | null | undefined): boolean {
   if (!userId) return false
   if (process.env[YAHOO_SNAPSHOT_IMPORT_OPEN_ENV]?.trim() === '1') return true
-  return isYahooOpenForUser(userId)
+  return yahooPreviewUserIds().has(userId)
 }
 
 /**

@@ -46,6 +46,7 @@ import { createZombieGrader } from './zombieGrader'
 import { createLeagueAssetPolicy } from './leagueAssetPolicy'
 import { chartRankedDraftBoard, DEVY_BASIS_NOTE, devyFloorNote, KEEPER_PICK_SEASON_SHARE, redraftSeasonPickOverall } from './leagueAssetRules'
 import { belowChartFloorNote } from '@/lib/trade-value/belowChartFloor'
+import { baseChartNote, isAdjustableChartLine } from '@/lib/trade-value/baseChartPrice'
 import { projectedPicksNote } from '@/lib/trade-value/pickSlotProjection'
 import { isPirateLeague } from '@/lib/trade-intel/pirateSteal'
 import {
@@ -313,6 +314,8 @@ export async function gradePricedSides(args: {
     leagueGrade.valueBasis.label += ` — scope: chart and league scoring only. ${chart.valuationGaps.join(' ')}`
   }
   if (args.basisNotes?.length) leagueGrade.valueBasis.label += ` ${args.basisNotes.join(' ')}`
+  const chartNote = baseChartNote([...args.giveLines, ...args.getLines])
+  if (chartNote) leagueGrade.valueBasis.label += ` ${chartNote}`
   if (spot) leagueGrade.valueBasis.label += ` ${rosterSpotBasisSentence(spot.credit, spot.price)}`
   const withheld =
     args.withheld ??
@@ -585,7 +588,7 @@ export async function createLeagueTradeGrader(args: {
               sleeperId: line ? sleeperIdOfLine(line) : null,
               position: line?.position ?? p.position ?? null,
               // The overlay moves only lines the chart priced (`buildTradeMarketOverlay`); so does the board.
-              chartPriced: line?.pricedSource === 'fantasycalc' && !line.unpriced,
+              chartPriced: line != null && isAdjustableChartLine(line),
             }
           : { value: null, source: null, sleeperId: null, position: null, chartPriced: false }
       })

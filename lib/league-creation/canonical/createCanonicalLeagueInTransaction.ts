@@ -66,6 +66,7 @@ import { DEVY_COLLEGE_SCORING_KEY } from '@/lib/c2c/collegeLineupLeague'
 import { planCollegeSidePatch } from '@/lib/c2c/campusSeason/collegeSideSettings'
 import { sportOffersTePremium } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
 import { STARTUP_TAXI_ROUNDS_KEY } from '@/lib/taxi/startupTaxiRounds'
+import { DEFAULT_DEVY_SLOTS_NBA, DEFAULT_TAXI_NBA } from '@/lib/devy/constants'
 
 type Tx = Prisma.TransactionClient
 
@@ -644,6 +645,19 @@ export async function createCanonicalLeagueInTransaction(
   const isGuillotine = formatId === 'guillotine'
   const guillotineEndgame = resolveGuillotineEndgame({ settings: { ...mergedSettings, conceptSetup: body.conceptSetup } })
   if (isGuillotine) mergedSettings.guillotineEndgame = guillotineEndgame.format
+  /*
+   * A GUILLY LEAGUE HAS NO PLAYOFFS (owner, 2026-12-21): the last team standing wins. The league columns were
+   * already empty, but the settings kept the default bracket every format starts from (6 teams, 3 rounds), and
+   * anything reading settings saw a playoff field. Cleared the way season-total best ball's is, above.
+   */
+  if (isGuillotine) {
+    mergedSettings.playoff_team_count = 0
+    mergedSettings.playoffSettings = { ...foundationDefaults.playoffSettings, playoffTeams: 0, playoff_team_count: 0, playoffStartWeek: null, playoff_start_week: null }
+    const structure = mergedSettings.playoff_structure
+    if (structure && typeof structure === 'object' && !Array.isArray(structure)) {
+      mergedSettings.playoff_structure = { ...structure, playoff_team_count: 0, playoff_start_week: null }
+    }
+  }
   // Best ball Guilly: lineups set themselves (lib/guillotine/guillotineBestBall.ts). The settings flag,
   // never `bestBallMode`, which would make this a Best Ball league everywhere.
   if (isGuillotine && body.conceptSetup?.guillotineBestBall === true) mergedSettings[GUILLOTINE_BEST_BALL_KEY] = true
@@ -1005,17 +1019,19 @@ export async function createCanonicalLeagueInTransaction(
     const collegeSportsRaw = devySettings.collegeSports ?? devyConfig.collegeSports
     const collegeSports = Array.isArray(collegeSportsRaw)
       ? collegeSportsRaw.map((entry) => String(entry)).filter(Boolean)
-      : ['NCAAF']
+      : sport === 'NBA' ? ['NCAAB'] : ['NCAAF']
+    // Basketball has no devy settings snapshot (the preset engine builds one for football only), so its defaults
+    // come from the same constants `defaultCommissionerSettings` uses (lib/devy/DevyLeagueConfig.ts).
     const devySlotCount = readNumber(
       setup,
       'devySlotCount',
-      readNumber(devyConfig, 'devySlotCount', readNumber(rosterSettings, 'collegeRosterSlots', 6)),
+      readNumber(devyConfig, 'devySlotCount', readNumber(rosterSettings, 'collegeRosterSlots', sport === 'NBA' ? DEFAULT_DEVY_SLOTS_NBA : 6)),
     )
     // The wizard sends `taxiSlots` (lib/create-league-v2/submit.ts); `taxiSize` is the stored name.
     const taxiSize = readNumber(
       setup,
       'taxiSize',
-      readNumber(setup, 'taxiSlots', readNumber(devyConfig, 'taxiSize', readNumber(rosterSettings, 'taxiSlots', 6))),
+      readNumber(setup, 'taxiSlots', readNumber(devyConfig, 'taxiSize', readNumber(rosterSettings, 'taxiSlots', sport === 'NBA' ? DEFAULT_TAXI_NBA : 6))),
     )
     const devyIRSlots = readNumber(
       setup,
@@ -1484,7 +1500,7 @@ export async function createCanonicalLeagueInTransaction(
           c2cConfig: (draftSettings.c2cConfig as Record<string, unknown> | null | undefined) ?? null,
           collegeDraftRounds:
             formatId === 'devy'
-              ? readNumber((foundationDefaults.devyConfig ?? {}) as Record<string, unknown>, 'devySlotCount', 4)
+              ? readNumber((foundationDefaults.devyConfig ?? {}) as Record<string, unknown>, 'devySlotCount', sport === 'NBA' ? DEFAULT_DEVY_SLOTS_NBA : 4)
               : readNumber(
                   ((foundationDefaults as unknown as Record<string, unknown>).c2cSettings ?? {}) as Record<string, unknown>,
                   'collegeDraftRounds',

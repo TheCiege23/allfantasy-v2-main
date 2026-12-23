@@ -253,6 +253,7 @@ export function tradeAdviceFor({
       const diffAt = (change: number) => signedGapPct(
         market.giveValue + (pick.side === 'give' ? change : 0),
         market.getValue + (pick.side === 'get' ? change : 0),
+        grade.gapScale,
       )
       const adjustment = pick.leagueValue * 0.2
       const grades = [-adjustment, adjustment].map((change) => projectedLetterFor({ percentDiff: diffAt(change), hasSignal: true }))
@@ -260,7 +261,7 @@ export function tradeAdviceFor({
         `If ${pick.name} is valued 20% lower or higher, your league-value grade moves from ${grades[0]} to ${grades[1]}. The 20% change is a sensitivity check.`)
     }
     if (action === 'counter' && leagueValuePct != null && leagueValuePct < -10) {
-      const add = Math.ceil(0.9 * market.giveValue - market.getValue)
+      const add = Math.ceil(market.giveValue - market.getValue - 0.1 * Math.max(market.giveValue, grade.gapScale ?? 0))
       if (add > 0) decisionChanges.push(`About ${add.toLocaleString('en-US')} more league value would bring the offer within the even-value band. Roster impact would still need a fresh review.`)
     }
   }

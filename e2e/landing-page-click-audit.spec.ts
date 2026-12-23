@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type APIRequestContext } from "@playwright/test"
 
 /**
  * Landing click audit, retargeted (again) at the landing `/` actually renders.
@@ -57,7 +57,37 @@ test.describe("@growth landing page click audit", () => {
 
   test.describe.configure({ timeout: 240_000 })
 
+  /**
+   * GET that survives the dev server restarting underneath it.
+   *
+   * `next dev` restarts itself when its heap fills, and a walk over two dozen routes nobody has
+   * compiled yet is the kind of work that fills it. A restart reads here as `socket hang up
+   * (ECONNRESET)` on whichever link was in flight, which is not that link being dead. Only a
+   * transport failure is retried; an HTTP status, 404 and 500 included, is always the answer.
+   */
+  async function getReachable(request: APIRequestContext, href: string) {
+    let lastError: unknown
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      try {
+        return await request.get(href)
+      } catch (error) {
+        lastError = error
+        if (!/ECONNRESET|ECONNREFUSED|socket hang up/i.test(String((error as Error)?.message ?? error))) throw error
+        await new Promise((resolve) => setTimeout(resolve, 5_000 * attempt))
+      }
+    }
+    throw lastError
+  }
+
   test("full click audit: links, tool pages, desktop layout", async ({ page, request }) => {
+    /*
+     * THE 240s LIMIT WAS SHORTER THAN THE WALK. It is about 27 routes (18 landing links today,
+     * plus the 9 tool pages), each one the dev server's first sight of it. Read link by link on
+     * two core runs, `/core/partners` alone took 78s and 81s; the furthest any attempt got in
+     * seven runs was 22 routes answered, and none of the 21 attempts finished. The rest of the
+     * failures were a server restart resetting the link in flight (see getReachable).
+     */
+    test.setTimeout(720_000)
     await page.setViewportSize({ width: 1366, height: 900 })
     await page.goto("/", { waitUntil: "domcontentloaded" })
 
@@ -88,7 +118,7 @@ test.describe("@growth landing page click audit", () => {
     expect(hrefs.length, "landing page should link somewhere").toBeGreaterThan(0)
 
     for (const href of hrefs) {
-      const res = await request.get(href)
+      const res = await getReachable(request, href)
       // A gated route answering 307 to /login is reachable; a 404 or 500 is not.
       expect(res.status(), `Expected landing link ${href} to be reachable`).toBeLessThan(400)
     }
@@ -106,7 +136,7 @@ test.describe("@growth landing page click audit", () => {
       "/bracket",
     ]
     for (const route of toolRoutes) {
-      const res = await request.get(route)
+      const res = await getReachable(request, route)
       expect(res.status(), `Expected tool page ${route} to be reachable`).toBeLessThan(400)
     }
 
@@ -138,7 +168,10 @@ test.describe("@growth landing page click audit", () => {
         }
       })
       expect(measurements.overflow, `${width}px landing page scrolls sideways`).toBeFalsy()
-      expect(measurements.navHeight, `${width}px mobile header should remain one row`).toBeLessThanOrEqual(66)
+      // Two rows by design below 640px (home-tour.css, 2026-12-15): crest and menu on the first,
+      // the EN / ES switch with Sign in and Sign up on the second. Measured 117px at 320px. A third
+      // row would be about 170px, so this still catches the header wrapping again.
+      expect(measurements.navHeight, `${width}px mobile header should be at most two rows`).toBeLessThanOrEqual(128)
       expect(measurements.ctaHeight, `${width}px mobile CTA target`).toBeGreaterThanOrEqual(44)
       expect(measurements.menuWidth, `${width}px menu target width`).toBeGreaterThanOrEqual(44)
       expect(measurements.menuHeight, `${width}px menu target height`).toBeGreaterThanOrEqual(44)

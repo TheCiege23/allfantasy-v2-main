@@ -141,6 +141,8 @@ import { buildDraftLookahead } from '@/lib/draft-room/draftIntelLookahead'
 import type { ManagerHistorySummary } from '@/lib/draft-room/managerDraftHistory'
 import { buildPlayerDraftOutlook, pickYoureUpSuggestion } from '@/lib/draft-room/playerDraftOutlook'
 import { YoureUpAlert } from '@/components/app/draft-room/YoureUpAlert'
+import { DispersalChoices } from './DraftInventorySettings'
+import { DraftPreparation } from './DraftPreparation'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import {
   formatDynastyDraftKindLabel,
@@ -675,22 +677,30 @@ export function DraftRoomPageClient({
    * (walked locally 2026-11-20: keepers costing rounds 5 and 10 listed as available in round 1).
    */
   const keeperLocks = (session as DraftSessionSnapshot | null)?.keeper?.locks
-  const draftedNames = useMemo(
-    () =>
-      new Set(
-        [...(session?.picks ?? []), ...(keeperLocks ?? [])]
-          .map((p) => normalizeDraftedPlayerName(p.playerName))
-          .filter(Boolean),
-      ),
-    [session?.picks, keeperLocks],
-  )
-  const draftedPlayerIds = useMemo(() => {
-    const s = new Set<string>()
-    for (const p of [...(session?.picks ?? []), ...(keeperLocks ?? [])]) {
-      if (p.playerId) s.add(String(p.playerId).trim())
+  const { draftedNames, draftedPlayerIds } = useMemo(() => {
+    const holder = session?.currentPick?.rosterId ?? (session as { currentUserRosterId?: string } | null)?.currentUserRosterId
+    const copies = session?.playerCopies ?? 1
+    const picks = session?.picks ?? []
+    const owners = new Map<string, Set<string>>()
+    for (const pick of picks) {
+      const id = pick.playerId?.trim()
+      if (!id) continue
+      const teams = owners.get(id) ?? new Set<string>()
+      teams.add(pick.rosterId)
+      owners.set(id, teams)
     }
-    return s
-  }, [session?.picks, keeperLocks])
+    const draftedNames = new Set<string>()
+    const draftedPlayerIds = new Set<string>()
+    for (const pick of [...picks, ...(keeperLocks ?? [])]) {
+      const id = pick.playerId?.trim()
+      const teams = id && owners.get(id)
+      if (copies > 1 && teams && teams.size < copies && !teams.has(holder ?? '') && !('isKeeper' in pick)) continue
+      if (id) draftedPlayerIds.add(id)
+      const name = normalizeDraftedPlayerName(pick.playerName)
+      if (name) draftedNames.add(name)
+    }
+    return { draftedNames, draftedPlayerIds }
+  }, [session, keeperLocks])
   /** Single source for on-clock team, overall, and timer anchor — derived only from `session`. */
   const draftCore = useMemo(
     () => (session ? buildDraftRoomCoreState(session) : null),
@@ -797,6 +807,7 @@ export function DraftRoomPageClient({
             isDevy: e.isDevy,
             school: e.school ?? null,
             classYearLabel: e.classYearLabel ?? e.display?.metadata?.classYearLabel ?? null,
+            recruitingRank: typeof e.recruitingRank === 'number' ? e.recruitingRank : null,
             transferNote: e.transferNote ?? null,
             depthNote: e.depthNote ?? null,
             draftGrade: e.draftGrade ?? e.display?.metadata?.draftGrade ?? null,
@@ -5419,6 +5430,14 @@ export function DraftRoomPageClient({
               </button>
             </div>
           ) : null}
+          {!isMirroredFromSleeper && session?.status === 'in_progress' && !!session.dispersalAssets?.length && (
+            <DispersalChoices leagueId={leagueId} session={session} canDraft={canDraft}
+              offline={draftUISettings?.executionMode === 'offline' && isCommissioner}
+              refresh={fetchSession} />
+          )}
+          {!isMirroredFromSleeper && session?.status === 'completed' && (
+            <DraftPreparation key={session.id} leagueId={leagueId} sessionId={session.id} commissioner={isCommissioner} />
+          )}
           {isMirroredFromSleeper && session?.status !== 'completed' ? (
             <div
               role="status"
@@ -5889,6 +5908,7 @@ export function DraftRoomPageClient({
         {/* No overflow here: the modal's own body is the one scroll container. */}
         <div className="w-full max-w-2xl">
           <CommissionerControlCenterModal
+            onInventorySaved={() => { void fetchSession() }}
             leagueId={leagueId}
             draftStatus={session?.status ?? 'pre_draft'}
             draftType={session?.draftType}

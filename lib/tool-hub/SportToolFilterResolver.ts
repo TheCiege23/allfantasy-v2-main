@@ -30,8 +30,17 @@ export function getSportFilterOptions(): SportFilterOption[] {
  */
 function getToolHrefsSet(sportSlug: SportSlug): Set<string> {
   const config = SPORT_CONFIG[sportSlug]
-  if (!config?.toolHrefs?.length) return new Set()
-  return new Set(config.toolHrefs.map((h) => normalizeHref(h.href)))
+  if (!config) return new Set()
+  const hrefs = (config.toolHrefs ?? []).map((h) => normalizeHref(h.href))
+  /*
+   * The sport's own primary button counts as one of its tools. NCAA basketball's goes to
+   * /brackets, and /brackets was dropped from its toolHrefs so the landing page would not
+   * list one link twice. That left this filter, which read toolHrefs alone, hiding the
+   * Bracket Challenge card for the one sport it belongs to: "NCAA Basketball" + "Bracket"
+   * showed "No tools match these filters".
+   */
+  if (config.primaryCta?.href) hrefs.push(normalizeHref(config.primaryCta.href))
+  return new Set(hrefs.filter(Boolean))
 }
 
 function normalizeHref(href: string): string {

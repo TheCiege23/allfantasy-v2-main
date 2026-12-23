@@ -6,6 +6,23 @@ async function fitsViewport(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
 }
 
+/**
+ * The page scrolls smoothly (`scroll-behavior: smooth`, app/globals.css), so following an in-page link
+ * starts an animation. "In viewport" is true long before it ends.
+ *
+ * Mobile Safari, NFL and MLB invite, failed all three attempts of run 51047728863: the trace has the
+ * rules link tapped at 2.9 s and the checkbox tap failing at 3.1 s with "Clicking the checkbox did not
+ * change its state", while the page was still travelling. Nobody taps a box 0.2 s after the link that
+ * scrolled it off screen. Mobile Chrome passed the same test, and the shorter NBA page passed on both.
+ */
+async function scrollSettled(page: Page) {
+  await expect.poll(async () => {
+    const before = await page.evaluate(() => window.scrollY)
+    await page.waitForTimeout(150)
+    return (await page.evaluate(() => window.scrollY)) === before
+  }, { message: 'the page never stopped scrolling', timeout: 10_000 }).toBe(true)
+}
+
 export async function auditTournamentInvite(page: Page, sport: 'NFL' | 'NBA' | 'MLB' = 'NBA') {
   let submitted: Record<string, unknown> | null = null
   await page.route('**/api/tournament/season-registration', async route => {
@@ -29,6 +46,7 @@ export async function auditTournamentInvite(page: Page, sport: 'NFL' | 'NBA' | '
   expect(await rules.evaluate(section => section.getBoundingClientRect().top)).toBeGreaterThan(joinBounds.y)
   await rulesLink.click()
   await expect(rules.getByRole('heading', { name: 'Published tournament rules' })).toBeInViewport()
+  await scrollSettled(page)
   await page.getByLabel('I accept this published tournament rule version').check()
   await join.click()
   await expect(page.getByText('Your tournament place is reserved.')).toBeVisible()

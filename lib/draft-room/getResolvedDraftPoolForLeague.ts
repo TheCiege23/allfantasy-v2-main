@@ -134,6 +134,16 @@ import { shouldVerifyCurrentNbaRoster, loadNbaSurvivorRosterEligibility, nbaSurv
 
 const DEFAULT_LIMIT = 300
 const DEVY_POOL_LIMIT = 200
+
+/**
+ * Which college players fill the pool, best first. Football has a real devy ADP (Fantrax). Basketball has none:
+ * every NCAAB row's `devyAdp` is null, so ordering by it returned an arbitrary 200 of about 5,500 players. There
+ * the order is national recruiting rank (`lib/devy/ncaabProspectProfile.ts`), nulls last, then id so the page is
+ * the same on every load.
+ */
+function devyPoolOrderBy(devySport: string | null | undefined) {
+  return devySport === 'NCAAB' ? [{ recruitingRanking: 'asc' as const }, { id: 'asc' as const }] : { devyAdp: 'asc' as const }
+}
 const IDP_POOL_LIMIT = 200
 const IDP_POSITIONS = ['DE', 'DT', 'LB', 'CB', 'S']
 const ADP_IMPORT_SOURCES_EXCLUDED = ['ai_adp', 'allfantasy_app', 'custom', 'consensus']
@@ -176,6 +186,7 @@ export type DraftPoolRawRow = {
   draftGrade?: string | null
   projectedLandingSpot?: string | null
   draftEligibleYear?: number | null
+  recruitingRank?: number | null
   graduatedToNFL?: boolean
   poolType?: 'college' | 'pro'
   imageUrl?: string | null
@@ -1636,6 +1647,15 @@ async function buildResolvedDraftPoolForLeague(
     .then((evidence) => evidence.athletes.map((athlete) => athlete.id))
     .catch(() => [])
 
+  /*
+   * A devy league's college draft is a draft of pro prospects, so its board follows national recruiting rank.
+   * The query's ORDER BY only decides WHICH prospects are read: the final sort below re-orders every entry
+   * (ADP, then projected scoring, then name), and a prospect has no ADP, so without this the best recruit
+   * was listed by name. Not for C2C, whose college players score: that board stays on projected scoring.
+   */
+  const devyBoardRank = (p: { recruitingRanking?: number | null }) =>
+    isDevyDynasty && !isC2C && typeof p.recruitingRanking === 'number' ? { recruitingRank: p.recruitingRanking } : {}
+
   if (strictPoolSeparation && (poolType === 'devy' || poolType === 'college' || poolType === 'startup_college')) {
     // Scoped to the league's college sport: unscoped, an NBA devy league drew NCAAF players and an
     // NFL one drew NCAAB players. Sports with no college layer (null) keep the old unscoped read.
@@ -1644,7 +1664,7 @@ async function buildResolvedDraftPoolForLeague(
       .findMany({
         where: { devyEligible: true, graduatedToNFL: false, ...devySchoolWhere, ...(devySport ? { sport: devySport } : {}), ...(devySport === 'NCAAB' ? { id: { in: await currentNcaabIds() }, source: 'espn_ncaab_roster' } : {}) },
         take: DEVY_POOL_LIMIT,
-        orderBy: { devyAdp: 'asc' },
+        orderBy: devyPoolOrderBy(devySport),
       })
       .catch(() => [] as any[])
     rawList = devyPlayers.map((p: any) => ({
@@ -1660,6 +1680,7 @@ async function buildResolvedDraftPoolForLeague(
       draftGrade: p.draftGrade ?? null,
       projectedLandingSpot: p.nflTeam ?? null,
       draftEligibleYear: p.draftEligibleYear ?? null,
+      ...devyBoardRank(p),
       graduatedToNFL: false,
       playerId: p.id ?? null,
       ...(isC2C || devyEnabled ? { poolType: 'college' as const } : {}),
@@ -1857,7 +1878,7 @@ async function buildResolvedDraftPoolForLeague(
       .findMany({
         where: { devyEligible: true, graduatedToNFL: false, ...devySchoolWhere, ...(mergeDevySport ? { sport: mergeDevySport } : {}), ...(mergeDevySport === 'NCAAB' ? { id: { in: await currentNcaabIds() }, source: 'espn_ncaab_roster' } : {}) },
         take: DEVY_POOL_LIMIT,
-        orderBy: { devyAdp: 'asc' },
+        orderBy: devyPoolOrderBy(mergeDevySport),
       })
       .catch(() => [] as any[])
     for (const p of devyPlayers) {
@@ -1877,6 +1898,7 @@ async function buildResolvedDraftPoolForLeague(
           draftGrade: p.draftGrade ?? null,
           projectedLandingSpot: p.nflTeam ?? null,
           draftEligibleYear: p.draftEligibleYear ?? null,
+          ...devyBoardRank(p),
           graduatedToNFL: false,
           playerId: p.id ?? null,
           ...(c2cEnabled || devyEnabled ? { poolType: 'college' as const } : {}),

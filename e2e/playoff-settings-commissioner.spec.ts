@@ -97,7 +97,8 @@ test.describe('@playoff commissioner playoff settings panel', () => {
     await page.getByLabel('Playoff team count').fill('8')
     await page.getByLabel('Reseed behavior').selectOption('reseed_after_round')
     await page.getByLabel('Consolation bracket').uncheck()
-    await page.getByLabel('Toilet bowl').check()
+    // By role and exact name: "Toilet bowl: top pick goes to" is a second control whose label starts the same.
+    await page.getByRole('checkbox', { name: 'Toilet bowl', exact: true }).check()
 
     const divisionRecordInPlayoffRules = page
       .locator('label', { hasText: 'Division record' })

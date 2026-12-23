@@ -20,19 +20,17 @@ const read = (rel: string) => fs.readFileSync(path.join(process.cwd(), rel), 'ut
 
 describe('availableImportPlatformsPhrase', () => {
   it('names exactly the platforms marked available, in menu order', () => {
-    expect(availableImportPlatformsPhrase()).toBe('Sleeper, ESPN, Fantrax, MFL or Fleaflicker')
+    expect(availableImportPlatformsPhrase()).toBe('Sleeper, ESPN, Yahoo, Fantrax, MFL or Fleaflicker')
     const available = IMPORT_PROVIDER_UI_OPTIONS.filter((o) => o.available).length
     expect(availableImportPlatformsPhrase().split(/, | or /)).toHaveLength(available)
   })
 
-  it('does not name Yahoo while Yahoo is unavailable — and would, the moment it is', () => {
+  it('stops naming Yahoo the moment it is switched off', () => {
     const yahoo = IMPORT_PROVIDER_UI_OPTIONS.find((o) => o.provider === 'yahoo')!
-    expect(yahoo.available).toBe(false)
-    expect(availableImportPlatformsPhrase()).not.toMatch(/Yahoo/)
     const saved = yahoo.available
     try {
-      ;(yahoo as { available: boolean }).available = true
-      expect(availableImportPlatformsPhrase()).toBe('Sleeper, ESPN, Yahoo, Fantrax, MFL or Fleaflicker')
+      ;(yahoo as { available: boolean }).available = false
+      expect(availableImportPlatformsPhrase()).toBe('Sleeper, ESPN, Fantrax, MFL or Fleaflicker')
     } finally {
       ;(yahoo as { available: boolean }).available = saved
     }

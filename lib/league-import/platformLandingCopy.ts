@@ -173,15 +173,15 @@ const LANDINGS: readonly PlatformLanding[] = [
     comingSoon: {
       title: 'Yahoo fantasy league import — coming soon to AllFantasy',
       description:
-        'Yahoo import is coming soon. AllFantasy is waiting on Yahoo to approve its Fantasy Sports API access. Import from Sleeper, ESPN, Fantrax, MFL or Fleaflicker today.',
+        'Yahoo import is coming soon. AllFantasy is testing its new Yahoo connection. Import from Sleeper, ESPN, Fantrax, MFL or Fleaflicker today.',
       heading: 'Yahoo import is coming soon',
       intro:
         'Yahoo will connect with its own sign-in, so there will be no username to type and no password for AllFantasy to see. It is not switched on yet.',
-      reason: "We're waiting on Yahoo to approve AllFantasy's access to its Fantasy Sports API.",
+      reason: "We're testing our new Yahoo connection before opening it to everyone.",
       faq: [
         {
           q: 'When can I import a Yahoo league?',
-          a: "As soon as Yahoo approves AllFantasy's access to its Fantasy Sports API. Until then Yahoo cannot be connected, and nothing on our side can work around that.",
+          a: "As soon as we finish testing our new Yahoo connection. Until then Yahoo cannot be connected.",
         },
         {
           q: 'What will AllFantasy be allowed to do on Yahoo?',

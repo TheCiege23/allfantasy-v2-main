@@ -26,7 +26,7 @@
  * changes what he is worth TO YOU, not what he is worth.
  */
 
-import type { RosterNeed } from '@/lib/trade-intel/rosterNeed'
+import { openSpots, type RosterNeed } from '@/lib/trade-intel/rosterNeed'
 
 /**
  * How much of a present need survives until a college player can fill it.
@@ -117,7 +117,8 @@ export function crossHalfNeedFactor(args: {
   }
 
   const row = args.proNeed.byPosition.find((p) => p.position === position)
-  const proDeficit = row?.deficit ?? 0
+  // A superflex slot with no quarterback is a quarterback spot this prospect could fill.
+  const proDeficit = openSpots(row)
 
   if (args.arrivalYears == null || !Number.isFinite(args.arrivalYears)) {
     return {

@@ -168,6 +168,18 @@ export function NotificationsSettingsSection({
     setRemoteUpdatePending(false)
   }, [profile?.notificationPreferences, dirty, lastLoadedFingerprint])
 
+  /*
+   * An opt-in category starts with every channel off, so its main switch alone used to turn on a
+   * category that delivered nowhere. Switching one on with no channel picked turns on the bell and
+   * the phone; email and text stay off. A category with a channel already picked keeps it.
+   */
+  const enablePatch = (categoryId: NotificationCategoryId, enabled: boolean) => {
+    if (!enabled || !OPT_IN_NOTIFICATION_CATEGORY_IDS.includes(categoryId)) return { enabled }
+    const current = prefs.categories?.[categoryId] ?? getDefaultCategoryPreferences(categoryId)
+    const anyChannel = current.inApp || current.push || current.email || current.sms
+    return anyChannel ? { enabled } : { enabled, inApp: true, push: true }
+  }
+
   const updateCategory = (categoryId: NotificationCategoryId, patch: Partial<NonNullable<NotificationPreferences["categories"]>[NotificationCategoryId]>) => {
     setDirty(true)
     setSaveError(null)
@@ -770,7 +782,7 @@ export function NotificationsSettingsSection({
                 deliveryAvailability={deliveryAvailability}
                 expanded={expandedCategory === categoryId}
                 onToggleExpand={() => setExpandedCategory((c) => (c === categoryId ? null : categoryId))}
-                onToggleEnabled={(enabled) => updateCategory(categoryId, { enabled })}
+                onToggleEnabled={(enabled) => updateCategory(categoryId, enablePatch(categoryId, enabled))}
                 onToggleChannel={(channel, value) => updateCategory(categoryId, { [channel]: value })}
               />
             </li>

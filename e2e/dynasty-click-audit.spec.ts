@@ -9,6 +9,26 @@ test.describe('@dynasty full click audit', () => {
     const dynastyAdvicePosts: Array<Record<string, unknown>> = []
     const dynastyInsightsGets: Array<{ sport: string | null; ai: string | null }> = []
 
+    /*
+     * Chimmy's dynasty advice is an AF Pro feature: DynastyProjectionPanel wraps its button in
+     * `<FeatureGate featureId="dynasty_ai">`. Without this the viewer has no plan, the gate draws
+     * "Chimmy's dynasty advice is locked" in the button's place (the saved page snapshot of the
+     * nightly failure shows exactly that), and the click below waits out the whole test timeout.
+     * This spec audits the advice flow itself, so it runs as a viewer who has the feature.
+     */
+    await page.route('**/api/subscription/entitlements**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          entitlement: { plans: ['pro'], status: 'active', currentPeriodEnd: null, gracePeriodEnd: null },
+          hasAccess: true,
+          message: '',
+          requiredPlan: null,
+        }),
+      })
+    })
+
     await page.route('**/api/legacy/identity', async (route) => {
       await route.fulfill({
         status: 200,
@@ -220,7 +240,12 @@ test.describe('@dynasty full click audit', () => {
     await signInAs(page, { id: 'e2e-dynasty-user' })
     await page.goto('/leagues/league_dyn_1?tab=Standings%2FPlayoffs')
     await page.getByRole('button', { name: 'Standings/Playoffs' }).click()
-    await expect(page.getByRole('heading', { name: 'Dynasty projections' })).toBeVisible()
+    /*
+     * First assertion after opening a tab whose code this run has not built yet. Under `next dev`
+     * that build happens on the click, and the default 5 s lost the race on the first attempt and
+     * won it on the retry (core run 50991116115: failed 21 s here, then passed 56 s end to end).
+     */
+    await expect(page.getByRole('heading', { name: 'Dynasty projections' })).toBeVisible({ timeout: 45_000 })
 
     await page.getByLabel('Dynasty sport filter').selectOption('NCAAB')
     await page.getByRole('button', { name: 'Refresh dynasty projections' }).click()
@@ -231,9 +256,16 @@ test.describe('@dynasty full click audit', () => {
     await page.getByLabel('Dynasty comparison selector B').selectOption('teamC')
     await page.getByRole('button', { name: "Get Chimmy's dynasty advice" }).click()
     await expect(page.getByText(/Move one aging scorer/i)).toBeVisible()
+    /*
+     * The link opens the trade analyzer for THIS league: `/trade-evaluator?leagueId=…`. The page
+     * reads leagueId (and mode, sport, review, previewSender/Receiver) and takes the format from
+     * the league; it has never read a `context` parameter, and no link in the app sends one. This
+     * used to expect `context=dynasty` in the href, which is what the spec failed on once the
+     * advice step above could run (core run 50971590179).
+     */
     await expect(page.getByRole('link', { name: 'Open trade analyzer with dynasty context' })).toHaveAttribute(
       'href',
-      /context=dynasty/
+      /\/trade-evaluator\?leagueId=league_dyn_1/
     )
     await page.getByRole('button', { name: 'Back to league overview' }).click()
     await expect(page.getByRole('heading', { name: 'League Snapshot' })).toBeVisible()

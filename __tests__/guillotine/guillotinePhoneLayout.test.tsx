@@ -108,6 +108,25 @@ describe('the guillotine banner on a phone', () => {
 // 2 and 3. One page, no sub-tab row.
 // ---------------------------------------------------------------------------------------------------------------
 
+describe('the guillotine banner on a wide screen', () => {
+  // A Fold held open, a tablet and a PC get the full banner: the sport line and the stage rail under the title.
+  const topLevel = NATIVE_CSS.replace(/@(?:media|container|supports)[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '')
+  const rules = [...topLevel.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1].trim(), body: m[2] }))
+  const px = (body: string) => Number(/font-size:\s*(\d+(?:\.\d+)?)px/.exec(body)?.[1] ?? NaN)
+  /** The size a Guilly banner gets: this format's own rule when there is one, else the shared rule. */
+  const effective = (shared: string, part: string) => {
+    const own = rules.filter((r) => r.selector.includes('.nl-league-heading[data-format=guillotine]') && r.selector.includes(part) && Number.isFinite(px(r.body)))
+    const base = rules.filter((r) => r.selector === shared && Number.isFinite(px(r.body)))
+    expect(base.length, `no shared rule ${shared}`).toBeGreaterThan(0)
+    return own.length ? px(own[own.length - 1].body) : px(base[base.length - 1].body)
+  }
+
+  it('the stage rail and the sport line are 12px or larger', () => {
+    expect(effective('.nl-phase li', '.nl-phase li')).toBeGreaterThanOrEqual(12)
+    expect(effective('.nl-heading-name p', '.nl-heading-name>p')).toBeGreaterThanOrEqual(12)
+  })
+})
+
 describe('the Chop tab', () => {
   it('🛑 has no sub-tab row: it is the page, nothing else', () => {
     render(<GuillotineTab leagueId="L" sport="NFL" />)

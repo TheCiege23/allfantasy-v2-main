@@ -256,11 +256,15 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
   if (!league) return { ok: false, code: 'LEAGUE_NOT_FOUND', message: 'League not found.' }
   if (seasonSetupBlocked(league.settings)) return { ok: false, code: 'TOURNAMENT_RULES_FROZEN', message: SEASON_DRAFT_MUTATION_BLOCKED }
 
-  const previous = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER })
+  const previous = await prisma.draftSession.findFirst({
+    where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER,
+    include: { finalization: { select: { readyAt: true } } },
+  })
   if (!previous) {
     return { ok: false, code: 'NO_PRIOR_DRAFT', message: 'This league has not drafted yet — set up its first draft instead.' }
   }
-  if (previous.status !== 'completed') {
+  const preparation = previous.finalization
+  if (previous.status !== 'completed' || (preparation && !preparation.readyAt)) {
     return { ok: false, code: 'DRAFT_STILL_OPEN', message: 'The current draft is not finished yet.' }
   }
 
@@ -274,7 +278,7 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
 
   const seasons = await prisma.redraftSeason.findMany({
     where: { leagueId },
-    orderBy: { createdAt: 'desc' },
+    orderBy: [{ createdAt: 'desc' }, { season: 'desc' }],
     take: 2,
     select: { id: true, season: true, status: true },
   })
@@ -641,6 +645,15 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
       }
       // An offseason league refuses every draft action; the new draft needs the league in
       // pre_draft for its settings to be edited, its order set and the draft started.
+      // Reusing a pre-created next-season shell bypasses the shell creator's year update.
+      // Advance only from the completed predecessor. A concurrent rollover must win.
+      if (latest.status === 'setup' && seasons[1]?.status === 'complete' &&
+          league.season === seasons[1].season && incoming.season === league.season + 1) {
+        await tx.league.update({
+          where: { id: leagueId, season: league.season },
+          data: { season: incoming.season },
+        })
+      }
       if (fromState !== 'pre_draft' || (combined && league.season !== incoming.season)) {
         const meta =
           league.lifecycleMetadata && typeof league.lifecycleMetadata === 'object' && !Array.isArray(league.lifecycleMetadata)

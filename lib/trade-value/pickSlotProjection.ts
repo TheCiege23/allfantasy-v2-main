@@ -155,6 +155,21 @@ export function gamesPerWeekFrom(maxPlayed: number, weeksDone: number | null, se
   return maxPlayed > seasonWeeks ? 2 : 1
 }
 
+/**
+ * Records as one decision a week, for a league that scores several: an each-category basketball or baseball
+ * league counts nine or ten wins, losses and ties a week, which reads as a season nine times as long. Every
+ * team's record is divided by the same number, so the standings keep their order. Null when the weeks played
+ * are not known and the records are too long for any weekly league — nothing says how far along it is. PURE.
+ */
+export function weeklyRecords(teams: readonly StandingsTeam[], weeksDone: number | null, seasonWeeks: number): StandingsTeam[] | null {
+  const most = Math.max(0, ...teams.map(played))
+  if (weeksDone == null || weeksDone <= 0) return most > 2 * seasonWeeks ? null : [...teams]
+  const perWeek = most / weeksDone
+  // One or two decisions a week is a head-to-head or median league (`gamesPerWeekFrom`), a week's lag included.
+  if (perWeek < 3) return [...teams]
+  return teams.map((t) => ({ ...t, wins: t.wins / perWeek, losses: t.losses / perWeek, ties: t.ties / perWeek }))
+}
+
 /** One game between two teams, from each one's rate against the field (log5). */
 function beats(a: number, b: number): number {
   const x = a * (1 - b)

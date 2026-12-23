@@ -12,15 +12,20 @@ afterEach(() => {
 })
 
 describe('platform landing copy follows availability', () => {
-  it('Yahoo (coming soon) renders the coming-soon block, with no claim that import works', async () => {
+  it('Yahoo, when switched off, renders the coming-soon block, with no claim that import works', async () => {
+    vi.resetModules()
+    vi.doMock('@/lib/league-import/provider-ui-config', async (importActual) => ({
+      ...(await importActual<typeof import('@/lib/league-import/provider-ui-config')>()),
+      isImportProviderAvailable: (p: string) => p !== 'yahoo',
+    }))
     const { getPlatformLandingForDisplay } = await import('@/lib/league-import/platformLandingCopy')
     const yahoo = getPlatformLandingForDisplay('yahoo')!
     expect(yahoo.heading).toMatch(/coming soon/i)
     expect(yahoo.title).toMatch(/coming soon/i)
-    expect(yahoo.description).toMatch(/waiting on Yahoo/i)
+    expect(yahoo.description).toMatch(/testing its new Yahoo connection/i)
     const faqText = yahoo.faq.map((f) => `${f.q} ${f.a}`).join(' ')
     expect(faqText).not.toMatch(/by ID instead/i)
-    expect(faqText).toMatch(/approves/i)
+    expect(faqText).toMatch(/testing our new Yahoo connection/i)
   })
 
   it('a live platform keeps its live copy untouched', async () => {
@@ -28,11 +33,7 @@ describe('platform landing copy follows availability', () => {
     expect(getPlatformLandingForDisplay('sleeper')).toEqual(getPlatformLanding('sleeper'))
   })
 
-  it('once Yahoo is live, its live copy comes back with no code change', async () => {
-    vi.doMock('@/lib/league-import/provider-ui-config', async (importActual) => ({
-      ...(await importActual<typeof import('@/lib/league-import/provider-ui-config')>()),
-      isImportProviderAvailable: () => true,
-    }))
+  it('Yahoo is live, so its live copy shows', async () => {
     const { getPlatformLandingForDisplay } = await import('@/lib/league-import/platformLandingCopy')
     expect(getPlatformLandingForDisplay('yahoo')!.heading).toBe('Import your Yahoo league')
   })

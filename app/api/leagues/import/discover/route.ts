@@ -6,8 +6,10 @@ import { resolveProvider } from '@/lib/league-import/ImportProviderResolver'
 import {
   checkImportSportSupported,
   getImportProviderLabel,
+  importComingSoonMessage,
   supportsImportProviderDiscovery,
 } from '@/lib/league-import/provider-ui-config'
+import { isImportProviderOpenForUser } from '@/lib/yahoo/yahooAvailability'
 import {
   getFantraxLeagueTeams,
   parseFantraxLeagueId,
@@ -156,7 +158,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Unsupported import provider' }, { status: 400 })
   }
 
-  if (!supportsImportProviderDiscovery(provider)) {
+  // Yahoo in owner preview: listed accounts may discover, everyone else hears "coming soon".
+  if (provider === 'yahoo' && !isImportProviderOpenForUser(provider, auth.userId)) {
+    return NextResponse.json({ error: importComingSoonMessage(provider), code: 'coming_soon' }, { status: 400 })
+  }
+
+  if (provider !== 'yahoo' && !supportsImportProviderDiscovery(provider)) {
     return NextResponse.json(
       {
         error: `${getImportProviderLabel(provider)} account discovery is not available yet.`,

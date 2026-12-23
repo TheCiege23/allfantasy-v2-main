@@ -1,4 +1,5 @@
 import { GUILLY_RULES_ES, GUILLY_RULES_OPTIONS_ES } from './guillyRulesSpanish'
+import { guillyWarRoomEs } from './guillyWarRoomSpanish'
 
 /**
  * Spanish for the Guilly Chop page and War Room, keyed by the English it replaces.
@@ -150,7 +151,40 @@ const teams = (n: string, one: string, many: string) => (n === '1' ? one : `${n}
  * ORDER MATTERS: whole-line rules first, then the fragments, then the bare "Week N" last, because the earlier
  * rules match on it.
  */
+const DAY_ES: Record<string, string> = {
+  Monday: 'lunes', Tuesday: 'martes', Wednesday: 'miércoles', Thursday: 'jueves', Friday: 'viernes', Saturday: 'sábado', Sunday: 'domingo',
+}
+
+/** "by Wednesday 7:00 AM ET" → "a más tardar el miércoles 7:00 AM ET". The clock time and "ET" stay as written. */
+function dayTimeEs(when: string): string {
+  return when
+    .replace(/^by (?=Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)/i, 'a más tardar el ')
+    .replace(/^(?=Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)/, 'el ')
+    .replace(/\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/g, (d) => DAY_ES[d] ?? d)
+}
+
+const SHORT_DAY_ES: Record<string, string> = { Mon: 'lun', Tue: 'mar', Wed: 'mié', Thu: 'jue', Fri: 'vie', Sat: 'sáb', Sun: 'dom' }
+
+/** One piece of the league header line (lib/guillotine/guillotineAtmosphere.ts guillotineBannerLine). */
+function bannerPartEs(part: string): string {
+  return part
+    .replace(/^(\d+) alive$/, (_m, n) => (n === '1' ? '1 vivo' : `${n} vivos`))
+    .replace(/^Chopped wk (\d+)$/, 'Eliminado en la sem. $1')
+    .replace(/^Final chop$/, 'Eliminación final')
+    .replace(/^wk (\d+)$/, 'sem. $1')
+    .replace(/^Chop week (\d+)$/, 'Semana de eliminación $1')
+    .replace(/^Last chop wk (\d+)$/, 'Última eliminación: sem. $1')
+    .replace(/^First chop wk (\d+)$/, 'Primera eliminación: sem. $1')
+}
+
 const GUILLY_ES_RULES: readonly Rule[] = [
+  // The league header line: "Chop week 12 · 9 alive", "16 alive · First chop wk 10", "Final chop · wk 17 · 2 alive".
+  [/^(?:\d+ alive|Chopped wk \d+|Final chop|wk \d+|Chop week \d+|(?:Last|First) chop wk \d+)(?: · (?:\d+ alive|Chopped wk \d+|Final chop|wk \d+|Chop week \d+|(?:Last|First) chop wk \d+))*$/,
+    (m) => m.split(' · ').map(bannerPartEs).join(' · ')],
+  // The chop time on its own, under the countdown: "By Wednesday 7:00 AM ET", "Monday 12:00 PM ET", "Tue 9:00 AM ET".
+  [/^(By )?(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday) (\d+:\d+ [AP]M ET)$/, (_m, by, day, time) =>
+    `${by ? 'A más tardar el' : 'El'} ${DAY_ES[day] ?? day} ${time}`],
+  [/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) (\d+:\d+ [AP]M ET)$/, (_m, day, time) => `${SHORT_DAY_ES[day] ?? day} ${time}`],
   // A week already chopped, told whole.
   [new RegExp(`^(Week ${N}|This week), final\\.(?: Chop line: ${P}\\.)?(?: (.+) (was|were) chopped\\.)?$`), (_m, _wk, n, line, who, verb) =>
     `${n ? `Semana ${n}` : 'Esta semana'}, final.${line ? ` Línea de corte: ${line}.` : ''}${who ? ` ${verb === 'were' ? `${who.replace(/ and /g, ' y ')} quedaron eliminados` : `${who} quedó eliminado`}.` : ''}`],
@@ -230,7 +264,19 @@ const GUILLY_ES_RULES: readonly Rule[] = [
   [new RegExp(`^The last team standing is decided in week ${N}\\.$`), 'El último equipo en pie se decide en la semana $1.'],
   [new RegExp(`^The final ${N} is decided in week ${N}\\.$`), 'La final de $1 se decide en la semana $2.'],
   [/^The chop runs (.+?)(?:; waivers run (.+))?\.$/, (_m, chop, claims) =>
-    `La eliminación corre ${chop}${claims ? `; los reclamos se procesan ${claims}` : ''}.`],
+    `La eliminación corre ${dayTimeEs(chop)}${claims ? `; los reclamos se procesan ${dayTimeEs(claims)}` : ''}.`],
+  // The pattern preview: which weeks a repeat lands on, and how many teams go.
+  [/^(?:Week (\d+)|Weeks ([\d, ]+) and (\d+)): (?:no chop|(\d+) teams? chopped)\.$/, (_m, one, list, last, n) =>
+    `${one ? `Semana ${one}` : `Semanas ${list} y ${last}`}: ${n == null ? 'sin eliminación' : n === '1' ? '1 equipo eliminado' : `${n} equipos eliminados`}.`],
+  // The chop-night auction, described whole (lib/guillotine/chopAuction.ts describeChopAuction).
+  [/^(Fixed for this season: the first chop has happened\. )?(?:(Off\. Survivors bid on the chopped team's players with blind waiver claims\.)|A live FAAB auction of the chopped team's players starts (?:right after each chop|(\d+) minutes after each chop): one player at a time, (\d+) minutes? each \(a late bid adds time\), highest bid wins\.)( Until a player's turn ends nobody can claim him on waivers; a player nobody bids on goes to waivers\. A full roster names a player to drop with its bid\. FAAB leagues only\.)?$/,
+    (_m, fixed, off, delay, clock, tail) =>
+      `${fixed ? 'Fijo esta temporada: la primera eliminación ya ocurrió. ' : ''}${off
+        ? 'Desactivada. Los equipos que siguen vivos ofertan por los jugadores del equipo eliminado con reclamos a ciegas.'
+        : `Una subasta de FAAB en vivo por los jugadores del equipo eliminado empieza ${delay ? `${delay} minutos después de cada eliminación` : 'justo después de cada eliminación'}: un jugador a la vez, ${clock === '1' ? '1 minuto' : `${clock} minutos`} cada uno (una oferta tardía suma tiempo); gana la oferta más alta.`}${tail
+        ? ' Hasta que termine el turno de un jugador, nadie puede reclamarlo en agentes libres; el jugador por el que nadie oferta pasa a agentes libres. Una plantilla llena indica con su oferta a quién suelta. Solo en ligas con FAAB.'
+        : ''}`],
+  [/^Fixed for this season: the draft has started\. (.+)$/, 'Fijo esta temporada: el draft ya empezó. $1'],
   [new RegExp(`^${N} games$`), '$1 partidos'],
   [new RegExp(`^Week ${N} of ${N}$`), 'Semana $1 de $2'],
   [new RegExp(`^Weeks ${N}–${N}(?: of ${N})?$`), (_m, a, b, end) => `Semanas ${a}–${b}${end ? ` de ${end}` : ''}`],
@@ -252,5 +298,5 @@ export function guillySentenceEs(english: string): string {
  */
 export function guillyText(language: string | null | undefined, english: string): string {
   if (language !== 'es') return english
-  return GUILLY_ES[english] ?? GUILLY_RULES_ES[english] ?? GUILLY_RULES_OPTIONS_ES[english] ?? guillySentenceEs(english)
+  return GUILLY_ES[english] ?? GUILLY_RULES_ES[english] ?? GUILLY_RULES_OPTIONS_ES[english] ?? guillyWarRoomEs(english) ?? guillySentenceEs(english)
 }

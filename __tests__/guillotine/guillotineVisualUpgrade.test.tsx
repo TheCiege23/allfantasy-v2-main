@@ -18,6 +18,15 @@ const client = vi.hoisted(() => ({
   fetchGuillotineFaabPlan: vi.fn(), fetchGuillotineLineupSafety: vi.fn(), fetchGuillotineRosterRisk: vi.fn(), fetchGuillotineWaivers: vi.fn(),
 }))
 vi.mock('@/lib/guillotine-war-room/client', () => client)
+/*
+ * The viewer's plan is set here, not left to the real hook. PlanLockedButton shows the real button
+ * while the plan is loading and swaps to a locked link once it resolves without access, so a test
+ * that lets the real hook run passes or fails on which side of that swap its assertions land.
+ */
+const plan = vi.hoisted(() => ({ featureAccess: true, loading: false }))
+vi.mock('@/hooks/useEntitlement', () => ({
+  useEntitlement: () => ({ ...plan, upgradePath: '/upgrade' }),
+}))
 vi.mock('@/hooks/useAfSubGate',() => ({ useAfSubGate: () => ({ handleApiResponse: async () => true }) }))
 vi.mock('@/components/subscription/FeatureGate', () => ({ FeatureGate: ({ children }: { children: React.ReactNode }) => <>{children}</>, default: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 
@@ -32,6 +41,7 @@ afterEach(() => cleanup())
 
 describe('the Guillotine War Room panel', () => {
   beforeEach(() => {
+    plan.featureAccess = true
     client.fetchGuillotineWarRoomState.mockResolvedValue({
       context: {
         sport: 'NFL', currentWeek: 4, activeTeamCount: 9, eliminatedTeamCount: 3,
@@ -56,6 +66,17 @@ describe('the Guillotine War Room panel', () => {
     expect(screen.queryByTestId('guillotine-war-room-tool-trade-analyze')).toBeNull()
     expect(panel.textContent).toMatch(/Ask Chimmy/)
     expect(panel.textContent).toMatch(/chopped in week 3/)
+  })
+
+  it('without the plan, the Ask button is a lock that names the plan; the panel\'s own words stay plain', async () => {
+    plan.featureAccess = false
+    render(<GuillotineWarRoomPanel leagueId="L1" />)
+    const panel = await screen.findByTestId('guillotine-war-room-panel')
+    const lock = within(panel).getByTestId('guillotine-war-room-ask-locked')
+    expect(lock.textContent).toMatch(/Ask Chimmy/)
+    expect(lock.getAttribute('href')).toBe('/upgrade')
+    expect(screen.queryByTestId('guillotine-war-room-ask-submit')).toBeNull()
+    expect(within(panel).getByRole('heading', { level: 2 }).textContent).toBe('Guilly War Room')
   })
 
   it('no hard-coded hex colour in a className (the panel was a dark box on a light page)', () => {

@@ -42,6 +42,8 @@ export interface DraftSessionSnapshot {
   draftType: DraftType
   rounds: number
   teamCount: number
+  playerCopies?: number
+  dispersalAssets?: Array<{ id: string; name: string; nameEs?: string; sourceRosterId: string; originalRosterId?: string }>
   thirdRoundReversal: boolean
   /** Reversal at any round (step 4b); null = `thirdRoundReversal` decides (3 when true). */
   reversalRound: number | null

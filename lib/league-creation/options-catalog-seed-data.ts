@@ -162,7 +162,9 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
     best_ball: ALL_SPORTS,
     idp: ['NFL', 'NCAAF'],
     salary_cap: ALL_SPORTS,
-    devy: ['NFL', 'NCAAF'],
+    // NBA joined 2026-12-21, once college basketball prospects had a class year, a recruiting rank to order the
+    // devy board by, and a draft-graduation writer (contracts/cbbd GAPS B-08, B-09). The college side is NCAAB.
+    devy: ['NFL', 'NCAAF', 'NBA'],
     // 2026-11-24 (owner's decision): C2C is an NFL or NBA league with a college lineup, the engine that scores
     // both sides. A college-sport C2C league drafted no pro players at all, so big C2C leagues now run on NFL /
     // NBA, sized by the pro player pool rather than the real league.
@@ -265,6 +267,7 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
     devy: {
       NFL: ['fb_half_ppr', 'fb_superflex'],
       NCAAF: ['ncaaf_half_ppr'],
+      NBA: ['nba_points'],
     },
     c2c: {
       NFL: ['fb_half_ppr', 'fb_superflex'],
@@ -397,6 +400,8 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
     devy: {
       NFL: NFL_PRO_BOUND_EVEN_TEAM_COUNTS,
       NCAAF: DYNASTY_CREATE_TEAM_COUNTS.filter((n) => n <= NCAAF_DEVY_MAX_TEAMS),
+      // Capped at the real league (30) below. 30 teams at 5 devy seats is 150 prospects; 920 carry a recruiting rank.
+      NBA: DYNASTY_CREATE_TEAM_COUNTS.filter((n) => n >= 8),
     },
     c2c: {
       // From 8 teams up to what the pro player pool can fill (the supply check trims the list).

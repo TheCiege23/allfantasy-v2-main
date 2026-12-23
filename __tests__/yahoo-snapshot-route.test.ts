@@ -20,6 +20,12 @@ const h = vi.hoisted(() => ({
   assertGate: vi.fn(),
 }))
 
+/* Yahoo is live, so these run against the config with it switched off: closing it must still close it all. */
+vi.mock('@/lib/league-import/provider-ui-config', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/league-import/provider-ui-config')>()
+  real.IMPORT_PROVIDER_UI_OPTIONS.find((o) => o.provider === 'yahoo')!.available = false
+  return real
+})
 vi.mock('@/lib/telemetry/usage', () => ({ withApiUsage: () => <T>(handler: T) => handler }))
 vi.mock('@/lib/auth-guard', () => ({ requireVerifiedUser: h.requireVerifiedUser, requireAgeConfirmedUser: h.requireVerifiedUser }))
 vi.mock('@/lib/prisma', () => ({
@@ -196,7 +202,7 @@ describe('building a snapshot', () => {
 })
 
 // Each case re-imports the whole import route (vi.resetModules), ~25s cold under a busy box.
-describe('the import routes let a snapshot through — and only a snapshot', { timeout: 120_000 }, () => {
+describe('the import routes let a snapshot through', { timeout: 120_000 }, () => {
   beforeEach(() => {
     vi.doMock('@/lib/league-import/commissionerGate', () => ({
       // Reaching the commissioner gate at all proves the provider gate let the request through.
@@ -227,8 +233,8 @@ describe('the import routes let a snapshot through — and only a snapshot', { t
     expect(r.body.error).toBe('REACHED_COMMISSIONER_GATE')
   })
 
-  it('a Yahoo API league is still refused as coming soon, even for that user', async () => {
-    signedIn(OWNER)
+  it('a Yahoo API league is refused as coming soon for a user outside the preview', async () => {
+    signedIn('cccccccc-0000-4000-8000-000000000000')
     const r = await preview('nfl.l.987654')
     expect(r.body.code).toBe('coming_soon')
   })

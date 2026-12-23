@@ -36,6 +36,7 @@ import {
   republishCanonicalSettingsForRefresh,
 } from '@/lib/league-import/ImportedLeagueCommitService'
 import { buildCanonicalImportBundle } from '@/lib/league-import/canonicalImportNormalizer'
+import { guillotinePlayoffColumnPatch } from '@/lib/league-import/guillotineNoPlayoffs'
 import { isDynastyForWrite } from '@/lib/league-import/leagueTypeWrite'
 import type { ApplyScopeResult, SleeperSyncScope } from './types'
 import { persistLiveTrades } from './persistLiveTrades'
@@ -242,6 +243,8 @@ async function applyLeagueState(
      */
     lastSyncedAt: new Date(),
     ...(tier0 as Prisma.LeagueUpdateInput),
+    // After the host's own columns: a guillotine league keeps no playoff teams or playoff start week.
+    ...guillotinePlayoffColumnPatch(mergedSettings),
   }
 
   // Change detection: compare only the data-bearing columns (not updatedAt).

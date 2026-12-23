@@ -60,7 +60,8 @@ export type LeaguePlayerMetric = LeaguePlayerMetricRate & {
 }
 
 export type LeaguePlayerMetrics = {
-  rosterTradeQuotes?: Record<string, { value: number | null; reason?: UnpricedReason }>
+  /** `sleeperId` is the player the roster id resolved to — the key a market chart lists him by. */
+  rosterTradeQuotes?: Record<string, { value: number | null; reason?: UnpricedReason; sleeperId?: string }>
   leagueId: string
   sport: string
   season: number
@@ -478,6 +479,6 @@ export async function loadLeaguePlayerMetrics(args: {
   }
   const rosterTradeQuotes = independentQuotes ? Object.fromEntries([...nflRoster].map(([rosterId, id]) =>
     [rosterId, { value: nflValues?.get(id)?.marketValue ?? specialists?.bySleeperId?.get(id)?.value ?? null,
-      reason: specialists?.unpricedReasonBySleeperId?.get(id) }])) : undefined
+      reason: specialists?.unpricedReasonBySleeperId?.get(id), sleeperId: id }])) : undefined
   return { leagueId, sport, season, week, unit, rows, ...(rosterTradeQuotes ? { rosterTradeQuotes } : {}) }
 }

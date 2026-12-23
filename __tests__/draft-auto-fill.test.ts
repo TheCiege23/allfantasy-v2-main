@@ -76,7 +76,7 @@ describe('fillAutoDraftBoard', () => {
     expect(picks).toHaveLength(4)
     expect(m.append).toHaveBeenCalledTimes(4)
     expect(m.append).toHaveBeenLastCalledWith('L1', 'r1', { playerName: 'Player 4', position: 'QB', team: 'KC', playerId: 'p4', byeWeek: 7 })
-    expect(m.complete).toHaveBeenCalledWith('L1')
+    expect(m.complete).toHaveBeenCalledWith('L1', 'session')
     expect(m.invalidate).toHaveBeenCalledWith('L1')
   })
 

@@ -17,14 +17,15 @@ import type { TradeCardGrade } from '@/lib/league-chat/tradeCardGradeView'
  * Never throws: null means there is no grade to show, and the writer posts exactly what it did before.
  */
 
-type ArchivedPickIn = { season?: unknown; round?: unknown }
+type ArchivedPickIn = { season?: unknown; round?: unknown; originalRosterId?: unknown }
 
-function picks(raw: unknown): Array<{ season: number | null; round: number | null; label: string }> {
+function picks(raw: unknown): Array<{ season: number | null; round: number | null; originalRosterId: string | null; label: string }> {
   return (Array.isArray(raw) ? raw : []).map((p) => {
     const pick = (p && typeof p === 'object' ? p : {}) as ArchivedPickIn
     const season = typeof pick.season === 'number' ? pick.season : Number(pick.season) || null
     const round = typeof pick.round === 'number' ? pick.round : Number(pick.round) || null
-    return { season, round, label: season && round ? `${season} round ${round}` : 'a draft pick' }
+    const originalRosterId = String(pick.originalRosterId ?? '').trim() || null
+    return { season, round, originalRosterId, label: season && round ? `${season} round ${round}` : 'a draft pick' }
   })
 }
 

@@ -78,6 +78,9 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
 
   const [tool, setTool] = useState<Tool>(null)
   const [toolBusy, setToolBusy] = useState(false)
+  // 🛑 A tool that failed used to set the PANEL's error, which replaced the whole War Room with one line and no
+  // way back (2026-12-20). Its failure is its own: shown under the buttons, cleared by the next run.
+  const [toolError, setToolError] = useState<string | null>(null)
   const [rosterRisk, setRosterRisk] = useState<GuillotineRosterRiskResult | null>(null)
   const [lineupSafety, setLineupSafety] = useState<GuillotineLineupSafetyResult | null>(null)
   const [faab, setFaab] = useState<GuillotineFaabPlanResult | null>(null)
@@ -136,6 +139,7 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
     async (which: Exclude<Tool, null>) => {
       setTool(which)
       setToolBusy(true)
+      setToolError(null)
       try {
         if (which === 'roster-risk') setRosterRisk((await fetchGuillotineRosterRisk(leagueId)).rosterRisk)
         else if (which === 'lineup-safety') setLineupSafety((await fetchGuillotineLineupSafety(leagueId)).lineupSafety)
@@ -153,7 +157,7 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
           if (!tradeOutgoingId && fallback) setTradeOutgoingId(fallback)
         }
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Tool failed.')
+        setToolError(e instanceof Error ? e.message : 'Tool failed.')
       } finally {
         setToolBusy(false)
       }
@@ -190,7 +194,7 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
   if (error || !context) {
     return (
       <div className="rounded-xl border border-[var(--line)] bg-[var(--warn-soft)] px-3 py-2 text-[13px] text-[var(--warn)]" data-testid="guillotine-war-room-error">
-        {error ?? 'The Guilly War Room is not available for this league.'}
+        {t(error ?? 'The Guilly War Room is not available for this league.')}
       </div>
     )
   }
@@ -207,32 +211,32 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
         {/* Named for where it lives (the War Room tab), not "AF Legacy — Guilly". */}
         <h2 className="text-[15px] font-bold">{t('Guilly War Room')}</h2>
         <span className="rounded-full bg-[var(--surface2)] px-2 py-0.5 text-[12px] font-semibold text-[var(--muted)]">
-          {context.sport} · week {context.currentWeek}
+          {context.sport} · {t(`week ${context.currentWeek}`)}
         </span>
       </div>
 
       {/* Survival risk hero + rules */}
       <div className="grid gap-3 rounded-lg border border-[var(--line)] bg-[var(--surface2)] p-3 sm:grid-cols-2" data-testid="guillotine-war-room-survival-card">
         <div>
-          <p className="text-[12px] font-semibold text-[var(--muted)]">{chopped ? 'Your team' : t('Your chop risk')}</p>
+          <p className="text-[12px] font-semibold text-[var(--muted)]">{chopped ? t('Your team') : t('Your chop risk')}</p>
           {!chopped && safePct != null ? (
             <p className={`text-[18px] font-bold ${safePct >= 80 ? 'text-[var(--good)]' : safePct >= 40 ? 'text-[var(--warn)]' : 'text-[var(--bad)]'}`} data-testid="guillotine-war-room-safe-pct">
               {safePct}% {t('safe')}
             </p>
           ) : (
             <p className={`text-[18px] font-bold capitalize ${RISK_COLOR[survival?.riskLevel ?? 'limited']}`}>
-              {chopped ? t('Chopped') : (survival?.riskLevel ?? 'limited').replace('_', ' ')}
+              {chopped ? t('Chopped') : t((survival?.riskLevel ?? 'limited').replace('_', ' '))}
             </p>
           )}
           <p className="text-[12px] text-[var(--muted)]">
-            {chopped ? (choppedWeek != null ? `Out since week ${choppedWeek}` : 'Out of the league') : survival?.safetyMargin != null ? `${survival.safetyMargin >= 0 ? '+' : ''}${survival.safetyMargin} points over the chop line` : 'No cut line yet this week'}
+            {t(chopped ? (choppedWeek != null ? `Out since week ${choppedWeek}` : 'Out of the league') : survival?.safetyMargin != null ? `${survival.safetyMargin >= 0 ? '+' : ''}${survival.safetyMargin} points over the chop line` : 'No cut line yet this week')}
           </p>
         </div>
         <div>
           <p className="text-[12px] font-semibold text-[var(--muted)]">{t('This league')}</p>
-          <p className="text-[13px] text-[var(--text2)]">{context.activeTeamCount} teams alive · {context.eliminatedTeamCount} chopped</p>
+          <p className="text-[13px] text-[var(--text2)]">{t(`${context.activeTeamCount} teams alive · ${context.eliminatedTeamCount} chopped`)}</p>
           <p className="text-[12px] text-[var(--muted)]">
-            {context.guillotine.teamsPerChop === 1 ? '1 team' : `${context.guillotine.teamsPerChop} teams`} chopped each week · danger within {context.guillotine.dangerMarginPoints} points of the chop line
+            {t(`${context.guillotine.teamsPerChop === 1 ? '1 team' : `${context.guillotine.teamsPerChop} teams`} chopped each week · danger within ${context.guillotine.dangerMarginPoints} points of the chop line`)}
           </p>
         </div>
       </div>
@@ -241,10 +245,10 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
       {weeklyPlan && (
         <div className="rounded-lg border border-[var(--line)] bg-[var(--surface2)] p-3" data-testid="guillotine-war-room-weekly-plan">
           <p className="text-[12px] font-semibold text-[var(--muted)]">{t('Weekly survival plan')}</p>
-          <p className="mt-1 text-[12px] font-semibold text-[var(--text)]">{weeklyPlan.headline}</p>
+          <p className="mt-1 text-[12px] font-semibold text-[var(--text)]">{t(weeklyPlan.headline)}</p>
           <div className="mt-1 space-y-0.5">
             {weeklyPlan.steps.map((s) => (
-              <p key={s.order} className="text-[12px] text-[var(--text2)]">{s.order}. <span className="text-[var(--text)]">{s.action}</span> — {s.detail}</p>
+              <p key={s.order} className="text-[12px] text-[var(--text2)]">{s.order}. <span className="text-[var(--text)]">{t(s.action)}</span> — {t(s.detail)}</p>
             ))}
           </div>
         </div>
@@ -257,12 +261,12 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
           {context.standings.slice(0, 12).map((s) => (
             <p key={s.rosterId} className={`text-[12px] ${s.isUserTeam ? 'font-semibold text-[var(--text)]' : 'text-[var(--text2)]'}`}>
               {s.eliminated ? (
-                <span className="text-[var(--muted)]">☠ {s.teamName ?? s.ownerName}{s.choppedInPeriod != null ? ` · chopped in week ${s.choppedInPeriod}` : ''}</span>
+                <span className="text-[var(--muted)]">☠ {s.teamName ?? s.ownerName}{s.choppedInPeriod != null ? ` · ${t(`chopped in week ${s.choppedInPeriod}`)}` : ''}</span>
               ) : (
                 <>
-                  <span className={`mr-1 rounded px-1 py-0.5 text-[12px] font-semibold ${TIER_BADGE[s.tier] ?? TIER_BADGE.unknown}`}>{TIER_WORD[s.tier] ?? s.tier.replace('_', ' ')}</span>
-                  {s.teamName ?? s.ownerName}{s.isUserTeam ? ' (you)' : ''}
-                  <span className="text-[var(--muted)]"> · {s.seasonPointsCumul.toFixed(0)} pts{s.pointsFromChopZone != null ? ` · ${s.pointsFromChopZone >= 0 ? '+' : ''}${s.pointsFromChopZone.toFixed(0)} over the chop line` : ''}</span>
+                  <span className={`mr-1 rounded px-1 py-0.5 text-[12px] font-semibold ${TIER_BADGE[s.tier] ?? TIER_BADGE.unknown}`}>{t(TIER_WORD[s.tier] ?? s.tier.replace('_', ' '))}</span>
+                  {s.teamName ?? s.ownerName}{s.isUserTeam ? ` (${t('you')})` : ''}
+                  <span className="text-[var(--muted)]"> · {s.seasonPointsCumul.toFixed(0)} pts{s.pointsFromChopZone != null ? ` · ${t(`${s.pointsFromChopZone >= 0 ? '+' : ''}${s.pointsFromChopZone.toFixed(0)} over the chop line`)}` : ''}</span>
                 </>
               )}
             </p>
@@ -275,60 +279,67 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
         {/* No "Lineup safety" in a best ball Guilly league: lineups set themselves (featureAvailability). A chopped
             team keeps only the released players, which are still worth watching. */}
         {(['roster-risk', 'lineup-safety', 'faab-plan', 'waivers', 'dropped-players'] as const)
-          .filter((t) => (chopped ? t === 'dropped-players' : t !== 'lineup-safety' || context?.featureAvailability?.lineupSafety !== false))
-          .map((t) => (
-          <button key={t} type="button" onClick={() => void runTool(t)} disabled={toolBusy} data-testid={`guillotine-war-room-tool-${t}`}
+          .filter((id) => (chopped ? id === 'dropped-players' : id !== 'lineup-safety' || context?.featureAvailability?.lineupSafety !== false))
+          .map((id) => (
+          <button key={id} type="button" onClick={() => void runTool(id)} disabled={toolBusy} data-testid={`guillotine-war-room-tool-${id}`}
             className="min-h-[44px] rounded-lg border border-[var(--line2)] bg-[var(--surface2)] px-3 text-[13px] font-semibold text-[var(--text)] transition hover:border-[var(--accent-line)] disabled:opacity-50">
-            {t === 'roster-risk' ? 'Roster risk' : t === 'lineup-safety' ? 'Lineup safety' : t === 'faab-plan' ? 'FAAB plan' : t === 'waivers' ? 'Waivers' : 'Chopped teams’ players'}
+            {t(id === 'roster-risk' ? 'Roster risk' : id === 'lineup-safety' ? 'Lineup safety' : id === 'faab-plan' ? 'FAAB plan' : id === 'waivers' ? 'Waivers' : 'Chopped teams’ players')}
           </button>
         ))}
         {tradesEnabled ? (
           <button type="button" onClick={() => void runTool('trade-analyze')} disabled={toolBusy} data-testid="guillotine-war-room-tool-trade-analyze"
-            className="min-h-[44px] rounded-lg border border-[var(--line2)] bg-[var(--surface2)] px-3 text-[13px] font-semibold text-[var(--text)] transition hover:border-[var(--accent-line)] disabled:opacity-50">Trade analyzer</button>
+            className="min-h-[44px] rounded-lg border border-[var(--line2)] bg-[var(--surface2)] px-3 text-[13px] font-semibold text-[var(--text)] transition hover:border-[var(--accent-line)] disabled:opacity-50">{t('Trade analyzer')}</button>
         ) : null}
       </div>
 
       {toolBusy && <p className="flex items-center gap-1.5 text-[12px] text-[var(--muted)]"><Loader2 className="h-3 w-3 animate-spin" /> {t('Running…')}</p>}
+      {toolError && !toolBusy && (
+        <p role="alert" className="rounded-lg border border-[var(--line)] bg-[var(--warn-soft)] px-3 py-2 text-[12px] text-[var(--warn)]" data-testid="guillotine-war-room-tool-error">
+          {/* The server's own reason is shown only when it can be read in the viewer's language: an English
+              sentence in the middle of a Spanish message helps nobody. */}
+          {t('That did not run.')} {t('That did not run.') === 'That did not run.' || t(toolError) !== toolError ? `${t(toolError)} ` : ''}{t('Tap the button to try again.')}
+        </p>
+      )}
 
-      {tool === 'roster-risk' && rosterRisk && !toolBusy && (
+      {tool === 'roster-risk' && rosterRisk && !toolBusy && !toolError && (
         <div className="rounded-lg border border-[var(--line)] bg-[var(--surface2)] p-3 text-[12px] text-[var(--text2)]" data-testid="guillotine-war-room-roster-risk-result">
-          <p className="mb-1 font-semibold text-[var(--text)]">Floor risk: {rosterRisk.floorRiskScore}/100</p>
-          {rosterRisk.weaknesses.map((w) => (<p key={w.position}>⚠ {w.position} ({w.severity}) — {w.reason}</p>))}
-          {rosterRisk.injuredStarters.map((p) => (<p key={p.playerId} className="text-[var(--bad)]">🚑 {p.playerName} ({p.position}) {p.status}</p>))}
+          <p className="mb-1 font-semibold text-[var(--text)]">{t(`Floor risk: ${rosterRisk.floorRiskScore}/100`)}</p>
+          {rosterRisk.weaknesses.map((w) => (<p key={w.position}>⚠ {w.position} ({t(w.severity)}) — {t(w.reason)}</p>))}
+          {rosterRisk.injuredStarters.map((p) => (<p key={p.playerId} className="text-[var(--bad)]">🚑 {p.playerName} ({p.position}) {t(p.status)}</p>))}
           {rosterRisk.weaknesses.length === 0 && rosterRisk.injuredStarters.length === 0 && <p className="text-[var(--muted)]">{t('No structural holes or injured starters.')}</p>}
         </div>
       )}
 
-      {tool === 'lineup-safety' && lineupSafety && !toolBusy && (
+      {tool === 'lineup-safety' && lineupSafety && !toolBusy && !toolError && (
         <div className="rounded-lg border border-[var(--line)] bg-[var(--surface2)] p-3 text-[12px] text-[var(--text2)]" data-testid="guillotine-war-room-lineup-safety-result">
-          <p className="mb-1 font-semibold text-[var(--text)]">Safest lineup ({lineupSafety.posture.replace('_', ' ')}, confidence {lineupSafety.confidence})</p>
+          <p className="mb-1 font-semibold text-[var(--text)]">{t('Safest lineup')} ({t(lineupSafety.posture.replace('_', ' '))}, {t(`confidence ${lineupSafety.confidence}`)})</p>
           {lineupSafety.suggestedStarters.map((s, i) => (<p key={`${s.position}-${i}`}><span className="text-[var(--muted)]">{s.position}:</span> {s.playerName ?? '—'}{s.value != null && <span className="text-[var(--muted)]"> ({s.value})</span>}</p>))}
-          {lineupSafety.ceilingSwing && <p className="mt-1 text-[var(--warn)]">Ceiling swing: {lineupSafety.ceilingSwing.playerName} ({lineupSafety.ceilingSwing.position})</p>}
+          {lineupSafety.ceilingSwing && <p className="mt-1 text-[var(--warn)]">{t('Ceiling swing')}: {lineupSafety.ceilingSwing.playerName} ({lineupSafety.ceilingSwing.position})</p>}
         </div>
       )}
 
-      {tool === 'faab-plan' && faab && !toolBusy && (
+      {tool === 'faab-plan' && faab && !toolBusy && !toolError && (
         <div className="rounded-lg border border-[var(--line)] bg-[var(--surface2)] p-3 text-[12px] text-[var(--text2)]" data-testid="guillotine-war-room-faab-plan-result">
-          <p className="mb-1 font-semibold text-[var(--text)]">FAAB: {faab.posture === 'none' ? 'no bids' : faab.posture}{faab.suggestedMaxBid != null ? ` · max bid ~${faab.suggestedMaxBid}` : ''}</p>
-          {faab.explanationFacts.map((f) => (<p key={f}>{f}</p>))}
+          <p className="mb-1 font-semibold text-[var(--text)]">FAAB: {t(faab.posture === 'none' ? 'no bids' : faab.posture)}{faab.suggestedMaxBid != null ? ` · ${t('max bid')} ~${faab.suggestedMaxBid}` : ''}</p>
+          {faab.explanationFacts.map((f) => (<p key={f}>{t(f)}</p>))}
         </div>
       )}
 
-      {tool === 'waivers' && waivers && !toolBusy && (
+      {tool === 'waivers' && waivers && !toolBusy && !toolError && (
         <div className="rounded-lg border border-[var(--line)] bg-[var(--surface2)] p-3 text-[12px] text-[var(--text2)]" data-testid="guillotine-war-room-waivers-result">
-          <p className="mb-1 font-semibold text-[var(--text)]">Waivers ({waivers.urgency} urgency) · target {waivers.targetPositions.join(', ') || 'none'}</p>
-          {waivers.recommendedAdds.map((a) => (<p key={a.playerId}>+ {a.playerName} ({a.position}) — {a.reason}</p>))}
-          {waivers.dropCandidates.map((d) => (<p key={d.playerId} className="text-[var(--muted)]">– {d.playerName} ({d.position}) — {d.reason}</p>))}
+          <p className="mb-1 font-semibold text-[var(--text)]">{t('Waivers')} ({t(`${waivers.urgency} urgency`)}) · {t('target')} {waivers.targetPositions.join(', ') || t('none')}</p>
+          {waivers.recommendedAdds.map((a) => (<p key={a.playerId}>+ {a.playerName} ({a.position}) — {t(a.reason)}</p>))}
+          {waivers.dropCandidates.map((d) => (<p key={d.playerId} className="text-[var(--muted)]">– {d.playerName} ({d.position}) — {t(d.reason)}</p>))}
           {waivers.needsPoolData && <p className="mt-1 text-[var(--warn)]">{t('No players from chopped teams yet — the target positions still apply.')}</p>}
         </div>
       )}
 
-      {tool === 'dropped-players' && dropped && !toolBusy && (
+      {tool === 'dropped-players' && dropped && !toolBusy && !toolError && (
         <div className="rounded-lg border border-[var(--line)] bg-[var(--surface2)] p-3 text-[12px] text-[var(--text2)]" data-testid="guillotine-war-room-dropped-players-result">
           {!dropped.available ? <p className="text-[var(--warn)]">{t('No players from chopped teams are on waivers yet.')}</p> : (
             <>
-              <p className="mb-1 font-semibold text-[var(--text)]">Players from chopped teams ({dropped.poolSize})</p>
-              {dropped.targets.map((t) => (<p key={t.playerId}>{t.playerName} ({t.position}){t.atNeed ? <span className="text-[var(--good)]"> · need</span> : null} — {t.note}</p>))}
+              <p className="mb-1 font-semibold text-[var(--text)]">{t('Players from chopped teams')} ({dropped.poolSize})</p>
+              {dropped.targets.map((d) => (<p key={d.playerId}>{d.playerName} ({d.position}){d.atNeed ? <span className="text-[var(--good)]"> · {t('need')}</span> : null} — {t(d.note)}</p>))}
             </>
           )}
         </div>
@@ -339,21 +350,21 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
           {!tradesEnabled ? <p className="text-[var(--warn)]">{t('Trades are disabled in this Guilly league.')}</p> : (
             <>
               <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-                <select value={tradeOutgoingId} onChange={(e) => setTradeOutgoingId(e.target.value)} aria-label="Player you would give" data-testid="guillotine-war-room-trade-outgoing-select"
+                <select value={tradeOutgoingId} onChange={(e) => setTradeOutgoingId(e.target.value)} aria-label={t('Player you would give')} data-testid="guillotine-war-room-trade-outgoing-select"
                   className="min-h-[44px] min-w-0 rounded-md border border-[var(--line2)] bg-[var(--surface)] px-2 text-[13px] text-[var(--text)] focus:border-[var(--accent-line)] focus:outline-none">
                   <option value="">{t('Player you give')}</option>
-                  {(context?.teams.find((t) => t.isUserTeam)?.players ?? []).map((p) => (<option key={p.playerId} value={p.playerId}>{p.playerName} ({p.position})</option>))}
+                  {(context?.teams.find((team) => team.isUserTeam)?.players ?? []).map((p) => (<option key={p.playerId} value={p.playerId}>{p.playerName} ({p.position})</option>))}
                 </select>
 {/*
                   🛑 THIS WAS A TEXT BOX ASKING FOR AN "INCOMING PLAYER ID". Nobody knows a player's id. It is now a
                   list of the players on the other teams still in the league, grouped by team, like the outgoing one.
                 */}
-                <select value={tradeIncomingIds} onChange={(e) => setTradeIncomingIds(e.target.value)} aria-label="Player you would get" data-testid="guillotine-war-room-trade-incoming-input"
+                <select value={tradeIncomingIds} onChange={(e) => setTradeIncomingIds(e.target.value)} aria-label={t('Player you would get')} data-testid="guillotine-war-room-trade-incoming-input"
                   className="min-h-[44px] min-w-0 rounded-md border border-[var(--line2)] bg-[var(--surface)] px-2 text-[13px] text-[var(--text)] focus:border-[var(--accent-line)] focus:outline-none">
                   <option value="">{t('Player you get')}</option>
-                  {(context?.teams ?? []).filter((t) => !t.isUserTeam && !t.eliminated && t.players.length > 0).map((t) => (
-                    <optgroup key={t.rosterId} label={t.teamName ?? t.ownerName ?? 'Team'}>
-                      {t.players.map((p) => (<option key={p.playerId} value={p.playerId}>{p.playerName} ({p.position})</option>))}
+                  {(context?.teams ?? []).filter((team) => !team.isUserTeam && !team.eliminated && team.players.length > 0).map((team) => (
+                    <optgroup key={team.rosterId} label={team.teamName ?? team.ownerName ?? t('Team')}>
+                      {team.players.map((p) => (<option key={p.playerId} value={p.playerId}>{p.playerName} ({p.position})</option>))}
                     </optgroup>
                   ))}
                 </select>
@@ -363,9 +374,9 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
               {tradeAnalysis && (
                 <div className="mt-2 space-y-1" data-testid="guillotine-war-room-trade-analyze-result">
                   {/* 🛑 THE GRADE IS THE VERDICT (2026-09-29). The engine's own accept/reject/neutral is never shown. */}
-                  <WarRoomTradeGradeLine grade={tradeGrade} testId="guillotine-war-room-trade-grade" />
-                  {tradeAnalysis.explanationFacts.map((f) => (<p key={f}>{f}</p>))}
-                  {tradeAnalysis.riskFlags.length > 0 && <ul className="mt-2 space-y-1">{tradeAnalysis.riskFlags.map((f) => (<Flag key={f}>{f}</Flag>))}</ul>}
+                  <WarRoomTradeGradeLine grade={tradeGrade} testId="guillotine-war-room-trade-grade" t={t} themed />
+                  {tradeAnalysis.explanationFacts.map((f) => (<p key={f}>{t(f)}</p>))}
+                  {tradeAnalysis.riskFlags.length > 0 && <ul className="mt-2 space-y-1">{tradeAnalysis.riskFlags.map((f) => (<Flag key={f}>{t(f)}</Flag>))}</ul>}
                 </div>
               )}
             </>
@@ -375,13 +386,13 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
 
       {/* Global missing-data flags */}
       {context.missingDataFlags.length > 0 && (
-        <ul className="space-y-1 rounded-lg border border-[var(--line)] bg-[var(--warn-soft)] p-2">{context.missingDataFlags.map((f) => (<Flag key={f}>{f}</Flag>))}</ul>
+        <ul className="space-y-1 rounded-lg border border-[var(--line)] bg-[var(--warn-soft)] p-2">{context.missingDataFlags.map((f) => (<Flag key={f}>{t(f)}</Flag>))}</ul>
       )}
 
       {/* Ask War Room */}
       <div className="rounded-lg border border-[var(--line)] bg-[var(--surface2)] p-3">
-        <p className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-[var(--muted)]"><ShieldQuestion className="h-3.5 w-3.5" /> {chopped ? 'Ask Chimmy about this league' : 'Ask Chimmy about surviving the chop'}</p>
-        <textarea value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={chopped ? 'e.g. Who is most likely to be chopped next?' : 'e.g. Am I at risk of elimination, and should I spend FAAB?'} rows={2} data-testid="guillotine-war-room-ask-input"
+        <p className="mb-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-[var(--muted)]"><ShieldQuestion className="h-3.5 w-3.5" /> {t(chopped ? 'Ask Chimmy about this league' : 'Ask Chimmy about surviving the chop')}</p>
+        <textarea value={question} onChange={(e) => setQuestion(e.target.value)} placeholder={t(chopped ? 'e.g. Who is most likely to be chopped next?' : 'e.g. Am I at risk of elimination, and should I spend FAAB?')} rows={2} data-testid="guillotine-war-room-ask-input"
           className="w-full resize-none rounded-md border border-[var(--line2)] bg-[var(--surface)] px-2 py-1.5 text-[12px] text-[var(--text)] placeholder:text-[var(--muted)] focus:border-[var(--accent-line)] focus:outline-none" />
         {/* The plan shows before the press (2026-12-16): the server's refusal named no plan and had nowhere to go. */}
         <PlanLockedButton
@@ -393,10 +404,10 @@ export function GuillotineWarRoomPanel({ leagueId }: { leagueId: string }) {
         >
           <button type="button" onClick={() => void onAsk()} disabled={askBusy || !question.trim()} data-testid="guillotine-war-room-ask-submit"
             className="mt-2 inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[var(--accent-line)] bg-[var(--accent-soft)] px-4 text-[13px] font-semibold text-[var(--accent)] transition disabled:opacity-50">
-            {askBusy && <Loader2 className="h-3 w-3 animate-spin" />} Ask
+            {askBusy && <Loader2 className="h-3 w-3 animate-spin" />} {t('Ask')}
           </button>
         </PlanLockedButton>
-        {askNote && <p className="mt-2 text-[12px] text-[var(--warn)]" data-testid="guillotine-war-room-ask-note">{askNote}</p>}
+        {askNote && <p className="mt-2 text-[12px] text-[var(--warn)]" data-testid="guillotine-war-room-ask-note">{t(askNote)}</p>}
         {answer && <p className="mt-2 whitespace-pre-wrap text-[12px] leading-relaxed text-[var(--text)]" data-testid="guillotine-war-room-answer">{answer}</p>}
       </div>
     </section>

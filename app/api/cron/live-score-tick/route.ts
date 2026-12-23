@@ -21,6 +21,8 @@ import { refreshLiveSleeperPoints, LIVE_POINTS_INTERVAL_MS } from '@/lib/live/li
 import { runGrokTdClipPilot } from '@/lib/live/grokTdClipPilot'
 import { resolveDailyLiveSports, runDailySportLiveTick } from '@/lib/live/dailySportLiveTick'
 import { createRunBudget } from '@/lib/cron/runBudget'
+import { captureDemoWeekFrame } from '@/lib/demo-league/weekTimelineCapture'
+import { LIVE_FRAME_INTERVAL_MS } from '@/lib/demo-league/weekTimeline'
 
 /**
  * How often, inside one invocation's 10-second loop, the daily-sport tick is even ASKED. The real
@@ -42,6 +44,14 @@ const DAILY_LIVE_PASS_BUDGET_MS = 30_000
  * that ride it. It only starts when at least this much of the invocation's poll budget is left.
  */
 const POINTS_PASS_RESERVE_MS = 35_000
+
+/**
+ * The demo-week recording (lib/demo-league/weekTimelineCapture.ts) is one small read when it is
+ * switched off, which is the default, and a handful of reads plus at most one Sleeper request (it
+ * waits 10s for that at most) when an admin has switched it on. It only starts with this much of
+ * the poll budget left, and like plays it must never take down scoring.
+ */
+const DEMO_FRAME_RESERVE_MS = 15_000
 
 /** Telemetry shape for the daily-sport tick: statuses and counts only, never provider text beyond a scrubbed error. */
 function summariseDailyLive(daily: Awaited<ReturnType<typeof runDailySportLiveTick>> | null) {
@@ -156,6 +166,7 @@ export async function GET(request: NextRequest) {
     let clipPilot: Awaited<ReturnType<typeof runGrokTdClipPilot>> | null = null
     let daily: Awaited<ReturnType<typeof runDailySportLiveTick>> | null = null
     let cup: Awaited<ReturnType<typeof refreshNbaCupLive>> | null = null
+    let demoFrame: Awaited<ReturnType<typeof captureDemoWeekFrame>> | null = null
     /*
      * NBA / NHL / MLB in-game scoring (Phase 3.3d); the flag can narrow or disable it.
      * Folded into this route rather than a new cron slot (cron-budget-check caps the list at 60),
@@ -230,12 +241,16 @@ export async function GET(request: NextRequest) {
         })
         const dailyDue = createCadenceGate(DAILY_LIVE_CHECK_MS)
         const cupDue = createCadenceGate(30_000)
+        /* Once per invocation in practice: the gate equals the cron interval, and its first call always opens. */
+        const demoFrameDue = createCadenceGate(LIVE_FRAME_INTERVAL_MS)
         const tickOnce = async () => {
           const scored = await runLiveScoringForActiveSeasons(prisma, provider ? { provider } : {})
           // At most two date-level scoreboard reads; no per-pool provider fan-out.
           if (remainingMs() >= 20_000 && cupDue()) cup = await refreshNbaCupLive().catch(() => ({ activeGames: cup?.activeGames ?? 0, providerFailures: 1, skipped: "sync-failed" }))
           if (pbpDue()) pbp = await refreshPlayByPlayFeed().catch(() => pbp)
           if (remainingMs() >= POINTS_PASS_RESERVE_MS && pointsDue()) points = await refreshLiveSleeperPoints().catch(() => points)
+          // AFTER the points pass, so a recorded moment holds the points this tick just wrote.
+          if (remainingMs() >= DEMO_FRAME_RESERVE_MS && demoFrameDue()) demoFrame = await captureDemoWeekFrame().catch(() => demoFrame)
           // ⚠ LIKE PLAYS, THE DAILY SPORTS MUST NEVER TAKE DOWN NFL SCORING.
           if (dailySports.length > 0 && !dailyBudget.exhausted() && remainingMs() >= DAILY_LIVE_PASS_BUDGET_MS && dailyDue()) {
             const pass = createRunBudget(DAILY_LIVE_PASS_BUDGET_MS)
@@ -312,6 +327,11 @@ export async function GET(request: NextRequest) {
           dailyLiveEnabled: dailySports,
           dailyLive: summariseDailyLive(daily),
           nbaCupLive: cup,
+          /* The demo-week recording. 'off' is the default and costs one read; 'saved' / 'unchanged'
+             say it looked, and 'error' is worth an alert only while an admin has it switched on. */
+          demoFrame: demoFrame?.status ?? null,
+          demoFrameWeek: demoFrame?.week ?? null,
+          demoFrameRefreshed: demoFrame?.refreshed ?? false,
         },
       }),
     )

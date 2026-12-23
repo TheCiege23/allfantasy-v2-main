@@ -44,6 +44,25 @@ describe('search prices use the analyzer basis', () => {
     expect(await response.json()).toEqual([expect.objectContaining({ value: 354, source: 'allfantasy', playerId: 'd1' })])
   })
 
+  it('🛑 shows the chart price for a player AllFantasy has too few recent trades for, as his grade will', async () => {
+    mocks.league.mockResolvedValue({ id: 'l1', leagueSize: 10, sport: 'NFL', platform: 'sleeper', leagueType: 'redraft',
+      settings: { scoring_settings: { rec: 0.5 }, roster_positions: ['QB', 'RB', 'WR', 'SUPER_FLEX'] } })
+    mocks.chart.mockResolvedValue({ sport: 'NFL', rows: [
+      { playerName: 'Test Receiver', position: 'WR', rosterPlayerId: '11', tradeValue: null },
+      { playerName: 'Test Linebacker', position: 'LB', rosterPlayerId: '12', tradeValue: null },
+    ] })
+    mocks.market.mockResolvedValue([
+      { player: { name: 'Test Receiver', position: 'WR', sleeperId: '11' }, value: 3000 },
+      { player: { name: 'Wrong Position', position: 'WR', sleeperId: '12' }, value: 5000 },
+    ])
+    const rows = await (await GET(request('q=Test&sport=NFL&leagueId=l1'))).json()
+    expect(rows[0]).toMatchObject({ value: 3000, valueUnit: 'market points', source: 'fantasycalc' })
+    // An offensive chart row never prices a defender who shares its id.
+    expect(rows[1]).toMatchObject({ value: null, source: 'allfantasy' })
+    // The league's own chart: redraft, superflex, 10 teams, half PPR.
+    expect(mocks.market).toHaveBeenCalledWith({ isDynasty: false, numQbs: 2, numTeams: 10, ppr: 0.5 }, expect.anything())
+  })
+
   it('refuses league prices without authentication or membership instead of falling back to another chart', async () => {
     mocks.session.mockResolvedValue(null)
     expect((await GET(request('q=Test&sport=NFL&leagueId=l1'))).status).toBe(401)

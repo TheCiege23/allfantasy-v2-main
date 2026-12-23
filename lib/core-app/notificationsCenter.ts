@@ -299,7 +299,7 @@ function classifyStored(type: string, title: string, body: string | null, meta: 
     if (['chat_mentions', 'direct_messages', 'league_chat'].includes(category)) return 'mentions'
     if (['league_announcements', 'commissioner_alerts'].includes(category)) return 'commissioner'
     if (['draft_alerts', 'draft_intel_alerts', 'imported_draft'].includes(category)) return 'drafts'
-    if (category === 'breaking_news') return 'news'
+    if (category === 'breaking_news' || category === 'wrestling') return 'news'
     return 'all'
   }
   if (isSportsNewsType(type)) return 'news'

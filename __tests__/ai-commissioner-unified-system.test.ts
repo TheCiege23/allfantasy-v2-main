@@ -245,6 +245,53 @@ describe('UnifiedCommissionerSystem', () => {
     dateNowSpy.mockRestore()
   })
 
+  describe('a league with no playoffs is never asked about them', () => {
+    const assessmentFor = async (league: Record<string, unknown>) => {
+      const now = new Date('2026-12-22T00:00:00.000Z')
+      leagueFindUniqueMock.mockResolvedValue({
+        id: 'league-1', userId: 'owner-1', sport: 'NBA', season: 2026, leagueSize: 12, tradeReviewHours: 48,
+        playoffStartWeek: null, playoffTeams: 0, playoffWeeksPerRound: null, timezone: 'America/Chicago', waiverType: 'faab',
+        leagueAiCommissionerAlerts: true, guillotineMode: false, survivorMode: false, bestBallMode: false, isDynasty: false,
+        leagueType: 'redraft', leagueVariant: null, settings: {},
+        integritySettings: { collusionMonitoringEnabled: true, tankingMonitorEnabled: true },
+        ...league,
+      })
+      analyzeLeagueGovernanceMock.mockResolvedValue({
+        pendingWaiverClaims: 0, inactiveManagers: [], collusionSignals: [], tradeDisputes: [],
+        scheduleContext: { lockReminderHours: 12, periodsUntilPlayoffs: 3 },
+      })
+      aiAlertCountMock.mockResolvedValue(0)
+      integrityFlagCountMock.mockResolvedValue(0)
+      draftSessionFindUniqueMock.mockResolvedValue({ id: 'draft-1', commissionerAiManagers: null, status: 'completed' })
+      actionLogFindManyMock.mockResolvedValue([])
+      aiAlertFindManyMock.mockResolvedValue([])
+      const dateNowSpy = vi.spyOn(Date, 'now').mockReturnValue(now.getTime())
+      const { getUnifiedCommissionerAssessment } = await import('../lib/ai-commissioner/UnifiedCommissionerSystem')
+      const assessment = await getUnifiedCommissionerAssessment({ leagueId: 'league-1' })
+      dateNowSpy.mockRestore()
+      return assessment
+    }
+    const playoffMentions = (assessment: Awaited<ReturnType<typeof assessmentFor>>) => ({
+      check: assessment.setupAssistant.checks.some((c) => c.key === 'playoff_settings'),
+      action: assessment.proposedActions.some((a) => a.key === 'set_playoff_defaults'),
+      announcement: assessment.contentToolkit.announcements.some((a) => a.type === 'playoff'),
+    })
+
+    it('guillotine: no playoff check, no playoff action, no playoff announcement, no playoff wording', async () => {
+      const assessment = await assessmentFor({ leagueType: 'guillotine', guillotineMode: true })
+      expect(playoffMentions(assessment)).toEqual({ check: false, action: false, announcement: false })
+      expect(assessment.scheduleAndPlayoffs).toMatchObject({ playoffStartWeek: null, playoffTeams: null, periodsUntilPlayoffs: null })
+      expect(JSON.stringify([assessment.setupAssistant.checks, assessment.proposedActions, assessment.contentToolkit.announcements, assessment.scheduleAndPlayoffs.recommendation])).not.toMatch(/playoff/i)
+    })
+
+    it('control: a redraft league with nothing configured is still asked, offered the defaults and given the update', async () => {
+      const assessment = await assessmentFor({ leagueType: 'redraft' })
+      expect(playoffMentions(assessment)).toEqual({ check: true, action: true, announcement: true })
+      expect(assessment.setupAssistant.checks.find((c) => c.key === 'playoff_settings')?.status).toBe('needs_action')
+      expect(assessment.scheduleAndPlayoffs.periodsUntilPlayoffs).toBe(3)
+    })
+  })
+
   describe('league rule actions go through the commissioner settings save', () => {
     beforeEach(() => {
       leagueFindUniqueMock.mockResolvedValue({ id: 'league-1', sport: 'NFL', userId: 'user-1', tradeReviewHours: 48, playoffTeams: 4 })

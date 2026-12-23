@@ -22,6 +22,8 @@ export interface PoolSortPlayer {
   adp?: number | null
   aiAdp?: number | null
   afAdp?: number | null
+  /** A college prospect's national recruiting rank (1 is best). Set only on a devy league's college board. */
+  recruitingRank?: number | null
   byeWeek?: number | null
   /** Pool row display (same shape as **`PlayerPanel.PlayerEntry`**). */
   display?: PlayerDisplayModel | null
@@ -135,6 +137,11 @@ export function applyPoolSort<T extends PoolSortPlayer>(
     // No ADP on either side: higher projected points per game first, matching the server's pool order
     // and autopick (lib/draft-room/adp-ordering.ts) instead of falling to the alphabet.
     if (tieA == null && tieB == null) {
+      // A devy board: the better recruit first, a ranked recruit before an unranked one (same rule as the server).
+      const rankA = num(a.recruitingRank)
+      const rankB = num(b.recruitingRank)
+      const rankCmp = comparePoolSort(rankA != null && rankA > 0 ? rankA : null, rankB != null && rankB > 0 ? rankB : null, 'asc')
+      if (rankCmp !== 0) return rankCmp
       const projCmp = comparePoolSort(
         num(a.display?.stats?.projectedPointsPerGame),
         num(b.display?.stats?.projectedPointsPerGame),

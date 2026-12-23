@@ -54,7 +54,10 @@ describe('sport landing copy', () => {
   it('league types per sport respect format limits', () => {
     const slugs = (s: string) => getLeagueTypesForSport(s).map((p) => p.slug)
     expect(slugs('NFL')).toContain('devy')
-    expect(slugs('NBA')).not.toContain('devy')
+    // Devy runs on NBA since 2026-12-21; it still does not run where there is no prospect pool.
+    expect(slugs('NBA')).toContain('devy')
+    expect(slugs('MLB')).not.toContain('devy')
+    expect(slugs('NCAAB')).not.toContain('devy')
     expect(slugs('SOCCER')).toContain('survivor')
     expect(slugs('NCAAF')).toContain('idp')
     expect(slugs('NBA')).not.toContain('idp')

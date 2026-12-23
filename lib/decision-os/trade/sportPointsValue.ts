@@ -131,6 +131,8 @@ export type SportPointsContext = {
   replacementByPosition: ReadonlyMap<string, { name: string; perGame: number }>
   replacementSlots?: readonly LineupSlot[]
   replacementWireEstimated?: boolean
+  /** Starting slots per team, for what a typical starter is worth (`typicalStarterValue`). */
+  startersPerTeam?: number
   window: SportSeasonWindow
   /** How the scoring was chosen: this league's rules, or the sport's defaults with no league. */
   scoringBasis: 'league' | 'default' | 'default_in_league' | 'partial_fantrax_soccer'
@@ -502,6 +504,34 @@ export function indexBoard(board: readonly BoardPlayer[], leagueRoster: boolean 
 }
 
 /**
+ * The league's rostered players, plus the ones its unmatched roster ids must be hiding.
+ *
+ * 🛑 A PLAYER WE CANNOT FIND ON A ROSTER IS NOT THEREFORE FREE. When a board player has no id in the league's
+ * numbering, the roster holding him matches nobody and he reads as available. Measured in production on
+ * 2026-12-22: Luka Doncic and Nikola Jokic had no Sleeper NBA id, so they were the "best free agent" at guard
+ * and center in every Sleeper NBA league, and every guard and center below them (Gilgeous-Alexander, LaMelo
+ * Ball, Bam Adebayo) was worth zero in a trade. The NFL had the same failure with Bijan Robinson on 2026-10-11.
+ *
+ * Each unmatched id is one held player, so the best `unmatched` players without an id (`linked` false) are
+ * taken as held. With every id matched, nobody is hidden and nothing changes. `canSetLevel` is the caller's own
+ * games bar for a free agent (3 in the NFL guillotine, 10 elsewhere). PURE.
+ */
+export function withUnmatchedHeld(
+  board: readonly BoardPlayer[],
+  rosteredBoardIds: ReadonlySet<string>,
+  unmatched: number,
+  linked: (player: BoardPlayer) => boolean,
+  canSetLevel: (player: BoardPlayer) => boolean = meetsSampleBar,
+): ReadonlySet<string> {
+  if (unmatched <= 0 || !board.some(linked)) return rosteredBoardIds
+  const hidden = board
+    .filter((p) => !linked(p) && !rosteredBoardIds.has(p.id) && canSetLevel(p))
+    .sort((a, b) => b.perGame - a.perGame)
+    .slice(0, unmatched)
+  return new Set([...rosteredBoardIds, ...hidden.map((p) => p.id)])
+}
+
+/**
  * The best free agent at each position, when the league's rosters are known: the highest-scoring board
  * player at that position who meets the sample bar and is on no roster.
  */
@@ -580,6 +610,41 @@ export function replacementForBoardPlayer(
     if (strongest && (!best || strongest.perGame < best.perGame)) best = { ...strongest, slot }
   }
   return best ?? ctx.replacementByPosition.get(position)
+}
+
+/**
+ * What a typical starter is worth: the middle value among the league's starters, taking its most valuable
+ * players as the ones who start. Null when the lineup or the values are not known. PURE.
+ */
+export function typicalStarterValue(values: Iterable<number>, starters: number): number | null {
+  if (!Number.isFinite(starters) || starters < 1) return null
+  const best = [...values].filter(Number.isFinite).sort((a, b) => b - a).slice(0, Math.round(starters))
+  const middle = best[Math.floor((best.length - 1) / 2)]
+  return middle != null && middle > 0 ? middle : null
+}
+
+const starterMemo = new WeakMap<object, { key: readonly unknown[]; value: number | null }>()
+
+/** The league board's typical starter under one way of valuing a player, computed once per loaded board. */
+export function typicalBoardStarter(
+  ctx: Pick<SportPointsContext, 'board' | 'replacementByPosition' | 'replacementSlots' | 'startersPerTeam' | 'teams' | 'window'>,
+  key: readonly unknown[],
+  valueOf: (player: BoardPlayer, replacementPerGame: number) => number | null,
+): number | null {
+  if (!ctx.startersPerTeam) return null
+  const full = [ctx.replacementByPosition, ctx.window.gamesRemaining, ctx.teams, ctx.startersPerTeam, ...key]
+  const hit = starterMemo.get(ctx.board)
+  if (hit && hit.key.length === full.length && hit.key.every((k, i) => k === full[i])) return hit.value
+  const values: number[] = []
+  for (const player of ctx.board) {
+    if (!meetsSampleBar(player)) continue
+    const replacement = replacementForBoardPlayer(ctx, player)
+    const value = replacement ? valueOf(player, replacement.perGame) : null
+    if (value != null) values.push(value)
+  }
+  const value = typicalStarterValue(values, ctx.teams * ctx.startersPerTeam)
+  starterMemo.set(ctx.board, { key: full, value })
+  return value
 }
 
 type Priced = { name: string; value: number; kind?: 'pick' | 'faab' }
@@ -739,6 +804,8 @@ export function gradeSportPointsDeal(args: {
     unpriced: 0,
     giveCount: args.give.length,
     getCount: args.get.length,
+    typicalStarter: typicalBoardStarter(ctx, ['season'], (player, replacement) =>
+      Math.max(0, player.perGame - replacement) * ctx.window.gamesRemaining),
     basis,
     scoringApplied: ctx.scoringBasis === 'league',
     needApplied: false,

@@ -20,6 +20,19 @@ for (const [path, selector] of pages) {
     test.setTimeout(process.env.AF_E2E_TURBO === "1" ? 900_000 : 180_000)
     await page.goto(path, { waitUntil: "domcontentloaded" })
     const title = page.locator(selector).first()
+    if (path === "/demo") {
+      /*
+       * /demo is the real league Home fed an anonymized view of a SOURCE league an admin picks
+       * (lib/demo-league/service.ts). A database with no source configured gets the "taking a
+       * breather" card instead, by design, and that card has no league headline to measure. CI's
+       * database has none, so this row failed every night on a page that was behaving correctly.
+       * Skipped with the reason, not passed: /demo lettering is NOT covered until a demo source
+       * league is seeded for e2e.
+       */
+      const unavailable = page.getByRole("heading", { name: "The demo league is taking a breather" })
+      await expect(title.or(unavailable).first()).toBeVisible()
+      test.skip(await unavailable.isVisible(), "No demo source league is configured in this database, so /demo shows its unavailable card")
+    }
     await expect(title).toBeVisible()
     await expect(title).toHaveCSS("font-family", /^["']?Anton/)
     const accent = page.locator(".af-au-title + .af-au-sub, .ch-h1 em, .af-lp-b2b-h2 em, .af-reading h1 em, .af-pr-eyebrow")

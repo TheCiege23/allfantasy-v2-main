@@ -1,4 +1,6 @@
+import { hasPlayerCopy } from '../draftInventory'
 import { applyKeeperBudgetDeductions, auctionKeeperSpotsByRoster, readAuctionKeepers } from '@/lib/keeper/auctionKeeperCost'
+import { enqueueFinalization } from '../finalizationJob'
 import { loadRookieAuctionAvailability } from './rookieAuctionAvailability'
 import { syncDraftProgressPointer } from '@/lib/live-draft-engine/draftProgressPointer'
 import { planRookieAuction, type RookieAuctionTrade } from './rookieAuctionPickPolicy'
@@ -254,7 +256,11 @@ async function _nominatePlayerCore(
   const existingNames = new Set(
     session.picks.map((p) => p.playerName.trim().toLowerCase())
   )
-  if (existingNames.has(playerName.toLowerCase())) {
+  if (!season && session.playerCopies > 1 && nomination.playerId) {
+    if (!hasPlayerCopy(session.picks, nomination.playerId, nominatorRosterId, session.playerCopies)) {
+      return { success: false, error: 'No copy available for this roster' }
+    }
+  } else if (existingNames.has(playerName.toLowerCase())) {
     return { success: false, error: 'Player already drafted' }
   }
 
@@ -357,6 +363,9 @@ async function _placeBidCore(
     return { success: false, error: 'Bidding window expired' }
   }
 
+  if (session.playerCopies > 1 && !hasPlayerCopy(session.picks, state.currentNomination.playerId ?? '', rosterId, session.playerCopies)) {
+    return { success: false, error: 'No copy available for this roster' }
+  }
   const seasonError = await validateSeasonDraftPlayer(leagueId, rosterId, session.picks, state.currentNomination)
   if (seasonError) return { success: false, error: seasonError }
   const config = await getAuctionConfigForLeague(leagueId, session)
@@ -555,6 +564,11 @@ async function _resolveAuctionWinCore(
     if (!isEligibleForPlayerPool(session.playerPool, rookie)) return { success: false, error: 'That player is not eligible for this draft pool.' }
   }
 
+  if (session.sleeperDraftId || session.sessionKind !== 'live') return { success: false }
+  if (winnerRosterId && session.playerCopies > 1 &&
+      !hasPlayerCopy(session.picks, state.currentNomination.playerId ?? '', winnerRosterId, session.playerCopies)) {
+    return { success: false, error: 'No copy available for this roster' }
+  }
   const sold = Boolean(winnerRosterId && amount > 0)
   const shouldCompleteAfterResolution = picksCount + (sold ? 1 : 0) >= totalPicks
   const nomination = state.currentNomination
@@ -663,8 +677,7 @@ async function _resolveAuctionWinCore(
     }
     if (shouldCompleteAfterResolution && !season) {
       await recordArchiveEvent(tx, { ...session, status: 'completed' }, 'complete', {}, now)
-      const { applyPostDraftLifecycleInTransaction } = await import('@/server/services/leagueLifecycleService')
-      await applyPostDraftLifecycleInTransaction(tx, leagueId)
+      await enqueueFinalization(tx, leagueId, session.id)
     }
   }, config.salaryCapStartup ? { isolationLevel: 'Serializable', timeout: 20_000 } : undefined) } catch (error) {
     if (error instanceof AuctionContractRefused) return { success: false, error: error.message }
@@ -675,11 +688,12 @@ async function _resolveAuctionWinCore(
     throw error
   }
 
+
   if (!season && shouldCompleteAfterResolution) {
     // The final sale is committed; the shared finalizer mirrors picks into the season rosters.
     try {
       const { runPostDraftFinalizationArtifacts } = await import('@/lib/live-draft-engine/postDraftFinalizeArtifacts')
-      await runPostDraftFinalizationArtifacts(leagueId)
+      await runPostDraftFinalizationArtifacts(leagueId, session.id)
     } catch (error) {
       console.error('[auction] post-draft finalization pending', { leagueId, error: String(error) })
     }

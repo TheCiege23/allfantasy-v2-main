@@ -22,6 +22,7 @@ import { canonicalName, canonicalPosition, canonicalTeam } from '../lib/draft-ro
 import { defaultNflPlayerStatsSeason } from '../lib/draft/analytics/nfl-rolling-insights-draft-analytics'
 
 import { checkPoolPin, duplicateSleeperTargets, projectionGaps, uniqueSleeperLinks } from '../lib/draft-room/draftPoolIntegrity'
+import { loadDraftPoolCacheBody, loadLatestDraftPoolCacheHeaders } from '../lib/draft-room/draftPoolSweepLoader'
 
 const prisma = new PrismaClient()
 
@@ -462,18 +463,10 @@ async function main() {
     take: 500,
   })
 
-  // 2. Latest cache per league
-  const allCacheRows = await prisma.draftPoolCache.findMany({
-    where: { cacheKey: { contains: 'draft_pool:' } },
-    select: { leagueId: true, cacheKey: true, sport: true, syncedAt: true, entryCount: true, payload: true },
-    orderBy: { syncedAt: 'desc' },
-    take: 500,
-  })
-
-  const latestCacheByLeague = new Map<string, (typeof allCacheRows)[number]>()
-  for (const row of allCacheRows) {
-    if (!latestCacheByLeague.has(row.leagueId)) latestCacheByLeague.set(row.leagueId, row)
-  }
+  // 2. Latest cache per league: headers only. Reading 500 payloads in one query returned more
+  // text than the driver can pass to Node ("Failed to convert rust `String` into napi `string`"),
+  // so each payload is read on its own in the loop below, only for the leagues that are judged.
+  const latestCacheByLeague = await loadLatestDraftPoolCacheHeaders(prisma.draftPoolCache)
 
   // Only judge pools someone is likely to see again. Every check below is NFL-specific (the
   // Russell Wilson / Achane / Marvin Harrison pins, the projection fields), so an NBA or NCAAF
@@ -481,7 +474,7 @@ async function main() {
   // ago is rebuilt on its next read, so its old contents say nothing about what a draft room
   // would show today. Both kinds are counted and reported as skipped, never silently dropped.
   const cutoff = new Date(Date.now() - args.days * 24 * 60 * 60 * 1000)
-  const skipped = { notNfl: 0, olderThanWindow: 0 }
+  const skipped = { notNfl: 0, olderThanWindow: 0, removedDuringSweep: 0 }
   const cachedLeagueIds = [...latestCacheByLeague.keys()].filter((leagueId) => {
     const cache = latestCacheByLeague.get(leagueId)!
     if (String(cache.sport ?? '').toUpperCase() !== 'NFL') {
@@ -518,7 +511,12 @@ async function main() {
   const results: LeagueResult[] = []
 
   for (const leagueId of cachedLeagueIds) {
-    const cache = latestCacheByLeague.get(leagueId)!
+    const cache = await loadDraftPoolCacheBody(prisma.draftPoolCache, latestCacheByLeague.get(leagueId)!.id)
+    if (!cache) {
+      // The row expired between the header read and now. Counted, never silently dropped.
+      skipped.removedDuringSweep++
+      continue
+    }
     const league = allLeagues.find((l) => l.id === leagueId)
 
     const { metrics, pass, failures } = await evaluateLeague(leagueId, cache.payload, cache.entryCount, identityMissingRows)
@@ -546,7 +544,7 @@ async function main() {
     prismaValidate: 'PASS',
     totalLeagues: allLeagues.length,
     totalCachedLeagues: latestCacheByLeague.size,
-    sweptLeagues: cachedLeagueIds.length,
+    sweptLeagues: results.length,
     windowDays: args.days,
     skipped,
     totalUncachedLeagues: uncachedLeagues.length,
@@ -602,7 +600,7 @@ function printReport(r: Awaited<ReturnType<typeof main>>, verbose: boolean): voi
   console.log(`  Recent leagues sampled : ${r.totalLeagues}`)
   console.log(`  Leagues with cache  : ${r.totalCachedLeagues}`)
   console.log(`  Swept (NFL, synced in last ${r.windowDays} days): ${r.sweptLeagues}`)
-  console.log(`  Skipped             : ${r.skipped.notNfl} not NFL, ${r.skipped.olderThanWindow} synced before the window`)
+  console.log(`  Skipped             : ${r.skipped.notNfl} not NFL, ${r.skipped.olderThanWindow} synced before the window, ${r.skipped.removedDuringSweep} removed during the sweep`)
   console.log(`  Sampled leagues without a sampled cache: ${r.totalUncachedLeagues}`)
   console.log(`  Prisma validate     : ${r.prismaValidate}`)
   console.log()

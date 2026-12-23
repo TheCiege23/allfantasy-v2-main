@@ -40,21 +40,30 @@ endpoints:
       - dateOfBirth was null for every player in both captures.
       - position is a word ("Forward", "Guard"), not a letter.
 
-  # ── UNVERIFIED — no fixture. Do not write a parser or ingestion against this entry (GAPS B-04). ──
+  # ── Captured 2026-12-21 (GAPS B-04). Older classes and drafts are short of athlete ids: GAPS B-06. ──
   recruiting_players:
-    path: /recruiting/players          # BELIEVED, not captured
-    params: { year: "recruiting class year (assumed: high-school graduating class)" }
-    confidence: none
-    status: unverified
-    fixture: null                      # capture with: ./scripts/probe.sh recruiting <YEAR>
-    fields: unknown
-    why_this_path:
-      - CFBD (football) serves recruits at /recruiting/players?year=Y (lib/cfb-player-data.ts getCFBRecruits,
-        scripts/devy-draft-rate-backfill.ts), and CBBD mirrors CFBD's layout for /draft/picks and /teams/roster.
-      - That is the ONLY evidence. No CBBD document, client or response in this repo names a recruiting path.
-    unknowns:
-      - whether the path exists at all on api.collegebasketballdata.com (a 404 settles it as "no")
-      - the field names, including whether a row carries CBBD's athleteId (the id /draft/picks uses) — the
-        measurement's join needs an id; it must not fall back to names (B-01)
-      - whether `year` is the graduating class or the season, and how many recruits a class holds (ranked only?)
-      - the position vocabulary (the draft feed uses G / F / C) and what national rank field, if any, exists
+    path: /recruiting/players          # captured 2026-12-21
+    params: { year: "high-school graduating class year; every row's `year` equals it" }
+    confidence: high
+    status: captured
+    fixture: fixtures/recruiting-2019.json   # 534 rows
+    fields:
+      id: "CBBD's recruit row id. NOT the athlete id."
+      athleteId: "CBBD athlete id, the SAME id /draft/picks uses (James Wiseman is 34891 in both). Null on 102 of 534."
+      sourceId: "string; the recruiting source's own id. Unique in the capture."
+      name: string
+      year: "the class year asked for"
+      position: "PG | SG | CG | SF | PF | C  (the draft feed uses G / F / C)"
+      stars: "2..5"
+      rating: "0..1"
+      ranking: "national rank, 1 = best. Unique through 150; tied ratings share a rank below (29 tied groups)."
+      heightInches: number
+      weightPounds: "number | null"
+      school: "high school name; null on 2 rows"
+      schoolId: "number | null"
+      hometown: "{ city, state, country, latitude, longitude, countyFips } | null"
+      committedTo: "{ id, name, conference } | null  (null on 70 rows)"
+    measured_2026_12_21:
+      - "Classes 2009-2021 stored (13 calls): 347 to 796 recruits a class, every row ranked and positioned."
+      - "The 2012 class carries NO athleteId on any of its 347 rows. Other classes: 63% to 86% of rows."
+    reader: lib/devy/cbbdRecruitsIngest.ts (writer of cbbd:recruits:v1:<classYear>)

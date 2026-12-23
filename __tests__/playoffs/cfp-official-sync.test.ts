@@ -81,6 +81,20 @@ describe("official CFP field sync", () => {
     expect(mocks.upsert).not.toHaveBeenCalled()
     expect(mocks.update).not.toHaveBeenCalled()
   })
+  it.each([500, 502, 503, 504, 429, 408])("treats a provider HTTP %i as the provider not answering, to be asked again next run", async (status) => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("upstream trouble", { status }))
+    expect(await syncCfpOfficialField({ season: 2024, apply: true })).toEqual({ status: "provider-unavailable", ok: false, httpStatus: status })
+    expect(mocks.upsert).not.toHaveBeenCalled()
+  })
+  it.each([400, 401, 403])("still reports a provider HTTP %i as an error that needs a person", async (status) => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("rejected", { status }))
+    expect(await syncCfpOfficialField({ season: 2024, apply: true })).toEqual({ status: "provider-error", ok: false, httpStatus: status })
+    expect(mocks.upsert).not.toHaveBeenCalled()
+  })
+  it("reports a dropped connection as the provider not answering", async () => {
+    vi.mocked(fetch).mockRejectedValueOnce(new Error("connect timeout"))
+    expect(await syncCfpOfficialField({ season: 2024, apply: true })).toEqual({ status: "provider-unavailable", ok: false })
+  })
   it("keeps a manually published schedule when its start times disagree", async () => {
     mocks.previousSchedule.mockResolvedValue({ games: [{ startsAt: "2098-12-31T00:00:00.000Z" }], enteredByUserId: "admin" })
     expect(await syncCfpOfficialField({ season: 2024, apply: true })).toMatchObject({ status: "schedule-conflict", ok: false })

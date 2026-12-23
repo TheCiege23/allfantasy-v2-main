@@ -29,7 +29,7 @@ export interface SurvivorDraftBootstrapResult {
 
 export async function runSurvivorPostDraftBootstrap(
   leagueId: string,
-  opts: { canonicalOnly?: boolean } = {},
+  opts: { canonicalOnly?: boolean; legacyOnly?: boolean } = {},
 ): Promise<SurvivorDraftBootstrapResult> {
   const survivor = await isSurvivorLeague(leagueId)
   if (!survivor) {
@@ -44,6 +44,7 @@ export async function runSurvivorPostDraftBootstrap(
   const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, settings: true } })
   const snapshot = league?.settings as Record<string, unknown> | null
   if (league && resolveWriteAuthority(league) === 'NATIVE' && snapshot?.survivorFoundationSettingsVersion === 1) {
+    if (opts.legacyOnly) return { isSurvivor: true, tribesCreated: false, idolsAssigned: 0, warnings: [] }
     const session = await prisma.draftSession.findFirst({
       where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER,
       select: { id: true, status: true, sessionKind: true, sleeperDraftId: true },
@@ -51,6 +52,8 @@ export async function runSurvivorPostDraftBootstrap(
     if (!session || session.status !== 'completed' || session.sessionKind === 'mock' || session.sleeperDraftId) {
       return { isSurvivor: true, tribesCreated: false, idolsAssigned: 0, setupComplete: false, warnings: ['Complete the current native league draft before starting Survivor.'] }
     }
+    const { prepareRenewedSurvivorCalendar } = await import('./survivorRenewalCalendar')
+    await prepareRenewedSurvivorCalendar(leagueId)
     const result = await initializeSurvivorPhase2(leagueId, { completedDraftSessionId: session.id, seed: hashSeed(session.id) })
     return {
       isSurvivor: true, setupComplete: result.complete,
