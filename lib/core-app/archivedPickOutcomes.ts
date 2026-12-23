@@ -31,15 +31,23 @@ export type ArchivedPickRequest = {
   /** The Sleeper league id the ledger is keyed by (`LeagueTradeHistory.sleeperLeagueId`). */
   sleeperLeagueId: string
   transactionId: string
+  /**
+   * The league's NEWEST season, when the trade was made in an earlier one. An earlier season almost never has
+   * a ledger of its own (2 of 1,181 on 2026-12-23); its trades are in the newest season's ledger, under the
+   * earlier season's league id. Named here, that ledger is read too and the trade answers under
+   * `ledgerKey(sleeperLeagueId, transactionId)` as the caller expects.
+   */
+  ledgerLeagueId?: string | null
 }
 
-type LedgerRow = { sleeperLeagueId: string; transactionId: string; sides: unknown }
+type LedgerRow = { sleeperLeagueId: string; tradeLeagueId: string | null; transactionId: string; sides: unknown }
 
 export async function loadLedgerSidesForTrades(
   requests: ReadonlyArray<ArchivedPickRequest>,
 ): Promise<Map<string, LedgerTradeSide[]>> {
   const out = new Map<string, LedgerTradeSide[]>()
-  const keys = [...new Set(requests.map((r) => r.sleeperLeagueId).filter(Boolean))].map((id) => `${TRADE_GRADES_CACHE_PREFIX}${id}`)
+  const newest = new Set(requests.flatMap((r) => (r.ledgerLeagueId ? [r.ledgerLeagueId] : [])))
+  const keys = [...new Set([...requests.map((r) => r.sleeperLeagueId).filter(Boolean), ...newest])].map((id) => `${TRADE_GRADES_CACHE_PREFIX}${id}`)
   const txIds = [...new Set(requests.map((r) => r.transactionId).filter(Boolean))]
   if (keys.length === 0 || txIds.length === 0) return out
 
@@ -55,6 +63,7 @@ export async function loadLedgerSidesForTrades(
   try {
     rows = await prisma.$queryRaw<LedgerRow[]>(Prisma.sql`
       SELECT substring(c."key" from ${TRADE_GRADES_CACHE_PREFIX.length + 1}::int) AS "sleeperLeagueId",
+             split_part(t->>'id', ':', 1) AS "tradeLeagueId",
              split_part(t->>'id', ':', 2) AS "transactionId",
              COALESCE((
                SELECT jsonb_agg(jsonb_build_object(
@@ -76,6 +85,17 @@ export async function loadLedgerSidesForTrades(
 
   for (const row of rows) {
     if (Array.isArray(row.sides)) out.set(ledgerKey(row.sleeperLeagueId, row.transactionId), row.sides as LedgerTradeSide[])
+  }
+  /*
+   * An earlier season's trade, read from the newest season's ledger, also answers under the season it was made
+   * in. Second, so the newest ledger wins over an old one that still exists: only the newest knows what a pick
+   * became in a draft held after the old ledger was built.
+   */
+  for (const row of rows) {
+    if (!Array.isArray(row.sides) || !newest.has(row.sleeperLeagueId)) continue
+    if (row.tradeLeagueId && row.tradeLeagueId !== row.sleeperLeagueId) {
+      out.set(ledgerKey(row.tradeLeagueId, row.transactionId), row.sides as LedgerTradeSide[])
+    }
   }
   return out
 }

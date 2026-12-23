@@ -8,12 +8,21 @@ const Side = z.object({ownerId:z.string().nullable(),playersIn:z.array(Asset),pl
 const Payload = z.object({version:z.literal(2),sleeperLeagueId:z.string(),fetchedAt:z.string().datetime(),staleAsOf:z.string().nullable(),missing:z.array(z.string()),contextNotes:z.array(z.string()),trades:z.array(z.object({id:z.string(),multiTeam:z.boolean(),sides:z.array(Side)}))})
 export type RealizedReceipt = {asOf:string;stale:boolean;ongoing:boolean;receivedPoints:number|null;sentPoints:number|null;assets:Array<{direction:'received'|'sent';name:string;points:number|null;seasons:Record<string,number>;status:string}>;notes:string[]}
 
-/** Exact league, transaction, and owner match. Never rebuild a provider ledger in a request. */
-export function realizedReceipt(data:unknown,args:{leagueId:string;transactionId:string;ownerId:string;expiresAt:Date|null;now:Date}):RealizedReceipt|null {
+/**
+ * Exact ledger, trade, and owner match. Never rebuild a provider ledger in a request.
+ *
+ * `leagueId` is the league season the trade was MADE in. A league's ledger also holds its earlier seasons'
+ * trades, each under `<that season's league id>:<transaction id>` (`sleeperTradeGradeService.ts`), and an
+ * earlier season almost never has a ledger of its own. Measured 2026-12-23: 24,316 of the 34,631 trades in
+ * the 621 ledgers were made in an earlier season, across 1,181 league ids of which 2 had their own ledger.
+ * So a caller reading an older trade names the ledger it is reading with `ledgerLeagueId`. The trade key does
+ * not change: a trade is still found only under the season it was made in, and only for its own manager.
+ */
+export function realizedReceipt(data:unknown,args:{leagueId:string;transactionId:string;ownerId:string;expiresAt:Date|null;now:Date;ledgerLeagueId?:string}):RealizedReceipt|null {
   const parsed=Payload.safeParse(data)
   if (!parsed.success) return null
   const payload=parsed.data
-  if (payload.sleeperLeagueId!==args.leagueId) return null
+  if (payload.sleeperLeagueId!==(args.ledgerLeagueId??args.leagueId)) return null
   const key=`${args.leagueId}:${args.transactionId}`
   const trade=payload.trades.find(t=>t.id===key)
   if (!trade || trade.multiTeam || trade.sides.length!==2) return null
