@@ -7,6 +7,7 @@ import { isImportBatchId } from '@/lib/league-import/importBatchId'
 import type { PlatformNotification } from "@/types/platform-shared"
 import { getDeepLinkRedirect } from "@/lib/routing"
 import { isSupportedSport } from "@/lib/sport-scope"
+import { conversationHref } from "@/lib/chat-notifications/conversationLink"
 
 interface NotificationDestination {
   href: string
@@ -74,7 +75,8 @@ export function getNotificationDestination(n: PlatformNotification): Notificatio
     return { href: chatHref!, label: "Open chat" }
   }
   if (chatThreadId) {
-    return { href: chatHref!, label: "Open chat" }
+    /* A DM or huddle with no link of its own: the chat drawer on that conversation (conversationLink.ts). */
+    return { href: conversationHref(chatThreadId, messageId), label: "Open chat" }
   }
   if (leagueId) {
     return {

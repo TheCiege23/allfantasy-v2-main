@@ -249,6 +249,10 @@ const CATEGORIES: Array<{ name: string; why: string; test: RegExp }> = [
   { name: 'platform-infra', why: 'Railway control plane — deployment lifecycle, not a data feed', test: /^backboard\.railway\.com$/i },
   // klipy.com and giphy.com are the attribution links under the picker — Klipy's terms ask for one.
   { name: 'gif-picker', why: 'user-facing media search, not a sports data feed', test: /^(giphy\.com|api\.giphy\.com|tenor\.googleapis\.com|klipy\.com|api\.klipy\.(com|ai))$/i },
+  // The GIF files themselves, drawn by the reader's browser as an <img src>. First named in tracked source by
+  // the chat drawer's preview harness (its sample GIF messages); which hosts a real message may show is the
+  // chat's own allow-list (lib/chat-core/clientMessageInput.ts `isAllowedGifUrl`), not this ledger.
+  { name: 'cdn-media', why: 'GIF image files loaded by the browser as an img src, not a data read', test: /^media\d*\.giphy\.com$/i },
   { name: 'chat-integration', why: 'Discord OAuth, bot API and deep links — a chat platform, not a data feed', test: /^discord\.com$/i },
   { name: 'namespace', why: 'an XML/JSON-LD namespace, never fetched', test: /^(schema\.org|www\.w3\.org|www\.sitemaps\.org)$/i },
   { name: 'geo-ip', why: 'request-time geolocation, not sports data', test: /^(proxycheck\.io|ipapi\.co|ip-api\.com)$/i },

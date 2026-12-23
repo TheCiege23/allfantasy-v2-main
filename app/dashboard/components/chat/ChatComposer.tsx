@@ -174,6 +174,20 @@ const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayout
  * The upload route's own limits (`app/api/chat/upload/route.ts`), checked here
  * first so a wrong file is refused with a reason BEFORE a 25 MB round trip.
  */
+/**
+ * A phone or tablet: the primary pointer is a finger, so focusing a text box raises an on-screen
+ * keyboard. False where that cannot be asked (the server, a browser without `matchMedia`), which
+ * is the desktop behaviour and the safe default.
+ */
+export function prefersTouchInput(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  try {
+    return window.matchMedia('(hover: none) and (pointer: coarse)').matches
+  } catch {
+    return false
+  }
+}
+
 const IMAGE_MIME = /^image\/(png|jpeg|gif|webp)$/
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024
 /** Photos per message. A drop of a whole camera roll should not become 40 uploads. */
@@ -409,6 +423,15 @@ export function ChatComposer({
       setText((t) => t + char)
       return
     }
+    /*
+     * 🛑 NO FOCUS ON A PHONE UNLESS THE BOX ALREADY HAD IT (2026-12-23). Focusing here raised the
+     * on-screen keyboard after EVERY emoji tap: the drawer shrank to the strip above the keyboard,
+     * the emoji list lost most of its height, and picking a second emoji meant fighting the layout.
+     * The caret is moved either way, so the next emoji still lands after this one; a mouse user
+     * keeps typing where they were.
+     */
+    const hadFocus = typeof document !== 'undefined' && document.activeElement === ta
+    const keepKeyboardDown = !hadFocus && prefersTouchInput()
     setText((prev) => {
       const s = ta.selectionStart ?? prev.length
       const e = ta.selectionEnd ?? prev.length
@@ -416,7 +439,7 @@ export function ChatComposer({
       const pos = s + char.length
       queueMicrotask(() => {
         ta.setSelectionRange(pos, pos)
-        ta.focus()
+        if (!keepKeyboardDown) ta.focus()
       })
       return next
     })
@@ -593,8 +616,35 @@ export function ChatComposer({
     uploading === 0 &&
     (text.trim().length > 0 || Boolean(pendingGif) || attachments.length > 0 || Boolean(pollDraft))
 
+  /*
+   * 🛑 THE MESSAGE BOX STAYS OPEN AFTER A SEND (owner, 2026-12-23: "when I send a message the
+   * message box closes and it should stay open for further messages"). Tapping Send moved focus
+   * out of the textarea, so the phone put the keyboard away after every single message and the
+   * next one started with another tap on the box. Measured in Chromium with touch: the active
+   * element went textarea → <body> on the tap.
+   *
+   * Two halves, because phones disagree about which one works:
+   *   1. the Send button never TAKES focus (`holdComposerFocus` on pointer/mouse down), and
+   *   2. the send itself puts focus back, synchronously, while the tap is still a user gesture
+   *      (iOS only raises the keyboard for a focus that happens inside one).
+   * A touch send with the keyboard already down (a GIF on its own) leaves it down: `typingWhenPressed`
+   * records whether the box had focus when the press began.
+   */
+  const typingWhenPressed = useRef(false)
+  const holdComposerFocus = useCallback((e: { preventDefault: () => void }) => {
+    typingWhenPressed.current =
+      typeof document !== 'undefined' && document.activeElement === textareaRef.current
+    // Without this the button takes focus on press and the textarea blurs before the click lands.
+    e.preventDefault()
+  }, [])
+
   const handleSend = useCallback(async () => {
     if (!canSend || sending) return
+    const box = textareaRef.current
+    const wasTyping =
+      box != null && typeof document !== 'undefined' && (document.activeElement === box || typingWhenPressed.current)
+    typingWhenPressed.current = false
+    if (box && (wasTyping || !prefersTouchInput())) box.focus({ preventScroll: true })
     setSending(true)
     // Optimistically clear input and attachments immediately
     const prevText = text
@@ -920,6 +970,8 @@ export function ChatComposer({
         </button>
         <button
           type="button"
+          onPointerDown={holdComposerFocus}
+          onMouseDown={holdComposerFocus}
           onClick={() => void handleSend()}
           disabled={!canSend || sending}
           className="af-chat-send"
@@ -1131,6 +1183,8 @@ export function ChatComposer({
               <div className="flex flex-shrink-0 items-center gap-1.5">
                 <button
                   type="button"
+                  onPointerDown={holdComposerFocus}
+                  onMouseDown={holdComposerFocus}
                   onClick={() => void handleSend()}
                   disabled={!canSend || sending}
                   className="af-chat-send rounded-lg p-1.5 text-white/40 transition-colors hover:bg-cyan-500/10 hover:text-cyan-400 disabled:opacity-40"

@@ -292,7 +292,7 @@ self.addEventListener('push', (event) => {
     renotify: payload.renotify ?? false,
     silent: payload.silent ?? false,
     data: {
-      url: payload.url || '/app',
+      url: payload.url || '/core',
       leagueId: payload.leagueId || null,
       type: payload.type || 'general',
     },
@@ -324,6 +324,103 @@ function buildNotificationActions(type) {
   return [{ action: 'open', title }, { action: 'dismiss', title: 'Dismiss' }];
 }
 
+/*
+ * Opening what a tapped alert points at (rewritten 2026-12-23).
+ *
+ * 🛑 A TAP USED TO THROW THE RUNNING APP AWAY. The old handler called `client.navigate(url)` on the
+ * open app: a full page load. An installed app has no address bar and no spinner, so until the new
+ * page arrives it shows its background colour and nothing else. On a phone waking from the lock
+ * screen that request can take many seconds. Owner, tapping a chat alert: "the app crashed. First a
+ * blue screen, then I tried to close and reopen and the app wouldn't open".
+ *
+ * Now, in order:
+ *   1. An app window is already open: bring it forward and ASK THE PAGE to open the link itself
+ *      (`AF_NOTIFICATION_NAVIGATE`, answered by components/notifications/NotificationTapRouter).
+ *      The page routes in place; nothing is reloaded and the chat opens at once.
+ *   2. The page does not answer in time (an old build still open, a tab that has gone to sleep):
+ *      load the link in that window, as before.
+ *   3. No window: open one.
+ *
+ * The app is brought forward BEFORE anything is awaited: a browser lets a service worker focus or
+ * open a window only for a short while after the tap.
+ */
+const PAGE_ANSWER_MS = 900;
+
+function sameOriginPath(target) {
+  try {
+    const parsed = new URL(target, self.location.origin);
+    if (parsed.origin !== self.location.origin) return null;
+    return parsed.pathname + parsed.search + parsed.hash;
+  } catch {
+    return null;
+  }
+}
+
+function askPageToOpen(client, path) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      resolve(ok);
+    };
+    try {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = (answer) => finish(Boolean(answer.data && answer.data.ok));
+      client.postMessage({ type: 'AF_NOTIFICATION_NAVIGATE', url: path }, [channel.port2]);
+      setTimeout(() => finish(false), PAGE_ANSWER_MS);
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+async function openNotificationTarget(targetUrl) {
+  let windowClients = [];
+  try {
+    windowClients = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+  } catch {
+    windowClients = [];
+  }
+  const ours = windowClients.filter((client) => {
+    try {
+      return new URL(client.url).origin === self.location.origin;
+    } catch {
+      return false;
+    }
+  });
+  // The window the person is looking at, else one that is showing, else any.
+  const client =
+    ours.find((c) => c.focused) || ours.find((c) => c.visibilityState === 'visible') || ours[0];
+
+  if (client) {
+    let shown = client;
+    try {
+      shown = (await client.focus()) || client;
+    } catch {
+      // Focus refused (the tap is too old, or the window is closing). Routing it is still worth a try.
+    }
+    const path = sameOriginPath(targetUrl);
+    if (path && (await askPageToOpen(shown, path))) return;
+    try {
+      if ('navigate' in shown) {
+        const navigated = await shown.navigate(targetUrl);
+        if (navigated) {
+          try {
+            await navigated.focus();
+          } catch {
+            // Already in front, or focus is no longer allowed; the page is on the link either way.
+          }
+          return;
+        }
+      }
+    } catch {
+      // The window closed while the alert was being opened, or is not ours to navigate.
+    }
+  }
+  return clients.openWindow(targetUrl);
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
@@ -333,28 +430,16 @@ self.addEventListener('notificationclick', (event) => {
   if (action === 'dismiss') return;
 
   // The alert's own link. Only a draft alert that arrived without one falls back to its league's draft room.
-  let targetUrl = url || '/app';
+  // With no link at all it is the app's home, named directly: `/app` (the old fallback) only redirects there.
+  let targetUrl = url || '/core';
   if (!url && leagueId && /draft/.test(String(type || ''))) targetUrl = `/league/${leagueId}/draft`;
 
-  event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true })
-      .then(async (windowClients) => {
-        for (const client of windowClients) {
-          if (new URL(client.url).origin !== self.location.origin || !('navigate' in client)) continue;
-          try {
-            const navigated = await client.navigate(targetUrl);
-            if (navigated) return await navigated.focus();
-          } catch {
-            // The client may have closed while the notification was being opened.
-          }
-        }
-        return clients.openWindow(targetUrl);
-      })
-  );
+  event.waitUntil(openNotificationTarget(targetUrl));
 });
 
 self.addEventListener('notificationclose', (event) => {
-  const { type } = event.notification.data;
+  // `data` is absent on an alert another tool showed; reading `.type` off it threw in the worker.
+  const { type } = event.notification.data || {};
   console.log(`[${APP_NAME} SW] Notification dismissed - type: ${type}`);
 });
 

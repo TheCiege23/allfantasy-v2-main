@@ -39,6 +39,7 @@ import {
 import { readDynastyDraftOrderNotice } from '@/lib/league-chat/dynastyChatSkin'
 import { DynastyDraftOrderCard } from '@/components/chat/DynastyChatParts'
 import { ChatComposer, type LeagueComposerPayload } from '@/app/dashboard/components/chat/ChatComposer'
+import { useOptimisticPollVotes } from './useOptimisticPollVotes'
 import '@/components/core-app/af-comms.css'
 
 /**
@@ -495,11 +496,14 @@ export function LeagueConversation({
     [room, reactionBusy, load],
   )
 
-  const votePoll = useCallback(
-    async (messageId: string, optionId: string) => {
-      if (voteBusy) return
-      setVoteBusy(messageId)
-      try {
+  /*
+   * A vote shows on the tap (useOptimisticPollVotes). It used to wait for the server and a full
+   * reload before the bar moved, and a second tap inside that wait was dropped (`voteBusy`).
+   */
+  const pollVotes = useOptimisticPollVotes({
+    viewerId: viewer,
+    send: useCallback(
+      async (messageId: string, optionId: string) => {
         const res = await fetch(
           `/api/shared/chat/threads/${encodeURIComponent(room)}/messages/${encodeURIComponent(messageId)}/vote`,
           {
@@ -508,16 +512,13 @@ export function LeagueConversation({
             body: JSON.stringify({ optionId }),
           },
         )
-        if (!res.ok) throw new Error(`server said ${res.status}`)
-        await load(true)
-      } catch (e) {
-        setError(e instanceof Error ? `Vote did not save — ${e.message}.` : 'Vote did not save.')
-      } finally {
-        setVoteBusy(null)
-      }
-    },
-    [room, voteBusy, load],
-  )
+        return res.ok
+      },
+      [room],
+    ),
+    reload: useCallback(() => load(true), [load]),
+    onError: setError,
+  })
 
   /* The draft room's older polls vote by index through their own route — see draftPoll.tsx. */
   const voteDraftPoll = useCallback(
@@ -1053,12 +1054,12 @@ export function LeagueConversation({
             }
             return (
               <RichMessage
-                metadata={m.metadata}
+                metadata={pollVotes.metadataFor(m.id, m.metadata)}
                 messageType={m.messageType}
                 body={m.body}
                 viewerUserId={viewer}
                 dynasty={dynasty}
-                onVote={(optionId) => void votePoll(m.id, optionId)}
+                onVote={(optionId) => pollVotes.vote(m.id, m.metadata, optionId)}
                 onClosePoll={
                   /*
                    * Only offered to the author or a commissioner. The server checks the same

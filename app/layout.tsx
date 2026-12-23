@@ -10,6 +10,7 @@ import { SafeGlobalChrome } from '@/components/shell/SafeGlobalChrome';
 // Draw nothing on the first paint, so they load after the page is interactive (components/shell/LazyGlobalWidgets.tsx).
 import {
   IosAppPushRegistrar,
+  NotificationTapRouter,
   SignInPushSheet,
   AppMusicDock,
   MetaPixelPageViewTracker,
@@ -619,6 +620,11 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;var n=d.currentSc
                 league, player or settings page was ignored — the app just reopened where it was.
               */}
               <IosAppPushRegistrar />
+              {/*
+                Web push: the service worker asks the open app to show a tapped alert's screen in
+                place, instead of reloading the whole app onto it (2026-12-23, the "blue screen").
+              */}
+              <NotificationTapRouter />
               {/*
                 After sign-up or sign-in: one "turn on phone alerts" sheet per visit, "Not now" asks
                 again later (up to three times). Rules in lib/push-notifications/signInPushAsk.ts.

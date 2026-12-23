@@ -2926,11 +2926,12 @@
 
 /*
  * ── Pickers inside the drawer ──
- * Eight forced 44px emoji tiles are 352px plus gaps — wider than a phone's drawer,
- * so the last column hung off the edge. Columns now fit the width at 44px each.
+ * 🛑 NO RULE HERE MAY NAME `.grid` (2026-12-23). One did, to fit the emoji tiles to a phone's width:
+ * `.af-cm .af-chat-picker .grid { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)) }`.
+ * It matched the GIF picker's grid too, and turned its three columns into six 50px squares: the
+ * owner's "the GIFs aren't showing". Each picker's grid now has its own class and its own columns
+ * in app/dashboard/components/chat/chat-pickers.css, which the pickers import themselves.
  */
-.af-cm .af-chat-picker .grid { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); }
-.af-cm .af-chat-picker .grid > button[aria-label] { min-width: 0; }
 .af-cm .af-chat-picker > * { max-width: 100%; }
 
 /*
@@ -5122,8 +5123,11 @@ button.af-cm-ev-row:focus-visible { outline: 2px solid var(--accent-line); outli
 }
 
 
-.af-chat-media-picker { max-height: min(18rem, 47dvh); }
-.af-cm[data-keyboard='open'] .af-chat-media-picker { max-height: min(15rem, 43dvh); }
+/*
+ * A GIF or emoji picker's height is set in chat-pickers.css. With a keyboard up, the wrapper's
+ * `max-height` against `--af-comms-vh` (above) is what holds it inside the visible strip: the
+ * picker is a shrinking flex child of that wrapper and scrolls its own list.
+ */
 @media (max-width: 390px) {
   .af-cm [data-surface='drawer'] .af-cm-search-toggle > span { display: none; }
   .af-cm [data-surface='drawer'] .af-cm-search-toggle { min-width: 44px; }
@@ -5250,4 +5254,268 @@ html[data-mode='light'] .af-core.af-shell[data-dynasty-background=true] .af-cm[d
 }
 @container af-cm (width <= 520px) {
   .af-cm .af-cm-title { font-size: 20px; }
+}
+
+/*
+ * ═══ 2026-12-23 · The chat moves ═══
+ * Owner, after messaging on a phone: "it still feels formulaic and stiff". The parts were all there
+ * and nothing in them answered a thumb: a message appeared with a 4px fade, a vote waited for the
+ * server, incoming bubbles were hairline boxes at 14px, a GIF sat in a frame with its credit in a
+ * strip below, and a poll was a 135px card of 11px text. One layer, appended last so it wins by
+ * order; every colour is a token, so the light, dynasty and redraft skins carry it unchanged.
+ */
+
+/*
+ * ── Bubbles: a filled shape, not an outlined box; type a size up for a phone ──
+ * Their bubble was #11263b on the #06111e ground with a full-strength hairline to make it visible:
+ * the hairline is what read as a box. The fill is lifted so the shape carries itself, and the
+ * hairline (still an OUTLINE, see the 2026-10-10 note above: box-shadow belongs to other states)
+ * drops to a whisper. Default dark skin only; the light and dynasty skins set their own token.
+ */
+.af-cm { --af-bubble-in: #16304b; }
+.af-cm .af-cm-bubble {
+  padding: 9px 14px;
+  border-color: transparent;
+  border-radius: 20px;
+  font-size: 15px;
+  line-height: 1.4;
+  box-shadow: none;
+}
+.af-cm .af-cm-row:not([data-mine='true']) .af-cm-bubble:not([data-deleted='true']):not(:has(> .af-cm-rich:only-child)) {
+  outline-color: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.af-cm .af-cm-row[data-run-start='true'] { margin-top: 10px; }
+/* A GIF, photo, poll or card on its own is its own shape: no bubble, no outline behind it. */
+.af-cm .af-cm-bubble:has(> .af-cm-rich:not(.af-cm-chimmy-text):only-child),
+.af-cm .af-cm-row[data-mine='true'] .af-cm-bubble:has(> .af-cm-rich:not(.af-cm-chimmy-text):only-child) {
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ── Arrival: a message that lands while you are here comes in with a spring ── */
+@media (prefers-reduced-motion: no-preference) {
+  .af-cm .af-cm-row[data-fresh='true'] {
+    animation: af-cm-arrive 320ms cubic-bezier(0.2, 0.9, 0.25, 1.18) both;
+    transform-origin: 0 100%;
+  }
+  .af-cm .af-cm-row[data-fresh='true'][data-mine='true'] {
+    animation-name: af-cm-arrive-mine;
+    transform-origin: 100% 100%;
+  }
+  /* A bubble gives a little under a thumb, so a long-press reads as "got it" before the menu opens. */
+  .af-cm .af-cm-bubble { transition: transform 140ms ease, opacity 160ms ease; }
+  .af-cm .af-cm-row:not([data-pending='true']) .af-cm-bubble:active { transform: scale(0.975); }
+  .af-cm .af-cm-rx-chip { transition: transform 140ms cubic-bezier(0.2, 0.9, 0.3, 1.4), background-color 140ms ease; }
+  .af-cm .af-cm-rx-chip:active { transform: scale(0.9); }
+  .af-cm .af-cm-rx-chip[aria-pressed='true'] { animation: af-cm-pop 260ms cubic-bezier(0.2, 0.9, 0.3, 1.5); }
+  .af-cm .af-cm-threadrow { transition: background-color 140ms ease, transform 140ms ease; }
+  .af-cm .af-cm-threadrow:active { transform: scale(0.985); background: var(--cm-chip-solid); }
+}
+@keyframes af-cm-arrive {
+  from { opacity: 0; transform: translateY(12px) scale(0.96); }
+}
+@keyframes af-cm-arrive-mine {
+  from { opacity: 0; transform: translateY(18px) scale(0.86); }
+}
+@keyframes af-cm-pop {
+  0% { transform: scale(0.8); }
+  100% { transform: scale(1); }
+}
+
+/* ── Message box: the hint stays on one line; "+" turns to "×"; send springs when there is something to send ── */
+.af-cm .af-chat-line-input textarea::placeholder {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .af-cm .af-chat-line .af-chat-more svg { transition: transform 200ms cubic-bezier(0.2, 0.9, 0.3, 1.3); }
+  .af-cm .af-chat-line .af-chat-send { transition: transform 140ms cubic-bezier(0.2, 0.9, 0.3, 1.4), filter 140ms ease; }
+  .af-cm .af-chat-line .af-chat-send:not(:disabled) { animation: af-cm-pop 240ms cubic-bezier(0.2, 0.9, 0.3, 1.5); }
+  .af-cm .af-chat-line .af-chat-send:not(:disabled):active { transform: scale(0.86); }
+  .af-cm .af-chat-line .af-chat-emoji:active,
+  .af-cm .af-chat-line .af-chat-more:active { transform: scale(0.9); }
+}
+.af-cm .af-chat-line .af-chat-more[aria-expanded='true'] svg { transform: rotate(45deg); }
+
+/* ── A GIF: the picture alone, its credit on the picture ── */
+.af-cm .af-cm-gif {
+  position: relative;
+  overflow: hidden;
+  width: min(260px, 68vw);
+  width: min(260px, 70cqw);
+  max-width: 100%;
+  border-radius: 16px;
+  background: var(--cm-chip-solid);
+}
+/* Room is held while it loads, so the conversation does not jump when the picture arrives. */
+.af-cm .af-cm-gif:not([data-loaded]) { aspect-ratio: 4 / 3; }
+.af-cm .af-cm-gif img,
+.af-cm .af-cm-bubble .af-cm-gif img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 320px;
+  border-radius: 0;
+  object-fit: cover;
+}
+.af-cm .af-cm-gif:not([data-loaded]) img { opacity: 0; }
+/* The GIF services' terms: their name stays visible wherever one of their GIFs is shown. */
+.af-cm .af-cm-gif figcaption,
+.af-cm .af-cm-row[data-mine='true'] .af-cm-gif figcaption {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  margin: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(3, 10, 20, 0.66);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.af-cm .af-cm-gif-missing {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px dashed var(--line2);
+  border-radius: 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.af-cm .af-cm-bubble .af-cm-attach { border-radius: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  .af-cm .af-cm-gif:not([data-loaded]) { animation: af-cm-breathe 1.4s ease-in-out infinite; }
+  .af-cm .af-cm-gif img { transition: opacity 200ms ease; }
+}
+
+/* ── A poll: a card you can read and hit with a thumb ── */
+.af-cm .af-cm-poll {
+  gap: 8px;
+  width: min(290px, 70vw);
+  width: min(290px, 72cqw);
+  max-width: 100%;
+  padding: 14px;
+  border: 1px solid var(--cm-raised-line);
+  border-radius: 18px;
+  background: var(--cm-raised);
+  color: var(--text);
+}
+.af-cm .af-cm-poll-q { margin-bottom: 2px; font-size: 15px; font-weight: 800; line-height: 1.3; }
+.af-cm .af-cm-poll-kind { font-size: 11.5px; }
+.af-cm .af-cm-poll-o { gap: 10px; font-size: 14px; color: var(--text); }
+.af-cm .af-cm-poll-btn {
+  justify-content: flex-start;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid var(--cm-raised-line);
+  border-radius: 13px;
+  background: var(--cm-chip-solid);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+.af-cm .af-cm-poll-btn[data-mine='true'] { border-color: var(--accent); color: var(--text); }
+.af-cm .af-cm-poll-btn[data-won='true'] { border-color: var(--good, #3fb27f); color: var(--text); }
+.af-cm .af-cm-poll-btn:disabled { opacity: 1; }
+.af-cm .af-cm-poll[data-closed='true'] .af-cm-poll-btn:not([data-mine='true']):not([data-won='true']) { color: var(--text2); }
+.af-cm .af-cm-poll-bar { border-radius: 12px 4px 4px 12px; opacity: 0.2; }
+.af-cm .af-cm-poll-btn[data-mine='true'] .af-cm-poll-bar { opacity: 0.34; }
+.af-cm .af-cm-poll-btn[data-won='true'] .af-cm-poll-bar { background: var(--good, #3fb27f); }
+/* The choice mark: a ring, filled when the option is yours; a rounded square where you may pick several. */
+.af-cm .af-cm-poll-mark {
+  position: relative;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--faint);
+  border-radius: 50%;
+}
+.af-cm .af-cm-poll[data-multi='true'] .af-cm-poll-mark { border-radius: 6px; }
+.af-cm .af-cm-poll-btn[data-mine='true'] .af-cm-poll-mark {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: inset 0 0 0 3px var(--cm-cut, var(--surface2));
+}
+.af-cm .af-cm-poll[data-closed='true'] .af-cm-poll-btn:not([data-mine='true']) .af-cm-poll-mark { opacity: 0.4; }
+.af-cm .af-cm-poll-t { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: left; }
+.af-cm .af-cm-poll-n { position: relative; flex: none; font-size: 12.5px; font-weight: 700; color: var(--text2); }
+.af-cm .af-cm-poll-pct { font-weight: 600; color: var(--muted); }
+.af-cm .af-cm-poll-tot { margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.af-cm .af-cm-poll-close {
+  min-height: 36px;
+  margin-top: 2px;
+  padding: 0 14px;
+  border-style: solid;
+  border-color: var(--cm-raised-line);
+  color: var(--text2);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .af-cm .af-cm-poll-btn { transition: transform 120ms ease, border-color 180ms ease; }
+  .af-cm .af-cm-poll-btn:not(:disabled):active { transform: scale(0.975); }
+  .af-cm .af-cm-poll-bar { transition: width 460ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .af-cm .af-cm-poll-mark { transition: background-color 160ms ease, border-color 160ms ease; }
+}
+
+/* ── Empty tabs: the one thing to do is a button, not an underlined 11px link in a wide box ── */
+.af-cm .af-cm-empty .af-cm-primary-action {
+  align-self: center;
+  width: auto;
+  max-width: 100%;
+  min-height: 46px;
+  margin: 16px auto 0;
+  padding-inline: 24px;
+  border-color: transparent;
+  border-radius: 999px;
+  background: var(--cm-fill, var(--accent));
+  color: var(--cm-on, var(--accent-ink));
+  font-size: 14px;
+  font-weight: 800;
+  text-decoration: none;
+  box-shadow: var(--cm-mine-glow, none);
+}
+/* Chimmy's starter questions: read as things you can tap, at a size a thumb can hit. */
+.af-cm .af-cm-quickbtn {
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid var(--cm-raised-line);
+  background: var(--cm-raised);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .af-cm .af-cm-empty .af-cm-primary-action,
+  .af-cm .af-cm-quickbtn { transition: transform 140ms ease, filter 140ms ease; }
+  .af-cm .af-cm-empty .af-cm-primary-action:active,
+  .af-cm .af-cm-quickbtn:active { transform: scale(0.96); }
+  /* Starter questions come in one after the other rather than all at once. */
+  .af-cm .af-cm-quickbtn { animation: af-cm-arrive 300ms cubic-bezier(0.2, 0.9, 0.25, 1.12) both; }
+  .af-cm .af-cm-quickbtn:nth-child(2) { animation-delay: 60ms; }
+  .af-cm .af-cm-quickbtn:nth-child(3) { animation-delay: 120ms; }
+  .af-cm .af-cm-quickbtn:nth-child(n + 4) { animation-delay: 180ms; }
+}
+
+/*
+ * ── The phone's home bar is allowed for once ──
+ * On a phone the drawer is the whole screen and pads itself for the notch and the home bar (the
+ * `max-width: 720px` block above). The header, the message box and the footer each padded for them
+ * AGAIN, so the box floated 76px (34 + 34 + 8) off the bottom of an iPhone and 40px above its
+ * keyboard (owner's screenshot, 2026-12-23; the same 76px measured with a 34px inset). The drawer
+ * owns the insets here; the parts inside keep only their own spacing. Same width and `.af-core`
+ * scope as the rule that pads the drawer: anywhere else those parts still pad for themselves.
+ */
+@media (max-width: 720px) {
+  .af-core .af-cm[data-mode='overlay']:not([data-keyboard='open']) [data-testid='league-chat-composer'],
+  .af-core .af-cm[data-mode='overlay'] .af-cm-foot { padding-bottom: 8px; }
+  .af-core .af-cm[data-mode='overlay'] .af-cm-head { padding-top: 10px; }
+  .af-core .af-cm[data-mode='overlay'][data-keyboard='open'] .af-cm-head { padding-top: 6px; }
+  /* A keyboard covers the home bar: there is nothing left to leave room for. */
+  .af-core .af-cm[data-mode='overlay'][data-keyboard='open'] { padding-bottom: 0; }
 }

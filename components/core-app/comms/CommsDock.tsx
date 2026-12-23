@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import { MessageSquare } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -19,6 +19,7 @@ import { useDraggableLauncher } from './useDraggableLauncher'
 import { useChatBadge } from './useChatBadge'
 import { useCommsTabCounts } from './useCommsTabCounts'
 import { markCommsDockMounted, COMMS_OPEN_EVENT, SUPPORT_OPEN_EVENT, type CommsOpenDetail } from './commsEvents'
+import { CommsDeepLink } from './CommsDeepLink'
 import { readCommsUi, writeCommsUi } from './commsUiMemory'
 import type { CoreSurfaceKey } from '@/lib/core-app/coreSurface'
 import type { ChimmyPlanAllowanceView } from '@/lib/chimmy/planAllowanceView'
@@ -131,6 +132,7 @@ export function CommsDock({
     tab: CommsTab | null
     leagueId: string | null
     dmWith: string | null
+    threadId: string | null
   } | null>(null)
   const [supportOpen, setSupportOpen] = useState(false)
   const [wide, setWide] = useState(false)
@@ -164,6 +166,7 @@ export function CommsDock({
         tab: detail?.tab ?? null,
         leagueId: detail?.leagueId ?? null,
         dmWith: detail?.dmWith?.username?.trim() || null,
+        threadId: detail?.threadId?.trim() || null,
       }))
       setOpen(true)
     }
@@ -284,6 +287,14 @@ export function CommsDock({
           ) : null}
         </button>
       ) : null}
+
+      {/*
+        A tapped message alert that started the app: /core?openChat=dms&thread=… opens the drawer on
+        that conversation (CommsDeepLink). Suspense because it reads the address.
+      */}
+      <Suspense fallback={null}>
+        <CommsDeepLink />
+      </Suspense>
 
       {(open || hasOpened) && <CommsDrawer
         key={userId ?? 'anonymous'}

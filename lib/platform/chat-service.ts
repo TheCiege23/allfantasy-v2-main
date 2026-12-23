@@ -7,6 +7,7 @@
 import { prisma } from '@/lib/prisma'
 import type { PlatformChatMessage, PlatformChatThread } from '@/types/platform-shared'
 import { getDefaultChatSport, resolveSportForChatRoom } from '@/lib/chat-core'
+import { applyPollVote, redactPollForViewer } from '@/lib/chat-core/messagePolls'
 
 function toIso(value: Date | string | null | undefined): string {
   if (!value) return new Date(0).toISOString()
@@ -22,6 +23,17 @@ function asRecord(value: unknown): Record<string, unknown> | null {
  * `metadata.gif` and a "🎬 GIF" body, and a photo as `metadata.attachments` with "📎 Media" — so the
  * type alone would preview a photo as the literal words "📎 Media".
  */
+/**
+ * A poll leaves the server as THIS reader may see it: an anonymous poll without its voters' ids, a
+ * "results after close" poll without the running tally. League chat has always done this on read;
+ * a DM or huddle shipped every voter's id to every member's browser (2026-12-23).
+ */
+function redactPollInPlace(meta: Record<string, unknown>, viewerUserId: string): void {
+  if (!meta.poll) return
+  const redacted = asRecord(redactPollForViewer(meta, viewerUserId))
+  if (redacted) meta.poll = redacted.poll
+}
+
 function mediaKindOf(messageType: string | null | undefined, metadata: unknown): "photo" | "gif" | "video" | null {
   const normalizedType = String(messageType || "text").toLowerCase()
   if (normalizedType === "image") return "photo"
@@ -580,6 +592,7 @@ export async function getPlatformThreadMessages(
       if (msg.isPrivate) baseMeta.isPrivate = true
       if (msg.visibleToUserId) baseMeta.visibleToUserId = msg.visibleToUserId
       if (msg.messageSubtype) baseMeta.messageSubtype = msg.messageSubtype
+      redactPollInPlace(baseMeta, appUserId)
       return {
         id: msg.id,
         threadId,
@@ -657,6 +670,7 @@ export async function searchPlatformThreadMessages(
       if (msg.isPrivate) baseMeta.isPrivate = true
       if (msg.visibleToUserId) baseMeta.visibleToUserId = msg.visibleToUserId
       if (msg.messageSubtype) baseMeta.messageSubtype = msg.messageSubtype
+      redactPollInPlace(baseMeta, appUserId)
       return {
         id: msg.id,
         threadId,
@@ -1194,6 +1208,84 @@ export async function closePollMessage(
     return true
   } catch {
     return false
+  }
+}
+
+export type ThreadPollResult =
+  | 'ok'
+  | 'not_member'
+  | 'not_found'
+  | 'not_a_poll'
+  | 'closed'
+  | 'no_such_option'
+  | 'forbidden'
+  | 'failed'
+
+/**
+ * The poll a DM or huddle message carries in `metadata.poll`: the shape the shared composer writes
+ * and the chat drawer draws. `votePollMessage` above only knows the older shape (the poll as JSON
+ * in the message BODY, addressed by index), so every vote on a poll sent from the drawer was
+ * refused: its body is "📊 <question>", which is not JSON (owner, 2026-12-23: "neither are the polls").
+ */
+async function loadThreadMetadataPoll(appUserId: string, threadId: string, messageId: string) {
+  const member = await (prisma as any).platformChatThreadMember.findFirst({
+    where: { threadId, userId: appUserId, isBlocked: false },
+    select: { id: true },
+  })
+  if (!member) return { status: 'not_member' as const }
+  const msg = await (prisma as any).platformChatMessage.findFirst({
+    where: { id: messageId, threadId },
+    select: { id: true, senderUserId: true, metadata: true },
+  })
+  if (!msg) return { status: 'not_found' as const }
+  const metadata = asRecord(msg.metadata)
+  const poll = metadata ? asRecord(metadata.poll) : null
+  if (!metadata || !poll || metadata.deletedAt || metadata.hiddenByMod) return { status: 'not_a_poll' as const }
+  return { status: 'ok' as const, senderUserId: (msg.senderUserId as string | null) ?? null, metadata, poll }
+}
+
+/** Vote on a `metadata.poll` in a DM or huddle. Any member who can read the poll may vote in it. */
+export async function voteThreadMetadataPoll(
+  appUserId: string,
+  threadId: string,
+  messageId: string,
+  optionId: string,
+): Promise<ThreadPollResult> {
+  try {
+    const found = await loadThreadMetadataPoll(appUserId, threadId, messageId)
+    if (found.status !== 'ok') return found.status
+    const voted = applyPollVote(found.poll, optionId, appUserId)
+    if (!voted.ok) return voted.reason
+    await (prisma as any).platformChatMessage.update({
+      where: { id: messageId },
+      data: { metadata: { ...found.metadata, poll: voted.poll } },
+    })
+    return 'ok'
+  } catch {
+    return 'failed'
+  }
+}
+
+/**
+ * Close a `metadata.poll` in a DM or huddle. Narrower than voting, as in a league: only the person
+ * who asked the question may end everyone else's vote. Closing a closed poll is a no-op.
+ */
+export async function closeThreadMetadataPoll(
+  appUserId: string,
+  threadId: string,
+  messageId: string,
+): Promise<ThreadPollResult> {
+  try {
+    const found = await loadThreadMetadataPoll(appUserId, threadId, messageId)
+    if (found.status !== 'ok') return found.status
+    if (!found.senderUserId || found.senderUserId !== appUserId) return 'forbidden'
+    await (prisma as any).platformChatMessage.update({
+      where: { id: messageId },
+      data: { metadata: { ...found.metadata, poll: { ...found.poll, closed: true } } },
+    })
+    return 'ok'
+  } catch {
+    return 'failed'
   }
 }
 
