@@ -138,6 +138,44 @@
 .nocturne-settings .nsx-btn-danger:disabled { opacity: 0.5; cursor: default; }
 .nocturne-settings .nsx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
+.nocturne-settings .nsx-btn-sm { min-height: 34px; padding: 0 12px; font-size: 12px; }
+
+/* ── Banner: the result of something you just did ───────────────────────── */
+.nocturne-settings .nsx-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px 11px 14px;
+  border: 1px solid color-mix(in srgb, var(--ns-accent) 34%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ns-accent) 9%, var(--ns-panel));
+  color: var(--ns-text);
+  font: 600 13px/1.45 var(--ns-sans);
+}
+.nocturne-settings .nsx-banner > span { flex: 1; min-width: 0; padding-top: 2px; }
+.nocturne-settings .nsx-banner[data-tone='success'] {
+  border-color: color-mix(in srgb, #34d399 40%, transparent);
+  background: color-mix(in srgb, #34d399 9%, var(--ns-panel));
+}
+.nocturne-settings .nsx-banner[data-tone='error'] {
+  border-color: color-mix(in srgb, #fb7185 46%, transparent);
+  background: color-mix(in srgb, #fb7185 9%, var(--ns-panel));
+}
+.nocturne-settings .nsx-banner-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ns-muted);
+  cursor: pointer;
+}
+.nocturne-settings .nsx-banner-close:hover { background: rgba(255, 255, 255, 0.07); color: var(--ns-text); }
+.nocturne-settings .nsx-banner-close > svg { width: 14px; height: 14px; }
+
 /* ── Rows: one thing you can connect, turn on or open ───────────────────── */
 .nocturne-settings .nsx-rows { margin: 0; padding: 0; list-style: none; }
 .nocturne-settings .nsx-row {
@@ -504,4 +542,14 @@
 
 @media (prefers-reduced-motion: reduce) {
   .nocturne-settings .nsx-spin { animation: none; }
+}
+
+/* Connected Accounts: small controls keep the touch floor; a panel's own action drops under its heading. */
+@media (max-width: 560px), (pointer: coarse) {
+  .nocturne-settings .nsx-btn-sm { min-height: 44px; }
+  .nocturne-settings .nsx-banner-close { width: 40px; height: 40px; margin: -6px -6px -6px 0; }
+}
+@media (max-width: 560px) {
+  .nocturne-settings .nsx-panel-head { flex-wrap: wrap; }
+  .nocturne-settings .nsx-panel-head > .nsx-btn-sm { flex: 1 0 100%; }
 }

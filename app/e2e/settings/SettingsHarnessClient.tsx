@@ -158,6 +158,14 @@ const PROVIDERS: Record<State, unknown> = {
   },
 }
 
+/** Saved fantasy-platform credentials, as GET /api/league/auth lists them (never the credential itself). */
+const LEAGUE_AUTH: Record<State, unknown> = {
+  one: { auths: [{ platform: 'espn', hasEspnCookies: true, updatedAt: '2026-11-02T00:00:00Z' }] },
+  // A Yahoo connect that started and never finished: the row with no token is "action needed".
+  many: { auths: [{ platform: 'yahoo', hasOauthToken: false, updatedAt: '2026-10-20T00:00:00Z' }] },
+  clear: { auths: [] },
+}
+
 /** GET reads a tab makes on mount. Anything not listed (and every write) gets the 503 below. */
 function readFixture(pathname: string, state: State): unknown | undefined {
   if (pathname === '/api/subscription/entitlements') {
@@ -165,7 +173,12 @@ function readFixture(pathname: string, state: State): unknown | undefined {
     if (plan === 'error') return undefined // falls through to the 503 below
     return (plan && PLAN_SCENARIOS[plan]) || ENTITLEMENTS[state]
   }
-  if (pathname === '/api/user/connected-accounts') return PROVIDERS[state]
+  if (pathname === '/api/user/connected-accounts') {
+    // `?conn=error`: the provider list cannot be read (the panel must say so, not draw an empty list).
+    if (new URLSearchParams(window.location.search).get('conn') === 'error') return undefined
+    return PROVIDERS[state]
+  }
+  if (pathname === '/api/league/auth') return LEAGUE_AUTH[state]
   if (pathname === '/api/tokens/balance') return { balance: state === 'clear' ? 5 : 240, isAdminBypassAccount: false }
   return undefined
 }
@@ -290,6 +303,20 @@ export default function SettingsHarnessClient({ state, tab: initialTab }: { stat
       if (pathname === '/api/user/profile' && method === 'PATCH' && typeof body === 'string' && body.includes('"avatarUrl":null')) {
         setFixture((prev) => ({ ...prev, profileImageUrl: null }))
         return json({ ok: true })
+      }
+      // Connected Accounts: disconnects succeed and the fixture forgets the link.
+      if (pathname === '/api/auth/discord/disconnect' && method === 'POST') {
+        setFixture((prev) => ({ ...prev, discordUserId: null, discordUsername: null }))
+        return json({ ok: true })
+      }
+      if (pathname === '/api/auth/spotify/disconnect' && method === 'POST') {
+        setFixture((prev) => ({ ...prev, spotifyConnectedAt: null, spotifyDisplayName: null }))
+        return json({ ok: true })
+      }
+      if (pathname.startsWith('/api/user/connected-accounts/') && method === 'DELETE') {
+        const id = pathname.split('/').pop()
+        const before = (PROVIDERS[w.__afSettingsHarness ?? 'one'] as { providers: Array<Record<string, unknown>> }).providers
+        return json({ ok: true, providers: before.map((p) => (p.id === id ? { ...p, linked: false } : p)) })
       }
       return undefined
     }

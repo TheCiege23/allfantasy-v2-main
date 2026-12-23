@@ -278,13 +278,17 @@
   display: none;
 }
 
+/*
+ * Phone: the platform's mark and name share the first line; its status and its one action share
+ * the second. The status tag used to be pulled to the FRONT (`order: -1`), so a row read
+ * "CONNECTED [logo]" with the name stranded underneath, and the action took a full-width line.
+ */
 @media (max-width: 620px) {
-  .af-core .af-ca-actions {
-    margin-left: 0;
-    width: 100%;
+  .af-core .af-ca-body {
+    flex: 1 1 calc(100% - 50px);
   }
-  .af-core .af-ca-tag {
-    order: -1;
+  .af-core .af-ca-actions {
+    margin-left: auto;
   }
 }
 

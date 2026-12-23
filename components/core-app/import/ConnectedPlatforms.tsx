@@ -107,7 +107,11 @@ function statusFor(platform: string, row: AuthRow | undefined, available: boolea
 /** Import by league id alone — there is no account to connect, so no "connected" state exists. */
 const CREDENTIAL_FREE_PLATFORMS = new Set<string>(['fleaflicker'])
 
-const YAHOO_CONNECT_HREF = `/api/auth/yahoo?returnTo=${encodeURIComponent('/settings')}`
+/*
+ * Back to THIS tab. It used to return to `/settings`, which is the Settings hub — so a finished
+ * (or failed) Yahoo connect landed on a page that showed neither the platform row nor the result.
+ */
+const YAHOO_CONNECT_HREF = `/api/auth/yahoo?returnTo=${encodeURIComponent('/settings?tab=connected')}`
 
 export type ConnectedPlatformsProps = {
   /** From the profile — Sleeper lives there, not in LeagueAuth. */
@@ -116,9 +120,22 @@ export type ConnectedPlatformsProps = {
   onDisconnectSleeper?: () => void
   /** True while Settings is disconnecting Sleeper, so the row shows it and a second tap does nothing. */
   sleeperBusy?: boolean
+  /** The host already has a heading for this list (Settings › Connected Accounts): draw none here. */
+  embedded?: boolean
+  /**
+   * Change it to make the list read again. The ESPN and MFL forms beside this list save to the same
+   * table, and until this existed the row went on saying "Not connected" after a key was saved.
+   */
+  refreshKey?: number
 }
 
-export function ConnectedPlatforms({ sleeperUsername, onDisconnectSleeper, sleeperBusy = false }: ConnectedPlatformsProps) {
+export function ConnectedPlatforms({
+  sleeperUsername,
+  onDisconnectSleeper,
+  sleeperBusy = false,
+  embedded = false,
+  refreshKey = 0,
+}: ConnectedPlatformsProps) {
   const { t, tInterpolate } = useOptionalLanguage()
   const [rows, setRows] = useState<AuthRow[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -145,7 +162,7 @@ export function ConnectedPlatforms({ sleeperUsername, onDisconnectSleeper, sleep
 
   useEffect(() => {
     void load()
-  }, [load])
+  }, [load, refreshKey])
 
   const disconnect = async (platform: string, label: string) => {
     /*
@@ -218,10 +235,12 @@ export function ConnectedPlatforms({ sleeperUsername, onDisconnectSleeper, sleep
 
   return (
     <div className="af-ca">
-      <div className="af-ca-head">
-        <span className="af-label">{t('import.settingsWord')}</span>
-        <h3 className="af-ca-title">{t('import.platforms.title')}</h3>
-      </div>
+      {embedded ? null : (
+        <div className="af-ca-head">
+          <span className="af-label">{t('import.settingsWord')}</span>
+          <h3 className="af-ca-title">{t('import.platforms.title')}</h3>
+        </div>
+      )}
 
       {rows === null ? (
         <p className="af-ca-note" role="status">

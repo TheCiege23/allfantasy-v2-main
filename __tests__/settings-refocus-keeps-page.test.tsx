@@ -108,9 +108,11 @@ describe('useSettingsProfile refetch', () => {
 })
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }))
-vi.mock('@/components/i18n/LanguageProviderClient', () => ({
-  useLanguage: () => ({ t: (k: string) => k, tInterpolate: (k: string) => k }),
-}))
+// `useOptionalLanguage` too: the section's own strings come through useMessages, which reads it.
+vi.mock('@/components/i18n/LanguageProviderClient', () => {
+  const value = { t: (k: string) => k, tInterpolate: (k: string) => k, language: 'en' }
+  return { useLanguage: () => value, useOptionalLanguage: () => value }
+})
 vi.mock('@/lib/connected-accounts', () => ({
   getConnectedAccounts: vi.fn(async () => ({ providers: [], hasPassword: true })),
   disconnectConnectedAccount: vi.fn(),
