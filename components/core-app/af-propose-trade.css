@@ -74,7 +74,7 @@ html[data-mode='light'] .af-ptf {
 }
 .af-ptf-head h2 { margin: 2px 0 2px; font-size: 20px; font-weight: 800; letter-spacing: -0.01em; outline: none; }
 .af-ptf-head p { margin: 0; font-size: 13px; color: var(--muted); }
-.af-ptf-step { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.af-ptf-step { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
 .af-ptf-head-actions { display: flex; align-items: center; gap: 12px; }
 .af-ptf-check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; color: var(--text2); cursor: pointer; }
 .af-ptf-check input { width: 18px; height: 18px; accent-color: var(--accent); }
@@ -121,7 +121,7 @@ html[data-mode='light'] .af-ptf {
 button.af-ptf-col-head:hover:not(:disabled) { background: var(--chip); }
 button.af-ptf-col-head:disabled { cursor: not-allowed; opacity: 0.6; }
 .af-ptf-col-name { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-size: 13px; font-weight: 700; }
-.af-ptf-col-name em { font-style: normal; font-size: 11px; font-weight: 600; color: var(--muted); }
+.af-ptf-col-name em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--muted); }
 .af-ptf-col[data-selected='true'] .af-ptf-col-name > span { color: var(--accent); }
 .af-ptf-col-cta { font-size: 12px; font-weight: 700; color: var(--accent); }
 .af-ptf-avatar {
@@ -129,7 +129,7 @@ button.af-ptf-col-head:disabled { cursor: not-allowed; opacity: 0.6; }
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--chip); border: 1px solid var(--line); color: var(--text2); font-size: 12px; font-weight: 800;
 }
-.af-ptf-chip .af-ptf-avatar { width: 30px; height: 30px; font-size: 11px; }
+.af-ptf-chip .af-ptf-avatar { width: 30px; height: 30px; font-size: 12px; }
 
 /* ── Player cards ───────────────────────────────────────────────────────── */
 .af-ptf-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -155,14 +155,14 @@ button.af-ptf-col-head:disabled { cursor: not-allowed; opacity: 0.6; }
 }
 button.af-ptf-card-main { cursor: pointer; padding-right: 30px; }
 .af-ptf-card-eyebrow, .af-ptf-card-player { display: flex; align-items: center; gap: 4px; max-width: 100%; }
-.af-ptf-card-eyebrow, .af-ptf-card-stats { font-size: 11px; font-weight: 600; color: var(--text2); }
+.af-ptf-card-eyebrow, .af-ptf-card-stats { font-size: 12px; font-weight: 600; color: var(--text2); }
 .af-ptf-card-eyebrow > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .af-ptf-card-eyebrow > img { flex: none; object-fit: contain; }
 .af-ptf-card-player > img { flex: none; border-radius: 6px; object-fit: cover; }
 .af-ptf-card-name { font-size: 14px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .af-ptf-card-tag {
   margin-top: 3px; padding: 1px 6px; border-radius: 4px; background: var(--text); color: var(--surface);
-  font-size: 11px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;
+  font-size: 12px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;
 }
 .af-ptf-card-check {
   position: absolute; top: 8px; right: 8px; width: 20px; height: 20px; border-radius: 50%;
@@ -179,7 +179,7 @@ button.af-ptf-card-main { cursor: pointer; padding-right: 30px; }
 
 /* ── Picks and FAAB (step 2) ────────────────────────────────────────────── */
 .af-ptf-extras { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
-.af-ptf-sub { display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.af-ptf-sub { display: block; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .af-ptf-picks { display: flex; flex-wrap: wrap; gap: 6px; }
 .af-ptf-picks .af-trp-group { flex-basis: 100%; }
 .af-ptf-cards .af-trp-group { grid-column: 1 / -1; }
@@ -206,7 +206,7 @@ button.af-ptf-card-main { cursor: pointer; padding-right: 30px; }
 .af-ptf-sum-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .af-ptf-sum-cols ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .af-ptf-sum-cols li { display: flex; flex-direction: column; gap: 2px; font-size: 13px; font-weight: 700; }
-.af-ptf-sum-cols small { font-size: 11px; font-weight: 500; color: var(--muted); }
+.af-ptf-sum-cols small { font-size: 12px; font-weight: 500; color: var(--muted); }
 .af-ptf-to { display: flex; align-items: center; gap: 6px; }
 .af-ptf-to select {
   min-height: 36px; max-width: 100%; padding: 0 6px; border-radius: 8px; border: 1px solid var(--line);

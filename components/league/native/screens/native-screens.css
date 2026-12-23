@@ -491,7 +491,7 @@
   .nls-givegets > div { padding: 12px; }
   .nls-givegets li { font-size: 13px; }
   .nls-givegets li[data-media] { gap: 8px; }
-  .nls-givegets li[data-media] .nls-pavatar { width: 28px; height: 28px; font-size: 11px; }
+  .nls-givegets li[data-media] .nls-pavatar { width: 28px; height: 28px; font-size: 12px; }
   .nls-givegets li small { display: block; margin-left: 0; }
   .nls-offer-actions > .nls-btn { flex: 1 1 0; }
   .nls-grade-big b { font-size: 56px; }
@@ -831,7 +831,7 @@ li[data-row-swap] > .nls-lrow:hover { background: var(--raised); }
 /* A commissioner review: neither side is the viewer, so neither box is highlighted. */
 .nl-workspace[data-format=redraft] .nls-givegets[data-neutral] > div:last-child { border-color: var(--line); }
 .nl-workspace[data-format=redraft] .nls-givegets[data-neutral] > div:last-child .nls-label { color: var(--muted); }
-.nls-offer-status { color: var(--muted); font: 700 11px/1.2 var(--nl-mono); letter-spacing: .06em; text-transform: uppercase; }
+.nls-offer-status { color: var(--muted); font: 700 12px/1.2 var(--nl-mono); letter-spacing: .06em; text-transform: uppercase; }
 .nls-offer-status[data-tone=good] { color: var(--good); }
 .nls-offer-status[data-tone=bad] { color: var(--bad); }
 .nls-offer-status[data-tone=warn] { color: var(--warn); }

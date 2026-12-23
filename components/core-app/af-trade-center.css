@@ -2870,7 +2870,7 @@ html[data-mode='light'] .af-core .af-tc {
   background: transparent; color: var(--muted); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
 }
 .af-tcp-tab[data-on='true'] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18); }
-.af-tcp-count { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--text); font-size: 11px; text-align: center; }
+.af-tcp-count { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--text); font-size: 12px; text-align: center; }
 .af-tcp-empty, .af-tcp-hint { margin: 0; padding: 18px; border: 1px dashed var(--line2); border-radius: var(--af-radius-card, 16px); color: var(--muted); font-size: 14px; }
 .af-tcp-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 14px; align-items: start; }
 .af-tcp-list { display: flex; flex-direction: column; gap: 10px; }
@@ -2882,7 +2882,7 @@ html[data-mode='light'] .af-core .af-tc {
 .af-tcp-card:hover { border-color: var(--line2); }
 .af-tcp-card[data-on='true'] { border-color: var(--accent-line); box-shadow: 0 0 0 1px var(--accent-line) inset; }
 .af-tcp-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.af-tcp-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--surface2); color: var(--text2); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.af-tcp-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--surface2); color: var(--text2); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
 .af-tcp-card[data-status='incoming'] .af-tcp-chip, .af-tcp-card[data-status='votes'] .af-tcp-chip { background: var(--accent-soft); color: var(--text); }
 .af-tcp-when { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .af-tcp-token .af-trp-face { background: var(--surface2); }
@@ -2892,7 +2892,7 @@ html[data-mode='light'] .af-core .af-tc {
 .af-tcp-side { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 .af-tcp-swap { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--surface2); color: var(--muted); font-size: 14px; }
 .af-tcp-token { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; max-width: 76px; }
-.af-tcp-token-name { max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text2); font-size: 11px; }
+.af-tcp-token-name { max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text2); font-size: 12px; }
 .af-tcp-detail { position: sticky; top: 12px; padding: 16px; border: 1px solid var(--line); border-radius: var(--af-radius-card, 16px); background: var(--surface); }
 .af-tcp-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .af-tcp-detail-head h3 { margin: 0; font-size: 17px; color: var(--text); }
@@ -2908,9 +2908,9 @@ html[data-mode='light'] .af-core .af-tc {
 .af-tcp-team[data-viewer] { border-color: var(--accent-line); }
 .af-tcp-team header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .af-tcp-team header img, .af-tcp-avatar { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; }
-.af-tcp-avatar { display: inline-flex; align-items: center; justify-content: center; background: var(--surface); color: var(--text2); font-size: 11px; font-weight: 800; }
+.af-tcp-avatar { display: inline-flex; align-items: center; justify-content: center; background: var(--surface); color: var(--text2); font-size: 12px; font-weight: 800; }
 .af-tcp-team header b { flex: 1; min-width: 0; color: var(--text); font-size: 15px; }
-.af-tcp-standing { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.af-tcp-standing { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .af-tcp-standing[data-standing='accepted'] { color: var(--good); }
 .af-tcp-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 12px; }
 /* Inside a team's block the two directions are plain columns, not cards within a card. */
