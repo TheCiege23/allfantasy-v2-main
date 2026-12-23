@@ -29,6 +29,20 @@ async function screen(stage,input){
   const dismiss=async()=>{
     for(const key of ['draft-intro-skip','draft-youre-up-dismiss'])if(id(key))await press(id(key))
   }
+  const target=async k=>{
+    let block=''
+    for(let i=0;i<24;i++){
+      await dismiss()
+      const el=await ready(k)
+      el.scrollIntoView({block:'center',behavior:'instant'})
+      await sleep(100)
+      const rect=el.getBoundingClientRect()
+      const top=document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)
+      if(el.isConnected&&!el.disabled&&el.contains(top))return {button:el}
+      block=top?.closest('[data-testid]')?.dataset.testid||top?.className?.toString()?.slice(0,42)
+    }
+    throw Error('blocked by '+block)
+  }
   const menu=async()=>{
     await ready('draft-topbar-menu-toggle')
     await dismiss()
@@ -85,7 +99,7 @@ async function screen(stage,input){
         await click('g30-review-edit-'+k)
         await click('g30-step-review')
       }
-      return {button:await ready('g30-create-league-submit')}
+      return await target('g30-create-league-submit')
     }
     if(stage==='bid'){
       await ready('draft-topbar-menu-toggle')
@@ -106,15 +120,18 @@ async function screen(stage,input){
       const years=all('button',await ready('contract-years-picker')).find(b=>/\b3\b/.test(b.textContent))
       await press(years)
       check(years.getAttribute('aria-pressed')==='true','term')
-      if(dock){amount.blur();return {button:await ready(send)}}
+      if(dock){amount.blur();return await target(send)}
       await click('auction-bid-plus')
       check(amount.value==='13','plus')
       await click('auction-bid-minus')
       check(amount.value==='12','minus')
       await dismiss()
-      return {button:await ready('auction-bid-button')}
+      return await target('auction-bid-button')
     }
     if(stage==='pause'){
+      await ready('draft-topbar-menu-toggle')
+      await sleep(800)
+      await dismiss()
       await menu()
       const mute=await ready('draft-topbar-timer-mute-toggle')
       const before=mute.getAttribute('aria-pressed')
@@ -123,15 +140,15 @@ async function screen(stage,input){
       await click('draft-topbar-timer-mute-toggle')
       await dismiss()
       await click('draft-topbar-open-settings')
-      return {button:await ready('draft-commissioner-pause')}
+      return await target('draft-commissioner-pause')
     }
-    if(stage==='resume')return {button:await ready('draft-commissioner-resume')}
+    if(stage==='resume')return await target('draft-commissioner-resume')
     if(stage==='timer'){
       await ready('draft-commissioner-pause')
       await fill(await ready('draft-commissioner-timer-preset'),'120s')
-      return {button:await ready('draft-commissioner-set-timer')}
+      return await target('draft-commissioner-set-timer')
     }
-    if(stage==='reset')return {button:await ready('draft-commissioner-reset-timer')}
+    if(stage==='reset')return await target('draft-commissioner-reset-timer')
     if(stage==='panels'){
       const switches=all('button[data-testid^="draft-commissioner-toggle-"]').filter(b=>!b.disabled)
       for(const sw of switches){
