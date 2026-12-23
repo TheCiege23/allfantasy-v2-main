@@ -892,3 +892,18 @@
 .af3a-standing[data-tone='good'] { background-color: var(--good-soft, rgba(34, 197, 94, 0.15)); color: var(--good, #22c55e); }
 .af3a-standing[data-tone='warn'] { background-color: var(--warn-soft, rgba(234, 179, 8, 0.15)); color: var(--warn, #eab308); }
 .af3a-standing[data-tone='bad'] { background-color: var(--bad-soft, rgba(239, 68, 68, 0.15)); color: var(--bad, #ef4444); }
+
+/*
+ * ROOM FOR THE LEAGUE STATUS PILL ON THE DASHBOARD (2026-12-23).
+ *
+ * Matchup card: tile, body, score in one row left the body 54px on a 280px phone, and the pill under the league
+ * name (up to 146px wide) ran out of it. With a pill the card may wrap, and the body asks for the pill's width,
+ * so the score moves under it when there is not room for both.
+ * League tiles: two to a row on a phone, each tile is narrower than the widest pill below about 406px, so the
+ * pill was cut off at the tile's edge. A tile with a pill takes the full row there.
+ */
+.af3a-match:has([data-league-progress]) { flex-wrap: wrap; }
+.af3a-match:has([data-league-progress]) .af3a-match-body { flex: 1 1 152px; }
+@media (max-width: 410px) {
+  .af-core .af3a-home-leagues .af3a-league:has([data-league-progress]) { grid-column: 1 / -1; }
+}

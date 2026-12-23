@@ -5263,3 +5263,15 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+/*
+ * League rows with a status pill may wrap (2026-12-23). In one line the pill took the room and the league name
+ * beside it was cut to nothing on a narrow phone. When the name would get less than 96px, the pill and what
+ * follows it move to a second line.
+ */
+.af-core .af-pf-picker-row:has([data-league-progress]) { flex-wrap: wrap; row-gap: 2px; }
+.af-core .af-pf-picker-row:has([data-league-progress]) .af-pf-picker-name { flex-basis: 96px; }
+/* On a line of its own the platform and season stay at the right edge, where every other row has them. */
+.af-core .af-pf-picker-row:has([data-league-progress]) .af-pf-picker-where { margin-left: auto; }
+.af-core .af-pf-triage-lg-btn:has([data-league-progress]) { flex-wrap: wrap; row-gap: 2px; padding-block: 6px; }
+.af-core .af-pf-triage-lg-btn:has([data-league-progress]) .af-pf-triage-lg-name { flex: 1 1 96px; max-width: max-content; }

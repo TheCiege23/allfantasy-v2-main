@@ -70,8 +70,8 @@ for (const width of [320, 390, 1440]) {
   })
 }
 
-// The pill sets its own size, so this is the size a row gets unless a stylesheet overrides it. The rows that are
-// still too narrow for it hold the old 11px (the last rule in components/core-app/af-core.css).
+// The pill sets its own size, so this is the size a row gets unless a stylesheet overrides it. No stylesheet
+// should: every row that shows the pill has room for it at 12px (e2e/fit/league-progress-everywhere.fit.ts).
 test('league progress text is at least 12px', async ({ page }) => {
   await page.setContent(`<main class="af-core">${results.map(panels).join('')}</main>`)
   const sizes = await page.locator('[data-league-progress]')
