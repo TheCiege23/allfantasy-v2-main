@@ -148,6 +148,8 @@ const english = {
   historyUnavailable: 'Source unavailable · Saved seasons are still available.',
   historyPending: 'History repair started. Check league history for progress.',
   historyError: 'Could not verify all seasons. Check league history before retrying.',
+  connect: 'Connect',
+  connectPrefix: 'Connect Yahoo for ',
   syncPrefix: 'Sync ',
   sync: 'Sync',
   openPrefix: 'Open ',
@@ -305,6 +307,8 @@ const spanish: typeof english = {
   historyUnavailable: 'Fuente no disponible · Se conservan las temporadas guardadas.',
   historyPending: 'Reparación iniciada. Consulta el historial para ver el progreso.',
   historyError: 'No se pudieron verificar todas las temporadas. Revisa el historial antes de volver a intentarlo.',
+  connect: 'Conectar',
+  connectPrefix: 'Conectar Yahoo para ',
   syncPrefix: 'Sincronizar ',
   sync: 'Actualizar',
   openPrefix: 'Abrir ',
@@ -332,10 +336,10 @@ export function syncMessages(es: boolean) {
   }
   const labels = es ? {
     fresh: 'Sincronizada', stale: 'Desactualizada', failed: 'Error', syncing: 'Sincronizando', never_synced: 'Sin sincronizar',
-    not_applicable: 'Manual', paused: 'En pausa', reconnect: 'Reconectar',
+    not_applicable: 'Manual', paused: 'En pausa', reconnect: 'Reconectar', pasted: 'Copia pegada',
   } : {
     fresh: 'Synced', stale: 'Out of date', failed: 'Sync failed', syncing: 'Syncing', never_synced: 'No sync yet',
-    not_applicable: 'Manual', paused: 'Paused', reconnect: 'Reconnect',
+    not_applicable: 'Manual', paused: 'Paused', reconnect: 'Reconnect', pasted: 'Pasted copy',
   }
   return { messages, labels }
 }

@@ -15,6 +15,10 @@ on:
       - 'lib/league-import/espn/espnPublicMemberImport.ts'
       - 'lib/league-import/sleeper/SleeperLeagueCreationBootstrapService.ts'
       - 'lib/import-os/collector/applySleeperLeagueSync.ts'
+      - 'lib/import-os/collector/syncConnectedSleeperLeague.ts'
+      - 'lib/import-os/collector/normalizedLoader.ts'
+      - 'lib/import-os/collector/manualRefresh.ts'
+      - 'lib/import-os/collector/lineupRefresh.ts'
       # A manager's lineup and trades are found by the season roster's key, which these write, move and read.
       - 'lib/league-runtime/seasonRosterPlan.ts'
       - 'lib/league-runtime/releaseSeasonRosterKeys.ts'

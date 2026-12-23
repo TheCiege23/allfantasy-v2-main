@@ -18,11 +18,11 @@ const LEAGUE = {
   lastSyncedAt: '2026-01-01T00:00:00.000Z',
 }
 
-function mockFetch(resync: { status: number; body: Record<string, unknown> }) {
+function mockFetch(resync: { status: number; body: Record<string, unknown> }, league: object = LEAGUE) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
-      if (url.includes('/api/league/list')) return new Response(JSON.stringify({ leagues: [LEAGUE] }), { status: 200 })
+      if (url.includes('/api/league/list')) return new Response(JSON.stringify({ leagues: [league] }), { status: 200 })
       if (url.includes('/api/leagues/import/resync')) return new Response(JSON.stringify(resync.body), { status: resync.status })
       throw new Error(`unexpected fetch ${url}`)
     }),
@@ -59,5 +59,17 @@ describe('ImportedLeaguesPanel resync', () => {
     expect((await screen.findByTestId('resync-error-L1')).textContent).toBe(error)
     expect(screen.getByRole('button', { name: /retry/i })).toBeTruthy()
     expect(screen.queryByText('just now')).toBeNull()
+  })
+})
+
+describe('a league pasted from Yahoo', () => {
+  it('is called a pasted copy and offers the connection that would update it, not a resync that cannot', async () => {
+    const pasted = { yahooLeagueId: '424242', pastedAt: '2026-01-01T00:00:00.000Z' }
+    mockFetch({ status: 200, body: {} }, { ...LEAGUE, platform: 'yahoo', platformLeagueId: 'nfl.l.424242', syncStatus: 'synced', pasted })
+    render(<ImportedLeaguesPanel />)
+    expect(await screen.findByText('Pasted copy')).toBeTruthy()
+    expect(screen.queryByText('Active')).toBeNull()
+    expect(screen.queryByRole('button', { name: /resync/i })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Connect Yahoo' }).getAttribute('href')).toBe('/core/sync?league=af_1')
   })
 })

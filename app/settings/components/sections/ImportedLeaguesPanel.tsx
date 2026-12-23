@@ -36,6 +36,8 @@ type LeagueRow = {
   userRole?: string | null
   navigationLeagueId?: string | null
   hasUnifiedRecord?: boolean | null
+  /** Still only what somebody pasted from Yahoo, so nothing refreshes it until Yahoo is connected. */
+  pasted?: object | null
 }
 
 function platformLabel(p?: string): string {
@@ -47,8 +49,9 @@ function platformLabel(p?: string): string {
 }
 
 /** `label` is a translation key. */
-function syncPill(status?: string | null): { label: string; color: string; bg: string } {
-  const s = (status ?? "").toLowerCase()
+function syncPill({ syncStatus, pasted }: LeagueRow): { label: string; color: string; bg: string } {
+  if (pasted) return { label: "settings.importedLeagues.pasted", color: "var(--muted2)", bg: "color-mix(in srgb, var(--muted) 16%, transparent)" }
+  const s = (syncStatus ?? "").toLowerCase()
   if (s === "syncing" || s === "pending" || s === "importing")
     return { label: "settings.importedLeagues.syncing", color: "var(--accent-cyan-strong)", bg: "color-mix(in srgb, var(--accent-cyan) 16%, transparent)" }
   if (s === "error" || s === "failed")
@@ -253,7 +256,7 @@ export function ImportedLeaguesPanel() {
             // A sync status only means something for an IMPORTED league. A native AllFantasy league has
             // nothing to sync, and the pill's "Active" default read as an import that was fine.
             const imported = IMPORT_PLATFORMS.has((l.platform ?? "").toLowerCase())
-            const pill = imported ? syncPill(l.syncStatus) : null
+            const pill = imported ? syncPill(l) : null
             const managers = l.teamCount ?? l.leagueSize
             const meta = [
               platformLabel(l.platform),
@@ -303,7 +306,15 @@ export function ImportedLeaguesPanel() {
                   >
                     <ExternalLink className="h-3.5 w-3.5" /> {t("settings.importedLeagues.open")}
                   </Link>
-                  {canResync(l) ? (
+                  {l.pasted ? (
+                    <Link
+                      href={`/core/sync?league=${encodeURIComponent(l.navigationLeagueId || l.id)}`}
+                      className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-medium"
+                      style={{ borderColor: "var(--border)", color: "var(--muted2)" }}
+                    >
+                      {t("settings.importedLeagues.connect")}
+                    </Link>
+                  ) : canResync(l) ? (
                     <button
                       type="button"
                       onClick={() => void resync(l)}

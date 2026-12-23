@@ -17,7 +17,12 @@ import { platformLeagueIdWhere } from '@/lib/league-import/samePlatformLeague'
 import { SYSTEM_LEAGUE_OWNER_ID } from '@/lib/league-import/systemLeagueOwner'
 import type { YahooImportPayload } from '@/lib/league-import/adapters/yahoo/types'
 import { alignPastedYahooTeams } from './alignPastedYahooTeams'
-import { buildYahooSnapshotPayload, parseYahooSnapshotSourceId } from './yahooSnapshotModel'
+import {
+  buildYahooSnapshotPayload,
+  isPastedYahooLeagueSettings,
+  parseYahooSnapshotSourceId,
+  yahooSnapshotLeague,
+} from './yahooSnapshotModel'
 import { resolveYahooSnapshotPlayerIds } from './yahooSnapshotPlayerIdResolver'
 import { emptyYahooSnapshot, type YahooLeagueSnapshot } from './yahooSnapshotTypes'
 
@@ -94,8 +99,13 @@ export async function loadYahooSnapshotPayload(userId: string, sourceId: string)
  * team over whichever one held that place last time, and move people between teams. Trying again costs nothing.
  */
 async function keepStoredTeamKeys(userId: string, payload: YahooImportPayload): Promise<YahooImportPayload> {
-  const { leagueKey, season, sport } = payload.league
-  if (season == null) return payload
+  const copy = await storedCopy(userId, payload.league)
+  return copy ? alignPastedYahooTeams(payload, await loadStoredYahooTeams(copy.id)) : payload
+}
+
+async function storedCopy(userId: string, league: Pick<YahooImportPayload['league'], 'leagueKey' | 'season' | 'sport'>) {
+  const { leagueKey, season, sport } = league
+  if (season == null) return null
   const copies = await prisma.league.findMany({
     where: {
       platform: 'yahoo',
@@ -104,8 +114,39 @@ async function keepStoredTeamKeys(userId: string, payload: YahooImportPayload): 
       userId: { in: [userId, SYSTEM_LEAGUE_OWNER_ID] },
     },
     orderBy: { createdAt: 'asc' },
-    select: { id: true, userId: true },
+    select: { id: true, userId: true, name: true, settings: true },
   })
-  const copy = copies.find((row) => row.userId === userId) ?? copies[0]
-  return copy ? alignPastedYahooTeams(payload, await loadStoredYahooTeams(copy.id)) : payload
+  return copies.find((row) => row.userId === userId) ?? copies[0] ?? null
+}
+
+/** The league behind a Yahoo link, when this account already has it. */
+export type YahooSnapshotExisting = {
+  leagueId: string
+  name: string | null
+  /** Yahoo keeps it up to date by itself now, so there is nothing to paste. */
+  live: boolean
+  /** How they said they run it and which team they hold, so that pasting it again does not ask twice. */
+  runBy: 'me' | 'member'
+  teamId: string | null
+}
+
+/** Null for a league they are not in: a league mate's copy is joined by importing it, not updated. */
+export async function yahooSnapshotExisting(
+  userId: string,
+  snapshot: YahooLeagueSnapshot,
+): Promise<YahooSnapshotExisting | null> {
+  const copy = await storedCopy(userId, yahooSnapshotLeague(snapshot))
+  if (!copy) return null
+  const own = await prisma.leagueTeam.findFirst({
+    where: { leagueId: copy.id, claimedByUserId: userId, lifecycleState: { not: 'ARCHIVED' } },
+    select: { externalId: true },
+  })
+  if (copy.userId !== userId && !own) return null
+  return {
+    leagueId: copy.id,
+    name: copy.name,
+    live: !isPastedYahooLeagueSettings(copy.settings),
+    runBy: copy.userId === userId ? 'me' : 'member',
+    teamId: own?.externalId ?? null,
+  }
 }

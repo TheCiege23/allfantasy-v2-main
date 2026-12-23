@@ -8,6 +8,8 @@ export type Existing = {
   canRepairHistory?: boolean
   historyHealth?: import("@/lib/league-import/sleeper/historyHealth").SleeperHistoryHealth
   syncKey: string | null
+  /** Still only what somebody pasted from Yahoo, so it does not update by itself. */
+  pasted?: boolean
   paused: boolean
   freshness: SyncFreshness
   id: string
