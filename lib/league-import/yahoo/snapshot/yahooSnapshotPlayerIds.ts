@@ -17,6 +17,8 @@
  *    the team code (`PHI`).
  *  - Fitting rows that carry DIFFERENT Sleeper ids are two people: refused, counted `ambiguous`.
  *    Several rows carrying the SAME Sleeper id are one person filed twice, and resolve.
+ *  - A name nobody is filed under may be the short or long form of one ("Cam Ward" / "Cameron Ward"):
+ *    same surname, club and position, and one Sleeper id, or it is refused (`relatedFirstNames`).
  *  - Two pasted players landing on one Sleeper id means one of them is wrong: both refused.
  *  - Anything else stays `yahoo-paste:` and is counted — never guessed. An unresolved player keeps his
  *    name, position and club in `player_metadata`, exactly as before.
@@ -30,8 +32,10 @@ import { teamDefenseSleeperId } from '@/lib/core-app/teamDefenseCrosswalk'
 import {
   compatibleRoles,
   looseNflNameKey,
+  nflNameParts,
   nflPositionGroups,
   nflTeamCode,
+  relatedFirstNames,
 } from '@/lib/player-identity/nflFantraxIdentityPlan'
 import type { YahooImportPayload } from '@/lib/league-import/adapters/yahoo/types'
 
@@ -104,6 +108,8 @@ export function yahooPasteNameKeys(refs: readonly YahooPastePlayerRef[]): { exac
 export function planYahooSnapshotPlayerIds(
   refs: readonly YahooPastePlayerRef[],
   rows: readonly YahooPasteIdentityRow[],
+  /** EVERY NFL row sharing a surname with a player `rows` could not name. Empty switches the short-name rule off. */
+  surnameRows: readonly YahooPasteIdentityRow[] = [],
 ): { ids: Map<string, string>; coverage: YahooSnapshotPlayerIdCoverage } {
   const byName = new Map<string, YahooPasteIdentityRow[]>()
   for (const row of rows) {
@@ -130,7 +136,13 @@ export function planYahooSnapshotPlayerIds(
       coverage.unmatched++
       continue
     }
-    const fitting = (byName.get(looseNflNameKey(normalizePlayerName(ref.name))) ?? []).filter(
+    const key = looseNflNameKey(normalizePlayerName(ref.name))
+    const named = byName.get(key)
+    const { first, surname } = nflNameParts(key)
+    const fitting = (named ?? surnameRows.filter((row) => {
+      const other = nflNameParts(looseNflNameKey(normalizePlayerName(row.canonicalName ?? '')))
+      return surname !== '' && other.surname === surname && relatedFirstNames(first, other.first)
+    })).filter(
       (row) => nflTeamCode(row.currentTeam) === team && compatibleRoles(nflPositionGroups(row.position), roles),
     )
     const sleeperIds = new Set(fitting.map((row) => row.sleeperId?.trim()).filter((id): id is string => Boolean(id)))

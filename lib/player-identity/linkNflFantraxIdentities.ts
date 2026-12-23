@@ -40,7 +40,7 @@ export async function readRowsByLooseName(looseKeys: string[]): Promise<LinkRow[
  * "Andru"). The stored name is compared the same way as above; a surname holds only letters, digits
  * and spaces, so it carries no LIKE wildcard. A failed read finds none, which switches the rule off.
  */
-async function readRowsBySurname(surnames: string[]): Promise<LinkRow[]> {
+export async function readRowsBySurname(surnames: string[]): Promise<LinkRow[]> {
   try {
     const patterns = surnames.map((surname) => `% ${surname}`)
     const found = await prisma.$queryRaw<LinkRow[]>`
