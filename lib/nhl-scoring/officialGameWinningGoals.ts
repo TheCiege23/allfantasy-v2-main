@@ -91,10 +91,14 @@ export async function fetchOfficialNhlSkaterDay(date: string, fetchImpl: typeof 
     const url = new URL('https://api.nhle.com/stats/rest/en/skater/summary')
     url.searchParams.set('isAggregate', 'false')
     url.searchParams.set('isGame', 'true')
-    url.searchParams.set('cayenneExp', `gameDate="${date}"`)
-    // Explicit ordering is required: the API's default order can overlap pages.
+    // Since 2026-12-20 the API answers 400 to any filter or order but the ones NHL.com's own by-game
+    // report sends, so both are copied from it. gameTypeId 2 is the regular season, the only boxes we fill.
+    url.searchParams.set('cayenneExp', `gameDate<="${date} 23:59:59" and gameDate>="${date}" and gameTypeId=2`)
+    // A player has one game a day, so ending on playerId fixes the order and pages cannot overlap.
     url.searchParams.set('sort', JSON.stringify([
-      { property: 'gameId', direction: 'ASC' },
+      { property: 'points', direction: 'DESC' },
+      { property: 'goals', direction: 'DESC' },
+      { property: 'assists', direction: 'DESC' },
       { property: 'playerId', direction: 'ASC' },
     ]))
     url.searchParams.set('limit', String(limit))
