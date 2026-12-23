@@ -128,11 +128,24 @@ export function __resetSharedProfileLoadForTests(): void {
 export function useSettingsProfile() {
   const { data: session, status, update: updateSession } = useSession()
   const sessionId = (session?.user as { id?: unknown } | undefined)?.id
-  const userId = status === "authenticated" && typeof sessionId === "string" ? sessionId : null
-  const viewer = useMemo<Viewer>(() => ({
-    signedIn: status === "authenticated" ? true : status === "unauthenticated" ? false : null,
-    userId,
-  }), [status, userId])
+  const sessionUserId = typeof sessionId === "string" ? sessionId : null
+  /*
+   * ⚠ next-auth SAYS "loading" IN TWO DIFFERENT SITUATIONS, and only one of them means "viewer
+   * unknown". Before the first session answer there is no session at all. But `update()` — which every
+   * successful save calls — also flips the status to "loading" for the length of its two requests,
+   * and the session it already had is still there. Reading the bare status made each save look like
+   * a change of viewer: the profile was hidden, SettingsApp swapped the whole page for its full-screen
+   * loader, and when the status came back the save found a "different" viewer and answered false. So
+   * the data was stored, the page flashed, and nothing ever said "Saved".
+   *
+   * A session that is still held while "loading" is the same signed-in viewer.
+   */
+  const signedIn: boolean | null =
+    status === "authenticated" ? true : status === "unauthenticated" ? false : sessionUserId ? true : null
+  const userId = signedIn ? sessionUserId : null
+  const viewer = useMemo<Viewer>(() => ({ signedIn, userId }), [signedIn, userId])
+  /** Still waiting for the FIRST session answer — the only "loading" that has nobody to load for. */
+  const awaitingSession = status === "loading" && signedIn === null
   // Hide the previous viewer's state during render, before effects run. A new visit to
   // the same account also gets a new token, so an older request cannot win an A/B/A race.
   const [owner, setOwner] = useState(viewer)
@@ -210,7 +223,9 @@ export function useSettingsProfile() {
     setSessionExpired(false)
     setSaving(false)
     setLoading(true)
-    if (status === "loading") return
+    // Not the bare status: this effect must not re-run (and wipe the page) when a session refresh
+    // passes through "loading" and back for the same person.
+    if (awaitingSession) return
 
     active.current = viewer
     void applyLoad(reusable(sharedLoad, viewer) ? sharedLoad : startLoad(viewer))
@@ -218,7 +233,7 @@ export function useSettingsProfile() {
       active.current = null
       request.current++
     }
-  }, [applyLoad, status, viewer])
+  }, [applyLoad, awaitingSession, viewer])
 
   const updateProfile = useCallback(
     async (payload: ProfileUpdatePayload) => {
