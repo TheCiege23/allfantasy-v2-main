@@ -1,5 +1,6 @@
 import type { PricedAsset } from '@/lib/hybrid-valuation'
-import { applyDevyPricing, heldDevyOptionValue, type HeldDevyPlayer } from '@/lib/decision-os/trade/leagueAssetRules'
+import { applyDevyPricing, heldDevyOptionValue, type HeldDevyPlayer, type RookieFirsts } from '@/lib/decision-os/trade/leagueAssetRules'
+import { loadRookieFirsts } from '@/lib/devy/rookieFirsts'
 import { normalizeDevyName } from '@/lib/devy/devyPlayerReads'
 import type { TradeAssetInput, TradeConsolePlayerLine } from '@/lib/trade-value-console/types'
 
@@ -45,6 +46,7 @@ const HELD_SELECT = {
   ppaSeasonTotal: true,
   recruitingComposite: true,
   recruitingStars: true,
+  recruitingRanking: true,
   draftEligibleYear: true,
 } as const
 
@@ -57,6 +59,7 @@ type DevyRow = {
   ppaSeasonTotal: number | null
   recruitingComposite: number | null
   recruitingStars: number | null
+  recruitingRanking?: number | null
   draftEligibleYear: number | null
 }
 
@@ -67,7 +70,8 @@ type DevyRow = {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type DevyDelegate = { devyPlayer: { findMany: (args: any) => PromiseLike<unknown> } }
 
-const toHeld = (r: DevyRow): HeldDevyPlayer => ({
+const toHeld = (r: DevyRow, rookieFirsts?: RookieFirsts): HeldDevyPlayer => ({
+  ...(rookieFirsts ? { rookieFirsts, recruitingRanking: r.recruitingRanking ?? null } : {}),
   devyPlayerId: r.id,
   name: r.name,
   sport: r.sport ?? null,
@@ -101,7 +105,8 @@ export async function loadDevyCandidates(
       select: HELD_SELECT,
       take: 200,
     })) as DevyRow[]
-    return rows.map(toHeld)
+    const firsts = rows.length ? await loadRookieFirsts() : undefined
+    return rows.map((r) => toHeld(r, firsts))
   } catch {
     return []
   }
@@ -136,8 +141,9 @@ export async function searchOpenMarketDevy(
       take: opts.limit ?? 5,
     })) as DevyRow[]
     const season = nflSeasonNow(opts.now)
+    const firsts = rows.length ? await loadRookieFirsts() : undefined
     return rows.map((r) => {
-      const option = heldDevyOptionValue(toHeld(r), season)
+      const option = heldDevyOptionValue(toHeld(r, firsts), season)
       return {
         playerId: `${DEVY_ID_PREFIX}${r.id}`,
         name: r.name,
@@ -213,15 +219,16 @@ export function priceOpenMarketDevySide(
   candidates: readonly HeldDevyPlayer[],
   currentSeason: number,
   chartFactor: number | null,
-): Side & { devyPriced: number; unmeasured: string[]; redraftRefused: string[] } {
-  const none = { ...side, devyPriced: 0, unmeasured: [] as string[], redraftRefused: [] as string[] }
+  qbShare = 1,
+): Side & { devyPriced: number; unmeasured: string[]; redraftRefused: string[]; elite: string[] } {
+  const none = { ...side, devyPriced: 0, unmeasured: [] as string[], redraftRefused: [] as string[], elite: [] as string[] }
   if (candidates.length === 0 || !side.lines.some((l) => l.unpriced)) return none
   // Ids arrive tagged; the matcher compares against the bare DevyPlayer id.
   const inputs = side.inputs.map((a) => {
     const id = devyIdOf(a)
     return id && a.kind === 'player' ? { ...a, playerId: id } : a
   })
-  const priced = applyDevyPricing({ inputs, lines: side.lines, priced: side.priced, held: candidates, currentSeason })
+  const priced = applyDevyPricing({ inputs, lines: side.lines, priced: side.priced, held: candidates, currentSeason, qbShare })
   if (priced.devyPriced === 0) return { ...none, unmeasured: priced.unmeasured }
 
   if (chartFactor == null) {
@@ -238,5 +245,5 @@ export function priceOpenMarketDevySide(
     const v = Math.round(p.assetValue.marketValue * chartFactor)
     return { ...p, value: v, assetValue: { ...p.assetValue, marketValue: v } }
   })
-  return { inputs: side.inputs, lines, priced: assets, devyPriced: priced.devyPriced, unmeasured: priced.unmeasured, redraftRefused: [] }
+  return { inputs: side.inputs, lines, priced: assets, devyPriced: priced.devyPriced, unmeasured: priced.unmeasured, redraftRefused: [], elite: priced.elite }
 }

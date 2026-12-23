@@ -7,6 +7,7 @@ import { findMyRoster } from '@/lib/core-app/myRoster'
 import { matchTeamIdForRoster } from '@/lib/leagues/rosterTeamIdentity'
 import { DEVY_RIGHTS_NOT_HELD_STATES } from '@/lib/decision-os/trade/leagueAssetPolicy'
 import { DEVY_BASIS_NOTE, heldDevyOptionValue } from '@/lib/decision-os/trade/leagueAssetRules'
+import { loadRookieFirsts } from '@/lib/devy/rookieFirsts'
 import { getSlotInRoundForOverall } from '@/lib/live-draft-engine/DraftOrderService'
 import { resolvePickOwner } from '@/lib/live-draft-engine/PickOwnershipResolver'
 import type { DraftType, TradedPickRecord } from '@/lib/live-draft-engine/types'
@@ -125,6 +126,7 @@ type HeldPlayer = {
   ppaSeasonTotal: number | null
   recruitingComposite: number | null
   recruitingStars: number | null
+  recruitingRanking?: number | null
   draftEligibleYear: number | null
 }
 
@@ -277,6 +279,7 @@ export async function loadDevyLeagueTab(args: {
             ppaSeasonTotal: true,
             recruitingComposite: true,
             recruitingStars: true,
+            recruitingRanking: true,
             draftEligibleYear: true,
           },
         })) as HeldPlayer[]),
@@ -392,6 +395,7 @@ export async function loadDevyLeagueTab(args: {
     const teamNames = await loadHolderNames(leagueId, [...new Set(held.map((r) => r.rosterId))]).catch(
       () => new Map<string, string>(),
     )
+    const rookieFirsts = await loadRookieFirsts()
     const seen = new Set<string>()
     const rows: DevyTradeValue[] = []
     for (const r of held) {
@@ -406,7 +410,9 @@ export async function loadDevyLeagueTab(args: {
           ppaSeasonTotal: p.ppaSeasonTotal ?? null,
           recruitingComposite: p.recruitingComposite ?? null,
           recruitingStars: p.recruitingStars ?? null,
+          recruitingRanking: p.recruitingRanking ?? null,
           draftEligibleYear: p.draftEligibleYear ?? null,
+          rookieFirsts,
         },
         season,
       )

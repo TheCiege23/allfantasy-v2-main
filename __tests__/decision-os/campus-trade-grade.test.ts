@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { BoardPlayer, SportPointsContext } from '@/lib/decision-os/trade/sportPointsValue'
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
-import { createFootballCombinedPickQuote } from '@/lib/decision-os/trade/footballCampusTradeValue'
+import { createFootballCombinedPickQuote, loadFootballCampusTradeEvidence } from '@/lib/decision-os/trade/footballCampusTradeValue'
 import { resolveAssets, type LeagueTradeChart } from '@/lib/trade-value-console/leagueTradePricing'
 import { createFootballCampusDraftGrader } from '@/lib/decision-os/trade/footballCampusDraftGrade'
 import { gradeSportDynastyDeal } from '@/lib/decision-os/trade/sportDynastyValue'
@@ -253,6 +253,23 @@ it('keeps football Campus and Canton separate when both sides have measured pric
     { division: 'Campus', giveValue: expect.any(Number), getValue: 0 },
     { division: 'Canton', giveValue: 0, getValue: 1200 },
   ] })
+})
+
+// 2026-12-22: only this season's remaining weeks counted, so in December every college player's own points were worth nothing.
+it('counts a football campus player until he can enter the draft, not only the weeks left this season', async () => {
+  mocks.config.mockResolvedValue({ standingsModel: 'unified', collegeScoringSystem: 'ppr', mergedRookieCollegeDraft: false, collegeDraftRounds: 3, rookieDraftRounds: 3 })
+  footballBoard(12)
+  const line = { side: 'give', name: 'Campus WR 0', marketValue: 100, leagueValue: 100 } as never
+  const priceIn = async (classYear: number | null) => {
+    mocks.footballClasses.mockResolvedValue(classYear == null ? new Map() : new Map([['cfb-0', classYear]]))
+    const evidence = await loadFootballCampusTradeEvidence(native, nflChart())
+    return evidence!.price({ kind: 'player', rosterPlayerId: 'cfb-0' }, line)! - 100
+  }
+  const [freshman, sophomore, junior, unknown] = [await priceIn(1), await priceIn(2), await priceIn(3), await priceIn(null)]
+  // 7 weeks left, then 15% a year off each later season of 12 games.
+  expect(sophomore / junior).toBeCloseTo((7 + 12 * 0.85) / 7, 5)
+  expect(freshman / junior).toBeCloseTo((7 + 12 * 0.85 + 12 * 0.85 ** 2) / 7, 5)
+  expect(unknown).toBeCloseTo(junior, 5)
 })
 
 it('prices a verified pre-draft prospect by exact ESPN college ID', async () => {

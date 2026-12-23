@@ -14,4 +14,9 @@ describe('partner evidence at the trade verdict',()=>{
     expect(screen.getByText(/We couldn’t read their roster for this trade/)).toBeTruthy()
     expect(screen.queryByText('What their roster shows')).toBeNull()
   })
+  it('never says their roster went unread when their letter was graded on it',()=>{
+    render(<TradePartnerEvidence copy={s=>s} notes={[]} rosterRead />)
+    expect(screen.queryByText(/couldn’t read their roster/)).toBeNull()
+    expect(screen.getByText('Nothing else stands out on their roster. Ask what they need.')).toBeTruthy()
+  })
 })

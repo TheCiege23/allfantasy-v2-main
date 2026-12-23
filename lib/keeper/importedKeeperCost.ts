@@ -25,6 +25,8 @@ export type KeeperDraftPick = {
   season: number
   round: number
   isKeeper: boolean
+  /** What he cost in an auction draft. Absent or 0 in a snake draft. */
+  price?: number | null
 }
 
 /** Flagged keepers needed before a league's rule counts as measured. */
@@ -39,20 +41,38 @@ export const MIN_MEASURED_KEEPERS = 5
  */
 const SAME_ROUND_SHARE = 2 / 3
 
+/** How many drafts back a rule may be measured when the latest one flags too few keepers. */
+const RULE_LOOKBACK_SEASONS = 2
+
 export type KeeperCostRule =
-  | { rule: 'same_round'; season: number; measured: number; agreeing: number }
+  /** `measuredIn`: the earlier draft the rule was read from, when the latest one flags too few keepers. */
+  | { rule: 'same_round'; season: number; measured: number; agreeing: number; measuredIn?: number }
   | { rule: null; season: number | null; measured: number; agreeing: number; reason: string }
 
 /**
  * The league's keeper cost rule, measured on its latest drafted season: every flagged keeper there
  * that was also drafted the season before, and whether he sits at that same round.
+ *
+ * A platform does not always flag this season's keepers (one production league flagged 22 a year for three
+ * years, then none in 2026). Too few flags says nothing about the rule, so the newest earlier draft that does
+ * show it is used. A draft that shows a DIFFERENT rule ends the search.
  */
 export function measureKeeperCostRule(picks: readonly KeeperDraftPick[]): KeeperCostRule {
-  const seasons = [...new Set(picks.map((p) => p.season))].sort((a, b) => b - a)
-  const season = seasons[0] ?? null
-  if (season == null) {
+  const latest = [...new Set(picks.map((p) => p.season))].sort((a, b) => b - a)[0]
+  if (latest == null) {
     return { rule: null, season: null, measured: 0, agreeing: 0, reason: 'No draft on file for this league yet' }
   }
+  const now = ruleInSeason(picks, latest)
+  if (now.rule || now.measured >= MIN_MEASURED_KEEPERS) return now
+  for (let season = latest - 1; season >= latest - RULE_LOOKBACK_SEASONS; season--) {
+    const before = ruleInSeason(picks, season)
+    if (before.rule) return { ...before, season: latest, measuredIn: season }
+    if (before.measured >= MIN_MEASURED_KEEPERS) return now
+  }
+  return now
+}
+
+function ruleInSeason(picks: readonly KeeperDraftPick[], season: number): KeeperCostRule {
   const previousRound = new Map<string, number>()
   for (const p of picks) if (p.season === season - 1) previousRound.set(p.playerId, p.round)
 
@@ -121,4 +141,97 @@ export function keeperCostsBySleeperId(
 export function draftedIdForName(candidateIds: readonly string[], drafted: ReadonlyMap<string, unknown>): string | null {
   const hits = [...new Set(candidateIds)].filter((id) => drafted.has(id))
   return hits.length === 1 ? hits[0]! : null
+}
+
+/** Auction buys, keepers left out, needed before a league's dollars can be priced in players. */
+const MIN_OPEN_BUYS = 20
+
+export type KeeperPriceRule = {
+  /** The latest auction: next season's price is this one plus `raise`. */
+  season: number
+  /** Dollars added to a kept player's price each season. */
+  raise: number
+  measured: number
+  agreeing: number
+}
+
+/**
+ * An AUCTION league's keeper rule: last season's price plus a fixed raise, measured from its own flagged keepers.
+ *
+ * Two of the leagues we grade keep this way and every price was already on file, unread (measured 2026-12-22): one
+ * adds $5 (120 of 123 keepers in 2026, 118 of 118 in 2025) and one adds $2. Their "rounds" mean nothing in an
+ * auction, so the round rule found no agreement and every keeper deal there was refused.
+ *
+ * The same bar as the round rule: at least MIN_MEASURED_KEEPERS keepers, two thirds of them moved by one amount.
+ */
+export function measureKeeperPriceRule(picks: readonly KeeperDraftPick[]): KeeperPriceRule | null {
+  const season = picks.reduce((max, p) => Math.max(max, p.season), -Infinity)
+  if (!Number.isFinite(season)) return null
+  const inSeason = (s: number) => picks.filter((p) => p.season === s)
+  const priced = (rows: readonly KeeperDraftPick[]) => rows.filter((p) => (p.price ?? 0) > 0)
+  const latest = inSeason(season)
+  if (priced(latest).length * 2 < latest.length) return null
+
+  for (let s = season; s >= season - RULE_LOOKBACK_SEASONS; s--) {
+    const before = new Map(priced(inSeason(s - 1)).map((p) => [p.playerId, p.price!]))
+    const raises = new Map<number, number>()
+    let measured = 0
+    for (const p of priced(inSeason(s))) {
+      const last = p.isKeeper ? before.get(p.playerId) : undefined
+      if (last == null) continue
+      measured += 1
+      raises.set(p.price! - last, (raises.get(p.price! - last) ?? 0) + 1)
+    }
+    if (measured < MIN_MEASURED_KEEPERS) continue
+    const [raise, agreeing] = [...raises].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]!
+    return raise >= 0 && agreeing / measured >= SAME_ROUND_SHARE ? { season, raise, measured, agreeing } : null
+  }
+  return null
+}
+
+/** What next season's right to keep each player costs, in the league's own terms. */
+export type DraftKeeperCosts =
+  | { ok: true; by: 'round'; season: number; byId: Map<string, { round: number }> }
+  | {
+      ok: true
+      by: 'price'
+      season: number
+      raise: number
+      /** Next season's price: what he went for, plus the raise. */
+      byId: Map<string, { price: number }>
+      /** What everyone else went for in that auction: the league's own price of a player. */
+      openBuys: Array<{ playerId: string; price: number }>
+    }
+  | { ok: false; reason: string }
+
+/** Every cost the league's drafts can prove, by whichever rule they show. `season` is the draft they must include. */
+export function keeperCostsFromDrafts(picks: readonly KeeperDraftPick[], season: number): DraftKeeperCosts {
+  const usable = picks.filter((p) => p.season <= season)
+  const notOnFile = { ok: false as const, reason: `This league’s ${season} draft is not on file, so next season’s keeper costs are unknown` }
+  const price = measureKeeperPriceRule(usable)
+  if (!price) {
+    const rule = measureKeeperCostRule(usable)
+    if (rule.rule !== 'same_round') return { ok: false, reason: rule.reason }
+    if (rule.season !== season) return notOnFile
+    return { ok: true, by: 'round', season, byId: new Map([...keeperCostsBySleeperId(usable, rule)].map(([id, c]) => [id, { round: c.costRound }])) }
+  }
+  if (price.season !== season) return notOnFile
+  const rows = usable.filter((p) => p.season === season && (p.price ?? 0) > 0)
+  const openBuys = rows.filter((p) => !p.isKeeper).map((p) => ({ playerId: p.playerId, price: p.price! }))
+  if (openBuys.length < MIN_OPEN_BUYS) return { ok: false, reason: `Too few players were bought in this league’s ${season} auction to price its dollars` }
+  return { ok: true, by: 'price', season, raise: price.raise, byId: new Map(rows.map((p) => [p.playerId, { price: p.price! + price.raise }])), openBuys }
+}
+
+/** One `dw_draft_facts` row as a keeper pick. Null without a season. */
+export function keeperPickFromFact(row: { playerId: string; season: number | null; round: number; metadata: unknown }): KeeperDraftPick | null {
+  if (row.season == null) return null
+  const meta = row.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata) ? (row.metadata as Record<string, unknown>) : {}
+  const price = Number(meta.auctionAmount)
+  return {
+    playerId: row.playerId,
+    season: row.season,
+    round: row.round,
+    isKeeper: meta.isKeeper === true,
+    ...(Number.isFinite(price) && price > 0 ? { price } : {}),
+  }
 }

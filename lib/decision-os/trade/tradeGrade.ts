@@ -163,6 +163,8 @@ export type TradeGradeView =
       /** Every asset, so a card can print the value it was graded on beside each one. */
       lines: TradeGradeLine[]
       moves: TradeGradeMove[]
+      /** Campus-to-Canton with separate standings: each division's own totals, beside the one letter over both. */
+      divisionImpacts?: readonly TradeDivisionImpact[]
       /** The roster-spot credit inside the totals, when the player counts differ. Absent on older grades. */
       rosterSpot?: TradeRosterSpot | null
       /** The viewer's roster utility; the your-team letter is taken on it (see `letterBasis`). */
@@ -569,6 +571,7 @@ export function mirrorTradeGrade(input: TradeGradeView): TradeGradeView {
     getValue: view.giveValue,
     giveMarket: view.getMarket,
     getMarket: view.giveMarket,
+    ...(view.divisionImpacts ? { divisionImpacts: view.divisionImpacts.map((d) => ({ ...d, giveValue: d.getValue, getValue: d.giveValue })) } : {}),
     lines: view.lines.map((l) => ({ ...l, side: l.side === 'give' ? 'get' : 'give' })),
     moves: view.moves.map((m) => ({ ...m, side: m.side === 'give' ? 'get' : 'give' })),
     // The credit stays with the same TOTAL, which this view calls the other side.

@@ -99,7 +99,7 @@ export function receiptGradeFields(receipt: ReceiptLike): {
     gradeLabel: g.graded ? g.label : null,
     gradeWithheld: g.graded ? null : g.reason,
     ...(!g.graded && g.valuationGap ? { valuationGap: g.valuationGap } : {}),
-    ...(!g.graded && g.divisionImpacts ? { divisionImpacts: g.divisionImpacts } : {}),
+    ...(g.divisionImpacts ? { divisionImpacts: g.divisionImpacts } : {}),
     percentDiff: g.graded ? g.percentDiff : null,
     giveValue: g.graded ? g.giveValue : null,
     getValue: g.graded ? g.getValue : null,

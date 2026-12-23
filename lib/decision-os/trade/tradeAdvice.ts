@@ -272,6 +272,6 @@ export function tradeAdviceFor({
   return { action, headline: resultLabels[action], reasons, leagueValuePct, you, partner,
     ...(decisionChanges.length ? { decisionChanges } : {}),
     ...(grade.basis ? { valuationBasis: grade.basis } : {}),
-    ...(!grade.graded && grade.divisionImpacts ? { divisionImpacts: [...grade.divisionImpacts] } : {}),
+    ...(grade.divisionImpacts ? { divisionImpacts: [...grade.divisionImpacts] } : {}),
     ...(evidence?.length ? { evidence } : {}), ...(contracts ? { contracts } : {}) }
 }

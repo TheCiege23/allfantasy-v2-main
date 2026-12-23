@@ -37,7 +37,8 @@ import { gradeTrade, type TradeGradeLine, type TradeGradeView } from './tradeGra
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
 import { playerNamesAgree } from '@/lib/player-identity/externalIdNamespace'
 import { PRIOR_SEASON_APPEARANCES as SOCCER_PRIOR_APPEARANCES } from './soccerBoard'
-import { FULL_SEASON_TEAM_GAMES, KEEPER_OPTION_BASIS, KEEPER_OPTION_SHARE, keeperCostChart, keeperOptionValue, type KeeperCost } from './sportPointsKeeper'
+import { dollarValue, FULL_SEASON_TEAM_GAMES, KEEPER_OPTION_BASIS, KEEPER_OPTION_SHARE, keeperCostChart, keeperCostFor, keeperOptionValue, keeperPriceBasis, mostKeeperValue, type KeeperAuction, type KeeperCost } from './sportPointsKeeper'
+import { keeperCostsNote, keeperCostText, keeperGapNote, settleKeeperDeal } from './keeperDeal'
 import { boardFaabBasis, boardFaabValue, faabLineName, type LeagueFaab } from './boardFaabValue'
 import { roundCostOnChart } from '@/lib/keeper/roundCostOnChart'
 
@@ -405,20 +406,6 @@ export function isNbaDevyLeague(leagueType: string | null | undefined, sport: st
 }
 
 /**
- * Why a league that keeps players past this season is not graded here. This grade counts THIS season
- * only; in a dynasty or keeper league that ignores every season after it — young players most of all —
- * and no model prices those seasons for this sport yet. The supported pro dynasty leagues use
- * the five-season model in `./sportDynastyValue.ts`.
- */
-export function multiSeasonFormatReason(leagueType: string | null | undefined, sport: PointsGradedSport): string | null {
-  const t = String(leagueType ?? '').trim().toLowerCase()
-  // A KEEPER league is graded since 2026-11-30: this season plus a one-season keeper option (`./sportPointsKeeper.ts`).
-  // DEVY and C2C in every points sport since 2026-12-02 (`isProspectLeagueType`): the five-season grade.
-  if (t !== 'salary_cap') return null
-  return `This is a ${t.replace('_', ' ')} league, and ${SPORT_LABEL[sport]} grades so far count this season only — that would ignore every season after it, young players most of all. This deal is not graded.`
-}
-
-/**
  * 🛑 DEVY AND CAMPUS-TO-CANTON ARE GRADED LIKE DYNASTY IN EVERY POINTS SPORT (owner, 2026-12-02: "this needs to
  * exist for native and imported leagues"). Before this only NBA devy and native NBA C2C were; NHL, MLB, college
  * basketball, soccer and imported NBA C2C refused every deal as "this season only".
@@ -647,7 +634,7 @@ export function typicalBoardStarter(
   return value
 }
 
-type Priced = { name: string; value: number; kind?: 'pick' | 'faab' }
+type Priced = { name: string; value: number; kind?: 'pick' | 'faab'; /** Keeper leagues: what keeping him adds (null: cost not on file), and the most it could. */ option?: number | null; most?: number; /** What keeping him costs, in words. */ cost?: string | null }
 
 /** One player's price on the board, or why not — what a value lookup and the trade grade both read. */
 type BoardPlayerPrice =
@@ -702,7 +689,7 @@ export function priceBoardPlayer(
 }
 
 /** A keeper league's costs, and the board's full-season chart they are priced on (`./sportPointsKeeper.ts`). */
-type KeeperPricing = { costs: ReadonlyMap<string, KeeperCost>; chart: readonly number[] }
+type KeeperPricing = { costs: ReadonlyMap<string, KeeperCost>; chart: readonly number[]; perDollar?: number }
 
 function priceSide(
   assets: readonly TradeAssetInput[],
@@ -728,13 +715,10 @@ function priceSide(
       const reason = price.reason.replace(/ — values start at /, ' — grades start at ')
       return { withheld: `${reason} This deal is not graded.`, ...(price.valuationGap ? { valuationGap: price.valuationGap } : {}) }
     }
-    let value = price.value
-    if (keeper) {
-      const option = keeperOptionValue({ asset, player: price.player, replacementPerGame: price.replacementPerGame, ctx, costs: keeper.costs, chart: keeper.chart })
-      if (!option.ok) return { withheld: `${option.reason} This deal is not graded.` }
-      value += option.value
-    }
-    priced.push({ name: price.player.name, value })
+    const option = keeper && keeperOptionValue({ asset, player: price.player, replacementPerGame: price.replacementPerGame, ctx, ...keeper })
+    priced.push({ name: price.player.name, value: price.value,
+      ...(option ? { option: option.ok ? option.value : null, most: mostKeeperValue(price.player, price.replacementPerGame, ctx.sport),
+        cost: option.ok ? keeperCostText(keeperCostFor(keeper!.costs, asset, price.player)) : null } : {}) })
   }
   return { priced }
 }
@@ -750,14 +734,23 @@ export function gradeSportPointsDeal(args: {
   ctx: SportPointsContext
   /** A keeper league's costs on file: each player's value gains the one-season keeper option. */
   keeperCosts?: ReadonlyMap<string, KeeperCost>
+  /** Set when those costs are auction prices, not rounds. */
+  keeperAuction?: KeeperAuction
+  /** A keeper league with no costs on file, and why. Its deals are graded on this season, and say so. */
+  keeperGap?: string
 }): TradeGradeView {
   const { ctx } = args
-  const keeper: KeeperPricing | undefined = args.keeperCosts ? { costs: args.keeperCosts, chart: keeperCostChart(ctx) } : undefined
+  const keeper: KeeperPricing | undefined = args.keeperCosts || args.keeperGap
+    ? { costs: args.keeperCosts ?? new Map(), chart: keeperCostChart(ctx), ...(args.keeperAuction ? { perDollar: dollarValue(ctx, args.keeperAuction) } : {}) }
+    : undefined
   const all = [...args.give, ...args.get]
-  const basis =
-    (keeper ? `${sportPointsBasis(ctx)}${KEEPER_OPTION_BASIS}` : sportPointsBasis(ctx)) +
+  const keeperBasis = args.keeperGap ? ` Keeper value is not counted in this grade. ${args.keeperGap}`
+    : args.keeperAuction ? keeperPriceBasis(args.keeperAuction) : keeper ? KEEPER_OPTION_BASIS : ''
+  const basisWith = (keeperNote: string) =>
+    sportPointsBasis(ctx) + keeperNote +
     (all.some((a) => a.kind === 'pick') ? SEASON_PICK_BASIS : '') +
     (all.some((a) => a.kind === 'faab') ? boardFaabBasis(ctx.faab) : '')
+  let basis = basisWith(keeperBasis)
   if (ctx.window.gamesRemaining <= 0) {
     return { graded: false, reason: `The ${ctx.window.seasonLabel} ${SPORT_LABEL[ctx.sport]} regular season has no games left to play, so there is nothing to grade this deal on.`, basis }
   }
@@ -767,6 +760,14 @@ export function gradeSportPointsDeal(args: {
   const get = priceSide(args.get, ctx, index, keeper)
   if ('withheld' in get) return { graded: false, reason: get.withheld, basis, ...(get.valuationGap ? { valuationGap: get.valuationGap } : {}) }
 
+  if (keeper && !args.keeperGap) {
+    const sides = [...give.priced.map((p) => ({ p, side: 'give' as const })), ...get.priced.map((p) => ({ p, side: 'get' as const }))]
+    const settled = settleKeeperDeal(sides.map(({ p, side }) => ({
+      side, name: p.name, base: p.value, plain: p.value, option: p.option === undefined ? 0 : p.option, most: p.most ?? 0,
+    })))
+    sides.forEach(({ p }, i) => { p.value = settled.values[i]! })
+    basis = basisWith((settled.mode === 'not_counted' ? '' : keeperBasis + keeperCostsNote(sides.map(({ p }) => p))) + keeperGapNote(settled))
+  }
   const giveTotal = give.priced.reduce((s, p) => s + p.value, 0)
   const getTotal = get.priced.reduce((s, p) => s + p.value, 0)
   if (giveTotal <= 0 && getTotal <= 0) {

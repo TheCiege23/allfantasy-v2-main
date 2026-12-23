@@ -37,6 +37,7 @@ import { prisma } from '@/lib/prisma'
 import {
   heldDevyOptionValue,
   matchHeldDevy,
+  qbShareFor,
   type HeldDevyPlayer,
 } from '@/lib/decision-os/trade/leagueAssetRules'
 import { loadHeldDevyPlayers } from '@/lib/decision-os/trade/leagueAssetPolicy'
@@ -93,7 +94,7 @@ export type DevyPricingContext =
   /** The league grade: only held prospects, at their option value (no rescale). */
   | { kind: 'league'; held: readonly HeldDevyPlayer[] }
   /** The open analyzer: any prospect on file, rescaled to the chart; null factor = redraft chart. */
-  | { kind: 'open'; chartFactor: number | null }
+  | { kind: 'open'; chartFactor: number | null; qbShare?: number }
 
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US')
 
@@ -165,7 +166,7 @@ export function buildDevyTradeVerdict(args: {
       basis = option.basis
       redraft.push(p.name)
     } else {
-      const factor = args.pricing.kind === 'open' ? (args.pricing.chartFactor as number) : 1
+      const factor = args.pricing.kind === 'open' ? (args.pricing.chartFactor as number) * qbShareFor(p.position, args.pricing.qbShare) : 1
       value = Math.round(option.value * factor)
       basis = factor === 1 ? option.basis : `${option.basis} On the chart being graded that is ${fmt(value)}.`
     }
@@ -323,6 +324,8 @@ export async function identifyDevyAssets(
     leagueId?: string | null
     /** Open (no-league) only: `optionChartFactor` of the chart being graded. Default 1; null = redraft. */
     chartFactor?: number | null
+    /** Open only: `optionChartQbShare`, what a college quarterback keeps of that factor in a one-QB league. */
+    qbShare?: number
     /** True when the deal carries picks or FAAB as well. */
     otherAssets?: boolean
     /**
@@ -338,7 +341,7 @@ export async function identifyDevyAssets(
   if (names.length === 0) return null
 
   let season = args.season
-  let pricing: DevyPricingContext = { kind: 'open', chartFactor: args.chartFactor === undefined ? 1 : args.chartFactor }
+  let pricing: DevyPricingContext = { kind: 'open', chartFactor: args.chartFactor === undefined ? 1 : args.chartFactor, qbShare: args.qbShare }
   if (args.leagueId) {
     const league = await deps.loadLeague(args.leagueId).catch(() => null)
     const nfl = String(league?.sport ?? '').toUpperCase() === 'NFL' && league?.season != null

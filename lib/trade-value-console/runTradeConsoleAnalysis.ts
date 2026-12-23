@@ -58,12 +58,12 @@ import { applyCollegeGrade } from '@/lib/decision-os/trade/ncaafRedraftValue'
 import { createSportPointsGrader } from '@/lib/decision-os/trade/sportPointsGrader'
 import { createDealTeams } from '@/lib/decision-os/trade/loadDealTeams'
 import { createFootballTradeFormatGrader } from '@/lib/decision-os/trade/footballTradeFormatGrade'
-import { createFootballCombinedPickQuote, optionChartFactor } from '@/lib/decision-os/trade/footballCampusTradeValue'
+import { createFootballCombinedPickQuote, optionChartFactor, optionChartQbShare } from '@/lib/decision-os/trade/footballCampusTradeValue'
 import { createFootballCampusDraftGrader } from '@/lib/decision-os/trade/footballCampusDraftGrade'
 import { createGuillotineGrader } from '@/lib/decision-os/trade/guillotineGrader'
 import { createZombieGrader } from '@/lib/decision-os/trade/zombieGrader'
 import { createLeagueAssetPolicy } from '@/lib/decision-os/trade/leagueAssetPolicy'
-import { DEVY_BASIS_NOTE, devyFloorNote } from '@/lib/decision-os/trade/leagueAssetRules'
+import { devyBasisNotes } from '@/lib/decision-os/trade/leagueAssetRules'
 import { tradeGradeLabel } from '@/lib/decision-os/trade/tradeGrade'
 import {
   benchAssetsNotInGive,
@@ -365,6 +365,7 @@ export async function runTradeConsoleAnalysis(
       : null
   let devyPricedCount = 0
   const devyFloored: string[] = []
+  const devyElite: string[] = []
   if (assetPolicy) {
     const [gd, td] = await Promise.all([
       assetPolicy.priceDevy({ inputs: give, lines: giveLines, priced: givePriced, chart }),
@@ -376,6 +377,7 @@ export async function runTradeConsoleAnalysis(
     getPriced = td.priced
     devyPricedCount = gd.devyPriced + td.devyPriced
     devyFloored.push(...(gd.floored ?? []), ...(td.floored ?? []))
+    devyElite.push(...(gd.elite ?? []), ...(td.elite ?? []))
   }
   if (openMarketDevy) {
     const ids = [...giveInputs, ...getInputs].map(devyIdOf).filter((x): x is string => Boolean(x))
@@ -383,15 +385,16 @@ export async function runTradeConsoleAnalysis(
     const candidates = ids.length || names.length ? await loadDevyCandidates(prisma, { ids, names }) : []
     if (candidates.length > 0) {
       // Prospects live on the dynasty Superflex 12 board; rescale to this chart, or refuse on a redraft one.
-      const factor = await optionChartFactor(chart).catch(() => null)
+      const [factor, qbShare] = await Promise.all([optionChartFactor(chart).catch(() => null), optionChartQbShare(chart).catch(() => 1)])
       const season = nflSeasonNow()
-      const gd = priceOpenMarketDevySide({ inputs: giveInputs, lines: giveLines, priced: givePriced }, candidates, season, factor)
-      const td = priceOpenMarketDevySide({ inputs: getInputs, lines: getLines, priced: getPriced }, candidates, season, factor)
+      const gd = priceOpenMarketDevySide({ inputs: giveInputs, lines: giveLines, priced: givePriced }, candidates, season, factor, qbShare)
+      const td = priceOpenMarketDevySide({ inputs: getInputs, lines: getLines, priced: getPriced }, candidates, season, factor, qbShare)
       giveLines = gd.lines
       givePriced = gd.priced
       getLines = td.lines
       getPriced = td.priced
       devyPricedCount += gd.devyPriced + td.devyPriced
+      devyElite.push(...gd.elite, ...td.elite)
       const refused = [...gd.redraftRefused, ...td.redraftRefused]
       if (refused.length) {
         dataGaps.push(`${refused.join(', ')}: college prospects are valued only on a dynasty chart — switch Values to Dynasty to grade them.`)
@@ -492,7 +495,7 @@ export async function runTradeConsoleAnalysis(
         : null,
     withheld: assetPolicy?.pickRefusal([...give, ...get]) ?? null,
     allowGenericMarketGrade: !input.leagueId?.trim(),
-    basisNotes: [...(devyPricedCount > 0 ? [DEVY_BASIS_NOTE] : []), ...(devyFloored.length ? [devyFloorNote(devyFloored)] : [])],
+    basisNotes: devyBasisNotes({ devyPriced: devyPricedCount, floored: devyFloored, elite: devyElite }),
     tradeMarket: marketOverlay?.tradeMarket ?? null,
     lineup: marketOverlay?.lineup ?? null,
     lineupNote: marketOverlay?.lineupNote ?? null,
@@ -940,11 +943,11 @@ export async function runTradeConsoleAnalysis(
             assetPolicy.priceDevy({ inputs: counterGive, lines: g.lines, priced: g.priced, chart }),
             assetPolicy.priceDevy({ inputs: counterGet, lines: t.lines, priced: t.priced, chart }),
           ])
-        : [{ ...g, devyPriced: 0, floored: [] as string[] }, { ...t, devyPriced: 0, floored: [] as string[] }]
+        : [{ ...g, devyPriced: 0, floored: [] as string[], elite: [] as string[] }, { ...t, devyPriced: 0, floored: [] as string[], elite: [] as string[] }]
       const { grade: counterGrade } = await gradePricedSides({
         chart, teams: dealTeams, giveLines: gd.lines, getLines: td.lines,
         givePriced: applyChartTePremium(chart, gd.priced), getPriced: applyChartTePremium(chart, td.priced),
-        basisNotes: [...(gd.devyPriced + td.devyPriced > 0 ? [DEVY_BASIS_NOTE] : []), ...((gd.floored ?? []).length + (td.floored ?? []).length ? [devyFloorNote([...(gd.floored ?? []), ...(td.floored ?? [])])] : [])],
+        basisNotes: devyBasisNotes(gd, td),
         need: marketCtx && leagueRow && input.leagueId && input.userId
           ? { leagueId: input.leagueId.trim(), userId: input.userId, sport: String(effectiveSport), starters: leagueRow.starters }
           : null,

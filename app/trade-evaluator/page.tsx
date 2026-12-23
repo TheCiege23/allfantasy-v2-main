@@ -580,7 +580,7 @@ function mapApiResponse(payload: ApiTradeResponse, headers: Headers, asOfDate: s
     divisionImpacts,
     valueDelta: panel.totals ? panel.totals.get - panel.totals.send : null,
     confidencePct: null,
-    recommendation: divisionImpacts.length ? "Campus and Canton values follow separate standings." : panel.headline,
+    recommendation: divisionImpacts.length && panel.gradeWithheld ? "Campus and Canton values follow separate standings." : panel.headline,
     aiSummary: payload.evaluation?.explanation?.summary ?? null,
     analysisBullets: (payload.evaluation?.explanation?.leagueContextNotes ?? []).filter(Boolean),
     drivers: [],
@@ -1640,9 +1640,11 @@ function TradeHubInner() {
                         </div>
                       ))}
                     </dl>
-                    <p className="mt-3 text-xs text-white/60">Each division uses its own scale.</p>
+                    <p className="mt-3 text-xs text-white/60">Each division uses its own scale.{result.senderGrade ? " The grade counts both." : ""}</p>
                   </div>
-                ) : (
+                ) : null}
+
+                {result.senderGrade || !result.divisionImpacts.length ? (
                   <div className="rounded-2xl border border-white/8 bg-[#0c0c1e] p-4">
                     <div className="text-[11px] font-semibold uppercase tracking-[0.24em] text-white/40">Grades</div>
                     <div className="mt-4 grid grid-cols-2 gap-3">
@@ -1666,7 +1668,7 @@ function TradeHubInner() {
                       </div>
                     )}
                   </div>
-                )}
+                ) : null}
 
                 {result.keeperCosts ? <KeeperCostNote view={result.keeperCosts} /> : null}
 

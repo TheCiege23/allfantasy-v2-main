@@ -142,8 +142,8 @@ describe('football is unchanged (control)', () => {
   it('prices the same NCAAF prospect at the same value as before this change', () => {
     injected.rates = [MEASURED]
     const wr = { sport: 'NCAAF', position: 'WR', ppaSeasonTotal: 45, recruitingComposite: 0.98, recruitingStars: 5, draftEligibleYear: 2027, currentSeason: 2026 }
-    // 67 measured on the base (keep/devy-nba c23a0d73a6 on origin/main d243962c39) before this change.
-    expect(devyOptionValue(wr)).toMatchObject({ value: 67, pSource: 'production', pSampleSize: 372, arrivalValue: 1006 })
+    // 67 until 2026-12-22, when the wait stopped charging a year to a player who can enter the next draft (67 / 0.75).
+    expect(devyOptionValue(wr)).toMatchObject({ value: 89, pSource: 'production', pSampleSize: 372, arrivalValue: 1006 })
     expect(devyOptionValue({ ...wr, sport: 'NCAAB' }).value).toBeNull()
   })
 })

@@ -58,7 +58,7 @@ export function sharedTradeReviewLines(scenario: ReadyTradeScenario): string[] {
 }
 
 export function tradePickBasis(scenario: ReadyTradeScenario): 'none' | 'round' | 'format' {
-  if (!scenario.picks || scenario.value.divisionImpacts?.length) return 'none'
+  if (!scenario.picks || (!scenario.value.grade && scenario.value.divisionImpacts?.length)) return 'none'
   const format = /\b(?:Campus|Canton|devy|roto|young-player|young player|projected freshmen)\b/i
   return scenario.value.pickEvidence?.length || format.test(scenario.value.basis ?? '') ||
     [...scenario.give, ...scenario.get].some((asset) => asset.playerId.startsWith('pick:') && format.test(asset.name))

@@ -75,9 +75,30 @@ describe('the grade', () => {
     expect(view.basis).not.toMatch(/keeper option/)
   })
 
-  it('a traded player with no cost on file withholds the grade — a missing cost is never free', () => {
+  it('a missing cost is never read as free, and does not cancel a deal it cannot change', () => {
     const view = gradeSportPointsDeal({ give: [player('114', 'Nikola Jokic')], get: [player('300', 'Second Center')], ctx, keeperCosts: costs })
-    expect(view).toMatchObject({ graded: false, reason: expect.stringMatching(/keeper cost is missing for Second Center/) })
+    if (!view.graded) throw new Error(view.reason)
+    expect(view.lines.find((l) => l.name === 'Second Center')!.leagueValue).toBeCloseTo(10 * 79, 0) // his season, no option
+    expect(view.basis).toMatch(/The cost to keep Second Center is not on file, and the letter is the same whatever it is/)
+  })
+
+  it('a missing cost that could change the letter leaves keeper value out for both teams', () => {
+    const view = gradeSportPointsDeal({ give: [player('114', 'Nikola Jokic')], get: [player('200', 'Shai Gilgeous-Alexander')], ctx, keeperCosts: new Map([['114', cost(1)]]) })
+    if (!view.graded) throw new Error(view.reason)
+    expect(view.lines.map((l) => l.leagueValue)).toEqual([43 * 79, 32 * 79])
+    expect(view.basis).toMatch(/cost to keep Shai Gilgeous-Alexander is not on file, so keeper value is left out for both teams/)
+    expect(view.basis).not.toMatch(/keeper option/)
+  })
+
+  it('an auction league’s price is turned into points by what its own dollars bought', () => {
+    // $100 of open buys got 42 a game over the wire for 82 games.
+    const auction = { season: 2026, raise: 5, openBuys: [{ playerId: '200', price: 60 }, { playerId: '300', price: 40 }] }
+    const perDollar = (42 * 82) / 100
+    const view = gradeSportPointsDeal({ give: [player('114', 'Nikola Jokic')], get: [player('200', 'Shai Gilgeous-Alexander')], ctx, keeperAuction: auction,
+      keeperCosts: new Map([['114', cost(null, { price: 45 })], ['200', cost(null, { price: 65 })]]) })
+    if (!view.graded) throw new Error(view.reason)
+    expect(view.lines[0]!.leagueValue).toBeCloseTo(43 * 79 + 0.85 * (43 * 82 - 45 * perDollar), 0)
+    expect(view.basis).toMatch(/last season’s price plus \$5/)
   })
 
   // Changed 2026-12-02: this pinned "a keeper pick is withheld", the gap the owner asked to close.
@@ -101,13 +122,18 @@ describe('the grader', () => {
   const league = (leagueType: string) => ({ id: 'L', platform: 'sleeper', settings: {}, leagueType, leagueSize: 2, season: 2026 })
   const deal = [[player('114', 'Nikola Jokic')], [player('200', 'Shai Gilgeous-Alexander')]] as const
 
-  it('🛑 a keeper league is graded with the option when costs are on file, and withheld with their reason when not', async () => {
+  it('🛑 a keeper league is graded with the option when costs are on file, and on this season with the reason when not', async () => {
     const loadBase = vi.fn(async () => ({ ok: true as const, ctx }))
     const ok = createSportPointsGrader({ sport: 'NBA', league: league('keeper') }, { loadBase, loadKeeperCosts: async () => ({ ok: true, byId: new Map([['114', cost(2)], ['200', cost(1)]]), source: 'sleeper_measured' }) })!
     const graded = await ok.grade(...deal)
     expect(graded.graded && graded.basis).toMatch(/keeper option/)
-    const none = createSportPointsGrader({ sport: 'NBA', league: league('keeper') }, { loadBase, loadKeeperCosts: async () => ({ ok: false, reason: 'No draft on file for this league yet. Keeper deals in this league are not graded until it is.' }) })!
-    expect(await none.grade(...deal)).toMatchObject({ graded: false, reason: expect.stringMatching(/No draft on file/) })
+    const none = createSportPointsGrader({ sport: 'NBA', league: league('keeper') }, { loadBase, loadKeeperCosts: async () => ({ ok: false, reason: 'No draft on file for this league yet.' }) })!
+    const plain = await none.grade(...deal)
+    if (!plain.graded) throw new Error(plain.reason)
+    expect(plain.lines.map((l) => l.leagueValue)).toEqual([43 * 79, 32 * 79])
+    expect(plain.basis).toMatch(/Keeper value is not counted in this grade\. No draft on file/)
+    // A pick in a keeper league is still priced: the draft happens whatever a keeper costs.
+    expect(await none.grade([{ kind: 'pick', year: 2027, round: 1 }], [player('200', 'Shai Gilgeous-Alexander')])).toMatchObject({ graded: true })
   })
 
   it('a redraft league never reads keeper costs', async () => {
@@ -123,7 +149,7 @@ describe('keeper costs on file', () => {
   const fact = (playerId: string, season: number, round: number, isKeeper = false) => ({ playerId, season, round, metadata: { isKeeper } })
   const sleeperDb = (facts: ReturnType<typeof fact>[]) => ({ draftFact: { findMany: vi.fn(async () => facts) }, keeperEligibility: { findMany: vi.fn(async () => []) } })
 
-  it('Sleeper: the measured same-round rule gives next season’s round; too few keepers withholds with the rule’s reason', async () => {
+  it('Sleeper: the measured same-round rule gives next season’s round; too few keepers gives the rule’s reason', async () => {
     const kept = ['a', 'b', 'c', 'd', 'e'].flatMap((id, i) => [fact(id, 2025, i + 1), fact(id, 2026, i + 1, true)])
     const got = await loadPointsKeeperCosts({ id: 'L', platform: 'sleeper', season: 2026 }, sleeperDb([...kept, fact('z', 2026, 9)]) as never)
     expect(got.ok && got.byId.get('z')).toEqual({ eligible: true, round: 9, free: false })
