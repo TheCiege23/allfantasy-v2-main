@@ -13,6 +13,7 @@ import WalletSummaryBadge from "@/components/shared/WalletSummaryBadge"
 import LanguageToggle from "@/components/i18n/LanguageToggle"
 import { UserMenuDropdown } from "@/components/navigation/UserMenuDropdown"
 import { getPrimaryNavGroups, type NavGroup } from "@/lib/navigation"
+import { MESSAGES_HREF } from "@/lib/chat-notifications/conversationLink"
 import { showAdminNav } from "@/lib/navigation"
 import { isNavItemActive } from "@/lib/shell"
 import { getPrimaryChimmyEntry } from "@/lib/ai-product-layer"
@@ -178,7 +179,7 @@ export default function GlobalTopNav({
     if (spec.id === "messages") {
       return (
         <IconTooltip key={spec.id} label={spec.title}>
-          <Link href={spec.href ?? "/messages"} className="rounded-lg border p-2 transition" style={{ borderColor: "var(--border)", background: "color-mix(in srgb, var(--panel2) 82%, transparent)", color: "var(--text)" }} title={spec.title} aria-label={spec.title}>
+          <Link href={spec.href ?? MESSAGES_HREF} className="rounded-lg border p-2 transition" style={{ borderColor: "var(--border)", background: "color-mix(in srgb, var(--panel2) 82%, transparent)", color: "var(--text)" }} title={spec.title} aria-label={spec.title}>
             <MessageCircle className="h-4 w-4" />
           </Link>
         </IconTooltip>

@@ -3,6 +3,10 @@
 Nothing is captured yet. Every item below is **awaiting the owner's capture** from the admin
 button (README). Do not probe to resolve any of them.
 
+🛑 `--hidden--` IS NOT AN ID. Yahoo writes that one string in place of every `guid` (and sometimes
+`nickname`) it does not share. Stored as a manager id it makes every manager in a league the same
+person. Read it through `realYahooValue` / `yahooManagerKey`, never raw. See `Y-04`.
+
 ## Open — awaiting owner capture (2026-11-25)
 
 - `Y-01` OPEN: the per-player weekly points shape. No committed capture shows
@@ -17,6 +21,32 @@ button (README). Do not probe to resolve any of them.
   (`transactions;types=pending_trade;team_key=`). `scanPendingYahooTrades` already reads them;
   the status vocabulary, whether a proposer is named (the scanner assumes not) and the trade-note
   field are uncaptured.
+
+- `Y-04` MEASURED (the hidden guid) / OPEN (which marker names the signed-in account's team).
+  **Measured 2026-12-23, from rows the first API import stored, not from a probe:** every one of
+  ten teams was stored with the manager id `--hidden--`, and the importer was handed all ten, which
+  can only happen if the importer's own id (the `guid` in `users;use_login=1`) was the same string.
+  So Yahoo hides guids from this app, the signed-in account's included, and a guid cannot be what
+  tells us which team is the caller's. `lib/league-import/yahoo/yahooManagerIdentity.ts` now treats
+  the placeholder as no value and reads the caller's team from, in order:
+  1. `is_owned_by_current_login` on the team (listed among a team's keys in the docstring of
+     PyPI `yahoo_fantasy_api` `League.teams()`), or `is_current_login` on one of its managers.
+     ⚠ The manager-level field is from memory of Yahoo's guide; no source read for this change
+     shows it (developer.yahoo.com is not reachable from the build environment).
+  2. a real, non-hidden guid that matches exactly one team;
+  3. the account's own team list, asked two ways because neither is captured:
+     `users;use_login=1/games;game_keys={game}/teams` (the form our league list already uses), then
+     `users;use_login=1/games/teams`, which is how `yahoo_fantasy_api` finds "my team"
+     (`League.team_key()` takes the team key that starts with the league id). The second is asked
+     only when the first names no team in the league.
+  If none names exactly one team the import is refused, never guessed. **Unverified against a real
+  response:** the type of the flags (`1` vs `"1"`), whether both the teams and standings responses
+  carry them, and the nesting of the team list (the reader is deliberately shape-blind: it collects
+  `team_key` strings at any depth). **Needed:** the owner's capture of `league/{key}/teams`, which
+  the capture tool already targets. Until then the production logs answer it without a probe:
+  `[yahoo-import] released teams ...` carries `viewerSignal` (which signal fired, and which form of
+  the list), and `[yahoo-import] the signed-in account's team could not be identified` carries
+  counts only, including how each form of the list answered.
 
 ## Interim shape source (2026-12-22)
 

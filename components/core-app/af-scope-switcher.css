@@ -536,3 +536,19 @@ button.af-scope-chip { cursor: pointer; }
   text-align: center;
 }
 .af-core .af-scope-add a:hover { background: var(--accent-soft, transparent); }
+
+/*
+ * A league with a status pill may use two lines for its name (2026-12-23). In one line the pill took the room
+ * and the name beside it was cut to nothing on a narrow phone. When the name would get less than 96px, the pill
+ * moves under it. The pill's own 5px gap becomes the row's, so the pill lines up with the name when it wraps.
+ */
+.af-scope-league-name:has([data-league-progress]) { flex-wrap: wrap; gap: 3px 5px; }
+.af-scope-league-name:has([data-league-progress]) > span:first-child { flex: 1 1 96px; max-width: max-content; }
+.af-scope-league-name > [data-league-progress] { margin-inline-start: 0 !important; }
+
+/* On a 280px screen the panel's 18px padding left the name column 132px, narrower than the widest status pill
+   (146px). Tighter padding and a smaller gap beside the league picture give the column the room there. */
+@media (max-width: 300px) {
+  .af-core .af-scope-panel { padding: 10px; }
+  .af-core .af-scope-league { column-gap: 6px; }
+}

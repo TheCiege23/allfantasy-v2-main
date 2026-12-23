@@ -23,6 +23,12 @@ export const IosAppPushRegistrar = dynamic(
   { ssr: false },
 )
 
+/** The page's half of a tapped web push: opens the alert's link in place (see the component). */
+export const NotificationTapRouter = dynamic(
+  () => import('@/components/notifications/NotificationTapRouter').then((m) => m.NotificationTapRouter),
+  { ssr: false },
+)
+
 export const SignInPushSheet = dynamic(
   () => import('@/components/notifications/SignInPushSheet').then((m) => m.SignInPushSheet),
   { ssr: false },

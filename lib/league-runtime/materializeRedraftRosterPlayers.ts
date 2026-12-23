@@ -18,6 +18,7 @@ import { platformOnlyAuthority, resolveWriteAuthority } from '@/lib/league/write
 import { loadTeamsRunOnAllFantasy } from '@/lib/league/switching/switchedTeamsServer'
 import { tellCommissionerOfDoubleClaims, type DoubleClaim } from '@/lib/league/switching/doubleClaimNotice'
 import { reconcileRosterRedraftLinks } from './reconcileRosterRedraftLinks'
+import { completeImportedSeasonRosters } from './completeImportedSeasonRosters'
 // The projection rule, shared with the lineup engine's save-path sync so the two cannot disagree.
 import { idsOnAnyRosterList, rosterObservedEmpty, slotTypeFor } from './redraftSlotType'
 
@@ -80,6 +81,10 @@ export interface MaterializeResult {
   playersKeptOnSwitchedTeam?: number
   /** Imported rows retired because the player is no longer on the platform's roster. */
   playersDropped: number
+  /** Season rosters added for teams the season had none for (`completeImportedSeasonRosters`). */
+  seasonRostersAdded?: number
+  /** Season rosters that were keyed or labelled as another team, given back to their own. */
+  seasonRostersCorrected?: number
 }
 
 const EMPTY: MaterializeResult = {
@@ -114,7 +119,24 @@ export async function materializeRedraftRosterPlayersForLeague(
 ): Promise<MaterializeResult> {
   // Links first: without `redraftRosterId` there is nowhere to write, and the reconciler is cheap
   // and idempotent. See `reconcileRosterRedraftLinks` for why the link is not set at creation time.
-  await reconcileRosterRedraftLinks(leagueId).catch(() => undefined)
+  const links = await reconcileRosterRedraftLinks(leagueId).catch(() => undefined)
+  /*
+   * 🛑 A ROSTER STILL UNLINKED MAY HAVE NOTHING TO LINK TO. The season is created once, and one failed
+   * insert used to leave it short of teams for good (`seasonRosterPlan.ts`). Finish it, then link again.
+   * A league whose rosters are all linked — nearly every one, on every pass — asks nothing here.
+   */
+  const completed = links && links.unlinked > 0
+    ? await completeImportedSeasonRosters(leagueId).catch((err) => {
+        console.warn('[redraft] could not complete an imported season; it is retried on the next pass', {
+          leagueId,
+          error: err instanceof Error ? err.message : String(err),
+        })
+        return null
+      })
+    : null
+  if (completed && completed.adopted + completed.created > 0) {
+    await reconcileRosterRedraftLinks(leagueId).catch(() => undefined)
+  }
 
   const rosters = await prisma.roster.findMany({
     where: { leagueId },
@@ -122,7 +144,12 @@ export async function materializeRedraftRosterPlayersForLeague(
   })
   if (rosters.length === 0) return { ...EMPTY }
 
-  const result: MaterializeResult = { ...EMPTY, rostersConsidered: rosters.length }
+  const result: MaterializeResult = {
+    ...EMPTY,
+    rostersConsidered: rosters.length,
+    ...(completed?.created ? { seasonRostersAdded: completed.created } : {}),
+    ...(completed?.adopted ? { seasonRostersCorrected: completed.adopted } : {}),
+  }
   const league = await prisma.league
     .findUnique({ where: { id: leagueId }, select: { sport: true, platform: true, settings: true, season: true, platformLeagueId: true } })
     .catch(() => null)

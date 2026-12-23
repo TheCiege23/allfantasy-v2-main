@@ -1,9 +1,10 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Search } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Search, X } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
+import './chat-pickers.css'
 
 import {
   searchEmojiCatalog,
@@ -127,51 +128,59 @@ export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
   )
 
   const tabs = (catalog?.categories ?? []).filter((c) => (byTab.get(c.key)?.length ?? 0) > 0)
+  const searching = search.trim().length > 0
+  const activeLabel = tabs.find((c) => c.key === activeCat)?.label ?? ''
+
+  /* A new tab or a new search starts at its first emoji, not wherever the last list was scrolled to. */
+  const bodyRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0
+  }, [activeCat, searching])
 
   return (
-    <div data-no-swipe className="af-chat-media-picker mb-2 flex max-h-72 min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c0c1e] p-3">
-      <div className="mb-2 flex items-center gap-2 rounded-lg bg-white/[0.06] px-3 py-2">
-        <Search className="h-3.5 w-3.5 shrink-0 text-white/35" aria-hidden />
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={t('Search emojis...')}
-          aria-label={t('Search emojis...')}
-          className="min-w-0 flex-1 bg-transparent text-[12px] text-white outline-none placeholder:text-white/35"
-        />
-        <button type="button" onClick={onClose} className="min-h-11 px-2 text-xs text-white/70 hover:text-white">
+    <div
+      data-no-swipe
+      data-picker="emoji"
+      className="af-chat-media-picker mb-2 flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c0c1e]"
+    >
+      <div className="af-picker-head">
+        <label className="af-picker-search">
+          <Search className="h-4 w-4 shrink-0 text-white/40" aria-hidden />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t('Search emojis...')}
+            aria-label={t('Search emojis...')}
+            className="af-picker-input"
+            enterKeyHint="search"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+          />
+          {search ? (
+            <button type="button" className="af-picker-clear" onClick={() => setSearch('')} aria-label={t('Clear search')}>
+              <X className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          ) : null}
+        </label>
+        <button type="button" onClick={onClose} className="af-picker-done">
           {t('Done')}
         </button>
       </div>
 
-      {!search.trim() && recent.length > 0 ? (
-        <div className="mb-2">
-          <p className="mb-1 text-xs text-white/70">{t('Recent')}</p>
-          <div className="flex gap-1 overflow-x-auto">
-            {recent.map((c) => (
-              <button
-                key={c}
-                type="button"
-                onClick={() => pick(c)}
-                className="min-h-11 min-w-11 shrink-0 rounded-lg text-[22px] hover:bg-white/[0.06]"
-              >
-                {c}
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
-
-      {!search.trim() ? (
-        <div className="mb-2 flex gap-1 overflow-x-auto pb-1 [scrollbar-width:none]">
+      {/*
+        The category row never shrinks (2026-12-23). It was a flex child with a horizontal scroller, which
+        lets a browser squeeze it to nothing when the list below is long: on a phone the icons drew as a
+        clipped strip under the search box.
+      */}
+      {!searching && tabs.length > 0 ? (
+        <div className="af-emoji-tabs" role="group" aria-label={t('Emoji categories')}>
           {tabs.map((cat) => (
             <button
               key={cat.key}
               type="button"
               onClick={() => setActiveCat(cat.key)}
-              className={`min-h-11 min-w-11 shrink-0 rounded-lg px-2 text-[16px] transition-colors ${
-                activeCat === cat.key ? 'bg-cyan-500/15 text-cyan-300' : 'text-white/50 hover:bg-white/[0.06]'
-              }`}
+              className="af-emoji-tab"
               title={cat.label}
               aria-label={cat.label}
               aria-pressed={activeCat === cat.key}
@@ -182,37 +191,53 @@ export function EmojiPicker({ onSelect, onClose }: EmojiPickerProps) {
         </div>
       ) : null}
 
-      <div className="min-h-0 overflow-y-auto pr-1 [scrollbar-gutter:stable]" aria-label={t('Emoji results')} aria-busy={loading}>
+      <div ref={bodyRef} className="af-picker-body" aria-label={t('Emoji results')} aria-busy={loading}>
+        {!searching && recent.length > 0 ? (
+          <>
+            <p className="af-picker-label">{t('Recent')}</p>
+            <div className="af-emoji-grid" data-row="recent">
+              {recent.map((c) => (
+                <button key={c} type="button" onClick={() => pick(c)} className="af-emoji-cell">
+                  {c}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : null}
+
         {loading ? (
-          <div className="grid grid-cols-8 gap-1">
-            {Array.from({ length: 24 }).map((_, i) => (
-              <div key={i} className="h-8 animate-pulse rounded-lg bg-white/[0.06]" />
+          <div className="af-emoji-grid" aria-hidden>
+            {Array.from({ length: 32 }).map((_, i) => (
+              <div key={i} className="af-emoji-cell af-emoji-cell-skeleton" />
             ))}
           </div>
         ) : failed ? (
-          <div className="px-1 py-3 text-xs text-white/80" role="alert">
+          <div className="af-picker-note" role="alert">
             <p>{t('Emoji did not load.')}</p>
-            <button type="button" className="min-h-11 px-2 font-semibold text-cyan-300" onClick={() => setAttempt((n) => n + 1)}>
+            <button type="button" className="af-picker-link" onClick={() => setAttempt((n) => n + 1)}>
               {t('Try again')}
             </button>
           </div>
-        ) : search.trim() && filtered.length === 0 ? (
-          <p className="px-1 py-3 text-[12px] text-white/45">No emoji for &ldquo;{search.trim()}&rdquo;.</p>
+        ) : searching && filtered.length === 0 ? (
+          <p className="af-picker-note">No emoji for &ldquo;{search.trim()}&rdquo;.</p>
         ) : (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-0.5">
-            {filtered.map((e) => (
-              <button
-                key={e.id}
-                type="button"
-                title={e.name}
-                aria-label={e.name}
-                onClick={() => pick(e.char)}
-                className="min-h-11 rounded-lg text-[22px] transition-colors hover:bg-white/[0.06]"
-              >
-                {e.char}
-              </button>
-            ))}
-          </div>
+          <>
+            {!searching && activeLabel ? <p className="af-picker-label">{activeLabel}</p> : null}
+            <div className="af-emoji-grid">
+              {filtered.map((e) => (
+                <button
+                  key={e.id}
+                  type="button"
+                  title={e.name}
+                  aria-label={e.name}
+                  onClick={() => pick(e.char)}
+                  className="af-emoji-cell"
+                >
+                  {e.char}
+                </button>
+              ))}
+            </div>
+          </>
         )}
       </div>
     </div>

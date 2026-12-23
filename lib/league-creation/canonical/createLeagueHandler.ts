@@ -3,6 +3,7 @@
  * Auth: session user → AppUser.id (never trust client commissioner id).
  */
 
+import { isLeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 import { isSurvivorReleaseConcept, isSurvivorReleaseRestricted } from '@/lib/survivor/reservedRelease'
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
@@ -225,6 +226,28 @@ export async function postCreateLeague(req: Request): Promise<NextResponse<Creat
               code: 'ODD_TEAM_COUNT_REQUIRES_AF_COMMISSIONER',
             },
           ],
+        },
+        { status: 403 },
+      )
+    }
+  }
+
+  // A league skin picked at creation (lib/league/leagueCustomSkin.ts) is an AF Commissioner option,
+  // the same gate the settings save applies. No skin in the body means no check and no extra query.
+  const requestedSkin = (validated.data.conceptSetup as Record<string, unknown> | null | undefined)?.leagueSkin
+  if (requestedSkin != null) {
+    if (!isLeagueCustomSkin(requestedSkin)) {
+      return NextResponse.json(
+        { success: false, error: 'Unknown league skin', errors: [{ path: 'conceptSetup.leagueSkin', message: 'Pick one of the listed league skins.' }] },
+        { status: 400 },
+      )
+    }
+    if (!(await hasAfCommissionerPlan({ ...session.user, id: resolvedUser.appUserId }))) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'AF Commissioner is required for a league skin',
+          errors: [{ path: 'conceptSetup.leagueSkin', message: 'League skins are part of AF Commissioner. Choose Standard or upgrade.', code: 'LEAGUE_SKIN_REQUIRES_AF_COMMISSIONER' }],
         },
         { status: 403 },
       )

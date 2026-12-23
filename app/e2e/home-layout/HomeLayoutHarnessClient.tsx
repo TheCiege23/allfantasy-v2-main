@@ -1,6 +1,7 @@
 'use client'
 
 import AfCoreShell from '@/components/core-app/AfCoreShell'
+import type { LeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 import Dashboard3A from '@/components/core-app/screens/Dashboard3A'
 
 /**
@@ -19,12 +20,13 @@ function Placeholder({ label, height }: { label: string; height: number }) {
   )
 }
 
-export default function HomeLayoutHarnessClient({ main, side }: { main: boolean; side: boolean }) {
+export default function HomeLayoutHarnessClient({ main, side, personal = null }: { main: boolean; side: boolean; personal?: LeagueCustomSkin | null }) {
   const mainKeys = main ? (['routine', 'matchups'] as const) : ([] as const)
   const sideKeys = side ? (['chimmy', 'career', 'rivals'] as const) : ([] as const)
   return (
     <AfCoreShell
       active="home"
+      personalSkin={personal}
       leagues={[]}
       selectedLeagueId={null}
       syncAge={{ label: 'just now', stale: false }}

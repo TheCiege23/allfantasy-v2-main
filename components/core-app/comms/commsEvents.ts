@@ -1,3 +1,5 @@
+import { startDmHref, type ChatDeepLink } from '@/lib/chat-notifications/conversationLink'
+
 /**
  * Event names for opening the communications drawer (23a/23b) and the support
  * modal (25b) from anywhere.
@@ -44,11 +46,18 @@ export type CommsOpenDetail = {
    * rather than making a second one. Nothing is sent.
    */
   dmWith?: { username: string }
+  /**
+   * Open this DM or huddle: what a tapped "new message" alert asks for
+   * (lib/chat-notifications/conversationLink.ts). The drawer lands on `tab` and opens the
+   * conversation once its list has loaded; if the id is a huddle and `tab` said DMs (or the other
+   * way round) it moves to the right tab itself. An id the reader is not in opens the list.
+   */
+  threadId?: string
 }
 
 /**
  * Set on <html> while a `CommsDock` is mounted, so a "Message" button knows the drawer is there to
- * receive `COMMS_OPEN_EVENT`. Without one (an embedded page) the button goes to /messages instead.
+ * receive `COMMS_OPEN_EVENT`. Without one the button goes to /core, which opens the drawer itself.
  */
 export const COMMS_DOCK_ATTR = 'data-af-comms-dock'
 
@@ -72,14 +81,25 @@ export function markCommsDockMounted(): () => void {
   }
 }
 
-/** "Message @username": the chat drawer when this page has one, else the messages page. */
+/** What a chat link asks the drawer to open. */
+export function openDetailFor(link: ChatDeepLink): CommsOpenDetail {
+  return {
+    tab: link.tab,
+    ...(link.threadId ? { threadId: link.threadId } : {}),
+    ...(link.leagueId ? { leagueId: link.leagueId } : {}),
+    // A conversation named by id wins: it is the exact one, and starting another would race it.
+    ...(link.username && !link.threadId ? { dmWith: { username: link.username } } : {}),
+  }
+}
+
+/** "Message @username": the chat drawer when this page has one, else /core with the drawer open on them. */
 export function openDirectMessage(username: string): void {
   const u = username.trim().replace(/^@+/, '')
   if (!u || typeof window === 'undefined') return
   if (document.documentElement.hasAttribute(COMMS_DOCK_ATTR)) {
     window.dispatchEvent(new CustomEvent<CommsOpenDetail>(COMMS_OPEN_EVENT, { detail: { tab: 'dms', dmWith: { username: u } } }))
   } else {
-    window.location.assign(`/messages?start=${encodeURIComponent(u)}`)
+    window.location.assign(startDmHref(u))
   }
 }
 

@@ -10,6 +10,7 @@ import { normalizeBigBrotherShellLeague } from '@/lib/big-brother/shellLeague'
 import { BB_SEASON, BIG_BROTHER_LEAGUE_ID, installBigBrotherHarnessFetch, leagueNameFor, type BigBrotherHarnessMood } from './fixtures'
 // LeagueShell loads /core's palette itself (the workspace does not), so the harness must too.
 import '@/components/core-app/af-core.css'
+import SkinPreviewFrame from '../_skin/SkinPreviewFrame'
 
 const BB_CORE = [
   { id: 'big_brother', label: 'Big Brother' },
@@ -96,6 +97,7 @@ export default function BigBrotherLeagueHarnessClient({ tab, mood }: { tab: stri
     <p data-testid="big-brother-harness-other-tab">Not part of this harness.</p>
   )
   return (
+    <SkinPreviewFrame type="big_brother" league={league}>
     <NativeLeagueWorkspace
       native
       league={league}
@@ -121,5 +123,6 @@ export default function BigBrotherLeagueHarnessClient({ tab, mood }: { tab: stri
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable]">{body}</div>
       </main>
     </NativeLeagueWorkspace>
+    </SkinPreviewFrame>
   )
 }

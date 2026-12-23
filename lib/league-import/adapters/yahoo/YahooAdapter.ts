@@ -4,6 +4,7 @@ import type { NormalizedImportResult, SourceTracking } from '../../types'
 import type { YahooImportPayload } from './types'
 import { coverageAgainstExpected, emptyableHistoryCoverage } from '@/lib/league-import/coverageCompleteness'
 import { commissionerTeamSet } from '../commissionerTeamSet'
+import { yahooManagerKey } from '@/lib/league-import/yahoo/yahooManagerIdentity'
 
 /** Yahoo baseball and hockey carry an `NA` minors slot; that is the taxi squad there. */
 function yahooMinorsAreTaxi(sport: string | null | undefined): boolean {
@@ -83,7 +84,13 @@ export const YahooAdapter: ILeagueImportAdapter<YahooImportPayload> = {
       const minors = minorsAsTaxi ? new Set(team.minorsPlayerIds ?? []) : new Set<string>()
       return {
       source_team_id: team.teamKey,
-      source_manager_id: team.managerGuid || team.managerId || team.teamKey,
+      /*
+       * 🛑 NEVER `managerId`, AND NEVER A HIDDEN GUID. Yahoo's `manager_id` is "1" to "12" in every
+       * league, and its hidden guid is one string for every manager. Either one as a manager id makes
+       * strangers the same person: the importer was handed all ten teams of a league (production,
+       * 2026-12-23). A real guid, else the team's own key. One rule, in `yahooManagerIdentity.ts`.
+       */
+      source_manager_id: yahooManagerKey(team),
       owner_name: team.managerName || team.teamName,
       team_name: team.teamName,
       is_commissioner: commissionerTeams.has(team.teamKey),
@@ -189,6 +196,7 @@ export const YahooAdapter: ILeagueImportAdapter<YahooImportPayload> = {
     const result: NormalizedImportResult = {
       source,
       viewer_source_team_id: raw.viewerTeamKey ?? null,
+      viewer_signal: raw.viewerSignal ?? null,
       league: {
         name: raw.league.name,
         sport: raw.league.sport,

@@ -7,6 +7,7 @@
  * can silently do nothing — a store that never records a change, or a pass that never runs one —
  * so each half is pinned here on its own.
  */
+import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
@@ -243,6 +244,38 @@ describe('the post-sync refresh works on leagues that need it', () => {
  * rosters #1005 restored; in the hour after #1018 deployed only the 24 that happened to have stale
  * rows as well were reached.
  */
+describe('a season that is short of teams', () => {
+  it('🛑 reports the season rosters a pass added and corrected', async () => {
+    const materialize = vi.fn(async (leagueId: string) =>
+      leagueId === 'yahoo' ? { ...counts, seasonRostersAdded: 9, seasonRostersCorrected: 1 } : counts)
+    const out = await refreshRedraftRosterPlayersAfterSync({
+      results: [],
+      maxLeagues: 10,
+      budgetMs: 60_000,
+      materialize,
+      findLeaguesNeedingWork: needsWithUnlinked({ leagueId: 'yahoo', unlinked: 9 }, { leagueId: 'other', stale: 1 }),
+    })
+    expect(out).toMatchObject({ refreshed: 2, seasonRostersAdded: 9, seasonRostersCorrected: 1 })
+  })
+
+  /*
+   * Source, not behaviour: no database runs here. Each condition below keeps a league that can never be
+   * finished off the list, where it would take a slot from one that can on every run, forever.
+   */
+  it('🛑 is listed only where the pass can finish it', () => {
+    const query = readFileSync('lib/import-os/collector/refreshRedraftRosterPlayersAfterSync.ts', 'utf8')
+      .split('unlinked AS (')[1]!
+      .split('SELECT coalesce(')[0]!
+    // Only the season the league is in, which is the only one the completion touches.
+    expect(query).toContain('rs.season = l.season')
+    // Not one official on AllFantasy, nor a native one: the completion leaves both alone.
+    expect(query).toContain("l.settings::jsonb #> '{switching,official}' IS NULL")
+    expect(query).toContain("<> ALL(${native}::text[])")
+    // An archived team is never given a season roster, so it must not count as one that is missing.
+    expect(query).toContain(`t."lifecycleState" <> 'ARCHIVED'`)
+  })
+})
+
 describe('a roster with no redraft link puts its league on the list', () => {
   it('materializes a league listed ONLY because a roster there has no link', async () => {
     const materialize = vi.fn(async (_leagueId: string) => counts)

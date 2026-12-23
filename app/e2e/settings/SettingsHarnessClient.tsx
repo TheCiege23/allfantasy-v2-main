@@ -275,6 +275,7 @@ function readFixture(pathname: string, state: State): unknown | undefined {
     return PROVIDERS[state]
   }
   if (pathname === '/api/league/auth') return LEAGUE_AUTH[state]
+  if (pathname === '/api/user/personal-skin') return { skin: null }
   if (pathname === '/api/user/passkeys') {
     // `?passkeys=error`: the list cannot be read (the card must say so, not claim there are none).
     if (new URLSearchParams(window.location.search).get('passkeys') === 'error') return undefined

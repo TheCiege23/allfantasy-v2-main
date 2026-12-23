@@ -125,7 +125,7 @@ describe('openDirectMessage', () => {
     expect(seen).toEqual([{ tab: 'dms', dmWith: { username: 'alex' } }])
   })
 
-  it('goes to the messages page when it has none', () => {
+  it('goes to the home screen with the chat open on them when it has none', () => {
     const assign = vi.fn()
     const original = window.location
     Object.defineProperty(window, 'location', { configurable: true, value: { ...original, assign } })
@@ -134,7 +134,7 @@ describe('openDirectMessage', () => {
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: original })
     }
-    expect(assign).toHaveBeenCalledWith('/messages?start=alex')
+    expect(assign).toHaveBeenCalledWith('/core?openChat=dms&with=alex')
   })
 })
 

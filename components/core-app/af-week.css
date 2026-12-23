@@ -682,3 +682,19 @@
   .af-wk-flip-head { flex-wrap: wrap; row-gap: 3px; }
   .af-wk-gap { flex-basis: 100%; }
 }
+
+/*
+ * A CARD THAT SHOWS THE LEAGUE STATUS PILL GIVES ITS LEAGUE LINE ROOM (2026-12-23).
+ *
+ * The card is one flex row: league, number, score. The score alone can take 130px of a 215px card, which left
+ * the league line about 50px, so the pill ("Voted out · W12", up to 146px wide) was cut off at its edge at
+ * every screen width. With a pill, the card may wrap and the league line asks for the pill's width plus its
+ * gap. On a narrow card the league line takes the first row and the numbers the second; a wide card stays one
+ * row. Cards without a pill are laid out as before.
+ */
+.af-wk-lean:has([data-league-progress]) {
+  flex-wrap: wrap;
+}
+.af-wk-lean:has([data-league-progress]) .af-wk-lean-league {
+  flex: 1 1 160px;
+}

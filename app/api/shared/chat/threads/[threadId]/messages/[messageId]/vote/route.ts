@@ -1,15 +1,23 @@
 import { NextRequest, NextResponse } from "next/server"
 import { resolvePlatformUser } from "@/lib/platform/current-user"
-import { votePollMessage } from "@/lib/platform/chat-service"
+import { votePollMessage, voteThreadMetadataPoll } from "@/lib/platform/chat-service"
+import { applyPollVote } from "@/lib/chat-core/messagePolls"
 import { getLeagueIdFromVirtualRoom, isLeagueVirtualRoom } from "@/lib/chat-core"
 import { resolveLeagueAccess } from "@/lib/league-access"
 import { prisma } from "@/lib/prisma"
+import { takeMessageTurn } from "@/lib/chat-core/messageTurn"
 import { readPrediction } from "@/lib/league-chat/predictionPolls"
 import { PARITY_POLL_SUBTYPE } from "@/lib/core-app/commissioner/parityWorkflow"
 
 /**
  * POST: record a poll vote for the given option.
- * Body: { optionIndex: number } — or { optionId: string } for a league poll.
+ * Body: { optionId: string } for a poll the composer posted (league chat, a DM, a huddle), or
+ * { optionIndex: number } for the older poll kept as JSON in a platform message's body.
+ *
+ * 🛑 A DM OR HUDDLE POLL IS VOTED ON BY `optionId` TOO (2026-12-23). The composer writes the same
+ * `metadata.poll` there as in a league, and the drawer sends `{ optionId }` for it. This route
+ * demanded `optionIndex` for anything that was not a league room, so every vote in a DM or huddle
+ * answered 400 and the drawer said "Could not record vote" (owner: "neither are the polls").
  *
  * ⚠ THIS ROUTE HAD NO LEAGUE BRANCH, SO NO POLL A PERSON POSTED COULD BE VOTED
  * ON. Every other route beside it — reactions, pin, unpin — resolves a
@@ -26,8 +34,6 @@ import { PARITY_POLL_SUBTYPE } from "@/lib/core-app/commissioner/parityWorkflow"
  * into an array that another writer may reorder is not a stable handle on a
  * choice somebody made.
  */
-
-type LeagueOption = { id?: unknown; text?: unknown; votes?: unknown }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
@@ -78,10 +84,20 @@ export async function POST(
       return NextResponse.json({ status: 'ok' })
     }
 
-    const metadata = isRecord(row.metadata) ? row.metadata : {}
-    const poll = isRecord(metadata.poll) ? metadata.poll : null
-    if (!poll || !Array.isArray(poll.options)) {
-      return NextResponse.json({ error: "That message is not a poll" }, { status: 400 })
+    /*
+     * A prediction poll also closes at its matchup's kickoff. `closeAt` carries the slate's first
+     * kickoff when it was known at posting time; the matchup's own status is the backstop, so a
+     * schedule that moved — or was never known — cannot leave a pick open once scoring starts.
+     * Which matchup a poll is about never changes, so it is safe to look up before the turn below.
+     */
+    const prediction = readPrediction(row.metadata)
+    let kickedOff = false
+    if (prediction) {
+      const matchup = await (prisma as any).redraftMatchup.findUnique({
+        where: { id: prediction.matchupId },
+        select: { leagueId: true, status: true },
+      })
+      kickedOff = !matchup || matchup.leagueId !== leagueId || matchup.status !== "scheduled"
     }
 
     /*
@@ -90,73 +106,44 @@ export async function POST(
      * back, so every poll ran forever. A device with a slow clock — or anything
      * that is not the drawer — must not be able to vote late, so the server
      * decides with its own clock and the UI's disabled state is a courtesy.
+     *
+     * `applyPollVote` is the whole voting rule (one vote per person, a tap on another option moves
+     * it, a tap on your own withdraws it, `allowMultiple` touches only the option tapped). It is
+     * shared with the DM and huddle branch below, so the two cannot drift apart.
+     *
+     * The poll is read again inside the turn: `row` above may already be missing somebody's vote.
      */
-    const closedByHand = poll.closed === true
-    const closeAt = typeof poll.closeAt === "string" ? Date.parse(poll.closeAt) : NaN
-    const pastDeadline = Number.isFinite(closeAt) && closeAt <= Date.now()
-    if (closedByHand || pastDeadline) {
-      return NextResponse.json({ error: "This poll is closed" }, { status: 409 })
-    }
-
-    /*
-     * A prediction poll also closes at its matchup's kickoff. `closeAt` carries the slate's first
-     * kickoff when it was known at posting time; the matchup's own status is the backstop, so a
-     * schedule that moved — or was never known — cannot leave a pick open once scoring starts.
-     */
-    const prediction = readPrediction(metadata)
-    if (prediction) {
-      const matchup = await (prisma as any).redraftMatchup.findUnique({
-        where: { id: prediction.matchupId },
-        select: { leagueId: true, status: true },
+    const userId = user.appUserId
+    const refusal = await takeMessageTurn("league", messageId, async (tx) => {
+      const current = await tx.leagueChatMessage.findUnique({ where: { id: messageId }, select: { metadata: true } })
+      const metadata = isRecord(current?.metadata) ? current.metadata : {}
+      const voted = applyPollVote(metadata.poll, optionId, userId)
+      if (!voted.ok && voted.reason === "not_a_poll") return { error: "That message is not a poll", status: 400 }
+      if (!voted.ok && voted.reason === "closed") return { error: "This poll is closed", status: 409 }
+      if (kickedOff) return { error: "This matchup has kicked off — predictions are closed", status: 409 }
+      if (!voted.ok) return { error: "No such option", status: 400 }
+      await tx.leagueChatMessage.update({
+        where: { id: messageId },
+        data: { metadata: { ...metadata, poll: voted.poll } },
       })
-      if (!matchup || matchup.leagueId !== leagueId || matchup.status !== "scheduled") {
-        return NextResponse.json({ error: "This matchup has kicked off — predictions are closed" }, { status: 409 })
-      }
-    }
-
-    const options = poll.options as LeagueOption[]
-    const targetIndex = options.findIndex(
-      (o, i) => (typeof o?.id === "string" && o.id ? o.id : `opt-${i}`) === optionId
-    )
-    if (targetIndex < 0) {
-      return NextResponse.json({ error: "No such option" }, { status: 400 })
-    }
-
-    /*
-     * One vote per person. Choosing a different option moves the vote rather
-     * than adding a second one; choosing the option you already hold withdraws
-     * it. The client's optimistic update does the same, so a refetch agrees.
-     */
-    const alreadyHere = Array.isArray(options[targetIndex]?.votes)
-      ? (options[targetIndex].votes as unknown[]).includes(user.appUserId)
-      : false
-
-    /*
-     * `allowMultiple` was stored by the composer and ignored too: a poll whose
-     * author chose multi-choice behaved as single-choice, quietly discarding a
-     * setting they had picked. On a multi-choice poll a tap only touches the
-     * option tapped; on a single-choice one the vote moves.
-     */
-    const allowMultiple = poll.allowMultiple === true
-
-    const nextOptions = options.map((o, i) => {
-      const existing = Array.isArray(o?.votes)
-        ? (o.votes as unknown[]).filter((v): v is string => typeof v === "string")
-        : []
-
-      if (allowMultiple && i !== targetIndex) return { ...o, votes: existing }
-
-      const votes = existing.filter((v) => v !== user.appUserId)
-      if (i === targetIndex && !alreadyHere) votes.push(user.appUserId as string)
-      return { ...o, votes }
+      return null
     })
-
-    await (prisma as any).leagueChatMessage.update({
-      where: { id: messageId },
-      data: { metadata: { ...metadata, poll: { ...poll, options: nextOptions } } },
-    })
+    if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status })
 
     return NextResponse.json({ status: "ok" })
+  }
+
+  /* A poll the composer posted into a DM or huddle: `metadata.poll`, addressed by option id. */
+  const threadOptionId = typeof body?.optionId === "string" ? body.optionId.trim() : ""
+  if (threadOptionId) {
+    const result = await voteThreadMetadataPoll(user.appUserId, threadId, messageId, threadOptionId)
+    if (result === "ok") return NextResponse.json({ status: "ok" })
+    if (result === "closed") return NextResponse.json({ error: "This poll is closed" }, { status: 409 })
+    if (result === "not_member") return NextResponse.json({ error: "Not a member of this conversation" }, { status: 403 })
+    if (result === "not_found") return NextResponse.json({ error: "Message not found in this conversation" }, { status: 404 })
+    if (result === "no_such_option") return NextResponse.json({ error: "No such option" }, { status: 400 })
+    if (result === "not_a_poll") return NextResponse.json({ error: "That message is not a poll" }, { status: 400 })
+    return NextResponse.json({ error: "Could not record vote" }, { status: 500 })
   }
 
   const optionIndex = Number(body?.optionIndex)

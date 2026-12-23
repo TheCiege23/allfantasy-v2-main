@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation"
+import { openNotificationHref } from "@/lib/push-notifications/openNotificationHref"
 import { ChevronRight, Search, X } from "lucide-react"
 import {
   ALL_SPORT_SEARCH_FILTER,
@@ -182,7 +183,7 @@ export function SearchOverlay({ open, onClose }: SearchOverlayProps) {
       setCategoryFilter("all")
       setSportFilter(null)
       setLiveResults({ leagues: [], players: [] })
-      router.push(href)
+      openNotificationHref(href, (to) => router.push(to))
     },
     [onClose, router]
   )

@@ -76,7 +76,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
     )
   }
 
-  const result = await readOfferScreenshot(file)
+  const result = await readOfferScreenshot(file, { userId, leagueId })
   if (result.status === 'disabled') {
     return NextResponse.json({ error: 'Screenshot reading is switched off right now. Enter the offer by hand.' }, { status: 503 })
   }

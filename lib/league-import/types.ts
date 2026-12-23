@@ -408,6 +408,17 @@ export interface NormalizedImportResult {
    * Used to populate `League.import_*` rank fields for non-Sleeper providers.
    */
   viewer_source_team_id?: string | null
+  /**
+   * The AllFantasy account whose stored credential this read used, stamped by
+   * `runImportedLeagueNormalizationPipeline` and by nothing else.
+   *
+   * `viewer_source_team_id` is THAT account's team and nobody else's. A background sync reads a
+   * league with one importing user's credential and applies the result to the league whoever is in
+   * it, so "the viewer's team" means nothing without knowing whose read it was.
+   */
+  read_as_user_id?: string | null
+  /** Yahoo only: which of Yahoo's signals named the viewer's team. Diagnostic; nothing decides on it. */
+  viewer_signal?: string | null
   rosters: NormalizedRoster[]
   scoring: NormalizedScoring | null
   schedule: NormalizedMatchup[]

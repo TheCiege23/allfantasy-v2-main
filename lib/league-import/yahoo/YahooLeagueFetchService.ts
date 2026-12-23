@@ -13,6 +13,15 @@ import type {
   YahooImportTransaction,
 } from '@/lib/league-import/adapters/yahoo/types'
 import { resolveYahooConnectedPlayerIds } from './snapshot/yahooSnapshotPlayerIdResolver'
+import {
+  isYahooTeamOwnedByCurrentLogin,
+  realYahooValue,
+  resolveYahooViewerTeam,
+  yahooManagerKey,
+  yahooOwnTeamKeyInLeague,
+  yahooOwnTeamKeysInLeague,
+  type YahooViewerSignal,
+} from './yahooManagerIdentity'
 
 const YAHOO_API_BASE = 'https://fantasysports.yahooapis.com/fantasy/v2' // db-first-exception: ingestion service endpoint
 const YAHOO_LEAGUE_LIST_URL =
@@ -82,6 +91,8 @@ type YahooStandingDetails = {
   managerAvatarUrl: string | null
   teamName: string
   logoUrl: string | null
+  /** Yahoo marked this team as the signed-in account's. See `yahooManagerIdentity.ts`. */
+  isOwnedByCurrentLogin: boolean
 }
 
 type YahooTeamMetadata = {
@@ -95,6 +106,8 @@ type YahooTeamMetadata = {
   isCommissioner: boolean
   /** Strictly Yahoo's own `is_commissioner` — see `isYahooHeadCommissionerManager`. */
   isHeadCommissioner: boolean
+  /** Yahoo marked this team as the signed-in account's. See `yahooManagerIdentity.ts`. */
+  isOwnedByCurrentLogin: boolean
 }
 
 export class YahooApiResponseError extends Error {
@@ -405,14 +418,20 @@ function buildManagerIdentity(source: unknown, fallback: string): {
   managerAvatarUrl: string | null
 } {
   const manager = getYahooManagers(source)[0] ?? {}
-  const managerId = String(manager.manager_id ?? manager.guid ?? fallback)
-  const managerGuid = typeof manager.guid === 'string' ? manager.guid : null
+  /*
+   * 🛑 `--hidden--` IS NOT A GUID AND NOT A NAME. Yahoo writes that one string for every manager
+   * whose guid or nickname it does not share, so it was ten people's "id" in one league and the
+   * importer became the manager of all ten teams (production, 2026-12-23; `yahooManagerIdentity.ts`).
+   * A hidden guid is no guid; a hidden nickname falls back to the team's own name.
+   */
+  const managerGuid = realYahooValue(manager.guid)
+  const leagueManagerId = manager.manager_id == null ? '' : String(manager.manager_id).trim()
+  const managerId = leagueManagerId || managerGuid || fallback
   const managerName =
-    typeof manager.nickname === 'string' && manager.nickname.trim()
-      ? manager.nickname.trim()
-      : typeof manager.guid === 'string'
-        ? manager.guid
-        : fallback
+    realYahooValue(manager.nickname) ??
+    realYahooValue(getYahooProperty(source, 'name')) ??
+    managerGuid ??
+    fallback
   const image = typeof manager.image_url === 'string' ? manager.image_url.trim() : ''
   const managerAvatarUrl = image.startsWith('https://') ? image : null
   return { managerId, managerGuid, managerName, managerAvatarUrl }
@@ -504,9 +523,11 @@ export async function fetchYahooActivityForSync(
     yahooApiFetchJson(`${YAHOO_API_BASE}/league/${leagueKey}/teams?format=json`, context),
     fetchAllYahooTransactions(leagueKey, 'types=add,drop,trade', context),
   ])
+  // The same key the import stores on each team (`LeagueTeam.platformUserId`), so a move is
+  // attributed to the team that made it and never to a placeholder ten teams share.
   const teams = [...parseYahooTeamsMetadata(teamsData).entries()].map(([teamKey, meta]) => ({
     teamKey,
-    managerKey: meta.managerGuid || meta.managerId || teamKey,
+    managerKey: yahooManagerKey({ teamKey, managerGuid: meta.managerGuid }),
   }))
   return { leagueKey, teams, transactions }
 }
@@ -575,7 +596,8 @@ async function fetchYahooLoggedInUserGuid(context: YahooApiFetchContext): Promis
     const userArr = block.user
     if (Array.isArray(userArr) && userArr[0]) {
       const merged = mergeYahooEntityFragments({ user: userArr[0] }, 'user')
-      const guid = typeof merged.guid === 'string' ? merged.guid.trim() : ''
+      // Yahoo can hide the account's own guid too; a placeholder must never be compared with a team's.
+      const guid = realYahooValue(merged.guid)
       if (guid) return guid
     }
   }
@@ -836,6 +858,7 @@ function parseYahooStandings(standingsData: any): Map<string, YahooStandingDetai
       managerAvatarUrl: managerIdentity.managerAvatarUrl,
       teamName: typeof team.name === 'string' ? team.name : managerIdentity.managerName,
       logoUrl: getYahooLogoUrl(team),
+      isOwnedByCurrentLogin: isYahooTeamOwnedByCurrentLogin(team, getYahooManagers(team)),
     })
   }
 
@@ -864,6 +887,7 @@ function parseYahooTeamsMetadata(teamsData: any): Map<string, YahooTeamMetadata>
       managerAvatarUrl: managerIdentity.managerAvatarUrl,
       isCommissioner,
       isHeadCommissioner,
+      isOwnedByCurrentLogin: isYahooTeamOwnedByCurrentLogin(team, getYahooManagers(team)),
     })
   }
 
@@ -1220,6 +1244,72 @@ function parseYahooDraftResults(draftResultsData: any): YahooImportDraftPick[] {
     .filter(Boolean) as YahooImportDraftPick[]
 }
 
+/**
+ * Which team in this league belongs to the signed-in Yahoo account.
+ *
+ * Yahoo's own markers and a real guid are read from responses the import already has, so the
+ * common case costs nothing. Only when they name no single team is the account's own team list
+ * asked for (one extra request, two at most). That list is scoped by Yahoo to the signed-in
+ * account, so a team of this league in it is theirs by construction.
+ *
+ * ⚠ `null` IS AN ANSWER. It means the account's team could not be named, and the import gate then
+ * refuses rather than claim a team for someone who may not hold it. Never the first team.
+ */
+async function resolveYahooViewer(args: {
+  leagueKey: string
+  teamKeys: readonly string[]
+  markedTeamKeys: ReadonlySet<string>
+  loggedInGuid: string | null
+  guidByTeamKey: ReadonlyMap<string, string | null>
+  context: YahooApiFetchContext
+}): Promise<{ teamKey: string; signal: YahooViewerSignal } | null> {
+  const known = resolveYahooViewerTeam(args)
+  if (known) return known
+
+  /*
+   * The account's own team list, asked two ways. Neither form is captured (GAPS.md Y-04). The first
+   * is the form this importer's league list already uses, narrowed to the league's game. The second
+   * is the one a published client reads. One request in the common case; the second only when the
+   * first names no team here, because an import refused for a real member is the cost of being wrong.
+   *
+   * `ownTeamList` is how each answered, for the log below: it is the only evidence there will be of
+   * WHY nothing matched, and reading a real response to find out is not allowed.
+   */
+  type OwnTeamListOutcome = 'request_failed' | 'team_not_in_this_league_read' | number
+  const ownTeamList: { byGame: OwnTeamListOutcome | 'not_asked'; allGames: OwnTeamListOutcome | 'not_asked' } = {
+    byGame: 'not_asked',
+    allGames: 'not_asked',
+  }
+  const gameKey = args.leagueKey.split('.l.')[0]?.trim()
+  const forms: Array<{ as: 'byGame' | 'allGames'; signal: YahooViewerSignal; path: string }> = [
+    ...(gameKey
+      ? [{ as: 'byGame' as const, signal: 'user_team_list' as const, path: `users;use_login=1/games;game_keys=${encodeURIComponent(gameKey)}/teams` }]
+      : []),
+    { as: 'allGames', signal: 'user_team_list_all_games', path: 'users;use_login=1/games/teams' },
+  ]
+  for (const form of forms) {
+    const ownTeams = await yahooApiFetchJson(`${YAHOO_API_BASE}/${form.path}?format=json`, args.context).catch(() => null)
+    if (!ownTeams) {
+      ownTeamList[form.as] = 'request_failed'
+      continue
+    }
+    const teamKey = yahooOwnTeamKeyInLeague(ownTeams, args.leagueKey)
+    if (teamKey && args.teamKeys.includes(teamKey)) return { teamKey, signal: form.signal }
+    // A count: how many of the account's own teams are in this league (0, or 2 and more).
+    ownTeamList[form.as] = teamKey ? 'team_not_in_this_league_read' : yahooOwnTeamKeysInLeague(ownTeams, args.leagueKey).length
+  }
+
+  // Counts only: nothing here names a person or a team.
+  console.warn('[yahoo-import] the signed-in account\'s team could not be identified', {
+    teams: args.teamKeys.length,
+    markedTeams: args.markedTeamKeys.size,
+    accountGuidKnown: Boolean(realYahooValue(args.loggedInGuid)),
+    teamsWithGuid: [...args.guidByTeamKey.values()].filter((guid) => realYahooValue(guid)).length,
+    ownTeamList,
+  })
+  return null
+}
+
 export async function fetchYahooLeagueForImport(
   userId: string,
   sourceInput: string
@@ -1466,10 +1556,20 @@ export async function fetchYahooLeagueForImport(
     }
   }
 
-  const viewerTeamKey =
-    loggedInGuid && teams.length > 0
-      ? teams.find((t) => t.managerGuid === loggedInGuid || t.managerId === loggedInGuid)?.teamKey ?? null
-      : null
+  const viewer = await resolveYahooViewer({
+    leagueKey: league.leagueKey,
+    teamKeys,
+    markedTeamKeys: new Set(
+      teamKeys.filter(
+        (teamKey) =>
+          metadataByTeamKey.get(teamKey)?.isOwnedByCurrentLogin || standingsByTeamKey.get(teamKey)?.isOwnedByCurrentLogin,
+      ),
+    ),
+    loggedInGuid,
+    guidByTeamKey: new Map(teams.map((team) => [team.teamKey, team.managerGuid ?? null])),
+    context,
+  })
+  const viewerTeamKey = viewer?.teamKey ?? null
   const commissionerTeamKeys = teamKeys.filter((teamKey) => metadataByTeamKey.get(teamKey)?.isCommissioner)
   const headCommissionerTeamKeys = teamKeys.filter(
     (teamKey) => metadataByTeamKey.get(teamKey)?.isHeadCommissioner,
@@ -1499,6 +1599,7 @@ export async function fetchYahooLeagueForImport(
     draftPicks,
     previousSeasons,
     viewerTeamKey,
+    viewerSignal: viewer?.signal ?? null,
     commissionerTeamKeys,
     headCommissionerTeamKeys,
     failedRosterTeamKeys,
@@ -1717,7 +1818,7 @@ export function findYahooOwnedTeamKey(teamsBody: unknown): string | null {
   for (const wrapper of teams) {
     const team = mergeYahooEntityFragments(wrapper, 'team')
     const teamKey = typeof team.team_key === 'string' ? team.team_key : ''
-    if (teamKey && isTruthyProviderFlag(team.is_owned_by_current_login)) return teamKey
+    if (teamKey && isYahooTeamOwnedByCurrentLogin(team, getYahooManagers(team))) return teamKey
   }
   return null
 }

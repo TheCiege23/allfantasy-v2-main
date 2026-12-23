@@ -41,7 +41,7 @@ interface LeagueNeedingWork {
   stale: number
   /** Players the roster lists with no active redraft row. */
   missing: number
-  /** Imported rosters here with no redraft link, in a league where one is free to claim. */
+  /** Imported rosters here with no redraft link, in a league where one is free to claim or still to be added. */
   unlinked: number
 }
 
@@ -62,6 +62,10 @@ interface RefreshAfterSyncResult {
   playersDropped: number
   playersCreated: number
   playersRepaired: number
+  /** Season rosters added for teams an imported season had none for. */
+  seasonRostersAdded: number
+  /** Season rosters that were keyed or labelled as another team, given back to their own. */
+  seasonRostersCorrected: number
   discoveryMs: number
   /** Set when discovery failed and the pass fell back to the changed leagues, in collector order. */
   discoveryError: string | null
@@ -73,7 +77,12 @@ interface RefreshAfterSyncInput {
   maxLeagues: number
   budgetMs: number
   /** Injectable for tests. Default = the real materializer. */
-  materialize?: (leagueId: string) => Promise<Pick<MaterializeResult, 'playersDropped' | 'playersCreated' | 'playersRepaired'>>
+  materialize?: (leagueId: string) => Promise<
+    Pick<
+      MaterializeResult,
+      'playersDropped' | 'playersCreated' | 'playersRepaired' | 'seasonRostersAdded' | 'seasonRostersCorrected'
+    >
+  >
   /** Injectable for tests. Default = {@link findLeaguesNeedingWork}. */
   findLeaguesNeedingWork?: () => Promise<LeagueNeedingWork[]>
   /** Injectable for tests. */
@@ -156,16 +165,30 @@ async function findLeaguesNeedingWork(limit = 200): Promise<LeagueNeedingWork[]>
      * listing those would put work in the queue that can never finish, taking a slot from a league
      * that can — on every run, forever. That is the starvation the Season Outlook pre-compute hit
      * (#1006).
+     *
+     * 🛑 OR WHERE THE SEASON IS SHORT OF TEAMS (2026-12-23). A season whose creation failed part-way has
+     * one redraft roster, already linked, and nothing free — so its other nine teams were never listed
+     * and never got one. The materializer adds them now (completeImportedSeasonRosters), after which
+     * the count is even and this stops matching: the same "only where it can progress" rule. A league
+     * official on AllFantasy is left out for that reason: its season is not the sync's to complete.
      */
     unlinked AS (
       SELECT g."leagueId", count(*)::int AS n
       FROM rosters g JOIN leagues l ON l.id = g."leagueId"
       WHERE g."redraftRosterId" IS NULL
         AND lower(coalesce(l.platform, 'allfantasy')) <> ALL(${native}::text[])
-        AND EXISTS (
-          SELECT 1 FROM redraft_rosters rr
-          WHERE rr."leagueId" = g."leagueId"
-            AND NOT EXISTS (SELECT 1 FROM rosters x WHERE x."redraftRosterId" = rr.id))
+        AND (
+          EXISTS (
+            SELECT 1 FROM redraft_rosters rr
+            WHERE rr."leagueId" = g."leagueId"
+              AND NOT EXISTS (SELECT 1 FROM rosters x WHERE x."redraftRosterId" = rr.id))
+          OR EXISTS (
+            SELECT 1 FROM redraft_seasons rs
+            WHERE rs."leagueId" = g."leagueId" AND rs.season = l.season
+              AND l.settings::jsonb #> '{switching,official}' IS NULL
+              AND (SELECT count(*) FROM redraft_rosters rr WHERE rr."seasonId" = rs.id)
+                < (SELECT count(*) FROM league_teams t
+                   WHERE t."leagueId" = g."leagueId" AND t."lifecycleState" <> 'ARCHIVED')))
       GROUP BY 1)
     SELECT coalesce(stale."leagueId", missing."leagueId", unlinked."leagueId") AS "leagueId",
            coalesce(stale.n, 0) AS stale,
@@ -203,6 +226,8 @@ export async function refreshRedraftRosterPlayersAfterSync(
     playersDropped: 0,
     playersCreated: 0,
     playersRepaired: 0,
+    seasonRostersAdded: 0,
+    seasonRostersCorrected: 0,
     discoveryMs: 0,
     discoveryError: null,
     errors: [],
@@ -249,6 +274,8 @@ export async function refreshRedraftRosterPlayersAfterSync(
       out.playersDropped += r.playersDropped
       out.playersCreated += r.playersCreated
       out.playersRepaired += r.playersRepaired
+      out.seasonRostersAdded += r.seasonRostersAdded ?? 0
+      out.seasonRostersCorrected += r.seasonRostersCorrected ?? 0
     } catch (err) {
       out.errors.push({ leagueId, error: err instanceof Error ? err.message.slice(0, 160) : 'materialize failed' })
     }
