@@ -23,7 +23,8 @@ export async function readOffseasonReviews(leagueId: string, rowId: string): Pro
   })
 }
 
-type BatchRow = { leagueId: string; platformLeagueId: string; platform: string; sport: string; rowId: string; season: number }
+/** `platformLeagueId` is the season the trade row belongs to; `currentPlatformLeagueId` is the league's newest season. */
+type BatchRow = { leagueId: string; platformLeagueId: string; currentPlatformLeagueId: string | null; platform: string; sport: string; rowId: string; season: number }
 
 /** The latest completed season of a linked league leaves one dated market checkpoint per imported trade side. */
 export async function captureOffseasonTradeReviews(now = new Date()) {
@@ -31,7 +32,7 @@ export async function captureOffseasonTradeReviews(now = new Date()) {
   const queue = await prisma.$queryRaw<BatchRow[]>(Prisma.sql`
     WITH due AS (
       SELECT l."id" AS "leagueId", l."platform", l."sport"::text AS "sport", s."season",
-        h."sleeperLeagueId" AS "platformLeagueId", t."id" AS "rowId"
+        h."sleeperLeagueId" AS "platformLeagueId", l."platformLeagueId" AS "currentPlatformLeagueId", t."id" AS "rowId"
       FROM "league_seasons" s
       JOIN "leagues" l ON l."id" = s."leagueId"
       JOIN "LeagueTradeHistory" h ON h."sleeperLeagueId" IN (
@@ -74,7 +75,8 @@ export async function captureOffseasonTradeReviews(now = new Date()) {
   const data = []
   for (const group of groups) {
     const sides = [...group.values()]
-    const { grades } = await reviewArchivedTrades({ ...batch, rows: sides })
+    // The newest season's ledger is where an earlier season's used picks are resolved to players.
+    const { grades } = await reviewArchivedTrades({ ...batch, ledgerLeagueId: batch.currentPlatformLeagueId, rows: sides })
     data.push(...sides.map((row) => {
       const review = archiveLookback({ row, review: grades.get(row.transactionId), season: batch.season, now })
       return { cacheKey: reviewPrefix(batch.leagueId, row.id) + batch.season,

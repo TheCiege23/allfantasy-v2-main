@@ -1,6 +1,8 @@
 import 'server-only'
 
+import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { TRADE_GRADES_CACHE_PREFIX } from '@/lib/trade-intel/sleeperTradeGradeService'
 import { playerIdSpaceFor, resolveTradePlayers } from '@/lib/decision-os/trade/tradePlayers'
 import { offseasonReviewFor, type OffseasonPick } from '@/lib/decision-os/trade/offseasonReview'
 import { gradeArchivedTradeRows, type ArchivedTradeRow, type ArchivedTradeGrade } from './archivedTradeGrade'
@@ -16,6 +18,8 @@ export const archivedTradePlayerIds = (value: unknown): string[] => Array.isArra
 export async function reviewArchivedTrades(input: {
   leagueId: string
   platformLeagueId: string
+  /** The league's newest season, when these rows are from an earlier one (see `ArchivedPickRequest.ledgerLeagueId`). */
+  ledgerLeagueId?: string | null
   platform: string | null
   sport: string | null
   rows: ReadonlyArray<ArchivedTradeRow>
@@ -28,7 +32,8 @@ export async function reviewArchivedTrades(input: {
   const players = await resolveTradePlayers(ids, { space, sport })
   const names = new Map([...players].flatMap(([id, player]) => player.ok ? [[id, player.name] as const] : []))
   const grades = await gradeArchivedTradeRows({
-    afLeagueId: input.leagueId, platformLeagueId: input.platformLeagueId, rows: input.rows, freezeOriginal: false, includeSavedOriginal: true,
+    afLeagueId: input.leagueId, platformLeagueId: input.platformLeagueId, ledgerLeagueId: input.ledgerLeagueId ?? null,
+    rows: input.rows, freezeOriginal: false, includeSavedOriginal: true,
     nameOf: (id) => names.get(id) ?? null,
     ...(space !== 'sleeper' ? { sleeperIdOf: (id: string) => {
       const player = players.get(id)
@@ -60,14 +65,48 @@ export function archiveLookback(input: {
     original: review?.savedOriginal ?? null, picks })
 }
 
-/** A prior provider season must be explicitly linked to the selected AllFantasy league. */
+/**
+ * Is this exact trade recorded, under the claimed earlier season, in the league's OWN graded ledger?
+ *
+ * The ledger for a league's newest season is built by walking the provider's own season chain backwards from
+ * it (`sleeperTradeGradeService.ts`), and it stores every earlier season's trades under that season's league
+ * id. So a trade found there under `<claimed season>:<transaction>` is the provider saying that season is this
+ * league's. A ledger that cannot be read proves nothing: the answer is then no.
+ */
+async function ledgerRecordsTrade(currentId: string, claimedId: string, transactionId: string): Promise<boolean> {
+  try {
+    const rows = await prisma.$queryRaw<Array<{ found: boolean }>>(Prisma.sql`
+      SELECT true AS "found" FROM "SportsDataCache" c
+      WHERE c."key" = ${TRADE_GRADES_CACHE_PREFIX + currentId}
+        AND c.data->>'sleeperLeagueId' = ${currentId}
+        AND jsonb_typeof(c.data->'trades') = 'array'
+        AND c.data->'trades' @> ${JSON.stringify([{ id: `${claimedId}:${transactionId}` }])}::jsonb
+      LIMIT 1
+    `)
+    return rows.length > 0
+  } catch {
+    return false
+  }
+}
+
+/**
+ * A prior provider season must belong to the selected AllFantasy league.
+ *
+ * Two proofs, either is enough: the season is linked on the league (`league_seasons`), or the league's own
+ * ledger records this exact trade under it (`ledgerRecordsTrade`). The second was added 2026-12-23 because
+ * the first is mostly missing: of 24,221 earlier-season trades with a saved row for one of their managers,
+ * 3,346 had the season linked, so "Review trade over time" refused the other six in every seven as
+ * "an unlinked league season". The caller still reads only the viewer's OWN row for that season, so neither
+ * proof shows anyone another manager's trade.
+ */
 export async function linkedTradeSeasonId(leagueId: string, currentId: string, transactionRef: string) {
   const separator = transactionRef.indexOf(':')
   if (separator < 1) return { platformLeagueId: currentId, transactionId: transactionRef }
   const claimedId = transactionRef.slice(0, separator)
+  const transactionId = transactionRef.slice(separator + 1)
   const linked = claimedId === currentId || await prisma.leagueSeason.findFirst({
     where: { leagueId, platformLeagueId: claimedId },
     select: { id: true },
-  })
-  return linked ? { platformLeagueId: claimedId, transactionId: transactionRef.slice(separator + 1) } : null
+  }) || await ledgerRecordsTrade(currentId, claimedId, transactionId)
+  return linked ? { platformLeagueId: claimedId, transactionId } : null
 }
