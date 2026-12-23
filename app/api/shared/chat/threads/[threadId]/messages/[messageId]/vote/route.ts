@@ -5,6 +5,7 @@ import { applyPollVote } from "@/lib/chat-core/messagePolls"
 import { getLeagueIdFromVirtualRoom, isLeagueVirtualRoom } from "@/lib/chat-core"
 import { resolveLeagueAccess } from "@/lib/league-access"
 import { prisma } from "@/lib/prisma"
+import { takeMessageTurn } from "@/lib/chat-core/messageTurn"
 import { readPrediction } from "@/lib/league-chat/predictionPolls"
 import { PARITY_POLL_SUBTYPE } from "@/lib/core-app/commissioner/parityWorkflow"
 
@@ -83,10 +84,20 @@ export async function POST(
       return NextResponse.json({ status: 'ok' })
     }
 
-    const metadata = isRecord(row.metadata) ? row.metadata : {}
-    const poll = isRecord(metadata.poll) ? metadata.poll : null
-    if (!poll || !Array.isArray(poll.options)) {
-      return NextResponse.json({ error: "That message is not a poll" }, { status: 400 })
+    /*
+     * A prediction poll also closes at its matchup's kickoff. `closeAt` carries the slate's first
+     * kickoff when it was known at posting time; the matchup's own status is the backstop, so a
+     * schedule that moved — or was never known — cannot leave a pick open once scoring starts.
+     * Which matchup a poll is about never changes, so it is safe to look up before the turn below.
+     */
+    const prediction = readPrediction(row.metadata)
+    let kickedOff = false
+    if (prediction) {
+      const matchup = await (prisma as any).redraftMatchup.findUnique({
+        where: { id: prediction.matchupId },
+        select: { leagueId: true, status: true },
+      })
+      kickedOff = !matchup || matchup.leagueId !== leagueId || matchup.status !== "scheduled"
     }
 
     /*
@@ -99,36 +110,25 @@ export async function POST(
      * `applyPollVote` is the whole voting rule (one vote per person, a tap on another option moves
      * it, a tap on your own withdraws it, `allowMultiple` touches only the option tapped). It is
      * shared with the DM and huddle branch below, so the two cannot drift apart.
+     *
+     * The poll is read again inside the turn: `row` above may already be missing somebody's vote.
      */
-    const voted = applyPollVote(poll, optionId, user.appUserId)
-    if (!voted.ok && voted.reason === "closed") {
-      return NextResponse.json({ error: "This poll is closed" }, { status: 409 })
-    }
-
-    /*
-     * A prediction poll also closes at its matchup's kickoff. `closeAt` carries the slate's first
-     * kickoff when it was known at posting time; the matchup's own status is the backstop, so a
-     * schedule that moved — or was never known — cannot leave a pick open once scoring starts.
-     */
-    const prediction = readPrediction(metadata)
-    if (prediction) {
-      const matchup = await (prisma as any).redraftMatchup.findUnique({
-        where: { id: prediction.matchupId },
-        select: { leagueId: true, status: true },
+    const userId = user.appUserId
+    const refusal = await takeMessageTurn("league", messageId, async (tx) => {
+      const current = await tx.leagueChatMessage.findUnique({ where: { id: messageId }, select: { metadata: true } })
+      const metadata = isRecord(current?.metadata) ? current.metadata : {}
+      const voted = applyPollVote(metadata.poll, optionId, userId)
+      if (!voted.ok && voted.reason === "not_a_poll") return { error: "That message is not a poll", status: 400 }
+      if (!voted.ok && voted.reason === "closed") return { error: "This poll is closed", status: 409 }
+      if (kickedOff) return { error: "This matchup has kicked off — predictions are closed", status: 409 }
+      if (!voted.ok) return { error: "No such option", status: 400 }
+      await tx.leagueChatMessage.update({
+        where: { id: messageId },
+        data: { metadata: { ...metadata, poll: voted.poll } },
       })
-      if (!matchup || matchup.leagueId !== leagueId || matchup.status !== "scheduled") {
-        return NextResponse.json({ error: "This matchup has kicked off — predictions are closed" }, { status: 409 })
-      }
-    }
-
-    if (!voted.ok) {
-      return NextResponse.json({ error: "No such option" }, { status: 400 })
-    }
-
-    await (prisma as any).leagueChatMessage.update({
-      where: { id: messageId },
-      data: { metadata: { ...metadata, poll: voted.poll } },
+      return null
     })
+    if (refusal) return NextResponse.json({ error: refusal.error }, { status: refusal.status })
 
     return NextResponse.json({ status: "ok" })
   }
