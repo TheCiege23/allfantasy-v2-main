@@ -8,9 +8,9 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const h = vi.hoisted(() => ({ findMany: vi.fn(), loose: vi.fn() }))
+const h = vi.hoisted(() => ({ findMany: vi.fn(), loose: vi.fn(), surname: vi.fn() }))
 vi.mock('@/lib/prisma', () => ({ prisma: { playerIdentityMap: { findMany: h.findMany } } }))
-vi.mock('@/lib/player-identity/linkNflFantraxIdentities', () => ({ readRowsByLooseName: h.loose }))
+vi.mock('@/lib/player-identity/linkNflFantraxIdentities', () => ({ readRowsByLooseName: h.loose, readRowsBySurname: h.surname }))
 
 import { YahooAdapter } from '@/lib/league-import/adapters/yahoo/YahooAdapter'
 import { buildYahooSnapshotPayload, mergeYahooSnapshotPage } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotModel'
@@ -20,7 +20,7 @@ import {
   planYahooSnapshotPlayerIds,
   type YahooPasteIdentityRow,
 } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotPlayerIds'
-import { resolveYahooSnapshotPlayerIds } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotPlayerIdResolver'
+import { resolveNflPlayerRefs, resolveYahooSnapshotPlayerIds } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotPlayerIdResolver'
 import { emptyYahooSnapshot, type YahooLeagueSnapshot } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotTypes'
 import { sleeperReadablePlayerData, translateRostersToSleeperIds } from '@/lib/core-app/rosterIdSpace'
 import { declaredSleeperId } from '@/lib/core-app/declaredSleeperId'
@@ -190,5 +190,44 @@ describe('resolveYahooSnapshotPlayerIds (the import-time read)', () => {
     expect(coverage).toBeNull()
     expect(payload).toBe(before)
     warnSpy.mockRestore()
+  })
+})
+
+describe('short and long first names (the owner’s league, 2026-12-22)', () => {
+  const ward = { canonicalName: 'Cameron Ward', currentTeam: 'TEN', position: 'QB', sleeperId: '12522' }
+  const okonkwo = { canonicalName: 'Chigoziem Okonkwo', currentTeam: 'WAS', position: 'TE', sleeperId: '8210' }
+  const cam = { id: '470.p.1', name: 'Cam Ward', position: 'QB', team: 'Ten' }
+  const chig = { id: '470.p.2', name: 'Chig Okonkwo', position: 'TE', team: 'Was' }
+  const idsFor = (refs: Array<typeof cam>, surnameRows: YahooPasteIdentityRow[], rows: YahooPasteIdentityRow[] = []) =>
+    Object.fromEntries(planYahooSnapshotPlayerIds(refs, rows, surnameRows).ids)
+
+  it('links the one player with that surname, club and position', () => {
+    expect(idsFor([cam, chig], [ward, okonkwo])).toEqual({ '470.p.1': 'sleeper:12522', '470.p.2': 'sleeper:8210' })
+  })
+
+  it('refuses another club, position or first name, and two players who both fit', () => {
+    expect(idsFor([{ ...cam, team: 'Dal' }], [ward])).toEqual({})
+    expect(idsFor([{ ...cam, position: 'CB' }], [ward])).toEqual({})
+    expect(idsFor([{ ...cam, name: 'Jay Ward' }], [ward])).toEqual({})
+    expect(idsFor([cam], [ward, { ...ward, canonicalName: 'Camden Ward', sleeperId: '9' }])).toEqual({})
+  })
+
+  it('never uses the short-name rule for a name someone is filed under', () => {
+    expect(idsFor([cam], [ward], [{ ...ward, canonicalName: 'Cam Ward', currentTeam: 'DAL', sleeperId: '7' }])).toEqual({})
+  })
+
+  it('resolves a player filed twice, once with no Sleeper id', () => {
+    const chris = { canonicalName: 'Chris Rodriguez Jr.', currentTeam: 'JAX', position: 'RB', sleeperId: '10219' }
+    expect(idsFor([{ id: '470.p.3', name: 'Chris Rodriguez Jr.', position: 'RB', team: 'Jax' }], [], [chris, { ...chris, canonicalName: 'Chris Rodriguez JR', sleeperId: null }]))
+      .toEqual({ '470.p.3': 'sleeper:10219' })
+  })
+
+  it('reads by surname only for names neither other read found', async () => {
+    h.findMany.mockReset().mockResolvedValue([okonkwo])
+    h.loose.mockReset().mockResolvedValue([])
+    h.surname.mockReset().mockResolvedValue([ward])
+    expect(Object.fromEntries(await resolveNflPlayerRefs([cam, { ...chig, name: 'Chigoziem Okonkwo' }])))
+      .toEqual({ '470.p.1': '12522', '470.p.2': '8210' })
+    expect(h.surname).toHaveBeenCalledExactlyOnceWith(['ward'])
   })
 })
