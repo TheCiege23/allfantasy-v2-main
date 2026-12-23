@@ -62,6 +62,7 @@ export async function resyncImportedLeague(input: {
       platform: input.provider,
       platformLeagueId: String(result.normalized.source.source_league_id),
       season: typeof season === 'number' ? season : null,
+      sport: result.normalized.league?.sport ?? null,
     })
     if (target.kind === 'outsider') return { ok: false, error: OUTSIDER_RESYNC_ERROR, httpStatus: 403 }
     const ownerUserId = target.kind === 'member' ? target.ownerUserId : input.userId

@@ -74,6 +74,17 @@ describe('resolveLeagueCopyTarget', () => {
       leagueId: 'L-sys',
     })
   })
+
+  it('finds a Yahoo league still stored under its pasted id, in the same season and sport', async () => {
+    h.leagues.push({ id: 'L-dana', userId: 'dana', platform: 'yahoo', platformLeagueId: 'nfl.l.5', season: 2026 })
+    h.teams.push({ leagueId: 'L-dana', claimedByUserId: 'alice' })
+    const ask = (over: object) => resolveLeagueCopyTarget({ userId: 'alice', platform: 'yahoo', platformLeagueId: '470.l.5', season: 2026, sport: 'NFL', ...over })
+    expect(await ask({})).toEqual({ kind: 'member', ownerUserId: 'dana', leagueId: 'L-dana' })
+    // Yahoo reuses the number: another sport or season is another league, and nobody has imported that one.
+    expect(await ask({ sport: 'NBA' })).toEqual({ kind: 'own' })
+    expect(await ask({ season: 2027 })).toEqual({ kind: 'own' })
+    expect(await ask({ sport: null })).toEqual({ kind: 'own' })
+  })
 })
 
 describe('POST /api/league/sync', () => {
