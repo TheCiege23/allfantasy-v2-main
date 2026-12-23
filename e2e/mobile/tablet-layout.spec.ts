@@ -128,9 +128,13 @@ test('mouse desktop keeps its compact sign-in and support field typography', asy
     await page.goto('/login')
     await expect(page.locator('input[name=login]')).toBeVisible()
     expect(await page.locator('input[name=login]').evaluate(el => getComputedStyle(el).fontSize)).toBe('14px')
-    await page.goto('/dev/league-mobile-preview?screen=support')
-    await page.getByTestId('mobile-support-preview').getByTestId('open-support-widget').click()
-    const email = page.locator('#support-widget-email')
+    // A new page, as in the sign-in test above: WebKit reports the auth page's
+    // late hydration refresh as a navigation, and that interrupts this one.
+    await page.close()
+    const supportPage = await context.newPage()
+    await supportPage.goto('/dev/league-mobile-preview?screen=support')
+    await supportPage.getByTestId('mobile-support-preview').getByTestId('open-support-widget').click()
+    const email = supportPage.locator('#support-widget-email')
     await expect(email).toBeVisible()
     expect(await email.evaluate(el => getComputedStyle(el).fontSize)).toBe('14px')
   } finally { await context.close() }
