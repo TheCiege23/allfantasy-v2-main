@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { SessionProvider } from 'next-auth/react'
+import { AppMusicDock } from '@/components/app-music/AppMusicDock'
 import { CommsDrawer, type CommsTab } from '@/components/core-app/comms/CommsDrawer'
 import '@/components/core-app/af-core.css'
 
@@ -90,6 +91,10 @@ function threadStore(threadId: string): SampleMessage[] {
 }
 
 function respond(url: string, method: string, body: unknown): unknown {
+  if (url.includes('/api/music/youtube-search')) {
+    const titles = ['Lofi beats to set your lineup to', 'Sunday pregame mix: three hours of instrumental hip hop', 'Rainy day study beats', 'Late night waiver wire']
+    return { status: 'ok', results: titles.map((title, n) => ({ videoId: `aaaaaaaaaa${n}`, title, channel: `Sample channel ${n + 1}`, thumb: null })) }
+  }
   // next-auth re-reads the session on mount; an empty body signs the viewer out and every "You" message drew on the left.
   if (url.includes('/api/auth/session')) {
     return { user: { id: ME, name: 'You' }, expires: new Date(Date.now() + 864e5).toISOString() }
@@ -231,6 +236,8 @@ export default function CommsDrawerPreviewClient({ tab, league, mode }: { tab: s
         <div aria-hidden style={{ padding: 32, color: mode === 'light' ? '#5c6587' : '#3a4350', fontFamily: 'system-ui', fontSize: 14 }}>
           Sample page behind the chat panel
         </div>
+        {/* The Music tab only drives the player, which the app mounts for signed-in people. */}
+        <AppMusicDock alwaysShow />
         <CommsDrawer
           open
           onClose={() => {}}

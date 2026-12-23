@@ -224,7 +224,7 @@
   font-size: 14px;
   cursor: pointer;
 }
-.af-amp-icon--main { background: var(--accent, var(--amp-accent)); color: #09231f; }
+.af-amp-icon--main { background: var(--accent, var(--amp-accent)); color: var(--accent-ink, var(--amp-accent-ink)); }
 .af-amp-transport .af-amp-chip { margin-left: auto; }
 
 .af-amp-scroll {
@@ -244,11 +244,12 @@
   gap: 3px;
   padding: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.04);
+  /* From the text colour, so the track shows on the light theme too. */
+  background: color-mix(in srgb, var(--text, var(--amp-text)) 6%, transparent);
 }
 
 .af-amp-switchbtn {
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 14px;
   border: 0;
   border-radius: 999px;
@@ -260,7 +261,7 @@
 }
 .af-amp-switchbtn[aria-selected='true'] {
   background: var(--accent, var(--amp-accent));
-  color: #09231f;
+  color: var(--accent-ink, var(--amp-accent-ink));
   font-weight: 800;
 }
 
@@ -316,7 +317,7 @@
   border: 0;
   border-radius: 999px;
   background: var(--accent, var(--amp-accent));
-  color: #09231f;
+  color: var(--accent-ink, var(--amp-accent-ink));
   font-size: 13px;
   font-weight: 800;
   cursor: pointer;
@@ -326,7 +327,7 @@
 
 .af-amp-chip {
   flex: none;
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--line2, var(--amp-line));
   border-radius: 999px;
@@ -361,7 +362,9 @@
 
 .af-amp-linkbtn {
   justify-self: start;
-  padding: 4px 0;
+  min-height: 44px;
+  padding: 4px 10px;
+  margin-inline: -10px; /* a thumb-sized target; the word stays on the edge */
   border: 0;
   background: transparent;
   color: var(--muted, var(--amp-muted));
