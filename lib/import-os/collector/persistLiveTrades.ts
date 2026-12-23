@@ -37,6 +37,7 @@ import { createInjuryRowMatcher } from '@/lib/injuries/matchInjuryRows'
 import type { NormalizedTradeFact } from '@/lib/dynasty-import/types'
 import { isCompletedTrade } from '@/lib/league-import/transactionFinality'
 import type { NormalizedImportResult, NormalizedTransaction } from '@/lib/league-import/types'
+import { supersededEspnTradePieceIds } from '@/lib/league-import/adapters/espn/types'
 
 /**
  * Sleeper's own shape for a traded pick, as passed through untouched by the history mapper.
@@ -118,6 +119,8 @@ interface PersistLiveTradesResult {
   rowsWritten: number
   /** Trades skipped because no roster on either side mapped to a known owner. */
   skippedNoOwner: number
+  /** One-player ESPN rows removed because the whole trade they were pieces of was just written (`removeSupersededEspnTradeRows`). */
+  piecesReplaced?: number
 }
 
 /**
@@ -178,9 +181,42 @@ export async function persistLiveTrades(input: {
     normalized.league?.sport || undefined,
   )
 
+  // After the whole trades are written, never before: a failed write above throws and leaves the old rows alone.
+  const piecesReplaced = provider === 'espn' ? await removeSupersededEspnTradeRows(platformLeagueId, trades, rosterIdToOwner).catch(() => 0) : 0
+
   const contextsSaved = await attachTradeContextSnapshots({ platformLeagueId, normalized, trades }).catch(() => 0)
 
-  return { tradesSeen: trades.length, rowsWritten, skippedNoOwner, contextsSaved }
+  return { tradesSeen: trades.length, rowsWritten, skippedNoOwner, contextsSaved, ...(piecesReplaced > 0 ? { piecesReplaced } : {}) }
+}
+
+/**
+ * ESPN sends one message per player in a trade, and each message used to be saved as its own trade: 171 rows
+ * on production were 58 trades, 154 of them reading "one player for nothing" (see `mergeEspnTradeMessages`).
+ * Once a whole trade is written, the rows saved from its other messages are trades that never happened, and
+ * they would sit beside the real one in every history, grade and market read. This removes them.
+ *
+ * ⚠ NOTHING IS LOST. A one-player row was saved under a manager exactly when that manager's team was in the
+ * message, and every such team is in the whole trade, so the same manager has just been given the whole trade
+ * (the row under the smallest message id is updated in place). Each player in a removed row is in that trade.
+ *
+ * ⚠ ONLY FOR A TRADE THAT WAS WRITTEN. With no known owner on any side nothing is written and nothing is removed.
+ */
+export async function removeSupersededEspnTradeRows(
+  platformLeagueId: string,
+  trades: readonly NormalizedTransaction[],
+  rosterIdToOwner: ReadonlyMap<string, string>,
+  db: { leagueTrade: { deleteMany: (args: { where: Record<string, unknown> }) => PromiseLike<{ count: number }> } } = prisma,
+): Promise<number> {
+  const pieceIds = new Set<string>()
+  for (const t of trades) {
+    if (!t.espn_transaction || !t.roster_ids.some((rid) => rosterIdToOwner.has(String(rid)))) continue
+    for (const id of supersededEspnTradePieceIds(t.espn_transaction)) pieceIds.add(id)
+  }
+  if (pieceIds.size === 0) return 0
+  const removed = await db.leagueTrade.deleteMany({
+    where: { platform: 'espn', transactionId: { in: [...pieceIds] }, history: { sleeperLeagueId: platformLeagueId } },
+  })
+  return removed.count
 }
 
 /** `TRADE_CONTEXT_SNAPSHOT=off` stops the capture; the trades themselves are still written. */

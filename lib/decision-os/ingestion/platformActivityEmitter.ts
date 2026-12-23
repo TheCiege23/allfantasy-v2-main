@@ -1,9 +1,10 @@
-import type { EspnImportTransaction } from '@/lib/league-import/adapters/espn/types'
+import { supersededEspnTradePieceIds, type EspnImportTransaction } from '@/lib/league-import/adapters/espn/types'
 import type { MflImportTransaction } from '@/lib/league-import/adapters/mfl/types'
 import type { YahooImportTransaction } from '@/lib/league-import/adapters/yahoo/types'
 import { isCompletedTrade, isFinalTransactionStatus } from '@/lib/league-import/transactionFinality'
 import type { ExternalIdentityMapping, NormalizedTransaction } from '@/lib/league-import/types'
 import {
+  deriveActivityNaturalKey,
   normalizeImportedActivityBatch,
   type ImportedActivityType,
   type ManagerIdentityIndex,
@@ -411,8 +412,37 @@ export function buildPlatformManagerMapping(
 
 export interface PlatformIngestionResult {
   writer: WriteImportedActivitySummary
+  /** One-player ESPN "trade" rows removed because the whole trade they were pieces of is now stored. */
+  supersededRemoved?: number
   emitterSkipped: PlatformEmitterSkip[]
   normalizerSkipped: SkippedImportedActivity[]
+}
+
+/**
+ * ESPN sends one message per player in a trade, and each used to be stored as its own trade (see
+ * `mergeEspnTradeMessages`). Once the whole trade is stored, the rows of its other messages describe
+ * trades that never happened: a 3-for-2 trade would count as six. They are removed here.
+ *
+ * ⚠ ONLY AFTER THE WHOLE TRADE IS IN THE BATCH THAT WAS JUST WRITTEN. A trade the normalizer skipped (no
+ * date, no manager) keeps its old rows: removing them would lose the only record of it. Best effort: a
+ * store that cannot delete, or a failed delete, leaves the rows and reports 0.
+ */
+async function removeSupersededEspnTradeActivity(
+  transactions: readonly EspnImportTransaction[],
+  providerLeagueId: string,
+  written: readonly { naturalKey: string }[],
+  store: ImportedActivityStore,
+): Promise<number> {
+  if (!store.deleteByNaturalKeys) return 0
+  const stored = new Set(written.map((w) => w.naturalKey))
+  const keys: string[] = []
+  for (const tx of transactions) {
+    const pieces = supersededEspnTradePieceIds(tx)
+    if (pieces.length === 0 || !stored.has(deriveActivityNaturalKey('espn', providerLeagueId, 'trade', tx.transactionId))) continue
+    for (const id of pieces) keys.push(deriveActivityNaturalKey('espn', providerLeagueId, 'trade', id))
+  }
+  if (keys.length === 0) return 0
+  return store.deleteByNaturalKeys(keys).catch(() => 0)
 }
 
 /** Emit → normalize → write for a non-Sleeper provider with explicit activity. */
@@ -444,5 +474,6 @@ export async function ingestPlatformImportedActivity(
   })()
   const { normalized, skipped: normalizerSkipped } = normalizeImportedActivityBatch(emitted.raws, identityIndex)
   const writer = await writeImportedActivity(normalized, store)
-  return { writer, emitterSkipped: emitted.skipped, normalizerSkipped }
+  const supersededRemoved = input.provider === 'espn' ? await removeSupersededEspnTradeActivity(input.transactions, input.providerLeagueId, normalized, store) : 0
+  return { writer, emitterSkipped: emitted.skipped, normalizerSkipped, ...(supersededRemoved > 0 ? { supersededRemoved } : {}) }
 }
