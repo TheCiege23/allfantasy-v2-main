@@ -12,12 +12,7 @@ afterEach(() => {
 })
 
 describe('platform landing copy follows availability', () => {
-  it('Yahoo, when switched off, renders the coming-soon block, with no claim that import works', async () => {
-    vi.resetModules()
-    vi.doMock('@/lib/league-import/provider-ui-config', async (importActual) => ({
-      ...(await importActual<typeof import('@/lib/league-import/provider-ui-config')>()),
-      isImportProviderAvailable: (p: string) => p !== 'yahoo',
-    }))
+  it('Yahoo (coming soon) renders the coming-soon block, with no claim that import works', async () => {
     const { getPlatformLandingForDisplay } = await import('@/lib/league-import/platformLandingCopy')
     const yahoo = getPlatformLandingForDisplay('yahoo')!
     expect(yahoo.heading).toMatch(/coming soon/i)
@@ -33,7 +28,11 @@ describe('platform landing copy follows availability', () => {
     expect(getPlatformLandingForDisplay('sleeper')).toEqual(getPlatformLanding('sleeper'))
   })
 
-  it('Yahoo is live, so its live copy shows', async () => {
+  it('once Yahoo is live, its live copy comes back with no code change', async () => {
+    vi.doMock('@/lib/league-import/provider-ui-config', async (importActual) => ({
+      ...(await importActual<typeof import('@/lib/league-import/provider-ui-config')>()),
+      isImportProviderAvailable: () => true,
+    }))
     const { getPlatformLandingForDisplay } = await import('@/lib/league-import/platformLandingCopy')
     expect(getPlatformLandingForDisplay('yahoo')!.heading).toBe('Import your Yahoo league')
   })

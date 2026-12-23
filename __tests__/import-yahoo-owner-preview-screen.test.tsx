@@ -2,12 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 
-/* Yahoo is live, so these run against the config with it switched off: closing it must still close it all. */
-vi.mock('@/lib/league-import/provider-ui-config', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@/lib/league-import/provider-ui-config')>()
-  real.IMPORT_PROVIDER_UI_OPTIONS.find((o) => o.provider === 'yahoo')!.available = false
-  return real
-})
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),

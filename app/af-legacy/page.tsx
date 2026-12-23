@@ -4307,7 +4307,7 @@ function AFLegacyContent() {
                 </h2>
 
                 <p className="mt-2 sm:mt-3 text-sm sm:text-base text-white/65">
-                  Import your fantasy history from Sleeper today. Other platforms do not yet support full historical imports.
+                  Import your fantasy history from Sleeper today. Other platforms do not yet support full historical imports, and Yahoo is coming soon.
                 </p>
 
                 {/* Trust line */}
