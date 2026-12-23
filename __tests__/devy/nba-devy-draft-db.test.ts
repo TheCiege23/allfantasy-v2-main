@@ -245,21 +245,17 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     expect(draftedAt(SCHOOLS[1]!).every((p) => p.teamLogoUrl === crestOf(SCHOOLS[1]!)), 'identity name crest on the pick').toBe(true)
     expect([...draftedAt(SCHOOLS[2]!), ...draftedAt(SCHOOLS[3]!)].some((p) => p.teamLogoUrl), 'no crest on a pick whose school has none').toBe(false)
 
-    // The pick's chat card stores the crest when the pick is made, in the background: wait for it.
+    // Each pick's chat card is handed the crest too. The chat post is stubbed in this file, so read what
+    // it was called with. It runs in the background after the pick: wait for it.
+    const { postDraftPickChatEvent } = await import('@/lib/draft-room/postDraftPickChatEvent')
     const crestPicks = [...draftedAt(SCHOOLS[0]!), ...draftedAt(SCHOOLS[1]!)]
-    const chatCards = async () =>
-      (await prisma.leagueChatMessage.findMany({ where: { leagueId, type: 'draft_pick' }, select: { metadata: true } })).map(
-        (m) => (m.metadata ?? {}) as Record<string, unknown>,
-      )
-    const withCrest = (cards: Record<string, unknown>[]) => cards.filter((c) => typeof c.teamLogoUrl === 'string')
-    let cards = await chatCards()
-    for (let i = 0; i < 60 && withCrest(cards).length < crestPicks.length; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 500))
-      cards = await chatCards()
-    }
-    const chatCrestByPlayer = new Map(withCrest(cards).map((c) => [String(c.playerName), String(c.teamLogoUrl)]))
-    expect(crestPicks.every((p) => chatCrestByPlayer.get(p.playerName) === p.teamLogoUrl), 'the chat card of a drafted prospect stores his school crest').toBe(true)
-    expect(chatCrestByPlayer.size, 'no chat card of a pro, or of a prospect whose school has no crest, stores one').toBe(crestPicks.length)
+    const chatEvents = () => vi.mocked(postDraftPickChatEvent).mock.calls.map(([event]) => event).filter((e) => e.leagueId === leagueId)
+    const withCrest = () => chatEvents().filter((e) => e.teamLogoUrl)
+    for (let i = 0; i < 40 && withCrest().length < crestPicks.length; i++) await new Promise((resolve) => setTimeout(resolve, 250))
+    const chatCrestByPlayer = new Map(withCrest().map((e) => [e.playerName, e.teamLogoUrl]))
+    expect(chatEvents().length, 'chat posts for the college picks').toBeGreaterThanOrEqual(collegePicks)
+    expect(crestPicks.filter((p) => chatCrestByPlayer.get(p.playerName) !== p.teamLogoUrl).map((p) => p.playerName), 'drafted prospects whose chat card lacks the crest').toEqual([])
+    expect(chatCrestByPlayer.size, 'no chat card of a pro, or of a prospect whose school has no crest, gets one').toBe(crestPicks.length)
     const rights = await prisma.devyRights.findMany({ where: { leagueId } })
     expect(rights).toHaveLength(collegePicks)
     expect(new Set(rights.map((r) => r.state))).toEqual(new Set(['NCAA_DEVY_ACTIVE']))
