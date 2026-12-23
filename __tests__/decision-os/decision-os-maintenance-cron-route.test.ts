@@ -54,6 +54,9 @@ const tradeWatchMock = vi.fn(async () => ({ examined: 4 }))
 const tradeOffseasonMock = vi.fn(async () => ({ examined: 3, captured: 2 }))
 vi.mock('@/lib/decision-os/trade/tradeWatchStore', () => ({ refreshTradeWatches: tradeWatchMock }))
 vi.mock('@/lib/decision-os/trade/offseasonReviewStore', () => ({ captureOffseasonTradeReviews: tradeOffseasonMock }))
+// The look-back stories (2026-12-23) - added with its mock, per the note above.
+const tradeLookbackMock = vi.fn(async () => ({ status: 'idle' as string, queued: 0, sent: 0, skipped: 0, swept: false, error: undefined as string | undefined }))
+vi.mock('@/lib/trades/lookbackStoryNotify', () => ({ runTradeLookbackTick: tradeLookbackMock }))
 vi.mock('@/lib/af-projections/factors/factorLearning', () => ({ runFactorLearningTick: vi.fn(async () => null) }))
 vi.mock('@/lib/af-projections/factors/injurySnapshots', () => ({ captureInjurySnapshots: vi.fn(async () => null) }))
 vi.mock('@/lib/chimmy/requestReceipts', () => ({ reconcileExpiredRequests: vi.fn(async () => null) }))
@@ -77,6 +80,7 @@ beforeEach(() => {
   recordRunMock.mockClear()
   tradeWatchMock.mockClear()
   tradeOffseasonMock.mockClear()
+  tradeLookbackMock.mockClear()
   weeklyMocks.mockClear()
   process.env.CRON_SECRET = SECRET
   delete process.env.DECISION_OS_MAINTENANCE_ENABLED
@@ -248,6 +252,41 @@ describe('decision-os maintenance cron — trade review', () => {
     })
     expect(recordRunMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       warnings: ['tradeWatch: watch failed'],
+    }), expect.any(Number))
+  })
+})
+
+describe('decision-os maintenance cron - trade look-back stories', () => {
+  it('runs one look-back step on an authorized tick, and none for a stranger', async () => {
+    await GET(req())
+    expect(tradeLookbackMock).not.toHaveBeenCalled()
+
+    tradeLookbackMock.mockResolvedValueOnce({ status: 'sent', queued: 2, sent: 1, skipped: 0, swept: false, error: undefined })
+    const response = await GET(authed())
+    expect(tradeLookbackMock).toHaveBeenCalledTimes(1)
+    expect(await response.json()).toMatchObject({ tradeLookback: { status: 'sent', sent: 1, queued: 2 } })
+    expect(recordRunMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      warnings: [],
+      metadata: expect.objectContaining({ tradeLookback: expect.objectContaining({ status: 'sent', sent: 1 }) }),
+    }), expect.any(Number))
+  })
+
+  it('reports a look-back that failed as a warning, and still does the other trade work', async () => {
+    tradeLookbackMock.mockResolvedValueOnce({ status: 'error', queued: 0, sent: 0, skipped: 0, swept: false, error: 'queue read failed' })
+    const response = await GET(authed())
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ tradeWatch: { examined: 4 }, tradeLookback: { status: 'error' } })
+    expect(recordRunMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      warnings: ['tradeLookback: queue read failed'],
+    }), expect.any(Number))
+  })
+
+  it('a look-back that throws is caught and reported the same way', async () => {
+    tradeLookbackMock.mockRejectedValueOnce(new Error('module blew up'))
+    const response = await GET(authed())
+    expect(response.status).toBe(200)
+    expect(recordRunMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      warnings: ['tradeLookback: module blew up'],
     }), expect.any(Number))
   })
 })

@@ -155,6 +155,11 @@ export const PURGEABLE_KEY_PREFIXES: readonly string[] = [
   // lib/trade-intel/screenTradeAlerts.ts: a create-only per-league-per-minute throttle claim, never
   // read; a row only has to outlive its own minute. Rows live 24h.
   'trade-notify:screen:v1:',
+  // lib/trades/lookbackStoryNotify.ts claim: "this look-back story was sent" (30 days; a trade is due a story for
+  // seven) and "this manager had a story this week" (7 days). Both are read only while live, and an expired one is
+  // taken over by the next claim, so a purged row changes nothing. `trade-lookback:queue` is a different key and stays.
+  'trade-lookback:sent:',
+  'trade-lookback:week:',
 ]
 
 /**
