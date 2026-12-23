@@ -26,3 +26,10 @@
 .af-connected-context .af-connected-scope { flex-basis:100%; font-size:11px; }
 .af-connected-context a:focus-visible,.af-connected-rail-group a:focus-visible,.af-connected-rail-group summary:focus-visible,.af-connected-rail-tile:focus-visible { outline:2px solid var(--accent,#22d3ee); outline-offset:3px; }
 @media(max-width:720px) { .af-connected-context { padding:16px; } .af-connected-context nav { width:100%; } .af-connected-context nav a { flex:1 1 130px; } .af-connected-context h2 { font-size:18px; } }
+
+/* A connected league's link stays inside its group: a grid item is never narrower than its content unless its
+   track allows it, so a status pill pushed the link out and the group cut it off. With a pill the link may wrap:
+   the name takes the first line, the pill and platform the second. */
+.af-connected-rail-group nav { grid-template-columns:minmax(0,1fr); }
+.af-connected-rail-group nav a:has([data-league-progress]) { flex-wrap:wrap; row-gap:2px; }
+.af-connected-rail-group nav a:has([data-league-progress])>span:first-child { flex:1 1 96px; min-width:0; overflow-wrap:anywhere; }

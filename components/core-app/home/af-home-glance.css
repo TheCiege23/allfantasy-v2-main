@@ -402,3 +402,11 @@ details[open] > summary .af-hgl-when-closed { display: none; }
   color: var(--text2);
   font: 700 14px/1.3 var(--field-body);
 }
+
+/*
+ * A home row with a status pill may use two lines for its name (2026-12-23). On a 280px phone the pill took the
+ * room and the league name beside it was cut to a letter or two. When the name would get less than 96px, the
+ * pill moves under it. The league list rows (.af-mlr) have their own layout and are left alone.
+ */
+.af-hgl-row:not(.af-mlr) .af-hgl-body b:has([data-league-progress]) { flex-wrap: wrap; row-gap: 3px; }
+.af-hgl-row:not(.af-mlr) .af-hgl-body b:has([data-league-progress]) .af-hgl-name { flex: 1 1 96px; max-width: max-content; }

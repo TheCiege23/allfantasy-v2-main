@@ -44,6 +44,13 @@ export type CommsOpenDetail = {
    * rather than making a second one. Nothing is sent.
    */
   dmWith?: { username: string }
+  /**
+   * Open this DM or huddle: what a tapped "new message" alert asks for
+   * (lib/chat-notifications/conversationLink.ts). The drawer lands on `tab` and opens the
+   * conversation once its list has loaded; if the id is a huddle and `tab` said DMs (or the other
+   * way round) it moves to the right tab itself. An id the reader is not in opens the list.
+   */
+  threadId?: string
 }
 
 /**

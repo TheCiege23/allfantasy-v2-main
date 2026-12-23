@@ -15,7 +15,81 @@ const LEAGUES = [
   { id: 'L3', name: 'C2C Devy', platform: 'sleeper', platformLeagueId: null, teamCount: 14 },
 ]
 
-function respond(url: string): unknown {
+type SamplePoll = {
+  question: string
+  options: Array<{ id: string; text: string; votes: string[] }>
+  allowMultiple?: boolean
+  closed?: boolean
+}
+type SampleMessage = {
+  id: string
+  senderUserId: string
+  senderName: string
+  body: string
+  createdAt: string
+  messageType?: string
+  metadata?: Record<string, unknown> | null
+  parentMessageId?: string | null
+}
+
+/** GIF addresses on a host the renderer allows; a screenshot run serves the pictures itself. */
+const gif = (id: string, title: string) => ({
+  id,
+  giphyId: id,
+  title,
+  url: `https://media.giphy.com/media/${id}/giphy.gif`,
+  previewUrl: `https://media.giphy.com/media/${id}/200w.gif`,
+  width: 200,
+  height: 150,
+})
+const SAMPLE_GIFS = [
+  gif('touchdown', 'Touchdown dance'),
+  gif('lets-go', "Let's go"),
+  gif('facepalm', 'Facepalm'),
+  gif('mic-drop', 'Mic drop'),
+  gif('popcorn', 'Popcorn'),
+  gif('trophy', 'Trophy lift'),
+  gif('fumble', 'Fumble'),
+  gif('handshake', 'Handshake deal'),
+  gif('crying', 'Crying'),
+]
+
+const THREADS = new Map<string, SampleMessage[]>()
+function threadStore(threadId: string): SampleMessage[] {
+  const existing = THREADS.get(threadId)
+  if (existing) return existing
+  const them = { senderUserId: 'u5', senderName: 'Gridiron Gang' }
+  const me = { senderUserId: ME, senderName: 'You' }
+  const seeded: SampleMessage[] = [
+    { id: 'd1', ...them, body: 'You still shopping Pickens?', createdAt: minsAgo(60 * 26) },
+    { id: 'd2', ...me, body: 'Depends what you have in mind 👀', createdAt: minsAgo(60 * 26 - 3) },
+    { id: 'd3', ...them, body: 'I can do my 2026 1st. Probably a late one but still', createdAt: minsAgo(9) },
+    {
+      id: 'd3g', ...them, body: '🎬 GIF', createdAt: minsAgo(8),
+      metadata: { gif: { url: SAMPLE_GIFS[0].url, previewUrl: SAMPLE_GIFS[0].previewUrl, title: SAMPLE_GIFS[0].title } },
+    },
+    {
+      id: 'd3p', ...them, body: '📊 Who wins this trade?', messageType: 'poll', createdAt: minsAgo(6),
+      metadata: {
+        poll: {
+          question: 'Who wins this trade?',
+          options: [
+            { id: 'o1', text: 'Pickens side', votes: ['u5'] },
+            { id: 'o2', text: 'The 2026 1st', votes: [] },
+            { id: 'o3', text: 'Dead even', votes: [] },
+          ],
+          allowMultiple: false,
+        },
+      },
+    },
+    { id: 'd4', ...them, body: 'Would you move Pickens for a 2026 1st?', createdAt: minsAgo(2) },
+    { id: 'd5', ...me, body: 'Add a 2nd and we can talk', createdAt: minsAgo(1) },
+  ]
+  THREADS.set(threadId, seeded)
+  return seeded
+}
+
+function respond(url: string, method: string, body: unknown): unknown {
   // next-auth re-reads the session on mount; an empty body signs the viewer out and every "You" message drew on the left.
   if (url.includes('/api/auth/session')) {
     return { user: { id: ME, name: 'You' }, expires: new Date(Date.now() + 864e5).toISOString() }
@@ -56,18 +130,52 @@ function respond(url: string): unknown {
       ],
     }
   }
-  if (/\/api\/shared\/chat\/threads\/[^/]+\/messages/.test(url)) {
-    const them = { senderUserId: 'u5', senderName: 'Gridiron Gang' }
-    const me = { senderUserId: ME, senderName: 'You' }
-    return {
-      messages: [
-        { id: 'd1', ...them, body: 'You still shopping Pickens?', createdAt: minsAgo(60 * 26) },
-        { id: 'd2', ...me, body: 'Depends what you have in mind 👀', createdAt: minsAgo(60 * 26 - 3) },
-        { id: 'd3', ...them, body: 'I can do my 2026 1st. Probably a late one but still', createdAt: minsAgo(9) },
-        { id: 'd4', ...them, body: 'Would you move Pickens for a 2026 1st?', createdAt: minsAgo(2) },
-        { id: 'd5', ...me, body: 'Add a 2nd and we can talk', createdAt: minsAgo(1) },
-      ],
+  /*
+   * Conversations are STATEFUL here (2026-12-23): a send, a vote and a poll close change what the
+   * next read returns, so a screenshot run can exercise the whole loop (send a GIF, cast a vote)
+   * and not only a frozen transcript. In-memory, per page load.
+   */
+  const voteMatch = url.match(/\/api\/shared\/chat\/threads\/([^/]+)\/messages\/([^/]+)\/(vote|close-poll)/)
+  if (voteMatch) {
+    const [, threadId, messageId, action] = voteMatch
+    const msg = threadStore(threadId).find((m) => m.id === messageId)
+    const poll = (msg?.metadata as { poll?: SamplePoll } | undefined)?.poll
+    if (!poll) return { error: 'Not a poll' }
+    if (action === 'close-poll') poll.closed = true
+    else {
+      const optionId = String((body as { optionId?: unknown } | null)?.optionId ?? '')
+      for (const o of poll.options) {
+        const mine = o.votes.includes(ME)
+        if (o.id === optionId) o.votes = mine ? o.votes.filter((v) => v !== ME) : [...o.votes, ME]
+        else if (!poll.allowMultiple) o.votes = o.votes.filter((v) => v !== ME)
+      }
     }
+    return { status: 'ok' }
+  }
+  const messagesMatch = url.match(/\/api\/shared\/chat\/threads\/([^/]+)\/messages/)
+  if (messagesMatch) {
+    const store = threadStore(messagesMatch[1])
+    if (method === 'POST') {
+      const sent = (body ?? {}) as { body?: string; messageType?: string; metadata?: Record<string, unknown>; parentMessageId?: string }
+      const message = {
+        id: `sent-${store.length + 1}`,
+        senderUserId: ME,
+        senderName: 'You',
+        body: sent.body ?? '',
+        messageType: sent.messageType ?? 'text',
+        metadata: sent.metadata ?? null,
+        parentMessageId: sent.parentMessageId ?? null,
+        createdAt: new Date().toISOString(),
+      }
+      store.push(message)
+      return { status: 'ok', message }
+    }
+    return { status: 'ok', messages: store }
+  }
+  if (url.includes('/api/chat/gifs')) {
+    const q = new URL(url, 'http://x').searchParams.get('q') ?? ''
+    const gifs = SAMPLE_GIFS.filter((g) => !q || g.title.toLowerCase().includes(q.toLowerCase()))
+    return { gifs, total: gifs.length, provider: 'giphy', searchProvider: 'giphy' }
   }
   if (url.endsWith('/api/shared/chat/threads') || url.includes('/api/shared/chat/threads?')) {
     const person = (id: string, name: string) => ({ id, name, avatarUrl: null })
@@ -93,8 +201,18 @@ if (typeof window !== 'undefined' && !(window as { __afCommsMock?: boolean }).__
   const real = window.fetch.bind(window)
   window.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    if (url.includes('/api/')) {
-      return new Response(JSON.stringify(respond(url)), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    // The emoji list is static app data with no sign-in and no database: let the real route answer.
+    if (url.includes('/api/') && !url.includes('/api/chat/emojis')) {
+      const method = (init?.method ?? 'GET').toUpperCase()
+      let body: unknown = null
+      if (typeof init?.body === 'string') {
+        try {
+          body = JSON.parse(init.body)
+        } catch {
+          body = null
+        }
+      }
+      return new Response(JSON.stringify(respond(url, method, body)), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
     return real(input, init)
   }

@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { refreshHistoricalDerivedData } from '@/lib/league-import/refreshHistoricalDerivedData'
 import { persistDynastySeason, persistStandings } from '@/lib/dynasty-import/normalize-historical'
 import { fetchYahooLeagueForImport } from './YahooLeagueFetchService'
+import { yahooManagerKey } from './yahooManagerIdentity'
 import type { YahooImportPayload, YahooImportTeam } from '@/lib/league-import/adapters/yahoo/types'
 import { persistProviderTransactionFacts } from '@/lib/league-import/persistProviderTransactionFacts'
 import { persistSeasonStandingFacts } from '@/lib/league-import/bulkWarehouseFactPersistence'
@@ -101,7 +102,9 @@ function buildSnapshotPlayers(team: YahooImportTeam): YahooSnapshotPlayer[] {
       position: player?.position ?? null,
       team: player?.team ?? null,
       bucket: starterIds.has(playerId) ? 'starter' : reserveIds.has(playerId) ? 'bench' : 'bench',
-      ownerId: team.managerGuid || team.managerId || team.teamKey,
+      // The key the import stores for this manager; never Yahoo's league-local `manager_id`
+      // or its hidden guid, which are not one person each (`yahooManagerIdentity.ts`).
+      ownerId: yahooManagerKey(team),
       ownerName: team.managerName,
       rosterId: team.teamKey,
     }
@@ -363,7 +366,7 @@ export async function syncYahooHistoricalBackfillAfterImport(args: {
 
       const finishedSeasonRows = payload.league.isFinished
         ? payload.teams.map((team) => ({
-            rosterId: team.managerGuid || team.managerId || team.teamKey,
+            rosterId: yahooManagerKey(team),
             wins: team.wins,
             losses: team.losses,
             pointsFor: team.pointsFor,

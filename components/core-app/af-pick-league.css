@@ -312,3 +312,11 @@
     grid-template-columns: 1fr;
   }
 }
+
+/*
+ * A league with a status pill may use two lines (2026-12-23). In one line the pill took the room and the league
+ * name beside it was cut to nothing on a narrow phone. When the name would get less than 96px, the pill and
+ * the platform chip move to a second line and the name takes the first.
+ */
+.af-core .af-pl-league:has([data-league-progress]) { flex-wrap: wrap; row-gap: 4px; }
+.af-core .af-pl-league:has([data-league-progress]) .af-pl-league-name { flex-basis: 96px; }

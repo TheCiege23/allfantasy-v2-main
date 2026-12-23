@@ -2716,3 +2716,21 @@
   .af-core .af-d2-play-detail { font-size: 12px; }
   .af-core .af-d2-play-img { width: 30px; height: 30px; }
 }
+
+/*
+ * A week row with a status pill may wrap (2026-12-23). Mark, name, pill, score and margin in one line left the
+ * league name no room on a phone: it was cut to nothing at 280-360px. When the name would get less than 96px,
+ * the pill moves to the next line, and the score follows it.
+ */
+.af-core .af-d2-week-row:has([data-league-progress]) { flex-wrap: wrap; row-gap: 4px; }
+.af-core .af-d2-week-row:has([data-league-progress]) .af-d2-week-name { flex: 1 1 96px; max-width: max-content; }
+/*
+ * Above 640px the row also shows the raw score, and the wrap could split it from the margin: the margin dropped
+ * to a line of its own on the LEFT. The score now reserves the margin's 62px plus the 10px gap, and the margin
+ * sits in that reserved room, so the two always wrap together and the score's auto margin keeps both at the
+ * right edge. Below 640px the score is hidden, so there is nothing to keep together.
+ */
+@media (min-width: 640.02px) {
+  .af-core .af-d2-week-row:has([data-league-progress]) .af-d2-week-score { margin-right: 72px; white-space: nowrap; }
+  .af-core .af-d2-week-row:has([data-league-progress]) .af-d2-week-margin { margin-left: -72px; }
+}

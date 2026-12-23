@@ -114,7 +114,7 @@ describe("notification center services", () => {
       })
     )
     expect(mention).toEqual({
-      href: "/messages?thread=thread-123&message=msg-456",
+      href: "/core?openChat=dms&thread=thread-123&message=msg-456",
       label: "Open chat",
     })
   })

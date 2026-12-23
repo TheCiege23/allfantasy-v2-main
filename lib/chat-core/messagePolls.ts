@@ -197,6 +197,54 @@ export function votePollLocally(poll: ViewerPoll, optionId: string): ViewerPoll 
   return { ...poll, options, totalVotes: options.reduce((n, o) => n + o.count, 0) }
 }
 
+export type PollVoteOutcome =
+  | { ok: true; poll: Record<string, unknown> }
+  | { ok: false; reason: 'not_a_poll' | 'closed' | 'no_such_option' }
+
+/**
+ * One tap on one option of a STORED poll (`metadata.poll`), as the record should read afterwards.
+ *
+ * The rule the league vote route has always applied, as a function, so a DM or huddle poll is
+ * counted by the same rule (2026-12-23; until then that route had no branch for them and every
+ * vote in a DM was refused): one vote per person, a tap on another option MOVES it, a tap on your
+ * own option withdraws it, and on a multi-choice poll a tap touches only the option tapped.
+ *
+ * Works on the raw stored shape and keeps every key it does not own (an option's `startsAt`, the
+ * poll's `prediction`), so it is safe on the server's record and on the browser's copy alike.
+ * `now` is the caller's clock: the server passes its own, and a slow phone cannot vote late.
+ */
+export function applyPollVote(
+  rawPoll: unknown,
+  optionId: string,
+  userId: string,
+  now: number = Date.now(),
+): PollVoteOutcome {
+  if (!isRecord(rawPoll) || !Array.isArray(rawPoll.options)) return { ok: false, reason: 'not_a_poll' }
+  const closeAt = typeof rawPoll.closeAt === 'string' ? Date.parse(rawPoll.closeAt) : NaN
+  if (rawPoll.closed === true || (Number.isFinite(closeAt) && closeAt <= now)) return { ok: false, reason: 'closed' }
+
+  const options = rawPoll.options as unknown[]
+  const idOf = (entry: unknown, i: number) => (isRecord(entry) ? str(entry.id) : null) ?? `opt-${i}`
+  const votesOf = (entry: unknown): string[] =>
+    isRecord(entry) && Array.isArray(entry.votes) ? entry.votes.filter((v): v is string => typeof v === 'string') : []
+
+  const target = options.findIndex((entry, i) => idOf(entry, i) === optionId)
+  /* An option stored as a bare string has nowhere to keep a vote: refuse it rather than "save" nothing. */
+  if (target < 0 || !userId || !isRecord(options[target])) return { ok: false, reason: 'no_such_option' }
+
+  const withdrawing = votesOf(options[target]).includes(userId)
+  const allowMultiple = rawPoll.allowMultiple === true
+  const nextOptions = options.map((entry, i) => {
+    if (!isRecord(entry)) return entry
+    const existing = votesOf(entry)
+    if (allowMultiple && i !== target) return { ...entry, votes: existing }
+    const votes = existing.filter((v) => v !== userId)
+    if (i === target && !withdrawing) votes.push(userId)
+    return { ...entry, votes }
+  })
+  return { ok: true, poll: { ...rawPoll, options: nextOptions } }
+}
+
 /**
  * Hide an open poll's results from a viewer when its author chose "results after close".
  *

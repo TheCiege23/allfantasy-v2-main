@@ -6,6 +6,7 @@ import { getLeagueIdFromVirtualRoom, isLeagueVirtualRoom } from '@/lib/chat-core
 import { getLeagueMemberUserIds } from '@/lib/league-chat/leagueMemberIds'
 import { resolveMentionedMemberIds } from '@/lib/chat-core/resolveMentionTargets'
 import { buildMessagePreview } from '@/lib/chat-notifications/messagePreview'
+import { conversationHref } from '@/lib/chat-notifications/conversationLink'
 
 export async function GET() {
   return NextResponse.json({ status: 'ok', mentions: [] })
@@ -171,7 +172,7 @@ export async function POST(req: NextRequest) {
   if (targetIds.length > 0) {
     const actionHref = isLeague && leagueId
       ? `/league/${encodeURIComponent(leagueId)}?openChat=league&message=${encodeURIComponent(messageId)}`
-      : `/messages?thread=${encodeURIComponent(threadId)}&message=${encodeURIComponent(messageId)}`
+      : conversationHref(threadId, messageId)
     /*
      * Who, where, and what they said — the same shape as a DM alert. "You were mentioned" with no
      * name, no face and no words was the only league-chat push most people ever got (league chat

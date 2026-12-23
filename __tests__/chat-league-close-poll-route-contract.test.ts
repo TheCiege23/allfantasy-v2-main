@@ -3,12 +3,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const resolvePlatformUserMock = vi.fn()
 const resolveLeagueAccessMock = vi.fn()
 const closePollMessageMock = vi.fn()
+const closeThreadMetadataPollMock = vi.fn()
 
 const prismaMock = { leagueChatMessage: { findUnique: vi.fn(), update: vi.fn() } }
 
 vi.mock('@/lib/platform/current-user', () => ({ resolvePlatformUser: resolvePlatformUserMock }))
 vi.mock('@/lib/league-access', () => ({ resolveLeagueAccess: resolveLeagueAccessMock }))
-vi.mock('@/lib/platform/chat-service', () => ({ closePollMessage: closePollMessageMock }))
+vi.mock('@/lib/platform/chat-service', () => ({
+  closePollMessage: closePollMessageMock,
+  closeThreadMetadataPoll: closeThreadMetadataPollMock,
+}))
 vi.mock('@/lib/prisma', () => ({ prisma: prismaMock }))
 vi.mock('@/lib/chat-core', () => ({
   isLeagueVirtualRoom: (id: string) => id.startsWith('league:'),
@@ -126,14 +130,42 @@ describe('closing a league poll', () => {
     expect((await POST(req, ctx)).status).toBe(404)
   })
 
-  it('leaves the platform-thread path untouched', async () => {
+  it('leaves the older platform poll (JSON in the message body) on its own path', async () => {
     const { POST } = await import(ROUTE)
+    closeThreadMetadataPollMock.mockResolvedValue('not_a_poll')
     closePollMessageMock.mockResolvedValue(true)
 
     const res = await POST(req, { params: { threadId: 'thread-abc', messageId: 'm1' } } as never)
 
     expect(res.status).toBe(200)
     expect(closePollMessageMock).toHaveBeenCalledWith('u1', 'thread-abc', 'm1')
+  })
+
+  /* A poll sent from the drawer into a DM or huddle keeps its state in `metadata.poll` (2026-12-23). */
+  describe('a poll in a DM or huddle', () => {
+    const dm = { params: { threadId: 'thread-abc', messageId: 'm1' } } as never
+
+    it('is closed where it lives, without touching the older path', async () => {
+      const { POST } = await import(ROUTE)
+      closeThreadMetadataPollMock.mockResolvedValue('ok')
+
+      expect((await POST(req, dm)).status).toBe(200)
+      expect(closeThreadMetadataPollMock).toHaveBeenCalledWith('u1', 'thread-abc', 'm1')
+      expect(closePollMessageMock).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['forbidden', 403],
+      ['not_member', 403],
+      ['not_found', 404],
+      ['failed', 500],
+    ])('answers %s with %i and does not fall through to the older path', async (result, status) => {
+      const { POST } = await import(ROUTE)
+      closeThreadMetadataPollMock.mockResolvedValue(result)
+
+      expect((await POST(req, dm)).status).toBe(status)
+      expect(closePollMessageMock).not.toHaveBeenCalled()
+    })
   })
 })
 

@@ -39,7 +39,13 @@ export function MessagePoll({
   const prediction = poll.prediction
 
   return (
-    <div className="af-cm-poll" data-closed={closed} data-prediction={prediction ? 'true' : undefined}>
+    <div
+      className="af-cm-poll"
+      data-closed={closed}
+      data-multi={poll.allowMultiple || undefined}
+      data-voted={poll.options.some((o) => o.mine) || undefined}
+      data-prediction={prediction ? 'true' : undefined}
+    >
       {prediction ? <p className="af-cm-poll-kind">{t('Prediction · closes at kickoff')}</p> : null}
       <p className="af-cm-poll-q">{poll.question}</p>
 
@@ -67,6 +73,8 @@ export function MessagePoll({
             {!hidden && poll.totalVotes > 0 ? (
               <span className="af-cm-poll-bar" style={{ width: `${share}%` }} aria-hidden="true" />
             ) : null}
+            {/* The mark that says "this is a choice": a ring, filled when it is yours (a square on a pick-many poll). */}
+            <span className="af-cm-poll-mark" aria-hidden="true" />
             <span className="af-cm-poll-t">
               {won ? '✓ ' : ''}
               {label}
@@ -74,7 +82,11 @@ export function MessagePoll({
             {hidden ? (
               o.mine ? <span className="af-cm-poll-n">✓</span> : null
             ) : (
-              <span className="af-cm-poll-n af-num">{o.count}</span>
+              <span className="af-cm-poll-n af-num">
+                {o.count}
+                {/* The share, once anybody has voted: the number the bar behind the row is drawn from. */}
+                {o.count > 0 ? <span className="af-cm-poll-pct"> · {share}%</span> : null}
+              </span>
             )}
           </button>
         )
