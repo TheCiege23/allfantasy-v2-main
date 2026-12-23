@@ -11,7 +11,13 @@ import {
   AccountSettingsSection,
   BillingSettingsSection,
   LegalSettingsSection,
+  HomeSectionsSettingsSection,
+  LeagueSectionsSettingsSection,
+  LegacyImportSettingsSection,
+  LegacyRankSettingsSection,
+  CommandCenterSettingsSection,
 } from '@/app/settings/components/sections'
+import { ReferralSection } from '@/components/settings/ReferralSection'
 import type { SettingsProfile } from '@/app/settings/components/sections'
 import type { ProfileUpdatePayload } from '@/lib/user-settings/types'
 
@@ -171,8 +177,87 @@ const PASSKEYS = [
   { id: 'pk-laptop', label: 'MacBook', createdAt: '2026-10-02T00:00:00Z', lastUsedAt: null },
 ]
 
+const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString()
+const league = (id: string, name: string, platform: string, over: Record<string, unknown> = {}) => ({
+  id,
+  name,
+  platform,
+  platformLeagueId: platform === 'allfantasy' ? null : `p-${id}`,
+  season: 2026,
+  teamCount: 12,
+  leagueType: 'Dynasty',
+  syncStatus: 'active',
+  lastSyncedAt: platform === 'allfantasy' ? null : ago(3),
+  navigationLeagueId: `nav-${id}`,
+  ...over,
+})
+const LEAGUES = [
+  league('l1', 'Dynasty Dawgs', 'sleeper'),
+  league('l2', 'The Sunday Night Football Commissioners Invitational', 'espn', { syncStatus: 'failed', lastSyncedAt: ago(74), leagueType: 'Redraft' }),
+  league('l3', 'Home League', 'allfantasy', { teamCount: 10, leagueType: 'Keeper' }),
+]
+
+/** The route describes Sleeper only; every other platform comes back `available: false`. */
+const importStatus = (sleeperUsername: string | null, status: string | null, error?: string) => ({
+  sleeperUsername,
+  providers: {
+    sleeper: { linked: Boolean(sleeperUsername), importStatus: status, available: true, error },
+    ...Object.fromEntries(['yahoo', 'espn', 'mfl', 'fleaflicker', 'fantrax'].map((id) => [id, { linked: false, importStatus: null, available: false }])),
+  },
+})
+const IMPORT_STATUS: Record<State, unknown> = {
+  one: importStatus('@theciege', 'completed'),
+  many: importStatus('@theciege', 'failed', 'Sleeper took too long to answer.'),
+  clear: importStatus(null, null),
+}
+
+const REWARDS = [
+  { id: 'rw1', type: 'xp', label: '250 bonus XP', status: 'claimable', grantedAt: ago(30), redeemedAt: null, claimLabel: 'Claim XP' },
+  { id: 'rw2', type: 'badge', label: 'Recruiter badge', status: 'pending', grantedAt: ago(5), redeemedAt: null, helperText: 'Unlocks when your friend joins a league.' },
+  { id: 'rw3', type: 'xp', label: '100 bonus XP', status: 'redeemed', grantedAt: ago(900), redeemedAt: ago(800) },
+]
+
+const RANK = {
+  tier: 'All-Pro', tierGroup: 'All-Pro', level: 14, levelName: 'Film Room Regular', nextLevelName: 'Coordinator',
+  xpTotal: 18420, xpIntoLevel: 620, xpForLevel: 1500, progressPct: 41,
+  careerWins: 212, careerLosses: 164, careerChampionships: 5, careerPlayoffAppearances: 19, careerSeasonsPlayed: 11, careerLeaguesPlayed: 34,
+}
+const ACHIEVEMENTS = [
+  { id: 'a1', name: 'First title', description: 'Win a league championship.', icon: '🏆', earned: true, earnedAt: ago(4000) },
+  { id: 'a2', name: 'Iron manager', description: 'Set a full lineup every week of a season.', icon: '🧱', earned: true, earnedAt: ago(2000) },
+  { id: 'a3', name: 'Undefeated', description: 'Finish a regular season without a loss.', icon: '🔥', earned: false },
+  { id: 'a4', name: 'Trade machine', description: 'Complete ten trades in one season.', icon: '🤝', earned: false },
+]
+
+const BRIEF = {
+  totalLeagues: 12, healthyLeagueCount: 9, atRiskLeagueCount: 2, draftsApproachingCount: 1,
+  attentionQueue: [
+    { id: 's1', leagueId: 'x1', severity: 'high', title: 'Empty flex spot in Dynasty Dawgs', explanation: 'Your flex player is on a bye this week.', recommendedAction: 'Set your lineup before 1:00 PM Sunday' },
+    { id: 's2', leagueId: 'x2', severity: 'medium', title: 'Trade offer waiting in Home League', explanation: 'Offered two days ago.', recommendedAction: 'Review the offer' },
+  ],
+  recommendations: [{ leagueId: 'x1' }, { leagueId: 'x2' }],
+  leagueLinks: { x1: 'nav-l1', x2: 'nav-l3' },
+}
+
 /** GET reads a tab makes on mount. Anything not listed (and every write) gets the 503 below. */
 function readFixture(pathname: string, state: State): unknown | undefined {
+  // `?load=error`: every read the Home, League, Referrals, Imports, Rank and Daily brief tabs make fails.
+  const failing = new URLSearchParams(window.location.search).get('load') === 'error'
+  if (!failing) {
+    const empty = state === 'clear'
+    if (pathname === '/api/league/list') return { leagues: empty ? [] : LEAGUES }
+    if (pathname === '/api/user/legacy-import-status') return IMPORT_STATUS[state]
+    if (pathname === '/api/referral/link') return { code: 'CIEGE42', link: 'https://allfantasy.example/r/CIEGE42' }
+    if (pathname === '/api/referral/stats') {
+      return { stats: empty
+        ? { clicks: 0, signups: 0, pendingRewards: 0, claimableRewards: 0, redeemedRewards: 0 }
+        : { clicks: 48, signups: 6, pendingRewards: 1, claimableRewards: 1, redeemedRewards: 1 } }
+    }
+    if (pathname === '/api/referral/rewards') return { rewards: empty ? [] : REWARDS }
+    if (pathname === '/api/user/rank') return empty ? {} : RANK
+    if (pathname === '/api/achievements') return { achievements: empty ? [] : ACHIEVEMENTS }
+    if (pathname === '/api/decision-os/manager-command-center') return empty ? { totalLeagues: 0 } : BRIEF
+  }
   if (pathname === '/api/subscription/entitlements') {
     const plan = new URLSearchParams(window.location.search).get('plan')
     if (plan === 'error') return undefined // falls through to the 503 below
@@ -235,6 +320,9 @@ const BASE = {
   bio: null as string | null,
   preferredSports: ['NFL', 'NBA', 'NHL', 'MLB'],
   notificationPreferences: { globalEnabled: true } as Record<string, unknown> | null,
+  settings: {
+    legalAcceptanceState: { ageVerified: true, termsAccepted: true, disclaimerAccepted: true, acceptedAt: '2026-08-01T00:00:00Z' },
+  } as Record<string, unknown>,
   sleeperUserId: 's1' as string | null,
   sleeperUsername: 'theciege' as string | null,
   discordUserId: '80351110224678912' as string | null,
@@ -258,6 +346,7 @@ const PROFILES: Record<State, typeof BASE> = {
   clear: {
     ...BASE,
     bio: 'Dynasty lifer. Trades on Tuesdays.',
+    settings: { legalAcceptanceState: { ageVerified: false, termsAccepted: false, disclaimerAccepted: false, acceptedAt: null } },
     phone: null as unknown as string,
     phoneVerifiedAt: null as unknown as string,
     hasPassword: false,
@@ -274,7 +363,7 @@ const PROFILES: Record<State, typeof BASE> = {
 /**
  * `tab` opens that tab directly (`/e2e/settings?tab=billing`), so a screenshot or a test can land on
  * one screen. The tab screens are the real sections; a save updates the fixture in memory and nothing
- * else, and the tabs that are mostly their own data loads keep a one-line placeholder.
+ * else.
  */
 export default function SettingsHarnessClient({ state, tab: initialTab }: { state: State; tab?: string }) {
   installFetch(state)
@@ -346,6 +435,18 @@ export default function SettingsHarnessClient({ state, tab: initialTab }: { stat
         if (at >= 0) PASSKEYS.splice(at, 1)
         return json({ ok: true })
       }
+      // Home page and League pages save on every tap: `?save=error` refuses, to show the roll-back.
+      if (pathname === '/api/user/profile' && method === 'PATCH' && typeof body === 'string' && body.startsWith('{"notificationPreferences"')) {
+        if (new URLSearchParams(window.location.search).get('save') === 'error') return undefined
+        const changed = (JSON.parse(body) as { notificationPreferences: Record<string, unknown> }).notificationPreferences
+        setFixture((prev) => ({ ...prev, notificationPreferences: { ...prev.notificationPreferences, ...changed } }))
+        return json({ ok: true })
+      }
+      // Referrals: claiming works. Imports: a league named p-l2 cannot be resynced.
+      if (pathname === '/api/referral/rewards/redeem') return json({ ok: true })
+      if (pathname === '/api/leagues/import/resync') {
+        return body?.toString().includes('p-l2') ? refuse('ESPN did not accept the saved cookies.') : json({ ok: true })
+      }
       // Connected Accounts: disconnects succeed and the fixture forgets the link.
       if (pathname === '/api/auth/discord/disconnect' && method === 'POST') {
         setFixture((prev) => ({ ...prev, discordUserId: null, discordUsername: null }))
@@ -385,8 +486,18 @@ export default function SettingsHarnessClient({ state, tab: initialTab }: { stat
         <LegalSettingsSection profile={profile} />
       ) : tab === 'account' ? (
         <AccountSettingsSection accountCreatedAt="2025-09-04T00:00:00Z" planLabel={null} />
-      ) : tab ? (
-        <p style={{ padding: 16 }}>Harness: the {tab} section renders here.</p>
+      ) : tab === 'home' ? (
+        <HomeSectionsSettingsSection profile={profile} onRefetch={noop} />
+      ) : tab === 'leagues' ? (
+        <LeagueSectionsSettingsSection profile={profile} onRefetch={noop} />
+      ) : tab === 'referral' ? (
+        <ReferralSection />
+      ) : tab === 'legacy' ? (
+        <LegacyImportSettingsSection />
+      ) : tab === 'rank' ? (
+        <LegacyRankSettingsSection />
+      ) : tab === 'command' ? (
+        <CommandCenterSettingsSection />
       ) : null}
     </SettingsChrome>
   )

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { RotateCw, ZoomIn } from "lucide-react"
 import { AppModal } from "@/components/ui/AppModal"
+import { useMessages } from "@/components/i18n/useMessages"
+import { avatarCropMessages } from "./avatarCropMessages"
 
 /**
  * Square crop + rotate for a profile picture, built for a thumb on a phone.
@@ -133,10 +135,12 @@ interface AvatarCropDialogProps {
 }
 
 export function AvatarCropDialog({ file, open, busy, errorMessage, onCancel, onConfirm }: AvatarCropDialogProps) {
+  const m = useMessages(avatarCropMessages)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const bitmapRef = useRef<ImageBitmap | null>(null)
   const [ready, setReady] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  // Which failure, not its words: the words follow the language, and an effect here must not.
+  const [error, setError] = useState<"openFailed" | "prepareFailed" | "cropFailed" | null>(null)
   const [zoom, setZoom] = useState(1)
   const transformRef = useRef<Transform>({ scale: 1, offsetX: 0, offsetY: 0, rotation: 0 })
 
@@ -201,7 +205,7 @@ export function AvatarCropDialog({ file, open, busy, errorMessage, onCancel, onC
         setReady(true)
         redraw()
       } catch {
-        if (!cancelled) setError("That image could not be opened. Try a different one.")
+        if (!cancelled) setError("openFailed")
       }
     })()
 
@@ -280,7 +284,7 @@ export function AvatarCropDialog({ file, open, busy, errorMessage, onCancel, onC
     out.height = OUTPUT_PX
     const ctx = out.getContext("2d")
     if (!ctx) {
-      setError("Could not prepare the image on this device.")
+      setError("prepareFailed")
       return
     }
     // Same paint(), larger size — the export cannot drift from the preview.
@@ -291,7 +295,7 @@ export function AvatarCropDialog({ file, open, busy, errorMessage, onCancel, onC
       out.toBlob((b) => resolve(b), type, type === "image/jpeg" ? JPEG_QUALITY : undefined),
     )
     if (!blob || blob.size === 0) {
-      setError("Could not save the crop on this device.")
+      setError("cropFailed")
       return
     }
     const base = file.name.replace(/\.[^.]+$/, "") || "avatar"
@@ -303,8 +307,8 @@ export function AvatarCropDialog({ file, open, busy, errorMessage, onCancel, onC
     <AppModal
       open={open}
       onClose={onCancel}
-      title="Position your picture"
-      description="Drag to move, pinch or use the slider to zoom."
+      title={m.title}
+      description={m.description}
       size="sm"
       dismissible={!busy}
       footer={
@@ -313,19 +317,19 @@ export function AvatarCropDialog({ file, open, busy, errorMessage, onCancel, onC
             type="button"
             onClick={onCancel}
             disabled={busy}
-            className="rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-50"
+            className="min-h-[44px] rounded-lg border px-4 text-sm font-medium disabled:opacity-50"
             style={{ borderColor: "var(--border)", color: "var(--text)" }}
           >
-            Cancel
+            {m.cancel}
           </button>
           <button
             type="button"
             onClick={() => void confirm()}
             disabled={!ready || busy}
-            className="rounded-lg px-3 py-1.5 text-sm font-semibold disabled:opacity-50"
+            className="min-h-[44px] rounded-lg px-4 text-sm font-semibold disabled:opacity-50"
             style={{ background: "var(--accent, #06b6d4)", color: "#04121a" }}
           >
-            {busy ? "Uploading…" : "Save picture"}
+            {busy ? m.uploading : m.save}
           </button>
         </div>
       }
@@ -345,7 +349,7 @@ export function AvatarCropDialog({ file, open, busy, errorMessage, onCancel, onC
             onPointerCancel={endPointer}
             // Without this the browser scrolls the page instead of giving us the drag.
             style={{ touchAction: "none", cursor: ready ? "grab" : "default" }}
-            aria-label="Profile picture crop area"
+            aria-label={m.cropArea}
           />
         </div>
 
@@ -361,24 +365,24 @@ export function AvatarCropDialog({ file, open, busy, errorMessage, onCancel, onC
             disabled={!ready}
             onChange={(e) => applyZoom(Number(e.target.value))}
             className="w-full"
-            aria-label="Zoom"
+            aria-label={m.zoom}
           />
           <button
             type="button"
             onClick={rotate}
             disabled={!ready}
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium disabled:opacity-50"
+            className="inline-flex shrink-0 items-center gap-1.5 min-h-[44px] rounded-lg border px-3 text-xs font-medium disabled:opacity-50"
             style={{ borderColor: "var(--border)", color: "var(--text)" }}
-            aria-label="Rotate 90 degrees"
+            aria-label={m.rotateLabel}
           >
             <RotateCw className="h-3.5 w-3.5" />
-            Rotate
+            {m.rotate}
           </button>
         </div>
 
         {(error || errorMessage) && (
           <p role="alert" className="text-xs" style={{ color: "var(--accent-red-strong, #f87171)" }}>
-            {error || errorMessage}
+            {error ? m[error] : errorMessage}
           </p>
         )}
       </div>

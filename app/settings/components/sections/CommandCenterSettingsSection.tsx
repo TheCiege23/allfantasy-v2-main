@@ -4,6 +4,8 @@ import { useCallback, useState } from "react"
 import Link from "next/link"
 import { LayoutGrid, HeartPulse, AlertTriangle, CalendarClock, ArrowRight, Sparkles } from "lucide-react"
 import { useLanguage } from "@/components/i18n/LanguageProviderClient"
+import { useMessages } from "@/components/i18n/useMessages"
+import { briefScreenMessages } from "./moreScreensMessages"
 
 /**
  * Command Center — READ-ONLY daily brief.
@@ -45,7 +47,15 @@ function severityColor(sev?: string): string {
   return "var(--accent-cyan-strong)"
 }
 
+function severityWord(sev: string, words: { high: string; medium: string; low: string }): string {
+  const s = sev.toLowerCase()
+  if (s.includes("crit") || s.includes("high") || s.includes("urgent")) return words.high
+  if (s.includes("med") || s.includes("warn")) return words.medium
+  return words.low
+}
+
 export function CommandCenterSettingsSection() {
+  const words = useMessages(briefScreenMessages)
   const { t, tInterpolate } = useLanguage()
   const [snap, setSnap] = useState<Snapshot | null>(null)
   const [loading, setLoading] = useState(false)
@@ -98,8 +108,7 @@ export function CommandCenterSettingsSection() {
           <button
             type="button"
             onClick={() => void load()}
-            className="mt-4 inline-flex rounded-lg border px-3 py-2 text-sm font-medium"
-            style={{ borderColor: "var(--accent-cyan)", color: "var(--text)" }}
+            className="ns-btn-primary mt-4"
           >
             {t("settings.command.loadBrief")}
           </button>
@@ -115,8 +124,7 @@ export function CommandCenterSettingsSection() {
           <button
             type="button"
             onClick={() => void load()}
-            className="mt-4 inline-flex rounded-lg border px-3 py-2 text-sm font-medium"
-            style={{ borderColor: "var(--accent-cyan)", color: "var(--text)" }}
+            className="ns-btn-primary mt-4"
           >
             {t("settings.tryAgain")}
           </button>
@@ -129,8 +137,7 @@ export function CommandCenterSettingsSection() {
           </p>
           <Link
             href="/import"
-            className="mt-4 inline-flex rounded-lg border px-3 py-2 text-sm font-medium"
-            style={{ borderColor: "var(--accent-cyan)", color: "var(--text)" }}
+            className="ns-btn-primary mt-4"
           >
             {t("settings.command.importLeague")}
           </Link>
@@ -168,7 +175,7 @@ export function CommandCenterSettingsSection() {
                       {/* The dot's colour is the only other severity cue; say it for screen readers. */}
                       {s.severity ? (
                         <span className="sr-only">
-                          {tInterpolate("settings.command.severityPriority", { severity: s.severity })}
+                          {tInterpolate("settings.command.severityPriority", { severity: severityWord(s.severity, words) })}
                         </span>
                       ) : null}
                       {s.title ? (
@@ -212,8 +219,7 @@ export function CommandCenterSettingsSection() {
           {/* Full view link */}
           <Link
             href="/manager-hub"
-            className="inline-flex items-center gap-1.5 rounded-lg border px-4 py-2.5 text-sm font-medium"
-            style={{ borderColor: "var(--border)", color: "var(--text)" }}
+            className="ns-btn-ghost"
           >
             {t("settings.command.openFull")}
             {recCount > 0 ? (

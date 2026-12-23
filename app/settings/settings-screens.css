@@ -700,3 +700,85 @@
 @media (max-width: 720px), (pointer: coarse) {
   .nocturne-settings .nsx-choice { min-height: 44px; }
 }
+
+/* ── Legal: a whole row that opens a document ───────────────────────────── */
+.nocturne-settings .nsx-row-link { color: inherit; text-decoration: none; }
+.nocturne-settings .nsx-rows > li + li > .nsx-row-link { border-top: 1px solid var(--ns-border-soft); }
+.nocturne-settings .nsx-rows > li:first-child > .nsx-row-link { border-top: 0; }
+.nocturne-settings .nsx-row-link:hover .nsx-row-title { color: var(--ns-accent); }
+.nocturne-settings .nsx-row-chevron { width: 16px; height: 16px; flex: none; color: var(--ns-dim); }
+.nocturne-settings .nsx-rows > li > .nsx-row-link { min-height: 44px; padding-block: 8px; }
+/* A row with one short action keeps it on the right on a phone too, instead of a line of its own. */
+@media (max-width: 560px) {
+  .nocturne-settings :is(.nsx-row-link, .nsx-row[data-inline='true']) { flex-wrap: nowrap; }
+  .nocturne-settings .nsx-row[data-inline='true'] > .nsx-row-copy { flex-basis: 0; }
+  .nocturne-settings .nsx-row[data-inline='true'] > .nsx-row-action { flex: none; padding-left: 0; }
+}
+@media (max-width: 560px), (pointer: coarse) {
+  .nocturne-settings .nsx-row-link { min-height: 48px; }
+}
+
+/*
+ * ── Home page: "Show on top" belongs to the card above it ────────────────
+ * It sat loose between two cards, reading as a label for the next one. The ring moves to the pair, and
+ * the pin becomes the card's own bottom edge. It stays outside the label, so a tap on it never flips
+ * the switch.
+ */
+.nocturne-settings li:has(> .af-home-section-pin) {
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ns-accent) 10%, var(--ns-panel-2));
+  box-shadow: inset 0 0 0 2px var(--ns-accent);
+}
+.nocturne-settings li:has(> .af-home-section-pin) > .af-home-section-row {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.nocturne-settings .af-home-section-pin {
+  display: block;
+  width: calc(100% - 4px);
+  min-height: 38px;
+  margin: 0 2px 2px;
+  padding: 0 15px;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--ns-accent) 24%, transparent);
+  border-radius: 0 0 10px 10px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.nocturne-settings .af-home-section-pin:hover { background: color-mix(in srgb, var(--ns-accent) 8%, transparent); }
+@media (max-width: 560px), (pointer: coarse) {
+  .nocturne-settings .af-home-section-pin { min-height: 44px; }
+}
+
+/* ── Referrals: the four numbers ────────────────────────────────────────── */
+.nocturne-settings .nsx-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 15px;
+  border: 1px solid var(--ns-border-soft);
+  border-radius: 14px;
+  background: var(--ns-panel);
+}
+.nocturne-settings .nsx-stat-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 600 12px/1.3 var(--ns-sans);
+  color: var(--ns-muted);
+}
+.nocturne-settings .nsx-stat-label > svg { width: 15px; height: 15px; flex: none; }
+.nocturne-settings .nsx-stat-value {
+  margin: 0;
+  font: 900 24px/1 var(--ns-sans);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ns-text);
+}
+/* A read-only value beside its copy button. */
+.nocturne-settings .nsx-copy-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.nocturne-settings .nsx-copy-row > .nsx-field { flex: 1; min-width: 0; text-overflow: ellipsis; }
+.nocturne-settings .nsx-copy-row > button { flex: none; }

@@ -5,6 +5,8 @@ import Link from "next/link"
 import { RefreshCw, ExternalLink, Search } from "lucide-react"
 import { RetryNotice } from "./RetryNotice"
 import { useOptionalLanguage } from "@/components/i18n/LanguageProviderClient"
+import { useMessages } from "@/components/i18n/useMessages"
+import { importsScreenMessages } from "./moreScreensMessages"
 import { isImportProviderAvailable } from "@/lib/league-import/provider-ui-config"
 import type { ImportProvider } from "@/lib/league-import/types"
 
@@ -47,14 +49,16 @@ function platformLabel(p?: string): string {
 }
 
 /** `label` is a translation key. */
-function syncPill(status?: string | null): { label: string; color: string; bg: string } {
+function syncPill(status?: string | null): { label: string; tone: "accent" | "danger" | "ok" } {
   const s = (status ?? "").toLowerCase()
   if (s === "syncing" || s === "pending" || s === "importing")
-    return { label: "settings.importedLeagues.syncing", color: "var(--accent-cyan-strong)", bg: "color-mix(in srgb, var(--accent-cyan) 16%, transparent)" }
-  if (s === "error" || s === "failed")
-    return { label: "settings.importedLeagues.syncError", color: "var(--accent-red-strong)", bg: "color-mix(in srgb, var(--accent-red-strong) 14%, transparent)" }
-  return { label: "settings.importedLeagues.active", color: "#7ee081", bg: "color-mix(in srgb, #7ee081 15%, transparent)" }
+    return { label: "settings.importedLeagues.syncing", tone: "accent" }
+  if (s === "error" || s === "failed") return { label: "settings.importedLeagues.syncError", tone: "danger" }
+  return { label: "settings.importedLeagues.active", tone: "ok" }
 }
+
+/** Accounts with hundreds of leagues exist (557 measured); the first screenful, then all on request. */
+const FIRST_ROWS = 12
 
 /**
  * What the Resync button shows. The route answers 200 only once the refresh has COMPLETED and
@@ -86,9 +90,12 @@ function relTime(iso: string | null | undefined, tInterpolate: Interpolate): str
   return tInterpolate("settings.importedLeagues.daysAgo", { count: Math.round(hrs / 24) })
 }
 
-export function ImportedLeaguesPanel() {
+/** `onCounts`: how many leagues each platform has, for the rows above this list. Pass a stable function. */
+export function ImportedLeaguesPanel({ onCounts }: { onCounts?: (byPlatform: Record<string, number>) => void } = {}) {
   // Optional: this panel is rendered on its own in tests, outside any LanguageProviderClient.
   const { t, tInterpolate } = useOptionalLanguage()
+  const m = useMessages(importsScreenMessages)
+  const [expanded, setExpanded] = useState(false)
   const [leagues, setLeagues] = useState<LeagueRow[] | null>(null)
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
@@ -127,6 +134,16 @@ export function ImportedLeaguesPanel() {
   useEffect(() => {
     void loadLeagues()
   }, [loadLeagues])
+
+  useEffect(() => {
+    if (!onCounts || !leagues) return
+    const counts: Record<string, number> = {}
+    for (const l of leagues) {
+      const key = (l.platform ?? "").toLowerCase()
+      if (key) counts[key] = (counts[key] ?? 0) + 1
+    }
+    onCounts(counts)
+  }, [leagues, onCounts])
 
   const platforms = useMemo(() => {
     const set = new Set<string>()
@@ -200,141 +217,141 @@ export function ImportedLeaguesPanel() {
     isImportProviderAvailable((l.platform ?? "").toLowerCase() as ImportProvider) &&
     (Boolean(l.navigationLeagueId) || l.hasUnifiedRecord === true)
 
+  const shown = expanded || filtered.length <= FIRST_ROWS ? filtered : filtered.slice(0, FIRST_ROWS)
+  const total = (leagues ?? []).length
+
   return (
-    <div className="rounded-xl border p-4" style={{ borderColor: "var(--border)", background: "var(--panel2)" }}>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2" style={{ color: "var(--muted)" }} />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("settings.importedLeagues.searchPlaceholder")}
-            aria-label={t("settings.leagues.search")}
-            type="search"
-            className="w-full rounded-lg border py-2 pl-8 pr-3 text-sm outline-none"
-            style={{ borderColor: "var(--border)", background: "var(--panel)", color: "var(--text)" }}
-          />
+    <section className="nsx-panel nsx-stack" aria-labelledby="imported-leagues-title">
+      <div className="nsx-panel-head">
+        <div className="nsx-panel-copy">
+          <h3 id="imported-leagues-title" className="nsx-panel-title">{m.yourLeagues}</h3>
         </div>
-        {platforms.length > 1 ? (
-          <select
-            aria-label={t("settings.importedLeagues.filterPlatform")}
-            value={platform}
-            onChange={(e) => setPlatform(e.target.value)}
-            className="rounded-lg border py-2 px-3 text-sm outline-none"
-            style={{ borderColor: "var(--border)", background: "var(--panel)", color: "var(--text)" }}
-          >
-            <option value="all">{t("settings.importedLeagues.allPlatforms")}</option>
-            {platforms.map((p) => (
-              <option key={p} value={p}>{platformLabel(p)}</option>
-            ))}
-          </select>
-        ) : null}
+        {total > 0 ? <span className="nsx-count">{total}</span> : null}
       </div>
 
-      {loading ? (
-        <p className="py-4 text-sm" style={{ color: "var(--muted)" }}>{t("settings.importedLeagues.loading")}</p>
-      ) : failed ? (
-        <div className="py-2">
-          <RetryNotice
-            message={t("settings.importedLeagues.loadFailed")}
-            onRetry={() => void loadLeagues()}
-            testId="imported-leagues-retry"
-          />
+      {/* One or two leagues need no search box. */}
+      {total > 3 || platforms.length > 1 ? (
+        <div className="nsx-actions" style={{ flexWrap: "nowrap" }}>
+          <div className="nsx-field-wrap" style={{ flex: 1, minWidth: 0 }}>
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2"
+              style={{ color: "var(--muted)" }}
+              aria-hidden="true"
+            />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("settings.importedLeagues.searchPlaceholder")}
+              aria-label={t("settings.leagues.search")}
+              type="search"
+              className="nsx-field"
+              style={{ paddingLeft: 36 }}
+            />
+          </div>
+          {platforms.length > 1 ? (
+            <select
+              aria-label={t("settings.importedLeagues.filterPlatform")}
+              value={platform}
+              onChange={(e) => setPlatform(e.target.value)}
+              className="nsx-field"
+              data-fit="true"
+              style={{ maxWidth: "46%" }}
+            >
+              <option value="all">{t("settings.importedLeagues.allPlatforms")}</option>
+              {platforms.map((p) => (
+                <option key={p} value={p}>{platformLabel(p)}</option>
+              ))}
+            </select>
+          ) : null}
         </div>
+      ) : null}
+
+      {loading ? (
+        <p className="nsx-msg" role="status">{t("settings.importedLeagues.loading")}</p>
+      ) : failed ? (
+        <RetryNotice
+          message={t("settings.importedLeagues.loadFailed")}
+          onRetry={() => void loadLeagues()}
+          testId="imported-leagues-retry"
+        />
       ) : filtered.length === 0 ? (
-        <p className="py-4 text-sm" style={{ color: "var(--muted)" }}>
-          {(leagues ?? []).length === 0
-              ? t("settings.importedLeagues.emptyNone")
-              : t("settings.importedLeagues.emptyFiltered")}
+        <p className="nsx-msg">
+          {total === 0 ? t("settings.importedLeagues.emptyNone") : t("settings.importedLeagues.emptyFiltered")}
         </p>
       ) : (
-        <ul className="space-y-2">
-          {filtered.map((l) => {
-            // A sync status only means something for an IMPORTED league. A native AllFantasy league has
-            // nothing to sync, and the pill's "Active" default read as an import that was fine.
-            const imported = IMPORT_PLATFORMS.has((l.platform ?? "").toLowerCase())
-            const pill = imported ? syncPill(l.syncStatus) : null
-            const managers = l.teamCount ?? l.leagueSize
-            const meta = [
-              platformLabel(l.platform),
-              managers ? tInterpolate("settings.importedLeagues.managers", { count: managers }) : null,
-              l.leagueType || l.scoring,
-              l.season,
-            ]
-              .filter(Boolean)
-              .join(" · ")
-            const openHref = l.navigationLeagueId ? `/league/${l.navigationLeagueId}` : "/dashboard"
-            const rs = resyncing[l.id]
-            return (
-              <li
-                key={l.id}
-                className="flex flex-wrap items-center gap-3 rounded-lg border p-3"
-                style={{ borderColor: "var(--border)", background: "var(--panel)" }}
-              >
-                <span
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xs font-bold"
-                  style={{ background: "color-mix(in srgb, var(--accent-cyan) 22%, transparent)", color: "var(--text)" }}
-                >
-                  {(l.name ?? "?").slice(0, 2).toUpperCase()}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium" style={{ color: "var(--text)" }}>{l.name ?? t("settings.importedLeagues.untitled")}</div>
-                  <div className="truncate text-[11.5px]" style={{ color: "var(--muted)" }}>{meta}</div>
-                </div>
-                {pill ? (
-                  <span className="shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold" style={{ background: pill.bg, color: pill.color }}>
-                    {t(pill.label)}
-                  </span>
-                ) : null}
-                {l.lastSyncedAt ? (
-                  <span className="shrink-0 text-[11px]" style={{ color: "var(--muted)" }}>
-                    {relTime(l.lastSyncedAt, tInterpolate)}
-                  </span>
-                ) : null}
-                {/*
-                  12px between Open and Resync on touch: at the 6px used for a mouse, a thumb that
-                  lands just left of Resync hits Open — which navigates away from Settings.
-                */}
-                <div className="flex shrink-0 gap-1.5 [@media(pointer:coarse)]:gap-3">
-                  <Link
-                    href={openHref}
-                    className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-medium"
-                    style={{ borderColor: "var(--border)", color: "var(--text)" }}
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" /> {t("settings.importedLeagues.open")}
-                  </Link>
-                  {canResync(l) ? (
-                    <button
-                      type="button"
-                      onClick={() => void resync(l)}
-                      disabled={rs?.kind === "busy"}
-                      aria-live="polite"
-                      className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-medium disabled:opacity-50"
-                      style={{
-                        borderColor: "var(--border)",
-                        color:
-                          rs?.kind === "error"
-                            ? "var(--accent-red-strong)"
-                            : rs?.kind === "done"
-                              ? "#34d399"
-                              : "var(--muted2)",
-                      }}
-                    >
-                      <RefreshCw className={`h-3.5 w-3.5 ${rs?.kind === "busy" ? "animate-spin" : ""}`} />
-                      {rs ? t(RESYNC_LABEL[rs.kind]) : t("settings.importedLeagues.resync")}
-                    </button>
-                  ) : null}
-                </div>
-                {rs?.kind === "error" ? (
-                  <p className="basis-full text-xs text-red-600" role="alert" data-testid={`resync-error-${l.id}`}>
-                    {rs.message}
-                  </p>
-                ) : null}
-              </li>
-            )
-          })}
-        </ul>
+        <>
+          <ul className="nsx-rows">
+            {shown.map((l) => {
+              // A sync status only means something for an IMPORTED league. A native AllFantasy league has
+              // nothing to sync, and the pill's "Active" default read as an import that was fine.
+              const imported = IMPORT_PLATFORMS.has((l.platform ?? "").toLowerCase())
+              const pill = imported ? syncPill(l.syncStatus) : null
+              const managers = l.teamCount ?? l.leagueSize
+              const meta = [
+                platformLabel(l.platform),
+                managers ? tInterpolate("settings.importedLeagues.managers", { count: managers }) : null,
+                l.leagueType || l.scoring,
+                l.season,
+              ]
+                .filter(Boolean)
+                .join(" · ")
+              const openHref = l.navigationLeagueId ? `/league/${l.navigationLeagueId}` : "/dashboard"
+              const rs = resyncing[l.id]
+              return (
+                <li key={l.id} className="nsx-row" data-inline={canResync(l) ? undefined : "true"}>
+                  <span className="nsx-row-icon" aria-hidden="true">{(l.name ?? "?").slice(0, 2).toUpperCase()}</span>
+                  <div className="nsx-row-copy">
+                    <p className="nsx-row-title">
+                      <span>{l.name ?? t("settings.importedLeagues.untitled")}</span>
+                      {pill ? <span className="nsx-pill" data-tone={pill.tone}>{t(pill.label)}</span> : null}
+                    </p>
+                    <p className="nsx-row-sub">
+                      {meta}
+                      {l.lastSyncedAt ? (
+                        <>
+                          {" · "}
+                          <span>{relTime(l.lastSyncedAt, tInterpolate)}</span>
+                        </>
+                      ) : null}
+                    </p>
+                    {rs?.kind === "error" ? (
+                      <p className="nsx-msg" data-tone="error" role="alert" data-testid={`resync-error-${l.id}`}>
+                        {rs.message}
+                      </p>
+                    ) : null}
+                  </div>
+                  {/*
+                    12px between Open and Resync on touch: a thumb that lands just left of Resync hits
+                    Open, which navigates away from Settings.
+                  */}
+                  <div className="nsx-row-action [@media(pointer:coarse)]:!gap-3">
+                    <Link href={openHref} className="ns-btn-ghost nsx-btn-sm">
+                      <ExternalLink aria-hidden="true" /> {t("settings.importedLeagues.open")}
+                    </Link>
+                    {canResync(l) ? (
+                      <button
+                        type="button"
+                        onClick={() => void resync(l)}
+                        disabled={rs?.kind === "busy"}
+                        aria-live="polite"
+                        className="ns-btn-ghost nsx-btn-sm"
+                      >
+                        <RefreshCw className={rs?.kind === "busy" ? "animate-spin" : undefined} aria-hidden="true" />
+                        {rs ? t(RESYNC_LABEL[rs.kind]) : t("settings.importedLeagues.resync")}
+                      </button>
+                    ) : null}
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+          {shown.length < filtered.length ? (
+            <button type="button" className="ns-btn-ghost" onClick={() => setExpanded(true)} data-testid="imported-leagues-show-all">
+              {m.showAll(filtered.length)}
+            </button>
+          ) : null}
+        </>
       )}
-    </div>
+    </section>
   )
 }

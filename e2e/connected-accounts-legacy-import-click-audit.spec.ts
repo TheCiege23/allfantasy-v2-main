@@ -151,22 +151,22 @@ test.describe("@db @connected @legacy connected accounts + legacy import click a
 
     // Navigation between tabs
     await page.goto("/settings?tab=legacy")
-    await expect(page.getByRole("heading", { name: "Legacy Import" })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Import past seasons" })).toBeVisible()
     await page.goto("/settings?tab=connected")
     await expect(page.getByRole("heading", { name: "Connected Accounts" })).toBeVisible()
     await page.goto("/settings?tab=legacy")
 
-    // Legacy import status + retry/reconnect/help actions
-    await expect(page.getByText("Linked · Import: Failed")).toBeVisible()
-    await expect(page.getByText("Provider timeout")).toBeVisible()
-    await expect(page.getByRole("link", { name: "Retry import" })).toHaveAttribute("href", "/af-legacy?retry=1&provider=sleeper")
-    await expect(page.getByRole("link", { name: "Reconnect" })).toHaveAttribute("href", "/dashboard")
-    await expect(page.getByRole("link", { name: "Help" }).first()).toHaveAttribute("href", "/import")
+    // Sleeper's own import state, with its reason and a way to try again
+    const sleeper = page.getByTestId("import-platform-sleeper")
+    await expect(sleeper.getByText("Failed", { exact: true })).toBeVisible()
+    await expect(sleeper.getByText(/Provider timeout/)).toBeVisible()
+    await expect(sleeper.getByRole("link", { name: "Retry import" })).toHaveAttribute("href", "/af-legacy?retry=1&provider=sleeper")
+    await expect(sleeper.getByRole("link", { name: "Reconnect" })).toHaveAttribute("href", "/settings/connect/sleeper")
 
-    // Retry/refresh controls and instruction links remain clickable
+    // Every other platform the importer takes goes straight to it
+    await expect(page.getByTestId("import-platform-espn").getByRole("link")).toHaveAttribute("href", "/import?provider=espn")
+
     await page.getByRole("button", { name: "Refresh status" }).click()
-    await expect(page.getByRole("link", { name: "Open Legacy app" })).toHaveAttribute("href", "/af-legacy")
-    await expect(page.getByRole("link", { name: "Dashboard (link Sleeper)" })).toHaveAttribute("href", "/dashboard")
-    await expect(page.getByRole("link", { name: "Import instructions" })).toHaveAttribute("href", "/import")
+    await expect(page.getByRole("link", { name: "Open AF Legacy" })).toHaveAttribute("href", "/af-legacy")
   })
 })

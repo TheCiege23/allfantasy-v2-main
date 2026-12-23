@@ -1,8 +1,12 @@
 "use client"
 
+import type { ReactNode } from "react"
 import Link from "next/link"
+import { ChevronRight } from "lucide-react"
 import { useLanguage } from "@/components/i18n/LanguageProviderClient"
+import { useMessages } from "@/components/i18n/useMessages"
 import { formatInTimezone } from "@/lib/preferences/TimezoneFormattingResolver"
+import { legalScreenMessages } from "./moreScreensMessages"
 import type { SettingsProfile } from "./settings-types"
 
 /**
@@ -31,108 +35,86 @@ type LegalDoc = {
 }
 
 export function LegalSettingsSection({ profile }: { profile: SettingsProfile }) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
+  const m = useMessages(legalScreenMessages)
   const legalState = profile?.settings?.legalAcceptanceState
 
-  const acceptedAtLabel = legalState?.acceptedAt
-    ? formatInTimezone(
-        legalState.acceptedAt,
-        profile?.timezone,
-        undefined,
-        profile?.preferredLanguage,
-      )
+  const acceptedOn = legalState?.acceptedAt
+    ? formatInTimezone(legalState.acceptedAt, profile?.timezone, { dateStyle: "long" }, language)
     : null
 
-  const docs: LegalDoc[] = [
-    {
-      key: "terms",
-      href: "/terms",
-      label: t("settings.legal.linkTerms"),
-      agreed: legalState?.termsAccepted,
-    },
-    {
-      key: "disclaimer",
-      href: "/disclaimer",
-      label: t("settings.legal.linkDisclaimer"),
-      agreed: legalState?.disclaimerAccepted,
-    },
+  const agreements: LegalDoc[] = [
+    { key: "terms", href: "/terms", label: t("settings.legal.linkTerms"), agreed: legalState?.termsAccepted },
+    { key: "disclaimer", href: "/disclaimer", label: t("settings.legal.linkDisclaimer"), agreed: legalState?.disclaimerAccepted },
+  ]
+  const policies: LegalDoc[] = [
     { key: "privacy", href: "/privacy", label: t("settings.legal.linkPrivacy") },
-    { key: "sms-terms", href: "/sms-terms", label: t("settings.legal.linkSmsTerms") },
-    { key: "privacy-choices", href: "/privacy/choices", label: t("settings.legal.linkPrivacyChoices") },
-    { key: "copyright", href: "/copyright", label: t("settings.legal.linkCopyright") },
-    { key: "no-gambling", href: "/no-gambling-policy", label: t("settings.legal.linkNoGambling") },
     // Privacy Policy Section 5 — cookies, pixels, analytics and advertising measurement.
     { key: "cookies", href: "/privacy#section-5", label: t("settings.legal.linkCookies") },
+    { key: "sms-terms", href: "/sms-terms", label: t("settings.legal.linkSmsTerms") },
+    { key: "no-gambling", href: "/no-gambling-policy", label: t("settings.legal.linkNoGambling") },
+    { key: "copyright", href: "/copyright", label: t("settings.legal.linkCopyright") },
+  ]
+  const data: LegalDoc[] = [
+    { key: "privacy-choices", href: "/privacy/choices", label: t("settings.legal.linkPrivacyChoices") },
     { key: "deletion", href: "/data-deletion", label: t("settings.legal.linkDataDeletion") },
   ]
 
+  const rows = (docs: LegalDoc[], last?: ReactNode) => (
+    <ul className="nsx-rows">
+      {docs.map((doc) => (
+        <li key={doc.key}>
+          <Link href={doc.href} className="nsx-row nsx-row-link" data-testid={`legal-${doc.key}`}>
+            <span className="nsx-row-copy">
+              <span className="nsx-row-title">
+                {doc.label}
+                {doc.agreed ? (
+                  <span className="nsx-pill" data-tone="ok">{t("settings.legal.agreedAtSignup")}</span>
+                ) : null}
+              </span>
+            </span>
+            <ChevronRight className="nsx-row-chevron" aria-hidden="true" />
+          </Link>
+        </li>
+      ))}
+      {last}
+    </ul>
+  )
+
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold" style={{ color: "var(--text)" }}>
-          {t("settings.legal.title")}
-        </h2>
-        <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
-          {t("settings.legal.subtitle")}
-        </p>
-      </div>
+    <div className="nsx-screen">
+      <header>
+        <h2 className="text-lg font-semibold" style={{ color: "var(--text)" }}>{t("settings.legal.title")}</h2>
+        <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>{m.subtitle}</p>
+      </header>
 
-      <ul className="space-y-2">
-        {docs.map((doc) => (
-          <li key={doc.key}>
-            <Link
-              href={doc.href}
-              className="flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm font-medium transition hover:opacity-90"
-              style={{
-                borderColor: "var(--border)",
-                background: "var(--panel2)",
-                color: "var(--text)",
-              }}
-            >
-              <span>{doc.label}</span>
-              {doc.agreed ? (
-                <span
-                  className="text-[11px] font-bold uppercase tracking-[0.12em]"
-                  style={{ color: "var(--good, #34d399)" }}
-                >
-                  {t("settings.legal.agreedAtSignup")}
-                </span>
-              ) : (
-                <span aria-hidden style={{ color: "var(--muted)" }}>
-                  ›
-                </span>
-              )}
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <section className="nsx-panel nsx-stack" aria-labelledby="legal-agreements">
+        <div>
+          <h3 id="legal-agreements" className="nsx-panel-title">{m.agreements}</h3>
+          <p className="nsx-panel-desc">{acceptedOn ? m.agreedOn(acceptedOn) : m.noDate}</p>
+        </div>
+        {rows(
+          agreements,
+          /* "Not recorded" rather than "No": a missing date is a gap in our records, not a refusal. */
+          <li className="nsx-row" data-inline="true" data-testid="legal-age">
+            <span className="nsx-row-copy nsx-row-title">{m.age}</span>
+            <span className="nsx-pill" data-tone={legalState?.ageVerified ? "ok" : undefined}>
+              {legalState?.ageVerified ? m.ageConfirmed : t("settings.legal.notRecorded")}
+            </span>
+          </li>,
+        )}
+        <p className="nsx-hint">{m.signupNote}</p>
+      </section>
 
-      <div
-        className="space-y-2 rounded-xl border p-4"
-        style={{ borderColor: "var(--border)", background: "var(--panel2)" }}
-      >
-        <p className="text-sm font-medium" style={{ color: "var(--text)" }}>
-          {t("settings.legal.acceptanceState")}
-        </p>
-        <ul className="space-y-1 text-sm" style={{ color: "var(--muted)" }}>
-          <li>
-            {t("settings.legal.ageVerified")}:{" "}
-            {legalState?.ageVerified ? t("settings.legal.yes") : t("settings.legal.no")}
-          </li>
-          <li>
-            {t("settings.legal.acceptedAt")}: {acceptedAtLabel ?? t("settings.legal.notRecorded")}
-          </li>
-        </ul>
-      </div>
+      <section className="nsx-panel nsx-stack" aria-labelledby="legal-policies">
+        <h3 id="legal-policies" className="nsx-panel-title">{m.policies}</h3>
+        {rows(policies)}
+      </section>
 
-      {/*
-        17b's footnote. Sign-up cannot complete without BOTH gated agreements, and
-        the panel says so rather than leaving the two green badges above to imply it.
-      */}
-      <p className="text-xs leading-relaxed" style={{ color: "var(--muted)" }}>
-        Sign-up can&apos;t complete until you agree to both the fantasy-sports disclaimer (no
-        gambling, no DFS) and the Terms.
-      </p>
+      <section className="nsx-panel nsx-stack" aria-labelledby="legal-data">
+        <h3 id="legal-data" className="nsx-panel-title">{m.data}</h3>
+        {rows(data)}
+      </section>
     </div>
   )
 }

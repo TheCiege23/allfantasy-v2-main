@@ -91,7 +91,7 @@ describe('every other reachable placeholder carries the marker', () => {
   it.each([
     ['components/core-app/screens/ImportV4.tsx', /data-hide-in-ios-app=\{open \? undefined : ''\}/],
     ['components/core-app/import/ConnectedPlatforms.tsx', /data-hide-in-ios-app=\{status === 'coming-soon' \? '' : undefined\}/],
-    ['app/settings/components/sections/LegacyImportSettingsSection.tsx', /data-hide-in-ios-app=\{legacyStatus && !available \? "" : undefined\}/],
+    ['app/settings/components/sections/LegacyImportSettingsSection.tsx', /data-hide-in-ios-app=\{available \? undefined : ""\}/],
     ['components/unified-import-ui/LeagueImportFlow.tsx', /data-hide-in-ios-app=\{isImportProviderAvailable\(tabToImportProvider\(id\)\) \? undefined : ''\}/],
     ['components/unified-import-ui/LeagueImportFlow.tsx', /data-testid="import-provider-coming-soon"\s+data-hide-in-ios-app=""/],
     ['components/unified-import-ui/LeagueImportFlow.tsx', /<details[^>]*data-hide-in-ios-app=""/],
