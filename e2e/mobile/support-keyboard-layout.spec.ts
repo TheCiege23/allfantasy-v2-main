@@ -107,10 +107,21 @@ test('floating support clears the theme control on phones, tablets and desktop',
   const opener = page.getByTestId('mobile-support-preview').getByTestId('open-support-widget')
   const theme = page.locator('[data-af-mode-toggle]')
   await expect(theme).toBeVisible()
-  for (const width of [390, 768, 1440]) {
+  /*
+   * 280 and 320 are where the row is tightest (a Galaxy Fold cover, an iPhone SE); 1024 is where
+   * the support button's own offset changes. The theme control is as wide as its label, so it is
+   * also held inside the screen: starting left of the support button must not push it off the
+   * left edge of a narrow phone.
+   */
+  for (const width of [280, 320, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     const supportBox = await opener.boundingBox()
     const themeBox = await theme.boundingBox()
+    expect(themeBox!.x, `appearance control starts off the left edge at ${width}px`).toBeGreaterThanOrEqual(0)
+    expect(
+      themeBox!.x + themeBox!.width,
+      `appearance control runs past the right edge at ${width}px`,
+    ).toBeLessThanOrEqual(width)
     const overlap = supportBox!.x < themeBox!.x + themeBox!.width &&
       supportBox!.x + supportBox!.width > themeBox!.x &&
       supportBox!.y < themeBox!.y + themeBox!.height &&

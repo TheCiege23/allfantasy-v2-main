@@ -109,6 +109,7 @@ export function SupportCrestWidget({ defaultEmail = '' }: { defaultEmail?: strin
         type="button"
         onClick={() => setOpen(true)}
         data-testid="open-support-widget"
+        data-af-support-opener=""
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label="Contact AllFantasy Support"
@@ -116,13 +117,23 @@ export function SupportCrestWidget({ defaultEmail = '' }: { defaultEmail?: strin
         /* Offsets are deconflicted from the other fixed controls in this corner, measured in-browser:
            mobile/tablet sits immediately LEFT of the Chimmy FAB (same bottom offset, right-4), which
            itself clears MobileBottomTabs — home indicator included, hence the env() term both share;
-           desktop also clears the fixed theme pill in slot 1, which otherwise covers this button.
+           desktop sits further left, clear of that button's desktop position.
+           🛑 THE THEME PILL IS KEPT CLEAR FROM ITS SIDE, NOT FROM HERE. These offsets once cleared the
+           floating theme pill (GlobalModeToggle) by assuming it was 52px wide. On 2026-12-04 its
+           label changed from the current mode ("Dark") to what a tap does ("Switch to AF Legacy")
+           and it became 137px wide. Measured on the live site: at 390px the pill then covered all
+           48px of this button's width and 34 of its 48px of height, centre included, so a tap meant
+           for support changed the theme; at 1440px it covered 43px by 24px. The pill's width follows
+           its label, the theme and the language; this button is always 48px. So this button keeps
+           its place and publishes its right offset (`--af-support-fab-right`, globals.css), and the
+           pill starts 8px to the left of it wherever this button is on the page.
            Both stay above the Chimmy FAB and the dashboard's communications pill.
            Hidden wherever the chat dock is mounted (CommsDock sets data-af-comms-dock on <html>): there
            the chat bubble already owns this corner and its drawer's footer link ("Need help? Message
            us") reaches support, so a second floating button only covered the page — on a tablet's
            league page, the team list. */
-        className="group [html[data-af-comms-dock]_&]:hidden fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] right-[4.75rem] z-40 inline-flex h-12 w-12 items-center justify-center rounded-full border border-cyan-400/30 bg-gradient-to-br from-cyan-500/25 to-violet-500/20 shadow-[0_8px_30px_-8px_rgba(34,211,238,0.6)] backdrop-blur-md transition hover:from-cyan-500/35 hover:to-violet-500/30 hover:shadow-[0_10px_36px_-8px_rgba(34,211,238,0.75)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70 active:scale-95 lg:bottom-24 lg:right-28"
+        className="group [html[data-af-comms-dock]_&]:hidden fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] z-40 inline-flex h-12 w-12 items-center justify-center rounded-full border border-cyan-400/30 bg-gradient-to-br from-cyan-500/25 to-violet-500/20 shadow-[0_8px_30px_-8px_rgba(34,211,238,0.6)] backdrop-blur-md transition hover:from-cyan-500/35 hover:to-violet-500/30 hover:shadow-[0_10px_36px_-8px_rgba(34,211,238,0.75)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70 active:scale-95 lg:bottom-24"
+        style={{ right: 'var(--af-support-fab-right, 4.75rem)' }}
       >
         <span className="relative inline-flex h-7 w-7 items-center justify-center">
           {/* Plain <img>: matches GlobalTopNav's crest usage. /af-crest.svg is the
@@ -141,7 +152,7 @@ export function SupportCrestWidget({ defaultEmail = '' }: { defaultEmail?: strin
             S
           </span>
         </span>
-        <span className="pointer-events-none absolute right-full mr-2 hidden whitespace-nowrap rounded-lg border border-cyan-400/25 bg-slate-900/95 px-2.5 py-1.5 text-xs font-semibold text-white opacity-0 shadow-xl transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 lg:block">
+        <span className="pointer-events-none absolute bottom-full right-full mr-2 hidden whitespace-nowrap rounded-lg border border-cyan-400/25 bg-slate-900/95 px-2.5 py-1.5 text-xs font-semibold text-white opacity-0 shadow-xl transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 lg:block">
           Contact AllFantasy Support
         </span>
       </button>
