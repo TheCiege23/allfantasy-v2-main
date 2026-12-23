@@ -370,12 +370,13 @@ async function run() {
     }
     // Prepare leagues serially so a calendar sweep cannot race another setup.
     // Resume each generator only after all sports have reached the same boundary.
+    const phones=E.CAP_QA_PHONES==='1'
     const clockWeek=E.CAP_QA_WEEK==='1'
     if(clockWeek)assert.equal(E.RAILWAY_SERVICE_NAME,'salary-cap-worker')
     const scheduled = E.CAP_QA_SCHEDULE==='1'
     const lifecycle=E.CAP_QA_CONTRACTS==='1'
     const conversion=E.CAP_QA_CONVERSION==='1'
-    const interactive=!clockWeek && !scheduled && !lifecycle && !conversion
+    const interactive=!phones && !clockWeek && !scheduled && !lifecycle && !conversion
     if (scheduled || lifecycle) assert.equal(E.CAP_QA_ACTIONS,'1')
     async function* exerciseSport(sport,mobile=false) {
       const uid = managers[0],
@@ -567,6 +568,10 @@ async function run() {
         assert.equal(veterans.length, 6)
         assert.ok(veterans.every((v) => v.yearsTotal === 3))
         console.log('RESULT startup', sport, veterans.length)
+        if(phones){
+          yield {leagueId,sport,room:startup.id}
+          return
+        }
         if(clockWeek){
           await play(db,leagueId,prior.id,owners,position,true)
           await require('./salary-cap-staging-week.cjs').feed(db,sport,leagueId)
@@ -855,13 +860,14 @@ async function run() {
       const drafts=[]
       for (const fixture of fixtures) {
         const step=await fixture.next()
-        if(clockWeek){
+        if(clockWeek||phones){
           if(!step.done)drafts.push(step.value)
         }else if (scheduled) {
           assert.ok(!step.done,'Could not prepare draft')
           drafts.push(step.value)
         } else assert.ok(step.done)
       }
+      if(phones)return await require('./salary-cap-staging-phones.cjs')(login,managers[0],drafts,browser)
       if(clockWeek)return await require('./salary-cap-staging-week.cjs').observe(db,drafts)
       if (!scheduled) return
       const waitFor = async (kind, checks, maxSeconds) => {
