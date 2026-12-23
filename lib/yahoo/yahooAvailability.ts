@@ -90,8 +90,8 @@ export function isImportProviderOpenForUser(provider: ImportProvider, userId: st
  *
  * OPEN TO EVERY SIGNED-IN USER since 2026-12-23 (owner decision, the day the API import reopened). It
  * rolled out allowlist first (2026-11-14) because each pasted page costs an AI call. What bounds that
- * cost now is the snapshot route's per-user hourly and daily page limits, under the global AI spend
- * switch (lib/ai/aiSpendGuard.ts).
+ * cost now is the snapshot route's per-user hourly and daily page limits and the site-wide daily
+ * ceiling below, all under the global AI spend switch (lib/ai/aiSpendGuard.ts).
  *
  * `YAHOO_SNAPSHOT_IMPORT_OPEN=0` closes it back to the preview list without a code change. Any other
  * value, or none, leaves it open.
@@ -102,6 +102,35 @@ export function isYahooSnapshotImportOpenFor(userId: string | null | undefined):
   if (!userId) return false
   if (process.env[YAHOO_SNAPSHOT_IMPORT_OPEN_ENV]?.trim() === '0') return yahooPreviewUserIds().has(userId)
   return true
+}
+
+/**
+ * The SITE-WIDE ceiling on pasted pages per UTC day, across every account (owner decision 2026-12-23).
+ *
+ * The per-account limits bound one account; they do not bound the bill, which grows with the number
+ * of accounts pasting. This does: once this many pages have been read in a day, no more are, for
+ * anyone, until midnight UTC, and the owner is emailed once (yahooSnapshotSiteLimitAlert.ts).
+ *
+ * WHY 500. A page is not a cheap call: it goes to Chimmy's main model (lib/ai/chimmyClaudeConfig.ts),
+ * with up to 200,000 characters in, up to 20,000 tokens out, and a second read on the fallback chain
+ * if the first fails. A full 14-team league is 17 pages, so 500 is about 29 full leagues a day, set
+ * when the site had seen one pasted league in total. It is a ceiling on a bad day, not a forecast.
+ *
+ * `YAHOO_SNAPSHOT_SITE_DAILY_PAGES` replaces the default with a whole number (commas, underscores and
+ * spaces between digits are ignored, so "2,000" is 2000). `0` pauses pasting: no page is read.
+ * Anything that is not a whole number leaves the default in place: a typo must not remove the ceiling.
+ */
+export const YAHOO_SNAPSHOT_SITE_DAILY_PAGES_ENV = 'YAHOO_SNAPSHOT_SITE_DAILY_PAGES'
+export const YAHOO_SNAPSHOT_SITE_DAILY_PAGES_DEFAULT = 500
+/** The counter's column is a 32-bit integer; a larger limit would make every write to it fail. */
+export const YAHOO_SNAPSHOT_SITE_DAILY_PAGES_MAX = 1_000_000
+
+export function yahooSnapshotSiteDailyPages(): number {
+  const raw = process.env[YAHOO_SNAPSHOT_SITE_DAILY_PAGES_ENV]?.replace(/[,_\s]/g, '') ?? ''
+  if (!/^\d+$/.test(raw)) return YAHOO_SNAPSHOT_SITE_DAILY_PAGES_DEFAULT
+  const pages = Number(raw)
+  if (!Number.isSafeInteger(pages)) return YAHOO_SNAPSHOT_SITE_DAILY_PAGES_DEFAULT
+  return Math.min(pages, YAHOO_SNAPSHOT_SITE_DAILY_PAGES_MAX)
 }
 
 /**
