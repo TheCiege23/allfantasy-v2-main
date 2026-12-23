@@ -87,6 +87,12 @@ export async function GET(request: Request) {
   }
   const startedAt = Date.now()
   // Both stores take one bounded batch and skip rows that are already up to date.
+  /*
+   * The third is the look-back story a manager gets when a trade turns one, two or three years old
+   * (`lib/trades/lookbackStoryNotify.ts`). It has no cron slot of its own because the registry is full: most ticks
+   * it is one small read, and it tells at most one league's stories. Caught like the others: a story that fails
+   * never turns this cron red.
+   */
   const tradeMaintenance = Promise.all([
     import('@/lib/decision-os/trade/tradeWatchStore')
       .then(({ refreshTradeWatches }) => refreshTradeWatches())
@@ -94,6 +100,9 @@ export async function GET(request: Request) {
     import('@/lib/decision-os/trade/offseasonReviewStore')
       .then(({ captureOffseasonTradeReviews }) => captureOffseasonTradeReviews())
       .catch((error) => ({ error: error instanceof Error ? redactAndCap(error.message, 120) : 'capture failed' })),
+    import('@/lib/trades/lookbackStoryNotify')
+      .then(({ runTradeLookbackTick }) => runTradeLookbackTick())
+      .catch((error) => ({ status: 'error' as const, error: error instanceof Error ? redactAndCap(error.message, 120) : 'look-back failed' })),
   ])
 
   const mockRefresh = import('@/lib/mock-draft/weeklyRefresh')
@@ -151,17 +160,18 @@ export async function GET(request: Request) {
   // protect, so it is the right place to wait. Bounded internally, so a slow database cannot hold
   // the invocation open until a platform duration kill (which runs no user code at all).
   const parityWrites = await awaitPendingParityWrites()
-  const [tradeWatch, tradeOffseason] = await tradeMaintenance
+  const [tradeWatch, tradeOffseason, tradeLookback] = await tradeMaintenance
   const weeklyMocks = await mockRefresh
   const warnings = tickWarnings(draftOutcomes, adviceLearning)
   if ('error' in weeklyMocks) warnings.push('weeklyMocks: ' + weeklyMocks.error)
   else if (weeklyMocks.retries) warnings.push('weeklyMocks: one or more leagues will retry')
   if ('error' in tradeWatch) warnings.push('tradeWatch: ' + tradeWatch.error)
   if ('error' in tradeOffseason) warnings.push('tradeOffseason: ' + tradeOffseason.error)
+  if (tradeLookback.status === 'error') warnings.push('tradeLookback: ' + (tradeLookback.error ?? 'error'))
 
-  await recordTick({ warnings, metadata: { maintenance: 'retired', tradeWatch, tradeOffseason, weeklyMocks } }, startedAt)
+  await recordTick({ warnings, metadata: { maintenance: 'retired', tradeWatch, tradeOffseason, tradeLookback, weeklyMocks } }, startedAt)
   return NextResponse.json({
     ok: true, parityWrites, draftOutcomes, adviceLearning, projectionFactors, injurySnapshot, chimmyRecovered,
-    tradeWatch, tradeOffseason, weeklyMocks,
+    tradeWatch, tradeOffseason, tradeLookback, weeklyMocks,
   })
 }
