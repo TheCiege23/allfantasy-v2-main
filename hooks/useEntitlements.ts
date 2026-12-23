@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react"
 import { FOCUS_REFETCH_THROTTLE_MS } from "@/lib/state-consistency/refresh-triggers"
 import { POST_PURCHASE_SYNC_EVENT } from "@/lib/state-consistency/post-purchase-sync-events"
 import { addStateRefreshListener } from "@/lib/state-consistency/state-events"
+import type { BillingSummary } from "@/lib/subscription/billingSummary"
 import type { EntitlementSnapshot } from "@/lib/subscription/EntitlementResolver"
 import {
   expandPlansWithBundle,
@@ -16,6 +17,7 @@ type EntitlementsApiResponse = {
   entitlement?: EntitlementSnapshot
   isAdminBypassAccount?: boolean
   heldSkus?: string[]
+  billing?: BillingSummary | null
 }
 
 export type EntitlementsState = {
@@ -37,6 +39,12 @@ export type EntitlementsState = {
   isAdminBypassAccount: boolean
   /** Live subscription SKUs (e.g. `af_pro_monthly`), any store. Empty until loaded or on a failed read. */
   heldSkus: string[]
+  /**
+   * Each subscription as it is — plan, store, state, end date (lib/subscription/billingSummary.ts).
+   * `plans`/`status` above are one merged answer for gating: a past-due plan is not in them at all.
+   * null until loaded, and when the server could not read it — "unknown", never "none".
+   */
+  billing: BillingSummary | null
 }
 
 const INITIAL_STATE: EntitlementsState = {
@@ -50,12 +58,14 @@ const INITIAL_STATE: EntitlementsState = {
   hasAnyPaid: false,
   isAdminBypassAccount: false,
   heldSkus: [],
+  billing: null,
 }
 
 function computeFlags(
   snap: EntitlementSnapshot,
   isAdminBypassAccount: boolean,
-  heldSkus: string[] = []
+  heldSkus: string[] = [],
+  billing: BillingSummary | null = null
 ): Omit<EntitlementsState, "loading" | "error"> {
   const plans = snap.plans ?? []
   const isActive = isActiveOrGraceStatus(snap.status)
@@ -70,6 +80,7 @@ function computeFlags(
     hasAnyPaid: isActive && plans.length > 0,
     isAdminBypassAccount,
     heldSkus,
+    billing,
   }
 }
 
@@ -94,7 +105,12 @@ export function useEntitlements() {
         return
       }
       setState({
-        ...computeFlags(snap, isAdminBypassAccount, Array.isArray(data.heldSkus) ? data.heldSkus : []),
+        ...computeFlags(
+          snap,
+          isAdminBypassAccount,
+          Array.isArray(data.heldSkus) ? data.heldSkus : [],
+          data.billing && Array.isArray(data.billing.lines) ? data.billing : null
+        ),
         loading: false,
         error: null,
       })

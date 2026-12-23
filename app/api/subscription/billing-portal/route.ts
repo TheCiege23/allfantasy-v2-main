@@ -23,7 +23,7 @@ function appOrigin(): string {
  * {"error":"…"} on screen in place of the app. Failures now land back on the Billing tab, which
  * reads `?billing=portal_error` and says what happened; a signed-out visit goes to sign-in.
  */
-function backToBilling(reason: "portal_error"): NextResponse {
+function backToBilling(reason: "portal_error" | "no_billing_account"): NextResponse {
   return NextResponse.redirect(new URL(`/settings?tab=billing&billing=${reason}`, appOrigin()))
 }
 
@@ -82,7 +82,13 @@ export async function GET(req: Request) {
 
     const customerId = row?.stripeCustomerId
     if (!customerId) {
-      return NextResponse.redirect(new URL("/pricing?msg=no_subscription", appOrigin()))
+      /*
+       * Nothing was ever bought with a card here: a plan from a referral reward or a grant, or no plan
+       * at all. This used to answer /pricing?msg=no_subscription — a param nothing reads — and the
+       * pricing page's own "Manage billing" links back to the Billing tab, so a plan holder clicking
+       * Manage went round in a circle with no word on why. The Billing tab now says why.
+       */
+      return backToBilling("no_billing_account")
     }
 
     const stripe = getStripeClient()

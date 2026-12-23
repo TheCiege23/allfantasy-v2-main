@@ -25,7 +25,8 @@ import {
 } from 'lucide-react'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
-import { useEntitlements } from '@/hooks/useEntitlements'
+import { useSettledEntitlements } from '@/hooks/useSettledEntitlements'
+import { summarizePlans } from './planSummary'
 import { AVATAR_PRESET_EMOJI } from '@/lib/avatar'
 import type { SettingsProfile } from './sections/settings-types'
 import { settingsNavBadges } from './settingsNavBadges'
@@ -40,6 +41,7 @@ import {
 import { languageName, settingsHubGuideMessages } from './settingsHubGuideMessages'
 import '../nocturne-settings.css'
 import './settings-hub-guide.css'
+import '../settings-screens.css'
 
 export type SettingsTabId =
   | 'profile'
@@ -106,27 +108,21 @@ function initialsFrom(name: string): string {
 
 /** The plan name the chrome shows — shared by the sidebar card and the hub, so they cannot disagree. */
 function usePlanText(planLabel: string | null) {
-  const ent = useEntitlements()
+  // Settled: the hook re-asks on every window focus, and the label must not flash "..." each time.
+  const ent = useSettledEntitlements()
   const { t } = useLanguage()
-  // Same tier-priority order as BillingSettingsSection.tsx: supreme inherits every lower tier, so
-  // it must win the label even though hasCommissioner/hasPro/hasWarRoom are all also true for it.
+  // One ladder for the sidebar, the hub, Billing and Account (planSummary.ts): the top live plan,
+  // else a plan whose payment failed — that subscriber is not on the free plan.
   // A fetch error must never be conflated with a verified free plan — the hook's own catch path
   // leaves hasSupreme/etc. at their last-known (false, on a first-load failure) value rather than
   // proving "free," so this checks ent.error explicitly instead of trusting those booleans alone.
+  const plans = summarizePlans(ent)
   const derivedPlanText = ent.loading
     ? null
-    : ent.error
+    : ent.error && !plans.topName
       ? t('settings.billing.unableToVerify')
-      : ent.hasSupreme
-        ? 'AF Supreme'
-        : ent.hasCommissioner
-          ? 'AF Commissioner'
-          : ent.hasPro
-            ? 'AF Pro'
-            : ent.hasWarRoom
-              ? 'AF Legacy'
-              : t('settings.billing.statusFree')
-  return { ent, isPro: ent.hasAnyPaid, planText: planLabel ?? derivedPlanText ?? '...' }
+      : (plans.topName ?? t('settings.billing.statusFree'))
+  return { ent, plans, isPro: ent.hasAnyPaid, planText: planLabel ?? derivedPlanText ?? '...' }
 }
 
 function SidebarProfileCard({
@@ -313,7 +309,7 @@ function SettingsHub({
 }) {
   const { t, tInterpolate } = useLanguage()
   const g = useMessages(settingsHubGuideMessages)
-  const { ent, planText } = usePlanText(planLabel)
+  const { ent, plans, planText } = usePlanText(planLabel)
 
   const name = profile?.displayName || profile?.username || t('settings.hub.yourProfile')
   const presetEmoji =
@@ -373,9 +369,17 @@ function SettingsHub({
         if (ent.loading) return null
         if (ent.error) return { text: planText, warn: true }
         if (ent.isAdminBypassAccount) return { text: g.planAdmin(planText) }
-        if (status === 'past_due' || status === 'grace') return { text: g.planPaymentDue(planText), warn: true }
+        if (status === 'past_due' || status === 'grace' || plans.pastDueNames.length > 0) {
+          return { text: g.planPaymentDue(planText), warn: true }
+        }
         if (status === 'none' || !ent.hasAnyPaid) return { text: g.planFree }
-        if (periodEnd) return { text: status === 'active' ? g.planRenews(planText, periodEnd) : g.planUntil(planText, periodEnd) }
+        if (periodEnd) {
+          // "Renews" was printed for anything active — a cancelled plan running out its paid period
+          // included. We only know when the period ends, and (when the store said so) that it will not renew.
+          const live = (ent.billing?.lines ?? []).filter((line) => line.state !== 'past_due')
+          const ending = live.length > 0 && live.every((line) => line.renews === false)
+          return { text: ending ? g.planUntil(planText, periodEnd) : g.planThrough(planText, periodEnd) }
+        }
         return { text: planText }
       }
       default:

@@ -118,11 +118,16 @@ describe('Settings hub', () => {
     expect(screen.getByTestId('settings-hub-state-connected').textContent).toBe('Sleeper, Discord')
   })
 
-  it('names the plan and its renewal once, on its own card, and never prints a price it does not hold', () => {
+  /*
+   * "through", not "renews": a cancelled plan running out its paid period is active too, and the row
+   * does not record which one this is. The hub may say when the period ends; it may not promise a renewal.
+   */
+  it('names the plan and when its period ends once, on its own card, and never prints a price it does not hold', () => {
     ents.value = SUPREME
     hub()
     const state = screen.getByTestId('settings-hub-state-billing')
-    expect(state.textContent).toBe(`AF Supreme · renews ${new Date('2027-01-15T00:00:00Z').toLocaleDateString()}`)
+    expect(state.textContent).toBe(`AF Supreme · through ${new Date('2027-01-15T00:00:00Z').toLocaleDateString()}`)
+    expect(state.textContent).not.toMatch(/renew/i)
     const page = screen.getByTestId('settings-hub').textContent ?? ''
     expect(page.split('AF Supreme').length - 1).toBe(1)
     expect(page).not.toMatch(/\$\s?\d/)

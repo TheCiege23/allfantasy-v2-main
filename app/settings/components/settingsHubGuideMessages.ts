@@ -73,7 +73,8 @@ export const settingsHubGuideMessages = defineMessages({
     notificationsOn: 'On',
     notificationsOff: 'Off: nothing reaches you',
     connectedNone: 'Nothing linked yet',
-    planRenews: (plan: string, date: string) => `${plan} · renews ${date}`,
+    // Not "renews": a cancelled plan running out its paid period is active too, and we cannot tell them apart.
+    planThrough: (plan: string, date: string) => `${plan} · through ${date}`,
     planUntil: (plan: string, date: string) => `${plan} · access until ${date}`,
     planPaymentDue: (plan: string) => `${plan} · payment didn't go through`,
     planFree: 'Free plan',
@@ -114,7 +115,7 @@ export const settingsHubGuideMessages = defineMessages({
     notificationsOn: 'Activadas',
     notificationsOff: 'Apagadas: no te llega nada',
     connectedNone: 'Nada vinculado todavía',
-    planRenews: (plan: string, date: string) => `${plan} · se renueva el ${date}`,
+    planThrough: (plan: string, date: string) => `${plan} · hasta el ${date}`,
     planUntil: (plan: string, date: string) => `${plan} · acceso hasta el ${date}`,
     planPaymentDue: (plan: string) => `${plan} · el pago no se completó`,
     planFree: 'Plan gratuito',

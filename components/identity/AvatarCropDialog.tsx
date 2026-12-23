@@ -121,11 +121,18 @@ interface AvatarCropDialogProps {
   file: File | null
   open: boolean
   busy?: boolean
+  /**
+   * Why the upload that followed "Save picture" failed, already in words. The dialog stays open
+   * on a failed upload so the framing is kept — which also means it covers the page, so an error
+   * printed on the page behind it was never seen (found 2026-12-23: the button went back to
+   * "Save picture" and nothing else changed).
+   */
+  errorMessage?: string | null
   onCancel: () => void
   onConfirm: (cropped: File) => void
 }
 
-export function AvatarCropDialog({ file, open, busy, onCancel, onConfirm }: AvatarCropDialogProps) {
+export function AvatarCropDialog({ file, open, busy, errorMessage, onCancel, onConfirm }: AvatarCropDialogProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const bitmapRef = useRef<ImageBitmap | null>(null)
   const [ready, setReady] = useState(false)
@@ -369,9 +376,9 @@ export function AvatarCropDialog({ file, open, busy, onCancel, onConfirm }: Avat
           </button>
         </div>
 
-        {error && (
-          <p className="text-xs" style={{ color: "var(--accent-red-strong, #f87171)" }}>
-            {error}
+        {(error || errorMessage) && (
+          <p role="alert" className="text-xs" style={{ color: "var(--accent-red-strong, #f87171)" }}>
+            {error || errorMessage}
           </p>
         )}
       </div>

@@ -11,7 +11,7 @@ import {
   isSubscriptionFeatureId,
   resolveBundleInheritance,
 } from "@/lib/subscription/feature-access"
-import { readHeldSubscriptionSkus } from "@/lib/core-app/readHeldSubscriptionSkus"
+import { heldSkusOf, readBillingSummary } from "@/lib/subscription/billingSummary"
 
 export const dynamic = "force-dynamic"
 
@@ -40,11 +40,14 @@ export async function GET(req: Request) {
     }
     const featureId = rawFeatureId ? (rawFeatureId as SubscriptionFeatureId) : undefined
     const resolver = new EntitlementResolver()
-    const [{ entitlement, hasAccess, message }, heldSkus] = await Promise.all([
+    const [{ entitlement, hasAccess, message }, billing] = await Promise.all([
       resolver.resolveForUser(session.user.id, featureId, session.user.email),
-      // The exact live SKUs (any store), so purchase pages can say "Current plan" rather than sell it again.
-      readHeldSubscriptionSkus(session.user.id),
+      // Each subscription as it is (plan, store, state, end date), for Settings › Billing. The
+      // snapshot above is one merged answer for gating and cannot describe an account.
+      readBillingSummary(session.user.id),
     ])
+    // The exact live SKUs (any store), so purchase pages can say "Current plan" rather than sell it again.
+    const heldSkus = heldSkusOf(billing)
     const requiredPlanId = featureId ? getRequiredPlanForFeature(featureId) : null
     const requiredPlan = requiredPlanId ? getDisplayPlanName(requiredPlanId) : null
     const upgradePath = featureId ? buildFeatureUpgradePath(featureId) : "/pricing"
@@ -66,6 +69,8 @@ export async function GET(req: Request) {
       upgradePath,
       isAdminBypassAccount,
       heldSkus,
+      // null when the read failed: "unknown", never "no subscriptions".
+      billing,
     })
   } catch (e) {
     console.error("[subscription/entitlements GET]", e instanceof Error ? e.message : e)

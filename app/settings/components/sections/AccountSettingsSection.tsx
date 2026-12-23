@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { signOutAndPurge } from "@/lib/pwa/signOutAndPurge"
 import { useLanguage } from "@/components/i18n/LanguageProviderClient"
 import { useEntitlements } from "@/hooks/useEntitlements"
+import { summarizePlans } from "../planSummary"
 
 export function AccountSettingsSection({
   accountCreatedAt,
@@ -100,17 +101,10 @@ export function AccountSettingsSection({
   // A fetch error must never be conflated with a verified free plan — the hook's own catch path
   // leaves hasSupreme/etc. at their last-known (false, on a first-load failure) value rather than
   // proving "free," so this checks ents.error explicitly instead of trusting those booleans alone.
-  const derivedPlanDisplay = ents.error
-    ? t("settings.billing.unableToVerify")
-    : ents.hasSupreme
-      ? "AF Supreme"
-      : ents.hasCommissioner
-        ? "AF Commissioner"
-        : ents.hasPro
-          ? "AF Pro"
-          : ents.hasWarRoom
-            ? "AF Legacy"
-            : t("settings.account.planFree")
+  // The same ladder the sidebar, hub and Billing tab read (planSummary.ts), so the four cannot disagree.
+  const planTopName = summarizePlans(ents).topName
+  const derivedPlanDisplay =
+    ents.error && !planTopName ? t("settings.billing.unableToVerify") : (planTopName ?? t("settings.account.planFree"))
   const planDisplay = planLabel?.trim() || (ents.loading ? "..." : derivedPlanDisplay)
 
   // Real erasure flow (app/api/user/delete): revokes OAuth links + reset tokens,
