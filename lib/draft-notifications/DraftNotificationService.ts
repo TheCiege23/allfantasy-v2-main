@@ -315,10 +315,18 @@ export async function createDraftNotificationForUsers(
   payload: DraftNotificationPayload
 ): Promise<number> {
   if (appUserIds.length === 0) return 0
+  // The reminder cron reports recipients with a stored or accepted notification.
+  // An audience member can opt out, or succeed on several channels at once.
+  const reached = eventType === 'draft_starting_soon' ? new Set<string>() : null
   const { title, body, severity } = getTitleAndBody(eventType, payload)
   const href = DRAFT_ROOM_PATH(payload.leagueId)
   await dispatchNotification({
     userIds: appUserIds,
+    onDeliveryReceipt: reached ? async ({ userId, channels }) => {
+      if (Object.values(channels).some(({ status }) =>
+        status === 'stored' || status === 'accepted' || status === 'partial' || status === 'delivered'
+      )) reached.add(userId)
+    } : undefined,
     category: resolveCategoryForEvent(eventType),
     productType: 'app',
     type: eventType,
@@ -333,7 +341,7 @@ export async function createDraftNotificationForUsers(
     smsBody: DRAFT_SMS_COPY[eventType],
     dedupePrefix: payload.eventKey ? `${eventType}:${payload.leagueId}:${payload.eventKey}` : undefined,
   })
-  return appUserIds.length
+  return reached?.size ?? appUserIds.length
 }
 
 /**
