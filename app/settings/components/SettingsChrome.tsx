@@ -27,6 +27,8 @@ import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
 import { useSettledEntitlements } from '@/hooks/useSettledEntitlements'
 import { summarizePlans } from './planSummary'
+import { useConfirm } from './sections/ConfirmDialog'
+import { hasUnsavedSettings, unsavedGuardMessages } from './unsavedGuard'
 import { AVATAR_PRESET_EMOJI } from '@/lib/avatar'
 import type { SettingsProfile } from './sections/settings-types'
 import { settingsNavBadges } from './settingsNavBadges'
@@ -509,6 +511,26 @@ export function SettingsChrome({
   const [query, setQuery] = useState('')
 
   /*
+   * A tab with unsaved edits is asked about before it is left (see unsavedGuard.ts). Every way out
+   * of a tab goes through here: another tab, the hub, and Home / Back.
+   */
+  const guardCopy = useMessages(unsavedGuardMessages)
+  const [askConfirm, confirmDialog] = useConfirm()
+  const leaveTab = async (go: () => void) => {
+    if (
+      hasUnsavedSettings() &&
+      !(await askConfirm({
+        title: guardCopy.title,
+        body: guardCopy.body,
+        confirmLabel: guardCopy.discard,
+        cancelLabel: guardCopy.stay,
+      }))
+    )
+      return
+    go()
+  }
+
+  /*
    * 38a·12 — the state a setting is in, visible without opening it. Derived
    * from the profile the chrome already has; see settingsNavBadges.ts for why
    * there is no placeholder branch.
@@ -571,7 +593,7 @@ export function SettingsChrome({
         <button
           type="button"
           className="ns-home"
-          onClick={() => router.push(backTo ?? '/core')}
+          onClick={() => void leaveTab(() => router.push(backTo ?? '/core'))}
           data-testid="settings-home"
         >
           {backTo ? <ArrowLeft strokeWidth={2} /> : <Home strokeWidth={2} />}
@@ -592,7 +614,7 @@ export function SettingsChrome({
       <div className="ns-shell">
         <aside className="ns-sidebar" aria-label={t('settings.aria.navigation')}>
           {onShowHub ? (
-            <button type="button" className="ns-back" onClick={onShowHub} data-testid="settings-show-hub">
+            <button type="button" className="ns-back" onClick={() => void leaveTab(onShowHub)} data-testid="settings-show-hub">
               <ArrowLeft />
               {t('settings.hub.allSettings')}
             </button>
@@ -607,7 +629,7 @@ export function SettingsChrome({
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => onTabChange(tab.id)}
+                  onClick={() => (active ? onTabChange(tab.id) : void leaveTab(() => onTabChange(tab.id)))}
                   className={`ns-nav-item${active ? ' is-active' : ''}`}
                   aria-current={active ? 'page' : undefined}
                 >
@@ -632,6 +654,7 @@ export function SettingsChrome({
         </main>
       </div>
       )}
+      {confirmDialog}
     </div>
   )
 }

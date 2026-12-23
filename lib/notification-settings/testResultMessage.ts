@@ -17,8 +17,18 @@
 
 type TestNotificationTone = 'success' | 'info' | 'error'
 
-type TestNotificationOutcome = {
+export type TestNotificationOutcome = {
   tone: TestNotificationTone
+  /**
+   * What happened, as data: `message` below prints the route's machine values ("inApp",
+   * "sms_unavailable"), which is right for a log and wrong for a person. A screen builds its own
+   * sentence from these three and its own words for each channel and reason.
+   */
+  kind: 'sent' | 'partial' | 'blocked' | 'none'
+  /** Channels that went, as the route names them: inApp | email | sms. */
+  channels: string[]
+  /** The route's reasons for whatever did not go, e.g. `sms_unavailable`. */
+  reasons: string[]
   /** English sentence — the fallback, and what the tests read. */
   message: string
   /** i18n key for `message`; render with `tInterpolate(messageKey, messageVars)`. */
@@ -50,12 +60,18 @@ export function describeTestNotificationResult(args: {
     return blocked.length > 0
       ? {
           tone: 'info',
+          kind: 'blocked',
+          channels,
+          reasons: blocked,
           message: `No test sent. Blocked by: ${reasonList}.`,
           messageKey: 'settings.notifications.testBlocked',
           messageVars: { reasons: reasonList },
         }
       : {
           tone: 'info',
+          kind: 'none',
+          channels,
+          reasons: blocked,
           message: 'No test sent. Check your current category and delivery settings.',
           messageKey: 'settings.notifications.testNoneSent',
           messageVars: {},
@@ -65,6 +81,9 @@ export function describeTestNotificationResult(args: {
   if (blocked.length === 0) {
     return {
       tone: 'success',
+      kind: 'sent',
+      channels,
+      reasons: blocked,
       message: `Test sent via ${channelList}.`,
       messageKey: 'settings.notifications.testSentVia',
       messageVars: { channels: channelList },
@@ -73,6 +92,9 @@ export function describeTestNotificationResult(args: {
 
   return {
     tone: 'info',
+    kind: 'partial',
+    channels,
+    reasons: blocked,
     message: `Test sent via ${channelList}. Not sent on: ${reasonList}.`,
     messageKey: 'settings.notifications.testSentPartial',
     messageVars: { channels: channelList, reasons: reasonList },

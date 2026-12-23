@@ -162,7 +162,7 @@ export function LeagueNotificationOverridesCard({
       data-testid="notifications-league-overrides-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-medium text-[var(--text)]">{t("settings.notifications.leagues.title")}</span>
+        <span className="nsx-card-title text-sm font-medium text-[var(--text)]">{t("settings.notifications.leagues.title")}</span>
         {customisedCount > 0 ? (
           <span className="text-xs text-[var(--muted)]" data-testid="league-overrides-count">
             {tInterpolate("settings.notifications.leagues.customised", { count: customisedCount })}

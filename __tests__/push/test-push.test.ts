@@ -52,6 +52,18 @@ describe("/api/push/test", () => {
     expect(mocks.send).not.toHaveBeenCalled()
   })
 
+  it("says the device kind is switched off when devices exist and none was tried", async () => {
+    // sendPushToUser honours the account's Phone/Desktop push switches and answers [] when every
+    // subscription is switched off. That used to come back as a bare `sent: 0`.
+    mocks.subs.mockResolvedValue([{ id: "s1", endpoint: "apns:abc" }])
+    mocks.send.mockResolvedValue([])
+    const res = await POST()
+    expect(res.status).toBe(409)
+    const body = await res.json()
+    expect(body.error).toBe("DEVICE_SWITCHED_OFF")
+    expect(body.message).toMatch(/switched off/)
+  })
+
   it("is rate limited", async () => {
     mocks.allowed.value = false
     expect((await POST()).status).toBe(429)

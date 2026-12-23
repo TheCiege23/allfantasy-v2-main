@@ -88,7 +88,7 @@
   border: 1px solid var(--ns-chip-line);
   border-radius: 999px;
   background: var(--ns-chip);
-  font: 700 10.5px/1.1 var(--ns-mono);
+  font: 700 11px/1.1 var(--ns-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ns-muted);
@@ -552,4 +552,18 @@
 @media (max-width: 560px) {
   .nocturne-settings .nsx-panel-head { flex-wrap: wrap; }
   .nocturne-settings .nsx-panel-head > .nsx-btn-sm { flex: 1 0 100%; }
+}
+
+/* ── Group: a labelled run of cards on a long screen (Notifications) ────── */
+.nocturne-settings .nsx-group { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.nocturne-settings .nsx-group > .nsx-eyebrow { margin: 6px 2px -4px; }
+.nocturne-settings p.nsx-banner { margin: 0; }
+/*
+ * A card's title where it is not the `p`/`h3` first child nocturne-settings.css looks for — inside a
+ * label (Quiet hours), a header row, or a fold's summary. Without this those five read lighter than
+ * the titles of the cards beside them.
+ */
+.nocturne-settings[data-view='tab'] .ns-content-card .nsx-card-title {
+  font: 800 14px/1.25 var(--ns-sans);
+  color: var(--ns-text) !important;
 }

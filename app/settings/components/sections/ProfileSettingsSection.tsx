@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useState, useEffect, useRef } from "react"
 import { Camera, Check, ExternalLink, Trash2, Upload } from "lucide-react"
 import { useLanguage } from "@/components/i18n/LanguageProviderClient"
@@ -14,6 +15,7 @@ import { SUPPORTED_SPORTS } from "@/lib/sport-scope"
 import type { SettingsOnSave, SettingsProfile } from "./settings-types"
 import { MAX_DISPLAY_NAME_LENGTH } from "@/lib/user-settings/types"
 import { useSavedFlash } from "./useSavedFlash"
+import { useUnsavedGuard } from "../unsavedGuard"
 import { profileScreenMessages } from "./settingsScreensMessages"
 
 /** The server keeps 160 characters (app/api/user/profile handleProfileWrite); say so before it truncates. */
@@ -106,6 +108,8 @@ export function ProfileSettingsSection({
     bio.trim() !== (profile?.bio ?? "").trim() ||
     sports.join(",") !== sportsKey ||
     avatarDirty
+  // Another tab, the hub, Home or a reload asks before this draft is thrown away.
+  useUnsavedGuard(dirty)
 
   const touch = () => {
     savedFlash.clear()
@@ -540,10 +544,10 @@ export function ProfileSettingsSection({
           {/* Hidden while there is a draft: following it would throw the unsaved edits away. */}
           {!dirty ? (
             <p style={{ margin: "12px 0 0" }}>
-              <a href="/profile" className="ns-btn-ghost" data-testid="settings-profile-open-profile">
+              <Link href="/profile" className="ns-btn-ghost" data-testid="settings-profile-open-profile">
                 {m.viewProfile}
                 <ExternalLink aria-hidden="true" />
-              </a>
+              </Link>
             </p>
           ) : null}
         </section>
