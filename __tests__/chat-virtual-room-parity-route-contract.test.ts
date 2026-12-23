@@ -9,6 +9,9 @@ const prismaMock = {
   leagueChatMessage: { findUnique: vi.fn(), update: vi.fn(), deleteMany: vi.fn() },
   bracketLeagueMessage: { findUnique: vi.fn(), deleteMany: vi.fn() },
   bracketMessageReaction: { findUnique: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
+  /* A change takes its turn on the message (lib/chat-core/messageTurn.ts): lock the row, then work. */
+  $queryRaw: async () => [],
+  $transaction: async (work: (tx: unknown) => unknown): Promise<unknown> => work(prismaMock),
 }
 
 vi.mock('@/lib/platform/current-user', () => ({

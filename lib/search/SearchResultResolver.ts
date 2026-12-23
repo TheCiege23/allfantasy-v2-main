@@ -4,6 +4,7 @@
 
 import { getPrimaryChimmyEntry } from "@/lib/ai-product-layer"
 import { playerProfileHref } from "@/lib/player-links/playerProfileHref"
+import { MESSAGES_HREF } from "@/lib/chat-notifications/conversationLink"
 
 export type SearchResultCategory = "page" | "tool" | "league" | "player" | "quick_action"
 
@@ -129,7 +130,7 @@ const STATIC_PAGES: SearchResultItem[] = [
   {
     id: "messages",
     label: "Messages",
-    href: "/messages",
+    href: MESSAGES_HREF,
     category: "page",
     keywords: ["messages", "inbox", "chat"],
     description: "Inbox and league chat",

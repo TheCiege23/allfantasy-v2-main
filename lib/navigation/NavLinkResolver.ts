@@ -3,6 +3,8 @@
  * Single source of truth for hrefs and labels.
  */
 
+import { MESSAGES_HREF } from '@/lib/chat-notifications/conversationLink'
+
 export interface NavLinkItem {
   href: string
   label: string
@@ -19,7 +21,7 @@ export const PRIMARY_NAV_ITEMS: NavLinkItem[] = [
   { href: "/clubhouse", label: "Clubhouse" },
   { href: "/core/rankings", label: "Rankings" },
   { href: "/profile", label: "Profile" },
-  { href: "/messages", label: "Messages" },
+  { href: MESSAGES_HREF, label: "Messages" },
   { href: "/wallet", label: "Wallet" },
   { href: "/settings", label: "Settings" },
 ]
@@ -82,7 +84,7 @@ const PRIMARY_NAV_GROUPS: NavGroup[] = [
     label: "You",
     items: [
       { href: "/profile", label: "Profile" },
-      { href: "/messages", label: "Messages" },
+      { href: MESSAGES_HREF, label: "Messages" },
       { href: "/wallet", label: "Wallet" },
       { href: "/settings", label: "Settings" },
     ],

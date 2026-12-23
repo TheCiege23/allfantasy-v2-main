@@ -42,8 +42,11 @@ vi.mock('@/lib/notifications/NotificationDispatcher', () => ({ dispatchNotificat
 vi.mock('@/lib/chat-notifications/chatMessageNotifier', () => ({ queueLeagueChatNotifications: vi.fn() }))
 vi.mock('@/lib/platform/current-user', () => ({ resolvePlatformUser: async () => ({ appUserId: 'commish' }) }))
 vi.mock('@/lib/live-draft-engine/auth', () => ({ canAccessLeagueDraft: async () => true }))
-vi.mock('@/lib/prisma', () => ({
-  prisma: {
+vi.mock('@/lib/prisma', () => {
+  const prisma = {
+    /* An edit takes its turn on the message (lib/chat-core/messageTurn.ts): lock the row, then work. */
+    $queryRaw: async () => [],
+    $transaction: async (work: (tx: unknown) => unknown): Promise<unknown> => work(prisma),
     appUser: { findUnique: async () => ({ displayName: 'Casey', username: 'casey' }) },
     league: { findUnique: async () => ({ userId: 'commish' }) },
     bracketLeagueMember: { findUnique: async () => null },
@@ -61,8 +64,9 @@ vi.mock('@/lib/prisma', () => ({
       findFirst: async () => h.editTarget,
       update: h.update,
     },
-  },
-}))
+  }
+  return { prisma }
+})
 
 import { CHIMMY_SERVER_KEYS, isChimmyAuthored } from '@/lib/league-chat/chimmyIdentity'
 import { sanitizeClientMessageMetadata } from '@/lib/chat-core/clientMessageInput'

@@ -8,6 +8,7 @@ import { prisma } from '@/lib/prisma'
 import type { PlatformChatMessage, PlatformChatThread } from '@/types/platform-shared'
 import { getDefaultChatSport, resolveSportForChatRoom } from '@/lib/chat-core'
 import { applyPollVote, redactPollForViewer } from '@/lib/chat-core/messagePolls'
+import { takeMessageTurn, type MessageTx } from '@/lib/chat-core/messageTurn'
 
 function toIso(value: Date | string | null | undefined): string {
   if (!value) return new Date(0).toISOString()
@@ -755,64 +756,66 @@ export async function editPlatformThreadMessage(
   const content = String(body || '').trim()
   if (!content) return null
   try {
-    const existing = await (prisma as any).platformChatMessage.findFirst({
-      where: { id: messageId, threadId, senderUserId: appUserId },
-      include: {
-        sender: {
-          select: {
-            id: true,
-            displayName: true,
-            username: true,
-            avatarUrl: true,
-            profile: { select: { avatarPreset: true } },
+    return await takeMessageTurn('thread', messageId, async (tx) => {
+      const existing = await tx.platformChatMessage.findFirst({
+        where: { id: messageId, threadId, senderUserId: appUserId },
+        include: {
+          sender: {
+            select: {
+              id: true,
+              displayName: true,
+              username: true,
+              avatarUrl: true,
+              profile: { select: { avatarPreset: true } },
+            },
           },
         },
-      },
-    })
-    if (!existing) return null
-    const meta =
-      existing.metadata && typeof existing.metadata === 'object' && !Array.isArray(existing.metadata)
-        ? { ...(existing.metadata as Record<string, unknown>) }
-        : {}
-    if (meta.deletedAt) return null
+      })
+      if (!existing) return null
+      const meta =
+        existing.metadata && typeof existing.metadata === 'object' && !Array.isArray(existing.metadata)
+          ? { ...(existing.metadata as Record<string, unknown>) }
+          : {}
+      if (meta.deletedAt) return null
 
-    const updated = await (prisma as any).platformChatMessage.update({
-      where: { id: messageId },
-      data: {
-        body: content,
-        metadata: {
-          ...meta,
-          editedAt: new Date().toISOString(),
-          editedByUserId: appUserId,
+      const updated = await tx.platformChatMessage.update({
+        where: { id: messageId },
+        data: {
+          body: content,
+          metadata: {
+            ...meta,
+            editedAt: new Date().toISOString(),
+            editedByUserId: appUserId,
+          },
+          updatedAt: new Date(),
         },
-        updatedAt: new Date(),
-      },
-      include: {
-        sender: {
-          select: {
-            id: true,
-            displayName: true,
-            username: true,
-            avatarUrl: true,
-            profile: { select: { avatarPreset: true } },
+        include: {
+          sender: {
+            select: {
+              id: true,
+              displayName: true,
+              username: true,
+              avatarUrl: true,
+              profile: { select: { avatarPreset: true } },
+            },
           },
         },
-      },
-    })
+      })
 
-    return {
-      id: updated.id,
-      threadId,
-      senderUserId: updated.senderUserId || null,
-      senderName: updated.sender?.displayName || updated.sender?.username || 'Manager',
-      senderUsername: updated.sender?.username || null,
-      senderAvatarUrl: updated.sender?.avatarUrl ?? null,
-      senderAvatarPreset: updated.sender?.profile?.avatarPreset ?? null,
-      messageType: updated.messageType || 'text',
-      body: updated.body || '',
-      createdAt: toIso(updated.createdAt),
-      metadata: updated.metadata || undefined,
-    }
+      return {
+        id: updated.id,
+        threadId,
+        senderUserId: updated.senderUserId || null,
+        senderName: updated.sender?.displayName || updated.sender?.username || 'Manager',
+        senderUsername: updated.sender?.username || null,
+        senderAvatarUrl: updated.sender?.avatarUrl ?? null,
+        senderAvatarPreset: updated.sender?.profile?.avatarPreset ?? null,
+        messageType: updated.messageType || 'text',
+        body: updated.body || '',
+        createdAt: toIso(updated.createdAt),
+        metadata: updated.metadata || undefined,
+      }
+    })
   } catch {
     return null
   }
@@ -824,30 +827,32 @@ export async function deletePlatformThreadMessage(
   messageId: string,
 ): Promise<boolean> {
   try {
-    const existing = await (prisma as any).platformChatMessage.findFirst({
-      where: { id: messageId, threadId, senderUserId: appUserId },
-      select: { id: true, metadata: true },
-    })
-    if (!existing) return false
-    const meta =
-      existing.metadata && typeof existing.metadata === 'object' && !Array.isArray(existing.metadata)
-        ? { ...(existing.metadata as Record<string, unknown>) }
-        : {}
-    if (meta.deletedAt) return true
+    return await takeMessageTurn('thread', messageId, async (tx) => {
+      const existing = await tx.platformChatMessage.findFirst({
+        where: { id: messageId, threadId, senderUserId: appUserId },
+        select: { id: true, metadata: true },
+      })
+      if (!existing) return false
+      const meta =
+        existing.metadata && typeof existing.metadata === 'object' && !Array.isArray(existing.metadata)
+          ? { ...(existing.metadata as Record<string, unknown>) }
+          : {}
+      if (meta.deletedAt) return true
 
-    await (prisma as any).platformChatMessage.update({
-      where: { id: messageId },
-      data: {
-        body: '[message deleted]',
-        metadata: {
-          ...meta,
-          deletedAt: new Date().toISOString(),
-          deletedByUserId: appUserId,
+      await tx.platformChatMessage.update({
+        where: { id: messageId },
+        data: {
+          body: '[message deleted]',
+          metadata: {
+            ...meta,
+            deletedAt: new Date().toISOString(),
+            deletedByUserId: appUserId,
+          },
+          updatedAt: new Date(),
         },
-        updatedAt: new Date(),
-      },
+      })
+      return true
     })
-    return true
   } catch {
     return false
   }
@@ -860,17 +865,19 @@ export async function setMessageHiddenByMod(
   hidden: boolean,
 ): Promise<boolean> {
   try {
-    const msg = await (prisma as any).platformChatMessage.findFirst({
-      where: { id: messageId, threadId },
-      select: { id: true, metadata: true },
+    return await takeMessageTurn('thread', messageId, async (tx) => {
+      const msg = await tx.platformChatMessage.findFirst({
+        where: { id: messageId, threadId },
+        select: { id: true, metadata: true },
+      })
+      if (!msg) return false
+      const meta = (msg.metadata as Record<string, unknown>) || {}
+      await tx.platformChatMessage.update({
+        where: { id: messageId },
+        data: { metadata: { ...meta, hiddenByMod: hidden }, updatedAt: new Date() },
+      })
+      return true
     })
-    if (!msg) return false
-    const meta = (msg.metadata as Record<string, unknown>) || {}
-    await (prisma as any).platformChatMessage.update({
-      where: { id: messageId },
-      data: { metadata: { ...meta, hiddenByMod: hidden }, updatedAt: new Date() },
-    })
-    return true
   } catch {
     return false
   }
@@ -991,36 +998,38 @@ export async function addReactionToMessage(
     })
     if (!member) return false
 
-    const msg = await (prisma as any).platformChatMessage.findFirst({
-      where: { id: messageId, threadId },
-      select: { id: true, metadata: true },
-    })
-    if (!msg) return false
+    return await takeMessageTurn('thread', messageId, async (tx) => {
+      const msg = await tx.platformChatMessage.findFirst({
+        where: { id: messageId, threadId },
+        select: { id: true, metadata: true },
+      })
+      if (!msg) return false
 
-    const meta = (msg.metadata as Record<string, unknown> | null) || {}
-    const reactions: Array<{ emoji: string; count: number; userIds?: string[] }> = Array.isArray(meta.reactions)
-      ? (meta.reactions as Array<{ emoji: string; count: number; userIds?: string[] }>)
-      : []
-    let found = false
-    for (const r of reactions) {
-      if (r.emoji === emojiTrim) {
-        const ids = Array.isArray(r.userIds) ? r.userIds : []
-        if (!ids.includes(appUserId)) {
-          ids.push(appUserId)
-          r.count = ids.length
-          r.userIds = ids
+      const meta = (msg.metadata as Record<string, unknown> | null) || {}
+      const reactions: Array<{ emoji: string; count: number; userIds?: string[] }> = Array.isArray(meta.reactions)
+        ? (meta.reactions as Array<{ emoji: string; count: number; userIds?: string[] }>)
+        : []
+      let found = false
+      for (const r of reactions) {
+        if (r.emoji === emojiTrim) {
+          const ids = Array.isArray(r.userIds) ? r.userIds : []
+          if (!ids.includes(appUserId)) {
+            ids.push(appUserId)
+            r.count = ids.length
+            r.userIds = ids
+          }
+          found = true
+          break
         }
-        found = true
-        break
       }
-    }
-    if (!found) reactions.push({ emoji: emojiTrim, count: 1, userIds: [appUserId] })
+      if (!found) reactions.push({ emoji: emojiTrim, count: 1, userIds: [appUserId] })
 
-    await (prisma as any).platformChatMessage.update({
-      where: { id: messageId },
-      data: { metadata: { ...meta, reactions }, updatedAt: new Date() },
+      await tx.platformChatMessage.update({
+        where: { id: messageId },
+        data: { metadata: { ...meta, reactions }, updatedAt: new Date() },
+      })
+      return true
     })
-    return true
   } catch {
     return false
   }
@@ -1041,30 +1050,32 @@ export async function removeReactionFromMessage(
     })
     if (!member) return false
 
-    const msg = await (prisma as any).platformChatMessage.findFirst({
-      where: { id: messageId, threadId },
-      select: { id: true, metadata: true },
-    })
-    if (!msg) return false
-
-    const meta = (msg.metadata as Record<string, unknown> | null) || {}
-    let reactions: Array<{ emoji: string; count: number; userIds?: string[] }> = Array.isArray(meta.reactions)
-      ? (meta.reactions as Array<{ emoji: string; count: number; userIds?: string[] }>)
-      : []
-    reactions = reactions
-      .map((r) => {
-        if (r.emoji !== emojiTrim) return r
-        const ids = Array.isArray(r.userIds) ? r.userIds.filter((id) => id !== appUserId) : []
-        if (ids.length === 0) return null
-        return { ...r, userIds: ids, count: ids.length }
+    return await takeMessageTurn('thread', messageId, async (tx) => {
+      const msg = await tx.platformChatMessage.findFirst({
+        where: { id: messageId, threadId },
+        select: { id: true, metadata: true },
       })
-      .filter((r): r is { emoji: string; count: number; userIds?: string[] } => r !== null)
+      if (!msg) return false
 
-    await (prisma as any).platformChatMessage.update({
-      where: { id: messageId },
-      data: { metadata: { ...meta, reactions }, updatedAt: new Date() },
+      const meta = (msg.metadata as Record<string, unknown> | null) || {}
+      let reactions: Array<{ emoji: string; count: number; userIds?: string[] }> = Array.isArray(meta.reactions)
+        ? (meta.reactions as Array<{ emoji: string; count: number; userIds?: string[] }>)
+        : []
+      reactions = reactions
+        .map((r) => {
+          if (r.emoji !== emojiTrim) return r
+          const ids = Array.isArray(r.userIds) ? r.userIds.filter((id) => id !== appUserId) : []
+          if (ids.length === 0) return null
+          return { ...r, userIds: ids, count: ids.length }
+        })
+        .filter((r): r is { emoji: string; count: number; userIds?: string[] } => r !== null)
+
+      await tx.platformChatMessage.update({
+        where: { id: messageId },
+        data: { metadata: { ...meta, reactions }, updatedAt: new Date() },
+      })
+      return true
     })
-    return true
   } catch {
     return false
   }
@@ -1136,38 +1147,40 @@ export async function votePollMessage(
     })
     if (!member) return false
 
-    const msg = await (prisma as any).platformChatMessage.findFirst({
-      where: { id: messageId, threadId, messageType: 'poll' },
-      select: { id: true, body: true },
+    return await takeMessageTurn('thread', messageId, async (tx) => {
+      const msg = await tx.platformChatMessage.findFirst({
+        where: { id: messageId, threadId, messageType: 'poll' },
+        select: { id: true, body: true },
+      })
+      if (!msg?.body) return false
+
+      let payload: { question?: string; options?: string[]; votes?: Record<string, string[]>; closed?: boolean } = {}
+      try {
+        payload = typeof msg.body === 'string' ? JSON.parse(msg.body) : msg.body
+      } catch {
+        return false
+      }
+      if (payload.closed) return false
+      const options = Array.isArray(payload.options) ? payload.options : []
+      if (optionIndex < 0 || optionIndex >= options.length) return false
+
+      const votes: Record<string, string[]> = typeof payload.votes === 'object' && payload.votes !== null
+        ? { ...payload.votes }
+        : {}
+      const key = String(optionIndex)
+      for (const k of Object.keys(votes)) {
+        votes[k] = (votes[k] || []).filter((id) => id !== appUserId)
+      }
+      if (!votes[key]) votes[key] = []
+      if (!votes[key].includes(appUserId)) votes[key].push(appUserId)
+
+      const newBody = JSON.stringify({ ...payload, votes })
+      await tx.platformChatMessage.update({
+        where: { id: messageId },
+        data: { body: newBody, updatedAt: new Date() },
+      })
+      return true
     })
-    if (!msg?.body) return false
-
-    let payload: { question?: string; options?: string[]; votes?: Record<string, string[]>; closed?: boolean } = {}
-    try {
-      payload = typeof msg.body === 'string' ? JSON.parse(msg.body) : msg.body
-    } catch {
-      return false
-    }
-    if (payload.closed) return false
-    const options = Array.isArray(payload.options) ? payload.options : []
-    if (optionIndex < 0 || optionIndex >= options.length) return false
-
-    const votes: Record<string, string[]> = typeof payload.votes === 'object' && payload.votes !== null
-      ? { ...payload.votes }
-      : {}
-    const key = String(optionIndex)
-    for (const k of Object.keys(votes)) {
-      votes[k] = (votes[k] || []).filter((id) => id !== appUserId)
-    }
-    if (!votes[key]) votes[key] = []
-    if (!votes[key].includes(appUserId)) votes[key].push(appUserId)
-
-    const newBody = JSON.stringify({ ...payload, votes })
-    await (prisma as any).platformChatMessage.update({
-      where: { id: messageId },
-      data: { body: newBody, updatedAt: new Date() },
-    })
-    return true
   } catch {
     return false
   }
@@ -1188,24 +1201,26 @@ export async function closePollMessage(
     })
     if (!member) return false
 
-    const msg = await (prisma as any).platformChatMessage.findFirst({
-      where: { id: messageId, threadId, messageType: 'poll' },
-      select: { id: true, body: true },
-    })
-    if (!msg?.body) return false
+    return await takeMessageTurn('thread', messageId, async (tx) => {
+      const msg = await tx.platformChatMessage.findFirst({
+        where: { id: messageId, threadId, messageType: 'poll' },
+        select: { id: true, body: true },
+      })
+      if (!msg?.body) return false
 
-    let payload: Record<string, unknown> = {}
-    try {
-      payload = typeof msg.body === 'string' ? JSON.parse(msg.body) : msg.body
-    } catch {
-      return false
-    }
-    const newBody = JSON.stringify({ ...payload, closed: true })
-    await (prisma as any).platformChatMessage.update({
-      where: { id: messageId },
-      data: { body: newBody, updatedAt: new Date() },
+      let payload: Record<string, unknown> = {}
+      try {
+        payload = typeof msg.body === 'string' ? JSON.parse(msg.body) : msg.body
+      } catch {
+        return false
+      }
+      const newBody = JSON.stringify({ ...payload, closed: true })
+      await tx.platformChatMessage.update({
+        where: { id: messageId },
+        data: { body: newBody, updatedAt: new Date() },
+      })
+      return true
     })
-    return true
   } catch {
     return false
   }
@@ -1227,13 +1242,13 @@ export type ThreadPollResult =
  * in the message BODY, addressed by index), so every vote on a poll sent from the drawer was
  * refused: its body is "📊 <question>", which is not JSON (owner, 2026-12-23: "neither are the polls").
  */
-async function loadThreadMetadataPoll(appUserId: string, threadId: string, messageId: string) {
-  const member = await (prisma as any).platformChatThreadMember.findFirst({
+async function loadThreadMetadataPoll(tx: MessageTx, appUserId: string, threadId: string, messageId: string) {
+  const member = await tx.platformChatThreadMember.findFirst({
     where: { threadId, userId: appUserId, isBlocked: false },
     select: { id: true },
   })
   if (!member) return { status: 'not_member' as const }
-  const msg = await (prisma as any).platformChatMessage.findFirst({
+  const msg = await tx.platformChatMessage.findFirst({
     where: { id: messageId, threadId },
     select: { id: true, senderUserId: true, metadata: true },
   })
@@ -1252,15 +1267,17 @@ export async function voteThreadMetadataPoll(
   optionId: string,
 ): Promise<ThreadPollResult> {
   try {
-    const found = await loadThreadMetadataPoll(appUserId, threadId, messageId)
-    if (found.status !== 'ok') return found.status
-    const voted = applyPollVote(found.poll, optionId, appUserId)
-    if (!voted.ok) return voted.reason
-    await (prisma as any).platformChatMessage.update({
-      where: { id: messageId },
-      data: { metadata: { ...found.metadata, poll: voted.poll } },
+    return await takeMessageTurn<ThreadPollResult>('thread', messageId, async (tx) => {
+      const found = await loadThreadMetadataPoll(tx, appUserId, threadId, messageId)
+      if (found.status !== 'ok') return found.status
+      const voted = applyPollVote(found.poll, optionId, appUserId)
+      if (!voted.ok) return voted.reason
+      await tx.platformChatMessage.update({
+        where: { id: messageId },
+        data: { metadata: { ...found.metadata, poll: voted.poll } },
+      })
+      return 'ok'
     })
-    return 'ok'
   } catch {
     return 'failed'
   }
@@ -1276,14 +1293,16 @@ export async function closeThreadMetadataPoll(
   messageId: string,
 ): Promise<ThreadPollResult> {
   try {
-    const found = await loadThreadMetadataPoll(appUserId, threadId, messageId)
-    if (found.status !== 'ok') return found.status
-    if (!found.senderUserId || found.senderUserId !== appUserId) return 'forbidden'
-    await (prisma as any).platformChatMessage.update({
-      where: { id: messageId },
-      data: { metadata: { ...found.metadata, poll: { ...found.poll, closed: true } } },
+    return await takeMessageTurn<ThreadPollResult>('thread', messageId, async (tx) => {
+      const found = await loadThreadMetadataPoll(tx, appUserId, threadId, messageId)
+      if (found.status !== 'ok') return found.status
+      if (!found.senderUserId || found.senderUserId !== appUserId) return 'forbidden'
+      await tx.platformChatMessage.update({
+        where: { id: messageId },
+        data: { metadata: { ...found.metadata, poll: { ...found.poll, closed: true } } },
+      })
+      return 'ok'
     })
-    return 'ok'
   } catch {
     return 'failed'
   }

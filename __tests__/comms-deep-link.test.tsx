@@ -50,6 +50,26 @@ describe('opening the chat from the address', () => {
     expect(seen).toEqual([{ tab: 'huddle', threadId: 'g1' }])
   })
 
+  it('opens a DM with the person a "Message" button named', async () => {
+    nav.search = 'openChat=dms&with=alex'
+    await mount()
+    expect(seen).toEqual([{ tab: 'dms', dmWith: { username: 'alex' } }])
+  })
+
+  it('opens it again on a second tap of the same button, later', async () => {
+    const clock = vi.spyOn(Date, 'now')
+    clock.mockReturnValue(1_000_000)
+    nav.search = 'openChat=dms'
+    const { CommsDeepLink, unmount } = await mount()
+    expect(seen).toHaveLength(1)
+    // Away to another page and back through the same button: same address, a new arrival.
+    unmount()
+    clock.mockReturnValue(1_000_000 + 20_000)
+    render(<CommsDeepLink />)
+    expect(seen).toHaveLength(2)
+    clock.mockRestore()
+  })
+
   it('does nothing for an ordinary address', async () => {
     nav.search = 'tab=team'
     window.history.replaceState(null, '', '/core?tab=team')

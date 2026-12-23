@@ -8,6 +8,10 @@ import { SHELL_NAV_ITEMS, isNavItemActive } from "@/lib/shell"
 import { showAdminNav } from "@/lib/navigation"
 import { getPrimaryChimmyEntry } from "@/lib/ai-product-layer"
 import LanguageToggle from "@/components/i18n/LanguageToggle"
+import { MESSAGES_HREF } from "@/lib/chat-notifications/conversationLink"
+
+/** Where the bell's own "See all notifications" goes. This row used to open the message inbox. */
+const NOTIFICATIONS_HREF = "/app/notifications"
 
 interface MobileNavigationDrawerProps {
   open: boolean
@@ -84,7 +88,7 @@ export function MobileNavigationDrawer({
     ),
   ]
   const workspaceLinks = SHELL_NAV_ITEMS.filter((item) =>
-    ["/messages", "/wallet"].includes(item.href)
+    [MESSAGES_HREF, "/wallet"].includes(item.href)
   )
   const accountLinks = SHELL_NAV_ITEMS.filter((item) =>
     ["/profile", "/settings"].includes(item.href)
@@ -133,15 +137,15 @@ export function MobileNavigationDrawer({
               </p>
               <div className="space-y-1">
                 <Link
-                  href="/messages"
+                  href={NOTIFICATIONS_HREF}
                   onClick={onClose}
                   className="flex min-h-11 items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition"
-                  aria-current={isNavItemActive(pathname, "/messages") ? "page" : undefined}
+                  aria-current={isNavItemActive(pathname, NOTIFICATIONS_HREF) ? "page" : undefined}
                   style={{
-                    background: isNavItemActive(pathname, "/messages")
+                    background: isNavItemActive(pathname, NOTIFICATIONS_HREF)
                       ? "color-mix(in srgb, var(--accent-cyan) 18%, transparent)"
                       : "transparent",
-                    color: isNavItemActive(pathname, "/messages")
+                    color: isNavItemActive(pathname, NOTIFICATIONS_HREF)
                       ? "var(--accent-cyan-strong)"
                       : "var(--text)",
                   }}

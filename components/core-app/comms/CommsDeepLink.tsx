@@ -4,18 +4,26 @@ import { useEffect } from 'react'
 import { usePathname, useSearchParams } from 'next/navigation'
 
 import { readChatDeepLink, stripChatDeepLink } from '@/lib/chat-notifications/conversationLink'
-import { COMMS_OPEN_EVENT, type CommsOpenDetail } from './commsEvents'
+import { COMMS_OPEN_EVENT, openDetailFor, type CommsOpenDetail } from './commsEvents'
 
-/** The last address acted on, so two docks mounted across a screen change open the drawer once. */
-let lastHandled: string | null = null
+/**
+ * The last address acted on, so two docks mounted across a screen change open the drawer once.
+ *
+ * ⚠ FOR A MOMENT, NOT FOR GOOD. This is a plain string in the module, so it outlives the page: with
+ * no time limit, "Messages" on /settings opened the chat the first time and never again, because
+ * the second tap carries the same address.
+ */
+const SAME_ARRIVAL_MS = 1500
+let lastHandled: { key: string; at: number } | null = null
 
 /**
  * Opens the chat drawer when the address asks for it: `/core?openChat=dms&thread=<id>`.
  *
  * This is the COLD half of a tapped message alert (lib/chat-notifications/conversationLink.ts):
  * the app was closed, so the alert starts it on /core with the conversation named in the address.
- * A running app never gets here; `openNotificationHref` opens the drawer without touching the
- * address at all.
+ * "Messages" and "Message @someone" on a page with no chat drawer arrive here too. A page that
+ * already has the drawer never does: `openNotificationHref` and `openChatLinksInPlace` open it
+ * without touching the address at all.
  *
  * The keys are removed from the address once acted on, so a reload, a share of the link or the
  * back button does not reopen a conversation the reader has since closed.
@@ -33,17 +41,9 @@ export function CommsDeepLink() {
     const link = readChatDeepLink(search)
     if (!link) return
     const key = `${pathname}?${search}`
-    if (lastHandled !== key) {
-      lastHandled = key
-      window.dispatchEvent(
-        new CustomEvent<CommsOpenDetail>(COMMS_OPEN_EVENT, {
-          detail: {
-            tab: link.tab,
-            ...(link.threadId ? { threadId: link.threadId } : {}),
-            ...(link.leagueId ? { leagueId: link.leagueId } : {}),
-          },
-        }),
-      )
+    if (lastHandled?.key !== key || Date.now() - lastHandled.at > SAME_ARRIVAL_MS) {
+      lastHandled = { key, at: Date.now() }
+      window.dispatchEvent(new CustomEvent<CommsOpenDetail>(COMMS_OPEN_EVENT, { detail: openDetailFor(link) }))
     }
     try {
       window.history.replaceState(window.history.state, '', `${pathname}${stripChatDeepLink(search)}${window.location.hash}`)

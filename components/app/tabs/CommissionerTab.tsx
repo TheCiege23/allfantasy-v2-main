@@ -17,6 +17,7 @@ import { FeatureGate } from '@/components/subscription/FeatureGate'
 import { useEntitlement } from '@/hooks/useEntitlement'
 import { buildFeatureUpgradePath } from '@/lib/subscription/feature-access'
 import type { SubscriptionFeatureId } from '@/lib/subscription/types'
+import { startDmHref } from '@/lib/chat-notifications/conversationLink'
 
 type DraftSessionStatus = 'pre_draft' | 'in_progress' | 'paused' | 'completed'
 interface SlotOrderEntry { slot: number; rosterId: string; displayName: string }
@@ -530,7 +531,7 @@ export default function CommissionerTab({ leagueId }: LeagueTabProps) {
                       <span className="truncate">{m.displayName}</span>
                       {m.username ? (
                         <Link
-                          href={`/messages?start=${encodeURIComponent(m.username)}`}
+                          href={startDmHref(m.username)}
                           className="rounded border border-cyan-500/40 px-2 py-0.5 text-[11px] text-cyan-200 hover:bg-cyan-500/20"
                         >
                           Message

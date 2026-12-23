@@ -7,6 +7,7 @@ import {
 import { getLeagueIdFromVirtualRoom, isLeagueVirtualRoom } from "@/lib/chat-core"
 import { resolveLeagueAccess } from '@/lib/league-access'
 import { prisma } from "@/lib/prisma"
+import { takeMessageTurn } from "@/lib/chat-core/messageTurn"
 import { isChimmyAuthored } from "@/lib/league-chat/chimmyIdentity"
 
 async function canAccessVirtualLeague(leagueId: string, userId: string): Promise<boolean> {
@@ -24,6 +25,26 @@ function mergeMetadata(existing: unknown, additions: Record<string, unknown>): R
       ? { ...(existing as Record<string, unknown>) }
       : {}
   return { ...base, ...additions }
+}
+
+/**
+ * New text plus an "edited" or "deleted" mark. The mark goes beside the message's poll votes and
+ * reactions, so it takes its turn: written over an older copy, it erased whatever had just landed.
+ */
+async function stampMessage(
+  store: "league" | "bracket",
+  messageId: string,
+  message: string,
+  stamp: Record<string, unknown>,
+) {
+  return takeMessageTurn(store, messageId, async (tx) => {
+    const messages = store === "league" ? tx.leagueChatMessage : tx.bracketLeagueMessage
+    const current = await messages.findFirst({ where: { id: messageId }, select: { metadata: true } })
+    return messages.update({
+      where: { id: messageId },
+      data: { message, metadata: mergeMetadata(current?.metadata, stamp) },
+    })
+  })
 }
 
 export async function PATCH(
@@ -49,18 +70,12 @@ export async function PATCH(
 
     const bracketMessage = await (prisma as any).bracketLeagueMessage.findFirst({
       where: { id: messageId, leagueId, userId: user.appUserId },
-      select: { id: true, metadata: true },
+      select: { id: true },
     })
     if (bracketMessage) {
-      const updated = await (prisma as any).bracketLeagueMessage.update({
-        where: { id: messageId },
-        data: {
-          message: nextBody,
-          metadata: mergeMetadata(bracketMessage.metadata, {
-            editedAt: new Date().toISOString(),
-            editedByUserId: user.appUserId,
-          }),
-        },
+      const updated = await stampMessage("bracket", messageId, nextBody, {
+        editedAt: new Date().toISOString(),
+        editedByUserId: user.appUserId,
       })
       return NextResponse.json({ status: "ok", message: updated })
     }
@@ -81,15 +96,9 @@ export async function PATCH(
       return NextResponse.json({ error: "Chimmy's posts can't be edited." }, { status: 403 })
     }
 
-    const updated = await (prisma as any).leagueChatMessage.update({
-      where: { id: messageId },
-      data: {
-        message: nextBody,
-        metadata: mergeMetadata(leagueMessage.metadata, {
-          editedAt: new Date().toISOString(),
-          editedByUserId: user.appUserId,
-        }),
-      },
+    const updated = await stampMessage("league", messageId, nextBody, {
+      editedAt: new Date().toISOString(),
+      editedByUserId: user.appUserId,
     })
     return NextResponse.json({ status: "ok", message: updated })
   }
@@ -118,18 +127,12 @@ export async function DELETE(
 
     const bracketMessage = await (prisma as any).bracketLeagueMessage.findFirst({
       where: { id: messageId, leagueId, userId: user.appUserId },
-      select: { id: true, metadata: true },
+      select: { id: true },
     })
     if (bracketMessage) {
-      await (prisma as any).bracketLeagueMessage.update({
-        where: { id: messageId },
-        data: {
-          message: "[message deleted]",
-          metadata: mergeMetadata(bracketMessage.metadata, {
-            deletedAt: new Date().toISOString(),
-            deletedByUserId: user.appUserId,
-          }),
-        },
+      await stampMessage("bracket", messageId, "[message deleted]", {
+        deletedAt: new Date().toISOString(),
+        deletedByUserId: user.appUserId,
       })
       return NextResponse.json({ status: "ok" })
     }
@@ -140,15 +143,9 @@ export async function DELETE(
     })
     if (!leagueMessage) return NextResponse.json({ error: "Message not found" }, { status: 404 })
 
-    await (prisma as any).leagueChatMessage.update({
-      where: { id: messageId },
-      data: {
-        message: "[message deleted]",
-        metadata: mergeMetadata(leagueMessage.metadata, {
-          deletedAt: new Date().toISOString(),
-          deletedByUserId: user.appUserId,
-        }),
-      },
+    await stampMessage("league", messageId, "[message deleted]", {
+      deletedAt: new Date().toISOString(),
+      deletedByUserId: user.appUserId,
     })
     return NextResponse.json({ status: "ok" })
   }

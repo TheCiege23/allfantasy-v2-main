@@ -24,6 +24,7 @@ import { chatFailure } from './chatFailure'
 import { useTypingSignal } from './useTypingSignal'
 import { PeoplePicker } from './PeoplePicker'
 import { useOptimisticPollVotes } from './useOptimisticPollVotes'
+import { BlockedPeople } from './BlockedPeople'
 
 /**
  * DMs and Huddle, on the platform chat threads that already exist.
@@ -69,6 +70,20 @@ type PlatformThread = {
    * server so a preview never shows a message the thread would not (see chat-service).
    */
   context?: ThreadRowContext | null
+}
+
+/**
+ * Chimmy's private updates while your draft is running (lib/draft-intelligence). They live in an
+ * `ai` thread, one per league, that the server marks for the DM list. The old inbox showed them and
+ * this list filtered them out, so they were being written every draft with nowhere to read them.
+ */
+function isDraftUpdates(t: PlatformThread): boolean {
+  return t.threadType === 'ai' && t.context?.showInDmList === true
+}
+
+/** Which of the two tabs a conversation belongs to. */
+function belongsTo(kind: 'dm' | 'group', t: PlatformThread): boolean {
+  return t.threadType === kind || (kind === 'dm' && isDraftUpdates(t))
 }
 
 /** A thrown Error the sheets can show as it is — shared with league chat (./chatFailure). */
@@ -220,8 +235,8 @@ export function ThreadPanel({
       setNow(new Date())
       setError(null)
       const elsewhere = kind === 'dm' ? 'group' : 'dm'
-      otherKindIds.current = new Set((data.threads ?? []).filter((t) => t.threadType === elsewhere).map((t) => t.id))
-      setThreads((data.threads ?? []).filter((t) => t.threadType === kind))
+      otherKindIds.current = new Set((data.threads ?? []).filter((t) => belongsTo(elsewhere, t)).map((t) => t.id))
+      setThreads((data.threads ?? []).filter((t) => belongsTo(kind, t)))
     } catch (e) {
       // A failed REFRESH keeps the list on screen (as a failed message poll does); only a first
       // load with nothing to show falls back to empty.
@@ -818,7 +833,7 @@ export function ThreadPanel({
             <Lock size={11} aria-hidden />
             {t(kind === 'dm' ? 'Private conversation' : 'Private group conversation')}
           </summary>
-          <p>{privacy}</p>
+          <p>{isDraftUpdates(openThread) ? t('Only you can see these. Chimmy sends them while your draft is running.') : privacy}</p>
         </details>
 
         <div className="af-cm-threadhead">
@@ -1028,6 +1043,9 @@ export function ThreadPanel({
           </div>
         ) : null}
 
+        {openThread.context?.archived ? (
+          <p className="af-cm-closed-note">{t('This draft is over, so this conversation is closed. You can still read it.')}</p>
+        ) : (
         <ChatComposer
           key={openThread.id}
           leagueId=""
@@ -1041,6 +1059,7 @@ export function ThreadPanel({
           mentionMembers={mentionMembers}
           toolsLayout="menu"
         />
+        )}
 
         {kind === 'group' && huddleSheet === 'members' ? (
           <HuddleMembersSheet
@@ -1118,6 +1137,16 @@ export function ThreadPanel({
         )}
         {error ? <p className="af-cm-error">{error}</p> : null}
       </div>
+
+      {kind === 'dm' ? (
+        <BlockedPeople
+          onUnblocked={(userId) => {
+            // Blocked from this panel a moment ago: their messages are allowed back in.
+            blockedHere.current.delete(userId)
+            void loadThreads(true)
+          }}
+        />
+      ) : null}
 
       {/*
         Contracts 2 and 3, in full, every time the list opens — as quiet fine print under the
