@@ -2,6 +2,9 @@ import 'server-only'
 
 import { prisma } from '@/lib/prisma'
 import { saveYahooOfferReviewCache } from './yahooOfferReviewCache'
+import { toDeclaredSleeperId } from '@/lib/core-app/declaredSleeperId'
+import { isYahooPlayerKey } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotPlayerIds'
+import { resolveNflPlayerRefs } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotPlayerIdResolver'
 import { fetchYahooPendingTrades } from '@/lib/league-import/yahoo/YahooLeagueFetchService'
 import type { PendingProviderTrade, PendingTradeAsset } from './scanPendingSleeperTrades'
 
@@ -84,6 +87,22 @@ export function splitYahooTradeForTeam(args: {
   return { assetsGiven, assetsReceived }
 }
 
+/**
+ * The offered players' ids as this league's rosters store them: `sleeper:<id>` for a player the import
+ * could identify (`resolveYahooConnectedPlayerIds`), Yahoo's own key for anyone else. An offer left in
+ * Yahoo's keys would name players who are on no stored roster. NFL only, like the import.
+ */
+async function rosterIdsForOffers(leagueId: string, trades: readonly YahooTrade[]): Promise<Map<string, string>> {
+  const named = new Map(trades.flatMap((t) => Object.entries(t.players ?? {})))
+  const refs = [...named].flatMap(([id, p]) =>
+    isYahooPlayerKey(id) ? [{ id, name: p.name, position: p.position ?? '', team: p.team ?? '' }] : [])
+  if (refs.length === 0) return new Map()
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true } })
+  if (String(league?.sport ?? '').toUpperCase() !== 'NFL') return new Map()
+  const found = await resolveNflPlayerRefs(refs)
+  return new Map([...found].map(([id, sleeperId]) => [id, toDeclaredSleeperId(sleeperId)]))
+}
+
 export async function scanPendingYahooTrades(args: {
   /** `League.id`, for the team lookup. */
   leagueId: string
@@ -118,6 +137,9 @@ export async function scanPendingYahooTrades(args: {
   const teamKey = result.teamKey ?? storedTeamKey
   const out: PendingProviderTrade[] = []
   const reviewable: PendingProviderTrade[] = []
+  const rosterIds = await rosterIdsForOffers(leagueId, result.trades).catch(() => new Map<string, string>())
+  const asRostered = (assets: PendingTradeAsset[]) =>
+    assets.map((a) => ({ ...a, playerId: (a.playerId && rosterIds.get(a.playerId)) || a.playerId }))
   for (const t of result.trades) {
     if (!t.teamKeys?.includes(teamKey)) continue
     /*
@@ -145,8 +167,8 @@ export async function scanPendingYahooTrades(args: {
       proposedBy: otherKey ? `Team ${otherKey.split('.t.')[1] ?? otherKey}` : 'Another team',
       proposedByViewer: false,
       proposedAt: t.createdAt,
-      assetsGiven,
-      assetsReceived,
+      assetsGiven: asRostered(assetsGiven),
+      assetsReceived: asRostered(assetsReceived),
       readOnly: true,
       provider: 'yahoo',
       viewerRosterExternalId: teamKey,

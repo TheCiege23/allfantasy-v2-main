@@ -12,6 +12,7 @@ import type {
   YahooImportTeam,
   YahooImportTransaction,
 } from '@/lib/league-import/adapters/yahoo/types'
+import { resolveYahooConnectedPlayerIds } from './snapshot/yahooSnapshotPlayerIdResolver'
 
 const YAHOO_API_BASE = 'https://fantasysports.yahooapis.com/fantasy/v2' // db-first-exception: ingestion service endpoint
 const YAHOO_LEAGUE_LIST_URL =
@@ -1480,7 +1481,12 @@ export async function fetchYahooLeagueForImport(
     draftResultsResult.status === 'fulfilled' ? parseYahooDraftResults(draftResultsResult.value) : []
   const previousSeasons = await discoverYahooPreviousSeasons(league, context)
 
-  return {
+  /*
+   * Yahoo's player keys become our own ids HERE, so the import, every later sync and the season history
+   * all store the same id for a player. Resolved in one caller only, the next sync would write Yahoo's
+   * keys back over the rosters, and nearly every league screen drops those (`rosterIdSpace.ts`).
+   */
+  const { payload } = await resolveYahooConnectedPlayerIds({
     sourceInput,
     resolvedFromLeagueList: resolvedLeague.resolvedFromLeagueList,
     league,
@@ -1496,7 +1502,8 @@ export async function fetchYahooLeagueForImport(
     commissionerTeamKeys,
     headCommissionerTeamKeys,
     failedRosterTeamKeys,
-  }
+  })
+  return payload
 }
 
 /**

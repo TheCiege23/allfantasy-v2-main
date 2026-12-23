@@ -17,6 +17,7 @@ import { declaredSleeperId } from '@/lib/core-app/declaredSleeperId'
 import type { YahooImportPayload } from '@/lib/league-import/adapters/yahoo/types'
 import {
   applyYahooSnapshotPlayerIds,
+  collectYahooConnectedPlayerRefs,
   collectYahooPastePlayerRefs,
   planYahooSnapshotPlayerIds,
   yahooPasteNameKeys,
@@ -64,16 +65,30 @@ export async function resolveNflPlayerRefs(refs: readonly YahooPastePlayerRef[])
   return out
 }
 
-export async function resolveYahooSnapshotPlayerIds(
+type ResolvedPayload = { payload: YahooImportPayload; coverage: YahooSnapshotPlayerIdCoverage | null }
+
+export async function resolveYahooSnapshotPlayerIds(payload: YahooImportPayload): Promise<ResolvedPayload> {
+  return resolvePayload('pasted', payload, collectYahooPastePlayerRefs)
+}
+
+/** A league read from Yahoo's API: its `470.p.40896` keys → our ids, by the rule a paste uses. */
+export async function resolveYahooConnectedPlayerIds(payload: YahooImportPayload): Promise<ResolvedPayload> {
+  return resolvePayload('connected', payload, collectYahooConnectedPlayerRefs)
+}
+
+async function resolvePayload(
+  kind: 'pasted' | 'connected',
   payload: YahooImportPayload,
-): Promise<{ payload: YahooImportPayload; coverage: YahooSnapshotPlayerIdCoverage | null }> {
+  collect: (payload: YahooImportPayload) => YahooPastePlayerRef[],
+): Promise<ResolvedPayload> {
   try {
-    const refs = collectYahooPastePlayerRefs(payload)
+    const refs = collect(payload)
     if (refs.length === 0) return { payload, coverage: null }
     const { rows, surnameRows } = await readNflIdentityRowsFor(refs)
     const { ids, coverage } = planYahooSnapshotPlayerIds(refs, rows, surnameRows)
     console.info(
-      '[YahooSnapshot] player ids: %d pasted, %d resolved, %d defences, %d unmatched, %d ambiguous',
+      '[YahooImport] %s player ids: %d seen, %d resolved, %d defences, %d unmatched, %d ambiguous',
+      kind,
       coverage.provided,
       coverage.resolved,
       coverage.defenses,
@@ -82,7 +97,7 @@ export async function resolveYahooSnapshotPlayerIds(
     )
     return { payload: applyYahooSnapshotPlayerIds(payload, ids), coverage }
   } catch (error) {
-    console.warn('[YahooSnapshot] player id resolution skipped:', error instanceof Error ? error.message : 'unknown error')
+    console.warn('[YahooImport] %s player id resolution skipped:', kind, error instanceof Error ? error.message : 'unknown error')
     return { payload, coverage: null }
   }
 }
