@@ -163,7 +163,7 @@ import { leagueAccentFor } from '@/lib/draft-room/leagueAccent'
 import { PlayerDetailModal, type DraftAssistantRoomContext } from '@/components/app/draft-room/PlayerDetailModal'
 import { readPlanRefusal } from '@/lib/monetization/planRefusal'
 import { AfAdpLockContext, afAdpLockOf } from './afAdpLock'
-import { isSameCachedDraftPool } from '@/lib/draft-room/draftPoolRenderHelpers'
+import { canRetainDraftPool, isSameCachedDraftPool } from '@/lib/draft-room/draftPoolRenderHelpers'
 import type { BestBallDraftNotes } from '@/lib/bestball/ai/draftAssistant'
 
 type DraftRoomPageClientProps = {
@@ -1091,7 +1091,7 @@ export function DraftRoomPageClient({
   )
 
   const currentUserRosterId = (session as any)?.currentUserRosterId as string | undefined
-  const rosterConfigBlocked = Boolean(session?.rosterConfigurationIncomplete)
+  const rosterConfigBlocked = Boolean(session?.rosterConfigurationIncomplete || draftPool?.rosterConfigurationIncomplete)
 
   const commissionerOfflinePick = Boolean(draftUISettings?.executionMode === 'offline' && isCommissioner)
   /**
@@ -1254,7 +1254,10 @@ export function DraftRoomPageClient({
     pickSubmitting,
   ])
 
+  const poolRequest = useRef(0)
   const fetchDraftPool = useCallback(async () => {
+    // A slow response from before a settings change must not undo its revalidation.
+    const request = ++poolRequest.current
     if (!leagueId) {
       setPoolFetching(false)
       return
@@ -1267,6 +1270,7 @@ export function DraftRoomPageClient({
       const res = await fetch(endpoint, { cache: 'no-store', signal: AbortSignal.timeout(60000) })
       const elapsedMs = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt)
       const data = await res.json().catch(() => ({}))
+      if (request !== poolRequest.current) return
       if (process.env.NODE_ENV !== 'production') {
         const rowCount = Array.isArray(data?.entries) ? data.entries.length : 0
         const source = typeof data?.meta?.source === 'string' ? data.meta.source : null
@@ -1302,14 +1306,10 @@ export function DraftRoomPageClient({
                 }
               : undefined,
         }
-        const nextEntryCount =
-          typeof data?.meta?.entryCount === 'number'
-            ? Number(data.meta.entryCount)
-            : Array.isArray(data.entries)
-              ? data.entries.length
-              : 0
+        const nextEntryCount = nextPool.entries.length
+        const retainOnEmpty = canRetainDraftPool(nextPool)
         setDraftPool((prev) => {
-          if (nextPool.rookieFilterState !== 'applied' && nextPool.entries.length === 0 && prev && prev.entries.length > 0) {
+          if (retainOnEmpty && prev && prev.entries.length > 0) {
             return prev
           }
           // The live-sync refetch usually returns the copy the room already holds; keeping the old
@@ -1318,7 +1318,7 @@ export function DraftRoomPageClient({
           return nextPool
         })
         setPoolReadiness((prev) => {
-          if (nextPool.rookieFilterState !== 'applied' && nextEntryCount === 0 && prev?.ready) return prev
+          if (retainOnEmpty && prev?.ready) return prev
           return {
             ready: nextEntryCount > 0,
             entryCount: nextEntryCount,
@@ -1356,9 +1356,9 @@ export function DraftRoomPageClient({
           elapsedMs,
         })
       }
-      setPoolError(true)
+      if (request === poolRequest.current) setPoolError(true)
     } finally {
-      setPoolFetching(false)
+      if (request === poolRequest.current) setPoolFetching(false)
     }
   }, [leagueId, sport])
 
@@ -3460,7 +3460,8 @@ export function DraftRoomPageClient({
     [session?.picks, currentUserRosterId],
   )
 
-  const { t: tRoom } = useOptionalLanguage()
+  const { t: tRoom, language: roomLanguage } = useOptionalLanguage()
+  const spanishRoom = roomLanguage === 'es'
   const draftRoomCopy = useMessages(draftRoomRedesignMessages)
   /*
    * Dynasty identity for the top bar and the pool. Dynasty rooms stay OFF the `redraft_snake`
@@ -5455,11 +5456,17 @@ export function DraftRoomPageClient({
               data-testid="draft-roster-config-incomplete-banner"
               className="flex flex-wrap items-center gap-2 border-b border-rose-400/35 bg-rose-950/45 px-3 py-1.5 text-xs text-rose-50"
             >
-              <span className="font-semibold text-rose-100">Roster configuration incomplete.</span>
+              <span className="font-semibold text-rose-100">{spanishRoom ? 'Configuración de plantilla incompleta.' : 'Roster configuration incomplete.'}</span>
               <span className="text-rose-100/90">
-                {draftRoomState.rosterConfigurationMessage ??
+                {spanishRoom
+                  ? 'El comisionado debe guardar las posiciones de la plantilla en los ajustes de la liga para habilitar el reloj y las selecciones.'
+                  : draftRoomState.rosterConfigurationMessage ??
                   'The commissioner must save roster slots in league settings before drafting. The pick clock and player picks stay disabled until this is fixed.'}
               </span>
+              <button type="button" className="underline disabled:opacity-50" disabled={poolFetching}
+                onClick={() => { void fetchSession(); void fetchDraftPool() }}>
+                {spanishRoom ? 'Volver a comprobar la plantilla' : 'Recheck roster settings'}
+              </button>
             </div>
           ) : governanceBanner ? (
             <div
@@ -5618,9 +5625,13 @@ export function DraftRoomPageClient({
             extraMenuItems={simpleRoom ? simpleRoomMenuItems : undefined}
             showAiOverlays={showAiOverlays}
             poolReadiness={poolReadiness}
-            poolIssue={!poolFetching && !draftPool?.entries.length
-              ? poolError ? 'Could not load the player pool.'
-                : session.draftModeLabel === 'rookie' ? leagueSeasonYear ? `No verified ${leagueSeasonYear} rookies available yet.` : 'No eligible rookies available yet.' : 'No eligible players available yet.'
+            poolIssue={!rosterConfigBlocked && !poolFetching && !draftPool?.entries.length
+              ? poolError ? (spanishRoom ? 'No se pudo cargar la lista de jugadores.' : 'Could not load the player pool.')
+                : session.draftModeLabel === 'rookie'
+                  ? leagueSeasonYear
+                    ? (spanishRoom ? 'Aún no hay novatos verificados de ' + leagueSeasonYear + '.' : 'No verified ' + leagueSeasonYear + ' rookies available yet.')
+                    : (spanishRoom ? 'Aún no hay novatos elegibles.' : 'No eligible rookies available yet.')
+                  : (spanishRoom ? 'Aún no hay jugadores elegibles.' : 'No eligible players available yet.')
               : undefined}
             onRetryPool={fetchDraftPool}
             dynastySkin={isDynasty}
