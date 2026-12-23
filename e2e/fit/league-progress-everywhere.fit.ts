@@ -733,9 +733,10 @@ function inspect() {
   return lines
 }
 
-// Rows that already failed when this check was written (2026-12-23), by browser, place and width: how many
-// results fail there. The check fails when a row gets worse or a new one appears. After fixing a row, lower its
-// number: AF_PILL_FIT_UPDATE=1 rewrites the file from what the run measures.
+// Known failures, by browser, place and width: how many results fail there. The check fails when a row gets worse
+// or a new one appears. After fixing a row, lower its number: AF_PILL_FIT_UPDATE=1 rewrites the file from what
+// the run measures. What is left (2026-12-23) is one of this file's own first panels at 280px: it reserves 100px
+// beside the lineup-fix row for a button that the real card only puts there above 640px.
 const knownFile = resolve(__dirname, 'league-progress-everywhere.known.json')
 const update = process.env.AF_PILL_FIT_UPDATE === '1'
 const readKnown = (): Record<string, number> => existsSync(knownFile) ? JSON.parse(readFileSync(knownFile, 'utf8')) : {}
@@ -771,13 +772,12 @@ for (const width of widths) {
   })
 }
 
-// A row on the known list may hold the old 11px (the last rule in components/core-app/af-core.css) until it is
-// given room. Every other row is 12px, and so is a row from the moment it leaves that list.
-test('league progress text is at least 12px, outside the rows still too narrow for it', async ({ page }) => {
+// The pill sets its own size, and no stylesheet may take it back under 12px. For a while 20 rows that were too
+// narrow for it held the old 11px; each has since been given room (a second line for the pill, mostly).
+test('league progress text is at least 12px in every row', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 })
   await page.setContent(html)
-  const tight = new Set(Object.keys(readKnown()).map(key => key.slice(key.indexOf(' | ') + 3, key.lastIndexOf(' @ '))))
-  const under = await page.locator('[data-league-progress]').evaluateAll(nodes => {
+  const small = await page.locator('[data-league-progress]').evaluateAll(nodes => {
     const rows = new Map<string, string>()
     for (const node of nodes as HTMLElement[]) {
       const size = parseFloat(getComputedStyle(node).fontSize)
@@ -786,8 +786,5 @@ test('league progress text is at least 12px, outside the rows still too narrow f
     }
     return Array.from(rows.values())
   })
-  const small = under.filter(line => !tight.has(placeOfLine(line).replace(' (first panel)', '')))
   expect(small.join('\n')).toBe('')
-  // The hold must still be doing something: a list with nothing under 12px left on it means the rule can go.
-  if (tight.size) expect(under.length, 'rows held at 11px').toBeGreaterThan(0)
 })

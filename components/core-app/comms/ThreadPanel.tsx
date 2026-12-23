@@ -23,6 +23,8 @@ import { ChatSearch } from './ChatSearch'
 import { chatFailure } from './chatFailure'
 import { useTypingSignal } from './useTypingSignal'
 import { PeoplePicker } from './PeoplePicker'
+import { useOptimisticPollVotes } from './useOptimisticPollVotes'
+import { BlockedPeople } from './BlockedPeople'
 
 /**
  * DMs and Huddle, on the platform chat threads that already exist.
@@ -68,6 +70,20 @@ type PlatformThread = {
    * server so a preview never shows a message the thread would not (see chat-service).
    */
   context?: ThreadRowContext | null
+}
+
+/**
+ * Chimmy's private updates while your draft is running (lib/draft-intelligence). They live in an
+ * `ai` thread, one per league, that the server marks for the DM list. The old inbox showed them and
+ * this list filtered them out, so they were being written every draft with nowhere to read them.
+ */
+function isDraftUpdates(t: PlatformThread): boolean {
+  return t.threadType === 'ai' && t.context?.showInDmList === true
+}
+
+/** Which of the two tabs a conversation belongs to. */
+function belongsTo(kind: 'dm' | 'group', t: PlatformThread): boolean {
+  return t.threadType === kind || (kind === 'dm' && isDraftUpdates(t))
 }
 
 /** A thrown Error the sheets can show as it is — shared with league chat (./chatFailure). */
@@ -121,6 +137,9 @@ export function ThreadPanel({
   onAskChimmy,
   startDmWith = null,
   onStartDmHandled,
+  openThreadId = null,
+  onOpenThreadHandled,
+  onOpenThreadIsOtherKind,
 }: {
   kind: 'dm' | 'group'
   privacy: string
@@ -131,6 +150,16 @@ export function ThreadPanel({
   startDmWith?: string | null
   /** Called once `startDmWith` has been acted on, so the drawer can stop asking. */
   onStartDmHandled?: () => void
+  /**
+   * A conversation to open as soon as the list has loaded: a tapped "new message" alert. Opening
+   * waits for the list on purpose: the row carries the title, the people and the mute state, and
+   * a panel opened from a bare id would have to invent them.
+   */
+  openThreadId?: string | null
+  /** Called once `openThreadId` has been opened, or is known not to be openable here. */
+  onOpenThreadHandled?: () => void
+  /** The id belongs to the other kind of conversation (a huddle asked for under DMs, or the reverse). */
+  onOpenThreadIsOtherKind?: (kind: 'dm' | 'group') => void
   /**
    * The league page's Messages tab offers "Ask Chimmy about this chat", seeded with the
    * conversation. Absent in the drawer, whose Chimmy tab is one tap away already.
@@ -177,6 +206,15 @@ export function ThreadPanel({
   /** The whole open conversation — the drop target for photos. */
   const panelRef = useRef<HTMLDivElement | null>(null)
   const activeThreadId = useRef<string | null>(null)
+  /**
+   * DMs when this panel lists huddles, huddles when it lists DMs, from the last list read: so an
+   * alert filed under the wrong tab can be handed to the right one. Exactly the one other kind,
+   * never "anything that is not mine": an id of a third kind would bounce between the two tabs.
+   */
+  const otherKindIds = useRef<Set<string>>(new Set())
+  /** The open thread, for callbacks that must not be rebuilt (and re-fired) each time it changes. */
+  const openThreadRef = useRef<PlatformThread | null>(null)
+  openThreadRef.current = openThread
   /* Everyone blocked from this panel since it mounted — see `blockAuthor`. */
   const blockedHere = useRef<Set<string>>(new Set())
   useEffect(() => () => { activeThreadId.current = null }, [])
@@ -196,7 +234,9 @@ export function ThreadPanel({
       // Times are measured against the moment the list arrived, not when the panel mounted.
       setNow(new Date())
       setError(null)
-      setThreads((data.threads ?? []).filter((t) => t.threadType === kind))
+      const elsewhere = kind === 'dm' ? 'group' : 'dm'
+      otherKindIds.current = new Set((data.threads ?? []).filter((t) => belongsTo(elsewhere, t)).map((t) => t.id))
+      setThreads((data.threads ?? []).filter((t) => belongsTo(kind, t)))
     } catch (e) {
       // A failed REFRESH keeps the list on screen (as a failed message poll does); only a first
       // load with nothing to show falls back to empty.
@@ -260,10 +300,34 @@ export function ThreadPanel({
   }, [])
 
   /*
+   * Poll votes show on the tap (useOptimisticPollVotes). `{ optionId }` is the handle a poll the
+   * composer posted is voted by; until 2026-12-23 the route refused it for a DM or huddle.
+   */
+  const pollVotes = useOptimisticPollVotes({
+    viewerId,
+    send: useCallback(async (messageId: string, optionId: string) => {
+      const threadId = activeThreadId.current
+      if (!threadId) return false
+      const res = await fetch(
+        `/api/shared/chat/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}/vote`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ optionId }) },
+      )
+      return res.ok
+    }, []),
+    reload: useCallback(async () => {
+      const thread = openThreadRef.current
+      if (thread) await loadMessages(thread)
+    }, [loadMessages]),
+    onError: setError,
+  })
+
+  /*
    * Following new messages only when the reader is already at the bottom — and
    * offering "N new ↓" when they are not — now lives in ChatMessageList, so the
    * league tab and this one cannot disagree about it.
    */
+
+  const resetPollVotes = pollVotes.reset
 
   // Near-realtime: without this a message only appeared when the thread was reopened.
   useChatPolling({
@@ -285,13 +349,14 @@ export function ThreadPanel({
       setReadFailed(false)
       setHiddenBlocked(0)
       setReactionOverride({})
+      resetPollVotes()
       setSearching(false)
       setHuddleSheet(null)
       setMembers(null)
       setMembersError(null)
       void loadMessages(thread)
     },
-    [loadMessages],
+    [loadMessages, resetPollVotes],
   )
 
   /*
@@ -600,6 +665,27 @@ export function ThreadPanel({
    * start the same conversation a second time. Reset when the request goes away, so tapping the same
    * manager's Message again later does start again.
    */
+  /*
+   * A tapped alert's conversation. Runs when the list arrives (and again if the alert changes):
+   * found here → open it; found under the other kind → hand it to that tab; not found at all
+   * (the reader left it, or the list could not be read) → stop asking and leave the list showing.
+   */
+  useEffect(() => {
+    if (!openThreadId || threads === null) return
+    const match = threads.find((t) => t.id === openThreadId)
+    if (match) {
+      onOpenThreadHandled?.()
+      if (activeThreadId.current !== match.id) open(match)
+      return
+    }
+    if (otherKindIds.current.has(openThreadId)) {
+      onOpenThreadIsOtherKind?.(kind === 'dm' ? 'group' : 'dm')
+      return
+    }
+    onOpenThreadHandled?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openThreadId, threads])
+
   const startedDmFor = useRef<string | null>(null)
   useEffect(() => {
     if (kind !== 'dm') return
@@ -747,7 +833,7 @@ export function ThreadPanel({
             <Lock size={11} aria-hidden />
             {t(kind === 'dm' ? 'Private conversation' : 'Private group conversation')}
           </summary>
-          <p>{privacy}</p>
+          <p>{isDraftUpdates(openThread) ? t('Only you can see these. Chimmy sends them while your draft is running.') : privacy}</p>
         </details>
 
         <div className="af-cm-threadhead">
@@ -860,21 +946,12 @@ export function ThreadPanel({
           focusRequest={focusRequest}
           renderRich={(m) => (
             <RichMessage
-              metadata={m.metadata}
+              metadata={pollVotes.metadataFor(m.id, m.metadata)}
               messageType={m.messageType}
               body={m.body}
               viewerUserId={viewerId}
-              onVote={(optionId) => {
-                void fetch(
-                  `/api/shared/chat/threads/${encodeURIComponent(openThread.id)}/messages/${encodeURIComponent(m.id)}/vote`,
-                  { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ optionId }) },
-                )
-                  .then(async (r) => {
-                    if (!r.ok) throw new Error('Could not record vote. The poll may be closed.')
-                    await loadMessages(openThread)
-                  })
-                  .catch((e) => setError(e.message))
-              }}
+              /* A message still on its way has no id the server knows; its poll opens for votes once it lands. */
+              onVote={m.pending ? undefined : (optionId) => pollVotes.vote(m.id, m.metadata, optionId)}
               onClosePoll={
                 m.authorId === viewerId
                   ? () => {
@@ -966,6 +1043,9 @@ export function ThreadPanel({
           </div>
         ) : null}
 
+        {openThread.context?.archived ? (
+          <p className="af-cm-closed-note">{t('This draft is over, so this conversation is closed. You can still read it.')}</p>
+        ) : (
         <ChatComposer
           key={openThread.id}
           leagueId=""
@@ -979,6 +1059,7 @@ export function ThreadPanel({
           mentionMembers={mentionMembers}
           toolsLayout="menu"
         />
+        )}
 
         {kind === 'group' && huddleSheet === 'members' ? (
           <HuddleMembersSheet
@@ -1056,6 +1137,16 @@ export function ThreadPanel({
         )}
         {error ? <p className="af-cm-error">{error}</p> : null}
       </div>
+
+      {kind === 'dm' ? (
+        <BlockedPeople
+          onUnblocked={(userId) => {
+            // Blocked from this panel a moment ago: their messages are allowed back in.
+            blockedHere.current.delete(userId)
+            void loadThreads(true)
+          }}
+        />
+      ) : null}
 
       {/*
         Contracts 2 and 3, in full, every time the list opens — as quiet fine print under the

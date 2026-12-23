@@ -6,6 +6,7 @@ import { resolveNotificationPreferences } from '@/lib/notification-settings/Noti
 import type { NotificationPreferences } from '@/lib/notification-settings/types'
 import { getLeagueMemberUserIds } from '@/lib/league-chat/leagueMemberIds'
 import { buildMessagePreview } from './messagePreview'
+import { conversationHref } from './conversationLink'
 import { decideChatAlert, nextChatAlertState, type ChatAlertDecision } from './alertThrottle'
 import {
   chatAlertStateKey,
@@ -191,10 +192,8 @@ async function throttle(args: {
   }
 }
 
-export function conversationHref(threadId: string, messageId?: string | null): string {
-  const base = `/messages?thread=${encodeURIComponent(threadId)}`
-  return messageId ? `${base}&message=${encodeURIComponent(messageId)}` : base
-}
+/* Where a tapped alert lands: the chat drawer on that conversation. See conversationLink.ts. */
+export { conversationHref }
 
 /**
  * Alert the other members of a DM or huddle about one saved message.
@@ -243,7 +242,7 @@ export async function notifyDirectMessageRecipients(input: DirectMessageNotifyIn
     body: input.body,
     metadata: input.metadata ?? null,
   })
-  const href = conversationHref(thread.id, input.messageId)
+  const href = conversationHref(thread.id, input.messageId, isGroup ? 'group' : 'dm')
   const report: ChatNotifyReport = { recipients: [] }
 
   for (const member of others) {

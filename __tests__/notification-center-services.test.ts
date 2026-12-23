@@ -114,9 +114,17 @@ describe("notification center services", () => {
       })
     )
     expect(mention).toEqual({
-      href: "/messages?thread=thread-123&message=msg-456",
+      href: "/core?openChat=dms&thread=thread-123&message=msg-456",
       label: "Open chat",
     })
+  })
+
+  it("never opens the old message inbox, for a saved alert or a league one", () => {
+    const at = (meta: Record<string, unknown>) => getNotificationDestination(makeNotification({ type: "mention", meta }))?.href
+    expect(at({ actionHref: "/messages?thread=t2&message=m2" })).toBe("/core?openChat=dms&thread=t2&message=m2")
+    // A huddle attached to a league is still a huddle; only the league's own room is on its page.
+    expect(at({ leagueId: "l1", chatThreadId: "t3" })).toBe("/core?openChat=dms&thread=t3")
+    expect(at({ leagueId: "l1", chatThreadId: "league:l1", messageId: "m4" })).toBe("/league/l1?openChat=league&message=m4")
   })
 
   it("builds read endpoints and clamps list limit", () => {

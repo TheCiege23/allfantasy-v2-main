@@ -335,6 +335,34 @@ export function ChatMessageList({
     [hasRichFor],
   )
 
+  /*
+   * ── Which rows just arrived ──
+   * A message that lands while the conversation is open comes in with a spring (`data-fresh`,
+   * af-comms.css): yours rises from the message box, theirs from the left. The rows already there
+   * when the conversation opened do not, and neither does the saved copy of a message you sent:
+   * its "sending" row already came in, and the swap to the saved one must not pop a second time.
+   * Decided before paint, so a fresh row is never drawn once at rest and then animated.
+   */
+  const knownIds = useRef<Set<string>>(new Set())
+  const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set())
+  useLayoutEffect(() => {
+    const known = knownIds.current
+    if (messages.length === 0 || known.size === 0) {
+      /* Opening (or reopening) a conversation: everything on screen is "already there". */
+      knownIds.current = new Set(messages.map((m) => m.id))
+      setFreshIds((prev) => (prev.size === 0 ? prev : new Set()))
+      return
+    }
+    const arrived: string[] = []
+    for (const m of messages) {
+      if (known.has(m.id)) continue
+      known.add(m.id)
+      const savedCopyOfMine = Boolean(viewerId) && m.authorId === viewerId && !m.pending
+      if (!savedCopyOfMine) arrived.push(m.id)
+    }
+    if (arrived.length > 0) setFreshIds((prev) => new Set([...prev, ...arrived]))
+  }, [messages, viewerId])
+
   /* ── Scrolling: follow the conversation only when the reader is already at the end ── */
   const wasNearBottom = useRef(true)
   const lastSeenId = useRef<string | null>(null)
@@ -382,6 +410,28 @@ export function ChatMessageList({
     })
     ro.observe(el)
     return () => ro.disconnect()
+  }, [scrollToEnd])
+
+  /*
+   * A GIF or photo has no height until it loads, so the scroll-to-end above lands on the newest
+   * message and the picture then grows ABOVE it and pushes it under the composer (2026-12-23: a DM
+   * opened on a GIF with the last two messages out of sight). `load` does not bubble, so it is
+   * caught on the way down; the reader is followed only if they were at the end already.
+   */
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const onMediaLoad = (event: Event) => {
+      const target = event.target
+      if (!(target instanceof HTMLImageElement) && !(target instanceof HTMLVideoElement)) return
+      if (wasNearBottom.current) scrollToEnd(false)
+    }
+    el.addEventListener('load', onMediaLoad, true)
+    el.addEventListener('loadedmetadata', onMediaLoad, true)
+    return () => {
+      el.removeEventListener('load', onMediaLoad, true)
+      el.removeEventListener('loadedmetadata', onMediaLoad, true)
+    }
   }, [scrollToEnd])
 
   const onScroll = useCallback(() => {
@@ -522,6 +572,7 @@ export function ChatMessageList({
               data-survivor-host={svHost ? 'true' : undefined}
               data-survivor-content={svHost?.contentType}
               data-pending={m.pending || undefined}
+              data-fresh={freshIds.has(m.id) || undefined}
               data-event-kind={(!deleted && eventKindFor?.(m)) || undefined}
             >
               {!mine ? (

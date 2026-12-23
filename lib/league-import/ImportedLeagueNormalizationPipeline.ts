@@ -273,6 +273,12 @@ export async function runImportedLeagueNormalizationPipeline(
         return { success: false, error: sportCheck.message, code: 'UNSUPPORTED_SPORT' }
       }
     }
+    /*
+     * Whose credential read this. Set HERE and nowhere else, and always overwritten, so the value the
+     * bootstrap trusts for "the viewer's team belongs to this account" can only be the account the
+     * provider was actually asked as. See `read_as_user_id` in ./types.
+     */
+    normalized.read_as_user_id = typeof input === 'string' ? null : input.userId?.trim() || null
     return { success: true, normalized, rawPayload: payload }
   } catch (e) {
     /*

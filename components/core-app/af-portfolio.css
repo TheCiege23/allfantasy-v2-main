@@ -908,3 +908,11 @@ button.af-pfc-cell:not(:disabled):hover { filter: brightness(1.12); }
   .af-pfb-change:has(.af-pfb-result) { grid-template-columns: 1fr 1fr; gap: 6px; }
   .af-pfb-change > .af-pfb-result { grid-column: 1 / -1; }
 }
+
+/*
+ * The risk table's league column is 132px on a phone and the status pill can be 146px, so the widest results
+ * were cut off at the column's edge. A table that shows a pill gets a column wide enough for it.
+ */
+@media (max-width: 720px) {
+  .af-pfc-heat:has([data-league-progress]) .af-pfc-heat-corner { width: 152px; }
+}

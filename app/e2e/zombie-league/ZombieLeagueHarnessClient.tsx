@@ -4,6 +4,7 @@ import { useState } from 'react'
 import type { UserLeague } from '@/app/dashboard/types'
 import { NativeLeagueWorkspace } from '@/components/league/native/NativeLeagueWorkspace'
 import { ZombieHome } from '@/components/zombie/ZombieHome'
+import SkinPreviewFrame from '../_skin/SkinPreviewFrame'
 /*
  * The Zombie field guide, not the whole WarRoomTab: WarRoomTab's import graph reaches lib/prisma.ts
  * (hooks/useLeagueWarRoomCompanion → lib/draft-room), which throws at module load on a dev server with no
@@ -59,6 +60,7 @@ export default function ZombieLeagueHarnessClient({ tab, mood }: { tab: ZombieLe
     : activeTab === 'war_room' ? <div className="p-4"><ZombieWarRoomShortcuts leagueId={league.id} /></div>
     : <p data-testid="zl-harness-other-tab">Not part of this harness.</p>
   return (
+    <SkinPreviewFrame type="zombie" league={league}>
     <NativeLeagueWorkspace
       native
       league={league}
@@ -74,5 +76,6 @@ export default function ZombieLeagueHarnessClient({ tab, mood }: { tab: ZombieLe
     >
       {body}
     </NativeLeagueWorkspace>
+    </SkinPreviewFrame>
   )
 }

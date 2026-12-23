@@ -1840,7 +1840,7 @@ async function buildChatPreview(leagueId: string): Promise<LeagueChatPreview> {
   const messages = await getLeagueChatMessages(leagueId, { limit: 3 }).catch(() => [])
   const latest = messages[messages.length - 1] ?? null
   return {
-    href: `/messages`,
+    href: `/league/${encodeURIComponent(leagueId)}?openChat=league`,
     senderName: latest?.senderName ?? null,
     preview: latest?.body || 'League chat is ready when your managers are.',
   }

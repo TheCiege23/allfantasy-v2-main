@@ -7,6 +7,7 @@ import { isImportBatchId } from '@/lib/league-import/importBatchId'
 import type { PlatformNotification } from "@/types/platform-shared"
 import { getDeepLinkRedirect } from "@/lib/routing"
 import { isSupportedSport } from "@/lib/sport-scope"
+import { conversationHref, currentChatHref } from "@/lib/chat-notifications/conversationLink"
 
 interface NotificationDestination {
   href: string
@@ -50,7 +51,8 @@ export function getNotificationDestination(n: PlatformNotification): Notificatio
   const actionLabel = meta.actionLabel as string | undefined
   if (actionHref && typeof actionHref === "string") {
     return {
-      href: getDeepLinkRedirect(actionHref, getProductFallbackHref(n.product, sport)),
+      // An alert saved before 2026-12-23 names the old inbox; it opens the same conversation in the chat.
+      href: getDeepLinkRedirect(currentChatHref(actionHref), getProductFallbackHref(n.product, sport)),
       label: actionLabel ?? "Open",
     }
   }
@@ -60,9 +62,6 @@ export function getNotificationDestination(n: PlatformNotification): Notificatio
   const messageId = meta.messageId as string | undefined
   const tournamentId = meta.tournamentId as string | undefined
   const bracketEntryId = meta.bracketEntryId as string | undefined
-  const chatHref = chatThreadId
-    ? `/messages?thread=${encodeURIComponent(chatThreadId)}${messageId ? `&message=${encodeURIComponent(messageId)}` : ""}`
-    : null
 
   if (leagueId && n.type?.startsWith("draft_")) {
     return {
@@ -70,11 +69,14 @@ export function getNotificationDestination(n: PlatformNotification): Notificatio
       label: (meta.actionLabel as string) ?? "Open draft",
     }
   }
-  if (leagueId && chatThreadId) {
-    return { href: chatHref!, label: "Open chat" }
+  if (leagueId && chatThreadId === `league:${leagueId}`) {
+    /* The league's own room is a tab on the league page, the same link a league mention carries. */
+    const at = messageId ? `&message=${encodeURIComponent(messageId)}` : ""
+    return { href: `/league/${encodeURIComponent(leagueId)}?openChat=league${at}`, label: "Open chat" }
   }
   if (chatThreadId) {
-    return { href: chatHref!, label: "Open chat" }
+    /* A DM or huddle with no link of its own: the chat drawer on that conversation (conversationLink.ts). */
+    return { href: conversationHref(chatThreadId, messageId), label: "Open chat" }
   }
   if (leagueId) {
     return {

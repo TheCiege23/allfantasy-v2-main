@@ -7,6 +7,9 @@ import { safeRedirectPath } from "./PostAuthIntentRouter"
 
 /** Allowed path prefixes for deep links (no open redirect; must be internal). */
 const ALLOWED_DEEP_LINK_PREFIXES = [
+  // The app's home and its chat drawer. A DM or huddle alert opens `/core?openChat=dms&thread=…`
+  // (lib/chat-notifications/conversationLink.ts); without this the bell sent it to the fallback.
+  "/core",
   "/dashboard",
   "/discover",
   "/leagues",

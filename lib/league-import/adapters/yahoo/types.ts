@@ -138,8 +138,14 @@ export interface YahooImportPayload {
     season: string
     sourceLeagueId: string
   }>
-  /** Yahoo team_key for the OAuth user when `managerGuid` matches logged-in guid. */
+  /**
+   * Yahoo team_key of the signed-in account's own team, or null when Yahoo did not name exactly one.
+   * Read from Yahoo's own markers first, never from comparing guids Yahoo may hide: see
+   * `lib/league-import/yahoo/yahooManagerIdentity.ts`.
+   */
   viewerTeamKey?: string | null
+  /** Which of Yahoo's signals named `viewerTeamKey`. Diagnostic only; nothing decides on it. */
+  viewerSignal?: 'yahoo_marker' | 'guid' | 'user_team_list' | 'user_team_list_all_games' | null
   /** Team keys flagged as commissioner/co-commissioner in Yahoo manager metadata. */
   commissionerTeamKeys?: string[]
   /**

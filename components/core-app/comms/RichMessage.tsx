@@ -32,6 +32,7 @@ import { ImageViewer } from './ImageViewer'
  */
 export { readGif, readSafeGif }
 export type { SafeGif } from '@/lib/rich-message/RichMessageRenderer'
+import type { SafeGif } from '@/lib/rich-message/RichMessageRenderer'
 
 export type RichMetadata = Record<string, unknown> | null | undefined
 
@@ -155,6 +156,52 @@ function readTradeCard(meta: RichMetadata): TradeCard | null {
   }
 }
 
+/**
+ * A GIF in a message.
+ *
+ * 🛑 IT USED TO BE ONE <img> WITH NO ANSWER TO A FAILED LOAD (2026-12-23, owner: "the GIFs aren't
+ * showing"). A GIF service's full-size file can fail where its preview loads (a size the CDN has
+ * dropped, a host a network blocks), and the message then drew a broken-image mark, or on iOS
+ * nothing at all, above a "via GIPHY" line. It now tries the full file, then the preview, and if
+ * neither loads says so in words instead of leaving a hole.
+ *
+ * `no-referrer`: the image is asked for without naming the league page it is shown on. The GIF
+ * services serve their files to anyone; a request that names a page is one they may refuse.
+ */
+function GifFigure({ gif }: { gif: SafeGif }) {
+  const sources = gif.previewUrl && gif.previewUrl !== gif.url ? [gif.url, gif.previewUrl] : [gif.url]
+  const [attempt, setAttempt] = useState(0)
+  const [loaded, setLoaded] = useState(false)
+  const src = sources[attempt]
+
+  if (!src) {
+    return (
+      <p className="af-cm-gif-missing" role="note">
+        GIF could not be loaded
+      </p>
+    )
+  }
+  return (
+    <figure className="af-cm-gif" data-loaded={loaded || undefined}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={src}
+        alt={gif.title}
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onLoad={() => setLoaded(true)}
+        onError={() => {
+          setLoaded(false)
+          setAttempt((n) => n + 1)
+        }}
+      />
+      {/* Each GIF service's terms require visible attribution wherever its GIFs render. */}
+      <figcaption>{gifCredit(gif.provider)}</figcaption>
+    </figure>
+  )
+}
+
 export function RichMessage({
   metadata,
   viewerUserId,
@@ -166,9 +213,9 @@ export function RichMessage({
 }: {
   metadata: RichMetadata
   /*
-   * Both optional. Without them the poll renders exactly as it always has —
-   * read-only — which is what the DM and huddle panel still needs, because the
-   * vote route has no branch for a platform thread this app actually creates.
+   * Both optional. Without them the poll renders read-only, which is what a row that is still
+   * sending needs. League chat, DMs and huddles all pass them (DMs and huddles since 2026-12-23,
+   * when the vote route learned their `metadata.poll`).
    */
   viewerUserId?: string | null
   onVote?: (optionId: string) => void
@@ -198,14 +245,7 @@ export function RichMessage({
 
   return (
     <div className="af-cm-rich">
-      {gif ? (
-        <figure className="af-cm-gif">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={gif.url} alt={gif.title} loading="lazy" />
-          {/* Each GIF service's terms require visible attribution wherever its GIFs render. */}
-          <figcaption>{gifCredit(gif.provider)}</figcaption>
-        </figure>
-      ) : null}
+      {gif ? <GifFigure key={gif.url} gif={gif} /> : null}
 
       {attachments.map((a) => {
         if (a.type === 'image') {

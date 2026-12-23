@@ -15,6 +15,7 @@ import { prisma } from '@/lib/prisma'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { reconcileRosterRedraftLinks } from '@/lib/league-runtime/reconcileRosterRedraftLinks'
 import { materializeRedraftRosterPlayersForLeague } from '@/lib/league-runtime/materializeRedraftRosterPlayers'
+import { newSeasonRosterFields, seasonRosterOwnerKeys } from '@/lib/league-runtime/seasonRosterPlan'
 import { DAILY_SPORT_SEASON_SHAPE, playoffStartWeekFor, type DailySeasonSport } from '@/lib/sportConfig/dailySportSeasonShape'
 import { SOCCER_CONFIG } from '@/lib/sportConfig/configs/soccer'
 import { NCAAB_CONFIG } from '@/lib/sportConfig/configs/ncaab'
@@ -65,8 +66,10 @@ export interface CanonicalSeasonMaterializationResult {
  * Idempotent: a second call for the same league/season returns the existing
  * `RedraftSeason` id without creating a duplicate. Safe to call from any
  * import commit path (new or `allowUpdateExisting` re-commit) and to retry
- * after a partial failure. The import commit calls this as a best-effort
- * post-commit step.
+ * after a partial failure: a season left short of teams is completed by the
+ * player projection below, on this path and on every later sync
+ * (`completeImportedSeasonRosters`). The import commit calls this as a
+ * best-effort post-commit step.
  */
 export async function materializeRedraftSeasonForImportedLeague(
   leagueId: string,
@@ -125,6 +128,7 @@ export async function materializeRedraftSeasonForImportedLeague(
     where: { leagueId },
     select: {
       id: true,
+      externalId: true,
       ownerName: true,
       teamName: true,
       avatarUrl: true,
@@ -167,21 +171,20 @@ export async function materializeRedraftSeasonForImportedLeague(
       })
     : await prisma.redraftSeason.create({ data: seasonData })
 
+  /*
+   * 🛑 TWO TEAMS UNDER ONE MANAGER ID USED TO END THE SEASON THERE. `ownerId` is unique per season, so the
+   * second insert failed and took the remaining teams with it — and because a season now existed, no
+   * later import ever came back for them. Each team gets a key of its own (`seasonRosterPlan.ts`).
+   */
+  const ownerKeys = seasonRosterOwnerKeys({ allTeams: teams, teams })
   const rosters = await Promise.all(
     teams.map((t) => {
       const data = {
         seasonId: season.id,
         leagueId,
         // The reconciler links a managerless roster by team using its source identity.
-        ownerId: t.platformUserId || t.id,
-        ownerName: t.ownerName,
-        teamName: t.teamName,
-        avatarUrl: t.avatarUrl,
-        wins: t.wins ?? 0,
-        losses: t.losses ?? 0,
-        ties: t.ties ?? 0,
-        pointsFor: t.pointsFor ?? 0,
-        playoffSeed: t.currentRank ?? null,
+        ownerId: ownerKeys.get(t.id) ?? t.id,
+        ...newSeasonRosterFields(t),
       }
       return fantraxPeriodSeason
         ? prisma.redraftRoster.upsert({
@@ -260,8 +263,8 @@ async function fillMissingRosterAvatars(leagueId: string, seasonId: string) {
   })
   const images = new Map<string, string | null>()
   for (const team of teams) {
-    // A claimed roster may still be keyed by its original source manager.
-    for (const id of new Set([team.claimedByUserId, team.platformUserId || team.id])) {
+    // A claimed roster may still be keyed by its original source manager, or by the team's own row.
+    for (const id of new Set([team.claimedByUserId, team.platformUserId, team.id])) {
       if (id) images.set(id, images.has(id) ? null : team.avatarUrl?.trim() || null)
     }
   }

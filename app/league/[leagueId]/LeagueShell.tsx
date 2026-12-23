@@ -20,11 +20,15 @@ import { dynastySeasonClock as leagueSeasonClock } from '@/lib/league-media/dyna
 import '@/components/core-app/af-core.css'
 import '@/components/league/league-workspace.css'
 import '@/components/league/league-type-skin.css'
+import '@/components/league/league-custom-skin.css'
 import { LeagueTypeHero } from '@/components/league/LeagueTypeHero'
 import { CompetitionTracker } from '@/components/league/CompetitionTracker'
 import { LeagueActivityTab } from '@/components/league/LeagueActivityTab'
 import { LeaguePlayerNewsTab } from '@/components/league/LeaguePlayerNewsTab'
 import { redraftSkinSport, resolveLeagueSkin } from '@/lib/league/leagueTypeSkin'
+import { LEAGUE_CUSTOM_SKIN_COPY, leagueConceptArtUrl, readLeagueCustomSkin, type LeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
+import { resolveShownSkin } from '@/lib/league/personalSkin'
+import { useLeagueSkinsHidden } from '@/hooks/useLeagueSkinsHidden'
 import { ImportedLeagueQuickActions } from '@/components/league/ImportedLeagueQuickActions'
 import { DevyBucketCounts, IdpViewSwitch } from '@/components/league/native/ImportedLeagueExtras'
 
@@ -34,7 +38,7 @@ import { lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 import { DefenseHubClient } from '@/app/idp/defense-hub/[leagueId]/DefenseHubClient'
 import { KickerValuePanel } from '@/components/league/KickerValuePanel'
 import { ValuesPageLink } from '@/components/values/ValuesPageLink'
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { normalizeOpenChatQueryParam } from '@/lib/dashboard/open-chat-query'
 import { COMMS_OPEN_EVENT } from '@/components/core-app/comms/commsEvents'
 import { fetchRedraftSeason, type RedraftSeasonClient } from '@/lib/redraft/client'
@@ -389,6 +393,8 @@ export type LeagueShellProps = {
   sleeperUsersByPlatformId: SleeperMemberMap
   currentSleeperUserId: string | null
   discordConnected?: boolean
+  /** The viewer's own skin (AF Pro, already plan-checked on the server). Shown only where the commissioner picked none. */
+  viewerPersonalSkin?: LeagueCustomSkin | null
   /** Deep-link prefill for league chat composer (`?zombieChimmy=`). */
   zombieChimmyPrefill?: string | null
   /** Active dispersal draft - show join/setup banner on league home. */
@@ -430,6 +436,7 @@ export function LeagueShell({
   sleeperUsersByPlatformId,
   currentSleeperUserId,
   discordConnected = false,
+  viewerPersonalSkin = null,
   zombieChimmyPrefill = null,
   dispersalDraftInProgress = null,
   seasonSnapshot = null,
@@ -447,6 +454,19 @@ export function LeagueShell({
   // something else.
   const leagueSkin = zombieLeague ? 'zombie' : resolveLeagueSkin(league)
   const leagueSkinSport = leagueSkin === 'redraft' ? redraftSkinSport(league.sport) : undefined
+  // The look the commissioner picked, layered over the type's skin (lib/league/leagueCustomSkin.ts).
+  // The concept's own art is handed to the stylesheet as --lcs-art so the skin restyles it, never swaps it.
+  // A manager can turn picked skins off for themselves (hooks/useLeagueSkinsHidden.ts); the type's own look stays.
+  const [leagueSkinsHidden] = useLeagueSkinsHidden()
+  const leagueCustomSkin = resolveShownSkin({
+    hidden: leagueSkinsHidden,
+    leagueSkin: readLeagueCustomSkin(league.settings),
+    personalSkin: viewerPersonalSkin,
+  })
+  const leagueCustomSkinFont = leagueCustomSkin ? LEAGUE_CUSTOM_SKIN_COPY[leagueCustomSkin].fontHref : null
+  const leagueCustomSkinStyle = leagueCustomSkin
+    ? ({ '--lcs-art': `url('${leagueConceptArtUrl(league)}')` } as CSSProperties)
+    : undefined
   const router = useRouter()
   const pathname = usePathname()
   // Server props own the league name, format and joined seats. Refresh after saves and when
@@ -1900,7 +1920,10 @@ export function LeagueShell({
         data-embed-mode={embedMode ? '1' : undefined}
         data-league-skin={leagueSkin}
         data-league-sport={leagueSkinSport}
+        data-league-custom-skin={leagueCustomSkin ?? undefined}
+        style={leagueCustomSkinStyle}
       >
+        {leagueCustomSkinFont ? <link rel="stylesheet" href={leagueCustomSkinFont} /> : null}
         {!embedMode ? (
           <ChimmyBubble
             selectedLeague={selectedLeague}
@@ -3560,12 +3583,13 @@ export function LeagueHeader({
 
   const capPct =
     capSummary && capSummary.totalCap > 0 ? capSummary.availableCap / capSummary.totalCap : 0
+  // The af-lsk-tone-* classes re-colour these pale tints for light mode (league-type-skin.css).
   const capPillClass =
     capPct > 0.3
-      ? 'border-cap-green/50 bg-cap-green/15 text-emerald-100'
+      ? 'af-lsk-tone-good border-cap-green/50 bg-cap-green/15 text-emerald-100'
       : capPct > 0.1
-        ? 'border-cap-amber/45 bg-cap-amber/15 text-amber-100'
-        : 'border-cap-red/45 bg-cap-red/15 text-red-100'
+        ? 'af-lsk-tone-warn border-cap-amber/45 bg-cap-amber/15 text-amber-100'
+        : 'af-lsk-tone-bad border-cap-red/45 bg-cap-red/15 text-red-100'
   return (
     <div
       className="af-lsk-header sticky top-0 z-[45] isolate flex-shrink-0 backdrop-blur-xl"
@@ -3616,7 +3640,7 @@ export function LeagueHeader({
             </h1>
             {isCommissioner ? (
               <span
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-400/35 bg-amber-400/10 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-200/90"
+                className="af-lsk-tone-warn inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-400/35 bg-amber-400/10 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-200/90"
                 data-testid="league-header-commissioner-badge"
                 title="You are a commissioner of this league"
               >
@@ -3641,7 +3665,7 @@ export function LeagueHeader({
             <span className="inline-flex min-h-6 items-center rounded-full border border-white/10 bg-white/[0.04] px-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white/65">
               {headerSeasonLabel}
             </span>
-            <span className="inline-flex min-h-6 items-center rounded-full border border-emerald-300/20 bg-emerald-500/[0.08] px-2 text-[11px] font-bold uppercase tracking-[0.12em] text-emerald-100/85">
+            <span className="af-lsk-tone-good inline-flex min-h-6 items-center rounded-full border border-emerald-300/20 bg-emerald-500/[0.08] px-2 text-[11px] font-bold uppercase tracking-[0.12em] text-emerald-100/85" data-testid="league-header-status-chip">
               {headerStatusLabel}
             </span>
             {isCollegeProPairable(league.platform) ? <CollegeProPairChip leagueId={leagueId} /> : null}

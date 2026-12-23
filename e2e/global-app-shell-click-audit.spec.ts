@@ -194,7 +194,7 @@ test.describe("@db @shell global app shell click audit", () => {
     await page.goto("/settings?tab=profile")
 
     // Top nav links + route transitions
-    await expect(shellHeader.locator('a[href="/messages"]').first()).toBeVisible()
+    await expect(shellHeader.locator('a[href="/core?openChat=dms"]').first()).toBeVisible()
     await page.goto("/messages")
     await expect(page).toHaveURL(/\/messages/, { timeout: 15_000 })
     await page.goto("/settings?tab=profile")

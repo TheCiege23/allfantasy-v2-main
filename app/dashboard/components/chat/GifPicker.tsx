@@ -1,9 +1,10 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Search } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
+import './chat-pickers.css'
 
 function GiphyAttributionFooter() {
   const [imgFailed, setImgFailed] = useState(false)
@@ -167,35 +168,46 @@ export function GifPicker({ onSelect, onClose }: GifPickerProps) {
   }, [key, page, query, filter, attempt])
 
   return (
-    <div data-no-swipe className="af-chat-media-picker relative mb-2 flex max-h-72 min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c0c1e] p-3">
-      <div className="mb-2 flex items-center gap-2 rounded-lg bg-white/[0.06] px-3 py-2">
-        <Search className="h-3.5 w-3.5 shrink-0 text-white/35" aria-hidden />
-        <input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={t(searchProvider === 'klipy' ? 'Search KLIPY' : 'Search GIFs...')}
-          aria-label={t('Find GIFs')}
-          className="min-w-0 flex-1 bg-transparent text-[12px] text-white outline-none placeholder:text-white/35"
-          data-testid="gif-picker-search"
-        />
-        <button type="button" onClick={onClose} className="min-h-11 px-2 text-xs text-white/70 hover:text-white">
+    <div
+      data-no-swipe
+      data-picker="gif"
+      className="af-chat-media-picker relative mb-2 flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[#0c0c1e]"
+    >
+      <div className="af-picker-head">
+        <label className="af-picker-search">
+          <Search className="h-4 w-4 shrink-0 text-white/40" aria-hidden />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t(searchProvider === 'klipy' ? 'Search KLIPY' : 'Search GIFs...')}
+            aria-label={t('Find GIFs')}
+            className="af-picker-input"
+            enterKeyHint="search"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            data-testid="gif-picker-search"
+          />
+          {search ? (
+            <button type="button" className="af-picker-clear" onClick={() => setSearch('')} aria-label={t('Clear search')}>
+              <X className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          ) : null}
+        </label>
+        <button type="button" onClick={onClose} className="af-picker-done">
           {t('Done')}
         </button>
       </div>
 
       {!search.trim() ? (
-        <div className="mb-2 flex shrink-0 gap-1 overflow-x-auto">
+        <div className="af-picker-chips" role="group" aria-label={t('GIF categories')}>
           {CATEGORIES.map((c) => (
             <button
               key={c.label}
               type="button"
               onClick={() => setCategory(c.value)}
               aria-pressed={category === c.value}
-              className={`min-h-11 shrink-0 rounded-full px-2 text-xs font-semibold ${
-                category === c.value
-                  ? 'bg-cyan-500/15 text-cyan-400'
-                  : 'bg-white/[0.06] text-white/50 hover:bg-white/[0.1]'
-              }`}
+              className="af-picker-chip"
             >
               {t(c.label)}
             </button>
@@ -203,23 +215,23 @@ export function GifPicker({ onSelect, onClose }: GifPickerProps) {
         </div>
       ) : null}
 
-      <div className="min-h-0 overflow-y-auto [scrollbar-gutter:stable]" aria-label={t('GIF results')} aria-busy={isLoading}>
+      <div className="af-picker-body" aria-label={t('GIF results')} aria-busy={isLoading}>
         {isLoading && (page === 0 || isSearching || !activeResults) ? (
-          <div className="grid grid-cols-3 gap-2">
+          <div className="af-gif-grid" aria-hidden>
             {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="aspect-square animate-pulse rounded-xl bg-white/[0.08]" />
+              <div key={i} className="af-gif-tile af-gif-tile-skeleton" />
             ))}
           </div>
         ) : activeFailure && gifs.length === 0 ? null : gifs.length === 0 ? (
-          <p className="py-6 text-center text-xs text-white/70">{t('No GIFs found. Try a different search.')}</p>
+          <p className="af-picker-note">{t('No GIFs found. Try a different search.')}</p>
         ) : (
-          <div className="grid grid-cols-3 gap-2">
+          <div className="af-gif-grid">
             {gifs.map((g) => (
-              <button
+              <GifTile
                 key={`${g.id}-${g.giphyId}-${g.previewUrl}`}
-                type="button"
-                aria-label={g.title || t('Select GIF')}
-                onClick={() => {
+                gif={g}
+                label={g.title || t('Select GIF')}
+                onPick={() =>
                   onSelect({
                     id: g.id,
                     giphyId: g.giphyId,
@@ -227,39 +239,65 @@ export function GifPicker({ onSelect, onClose }: GifPickerProps) {
                     previewUrl: g.previewUrl,
                     title: g.title,
                   })
-                }}
-                className="aspect-square min-h-11 overflow-hidden rounded-xl bg-white/[0.06] hover:opacity-80"
-              >
-                <img src={g.previewUrl || g.url} alt="" className="h-full w-full object-cover" loading="lazy" />
-              </button>
+                }
+              />
             ))}
           </div>
         )}
         {activeFailure && !isLoading ? (
-          <div className="p-2 text-center text-xs text-white/80" role="alert">
+          <div className="af-picker-note" role="alert">
             <p>{t(activeFailure)}</p>
-            <button type="button" className="min-h-11 px-3 font-semibold text-cyan-300" onClick={() => setAttempt((n) => n + 1)}>
+            <button type="button" className="af-picker-link" onClick={() => setAttempt((n) => n + 1)}>
               {t('Try again')}
             </button>
           </div>
         ) : null}
         {activeResults?.hasMore && !isLoading && !activeFailure && gifs.length > 0 ? (
-          <button
-            type="button"
-            onClick={() => setCursor({ key, page: page + 1 })}
-            className="mt-2 min-h-11 w-full rounded-lg py-2 text-xs font-semibold text-cyan-400/90 hover:bg-white/[0.04]"
-          >
+          <button type="button" onClick={() => setCursor({ key, page: page + 1 })} className="af-picker-more">
             {t('Load more')}
           </button>
         ) : null}
-        {loading && page > 0 && !isSearching ? (
-          <p className="py-2 text-center text-[11px] text-white/35">Loading…</p>
-        ) : null}
+        {loading && page > 0 && !isSearching ? <p className="af-picker-note">Loading…</p> : null}
       </div>
 
-      <div className="mt-1.5 flex flex-shrink-0 items-center justify-end border-t border-white/[0.06] pt-1.5">
-        {provider === 'klipy' ? <KlipyAttributionFooter /> : provider === 'giphy' ? <GiphyAttributionFooter /> : null}
-      </div>
+      {provider === 'klipy' || provider === 'giphy' ? (
+        <div className="af-picker-foot">
+          {provider === 'klipy' ? <KlipyAttributionFooter /> : <GiphyAttributionFooter />}
+        </div>
+      ) : null}
     </div>
+  )
+}
+
+/**
+ * One GIF in the grid.
+ *
+ * 🛑 A TILE WHOSE PICTURE DID NOT LOAD LEAVES THE GRID (2026-12-23). The grid drew every row the
+ * server returned, so a GIF its service had since removed sat there as an empty square that could
+ * still be picked and sent: the recipient then got a message with nothing in it. The preview is
+ * tried first, then the full GIF; when both fail the tile is not offered.
+ */
+function GifTile({ gif, label, onPick }: { gif: GifItem; label: string; onPick: () => void }) {
+  const sources = [gif.previewUrl, gif.url].filter((u, i, all): u is string => Boolean(u) && all.indexOf(u) === i)
+  const [attempt, setAttempt] = useState(0)
+  const [loaded, setLoaded] = useState(false)
+  const src = sources[attempt]
+  if (!src) return null
+  return (
+    <button type="button" aria-label={label} onClick={onPick} className="af-gif-tile" data-loaded={loaded || undefined}>
+      <img
+        src={src}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        draggable={false}
+        referrerPolicy="no-referrer"
+        onLoad={() => setLoaded(true)}
+        onError={() => {
+          setLoaded(false)
+          setAttempt((n) => n + 1)
+        }}
+      />
+    </button>
   )
 }
