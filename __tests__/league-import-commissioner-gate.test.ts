@@ -115,6 +115,91 @@ describe('assertImportCommissioner', () => {
     expect(result.verification).toBe('api')
   })
 
+  it('🛑 answers with the viewer’s TEAM key when Yahoo hides their guid, never the placeholder ten managers share', async () => {
+    // Production, 2026-12-23: every guid in the league was "--hidden--", and so was this id. The
+    // bootstrap claims a team by comparing this id with each roster's manager id, so the importer
+    // was handed all ten teams. The fetch service now stores no guid for a hidden manager.
+    yahooFetchMock.mockResolvedValue({
+      viewerTeamKey: '470.l.1361311.t.4',
+      commissionerTeamKeys: [],
+      teams: [
+        { teamKey: '470.l.1361311.t.1', managerGuid: null, managerId: '1' },
+        { teamKey: '470.l.1361311.t.4', managerGuid: null, managerId: '4' },
+      ],
+    })
+
+    const { assertImportCommissioner } = await import('@/lib/league-import/commissionerGate')
+    const result = await assertImportCommissioner({ appUserId: 'u1', provider: 'yahoo', sourceLeagueId: '470.l.1361311' })
+
+    expect(result.ok).toBe(true)
+    expect(result.sourceManagerId).toBe('470.l.1361311.t.4')
+    // Never Yahoo's league-local manager number either: "4" is somebody in every league.
+    expect(result.sourceManagerId).not.toBe('4')
+  })
+
+  it('treats a hidden guid that reaches the gate as no guid', async () => {
+    yahooFetchMock.mockResolvedValue({
+      viewerTeamKey: '470.l.1361311.t.4',
+      commissionerTeamKeys: [],
+      teams: [{ teamKey: '470.l.1361311.t.4', managerGuid: '--hidden--', managerId: '4' }],
+    })
+
+    const { assertImportCommissioner } = await import('@/lib/league-import/commissionerGate')
+    const result = await assertImportCommissioner({ appUserId: 'u1', provider: 'yahoo', sourceLeagueId: '470.l.1361311' })
+
+    expect(result.sourceManagerId).toBe('470.l.1361311.t.4')
+  })
+
+  it('answers in the same key space the imported rosters use, hidden guid or real', async () => {
+    const { yahooManagerKey } = await import('@/lib/league-import/yahoo/yahooManagerIdentity')
+    const { assertImportCommissioner } = await import('@/lib/league-import/commissionerGate')
+    for (const managerGuid of [null, '--hidden--', 'REALGUID']) {
+      const team = { teamKey: '470.l.1361311.t.4', managerGuid, managerId: '4' }
+      yahooFetchMock.mockResolvedValue({ viewerTeamKey: team.teamKey, commissionerTeamKeys: [], teams: [team] })
+
+      const result = await assertImportCommissioner({ appUserId: 'u1', provider: 'yahoo', sourceLeagueId: '470.l.1361311' })
+
+      // `YahooAdapter` writes `yahooManagerKey(team)` as the roster's manager id.
+      expect(result.sourceManagerId).toBe(yahooManagerKey(team))
+    }
+  })
+
+  it('🛑 refuses a Yahoo league in which Yahoo names no team as the caller’s', async () => {
+    // A public Yahoo league is readable by any signed-in Yahoo account, so reading it proves nothing.
+    yahooFetchMock.mockResolvedValue({
+      viewerTeamKey: null,
+      commissionerTeamKeys: ['470.l.1361311.t.1'],
+      teams: [
+        { teamKey: '470.l.1361311.t.1', managerGuid: null, managerId: '1' },
+        { teamKey: '470.l.1361311.t.2', managerGuid: null, managerId: '2' },
+      ],
+    })
+
+    const { assertImportCommissioner } = await import('@/lib/league-import/commissionerGate')
+    const result = await assertImportCommissioner({ appUserId: 'u1', provider: 'yahoo', sourceLeagueId: '470.l.1361311' })
+
+    expect(result.ok).toBe(false)
+    expect(result.sourceManagerId).toBeUndefined()
+    expect(result.isCommissioner).toBeUndefined()
+    expect(result.reason).toMatch(/couldn't find your team in this Yahoo league/i)
+  })
+
+  it('does not make the viewer a commissioner because some other team is', async () => {
+    yahooFetchMock.mockResolvedValue({
+      viewerTeamKey: '470.l.1361311.t.4',
+      commissionerTeamKeys: ['470.l.1361311.t.1'],
+      teams: [
+        { teamKey: '470.l.1361311.t.1', managerGuid: null, managerId: '1' },
+        { teamKey: '470.l.1361311.t.4', managerGuid: null, managerId: '4' },
+      ],
+    })
+
+    const { assertImportCommissioner } = await import('@/lib/league-import/commissionerGate')
+    const result = await assertImportCommissioner({ appUserId: 'u1', provider: 'yahoo', sourceLeagueId: '470.l.1361311' })
+
+    expect(result.isCommissioner).not.toBe(true)
+  })
+
   it('allows ESPN import when the viewer team belongs to a commissioner member', async () => {
     espnFetchMock.mockResolvedValue({
       viewerTeamId: '3',
