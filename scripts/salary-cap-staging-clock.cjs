@@ -41,3 +41,9 @@ function arm() {
 require('./start-worker.ts')
 arm()
 console.log('CAP_CLOCK armed',new Date().toISOString())
+if(process.argv.includes('--verify-week')){
+  const child=require('node:child_process').spawn(process.execPath,[
+    '--conditions=react-server','--import','tsx','scripts/salary-cap-room-rehearsal.cjs'
+  ],{env:{...env,CAP_QA_WEEK:'1',CAP_QA_LIVE:'0',CAP_QA_ACTIONS:'0'},stdio:'inherit'})
+  child.once('exit',code=>console.log('CAP_WEEK observer exit',code))
+}

@@ -40,7 +40,7 @@ const { finalizeRedraftWeek } = require('../lib/redraft/weekFinalizer')
 const { scoreActivePlayoffRound } = require('../lib/playoff-runtime/playoffRoundScoring')
 const { buildLeagueStatScorer } = require('../lib/redraft/scoringEngine')
 const noop = async () => {}
-module.exports = async function play(db, leagueId, seasonId, owners, position) {
+module.exports = async function play(db, leagueId, seasonId, owners, position, firstOnly=false) {
   currentWeek = 1
   final = false
   const { sport, season, settings } = await db.league.findUniqueOrThrow({ where: { id: leagueId } })
@@ -57,8 +57,8 @@ module.exports = async function play(db, leagueId, seasonId, owners, position) {
   for (const team of teams) {
     const idx = owners.indexOf(team.ownerId)
     const roster = await db.redraftRosterPlayer.findMany({ where: { rosterId: team.id, droppedAt: null } })
-    assert.equal(roster.length, season === 2031 ? 1 : 3, 'draft sync ' + season + ' roster size ' + roster.length)
-    const starter = roster.find(p => p.playerId.includes(season === 2031 ? '-vet-' : '-rookie-'))
+    assert.equal(roster.length, firstOnly || season === 2031 ? 1 : 3, 'draft sync ' + season + ' roster size ' + roster.length)
+    const starter = roster.find(p => p.playerId.includes(firstOnly || season === 2031 ? '-vet-' : '-rookie-'))
     assert.ok(starter, 'missing starter')
     scores.set(team.id, unit * (idx + 1))
     for (const p of roster) {
@@ -86,6 +86,11 @@ module.exports = async function play(db, leagueId, seasonId, owners, position) {
       for (const game of games) {
         assert.equal(game.homeScore, scores.get(game.homeRosterId), 'home score ' + week + ' ' + game.homeScore)
         assert.equal(game.awayScore, scores.get(game.awayRosterId))
+      }
+      if(firstOnly){
+        assert.equal(row.currentWeek,1)
+        assert.equal(row.status,'active')
+        return
       }
       const advance = await roller()
       assert.equal(advance.advanced, 1, 'advance ' + week + ' ' + JSON.stringify(advance.outcomes).slice(-95))

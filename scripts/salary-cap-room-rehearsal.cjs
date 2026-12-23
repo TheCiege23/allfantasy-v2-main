@@ -370,10 +370,12 @@ async function run() {
     }
     // Prepare leagues serially so a calendar sweep cannot race another setup.
     // Resume each generator only after all sports have reached the same boundary.
+    const clockWeek=E.CAP_QA_WEEK==='1'
+    if(clockWeek)assert.equal(E.RAILWAY_SERVICE_NAME,'salary-cap-worker')
     const scheduled = E.CAP_QA_SCHEDULE==='1'
     const lifecycle=E.CAP_QA_CONTRACTS==='1'
     const conversion=E.CAP_QA_CONVERSION==='1'
-    const interactive=!scheduled && !lifecycle && !conversion
+    const interactive=!clockWeek && !scheduled && !lifecycle && !conversion
     if (scheduled || lifecycle) assert.equal(E.CAP_QA_ACTIONS,'1')
     async function* exerciseSport(sport,mobile=false) {
       const uid = managers[0],
@@ -403,7 +405,7 @@ async function run() {
             platformLeagueId: leagueId,
             name: 'QA ' + sport,
             sport,
-            season: 2031,
+            season: clockWeek?2026:2031,
             leagueType: conversion?'dynasty':'salary_cap',
             isDynasty: true,
             leagueSize: 6,
@@ -429,7 +431,7 @@ async function run() {
                       yearsExp: 0,
                     }))
                   : [],
-              capStartYear: 2031,
+              capStartYear: clockWeek?2026:2031,
               rosterPositions: [position, 'BN', 'BN'],
               dynasty_rookie_draft_calendar: { autoOpen: true, autoStartDays: 7 },
             },
@@ -549,18 +551,29 @@ async function run() {
           const nom = await auction.nominatePlayer(leagueId, vet, id)
           assert.ok(nom.success, nom.error)
           const winner = ids[(index + 1) % ids.length]
-          const bid = await auction.placeBid(leagueId, winner, 15 + index, 3)
-          assert.ok(bid.success, bid.error)
+          if(clockWeek && index===0){
+            await require('./salary-cap-staging-week.cjs').contest({db,leagueId,owners,ids,login,sport,room:startup})
+          }else{
+            const bid = await auction.placeBid(leagueId, winner, 15 + index, 3)
+            assert.ok(bid.success, bid.error)
+          }
           if (interactive && index === 0) await visitRoom(browser, leagueId, startup, uid, sport, 2031)
           await db.draftSession.update({ where: { id: startup.id }, data: { timerEndAt: new Date(0) } })
           const award = await auction.resolveAuctionWin(leagueId)
           assert.ok(award.sold, award.error)
           assert.equal(award.winnerRosterId, winner)
         }
-        const veterans = await db.playerContract.findMany({ where: { leagueId, yearSigned: 2031 } })
+        const veterans = await db.playerContract.findMany({ where: { leagueId, yearSigned: clockWeek?2026:2031 } })
         assert.equal(veterans.length, 6)
         assert.ok(veterans.every((v) => v.yearsTotal === 3))
         console.log('RESULT startup', sport, veterans.length)
+        if(clockWeek){
+          await play(db,leagueId,prior.id,owners,position,true)
+          await require('./salary-cap-staging-week.cjs').feed(db,sport,leagueId)
+          console.log('CAP_WEEK',sport,'ready')
+          yield {sport,leagueId,seasonId:prior.id}
+          return
+        }
         if (actions) {
           await actions.exercise('completed-reset-blocked',()=>actions.control('reset_draft',{},0,true))
           for (const [i,id] of ids.entries()) {
@@ -830,6 +843,7 @@ async function run() {
           e.cause?.code, e.stack?.split('\n').find(s => s.includes('scripts/salary-cap-'))?.trim(),
         )
       } finally {
+        if(clockWeek)await db.sportsGame.deleteMany({where:{externalId:leagueId,source:'cap-week-qa'}})
         await db.playerWeeklyScore.deleteMany({ where: { playerId: { startsWith: 'test-' + leagueId + '-' } } })
         await db.draftPoolCache.deleteMany({ where: { leagueId } })
         await db.league.deleteMany({ where: { id: leagueId, tenantId, userId: uid } })
@@ -841,11 +855,14 @@ async function run() {
       const drafts=[]
       for (const fixture of fixtures) {
         const step=await fixture.next()
-        if (scheduled) {
+        if(clockWeek){
+          if(!step.done)drafts.push(step.value)
+        }else if (scheduled) {
           assert.ok(!step.done,'Could not prepare draft')
           drafts.push(step.value)
         } else assert.ok(step.done)
       }
+      if(clockWeek)return await require('./salary-cap-staging-week.cjs').observe(db,drafts)
       if (!scheduled) return
       const waitFor = async (kind, checks, maxSeconds) => {
         const until=Date.now()+maxSeconds*1000
