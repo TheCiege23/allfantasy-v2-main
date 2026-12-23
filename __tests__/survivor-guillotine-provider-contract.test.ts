@@ -57,6 +57,18 @@ describe('live provider normalization', () => {
   expect(sgNflWeekAwaitingKickoff([],before)).toBe(false)
   expect(sgNflWeekAwaitingKickoff([{...future,status:'final'}],before)).toBe(false)
  })
+ it('still waits for an unplayed NFL week when a moved game left its old row behind',()=>{
+  const moved={...game,game_ID:'old',game_time:'2026-10-25T13:00:00Z',status:'replaced'}
+  const slate=sgScheduleRows('NFL',2026,[{...game,status:'Scheduled'},moved],ids,x=>x)
+  expect(slate.map(row=>row.status)).toEqual(['scheduled','cancelled'])
+  const before=new Date('2026-10-25T16:00:00Z'),after=new Date('2026-10-25T18:00:00Z')
+  expect(sgNflWeekAwaitingKickoff(slate,before)).toBe(true)
+  expect(sgNflWeekAwaitingKickoff(slate,after)).toBe(false)
+  // Only dead rows: nothing says a game is still to come, so the week is fetched as before.
+  expect(sgNflWeekAwaitingKickoff([slate[1]],before)).toBe(false)
+  // An unrecognised status is not a dead row.
+  expect(sgNflWeekAwaitingKickoff([slate[0],{...slate[1],status:'unknown'}],before)).toBe(false)
+ })
  it('keeps NFL offense aggregates out of player and defense scoring while preserving sparse measured zeroes', () => {
   const lines=sgNflSnapshotRows(new Map<string, unknown>([['TEAM_KC',{pass_yd:300}],['KC',{sack:2,pts_allow_0:1}],['123',{pass_yd:300,pass_td:2}],['124',{gms_active:1,gp:1,pos_rank_ppr:999}]]))
   expect(lines.map(x=>x.playerId)).toEqual(['nfl:def:KC','123','124'])
