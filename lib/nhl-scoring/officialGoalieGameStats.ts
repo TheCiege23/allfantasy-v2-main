@@ -59,7 +59,7 @@ export function carryOfficialNhlGoalieStats(existing: {
   officialGoalieGameStats: proof }
 }
 
-/** Paginate one date with stable game/player order; refuse incomplete or duplicate responses. */
+/** Paginate one date in a fixed order; refuse incomplete or duplicate responses. */
 export async function fetchOfficialNhlGoalieDay(date: string, fetchImpl: typeof fetch = fetch,
   deadlineAt?: number): Promise<OfficialNhlGoalieGame[]> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('INVALID_NHL_DATE')
@@ -69,9 +69,12 @@ export async function fetchOfficialNhlGoalieDay(date: string, fetchImpl: typeof 
     const url = new URL('https://api.nhle.com/stats/rest/en/goalie/summary')
     url.searchParams.set('isAggregate', 'false')
     url.searchParams.set('isGame', 'true')
-    url.searchParams.set('cayenneExp', `gameDate="${date}"`)
+    // The filter and order NHL.com's own by-game report sends: the API answers 400 to others.
+    // See fetchOfficialNhlSkaterDay.
+    url.searchParams.set('cayenneExp', `gameDate<="${date} 23:59:59" and gameDate>="${date}" and gameTypeId=2`)
     url.searchParams.set('sort', JSON.stringify([
-      { property: 'gameId', direction: 'ASC' }, { property: 'playerId', direction: 'ASC' },
+      { property: 'wins', direction: 'DESC' }, { property: 'savePct', direction: 'DESC' },
+      { property: 'playerId', direction: 'ASC' },
     ]))
     url.searchParams.set('limit', '100')
     url.searchParams.set('start', String(rows.length))
