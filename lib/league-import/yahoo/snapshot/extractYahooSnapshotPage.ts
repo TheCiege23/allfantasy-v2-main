@@ -11,7 +11,8 @@
  * and the reply is parsed as JSON only — nothing in it is ever executed, fetched or followed.
  *
  * Screenshots go through `readImageWithVision`, the one shared vision call (Claude first, then
- * OpenAI), so they inherit its spend switch and provider order.
+ * OpenAI), so they inherit its spend switch, its provider order and its spend record: a screenshot
+ * page is recorded under the same feature name as a text page.
  *
  * 🛑 AND IF THAT FAILS, EVERY OTHER CONFIGURED PROVIDER. Measured in production 2026-11-15: the first
  * real page sent was refused with Anthropic 401 `invalid x-api-key` — the same key that had been
@@ -207,6 +208,7 @@ export async function extractYahooSnapshotPage(
     system: YAHOO_SNAPSHOT_SYSTEM_PROMPT,
     question: 'Transcribe this screenshot of a Yahoo league page as instructed.',
     maxTokens: 8_000,
+    meter: { feature: METER_FEATURE, userId },
   })
   if (read.status === 'ok') return parseYahooSnapshotReply(read.text)
   if (read.status === 'disabled') return { status: 'disabled' }

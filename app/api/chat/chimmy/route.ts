@@ -2095,7 +2095,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
 
   const screenshotTask: Promise<string | undefined> =
     hasImage && imageFile
-      ? parseScreenshotWithVision(imageFile, message)
+      ? parseScreenshotWithVision(imageFile, message, { userId, leagueId: leagueSnapshot?.id ?? null })
       : Promise.resolve(undefined)
   const insightTask: Promise<{ summary?: string; sources: string[] } | undefined> =
     /*

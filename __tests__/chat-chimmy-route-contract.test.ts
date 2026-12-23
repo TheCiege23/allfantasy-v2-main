@@ -347,6 +347,31 @@ describe("POST /api/chat/chimmy contract", () => {
     } finally { interpret.mockRestore() }
   })
 
+  it('hands the screenshot reader the signed-in account and the authorized league, so the read is recorded as spend', async () => {
+    readAnswerAllowanceMock.mockResolvedValueOnce({ kind: 'free', planName: 'Free Chimmy', limit: 2,
+      used: 0, remaining: 2, resetsAt: '2026-10-26T00:00:00.000Z' })
+    const vision = await import('@/lib/chimmy/screenshotVision')
+    const interpret = vi.spyOn(vision, 'parseScreenshotWithVision').mockResolvedValue('Trade team: Rival\nTrade gives: Player A\nTrade receives: Player B')
+    try {
+      const file = new File(['screenshot'], 'trade.png', { type: 'image/png' })
+      Object.defineProperty(file, 'arrayBuffer', { value: async () => new TextEncoder().encode('screenshot').buffer })
+      const form = new FormData()
+      form.set('message', 'Should I trade this player?')
+      form.set('leagueId', 'league-1')
+      form.set('image', file)
+      const request = await buildMultipartRequest()
+      vi.spyOn(request, 'formData').mockResolvedValue(form)
+      const { POST } = await import('@/app/api/chat/chimmy/route')
+      await POST(request as any)
+
+      expect(interpret).toHaveBeenCalledTimes(1)
+      const [sentFile, sentMessage, who] = interpret.mock.calls[0]!
+      expect((sentFile as File).type).toBe('image/png')
+      expect(sentMessage).toBe('Should I trade this player?')
+      expect(who).toEqual({ userId: 'user-1', leagueId: 'league-1' })
+    } finally { interpret.mockRestore() }
+  })
+
   it("returns 401 when unauthenticated", async () => {
     getServerSessionMock.mockResolvedValueOnce(null)
 
