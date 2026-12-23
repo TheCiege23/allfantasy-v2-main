@@ -3,7 +3,7 @@ import { secretsMatch } from '@/lib/security/secretCompare'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
-import { AGG_PREFIX as H2H_AGG_PREFIX, getLeagueH2H } from '@/lib/league-history/sleeperH2HService'
+import { AGG_PREFIX as H2H_AGG_PREFIX, getLeagueH2H, reuseSleeperReads, type SleeperRead } from '@/lib/league-history/sleeperH2HService'
 import {
   buildWeeklyRecap,
   postWeeklyRecapAsChimmy,
@@ -45,9 +45,11 @@ export const maxDuration = 300
  * undeliverable checks apply. It used to be one email per league per member, sent straight to Resend
  * past all three. We cannot email leaguemates who aren't on AllFantasy — that is what sharing is for.
  *
- * Cron: Tuesdays 14:00, 15:00 and 16:00 UTC (cron-schedule.json) — three fires so the whole sweep
- * fits; a league already recapped that week costs nothing on a later fire. Manual: a signed-in league member may pass
- * ?leagueId= to post their league's recap now (still deduped).
+ * Cron: Tuesdays hourly, 14:00 to 19:00 UTC (cron-schedule.json) — six fires so the whole sweep fits. A
+ * fire recaps about 200 to 300 leagues; three of them left 286 of 1,037 out on 2026-12-15 and 85 on 12-22.
+ * ⚠ Add fires, not parallel leagues: one league is about 25 Sleeper calls, so walking them one at a time
+ * is already near Sleeper's 1,000-a-minute limit. A league already recapped that week costs nothing on
+ * a later fire. Manual: a signed-in league member may pass ?leagueId= to post their league's recap now (still deduped).
  */
 
 /**
@@ -55,6 +57,15 @@ export const maxDuration = 300
  * call per week of every past season, and a rate-limited one is cached with seasons missing.
  */
 const COLD_LEAGUES_PER_FIRE = 40
+
+/** The sweep stops here, with headroom under maxDuration for the notifications that follow it. */
+const TIME_BUDGET_MS = 240_000
+/**
+ * The weekly-story push runs after the sweep, so it cannot cost a league its recap. Its own cut-off sits
+ * past the sweep's: under the sweep's budget, a fire that used its time dropped the story, and all nine
+ * fires from 2026-12-08 to 2026-12-22 did.
+ */
+const STORY_CUTOFF_MS = 270_000
 
 const SLEEPER_BASE = 'https://api.sleeper.app/v1' // db-first-exception: platform feed for the week's results
 
@@ -74,21 +85,25 @@ async function postRecapForLeague(
   ownerUserId: string,
   leagueName: string,
   settings: unknown = null,
+  /** Shared by a whole fire: the NFL state is the same for every league. */
+  readState: SleeperRead = j,
 ) {
+  // The sync below reads this league's rosters, users and weeks; the recap needs the same ones.
+  const read = reuseSleeperReads(j)
   /*
    * Review mode (lib/recap-review): the recap is written exactly as below but HELD as a draft for
    * the commissioner instead of posted. Not when Chimmy is quiet — nothing could post it, so the
    * league gets the same "switched off" answer it gets today.
    */
   const review = recapReviewOn(settings) && readChimmySpeaksUp(settings)
-  const h2h = await getLeagueH2H(sleeperLeagueId)
+  const h2h = await getLeagueH2H(sleeperLeagueId, read)
   const awards = h2h?.latestWeekAwards
   if (!h2h || !awards) return { posted: false, reason: 'no completed week synced yet', emailsSent: 0 }
 
   // Freshness guard: only recap the CURRENT NFL season. In preseason the newest
   // synced games are LAST season's — without this, the first cron fire of a new
   // season would post a stale "final week of last year" recap to every league.
-  const state = await j<{ season?: string }>(`/state/nfl`)
+  const state = await readState<{ season?: string }>(`/state/nfl`)
   if (state?.season && String(state.season) !== awards.season) {
     return { posted: false, reason: `no completed week this season yet (newest synced: ${awards.season})`, emailsSent: 0 }
   }
@@ -102,9 +117,9 @@ async function postRecapForLeague(
 
   // ── Results and standings: straight from the Sleeper week feed ──
   const [rosters, users, matchups] = await Promise.all([
-    j<WireRoster[]>(`/league/${sleeperLeagueId}/rosters`),
-    j<WireUser[]>(`/league/${sleeperLeagueId}/users`),
-    j<WireMatchup[]>(`/league/${sleeperLeagueId}/matchups/${awards.week}`),
+    read<WireRoster[]>(`/league/${sleeperLeagueId}/rosters`),
+    read<WireUser[]>(`/league/${sleeperLeagueId}/users`),
+    read<WireMatchup[]>(`/league/${sleeperLeagueId}/matchups/${awards.week}`),
   ])
   const text = buildWeeklyRecap({ leagueName, sleeperLeagueId, h2h, awards, rosters, users, matchups })
   if (review) {
@@ -151,13 +166,13 @@ export async function GET(req: NextRequest) {
       { jobName: 'cron-weekly-awards', trigger: 'cron' },
       async () => {
         const startedAt = Date.now()
-        const TIME_BUDGET_MS = 240_000
+        const readState = reuseSleeperReads(j)
         /*
          * EVERY Sleeper league, not the first hundred. The old `take: 100` had no order, so Postgres
          * returned about the same hundred each week: on 2026-10-12, 421 of 528 current-season Sleeper
          * leagues had never had a recap. planRecapSweep drops the ones already recapped this week (so a
          * later fire costs nothing for them), caps never-synced leagues per fire, and puts leagues with
-         * more AllFantasy members first. The schedule fires three times on Tuesday to finish the walk.
+         * more AllFantasy members first. The schedule fires six times on Tuesday to finish the walk.
          */
         const allLeagues = await prisma.league.findMany({
           where: { platform: 'sleeper', platformLeagueId: { not: '' } },
@@ -225,7 +240,7 @@ export async function GET(req: NextRequest) {
             continue
           }
           try {
-            const r = await postRecapForLeague(l.id, l.platformLeagueId, l.userId, l.name ?? 'League', l.settings)
+            const r = await postRecapForLeague(l.id, l.platformLeagueId, l.userId, l.name ?? 'League', l.settings, readState)
             if ('held' in r && r.held) held += 1
             if (r.posted) {
               posted += 1
@@ -249,7 +264,7 @@ export async function GET(req: NextRequest) {
          * 🛑 THE SAME FIRST-HUNDRED BUG THE SLEEPER LOOP FIXED (2026-11-15). This read `take: 100` with no order, so past
          * a hundred opted-in leagues the same ones were recapped every week and the rest never. Now every opted-in league,
          * minus the ones already recapped this week (a later fire costs nothing for them); the time budget still bounds
-         * a fire, and the schedule fires three times on Tuesday to finish the walk.
+         * a fire, and the schedule fires six times on Tuesday to finish the walk.
          */
         const optedInNative = await prisma.league.findMany({
           where: {
@@ -302,9 +317,9 @@ export async function GET(req: NextRequest) {
           }
         }
         /*
-         * The weekly-story push rides this Tuesday fire (the cron registry is full). It runs only
-         * with 30s of budget left, AFTER every league's recap, so it can never cost a recap its
-         * slot; a skipped week is caught by a manual re-run, which its per-user dedupe makes safe.
+         * The weekly-story push rides this Tuesday fire (the cron registry is full). It runs AFTER
+         * every league's recap, so it can never cost a recap its slot, and up to its own cut-off
+         * (STORY_CUTOFF_MS). Later fires repeat it safely: it is deduped per user per week.
          */
         /*
          * "Your recap is ready — share it", one per person per week. Sent before the story push so the
@@ -315,7 +330,7 @@ export async function GET(req: NextRequest) {
           baseUrl: getBaseUrl(),
         })
         const stories =
-          Date.now() - startedAt < TIME_BUDGET_MS - 30_000
+          Date.now() - startedAt < STORY_CUTOFF_MS
             ? await notifyWeeklyStories(new Date(), recapPush.notified)
             : { targeted: 0, sent: 0, skipped: 0, deferred: true as const }
         return {
