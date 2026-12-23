@@ -221,7 +221,9 @@ async function maybeRepairRedraftRosterOwner(args: {
   const safeToRepair =
     currentOwnerId.startsWith('roster:') ||
     currentOwnerId === trimmed(args.team?.platformUserId) ||
-    currentOwnerId === trimmed(args.genericRoster?.platformUserId)
+    currentOwnerId === trimmed(args.genericRoster?.platformUserId) ||
+    // The team's own row id names no manager, so whoever claimed the team takes it from nobody.
+    (currentOwnerId === trimmed(args.team?.id) && preferredOwnerId === trimmed(args.team?.claimedByUserId))
 
   if (!safeToRepair) {
     return { roster: args.roster, repairedOwnerId: null }
@@ -266,6 +268,35 @@ async function maybeRepairRedraftRosterOwner(args: {
     roster: updated,
     repairedOwnerId: preferredOwnerId,
   }
+}
+
+/**
+ * The season roster a team answers to.
+ *
+ * 🛑 THE TEAM'S OWN ROW ID IS ASKED FOR FIRST. It is the key of a team that had no manager, and of every
+ * team whose manager runs several (`seasonRosterOwnerKeys`). For the second kind the platform id is also
+ * a candidate, and it can be the key of that manager's OTHER team — asked for together, the database
+ * answers with either.
+ */
+async function findSeasonRosterFor(
+  seasonId: string,
+  team: MinimalLeagueTeam | null,
+  ownerIds: string[],
+): Promise<MinimalRedraftRoster | null> {
+  const find = (ids: string[]) =>
+    prisma.redraftRoster.findFirst({
+      where: { seasonId, ownerId: { in: ids } },
+      select: {
+        id: true,
+        seasonId: true,
+        leagueId: true,
+        ownerId: true,
+        ownerName: true,
+        teamName: true,
+        avatarUrl: true,
+      },
+    })
+  return (team ? await find([team.id]) : null) ?? (await find(ownerIds))
 }
 
 export type RedraftRosterLookupArgs = {
@@ -401,21 +432,7 @@ async function resolveRedraftRosterLookupCore(args: RedraftRosterLookupArgs): Pr
   })
 
   if (requestedOwnerIdCandidates.length > 0) {
-    const requestedMappedRoster = await prisma.redraftRoster.findFirst({
-      where: {
-        seasonId: season.id,
-        ownerId: { in: requestedOwnerIdCandidates },
-      },
-      select: {
-        id: true,
-        seasonId: true,
-        leagueId: true,
-        ownerId: true,
-        ownerName: true,
-        teamName: true,
-        avatarUrl: true,
-      },
-    })
+    const requestedMappedRoster = await findSeasonRosterFor(season.id, requestedTeam, requestedOwnerIdCandidates)
 
     if (requestedMappedRoster) {
       return {
@@ -497,21 +514,7 @@ async function resolveRedraftRosterLookupCore(args: RedraftRosterLookupArgs): Pr
     }
   }
 
-  const viewerRoster = await prisma.redraftRoster.findFirst({
-    where: {
-      seasonId: season.id,
-      ownerId: { in: ownerIdCandidates },
-    },
-    select: {
-      id: true,
-      seasonId: true,
-      leagueId: true,
-      ownerId: true,
-      ownerName: true,
-      teamName: true,
-      avatarUrl: true,
-    },
-  })
+  const viewerRoster = await findSeasonRosterFor(season.id, viewerTeam, ownerIdCandidates)
 
   if (!viewerRoster) {
     return {
