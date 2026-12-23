@@ -75,7 +75,7 @@ async function bridge(ctx,cookies,host){
       }
     })
 }
-module.exports=async function creation({browser,uid,login,db,sport,mobile}){
+module.exports=async function creation({browser,uid,login,db,sport,mobile,continueLeague}){
   const {cookies,host}=await login(uid)
   const ctx=await browser.newContext({serviceWorkers:'block',isMobile:mobile,hasTouch:mobile,
     viewport:mobile?{width:390,height:844}:{width:1440,height:900}})
@@ -100,7 +100,7 @@ module.exports=async function creation({browser,uid,login,db,sport,mobile}){
     await fill('g30-league-name',name)
     await click('g30-team-count-decrease')
     await click('g30-team-count-increase')
-    await fill('g30-team-count','8')
+    await fill('g30-team-count',continueLeague?'6':'8')
     await click('g30-privacy-public')
     await click('g30-privacy-private')
     await click('g30-next')
@@ -157,11 +157,21 @@ module.exports=async function creation({browser,uid,login,db,sport,mobile}){
     assert.equal(config.auctionHoldback,30)
     assert.equal(config.franchiseTagEnabled,true)
     console.log('CAP_UI',label,'created')
+    if(continueLeague){
+      assert.deepEqual(errors,[])
+      step='same-league'
+      await ctx.close()
+      return await continueLeague(league)
+    }
     step='commissioner'
     await rules(page,db,leagueId)
     assert.deepEqual(errors,[])
     console.log('CAP_UI',label,'PASS')
   }catch(e){
+    if(continueLeague){
+      console.log('CAP_CHAIN',sport,'FAIL',step,e.code,e.message.split('\n')[0].slice(0,130),e.actual?.toString()?.slice(0,36),e.stack?.split('\n').find(l=>l.includes('scripts/salary-cap-'))?.trim())
+      throw e
+    }
     const info=await page?.evaluate(()=>[location.pathname.replace(/\/[a-z0-9-]{20,}/gi,'/id'),
       Array.from(document.querySelectorAll('[role=alert]')).map(x=>x.innerText.slice(0,90)).slice(0,3),
       Array.from(document.querySelectorAll('button[data-testid],input[data-testid]')).filter(x=>x.offsetWidth).map(x=>x.dataset.testid).slice(-10)]).catch(()=>[])

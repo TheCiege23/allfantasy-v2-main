@@ -10,7 +10,7 @@ function fixture(path, overrides) {
 }
 // The observer needs an existing first week rather than a new midseason league.
 // Only this seeding process uses the fixture. The web cron reads real SportsGame rows.
-if(process.env.CAP_QA_WEEK==='1')fixture('../lib/redraft/seasonStartWeek',{
+if(process.env.CAP_QA_WEEK==='1'||process.env.CAP_QA_CHAIN==='1')fixture('../lib/redraft/seasonStartWeek',{
   resolveSeasonStartWeek:async()=>({startWeek:1}),
 })
 fixture('../lib/season-week/deriveDailySportSeasonStart', {
@@ -29,7 +29,7 @@ fixture('../lib/sports-data/riScheduleCache', {
   readScoringScheduleWindow: async () => ({ games: [{ status: final ? 'final' : 'scheduled', seasonType: 'regular' }] }),
 })
 const { recordVerifiedSoccerGameweeks, recordDerivedDailySportSeasonStart } = require('../lib/season-week/dailySportSeasonStarts')
-for (const year of [2031, 2032]) {
+for (const year of (process.env.CAP_QA_CHAIN==='1'?[2027,2028,2029]:[2031,2032])) {
   // A verified soccer gameweek starts on Friday. Offset the opener for each year.
   const friday = 20 + (12 - new Date(Date.UTC(year, 7, 20)).getUTCDay()) % 7
   assert.ok(recordVerifiedSoccerGameweeks(year, Array.from({ length: 38 }, (_, i) =>
@@ -45,10 +45,10 @@ const { finalizeRedraftWeek } = require('../lib/redraft/weekFinalizer')
 const { scoreActivePlayoffRound } = require('../lib/playoff-runtime/playoffRoundScoring')
 const { buildLeagueStatScorer } = require('../lib/redraft/scoringEngine')
 const noop = async () => {}
-module.exports = async function play(db, leagueId, seasonId, owners, position, firstOnly=false) {
+module.exports = async function play(db, leagueId, seasonId, owners, position, firstOnly=false, chain=null) {
   currentWeek = 1
   final = false
-  const { sport, season, settings } = await db.league.findUniqueOrThrow({ where: { id: leagueId } })
+  const { sport, season, settings, playoffTeams } = await db.league.findUniqueOrThrow({ where: { id: leagueId } })
   if (!await db.redraftMatchup.count({ where: { seasonId } })) await syncCompletedDraftToRedraftSeason(leagueId)
   const row = await db.redraftSeason.findUniqueOrThrow({ where: { id: seasonId } })
   assert.equal(row.season, season)
@@ -62,8 +62,8 @@ module.exports = async function play(db, leagueId, seasonId, owners, position, f
   for (const team of teams) {
     const idx = owners.indexOf(team.ownerId)
     const roster = await db.redraftRosterPlayer.findMany({ where: { rosterId: team.id, droppedAt: null } })
-    assert.equal(roster.length, firstOnly || season === 2031 ? 1 : 3, 'draft sync ' + season + ' roster size ' + roster.length)
-    const starter = roster.find(p => p.playerId.includes(firstOnly || season === 2031 ? '-vet-' : '-rookie-'))
+    assert.equal(roster.length, chain ? chain.roster : firstOnly || season === 2031 ? 1 : 3, 'draft sync ' + season + ' roster size ' + roster.length)
+    const starter = roster.find(p => p.playerId.includes(firstOnly || season === (chain?.year??2031) ? '-vet-' : '-rookie-'))
     assert.ok(starter, 'missing starter')
     scores.set(team.id, unit * (idx + 1))
     for (const p of roster) {
@@ -72,6 +72,7 @@ module.exports = async function play(db, leagueId, seasonId, owners, position, f
       players.push({ playerId: p.playerId, sport: p.sport, season, stats: { [stat]: active ? idx + 1 : 99 } })
     }
   }
+  if(chain)console.log('CAP_CHAIN',sport,leagueId,'scoring',season,row.playoffStartWeek,row.totalWeeks)
   const roller = () => rollSeasonWeeks({ prisma: db })
   const post = () => rollPostseason({ prisma: db })
   const seal = (week, rosterIds) => finalizeRedraftWeek({ seasonId, week, rosterIds }, {
@@ -103,7 +104,7 @@ module.exports = async function play(db, leagueId, seasonId, owners, position, f
     } else {
       if (week === row.playoffStartWeek) {
         const seeds = await db.redraftPlayoffSeed.findMany({ where: { seasonId }, orderBy: { seed: 'asc' } })
-        assert.deepEqual(seeds.map(s => s.rosterId), [...scores.keys()].sort((a,b) => scores.get(b)-scores.get(a)).slice(0,4))
+        assert.deepEqual(seeds.map(s => s.rosterId), [...scores.keys()].sort((a,b) => scores.get(b)-scores.get(a)).slice(0,chain?playoffTeams:4))
       }
       const round = await scoreActivePlayoffRound({ seasonId, calendarWeek: week }, {
         prisma: db, finalizeWeek: args => seal(args.week, args.rosterIds),

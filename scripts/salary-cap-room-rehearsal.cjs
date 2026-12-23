@@ -354,12 +354,27 @@ async function run() {
   const browser = E.CAP_QA_BROWSER === '1' ? await openBrowser() : null
   try {
     const tenantId = 'allfantasy'
-    const groups = { pair: ['SOCCER','NBA'], pro: ['MLB','NHL'], college: ['NCAAF','NCAAB'], smoke: ['NFL'], a: ['SOCCER', 'NBA', 'NFL'], b: ['MLB', 'NHL', 'NCAAF', 'NCAAB'] }
+    const groups = { ...Object.fromEntries(['SOCCER','NFL','NBA','NHL','MLB','NCAAF','NCAAB'].map(s=>[s,[s]])), pair: ['SOCCER','NBA'], pro: ['MLB','NHL'], college: ['NCAAF','NCAAB'], smoke: ['NFL'], a: ['SOCCER', 'NBA', 'NFL'], b: ['MLB', 'NHL', 'NCAAF', 'NCAAB'] }
     const sports = E.CAP_QA_GROUP ? groups[E.CAP_QA_GROUP] : [...groups.a, ...groups.b]
     assert.ok(Array.isArray(sports) && sports.length > 0)
     await db.appUser.createMany({
       data: managers.map(id => ({ id, email: id + '@example.invalid', username: 'qa' + id.slice(0, 12) })),
     })
+    if(E.CAP_QA_CHAIN==='1'){
+      assert.equal(E.RAILWAY_SERVICE_NAME,'salary-cap-worker')
+      const chain=require('./salary-cap-same-league.cjs')
+      for(const sport of sports){
+        await require('./salary-cap-staging-ui.cjs')({browser,uid:managers[0],login,db,sport,mobile:false,
+          continueLeague:async league=>{
+            try{await chain({league,db,managers,login,play})}
+            finally{
+              await db.playerWeeklyScore.deleteMany({where:{playerId:{startsWith:'test-'+league.id+'-'}}})
+              await db.draftPoolCache.deleteMany({where:{leagueId:league.id}})
+            }
+          }})
+      }
+      return
+    }
     if (E.CAP_QA_WIZARD==='1') {
       for (const sport of sports) {
         for (const mobile of [false,true]) {
