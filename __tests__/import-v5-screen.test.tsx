@@ -3,6 +3,7 @@
  * per-platform guide. Each guards a failure the redesign was written against — see ImportGuide's
  * header for the research behind them.
  */
+import { IMPORT_PROVIDER_UI_OPTIONS } from '@/lib/league-import/provider-ui-config'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 
@@ -68,12 +69,25 @@ describe('wrong-box paste hint', () => {
     expect(document.querySelector('.af-im-wrongbox')).toBeNull()
   })
 
-  it('offers no switch to a paused platform', () => {
-    render(<ImportV4 defaultProvider="espn" />)
-    const input = document.querySelector<HTMLInputElement>('[data-testid="import-discovery-account"]')!
-    fireEvent.change(input, { target: { value: 'https://football.fantasysports.yahoo.com/f1/123456' } })
-    expect(document.querySelector('.af-im-wrongbox')?.textContent).toMatch(/coming soon/i)
-    expect(screen.queryByRole('button', { name: /Switch to Yahoo/ })).toBeNull()
+  it('offers no switch to a paused platform, and one once it is live', () => {
+    const paste = () => {
+      const view = render(<ImportV4 defaultProvider="espn" />)
+      const input = document.querySelector<HTMLInputElement>('[data-testid="import-discovery-account"]')!
+      fireEvent.change(input, { target: { value: 'https://football.fantasysports.yahoo.com/f1/123456' } })
+      return view
+    }
+    const yahoo = IMPORT_PROVIDER_UI_OPTIONS.find((o) => o.provider === 'yahoo')!
+    yahoo.available = false
+    try {
+      const paused = paste()
+      expect(document.querySelector('.af-im-wrongbox')?.textContent).toMatch(/coming soon/i)
+      expect(screen.queryByRole('button', { name: /Switch to Yahoo/ })).toBeNull()
+      paused.unmount()
+    } finally {
+      yahoo.available = true
+    }
+    paste()
+    expect(screen.getByRole('button', { name: /Switch to Yahoo/ })).toBeTruthy()
   })
 })
 

@@ -18,13 +18,13 @@ describe('NocturneImport — canonical landing funnel (no legacy guest import)',
    * a contract test is to fail when the table changes so a human confirms the
    * change was intended.
    */
-  it('availability comes from the authoritative provider-ui-config (Yahoo is off until Yahoo approves access)', () => {
+  it('availability comes from the authoritative provider-ui-config (Yahoo live since 2026-12-22)', () => {
     expect(isImportProviderAvailable('sleeper')).toBe(true)
     expect(isImportProviderAvailable('espn')).toBe(true)
     expect(isImportProviderAvailable('fantrax')).toBe(true)
     expect(isImportProviderAvailable('mfl')).toBe(true)
     expect(isImportProviderAvailable('fleaflicker')).toBe(true)
-    expect(isImportProviderAvailable('yahoo')).toBe(false)
+    expect(isImportProviderAvailable('yahoo')).toBe(true)
   })
 
   it('the username survives the /import prefill contract (page → client → flow)', () => {
