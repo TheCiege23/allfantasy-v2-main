@@ -77,11 +77,17 @@ describe('the shared league heading', () => {
     }
   })
 
-  it('the status pill under the league name is 12px too, over its own inline 11px', () => {
-    // components/core-app/LeagueProgress.tsx sets fontSize 11 inline, so the heading's rule must be !important to win.
+  it('the status pill is 12px at its source, so the heading no longer overrides its size', () => {
+    // The pill sets its size in an inline style, which only the component can change for every screen at once.
+    const source = readFileSync(join(process.cwd(), 'components/core-app/LeagueProgress.tsx'), 'utf8')
+    const sizes = [...source.matchAll(/fontSize:\s*(\d+)/g)].map((m) => Number(m[1]))
+    expect(sizes.length).toBeGreaterThan(0)
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(12)
     const pill = RULES.filter((r) => r.at === null && r.selector === '.nl-heading-name [data-league-progress]')
     expect(pill).toHaveLength(1)
-    expect(pill[0].body).toMatch(/font-size:\s*1[2-9]px\s*!important/)
+    expect(pill[0].body).not.toMatch(/font-size/)
+    // On a line of its own under the name, the pill lines up with the sport line below it.
+    expect(pill[0].body).toMatch(/margin-inline-start:\s*0\s*!important/)
   })
 
   it("the member menu's second lines are 12px or larger", () => {
@@ -161,5 +167,39 @@ describe('a phone held sideways (wide enough for the desktop layout, under 500px
     const note = rule('.nl-synced-bar .nl-synced-note')
     expect(note).toHaveLength(1)
     expect(note[0].body).toMatch(/flex:1 1 \d+px/)
+  })
+})
+
+describe('a phone, where the top bar already shows the league picture, name and settings gear', () => {
+  const HEAD = '.nl-workspace:has(>.nl-mobile-top) .nl-league-heading:not([data-format]):not([data-compact=true])'
+  const phone = RULES.filter((r) => r.at === '@media(max-width:767px)' && r.selector.includes(':has(>.nl-mobile-top)'))
+  const sideways = RULES.filter((r) => r.at === '@media(max-width:767px)and(max-height:500px)')
+
+  it('does not repeat them in the heading below', () => {
+    // Measured 2026-12-23 at 280x653 (Fold cover): an imported league's heading ended 496px down with them, 343px without.
+    const hidden = phone.filter((r) => /display:\s*none/.test(r.body))
+    expect(hidden).toHaveLength(1)
+    const parts = hidden[0].selector.split(',').map((one) => one.trim().slice(HEAD.length))
+    // Direct children only: the Go-to button inside the synced bar is an .nl-button too, and it must stay.
+    expect(parts.sort()).toEqual(['>.nl-button', '>.nl-heading-avatar', '>.nl-member-menu-wrap'])
+  })
+
+  it('keeps the league name in the page for screen readers instead of removing it', () => {
+    const name = phone.filter((r) => endsOn(r.selector, /\.nl-heading-name>h1$/))
+    expect(name).toHaveLength(1)
+    expect(name[0].body).toContain('clip:rect(0 0 0 0)')
+    expect(name[0].body).not.toMatch(/display:\s*none|visibility:\s*hidden/)
+  })
+
+  it('only where a top bar exists, and never on an art banner or the compact strip', () => {
+    expect(phone.length).toBe(2)
+    expect(sideways.length).toBeGreaterThan(0)
+    for (const r of [...phone, ...sideways]) for (const one of r.selector.split(',')) expect(one.trim().startsWith(HEAD)).toBe(true)
+  })
+
+  it('held sideways, the badges go and the note sits beside its button', () => {
+    expect(sideways.some((r) => endsOn(r.selector, /\.nl-badges$/) && /display:\s*none/.test(r.body))).toBe(true)
+    expect(sideways.some((r) => endsOn(r.selector, /\.nl-heading-name$/) && /flex-direction:\s*row/.test(r.body) && /flex-wrap:\s*wrap/.test(r.body))).toBe(true)
+    expect(sideways.some((r) => endsOn(r.selector, /\.nl-synced-note$/) && /flex:\s*1 1 220px/.test(r.body))).toBe(true)
   })
 })
