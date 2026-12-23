@@ -152,3 +152,21 @@
     white-space: normal;
   }
 }
+
+/*
+ * A ROW THAT SHOWS THE LEAGUE STATUS PILL LETS ITS LEAGUE NAME WRAP (2026-12-23).
+ *
+ * The name and the pill share one line that is cut with "…". A name longer than the column pushed the pill
+ * past that cut, so the result ("Voted out · W12") was not on screen at all, at every width. With a pill, the
+ * name wraps and the pill follows it, on the next line when it has to. Side by side, the league column is
+ * never narrower than the widest pill (146px plus its 5px gap); the opponent column gives way first.
+ */
+.af-core .af-wrw-league:has([data-league-progress]) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@container wrw (min-width: 560.02px) {
+  .af-core .af-wrw-row:has([data-league-progress]) {
+    grid-template-columns: minmax(152px, 1fr) minmax(0, 1.3fr) auto;
+  }
+}

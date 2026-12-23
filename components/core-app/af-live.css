@@ -3290,3 +3290,13 @@
 .af-live-matchup[data-compact='true'] .af-live-matchup-meta {
   margin: 0;
 }
+
+/*
+ * A league line with a status pill may wrap (2026-12-23). In one line the pill took the room and the league
+ * name was cut to nothing on a 280-320px phone. When the name would get less than 96px, the pill and the
+ * points move to a second line.
+ */
+.af-live-mine-leagues li:has([data-league-progress]) { flex-wrap: wrap; row-gap: 2px; }
+.af-live-mine-leagues li:has([data-league-progress]) .af-live-mine-league { flex: 1 1 96px; max-width: max-content; }
+/* The pill follows the league name, and the points stay at the right edge on whichever line they land. */
+.af-live-mine-leagues li:has([data-league-progress]) .af-live-mine-league-pts { margin-left: auto; }

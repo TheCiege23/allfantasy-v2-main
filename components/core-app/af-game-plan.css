@@ -537,3 +537,11 @@
 .af-core .af-gp-stale a {
   color: var(--accent);
 }
+
+/*
+ * A league chip with a status pill may use two lines (2026-12-23). In one line the pill took the room and the
+ * league name was cut to a few letters on a narrow phone. When the name would get less than 96px, the pill and
+ * the platform move under it; a chip that tall gets a rounded box in place of the capsule.
+ */
+.af-core .af-gp-league:has([data-league-progress]) { flex-wrap: wrap; row-gap: 2px; padding-block: 5px; border-radius: 14px; }
+.af-core .af-gp-league:has([data-league-progress]) .af-gp-league-name { flex: 1 1 96px; }

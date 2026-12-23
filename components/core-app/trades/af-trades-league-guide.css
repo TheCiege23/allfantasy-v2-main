@@ -130,3 +130,25 @@ a.af-tlg-switch-row:focus-visible {
     width: auto;
   }
 }
+
+/*
+ * THE LEAGUE SWITCHER STAYS INSIDE THE SCREEN, AND THE STATUS PILL GETS A LINE WHEN IT NEEDS ONE (2026-12-23).
+ *
+ * Each row is a grid item, and a grid item is never narrower than its content unless its track says so. A long
+ * league name therefore pushed the whole row, pill included, off a phone screen (ending 150-300px past the edge
+ * at 280-430px wide). The tracks now allow it to shrink, so the name is the part cut with "…".
+ * A row with a pill may wrap: when the name would get less than 96px beside it, the pill and what follows it
+ * move to a second line and the name takes the first.
+ */
+.af-tlg-switch,
+.af-tlg-switch-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+.af-tlg-switch-row:has([data-league-progress]) {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.af-tlg-switch-row:has([data-league-progress]) .af-tlg-switch-name {
+  flex: 1 1 96px;
+  max-width: max-content;
+}
