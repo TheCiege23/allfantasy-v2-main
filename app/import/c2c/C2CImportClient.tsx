@@ -263,7 +263,7 @@ export function C2CImportClient() {
     }
   }
 
-  // Only platforms a real user can import from today (provider-ui-config).
+  // Only platforms a real user can import from today (provider-ui-config) — Yahoo is coming soon.
   const validProviders = IMPORT_PROVIDERS.filter((p) => isImportProviderAvailable(p))
 
   return (

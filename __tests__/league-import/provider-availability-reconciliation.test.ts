@@ -17,10 +17,13 @@ const EXPECTED_AVAILABILITY: Record<string, boolean> = {
   sleeper: true,
   espn: true,
   /*
-   * LIVE 2026-12-22. Yahoo enabled our Fantasy Sports API access, and the owner then imported a real
-   * 10-team league end to end. If every call 403s again, see the yahoo entry in provider-ui-config.ts.
+   * ⚠ OFF AGAIN 2026-09-13, the same day #795 switched it on. Yahoo gates the Fantasy Sports API behind
+   * an approval AllFantasy does not have yet: with connect fully working and a fresh consent, every
+   * fantasy call returned 403 "This application is not authorized to perform this action". The access
+   * request went in that day. Flip to true only once Yahoo approves AND a real Yahoo import exists — see
+   * the yahoo entry in provider-ui-config.ts. Do NOT delete or recreate the Yahoo app.
    */
-  yahoo: true,
+  yahoo: false,
   /*
    * Flipped 2026-08-27 with the missing piece built, not to unblock anything.
    * Fantrax has a live read API (`fxea`), so the import runs from a league id:

@@ -80,7 +80,7 @@ describe('quick create', () => {
     click('quick-create-bring')
     expect(screen.getByTestId('quick-create-import-sleeper').getAttribute('href')).toBe('/import?provider=sleeper')
     expect(screen.getByTestId('quick-create-import-espn').getAttribute('href')).toBe('/import?provider=espn')
-    expect(screen.getByTestId('quick-create-import-yahoo').getAttribute('href')).toBe('/import?provider=yahoo')
+    expect(screen.queryByTestId('quick-create-import-yahoo')).toBeNull()
     expect(screen.getByTestId('quick-create-imported')).toHaveTextContent('Old Sleeper League')
   })
 

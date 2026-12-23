@@ -1085,7 +1085,7 @@ export const translations: Record<string, Record<string, string>> = {
     "settings.referral.tryRefresh": "o actualiza la página.",
     "settings.connected.fantasyPlatformsTitle": "Plataformas fantasy e importación",
     "settings.connected.fantasyPlatformsBody":
-      "Vincula Sleeper para rankings e importaciones. Usa Importación para ligas de ESPN, Yahoo, MFL, Fleaflicker y Fantrax.",
+      "Vincula Sleeper para rankings e importaciones. Usa Importación para ligas de ESPN, MFL, Fleaflicker y Fantrax. Yahoo llega pronto.",
     "settings.connected.sleeper": "Sleeper",
     "settings.connected.linkedAs": "Vinculado como @{{username}}",
     "settings.connected.notLinked": "Sin vincular",
@@ -1137,7 +1137,7 @@ export const translations: Record<string, Record<string, string>> = {
     // Import league (wired)
     "import.title": "Importa tu liga",
     "import.subtitle":
-      "Sleeper ofrece la importación automática más amplia (todas las temporadas que encontremos). ESPN importa equipos y puntajes semanales; Fantrax, MFL y Fleaflicker usan vista previa y flujos de League Sync. Yahoo importa ligas de la NFL después de iniciar sesión con Yahoo.",
+      "Sleeper ofrece la importación automática más amplia (todas las temporadas que encontremos). ESPN importa equipos y puntajes semanales; Fantrax, MFL y Fleaflicker usan vista previa y flujos de League Sync. Yahoo llega pronto.",
     "import.settingsLink": "Conecta cuentas externas en",
     "import.settingsWord": "Ajustes",
     "import.providerStatus": "Estado del proveedor",
@@ -1167,7 +1167,7 @@ export const translations: Record<string, Record<string, string>> = {
     "import.provider.sleeper.detail": "Cualquier miembro con cuenta Sleeper vinculada puede importar.",
     "import.provider.espn.detail":
       "Cualquier miembro con ESPN vinculada puede importar. Las ligas privadas requieren cookies de ESPN guardadas en Ajustes.",
-    "import.provider.yahoo.detail": "Inicia sesión con Yahoo, aprueba el acceso de solo lectura y elige tus ligas de la NFL.",
+    "import.provider.yahoo.detail": "Aún no está disponible: estamos esperando que Yahoo apruebe nuestro acceso.",
     "import.provider.fantrax.detail": "Cualquier miembro puede importar con el ID de la liga de Fantrax.",
     "import.provider.mfl.detail":
       "Cualquier miembro puede importar con el ID de la liga de MFL y su clave API de MFL, guardada en Ajustes.",

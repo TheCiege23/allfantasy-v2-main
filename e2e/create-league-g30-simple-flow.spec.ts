@@ -164,8 +164,8 @@ test('shows import provider states without broken unsupported actions', async ({
   // derives from IMPORT_PROVIDER_UI_OPTIONS (lib/league-import/provider-ui-config.ts):
   // a provider is either `available` or `coming_soon`; there is no "limited beta"
   // state any more. Keep these two lists in step with that catalog.
-  const availableProviders = ['sleeper', 'espn', 'yahoo', 'fantrax', 'mfl', 'fleaflicker']
-  const comingSoonProviders = ['manual']
+  const availableProviders = ['sleeper', 'espn', 'fantrax', 'mfl', 'fleaflicker']
+  const comingSoonProviders = ['yahoo', 'manual']
 
   // An available provider is the only kind allowed to hand the user a link —
   // and it must go to the real import route for that provider.
@@ -187,6 +187,9 @@ test('shows import provider states without broken unsupported actions', async ({
     await expect(card.getByRole('link', { name: /start import/i })).toHaveCount(0)
   }
 
+  await expect(
+    page.getByTestId('g30-import-provider-yahoo').getByText(/not available yet/i)
+  ).toBeVisible()
 })
 
 test('locks advanced setup for non-commissioner and enables it for AF Commissioner', async ({ page }) => {

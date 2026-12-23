@@ -17,12 +17,6 @@ import { getImportPlatformStatus } from '@/lib/league-import/provider-ui-config'
 const getServerSessionMock = vi.hoisted(() => vi.fn())
 const requireVerifiedUserMock = vi.hoisted(() => vi.fn())
 
-/* Yahoo is live, so these run against the config with it switched off: closing it must still close it all. */
-vi.mock('@/lib/league-import/provider-ui-config', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@/lib/league-import/provider-ui-config')>()
-  real.IMPORT_PROVIDER_UI_OPTIONS.find((o) => o.provider === 'yahoo')!.available = false
-  return real
-})
 vi.mock('next-auth', () => ({ getServerSession: getServerSessionMock }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
 vi.mock('@/lib/auth-guard', () => ({ requireVerifiedUser: requireVerifiedUserMock, requireAgeConfirmedUser: requireVerifiedUserMock }))

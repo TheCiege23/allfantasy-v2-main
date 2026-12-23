@@ -3,7 +3,7 @@
  * The /legacy-import "Provider connection details" copy followed the provider config the wrong
  * way round: it called Fantrax, MFL and Fleaflicker "coming soon" — all three live — and told users
  * any member "with a linked Yahoo account can import", while Yahoo is switched off. It now says how
- * each live platform imports, and none is "not available yet" (Yahoo went live 2026-12-22). Pinned against
+ * each live platform imports, and only Yahoo is "not available yet". Pinned against
  * provider-ui-config's `available` flags, so the two cannot drift apart again.
  */
 import { describe, expect, it } from 'vitest'
@@ -22,9 +22,9 @@ describe('import provider help copy', () => {
       checked.push(o.provider)
       expect(NOT_YET[lang].test(detail), `${lang} ${o.provider}: "${detail}"`).toBe(!o.available)
     }
-    // Positive control: the loop really saw the platforms it is about, and the pattern catches a real "not yet".
+    // Positive control: the loop really saw the platforms it is about, including one that is off.
     expect(checked).toEqual(expect.arrayContaining(['sleeper', 'espn', 'yahoo', 'fantrax', 'mfl', 'fleaflicker']))
-    expect(NOT_YET[lang].test(lang === 'en' ? 'Not available yet' : 'Aún no está disponible')).toBe(true)
+    expect(IMPORT_PROVIDER_UI_OPTIONS.some((o) => !o.available && checked.includes(o.provider))).toBe(true)
   })
 
   it.each(['en', 'es'] as const)('%s: the help sentence no longer calls a live platform "coming soon"', (lang) => {

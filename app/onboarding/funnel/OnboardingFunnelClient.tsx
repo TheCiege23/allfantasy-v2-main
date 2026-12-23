@@ -372,7 +372,7 @@ export default function OnboardingFunnelClient({
         <div data-testid="onboarding-step-league-prompt" className="space-y-6">
           <h2 className="text-xl font-semibold text-white">Bring your league in</h2>
           <p className="text-white/80">
-            Already play on Sleeper, ESPN, Yahoo, Fantrax, MFL or Fleaflicker? Connect it and Chimmy starts checking your
+            Already play on Sleeper, ESPN, Fantrax, MFL or Fleaflicker? Connect it and Chimmy starts checking your
             lineup and your waiver wire. Read-only, about a minute. Or start a league here.
           </p>
           {/*
