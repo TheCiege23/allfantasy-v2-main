@@ -1021,10 +1021,12 @@ export type BookResult = {
   tradesUsed: number
   medianAdjustment: number | null
   refused: 'not_centred' | null
-  /** Which market was published: `current` (today's chart) or `dated` (`TRADE_MARKET_LEARNER=dated`). */
+  /** Which market was published: `dated` (each trade on its own day's chart; the default) or `current` (`TRADE_MARKET_LEARNER=current`). */
   learner?: 'current' | 'dated'
-  /** The dated market for this book and its gap to the current one — computed every run, published only when live. */
+  /** The dated market for this book and its gap to the current one — computed every run, whichever one publishes. */
   dated?: DatedBookComparison
+  /** Rows of the OTHER rule marked unpublished after this write (`retireOtherRuleRows`). Absent when there were none. */
+  retired?: number
 }
 
 /** One dynasty book's learned pick values (shadow — stored, read by nothing yet). */
@@ -1047,8 +1049,33 @@ function computeBookValues(gather: CompletedTradeGather): { values: CompletedTra
   return { values, medianAdjustment: adj.length ? adj[Math.floor(adj.length / 2)]! : null }
 }
 
-/** The dated market's rows carry their own version, so a row's model is recoverable from the row. */
-const DATED_CALCULATION_VERSION = 'ct3.0-dated'
+/**
+ * The dated market's rows carry their own version, so a row's model is recoverable from the row.
+ * 3.1 (2026-12-23): believed by evidence, limit ±40%, centred on the published players. 3.0 was shadow only and never written.
+ */
+const DATED_CALCULATION_VERSION = 'ct3.1-dated'
+
+/**
+ * WHEN THE RULE CHANGES, THE OTHER RULE'S PRICES STOP COUNTING AT ONCE.
+ *
+ * `writeBook` only writes the players a run publishes, and a grade reads any published row under 21 days old. So after a
+ * switch, every player the old rule published and the new one does not would keep the OLD rule's move for three weeks.
+ * At the 2026-12-23 switch that is 250 players across the four books, and they are the wrong ones to leave: the old rule
+ * pushed players whose price had fallen UP (see datedMarketLearner.ts), which is the fault the switch exists to fix.
+ *
+ * So once a book has been written, its rows from any OTHER calculation version are marked unpublished. Nothing is
+ * deleted, and it is scoped on purpose: same-rule rows from earlier runs are left to age out as before, so one thin run
+ * cannot empty a book. Switching back (`TRADE_MARKET_LEARNER=current`) retires this rule's rows the same way.
+ */
+async function retireOtherRuleRows(prisma: PrismaClient, concept: string, calculationVersion: string): Promise<number> {
+  const table = prisma.allFantasyMarketPlayerValue as { updateMany?: (args: unknown) => Promise<{ count: number }> }
+  if (typeof table.updateMany !== 'function') return 0
+  const r = await table.updateMany({
+    where: { sport: 'NFL', leagueConcept: concept, sourceVersion: COMPLETED_SOURCE_VERSION, published: true, calculationVersion: { not: calculationVersion } },
+    data: { published: false },
+  })
+  return r.count
+}
 
 async function writeBook(
   prisma: PrismaClient,
@@ -1155,8 +1182,11 @@ export async function recalculateFormatMarkets(
     const tradesUsed = datedLive ? datedBook.comparison.tradesUsed : gather.tradesUsed
     const published = values.filter((v) => v.published).length
     const refused = !dryRun && opts.requireCentred === true && published > 0 && !isCentred(medianAdjustment) ? ('not_centred' as const) : null
-    const written = !dryRun && refused === null ? await writeBook(prisma, concept, values, generatedAt, datedLive ? DATED_CALCULATION_VERSION : FORMAT_CALCULATION_VERSION) : 0
-    books.push({ book, concept, evaluated: values.length, published, written, tradesUsed, medianAdjustment, refused, learner: datedLive ? 'dated' : 'current', dated: datedBook.comparison })
+    const version = datedLive ? DATED_CALCULATION_VERSION : FORMAT_CALCULATION_VERSION
+    const written = !dryRun && refused === null ? await writeBook(prisma, concept, values, generatedAt, version) : 0
+    // Only after this book's own prices are in. Best effort: a failure leaves the old rows to age out, as they always did.
+    const retired = written > 0 ? await retireOtherRuleRows(prisma, concept, version).catch(() => 0) : 0
+    books.push({ book, concept, evaluated: values.length, published, written, tradesUsed, medianAdjustment, refused, learner: datedLive ? 'dated' : 'current', dated: datedBook.comparison, ...(retired > 0 ? { retired } : {}) })
   }
   // Every dynasty book, skipped or not: the pick market is its own measurement, and the caller decides which window to keep.
   const pickMarkets: PickBookResult[] = pickLearnerOn(opts.env)

@@ -21,8 +21,36 @@ import {
  * began in 2026, so older trades fall outside this market until values for those seasons can be inferred from the
  * trades themselves — the next step.
  *
- * ⚠ SHADOW FIRST. `TRADE_MARKET_LEARNER=dated` publishes these values; anything else keeps publishing the current ones
- * and records the gap between the two, so the switch is made on a measured comparison, not on faith.
+ * 🛑 THIS IS THE MARKET THAT PUBLISHES (2026-12-23, owner's go-ahead for "prices follow recent trades"). It ran in
+ * shadow for a month. Measured on 3,275 later trades it had never seen (six cut-off dates, Oct 1 to Dec 10, 2026; a
+ * trade's miss is how far apart its two sides price):
+ *
+ *     no trade data             miss 0.7564
+ *     the today's-chart market  miss 0.7431   1.75% better (± 0.48)
+ *     this market, old ±12 cap  miss 0.7433   1.73% better (± 0.35)   <- the cap, not the dating, was holding it back
+ *     this market, as below     miss 0.7269   3.89% better (± 0.65)
+ *     right sizes, wrong players              1.16% WORSE             <- the control: the gain is the players, not the size
+ *
+ * Nearly all of the gain is superflex dynasty (2,310 of the trades: +2.9% over the old market, ± 0.8). The other three
+ * books are level with it inside their error bars, never measurably worse. It was ahead in all six periods.
+ *
+ * What the old market got wrong, and why "a 1st three months ago, a 3rd now" graded badly: it measured every trade on
+ * TODAY's chart. A player whose price has fallen was traded, back then, for what he was worth back then, so against
+ * today's price each of those trades reads as an overpay and the market pushed him UP: 367 of 608 players whose own
+ * price fell 35% or more in 60 days. Measured on the day of each trade, that is 136 of 342.
+ *
+ * THREE THINGS CHANGED WITH THE SWITCH, all measured in the same run:
+ *   - THE MOVE IS BELIEVED IN PROPORTION TO THE EVIDENCE, n / (n + 10), where n is the trades the recency weights
+ *     leave. Five recent trades count for a third of what they measured, ten for half, thirty for three quarters.
+ *     That replaces the 4 / 8 / 12% steps.
+ *   - THE LIMIT IS ±40%, not ±12%. On the trades where a player's move was past 12%, letting it run was 5.3% closer
+ *     (± 1.1); past 25%, 5.9% closer (± 1.4). No limit at all measured only 0.4 points better than 40, so 40 stays
+ *     as the guard against one strange month.
+ *   - THE BOOK IS CENTRED ON THE PLAYERS IT PUBLISHES (`datedCentreRatio`): the market as a whole does not move, only
+ *     prices relative to each other. Without it the published median drifted as far as -3.3% in the smallest book,
+ *     which the writer's centring gate refuses. Accuracy was the same with it (3.89 against 3.84).
+ *
+ * `TRADE_MARKET_LEARNER=current` goes back to the today's-chart market at the next recalculation. No other value does.
  *
  * PURE apart from nothing — every function here takes its inputs and returns its answer.
  */
@@ -33,11 +61,14 @@ export const DATED_HALF_LIFE_DAYS = 90
 /** A trade is measured on a capture at most this many days before it, or not at all. */
 export const DATED_MAX_CAPTURE_GAP_DAYS = 14
 const DAY_MS = 24 * 60 * 60 * 1000
-/** The most the dated market moves a chart value, at any evidence level — the same ceiling as the current market. */
-const DATED_MAX_ADJUSTMENT = 12
+/** The most the dated market moves a chart value, whatever the evidence. See the header for the measurement. */
+export const DATED_MAX_ADJUSTMENT = 40
+/** A measured move is believed n / (n + this), n being the trades the recency weights leave. */
+export const DATED_SHRINK_TRADES = 10
 
+/** On unless `TRADE_MARKET_LEARNER=current`. A typo therefore leaves the measured-better market on, not off. */
 export function datedLearnerLive(env: NodeJS.ProcessEnv = process.env): boolean {
-  return String(env[TRADE_MARKET_LEARNER_ENV] ?? '').trim().toLowerCase() === 'dated'
+  return String(env[TRADE_MARKET_LEARNER_ENV] ?? '').trim().toLowerCase() !== 'current'
 }
 
 /** 1 for a trade made now, ½ after one half-life, ¼ after two. 0 for a trade with no date or a future date. */
@@ -131,6 +162,35 @@ export function datedTierBaselines(gather: DatedGather): (baseValue: number) => 
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
 
+/** One trade, one vote, and only trades that carry weight: a player appears in a trade once, but guard a duplicated row. */
+function usableObservations(observations: readonly DatedObservation[]): DatedObservation[] {
+  const byTrade = new Map<string, DatedObservation>()
+  for (const o of observations) if (!byTrade.has(o.transactionId)) byTrade.set(o.transactionId, o)
+  return [...byTrade.values()].filter((o) => o.weight > 0 && Number.isFinite(o.ratio))
+}
+
+/**
+ * What the book's published players fetch, as a group, over their tier baselines: the median of (his ratio / his
+ * tier's ratio) across every player with enough trades to publish. Dividing it out leaves the median published move at
+ * exactly zero, so a book says which players the market likes more or less than the chart, never that every player is
+ * worth more or less. The tier baselines are medians over TRADES; the published players are the heavily traded ones,
+ * which is why the two can disagree. 1 when nobody publishes. PURE.
+ */
+export function datedCentreRatio(gather: DatedGather, baselineFor: (baseValue: number) => number): number {
+  const relative: number[] = []
+  for (const [, e] of gather.byPlayer) {
+    const obs = usableObservations(e.observations)
+    if (obs.length < COMPLETED_MIN_SAMPLE || e.baseValue <= 0) continue
+    const ratio = weightedMedian(obs.map((o) => ({ value: o.ratio, weight: o.weight })))
+    const baseline = baselineFor(e.baseValue)
+    if (ratio != null && ratio > 0 && baseline > 0) relative.push(ratio / baseline)
+  }
+  if (relative.length === 0) return 1
+  relative.sort((a, b) => a - b)
+  // The same index the writer's gate reads its median at (`Math.floor(n / 2)`), so the two always agree.
+  return relative[Math.floor(relative.length / 2)]!
+}
+
 /** One player's dated market value, in the same shape the current market publishes. PURE. */
 export function computeDatedTradeValue(input: {
   playerId: string
@@ -140,11 +200,10 @@ export function computeDatedTradeValue(input: {
   baseValue: number
   observations: readonly DatedObservation[]
   tierBaselineRatio: number
+  /** `datedCentreRatio` for the book. Omitted (one player on his own, a test) means 1. */
+  centreRatio?: number
 }): CompletedTradeMarketValue {
-  // One trade, one vote: a player can appear in a trade once, but guard against a duplicated row all the same.
-  const byTrade = new Map<string, DatedObservation>()
-  for (const o of input.observations) if (!byTrade.has(o.transactionId)) byTrade.set(o.transactionId, o)
-  const obs = [...byTrade.values()].filter((o) => o.weight > 0 && Number.isFinite(o.ratio))
+  const obs = usableObservations(input.observations)
   const sampleSize = obs.length
   const effective = effectiveSample(obs.map((o) => o.weight))
   const base = { playerId: input.playerId, playerName: input.playerName, position: input.position, baseValue: input.baseValue, sampleSize }
@@ -158,11 +217,12 @@ export function computeDatedTradeValue(input: {
   const ratio = weightedMedian(obs.map((o) => ({ value: o.ratio, weight: o.weight })))
   if (ratio == null || input.baseValue <= 0) return unpublished('No usable measured value')
 
-  const baseline = input.tierBaselineRatio > 0 ? input.tierBaselineRatio : 1
+  const baseline = (input.tierBaselineRatio > 0 ? input.tierBaselineRatio : 1) * (input.centreRatio != null && input.centreRatio > 0 ? input.centreRatio : 1)
   const rawPercent = (ratio / baseline - 1) * 100
-  // The cap widens with the evidence the WEIGHTS leave, not with the raw count.
-  const tierCap = effective < 8 ? 4 : effective < 15 ? 8 : DATED_MAX_ADJUSTMENT
-  const adjustmentPercent = Math.round(clamp(rawPercent, -tierCap, tierCap) * 10) / 10
+  // Believed in proportion to the evidence the WEIGHTS leave, not the raw count: 5 recent trades a third, 10 half, 30 three quarters.
+  const trust = effective / (effective + DATED_SHRINK_TRADES)
+  const believedPercent = rawPercent * trust
+  const adjustmentPercent = Math.round(clamp(believedPercent, -DATED_MAX_ADJUSTMENT, DATED_MAX_ADJUSTMENT) * 10) / 10
 
   const ratios = obs.map((o) => o.ratio)
   const spread = ratios.length > 1 ? Math.max(...ratios) - Math.min(...ratios) : 0
@@ -174,7 +234,8 @@ export function computeDatedTradeValue(input: {
     `${sampleSize} completed trades (worth about ${Math.round(effective)} recent ones — newer trades count more), each measured on the chart of its own day; ` +
       `the market paid a median ${Math.round(ratio * 100)}% of his value (players at this value normally fetch ${Math.round(baseline * 100)}%)`,
   ]
-  if (Math.abs(rawPercent) > tierCap) reasons.push(`Move capped at ±${tierCap}% for evidence worth about ${Math.round(effective)} recent trades`)
+  reasons.push(`That is ${rawPercent > 0 ? '+' : ''}${Math.round(rawPercent)}% against the chart; evidence worth about ${Math.round(effective)} recent trades counts for ${Math.round(trust * 100)}% of it`)
+  if (Math.abs(believedPercent) > DATED_MAX_ADJUSTMENT) reasons.push(`Move held at ±${DATED_MAX_ADJUSTMENT}%, the most trades may move a price`)
 
   return { ...base, marketValue, adjustmentPercent, adjustmentPoints: marketValue - input.baseValue, confidence, direction, published: true, reasons }
 }
@@ -198,8 +259,9 @@ export function computeDatedBook(
   current: readonly CompletedTradeMarketValue[],
 ): { values: CompletedTradeMarketValue[]; comparison: DatedBookComparison } {
   const baselineFor = datedTierBaselines(gather)
+  const centreRatio = datedCentreRatio(gather, baselineFor)
   const values = [...gather.byPlayer.entries()].map(([playerId, e]) =>
-    computeDatedTradeValue({ playerId, playerName: e.name, position: e.position, baseValue: e.baseValue, observations: e.observations, tierBaselineRatio: baselineFor(e.baseValue) }),
+    computeDatedTradeValue({ playerId, playerName: e.name, position: e.position, baseValue: e.baseValue, observations: e.observations, tierBaselineRatio: baselineFor(e.baseValue), centreRatio }),
   )
   const published = values.filter((v) => v.published)
   const adj = published.map((v) => v.adjustmentPercent).sort((a, b) => a - b)
