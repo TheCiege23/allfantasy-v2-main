@@ -33,7 +33,7 @@ export function SpecialtyFormatPreview({ format }: { format: SpecialtyPreviewFor
           <SpecialtyFeed items={format.points.map((p) => ({ id: p.label, icon: p.icon, title: p.label, sub: p.body }))} />
         </SpecialtyCard>
         <SpecialtyCard label="How a season plays" aside={<span className={spStyles.prop}>Default rules</span>} testId="specialty-preview-rules">
-          <ol style={{ margin: 0, paddingLeft: 20, maxWidth: 720, display: 'flex', flexDirection: 'column', gap: 8, color: '#c4c9db', fontSize: 14 }}>
+          <ol style={{ margin: 0, paddingLeft: 20, listStyle: 'decimal', maxWidth: 720, display: 'flex', flexDirection: 'column', gap: 8, color: '#c4c9db', fontSize: 14 }}>
             {format.rules.map((rule) => <li key={rule}>{rule}</li>)}
           </ol>
         </SpecialtyCard>

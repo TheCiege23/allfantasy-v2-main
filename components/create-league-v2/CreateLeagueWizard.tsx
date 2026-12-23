@@ -2742,7 +2742,7 @@ function FieldError({ message }: { message?: string | null }) {
 const KOTH_PANEL_COPY = {
   en: {
     title: 'King of the Hill rules',
-    body: 'The league runs as the Redraft or Keeper league you pick, with a crown on top. You can change every rule here later in League Settings.',
+    body: 'The league runs as the Redraft or Keeper league you pick, with a crown on top. That choice is final. You can change the crown rules later in League Settings.',
     base: 'League type',
     mode: 'How the King keeps the crown',
     bonus: 'King’s weekly bonus (points)',
@@ -2763,7 +2763,7 @@ const KOTH_PANEL_COPY = {
   },
   es: {
     title: 'Reglas de King of the Hill',
-    body: 'La liga funciona como la liga Redraft o Keeper que elijas, con una corona encima. Puedes cambiar cada regla después en la configuración de la liga.',
+    body: 'La liga funciona como la liga Redraft o Keeper que elijas, con una corona encima. Esa elección es definitiva. Puedes cambiar las reglas de la corona después en la configuración de la liga.',
     base: 'Tipo de liga',
     mode: 'Cómo conserva la corona el Rey',
     bonus: 'Bono semanal del Rey (puntos)',
