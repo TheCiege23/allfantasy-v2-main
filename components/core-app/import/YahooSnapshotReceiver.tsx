@@ -120,7 +120,7 @@ export function YahooSnapshotReceiver() {
         {state.k === 'orphan' ? (
           <p className="af-im-fx-p">
             This window opens from the <b>Send to AllFantasy</b> bookmark on a Yahoo league page. Set it up from
-            Import → &quot;Yahoo league? Import it by copy-paste&quot;.
+            Import → Yahoo → &quot;Yahoo league? Import it by copy-paste&quot;.
           </p>
         ) : null}
         {state.k === 'error' ? (
