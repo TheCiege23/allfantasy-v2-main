@@ -318,6 +318,28 @@ describe('auction stage states', () => {
     expect(screen.queryByTestId('auction-dock-bid')).toBeNull()
   })
 
+  it('rejects fractional and unaffordable bids from either keyboard or button', () => {
+    for (const mobile of [false, true]) {
+      const onBid = vi.fn()
+      const Panel = mobile ? AuctionBidDock : AuctionSpotlightPanel
+      const { unmount } = render(<Panel {...base} onBid={onBid} auction={auction()} />)
+      if (mobile) fireEvent.click(screen.getByTestId('auction-dock-custom'))
+      const input = screen.getByTestId(mobile ? 'auction-dock-custom-input' : 'auction-bid-input')
+      const send = screen.getByTestId(mobile ? 'auction-dock-custom-send' : 'auction-bid-button')
+      for (const value of ['999', '45.9', '40', '']) {
+        fireEvent.change(input, { target: { value } })
+        expect(send).toBeDisabled()
+        fireEvent.keyDown(input, { key: 'Enter' })
+        fireEvent.click(send)
+        expect(onBid).not.toHaveBeenCalled()
+      }
+      fireEvent.change(input, { target: { value: '45' } })
+      fireEvent.keyDown(input, { key: 'Enter' })
+      expect(onBid.mock.calls).toEqual([[45]])
+      unmount()
+    }
+  })
+
   it('phone dock renders nothing with no player on the block', () => {
     const { container } = render(<AuctionBidDock {...base} auction={auction({ currentNomination: null })} />)
     expect(container).toBeEmptyDOMElement()

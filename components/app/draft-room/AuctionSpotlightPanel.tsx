@@ -173,19 +173,18 @@ export function AuctionSpotlightPanel(props: AuctionSpotlightPanelProps) {
   const blockLadder = useMemo(() => (blockKey ? ladderFor(bidHistory, blockKey).slice(0, 8) : []), [bidHistory, blockKey])
 
   const placeBid = (amount: number) => {
-    if (!Number.isNaN(amount) && amount >= minNextBid) onBid(amount)
+    if (!bidLoading && Number.isSafeInteger(amount) && amount >= minNextBid && withinMax(amount)) onBid(amount)
   }
   const handleBid = () => {
-    const amt = parseInt(bidAmount, 10)
-    if (!Number.isNaN(amt) && amt >= minNextBid) {
-      onBid(amt)
-      setBidAmount(String(amt + 1))
+    if (!bidLoading && bidAmountOk) {
+      onBid(typedBid)
+      setBidAmount(String(typedBid + 1))
     }
   }
 
-  const typedBid = parseInt(bidAmount, 10)
+  const typedBid = bidAmount.trim() ? Number(bidAmount) : NaN
   const bidOverMax = !Number.isNaN(typedBid) && myMax != null && typedBid > myMax
-  const bidAmountOk = !Number.isNaN(typedBid) && typedBid >= minNextBid && !bidOverMax
+  const bidAmountOk = Number.isSafeInteger(typedBid) && typedBid >= minNextBid && !bidOverMax
   const timerExpired = timerStatus === 'expired' || (timerRemainingSeconds != null && timerRemainingSeconds <= 0)
   const showResolve = (timerExpired || isCommissioner) && nomination != null
   const call = goingCall(timerRemainingSeconds, timerStatus, props.bidClockSeconds)
@@ -576,6 +575,8 @@ export function AuctionBidDock(props: AuctionSpotlightPanelProps) {
   const m = useMessages(draftRoomRedesignMessages)
   const { nomination, minNextBid, myMax, leading, canBid, nextOne, nextFive, withinMax, state } = useAuctionBidding(props)
   const [custom, setCustom] = useState<string | null>(null)
+  const nominationKey = nomination ? auctionBidPlayerKey(nomination) : ''
+  useEffect(() => { setCustom(null) }, [nominationKey, leading])
   if (!nomination || (!canBid && !leading)) return null
   const call = goingCall(timerRemainingSeconds, timerStatus, props.bidClockSeconds)
   if (leading) {
@@ -588,9 +589,11 @@ export function AuctionBidDock(props: AuctionSpotlightPanelProps) {
       </div>
     )
   }
+  const amount = custom?.trim() ? Number(custom) : NaN
+  const validCustom = !bidLoading && Number.isSafeInteger(amount) && amount >= minNextBid && withinMax(amount)
   const submitCustom = () => {
-    const amt = parseInt(custom ?? '', 10)
-    if (!Number.isNaN(amt) && amt >= minNextBid) onBid(amt)
+    if (!validCustom) return
+    onBid(amount)
     setCustom(null)
   }
   return (
@@ -610,10 +613,11 @@ export function AuctionBidDock(props: AuctionSpotlightPanelProps) {
             }}
             aria-label={m.customBidAria}
             className="min-h-[52px] min-w-0 flex-1 rounded-xl border border-[#2c3a57] bg-[#070c18] px-3 text-lg font-extrabold text-white outline-none"
+            aria-invalid={!validCustom && !bidLoading}
             data-testid="auction-dock-custom-input"
           />
-          <button type="button" onClick={submitCustom} disabled={bidLoading} className="min-h-[52px] rounded-xl bg-cyan-400 px-5 text-base font-extrabold text-[#04121a]" data-testid="auction-dock-custom-send">
-            {m.customBidSend}
+          <button type="button" onClick={submitCustom} disabled={!validCustom} className="min-h-[52px] rounded-xl bg-cyan-400 px-5 text-base font-extrabold text-[#04121a]" data-testid="auction-dock-custom-send">
+            {myMax != null && amount > myMax ? m.overMax(myMax) : m.customBidSend}
           </button>
         </>
       ) : (

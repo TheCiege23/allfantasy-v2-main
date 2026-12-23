@@ -88,16 +88,25 @@ async function screen(stage,input){
       return {button:await ready('g30-create-league-submit')}
     }
     if(stage==='bid'){
-      const amount=await ready('auction-bid-input')
-      await sleep(500)
+      await ready('draft-topbar-menu-toggle')
+      await sleep(450)
       await dismiss()
+      if(id('draft-mobile-tab-board'))await click('draft-mobile-tab-board')
+      await wait(()=>id('auction-bid-input')||id('auction-dock-custom'),'auction controls')
+      const dock=!id('auction-bid-input')
+      if(dock)await click('auction-dock-custom')
+      const amount=await ready(dock?'auction-dock-custom-input':'auction-bid-input')
+      const send=dock?'auction-dock-custom-send':'auction-bid-button'
       await fill(amount,'999')
-      await wait(()=>id('auction-bid-over-max'),'cap warning')
-      check(id('auction-bid-button').disabled,'allowed overage')
+      if(!dock)await wait(()=>id('auction-bid-over-max'),'cap warning')
+      check(id(send).disabled,'allowed overage')
+      await fill(amount,'12.5')
+      check(id(send).disabled,'fractional bid')
       await fill(amount,'12')
       const years=all('button',await ready('contract-years-picker')).find(b=>/\b3\b/.test(b.textContent))
       await press(years)
       check(years.getAttribute('aria-pressed')==='true','term')
+      if(dock){amount.blur();return {button:await ready(send)}}
       await click('auction-bid-plus')
       check(amount.value==='13','plus')
       await click('auction-bid-minus')
