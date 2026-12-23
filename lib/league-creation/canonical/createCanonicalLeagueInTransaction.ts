@@ -251,6 +251,7 @@ export async function createCanonicalLeagueInTransaction(
   const capSetup = formatId === 'salary_cap' ? body.conceptSetup : null
   const startupCap = readNumber(capSetup, 'totalCap', DEFAULT_STARTUP_CAP_BY_SPORT[sport] ?? 250)
   const auctionHoldback = coreDraft === 'auction' ? readNumber(capSetup, 'auctionHoldback', 50) : 0
+  const auctionBudget = coreDraft === 'auction' ? (formatId === 'salary_cap' ? startupCap - auctionHoldback : 200) : null
   const isOffline = body.draftType.toLowerCase() === 'offline'
   const isAuto = body.draftType.toLowerCase() === 'auto'
   const bestBallSettings =
@@ -1281,7 +1282,7 @@ export async function createCanonicalLeagueInTransaction(
       rounds: draftRounds,
       timerSeconds,
       orderMode: coreDraft,
-      auctionBudget: coreDraft === 'auction' ? (formatId === 'salary_cap' ? startupCap - auctionHoldback : 200) : null,
+      auctionBudget,
       draftStatus: isOffline ? 'offline' : 'pre_draft',
       configJson: {
         coreDraftSessionType: coreDraft,
@@ -1443,7 +1444,6 @@ export async function createCanonicalLeagueInTransaction(
   }
   await tx.leagueEntrySlot.createMany({ data: slotData })
 
-  const auctionBudget = body.draftType.toLowerCase().includes('auction') ? 200 : null
   // Dynasty devy-rounds opt-in (Option B slice): the trailing startup rounds become
   // devy-only, mirroring the devy format's default (getLeagueDefaults writes
   // devyRounds = [rounds - 1, rounds]). The live-draft engine keys off
