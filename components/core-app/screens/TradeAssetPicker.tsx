@@ -1,5 +1,6 @@
 'use client'
 import { useTradeVisualCopy } from "./useTradeVisualCopy"
+import { GroupedRosterRows } from '@/components/trades/TradeParts'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PickCoverage, RosterPick, RosterPlayer, TradePickPolicy } from '@/components/core-app/screens/useLeagueRosters'
@@ -592,14 +593,14 @@ export function TradeAssetPicker(props: {
               {filteredRoster.length === 0 ? (
                 <p className="af-tc-row-sub">{copy("Nobody on this roster matches that.")}</p>
               ) : null}
-              {filteredRoster.map((p) => (
+              <GroupedRosterRows players={filteredRoster} render={(p) => (
                 <RosterPlayerRow
                   key={p.id}
                   player={p}
                   sport={props.sport}
                   onAdd={() => props.onPick(rosterPlayerAsset(p, props.sport))}
                 />
-              ))}
+              )} />
             </>
           ) : props.rosterKnown ? (
             <p className="af-tc-row-sub">{copy(" No players are listed on this roster yet. You can still search for anyone below. ")}</p>

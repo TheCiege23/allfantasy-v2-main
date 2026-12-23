@@ -178,6 +178,38 @@ describe('GET /api/league/trades-panel — native league real trade data', () =>
     findManySurvivorIdol.mockResolvedValue([])
   })
 
+  // 2026-12-23: the cards print a sentence and a letter per team, so the row must name every asset and every team.
+  describe('what the trade screens print', () => {
+    const trade = (extra: Record<string, unknown>, items: unknown[]) => ({
+      id: 'trade-9', status: 'pending', proposerRosterId: 'roster-proposer', receiverRosterId: 'roster-receiver', createdAt: new Date('2026-01-01T00:00:00.000Z'), items, ...extra,
+    })
+    const player = (id: string, from: string, to: string, name: string) => ({ id, itemType: 'player', fromRosterId: from, toRosterId: to, itemReference: id, metadata: { playerName: name, position: 'RB' } })
+    const read = async (row: unknown) => {
+      listAfLeagueTrades.mockResolvedValue([row])
+      findManyRoster.mockResolvedValue(['roster-proposer', 'roster-receiver', 'roster-third'].map((id) => ({ id, platformUserId: id, playerData: {} })))
+      findManyAppUser.mockResolvedValue([])
+      return (await (await GET(makeRequest('league-1'))).json()).activeTrades[0]
+    }
+
+    it('names FAAB by its amount, not by a row id', async () => {
+      const row = await read(trade({}, [
+        player('p1', 'roster-proposer', 'roster-receiver', 'Player One'),
+        { id: 'i2', itemType: 'faab', fromRosterId: 'roster-receiver', toRosterId: 'roster-proposer', itemReference: null, faabAmount: 12, metadata: {} },
+      ]))
+      expect(row.sent[0]).toMatchObject({ label: '$12 FAAB', faabAmount: 12 })
+    })
+
+    it('carries one grade per team, for two teams and for three', async () => {
+      const two = await read(trade({}, [player('p1', 'roster-proposer', 'roster-receiver', 'Player One'), player('p2', 'roster-receiver', 'roster-proposer', 'Player Two')]))
+      expect(two.dealGrades.teams.map((t: { rosterId: string }) => t.rosterId)).toEqual(['roster-receiver', 'roster-proposer'])
+      const three = await read(trade({ participantRosterIds: ['roster-proposer', 'roster-receiver', 'roster-third'] }, [
+        player('p1', 'roster-proposer', 'roster-receiver', 'Player One'), player('p2', 'roster-receiver', 'roster-third', 'Player Two'), player('p3', 'roster-third', 'roster-proposer', 'Player Three'),
+      ]))
+      expect(three.dealGrades.teams.map((t: { rosterId: string }) => t.rosterId).sort()).toEqual(['roster-proposer', 'roster-receiver', 'roster-third'])
+      expect(three.leagueGrade).toMatchObject({ graded: false, reason: 'This is a 3-team trade, so each team has its own grade.' })
+    })
+  })
+
   describe('lineup effect (item #6)', () => {
     const PENDING = {
       id: 'trade-1',

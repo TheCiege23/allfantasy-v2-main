@@ -107,6 +107,12 @@ export type DealTeamsRequest = {
   needRoster?: { playerData: unknown; rosterId?: string } | null
   /** The other team, by roster id or team id, when the surface knows it. */
   partner?: string | null
+  /**
+   * Grade the `give` side as THIS team, by roster id or team id, whoever runs it: a 3 to 5 team deal gives every team
+   * its own letter. Answers with that team alone, or null when no single team matches. A goal its manager saved is
+   * never applied: the letter is shown to the rest of the league.
+   */
+  ownTeam?: string | null
 }
 
 export type DealTeamsLoader = (request: DealTeamsRequest) => Promise<(DealTeams & { nflSeasonLeft: number | null }) | null>
@@ -132,7 +138,14 @@ export function createDealTeams(args: { leagueId: string; userId?: string | null
   let viewer: Promise<{ rosterId: string | null; goal: Awaited<ReturnType<Deps['goal']>> }> | null = null
   const safely = async <T>(run: () => Promise<T>): Promise<T | null> => { try { return await run() } catch { return null } }
 
-  return async ({ needRoster, partner }) => {
+  return async ({ needRoster, partner, ownTeam }) => {
+    const own = ownTeam?.trim()
+    if (own) {
+      const all = await (league ??= safely(() => deps.load(args.leagueId)))
+      const mine = all?.teams.filter((t) => t.rosterId === own || t.aliases.includes(own)) ?? []
+      if (!all || mine.length !== 1) return null
+      return { you: { ...mine[0]!, window: windowForManager(mine[0]!.window, null) }, others: [], partner: null, nflSeasonLeft: all.nflSeasonLeft }
+    }
     if (!needRoster && !args.userId) return null
     const [loaded, me] = await Promise.all([
       (league ??= safely(() => deps.load(args.leagueId))),

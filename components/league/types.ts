@@ -172,6 +172,8 @@ export type LeagueTradeAsset = {
    * names no round. The dynasty trade screen draws it as a pick chip; `label` is unchanged.
    */
   pick?: { season: number | null; round: number; originalRosterId: string | null; fromRosterId: string | null }
+  /** Waiver money in the deal. Absent on every other asset. */
+  faabAmount?: number
   /**
    * Survivor: this player holds a player-bound idol that moves with him in the trade
    * (lib/survivor/playerBoundIdolTransfer.ts). Set only when the idol is public, or the viewer holds it —
@@ -276,6 +278,8 @@ export type LeagueTradeHistoryItem = {
      */
     leagueGrade?: TradeGradeView | null
     leagueGradeSide?: 'viewer' | 'proposer'
+    /** Every team's own letter on an OPEN offer, 2 to 5 teams (`lib/trades/teamGrades.ts`). */
+    dealGrades?: import('@/lib/trades/teamGrades').DealGrades | null
     /** An ESPN offer's conditional drop, already worded ("and they drop Marvin Harrison Jr."). */
     dropNote?: string | null
   }

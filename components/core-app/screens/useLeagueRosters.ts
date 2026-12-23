@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import type { PartnerRanking } from '@/lib/trade-intel/partnerRanking'
 import type { RebuildPlan } from '@/lib/trade-intel/rebuildAdvisor'
 import type { UnpricedReason } from '@/lib/trade-value/unpricedReason'
+import type { RosterSlot } from '@/lib/trades/rosterGroups'
 import type { TradePickPreviewBook } from '@/lib/trade-value-console/pickPreview'
 
 /**
@@ -37,6 +38,8 @@ export type RosterPlayer = {
   seasonStatsSummary?: string[]
   byeWeek: number | null
   injuryStatus: string | null
+  /** Starter, bench, injured reserve, taxi or college. Null or absent: no lineup is on file. */
+  slot?: RosterSlot | null
   /** ⚠ NULL IS "NOT PRICED", NEVER 0 — an unpriced asset is why a verdict declines to judge. */
   value: number | null
   /**

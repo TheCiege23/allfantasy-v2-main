@@ -51,6 +51,7 @@ import { GenericTradeAnalyzer } from '@/components/core-app/screens/GenericTrade
 import { useLeagueRosters } from '@/components/core-app/screens/useLeagueRosters'
 import { TeamTradeBlock } from '@/components/core-app/screens/TeamTradeBlock'
 import { TradeCenterPanel } from '@/components/core-app/screens/TradeCenterPanel'
+import { GroupedRosterRows } from '@/components/trades/TradeParts'
 import { ProposeTradeModal } from '@/app/league/[leagueId]/tabs/ProposeTradeModal'
 import { PirateTradeBlock } from '@/components/pirate/PirateTradeBlock'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
@@ -2530,7 +2531,7 @@ export function TradeCenter(props: {
                     the thing the page exists for — below the fold on every screen.
                   */}
                   <div className="af-tc-roster-list">
-                    {players.map((pl) => (
+                    <GroupedRosterRows players={players} render={(pl) => (
                       <RosterPlayerRow
                         key={pl.id}
                         player={pl}
@@ -2538,7 +2539,7 @@ export function TradeCenter(props: {
                         onAdd={() => addAsset(side.side, rosterPlayerAsset(pl, props.sport))}
                         added={Boolean(pl.id && inDeal.has(pl.id))}
                       />
-                    ))}
+                    )} />
                   </div>
                 </details>
               )

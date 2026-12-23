@@ -299,10 +299,6 @@
 .nls-offer-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
 .nls-offer-head strong { font-size: 18px; font-weight: 600; }
 .nls-offer-head small { color: var(--muted); font: 13px var(--nl-mono); }
-.nls-offer-grade { margin-left: auto; color: var(--warn); font: 700 14px var(--nl-mono); }
-.nls-offer-grade[data-pts=good] { color: var(--good); }
-.nls-offer-grade[data-pts=bad] { color: var(--bad); }
-.nls-offer-note { margin-top: 14px !important; }
 .nls-grow { flex: 1; min-width: 0; }
 .nls-givegets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .nls-givegets > div { padding: 16px 20px; border-radius: 8px; background: var(--surface2); }
@@ -317,6 +313,8 @@
    (polish pass, 2026-12-01). A logo badge stays; it is small enough to sit in the corner. */
 .nls-givegets li[data-media] .nls-pavatar-crest-text { display: none; }
 .nls-givegets .nls-asset-text { min-width: 0; }
+.nls-card > .af-trp-sentence { margin-bottom: 14px; }
+.nls-card > .af-trp-grade { margin-top: 14px; }
 .nls-offer-actions { margin-top: 18px; }
 .nls-grade-big { display: flex; align-items: baseline; gap: 16px; margin: 4px 0 18px; }
 .nls-grade-big b { color: var(--good); font-size: 72px; font-weight: 700; line-height: 1; }
@@ -495,7 +493,6 @@
   .nls-givegets li[data-media] { gap: 8px; }
   .nls-givegets li[data-media] .nls-pavatar { width: 28px; height: 28px; font-size: 11px; }
   .nls-givegets li small { display: block; margin-left: 0; }
-  .nls-offer-grade { margin-left: 0; width: 100%; }
   .nls-offer-actions > .nls-btn { flex: 1 1 0; }
   .nls-grade-big b { font-size: 56px; }
   .nls-big-odds b { font-size: 48px; }

@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import React from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 
 const h = vi.hoisted(() => ({
   session: vi.fn(),
@@ -26,6 +26,9 @@ import {
   suggestionGradeFrom,
 } from '@/lib/league-trade-engine/proposalPackageGrades'
 import { ComposerGradeLine } from '@/app/league/[leagueId]/tabs/ComposerGradeLine'
+import { DealGrade } from '@/components/trades/TradeParts'
+import { standingReasons } from '@/lib/trades/gradeReasons'
+import { pairGrades } from '@/lib/trades/teamGrades'
 import { composerSide, reasonWithoutValueGap } from '@/app/league/[leagueId]/tabs/ProposeTradeModal'
 import { POST } from '@/app/api/leagues/[leagueId]/trades/grade-preview/route'
 
@@ -141,11 +144,10 @@ describe('composer helpers', () => {
 })
 
 describe('ComposerGradeLine', () => {
-  it('draws your letter, theirs, the label and the league values', () => {
+  // One line since 2026-12-23: the deal being composed shows the full block (`DealGrade`); a suggestion shows both letters.
+  it('draws your letter and theirs, yours first', () => {
     render(<ComposerGradeLine grade={GRADED} partnerName="Jordan" />)
-    expect(screen.getByTestId('composer-grade').textContent).toBe(
-      'Grade: You D · Jordan B — Slightly favors opponentYou get 5,200 for 6,100 in league value',
-    )
+    expect(screen.getByTestId('composer-grade').textContent).toBe('For you: D · For Jordan: B')
   })
 
   it('a withheld grade says why with no letter; none draws nothing', () => {
@@ -183,7 +185,7 @@ describe('POST /api/leagues/[leagueId]/trades/grade-preview', () => {
     expect(h.gradeDeal).not.toHaveBeenCalled()
   })
 
-  it('labels the roster grade and the league-value grade separately', async () => {
+  it('sends the roster grade and the league-value grade separately, and the line shows the team’s own letter', async () => {
     h.gradeDeal.mockResolvedValue({
       ...GRADED, letter: 'C', letterBasis: 'your_team',
       market: { letter: 'D', partnerLetter: 'B', label: GRADED.label, giveValue: 6100, getValue: 5200, percentDiff: -14 },
@@ -192,7 +194,7 @@ describe('POST /api/leagues/[leagueId]/trades/grade-preview', () => {
     const { grade } = await response.json()
     expect(grade).toMatchObject({ letter: 'C', leagueValueLetter: 'D', partnerLetter: 'B' })
     render(<ComposerGradeLine grade={grade} partnerName="Jordan" />)
-    expect(screen.getByTestId('composer-grade').textContent).toContain('For your team: C · League value: You D · Jordan B')
+    expect(screen.getByTestId('composer-grade').textContent).toBe('For you: C · For Jordan: B')
   })
 
   it('shows each team’s own letter, and why the standings moved them (2026-12-22)', async () => {
@@ -203,9 +205,16 @@ describe('POST /api/leagues/[leagueId]/trades/grade-preview', () => {
     })
     const response = await call({ give: [{ kind: 'player', id: '6813', name: 'Travis Kelce' }], get: [{ kind: 'faab', amount: 25 }], partnerRosterId: 'r2' })
     const { grade } = await response.json()
-    render(<ComposerGradeLine grade={grade} partnerName="Jordan" />)
-    expect(screen.getByTestId('composer-grade').textContent).toContain('For your team: B · For Jordan: B · League value: C')
-    expect(screen.getByTestId('composer-grade-standing').textContent).toBe(`You: ${standingNotes.you}`)
+    render(
+      <DealGrade
+        teams={[{ id: 'r1', name: 'You', isViewer: true }, { id: 'r2', name: 'Jordan' }]}
+        grades={{ teams: pairGrades(grade, 'r1', 'r2'), why: standingReasons(grade) }}
+      />,
+    )
+    const letters = within(screen.getByTestId('team-letters')).getAllByRole('listitem').map((li) => li.textContent)
+    expect(letters[0]).toMatch(/^For you.*B/)
+    expect(letters[1]).toMatch(/^For them.*B/)
+    expect(screen.getByTestId('deal-grade').textContent).toContain(standingNotes.you)
   })
 
   it('grades the composed deal from the viewer’s side on the league’s own grader', async () => {
@@ -235,7 +244,8 @@ describe('wiring', () => {
     expect(modal).toMatch(/proposal\.grade \? reasonWithoutValueGap\(proposal\.reason\) : `\$\{proposal\.fairness\}% value match/)
     // Changed 2026-12-02: three-team deals are graded now (every team, plus one fairness line).
     expect(modal).not.toMatch(/Three-team trades aren&apos;t graded\./)
-    expect(modal).toMatch(/<ComposerMultiGrade grade=\{composedMulti\}/)
+    // Changed 2026-12-23: one block for any number of teams, the same one the offer popup shows.
+    expect(modal).toMatch(/<DealGrade teams=\{sentenceTeams\} grades=\{dealGrades\}/)
     // Changed 2026-12-03: up to five teams, so the preview posts every team in the deal, not a fixed three.
     expect(modal).toMatch(/const teams = \[myRoster\.rosterId, \.\.\.chosenPartners\.map\(\(r\) => r\.rosterId\)\]/)
     expect(modal).toMatch(/body: JSON\.stringify\(\{ teams, moves \}\)/)

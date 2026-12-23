@@ -32,7 +32,11 @@ import { CHIMMY_HELPER_OFF_MESSAGE } from '@/lib/league/chimmyHelperSwitches'
 import type { SuggestionGrade } from '@/lib/trade-intel/partnerRanking'
 import type { ComposerAsset } from '@/lib/league-trade-engine/proposalPackageGrades'
 import { MAX_MULTI_TEAMS } from '@/lib/trade-intel/multiTeamGrade'
-import { ComposerGradeLine, ComposerMultiGrade } from './ComposerGradeLine'
+import { ComposerGradeLine } from './ComposerGradeLine'
+import { DealGrade, GroupedRosterRows, TradeSentence } from '@/components/trades/TradeParts'
+import { standingReasons } from '@/lib/trades/gradeReasons'
+import { pairGrades, type DealGrades } from '@/lib/trades/teamGrades'
+import { sentenceAssetFromCard, sentencePick } from '@/lib/trades/tradeSentence'
 
 /**
  * The most teams one trade can hold, the server's cap (`MAX_TRADE_TEAMS`, owner 2026-12-02: "up to 5 teams").
@@ -807,6 +811,28 @@ export function ProposeTradeModal({
     }
   }
 
+  /** The deal in one sentence, and the letters in the shape every trade screen draws. */
+  const sentenceTeams = participants.map((r) => ({ id: r.rosterId, name: nameOf(r.rosterId), isViewer: r.rosterId === myRoster?.rosterId }))
+  const dealSentence = (size: 'lead' | 'row') => (
+    <TradeSentence
+      size={size}
+      teams={sentenceTeams}
+      proposerId={myRoster?.rosterId}
+      moves={legs.map((l) => ({
+        from: l.from,
+        to: l.to,
+        asset: l.kind === 'pick' ? sentencePick({ label: l.label }) : sentenceAssetFromCard({ label: l.label }, l.from, () => null),
+      }))}
+    />
+  )
+  const dealGrades: DealGrades | null = multiTeam
+    ? composedMulti?.teams.length
+      ? { teams: composedMulti.teams, fairness: composedMulti.fairness, why: standingReasons(composedMulti.teams.find((t) => t.rosterId === myRoster?.rosterId)?.grade) }
+      : composedMulti && myRoster ? { teams: [{ rosterId: myRoster.rosterId, grade: { graded: false, reason: composedMulti.reason ?? 'This trade could not be graded just now.' } }] } : null
+    : composedGrade && myRoster && partnerRoster
+      ? { teams: pairGrades(composedGrade, myRoster.rosterId, partnerRoster.rosterId), why: standingReasons(composedGrade) }
+      : null
+
   const partnersReady = Boolean(partnerRoster) && partnerIds.length === seats && chosenPartners.length === seats
   const piratePlayerLegs = legs.filter(leg => leg.kind === 'player')
   const piratePlayerCount = piratePlayerLegs.filter(leg => leg.from === myRoster?.rosterId).length
@@ -895,7 +921,7 @@ export function ProposeTradeModal({
         })()}
         <div className="af-tp-tiles">
           {pirateTrade && players.length === 0 && roster.players.length > 0 ? <p className="af-tp-empty">No players match these filters.</p> : null}
-          {players.map((p) => {
+          <GroupedRosterRows players={players} render={(p) => {
             const dest = mine ? destination(p.id, 'player') : null
             const on = mine ? Boolean(dest) : Boolean(get?.players.has(p.id))
             const hold = pirateTrade?.disabled ? 'Trading is disabled' : p.pirate?.tradeHold
@@ -923,8 +949,7 @@ export function ProposeTradeModal({
                 <span className="af-tp-tile-check" aria-hidden />
               </button>
             )
-          })}
-          {(!pirateTrade ? roster.picks : []).map((p) => {
+          }} picks={!pirateTrade ? roster.picks : []} renderPick={(p) => {
             const dest = mine ? destination(p.pickId, 'pick') : null
             const on = mine ? Boolean(dest) : Boolean(get?.picks.has(p.pickId))
             const locked = p.proposable === false
@@ -950,7 +975,7 @@ export function ProposeTradeModal({
                 <span className="af-tp-tile-check" aria-hidden />
               </button>
             )
-          })}
+          }} />
         </div>
         {roster.faabRemaining != null && (!mine || !multiTeam || partnerIds.length <= 1) ? (
           <label className="af-tp-faab">
@@ -1174,7 +1199,7 @@ export function ProposeTradeModal({
                           <span className="af-tp-fit">{suggestion.fitScore}% fit</span>
                         </span>
                         {best ? <span className="af-tp-card-line">Send {best.send.map((a) => a.name).join(' + ')} for {best.receive.map((a) => a.name).join(' + ')}</span> : null}
-                        {best ? <ComposerGradeLine compact grade={best.grade} partnerName={roster?.ownerName} testId="composer-partner-grade" /> : null}
+                        {best ? <ComposerGradeLine grade={best.grade} partnerName={roster?.ownerName} testId="composer-partner-grade" /> : null}
                       </button>
                     )
                   })}
@@ -1262,7 +1287,7 @@ export function ProposeTradeModal({
                         value gap; when the package is graded it is not shown, and the reason's clause that
                         quotes it is cut — it could read against the letter beside it.
                       */}
-                      <ComposerGradeLine compact grade={proposal.grade} partnerName={partnerRoster?.ownerName} testId="composer-package-grade" />
+                      <ComposerGradeLine grade={proposal.grade} partnerName={partnerRoster?.ownerName} testId="composer-package-grade" />
                       <span className="af-tp-card-line">
                         {proposal.grade ? reasonWithoutValueGap(proposal.reason) : `${proposal.fairness}% value match · ${proposal.reason}`}
                       </span>
@@ -1299,6 +1324,7 @@ export function ProposeTradeModal({
                   <h3>Trade summary</h3>
                   {pirateDealBlocked && !pirateTrade?.disabled ? <p className="af-tp-hint" role="status">Remove locked assets and balance the number of protected players before continuing.</p> : null}
                   {multiTeam ? <p className="af-tp-hint">Tap your player again to send him to the next team.</p> : null}
+                  {legs.length > 0 ? dealSentence('row') : null}
                   {summary(true)}
                 </aside>
               </div>
@@ -1310,6 +1336,7 @@ export function ProposeTradeModal({
           </>
         ) : (
           <div className="af-tp-review" data-testid="propose-trade-review">
+            {dealSentence('lead')}
             {!isConnectedPlan && !multiTeam && myRoster && partnerRoster && assetsReady && (
               <TradeOfferReviewPanel leagueId={leagueId} proposerRosterId={myRoster.rosterId}
                 receiverRosterId={partnerRoster.rosterId} partnerName={partnerRoster.ownerName}
@@ -1326,17 +1353,7 @@ export function ProposeTradeModal({
             {/* THE grade for the deal as composed, before it is sent (2026-09-28). */}
             <div className="af-tp-grade" data-testid="composer-deal-grade-box">
               <p className="af-tp-sum-label">How this trade grades</p>
-              {multiTeam ? (
-                composedGradeLoading && !composedMulti ? (
-                  <span className="af-tp-hint">Grading…</span>
-                ) : (
-                  <ComposerMultiGrade grade={composedMulti} viewerRosterId={myRoster?.rosterId ?? null} nameOf={(id) => rosters?.find((r) => r.rosterId === id)?.ownerName ?? 'Team'} />
-                )
-              ) : composedGradeLoading && !composedGrade ? (
-                <span className="af-tp-hint">Grading…</span>
-              ) : (
-                <ComposerGradeLine grade={composedGrade} partnerName={partnerRoster?.ownerName} testId="composer-deal-grade" />
-              )}
+              <DealGrade teams={sentenceTeams} grades={dealGrades} loading={composedGradeLoading} testId="composer-deal-grade" />
             </div>
             {!isConnectedPlan ? <label className="af-tp-row">
               <span>Send direct message</span>

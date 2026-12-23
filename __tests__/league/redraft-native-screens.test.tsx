@@ -147,7 +147,10 @@ const panel = {
   tradeBlock: [],
   historyTrades: [],
   activeTrades: [
-    { id: 't1', direction: 'incoming', partnerName: 'Rival', timestamp: new Date().toISOString(), sent: [{ id: 'a', label: 'Mine' }], received: [{ id: 'b', label: 'Theirs' }], status: 'pending', viewerIsReceiver: true, leagueGrade: { graded: true, letter: 'B+', recommendation: 'Take it.' } },
+    { id: 't1', direction: 'incoming', partnerName: 'Rival', timestamp: new Date().toISOString(), sent: [{ id: 'a', label: 'Mine' }], received: [{ id: 'b', label: 'Theirs' }], status: 'pending', viewerIsReceiver: true, dealGrades: { teams: [
+      { rosterId: 'you', grade: { graded: true, letter: 'B', partnerLetter: 'C', label: 'x', giveValue: 10, getValue: 12 } },
+      { rosterId: 'them', grade: { graded: true, letter: 'C', partnerLetter: 'B', label: 'x', giveValue: 12, getValue: 10 } },
+    ] } },
     { id: 't2', direction: 'outgoing', partnerName: 'Other', timestamp: new Date().toISOString(), sent: [{ id: 'c', label: 'X' }], received: [{ id: 'd', label: 'Y' }], status: 'pending', viewerIsProposer: true },
   ],
 }
@@ -158,7 +161,7 @@ describe('Trades — deadline and proposal cards', () => {
     const { container } = render(<NativeTradesScreen league={redraft('NFL', { tradeDeadlineWeek: 12 })} teams={[]} />)
     expect((await screen.findByTestId('redraft-trade-deadline')).textContent).toContain('Deadline · Wk 12 · 3 weeks left')
     await screen.findByText('Rival')
-    expect(container.querySelector('.nls-rd-grade')?.textContent).toBe('AF grade for you · B+')
+    expect(container.querySelector('.af-trp-letters [data-viewer] .af-trp-letter')?.textContent).toBe('B')
     expect(screen.getByText('Awaiting response')).toBeTruthy()
   })
 
@@ -171,11 +174,11 @@ describe('Trades — deadline and proposal cards', () => {
     expect((await screen.findByTestId('redraft-trade-deadline')).textContent).toContain('No trade deadline')
   })
 
-  it('another format: the original chip and grade line', async () => {
+  it('another format: the original deadline chip, and the same letters', async () => {
     stubFetch({ '/api/league/trades-panel': panel })
     const { container } = render(<NativeTradesScreen league={dynasty('NFL', { tradeDeadlineWeek: 12 })} teams={[]} />)
     expect(await screen.findByText('Deadline · Wk 12')).toBeTruthy()
-    expect(screen.getByText('AF grade for you · B+')).toBeTruthy()
+    expect(container.querySelector('.af-trp-letters [data-viewer] .af-trp-letter')?.textContent).toBe('B')
     expect(screen.queryByTestId('redraft-trade-deadline')).toBeNull()
     expect(container.querySelector('.nls-rd-offer')).toBeNull()
   })
