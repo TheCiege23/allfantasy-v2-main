@@ -8,6 +8,11 @@ function fixture(path, overrides) {
   const module = require(path)
   require.cache[require.resolve(path)].exports = { ...module, ...overrides }
 }
+// The observer needs an existing first week rather than a new midseason league.
+// Only this seeding process uses the fixture. The web cron reads real SportsGame rows.
+if(process.env.CAP_QA_WEEK==='1')fixture('../lib/redraft/seasonStartWeek',{
+  resolveSeasonStartWeek:async()=>({startWeek:1}),
+})
 fixture('../lib/season-week/deriveDailySportSeasonStart', {
   ensureDailySportSeasonStart: async (sport, year) => ({
     opener: require('../lib/season-week/dailySportSeasonStarts').resolveDailySportSeasonStart(sport, year),
