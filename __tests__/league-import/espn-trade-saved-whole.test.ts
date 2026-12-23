@@ -18,7 +18,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const persistTradesForSeasonMock = vi.hoisted(() =>
   vi.fn(async (_league: string, _season: number, _trades: unknown[], _owners: Map<string, string>, _platform?: string, _sport?: string): Promise<number> => 2),
 )
-const prismaMock = vi.hoisted(() => ({ leagueTrade: { deleteMany: vi.fn(async (_args: unknown) => ({ count: 0 })), findMany: vi.fn(async () => []) } }))
+const prismaMock = vi.hoisted(() => ({
+  leagueTrade: {
+    deleteMany: vi.fn(async (_args: unknown) => ({ count: 0 })),
+    findMany: vi.fn(async (_args: unknown): Promise<Array<{ historyId: string; transactionId: string }>> => []),
+  },
+}))
 vi.mock('@/lib/dynasty-import/normalize-historical', () => ({ persistTradesForSeason: persistTradesForSeasonMock }))
 vi.mock('@/lib/prisma', () => ({ prisma: prismaMock }))
 
@@ -152,12 +157,21 @@ describe('saving the whole trade over its one-player rows', () => {
       rosters: teams.map(([team, owner]) => ({ source_team_id: team, source_manager_id: owner })),
     }) as unknown as NormalizedImportResult
 
-  beforeEach(() => {
-    vi.clearAllMocks()
-    prismaMock.leagueTrade.deleteMany.mockResolvedValue({ count: 2 })
+  type DeleteWhere = { platform: string; history: { sleeperLeagueId: string }; OR: Array<{ transactionId: { in: string[] }; historyId: { in: string[] } }> }
+  const deleteWhere = (fn: { mock: { calls: unknown[][] } }) => (fn.mock.calls[0]![0] as { where: DeleteWhere }).where
+  /** A table stand-in: `saved` is the whole-trade rows that a read finds. */
+  const table = (saved: Array<{ historyId: string; transactionId: string }>, removed = 9) => ({
+    leagueTrade: { findMany: vi.fn(async (_args: unknown) => saved), deleteMany: vi.fn(async (_args: unknown) => ({ count: removed })) },
   })
 
-  it('writes one trade with both sides, then removes the other one-player rows in that league', async () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    prismaMock.leagueTrade.deleteMany.mockResolvedValue({ count: 4 })
+    // Both managers hold the whole trade after the write.
+    prismaMock.leagueTrade.findMany.mockResolvedValue([{ historyId: 'hist-a', transactionId: 'm-a' }, { historyId: 'hist-b', transactionId: 'm-a' }])
+  })
+
+  it('writes one trade with both sides, reads it back, then removes the other one-player rows from those managers', async () => {
     const trade = parse(feed({ messages: threeForTwo }))[0]!
     const out = await persistLiveTrades({ platformLeagueId: '1842856290', season: 2026, normalized: result([normalizedTrade(trade)], [['1', 'owner-a'], ['2', 'owner-b']]) })
 
@@ -165,34 +179,66 @@ describe('saving the whole trade over its one-player rows', () => {
     expect(facts).toHaveLength(1)
     expect(facts[0]).toMatchObject({ transactionId: 'm-a', rosterIds: ['1', '2'], adds: trade.adds, drops: trade.drops })
 
+    // The read asks for the WHOLE trade's rows, in this league only.
+    expect(prismaMock.leagueTrade.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { platform: 'espn', history: { sleeperLeagueId: '1842856290' }, transactionId: { in: ['m-a'] } } }),
+    )
     expect(prismaMock.leagueTrade.deleteMany).toHaveBeenCalledTimes(1)
-    const where = (prismaMock.leagueTrade.deleteMany.mock.calls[0]![0] as { where: { platform: string; transactionId: { in: string[] }; history: { sleeperLeagueId: string } } }).where
+    const where = deleteWhere(prismaMock.leagueTrade.deleteMany)
     expect(where.platform).toBe('espn')
     expect(where.history).toEqual({ sleeperLeagueId: '1842856290' })
-    expect([...where.transactionId.in].sort()).toEqual(['m-b', 'm-c'])
-    expect(out.piecesReplaced).toBe(2)
-    // The write comes first: a failed write throws before anything is removed.
-    expect(persistTradesForSeasonMock.mock.invocationCallOrder[0]!).toBeLessThan(prismaMock.leagueTrade.deleteMany.mock.invocationCallOrder[0]!)
+    expect(where.OR).toHaveLength(1)
+    expect([...where.OR[0]!.transactionId.in].sort()).toEqual(['m-b', 'm-c'])
+    expect([...where.OR[0]!.historyId.in].sort()).toEqual(['hist-a', 'hist-b'])
+    expect(out.piecesReplaced).toBe(4)
+    // Write, then read back, then remove.
+    const order = [persistTradesForSeasonMock, prismaMock.leagueTrade.findMany, prismaMock.leagueTrade.deleteMany].map((f) => f.mock.invocationCallOrder[0]!)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+  })
+
+  it('a manager who does not hold the whole trade keeps every one-player row they have', async () => {
+    const trade = parse(feed({ messages: threeForTwo }))[0]!
+    // Only manager A's side was written: B has no whole trade, so B's pieces are the only record B has.
+    const db = table([{ historyId: 'hist-a', transactionId: 'm-a' }])
+    await removeSupersededEspnTradeRows('L', [normalizedTrade(trade)], db)
+    expect(deleteWhere(db.leagueTrade.deleteMany).OR).toEqual([{ transactionId: { in: ['m-c', 'm-b'] }, historyId: { in: ['hist-a'] } }])
+  })
+
+  it('two trades in one sync are each removed only from their own managers', async () => {
+    const one = parse(feed({ messages: threeForTwo }))[0]!
+    const two = parse(feed({ messages: [msg('z-2', 'p8', '3', '4'), msg('z-1', 'p9', '4', '3')] }))[0]!
+    const db = table([{ historyId: 'hist-a', transactionId: 'm-a' }, { historyId: 'hist-c', transactionId: 'z-1' }, { historyId: 'hist-d', transactionId: 'z-1' }])
+    await removeSupersededEspnTradeRows('L', [normalizedTrade(one), normalizedTrade(two)], db)
+    expect(deleteWhere(db.leagueTrade.deleteMany).OR).toEqual([
+      { transactionId: { in: ['m-c', 'm-b'] }, historyId: { in: ['hist-a'] } },
+      { transactionId: { in: ['z-2'] }, historyId: { in: ['hist-c', 'hist-d'] } },
+    ])
   })
 
   it('removes nothing when the write fails', async () => {
     persistTradesForSeasonMock.mockRejectedValueOnce(new Error('db down'))
     const trade = parse(feed({ messages: threeForTwo }))[0]!
     await expect(persistLiveTrades({ platformLeagueId: 'L', season: 2026, normalized: result([normalizedTrade(trade)], [['1', 'owner-a']]) })).rejects.toThrow('db down')
+    expect(prismaMock.leagueTrade.findMany).not.toHaveBeenCalled()
     expect(prismaMock.leagueTrade.deleteMany).not.toHaveBeenCalled()
   })
 
-  it('removes nothing for a trade nobody in the league owns a side of, a one-player trade, or another platform', async () => {
+  it('removes nothing when the whole trade is not in the table, for a one-player trade, or for another platform', async () => {
     const trade = parse(feed({ messages: threeForTwo }))[0]!
-    const db = { leagueTrade: { deleteMany: vi.fn(async () => ({ count: 9 })) } }
-    // No known owner on either team: the whole trade is not written, so its pieces stay.
-    expect(await removeSupersededEspnTradeRows('L', [normalizedTrade(trade)], new Map(), db)).toBe(0)
-    // One message: there is nothing to replace.
+    // The whole trade was not saved for anyone (no known owner on either team): its pieces stay.
+    const unsaved = table([])
+    expect(await removeSupersededEspnTradeRows('L', [normalizedTrade(trade)], unsaved)).toBe(0)
+    expect(unsaved.leagueTrade.findMany).toHaveBeenCalledTimes(1)
+    expect(unsaved.leagueTrade.deleteMany).not.toHaveBeenCalled()
+
+    // One message: there is nothing to replace, so the table is not even read.
+    const saved = table([{ historyId: 'hist-a', transactionId: 'solo' }])
     const solo = parse(feed({ messages: [msg('solo', 'p1', '1', '2')] }))[0]!
-    expect(await removeSupersededEspnTradeRows('L', [normalizedTrade(solo)], new Map([['1', 'o']]), db)).toBe(0)
+    expect(await removeSupersededEspnTradeRows('L', [normalizedTrade(solo)], saved)).toBe(0)
     // A Sleeper trade carries no ESPN messages.
-    expect(await removeSupersededEspnTradeRows('L', [normalizedTrade(trade, { espn_transaction: undefined })], new Map([['1', 'o']]), db)).toBe(0)
-    expect(db.leagueTrade.deleteMany).not.toHaveBeenCalled()
+    expect(await removeSupersededEspnTradeRows('L', [normalizedTrade(trade, { espn_transaction: undefined })], saved)).toBe(0)
+    expect(saved.leagueTrade.findMany).not.toHaveBeenCalled()
+    expect(saved.leagueTrade.deleteMany).not.toHaveBeenCalled()
 
     await persistLiveTrades({
       platformLeagueId: 'L',
@@ -202,10 +248,13 @@ describe('saving the whole trade over its one-player rows', () => {
     expect(prismaMock.leagueTrade.deleteMany).not.toHaveBeenCalled()
   })
 
-  it('a failed removal does not fail the sync', async () => {
-    prismaMock.leagueTrade.deleteMany.mockRejectedValueOnce(new Error('timeout'))
+  it('a failed read-back or removal does not fail the sync', async () => {
     const trade = parse(feed({ messages: threeForTwo }))[0]!
-    const out = await persistLiveTrades({ platformLeagueId: 'L', season: 2026, normalized: result([normalizedTrade(trade)], [['1', 'owner-a']]) })
+    const sync = () => persistLiveTrades({ platformLeagueId: 'L', season: 2026, normalized: result([normalizedTrade(trade)], [['1', 'owner-a']]) })
+    prismaMock.leagueTrade.deleteMany.mockRejectedValueOnce(new Error('timeout'))
+    expect(await sync()).toMatchObject({ rowsWritten: 2 })
+    prismaMock.leagueTrade.findMany.mockRejectedValueOnce(new Error('timeout'))
+    const out = await sync()
     expect(out.rowsWritten).toBe(2)
     expect(out.piecesReplaced).toBeUndefined()
   })
@@ -253,6 +302,44 @@ describe('league activity', () => {
     const run = await ingest(undated, store)
     expect(run.supersededRemoved).toBeUndefined()
     expect(await store.count()).toBe(3)
+  })
+
+  it('keeps the old rows when the store refuses the whole trade, or cannot be read back', async () => {
+    const whole = parse(feed({ messages: threeForTwo }))
+    // A store that holds the three old rows and will not take the whole trade (its row is already there
+    // as a one-player trade, so refuse the update): the batch contains it, the store does not hold it as written.
+    class Refusing extends InMemoryImportedActivityStore {
+      refuse = false
+      async upsertByNaturalKey(record: Parameters<InMemoryImportedActivityStore['upsertByNaturalKey']>[0]) {
+        return this.refuse ? ({ status: 'skipped', reason: 'refused' } as const) : super.upsertByNaturalKey(record)
+      }
+      async getByNaturalKey(key: string) {
+        return this.refuse ? null : super.getByNaturalKey(key)
+      }
+    }
+    const store = new Refusing()
+    await ingest(whole[0]!.pieces!, store)
+    store.refuse = true
+    const run = await ingest(whole, store)
+    expect(run.writer.skipped).toBe(1)
+    expect(run.supersededRemoved).toBeUndefined()
+    expect(await store.count()).toBe(3)
+
+    // A read that throws is treated the same way: nothing is removed, and the sync does not fail.
+    class Unreadable extends InMemoryImportedActivityStore {
+      broken = false
+      async getByNaturalKey(key: string) {
+        if (this.broken) throw new Error('timeout')
+        return super.getByNaturalKey(key)
+      }
+    }
+    const unreadable = new Unreadable()
+    await ingest(whole[0]!.pieces!, unreadable)
+    unreadable.broken = true
+    const second = await ingest(whole, unreadable)
+    expect(second.supersededRemoved).toBeUndefined()
+    unreadable.broken = false
+    expect(await unreadable.count()).toBe(3)
   })
 
   it('never removes another league’s rows or another kind of activity', async () => {
