@@ -16,6 +16,9 @@ import {
 } from '@/lib/trade-market/datedMarketLearner'
 import { bookKey, gatherFormatObservations, recalculateFormatMarkets } from '@/lib/trade-market/formatMarkets'
 
+/** An environment holding only these variables. `NodeJS.ProcessEnv` requires NODE_ENV here; the code under test reads one key. */
+const ENV = (vars: Record<string, string> = {}) => vars as unknown as NodeJS.ProcessEnv
+
 /**
  * Trade learning, step 2 (owner's call, 2026-11-22): each completed trade is measured against the chart ON ITS DATE,
  * as a ratio, and recent trades count more — computed in shadow beside the current market until switched live.
@@ -53,11 +56,11 @@ describe('the pieces', () => {
   })
 
   it('it is the market that publishes; TRADE_MARKET_LEARNER=current is the only way back', () => {
-    expect(datedLearnerLive({})).toBe(true)
-    expect(datedLearnerLive({ TRADE_MARKET_LEARNER: 'dated' })).toBe(true)
-    expect(datedLearnerLive({ TRADE_MARKET_LEARNER: ' Current ' })).toBe(false)
+    expect(datedLearnerLive(ENV())).toBe(true)
+    expect(datedLearnerLive(ENV({ TRADE_MARKET_LEARNER: 'dated' }))).toBe(true)
+    expect(datedLearnerLive(ENV({ TRADE_MARKET_LEARNER: ' Current ' }))).toBe(false)
     // A typo leaves the measured-better market on.
-    expect(datedLearnerLive({ TRADE_MARKET_LEARNER: 'curent' })).toBe(true)
+    expect(datedLearnerLive(ENV({ TRADE_MARKET_LEARNER: 'curent' }))).toBe(true)
   })
 })
 
@@ -211,8 +214,8 @@ describe('the gather', () => {
   })
 
   it('the dated market publishes by default; TRADE_MARKET_LEARNER=current publishes the today\'s-chart one', async () => {
-    const old = await recalculateFormatMarkets(fakePrisma() as never, { sinceSeason: 2024, dryRun: true, now: NOW, env: { TRADE_MARKET_LEARNER: 'current' } })
-    const live = await recalculateFormatMarkets(fakePrisma() as never, { sinceSeason: 2024, dryRun: true, now: NOW, env: {} })
+    const old = await recalculateFormatMarkets(fakePrisma() as never, { sinceSeason: 2024, dryRun: true, now: NOW, env: ENV({ TRADE_MARKET_LEARNER: 'current' }) })
+    const live = await recalculateFormatMarkets(fakePrisma() as never, { sinceSeason: 2024, dryRun: true, now: NOW, env: ENV() })
     const sf = (r: typeof old) => r.books.find((b) => b.concept.includes('superflex') || b.book.qbFormat === 'SUPERFLEX')!
     expect(sf(old)).toMatchObject({ learner: 'current', tradesUsed: 2 })
     expect(sf(live)).toMatchObject({ learner: 'dated', tradesUsed: 1 })
@@ -221,9 +224,9 @@ describe('the gather', () => {
 
   it('what is WRITTEN follows the switch: the dated market\'s rows by default, the today\'s-chart rows when switched back', async () => {
     const oldDb = fakePrisma(5)
-    await recalculateFormatMarkets(oldDb as never, { sinceSeason: 2024, dryRun: false, writeLineupFactors: false, now: NOW, env: { TRADE_MARKET_LEARNER: 'current' } })
+    await recalculateFormatMarkets(oldDb as never, { sinceSeason: 2024, dryRun: false, writeLineupFactors: false, now: NOW, env: ENV({ TRADE_MARKET_LEARNER: 'current' }) })
     const liveDb = fakePrisma(5)
-    await recalculateFormatMarkets(liveDb as never, { sinceSeason: 2024, dryRun: false, writeLineupFactors: false, now: NOW, env: {} })
+    await recalculateFormatMarkets(liveDb as never, { sinceSeason: 2024, dryRun: false, writeLineupFactors: false, now: NOW, env: ENV() })
     expect(oldDb.writes.length).toBeGreaterThan(0)
     expect(oldDb.writes.every((w) => w.calculationVersion === 'ct2.0' && !w.reasons.join(' ').includes('chart of its own day'))).toBe(true)
     expect(liveDb.writes.length).toBeGreaterThan(0)
@@ -239,7 +242,7 @@ describe('the gather', () => {
       return { r, retireCalls, writes: db.writes }
     }
 
-    const live = await run({})
+    const live = await run(ENV())
     const written = live.r.books.filter((b) => b.written > 0)
     expect(written.length).toBeGreaterThan(0)
     // One retirement per book that wrote, none for a book that wrote nothing.
@@ -251,25 +254,25 @@ describe('the gather', () => {
     expect(written.every((b) => b.retired === 3)).toBe(true)
 
     // Switched back, it is this rule's rows that are retired.
-    const back = await run({ TRADE_MARKET_LEARNER: 'current' })
+    const back = await run(ENV({ TRADE_MARKET_LEARNER: 'current' }))
     expect(back.retireCalls.length).toBeGreaterThan(0)
     expect(back.retireCalls.every((c) => c.where.calculationVersion.not === 'ct2.0')).toBe(true)
 
     // A dry run writes nothing and retires nothing.
-    const dry = await run({}, true)
+    const dry = await run(ENV(), true)
     expect(dry.writes).toHaveLength(0)
     expect(dry.retireCalls).toHaveLength(0)
   })
 
   it('a store that cannot retire, or a failed retirement, never costs the prices just written', async () => {
     const noUpdateMany = fakePrisma(5)
-    const a = await recalculateFormatMarkets(noUpdateMany as never, { sinceSeason: 2024, dryRun: false, writeLineupFactors: false, now: NOW, env: {} })
+    const a = await recalculateFormatMarkets(noUpdateMany as never, { sinceSeason: 2024, dryRun: false, writeLineupFactors: false, now: NOW, env: ENV() })
     expect(a.books.some((b) => b.written > 0)).toBe(true)
     expect(a.books.every((b) => b.retired === undefined)).toBe(true)
 
     const failing = fakePrisma(5)
     Object.assign(failing.allFantasyMarketPlayerValue, { updateMany: async () => { throw new Error('timeout') } })
-    const b = await recalculateFormatMarkets(failing as never, { sinceSeason: 2024, dryRun: false, writeLineupFactors: false, now: NOW, env: {} })
+    const b = await recalculateFormatMarkets(failing as never, { sinceSeason: 2024, dryRun: false, writeLineupFactors: false, now: NOW, env: ENV() })
     expect(b.books.some((x) => x.written > 0)).toBe(true)
     expect(failing.writes.length).toBeGreaterThan(0)
   })

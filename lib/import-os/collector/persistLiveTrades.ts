@@ -181,8 +181,8 @@ export async function persistLiveTrades(input: {
     normalized.league?.sport || undefined,
   )
 
-  // After the whole trades are written, never before: a failed write above throws and leaves the old rows alone.
-  const piecesReplaced = provider === 'espn' ? await removeSupersededEspnTradeRows(platformLeagueId, trades, rosterIdToOwner).catch(() => 0) : 0
+  // After the whole trades are written, never before: a failed write above throws and leaves the old rows alone. It reads back what was written.
+  const piecesReplaced = provider === 'espn' ? await removeSupersededEspnTradeRows(platformLeagueId, trades).catch(() => 0) : 0
 
   const contextsSaved = await attachTradeContextSnapshots({ platformLeagueId, normalized, trades }).catch(() => 0)
 
@@ -195,27 +195,35 @@ export async function persistLiveTrades(input: {
  * Once a whole trade is written, the rows saved from its other messages are trades that never happened, and
  * they would sit beside the real one in every history, grade and market read. This removes them.
  *
- * ⚠ NOTHING IS LOST. A one-player row was saved under a manager exactly when that manager's team was in the
- * message, and every such team is in the whole trade, so the same manager has just been given the whole trade
- * (the row under the smallest message id is updated in place). Each player in a removed row is in that trade.
- *
- * ⚠ ONLY FOR A TRADE THAT WAS WRITTEN. With no known owner on any side nothing is written and nothing is removed.
+ * 🛑 A ROW GOES ONLY WHERE THE WHOLE TRADE IS READ BACK FOR THAT SAME MANAGER. Not "the write was attempted", and
+ * not "some side of it was written": the whole trade's rows are read from the table, and a one-player row is
+ * removed only from a manager's history that holds the whole trade. A manager whose side was not written (no
+ * history row yet, an owner the roster map lacks) keeps every row they have, because those rows are then the only
+ * record of the trade for them. Each player in a removed row is in the whole trade that stays.
  */
 export async function removeSupersededEspnTradeRows(
   platformLeagueId: string,
   trades: readonly NormalizedTransaction[],
-  rosterIdToOwner: ReadonlyMap<string, string>,
-  db: { leagueTrade: { deleteMany: (args: { where: Record<string, unknown> }) => PromiseLike<{ count: number }> } } = prisma,
+  /* eslint-disable-next-line @typescript-eslint/no-explicit-any -- Prisma's delegates are generic in their argument; no concrete parameter type is assignable from them. */
+  db: { leagueTrade: { findMany: (args: any) => PromiseLike<Array<{ historyId: string; transactionId: string }>>; deleteMany: (args: any) => PromiseLike<{ count: number }> } } = prisma,
 ): Promise<number> {
-  const pieceIds = new Set<string>()
+  const piecesOf = new Map<string, string[]>()
   for (const t of trades) {
-    if (!t.espn_transaction || !t.roster_ids.some((rid) => rosterIdToOwner.has(String(rid)))) continue
-    for (const id of supersededEspnTradePieceIds(t.espn_transaction)) pieceIds.add(id)
+    if (!t.espn_transaction) continue
+    const pieces = supersededEspnTradePieceIds(t.espn_transaction)
+    if (pieces.length > 0) piecesOf.set(t.espn_transaction.transactionId, pieces)
   }
-  if (pieceIds.size === 0) return 0
-  const removed = await db.leagueTrade.deleteMany({
-    where: { platform: 'espn', transactionId: { in: [...pieceIds] }, history: { sleeperLeagueId: platformLeagueId } },
+  if (piecesOf.size === 0) return 0
+  const inLeague = { platform: 'espn', history: { sleeperLeagueId: platformLeagueId } }
+  const whole = await db.leagueTrade.findMany({
+    where: { ...inLeague, transactionId: { in: [...piecesOf.keys()] } },
+    select: { historyId: true, transactionId: true },
   })
+  const historiesOf = new Map<string, Set<string>>()
+  for (const row of whole) historiesOf.set(row.transactionId, (historiesOf.get(row.transactionId) ?? new Set()).add(row.historyId))
+  const OR = [...historiesOf.entries()].map(([id, histories]) => ({ transactionId: { in: piecesOf.get(id)! }, historyId: { in: [...histories] } }))
+  if (OR.length === 0) return 0
+  const removed = await db.leagueTrade.deleteMany({ where: { ...inLeague, OR } })
   return removed.count
 }
 

@@ -423,9 +423,10 @@ export interface PlatformIngestionResult {
  * `mergeEspnTradeMessages`). Once the whole trade is stored, the rows of its other messages describe
  * trades that never happened: a 3-for-2 trade would count as six. They are removed here.
  *
- * ⚠ ONLY AFTER THE WHOLE TRADE IS IN THE BATCH THAT WAS JUST WRITTEN. A trade the normalizer skipped (no
- * date, no manager) keeps its old rows: removing them would lose the only record of it. Best effort: a
- * store that cannot delete, or a failed delete, leaves the rows and reports 0.
+ * 🛑 ONLY WHERE THE WHOLE TRADE IS READ BACK FROM THE STORE. Being in the batch is not enough: the store may
+ * refuse a record it cannot represent, and a trade the normalizer skipped (no date, no manager) never reaches
+ * it. Either way the old rows are then the only record of the trade, and they stay. Best effort: a store that
+ * cannot delete, or a failed read or delete, leaves the rows and reports 0.
  */
 async function removeSupersededEspnTradeActivity(
   transactions: readonly EspnImportTransaction[],
@@ -434,15 +435,21 @@ async function removeSupersededEspnTradeActivity(
   store: ImportedActivityStore,
 ): Promise<number> {
   if (!store.deleteByNaturalKeys) return 0
-  const stored = new Set(written.map((w) => w.naturalKey))
+  const inBatch = new Set(written.map((w) => w.naturalKey))
   const keys: string[] = []
-  for (const tx of transactions) {
-    const pieces = supersededEspnTradePieceIds(tx)
-    if (pieces.length === 0 || !stored.has(deriveActivityNaturalKey('espn', providerLeagueId, 'trade', tx.transactionId))) continue
-    for (const id of pieces) keys.push(deriveActivityNaturalKey('espn', providerLeagueId, 'trade', id))
+  try {
+    for (const tx of transactions) {
+      const pieces = supersededEspnTradePieceIds(tx)
+      const wholeKey = deriveActivityNaturalKey('espn', providerLeagueId, 'trade', tx.transactionId)
+      // The batch check is only there to save a read; the read is what decides.
+      if (pieces.length === 0 || !inBatch.has(wholeKey) || !(await store.getByNaturalKey(wholeKey))) continue
+      for (const id of pieces) keys.push(deriveActivityNaturalKey('espn', providerLeagueId, 'trade', id))
+    }
+    if (keys.length === 0) return 0
+    return await store.deleteByNaturalKeys(keys)
+  } catch {
+    return 0
   }
-  if (keys.length === 0) return 0
-  return store.deleteByNaturalKeys(keys).catch(() => 0)
 }
 
 /** Emit → normalize → write for a non-Sleeper provider with explicit activity. */
