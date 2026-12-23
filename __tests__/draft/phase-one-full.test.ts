@@ -87,6 +87,37 @@ describe.skipIf(!url)('full PostgreSQL draft completion', () => {
     expect(await db.redraftMatchup.findMany({where:{seasonId},orderBy:{id:'asc'}})).toEqual(schedule)
   },360000)
 
+  it.each([3, 4, 7])('honors a keeper on a %iRR board through replay', async reversalRound => {
+    const { leagueId, session, seats } = await createBoard('NFL', 'QB', 'snake')
+    const rounds = reversalRound + 1
+    const picks = Array.from({ length: (rounds - 1) * 2 }, (_, i) => {
+      const round = 2 + Math.floor(i / 2)
+      const backward = round < reversalRound ? round % 2 === 0 : round % 2 === 1
+      const slot = backward ? 2 - i % 2 : 1 + i % 2
+      return {
+        sessionId: session.id, overall: i + 3, round, slot, rosterId: seats[slot - 1].rosterId,
+        playerId: randomUUID(), playerName: 'Player ' + i, position: round % 2 ? 'WR' : 'RB',
+        source: round === reversalRound && slot === 1 ? 'keeper' : 'commissioner',
+      }
+    })
+    const keeper = picks.find(p => p.source === 'keeper')!
+    await db.league.update({ where: { id: leagueId }, data: { leagueType: 'keeper' } })
+    await db.draftSession.update({ where: { id: session.id }, data: {
+      rounds, reversalRound, thirdRoundReversal: false, draftModeLabel: 'keeper',
+      keeperSelections: [{ roundCost: reversalRound, rosterId: keeper.rosterId,
+        playerId: keeper.playerId, playerName: keeper.playerName, position: keeper.position }],
+    } })
+    await db.draftPick.createMany({ data: picks })
+    const { completeDraftSession } = await import('@/lib/live-draft-engine/DraftSessionService')
+    await completeDraftSession(leagueId, session.id)
+    await completeDraftSession(leagueId, session.id)
+    const job = await db.draftFinalization.findUniqueOrThrow({ where: { sessionId: session.id } })
+    expect(job).toMatchObject({ state: 'ready', attempt: 1, issue: null })
+    const assigned = await db.redraftRosterPlayer.findMany({ where: { roster: { leagueId } } })
+    expect(assigned).toHaveLength(rounds * 2)
+    expect(assigned.filter(p => p.playerId === keeper.playerId)).toHaveLength(1)
+  }, 360000)
+
   it.each(['offline', 'auto', 'slow', 'keeper', 'startup', 'rookie', 'supplemental', 'dispersal'] as const)(
     'finalizes a persisted %s board without repeating assignments or announcements', async mode => {
       const { leagueId, session, seats } = await createBoard('NFL', 'QB', 'snake')

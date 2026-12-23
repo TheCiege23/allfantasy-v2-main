@@ -31,7 +31,7 @@ export function validateFinalBoard(s: DraftSession & { picks: DraftPick[] }, mem
   const state = s.auctionState as Record<string, unknown> | null
   if (auction && (state?.currentNomination || state?.currentBid || state?.currentBidderRosterId)) throw new DraftBlocker('open_bid')
   const type = draftType as 'snake' | 'linear' | 'auction'
-  const locks = buildKeeperLocks(selections, order, trades, teamCount, rounds, type, thirdRoundReversal)
+  const locks = buildKeeperLocks(selections, order, trades, teamCount, rounds, type, thirdRoundReversal, s.reversalRound)
   if (locks.length !== selections.length || new Set(locks.map(l => l.overall)).size !== selections.length ||
       locks.some(l => !s.picks.some(p => p.overall === l.overall && p.source === 'keeper' &&
         p.rosterId === l.rosterId && p.playerId === l.playerId))) throw new DraftBlocker('keeper')
