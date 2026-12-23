@@ -38,6 +38,28 @@ async function j<T>(path: string): Promise<T | null> {
   }
 }
 
+/** One Sleeper GET by path; null when it failed. */
+export type SleeperRead = <T>(path: string) => Promise<T | null>
+
+/**
+ * The same reader, asking Sleeper once per path. For one short unit of work only: nothing expires.
+ * A failed read is not kept, so the next caller still gets its own attempt.
+ */
+export function reuseSleeperReads(read: SleeperRead): SleeperRead {
+  const seen = new Map<string, Promise<unknown>>()
+  return <T>(path: string) => {
+    let pending = seen.get(path)
+    if (!pending) {
+      pending = read<T>(path).then((value) => {
+        if (value === null) seen.delete(path)
+        return value
+      })
+      seen.set(path, pending)
+    }
+    return pending as Promise<T | null>
+  }
+}
+
 type WireLeague = {
   league_id: string
   season: string
@@ -78,7 +100,7 @@ type SeasonSync = {
   playoffWeekStart?: number | null
 }
 
-async function syncSeason(league: WireLeague): Promise<SeasonSync | null> {
+async function syncSeason(league: WireLeague, read: SleeperRead): Promise<SeasonSync | null> {
   const cacheKey = `${SEASON_PREFIX}${league.league_id}`
   const complete = String(league.status).toLowerCase() === 'complete'
   const now = new Date()
@@ -90,11 +112,11 @@ async function syncSeason(league: WireLeague): Promise<SeasonSync | null> {
   if (cachedPayload?.version === 1 && cached && cached.expiresAt > now) return cachedPayload
 
   const weekFetches = Array.from({ length: MAX_WEEKS }, (_, i) =>
-    j<WireMatchup[]>(`/league/${league.league_id}/matchups/${i + 1}`),
+    read<WireMatchup[]>(`/league/${league.league_id}/matchups/${i + 1}`),
   )
   const [users, rosters, ...weeks] = await Promise.all([
-    j<WireUser[]>(`/league/${league.league_id}/users`),
-    j<WireRoster[]>(`/league/${league.league_id}/rosters`),
+    read<WireUser[]>(`/league/${league.league_id}/users`),
+    read<WireRoster[]>(`/league/${league.league_id}/rosters`),
     ...weekFetches,
   ])
   if (!users || !rosters) return cachedPayload?.version === 1 ? cachedPayload : null
@@ -720,7 +742,8 @@ export function aggregateH2HSeasons(
   }
 }
 
-export async function getLeagueH2H(sleeperLeagueId: string): Promise<LeagueH2HPayload | null> {
+/** `read` lets a caller that needs the same rosters, users or week share this sync's requests. */
+export async function getLeagueH2H(sleeperLeagueId: string, read: SleeperRead = j): Promise<LeagueH2HPayload | null> {
   const cacheKey = `${AGG_PREFIX}${sleeperLeagueId}`
   const now = new Date()
   const cached = await prisma.sportsDataCache.findUnique({ where: { cacheKey } }).catch(() => null)
@@ -736,7 +759,7 @@ export async function getLeagueH2H(sleeperLeagueId: string): Promise<LeagueH2HPa
   for (let i = 0; i < MAX_CHAIN && cursor; i += 1) {
     // Explicit annotation breaks a circular inference: `cursor` builds the URL
     // that yields `league`, and `league.previous_league_id` reassigns `cursor`.
-    const league: WireLeague | null = await j<WireLeague>(`/league/${cursor}`)
+    const league: WireLeague | null = await read<WireLeague>(`/league/${cursor}`)
     if (!league) {
       missing.push('part of the league chain')
       break
@@ -752,7 +775,7 @@ export async function getLeagueH2H(sleeperLeagueId: string): Promise<LeagueH2HPa
 
   const syncs: SeasonSync[] = []
   for (const league of chain) {
-    const sync = await syncSeason(league)
+    const sync = await syncSeason(league, read)
     if (sync) syncs.push(sync)
     else missing.push(`${league.season}: matchups`)
   }

@@ -598,7 +598,7 @@ const YAHOO_CONNECT_HREF = `/api/auth/yahoo?returnTo=${encodeURIComponent('/impo
 function describeYahooError(code: string, description?: string): string {
   const detail = description?.trim() ?? ''
   if (/application is not authorized/i.test(detail)) {
-    return 'Yahoo sign-in worked, but Yahoo has not approved this AllFantasy app for Fantasy Sports API access yet. The app owner must submit or confirm the Fantasy Sports API application in Yahoo Developer Network, then reconnect Yahoo here after approval.'
+    return 'Yahoo sign-in worked, but Yahoo turned down AllFantasy’s request to read fantasy leagues. Nothing is wrong with your account, and this is ours to fix.'
   }
   if (detail) return detail
   switch (code) {
@@ -1014,6 +1014,8 @@ export type ImportV4Props = {
   /** Yahoo's own sentence, when it gave one. Far more useful than the code. */
   yahooErrorDesc?: string
   yahooConnected?: boolean
+  /** This account may import from Yahoo even while it is coming soon for everyone else (owner preview). */
+  yahooOpen?: boolean
   /** The signed-in account's email, so the verify step can say where its link went. */
   viewerEmail?: string | null
   /** `/import?pairWith=` — this import is the other half of that AF league, which is preselected. */
@@ -1062,6 +1064,7 @@ export function ImportV4({
   yahooError,
   yahooErrorDesc,
   yahooConnected,
+  yahooOpen = false,
   viewerEmail,
   initialPairWith,
 }: ImportV4Props) {
@@ -1158,12 +1161,17 @@ export function ImportV4({
     }
   }, [espnCheck.k])
 
-  const selectable = isImportProviderAvailable(provider)
-  /* Yahoo is coming soon, but an allowlisted account can import it by copy-paste instead. */
+  /* What this account can import from, which for Yahoo can be ahead of the public flag. */
+  const isOpen = useCallback(
+    (p: ImportProvider) => isImportProviderAvailable(p) || (p === 'yahoo' && yahooOpen),
+    [yahooOpen],
+  )
+  const selectable = isOpen(provider)
+  /* Copy-paste is its own rollout: it can be open while Yahoo is coming soon, and the tile is then pickable. */
   const yahooCopyPasteEnabled = useYahooCopyPasteEnabled()
   // Keep the config order within each group. A copy-paste option is usable too.
   const canPick = (opt: (typeof IMPORT_PROVIDER_UI_OPTIONS)[number]) =>
-    opt.available || (opt.provider === 'yahoo' && yahooCopyPasteEnabled)
+    isOpen(opt.provider) || (opt.provider === 'yahoo' && yahooCopyPasteEnabled)
   const { sorted: platforms, recommended } = orderPlatforms(IMPORT_PROVIDER_UI_OPTIONS, history ?? [], canPick)
   const hints: Partial<Record<ImportProvider, string>> = {
     sleeper: copy.username,
@@ -1176,7 +1184,7 @@ export function ImportV4({
   const providerLabel = getImportProviderLabel(provider)
   const pastedProvider = detectProviderFromLink(account)
   const field = FIELD_BY_PROVIDER[provider]
-  const canDiscover = supportsImportProviderDiscovery(provider)
+  const canDiscover = supportsImportProviderDiscovery(provider) || (provider === 'yahoo' && yahooOpen)
   /*
    * ⚠ FANTRAX'S DISCOVERED ROWS ARE TEAMS IN ONE LEAGUE, NOT LEAGUES, so every
    * affordance that assumes "these are independent things you might want several
@@ -1355,8 +1363,7 @@ export function ImportV4({
     setVerifyGate(null)
     // A saved account must never choose a platform on behalf of a returning manager.
     if (!platformChosen || hasPrefill.current) return
-    if (!isImportProviderAvailable(provider)) return
-    if (!supportsImportProviderDiscovery(provider)) return
+    if (!isOpen(provider) || !canDiscover) return
     let cancelled = false
     const seq = discoverSeq.current
     void discoverProviderLeagues(provider, '', { sport: provider === 'sleeper' ? 'all' : 'nfl' }).then(async (res) => {
@@ -1390,7 +1397,7 @@ export function ImportV4({
     return () => {
       cancelled = true
     }
-  }, [provider, platformChosen, readHistory])
+  }, [provider, platformChosen, readHistory, isOpen, canDiscover])
 
   /*
    * ⚠ A DEEP LINK CARRYING A LEAGUE ID GOES STRAIGHT TO PREVIEW, ONCE. That link
@@ -1616,10 +1623,10 @@ export function ImportV4({
 
   useEffect(() => {
     if (!initialLeagueSourceId || deepLinked.current) return
-    if (!isImportProviderAvailable(provider)) return
+    if (!isOpen(provider)) return
     deepLinked.current = true
     void runPreview(initialLeagueSourceId)
-  }, [initialLeagueSourceId, provider, runPreview])
+  }, [initialLeagueSourceId, provider, runPreview, isOpen])
 
   const [bulkRunning, setBulkRunning] = useState(false)
   const [bulkDone, setBulkDone] = useState(false)
@@ -3115,11 +3122,12 @@ export function ImportV4({
             <div className="af-im-providers af-im-pick" role="group" aria-label={copy.platform}>
               {platforms.map((opt, index) => {
                 const enabled = canPick(opt)
-                const hint = opt.available
+                const open = isOpen(opt.provider)
+                const hint = open
                   ? hints[opt.provider] ?? copy.leagueLink
                   : enabled ? copy.copyPaste : copy.comingSoon
                 return (
-                  <div className="af-platform-option" key={opt.provider} data-hide-in-ios-app={opt.available ? undefined : ''}>
+                  <div className="af-platform-option" key={opt.provider} data-hide-in-ios-app={open ? undefined : ''}>
                   {!enabled && (index === 0 || canPick(platforms[index - 1])) && (
                     <h2 className="af-upcoming">{copy.comingSoon}</h2>
                   )}
@@ -3129,7 +3137,7 @@ export function ImportV4({
                     ref={opt.provider === provider ? platformButton : undefined}
                     data-platform={opt.provider}
                     data-available={enabled}
-                    data-hide-in-ios-app={opt.available ? undefined : ''}
+                    data-hide-in-ios-app={open ? undefined : ''}
                     data-testid={`import-tab-${opt.provider}`}
                     aria-disabled={!enabled ? true : undefined}
                     onClick={() => {
@@ -3313,13 +3321,13 @@ export function ImportV4({
                     <span>
                       That looks like a{/^[aeiou]/i.test(getImportProviderLabel(pastedProvider)) ? 'n' : ''}{' '}
                       <strong>{getImportProviderLabel(pastedProvider)}</strong> link
-                      {isImportProviderAvailable(pastedProvider)
+                      {isOpen(pastedProvider)
                         ? pastedProvider === 'sleeper'
                           ? ' — Sleeper connects by username, not a link.'
                           : '.'
                         : ` — ${getImportProviderLabel(pastedProvider)} import is coming soon.`}
                     </span>
-                    {isImportProviderAvailable(pastedProvider) ? (
+                    {isOpen(pastedProvider) ? (
                       <button
                         type="button"
                         className="af-im-wrongbox-btn"
@@ -3652,7 +3660,12 @@ export function ImportV4({
           Fantrax CSV link (the CSV door still opens under the Fantrax screen itself) and the
           college-league link (that pairing lives at /core/connect-leagues and on the done screen).
         */}
-        <YahooSnapshotImport />
+        {/*
+          On the Yahoo screen only. It sat under every platform's form while only allowlisted accounts
+          could see it; open to everyone, a Yahoo link under the Sleeper or ESPN form is one of the
+          cross-platform foot links Phase 4 removed. Both ways to open it are on the Yahoo screen.
+        */}
+        {provider === 'yahoo' ? <YahooSnapshotImport /> : null}
         </>
         )}
       </section>

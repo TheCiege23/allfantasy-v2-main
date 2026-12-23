@@ -20,12 +20,14 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   processExpiredDraftPicks: vi.fn(),
+  recoverDrafts: vi.fn(),
   startScheduledSurvivorDrafts: vi.fn(),
   startScheduledRedraftDrafts: vi.fn(),
   startScheduledDynastyDrafts: vi.fn(),
   fillAutoDraftBoards: vi.fn(),
   processExpiredDispersalPicks: vi.fn(),
 }))
+vi.mock('@/lib/live-draft-engine/finalizationJob', () => ({ recoverDrafts: mocks.recoverDrafts }))
 vi.mock('@/lib/dispersal-draft/expiredDispersalPicks', () => ({
   processExpiredDispersalPicks: mocks.processExpiredDispersalPicks,
 }))
@@ -72,6 +74,7 @@ describe('GET /api/cron/draft-tick', () => {
   beforeEach(() => {
     vi.resetModules()
     vi.clearAllMocks()
+    mocks.recoverDrafts.mockResolvedValue({ scanned: 2, errors: 0 })
     mocks.processExpiredDraftPicks.mockResolvedValue(SUMMARY)
     mocks.startScheduledSurvivorDrafts.mockResolvedValue({ scanned: 0, started: 0, skipped: 0, errors: [] })
     mocks.startScheduledRedraftDrafts.mockResolvedValue({ scanned: 1, started: 1, skipped: 0, skips: [], errors: [] })
@@ -94,6 +97,7 @@ describe('GET /api/cron/draft-tick', () => {
     const { GET } = await import('@/app/api/cron/draft-tick/route')
     const res = await GET(request())
     expect(res.status).toBe(401)
+    expect(mocks.recoverDrafts).not.toHaveBeenCalled()
     expect(mocks.processExpiredDraftPicks).not.toHaveBeenCalled()
   })
 
@@ -101,17 +105,19 @@ describe('GET /api/cron/draft-tick', () => {
     const { GET } = await import('@/app/api/cron/draft-tick/route')
     const res = await GET(request('not-the-secret'))
     expect(res.status).toBe(401)
+    expect(mocks.recoverDrafts).not.toHaveBeenCalled()
     expect(mocks.processExpiredDraftPicks).not.toHaveBeenCalled()
   })
 
-  it('authorises a valid cron bearer but stays inert while the flag is unset', async () => {
+  it('recovers committed boards without autopicking when the flag is unset', async () => {
     const { GET } = await import('@/app/api/cron/draft-tick/route')
     const res = await GET(request(CRON_SECRET))
 
     // 200, not an error: a disabled tick must not paint the schedule red or emit
     // false failure telemetry.
     expect(res.status).toBe(200)
-    await expect(res.json()).resolves.toMatchObject({ ok: true, disabled: true })
+    await expect(res.json()).resolves.toMatchObject({ ok: true, disabled: true, recovery: { scanned: 2, errors: 0 } })
+    expect(mocks.recoverDrafts).toHaveBeenCalledTimes(1)
     expect(mocks.processExpiredDraftPicks).not.toHaveBeenCalled()
   })
 
@@ -122,6 +128,16 @@ describe('GET /api/cron/draft-tick', () => {
     expect(res.status).toBe(200)
     await expect(res.json()).resolves.toMatchObject({ disabled: true })
     expect(mocks.processExpiredDraftPicks).not.toHaveBeenCalled()
+  })
+
+  it('reports a failed recovery scan without suppressing authorized autopicks', async () => {
+    process.env.DRAFT_TICK_CRON_ENABLED = 'true'
+    mocks.recoverDrafts.mockRejectedValueOnce(new Error('unavailable'))
+    const { GET } = await import('@/app/api/cron/draft-tick/route')
+    const res = await GET(request(CRON_SECRET))
+    await expect(res.json()).resolves.toMatchObject({ ...SUMMARY, recovery: { scanned: 0, errors: 1 } })
+    expect(mocks.processExpiredDraftPicks).toHaveBeenCalledTimes(1)
+    expect(mocks.recoverDrafts).toHaveBeenCalledTimes(1)
   })
 
   it('runs the scanner and returns its summary when enabled', async () => {

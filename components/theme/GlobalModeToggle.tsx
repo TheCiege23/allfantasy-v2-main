@@ -122,7 +122,17 @@ export function GlobalModeToggle() {
       }
       style={
         stacked
-          ? { right: 'var(--af-fab-inset, 18px)', bottom: 'var(--af-fab-slot-1, 86px)' }
+          ? {
+              /*
+               * `--af-mode-pill-right` is set (globals.css) only where the floating support
+               * button is on the page: its right offset plus its 48px plus an 8px gap. This pill
+               * is as wide as its label ("Switch to AF Legacy" made it 137px, from 52px), so it
+               * cannot be cleared by a number chosen on the button's side; it starts beside the
+               * button instead. Everywhere else it keeps the corner inset.
+               */
+              right: 'var(--af-mode-pill-right, var(--af-fab-inset, 18px))',
+              bottom: 'var(--af-fab-slot-1, 86px)',
+            }
           : undefined
       }
     >

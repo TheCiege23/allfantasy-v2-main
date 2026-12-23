@@ -80,7 +80,7 @@ describe('Invariant 3: completeDraftSession called when board is full', () => {
   })
 
   it('completeDraftSession is called after a successful pick', () => {
-    expect(src).toContain('completeDraftSession(input.leagueId)')
+    expect(src).toContain('completeDraftSession(input.leagueId, session.id)')
   })
 
   it('isDraftBoardFull is imported alongside completeDraftSession', () => {

@@ -7,6 +7,7 @@ import { probeGeometry } from "./geometryProbe"
 import { diagnoseStylesheets, probeStylesheets, unstyledFailureMessage, type CssRequestFailure } from "./stylesheetGuard"
 import { AUTHED_ROUTES } from "./authedRoutes"
 import { loginAs } from "../helpers/credentials-login"
+import { clickHydrated } from "../helpers/hydration"
 import { TC_TRADE_SEED } from "../../scripts/seed-redraft-trade-walkthrough.constants"
 
 /**
@@ -325,11 +326,34 @@ test.describe("@db @mobile authenticated phone contract", () => {
    */
   test("the league tray opens full width and does not pan sideways", async ({ page }) => {
     await loginAs(page, TC_TRADE_SEED.managerLogins[0]!, TC_TRADE_SEED.password)
+    /*
+     * Two full-screen dialogs can sit over /core for this seeded manager, and either one swallows
+     * the tap on the bar. Neither is what this test is about, so both are kept off the screen
+     * WITHOUT changing the account: the route tests above measure /core for the same manager.
+     *
+     * - AgeConfirmationPrompt (`position: fixed; inset: 0; z-index: 9999`): the seed creates
+     *   managers with no age confirmation. Its own "Not now" is a sessionStorage flag, set here
+     *   before the app runs.
+     * - TeamFollowPrompt (`inset: 0; z-index: 9000`): closes itself, without recording a dismissal,
+     *   when the follows API answers `follows: null`.
+     */
+    await page.addInitScript(() => {
+      try { sessionStorage.setItem("af_age_prompt_dismissed", "1") } catch { /* storage blocked */ }
+    })
+    await page.route("**/api/user/team-follows**", (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ json: { sports: [], teams: [], follows: null } })
+        : route.fallback(),
+    )
     const response = await page.goto("/core", { waitUntil: "domcontentloaded" })
     expect(response?.status(), "/core should not be an error page").toBeLessThan(400)
     expect(new URL(page.url()).pathname, "/core redirected — the session or the seeded league is missing").toBe("/core")
     await expect(page.locator(".af-topbar")).toBeVisible({ timeout: 30_000 })
     await expect(page.locator(".af-sk-block")).toHaveCount(0, { timeout: 30_000 })
+    // 60 s: the prompt is in the server HTML and only closes once the page is interactive. On run
+    // 51070699837 it was still there after 15 s, on an attempt that began with a 107 s reseed.
+    await expect(page.getByTestId("team-follow-prompt")).toHaveCount(0, { timeout: 60_000 })
+    await expect(page.getByRole("dialog", { name: "Quick confirmation" })).toHaveCount(0)
 
     // League-first opens it from the header switcher; the standard shell from More → Leagues
     // (Waivers took the bar's Leagues slot, 2026-11-07).
@@ -337,7 +361,22 @@ test.describe("@db @mobile authenticated phone contract", () => {
     if (await leagueFirstSwitch.count()) {
       await leagueFirstSwitch.first().click()
     } else {
-      await page.locator('.af-tabbar button.af-tabbar-item', { hasText: 'More' }).click()
+      /*
+       * By role, not by item class. The bar is JourneyPrimary now (components/core-app/JourneyNav.tsx,
+       * 2026-12-15): still `nav.af-tabbar`, but its items are `.af-journey-link`, so
+       * `.af-tabbar button.af-tabbar-item` matched nothing and this click waited out the whole test
+       * (240 s, five of six attempts on run 51047728863). The older bar's More button has the same
+       * role and name, so this finds either.
+       */
+      const more = page.locator('.af-tabbar').getByRole('button', { name: 'More', exact: true })
+      /*
+       * Wait for the bar to be interactive, then confirm the sheet opened. On run 51070699837, Mobile
+       * Chrome, the gates above passed in 50 ms and the tap landed 131 ms later on server HTML: it
+       * "succeeded", nothing opened, and the next tap waited 223 s for a sheet that was never there.
+       * Mobile Safari, slower to reach this line, passed.
+       */
+      await clickHydrated(more)
+      await expect(more).toHaveAttribute('aria-expanded', 'true')
       await page.locator('[data-testid="af-more-leagues"]').click()
     }
     const rail = page.locator(".af-rail")

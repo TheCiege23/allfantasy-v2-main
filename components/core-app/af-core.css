@@ -1339,3 +1339,33 @@ html[data-mode='af'] .af-core {
   object-fit: initial;
   opacity: 1;
 }
+
+/*
+ * THE LEAGUE STATUS PILL IS 12px (components/core-app/LeagueProgress.tsx). THESE ROWS HOLD IT AT THE 11px IT
+ * HAD, AND THIS LIST SHOULD ONLY GET SHORTER (2026-12-23).
+ *
+ * Each row here was already too narrow for the pill on a small phone before the size changed: it cuts the pill
+ * off, or squeezes the league name beside it to nothing. e2e/fit/league-progress-everywhere.known.json records
+ * which rows, at which widths. A wider pill would make them worse, so they keep the old size until each is
+ * given room. Give a row room, lower its numbers in that file, then delete its line here. The fit check fails
+ * a row that is off that list and still under 12px.
+ */
+.af-connected-rail-group [data-league-progress],
+.af-pl-league [data-league-progress],
+.af-scope-league-name [data-league-progress],
+.af-d2-week-row [data-league-progress],
+.af-hgl-row:not(.af-mlr) .af-hgl-body [data-league-progress],
+.af-pf-picker-row [data-league-progress],
+.af-pf-triage-lg-btn [data-league-progress],
+.af-pfb-heat-league [data-league-progress],
+.af-triage-fix-league [data-league-progress],
+.af-triage-league [data-league-progress],
+.af3a-league-body [data-league-progress],
+.af3a-match-body [data-league-progress],
+.af-gp-league [data-league-progress],
+.af-live-mine-leagues [data-league-progress],
+.af-tlg-switch-row [data-league-progress],
+.af-wrw-league [data-league-progress],
+.af-wk-lean-league [data-league-progress] {
+  font-size: 11px !important;
+}

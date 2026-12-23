@@ -8,6 +8,12 @@ import { defineMessages } from '@/lib/i18n/messages'
  */
 export const homePanelsMessages = defineMessages({
   en: {
+    loading: 'Loading your Home summary…',
+    homeCount: (n: number) => n === 1 ? '1 league on Home' : `${n} leagues on Home`,
+    runCount: (n: number) => n === 1 ? 'You run 1 league in this view' : `You run ${n} leagues in this view`,
+    checking: 'Checking which teams need attention…',
+    delayed: 'Some league data is delayed or missing.',
+    paused: 'Some league connections are paused.',
     showAllLeagues: 'Show all leagues',
     showing: 'Showing ',
     scopeCount: (count: number, total: number) =>
@@ -23,6 +29,12 @@ export const homePanelsMessages = defineMessages({
     moreNote: 'Your season so far · when things happen · league formats · evaluate a trade · what we can see',
   },
   es: {
+    loading: 'Cargando tu resumen de Inicio…',
+    homeCount: (n) => n === 1 ? '1 liga en Inicio' : `${n} ligas en Inicio`,
+    runCount: (n) => n === 1 ? 'Administras 1 liga en esta vista' : `Administras ${n} ligas en esta vista`,
+    checking: 'Comprobando qué equipos necesitan atención…',
+    delayed: 'Faltan datos de algunas ligas o están desactualizados.',
+    paused: 'Algunas conexiones de ligas están en pausa.',
     showAllLeagues: 'Mostrar todas las ligas',
     showing: 'Mostrando ',
     scopeCount: (count, total) => `: ${count} de ${total} ${total === 1 ? 'liga' : 'ligas'}. Todo lo de abajo cubre solo estas.`,

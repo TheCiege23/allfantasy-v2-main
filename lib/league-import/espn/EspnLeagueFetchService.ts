@@ -1168,6 +1168,51 @@ function parseEspnDraftPicks(
 }
 
 /**
+ * One trade from ESPN's per-player messages (see the note in `parseEspnTransactions`).
+ *
+ * 🛑 THE ID IS THE SMALLEST MESSAGE ID, NOT THE TOPIC'S. Message ids are what production has stored since the
+ * first ESPN import, and every sync has returned the same ones (the saved rows never duplicated), so the
+ * smallest of a trade's messages is an id we know is unique and stable. The topic's own id has never been
+ * stored or captured; if it turned out to be shared between topics, every trade in a league would be saved
+ * over the last. It also means the row already saved under that message id is updated into the whole trade
+ * in place, and only the other one-player rows are left to replace (`supersededEspnTradePieceIds`).
+ *
+ * Every player's move is kept: `adds` is the team that received him, `drops` the team that gave him up, so a
+ * trade between three teams keeps each leg. The one-player fields are null because there is no one player.
+ */
+export function mergeEspnTradeMessages(messages: readonly EspnImportTransaction[]): EspnImportTransaction {
+  const first = messages[0]!
+  const adds: Record<string, string> = {}
+  const drops: Record<string, string> = {}
+  const teamIds: string[] = []
+  for (const m of messages) {
+    Object.assign(adds, m.adds)
+    Object.assign(drops, m.drops)
+    for (const id of m.teamIds) if (!teamIds.includes(id)) teamIds.push(id)
+  }
+  const smallestId = messages.map((m) => m.transactionId).filter(Boolean).sort()[0]
+  return {
+    transactionId: smallestId ?? first.transactionId,
+    type: first.type,
+    typeDescription: first.typeDescription,
+    status: first.status,
+    createdAt: first.createdAt,
+    teamIds,
+    adds,
+    drops,
+    playerId: null,
+    playerName: null,
+    position: null,
+    team: null,
+    bidAmount: null,
+    // Each message named the team its own player went to; a whole trade has no single partner.
+    tradePartnerTeamId: null,
+    messageTypeId: first.messageTypeId,
+    pieces: [...messages],
+  }
+}
+
+/**
  * ESPN's activity feed -> our transaction shape.
  *
  * Exported so the unmapped-code tally below can be TESTED. That behaviour is the
@@ -1204,6 +1249,19 @@ export function parseEspnTransactions(
     const topicStatus =
       typeof topic.status === 'string' && topic.status.trim() ? topic.status.trim().toLowerCase() : 'processed'
     const topicId = topic.id != null ? String(topic.id).trim() : ''
+    /*
+     * 🛑 ONE TRADE IS ONE TOPIC, AND ESPN SENDS ONE MESSAGE PER PLAYER IN IT. Each message used to become its
+     * own transaction, so a 3-for-2 trade was saved as five trades of one player for nothing. Measured on
+     * production 2026-12-23: 171 saved ESPN "trades" were 58 real ones (grouped by league and the topic's
+     * exact timestamp, 48 have both teams receiving something; the largest has 7 players). 154 of the 171
+     * read as one player for nothing, which no grade, market or collusion check can use.
+     *
+     * The trade messages of one topic are therefore collected here and emitted once, below. No ESPN call was
+     * made to learn this (contracts/espn/GAPS.md T-02): the grouping is the feed's own nesting, which this
+     * loop already walks, and the saved rows confirm the pieces of a trade share one topic date.
+     */
+    const tradeMessages: EspnImportTransaction[] = []
+    let tradeInsertAt = -1
 
     for (const [messageIndex, message] of messages.entries()) {
       if (!isRecord(message)) continue
@@ -1260,7 +1318,7 @@ export function parseEspnTransactions(
       const uniqueTeamIds = Array.from(new Set(teamIds.filter(Boolean)))
       if (!playerId && uniqueTeamIds.length === 0) continue
 
-      transactions.push({
+      const parsed: EspnImportTransaction = {
         transactionId:
           String(message.id ?? '').trim() ||
           [topicId, String(topic.date ?? ''), String(messageTypeId), playerId, fromId, toId, forId, String(topicIndex), String(messageIndex)]
@@ -1280,8 +1338,18 @@ export function parseEspnTransactions(
         bidAmount,
         tradePartnerTeamId,
         messageTypeId,
-      })
+      }
+      if (activity.type === 'trade') {
+        if (tradeInsertAt < 0) tradeInsertAt = transactions.length
+        tradeMessages.push(parsed)
+        continue
+      }
+      transactions.push(parsed)
     }
+
+    // The topic's trade, once, where its first message stood. A one-player trade is emitted exactly as before.
+    if (tradeMessages.length === 1) transactions.splice(tradeInsertAt, 0, tradeMessages[0]!)
+    else if (tradeMessages.length > 1) transactions.splice(tradeInsertAt, 0, mergeEspnTradeMessages(tradeMessages))
   }
 
   /*

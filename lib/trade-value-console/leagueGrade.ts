@@ -123,7 +123,7 @@ export function gradeOnLeagueValue(input: LeagueGradeInput): LeagueGrade {
   const lineupWords = lineupCount > 0
     ? ` · ${lineupCount} player${lineupCount === 1 ? '' : 's'} adjusted for this lineup (measured from completed trades)`
     : ''
-  const noteWords = input.lineupNote ? ` ${input.lineupNote}` : ''
+  const noteWords = input.lineupNote ? `. ${input.lineupNote}` : ''
   const pickWords = pickCount > 0
     ? ` · ${pickCount} pick${pickCount === 1 ? '' : 's'} priced on the AllFantasy pick market (completed trades)`
     : ''

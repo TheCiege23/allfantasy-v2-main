@@ -23,7 +23,7 @@ import { createNcaafLeagueGrader } from '@/lib/decision-os/trade/ncaafLeagueGrad
 import { loadNcaafRedraftBase, ncaafTradeScoringRules, rosteredIdsOf, type NcaafRedraftBaseResult } from '@/lib/decision-os/trade/ncaafRedraftContext'
 import { resolveLeagueScoringRules } from '@/lib/redraft/leagueScoringRules'
 import { NCAAF_C2C_PICK_REASON, NCAAF_SEASON_ONLY_PICKS_REASON } from '@/lib/decision-os/trade/ncaafRedraftValue'
-import { NCAAF_SALARY_CAP_REASON, NCAAF_UNCONFIRMED_REASON } from '@/lib/decision-os/trade/conceptGradingRegistry'
+import { NCAAF_UNCONFIRMED_REASON } from '@/lib/decision-os/trade/conceptGradingRegistry'
 import type { LeagueTypeBasis } from '@/lib/league/leagueTypeGrading'
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
 
@@ -309,7 +309,6 @@ describe('createNcaafLeagueGrader', () => {
   })
 
   it.each([
-    ['salary_cap', () => NCAAF_SALARY_CAP_REASON],
     ['imported', () => NCAAF_UNCONFIRMED_REASON],
   ])('%s has no college form of its format adjustment: withheld with the reason, nothing loaded, never the chart', async (type, reason) => {
     const loadBase = vi.fn()

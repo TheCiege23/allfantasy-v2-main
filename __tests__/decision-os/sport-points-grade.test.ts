@@ -16,11 +16,11 @@ import {
   gradeSportPointsDeal,
   indexBoard,
   meetsSampleBar,
-  multiSeasonFormatReason,
   priceBoardPlayer,
   replacementFromLineups,
   replacementFromRosters,
   resolveBoardPlayer,
+  withUnmatchedHeld,
   sampleGamesFromReasons,
   sportPointsBasis,
   type BoardPlayer,
@@ -126,6 +126,24 @@ describe('replacement level', () => {
     expect(priceBoardPlayer({ playerId: 'swing' }, league)).toMatchObject({ ok: true, replacementSlot: 'C', replacementPerGame: 10, value: 22 * 79 })
     expect(priceBoardPlayer({ playerId: 'swing' }, { ...league, replacementSlots: league.replacementSlots?.slice(1) }))
       .toMatchObject({ ok: true, replacementSlot: 'UTIL', replacementPerGame: 25, value: 7 * 79 })
+  })
+
+  it('🛑 a star whose roster id matched nobody is not a free agent (Doncic and Jokic in every Sleeper NBA league, 2026-12-22)', () => {
+    const linked = board.map((x) => (x.id === 'pim-jokic' ? x : { ...x, rosterAlias: `s-${x.id}` }))
+    const matched = new Set(['pim-sga', 'pim-c2', 'pim-pg2'])
+    // One roster id matched nobody, and the best player with no id here is Jokic: he is taken to be held.
+    const held = withUnmatchedHeld(linked, matched, 1, (x) => Boolean(x.rosterAlias))
+    expect(replacementFromRosters(linked, held).get('C')).toEqual({ name: 'Waiver Center', perGame: 20 })
+    // Every roster id matched somebody, so he really is on no roster.
+    expect(withUnmatchedHeld(linked, matched, 0, (x) => Boolean(x.rosterAlias))).toBe(matched)
+    // A board that carries none of this league's ids has nothing to compare, so nobody is taken as held.
+    expect(withUnmatchedHeld(board, matched, 1, (x) => Boolean(x.rosterAlias))).toBe(matched)
+  })
+
+  it('takes as many players as there are unmatched ids, best first, and never a thin projection', () => {
+    const linked = [...board.map((x) => ({ ...x, rosterAlias: `s-${x.id}` })),
+      p('u1', 'Unlinked One', 'C', 55), p('u2', 'Unlinked Two', 'C', 45), p('u3', 'Unlinked Three', 'C', 40), p('thin', 'Thin Star', 'C', 90, { sampleGames: 2 })]
+    expect([...withUnmatchedHeld(linked, new Set(['pim-jokic']), 2, (x) => Boolean(x.rosterAlias))].sort()).toEqual(['pim-jokic', 'u1', 'u2'])
   })
 
   it('never lets a thin projection set the replacement level', () => {
@@ -292,18 +310,6 @@ describe('leagues this grade must not answer for', () => {
     expect(categoryLeagueReason({ scoring_mode: 'h2h_category' }, 'NHL')).toMatch(/no NHL category grades yet/)
     expect(categoryLeagueReason({ scoring_mode: 'h2h_category' }, 'NCAAB')).toMatch(/no college basketball category grades yet/)
   })
-
-  it('a keeper league is no longer refused at the format step (owner, 2026-11-30: graded with a keeper option); the dynasty rules stand', () => {
-    expect(multiSeasonFormatReason('keeper', 'NHL')).toBeNull()
-    expect(multiSeasonFormatReason('salary_cap', 'NHL')).toMatch(/count this season only/)
-    expect(multiSeasonFormatReason('dynasty', 'NCAAB')).toBeNull()
-    expect(multiSeasonFormatReason('dynasty', 'SOCCER')).toBeNull()
-    // NBA, NHL and MLB dynasty leagues have their own five-season grade (sport-dynasty-grade.test.ts).
-    expect(multiSeasonFormatReason('dynasty', 'NBA')).toBeNull()
-    expect(multiSeasonFormatReason('dynasty', 'MLB')).toBeNull()
-    expect(multiSeasonFormatReason('redraft', 'NBA')).toBeNull()
-    expect(multiSeasonFormatReason(null, 'NBA')).toBeNull()
-  })
 })
 
 describe('the grader', () => {
@@ -359,9 +365,9 @@ describe('wired into both grading surfaces', () => {
     // Since the concept registry (`conceptGradingRegistry.ts`) the grader is built when its rule names it and
     // dispatched by `switch (rule.grader)` — the same contract as the old if-chain, in table form.
     expect(src).toMatch(/^\s*const sportPoints = rule\.grader !== 'sport_points' \? null : createSportPointsGrader\(/m)
-    expect(src).toMatch(/^\s*return sportPoints \? await sportPoints\.grade\(give, get\) : unwired/m)
+    expect(src).toMatch(/^\s*return sportPoints \? await sportPoints\.grade\(give, get, teams\) : unwired/m)
     // …and it returns BEFORE the NFL chart path is reached.
-    const dispatch = src.search(/^\s*return sportPoints \? await sportPoints\.grade\(give, get\)/m)
+    const dispatch = src.search(/^\s*return sportPoints \? await sportPoints\.grade\(give, get, teams\)/m)
     const chartPath = src.search(/^\s*const pickWhy = assets\.pickRefusal\(/m)
     expect(dispatch).toBeGreaterThan(-1)
     expect(chartPath).toBeGreaterThan(dispatch)

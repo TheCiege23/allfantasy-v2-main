@@ -67,6 +67,7 @@
 
 import { computeDraftProjection, type DraftProjectionConfidence } from '@/lib/devy-model'
 import { draftRateFor } from '@/lib/devy/draftRates.generated'
+import { draftsToWait } from '@/lib/devy/devyOptionValue'
 
 /**
  * The scale tag. Deliberately not the string 'fantasycalc', and carried on every
@@ -202,10 +203,7 @@ export function projectDevyOutlook(args: {
 
   const who = args.name ? args.name : 'this player'
 
-  const horizonYears =
-    draftEligibleYear == null || !Number.isFinite(draftEligibleYear)
-      ? null
-      : Math.max(0, draftEligibleYear - currentSeason)
+  const horizonYears = draftsToWait(draftEligibleYear, currentSeason)
 
   const timeDiscount =
     horizonYears == null ? null : (HORIZON_DISCOUNT[horizonYears] ?? BEYOND_HORIZON_DISCOUNT)

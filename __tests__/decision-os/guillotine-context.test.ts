@@ -73,6 +73,21 @@ describe('loadGuillotineContext', () => {
     expect(out.ctx.replacementBySlot.get('FLEX')?.name).toBe('Free Three')
   })
 
+  it('🛑 a rostered star with no Sleeper id on file is not on the waiver wire', async () => {
+    player('a', 'A', 'WR', { receptions: 5, receiving_yards: 60 }, '1')
+    player('b', 'B', 'WR', { receptions: 4, receiving_yards: 50 }, '2')
+    player('star', 'Unlinked Star', 'WR', { receptions: 12, receiving_yards: 150 }, '3')
+    player('f1', 'Free One', 'WR', { receptions: 3, receiving_yards: 40 }, '4')
+    player('f2', 'Free Two', 'WR', { receptions: 2, receiving_yards: 30 }, '5')
+    player('f3', 'Free Three', 'WR', { receptions: 1, receiving_yards: 20 }, '6')
+    db.identities[2]!.sleeperId = null
+    roster(['1', '3'], 100)
+    roster(['2'], 50)
+    const out = await loadGuillotineContext(league)
+    if (!out.ok) throw new Error(out.reason)
+    expect(out.ctx.replacementBySlot.get('FLEX')?.name).toBe('Free Three')
+  })
+
   it('uses only verified ESPN roster IDs in a saved ESPN league', async () => {
     player('a', 'ESPN A', 'WR', { receptions: 10 }, '22')
     player('b', 'ESPN B', 'WR', { receptions: 8 }, '11')

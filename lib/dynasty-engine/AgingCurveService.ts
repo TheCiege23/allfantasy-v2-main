@@ -46,6 +46,23 @@ export function ageMultiplierAtAge(sport: string, position: string, effAge: numb
 }
 
 /**
+ * The same curve for a season-by-season projection: it keeps falling past the hard cliff, at the yearly rate it
+ * falls to reach it, down to 0 (no season expected).
+ *
+ * 🛑 `ageMultiplierAtAge` stops at 0.4 on purpose — a level for today's value, never "worthless". Dividing one
+ * year by another needs a slope: past the cliff 0.4 / 0.4 reads as "no decline", and a 38-year-old guard was
+ * valued at three times the same guard at 33 (trade engine audit, 2026-12-21).
+ */
+export function projectedAgeMultiplier(sport: string, position: string, effAge: number): number {
+  const level = ageMultiplierAtAge(sport, position, effAge)
+  if (!effAge || effAge <= 0 || isCollegeDynastySport(sport)) return level
+  const cfg = getPeakAgeRange(sport, position)
+  if (effAge <= cfg.hardCliff) return level
+  const perYear = 0.6 / (cfg.hardCliff - cfg.peakEnd)
+  return Math.max(0, 0.4 - (effAge - cfg.hardCliff) * perYear)
+}
+
+/**
  * Aggregate aging risk score (0–100) from roster: higher = more age-related decline risk.
  */
 export function rosterAgingRiskScore(

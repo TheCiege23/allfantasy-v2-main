@@ -18,6 +18,14 @@ button (README). Do not probe to resolve any of them.
   the status vocabulary, whether a proposer is named (the scanner assumes not) and the trade-note
   field are uncaptured.
 
+## Interim shape source (2026-12-22)
+
+Until a capture lands, `YahooLeagueFetchService` follows the nesting two published clients read (npm
+`yahoo-fantasy` 5.4.1, PyPI `yahoo_fantasy_api` 2.12.3): subresources sit outside an entity's inner
+metadata array, `roster` / `scoreboard` / `matchup` hold their collection under `"0"`, and settings
+lists are plain arrays. `__tests__/league-import/yahoo-published-shapes.test.ts` pins that layout with
+synthetic values. It is second-hand evidence, not a capture; Y-01 to Y-03 stay open.
+
 ## Decision — pending trade offers are private to the people in them (owner, 2026-11-25)
 
 **AllFantasy may read pending trade offers, but must keep and show ONLY offers the signed-in user

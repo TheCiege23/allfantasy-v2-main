@@ -54,6 +54,8 @@ export function suggestionGradeFrom(g: TradeGradeView): SuggestionGrade {
         graded: true, letter: g.letter, partnerLetter: g.partnerLetter, label: g.label,
         giveValue: g.giveValue, getValue: g.getValue,
         ...(g.letterBasis === 'your_team' && g.market ? { leagueValueLetter: g.market.letter } : {}),
+        ...(g.partnerLetterBasis === 'their_team' ? { partnerForTheirTeam: true as const } : {}),
+        ...(g.standingNotes ? { standingNotes: g.standingNotes } : {}),
       }
     : { graded: false, reason: g.reason }
 }

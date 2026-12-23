@@ -63,7 +63,8 @@ describe('gradeSleeperActivityTrade', () => {
       // By Sleeper id, as every other trade surface prices a player — see `sleeperPlayerInput`.
       received: [{ name: 'Woody Marks', sleeperId: 'p1' }],
       gave: [{ name: 'Rachaad White', sleeperId: 'p2' }],
-      picksIn: [{ season: 2027, round: 2, label: '2027 round 2' }],
+      // `roster_id` is whose pick it was first: that team's finish decides where it lands.
+      picksIn: [{ season: 2027, round: 2, originalRosterId: 2, label: '2027 round 2' }],
       picksOut: [],
       currentSeason: 1970,
       // FAAB was read off the transaction (none), so a one-way move here may be named a Pirate steal.

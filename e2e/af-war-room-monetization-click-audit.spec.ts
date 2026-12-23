@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { signInAs } from './helpers/session-cookie'
+import { isTokenPurchasableRule } from '../lib/tokens/tokenPurchasable'
 
 function featureFromRequestUrl(url: string): string {
   const parsed = new URL(url)
@@ -156,16 +157,33 @@ test.describe('@monetization af war room monetization click audit', () => {
     await expect(page.getByTestId('af-war-room-plan-diff-af-pro')).toBeVisible()
     await expect(page.getByTestId('af-war-room-plan-diff-af-commissioner')).toBeVisible()
 
-    const cardPrefixes = ['draft-prep-monetization', 'draft-helper-monetization', 'legacy-war-room-monetization']
-    for (const prefix of cardPrefixes) {
+    /*
+     * "Buy tokens" is offered only for an action a screen can actually charge tokens for: the
+     * allowlist in lib/tokens/tokenPurchasable.ts (census of 2026-09-25, "the price table is not a
+     * menu"). InContextMonetizationCard filters its rule codes through isTokenPurchasableRule, so a
+     * card whose rule is not on the list shows the upgrade alone. This loop used to expect a token
+     * link on every card and failed on the first one without it.
+     *
+     * The upgrade link is asserted first on purpose: it and the token link come from the same
+     * monetization-context answer, so once it is there the absence of a token link is a fact about
+     * the card, not about a card that has not loaded yet.
+     */
+    const cards: Array<[prefix: string, ruleCode: string]> = [
+      ['draft-prep-monetization', 'ai_draft_pick_explanation'],
+      ['draft-helper-monetization', 'ai_draft_helper_session_recommendation'],
+      ['legacy-war-room-monetization', 'ai_strategy_3_5_year_planning'],
+    ]
+    for (const [prefix, ruleCode] of cards) {
       await expect(page.getByTestId(`${prefix}-upgrade-cta`)).toHaveAttribute(
         'href',
         /\/upgrade\?plan=war_room&feature=/
       )
-      await expect(page.getByTestId(`${prefix}-buy-tokens-cta`)).toHaveAttribute(
-        'href',
-        /\/tokens\?ruleCode=/
-      )
+      const buyTokens = page.getByTestId(`${prefix}-buy-tokens-cta`)
+      if (isTokenPurchasableRule(ruleCode)) {
+        await expect(buyTokens).toHaveAttribute('href', /\/tokens\?ruleCode=/)
+      } else {
+        await expect(buyTokens).toHaveCount(0)
+      }
     }
 
     /*

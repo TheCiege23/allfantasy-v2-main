@@ -76,6 +76,16 @@ describe('trade screenshot route', () => {
     expect((await call(png())).status).toBe(429)
   })
 
+  it('hands the reader the account and the league, so the read is recorded as spend against them', async () => {
+    m.session.mockResolvedValue({ user: { id: 'manager-42' } })
+    const file = png()
+    expect((await call(file)).status).toBe(200)
+    expect(m.read).toHaveBeenCalledTimes(1)
+    const [sent, who] = m.read.mock.calls[0]!
+    expect((sent as File).type).toBe('image/png')
+    expect(who).toEqual({ userId: 'manager-42', leagueId: 'L1' })
+  })
+
   it('returns the read; AI switched off or unreachable → 503 that points at entering it by hand', async () => {
     const ok = await call(png())
     expect(await ok.json()).toEqual({ read: { kind: 'not_a_trade' } })

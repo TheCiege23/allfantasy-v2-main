@@ -1,7 +1,8 @@
 'use client'
 
 /**
- * Yahoo by copy-paste — the way in while Yahoo's Fantasy API access is unapproved.
+ * Yahoo by copy-paste — the way in without connecting a Yahoo account. It began while Yahoo's Fantasy
+ * API access was unapproved; with Yahoo live it is the fallback for a commissioner who cannot connect.
  *
  * The commissioner opens each of their own Yahoo league pages (we link straight to them), copies the
  * page, and pastes it here. Each paste is recognised by itself, so order does not matter, and the
@@ -18,6 +19,7 @@
  * ⚠ SEPARATE FILE ON PURPOSE, like FantraxUpload: ImportV4 is large and frequently edited.
  */
 import { PlatformMark } from '@/components/core-app/import/PlatformMark'
+import { isImportProviderAvailable } from '@/lib/league-import/provider-ui-config'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   fetchImportPreview,
@@ -349,7 +351,10 @@ export function YahooSnapshotImport() {
       <section className="af-im-fx" aria-label="Import a Yahoo league by copy-paste">
         {phase.k === 'start' ? (
           <p className="af-im-fx-p">
-            Yahoo hasn&apos;t opened its data to us yet. Copy two pages from your league and we&apos;ll set it up.
+            {/* Yahoo's own connection is live for everyone now; the old sentence said it was not. */}
+            {isImportProviderAvailable('yahoo')
+              ? "Can't connect your Yahoo account, or would rather not? Copy two pages from your league and we'll set it up."
+              : "Yahoo hasn't opened its data to us yet. Copy two pages from your league and we'll set it up."}
           </p>
         ) : null}
 

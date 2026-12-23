@@ -22,6 +22,13 @@ on:
       - 'prisma/migrations/**'
       - '__tests__/create-league-v2/create-league-db.test.ts'
       - '__tests__/create-league-v2/create-every-format-db.test.ts'
+      - '__tests__/devy/nba-devy-draft-db.test.ts'
+      - 'lib/devy/**'
+      - 'lib/live-draft-engine/**'
+      - 'lib/draft-defaults/**'
+      - 'lib/draft-room/getResolvedDraftPoolForLeague.ts'
+      - 'lib/draft-room/adp-ordering.ts'
+      - 'lib/redraft/finalizeDraftToRedraftSeason.ts'
       - '.github/workflows/create-league-db.yml'
   workflow_dispatch:
 permissions:
@@ -70,6 +77,10 @@ jobs:
         run: npx vitest run __tests__/create-league-v2/create-league-db.test.ts
       - name: Create, manage and check permissions across the wizard catalog
         run: npx vitest run --hookTimeout=180000 --testTimeout=60000 __tests__/create-league-v2/create-every-format-db.test.ts
+      - name: An NBA Devy league from Create through both startup drafts to a graduated prospect
+        run: npx vitest run --hookTimeout=180000 --testTimeout=2400000 __tests__/devy/nba-devy-draft-db.test.ts
+        env:
+          RUN_NBA_DEVY_DRAFT_DB: '1'
   # A database must be buildable from prisma/migrations alone. Production ran migrations whose files were never
   # committed, and one committed migration could not run on a fresh database; nothing noticed for two months.
   history:

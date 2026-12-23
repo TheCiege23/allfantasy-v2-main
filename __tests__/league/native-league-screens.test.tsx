@@ -159,13 +159,19 @@ describe('NativeTradesScreen', () => {
       id: 't1', direction: 'incoming', partnerName: 'Open Team 5', timestamp: new Date().toISOString(), status: 'pending', viewerIsReceiver: true,
       sent: [{ id: 'a', label: 'Jahmyr Gibbs', sublabel: 'RB · DET', headshotUrl: null, accent: 'teal' }],
       received: [{ id: 'b', label: 'Drake London', sublabel: 'WR · ATL', headshotUrl: null, accent: 'teal' }],
-      leagueGrade: { graded: true, letter: 'C+', partnerLetter: 'B-', percentDiff: -4, label: 'Even', sideAdvantage: 'even', action: 'counter', recommendation: 'Close; ask for a bench piece.', giveValue: 14, getValue: 13 },
+      leagueGrade: { graded: true, letter: 'C', partnerLetter: 'B', percentDiff: -4, label: 'Even', sideAdvantage: 'even', action: 'counter', recommendation: 'Close; ask for a bench piece.', giveValue: 14, getValue: 13 },
+      dealGrades: { teams: [
+        { rosterId: 'you', grade: { graded: true, letter: 'C', partnerLetter: 'B', label: 'Even', giveValue: 14, getValue: 13 } },
+        { rosterId: 'them', grade: { graded: true, letter: 'B', partnerLetter: 'C', label: 'Even', giveValue: 13, getValue: 14 } },
+      ] },
     }
     const calls = stubFetch({ '/api/league/trades-panel': { activeTrades: [offer], historyTrades: [], tradeBlock: [{ id: 'x', playerId: 'p', name: 'Trey McBride', position: 'TE', team: 'ARI', ownerName: 'Open Team 9' }] }, '/trades/t1/accept': { ok: true } })
     render(<NativeTradesScreen league={league} teams={[]} />)
-    expect(await screen.findByText('AF grade for you · C+')).toBeTruthy()
-    expect(screen.getByText('Jahmyr Gibbs')).toBeTruthy()
-    expect(screen.getByText('Drake London')).toBeTruthy()
+    // The deal in one sentence, then a letter for each team (2026-12-23).
+    expect((await screen.findByTestId('trade-sentence')).textContent).toBe('Open Team 5 offers Drake London for your Jahmyr Gibbs.')
+    const letters = within(screen.getByTestId('team-letters')).getAllByRole('listitem').map((li) => li.textContent)
+    expect(letters[0]).toMatch(/^For you.*C/)
+    expect(letters[1]).toMatch(/^For them.*B/)
     // The block is tiles: position and team, a short name, and whose block it is.
     const tile = screen.getByRole('button', { name: /Trey McBride, TE ARI, listed by Open Team 9/ })
     expect(tile.textContent).toContain('T. McBride')

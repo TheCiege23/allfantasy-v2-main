@@ -1,4 +1,4 @@
-import { readConfirmedLeagueConcept, readConfirmedPirateBase } from '@/lib/league/leagueConceptOptions'
+import { readConfirmedLeagueColumn, readConfirmedLeagueConcept, readConfirmedPirateBase } from '@/lib/league/leagueConceptOptions'
 
 /**
  * Whether an import may write `League.leagueType`, and what value.
@@ -136,7 +136,14 @@ export function holdStoredConceptWhenUnconfident(args: {
     }) !== undefined
   if (mayReclassify) return args.merged
 
-  const stored = asObject(asObject(args.existingSettings)?.conceptRules)?.concept
+  /*
+   * 🛑 WHAT IS HELD FOR A CONFIRMED LEAGUE IS THE PERSON'S ANSWER, NOT THE OLD STORED GUESS (2026-12-22).
+   * Confirming an imported league wrote the column and left `conceptRules.concept` alone, so this function
+   * then protected the import's first guess for good: an 18-team ESPN knockout league confirmed as
+   * guillotine still said `redraft`, with 53 others like it. The held value is now what the confirmation
+   * wrote to the column, so every refresh pulls the two back together, in either direction.
+   */
+  const stored = readConfirmedLeagueColumn(args.existingSettings) ?? asObject(asObject(args.existingSettings)?.conceptRules)?.concept
   if (typeof stored !== 'string' || !stored.trim()) return args.merged
 
   const fresh = asObject(args.merged.conceptRules)

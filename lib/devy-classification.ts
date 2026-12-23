@@ -8,6 +8,7 @@ import { describeCfbdFailure } from '@/lib/cfbd-fetch'
 import { computeAllDevyIntelMetrics } from '@/lib/devy-intel'
 import { buildNameIndex, normalizeMatchName } from '@/lib/player-match/verifiedNameMatch'
 import { cfbdScheduleTeamKeys } from '@/lib/sports-data/collegeTeamNames'
+import { classYearLabel, collegeClassFor, recruitClassIndex, rosterYearsBelievable } from '@/lib/devy/collegeClassYear'
 
 export type DraftStatus = 'college' | 'declared' | 'drafted' | 'nfl_active' | 'returning'
 
@@ -118,6 +119,8 @@ export const TOP_CFB_TEAMS = [
 ]
 
 const FANTASY_POSITIONS = new Set(['QB', 'RB', 'WR', 'TE'])
+/** This season's signing class and the five before it: a sixth-year player is the oldest on a normal roster. */
+const RECRUIT_CLASSES_READ = 6
 
 export async function ingestCFBDRosters(
   season?: number,
@@ -145,6 +148,16 @@ export async function ingestCFBDRosters(
     console.log(`[DevySync] Current year roster not available, falling back to ${year}`)
   }
 
+  /*
+   * His class comes from the year he signed, not the roster feed, which calls nearly everyone a freshman
+   * (`lib/devy/collegeClassYear.ts`). Each class is one cached request a week. When none can be read, the
+   * classes already on file are left alone rather than overwritten with the feed's.
+   */
+  const signed = await Promise.all(Array.from({ length: RECRUIT_CLASSES_READ }, (_, back) =>
+    getCFBRecruits(year - back).catch((): CFBRecruit[] => [])))
+  const classes = recruitClassIndex(signed.flat(), normalizeName)
+  const classesKnown = signed.some((list) => list.length > 0)
+
   for (const team of options?.teams ?? TOP_CFB_TEAMS) {
     if (options?.shouldStop?.()) break
     try {
@@ -156,12 +169,15 @@ export async function ingestCFBDRosters(
         throw new CfbdUnavailableError(rosterRes.failure.status ?? 0)
       }
       const fantasyPlayers = rosterRes.data.filter(p => FANTASY_POSITIONS.has(p.position))
+      const feedBelievable = rosterYearsBelievable(rosterRes.data.map(p => p.year))
 
       for (const p of fantasyPlayers) {
         const normalizedName = normalizeName(p.fullName)
         if (!normalizedName || normalizedName.length < 3) continue
 
-        const draftEligibleYear = calculateDraftEligibleYear(p.year)
+        const { classYear, draftEligibleYear } = collegeClassFor({
+          player: { id: p.id, normalizedName, school: team, feedYear: p.year }, index: classes, feedBelievable, season: year,
+        })
 
         try {
           await prisma.devyPlayer.upsert({
@@ -178,19 +194,8 @@ export async function ingestCFBDRosters(
               position: p.position,
               school: team,
               sport: 'NCAAF',
-              classYearLabel:
-                p.year != null
-                  ? p.year <= 1
-                    ? 'FR'
-                    : p.year === 2
-                      ? 'SO'
-                      : p.year === 3
-                        ? 'JR'
-                        : p.year === 4
-                          ? 'SR'
-                          : 'GR'
-                  : null,
-              classYear: p.year,
+              classYearLabel: classYearLabel(classYear),
+              classYear,
               heightInches: p.height,
               weightLbs: p.weight,
               cfbdId: p.id ? String(p.id) : null,
@@ -209,23 +214,10 @@ export async function ingestCFBDRosters(
             },
             update: {
               sport: 'NCAAF',
-              classYearLabel:
-                p.year != null
-                  ? p.year <= 1
-                    ? 'FR'
-                    : p.year === 2
-                      ? 'SO'
-                      : p.year === 3
-                        ? 'JR'
-                        : p.year === 4
-                          ? 'SR'
-                          : 'GR'
-                  : null,
-              classYear: p.year,
+              ...(classesKnown ? { classYearLabel: classYearLabel(classYear), classYear, draftEligibleYear } : {}),
               heightInches: p.height,
               weightLbs: p.weight,
               cfbdId: p.id ? String(p.id) : null,
-              draftEligibleYear,
               ncaaSourceTag: 'ncaaf_cfbd',
               lastRosterYear: year,
               lastSyncedAt: new Date(),
@@ -995,9 +987,11 @@ export async function ingestCFBDUsageAndPPA(season?: number): Promise<{ updated:
   const errors: string[] = []
 
   try {
-    const [usage, ppa, wepaPassing, wepaRushing] = await Promise.all([
+    const [usage, ppa, priorPpa, wepaPassing, wepaRushing] = await Promise.all([
       getCFBPlayerUsage(year),
       getCFBPlayerPPA(year),
+      // His best season may be last season, and at another school: matched by CFBD id only.
+      getCFBPlayerPPA(year - 1).catch((): CFBPlayerPPA[] => []),
       getCFBPlayerWEPAPassing(year),
       getCFBPlayerWEPARushing(year),
     ])
@@ -1016,6 +1010,17 @@ export async function ingestCFBDUsageAndPPA(season?: number): Promise<{ updated:
       if (!p.name || !p.team || !teamSet.has(p.team)) continue
       if (!ppaByTeam.has(p.team)) ppaByTeam.set(p.team, new Map())
       ppaByTeam.get(p.team)!.set(normalizeName(p.name), p)
+    }
+
+    /*
+     * 🛑 THE SEASON TOTAL WAS FETCHED AND NEVER SAVED. `ppaSeasonTotal` is the strongest thing the devy price reads
+     * (`devyOptionValue`), and it was null for all 1,773 prospects on 2026-12-22, so a Heisman season and a redshirt
+     * year priced alike. `ppaTotal` below is the per-play AVERAGE despite its name; the two are never interchangeable.
+     */
+    const bestTotalById = new Map<string, number>()
+    for (const p of [...ppa, ...priorPpa]) {
+      const id = p.id == null ? '' : String(p.id)
+      if (id && p.totalPPAAll != null && p.totalPPAAll > (bestTotalById.get(id) ?? 0)) bestTotalById.set(id, p.totalPPAAll)
     }
 
     const wepaPassByTeam = new Map<string, Map<string, CFBPlayerWEPA>>()
@@ -1041,6 +1046,8 @@ export async function ingestCFBDUsageAndPPA(season?: number): Promise<{ updated:
       const allNames = new Set([
         ...usageMap.keys(), ...ppaMap.keys(),
         ...wepaPassMap.keys(), ...wepaRushMap.keys(),
+        // Hurt or sitting out this season: last season is still the best evidence there is.
+        ...priorPpa.flatMap((p) => (p.team === team && FANTASY_POSITIONS.has(p.position) ? [normalizeName(p.name)] : [])),
       ])
 
       for (const name of allNames) {
@@ -1068,6 +1075,10 @@ export async function ingestCFBDUsageAndPPA(season?: number): Promise<{ updated:
             if (p.averagePPAPass != null) updateData.ppaPass = p.averagePPAPass
             if (p.averagePPARush != null) updateData.ppaRush = p.averagePPARush
           }
+          // The best season he has had, never replaced by a smaller one.
+          const best = Math.max(existing.ppaSeasonTotal ?? 0, p?.totalPPAAll ?? 0,
+            bestTotalById.get(String(existing.cfbdId ?? p?.id ?? '')) ?? 0)
+          if (best > 0 && best !== existing.ppaSeasonTotal) updateData.ppaSeasonTotal = best
 
           if (wp && wp.weightedEPA != null) {
             updateData.wepaPass = wp.weightedEPA

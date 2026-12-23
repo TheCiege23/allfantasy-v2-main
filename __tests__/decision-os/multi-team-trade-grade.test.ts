@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   gradeMultiTeamDeal,
+  gradeTeamWith,
   letterForTotals,
   MAX_TRADE_TEAMS,
   multiTeamFairness,
@@ -96,6 +97,26 @@ describe('gradeMultiTeamDeal', () => {
     for (const t of out.teams) expect(t.grade).toEqual({ graded: false, reason: TOO_MANY_TEAMS_REASON, basis: null })
     expect(TOO_MANY_TEAMS_REASON).toBe('A trade can include up to 5 teams. Remove a team to see the grade.')
     expect(out.fairness.kind).toBe('incomplete')
+  })
+})
+
+describe('gradeTeamWith', () => {
+  const side = (rosterId: string): MultiTeamSide => ({ rosterId, give: toInputs([move(rosterId, 'x', 1)]), get: toInputs([move('x', rosterId, 1)]) })
+  it('grades the viewer’s side as the viewer, and every other team as itself (2026-12-23)', async () => {
+    const asked = vi.fn(async () => ({ graded: false as const, reason: 'x', basis: null }))
+    const run = gradeTeamWith(asked as never, null, 'a')
+    await run(side('a'))
+    await run(side('b'))
+    expect(asked.mock.calls.map((c) => (c as unknown[])[1])).toEqual([
+      expect.objectContaining({ viewerSide: true }),
+      expect.objectContaining({ viewerSide: false, ownTeam: 'b' }),
+    ])
+    expect((asked.mock.calls[0] as unknown[])[1]).not.toHaveProperty('ownTeam')
+  })
+  it('with no viewer in the deal, every team is graded as itself', async () => {
+    const asked = vi.fn(async () => ({ graded: false as const, reason: 'x', basis: null }))
+    await gradeTeamWith(asked as never, null, null)(side('a'))
+    expect((asked.mock.calls[0] as unknown[])[1]).toMatchObject({ viewerSide: false, ownTeam: 'a' })
   })
 })
 

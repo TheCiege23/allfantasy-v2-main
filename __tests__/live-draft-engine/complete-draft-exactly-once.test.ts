@@ -37,6 +37,7 @@ const h = vi.hoisted(() => {
   }
   const sessionRow = () => ({
     id: 'session-1',
+    sessionKind: 'live',
     leagueId: 'league-1',
     status: state.status,
     rounds: 1,
@@ -51,6 +52,7 @@ const h = vi.hoisted(() => {
     { overall: 2, playerName: 'B', position: 'RB', pickMetadata: null },
   ]
   const tx = {
+    draftFinalization: { upsert: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
     draftSession: {
       findFirst: vi.fn(async () => {
         const snapshot = sessionRow()
@@ -63,8 +65,8 @@ const h = vi.hoisted(() => {
         state.version++
         return sessionRow()
       }),
-      updateMany: vi.fn(async ({ where }: { where: { status?: { not?: string } } }) => {
-        if (where.status?.not && state.status === where.status.not) return { count: 0 }
+      updateMany: vi.fn(async ({ where }: { where: { version: number; status: { in: string[] } } }) => {
+        if (where.version !== state.version || !where.status.in.includes(state.status)) return { count: 0 }
         state.status = 'completed'
         state.version++
         return { count: 1 }
@@ -176,7 +178,8 @@ describe('completeDraftSession — ordinary drafts', () => {
     expect(results).toEqual([true, true])
     expect(h.notify).toHaveBeenCalledTimes(1)
     expect(h.emit).toHaveBeenCalledTimes(1)
-    expect(h.lifecycle).toHaveBeenCalledTimes(1)
+    expect(h.tx.draftFinalization.upsert).toHaveBeenCalledTimes(1)
+    expect(h.lifecycle).not.toHaveBeenCalled()
     expect(h.archive).toHaveBeenCalledTimes(1)
     expect(h.state.version).toBe(2)
   })

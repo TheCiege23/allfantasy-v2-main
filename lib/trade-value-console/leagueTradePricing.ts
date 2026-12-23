@@ -24,7 +24,8 @@ import { resolveLeagueDefenseValue } from '@/lib/defense-values/leagueDefenseVal
 import { expandProviderRosterPositions } from '@/lib/league/importedLineupTemplate'
 import { getTeamInfo, normalizePlayerName, normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import type { NormalizedLeagueContext } from '@/lib/league-context-engine/types'
-import { leagueFaabValue, normalizedFaabValue, type LeagueFaabState } from '@/lib/trade-value/faabValue'
+import { budgetShareFaabValue, leagueFaabValue, waiverWire, type LeagueFaabState } from '@/lib/trade-value/faabValue'
+import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
 import { resolveSportWeek } from '@/lib/season-week/seasonWeekService'
 import { isTeamEliminated } from '@/lib/core-app/teamElimination'
 import {
@@ -35,6 +36,7 @@ import {
   type UnpricedReason,
 } from '@/lib/trade-value/unpricedReason'
 import { belowChartFloorAsset, isFloorEligible } from '@/lib/trade-value/belowChartFloor'
+import { AF_BASE_CHART_SOURCE } from '@/lib/trade-value/baseChartPrice'
 import { marketContextFor } from '@/lib/trade-intel/marketContext'
 import { pricesOnDynastyChart } from '@/lib/core-app/valueBook'
 import type { LoadedTradeLeague } from './league-loader'
@@ -49,6 +51,7 @@ import {
   projectionFromOrder,
   projectPickSlots,
   RULE_UNCERTAINTY,
+  weeklyRecords,
   type PickSlotProjection,
 } from '@/lib/trade-value/pickSlotProjection'
 import { playoffSpots, regularSeasonWeeks } from '@/lib/core-app/seasonTimeline'
@@ -70,22 +73,24 @@ import { finishedSeasonOrder, loadSetDraftOrder, previousSeasonRecords } from '.
  * board, and checks it per file. Splitting them would satisfy neither half of that guard.
  */
 
+const STANDARD_NFL_REGULAR_SEASON = 14
+
 /**
  * This league's FAAB state for `leagueFaabValue`, or null when it cannot be told — and FAAB then prices on
  * the linear formula exactly as before. NFL only: the season length is the league's own
- * `playoff_start_week − 1` (every Sleeper league carries it; ESPN and manual leagues do not, measured
- * 2026-10-11), and the week FAAB bought now first helps is the schedule's (`resolveSportWeek`), never a
- * stored `current_week`. Never throws.
+ * `playoff_start_week − 1`, or the standard 14 weeks when none is on file (ESPN and manual leagues, 38 of them on
+ * 2026-12-22: their FAAB kept its full September price in December), and the week FAAB bought now first helps
+ * is the schedule's (`resolveSportWeek`), never a stored `current_week`. With no balances on file the state still
+ * says how much season and how much waiver wire is left. Never throws.
  */
-export async function loadLeagueFaabState(league: LoadedTradeLeague | null): Promise<LeagueFaabState | null> {
+export async function loadLeagueFaabState(league: LoadedTradeLeague | null, dynastyBook = false): Promise<LeagueFaabState | null> {
   try {
     if (!league?.id || String(league.sport ?? '').toUpperCase() !== 'NFL' || !league.season) return null
     const psw = Number((league.settings ?? {})['playoff_start_week'])
-    if (!Number.isFinite(psw) || psw < 2) return null
-    const seasonWeeks = psw - 1
-    const [week, rosters] = await Promise.all([
-      resolveSportWeek('NFL', league.season),
+    const seasonWeeks = Number.isFinite(psw) && psw >= 2 ? psw - 1 : STANDARD_NFL_REGULAR_SEASON
+    const [rosters, week] = await Promise.all([
       prisma.roster.findMany({ where: { leagueId: league.id }, select: { playerData: true, faabRemaining: true } }),
+      resolveSportWeek('NFL', league.season),
     ])
     if (!week.ok) return null
     // FAAB bought now first helps this week while its games have not started, else the next one.
@@ -94,8 +99,8 @@ export async function loadLeagueFaabState(league: LoadedTradeLeague | null): Pro
       .filter((r) => !isTeamEliminated({ playerData: r.playerData, league: { leagueVariant: league.leagueVariant }, eliminationRecorded: false }))
       .map((r) => r.faabRemaining)
       .filter((b): b is number => typeof b === 'number' && Number.isFinite(b) && b >= 0)
-    if (balances.length === 0) return null
-    return { balances, weeksLeft: Math.max(0, seasonWeeks - firstWeek + 1), seasonWeeks }
+    const held = rosters.reduce((n, r) => n + getRosterPlayerIds(r.playerData).length, 0)
+    return { balances, weeksLeft: Math.max(0, seasonWeeks - firstWeek + 1), seasonWeeks, wire: waiverWire(held, 'NFL', dynastyBook) }
   } catch {
     return null
   }
@@ -120,7 +125,7 @@ function priceFaabAsset(amount: number, budget: number, state?: LeagueFaabState 
    * written, which is evidence, not a display value.
    */
   // The league's own state when the chart carries it (`leagueFaabValue`); the linear formula otherwise.
-  const mv = leagueFaabValue(amount, state) ?? normalizedFaabValue(amount, budget)
+  const mv = leagueFaabValue(amount, state) ?? budgetShareFaabValue(amount, budget, state)
   return {
     name: `FAAB $${amount}`,
     type: 'player',
@@ -283,6 +288,64 @@ export function livePickValue(
   return extrapolatedLateRound(fcPlayers, year, round, tier)
 }
 
+/*
+ * ── A pick is an OVERALL spot, not a round (trade engine audit step 3, 2026-12-23) ───────────────
+ *
+ * 🛑 A 32-TEAM 4TH PRICED AS A 12-TEAM 4TH. FantasyCalc is asked for each league's own size, and answers with the same
+ * pick rows whatever it is told: a 2027 4th was 765 at 12 teams, 770 at 24 and 767 at 32. A 32-team 4th is one of picks
+ * 97-128, a 9th-to-11th-round pick in the 12-team league those rows describe. 33 of our 32-team leagues hold 2,149
+ * trades with picks in them; every one read its picks this way. In a 10-team league the error ran the other way.
+ *
+ * So the rows are read as what they are, a 12-team board: a round, or a third of one, is the average of the overall
+ * spots it covers. At 12 teams that is the row itself. (Over 32 teams `largeLeaguePickValue` already did this.)
+ */
+type PickRows = ReadonlyArray<Pick<FantasyCalcPlayer, 'player' | 'value'>>
+type PickTier = 'early' | 'mid' | 'late'
+
+const tierOfShare = (share: number): PickTier => (share < 1 / 3 ? 'early' : share < 2 / 3 ? 'mid' : 'late')
+
+function overallPickValue(fcPlayers: PickRows, year: number, overall: number, tierKnown: boolean): number | null {
+  const round = Math.ceil(overall / REFERENCE_TEAMS)
+  const slot = (overall - 1) % REFERENCE_TEAMS + 1
+  const spot = (s: number) => chartSlotValue(fcPlayers, year, round, s) ?? livePickValue(fcPlayers, year, round, tierOfShare((s - 0.5) / REFERENCE_TEAMS))
+  const value = spot(slot)
+  if (tierKnown || value == null) return value
+  // Where in the round is unknown: the board's plain row is below the average of its thirds, so each spot is scaled to it.
+  const plain = livePickValue(fcPlayers, year, round, null)
+  let sum = 0
+  for (let s = 1; s <= REFERENCE_TEAMS; s++) sum += spot(s) ?? 0
+  return plain == null || !(sum > 0) ? plain : value * plain * REFERENCE_TEAMS / sum
+}
+
+/** This league's price for a pick, off the 12-team board: its round, or the third of it when that is known. */
+export function leaguePickValue(fcPlayers: PickRows, year: number, round: number, tier: PickTier | null, teams: number): number | null {
+  if (teams === REFERENCE_TEAMS || !Number.isInteger(teams) || teams < 2) return livePickValue(fcPlayers, year, round, tier)
+  let sum = 0
+  let spots = 0
+  for (let slot = 1; slot <= teams; slot++) {
+    if (tier && tierOfShare((slot - 0.5) / teams) !== tier) continue
+    const value = overallPickValue(fcPlayers, year, (round - 1) * teams + slot, tier != null)
+    if (value == null) return null
+    sum += value
+    spots++
+  }
+  return spots > 0 ? Math.round(sum / spots) : null
+}
+
+/** One exact spot in this league's draft. Null when the 12-team board prices no exact spots. */
+function leagueSlotValue(fcPlayers: PickRows, year: number, round: number, slot: number, teams: number): number | null {
+  const overall = (round - 1) * teams + slot
+  return chartSlotValue(fcPlayers, year, Math.ceil(overall / REFERENCE_TEAMS), (overall - 1) % REFERENCE_TEAMS + 1)
+}
+
+/** Why a round is not worth what the same round is in a 12-team league. Null at 12 teams, or with no pick in the deal. */
+export function leagueSizePickNote(teams: number, rounds: readonly number[]): string | null {
+  const list = [...new Set(rounds)].filter((r) => Number.isInteger(r) && r >= 1).sort((a, b) => a - b)
+  if (teams === REFERENCE_TEAMS || !Number.isInteger(teams) || teams < 2 || list.length === 0) return null
+  const spans = list.map((r) => `round ${r} is picks ${(r - 1) * teams + 1}–${r * teams}`)
+  return `Picks are priced by their overall spot: with ${teams} teams, ${spans.join('; ')}.`
+}
+
 /** The rounds the chart prices for one season, highest first. */
 function chartRounds(fcPlayers: ReadonlyArray<Pick<FantasyCalcPlayer, 'player' | 'value'>>, year: number): number[] {
   const rounds = new Set<number>()
@@ -302,6 +365,22 @@ function chartRounds(fcPlayers: ReadonlyArray<Pick<FantasyCalcPlayer, 'player' |
 const LATE_ROUND_RATIO_FLOOR = 0.25
 const LATE_ROUND_RATIO_CEILING = 0.85
 
+/** The per-round shrink of the earliest season on the chart, when that is before `year` and it shows one. */
+function nearestSeasonRatio(fcPlayers: ReadonlyArray<Pick<FantasyCalcPlayer, 'player' | 'value'>>, year: number): number | null {
+  let nearest = year
+  for (const r of fcPlayers) {
+    if (r.player?.position?.toUpperCase() !== 'PICK') continue
+    const parsed = parseChartPickName(r.player.name ?? '')
+    if (parsed && parsed.season < nearest) nearest = parsed.season
+  }
+  if (nearest === year) return null
+  const [last, prev] = chartRounds(fcPlayers, nearest)
+  const a = prev != null ? chartRoundValue(fcPlayers, nearest, prev, null) : null
+  const b = last != null ? chartRoundValue(fcPlayers, nearest, last, null) : null
+  if (a == null || b == null || !(a > 0) || last == null || prev == null) return null
+  return Math.min(LATE_ROUND_RATIO_CEILING, Math.max(LATE_ROUND_RATIO_FLOOR, (b / a) ** (1 / (last - prev))))
+}
+
 function extrapolatedLateRound(
   fcPlayers: ReadonlyArray<Pick<FantasyCalcPlayer, 'player' | 'value'>>,
   year: number,
@@ -318,15 +397,20 @@ function extrapolatedLateRound(
   const lastAvg = chartRoundValue(fcPlayers, year, last, null)
   const prevAvg = prev != null ? chartRoundValue(fcPlayers, year, prev, null) : null
   const observed = lastAvg != null && prevAvg != null && prevAvg > 0 ? (lastAvg / prevAvg) ** (1 / (last - prev!)) : null
-  const ratio = Math.min(LATE_ROUND_RATIO_CEILING, Math.max(LATE_ROUND_RATIO_FLOOR, observed ?? LATE_ROUND_RATIO_FLOOR))
+  const own = Math.min(LATE_ROUND_RATIO_CEILING, Math.max(LATE_ROUND_RATIO_FLOOR, observed ?? LATE_ROUND_RATIO_FLOOR))
+  /*
+   * A later draft never shrinks slower than the nearest one on the chart (2026-12-23). The 2028 rows fall 19% from the
+   * 3rd to the 4th and the 2027 rows 28%, so ten rounds down a 2028 pick came out worth twice the same 2027 pick.
+   */
+  const ratio = Math.min(own, nearestSeasonRatio(fcPlayers, year) ?? own)
   return Math.max(1, Math.round(lastValue * ratio ** (round - last)))
 }
 
 /** Canton prospect proxy for a combined draft, using only rounds present on the stored chart. */
 export function storedRookieSlotValues(chart: LeagueTradeChart, year: number): number[] {
   const { fcPlayers } = chart
-  const teams = chart.nflCtx.largeLeagueRookiePicks ? REFERENCE_TEAMS : chart.leagueSize
-  if (!Number.isInteger(teams) || teams < 2) return []
+  // The board's rows are 12-team rounds whatever size was asked for (`leaguePickValue`).
+  const teams = REFERENCE_TEAMS
   const rounds = new Set(chartRounds(fcPlayers, year))
   const board: number[] = []
   for (let round = 1; rounds.has(round); round++) {
@@ -433,7 +517,7 @@ export async function priceLeagueTradePick(
    * prices from `overall` on the 12-team board (`largeLeaguePickValue`), so it is left to that path.
    */
   if (!large && pick.roundPick != null && Number.isInteger(pick.roundPick) && pick.roundPick >= 1 && pick.roundPick <= teams) {
-    const exact = chartSlotValue(args.fcPlayers, pick.year, pick.round, pick.roundPick)
+    const exact = leagueSlotValue(args.fcPlayers, pick.year, pick.round, pick.roundPick, teams)
     if (exact != null && exact > 0) {
       return {
         priced: { ...repricedAsset(curve, exact, 'fantasycalc'), name: `${pick.year} Pick ${pick.round}.${String(pick.roundPick).padStart(2, '0')}` },
@@ -441,7 +525,7 @@ export async function priceLeagueTradePick(
       }
     }
   }
-  const projected = large || pick.tier ? null : projectedLivePick(args.fcPlayers, pick, args.pickSlots ?? null)
+  const projected = large || pick.tier ? null : projectedLivePick(args.fcPlayers, pick, args.pickSlots ?? null, teams)
   if (projected) {
     return {
       priced: repricedAsset(curve, projected.value, 'fantasycalc'),
@@ -451,7 +535,7 @@ export async function priceLeagueTradePick(
   }
   const live = large
     ? largeLeaguePickValue(args.fcPlayers, pick, teams, args.pickSlots ?? null)
-    : livePickValue(args.fcPlayers, pick.year, pick.round, pick.tier ?? null)
+    : leaguePickValue(args.fcPlayers, pick.year, pick.round, pick.tier ?? null, teams)
   if (live != null) {
     return {
       priced: repricedAsset(curve, live, 'fantasycalc'),
@@ -535,6 +619,7 @@ function projectedLivePick(
   fcPlayers: ReadonlyArray<Pick<FantasyCalcPlayer, 'player' | 'value'>>,
   pick: { year: number; round: number; originalRosterId?: string | null },
   slots: PickSlotProjection | null,
+  teams: number,
 ): { value: number; projection: string } | null {
   const owner = pick.originalRosterId?.trim()
   if (!slots || !owner || pick.year !== slots.draftYear) return null
@@ -542,6 +627,8 @@ function projectedLivePick(
   if (!odds) return null
   const ord = `${pick.year} ${ordinalRound(pick.round)}`
   const slot = slots.slotByTeam?.get(owner) ?? null
+  const leagueRound = (tier: PickTier | null) => teams === REFERENCE_TEAMS
+    ? chartRoundValue(fcPlayers, pick.year, pick.round, tier) : leaguePickValue(fcPlayers, pick.year, pick.round, tier, teams)
   const known = slot != null
     ? `pick ${pick.round}.${String(slot).padStart(2, '0')}${slots.orderSource === 'draft_order_set' ? ', the draft order the league set' : ', by last season’s finish and playoffs'}`
     : null
@@ -551,21 +638,22 @@ function projectedLivePick(
    * `RULE_UNCERTAINTY` of its weight on the round's own price: the rule fits about seven drafts in eight.
    */
   if (slot != null) {
-    const exact = chartSlotValue(fcPlayers, pick.year, pick.round, slot)
-    const round = chartRoundValue(fcPlayers, pick.year, pick.round, null)
+    const exact = leagueSlotValue(fcPlayers, pick.year, pick.round, slot, teams)
+    const round = leagueRound(null)
     if (exact != null && round != null) {
       const e = slots.orderSource === 'draft_order_set' ? 0 : RULE_UNCERTAINTY
       return { value: Math.round((1 - e) * exact + e * round), projection: `${ord} ${known}` }
     }
   }
-  const early = chartRoundValue(fcPlayers, pick.year, pick.round, 'early')
-  const mid = chartRoundValue(fcPlayers, pick.year, pick.round, 'mid')
-  const late = chartRoundValue(fcPlayers, pick.year, pick.round, 'late')
-  const generic = chartRoundValue(fcPlayers, pick.year, pick.round, null)
+  const early = leagueRound('early')
+  const mid = leagueRound('mid')
+  const late = leagueRound('late')
+  const generic = leagueRound(null)
   // Three distinct tier prices, or the chart has no tiers for this round (each lookup fell back to the
   // round average) and there is nothing to project onto.
   if (early == null || mid == null || late == null || generic == null) return null
-  if (!(early > mid && mid > late)) return null
+  // Under 12 teams a third can sit inside one row of the board (a 6-team 1st is picks 1-6), so two may tie.
+  if (!(teams < REFERENCE_TEAMS ? early >= mid && mid >= late && early > late : early > mid && mid > late)) return null
   return {
     value: projectedPickPrice(odds, { early, mid, late, generic }),
     projection: slots.basis ? [ord, known, describeTierOdds(odds), slots.basis].filter(Boolean).join(' · ')
@@ -610,6 +698,8 @@ export async function loadPickSlotProjection(args: {
   season: number | null | undefined
   /** The provider's own league status (`pre_draft`, `drafting`, `in_season`, `complete`). */
   status?: string | null
+  /** The league's sport, for its weeks. NFL when omitted; the others come through `sportPickSlots.ts`. */
+  sport?: string
 }): Promise<PickSlotProjection | null> {
   if (!args.season) return null
   const status = String(args.status ?? '').toLowerCase()
@@ -655,18 +745,21 @@ export async function loadPickSlotProjection(args: {
       where: { leagueId: args.leagueId, lifecycleState: { not: 'ARCHIVED' } },
       select: { externalId: true, wins: true, losses: true, ties: true, pointsFor: true },
     }),
-    resolveSportWeek('NFL', args.season).catch(() => null),
+    resolveSportWeek(args.sport ?? 'NFL', args.season).catch(() => null),
   ])
-  const teams = rows.map((r) => ({ id: r.externalId, wins: r.wins, losses: r.losses, ties: r.ties, pointsFor: r.pointsFor }))
+  const standings = rows.map((r) => ({ id: r.externalId, wins: r.wins, losses: r.losses, ties: r.ties, pointsFor: r.pointsFor }))
   // Weeks the schedule says are over: the median-game test needs it (`gamesPerWeekFrom`).
   const weeksDone = week?.ok
     ? week.seasonType === 'post' ? seasonWeeks : week.state === 'played' ? week.sportWeek : week.sportWeek - 1
     : null
+  // Only outside the NFL can one week hold nine decisions (each-category leagues).
+  const teams = !args.sport || args.sport === 'NFL' ? standings : weeklyRecords(standings, weeksDone, seasonWeeks)
   // The regular season is over: once its playoffs are decided, the order is no longer a projection.
   if (status === 'complete' || (weeksDone != null && weeksDone >= seasonWeeks)) {
-    const known = await finishedSeasonOrder(args.leagueId, args.season, teams).catch(() => null)
+    const known = await finishedSeasonOrder(args.leagueId, args.season, standings).catch(() => null)
     if (known) return projectionFromOrder({ ...known, draftYear: args.season + 1 })
   }
+  if (!teams) return null
   return projectPickSlots({
     teams,
     seasonWeeks,
@@ -821,6 +914,8 @@ export async function resolveAssets(
 ): Promise<{
   /** One line per pick priced by its original owner's projected finish ("2027 1st projected early (62%)"). */
   pickProjections: string[]
+  /** Rounds priced off the 12-team board by overall spot, for `leagueSizePickNote`. */
+  pickRounds: number[]
   priced: PricedAsset[]
   lines: TradeConsolePlayerLine[]
   unresolved: string[]
@@ -837,6 +932,7 @@ export async function resolveAssets(
   const belowFloor: string[] = []
   const yahooRedraftZeros: string[] = []
   const pickProjections: string[] = []
+  const pickRounds: number[] = []
 
   for (const raw of items) {
     if (raw.kind === 'pick' && !sportHasPickMarket(args.effectiveSport)) {
@@ -905,6 +1001,7 @@ export async function resolveAssets(
           }
         : await priceLeagueTradePick(raw, args)
       if (projection) pickProjections.push(projection)
+      if (dataSource.startsWith('fantasycalc_pick') && !args.nflCtx.largeLeagueRookiePicks) pickRounds.push(raw.round)
       priced.push(p)
       lines.push(
         lineFromPriced(p, {
@@ -1025,24 +1122,32 @@ export async function resolveAssets(
           value: defenseValue, name: displayName, position: 'DEF', basis: 'dst-flat' as const, sleeperId: yahooDefenseId,
         }]]),
       } : args.nflCtx
-      let pa: PricedAsset
+      let pa: PricedAsset | null = null
       const afBook = args.nflCtx.afLeagueMarketBook
+      // An id nobody could match is never priced by a name that looks the same.
+      const knownPlayer = Boolean(knownSleeperId) || (!raw.playerId && !raw.providerIdentity)
       if (afBook) {
         const id = knownSleeperId
         const market = await loadAfNflMarketQuote({ book: afBook, sleeperId: id, name: displayName, position,
           allowNameLookup: !raw.playerId && !raw.providerIdentity }).catch(() => null)
-        const specialty = (id || (!raw.playerId && !raw.providerIdentity)) ? leagueValueForPlayer({
+        const specialty = knownPlayer ? leagueValueForPlayer({
           name: displayName, identity: { sleeperId: id, position },
           bySleeperId: valuationContext.leagueValueBySleeperId, byNameLower: valuationContext.leagueValueByNameLower,
         }) : null
         const price = market?.marketValue ?? specialty?.value
-        pa = price == null ? unpricedAsset({ name: displayName, type: 'player', position,
-          reason: { code: 'priced_on_analysis', label: 'AF has no verified league trade price for this player.' } })
-          : { name: displayName, type: 'player', position: position ?? market?.position ?? specialty?.position ?? undefined, value: price,
-              source: market ? 'allfantasy' : specialty?.basis ?? 'allfantasy',
-              ...(market ? { valueAsOf: market.generatedAt.toISOString() } : {}),
-              assetValue: { marketValue: price, impactValue: price, vorpValue: price, volatility: 0 } }
-      } else {
+        if (price != null) {
+          pa = { name: displayName, type: 'player', position: position ?? market?.position ?? specialty?.position ?? undefined, value: price,
+            source: market ? 'allfantasy' : specialty?.basis ?? 'allfantasy',
+            ...(market ? { valueAsOf: market.generatedAt.toISOString() } : {}),
+            assetValue: { marketValue: price, impactValue: price, vorpValue: price, volatility: 0 } }
+        } else if (!knownPlayer) {
+          pa = unpricedAsset({ name: displayName, type: 'player', position,
+            reason: { code: 'priced_on_analysis', label: 'AF has no verified league trade price for this player.' } })
+        }
+      }
+      // No AllFantasy price (too few recent trades): this league's own chart, unadjusted (`baseChartPrice.ts`).
+      const onBaseChart = Boolean(afBook) && pa == null
+      if (pa == null) {
         pa = await pricePlayer(displayName, valuationContext, { sleeperId: knownSleeperId, position })
         if (
           pa.unpriced && knownSleeperId && args.fcPlayers.length > 0 &&
@@ -1058,6 +1163,11 @@ export async function resolveAssets(
             else belowFloor.push(displayName)
           }
         }
+        // The driver model reads one shape for every player in a saved league, whichever price he carries.
+        if (onBaseChart && !pa.unpriced) {
+          const price = pa.assetValue.marketValue
+          pa = { ...pa, assetValue: { marketValue: price, impactValue: price, vorpValue: price, volatility: 0 } }
+        }
       }
       const defenderProjection = pa.source === 'idp-vorp' ? leagueValueForPlayer({
         name: displayName, identity: { sleeperId: knownSleeperId, position },
@@ -1069,7 +1179,7 @@ export async function resolveAssets(
           ?? args.nflCtx.leagueUnpricedReasonByNameLower?.get(displayName.trim().toLowerCase())
         : null
       if (unpricedReason) args.dataGaps.push(`${displayName}: ${unpricedReason.label}.`)
-      else if (!afBook && !matched && row && pa.source !== 'idp-vorp' && pa.source !== 'kicker-flat' && pa.source !== 'dst-flat') {
+      else if ((!afBook || onBaseChart) && !matched && row && pa.source !== 'idp-vorp' && pa.source !== 'kicker-flat' && pa.source !== 'dst-flat') {
         args.dataGaps.push(`No market-feed match for "${displayName}"; ${pa.unpriced ? 'no value available' : 'using fallback pricing'}.`)
       }
       priced.push(pa)
@@ -1093,7 +1203,8 @@ export async function resolveAssets(
           logoUrl: row?.logoUrl ?? null,
           injuryStatus: row?.injuryStatus ?? null,
           pricedSource: src,
-          dataSource: afBook ? 'allfantasy' : row?.dataSource ?? 'fantasycalc+rolling',
+          dataSource: onBaseChart && src === 'fantasycalc' ? AF_BASE_CHART_SOURCE
+            : afBook ? 'allfantasy' : row?.dataSource ?? 'fantasycalc+rolling',
           position: pa.position ?? row?.position ?? '—',
           ...(defenderProjection ? {
             effectiveProjection: defenderProjection.points,
@@ -1202,7 +1313,7 @@ export async function resolveAssets(
     )
   }
 
-  return { priced, lines, unresolved, floorCandidates, belowFloor, yahooRedraftZeros, pickProjections }
+  return { priced, lines, unresolved, floorCandidates, belowFloor, yahooRedraftZeros, pickProjections, pickRounds }
 }
 
 export function pprForNflFromLeagueContext(
@@ -1397,7 +1508,7 @@ export async function resolveLeagueTradeChart(args: {
     : undefined
 
   // Today's balances and week: never for a marketless (dated re-pricing) chart.
-  const faabState = args.marketless ? null : await loadLeagueFaabState(leagueRow)
+  const faabState = args.marketless ? null : await loadLeagueFaabState(leagueRow, chartIsDynasty)
 
   const nflCtx: ValuationContext = {
     ...(leagueRow && leagueSport === 'NFL' && !args.marketless ? { afLeagueMarketBook: valueBookFor(leagueRow.settings, leagueRow.leagueType) } : {}),

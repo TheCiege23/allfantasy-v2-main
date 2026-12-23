@@ -1503,7 +1503,7 @@ export async function createCanonicalLeagueInTransaction(
           c2cConfig: (draftSettings.c2cConfig as Record<string, unknown> | null | undefined) ?? null,
           collegeDraftRounds:
             formatId === 'devy'
-              ? readNumber((foundationDefaults.devyConfig ?? {}) as Record<string, unknown>, 'devySlotCount', 4)
+              ? readNumber((foundationDefaults.devyConfig ?? {}) as Record<string, unknown>, 'devySlotCount', sport === 'NBA' ? DEFAULT_DEVY_SLOTS_NBA : 4)
               : readNumber(
                   ((foundationDefaults as unknown as Record<string, unknown>).c2cSettings ?? {}) as Record<string, unknown>,
                   'collegeDraftRounds',

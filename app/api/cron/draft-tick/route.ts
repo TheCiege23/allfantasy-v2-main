@@ -154,10 +154,18 @@ export async function GET(request: NextRequest) {
         const chopAuctions: ChopAuctionTickSummary = await advanceDueChopAuctions({ maxLeagues: 25 }).catch((error) => ({
           scanned: 0, advanced: 0, finished: 0, errors: [{ leagueId: '', error: error instanceof Error ? error.message : String(error) }],
         }))
-        const startErrors = survivorStarts.errors.length + redraftStarts.errors.length + dynastyStarts.errors.length + autoDrafts.errors.length + dispersal.errors.length + chopAuctions.errors.length
+        // A manager need not enable autopick to finish a board already submitted.
+        const recovery = await import('@/lib/live-draft-engine/finalizationJob')
+          .then(({ recoverDrafts }) => recoverDrafts())
+          .catch(() => {
+            console.error('[draft] recovery scan failed')
+            return { scanned: 0, errors: 1 }
+          })
+        console.info('[draft-recovery]', JSON.stringify({ scanned: Number(recovery.scanned), errors: Number(recovery.errors) }))
+        const startErrors = recovery.errors + survivorStarts.errors.length + redraftStarts.errors.length + dynastyStarts.errors.length + autoDrafts.errors.length + dispersal.errors.length + chopAuctions.errors.length
 
         // Autopick is inert until deliberately enabled — see SAFETY above.
-        if (!isEnabled()) return { disabled: true as const, mirror, publicQuickJoin, survivorStarts, redraftStarts, dynastyStarts, autoDrafts, dispersal, chopAuctions, startErrors, summary: null }
+        if (!isEnabled()) return { disabled: true as const, mirror, publicQuickJoin, survivorStarts, redraftStarts, dynastyStarts, autoDrafts, dispersal, chopAuctions, recovery, startErrors, summary: null }
 
         const summary = await processExpiredDraftPicks({ maxLeagues })
         const chimmyOffers = await import('@/lib/commissioner-ai-draft-manager/draftChimmyOffers')
@@ -166,7 +174,7 @@ export async function GET(request: NextRequest) {
             console.error('[draft-tick Chimmy offers]', error)
             return { examined: 0, sent: 0 }
           })
-        return { disabled: false as const, mirror, publicQuickJoin, survivorStarts, redraftStarts, dynastyStarts, autoDrafts, dispersal, chopAuctions, startErrors, summary, chimmyOffers }
+        return { disabled: false as const, mirror, publicQuickJoin, survivorStarts, redraftStarts, dynastyStarts, autoDrafts, dispersal, chopAuctions, recovery, startErrors, summary, chimmyOffers }
       },
       (r) =>
         r.summary
@@ -178,6 +186,7 @@ export async function GET(request: NextRequest) {
               // tick retries that league. Surface it as a degraded run instead.
               status: r.summary.errors.length > 0 || r.startErrors > 0 ? 'partial' : 'success',
               metadata: {
+                recovery: r.recovery,
                 scanned: r.summary.scanned,
                 chimmyOffers: r.chimmyOffers,
                 processed: r.summary.processed,
@@ -197,6 +206,7 @@ export async function GET(request: NextRequest) {
             // telemetry while the heartbeat still proves the scheduler fired.
             { status: r.startErrors > 0 ? 'partial' : 'success',
               metadata: {
+                recovery: r.recovery,
                 autopickDisabled: true,
                 survivorStarts: r.survivorStarts,
                 publicQuickJoin: r.publicQuickJoin,
@@ -212,6 +222,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         ok: true,
         disabled: true,
+        recovery: tick.recovery,
         reason: 'DRAFT_TICK_CRON_ENABLED is not "true" — autopick skipped, mirror still ran',
         mirror: tick.mirror,
         survivorStarts: tick.survivorStarts,
@@ -223,7 +234,7 @@ export async function GET(request: NextRequest) {
       })
     }
 
-    return NextResponse.json({ ok: true, ...tick.summary, mirror: tick.mirror, survivorStarts: tick.survivorStarts, redraftStarts: tick.redraftStarts, dynastyStarts: tick.dynastyStarts, autoDrafts: autoDraftsMeta(tick.autoDrafts), dispersal: dispersalMeta(tick.dispersal), ranAt: new Date().toISOString() })
+    return NextResponse.json({ ok: true, ...tick.summary, recovery: tick.recovery, mirror: tick.mirror, survivorStarts: tick.survivorStarts, redraftStarts: tick.redraftStarts, dynastyStarts: tick.dynastyStarts, autoDrafts: autoDraftsMeta(tick.autoDrafts), dispersal: dispersalMeta(tick.dispersal), ranAt: new Date().toISOString() })
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: err instanceof Error ? err.message : 'draft-tick failed' },

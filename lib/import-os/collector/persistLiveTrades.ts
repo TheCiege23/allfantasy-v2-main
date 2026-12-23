@@ -37,6 +37,7 @@ import { createInjuryRowMatcher } from '@/lib/injuries/matchInjuryRows'
 import type { NormalizedTradeFact } from '@/lib/dynasty-import/types'
 import { isCompletedTrade } from '@/lib/league-import/transactionFinality'
 import type { NormalizedImportResult, NormalizedTransaction } from '@/lib/league-import/types'
+import { supersededEspnTradePieceIds } from '@/lib/league-import/adapters/espn/types'
 
 /**
  * Sleeper's own shape for a traded pick, as passed through untouched by the history mapper.
@@ -118,6 +119,8 @@ interface PersistLiveTradesResult {
   rowsWritten: number
   /** Trades skipped because no roster on either side mapped to a known owner. */
   skippedNoOwner: number
+  /** One-player ESPN rows removed because the whole trade they were pieces of was just written (`removeSupersededEspnTradeRows`). */
+  piecesReplaced?: number
 }
 
 /**
@@ -178,9 +181,50 @@ export async function persistLiveTrades(input: {
     normalized.league?.sport || undefined,
   )
 
+  // After the whole trades are written, never before: a failed write above throws and leaves the old rows alone. It reads back what was written.
+  const piecesReplaced = provider === 'espn' ? await removeSupersededEspnTradeRows(platformLeagueId, trades).catch(() => 0) : 0
+
   const contextsSaved = await attachTradeContextSnapshots({ platformLeagueId, normalized, trades }).catch(() => 0)
 
-  return { tradesSeen: trades.length, rowsWritten, skippedNoOwner, contextsSaved }
+  return { tradesSeen: trades.length, rowsWritten, skippedNoOwner, contextsSaved, ...(piecesReplaced > 0 ? { piecesReplaced } : {}) }
+}
+
+/**
+ * ESPN sends one message per player in a trade, and each message used to be saved as its own trade: 171 rows
+ * on production were 58 trades, 154 of them reading "one player for nothing" (see `mergeEspnTradeMessages`).
+ * Once a whole trade is written, the rows saved from its other messages are trades that never happened, and
+ * they would sit beside the real one in every history, grade and market read. This removes them.
+ *
+ * 🛑 A ROW GOES ONLY WHERE THE WHOLE TRADE IS READ BACK FOR THAT SAME MANAGER. Not "the write was attempted", and
+ * not "some side of it was written": the whole trade's rows are read from the table, and a one-player row is
+ * removed only from a manager's history that holds the whole trade. A manager whose side was not written (no
+ * history row yet, an owner the roster map lacks) keeps every row they have, because those rows are then the only
+ * record of the trade for them. Each player in a removed row is in the whole trade that stays.
+ */
+export async function removeSupersededEspnTradeRows(
+  platformLeagueId: string,
+  trades: readonly NormalizedTransaction[],
+  /* eslint-disable-next-line @typescript-eslint/no-explicit-any -- Prisma's delegates are generic in their argument; no concrete parameter type is assignable from them. */
+  db: { leagueTrade: { findMany: (args: any) => PromiseLike<Array<{ historyId: string; transactionId: string }>>; deleteMany: (args: any) => PromiseLike<{ count: number }> } } = prisma,
+): Promise<number> {
+  const piecesOf = new Map<string, string[]>()
+  for (const t of trades) {
+    if (!t.espn_transaction) continue
+    const pieces = supersededEspnTradePieceIds(t.espn_transaction)
+    if (pieces.length > 0) piecesOf.set(t.espn_transaction.transactionId, pieces)
+  }
+  if (piecesOf.size === 0) return 0
+  const inLeague = { platform: 'espn', history: { sleeperLeagueId: platformLeagueId } }
+  const whole = await db.leagueTrade.findMany({
+    where: { ...inLeague, transactionId: { in: [...piecesOf.keys()] } },
+    select: { historyId: true, transactionId: true },
+  })
+  const historiesOf = new Map<string, Set<string>>()
+  for (const row of whole) historiesOf.set(row.transactionId, (historiesOf.get(row.transactionId) ?? new Set()).add(row.historyId))
+  const OR = [...historiesOf.entries()].map(([id, histories]) => ({ transactionId: { in: piecesOf.get(id)! }, historyId: { in: [...histories] } }))
+  if (OR.length === 0) return 0
+  const removed = await db.leagueTrade.deleteMany({ where: { ...inLeague, OR } })
+  return removed.count
 }
 
 /** `TRADE_CONTEXT_SNAPSHOT=off` stops the capture; the trades themselves are still written. */

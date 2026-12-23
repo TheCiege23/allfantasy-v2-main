@@ -21,7 +21,7 @@ import { loadLeagueTradeValues } from '@/lib/league-values/leagueTradeValues'
 import { normalizedFaabValue } from '@/lib/trade-value/faabValue'
 import { resolveSuperflex } from '@/lib/trade-value/superflexResolution'
 import { applyDevyVerdictPrices, identifyDevyAssets, type DevyTradeVerdict } from '@/lib/devy/devyTradeVerdict'
-import { optionChartFactorForMarket } from '@/lib/decision-os/trade/footballCampusTradeValue'
+import { optionChartFactorForMarket, optionChartQbShareForMarket } from '@/lib/decision-os/trade/footballCampusTradeValue'
 import { nflSeasonNow } from '@/lib/devy/openMarketDevy'
 import { buildNegotiationToolkit, negotiationToolkitToLegacy } from '@/lib/trade-engine/negotiation-builder'
 import { buildNegotiationGptContract, buildNegotiationGptUserPrompt, validateNegotiationGptOutput, shouldSkipNegotiationGpt, NEGOTIATION_GPT_SYSTEM_PROMPT } from '@/lib/trade-engine/negotiation-gpt-contract'
@@ -882,14 +882,13 @@ const paidToolPost = withApiUsage({ endpoint: "/api/trade-evaluator", tool: "Tra
      */
     let devyVerdict: DevyTradeVerdict | null = null
     if ([...senderPlayerPrices, ...receiverPlayerPrices].some((p) => p.unpriced)) {
-      const chartFactor = evaluationLeagueId
-        ? undefined
-        : await optionChartFactorForMarket({
-            isDynasty: labelCtx.isDynasty ?? true,
-            isSuperFlex: isSF,
-            numTeams: resolvedNumTeams,
-            ppr: labelCtx.ppr ?? 1,
-          }).catch(() => null)
+      const market = { isDynasty: labelCtx.isDynasty ?? true, isSuperFlex: isSF, numTeams: resolvedNumTeams, ppr: labelCtx.ppr ?? 1 }
+      const [chartFactor, qbShare] = evaluationLeagueId
+        ? [undefined, undefined]
+        : await Promise.all([
+            optionChartFactorForMarket(market).catch(() => null),
+            optionChartQbShareForMarket(market).catch(() => 1),
+          ])
       const toLine = (p: PricedAsset) => ({ name: p.name, marketValue: p.unpriced ? null : p.value, devy: p.source === 'devy-option' })
       devyVerdict = await identifyDevyAssets({
         give: senderPlayerPrices.map(toLine),
@@ -897,6 +896,7 @@ const paidToolPost = withApiUsage({ endpoint: "/api/trade-evaluator", tool: "Tra
         season: nflSeasonNow(),
         leagueId: evaluationLeagueId,
         chartFactor,
+        qbShare,
         otherAssets: senderPicksData.length + receiverPicksData.length > 0 || data.sender.gives_faab > 0 || data.receiver.gives_faab > 0,
       }).catch(() => null)
       senderPlayerPrices = applyDevyVerdictPrices(senderPlayerPrices, devyVerdict)

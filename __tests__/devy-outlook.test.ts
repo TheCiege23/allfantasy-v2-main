@@ -175,8 +175,9 @@ describe('projectDevyOutlook', () => {
 
     expect(near.horizonYears).toBe(0)
     expect(near.timeDiscount).toBe(1)
-    expect(mid.horizonYears).toBe(2)
-    expect(far.horizonYears).toBe(5)
+    // Counted from the next draft (2027), not from the season being played (corrected 2026-12-22).
+    expect(mid.horizonYears).toBe(1)
+    expect(far.horizonYears).toBe(4)
 
     expect(near.score).toBeGreaterThan(mid.score!)
     expect(mid.score).toBeGreaterThan(far.score!)

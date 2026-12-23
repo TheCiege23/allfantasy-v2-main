@@ -2,6 +2,7 @@
 import { identitySleeperColumn } from '@/lib/player-identity/identityMapSleeperColumn'
 import { prisma } from '@/lib/prisma'
 import { getTeamInfo, normalizePlayerName, normalizePositionForSport } from '@/lib/team-abbrev'
+import { relatedFirstNames } from '@/lib/player-identity/nflFantraxIdentityPlan'
 import { getProviderCapability } from './ProviderAdapters'
 import { defaultResolutionCache, type InMemoryResolutionCache } from './ResolutionCache'
 import type { AliasMap, CanonicalPlayer, ProviderPlayerRef, ResolutionResult } from './types'
@@ -214,6 +215,16 @@ export async function resolvePlayers(refs: ProviderPlayerRef[], options: Resolve
       select: IDENTITY_MAP_SELECT,
     }) : []
     const byName = group(candidates, r => r.normalizedName)
+    // Names nobody is filed under may be the short or long form of one ("Cam Ward" / "Cameron Ward").
+    const surnames = sport === 'NFL' ? [...new Set(indices.map(i => refs[i])
+      .filter(r => r.teamHint && r.positionHint)
+      .map(r => normalizePlayerNameForResolution(r.nameHint))
+      .filter(n => names.includes(n) && !byName.has(n) && !options.aliasMap?.[n])
+      .map(n => splitName(n).surname).filter(Boolean))] : []
+    const bySurname = group(surnames.length ? await prisma.playerIdentityMap.findMany({
+      where: { sport, OR: surnames.map(n => ({ normalizedName: { endsWith: ' ' + n } })) },
+      select: IDENTITY_MAP_SELECT,
+    }) : [], r => splitName(r.normalizedName).surname)
     for (const i of indices) {
       const ref = refs[i]
       const id = ref.sourceId ?? ''
@@ -246,12 +257,20 @@ export async function resolvePlayers(refs: ProviderPlayerRef[], options: Resolve
         const name = normalizePlayerNameForResolution(ref.nameHint)
         const named = byName.get(name) ?? []
         const alias = options.aliasMap?.[name]
-        const eligible = named.filter(r =>
+        const agrees = (r: PlayerIdentityMapRow) =>
           (!ref.birthDateHint || r.dob?.slice(0, 10) === ref.birthDateHint) &&
           (!ref.positionHint || !r.position || normalizePositionForSport(sport, r.position) === normalizePositionForSport(sport, ref.positionHint)) &&
-          (!ref.teamHint || !r.currentTeam || sameClub(sport, ref.teamHint, r.currentTeam)))
-        if (eligible.length === 1) {
-          match(toCanonicalPlayer(eligible[0]), 'player_identity_map_name_match', 'normalizedName', named.length)
+          (!ref.teamHint || !r.currentTeam || sameClub(sport, ref.teamHint, r.currentTeam))
+        const eligible = named.filter(agrees)
+        const { first, surname } = splitName(name)
+        const related = named.length || alias ? [] : (bySurname.get(surname) ?? []).filter(r =>
+          r.currentTeam && r.position && agrees(r) && relatedFirstNames(first, splitName(r.normalizedName).first))
+        const sole = eligible.length === 1 ? eligible[0] : soleRealRecord(ref, sport, eligible)
+        const byShortName = related.length === 1 ? related[0] : soleRealRecord(ref, sport, related)
+        if (sole) {
+          match(toCanonicalPlayer(sole), 'player_identity_map_name_match', 'normalizedName', named.length)
+        } else if (byShortName) {
+          match(toCanonicalPlayer(byShortName), 'player_identity_map_name_match', 'surname, first name form, club and position', related.length)
         } else if (!named.length && alias && candidates.some(r => r.id === alias)) {
           match(toCanonicalPlayer(candidates.find(r => r.id === alias)!), 'alias_map', 'aliasMap')
         } else {
@@ -270,4 +289,23 @@ function sameClub(sport: string, hint: string, current: string): boolean {
   if (sport !== 'NFL' || !/^[a-z]{2,3}$/i.test(hint) || !/^[a-z]{2,3}$/i.test(current)) return false
   const club = getTeamInfo(hint)?.canonical
   return !!club && club === getTeamInfo(current)?.canonical
+}
+
+function splitName(normalized: string): { first: string; surname: string } {
+  const at = normalized.indexOf(' ')
+  return at < 0 ? { first: normalized, surname: '' } : { first: normalized.slice(0, at), surname: normalized.slice(at + 1) }
+}
+
+/**
+ * One NFL player filed twice: a real record, and leftovers with no provider id at all (measured
+ * 2026-12-22: 64 such groups, e.g. two "Chris Rodriguez, RB, JAX"; none with conflicting birth dates).
+ * The real record is the answer only when name, club and position all agree and every other row is
+ * empty. Two rows that each carry an id may be two people, so they stay ambiguous.
+ */
+function soleRealRecord(ref: ProviderPlayerRef, sport: string, rows: PlayerIdentityMapRow[]): PlayerIdentityMapRow | null {
+  if (sport !== 'NFL' || rows.length < 2 || !ref.teamHint || !ref.positionHint) return null
+  if (rows.some(r => !r.currentTeam || !r.position)) return null
+  if (new Set(rows.flatMap(r => r.dob ? [r.dob.slice(0, 10)] : [])).size > 1) return null
+  const real = rows.filter(r => r.sleeperId || r.espnId || r.mflId || r.fleaflickerId || r.fantraxId)
+  return real.length === 1 && real[0].sleeperId ? real[0] : null
 }

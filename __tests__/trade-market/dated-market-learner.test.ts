@@ -4,6 +4,9 @@ import {
   captureDayFor,
   computeDatedBook,
   computeDatedTradeValue,
+  DATED_MAX_ADJUSTMENT,
+  datedCentreRatio,
+  datedTierBaselines,
   datedLearnerLive,
   DATED_HALF_LIFE_DAYS,
   effectiveSample,
@@ -12,6 +15,9 @@ import {
   type DatedGather,
 } from '@/lib/trade-market/datedMarketLearner'
 import { bookKey, gatherFormatObservations, recalculateFormatMarkets } from '@/lib/trade-market/formatMarkets'
+
+/** An environment holding only these variables. `NodeJS.ProcessEnv` requires NODE_ENV here; the code under test reads one key. */
+const ENV = (vars: Record<string, string> = {}) => vars as unknown as NodeJS.ProcessEnv
 
 /**
  * Trade learning, step 2 (owner's call, 2026-11-22): each completed trade is measured against the chart ON ITS DATE,
@@ -49,10 +55,12 @@ describe('the pieces', () => {
     expect(effectiveSample([1, ...Array(9).fill(0.06)])).toBeLessThan(2.5)
   })
 
-  it('TRADE_MARKET_LEARNER=dated is the only thing that makes it live', () => {
-    expect(datedLearnerLive({ TRADE_MARKET_LEARNER: 'dated' })).toBe(true)
-    expect(datedLearnerLive({ TRADE_MARKET_LEARNER: 'current' })).toBe(false)
-    expect(datedLearnerLive({})).toBe(false)
+  it('it is the market that publishes; TRADE_MARKET_LEARNER=current is the only way back', () => {
+    expect(datedLearnerLive(ENV())).toBe(true)
+    expect(datedLearnerLive(ENV({ TRADE_MARKET_LEARNER: 'dated' }))).toBe(true)
+    expect(datedLearnerLive(ENV({ TRADE_MARKET_LEARNER: ' Current ' }))).toBe(false)
+    // A typo leaves the measured-better market on.
+    expect(datedLearnerLive(ENV({ TRADE_MARKET_LEARNER: 'curent' }))).toBe(true)
   })
 })
 
@@ -66,18 +74,32 @@ describe('one player', () => {
     })
     expect(v.published).toBe(true)
     expect(v.direction).toBe('rising')
-    // Effective sample ≈ 3.3, so the move is capped at the smallest tier however many raw trades there are.
-    expect(v.adjustmentPercent).toBe(4)
+    // The recent trades say +10%. They are worth about 3.3 trades, so 3.3 / 13.3 of that is believed.
+    expect(v.adjustmentPercent).toBe(2.5)
     expect(v.reasons[0]).toMatch(/measured on the chart of its own day/)
+    expect(v.reasons[1]).toMatch(/\+10% against the chart; evidence worth about 3 recent trades counts for 25% of it/)
   })
 
-  it('the cap follows the evidence the weights leave: twenty trades, seventeen of them stale, move a price like three', () => {
-    const v = computeDatedTradeValue({
-      playerId: 'p', playerName: null, position: null, baseValue: 1000, tierBaselineRatio: 1,
-      observations: obs([...Array(3).fill([1.3, 1]), ...Array(17).fill([1.3, 0.01])] as Array<[number, number]>),
-    })
-    // Twenty raw trades would allow ±12%; worth about three recent ones, the move stays at ±4%.
-    expect(v).toMatchObject({ published: true, adjustmentPercent: 4 })
+  it('a move is believed by the evidence the weights leave: twenty trades, seventeen of them stale, move a price like three', () => {
+    const at = (weights: number[]) =>
+      computeDatedTradeValue({ playerId: 'p', playerName: null, position: null, baseValue: 1000, tierBaselineRatio: 1, observations: obs(weights.map((w) => [1.3, w] as [number, number])) })
+    // The same +30% measured twenty times. All recent: two thirds of it. Seventeen of them stale: a quarter of it.
+    expect(at(Array(20).fill(1))).toMatchObject({ published: true, adjustmentPercent: 20 })
+    expect(at([...Array(3).fill(1), ...Array(17).fill(0.01)])).toMatchObject({ published: true, adjustmentPercent: 7.5 })
+  })
+
+  it('a price can follow the trades past the old 12% limit, and stops at 40%', () => {
+    const at = (ratio: number, n: number) =>
+      computeDatedTradeValue({ playerId: 'p', playerName: null, position: null, baseValue: 1000, tierBaselineRatio: 1, observations: obs(Array(n).fill([ratio, 1]) as Array<[number, number]>) })
+    // Thirty recent trades at 60% of his price: -40% measured, three quarters believed.
+    const fell = at(0.6, 30)
+    expect(fell).toMatchObject({ adjustmentPercent: -30, marketValue: 700, direction: 'falling' })
+    expect(fell.reasons.join(' ')).not.toMatch(/held at/)
+    // Thirty at three times his price would be +150%: held at the limit, and it says so.
+    const soared = at(3, 30)
+    expect(soared).toMatchObject({ adjustmentPercent: DATED_MAX_ADJUSTMENT, marketValue: 1400 })
+    expect(soared.reasons.join(' ')).toMatch(/Move held at ±40%/)
+    expect(at(0.1, 30).adjustmentPercent).toBe(-DATED_MAX_ADJUSTMENT)
   })
 
   it('below five trades nothing moves; the tier baseline corrects for what players at this value normally fetch', () => {
@@ -96,6 +118,34 @@ describe('one player', () => {
     const { comparison } = computeDatedBook(gather, current)
     // One player, so his 5% premium IS his tier's baseline: the dated market moves him 0, the current one +10 — a gap of 10.
     expect(comparison).toMatchObject({ published: 1, bothPublished: 1, medianGapPercent: 10, onlyCurrent: 0, onlyDated: 0, skipped: { no_dated_chart: 7 } })
+  })
+
+  it('a book is centred on the players it publishes: prices move against each other, the market as a whole does not', () => {
+    // Five heavily traded players fetch 100% to 140% of their price. Forty players traded once fetch 80%, and
+    // they are most of the trades, so every tier's baseline sits near 80% and all five would read as "up".
+    const byPlayer: DatedGather['byPlayer'] = new Map()
+    ;[1.0, 1.1, 1.2, 1.3, 1.4].forEach((ratio, i) =>
+      byPlayer.set(`star${i}`, { name: null, position: null, baseValue: 1000 + i * 2000, observations: obs(Array(6).fill([ratio, 1]) as Array<[number, number]>).map((o) => ({ ...o, transactionId: `s${i}-${o.transactionId}` })) }),
+    )
+    for (let i = 0; i < 40; i++) byPlayer.set(`thin${i}`, { name: null, position: null, baseValue: 500 + i * 250, observations: [{ transactionId: `thin-${i}`, ratio: 0.8, weight: 1 }] })
+    const gather: DatedGather = { byPlayer, tradesUsed: 70, skipped: {} }
+
+    // The control: without centring these five are NOT centred, so the assertion below can fail.
+    const centre = datedCentreRatio(gather, datedTierBaselines(gather))
+    expect(centre).toBeGreaterThan(1.2)
+
+    const { values, comparison } = computeDatedBook(gather, [])
+    const moves = values.filter((v) => v.published).map((v) => v.adjustmentPercent).sort((a, b) => a - b)
+    expect(moves).toHaveLength(5)
+    expect(comparison.medianAdjustment).toBe(0)
+    expect(moves[0]!).toBeLessThan(0)
+    expect(moves[4]!).toBeGreaterThan(0)
+    // Nobody traded fewer than five times is published, centred or not.
+    expect(values.filter((v) => v.playerId.startsWith('thin')).every((v) => !v.published)).toBe(true)
+  })
+
+  it('with nobody to publish, nothing is centred on', () => {
+    expect(datedCentreRatio({ byPlayer: new Map(), tradesUsed: 0, skipped: {} }, () => 1)).toBe(1)
   })
 })
 
@@ -163,23 +213,67 @@ describe('the gather', () => {
     expect(g.byBook.get(key)!.byPlayer.get('1')!.observations.map((o) => o.observedValue).sort()).toEqual([2800, 2800])
   })
 
-  it('shadow by default — the current market is what publishes; TRADE_MARKET_LEARNER=dated publishes the dated one', async () => {
-    const shadow = await recalculateFormatMarkets(fakePrisma() as never, { sinceSeason: 2024, dryRun: true, now: NOW, env: {} })
-    const live = await recalculateFormatMarkets(fakePrisma() as never, { sinceSeason: 2024, dryRun: true, now: NOW, env: { TRADE_MARKET_LEARNER: 'dated' } })
-    const sf = (r: typeof shadow) => r.books.find((b) => b.concept.includes('superflex') || b.book.qbFormat === 'SUPERFLEX')!
-    expect(sf(shadow)).toMatchObject({ learner: 'current', tradesUsed: 2 })
+  it('the dated market publishes by default; TRADE_MARKET_LEARNER=current publishes the today\'s-chart one', async () => {
+    const old = await recalculateFormatMarkets(fakePrisma() as never, { sinceSeason: 2024, dryRun: true, now: NOW, env: ENV({ TRADE_MARKET_LEARNER: 'current' }) })
+    const live = await recalculateFormatMarkets(fakePrisma() as never, { sinceSeason: 2024, dryRun: true, now: NOW, env: ENV() })
+    const sf = (r: typeof old) => r.books.find((b) => b.concept.includes('superflex') || b.book.qbFormat === 'SUPERFLEX')!
+    expect(sf(old)).toMatchObject({ learner: 'current', tradesUsed: 2 })
     expect(sf(live)).toMatchObject({ learner: 'dated', tradesUsed: 1 })
-    expect(sf(shadow).dated).toMatchObject({ tradesUsed: 1, skipped: { no_dated_chart: 1 } })
+    expect(sf(old).dated).toMatchObject({ tradesUsed: 1, skipped: { no_dated_chart: 1 } })
   })
 
-  it('what is WRITTEN follows the switch: the current market\'s rows in shadow, the dated market\'s rows when live', async () => {
-    const shadowDb = fakePrisma(5)
-    await recalculateFormatMarkets(shadowDb as never, { sinceSeason: 2024, dryRun: false, writeLineupFactors: false, now: NOW, env: {} })
+  it('what is WRITTEN follows the switch: the dated market\'s rows by default, the today\'s-chart rows when switched back', async () => {
+    const oldDb = fakePrisma(5)
+    await recalculateFormatMarkets(oldDb as never, { sinceSeason: 2024, dryRun: false, writeLineupFactors: false, now: NOW, env: ENV({ TRADE_MARKET_LEARNER: 'current' }) })
     const liveDb = fakePrisma(5)
-    await recalculateFormatMarkets(liveDb as never, { sinceSeason: 2024, dryRun: false, writeLineupFactors: false, now: NOW, env: { TRADE_MARKET_LEARNER: 'dated' } })
-    expect(shadowDb.writes.length).toBeGreaterThan(0)
-    expect(shadowDb.writes.every((w) => !w.reasons.join(' ').includes('chart of its own day'))).toBe(true)
+    await recalculateFormatMarkets(liveDb as never, { sinceSeason: 2024, dryRun: false, writeLineupFactors: false, now: NOW, env: ENV() })
+    expect(oldDb.writes.length).toBeGreaterThan(0)
+    expect(oldDb.writes.every((w) => w.calculationVersion === 'ct2.0' && !w.reasons.join(' ').includes('chart of its own day'))).toBe(true)
     expect(liveDb.writes.length).toBeGreaterThan(0)
-    expect(liveDb.writes.every((w) => w.calculationVersion === 'ct3.0-dated' && w.reasons.join(' ').includes('chart of its own day'))).toBe(true)
+    expect(liveDb.writes.every((w) => w.calculationVersion === 'ct3.1-dated' && w.reasons.join(' ').includes('chart of its own day'))).toBe(true)
+  })
+
+  it('after a book is written, the OTHER rule\'s prices in that book stop counting; nothing is deleted', async () => {
+    const run = async (env: NodeJS.ProcessEnv, dryRun = false) => {
+      const db = fakePrisma(5)
+      const retireCalls: Array<{ where: { sport: string; leagueConcept: string; sourceVersion: string; published: boolean; calculationVersion: { not: string } }; data: { published: boolean } }> = []
+      Object.assign(db.allFantasyMarketPlayerValue, { updateMany: async (a: (typeof retireCalls)[number]) => (retireCalls.push(a), { count: 3 }) })
+      const r = await recalculateFormatMarkets(db as never, { sinceSeason: 2024, dryRun, writeLineupFactors: false, now: NOW, env })
+      return { r, retireCalls, writes: db.writes }
+    }
+
+    const live = await run(ENV())
+    const written = live.r.books.filter((b) => b.written > 0)
+    expect(written.length).toBeGreaterThan(0)
+    // One retirement per book that wrote, none for a book that wrote nothing.
+    expect(live.retireCalls.map((c) => c.where.leagueConcept).sort()).toEqual(written.map((b) => b.concept).sort())
+    for (const c of live.retireCalls) {
+      expect(c.where).toMatchObject({ sport: 'NFL', sourceVersion: 'completed-trade-signals', published: true, calculationVersion: { not: 'ct3.1-dated' } })
+      expect(c.data).toEqual({ published: false })
+    }
+    expect(written.every((b) => b.retired === 3)).toBe(true)
+
+    // Switched back, it is this rule's rows that are retired.
+    const back = await run(ENV({ TRADE_MARKET_LEARNER: 'current' }))
+    expect(back.retireCalls.length).toBeGreaterThan(0)
+    expect(back.retireCalls.every((c) => c.where.calculationVersion.not === 'ct2.0')).toBe(true)
+
+    // A dry run writes nothing and retires nothing.
+    const dry = await run(ENV(), true)
+    expect(dry.writes).toHaveLength(0)
+    expect(dry.retireCalls).toHaveLength(0)
+  })
+
+  it('a store that cannot retire, or a failed retirement, never costs the prices just written', async () => {
+    const noUpdateMany = fakePrisma(5)
+    const a = await recalculateFormatMarkets(noUpdateMany as never, { sinceSeason: 2024, dryRun: false, writeLineupFactors: false, now: NOW, env: ENV() })
+    expect(a.books.some((b) => b.written > 0)).toBe(true)
+    expect(a.books.every((b) => b.retired === undefined)).toBe(true)
+
+    const failing = fakePrisma(5)
+    Object.assign(failing.allFantasyMarketPlayerValue, { updateMany: async () => { throw new Error('timeout') } })
+    const b = await recalculateFormatMarkets(failing as never, { sinceSeason: 2024, dryRun: false, writeLineupFactors: false, now: NOW, env: ENV() })
+    expect(b.books.some((x) => x.written > 0)).toBe(true)
+    expect(failing.writes.length).toBeGreaterThan(0)
   })
 })

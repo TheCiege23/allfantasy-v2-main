@@ -303,7 +303,14 @@ test.describe('@ai ai system final integration click audit', () => {
 
     ai.enabled = false
     await page.reload()
-    await expect(page.getByTestId('draft-helper-ai-explanation-toggle')).toBeDisabled()
+    /*
+     * The toggle is enabled in the server HTML and turns off only after the page hydrates and
+     * `useAIAssistantAvailability` has fetched /api/config/features. That took 0.9 s and 1.3 s
+     * when this passed, and more than the default 5 s on the first attempt of three core runs
+     * in a row (2026-12-22), on a dev server that was restarting around it. If the toggle
+     * never turned off, this still fails, 40 s later.
+     */
+    await expect(page.getByTestId('draft-helper-ai-explanation-toggle')).toBeDisabled({ timeout: 45_000 })
     const fallbackButton = page.getByTestId('draft-ai-suggestion-fallback-button')
     await expect(fallbackButton).toBeVisible()
     await clickHydrated(fallbackButton)

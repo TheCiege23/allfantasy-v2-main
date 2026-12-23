@@ -87,8 +87,22 @@ type PositionNeed = {
    * thin.
    */
   deficit: number
-  /** Bodies beyond the dedicated requirement, before flex is considered. */
+  /**
+   * Quarterbacks only: superflex slots, and how many of them no quarterback fills.
+   *
+   * 🛑 A BACK CAN STAND IN A SUPERFLEX SLOT, SO IT IS NEVER "EMPTY" — and a team with one quarterback was told its
+   * quarterback slots were exactly filled (trade engine audit, 2026-12-21). It is not a zero every week like
+   * `deficit`, so it is counted beside it, and `openSpots` adds the two for a price.
+   */
+  superflex?: number
+  superflexOpen?: number
+  /** Bodies beyond the dedicated requirement — and, for quarterbacks, beyond the superflex slots they start in. */
   surplus: number
+}
+
+/** Spots at this position a trade could fill: empty dedicated slots, plus superflex slots with no quarterback. */
+export function openSpots(row: Pick<PositionNeed, 'deficit' | 'superflexOpen'> | null | undefined): number {
+  return row ? row.deficit + (row.superflexOpen ?? 0) : 0
 }
 
 export type RosterNeed = {
@@ -143,6 +157,7 @@ export function computeRosterNeed(args: {
   }
 
   const byPosition: PositionNeed[] = []
+  const superflex = requirements.flex.filter((f) => f.eligible.includes('QB')).length
   /** Bodies left over once dedicated slots are filled, available to flex. */
   const spare = new Map<string, number>()
 
@@ -156,6 +171,18 @@ export function computeRosterNeed(args: {
       surplus: Math.max(0, have - required),
     })
     spare.set(position, Math.max(0, have - required))
+  }
+
+  if (superflex > 0) {
+    // A lineup whose only quarterback spot is the superflex still has one to fill.
+    let qb = byPosition.find((p) => p.position === 'QB')
+    if (!qb) {
+      const have = counts.get('QB') ?? 0
+      byPosition.push(qb = { position: 'QB', required: 0, have, deficit: 0, surplus: have })
+    }
+    qb.superflex = superflex
+    qb.superflexOpen = Math.max(0, superflex - qb.surplus)
+    qb.surplus = Math.max(0, qb.surplus - superflex)
   }
 
   /*
@@ -215,10 +242,10 @@ export function computeRosterNeed(args: {
  */
 const NEED_PREMIUM_PER_DEFICIT = 0.06
 /** Cap when the position can simply be replaced off waivers. */
-const NEED_PREMIUM_CAP = 0.15
+export const NEED_PREMIUM_CAP = 0.15
 /** Cap when nothing at the position is available anywhere. */
 const SCARCE_PREMIUM_CAP = 0.6
-const SURPLUS_DISCOUNT = 0.04
+export const SURPLUS_DISCOUNT = 0.04
 
 /**
  * How hard this position is to fill without trading, from 0 (walk to the waiver
@@ -264,7 +291,8 @@ export function counterpartyPriceDelta(args: {
     }
   }
 
-  if (row && row.deficit > 0) {
+  const open = openSpots(row)
+  if (row && open > 0) {
     /*
      * Scarcity picks the band. Unknown scarcity uses the replaceable cap, which
      * understates rather than overstates — the safe direction when we have not
@@ -273,10 +301,14 @@ export function counterpartyPriceDelta(args: {
     const sc = args.scarcity && args.scarcity.position === pos ? args.scarcity.scarcity : null
     const cap =
       sc == null ? NEED_PREMIUM_CAP : NEED_PREMIUM_CAP + (SCARCE_PREMIUM_CAP - NEED_PREMIUM_CAP) * sc
-    const raw = row.deficit * NEED_PREMIUM_PER_DEFICIT * (sc == null ? 1 : 0.5 + sc * 2)
+    const raw = open * NEED_PREMIUM_PER_DEFICIT * (sc == null ? 1 : 0.5 + sc * 2)
     const factor = 1 + Math.min(cap, raw)
 
     const slots = `${row.deficit} ${pos} slot${row.deficit > 1 ? 's' : ''}`
+    const spot = `${their} superflex spot${(row.superflexOpen ?? 0) > 1 ? 's' : ''}`
+    const short = row.deficit > 0
+      ? `${they} cannot fill ${slots}${row.superflexOpen ? ` or ${spot}` : ''}`
+      : `${they} have no ${row.have > 0 ? (row.have === 1 ? 'second ' : 'spare ') : ''}quarterback for ${spot}`
     const where =
       sc == null
         ? ''
@@ -285,13 +317,13 @@ export function counterpartyPriceDelta(args: {
           : sc > 0.5
             ? ` and only ${args.scarcity!.freeAgents} ${pos}${args.scarcity!.freeAgents === 1 ? ' is' : ' are'} unrostered`
             : ` — though ${args.scarcity!.freeAgents} are on waivers, so this is a claim away`
-    return { factor, basis: `${they} cannot fill ${slots}${where}` }
+    return { factor, basis: `${short}${where}` }
   }
 
   if (row && row.surplus > 0) {
     return {
       factor: 1 - SURPLUS_DISCOUNT,
-      basis: `${they} already start ${row.required} ${pos} and carry ${row.surplus} more, so another is worth slightly less to ${them}`,
+      basis: `${they} already start ${row.required + (row.superflex ?? 0)} ${pos} and carry ${row.surplus} more, so another is worth slightly less to ${them}`,
     }
   }
 

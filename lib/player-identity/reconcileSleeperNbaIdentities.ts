@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { playerNamesAgree } from './externalIdNamespace'
 import { proTeamCode } from './proFantraxIdentityPlan'
 
 type SleeperRow = { sleeperId: string | null; name: string; position: string | null; team: string | null; dob: string | null }
@@ -13,6 +14,14 @@ export type NbaReconciliationPlan = {
 }
 
 const key = (value: string | null | undefined) => String(value ?? '').trim().toLowerCase()
+/** One name however it is typed: "Luka Dončić" is "Luka Doncic", "C.J. McCollum" is "CJ McCollum". A Jr. or III is kept. */
+const spelling = (value: string | null | undefined) =>
+  String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '')
+/** The same birthday, or the same one with its day and month swapped: 1994-04-02 and 1994-02-04 (Pascal Siakam). */
+const sameBirthday = (a: string, b: string) => {
+  const [year, month, day] = a.split('-')
+  return a === b || `${year}-${day}-${month}` === b
+}
 const team = (value: string | null | undefined) => proTeamCode('NBA', value) ?? null
 const NBA_POSITIONS = new Set(['PG', 'SG', 'SF', 'PF', 'C', 'G', 'F', 'GF', 'FC', 'UT', 'UTIL'])
 const basketballPosition = (value: string | null | undefined) =>
@@ -54,20 +63,24 @@ export function planSleeperNbaReconciliation(
       if (matches.length !== 1) return []
       const identity = matches[0]
       if (identity.sleeperNbaId || !basketballPosition(identity.position) || key(identity.canonicalName) !== key(ri.name)) return []
-      if (sleeper.dob && ((ri.dob && sleeper.dob !== ri.dob) || (identity.dob && sleeper.dob !== identity.dob))) return []
-      const exactName = key(sleeper.name) === key(ri.name)
-      const sameDob = Boolean(sleeper.dob && identity.dob && ri.dob && sleeper.dob === identity.dob && sleeper.dob === ri.dob)
+      const exactName = spelling(sleeper.name) !== '' && spelling(sleeper.name) === spelling(ri.name)
+      // A swapped day and month is believed only beside the same name. Any other difference is another person.
+      const agrees = (dob: string) => sleeper.dob === dob || (exactName && !!sleeper.dob && sameBirthday(sleeper.dob, dob))
+      if (sleeper.dob && ((ri.dob && !agrees(ri.dob)) || (identity.dob && !agrees(identity.dob)))) return []
+      const sameDob = Boolean(sleeper.dob && identity.dob && ri.dob)
+      // "Jimmy Butler III" and "Jimmy Butler" could be father and son, so a dropped suffix also needs the birthday.
+      const sameName = exactName || playerNamesAgree(sleeper.name, ri.name)
       const samePosition = key(sleeper.position) === key(ri.position) && key(identity.position) === key(ri.position)
       // The registry is often missing a birthday, even when both source
       // catalogs agree. Position labels drift between NBA providers. Only
       // tolerate that drift with an exact name, date and club across sources.
       const birthday = sleeper.dob
-      const verifiedPair = identity.dob == null && exactName && !!birthday &&
+      const verifiedPair = identity.dob == null && sameName && !!birthday && !!ri.dob &&
         /^\d{4}-\d{2}-\d{2}$/.test(birthday) && Number.isFinite(Date.parse(birthday)) &&
         new Date(birthday).toISOString().slice(0, 10) === birthday &&
-        birthday === ri.dob && team(identity.currentTeam) === sourceTeam &&
+        team(identity.currentTeam) === sourceTeam &&
         key(identity.position) === key(ri.position)
-      if (!((exactName && samePosition) || (sameDob && (exactName || samePosition)) || verifiedPair)) return []
+      if (!((exactName && samePosition) || (sameDob && (sameName || samePosition)) || verifiedPair)) return []
       const evidence = !samePosition ? 'name_dob_team' as const : exactName ? 'name_position_team' as const : 'dob_position_team' as const
       return [{ identityId: identity.id, sleeperId, evidence }]
     })

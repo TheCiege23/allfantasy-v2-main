@@ -883,7 +883,7 @@ export function LeagueImportFlow({
         </div>
 
         {/*
-          ⚠ Hidden in the iOS app (2.1): it lists Yahoo as not available yet, a placeholder. (Its
+          ⚠ Hidden in the iOS app (2.1): it is where a platform that is off says so, a placeholder. (Its
           copy used to call Fantrax, MFL and Fleaflicker "coming soon" too, though all three are
           live; lib/i18n/translations.ts import.provider.*.detail now says how each one imports.)
         */}

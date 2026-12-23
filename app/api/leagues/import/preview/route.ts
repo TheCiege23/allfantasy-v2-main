@@ -14,9 +14,9 @@ import { requireAgeConfirmedUser } from '@/lib/auth-guard'
 import { recordImportStarted } from '@/lib/analytics/importFunnel'
 import { orchestrateImportPreview } from '@/lib/league-import/importOrchestrator'
 import { resolveProvider } from '@/lib/league-import/ImportProviderResolver'
-import { importComingSoonMessage, isImportProviderAvailable } from '@/lib/league-import/provider-ui-config'
+import { importComingSoonMessage } from '@/lib/league-import/provider-ui-config'
 import { isYahooSnapshotSourceId } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotModel'
-import { isYahooSnapshotImportOpenFor } from '@/lib/yahoo/yahooAvailability'
+import { isImportProviderOpenForUser, isYahooSnapshotImportOpenFor } from '@/lib/yahoo/yahooAvailability'
 import { getSleeperImportPreview } from '@/lib/league-import/sleeper/SleeperImportPreviewService'
 import { buildServerImportReview } from '@/lib/league-import/review/attachImportReview'
 import {
@@ -69,11 +69,11 @@ export async function POST(req: NextRequest) {
   /*
    * A PASTED Yahoo league (yahoo-snapshot:<id>) needs no Yahoo API access, so it is not held to
    * Yahoo's coming-soon state — only to the snapshot rollout (lib/yahoo/yahooAvailability.ts).
-   * The API path for Yahoo stays refused here exactly as before.
+   * The API path is open only to owner-preview accounts until Yahoo is live.
    */
   const yahooSnapshotAllowed =
     provider === 'yahoo' && isYahooSnapshotSourceId(sourceId) && isYahooSnapshotImportOpenFor(auth.userId)
-  if (!isImportProviderAvailable(provider) && !yahooSnapshotAllowed) {
+  if (!isImportProviderOpenForUser(provider, auth.userId) && !yahooSnapshotAllowed) {
     return NextResponse.json(
       { error: importComingSoonMessage(provider), code: 'coming_soon' },
       { status: 400 }

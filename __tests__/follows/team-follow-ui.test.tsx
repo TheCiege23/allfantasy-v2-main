@@ -96,6 +96,48 @@ describe('the My Team prompt', () => {
     expect(screen.getByTestId('team-follow-NFL-GB').getAttribute('aria-pressed')).toBe('false')
   })
 
+  it('every control carries the phone and touch 44px floor, and the search field the 16px one', async () => {
+    /*
+     * jsdom applies no media queries, so this cannot measure a pixel; the phone lane does that
+     * (e2e/mobile/authed-phone.spec.ts). What it pins is that no control in the dialog is left out,
+     * and that the field's 16px is !important: the inline 14px beside it would beat a plain class.
+     */
+    render(<TeamFollowPrompt eligible />)
+    await screen.findByTestId('team-follow-NFL-GB')
+    const dialog = screen.getByTestId('team-follow-prompt')
+    const buttons = Array.from(dialog.querySelectorAll('button'))
+    expect(buttons.length).toBeGreaterThanOrEqual(7) // 3 sports, 2 teams, Not now, Done
+    for (const button of buttons) {
+      for (const cls of ['max-[720px]:min-h-[44px]', 'max-[720px]:min-w-[44px]', '[@media(pointer:coarse)]:min-h-[44px]', '[@media(pointer:coarse)]:min-w-[44px]']) {
+        expect(button.className.split(' '), `${button.getAttribute('data-testid')} is missing ${cls}`).toContain(cls)
+      }
+    }
+    const field = screen.getByTestId('team-follow-search')
+    expect(field.className.split(' ')).toEqual(expect.arrayContaining(['max-[720px]:!text-[16px]', '[@media(pointer:coarse)]:!text-[16px]', 'max-[720px]:min-h-[44px]', '[@media(pointer:coarse)]:min-h-[44px]']))
+  })
+
+  it('keeps "Not now" and "Done" outside the part that scrolls, so a short screen cannot push them away', async () => {
+    /*
+     * jsdom lays nothing out, so this pins the structure the phone pictures measure: the title, the sport
+     * tabs, the search field and the team list share one scrolling body, and the footer comes after it.
+     * With the 44px controls and no such body, a 320x568 phone lost both buttons off the bottom.
+     */
+    render(<TeamFollowPrompt eligible />)
+    await screen.findByTestId('team-follow-NFL-GB')
+    const body = screen.getByTestId('team-follow-body')
+    expect(body.style.overflowY).toBe('auto')
+    expect(body.style.minHeight).toMatch(/^0(px)?$/)
+    expect(body.contains(document.getElementById('af-team-follow-title'))).toBe(true)
+    for (const id of ['team-follow-sport-NFL', 'team-follow-search', 'team-follow-NFL-GB']) {
+      expect(body.contains(screen.getByTestId(id)), `${id} should scroll with the body`).toBe(true)
+    }
+    for (const id of ['team-follow-count', 'team-follow-not-now', 'team-follow-done']) {
+      const control = screen.getByTestId(id)
+      expect(body.contains(control), `${id} must stay outside the scrolling body`).toBe(false)
+      expect(body.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING, `${id} should come after the body`).toBeTruthy()
+    }
+  })
+
   it('closes itself when follows are unavailable on the server (no table yet)', async () => {
     follows = null
     render(<TeamFollowPrompt eligible />)

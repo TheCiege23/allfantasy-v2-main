@@ -80,6 +80,11 @@ export type SourceSnapshot = {
    * scores rule alone decides which weeks are finished.
    */
   inProgressWeek?: number | null
+  /**
+   * Set only on a FROZEN snapshot (`freezeWeek.ts`): the finished week the demo stays on. The live
+   * loader never sets it, so a live demo keeps showing the first unfinished week.
+   */
+  pinnedWeek?: number | null
   rosters: SourceRoster[]
   trades: RecentTrade[]
   openAlertHeadlines: string[]
@@ -93,7 +98,7 @@ function emptyToNull(s: string | null | undefined): string | null {
   return t ? t : null
 }
 
-async function resolvePlayers(platform: string, sport: string, ids: string[]): Promise<Map<string, SourcePlayer>> {
+export async function resolvePlayers(platform: string, sport: string, ids: string[]): Promise<Map<string, SourcePlayer>> {
   const out = new Map<string, SourcePlayer>()
   if (ids.length === 0) return out
   const p = platform.toLowerCase()

@@ -8,7 +8,8 @@ import { MockFetch } from './MockFetch'
  * cannot be reviewed without a session; this renders the same component with no auth and stubbed
  * data. `?provider=` picks the platform the way the real deep links do; `?mock=leagues` returns a
  * league list from discovery, `?mock=espn-connected` reports ESPN as connected, `?mock=yahoo-paste`
- * shows the Yahoo copy-paste panel and walks its checklist one page per "Read this page".
+ * shows the Yahoo copy-paste panel and walks its checklist one page per "Read this page" (the panel
+ * is on the Yahoo screen only, so pair it with `?provider=yahoo`).
  * `?ask=1` passes no platform, so the first screen ("Where do you play?") and its promise lines show.
  */
 export const dynamic = 'force-dynamic'

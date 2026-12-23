@@ -365,11 +365,18 @@ test.describe('@commissioner commissioner control panel click audit', () => {
         body: JSON.stringify(waiverState),
       })
     })
+    /*
+     * WaiverSettingsPanel offers "Edit overrides" only when this answer identifies the league and
+     * its waiver type: `res.ok && settings.leagueId === leagueId && typeof settings.waiverType ===
+     * 'string'`. This mock used to return the snake_case config (`waiver_type`, no `leagueId`), so
+     * the panel stayed read-only and `commissioner-waiver-edit-toggle` never rendered; the saved
+     * page snapshot of the nightly failure shows the Waiver Settings section with no edit control.
+     */
     await page.route(`**/api/commissioner/leagues/${leagueId}/waivers?type=settings**`, async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify(waiverState),
+        body: JSON.stringify({ ...waiverState, leagueId, waiverType: String(waiverState.waiver_type) }),
       })
     })
     await page.route(`**/api/commissioner/leagues/${leagueId}/waivers`, async (route) => {

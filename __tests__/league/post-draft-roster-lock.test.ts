@@ -273,11 +273,11 @@ describe('assertLifecycleActionAllowed — the gate every endpoint uses', () => 
     expect((await assertLifecycleActionAllowed('L1', 'trade_act', 'u1')).ok).toBe(true)
   })
 
-  it('fails open when the context read throws', async () => {
+  it('prevents transactions when readiness cannot be verified', async () => {
     const { prisma } = await import('@/lib/prisma')
     vi.mocked(prisma.draftSession.findFirst).mockRejectedValueOnce(new Error('db down'))
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    expect((await assertLifecycleActionAllowed('L1', 'trade_act', 'u1')).ok).toBe(true)
+    expect(await assertLifecycleActionAllowed('L1', 'trade_act', 'u1')).toMatchObject({ ok: false, err: { status: 503, code: 'DRAFT_READINESS_UNAVAILABLE' } })
     warn.mockRestore()
   })
 })

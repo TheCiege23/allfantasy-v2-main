@@ -70,6 +70,7 @@ import { nominatePlayer, placeBid, resolveAuctionWin } from '@/lib/live-draft-en
 import { fillAutoDraftBoard } from '@/lib/live-draft-engine/autoDraftFill'
 import { getTeamMetadataForSport } from '@/lib/sport-teams/SportTeamMetadataRegistry'
 import { saveGuillotineAdvanced } from '@/lib/guillotine/guillotineAdvancedSettings'
+import { firstChopWeekAfterDraft } from '@/lib/guillotine/draftWeekFloor'
 
 const SPORTS = ['NFL', 'NBA', 'MLB', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER'] as const
 type Sport = (typeof SPORTS)[number]
@@ -92,9 +93,9 @@ async function purgeSimulationPlayers() {
 /** A league is made and drafted before its season starts: a daily sport only counts a player on days he was rostered. */
 const preseason = (sport: string) => new Date(sport === 'MLB' ? '2026-02-01T16:00:00Z' : '2026-08-01T16:00:00Z')
 
-async function createLeague(sport: Sport, opts: { draftType?: string; teamCount?: number; conceptSetup?: Record<string, unknown> } = {}) {
+async function createLeague(sport: Sport, opts: { draftType?: string; teamCount?: number; conceptSetup?: Record<string, unknown>; at?: Date } = {}) {
   vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(preseason(sport))
+  vi.setSystemTime(opts.at ?? preseason(sport))
   const owner = 'sim-' + randomUUID()
   made.users.push(owner)
   await prisma.appUser.create({ data: { id: owner, username: owner, email: owner + '@example.invalid' } })
@@ -175,7 +176,7 @@ const STAT_KEYS = ['pass_yds', 'rush_yds', 'rec_yds', 'pts', 'points', 'reb', 'a
   'strikeouts', 'k', 'ip', 'innings_pitched', 'wins', 'fg_made', 'fgm', 'xp_made', 'tackles', 'sacks', 'ints', 'minutes', 'clean_sheets', 'tot_tackles',
   'def_td', 'pts_allow', 'fg', 'xpm', 'pat_made', 'tkl', 'solo', 'int', 'ff', 'blk', 'stl', 'threes', 'three_pm', 'sb', 'bb', 'so', 'w', 'sv', 'g', 'a']
 
-type WeekLog = { week: number; outcome: string; reason?: string; chopped: string[]; expected?: string; scores?: Record<string, number>; note?: string }
+type WeekLog = { week: number; outcome: string; reason?: string; chopped: string[]; expected?: string; scores?: Record<string, number>; note?: string; /** Teams alive that week, weakest first. */ rank?: string[] }
 
 /**
  * Every week of the season through the pass score-sync runs. Team strength is fixed by draft slot (team 1 weakest),
@@ -183,7 +184,7 @@ type WeekLog = { week: number; outcome: string; reason?: string; chopped: string
  */
 type SimSchedule = { steps: Array<{ fromWeek: number; chops: number }>; overrides: Record<number, number> }
 
-async function runSeason(leagueId: string, sport: Sport, opts: { byeDayTrap?: boolean; schedule?: SimSchedule } = {}) {
+async function runSeason(leagueId: string, sport: Sport, opts: { byeDayTrap?: boolean; schedule?: SimSchedule; draftedAt?: Date } = {}) {
   // The harness's own reading of the schedule it set: an exact week wins, else the latest step, else one a week.
   const plannedChops = (week: number): number | null => {
     if (!opts.schedule) return null
@@ -197,7 +198,7 @@ async function runSeason(leagueId: string, sport: Sport, opts: { byeDayTrap?: bo
   const scorer = buildLeagueStatScorer({ ...league, season: season.season } as never)
   const daily = isDailyLineupScoringEnabled(league.settings, String(league.sport))
   const rosters = await prisma.redraftRoster.findMany({ where: { seasonId: season.id }, orderBy: { id: 'asc' } })
-  await prisma.redraftRosterPlayer.updateMany({ where: { rosterId: { in: rosters.map((r) => r.id) } }, data: { addedAt: preseason(sport) } })
+  await prisma.redraftRosterPlayer.updateMany({ where: { rosterId: { in: rosters.map((r) => r.id) } }, data: { addedAt: opts.draftedAt ?? preseason(sport) } })
   const players = await prisma.redraftRosterPlayer.findMany({ where: { rosterId: { in: rosters.map((r) => r.id) } } })
   // One scoring starter per team: the first starter whose position has a stat this league's rules pay for.
   const star = new Map<string, { playerId: string; sport: string; key: string; per: number }>()
@@ -216,7 +217,9 @@ async function runSeason(leagueId: string, sport: Sport, opts: { byeDayTrap?: bo
   const strength = new Map(rosters.map((r, i) => [r.id, 100 + i * 10]))
   const log: WeekLog[] = []
   let stuck = 0
-  for (let week = 1; week <= season.totalWeeks + 3 && stuck < 2; week++) {
+  // A league drafted mid-season: the app's own rule says which week it may first chop, and the season starts there.
+  const firstWeek = opts.draftedAt ? (await firstChopWeekAfterDraft({ leagueId, sport: season.sport, season: season.season, redraftSeasonId: season.id })) ?? 1 : 1
+  for (let week = firstWeek; week <= season.totalWeeks + 3 && stuck < 2; week++) {
     const alive = (await prisma.redraftRoster.findMany({ where: { seasonId: season.id, isEliminated: false }, select: { id: true } })).map((r) => r.id)
     const window = daily ? resolveDailySportWeekWindow(String(league.sport), season.season, week) : null
     const days = window ? daysInWindow(window) : []
@@ -256,7 +259,7 @@ async function runSeason(leagueId: string, sport: Sport, opts: { byeDayTrap?: bo
       try {
         result = await runNativeGuillotineWeek(
           { seasonId: season.id, currentFantasyWeek: week, currentWeekComplete: true },
-          { now: () => now, firstChopWeekAfterDraft: async () => null },
+          opts.draftedAt ? { now: () => now } : { now: () => now, firstChopWeekAfterDraft: async () => null },
         )
       } catch (e) {
         thrown = e instanceof Error ? e.message.slice(0, 400) : String(e)
@@ -268,6 +271,7 @@ async function runSeason(leagueId: string, sport: Sport, opts: { byeDayTrap?: bo
     log.push({
       week, outcome: result.outcome, reason: result.reason, chopped: (result.choppedRedraftRosterIds ?? []).map(name),
       expected: expectedIds.map(name).join(','), note: [result.week != null && result.week !== week ? `engine week ${result.week}` : '', byeKey ? `bye ${byeKey}` : ''].filter(Boolean).join(' '),
+      rank: ranked.map(name),
     })
     if (result.outcome === 'season_complete') break
     stuck = ['waiting', 'refused', 'locked'].includes(result.outcome) ? stuck + 1 : 0
@@ -276,7 +280,7 @@ async function runSeason(leagueId: string, sport: Sport, opts: { byeDayTrap?: bo
   const left = await prisma.redraftRoster.findMany({ where: { seasonId: season.id, isEliminated: false }, select: { id: true } })
   const after = await prisma.redraftSeason.findUniqueOrThrow({ where: { id: season.id } })
   const champion = await prisma.league.findUniqueOrThrow({ where: { id: leagueId }, select: { lifecycleState: true } as never })
-  return { daily, unpaid: unpaid.length, statKeys: [...new Set([...star.values()].map((s) => s.key))], log, survivors: left.map((r) => name(r.id)), status: after.status, totalWeeks: season.totalWeeks, seasonYear: season.season, league: champion }
+  return { daily, unpaid: unpaid.length, statKeys: [...new Set([...star.values()].map((s) => s.key))], log, survivors: left.map((r) => name(r.id)), status: after.status, totalWeeks: season.totalWeeks, seasonYear: season.season, firstWeek, teams: rosters.length, league: champion }
 }
 
 /** The commissioner enters every pick of an offline draft; otherwise the same board as a live snake draft. */
@@ -386,7 +390,7 @@ async function runAutoDraft(leagueId: string, sport: Sport) {
   })))
   await prisma.sportsPlayer.createMany({
     skipDuplicates: true,
-    data: pool.map((p) => ({ id: p.id, sport, externalId: p.id, name: p.name, position: p.position, team: p.team, ...(sport === 'NFL' ? { sleeperId: p.id } : {}), source: 'simulation', status: 'ACTIVE', fetchedAt: new Date(), expiresAt: new Date('2030-01-01T00:00:00Z') })) as never,
+    data: pool.map((p) => ({ id: p.id, sport, externalId: p.id, name: p.name, position: p.position, team: p.team, ...(sport === 'NFL' ? { sleeperId: p.id } : {}), ...(sport === 'SOCCER' ? { age: 24 } : {}), source: sport === 'SOCCER' ? 'rolling_insights' : 'simulation', status: sport === 'SOCCER' ? 'ACT' : 'ACTIVE', fetchedAt: new Date(), expiresAt: new Date('2030-01-01T00:00:00Z') })) as never,
   })
   const year = Math.min(Number(league.season ?? new Date().getUTCFullYear()), new Date().getUTCFullYear())
   const scorings = [...new Set(['ppr', 'halfPPR', 'standard', String(league.scoring ?? '').trim()].filter(Boolean))]
@@ -406,11 +410,15 @@ async function runAutoDraft(leagueId: string, sport: Sport) {
 }
 
 /** One champion, a finished season, and every chop the team (or teams) the harness expected that week. */
-function expectCleanSeason(run: Awaited<ReturnType<typeof runSeason>>, opts: { checkEachChop?: boolean } = {}) {
+function expectCleanSeason(run: Awaited<ReturnType<typeof runSeason>>, opts: { checkEachChop?: boolean | 'weakest' } = {}) {
   expect(run.survivors).toHaveLength(1)
   expect(run.status).toBe('complete')
   expect(run.log.filter((w) => ['refused', 'threw'].includes(w.outcome))).toEqual([])
-  if (opts.checkEachChop !== false) {
+  if (opts.checkEachChop === 'weakest') {
+    // However many the league's own schedule chops that week, they are the lowest scorers still alive.
+    const wrong = run.log.filter((w) => w.chopped.length > 0 && [...w.chopped].sort().join(',') !== [...(w.rank ?? [])].slice(0, w.chopped.length).sort().join(','))
+    expect(wrong).toEqual([])
+  } else if (opts.checkEachChop !== false) {
     const wrong = run.log.filter((w) => w.chopped.length > 0 && [...w.chopped].sort().join(',') !== String(w.expected ?? '').split(',').filter(Boolean).sort().join(','))
     expect(wrong).toEqual([])
   }
@@ -472,9 +480,10 @@ describe.runIf(enabled)('Guilly season simulation: creation, draft room, every w
     expect(Number(bracket.playoffSettings.playoffTeams ?? 0)).toBe(0)
     expect(Number(bracket.playoffSettings.playoff_team_count ?? 0)).toBe(0)
   }, 3_600_000)
-  it.each(['auction', 'offline', 'auto'] as const)('NFL draft room: %s', async (kind) => {
-    const { leagueId, owner } = await createLeague('NFL', { draftType: kind })
-    const draft = kind === 'auction' ? await runAuctionDraft(leagueId, 'NFL') : kind === 'offline' ? await runOfflineDraft(leagueId, 'NFL', owner) : await runAutoDraft(leagueId, 'NFL')
+  const ROOMS = SPORTS.flatMap((sport) => (['auction', 'offline', 'auto'] as const).map((kind) => [sport, kind] as const))
+  it.each(ROOMS)('%s draft room: %s', async (sport, kind) => {
+    const { leagueId, owner } = await createLeague(sport, { draftType: kind })
+    const draft = kind === 'auction' ? await runAuctionDraft(leagueId, sport) : kind === 'offline' ? await runOfflineDraft(leagueId, sport, owner) : await runAutoDraft(leagueId, sport)
     const session = await prisma.draftSession.findFirst({ where: { leagueId }, select: { status: true, draftType: true, rounds: true, teamCount: true } })
     const sync = draft.completed ? await syncCompletedDraftToRedraftSeason(leagueId) : null
     const season = await prisma.redraftSeason.findFirst({ where: { leagueId } })
@@ -482,14 +491,14 @@ describe.runIf(enabled)('Guilly season simulation: creation, draft room, every w
     const perTeam: Record<string, number> = {}
     for (const p of players) perTeam[p.rosterId] = (perTeam[p.rosterId] ?? 0) + 1
     const sizes = Object.values(perTeam)
-    out({ stage: 'D', kind, draft, session, sync, season: season && { status: season.status, totalWeeks: season.totalWeeks, playoffStartWeek: season.playoffStartWeek }, players: players.length, teamSizes: [Math.min(...sizes, 999), Math.max(...sizes, 0)] })
+    out({ stage: 'D', sport, kind, draft, session, sync, season: season && { status: season.status, totalWeeks: season.totalWeeks, playoffStartWeek: season.playoffStartWeek }, players: players.length, teamSizes: [Math.min(...sizes, 999), Math.max(...sizes, 0)] })
     expect(draft.completed).toBe(true)
     expect(season).toBeTruthy()
     // Every team leaves the draft room with a full roster, however the players got there.
     expect(sizes).toHaveLength(12)
     expect(new Set(sizes).size).toBe(1)
-    const run = await runSeason(leagueId, 'NFL')
-    out({ stage: 'B', sport: `NFL ${kind}`, ...run })
+    const run = await runSeason(leagueId, sport)
+    out({ stage: 'B', sport: `${sport} ${kind}`, ...run })
     expectCleanSeason(run)
   }, 3_600_000)
   it('NFL chop schedule: a double chop, a pause week, a triple chop, then two a week', async () => {
@@ -524,5 +533,35 @@ describe.runIf(enabled)('Guilly season simulation: creation, draft room, every w
     out({ stage: 'B', sport: 'NFL 20 teams', ...run })
     // Creation plans the extra chops itself, so the harness checks only that the season reaches one champion.
     expectCleanSeason(run, { checkEachChop: false })
+  }, 3_600_000)
+  it.each([
+    ['NBA, drafted six weeks in', 'NBA', '2026-12-01T16:00:00Z'],
+    // Before 8 March, when a new NBA league starts next season instead (leagueCreationSeason.ts).
+    ['NBA, drafted with six weeks left', 'NBA', '2027-02-23T16:00:00Z'],
+    ['NHL, drafted mid-season', 'NHL', '2026-12-10T16:00:00Z'],
+    // Before 23 August, MLB's own rollover day: two-week chop periods and a league sized to the weeks left.
+    ['MLB, drafted in August', 'MLB', '2026-08-10T16:00:00Z'],
+  ] as const)('late start: %s', async (_label, sport, date) => {
+    const draftedAt = new Date(date)
+    const { leagueId } = await createLeague(sport, { at: draftedAt })
+    const seatsAtCreation = await prisma.roster.count({ where: { leagueId } })
+    const draft = await runDraft(leagueId, sport)
+    await syncCompletedDraftToRedraftSeason(leagueId)
+    const season = await prisma.redraftSeason.findFirstOrThrow({ where: { leagueId } })
+    const floor = await firstChopWeekAfterDraft({ leagueId, sport: season.sport, season: season.season, redraftSeasonId: season.id })
+    // The five-minute sync runs within minutes of the draft, long before the next week opens. That first pass is what
+    // saves the draft floor as the league's first chop week, which the bye day and every page then read.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(draftedAt)
+    const firstPass = await runNativeGuillotineWeek({ seasonId: season.id, currentFantasyWeek: Math.max(1, (floor ?? 1) - 1), currentWeekComplete: false }, { now: () => draftedAt })
+    const config = await prisma.guillotineLeagueConfig.findUnique({ where: { leagueId }, select: { eliminationStartWeek: true, eliminationEndWeek: true } })
+    const run = await runSeason(leagueId, sport, { draftedAt, byeDayTrap: true })
+    out({ stage: 'S', what: `late start ${sport} ${date.slice(0, 10)}`, seasonYear: season.season, seatsAtCreation, teamsDrafted: run.teams, picks: draft.picks, firstChopWeek: floor, firstPass: firstPass.outcome, savedFirstChopWeek: config?.eliminationStartWeek, lastChopWeek: config?.eliminationEndWeek, totalWeeks: season.totalWeeks })
+    out({ stage: 'B', sport: `${sport} late ${date.slice(0, 10)}`, ...run })
+    // Nobody is chopped on a week played before the draft, and the league still ends with one champion.
+    expect(floor).toBeGreaterThan(1)
+    expect(config?.eliminationStartWeek).toBe(floor)
+    expect(run.log.filter((w) => w.chopped.length > 0).every((w) => w.week >= floor!)).toBe(true)
+    expectCleanSeason(run, { checkEachChop: 'weakest' })
   }, 3_600_000)
 })

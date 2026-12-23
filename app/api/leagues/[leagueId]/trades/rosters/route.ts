@@ -1,5 +1,8 @@
 import { rosterSourceTeamId } from '@/lib/league-import/importedRosterIdentity'
 import { isRosterManagedBy } from '@/lib/league/rosterManager'
+import { isCollegeProspect } from '@/lib/core-app/dynastyRosterMarkers'
+import { rosterSlotReader } from '@/lib/trades/rosterSlots'
+import type { RosterSlot } from '@/lib/trades/rosterGroups'
 import { acceptedCoOwnerRosterId } from '@/lib/team-coowners/access'
 import { chimmyTradeTeams } from '@/lib/league-trade-engine/chimmyActor'
 import { rosterManagerHandles } from '@/lib/trade-screenshot/managerHandles'
@@ -17,6 +20,7 @@ import { resolveNativeRosterPlayers } from '@/lib/player-identity/resolveNativeR
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { byeForTeam, resolveTeamByeWeeks } from '@/lib/schedule/teamByeWeeks'
 import { getFantasyCalcValuesDbFirst, readFantasyCalcValuesFromDb } from '@/lib/fantasycalc-db'
+import { baseChartLookup } from '@/lib/trade-value/leagueBaseChart'
 import { fantasyCalcSettingsForChart, LARGE_LEAGUE_PICK_THRESHOLD } from '@/lib/fantasycalc-profile-capture'
 import { marketContextFor } from '@/lib/trade-intel/marketContext'
 import { priceLeagueTradePick } from '@/lib/trade-value-console/leagueTradePricing'
@@ -108,6 +112,11 @@ export type TradeableRosterPlayer = {
   byeWeek: number | null
   /** Designation when one is on file; absence is not a statement of health. */
   injuryStatus: string | null
+  /**
+   * His spot on this roster: starter, bench, injured reserve, taxi or college. Null: no lineup is on file.
+   * Optional for the same rollout reason as `stock`.
+   */
+  slot?: RosterSlot | null
   /**
    * Which way this player's market value has moved over thirty days.
    *
@@ -634,6 +643,7 @@ export async function GET(
     rosters.map(async (r) => {
       const playerIds = rosterPlayerIds(r)
       const piratePlayers = pirateRoster(r)
+      const slotOf = rosterSlotReader(r.playerData)
       let players: TradeableRosterPlayer[] = playerIds.map((id) => ({
         id, name: id, position: null, team: null, imageUrl: null, byeWeek: null,
         injuryStatus: null, value: null, weeklyProjection: null, unpricedReason: null,
@@ -673,6 +683,7 @@ export async function GET(
            */
           byeWeek: byeForTeam(byeByTeam, hit?.team),
           injuryStatus: null,
+          slot: slotOf(id, isCollegeProspect(hit?.sport, league?.sport)),
           weeklyProjection: null,
         stock: null,
         stockDelta: null,
@@ -821,6 +832,8 @@ export async function GET(
   const projectionWeek = metrics?.week != null ? { week: metrics.week, season: metrics.season } : null
   const metricByRosterId = new Map(metrics?.rows.map(row => [row.rosterPlayerId, row]))
   const marketRows = loadedMarketRows ?? []
+  // A player AllFantasy has too few recent trades for shows the chart price his grade will use.
+  const chartPrice = baseChartLookup(marketRows)
   const pickPreviewBook: TradePickPreviewBook = { leagueId, values: {} }
   const requestedPicks = new Map<string, { year: number; round: number }>()
   const rememberPick = (year: number, round: number) => {
@@ -893,7 +906,9 @@ export async function GET(
       }
       const row = metricByRosterId.get(player.id)
       const quote = resolvedForLeague.has(player.id) ? metrics?.rosterTradeQuotes?.[player.id] : undefined
-      player.value = row?.dynastyTradeValue ?? row?.tradeValue ?? quote?.value ?? null
+      const chartValue = resolvedForLeague.has(player.id) && !quote?.reason
+        ? chartPrice(quote?.sleeperId ?? (platform === 'sleeper' ? player.id : null), player.position) : null
+      player.value = row?.dynastyTradeValue ?? row?.tradeValue ?? quote?.value ?? chartValue
       player.weeklyProjection = metrics?.unit === 'fantasy points' ? row?.weekly ?? null : null
       if (player.weeklyProjection != null) player.afProjection = player.weeklyProjection
       player.unpricedReason = player.value == null

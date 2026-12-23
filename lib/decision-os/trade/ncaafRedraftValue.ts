@@ -30,7 +30,8 @@
  * whether there is a season left to grade at all.
  */
 
-import { gradeTrade, type TradeGradeLine, type TradeGradeView } from './tradeGrade'
+import { gradeTrade, marketView, type TradeGradeLine, type TradeGradeView } from './tradeGrade'
+import { typicalStarterValue } from './sportPointsValue'
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
 import type { LeagueGrade } from '@/lib/trade-value-console/leagueGrade'
 import { playerNamesAgree } from '@/lib/player-identity/externalIdNamespace'
@@ -66,6 +67,8 @@ export type NcaafRedraftContext = {
   window: NcaafSeasonWindow
   /** The league's FAAB budget and balances. Absent: FAAB prices on the standard $100 budget. */
   faab?: LeagueFaab | null
+  /** Starting slots across the whole league, for what a typical starter is worth. */
+  starters?: number
   /** A college keeper league: picks are priced, and the basis says keeper costs are not counted. */
   keeper?: { teams: number | null }
 }
@@ -267,6 +270,7 @@ export function gradeNcaafRedraftDeal(args: {
     unpriced: 0,
     giveCount: args.give.length,
     getCount: args.get.length,
+    typicalStarter: ctx.starters ? typicalStarterValue(overReplacementPerGame(ctx).map((v) => v * ctx.window.weeks), ctx.starters) : null,
     basis,
     scoringApplied: true,
     needApplied: false,
@@ -310,7 +314,9 @@ export function ncaafSeasonWindow(args: {
  * retires. When the deal is not graded, the chart numbers are cleared rather than shown beside "not
  * graded" as if they were this league's values.
  */
-export function applyCollegeGrade(leagueGrade: LeagueGrade, view: TradeGradeView): void {
+export function applyCollegeGrade(leagueGrade: LeagueGrade, graded: TradeGradeView): void {
+  // The console's numbers are the league-value ones; a your-team headline is carried on the grade itself.
+  const view = marketView(graded)
   if (!view.graded) {
     for (const l of [...leagueGrade.giveLines, ...leagueGrade.getLines]) {
       l.leagueValue = null

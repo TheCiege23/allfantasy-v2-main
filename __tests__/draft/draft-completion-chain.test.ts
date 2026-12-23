@@ -175,7 +175,7 @@ describe('repairDraftCompletionIfBoardFull — source contract', () => {
   const repairSrc = src('lib/live-draft-engine/postDraftFinalizeArtifacts.ts')
 
   it('guards on session.status: skips when already completed', () => {
-    expect(repairSrc).toMatch(/if \(!session \|\| session\.status === 'completed'\) return false/)
+    expect(repairSrc).toMatch(/if \(session\.status === 'completed'\) return false/)
   })
 
   it('calls isDraftBoardFull to check pick count before completing', () => {
@@ -184,7 +184,7 @@ describe('repairDraftCompletionIfBoardFull — source contract', () => {
   })
 
   it('calls completeDraftSession when board is full and session is stuck', () => {
-    expect(repairSrc).toMatch(/return completeDraftSession\(leagueId\)/)
+    expect(repairSrc).toMatch(/return completeDraftSession\(leagueId, session\.id\)/)
   })
 })
 

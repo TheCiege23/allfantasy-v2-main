@@ -52,7 +52,7 @@ export function DemoOverview({ view, sample = false, createHref = '/create-leagu
             {s.teamCount} teams · {s.sport} {s.season}
             {s.scoringLabel ? ` · ${s.scoringLabel}` : ''}
             {s.isDynasty ? ' · Dynasty' : ''}
-            {view.currentWeek != null ? ` · Week ${view.currentWeek}` : ''} · {syncedAgo(view.lastSyncedAt)}
+            {view.currentWeek != null ? ` · Week ${view.currentWeek}` : ''} · {view.frozenWeek != null ? 'final scores' : syncedAgo(view.lastSyncedAt)}
           </p>
         </header>
       )}

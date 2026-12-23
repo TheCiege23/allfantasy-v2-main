@@ -152,7 +152,7 @@ function PlatformStep({ onSelect }: { onSelect: (p: Platform) => void }) {
            * TRANSFER (full history: draft results, playoffs, trades) is Sleeper-only — the transfer route
            * refuses the rest. But most of these platforms can be IMPORTED today, and a card that only said
            * "coming soon" read as "we can't take your league at all". Importable ones point at the importer;
-           * which ones is read from provider-ui-config, so Yahoo stays coming soon here as everywhere.
+           * which ones is read from provider-ui-config, so this page always agrees with the importer.
            */
           const importSlug = !p.available && isImportProviderAvailable(p.id) ? PLATFORM_LANDINGS.find((l) => l.provider === p.id)?.slug ?? null : null
           return (

@@ -51,7 +51,7 @@ export type ScheduledMarketRecalcResult = {
   tradesStamped: number
   /**
    * The dated market (`datedMarketLearner.ts`) per book, from the FRESHEST window — every book, published or not —
-   * with its gap to the current market. This is what the switch to `TRADE_MARKET_LEARNER=dated` is decided on.
+   * with its gap to the today's-chart market. It is the one that publishes since 2026-12-23; the gap is kept as the record.
    */
   /** Every season's trades given a league type (`stampAllTradeFormats`); null when the pass failed. */
   formatBackfill: StampAllResult | null

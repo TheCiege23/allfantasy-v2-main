@@ -37,7 +37,8 @@ import { gradeTrade, type TradeGradeLine, type TradeGradeView } from './tradeGra
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
 import { playerNamesAgree } from '@/lib/player-identity/externalIdNamespace'
 import { PRIOR_SEASON_APPEARANCES as SOCCER_PRIOR_APPEARANCES } from './soccerBoard'
-import { FULL_SEASON_TEAM_GAMES, KEEPER_OPTION_BASIS, KEEPER_OPTION_SHARE, keeperCostChart, keeperOptionValue, type KeeperCost } from './sportPointsKeeper'
+import { dollarValue, FULL_SEASON_TEAM_GAMES, KEEPER_OPTION_BASIS, KEEPER_OPTION_SHARE, keeperCostChart, keeperCostFor, keeperOptionValue, keeperPriceBasis, mostKeeperValue, type KeeperAuction, type KeeperCost } from './sportPointsKeeper'
+import { keeperCostsNote, keeperCostText, keeperGapNote, settleKeeperDeal } from './keeperDeal'
 import { boardFaabBasis, boardFaabValue, faabLineName, type LeagueFaab } from './boardFaabValue'
 import { roundCostOnChart } from '@/lib/keeper/roundCostOnChart'
 
@@ -131,6 +132,8 @@ export type SportPointsContext = {
   replacementByPosition: ReadonlyMap<string, { name: string; perGame: number }>
   replacementSlots?: readonly LineupSlot[]
   replacementWireEstimated?: boolean
+  /** Starting slots per team, for what a typical starter is worth (`typicalStarterValue`). */
+  startersPerTeam?: number
   window: SportSeasonWindow
   /** How the scoring was chosen: this league's rules, or the sport's defaults with no league. */
   scoringBasis: 'league' | 'default' | 'default_in_league' | 'partial_fantrax_soccer'
@@ -403,20 +406,6 @@ export function isNbaDevyLeague(leagueType: string | null | undefined, sport: st
 }
 
 /**
- * Why a league that keeps players past this season is not graded here. This grade counts THIS season
- * only; in a dynasty or keeper league that ignores every season after it — young players most of all —
- * and no model prices those seasons for this sport yet. The supported pro dynasty leagues use
- * the five-season model in `./sportDynastyValue.ts`.
- */
-export function multiSeasonFormatReason(leagueType: string | null | undefined, sport: PointsGradedSport): string | null {
-  const t = String(leagueType ?? '').trim().toLowerCase()
-  // A KEEPER league is graded since 2026-11-30: this season plus a one-season keeper option (`./sportPointsKeeper.ts`).
-  // DEVY and C2C in every points sport since 2026-12-02 (`isProspectLeagueType`): the five-season grade.
-  if (t !== 'salary_cap') return null
-  return `This is a ${t.replace('_', ' ')} league, and ${SPORT_LABEL[sport]} grades so far count this season only — that would ignore every season after it, young players most of all. This deal is not graded.`
-}
-
-/**
  * 🛑 DEVY AND CAMPUS-TO-CANTON ARE GRADED LIKE DYNASTY IN EVERY POINTS SPORT (owner, 2026-12-02: "this needs to
  * exist for native and imported leagues"). Before this only NBA devy and native NBA C2C were; NHL, MLB, college
  * basketball, soccer and imported NBA C2C refused every deal as "this season only".
@@ -502,6 +491,34 @@ export function indexBoard(board: readonly BoardPlayer[], leagueRoster: boolean 
 }
 
 /**
+ * The league's rostered players, plus the ones its unmatched roster ids must be hiding.
+ *
+ * 🛑 A PLAYER WE CANNOT FIND ON A ROSTER IS NOT THEREFORE FREE. When a board player has no id in the league's
+ * numbering, the roster holding him matches nobody and he reads as available. Measured in production on
+ * 2026-12-22: Luka Doncic and Nikola Jokic had no Sleeper NBA id, so they were the "best free agent" at guard
+ * and center in every Sleeper NBA league, and every guard and center below them (Gilgeous-Alexander, LaMelo
+ * Ball, Bam Adebayo) was worth zero in a trade. The NFL had the same failure with Bijan Robinson on 2026-10-11.
+ *
+ * Each unmatched id is one held player, so the best `unmatched` players without an id (`linked` false) are
+ * taken as held. With every id matched, nobody is hidden and nothing changes. `canSetLevel` is the caller's own
+ * games bar for a free agent (3 in the NFL guillotine, 10 elsewhere). PURE.
+ */
+export function withUnmatchedHeld(
+  board: readonly BoardPlayer[],
+  rosteredBoardIds: ReadonlySet<string>,
+  unmatched: number,
+  linked: (player: BoardPlayer) => boolean,
+  canSetLevel: (player: BoardPlayer) => boolean = meetsSampleBar,
+): ReadonlySet<string> {
+  if (unmatched <= 0 || !board.some(linked)) return rosteredBoardIds
+  const hidden = board
+    .filter((p) => !linked(p) && !rosteredBoardIds.has(p.id) && canSetLevel(p))
+    .sort((a, b) => b.perGame - a.perGame)
+    .slice(0, unmatched)
+  return new Set([...rosteredBoardIds, ...hidden.map((p) => p.id)])
+}
+
+/**
  * The best free agent at each position, when the league's rosters are known: the highest-scoring board
  * player at that position who meets the sample bar and is on no roster.
  */
@@ -582,7 +599,42 @@ export function replacementForBoardPlayer(
   return best ?? ctx.replacementByPosition.get(position)
 }
 
-type Priced = { name: string; value: number; kind?: 'pick' | 'faab' }
+/**
+ * What a typical starter is worth: the middle value among the league's starters, taking its most valuable
+ * players as the ones who start. Null when the lineup or the values are not known. PURE.
+ */
+export function typicalStarterValue(values: Iterable<number>, starters: number): number | null {
+  if (!Number.isFinite(starters) || starters < 1) return null
+  const best = [...values].filter(Number.isFinite).sort((a, b) => b - a).slice(0, Math.round(starters))
+  const middle = best[Math.floor((best.length - 1) / 2)]
+  return middle != null && middle > 0 ? middle : null
+}
+
+const starterMemo = new WeakMap<object, { key: readonly unknown[]; value: number | null }>()
+
+/** The league board's typical starter under one way of valuing a player, computed once per loaded board. */
+export function typicalBoardStarter(
+  ctx: Pick<SportPointsContext, 'board' | 'replacementByPosition' | 'replacementSlots' | 'startersPerTeam' | 'teams' | 'window'>,
+  key: readonly unknown[],
+  valueOf: (player: BoardPlayer, replacementPerGame: number) => number | null,
+): number | null {
+  if (!ctx.startersPerTeam) return null
+  const full = [ctx.replacementByPosition, ctx.window.gamesRemaining, ctx.teams, ctx.startersPerTeam, ...key]
+  const hit = starterMemo.get(ctx.board)
+  if (hit && hit.key.length === full.length && hit.key.every((k, i) => k === full[i])) return hit.value
+  const values: number[] = []
+  for (const player of ctx.board) {
+    if (!meetsSampleBar(player)) continue
+    const replacement = replacementForBoardPlayer(ctx, player)
+    const value = replacement ? valueOf(player, replacement.perGame) : null
+    if (value != null) values.push(value)
+  }
+  const value = typicalStarterValue(values, ctx.teams * ctx.startersPerTeam)
+  starterMemo.set(ctx.board, { key: full, value })
+  return value
+}
+
+type Priced = { name: string; value: number; kind?: 'pick' | 'faab'; /** Keeper leagues: what keeping him adds (null: cost not on file), and the most it could. */ option?: number | null; most?: number; /** What keeping him costs, in words. */ cost?: string | null }
 
 /** One player's price on the board, or why not — what a value lookup and the trade grade both read. */
 type BoardPlayerPrice =
@@ -637,7 +689,7 @@ export function priceBoardPlayer(
 }
 
 /** A keeper league's costs, and the board's full-season chart they are priced on (`./sportPointsKeeper.ts`). */
-type KeeperPricing = { costs: ReadonlyMap<string, KeeperCost>; chart: readonly number[] }
+type KeeperPricing = { costs: ReadonlyMap<string, KeeperCost>; chart: readonly number[]; perDollar?: number }
 
 function priceSide(
   assets: readonly TradeAssetInput[],
@@ -663,13 +715,10 @@ function priceSide(
       const reason = price.reason.replace(/ — values start at /, ' — grades start at ')
       return { withheld: `${reason} This deal is not graded.`, ...(price.valuationGap ? { valuationGap: price.valuationGap } : {}) }
     }
-    let value = price.value
-    if (keeper) {
-      const option = keeperOptionValue({ asset, player: price.player, replacementPerGame: price.replacementPerGame, ctx, costs: keeper.costs, chart: keeper.chart })
-      if (!option.ok) return { withheld: `${option.reason} This deal is not graded.` }
-      value += option.value
-    }
-    priced.push({ name: price.player.name, value })
+    const option = keeper && keeperOptionValue({ asset, player: price.player, replacementPerGame: price.replacementPerGame, ctx, ...keeper })
+    priced.push({ name: price.player.name, value: price.value,
+      ...(option ? { option: option.ok ? option.value : null, most: mostKeeperValue(price.player, price.replacementPerGame, ctx.sport),
+        cost: option.ok ? keeperCostText(keeperCostFor(keeper!.costs, asset, price.player)) : null } : {}) })
   }
   return { priced }
 }
@@ -685,14 +734,23 @@ export function gradeSportPointsDeal(args: {
   ctx: SportPointsContext
   /** A keeper league's costs on file: each player's value gains the one-season keeper option. */
   keeperCosts?: ReadonlyMap<string, KeeperCost>
+  /** Set when those costs are auction prices, not rounds. */
+  keeperAuction?: KeeperAuction
+  /** A keeper league with no costs on file, and why. Its deals are graded on this season, and say so. */
+  keeperGap?: string
 }): TradeGradeView {
   const { ctx } = args
-  const keeper: KeeperPricing | undefined = args.keeperCosts ? { costs: args.keeperCosts, chart: keeperCostChart(ctx) } : undefined
+  const keeper: KeeperPricing | undefined = args.keeperCosts || args.keeperGap
+    ? { costs: args.keeperCosts ?? new Map(), chart: keeperCostChart(ctx), ...(args.keeperAuction ? { perDollar: dollarValue(ctx, args.keeperAuction) } : {}) }
+    : undefined
   const all = [...args.give, ...args.get]
-  const basis =
-    (keeper ? `${sportPointsBasis(ctx)}${KEEPER_OPTION_BASIS}` : sportPointsBasis(ctx)) +
+  const keeperBasis = args.keeperGap ? ` Keeper value is not counted in this grade. ${args.keeperGap}`
+    : args.keeperAuction ? keeperPriceBasis(args.keeperAuction) : keeper ? KEEPER_OPTION_BASIS : ''
+  const basisWith = (keeperNote: string) =>
+    sportPointsBasis(ctx) + keeperNote +
     (all.some((a) => a.kind === 'pick') ? SEASON_PICK_BASIS : '') +
     (all.some((a) => a.kind === 'faab') ? boardFaabBasis(ctx.faab) : '')
+  let basis = basisWith(keeperBasis)
   if (ctx.window.gamesRemaining <= 0) {
     return { graded: false, reason: `The ${ctx.window.seasonLabel} ${SPORT_LABEL[ctx.sport]} regular season has no games left to play, so there is nothing to grade this deal on.`, basis }
   }
@@ -702,6 +760,14 @@ export function gradeSportPointsDeal(args: {
   const get = priceSide(args.get, ctx, index, keeper)
   if ('withheld' in get) return { graded: false, reason: get.withheld, basis, ...(get.valuationGap ? { valuationGap: get.valuationGap } : {}) }
 
+  if (keeper && !args.keeperGap) {
+    const sides = [...give.priced.map((p) => ({ p, side: 'give' as const })), ...get.priced.map((p) => ({ p, side: 'get' as const }))]
+    const settled = settleKeeperDeal(sides.map(({ p, side }) => ({
+      side, name: p.name, base: p.value, plain: p.value, option: p.option === undefined ? 0 : p.option, most: p.most ?? 0,
+    })))
+    sides.forEach(({ p }, i) => { p.value = settled.values[i]! })
+    basis = basisWith((settled.mode === 'not_counted' ? '' : keeperBasis + keeperCostsNote(sides.map(({ p }) => p))) + keeperGapNote(settled))
+  }
   const giveTotal = give.priced.reduce((s, p) => s + p.value, 0)
   const getTotal = get.priced.reduce((s, p) => s + p.value, 0)
   if (giveTotal <= 0 && getTotal <= 0) {
@@ -739,6 +805,8 @@ export function gradeSportPointsDeal(args: {
     unpriced: 0,
     giveCount: args.give.length,
     getCount: args.get.length,
+    typicalStarter: typicalBoardStarter(ctx, ['season'], (player, replacement) =>
+      Math.max(0, player.perGame - replacement) * ctx.window.gamesRemaining),
     basis,
     scoringApplied: ctx.scoringBasis === 'league',
     needApplied: false,

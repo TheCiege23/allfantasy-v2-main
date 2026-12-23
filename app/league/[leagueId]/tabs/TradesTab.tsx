@@ -31,6 +31,8 @@ import { ProposeTradeModal } from './ProposeTradeModal'
 import { LeagueSurfaceState } from '@/components/league/LeagueSurfaceState'
 import { ReverseTradeDialog } from '@/components/league-trade/ReverseTradeDialog'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { TradeSentence } from '@/components/trades/TradeParts'
+import { gradeOfTeam, sentenceOfTrade } from '@/lib/trades/tradeSides'
 import { TeamTradeBlock } from '@/components/core-app/screens/TeamTradeBlock'
 import { TradeReviewPanel } from '@/components/trade-review/TradeReviewPanel'
 import { reviewIdFor } from '@/lib/trade-review/reviewIdStore'
@@ -913,12 +915,6 @@ export function PendingTradeCard(props: {
   const totalFor = (gradedSide: boolean) =>
     ok ? ((gradedSide === (framing === 'gets')) ? ok.getTotal : ok.giveTotal) : null
 
-  const headline = commissionerView
-    ? `${t.proposerName ?? 'A manager'} has proposed a trade`
-    : t.direction === 'outgoing'
-      ? `You proposed a trade to ${t.partnerName}`
-      : `${t.partnerName} has proposed a trade`
-
   const role = onSleeper
     ? { label: `On ${providerName} · read-only`, cls: 'bg-[#1f2a4d] text-[#9fd4ff]' }
     : review
@@ -928,6 +924,8 @@ export function PendingTradeCard(props: {
         : { label: 'Offer to you', cls: 'bg-amber-400/15 text-amber-200' }
   const border = onSleeper ? 'border-[var(--line2)]' : review ? (dynastyEra ? 'dyd-review-border' : 'border-violet-400/35') : t.direction === 'outgoing' ? 'border-[var(--line2)]' : 'border-amber-400/40'
 
+  const deal = sentenceOfTrade(t, { you: 'You', otherTeam: 'the other team' })
+
   return (
     <article className={`flex flex-col gap-3 rounded-2xl border bg-[var(--surface)] p-3.5 ${border}`} data-testid="pending-trade-card">
       <div className="flex items-start justify-between gap-2">
@@ -936,7 +934,10 @@ export function PendingTradeCard(props: {
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M17 3l4 4-4 4" /><path d="M3 7h18" /><path d="M7 21l-4-4 4-4" /><path d="M21 17H3" /></svg>
           </span>
           <div>
-            <p className="text-[13px] font-extrabold leading-tight text-[var(--text)]">{headline}</p>
+            {deal.moves.length ? <TradeSentence {...deal} testId="pending-trade-headline" /> : (
+              /* An older 3-team row says who sent what but not who gets it: name the team, never guess the rest. */
+              <p className="text-[13px] font-extrabold leading-tight text-[var(--text)]" data-testid="pending-trade-headline">{t.proposerName ?? t.partnerName} has proposed a trade</p>
+            )}
             <p className="mt-0.5 text-[11px] text-[var(--muted)]">
               {whenLabel(t.timestamp)}
               {review ? ' · awaiting the commissioner' : ''}
@@ -955,6 +956,8 @@ export function PendingTradeCard(props: {
             ? t.decisionReceipt?.participantDecisions.find((participant) => participant.rosterId === rosterId) ?? null
             : t.decisionReceipt?.participantDecisions[index] ?? null
           const gradedSide = t.leagueGradeSide === 'proposer' && rosterId ? index === 0 : side.viewerSide
+          // With 3 or more teams there is no other side to mirror: each team carries its own grade.
+          const own = proposerFirst.length > 2 ? gradeOfTeam(t.dealGrades, rosterId) : null
           return (
           <ManagerBlock
             key={side.name}
@@ -968,11 +971,11 @@ export function PendingTradeCard(props: {
              * offer was made, on the receipt's own arithmetic; it is shown in the receipt below,
              * labelled "at proposal", and never stands in for the grade on the card.
              */
-            grade={gradeFor(gradedSide)}
+            grade={own?.graded ? own.letter : proposerFirst.length > 2 ? null : gradeFor(gradedSide)}
             sport={props.sport}
             avatarUrl={side.avatarUrl}
             verb={framing}
-            gradeReason={('gradeReason' in side ? side.gradeReason : null) ?? frozen?.reason ?? null}
+            gradeReason={(own?.graded ? own.standingNotes?.you : null) ?? ('gradeReason' in side ? side.gradeReason : null) ?? frozen?.reason ?? null}
           />
           )
         })}

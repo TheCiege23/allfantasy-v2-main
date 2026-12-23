@@ -85,6 +85,22 @@ export interface EspnImportTransaction {
   bidAmount?: number | null
   tradePartnerTeamId?: string | null
   messageTypeId?: number | null
+  /**
+   * Only on a trade of two or more players: ESPN's own messages for it, one per player moved, each as the
+   * one-player transaction it used to be imported as. `transactionId` there is the message id. Kept so the
+   * per-player fact rows keep their ids, and so the rows saved from those one-player imports can be found
+   * and replaced (`supersededEspnTradePieceIds`).
+   */
+  pieces?: EspnImportTransaction[]
+}
+
+/**
+ * The one-player "trades" a whole trade replaces: its message ids, never the trade's own id.
+ * Empty for anything that was always imported as one transaction.
+ */
+export function supersededEspnTradePieceIds(transaction: Pick<EspnImportTransaction, 'transactionId' | 'pieces'>): string[] {
+  if (!transaction.pieces || transaction.pieces.length < 2) return []
+  return [...new Set(transaction.pieces.map((p) => p.transactionId).filter((id) => id && id !== transaction.transactionId))]
 }
 
 export interface EspnImportDraftPick {

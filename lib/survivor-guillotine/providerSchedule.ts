@@ -10,9 +10,14 @@ import type { SGProviderSport } from './providerCatalog'
 import { matchOfficialNbaGame, readSGOfficialNbaSchedule, type OfficialGame } from './providerNbaOfficial'
 
 export type SGScheduledGame = { externalId: string; homeTeam: string; awayTeam: string; startTime: Date; week: number }
-/** A published future slate has no weekly stats yet; an unknown or started slate must still be fetched. */
+/**
+ * A published future slate has no weekly stats yet; an unknown or started slate must still be fetched.
+ * When a game moves, the provider can keep its old row beside the new one, marked `replaced` (read as cancelled).
+ * A row that will not be played says nothing about kickoff, so it cannot make an unplayed slate look started.
+ */
 export function sgNflWeekAwaitingKickoff(games: readonly (SGScheduledGame & { status: string })[], now: Date): boolean {
-  return games.length > 0 && games.every(game => game.status === 'scheduled' && game.startTime.getTime() > now.getTime())
+  const toPlay = games.filter(game => !['postponed', 'cancelled'].includes(game.status))
+  return toPlay.length > 0 && toPlay.every(game => game.status === 'scheduled' && game.startTime.getTime() > now.getTime())
 }
 /** Only skip a daily feed when its published slate has not started. Unknown slates still fetch. */
 export function sgNbaDateAwaitingTipoff(games: readonly (SGScheduledGame & { status: string })[], date: string, now: Date): boolean {

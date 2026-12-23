@@ -1947,12 +1947,17 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   /* The phone tray opens on its "Needs you" block when there is one (railArrange.ts). */
   useRailScrollMemory(railScrollRef, railLayout, props.selectedLeagueId ?? null, railLayout === 'tray' && (railAttention.size > 0 || railMarks.size > 0))
 
+  // A narrow Home starts with crests. Expanding it here is temporary so resizing
+  // the window never replaces the user's wide-screen preference.
+  const homeRail = active === 'home' && !props.leagueTheme
   // Only the desktop column is a saved preference. A phone overlay must
   // start closed on navigation and when resizing down from desktop.
   // Reconcile saved desktop geometry before the hydrated shell paints.
   useLayoutEffect(() => {
     if (typeof window.matchMedia !== 'function') return
     const desktop = window.matchMedia('(min-width: 721px)')
+    const compact = window.matchMedia('(max-width: 900px)')
+    const tablet = window.matchMedia('(max-width: 1280px)')
     const update = () => {
       setPhoneLayout(!desktop.matches)
       setLayoutKnown(true)
@@ -1973,19 +1978,22 @@ function AfCoreShell(incoming: AfCoreShellProps) {
        * see the tablet block at the end of af-core-shell.css. Not written back to
        * storage, so a tablet default never becomes the reader's desktop choice.
        */
-      const tablet = window.matchMedia('(max-width: 1280px)').matches
-      setRailChoice(stored === '0' ? 'closed' : stored === '1' ? 'open' : tablet ? 'closed' : 'open')
+      const expanded = stored === '1' || (stored !== '0' && !tablet.matches)
+      setRailChoice(expanded && !(homeRail && compact.matches) ? 'open' : 'closed')
     }
     update()
-    desktop.addEventListener('change', update)
-    return () => desktop.removeEventListener('change', update)
-  }, [])
+    const queries = homeRail ? [desktop, compact, tablet] : [desktop]
+    queries.forEach(query => query.addEventListener('change', update))
+    return () => queries.forEach(query => query.removeEventListener('change', update))
+  }, [homeRail])
 
   const toggleRail = () => {
     setRailChoice((v) => {
       const next = v === 'open' ? 'closed' : 'open'
       try {
-        if (!phoneLayout) window.localStorage.setItem('af-rail-open', next === 'open' ? '1' : '0')
+        if (!phoneLayout && !(homeRail && window.matchMedia?.('(max-width: 900px)').matches)) {
+          window.localStorage.setItem('af-rail-open', next === 'open' ? '1' : '0')
+        }
       } catch {
         /* the toggle still works for this session */
       }

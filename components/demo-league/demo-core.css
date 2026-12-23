@@ -52,3 +52,37 @@
   }
   .af-core.af-shell[data-demo-league] .af-topbar-right { flex: 0 0 auto; overflow: visible; max-width: none; }
 }
+
+/*
+ * The banner line, live or frozen. The banner (in the layout) carries both; a page showing a frozen
+ * week renders a [data-demo-frozen-week] mark, and these rules swap the line. Without the mark the
+ * live line shows, so a page that forgets the mark is wrong only when the demo is frozen.
+ */
+[data-demo-wording='frozen'], [data-demo-wording='replay'] { display: none; }
+.af-core[data-demo-league]:has([data-demo-frozen-week]) [data-demo-wording='live'] { display: none; }
+.af-core[data-demo-league]:has([data-demo-frozen-week]) [data-demo-wording='frozen'] { display: inline; }
+
+/* A frozen week that can be replayed says so instead (the replay mark is only on the demo home). */
+.af-core[data-demo-league]:has([data-demo-replay-week]) [data-demo-wording='frozen'] { display: none; }
+.af-core[data-demo-league]:has([data-demo-replay-week]) [data-demo-wording='replay'] { display: inline; }
+
+/*
+ * The replay control, inside the scoreboard panel above the games (DemoReplayHome.tsx).
+ * At rest it is one button and one line. The clock, the windows and the slider appear once it is
+ * playing, so a visitor who never presses play sees the scoreboard they saw before.
+ */
+.af-demo-replay { display: grid; gap: 10px; margin: 0 0 14px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface2); }
+.af-demo-replay-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+/* Two classes deep on purpose: `.af-core .af-btn` sets 36px and must lose here. */
+.af-core .af-demo-replay .af-demo-replay-row > .af-btn { min-height: 44px; }
+.af-demo-replay-hint { margin: 0; font-size: 13px; color: var(--muted); }
+.af-demo-replay-clock { margin: 0 0 0 auto; font-size: 13px; font-weight: 600; color: var(--text); }
+.af-demo-replay-tag { display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border: 1px solid var(--accent-line); border-radius: 999px; background: var(--accent-soft); font-size: 12px; font-weight: 600; color: var(--text); }
+.af-demo-replay-windows { display: flex; flex-wrap: wrap; gap: 6px; }
+.af-demo-replay-window { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent; font-size: 13px; color: var(--text2); cursor: pointer; }
+.af-demo-replay-window[aria-pressed='true'] { border-color: var(--accent-line); background: var(--accent-soft); color: var(--text); font-weight: 600; }
+.af-demo-replay-range { width: 100%; min-height: 44px; margin: 0; accent-color: var(--accent); }
+.af-demo-replay-note { margin: 0; min-height: 20px; font-size: 13px; color: var(--text2); }
+@media (max-width: 480px) {
+  .af-demo-replay-clock { margin-left: 0; flex-basis: 100%; }
+}

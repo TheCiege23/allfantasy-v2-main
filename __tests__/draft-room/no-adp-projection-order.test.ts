@@ -61,3 +61,28 @@ describe('the room’s list sort (applyPoolSort)', () => {
       .toEqual(['Earlier Pick', 'Later Pick', 'Huge Projection'])
   })
 })
+
+describe('a devy board orders by recruiting rank when there is no ADP', () => {
+  type Recruit = Entry & { recruitingRank?: number | null }
+  const recruit = (name: string, recruitingRank: number | null, proj: number | null = null, adp: number | null = null): Recruit => ({ ...player(name, proj, adp), recruitingRank })
+  const board: Recruit[] = [recruit('Aaron Unranked', null, 30), recruit('Zed Fifth', 5, 4), recruit('Mo Sixtieth', 60, 25), recruit('Bo First', 1)]
+
+  it('server order: best recruit first, ranked before unranked, whatever they score', () => {
+    expect(serverOrder(board)).toEqual(['Bo First', 'Zed Fifth', 'Mo Sixtieth', 'Aaron Unranked'])
+  })
+
+  it('the room’s list: the same order', () => {
+    expect(applyPoolSort(board as never[], { key: 'adp', direction: 'asc' }, 'NCAAB').map((p: { name: string }) => p.name))
+      .toEqual(['Bo First', 'Zed Fifth', 'Mo Sixtieth', 'Aaron Unranked'])
+  })
+
+  it('never outranks an ADP, and a zero or junk rank is no rank', () => {
+    expect(serverOrder([recruit('Top Recruit', 1), recruit('Has Adp', null, 5, 40)])).toEqual(['Has Adp', 'Top Recruit'])
+    expect(serverOrder([recruit('Abe Zero', 0), recruit('Cy Real', 200)])).toEqual(['Cy Real', 'Abe Zero'])
+    expect(applyPoolSort([recruit('Abe Zero', 0), recruit('Cy Real', 200)] as never[], { key: 'adp', direction: 'asc' }, 'NCAAB').map((p: { name: string }) => p.name)).toEqual(['Cy Real', 'Abe Zero'])
+  })
+
+  it('control: without ranks the board still falls to projected scoring', () => {
+    expect(serverOrder([recruit('Low Scorer', null, 6), recruit('High Scorer', null, 30)])).toEqual(['High Scorer', 'Low Scorer'])
+  })
+})

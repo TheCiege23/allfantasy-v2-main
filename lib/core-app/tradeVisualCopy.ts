@@ -45,6 +45,7 @@ const tradeVisualSpanish: Record<string,string> = {
   "Pick a saved comparison for this sport first.":"Primero elige una comparación guardada de este deporte.",
   "What their roster shows":"Lo que muestra su plantilla",
   "These come from their roster. They don’t tell you what the manager wants or whether they’ll accept.":"Esto sale de su plantilla. No te dice qué quiere el mánager ni si aceptará.",
+  "Nothing else stands out on their roster. Ask what they need.":"Nada más destaca en su plantilla. Pregunta qué necesitan.",
   "We couldn’t read their roster for this trade. Ask what they need and whether they’re contending or rebuilding.":"No pudimos leer su plantilla para este intercambio. Pregunta qué necesitan y si están compitiendo o reconstruyendo.",
   '+ Add asset':'+ Añadir activo','Pick a team above to see what they hold.':'Selecciona un equipo arriba para ver sus activos.','No players are listed on this roster yet.':'Esta plantilla aún no tiene jugadores registrados.','Tap a player to add them':'Toca un jugador para añadirlo','Browse roster':'Ver plantilla','AF this week':'AF esta semana','Salary-cap affordability':'Viabilidad del tope salarial','The value grade does not establish cap legality.':'La nota de valor no confirma el cumplimiento del tope salarial.',': salary':': salario','through':'hasta','· Your post-trade cap room':'· Tu espacio salarial tras el intercambio','Your commitments':'Tus compromisos','/ cap':'/ tope','· Their commitments':'· Compromisos del rival',
   "Includes current contracts and dead money, but not unsigned rookies or future moves. It’s checked again when the trade is accepted.":"Incluye contratos actuales y dinero muerto, pero no novatos sin firmar ni movimientos futuros. Se vuelve a comprobar al aceptar el intercambio.",
@@ -55,6 +56,10 @@ const tradeVisualSpanish: Record<string,string> = {
   'This league\'s starting lineup is not on file, so roster needs and spare players could not be judged.':'No se conoce la alineación titular de esta liga; no se pueden evaluar las necesidades ni los jugadores disponibles para ofrecer.','Trade history is not on file for this league, so past dealing did not count.':'No hay historial registrado en esta liga; los intercambios anteriores no cuentan en la clasificación.','No completed trades on file in this league.':'No hay intercambios completados registrados en esta liga.',
   'Deadline unavailable':'Fecha límite desconocida','No trade deadline':'Sin fecha límite','No recent offer in this feed':'Sin ofertas recientes en esta fuente','Last sent offer':'Última oferta enviada','Last received offer':'Última oferta recibida','Respond in league':'Responder en la liga','Review offer':'Revisar oferta','Review offers':'Revisar ofertas','Open league trades':'Abrir intercambios de la liga','Open league · retry':'Abrir liga · reintentar','Check source offers':'Consultar ofertas en la plataforma','Could not read this league just now':'No se pudo consultar esta liga ahora','None visible · open offers live in Sleeper':'Ninguna visible · las ofertas abiertas están en Sleeper','Nothing waiting':'Sin ofertas pendientes','None of them were with you.':'Ninguno fue contigo.',
   'Your value grade:':'Tu calificación de valor:','· Other team:':'· Otro equipo:','You give':'Envías',"Original value to your team:":"Valor original para tu equipo:",
+  'You set this team to win now, so this season’s points count 25% more for you.':'Marcaste este equipo para ganar ahora, así que los puntos de esta temporada cuentan un 25% más para ti.',
+  'You set this team to rebuild, so this season’s points count 25% less for you.':'Marcaste este equipo en reconstrucción, así que los puntos de esta temporada cuentan un 25% menos para ti.',
+  'starts for you in place of someone no better than a free agent':'es titular en tu equipo en lugar de alguien que no supera a un agente libre','starts for you, but over a player who is close to as good':'es titular en tu equipo, pero por delante de un jugador casi igual de bueno','wouldn’t crack your starting lineup':'no entraría en tu alineación titular',
+  'you have nobody close to replace this player':'no tienes a nadie parecido para reemplazar a este jugador','your bench covers part of what this player gives you':'tu banca cubre parte de lo que aporta este jugador','your lineup doesn’t lose anything without this player':'tu alineación no pierde nada sin este jugador',
   'received. Your grade above was taken on these.':'recibida. Tu calificación se calculó con estos valores.','Your grade, for your team:':'Tu calificación, para tu equipo:','Market:':'Mercado:','Other team, on the market:':'Otro equipo, según el mercado:',"Saved trade grade":"Nota del intercambio guardada","Graded:":"Calificado:",
   ". This saved grade won’t change.":". Esta nota guardada no cambiará.",'Price source update time was not available.':'No se conoce cuándo se actualizó la fuente de precios.',"Some values may be older than that date.":"Algunos valores pueden ser anteriores a esa fecha.",
   "What was missing then":"Lo que faltaba entonces",'Comparing…':'Comparando…','Compare with current values':'Comparar con valores actuales','View saved data':'Ver datos guardados',"Graded again:":"Calificado de nuevo:",
@@ -92,9 +97,11 @@ const tradeVisualSpanish: Record<string,string> = {
   'we hold no scoring settings for this league, and a generic projection would not be yours':'no hay reglas de puntuación de esta liga; una proyección genérica no representaría tu equipo',
   'Evaluated':'Evaluado','unpriced':'sin precio',"Values saved":"Valores guardados el",
   'Your roster fit':'Encaje en tu plantilla',"How it fits your roster":"Cómo encaja en tu plantilla","How it fits your roster · used for your grade":"Cómo encaja en tu plantilla · se usa para tu nota","Value to your team:":"Valor para tu equipo:",'given,':'enviada,','received.':'recibida.',"This shows how the trade fits your roster. It doesn’t predict who wins the trade.":"Muestra cómo encaja el intercambio en tu plantilla. No predice quién gana el intercambio.","market →":"mercado →","for your team.":"para tu equipo.",
+  'Their grade, for their team':'Calificación del rival, para su equipo',', for their team':', para su equipo','Other team, for their team:':'Otro equipo, para su equipo:','Other team:':'Otro equipo:',
+  'The other team is graded the same way, on its own roster and standing, so both teams can win a trade.':'El otro equipo se califica igual, según su propia plantilla y su posición, así que ambos equipos pueden ganar un intercambio.',
   'Your grade, for your team':'Tu calificación, para tu equipo','Their grade, on the market':'Calificación del rival, según el mercado','Market':'Mercado','You, for your team':'Tú, para tu equipo',', on the market':', según el mercado',
-  "Your grade compares value, adjusted for your roster. It doesn’t predict whether they’ll accept or how players will score.":"Tu nota compara valor, ajustado a tu plantilla. No predice si aceptarán ni cuánto puntuarán los jugadores.",
-  "Your grade is for your team: league value, adjusted for your roster. A player who fills an empty starting spot counts for more; extra depth counts for less. The market grade is the same trade on league value alone — that’s what the other manager and trade history see. Your place in the standings doesn’t change it. Values change over time, so a later grade can differ.":"Tu nota es para tu equipo: valor de liga ajustado a tu plantilla. Un jugador que cubre un puesto titular vacío cuenta más; la profundidad extra cuenta menos. La nota de mercado es el mismo intercambio solo por valor de liga: es lo que ven el otro mánager y el historial. Tu posición en la clasificación no la cambia. Los valores cambian con el tiempo, así que una nota posterior puede variar.",
+  "Your grade compares value, adjusted for your roster and your place in the standings. It doesn’t predict whether they’ll accept or how players will score.":"Tu nota compara valor, ajustado a tu plantilla y a tu lugar en la clasificación. No predice si aceptarán ni cuánto puntuarán los jugadores.",
+  "Your grade is for your team: league value, adjusted for your roster and whether you’re playing for this season. A player who fills an empty starting spot counts for more; extra depth counts for less. The market grade is the same trade on league value alone — that’s what trade history shows. Values change over time, so a later grade can differ.":"Tu nota es para tu equipo: valor de liga ajustado a tu plantilla y a si juegas para esta temporada. Un jugador que cubre un puesto titular vacío cuenta más; la profundidad extra cuenta menos. La nota de mercado es el mismo intercambio solo por valor de liga: es lo que muestra el historial. Los valores cambian con el tiempo, así que una nota posterior puede variar.",
   "This grade uses the same rules as your trade history and emails. Values change over time, so a later grade can differ.":"Esta nota usa las mismas reglas que tu historial de intercambios y los correos. Los valores cambian con el tiempo, así que una nota posterior puede variar.",
   'lineup numbers are computed for NFL leagues only: the weekly projection feed they are priced from is the NFL’s':'las cifras de alineación solo se calculan para ligas NFL; las proyecciones semanales corresponden a la NFL',
   'no weekly projection feed is on file, so no lineup can be priced':'no hay proyecciones semanales registradas; no se puede valorar la alineación',
@@ -104,6 +111,7 @@ const tradeVisualSpanish: Record<string,string> = {
   'your grade would be':'tu calificación sería','Team A’s grade would be':'la calificación del equipo A sería',
   'Dynasty':'Dinastía','dynasty':'dinastía','Redraft':'Redraft','redraft':'redraft','Superflex':'Superflex','superflex':'superflex','1QB':'1QB','One QB':'Un QB',
   'Trade decision summary':'Resumen de la decisión', 'More factors (':'Más factores (',
+  'Each team is graded for its own roster and season, so both teams can win a trade.':'Cada equipo se califica por su propia plantilla y temporada, así que ambos equipos pueden ganar un intercambio.',
   'Value grades describe the exchange price. Both teams can improve their lineups even when their value letters differ.':'Las calificaciones de valor describen el precio del intercambio. Ambos equipos pueden mejorar sus alineaciones aunque reciban notas de valor diferentes.',
   'Trade receipt':'Comprobante del intercambio','Your trade receipt':'Tu comprobante del intercambio',"Saved grade":"Nota guardada",
   "If this was saved after the trade went through, it may not show what we knew on trade day.":"Si se guardó después de completarse el intercambio, puede no mostrar lo que sabíamos el día del intercambio.",
@@ -260,6 +268,19 @@ const tradeVisualSpanish: Record<string,string> = {
   "this trade moved waiver budget, and the league's own budget isn't on file to price it against":"este intercambio movió presupuesto de reclamos (FAAB), y el presupuesto propio de la liga no está registrado para valorarlo",
   "Draft picks are not priced in a Guilly league — every roster is gone by next season. This deal is not graded.":"Las selecciones del draft no se valoran en una liga Guilly: ninguna plantilla sigue en la próxima temporada. Este intercambio no se califica.",
   "No live team’s FAAB balance is on file, so FAAB in this deal cannot be priced. This deal is not graded.":"No hay registrado el saldo de FAAB de ningún equipo vivo, así que el FAAB de este intercambio no se puede valorar. Este intercambio no se califica.",
+  // Keeper, salary cap, C2C and FAAB reasons in a grade (trade engine audit step 3, 2026-12-22).
+  "Each player counts for what he is worth above that cost.":"Cada jugador cuenta por lo que vale por encima de ese costo.",
+  "Later seasons count only for what he is worth above that cost.":"Las temporadas siguientes cuentan solo por lo que vale por encima de ese costo.",
+  "Next season counts at 85% of what he is worth above that cost.":"La próxima temporada cuenta al 85% de lo que vale por encima de ese costo.",
+  "This league’s keeper costs are not on file, so this grade leaves out what each player costs to keep.":"Los costos para conservar jugadores en esta liga no están registrados, así que esta nota no cuenta lo que cuesta conservar a cada jugador.",
+  "Keeper value is not counted in this grade.":"Esta nota no cuenta el valor de conservar jugadores.",
+  "This league’s player salaries are not on file, so this grade is on player value only.":"Los salarios de los jugadores de esta liga no están registrados, así que esta nota solo cuenta el valor de los jugadores.",
+  "Too few contracts are on file to read this league’s going rate, so this grade is on player value only.":"Hay muy pocos contratos registrados para saber cuánto paga esta liga, así que esta nota solo cuenta el valor de los jugadores.",
+  "Each contract is counted against this league’s going rate, over the years left on it.":"Cada contrato se compara con lo que suele pagar esta liga, por los años que le quedan.",
+  "Neither side has positive value after the league’s costs.":"Ninguno de los dos lados tiene valor positivo después de los costos de la liga.",
+  "The regular season is over, so FAAB buys nothing more this year.":"La temporada regular terminó, así que el FAAB ya no compra nada este año.",
+  "Campus and Canton have their own standings.":"Campus y Canton tienen clasificaciones separadas.",
+  "Each division uses its own scale. The grade counts both.":"Cada división usa su propia escala. La nota cuenta las dos.",
 }
 
 /** Templates use {n} slots. Captured player/team names are preserved, never machine-translated. */
@@ -303,6 +324,7 @@ const templates: Array<[string,string]> = [
   ['{0} teams','{0} equipos'],['TE premium +{0}','Prima TE +{0}'],
   ['{0}: some weekly stat lines','{0}: faltan algunas estadísticas semanales'],['{0}: season stats','{0}: estadísticas de temporada'],['{0}: transactions','{0}: transacciones'],['{0}: managers','{0}: responsables de equipos'],['{0}: rosters','{0}: plantillas'],
   ["{0} gets {1} in value and sends {2} ({3}% more).","{0} recibe {1} en valor y envía {2} ({3}% más)."],
+  ["To your team, what you get is worth {0} and what you send is worth {1}.","Para tu equipo, lo que recibes vale {0} y lo que envías vale {1}."],["To your team, what you send is worth {0} more than what you get.","Para tu equipo, lo que envías vale {0} más que lo que recibes."],
   ["{0} sends {1} more in value than it gets back.","{0} envía {1} más en valor del que recibe."],
   ["Your best week {0} lineup stays the same.","Tu mejor alineación de la semana {0} no cambia."],
   ["Your best week {0} lineup scores about {1} points more.","Tu mejor alineación de la semana {0} suma unos {1} puntos más."],
@@ -327,6 +349,16 @@ const templates: Array<[string,string]> = [
   ['Ledger gap: {0}. Aggregate totals withheld.','Vacío en el registro: {0}. No se muestran los totales.'],['dropped in {0}, week {1}','dado de baja en {0}, semana {1}'],['traded in {0}, week {1}','intercambiado en {0}, semana {1}'],
   ['{0} traded player(s) have no projection under this league\'s scoring, so the lineup effect cannot be computed','{0} jugadores del intercambio no tienen proyección con esta puntuación; no se puede calcular el efecto en la alineación'],['{0} outgoing player(s) are not on this roster, so the two sides disagree about what is being traded','{0} jugadores enviados no están en esta plantilla; los lados no coinciden con el intercambio'],['the lineup contains slot(s) this model does not know how to fill: {0}','la alineación contiene puestos que este modelo no sabe completar: {0}'],['the after-trade lineup cannot fill {0} with projected eligible players; replacement production is unknown','la alineación posterior no puede completar {0} con jugadores elegibles proyectados; se desconoce la producción de reemplazo'],['the before-trade lineup cannot fill {0} with projected eligible players; replacement production is unknown','la alineación anterior no puede completar {0} con jugadores elegibles proyectados; se desconoce la producción de reemplazo'],
   ['{0} asset has no value on this league\'s chart, and a missing asset is not graded as worthless.','{0} activo no tiene valor en esta tabla; un activo desconocido no se considera sin valor.'],['{0} assets have no value on this league\'s chart, and a missing asset is not graded as worthless.','{0} activos no tienen valor en esta tabla; un activo desconocido no se considera sin valor.'],
+  // Contending or rebuilding, and what it does to a grade (teamWindow.ts, 2026-12-22).
+  ['You’re contending ({0}), so this season’s points count 25% more for you.','Estás compitiendo ({0}), así que los puntos de esta temporada cuentan un 25% más para ti.'],
+  ['They’re contending ({0}), so this season’s points count 25% more for them.','Están compitiendo ({0}), así que los puntos de esta temporada cuentan un 25% más para ellos.'],
+  ['You’re outside the playoff spots ({0}), so this season’s points count 25% less for you.','Estás fuera de los puestos de playoffs ({0}), así que los puntos de esta temporada cuentan un 25% menos para ti.'],
+  ['They’re outside the playoff spots ({0}), so this season’s points count 25% less for them.','Están fuera de los puestos de playoffs ({0}), así que los puntos de esta temporada cuentan un 25% menos para ellos.'],
+  ['You’re out of the playoffs ({0}), so this season’s points count half for you.','Quedaste fuera de los playoffs ({0}), así que los puntos de esta temporada cuentan la mitad para ti.'],
+  ['They’re out of the playoffs ({0}), so this season’s points count half for them.','Quedaron fuera de los playoffs ({0}), así que los puntos de esta temporada cuentan la mitad para ellos.'],
+  ['{0} of {1}, {2} games clear of the last playoff spot','{0} de {1}, a {2} partidos por encima del último puesto de playoffs'],['{0} of {1}, {2} game clear of the last playoff spot','{0} de {1}, a {2} partido por encima del último puesto de playoffs'],
+  ['{0} of {1}, {2} games behind the last playoff spot','{0} de {1}, a {2} partidos del último puesto de playoffs'],['{0} of {1}, {2} game behind the last playoff spot','{0} de {1}, a {2} partido del último puesto de playoffs'],
+  ['{0} of {1}, made the playoffs','{0} de {1}, clasificado a los playoffs'],
   // Roster rows (2026-10-05). "No value: {0}" translates its reason through the entries above.
   ['30-day value up {0}','Valor a 30 días: sube {0}'],['30-day value down {0}','Valor a 30 días: baja {0}'],
   // An unpriceable MLB/NHL prospect (sportDynastyValue.ts, 2026-11-30).
@@ -345,22 +377,51 @@ const templates: Array<[string,string]> = [
   ["This league's activity was last imported {0} days ago, so a quiet manager can't be told from a stale import.","La actividad de esta liga se importó por última vez hace {0} días, así que no se puede distinguir a un mánager inactivo de una importación desactualizada."],
   ["The latest season forecast is from week {0}; it is too old to say who is eliminated in week {1}.","El pronóstico más reciente es de la semana {0}; es demasiado antiguo para saber quién está eliminado en la semana {1}."],
   ["The schedule for week {0} (the trade deadline) is not loaded, so the deadline has no time.","El calendario de la semana {0} (la de la fecha límite de intercambios) no está cargado, así que la fecha límite no tiene hora."],
+  // Keeper, salary cap, devy, C2C and FAAB reasons in a grade (2026-12-22). Two names come before one: "{0}" takes both.
+  ["{0} costs ${1} through {2}; his value usually costs about ${3} here.","{0} cuesta ${1} hasta {2}; su valor suele costar unos ${3} en esta liga."],
+  ["{0} costs ${1} through {2}; his value usually costs under $1 here.","{0} cuesta ${1} hasta {2}; su valor suele costar menos de $1 en esta liga."],
+  ["This league keeps players at last season’s price plus ${0} (from its own {1} auction).","Esta liga conserva jugadores al precio de la temporada pasada más ${0} (según su propia subasta de {1})."],
+  ["Keeping a player costs the round he holds in the {0} draft, priced as the middle pick of that round.","Conservar a un jugador cuesta la ronda que ocupa en el draft de {0}, al precio de la selección media de esa ronda."],
+  ["Keeping a player costs the round he holds, priced as the middle pick of that round.","Conservar a un jugador cuesta la ronda que ocupa, al precio de la selección media de esa ronda."],
+  ["The cost to keep {0} and {1} is not on file, and the letter is the same whatever it is.","El costo de conservar a {0} y {1} no está registrado, y la nota es la misma sea cual sea."],
+  ["The cost to keep {0} is not on file, and the letter is the same whatever it is.","El costo de conservar a {0} no está registrado, y la nota es la misma sea cual sea."],
+  ["The cost to keep {0} and {1} is not on file, so keeper value is left out for both teams.","El costo de conservar a {0} y {1} no está registrado, así que el valor de conservar jugadores no cuenta para ninguno de los dos equipos."],
+  ["The cost to keep {0} is not on file, so keeper value is left out for both teams.","El costo de conservar a {0} no está registrado, así que el valor de conservar jugadores no cuenta para ninguno de los dos equipos."],
+  ["No contract is on file for {0} and {1}, so salaries are left out for both teams.","No hay contrato registrado de {0} y {1}, así que los salarios no cuentan para ninguno de los dos equipos."],
+  ["No contract is on file for {0}, so salaries are left out for both teams.","No hay contrato registrado de {0}, así que los salarios no cuentan para ninguno de los dos equipos."],
+  ["{0} is priced as a first-round rookie pick: he was a five-star recruit and has produced in the top fifth at his position.","{0} vale como una selección de primera ronda de novatos: fue un recluta de cinco estrellas y su producción está en el 20% más alto de su posición."],
+  ["{0} and {1} are priced as first-round rookie picks: each was a five-star recruit and have produced in the top fifth at their position.","{0} y {1} valen como selecciones de primera ronda de novatos: cada uno fue un recluta de cinco estrellas y su producción está en el 20% más alto de su posición."],
+  ["The letter counts both: college points for the {0} weeks left this season and every later season until he can enter the NFL draft, turned into pro value at this league’s measured rate.","La nota cuenta las dos: los puntos universitarios de las {0} semanas que quedan esta temporada y de cada temporada siguiente hasta que pueda entrar al draft de la NFL, convertidos en valor profesional a la tasa medida en esta liga."],
+  ["FAAB is worth its share of the FAAB this league still holds, with {0} of {1} weeks left to spend it.","El FAAB vale su parte del FAAB que le queda a esta liga, con {0} de {1} semanas para gastarlo."],
+  ["FAAB is worth its share of one season budget, with {0} of {1} weeks left to spend it.","El FAAB vale su parte del presupuesto de una temporada, con {0} de {1} semanas para gastarlo."],
+  ["This league already holds {0} players, so its waiver wire is thin and FAAB counts {1}% less.","Esta liga ya tiene {0} jugadores en plantilla, así que quedan pocos agentes libres buenos y el FAAB cuenta un {1}% menos."],
+  ["This league holds only {0} players, so better free agents are left and FAAB counts {1}% more.","Esta liga solo tiene {0} jugadores en plantilla, así que quedan mejores agentes libres y el FAAB cuenta un {1}% más."],
   ["{0} is priced from a placeholder, not a real value.","{0} está valorado con un valor provisional, no con uno real."],
 ]
 const escape = (text:string)=>text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
-const compiled=templates.map(([en,es])=>({regex:new RegExp('^'+en.split(/\{\d+\}/).map(escape).join('([\\s\\S]*?)')+'$'),es,slots:[...en.matchAll(/\{(\d+)\}/g)].map(m=>Number(m[1]))}))
+const compiled=templates.map(([en,es])=>({regex:new RegExp('^'+en.split(/\{\d+\}/).map(escape).join('([\\s\\S]*?)')+'$'),es,literal:en.replace(/\{\d+\}/g,'').trim().length,slots:[...en.matchAll(/\{(\d+)\}/g)].map(m=>Number(m[1]))}))
 export function tradeVisualCopy(value:string,language:string,depth=0):string {
   if (language!=='es'||depth>5) return value
   const trimmed=value.trim()
   const exact=tradeVisualSpanish[trimmed]??coreUiCopy(trimmed,language)
   if (exact!==trimmed) return value.replace(trimmed,exact)
+  // "Cost to keep: Ana Uno, round 9; Beto Dos, $25." is a list, so it is read item by item.
+  const costs=/^Cost to keep: (.+)\.$/.exec(trimmed)
+  if (costs && !/[.!?]\s/.test(costs[1]!.replace(/\b(Jr|Sr|St)\./g,'$1'))) return value.replace(trimmed,()=>`Costo de conservar: ${costs[1]!.replace(/, round (\d+)(?=;|$)/g,', ronda $1').replace(/, free(?=;|$)/g,', gratis').replace(/, can’t be kept(?=;|$)/g,', no se puede conservar')}.`)
+  const spots=/^Picks are priced by their overall spot: with (\d+) teams, ((?:round \d+ is picks \d+–\d+(?:; )?)+)\.$/.exec(trimmed)
+  if (spots) return value.replace(trimmed,()=>`Las selecciones valen según su puesto global: con ${spots[1]} equipos, ${spots[2]!.replace(/round (\d+) is picks (\d+–\d+)/g,'la ronda $1 son las selecciones $2')}.`)
+  const sentences=trimmed.split(/(?<=[.!?])(\s+)/)
   // Only recognized pricing descriptions use this grammar; names and user notes are preserved.
   if (/^(dynasty|redraft)\s*·/i.test(trimmed)) return trimmed.split('·').map(token=>tradeVisualCopy(token.trim(),language,depth+1)).join(' · ')
   for (const entry of compiled) {
     const match=entry.regex.exec(value)??entry.regex.exec(trimmed)
     if (!match) continue
+    // "{0} round {1}" is a pick's name. Matched against a paragraph it would swallow every sentence around the word.
+    if (sentences.length>3 && entry.literal<12) continue
     const vars=new Map(entry.slots.map((slot,i)=>[slot,match[i+1]]))
     return entry.es.replace(/\{(\d+)\}/g,(_,slot)=>tradeVisualCopy(vars.get(Number(slot))??'',language,depth+1))
   }
+  // A grade's reasons arrive as one paragraph: each full sentence we know is translated, the rest stay as written.
+  if (sentences.length>1) return value.replace(trimmed,()=>sentences.map((part,i)=>i%2||!/\s.*[.!?]$/.test(part)?part:tradeVisualCopy(part,language,depth+1)).join(''))
   return value
 }

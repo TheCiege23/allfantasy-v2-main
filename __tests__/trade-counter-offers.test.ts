@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { availableRosterTargets, evaluateCounterOffers } from '@/lib/trade-value-console/counterOffers'
-import { gradeTrade } from '@/lib/decision-os/trade/tradeGrade'
+import { gradeTrade, withYourTeamLetter } from '@/lib/decision-os/trade/tradeGrade'
 
 const grade = (give: number, get: number) => gradeTrade({ giveValue: give, getValue: get,
   giveMarket: give, getMarket: get, unpriced: 0, giveCount: 1, getCount: 1,
@@ -8,6 +8,17 @@ const grade = (give: number, get: number) => gradeTrade({ giveValue: give, getVa
 const target = (name: string, marketValue: number) => ({ id: name, name, position: 'WR', marketValue })
 
 describe('counteroffer package evaluation', () => {
+  it('never evens out a trade that already helps both teams', async () => {
+    const market = grade(1000, 1000)
+    if (!market.graded) throw new Error('withheld')
+    const both = withYourTeamLetter({ ...market,
+      rosterFit: { giveValue: 1000, getValue: 1200, percentDiff: 17, moves: [] },
+      partnerFit: { giveValue: 800, getValue: 1000, percentDiff: 20, moves: [] } })
+    expect(both).toMatchObject({ letter: 'B', partnerLetter: 'B', label: 'Good for both teams' })
+    const evaluate = vi.fn(async () => grade(1000, 1000))
+    expect(await evaluateCounterOffers({ grade: both, give: [], get: [], yourTargets: [target('Bench', 100)], theirTargets: [], evaluate })).toEqual([])
+    expect(evaluate).not.toHaveBeenCalled()
+  })
   it('excludes both the selected Yahoo identity and its verified Sleeper alias without conflating equal numeric IDs', () => {
     const targets = [
       { id: 'selected-yahoo', name: 'Same Name', position: 'LB', marketValue: 300, providerIdentity: { provider: 'yahoo' as const, id: '42' } },

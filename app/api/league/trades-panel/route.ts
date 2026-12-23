@@ -42,6 +42,11 @@ import { sleeperPlayerHeadshot } from '@/lib/sports-data/headshots'
 import { createLeagueTradeGrader, gradeDeal, loadNativePlayerNames, type LeagueTradeGrader } from '@/lib/decision-os/trade/leagueTradeGrader'
 import { gradeInputsFromNativeItems, gradeInputsFromPending } from '@/lib/decision-os/trade/tradeGradeInputs'
 import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
+import { gradeMultiTeamDeal, gradeTeamWith, multiTeamSides } from '@/lib/decision-os/trade/multiTeamTradeGrade'
+import { suggestionGradeFrom } from '@/lib/league-trade-engine/proposalPackageGrades'
+import { pairGrades, type DealGrades } from '@/lib/trades/teamGrades'
+import { gradeReasons } from '@/lib/trades/gradeReasons'
+import { resolveCoreDepth } from '@/lib/core-app/corePaywall'
 import { leagueTypeBasis } from '@/lib/league/leagueTypeGrading'
 import { teamLogoUrl } from '@/lib/core-app/teamLogo'
 import { loadWaiverPoolEnrichment } from '@/lib/waiver-wire/waiverPoolEnrichment'
@@ -52,6 +57,7 @@ import { importedTradeTimelineRows } from '@/lib/core-app/importedTradeTimeline'
 import { gradeProviderCompletedTrades } from '@/lib/provider-trades/providerCompletedGrades'
 import { buildProviderCompletedHistory } from '@/lib/provider-trades/providerCompletedHistory'
 import { pickChipFromTradeItem } from '@/lib/dynasty-core/dynastyDetails'
+import { roundOrdinal } from '@/lib/league-trade-engine/futurePickInventory'
 
 export const dynamic = 'force-dynamic'
 
@@ -127,6 +133,7 @@ async function gradeProviderOffers(
       give: gradeInputsFromPending(t.assetsGiven, t.provider ?? 'sleeper'),
       get: gradeInputsFromPending(t.assetsReceived, t.provider ?? 'sleeper'),
       viewerSide: true,
+      partner: t.counterpartyRosterExternalId ?? null,
     }))
   }))
   return out
@@ -218,13 +225,14 @@ async function knownPlayersFor(
 }
 
 function assetLabel(
-  item: { itemType: string; itemReference: string | null; metadata: unknown; fromRosterId?: string | null },
+  item: { itemType: string; itemReference: string | null; metadata: unknown; fromRosterId?: string | null; faabAmount?: number | null },
   sport = 'NFL',
   storedLogo: StoredLogo = null,
   known: KnownPlayers | null = null,
 ): {
   label: string; sublabel: string | null; playerId: string | null; team: string | null; headshotUrl: string | null; teamLogoUrl: string | null
   pick?: LeagueTradeAsset['pick']
+  faabAmount?: number
   seasonStatsSummary?: string[]
 } {
   const meta = item.metadata && typeof item.metadata === 'object' && !Array.isArray(item.metadata)
@@ -239,8 +247,11 @@ function assetLabel(
   const team = rawTeam ? rawTeam.trim().toUpperCase() : null
   const explicitHeadshot = typeof meta.headshotUrl === 'string' && meta.headshotUrl.trim() ? meta.headshotUrl.trim() : resolved?.imageUrl ?? null
   const pick = pickChipFromTradeItem(item)
+  // The builder stores neither a pick nor FAAB with a name, so both are worded here: the row's own id is not a label.
+  const faabAmount = itemType.includes('faab') ? Number(item.faabAmount ?? meta.faabAmount ?? meta.amount) : NaN
+  const pickLabel = pick ? (typeof meta.pickLabel === 'string' && meta.pickLabel.trim() ? meta.pickLabel.trim() : pickText(pick)) : null
   return {
-    label: name ?? item.itemReference ?? 'Asset',
+    label: name ?? (faabAmount > 0 ? `$${faabAmount} FAAB` : null) ?? pickLabel ?? item.itemReference ?? 'Asset',
     sublabel: [position, team].filter(Boolean).join(' · ') || null,
     playerId,
     team,
@@ -251,7 +262,13 @@ function assetLabel(
     ...(resolved?.seasonStatsSummary ? { seasonStatsSummary: resolved.seasonStatsSummary } : {}),
     // A pick's year, round and original team, from its own id; absent on every other asset.
     ...(pick ? { pick } : {}),
+    ...(faabAmount > 0 ? { faabAmount } : {}),
   }
+}
+
+/** "2027 1st", or "Round 3 pick" for a draft being run now. */
+function pickText(pick: NonNullable<LeagueTradeAsset['pick']>): string {
+  return pick.season ? `${pick.season} ${roundOrdinal(pick.round)}` : `Round ${pick.round} pick`
 }
 
 /**
@@ -299,6 +316,7 @@ async function buildNativeActiveTrades(
   sport = 'NFL',
   grader: GraderSource = lazyGrader(leagueId, userId),
   pirateKeeper = false,
+  email: string | null = null,
 ): Promise<LeagueTradeHistoryItem[]> {
   // Resolve the viewer's roster. Native AF leagues store the AF user id in
   // `platformUserId`; imported Sleeper leagues store the SLEEPER user id there,
@@ -385,8 +403,10 @@ async function buildNativeActiveTrades(
    * One row per id: `SportsPlayer` holds several for many players (see viewerNeedFactors).
    */
   const nameForId = await loadNativePlayerNames(active.flatMap((t) => t.items), leagueId)
-  const [known, keeperCosts] = await Promise.all([
+  const [known, tradeDepth, keeperCosts] = await Promise.all([
     knownPlayersFor(leagueId, sport, active.flatMap((t) => t.items)),
+    // What each asset does for the reader's roster is trade depth; the letters and each team's standing are not.
+    readsTradeDetail(userId, email),
     pirateKeeper ? latestPirateTradeSeason(leagueId).then(season => season ? projectPirateTradeKeeperCosts(leagueId, season) : null).catch(() => null) : null,
   ])
   const idolPlayers = await idolRidesAlongPlayers(leagueId, userId, active.flatMap((t) => t.items))
@@ -517,15 +537,32 @@ async function buildNativeActiveTrades(
       }, { resolveWorld: async () => world }).catch(() => null) : null
       /*
        * THE grade, from the viewer's side when they are in the deal, otherwise from the proposer's —
-       * the same side `sent`/`received` are rendered from. Two-team deals only: one gap cannot give
-       * three teams a letter each, and the receipt path already withholds for the same reason.
+       * the same side `sent`/`received` are rendered from. With 3 to 5 teams there is no other side to
+       * mirror, so every team is graded on what it sends against what it gets (`dealGrades`), and a reader
+       * that knows only one letter is told so instead of being handed someone else's.
        */
       const partyView = myRosterId != null && participantIds.includes(myRosterId)
       const openGive = gradeInputsFromNativeItems(t.items.filter((i) => i.fromRosterId === viewRosterId), nameForId)
       const openGet = gradeInputsFromNativeItems(t.items.filter((i) => i.toRosterId === viewRosterId), nameForId)
       const openGrade: TradeGradeView = participantIds.length === 2
-        ? await gradeDeal(await grader(), { give: openGive, get: openGet, viewerSide: partyView })
-        : { graded: false, reason: 'Only two-team trades are graded — one value gap cannot give three teams a letter each.', basis: null }
+        ? await gradeDeal(await grader(), { give: openGive, get: openGet, viewerSide: partyView, partner: participantIds.find((id) => id !== viewRosterId) ?? null })
+        : { graded: false, reason: `This is a ${participantIds.length}-team trade, so each team has its own grade.`, basis: null }
+      const dealGrades = await (async (): Promise<DealGrades> => {
+        const otherId = participantIds.find((id) => id !== viewRosterId)
+        if (participantIds.length === 2 && otherId) return {
+          teams: pairGrades(suggestionGradeFrom(openGrade), viewRosterId, otherId),
+          ...(partyView ? { why: gradeReasons(openGrade, { detail: tradeDepth }) } : {}),
+        }
+        const multi = await gradeMultiTeamDeal({
+          sides: multiTeamSides(participantIds, t.items, (items) => gradeInputsFromNativeItems(items, nameForId)),
+          grade: gradeTeamWith(gradeDeal, await grader(), partyView ? myRosterId : null),
+        })
+        return {
+          teams: multi.teams.map((team) => ({ rosterId: team.rosterId, grade: suggestionGradeFrom(team.grade) })),
+          fairness: multi.fairness.kind === 'incomplete' ? null : { kind: multi.fairness.kind, label: multi.fairness.label },
+          ...(partyView ? { why: gradeReasons(multi.teams.find((team) => team.rosterId === myRosterId)?.grade, { detail: tradeDepth }) } : {}),
+        }
+      })().catch(() => null)
       const graded = openGradeFields(openGrade, partyView ? 'viewer' : 'proposer')
       // The receipt for exactly this letter (Trade OS). Null until the receipts migration is applied.
       const receiptId = await receiptIdForGrade({
@@ -579,6 +616,7 @@ async function buildNativeActiveTrades(
         currentValueReceived: graded.currentValueReceived,
         leagueGrade: graded.leagueGrade,
         leagueGradeSide: graded.leagueGradeSide,
+        dealGrades,
         proposalCapturedAt: receipt?.capturedAt ?? decision?.evaluatedAt ?? null,
         decisionReceipt: receipt,
         // Asked for and the evaluation itself failed is still "asked for, not produced" — `null`.
@@ -1038,6 +1076,11 @@ function mapProviderTrades(
   }))
 }
 
+/** Whether this reader sees what each asset does for their roster, not only the letters. */
+async function readsTradeDetail(userId: string, email: string | null): Promise<boolean> {
+  try { return (await resolveCoreDepth(userId, 'trade_depth', { email })).unlocked } catch { return false }
+}
+
 /**
  * The same pending offers, in the shape a trade BUILDER can reload.
  *
@@ -1051,11 +1094,17 @@ function mapProviderTrades(
  * sent and an offer they received both list what leaves their roster under
  * `give`. Flipping on direction would show their own outgoing offer backwards.
  */
-function builderOffers(
+async function builderOffers(
   pending: PendingProviderTrade[],
   evaluations: Map<string, ProviderPendingEvaluation> = new Map(),
   grades: Map<string, TradeGradeView> = new Map(),
+  viewer: { userId: string; email: string | null },
 ) {
+  const detail = pending.length > 0 && await readsTradeDetail(viewer.userId, viewer.email)
+  const dealGrades = (id: string): DealGrades | null => {
+    const grade = grades.get(id)
+    return grade ? { teams: pairGrades(suggestionGradeFrom(grade), 'you', 'them'), why: gradeReasons(grade, { detail }) } : null
+  }
   const asset = (a: PendingTradeAsset) => ({
     playerId: a.playerId,
     name: a.playerName,
@@ -1072,12 +1121,15 @@ function builderOffers(
     transactionId: t.transactionId,
     direction: t.proposedByViewer ? ('outgoing' as const) : ('incoming' as const),
     partnerName: t.proposedByViewer ? 'Awaiting response' : t.proposedBy,
+    otherTeamName: t.proposedByViewer ? t.counterpartyName ?? null : t.proposedBy,
     proposedAt: t.proposedAt,
     give: t.assetsGiven.map(asset),
     get: t.assetsReceived.map(asset),
     evaluation: evaluations.get(t.transactionId) ?? null,
     /** THE grade for this offer, from the viewer's side — what the inbox shows beside it. */
     leagueGrade: grades.get(t.transactionId) ?? null,
+    /** Both teams' letters and the viewer's reasons. The teams are `you` and `them`: an offer names no AF roster. */
+    dealGrades: dealGrades(t.transactionId),
   }))
 }
 
@@ -1089,11 +1141,13 @@ export async function GET(req: NextRequest) {
     const { getTradeCategorySnapshot } = await import('@/lib/decision-os/trade/categorySnapshotRequest')
     return getTradeCategorySnapshot(req)
   }
-  const session = (await getServerSession(authOptions as never)) as { user?: { id?: string } } | null
+  const session = (await getServerSession(authOptions as never)) as { user?: { id?: string; email?: string | null } } | null
   const userId = session?.user?.id
   if (!userId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
+
+  const viewer = { userId, email: session?.user?.email ?? null }
 
   const leagueId = req.nextUrl.searchParams?.get('leagueId')?.trim()
   if (!leagueId) {
@@ -1153,7 +1207,7 @@ export async function GET(req: NextRequest) {
     const categoryUpload = ['MLB', 'NHL', 'NBA'].includes(String(league.sport)) && ['espn', 'yahoo', 'fantrax'].includes(platform) &&
       (platform === 'espn' || ['categories', 'roto'].includes((await import('@/lib/core-app/weeklyCapabilities')).weeklyFormat(league)))
     const [activeTrades, nativeHistory, providerHistory] = await Promise.all([
-      buildNativeActiveTrades(leagueId, userId, league.sport, grader, isPirateLeague(league) && league.leagueType === 'keeper'),
+      buildNativeActiveTrades(leagueId, userId, league.sport, grader, isPirateLeague(league) && league.leagueType === 'keeper', viewer.email),
       buildNativeTradeHistory(league, userId),
       /*
        * The league's own completed trades on ESPN / Yahoo / MFL / Fleaflicker — synced into `LeagueTrade`,
@@ -1254,7 +1308,7 @@ export async function GET(req: NextRequest) {
           leagueUrl: yahooLeagueUrl,
           weeksUnanswered: 0,
         },
-        pendingOffers: builderOffers(scan.trades, evaluations, grades),
+        pendingOffers: await builderOffers(scan.trades, evaluations, grades, viewer),
       })
     }
 
@@ -1328,7 +1382,7 @@ export async function GET(req: NextRequest) {
           leagueUrl: espnUrl,
           weeksUnanswered: 0,
         },
-        pendingOffers: builderOffers(trades, new Map(), grades).map((o) => ({
+        pendingOffers: (await builderOffers(trades, new Map(), grades, viewer)).map((o) => ({
           ...o,
           dropNote: dropLines.get(o.transactionId) ?? null,
           expiresAt: expiries.get(o.transactionId) ?? null,
@@ -1369,7 +1423,7 @@ export async function GET(req: NextRequest) {
         leagueUrl: null as string | null,
         weeksUnanswered: 0,
       },
-      pendingOffers: [] as ReturnType<typeof builderOffers>,
+      pendingOffers: [] as Awaited<ReturnType<typeof builderOffers>>,
     })
   }
 
@@ -1462,7 +1516,7 @@ export async function GET(req: NextRequest) {
         .catch(() => ({ rows: [], available: false }))
     : null
   const [nativeTrades, nativeHistory, pendingScan] = await Promise.all([
-    buildNativeActiveTrades(leagueId, userId, league.sport, grader).catch((err) => {
+    buildNativeActiveTrades(leagueId, userId, league.sport, grader, false, viewer.email).catch((err) => {
       console.error('[trades-panel] native trades for imported league failed', { leagueId, err })
       return [] as LeagueTradeHistoryItem[]
     }),
@@ -1644,7 +1698,7 @@ export async function GET(req: NextRequest) {
       weeksRequested: pendingScan.weeksRequested,
       weeksAnswered: pendingScan.weeksAnswered,
     },
-    pendingOffers: builderOffers(providerPending, providerEvaluations, providerGrades),
+    pendingOffers: await builderOffers(providerPending, providerEvaluations, providerGrades, viewer),
   })
 }
 

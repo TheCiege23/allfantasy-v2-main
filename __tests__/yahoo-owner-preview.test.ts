@@ -17,6 +17,12 @@ import { getImportPlatformStatus } from '@/lib/league-import/provider-ui-config'
 const getServerSessionMock = vi.hoisted(() => vi.fn())
 const requireVerifiedUserMock = vi.hoisted(() => vi.fn())
 
+/* Yahoo is live, so these run against the config with it switched off: closing it must still close it all. */
+vi.mock('@/lib/league-import/provider-ui-config', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/league-import/provider-ui-config')>()
+  real.IMPORT_PROVIDER_UI_OPTIONS.find((o) => o.provider === 'yahoo')!.available = false
+  return real
+})
 vi.mock('next-auth', () => ({ getServerSession: getServerSessionMock }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
 vi.mock('@/lib/auth-guard', () => ({ requireVerifiedUser: requireVerifiedUserMock, requireAgeConfirmedUser: requireVerifiedUserMock }))
@@ -81,6 +87,13 @@ describe('the allowlist itself', () => {
     expect(isYahooOpenForUser(OWNER)).toBe(false)
   })
 
+  it('opens only Yahoo, and only for listed ids, on the import routes', async () => {
+    const { isImportProviderOpenForUser } = await import('@/lib/yahoo/yahooAvailability')
+    expect(isImportProviderOpenForUser('yahoo', OWNER)).toBe(true)
+    expect(isImportProviderOpenForUser('yahoo', OTHER)).toBe(false)
+    expect(isImportProviderOpenForUser('sleeper', null)).toBe(true)
+  })
+
   it('does not open Yahoo for the product — the import config still says coming soon', () => {
     expect(getImportPlatformStatus('yahoo')).toBe('coming_soon')
   })
@@ -120,6 +133,68 @@ describe.each([
     const location = await hit()
     expect(comingSoon(location)).toBe(true)
     expect(location).not.toMatch(/\/login\?/)
+  })
+})
+
+const gateMock = vi.hoisted(() => vi.fn())
+const listLeaguesMock = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/league-import/commissionerGate', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  assertImportCommissioner: gateMock,
+}))
+vi.mock('@/lib/league-import/yahoo/YahooLeagueFetchService', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  listYahooLeaguesForAccount: listLeaguesMock,
+}))
+vi.mock('@/lib/analytics/importFunnel', () => ({ recordImportStarted: vi.fn() }))
+
+describe('the Yahoo API import routes', () => {
+  const post = async (modulePath: string, userId: string, body: Record<string, unknown>) => {
+    requireVerifiedUserMock.mockResolvedValue({ ok: true, userId, profile: {} })
+    const { POST } = (await import(modulePath)) as { POST: (r: unknown) => Promise<Response> }
+    return POST(createMockNextRequest('http://localhost:3000/x', { method: 'POST', body: JSON.stringify(body) }))
+  }
+  const discover = '@/app/api/leagues/import/discover/route'
+  const preview = '@/app/api/leagues/import/preview/route'
+
+  beforeEach(() => {
+    gateMock.mockReset().mockResolvedValue({ ok: false, reason: 'REACHED_COMMISSIONER_GATE' })
+    listLeaguesMock.mockReset().mockResolvedValue([])
+  })
+
+  it('discover: lists for an allowlisted user, coming soon for anyone else', async () => {
+    expect((await post(discover, OWNER, { provider: 'yahoo' })).status).toBe(200)
+    expect(listLeaguesMock).toHaveBeenCalledWith(OWNER)
+    listLeaguesMock.mockClear()
+
+    const refused = await post(discover, OTHER, { provider: 'yahoo' })
+    expect(refused.status).toBe(400)
+    expect((await refused.json()).code).toBe('coming_soon')
+    expect(listLeaguesMock).not.toHaveBeenCalled()
+  })
+
+  it('preview: an allowlisted user still has to pass the commissioner gate; others never reach it', async () => {
+    const body = { provider: 'yahoo', sourceId: '461.l.777' }
+    expect((await (await post(preview, OWNER, body)).json()).error).toBe('REACHED_COMMISSIONER_GATE')
+    gateMock.mockClear()
+
+    const refused = await post(preview, OTHER, body)
+    expect((await refused.json()).code).toBe('coming_soon')
+    expect(gateMock).not.toHaveBeenCalled()
+  })
+
+  it('commit: an allowlisted user still has to pass the commissioner gate; others never reach it', async () => {
+    const commit = '@/app/api/leagues/import/commit/route'
+    const body = { provider: 'yahoo', sourceId: '461.l.777' }
+    getServerSessionMock.mockResolvedValue({ user: { id: OWNER } })
+    expect((await (await post(commit, OWNER, body)).json()).error).toBe('REACHED_COMMISSIONER_GATE')
+    expect(gateMock).toHaveBeenCalledTimes(1)
+    gateMock.mockClear()
+
+    getServerSessionMock.mockResolvedValue({ user: { id: OTHER } })
+    const refused = await post(commit, OTHER, body)
+    expect((await refused.json()).code).toBe('coming_soon')
+    expect(gateMock).not.toHaveBeenCalled()
   })
 })
 

@@ -362,3 +362,25 @@ League creation had football-only fallbacks: an NBA devy league was given `colle
 roster comes from the NBA dynasty template), college-side scoring for an NBA devy league (it is stash-only), and
 the id link that would let promotion run without the commissioner.
 
+## B-10 — B-08's "the draft pool now orders basketball by recruiting rank" WAS ONLY HALF TRUE — **CORRECTED 2026-12-22**
+
+B-08 changed the QUERY's `ORDER BY`. That decides which 200 prospects are read and nothing else: two later sorts
+re-order every entry by ADP, then projected scoring, then name (`compareDraftEntriesByStableRank` on the server,
+`applyPoolSort` in the draft room), and a prospect has no ADP. So the board, and auto-pick, did not lead with
+the best recruit. The claim was written from the query and never checked against a board.
+
+Found by running one NBA Devy league end to end (`__tests__/devy/nba-devy-draft-db.test.ts`, real PostgreSQL):
+the first assertion on the board failed. Fixed by carrying `recruitingRank` on a devy league's college entries
+through to both sorts. Not for C2C, whose college players score: that board stays on projected scoring.
+
+The same run found two more, neither about CBBD:
+
+- **The college draft had 4 rounds for 5 devy seats** in an NBA devy league (a football-only fallback).
+- **A Devy / C2C league's pro startup picks never reached a roster.** When the pro draft completes it opens the
+  college draft, and the finalizer read the newest session, the unstarted college one. The season roster was
+  later built from the college board alone: 40 prospects and 0 of 168 pros in the test league. Any sport. No
+  production league had completed both drafts on 2026-12-22, so nothing live was damaged. The roster half was
+  fixed the same day by the draft-recovery rework (#4991, `followUp` in `completeDraftSession`); the season
+  half is fixed here (`syncCompletedDraftToRedraftSeason` now includes the pro board for a college draft, as
+  it already did the veteran board for a rookie draft).
+

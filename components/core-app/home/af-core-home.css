@@ -160,6 +160,30 @@
   cursor: pointer;
 }
 
+/* Pending summary. Keep the existing role controls and actions above it usable. */
+.af-home-loading {
+  margin: 4px 0 22px;
+  min-height: 9rem;
+  padding: 12px 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  color: var(--text2);
+}
+.af-home-loading strong {
+  display: block;
+  font-size: clamp(20px, 2vw, 26px);
+  line-height: 1.25;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.af-home-loading span { display: block; margin-top: 4px; color: var(--accent); }
+.af-home-loading p { margin: 10px 0 0; }
+.af-home-loading .af-home-loading-warning { color: var(--warn); }
+
+/* Manage leagues already shows the scoped count or the single league name. */
+.af-core:has(.af-run-overview) .af-home-loading span { display: none; }
+
 /* ── Scope note (a filtered home says so above everything else) ───────── */
 .af-home-scope {
   display: flex;

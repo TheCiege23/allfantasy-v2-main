@@ -99,6 +99,8 @@ export interface PendingProviderTrade {
   /** Provider roster/team ids, used only to join into canonical rosters. */
   viewerRosterExternalId?: string | null
   counterpartyRosterExternalId?: string | null
+  /** The other team's name, when the platform gave one: an offer the viewer sent is `proposedBy` "You". */
+  counterpartyName?: string | null
   /** Provider lifecycle. Older callers can omit it and are treated as pending. */
   lifecycleStatus?: 'pending' | 'complete'
 }
@@ -513,6 +515,7 @@ export async function scanPendingSleeperTrades(args: {
           lifecycleStatus,
           viewerRosterExternalId: String(userRosterId),
           counterpartyRosterExternalId: String(otherRosterId ?? '') || null,
+          counterpartyName: otherManager?.metadata?.team_name || otherManager?.display_name || null,
         }
         if (lifecycleStatus === 'pending') out.push(row)
         else completed.push(row)

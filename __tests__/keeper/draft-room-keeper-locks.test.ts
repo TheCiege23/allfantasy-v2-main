@@ -14,9 +14,11 @@ describe('the draft room treats keeper locks as taken', () => {
     expect(src).toMatch(/^\s*const keeperLocks = \(session as DraftSessionSnapshot \| null\)\?\.keeper\?\.locks$/m)
   })
   it('both taken sets (by name and by id) include picks made and keeper locks', () => {
-    const merged = src.match(/\[\.\.\.\(session\?\.picks \?\? \[\]\), \.\.\.\(keeperLocks \?\? \[\]\)\]/g) ?? []
-    expect(merged).toHaveLength(2)
-    expect(src).toMatch(/^\s*\[session\?\.picks, keeperLocks\],$/m)
-    expect(src).toMatch(/^\s*\}, \[session\?\.picks, keeperLocks\]\)$/m)
+    expect(src).toContain('const picks = session?.picks ?? []')
+    expect(src).toContain('for (const pick of [...picks, ...(keeperLocks ?? [])])')
+    expect(src).toContain("!('isKeeper' in pick)")
+    expect(src).toContain('if (id) draftedPlayerIds.add(id)')
+    expect(src).toContain('if (name) draftedNames.add(name)')
+    expect(src).toContain('}, [session, keeperLocks])')
   })
 })

@@ -53,12 +53,12 @@ import {
   categoryLeagueReason,
   indexBoard,
   meetsSampleBar,
-  multiSeasonFormatReason,
   isProspectLeagueType,
   isFantraxCampusProjectionLeague,
   MIN_SAMPLE_GAMES,
   replacementFromLineups,
   replacementFromRosters,
+  withUnmatchedHeld,
   sampleGamesFromReasons,
   type BoardPlayer,
   type LineupSlot,
@@ -366,18 +366,13 @@ export async function loadSportPointsBase(args: {
   /** A current-season points board for Fantrax Campus-to-Canton lineups. */
   projectionOnly?: boolean
   includeScheduleEvidence?: boolean
-  /** In-season scoring can inform advice even when a separate contract model is required. */
-  productionOnly?: boolean
 }): Promise<SportPointsBaseResult> {
   const { sport, league } = args
   const now = args.now ?? new Date()
 
   const projectionOnly = Boolean(args.projectionOnly && league?.season && isFantraxCampusProjectionLeague(sport, league))
-  const formatRestriction = league && multiSeasonFormatReason(league.leagueType, sport)
-  if (formatRestriction && !projectionOnly && !args.productionOnly) return { ok: false, reason: formatRestriction }
   const valuation = valuationFor(sport, league, args.format)
   if ('refuse' in valuation) return { ok: false, reason: valuation.refuse }
-  if (projectionOnly && valuation.kind !== 'points' && formatRestriction) return { ok: false, reason: formatRestriction }
   /*
    * NBA, NHL and college projections store the vendor's stat names and go through the box-score
    * normalizer here. MLB's are stored ALREADY in the engine's keys (`mlbPerGameRates`) — the normalizer
@@ -1065,7 +1060,8 @@ async function finishBoard(args: {
       }
       const completeRosters = args.rosterRows.length === teams && args.rosterRows.every((row) => rosteredIdsOf(row.playerData).length > 0)
       if ((!counts.size || completeRosters) && mapped / rostered.length >= MIN_ROSTER_MAPPING) {
-        replacementByPosition = replacementFromRosters(board, onBoard, { splitPositions: counts.size > 0 })
+        const held = withUnmatchedHeld(board, onBoard, rostered.length - mapped, (p) => Boolean(p.rosterAlias))
+        replacementByPosition = replacementFromRosters(board, held, { splitPositions: counts.size > 0 })
         verifiedWire = replacementByPosition.size > 0
       }
       else if (sport === 'NCAAB' && rosterProvider === 'fantrax' && completeRosters) {
@@ -1095,6 +1091,7 @@ async function finishBoard(args: {
       board,
       replacementByPosition,
       ...(counts.size ? { replacementSlots: lineup.slots, replacementWireEstimated: !verifiedWire } : {}),
+      startersPerTeam: lineup.slots.reduce((n, s) => n + s.count, 0),
       ...(rosterIndex ? { rosterIndex } : {}),
       ...(requireProviderId ? { requireProviderId } : {}),
       ...(rosterProvider ? { rosterProvider } : {}),

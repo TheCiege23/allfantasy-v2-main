@@ -390,7 +390,13 @@ test.describe('@simulation full click audit', () => {
     // still answer; the visitor just has to be signed in to reach the tab.
     await signInAs(page, { id: 'e2e-simulation-user' })
     await page.goto('/leagues/league_sim_1?tab=Standings%2FPlayoffs')
-    await expect(page.getByRole('heading', { name: 'Season & playoff forecast' }).first()).toBeVisible()
+    /*
+     * 60 s, not the default 5. This is the first visit to the league page in this test, and the page
+     * loads its league context after it paints: on core run 51056807681 the screen still read
+     * "Loading league context..." when the 5 s ran out, on two of three attempts (the third died on
+     * ERR_EMPTY_RESPONSE). It passed on retry in the runs before. A heading that never comes still fails.
+     */
+    await expect(page.getByRole('heading', { name: 'Season & playoff forecast' }).first()).toBeVisible({ timeout: 60_000 })
     await page.getByLabel('Season simulation selector').fill('2027')
     await page.getByLabel('Week simulation selector').fill('5')
     await page.getByLabel('Simulation count selector').selectOption('3000')

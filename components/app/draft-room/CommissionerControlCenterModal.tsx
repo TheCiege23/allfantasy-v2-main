@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import type { DraftUISettings, TimerMode } from '@/lib/draft-defaults/DraftUISettingsResolver'
 import { CUSTOM_TIMER_MAX_SECONDS } from '@/lib/draft/draftSettingsPolicy'
+import { DraftInventorySettings } from './DraftInventorySettings'
 import { DEFAULT_TRADE_RULES } from '@/lib/commissioner-ai-draft-manager/types'
 import { DraftImportFlow } from './DraftImportFlow'
 import { SwapManagerModal } from './SwapManagerModal'
@@ -36,6 +37,7 @@ const TIMER_MODE_OPTIONS: Array<{ value: TimerMode; label: string }> = [
 ]
 
 export type CommissionerControlCenterModalProps = {
+  onInventorySaved?: () => void
   leagueId: string
   draftStatus: string
   draftType?: string
@@ -105,6 +107,7 @@ export type CommissionerControlCenterModalProps = {
 
 export function CommissionerControlCenterModal({
   leagueId,
+  onInventorySaved,
   draftStatus,
   draftType,
   draftUISettings,
@@ -706,6 +709,7 @@ export function CommissionerControlCenterModal({
           purpose="These take effect the moment you press them."
           className={isFinal ? 'hidden' : undefined}
         >
+          {isPreDraft && <DraftInventorySettings leagueId={leagueId} onSaved={onInventorySaved} />}
           {isPreDraft && poolReadiness ? (
             <div
               className={`rounded-lg border px-3 py-2 text-[12px] ${

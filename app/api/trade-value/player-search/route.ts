@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getFantasyCalcValuesDbFirst } from '@/lib/fantasycalc-db'
+import { loadLeagueBaseChart } from '@/lib/trade-value/leagueBaseChart'
 import { searchPlayers } from '@/lib/data/players'
 import { collapseSamePersonRows } from '@/lib/data/samePersonRows'
 import { SUPPORTED_SPORTS, normalizeToSupportedSport, type SupportedSport } from '@/lib/sport-scope'
@@ -184,14 +185,21 @@ export async function GET(req: NextRequest) {
         : platform === 'sleeper' ? resolveSleeperRosterPlayers(ids, metrics.sport)
         : isNativePlatform(platform) ? resolveNativeRosterPlayers(ids, metrics.sport)
         : resolveProviderRosterPlayers(platform, ids, metrics.sport)).catch(() => null)
+      // A player AllFantasy has too few recent trades for shows the chart price his grade will use.
+      const chartPrice = metrics.sport === 'NFL' && platform === 'sleeper' &&
+        metrics.rows.some((row) => row.rosterPlayerId && row.tradeValue == null && row.dynastyTradeValue == null)
+        ? await loadLeagueBaseChart(leagueRow) : null
       const rows = metrics.rows.map((row) => {
         const identity = row.rosterPlayerId ? identities?.get(row.rosterPlayerId) : null
+        const afValue = row.dynastyTradeValue ?? row.tradeValue
+        const chartValue = afValue == null ? chartPrice?.(row.rosterPlayerId, row.position) ?? null : null
         return {
           kind: 'player', sport: metrics.sport, playerId: row.rosterPlayerId ?? row.playerId, name: row.playerName,
           position: row.position, team: identity?.team ?? row.team ?? null, headshotUrl: identity?.imageUrl ?? null,
           rollingInsightsId: identity && 'rollingInsightsId' in identity ? identity.rollingInsightsId : null,
-          value: row.dynastyTradeValue ?? row.tradeValue,
-          valueUnit: row.tradeValueUnit, rank: row.rank, weeklyProjection: row.weekly, source: 'allfantasy',
+          value: afValue ?? chartValue,
+          valueUnit: chartValue == null ? row.tradeValueUnit : 'market points', rank: row.rank, weeklyProjection: row.weekly,
+          source: chartValue == null ? 'allfantasy' : 'fantasycalc',
           ...(platform === 'sleeper' && row.rosterPlayerId ?
             { providerIdentity: { provider: 'sleeper', id: row.rosterPlayerId, position: row.position } } : {}),
         }

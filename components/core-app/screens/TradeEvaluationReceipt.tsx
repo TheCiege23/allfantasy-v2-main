@@ -18,8 +18,10 @@ function Evaluation({ title, grade }: { title: string; grade: Receipt['grade'] }
     <h3>{copy(title)}</h3>
     {grade.graded ? <>
       {grade.letterBasis === 'your_team' && grade.market
-        ? <p>{copy("Your grade, for your team: ")}<strong>{copy(grade.letter)}</strong>{copy(" · Market: ")}<strong>{copy(grade.market.letter)}</strong>{copy(" · Other team, on the market: ")}<strong>{copy(grade.partnerLetter)}</strong>{copy(" · ")}{copy(grade.percentDiff > 0 ? '+' : '')}{copy(grade.percentDiff)}{copy("%")}</p>
+        ? <p>{copy("Your grade, for your team: ")}<strong>{copy(grade.letter)}</strong>{copy(" · Market: ")}<strong>{copy(grade.market.letter)}</strong>{copy(grade.partnerLetterBasis === 'their_team' ? " · Other team, for their team: " : " · Other team, on the market: ")}<strong>{copy(grade.partnerLetter)}</strong>{copy(" · ")}{copy(grade.percentDiff > 0 ? '+' : '')}{copy(grade.percentDiff)}{copy("%")}</p>
         : <p>{copy("Your value grade: ")}<strong>{copy(grade.letter)}</strong>{copy(" · Other team: ")}<strong>{copy(grade.partnerLetter)}</strong>{copy(" · ")}{copy(grade.percentDiff > 0 ? '+' : '')}{copy(grade.percentDiff)}{copy("%")}</p>}
+      {grade.standingNotes?.you ? <p>{copy(grade.standingNotes.you)}</p> : null}
+      {grade.standingNotes?.partner ? <p>{copy("Other team: ")}{copy(grade.standingNotes.partner)}</p> : null}
       <p>{copy(grade.basis)}</p>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 230px), 1fr))', gap: 16 }}>
         {(['give', 'get'] as const).map(side => <div key={side}>

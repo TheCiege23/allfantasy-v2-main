@@ -31,6 +31,25 @@ describe('Core summary critical path', () => {
       expect(db.sportsInjury.findMany).toHaveBeenCalledTimes(1)
     } finally { pending.resolve([]); await result }
   })
+  it('starts only claimed live checks before format data arrives, then waits for it', async () => {
+    const format = gate<any[]>()
+    db.league.findMany.mockReturnValueOnce(format.promise)
+    db.leagueTeam.findMany.mockResolvedValue([team('L1')])
+    let done = false
+    const summary = getDash34Data('user-fixture', [league('L1'), league('L2')])
+      .then(result => { done = true; return result })
+    try {
+      await vi.waitFor(() => expect(live).toHaveBeenCalledWith('L1', expect.objectContaining({ platformUserId: 'owner-L1' })))
+      expect(live).toHaveBeenCalledTimes(1)
+      expect(done).toBe(false)
+    } finally {
+      format.resolve([])
+      await summary
+    }
+    expect(done).toBe(true)
+    expect(live).toHaveBeenCalledTimes(1)
+  })
+
   it('starts the owned roster and live provider while elimination is pending', async () => {
     const pending = gate<any[]>()
     db.leagueTeam.findMany.mockResolvedValue([team('L1')])

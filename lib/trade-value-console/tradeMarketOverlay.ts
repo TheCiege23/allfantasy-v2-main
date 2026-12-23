@@ -14,6 +14,7 @@ import {
 } from '@/lib/trade-market/afTradeMarketReads'
 import type { TradeConsolePlayerLine, TradeConsoleTradeMarket } from './types'
 import { applyLeagueAdjustments } from '@/lib/trade-value/leagueTradeValue'
+import { isAdjustableChartLine } from '@/lib/trade-value/baseChartPrice'
 import { bookKey } from '@/lib/trade-market/formatMarkets'
 import { learnedPickAdjustment, learnedPicksOn, loadLearnedTables, type LearnedTables } from '@/lib/trade-market/learnedInGrades'
 
@@ -22,8 +23,8 @@ import { learnedPickAdjustment, learnedPicksOn, loadLearnedTables, type LearnedT
  *
  * WHICH MARKET: the book the grade's own chart is (`bookForChart`) — dynasty/redraft × 1QB/superflex —
  * so a superflex grade reads values measured from superflex trades, never 1QB ones. Applied only to
- * players the chart priced (`pricedSource === 'fantasycalc'`); a defender priced by the league's own
- * scoring, a pick and FAAB are left exactly as priced.
+ * players the chart priced (`isAdjustableChartLine`); a defender priced by the league's own scoring, a
+ * pick, FAAB, and a saved league's AllFantasy or base-chart price are left exactly as priced.
  *
  * WHICH LINEUP: the league's own starting lineup, or the format the open analyzer was told. A position
  * moves only where `computeLineupFactors` measured — with breadth — that leagues starting more (or
@@ -132,7 +133,7 @@ export function buildTradeMarketOverlay(args: {
     const ls = side === 'give' ? args.giveLines : args.getLines
     const ps = side === 'give' ? args.givePriced : args.getPriced
     ls.forEach((l, i) => {
-      const priced = !l.unpriced && l.pricedSource === 'fantasycalc'
+      const priced = isAdjustableChartLine(l)
       const chartValue = ps[i]?.assetValue.marketValue ?? null
       let m: LeagueValueAdjustment | null = null
       let u: LeagueValueAdjustment | null = null
@@ -186,7 +187,7 @@ export function buildTradeMarketOverlay(args: {
     })
   }
 
-  const positions = [...args.giveLines, ...args.getLines].filter((l) => l.pricedSource === 'fantasycalc').map((l) => l.position)
+  const positions = [...args.giveLines, ...args.getLines].filter(isAdjustableChartLine).map((l) => l.position)
   const note = lineupNote(args.lineupFactors ?? null, args.lineup ?? null, positions)
   if (lines.length === 0 && !note && picksMoved === 0) return null
   const generated = latest as Date | null

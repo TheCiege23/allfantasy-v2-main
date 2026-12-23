@@ -13,7 +13,7 @@ import { act, cleanup, fireEvent, render, renderHook, waitFor } from '@testing-l
 vi.mock('next-auth/react', () => ({ useSession: () => ({ update: vi.fn() }), signIn: vi.fn() }))
 vi.mock('@/lib/state-consistency/state-events', () => ({ dispatchStateRefreshEvent: vi.fn() }))
 
-import { useSettingsProfile } from '@/hooks/useSettingsProfile'
+import { __resetSharedProfileLoadForTests, useSettingsProfile } from '@/hooks/useSettingsProfile'
 
 const PROFILE = { userId: 'u1', username: 'guap', displayName: 'Guap' }
 type Step = { status: number; body?: unknown } | 'network'
@@ -38,6 +38,8 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.useRealTimers()
+  // The hook shares one load across instances for ten seconds; each test here starts from a cold page.
+  __resetSharedProfileLoadForTests()
 })
 
 describe('useSettingsProfile refetch', () => {

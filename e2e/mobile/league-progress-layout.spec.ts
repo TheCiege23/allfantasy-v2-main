@@ -69,3 +69,13 @@ for (const width of [320, 390, 1440]) {
     expect(failures).toEqual([])
   })
 }
+
+// The pill sets its own size, so this is the size a row gets unless a stylesheet overrides it. The rows that are
+// still too narrow for it hold the old 11px (the last rule in components/core-app/af-core.css).
+test('league progress text is at least 12px', async ({ page }) => {
+  await page.setContent(`<main class="af-core">${results.map(panels).join('')}</main>`)
+  const sizes = await page.locator('[data-league-progress]')
+    .evaluateAll(nodes => nodes.map(node => parseFloat(getComputedStyle(node).fontSize)))
+  expect(sizes).toHaveLength(results.length * 5)
+  expect(Math.min(...sizes)).toBeGreaterThanOrEqual(12)
+})

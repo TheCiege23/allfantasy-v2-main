@@ -89,7 +89,14 @@ test.describe('@schedule commissioner schedule settings panel', () => {
     await page.getByLabel('Regular season length').fill('20')
     await page.getByLabel('Matchup cadence').selectOption('round')
     await page.getByLabel('Head-to-head / points behavior').selectOption('both')
-    await page.getByLabel('Lock time behavior').selectOption('manual')
+    /*
+     * "Lock time behavior" is no longer a choice. ScheduleSettingsPanel removed it on 2026-11-23:
+     * nothing enforced the setting (the lock reads sportConfig.lineupLockType), and the owner's rule
+     * is per player in every sport, so the screen states that rule instead. Selecting it here
+     * waited out the whole test timeout.
+     */
+    await expect(page.getByTestId('schedule-lineup-lock-rule')).toContainText('Lineup lock')
+    await expect(page.getByLabel('Lock time behavior')).toHaveCount(0)
     await page.getByLabel('Scoring period behavior').selectOption('daily_rolling')
     await page.getByLabel('Reschedule handling').selectOption('use_original_time')
     await page.getByLabel('Playoff transition point').fill('17')
@@ -103,7 +110,8 @@ test.describe('@schedule commissioner schedule settings panel', () => {
     expect(latest.regularSeasonLength).toBe(20)
     expect(latest.matchupCadence).toBe('round')
     expect(latest.headToHeadBehavior).toBe('both')
-    expect(latest.lockTimeBehavior).toBe('manual')
+    // The form still carries the stored value through untouched; the commissioner cannot change it.
+    expect(latest.lockTimeBehavior).toBe('first_game')
     expect(latest.scoringPeriodBehavior).toBe('daily_rolling')
     expect(latest.rescheduleHandling).toBe('use_original_time')
     expect(latest.playoffTransitionPoint).toBe(17)

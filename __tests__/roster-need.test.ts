@@ -99,6 +99,51 @@ describe('computeRosterNeed', () => {
   })
 })
 
+/*
+ * 🛑 "YOUR QB SLOTS ARE EXACTLY FILLED", TO A SUPERFLEX TEAM WITH ONE QUARTERBACK (trade engine audit, 2026-12-21).
+ * A spare back can stand in the superflex slot, so it never counted as open and the second quarterback was never a
+ * need — in the format where he is the most expensive one.
+ */
+describe('a superflex slot with no quarterback in it is an open quarterback spot', () => {
+  const SKILL = ['RB', 'RB', 'RB', 'RB', 'WR', 'WR', 'WR', 'WR', 'TE', 'K', 'DEF']
+  const needWith = (qbs: string[], starters: string[] = SUPERFLEX) =>
+    computeRosterNeed({ requirements: readSlotRequirements(starters)!, rostered: [...qbs, ...SKILL] })
+  const price = (qbs: string[], starters?: string[]) =>
+    counterpartyPriceDelta({ position: 'QB', need: needWith(qbs, starters), subject: 'you' })!
+
+  it('🛑 one quarterback: another is worth more, and the reason names the spot', () => {
+    const d = price(['QB'])
+    expect(d.factor).toBeGreaterThan(1)
+    expect(d.basis).toBe('you have no second quarterback for your superflex spot')
+    // The slot itself is not empty: a spare back starts there, so no other position reads as short.
+    expect(needWith(['QB']).unfilledFlex).toBe(0)
+  })
+
+  it('no quarterback at all is the bigger hole', () => {
+    const d = price([])
+    expect(d.factor).toBeGreaterThan(price(['QB']).factor)
+    expect(d.basis).toContain('you cannot fill 1 QB slot or your superflex spot')
+  })
+
+  it('two quarterbacks fill both; only a third is surplus', () => {
+    expect(price(['QB', 'QB'])).toEqual({ factor: 1, basis: 'your QB slots are exactly filled' })
+    const three = price(['QB', 'QB', 'QB'])
+    expect(three.factor).toBeLessThan(1)
+    expect(three.basis).toContain('you already start 2 QB and carry 1 more')
+  })
+
+  it('[control] a one-quarterback league is unchanged', () => {
+    expect(price(['QB'], ONE_QB)).toEqual({ factor: 1, basis: 'your QB slots are exactly filled' })
+    expect(price(['QB', 'QB'], ONE_QB).factor).toBeLessThan(1)
+  })
+
+  it('a lineup whose only quarterback spot is the superflex reads it the same way', () => {
+    const starters = ['SUPER_FLEX', 'RB', 'RB', 'WR', 'WR', 'TE', 'K', 'DEF']
+    expect(price([], starters).basis).toBe('you have no quarterback for your superflex spot')
+    expect(price(['QB'], starters).factor).toBe(1)
+  })
+})
+
 describe('counterpartyPriceDelta: a preference, stated as one', () => {
   const need = computeRosterNeed({
     requirements: readSlotRequirements(ONE_QB)!,

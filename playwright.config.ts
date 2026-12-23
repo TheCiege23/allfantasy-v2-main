@@ -29,10 +29,34 @@ const PLAYWRIGHT_DIST_DIR =
 const MOBILE_SPECS = /[\\/]e2e[\\/]mobile[\\/].*\.spec\.ts$/;
 const NBA_SURVIVOR_OPT_IN_SPEC = /[\\/]e2e[\\/]nba-survivor-authenticated-rehearsal\.spec\.ts$/;
 const ZOMBIE_REHEARSAL_SPEC = /[\\/]e2e[\\/]zombie-(?:four-sport-native|provider-week)-rehearsal\.spec\.ts$/;
+/*
+ * The two specs a core shard cannot finish, and why they run in a lane of their own.
+ *
+ * `/admin` and the league workspace are the largest compiles in the app. On the webpack dev
+ * server each one pushes the heap past the point where `next dev` restarts itself, so these
+ * specs died on connection errors on every nightly: run 51056807681, core 1/3, nine restarts,
+ * and `/admin` failed again on the two retries after the server came back.
+ *
+ * On the Turbopack dev server (AF_E2E_TURBO=1) the same two specs ran with no restart and
+ * passed in 3.8 minutes (run 51205103136). Turbopack cannot carry a whole shard, though: run
+ * 51203910703 ran all three and GitHub shut every runner down for memory. So the core shards
+ * skip these two (the workflow sets AF_E2E_SKIP_CORE_HEAVY=1 on them), and the `core-heavy`
+ * lane runs these two alone on Turbopack.
+ *
+ * Opt-in on purpose. With the variable unset, which is every local run, nothing is skipped:
+ * an ignore that hid a spec by default would make
+ * `npx playwright test e2e/admin-timezone-smoke.spec.ts` report "no tests found".
+ *
+ * ⚠ The same two paths are spelled out in the `core-heavy` step of
+ * .github/workflows/playwright.yml. __tests__/ci/core-heavy-lane.test.ts holds the two lists
+ * together, in both directions: a spec skipped here and missing there would run nowhere.
+ */
+const CORE_HEAVY_SPECS = /[\\/]e2e[\\/](?:admin-timezone-smoke|decision-os-league-home-proof)\.spec\.ts$/;
 const DESKTOP_TEST_IGNORE = [
   MOBILE_SPECS,
   ...(process.env.AF_NBA_SURVIVOR_BROWSER_DB === '1' ? [] : [NBA_SURVIVOR_OPT_IN_SPEC]),
   ...(process.env.AF_ZOMBIE_REHEARSAL === '1' ? [] : [ZOMBIE_REHEARSAL_SPEC]),
+  ...(process.env.AF_E2E_SKIP_CORE_HEAVY === '1' ? [CORE_HEAVY_SPECS] : []),
 ];
 
 /**

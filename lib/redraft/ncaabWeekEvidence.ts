@@ -14,28 +14,41 @@ const record = (v: unknown) => v && typeof v === 'object' && !Array.isArray(v) ?
 const validCount = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0
 
 // A teammate's weekly points cannot establish coverage of a particular game.
-// Refuse partial boxes, including a missing scoreless contributor. The feed
+// Refuse a partial box, including a missing scoreless contributor. The feed
 // rounds minutes, so even a one-minute discrepancy must wait for better evidence.
-export function completeCollegeBox(game: Result, rows: Line[]) {
+//
+// Judged one team at a time: whether a player appeared is answered by his own team's box. Asking the
+// same of the opponent held a whole league's week for a player whose own box was perfect (2026-12-09,
+// BYU 200 minutes, Utah State 201). The opponent is still asked how long the game was, because a
+// 200-minute box in an overtime game is missing somebody.
+export function completeCollegeBox(game: Result, rows: Line[], team: 'home' | 'away') {
   if (normalizeGameStatus(game.status) !== 'final' || !game.homeTeam || !game.awayTeam ||
       game.homeTeam === game.awayTeam || !validCount(game.homeScore) || !validCount(game.awayScore) ||
       game.homeScore === game.awayScore || !game.homeScore || !game.awayScore) return false
   const ids = new Set<string>()
   const sides = [game.homeTeam, game.awayTeam]
-  const points = [0, 0], minutes = [0, 0], participants = [0, 0]
+  const own = team === 'home' ? 0 : 1
+  const minutes = [0, 0]
+  let points = 0, participants = 0
   for (const row of rows) {
     const side = sides.indexOf(row.team ?? '')
     const id = row.providerPlayerId
     const stats = record(record(row.normalizedStatMap).stats)
     if (side < 0 || row.opponent !== sides[1 - side] || !id || !numeric(id) || ids.has(id) ||
-        !validCount(stats.points) || !validCount(stats.minutes) || String(stats.player_id) !== id) return false
+        String(stats.player_id) !== id) return false
     ids.add(id)
-    points[side] += stats.points
+    if (side !== own) {
+      if (validCount(stats.minutes)) minutes[side] += stats.minutes
+      continue
+    }
+    if (!validCount(stats.points) || !validCount(stats.minutes)) return false
+    points += stats.points
     minutes[side] += stats.minutes
-    if (stats.minutes > 0) participants[side]++
+    if (stats.minutes > 0) participants++
   }
-  return points[0] === game.homeScore && points[1] === game.awayScore && participants.every(n => n >= 5) &&
-    minutes[0] === minutes[1] && minutes[0] >= 200 && (minutes[0] - 200) % 25 === 0
+  const overtimes = (minutes[own] - 200) / 25
+  return points === (own ? game.awayScore : game.homeScore) && participants >= 5 &&
+    Number.isInteger(overtimes) && overtimes >= 0 && Math.round((minutes[1 - own] - 200) / 25) === overtimes
 }
 
 export type CollegeEvidenceCounts = { offWeek: number; noAppearance: number; held: number }
@@ -114,7 +127,8 @@ export async function classifyCollegeWeek(db: Db, season: number, window: { star
     if (!result || normalizeGameStatus(g.status) !== 'final' || g.replacedBy) continue
     const box = lines.filter(row => row.gameId === g.gameId && row.source === 'rolling_insights_live' &&
       row.gameDate && isoDay(row.gameDate) === g.day)
-    if (completeCollegeBox(result, box)) complete.add(g.gameId)
+    if (completeCollegeBox(result, box, 'home')) complete.add(g.gameId + ':' + g.homeTeamId)
+    if (completeCollegeBox(result, box, 'away')) complete.add(g.gameId + ':' + g.awayTeamId)
   }
   for (const p of missing) {
     const id = p.playerId
@@ -141,7 +155,7 @@ export async function classifyCollegeWeek(db: Db, season: number, window: { star
       verdicts.set(p.sport + '::' + id, 'no_game')
       counts.offWeek++
     } else {
-      if (!slate.every(g => complete.has(g.gameId))) continue
+      if (!slate.every(g => complete.has(g.gameId + ':' + tid))) continue
       verdicts.set(p.sport + '::' + id, 'did_not_play')
       counts.noAppearance++
     }

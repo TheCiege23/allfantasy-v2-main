@@ -46,13 +46,18 @@ export async function ingestSGProviderData(args: SGIngestRequest) {
       const weeks = [...new Set([current, ...(args.week ? [] : [current - 1, ...pending.map(row => row.week)])])].filter(week => week >= 1)
       const snapshots = []
       const waitingForWeeks: number[] = []
+      const failures: unknown[] = []
       for (const week of weeks) {
         const slate = schedule.rows.filter(game => game.week === week)
         if (sgNflWeekAwaitingKickoff(slate, now)) { waitingForWeeks.push(week); continue }
-        const snapshot = await syncSGNflWeek(season, week)
-        if (slate.length && slate.every(game => game.status === 'final') && !snapshot.complete) throw Error(`Week ${week} has incomplete final stat coverage`)
-        snapshots.push(snapshot)
+        // One week failing must not cost the others their stat corrections. The run still fails below.
+        try {
+          const snapshot = await syncSGNflWeek(season, week)
+          if (slate.length && slate.every(game => game.status === 'final') && !snapshot.complete) throw Error(`Week ${week} has incomplete final stat coverage`)
+          snapshots.push(snapshot)
+        } catch (error) { failures.push(error) }
       }
+      if (failures.length) throw failures[0]
       await saveSGProviderHealth(args.sport, season, { checkedAt: new Date().toISOString(), status: 'healthy' })
       return { ok: true, sport: args.sport, season, catalog, scheduledGames: schedule.games, snapshots, waitingForWeeks }
     }

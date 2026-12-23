@@ -45,7 +45,7 @@ const hidden = (el: Element | null | undefined) => Boolean(el?.closest('[data-hi
 
 /*
  * Since 2026-12-03 (docs/simplify/PLAN.md, Phase 1) the landing has no "Connects to" strip, so it has
- * no "soon" chip to hide: Yahoo is simply not named while the config keeps it off. The App Store 2.1
+ * no "soon" chip to hide, and since 2026-12-22 every platform is live. The App Store 2.1
  * concern this guarded — a placeholder visible in the app — is met by there being none at all.
  */
 describe('the landing page — the app opens here signed out', () => {
@@ -54,11 +54,11 @@ describe('the landing page — the app opens here signed out', () => {
 
   it('shows no "coming soon" platform anywhere, hidden or not', () => {
     expect(doc.querySelector('.af-lp-connect, .af-lp-soon, .af-lp-soon-note')).toBeNull()
-    expect(doc.body.textContent).not.toMatch(/Yahoo/)
+    expect(appsAnswer?.textContent).not.toMatch(/coming soon/i)
   })
 
   it('keeps every live platform visible in the app (control)', () => {
-    for (const name of ['Sleeper', 'ESPN', 'Fantrax', 'MFL', 'Fleaflicker']) {
+    for (const name of ['Sleeper', 'ESPN', 'Yahoo', 'Fantrax', 'MFL', 'Fleaflicker']) {
       expect(appsAnswer?.textContent, name).toContain(name)
     }
     expect(hidden(appsAnswer)).toBe(false)
@@ -90,7 +90,7 @@ describe('Settings › Connected — the Spotify card', () => {
  */
 describe('every other reachable placeholder carries the marker', () => {
   it.each([
-    ['components/core-app/screens/ImportV4.tsx', /data-hide-in-ios-app=\{opt\.available \? undefined : ''\}/],
+    ['components/core-app/screens/ImportV4.tsx', /data-hide-in-ios-app=\{open \? undefined : ''\}/],
     ['components/core-app/import/ConnectedPlatforms.tsx', /data-hide-in-ios-app=\{status === 'coming-soon' \? '' : undefined\}/],
     ['app/settings/components/sections/LegacyImportSettingsSection.tsx', /data-hide-in-ios-app=\{legacyStatus && !available \? "" : undefined\}/],
     ['components/unified-import-ui/LeagueImportFlow.tsx', /data-hide-in-ios-app=\{isImportProviderAvailable\(tabToImportProvider\(id\)\) \? undefined : ''\}/],

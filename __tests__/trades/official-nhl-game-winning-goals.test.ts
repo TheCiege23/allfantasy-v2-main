@@ -37,6 +37,30 @@ describe('official NHL game-winning-goal evidence', () => {
     await expect(fetchOfficialNhlSkaterDay('2026-10-19', broken)).rejects.toThrow('INCOMPLETE')
   })
 
+  it('sends the filter and order NHL.com itself sends, on every page', async () => {
+    const rows = Array.from({ length: 101 }, (_, i) => ({ ...official, playerId: official.playerId + i }))
+    const fetchImpl = vi.fn(async (url: URL) => {
+      const start = Number(url.searchParams.get('start'))
+      return { ok: true, status: 200, json: async () => ({ total: 101, data: rows.slice(start, start + 100) }) }
+    })
+    expect(await fetchOfficialNhlSkaterDay('2026-10-19', fetchImpl as unknown as typeof fetch)).toHaveLength(101)
+    expect(fetchImpl.mock.calls.map(([url]) => url.searchParams.get('start'))).toEqual(['0', '100'])
+    for (const [url] of fetchImpl.mock.calls) {
+      expect(url.searchParams.get('cayenneExp')).toBe('gameDate<="2026-10-19 23:59:59" and gameDate>="2026-10-19" and gameTypeId=2')
+      expect(JSON.parse(url.searchParams.get('sort')!)).toEqual([
+        { property: 'points', direction: 'DESC' }, { property: 'goals', direction: 'DESC' },
+        { property: 'assists', direction: 'DESC' }, { property: 'playerId', direction: 'ASC' },
+      ])
+    }
+  })
+
+  it('rejects a player repeated across pages', async () => {
+    const rows = Array.from({ length: 100 }, (_, i) => ({ ...official, playerId: official.playerId + i }))
+    const fetchImpl = vi.fn(async (url: URL) => ({ ok: true, status: 200, json: async () => ({ total: 101,
+      data: url.searchParams.get('start') === '0' ? rows : [rows[0]] }) })) as unknown as typeof fetch
+    await expect(fetchOfficialNhlSkaterDay('2026-10-19', fetchImpl)).rejects.toThrow('DUPLICATE')
+  })
+
   it('retries a rate-limited official page and then checks its contents', async () => {
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce({ status: 429, headers: { get: () => '0.001' } })

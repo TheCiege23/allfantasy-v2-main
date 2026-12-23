@@ -24,7 +24,11 @@ describe('official NHL goalie game evidence', () => {
       json: async () => ({ total: 1, data: [official] }) })) as unknown as typeof fetch
     expect(await fetchOfficialNhlGoalieDay('2026-10-19', fetchImpl)).toEqual([official])
     const url = (fetchImpl as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![0] as URL
-    expect(url.searchParams.get('sort')).toContain('playerId')
+    expect(url.searchParams.get('cayenneExp')).toBe('gameDate<="2026-10-19 23:59:59" and gameDate>="2026-10-19" and gameTypeId=2')
+    expect(JSON.parse(url.searchParams.get('sort')!)).toEqual([
+      { property: 'wins', direction: 'DESC' }, { property: 'savePct', direction: 'DESC' },
+      { property: 'playerId', direction: 'ASC' },
+    ])
     const incomplete = vi.fn(async () => ({ ok: true, status: 200,
       json: async () => ({ total: 2, data: [] }) })) as unknown as typeof fetch
     await expect(fetchOfficialNhlGoalieDay('2026-10-19', incomplete)).rejects.toThrow('INCOMPLETE')

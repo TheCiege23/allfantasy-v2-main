@@ -835,8 +835,12 @@ export function buildPendingTradeOfferEmail(params: {
       `<div style="font-size:17px;font-weight:800;color:${GRADE_COLORS[g.letter].fg};margin-top:3px">${escapeHtml(g.label)} · ${escapeHtml(gapText(g.percentDiff))}</div></td></tr></table>` +
       // A your-team letter is shown with the deal's league-value letter, which is what the other manager sees.
       (g.letterBasis === 'your_team' && g.market
-        ? `<div style="font-size:12px;line-height:1.5;color:${MUTED};margin-top:8px">${escapeHtml(`Market: ${g.market.letter} (${gapText(g.market.percentDiff)}) — the same deal on league value alone, which is what the other manager sees.`)}</div>`
+        ? `<div style="font-size:12px;line-height:1.5;color:${MUTED};margin-top:8px">${escapeHtml(`Market: ${g.market.letter} (${gapText(g.market.percentDiff)}) — the same deal on league value alone.${g.partnerLetterBasis === 'their_team' ? ` For their team: ${g.partnerLetter}.` : ''}`)}</div>`
         : '') +
+      // A letter the standings moved says so, for both teams.
+      [g.standingNotes?.you ? `You: ${g.standingNotes.you}` : null, g.standingNotes?.partner ? `Them: ${g.standingNotes.partner}` : null]
+        .filter((note): note is string => Boolean(note))
+        .map((note) => `<div style="font-size:12px;line-height:1.5;color:${MUTED};margin-top:6px">${escapeHtml(note)}</div>`).join('') +
       `<div style="font-size:13px;line-height:1.6;color:${MUTED};margin-top:12px">${escapeHtml(g.recommendation)}</div>` +
       `<div style="font-size:11px;line-height:1.5;color:${FAINT};margin-top:6px">${escapeHtml(`On ${g.basis ? `${g.basis} ` : 'this league’s '}values as of today${g.needApplied ? ', counting how it fits your roster' : ''}; values at email time. The site uses the same evaluator with the latest data. Realized fantasy points after a completed trade are a separate result.`)}</div>` +
       `</td></tr><tr><td style="height:12px"></td></tr>`

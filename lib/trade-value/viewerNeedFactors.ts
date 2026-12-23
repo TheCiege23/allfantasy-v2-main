@@ -10,7 +10,7 @@ import { leagueUnverifiedClause } from '@/lib/core-app/foreignIdSpaceCopy'
 import { latestProjectionWeek } from '@/lib/core-app/playerProjections'
 import {
   computeRosterNeed,
-  counterpartyPriceDelta,
+  counterpartyPriceDelta, openSpots,
   readSlotRequirements,
   type RosterNeed,
   type RosteredSlot,
@@ -157,6 +157,8 @@ export function allocateNeedFactors(args: {
    * that is the one measured for "short this week" (2026-11-22). Absent: every open slot reads as plain "short".
    */
   depthAfterOutgoing?: RosterNeed | null
+  /** Whose roster the sentences are about: the reader's own (default) or the other team's. */
+  subject?: 'you' | 'they'
 }): { give: Array<LeagueValueAdjustment | null>; get: Array<LeagueValueAdjustment | null> } {
   const give: Array<LeagueValueAdjustment | null> = args.give.map(() => null)
   const get: Array<LeagueValueAdjustment | null> = args.get.map(() => null)
@@ -179,19 +181,19 @@ export function allocateNeedFactors(args: {
         position: pos,
         need,
         scarcity: args.scarcity.get(pos) ?? null,
-        subject: 'you',
+        subject: args.subject ?? 'you',
       })
       if (!delta || delta.factor === 1) continue
       const row = need.byPosition.find((p) => p.position === pos)
       // A premium covers at most the open slots, best asset first; a surplus discount covers every one.
       const ordered = [...idxs].sort((a, b) => (lines[b]!.base ?? -1) - (lines[a]!.base ?? -1))
-      const covered = delta.factor > 1 ? ordered.slice(0, Math.max(0, row?.deficit ?? 0)) : ordered
+      const covered = delta.factor > 1 ? ordered.slice(0, openSpots(row)) : ordered
       /*
        * TRADE_LEARNED_NEED=on: a premium (an open slot) is the one MEASURED for teams short at this position, where the
        * daily run published one — in place of the hand-set 6% per open slot. A discount (surplus) is left as it is.
        */
       // Short only this week: the hole is a ruled-out starter, not missing depth.
-      const thisWeek = depth != null && (depth.byPosition.find((p) => p.position === pos)?.deficit ?? 0) <= 0
+      const thisWeek = depth != null && openSpots(depth.byPosition.find((p) => p.position === pos)) <= 0
       const level = thisWeek ? 'short_this_week' : 'short'
       const board = args.learned?.board ?? null
       const measured = !(delta.factor > 1) || !args.learned?.need ? null : board ? learnedBoardNeedPremium(board, pos) : learnedNeedPremium(args.learned.tables, args.learned.book, pos, level)
@@ -243,6 +245,8 @@ export async function loadViewerNeedFactors(args: {
   get: NeedLine[]
   /** The chart's market book key, for the learned tables (`TRADE_LEARNED_NEED` / `TRADE_LEARNED_POSTURE`). */
   book?: string | null
+  /** False when the grade already weighs this team's standings (`teamWindow.ts`): contending must not count twice. */
+  posture?: boolean
 }): Promise<NeedFactors> {
   const { give, get } = args
   try {
@@ -251,7 +255,7 @@ export async function loadViewerNeedFactors(args: {
 
     const viewer = await resolveViewerLeagueRoster(args.leagueId, args.userId)
     if (!viewer.ok) return none(give, get, viewer.gap)
-    const learned = await learnedInputsFor({ book: args.book ?? null, leagueId: args.leagueId, teamExternalId: viewer.team.externalId ?? null, get, sport: args.sport }).catch(() => null)
+    const learned = await learnedInputsFor({ book: args.book ?? null, leagueId: args.leagueId, teamExternalId: args.posture === false ? null : viewer.team.externalId ?? null, get, sport: args.sport }).catch(() => null)
     return await rosterNeedFactors({ ...args, requirements, playerData: viewer.roster.playerData, learned })
   } catch {
     return none(give, get, 'your roster in this league — it could not be read just now')
@@ -260,8 +264,9 @@ export async function loadViewerNeedFactors(args: {
 
 /**
  * The same need model for a roster named directly rather than through a user's claimed team — for a
- * caller that grades from the OTHER side of a deal (the nightly trade agent asks whether the partner's
- * roster gains too), where the partner is often not an AllFantasy user and has no claim to look up.
+ * caller that grades from the OTHER side of a deal (the partner's own letter; the nightly trade agent asks
+ * whether the partner's roster gains too), where the partner is often not an AllFantasy user and has no
+ * claim to look up. `subject: 'they'` words the reasons about them.
  */
 export async function loadRosterNeedFactors(args: {
   leagueId: string
@@ -271,6 +276,7 @@ export async function loadRosterNeedFactors(args: {
   give: NeedLine[]
   get: NeedLine[]
   book?: string | null
+  subject?: 'you' | 'they'
 }): Promise<NeedFactors> {
   const { give, get } = args
   try {
@@ -284,16 +290,29 @@ export async function loadRosterNeedFactors(args: {
   }
 }
 
-async function rosterNeedFactors(args: {
-  leagueId: string
-  playerData: unknown
-  sport: string
-  requirements: SlotRequirements
-  give: NeedLine[]
-  get: NeedLine[]
-  learned?: LearnedNeedInputs | null
-}): Promise<NeedFactors> {
-  const { give, get, requirements } = args
+type NeedPlayer = { sleeperId: string; position: string; name: string; team: string | null }
+type NeedRoster = { players: NeedPlayer[]; statusOf: ReturnType<typeof injuryStatusLookup> } | { gap: string }
+
+/*
+ * A trade finder grades dozens of deals against the same few rosters, each held once by the grader, so a roster object
+ * is read once. Keyed by the object itself: a fresh read of the roster is a new object and is read again.
+ */
+const rosterReads = new WeakMap<object, Promise<NeedRoster>>()
+
+function readNeedRoster(args: { leagueId: string; playerData: unknown; sport: string }): Promise<NeedRoster> {
+  const key = args.playerData && typeof args.playerData === 'object' ? args.playerData : null
+  const known = key ? rosterReads.get(key) : undefined
+  if (known) return known
+  const read = loadNeedRoster(args)
+  if (key) {
+    rosterReads.set(key, read)
+    // A failed read is not an answer: the next deal tries again.
+    read.catch(() => rosterReads.delete(key))
+  }
+  return read
+}
+
+async function loadNeedRoster(args: { leagueId: string; playerData: unknown; sport: string }): Promise<NeedRoster> {
   {
     /*
      * A foreign league's roster ids (Fleaflicker, MFL, ...) collide with real Sleeper ids, so the read
@@ -310,15 +329,15 @@ async function rosterNeedFactors(args: {
      */
     const declared = foreign && league ? await loadDeclaredAvailability({ id: args.leagueId, platform: league.platform }).catch(() => null) : null
     if (declared && !declared.verified) {
-      return none(give, get, `this league's rosters — ${leagueUnverifiedClause(declared.unmatched)}`)
+      return { gap: `this league's rosters — ${leagueUnverifiedClause(declared.unmatched)}` }
     }
     if (foreign && !declared) {
-      return none(give, get, "this league's rosters, whose player ids are the platform's own and cannot be matched to ours yet")
+      return { gap: "this league's rosters, whose player ids are the platform's own and cannot be matched to ours yet" }
     }
 
     const pd = (declared ? stripForeignIds(args.playerData) : (args.playerData ?? {})) as Record<string, unknown>
     const rosterIds = Array.isArray(pd.players) ? pd.players.map(String).filter((x) => x && x !== '0') : []
-    if (rosterIds.length === 0) return none(give, get, 'your roster in this league, which has no players on file')
+    if (rosterIds.length === 0) return { gap: 'your roster in this league, which has no players on file' }
 
     const rows = await prisma.sportsPlayer.findMany({
       // The league's own sport: Sleeper reuses ids across sports (NFL 1466 Kelce / NBA 1466 McGee).
@@ -347,7 +366,25 @@ async function rosterNeedFactors(args: {
       })
       .catch(() => [] as Array<{ playerName: string; status: string | null; team: string | null; position: string | null; date: Date | null; fetchedAt: Date }>)
     // Bound per athlete (name + team/position), not first row per NAME — see matchInjuryRows.ts.
-    const statusOf = injuryStatusLookup(injuries, args.sport)
+    return { players, statusOf: injuryStatusLookup(injuries, args.sport) }
+  }
+}
+
+async function rosterNeedFactors(args: {
+  leagueId: string
+  playerData: unknown
+  sport: string
+  requirements: SlotRequirements
+  give: NeedLine[]
+  get: NeedLine[]
+  learned?: LearnedNeedInputs | null
+  subject?: 'you' | 'they'
+}): Promise<NeedFactors> {
+  const { give, get, requirements } = args
+  {
+    const roster = await readNeedRoster(args)
+    if ('gap' in roster) return none(give, get, roster.gap)
+    const { players, statusOf } = roster
 
     // Outgoing matched by name against the roster — the only handle the console has, and an
     // unmatched give simply stays on the roster, which errs toward reporting LESS need.
@@ -378,6 +415,6 @@ async function rosterNeedFactors(args: {
       positions,
     }).catch(() => new Map() as ScarcityBoard)
 
-    return { ...allocateNeedFactors({ give, get, needAfterOutgoing, needAfterTrade, scarcity, learned: args.learned ?? null, depthAfterOutgoing }), gap: null }
+    return { ...allocateNeedFactors({ give, get, needAfterOutgoing, needAfterTrade, scarcity, learned: args.learned ?? null, depthAfterOutgoing, subject: args.subject }), gap: null }
   }
 }

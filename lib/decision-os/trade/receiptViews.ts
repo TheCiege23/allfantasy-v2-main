@@ -6,7 +6,7 @@
  * grade becomes `null`, never a "Fair" and never a balance built from placeholder values. That is
  * the whole difference from `calculateTradeBalance`, which priced an unknown player at a flat 200.
  */
-import type { TradeDivisionImpact, TradeGradeLine, TradeGradeView, TradeValuationGap } from './tradeGrade'
+import { BOTH_LOSE_LABEL, BOTH_WIN_LABEL, type TradeDivisionImpact, type TradeGradeLine, type TradeGradeView, type TradeValuationGap } from './tradeGrade'
 import type { GradeInputs } from './tradeGradeInputs'
 
 type ReceiptLike = {
@@ -26,6 +26,9 @@ export function legacyVerdictFromGrade(grade: TradeGradeView): LegacyVerdict | n
     case 'Slightly favors you':
       return 'Slightly favors A'
     case 'Even':
+    // Both teams ahead, or both behind, favors neither side.
+    case BOTH_WIN_LABEL:
+    case BOTH_LOSE_LABEL:
       return 'Fair'
     case 'Slightly favors opponent':
       return 'Slightly favors B'
@@ -96,7 +99,7 @@ export function receiptGradeFields(receipt: ReceiptLike): {
     gradeLabel: g.graded ? g.label : null,
     gradeWithheld: g.graded ? null : g.reason,
     ...(!g.graded && g.valuationGap ? { valuationGap: g.valuationGap } : {}),
-    ...(!g.graded && g.divisionImpacts ? { divisionImpacts: g.divisionImpacts } : {}),
+    ...(g.divisionImpacts ? { divisionImpacts: g.divisionImpacts } : {}),
     percentDiff: g.graded ? g.percentDiff : null,
     giveValue: g.graded ? g.giveValue : null,
     getValue: g.graded ? g.getValue : null,

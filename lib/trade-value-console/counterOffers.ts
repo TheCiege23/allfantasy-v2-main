@@ -1,4 +1,4 @@
-import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
+import { bothTeamsWin, type TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
 import type { TradeAssetInput, TradeConsoleOpponentRosterTarget } from './types'
 
 export type EvaluatedCounterOffer = {
@@ -55,7 +55,8 @@ export async function evaluateCounterOffers(input: {
   evaluate: (give: TradeAssetInput[], get: TradeAssetInput[]) => Promise<TradeGradeView>
   canRecommend?: (give: TradeAssetInput[], get: TradeAssetInput[]) => Promise<boolean>
 }): Promise<EvaluatedCounterOffer[]> {
-  if (!input.grade.graded || input.grade.sideAdvantage === 'even') return []
+  // A deal that already helps both teams has nothing to even out: a counter would only take from one of them.
+  if (!input.grade.graded || input.grade.sideAdvantage === 'even' || bothTeamsWin(input.grade)) return []
   const baseline = Math.abs(input.grade.getValue - input.grade.giveValue)
   const addTo = input.grade.getValue < input.grade.giveValue ? 'get' : 'give'
   const candidates = availableRosterTargets({

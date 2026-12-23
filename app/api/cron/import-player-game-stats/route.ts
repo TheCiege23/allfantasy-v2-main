@@ -50,6 +50,7 @@ import { gradingSource } from "@/lib/season-forecast/forecastVerification"
 import { gradeSeasonForecasts, type ForecastAccuracyRecord } from "@/lib/season-forecast/forecastAccuracy"
 import { isDailyFormSport } from "@/lib/projections/dailySportForm"
 import { writeDailySportFormCache } from "@/lib/projections/dailySportFormStore"
+import { officialNhlCheckDates } from "@/lib/nhl-scoring/officialCheckDates"
 import { enrichOfficialNhlGameWinningGoals } from "@/lib/nhl-scoring/officialGameWinningGoalsIngest"
 import { enrichOfficialNhlGoalieGameStats } from "@/lib/nhl-scoring/officialGoalieGameStatsIngest"
 import {
@@ -229,12 +230,9 @@ async function handle(req: NextRequest) {
 
       if (s === "NHL" && !budget.exhausted()) {
         try {
-          // Two fresh dates plus one rotating older date cover late official
-          // corrections without consuming another cron slot or full-season scan.
-          const older = recentDates(14).slice(3)
-          const bonusDates = fromDate && toDate ? dates : [
-            ...dates.slice(0, 2), older[Math.floor(Date.now() / 86_400_000) % older.length]!,
-          ]
+          // Two fresh dates plus one older date cover late official corrections and
+          // earlier outages without consuming another cron slot or full-season scan.
+          const bonusDates = fromDate && toDate ? dates : officialNhlCheckDates(dates)
           const bonus = await enrichOfficialNhlGameWinningGoals({ dates: bonusDates,
             shouldStop: () => budget.remainingMs() < 50_000 })
           const result = perSport[s] as Record<string, unknown>

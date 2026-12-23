@@ -10,6 +10,19 @@ describe('weekly specialty checkpoints', () => {
     })).toBe('c2c')
   })
 
+  it("a person's confirmed type outranks a stale stored concept", () => {
+    const stale = { leagueType: 'redraft', leagueVariant: null, guillotineMode: false, survivorMode: false,
+      settings: { conceptRules: { concept: 'guillotine' } } }
+    // Control: with nobody's answer on file, the stored concept still decides.
+    expect(resolveSpecialtyConceptKey(stale)).toBe('guillotine')
+    expect(resolveSpecialtyConceptKey({ ...stale, settings: { ...stale.settings, leagueTypeConfirmation: { type: 'redraft' } } })).toBe('standard')
+    // A confirmed specialty is read from the column its confirmation wrote.
+    expect(resolveSpecialtyConceptKey({ ...stale, leagueType: 'guillotine',
+      settings: { conceptRules: { concept: 'redraft' }, leagueTypeConfirmation: { type: 'guillotine' } } })).toBe('guillotine')
+    // A malformed confirmation is nobody's answer.
+    expect(resolveSpecialtyConceptKey({ ...stale, settings: { ...stale.settings, leagueTypeConfirmation: { type: 'nope' } } })).toBe('guillotine')
+  })
+
   const ids = ['a', 'b', 'c', 'd']
   const game = (week: number, homeRosterId: string, awayRosterId: string, homeScore: number, awayScore: number) =>
     ({ week, homeRosterId, awayRosterId, homeScore, awayScore, status: 'final' })
