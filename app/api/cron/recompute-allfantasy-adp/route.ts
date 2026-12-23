@@ -107,7 +107,7 @@ async function rebuildTradeMarket(startedAt: number): Promise<
                 ),
               ]
             : []),
-          // The dated market, in words per book — read from sync_job_runs to decide TRADE_MARKET_LEARNER=dated.
+          // The dated market, in words per book. It publishes since 2026-12-23 (TRADE_MARKET_LEARNER=current switches back); the gap to the other market is still logged.
           ...(r.datedShadow ?? []).map(
             (d) =>
               `dated market ${d.concept} (${d.learner === 'dated' ? 'LIVE' : 'shadow'}, since ${d.sinceSeason}): ${d.published} published from ${d.tradesUsed} trades; ` +
