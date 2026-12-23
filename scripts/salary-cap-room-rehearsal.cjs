@@ -370,6 +370,7 @@ async function run() {
     }
     // Prepare leagues serially so a calendar sweep cannot race another setup.
     // Resume each generator only after all sports have reached the same boundary.
+    const full=E.CAP_QA_FULL
     const phones=E.CAP_QA_PHONES==='1'
     const clockWeek=E.CAP_QA_WEEK==='1'
     if(clockWeek)assert.equal(E.RAILWAY_SERVICE_NAME,'salary-cap-worker')
@@ -378,7 +379,7 @@ async function run() {
     const conversion=E.CAP_QA_CONVERSION==='1'
     const interactive=!phones && !clockWeek && !scheduled && !lifecycle && !conversion
     if (scheduled || lifecycle) assert.equal(E.CAP_QA_ACTIONS,'1')
-    async function* exerciseSport(sport,mobile=false) {
+    async function* exerciseSport(sport,mobile=false,rookie=false) {
       const uid = managers[0],
         other = managers[1],
         leagueId = randomUUID(),
@@ -518,6 +519,13 @@ async function run() {
             position,
             team: 'FA',
           }
+          if(full&&!rookie){
+            assert.ok((await auction.nominatePlayer(leagueId,vet,id)).success)
+            assert.ok((await auction.placeBid(leagueId,ids[1],10,3)).success)
+            await db.draftSession.update({where:{id:startup.id},data:{timerEndAt:new Date(Date.now()+3600000)}})
+            yield {leagueId,sport,room:startup.id,auction:true,bidder:ids[0]}
+            return
+          }
           if (actions && interactive) {
             if (index===0) await actions.controls(startup)
             await actions.api(index,'auction/nominate',vet)
@@ -568,7 +576,7 @@ async function run() {
         assert.equal(veterans.length, 6)
         assert.ok(veterans.every((v) => v.yearsTotal === 3))
         console.log('RESULT startup', sport, veterans.length)
-        if(phones){
+        if(phones&&!full){
           yield {leagueId,sport,room:startup.id}
           return
         }
@@ -633,7 +641,7 @@ async function run() {
           await db.leagueSettings.update({where:{leagueId},data:{draftDateUtc:new Date(Date.now()-30000)}})
           await actions.exercise('draft-cron',()=>actions.cron('draft-tick'))
         }
-        const t = actions && !lifecycle ? {started:'cron'} : await startScheduledDynastyDrafts(schedule.draftDateUtc)
+        const t = actions && !lifecycle && !full ? {started:'cron'} : await startScheduledDynastyDrafts(schedule.draftDateUtc)
         const rooms = await db.draftSession.findMany({ where: { leagueId, draftModeLabel: 'rookie' } })
         console.log('RESULT', sport, rooms.length, rooms[0]?.draftType, rooms[0]?.status, t.started)
         assert.equal(rooms.length, 1, JSON.stringify(opened))
@@ -655,6 +663,11 @@ async function run() {
             assert.equal(after.status,'in_progress')
           })
           await actions.controls(room)
+        }
+        if(full){
+          await db.draftSession.update({where:{id:room.id},data:{timerEndAt:new Date(Date.now()+3600000)}})
+          yield {leagueId,sport,room:room.id,auction:method==='auction',rookie:true}
+          return
         }
         if (interactive) await visitRoom(browser, leagueId, room, uid, sport, 2032)
         const read = () => db.draftSession.findUniqueOrThrow({ where: { id: room.id }, include: { picks: true } })
@@ -854,7 +867,7 @@ async function run() {
         await db.league.deleteMany({ where: { id: leagueId, tenantId, userId: uid } })
       }
     }
-    const fixtures = sports.flatMap(sport=>conversion
+    const fixtures = sports.flatMap(sport=>full?[exerciseSport(sport),exerciseSport(sport,false,true)]:conversion
       ? [exerciseSport(sport,false),exerciseSport(sport,true)] : [exerciseSport(sport)])
     try {
       const drafts=[]
@@ -867,6 +880,7 @@ async function run() {
           drafts.push(step.value)
         } else assert.ok(step.done)
       }
+      if(full)assert.equal(drafts.length,2*sports.length)
       if(phones)return await require('./salary-cap-staging-phones.cjs')(login,managers[0],drafts,browser)
       if(clockWeek)return await require('./salary-cap-staging-week.cjs').observe(db,drafts)
       if (!scheduled) return

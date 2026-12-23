@@ -27,30 +27,63 @@ async function localBinary(dir){
   return binary
 }
 
-// Only the temporary manager's read-only view is reachable through this
+// Only the temporary manager's approved test routes are reachable through this
 // loopback port. Neither the Railway origin nor login cookies leave the worker.
 async function bridge({host,cookies},rows){
-  const allowed=new Set(rows.flatMap(r=>['/league/'+r.leagueId,'/draft/'+r.room+'/auction']))
+  const allowed=new Set(rows.flatMap(r=>['/league/'+r.leagueId,'/draft/'+r.room+'/auction','/drafts/'+r.room]))
   const cookie=[...cookies].map(([k,v])=>k+'='+v).join('; ')
   const server=http.createServer(async(req,res)=>{
     try{
       const origin='http://bs-local.com'
       const path=new URL(req.url,origin)
-      if(req.method!=='GET'||path.origin!==origin||path.pathname.startsWith('//')||
-         !(allowed.has(path.pathname)||path.pathname.startsWith('/_next/static/')||
-           path.pathname==='/api/auth/session'||path.pathname.startsWith('/api/leagues/')&&
-           rows.some(r=>path.pathname.startsWith('/api/leagues/'+r.leagueId+'/')))){
+      const full=!!E.CAP_QA_FULL
+      const p=path.pathname
+      const draft=rows.find(r=>p.startsWith('/api/leagues/'+r.leagueId+'/draft/'))
+      const create=full&&req.method==='POST'&&p==='/api/leagues'
+      const update=full&&draft&&(
+        req.method==='POST'&&(/\/draft\/(controls|auction\/bid)$/.test(p))||
+        req.method==='PATCH'&&p.endsWith('/draft/settings'))
+      const read=req.method==='GET'&&(allowed.has(p)||p.startsWith('/_next/static/')||
+         p==='/api/auth/session'||p.startsWith('/api/leagues/')&&rows.some(r=>p.startsWith('/api/leagues/'+r.leagueId+'/'))||
+         full&&(p==='/create-league'||p==='/league/'+server.created||p==='/api/leagues'||
+           p.startsWith('/api/drafts/')&&rows.some(r=>p.startsWith('/api/drafts/'+r.room))))
+      if(path.origin!==origin||p.startsWith('//')||!(create||update||read)){
         res.writeHead(404).end()
         return
       }
+      let body,action
       const headers={cookie}
+      if(create||update){
+        const chunks=[]
+        let size=0
+        for await(const chunk of req){
+          size+=chunk.length
+          if(size>150000)throw Error('oversize')
+          chunks.push(chunk)
+        }
+        body=Buffer.concat(chunks)
+        const data=JSON.parse(body)
+        if(create){
+          assert.ok(server.pendingName&&data.leagueName===server.pendingName)
+          server.pendingName=null
+        }else if(p.endsWith('/controls')){
+          action=data.action
+          assert.ok(['pause','resume','reset_timer','set_timer_seconds'].includes(action))
+        }
+        headers['content-type']='application/json'
+      }
       for(const k of ['accept','rsc','next-router-state-tree','next-url','user-agent'])
         if(req.headers[k])headers[k]=req.headers[k]
-      const source=await fetch(host+path.pathname+path.search,{headers,redirect:'manual',signal:AbortSignal.timeout(25000)})
+      const source=await fetch(host+path.pathname+path.search,{headers,body,method:req.method,redirect:'manual',signal:AbortSignal.timeout(25000)})
+      if(create||update){
+        if(!source.ok)console.log('CAP_DEVICE rejected',action||p.split('/').pop(),source.status)
+        else if(create)server.created=(await source.clone().json()).league.id
+        else if(action)server.receipt=action
+      }
       res.writeHead(source.status,{'content-type':source.headers.get('content-type')||'application/octet-stream',
         'cache-control':path.pathname.startsWith('/_next/static/')?'public,max-age=900':'no-store'})
       res.end(Buffer.from(await source.arrayBuffer()))
-    }catch{res.writeHead(502).end()}
+    }catch(e){if(req.method!=='GET')console.log('CAP_DEVICE bridge error',e.name);res.writeHead(502).end()}
   })
   server.listen(0,'127.0.0.1')
   await once(server,'listening')
@@ -139,15 +172,19 @@ async function phone(rows,origin,target,end){
 module.exports=async function devices(login,owner,rows,browser){
   assert.equal(E.RAILWAY_ENVIRONMENT_ID,'f0c7fa84-c1a7-4e5e-803c-f4daaf15439d')
   assert.equal(E.RAILWAY_SERVICE_NAME,'salary-cap-worker')
-  assert.equal(rows.length,7)
+  if(E.CAP_QA_FULL)assert.ok(rows.length>=2&&rows.length%2===0)
+  else assert.equal(rows.length,7)
   assert.ok(key&&username,'lab credentials required')
   const dir=await fs.mkdtemp('/tmp/cap-local-')
   let server,child
   try{
-    const binary=await localBinary(dir)
+    const offline=['preflight','wide'].includes(E.CAP_QA_FULL)
+    const binary=offline?null:await localBinary(dir)
     const creds=await login(owner)
     server=await bridge(creds,rows)
     const port=server.address().port
+    if(offline)return await runFull({rows,owner,server,browser})
+    if(!E.CAP_QA_FULL){
     for(const {leagueId} of rows){
       const res=await fetch('http://127.0.0.1:'+port+'/api/leagues/'+leagueId+'/salary-cap/summary')
       assert.ok(res.ok,'summary preflight '+res.status)
@@ -166,6 +203,7 @@ module.exports=async function devices(login,owner,rows,browser){
       assert.equal(await root.locator('select').first().locator('option').count(),7)
       console.log('CAP_PHONE preflight PASS')
     }finally{await page.close()}
+    }
     child=spawn(binary,['--key',key,'--only-automate','--local-identifier',tunnel,
       '--only','localhost,'+port+',0,bs-local.com,'+port+',0,127.0.0.1,'+port+',0'],{
       env:{HOME:dir,PATH:E.PATH},cwd:dir,stdio:['ignore','pipe','pipe']})
@@ -181,6 +219,7 @@ module.exports=async function devices(login,owner,rows,browser){
     console.log('CAP_PHONE tunnel ready')
     const end=Date.now()+390000
     if(E.CAP_QA_DEVICE_RUN!=='1')return
+    if(E.CAP_QA_FULL)return await runFull({rows,owner,server,browser})
     for(const target of [
       {browserName:'safari',options:{deviceName:'iPhone 15',osVersion:'17'}},
       {browserName:'chrome',options:{deviceName:'Samsung Galaxy S23',osVersion:'13.0'}}
@@ -193,5 +232,138 @@ module.exports=async function devices(login,owner,rows,browser){
     server?.close()
     server?.closeAllConnections()
     await fs.rm(dir,{recursive:true,force:true})
+  }
+}
+
+// BrowserStack and the local preflight use the same form controls and assertions.
+const screen=require('./salary-cap-device-screen.cjs')
+const {prisma:db}=require('../lib/prisma')
+const labs={
+  ios:{browserName:'safari',options:{deviceName:'iPhone 15',osVersion:'17',realMobile:true}},
+  android:{browserName:'chrome',options:{deviceName:'Samsung Galaxy S23',osVersion:'13.0',realMobile:true}},
+  mac:{browserName:'safari',browserVersion:'latest',options:{os:'OS X',osVersion:'Sonoma'}}
+}
+async function journey({rows,owner,origin,server,client}){
+  let step=''
+  const until=async(fn,label)=>{
+    for(let i=0;i<75;i++){
+      const found=await fn()
+      if(found)return found
+      await delay(180)
+    }
+    throw Error('not observed '+label)
+  }
+  for(const row of rows.filter(r=>!r.rookie)){
+    const name='QA Cap '+row.sport+' '+randomUUID().slice(0,8)
+    try{
+      step='create'
+      server.pendingName=name
+      server.created=null
+      await client.goto(origin+'/create-league')
+      await client.act(step,{name,sport:row.sport})
+      const id=await until(()=>server.created,'create response')
+      await until(async()=>new URL(await client.url()).pathname==='/league/'+id,'landing')
+      const league=await db.league.findUniqueOrThrow({where:{id}})
+      assert.ok(league.isDynasty&&league.leagueType==='salary_cap'&&league.sport===row.sport&&league.userId===owner)
+      assert.equal(league.name,name)
+      assert.equal(league.leagueSize,8)
+      const config=await db.salaryCapLeagueConfig.findUniqueOrThrow({where:{leagueId:id}})
+      assert.deepEqual([config.startupDraftType,config.startupCap,config.auctionHoldback,config.franchiseTagEnabled],['auction',300,30,true])
+      console.log('CAP_DEVICE',row.sport,'created PASS')
+      for(const fixture of [row,rows.find(r=>r.sport===row.sport&&r.rookie)]){
+        const {room,auction,rookie}=fixture
+        const state=()=>db.draftSession.findUniqueOrThrow({where:{id:room}})
+        await db.draftSession.update({where:{id:room},data:{timerEndAt:new Date(Date.now()+180000)}})
+        step='navigate'
+        await client.goto(origin+(auction?'/draft/'+room+'/auction':'/drafts/'+room))
+        if(!rookie){
+          step='bid'
+          await client.act(step)
+          const bid=await until(async()=>{const s=await state();return s.auctionState.currentBid===12&&s.auctionState},step)
+          assert.equal(bid.currentBidYears,3)
+          assert.equal(bid.currentBidderRosterId,fixture.bidder)
+        }
+        for(step of ['pause','resume','timer','reset']){
+          server.receipt=null
+          await client.act(step)
+          const action={pause:'pause',resume:'resume',timer:'set_timer_seconds',reset:'reset_timer'}[step]
+          await until(()=>server.receipt===action,action)
+          const s=await state()
+          assert.equal(s.status,step==='pause'?'paused':'in_progress')
+          if(step==='timer')assert.equal(s.timerSeconds,120)
+        }
+        step='panels'
+        const counts=await client.act(step)
+        assert.ok(counts.boxes>=10&&counts.switches>0,'missing switches '+JSON.stringify(counts))
+        console.log('CAP_DEVICE',row.sport,rookie?'rookie':'startup','PASS',JSON.stringify(counts))
+      }
+    }catch(e){
+      console.log('CAP_DEVICE',row.sport,'FAIL',step,e.message.split('\n')[0].slice(0,175))
+      throw e
+    }finally{
+      server.pendingName=null
+      await db.league.deleteMany({where:{userId:owner,name}})
+    }
+  }
+}
+
+async function runFull({rows,owner,server,browser}){
+  const port=server.address().port
+  const local='http://127.0.0.1:'+port
+  const platform=E.CAP_QA_FULL
+  if(platform==='preflight'||platform==='wide'){
+    const mobile=platform==='preflight'
+    const page=await browser.newPage({viewport:mobile?{width:390,height:844}:{width:1440,height:900},isMobile:mobile,hasTouch:mobile})
+    page.on('pageerror',e=>console.log('CAP_DEVICE pageerror',e.name,e.message.slice(0,65)))
+    const client={
+      goto:url=>page.goto(url,{waitUntil:'domcontentloaded',timeout:30000}),
+      url:()=>page.url(),
+      async act(stage,input={}){
+        const out=await page.evaluateHandle('('+screen.toString()+')('+JSON.stringify(stage)+','+JSON.stringify(input)+')')
+        const result=await out.jsonValue()
+        if(result.failure)throw Error(JSON.stringify(result))
+        const button=(await out.getProperty('button')).asElement()
+        if(button)await button.click({timeout:10000})
+        return result
+      }
+    }
+    try{await journey({rows,owner,origin:local,server,client})}finally{await page.close()}
+    return
+  }
+  const target=labs[platform]
+  assert.ok(target)
+  const started=Date.now()
+  const {options,...caps}=target
+  const session=await driver('POST','',{capabilities:{alwaysMatch:{
+    ...caps,pageLoadStrategy:'eager','bstack:options':{...options,local:true,localIdentifier:tunnel,
+      projectName:'Salary cap staging',buildName:'Staging '+tunnel.slice(0,10),
+      sessionName:platform+' creation and draft rooms',video:false,debug:false,networkLogs:false,
+      consoleLogs:'disable',idleTimeout:60}}}},65000)
+  assert.ok(session?.sessionId,'missing session')
+  const prefix='/'+session.sessionId
+  const send=(path,payload)=>{
+    assert.ok(Date.now()-started<410000,'device time budget')
+    return driver('POST',prefix+path,payload,40000)
+  }
+  const client={
+    goto:url=>send('/url',{url}),
+    url:()=>driver('GET',prefix+'/url'),
+    async act(stage,input={}){
+      const out=await send('/execute/async',{script:'const done=arguments[2];('+screen.toString()+')(arguments[0],arguments[1]).then(done,e=>done({failure:e.message}))',args:[stage,input]})
+      if(out.failure)throw Error(JSON.stringify(out))
+      if(out.button){
+        assert.ok(out.button[element])
+        await send('/element/'+out.button[element]+'/click',{})
+      }
+      return out
+    }
+  }
+  try{
+    console.log('CAP_DEVICE connected',platform,session.capabilities?.browserName,session.capabilities?.platformName)
+    await send('/timeouts',{pageLoad:30000,script:36000})
+    await journey({rows,owner,origin:'http://bs-local.com:'+port,server,client})
+  }finally{
+    await driver('DELETE',prefix,null,10000)
+    console.log('CAP_DEVICE closed',platform,Math.round((Date.now()-started)/1000))
   }
 }

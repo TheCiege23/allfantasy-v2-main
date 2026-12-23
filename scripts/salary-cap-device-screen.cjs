@@ -1,0 +1,184 @@
+// Executed inside Chromium preflight and BrowserStack WebDriver sessions.
+// Keep related form edits in one trip to avoid paying for driver latency.
+async function screen(stage,input){
+  let step=stage
+  const sleep=ms=>new Promise(r=>setTimeout(r,ms))
+  const visible=e=>e&&e.getClientRects().length
+  const all=(s,root=document)=>Array.from(root.querySelectorAll(s)).filter(visible)
+  const id=k=>all('[data-testid="'+k+'"]')[0]
+  const check=(v,m)=>{if(!v)throw Error(m)}
+  const wait=async(fn,label)=>{
+    step=label
+    for(let i=0;i<95;i++){
+      const result=fn()
+      if(result)return result
+      await sleep(100)
+    }
+    throw Error('timeout')
+  }
+  const ready=k=>wait(()=>{const e=id(k);return e&&!e.disabled&&e},k)
+  const press=async e=>{e.scrollIntoView({block:'center',behavior:'instant'});e.click();await sleep(55)}
+  const click=async k=>press(await ready(k))
+  const fill=async(e,v)=>{
+    check(e,'missing input')
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,v)
+    for(const type of ['input','change'])e.dispatchEvent(new Event(type,{bubbles:true}))
+    await sleep(65)
+    check(e.value===v,'value rejected '+e.value)
+  }
+  const dismiss=async()=>{
+    for(const key of ['draft-intro-skip','draft-youre-up-dismiss'])if(id(key))await press(id(key))
+  }
+  const menu=async()=>{
+    await ready('draft-topbar-menu-toggle')
+    await dismiss()
+    if(!id('draft-topbar-open-settings'))await click('draft-topbar-menu-toggle')
+  }
+  try{
+    if(stage==='create'){
+      await ready('quick-create-new')
+      await sleep(350)
+      await click('quick-create-new')
+      await click('quick-create-sport-'+input.sport)
+      await click('quick-create-more')
+      await click('quick-create-format-salary_cap')
+      await fill(await ready('g30-league-name'),input.name)
+      await click('g30-team-count-decrease')
+      await click('g30-team-count-increase')
+      await fill(await ready('g30-team-count'),'8')
+      await click('g30-privacy-public')
+      await click('g30-privacy-private')
+      await click('g30-next')
+      await ready('g30-draft-step')
+      check((await ready('g31-draft-type-auction')).getAttribute('aria-pressed')==='true','auction default')
+      for(const tile of all('button[data-testid^="g31-draft-type-"]'))if(!tile.disabled)await press(tile)
+      await click('g31-draft-type-auction')
+      const rule=text=>all('fieldset label').find(l=>l.textContent.includes(text))?.querySelector('input')
+      await fill(await wait(()=>rule('Team salary cap'),'cap'),'300')
+      await fill(await wait(()=>rule('Reserve for after'),'reserve'),'30')
+      const tag=await wait(()=>rule('Allow franchise tags'),'tag')
+      if(!tag.checked)await press(tag)
+      if(id('g30-te-premium-toggle')){
+        const toggle=id('g30-te-premium-toggle')
+        const before=toggle.checked
+        if(!before)await press(toggle)
+        for(const opt of all('[data-testid^="g30-te-premium-option-"]'))await press(opt)
+        await click('g30-te-premium-custom')
+        await fill(await ready('g30-te-premium-custom-input'),'0.5')
+        if(!before)await press(toggle)
+      }
+      const scoring=id('g30-scoring-preset')
+      if(scoring&&scoring.options){
+        const orig=scoring.value
+        for(const option of Array.from(scoring.options))if(!option.disabled)await fill(scoring,option.value)
+        await fill(scoring,orig)
+      }
+      await click('g30-draft-schedule-now')
+      await fill(await ready('g30-draft-date'),new Date(Date.now()+30*86400000).toISOString().slice(0,10))
+      await fill(await ready('g30-draft-time'),'19:00')
+      await fill(await ready('g30-timezone'),'America/New_York')
+      await click('g30-draft-schedule-later')
+      await click('g30-back')
+      await click('g30-next')
+      await click('g30-next')
+      for(const k of ['sport','format','teams','draft']){
+        await click('g30-review-edit-'+k)
+        await click('g30-step-review')
+      }
+      return {button:await ready('g30-create-league-submit')}
+    }
+    if(stage==='bid'){
+      const amount=await ready('auction-bid-input')
+      await sleep(500)
+      await dismiss()
+      await fill(amount,'999')
+      await wait(()=>id('auction-bid-over-max'),'cap warning')
+      check(id('auction-bid-button').disabled,'allowed overage')
+      await fill(amount,'12')
+      const years=all('button',await ready('contract-years-picker')).find(b=>/\b3\b/.test(b.textContent))
+      await press(years)
+      check(years.getAttribute('aria-pressed')==='true','term')
+      await click('auction-bid-plus')
+      check(amount.value==='13','plus')
+      await click('auction-bid-minus')
+      check(amount.value==='12','minus')
+      await dismiss()
+      return {button:await ready('auction-bid-button')}
+    }
+    if(stage==='pause'){
+      await menu()
+      const mute=await ready('draft-topbar-timer-mute-toggle')
+      const before=mute.getAttribute('aria-pressed')
+      await press(mute)
+      check(id('draft-topbar-timer-mute-toggle').getAttribute('aria-pressed')!==before,'mute')
+      await click('draft-topbar-timer-mute-toggle')
+      await dismiss()
+      await click('draft-topbar-open-settings')
+      return {button:await ready('draft-commissioner-pause')}
+    }
+    if(stage==='resume')return {button:await ready('draft-commissioner-resume')}
+    if(stage==='timer'){
+      await ready('draft-commissioner-pause')
+      await fill(await ready('draft-commissioner-timer-preset'),'120s')
+      return {button:await ready('draft-commissioner-set-timer')}
+    }
+    if(stage==='reset')return {button:await ready('draft-commissioner-reset-timer')}
+    if(stage==='panels'){
+      const switches=all('button[data-testid^="draft-commissioner-toggle-"]').filter(b=>!b.disabled)
+      for(const sw of switches){
+        const k=sw.dataset.testid
+        const old=sw.getAttribute('aria-checked')
+        for(const state of [String(old!=='true'),old]){
+          await click(k)
+          await wait(()=>id(k)&&!id(k).disabled&&id(k).getAttribute('aria-checked')===state,k)
+        }
+      }
+      await click('draft-commissioner-open-draft-settings')
+      const modal=await ready('draft-room-settings-modal')
+      const boxes=await wait(()=>{const b=all('input[type=checkbox]',modal);return b.length&&b},'preferences')
+      for(const box of boxes){
+        if(box.disabled)continue
+        const orig=box.checked
+        await press(box)
+        check(orig!==box.checked,'checkbox')
+        await press(box)
+        check(orig===box.checked,'restore')
+      }
+      for(const select of all('select',modal)){
+        if(select.disabled)continue
+        const orig=select.value
+        for(const opt of Array.from(select.options))if(!opt.disabled)await fill(select,opt.value)
+        await fill(select,orig)
+      }
+      await press(modal.querySelector('[aria-label="Close draft settings"]'))
+      if(id('draft-commissioner-close'))await click('draft-commissioner-close')
+      await dismiss()
+      const tabs=[]
+      for(const prefix of ['draft-mobile-tab-','draft-right-dock-tab-','draft-bottom-tab-']){
+        for(const tab of ['players','queue','roster','teams','chat','board']){
+          const k=prefix+tab
+          if(!id(k)||id(k).disabled)continue
+          await click(k)
+          tabs.push(k)
+          for(const field of ['draft-queue-search','draft-player-search-input']){
+            if(!id(field))continue
+            await fill(id(field),'Test')
+            await fill(id(field),'')
+          }
+          if(tab==='chat')for(const filter of ['picks','messages','all']){
+            if(id('draft-chat-filter-'+filter))await click('draft-chat-filter-'+filter)
+          }
+        }
+      }
+      if(id('draft-board-toggle-view-mode')){
+        await click('draft-board-toggle-view-mode')
+        for(const k of ['draft-board-next-round','draft-board-prev-round'])if(id(k)&&!id(k).disabled)await click(k)
+        await click('draft-board-toggle-view-mode')
+      }
+      return {switches:switches.length,boxes:boxes.length,tabs:tabs.length}
+    }
+  }catch(e){
+    return {failure:step+' '+e.message.slice(0,90),controls:all('[data-testid]').slice(-6).map(e=>e.dataset.testid)}
+  }
+}
+module.exports=screen
