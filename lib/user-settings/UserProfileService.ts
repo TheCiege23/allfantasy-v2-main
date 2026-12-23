@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma"
 import { isAllowedSessionIdleMinutes } from "@/lib/auth/session-idle-constants"
-import { SUPPORTED_SPORTS, LIVE_ONLY_SPORTS, isLiveSport } from "@/lib/sport-scope"
+import { normalizePreferredSports } from "./preferredSports"
 import { isSelectableChimmyTtsVoiceId } from "@/lib/tts/voices"
 import { validateUsername } from "@/lib/auth/username-validation"
 import {
@@ -74,18 +74,8 @@ export async function updateUserProfile(
   if (payload.avatarPreset !== undefined) updateProfile.avatarPreset = payload.avatarPreset || null
   if (payload.bio !== undefined) updateProfile.bio = payload.bio?.trim() || null
   if (payload.preferredSports !== undefined) {
-    const normalizedSports =
-      Array.isArray(payload.preferredSports) && payload.preferredSports.length > 0
-        ? [...SUPPORTED_SPORTS, ...LIVE_ONLY_SPORTS].filter((sport) =>
-            payload.preferredSports?.some(
-              (candidate) =>
-                isLiveSport(String(candidate).toUpperCase()) &&
-                String(candidate).toUpperCase() === sport
-            )
-          )
-        : []
-    updateProfile.preferredSports =
-      normalizedSports.length > 0 ? normalizedSports : null
+    // Kept in the order sent: the first sport is the user's default (see normalizePreferredSports).
+    updateProfile.preferredSports = normalizePreferredSports(payload.preferredSports)
   }
   if (payload.notificationPreferences !== undefined)
     updateProfile.notificationPreferences = payload.notificationPreferences ?? null

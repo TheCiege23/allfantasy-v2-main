@@ -48,8 +48,10 @@ describe("user-settings core services", () => {
       },
     })
 
-    expect(result.profile.preferredSports).toEqual(["NFL", "NBA", "SOCCER", "NCAABASE", "WNBA"])
-    expect(result.patchPayload.preferredSports).toEqual(["NFL", "NBA", "SOCCER", "NCAABASE", "WNBA"])
+    // Cleaned, but in the stored order: the first sport is the user's default, and a load that
+    // re-sorted it (and patched the row) undid the Preferences "Default sport" choice.
+    expect(result.profile.preferredSports).toEqual(["NFL", "SOCCER", "NBA", "WNBA", "NCAABASE"])
+    expect(result.patchPayload.preferredSports).toEqual(["NFL", "SOCCER", "NBA", "WNBA", "NCAABASE"])
     const secondLoad = resolveSharedProfileBootstrap({ profile: result.profile })
     expect(secondLoad.patchPayload.preferredSports).toBeUndefined()
   })
