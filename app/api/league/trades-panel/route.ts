@@ -46,6 +46,7 @@ import { gradeMultiTeamDeal, gradeTeamWith, multiTeamSides } from '@/lib/decisio
 import { suggestionGradeFrom } from '@/lib/league-trade-engine/proposalPackageGrades'
 import { pairGrades, type DealGrades } from '@/lib/trades/teamGrades'
 import { gradeReasons } from '@/lib/trades/gradeReasons'
+import { lacksLetters, savedDealGrades, withFinishedLetters } from '@/lib/trades/finishedDealGrades'
 import { resolveCoreDepth } from '@/lib/core-app/corePaywall'
 import { leagueTypeBasis } from '@/lib/league/leagueTypeGrading'
 import { teamLogoUrl } from '@/lib/core-app/teamLogo'
@@ -814,6 +815,8 @@ async function buildNativeTradeHistory(league: NativeHistoryLeague, userId: stri
           .filter((item) => item.fromRosterId === trade.receiverRosterId)
           .map((item) => ({ id: item.id, ...assetLabel(item, String(league.sport), storedLogo, historyKnown), accent: 'teal' as const })),
         participantSides,
+        // The letters saved when this trade was accepted, one for each team. None when any team's is missing.
+        dealGrades: savedDealGrades(receipt?.participantDecisions, participantIds),
         status: trade.status,
         proposalGrade: frozenProposer?.grade ?? offer?.grade ?? null,
         proposalGradeReason: frozenProposer?.reason ?? (offer?.grade
@@ -1082,6 +1085,20 @@ async function readsTradeDetail(userId: string, email: string | null): Promise<b
 }
 
 /**
+ * Both teams' letters on each finished trade that carries its grade (`lib/trades/finishedDealGrades.ts`), so the
+ * league page's Trade history draws the same letters as an open offer. The reader's depth is read only when a
+ * row needs it. `readerIsYou` says whether the reader is the row's first team; a platform row always is.
+ */
+async function finishedLetters<T extends Parameters<typeof lacksLetters>[0]>(
+  rows: T[],
+  viewer: { userId: string; email: string | null },
+  readerIsYou?: (row: T) => boolean,
+) {
+  if (!rows.some(lacksLetters)) return rows
+  return withFinishedLetters(rows, await readsTradeDetail(viewer.userId, viewer.email), readerIsYou)
+}
+
+/**
  * The same pending offers, in the shape a trade BUILDER can reload.
  *
  * ⚠ WHY NOT REUSE `activeTrades`. That array is `LeagueTradeHistoryItem`, whose
@@ -1233,7 +1250,7 @@ export async function GET(req: NextRequest) {
             .catch(() => [] as LeagueTradeHistoryItem[]),
     ])
     // Provider-completed first, as on a Sleeper league; AllFantasy-native negotiations follow.
-    const historyTrades = [...providerHistory, ...nativeHistory]
+    const historyTrades = await finishedLetters([...providerHistory, ...nativeHistory], viewer)
 
     /*
      * ── Yahoo ────────────────────────────────────────────────────────────
@@ -1512,7 +1529,10 @@ export async function GET(req: NextRequest) {
   const wantHistory = req.nextUrl.searchParams?.get('history') === '1'
   const importedHistoryPromise = wantHistory
     ? getSleeperTradeHistory(sleeperLeagueId, viewerSleeperId, { afLeagueId: leagueId })
-        .then((h) => (h ? { rows: importedTradeTimelineRows(h.history), available: true } : { rows: [], available: false }))
+        .then(async (h) => (h
+          // A row's first team is the reader whenever the reader is in the trade. Only then are the reasons theirs.
+          ? { rows: await finishedLetters(importedTradeTimelineRows(h.history), viewer, (row) => row.sideAYou === true), available: true }
+          : { rows: [], available: false }))
         .catch(() => ({ rows: [], available: false }))
     : null
   const [nativeTrades, nativeHistory, pendingScan] = await Promise.all([
@@ -1668,11 +1688,11 @@ export async function GET(req: NextRequest) {
     tradeBlockNote,
     tradeBlockReadable,
     activeTrades,
-    historyTrades: [
+    historyTrades: await finishedLetters([
       ...mapProviderTrades(providerCompleted, completedEvaluations, completedGrades, completedReceiptIds),
       ...settledProviderOffers,
       ...nativeHistory,
-    ],
+    ], viewer),
     /* Present only when asked for — see `wantHistory`. `available: false` is "could not read", not "none". */
     ...(importedHistoryPromise ? { importedHistory: await importedHistoryPromise } : {}),
     activeCount: activeTrades.length,

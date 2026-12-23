@@ -20,6 +20,7 @@ const findManyTradeOfferEvent = vi.fn()
 const priceTradesAtCurrentMarket = vi.fn()
 const findFirstLeagueTeam = vi.fn()
 const buildProviderCompletedHistory = vi.fn()
+const findManyDecisionSnapshot = vi.fn()
 
 vi.mock('next-auth', () => ({ getServerSession: (...a: unknown[]) => getServerSession(...a) }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
@@ -36,6 +37,7 @@ vi.mock('@/lib/prisma', () => ({
     userProfile: { findUnique: vi.fn().mockResolvedValue(null) },
     leagueTeam: { findFirst: (...a: unknown[]) => findFirstLeagueTeam(...a) },
     tradeOfferEvent: { findMany: (...a: unknown[]) => findManyTradeOfferEvent(...a) },
+    tradeDecisionSnapshot: { findMany: (...a: unknown[]) => findManyDecisionSnapshot(...a) },
   },
 }))
 vi.mock('@/lib/league-trade-engine/tradeService', () => ({
@@ -83,6 +85,7 @@ describe('trades-panel historyTrades on an imported league', () => {
     isElevatedCommissioner.mockResolvedValue(false)
     findFirstLeagueTeam.mockResolvedValue({ platformUserId: 'espn-user-7' })
     buildProviderCompletedHistory.mockResolvedValue([PROVIDER_ROW])
+    findManyDecisionSnapshot.mockResolvedValue([])
   })
 
   it('lists the league’s synced completed trades first, built for the viewer’s provider account', async () => {
@@ -98,6 +101,50 @@ describe('trades-panel historyTrades on an imported league', () => {
     const { body } = await panel('manual', null)
     expect(buildProviderCompletedHistory).not.toHaveBeenCalled()
     expect(body.historyTrades.some((t: { id: string }) => t.id === 'espn:tx1')).toBe(false)
+  })
+
+  /*
+   * Both letters on a finished trade (2026-12-23). The league page's Trade history drew none: a finished row
+   * carried one grade read from the reader's side and no `dealGrades`, the shape every trade screen draws.
+   */
+  it('sends both teams’ letters on a finished platform trade, from the one grade the row carries', async () => {
+    const grade = { graded: true, letter: 'B', partnerLetter: 'D', percentDiff: 14, label: 'Slightly favors you', giveValue: 900, getValue: 1200, basis: 'Dynasty · 12 teams' }
+    buildProviderCompletedHistory.mockResolvedValue([{ ...PROVIDER_ROW, leagueGrade: grade, leagueGradeSide: 'viewer', viewerIsParticipant: true }])
+    const { body } = await panel('espn')
+    const row = body.historyTrades.find((t: { id: string }) => t.id === 'espn:tx1')
+    expect(row.dealGrades.teams.map((t: { rosterId: string; grade: { letter: string; giveValue: number; getValue: number } }) => [t.rosterId, t.grade.letter, t.grade.giveValue, t.grade.getValue]))
+      .toEqual([['you', 'B', 900, 1200], ['them', 'D', 1200, 900]])
+    // The reader is in every saved platform trade, so the reasons for their letter ride along (none here: no standings note).
+    expect(row.dealGrades.why).toEqual([])
+  })
+
+  it('leaves a finished trade with no grade as it came: no letters are made up', async () => {
+    const { body } = await panel('espn')
+    expect(body.historyTrades.find((t: { id: string }) => t.id === 'espn:tx1')).not.toHaveProperty('dealGrades')
+  })
+
+  it('sends the letters saved when an AllFantasy trade was accepted, one for each team', async () => {
+    const saved = (rosterId: string, letter: string, valueGiven: number, valueReceived: number) => ({ rosterId, grade: letter, reason: 'saved', valueGiven, valueReceived })
+    findManyDecisionSnapshot.mockResolvedValue([{
+      tradeId: 't-done', completeness: 'complete', policyVersion: 'v1', format: 'redraft', capturedAt: new Date('2026-09-02T00:00:00Z'),
+      evidence: {}, readiness: {}, outcomeSimulation: {}, assetContext: {},
+      decisionResult: { participants: [saved('r1', 'B', 900, 1200), saved('r2', 'C', 1200, 900)] },
+    }])
+    const { body } = await panel('manual', null)
+    const row = body.historyTrades.find((t: { id: string }) => t.id === 't-done')
+    expect(row.dealGrades.teams.map((t: { rosterId: string; grade: { letter: string } }) => [t.rosterId, t.grade.letter])).toEqual([['r1', 'B'], ['r2', 'C']])
+    // The same ids the row names its two teams by, so each letter is drawn beside its own team.
+    expect(row.participantSides.map((s: { rosterId: string }) => s.rosterId)).toEqual(['r1', 'r2'])
+  })
+
+  it('shows no letters on an AllFantasy trade whose saved receipt is missing a team', async () => {
+    findManyDecisionSnapshot.mockResolvedValue([{
+      tradeId: 't-done', completeness: 'partial', policyVersion: 'v1', format: 'redraft', capturedAt: new Date('2026-09-02T00:00:00Z'),
+      evidence: {}, readiness: {}, outcomeSimulation: {}, assetContext: {},
+      decisionResult: { participants: [{ rosterId: 'r1', grade: 'B', reason: 'saved', valueGiven: 900, valueReceived: 1200 }] },
+    }])
+    const { body } = await panel('manual', null)
+    expect(body.historyTrades.find((t: { id: string }) => t.id === 't-done').dealGrades).toBeNull()
   })
 
   it('a failed provider read costs that list, never the panel', async () => {

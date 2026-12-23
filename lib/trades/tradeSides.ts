@@ -16,6 +16,8 @@ export type TradeRow = {
   proposerRosterId?: string | null
   viewerRosterId?: string | null
   viewerIsProposer?: boolean
+  /** The reader is one of the teams. A finished platform trade says only this: it records no proposer. */
+  viewerIsParticipant?: boolean
   participantSides?: ReadonlyArray<Omit<CardSide, 'assets' | 'received'> & { assets: ReadonlyArray<Asset>; received?: ReadonlyArray<Asset> }> | null
   /** What left the viewer's team, or the proposer's when the viewer is not in the deal. */
   sent: ReadonlyArray<Asset>
@@ -30,7 +32,7 @@ export function tradeSides(t: TradeRow, words: { you: string; otherTeam: string 
     return { sides: [...t.participantSides], proposerId: t.proposerRosterId ?? (t.viewerIsProposer ? t.viewerRosterId ?? null : null) }
   }
   const partner = t.partnerName && t.partnerName !== UNNAMED ? t.partnerName : words.otherTeam
-  const watching = t.direction === 'complete'
+  const watching = t.direction === 'complete' && !t.viewerIsParticipant
   return {
     sides: [
       watching

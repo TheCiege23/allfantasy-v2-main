@@ -83,6 +83,7 @@ export async function buildProviderCompletedHistory(
       sublabel: p.drafted ? `Drafted ${p.drafted}` : 'Draft pick',
       headshotUrl: null,
       accent,
+      ...(p.drafted ? { drafted: p.drafted } : {}),
       ...(Number.isInteger(round) && round > 0
         ? { pick: { season: Number.isInteger(season) ? season : null, round, originalRosterId: null, fromRosterId: null } }
         : {}),
@@ -114,6 +115,8 @@ export async function buildProviderCompletedHistory(
         receiptId,
         impactRef: { kind: 'archive', transactionId: t.transactionId },
         direction: 'complete',
+        // Every row here is the reader's own trade (see the header), so a screen may say "You gave / You got".
+        viewerIsParticipant: true,
         partnerName: t.partnerName?.trim() || 'the other team',
         timestamp,
         executedAt: timestamp || undefined,
