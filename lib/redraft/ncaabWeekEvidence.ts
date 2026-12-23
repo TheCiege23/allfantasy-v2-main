@@ -13,6 +13,15 @@ const numeric = (s?: string | null) => !!s && /^\d+$/.test(s)
 const record = (v: unknown) => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {}
 const validCount = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0
 
+/** How long after a week ends the provider gets to correct its rounded minutes. */
+export const COLLEGE_MINUTES_SETTLE_MS = 7 * dayMs
+/**
+ * How far a settled box's minutes may sit from a whole game. Measured on production, 2026-11-10 to
+ * 2026-12-14: of the ~1,870 team boxes whose points match the final score, every rounding slip was
+ * within 4 minutes and the boxes that were really missing somebody started at 6.
+ */
+export const COLLEGE_MINUTES_TOLERANCE = 4
+
 // A teammate's weekly points cannot establish coverage of a particular game.
 // Refuse a partial box, including a missing scoreless contributor. The feed
 // rounds minutes, so even a one-minute discrepancy must wait for better evidence.
@@ -21,7 +30,12 @@ const validCount = (n: unknown): n is number => typeof n === 'number' && Number.
 // same of the opponent held a whole league's week for a player whose own box was perfect (2026-12-09,
 // BYU 200 minutes, Utah State 201). The opponent is still asked how long the game was, because a
 // 200-minute box in an overtime game is missing somebody.
-export function completeCollegeBox(game: Result, rows: Line[], team: 'home' | 'away') {
+//
+// `settled` is the owner's limit (2026-12-23): some slips are never corrected, and one would hold a
+// league's week for good. Once the provider has had COLLEGE_MINUTES_SETTLE_MS, minutes that are nearly
+// a whole game are accepted, and a player listed with no minutes counts as none. The points must still
+// match the final score exactly.
+export function completeCollegeBox(game: Result, rows: Line[], team: 'home' | 'away', settled = false) {
   if (normalizeGameStatus(game.status) !== 'final' || !game.homeTeam || !game.awayTeam ||
       game.homeTeam === game.awayTeam || !validCount(game.homeScore) || !validCount(game.awayScore) ||
       game.homeScore === game.awayScore || !game.homeScore || !game.awayScore) return false
@@ -41,12 +55,15 @@ export function completeCollegeBox(game: Result, rows: Line[], team: 'home' | 'a
       if (validCount(stats.minutes)) minutes[side] += stats.minutes
       continue
     }
-    if (!validCount(stats.points) || !validCount(stats.minutes)) return false
+    const played = settled && stats.minutes == null ? 0 : stats.minutes
+    if (!validCount(stats.points) || !validCount(played)) return false
     points += stats.points
-    minutes[side] += stats.minutes
-    if (stats.minutes > 0) participants++
+    minutes[side] += played
+    if (played > 0) participants++
   }
-  const overtimes = (minutes[own] - 200) / 25
+  const exact = (minutes[own] - 200) / 25
+  const nearest = Math.round(exact)
+  const overtimes = settled && Math.abs(exact - nearest) * 25 <= COLLEGE_MINUTES_TOLERANCE ? nearest : exact
   return points === (own ? game.awayScore : game.homeScore) && participants >= 5 &&
     Number.isInteger(overtimes) && overtimes >= 0 && Math.round((minutes[1 - own] - 200) / 25) === overtimes
 }
@@ -122,13 +139,14 @@ export async function classifyCollegeWeek(db: Db, season: number, window: { star
       gameId: true, gameDate: true, normalizedStatMap: true },
   })
   const complete = new Set<string>()
+  const settled = now.getTime() >= end.getTime() + COLLEGE_MINUTES_SETTLE_MS
   for (const g of relevant) {
     const result = results.find(r => r.externalId === g.gameId)
     if (!result || normalizeGameStatus(g.status) !== 'final' || g.replacedBy) continue
     const box = lines.filter(row => row.gameId === g.gameId && row.source === 'rolling_insights_live' &&
       row.gameDate && isoDay(row.gameDate) === g.day)
-    if (completeCollegeBox(result, box, 'home')) complete.add(g.gameId + ':' + g.homeTeamId)
-    if (completeCollegeBox(result, box, 'away')) complete.add(g.gameId + ':' + g.awayTeamId)
+    if (completeCollegeBox(result, box, 'home', settled)) complete.add(g.gameId + ':' + g.homeTeamId)
+    if (completeCollegeBox(result, box, 'away', settled)) complete.add(g.gameId + ':' + g.awayTeamId)
   }
   for (const p of missing) {
     const id = p.playerId
