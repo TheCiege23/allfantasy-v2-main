@@ -69,6 +69,20 @@ describe('college basketball week evidence', () => {
     expect((await run()).counts.held).toBe(1)
   })
 
+  it('releases a player whose own team box is whole, whatever the opponent box rounds to', async () => {
+    const { run, db } = fixture(true)
+    // Production 2026-12-09: Utah State's rounded minutes came to 201 against a perfect BYU box.
+    const rounded = lines()
+    rounded[0].normalizedStatMap.stats.minutes++
+    db.playerGameStat.findMany.mockResolvedValueOnce(rounded)
+    expect((await run()).counts).toEqual({ offWeek: 0, noAppearance: 1, held: 0 })
+    // The same slip in his own team's box could be a missing player, so it still holds him.
+    const own = lines()
+    own[5].normalizedStatMap.stats.minutes--
+    db.playerGameStat.findMany.mockResolvedValueOnce(own)
+    expect((await run()).counts.held).toBe(1)
+  })
+
   it('requires every team game to be final with both sides accounted for', async () => {
     const { run, db, games } = fixture(true)
     expect((await run()).counts.noAppearance).toBe(1)
@@ -81,14 +95,33 @@ describe('college basketball week evidence', () => {
   })
 
   it('does not infer completeness from scores alone', () => {
-    expect(completeCollegeBox(result, lines())).toBe(true)
+    expect(completeCollegeBox(result, lines(), 'home')).toBe(true)
+    expect(completeCollegeBox(result, lines(), 'away')).toBe(true)
     for (const change of [{ status: 'live' }, { homeScore: null }, { awayScore: 58 }]) {
-      expect(completeCollegeBox({ ...result, ...change }, lines())).toBe(false)
+      expect(completeCollegeBox({ ...result, ...change }, lines(), 'away')).toBe(false)
     }
     const short = lines()
     short[0].normalizedStatMap.stats.minutes--
-    expect(completeCollegeBox(result, short)).toBe(false)
-    expect(completeCollegeBox(result, [...lines(), lines()[0]])).toBe(false)
+    expect(completeCollegeBox(result, short, 'home')).toBe(false)
+    expect(completeCollegeBox(result, [...lines(), lines()[0]], 'home')).toBe(false)
+    expect(completeCollegeBox(result, [...lines(), lines()[0]], 'away')).toBe(false)
+  })
+
+  it('judges one team by its own box, and asks the opponent only how long the game was', () => {
+    const box = (change: (rows: ReturnType<typeof lines>) => void) => {
+      const rows = lines()
+      change(rows)
+      return [completeCollegeBox(result, rows, 'home'), completeCollegeBox(result, rows, 'away')]
+    }
+    expect(box(rows => { rows[0].normalizedStatMap.stats.minutes++ })).toEqual([false, true])
+    // Production 2026-12-08: one Arizona State player carried no minutes against a perfect Mercer box.
+    expect(box(rows => {
+      rows.push({ ...rows[0], providerPlayerId: '99', normalizedStatMap: { stats: { player_id: 99, points: 0 } } } as never)
+    })).toEqual([false, true])
+    // The home side played overtime, so a 200-minute away box is missing somebody.
+    expect(box(rows => { rows.slice(0, 5).forEach(row => { row.normalizedStatMap.stats.minutes = 45 }) })).toEqual([false, false])
+    // No opponent box at all: the length of the game is unknown.
+    expect(box(rows => { rows.splice(0, 5) })).toEqual([false, false])
   })
 
   it('holds incomplete boxes even beyond the usual cap and seals proven off weeks only', async () => {
