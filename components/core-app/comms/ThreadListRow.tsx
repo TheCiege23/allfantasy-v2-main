@@ -25,6 +25,10 @@ export type ThreadRowContext = {
   isMuted?: boolean
   /** DM only: when the other person last had a conversation open. */
   otherLastActiveAt?: string | null
+  /** Chimmy's live-draft updates: an `ai` thread the server asks to be listed with the DMs. */
+  showInDmList?: boolean
+  /** That draft is over: the thread can be read and no longer answered (the server refuses a post). */
+  archived?: boolean
 }
 
 export type ThreadRowThread = {

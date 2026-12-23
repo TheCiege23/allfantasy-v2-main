@@ -119,6 +119,14 @@ describe("notification center services", () => {
     })
   })
 
+  it("never opens the old message inbox, for a saved alert or a league one", () => {
+    const at = (meta: Record<string, unknown>) => getNotificationDestination(makeNotification({ type: "mention", meta }))?.href
+    expect(at({ actionHref: "/messages?thread=t2&message=m2" })).toBe("/core?openChat=dms&thread=t2&message=m2")
+    // A huddle attached to a league is still a huddle; only the league's own room is on its page.
+    expect(at({ leagueId: "l1", chatThreadId: "t3" })).toBe("/core?openChat=dms&thread=t3")
+    expect(at({ leagueId: "l1", chatThreadId: "league:l1", messageId: "m4" })).toBe("/league/l1?openChat=league&message=m4")
+  })
+
   it("builds read endpoints and clamps list limit", () => {
     expect(getNotificationReadEndpoint("a/b c")).toBe("/api/shared/notifications/a%2Fb%20c/read")
     expect(getNotificationsEndpoint(0)).toBe("/api/shared/notifications?limit=1")

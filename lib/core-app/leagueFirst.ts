@@ -16,6 +16,7 @@
  * without knowing a user id to allowlist — and lets anyone in the rollout opt back out.
  */
 
+import { readChatDeepLink } from '@/lib/chat-notifications/conversationLink'
 import { evaluateRollout, parseRolloutEnv, type RolloutRule } from '@/lib/sports-os/rollout'
 
 export const LEAGUE_FIRST_FLAG = 'core.league-first-mobile'
@@ -47,6 +48,26 @@ export function isLeagueFirstEnabled(args: {
   if (override) return override === 'on'
   const rule = parseRolloutEnv(args.rolloutEnv, LEAGUE_FIRST_DEFAULT_RULE)
   return evaluateRollout(LEAGUE_FIRST_FLAG, args.userId, { [LEAGUE_FIRST_FLAG]: rule }).enabled
+}
+
+/**
+ * Whether this visit to `/core` should be sent on to a league at all.
+ *
+ * ⚠ NEVER WHEN THE ADDRESS ASKS FOR THE CHAT. `/core?openChat=dms&thread=…` is a tapped message
+ * alert with the app closed, or a Messages button. The landing is a redirect to a new address, so
+ * it dropped the chat part and the tap opened a matchup with no conversation (2026-12-23). Staying
+ * put is also one page build instead of two before the message is on screen.
+ */
+export function wantsLeagueFirstLanding(args: {
+  leagueFirst: boolean
+  segment: string
+  selectedLeagueId: string | null | undefined
+  view: unknown
+  openChat: unknown
+}): boolean {
+  if (!args.leagueFirst || args.segment !== '' || args.selectedLeagueId) return false
+  if (args.view === LEAGUE_FIRST_ALL_VIEW) return false
+  return !(typeof args.openChat === 'string' && readChatDeepLink(new URLSearchParams({ openChat: args.openChat })))
 }
 
 /**

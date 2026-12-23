@@ -4,6 +4,7 @@ import {
   isLeagueFirstEnabled,
   parseLeagueFirstToggle,
   resolveLeagueFirstLanding,
+  wantsLeagueFirstLanding,
 } from '@/lib/core-app/leagueFirst'
 import { bucketFor } from '@/lib/sports-os/rollout'
 
@@ -46,6 +47,25 @@ describe('isLeagueFirstEnabled', () => {
     const outside = ids.find((id) => bucketFor(LEAGUE_FIRST_FLAG, id) >= 5000)!
     expect(isLeagueFirstEnabled({ userId: inside, cookieValue: undefined, rolloutEnv: '50' })).toBe(true)
     expect(isLeagueFirstEnabled({ userId: outside, cookieValue: undefined, rolloutEnv: '50' })).toBe(false)
+  })
+})
+
+describe('wantsLeagueFirstLanding', () => {
+  const bare = { leagueFirst: true, segment: '', selectedLeagueId: null, view: undefined, openChat: undefined }
+  it('is bare /core, for people with the layout on', () => {
+    expect(wantsLeagueFirstLanding(bare)).toBe(true)
+    expect(wantsLeagueFirstLanding({ ...bare, leagueFirst: false })).toBe(false)
+    expect(wantsLeagueFirstLanding({ ...bare, segment: 'trades' })).toBe(false)
+    expect(wantsLeagueFirstLanding({ ...bare, selectedLeagueId: 'a' })).toBe(false)
+    expect(wantsLeagueFirstLanding({ ...bare, view: 'all' })).toBe(false)
+  })
+  it('never redirects away from a tapped message or a Messages button', () => {
+    expect(wantsLeagueFirstLanding({ ...bare, openChat: 'dms' })).toBe(false)
+    expect(wantsLeagueFirstLanding({ ...bare, openChat: 'huddle' })).toBe(false)
+  })
+  it('still lands when the chat value means nothing', () => {
+    expect(wantsLeagueFirstLanding({ ...bare, openChat: 'settings' })).toBe(true)
+    expect(wantsLeagueFirstLanding({ ...bare, openChat: ['dms', 'huddle'] })).toBe(true)
   })
 })
 

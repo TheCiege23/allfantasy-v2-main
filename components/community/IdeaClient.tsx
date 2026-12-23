@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
+import { conversationHref } from '@/lib/chat-notifications/conversationLink'
+import { openNotificationHref } from '@/lib/push-notifications/openNotificationHref'
 import { SPORT_TAGS, clubhousePostHref } from '@/lib/community/channels'
 import {
   DRAFT_TYPES,
@@ -527,7 +529,7 @@ export function AskPosterButton({ username, draft }: { username: string; draft: 
         setBusy(false)
         return
       }
-      router.push(`/messages?thread=${encodeURIComponent(threadId)}`)
+      openNotificationHref(conversationHref(threadId), (href) => router.push(href))
     } catch {
       setError("Couldn't reach AllFantasy.")
       setBusy(false)

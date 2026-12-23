@@ -2,9 +2,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  MESSAGES_HREF,
   conversationHref,
+  currentChatHref,
   readChatDeepLink,
   readChatDeepLinkFromHref,
+  startDmHref,
   stripChatDeepLink,
 } from '@/lib/chat-notifications/conversationLink'
 import { openNotificationHref } from '@/lib/push-notifications/openNotificationHref'
@@ -34,6 +37,7 @@ describe('the link an alert carries', () => {
       threadId: 't-9',
       messageId: 'm-2',
       leagueId: null,
+      username: null,
     })
   })
 })
@@ -43,11 +47,11 @@ describe('reading a link', () => {
     expect(readChatDeepLink('thread=t1')).toBeNull()
     expect(readChatDeepLink('openChat=settings&thread=t1')).toBeNull()
     expect(readChatDeepLink('openChat=dm&thread=t1')?.tab).toBe('dms')
-    expect(readChatDeepLink('openChat=league&chatLeague=lg-1')).toEqual({ tab: 'league', threadId: null, messageId: null, leagueId: 'lg-1' })
+    expect(readChatDeepLink('openChat=league&chatLeague=lg-1')).toEqual({ tab: 'league', threadId: null, messageId: null, leagueId: 'lg-1', username: null })
   })
 
   it('drops an id that is not an id, and still opens the tab', () => {
-    expect(readChatDeepLink('openChat=dms&thread=%3Cscript%3E')).toEqual({ tab: 'dms', threadId: null, messageId: null, leagueId: null })
+    expect(readChatDeepLink('openChat=dms&thread=%3Cscript%3E')).toEqual({ tab: 'dms', threadId: null, messageId: null, leagueId: null, username: null })
     expect(readChatDeepLink(`openChat=dms&thread=${'a'.repeat(200)}`)?.threadId).toBeNull()
   })
 
@@ -62,6 +66,42 @@ describe('reading a link', () => {
   it('takes its own keys out of the address and leaves the rest', () => {
     expect(stripChatDeepLink('openChat=dms&thread=t1&message=m1')).toBe('')
     expect(stripChatDeepLink('?tab=team&openChat=dms&thread=t1&league=lg-1')).toBe('?tab=team&league=lg-1')
+  })
+})
+
+describe('"Message @someone" and the plain Messages button', () => {
+  it('name the chat, and the person', () => {
+    expect(MESSAGES_HREF).toBe('/core?openChat=dms')
+    expect(startDmHref(' @alex_77 ')).toBe('/core?openChat=dms&with=alex_77')
+    expect(startDmHref('  ')).toBe(MESSAGES_HREF)
+    expect(readChatDeepLinkFromHref(startDmHref('alex_77'))).toMatchObject({ tab: 'dms', username: 'alex_77', threadId: null })
+    expect(isAllowedDeepLink(startDmHref('alex_77'))).toBe(true)
+  })
+
+  it('drops a name that is not one, and only means anything for DMs', () => {
+    expect(readChatDeepLink('openChat=dms&with=%3Cimg%20src%3Dx%3E')?.username).toBeNull()
+    expect(readChatDeepLink(`openChat=dms&with=${'a'.repeat(65)}`)?.username).toBeNull()
+    expect(readChatDeepLink('openChat=huddle&with=alex')?.username).toBeNull()
+  })
+
+  it('leaves the address with the rest of the chat keys', () => {
+    expect(stripChatDeepLink('openChat=dms&with=alex')).toBe('')
+  })
+})
+
+describe('an address in the old inbox', () => {
+  it('becomes the same place in the chat', () => {
+    expect(currentChatHref('/messages')).toBe('/core?openChat=dms')
+    expect(currentChatHref('/messages?tab=groups')).toBe('/core?openChat=huddle')
+    expect(currentChatHref('/messages?thread=t2&message=m2')).toBe('/core?openChat=dms&thread=t2&message=m2')
+    expect(currentChatHref('/messages?tab=groups&thread=g1')).toBe('/core?openChat=huddle&thread=g1')
+    expect(currentChatHref('/messages?start=alex')).toBe('/core?openChat=dms&with=alex')
+  })
+
+  it('leaves its Chimmy screen, and everything that is not the inbox, alone', () => {
+    for (const same of ['/messages?tab=ai&prompt=hi', '/messages-archive', '/core?openChat=dms', '/league/l1?tab=trades', 'https://evil.example/messages', '']) {
+      expect(currentChatHref(same)).toBe(same)
+    }
   })
 })
 
@@ -82,6 +122,16 @@ describe('opening a tapped alert in a running app', () => {
     expect(openNotificationHref('/core?openChat=dms&thread=t1&message=m1', push)).toBe(true)
     stop()
     expect(seen).toEqual([{ tab: 'dms', threadId: 't1' }])
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('opens an alert sent before the change, which still names the old inbox', () => {
+    document.documentElement.setAttribute(COMMS_DOCK_ATTR, '')
+    const push = vi.fn()
+    const { seen, stop } = listen()
+    expect(openNotificationHref('/messages?thread=t2&message=m2', push)).toBe(true)
+    stop()
+    expect(seen).toEqual([{ tab: 'dms', threadId: 't2' }])
     expect(push).not.toHaveBeenCalled()
   })
 

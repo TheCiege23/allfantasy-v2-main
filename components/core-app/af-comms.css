@@ -5519,3 +5519,34 @@ html[data-mode='light'] .af-core.af-shell[data-dynasty-background=true] .af-cm[d
   /* A keyboard covers the home bar: there is nothing left to leave room for. */
   .af-core .af-cm[data-mode='overlay'][data-keyboard='open'] { padding-bottom: 0; }
 }
+
+/* ── Blocked people, under the DM list, and the note that replaces the box on a finished draft ── */
+.af-cm .af-cm-blocked { flex: none; margin-inline: 16px; }
+.af-cm .af-cm-blocked-list { max-height: 40dvh; margin: 0; overflow-y: auto; overscroll-behavior: contain; }
+.af-cm .af-cm-blocked-list .af-cm-member:last-child { border-bottom: 0; }
+.af-cm .af-cm-unblock {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--cm-raised-line, var(--line));
+  border-radius: 999px;
+  background: var(--cm-raised, var(--surface2));
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.af-cm .af-cm-unblock:disabled { cursor: default; opacity: 0.6; }
+.af-cm .af-cm-blocked-done { margin: 0; padding: 4px 0 8px; color: var(--text2); font-size: 13px; }
+.af-cm .af-cm-closed-note {
+  flex: none;
+  margin: 0;
+  padding: 14px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--text2);
+  font-size: 13.5px;
+  line-height: 1.45;
+  text-align: center;
+}

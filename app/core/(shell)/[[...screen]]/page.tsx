@@ -175,10 +175,10 @@ import { getRailPlayoffBrackets } from '@/lib/core-app/railPlayoffBrackets'
 import { getRailRecords } from '@/lib/core-app/railRecords'
 import type { WeekLineups } from '@/lib/core-app/weekLineups'
 import {
-  LEAGUE_FIRST_ALL_VIEW,
   LEAGUE_FIRST_COOKIE,
   isLeagueFirstEnabled,
   resolveLeagueFirstLanding,
+  wantsLeagueFirstLanding,
 } from '@/lib/core-app/leagueFirst'
 import { readLastLeague, rememberLastLeague } from '@/lib/core-app/leagueFirstStore'
 import { readLeagueChatPreview } from '@/lib/core-app/leagueChatPreview'
@@ -964,8 +964,13 @@ export default async function AfCorePage({
     rolloutEnv: process.env.AF_LEAGUE_FIRST_ROLLOUT,
   })
   if (leagueFirst && selectedLeagueRow) void rememberLastLeague(userId, selectedLeagueRow.id)
-  const leagueFirstLanding =
-    leagueFirst && segment === '' && !selectedLeagueId && sp.view !== LEAGUE_FIRST_ALL_VIEW
+  const leagueFirstLanding = wantsLeagueFirstLanding({
+    leagueFirst,
+    segment,
+    selectedLeagueId,
+    view: sp.view,
+    openChat: sp.openChat,
+  })
   const lastLeagueRead = leagueFirstLanding ? readLastLeague(userId) : Promise.resolve(null)
   // The chat bar's newest line (phase 2). Started here, awaited just before the shell renders.
   const leagueChatPreviewRead =

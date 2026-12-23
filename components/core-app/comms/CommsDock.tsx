@@ -20,6 +20,7 @@ import { useChatBadge } from './useChatBadge'
 import { useCommsTabCounts } from './useCommsTabCounts'
 import { markCommsDockMounted, COMMS_OPEN_EVENT, SUPPORT_OPEN_EVENT, type CommsOpenDetail } from './commsEvents'
 import { CommsDeepLink } from './CommsDeepLink'
+import { openChatLinksInPlace } from './openChatLinksInPlace'
 import { readCommsUi, writeCommsUi } from './commsUiMemory'
 import type { CoreSurfaceKey } from '@/lib/core-app/coreSurface'
 import type { ChimmyPlanAllowanceView } from '@/lib/chimmy/planAllowanceView'
@@ -173,10 +174,12 @@ export function CommsDock({
     const openSupport = () => setSupportOpen(true)
     // Tells a "Message" button the drawer is here to receive the event (commsEvents.openDirectMessage).
     const releaseDock = markCommsDockMounted()
+    const releaseLinks = openChatLinksInPlace()
     window.addEventListener(COMMS_OPEN_EVENT, openComms)
     window.addEventListener(SUPPORT_OPEN_EVENT, openSupport)
     return () => {
       releaseDock()
+      releaseLinks()
       window.removeEventListener(COMMS_OPEN_EVENT, openComms)
       window.removeEventListener(SUPPORT_OPEN_EVENT, openSupport)
     }
