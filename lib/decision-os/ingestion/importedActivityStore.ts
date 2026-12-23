@@ -54,6 +54,11 @@ export interface ImportedActivityStore {
    * one-at-a-time behaviour. See the 2026-11-23 note in prismaImportedActivityStore.ts.
    */
   prefetch?(naturalKeys: readonly string[]): Promise<void>
+  /**
+   * OPTIONAL: remove rows by natural key and return how many went. Used for one thing only: the one-player
+   * ESPN "trade" rows a whole trade replaces (`removeSupersededEspnTradeActivity`). A store without it keeps them.
+   */
+  deleteByNaturalKeys?(naturalKeys: readonly string[]): Promise<number>
   /** Number of persisted rows (verification/tests). */
   count(): Promise<number>
   /** Fetch a persisted row by natural key (verification/tests). */
@@ -93,6 +98,12 @@ export class InMemoryImportedActivityStore implements ImportedActivityStore {
 
   async count(): Promise<number> {
     return this.rows.size
+  }
+
+  async deleteByNaturalKeys(naturalKeys: readonly string[]): Promise<number> {
+    let removed = 0
+    for (const key of new Set(naturalKeys)) if (this.rows.delete(key)) removed += 1
+    return removed
   }
 
   async getByNaturalKey(naturalKey: string): Promise<PersistedActivityRecord | null> {
