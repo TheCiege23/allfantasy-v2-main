@@ -217,7 +217,8 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     console.info('NBA_DEVY', 'refusals', { pro: refusePro.error, unknown: refuseUnknown.error })
 
     const collegePicks = college.rounds * college.teamCount
-    const order = onBoard.map((e) => ({ playerId: idOf(e), playerName: String(e.name), position: String(e.position) }))
+    // The draft room sends the prospect's school with the pick, so the pick can carry its crest.
+    const order = onBoard.map((e) => ({ playerId: idOf(e), playerName: String(e.name), position: String(e.position), team: String(e.team) }))
     expect(order.length).toBeGreaterThanOrEqual(collegePicks)
     for (let overall = 1; overall <= collegePicks; overall++) {
       const current = (await buildSessionSnapshot(leagueId, new Date(), null, { skipRepair: true }))?.currentPick
