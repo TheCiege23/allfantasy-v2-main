@@ -187,3 +187,72 @@ describe('useSettingsProfile shares one load across the page', () => {
     expect(calls[SETTINGS]).toBe(2)
   })
 })
+
+describe('profile ownership during session changes', () => {
+  for (const next of ['u2', null]) {
+    const target = next ?? 'signed-out'
+    const expected = next ? 'profile:u2' : 'signed-out'
+    const nextSteps: Record<string, Step[]> = next ? { [SETTINGS]: [{ status: 200, body: { profile: profileOf(next) } }] } : VISITOR
+
+    for (const remount of [true, false]) {
+      it(`isolates a pending request on ${remount ? 'remount' : 'rerender'} to ${target}`, async () => {
+        signIn('u1')
+        let release!: () => void
+        const pending = new Promise<Response>((resolve) => {
+          release = () => resolve(new Response(JSON.stringify({ profile: profileOf('u1') })))
+        })
+        const first = vi.fn(() => pending)
+        vi.stubGlobal('fetch', first)
+        const cards = render(<Cards count={2} />)
+        expect(first).toHaveBeenCalledTimes(1)
+        if (remount) cards.unmount()
+
+        signIn(next)
+        const calls = scripted(nextSteps)
+        if (remount) render(<Cards count={2} />)
+        else cards.rerender(<Cards count={2} />)
+        await act(async () => { release() })
+        await settled(2, expected)
+        expect(calls[SETTINGS]).toBe(1)
+        expect(calls[PROFILE] ?? 0).toBe(next ? 0 : 1)
+      })
+    }
+
+    it(`masks a settled profile on the first mounted render after switching to ${target}`, async () => {
+      signIn('u1')
+      scripted({ [SETTINGS]: [{ status: 200, body: { profile: profileOf('u1') } }] })
+      const seen: Array<string | null> = []
+      const { result, rerender } = renderHook(() => {
+        const state = useSettingsProfile()
+        seen.push(state.profile?.userId ?? null)
+        return state
+      })
+      await waitFor(() => expect(result.current.profile?.userId).toBe('u1'))
+      const refresh = result.current.fetchProfile
+      signIn(next)
+      const calls = scripted(nextSteps)
+      seen.length = 0
+      rerender()
+      expect(seen[0]).toBeNull()
+      await waitFor(() => expect(result.current.loading).toBe(false))
+      await act(async () => { await refresh() })
+      expect(seen).not.toContain('u1')
+      expect(result.current.profile?.userId ?? null).toBe(next)
+      expect(result.current.sessionExpired).toBe(!next)
+      expect(calls[SETTINGS]).toBe(1)
+    })
+  }
+
+  it('waits for session resolution and rejects a response for a different user', async () => {
+    session.value = { ...session.value, status: 'loading' }
+    const calls = scripted({ [SETTINGS]: [{ status: 200, body: { profile: profileOf('u1') } }] })
+    const { result, rerender } = renderHook(() => useSettingsProfile())
+    expect(calls[SETTINGS]).toBe(0)
+    signIn('u2')
+    rerender()
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(calls[SETTINGS]).toBe(1)
+    expect(result.current.profile).toBeNull()
+    expect(result.current.sessionExpired).toBe(true)
+  })
+})
