@@ -259,6 +259,28 @@ describe('getResolvedDraftPoolForLeague', () => {
     expect(hm.leagueFindUnique).not.toHaveBeenCalled()
   })
 
+  it('restores the 2027 NFL draft pool only after roster settings are saved', async () => {
+    const resolve = await loadPool()
+    const leagueId = 'league-unit'
+    hm.leagueFindUnique.mockResolvedValue({
+      sport: 'NFL', season: 2027, isDynasty: true, leagueType: 'dynasty', settings: {},
+      starters: [{ slot: 'QB' }], leagueSettings: { draftType: 'snake' },
+    })
+    hm.getLiveADP.mockResolvedValue([{ name: 'Patrick Mahomes', position: 'QB', team: 'KC', adp: 1 }])
+    hm.getPlayerPoolForLeague.mockResolvedValue([{
+      full_name: 'Patrick Mahomes', position: 'QB', team_abbreviation: 'KC',
+      external_source_id: 'qb-1', secondary_positions: [],
+    }])
+    const blocked = await resolve(leagueId, {
+      effectiveLeagueTemplate: effectiveNflNoK({ hasPersistedRosterSchema: false }),
+    })
+    expect(blocked).toMatchObject({ rosterConfigurationIncomplete: true, entries: [], count: 0 })
+    expect(hm.getPlayerPoolForLeague).not.toHaveBeenCalled()
+    const repaired = await resolve(leagueId, { effectiveLeagueTemplate: effectiveNflNoK() })
+    expect(repaired.rosterConfigurationIncomplete).toBe(false)
+    expect(repaired.entries.some(entry => entry.name === 'Patrick Mahomes')).toBe(true)
+  })
+
   it('excludes K/PK when kicker is not starter-eligible', async () => {
     const starters = starterEligiblePlayerPositionsFromTemplate(nflTemplateNoKStarters())
     expect(starters.has('K')).toBe(false)

@@ -887,6 +887,28 @@ test.describe('@draft-room roster configuration gate', () => {
     }).toBe(0)
   })
 
+  test('a pool-only roster block can be rechecked after settings are saved', async ({ page }) => {
+    const leagueId = 'e2e-roster-pool-' + Date.now()
+    await mockSnakeRosterGateScenario(page, leagueId, { initialSchemaComplete: true })
+    let missing = true
+    const path = '/api/leagues/' + leagueId + '/draft/pool'
+    await page.route('**' + path, async route => {
+      if (!missing) return route.fallback()
+      await route.fulfill({ json: { sport: 'NFL', entries: [], count: 0, rosterConfigurationIncomplete: true } })
+    })
+    await page.goto('/e2e/draft-room?leagueId=' + leagueId + '&sport=NFL')
+    await openDraftRoomHarness(page)
+    const banner = page.getByTestId('draft-roster-config-incomplete-banner')
+    await expect(banner).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Retry pool' })).toHaveCount(0)
+    missing = false
+    const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === path)
+    await banner.getByRole('button', { name: 'Recheck roster settings' }).click()
+    expect((await (await refreshed).json()).entries.length).toBeGreaterThan(0)
+    await expect(banner).toHaveCount(0)
+    await expect(page.getByTestId('draft-topbar-timer-value')).toHaveText(/\d/)
+  })
+
   test('snake: session without roster gate shows no banner and numeric timer', async ({ page }) => {
     test.setTimeout(120_000)
     const leagueId = `e2e-roster-ok-snake-${Date.now()}`

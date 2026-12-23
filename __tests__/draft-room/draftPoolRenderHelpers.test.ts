@@ -2,7 +2,7 @@
  * The draft room stops redoing whole-pool work (lib/draft-room/draftPoolRenderHelpers.ts, 2026-11-28).
  */
 import { describe, expect, it } from 'vitest'
-import { draftRowIdentityKey, draftRowIdentitySet, isSameCachedDraftPool } from '@/lib/draft-room/draftPoolRenderHelpers'
+import { canRetainDraftPool, draftRowIdentityKey, draftRowIdentitySet, isSameCachedDraftPool } from '@/lib/draft-room/draftPoolRenderHelpers'
 
 describe('draftRowIdentitySet keeps exactly the rows the old .some() check kept', () => {
   // Deterministic pseudo-random pool with repeated names across positions and duplicates.
@@ -61,5 +61,14 @@ describe('isSameCachedDraftPool', () => {
     expect(isSameCachedDraftPool(pool('k', null), pool('k', null))).toBe(false)
     expect(isSameCachedDraftPool(null, pool('k', 't'))).toBe(false)
     expect(isSameCachedDraftPool({ entries: [] }, { entries: [] })).toBe(false)
+  })
+})
+
+describe('empty player pool revalidation', () => {
+  it('retains a usable pool on a transient empty feed only', () => {
+    expect(canRetainDraftPool({ entries: [] })).toBe(true)
+    expect(canRetainDraftPool({ entries: [], rosterConfigurationIncomplete: true })).toBe(false)
+    expect(canRetainDraftPool({ entries: [], rookieFilterState: 'applied' })).toBe(false)
+    expect(canRetainDraftPool({ entries: [{ playerId: 'new' }] })).toBe(false)
   })
 })
