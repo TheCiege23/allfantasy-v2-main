@@ -28,26 +28,25 @@ export const IMPORT_PROVIDER_UI_OPTIONS: {
   { provider: 'sleeper', label: 'Sleeper', available: true, supportsDiscovery: true, supportedSports: ['NFL'] },
   { provider: 'espn', label: 'ESPN', available: true, supportedSports: ['NFL', 'MLB'] },
   /*
-   * yahoo: NOT AVAILABLE, switched back off 2026-12-23 after one evening open (#5038). Owner's decision.
+   * yahoo: LIVE since 2026-12-23, after one false start. Yahoo enabled our Fantasy Sports API access on
+   * 2026-12-22 and this opened the same evening (#5038), then closed (#5044): the cron worker still ran
+   * the old Yahoo reader and emptied the rosters, and connected leagues kept Yahoo's player ids, which
+   * most league screens drop. #5046 stores our ids. This reopened once the worker ran it, a real
+   * 10-team league kept all 155 players through scheduled syncs, and the owner had checked the screens.
    *
-   * Yahoo's API access is live and a real 10-team league imported. What failed was after the import:
-   *  1. The cron worker ran code from before the Yahoo parsing fix (d4ab7df21), read every roster as
-   *     empty, and its next sync wrote that over the imported players.
-   *  2. A connected league stores Yahoo's own player ids, and most league screens read rosters as Sleeper
-   *     ids and drop the rest (lib/core-app/rosterIdSpace.ts), so nobody has a value or a projection.
-   *
-   * FLIP BACK ONLY WHEN: connected leagues store ids those screens can read, that code is on the WORKER
-   * (`worker-release`) as well as the website, and an imported league still has its players, with
-   * projections, after a scheduled sync. Accounts in YAHOO_PREVIEW_USER_IDS can import meanwhile
-   * (lib/yahoo/yahooAvailability.ts).
+   * 🛑 SO A CHANGE TO THE YAHOO READER IS NOT LIVE UNTIL `worker-release` HAS IT TOO: the worker's next
+   * sync writes over what the website imported.
    *
    * 🛑 YAHOO ENABLES ONE APP, NOT THE ACCOUNT. An app it has not enabled connects and shows consent, then
    * answers every fantasy call with 403 "This application is not authorized to perform this action"
-   * (measured 2026-09-13). If that returns, check YAHOO_CLIENT_ID first: the remedy is a NEW app (API
-   * Permissions: Fantasy Sports) whose Client ID is submitted at
-   * https://sports.yahoo.com/developer/application-confirmation/.
+   * (measured 2026-09-13; this flag was switched off that day because of it). If that returns, check
+   * YAHOO_CLIENT_ID first: Yahoo says the remedy is a NEW app (API Permissions: Fantasy Sports) whose
+   * Client ID is submitted at https://sports.yahoo.com/developer/application-confirmation/.
+   *
+   * Setting this to false closes every Yahoo entry point at once, except to YAHOO_PREVIEW_USER_IDS
+   * (lib/yahoo/yahooAvailability.ts).
    */
-  { provider: 'yahoo', label: 'Yahoo', available: false, supportsDiscovery: true, supportedSports: ['NFL'] },
+  { provider: 'yahoo', label: 'Yahoo', available: true, supportsDiscovery: true, supportedSports: ['NFL'] },
   /*
    * fantrax: LIVE. Fantrax turned out to have a real read API (`fxea`), so the
    * CSV upload is no longer the only way in — a league id is enough.

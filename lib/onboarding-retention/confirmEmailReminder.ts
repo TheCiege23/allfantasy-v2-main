@@ -66,7 +66,7 @@ export function renderConfirmEmailReminder(
   const base = opts.baseUrl.replace(/\/+$/, '')
   const li = (text: string) => `<li style="margin:0 0 8px 0">${esc(text)}</li>`
   const next = [
-    'Connect your league in about a minute: Sleeper, ESPN, Fantrax, MFL or Fleaflicker. Read-only, so nothing changes on your platform.',
+    'Connect your league in about a minute: Sleeper, ESPN, Yahoo, Fantrax, MFL or Fleaflicker. Read-only, so nothing changes on your platform.',
     'Before kickoff, Chimmy checks your lineup for byes, injured starters and better starts sitting on your bench.',
     'Every Tuesday, Chimmy names the best pickup on your wire.',
   ]
