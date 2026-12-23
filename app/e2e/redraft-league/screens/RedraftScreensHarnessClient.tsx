@@ -29,6 +29,7 @@ import { guillotineSummaryResponse,
   activityResponse,
   teamPlayers,
   tradesResponse,
+  impactNowResponse,
   tradeRostersResponse,
   waiverClaimsResponse,
   waiverHistoryResponse,
@@ -107,7 +108,8 @@ function installFixtureFetch(sport: HarnessSport, stage: HarnessStage, leagueTyp
     const media = type === 'dynasty'
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
     const method = String(init?.method ?? 'GET').toUpperCase()
-    if (method !== 'GET' && !url.includes('rolling-insights/batch') && !url.includes('/trades/grade-preview')) return json({ error: 'Harness: writes are disabled.' }, 409)
+    // Two reads happen to POST: the trade builder's grade preview, and the look-back at a finished trade.
+    if (method !== 'GET' && !url.includes('rolling-insights/batch') && !url.includes('/trades/grade-preview') && !url.includes('/api/trades/impact-now')) return json({ error: 'Harness: writes are disabled.' }, 409)
     const path = url.split('?')[0]
     // The trade builder's grade preview is a read that happens to POST.
     if (path.endsWith('/trades/grade-preview')) return json({ grade: { graded: true, letter: 'B', partnerLetter: 'B', label: 'Good for both teams', giveValue: 1200, getValue: 1300, standingNotes: { you: 'You’re contending (2nd of 12, 3 games clear of the last playoff spot), so this season’s points count 25% more for you.' } } })
@@ -150,6 +152,7 @@ function installFixtureFetch(sport: HarnessSport, stage: HarnessStage, leagueTyp
     if (path.endsWith('/state') && path.includes('/waiver-wire/')) return json(waiverStateResponse())
     if (path.endsWith('/watchlist')) return json({ playerIds: [`${s.toLowerCase()}-fa-1`] })
     if (path === '/api/league/trades-panel') return json(tradesResponse(s, media))
+    if (path === '/api/trades/impact-now') return json(impactNowResponse(s))
     if (path === '/api/redraft/season') return json({ season: { id: 'harness-season' } })
     if (path === '/api/redraft/players') return json({ players: waiverPlayersResponse(s).players })
     if (path === '/api/sleeper/players') {

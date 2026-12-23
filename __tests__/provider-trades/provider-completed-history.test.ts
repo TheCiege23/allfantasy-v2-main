@@ -88,6 +88,23 @@ describe('buildProviderCompletedHistory', () => {
     expect(t.received[2]!.pick).toEqual({ season: 2027, round: 1, originalRosterId: null, fromRosterId: null })
   })
 
+  /*
+   * 2026-12-23. The league page drew these rows as two other teams' trade ("A team gets … / Gridiron Gang gets …"):
+   * the row is the reader's own, and nothing on it said so. And a used pick's player rode only inside display text.
+   */
+  it('says the trade is the reader’s own, and who a used pick became', async () => {
+    const used = { ...GRADED, picksIn: [{ ...GRADED.picksIn[0]!, name: '2025 1st', pickSeason: '2025', drafted: 'Rome Odunze' }] }
+    const out = await buildProviderCompletedHistory(ARGS, { load: async () => loaded([row()], { graded: new Map([['tx1', used]]) }), receiptFor: async () => null })
+    expect(out[0]!.viewerIsParticipant).toBe(true)
+    const pick = out[0]!.received.find((a) => a.pick)!
+    expect(pick).toMatchObject({ label: '2025 1st', sublabel: 'Drafted Rome Odunze', drafted: 'Rome Odunze' })
+  })
+
+  it('says nothing about a pick that has not been used', async () => {
+    const out = await buildProviderCompletedHistory(ARGS, { load: async () => loaded([row()]), receiptFor: async () => null })
+    expect(out[0]!.received.find((a) => a.pick)).not.toHaveProperty('drafted')
+  })
+
   it('🛑 never shows a provider id, or feeds one to Sleeper’s headshot CDN', async () => {
     const out = await buildProviderCompletedHistory(ARGS, { load: async () => loaded([row()]), receiptFor: async () => null })
     const assets = [...out[0]!.sent, ...out[0]!.received]

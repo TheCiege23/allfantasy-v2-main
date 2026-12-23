@@ -25,6 +25,8 @@ import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
 import { DealGrade, TradeSentence } from '@/components/trades/TradeParts'
 import { gradeParts } from '@/lib/trades/gradeParts'
 import { sentenceOfTrade } from '@/lib/trades/tradeSides'
+import { mergeFinishedTrades, type GradedHistoryRow } from '@/lib/trades/finishedTradeRows'
+import { ImpactNowReview } from '@/components/core-app/screens/ImpactNowReview'
 
 /**
  * Trades — handoff §3, `Trades.png` / `MobileTrades.png`.
@@ -45,6 +47,8 @@ type Panel = {
   tradeBlock?: BlockItem[]
   activeTrades?: LeagueTradeHistoryItem[]
   historyTrades?: LeagueTradeHistoryItem[]
+  /** The league's graded history, earlier seasons included. Sent only on the first load (`history=1`). */
+  importedHistory?: { rows: GradedHistoryRow[]; available: boolean }
 }
 
 function AssetList({ assets, dynasty = false, teamName, sport }: { assets: LeagueTradeAsset[]; dynasty?: boolean; teamName?: (rosterId: string) => string | null; sport?: string | null }) {
@@ -79,11 +83,13 @@ function shortPlayerName(name: string): string {
 
 /** Which history filter a finished trade falls under. */
 export function historyKind(status: string | undefined): 'accepted' | 'declined' | 'other' {
-  if (status === 'processed' || status === 'accepted') return 'accepted'
+  // A trade completed on Sleeper, ESPN or Yahoo happened, the same as one accepted here.
+  if (status === 'processed' || status === 'accepted' || status?.startsWith('completed_on_')) return 'accepted'
   if (status === 'rejected') return 'declined'
   return 'other'
 }
 export function historyLabel(status: string | undefined): string {
+  if (status?.startsWith('completed_on_')) return 'Completed'
   switch (status) {
     case 'processed':
     case 'accepted':
@@ -148,6 +154,8 @@ function AssetFaces({ assets, sport }: { assets: LeagueTradeAsset[]; sport?: str
               <span className="nls-trade-face-text">
                 <span>{isPlayer ? shortPlayerName(asset.label) : asset.label}</span>
                 {isPlayer && stat ? <small>{stat}</small> : null}
+                {/* A pick that has been used says who it became: what a look-back at an old trade turns on. */}
+                {!isPlayer && asset.drafted ? <small>Drafted {asset.drafted}</small> : null}
                 {asset.keeperCost !== undefined ? <small>{pirateKeeperCostLabel(asset.keeperCost)}</small> : null}
               </span>
             </li>
@@ -192,6 +200,28 @@ function TradeSides({ t, sport, tense }: { t: LeagueTradeHistoryItem; sport?: st
   )
 }
 
+/**
+ * What a trade that happened adds under its two sides: a letter for each team with the reasons, and on the
+ * reader's own trade the look at how it has turned out since (`ImpactNowReview`, the Trade Center's own).
+ * A row with neither draws nothing.
+ */
+function FinishedTradeReview({ t, leagueId }: { t: LeagueTradeHistoryItem; leagueId: string }) {
+  const review = t.impactRef && t.status !== 'reversed' ? t.impactRef : null
+  if (!t.dealGrades?.teams.length && !review) return null
+  const deal = sentenceOfTrade(t, { you: 'You', otherTeam: 'the other team' })
+  // The row's own grade, read from the reader's side, is what the look-back compares today against.
+  const original = t.leagueGrade && t.leagueGradeSide !== 'proposer' ? t.leagueGrade : null
+  return (
+    <div className="nls-trade-review" data-testid="trade-history-review">
+      <DealGrade teams={deal.teams} grades={t.dealGrades} testId="trade-history-grade" />
+      {review ? <ImpactNowReview leagueId={leagueId} trade={review} original={original} /> : null}
+    </div>
+  )
+}
+
+/** Finished trades drawn before "Show older trades". A row now holds letters and reasons, so ten fill a phone. */
+export const HISTORY_PAGE = 10
+
 /** Below this many finished trades the All / Accepted / Declined / Other filter is not drawn: there is nothing to sort. */
 export const HISTORY_FILTER_MIN = 6
 
@@ -201,7 +231,9 @@ function ago(iso: string): string {
   const h = Math.round((Date.now() - t) / 3_600_000)
   if (h < 1) return 'just now'
   if (h < 48) return `${h}h ago`
-  return `${Math.round(h / 24)}d ago`
+  if (h < 60 * 24) return `${Math.round(h / 24)}d ago`
+  // A trade from an earlier season reads as its date: nobody can place "812d ago".
+  return new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 export function NativeTradesScreen({ league, teams }: { league: UserLeague; teams: LeagueTeamSlot[] }) {
@@ -273,11 +305,14 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
     return active.filter((t) => !shown.has(t.id))
   }, [active, offers, outgoing])
   const [historyFilter, setHistoryFilter] = useState<'all' | 'accepted' | 'declined' | 'other'>('all')
-  const historyCount = panel?.historyTrades?.length ?? 0
-  const history = useMemo(() => {
-    const rows = [...(panel?.historyTrades ?? [])].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
-    return rows.filter((t) => historyFilter === 'all' || historyKind(t.status) === historyFilter)
-  }, [panel, historyFilter])
+  const [historyShown, setHistoryShown] = useState(HISTORY_PAGE)
+  // This season's finished trades plus the league's graded history from earlier seasons, newest first.
+  const finished = useMemo(
+    () => mergeFinishedTrades(panel?.historyTrades ?? [], panel?.importedHistory?.available ? panel.importedHistory.rows : null),
+    [panel],
+  )
+  const historyCount = finished.length
+  const history = useMemo(() => finished.filter((t) => historyFilter === 'all' || historyKind(t.status) === historyFilter), [finished, historyFilter])
   const block = panel?.tradeBlock ?? []
 
   // Accepting would put this team over the roster limit: it chooses drops, then accepts again.
@@ -489,8 +524,9 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
               />
               ) : null}
               {history.length ? (
+                <>
                 <ul className="nls-list">
-                  {history.slice(0, 30).map((t) => {
+                  {history.slice(0, historyShown).map((t) => {
                     const k = historyKind(t.status)
                     return (
                       <li key={t.id} className="nls-trade-row" data-testid="trade-history-row" data-kind={k} aria-label={tradeLine(t)}>
@@ -500,11 +536,18 @@ export function NativeTradesScreen({ league, teams }: { league: UserLeague; team
                             <small className="nls-offer-status" data-tone={k === 'accepted' ? 'good' : k === 'declined' ? 'bad' : undefined}>{historyLabel(t.status)}</small>
                           </div>
                           <TradeSides t={t} sport={league.sport} tense="done" />
+                          {k === 'accepted' ? <FinishedTradeReview t={t} leagueId={league.id} /> : null}
                         </div>
                       </li>
                     )
                   })}
                 </ul>
+                {history.length > historyShown ? (
+                  <button type="button" className="nls-btn nls-trades-more" data-testid="trades-history-more" onClick={() => setHistoryShown((n) => n + HISTORY_PAGE)}>
+                    Show older trades
+                  </button>
+                ) : null}
+                </>
               ) : (
                 <p className="nls-muted" data-testid="trades-history-empty">
                   {historyFilter === 'all' ? 'No finished trades yet. Accepted, declined, cancelled and expired trades show here.' : 'No trades here yet.'}

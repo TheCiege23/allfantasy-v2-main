@@ -416,8 +416,43 @@ export function tradesResponse(sport: HarnessSport, media = false) {
       { id: 'tr3', direction: 'outgoing', partnerName: MANAGERS[8], timestamp: new Date(now - 30 * 3_600_000).toISOString(), sent: [asset(mine.bench[2])], received: [asset(teamPlayers(sport, 8).bench[1])], status: 'pending', viewerIsProposer: true, dealGrades: letters('C', 'B', 2100, 1950) },
     ],
     historyTrades: [
-      { id: 'h1', direction: 'complete', partnerName: MANAGERS[2], proposerName: MANAGERS[1], receiverName: MANAGERS[2], timestamp: new Date(now - 6 * 86_400_000).toISOString(), sent: [asset(teamPlayers(sport, 1).starters[4])], received: [asset(teamPlayers(sport, 2).starters[5])], status: 'accepted' },
+      // The reader's own finished trade: both letters, the reason for theirs, and the look-back.
+      { id: 'h0', direction: 'outgoing', partnerName: MANAGERS[4], timestamp: new Date(now - 4 * 86_400_000).toISOString(), sent: [asset(mine.bench[1])], received: [asset(teamPlayers(sport, 4).starters[2])], status: 'accepted',
+        viewerIsProposer: true, impactRef: { kind: 'af', tradeId: 'h0' }, dealGrades: letters('B', 'C', 1180, 1420) },
+      { id: 'h1', direction: 'complete', partnerName: MANAGERS[2], proposerName: MANAGERS[1], receiverName: MANAGERS[2], timestamp: new Date(now - 6 * 86_400_000).toISOString(), sent: [asset(teamPlayers(sport, 1).starters[4])], received: [asset(teamPlayers(sport, 2).starters[5])], status: 'accepted',
+        dealGrades: { teams: letters('C', 'C', 990, 1010).teams } },
+      { id: 'h2', direction: 'incoming', partnerName: MANAGERS[7], timestamp: new Date(now - 9 * 86_400_000).toISOString(), sent: [asset(mine.starters[2])], received: [asset(teamPlayers(sport, 7).bench[0])], status: 'rejected', viewerIsReceiver: true },
     ],
+    // The league's graded history: a trade from an earlier season, whose pick has since been used.
+    importedHistory: {
+      available: true,
+      rows: [{
+        id: 'sleeper:991', impactRef: { kind: 'archive', transactionId: 'league-2024:991' }, direction: 'complete', status: 'completed_on_sleeper',
+        partnerName: `You ↔ ${MANAGERS[5]}`, sideAName: 'You', sideBName: MANAGERS[5], sideAYou: true, sideBYou: false,
+        sent: [{ id: 'pick:0:2025 Round 1', label: '2025 Round 1', sublabel: `Drafted ${teamPlayers(sport, 5).starters[1].name}`, headshotUrl: null, gradedAs: teamPlayers(sport, 5).starters[1].name }],
+        received: [{ id: mine.starters[0].id, label: mine.starters[0].name, sublabel: `${mine.starters[0].position} · ${mine.starters[0].team}`, headshotUrl: null }],
+        timestamp: new Date(now - 790 * 86_400_000).toISOString(), leagueGrade: null, leagueGradeSide: 'viewer',
+        dealGrades: { teams: letters('A', 'D', 1650, 2380).teams },
+      }],
+    },
+  }
+}
+
+/** `/api/trades/impact-now`: how a finished trade has turned out, as "Review trade over time" shows it. */
+export function impactNowResponse(sport: HarnessSport) {
+  const got = teamPlayers(sport, 0).starters[0]
+  const gave = teamPlayers(sport, 5).starters[1]
+  return {
+    impact: null, reason: null, moved: [], returned: [], evaluatedAt: new Date().toISOString(), rostersSyncedAt: null, rostersStale: false, season: null,
+    grade: null, nonPlayers: true, note: 'Graded on this league’s values today.', lookback: null, offseasonReviews: [],
+    realized: {
+      asOf: new Date().toISOString(), stale: false, ongoing: true, receivedPoints: 512.4, sentPoints: 301.8,
+      assets: [
+        { direction: 'received', name: got.name, points: 512.4, seasons: { '2025': 268.1, '2026': 244.3 }, status: 'Still on your team' },
+        { direction: 'sent', name: `2025 Round 1 (${gave.name})`, points: 301.8, seasons: { '2025': 140.2, '2026': 161.6 }, status: 'On their team' },
+      ],
+      notes: [],
+    },
   }
 }
 

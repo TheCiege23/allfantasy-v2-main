@@ -1,5 +1,9 @@
 .panel { border:1px solid var(--border,#334155);border-radius:16px;padding:16px;margin:12px 0;background:rgba(15,23,42,.18);min-width:0;color:inherit }
 .panel h4 {margin:0 0 10px;font-size:1rem}
+/* Light mode: these panels nest three deep, and an 18% dark wash on each stacked into a mid grey. Measured on the
+   league page's trade review, the small print fell to 2.6:1 and the headings to 3.3:1. 5% a layer keeps every line
+   above 4.5:1. Dark mode is unchanged. */
+:global(html[data-mode='light']) .panel {background:rgba(15,23,42,.05)}
 .decisionGrid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;overflow-wrap:anywhere}
 .decisionGrid ul {padding-left:18px;margin:8px 0;font-size:.85rem;line-height:1.55}
 .decisionGrid li {margin:8px 0}
