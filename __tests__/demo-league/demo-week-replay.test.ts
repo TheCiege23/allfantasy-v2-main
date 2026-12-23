@@ -33,6 +33,8 @@ const config = new Map<string, string>()
 const frames: FrameRow[] = []
 const state = {
   admin: { status: 'admin' as 'admin' | 'none', user: { id: 'usr-admin', email: 'owner@example.test' } as { id?: string; email?: string } },
+  /** The AllFantasy account signed in to the same browser, as `getAppSessionAdminCandidate` reports it. */
+  account: { status: 'unauthenticated', source: 'none' } as { status: 'admin' | 'forbidden' | 'unauthenticated'; source: string; user?: { id?: string; email?: string } },
   role: 'commissioner',
   live: {} as Record<string, SourceSnapshot | null>,
   /** Make the frames table throw, to see what a failure does. */
@@ -97,7 +99,13 @@ vi.mock('@/lib/adminAuth', () => ({
       ? { ok: true, user: state.admin.user }
       : { ok: false, res: new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 }) },
   ),
+  // The route asks this when the admin session names no account (lib/demo-league/adminActor.ts).
+  getAppSessionAdminCandidate: vi.fn(async () => state.account),
 }))
+// Nobody is signed in beside the admin session unless a test says so.
+beforeEach(() => {
+  state.account = { status: 'unauthenticated', source: 'none' }
+})
 vi.mock('@/lib/league/permissions', () => ({
   getLeagueRole: vi.fn(async () => state.role),
   isCommissionerRole: (r: string) => r === 'commissioner' || r === 'co_commissioner',
@@ -889,6 +897,8 @@ describe('where the replay may come from', () => {
       '@/components/demo-league/DemoScreens',
       '@/components/demo-league/DemoUnavailable',
       '@/lib/demo-league/coreHome',
+      // The tab title. It asks the same service for the same view (lib/demo-league/demoPageMetadata.ts).
+      '@/lib/demo-league/demoPageMetadata',
       '@/lib/demo-league/service',
     ])
     // A client component: what it imports ships to the browser. Types, and the pure playback helpers.
