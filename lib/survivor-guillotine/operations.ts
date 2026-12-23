@@ -44,7 +44,10 @@ export async function bootstrapSGAfterDraft(leagueId: string) {
   const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { leagueVariant: true } })
   if (league?.leagueVariant !== 'survivor_guillotine') return { status: 'not_applicable' as const }
   const season = await prisma.survivorGuillotineLeague.findUnique({ where: { leagueId } })
-  if (!season || season.status !== 'setup') return { status: 'not_applicable' as const }
+  // A renewed league can already have a scoring season before its combined rules exist.
+  // Keep the draft journal retryable until the specialty setup can run.
+  if (!season) return { status: 'missing_setup' as const }
+  if (season.status !== 'setup') return { status: 'not_applicable' as const }
   const draft = await prisma.draftSession.findFirst({ where: { leagueId },
     orderBy: CURRENT_DRAFT_SESSION_ORDER, select: { id: true, status: true, sessionKind: true } })
   if (draft?.status !== 'completed' || draft.sessionKind === 'mock') return { status: 'draft_incomplete' as const }
