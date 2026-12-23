@@ -311,7 +311,7 @@ describe('King of the Hill: the rules a league plays by', () => {
 
   it('says the whole season in plain words, through to the champion', () => {
     const lines = kingOfTheHillRuleLines()
-    expect(lines.join(' ')).toMatch(/Week 1’s highest-scoring team is the first King/)
+    expect(lines.join(' ')).toMatch(/highest-scoring team of the league’s first week is the first King/)
     expect(lines.join(' ')).toMatch(/\+10 points every week/)
     expect(lines.join(' ')).toMatch(/win their head-to-head matchup/)
     expect(lines.join(' ')).toMatch(/top 3 scorers.*never two from the same position/)

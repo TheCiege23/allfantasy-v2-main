@@ -88,7 +88,7 @@ export function KingOfTheHillSummary({ leagueId, refreshKey = 0 }: { leagueId: s
     ? `${status.champion.teamName} is the ${status.season} King of the Hill champion.`
     : status.king
       ? `${status.king.teamName} wears the crown${status.king.sinceWeek ? `, since week ${status.king.sinceWeek}` : ''}.`
-      : 'No King yet. Week 1’s highest-scoring team takes the first crown.'
+      : 'No King yet. The highest-scoring team of the league’s first week takes the first crown.'
   const recent = [...status.history].reverse().slice(0, 6)
 
   return (

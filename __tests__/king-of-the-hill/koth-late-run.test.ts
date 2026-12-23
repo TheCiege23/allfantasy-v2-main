@@ -38,10 +38,11 @@ vi.mock('@/lib/king-of-the-hill/crownBonus', async (original) => {
 })
 
 import { inMemoryPrisma } from '../helpers/inMemoryPrisma'
+import { PRE_LEAGUE_MATCHUP_TYPE } from '@/lib/redraft/preLeagueWeeksRules'
 import { KOTH_STATE_KEY, type KothSeasonState } from '@/lib/king-of-the-hill/state'
 import { runKingOfTheHillForSeason } from '@/lib/king-of-the-hill/service'
 
-type Game = { week: number; home: string; away: string | null; homeScore: number; awayScore?: number }
+type Game = { week: number; home: string; away: string | null; homeScore: number; awayScore?: number; type?: string }
 /** Not played yet: where the bonus for defending week 2 goes. */
 const NEXT_WEEK = 3
 
@@ -60,7 +61,7 @@ async function seed(crownMode: 'matchup' | 'top_score', games: Game[]) {
   for (const [i, g] of [...games, { week: NEXT_WEEK, home: 'A', away: 'B', homeScore: 0 } as Game].entries()) {
     await db.redraftMatchup.create({
       data: {
-        id: `m${i}`, seasonId: 'S', leagueId: 'L', week: g.week, type: 'regular', homeRosterId: g.home, awayRosterId: g.away,
+        id: `m${i}`, seasonId: 'S', leagueId: 'L', week: g.week, type: g.type ?? 'regular', homeRosterId: g.home, awayRosterId: g.away,
         homeScore: g.homeScore, awayScore: g.awayScore ?? 0, isMedianMatchup: false, lineupSnapshots: null,
         // A bye has no game to finish, so its row stays `scheduled` for good.
         status: g.away == null || g.week === NEXT_WEEK ? 'scheduled' : 'final',
@@ -104,5 +105,20 @@ describe('two finished weeks settled in one run', () => {
     expect(entries()[1]).toMatchObject({ week: 2, outcome: 'defended', reason: 'won_matchup', kingAfter: 'A', kingScore: 105 })
     // One post a week, both sent.
     expect(inMemoryPrisma.table('leagueChatMessage').map((m) => m.metadata.week)).toEqual([1, 2])
+  })
+})
+
+describe('a league drafted after its sport started', () => {
+  it('crowns its first King in its own first week, not from the weeks before the draft', async () => {
+    await seed('matchup', [
+      // Loaded so managers can see them. Nobody had a team yet, so they never decide the crown.
+      { week: 1, home: 'C', away: 'B', homeScore: 200, awayScore: 10, type: PRE_LEAGUE_MATCHUP_TYPE },
+      { week: 2, home: 'A', away: 'B', homeScore: 120, awayScore: 90 },
+      { week: 2, home: 'C', away: null, homeScore: 0 },
+    ])
+    expect(await runKingOfTheHillForSeason('S')).toMatchObject({ outcome: 'ok', decided: 1, king: 'A', pending: 0 })
+    expect(entries()).toHaveLength(1)
+    expect(entries()[0]).toMatchObject({ week: 2, kingBefore: null, kingAfter: 'A', drops: [], bonus: { rosterId: 'A', points: 10, weeks: [NEXT_WEEK], applied: true } })
+    expect(inMemoryPrisma.table('leagueChatMessage').map((m) => m.metadata.week)).toEqual([2])
   })
 })

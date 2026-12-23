@@ -3,7 +3,8 @@
  *
  * THE RULE SET (owner, 2026-12-23):
  *   - A King of the Hill league is a Redraft or a Keeper league with a crown on top.
- *   - Week 1's highest-scoring team is the first King.
+ *   - The highest-scoring team of the league's first week is the first King (week 1, or the week a league
+ *     drafted mid-season starts in).
  *   - Every week he holds the crown, the King scores a bonus (default +10 points).
  *   - The commissioner picks how the crown is defended:
  *       `matchup`    the King keeps it by winning his head-to-head game;
@@ -186,7 +187,7 @@ export function kingOfTheHillRuleLines(rules: KingOfTheHillRules = KOTH_DEFAULT_
     rules.baseFormat === 'keeper'
       ? 'A Keeper league with a crown: managers keep players between seasons, and one team wears the crown each week.'
       : 'A Redraft league with a crown: a fresh draft every season, and one team wears the crown each week.',
-    'Week 1’s highest-scoring team is the first King of the Hill.',
+    'The highest-scoring team of the league’s first week is the first King of the Hill.',
     bonus > 0
       ? `The King scores +${bonus} ${plural(bonus, 'point', 'points')} every week they hold the crown.`
       : 'The King scores no bonus in this league.',

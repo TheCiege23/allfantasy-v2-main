@@ -190,7 +190,7 @@ describe('the King of the Hill card', () => {
   it('before Week 1 is final it says how the first crown is won', async () => {
     fetchMock.mockResolvedValueOnce(json(status({ king: null })))
     render(<KingOfTheHillSummary leagueId="L1" />)
-    expect((await screen.findByTestId('koth-card-crown')).textContent).toBe('No King yet. Week 1’s highest-scoring team takes the first crown.')
+    expect((await screen.findByTestId('koth-card-crown')).textContent).toBe('No King yet. The highest-scoring team of the league’s first week takes the first crown.')
     expect(screen.getByTestId('koth-card').textContent).toContain('league chat is told each week')
     expect(screen.queryByTestId('koth-card-history')).toBeNull()
   })

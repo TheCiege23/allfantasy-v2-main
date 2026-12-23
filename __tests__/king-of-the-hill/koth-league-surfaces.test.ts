@@ -81,7 +81,7 @@ describe('the League Rules popup on a King of the Hill league', () => {
     // Every line the popup shows is one of the season's own lines (the popup leaves out the base and renewal lines).
     for (const line of section) expect(season, line).toContain(line)
     expect(section).toEqual([
-      'Week 1’s highest-scoring team is the first King of the Hill.',
+      'The highest-scoring team of the league’s first week is the first King of the Hill.',
       'The King scores +10 points every week they hold the crown.',
       'To keep the crown, the King has to win their head-to-head matchup that week.',
       'A King who loses the crown loses their top 3 scorers of that week, one from each position, never two from the same position. They go to waivers, where any manager can bid FAAB on them, the old King included.',
