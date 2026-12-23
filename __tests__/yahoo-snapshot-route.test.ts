@@ -350,7 +350,8 @@ describe('building a snapshot', () => {
     const b = await (await POST(postPage({ league: '987654', text: 'standings page text' }) as never)).json()
     expect(b.checklist.ready).toBe(true)
     expect(b.checklist.teams.map((t: { name: string }) => t.name)).toEqual(['Turf Toe', 'Punt Club'])
-    expect(h.extract).toHaveBeenCalledWith({ text: 'standings page text' })
+    // The account goes with the page, so the spend meter can say who each read was for.
+    expect(h.extract).toHaveBeenCalledWith({ text: 'standings page text' }, { userId: OWNER })
   })
 
   it('keeps one user\'s snapshot invisible to another', async () => {

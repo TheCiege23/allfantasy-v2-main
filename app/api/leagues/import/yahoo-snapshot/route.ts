@@ -218,7 +218,8 @@ export const POST = withApiUsage({ endpoint: '/api/leagues/import/yahoo-snapshot
       )
     }
 
-    const result = await extractYahooSnapshotPage(text ? { text } : { image: image! })
+    // The account goes with the page so the spend meter can say who each read was for.
+    const result = await extractYahooSnapshotPage(text ? { text } : { image: image! }, { userId: auth.userId })
     if (result.status === 'disabled' || result.status === 'unavailable') {
       return NextResponse.json({ error: 'Reading pages is unavailable right now. Try again in a few minutes.' }, { status: 503 })
     }
