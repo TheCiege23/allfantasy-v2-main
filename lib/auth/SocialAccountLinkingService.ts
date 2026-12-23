@@ -462,7 +462,12 @@ export async function linkSocialAccountToAppUser(
     userUpdates.passwordSetAt = null;
   }
 
-  if (user && normalizedEmail && providerVerifiedEmail && user.email?.toLowerCase() !== normalizedEmail) {
+  /*
+   * Only for an account that has no email (a phone sign-up). Signing in used to replace ANY address that
+   * differed from the provider's, which undid an email changed in Settings, and would hand an account
+   * linked to a second Google, or to Apple's "Hide My Email", an address its owner never chose.
+   */
+  if (user && !user.email && normalizedEmail && providerVerifiedEmail) {
     const conflictingEmailOwner = await prisma.appUser.findFirst({
       where: {
         email: { equals: normalizedEmail, mode: "insensitive" },

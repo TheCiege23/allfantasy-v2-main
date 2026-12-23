@@ -104,6 +104,7 @@ describe("cookies for Apple's cross-site POST callback", () => {
   it("re-declares the PKCE and callback-url cookies SameSite=None; Secure", () => {
     const c = appleFormPostCookies(true)
     expect(c.pkceCodeVerifier).toMatchObject({ name: "__Secure-next-auth.pkce.code_verifier", options: { sameSite: "none", secure: true, httpOnly: true } })
+    expect(c.state).toMatchObject({ name: "__Secure-next-auth.state", options: { sameSite: "none", secure: true, httpOnly: true } })
     expect(c.callbackUrl).toMatchObject({ name: "__Secure-next-auth.callback-url", options: { sameSite: "none", secure: true, httpOnly: true } })
   })
 
@@ -128,8 +129,10 @@ describe("lib/auth wiring", () => {
     Object.assign(process.env, KEYED_ENV, { NEXTAUTH_URL: "https://www.allfantasy.ai" })
     vi.resetModules()
     const { authOptions } = await import("@/lib/auth")
-    const apple = authOptions.providers.find((p) => p.id === "apple") as { options?: { clientId?: string; clientSecret?: string } } | undefined
+    const apple = authOptions.providers.find((p) => p.id === "apple") as { options?: { clientId?: string; clientSecret?: string; checks?: string[] } } | undefined
     expect(apple?.options?.clientId).toBe("ai.allfantasy.web")
+    // `state` ties Apple's answer to the browser that asked (see lib/auth.ts).
+    expect(apple?.options?.checks).toEqual(["pkce", "state"])
     await expect(verify(apple!.options!.clientSecret as string)).resolves.toBeTruthy()
     expect(authOptions.cookies?.pkceCodeVerifier?.options.sameSite).toBe("none")
   })
