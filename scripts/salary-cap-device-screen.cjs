@@ -51,8 +51,12 @@ async function screen(stage,input){
   try{
     if(stage==='create'){
       await ready('quick-create-new')
-      await sleep(350)
-      await click('quick-create-new')
+      // The server paints the welcome step before the client is interactive.
+      // Only this local, non-submitting transition can be repeated.
+      for(let i=0;i<8&&id('quick-create-new');i++){
+        await sleep(500)
+        if(id('quick-create-new'))await click('quick-create-new')
+      }
       await click('quick-create-sport-'+input.sport)
       await click('quick-create-more')
       await click('quick-create-format-salary_cap')
