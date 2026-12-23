@@ -191,6 +191,7 @@ function buildAuctionCellPick(
     team: pick.team ?? null,
     playerId: pick.playerId ?? null,
     playerImageUrl: pick.playerImageUrl ?? null,
+    teamLogoUrl: pick.teamLogoUrl ?? null,
     sport: sport ?? null,
     injuryStatus: null,
     byeWeek: pick.byeWeek ?? null,
@@ -457,6 +458,9 @@ function DraftBoardInner({
         team: existing?.team ?? lock?.team ?? null,
         playerId: existing?.playerId ?? lock?.playerId ?? null,
         playerImageUrl: existing?.playerImageUrl ?? null,
+        // A drafted college prospect's school crest, put on the pick by the server. The tile used to
+        // be built without it, so it guessed a logo from the school's name instead.
+        teamLogoUrl: existing?.teamLogoUrl ?? null,
         sport: sport ?? null,
         injuryStatus: (existing as { injuryStatus?: string | null } | undefined)?.injuryStatus ?? null,
         byeWeek: existing?.byeWeek ?? null,
