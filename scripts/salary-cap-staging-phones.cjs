@@ -79,6 +79,13 @@ async function bridge({host,cookies},rows){
         if(!source.ok)console.log('CAP_DEVICE rejected',action||p.split('/').pop(),source.status)
         else if(create)server.created=(await source.clone().json()).league.id
         else if(action)server.receipt=action
+        else if(req.method==='PATCH'){
+          const settings=(await source.clone().json()).draftUISettings
+          for(const [name,value] of Object.entries(JSON.parse(body))){
+            if(settings?.[name]!==value)server.saveError=name
+          }
+          server.patches++
+        }
       }
       res.writeHead(source.status,{'content-type':source.headers.get('content-type')||'application/octet-stream',
         'cache-control':path.pathname.startsWith('/_next/static/')?'public,max-age=900':'no-store'})
@@ -295,7 +302,11 @@ async function journey({rows,owner,origin,server,client}){
           if(step==='timer')assert.equal(s.timerSeconds,120)
         }
         step='panels'
+        server.patches=0
+        server.saveError=null
         const counts=await client.act(step)
+        assert.ok(!server.saveError,'unsaved '+server.saveError)
+        assert.equal(server.patches,2*counts.switches,'preference save count')
         assert.ok(counts.boxes>=10&&counts.switches>0,'missing switches '+JSON.stringify(counts))
         console.log('CAP_DEVICE',row.sport,rookie?'rookie':'startup','PASS',JSON.stringify(counts))
       }

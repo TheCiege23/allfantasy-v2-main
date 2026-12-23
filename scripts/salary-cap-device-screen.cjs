@@ -171,13 +171,17 @@ async function screen(stage,input){
     }
     if(stage==='reset')return await target('draft-commissioner-reset-timer')
     if(stage==='panels'){
+      await ready('draft-commissioner-reset-timer')
       const switches=all('button[data-testid^="draft-commissioner-toggle-"]').filter(b=>!b.disabled)
       for(const sw of switches){
         const k=sw.dataset.testid
-        const old=sw.getAttribute('aria-checked')
+        const old=(await ready(k)).getAttribute('aria-checked')
         for(const state of [String(old!=='true'),old]){
+          const current=await ready(k)
+          current.scrollIntoView({block:'center',behavior:'instant'})
+          await sleep(55)
           await click(k)
-          await wait(()=>id(k)&&!id(k).disabled&&id(k).getAttribute('aria-checked')===state,k)
+          await wait(()=>id(k)&&!id(k).disabled&&id(k).getAttribute('aria-checked')===state,k+' expected '+state)
         }
       }
       await click('draft-commissioner-open-draft-settings')
