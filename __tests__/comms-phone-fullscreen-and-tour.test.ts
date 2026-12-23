@@ -46,6 +46,34 @@ describe('chat is the whole screen on a phone', () => {
   })
 })
 
+/*
+ * Owner's screenshot, 2026-12-23: 76px of nothing under the message box on an iPhone. The full-screen
+ * drawer pads itself for the home bar, and the box, the footer and the header each padded again
+ * (34 + 34 + 8). Measured in Chromium with a 34px inset: 76px before, 42px after; 40px and 6px above a
+ * keyboard. In `.af-core` on a phone the drawer owns the insets, so nothing inside it may name one.
+ */
+describe('the home bar and notch are allowed for once', () => {
+  const layer = comms.slice(comms.lastIndexOf("── The phone's home bar is allowed for once ──"))
+  const rules = layer.slice(layer.indexOf('@media (max-width: 720px)'))
+
+  it('the drawer is the part that pads for them', () => {
+    expect(comms).toMatch(
+      /^\s+\.af-core \.af-cm\[data-mode='overlay'\] \{[^}]*padding-top: env\(safe-area-inset-top, 0px\); padding-bottom: env\(safe-area-inset-bottom, 0px\)/m,
+    )
+  })
+
+  it('the message box, footer and header keep only their own spacing', () => {
+    expect(rules).toContain("[data-testid='league-chat-composer'],")
+    expect(rules).toMatch(/^\s+\.af-core \.af-cm\[data-mode='overlay'\] \.af-cm-foot \{ padding-bottom: 8px; \}$/m)
+    expect(rules).toMatch(/^\s+\.af-core \.af-cm\[data-mode='overlay'\] \.af-cm-head \{ padding-top: 10px; \}$/m)
+    expect(rules).not.toContain('env(safe-area')
+  })
+
+  it('leaves no room for a home bar the keyboard is covering', () => {
+    expect(rules).toMatch(/^\s+\.af-core \.af-cm\[data-mode='overlay'\]\[data-keyboard='open'\] \{ padding-bottom: 0; \}$/m)
+  })
+})
+
 describe('the welcome tour stays out of the chat bubble and page controls', () => {
   const base = tour.slice(tour.indexOf('.af-welcome {'), tour.indexOf('}', tour.indexOf('.af-welcome {')))
   const phoneStart = tour.indexOf('@media (max-width: 720px)')

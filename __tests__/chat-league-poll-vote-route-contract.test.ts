@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const resolvePlatformUserMock = vi.fn()
 const resolveLeagueAccessMock = vi.fn()
 const votePollMessageMock = vi.fn()
+const voteThreadMetadataPollMock = vi.fn()
 
 const prismaMock = {
   leagueChatMessage: { findUnique: vi.fn(), update: vi.fn() },
@@ -10,7 +11,10 @@ const prismaMock = {
 
 vi.mock('@/lib/platform/current-user', () => ({ resolvePlatformUser: resolvePlatformUserMock }))
 vi.mock('@/lib/league-access', () => ({ resolveLeagueAccess: resolveLeagueAccessMock }))
-vi.mock('@/lib/platform/chat-service', () => ({ votePollMessage: votePollMessageMock }))
+vi.mock('@/lib/platform/chat-service', () => ({
+  votePollMessage: votePollMessageMock,
+  voteThreadMetadataPoll: voteThreadMetadataPollMock,
+}))
 vi.mock('@/lib/prisma', () => ({ prisma: prismaMock }))
 vi.mock('@/lib/chat-core', () => ({
   isLeagueVirtualRoom: (id: string) => id.startsWith('league:'),
@@ -166,6 +170,43 @@ describe('league poll voting', () => {
 
     expect(res.status).toBe(200)
     expect(votePollMessageMock).toHaveBeenCalledWith('u1', 'thread-abc', 'm1', 1)
+    expect(voteThreadMetadataPollMock).not.toHaveBeenCalled()
+  })
+
+  /*
+   * Owner, 2026-12-23: "the GIFs aren't showing, neither are the polls". A poll sent from the
+   * drawer into a DM or huddle is the same `metadata.poll` as a league's, and the drawer votes on
+   * it by option id. This route demanded `optionIndex` for anything that was not a league room, so
+   * every one of those votes answered 400.
+   */
+  describe('a poll in a DM or huddle', () => {
+    const dm = { params: { threadId: 'thread-abc', messageId: 'm1' } } as never
+
+    it('is voted on by option id', async () => {
+      const { POST } = await import(ROUTE)
+      voteThreadMetadataPollMock.mockResolvedValue('ok')
+
+      const res = await POST(voteReq({ optionId: ' opt-2 ' }), dm)
+
+      expect(res.status).toBe(200)
+      expect(voteThreadMetadataPollMock).toHaveBeenCalledWith('u1', 'thread-abc', 'm1', 'opt-2')
+      expect(votePollMessageMock).not.toHaveBeenCalled()
+      expect(prismaMock.leagueChatMessage.findUnique).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['closed', 409],
+      ['not_member', 403],
+      ['not_found', 404],
+      ['no_such_option', 400],
+      ['not_a_poll', 400],
+      ['failed', 500],
+    ])('answers %s with %i, never a silent 200', async (result, status) => {
+      const { POST } = await import(ROUTE)
+      voteThreadMetadataPollMock.mockResolvedValue(result)
+
+      expect((await POST(voteReq({ optionId: 'a' }), dm)).status).toBe(status)
+    })
   })
 
   /*

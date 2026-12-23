@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { resolvePlatformUser } from "@/lib/platform/current-user"
-import { closePollMessage } from "@/lib/platform/chat-service"
+import { closePollMessage, closeThreadMetadataPoll } from "@/lib/platform/chat-service"
 import { getLeagueIdFromVirtualRoom, isLeagueVirtualRoom } from "@/lib/chat-core"
 import { resolveLeagueAccess } from "@/lib/league-access"
 import { prisma } from "@/lib/prisma"
@@ -78,6 +78,19 @@ export async function POST(
 
     return NextResponse.json({ status: "ok" })
   }
+
+  /*
+   * A poll the composer posted into a DM or huddle lives in `metadata.poll` (2026-12-23). The older
+   * kind below is JSON in the message body; "not a poll" here means "try that one".
+   */
+  const result = await closeThreadMetadataPoll(user.appUserId, threadId, messageId)
+  if (result === "ok") return NextResponse.json({ status: "ok" })
+  if (result === "forbidden") {
+    return NextResponse.json({ error: "Only the person who posted this poll can close it" }, { status: 403 })
+  }
+  if (result === "not_member") return NextResponse.json({ error: "Not a member of this conversation" }, { status: 403 })
+  if (result === "not_found") return NextResponse.json({ error: "Message not found in this conversation" }, { status: 404 })
+  if (result === "failed") return NextResponse.json({ error: "Could not close poll" }, { status: 500 })
 
   const ok = await closePollMessage(user.appUserId, threadId, messageId)
   if (!ok) return NextResponse.json({ error: "Could not close poll" }, { status: 400 })

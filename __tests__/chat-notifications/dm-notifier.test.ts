@@ -125,7 +125,8 @@ describe('a DM alerts the other person — bell and push through the dispatcher'
       category: 'direct_messages',
       type: 'direct_message',
       body: 'you up for a Kelce trade?',
-      actionHref: '/messages?thread=thread-1&message=msg-1',
+      // The app's home with the conversation named: the chat drawer opens on it (conversationLink.ts).
+      actionHref: '/core?openChat=dms&thread=thread-1&message=msg-1',
       severity: 'low',
       meta: expect.objectContaining({ pushTag: 'dm-thread-1', threadId: 'thread-1' }),
     })
@@ -244,6 +245,8 @@ describe('huddles and media', () => {
     expect(call.title).toBe('DanaDynasty · Sunday Crew')
     expect(call.body).toBe('sent a GIF')
     expect(call.type).toBe('huddle_message')
+    // A huddle's alert opens the Huddle tab, not DMs.
+    expect(call.actionHref).toBe('/core?openChat=huddle&thread=thread-1&message=msg-1')
   })
 })
 

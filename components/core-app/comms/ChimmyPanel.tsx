@@ -1695,9 +1695,16 @@ export function ChimmyPanel({
            */
           aria-busy={busy || undefined}
         />
+        {/*
+          The send button never takes focus (2026-12-23). Pressing it moved focus out of the box, so a
+          phone put the keyboard away after every question; the shared composer had the same fault
+          (owner: "when I send a message the message box closes"). The press still submits the form.
+        */}
         <button
           type="submit"
           className="af-cm-send"
+          onPointerDown={(e) => e.preventDefault()}
+          onMouseDown={(e) => e.preventDefault()}
           aria-label={t('Send to Chimmy')}
           title="Send to Chimmy"
           disabled={busy || (!draft.trim() && !screenshot)}

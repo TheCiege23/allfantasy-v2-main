@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 
 import { iosAppPushBridge, notificationTapHref } from '@/lib/push-notifications/iosAppPushBridge'
 import { useIosAppPush } from '@/lib/push-notifications/useIosAppPush'
+import { openNotificationHref } from '@/lib/push-notifications/openNotificationHref'
 
 /**
  * Mounted once in the ROOT layout, renders nothing. Two jobs, both iOS-app-only:
@@ -33,8 +34,12 @@ export function IosAppPushRegistrar() {
     const bridge = iosAppPushBridge()
     if (!bridge) return
     const handle = bridge.on('pushNotificationActionPerformed', (event) => {
+      /*
+       * A chat alert opens the chat drawer in place when this screen has one, with no route change
+       * (openNotificationHref); it used to push the old /messages page over the running app.
+       */
       const href = notificationTapHref(event)
-      if (href) router.push(href)
+      if (href) openNotificationHref(href, (to) => router.push(to))
     })
     return () => {
       try {

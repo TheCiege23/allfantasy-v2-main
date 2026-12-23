@@ -1,0 +1,339 @@
+/*
+ * The GIF and emoji pop-ups of the chat composer (GifPicker.tsx, EmojiPicker.tsx).
+ *
+ * 🛑 WHY THIS IS ITS OWN FILE, IMPORTED BY THE PICKERS THEMSELVES (2026-12-23). The pickers open in
+ * five places (the chat drawer, the league page's chat, the draft room, pool chat, the long-press
+ * sheet) and only the drawer loads af-comms.css. Their layout used to be Tailwind utilities on the
+ * elements plus corrections in af-comms.css, and one of those corrections was written for the emoji
+ * grid but matched every grid in any picker:
+ *
+ *     .af-cm .af-chat-picker .grid { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)) }
+ *
+ * It turned the GIF picker's three columns into 50px squares (owner: "the GIFs aren't showing").
+ * Each grid has its own class here, so a rule for one cannot reach the other, and the pickers look
+ * the same wherever they open.
+ *
+ * Every colour is a `--pk-*` variable: a dark sheet by default, and a light one where the app's
+ * light-mode clamp repaints the sheet (see "Light mode" below). Nothing here may name a white or
+ * black directly, or it is invisible on one of the two.
+ */
+
+.af-chat-media-picker {
+  --pk-accent: #65e4fa;
+  --pk-ink: #f4f9fc;
+  --pk-ink2: rgba(244, 249, 252, 0.72);
+  --pk-ink3: rgba(244, 249, 252, 0.5);
+  --pk-field: rgba(255, 255, 255, 0.07);
+  --pk-field-hover: rgba(255, 255, 255, 0.12);
+  --pk-line: rgba(255, 255, 255, 0.08);
+  --pk-knob: rgba(255, 255, 255, 0.14);
+  --pk-scroll: rgba(255, 255, 255, 0.18);
+  --pk-pulse-a: rgba(255, 255, 255, 0.06);
+  --pk-pulse-b: rgba(255, 255, 255, 0.12);
+  /* Tall enough for three rows of GIFs on a phone; the wrapper shrinks it when a keyboard is up. */
+  max-height: min(25rem, 62dvh);
+  color: var(--pk-ink);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0) 38%);
+  box-shadow: 0 -18px 44px -18px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  animation: af-picker-in 160ms cubic-bezier(0.2, 0.9, 0.3, 1.1);
+  transform-origin: 50% 100%;
+}
+/* A league's own accent inside the drawer; not in light mode, where the accent is ink for white. */
+html:not([data-mode='light']) .af-cm .af-chat-media-picker { --pk-accent: var(--accent, #65e4fa); }
+
+/*
+ * ── Light mode ──
+ * The app's light-mode clamp (globals.css: `.mode-readable [class*="bg-[#0c0c1e]"]`, !important)
+ * repaints this sheet near-white, so the ink has to turn dark with it. Found 2026-12-23 on the
+ * rebuilt pickers: white ink on the white sheet, nothing readable but the emoji themselves.
+ *
+ * 🛑 THE SELECTOR MIRRORS THE CLAMP'S, including its `.af-draft-dark` exception. Where the clamp
+ * does not reach (the draft room, any screen without `.mode-readable`) the sheet stays dark and
+ * must keep its light ink; a bare `html[data-mode='light']` rule would put dark ink on it.
+ *
+ * Opaque on purpose: the clamp's 94% let the conversation show through the sheet.
+ */
+html[data-mode='light'] .mode-readable .af-chat-media-picker:where(:not(.af-draft-dark, .af-draft-dark *)) {
+  --pk-accent: #0b7fa3;
+  --pk-ink: #0b1020;
+  --pk-ink2: rgba(11, 16, 32, 0.74);
+  --pk-ink3: rgba(11, 16, 32, 0.56);
+  --pk-field: rgba(11, 16, 32, 0.06);
+  --pk-field-hover: rgba(11, 16, 32, 0.1);
+  --pk-line: rgba(11, 16, 32, 0.1);
+  --pk-knob: rgba(11, 16, 32, 0.12);
+  --pk-scroll: rgba(11, 16, 32, 0.22);
+  --pk-pulse-a: rgba(11, 16, 32, 0.05);
+  --pk-pulse-b: rgba(11, 16, 32, 0.1);
+  background-color: #ffffff !important;
+  box-shadow: 0 -18px 44px -20px rgba(11, 16, 32, 0.4), 0 0 0 1px rgba(11, 16, 32, 0.08);
+}
+
+@keyframes af-picker-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .af-chat-media-picker { animation: none; }
+}
+
+/*
+ * The wrapper the composer puts a picker in. A column, so a picker that is taller than the room
+ * the wrapper has (a keyboard is up, or a short dock) SHRINKS and scrolls its own list, instead of
+ * the wrapper growing a second scrollbar around it.
+ */
+.af-chat-picker { display: flex; flex-direction: column; }
+.af-chat-picker > .af-chat-media-picker { flex: 0 1 auto; min-height: 0; margin-bottom: 0; }
+
+/* ── Head: search + Done. Never shrinks. ── */
+.af-picker-head { display: flex; flex: none; align-items: center; gap: 8px; padding: 10px 10px 8px 12px; }
+.af-picker-search {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--pk-field);
+  border: 1px solid transparent;
+  cursor: text;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.af-picker-search:focus-within { border-color: color-mix(in srgb, var(--pk-accent) 55%, transparent); background: var(--pk-field-hover); }
+/*
+ * The field has no box of its own: the pill around it is the box. The app's global input style
+ * gave it a border and a ground, which drew a rectangle inside the pill.
+ * 16px so iOS does not zoom the page when the field takes focus.
+ */
+.af-chat-media-picker .af-picker-input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  color: var(--pk-ink);
+  font-size: 16px;
+  line-height: 1.2;
+  appearance: none;
+}
+.af-chat-media-picker .af-picker-input::placeholder { color: var(--pk-ink3); }
+.af-picker-clear {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--pk-knob);
+  color: var(--pk-ink);
+  cursor: pointer;
+}
+.af-picker-done {
+  flex: none;
+  min-width: 44px;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--pk-accent);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.af-picker-done:hover { background: var(--pk-field); }
+
+/* ── GIF category chips ── */
+.af-picker-chips {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 0 12px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+.af-picker-chips::-webkit-scrollbar { display: none; }
+.af-picker-chip {
+  flex: none;
+  min-height: 34px;
+  padding: 0 13px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--pk-field);
+  color: var(--pk-ink2);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.af-picker-chip:hover { background: var(--pk-field-hover); }
+.af-picker-chip[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--pk-accent) 18%, transparent);
+  border-color: color-mix(in srgb, var(--pk-accent) 45%, transparent);
+  color: var(--pk-accent);
+}
+
+/* ── Emoji category tabs: one row of icons, the active one underlined ── */
+.af-emoji-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--pk-line);
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+.af-emoji-tabs::-webkit-scrollbar { display: none; }
+.af-emoji-tab {
+  position: relative;
+  display: grid;
+  flex: 1 0 40px;
+  place-items: center;
+  height: 42px;
+  border: 0;
+  border-radius: 10px 10px 0 0;
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  filter: grayscale(0.85);
+  opacity: 0.6;
+  transition: opacity 120ms ease, filter 120ms ease, background-color 120ms ease;
+}
+.af-emoji-tab:hover { background: var(--pk-field); opacity: 0.9; }
+.af-emoji-tab[aria-pressed='true'] { filter: none; opacity: 1; }
+.af-emoji-tab[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  right: 22%;
+  bottom: 0;
+  left: 22%;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--pk-accent);
+}
+
+/* ── Body: the one scroller ── */
+.af-picker-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 8px 10px 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--pk-scroll) transparent;
+}
+.af-picker-label {
+  margin: 2px 4px 6px;
+  color: var(--pk-ink3);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.af-emoji-grid + .af-picker-label { margin-top: 12px; }
+.af-picker-note { margin: 0; padding: 22px 8px; color: var(--pk-ink2); font-size: 13px; text-align: center; }
+.af-picker-note p { margin: 0 0 4px; }
+.af-picker-link,
+.af-picker-more {
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--pk-accent);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.af-picker-link { padding: 0 12px; }
+.af-picker-more { width: 100%; margin-top: 8px; border-radius: 12px; }
+.af-picker-more:hover { background: var(--pk-field); }
+
+/*
+ * ── The GIF grid ──
+ * Columns of at least 104px: three across a phone's drawer, two in a narrow dock, more on a
+ * laptop. 4:3 tiles, because nearly every GIF is wider than it is tall.
+ */
+.af-gif-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
+.af-gif-tile {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: 4 / 3;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--pk-field);
+  cursor: pointer;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+.af-gif-tile img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 180ms ease; }
+.af-gif-tile[data-loaded='true'] img { opacity: 1; }
+.af-gif-tile:not([data-loaded='true']),
+.af-gif-tile-skeleton { animation: af-picker-pulse 1.2s ease-in-out infinite; }
+.af-gif-tile:hover { box-shadow: 0 0 0 2px var(--pk-accent); }
+.af-gif-tile:active { transform: scale(0.96); }
+.af-gif-tile:focus-visible,
+.af-emoji-cell:focus-visible,
+.af-emoji-tab:focus-visible,
+.af-picker-chip:focus-visible,
+.af-picker-done:focus-visible { outline: 2px solid var(--pk-accent); outline-offset: 1px; }
+@keyframes af-picker-pulse {
+  0%, 100% { background-color: var(--pk-pulse-a); }
+  50% { background-color: var(--pk-pulse-b); }
+}
+
+/* ── The emoji grid: eight across a phone, each a 40px target ── */
+.af-emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 2px; }
+.af-emoji-cell {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 90ms ease, background-color 90ms ease;
+}
+.af-emoji-cell:hover { background: var(--pk-field-hover); }
+.af-emoji-cell:active { transform: scale(1.25); }
+.af-emoji-cell-skeleton { height: 36px; margin: 3px; animation: af-picker-pulse 1.2s ease-in-out infinite; cursor: default; }
+
+/* ── Foot: the GIF service's credit ── */
+.af-picker-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 26px;
+  padding: 4px 12px 6px;
+  border-top: 1px solid var(--pk-line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .af-gif-tile,
+  .af-emoji-cell,
+  .af-gif-tile img { transition: none; }
+  .af-gif-tile:not([data-loaded='true']),
+  .af-gif-tile-skeleton,
+  .af-emoji-cell-skeleton { animation: none; }
+}
