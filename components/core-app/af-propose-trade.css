@@ -108,6 +108,8 @@ html[data-mode='light'] .af-ptf {
   border-radius: 16px; border: 1px solid transparent;
 }
 .af-ptf[data-step='2'] .af-ptf-col { flex-basis: 196px; }
+/* Two teams share the whole window: each column takes half, instead of two narrow ones beside an empty half. */
+.af-ptf[data-step='2'] .af-ptf-grid[data-cols='2'] .af-ptf-col { flex: 1 1 196px; }
 .af-ptf-col[data-viewer='true'] { background: var(--surface2); border-color: var(--line); }
 .af-ptf-col[data-selected='true'] { background: var(--accent-soft); border-color: var(--accent-line); }
 
@@ -179,7 +181,8 @@ button.af-ptf-card-main { cursor: pointer; padding-right: 30px; }
 .af-ptf-extras { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
 .af-ptf-sub { display: block; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .af-ptf-picks { display: flex; flex-wrap: wrap; gap: 6px; }
-.af-ptf-picks .af-ptf-sub { flex-basis: 100%; }
+.af-ptf-picks .af-trp-group { flex-basis: 100%; }
+.af-ptf-cards .af-trp-group { grid-column: 1 / -1; }
 .af-ptf-pick {
   min-height: 44px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line);
   background: var(--surface2); color: var(--text); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
@@ -273,6 +276,7 @@ button.af-ptf-card-main { cursor: pointer; padding-right: 30px; }
   .af-ptf-col-name { flex-direction: row; text-align: left; }
   .af-ptf-review { padding: 12px 16px; }
   .af-ptf-sum-cols { grid-template-columns: minmax(0, 1fr); }
+  .af-ptf-sum-team[data-mirror] { display: none; }
   .af-ptf-foot { flex-direction: column; align-items: stretch; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
   .af-ptf-foot-actions > .af-ptf-btn { flex: 1; }
 }

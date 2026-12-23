@@ -23,7 +23,7 @@ import type { TradeAssetInput, TradeConsolePlayerLine } from '@/lib/trade-value-
 import { withBasisNote } from './basisText'
 import { gradeTrade, signedGapPct, type TradeGradeLine, type TradeGradeMove, type TradeGradeView } from './tradeGrade'
 import { leagueFaabNote } from '@/lib/trade-value/faabValue'
-import { partnerHolding, teamFit, withTeamLetters, type DealTeams } from './teamGrade'
+import { asOtherTeam, partnerHolding, teamFit, withTeamLetters, type DealTeams } from './teamGrade'
 import { createDealTeams } from './loadDealTeams'
 import { nflNowShares } from './nflNowShare'
 import {
@@ -437,6 +437,11 @@ export type LeagueTradeGrader = {
      * holds the players being received, which a deal for picks alone cannot answer.
      */
     partner?: string | null
+    /**
+     * Grade the `give` side on THIS team's roster and standing, by roster id or team id, when it is not the viewer's:
+     * every team in a 3 to 5 team deal gets its own letter (`multiTeamTradeGrade.ts`). Its notes say "they".
+     */
+    ownTeam?: string | null
     /**
      * The remaining board of the startup/redraft draft being run now. A pick carrying `liveBoardOverall`
      * is priced from it (`draftBoardPickPricing.ts`); without it such a pick withholds the deal.
@@ -891,10 +896,13 @@ export async function createLeagueTradeGrader(args: {
       // A dated grade is never priced for roster need: the roster it would read is today's.
       // Today's learned market only on today's chart: never on a dated grade, never on a marketless grader.
       const useMarket = !dated && !args.marketless && !useYahooArchive
-      const teams = !dated && (deal.needRoster || deal.viewerSide)
-        ? await dealTeams({ needRoster: deal.needRoster ?? null, partner: deal.partner ?? null }) : null
-      const view = await gradeOnce(chart, floorWindow, useMarket, dated ? { ...deal, viewerSide: false, needRoster: undefined } : { ...deal, teams })
-      return withType(footballFormat ? await footballFormat(view, chart, [...deal.give, ...deal.get], asOf) : view)
+      const own = !dated && deal.ownTeam && !deal.viewerSide && !deal.needRoster ? await dealTeams({ ownTeam: deal.ownTeam }) : null
+      const teams = own ?? (!dated && (deal.needRoster || deal.viewerSide)
+        ? await dealTeams({ needRoster: deal.needRoster ?? null, partner: deal.partner ?? null }) : null)
+      const needRoster = own?.you ? { playerData: own.you.playerData, rosterId: own.you.rosterId } : deal.needRoster
+      const view = await gradeOnce(chart, floorWindow, useMarket, dated ? { ...deal, viewerSide: false, needRoster: undefined } : { ...deal, needRoster, teams })
+      const typed = withType(footballFormat ? await footballFormat(view, chart, [...deal.give, ...deal.get], asOf) : view)
+      return own?.you ? asOtherTeam(typed, own.you.window) : typed
     },
     ...(book
       ? {
@@ -953,6 +961,8 @@ export async function gradeDeal(
     viewerSide: boolean
     /** The other team, by roster id or team id, when the surface knows it (`LeagueTradeGrader.grade`). */
     partner?: string | null
+    /** Whose side this is when it is not the viewer's (`LeagueTradeGrader.grade`): that team's own letter. */
+    ownTeam?: string | null
     draftBoard?: LiveDraftBoard | null
     /**
      * Players the GIVE side releases when the deal executes — an ESPN conditional drop. They leave
@@ -998,6 +1008,7 @@ export async function gradeDeal(
     get,
     viewerSide: args.viewerSide,
     ...(args.partner ? { partner: args.partner } : {}),
+    ...(args.ownTeam ? { ownTeam: args.ownTeam } : {}),
     ...(draftBoard ? { draftBoard } : {}),
   })
 }

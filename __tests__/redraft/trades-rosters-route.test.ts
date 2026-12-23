@@ -320,6 +320,8 @@ describe('GET /api/leagues/[leagueId]/trades/rosters', () => {
       {
         id: 'synthetic-id-1',
         name: 'synthetic-id-1',
+        /* No lineup on this roster, so no spot is claimed. */
+        slot: null,
         position: null,
         team: null,
         imageUrl: null,
@@ -355,6 +357,15 @@ describe('🛑 the payload the picker renders from', () => {
     findFirstLeagueTeam.mockResolvedValue(null)
     findUniqueUserProfile.mockResolvedValue(null)
     getFantasyCalcValues.mockResolvedValue(new Map())
+  })
+
+  it('says which players start, sit, are on injured reserve or on the taxi squad (2026-12-23)', async () => {
+    assertLeagueMember.mockResolvedValue({ ok: true, league: {} })
+    findManyRoster.mockResolvedValue([{ id: 'roster-a', platformUserId: 'user-a', playerData: { players: ['1', '2', '3', '4'], starters: ['1'], reserve: ['3'], taxi: ['4'] } }])
+    findManySportsPlayer.mockResolvedValue([])
+    const res = await GET(new Request('http://localhost/api/leagues/league-1/trades/rosters') as never, ctx('league-1'))
+    const body = (await res.json()) as { rosters: Array<{ players: Array<{ id: string; slot: string | null }> }> }
+    expect(Object.fromEntries(body.rosters[0]!.players.map((p) => [p.id, p.slot]))).toEqual({ 1: 'starter', 2: 'bench', 3: 'ir', 4: 'taxi' })
   })
 
   it('carries team, headshot, bye week and injury status through to the wire', async () => {

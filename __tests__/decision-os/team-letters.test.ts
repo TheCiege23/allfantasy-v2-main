@@ -13,7 +13,7 @@ import { nflNowShares } from '@/lib/decision-os/trade/nflNowShare'
 import { gradeSportDynastyDeal } from '@/lib/decision-os/trade/sportDynastyValue'
 import { indexBoard, type BoardPlayer } from '@/lib/decision-os/trade/sportPointsValue'
 import { sportNeedBoard } from '@/lib/decision-os/trade/needBoards'
-import { partnerHolding, teamFit, withTeamLetters, type DealTeam, type DealTeams } from '@/lib/decision-os/trade/teamGrade'
+import { asOtherTeam, partnerHolding, teamFit, withTeamLetters, type DealTeam, type DealTeams } from '@/lib/decision-os/trade/teamGrade'
 import { windowForManager, windowFromStandings, windowSentence, type TeamWindow, type WindowTeam } from '@/lib/decision-os/trade/teamWindow'
 import { legacyVerdictFromGrade } from '@/lib/decision-os/trade/receiptViews'
 import { gradeTrade, marketView, mirrorTradeGrade, type TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
@@ -295,6 +295,28 @@ describe('reading the two teams', () => {
     const t = (await teams({ needRoster: { playerData: {}, rosterId: 'r2' } }))!
     expect(t.you).toMatchObject({ rosterId: 'r2', window: contending })
     expect([t.others, t.partner]).toEqual([[], null])
+  })
+
+  // 2026-12-23: every team in a 3 to 5 team offer gets its own letter, and the whole league can see it.
+  it('grades any one team on its own standing, and never on a goal its manager saved', async () => {
+    const { deps, teams } = loader()
+    const own = (await teams({ ownTeam: '2' }))!
+    expect(own.you).toMatchObject({ rosterId: 'r2', window: contending })
+    expect([own.others, own.partner]).toEqual([[], null])
+    // The viewer's own team, asked for this way, shows the standings and not the private "win now" goal.
+    expect((await teams({ ownTeam: 'r1' }))!.you!.window).toEqual(rebuilding)
+    expect(deps.goal).not.toHaveBeenCalled()
+    expect(await teams({ ownTeam: 'not in this league' })).toBeNull()
+  })
+
+  it('tells the rest of the league the letter and the standing, not what each player does for that team', () => {
+    const mine = letters(vetForPick(), contending, null)
+    expect(mine.rosterFit).toBeTruthy()
+    const seen = asOtherTeam(mine, contending) as Graded
+    expect(seen.letter).toBe(mine.letter)
+    expect(seen.rosterFit).toBeNull()
+    expect(seen.standingNotes).toEqual({ you: windowSentence(contending, 'they') })
+    expect(asOtherTeam({ graded: false, reason: 'x', basis: null }, contending)).toEqual({ graded: false, reason: 'x', basis: null })
   })
 
   it('says nothing when the league cannot be read, and still grades without a goal', async () => {

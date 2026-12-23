@@ -191,7 +191,11 @@ describe('step 3 — review and send', () => {
     const review = screen.getByTestId('propose-trade-review')
     expect(note()).toBe('2-way trade: You, Gridiron Goons')
     expect(within(review).queryByRole('button', { name: /^Remove/ })).toBeNull() // read-only here
-    await waitFor(() => expect(screen.getByTestId('composer-deal-grade-box').textContent).toContain('Gridiron Goons B'))
+    expect(within(review).getByTestId('trade-sentence').textContent).toBe('You offer Jahmyr Gibbs for Gridiron Goons’ Puka Nacua.')
+    // Both letters, yours first (2026-12-23).
+    const letters = within(await within(review).findByTestId('team-letters')).getAllByRole('listitem').map((li) => li.textContent)
+    expect(letters[0]).toMatch(/^For you/)
+    expect(letters[1]).toMatch(/^For them.*B/)
     expect((screen.getByTestId('propose-trade-send-dm') as HTMLInputElement).checked).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     expect(screen.getByRole('button', { name: /^Jahmyr Gibbs/ }).getAttribute('aria-pressed')).toBe('true')

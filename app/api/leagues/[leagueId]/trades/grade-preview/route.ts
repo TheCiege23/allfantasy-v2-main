@@ -3,7 +3,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { assertLeagueMember } from '@/lib/league/league-access'
 import { createLeagueTradeGrader, gradeDeal } from '@/lib/decision-os/trade/leagueTradeGrader'
-import { gradeMultiTeamDeal, MAX_TRADE_TEAMS, multiTeamSides, TOO_MANY_TEAMS_REASON } from '@/lib/decision-os/trade/multiTeamTradeGrade'
+import { gradeMultiTeamDeal, gradeTeamWith, MAX_TRADE_TEAMS, multiTeamSides, TOO_MANY_TEAMS_REASON } from '@/lib/decision-os/trade/multiTeamTradeGrade'
 import { resolveViewerLeagueRoster } from '@/lib/trade-intel/viewerLeagueRoster'
 import {
   composerGradeInputs,
@@ -99,7 +99,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
       const viewerRosterId = viewer?.ok ? viewer.roster.id : null
       const graded = await gradeMultiTeamDeal({
         sides: multiTeamSides(multi.teams, multi.moves, (moves) => composerGradeInputs(moves.map((m) => m.asset))),
-        grade: (side) => gradeDeal(grader, { give: side.give, get: side.get, viewerSide: side.rosterId === viewerRosterId }),
+        grade: gradeTeamWith(gradeDeal, grader, viewerRosterId),
       })
       return NextResponse.json({
         multi: {

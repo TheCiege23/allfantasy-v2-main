@@ -102,6 +102,16 @@ export function teamFit(args: {
   }
 }
 
+/**
+ * A team's own grade as the REST OF THE LEAGUE reads it: the letter stays, its standing is said in the third person,
+ * and what each asset does for its roster stays with it.
+ */
+export function asOtherTeam(view: TradeGradeView, window: TeamWindow | null): TradeGradeView {
+  if (!view.graded) return view
+  const { standingNotes, ...rest } = view
+  return { ...rest, rosterFit: null, ...(standingNotes?.you && window ? { standingNotes: { you: windowSentence(window, 'they') } } : {}) }
+}
+
 /** The letters for both teams. A team nothing is known about keeps the league-value letter. */
 export function withTeamLetters(view: TradeGradeView, you: TradeRosterFit | null, them: TradeRosterFit | null): TradeGradeView {
   if (!view.graded || (!you && !them)) return view

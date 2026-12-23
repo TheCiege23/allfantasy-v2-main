@@ -68,6 +68,7 @@
 .af-tp-col-head small { color: var(--muted); font-size: 11px; }
 .af-tp-col-head .af-tp-team-avatar { width: 40px; height: 40px; }
 .af-tp-tiles { display: flex; flex-direction: column; gap: 6px; }
+.af-tp-tiles .af-trp-group { grid-column: 1 / -1; }
 .af-tp-tile {
   --tp-tint: var(--line2);
   position: relative; display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 8px 32px 8px 8px;
@@ -151,6 +152,10 @@
   .af-tp-tile-name { font-size: 13px; line-height: 1.15; white-space: normal; overflow-wrap: anywhere; }
   .af-tp-tile-check { top: 6px; right: 6px; width: 16px; height: 16px; }
   .af-tp-sum-cols { grid-template-columns: minmax(0, 1fr); }
+}
+/* A fold cover or a small phone: one tile a row, so a surname is not cut in two. */
+@container af-tp (max-width: 300px) {
+  .af-tp-tiles { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 480px) {
   .af-tp-btn { min-width: 0; flex: 1; padding: 0 12px; letter-spacing: 0.02em; }

@@ -1,6 +1,9 @@
 /**
  * The league Trade Center's trade panel (TradeCenterPanel): Active · Review · History, a card per trade,
- * a per-team detail pane, and the engine's own accept / reject / cancel / vote / commissioner routes.
+ * a detail pane, and the engine's own accept / reject / cancel / vote / commissioner routes.
+ *
+ * Rewritten 2026-12-23: a card says the deal in one sentence instead of listing the team names, a two-team offer shows
+ * "You get" and "You give" instead of a mirrored block per team, and every team has its own letter.
  */
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -94,6 +97,18 @@ beforeEach(() => {
 })
 afterEach(() => { vi.unstubAllGlobals(); cleanup() })
 
+/** The card (or, with `detail`, the headline) whose sentence says this. */
+async function cardSaying(r: ReturnType<typeof render>, text: string, nth = 0): Promise<HTMLButtonElement> {
+  await r.findAllByTestId('trade-sentence')
+  const found = r.getAllByTestId('trade-sentence').filter((el) => el.closest('button') && el.textContent!.includes(text))
+  expect(found[nth], `no card says "${text}"`).toBeTruthy()
+  return found[nth]!.closest('button')!
+}
+const FROM_GOONS = 'Gridiron Goons offer Puka Nacua for your Jahmyr Gibbs.'
+const TO_TACO = 'You offer Dalton Kincaid for Taco Tuesday’s Tee Higgins.'
+const THREE = 'You send A One to Run CMC and get B One from Taco Tuesday.'
+const OTHERS = 'Taco Tuesday offers X for Run CMC’s Y.'
+
 function renderPanel(extra: Partial<React.ComponentProps<typeof TradeCenterPanel>> = {}) {
   return render(<TradeCenterPanel leagueId="lg1" onLoad={vi.fn()} onCounter={vi.fn()} {...extra} />)
 }
@@ -107,51 +122,108 @@ describe('TradeCenterPanel — tabs and cards', () => {
     expect(active.getAttribute('aria-selected')).toBe('true')
   })
 
-  it('a card names everyone in the deal, its size, a countdown and the status in words', async () => {
+  it('a card says the deal in one sentence, with a countdown and the status in words', async () => {
     const r = renderPanel()
-    const card = (await r.findAllByText('You, Gridiron Goons'))[0]!
-    const btn = card.closest('button')!
+    const btn = await cardSaying(r, FROM_GOONS)
     expect(btn.textContent).toMatch(/Incoming/)
-    expect(btn.textContent).toMatch(/2-way trade/)
+    // Two teams is every ordinary trade, so only a bigger one says its size.
+    expect(btn.textContent).not.toMatch(/2-way trade/)
     // Minutes tick down between building the fixture and rendering it, so match the hour only.
     expect(btn.textContent).toMatch(/Ends in 19h \d+m/)
-    expect(r.getByText('You, Taco Tuesday, Run CMC, Hail Murray').closest('button')!.textContent).toMatch(/4-way trade/)
+    expect((await cardSaying(r, THREE)).textContent).toMatch(/4-way trade/)
+    expect(await cardSaying(r, TO_TACO)).toBeTruthy()
+    expect(await cardSaying(r, 'Mixon It Up offers Baker Mayfield for your Tua Tagovailoa.')).toBeTruthy()
   })
 
-  it('draws a pick as a "3rd / 2027" token', async () => {
+  it('names a pick by year and round', async () => {
     const r = renderPanel()
-    await r.findAllByText('You, Gridiron Goons')
-    const tokens = r.container.querySelectorAll('.af-tcp-token--pick')
-    expect(tokens.length).toBeGreaterThan(0)
-    expect(tokens[0]!.textContent).toMatch(/3rd\s*2027/)
+    expect((await cardSaying(r, '2027 3rd')).textContent).toMatch(/your 2027 3rd/)
   })
 })
 
 describe('TradeCenterPanel — the detail pane and its actions', () => {
   it('an incoming offer: Decline, Counter and Accept, each to its own route', async () => {
     const r = renderPanel()
-    fireEvent.click((await r.findAllByText('You, Gridiron Goons'))[0]!.closest('button')!)
+    fireEvent.click(await cardSaying(r, FROM_GOONS))
     const detail = r.container.querySelector('.af-tcp-detail') as HTMLElement
     expect(within(detail).getByText('Trade offer')).toBeTruthy()
-    fireEvent.click(within(detail).getByRole('button', { name: 'Accept' }))
+    fireEvent.click(within(detail).getByRole('button', { name: 'Accept trade' }))
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/trades/t-in/accept') && c.method === 'POST')).toBe(true))
     fireEvent.click(within(detail).getByRole('button', { name: 'Decline' }))
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/trades/t-in/reject'))).toBe(true))
     expect(within(detail).getByRole('button', { name: 'Counter' })).toBeTruthy()
   })
 
-  it('each team gets a block: what it receives (from whom) and sends (to whom)', async () => {
+  it('a two-team offer shows what you get and what you give, once each', async () => {
     const r = renderPanel()
-    fireEvent.click((await r.findAllByText('You, Gridiron Goons'))[0]!.closest('button')!)
+    fireEvent.click(await cardSaying(r, FROM_GOONS))
+    const detail = r.container.querySelector('.af-tcp-detail') as HTMLElement
+    expect(within(detail).getByTestId('trade-sentence').textContent).toBe(FROM_GOONS)
+    const [get, give] = detail.querySelectorAll('.af-tcp-moves > *')
+    expect(get!.textContent).toMatch(/You get.*Puka Nacua/)
+    expect(get!.textContent).not.toContain('Jahmyr Gibbs')
+    expect(give!.textContent).toMatch(/You give.*Jahmyr Gibbs/)
+    expect(detail.querySelectorAll('.af-tcp-team').length).toBe(0)
+  })
+
+  it('with three or more teams, each gets a block: what it receives (from whom) and sends (to whom)', async () => {
+    const r = renderPanel()
+    fireEvent.click(await cardSaying(r, THREE))
     const teams = r.container.querySelectorAll('.af-tcp-team')
-    expect(teams.length).toBe(2)
-    expect(teams[0]!.textContent).toMatch(/Receives.*Puka Nacua.*From Gridiron Goons/)
-    expect(teams[0]!.textContent).toMatch(/Sends.*Jahmyr Gibbs.*To Gridiron Goons/)
+    expect(teams.length).toBe(4)
+    expect(teams[0]!.textContent).toMatch(/Receives.*B One.*From Taco Tuesday/)
+    expect(teams[0]!.textContent).toMatch(/Sends.*A One.*To Run CMC/)
+  })
+
+  it('both teams have their own letter, with the price and the reason beside them', async () => {
+    const withGrades = {
+      ...INCOMING,
+      dealGrades: {
+        teams: [
+          { rosterId: 'r1', grade: { graded: true, letter: 'B', partnerLetter: 'A', label: 'Good for both teams', giveValue: 5000, getValue: 5100 } },
+          { rosterId: 'r2', grade: { graded: true, letter: 'A', partnerLetter: 'B', label: 'Good for both teams', giveValue: 5100, getValue: 5000 } },
+        ],
+        why: [{ name: 'Puka Nacua', parts: ['you start 3 WR and carry only 1 more'] }],
+      },
+    }
+    fetchTradesPanel.mockResolvedValue({ ok: true, data: { ...DATA, activeTrades: [withGrades] } })
+    const r = renderPanel()
+    fireEvent.click(await cardSaying(r, FROM_GOONS))
+    const letters = within(await r.findByTestId('team-letters')).getAllByRole('listitem').map((li) => li.textContent)
+    expect(letters[0]).toMatch(/^For you.*B/)
+    expect(letters[1]).toMatch(/^For them.*A/)
+    expect(r.getByTestId('league-price-line').getAttribute('data-verdict')).toBe('fair')
+    expect(r.container.querySelector('.af-tcp-detail')!.textContent).toMatch(/Puka Nacua.*[Yy]ou start 3 WR and carry only 1 more/)
+  })
+
+  it('with no grade it says why once, and shows no letter', async () => {
+    const reason = 'No price for Puka Nacua yet.'
+    const none = { ...INCOMING, dealGrades: { teams: ['r1', 'r2'].map((rosterId) => ({ rosterId, grade: { graded: false, reason } })) } }
+    fetchTradesPanel.mockResolvedValue({ ok: true, data: { ...DATA, activeTrades: [none] } })
+    const r = renderPanel()
+    fireEvent.click(await cardSaying(r, FROM_GOONS))
+    expect((await r.findAllByText(reason)).length).toBe(1)
+    expect(r.queryByTestId('team-letters')).toBeNull()
+  })
+
+  it('in a three-team offer every team carries its own letter', async () => {
+    const letters: Record<string, string> = { r1: 'B', r2: 'C', r3: 'A', r4: 'C' }
+    const graded = {
+      ...THREE_WAY,
+      dealGrades: {
+        teams: Object.entries(letters).map(([rosterId, letter]) => ({ rosterId, grade: { graded: true, letter, partnerLetter: 'C', label: 'x', giveValue: 1, getValue: 1 } })),
+        fairness: { kind: 'fair', label: 'Even for all 4 teams' },
+      },
+    }
+    fetchTradesPanel.mockResolvedValue({ ok: true, data: { ...DATA, activeTrades: [graded] } })
+    const r = renderPanel()
+    fireEvent.click(await cardSaying(r, THREE))
+    expect([...r.container.querySelectorAll('.af-tcp-team header .af-trp-letter')].map((el) => el.textContent)).toEqual(['B', 'C', 'A', 'C'])
   })
 
   it('Survivor: a player whose idol rides along is marked in the detail pane', async () => {
     const withIdol = {
-      ...INCOMING, id: 't-idol', partnerName: 'Island Rivals',
+      ...INCOMING, id: 't-idol', partnerName: 'Island Rivals', proposerRosterId: 'r9',
       participantSides: [
         side('r1', 'Brown Pig Bandits', true, [asset('d1', 'Tribal Star', { idol: true })], []),
         side('r9', 'Island Rivals', false, [], [asset('d1', 'Tribal Star', { idol: true })]),
@@ -159,13 +231,13 @@ describe('TradeCenterPanel — the detail pane and its actions', () => {
     }
     fetchTradesPanel.mockResolvedValue({ ok: true, data: { ...DATA, activeTrades: [withIdol] } })
     const r = renderPanel()
-    fireEvent.click((await r.findByText('You, Island Rivals')).closest('button')!)
-    expect(r.getAllByText('Idol rides along').length).toBe(2)
+    fireEvent.click(await cardSaying(r, 'Tribal Star'))
+    expect(r.getAllByText('Idol rides along').length).toBe(1)
   })
 
   it('a three-team offer marks who proposed, who has accepted, and who is still pending', async () => {
     const r = renderPanel()
-    fireEvent.click((await r.findByText('You, Taco Tuesday, Run CMC, Hail Murray')).closest('button')!)
+    fireEvent.click(await cardSaying(r, THREE))
     const standing = (name: string) => [...r.container.querySelectorAll('.af-tcp-team')]
       .find((el) => el.querySelector('header b')?.textContent === name)!
       .querySelector('.af-tcp-standing')!.textContent
@@ -176,9 +248,9 @@ describe('TradeCenterPanel — the detail pane and its actions', () => {
 
   it('your own offer can be cancelled, not accepted', async () => {
     const r = renderPanel()
-    fireEvent.click((await r.findByText('You, Taco Tuesday')).closest('button')!)
+    fireEvent.click(await cardSaying(r, TO_TACO))
     const detail = r.container.querySelector('.af-tcp-detail') as HTMLElement
-    expect(within(detail).queryByRole('button', { name: 'Accept' })).toBeNull()
+    expect(within(detail).queryByRole('button', { name: 'Accept trade' })).toBeNull()
     fireEvent.click(within(detail).getByRole('button', { name: 'Cancel offer' }))
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/trades/t-out/cancel'))).toBe(true))
   })
@@ -186,17 +258,17 @@ describe('TradeCenterPanel — the detail pane and its actions', () => {
   it('the engine’s refusal is shown, not swallowed', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 400, json: async () => ({ error: 'The trade deadline has passed.' }) })))
     const r = renderPanel()
-    fireEvent.click((await r.findAllByText('You, Gridiron Goons'))[0]!.closest('button')!)
-    fireEvent.click(within(r.container.querySelector('.af-tcp-detail') as HTMLElement).getByRole('button', { name: 'Accept' }))
+    fireEvent.click(await cardSaying(r, FROM_GOONS))
+    fireEvent.click(within(r.container.querySelector('.af-tcp-detail') as HTMLElement).getByRole('button', { name: 'Accept trade' }))
     expect((await r.findByRole('alert')).textContent).toBe('The trade deadline has passed.')
   })
 
   it('a Sleeper offer is read-only: no Accept, but Load into builder and a link to Sleeper', async () => {
     const onLoad = vi.fn()
     const r = renderPanel({ onLoad })
-    fireEvent.click((await r.findByText('You, Mixon It Up')).closest('button')!)
+    fireEvent.click(await cardSaying(r, 'Mixon It Up offers'))
     const detail = r.container.querySelector('.af-tcp-detail') as HTMLElement
-    expect(within(detail).queryByRole('button', { name: 'Accept' })).toBeNull()
+    expect(within(detail).queryByRole('button', { name: 'Accept trade' })).toBeNull()
     expect(within(detail).getByRole('link', { name: 'Respond on Sleeper' }).getAttribute('href')).toBe('https://sleeper.com/leagues/1')
     fireEvent.click(within(detail).getByRole('button', { name: 'Load into builder' }))
     expect(onLoad).toHaveBeenCalledTimes(1)
@@ -207,7 +279,7 @@ describe('TradeCenterPanel — Review: the league vote and commissioner review',
   it('shows the veto meter and sends the viewer’s roster with the vote', async () => {
     const r = renderPanel()
     fireEvent.click(await r.findByRole('tab', { name: /Review/ }))
-    const card = (await r.findAllByText('Taco Tuesday, Run CMC'))[0]!.closest('button')!
+    const card = await cardSaying(r, OTHERS)
     expect(card.textContent).toMatch(/2 of 6 votes to veto/)
     fireEvent.click(card)
     const detail = r.container.querySelector('.af-tcp-detail') as HTMLElement
@@ -219,8 +291,7 @@ describe('TradeCenterPanel — Review: the league vote and commissioner review',
   it('a commissioner approves or vetoes through the commissioner route', async () => {
     const r = renderPanel()
     fireEvent.click(await r.findByRole('tab', { name: /Review/ }))
-    const cards = await r.findAllByText('Taco Tuesday, Run CMC')
-    fireEvent.click(cards[1]!.closest('button')!)
+    fireEvent.click(await cardSaying(r, OTHERS, 1))
     fireEvent.click(within(r.container.querySelector('.af-tcp-detail') as HTMLElement).getByRole('button', { name: 'Approve' }))
     await waitFor(() => expect(calls.find((c) => c.url.endsWith('/trades/t-com/commissioner'))?.body).toEqual({ decision: 'approve' }))
   })
@@ -270,7 +341,12 @@ describe('TradeCenterPanel — how the letter has held up (the learning loop, bu
     graded: true, letter: 'B', partnerLetter: 'D', percentDiff: 8, getValue: 5400, giveValue: 5000,
     basis: 'Redraft · 12 teams · PPR', lines: [], moves: [], leagueType: { type, label: type, source: 'platform' },
   })
-  const withGrade = (type: string) => ({ ...INCOMING, leagueGrade: grade(type), leagueGradeSide: 'viewer' })
+  const own = (letter: string, partnerLetter: string) => ({ graded: true, letter, partnerLetter, label: 'x', giveValue: 5000, getValue: 5400 })
+  const withGrade = (type: string) => ({
+    ...INCOMING, leagueGrade: grade(type), leagueGradeSide: 'viewer',
+    dealGrades: { teams: [{ rosterId: 'r1', grade: own('B', 'D') }, { rosterId: 'r2', grade: own('D', 'B') }] },
+  })
+  const yourLetter = async (r: ReturnType<typeof render>) => (await r.findByTestId('team-letters')).querySelector('[data-viewer] .af-trp-letter')!.textContent
 
   beforeEach(async () => {
     const { __resetAdviceRecordForTests } = await import('@/components/core-app/useAdviceRecord')
@@ -285,7 +361,7 @@ describe('TradeCenterPanel — how the letter has held up (the learning loop, bu
   it('an NFL redraft grade says how deals graded that letter have scored, and warns when they have not held up', async () => {
     fetchTradesPanel.mockResolvedValue({ ok: true, data: { ...DATA, activeTrades: [withGrade('redraft')] } })
     const r = renderPanel({ sport: 'NFL' })
-    fireEvent.click((await r.findAllByText('You, Gridiron Goons'))[0]!.closest('button')!)
+    fireEvent.click(await cardSaying(r, FROM_GOONS))
     const line = await r.findByTestId('tcp-grade-record')
     expect(line.textContent).toBe(
       'How B grades have held up: across 25 graded redraft trades, the team we graded B scored 1.3 PPR a week less than the players it gave up (ahead in 36%). This letter has not held up so far, so weigh it with care.',
@@ -296,8 +372,8 @@ describe('TradeCenterPanel — how the letter has held up (the learning loop, bu
   it('a dynasty grade, or another sport, carries no line — the ledger grades NFL redraft deals only', async () => {
     fetchTradesPanel.mockResolvedValue({ ok: true, data: { ...DATA, activeTrades: [withGrade('dynasty')] } })
     const r = renderPanel({ sport: 'NFL' })
-    fireEvent.click((await r.findAllByText('You, Gridiron Goons'))[0]!.closest('button')!)
-    await r.findByText(/Grade B/)
+    fireEvent.click(await cardSaying(r, FROM_GOONS))
+    expect(await yourLetter(r)).toBe('B')
     await waitFor(() => expect(calls.some((c) => c.url === '/api/advice-record')).toBe(true))
     expect(r.queryByTestId('tcp-grade-record')).toBeNull()
     cleanup()
@@ -305,8 +381,8 @@ describe('TradeCenterPanel — how the letter has held up (the learning loop, bu
     calls = []
     fetchTradesPanel.mockResolvedValue({ ok: true, data: { ...DATA, activeTrades: [withGrade('redraft')] } })
     const nba = renderPanel({ sport: 'NBA' })
-    fireEvent.click((await nba.findAllByText('You, Gridiron Goons'))[0]!.closest('button')!)
-    await nba.findByText(/Grade B/)
+    fireEvent.click(await cardSaying(nba, FROM_GOONS))
+    expect(await yourLetter(nba)).toBe('B')
     expect(nba.queryByTestId('tcp-grade-record')).toBeNull()
     expect(calls.some((c) => c.url === '/api/advice-record')).toBe(false)
   })
@@ -321,12 +397,12 @@ describe('TradeCenterPanel — how the letter has held up (the learning loop, bu
     }))
     fetchTradesPanel.mockResolvedValue({ ok: true, data: { ...DATA, activeTrades: [withGrade('redraft')] } })
     const r = renderPanel({ sport: 'NFL' })
-    fireEvent.click((await r.findAllByText('You, Gridiron Goons'))[0]!.closest('button')!)
+    fireEvent.click(await cardSaying(r, FROM_GOONS))
     const line = await r.findByTestId('tcp-grade-confidence')
     expect(line.textContent).toBe(
       'How sure this B is: Low. About 48% of our B grades on redraft trades have held up (31 decided, recent ones weighted more). Treat this deal as closer than the letter suggests.',
     )
     expect(line.getAttribute('data-level')).toBe('low')
-    await r.findByText(/Grade B/)
+    expect(await yourLetter(r)).toBe('B')
   })
 })

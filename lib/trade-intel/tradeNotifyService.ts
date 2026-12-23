@@ -11,7 +11,7 @@ import { createEmailUnsubscribeToken } from '@/lib/email/marketing-email'
 import { getTradeGrades, type GradedTrade } from '@/lib/trade-intel/sleeperTradeGradeService'
 import { buildPendingTradeOfferEmail, buildTradeGradeEmail, type TeamGradeRow } from '@/lib/trade-intel/tradeGradeEmail'
 import { completedTradeGraderFor, completedTradeInputs, multiTeamGradeForCompletedTrade, oneGradeForCompletedTrade } from '@/lib/decision-os/trade/completedTradeGrade'
-import { gradeMultiTeamDeal, type MultiTeamTradeGrade } from '@/lib/decision-os/trade/multiTeamTradeGrade'
+import { gradeMultiTeamDeal, gradeTeamWith, type MultiTeamTradeGrade } from '@/lib/decision-os/trade/multiTeamTradeGrade'
 import { receiptIdForGrade, storedTradeLink } from '@/lib/decision-os/trade/recordTradeGrade'
 import { createLeagueTradeGrader, gradeDeal, type LeagueTradeGrader } from '@/lib/decision-os/trade/leagueTradeGrader'
 import { gradeInputsFromPending } from '@/lib/decision-os/trade/tradeGradeInputs'
@@ -1019,7 +1019,7 @@ async function notifyOffers(args: {
 
 /**
  * Every team's grade in a 3, 4 or 5 team Sleeper offer, for the offer email's list: each team on what it sends
- * against what it gets (`gradeMultiTeamDeal`), on league value (`viewerSide: false`), named as the league names
+ * against what it gets (`gradeMultiTeamDeal`), each on its own roster and standing, named as the league names
  * it. Never throws: a failure is no list, and the email is the two-sided offer it always was.
  */
 async function offerTeamGrades(args: {
@@ -1037,7 +1037,7 @@ async function offerTeamGrades(args: {
     })
     const graded = await gradeMultiTeamDeal({
       sides,
-      grade: (side) => gradeDeal(args.grader, { give: side.give, get: side.get, viewerSide: false }),
+      grade: gradeTeamWith(gradeDeal, args.grader, null),
     })
     const nameOf = (rid: number): string => {
       const owner = args.rosters.find((r) => Number(r.roster_id) === rid)?.owner_id

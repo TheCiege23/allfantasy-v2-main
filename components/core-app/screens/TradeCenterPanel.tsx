@@ -5,8 +5,9 @@
  *
  * Built on the same `/api/league/trades-panel` read as the inbox (`fetchTradesPanel` shares the request),
  * so nothing here is a second source of truth. What it adds is the shape of a trade center — one card per
- * trade, a detail pane with ONE block per team (what that team receives and sends, and whether it has
- * accepted), and the actions the engine already has routes for:
+ * trade, a detail pane that says the offer in one sentence, what the reader gets and gives, a letter for each
+ * team and why (`components/trades/TradeParts.tsx`), and the actions the engine already has routes for. With 3 or
+ * more teams, or for a reader who is not in the deal, the pane shows one block per team instead:
  *
  *   accept / reject / cancel / counter   app/api/leagues/[leagueId]/trades/[tradeId]/…
  *   vote (veto | allow)                  …/[tradeId]/vote          — the league veto window
@@ -21,6 +22,14 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
+import { AssetFace, DealGrade, TradeMoveCard, TradeSentence, type TradeRowAsset } from '@/components/trades/TradeParts'
+import { assetValues } from '@/lib/decision-os/trade/gradeLineValues'
+import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
+import { gradeParts } from '@/lib/trades/gradeParts'
+import type { DealGrades } from '@/lib/trades/teamGrades'
+import { gradeOfTeam, tradeSides } from '@/lib/trades/tradeSides'
+import { sentenceFromSides, type CardSide } from '@/lib/trades/tradeSentence'
+import { useTradeVisualCopy } from '@/components/core-app/screens/useTradeVisualCopy'
 import { readTradeDropsNeeded, type TradeDropsNeeded } from '@/lib/league-trade-engine/tradeDropsClient'
 import type { LeagueTradeAsset, LeagueTradeHistoryItem } from '@/components/league/types'
 import type { TradeRecord } from '@/lib/core-app/trades'
@@ -36,11 +45,11 @@ import { letterRecordApplies, tradeLetterRecord, tradeOutcomeRecordFor } from '@
 import { useAdviceRecord } from '@/components/core-app/useAdviceRecord'
 import { maybeAskForAppReview } from '@/lib/platform/appReviewPrompt'
 
-type PanelAsset = Pick<LeagueTradeAsset, 'id' | 'label' | 'sublabel' | 'headshotUrl'> & { pick?: LeagueTradeAsset['pick']; idol?: boolean }
+type PanelAsset = Pick<LeagueTradeAsset, 'id' | 'label' | 'sublabel' | 'headshotUrl'> & { pick?: LeagueTradeAsset['pick']; idol?: boolean; faabAmount?: number }
 
 type PanelTrade = Pick<
   LeagueTradeHistoryItem,
-  | 'id' | 'direction' | 'partnerName' | 'status' | 'timestamp' | 'participantSides' | 'leagueGrade' | 'leagueGradeSide'
+  | 'id' | 'direction' | 'partnerName' | 'status' | 'timestamp' | 'participantSides' | 'leagueGrade' | 'leagueGradeSide' | 'dealGrades'
   | 'viewerIsCommissioner' | 'viewerIsReceiver' | 'viewerIsProposer' | 'viewerIsParticipant' | 'viewerRosterId'
   | 'expiresAt' | 'acceptedRosterIds' | 'votes' | 'viewerCanVote' | 'proposerName' | 'receiverName' | 'proposerRosterId'
 > & { sent: PanelAsset[]; received: PanelAsset[] }
@@ -61,6 +70,10 @@ type ProviderOffer = {
   transactionId: string
   direction: 'incoming' | 'outgoing'
   partnerName: string
+  /** The other team on either side of the offer. Null when the platform did not name it. */
+  otherTeamName?: string | null
+  leagueGrade?: TradeGradeView | null
+  dealGrades?: DealGrades | null
   proposedAt: string | null
   give: ProviderAsset[]
   get: ProviderAsset[]
@@ -80,13 +93,6 @@ type Card =
 
 const REVIEW_STATUSES = new Set(['awaiting_votes', 'awaiting_commissioner'])
 const PROCESSING_STATUSES = new Set(['accepted', 'scheduled'])
-
-/** "3rd" for a round; picks read as a token, "3rd / 2027". */
-function ordinal(n: number): string {
-  const v = n % 100
-  if (v >= 11 && v <= 13) return `${n}th`
-  return `${n}${['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`
-}
 
 function initials(label: string): string {
   return label.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?'
@@ -128,33 +134,19 @@ export function teamStanding(t: PanelTrade, rosterId: string, proposerRosterId: 
   return (t.acceptedRosterIds ?? []).includes(rosterId) ? 'accepted' : 'pending'
 }
 
-/** The proposing roster, as the route sends it; the viewer's own when they proposed it. */
-function proposerRosterIdOf(t: PanelTrade): string | null {
-  return t.proposerRosterId ?? (t.viewerIsProposer ? t.viewerRosterId ?? null : null)
-}
-
 function AssetToken({ asset, pickLabel }: { asset: PanelAsset; pickLabel: string }) {
-  if (asset.pick) {
-    return (
-      <span className="af-tcp-token af-tcp-token--pick" title={asset.label}>
-        <span className="af-tcp-token-face" aria-hidden>
-          <b>{ordinal(asset.pick.round)}</b>
-          {asset.pick.season ? <small>{asset.pick.season}</small> : null}
-        </span>
-        <span className="af-tcp-token-name">{pickLabel}</span>
-      </span>
-    )
-  }
   return (
-    <span className="af-tcp-token" title={asset.label}>
-      {asset.headshotUrl ? (
-        <img className="af-tcp-token-face" src={asset.headshotUrl} alt="" loading="lazy" width={36} height={36} />
-      ) : (
-        <span className="af-tcp-token-face" aria-hidden>{initials(asset.label)}</span>
-      )}
-      <span className="af-tcp-token-name">{asset.label}</span>
+    <span className={asset.pick ? 'af-tcp-token af-tcp-token--pick' : 'af-tcp-token'} title={asset.label}>
+      <AssetFace asset={asset} />
+      <span className="af-tcp-token-name">{asset.pick ? pickLabel : asset.label}</span>
     </span>
   )
+}
+
+/** What each asset on one side was priced at, from the grade's own lines. Empty when the deal has no grade. */
+function pricedRows(assets: readonly PanelAsset[], grade: TradeGradeView | null | undefined, side: 'give' | 'get', idolText: string): TradeRowAsset[] {
+  const values = grade?.graded ? assetValues(assets.map((a) => ({ label: a.label })), grade.lines ?? [], side) : []
+  return assets.map((a, i) => ({ ...a, value: values[i] ?? null, flag: a.idol ? idolText : null }))
 }
 
 function providerAsset(a: ProviderAsset, i: number): PanelAsset {
@@ -164,6 +156,7 @@ function providerAsset(a: ProviderAsset, i: number): PanelAsset {
     sublabel: [a.position, a.team].filter(Boolean).join(' · ') || null,
     headshotUrl: null,
     ...(a.isPick && a.pickRound != null ? { pick: { season: a.pickYear, round: a.pickRound, originalRosterId: null, fromRosterId: null } } : {}),
+    ...(a.faabAmount ? { faabAmount: a.faabAmount } : {}),
   }
 }
 
@@ -189,6 +182,7 @@ export function TradeCenterPanel(props: {
 }) {
   const m = useMessages(tradeCenterPanelMessages)
   const rm = useMessages(adviceRecordMessages)
+  const { copy } = useTradeVisualCopy()
   // Every sport: the NFL redraft record and the other sports' and league types' records come in one view.
   const adviceRecord = useAdviceRecord(true)
   const { leagueId, reloadToken = 0, onChanged, onLoad, onCounter } = props
@@ -322,11 +316,21 @@ export function TradeCenterPanel(props: {
     processing: m.statusProcessing,
   })[cardStatus(t)]
 
-  const participants = (t: PanelTrade) => {
-    const sides = t.participantSides ?? []
-    if (sides.length === 0) return [t.partnerName].filter(Boolean).join(', ')
-    return sides.map((s) => (s.isViewer ? m.you : s.name)).join(', ')
+  /** The teams of any card, in one shape: a provider offer names no AF roster, so its teams are `you` and `them`. */
+  const sidesOf = (c: Card): Array<Omit<CardSide, 'assets' | 'received'> & { avatarUrl?: string | null; assets: PanelAsset[]; received: PanelAsset[] }> => {
+    if (c.kind === 'provider') {
+      const give = c.offer.give.map((a, i) => ({ ...providerAsset(a, i), id: `give-${i}` }))
+      const get = c.offer.get.map((a, i) => ({ ...providerAsset(a, i), id: `get-${i}` }))
+      return [
+        { rosterId: 'you', name: m.you, isViewer: true, assets: give, received: get },
+        { rosterId: 'them', name: c.offer.otherTeamName || (c.offer.direction === 'incoming' && c.offer.partnerName) || m.otherTeam, assets: get, received: give },
+      ]
+    }
+    return tradeSides(c.trade, { you: m.you, otherTeam: m.otherTeam }).sides as ReturnType<typeof sidesOf>
   }
+  const proposerOf = (c: Card) => c.kind === 'provider'
+    ? (c.offer.direction === 'incoming' ? 'them' : 'you')
+    : tradeSides(c.trade, { you: m.you, otherTeam: m.otherTeam }).proposerId
 
   const tabButton = (key: TradeCenterTab, label: string, count: number | null) => (
     <button
@@ -355,8 +359,7 @@ export function TradeCenterPanel(props: {
             <span className="af-tcp-chip"><span aria-hidden>{o.direction === 'incoming' ? '↓' : '↑'}</span> {status} · {m.statusOnPlatform(platformName(o.provider))}</span>
             {relative(o.proposedAt) ? <span className="af-tcp-when">{relative(o.proposedAt)}</span> : null}
           </span>
-          <span className="af-tcp-card-who">{m.you}, {o.partnerName}</span>
-          <span className="af-tcp-card-sub">{m.nWayTrade(2)}</span>
+          <TradeSentence as="span" {...sentenceFromSides(sidesOf(c))} proposerId={proposerOf(c)} />
           <span className="af-tcp-assets">
             <span className="af-tcp-side">{o.give.map((a, i) => <AssetToken key={i} asset={providerAsset(a, i)} pickLabel={m.pick} />)}</span>
             <span className="af-tcp-swap" aria-label={m.swap}>⇄</span>
@@ -377,8 +380,8 @@ export function TradeCenterPanel(props: {
           </span>
           {left ? <span className="af-tcp-when"><span aria-hidden>⏱ </span>{m.endsIn(left)}</span> : relative(t.timestamp) ? <span className="af-tcp-when">{relative(t.timestamp)}</span> : null}
         </span>
-        <span className="af-tcp-card-who">{participants(t)}</span>
-        <span className="af-tcp-card-sub">{m.nWayTrade(Math.max(2, sides.length))}</span>
+        {sides.length > 2 ? <span className="af-tcp-card-sub">{m.nWayTrade(sides.length)}</span> : null}
+        <TradeSentence as="span" {...sentenceFromSides(sidesOf(c))} proposerId={proposerOf(c)} />
         <span className="af-tcp-assets">
           {(sides.length > 0 ? sides : [{ rosterId: 'a', assets: t.sent }, { rosterId: 'b', assets: t.received }]).map((s, i) => (
             <span key={s.rosterId} className="af-tcp-sidewrap">
@@ -394,15 +397,21 @@ export function TradeCenterPanel(props: {
     )
   }
 
-  const assetLine = (a: PanelAsset) => (
-    <li key={a.id} className="af-tcp-line">
-      <AssetToken asset={a} pickLabel={m.pick} />
-      <span className="af-tcp-line-text">
-        <b>{a.label}</b>
-        {a.sublabel ? <small>{a.sublabel}</small> : null}
-      </span>
-    </li>
-  )
+  /** A two-team deal the reader is in: what they get, what they give, both letters, the price and why. */
+  const twoTeamBody = (c: Card, grade: TradeGradeView | null) => {
+    const sides = sidesOf(c)
+    const mine = sides.find((s) => s.isViewer)!
+    const deal = c.kind === 'provider' ? c.offer.dealGrades : c.trade.dealGrades
+    return (
+      <>
+        <div className="af-tcp-moves">
+          <TradeMoveCard dir="get" title={m.youGet} assets={pricedRows(mine.received, grade, 'get', m.idolRidesAlong)} empty={m.nothing} />
+          <TradeMoveCard dir="give" title={m.youGive} assets={pricedRows(mine.assets, grade, 'give', m.idolRidesAlong)} empty={m.nothing} />
+        </div>
+        <DealGrade teams={sentenceFromSides(sides).teams} grades={deal} parts={gradeParts(grade)} />
+      </>
+    )
+  }
 
   const renderDetail = (c: Card) => {
     if (c.kind === 'provider') {
@@ -410,14 +419,9 @@ export function TradeCenterPanel(props: {
       const platform = platformName(o.provider ?? data?.pending?.platform)
       return (
         <div className="af-tcp-detail-body">
+          <TradeSentence size="lead" {...sentenceFromSides(sidesOf(c))} proposerId={proposerOf(c)} />
+          {twoTeamBody(c, o.leagueGrade ?? null)}
           <p className="af-tcp-note" role="note">{m.readOnlyPlatform(platform)}</p>
-          <section className="af-tcp-team">
-            <header><b>{m.you}</b></header>
-            <div className="af-tcp-cols">
-              <div><span className="af-label">{m.receives}</span><ul>{o.get.length ? o.get.map((a, i) => assetLine(providerAsset(a, i))) : <li className="af-tcp-none">{m.nothing}</li>}</ul></div>
-              <div><span className="af-label">{m.sends}</span><ul>{o.give.length ? o.give.map((a, i) => assetLine(providerAsset(a, i))) : <li className="af-tcp-none">{m.nothing}</li>}</ul></div>
-            </div>
-          </section>
           <div className="af-tcp-actions">
             <button type="button" className="af-btn af-btn--ghost" onClick={() => {
               const g = toPickedAssets(o.give, o.provider)
@@ -433,8 +437,9 @@ export function TradeCenterPanel(props: {
     }
     const t = c.trade
     const st = cardStatus(t)
-    const sides = t.participantSides ?? []
-    const proposerId = proposerRosterIdOf(t)
+    const sides = sidesOf(c)
+    const proposerId = proposerOf(c)
+    const mineInTwo = sides.length === 2 && sides.some((s) => s.isViewer)
     const nameOf = (rosterId: string) => {
       const s = sides.find((x) => x.rosterId === rosterId)
       return s ? (s.isViewer ? m.you : s.name) : ''
@@ -465,7 +470,8 @@ export function TradeCenterPanel(props: {
           {heading}
           {left ? <> · <span aria-hidden>⏱ </span>{m.endsIn(left)}</> : null}
         </p>
-        {grade ? <p className="af-tcp-grade" data-letter={grade.letter}>{m.gradeLine(grade.letter, grade.getValue.toLocaleString(getAppIntlLocale()), grade.giveValue.toLocaleString(getAppIntlLocale()))}</p> : null}
+        <TradeSentence size="lead" {...sentenceFromSides(sides)} proposerId={proposerId} />
+        {mineInTwo ? twoTeamBody(c, t.leagueGradeSide !== 'proposer' ? t.leagueGrade ?? null : null) : null}
         {outcomeRecord ? (
           <EvidenceLine
             className="af-tcp-grade-evidence"
@@ -508,8 +514,9 @@ export function TradeCenterPanel(props: {
             ]}
           />
         ) : null}
-        {sides.map((s) => {
+        {mineInTwo ? null : sides.map((s) => {
           const standing = teamStanding(t, s.rosterId, proposerId)
+          const own = gradeOfTeam(t.dealGrades, s.rosterId)
           return (
             <section key={s.rosterId} className="af-tcp-team" data-viewer={s.isViewer || undefined}>
               <header>
@@ -519,31 +526,18 @@ export function TradeCenterPanel(props: {
                   <span aria-hidden>{standing === 'accepted' ? '✓ ' : standing === 'proposed' ? '• ' : '⏱ '}</span>
                   {standing === 'accepted' ? m.teamAccepted : standing === 'proposed' ? m.teamProposed : m.teamPending}
                 </span>
+                {own?.graded ? <b className="af-trp-letter" data-letter={own.letter}>{own.letter}</b> : null}
               </header>
               <div className="af-tcp-cols">
-                <div>
-                  <span className="af-label">{m.receives}</span>
-                  <ul>
-                    {(s.received ?? []).length ? (s.received as PanelAsset[]).map((a) => (
-                      <li key={a.id} className="af-tcp-line">
-                        <AssetToken asset={a} pickLabel={m.pick} />
-                        <span className="af-tcp-line-text"><b>{a.label}</b>{a.idol ? <span className="af-tcp-idol">{m.idolRidesAlong}</span> : null}<small>{originOf(a.id) ? m.fromTeam(nameOf(originOf(a.id)!)) : a.sublabel}</small></span>
-                      </li>
-                    )) : <li className="af-tcp-none">{m.nothing}</li>}
-                  </ul>
-                </div>
-                <div>
-                  <span className="af-label">{m.sends}</span>
-                  <ul>
-                    {(s.assets ?? []).length ? (s.assets as PanelAsset[]).map((a) => (
-                      <li key={a.id} className="af-tcp-line">
-                        <AssetToken asset={a} pickLabel={m.pick} />
-                        <span className="af-tcp-line-text"><b>{a.label}</b>{a.idol ? <span className="af-tcp-idol">{m.idolRidesAlong}</span> : null}<small>{destinationOf(a.id) ? m.toTeam(nameOf(destinationOf(a.id)!)) : a.sublabel}</small></span>
-                      </li>
-                    )) : <li className="af-tcp-none">{m.nothing}</li>}
-                  </ul>
-                </div>
+                <TradeMoveCard dir="get" title={m.receives} empty={m.nothing} assets={s.received.map((a) => ({
+                  ...a, note: originOf(a.id) ? m.fromTeam(nameOf(originOf(a.id)!)) : null, flag: a.idol ? m.idolRidesAlong : null,
+                }))} />
+                <TradeMoveCard dir="give" title={m.sends} empty={m.nothing} assets={s.assets.map((a) => ({
+                  ...a, note: destinationOf(a.id) ? m.toTeam(nameOf(destinationOf(a.id)!)) : null, flag: a.idol ? m.idolRidesAlong : null,
+                }))} />
               </div>
+              {own?.graded && own.standingNotes?.you ? <p className="af-tcp-note">{copy(own.standingNotes.you)}</p> : null}
+              {own && !own.graded ? <p className="af-tcp-note">{copy(own.reason)}</p> : null}
             </section>
           )
         })}
@@ -571,12 +565,12 @@ export function TradeCenterPanel(props: {
           />
         ) : null}
 
-        <div className="af-tcp-actions">
+        <div className="af-tcp-actions" data-answer={(pending && t.viewerIsReceiver) || undefined}>
           {pending && t.viewerIsReceiver ? (
             <>
-              <button type="button" className="af-btn af-btn--ghost" disabled={isBusy} onClick={() => void post(t.id, 'reject')}>{isBusy && busy?.action === 'reject' ? m.working : m.decline}</button>
-              <button type="button" className="af-btn af-btn--ghost" disabled={isBusy} onClick={() => void counter(t)}>{isBusy && busy?.action === 'counter' ? m.working : m.counter}</button>
               <button type="button" className="af-btn" disabled={isBusy} onClick={() => void post(t.id, 'accept')}>{isBusy && busy?.action === 'accept' ? m.working : m.accept}</button>
+              <button type="button" className="af-btn af-btn--ghost" disabled={isBusy} onClick={() => void counter(t)}>{isBusy && busy?.action === 'counter' ? m.working : m.counter}</button>
+              <button type="button" className="af-btn af-btn--ghost" disabled={isBusy} onClick={() => void post(t.id, 'reject')}>{isBusy && busy?.action === 'reject' ? m.working : m.decline}</button>
             </>
           ) : null}
           {pending && t.viewerIsProposer ? (
@@ -628,7 +622,7 @@ export function TradeCenterPanel(props: {
         ) : cards.length === 0 ? (
           <p className="af-tcp-empty">{tab === 'active' ? m.emptyActive : m.emptyReview}</p>
         ) : (
-          <div className="af-tcp-split" data-detail={current ? 'open' : 'closed'}>
+          <div className="af-tcp-split" data-detail={current ? 'open' : 'closed'} onKeyDown={(e) => { if (e.key === 'Escape') setSelected(null) }}>
             <div className="af-tcp-list">{cards.map(renderCard)}</div>
             <div className="af-tcp-detail" aria-live="polite">
               {current ? (

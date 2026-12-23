@@ -397,12 +397,23 @@ export function tradesResponse(sport: HarnessSport, media = false) {
   // The route's real asset shape (app/api/league/trades-panel assetLabel): the player's id, club and crest ride along.
   const asset = (p: Player) => ({ id: p.id, label: p.name, sublabel: `${p.position} · ${p.team}`, playerId: p.id, team: p.team, headshotUrl: null, teamLogoUrl: teamLogoUrl(sport, p.team), ...(media ? { ...playerMedia(sport, p.team, true), seasonStatsSummary: fixtureSeasonSummary(sport) } : {}) })
   const now = Date.now()
+  /** A letter for each team, as the panel route sends it. */
+  const letters = (mineLetter: string, theirLetter: string, give: number, get: number) => {
+    const own = (letter: string, partnerLetter: string, giveValue: number, getValue: number) => ({ graded: true, letter, partnerLetter, label: 'Good for both teams', giveValue, getValue })
+    return {
+      teams: [{ rosterId: 'you', grade: own(mineLetter, theirLetter, give, get) }, { rosterId: 'them', grade: own(theirLetter, mineLetter, get, give) }],
+      why: [
+        { name: theirs.starters[3].name, parts: ['you start 2 SF and carry only 1 more'] },
+        { parts: ['You’re contending (2nd of 12, 3 games clear of the last playoff spot), so this season’s points count 25% more for you.'] },
+      ],
+    }
+  }
   return {
     tradeBlock: [teamPlayers(sport, 5).bench[0], teamPlayers(sport, 6).starters[3], teamPlayers(sport, 8).bench[2]].map((p, i) => ({ id: `tb${i}`, playerId: p.id, ownerName: MANAGERS[5 + i], name: p.name, position: p.position, team: p.team, ...(media ? { ...playerMedia(sport, p.team, true), seasonStatsSummary: fixtureSeasonSummary(sport) } : {}) })),
     activeTrades: [
-      { id: 'tr1', direction: 'incoming', partnerName: MANAGERS[3], timestamp: new Date(now - 5 * 3_600_000).toISOString(), sent: [asset(mine.starters[1])], received: [asset(theirs.starters[3]), asset(theirs.bench[0])], status: 'pending', viewerIsReceiver: true, leagueGrade: { graded: true, letter: 'B+', partnerLetter: 'C+', percentDiff: 11, label: 'You win', recommendation: 'You get the better weekly starter and keep your depth. Accept unless you need the bench piece.' } },
+      { id: 'tr1', direction: 'incoming', partnerName: MANAGERS[3], timestamp: new Date(now - 5 * 3_600_000).toISOString(), sent: [asset(mine.starters[1])], received: [asset(theirs.starters[3]), asset(theirs.bench[0])], status: 'pending', viewerIsReceiver: true, dealGrades: letters('B', 'B', 4410, 4600) },
       { id: 'tr2', direction: 'complete', partnerName: MANAGERS[6], proposerName: MANAGERS[6], receiverName: MANAGERS[9], timestamp: new Date(now - 26 * 3_600_000).toISOString(), sent: [asset(teamPlayers(sport, 6).starters[0])], received: [asset(teamPlayers(sport, 9).starters[2])], status: 'awaiting_commissioner', viewerIsCommissioner: true },
-      { id: 'tr3', direction: 'outgoing', partnerName: MANAGERS[8], timestamp: new Date(now - 30 * 3_600_000).toISOString(), sent: [asset(mine.bench[2])], received: [asset(teamPlayers(sport, 8).bench[1])], status: 'pending', viewerIsProposer: true },
+      { id: 'tr3', direction: 'outgoing', partnerName: MANAGERS[8], timestamp: new Date(now - 30 * 3_600_000).toISOString(), sent: [asset(mine.bench[2])], received: [asset(teamPlayers(sport, 8).bench[1])], status: 'pending', viewerIsProposer: true, dealGrades: letters('C', 'B', 2100, 1950) },
     ],
     historyTrades: [
       { id: 'h1', direction: 'complete', partnerName: MANAGERS[2], proposerName: MANAGERS[1], receiverName: MANAGERS[2], timestamp: new Date(now - 6 * 86_400_000).toISOString(), sent: [asset(teamPlayers(sport, 1).starters[4])], received: [asset(teamPlayers(sport, 2).starters[5])], status: 'accepted' },
@@ -433,7 +444,8 @@ export function tradeRostersResponse(sport: HarnessSport, media = false) {
       playoffProbability: null,
       faabRemaining: cfg.waiverType === 'faab' ? 100 - i * 7 : null,
       canReceiveProposal: true,
-      players: [...t.starters, ...t.bench].map((p) => ({
+      players: [...t.starters.map((p) => ({ p, slot: 'starter' as const })), ...t.bench.map((p, n) => ({ p, slot: n === t.bench.length - 1 ? 'ir' as const : 'bench' as const }))].map(({ p, slot }) => ({
+        slot,
         id: p.id, name: p.name, position: p.position, team: p.team, imageUrl: null, byeWeek: null,
         injuryStatus: p.injury, value: Math.round(p.projected * 100), weeklyProjection: p.projected,
         ...(media ? { imageUrl: SAMPLE_PLAYER_PORTRAIT, teamLogoUrl: fixtureTeamCrest(sport, p.team), seasonStatsSummary: fixtureSeasonSummary(sport) } : {}),
@@ -456,7 +468,7 @@ export function tradeRostersResponse(sport: HarnessSport, media = false) {
         receive: [{ kind: 'player', id: rosters[r]!.players[3]!.id, name: rosters[r]!.players[3]!.name, position: rosters[r]!.players[3]!.position, value: 1, amount: null, itemType: 'player' }],
         sendValue: 1, receiveValue: 1, fairness: 92, acceptanceLikelihood: null,
         reason: `${theirs[3]!.name.split(' ')[0]}'s team is thin where you are deep.`,
-        grade: { graded: true, letter: k === 0 ? 'B+' : 'B', partnerLetter: 'B', label: 'Fair for both', giveValue: 1200, getValue: 1300 },
+        grade: { graded: true, letter: k === 0 ? 'A' : 'B', partnerLetter: 'B', label: 'Fair for both', giveValue: 1200, getValue: 1300 },
       }],
     })),
     multiTeamSuggestions: [],

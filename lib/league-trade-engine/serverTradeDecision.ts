@@ -8,6 +8,7 @@ import { resolveViewerLeagueRoster } from '@/lib/trade-intel/viewerLeagueRoster'
 import { loadNhlHistoricalLineups, type NhlHistoricalLineupCoverage } from './nhlHistoricalLineup'
 import {
   gradeMultiTeamDeal,
+  gradeTeamWith,
   MAX_TRADE_TEAMS,
   multiTeamSides,
   TOO_MANY_TEAMS_REASON,
@@ -137,11 +138,7 @@ export async function proposalMultiTeamGrades(input: {
   const viewerRosterId = viewer?.ok ? viewer.roster.id : null
   return gradeMultiTeamDeal({
     sides: multiTeamSides(input.participantRosterIds, items, (assets) => gradeInputsFromNativeItems(assets, nameForId)),
-    grade: (side) => gradeDeal(grader, {
-      give: side.give,
-      get: side.get,
-      viewerSide: side.rosterId === input.proposerRosterId && viewerRosterId === input.proposerRosterId,
-    }),
+    grade: gradeTeamWith(gradeDeal, grader, viewerRosterId === input.proposerRosterId ? input.proposerRosterId : null),
   })
 }
 

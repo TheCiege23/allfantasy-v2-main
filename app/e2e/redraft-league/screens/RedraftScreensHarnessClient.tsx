@@ -110,7 +110,7 @@ function installFixtureFetch(sport: HarnessSport, stage: HarnessStage, leagueTyp
     if (method !== 'GET' && !url.includes('rolling-insights/batch') && !url.includes('/trades/grade-preview')) return json({ error: 'Harness: writes are disabled.' }, 409)
     const path = url.split('?')[0]
     // The trade builder's grade preview is a read that happens to POST.
-    if (path.endsWith('/trades/grade-preview')) return json({ grade: { graded: true, letter: 'B+', partnerLetter: 'B', label: 'Fair for both', giveValue: 1200, getValue: 1300 } })
+    if (path.endsWith('/trades/grade-preview')) return json({ grade: { graded: true, letter: 'B', partnerLetter: 'B', label: 'Good for both teams', giveValue: 1200, getValue: 1300, standingNotes: { you: 'You’re contending (2nd of 12, 3 games clear of the last playoff spot), so this season’s points count 25% more for you.' } } })
     if (path.endsWith('/trades/rosters')) return json(tradeRostersResponse(s, media))
     if (path === '/api/league/roster') return json(rosterResponse(s, st, media))
     if (path.endsWith('/guillotine/summary')) return json(guillotineSummaryResponse())

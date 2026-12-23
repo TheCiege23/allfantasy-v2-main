@@ -21,7 +21,7 @@
  * simply shows neither — nothing here is invented.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { TradeOfferReviewPanel } from '@/components/core-app/screens/TradeOfferReviewPanel'
 import { editDraftPlayers, type DraftCounterEdit } from '@/lib/league-trade-engine/draftCounterEdit'
 import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
@@ -32,6 +32,9 @@ import { FallbackImg } from '@/components/core-app/FallbackImg'
 import { usePhoneViewport } from '@/components/core-app/screens/TradeAssetSheet'
 import { useMessages } from '@/components/i18n/useMessages'
 import { proposeTradeFlowMessages } from '@/lib/core-app/messages/proposeTradeFlow'
+import { DealGrade, RosterGroupHead, TradeSentence, useRosterGroups } from '@/components/trades/TradeParts'
+import { useDealPreviewGrades, type PreviewMove } from '@/components/trades/useDealPreviewGrades'
+import { sentencePick, type SentenceAsset } from '@/lib/trades/tradeSentence'
 import '@/components/core-app/af-propose-trade.css'
 
 // ---------------------------------------------------------------------------
@@ -367,9 +370,30 @@ export function ProposeTradeFlow(props: {
   const hint = step === 1 ? m.step1Hint : step === 2 ? m.step2Hint : m.step3Hint
   const tradeLabel = `${m.nWay(dealTeams.length)}: ${dealTeams.map(nameOf).join(', ')}`
 
+  const sentenceTeams = dealTeams.map((id) => ({ id, name: nameOf(id), isViewer: id === viewerRosterId }))
+  const pickOf = (a: FlowAsset) => byId.get(a.fromRosterId)?.picks.find((p) => p.pickId === a.ref) ?? null
+  const sentenceMoves = assets.map((a) => ({
+    from: a.fromRosterId,
+    to: a.toRosterId,
+    asset: (a.kind === 'player' ? { kind: 'player', name: a.label }
+      : a.kind === 'faab' ? { kind: 'faab', amount: a.amount ?? 0 }
+        : sentencePick(pickOf(a) ?? { label: a.label })) as SentenceAsset,
+  }))
+  const previewMoves: PreviewMove[] = assets.map((a) => ({
+    from: a.fromRosterId,
+    to: a.toRosterId,
+    asset: a.kind === 'player' ? { kind: 'player', id: a.ref!, name: a.label }
+      : a.kind === 'faab' ? { kind: 'faab', amount: a.amount ?? 0 }
+        : { kind: 'pick', season: pickOf(a)?.season ?? null, round: pickOf(a)?.round ?? null, label: a.label, ...(a.ref ? { id: a.ref } : {}) },
+  }))
+  // The letters are asked for once the deal is on the review step: before that it changes with every tap.
+  const preview = useDealPreviewGrades({ leagueId, viewerRosterId, teams: dealTeams, moves: previewMoves, enabled: step === 3 && canNext2 })
+  const graded = preview.grades?.teams.some((t) => t.grade.graded) ?? false
+
+  const sentence = <TradeSentence size={step === 3 ? 'lead' : 'row'} teams={sentenceTeams} moves={sentenceMoves} proposerId={viewerRosterId} />
   const summary = (
     <TradeSummary
-      teams={dealTeams} assets={assets} nameOf={nameOf} m={m}
+      teams={dealTeams} assets={assets} nameOf={nameOf} m={m} sentence={sentence}
       editable={step === 2 && partners.length > 1} onRecipient={setRecipient}
     />
   )
@@ -433,7 +457,8 @@ export function ProposeTradeFlow(props: {
           ) : (
             <div className="af-ptf-review">
               {summary}
-              <ValueLine assets={assets} viewerRosterId={viewerRosterId} m={m} />
+              <DealGrade teams={sentenceTeams} grades={preview.grades} loading={preview.loading} />
+              {graded ? null : <ValueLine assets={assets} viewerRosterId={viewerRosterId} m={m} />}
               {partners.length === 1 && (
                 <TradeOfferReviewPanel leagueId={leagueId} proposerRosterId={viewerRosterId}
                   onApply={!sending && !outcome?.ok && !dropsNeeded ? applyCounter : undefined}
@@ -524,7 +549,8 @@ function TeamColumn(props: {
   onFaab: (v: string) => void
 }) {
   const { roster: r, m, step } = props
-  const players = props.blockOnly ? r.players.filter((p) => props.block.has(p.id)) : r.players
+  const players = useMemo(() => (props.blockOnly ? r.players.filter((p) => props.block.has(p.id)) : r.players), [props.blockOnly, props.block, r.players])
+  const groups = useRosterGroups(players, r.picks)
   const picked = (key: string) => props.assets.some((a) => a.key === key)
   const head = (
     <span className="af-ptf-col-name">
@@ -547,7 +573,12 @@ function TeamColumn(props: {
 
       <ul className="af-ptf-cards">
         {players.length === 0 ? <li className="af-ptf-empty">{m.noPlayers}</li> : null}
-        {players.map((p) => {
+        {groups.flatMap((g) => (g.kind === 'players' ? [
+          // One unnamed group says nothing the column's own heading does not.
+          ...(g.key === 'players' && groups.filter((x) => x.kind === 'players').length === 1 ? [] : [
+            <RosterGroupHead key={`group-${g.key}`} as="li" groupKey={g.key} label={g.label} count={g.count} />,
+          ]),
+          ...g.players.map((p) => {
           const key = `${r.rosterId}:player:${p.id}`
           const eyebrow = [p.position, p.team].filter(Boolean).join(' · ') + (p.byeWeek ? ` (${m.byeWeek(p.byeWeek)})` : '')
           const onBlock = props.block.has(p.id)
@@ -583,15 +614,16 @@ function TeamColumn(props: {
               ) : null}
             </li>
           )
-        })}
+          }),
+        ] : []))}
       </ul>
 
       {step === 2 ? (
         <div className="af-ptf-extras">
-          {r.picks.length > 0 ? (
-            <div className="af-ptf-picks">
-              <span className="af-ptf-sub">{m.picks}</span>
-              {r.picks.map((pk: RosterPick) => {
+          {groups.map((g) => (g.kind === 'picks' ? (
+            <div key={g.key} className="af-ptf-picks">
+              <RosterGroupHead as="span" groupKey={g.key} label={g.label} count={g.count} />
+              {g.picks.map((pk: RosterPick) => {
                 const key = `${r.rosterId}:pick:${pk.pickId}`
                 const blocked = pk.proposable === false
                 return (
@@ -603,10 +635,10 @@ function TeamColumn(props: {
                 )
               })}
             </div>
-          ) : null}
+          ) : null))}
           {r.faabRemaining != null && r.faabRemaining > 0 ? (
             <label className="af-ptf-faab">
-              <span className="af-ptf-sub">{m.faab}</span>
+              <RosterGroupHead as="span" groupKey="faab" label={m.faab} />
               <span className="af-ptf-faab-row">
                 <span aria-hidden>$</span>
                 <input type="number" inputMode="numeric" min={0} max={r.faabRemaining} step={1} value={props.faab}
@@ -626,6 +658,8 @@ function TradeSummary(props: {
   assets: readonly FlowAsset[]
   nameOf: (id: string) => string
   m: M
+  /** The deal in one sentence, above each team's side. */
+  sentence: ReactNode
   editable: boolean
   onRecipient: (key: string, to: string) => void
 }) {
@@ -634,8 +668,10 @@ function TradeSummary(props: {
   return (
     <div className="af-ptf-summary">
       <h3>{m.summary}</h3>
-      {rows.map((row) => (
-        <div key={row.rosterId} className="af-ptf-sum-team">
+      {props.sentence}
+      {rows.map((row, i) => (
+        // With two teams the second block is the first one mirrored, so a phone shows it once.
+        <div key={row.rosterId} className="af-ptf-sum-team" data-mirror={(rows.length === 2 && i === 1) || undefined}>
           <b>{nameOf(row.rosterId)}</b>
           {row.receives.length === 0 && row.sends.length === 0 ? (
             <p className="af-ptf-empty">{m.nothingYet(nameOf(row.rosterId))}</p>
