@@ -77,6 +77,19 @@ describe('the shared league heading', () => {
     }
   })
 
+  it('the status pill under the league name is 12px too, over its own inline 11px', () => {
+    // components/core-app/LeagueProgress.tsx sets fontSize 11 inline, so the heading's rule must be !important to win.
+    const pill = RULES.filter((r) => r.at === null && r.selector === '.nl-heading-name [data-league-progress]')
+    expect(pill).toHaveLength(1)
+    expect(pill[0].body).toMatch(/font-size:\s*1[2-9]px\s*!important/)
+  })
+
+  it("the member menu's second lines are 12px or larger", () => {
+    const lines = RULES.filter((r) => r.selector === '.nl-member-menu span')
+    expect(lines.length).toBeGreaterThan(0)
+    for (const r of lines) expect(fontPx(r.body)).toBeGreaterThanOrEqual(12)
+  })
+
   it('sizes the stage rail by its stages, so four stages fill the row as five do', () => {
     const rail = RULES.filter((r) => r.at === null && r.selector === '.nl-phase')
     expect(rail).toHaveLength(1)
@@ -129,6 +142,18 @@ describe('a phone held sideways (wide enough for the desktop layout, under 500px
     const sizes = short.flatMap((r) => [...r.body.matchAll(/(?:^|;)(?:min-)?(?:width|height):(\d+)px/g)].map((m) => Number(m[1])))
     expect(sizes.length).toBeGreaterThan(0)
     expect(Math.min(...sizes)).toBeGreaterThanOrEqual(44)
+  })
+
+  it("a member's menu button goes icon-only too, as it does on a phone", () => {
+    // An imported league's member gets a menu button in a wrapper, so the commissioner's `>.nl-button` rules miss it.
+    const button = short.filter((r) => r.selector === '.nl-league-heading:not([data-compact=true]) .nl-member-menu-wrap>.nl-button')
+    expect(button).toHaveLength(1)
+    expect(button[0].body).toContain('width:44px')
+    expect(button[0].body).toContain('min-height:44px')
+    const hiddenParts = short.filter((r) => r.selector.includes('.nl-member-menu-wrap>.nl-button>') && r.body.includes('display:none'))
+    expect(hiddenParts).toHaveLength(1)
+    expect(hiddenParts[0].selector).toContain('>span')
+    expect(hiddenParts[0].selector).toContain('>svg:last-child')
   })
 
   it("an imported league's note sits beside its Go-to button when there is room", () => {
