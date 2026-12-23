@@ -25,6 +25,7 @@ import { prisma } from '@/lib/prisma'
 import { loadSoccerClubNames, type SoccerClub } from '@/lib/soccer/soccerClubNames'
 import type { NormalizedDraftEntry } from '@/lib/draft-sports-models/types'
 import { collegeLogoNameCandidates, exactKey, looseTeamKey } from '@/lib/sports-data/collegeTeamNames'
+import { TEAM_IMAGE_TYPE_LOGO } from '@/lib/sport-teams/teamImageStore'
 
 /** Sources whose logos are real crests, best first. */
 const LOGO_SOURCE_ORDER = ['thesportsdb', 'api_football', 'cfbd', 'api_sports', 'rolling_insights']
@@ -157,9 +158,17 @@ export function applySoccerClubNames(
 export function applyStoredTeamLogos(
   entries: NormalizedDraftEntry[],
   resolve: (team: string | null | undefined) => string | null,
+  /** Crests for the league's college sport. Asked for college prospects only (see the end of this file). */
+  resolveCollege: ((team: string | null | undefined) => string | null) | null = null,
 ): NormalizedDraftEntry[] {
   for (const entry of entries) {
-    const url = resolve(entry.team) ?? resolve(entry.display?.team?.displayName)
+    // A prospect's school is looked up under the college sport first. The draft sport's lookup stays
+    // behind it, so passing `resolveCollege` can fill a blank crest but never take one away.
+    const college = resolveCollege && isCollegeDraftEntry(entry) ? resolveCollege : null
+    const url =
+      (college ? college(entry.team) ?? college(entry.school) : null) ??
+      resolve(entry.team) ??
+      resolve(entry.display?.team?.displayName)
     if (!url) continue
     // A copy: `resolvePlayerAssets` hands out the object it caches, so mutating it in place would
     // rewrite the cache entry every other request reads.
@@ -173,4 +182,145 @@ export function applyStoredTeamLogos(
     }
   }
   return entries
+}
+
+/*
+ * ── College prospects in a pro league's pool (devy, C2C) ─────────────────────────────────────────
+ *
+ * Every lookup above is keyed on ONE sport, and the pool passed the draft's. So in an NBA league
+ * "Tennessee Volunteers" was matched against the thirty NBA clubs, and in an NFL league "Alabama"
+ * against the NFL's. Neither can match. Measured on production 2026-12-23: 0 of 361 basketball
+ * schools and 0 of 51 football schools resolved, so every prospect's avatar carried three letters
+ * cut from his school's name ("UCO", "NOR", "ST.") where the crest belongs.
+ *
+ * The crests are stored, under the COLLEGE sport, in two places that spell a school differently:
+ *   1. `SportsTeam` (the matcher above). CFBD's football school names match it: 51 of 51.
+ *   2. The team identity tables, which keep each provider's own display name. ESPN's ("Tennessee
+ *      Volunteers") is what the basketball prospect pool stores as `school`: 361 of 361 match exactly
+ *      one team, 359 of them with a logo (5,518 of 5,552 prospects).
+ * `SportsTeam` goes first, so a devy league shows the crest a college league's pool already shows
+ * for the same school; the identity names are reached only on a miss.
+ *
+ * Step 2 is EXACT names only, like everything above. Cutting the mascot off word by word turns
+ * "Texas A&M-Corpus Christi Islanders" into "Texas".
+ */
+
+type TeamLogoResolver = (team: string | null | undefined) => string | null
+
+/** A college prospect in a pro league's pool: a devy row, or a C2C / merged-pool college row. */
+export function isCollegeDraftEntry(entry: Pick<NormalizedDraftEntry, 'isDevy' | 'poolType'>): boolean {
+  return entry.isDevy === true || entry.poolType === 'college'
+}
+
+export type SchoolNameRow = { teamId: string | null; name: string | null }
+export type SchoolLogoRow = {
+  teamId: string | null
+  url: string | null
+  isPrimary?: boolean | null
+  fetchedAt?: Date | null
+}
+
+/**
+ * School name → that team's stored logo, by exact name. Exported so it can be tested without a
+ * database. A name two different teams carry resolves to nothing. A team's logo is its primary one,
+ * else the most recently fetched: the order `teamImageStore.readPrimaryTeamImage` reads in.
+ */
+export function buildSchoolIdentityLogoResolver(
+  names: readonly SchoolNameRow[],
+  logos: readonly SchoolLogoRow[],
+): TeamLogoResolver {
+  const best = new Map<string, { url: string; primary: boolean; at: number }>()
+  for (const row of logos) {
+    const id = row.teamId?.trim()
+    const url = row.url?.trim()
+    if (!id || !url || !/^https?:\/\//i.test(url)) continue
+    const next = { url, primary: row.isPrimary === true, at: row.fetchedAt instanceof Date ? row.fetchedAt.getTime() : 0 }
+    const cur = best.get(id)
+    if (!cur || (next.primary && !cur.primary) || (next.primary === cur.primary && next.at > cur.at)) best.set(id, next)
+  }
+  // null marks a name that two different teams carry.
+  const teamByName = new Map<string, string | null>()
+  for (const row of names) {
+    const id = row.teamId?.trim()
+    const key = exactKey(row.name)
+    if (!id || !key) continue
+    const cur = teamByName.get(key)
+    if (cur === undefined) teamByName.set(key, id)
+    else if (cur !== id) teamByName.set(key, null)
+  }
+  return (school) => {
+    const key = exactKey(school)
+    if (!key) return null
+    const id = teamByName.get(key)
+    return id ? best.get(id)?.url ?? null : null
+  }
+}
+
+/** The identity tables' exact names for one sport, or null when they could not be read. */
+async function loadSchoolIdentityLogoResolver(sportKey: string): Promise<TeamLogoResolver | null> {
+  try {
+    const [identities, teams, logos] = await Promise.all([
+      prisma.teamProviderIdentity.findMany({
+        where: { sportKey, teamId: { not: null }, displayName: { not: null } },
+        select: { teamId: true, displayName: true },
+        take: 5000,
+      }),
+      prisma.team.findMany({ where: { sportKey }, select: { id: true, canonicalName: true }, take: 5000 }),
+      prisma.teamImage.findMany({
+        where: { sportKey, imageType: TEAM_IMAGE_TYPE_LOGO, teamId: { not: null } },
+        select: { teamId: true, url: true, isPrimary: true, fetchedAt: true },
+        take: 5000,
+      }),
+    ])
+    return buildSchoolIdentityLogoResolver(
+      [
+        ...identities.map((row) => ({ teamId: row.teamId, name: row.displayName })),
+        ...teams.map((row) => ({ teamId: row.id, name: row.canonicalName })),
+      ],
+      logos,
+    )
+  } catch {
+    return null
+  }
+}
+
+const COLLEGE_LOGO_TTL_MS = 10 * 60 * 1000
+type CollegeLogoCacheEntry = { at: number; resolver: Promise<TeamLogoResolver> }
+const collegeLogoCache = new Map<string, CollegeLogoCacheEntry>()
+
+/**
+ * A resolver for one college sport's school crests ('NCAAF' or 'NCAAB'): stored `SportsTeam`
+ * crests, then the identity tables' exact names. Cached for ten minutes per sport, because schools
+ * and crests change a few times a year and every pool build of a devy league asks. A read that
+ * failed is not kept. Never throws: a crest is decoration.
+ */
+export function loadCollegeSchoolLogoResolver(
+  collegeSport: string,
+  now: number = Date.now(),
+): Promise<TeamLogoResolver> {
+  const sportKey = String(collegeSport ?? '').trim().toUpperCase()
+  const hit = collegeLogoCache.get(sportKey)
+  if (hit && now - hit.at < COLLEGE_LOGO_TTL_MS) return hit.resolver
+  const entry: CollegeLogoCacheEntry = { at: now, resolver: Promise.resolve(() => null) }
+  const forget = () => {
+    if (collegeLogoCache.get(sportKey) === entry) collegeLogoCache.delete(sportKey)
+  }
+  entry.resolver = (async (): Promise<TeamLogoResolver> => {
+    const [stored, identity] = await Promise.all([
+      loadDraftPoolTeamLogoResolver(sportKey),
+      loadSchoolIdentityLogoResolver(sportKey),
+    ])
+    if (!identity) forget()
+    return (school) => stored(school) ?? identity?.(school) ?? null
+  })().catch((): TeamLogoResolver => {
+    forget()
+    return () => null
+  })
+  collegeLogoCache.set(sportKey, entry)
+  return entry.resolver
+}
+
+/** Test seam: forget cached college resolvers. */
+export function clearCollegeSchoolLogoCache(): void {
+  collegeLogoCache.clear()
 }
