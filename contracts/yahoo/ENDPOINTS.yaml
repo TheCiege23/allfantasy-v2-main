@@ -32,7 +32,19 @@ resources:
     status: not_yet_captured
     used_by: [fetchYahooLeagueForImport, fetchYahooActivityForSync, fetchYahooWeeklyMatchupsForSync]
     capture_purpose: find the team Yahoo marks is_owned_by_current_login for the capturing account
-    unverified: [is_owned_by_current_login spelling and type (1 vs "1")]
+    measured: "2026-12-23, from stored rows: manager guid is the placeholder --hidden-- for every team (GAPS.md Y-04)"
+    unverified:
+      - is_owned_by_current_login spelling and type (1 vs "1")
+      - managers[].manager.is_current_login (from memory of Yahoo's guide; no source read shows it)
+
+  user_teams:
+    request: users;use_login=1/games;game_keys={game_key}/teams
+    fallback_request: users;use_login=1/games/teams   # only when the first form names no team in the league
+    status: not_yet_captured
+    used_by: [fetchYahooLeagueForImport (only when no marker and no real guid names the caller's team)]
+    derived_from: "PyPI yahoo_fantasy_api League.team_key(), which reads users;use_login=1/games/teams"
+    read_as: "every team_key string at any depth that starts with {league_key}.t. — exactly one, or no answer"
+    unverified: [the nesting, which of the two forms Yahoo answers, whether game_keys accepts the numeric game id of a past season]
 
   team_roster_week_stats:
     request: team/{team_key}/roster;week={N}/players/stats;type=week;week={N}

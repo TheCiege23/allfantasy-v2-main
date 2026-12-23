@@ -20,6 +20,7 @@ import {
   YahooImportLeagueNotFoundError,
 } from './yahoo/YahooLeagueFetchService'
 import { describeYahooRejection } from './yahoo/yahooRejection'
+import { yahooManagerKey } from './yahoo/yahooManagerIdentity'
 import { isYahooSnapshotSourceId, parseYahooSnapshotSourceId } from './yahoo/snapshot/yahooSnapshotModel'
 import { loadYahooSnapshot } from './yahoo/snapshot/yahooSnapshotStore'
 import { fetchMflUserLeagues, parseMflSourceInput, MflImportLeagueNotFoundError } from './mfl/MflLeagueFetchService'
@@ -241,9 +242,15 @@ async function checkYahoo(appUserId: string, sourceLeagueId: string): Promise<Co
     const payload = await fetchYahooLeagueForImport(appUserId, sourceLeagueId)
     const viewerTeamKey = payload.viewerTeamKey?.trim() || null
     if (!viewerTeamKey) {
+      /*
+       * Yahoo did not say which team is this account's, so nothing here vouches that the caller is in
+       * the league at all: a public Yahoo league is readable by any signed-in Yahoo account. Refused,
+       * never guessed. See `resolveYahooViewer` and lib/league-import/yahoo/yahooManagerIdentity.ts.
+       */
       return {
         ok: false,
-        reason: 'Link the Yahoo account that manages this league before importing it.',
+        reason:
+          "We couldn't find your team in this Yahoo league. Connect the Yahoo account that has a team in it, then try again.",
       }
     }
     const commissionerTeamKeys = (payload.commissionerTeamKeys ?? []).filter(Boolean)
@@ -252,7 +259,9 @@ async function checkYahoo(appUserId: string, sourceLeagueId: string): Promise<Co
     const isCommissioner = commissionerTeamKeys.includes(viewerTeamKey) ? true : undefined
     return {
       ok: true,
-      sourceManagerId: viewerTeam?.managerGuid ?? viewerTeam?.managerId ?? viewerTeamKey,
+      // The same key the imported rosters and `LeagueTeam.platformUserId` carry, so the claim lands
+      // on this team and on no other. Never Yahoo's hidden guid, which every manager shares.
+      sourceManagerId: yahooManagerKey({ teamKey: viewerTeamKey, managerGuid: viewerTeam?.managerGuid }),
       verification: 'api',
       isCommissioner,
     }

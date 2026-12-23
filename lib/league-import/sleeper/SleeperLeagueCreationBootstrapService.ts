@@ -13,6 +13,7 @@ import { writeTeamPerformances, type TeamPerformanceWrite } from '../teamPerform
 import { isMatchupFactProvider, writeCurrentSeasonMatchupFacts } from './currentSeasonMatchupFacts'
 import { stripCommissionerFlagsFromUnprovenClaims } from '../espn/espnPublicMemberImport'
 import { loadTeamsRunOnAllFantasy } from '@/lib/league/switching/switchedTeamsServer'
+import { planYahooClaimRepair } from '../yahoo/yahooClaimRepair'
 
 interface SleeperLeagueBootstrapResult {
   leagueTeamsCreated: number
@@ -84,6 +85,70 @@ async function resolveImportedManagerUserIds(
   }
 
   return resolved
+}
+
+/**
+ * Yahoo only: release the teams an earlier import claimed for the wrong account, and return the
+ * stored teams as they now stand. The rule, and why it is safe, is `planYahooClaimRepair`'s.
+ *
+ * ⚠ FAILS SAFE. If the account's own claim rows cannot be read, nothing is released: those rows name
+ * the one team a person claimed on purpose, and releasing without them could undo it.
+ */
+async function releaseMisclaimedYahooTeams<T extends { externalId: string; claimedByUserId: string | null }>(args: {
+  leagueId: string
+  normalized: NormalizedImportResult
+  storedTeams: T[]
+  willClaimViewerTeam: boolean
+}): Promise<T[]> {
+  const { leagueId, normalized, storedTeams } = args
+  if (normalized.source.source_provider !== 'yahoo') return storedTeams
+  const viewerUserId = normalized.read_as_user_id?.trim() || null
+  const viewerTeamId = normalized.viewer_source_team_id?.trim() || null
+  if (!viewerUserId || !viewerTeamId) return storedTeams
+  // Yahoo must have listed that team in this same read.
+  if (!normalized.rosters.some((r) => String(r.source_team_id) === viewerTeamId)) return storedTeams
+
+  const plan = (protectedTeamIds?: ReadonlySet<string>) =>
+    planYahooClaimRepair({
+      viewerUserId,
+      viewerTeamId,
+      teams: storedTeams,
+      willClaimViewerTeam: args.willClaimViewerTeam,
+      protectedTeamIds,
+    })
+  // The common case ends here, with no query and no write.
+  if (plan().length === 0) return storedTeams
+
+  try {
+    const ownClaims = await prisma.leagueManagerClaim.findMany({
+      where: { leagueId, afUserId: viewerUserId },
+      select: { teamExternalId: true },
+    })
+    const release = plan(new Set(ownClaims.map((claim) => claim.teamExternalId)))
+    if (release.length === 0) return storedTeams
+    // Conditional on the claim still being theirs: a team that changed hands meanwhile is left alone.
+    const written = await prisma.leagueTeam.updateMany({
+      where: { leagueId, externalId: { in: release }, claimedByUserId: viewerUserId },
+      data: { claimedByUserId: null },
+    })
+    // Counts and the league only: no account, no team, no name.
+    console.warn('[yahoo-import] released teams an earlier import claimed for the wrong account', {
+      leagueId,
+      released: written.count,
+      planned: release.length,
+      viewerSignal: normalized.viewer_signal ?? null,
+    })
+    const released = new Set(release)
+    return storedTeams.map((team) =>
+      released.has(team.externalId) && team.claimedByUserId === viewerUserId ? { ...team, claimedByUserId: null } : team,
+    )
+  } catch (err) {
+    console.warn('[yahoo-import] could not release misclaimed teams; left as they were', {
+      leagueId,
+      error: err instanceof Error ? err.message : 'unknown',
+    })
+    return storedTeams
+  }
 }
 
 /**
@@ -161,7 +226,7 @@ export async function bootstrapLeagueFromNormalizedImport(
    * ever add a claim, so a claim made through an invite keeps its roster key.
    */
   const provider = normalized.source.source_provider
-  const [storedRosters, storedTeams, runOnAllFantasy] = await Promise.all([
+  const [storedRosters, loadedTeams, runOnAllFantasy] = await Promise.all([
     prisma.roster.findMany({
       where: { leagueId },
       select: { id: true, platformUserId: true, playerData: true, faabRemaining: true, waiverPriority: true },
@@ -172,6 +237,26 @@ export async function bootstrapLeagueFromNormalizedImport(
     }),
     loadTeamsRunOnAllFantasy(leagueId),
   ])
+  /*
+   * BEFORE anything below reads who holds what: the roster keys and the claims this pass writes are
+   * both derived from the stored claims, so a wrong one released afterwards would already have been
+   * copied forward. A no-op for every provider but Yahoo, and for every Yahoo league whose claims
+   * are already right.
+   */
+  const viewerRoster = normalized.rosters.find(
+    (r) => String(r.source_team_id) === String(normalized.viewer_source_team_id ?? ''),
+  )
+  const storedTeams = await releaseMisclaimedYahooTeams({
+    leagueId,
+    normalized,
+    storedTeams: loadedTeams,
+    willClaimViewerTeam: Boolean(
+      importer?.userId &&
+        viewerRoster &&
+        importer.userId === normalized.read_as_user_id &&
+        managerUserIds.get(viewerRoster.source_manager_id) === importer.userId,
+    ),
+  })
   const storedTeamById = new Map(storedTeams.map(team => [team.externalId, team]))
   const avatarFor = (r: (typeof normalized.rosters)[number]): string | null => {
     const storedTeam = storedTeamById.get(r.source_team_id)
