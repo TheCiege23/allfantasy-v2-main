@@ -215,8 +215,24 @@ test.describe('G29 Decision OS authenticated theme SSR proof', () => {
     await expectNoHorizontalOverflow(page)
 
     await page.setViewportSize({ width: 1280, height: 900 })
-    await expectSsrModeNavigation(page, '/dashboard', 'dark')
-    await expect(page.getByTestId('dashboard-right-create-league')).toBeVisible({ timeout: 45_000 })
+    /*
+     * The signed-in home is /core. This step used to open `/dashboard` and wait for
+     * `dashboard-right-create-league`, a control on a page that retired on 2026-08-24: middleware
+     * forwards `/dashboard` to `/core` (redirectDeprecatedDashboardRoutes).
+     *
+     * Nothing reported it, because every night this spec died earlier, on connection errors while
+     * the dev server restarted. Run 51199251846 was the first with no restart. The spec got here
+     * and waited 45 s for a control the page no longer has. That run also showed where it had
+     * been landing: the forward is built from the request's own URL, which on this test server is
+     * `localhost` while the session cookie belongs to `127.0.0.1`, so the browser arrived signed
+     * out on /login, and the SSR-theme check above was reading the sign-in page.
+     *
+     * So open /core itself, and prove it is the signed-in home that rendered: the URL, and the
+     * shell's own top bar (the marker e2e/mobile/authed-phone.spec.ts uses).
+     */
+    await expectSsrModeNavigation(page, '/core', 'dark')
+    await expect(page).toHaveURL(/\/core(?:[/?#]|$)/)
+    await expect(page.locator('.af-topbar').first()).toBeVisible({ timeout: 45_000 })
 
     /*
      * Five-doors restyle (2026-09-17): the all-leagues Commissioner Hub is /core/commissioner,
