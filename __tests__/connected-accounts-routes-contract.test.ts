@@ -31,7 +31,7 @@ describe("Connected accounts route contracts", () => {
     getServerSessionMock.mockResolvedValue({ user: { id: "u1" } })
     authAccountFindManyMock.mockResolvedValue([])
     authAccountDeleteManyMock.mockResolvedValue({ count: 1 })
-    appUserFindUniqueMock.mockResolvedValue({ passwordHash: "hash" })
+    appUserFindUniqueMock.mockResolvedValue({ passwordHash: "hash", passwordSetAt: new Date("2026-05-01") })
   })
 
   it("GET requires authentication", async () => {
@@ -77,7 +77,7 @@ describe("Connected accounts route contracts", () => {
     authAccountFindManyMock
       .mockResolvedValueOnce([{ provider: "google" }])
       .mockResolvedValueOnce([])
-    appUserFindUniqueMock.mockResolvedValue({ passwordHash: "hash" })
+    appUserFindUniqueMock.mockResolvedValue({ passwordHash: "hash", passwordSetAt: new Date("2026-05-01") })
 
     const { DELETE } = await import("@/app/api/user/connected-accounts/[providerId]/route")
     const res = await DELETE(new Request("http://localhost/api/user/connected-accounts/google"), {

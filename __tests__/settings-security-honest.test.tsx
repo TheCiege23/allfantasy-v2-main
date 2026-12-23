@@ -132,6 +132,21 @@ describe('phone and email errors', () => {
     expect((await screen.findByTestId('settings-phone-message')).textContent).toBe('Verification failed. Try again.')
   })
 
+  /*
+   * A Google or Apple member holds a placeholder password nobody knows, so the server asks for one they
+   * cannot give. "Current password is required" sent them looking for a field that is not on the screen.
+   */
+  it('tells a member with no password to set one first, and does not ask for one', async () => {
+    replies['POST /api/user/contact/email'] = { status: 400, body: { error: 'CURRENT_PASSWORD_REQUIRED' } }
+    show({ hasPassword: false })
+    fireEvent.click(button('Edit email'))
+    expect(screen.queryByLabelText('Current password')).toBeNull()
+    typeInto('New email', 'next@example.test')
+    fireEvent.click(button('Save email'))
+    expect((await screen.findByTestId('settings-email-message')).textContent).toMatch(/Set a password first/)
+    expect(screen.getByTestId('settings-set-password-link').getAttribute('href')).toBe('/forgot-password')
+  })
+
   it('does not tell a locked-out member to just try again', async () => {
     replies['POST /api/user/contact/email'] = { status: 429, body: { error: 'TOO_MANY_ATTEMPTS' } }
     show()

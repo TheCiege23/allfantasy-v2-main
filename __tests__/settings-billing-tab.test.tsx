@@ -81,6 +81,16 @@ describe('Settings › Billing', () => {
     expect(screen.getByTestId('settings-billing-section').textContent).not.toMatch(/AF Free/)
   })
 
+  it('says when a plan renews, once the store has said that it does', () => {
+    show({
+      ...PRO,
+      snapshot: snapshot({ plans: ['pro'], status: 'active', currentPeriodEnd: '2027-01-15T00:00:00Z' }),
+      billing: { lines: [line({ renews: true })], hasStripeCustomer: true },
+    })
+    expect(text('settings-billing-lines')).toMatch(/Renews Jan 15, 2027/)
+    expect(text('settings-billing-lines')).not.toMatch(/Current period ends/)
+  })
+
   it('says when the paid period ends, and never claims a renewal it cannot know', () => {
     show({
       ...PRO,

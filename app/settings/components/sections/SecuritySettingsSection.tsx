@@ -451,7 +451,11 @@ export function SecuritySettingsSection({
       case "wrong_password":
         return { tone: "error", text: t("settings.security.wrongPassword") }
       case "password_required":
-        return { tone: "error", text: t("settings.security.passwordRequiredForEmail") }
+        // With no password of their own there is no field to fill in: say what to do instead.
+        return {
+          tone: "error",
+          text: status.hasPassword ? t("settings.security.passwordRequiredForEmail") : m.setPasswordFirst,
+        }
       case "locked":
         return { tone: "warn", text: m.tooManyPasswords }
       case "rate_limited":

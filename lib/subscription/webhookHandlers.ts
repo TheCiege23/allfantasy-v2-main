@@ -210,6 +210,10 @@ export async function updateSubscriptionFromStripeEvent(
     ...(currentPeriodEnd ? { currentPeriodEnd } : {}),
   }
 
+  // Both ways a plan can be set to stop: at the period's end, or on a chosen date. The plan stays
+  // active and paid up either way, so this column is the only sign of it (Settings › Billing).
+  const cancelAtPeriodEnd = Boolean(sub.cancel_at_period_end || sub.cancel_at)
+
   // A plan switch changes the price and nothing else — follow it.
   const sku = resolveSubscriptionSkuFromStripe(sub)
   const catalogItem = sku ? getMonetizationCatalogItemBySku(sku) : null
@@ -230,6 +234,7 @@ export async function updateSubscriptionFromStripeEvent(
         stripeCustomerId: stripeCustomerId ?? undefined,
         ...periodPatch,
         ...planPatch,
+        cancelAtPeriodEnd,
         metadata: { lastStripeEvent: "customer.subscription.updated" },
       },
     })
@@ -260,6 +265,7 @@ export async function updateSubscriptionFromStripeEvent(
       stripeCustomerId: stripeCustomerId ?? undefined,
       ...periodPatch,
       ...planPatch,
+      cancelAtPeriodEnd,
       metadata: { lastStripeEvent: "customer.subscription.updated" },
     },
   })

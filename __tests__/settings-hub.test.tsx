@@ -119,8 +119,8 @@ describe('Settings hub', () => {
   })
 
   /*
-   * "through", not "renews": a cancelled plan running out its paid period is active too, and the row
-   * does not record which one this is. The hub may say when the period ends; it may not promise a renewal.
+   * "through", not "renews", until the store has said which one this is: a cancelled plan running out
+   * its paid period is active too. The hub may say when the period ends; it may not promise a renewal.
    */
   it('names the plan and when its period ends once, on its own card, and never prints a price it does not hold', () => {
     ents.value = SUPREME
@@ -132,6 +132,23 @@ describe('Settings hub', () => {
     expect(page.split('AF Supreme').length - 1).toBe(1)
     expect(page).not.toMatch(/\$\s?\d/)
     expect(page).not.toMatch(/tokens\/mo/i)
+  })
+
+  it('says "renews" only when the store said so, and only for a single plan', () => {
+    const date = new Date('2027-01-15T00:00:00Z').toLocaleDateString()
+    const state = (lines: Array<Record<string, unknown>>) => {
+      ents.value = { ...SUPREME, billing: { lines, hasStripeCustomer: true } }
+      const view = hub()
+      const words = screen.getByTestId('settings-hub-state-billing').textContent
+      view.unmount()
+      return words
+    }
+    const live = { state: 'active', renews: true }
+    expect(state([live])).toBe(`AF Supreme · renews ${date}`)
+    expect(state([{ ...live, renews: false }])).toBe(`AF Supreme · access until ${date}`)
+    expect(state([{ ...live, renews: null }])).toBe(`AF Supreme · through ${date}`)
+    // The date is the latest across plans, so with two it may belong to the other one.
+    expect(state([live, live])).toBe(`AF Supreme · through ${date}`)
   })
 
   it('says an admin bypass is not billed — it has no Stripe subscription behind it', () => {

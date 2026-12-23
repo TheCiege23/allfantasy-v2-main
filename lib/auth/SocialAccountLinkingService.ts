@@ -438,6 +438,7 @@ export async function linkSocialAccountToAppUser(
     avatarUrl?: string | null;
     emailVerified?: Date;
     passwordHash?: string;
+    passwordSetAt?: null;
   } = {};
 
   /*
@@ -457,6 +458,8 @@ export async function linkSocialAccountToAppUser(
     linkedByEmailMatch && Boolean(user) && !user?.emailVerified && providerVerifiedEmail;
   if (neutralizeUnprovenCredentials) {
     userUpdates.passwordHash = await hashOAuthOnlyPlaceholder();
+    // Nobody knows this one: the account has no password until its owner sets one.
+    userUpdates.passwordSetAt = null;
   }
 
   if (user && normalizedEmail && providerVerifiedEmail && user.email?.toLowerCase() !== normalizedEmail) {

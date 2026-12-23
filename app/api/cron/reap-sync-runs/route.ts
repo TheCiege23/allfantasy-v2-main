@@ -16,6 +16,7 @@ import { runTradeCalibrationPass, type TradeCalibrationPassResult } from '@/lib/
 import { runAnnualRenewalReminderPass, type RenewalReminderPassResult } from '@/lib/billing/annualRenewalReminders'
 import { runProWeekEndingReminderPass, type ProWeekReminderPassResult } from '@/lib/referral/proWeekReminders'
 import { runRetentionPasses, type RetentionPassResult } from '@/lib/billing/retentionPasses'
+import { runRenewalFlagFillPass, type RenewalFillResult } from '@/lib/billing/renewalFlagFill'
 import {
   runRelationshipRefreshPass,
   type RelationshipRefreshPassResult,
@@ -201,6 +202,13 @@ export async function GET(request: NextRequest) {
       reason: error instanceof Error ? error.message.slice(0, 160) : 'the pass failed',
     }))
 
+  // Whether each card plan renews, for the ones Stripe has not told us about yet (lib/billing/renewalFlagFill).
+  const renewalFill: RenewalFillResult | { ran: false; reason: string } =
+    await runRenewalFlagFillPass().catch((error) => ({
+      ran: false as const,
+      reason: error instanceof Error ? error.message.slice(0, 160) : 'the pass failed',
+    }))
+
   /*
    * The nightly trade agent rides here (design step 9, 2026-09-27) because `cron-schedule.json` is at
    * its 60-job ceiling and docs/crons.md says to extend an existing handler first. It runs AFTER the
@@ -332,6 +340,7 @@ export async function GET(request: NextRequest) {
     renewalReminders,
     proWeekReminders,
     retention,
+    renewalFill,
     tradeAgent,
     tradeLearning,
     tradeCalibration,

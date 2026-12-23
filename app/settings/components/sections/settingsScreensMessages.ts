@@ -62,9 +62,8 @@ export const profileScreenMessages = defineMessages({
 /**
  * Settings › Billing.
  *
- * ⚠ NO SENTENCE HERE SAYS "RENEWS". A Stripe row does not record that a subscriber turned renewal
- * off (lib/subscription/billingSummary.ts), so the tab can say when the paid period ends and — when
- * the store told us — that a plan will not renew. It cannot promise a renewal.
+ * ⚠ `renewsOn` IS ONLY FOR `renews === true`: the store said so (lib/subscription/billingSummary.ts).
+ * A plan it has not told us about gets `periodEnds`, which is true whether or not it was cancelled.
  */
 export const billingScreenMessages = defineMessages({
   en: {
@@ -86,6 +85,7 @@ export const billingScreenMessages = defineMessages({
     storeReward: 'A reward — nothing is billed',
     includedWithAccount: 'Included with your account',
     periodEnds: (date: string): string => `Current period ends ${date}`,
+    renewsOn: (date: string): string => `Renews ${date}`,
     endsNoRenew: (date: string): string => `Ends ${date} · won’t renew`,
     accessThrough: (date: string): string => `Access through ${date}`,
     graceLine: (date: string): string => `Payment didn’t go through · access until ${date}`,
@@ -130,6 +130,7 @@ export const billingScreenMessages = defineMessages({
     storeReward: 'Una recompensa: no se cobra nada',
     includedWithAccount: 'Incluido con tu cuenta',
     periodEnds: (date: string): string => `El periodo actual termina el ${date}`,
+    renewsOn: (date: string): string => `Se renueva el ${date}`,
     endsNoRenew: (date: string): string => `Termina el ${date} · no se renovará`,
     accessThrough: (date: string): string => `Acceso hasta el ${date}`,
     graceLine: (date: string): string => `El pago no se completó · acceso hasta el ${date}`,

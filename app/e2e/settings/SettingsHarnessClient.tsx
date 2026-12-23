@@ -53,7 +53,7 @@ const ENTITLEMENTS: Record<State, unknown> = {
     entitlement: { plans: ['supreme'], status: 'active', currentPeriodEnd: '2027-01-15T00:00:00Z', gracePeriodEnd: null },
     isAdminBypassAccount: false,
     heldSkus: ['af_supreme_yearly'],
-    billing: { lines: [line({ sku: 'af_supreme_yearly', planFamily: 'af_supreme', interval: 'year' })], hasStripeCustomer: true },
+    billing: { lines: [line({ sku: 'af_supreme_yearly', planFamily: 'af_supreme', interval: 'year', renews: true })], hasStripeCustomer: true },
   },
   /*
    * A payment that failed and ran out of grace days, exactly as the resolver reports it: the plan
@@ -87,6 +87,12 @@ const PLAN_SCENARIOS: Record<string, unknown> = {
     entitlement: { plans: ['pro'], status: 'grace', currentPeriodEnd: '2026-12-18T00:00:00Z', gracePeriodEnd: '2026-12-28T00:00:00Z' },
     heldSkus: ['af_pro_monthly'],
     billing: { lines: [line({ state: 'grace', periodEnd: '2026-12-18T00:00:00Z', graceEnd: '2026-12-28T00:00:00Z' })], hasStripeCustomer: true },
+  },
+  // A card plan Stripe has not told us about yet: the date, and no claim about renewing.
+  untold: {
+    entitlement: { plans: ['pro'], status: 'active', currentPeriodEnd: '2027-01-15T00:00:00Z', gracePeriodEnd: null },
+    heldSkus: ['af_pro_monthly'],
+    billing: { lines: [line({})], hasStripeCustomer: true },
   },
   // Cancelled in Google Play, paid period still running.
   ending: {
@@ -419,6 +425,8 @@ export default function SettingsHarnessClient({ state, tab: initialTab }: { stat
         return json({ ok: true, otherSessionsSignedOut: !stuck })
       }
       if (pathname === '/api/user/contact/email') {
+        // The real route asks for it from everyone with a stored hash, a sign-up placeholder included.
+        if (!sent.currentPassword) return refuse('CURRENT_PASSWORD_REQUIRED')
         if (sent.currentPassword === 'WrongPass1') return refuse('WRONG_PASSWORD')
         setFixture((prev) => ({ ...prev, email: sent.email ?? prev.email, emailVerifiedAt: null as unknown as string }))
         return json({ ok: true, verificationEmailSent: true })

@@ -48,7 +48,7 @@ describe('POST /api/auth/spotify/disconnect', () => {
 
   it('disconnects when a password is set', async () => {
     db.authAccount.findMany.mockResolvedValue([{ provider: 'spotify' }])
-    db.appUser.findUnique.mockResolvedValue({ passwordHash: 'hash' })
+    db.appUser.findUnique.mockResolvedValue({ passwordHash: 'hash', passwordSetAt: new Date("2026-05-01") })
     expect((await POST()).status).toBe(200)
     expect(db.authAccount.deleteMany).toHaveBeenCalled()
   })
@@ -61,7 +61,7 @@ describe('POST /api/auth/spotify/disconnect', () => {
 
   it('refuses when it cannot tell — an unreadable account is not "safe to remove"', async () => {
     db.authAccount.findMany.mockRejectedValue(new Error('db down'))
-    db.appUser.findUnique.mockResolvedValue({ passwordHash: 'hash' })
+    db.appUser.findUnique.mockResolvedValue({ passwordHash: 'hash', passwordSetAt: new Date("2026-05-01") })
     const res = await POST()
     expect(res.status).toBe(503)
     expect(db.authAccount.deleteMany).not.toHaveBeenCalled()

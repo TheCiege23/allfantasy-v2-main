@@ -73,9 +73,10 @@ export const settingsHubGuideMessages = defineMessages({
     notificationsOn: 'On',
     notificationsOff: 'Off: nothing reaches you',
     connectedNone: 'Nothing linked yet',
-    // Not "renews": a cancelled plan running out its paid period is active too, and we cannot tell them apart.
+    // `planThrough` is for a plan the store has not told us about: it is true whether or not it renews.
     planThrough: (plan: string, date: string) => `${plan} · through ${date}`,
     planUntil: (plan: string, date: string) => `${plan} · access until ${date}`,
+    planRenews: (plan: string, date: string) => `${plan} · renews ${date}`,
     planPaymentDue: (plan: string) => `${plan} · payment didn't go through`,
     planFree: 'Free plan',
     planAdmin: (plan: string) => `${plan} · admin access, not billed`,
@@ -117,6 +118,7 @@ export const settingsHubGuideMessages = defineMessages({
     connectedNone: 'Nada vinculado todavía',
     planThrough: (plan: string, date: string) => `${plan} · hasta el ${date}`,
     planUntil: (plan: string, date: string) => `${plan} · acceso hasta el ${date}`,
+    planRenews: (plan: string, date: string) => `${plan} · se renueva el ${date}`,
     planPaymentDue: (plan: string) => `${plan} · el pago no se completó`,
     planFree: 'Plan gratuito',
     planAdmin: (plan: string) => `${plan} · acceso admin, sin cobro`,

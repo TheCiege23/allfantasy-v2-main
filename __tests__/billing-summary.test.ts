@@ -19,6 +19,7 @@ const row = (over: Partial<BillingRow>): BillingRow => ({
   currentPeriodEnd: at('2027-01-15T00:00:00Z'),
   gracePeriodEnd: null,
   expiresAt: null,
+  cancelAtPeriodEnd: null,
   plan: { code: 'af_pro' },
   ...over,
 })
@@ -35,7 +36,7 @@ describe('summarizeBillingRows', () => {
         state: 'active',
         periodEnd: '2027-01-15T00:00:00.000Z',
         graceEnd: null,
-        // Not recorded for Stripe — and never `true`.
+        // The store has not said, so neither do we.
         renews: null,
       },
     ])
@@ -62,6 +63,26 @@ describe('summarizeBillingRows', () => {
       NOW,
     )
     expect(lines[0]).toMatchObject({ state: 'active', store: 'google_play', interval: 'year', renews: false })
+  })
+
+  it('says a plan renews only when the store said so', () => {
+    const renews = (over: Partial<BillingRow>) => summarizeBillingRows([row(over)], NOW).lines[0]!.renews
+    expect(renews({ cancelAtPeriodEnd: false })).toBe(true)
+    // Cancelled in the billing portal: still active, still paid up, and it stops at the period end.
+    expect(renews({ cancelAtPeriodEnd: true })).toBe(false)
+    expect(renews({ cancelAtPeriodEnd: null })).toBeNull()
+    // A cancelled status or a reward outranks a flag left over from before.
+    expect(renews({ cancelAtPeriodEnd: false, status: 'canceled' })).toBe(false)
+    expect(renews({ cancelAtPeriodEnd: false, source: 'referral_reward' })).toBe(false)
+  })
+
+  it('does not promise a renewal while a payment is failing, or with no date to put on it', () => {
+    const grace = summarizeBillingRows([row({ cancelAtPeriodEnd: false, status: 'past_due', gracePeriodEnd: at('2026-12-28T00:00:00Z') })], NOW)
+    expect(grace.lines[0]).toMatchObject({ state: 'grace', renews: null })
+    // `expiresAt` is a hard stop: the plan ends there even if the store never sent a cancellation.
+    const hardStop = summarizeBillingRows([row({ cancelAtPeriodEnd: false, expiresAt: at('2027-01-10T00:00:00Z') })], NOW)
+    expect(hardStop.lines[0]).toMatchObject({ periodEnd: '2027-01-10T00:00:00.000Z', renews: null })
+    expect(summarizeBillingRows([row({ cancelAtPeriodEnd: false, currentPeriodEnd: null })], NOW).lines[0]!.renews).toBeNull()
   })
 
   it('treats a reward as unbilled and not renewing, with no card behind it', () => {

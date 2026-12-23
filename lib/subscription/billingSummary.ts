@@ -35,12 +35,12 @@ export type BillingLine = {
   /** End of the extra days after a failed payment, ISO. */
   graceEnd: string | null
   /**
-   * `false`: known NOT to renew — the store marked it cancelled, or it is a reward.
-   * `null`: not recorded. ⚠ Never `true`: a Stripe row does not store `cancel_at_period_end` (Stripe
-   * is the authority — see lib/billing/annualRenewalReminders.ts), so an "active" row may already be
-   * cancelled. The tab must not print "Renews" on the strength of this.
+   * `true`: the store said it renews (`cancelAtPeriodEnd` is explicitly false) and nothing is wrong.
+   * `false`: known NOT to renew — cancelled, set to stop at the period's end, or a reward.
+   * `null`: the store has not told us. ⚠ An "active" row may already be cancelled, so the tab must not
+   * print "Renews" for this one.
    */
-  renews: false | null
+  renews: boolean | null
 }
 
 export type BillingSummary = {
@@ -57,6 +57,7 @@ export type BillingRow = {
   currentPeriodEnd: Date | null
   gracePeriodEnd: Date | null
   expiresAt: Date | null
+  cancelAtPeriodEnd: boolean | null
   plan?: { code: string | null } | null
 }
 
@@ -72,6 +73,13 @@ function storeOf(source: string | null): BillingStore {
 function isCancelledStatus(status: string | null): boolean {
   const s = (status ?? "").trim().toLowerCase()
   return s === "canceled" || s === "cancelled"
+}
+
+function renewsOf(row: BillingRow, store: BillingStore, state: BillingLineState): boolean | null {
+  if (isCancelledStatus(row.status) || store === "reward" || row.cancelAtPeriodEnd === true) return false
+  // `expiresAt` is a hard stop, and a failing payment may yet end the plan: promise nothing for either.
+  const canSay = state === "active" && row.expiresAt === null && row.currentPeriodEnd !== null
+  return canSay && row.cancelAtPeriodEnd === false ? true : null
 }
 
 /** Pure: rows in, lines out. Expired rows are history and are left out. */
@@ -101,7 +109,7 @@ export function summarizeBillingRows(rows: readonly BillingRow[], now: Date = ne
       state,
       periodEnd: end ? end.toISOString() : null,
       graceEnd: row.gracePeriodEnd ? row.gracePeriodEnd.toISOString() : null,
-      renews: isCancelledStatus(row.status) || store === "reward" ? false : null,
+      renews: renewsOf(row, store, state),
     })
   }
 
@@ -137,6 +145,7 @@ export async function readBillingSummary(userId: string, now: Date = new Date())
         currentPeriodEnd: true,
         gracePeriodEnd: true,
         expiresAt: true,
+        cancelAtPeriodEnd: true,
         plan: { select: { code: true } },
       },
       orderBy: [{ currentPeriodEnd: "desc" }, { createdAt: "desc" }],

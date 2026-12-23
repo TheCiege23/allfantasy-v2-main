@@ -2,6 +2,7 @@ import crypto from "crypto"
 import bcrypt from "bcryptjs"
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { MEMBER_PASSWORD_ROUNDS, memberPasswordFields } from "@/lib/auth/memberPassword"
 import { signAdminSessionCookie } from "@/lib/adminSession"
 import { validateUsername } from "@/lib/auth/username-validation"
 import { getClientIp, rateLimit } from "@/lib/rate-limit"
@@ -118,7 +119,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid bootstrap credentials." }, { status: 401 })
   }
 
-  const passwordHash = await bcrypt.hash(configuredPassword, 12)
+  const passwordHash = await bcrypt.hash(configuredPassword, MEMBER_PASSWORD_ROUNDS)
   const existing = await prisma.appUser.findFirst({
     where: { email: { equals: configuredEmail, mode: "insensitive" } },
     select: { id: true, username: true },
@@ -129,7 +130,7 @@ export async function POST(request: Request) {
         where: { id: existing.id },
         data: {
           emailVerified: new Date(),
-          passwordHash,
+          ...memberPasswordFields(passwordHash),
         },
         select: { id: true, username: true },
       })
@@ -139,7 +140,7 @@ export async function POST(request: Request) {
           username: await resolveBootstrapUsername(configuredEmail),
           displayName: process.env.ADMIN_BOOTSTRAP_DISPLAY_NAME?.trim() || "AllFantasy Admin",
           emailVerified: new Date(),
-          passwordHash,
+          ...memberPasswordFields(passwordHash),
         },
         select: { id: true, username: true },
       })

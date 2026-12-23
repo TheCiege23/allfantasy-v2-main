@@ -377,10 +377,13 @@ function SettingsHub({
         if (status === 'none' || !ent.hasAnyPaid) return { text: g.planFree }
         if (periodEnd) {
           // "Renews" was printed for anything active — a cancelled plan running out its paid period
-          // included. We only know when the period ends, and (when the store said so) that it will not renew.
+          // included. Said now only when the store told us so, and only for one plan: `periodEnd` is the
+          // latest date across all of them, so with two it may not be the date of the one that renews.
           const live = (ent.billing?.lines ?? []).filter((line) => line.state !== 'past_due')
           const ending = live.length > 0 && live.every((line) => line.renews === false)
-          return { text: ending ? g.planUntil(planText, periodEnd) : g.planThrough(planText, periodEnd) }
+          const renewing = live.length === 1 && live[0]!.renews === true
+          const words = ending ? g.planUntil : renewing ? g.planRenews : g.planThrough
+          return { text: words(planText, periodEnd) }
         }
         return { text: planText }
       }

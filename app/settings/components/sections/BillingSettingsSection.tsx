@@ -34,8 +34,8 @@ type Pill = { text: string; tone?: "ok" | "warn" | "danger" | "accent" }
  * from the snapshot, and the snapshot cannot describe an account: it drops a plan whose payment
  * failed, so that subscriber read "AF Free" beside a "past due" chip with no button to fix the card.
  *
- * ⚠ NOTHING HERE SAYS "RENEWS". We do not store whether a card subscriber turned renewal off, so the
- * tab says when the paid period ends, and "won't renew" only when the store told us so.
+ * ⚠ "RENEWS" ONLY WHEN THE STORE SAID SO (`line.renews === true`), and "won't renew" likewise. Until it
+ * has told us, the tab says when the paid period ends, which is true either way.
  */
 export function BillingSettingsSection() {
   const { t, language } = useLanguage()
@@ -135,7 +135,7 @@ export function BillingSettingsSection() {
     }
     const end = formatDate(line.periodEnd)
     if (!end) return null
-    return { text: line.renews === false ? m.endsNoRenew(end) : m.periodEnds(end) }
+    return { text: line.renews === true ? m.renewsOn(end) : line.renews === false ? m.endsNoRenew(end) : m.periodEnds(end) }
   }
 
   const periodEnd = formatDate(snap?.currentPeriodEnd)

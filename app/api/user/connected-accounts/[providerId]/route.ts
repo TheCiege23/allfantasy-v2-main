@@ -3,6 +3,7 @@ import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
+import { memberHasPassword, PASSWORD_STATE_SELECT } from "@/lib/auth/memberPassword"
 
 const PROVIDER_IDS = ["google", "spotify", "apple", "facebook", "instagram", "x", "tiktok"] as const
 type SignInProviderId = (typeof PROVIDER_IDS)[number]
@@ -48,7 +49,7 @@ async function resolveProviderStatuses(userId: string) {
     }).catch(() => []),
     (prisma as any).appUser.findUnique({
       where: { id: userId },
-      select: { passwordHash: true },
+      select: PASSWORD_STATE_SELECT,
     }).catch(() => null),
   ])
 
@@ -59,7 +60,7 @@ async function resolveProviderStatuses(userId: string) {
   )
 
   const linkedCount = PROVIDER_IDS.filter((providerId) => linkedSet.has(providerId)).length
-  const hasPassword = !!user?.passwordHash
+  const hasPassword = memberHasPassword(user)
   return {
     linkedSet,
     linkedCount,

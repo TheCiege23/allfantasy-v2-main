@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { memberHasPassword, PASSWORD_STATE_SELECT } from '@/lib/auth/memberPassword'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,11 +30,11 @@ export async function POST() {
   try {
     const [accounts, user] = await Promise.all([
       prisma.authAccount.findMany({ where: { userId: session.user.id }, select: { provider: true } }),
-      prisma.appUser.findUnique({ where: { id: session.user.id }, select: { passwordHash: true } }),
+      prisma.appUser.findUnique({ where: { id: session.user.id }, select: PASSWORD_STATE_SELECT }),
     ])
     const signsInWithSpotify = accounts.some((account) => account.provider === 'spotify')
     const hasOtherSignIn = accounts.some((account) => account.provider !== 'spotify')
-    lockoutRisk = signsInWithSpotify && !hasOtherSignIn && !user?.passwordHash
+    lockoutRisk = signsInWithSpotify && !hasOtherSignIn && !memberHasPassword(user)
   } catch {
     return NextResponse.json({ error: 'UNAVAILABLE' }, { status: 503 })
   }

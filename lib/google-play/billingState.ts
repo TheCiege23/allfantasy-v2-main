@@ -6,6 +6,8 @@ type VerifiedPlayPurchase = {
   state: string; status: "active" | "canceled" | "grace" | "expired" | "pending"
   start: Date | null; end: Date | null; accountId: string | null; linkedToken: string | null
   needsFinish: boolean; consumed: boolean; revoked: boolean; orderId: string | null
+  /** true: stops at the end of the paid period; false: renews; null: Google did not say. */
+  cancelAtPeriodEnd: boolean | null
 }
 function date(value: unknown): Date | null {
   if (typeof value !== "string") return null
@@ -36,7 +38,10 @@ export function parsePlayPurchase(type: "subscription" | "token_pack", body: unk
     if (["active", "grace", "canceled"].includes(status) && (!end || !start)) throw new PlayBillingError("Google Play subscription period is missing.", 502)
     return { product, state, status, start, end, accountId: b.externalAccountIdentifiers?.obfuscatedExternalAccountId || null,
       linkedToken: b.linkedPurchaseToken || null, needsFinish: b.acknowledgementState === "ACKNOWLEDGEMENT_STATE_PENDING",
-      consumed: false, revoked: false, orderId: line.latestSuccessfulOrderId || null }
+      consumed: false, revoked: false, orderId: line.latestSuccessfulOrderId || null,
+      // Google's JSON leaves out a false value, so a missing flag is "did not say", not "turned off".
+      cancelAtPeriodEnd: status === "canceled" || line.autoRenewingPlan.autoRenewEnabled === false ? true
+        : line.autoRenewingPlan.autoRenewEnabled === true ? false : null }
   }
   const state = b.purchaseStateContext?.purchaseState
   if (!["PURCHASED", "PENDING", "CANCELLED"].includes(state)) throw new PlayBillingError("Unknown Google Play purchase state.", 502)
@@ -48,5 +53,5 @@ export function parsePlayPurchase(type: "subscription" | "token_pack", body: unk
   return { product, state, status: revoked ? "expired" : state === "PENDING" ? "pending" : "active",
     start: date(b.purchaseCompletionTime), end: null, accountId: b.obfuscatedExternalAccountId || null,
     linkedToken: null, needsFinish: !consumed && state === "PURCHASED" && !revoked, consumed, revoked,
-    orderId: b.orderId || null }
+    orderId: b.orderId || null, cancelAtPeriodEnd: null }
 }
