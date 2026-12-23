@@ -74,6 +74,11 @@
 .nl-heading-name{min-width:0;flex:1}
 .nl-heading-name h1{font-size:30px;font-weight:900;line-height:1.2;letter-spacing:-.03em;margin:6px 0}
 .nl-heading-name p{font-size:12px;margin:0}
+/* The status pill a league page can put under the name (components/core-app/LeagueProgress.tsx, ProgressPill:
+   survivor's "Immune", "Voted out · W5", a playoff label) sets 11px in its own inline style. In the heading it is
+   12px, the floor for any text; only !important beats an inline style. Measured 2026-12-23 on
+   /e2e/survivor-league: 11px at all 30 device sizes before this rule. */
+.nl-heading-name [data-league-progress]{font-size:12px!important}
 .nl-badges{display:flex;flex-wrap:wrap;gap:8px}
 /* /core's `.af-btn` geometry; the ghost colours of its secondary button. */
 .nl-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:9px 15px;border:1px solid var(--line2);border-radius:10px;font-size:13px!important;font-weight:800!important;color:var(--text2)!important;background:transparent}
@@ -109,6 +114,11 @@
   .nl-league-heading:not([data-compact=true]) .nl-heading-name h1{font-size:22px;margin:0}
   .nl-league-heading:not([data-compact=true])>.nl-button{width:44px;min-height:44px;padding:0}
   .nl-league-heading:not([data-compact=true])>.nl-button>span{display:none}
+  /* A member of an imported league gets a MENU button inside .nl-member-menu-wrap, so the two rules above miss it.
+     Icon-only here as it already is on a phone. Measured 2026-12-23 at 780x360 on
+     /e2e/imported-league-workspace?role=member: 182px wide with its label, heading 147px (63% of the screen). */
+  .nl-league-heading:not([data-compact=true]) .nl-member-menu-wrap>.nl-button{width:44px;min-height:44px;padding:0}
+  .nl-league-heading:not([data-compact=true]) .nl-member-menu-wrap>.nl-button>span,.nl-league-heading:not([data-compact=true]) .nl-member-menu-wrap>.nl-button>svg:last-child{display:none}
   .nl-league-heading:not([data-compact=true]) .nl-synced-bar{margin-top:0}
   .nl-league-heading:not([data-compact=true]) .nl-synced-bar .nl-synced-note{flex:1 1 220px}
 }
@@ -465,7 +475,7 @@
 .nl-member-menu button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;min-height:44px;padding:10px 12px;text-align:left;background:transparent;border:0;cursor:pointer}
 .nl-member-menu button:hover,.nl-member-menu button:focus-visible{background:var(--chip)}
 .nl-member-menu strong{font-size:13px;font-weight:700;color:var(--text)}
-.nl-member-menu span{font-size:11px;line-height:1.4;color:var(--text2)}
+.nl-member-menu span{font-size:12px;line-height:1.4;color:var(--text2)}
 
 /* Imported devy leagues: the old header's NFL / Taxi / Devy counts, under the league name (2026-11-22). */
 .nl-heading-name .nl-devy-counts{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:8px 0 0;font-size:12px;font-weight:600;color:var(--text2)}
