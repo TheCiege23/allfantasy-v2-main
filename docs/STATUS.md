@@ -47,7 +47,7 @@ Update this file as work lands — it replaces the founder-reported table in the
 | Formats | Guilly, Survivor, Zombie | In progress | **Selectable** | Survivor is gated in production unless `SURVIVOR_RELEASE_ACCESS=public` (`lib/survivor/reservedRelease.ts:11-18`). |
 | Formats | Big Brother, Pirate | Unverified | **Selectable** | — |
 | Formats | King Buffalo Tournament | Unverified | **Selectable elsewhere** | Created at `/tournament-hub/new`, not in the wizard. |
-| Formats | King of the Hill | Unverified | **Not built** | "Coming soon" (`app/formats/[format]/page.tsx:23`); only a planning handler exists. |
+| Formats | King of the Hill | Built | **Selectable** | A Redraft or Keeper league with `leagueVariant = king_of_the_hill`, all seven sports. Engine in `lib/king-of-the-hill/`; public page `/formats/king-of-the-hill`. |
 | Formats | Merged Devy, EFL Dynasty | Unverified | **Variants, not formats** | Merged Devy = `merged_devy_c2c` variant; EFL = a Commissioner OS template applied to an existing dynasty league. |
 | Commissioner | Hub + minutes saved | (Phase 3) | **Hub wired; minutes saved not found** | `components/core-app/screens/CommissionerHub.tsx` has a large card set; no time-saved metric anywhere. |
 | Growth | Referral / partner codes | In progress | **Wired, behind `PARTNER_CODES_ENABLED`** | `lib/partner-codes/*` incl. Stripe Connect payouts of AF's own commission. |
@@ -76,7 +76,7 @@ Update this file as work lands — it replaces the founder-reported table in the
 | Big Brother | GitHub Actions every 15 min (POST), **only if** `/api/af-debug/sha` reports `capabilities.bigBrotherDeadlines === 1` | Verify the capability is on in production. |
 | Keeper | Hourly `/api/keeper/session` | — |
 | Pirate | SS (claims, reminders, lineup evidence) | — |
-| King of the Hill | **Nothing** | No engine; the handler only plans events. |
+| King of the Hill | SS (`runKingOfTheHillForSeason`: crown, bonus, releases, chat post) | Season finalize crowns the champion. |
 
 Cross-cutting, all confirmed:
 - The shared specialty automation orchestrator has **no scheduled caller** (manual route, commissioner manual run, worker, weekly processor).
@@ -351,8 +351,8 @@ not a recurring job. Re-check with:
 - **§5.4 League-type pages (part, in PR):** all 13 format pages now carry FAQPage structured data built from
   the same list the page shows, and a test compares the two on the rendered HTML. Each page already had its
   rules (from the demo league) and a link to a full sample season. **Not done:** a written example week and
-  longer rules on the page (that changes how the pages look), and pages for King of the Hill and tournament,
-  which have no page yet. §5.6: nothing here needs Search Console or Bing access yet; checking
+  longer rules on the page (that changes how the pages look), and a page for tournament,
+  which has none yet. §5.6: nothing here needs Search Console or Bing access yet; checking
   that Google honours the new noindex will.
 - **§7.6 Secret comparison:** `lib/security/secretCompare.ts` (`crypto.timingSafeEqual` over SHA-256
   digests, so length isn't leaked either) replaces `===` in 6 cron routes, internal GraphQL, and both

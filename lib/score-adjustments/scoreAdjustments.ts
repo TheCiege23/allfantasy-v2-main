@@ -37,9 +37,11 @@ export type ScoreAdjustment = {
   at: string
   /**
    * Set when the adjustment applies a stat correction the league office posted after the week was
-   * sealed (lib/stat-corrections). Absent on a commissioner's own adjustment.
+   * sealed (lib/stat-corrections). `koth_crown` is the King of the Hill's weekly bonus, written by the
+   * crown engine (lib/king-of-the-hill/crownBonus.ts) and removable only by it. Absent on a
+   * commissioner's own adjustment.
    */
-  source?: 'stat_correction'
+  source?: 'stat_correction' | 'koth_crown'
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100
@@ -84,6 +86,18 @@ function isStatCorrectionAdjustment(a: ScoreAdjustment): boolean {
 /** The part of a team's adjustment in one matchup that applies stat corrections. */
 export function statCorrectionApplied(list: readonly ScoreAdjustment[], matchupId: string, rosterId: string): number {
   return adjustmentFor(list.filter(isStatCorrectionAdjustment), matchupId, rosterId)
+}
+
+/** The actor the King of the Hill crown bonus is recorded under. */
+export const KOTH_CROWN_ACTOR = 'system:king-of-the-hill'
+
+export function isCrownBonusAdjustment(a: ScoreAdjustment): boolean {
+  return a.source === 'koth_crown'
+}
+
+/** The part of a team's adjustment in one matchup that is the King of the Hill crown bonus. */
+export function crownBonusApplied(list: readonly ScoreAdjustment[], matchupId: string, rosterId: string): number {
+  return adjustmentFor(list.filter(isCrownBonusAdjustment), matchupId, rosterId)
 }
 
 /** A computed score with the commissioner's adjustment on top. */

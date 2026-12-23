@@ -69,7 +69,9 @@ describe('⚠ what a format CANNOT see is stated, not guessed', () => {
   })
 
   it('king of the hill does not pretend to know who wears the crown', () => {
-    expect(SRC).toContain('WE DO NOT KNOW WHO WEARS THE CROWN')
+    // The crown is on file now, but this builder is not handed the viewer's roster: it writes to the challenger.
+    expect(SRC).toContain('THIS BUILDER IS NOT TOLD WHO WEARS THE CROWN')
+    expect(SRC).toContain('dethroneNote({ viewerIsKing: false,')
   })
 
   it('⚠ pirate now READS protections, and distinguishes absent from empty', () => {

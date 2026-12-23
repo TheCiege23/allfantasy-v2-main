@@ -55,6 +55,7 @@ import { resolveBestBallScoringPeriod } from '@/lib/bestball/scoringPeriod'
 import { computeDailyBestBall, type DailyBestBallCandidate, type DailyBestBallCounted, type DailyBestBallDay } from '@/lib/bestball/dailyBestBall'
 import { writeNativePlayerWeeklyScores, type NativePlayerPoints } from './nativePlayerWeeklyScores'
 import { guillotineByeDayKey } from '@/lib/guillotine/byeDayLoad'
+import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
 import { kickoffsWithoutDay, subtractDayLine } from '@/lib/guillotine/byeDay'
 import {
   frozenBestBallPositions,
@@ -1646,7 +1647,8 @@ async function persistNativePlayerPoints(args: {
  * scoring returned before writing it; `computeWeeklyMedianResults` then saw no completed score for the
  * bye team and sat it out of the median — exactly the result league median exists to give it. A bye row
  * is now scored on the home side alone, but only in a points league with league median or the extra
- * matchup on: anywhere else nothing reads the number, and the rows stay as every other reader expects.
+ * matchup on, or a King of the Hill league (lib/king-of-the-hill): anywhere else nothing reads the
+ * number, and the rows stay as every other reader expects.
  *
  * Returns nothing to the week's summary: a bye is not a matchup, and the counters callers read
  * (`updated`, `incomplete`) keep meaning head-to-head games.
@@ -1676,7 +1678,9 @@ async function updateByeRowScore(row: {
       m = { ...m, lineupSnapshots: { ...(m.lineupSnapshots && typeof m.lineupSnapshots === 'object' && !Array.isArray(m.lineupSnapshots) ? m.lineupSnapshots : {}), extraMatchup: assigned.record } }
     }
   }
-  if (!(league.medianGame ?? season.medianGame) && !extraMatchup) return
+  // A King of the Hill league reads the bye team's score too: it can take the crown as the week's top
+  // scorer, and a King on a bye still has to outscore the league when that is the rule.
+  if (!(league.medianGame ?? season.medianGame) && !extraMatchup && !isKingOfTheHillLeague(league)) return
   const scoringSettings = settingsForScoringWeek(league.settings as Record<string, any> | null, season.season, m.week)
   const scoringMode = scoringSettings?.scoring_mode ?? scoringSettings?.scoringSettings?.scoringMode ?? 'points'
   const { isBasketballC2CLeague } = await import('@/lib/c2c/campusLineup')

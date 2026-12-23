@@ -696,6 +696,27 @@ const FEEDER_KEYS: RuleKey[] = [
   'feederFaabBudget', 'feederFaabReset', 'feederTradeDeadline', 'feederTradeLockHours',
 ]
 
+/**
+ * The crown rules of a King of the Hill league, in the league's own numbers. The same season
+ * `kingOfTheHillRuleLines` (lib/king-of-the-hill/rules.ts) tells at creation and in League Settings.
+ */
+function kingOfTheHillLines(s: RuleSnapshot): RuleLine[] {
+  const k = s.kingOfTheHill
+  if (!k) return []
+  const bonus = isNum(k.crownBonus) && k.crownBonus > 0 ? k.crownBonus : 0
+  const drops = isPosInt(k.dropCount) ? k.dropCount : 0
+  return compact([
+    line('koth-first', text('koth.first')),
+    line('koth-bonus', bonus > 0 ? plural('koth.bonus', bonus) : text('koth.bonus.none')),
+    line('koth-defend', text(k.crownMode === 'top_score' ? 'koth.defend.top_score' : 'koth.defend.matchup')),
+    line('koth-drops', drops > 1 ? text('koth.drops.other', { n: drops }) : drops === 1 ? text('koth.drops.one') : text('koth.drops.none')),
+    line('koth-next', text('koth.next')),
+    line('koth-playoff-drops', drops > 0 ? text(k.playoffDrops ? 'koth.playoffs.drops.on' : 'koth.playoffs.drops.off') : text('koth.playoffs.crown')),
+    line('koth-playoff-bonus', bonus > 0 && k.playoffBonus === false ? text('koth.playoffs.bonus.off') : null),
+    line('koth-champion', text('koth.champion')),
+  ])
+}
+
 function feederLines(s: RuleSnapshot): RuleLine[] {
   return FEEDER_KEYS.flatMap((key) => {
     const value = describeValue(key, s[key], s)
@@ -739,6 +760,7 @@ export function explainLeagueRules(s: RuleSnapshot, ctx: ExplainContext = {}): R
     { id: 'overview', title: text('section.overview'), lines: overview },
     ...(s.concept === 'tournament' && !imported ? [{ id: 'feeder' as const, title: text('section.feeder'), lines: feederLines(s) }] : []),
     ...(format === 'guillotine' && !imported ? [{ id: 'guillotine' as const, title: text('section.guillotine'), lines: guillotineLines(s) }] : []),
+    ...(s.concept === 'king_of_the_hill' && !imported ? [{ id: 'kingOfTheHill' as const, title: text('section.kingOfTheHill'), lines: kingOfTheHillLines(s) }] : []),
     { id: 'scoring', title: text('section.scoring'), lines: scoringLines(s) },
     { id: 'roster', title: text('section.roster'), lines: rosterLines(s) },
     { id: 'lineups', title: text('section.lineups'), lines: lineups },

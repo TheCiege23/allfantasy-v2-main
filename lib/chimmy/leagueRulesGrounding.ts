@@ -138,9 +138,11 @@ function renderLeagueRulesGrounding(resolved: ResolvedLeagueRules, categoryScori
      * only "King of the Hill" hides why the roster looks like a redraft roster,
      * and saying only "redraft" is the bug this whole module exists to fix.
      */
-    if (concept.flattenedOnto) {
+    // The resolver's answer, not the catalog default: a King of the Hill league built on Keeper says `keeper`.
+    const shell = resolved.flattenedOnto ?? concept.flattenedOnto
+    if (shell) {
       lines.push(
-        `  Stored on a ${concept.flattenedOnto} shell, but the format IS ${concept.label} — the ${concept.flattenedOnto} label is the base it was flattened onto, not what this league is.`
+        `  Stored on a ${shell} shell, but the format IS ${concept.label} — the ${shell} label is the base it was flattened onto, not what this league is.`
       )
     }
     /*

@@ -21,6 +21,7 @@ import { readProtections, resolveTribeRelation } from './formatState'
 import { isPirateLeague } from '@/lib/pirate/rules'
 import { readHostedPirateShield } from '@/lib/pirate/shield'
 import { crownValue, dethroneNote } from './kingOfTheHill'
+import { readKingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
 import {
   acquisitionSafety,
   attritionNote as pirateAttritionNote,
@@ -899,19 +900,24 @@ async function buildFormatNotes(args: {
   }
 
   if (rules.concept === 'king_of_the_hill') {
+    // The league's own bonus and penalty (lib/king-of-the-hill/rules.ts), not the +10 / 3 defaults.
+    const koth = readKingOfTheHillRules(args.league.settings ?? null)
     const crown = crownValue({
       currentWeek: week ?? 1,
       playoffStartWeek: playoffStartWeek(args.league.settings ?? null),
+      bonus: koth.crownBonus,
+      bonusInPlayoffs: koth.playoffBonus,
     })
     if (crown) notes.push(crown.basis)
 
     /*
-     * ⚠ WE DO NOT KNOW WHO WEARS THE CROWN. Nothing in the schema tracks it, so
-     * the note is written for the challenger — the larger audience, and the one
+     * ⚠ THIS BUILDER IS NOT TOLD WHO WEARS THE CROWN. The crown is on file now
+     * (lib/king-of-the-hill/service.ts → readKingOfTheHillStatus) but nothing passes the viewer's
+     * roster here, so the note is written for the challenger — the larger audience, and the one
      * whose action item (hold FAAB for the week the King looks beatable) does
      * not depend on knowing their own status.
      */
-    notes.push(dethroneNote({ viewerIsKing: false }))
+    notes.push(dethroneNote({ viewerIsKing: false, bonus: koth.crownBonus, penaltyPlayers: koth.dropCount }))
     return notes
   }
 

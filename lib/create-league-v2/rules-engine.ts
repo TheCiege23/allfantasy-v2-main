@@ -445,6 +445,8 @@ type ScoringSelection = {
   leagueType: LeagueTypeId
   sport: SupportedSport
   idpSelected: boolean
+  /** King of the Hill on this base: points presets only (lib/king-of-the-hill/creation.ts). */
+  kothSelected?: boolean
 }
 
 /** Survivor Guilly is a redraft shell: its draft matrix is redraft's, narrowed by its catalog entry. */
@@ -454,7 +456,7 @@ function formatShellFor(leagueType: LeagueTypeId): LeagueTypeId {
 
 export function getScoringPresetOptionsForSelection(input: ScoringSelection): ScoringPresetOption[] {
   const raw = listScoringPresetOptions(input)
-  const conceptId = input.idpSelected ? 'idp' : input.leagueType
+  const conceptId = input.idpSelected ? 'idp' : input.kothSelected ? 'king_of_the_hill' : input.leagueType
   const catalog = getClientLeagueCreateOptionsCatalog()
   const allowed = catalog?.allowedScoringPresetsByConceptSport?.[conceptId]?.[input.sport]
 

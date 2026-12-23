@@ -24,7 +24,6 @@ export default function SeasonActionSchedule({ leagueId, season, leagueType, var
   const devy = concept === 'devy'
   const cap = concept === 'standard' && tags.some(t => t === 'salary_cap' || t === 'salarycap')
   const special = concept === 'royal' ? 'royal_standings' : sport && sport !== 'NFL' ? null :
-    concept === 'king_of_the_hill' ? 'crown_release' :
     concept === 'pirate_vampire' && tags.includes('vampire') ? 'vampire_swap' : null
   const [choices, setChoices] = useState<SeasonChoices>(null)
   const [version, setVersion] = useState(0)
@@ -35,6 +34,7 @@ export default function SeasonActionSchedule({ leagueId, season, leagueType, var
 
   const path = '/api/leagues/' + encodeURIComponent(leagueId) + '/specialty-automation/schedule'
   const labels: Record<string, string> = {
+    // Retired (the crown releases players itself). The label stays for jobs already in the history list.
     crown_release: es ? 'Liberar jugadores al perder la corona' : 'Release players after a crown loss',
     vampire_swap: es ? 'Intercambio del Vampiro' : 'Vampire player swap',
     royal_standings: es ? 'Clasificación Royal' : 'Royal weighted standings',

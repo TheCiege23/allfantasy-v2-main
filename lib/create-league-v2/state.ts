@@ -1,4 +1,6 @@
 import type { PirateNativeBaseFormat } from '@/lib/pirate/creation'
+import { KOTH_DEFAULT_RULES, normalizeKingOfTheHillRules, type KingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
+import { KOTH_DEFAULT_TEAMS, KOTH_TEAM_COUNTS } from '@/lib/king-of-the-hill/creation'
 /**
  * Create League v2 — client-side state shape (concept-first unified flow).
  *
@@ -167,6 +169,12 @@ export interface CreateLeagueV2State {
   leagueTypeTouched: boolean
   /** IDP is a modifier, not a format. When true, leagueType stays 'redraft' and we pass leagueVariant: 'IDP'. */
   idpSelected: boolean
+  /**
+   * King of the Hill is a crown on a Redraft or a Keeper league, not a format of its own: `leagueType`
+   * stays `redraft` or `keeper`, and these are the crown rules the league is created with. Absent or
+   * null means the league is not King of the Hill (`isKingOfTheHillSelected`).
+   */
+  kingOfTheHill?: KothWizardRules | null
   sport: SupportedSport
   /** Soccer-only: MLS vs European data pipeline. */
   soccerPipeline: SoccerPipeline | null
@@ -526,6 +534,37 @@ export function clearPersistedV2State(): void {
   } catch {
     // ignore
   }
+}
+
+/** The crown rules the wizard edits. The base is the league type itself, so it is not held twice. */
+export type KothWizardRules = Omit<KingOfTheHillRules, 'baseFormat'>
+
+export function defaultKothWizardRules(): KothWizardRules {
+  const { baseFormat: _base, ...rules } = KOTH_DEFAULT_RULES
+  return { ...rules }
+}
+
+/** True when the league being created is King of the Hill (on its Redraft or Keeper base). */
+export function isKingOfTheHillSelected(state: Pick<CreateLeagueV2State, 'kingOfTheHill' | 'leagueType' | 'idpSelected'>): boolean {
+  return state.kingOfTheHill != null && !state.idpSelected && (state.leagueType === 'redraft' || state.leagueType === 'keeper')
+}
+
+/** The whole rule set the league will be created with, or null for any other league. */
+export function kingOfTheHillRulesFor(state: Pick<CreateLeagueV2State, 'kingOfTheHill' | 'leagueType' | 'idpSelected'>): KingOfTheHillRules | null {
+  if (!isKingOfTheHillSelected(state)) return null
+  return normalizeKingOfTheHillRules({ ...state.kingOfTheHill, baseFormat: state.leagueType })
+}
+
+/** A King of the Hill league's sizes: its base's, within 4 to 20 (lib/king-of-the-hill/creation.ts). */
+export function kothTeamCountOptions(baseOptions: readonly number[]): number[] {
+  return baseOptions.filter((n) => KOTH_TEAM_COUNTS.includes(n))
+}
+
+/** The size a King of the Hill league lands on when the current one is not offered. */
+export function fitKothTeamCount(teamCount: number, baseOptions: readonly number[]): number {
+  const sizes = kothTeamCountOptions(baseOptions)
+  if (sizes.includes(teamCount)) return teamCount
+  return sizes.includes(KOTH_DEFAULT_TEAMS) ? KOTH_DEFAULT_TEAMS : sizes[0] ?? teamCount
 }
 
 export function getEffectiveLeagueType(state: CreateLeagueV2State): LeagueTypeId | null {

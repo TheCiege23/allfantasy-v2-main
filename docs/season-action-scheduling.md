@@ -32,7 +32,6 @@ Use the closing season for each cap action. Finalize the season first. Schedule 
 
 Open **Schedule season actions** as the native league owner. Opening the panel fetches choices for the displayed season. Refresh after changing a roster or finalizing another league. Changes to rule inputs clear the confirmation. Choose a future local time, confirm the rule and select **Schedule once**. Check the receipt after the first hourly run. Owners can still cancel pending jobs if there are no eligible choices.
 
-- In King of the Hill choose the regular week being settled. Week one establishes the initial holder.
 - In Vampire select the week and which team is the Vampire. Check both names and choose the players to give and receive. The opponent comes from the matchup. Only unlocked players outside protected slots and matching positions can be selected.
 - In Royal the home league stays selected. Choose completed leagues for the same season and give each a weight. The worker verifies the final archives and manager list before awarding points.
 
@@ -42,7 +41,7 @@ The schedule endpoint accepts GET with a season query for owner choices. The opt
 
 The following actions require explicit owner configuration. There is no automatic enrollment, default swap target or inferred tiebreaker. Use redraft roster IDs and the exact player IDs in the scoring roster.
 
-- `crown_release` takes a regular-season week and rule `top_three_to_waivers`. The season must be active at that week or the following week. The ten-point crown defense calculation determines whether the holder lost. The release uses the losing team's three highest finalized individual scores, including the bench. The native weekly box must reconcile with the starting total, the current roster must match and a drop hold must be configured. A tie across the third and fourth spots requires review. The action creates ordinary waiver holds and does not change matchup totals.
+- `crown_release` is retired. King of the Hill releases players by itself when the King loses (`lib/king-of-the-hill/crownDrops.ts`), so a saved or new job of this kind is refused with a message that says so.
 - `vampire_swap` takes week, vampireRosterId, opponentRosterId, givePlayerId, takePlayerId and rule `same_position_on_win`. It runs only for an explicit Vampire league. A final head-to-head win and two matching, unlocked positions are required. A tie or loss completes without transferring anyone. Pirate claims remain independent.
 - `royal_standings` takes rule `weighted_finish` and a legs array of two to seven objects with leagueId and integer weight from 1 to 100. Include the home Royal league. Each sport must have a completed native season under the same owner and a full archived ranking of the same managers. Each manager receives weight times (field size plus one minus finish rank). Tied totals require review. The job result contains the ranking. It does not issue payments or rewrite a sport's champion.
 

@@ -130,7 +130,8 @@ function resolveCanonicalFormat(
   canonicalFormatId: LeagueFormatId | null
   formatBasis: CommissionerFormatBasis
 } {
-  const flattened = strictFormatId(rules.concept?.flattenedOnto ?? null)
+  // The resolver's own answer first: a King of the Hill league on a Keeper base reports `keeper`, not the catalog default.
+  const flattened = strictFormatId(rules.flattenedOnto ?? rules.concept?.flattenedOnto ?? null)
   if (flattened) return { canonicalFormatId: flattened, formatBasis: 'flattened_base' }
 
   const fromConcept = strictFormatId(rules.concept?.id ?? null)

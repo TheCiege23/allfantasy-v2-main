@@ -35,7 +35,8 @@ type ReviewLeague = {
 export function supportsScoringReview(row: ReviewLeague) {
   return isNativePlatform(row.platform) && row.sport === 'NFL' && row.leagueType === 'redraft' &&
     !row.guillotineMode && !row.bestBallMode && !row.isDynasty &&
-    ['', 'standard', 'redraft'].includes(row.leagueVariant ?? '')
+    // A King of the Hill league scores as its Redraft base does; the crown bonus is added after scoring.
+    ['', 'standard', 'redraft', 'king_of_the_hill'].includes(row.leagueVariant ?? '')
 }
 
 export function scoringLabel(field: ScoringDifference['field'], language?: string) {

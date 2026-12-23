@@ -20,7 +20,10 @@ export function buildLeagueFormatLabel(league: {
     const isDynasty = league.isDynasty
 
     let typeLabel = 'Redraft'
-    if (isDynasty || variant.includes('dynasty') || format.includes('dynasty')) {
+    // King of the Hill sits on a Redraft or Keeper league; the crown is what the league is known by.
+    if (variant === 'king_of_the_hill' || variant === 'koth' || format === 'king_of_the_hill') {
+      typeLabel = 'King of the Hill'
+    } else if (isDynasty || variant.includes('dynasty') || format.includes('dynasty')) {
       typeLabel = 'Dynasty'
     } else if (variant.includes('keeper') || format.includes('keeper')) {
       typeLabel = 'Keeper'

@@ -10,12 +10,15 @@
 import type { LeagueTypeId } from '@/lib/league-creation-wizard/types'
 import type { CreateLeagueV2State } from './state'
 import { isSportAllowedForType } from './rules-engine'
-import { nextStateForIdp, nextStateForLeagueType } from '@/components/create-league-v2/CreateLeagueWizard'
+import { nextStateForIdp, nextStateForKingOfTheHill, nextStateForLeagueType } from '@/components/create-league-v2/CreateLeagueWizard'
 
-/** Formats a link may request. IDP is a redraft modifier, not a format id. Tournament is retired. */
+/**
+ * Formats a link may request. IDP is a redraft modifier, not a format id, and King of the Hill is a crown on
+ * Redraft or Keeper. Tournament is retired.
+ */
 export const REQUESTABLE_FORMATS = [
   'redraft', 'keeper', 'dynasty', 'best_ball', 'guillotine', 'survivor', 'survivor_guillotine',
-  'zombie', 'big_brother', 'devy', 'c2c', 'salary_cap', 'pirate', 'idp',
+  'zombie', 'big_brother', 'devy', 'c2c', 'salary_cap', 'pirate', 'idp', 'king_of_the_hill',
 ] as const
 export type RequestableFormat = (typeof REQUESTABLE_FORMATS)[number]
 
@@ -29,6 +32,8 @@ export function applyRequestedFormat(state: CreateLeagueV2State, format: Request
     const base = isSportAllowedForType(state.sport, 'redraft') ? state : { ...state, sport: 'NFL' as CreateLeagueV2State['sport'] }
     return { ...base, ...nextStateForIdp(base), leagueTypeTouched: true }
   }
+  // King of the Hill runs in all seven sports, so the sport never has to move.
+  if (format === 'king_of_the_hill') return { ...state, ...nextStateForKingOfTheHill(state), leagueTypeTouched: true }
   const type = format as LeagueTypeId
   // A restored NBA draft asked to become a Devy league: Devy is football-only, so the sport moves
   // to NFL first rather than producing a format/sport pair the server refuses.

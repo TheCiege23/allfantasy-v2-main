@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
-import { actionKey, crownDrops, royalStandings, scheduleRequest } from '@/lib/specialty-automation/seasonActions'
+import { actionKey, CROWN_RELEASE_RETIRED, royalStandings, scheduleRequest } from '@/lib/specialty-automation/seasonActions'
 import { runBigBrotherAutomationTick } from '@/lib/big-brother/automation/tick'
 
 const bb = vi.hoisted(() => ({
@@ -27,14 +27,13 @@ describe('season action evidence', () => {
     expect(actionKey('L', phase, new Date(0))).toBe(actionKey('L', phase, new Date(90000000)))
   })
 
-  it('holds disputed drop cutoffs and incomplete final lines', () => {
-    const scores = [10, 9, 8, 8].map((points, i) => ({ playerId: String(i), points, isFinalized: true }))
-    const players = scores.map(s => s.playerId)
-    expect(() => crownDrops(scores, players)).toThrow(/Tied/)
-    scores[3]!.points = 4
-    scores[0]!.isFinalized = false
-    expect(() => crownDrops(scores, players)).toThrow(/Incomplete/)
-    expect(() => crownDrops(scores.slice(1), players)).toThrow()
+  it('still reads a crown release stored before it was retired, so it can be refused with a reason', () => {
+    // The crown releases a dethroned King's players itself now (lib/king-of-the-hill/service.ts). The stored
+    // shape must keep parsing: a parse error would hide the refusal the commissioner is meant to read.
+    const stored = { scheduledFor: '2026-12-10T10:00:00Z',
+      action: { kind: 'crown_release', season: 2026, week: 2, rule: 'top_three_to_waivers' } }
+    expect(scheduleRequest.safeParse(stored).success).toBe(true)
+    expect(CROWN_RELEASE_RETIRED).toMatch(/on its own/)
   })
 
   it('holds different fields, missing managers and ties without choosing by query order', () => {

@@ -60,6 +60,7 @@ import type { CommissionerSnapshotData } from '@/lib/core-app/commissioner/snaps
 import { LeagueSettingsHubView, type HubDirectEditor, type HubInlineEditor, type HubSlots, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
 import { isLeagueEligibleForDispersalDraft } from '@/lib/league/dispersal-draft-eligibility'
 import type { ReactNode } from 'react'
+import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
 
 const COMMISSIONER_NOTES_KEY = 'commissioner_notes'
 
@@ -540,6 +541,12 @@ export function LeagueSettingsHub({
       leagueId,
       kind,
       pirateVariant: String(league.leagueVariant ?? p?.league?.leagueVariant ?? '').toLowerCase() === 'pirate',
+      // The engine's own test (lib/king-of-the-hill/rules.ts), so the card shows exactly where the crown runs.
+      kingOfTheHill: isKingOfTheHillLeague({
+        leagueType: (league.leagueType ?? p?.league?.leagueType ?? null) as string | null,
+        leagueVariant: (league.leagueVariant ?? p?.league?.leagueVariant ?? null) as string | null,
+        settings: league.settings ?? p?.league?.settings ?? null,
+      }),
       leagueName: (p?.league?.name as string | undefined) ?? league.name ?? 'League',
       leagueAvatarUrl: (p?.league?.logoUrl as string | undefined) ?? league.logoUrl ?? league.avatarUrl ?? null,
       sport,

@@ -12,6 +12,7 @@ import { ScoreAdjustmentsWithCorrections } from '@/components/league-settings/ho
 import { CommissionerRosterMovesEditor } from '@/components/league-settings/hub/CommissionerRosterMovesEditor'
 import { GuillotineRulesPage } from '@/components/league-settings/home/GuillotineRulesPage'
 import { PirateRulesEditor } from '@/components/league-settings/home/PirateRulesEditor'
+import { KingOfTheHillRulesEditor } from '@/components/league-settings/home/KingOfTheHillRulesEditor'
 import { SurvivorTribesPanel } from '@/app/league/[leagueId]/components/settings/survivor/SurvivorTribesPanel'
 import { ZombieRulesEditor, ZombieToolsEditor } from '@/components/league-settings/hub/ZombieEditors'
 import { TournamentRulesEditor } from '@/components/league-settings/hub/TournamentRulesEditor'
@@ -58,6 +59,7 @@ const INLINE_SUB_PAGES: ReadonlySet<SettingsSubPageId> = new Set<SettingsSubPage
   'guillotine-first-chop',
   'guillotine-chop-rules',
   'pirate-rules',
+  'koth-rules',
   'survivor-tribes',
   'zombie-rules',
   'zombie-tools',
@@ -126,6 +128,7 @@ export function InlineSettingsEditor({ ctx, panel: rawPanel }: { ctx: SubPanelCo
     const profile = getGuillotineSportConfig(String(ctx.league.sport ?? 'NFL'))
     body = <GuillotineRulesPage leagueId={leagueId} chopLabel={profile?.chopLabel ?? null} waiverLabel={profile?.waiverLabel ?? null} />
   } else if (id === 'pirate-rules') body = <PirateRulesEditor leagueId={leagueId} />
+  else if (id === 'koth-rules') body = <KingOfTheHillRulesEditor leagueId={leagueId} />
   else if (id === 'zombie-rules') body = <ZombieRulesEditor leagueId={leagueId} canEdit={ctx.isCommissioner} />
   else if (id === 'zombie-tools') body = <ZombieToolsEditor leagueId={leagueId} canEdit={ctx.isCommissioner} view={view} />
   else if (id === 'tournament-rules') body = <TournamentRulesEditor leagueId={leagueId} />

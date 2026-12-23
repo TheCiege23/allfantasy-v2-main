@@ -24,7 +24,7 @@ import type { ConceptCatalogEntry } from './types'
  * Bumped when any entry's documented rules change. Surfaced to callers so an
  * explanation can be traced to the catalog that produced it.
  */
-export const CATALOG_VERSION = '2026-09-09.1'
+export const CATALOG_VERSION = '2026-12-23.1'
 
 const ENTRIES: ConceptCatalogEntry[] = [
   {
@@ -344,24 +344,47 @@ const ENTRIES: ConceptCatalogEntry[] = [
   {
     /*
      * 🛑 THE ACCEPTANCE SCENARIO LIVES HERE: "King of the Hill retains its
-     * concept when its base format is redraft." `normalizeConcept.ts:38` stores
-     * it as redraft + ['king_of_the_hill']. A reader that stops at the base
+     * concept when its base format is redraft." `normalizeConcept.ts` stores
+     * it as its base league + ['king_of_the_hill']. A reader that stops at the base
      * format sees a plain redraft league and every crown mechanic disappears.
      * `flattenedOnto` records the flattening so the resolver reports BOTH.
+     *
+     * ⚠ THE BASE IS REDRAFT OR KEEPER, chosen when the league is created (lib/king-of-the-hill/rules.ts).
+     * `flattenedOnto` here is the default; `resolveLeagueRules` reports `keeper` for a league built on Keeper.
+     *
+     * Every number a commissioner sets (the bonus, how many players a dethroned King loses, the crown rule,
+     * the playoff switches) is named in `configurableFields` and never stated here.
      */
     id: 'king_of_the_hill',
     label: 'King of the Hill',
-    ruleVersion: '1.0.0',
+    ruleVersion: '2.0.0',
     formatRulesConcept: 'king_of_the_hill',
     aliasTags: ['king_of_the_hill', 'koth'],
     flattenedOnto: 'redraft',
-    supportedSports: ['NFL'],
+    // Matches the create gate (options-catalog-seed-data.ts): all seven sports.
+    supportedSports: ['NFL', 'NBA', 'NHL', 'MLB', 'NCAAF', 'NCAAB', 'SOCCER'],
     summary:
-      'A redraft-shelled format where one manager holds the crown and everyone else plays to take it. The crown, not the standings, is the object.',
+      'A Redraft or Keeper league with a crown on top. One team is King of the Hill each week and scores the league’s crown bonus while it holds the crown. A King who loses the crown gives it up to that week’s highest scorer and, by the league’s rules, loses its top scorers to waivers.',
     elimination: null,
-    tiebreak: null,
-    playoffs: null,
-    phases: [{ id: 'regular', label: 'Season', summary: 'The crown changes hands as challengers dethrone the holder.' }],
+    tiebreak:
+      'When teams tie for the week’s top score, the crown goes to the team with more season points, then more wins. A King who ties keeps the crown.',
+    playoffs:
+      'The league’s own playoff bracket. The crown stays on the title path: only a team that advances can hold it, and the champion ends the season as King of the Hill.',
+    phases: [
+      {
+        id: 'regular',
+        label: 'Regular season',
+        summary:
+          'Week 1’s highest scorer takes the first crown. Each week after, the King keeps it by the league’s crown rule (win its matchup, or outscore the whole league) or loses it to that week’s highest scorer. League chat names the King every week.',
+      },
+      {
+        id: 'playoffs',
+        label: 'Playoffs',
+        summary:
+          'The crown is decided each playoff round among the teams still in the title bracket. Whether a dethroned King loses players, and whether the bonus counts, are league settings.',
+      },
+      { id: 'crowned', label: 'Champion crowned', summary: 'The playoff champion is the season’s King of the Hill. The league can be renewed for next season with the same rules.' },
+    ],
     actions: [
       {
         id: 'trade',
@@ -369,13 +392,20 @@ const ENTRIES: ConceptCatalogEntry[] = [
         legalInFormat: true,
         note: 'Crown position changes what a deal is worth. Pricing is in lib/trade-intel/kingOfTheHill.ts.',
       },
-      { id: 'waiver_claim', label: 'Waiver claim', legalInFormat: true },
+      {
+        id: 'waiver_claim',
+        label: 'Waiver claim',
+        legalInFormat: true,
+        note: 'Players a dethroned King loses go to waivers for FAAB bids. Any manager can bid, the old King included.',
+      },
       { id: 'set_lineup', label: 'Set lineup', legalInFormat: true },
     ],
-    configurableFields: [],
+    configurableFields: ['crownMode', 'crownBonus', 'dropCount', 'playoffDrops', 'playoffBonus'],
     runtimeAuthority: [
+      'lib/king-of-the-hill/rules.ts',
+      'lib/king-of-the-hill/crown.ts',
+      'lib/king-of-the-hill/service.ts',
       'lib/trade-intel/kingOfTheHill.ts',
-      'lib/specialty-automation/handlers/kingOfTheHillHandler.ts',
       'lib/league-creation/canonical/normalizeConcept.ts',
     ],
   },

@@ -40,6 +40,7 @@ import {
   normalizeRenewalModalType,
   renewalKindFromSelection,
   resolveCurrentRenewalFormat,
+  kingOfTheHillRenewalBase,
   shouldResetRostersForRenewal,
 } from '@/lib/leagues/renewalPolicy'
 import { buildSlotOrderForLeague } from '@/lib/live-draft-engine/DraftSessionService'
@@ -173,6 +174,8 @@ export async function GET(
     nextSeason,
     leagueType,
     keepBestBallFormat: resolveBestBallLeagueState(league).shape === 'classic',
+    // King of the Hill renews as the same Redraft or Keeper league, with its crown rules (POST refuses a switch).
+    kingOfTheHillBase: kingOfTheHillRenewalBase(league),
     sport: league.sport,
     leagueName: league.name,
     isSeasonOver,
@@ -295,8 +298,22 @@ export async function POST(
     }, { status: 400 })
   }
   const keepSalaryCapFormat = league.leagueType === 'salary_cap' || league.leagueVariant === 'salary_cap'
+  /*
+   * 🛑 KING OF THE HILL RENEWS AS THE LEAGUE IT IS. Step 5 below records a format switch by overwriting
+   * `leagueVariant`, and that column is the only thing that says "this league plays for a crown": a renewal that
+   * switched Redraft to Keeper would have come back next season as a plain Keeper league with no King, no bonus
+   * and no word of why. The base is fixed when the league is created, so a switch is refused, in words, before
+   * anything is written.
+   */
+  const kingOfTheHillBase = kingOfTheHillRenewalBase(league)
+  if (kingOfTheHillBase && requestedTypeKey && requestedTypeKey !== kingOfTheHillBase && requestedTypeKey !== 'king_of_the_hill') {
+    return NextResponse.json({
+      error: 'king_of_the_hill_format_locked',
+      message: `King of the Hill renews as the same ${kingOfTheHillBase === 'keeper' ? 'Keeper' : 'Redraft'} league, with its crown rules. To play a different format next season, create a new league.`,
+    }, { status: 400 })
+  }
   const currentFormat = resolveCurrentRenewalFormat(league)
-  const newLeagueType = keepBestBallFormat || keepSalaryCapFormat ? null : requestedTypeKey || null
+  const newLeagueType = keepBestBallFormat || keepSalaryCapFormat || kingOfTheHillBase ? null : requestedTypeKey || null
   // Unknown values normalize to redraft for legacy display. They cannot authorize clearing a roster.
   if (newLeagueType && newLeagueType !== 'redraft' && normalizeRenewalModalType(newLeagueType) === 'redraft'
     && normalizeRenewalModalType(currentFormat) !== 'redraft') {

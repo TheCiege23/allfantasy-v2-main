@@ -23,6 +23,11 @@ on:
       - '__tests__/create-league-v2/create-league-db.test.ts'
       - '__tests__/create-league-v2/create-every-format-db.test.ts'
       - '__tests__/devy/nba-devy-draft-db.test.ts'
+      - '__tests__/king-of-the-hill/koth-create-db.test.ts'
+      - '__tests__/king-of-the-hill/koth-season-db.test.ts'
+      - 'lib/king-of-the-hill/**'
+      - 'app/api/leagues/**/king-of-the-hill/**'
+      - 'lib/redraft/offseason/**'
       - 'lib/devy/**'
       - 'lib/live-draft-engine/**'
       - 'lib/draft-defaults/**'
@@ -40,7 +45,7 @@ jobs:
   integration:
     name: Create a league against a real database
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     services:
       postgres:
         image: public.ecr.aws/docker/library/postgres:18
@@ -77,6 +82,10 @@ jobs:
         run: npx vitest run __tests__/create-league-v2/create-league-db.test.ts
       - name: Create, manage and check permissions across the wizard catalog
         run: npx vitest run --hookTimeout=180000 --testTimeout=60000 __tests__/create-league-v2/create-every-format-db.test.ts
+      - name: King of the Hill in every sport on both bases, and the commissioner's settings on it
+        run: npx vitest run --hookTimeout=180000 --testTimeout=120000 __tests__/king-of-the-hill/koth-create-db.test.ts
+      - name: King of the Hill seasons from the draft to the champion and into next season
+        run: npx vitest run --hookTimeout=180000 --testTimeout=600000 __tests__/king-of-the-hill/koth-season-db.test.ts
       - name: An NBA Devy league from Create through both startup drafts to a graduated prospect
         run: npx vitest run --hookTimeout=180000 --testTimeout=2400000 __tests__/devy/nba-devy-draft-db.test.ts
         env:

@@ -1,6 +1,7 @@
 import { normalizeLeagueTypeKey, resolveLeagueCardTypeKey } from '@/lib/league-media/leagueTypeMedia'
 import { readConfirmedLeagueConcept } from '@/lib/league/leagueConceptOptions'
 import { readCommissionerTemplatePin } from '@/lib/commissioner-os/profile/templatePin'
+import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
 
 /**
  * AF sport crests — the AF shield with a sport border (football leather, basketball seams, …)
@@ -131,6 +132,14 @@ const EFL_TEMPLATE_ID = 'efl_promotion_relegation_dynasty'
  * The confirmed concept wins, then the EFL Commissioner OS template pin (the EFL hub's own test).
  */
 function crestConceptKey(settings: unknown): string | null {
+  /*
+   * King of the Hill first (2026-12-23). The column holds its Redraft or Keeper base and the crown is not a type
+   * a commissioner confirms, so nothing else here would ever name it: a King of the Hill league wore the plain
+   * Redraft crest while its own crest sat unused for all seven sports. The settings say so for as long as the
+   * league plays for a crown — a real change of format takes the tag off (lib/league/nativeFormatPatch.ts) — and
+   * confirming the league as its own base keeps the crown, so this is read ahead of that confirmation.
+   */
+  if (isKingOfTheHillLeague({ settings })) return 'king_of_the_hill'
   const confirmed = readConfirmedLeagueConcept(settings)
   const fromConfirmed = confirmed ? crestLeagueKey(confirmed) : null
   if (fromConfirmed) return fromConfirmed

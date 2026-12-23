@@ -316,7 +316,7 @@ export function resolveTradeGradingPolicy(input: {
       format: 'king_of_the_hill',
       lifecycle: 'single_season',
       eligibility,
-      objective: 'Improve championship odds after the expected crown bonus, dethroning risk, three-player waiver penalty, and playoff cutoff.',
+      objective: 'Improve championship odds after the league’s crown bonus, dethroning risk, the players a dethroned King loses to waivers, and the league’s playoff crown rules.',
       primaryOutcome: 'crown_adjusted_championship_odds',
       rosterMethod: 'submitted_lineup',
       allowsFuturePicks: false,
