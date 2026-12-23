@@ -89,6 +89,7 @@ describe('engineSeasonScope', () => {
     // spellings cannot silently enroll 242 imported leagues into live scoring.
     // Imported leagues come in only once made official on AllFantasy (lib/league/switching, rule 3).
     expect(where.league).toEqual({
+      lifecycleState: { not: 'archived' },
       OR: [
         { platform: { in: ['allfantasy', 'af', 'manual', 'native'] } },
         { NOT: { settings: { path: ['switching', 'official'], equals: Prisma.AnyNull } } },
@@ -98,7 +99,8 @@ describe('engineSeasonScope', () => {
 
   it('lets shadow leagues in only when asked', () => {
     const where = engineSeasonScope({ includeShadowLeagues: true })
-    expect(where.league).toBeUndefined()
+    // Every league, except one that was archived: its season row still says `active`.
+    expect(where.league).toEqual({ lifecycleState: { not: 'archived' } })
     expect(where.status).toEqual({ in: ['active', 'in_season', 'drafting'] })
   })
 

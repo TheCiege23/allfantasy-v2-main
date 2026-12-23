@@ -139,6 +139,11 @@ export function engineSeasonScope(
     where.sport = { in: [...options.sports] }
   }
 
+  // An archived league is over whatever its season row says: archiving changes the league and leaves
+  // `RedraftSeason.status` alone, so the engines kept rolling it (and reporting its week as stuck).
+  const notArchived: Prisma.LeagueWhereInput = { lifecycleState: { not: 'archived' } }
+  where.league = notArchived
+
   if (!options.includeShadowLeagues) {
     /*
      * Native leagues, plus imported leagues made official on AllFantasy (lib/league/switching, rule 3:
@@ -146,6 +151,7 @@ export function engineSeasonScope(
      * set; every other league has it absent or null, so this adds nothing for them.
      */
     where.league = {
+      ...notArchived,
       OR: [
         { platform: { in: [...NATIVE_PLATFORM_VALUES] } },
         { NOT: { settings: { path: ['switching', 'official'], equals: Prisma.AnyNull } } },
