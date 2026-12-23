@@ -19,13 +19,13 @@ export function ComposerGradeLine({
   if (!grade) return null
   if (!grade.graded) {
     return (
-      <span data-testid={`${testId}-withheld`} className="mt-1 block text-[11px] leading-snug text-amber-200/80">
+      <span data-testid={`${testId}-withheld`} className="mt-1 block text-[12px] leading-snug text-amber-200/80">
         Not graded: {grade.reason}
       </span>
     )
   }
   return (
-    <span data-testid={testId} className="mt-1 block text-[11px] font-semibold text-white/85">
+    <span data-testid={testId} className="mt-1 block text-[12px] font-semibold text-white/85">
       For you: {grade.letter} · For {partnerName?.trim() || 'them'}: {grade.partnerLetter}
     </span>
   )
