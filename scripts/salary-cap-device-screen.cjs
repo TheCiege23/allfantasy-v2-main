@@ -17,12 +17,12 @@ async function screen(stage,input){
     throw Error('timeout')
   }
   const ready=k=>wait(()=>{const e=id(k);return e&&!e.disabled&&e},k)
-  const press=async e=>{e.scrollIntoView({block:'center',behavior:'instant'});e.click();await sleep(55)}
+  const press=async e=>{e.scrollIntoView({block:'center',behavior:'instant'});e.click();await sleep(35)}
   const click=async k=>press(await ready(k))
   const fill=async(e,v)=>{
     check(e,'missing input')
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,v)
-    for(const type of ['input','change'])e.dispatchEvent(new Event(type,{bubbles:true}))
+    for(const type of e.tagName==='SELECT'?['change']:['input','change'])e.dispatchEvent(new Event(type,{bubbles:true}))
     await sleep(65)
     check(e.value===v,'value rejected '+e.value)
   }
@@ -145,7 +145,12 @@ async function screen(stage,input){
     if(stage==='resume')return await target('draft-commissioner-resume')
     if(stage==='timer'){
       await ready('draft-commissioner-pause')
-      await fill(await ready('draft-commissioner-timer-preset'),'120s')
+      // Wait for resume to finish refreshing the session before editing the clock.
+      await sleep(700)
+      const preset=await ready('draft-commissioner-timer-preset')
+      await fill(preset,'120s')
+      await sleep(200)
+      check(id('draft-commissioner-timer-preset').value==='120s','clock selection reverted')
       return await target('draft-commissioner-set-timer')
     }
     if(stage==='reset')return await target('draft-commissioner-reset-timer')

@@ -254,6 +254,7 @@ async function journey({rows,owner,origin,server,client}){
     throw Error('not observed '+label)
   }
   for(const row of rows.filter(r=>!r.rookie)){
+    if((E.CAP_QA_DONE||'').split(',').includes(row.sport))continue
     const name='QA Cap '+row.sport+' '+randomUUID().slice(0,8)
     try{
       step='create'
@@ -269,7 +270,7 @@ async function journey({rows,owner,origin,server,client}){
       assert.equal(league.leagueSize,8)
       const config=await db.salaryCapLeagueConfig.findUniqueOrThrow({where:{leagueId:id}})
       assert.deepEqual([config.startupDraftType,config.startupCap,config.auctionHoldback,config.franchiseTagEnabled],['auction',300,30,true])
-      await delay(1000)
+      await delay(1400)
       console.log('CAP_DEVICE',row.sport,'created PASS')
       for(const fixture of [row,rows.find(r=>r.sport===row.sport&&r.rookie)]){
         const {room,auction,rookie}=fixture
