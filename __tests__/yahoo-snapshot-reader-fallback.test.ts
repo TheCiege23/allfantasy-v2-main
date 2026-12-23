@@ -198,6 +198,32 @@ describe('screenshots', () => {
     expect(h.route).not.toHaveBeenCalled()
   })
 
+  it('a screenshot page is recorded as spend under the same feature as a text page, for the account that pasted', async () => {
+    h.vision.mockResolvedValue({ status: 'ok', text: JSON.stringify(standings) })
+    await extract({ image: png() }, { userId: 'aaaaaaaa-0000-4000-8000-000000000000' })
+    expect(h.vision).toHaveBeenCalledTimes(1)
+    expect(h.vision.mock.calls[0]![0].meter).toEqual({
+      feature: 'yahoo_snapshot_import',
+      userId: 'aaaaaaaa-0000-4000-8000-000000000000',
+    })
+  })
+
+  it('a screenshot page with no account is still handed a feature to be recorded under', async () => {
+    h.vision.mockResolvedValue({ status: 'ok', text: JSON.stringify(standings) })
+    await extract({ image: png() })
+    expect(h.vision.mock.calls[0]![0].meter).toEqual({ feature: 'yahoo_snapshot_import', userId: null })
+  })
+
+  it('the fallback read of a screenshot keeps the feature and the account', async () => {
+    h.vision.mockResolvedValue({ status: 'unavailable' })
+    h.route.mockResolvedValue({ ok: true, text: JSON.stringify(standings), provider: 'xai', model: 'grok', tokensUsed: 1 })
+    await extract({ image: png() }, { userId: 'aaaaaaaa-0000-4000-8000-000000000000' })
+    expect(h.route.mock.calls[0]![0]).toMatchObject({
+      feature: 'yahoo_snapshot_import',
+      userId: 'aaaaaaaa-0000-4000-8000-000000000000',
+    })
+  })
+
   it('sends the image through the router when both vision providers fail', async () => {
     h.vision.mockResolvedValue({ status: 'unavailable' })
     h.route.mockResolvedValue({ ok: true, text: JSON.stringify(standings), provider: 'xai', model: 'grok', tokensUsed: 1 })
