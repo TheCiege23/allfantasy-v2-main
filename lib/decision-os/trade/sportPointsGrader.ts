@@ -17,7 +17,9 @@ import {
 } from './sportPointsContext'
 import { gradeSportPointsDeal, isPointsGradedSport, type PointsGradedSport } from './sportPointsValue'
 import { loadCachedLeagueBoardBase } from '../value-os/leagueBoard'
-import { gradeSportDynastyDeal, isDynastyGradedSport } from './sportDynastyValue'
+import { boardDynastyValues, gradeSportDynastyDeal, isDynastyGradedSport, isSalaryCapLeagueType } from './sportDynastyValue'
+import { gradeSalaryCapBoardDeal } from './salaryCapBoardGrade'
+import { loadContracts } from './loadContracts'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { createNbaCampusTradeGrader } from './nbaCampusTradeValue'
 import { pointsSeasonsFromLeagueBook } from './conceptGradingRegistry'
@@ -53,6 +55,8 @@ type SportPointsGraderDeps = {
   loadLeagueBase?: (args: { sport: PointsGradedSport; league: SportPointsLeague }) => Promise<SportPointsBaseResult>
   /** A KEEPER league's costs (`./sportPointsKeeperCosts.ts`). Absent: the production loader. */
   loadKeeperCosts?: (league: SportPointsLeague) => Promise<PointsKeeperCosts>
+  /** A SALARY-CAP league's contracts. Absent: the production loader. */
+  loadContracts?: typeof loadContracts
   /** Where the next rookie draft's picks land. Absent: this league's stored standings and draft order. */
   loadPickSlots?: LoadSportPickSlots
 }
@@ -105,6 +109,8 @@ export function createSportPointsGrader(
     (keeperCosts ??= (deps.loadKeeperCosts ?? loadPointsKeeperCosts)(league!)
       .catch((): PointsKeeperCosts => ({ ok: false, reason: 'This league’s keeper costs could not be read just now.' })))
 
+  let contracts: ReturnType<typeof loadContracts> | undefined
+
   const pickSlotsFor = sportPickSlots(league, sport, deps.loadPickSlots)
   let devyDraft: Promise<SportDynastyContext['nbaDevyDraft']> | undefined
   const loadDevyDraft = async (teams: number, nextDraftYear: number) => {
@@ -140,13 +146,21 @@ export function createSportPointsGrader(
           ? await (devyDraft ??= loadDevyDraft(ctx.teams, ctx.dynasty.nextDraftYear).catch(() => undefined))
           : undefined
         const pickSlots = await pickSlotsFor([...give, ...get], ctx.dynasty.nextDraftYear)
-        return forTeams(gradeSportDynastyDeal({ give, get, ctx: { ...ctx, sport: ctx.sport },
-          dynasty: { ...ctx.dynasty, ...(nbaDevyDraft ? { nbaDevyDraft } : {}), ...(pickSlots ? { pickSlots } : {}) } }))
+        const board = { ...ctx, sport: ctx.sport }
+        const dynasty = { ...ctx.dynasty, ...(nbaDevyDraft ? { nbaDevyDraft } : {}), ...(pickSlots ? { pickSlots } : {}) }
+        const view = gradeSportDynastyDeal({ give, get, ctx: board, dynasty })
+        if (!league || !isSalaryCapLeagueType(league.leagueType)) return forTeams(view)
+        const season = league.season ?? ctx.window.season
+        return forTeams(gradeSalaryCapBoardDeal(view, {
+          assets: [...give, ...get], season, board: ctx.board, rosterIndex: ctx.rosterIndex,
+          contracts: await (contracts ??= (deps.loadContracts ?? loadContracts)(league.id, season).catch(() => new Map())),
+          values: () => boardDynastyValues(board, dynasty),
+        }))
       }
       if (isKeeper) {
         const costs = await keeperCostsOnce()
-        if (!costs.ok) return { graded: false, reason: costs.reason, basis: null }
-        return forTeams(gradeSportPointsDeal({ give, get, ctx, keeperCosts: costs.byId }))
+        return forTeams(gradeSportPointsDeal({ give, get, ctx,
+          ...(costs.ok ? { keeperCosts: costs.byId, ...(costs.auction ? { keeperAuction: costs.auction } : {}) } : { keeperGap: costs.reason }) }))
       }
       return forTeams(gradeSportPointsDeal({ give, get, ctx }))
     },

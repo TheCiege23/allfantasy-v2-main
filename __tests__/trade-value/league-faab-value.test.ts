@@ -14,7 +14,7 @@ vi.mock('@/lib/prisma', () => ({ prisma: { roster: { findMany: vi.fn(async () =>
 vi.mock('@/lib/season-week/seasonWeekService', () => ({ resolveSportWeek: vi.fn(async () => h.week) }))
 vi.mock('@/lib/data/players', () => ({ getPlayer: async () => null, searchPlayers: async () => [] }))
 
-import { leagueFaabValue, normalizedFaabValue } from '@/lib/trade-value/faabValue'
+import { budgetShareFaabValue, leagueFaabNote, leagueFaabValue, normalizedFaabValue, waiverWire } from '@/lib/trade-value/faabValue'
 import { loadLeagueFaabState, resolveAssets, withDatedMarket } from '@/lib/trade-value-console/leagueTradePricing'
 import type { LoadedTradeLeague } from '@/lib/trade-value-console/league-loader'
 import type { ValuationContext } from '@/lib/hybrid-valuation'
@@ -56,7 +56,7 @@ describe('loadLeagueFaabState', () => {
   it('reads every live team’s balance and the weeks FAAB bought now can still be used in', async () => {
     h.rosters = [team(100), team(40), team(null)]
     // Week 6 under way: FAAB bought now first helps in week 7; the regular season is weeks 1–14.
-    expect(await loadLeagueFaabState(LEAGUE)).toEqual({ balances: [100, 40], weeksLeft: 8, seasonWeeks: 14 })
+    expect(await loadLeagueFaabState(LEAGUE)).toEqual({ balances: [100, 40], weeksLeft: 8, seasonWeeks: 14, wire: null })
     h.week = { ok: true, sportWeek: 6, state: 'upcoming', nextSportWeek: 7 }
     expect((await loadLeagueFaabState(LEAGUE))?.weeksLeft).toBe(9)
   })
@@ -67,13 +67,55 @@ describe('loadLeagueFaabState', () => {
     expect(out?.balances).toEqual([100])
   })
 
-  it('says nothing for another sport, a league with no playoff week, or no week on the schedule', async () => {
+  // Changed 2026-12-22: 38 real leagues have no playoff week on file, and their FAAB kept its September price all year.
+  it('uses the standard 14 weeks when no playoff week is on file, and keeps the season even with no balances', async () => {
+    h.rosters = [team(100)]
+    for (const settings of [{}, { playoff_start_week: 0 }]) {
+      expect(await loadLeagueFaabState({ ...LEAGUE, settings } as LoadedTradeLeague)).toMatchObject({ balances: [100], weeksLeft: 8, seasonWeeks: 14 })
+    }
+    h.rosters = [team(null)]
+    expect(await loadLeagueFaabState(LEAGUE)).toMatchObject({ balances: [], weeksLeft: 8, seasonWeeks: 14 })
+  })
+
+  it('counts the players the league already holds, against the book it is graded on', async () => {
+    h.rosters = Array.from({ length: 12 }, (_, t) => team(100, Array.from({ length: 30 }, (_, i) => `${t}-${i}`)))
+    expect((await loadLeagueFaabState(LEAGUE, true))?.wire).toEqual({ held: 360, strength: 300 / 360 })
+    expect((await loadLeagueFaabState(LEAGUE, false))?.wire).toEqual({ held: 360, strength: 0.5 })
+  })
+
+  it('says nothing for another sport, or no week on the schedule', async () => {
     h.rosters = [team(100)]
     expect(await loadLeagueFaabState({ ...LEAGUE, sport: 'NBA' } as unknown as LoadedTradeLeague)).toBeNull()
-    expect(await loadLeagueFaabState({ ...LEAGUE, settings: {} } as LoadedTradeLeague)).toBeNull()
-    expect(await loadLeagueFaabState({ ...LEAGUE, settings: { playoff_start_week: 0 } } as LoadedTradeLeague)).toBeNull()
     h.week = { ok: false, reason: 'NO_SCHEDULE_ROWS' }
     expect(await loadLeagueFaabState(LEAGUE)).toBeNull()
+  })
+})
+
+describe('the waiver wire', () => {
+  const state = { balances: Array(12).fill(100), weeksLeft: 14, seasonWeeks: 14 }
+  it('the same dollars buy less in a deep league and more in a shallow one, inside a floor and a ceiling', () => {
+    const at = (held: number) => leagueFaabValue(10, { ...state, wire: waiverWire(held, 'NFL', true) })
+    expect([at(300), at(400), at(150), at(3000)]).toEqual([180, 135, 225, 45])
+    expect(leagueFaabValue(10, state)).toBe(180)
+  })
+  it('says nothing before a league has drafted, or for a sport with no standard', () => {
+    expect(waiverWire(149, 'NFL', true)).toBeNull()
+    expect(waiverWire(0, 'NBA')).toBeNull()
+    expect(waiverWire(400, 'CRICKET')).toBeNull()
+  })
+  it('with no balances on file the budget share still loses value with the season and a thin wire', () => {
+    const half = { balances: [], weeksLeft: 7, seasonWeeks: 14 }
+    expect(budgetShareFaabValue(10, 100, null)).toBe(180)
+    expect(budgetShareFaabValue(10, 100, half)).toBe(90)
+    expect(budgetShareFaabValue(10, 100, { ...half, wire: waiverWire(600, 'NFL', true) })).toBe(45)
+  })
+  it('the grade gives the facts: weeks left, and how many players the league holds', () => {
+    expect(leagueFaabNote({ ...state, weeksLeft: 3, wire: waiverWire(400, 'NFL', true) })).toBe(
+      'FAAB is worth its share of the FAAB this league still holds, with 3 of 14 weeks left to spend it. This league already holds 400 players, so its waiver wire is thin and FAAB counts 25% less.')
+    expect(leagueFaabNote({ ...state, wire: waiverWire(160, 'NFL') })).toMatch(/holds only 160 players, so better free agents are left and FAAB counts 13% more\.$/)
+    // A move too small to matter is not mentioned.
+    expect(leagueFaabNote({ ...state, wire: waiverWire(305, 'NFL', true) })).not.toMatch(/players/)
+    expect(leagueFaabNote({ ...state, weeksLeft: 0 })).toBe('The regular season is over, so FAAB buys nothing more this year.')
   })
 })
 

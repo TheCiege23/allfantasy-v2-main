@@ -83,7 +83,7 @@ async function projectCampus(args: {
     }
   } else {
     const base = await loadSportPointsBase({ sport: 'NCAAB', league: { ...league, settings: null },
-      campusOnly: true, productionOnly: true, includeScheduleEvidence: true })
+      campusOnly: true, includeScheduleEvidence: true })
     if (!base.ok || base.ctx.window.season !== league.season) return null
     for (const row of holdings) {
       const id = /^espn:ncaab:(\d+)$/.exec(row.playerId)?.[1]

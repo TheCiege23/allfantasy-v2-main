@@ -109,9 +109,9 @@ const INTENDED_CHANGES = {
   /** 1 + 2. NCAAF Pirate and EFL follow the league's book: college dynasty, or rest of season on a confirmed-redraft Pirate. */
   ncaafLeagueBook: ['pirate', 'efl'],
   /** 1. NCAAF multi-season concepts with no format adjustment of their own → the college dynasty basis. */
-  ncaafMultiSeason: ['devy', 'c2c'],
+  ncaafMultiSeason: ['devy', 'c2c', 'salary_cap'],
   /** 1. NCAAF concepts whose format adjustment has no college form (and the unconfirmed import) → withheld. */
-  ncaafWithheld: ['salary_cap', 'imported'],
+  ncaafWithheld: ['imported'],
   /** 4 (owner, 2026-12-02). NCAAF keeper is graded: the college rest-of-season basis, its picks priced. It was withheld under fix 1. */
   ncaafKeeper: ['keeper'],
   /** 2. Pirate and EFL outside football → the league's book decides the seasons. */
@@ -204,7 +204,7 @@ describe('(b) the registry picks the same sub-grader as the old if-chain, except
   })
 
   it('the intended changes touch exactly the rows the owner approved', () => {
-    // Fix 1: 13 NCAAF rows (6 this-season, 2 on the league's book, 2 multi-season, 3 withheld). Fix 2: pirate + efl × 5 sports.
+    // Fix 1: 13 NCAAF rows (6 this-season, 2 on the league's book, 3 multi-season, 2 withheld). Fix 2: pirate + efl × 5 sports.
     const ncaafBasis = (basis: string) => registeredGradedConcepts().filter((c) => resolveConceptGrading({ type: c, sport: 'NCAAF' }).rule.college === basis)
     expect(ncaafBasis('league_book')).toEqual(['pirate', 'efl'])
     expect(ncaafBasis('rest_of_season')).toHaveLength(1 + INTENDED_CHANGES.ncaafThisSeason.length + INTENDED_CHANGES.ncaafKeeper.length) // + redraft, + keeper (2026-12-02)

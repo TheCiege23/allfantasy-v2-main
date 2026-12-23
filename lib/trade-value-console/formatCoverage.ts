@@ -1,10 +1,14 @@
 import { getConceptById } from '@/lib/league-rules/conceptCatalog'
 import { resolveLeagueConcept } from '@/lib/league/leagueConceptOptions'
 
-/** Coverage of the shared proposal grader, distinct from advisory format notes. */
+/**
+ * What the shared grader does NOT count, by format. Distinct from advisory format notes.
+ *
+ * Keeper, salary cap, devy and C2C left this list on 2026-12-22 (trade engine audit step 3): the grade counts keeper costs,
+ * contracts and college players, and says itself when one is not on file. Leaving them here put "not included" beside a
+ * grade that included it, and told Chimmy to say so.
+ */
 const GAPS: Record<string, string> = {
-  keeper: 'Keeper costs and future keeper surplus are not included in the displayed player values.',
-  salary_cap: 'Contract terms, cap commitments and recent winning bids are shown in the league recommendation when records are available.',
   guillotine: 'A specialized NFL/NBA Guilly grade uses lineup replacement, expected survival weeks, and FAAB purchasing power; other sports still need a format-specific model.',
   survivor: 'Tribe transfers, immunity assets and elimination state are not priced into the grade.',
   survivor_guillotine: 'The expanding lineup and future player-pool releases are not priced; this format prohibits trades.',
@@ -12,8 +16,6 @@ const GAPS: Record<string, string> = {
   big_brother: 'Eviction, immunity and nomination state are not priced into the grade.',
   zombie: 'The player grade uses free-agent replacement. Native NFL item proposals show a separate future-scoring estimate, but infection, revival, loot and payout outcomes are not in a complete grade.',
   pirate: 'Protection and steal exposure are advisory context and are not priced into the grade.',
-  devy: 'College scouting uses devy points, a separate scale. No verified conversion to NFL trade values is available.',
-  c2c: 'College and NFL assets use different value scales. Their cross-scale conversion is not established.',
   tournament: 'Tournament entries do not trade with one another; a seasonal chart is not a tournament acquisition price.',
 }
 

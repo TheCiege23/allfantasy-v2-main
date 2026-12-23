@@ -42,7 +42,7 @@ vi.mock('@/lib/prisma', () => ({
 
 import { loadSportPointsBase } from '@/lib/decision-os/trade/sportPointsContext'
 import { createSportPointsGrader } from '@/lib/decision-os/trade/sportPointsGrader'
-import { multiSeasonFormatReason } from '@/lib/decision-os/trade/sportPointsValue'
+import { gradesFiveSeasons } from '@/lib/decision-os/trade/sportDynastyValue'
 import { resolveConceptGrading } from '@/lib/decision-os/trade/conceptGradingRegistry'
 import { applyDevyPricing, priceHeldDevyAssets, type HeldDevyPlayer } from '@/lib/decision-os/trade/leagueAssetRules'
 import { createLeagueAssetPolicy } from '@/lib/decision-os/trade/leagueAssetPolicy'
@@ -135,15 +135,14 @@ describe('an NBA devy league', () => {
   })
 
   // Changed 2026-12-02: this pinned "only NBA devy is graded", the gap the owner asked to close.
-  it('devy and C2C are graded in every daily sport; salary cap keeps the season-only refusal', () => {
-    expect(multiSeasonFormatReason('devy', 'NBA')).toBeNull()
+  // Changed 2026-12-22: salary cap was refused as "this season only"; its rosters carry over, so it is graded over five seasons too.
+  it('devy, C2C and salary cap are graded over five seasons in every daily sport', () => {
+    expect(gradesFiveSeasons('devy', 'NBA')).toBe(true)
     for (const sport of ['NCAAB', 'NHL', 'MLB', 'SOCCER'] as const) {
-      expect(multiSeasonFormatReason('devy', sport)).toBeNull()
-      expect(multiSeasonFormatReason('c2c', sport)).toBeNull()
-      expect(multiSeasonFormatReason('salary_cap', sport)).toMatch(/count this season only/)
+      for (const type of ['devy', 'c2c', 'salary_cap']) expect(gradesFiveSeasons(type, sport), `${type} × ${sport}`).toBe(true)
     }
-    // Keeper is no longer refused here (owner, 2026-11-30): the grader adds a keeper option or withholds on missing costs.
-    expect(multiSeasonFormatReason('keeper', 'NBA')).toBeNull()
+    // Keeper is one season plus a keeper option, never five.
+    expect(gradesFiveSeasons('keeper', 'NBA')).toBe(false)
     expect(resolveConceptGrading({ type: 'devy', sport: 'NBA' }).rule.grader).toBe('sport_points')
   })
 })

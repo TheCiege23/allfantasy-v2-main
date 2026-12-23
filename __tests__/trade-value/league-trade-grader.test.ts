@@ -238,11 +238,13 @@ describe('createLeagueTradeGrader', () => {
     expect(email.html).toContain('How it fits your roster is shown separately')
     expect(email.html).not.toContain('a bad season by the team that owes one moves this grade')
   })
-  it('withholds a keeper grade without league terms and rejects a prohibited format', async () => {
+  // Changed 2026-12-22 (trade engine audit step 3): a keeper league missing its costs was refused. It is graded on
+  // player value and says what was left out.
+  it('grades a keeper league without its terms on player value, and rejects a prohibited format', async () => {
     const deal = { give: [{ kind: 'player' as const, name: 'Drake London' }], get: [{ kind: 'player' as const, name: 'Puka Nacua' }], viewerSide: false }
     h.leagueType = 'keeper'
     const keeper = (await createLeagueTradeGrader({ leagueId: 'L1', userId: 'u' }))!
-    expect(await keeper.grade(deal)).toMatchObject({ graded: false, reason: expect.stringContaining('league season') })
+    expect(await keeper.grade(deal)).toMatchObject({ graded: true, basis: expect.stringContaining('keeper costs are not on file, so this grade leaves out what each player costs to keep') })
     h.leagueType = 'survivor_guillotine'
     const prohibited = (await createLeagueTradeGrader({ leagueId: 'L1', userId: 'u' }))!
     const result = await prohibited.grade(deal)
@@ -257,7 +259,7 @@ describe('createLeagueTradeGrader', () => {
     expect([v.letter, v.partnerLetter]).toEqual(['A', 'F'])
     expect([v.giveValue, v.getValue]).toEqual([4000, 6000])
     // The learned market's lineup sentence, exactly as the console shows it: no factor table is stored here.
-    expect(v.basis).toBe('Dynasty · 1QB · 12 teams · PPR Lineup adjustments are not measured yet.')
+    expect(v.basis).toBe('Dynasty · 1QB · 12 teams · PPR. Lineup adjustments are not measured yet.')
     expect(v.lines.map((l) => [l.side, l.name, l.leagueValue])).toEqual([
       ['give', 'Drake London', 4000],
       ['get', 'Puka Nacua', 6000],

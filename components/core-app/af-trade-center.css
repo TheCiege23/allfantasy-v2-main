@@ -1706,10 +1706,15 @@ html[data-mode='light'] .af-core .af-tc {
 .af-tc-track-ends {
   display: flex;
   justify-content: space-between;
+  gap: 10px;
   font-size: 11px;
   letter-spacing: 0.04em;
   color: var(--faint);
 }
+/* Three equal columns, so a long team name cannot push “Even” into “Favours you” on a phone. */
+.af-tc-track-ends > span { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.af-tc-track-ends > span:nth-child(2) { text-align: center; }
+.af-tc-track-ends > span:last-child { text-align: right; }
 
 /* ── Notes and Decision OS ──────────────────────────────────────────── */
 

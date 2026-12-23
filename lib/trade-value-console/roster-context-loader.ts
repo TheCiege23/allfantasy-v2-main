@@ -14,7 +14,7 @@ import { sportsRecordToPricedAsset } from './sports-db-valuation'
 import { loadImportedFuturePicks } from '@/lib/league-trade-engine/importedFuturePicks'
 import { isNativeFuturePickLeague, loadNativeFuturePicks } from '@/lib/league-trade-engine/nativeFuturePicks'
 import { inventoryPickId, type InventoryPick } from '@/lib/league-trade-engine/futurePickInventory'
-import { livePickValue } from './leagueTradePricing'
+import { leaguePickValue } from './leagueTradePricing'
 import { resolveViewerLeagueRoster } from '@/lib/trade-intel/viewerLeagueRoster'
 import { leagueVariantFor } from '@/lib/core-app/valueBook'
 import { readConfirmedLeagueConcept } from '@/lib/league/leagueConceptOptions'
@@ -58,7 +58,7 @@ async function loadUserFaabAndNegotiationPicks(args: {
         displayName: priced.name,
         round: p.round,
         season: p.season,
-        value: livePickValue(args.nflCtx.fantasyCalcPlayers ?? [], p.season, p.round, null) ?? priced.assetValue.marketValue,
+        value: leaguePickValue(args.nflCtx.fantasyCalcPlayers ?? [], p.season, p.round, null, args.nflCtx.numTeams ?? 12) ?? priced.assetValue.marketValue,
       })
     } catch {
       args.dataGaps.push(`Could not price draft pick ${p.season} R${p.round}`)

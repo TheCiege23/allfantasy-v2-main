@@ -157,7 +157,7 @@ export async function loadNcaafClassYears(
       select: { id: true, classYear: true },
     })
     for (const row of devy) {
-      if (row.classYear != null && Number.isInteger(row.classYear) && row.classYear >= 1 && row.classYear <= 4) years.set(row.id, row.classYear)
+      if (row.classYear != null && Number.isInteger(row.classYear) && row.classYear >= 1) years.set(row.id, Math.min(4, row.classYear))
     }
   }
   const bridge = await bridgeNcaafRosterIdsToCfbdIds(prisma, rosterIds, namespace)
@@ -172,7 +172,7 @@ export async function loadNcaafClassYears(
     if (!id) continue
     if (seen.has(id)) { years.delete(id); continue }
     seen.add(id)
-    if (row.classYear != null && Number.isInteger(row.classYear) && row.classYear >= 1 && row.classYear <= 4) years.set(id, row.classYear)
+    if (row.classYear != null && Number.isInteger(row.classYear) && row.classYear >= 1) years.set(id, Math.min(4, row.classYear))
   }
   return years
 }

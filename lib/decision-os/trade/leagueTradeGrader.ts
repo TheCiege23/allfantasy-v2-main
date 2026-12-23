@@ -10,6 +10,7 @@ import { loadLeagueForTrade, type LoadedTradeLeague } from '@/lib/trade-value-co
 import { gradeBaseOf, gradeOnLeagueValue, isNonPlayerLine, type LeagueGrade, type LeagueGradeInput } from '@/lib/trade-value-console/leagueGrade'
 import {
   applyChartTePremium,
+  leagueSizePickNote,
   resolveAssets,
   resolveLeagueTradeChart,
   withDatedMarket,
@@ -19,7 +20,9 @@ import { marketBookFor, type ChartProfile, type DatedMarket, type MarketBook } f
 import { fantasyCalcSettingsForChart } from '@/lib/fantasycalc-profile-capture'
 import { snapshotFromLoaded } from '@/lib/trade-value-console/quick-badges'
 import type { TradeAssetInput, TradeConsolePlayerLine } from '@/lib/trade-value-console/types'
+import { withBasisNote } from './basisText'
 import { gradeTrade, signedGapPct, type TradeGradeLine, type TradeGradeMove, type TradeGradeView } from './tradeGrade'
+import { leagueFaabNote } from '@/lib/trade-value/faabValue'
 import { partnerHolding, teamFit, withTeamLetters, type DealTeams } from './teamGrade'
 import { createDealTeams } from './loadDealTeams'
 import { nflNowShares } from './nflNowShare'
@@ -47,7 +50,7 @@ import { createFootballCampusDraftGrader } from './footballCampusDraftGrade'
 import { createGuillotineGrader } from './guillotineGrader'
 import { createZombieGrader } from './zombieGrader'
 import { createLeagueAssetPolicy } from './leagueAssetPolicy'
-import { chartRankedDraftBoard, DEVY_BASIS_NOTE, devyFloorNote, KEEPER_PICK_SEASON_SHARE, redraftSeasonPickOverall } from './leagueAssetRules'
+import { chartRankedDraftBoard, devyBasisNotes, KEEPER_PICK_SEASON_SHARE, redraftSeasonPickOverall } from './leagueAssetRules'
 import { belowChartFloorNote } from '@/lib/trade-value/belowChartFloor'
 import { baseChartNote, isAdjustableChartLine } from '@/lib/trade-value/baseChartPrice'
 import { projectedPicksNote } from '@/lib/trade-value/pickSlotProjection'
@@ -324,13 +327,15 @@ export async function gradePricedSides(args: {
 
   const placeholder = [...leagueGrade.giveLines, ...leagueGrade.getLines].find((l) => l.dataSource === 'placeholder')
   leagueGrade.valueBasis.needGap = args.need ? needFactors?.gap ?? null : null
-  if (chart.valuationGaps?.length) {
-    leagueGrade.valueBasis.label += ` — scope: chart and league scoring only. ${chart.valuationGaps.join(' ')}`
+  const addNote = (note: string) => { leagueGrade.valueBasis.label = withBasisNote(leagueGrade.valueBasis.label, note) }
+  addNote((chart.valuationGaps ?? []).join(' '))
+  addNote((args.basisNotes ?? []).join(' '))
+  if (chart.faabState && [...args.givePriced, ...args.getPriced].some((p) => p.position === 'FAAB')) {
+    addNote(leagueFaabNote(chart.faabState))
   }
-  if (args.basisNotes?.length) leagueGrade.valueBasis.label += ` ${args.basisNotes.join(' ')}`
   const chartNote = baseChartNote([...args.giveLines, ...args.getLines])
-  if (chartNote) leagueGrade.valueBasis.label += ` ${chartNote}`
-  if (spot) leagueGrade.valueBasis.label += ` ${rosterSpotBasisSentence(spot.credit, spot.price)}`
+  if (chartNote) addNote(chartNote)
+  if (spot) addNote(rosterSpotBasisSentence(spot.credit, spot.price))
   const withheld =
     args.withheld ??
     proposalEligibilityReason(chart.proposalRules, [...args.giveLines, ...args.getLines]) ??
@@ -791,6 +796,8 @@ export async function createLeagueTradeGrader(args: {
       const yahooZeros = [...new Set([...(g.yahooRedraftZeros ?? []), ...(t.yahooRedraftZeros ?? [])])]
       const yahooZeroNote = yahooZeros.length ? `FantasyCalc reports zero redraft value for ${yahooZeros.join(', ')} on this market snapshot.` : null
       const pickNote = projectedPicksNote([...(g.pickProjections ?? []), ...(t.pickProjections ?? [])])
+      const pickRounds = [...(g.pickRounds ?? []), ...(t.pickRounds ?? [])]
+      const pickSizeNote = pickRounds.length ? leagueSizePickNote(chart.leagueSize, pickRounds) : null
       const unresolved = [...g.unresolved, ...t.unresolved]
       if (unresolved.length > 0) {
         return {
@@ -839,10 +846,10 @@ export async function createLeagueTradeGrader(args: {
         learnedPicks: marketOverlay?.learnedPicks ?? null,
         basisNotes: [
           ...(gd.pickNotes ?? []), ...(td.pickNotes ?? []),
-          ...(gd.devyPriced + td.devyPriced > 0 ? [DEVY_BASIS_NOTE] : []),
-          ...((gd.floored ?? []).length + (td.floored ?? []).length > 0 ? [devyFloorNote([...(gd.floored ?? []), ...(td.floored ?? [])])] : []),
+          ...devyBasisNotes(gd, td),
           ...(floorNote ? [floorNote] : []),
           ...(yahooZeroNote ? [yahooZeroNote] : []),
+          ...(pickSizeNote ? [pickSizeNote] : []),
           ...(pickNote ? [pickNote] : []),
           ...(boardNote ? [boardNote] : []),
         ],
@@ -868,7 +875,9 @@ export async function createLeagueTradeGrader(args: {
   // From the BASE chart's settings, which a `marketless` chart resolves too — the same profile today's
   // chart is (or would be) fetched with.
   const profile = book ? fantasyCalcSettingsForChart(baseChart) : null
-  const graderOn = (chart: LeagueTradeChart, floorWindow: () => FloorWindow, dated: boolean): LeagueTradeGrader => ({
+  const graderOn = (chart: LeagueTradeChart, floorWindow: () => FloorWindow, asOf: string | null): LeagueTradeGrader => {
+    const dated = asOf != null
+    return {
     leagueId: args.leagueId,
     chart,
     leagueType,
@@ -885,7 +894,7 @@ export async function createLeagueTradeGrader(args: {
       const teams = !dated && (deal.needRoster || deal.viewerSide)
         ? await dealTeams({ needRoster: deal.needRoster ?? null, partner: deal.partner ?? null }) : null
       const view = await gradeOnce(chart, floorWindow, useMarket, dated ? { ...deal, viewerSide: false, needRoster: undefined } : { ...deal, teams })
-      return withType(footballFormat ? await footballFormat(view, chart, [...deal.give, ...deal.get], dated) : view)
+      return withType(footballFormat ? await footballFormat(view, chart, [...deal.give, ...deal.get], asOf) : view)
     },
     ...(book
       ? {
@@ -893,12 +902,13 @@ export async function createLeagueTradeGrader(args: {
             // "Below this chart" evidence from the SAME capture day, never from the week before today.
             const day = new Date(`${market.capturedOn}T00:00:00.000Z`)
             const window = { gte: day, lt: new Date(day.getTime() + 24 * 60 * 60 * 1000) }
-            return graderOn(withDatedMarket(baseChart, market), () => window, true)
+            return graderOn(withDatedMarket(baseChart, market), () => window, day.toISOString())
           },
         }
       : {}),
-  })
-  return graderOn(baseChart, recentFloorWindow, false)
+    }
+  }
+  return graderOn(baseChart, recentFloorWindow, null)
 }
 
 /**

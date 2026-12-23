@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { boardFaabBasis, boardFaabValue } from '@/lib/decision-os/trade/boardFaabValue'
-import { FAAB_FULL_BUDGET_VALUE, leagueFaabValue, normalizedFaabValue } from '@/lib/trade-value/faabValue'
+import { FAAB_FULL_BUDGET_VALUE, leagueFaabValue, normalizedFaabValue, waiverWire } from '@/lib/trade-value/faabValue'
 
 const TOP = 4000 // the best player's full season over replacement, in this board's unit
 const full = { topSeasonValue: TOP, gamesRemaining: 82, fullSeasonGames: 82 }
@@ -53,6 +53,16 @@ describe('boardFaabValue', () => {
     expect(boardFaabValue({ amount: 50, faab: even(12, 100), ...full, topSeasonValue: Number.NaN })).toBe(0)
     // A league whose teams hold nothing falls back to the budget share rather than dividing by zero.
     expect(boardFaabValue({ amount: 50, faab: even(12, 0), ...full })).toBeCloseTo(0.09 * TOP, 6)
+  })
+
+  it('a 32-team league that holds every player worth having pays far less for FAAB, and says why', () => {
+    const deep = { ...even(32, 100), wire: waiverWire(546, 'NBA') }
+    const usual = { ...even(12, 100), wire: waiverWire(156, 'NBA') }
+    const at = (faab: typeof deep) => boardFaabValue({ amount: 50, faab, ...full })
+    expect(at(deep) / at(usual)).toBeCloseTo(156 / 546, 2)
+    expect(boardFaabValue({ amount: 50, faab: { ...deep, balances: [] }, ...full })).toBeCloseTo(0.09 * TOP * (156 / 546), 4)
+    expect(boardFaabBasis(deep)).toMatch(/already holds 546 players, so its waiver wire is thin and FAAB counts 71% less/)
+    expect(boardFaabBasis(usual)).not.toMatch(/waiver wire/)
   })
 
   it('the basis says which of the two it used', () => {

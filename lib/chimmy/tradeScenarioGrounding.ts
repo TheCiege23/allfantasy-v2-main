@@ -535,6 +535,7 @@ export async function buildTradeScenario(
           ...(!multiTeam && grade.standingNotes ? { standingNotes: grade.standingNotes } : {}),
           marketGrade: grade.letterBasis === 'your_team' && grade.market ? grade.market.letter : null,
           marketEvidence: marketEvidenceOf(grade),
+          ...(grade.divisionImpacts ? { divisionImpacts: grade.divisionImpacts } : {}),
           adjustmentReasons: adjustmentEvidenceOf(grade),
           pickEvidence: grade.lines.flatMap((line) => {
             if (line.assetKind !== 'pick') return []

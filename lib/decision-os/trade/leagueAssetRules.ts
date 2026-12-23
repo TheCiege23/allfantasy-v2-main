@@ -16,8 +16,10 @@
  */
 
 import type { PricedAsset } from '@/lib/hybrid-valuation'
-import { devyOptionValue, type DevyOptionValueArgs } from '@/lib/devy/devyOptionValue'
+import { devyOptionValue, type DevyOptionValue, type DevyOptionValueArgs } from '@/lib/devy/devyOptionValue'
+import { draftRateForProduction } from '@/lib/devy/draftRates.generated'
 import { playerNamesAgree } from '@/lib/player-identity/externalIdNamespace'
+import { nameList } from '@/lib/trade-value/baseChartPrice'
 import type { TradeAssetInput, TradeConsolePlayerLine } from '@/lib/trade-value-console/types'
 import { FUTURE_DISCOUNT } from './sportDynastyValue'
 import { prospectDraftSlot } from './prospectDraftSlot'
@@ -127,7 +129,41 @@ export type HeldDevyPlayer = {
   ppaSeasonTotal: number | null
   recruitingComposite: number | null
   recruitingStars: number | null
+  /** His national rank in his signing class, 1 = best. */
+  recruitingRanking?: number | null
   draftEligibleYear: number | null
+  /** Set by every loader (`@/lib/devy/rookieFirsts`), so each caller prices him the same way. */
+  rookieFirsts?: RookieFirsts
+}
+
+/**
+ * What a first-round rookie pick costs on the devy board's own chart, by draft year. An elite prospect is
+ * priced as one.
+ */
+export type RookieFirsts = ReadonlyMap<number, { early: number; mid: number }>
+
+/** The composite a five-star recruit starts at. */
+const ELITE_COMPOSITE = 0.98
+/** The very top of a class. */
+const TOP_OF_CLASS = 5
+
+/**
+ * 🛑 A COHORT AVERAGE CANNOT PRICE THE BEST PLAYER IN COLLEGE (2026-12-22). `devyOptionValue` multiplies the chance a
+ * player LIKE HIM is drafted by what an AVERAGE drafted player is worth, so no receiver can be worth more than about
+ * 380 on a board where a first-round rookie pick is in the thousands. Jeremiah Smith was priced like a late-round pick.
+ *
+ * Two facts on file mark the players managers spend firsts on: he was a five-star recruit (composite 0.98 or better)
+ * AND he has produced in the top fifth at his position. Both, so neither hype nor one good year is enough. He is then
+ * worth a first-round rookie pick in the draft he can enter, at that pick's own price, which already discounts the
+ * wait: an early first if he was a top-five recruit in the country, a middle one otherwise. Never less than his
+ * cohort price.
+ */
+export function eliteProspectPick(held: HeldDevyPlayer, currentSeason: number): { year: number; tier: 'early' | 'mid' } | null {
+  if ((held.recruitingComposite ?? 0) < ELITE_COMPOSITE || held.draftEligibleYear == null || !held.position || !onNflDevyBoard(held)) return null
+  const production = draftRateForProduction(held.position, held.ppaSeasonTotal)
+  if (!production || production.ppaMax != null) return null
+  const top = held.recruitingRanking != null && held.recruitingRanking >= 1 && held.recruitingRanking <= TOP_OF_CLASS
+  return { year: Math.max(held.draftEligibleYear, currentSeason + 1), tier: top ? 'early' : 'mid' }
 }
 
 /**
@@ -163,8 +199,8 @@ export function matchHeldDevy(
  * this argument mapping is how a tab and a letter end up quoting different numbers for the same player.
  * `value` is null when a factor is unmeasured; null is never zero.
  */
-export function heldDevyOptionValue(held: HeldDevyPlayer, currentSeason: number) {
-  return devyOptionValue({
+export function heldDevyOptionValue(held: HeldDevyPlayer, currentSeason: number): DevyOptionValue & { elite?: boolean } {
+  const option = devyOptionValue({
     name: held.name,
     sport: held.sport ?? null,
     position: held.position,
@@ -174,6 +210,18 @@ export function heldDevyOptionValue(held: HeldDevyPlayer, currentSeason: number)
     draftEligibleYear: held.draftEligibleYear,
     currentSeason,
   } satisfies DevyOptionValueArgs)
+  const pick = held.rookieFirsts?.size ? eliteProspectPick(held, currentSeason) : null
+  const first = pick ? held.rookieFirsts!.get(pick.year)?.[pick.tier] : undefined
+  if (!pick || first == null || first <= (option.value ?? 0)) return option
+  return {
+    ...option, value: first, missing: [], elite: true,
+    basis: `${held.name} was a five-star recruit${pick.tier === 'early' ? `, #${held.recruitingRanking} in the country,` : ''} and has produced in the top fifth of college ${held.position}s, so he is priced as ${pick.tier === 'early' ? 'an early' : 'a'} first-round rookie pick in ${pick.year}: ${first}.`,
+  }
+}
+
+/** The devy board is a superflex board, so a one-QB league pays a college quarterback only his share of it. */
+export function qbShareFor(position: string | null | undefined, share: number | null | undefined): number {
+  return String(position ?? '').trim().toUpperCase() === 'QB' && share != null && share > 0 ? share : 1
 }
 
 export const DEVY_BASIS_NOTE =
@@ -206,6 +254,21 @@ export function devyProspectFloor(target: HeldDevyPlayer, held: readonly HeldDev
 export function devyFloorNote(names: readonly string[]): string {
   const one = names.length === 1
   return `Estimate: ${names.join(', ')} ${one ? 'has' : 'have'} no measured prospect value on file, so ${one ? 'he is' : 'they are'} priced as a generic prospect at ${one ? 'his' : 'their'} position (the lowest value this league's held prospects there are measured at). Read this grade as softer.`
+}
+
+/** The sentence for a grade holding a prospect priced as a first (`eliteProspectPick`). */
+export function eliteProspectNote(names: readonly string[]): string {
+  const one = names.length === 1
+  return `${nameList(names)} ${one ? 'is' : 'are'} priced as ${one ? 'a first-round rookie pick' : 'first-round rookie picks'}: ${one ? 'he was a five-star recruit' : 'each was a five-star recruit'} and ${one ? 'has' : 'have'} produced in the top fifth at ${one ? 'his' : 'their'} position.`
+}
+
+/** Everything a grade must say about the prospects it priced, over both sides. */
+export function devyBasisNotes(...sides: ReadonlyArray<{ devyPriced: number; floored?: readonly string[]; elite?: readonly string[] }>): string[] {
+  const floored = sides.flatMap((s) => s.floored ?? [])
+  const elite = sides.flatMap((s) => s.elite ?? [])
+  // With every prospect in the deal priced as a first, the option sentence would describe nobody.
+  const options = sides.reduce((n, s) => n + s.devyPriced, 0) > elite.length
+  return [...(options ? [DEVY_BASIS_NOTE] : []), ...(elite.length ? [eliteProspectNote(elite)] : []), ...(floored.length ? [devyFloorNote(floored)] : [])]
 }
 
 function devyPricedAsset(name: string, position: string | null, value: number): PricedAsset {
@@ -276,12 +339,15 @@ export function applyDevyPricing(args: {
   /** Price an unmeasured held prospect at `devyProspectFloor` (a league grade). Off: he stays unpriced. */
   prospectFloor?: boolean
   optionScale?: number | null
-}): { lines: TradeConsolePlayerLine[]; priced: PricedAsset[]; devyPriced: number; unmeasured: string[]; floored: string[] } {
+  /** What a quarterback keeps of that scale: 1 in superflex, less in a one-QB league (`optionChartQbShare`). */
+  qbShare?: number
+}): { lines: TradeConsolePlayerLine[]; priced: PricedAsset[]; devyPriced: number; unmeasured: string[]; floored: string[]; elite: string[] } {
   const lines = [...args.lines]
   const priced = [...args.priced]
   let devyPriced = 0
   const unmeasured: string[] = []
   const floored: string[] = []
+  const elite: string[] = []
   // Inputs line up with lines only when nothing was skipped; otherwise match by name alone.
   const aligned = args.inputs.length === args.lines.length
   const nflHeld = args.held.filter(onNflDevyBoard)
@@ -297,7 +363,7 @@ export function applyDevyPricing(args: {
       unmeasured.push(base == null ? option.basis : 'The league market lacks enough comparable players to translate this devy value to its scoring and lineup format.')
       return
     }
-    const value = Math.round(base * (args.optionScale ?? 1))
+    const value = Math.round(base * (args.optionScale ?? 1) * qbShareFor(held.position, args.qbShare))
     const pa = devyPricedAsset(held.name, held.position, value)
     priced[i] = pa
     const { unpriced: _u, unpricedReason: _r, ...rest } = line
@@ -311,8 +377,9 @@ export function applyDevyPricing(args: {
     }
     devyPriced += 1
     if (option.value == null) floored.push(held.name)
+    if (option.elite) elite.push(held.name)
   })
-  return { lines, priced, devyPriced, unmeasured, floored }
+  return { lines, priced, devyPriced, unmeasured, floored, elite }
 }
 
 /*
@@ -338,9 +405,12 @@ export function applyDevyPricing(args: {
  */
 
 /** The league's undrafted pool as a board: measured option values, best first. Null is never zero. */
-export function devyPickBoard(pool: readonly HeldDevyPlayer[], currentSeason: number): number[] {
+export function devyPickBoard(pool: readonly HeldDevyPlayer[], currentSeason: number, qbShare?: number): number[] {
   return pool
-    .map((p) => heldDevyOptionValue(p, currentSeason).value)
+    .map((p) => {
+      const value = heldDevyOptionValue(p, currentSeason).value
+      return value == null ? null : value * qbShareFor(p.position, qbShare)
+    })
     .filter((v): v is number => v != null && Number.isFinite(v) && v > 0)
     .sort((a, b) => b - a)
 }
