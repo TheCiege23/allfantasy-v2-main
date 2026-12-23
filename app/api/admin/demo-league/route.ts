@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/adminAuth'
+import { resolveDemoAdminActor } from '@/lib/demo-league/adminActor'
 import { prisma } from '@/lib/prisma'
 import { getLeagueRole, isCommissionerRole } from '@/lib/league/permissions'
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
@@ -16,7 +17,9 @@ export const dynamic = 'force-dynamic'
  * Three gates, all required to WRITE:
  *   1. `requireAdmin()` — the platform admin check (mutations never take the bearer variant).
  *   2. A real signed-in admin USER (an id), not only the shared admin password cookie —
- *      the next gate needs to know whose league it is.
+ *      the next gate needs to know whose league it is. When the admin session names no
+ *      account, the admin account signed in to the same browser supplies it
+ *      (lib/demo-league/adminActor.ts).
  *   3. That user commissions the league. You can only publish a league you run.
  * Optionally narrowed further by DEMO_LEAGUE_ADMIN_EMAILS (comma-separated): when set,
  * only those admin emails may write, even among admins.
@@ -97,9 +100,10 @@ export async function GET() {
 export async function PUT(req: Request) {
   const a = await requireAdmin()
   if (!a.ok) return a.res
-  const userId = a.user?.id
-  if (!userId) return NextResponse.json({ error: 'Sign in with your admin account (not only the admin password) to set the demo league.' }, { status: 403 })
-  if (!allowedEmail(a.user?.email)) return NextResponse.json({ error: 'This admin account may not change the demo league.' }, { status: 403 })
+  const actor = await resolveDemoAdminActor(a.user)
+  if (!actor.ok) return NextResponse.json({ error: actor.say }, { status: 403 })
+  const userId = actor.id
+  if (!allowedEmail(actor.email)) return NextResponse.json({ error: 'This admin account may not change the demo league.' }, { status: 403 })
 
   let leagueId = ''
   try {
@@ -156,11 +160,11 @@ export async function POST(req: Request) {
     readable = false
   }
   const recording = 'record' in body
-  const doing = recording ? 'record a week' : 'freeze the demo'
 
-  const userId = a.user?.id
-  if (!userId) return NextResponse.json({ error: `Sign in with your admin account (not only the admin password) to ${doing}.` }, { status: 403 })
-  if (!allowedEmail(a.user?.email)) return NextResponse.json({ error: 'This admin account may not change the demo league.' }, { status: 403 })
+  const actor = await resolveDemoAdminActor(a.user)
+  if (!actor.ok) return NextResponse.json({ error: actor.say }, { status: 403 })
+  const userId = actor.id
+  if (!allowedEmail(actor.email)) return NextResponse.json({ error: 'This admin account may not change the demo league.' }, { status: 403 })
   if (!readable) {
     return NextResponse.json({ error: 'Send JSON: { "week": 12 } to freeze, or { "week": null } to go back to live.' }, { status: 400 })
   }
@@ -234,7 +238,9 @@ async function recordWeeks(leagueId: string, userId: string, record: unknown) {
 export async function DELETE() {
   const a = await requireAdmin()
   if (!a.ok) return a.res
-  if (!a.user?.id || !allowedEmail(a.user?.email)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const actor = await resolveDemoAdminActor(a.user)
+  if (!actor.ok) return NextResponse.json({ error: actor.say }, { status: 403 })
+  if (!allowedEmail(actor.email)) return NextResponse.json({ error: 'This admin account may not change the demo league.' }, { status: 403 })
   await clearFrozenDemo()
   await dropDemoReplay()
   await stopRecording()

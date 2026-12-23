@@ -10,6 +10,8 @@ import type { SourceSnapshot } from '@/lib/demo-league/source'
 const config = new Map<string, string>()
 const state = {
   admin: { status: 'admin' as 'admin' | 'none', user: { id: 'usr-admin', email: 'owner@example.test' } as { id?: string; email?: string } },
+  /** The AllFantasy account signed in to the same browser, as `getAppSessionAdminCandidate` reports it. */
+  account: { status: 'unauthenticated', source: 'none' } as { status: 'admin' | 'forbidden' | 'unauthenticated'; source: string; user?: { id?: string; email?: string } },
   role: 'commissioner',
   /** What `loadDemoSource` returns, by league id. */
   live: {} as Record<string, SourceSnapshot | null>,
@@ -48,7 +50,13 @@ vi.mock('@/lib/adminAuth', () => ({
       ? { ok: true, user: state.admin.user }
       : { ok: false, res: new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 }) },
   ),
+  // The route asks this when the admin session names no account (lib/demo-league/adminActor.ts).
+  getAppSessionAdminCandidate: vi.fn(async () => state.account),
 }))
+// Nobody is signed in beside the admin session unless a test says so.
+beforeEach(() => {
+  state.account = { status: 'unauthenticated', source: 'none' }
+})
 vi.mock('@/lib/league/permissions', () => ({
   getLeagueRole: vi.fn(async () => state.role),
   isCommissionerRole: (r: string) => r === 'commissioner' || r === 'co_commissioner',
@@ -290,7 +298,10 @@ describe('/api/admin/demo-league — freezing', () => {
     state.admin.status = 'none'
     expect((await POST(req('POST', { week: 2 }))).status).toBe(401)
     state.admin = { status: 'admin', user: {} }
-    expect((await POST(req('POST', { week: 2 }))).status).toBe(403)
+    const passwordOnly = await POST(req('POST', { week: 2 }))
+    expect(passwordOnly.status).toBe(403)
+    // It says what is missing: an account, not "the admin password".
+    expect(((await passwordOnly.json()) as { error: string }).error).toMatch(/not signed in to an AllFantasy account/)
     state.admin = { status: 'admin', user: { id: 'usr-admin', email: 'owner@example.test' } }
     state.role = 'member'
     canCommissionerAct.mockClear()
@@ -299,6 +310,41 @@ describe('/api/admin/demo-league — freezing', () => {
     // This 403 is the commissioner gate's own, not one of the two before it, and it asked the shared rule.
     expect(((await refused.json()) as { error: string }).error).toBe('You can only freeze a league you commission.')
     expect(canCommissionerAct).toHaveBeenCalledWith('lg-1', 'usr-admin', 'view')
+    expect(config.has(FROZEN_KEY)).toBe(false)
+  })
+
+  it('takes the account from the browser when the admin session names none (the 2026-12-22 trap)', async () => {
+    setSource()
+    const { POST } = await route()
+    // An admin session from the admin sign-in alone: an email, no account id.
+    state.admin = { status: 'admin', user: { email: 'owner@example.test' } }
+
+    // An ordinary account signed in beside it is not enough.
+    state.account = { status: 'forbidden', source: 'app_session', user: { id: 'usr-member', email: 'member@example.test' } }
+    const ordinary = await POST(req('POST', { week: 2 }))
+    expect(ordinary.status).toBe(403)
+    expect(((await ordinary.json()) as { error: string }).error).toMatch(/not an admin account/)
+    expect(config.has(FROZEN_KEY)).toBe(false)
+
+    // The owner's admin account is: no second admin code needed.
+    state.account = { status: 'admin', source: 'app_session', user: { id: 'usr-owner', email: 'owner-account@example.test' } }
+    canCommissionerAct.mockClear()
+    const ok = await POST(req('POST', { week: 2 }))
+    expect(ok.status).toBe(200)
+    // The league rule was asked about THAT account, and the freeze is recorded against it.
+    expect(canCommissionerAct).toHaveBeenCalledWith('lg-1', 'usr-owner', 'view')
+    expect(parseFrozenDemo(config.get(FROZEN_KEY))?.frozenByUserId).toBe('usr-owner')
+  })
+
+  it('still refuses a browser account that does not commission the league', async () => {
+    setSource()
+    const { POST } = await route()
+    state.admin = { status: 'admin', user: { email: 'owner@example.test' } }
+    state.account = { status: 'admin', source: 'app_session', user: { id: 'usr-owner', email: 'owner-account@example.test' } }
+    state.role = 'member'
+    const refused = await POST(req('POST', { week: 2 }))
+    expect(refused.status).toBe(403)
+    expect(((await refused.json()) as { error: string }).error).toBe('You can only freeze a league you commission.')
     expect(config.has(FROZEN_KEY)).toBe(false)
   })
 

@@ -1,5 +1,6 @@
 import { getDemoLeagueView, getDemoReplayForView, isDemoUnavailable } from '@/lib/demo-league/service'
 import { DemoUnavailableCard } from '@/components/demo-league/DemoUnavailable'
+import { demoPageMetadata } from '@/lib/demo-league/demoPageMetadata'
 import { DemoFrozenMark, DemoReplayMark } from '@/components/demo-league/DemoBanner'
 import { DemoLeagueExtras } from '@/components/demo-league/DemoScreens'
 import { DemoReplayHome } from '@/components/demo-league/DemoReplayHome'
@@ -7,6 +8,11 @@ import { LeagueHome } from '@/components/core-app/screens/LeagueHome'
 import { DEMO_HIDDEN_HOME_SECTIONS, demoLeagueHome } from '@/lib/demo-league/coreHome'
 
 export const dynamic = 'force-dynamic'
+
+/** The tab title says "live" or "finished week", whichever the banner on the page says. */
+export async function generateMetadata() {
+  return demoPageMetadata()
+}
 
 /** The app's own league Home, fed the anonymized demo view (lib/demo-league/coreHome.ts), then the
  *  demo's teams, League Health, alerts and trades, which the real Home has no panel for.
