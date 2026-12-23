@@ -86,16 +86,22 @@ export function isImportProviderOpenForUser(provider: ImportProvider, userId: st
 
 /**
  * Pasted-league (snapshot) import — `lib/league-import/yahoo/snapshot/`. Needs no Yahoo API access at
- * all, so it is NOT tied to Yahoo's approval: preview users get it first, and
- * `YAHOO_SNAPSHOT_IMPORT_OPEN=1` opens it to every signed-in user. Owner decision 2026-11-14:
- * allowlist first, then open. Opening the API import does not open this: each page costs an AI call.
+ * all, so it is NOT tied to Yahoo's approval or to `yahoo.available`.
+ *
+ * OPEN TO EVERY SIGNED-IN USER since 2026-12-23 (owner decision, the day the API import reopened). It
+ * rolled out allowlist first (2026-11-14) because each pasted page costs an AI call. What bounds that
+ * cost now is the snapshot route's per-user hourly and daily page limits, under the global AI spend
+ * switch (lib/ai/aiSpendGuard.ts).
+ *
+ * `YAHOO_SNAPSHOT_IMPORT_OPEN=0` closes it back to the preview list without a code change. Any other
+ * value, or none, leaves it open.
  */
 export const YAHOO_SNAPSHOT_IMPORT_OPEN_ENV = 'YAHOO_SNAPSHOT_IMPORT_OPEN'
 
 export function isYahooSnapshotImportOpenFor(userId: string | null | undefined): boolean {
   if (!userId) return false
-  if (process.env[YAHOO_SNAPSHOT_IMPORT_OPEN_ENV]?.trim() === '1') return true
-  return yahooPreviewUserIds().has(userId)
+  if (process.env[YAHOO_SNAPSHOT_IMPORT_OPEN_ENV]?.trim() === '0') return yahooPreviewUserIds().has(userId)
+  return true
 }
 
 /**

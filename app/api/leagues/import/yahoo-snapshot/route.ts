@@ -10,12 +10,15 @@
  * which read the snapshot back through the pipeline — see lib/league-import/yahoo/snapshot/.
  *
  * ⚠ NO YAHOO CALL HAPPENS ANYWHERE ON THIS PATH. The commissioner opens their own pages; we only read
- * what they hand us. That is the whole reason this works while Yahoo's API access is unapproved.
+ * what they hand us. It began as the way in while Yahoo's API access was unapproved, and stays as the
+ * way in for a commissioner who cannot or would rather not connect a Yahoo account.
  */
+import { createHash } from 'node:crypto'
 import { NextResponse, type NextRequest } from 'next/server'
 import { withApiUsage } from '@/lib/telemetry/usage'
 import { requireAgeConfirmedUser } from '@/lib/auth-guard'
 import { consumeRateLimit } from '@/lib/rate-limit'
+import { consumeDailyLimit } from '@/lib/rate-limit-daily'
 import { isYahooSnapshotImportOpenFor } from '@/lib/yahoo/yahooAvailability'
 import {
   extractYahooSnapshotPage,
@@ -34,6 +37,14 @@ import {
   loadOrStartYahooSnapshot,
   saveYahooSnapshot,
 } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotStore'
+
+/**
+ * Pages one account may have read per UTC day. Each page is an AI call, and this is open to every
+ * signed-in user, so the hourly limit alone (40, in memory, reset by every deploy) is not a ceiling.
+ * A full 14-team league is 17 pages (settings, standings, draft, one roster per team); this leaves
+ * room for several leagues and re-pastes. Counted in Postgres, so it survives a restart.
+ */
+const DAILY_PAGES = 120
 
 const BAD_LEAGUE = 'Paste your Yahoo league link (it looks like football.fantasysports.yahoo.com/f1/123456) or the league ID.'
 
@@ -115,6 +126,22 @@ export const POST = withApiUsage({ endpoint: '/api/leagues/import/yahoo-snapshot
       return NextResponse.json(
         { error: `You've pasted a lot of pages in the last hour. Try again in ${Math.ceil(limit.retryAfterSec / 60)} minutes.` },
         { status: 429, headers: { 'Retry-After': String(limit.retryAfterSec) } },
+      )
+    }
+
+    /*
+     * Fails OPEN on a database error, like the trade-screenshot reader: a limiter outage must not
+     * take the import down with it, and the hourly limit above still holds.
+     */
+    const daily = await consumeDailyLimit({
+      provider: 'yahoo_snapshot',
+      endpoint: `extract:${createHash('sha256').update(auth.userId).digest('hex').slice(0, 20)}`,
+      callsLimit: DAILY_PAGES,
+    }).catch(() => ({ success: true, retryAfterSec: 0 }))
+    if (!daily.success) {
+      return NextResponse.json(
+        { error: `You've pasted ${DAILY_PAGES} pages today, which is the daily limit. Import what you have, or add the rest tomorrow.` },
+        { status: 429, headers: { 'Retry-After': String(daily.retryAfterSec) } },
       )
     }
 

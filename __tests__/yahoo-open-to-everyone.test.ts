@@ -1,7 +1,7 @@
 /**
  * Yahoo is live (2026-12-22): any signed-in manager reaches Yahoo's consent screen, with no allowlist.
- * Copy-paste import is a separate rollout, because every pasted page costs an AI call: opening the API
- * import must not open it. The switched-off side is yahoo-coming-soon-gate.test.ts.
+ * Copy-paste import is a separate rollout with its own switch, because every pasted page costs an AI
+ * call. It opened to everyone on 2026-12-23. The switched-off side is yahoo-coming-soon-gate.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockNextRequest } from '@/__tests__/helpers/createMockNextRequest'
@@ -39,10 +39,20 @@ describe('Yahoo is open to everyone', () => {
     expect(res.headers.get('location')).toMatch(/^https:\/\/api\.login\.yahoo\.com\/oauth2\/request_auth/)
   })
 
-  it('copy-paste import stays on its own list and switch', () => {
-    expect(isYahooSnapshotImportOpenFor(ANYONE)).toBe(false)
+  it('copy-paste import is open to any signed-in user, and only to a signed-in one', () => {
+    expect(isYahooSnapshotImportOpenFor(ANYONE)).toBe(true)
     expect(isYahooSnapshotImportOpenFor(LISTED)).toBe(true)
+    expect(isYahooSnapshotImportOpenFor(null)).toBe(false)
+    expect(isYahooSnapshotImportOpenFor('')).toBe(false)
+    // The value that used to open it must not now close it.
     vi.stubEnv('YAHOO_SNAPSHOT_IMPORT_OPEN', '1')
     expect(isYahooSnapshotImportOpenFor(ANYONE)).toBe(true)
+  })
+
+  it('copy-paste has its own switch: 0 closes it back to the preview list, Yahoo itself stays open', () => {
+    vi.stubEnv('YAHOO_SNAPSHOT_IMPORT_OPEN', '0')
+    expect(isYahooSnapshotImportOpenFor(ANYONE)).toBe(false)
+    expect(isYahooSnapshotImportOpenFor(LISTED)).toBe(true)
+    expect(isImportProviderOpenForUser('yahoo', ANYONE)).toBe(true)
   })
 })

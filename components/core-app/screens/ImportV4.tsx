@@ -1167,7 +1167,7 @@ export function ImportV4({
     [yahooOpen],
   )
   const selectable = isOpen(provider)
-  /* Yahoo is coming soon, but an allowlisted account can import it by copy-paste instead. */
+  /* Copy-paste is its own rollout: it can be open while Yahoo is coming soon, and the tile is then pickable. */
   const yahooCopyPasteEnabled = useYahooCopyPasteEnabled()
   // Keep the config order within each group. A copy-paste option is usable too.
   const canPick = (opt: (typeof IMPORT_PROVIDER_UI_OPTIONS)[number]) =>
@@ -3660,7 +3660,12 @@ export function ImportV4({
           Fantrax CSV link (the CSV door still opens under the Fantrax screen itself) and the
           college-league link (that pairing lives at /core/connect-leagues and on the done screen).
         */}
-        <YahooSnapshotImport />
+        {/*
+          On the Yahoo screen only. It sat under every platform's form while only allowlisted accounts
+          could see it; open to everyone, a Yahoo link under the Sleeper or ESPN form is one of the
+          cross-platform foot links Phase 4 removed. Both ways to open it are on the Yahoo screen.
+        */}
+        {provider === 'yahoo' ? <YahooSnapshotImport /> : null}
         </>
         )}
       </section>
