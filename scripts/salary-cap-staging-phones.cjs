@@ -269,6 +269,7 @@ async function journey({rows,owner,origin,server,client}){
       assert.equal(league.leagueSize,8)
       const config=await db.salaryCapLeagueConfig.findUniqueOrThrow({where:{leagueId:id}})
       assert.deepEqual([config.startupDraftType,config.startupCap,config.auctionHoldback,config.franchiseTagEnabled],['auction',300,30,true])
+      await delay(1000)
       console.log('CAP_DEVICE',row.sport,'created PASS')
       for(const fixture of [row,rows.find(r=>r.sport===row.sport&&r.rookie)]){
         const {room,auction,rookie}=fixture
@@ -346,7 +347,23 @@ async function runFull({rows,owner,server,browser}){
     return driver('POST',prefix+path,payload,40000)
   }
   const client={
-    goto:url=>send('/url',{url}),
+    async goto(url){
+      const path=new URL(url).pathname
+      // Safari can acknowledge an eager navigation while the previous
+      // document is still finishing its client-side league redirect.
+      for(let attempt=0;attempt<2;attempt++){
+        await send('/url',{url})
+        for(let i=0;i<10;i++){
+          const ready=await send('/execute/sync',{
+            script:'return location.pathname===arguments[0] && document.readyState!=="loading"',args:[path]
+          }).catch(()=>false)
+          if(ready)return
+          await delay(300)
+        }
+        console.log('CAP_DEVICE pending navigation',path.split('/')[1])
+      }
+      throw Error('destination did not load')
+    },
     url:()=>driver('GET',prefix+'/url'),
     async act(stage,input={}){
       const out=await send('/execute/async',{script:'const done=arguments[2];('+screen.toString()+')(arguments[0],arguments[1]).then(done,e=>done({failure:e.message}))',args:[stage,input]})
