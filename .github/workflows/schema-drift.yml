@@ -36,22 +36,26 @@ name: Schema drift
 #                                     sufficient; this issues only introspection queries.
 # With it unset the job logs a notice and exits green.
 #
+# ⚠ IT MEASURES THE COMMIT PRODUCTION IS RUNNING, NOT THE TIP OF main (2026-12-24). A merge reaches
+# production 20-60 minutes later, and its migration is applied by that deploy. Run at the merge, this
+# check compared the new schema with a database nobody had migrated yet and went red for nothing, on
+# the push and on any daily run landing in the same gap (#5030). Now it runs after each deploy, and
+# every run checks out the commit /api/af-debug/sha reports. A deploy that went live WITHOUT its
+# migration still fails here: that commit's schema has the table and the database does not.
+#
 # ⚠ GITHUB DROPS SCHEDULED TRIGGERS (6 of 24 hourly slots, measured 2026-08-28 — see
-# cron-freshness.yml). Two daily slots plus the push trigger make a silent multi-day gap unlikely,
-# not impossible. A schema change on main always runs it.
+# cron-freshness.yml). Two daily slots plus the run after every deploy make a silent multi-day gap
+# unlikely, not impossible.
 
 on:
   schedule:
     - cron: "41 5 * * *"
     - cron: "41 17 * * *"
-  push:
+  # After the deploy, never at the merge: the deploy is what applies the migration.
+  workflow_run:
+    workflows: ["Railway deploy (batched)"]
+    types: [completed]
     branches: [main]
-    paths:
-      - prisma/schema.prisma
-      - scripts/check-schema-drift.ts
-      - scripts/schema-drift-baseline.json
-      - scripts/schema-drift-summary.mjs
-      - .github/workflows/schema-drift.yml
   workflow_dispatch:
     inputs:
       report_only:
@@ -71,10 +75,27 @@ concurrency:
 jobs:
   drift:
     name: Check schema drift
+    # A failed deploy put nothing live. It is already a red run of its own.
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # No answer from the site falls back to the tip of main: a false alarm beats measuring nothing.
+      - name: Find the commit production is running
+        id: live
+        run: |
+          set -uo pipefail
+          SHA=$(curl -fsS --retry 3 --retry-delay 10 --max-time 20 https://www.allfantasy.ai/api/af-debug/sha | jq -r '.sha // empty' || true)
+          if [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+            echo "production is running $SHA"
+          else
+            echo "::warning::could not read production's commit -- measuring the tip of main, which may not be deployed yet"
+          fi
+
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.live.outputs.sha }}
 
       - uses: actions/setup-node@v4
         with:
