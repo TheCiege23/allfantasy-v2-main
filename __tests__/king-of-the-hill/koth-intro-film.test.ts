@@ -12,6 +12,7 @@ import { KOTH_DEFAULT_CROWN_BONUS, KOTH_DROP_COUNT_MAX } from '@/lib/king-of-the
 import { getConceptIntroVideoUrl } from '@/lib/league-creation/concept-intro-videos'
 import { LEAGUE_CREATE_OPTIONS_CATALOG_V1 } from '@/lib/league-creation/options-catalog-seed-data'
 import { getLeagueTypeMedia } from '@/lib/league-media/leagueTypeMedia'
+import { firstEntryIntroKinds } from '@/lib/league/post-create-welcome'
 
 const root = (file: string) => path.join(process.cwd(), file)
 const FILM = '/media/league-intros/king-of-the-hill.mp4'
@@ -34,6 +35,10 @@ describe('the King of the Hill intro film', () => {
     expect(getLeagueTypeMedia('king_of_the_hill').introVideo).toBe(FILM)
     expect(getConceptIntroVideoUrl('king_of_the_hill')).toBe(FILM)
     expect(LEAGUE_TYPE_MEDIA.king_of_the_hill?.fallback).toBe(FILM)
+  })
+
+  it.each(['redraft', 'keeper'])('has no other first-entry intro ahead of it in a new %s league', (leagueType) => {
+    expect(firstEntryIntroKinds({ leagueType, leagueVariant: 'king_of_the_hill' })).toEqual([])
   })
 
   it.each([FILM, concept('introPosterUrl'), LEAGUE_TYPE_MEDIA.king_of_the_hill!.video])('%s ships and is a sensible size', (url) => {
