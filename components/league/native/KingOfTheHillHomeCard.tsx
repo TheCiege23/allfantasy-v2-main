@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import { ChevronDown, Crown } from 'lucide-react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { messagesFor } from '@/lib/i18n/messages'
+import { kothHomeMessages } from '@/lib/king-of-the-hill/homeMessages'
 import type { KothHomeView } from '@/lib/king-of-the-hill/service'
 import { kothHistoryLine, kothHomeText } from '@/lib/king-of-the-hill/statusText'
 
@@ -20,6 +23,7 @@ import { kothHistoryLine, kothHomeText } from '@/lib/king-of-the-hill/statusText
  * this week's game. The rules fold away with the history, so the matchups stay on a phone's first screen.
  */
 export function KingOfTheHillHomeCard({ leagueId, compact = false }: { leagueId: string; compact?: boolean }) {
+  const { language, t } = useOptionalLanguage()
   const [status, setStatus] = useState<KothHomeView | null>(null)
 
   useEffect(() => {
@@ -33,7 +37,8 @@ export function KingOfTheHillHomeCard({ leagueId, compact = false }: { leagueId:
   }, [leagueId])
 
   if (!status) return null
-  const text = kothHomeText(status)
+  const m = messagesFor(kothHomeMessages, language)
+  const text = kothHomeText(status, language)
   const history = [...status.history].reverse()
   const shown = compact ? text.lines.slice(0, 1) : text.lines
   const folded = text.lines.slice(shown.length)
@@ -44,9 +49,9 @@ export function KingOfTheHillHomeCard({ leagueId, compact = false }: { leagueId:
   )
 
   return (
-    <section className="nl-card nl-stakes nl-koth" data-format="king_of_the_hill" aria-label="King of the Hill" data-testid="koth-home">
+    <section className="nl-card nl-stakes nl-koth" data-format="king_of_the_hill" aria-label={m.name} data-testid="koth-home">
       <div className="nl-card-label">
-        <span>King of the Hill</span>
+        <span>{m.name}</span>
         <Crown size={16} aria-hidden />
       </div>
       <div className="nl-koth-crown" data-crowned={status.king || status.champion ? 'true' : 'false'}>
@@ -61,9 +66,9 @@ export function KingOfTheHillHomeCard({ leagueId, compact = false }: { leagueId:
       {shown.length > 0 ? lineList(shown, 'koth-home-lines') : null}
       {history.length > 0 || folded.length > 0 ? (
         <details className="nl-koth-history" data-testid="koth-home-history">
-          <summary>{folded.length === 0 ? 'Crown history' : history.length > 0 ? 'Crown rules and history' : 'Crown rules'} <ChevronDown size={16} aria-hidden /></summary>
+          <summary>{folded.length === 0 ? m.history : history.length > 0 ? m.rulesAndHistory : m.rules} <ChevronDown size={16} aria-hidden /></summary>
           {folded.length > 0 ? lineList(folded, 'koth-home-rules') : null}
-          <ul>{history.map((entry) => <li key={`${entry.phase}-${entry.week}`}>{kothHistoryLine(entry)}</li>)}</ul>
+          <ul>{history.map((entry) => <li key={`${entry.phase}-${entry.week}`}>{kothHistoryLine(entry, t)}</li>)}</ul>
         </details>
       ) : null}
     </section>
