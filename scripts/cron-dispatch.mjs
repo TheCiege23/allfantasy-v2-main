@@ -230,13 +230,21 @@ function parseArgs(argv) {
  * fired the registered all-sports rotation instead -- which, on a day NFL leads, spends the whole
  * budget on NFL and never reaches MLB. The base path must still be a registered slow-tier job, so
  * this cannot reach a route the registry does not already list.
+ *
+ * ONE PATH, ONE REQUEST. A route registered under several schedules used to match once per
+ * registration, and each match was rewritten to the path asked for: `import-schedules?odds=1` was
+ * sent five times in a row. An exact match now selects only that job, so a bare path that is itself
+ * a registered job no longer fires its `?mode=` siblings too. A bare path registered ONLY with modes
+ * still selects each mode once.
  */
 export function selectJobs(crons, args) {
   if (args.all) return classifyCrons(crons).slow
   if (args.path) {
     const [wanted, query] = args.path.split('?')
     const matched = classifyCrons(crons).slow.filter((c) => c.path.split('?')[0] === wanted)
-    return query ? matched.map((c) => ({ ...c, path: args.path })) : matched
+    const exact = matched.find((c) => c.path === args.path)
+    if (exact) return [exact]
+    return query ? matched.slice(0, 1).map((c) => ({ ...c, path: args.path })) : matched
   }
   if (args.schedule) return slowTierJobsForSchedule(crons, args.schedule)
   return []
