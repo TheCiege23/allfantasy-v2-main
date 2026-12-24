@@ -211,6 +211,15 @@ describe('importing a league whose managers share one id', () => {
   })
 })
 
+describe('importing a league that some teams have left', () => {
+  it('🛑 the season holds the current teams only', async () => {
+    seedLeague(4)
+    rows('leagueTeam')[3].lifecycleState = 'ARCHIVED'
+    expect(await materializeRedraftSeasonForImportedLeague(L)).toMatchObject({ created: true, rosterCount: 3 })
+    expect(rows('redraftRoster').map((r) => r.teamName).sort()).toEqual(['Team 1', 'Team 2', 'Team 3'])
+  })
+})
+
 describe('a season that was left half-built is completed on the next sync', () => {
   /** What a failed creation left: one row, keyed to the placeholder, labelled as the team whose insert won. */
   function seedHalfBuilt(managerId: (n: number) => string | null) {

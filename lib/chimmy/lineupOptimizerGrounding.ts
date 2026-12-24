@@ -170,7 +170,8 @@ const defaultDeps: LineupOptimizerDeps = {
   resolveWorld: resolveCanonicalWorld,
   loadPlayers: (sport, ids) => resolveNames(normalizeToSupportedSport(sport), ids, MAX_ROSTER_IDS),
   loadNflRoster: loadNflNotificationRoster,
-  enrichPlayers: enrichLineupAvailability,
+  // The directory above has already ruled out who is on no club or not active, so it is not read twice.
+  enrichPlayers: (sport, metadata) => enrichLineupAvailability(sport, metadata, null),
   checkLocks: checkStartedGames,
 }
 

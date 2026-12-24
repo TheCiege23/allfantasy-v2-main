@@ -14,15 +14,14 @@
 import { prisma } from '@/lib/prisma'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { reconcileRosterRedraftLinks } from '@/lib/league-runtime/reconcileRosterRedraftLinks'
-import { materializeRedraftRosterPlayersForLeague } from '@/lib/league-runtime/materializeRedraftRosterPlayers'
+import { materializeRedraftRosterPlayersForLeague, type MaterializeResult } from '@/lib/league-runtime/materializeRedraftRosterPlayers'
 import { newSeasonRosterFields, seasonRosterOwnerKeys } from '@/lib/league-runtime/seasonRosterPlan'
+import { alignFantraxSeasonCalendars, fantraxDailySeasonCalendar } from './fantrax/fantraxSeasonCalendar'
 import { DAILY_SPORT_SEASON_SHAPE, playoffStartWeekFor, type DailySeasonSport } from '@/lib/sportConfig/dailySportSeasonShape'
 import { SOCCER_CONFIG } from '@/lib/sportConfig/configs/soccer'
 import { NCAAB_CONFIG } from '@/lib/sportConfig/configs/ncaab'
 import { usesFantraxPeriodCalendar } from './fantrax/fantraxProSports'
-
-/** Sports whose imported leagues get a season on the canonical tables. */
-const MATERIALIZED_SPORTS = new Set<string>(['NFL', 'NCAAF', 'NBA', 'NHL', 'MLB'])
+import { IMPORTED_SEASON_SPORTS } from './importedSeasonSports'
 
 function isDailySeasonSport(sport: string): sport is DailySeasonSport {
   return Object.prototype.hasOwnProperty.call(DAILY_SPORT_SEASON_SHAPE, sport)
@@ -59,6 +58,8 @@ export interface CanonicalSeasonMaterializationResult {
   seasonId: string | null
   created: boolean
   rosterCount: number
+  /** What the player projection did, when this call created the season and the projection succeeded. */
+  players?: MaterializeResult
   skippedReason?: 'LEAGUE_NOT_FOUND' | 'UNSUPPORTED_SPORT' | 'NO_TEAMS'
 }
 
@@ -89,7 +90,7 @@ export async function materializeRedraftSeasonForImportedLeague(
    * Native NHL and MLB leagues already play full seasons on these same tables.
    */
   const fantraxPeriodSeason = league.platform?.toLowerCase() === 'fantrax' && usesFantraxPeriodCalendar(sport)
-  if (!fantraxPeriodSeason && !MATERIALIZED_SPORTS.has(sport)) {
+  if (!fantraxPeriodSeason && !IMPORTED_SEASON_SPORTS.has(sport)) {
     return { seasonId: null, created: false, rosterCount: 0, skippedReason: 'UNSUPPORTED_SPORT' }
   }
   const seasonYear = league.season ?? new Date().getFullYear()
@@ -104,6 +105,15 @@ export async function materializeRedraftSeasonForImportedLeague(
     })
   }
   if (existing && !fantraxPeriodSeason) {
+    // A re-import may have just stored Fantrax's periods, or changed ones: the season follows them.
+    if (league.platform?.toLowerCase() === 'fantrax') {
+      await alignFantraxSeasonCalendars(leagueId).catch((e) => {
+        console.warn(
+          '[import] Fantrax season calendar could not be aligned; the scheduled sync retries it',
+          JSON.stringify({ leagueId, error: e instanceof Error ? e.message : String(e) }),
+        )
+      })
+    }
     const rosterCount = await prisma.redraftRoster.count({ where: { seasonId: existing.id } })
     /*
      * 🛑 THE ALREADY-MATERIALISED PATH NEEDS THE PLAYERS TOO, AND THIS IS WHERE A FORWARD-ONLY FIX
@@ -125,7 +135,12 @@ export async function materializeRedraftSeasonForImportedLeague(
   }
 
   const teams = await prisma.leagueTeam.findMany({
-    where: { leagueId },
+    /*
+     * An archived team has left the league, and gets no season roster — the rule `completeImportedSeasonRosters`
+     * follows. A first import has none; a league that gets its season months later can (2026-12-24: a
+     * league of 6 teams that also holds 6 archived ones, which would have become a 12-team season).
+     */
+    where: { leagueId, lifecycleState: { not: 'ARCHIVED' } },
     select: {
       id: true,
       externalId: true,
@@ -152,8 +167,21 @@ export async function materializeRedraftSeasonForImportedLeague(
   // The provider's playoff week when it states one. Otherwise football keeps its week 15, and a daily
   // sport takes its own season shape (what a native league of that sport plays): week 15 would end an
   // NBA, NHL or MLB season after 14 weeks, months before the real one does.
-  const playoffStartWeek = league.playoffStartWeek ?? (isDailySeasonSport(sport) ? playoffStartWeekFor(sport) : 15)
-  const totalWeeks = Math.max(playoffStartWeek - 1, 1)
+  // Fantrax names one only in its period calendar, never in this column, so an NBA, NHL or MLB league
+  // there reads its stored periods first (`fantraxSeasonCalendar.ts`).
+  const fantraxPeriods = (league.settings as { fantrax_settings?: Record<string, unknown> | null } | null)?.fantrax_settings
+  const fantraxCalendar = league.platform?.toLowerCase() === 'fantrax'
+    ? fantraxDailySeasonCalendar({
+        sport,
+        lastPeriod: fantraxPeriods?.lastPeriod,
+        firstPlayoffPeriod: fantraxPeriods?.firstPlayoffPeriod,
+        leaguePlayoffStartWeek: league.playoffStartWeek,
+      })
+    : null
+  const playoffStartWeek = fantraxCalendar?.playoffStartWeek
+    ?? league.playoffStartWeek
+    ?? (isDailySeasonSport(sport) ? playoffStartWeekFor(sport) : 15)
+  const totalWeeks = fantraxCalendar?.totalWeeks ?? Math.max(playoffStartWeek - 1, 1)
 
   const defaultWeeks = sport === 'NCAAB' ? NCAAB_CONFIG.defaultSeasonWeeks : SOCCER_CONFIG.defaultSeasonWeeks
   const seasonFields = fantraxPeriodSeason ? fantraxSeasonFields(league, defaultWeeks) : {
@@ -238,7 +266,7 @@ export async function materializeRedraftSeasonForImportedLeague(
    * Non-fatal, like the reconcile above: a league that imported is worth more than a projection
    * that can be re-run, and this is idempotent so a retry costs nothing.
    */
-  await materializeRedraftRosterPlayersForLeague(leagueId, {
+  const players = await materializeRedraftRosterPlayersForLeague(leagueId, {
     sport,
     ...(league.platform?.toLowerCase() === 'sleeper' && !existing ? { freshSleeperSeason: true } : {}),
   }).catch((e) => {
@@ -246,9 +274,10 @@ export async function materializeRedraftSeasonForImportedLeague(
       '[import] redraft roster player materialization failed',
       JSON.stringify({ leagueId, error: e instanceof Error ? e.message : String(e) }),
     )
+    return undefined
   })
 
-  return { seasonId: season.id, created: !existing, rosterCount: rosters.length }
+  return { seasonId: season.id, created: !existing, rosterCount: rosters.length, ...(players ? { players } : {}) }
 }
 
 async function fillMissingRosterAvatars(leagueId: string, seasonId: string) {

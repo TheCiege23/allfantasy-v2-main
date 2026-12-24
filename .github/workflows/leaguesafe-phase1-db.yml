@@ -29,20 +29,6 @@ jobs:
     name: LeagueSafe Phase 1 migration and ledger
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16
-        env:
-          POSTGRES_USER: af_phase1_test
-          POSTGRES_DB: af_leaguesafe_phase1_test
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports:
-          - 55481:5432
-        options: >-
-          --health-cmd "pg_isready -U af_phase1_test -d af_leaguesafe_phase1_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       LS_PHASE1_TEST_DATABASE_URL: postgresql://af_phase1_test@127.0.0.1:55481/af_leaguesafe_phase1_test
       # Keep unrelated database access pinned shut. The suite uses only its guarded URL above.
@@ -50,6 +36,11 @@ jobs:
       DIRECT_URL: postgresql://phase1_guard@127.0.0.1:1/phase1_guard
     steps:
       - uses: actions/checkout@v4
+      # Passwordless, like the URL the suite is given above: the password here only satisfies the script's usage.
+      - name: Start Postgres
+        run: bash scripts/ci/start-postgres.sh 16 postgresql://af_phase1_test:unused@127.0.0.1:55481/af_leaguesafe_phase1_test
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc

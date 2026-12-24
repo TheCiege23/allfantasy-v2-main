@@ -85,6 +85,70 @@ describe('the playoff week when the provider names none', () => {
   })
 })
 
+describe('Fantrax NBA, NHL and MLB seasons use the calendar Fantrax stored', () => {
+  /** 14 is the `League.playoffStartWeek` column default, which is what every Fantrax import carries. */
+  const fantrax = (sport: string, periods?: object, playoffStartWeek: number | null = 14) => ({
+    ...league(sport, playoffStartWeek),
+    platform: 'fantrax',
+    settings: periods ? { fantrax_settings: periods } : {},
+  })
+
+  it.each([
+    ['NBA', { lastPeriod: 21, firstPlayoffPeriod: 20 }, 21, 20],
+    ['NBA', { lastPeriod: 22, firstPlayoffPeriod: 20 }, 22, 20],
+    ['NHL', { lastPeriod: 27, firstPlayoffPeriod: 25 }, 27, 25],
+    // No playoffs: they start one past the last period, as in every other season without them.
+    ['MLB', { lastPeriod: 26, playoffs: { used: false } }, 26, 27],
+  ])('%s %o: %i weeks, playoffs in %i', async (sport, periods, totalWeeks, playoffStartWeek) => {
+    mocks.leagueFindUnique.mockResolvedValue(fantrax(sport, periods))
+    await materializeRedraftSeasonForImportedLeague(`${sport}-league`)
+    expect(createdSeason()).toMatchObject({ totalWeeks, playoffStartWeek, currentWeek: 1, status: 'in_season' })
+  })
+
+  it.each([['NBA', 25, 23], ['NHL', 28, 25], ['MLB', 27, 24]] as const)(
+    '%s with no stored periods takes its sport’s season, not the column default',
+    async (sport, totalWeeks, playoffStartWeek) => {
+      mocks.leagueFindUnique.mockResolvedValue(fantrax(sport))
+      await materializeRedraftSeasonForImportedLeague(`${sport}-league`)
+      expect(createdSeason()).toMatchObject({ totalWeeks, playoffStartWeek })
+    },
+  )
+
+  it('a playoff period with no last period keeps the sport’s length', async () => {
+    mocks.leagueFindUnique.mockResolvedValue(fantrax('NBA', { firstPlayoffPeriod: 21 }))
+    await materializeRedraftSeasonForImportedLeague('NBA-league')
+    expect(createdSeason()).toMatchObject({ totalWeeks: 25, playoffStartWeek: 21 })
+  })
+
+  it('unusable stored periods read as none', async () => {
+    mocks.leagueFindUnique.mockResolvedValue(fantrax('NBA', { lastPeriod: 0, firstPlayoffPeriod: '20' }))
+    await materializeRedraftSeasonForImportedLeague('NBA-league')
+    expect(createdSeason()).toMatchObject({ totalWeeks: 25, playoffStartWeek: 23 })
+  })
+
+  it('a finished season ends on Fantrax’s last period', async () => {
+    mocks.leagueFindUnique.mockResolvedValue({ ...fantrax('NBA', { lastPeriod: 21, firstPlayoffPeriod: 20 }), status: 'complete' })
+    await materializeRedraftSeasonForImportedLeague('NBA-league')
+    expect(createdSeason()).toMatchObject({ status: 'complete', totalWeeks: 21, currentWeek: 21 })
+  })
+
+  it('a week somebody chose stands when nothing is stored, and football is untouched', async () => {
+    mocks.leagueFindUnique.mockResolvedValue(fantrax('NBA', undefined, 18))
+    await materializeRedraftSeasonForImportedLeague('NBA-league')
+    expect(createdSeason()).toMatchObject({ totalWeeks: 17, playoffStartWeek: 18 })
+    mocks.seasonCreate.mockClear()
+    mocks.leagueFindUnique.mockResolvedValue(fantrax('NFL', { lastPeriod: 17, firstPlayoffPeriod: 15 }))
+    await materializeRedraftSeasonForImportedLeague('NFL-league')
+    expect(createdSeason()).toMatchObject({ totalWeeks: 13, playoffStartWeek: 14 })
+  })
+
+  it('another platform’s week 14 is still its own', async () => {
+    mocks.leagueFindUnique.mockResolvedValue({ ...fantrax('NBA', { lastPeriod: 21, firstPlayoffPeriod: 20 }), platform: 'yahoo' })
+    await materializeRedraftSeasonForImportedLeague('NBA-league')
+    expect(createdSeason()).toMatchObject({ totalWeeks: 13, playoffStartWeek: 14 })
+  })
+})
+
 describe('Fantrax period-based seasons', () => {
   it.each(['SOCCER', 'NCAAB'])('%s uses the source calendar and retries roster creation', async (sport) => {
     mocks.leagueFindUnique.mockResolvedValue({

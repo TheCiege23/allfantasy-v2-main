@@ -10,7 +10,9 @@ export function buildTeamAlerts(data:MyTeamData,settings:unknown,now:number):Tea
   if(data.preDraft||data.completed||data.eliminated)return alerts
   // Detect starter problems independently; bench evidence only supplies an alternative.
   const comparisons=eligibleComparisons(data,now)
-  for(const [index,slot] of (data.starters.available?data.starters.data:[]).entries()){
+  // Best ball sets its own lineup each week, so a hurt starter is not a call anybody can make. Deadlines still are.
+  const automaticLineup=Boolean(data.bestBall||league.bestBall||league.lineupMode==='automatic')
+  for(const [index,slot] of (data.starters.available&&!automaticLineup?data.starters.data:[]).entries()){
     const p=slot.player
     if(!p?.ruledOut || !p.kickoff || new Date(p.kickoff).getTime()<=now || new Date(p.kickoff).getTime()-now>7*86400_000)continue
     const alternative=comparisons[index]?.candidates.find(c=>!c.started&&!c.player.ruledOut&&!c.player.onBye&&c.player.kickoff&&new Date(c.player.kickoff).getTime()>now)?.player.name??null

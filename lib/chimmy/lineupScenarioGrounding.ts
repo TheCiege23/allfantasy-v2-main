@@ -243,6 +243,17 @@ const lineupFrom = (before: number | null, after: number | null, delta: number |
 const noLeaguePoints = (week: ScenarioWeek) =>
   `No player on your roster has a week ${week.week} projection that this league's rules can score.`
 
+/** Why each of these players cannot play, in a sentence: on no team is a different fact from hurt. */
+function unavailableDetail(players: ReadonlyArray<{ playerId: string; name: string }>, metadata: ReadonlyMap<string, LineupMetadata>): string {
+  const noTeam = players.filter((p) => metadata.get(p.playerId)?.noTeam)
+  const reported = players.filter((p) => !metadata.get(p.playerId)?.noTeam)
+  const list = (rows: typeof players) => `${rows.map((p) => p.name).join(' and ')} ${rows.length === 1 ? 'is' : 'are'}`
+  return [
+    noTeam.length > 0 ? `${list(noTeam)} not on an NFL team right now.` : null,
+    reported.length > 0 ? `${list(reported)} reported unavailable.` : null,
+  ].filter(Boolean).join(' ')
+}
+
 /* ── Start / sit ───────────────────────────────────────────────────────────────────────────── */
 
 const startSitUnresolved = (reason: StartSitScenarioUnresolvedReason, detail: string): StartSitScenario => ({
@@ -330,7 +341,7 @@ export async function buildStartSitScenario(
     ? await deps.loadAvailability(world.league.sport, new Map(active.flatMap((id) => names.has(id) ? [[id, names.get(id)!] as const] : [])))
     : new Map(active.flatMap((id) => names.has(id) ? [[id, names.get(id)!] as const] : []))
   const unavailable = mine.filter((p) => unavailableForLineup(metadata.get(p.playerId)?.injury))
-  if (unavailable.length) return startSitUnresolved('unavailable_player', `${unavailable.map((p) => p.name).join(' and ')} ${unavailable.length === 1 ? 'is' : 'are'} reported unavailable. Do not start an unavailable player; review an eligible replacement on your platform.`)
+  if (unavailable.length) return startSitUnresolved('unavailable_player', `${unavailableDetail(unavailable, metadata)} Do not start an unavailable player; review an eligible replacement on your platform.`)
   const locks = deps.checkLocks ? await deps.checkLocks({
     sport: world.league.sport, season: Number(basis.week.season), week: basis.week.week,
     players: active.map((id) => ({ playerId: id, name: metadata.get(id)?.name ?? id, team: metadata.get(id)?.team ?? null, gameTime: null })),
@@ -511,11 +522,30 @@ export async function buildWaiverScenario(
   }
 
   const active = activePlayerIds(roster)
+  /*
+   * The feed can still project a player who is hurt or on no team. As the add, he would be sold as points he
+   * cannot score; on the roster, he would make the lineup look better than it is and hide what an add is worth.
+   */
+  let metadata: ReadonlyMap<string, LineupMetadata> = new Map()
+  if (deps.loadAvailability) {
+    const faNames = await deps.loadPlayerNames(world.league.sport, [fa.playerId]).catch(() => new Map() as PlayerNames)
+    metadata = await deps.loadAvailability(world.league.sport, new Map<string, LineupMetadata>([
+      ...active.flatMap((id) => names.has(id) ? [[id, names.get(id)!] as const] : []),
+      [fa.playerId, { ...faNames.get(fa.playerId), name: fa.name, position: fa.position }],
+    ]))
+  }
+  if (unavailableForLineup(metadata.get(fa.playerId)?.injury)) {
+    return waiverUnresolved('add_unavailable', `${unavailableDetail([fa], metadata)} Adding this player would not help your week ${weekNo} lineup.`)
+  }
   const positions = new Map<string, string | null>(active.map((id) => [id, names.get(id)?.position ?? null]))
   positions.set(fa.playerId, fa.position)
   const priced = await priceWeek(basis, [...active, fa.playerId], positions, deps)
+  // Asked before anyone is zeroed: a zero for a hurt player is not a projection for the roster.
+  if (active.every((id) => priced.get(id)!.projectedPoints == null)) return waiverUnresolved('no_league_projections', noLeaguePoints(basis.week))
+  for (const id of active) {
+    if (unavailableForLineup(metadata.get(id)?.injury)) priced.set(id, { ...priced.get(id)!, projectedPoints: 0 })
+  }
   const players = active.map((id) => priced.get(id)!)
-  if (players.every((p) => p.projectedPoints == null)) return waiverUnresolved('no_league_projections', noLeaguePoints(basis.week))
   const incoming = priced.get(fa.playerId)!
 
   const slots = world.league.rosterSettings.starterSlots
