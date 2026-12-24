@@ -250,7 +250,8 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
                   <ul>
                     {filtered.slice(start, start + pageSize).map(r => {
                       const expired = espnExpired && r.platform === 'espn'
-                      const status = !repairing && busy === r.id ? 'syncing' : r.paused ? 'paused' : expired ? 'reconnect' : r.freshness?.state ?? 'never_synced'
+                      const status = !repairing && busy === r.id ? 'syncing' : r.paused ? 'paused' : expired ? 'reconnect'
+                        : r.pasted ? 'pasted' : r.freshness?.state ?? 'never_synced'
                       const last = r.freshness?.lastSyncedAt
                       const href = '/core?league=' + encodeURIComponent(r.id)
                       return (
@@ -277,6 +278,10 @@ export function ManageImports({ active, connectionChanged, spanish: es, leagues,
                                 onClick={() => void sync(r)} aria-label={(importCopy(es).syncPrefix) + r.name}>
                                 <RefreshCw size={15} aria-hidden />{importCopy(es).sync}
                               </button>
+                            )}
+                            {r.pasted && !r.syncKey && (
+                              <Link className="af-mi-connect" href={'/core/sync?league=' + encodeURIComponent(r.id)}
+                                aria-label={importCopy(es).connectPrefix + r.name}>{importCopy(es).connect}</Link>
                             )}
                             <Link href={href} aria-label={(importCopy(es).openPrefix) + r.name}><ChevronRight size={19} aria-hidden /></Link>
                           </div>

@@ -11,6 +11,8 @@ import { getPausedSyncKeys } from './syncPreferences'
 import { isLeagueGoneState, LEAGUE_GONE_ERROR_PREFIX } from '@/lib/import-os/collector/leagueGone'
 import { loadImportedGuillyHealth, type ImportedGuillyHealthView } from '@/lib/guillotine/importedGuillyHealthLoad'
 import { isCommissioner } from '@/lib/commissioner/permissions'
+import { ANOTHER_YAHOO_LEAGUE, pastedYahooLeague, type PastedYahooLeague } from '@/lib/league-import/yahoo/pastedYahooLeague'
+import { yahooReadersOf } from './pastedYahooReaders'
 
 /**
  * League Sync — is THIS league fresh, and what exactly did we read (38a·10).
@@ -61,6 +63,23 @@ export type SyncDataRow = {
     | { kind: 'by-design'; detail: string }
 }
 
+/**
+ * A league that is still only what somebody pasted from Yahoo.
+ *
+ * ⚠ IT GETS ITS OWN STATE BECAUSE EVERY OTHER ONE MISLEADS HERE. It is not failing, stale or gone from Yahoo: it
+ * shows the day its pages were read and nothing is reading it since. The one thing that changes that is
+ * somebody in the league connecting Yahoo, which no other state on this screen would tell them.
+ */
+export type PastedSyncState = PastedYahooLeague & {
+  /** Somebody in the league has connected Yahoo, so a sync has an account to read it with. */
+  canSync: boolean
+  /**
+   * What Yahoo said the last time a sync asked: `other-league` when the number belongs to a league with different
+   * teams, `not-found` when that account sees no such league, `refused` for any other failure (`lastError`).
+   */
+  problem: 'other-league' | 'not-found' | 'refused' | null
+}
+
 export type LeagueSyncData = {
   syncKey?: string | null
   syncPaused?: boolean
@@ -73,7 +92,8 @@ export type LeagueSyncData = {
    * Overall state. `attention` covers stale auth and repeated failures — the
    * two cases where the user can actually do something.
    */
-  status: 'ok' | 'attention' | 'never' | 'paused' | 'gone'
+  status: 'ok' | 'attention' | 'never' | 'paused' | 'gone' | 'pasted'
+  pasted: PastedSyncState | null
   /**
    * Set when the provider answered that this league no longer exists (deleted, or the season was
    * reset under a new id). Not a failure we can retry our way out of: the collector re-asks once
@@ -238,7 +258,12 @@ export async function getLeagueSync(
 
   const provider = resolveProvider(String(league.platform ?? ''))
   const sourceId = league.platformLeagueId?.trim()
-  const syncKey = provider && isImportProviderAvailable(provider) && sourceId ? `${provider}:${sourceId}` : null
+  const pasted = pastedYahooLeague(league)
+  const canSyncPaste =
+    pasted != null &&
+    (await yahooReadersOf({ platformLeagueId: league.platformLeagueId!, season: league.season!, sport: String(league.sport) })).length > 0
+  const syncKey =
+    provider && isImportProviderAvailable(provider) && sourceId && (!pasted || canSyncPaste) ? `${provider}:${sourceId}` : null
   const syncPaused = syncKey != null && pausedKeys.has(syncKey)
 
   const coarse = syncState == null
@@ -285,7 +310,9 @@ export async function getLeagueSync(
     : null
 
   const status: LeagueSyncData['status'] =
-    syncPaused ? 'paused' : providerGone
+    syncPaused ? 'paused' : pasted
+      ? 'pasted'
+      : providerGone
       ? 'gone'
       : lastReadAt == null
       ? 'never'
@@ -403,6 +430,17 @@ export async function getLeagueSync(
             reason: 'no multi-season history has been backfilled for this league',
           },
     status,
+    pasted: pasted && {
+      ...pasted,
+      canSync: canSyncPaste,
+      problem: providerGone
+        ? providerGone.detail?.includes(ANOTHER_YAHOO_LEAGUE)
+          ? 'other-league'
+          : 'not-found'
+        : consecutiveFailures > 0
+          ? 'refused'
+          : null,
+    },
     lastReadAt,
     rostersReadAt,
     lastAttemptedAt,

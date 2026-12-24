@@ -108,6 +108,7 @@ import { runImportedLeagueNormalizationPipeline } from '@/lib/league-import/Impo
 import { buildCanonicalImportBundle } from '@/lib/league-import/canonicalImportNormalizer'
 import {
   ImportedLeagueAlreadyHereError,
+  ImportedLeagueAlreadyLiveError,
   ImportedLeagueConflictError,
   ImportedLeagueConvertedError,
   ImportedLeagueTombstonedError,
@@ -620,6 +621,8 @@ async function commitForOwner(userId: string, req: Pick<NextRequest, 'json'>): P
        * `claimExistingLeagueForMember` in ImportedLeagueCommitService.
        */
       joinedExisting: persisted.joinedExisting === true,
+      /* The account's own pasted copy, which updates from the provider from now on. */
+      pastedCopyNowLive: persisted.pastedCopyNowLive === true,
       /* A team-less league mate: 'co_owner' of a shared team, or a 'viewer'. Unset for a team claim. */
       joinedAs: persisted.joinedAs ?? null,
       /*
@@ -663,6 +666,14 @@ async function commitForOwner(userId: string, req: Pick<NextRequest, 'json'>): P
     if (error instanceof ImportedLeagueAlreadyHereError) {
       return NextResponse.json(
         { error: error.message, code: 'LEAGUE_ALREADY_HERE', hint: 'The commissioner can copy the invite link from the league page.' },
+        { status: 409 },
+      )
+    }
+    /* ⚠ Its own code: `LEAGUE_ALREADY_IMPORTED` makes the screen offer "Update my existing league", and pasted
+       pages can never update a league Yahoo already keeps current. */
+    if (error instanceof ImportedLeagueAlreadyLiveError) {
+      return NextResponse.json(
+        { error: error.message, code: 'LEAGUE_ALREADY_LIVE', leagueId: error.leagueId },
         { status: 409 },
       )
     }

@@ -1,0 +1,56 @@
+# One Yahoo league, first pasted and then read from Yahoo (__tests__/league-import/yahoo-paste-live-db.test.ts), against
+# a real, disposable PostgreSQL: import, "Sync now", background sync, and league mates joining it. Modelled on
+# native-conversion-db.yml. Never production: the spec refuses any DATABASE_URL that is not 127.0.0.1/yahoopaste.
+name: Pasted Yahoo league integration
+on:
+  pull_request:
+    paths:
+      - 'lib/league-import/yahoo/**'
+      - 'lib/league-import/ImportedLeagueCommitService.ts'
+      - 'lib/league-import/joinExistingLeagueAsLeagueMate.ts'
+      - 'lib/league-import/samePlatformLeague.ts'
+      - 'lib/league-import/existingLeagueCopy.ts'
+      - 'lib/league-import/resyncImportUtility.ts'
+      - 'lib/league-import/importedRosterIdentity.ts'
+      - 'lib/league-import/espn/espnPublicMemberImport.ts'
+      - 'lib/league-import/sleeper/SleeperLeagueCreationBootstrapService.ts'
+      - 'lib/import-os/collector/applySleeperLeagueSync.ts'
+      - 'lib/import-os/collector/syncConnectedSleeperLeague.ts'
+      - 'lib/import-os/collector/normalizedLoader.ts'
+      - 'lib/import-os/collector/manualRefresh.ts'
+      - 'lib/import-os/collector/lineupRefresh.ts'
+      # A manager's lineup and trades are found by the season roster's key, which these write, move and read.
+      - 'lib/league-runtime/seasonRosterPlan.ts'
+      - 'lib/league-runtime/releaseSeasonRosterKeys.ts'
+      - 'lib/league-runtime/completeImportedSeasonRosters.ts'
+      - 'lib/redraft/redraftRosterIdentity.ts'
+      - 'prisma/schema.prisma'
+      - '__tests__/league-import/yahoo-paste-live-db.test.ts'
+      - '.github/workflows/yahoo-paste-live-db.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: yahoo-paste-live-db-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  integration:
+    name: Pasted Yahoo league real database
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql://yahoopaste:yahoopaste-test-only@127.0.0.1:55494/yahoopaste
+      DIRECT_URL: postgresql://yahoopaste:yahoopaste-test-only@127.0.0.1:55494/yahoopaste
+      RUN_YAHOO_PASTE_DB: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/ci/start-postgres.sh 18 "$DATABASE_URL"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Create isolated test schema
+        run: node scripts/prisma-cli-guard.cjs db push --skip-generate
+      - name: Paste a league, connect Yahoo, sync it, and bring league mates in
+        run: npx vitest run __tests__/league-import/yahoo-paste-live-db.test.ts

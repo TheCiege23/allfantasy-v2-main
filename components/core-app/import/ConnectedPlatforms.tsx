@@ -37,6 +37,7 @@ import {
   getImportProviderLabel,
 } from '@/lib/league-import/provider-ui-config'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
+import { connectYahooHref } from '@/lib/yahoo/connectYahoo'
 
 type AuthRow = {
   platform: string
@@ -111,7 +112,7 @@ const CREDENTIAL_FREE_PLATFORMS = new Set<string>(['fleaflicker'])
  * Back to THIS tab. It used to return to `/settings`, which is the Settings hub — so a finished
  * (or failed) Yahoo connect landed on a page that showed neither the platform row nor the result.
  */
-const YAHOO_CONNECT_HREF = `/api/auth/yahoo?returnTo=${encodeURIComponent('/settings?tab=connected')}`
+const YAHOO_CONNECT_HREF = connectYahooHref('/settings?tab=connected')
 
 export type ConnectedPlatformsProps = {
   /** From the profile — Sleeper lives there, not in LeagueAuth. */

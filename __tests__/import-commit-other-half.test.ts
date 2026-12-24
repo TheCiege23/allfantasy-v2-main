@@ -40,6 +40,7 @@ vi.mock('@/lib/league-import/ImportedLeagueCommitService', () => ({
   ImportedLeagueConvertedError: class ImportedLeagueConvertedError extends Error {},
   ImportedLeagueTombstonedError: class ImportedLeagueTombstonedError extends Error {},
   ImportedLeagueAlreadyHereError: class ImportedLeagueAlreadyHereError extends Error {},
+  ImportedLeagueAlreadyLiveError: class ImportedLeagueAlreadyLiveError extends Error {},
 }))
 
 vi.mock('@/lib/league/collegePro/linkHalves', () => ({ linkHalves: h.linkHalves }))

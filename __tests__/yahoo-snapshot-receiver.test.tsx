@@ -79,6 +79,19 @@ describe('YahooSnapshotReceiver ready loop', () => {
     expect(readyCount()).toBe(atArrival)
   })
 
+  it('sends them to review on the Yahoo screen, the only one the paste panel is on', async () => {
+    const checklist = {
+      leagueId: '123', leagueName: null, settings: true, standings: true, draft: false, teams: [], unmatchedRosters: [], ready: true, missing: [],
+      links: { settings: '', standings: '', draft: '' },
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ page: 'standings', checklist }), { status: 200 })))
+    render(<YahooSnapshotReceiver />)
+    act(sendPage)
+    vi.useRealTimers()
+    const review = await screen.findByRole('link', { name: /Review & import/ })
+    expect(review.getAttribute('href')).toBe('/import?provider=yahoo&yahooLeague=123')
+  })
+
   it('tells the user what to do when the page is slow, and not before', () => {
     render(<YahooSnapshotReceiver />)
     act(() => vi.advanceTimersByTime(YAHOO_READY_SLOW_HINT_MS - 1))

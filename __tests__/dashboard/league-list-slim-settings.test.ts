@@ -161,5 +161,19 @@ describe('dashboard league list — rosterDetail', () => {
     const { leagues } = (await getDashboardLeagueListForUser(USER, { rosterDetail: 'count' })) as { leagues: any[] }
     expect(leagues.find((l) => l.id === 'sized').teamCount).toBe(3)
   })
-})
 
+  it('marks the Yahoo league that is still only a paste, which its reader cannot tell without settings', async () => {
+    const readAt = '2026-12-20T00:00:00.000Z'
+    // Two leagues, so two numbers: the list folds copies of one league together.
+    const yahoo = (id: string, number: string, lastSyncedAt: string) => ({
+      ...leagueRow(id), platform: 'yahoo', platformLeagueId: `nfl.l.${number}`, lastSyncedAt: new Date(lastSyncedAt),
+    })
+    const stamp = { yahoo_settings: { source: 'yahoo_paste_snapshot', snapshot_updated_at: readAt } }
+    db.answers['league.findMany'] = () => [yahoo('pasted', '424242', readAt), yahoo('live', '7', '2026-12-21T00:00:00.000Z')]
+    db.rawResult = () => [{ id: 'pasted', settings: stamp }, { id: 'live', settings: stamp }]
+    const { leagues } = await getDashboardLeagueListForUser(USER)
+    const pastedOf = (id: string) => (leagues as Array<{ id: string; pasted?: unknown }>).find((l) => l.id === id)?.pasted
+    expect(pastedOf('pasted')).toEqual({ yahooLeagueId: '424242', pastedAt: readAt })
+    expect(pastedOf('live')).toBeNull()
+  })
+})

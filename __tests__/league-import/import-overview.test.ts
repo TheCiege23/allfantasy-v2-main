@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { includesRow, clearFilters, orderPlatforms, summarize } from '@/components/core-app/import/importStatus'
+import { includesRow, clearFilters, needsAttention, orderPlatforms, summarize } from '@/components/core-app/import/importStatus'
 import type { Existing } from '@/components/core-app/import/useImportHistory'
 
 const row: Existing = {
@@ -19,6 +19,13 @@ describe('import overview', () => {
   it('uses actual timestamps and preserves pending sync states', () => {
     const pending = { ...row, freshness: { state: 'never_synced' as const, lastSyncedAt: null } }
     expect(summarize([pending], 'ok')).toEqual({ fresh: 0, issues: 0, paused: 0, other: 1, last: 0 })
+  })
+  it('a pasted copy is neither fresh nor a problem, however old it is', () => {
+    const pasted = { ...row, platform: 'yahoo' as const, pasted: true }
+    const old = { ...pasted, freshness: { state: 'stale' as const, lastSyncedAt: row.freshness.lastSyncedAt } }
+    expect(summarize([pasted, old], 'ok')).toMatchObject({ fresh: 0, issues: 0, other: 2 })
+    expect(needsAttention(old, 'ok')).toBe(false)
+    expect(needsAttention({ ...old, pasted: false }, 'ok')).toBe(true)
   })
   it('orders available providers by history and never recommends an unavailable platform', () => {
     const options = [{ provider: 'mfl' }, { provider: 'yahoo' }, { provider: 'sleeper' }]
