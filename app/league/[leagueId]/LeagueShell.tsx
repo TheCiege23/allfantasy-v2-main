@@ -383,6 +383,8 @@ export type LeagueShellProps = {
    * our snapshot uuid. Omitted (undefined) → `league.platformLeagueId`, as before.
    */
   sourceLinkLeagueId?: string | null
+  /** An imported Fantrax league's week by its own period dates, for the War Room. Null for every other league. */
+  calendarWeek?: number | null
   playoffBracket?: PlayoffBracketStatus
   competitionTrackerEnabled?: boolean
   userId: string
@@ -426,6 +428,7 @@ export function LeagueShell({
   allLeagues,
   leagueRail = null,
   sourceLinkLeagueId,
+  calendarWeek = null,
   playoffBracket,
   competitionTrackerEnabled = false,
   userId,
@@ -2284,6 +2287,7 @@ export function LeagueShell({
               leagueRail={leagueRail}
               leagueId={league.id}
               selectedLeague={selectedLeague}
+              calendarWeek={calendarWeek}
               dynastyChatClock={dynastyChatClock}
               userTeam={userTeam}
               teamSlots={teamSlots}
@@ -2620,6 +2624,7 @@ function LeagueTabRouter({
   tabDefs,
   leagueId,
   selectedLeague,
+  calendarWeek,
   dynastyChatClock = null,
   userTeam,
   teamSlots,
@@ -2670,6 +2675,8 @@ function LeagueTabRouter({
   tabDefs: TabDef[]
   leagueId: string
   selectedLeague: UserLeague
+  /** See `LeagueShellProps.calendarWeek`. */
+  calendarWeek: number | null
   /** "Year N · YYYY" for a dynasty league's chat header, from the raw league row (createdAt). */
   dynastyChatClock?: DynastySeasonClock | null
   userTeam: LeagueTeam | null
@@ -3343,7 +3350,7 @@ function LeagueTabRouter({
     case 'finance':
       return <FinanceTab leagueId={leagueId} isCommissioner={isCommissioner} />
     case 'war_room':
-      return <WarRoomTab league={selectedLeague} sport={sport} />
+      return <WarRoomTab league={selectedLeague} sport={sport} calendarWeek={calendarWeek} />
     case 'ai_coaching':
       return <AICoachingTab league={selectedLeague} userTeam={userTeam} sport={sport} />
     case 'history':

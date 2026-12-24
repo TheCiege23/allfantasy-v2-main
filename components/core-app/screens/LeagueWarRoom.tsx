@@ -27,7 +27,8 @@ export function LeagueWarRoom({
       data={scout}
       native={native}
       gamePlanHref={'/core/war-room?view=plan&league=' + id}
-      matchupHref={href('matchup')}
+      /* Matchup opens the last synced week by itself. When that is behind, the link names the week shown here. */
+      matchupHref={scout.matchupWeek != null ? `/core/matchup?league=${id}&week=${scout.matchupWeek}` : href('matchup')}
       standingsHref={href('standings')}
       tradesHref={href('trades')}
       edge={scoutEdge}

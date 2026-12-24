@@ -67,6 +67,11 @@ describe('Dynasty War Room order', () => {
     expect(screen.getByTestId('league-war-room-tab').querySelector('header')?.textContent).toContain('Dynasty war room · NFL · Week 9')
   })
 
+  it.each([['Dynasty', DYNASTY], ['Redraft', REDRAFT]])("%s: an imported league's own calendar wins over the week saved at its last sync", (label, league) => {
+    render(<WarRoomTab league={league as never} sport="NFL" calendarWeek={10} />)
+    expect(screen.getByTestId('league-war-room-tab').querySelector('header')?.textContent).toContain(`${label} war room · NFL · Week 10`)
+  })
+
   it('control: a redraft league still opens on the upsell, then its own panel', () => {
     render(<WarRoomTab league={REDRAFT as never} sport="NFL" />)
     expect(screen.queryByTestId('stub-game-plan')).toBeNull()
