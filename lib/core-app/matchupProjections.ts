@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { sleeperLookupId, withTeamDefenseIds } from './rosterIdCrosswalk'
 import { lineupCrosswalkToSleeperIds, lineupRegistryNames, type LineupRegistryName } from './lineupCrosswalk'
 import { readRegistryInjuryStatus, registryStatusKey } from './registryInjuryStatus'
+import { taxiIdsOf } from './dynastyLeagueHome'
 import { isDailyFormSport } from '@/lib/projections/dailySportForm'
 import { readImportedRosterMetadata } from '@/lib/league-import/importedPlayerMetadata'
 import { isAtRisk, isRuledOut } from './injuryStatus'
@@ -102,7 +103,10 @@ export type SideProjections = {
    * is not repeated here. Read in the same pass as the absences, so the two cannot disagree; the
    * board shows it as a Q / D tag beside the name. Absent (not empty) when nothing was read.
    */
-  reserves?: { you: string[]; opponent: string[] }
+  /** Who each side has parked on injured reserve and taxi, by the id the roster holds. */
+  reserves?: { you: ParkedIds; opponent: ParkedIds }
+  /** A parked player's current designation and reason, by the id the roster holds. */
+  parkedStatus?: Record<string, { status: string; detail: string | null }>
   injuryDetails?: Record<string, string>
   outBySleeperId?: Record<string, string>
   atRiskBySleeperId?: Record<string, string>
@@ -112,6 +116,8 @@ export type SideProjections = {
     opponent: BestBallCandidate[]
   }
 }
+
+export type ParkedIds = { ir: string[]; taxi: string[] }
 
 export type BestBallCandidate = {
   playerId: string
@@ -206,6 +212,18 @@ export async function loadSideProjections(args: {
   const yourPlayers = bestBall ? rosterPlayers(args.yourPlatformUserId) : []
   const oppPlayers = bestBall ? rosterPlayers(args.opponentPlatformUserId) : []
   const rosterIds = [...yourIds, ...oppIds, ...yourPlayers, ...oppPlayers].filter(isResolvableId)
+  /*
+   * Injured reserve and taxi ride along on the same reads as the starters: the id crosswalk and the one
+   * availability query. They are never priced, so they stay out of `rosterIds`. A player activated since
+   * the last sync is in the live lineup and still parked in the stored row: the lineup wins.
+   */
+  const parked = (key: string, lineup: readonly string[]): ParkedIds => {
+    const taxi = taxiIdsOf(dataByUser.get(key)).filter((id) => !lineup.includes(id))
+    const reserve = [...new Set(rosterList(dataByUser.get(key), 'reserve'))]
+    return { ir: reserve.filter((id) => !taxi.includes(id) && !lineup.includes(id)), taxi }
+  }
+  const reserves = { you: parked(args.yourPlatformUserId, yourIds), opponent: parked(args.opponentPlatformUserId, oppIds) }
+  const parkedIds = [...reserves.you.ir, ...reserves.you.taxi, ...reserves.opponent.ir, ...reserves.opponent.taxi].filter(isResolvableId)
 
   /*
    * ⚠ `fantasyProjection.playerId` IS A SLEEPER ID, so an ESPN roster priced
@@ -223,7 +241,7 @@ export async function loadSideProjections(args: {
   const playerCrosswalk = await lineupCrosswalkToSleeperIds(
     String(league?.platform ?? ''),
     String(league?.sport ?? 'NFL'),
-    rosterIds,
+    [...rosterIds, ...parkedIds],
   ).catch(() => new Map<string, string>())
   /*
    * ⚠ AN ESPN D/ST IS `-16000 - proTeamId` (`-16002` is BUF) AND THE PLAYER CROSSWALK DOES NOT
@@ -255,7 +273,10 @@ export async function loadSideProjections(args: {
    */
   const canScore = hasScoringRules(scoring) || (pointBoard && byPlayer.size > 0)
   const { unavailableBySleeperId, atRiskBySleeperId, outBySleeperId, injuryDetails } = canScore
-    ? await readPlayerAvailability({ sport: String(league?.sport ?? 'NFL'), season, week, sleeperIds: lookupIds })
+    ? await readPlayerAvailability({
+        sport: String(league?.sport ?? 'NFL'), season, week,
+        sleeperIds: [...new Set([...lookupIds, ...parkedIds.map(lookupOf).filter((x): x is string => x != null)])],
+      })
     : { unavailableBySleeperId: new Map<string, Unavailable>(), injuryDetails: {} as Record<string, string>, outBySleeperId: {} as Record<string, string>, atRiskBySleeperId: {} as Record<string, string> }
 
   /*
@@ -265,7 +286,7 @@ export async function loadSideProjections(args: {
    */
   const sport = String(league?.sport ?? 'NFL')
   const registryNames = isDailyFormSport(sport)
-    ? await lineupRegistryNames(leaguePlatform, sport, [...new Set(rosterIds.filter((id) => lookupOf(id) == null))])
+    ? await lineupRegistryNames(leaguePlatform, sport, [...new Set([...rosterIds, ...parkedIds].filter((id) => lookupOf(id) == null))])
         .catch(() => new Map<string, LineupRegistryName>())
     : new Map<string, LineupRegistryName>()
   if (canScore && registryNames.size > 0) {
@@ -372,10 +393,12 @@ export async function loadSideProjections(args: {
       you: candidates(yourPlayers, args.yourPlatformUserId),
       opponent: candidates(oppPlayers, args.opponentPlatformUserId),
     } } : {}),
-    reserves: {
-      you: rosterList(dataByUser.get(args.yourPlatformUserId), 'reserve'),
-      opponent: rosterList(dataByUser.get(args.opponentPlatformUserId), 'reserve'),
-    },
+    reserves,
+    parkedStatus: Object.fromEntries(parkedIds.flatMap((id) => {
+      const key = lookupOf(id) ?? registryStatusKey(id)
+      const status = outBySleeperId[key] ?? atRiskBySleeperId[key]
+      return status ? [[id, { status, detail: injuryDetails[key] ?? null }]] : []
+    })),
     registryNames,
     importedNames: {
       ...readImportedRosterMetadata(dataByUser.get(args.opponentPlatformUserId), leaguePlatform),

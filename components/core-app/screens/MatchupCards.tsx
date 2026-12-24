@@ -16,6 +16,8 @@ import type {
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import { useMessages } from '@/components/i18n/useMessages'
 import { matchupScreenMessages } from '@/lib/core-app/messages/matchupScreen'
+import { matchupDetailsMessages, statusLabel } from '@/lib/core-app/messages/matchupDetails'
+import { playerStatusCode } from '@/lib/core-app/playerStatusTag'
 import { playerGameMark } from '@/lib/core-app/redraftCoreScoreBug'
 import { slotFamily } from '@/lib/core-app/matchupInsights'
 import '@/components/core-app/af-matchup.css'
@@ -183,6 +185,7 @@ function PlayerHalf({
 }) {
   const { language } = useOptionalLanguage()
   const m = useMessages(matchupScreenMessages)
+  const details = useMessages(matchupDetailsMessages)
   const copy = (english: string) => coreUiCopy(english, language)
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null)
   const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null)
@@ -272,7 +275,7 @@ function PlayerHalf({
           ))}
           {cell.injury ? (
             <span className="af-mu-inj" title={cell.injury}>
-              {cell.injury === 'Q' ? 'Questionable' : cell.injury === 'GTD' ? 'Game-time decision' : cell.injury}
+              {statusLabel(cell.injury, playerStatusCode(cell.injury), details)}
             </span>
           ) : null}
         </div>
@@ -285,7 +288,7 @@ function PlayerHalf({
           <div className="af-mu-reason">{cell.injuryDetail}</div>
         ) : null}
         {cell.designation && !/^out$/i.test(cell.designation) ? (
-          <div className="af-mu-reason">{/^ir$/i.test(cell.designation) ? 'Injured reserve' : cell.designation}</div>
+          <div className="af-mu-reason">{statusLabel(cell.designation, playerStatusCode(cell.designation), details)}</div>
         ) : null}
         {/*
           Once his game is FINAL: his club's result, then his box score (lib/core-app/matchupGameLine.ts).

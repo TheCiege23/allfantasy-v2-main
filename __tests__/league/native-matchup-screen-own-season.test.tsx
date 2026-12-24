@@ -315,7 +315,7 @@ describe('This week', () => {
     stubFetch({
       '/matchup-center': () => payload(7, {}, {
         left: side('rA', 'Aces', 681, [{ ...slot('Starter One', 400), slotLabel: 'FLEX' }]),
-        reserves: { capacity: 1, you: ['Reserved'], opponent: [] },
+        reserves: { irSlots: 1, taxiSlots: null, you: { ir: [{ id: 'r1', name: 'Reserved' }], taxi: [] }, opponent: { ir: [], taxi: [] } },
         headToHead: { wins: 1, losses: 0, ties: 0, meetings: [{ season: 2025, week: 2, you: 99, them: 90 }] },
       }),
       '/scoring/matchups': () => ({ season: 2026, week: 7, matchups: [], games: [] }),
