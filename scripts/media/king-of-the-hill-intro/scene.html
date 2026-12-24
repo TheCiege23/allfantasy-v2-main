@@ -16,6 +16,9 @@
  * WHAT THE WORDS MAY SAY. One film plays for every King of the Hill league, whatever its commissioner
  * chose, so each line has to be true for all of them: the bonus is 0 to 50 (10 by default), the players
  * lost are 0 to 3, and the crown is defended by matchup or by top score (lib/king-of-the-hill/rules.ts).
+ *
+ * KEEP THE TOP LEFT CLEAR. The player's "Tap for sound" button sits there, and on a phone it covers the
+ * first 800 x 300 of this 1920 x 1080 picture. So the words live low, and nothing that matters goes there.
  */
 const W = 1920, H = 1080
 const canvas = document.getElementById('c')
@@ -244,18 +247,18 @@ function climbers(at, z, t) {
 // ── 2. Top score takes it ──
 const SCORES = [['98.4', 0.5], ['121.7', 0.74], ['143.2', 1], ['109.9', 0.61], ['87.6', 0.4]]
 function sceneScore(t) {
-  world({ cx: 1200, cy: 330 - t * 14, z: 0.8 }, t + 3, 0.8); shade([[0, 0.72], [0.4, 0.22], [1, 0.6]])
-  const base = 1080, gap = 340
+  world({ cx: 1200, cy: 420 - t * 14, z: 0.8 }, t + 3, 0.8); shade([[0, 0.3], [0.4, 0.12], [0.74, 0.6], [1, 0.86]])
+  const base = 770, gap = 340
   SCORES.forEach(([score, k], i) => {
-    const grow = outCubic(span(t, 0.15 + i * 0.05, 1.15)), h = 420 * k * grow, x = W / 2 + (i - 2) * gap, top = base - h, win = i === 2 ? span(t, 1.2, 1.45) : 0
+    const grow = outCubic(span(t, 0.15 + i * 0.05, 1.15)), h = 330 * k * grow, x = W / 2 + (i - 2) * gap, top = base - h, win = i === 2 ? span(t, 1.2, 1.45) : 0
     const s = g.createLinearGradient(0, top, 0, base); s.addColorStop(0, win ? '#ffe48c' : TEAM[i]); s.addColorStop(1, 'rgba(12,6,26,.9)')
     if (i === 2) glow(x, top, 420, win * 0.9)
-    g.fillStyle = s; g.beginPath(); g.roundRect(x - 104, top, 208, h + 60, 18); g.fill(); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(x - 86, top + 6, 172, 5)
-    if (grow > 0.15) { g.font = '64px Anton'; g.textAlign = 'center'; g.fillStyle = win > 0.5 ? '#3a1c00' : '#fff'; g.fillText((Number(score) * grow).toFixed(1), x, top + 88) }
-    person(x, top + 4, 168, TEAM[i], { arms: win ? outBack(win) : 0.08, step: win ? 0 : Math.sin(t * 5 + i) * 0.3 })
-    if (i === 2 && t > 1.0) { const d = inCubic(span(t, 1.0, 1.32)), cy = top - 158; crown(x, lerp(cy - 420, cy, d), 128, { rot: (1 - d) * 0.6, light: 1 + win }); burst(x, cy, t - 1.32, 50, 380, 9); glint(x + 30, cy - 80, 74, Math.sin(span(t, 1.6, 2.2) * Math.PI)) }
+    g.fillStyle = s; g.beginPath(); g.roundRect(x - 104, top, 208, h, 18); g.fill(); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(x - 86, top + 6, 172, 5)
+    if (grow > 0.15) { g.font = '62px Anton'; g.textAlign = 'center'; g.fillStyle = win > 0.5 ? '#3a1c00' : '#fff'; g.fillText((Number(score) * grow).toFixed(1), x, top + 82) }
+    person(x, top + 4, 142, TEAM[i], { arms: win ? outBack(win) : 0.08, step: win ? 0 : Math.sin(t * 5 + i) * 0.3 })
+    if (i === 2 && t > 1.0) { const d = inCubic(span(t, 1.0, 1.32)), cy = top - 132; crown(x, lerp(cy - 420, cy, d), 118, { rot: (1 - d) * 0.6, light: 1 + win }); burst(x, cy, t - 1.32, 50, 380, 9); glint(x + 30, cy - 80, 74, Math.sin(span(t, 1.6, 2.2) * Math.PI)) }
   })
-  vignette(); headline('TOP SCORE TAKES THE CROWN', W / 2, 200, 164, t, { at: 0.05 }); line('Your first week makes the first King', W / 2, 306, t, { at: 0.4 })
+  vignette(); headline('TOP SCORE TAKES THE CROWN', W / 2, 926, 160, t, { at: 0.05 }); line('Your first week makes the first King', W / 2, 1024, t, { at: 0.4 })
 }
 
 // ── The robot king, cut out of the brand picture ──
@@ -282,9 +285,9 @@ function throneRoom(t, x, y) {
 function sceneBonus(t) {
   throneRoom(t, 1440, 520); robot(1440, 540, lerp(1120, 1190, span(t, 0, 2.2))); embers(t + 2, 0.9, 5)
   vignette(); const pop = outBack(span(t, 0.1, 0.45))
-  glow(560, 420, 620, 0.35 * clamp(pop)); g.save(); g.translate(560, 560); g.scale(pop, pop); headline('+10', 0, 0, 470, 9); g.restore(); burst(560, 400, t - 0.25, 70, 720, 14)
-  headline('POINTS EVERY WEEK', 560, 770, 146, t, { at: 0.35 })
-  line('The King’s bonus. Your', 560, 888, t, { at: 0.65 }); line('commissioner can change it.', 560, 976, t, { at: 0.65 })
+  glow(560, 500, 560, 0.35 * clamp(pop)); g.save(); g.translate(560, 650); g.scale(pop, pop); headline('+10', 0, 0, 350, 9); g.restore(); burst(560, 500, t - 0.25, 70, 720, 14)
+  headline('POINTS EVERY WEEK', 560, 822, 142, t, { at: 0.35 })
+  line('The King’s bonus. Your', 560, 922, t, { at: 0.65 }); line('commissioner can change it.', 560, 1006, t, { at: 0.65 })
 }
 
 // ── 4. Losing the crown ──
@@ -297,38 +300,38 @@ function starCard(x, y, rot, color, a) {
 function sceneFall(t) {
   const hit = 0.45, shake = t > hit ? Math.exp(-(t - hit) * 6) * 16 : 0
   g.save(); g.translate(Math.sin(t * 88) * shake, 0)
-  const at = world({ cx: 1200, cy: 470, z: 0.98 }, t + 6, lerp(1, 0.4, span(t, hit, 1.1))); const [px, py] = at(PEAK.x, PEAK.y + 6)
-  shade([[0, 0.55], [0.36, 0.14], [0.66, 0.2], [1, 0.82]]); glow(px, py, 1100, 0.32 * span(t, hit, 0.8), 'red')
+  const at = world({ cx: 1200, cy: 500, z: 0.98 }, t + 6, lerp(1, 0.4, span(t, hit, 1.1))); const [px, py] = at(PEAK.x, PEAK.y + 6)
+  shade([[0, 0.2], [0.4, 0.08], [0.68, 0.5], [1, 0.88]]); glow(px, py, 1100, 0.32 * span(t, hit, 0.8), 'red')
   burst(px, py - 40, t - hit, 60, 560, 17, '#ff8a8a')
   ;[[430, -0.1, TEAM[1]], [W / 2, 0.03, TEAM[0]], [1490, 0.11, TEAM[3]]].forEach(([x, rot, c], i) => {
     const k = span(t, 0.5 + i * 0.13, 1.35 + i * 0.13); if (k <= 0) return
-    const e = outCubic(k), y = lerp(py - 40, 610, e) - Math.sin(k * Math.PI) * 120, bob = Math.sin(t * 3 + i) * 5 * e
+    const e = outCubic(k), y = lerp(py - 40, 492, e) - Math.sin(k * Math.PI) * 120, bob = Math.sin(t * 3 + i) * 5 * e
     starCard(lerp(px, x, e), y + bob, rot + (1 - e) * (i - 1.2) * 2.4, c, clamp(k * 4))
   })
   // The crown is knocked off the top and tumbles down the right side, in front of everything.
   const roll = Math.min(Math.max(0, t - hit), 1.6)
   crown(px + roll * 520, py + roll * roll * 330 - Math.sin(clamp(roll / 0.6) * Math.PI) * 60, 240, { rot: roll * 4.4, light: 1 - clamp(roll) * 0.6, a: 1 - span(t, 1.55, 1.95) }); g.restore()
-  vignette(); headline('LOSE IT AND YOUR STARS GO', W / 2, 206, 166, t, { at: 0.5 })
-  line('Up to 3 top scorers hit waivers,', W / 2, 902, t, { at: 1.35 }); line('and any manager can bid on them', W / 2, 996, t, { at: 1.35 })
+  vignette(); headline('LOSE IT AND YOUR STARS GO', W / 2, 838, 156, t, { at: 0.5 })
+  line('Up to 3 top scorers hit waivers,', W / 2, 936, t, { at: 1.35 }); line('and any manager can bid on them', W / 2, 1022, t, { at: 1.35 })
 }
 
 // ── 5. The playoffs ──
 function scenePlayoffs(t) {
-  const x0 = W / 2, y0 = 640; throneRoom(t, x0, y0 - 60); shade([[0, 0.55], [0.4, 0.2], [1, 0.5]])
+  const x0 = W / 2, y0 = 530; throneRoom(t, x0, y0 - 40); shade([[0, 0.3], [0.5, 0.1], [0.76, 0.5], [1, 0.8]])
   const draw = inOut(span(t, 0.1, 1.05)); g.lineCap = 'round'; g.lineJoin = 'round'
   const path = (pts, k, color, w) => { // the first k of a polyline
     const seg = pts.slice(1).map((p, i) => Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1])); let left = seg.reduce((a, b) => a + b, 0) * k
     g.strokeStyle = color; g.lineWidth = w; g.beginPath(); g.moveTo(...pts[0]); for (let i = 0; i < seg.length && left > 0; i++) { const q = Math.min(1, left / seg[i]); g.lineTo(lerp(pts[i][0], pts[i + 1][0], q), lerp(pts[i][1], pts[i + 1][1], q)); left -= seg[i] } g.stroke()
   }
-  for (const d of [-1, 1]) for (const [i, y] of [[0, 420], [1, 560], [2, 740], [3, 880]]) {
-    const mid = i < 2 ? 490 : 810, live = (d === -1 && i === 2) || (d === 1 && i === 1), x = x0 + d * 760
+  for (const d of [-1, 1]) for (const [i, y] of [[0, 346], [1, 466], [2, 594], [3, 714]]) {
+    const mid = i < 2 ? 406 : 654, live = (d === -1 && i === 2) || (d === 1 && i === 1), x = x0 + d * 760
     const pts = [[x, y], [x0 + d * 560, y], [x0 + d * 560, mid], [x0 + d * 370, mid], [x0 + d * 370, y0], [x0 + d * 190, y0]]
     path(pts, Math.min(draw, live ? 1 : 0.42), live ? '#ffcf5e' : 'rgba(178,160,226,.55)', live ? 13 : 9)
     g.fillStyle = TEAM[(i + (d > 0 ? 2 : 0)) % 5]; g.strokeStyle = live ? '#ffe08a' : 'rgba(255,255,255,.4)'; g.lineWidth = 5; g.beginPath(); g.roundRect(x - 92, y - 42, 184, 84, 18); g.fill(); g.stroke()
     person(x, y + 38, 76, '#ffffff', { arms: live ? draw : 0.05, rim: 0 })
   }
   const pop = outBack(span(t, 0.95, 1.3)); if (pop > 0) { glow(x0, y0, 560, 0.8); crown(x0, y0 + 130, 340 * pop, { light: 1.4 }); burst(x0, y0, t - 1.0, 90, 760, 23); glint(x0 + 80, y0 - 96, 130, Math.sin(span(t, 1.35, 1.95) * Math.PI)) }
-  vignette(); headline('WIN THE PLAYOFFS', W / 2, 206, 190, t, { at: 0.05 }); line('The champion is crowned King', W / 2, 1010, t, { at: 0.45, size: 78 })
+  vignette(); headline('WIN THE PLAYOFFS', W / 2, 926, 170, t, { at: 0.05 }); line('The champion is crowned King', W / 2, 1028, t, { at: 0.45, size: 76 })
 }
 
 // ── 6. Take the hill ──
@@ -338,9 +341,9 @@ function sceneKing(t) {
   robot(x, y, lerp(1230, 1140, outCubic(span(t, 0, 1))))
   ;[[-372, -270], [-405, 60], [372, -270], [0, 420], [405, 60]].forEach(([dx, dy], i) => { const k = outBack(span(t, 0.15 + i * 0.09, 0.6 + i * 0.09)), sz = 150 * k; if (k <= 0) return; glow(x + dx * k, y + dy * k, 130, 0.5); g.save(); g.translate(x + dx * k, y + dy * k + Math.sin(t * 2.4 + i * 1.3) * 9); g.rotate(Math.sin(t * 1.3 + i) * 0.18); g.drawImage(BALLS[i], -sz / 2, -sz / 2, sz, sz); g.restore() })
   embers(t + 1, 1, 5)
-  vignette(); headline('KING OF', 90, 400, 250, t, { at: 0.1, align: 'left' }); headline('THE HILL', 90, 668, 250, t, { at: 0.2, align: 'left' })
-  line('Take the crown. Keep it.', 96, 796, t, { at: 0.55, align: 'left', size: 72 })
-  const k = span(t, 0.85, 1.2); if (k > 0) { g.save(); g.globalAlpha = k; g.drawImage(CREST, 92, 872, 124, 124); g.font = '78px Anton'; g.textAlign = 'left'; g.fillStyle = '#fff'; g.shadowColor = '#000'; g.shadowBlur = 16; g.fillText('ALLFANTASY', 240, 964); g.restore() }
+  vignette(); headline('KING OF', 90, 526, 226, t, { at: 0.1, align: 'left' }); headline('THE HILL', 90, 762, 226, t, { at: 0.2, align: 'left' })
+  line('Take the crown. Keep it.', 96, 874, t, { at: 0.55, align: 'left', size: 72 })
+  const k = span(t, 0.85, 1.2); if (k > 0) { g.save(); g.globalAlpha = k; g.drawImage(CREST, 92, 916, 112, 112); g.font = '72px Anton'; g.textAlign = 'left'; g.fillStyle = '#fff'; g.shadowColor = '#000'; g.shadowBlur = 16; g.fillText('ALLFANTASY', 228, 1000); g.restore() }
 }
 
 /** The wordless loop behind the create-league tile. Everything in it repeats every LOOP seconds. */
