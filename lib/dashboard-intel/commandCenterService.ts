@@ -31,21 +31,12 @@ import { listLeagueDrafts } from '@/lib/draft-intel/sleeperDraftIntelService'
 import { listAfLeagueTrades } from '@/lib/league-trade-engine/tradeService'
 import { getNflInjuries, injuryForName } from '@/lib/sports-data/playerAssetsService'
 import { pricesOnDynastyChart } from '@/lib/core-app/valueBook'
+import { isBestBallLeagueRow } from '@/lib/core-app/leagueBestBall'
+import { liveLeagueRosters } from '@/lib/sleeper/liveLeagueFeed'
 
-const SLEEPER = 'https://api.sleeper.app/v1'
 const CACHE_PREFIX = 'command-center:v3:'
 const CACHE_TTL_MS = 10 * 60 * 1000
 const MAX_LEAGUES = 12
-
-async function j<T>(path: string): Promise<T | null> {
-  try {
-    const res = await fetch(`${SLEEPER}${path}`, { cache: 'no-store' })
-    if (!res.ok) return null
-    return (await res.json()) as T
-  } catch {
-    return null
-  }
-}
 
 function withTimeout<T>(p: Promise<T | null>, ms: number): Promise<T | null> {
   return Promise.race([
@@ -53,8 +44,6 @@ function withTimeout<T>(p: Promise<T | null>, ms: number): Promise<T | null> {
     new Promise<null>((resolve) => setTimeout(() => resolve(null), ms)),
   ])
 }
-
-type WireRoster = { roster_id: number; owner_id: string | null; players?: string[] | null; starters?: string[] | null }
 
 // ── Payload types ────────────────────────────────────────────────────────────
 export type FeedSeverity = 'crit' | 'warn' | 'info' | 'ok'
@@ -403,7 +392,7 @@ async function buildCommandCenter(userId: string): Promise<CommandCenterPayload>
     }
 
     // ── Lineup gaps (live roster feed) ──
-    const rosters = await withTimeout(j<WireRoster[]>(`/league/${sid}/rosters`), 3000)
+    const rosters = await withTimeout(liveLeagueRosters(sid), 3000)
     const myRoster = sleeperUserId
       ? (rosters ?? []).find((r) => r.owner_id === sleeperUserId) ?? null
       : null
@@ -412,7 +401,17 @@ async function buildCommandCenter(userId: string): Promise<CommandCenterPayload>
       const inSeason = ['in_season', 'active', 'playoffs'].includes(
         String(league.lifecycleState ?? league.status ?? '').toLowerCase(),
       )
-      if (empty > 0 && inSeason) {
+      /*
+       * Best ball fills its own lineup, so its open slots are not a call anybody can make. Read only when there
+       * is something to say: `settings` is the one signal some imports carry, and it is not small.
+       */
+      const lineupRow = empty > 0 && inSeason
+        ? await prisma.league.findUnique({
+            where: { id: league.id },
+            select: { bestBallMode: true, leagueVariant: true, leagueType: true, settings: true },
+          }).catch(() => null)
+        : null
+      if (empty > 0 && inSeason && !(lineupRow && isBestBallLeagueRow(lineupRow))) {
         feed.push({
           id: `lineup:${league.id}`,
           leagueId: league.id,

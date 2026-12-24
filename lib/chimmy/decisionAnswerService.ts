@@ -212,6 +212,8 @@ async function prepareSingleDecisionAnswer(args: DecisionArgs): Promise<ChimmyDe
     if (scenario?.status === 'unresolved') {
       const remedy = scenario.reason === 'unavailable_player'
         ? 'Choose an available player whose game has not started. Ask for a full lineup check to compare eligible replacements, then confirm the slot and AutoSubs on your platform.'
+        : scenario.reason === 'add_unavailable'
+          ? 'Name another player to add, or ask what this one is worth to hold for later weeks.'
         : scenario.reason === 'players_locked'
           ? 'Keep already-started players in place. Compare players with future kickoffs and confirm individual locks and AutoSubs on your platform.'
           // A re-sync cannot make a foreign league's player ids matchable, so it is not offered as the fix.
