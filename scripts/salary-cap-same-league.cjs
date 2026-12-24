@@ -74,6 +74,23 @@ module.exports=async function chain({league,db,managers,login,play,bid,rookieVis
   const opened=await findRoom(room.id)
   assert.equal(opened.status,'in_progress')
   for(const id of ids)assert.equal(opened.auctionBudgets[id],270)
+  const unlocked=async fn=>{
+    for(let n=0;;n++){
+      const result=await fn()
+      if(n>=5||!result.error?.startsWith('Auction busy;'))return result
+      await new Promise(resolve=>setTimeout(resolve,200))
+    }
+  }
+  const settle=async (id,playerId)=>{
+    const result=await unlocked(()=>auction.resolveAuctionWin(leagueId))
+    if(!result.sold&&result.error==='No player on the block'){
+      // A scheduled draft tick may have sealed the exact lot before this worker.
+      const picks=(await findRoom(id)).picks.filter(p=>p.playerId===playerId)
+      assert.equal(picks.length,1,'scheduled award')
+      return {sold:true,winnerRosterId:picks[0].rosterId}
+    }
+    return result
+  }
   const expire=id=>db.draftSession.update({where:{id},data:{timerEndAt:new Date(0)}})
   const order=opened.slotOrder.map(s=>s.rosterId)
   const total=size*opened.rounds
@@ -90,11 +107,11 @@ module.exports=async function chain({league,db,managers,login,play,bid,rookieVis
       await post(ids.indexOf(nominator),draft+'auction/nominate',vet)
       await post(ids.indexOf(winner),draft+'auction/bid',{amount,contractYears:3})
     }else{
-      ok(await auction.nominatePlayer(leagueId,vet,nominator))
-      ok(await auction.placeBid(leagueId,winner,amount,3))
+      ok(await unlocked(()=>auction.nominatePlayer(leagueId,vet,nominator)))
+      ok(await unlocked(()=>auction.placeBid(leagueId,winner,amount,3)))
     }
     await expire(room.id)
-    const award=await auction.resolveAuctionWin(leagueId)
+    const award=await settle(room.id,vet.playerId)
     assert.ok(award.sold,award.error||'unsold lot '+n)
     assert.equal(award.winnerRosterId,winner)
     if((n+1)%(size*5)===0)log('sales',n+1,total)
@@ -169,9 +186,9 @@ module.exports=async function chain({league,db,managers,login,play,bid,rookieVis
     const rosterId=live.slotOrder[slot].rosterId
     const player={playerId:entries[n].playerId,playerName:entries[n].name,position:pos,team:'FA'}
     if(method==='auction'){
-      ok(await auction.nominatePlayer(leagueId,player,rosterId))
+      ok(await unlocked(()=>auction.nominatePlayer(leagueId,player,rosterId)))
       await expire(live.id)
-      const sale=await auction.resolveAuctionWin(leagueId)
+      const sale=await settle(live.id,player.playerId)
       assert.ok(sale.sold,sale.error)
     }else{
       ok(await submitPick({leagueId,...player,rosterId,source:'user',madeByUserId:managers[ids.indexOf(rosterId)],expectedOverall:n+1}))

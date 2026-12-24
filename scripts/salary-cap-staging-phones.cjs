@@ -372,6 +372,7 @@ async function runFull({rows,owner,server,browser}){
     const page=await browser.newPage({viewport:mobile?{width:390,height:844}:{width:1440,height:900},isMobile:mobile,hasTouch:mobile})
     page.on('pageerror',e=>console.log('CAP_DEVICE pageerror',e.name,e.message.slice(0,65)))
     const client={
+      close:()=>page.close(),
       goto:url=>page.goto(url,{waitUntil:'domcontentloaded',timeout:30000}),
       url:()=>page.url(),
       async act(stage,input={}){
