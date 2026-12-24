@@ -31,6 +31,16 @@ describe('refresh-lineups route — one league', () => {
     expect(h.refresh).toHaveBeenCalledWith({ userId: 'me', leagueId: null })
   })
 
+  it('says when nothing changed, so the tab cache does not load the next screen twice for it', async () => {
+    const reply = async (...statuses: string[]) => {
+      h.refresh.mockResolvedValue({ total: 2, attempted: statuses.map((status) => ({ runKey: 'k', provider: 'sleeper', status })), remaining: 0 })
+      return (await POST(req())).headers.get('x-af-unchanged')
+    }
+    expect(await reply('unchanged', 'failed')).toBe('1')
+    expect(await reply('unchanged', 'refreshed')).toBeNull()
+    expect(await reply('unchanged', 'busy')).toBeNull() // another run is still writing that one
+  })
+
   it('ignores anything that is not a plain short id, rather than passing it on', async () => {
     for (const body of ['{"leagueId":{"in":["a","b"]}}', '{"leagueId":"a b; drop"}', `{"leagueId":"${'x'.repeat(65)}"}`, 'not json']) {
       h.refresh.mockClear()

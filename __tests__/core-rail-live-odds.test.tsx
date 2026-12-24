@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { resetRailOddsCache } from '@/components/core-app/useRailOdds'
+import { resetScreenLoads, screenRequest, trackScreen } from '@/lib/core-app/screenLoads'
 
 /*
  * The /core league list's live layer (2026-10-30): what needs you (from the tab badges' own facts),
@@ -103,6 +104,20 @@ describe('the /core league list, live layer', () => {
   it('no delay, no note', () => {
     const c = open()
     expect(c.querySelector('[data-testid="rail-delayed-note"]')).toBeNull()
+  })
+
+  it('asks for the odds only once the screen behind the list has streamed in', async () => {
+    const asked = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/api/core/rail-odds')).length
+    const loaded = trackScreen(screenRequest('/core', { headers: { rsc: '1' } }))
+    try {
+      open()
+      await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
+      expect(asked()).toBe(0)
+      act(() => { loaded(null) })
+      expect(asked()).toBe(1)
+    } finally {
+      resetScreenLoads()
+    }
   })
 
   it('draws the odds bar from the Matchup board once the list opens; a finished game draws none', async () => {

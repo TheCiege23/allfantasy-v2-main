@@ -3,6 +3,7 @@
 import { useEffect, useRef, useTransition } from "react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { refreshInBackground } from "@/lib/core-app/deployGuard"
+import { landedOnStaleScreen, noteWrite, resetScreenLoads, screenRequest, trackScreen, writeCount } from "@/lib/core-app/screenLoads"
 
 /**
  * Keeps the 30-second tab cache (`experimental.staleTimes.dynamic` in next.config.js) honest.
@@ -18,18 +19,28 @@ import { refreshInBackground } from "@/lib/core-app/deployGuard"
  * cache, it corrects itself a moment later — stale-while-revalidate, the way Sleeper behaves.
  * Nothing happens until you navigate, so a write costs no extra render while you stay put.
  *
+ * ⚠ ONLY WHAT CAME FROM THE CACHE NEEDS CORRECTING (2026-12-24). A screen the router asked the server for AFTER the
+ * write is already right, and refreshing it loaded the same page twice, side by side. `screenLoads.ts` keeps that
+ * score. Moving between tabs of one section still refreshes, because the frame around them is not fetched again.
+ *
  * ⚠ NOT EVERY POST IS A WRITE. Analytics, tracking, previews, analysis, AI/Chimmy questions and chat
- * all POST without changing what any tab shows — and some fire per keystroke or per message.
+ * all POST without changing what any tab shows — and some fire per keystroke or per message. The device's time zone
+ * is sent on every open, and a language switch refreshes the page itself.
  * `SKIP_PATH` keeps them from triggering a refresh; a write it wrongly skips only means that one
  * change can show up to 30s late, exactly as before this cache existed it would have shown at once.
+ * A route that is asked often and usually changes nothing can say so with `UNCHANGED_HEADER`.
  */
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"])
 
 export const SKIP_PATH =
-  /\/(analytics|telemetry|track|tracking|events?|beacon|vitals?|logs?|typing|presence|heartbeat|ping|unread|seen|search|previews?|analy[sz]e|evaluate|estimate|simulate|ai|chimmy|chat|auth|af-debug)(\/|$)|preview|analytics|telemetry|track-/i
+  /\/(analytics|telemetry|track|tracking|events?|beacon|vitals?|logs?|typing|presence|heartbeat|ping|unread|seen|search|previews?|analy[sz]e|evaluate|estimate|simulate|ai|chimmy|chat|auth|af-debug|time-context|i18n)(\/|$)|preview|analytics|telemetry|track-/i
 
-let writeSeq = 0
+/** Set by a route whose write turned out to change nothing (the automatic lineup check, most of the time). */
+export const UNCHANGED_HEADER = "x-af-unchanged"
+
+export { writeCount }
+
 let patchedFetch: typeof fetch | null = null
 let originalFetch: typeof fetch | null = null
 
@@ -57,18 +68,22 @@ export function isAppWrite(input: RequestInfo | URL, init?: RequestInit): boolea
   return !SKIP_PATH.test(path)
 }
 
-export function writeCount(): number {
-  return writeSeq
-}
-
 function installFetchWatch() {
   if (typeof window === "undefined" || patchedFetch) return
   originalFetch = window.fetch
   const base = originalFetch
   patchedFetch = async function watchedFetch(input: RequestInfo | URL, init?: RequestInit) {
-    const response = await base.call(window, input, init)
+    const loaded = trackScreen(screenRequest(input, init))
+    let response: Response
     try {
-      if (response.ok && isAppWrite(input, init)) writeSeq += 1
+      response = await base.call(window, input, init)
+    } catch (error) {
+      loaded(null)
+      throw error
+    }
+    loaded(response)
+    try {
+      if (response.ok && isAppWrite(input, init) && response.headers.get(UNCHANGED_HEADER) !== "1") noteWrite()
     } catch {
       /* watching must never break a request */
     }
@@ -84,30 +99,25 @@ export function __resetRouterCacheFreshnessForTests() {
   }
   patchedFetch = null
   originalFetch = null
-  writeSeq = 0
+  resetScreenLoads()
 }
 
 export function RouterCacheFreshness() {
   const router = useRouter()
-  const pathname = usePathname()
+  const pathname = usePathname() ?? "" // Typed as always set, but null is possible (Next's compat types).
   const search = useSearchParams()?.toString() ?? ""
   const [, startTransition] = useTransition()
-  const seen = useRef<number | null>(null)
-  const firstUrl = useRef(true)
+  const from = useRef("")
 
   useEffect(() => {
     installFetchWatch()
   }, [])
 
   useEffect(() => {
-    if (firstUrl.current) {
-      // The page just loaded fresh from the server: nothing cached to correct.
-      firstUrl.current = false
-      seen.current = writeSeq
-      return
-    }
-    if (seen.current === writeSeq) return
-    seen.current = writeSeq
+    const previous = from.current
+    from.current = pathname
+    // The first page came fresh from the server with this document, before any write: nothing to correct.
+    if (!landedOnStaleScreen(previous, pathname, search)) return
     void refreshInBackground(() => startTransition(() => router.refresh()))
   }, [pathname, search, router])
 

@@ -8,13 +8,17 @@
  * looking at yet.
  *
  * A streamed document fires `load` only when its last card has arrived, so that is the signal for a full page load.
- * After an in-app navigation the document is already complete and nothing marks the end of the new screen's stream,
- * so the wait is a short fixed one.
+ * After an in-app navigation the document is already complete, so the signal is the router's own request for the
+ * screen ending (screenLoads.ts). A fixed 2.5 s stood in for it at first and fired in the middle of every slow open.
  */
+import { whenScreensLoaded } from '@/lib/core-app/screenLoads'
+
 export const AFTER_NAVIGATION_MS = 2_500
 
-export function afterPageLoad(run: () => void): () => void {
+/** `settleMs`: how long after a navigation to look, for work that needs no pause of its own pass 0. */
+export function afterPageLoad(run: () => void, settleMs = AFTER_NAVIGATION_MS): () => void {
   let cancelled = false
+  let stopWaiting = () => {}
   let timer: ReturnType<typeof setTimeout> | null = null
   const start = () => {
     if (!cancelled) run()
@@ -24,10 +28,16 @@ export function afterPageLoad(run: () => void): () => void {
     if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(start, { timeout: 2_000 })
     else timer = setTimeout(start, 200)
   }
-  if (document.readyState === 'complete') timer = setTimeout(start, AFTER_NAVIGATION_MS)
-  else window.addEventListener('load', settled, { once: true })
+  const look = () => {
+    stopWaiting = whenScreensLoaded(start)
+  }
+  if (document.readyState === 'complete') {
+    if (settleMs > 0) timer = setTimeout(look, settleMs)
+    else look()
+  } else window.addEventListener('load', settled, { once: true })
   return () => {
     cancelled = true
+    stopWaiting()
     window.removeEventListener('load', settled)
     if (timer) clearTimeout(timer)
   }

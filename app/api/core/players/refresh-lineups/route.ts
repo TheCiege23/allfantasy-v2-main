@@ -51,6 +51,9 @@ export async function POST(request: Request) {
    * and let the reload that follows rebuild from the new rows. Never throws.
    */
   if (count('refreshed') > 0) await invalidateHomePortfolio(auth.userId)
+  // Said in a header so the tab cache does not take this automatic check for a change the reader made, and load the
+  // next screen twice for it (RouterCacheFreshness.tsx). `busy` is another run still writing, so that one may change.
+  const unchanged = count('refreshed') === 0 && count('busy') === 0
   return NextResponse.json({
     total: result.total,
     remaining: result.remaining,
@@ -59,5 +62,5 @@ export async function POST(request: Request) {
     busy: count('busy'),
     skipped: count('skipped'),
     failed: count('failed'),
-  })
+  }, unchanged ? { headers: { 'x-af-unchanged': '1' } } : undefined)
 }
