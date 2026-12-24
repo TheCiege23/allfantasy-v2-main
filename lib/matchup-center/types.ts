@@ -75,6 +75,11 @@ export type MatchupSidePayload = {
   afProjectedTotal?: number | null
   /** How many starters `afProjectedTotal` covers. */
   afProjectedFrom?: number
+  /**
+   * King of the Hill: the bonus the crown pays this team. Already inside `totalPoints` and both projected
+   * totals; carried so the card can say why the total is more than the starters add up to.
+   */
+  crown?: import('@/lib/matchup-center/nativeMatchupModel').CrownBonus | null
   starters: MatchupPlayerSlot[]
   remainingStarters: number
   /**

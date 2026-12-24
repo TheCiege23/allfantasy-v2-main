@@ -228,6 +228,16 @@ describe('buildNativeStarters', () => {
 })
 
 describe('withBoardProjections (scoreboard projections, 2026-11-28)', () => {
+  it('adds the King of the Hill’s bonus to his projection and his win chance', async () => {
+    const { withBoardProjections } = await import('@/lib/matchup-center/nativeMatchupModel')
+    const g = game('g', 'a', 'b')
+    const [plain] = withBoardProjections([g], new Map([['a', { total: 100, complete: true }], ['b', { total: 100, complete: true }]]))
+    expect([plain.home.projectedPoints, plain.homeWinProbability]).toEqual([100, 0.5])
+    const [king] = withBoardProjections([{ ...g, home: { ...g.home, crown: { points: 0, perWeek: 10 } } }], new Map([['a', { total: 100, complete: true }], ['b', { total: 100, complete: true }]]))
+    expect(king.home.projectedPoints).toBe(110)
+    expect(king.away?.projectedPoints).toBe(100)
+    expect(king.homeWinProbability).toBeCloseTo(110 / 210, 5)
+  })
   const game = (id: string, home: string, away: string | null): import('@/lib/matchup-center/nativeMatchupModel').NativeBoardGame => ({
     id, kind: 'regular', label: null, status: 'upcoming', mine: false,
     home: { rosterId: home, teamName: home, totalPoints: null },

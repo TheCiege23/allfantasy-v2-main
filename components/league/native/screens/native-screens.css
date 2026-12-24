@@ -1012,3 +1012,10 @@ html[data-mode="light"] .nls-week-alert-names { color: #c2410c; }
 .nls-ir-return a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .nls-ir-return-tag { white-space: nowrap; font-size: 11px; }
 .nls li[data-ir-return] { scroll-margin-top: 104px; box-shadow: inset 3px 0 #5aa8ff; background: color-mix(in srgb, #1d77cd 14%, var(--surface)); }
+
+/* King of the Hill (2026-12-24): "King +10" beside the King's score, wherever his score is drawn. */
+.nls-crown { display: inline-flex; align-items: center; gap: 4px; width: fit-content; color: var(--gold, var(--warn)); font-size: 12px; font-weight: 700; line-height: 1.3; white-space: nowrap; }
+.nls-crown svg { flex: none; }
+.nls-lp-side[data-align=right] > .nls-crown { justify-self: end; }
+.nls-board-line > .nls-crown { margin-right: auto; font-family: inherit; }
+.nls-side[data-side=right] .nls-crown { margin-left: auto; }

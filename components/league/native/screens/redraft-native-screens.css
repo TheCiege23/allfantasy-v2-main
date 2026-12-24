@@ -87,7 +87,7 @@
 .nls-rd-bug-main { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 16px; }
 .nls-rd-bug-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .nls-rd-bug-side[data-side=right] { align-items: flex-end; text-align: right; }
-.nls-rd-bug-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.nls-rd-bug-name { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
 .nls-rd-bug-side[data-side=right] .nls-rd-bug-name { flex-direction: row-reverse; }
 .nls-rd-bug-name strong { overflow: hidden; color: var(--text); font-size: 17px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .nls-rd-bug-name .nls-avatar { width: 36px; height: 36px; border-width: 1px; font-size: 12px; }
@@ -277,7 +277,8 @@
   .nl-workspace[data-format=redraft] .nls-mrow .nls-pts { font-size: 15px; }
   .nls-rd-bug { gap: 14px; padding: 16px; }
   .nls-rd-bug-main { gap: 8px; }
-  .nls-rd-bug-name strong { font-size: 14px; }
+  /* Two lines, not one cut short: a long name ran across the middle into the other team's (2026-12-24). */
+  .nls-rd-bug-name strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 14px; line-height: 1.25; white-space: normal; }
   .nls-rd-bug-name .nls-avatar { display: none; }
   .nls-rd-bug-pts { font-size: 38px; }
   .nls-rd-bug-vs { padding-bottom: 8px; }
