@@ -104,7 +104,7 @@ export function __resetRouterCacheFreshnessForTests() {
 
 export function RouterCacheFreshness() {
   const router = useRouter()
-  const pathname = usePathname()
+  const pathname = usePathname() ?? "" // Typed as always set, but null is possible (Next's compat types).
   const search = useSearchParams()?.toString() ?? ""
   const [, startTransition] = useTransition()
   const from = useRef("")
@@ -117,7 +117,7 @@ export function RouterCacheFreshness() {
     const previous = from.current
     from.current = pathname
     // The first page came fresh from the server with this document, before any write: nothing to correct.
-    if (!landedOnStaleScreen(previous, pathname ?? "", search)) return
+    if (!landedOnStaleScreen(previous, pathname, search)) return
     void refreshInBackground(() => startTransition(() => router.refresh()))
   }, [pathname, search, router])
 

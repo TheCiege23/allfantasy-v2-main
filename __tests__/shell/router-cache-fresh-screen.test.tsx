@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  * as a change the reader had made, so the page they were ALREADY loading was loaded a second time beside it: 15 s for
  * two, 6 s for the one time it was asked for once.
  */
-const nav = vi.hoisted(() => ({ path: '/', search: '', refresh: vi.fn() }))
+const nav = vi.hoisted(() => ({ path: '/' as string | null, search: '', refresh: vi.fn() }))
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: nav.refresh }),
   usePathname: () => nav.path,
@@ -41,7 +41,7 @@ const ask = (url: string, headers: Record<string, string> = {}) =>
 
 function mount() {
   const { rerender } = render(<RouterCacheFreshness />)
-  return (path: string, search = '') => {
+  return (path: string | null, search = '') => {
     nav.path = path
     nav.search = search
     act(() => rerender(<RouterCacheFreshness />))
@@ -101,6 +101,15 @@ describe('a screen fetched after the change is not fetched again', () => {
     go('/core')
     expect(nav.refresh).toHaveBeenCalledTimes(1)
   })
+})
+
+it('an address the router does not know yet (null) is survived, and the next screen still judged', async () => {
+  const go = mount()
+  go(null)
+  await write()
+  await ask('/core')
+  go('/core')
+  expect(nav.refresh).not.toHaveBeenCalled()
 })
 
 describe('posts the app sends by itself are not changes', () => {
