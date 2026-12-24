@@ -318,7 +318,9 @@ import { recordCompletedSpan, recordRootDuration, recordRootNumber } from '@/lib
 import { loopBusyPctSince, markLoop } from '@/lib/observability/loopBusy'
 import { CoreHomeCards, emptyHomeLoads, type HomeLoads } from '@/components/core-app/home/HomeCards'
 import { ConnectLeagueCard } from '@/components/core-app/home/ConnectLeagueCard'
-import { traceCard } from '@/lib/observability/cardTelemetry'
+import { traceCard as traceRead, type CoreCardRead } from '@/lib/observability/cardTelemetry'
+import { HOME_SHELL_MS, HOME_CARD_MS, HOME_LANDING_MS, homeRead, onHomeTimeout } from '@/lib/core-app/homeReadBudget'
+import { HomeReadFailure } from '@/components/core-app/home/HomePanels'
 import {
   applyHomeScope,
   FAVORITES_COOKIE,
@@ -842,7 +844,10 @@ export default async function AfCorePage({
    * The "follow your teams" prompt (lib/follows/teamFollows): shown once — never seen, follows none,
    * follows available. Read in the same wave; it never throws (a failed read answers false).
    */
-  const [leagueListPayload, pausedSyncKeys, leaguePrefs, teamFollowPromptEligible, viewerPersonalSkin] = await Promise.all([
+  const appliesHomeScope = activeKey === 'home' && segment !== 'dashboard-v2' && !selectedLeagueId
+  // One shared budget after authentication. Never render a timed-out portfolio as zero leagues.
+  const shellDeadline = appliesHomeScope ? Date.now() + HOME_SHELL_MS : null
+  const listWave = await homeRead('league-list', Promise.all([
     shellTimer.time(
       'leagueList',
       getDashboardLeagueListForUser(userId, { rosterDetail: 'count', requireCoreLeagues: true }).catch(() => null),
@@ -852,7 +857,9 @@ export default async function AfCorePage({
     shellTimer.time('followPrompt', shouldShowTeamFollowPrompt(userId)),
     // The viewer's own skin (AF Pro) for the home views. Same wave, never throws; the plan is checked only when one is saved.
     shellTimer.time('personalSkin', getViewerPersonalSkin(userId)),
-  ])
+  ]), shellDeadline).catch(onHomeTimeout)
+  if (!listWave) return <HomeReadFailure />
+  const [leagueListPayload, pausedSyncKeys, leaguePrefs, teamFollowPromptEligible, viewerPersonalSkin] = listWave
   shellTimer.lap('listWave')
   const leagues = (leagueListPayload?.leagues ?? []) as unknown as UserLeague[]
 
@@ -974,7 +981,9 @@ export default async function AfCorePage({
     view: sp.view,
     openChat: sp.openChat,
   })
-  const lastLeagueRead = leagueFirstLanding ? readLastLeague(userId) : Promise.resolve(null)
+  const lastLeagueRead = leagueFirstLanding
+    ? homeRead('last-league', readLastLeague(userId), Date.now() + HOME_LANDING_MS).catch(() => null)
+    : Promise.resolve(null)
   // The chat bar's newest line (phase 2). Started here, awaited just before the shell renders.
   const leagueChatPreviewRead =
     leagueFirst && selectedLeagueRow ? readLeagueChatPreview(selectedLeagueRow.id, userId) : Promise.resolve(null)
@@ -1228,13 +1237,11 @@ export default async function AfCorePage({
    *
    * 🛑 ON THE CROSS-LEAGUE HOME IT NOW STARTS AFTER THE HOME'S CARDS (2026-11-22, owner's OK). Building the
    * rail's boards beside the cards held the server at 90–95% busy and slowed every card; see railAfterCards.ts.
-   * Every other screen, and the league-first landing, starts it at once, as before.
+   * A league-first redirect can open the gate early, but only for an eligible league.
    */
-  const railGate =
-    activeKey === 'home' && segment !== 'dashboard-v2' && !selectedLeagueId && !leagueFirstLanding
-      ? createRailGate()
-      : openRailGate()
-  const railMatchupsRead = railGate.opened.then(() => timeShell('railMatchups', getRailMatchups(
+  const railGate = appliesHomeScope ? createRailGate() : openRailGate()
+  let abandoned = false
+  const railMatchupsRead = railGate.opened.then(() => abandoned ? null : homeRead('rail', timeShell('railMatchups', getRailMatchups(
     userId,
     playedLeagues.map((l) => ({
       id: l.id,
@@ -1250,7 +1257,7 @@ export default async function AfCorePage({
           isDynasty: l.isDynasty,
         }) === 'guillotine',
     })),
-  ).catch(() => null)))
+  ).catch(() => null)), appliesHomeScope ? Date.now() + HOME_CARD_MS : null).catch(onHomeTimeout))
   const shellReads = Promise.all([
     timeShell('activity', getCoreActivitySnapshot(
       playedLeagues.map((league) => league.id),
@@ -1414,12 +1421,18 @@ export default async function AfCorePage({
    * model-admin-authorization-policy.test.ts follows. It costs no time: the reads above
    * have already started, so this waits beside them rather than in front of them.
    */
-  const isAdmin = await timeShell(
+  const isAdmin = await homeRead('admin', timeShell(
     'admin',
     getAdminAccessState()
       .then((state) => state.status === 'admin')
       .catch(() => false),
-  )
+  ), shellDeadline).catch(onHomeTimeout)
+  const ready = await homeRead('shell', Promise.all([shellReads, railHubsRead, railExileRead, chimmyPlanRead]), shellDeadline).catch(onHomeTimeout)
+  if (!ready || isAdmin === null) {
+    abandoned = true
+    railGate.releaseAfter(Promise.resolve())
+    return <HomeReadFailure />
+  }
   const modelAdminAllowed = segment === 'model-admin' && isAdmin
 
   const [
@@ -1433,9 +1446,7 @@ export default async function AfCorePage({
     access,
     railPlayoffBrackets,
     railRecords,
-  ] = await shellReads
-  await railHubsRead
-  await railExileRead
+  ] = ready[0]
   shellTimer.lap('shellWave')
 
   /*
@@ -1444,18 +1455,21 @@ export default async function AfCorePage({
    * be the target — the same list the `?league=` authorisation check above uses.
    */
   if (leagueFirstLanding) {
-    // The landing needs this week's head-to-head before it can redirect, so it alone waits for the rail.
-    const railMatchups = await railMatchupsRead
-    const landing = resolveLeagueFirstLanding({
-      lastLeagueId: await lastLeagueRead,
-      playedLeagueIds: playedLeagues.map((l) => l.id),
-      headToHeadLeagueIds: new Set(
-        Object.values(railMatchups?.byLeague ?? {})
-          .filter((m) => !m.unpaired)
-          .map((m) => m.leagueId),
-      ),
-    })
-    if (landing) {
+    const memory = { lastLeagueId: await lastLeagueRead, playedLeagueIds: playedLeagues.map(l => l.id) }
+    // No eligible target means no redirect. Keep the normal Home card priority in that case.
+    const fallback = resolveLeagueFirstLanding({ ...memory, headToHeadLeagueIds: new Set() })
+    if (fallback) {
+      railGate.releaseAfter(Promise.resolve())
+      // If pairing is slow, open the authorized league home without guessing a matchup.
+      const railMatchups = await homeRead('landing', railMatchupsRead, Date.now() + HOME_LANDING_MS).catch(onHomeTimeout)
+      const landing = resolveLeagueFirstLanding({
+        ...memory,
+        headToHeadLeagueIds: new Set(
+          Object.values(railMatchups?.byLeague ?? {})
+            .filter((m) => !m.unpaired)
+            .map((m) => m.leagueId),
+        ),
+      }) ?? fallback
       // A landing pays the whole shell and then renders it again on the target URL — log it.
       shellTimer.done({ screen: activeKey, redirect: true, leagues: playedLeagues.length })
       redirect(landing)
@@ -1600,7 +1614,7 @@ export default async function AfCorePage({
    * says "Included with AF Pro: N left today" instead of quoting a token price they will not pay.
    * Null for plans without Chimmy and on any failure — the price then shows exactly as before.
    */
-  const chimmyPlanState = await chimmyPlanRead
+  const chimmyPlanState = ready[3]
   const chimmyPlanAllowance = chimmyPlanState ? planAllowanceMeta(chimmyPlanState, chimmyPlanState.remaining > 0) : null
 
   /*
@@ -1668,7 +1682,6 @@ export default async function AfCorePage({
     leaguePrefs.favorites !== null ? serializeFavoriteIds(leaguePrefs.favorites) : cookieJar.get(FAVORITES_COOKIE)?.value,
     playedLeagues.map((l) => l.id),
   )
-  const appliesHomeScope = activeKey === 'home' && segment !== 'dashboard-v2' && !selectedLeagueId
   const homeScope: HomeScope = appliesHomeScope
     ? parseHomeScope(sp[HOME_SCOPE_PARAM] ?? cookieJar.get(SCOPE_COOKIE)?.value)
     : { kind: 'all' }
@@ -2073,7 +2086,7 @@ export default async function AfCorePage({
         it does when the read fails.
       */}
       <Suspense fallback={null}>
-        <RailScoresSlot read={railMatchupsRead} afAccess={resolveCoreDepth(userId, 'af_intelligence', { email: session?.user?.email ?? null }).catch(() => null)} />
+        <RailScoresSlot read={railMatchupsRead} afAccess={homeRead('rail-access', resolveCoreDepth(userId, 'af_intelligence', { email: session?.user?.email ?? null }), appliesHomeScope ? Date.now() + HOME_SHELL_MS : null).catch(() => null)} />
       </Suspense>
 
       {/*
@@ -2403,7 +2416,9 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
    * viewer whose plan does not include them. One plan read, as before; the list above is kept for the
    * screens whose loaders ALSO skip work for a locked viewer.
    */
-  const corePaywallRead = resolveCorePaywall(userId, { email: viewerEmail, now })
+  const isHome3a = activeKey === 'home' && segment !== 'dashboard-v2' && !selectedLeagueId
+  const corePaywallRead = homeRead('access', resolveCorePaywall(userId, { email: viewerEmail, now }), isHome3a ? Date.now() + HOME_SHELL_MS : null)
+  corePaywallRead.catch(() => undefined) // observed below, even when an earlier loader fails
   // Independent finder reads can start alongside the access check. Keep detail
   // and league-specific reads below their paywall and saved-scope checks.
   const playerSport = normalizeFinderSport(sp.sport)
@@ -2804,7 +2819,8 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
   const shareCard =
     activeKey === 'career' && careerView === 'share' && careerScreen ? toShareCard(careerScreen.data) : null
 
-  const corePaywall = await corePaywallRead
+  const corePaywall = await corePaywallRead.catch(onHomeTimeout)
+  if (isHome3a && !corePaywall) return <HomeReadFailure />
   /*
    * AF Intelligence (lib/core-app/afIntelligenceWithhold.ts): AF's own projection, its measured factors
    * and AF ADP leave the server only for AF Pro, AF Commissioner and AF Supreme. Applied to each screen's
@@ -4272,7 +4288,6 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
    * several queries per league, and pricing 60 of them to display four would be
    * work nobody sees.
    */
-  const isHome3a = activeKey === 'home' && segment !== 'dashboard-v2' && !selectedLeagueId
 
   /*
    * ── THE HOME'S READS: STARTED HERE, AWAITED BY THE CARD THAT SHOWS THEM ──────────────────────
@@ -4330,6 +4345,10 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
    * `weekOnSummary` above — and serves both the home and the tab badges on every other screen.
    */
   const portfolioOnSummary = standingsOnSummary
+  // Bound the streamed tail as well as first paint. Reuse each card's normal failure path.
+  const cardDeadline = isHome3a ? Date.now() + HOME_CARD_MS : null
+  const traceCard = <T,>(name: CoreCardRead, load: () => Promise<T>) =>
+    traceRead(name, () => homeRead(name, load(), cardDeadline))
   const homeLoads: HomeLoads | null = !isHome3a
     ? null
     : homeScoped && homePlayed.length === 0
@@ -4347,7 +4366,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
         const summary = traceCard('dash34', () =>
           portfolioOnSummary && !homeScoped
             ? readHomePortfolio(userId, homeLeagueRows as unknown as Dash34LeagueRow[], now)
-            : getDash34Data(userId, homeLeagueRows as unknown as Dash34LeagueRow[], now),
+            : getDash34Data(userId, homeLeagueRows as unknown as Dash34LeagueRow[], now, { rosterDeadline: cardDeadline ?? undefined }),
         ).catch(() => null)
         const mergedIssues = summary.then((data) => mergeDash34Issues(homeDerivedIssues, data))
 
@@ -4556,7 +4575,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
             const snapshot = await resolveUserOsSnapshot(league.id, userId).catch(() => null)
             return { snapshot, league: { id: league.id, name: league.name } }
           }),
-        )
+        ).catch(() => ({ snapshot: null, league: null }))
 
         /*
          * "Since your last visit" — lib/core-app/sinceLastVisit. After the trades read
@@ -4642,7 +4661,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
             }
             return probabilities
           }),
-        )
+        ).catch(() => ({}))
 
         /*
          * Drafts on the clock — the same cross-league aggregator the dashboard-v2
@@ -4758,15 +4777,15 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
             loadDailyStreak(userId, now, { record: homeRecordVisit && !homeScoped }),
           ).catch(() => null),
           tradeDepth: traceCard('trade-depth', () =>
-            resolveCorePaywall(userId, { email: viewerEmail, now }).then((p) => p.trade_depth),
+            corePaywallRead.then((p) => p.trade_depth),
           ).catch(() => null),
           // AF Pro on the triage card: the best-free-agent button and Questionable game-time calls.
           playerDepth: traceCard('player-depth', () =>
-            resolveCorePaywall(userId, { email: viewerEmail, now }).then((p) => p.player_depth),
+            corePaywallRead.then((p) => p.player_depth),
           ).catch(() => null),
           // The Receipts card's link to the full log: /core/decisions is AF Pro + AF Supreme (2026-11-28).
           decisionLogDepth: traceCard('decision-log-depth', () =>
-            resolveCorePaywall(userId, { email: viewerEmail, now }).then((p) => p.decision_history),
+            corePaywallRead.then((p) => p.decision_history),
           ).catch(() => null),
           brief,
           drafts,
@@ -4775,10 +4794,10 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
            * from the same set-based read the "since your last visit" brief diffs (one query, plus one
            * for AllFantasy-native leagues). Skipped entirely when the section is off.
            */
-          nativeActivity: nativeHomeActivity(userId, homePlayed.map(l => ({
+          nativeActivity: homeRead('native-activity', nativeHomeActivity(userId, homePlayed.map(l => ({
             id: l.id, platform: String(l.platform ?? ''),
             platformLeagueId: (l as { platformLeagueId?: string | null }).platformLeagueId,
-          })), now).catch(() => ({ offers: [], windows: [] })),
+          })), now), cardDeadline).catch(() => ({ offers: [], windows: [] })),
           waiverWindows: schedulesForHome.then(schedules => Array.from(schedules ?? [], ([id, schedule]) => ({
             id, runAt: nextWaiverRunMs(schedule, now.getTime()) ?? undefined,
           }))).catch(() => []),
@@ -5043,7 +5062,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
       ? homeLoads.dash34
       : Promise.resolve(dash34)
     ).then((summary) =>
-      getUrgencyBadges({
+      homeLoads && !summary ? null : getUrgencyBadges({
         userId,
         pausedSyncLeagueIds,
         leagues: playedLeagues.map((l) => ({

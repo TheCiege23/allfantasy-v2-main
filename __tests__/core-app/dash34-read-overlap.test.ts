@@ -88,6 +88,23 @@ describe('Core summary critical path', () => {
       await vi.waitFor(() => expect(live).toHaveBeenCalledWith('L8', expect.anything()))
     } finally { first.resolve(null); rest.resolve(null); await result }
   })
+  it('stops starting provider reads after the Home deadline without returning a partial summary', async () => {
+    const leagues = Array.from({ length: 99 }, (_, i) => league(`L${i}`))
+    db.leagueTeam.findMany.mockResolvedValue(leagues.map(l => team(l.id)))
+    const pending = gate<null>()
+    live.mockImplementation(() => pending.promise)
+    const options = { rosterDeadline: Date.now() + 30_000 }
+    try {
+      const result = getDash34Data('user-fixture', leagues, new Date(), options)
+      await vi.waitFor(() => expect(live).toHaveBeenCalledTimes(8))
+      options.rosterDeadline = Date.now()
+      pending.resolve(null)
+      await expect(result).rejects.toThrow('Home roster deadline reached')
+      expect(live).toHaveBeenCalledTimes(8)
+    } finally {
+      pending.resolve(null)
+    }
+  })
   it('mapWithConcurrency returns results in input order whatever order they finish in', async () => {
     const delays = [30, 5, 20, 1, 10]
     const out = await mapWithConcurrency(delays, 2, (ms) => new Promise<number>((r) => setTimeout(() => r(ms), ms)))

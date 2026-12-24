@@ -76,7 +76,15 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/core',
   useSearchParams: () => new URLSearchParams(),
 }))
-vi.mock('next/headers', () => ({ cookies: () => ({ get: () => undefined }), headers: async () => new Headers() }))
+const landing = vi.hoisted(() => ({ enabled: false, last: null as string | null }))
+vi.mock('next/headers', () => ({
+  cookies: () => ({ get: (key: string) => key === 'af_league_first' && landing.enabled ? { value: 'on' } : undefined }),
+  headers: async () => new Headers(),
+}))
+vi.mock('@/lib/core-app/leagueFirstStore', () => ({
+  readLastLeague: async () => landing.last,
+  rememberLastLeague: async () => undefined,
+}))
 
 vi.mock('@/lib/dashboard/get-dashboard-league-list', () => ({
   getDashboardLeagueListForUser: vi.fn(async () => ({ leagues: [LEAGUE], sleeperUserId: 's1' })),
@@ -613,6 +621,62 @@ describe('/core starts the rail scores after the home cards', () => {
     const AfCorePage = await loadPage()
     await AfCorePage(pageArgs(['trades'], { league: 'L1' }))
     await new Promise((r) => setTimeout(r, 0))
+    expect(shell.railMatchups).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Home slow reads', () => {
+  afterEach(() => {
+    landing.enabled = false
+    landing.last = null
+    vi.useRealTimers()
+  })
+
+  it('offers recovery instead of an empty portfolio when the list stalls', async () => {
+    const page = await loadPage()
+    const { HomeReadFailure } = await import('@/components/core-app/home/HomePanels')
+    const { getDashboardLeagueListForUser } = await import('@/lib/dashboard/get-dashboard-league-list')
+    vi.mocked(getDashboardLeagueListForUser).mockImplementationOnce(() => new Promise<never>(() => {}))
+    vi.useFakeTimers()
+    const pending = page(pageArgs([], { view: 'all' }))
+    await vi.advanceTimersByTimeAsync(15_001)
+    expect((await pending)?.type).toBe(HomeReadFailure)
+    expect(shell.railMatchups).not.toHaveBeenCalled()
+  })
+
+  it('does not start scores if the authenticated shell times out', async () => {
+    const page = await loadPage()
+    const { HomeReadFailure } = await import('@/components/core-app/home/HomePanels')
+    vi.useFakeTimers()
+    const pending = page(pageArgs([], {}))
+    await vi.advanceTimersByTimeAsync(21_000)
+    expect((await pending)?.type).toBe(HomeReadFailure)
+    expect(shell.railMatchups).not.toHaveBeenCalled()
+  })
+
+  it('keeps scores deferred when the remembered league is outside a 99-league account', async () => {
+    const page = await loadPage()
+    const { getDashboardLeagueListForUser } = await import('@/lib/dashboard/get-dashboard-league-list')
+    const leagues = Array.from({ length: 99 }, (_, i) => ({ ...LEAGUE, id: 'L' + i, platformLeagueId: 'p' + i }))
+    vi.mocked(getDashboardLeagueListForUser).mockResolvedValueOnce({ leagues, sleeperUserId: 's1' } as never)
+    landing.enabled = true
+    landing.last = 'left'
+    h.gated = false
+    const home = await page(pageArgs([], {}))
+    expect(findElement(home, el => el.type === Suspense)).toBeTruthy()
+    expect(shell.railMatchups).not.toHaveBeenCalled()
+  })
+
+  it('opens only the authorized league home when pairing stalls', async () => {
+    const page = await loadPage()
+    landing.enabled = true
+    landing.last = 'L1'
+    h.gated = false
+    shell.railMatchups.mockImplementationOnce(() => new Promise<never>(() => {}))
+    vi.useFakeTimers()
+    const result = expect(page(pageArgs([], {}))).rejects.toThrow('NEXT_REDIRECT /core?league=L1')
+    await vi.advanceTimersByTimeAsync(2_001)
+    await result
     expect(shell.railMatchups).toHaveBeenCalledTimes(1)
   })
 })
