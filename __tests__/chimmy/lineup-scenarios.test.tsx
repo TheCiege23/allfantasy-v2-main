@@ -507,3 +507,52 @@ it('preserves another started starter when comparing two future options', async 
   expect(result.options.find(p=>p.playerId==='wr2')?.lineupIfStarted).toBe(102)
   expect(result.options.find(p=>p.playerId==='wr3')?.lineupIfStarted).toBe(101)
 })
+
+describe('players who cannot play are never sold as points', () => {
+  /** What `enrichLineupAvailability` returns, for the players named here; everyone else is healthy. */
+  const availability = (rows: Record<string, { injury: string; noTeam?: boolean }>) =>
+    vi.fn(async (_sport: string, metadata: ReadonlyMap<string, { name: string | null; position: string | null }>) =>
+      new Map([...metadata].map(([id, p]) => [id, { ...p, injury: null as string | null, ...rows[id] }])))
+  const ask = { leagueId: 'L1', userId: 'viewer-1' }
+
+  it('start/sit says a player is on no team, and does not compare him', async () => {
+    const loadAvailability = availability({ rb3: { injury: 'Inactive', noTeam: true } })
+    const s = await buildStartSitScenario({ ...ask, message: 'Should I start Tank Bigsby or Jayden Reed?' }, { ...deps, loadAvailability })
+    expect(s).toMatchObject({ status: 'unresolved', reason: 'unavailable_player' })
+    const text = renderStartSitScenarioBlock(s!)
+    expect(text).toContain('Tank Bigsby is not on an NFL team right now.')
+    expect(text).not.toMatch(/Jayden Reed is/)
+  })
+
+  it('still calls a hurt player reported unavailable', async () => {
+    const loadAvailability = availability({ rb3: { injury: 'Out' } })
+    const s = await buildStartSitScenario({ ...ask, message: 'Should I start Tank Bigsby or Jayden Reed?' }, { ...deps, loadAvailability })
+    expect(renderStartSitScenarioBlock(s!)).toContain('Tank Bigsby is reported unavailable.')
+  })
+
+  it('does not price a pickup who is on no team', async () => {
+    const loadAvailability = availability({ 'sl-bateman': { injury: 'Inactive', noTeam: true } })
+    const s = await buildWaiverScenario({ ...ask, message: 'Should I add Rashod Bateman and drop Rashid Shaheed?' }, { ...deps, loadAvailability })
+    expect(s).toMatchObject({ status: 'unresolved', reason: 'add_unavailable' })
+    const text = renderWaiverScenarioBlock(s!)
+    expect(text).toContain('Rashod Bateman is not on an NFL team right now.')
+    expect(text).not.toContain('14.0')
+  })
+
+  it('measures a pickup against the lineup that can really play', async () => {
+    const message = 'Should I add Rashod Bateman and drop Rashid Shaheed?'
+    const healthy = await buildWaiverScenario({ ...ask, message }, { ...deps, loadAvailability: availability({}) })
+    const lambOut = await buildWaiverScenario({ ...ask, message }, { ...deps, loadAvailability: availability({ wr1: { injury: 'Out' } }) })
+    // Bateman's 14 beats Reed's 11 for the flex when everyone plays. With Lamb (17) out he starts at receiver,
+    // and the lineup without him is short: Reed moves up and Shaheed (8) takes the flex.
+    expect(healthy).toMatchObject({ status: 'ready', lineup: { before: 106, after: 109, delta: 3 } })
+    expect(lambOut).toMatchObject({ status: 'ready', lineup: { before: 97, after: 103, delta: 6 } })
+  })
+
+  it('does not let a hurt player stand in for projections nobody has', async () => {
+    lines = { 'sl-bateman': yards(14) }
+    const s = await buildWaiverScenario({ ...ask, message: 'Should I add Rashod Bateman and drop Rashid Shaheed?' },
+      { ...deps, loadAvailability: availability({ wr1: { injury: 'Out' } }) })
+    expect(s).toMatchObject({ status: 'unresolved', reason: 'no_league_projections' })
+  })
+})

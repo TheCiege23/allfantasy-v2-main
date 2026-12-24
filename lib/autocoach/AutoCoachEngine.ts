@@ -15,6 +15,7 @@ import {
   type RosterSectionKey,
 } from '@/lib/roster/LineupTemplateValidation'
 import { BESTBALL_VARIANTS, isBestBallLeague } from '@/lib/autocoach/bestBallShared'
+import { isBestBallLeagueRow } from '@/lib/core-app/leagueBestBall'
 import { dispatchNotification } from '@/lib/notifications/NotificationDispatcher'
 import { EntitlementResolver } from '@/lib/subscription/EntitlementResolver'
 import { autoCoachSkipReason, parseAutoCoachUserPreferences } from '@/lib/autocoach/autoCoachPreferences'
@@ -289,6 +290,7 @@ export async function runAutoCoachForLeague(leagueId: string): Promise<AutoCoach
       season: true,
       settings: true,
       leagueVariant: true,
+      leagueType: true,
       bestBallMode: true,
       autoCoachEnabled: true,
       platform: true,
@@ -304,7 +306,8 @@ export async function runAutoCoachForLeague(leagueId: string): Promise<AutoCoach
     return []
   }
 
-  if (isBestBallLeague(league.leagueVariant, league.bestBallMode)) {
+  // The full test: an import can carry best ball in `settings` alone (lib/core-app/leagueBestBall.ts).
+  if (isBestBallLeagueRow(league)) {
     return []
   }
 
