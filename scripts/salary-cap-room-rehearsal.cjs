@@ -317,20 +317,36 @@ async function reclaimFixture(leagueId) {
   assert.match(leagueId, /^[a-f0-9-]{36}$/)
   const league = await db.league.findUnique({ where: { id: leagueId } })
   if (!league) return
-  assert.equal(league.tenantId, 'allfantasy')
-  assert.equal(league.platformLeagueId, leagueId)
-  assert.equal(league.settings?.isTestLeague, true)
-  assert.equal(league.leagueType, 'salary_cap')
-  assert.equal(league.name, 'QA ' + league.sport)
+  const chain = E.CAP_QA_CHAIN === '1'
+  if (chain) {
+    assert.equal(E.CAP_QA_INTERRUPTED, leagueId)
+    assert.equal(await db.league.count(), 1)
+    assert.match(league.name, /^QA Cap [A-Z]+ [a-f0-9]{8}$/)
+    assert.ok(league.name.startsWith('QA Cap ' + league.sport + ' '))
+    const contracts = await db.playerContract.findMany({ where: { leagueId } })
+    assert.ok(contracts.length && contracts.every(c => c.playerId.startsWith('test-' + leagueId + '-')))
+  } else {
+    assert.equal(league.tenantId, 'allfantasy')
+    assert.equal(league.platformLeagueId, leagueId)
+    assert.equal(league.settings?.isTestLeague, true)
+    assert.equal(league.leagueType, 'salary_cap')
+    assert.equal(league.name, 'QA ' + league.sport)
+  }
   const teams = await db.roster.findMany({ where: { leagueId } })
   const users = teams.map(t => t.platformUserId)
-  assert.equal(new Set(users).size, 6)
+  assert.equal(new Set(users).size, chain ? 8 : 6)
   assert.ok(users.includes(league.userId))
   for (const id of users) {
     const user = await db.appUser.findUniqueOrThrow({ where: { id } })
     assert.equal(user.email, id + '@example.invalid')
     assert.equal(user.username, 'qa' + id.slice(0,12))
     assert.equal(await db.roster.count({ where: { platformUserId: id } }), 1)
+  }
+  if (chain) {
+    const { rollPostseason } = require('../lib/season-week/rollSeasonWeek')
+    await rollPostseason({prisma: db})
+    const titles = await db.leagueChampionship.findMany({where:{leagueId}, orderBy:{season:'asc'}})
+    console.log('RESULT recovered championships',league.sport,leagueId,titles.map(t=>t.season).join(','),titles.length===2 && titles[0].championUserId===titles[1].championUserId)
   }
   await db.$transaction([
     db.playerWeeklyScore.deleteMany({ where: { playerId: { startsWith: 'test-' + leagueId + '-' } } }),

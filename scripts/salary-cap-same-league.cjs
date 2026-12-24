@@ -35,7 +35,7 @@ module.exports=async function chain({league,db,managers,login,play}){
   const teams=await db.roster.findMany({where:{leagueId}})
   assert.equal(teams.length,size)
   const ids=managers.map(user=>teams.find(t=>t.platformUserId===user)?.id)
-  assert.ok(ids.every(Boolean),'join did not populate six teams')
+  assert.ok(ids.every(Boolean),'join did not populate all teams')
   const base='/api/leagues/'+leagueId
   const draft=base+'/draft/'
   const method=sport==='NBA'?'auction':sport==='NFL'?'linear':'snake'
