@@ -447,6 +447,19 @@ describe('Chimmy — explains the one grade, never makes one (design step 7)', (
   })
 })
 
+/**
+ * The console priced its own counters until 2026-12-24, so each rule had to be repeated there. Now every screen's
+ * counters come from one planner that grades each whole deal with the league grader, which holds the rule once.
+ */
+function countersUseTheLeagueGrader() {
+  expect(code('lib/trade-value-console/runTradeConsoleAnalysis.ts')).not.toMatch(/evaluateCounterOffers|counterGive|counterGet/)
+  const planner = code('lib/decision-os/trade/loadCounterPlan.ts')
+  expect(planner).toMatch(/await createLeagueTradeGrader\(/)
+  expect(planner).toMatch(/gradeDeal\(grader, /)
+  expect(planner).not.toMatch(/resolveAssets\(|gradeTrade\(/)
+  expect(code('lib/decision-os/trade/buildCounterPlan.ts')).not.toMatch(/resolveAssets\(|gradeTrade\(/)
+}
+
 describe('College redraft — points over replacement, never the private scale (design step 8)', () => {
   it('the league grader asks the college grader first, before any chart pricing', () => {
     const src = code('lib/decision-os/trade/leagueTradeGrader.ts')
@@ -464,7 +477,7 @@ describe('College redraft — points over replacement, never the private scale (
     const src = code('lib/trade-value-console/runTradeConsoleAnalysis.ts')
     expect(src).toMatch(/effectiveSport === 'NCAAF'[\s\S]{0,80}createNcaafLeagueGrader\(/)
     expect(src).toMatch(/applyCollegeGrade\(leagueGrade, collegeView\)/)
-    expect(src).toMatch(/collegeGrader \? await collegeGrader\.grade\(counterGive, counterGet, dealTeams\)/)
+    countersUseTheLeagueGrader()
   })
 
   it('the college value reads no chart and no private scale', () => {
@@ -495,8 +508,7 @@ describe('League asset rules — picks refused where unpriced, held devy prospec
     const src = code('lib/trade-value-console/runTradeConsoleAnalysis.ts')
     expect(src).toMatch(/withheld: assetPolicy\?\.pickRefusal\(\[\.\.\.give, \.\.\.get\]\) \?\? null/)
     expect(src).toMatch(/assetPolicy\.priceDevy\(\{ inputs: give, lines: giveLines, priced: givePriced, chart \}\)/)
-    expect(src).toMatch(/assetPolicy\?\.pickRefusal\(\[\.\.\.counterGive, \.\.\.counterGet\]\)/)
-    expect(src).toMatch(/assetPolicy\.priceDevy\(\{ inputs: counterGive, lines: g\.lines, priced: g\.priced, chart \}\)/)
+    countersUseTheLeagueGrader()
   })
 
   it('the devy price is the measured option value, not the commissioner bridge or the private scale', () => {
