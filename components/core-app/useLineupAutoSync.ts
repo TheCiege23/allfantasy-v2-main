@@ -1,7 +1,7 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
 import { useEffect, useRef } from 'react'
+import { afterPageLoad } from '@/lib/core-app/afterPageLoad'
 import {
   AUTO_SYNC_ACCOUNT_GAP_MS,
   AUTO_SYNC_LEAGUE_GAP_MS,
@@ -13,8 +13,8 @@ import {
 
 /**
  * Pull the user's lineups from their platforms when they open the app, come back to it, or open a
- * league — then re-render if anything moved. See lib/core-app/lineupAutoSync.ts for why and for the
- * bounds.
+ * league — then call `onMoved` if a lineup moved (`refreshed` counts only those on an account-wide run), and the
+ * shell rebuilds the page. See lib/core-app/lineupAutoSync.ts for why and for the bounds.
  *
  * Silent by design: no spinner, no error. A failure leaves the screen exactly as it was, which is
  * what it showed before this existed; the visible "Refresh my lineups" button is still there.
@@ -55,13 +55,12 @@ async function runSync(leagueId: string | null): Promise<number> {
   return refreshed
 }
 
-export function useLineupAutoSync(selectedLeagueId: string | null | undefined): void {
-  const router = useRouter()
-  const routerRef = useRef(router)
-  routerRef.current = router
+export function useLineupAutoSync(selectedLeagueId: string | null | undefined, onMoved: () => void): void {
+  const onMovedRef = useRef(onMoved)
+  onMovedRef.current = onMoved
   const inFlight = useRef(false)
 
-  // One trigger path for every moment: due by its own gap, one run at a time, re-render on change.
+  // One trigger path for every moment: due by its own gap, one run at a time, `onMoved` on change.
   const trigger = useRef(async (leagueId: string | null) => {
     if (inFlight.current) return
     const key = autoSyncStorageKey(leagueId)
@@ -71,7 +70,7 @@ export function useLineupAutoSync(selectedLeagueId: string | null | undefined): 
     writeStamp(key, now)
     try {
       const refreshed = await runSync(leagueId)
-      if (refreshed > 0 && document.visibilityState === 'visible') routerRef.current.refresh()
+      if (refreshed > 0 && document.visibilityState === 'visible') onMovedRef.current()
     } catch {
       /* offline or the route failed — the screen keeps what it had */
     } finally {
@@ -82,11 +81,14 @@ export function useLineupAutoSync(selectedLeagueId: string | null | undefined): 
   const initialLeague = useRef(selectedLeagueId ?? null)
 
   // Opening the app (the league on screen first, so it is current soonest), and coming back to it
-  // after a real absence.
+  // after a real absence. The account-wide run waits for the page: it used to start while the server was
+  // still rendering the home's cards, and made them the slowest part of the open (afterPageLoad.ts).
   useEffect(() => {
+    let gone = false
+    let cancel = () => {}
     void (async () => {
       if (initialLeague.current) await trigger.current(initialLeague.current)
-      await trigger.current(null)
+      if (!gone) cancel = afterPageLoad(() => void trigger.current(null))
     })()
     let hiddenAt: number | null = null
     const onVisibility = () => {
@@ -98,7 +100,11 @@ export function useLineupAutoSync(selectedLeagueId: string | null | undefined): 
       hiddenAt = null
     }
     document.addEventListener('visibilitychange', onVisibility)
-    return () => document.removeEventListener('visibilitychange', onVisibility)
+    return () => {
+      gone = true
+      cancel()
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   }, [])
 
   // Opening a league: just that one, so it is current within a couple of seconds.
