@@ -1,3 +1,4 @@
+import { writeDraftSelections } from './writeDraftSelections'
 import { isNonplayer } from '@/lib/live-draft-engine/draftInventory'
 import { resolveMissingNflPickPlayerId } from '@/lib/draft/resolveMissingPickPlayerId'
 import { placeDraftedRookiesOnTaxi, rowsForTaxiPlacement, type DraftedRookieRow } from '@/lib/redraft/offseason/placeDraftedRookiesOnTaxi'
@@ -677,6 +678,8 @@ export async function syncCompletedDraftToRedraftSeason(
     }
   }
   const picksToSync = completedBoards.flatMap((board) => board.picks.map((pick) => ({ draftId: board.id, pick })))
+  const batched = job && completedBoards.length === 1 && (session.playerCopies ?? 1) === 1
+  const selections: Parameters<typeof writeDraftSelections>[2] = []
   for (const { draftId, pick } of picksToSync) {
     if (isNonplayer(pick) || pick.assetType === 'devy_pick' || pick.assetType === 'c2c_college') continue
     if (
@@ -768,6 +771,21 @@ export async function syncCompletedDraftToRedraftSeason(
      * and it serializes only writers of the same player in the same season.
      */
     const rosterId = mapping.redraftRoster.id
+    const selection = {
+      rosterId,
+      playerId,
+      playerName: pick.playerName,
+      position: pick.position || 'UNK',
+      team: pick.team ?? null,
+      sport: season.sport || String(session.sportType ?? 'NFL'),
+      slotType,
+      byeWeek: byeForTeam(byeByTeam, pick.team) ?? pick.byeWeek ?? null,
+      acquisitionType: 'drafted',
+    }
+    if (batched) {
+      selections.push(selection)
+      continue
+    }
     const createdRow = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${season.id}), hashtext(${playerId}))`
       if (job) {
@@ -791,17 +809,7 @@ export async function syncCompletedDraftToRedraftSeason(
         }))
       if (existingActive) return null
       return tx.redraftRosterPlayer.create({
-        data: {
-          rosterId,
-          playerId,
-          playerName: pick.playerName,
-          position: pick.position || 'UNK',
-          team: pick.team ?? null,
-          sport: season.sport || String(session.sportType ?? 'NFL'),
-          slotType,
-          byeWeek: byeForTeam(byeByTeam, pick.team) ?? pick.byeWeek ?? null,
-          acquisitionType: 'drafted',
-        },
+        data: selection,
       })
     })
 
@@ -812,6 +820,15 @@ export async function syncCompletedDraftToRedraftSeason(
     redraftPlayersCreated += 1
     if (draftId === session.id && slotType === 'bench' && createdRow.id) {
       draftedBenchRows.push({ rowId: createdRow.id, rosterId, playerId })
+    }
+  }
+
+  if (job && selections.length) {
+    const created = await writeDraftSelections(season.id, job, selections)
+    redraftPlayersCreated += created.length
+    redraftPlayersAlreadyPresent += selections.length - created.length
+    for (const row of created) {
+      if (row.slotType === 'bench') draftedBenchRows.push({ rowId: row.id, rosterId: row.rosterId, playerId: row.playerId })
     }
   }
 
