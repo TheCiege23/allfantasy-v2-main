@@ -15,6 +15,9 @@
  *   npm run draft-pool:sweep-multi-league
  *
  * Read-only.  No writes, no external API calls.
+ *
+ * Exits 1 only when a league has an ERROR (or no pool could be judged). Warnings are reported and
+ * do not fail the run: see lib/draft-room/draftPoolSweepVerdict.ts.
  */
 
 import { PrismaClient } from '@prisma/client'
@@ -22,7 +25,8 @@ import { canonicalName, canonicalPosition, canonicalTeam } from '../lib/draft-ro
 import { defaultNflPlayerStatsSeason } from '../lib/draft/analytics/nfl-rolling-insights-draft-analytics'
 
 import { checkPoolPin, duplicateSleeperTargets, projectionGaps, uniqueSleeperLinks } from '../lib/draft-room/draftPoolIntegrity'
-import { loadDraftPoolCacheBody, loadLatestDraftPoolCacheHeaders } from '../lib/draft-room/draftPoolSweepLoader'
+import { loadDraftPoolCacheBody, loadLatestDraftPoolCacheHeaders, splitDeletedLeagues } from '../lib/draft-room/draftPoolSweepLoader'
+import { leagueSweepStatus, sweepVerdict, type SweepStatus } from '../lib/draft-room/draftPoolSweepVerdict'
 
 const prisma = new PrismaClient()
 
@@ -178,7 +182,7 @@ async function evaluateLeague(
   cachePayload: unknown,
   cacheEntryCount: number,
   identityMissingRows: Array<{ canonicalName: string; position: string | null; currentTeam: string | null }>,
-): Promise<{ metrics: LeagueMetrics; pass: boolean; failures: FailureDetail[] }> {
+): Promise<{ metrics: LeagueMetrics; status: SweepStatus; failures: FailureDetail[] }> {
   const rows = toPoolRows(cachePayload)
   const failures: FailureDetail[] = []
 
@@ -448,7 +452,7 @@ async function evaluateLeague(
     duplicateSleeperIdGroups: dupSleeperIdGroups.length,
   }
 
-  return { metrics, pass: failures.length === 0, failures }
+  return { metrics, status: leagueSweepStatus(failures), failures }
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
@@ -474,8 +478,8 @@ async function main() {
   // ago is rebuilt on its next read, so its old contents say nothing about what a draft room
   // would show today. Both kinds are counted and reported as skipped, never silently dropped.
   const cutoff = new Date(Date.now() - args.days * 24 * 60 * 60 * 1000)
-  const skipped = { notNfl: 0, olderThanWindow: 0, removedDuringSweep: 0 }
-  const cachedLeagueIds = [...latestCacheByLeague.keys()].filter((leagueId) => {
+  const skipped = { notNfl: 0, olderThanWindow: 0, leagueDeleted: 0, removedDuringSweep: 0 }
+  const recentLeagueIds = [...latestCacheByLeague.keys()].filter((leagueId) => {
     const cache = latestCacheByLeague.get(leagueId)!
     if (String(cache.sport ?? '').toUpperCase() !== 'NFL') {
       skipped.notNfl++
@@ -487,6 +491,8 @@ async function main() {
     }
     return true
   })
+  const { existing: cachedLeagueIds, deleted } = await splitDeletedLeagues(prisma.league, recentLeagueIds)
+  skipped.leagueDeleted = deleted.length
   const uncachedLeagues = allLeagues.filter((l) => !latestCacheByLeague.has(l.id))
 
   type LeagueResult = {
@@ -496,7 +502,7 @@ async function main() {
     cacheKey: string
     cacheSyncedAt: string
     entryCount: number
-    pass: boolean
+    status: SweepStatus
     metrics: LeagueMetrics
     failures: FailureDetail[]
   }
@@ -519,7 +525,7 @@ async function main() {
     }
     const league = allLeagues.find((l) => l.id === leagueId)
 
-    const { metrics, pass, failures } = await evaluateLeague(leagueId, cache.payload, cache.entryCount, identityMissingRows)
+    const { metrics, status, failures } = await evaluateLeague(leagueId, cache.payload, cache.entryCount, identityMissingRows)
 
     results.push({
       leagueId,
@@ -528,16 +534,13 @@ async function main() {
       cacheKey: cache.cacheKey,
       cacheSyncedAt: cache.syncedAt.toISOString(),
       entryCount: cache.entryCount,
-      pass,
+      status,
       metrics,
       failures,
     })
   }
 
-  // Keep the strict gate, but distinguish coverage-only warnings from hard errors.
-  const warningOnlyCount = results.filter(r => !r.pass && r.failures.every(f => f.severity === 'warning')).length
-  const passCount = results.filter((r) => r.pass).length
-  const failCount = results.filter((r) => !r.pass).length
+  const verdict = sweepVerdict(results.map((r) => r.status), recentLeagueIds.length)
 
   const report = {
     sweepDate: new Date().toISOString(),
@@ -548,9 +551,10 @@ async function main() {
     windowDays: args.days,
     skipped,
     totalUncachedLeagues: uncachedLeagues.length,
-    passCount,
-    failCount,
-    warningOnlyCount,
+    passCount: verdict.passCount,
+    warningOnlyCount: verdict.warningOnlyCount,
+    failCount: verdict.failCount,
+    judgedNothing: verdict.judgedNothing,
     results,
     uncachedLeagues: uncachedLeagues.map((l) => ({
       leagueId: l.id,
@@ -568,7 +572,7 @@ async function main() {
     printReport(report, args.verbose)
   }
 
-  if (failCount > 0) process.exitCode = 1
+  if (verdict.exitCode !== 0) process.exitCode = verdict.exitCode
   return report
 }
 
@@ -600,15 +604,15 @@ function printReport(r: Awaited<ReturnType<typeof main>>, verbose: boolean): voi
   console.log(`  Recent leagues sampled : ${r.totalLeagues}`)
   console.log(`  Leagues with cache  : ${r.totalCachedLeagues}`)
   console.log(`  Swept (NFL, synced in last ${r.windowDays} days): ${r.sweptLeagues}`)
-  console.log(`  Skipped             : ${r.skipped.notNfl} not NFL, ${r.skipped.olderThanWindow} synced before the window, ${r.skipped.removedDuringSweep} removed during the sweep`)
+  console.log(`  Skipped             : ${r.skipped.notNfl} not NFL, ${r.skipped.olderThanWindow} synced before the window, ${r.skipped.leagueDeleted} league deleted, ${r.skipped.removedDuringSweep} removed during the sweep`)
   console.log(`  Sampled leagues without a sampled cache: ${r.totalUncachedLeagues}`)
   console.log(`  Prisma validate     : ${r.prismaValidate}`)
   console.log()
-  console.log(`  SWEEP RESULT: ${r.passCount} PASS / ${r.failCount} FAIL\n`)
+  console.log(`  SWEEP RESULT: ${r.passCount} PASS / ${r.warningOnlyCount} WARN / ${r.failCount} FAIL\n`)
+  if (r.judgedNothing) console.log('  ✗ No pool could be judged, so this run proves nothing.\n')
 
-  console.log('  Strict failures with warnings only:', r.warningOnlyCount)
   for (const league of r.results) {
-    const badge = league.pass ? '✓ PASS' : '✗ FAIL'
+    const badge = { pass: '✓ PASS', warn: '⚠ WARN', fail: '✗ FAIL' }[league.status]
     console.log(`  [${badge}] ${league.leagueName}`)
     console.log(`         leagueId  : ${league.leagueId}`)
     console.log(`         entries   : ${league.entryCount}`)
@@ -616,7 +620,7 @@ function printReport(r: Awaited<ReturnType<typeof main>>, verbose: boolean): voi
     const m = league.metrics
     console.log(`         metrics   : dupPlayerIds=${m.duplicatePlayerIdGroups}  dupSleeperIds=${m.duplicateSleeperIdGroups}  pairCollisions=${m.knownPairCollisionViolations}  missingHeadshots=${m.missingHeadshots}  missingTeamLogos=${m.trueMissingTeamLogos}  missingProjections=${m.missingProjectionCount} unmodeled=${m.unmodeledProjectionCount} absentPins=${m.absentPins.join(",") || "none"}  identityMissingSleeperForward=${m.identityMissingSleeperCarryForward}  rookieSignalPct=${m.rookieSignalCoveragePct}  staleRiFallbackRows=${m.staleRiSupplementalRows}`)
 
-    if (!league.pass || verbose) {
+    if (league.status !== 'pass' || verbose) {
       for (const f of league.failures) {
         const icon = f.severity === 'error' ? '  ✗' : '  ⚠'
         console.log(`${icon} [${f.classification}] ${f.check}${f.detail ? ': ' + f.detail : ''}`)

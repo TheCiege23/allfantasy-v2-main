@@ -91,3 +91,24 @@ export async function loadDraftPoolCacheBody(
 ): Promise<DraftPoolCacheBody | null> {
   return db.findUnique({ where: { id }, select: DRAFT_POOL_CACHE_BODY_SELECT })
 }
+
+export type LeagueIdReader = {
+  findMany(args: { where: { id: { in: string[] } }; select: { id: true } }): Promise<Array<{ id: string }>>
+}
+
+/**
+ * Split cached pools into leagues that still exist and leagues that were deleted. A pool outlives
+ * its league (nothing removes the cache row), and nobody can open a draft room on a deleted one.
+ */
+export async function splitDeletedLeagues(
+  db: LeagueIdReader,
+  leagueIds: string[],
+): Promise<{ existing: string[]; deleted: string[] }> {
+  if (leagueIds.length === 0) return { existing: [], deleted: [] }
+  const rows = await db.findMany({ where: { id: { in: leagueIds } }, select: { id: true } })
+  const found = new Set(rows.map((row) => row.id))
+  return {
+    existing: leagueIds.filter((id) => found.has(id)),
+    deleted: leagueIds.filter((id) => !found.has(id)),
+  }
+}
