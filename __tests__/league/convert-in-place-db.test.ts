@@ -116,6 +116,40 @@ async function seedImportedLeague() {
   return { league, commish: commish!, friend: friend!, seats, platformLeagueId, tag, firstPlayer: players(1)[0]! }
 }
 
+/**
+ * The seeded league the way production holds a Sleeper best ball Guilly league (read there 2026-12-24): its type in
+ * `leagueType` alone, best ball in the column AND the setting, one starter-heavy lineup, no draft on file, and a season
+ * row still saying `in_season` with one week in it, whatever Sleeper says now.
+ */
+async function asBestBallGuilly(league: { id: string; settings: unknown }, seats: Array<{ rosterId: string; redraftId: string }>, status: 'complete' | 'pre_draft') {
+  await prisma.draftSession.deleteMany({ where: { leagueId: league.id } })
+  await prisma.futureDraftPick.deleteMany({ where: { leagueId: league.id } })
+  const starters = ['QB', 'RB', 'RB', 'RB', 'WR', 'WR', 'WR', 'TE', 'TE', 'FLEX', 'FLEX', 'FLEX', 'FLEX', 'FLEX', 'SUPER_FLEX', 'SUPER_FLEX']
+  await prisma.league.update({ where: { id: league.id }, data: {
+    leagueType: 'guillotine', isDynasty: false, bestBallMode: true, guillotineMode: false, status, leagueSize: 3,
+    playoffTeams: 0, playoffStartWeek: null, lifecycleState: 'in_season',
+    settings: {
+      ...(league.settings as Record<string, never>), roster_positions: [...starters, 'BN', 'BN', 'BN', 'BN', 'BN'], reserve_slots: 0,
+      best_ball: true, sleeper_league_type: 3, conceptRules: { concept: 'guillotine' },
+    },
+  } })
+  await prisma.redraftSeason.updateMany({ where: { leagueId: league.id }, data: { status: 'in_season', currentWeek: 1, totalWeeks: 1, playoffStartWeek: 0 } })
+  // Sleeper empties a chopped team. A league that has not drafted holds nobody at all.
+  for (const seat of status === 'complete' ? seats.slice(1) : seats) {
+    const roster = await prisma.roster.findUniqueOrThrow({ where: { id: seat.rosterId } })
+    await prisma.roster.update({ where: { id: seat.rosterId }, data: { playerData: { ...(roster.playerData as object), players: [], starters: [] } } })
+    await prisma.redraftRosterPlayer.deleteMany({ where: { rosterId: seat.redraftId } })
+    if (status === 'complete') await prisma.redraftRoster.update({ where: { id: seat.redraftId }, data: { isEliminated: true } })
+  }
+}
+
+/** What the switch of a Guilly league changes beyond `captureLeague`: the season row, the league's columns, the chop settings row. */
+async function captureGuilly(leagueId: string) {
+  const { settings: _settings, updatedAt: _u, ...league } = await prisma.league.findUniqueOrThrow({ where: { id: leagueId } })
+  const seasons = (await prisma.redraftSeason.findMany({ where: { leagueId } })).map(({ updatedAt: _s, ...season }) => season)
+  return { league, seasons, chopRows: await prisma.guillotineLeagueConfig.count({ where: { leagueId } }) }
+}
+
 async function clean() {
   // Keyed by provider and native league ids, not foreign keys: nothing removes these with the league.
   for (const id of created.providerLeagueIds.splice(0)) {
@@ -446,6 +480,75 @@ describe.runIf(enabled)('switching an imported league to native in place, agains
     } finally {
       await prisma.sportsGame.delete({ where: { id: kickoff.id } })
     }
+  })
+
+  it('a finished Sleeper best ball Guilly league switches, keeps last season closed, and renews into a season it can chop', async () => {
+    const { league, commish, seats } = await seedImportedLeague()
+    await asBestBallGuilly(league, seats, 'complete')
+    await convertImportedLeagueInPlace(prisma, { leagueId: league.id, userId: commish.id })
+
+    const { getGuillotineConfig, isGuillotineLeague } = await import('@/lib/guillotine/GuillotineLeagueConfig')
+    const { isBestBallGuillotine } = await import('@/lib/guillotine/guillotineBestBall')
+    const { runNativeGuillotineWeek } = await import('@/lib/guillotine/nativeGuillotineWeek')
+    const { renewRedraftLeague } = await import('@/lib/redraft/offseason/renewRedraftLeague')
+    const after = await prisma.league.findUniqueOrThrow({ where: { id: league.id } })
+    expect(await isGuillotineLeague(league.id)).toBe(true)
+    expect(await getGuillotineConfig(league.id)).toMatchObject({ teamsPerChop: 1, eliminationStartWeek: 1 })
+    expect(isBestBallGuillotine(after)).toBe(true)
+    expect(after).toMatchObject({ guillotineMode: true, bestBallMode: false, playoffTeams: 0, lifecycleState: 'offseason' })
+
+    // Sleeper finished this season. It is closed here, and the weekly chop never opens it: no chop, no champion made up.
+    const old = await prisma.redraftSeason.findFirstOrThrow({ where: { leagueId: league.id } })
+    expect(old.status).toBe('complete')
+    expect(await runNativeGuillotineWeek({ seasonId: old.id, currentFantasyWeek: 0 })).toMatchObject({ outcome: 'season_complete', reason: 'played_on_host' })
+    expect(await prisma.leagueChampionship.count({ where: { leagueId: league.id } })).toBe(0)
+
+    // No draft came across with the import. Next season still opens, with a draft deep enough for 16 starters and 5 bench.
+    const renewed = await renewRedraftLeague(league.id, commish.id, { draftOrder: 'random' })
+    expect(renewed).toMatchObject({ ok: true, season: 2027 })
+    const next = await prisma.redraftSeason.findFirstOrThrow({ where: { leagueId: league.id, season: 2027 }, include: { rosters: true } })
+    expect(next).toMatchObject({ status: 'setup', currentWeek: 0 })
+    expect(next.totalWeeks).toBeGreaterThanOrEqual(14)
+    expect(next.playoffStartWeek).toBe(next.totalWeeks + 1)
+    expect(next.rosters.map((r) => r.isEliminated)).toEqual([false, false, false])
+    expect(await prisma.draftSession.findFirstOrThrow({ where: { leagueId: league.id } })).toMatchObject({ status: 'pre_draft', draftType: 'snake', rounds: 21, teamCount: 3 })
+    // A chop marks the team through its link, so every link must now name the new season's row, each its own.
+    const links = (await prisma.roster.findMany({ where: { leagueId: league.id } })).map((r) => r.redraftRosterId)
+    expect([...links].sort()).toEqual(next.rosters.map((r) => r.id).sort())
+  })
+
+  it.each(['complete', 'pre_draft'] as const)('undo puts a %s best ball Guilly league back exactly, season and chop settings included', async (status) => {
+    const { league, commish, seats } = await seedImportedLeague()
+    await asBestBallGuilly(league, seats, status)
+    const before = { ...(await captureLeague(league.id)), guilly: await captureGuilly(league.id) }
+    await convertImportedLeagueInPlace(prisma, { leagueId: league.id, userId: commish.id })
+    expect((await captureGuilly(league.id)).chopRows).toBe(1)
+    const preview = await previewNativeUndo(prisma, league.id)
+    if (preview.status !== 'open') throw new Error('Expected conversion to be reversible')
+    await undoNativeConversion(prisma, { leagueId: league.id, userId: commish.id, token: preview.token })
+    expect({ ...(await captureLeague(league.id)), guilly: await captureGuilly(league.id) }).toEqual(before)
+  })
+
+  it('a Sleeper Guilly league that has not drafted yet switches, and its season is the full Guilly length', async () => {
+    const { league, commish, seats } = await seedImportedLeague()
+    await asBestBallGuilly(league, seats, 'pre_draft')
+    await convertImportedLeagueInPlace(prisma, { leagueId: league.id, userId: commish.id })
+    const season = await prisma.redraftSeason.findFirstOrThrow({ where: { leagueId: league.id } })
+    expect(season).toMatchObject({ season: 2026, status: 'setup', currentWeek: 0 })
+    expect(season.totalWeeks).toBeGreaterThanOrEqual(14)
+    expect(season.playoffStartWeek).toBe(season.totalWeeks + 1)
+    expect((await prisma.league.findUniqueOrThrow({ where: { id: league.id } })).lifecycleState).toBe('pre_draft')
+    expect((await prisma.leagueSettings.findUniqueOrThrow({ where: { leagueId: league.id } })).rounds).toBe(21)
+  })
+
+  it('closes the finished season of any league type, so its next season can start', async () => {
+    const { league, commish } = await seedImportedLeague()
+    await prisma.redraftSeason.updateMany({ where: { leagueId: league.id }, data: { status: 'in_season' } })
+    await convertImportedLeagueInPlace(prisma, { leagueId: league.id, userId: commish.id })
+    expect((await prisma.redraftSeason.findFirstOrThrow({ where: { leagueId: league.id } })).status).toBe('complete')
+    // A league that keeps its players from year to year: its next draft is a rookie draft, so its rounds are left alone.
+    expect((await prisma.leagueSettings.findUniqueOrThrow({ where: { leagueId: league.id } })).rounds).toBe(15)
+    expect(await prisma.guillotineLeagueConfig.count({ where: { leagueId: league.id } })).toBe(0)
   })
 
   it('refuses while another copy of the league exists, and writes nothing', async () => {

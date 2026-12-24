@@ -18,7 +18,7 @@ import { hasSeasonDraftRelease } from '@/lib/tournament/seasonDraftReleaseGate'
  * Draft session: get or create, build snapshot for client, start/pause/complete.
  */
 
-import { Prisma } from '@prisma/client'
+import { Prisma, type LeagueSettings } from '@prisma/client'
 import { updateSessionWithArchive, recordArchiveEvent } from '@/lib/draft-archive/events'
 import { prisma } from '@/lib/prisma'
 import { getPlatformEvents, EVENT } from '@/lib/events'
@@ -416,11 +416,34 @@ export async function getOrCreateDraftSession(leagueId: string): Promise<{
   if (!league) throw new Error('League not found')
   if (seasonSetupBlocked(league.settings)) throw new Error(SEASON_DRAFT_MUTATION_BLOCKED)
 
+  const board = await firstDraftBoard(leagueId, league)
+  const slotOrder = await buildSlotOrderForLeague(leagueId)
+
+  session = await (prisma as any).draftSession.create({
+    data: {
+      leagueId,
+      sportType: league.sport ?? null,
+      status: 'pre_draft',
+      teamCount: league.leagueSize ?? 12,
+      ...board,
+      slotOrder: slotOrder as any,
+    },
+  })
+  return { session: session as any, created: true }
+}
+
+/**
+ * The board a league's first draft is set up with, from its saved draft settings: type, rounds, clock and room rules.
+ * A renewal uses it too, for a league that switched here with no draft on file (offseason/renewRedraftLeague.ts).
+ */
+export async function firstDraftBoard(
+  leagueId: string,
+  league: { leagueVariant: string | null; settings: unknown; leagueSettings: LeagueSettings | null },
+) {
   const [config, uiSettings] = await Promise.all([
     getDraftConfigForLeague(leagueId),
     getDraftUISettingsForLeague(leagueId),
   ])
-  const teamCount = league.leagueSize ?? 12
   let rounds = config?.rounds ?? 15
   let draftType = (config?.draft_type ?? 'snake') as string
   let thirdRoundReversal = config?.third_round_reversal ?? false
@@ -445,30 +468,20 @@ export async function getOrCreateDraftSession(leagueId: string): Promise<{
     if (settings?.survivorGuillotine?.rosterExpansionState && Number.isInteger(configuredRounds) && configuredRounds >= 1 && configuredRounds <= 50) rounds = configuredRounds
   }
 
-  const slotOrder = await buildSlotOrderForLeague(leagueId)
-
-  session = await (prisma as any).draftSession.create({
-    data: {
-      leagueId,
-      sportType: league.sport ?? null,
-      status: 'pre_draft',
-      draftType,
-      rounds,
-      teamCount,
-      thirdRoundReversal,
-      // Reversal at any round (step 4b): only meaningful on a snake with reversal on.
-      reversalRound: draftType === 'snake' && thirdRoundReversal ? (config?.reversal_round ?? null) : null,
-      timerSeconds,
-      // The clock by round (step 4b): League.settings.draft_timer_rules; [] = the base clock every round.
-      timerRules: normalizePickTimerRules(config?.timer_rules, rounds) as unknown as Prisma.InputJsonValue,
-      aiAutoPick,
-      cpuAutoPick,
-      playerPool,
-      alphabeticalSort,
-      slotOrder: slotOrder as any,
-    },
-  })
-  return { session: session as any, created: true }
+  return {
+    draftType,
+    rounds,
+    thirdRoundReversal,
+    // Reversal at any round (step 4b): only meaningful on a snake with reversal on.
+    reversalRound: draftType === 'snake' && thirdRoundReversal ? (config?.reversal_round ?? null) : null,
+    timerSeconds,
+    // The clock by round (step 4b): League.settings.draft_timer_rules; [] = the base clock every round.
+    timerRules: normalizePickTimerRules(config?.timer_rules, rounds) as unknown as Prisma.InputJsonValue,
+    aiAutoPick,
+    cpuAutoPick,
+    playerPool,
+    alphabeticalSort,
+  }
 }
 
 export async function getDraftSessionByLeague(leagueId: string) {

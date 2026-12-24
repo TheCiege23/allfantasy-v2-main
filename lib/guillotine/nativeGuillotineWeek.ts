@@ -32,6 +32,7 @@ import { runElimination } from '@/lib/guillotine/GuillotineEliminationEngine'
 import { BEFORE_CORRECTION_CUTOFF_REASON } from '@/lib/guillotine/correctionCutoffReason'
 import { AWAITING_COMMISSIONER_TIEBREAK_REASON } from '@/lib/guillotine/commissionerTiebreakStore'
 import { ensureGuillotineSeason } from '@/lib/guillotine/ensureGuillotineSeason'
+import { seasonPlayedOnHost } from '@/lib/league/hostSeasonPhase'
 import { finalizeRedraftWeek, readWeekSlate, WEEK_KEYED_SPORTS } from '@/lib/redraft/weekFinalizer'
 import { scoreRosterForWeek, type DailyBestBallDetail } from '@/lib/redraft/scoringEngine'
 import { seasonSportToLeagueSport } from '@/lib/season-week/standardSeasonScope'
@@ -142,9 +143,11 @@ async function runNativeGuillotineWeekOnce(
 
   const season = await prisma.redraftSeason.findFirst({
     where: { id: input.seasonId },
-    select: { id: true, leagueId: true, sport: true, season: true, status: true, currentWeek: true, totalWeeks: true },
+    select: { id: true, leagueId: true, sport: true, season: true, status: true, currentWeek: true, totalWeeks: true, league: { select: { settings: true } } },
   })
   if (!season || !(await isGuillotineLeague(season.leagueId))) return { ...base, outcome: 'not_guillotine' }
+  // A season the league finished on its old platform before it switched: its chops and its winner were decided there.
+  if (seasonPlayedOnHost(season.league?.settings, season.season)) return { ...base, outcome: 'season_complete', reason: 'played_on_host' }
   const config = await getGuillotineConfig(season.leagueId)
   if (!config) return { ...base, outcome: 'not_guillotine' }
 

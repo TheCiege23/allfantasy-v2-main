@@ -1031,6 +1031,7 @@ async function scoreRosterBestBall(args: {
   let allFinal = true
   const missingPlayerIds: string[] = []
   const inputs: { playerId: string; positions: string[]; points: number; playerName: string | null }[] = []
+  const statsOf = new Map<string, TeamStatTotals>()
   let weekScorer: ReturnType<typeof leagueStatScorerFor> | undefined
   const positionsUsed: Record<string, string | null> = {}
   const weekPositions = await loadCandidateWeekPositions(candidates, args.seasonYear, args.week)
@@ -1052,6 +1053,7 @@ async function scoreRosterBestBall(args: {
     positionsUsed[p.playerId] = position
     const points = (await (weekScorer ??= leagueStatScorerFor(args.leagueId, args.seasonYear)))(row.stats as Record<string, number>, position)
     inputs.push({ playerId: p.playerId, positions: playerPositions(position), points, playerName: p.playerName ?? null })
+    statsOf.set(p.playerId, row.stats as TeamStatTotals)
     scored += 1
     if (!row.isFinalized) allFinal = false
   }
@@ -1064,6 +1066,12 @@ async function scoreRosterBestBall(args: {
     starterCount: candidates.length,
     scoredStarterCount: scored,
     points: Math.round(lineup.total * 100) / 100,
+    /*
+     * 🛑 THE STARTED LINEUP'S CATEGORY TOTALS. Without them a roto chop (lib/guillotine/rotoChop.ts, the MLB Guilly
+     * default) ranked every best ball team level, so the tiebreak chose who went: in a simulated season the
+     * strongest team was chopped first (2026-12-24).
+     */
+    statTotals: accumulateTeamTotals(lineup.assignments.map((a) => statsOf.get(a.playerId) ?? {})),
     /*
      * A best ball team's bench is everyone the optimal lineup left out. Without it a best ball Guilly
      * league's `bench_points` tiebreak compared nothing with nothing and fell straight through.
@@ -1153,6 +1161,7 @@ async function scoreRosterBestBallDaily(args: {
   let dayScorer: ReturnType<typeof leagueStatScorerFor> | undefined
   const positionsUsed: Record<string, string | null> = {}
   const sportOf = new Map<string, string>()
+  const statsOnDay = new Map<string, TeamStatTotals>()
   const weekPositions = await loadCandidateWeekPositions(candidates, args.seasonYear, args.week)
   for (const p of candidates) {
     const row = await prisma.playerWeeklyScore.findUnique({
@@ -1177,6 +1186,7 @@ async function scoreRosterBestBallDaily(args: {
       const line = byDay?.get(key)
       if (!line) continue
       pointsByDay.set(key, (await (dayScorer ??= leagueStatScorerFor(args.leagueId, args.seasonYear)))(line.stats, position))
+      statsOnDay.set(`${p.playerId}:${key}`, line.stats as TeamStatTotals)
     }
     inputs.push({ playerId: p.playerId, positions: playerPositions(position), playerName: p.playerName ?? null, onRosterDays, pointsByDay })
     sportOf.set(p.playerId, p.sport)
@@ -1190,6 +1200,8 @@ async function scoreRosterBestBallDaily(args: {
     starterCount: candidates.length,
     scoredStarterCount: scored,
     points: result.total,
+    // The counted lineups' category totals, day by day (see the weekly path above).
+    statTotals: accumulateTeamTotals(result.days.flatMap((d) => d.assignments.map((a) => statsOnDay.get(`${a.playerId}:${d.day}`) ?? {}))),
     ...(args.includeBench ? { benchPoints: result.benchPoints } : {}),
     missingPlayerIds,
     allFinal,

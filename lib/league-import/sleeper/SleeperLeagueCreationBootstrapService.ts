@@ -10,6 +10,7 @@ import { importedRosterOwnerKey, planImportedRosterWrites } from '../importedRos
 import { changeAwareWritesEnabled } from '../changeAwareWrites'
 import { importedRosterUnchanged } from '../rosterWriteEquivalence'
 import { writeTeamPerformances, type TeamPerformanceWrite } from '../teamPerformanceWrites'
+import { namesForDepartedGuillyTeams } from './departedGuillyManagers'
 import { isMatchupFactProvider, writeCurrentSeasonMatchupFacts } from './currentSeasonMatchupFacts'
 import { stripCommissionerFlagsFromUnprovenClaims } from '../espn/espnPublicMemberImport'
 import { loadTeamsRunOnAllFantasy } from '@/lib/league/switching/switchedTeamsServer'
@@ -334,6 +335,9 @@ export async function bootstrapLeagueFromNormalizedImport(
     ])
   }
 
+  // A chopped manager who left the Sleeper league: their team keeps its name (./departedGuillyManagers.ts).
+  const departedNames = await namesForDepartedGuillyTeams(leagueId, normalized)
+
   for (const r of normalized.rosters) {
     /*
      * 🛑 A SWITCHED TEAM IN AN OFFICIAL LEAGUE IS ALLFANTASY'S. Its manager makes their moves here now, so
@@ -364,6 +368,7 @@ export async function bootstrapLeagueFromNormalizedImport(
     // metadata; unresolved/orphan managers are never claimed.
     const resolvedClaim = claimFor(r)
     const avatarUrl = avatarFor(r)
+    const { teamName, ownerName } = departedNames.get(String(r.source_team_id)) ?? { teamName: r.team_name || r.owner_name, ownerName: r.owner_name }
 
     await prisma.leagueTeam.upsert({
       where: {
@@ -372,8 +377,8 @@ export async function bootstrapLeagueFromNormalizedImport(
       create: {
         leagueId,
         externalId: r.source_team_id,
-        ownerName: r.owner_name,
-        teamName: r.team_name || r.owner_name,
+        ownerName,
+        teamName,
         avatarUrl,
         wins: r.wins,
         losses: r.losses,
@@ -392,8 +397,8 @@ export async function bootstrapLeagueFromNormalizedImport(
         lifecycleState: 'CURRENT',
       },
       update: {
-        ownerName: r.owner_name,
-        teamName: r.team_name || r.owner_name,
+        ownerName,
+        teamName,
         avatarUrl,
         // Rule 3 of a switching league: once official, AllFantasy keeps every team's record.
         ...(runOnAllFantasy.official

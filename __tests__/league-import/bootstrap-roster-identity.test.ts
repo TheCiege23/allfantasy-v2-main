@@ -5,7 +5,7 @@
  * Sleeper sync run — against an in-memory `rosters` table that enforces the real unique key
  * `(leagueId, platformUserId)`, so a write the database would refuse fails here too.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = { id: string; leagueId: string; platformUserId: string; playerData: any; createdAt: number }
 type Team = { id: string; leagueId: string; externalId: string; claimedByUserId: string | null; platformUserId: string | null }
@@ -20,6 +20,7 @@ const db = vi.hoisted(() => ({
   rosterTouches: [] as string[][],
   /** `League.settings` of league-1; null is a league that never started switching. */
   leagueSettings: null as unknown,
+  leagueType: null as string | null,
 }))
 
 function uniqueViolation(): Error {
@@ -71,7 +72,7 @@ vi.mock('@/lib/prisma', () => {
       }),
   }
   const leagueTeam = {
-    findMany: ({ where }: any) => lazy(() => db.teams.filter((t) => t.leagueId === where.leagueId).map((t) => ({ ...t }))),
+    findMany: ({ where }: any) => lazy(() => db.teams.filter((t) => t.leagueId === where.leagueId && (!where.externalId?.in || where.externalId.in.includes(t.externalId))).map((t) => ({ ...t }))),
     upsert: ({ where, create, update }: any) =>
       lazy(() => {
         const key = where.leagueId_externalId
@@ -85,7 +86,7 @@ vi.mock('@/lib/prisma', () => {
     prisma: {
       roster,
       leagueTeam,
-      league: { findUnique: () => lazy(() => ({ settings: db.leagueSettings })) },
+      league: { findUnique: () => lazy(() => ({ settings: db.leagueSettings, leagueType: db.leagueType, guillotineMode: false })) },
       appUser: { findMany: () => lazy(() => []) },
       userProfile: {
         findMany: () => lazy(() => [...db.linked].map(([sleeperUserId, userId]) => ({ sleeperUserId, userId }))),
@@ -327,6 +328,27 @@ describe('what it leaves alone', () => {
     const out = await run([team('1', 'mgr-b', ['a'])])
     expect(rowsOf('1')).toEqual([expect.objectContaining({ id: 'r1', platformUserId: 'mgr-a' })])
     expect(out.rosterKeyConflicts).toBe(1)
+  })
+})
+
+describe('a manager who left the Sleeper league', () => {
+  const left = (teamId: string) => team(teamId, '', [], { team_name: 'Unknown' })
+  const named = (teamId: string) => db.teams.find((t) => t.externalId === teamId)
+  afterEach(() => { db.leagueType = null })
+
+  it('a chopped Guilly team keeps its name, and a manager who is still there can rename theirs', async () => {
+    db.leagueType = 'guillotine'
+    await run([team('1', 'mgr-1', ['a']), team('2', 'mgr-2', ['b'])])
+    await run([team('1', 'mgr-1', ['a'], { team_name: 'New Name' }), left('2')])
+    expect(named('1')).toMatchObject({ teamName: 'New Name', ownerName: 'Manager mgr-1' })
+    expect(named('2')).toMatchObject({ teamName: 'Team 2', ownerName: 'Manager mgr-2' })
+  })
+
+  it('[control] a dynasty team without a manager still says so', async () => {
+    db.leagueType = 'dynasty'
+    await run([team('1', 'mgr-1', ['a']), team('2', 'mgr-2', ['b'])])
+    await run([team('1', 'mgr-1', ['a']), left('2')])
+    expect(named('2')).toMatchObject({ teamName: 'Unknown', ownerName: 'Unknown' })
   })
 })
 

@@ -8,9 +8,10 @@
  * drops its redraft rows) and is still marked alive here. Measured in production 2026-12-02: 9 teams in 8
  * leagues.
  *
- * ⚠ THIS NEVER MARKS ANYTHING. An empty roster is an INFERENCE, not the provider's word — the same reason
- * importedChops.ts refuses to read one. It is only offered to the league's commissioner as "Mark as
- * chopped?" (app/league/[leagueId]/tabs/ImportedGuillyTab.tsx); their Confirm is the evidence that writes.
+ * ⚠ AN EMPTY ROSTER ALONE NEVER MARKS ANYTHING. It is an INFERENCE, not the provider's word — the same reason
+ * importedChops.ts refuses to read one. It is offered to the league's commissioner as "Mark as chopped?"
+ * (app/league/[leagueId]/tabs/ImportedGuillyTab.tsx), and their Confirm writes it — unless the week's own scores
+ * prove it (`provenChops` below), in which case the sync does.
  *
  * A team is a likely chop only when ALL of these hold, and each one is a guard against a live team:
  *   - the league is in season. During or just after a draft a team can legitimately hold nobody yet.
@@ -89,4 +90,40 @@ export function inferLikelyImportedChops(args: {
     out.push({ sourceTeamId: r.sourceTeamId, redraftRosterId: r.redraftRosterId, name: args.teamNames.get(r.sourceTeamId) ?? `Team ${r.sourceTeamId}`, week })
   }
   return out.sort((a, b) => b.week - a.week || a.name.localeCompare(b.name))
+}
+
+/**
+ * The likely chops the league's own scores prove: a finished week after which the teams that emptied are exactly the
+ * lowest scorers of that week.
+ *
+ * WHY. Every best ball Guilly league on Sleeper is chopped by hand, so all of its chops arrive this way, and the
+ * confirm card waited on a click nobody made: on 2026-12-24 all eight hand-run leagues had the same four weeks still
+ * unanswered, and their chopped teams counted as alive. In the three best ball leagues 44 of 45 emptied teams had the
+ * week's lowest score. Two chops in one week are proven the same way, by being the two lowest.
+ *
+ * Everything else still asks: a level score, a team that emptied without being lowest (a pool or two-strike format),
+ * and a week still being played.
+ */
+export function provenChops(args: {
+  likely: ReadonlyArray<LikelyChop>
+  rows: ReadonlyArray<Pick<ImportedGuillyRow, 'week' | 'rosterId' | 'pointsFor'>>
+  /** The week the league is in (./importedGuillyHealth.ts `importedGuillyWeek`). */
+  currentWeek: number | null
+}): LikelyChop[] {
+  if (args.currentWeek == null) return []
+  const lastScored = new Map<string, number>()
+  for (const r of args.rows) if (r.pointsFor > 0) lastScored.set(String(r.rosterId), Math.max(lastScored.get(String(r.rosterId)) ?? 0, r.week))
+  const lastWeek = Math.max(0, ...lastScored.values())
+  const likelyIds = new Set(args.likely.map((c) => `${c.sourceTeamId}:${c.week}`))
+
+  const proven = new Map<number, boolean>()
+  for (const { week } of args.likely) {
+    if (proven.has(week)) continue
+    const scorers = args.rows.filter((r) => r.week === week && r.pointsFor > 0)
+    // Never scored again. In the latest scored week that is everyone, so there the emptied roster is what says it.
+    const gone = scorers.filter((r) => (week === lastWeek ? likelyIds.has(`${r.rosterId}:${week}`) : lastScored.get(String(r.rosterId)) === week))
+    const stayed = scorers.filter((r) => !gone.includes(r))
+    proven.set(week, week < args.currentWeek && stayed.length > 0 && Math.max(...gone.map((r) => r.pointsFor)) < Math.min(...stayed.map((r) => r.pointsFor)))
+  }
+  return args.likely.filter((c) => proven.get(c.week) === true)
 }

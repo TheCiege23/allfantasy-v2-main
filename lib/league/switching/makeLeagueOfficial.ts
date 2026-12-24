@@ -23,6 +23,7 @@
 import type { PrismaClient } from '@prisma/client'
 import { prisma as defaultPrisma } from '@/lib/prisma'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { isGuillotineFormat } from '@/lib/guillotine/nativeGuillotineScreens'
 import { resolveCurrentWeekForLeague } from '@/lib/core-app/currentWeek'
 import { listHeldTeams } from '@/lib/league/viewerTeams'
 import { importedNflScoring } from '@/lib/league-creation/canonical/importedNflScoring'
@@ -32,6 +33,7 @@ import { planImportedRosterLayout, savedInAllFantasy, sportScoringStore } from '
 import { writeLeagueRosterConfig } from '@/lib/roster-engine/UnifiedRosterConfigService'
 import { bootstrapLeagueWaiverSettings } from '@/lib/waiver-defaults/LeagueWaiverBootstrapService'
 import { ensureLeagueSettingsRow } from '@/lib/draft-defaults/ensureLeagueSettingsRow'
+import { hostSeasonPhase } from '@/lib/league/hostSeasonPhase'
 import { canMoveToAllFantasy, cannotMoveMessage } from '@/lib/league/platformMovePolicy'
 import { sourcePlatformLabel } from '@/lib/league/write-authority'
 import { copyPlatformScheduleToAllFantasy } from './takeOverSchedule'
@@ -53,15 +55,11 @@ export type MakeOfficialResult =
     }
   | { ok: false; reason: string }
 
-const IN_SEASON = new Set(['in_season', 'playoffs'])
-
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
 
 /** True while a league's season is being played: the phase "Make it official" is offered in. */
 export function isSeasonInProgress(league: { status?: string | null; lifecycleState?: string | null }): boolean {
-  const status = String(league.status ?? '').toLowerCase()
-  const lifecycle = String(league.lifecycleState ?? '').toLowerCase()
-  return status !== 'complete' && (IN_SEASON.has(status) || IN_SEASON.has(lifecycle))
+  return hostSeasonPhase(league) === 'playing'
 }
 
 /**
@@ -91,7 +89,7 @@ export async function makeLeagueOfficial(
   const { leagueId, userId } = args
   const league = await db.league.findUnique({
     where: { id: leagueId },
-    select: { id: true, sport: true, platform: true, platformLeagueId: true, status: true, lifecycleState: true, settings: true, leagueType: true, taxiSlots: true, irSlots: true },
+    select: { id: true, sport: true, platform: true, platformLeagueId: true, status: true, lifecycleState: true, settings: true, leagueType: true, leagueVariant: true, guillotineMode: true, taxiSlots: true, irSlots: true },
   })
   if (!league) return { ok: false, reason: 'League not found.' }
   if (isNativePlatform(league.platform)) return { ok: false, reason: 'This league already runs on AllFantasy.' }
@@ -104,6 +102,12 @@ export async function makeLeagueOfficial(
   }
   if (!isSeasonInProgress(league)) {
     return { ok: false, reason: 'The season is not being played right now. Use Switch to AllFantasy instead.' }
+  }
+
+  // A Guilly season cannot change hands halfway: the chops already made live on the platform, and this path would
+  // copy a head-to-head schedule into a league that has no opponents (2026-12-24).
+  if (isGuillotineFormat(league)) {
+    return { ok: false, reason: `A Guilly league finishes the season it started. Once the last team is standing on ${sourcePlatformLabel(league.platform) ?? 'the other platform'}, use Switch to AllFantasy and next season runs here.` }
   }
 
   const scoring = planOfficialScoring({ sport: String(league.sport), settings: league.settings }, userId)

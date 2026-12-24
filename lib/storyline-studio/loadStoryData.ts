@@ -297,7 +297,7 @@ async function loadImported(prisma: Db, league: LoadedLeague, now: Date): Promis
       select: { week: true, rosterId: true, pointsFor: true, matchupId: true },
     }).catch(() => [])
     : []
-  const chopped = new Set(importedChoppedProviderIds(providerRows.map((row) => ({ ...row, rosterId: String(row.rosterId) }))))
+  const chopped = new Set(importedChoppedProviderIds(providerRows.map((row) => ({ ...row, rosterId: String(row.rosterId) })), league))
   const data: StoryData = {
     leagueId: league.id,
     sport: String(league.sport ?? 'NFL'),

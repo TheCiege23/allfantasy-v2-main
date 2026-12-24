@@ -7,10 +7,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const m = vi.hoisted(() => ({ isGuillotineLeague: vi.fn() }))
+const m = vi.hoisted(() => ({ isGuillotineLeague: vi.fn(), getGuillotineConfig: vi.fn(async (): Promise<{ eliminationEndWeek: number | null } | null> => null) }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
-vi.mock('@/lib/guillotine/GuillotineLeagueConfig', () => ({ isGuillotineLeague: m.isGuillotineLeague }))
+vi.mock('@/lib/guillotine/GuillotineLeagueConfig', () => ({ isGuillotineLeague: m.isGuillotineLeague, getGuillotineConfig: m.getGuillotineConfig }))
 
 import { ensureNextRedraftSeasonShell } from '@/lib/redraft/offseason/ensureNextRedraftSeasonShell'
 
@@ -50,6 +50,16 @@ describe('renewing a guillotine league', () => {
     expect(db.redraftMatchup.create).not.toHaveBeenCalled()
     expect(db.redraftRoster.create).toHaveBeenCalledTimes(4)
     expect(db.league.update).toHaveBeenCalledWith({ where: { id: 'L1' }, data: { season: 2027 } })
+  })
+
+  it('runs to the last chop week when the finished season was a one-week import', async () => {
+    m.isGuillotineLeague.mockResolvedValue(true)
+    m.getGuillotineConfig.mockResolvedValueOnce({ eliminationEndWeek: 18 })
+    const db = makeDb()
+    db.redraftSeason.findUnique.mockResolvedValue({ sport: 'NFL', season: 2026, totalWeeks: 1, playoffStartWeek: 2, medianGame: false })
+    await ensureNextRedraftSeasonShell('L1', 's-2026', db as any)
+    const data = (db.redraftSeason.createMany.mock.calls[0] as any)[0].data
+    expect(data).toMatchObject({ totalWeeks: 18, playoffStartWeek: 19 })
   })
 
   it('[control] a redraft league still gets its schedule and keeps its playoff week', async () => {

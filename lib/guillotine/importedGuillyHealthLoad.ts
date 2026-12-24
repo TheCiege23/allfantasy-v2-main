@@ -10,9 +10,8 @@ import 'server-only'
  */
 import { prisma } from '@/lib/prisma'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
-import { resolveLeagueStage } from '@/lib/league-stage/leagueStage'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
-import { assessImportedGuilly, importedGuillyFormat, type ImportedGuillyHealth } from './importedGuillyHealth'
+import { assessImportedGuilly, importedGuillyFormat, importedGuillyInSeason, importedGuillyWeek, type ImportedGuillyHealth } from './importedGuillyHealth'
 import { buildImportedGuillyView, type ImportedGuillyViewData } from './importedGuillyView'
 
 export type ImportedGuillyHealthView = ImportedGuillyHealth & {
@@ -55,18 +54,17 @@ async function readImportedGuillyData(league: ImportedGuillyLeague) {
 }
 
 function assess(league: ImportedGuillyLeague, data: Awaited<ReturnType<typeof readImportedGuillyData>>, lastReadAt: Date | null, now: Date): ImportedGuillyHealthView | null {
-  // The week being (or last) played: the latest week with any score. Chopped teams post zeros every week,
-  // so "the first unplayed week" would stop at the first chop.
-  const scoredWeeks = data.rows.filter((r) => r.pointsFor > 0).map((r) => r.week)
   const health = assessImportedGuilly({
     leagueType: league.leagueType,
     guillotineMode: league.guillotineMode,
     settings: league.settings,
     rows: data.rows,
     rosters: data.rosterSizes,
-    currentWeek: scoredWeeks.length ? Math.max(...scoredWeeks) : null,
+    // The same week the tab shows. Chopped teams post zeros every week, so "the first unplayed week" would stop
+    // at the first chop.
+    currentWeek: importedGuillyWeek(data.rows, league),
     lastReadAt,
-    inSeason: resolveLeagueStage(league) === 'in_season',
+    inSeason: importedGuillyInSeason(league),
     now,
   })
   return health ? { ...health, teamNames: Object.fromEntries(data.teams.map((t) => [t.rosterId, t.name])) } : null
@@ -98,7 +96,7 @@ export async function loadImportedGuillyTab(leagueId: string, now: Date = new Da
   if (!health) return null
   return {
     platform: String(league.platform ?? '').toLowerCase(),
-    view: buildImportedGuillyView({ rows: data.rows, teams: data.teams }),
+    view: buildImportedGuillyView({ rows: data.rows, teams: data.teams, currentWeek: importedGuillyWeek(data.rows, league) }),
     check: { status: health.status, attention: health.findings.filter((f) => f.severity === 'attention').length, format: health.format },
     lastReadAt: league.lastSyncedAt,
   }

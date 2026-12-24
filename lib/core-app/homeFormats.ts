@@ -58,7 +58,8 @@ export function leagueFormats(row: FormatLeagueRow): FormatKey[] {
 
   // How the season is played.
   if (isBestBallLeague(variant, row.bestBallMode)) out.add('best-ball')
-  if (isGuillotineLeague({ guillotineMode: row.guillotineMode, leagueVariant: variant })) out.add('guillotine')
+  // `leagueType` too: an imported Guilly league says it nowhere else, and was counted as redraft.
+  if (isGuillotineLeague({ guillotineMode: row.guillotineMode, leagueVariant: variant, leagueType: type })) out.add('guillotine')
   if (has(variant, /survivor/i)) out.add('survivor')
   if (has(variant, /zombie/i)) out.add('zombie')
 

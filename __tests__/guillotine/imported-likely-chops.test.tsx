@@ -4,7 +4,7 @@
  * (app/api/leagues/[leagueId]/guillotine/imported POST + GET's likelyChops), and the card
  * (components/guillotine/ImportedChopConfirmCard.tsx).
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 const h = vi.hoisted(() => ({
@@ -13,7 +13,8 @@ const h = vi.hoisted(() => ({
   league: {} as Record<string, unknown>,
   eliminated: new Set<string>(),
   executeRaw: [] as unknown[][],
-  audit: [] as unknown[],
+  audit: [] as Array<{ data: Record<string, unknown> }>,
+  scores: null as null | Array<{ week: number; rosterId: number; pointsFor: number; matchupId: null }>,
   rosters: [] as Array<{ platformUserId: string; playerData: unknown; redraftRosterId: string | null }>,
 }))
 
@@ -34,7 +35,7 @@ vi.mock('@/lib/prisma', () => ({
       findFirst: vi.fn(async () => h.league),
     },
     weeklyMatchup: {
-      findMany: vi.fn(async () => [
+      findMany: vi.fn(async () => h.scores ?? [
         { week: 1, rosterId: 1, pointsFor: 110, matchupId: null },
         { week: 1, rosterId: 2, pointsFor: 100, matchupId: null },
         { week: 1, rosterId: 3, pointsFor: 80, matchupId: null },
@@ -51,19 +52,26 @@ vi.mock('@/lib/prisma', () => ({
       ]),
     },
     roster: {
-      findMany: vi.fn(async (q: { where: { redraftRosterId?: unknown } }) =>
-        q.where.redraftRosterId ? h.rosters.filter((r) => r.redraftRosterId) : h.rosters),
+      findMany: vi.fn(async (q: { where: { redraftRosterId?: { in?: string[] } } }) => {
+        const ids = q.where.redraftRosterId?.in
+        return q.where.redraftRosterId ? h.rosters.filter((r) => r.redraftRosterId && (!ids || ids.includes(r.redraftRosterId))) : h.rosters
+      }),
     },
     redraftRoster: {
       findMany: vi.fn(async (q: { where: { id: { in: string[] } } }) => q.where.id.in.filter((id) => h.eliminated.has(id)).map((id) => ({ id }))),
       count: vi.fn(async (q: { where: { id: { in: string[] } } }) => q.where.id.in.filter((id) => h.eliminated.has(id)).length),
       updateMany: vi.fn(async (q: { where: { id: string }; data: { isEliminated?: boolean } }) => {
-        if (q.data.isEliminated !== true || h.eliminated.has(q.where.id)) return { count: 0 }
-        h.eliminated.add(q.where.id)
+        if (q.data.isEliminated === h.eliminated.has(q.where.id)) return { count: 0 }
+        if (q.data.isEliminated) h.eliminated.add(q.where.id)
+        else h.eliminated.delete(q.where.id)
         return { count: 1 }
       }),
     },
-    leagueAuditLog: { create: vi.fn(async (q: unknown) => { h.audit.push(q); return {} }) },
+    leagueAuditLog: {
+      create: vi.fn(async (q: { data: Record<string, unknown> }) => { h.audit.push(q); return {} }),
+      findMany: vi.fn(async (q: { where: { actionType: { in: string[] } } }) =>
+        [...h.audit].reverse().map((a) => a.data).filter((a) => q.where.actionType.in.includes(String(a.actionType)))),
+    },
     $executeRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       h.executeRaw.push(values)
       // Mirror the jsonb_set write so a reload sees the dismissal.
@@ -75,7 +83,8 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 
-import { inferLikelyImportedChops, type LikelyChopRoster } from '@/lib/guillotine/importedLikelyChops'
+import { inferLikelyImportedChops, provenChops, type LikelyChopRoster } from '@/lib/guillotine/importedLikelyChops'
+import { markProvenImportedChops } from '@/lib/guillotine/importedLikelyChopsLoad'
 import { GET, POST } from '@/app/api/leagues/[leagueId]/guillotine/imported/route'
 import { ImportedChopConfirmCard } from '@/components/guillotine/ImportedChopConfirmCard'
 import { NextRequest } from 'next/server'
@@ -129,6 +138,92 @@ describe('inferLikelyImportedChops', () => {
   it('a missing players list is "we never learned", not "nobody"', () => {
     const rosters = [ROSTERS[0], ROSTERS[1], { ...roster('3', []), playerData: {} }]
     expect(inferLikelyImportedChops({ inSeason: true, rows: ROWS, rosters, teamNames: NAMES })).toEqual([])
+  })
+})
+
+const score = (week: number, scores: Record<string, number>) => Object.entries(scores).map(([rosterId, pointsFor]) => ({ week, rosterId, pointsFor }))
+const chop = (sourceTeamId: string, week: number) => ({ sourceTeamId, redraftRosterId: `rr${sourceTeamId}`, name: `Team ${sourceTeamId}`, week })
+
+describe('provenChops: a hand-run chop the week’s own scores settle', () => {
+  it('the emptied team had the week’s lowest score', () => {
+    expect(provenChops({ likely: [chop('3', 1)], rows: ROWS, currentWeek: 2 })).toEqual([chop('3', 1)])
+  })
+
+  it('the latest week counts once the host has moved past it, and not while it is being played', () => {
+    const rows = [...ROWS, ...score(3, { 1: 70, 2: 60 })]
+    expect(provenChops({ likely: [chop('2', 3)], rows, currentWeek: 4 })).toEqual([chop('2', 3)])
+    expect(provenChops({ likely: [chop('2', 3)], rows, currentWeek: 3 })).toEqual([])
+    expect(provenChops({ likely: [chop('2', 3)], rows, currentWeek: null })).toEqual([])
+  })
+
+  it('two chops in one week are the two lowest, and one already marked does not hide the other', () => {
+    const rows = [...score(1, { 1: 110, 2: 100, 3: 80, 4: 70 }), ...score(2, { 1: 90, 2: 95 })]
+    expect(provenChops({ likely: [chop('3', 1), chop('4', 1)], rows, currentWeek: 2 })).toHaveLength(2)
+    expect(provenChops({ likely: [chop('3', 1)], rows, currentWeek: 2 })).toEqual([chop('3', 1)])
+  })
+
+  it('still asks when the emptied team was not the lowest, or was level with a team that stayed', () => {
+    const rows = (three: number) => [...score(1, { 1: 110, 2: 80, 3: three }), ...score(2, { 1: 90, 2: 95 })]
+    expect(provenChops({ likely: [chop('3', 1)], rows: rows(100), currentWeek: 2 })).toEqual([])
+    expect(provenChops({ likely: [chop('3', 1)], rows: rows(80), currentWeek: 2 })).toEqual([])
+    expect(provenChops({ likely: [chop('3', 1)], rows: rows(79.9), currentWeek: 2 })).toHaveLength(1)
+  })
+})
+
+describe('markProvenImportedChops: the sync answers for the commissioner', () => {
+  beforeEach(() => {
+    h.eliminated = new Set()
+    h.audit = []
+    h.scores = null
+    h.league = { id: 'L1', platform: 'sleeper', platformLeagueId: 'P1', season: 2026, leagueType: 'guillotine', guillotineMode: false, settings: { current_week: 2 }, status: 'in_season', lifecycleState: null }
+    h.rosters = [
+      { platformUserId: 'u1', playerData: { source_team_id: '1', players: ['a'] }, redraftRosterId: 'rr1' },
+      { platformUserId: 'u2', playerData: { source_team_id: '2', players: ['b'] }, redraftRosterId: 'rr2' },
+      { platformUserId: 'orphan-sleeper-3', playerData: { source_team_id: '3', players: [] }, redraftRosterId: 'rr3' },
+    ]
+  })
+  afterEach(() => { h.scores = null })
+
+  it('marks it once, with nobody’s name on it, and the card has nothing left to ask', async () => {
+    expect(await markProvenImportedChops('L1')).toEqual({ marked: 1, returned: 0 })
+    expect([...h.eliminated]).toEqual(['rr3'])
+    expect(h.audit).toHaveLength(1)
+    expect(h.audit[0]!.data).toMatchObject({ actionType: 'imported_chop_proven', entityId: 'rr3', metadata: { sourceTeamId: '3', week: 1, inferredFrom: 'empty_roster_and_lowest_score' } })
+    expect(h.audit[0]!.data).not.toHaveProperty('userId')
+    expect(await markProvenImportedChops('L1')).toEqual({ marked: 0, returned: 0 })
+    expect(h.audit).toHaveLength(1)
+  })
+
+  it('leaves an unclear one, a dismissed one and another league type alone', async () => {
+    h.scores = [...score(1, { 1: 110, 2: 80, 3: 100 }), ...score(2, { 1: 90, 2: 95 })].map((r) => ({ ...r, rosterId: Number(r.rosterId), matchupId: null }))
+    expect(await markProvenImportedChops('L1')).toEqual({ marked: 0, returned: 0 })
+    h.scores = null
+    h.league.settings = { current_week: 2, importedChopDismissals: { '3:1': { by: 'comm' } } }
+    expect(await markProvenImportedChops('L1')).toEqual({ marked: 0, returned: 0 })
+    h.league.settings = { current_week: 2 }
+    h.league.leagueType = 'redraft'
+    expect(await markProvenImportedChops('L1')).toEqual({ marked: 0, returned: 0 })
+    expect(h.eliminated.size).toBe(0)
+  })
+
+  it('goes on in the weeks Sleeper calls post_season, and stops when the season is complete', async () => {
+    h.league.status = 'complete'
+    expect(await markProvenImportedChops('L1')).toEqual({ marked: 0, returned: 0 })
+    h.league.status = 'post_season'
+    expect(await markProvenImportedChops('L1')).toEqual({ marked: 1, returned: 0 })
+  })
+
+  it('takes back its own mark when the team has players again, never one the commissioner confirmed', async () => {
+    await markProvenImportedChops('L1')
+    h.rosters[2]!.playerData = { source_team_id: '3', players: ['c'] }
+    expect(await markProvenImportedChops('L1')).toEqual({ marked: 0, returned: 1 })
+    expect(h.eliminated.size).toBe(0)
+    expect(h.audit.at(-1)!.data).toMatchObject({ actionType: 'imported_chop_returned', entityId: 'rr3' })
+
+    h.eliminated.add('rr3')
+    h.audit = [{ data: { actionType: 'imported_chop_confirmed', entityId: 'rr3' } }]
+    expect(await markProvenImportedChops('L1')).toEqual({ marked: 0, returned: 0 })
+    expect([...h.eliminated]).toEqual(['rr3'])
   })
 })
 

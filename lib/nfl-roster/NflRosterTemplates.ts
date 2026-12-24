@@ -32,7 +32,14 @@ export const FOOTBALL_FIXED_IDP_SLOTS: RosterSlotDef[] = [
   { key: 'S', label: 'Safety', shortLabel: 'S', color: '#818cf8', category: 'idp', eligiblePositions: ['S'], defaultCount: 0, minCount: 0, maxCount: 4 },
 ]
 
-/** All available NFL roster slot definitions. */
+/**
+ * All available NFL roster slot definitions.
+ *
+ * 🛑 `maxCount` ALSO DECIDES WHO CAN SWITCH HERE. A league moving from Sleeper keeps its lineup, and one spot over a
+ * limit refuses the whole switch (lib/league/nativeScaffolding.ts). FLEX stopped at 4 and SUPERFLEX at 2, while the most
+ * common Sleeper Guilly lineup has 5 FLEX: 58 Sleeper leagues on production were over a limit, 17 of them Guilly (2026-12-24).
+ * The limits below fit every lineup those leagues play, except one with 17 FLEX and 15 IDP_FLEX.
+ */
 export const NFL_ROSTER_SLOTS: RosterSlotDef[] = [
   // Offense
   { key: 'QB', label: 'Quarterback', shortLabel: 'QB', color: '#f43f5e', category: 'offense', eligiblePositions: ['QB'], defaultCount: 1, minCount: 0, maxCount: 4 },
@@ -40,10 +47,10 @@ export const NFL_ROSTER_SLOTS: RosterSlotDef[] = [
   { key: 'WR', label: 'Wide Receiver', shortLabel: 'WR', color: '#38bdf8', category: 'offense', eligiblePositions: ['WR'], defaultCount: 2, minCount: 0, maxCount: 6 },
   { key: 'TE', label: 'Tight End', shortLabel: 'TE', color: '#f59e0b', category: 'offense', eligiblePositions: ['TE'], defaultCount: 1, minCount: 0, maxCount: 4 },
   // Flex
-  { key: 'FLEX', label: 'Flex (WR/RB/TE)', shortLabel: 'FLEX', color: '#a78bfa', category: 'flex', eligiblePositions: ['WR', 'RB', 'TE'], defaultCount: 1, minCount: 0, maxCount: 4 },
-  { key: 'FLEX_WR_RB', label: 'Flex (WR/RB)', shortLabel: 'W/R', color: '#a78bfa', category: 'flex', eligiblePositions: ['WR', 'RB'], defaultCount: 0, minCount: 0, maxCount: 3 },
+  { key: 'FLEX', label: 'Flex (WR/RB/TE)', shortLabel: 'FLEX', color: '#a78bfa', category: 'flex', eligiblePositions: ['WR', 'RB', 'TE'], defaultCount: 1, minCount: 0, maxCount: 12 },
+  { key: 'FLEX_WR_RB', label: 'Flex (WR/RB)', shortLabel: 'W/R', color: '#a78bfa', category: 'flex', eligiblePositions: ['WR', 'RB'], defaultCount: 0, minCount: 0, maxCount: 4 },
   { key: 'FLEX_WR_TE', label: 'Flex (WR/TE)', shortLabel: 'W/T', color: '#a78bfa', category: 'flex', eligiblePositions: ['WR', 'TE'], defaultCount: 0, minCount: 0, maxCount: 3 },
-  { key: 'SUPERFLEX', label: 'Super Flex (QB/WR/RB/TE)', shortLabel: 'SF', color: '#ec4899', category: 'flex', eligiblePositions: ['QB', 'WR', 'RB', 'TE'], defaultCount: 0, minCount: 0, maxCount: 2 },
+  { key: 'SUPERFLEX', label: 'Super Flex (QB/WR/RB/TE)', shortLabel: 'SF', color: '#ec4899', category: 'flex', eligiblePositions: ['QB', 'WR', 'RB', 'TE'], defaultCount: 0, minCount: 0, maxCount: 10 },
   // Kicker / DST
   { key: 'K', label: 'Kicker', shortLabel: 'K', color: '#6b7280', category: 'kicker', eligiblePositions: ['K'], defaultCount: 1, minCount: 0, maxCount: 2 },
   { key: 'DEF', label: 'Defense / Special Teams', shortLabel: 'DEF', color: '#64748b', category: 'dst', eligiblePositions: ['DEF'], defaultCount: 1, minCount: 0, maxCount: 2 },
@@ -51,8 +58,8 @@ export const NFL_ROSTER_SLOTS: RosterSlotDef[] = [
   ...FOOTBALL_FIXED_IDP_SLOTS,
   { key: 'DL', label: 'Defensive Line', shortLabel: 'DL', color: '#22d3ee', category: 'idp', eligiblePositions: ['DE', 'DT', 'DL'], defaultCount: 0, minCount: 0, maxCount: 4 },
   { key: 'LB', label: 'Linebacker', shortLabel: 'LB', color: '#34d399', category: 'idp', eligiblePositions: ['LB', 'ILB', 'OLB'], defaultCount: 0, minCount: 0, maxCount: 4 },
-  { key: 'DB', label: 'Defensive Back', shortLabel: 'DB', color: '#818cf8', category: 'idp', eligiblePositions: ['CB', 'S', 'SS', 'FS', 'DB'], defaultCount: 0, minCount: 0, maxCount: 4 },
-  { key: 'IDP_FLEX', label: 'Flex (IDP)', shortLabel: 'IDP', color: '#06b6d4', category: 'idp', eligiblePositions: ['DE', 'DT', 'DL', 'LB', 'CB', 'S', 'DB'], defaultCount: 0, minCount: 0, maxCount: 4 },
+  { key: 'DB', label: 'Defensive Back', shortLabel: 'DB', color: '#818cf8', category: 'idp', eligiblePositions: ['CB', 'S', 'SS', 'FS', 'DB'], defaultCount: 0, minCount: 0, maxCount: 5 },
+  { key: 'IDP_FLEX', label: 'Flex (IDP)', shortLabel: 'IDP', color: '#06b6d4', category: 'idp', eligiblePositions: ['DE', 'DT', 'DL', 'LB', 'CB', 'S', 'DB'], defaultCount: 0, minCount: 0, maxCount: 10 },
   // Bench / Reserve
   { key: 'BN', label: 'Bench', shortLabel: 'BN', color: '#4b5563', category: 'bench', eligiblePositions: [], defaultCount: 6, minCount: 0, maxCount: 30 },
   { key: 'IR', label: 'Injured Reserve', shortLabel: 'IR', color: '#ef4444', category: 'reserve', eligiblePositions: [], defaultCount: 1, minCount: 0, maxCount: 5 },

@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client'
 import { importedPlatformLabel, isNativePlatform } from '@/lib/dashboard/platform-label'
 import { canMoveToAllFantasy, cannotMoveCopy } from '@/lib/league/platformMovePolicy'
 import { readImportedPlayerMetadata } from '@/lib/league-import/importedPlayerMetadata'
+import { hostSeasonPhase } from '@/lib/league/hostSeasonPhase'
 import { planImportedRosterLayout, savedInAllFantasy, savedNativeRosterSlots, sportScoringStore } from '@/lib/league/nativeScaffolding'
 import {
   asRecord,
@@ -83,7 +84,6 @@ const NAME_CAP = 8
 const STALE_SYNC_MS = 24 * 60 * 60 * 1000
 /** Provider draft statuses the Sleeper mirror still rewrites (lib/draft/mirrorActiveSleeperDrafts.ts). */
 const LIVE_DRAFT_STATUSES = ['in_progress', 'paused']
-const IN_SEASON = new Set(['in_season', 'playoffs'])
 
 function capped(names: string[]): Pick<NativeReadinessItem, 'names' | 'more'> {
   const unique = [...new Set(names)]
@@ -167,9 +167,7 @@ export async function checkNativeReadiness(db: Db, leagueId: string, now: Date =
       action: `Finish the draft on ${label} first.`,
     })
   }
-  const lifecycle = String(league.lifecycleState ?? '').toLowerCase()
-  const status = String(league.status ?? '').toLowerCase()
-  if (status !== 'complete' && (IN_SEASON.has(lifecycle) || IN_SEASON.has(status))) {
+  if (hostSeasonPhase(league) === 'playing') {
     items.push({
       code: 'season_in_progress', severity: 'blocker',
       title: 'The season is still being played',

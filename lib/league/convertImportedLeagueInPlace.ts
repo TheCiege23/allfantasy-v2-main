@@ -1,6 +1,7 @@
+import { ensureGuillyConfigRow, GUILLY_SETUP_COLUMNS, planNativeGuillySetup } from '@/lib/guillotine/nativeGuillySetup'
 import { randomUUID } from 'node:crypto'
 import { readConfirmedPirateBase } from '@/lib/league/leagueConceptOptions'
-import type { Prisma, PrismaClient } from '@prisma/client'
+import type { LeagueLifecycleState, Prisma, PrismaClient } from '@prisma/client'
 import {
   asRecord,
   checkImportedSource,
@@ -17,6 +18,7 @@ import { readLeaguePair } from '@/lib/league/collegePro/pairRecord'
 import { checkNativeReadiness, type NativeReadinessItem } from '@/lib/league/nativeReadiness'
 import { redraftSlotChanges } from '@/lib/league-runtime/redraftSlotType'
 import { copyProviderWeeklyScores, type ProviderScoreCopy } from '@/lib/league/copyProviderWeeklyScores'
+import { hostSeasonPhase, PLAYED_ON_HOST_THROUGH } from '@/lib/league/hostSeasonPhase'
 import { planImportedRosterLayout, savedInAllFantasy, savedNativeRosterSlots, sportScoringStore } from '@/lib/league/nativeScaffolding'
 import {
   importedGamesPerWeekSettings,
@@ -30,6 +32,9 @@ import { writeLeagueRosterConfig } from '@/lib/roster-engine/UnifiedRosterConfig
 import { bootstrapLeagueWaiverSettings } from '@/lib/waiver-defaults/LeagueWaiverBootstrapService'
 import { importedZombieFinalWeek } from '@/lib/zombie/zombieSeasonSchedule'
 import { ensureLeagueSettingsRow } from '@/lib/draft-defaults/ensureLeagueSettingsRow'
+import { normalizeRenewalModalType, resolveCurrentRenewalFormat } from '@/lib/leagues/renewalPolicy'
+import { resolveGuillotineSeasonWeeks } from '@/lib/redraft/createdSeasonLength'
+import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
 
 /**
  * Switch an imported league to running on AllFantasy IN PLACE — same League row, id, link, chat and history.
@@ -76,9 +81,20 @@ export type NativeConversionSnapshotV1 = {
     platform: string; platformLeagueId: string; syncStatus: string | null; settings: unknown
     /** League columns that native conversion can overwrite. */
     columns?: { leagueVariant?: string | null; playoffTeams: number | null; playoffStartWeek: number | null; irSlots?: number | null; taxiSlots?: number | null }
+    /** A Guilly league: the columns its native setup replaced, and whether the switch created its chop settings row. */
+    guilly?: {
+      columns: { guillotineMode: boolean | null; bestBallMode: boolean | null; guillotineEndgame: string | null; guillotineEndgameThreshold: number | null; playoffWeeksPerRound: number | null; playoffSeedingRule: string | null; playoffLowerBracket: string | null }
+      configCreated: boolean
+    }
   }
-  /** Step 6: the season the switch converted. Undo closes once the league has a newer one (Q10). */
-  seasonAtSwitch?: { id: string; season: number } | null
+  /**
+   * Step 6: the season the switch converted. Undo closes once the league has a newer one (Q10). `before` is the season's
+   * own state, and the league's lifecycle, when the switch changed them (step 11e).
+   */
+  seasonAtSwitch?: {
+    id: string; season: number
+    before?: { status: string; currentWeek: number; totalWeeks: number; playoffStartWeek: number; lifecycleState: LeagueLifecycleState }
+  } | null
   teams: Array<{
     id: string; externalId: string; platformUserId: string | null; isOrphan: boolean; role: string
     /** Step 6: what claiming a seat after the switch overwrites. */
@@ -259,7 +275,7 @@ async function prepareNativeSettings(
 
   const league = await prisma.league.findUnique({
     where: { id: args.leagueId },
-    select: { sport: true, platform: true, leagueType: true, settings: true, taxiSlots: true, irSlots: true },
+    select: { sport: true, platform: true, leagueType: true, leagueVariant: true, isDynasty: true, settings: true, taxiSlots: true, irSlots: true },
   })
   if (!league) refuse('League not found.')
   const layout = planImportedRosterLayout({ sport: String(league.sport), platform: String(league.platform), leagueType: league.leagueType, settings: league.settings, taxiSlots: league.taxiSlots, irSlots: league.irSlots })
@@ -272,8 +288,30 @@ async function prepareNativeSettings(
     }
   }
   await bootstrapLeagueWaiverSettings(args.leagueId)
-  await ensureLeagueSettingsRow(args.leagueId)
+  await ensureLeagueSettingsRow(args.leagueId, await firstDraftRounds(prisma, args.leagueId, league))
   return layout.kind
+}
+
+/**
+ * How many rounds this league's first draft here runs, when nothing on file says: its starters plus its bench.
+ *
+ * 🛑 MOST IMPORTED LEAGUES CARRY NO DRAFT (45 of the 63 Sleeper Guilly leagues on production, 2026-12-24), and the
+ * fallback is 15 rounds. A best ball Guilly league with 16 starters and 5 bench spots could not fill its lineup from
+ * that. A league whose draft was imported repeats that draft's rounds instead, and a league that keeps its players
+ * from year to year is left alone: its next draft is a rookie draft.
+ */
+async function firstDraftRounds(
+  prisma: PrismaClient,
+  leagueId: string,
+  league: { sport: unknown; leagueType: string | null; leagueVariant: string | null; isDynasty: boolean | null; settings: unknown },
+): Promise<{ rounds?: number }> {
+  if (normalizeRenewalModalType(resolveCurrentRenewalFormat(league)) !== 'redraft') return {}
+  if ((await prisma.draftSession.count({ where: { leagueId } })) > 0) return {}
+  // Read again: the roster layout was saved into the settings a moment ago.
+  const saved = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
+  const config = resolveRedraftRosterConfig(String(league.sport), saved?.settings)
+  const rounds = [...config.starterCapacities.values()].reduce((sum, n) => sum + n, config.benchSlots)
+  return Number.isInteger(rounds) && rounds >= 1 && rounds <= 50 ? { rounds } : {}
 }
 
 async function convertInTransaction(
@@ -301,7 +339,7 @@ async function convertInTransaction(
 
   const league = await tx.league.findUnique({
     where: { id: leagueId },
-    select: { userId: true, platform: true, platformLeagueId: true, season: true, sport: true, leagueVariant: true, settings: true, syncStatus: true, playoffTeams: true, playoffStartWeek: true, irSlots: true, taxiSlots: true },
+    select: { userId: true, platform: true, platformLeagueId: true, season: true, sport: true, leagueType: true, leagueVariant: true, settings: true, syncStatus: true, playoffTeams: true, playoffStartWeek: true, irSlots: true, taxiSlots: true, status: true, lifecycleState: true, ...GUILLY_SETUP_COLUMNS },
   })
   if (!league) refuse('League not found.')
   const sport = String(league.sport)
@@ -342,7 +380,7 @@ async function convertInTransaction(
       ownerName: true, teamName: true, avatarUrl: true, claimedByUserId: true, isCommissioner: true, isCoCommissioner: true,
     },
   })
-  const season = await tx.redraftSeason.findFirst({ where: { leagueId }, orderBy: [{ season: 'desc' }, { createdAt: 'desc' }], select: { id: true, season: true, playoffStartWeek: true, totalWeeks: true } })
+  const season = await tx.redraftSeason.findFirst({ where: { leagueId }, orderBy: [{ season: 'desc' }, { createdAt: 'desc' }], select: { id: true, season: true, status: true, currentWeek: true, playoffStartWeek: true, totalWeeks: true } })
   if (zombieCutover && season?.season !== zombieCutover.season) refuse('Import the current season standings before handing over the outbreak.')
   const redraftRosters = season
     ? await tx.redraftRoster.findMany({ where: { seasonId: season.id }, select: { id: true, ownerId: true, managerUserId: true, ownerName: true, teamName: true } })
@@ -637,6 +675,45 @@ async function convertInTransaction(
       })
     : null
 
+  // 11d. A Guilly league: the chop settings, columns and calendar creation gives one. Without them the weekly chop does
+  //      not recognise the league, and it never eliminates anybody (lib/guillotine/nativeGuillySetup.ts).
+  const guilly = planNativeGuillySetup({ ...league, sport }, seats.length)
+  const guillyConfigCreated = guilly ? await ensureGuillyConfigRow(tx, leagueId, guilly.config) : false
+
+  /*
+   * 11e. The season, as the host left it.
+   *
+   * 🛑 AN IMPORT WRITES A SEASON'S STATUS ONCE AND NOTHING EVER CHANGES IT (2026-12-24). A league imported while it was
+   * being played still read `in_season` here after its last game, so once switched it could never start another season:
+   * renewal answered "This season is still being played", and the scoring jobs picked last season back up as if it were
+   * live. A season the host finished is finished here too, and marked as played there (`seasonPlayedOnHost`), so the
+   * weekly chop never crowns or announces anybody for it.
+   *
+   * A Guilly league that has not drafted yet gets the not-yet-started season a renewal makes, at its own length: an
+   * import gives it one week, because Sleeper has no playoff week to count back from.
+   */
+  const phase = zombieCutover ? 'playing' : hostSeasonPhase(league)
+  const currentSeason = season && season.season === (league.season ?? season.season) ? season : null
+  let seasonBefore: NonNullable<NonNullable<NativeConversionSnapshotV1['seasonAtSwitch']>['before']> | undefined
+  let lifecycleState: LeagueLifecycleState | undefined
+  if (currentSeason && (phase === 'over' || (phase === 'not_started' && guilly))) {
+    seasonBefore = {
+      status: currentSeason.status, currentWeek: currentSeason.currentWeek, totalWeeks: currentSeason.totalWeeks,
+      playoffStartWeek: currentSeason.playoffStartWeek, lifecycleState: league.lifecycleState,
+    }
+    if (phase === 'over') {
+      lifecycleState = 'offseason'
+      if (currentSeason.status !== 'complete') await tx.redraftSeason.update({ where: { id: currentSeason.id }, data: { status: 'complete' } })
+    } else {
+      lifecycleState = 'pre_draft'
+      const totalWeeks = resolveGuillotineSeasonWeeks(guilly!.config.eliminationEndWeek, currentSeason.totalWeeks)
+      await tx.redraftSeason.update({
+        where: { id: currentSeason.id },
+        data: { status: 'setup', currentWeek: 0, totalWeeks, playoffStartWeek: totalWeeks + 1 },
+      })
+    }
+  }
+
   // 12. The record, then the flip — last, so nothing above ran on a league the engines already treat as native.
   const snapshot: NativeConversionSnapshotV1 = {
     version: 1,
@@ -646,8 +723,18 @@ async function convertInTransaction(
         ...(pirateRedraft ? { leagueVariant: league.leagueVariant } : {}),
         ...(fantraxReserveLimits ? { irSlots: league.irSlots, taxiSlots: league.taxiSlots } : {}),
       },
+      ...(guilly ? {
+        guilly: {
+          columns: {
+            guillotineMode: league.guillotineMode, bestBallMode: league.bestBallMode, guillotineEndgame: league.guillotineEndgame,
+            guillotineEndgameThreshold: league.guillotineEndgameThreshold, playoffWeeksPerRound: league.playoffWeeksPerRound,
+            playoffSeedingRule: league.playoffSeedingRule, playoffLowerBracket: league.playoffLowerBracket,
+          },
+          configCreated: guillyConfigCreated,
+        },
+      } : {}),
     },
-    seasonAtSwitch: season ? { id: season.id, season: season.season } : null,
+    seasonAtSwitch: season ? { id: season.id, season: season.season, ...(seasonBefore ? { before: seasonBefore } : {}) } : null,
     teams: teamRows,
     rosters: rosterRows,
     redraftRosters,
@@ -688,13 +775,16 @@ async function convertInTransaction(
       syncStatus: 'manual',
       ...leagueColumns,
       ...(pirateRedraft ? { leagueVariant: 'pirate' } : {}),
+      ...(guilly?.columns ?? {}),
+      ...(lifecycleState ? { lifecycleState } : {}),
       settings: {
-        ...settings, ...settingsPatch,
+        ...(guilly?.settings ?? settings), ...settingsPatch,
         ...(stablePairKeys ? { [COLLEGE_PRO_NATIVE_TEAM_KEYS]: stablePairKeys } : {}),
         nativeConversion: {
           conversionId: conversion.id, convertedAt: now.toISOString(),
           ...(pirateRedraft ? { pirateHistoryThrough: season?.season ?? league.season } : {}),
           ...(fantraxReserveLimits ? { fantraxReserveLimits } : {}),
+          ...(phase === 'over' && currentSeason ? { [PLAYED_ON_HOST_THROUGH]: currentSeason.season } : {}),
         },
       } as Prisma.InputJsonValue,
     },

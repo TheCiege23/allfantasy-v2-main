@@ -97,6 +97,16 @@ describe('Make it official', () => {
     expect(isSeasonInProgress({ status: 'complete', lifecycleState: 'playoffs' })).toBe(false)
   })
 
+  it('is refused for a Guilly league, which finishes the season it started', async () => {
+    for (const guilly of [{ leagueType: 'guillotine' }, { leagueType: 'guillotine', bestBallMode: true }]) {
+      h.db.league.findUnique.mockResolvedValue({ ...baseLeague, ...guilly })
+      const out = await makeLeagueOfficial({ leagueId: 'L1', userId: 'commish', now })
+      expect(out).toMatchObject({ ok: false, reason: expect.stringContaining('A Guilly league finishes the season it started') })
+    }
+    expect(h.copySchedule).not.toHaveBeenCalled()
+    expect(h.db.league.update).not.toHaveBeenCalled()
+  })
+
   it("is refused when the commissioner holds no team in the league", async () => {
     h.listHeldTeams.mockResolvedValue([])
     expect((await makeLeagueOfficial({ leagueId: 'L1', userId: 'commish', now })).ok).toBe(false)

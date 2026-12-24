@@ -37,7 +37,7 @@ import type { Prisma } from '@prisma/client'
 import { randomInt } from 'crypto'
 import { prisma } from '@/lib/prisma'
 import { CURRENT_DRAFT_SESSION_ORDER, OPEN_DRAFT_SESSION_STATUSES } from '@/lib/draft-room/currentDraftSession'
-import { buildSlotOrderForLeague } from '@/lib/live-draft-engine/DraftSessionService'
+import { buildSlotOrderForLeague, firstDraftBoard } from '@/lib/live-draft-engine/DraftSessionService'
 import {
   championAndRunnerUp,
   draftRosterIdForOwner,
@@ -243,6 +243,57 @@ export async function worstToFirstDraftRosterIds(
   return ids
 }
 
+/**
+ * Point each team at its roster in the new season.
+ *
+ * 🛑 THE LINK STAYED ON LAST SEASON'S ROSTER (2026-12-24). Trades, waiver claims and the weekly chop reach a team's
+ * season roster through `Roster.redraftRosterId`, and `reconcileRosterRedraftLinks` fills only empty links, so nothing
+ * ever moved it. A renewed Guilly league marked last year's row as chopped and the new season's standings showed every
+ * team still in. `renewNativeRedraft` already does this for the leagues it renews. The new season's rosters are copies
+ * that keep their owner id, so the owner id is what joins the two; a team with no copy keeps its link.
+ */
+async function moveSeasonLinks(tx: Prisma.TransactionClient, leagueId: string, incomingId: string): Promise<void> {
+  const [teams, incoming] = await Promise.all([
+    tx.roster.findMany({ where: { leagueId }, select: { id: true, platformUserId: true, redraftRosterId: true } }),
+    tx.redraftRoster.findMany({ where: { seasonId: incomingId }, select: { id: true, ownerId: true } }),
+  ])
+  const linkedIds = teams.flatMap((t) => (t.redraftRosterId ? [t.redraftRosterId] : []))
+  const linked = linkedIds.length
+    ? await tx.redraftRoster.findMany({ where: { id: { in: linkedIds } }, select: { id: true, ownerId: true } })
+    : []
+  const ownerOf = new Map(linked.map((r) => [r.id, r.ownerId]))
+  const incomingByOwner = new Map(incoming.map((r) => [r.ownerId, r.id]))
+  // `redraftRosterId` is unique, so a new-season roster some team already holds is not offered to another.
+  const taken = new Set(incoming.filter((r) => linkedIds.includes(r.id)).map((r) => r.id))
+  for (const team of teams) {
+    const ownerId = team.redraftRosterId ? ownerOf.get(team.redraftRosterId) : team.platformUserId
+    const target = ownerId ? incomingByOwner.get(ownerId) : undefined
+    if (!target || target === team.redraftRosterId || taken.has(target)) continue
+    await tx.roster.update({ where: { id: team.id }, data: { redraftRosterId: target } })
+    taken.add(target)
+  }
+}
+
+/** The board a league with no draft on file is renewed with, in the shape of the last draft a renewal copies. */
+async function firstDraftForRenewal(leagueId: string) {
+  const league = await prisma.league.findUnique({
+    where: { id: leagueId },
+    select: { sport: true, leagueVariant: true, settings: true, leagueSettings: true },
+  })
+  if (!league) return null
+  const board = await firstDraftBoard(leagueId, league)
+  return {
+    ...board,
+    status: 'completed',
+    sportType: league.sport as string | null,
+    // Left to the column defaults, as a first draft leaves them.
+    auctionBudgetPerTeam: undefined,
+    onClockTradeTimerBehavior: undefined,
+    inDraftPlayerTradesEnabled: undefined,
+    customRankingsEnabled: undefined,
+  }
+}
+
 export async function renewRedraftLeague(
   leagueId: string,
   actorUserId: string,
@@ -298,7 +349,14 @@ export async function renewRedraftLeague(
   const latest = seasons[0]
   if (!latest) return { ok: false, code: 'NO_SEASON', message: 'This league has no season yet.' }
 
-  const previous = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER })
+  const lastDraft = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER })
+  /*
+   * 🛑 A FINISHED SEASON WITH NO DRAFT ON FILE WAS A DEAD END (2026-12-24). Most leagues that switch here from another
+   * platform finished a season drafted over there, and the import brought no draft (45 of the 63 Sleeper Guilly leagues
+   * on production). They were told to "set up a first draft instead", for a season already played. Their next draft is
+   * set up the way a league's first one is, from its saved draft settings.
+   */
+  const previous = lastDraft ?? (latest.status === 'complete' ? await firstDraftForRenewal(leagueId) : null)
   if (!previous) {
     return { ok: false, code: 'NO_PRIOR_DRAFT', message: 'This league has not drafted yet — set up its first draft instead.' }
   }
@@ -401,6 +459,7 @@ export async function renewRedraftLeague(
         if (faabRule === 'carry_over') await tx.roster.updateMany({ where: { leagueId, faabRemaining: null }, data: { faabRemaining: faab } })
         await tx.afRosterLineupAssignment.deleteMany({ where: { leagueId } })
         await tx.afLineupLockState.deleteMany({ where: { leagueId } })
+        await moveSeasonLinks(tx, leagueId, incoming.id)
         // A redraft starts every team empty, even when the next-season shell already existed.
         await tx.redraftRosterPlayer.deleteMany({ where: { roster: { seasonId: incoming.id } } })
 
@@ -511,7 +570,7 @@ export async function renewRedraftLeague(
     actionType: 'league_renewed_redraft',
     entityType: 'draft_session',
     entityId: written.sessionId,
-    beforeState: { lifecycleState: fromState, previousDraftSessionId: previous.id, outgoingSeasonId: outgoingId },
+    beforeState: { lifecycleState: fromState, previousDraftSessionId: lastDraft?.id ?? null, outgoingSeasonId: outgoingId },
     afterState: {
       lifecycleState: 'pre_draft',
       seasonId: written.seasonId,

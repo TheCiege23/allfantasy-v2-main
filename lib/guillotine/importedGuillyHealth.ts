@@ -11,6 +11,8 @@
  * Pure. The loader is lib/core-app/leagueSync.ts; the card is the league's Sync screen.
  */
 
+import { resolveLeagueStage, type LeagueStageInput } from '@/lib/league-stage/leagueStage'
+
 export type ImportedGuillyRow = { week: number; rosterId: string; pointsFor: number; matchupId: number | null }
 
 export type ImportedGuillyInput = {
@@ -71,6 +73,36 @@ export function importedGuillyFormat(league: Pick<ImportedGuillyInput, 'leagueTy
   const confirmed = confirmedType(league.settings)
   if (confirmed != null) return confirmed === 'guillotine' ? 'confirmed' : null
   return league.leagueType === 'guillotine' || league.guillotineMode === true ? 'detected' : null
+}
+
+/**
+ * The host says the league is being played. Sleeper calls the weeks its bracket would run `post_season`, and a Guilly
+ * league chopped by hand is still chopping then: read as "not in season", its last chops were never seen (a real best
+ * ball league had three teams left in week 16, 2026-12-24).
+ */
+export function importedGuillyInSeason(league: LeagueStageInput): boolean {
+  return ['in_season', 'post_season', 'playoffs'].includes(resolveLeagueStage(league) ?? '')
+}
+
+/**
+ * The week an imported Guilly league is in, from its scores and the host's own week (`settings.current_week`,
+ * written by every sync).
+ *
+ * WHY. The latest scored week used to be "this week" until the next one had a score. From Monday night to Thursday
+ * the finished week read as still being played, and a team Sleeper had already chopped was told "0% safe, projected
+ * to go" (a real best ball Guilly league, 2026-12-24). Once the host's week has moved past the last scored week, or
+ * the season is complete, that week is over and its chop is in.
+ *
+ * One week at most past the last score: a host week further ahead means scores we never read, not finished weeks.
+ */
+export function importedGuillyWeek(
+  rows: ReadonlyArray<Pick<ImportedGuillyRow, 'week' | 'pointsFor'>>,
+  league: { settings: unknown; status?: string | null },
+): number | null {
+  const scored = Math.max(0, ...rows.filter((r) => r.pointsFor > 0).map((r) => r.week))
+  if (scored === 0) return null
+  const s = league.settings && typeof league.settings === 'object' ? (league.settings as Record<string, unknown>) : {}
+  return Number(s.current_week) > scored || league.status === 'complete' ? scored + 1 : scored
 }
 
 /**
@@ -228,11 +260,12 @@ export function assessImportedGuilly(input: ImportedGuillyInput): ImportedGuilly
 
 /**
  * Provider roster ids an imported Guilly league has chopped, from its weekly scores. The current week
- * is the latest week with any score, exactly as the imported Guilly tab reads it, so a chop lands
- * here when it lands there.
+ * is the one the imported Guilly tab reads (`importedGuillyWeek`), so a chop lands here when it lands there.
  */
-export function importedChoppedProviderIds(rows: ReadonlyArray<ImportedGuillyRow>): string[] {
-  const scoredWeeks = rows.filter((r) => r.pointsFor > 0).map((r) => r.week)
-  if (scoredWeeks.length === 0) return []
-  return [...chopTimeline(rows, Math.max(...scoredWeeks)).out.keys()]
+export function importedChoppedProviderIds(
+  rows: ReadonlyArray<ImportedGuillyRow>,
+  league: { settings: unknown; status?: string | null } = { settings: null },
+): string[] {
+  const week = importedGuillyWeek(rows, league)
+  return week == null ? [] : [...chopTimeline(rows, week).out.keys()]
 }

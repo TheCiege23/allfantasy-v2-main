@@ -123,10 +123,10 @@ export async function readEliminatedTeamsByLeague(leagueIds: readonly string[]):
   const boundImports = imported.flatMap((league) => importedGuillyFormat(league) && league.platformLeagueId && league.season != null
     ? [{ ...league, platformLeagueId: league.platformLeagueId, season: league.season }] : [])
   const providerKey = (leagueId: string, season: number) => `${leagueId}:${season}`
-  const ourIdsByProvider = new Map<string, string[]>()
+  const ourIdsByProvider = new Map<string, typeof boundImports>()
   for (const l of boundImports) {
     const key = providerKey(l.platformLeagueId!, l.season!)
-    ourIdsByProvider.set(key, [...(ourIdsByProvider.get(key) ?? []), l.id])
+    ourIdsByProvider.set(key, [...(ourIdsByProvider.get(key) ?? []), l])
   }
   const matchups = boundImports.length
     ? await prisma.weeklyMatchup.findMany({
@@ -149,10 +149,10 @@ export async function readEliminatedTeamsByLeague(leagueIds: readonly string[]):
   const importedByLeague = new Map<string, string[]>()
   for (const [key, rows] of rowsByProvider) {
     if (!rows.some((row) => row.pointsFor > 0 && Number.isFinite(row.pointsFor))) continue
-    const providerIds = importedChoppedProviderIds(rows)
-    for (const id of ourIdsByProvider.get(key) ?? []) {
-      missingCoverage.delete(id)
-      if (providerIds.length) importedByLeague.set(id, providerIds)
+    for (const league of ourIdsByProvider.get(key) ?? []) {
+      missingCoverage.delete(league.id)
+      const providerIds = importedChoppedProviderIds(rows, league)
+      if (providerIds.length) importedByLeague.set(league.id, providerIds)
     }
   }
 

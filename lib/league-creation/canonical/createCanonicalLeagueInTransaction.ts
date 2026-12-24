@@ -36,6 +36,7 @@ import type { SoccerPipeline } from '@/lib/redraft-creation/sport-config'
 import { soccerPipelineToPrismaVariant } from '@/lib/redraft-creation/create-redraft-league'
 import { getGuillotineSportConfig } from '@/lib/guillotine/sportConfig'
 import { guillotineCalendarFit, planGuillotineChopSchedule } from '@/lib/guillotine/calendarFit'
+import { guillotineConfigDefaults } from '@/lib/guillotine/nativeGuillySetup'
 import { PERIOD_WEEKS_KEY, readPeriodWeeks, supportsTwoWeekPeriods } from '@/lib/guillotine/eliminationPeriods'
 import { DAILY_WAIVER_DAYS, GUILLOTINE_MODE_KEY } from '@/lib/guillotine/wipeout'
 import { BYE_DAY_KEY, byeDaySettingFor, supportsByeDay } from '@/lib/guillotine/byeDay'
@@ -1012,15 +1013,8 @@ export async function createCanonicalLeagueInTransaction(
       where: { leagueId: league.id },
       create: {
         leagueId: league.id,
-        eliminationStartWeek: 1,
-        eliminationEndWeek: guillotineProfile?.regularSeasonWeeks ?? null,
-        teamsPerChop: 1,
-        correctionWindow: 'after_stat_corrections',
-        statCorrectionHours: guillotineProfile?.correctionWindowHours ?? 48,
-        tiebreakerOrder: ['bench_points', 'season_points', 'previous_period', 'draft_slot', 'commissioner', 'random'] as unknown as Prisma.InputJsonValue,
-        dangerMarginPoints: 10,
-        rosterReleaseTiming: 'next_waiver_run',
-        commissionerOverride: true,
+        // Shared with the switch from another platform (lib/guillotine/nativeGuillySetup.ts), so the two cannot drift.
+        ...guillotineConfigDefaults(sport),
       },
       update: {
         eliminationEndWeek: guillotineProfile?.regularSeasonWeeks ?? null,
