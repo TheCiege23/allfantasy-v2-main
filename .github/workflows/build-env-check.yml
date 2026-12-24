@@ -1,6 +1,11 @@
 name: build-env-check
 on:
   workflow_dispatch:
+    inputs:
+      baseline:
+        description: Pinned main SHA
+        required: true
+        type: string
 permissions:
   contents: read
 env:
@@ -13,6 +18,8 @@ env:
   RAILWAY_ENVIRONMENT: 'production'
 jobs:
   checks:
+    outputs:
+      tree: ${{ steps.source.outputs.tree }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -22,6 +29,9 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - name: Verify exact Core checkout
+        id: source
+        env:
+          BASE: ${{ inputs.baseline }}
         run: |
           set -eu
           git log -1 --format='%H %T %P'
@@ -31,6 +41,19 @@ jobs:
           git diff --stat HEAD^ HEAD
           test "$(git diff --name-only HEAD^ HEAD | wc -l)" = 8
           git diff --check HEAD^ HEAD
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ ]]
+          git diff --binary HEAD^ HEAD > "$RUNNER_TEMP/core.patch"
+          git diff --raw --no-abbrev HEAD^ HEAD > "$RUNNER_TEMP/core.files"
+          git fetch --no-tags --depth=1 https://github.com/TheCiege23/allfantasy-v2-main.git "$BASE"
+          test "$(git rev-parse FETCH_HEAD)" = "$BASE"
+          git diff --quiet HEAD^ "$BASE" -- package.json package-lock.json .nvmrc .github/workflows scripts/railway* scripts/lib/layout-css-gate.cjs scripts/ts-error-ratchet.mjs
+          git switch --detach "$BASE"
+          git apply --index "$RUNNER_TEMP/core.patch"
+          git diff --cached --raw --no-abbrev > "$RUNNER_TEMP/integrated.files"
+          diff -u "$RUNNER_TEMP/core.files" "$RUNNER_TEMP/integrated.files"
+          tree=$(git write-tree)
+          echo "Verified baseline=$BASE integrated tree=$tree"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -65,7 +88,7 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
   build:
     needs: checks
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.checks.outputs.tree != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -75,6 +98,9 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - name: Verify exact Core checkout
+        id: source
+        env:
+          BASE: ${{ inputs.baseline }}
         run: |
           set -eu
           git log -1 --format='%H %T %P'
@@ -84,6 +110,20 @@ jobs:
           git diff --stat HEAD^ HEAD
           test "$(git diff --name-only HEAD^ HEAD | wc -l)" = 8
           git diff --check HEAD^ HEAD
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ ]]
+          git diff --binary HEAD^ HEAD > "$RUNNER_TEMP/core.patch"
+          git diff --raw --no-abbrev HEAD^ HEAD > "$RUNNER_TEMP/core.files"
+          git fetch --no-tags --depth=1 https://github.com/TheCiege23/allfantasy-v2-main.git "$BASE"
+          test "$(git rev-parse FETCH_HEAD)" = "$BASE"
+          git diff --quiet HEAD^ "$BASE" -- package.json package-lock.json .nvmrc .github/workflows scripts/railway* scripts/lib/layout-css-gate.cjs scripts/ts-error-ratchet.mjs
+          git switch --detach "$BASE"
+          git apply --index "$RUNNER_TEMP/core.patch"
+          git diff --cached --raw --no-abbrev > "$RUNNER_TEMP/integrated.files"
+          diff -u "$RUNNER_TEMP/core.files" "$RUNNER_TEMP/integrated.files"
+          tree=$(git write-tree)
+          echo "Verified baseline=$BASE integrated tree=$tree"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          test "$tree" = "${{ needs.checks.outputs.tree }}"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
