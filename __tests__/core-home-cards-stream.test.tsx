@@ -147,7 +147,7 @@ vi.mock('@/lib/core-app/weekAll', () => ({
   // A real scored league once there is a week to score, so win probability really prices one.
   scoredMatchupLeagueIds: vi.fn((_live: string[], week: unknown) => (week ? ['L1'] : [])),
 }))
-vi.mock('@/lib/core-app/weekBoard', () => ({ getWeekBoard: held('schedule'), getRivalryRadar: vi.fn(async () => null) }))
+vi.mock('@/lib/core-app/weekBoard', () => ({ getHomeWeekBoard: held('schedule'), getWeekBoard: vi.fn(async () => null), getRivalryRadar: vi.fn(async () => null) }))
 vi.mock('@/lib/core-app/career', () => ({ getCareerData: held('career') }))
 vi.mock('@/lib/core-app/dash3aPanels', () => ({ getCrossLeagueExposure: held('exposure'), getRivalRecords: held('rivals') }))
 vi.mock('@/lib/core-app/followingCard', () => ({ getFollowingCard: held('following') }))
