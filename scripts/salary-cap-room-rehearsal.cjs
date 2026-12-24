@@ -356,7 +356,43 @@ async function reclaimFixture(leagueId) {
   ])
   console.log('RESULT reclaimed interrupted fixture', league.sport)
 }
+async function reclaimPortfolio(anchor){
+  assert.equal(E.RAILWAY_SERVICE_NAME,'salary-cap-worker')
+  assert.equal(E.CAP_QA_PHONES,'1')
+  assert.ok(E.CAP_QA_PANELS)
+  const leagues=await db.league.findMany()
+  if(!leagues.length)return
+  assert.equal(leagues.length,7)
+  const owner=leagues.find(l=>l.id===anchor)?.userId
+  assert.ok(owner)
+  const users=new Set()
+  for(const l of leagues){
+    assert.equal(l.userId,owner)
+    assert.equal(l.name,'QA '+l.sport)
+    assert.equal(l.tenantId,'allfantasy')
+    assert.equal(l.leagueType,'salary_cap')
+    assert.equal(l.platformLeagueId,l.id)
+    assert.equal(l.settings?.isTestLeague,true)
+    const teams=await db.roster.findMany({where:{leagueId:l.id}})
+    assert.equal(teams.length,6)
+    for(const t of teams)users.add(t.platformUserId)
+  }
+  assert.equal(users.size,6)
+  assert.ok(users.has(owner))
+  for(const id of users){
+    const u=await db.appUser.findUniqueOrThrow({where:{id}})
+    assert.equal(u.email,id+'@example.invalid')
+    assert.equal(u.username,'qa'+id.slice(0,12))
+    assert.equal(await db.roster.count({where:{platformUserId:id}}),7)
+  }
+  await db.$transaction([
+    ...leagues.map(l=>db.league.delete({where:{id:l.id,userId:owner}})),
+    db.appUser.deleteMany({where:{id:{in:[...users]},email:{endsWith:'@example.invalid'}}})
+  ])
+  console.log('PANEL reclaimed interrupted test portfolio')
+}
 async function run() {
+  if(E.CAP_QA_PORTFOLIO_ANCHOR)await reclaimPortfolio(E.CAP_QA_PORTFOLIO_ANCHOR)
   if (['sole-NCAAB','sole-NFL'].includes(E.CAP_QA_INTERRUPTED)) {
     const rows = await db.league.findMany({ select: { id: true, sport: true } })
     if (rows.length) {

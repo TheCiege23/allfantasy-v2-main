@@ -125,7 +125,12 @@ async function bridge({host,cookies},rows){
       res.writeHead(source.status,{'content-type':source.headers.get('content-type')||'application/octet-stream',
         'cache-control':path.pathname.startsWith('/_next/static/')?'public,max-age=900':'no-store'})
       res.end(Buffer.from(await source.arrayBuffer()))
-    }catch(e){if(req.method!=='GET')console.log('CAP_DEVICE bridge error',e.name);res.writeHead(502).end()}
+    }catch(e){
+      if(req.method!=='GET')console.log('CAP_DEVICE bridge error',e.name)
+      if(res.destroyed||res.writableEnded)return
+      if(res.headersSent)res.destroy()
+      else res.writeHead(502).end()
+    }
   })
   server.listen(0,'127.0.0.1')
   await once(server,'listening')
