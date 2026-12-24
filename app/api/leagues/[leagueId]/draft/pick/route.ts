@@ -321,29 +321,37 @@ export const POST = withTimedRoute('draft_pick', async (
     })
   }
   const offlineCommissionerPick = source === 'commissioner' && await isOfflineDraft(leagueId)
-  if (!offlineCommissionerPick) await notifyOnTheClockAfterPick(leagueId)
   if (!nonplayer) void notifyDraftIntelPickConfirmation(leagueId, effectiveRosterId, String(playerName).trim()).catch(() => {})
 
-  try {
-    if (result.snapshot?.rosterId && !isNonplayer({ assetType: body.assetType ?? body.asset_type })) {
-      await appendPickToRosterDraftSnapshot(
-        leagueId,
-        result.snapshot.rosterId,
-        {
-          playerName: String(playerName).trim(),
-          position: String(position).trim(),
-          team: body.team ?? null,
-          playerId: body.playerId ?? null,
-          byeWeek: body.byeWeek ?? null,
+  // Keep the roster write ahead of the response snapshot. Wait for the clock
+  // notification, but overlap its work with the independent response reads.
+  const [updated, currentUserRosterId, sportsDataDecision] = await Promise.all([
+    (async () => {
+      try {
+        if (result.snapshot?.rosterId && !isNonplayer({ assetType: body.assetType ?? body.asset_type })) {
+          await appendPickToRosterDraftSnapshot(
+            leagueId,
+            result.snapshot.rosterId,
+            {
+              playerName: String(playerName).trim(),
+              position: String(position).trim(),
+              team: body.team ?? null,
+              playerId: body.playerId ?? null,
+              byeWeek: body.byeWeek ?? null,
+            }
+          ).catch(() => {})
         }
-      ).catch(() => {})
-    }
-  } catch (_) {}
-
-  const updated = await buildSessionSnapshot(leagueId, new Date(), undefined, { skipRepair: true })
-  const currentUserRosterId = await getCurrentUserRosterIdForLeague(leagueId, userId)
-  // Evidence-only certified sports context for the committed pick (never affects the authoritative result above).
-  const sportsDataDecision = nonplayer ? undefined : await draftPickSportsEvidence(leagueId, body.playerId ?? body.player_id, String(playerName).trim())
+      } catch (_) {}
+      const updated = await buildSessionSnapshot(leagueId, new Date(), undefined, { skipRepair: true })
+      return updated
+    })(),
+    getCurrentUserRosterIdForLeague(leagueId, userId),
+    (async () => {
+      const sportsDataDecision = nonplayer ? undefined : await draftPickSportsEvidence(leagueId, body.playerId ?? body.player_id, String(playerName).trim())
+      return sportsDataDecision
+    })(),
+    offlineCommissionerPick ? undefined : notifyOnTheClockAfterPick(leagueId),
+  ])
   if (!offlineCommissionerPick) void (async () => {
     const states = await publishDraftIntelForUpcomingManagers({
       leagueId,

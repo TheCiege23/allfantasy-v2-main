@@ -19,7 +19,9 @@ import { applyPoolSort, defaultSortDirectionForKey, nextSortState, sortKeyForCol
 import { phonePoolSortOptions } from './phonePoolSortOptions'
 // NflDraftPoolStatsGroupHeader import removed in Slice D.1.5 Path B; re-add when D.2 ships the
 // Sleeper-style table mode and rows actually align to those columns.
-import { PlayerDetailModal, type DraftAssistantRoomContext } from './PlayerDetailModal'
+import dynamic from 'next/dynamic'
+import type { DraftAssistantRoomContext } from './PlayerDetailModal'
+const PlayerDetailModal = dynamic(() => import('./PlayerDetailModal').then(m => m.PlayerDetailModal), { ssr: false })
 import type { PlayerDraftOutlook } from '@/lib/draft-room/playerDraftOutlook'
 import type { NormalizedDraftEntry, PlayerDisplayModel } from '@/lib/draft-sports-models/types'
 import type { UnifiedPlayerProductView } from '@/lib/player-data/unifiedPlayerProductView'

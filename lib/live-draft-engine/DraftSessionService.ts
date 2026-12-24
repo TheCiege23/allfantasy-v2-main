@@ -519,14 +519,15 @@ export async function buildSessionSnapshot(
   const session = await getDraftSessionByLeague(leagueId)
   if (!session) return null
 
-  const effectiveRoster = await getEffectiveLeagueRosterTemplate(leagueId).catch(() => null)
+  // Independent reads share the same loaded session. Badges remain optional.
+  const slots = (session.slotOrder as unknown as SlotOrderEntry[]) ?? []
+  const [effectiveRoster, slotOrderWithBadges, uiSettings] = await Promise.all([
+    getEffectiveLeagueRosterTemplate(leagueId).catch(() => null),
+    attachSurvivorTribeBadges(leagueId, slots).catch(() => slots),
+    getDraftUISettingsForLeague(leagueId),
+  ])
   const rosterConfigurationIncomplete = effectiveRoster ? !effectiveRoster.hasPersistedRosterSchema : false
 
-  // Survivor tribe badges ride on the slot entries so every room surface (strip, board, big
-  // screen) can show a seat's tribe without a second fetch. Never a reason for a snapshot to fail.
-  const slotOrderWithBadges = await attachSurvivorTribeBadges(leagueId, (session.slotOrder as unknown as SlotOrderEntry[]) ?? []).catch(
-    () => (session.slotOrder as unknown as SlotOrderEntry[]) ?? [],
-  )
   // An empty imported seat carries the import's "Unknown" (or no name at all). Every room surface reads
   // these names - strip, top bar, chat, roster tab - so name the seat once, here. Display only: the
   // stored order is untouched.
@@ -555,7 +556,6 @@ export async function buildSessionSnapshot(
   })
   currentPick = applyTradedOwnerToCurrentPick(currentPick, slotOrder, tradedPicks)
 
-  const uiSettings = await getDraftUISettingsForLeague(leagueId)
   const pauseWindow = uiSettings.timerMode === 'overnight_pause' && uiSettings.slowDraftPauseWindow
     ? uiSettings.slowDraftPauseWindow
     : null

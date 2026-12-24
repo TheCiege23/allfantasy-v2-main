@@ -344,6 +344,24 @@ describe.skipIf(!url)('full PostgreSQL draft completion', () => {
     }
   }, 360000)
 
+  it('binds competing manager clicks to one snake turn even when the same roster picks next', async () => {
+    const { leagueId, session } = await createBoard('NFL', 'QB', 'snake')
+    const last = session.picks.find(p => p.overall === 2)!
+    await db.draftSession.update({ where: { id: session.id }, data: { rounds: 2 } })
+    await db.draftPick.delete({ where: { id: last.id } })
+    const roster = await db.roster.findUniqueOrThrow({ where: { id: last.rosterId } })
+    const { submitPick } = await import('@/lib/live-draft-engine/PickSubmissionService')
+    const click = (name: string, expectedOverall: number) => submitPick({
+      leagueId, playerId: randomUUID(), playerName: name, position: 'WR', team: 'FA',
+      source: 'user', madeByUserId: roster.platformUserId!, expectedOverall, rosterId: last.rosterId,
+    })
+    const results = await Promise.all([click('First', 2), click('Second', 2)])
+    expect(results.filter(r => r.success), JSON.stringify(results)).toHaveLength(1)
+    expect(await click('Late', 2)).toMatchObject({ success: false, code: 'DRAFT_PICK_STALE_OVERALL' })
+    expect(await db.draftPick.count({ where: { sessionId: session.id } })).toBe(2)
+    expect(await click('Next', 3)).toMatchObject({ success: true })
+  }, 360000)
+
   it.each([2, 12])('commits one final pick when %i independent requests race', async count => {
     const { leagueId, session } = await createBoard('NFL','QB','snake')
     const last = session.picks.find(p=>p.overall === 2)!
