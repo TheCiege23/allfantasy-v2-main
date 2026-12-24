@@ -27,6 +27,7 @@ import { SurvivorStateCard } from './core/SurvivorStateCard'
 import { SurvivorChallengeSettingsSection, SurvivorExileExtras, SurvivorJuryExtras, SurvivorPrizesSection, SurvivorRulesSection, survivorSettingsExtrasMessages } from './SurvivorSettingsExtras'
 import { useMessages } from '@/components/i18n/useMessages'
 import { SvkEmpty, SvkField, SvkSegmented, SvkSkeleton, SvkStepper, SvkToggle } from './core/SurvivorKit'
+import { SettingsSaveRow } from '@/components/league-settings/home/SettingsSaveRow'
 import './survivor-core.css'
 
 type ScreenState = {
@@ -168,6 +169,11 @@ export function SurvivorSettingsScreen({ leagueId, backHref, embedded = false, s
   ]
   const navLabel = (s: (typeof SECTIONS)[number]) => s.id === 'svt-prizes' ? extrasText.prizesHeading : s.id === 'svt-rules' ? extrasText.rulesHeading : s.id === 'svt-side-games' ? sideText.cardTitle : s.nav ? t[s.nav] : s.id
 
+  const saveControls = <>
+    <span className={changed.length ? 'svk-pill svk-pill-warn' : 'svk-pill svk-pill-ok'} role="status" data-testid="survivor-settings-unsaved">{changed.length ? t.unsaved(changed.length) : t.allSaved}</span>
+    <button type="button" className="svk-btn svk-btn-gold" disabled={!changed.length || saving || preview.errors.length > 0} onClick={() => void save()} data-testid="survivor-settings-save">{saving ? t.saving : t.save}</button>
+  </>
+
   return <div className="svk" style={embedded ? undefined : { minHeight: '100vh' }} data-testid="survivor-settings-screen" data-embedded={embedded || undefined}>
     <header className="svk-head">
       {embedded || !backHref ? null : <Link href={backHref} className="svk-btn svk-btn-icon" aria-label={t.back}><ChevronLeft size={18} aria-hidden /></Link>}
@@ -175,10 +181,9 @@ export function SurvivorSettingsScreen({ leagueId, backHref, embedded = false, s
         <h1>{t.title}</h1>
         <p className="svk-head-sub">{state.leagueName} · {t.commissioner} · {state.locks.draftStarted ? t.subLocked : t.subOpen}</p>
       </div>
-      <span className={changed.length ? 'svk-pill svk-pill-warn' : 'svk-pill svk-pill-ok'} role="status" data-testid="survivor-settings-unsaved">{changed.length ? t.unsaved(changed.length) : t.allSaved}</span>
-      <button type="button" className="svk-btn svk-btn-gold" disabled={!changed.length || saving || preview.errors.length > 0} onClick={() => void save()} data-testid="survivor-settings-save">{saving ? t.saving : t.save}</button>
+      {embedded ? null : saveControls}
     </header>
-    {message && <p role={message.tone === 'error' ? 'alert' : 'status'} style={{ padding: '10px 28px 0', fontSize: 14, color: message.tone === 'error' ? '#ffb4a6' : '#8fd694' }}>{message.text}</p>}
+    {!embedded && message && <p role={message.tone === 'error' ? 'alert' : 'status'} style={{ padding: '10px 28px 0', fontSize: 14, color: message.tone === 'error' ? '#ffb4a6' : '#8fd694' }}>{message.text}</p>}
 
     <div className="svt-layout">
       <nav className="svt-nav" aria-label={t.sections}>
@@ -419,5 +424,10 @@ export function SurvivorSettingsScreen({ leagueId, backHref, embedded = false, s
           </div>}
       </aside>
     </div>
+    {/* In its settings card the screen is several phones tall, so Save sits in the row that stays on screen. */}
+    {embedded ? <SettingsSaveRow className="svt-saverow" active={changed.length > 0 || saving || Boolean(message)}>
+      {message && <p className="svt-saverow-msg" role={message.tone === 'error' ? 'alert' : 'status'} data-tone={message.tone}>{message.text}</p>}
+      {saveControls}
+    </SettingsSaveRow> : null}
   </div>
 }

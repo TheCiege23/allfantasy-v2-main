@@ -3009,7 +3009,8 @@ function LeagueTabRouter({
     case 'draft':
       if (fineTuneOpen && canFineTune && settingsInlineCtx) {
         return oneLeagueDraft(
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5 lg:px-6">
+          // Not a scroll box: the page around it scrolls, and one here would hold an editor's Save bar at its end.
+          <div className="flex min-w-0 flex-col px-4 py-5 lg:px-6">
             <FineTuneLeague ctx={settingsInlineCtx} onClose={() => onFineTune?.(false)} />
           </div>,
         )
