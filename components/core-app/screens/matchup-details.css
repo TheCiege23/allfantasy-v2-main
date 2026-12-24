@@ -84,3 +84,11 @@
 .nls[data-dynasty-media] .nls-score { background: linear-gradient(120deg,#141e39,#2b213b); }
 .nls[data-dynasty-media] .nls-card-foot { flex-wrap: wrap; gap: 8px; }
 .nls[data-dynasty-media] .nls-probline { font-size: 14px; white-space: normal; }
+
+/* Light mode: the colours above are drawn for the dark board and were 1.5:1 on a white card. */
+html[data-mode='light'] :is(.af-mu-series h2, .af-mu-ir h3, .af-mu-section-head > .af-label, .nls[data-dynasty-media] .nls-card-head) { color: var(--field-emphasis, #096785); }
+html[data-mode='light'] .af-mu-series strong { color: var(--field-emphasis, #096785); }
+html[data-mode='light'] :is(.af-mu-key, .af-mu-series p, .af-mu-ir small) { color: var(--muted); }
+html[data-mode='light'] .af-mu-defense { color: var(--text2); }
+html[data-mode='light'] :is(.af-mu-defense[data-tone=tough], .af-mu-series [data-result="-1"], .af-mu-ir b) { color: var(--bad); }
+html[data-mode='light'] :is(.af-mu-defense[data-tone=easy], .af-mu-series [data-result="1"]) { color: var(--good); }

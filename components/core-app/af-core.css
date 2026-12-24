@@ -286,9 +286,10 @@ html[data-mode='light'] .af-core {
    * together. (--p-gold-soft below happens to share the old --warn triplet but is
    * a separate platform-mark token with its own --p-gold-fg, and is left alone.)
    */
-  --good: #097352;
-  --warn: #8d5905;
-  --bad: #ba2c4b;
+  /* 13% deeper than the first light values, which fell to 4.28–4.47:1 on their own -soft washes. */
+  --good: #086447;
+  --warn: #7b4d04;
+  --bad: #a22641;
   --good-soft: rgba(9, 115, 82, 0.1);
   --warn-soft: rgba(141, 89, 5, 0.1);
   --bad-soft: rgba(186, 44, 75, 0.1);

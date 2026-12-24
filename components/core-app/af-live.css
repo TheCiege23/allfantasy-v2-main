@@ -2892,6 +2892,7 @@
 .af-live-matchup-note {
   margin: 0;
 }
+html[data-mode='light'] :is(.af-live-matchup-meta, .af-live-matchup-note) { opacity: 1; }
 
 /* Live workspace: readable metadata and compact phone impact. */
 /* 48px tap targets for real buttons — but NOT the "?" help dot: it is a 14px circle with its own enlarged

@@ -15,7 +15,7 @@ export function MatchupInsightsPanel({
   onStartSit?: () => void
 }) {
   return (
-    <div className="af-action-card space-y-2 rounded-2xl border border-cyan-300/25 p-4">
+    <div className="af-draft-dark af-action-card space-y-2 rounded-2xl border border-cyan-300/25 p-4">
       <div className="flex items-center justify-between gap-2">
         <h3 className="af-display-title">Chimmy & insights</h3>
         {partialData ? (

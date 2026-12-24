@@ -14,6 +14,8 @@
 html:is([data-mode='light'], [data-mode='af'], [data-mode='legacy']) :is(.af-core, .ns-root, .af-reading) {
   --field-ice: var(--accent);
 }
+/* The list above also sets --field-ice, one class heavier on .af-core.af-pr and .af-core.af-au, so pricing's heading stayed ice on white. */
+html[data-mode='light'] :is(.af-core.af-au .af-au-title + .af-au-sub, .af-core.af-pr .af-pr-eyebrow) { color: var(--accent); }
 
 html:not([data-mode='light'], [data-mode='af'], [data-mode='legacy'])
   :is(.af-core.af-au, .af-core.af-hs-signup-wrap, .af-core.af-pr, .af-core.ch,

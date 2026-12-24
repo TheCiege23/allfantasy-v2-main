@@ -47,7 +47,7 @@ export function ZombieStatusBadge({
     survivor:
       'border-zombie-green/50 bg-zombie-green/[0.12] text-[var(--zombie-green)] shadow-[0_0_0_1px_rgba(34,197,94,0.12)]',
     whisperer:
-      'animate-pulse border-zombie-crimson/60 bg-zombie-crimson/[0.12] text-[var(--zombie-crimson)] shadow-[0_0_18px_rgba(220,38,38,0.16)]',
+      'animate-pulse border-zombie-crimson/60 bg-zombie-crimson/[0.12] text-[var(--zombie-red)] shadow-[0_0_18px_rgba(220,38,38,0.16)]',
     zombie:
       'border-zombie-purple/50 bg-zombie-purple/[0.12] text-[var(--zombie-purple)] shadow-[0_0_18px_rgba(124,58,237,0.12)]',
     revived_survivor:
