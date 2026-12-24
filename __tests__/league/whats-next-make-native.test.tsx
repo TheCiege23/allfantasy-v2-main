@@ -32,6 +32,13 @@ describe('"Make it a native league" on League home', () => {
     expect(screen.queryByTestId('whats-next-make-native-note')).toBeNull()
   })
 
+  it('is not offered for a Fantrax league, whose platform does not allow it, while the card itself stays', () => {
+    render(<WhatsNextPanel league={league} userId="u1" isCommissioner draftDateIso={null} onSelectTab={() => {}} imported={{ ...imported, platform: 'fantrax' }} />)
+    expect(screen.getByTestId('whats-next')).toBeTruthy()
+    expect(screen.queryByTestId('whats-next-make-native')).toBeNull()
+    expect(screen.queryByTestId('whats-next-make-native-note')).toBeNull()
+  })
+
   it('is not offered on a league that is already native', () => {
     render(<WhatsNextPanel league={{ id: 'n1', leagueType: 'redraft', format: 'redraft', status: 'pre_draft' } as never} userId="u1" isCommissioner draftDateIso={null} onSelectTab={() => {}} />)
     expect(screen.queryByTestId('whats-next-make-native')).toBeNull()

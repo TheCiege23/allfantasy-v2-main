@@ -10,6 +10,7 @@ import {
   type C2CImportSide,
 } from '@/lib/league-import/types'
 import { getImportProviderLabel, isImportProviderAvailable } from '@/lib/league-import/provider-ui-config'
+import { canMoveToAllFantasy } from '@/lib/league/platformMovePolicy'
 
 const PRO_PROVIDERS: ImportProvider[] = ['sleeper', 'espn', 'yahoo', 'fleaflicker', 'mfl']
 const COLLEGE_PROVIDERS: ImportProvider[] = ['fantrax']
@@ -264,7 +265,27 @@ export function C2CImportClient() {
   }
 
   // Only platforms a real user can import from today (provider-ui-config).
-  const validProviders = IMPORT_PROVIDERS.filter((p) => isImportProviderAvailable(p))
+  // The merge builds a NEW AllFantasy league, so a platform whose leagues may not move here is not offered.
+  const validProviders = IMPORT_PROVIDERS.filter((p) => isImportProviderAvailable(p) && canMoveToAllFantasy(p))
+  const proProviders = PRO_PROVIDERS.filter((p) => validProviders.includes(p))
+  const collegeProviders = COLLEGE_PROVIDERS.filter((p) => validProviders.includes(p))
+
+  // With no platform left for one side there is nothing to merge: only connecting two imports is offered.
+  if (!proProviders.length || !collegeProviders.length) {
+    return (
+      <div className="min-h-screen bg-[#040915] px-4 py-8 text-white">
+        <div className="mx-auto max-w-4xl space-y-6">
+          <header>
+            <h1 className="text-2xl font-black">Connect a Campus to Canton league</h1>
+            <p className="mt-2 max-w-2xl text-sm text-white/60">
+              Import your pro league and your college league first, then connect them here. Both open as one league on AllFantasy and stay on their own platforms.
+            </p>
+          </header>
+          <ConnectC2CImports />
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="min-h-screen bg-[#040915] px-4 py-8 text-white">
@@ -275,8 +296,8 @@ export function C2CImportClient() {
           </p>
           <h1 className="mt-1 text-2xl font-black">Import a Campus to Canton league</h1>
           <p className="mt-2 max-w-2xl text-sm text-white/60">
-            Import pro rosters from one platform ({PRO_PROVIDERS.filter((p) => isImportProviderAvailable(p)).map((p) => getImportProviderLabel(p)).join(', ')}) and college rosters from
-            another ({COLLEGE_PROVIDERS.filter((p) => isImportProviderAvailable(p)).map((p) => getImportProviderLabel(p)).join(', ')}). We match managers by email and display name. You can cap how many
+            Import pro rosters from one platform ({proProviders.map((p) => getImportProviderLabel(p)).join(', ')}) and college rosters from
+            another ({collegeProviders.map((p) => getImportProviderLabel(p)).join(', ')}). We match managers by email and display name. You can cap how many
             roster spots to bring in from each side before committing.
           </p>
         </header>
@@ -284,12 +305,12 @@ export function C2CImportClient() {
         <ConnectC2CImports />
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <SourceCard side="pro" state={pro} onChange={setPro} allowedProviders={PRO_PROVIDERS.filter((p) => validProviders.includes(p))} />
+          <SourceCard side="pro" state={pro} onChange={setPro} allowedProviders={proProviders} />
           <SourceCard
             side="college"
             state={college}
             onChange={setCollege}
-            allowedProviders={COLLEGE_PROVIDERS.filter((p) => validProviders.includes(p))}
+            allowedProviders={collegeProviders}
           />
         </div>
 

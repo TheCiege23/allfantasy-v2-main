@@ -8,6 +8,7 @@ import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { startFromTemplate } from '@/lib/rule-templates/templateService'
 import { CreateLeaguePageClient } from './CreateLeaguePageClient'
 import { parseRequestedFormat } from '@/lib/create-league-v2/requestedFormat'
+import { canMoveToAllFantasy } from '@/lib/league/platformMovePolicy'
 import { makeNativeLeagueHref } from '@/lib/league/makeNativeLeague'
 
 export const dynamic = 'force-dynamic'
@@ -96,7 +97,7 @@ export default async function CreateLeaguePage(
   // Import entry points live inside the wizard (its Import button and this list), so a phone
   // opens on the create form rather than on a second, unstyled import block above it.
   const imports = candidates
-    .filter(league => !isNativePlatform(league.platform))
+    .filter(league => !isNativePlatform(league.platform) && canMoveToAllFantasy(league.platform))
     .map(league => ({ id: league.id, name: league.name ?? '', sport: String(league.sport) }))
   return <CreateLeaguePageClient userId={userId} allowSurvivorCreation={allowSurvivorCreation} importedLeagues={imports} fromDemo={fromDemo} requestedFormat={requestedFormat ?? undefined} startInWizard={startInWizard} />
 }

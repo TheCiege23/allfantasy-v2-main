@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma'
 import { resolveLeagueAccess } from '@/lib/league-access'
 import { canCommissionerAct, commissionerAccessResponse } from '@/lib/league/commissionerAccess'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { canMoveToAllFantasy } from '@/lib/league/platformMovePolicy'
 import { resolveViewingRoster } from '@/lib/league/viewerTeams'
 import { sourcePlatformLabel } from '@/lib/league/write-authority'
 import { hasTeamSwitched, isOfficialOnAllFantasy, readSwitchingState } from '@/lib/league/switching/switchingLeague'
@@ -35,7 +36,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ leagueId: stri
   const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, settings: true, status: true, lifecycleState: true } })
   if (!league) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const noStore = { headers: { 'Cache-Control': 'private, no-store' } }
-  if (isNativePlatform(league.platform)) return NextResponse.json({ applies: false }, noStore)
+  // A platform whose leagues may not move here has nothing to offer either card (lib/league/platformMovePolicy.ts).
+  if (isNativePlatform(league.platform) || !canMoveToAllFantasy(league.platform)) return NextResponse.json({ applies: false }, noStore)
 
   const official = isOfficialOnAllFantasy(league.settings)
   const state = readSwitchingState(league.settings)

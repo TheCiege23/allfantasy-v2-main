@@ -13,7 +13,7 @@ import { NATIVE_SWITCH_ANCHOR } from '@/lib/league/makeNativeLeague'
  * Two steps on purpose: the button opens a short "what happens" list, and only "Switch now" writes. A baseball league
  * must also accept one lineup a week (native baseball scores weekly), which the switch route refuses without.
  *
- * Renders nothing for a native league, or for anyone the route refuses (a co-commissioner — the switch is the head
+ * Renders nothing for a native league, for a platform whose leagues may not move here (platformMovePolicy.ts), or for anyone the route refuses (a co-commissioner — the switch is the head
  * commissioner's call).
  */
 
@@ -182,7 +182,10 @@ export function NativeReadinessCard({ leagueId }: { leagueId: string }) {
     const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/native-readiness`, { cache: 'no-store' })
     if (res.status === 401 || res.status === 403 || res.status === 404) return { kind: 'hidden' } as const
     if (!res.ok) return { kind: 'error' } as const
-    return { kind: 'ok', report: (await res.json()) as NativeReadinessReport } as const
+    const report = (await res.json()) as NativeReadinessReport
+    // A platform whose leagues may not move here: there is no switch to offer and nothing to fix.
+    if (report.items.some((item) => item.code === 'platform_not_allowed')) return { kind: 'hidden' } as const
+    return { kind: 'ok', report } as const
   }, [leagueId])
 
   useEffect(() => {

@@ -23,6 +23,7 @@ import {
   walkthroughFor,
 } from '@/lib/league/whats-next/formatWalkthroughs'
 import type { WhatsNextFacts } from '@/lib/league/whats-next/types'
+import { canMoveToAllFantasy } from '@/lib/league/platformMovePolicy'
 import { MAKE_NATIVE_LABEL, makeNativeLeagueHref } from '@/lib/league/makeNativeLeague'
 import { FormatWalkthrough } from './FormatWalkthrough'
 import './whats-next.css'
@@ -157,7 +158,7 @@ export function WhatsNextPanel({
   const actionAvailable = action ? (action.href ? true : !availableTabIds || (action.tab != null && availableTabIds.includes(action.tab))) : false
   const statusLabel = view.status === 'act' ? (view.shared ? 'To do' : 'Your turn') : view.status === 'done' ? 'Done' : 'Waiting'
   // An imported league's commissioner can move it onto AllFantasy, in place, from the Commissioner tab's switch card.
-  const makeNativeHref = imported && isCommissioner ? makeNativeLeagueHref(league.id) : null
+  const makeNativeHref = imported && isCommissioner && canMoveToAllFantasy(imported.platform) ? makeNativeLeagueHref(league.id) : null
 
   return (
     <section
