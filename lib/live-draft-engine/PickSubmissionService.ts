@@ -786,7 +786,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
   try {
     const league = await prisma.league.findUnique({
       where: { id: input.leagueId },
-      select: { sport: true },
+      select: { sport: true, platform: true },
     })
     const sport = resolveSportForTrend(league?.sport)
     let resolvedPlayerId = pick.playerId ?? input.playerId ?? null
@@ -803,7 +803,9 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       resolvedPlayerId = byName ?? null
     }
 
-    if (resolvedPlayerId) {
+    // Isolated internal leagues use the normal pick path, but their selections
+    // must never move public player trends. Only trust the persisted source.
+    if (resolvedPlayerId && league?.platform !== 'internal_test') {
       await recordTrendSignalByPlayerId({
         playerId: resolvedPlayerId,
         sport,

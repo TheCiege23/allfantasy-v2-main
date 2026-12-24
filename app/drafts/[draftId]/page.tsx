@@ -23,7 +23,7 @@ import { loadDraftRoomLeagueFacts } from '@/lib/draft-room/loadDraftRoomLeagueFa
 import { normalizeLeagueConcept } from '@/lib/draft-room/leagueAccent'
 import { SeasonDraftAssistant } from '@/components/tournament/SeasonDraftAssistant'
 import { Suspense } from 'react'
-import { checkDraftPoolCacheFast, triggerDraftPoolPrewarmBackground } from '@/lib/draft-room/ensureDraftPoolReady'
+import { triggerDraftPoolPrewarmBackground } from '@/lib/draft-room/ensureDraftPoolReady'
 
 export const dynamic = 'force-dynamic'
 
@@ -91,17 +91,10 @@ export default async function DraftsByIdPage({
     notFound()
   }
 
-  // Run pool cache check concurrently with session snapshot build.
-  // Triggers a background prewarm if cold so the pool has a head start
-  // before the client fetches GET /draft/pool.
-  const [poolCacheResult, initialSnapshot, leagueFacts] = await Promise.all([
-    checkDraftPoolCacheFast(context.leagueId).catch(() => ({
-      warm: false as const,
-      source: 'missing' as const,
-      entryCount: 0,
-      syncedAt: null,
-      cacheKey: null,
-    })),
+  // The shared prewarmer checks freshness itself. Start once access is known,
+  // without making every viewer await a second cache probe before receiving HTML.
+  triggerDraftPoolPrewarmBackground(context.leagueId)
+  const [initialSnapshot, leagueFacts] = await Promise.all([
     buildSessionSnapshot(context.leagueId, new Date(), userId).catch((err) => {
       console.warn('[drafts:snapshot:error]', {
         draftId,
@@ -121,28 +114,6 @@ export default async function DraftsByIdPage({
     }).catch(() => null),
   ])
 
-  console.warn('[drafts:snapshot]', {
-    draftId,
-    leagueId: context.leagueId,
-    snapshot_null: initialSnapshot === null,
-    pool_warm: poolCacheResult.warm,
-    pool_source: poolCacheResult.source,
-    pool_entry_count: poolCacheResult.entryCount,
-  })
-
-  console.info('[drafts:page] initial pool warm/cold', {
-    draftId,
-    leagueId: context.leagueId,
-    warm: poolCacheResult.warm,
-    source: poolCacheResult.source,
-    entryCount: poolCacheResult.entryCount,
-  })
-
-  if (!poolCacheResult.warm) {
-    console.info('[drafts:page] pool cache cold — firing background prewarm', { leagueId: context.leagueId })
-    triggerDraftPoolPrewarmBackground(context.leagueId)
-  }
-
   return (
     <div
       className={
@@ -153,6 +124,17 @@ export default async function DraftsByIdPage({
           : 'min-h-screen'
       }
     >
+      {/* Match the client's same-origin credential mode. The endpoint checks
+          membership again. Never preload a room that needs a session retry. */}
+      {initialSnapshot && (
+        <link
+          rel="preload"
+          as="fetch"
+          crossOrigin="anonymous"
+          fetchPriority="high"
+          href={`/api/leagues/${encodeURIComponent(context.leagueId)}/draft/pool`}
+        />
+      )}
       <Suspense fallback={null}>
         <SeasonDraftAssistant leagueId={context.leagueId} userId={userId} />
       </Suspense>
@@ -176,12 +158,7 @@ export default async function DraftsByIdPage({
             : 'default'
         }
         initialSnapshot={initialSnapshot}
-        initialPoolReadiness={{
-          ready: poolCacheResult.warm,
-          entryCount: poolCacheResult.entryCount,
-          syncedAt: poolCacheResult.syncedAt,
-          source: poolCacheResult.source,
-        }}
+        initialPoolReadiness={null}
       />
     </div>
   )

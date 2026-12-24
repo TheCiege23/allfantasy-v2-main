@@ -41,6 +41,8 @@ class NotFoundError extends Error {
   }
 }
 
+const prewarm = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/draft-room/ensureDraftPoolReady', () => ({ triggerDraftPoolPrewarmBackground: prewarm }))
 vi.mock('next-auth', () => ({ getServerSession: (...a: unknown[]) => getServerSessionMock(...a) }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
 vi.mock('next/navigation', () => ({
@@ -204,6 +206,14 @@ describe('/drafts/[draftId] — Commit 9 route', () => {
     expect(args[0]).toBe('league-1')
     expect(args[1]).toBeInstanceOf(Date)
     expect(args[2]).toBe('user-1')
+  })
+
+  it('preloads the authenticated player pool only with an initial snapshot', async () => {
+    const tree = await Page(ctx())
+    expect(prewarm).toHaveBeenCalledWith('league-1')
+    expect(JSON.stringify(tree)).toContain('/api/leagues/league-1/draft/pool')
+    buildSessionSnapshotMock.mockResolvedValueOnce(null)
+    expect(JSON.stringify(await Page(ctx()))).not.toContain('/api/leagues/league-1/draft/pool')
   })
 
   it('uses the authenticated session user, never the URL/context userId', async () => {
