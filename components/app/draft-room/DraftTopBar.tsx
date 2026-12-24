@@ -268,6 +268,26 @@ const DYN_CONDENSED_STYLE: CSSProperties = {
   fontWeight: 700,
 }
 
+/**
+ * What the on-the-clock chip drops when the clock beside it leaves no room for both of its texts.
+ * The clock never shrinks. While it runs it is short ("1:15") and only a folded phone's cover
+ * (under 360px) is too narrow. Paused it carries a badge, and in a slow draft it counts hours
+ * ("23:59:59"), so there every phone is. Measured at 280 to 440px: with both texts the team name
+ * was 13 to 55px wide, or its label ran under the clock. Whole class names: Tailwind reads them here.
+ */
+const ON_CLOCK_CHIP_FIT = {
+  short: {
+    icon: 'max-[359px]:hidden',
+    hidden: 'max-[359px]:sr-only',
+    label: 'max-[359px]:min-w-0 max-[359px]:shrink max-[359px]:truncate',
+  },
+  wide: {
+    icon: 'max-[479px]:hidden',
+    hidden: 'max-[479px]:sr-only',
+    label: 'max-[479px]:min-w-0 max-[479px]:shrink max-[479px]:truncate',
+  },
+} as const
+
 export function DraftTopBar({
   leagueName,
   leagueAccent = null,
@@ -705,7 +725,8 @@ export function DraftTopBar({
               <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-cyan-300" />
             </span>
           ) : null}
-          <Clock className="h-5 w-5 shrink-0 opacity-90" />
+          {/* Under 360px (a folded phone's cover) the icon's 28px goes to the team on the clock. */}
+          <Clock className="h-5 w-5 shrink-0 opacity-90 max-[359px]:hidden" />
           <span data-testid="draft-topbar-timer-value">{timerDisplay}</span>
           {dueLabel ? (
             // One grid cell holding both: the invisible placeholder sets the width before mount and
@@ -723,7 +744,7 @@ export function DraftTopBar({
           ) : null}
           <span className="sr-only" data-testid="draft-topbar-clock-time">{timerDisplay}</span>
           {draftStatus === 'paused' ? (
-            <span className="rounded border border-amber-300/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-amber-100">
+            <span className="rounded border border-amber-300/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-amber-100 max-[359px]:px-1 max-[359px]:tracking-normal" data-testid="draft-topbar-paused-badge">
               {t('draftRoom.topBar.timerPaused')}
             </span>
           ) : null}
@@ -734,7 +755,7 @@ export function DraftTopBar({
           ) : null}
         </>
       )
-      const pillClassName = `relative inline-flex min-h-[36px] items-center gap-2 rounded-full border px-3.5 py-1.5 text-xl font-extrabold tabular-nums sm:text-2xl shadow-[0_8px_24px_rgba(0,0,0,0.4)] transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/60 ${
+      const pillClassName = `relative inline-flex min-h-[36px] shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 max-[359px]:gap-1.5 max-[359px]:px-2.5 text-xl font-extrabold tabular-nums sm:text-2xl shadow-[0_8px_24px_rgba(0,0,0,0.4)] transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/60 ${
         criticalLowTimer
           ? 'animate-pulse border-rose-500/65 bg-gradient-to-br from-rose-600/35 to-rose-500/20 text-rose-50 ring-2 ring-rose-500/55 shadow-[0_0_48px_rgba(239,68,68,0.5)]'
           : urgentLowTimer
@@ -834,6 +855,8 @@ export function DraftTopBar({
   // The dynasty skin never stacks on the redraft look: page.tsx keeps dynasty out of
   // `redraft_snake`, and this guard keeps it that way if a caller ever passes both.
   const dyn = dynastySkin && !rs
+  // "Paused" beside the clock, or an hours clock, needs more of the row than "1:15" does.
+  const chipFit = ON_CLOCK_CHIP_FIT[draftStatus === 'paused' || timerDisplay.length > 5 ? 'wide' : 'short']
 
   return (
     <header
@@ -1161,8 +1184,15 @@ export function DraftTopBar({
               top-bar change, so it is deliberately not attempted here — flagged rather than
               half-done.
             */
+            /*
+              The clock beside this chip never shrinks, so the chip takes what is left. Its label could
+              not shrink either and ran under the clock with the draft paused. The chip now clips, and
+              where there is no room for both texts it says ONE thing (ON_CLOCK_CHIP_FIT): the team's
+              name, or, on your own turn, that it is your turn. Screen readers still get both.
+            */
             <div
-              className={`inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 ${
+              data-testid="draft-topbar-on-clock-chip"
+              className={`inline-flex min-w-0 max-w-full items-center gap-1.5 overflow-hidden rounded-full px-2.5 py-1 ${
                 isCurrentUserOnClock && !autoDraft
                   ? 'animate-pulse bg-amber-500/18 ring-1 ring-amber-400/45'
                   : 'md:bg-transparent max-md:border max-md:border-violet-400/25 max-md:bg-violet-500/[0.12]'
@@ -1176,7 +1206,7 @@ export function DraftTopBar({
                   width={20}
                   height={20}
                   aria-hidden
-                  className="h-5 w-5 shrink-0 rounded-full border border-white/20 object-cover"
+                  className={`h-5 w-5 shrink-0 rounded-full border border-white/20 object-cover ${chipFit.icon}`}
                   unoptimized
                   onError={(e) => {
                     e.currentTarget.style.display = 'none'
@@ -1184,13 +1214,13 @@ export function DraftTopBar({
                 />
               ) : (
                 <User
-                  className={`h-4 w-4 shrink-0 ${
+                  className={`h-4 w-4 shrink-0 ${chipFit.icon} ${
                     isCurrentUserOnClock && !autoDraft ? 'text-amber-300' : 'text-violet-300'
                   }`}
                 />
               )}
               <span
-                className="min-w-0 truncate text-[13px] font-bold text-white"
+                className={`min-w-0 truncate text-[13px] font-bold text-white ${isCurrentUserOnClock ? chipFit.hidden : ''}`}
                 data-testid="draft-topbar-on-clock-manager"
               >
                 {currentManagerOnClock}
@@ -1199,7 +1229,10 @@ export function DraftTopBar({
                 /* Test hook for the orphan CPU/AI label. Only set while an orphan roster is
                    on the clock, because this span otherwise renders "You're on the clock". */
                 data-testid={isOrphanOnClock ? 'draft-topbar-orphan-mode-label' : undefined}
+                data-on-clock-label
                 className={`shrink-0 text-[11px] font-semibold uppercase tracking-wide ${
+                  isCurrentUserOnClock ? chipFit.label : chipFit.hidden
+                } ${
                   isCurrentUserOnClock && !autoDraft ? 'text-amber-100' : 'text-violet-200/75'
                 }`}
               >
