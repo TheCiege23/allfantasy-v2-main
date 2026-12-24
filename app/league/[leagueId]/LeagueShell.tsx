@@ -232,6 +232,7 @@ import { BestBallTab } from './tabs/BestBallTab'
 import { GuillotineTab } from './tabs/GuillotineTab'
 import { ImportedGuillyTab } from './tabs/ImportedGuillyTab'
 import { guillyTabKind } from '@/lib/guillotine/importedGuillyView'
+import { leagueWithoutOpponentsTab, withoutScheduleTab } from '@/lib/league/scheduleTabAvailability'
 import { ImportedGuillyChopCard } from '@/components/league/ImportedGuillyChopCard'
 import { DynastyHome } from './tabs/DynastyHome'
 import { SurvivorHome } from '@/components/survivor/SurvivorHome'
@@ -639,6 +640,9 @@ export function LeagueShell({
   // An imported Guilly league (lib/guillotine/importedGuillyView.ts): its tab reads the provider's scores, not
   // our chop engine. Most imports carry only `leagueType: 'guillotine'`, which the native gate below never read.
   const guillyTab = guillyTabKind(league, nativeWorkspace)
+  // Guillotine and Survivor teams have no weekly opponent, so there is no schedule: this names the tab that shows
+  // their week instead, and Schedule is left out (lib/league/scheduleTabAvailability.ts).
+  const noOpponentsTab = leagueWithoutOpponentsTab(league, nativeWorkspace)
   const [nativeChimmyOpen, setNativeChimmyOpen] = useState(false)
   // Best ball audit item A (2026-12-03): a league whose best ball rules forbid trades (native Classic) shows no
   // Trades / Trade ideas tab — both opened onto a screen where nothing could be done. lib/bestball/bestBallTradeTabs.ts.
@@ -827,11 +831,11 @@ export function LeagueShell({
   ])
   const historyRequested = (searchParams?.get('view') ?? searchParams?.get('tab'))?.trim().toLowerCase() === 'history'
   const tabDefs = useMemo(() => {
-    const tabs = [...withoutClosedTradeTabs(allTabDefs, bestBallNoTrades)]
+    const tabs = [...withoutScheduleTab(withoutClosedTradeTabs(allTabDefs, bestBallNoTrades), noOpponentsTab)]
     if (competitionTrackerEnabled && !tabs.some(tab => tab.id === 'tracker')) tabs.push({ id: 'tracker', label: 'Tracker' })
     if (!historyRequested || tabs.some((tab) => tab.id === 'history')) return tabs
     return [...tabs, { id: 'history', label: 'History' }]
-  }, [allTabDefs, bestBallNoTrades, historyRequested, competitionTrackerEnabled])
+  }, [allTabDefs, bestBallNoTrades, noOpponentsTab, historyRequested, competitionTrackerEnabled])
   const tabIdSet = useMemo(() => new Set(tabDefs.map((tab) => tab.id)), [tabDefs])
   const nativeEntryTab = nativeWorkspace ? nativeLeagueLandingTab(tabDefs, nativeDraftDone, keeperSelectionOpen) : null
   const defaultTab = nativeEntryTab ?? tabDefs[0]?.id ?? 'draft'
@@ -1184,6 +1188,8 @@ export function LeagueShell({
      * holds the waiver experience) is now only the fallback for a tab set without one.
      */
     if (target === 'waivers' && !ids.has('waivers')) target = 'players'
+    // A schedule link into a league with no opponents opens the tab that shows its week (Chop, Island).
+    if (target === 'schedule' && noOpponentsTab) target = noOpponentsTab
     // Soccer's Standings, Trades and Matchups are its Table, Transfers and Fixtures.
     target = resolveSportTab(target, ids)
     if (ids.has(target)) {
@@ -1200,7 +1206,7 @@ export function LeagueShell({
        */
       pendingIncomingTabRef.current = target
     }
-  }, [searchParams, tabDefs, league.sport, shouldUseMatchupPrimary, nflRedraftCore, nativeWorkspace, nativeEntryTab])
+  }, [searchParams, tabDefs, league.sport, shouldUseMatchupPrimary, nflRedraftCore, nativeWorkspace, nativeEntryTab, noOpponentsTab])
 
   useEffect(() => {
     if (!searchParams) return
@@ -2990,7 +2996,7 @@ function LeagueTabRouter({
       return oneLeagueWeek(<MatchupTabContainer league={selectedLeague} />)
     case 'schedule':
       if (isNflRedraftCoreDashboardFromUserLeague(selectedLeague)) {
-        return <CanonicalRedraftScheduleTab leagueId={leagueId} isCommissioner={isCommissioner} />
+        return <CanonicalRedraftScheduleTab leagueId={leagueId} isCommissioner={isCommissioner} platform={selectedLeague.platform} />
       }
       return <ScheduleTab league={selectedLeague} tabLabel={tabLabel} isCommissioner={isCommissioner} />
     case 'draft':

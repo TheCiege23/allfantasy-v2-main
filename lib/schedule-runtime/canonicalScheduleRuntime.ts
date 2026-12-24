@@ -145,6 +145,11 @@ export type CanonicalScheduleRuntimeState = {
   standings: CanonicalScheduleStanding[]
   playoffQualificationSnapshot: PlayoffQualificationSnapshot
   validationIssues: ScheduleRuntimeValidationIssue[]
+  /**
+   * Set only on a league whose format sets its own weeks (./ownWeekSchedule.ts): these are its stored matchups,
+   * to look at. No schedule action here applies to them.
+   */
+  readOnly?: true
 }
 
 export type ScheduleRuntimeShapeOverrides = {

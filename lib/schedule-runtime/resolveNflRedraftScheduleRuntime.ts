@@ -25,6 +25,7 @@ import { ensureDailySportSeasonStart } from '@/lib/season-week/deriveDailySportS
 import { lastWeekOfPlayoffRound } from '@/lib/playoff-runtime/playoffRoundWeeks'
 import { logAction } from '@/server/services/auditService'
 import { applyCustomWeeks, inOrder, readCustomWeeks } from './customWeeks'
+import { asOwnWeekSchedule, ownWeekShape } from './ownWeekSchedule'
 import {
   SCHEDULE_REGEN_CONFIRMATION_CODE,
   SCHEDULE_REGEN_CONFIRMATION_MESSAGE,
@@ -70,6 +71,9 @@ export type NflRedraftScheduleRuntimeResolved =
   | {
       ok: false
       reason: 'league_not_found' | 'not_nfl_redraft' | 'season_not_found' | 'rosters_unavailable'
+      /** Only with `includeOwnWeekFormats`: what was refused, so the reader can be told why. */
+      format?: string
+      sport?: string
     }
 
 export type PersistedScheduleGenerationResult =
@@ -235,6 +239,12 @@ export async function resolveNflRedraftScheduleRuntime(input: {
   leagueId?: string | null
   seasonId?: string | null
   now?: Date
+  /**
+   * For a caller that only READS (the Schedule tab): also answer for a format that sets its own weeks, from
+   * its stored matchups (./ownWeekSchedule.ts). 🛑 Never pass it from anything that writes. Advancing,
+   * generating and the hourly roller all rely on the refusal below: that format's own engine moves its week.
+   */
+  includeOwnWeekFormats?: boolean
 }, deps: Partial<ScheduleRuntimeDeps> = {}): Promise<NflRedraftScheduleRuntimeResolved> {
   const season = await prisma.redraftSeason.findFirst({
     where: input.seasonId ? { id: input.seasonId } : { leagueId: input.leagueId ?? undefined },
@@ -256,17 +266,22 @@ export async function resolveNflRedraftScheduleRuntime(input: {
   // Any season-capable sport running a standard weekly season — not only NFL redraft, which
   // left every keeper, dynasty and best-ball league (and every NHL/NCAAB one) on week 1 forever.
   // The reason code keeps its name for its consumers; it now means "format not covered".
-  if (!runsStandardWeeklySeason(rules.general.sport, rules.general.format, season.season)) {
-    return { ok: false, reason: 'not_nfl_redraft' }
+  const standard = runsStandardWeeklySeason(rules.general.sport, rules.general.format, season.season)
+  if (!standard && !input.includeOwnWeekFormats) return { ok: false, reason: 'not_nfl_redraft' }
+  if (standard && !season.rosters.length) return { ok: false, reason: 'rosters_unavailable' }
+
+  const imported = await loadFantraxNativePresentation(season, input.now)
+  const persistedMatchups = imported ? imported.matchups : season.schedule.map(toScheduleMatchupInput)
+  // 🛑 Without stored matchups the state builder makes up a round robin, which this format does not play.
+  if (!standard && !(season.rosters.length && persistedMatchups.length)) {
+    return { ok: false, reason: 'not_nfl_redraft', format: String(rules.general.format), sport: String(rules.general.sport) }
   }
-  if (!season.rosters.length) return { ok: false, reason: 'rosters_unavailable' }
 
   const { teams, divisionRivalsTwice } = await buildTeamsForRedraftRosters(season.leagueId, season.rosters as RedraftRosterRow[])
-  const imported = await loadFantraxNativePresentation(season, input.now)
-  const state = buildCanonicalScheduleRuntimeState({
+  const built = buildCanonicalScheduleRuntimeState({
     rules,
     teams,
-    persistedMatchups: imported ? imported.matchups : season.schedule.map(toScheduleMatchupInput),
+    persistedMatchups,
     currentWeek: imported?.currentWeek ?? season.currentWeek,
     status: season.status,
     totalWeeks: season.totalWeeks,
@@ -281,7 +296,9 @@ export async function resolveNflRedraftScheduleRuntime(input: {
     divisionRivalsTwice,
     // An imported schedule states its own shape; a native one follows the league's setting.
     gamesPerWeek: imported ? inferGamesPerWeek(imported.matchups) : Math.max(readGamesPerWeek(season.league?.settings), inferGamesPerWeek(season.schedule.map(toScheduleMatchupInput))),
+    ...(standard ? {} : ownWeekShape(persistedMatchups)),
   })
+  const state = standard ? built : asOwnWeekSchedule(built)
 
   return {
     ok: true,

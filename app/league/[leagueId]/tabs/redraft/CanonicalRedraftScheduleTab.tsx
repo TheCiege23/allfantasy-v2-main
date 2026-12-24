@@ -4,8 +4,10 @@ import { useEffect, useState } from 'react'
 import {
   fetchRedraftSchedule,
   fetchRedraftSeason,
+  type RedraftRequestError,
   type RedraftScheduleClient,
 } from '@/lib/redraft/client'
+import { importedPlatformLabel } from '@/lib/dashboard/platform-label'
 import { ScheduleView } from './ScheduleView'
 import { WeekControlPanel } from './WeekControlPanel'
 import { ScheduleRegeneratePanel } from './ScheduleRegeneratePanel'
@@ -18,14 +20,21 @@ import '../redraft-tailwind-tabs.css'
  * This is intentionally a small data-loading adapter around the existing
  * ScheduleView. It keeps the full-season schedule implementation shared with
  * the legacy Season Hub while making it reachable through the core league tab.
+ *
+ * A league whose format sets its own weeks (zombie, tournament) shows its stored weeks here read-only
+ * (lib/schedule-runtime/ownWeekSchedule.ts). When there is nothing to show, the server says why and that is what
+ * the manager reads; "try again" is kept for a load that actually failed.
  */
 export function CanonicalRedraftScheduleTab({
   leagueId,
   isCommissioner = false,
+  platform = null,
   tradeDeadlineWeek = null,
 }: {
   leagueId: string
   isCommissioner?: boolean
+  /** League.platform: names where an imported league's schedule is when we hold no season for it. */
+  platform?: string | null
   /** League.tradeDeadlineWeek — marked on the season calendar; unset means no marker. */
   tradeDeadlineWeek?: number | null
 }) {
@@ -36,6 +45,8 @@ export function CanonicalRedraftScheduleTab({
   const [loading, setLoading] = useState(true)
   const [noSeason, setNoSeason] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** Why there is no schedule, when reloading cannot change the answer. */
+  const [refusal, setRefusal] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
 
   useEffect(() => {
@@ -44,6 +55,7 @@ export function CanonicalRedraftScheduleTab({
       setLoading(true)
       setNoSeason(false)
       setError(null)
+      setRefusal(null)
       try {
         const season = await fetchRedraftSeason(leagueId)
         if (cancelled) return
@@ -55,13 +67,16 @@ export function CanonicalRedraftScheduleTab({
         }
         setSeasonId(season.id)
         setTotalWeeks(typeof season.totalWeeks === 'number' ? season.totalWeeks : null)
-        const nextSchedule = await fetchRedraftSchedule(leagueId, season.id)
+        const nextSchedule = await fetchRedraftSchedule(leagueId, season.id, { readOnly: true })
         if (!cancelled) setSchedule(nextSchedule)
       } catch (cause) {
-        if (!cancelled) {
-          setSchedule(null)
-          setError(cause instanceof Error ? cause.message : 'Unable to load the league schedule.')
-        }
+        if (cancelled) return
+        setSchedule(null)
+        const { status, code } = cause as Partial<RedraftRequestError>
+        if (status === 404) setNoSeason(true)
+        else if (status === 403) setRefusal("Only this league's members can see its schedule.")
+        else if (status === 409 && code) setRefusal((cause as Error).message)
+        else setError(cause instanceof Error ? cause.message : 'Unable to load the league schedule.')
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -77,7 +92,7 @@ export function CanonicalRedraftScheduleTab({
         <LeagueSurfaceState
           kind="loading"
           title="Loading schedule"
-          description="Preparing regular-season and playoff weeks for this league."
+          description="Getting this league's weeks."
           testId="redraft-schedule-loading"
         />
       </div>
@@ -99,6 +114,16 @@ export function CanonicalRedraftScheduleTab({
     )
   }
 
+  const hostPlatform = importedPlatformLabel(platform)
+  const reason = refusal ?? (noSeason && hostPlatform ? `We do not have this league's schedule. You can see it on ${hostPlatform}.` : null)
+  if (reason) {
+    return (
+      <div className="rdt rdt-bridge p-4">
+        <LeagueSurfaceState kind="empty" title="No schedule to show" description={reason} testId="redraft-schedule-refused" />
+      </div>
+    )
+  }
+
   if (noSeason) {
     return (
       <div className="rdt rdt-bridge p-4">
@@ -112,16 +137,19 @@ export function CanonicalRedraftScheduleTab({
     )
   }
 
+  // The format's own engine makes and moves these weeks, so the commissioner's schedule controls do not apply.
+  const canManage = isCommissioner && !schedule?.readOnly
+
   return (
     <div className="rdt min-w-0 p-1 sm:p-4" data-testid="canonical-redraft-schedule-tab">
-      {isCommissioner && seasonId && schedule ? (
+      {canManage && seasonId && schedule ? (
         <WeekControlPanel
           seasonId={seasonId}
           schedule={schedule}
           onChanged={() => setReloadToken((n) => n + 1)}
         />
       ) : null}
-      {isCommissioner && seasonId ? (
+      {canManage && seasonId ? (
         <ScheduleRegeneratePanel seasonId={seasonId} onChanged={() => setReloadToken((n) => n + 1)} />
       ) : null}
       <ScheduleView schedule={schedule} totalWeeks={totalWeeks} tradeDeadlineWeek={tradeDeadlineWeek} />
