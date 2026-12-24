@@ -1509,6 +1509,7 @@ export function LeagueShell({
         platform: String(league.platform ?? ''),
         sourceLeagueId: sourceLinkLeagueId !== undefined ? sourceLinkLeagueId : league.platformLeagueId ?? null,
         season: selectedLeague.season ?? null,
+        sport: String(league.sport ?? ''),
         name: league.name ?? null,
         status: selectedLeague.status ?? null,
       }
@@ -3289,6 +3290,7 @@ function LeagueTabRouter({
                       platform={importedWhatsNext.platform}
                       sourceLeagueId={importedWhatsNext.sourceLeagueId}
                       season={importedWhatsNext.season ?? null}
+                      sport={importedWhatsNext.sport}
                     />
                   ),
                   leagueHealth: (

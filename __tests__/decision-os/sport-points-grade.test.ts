@@ -94,6 +94,15 @@ describe('resolving the traded player', () => {
     const r = resolveBoardPlayer({ playerId: 'NBA:tsdb_34153733', name: 'Nikola Jokic' }, board, index)
     expect(r.ok && r.player.id).toBe('pim-jokic')
   })
+  it('🛑 never reads `rolling_insights:<number>` without its prefix, nor lets a namesake stand in for him', () => {
+    const jokic = board.find((x) => x.id === 'pim-jokic')!
+    const byRoster = new Map([['rolling_insights:7', jokic]])
+    expect(resolveBoardPlayer({ playerId: 'rolling_insights:7', name: 'whatever' }, board, index, byRoster)).toMatchObject({ ok: true, player: { id: 'pim-jokic' } })
+    // 114 is a real alias on this board. The declared 114 is not on this league's rosters, so he is nobody.
+    for (const asset of [{ playerId: 'rolling_insights:114', name: 'Nikola Jokic' }, { rosterPlayerId: 'rolling_insights:114', playerId: 'pim-jokic' }]) {
+      expect(resolveBoardPlayer(asset, board, index, byRoster)).toMatchObject({ ok: false, valuationGap: 'unresolved_player' })
+    }
+  })
   it('refuses a name two players carry rather than pick one', () => {
     const twins = [...board, p('pim-other', 'Nikola Jokic', 'C', 5)]
     const r = resolveBoardPlayer({ name: 'Nikola Jokic' }, twins, indexBoard(twins))

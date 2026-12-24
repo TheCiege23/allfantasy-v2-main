@@ -1,5 +1,6 @@
 'use client'
 
+import { yahooSiteFor } from '@/lib/league-links/sourceLinkResolver'
 import posthog from 'posthog-js'
 import { ChimmyAnalysisPreview } from '@/components/chimmy/ChimmyAnalysisPreview'
 import { BracketEvidenceCard } from '@/components/chimmy/BracketEvidenceCard'
@@ -95,6 +96,8 @@ export type CommsLeague = {
    * one, which is why the hand-off has an in-app fallback.
    */
   platformLeagueId: string | null
+  /** League.sport: Yahoo runs each sport on its own site. */
+  sport?: string | null
   /**
    * Commissioner of THIS league. Carries the `@global` affordance: a broadcast
    * can only target leagues you actually run, and `/api/chat/global-broadcast`
@@ -155,7 +158,7 @@ function platformHandoffHref(league: CommsLeague): string {
     case 'espn':
       return 'https://fantasy.espn.com/football/league'
     case 'yahoo':
-      return 'https://football.fantasysports.yahoo.com/'
+      return `${new URL(yahooSiteFor(league.sport)).origin}/`
     default:
       return inApp
   }

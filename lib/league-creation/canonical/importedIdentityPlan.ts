@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client'
-import { leagueIdentityColumns } from '@/lib/player-identity/externalIdNamespace'
+import { leagueIdentityColumns, rosterIdOfValue } from '@/lib/player-identity/externalIdNamespace'
 import { withImportedPlayerPositions } from '@/lib/league/importedLineupTemplate'
 import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
@@ -296,11 +296,12 @@ export async function translateImportedPlayerIds(tx: Tx, args: { sport: string; 
     select: { sleeperId: true, espnId: true, mflId: true, fleaflickerId: true, fantraxId: true, rollingInsightsId: true, cfbdId: true,
       canonicalName: true, position: true, currentTeam: true },
   }) : []
-  for (const { column, ids } of columns) {
-    const requested = new Set(ids)
+  for (const lookup of columns) {
+    const requested = new Set(lookup.ids)
     for (const identity of identities) {
-      const sourceId = identity[column]
-      if (!sourceId || !requested.has(sourceId)) continue
+      const value = identity[lookup.column]
+      if (!value || !requested.has(value)) continue
+      const sourceId = rosterIdOfValue(lookup, value)
       const nativeId = nativePlayerIdFor(sport, identity)
       if (!nativeId || !identity.position || !identity.canonicalName) continue
       if (idMap.has(sourceId) && idMap.get(sourceId) !== nativeId) {

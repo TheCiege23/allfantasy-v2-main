@@ -1,3 +1,4 @@
+import { yahooSiteFor } from '@/lib/league-links/sourceLinkResolver'
 import { isPirateLeague } from '@/lib/pirate/rules'
 import { latestPirateTradeSeason, projectPirateTradeKeeperCosts } from '@/lib/pirate/tradePresentation'
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
@@ -1298,8 +1299,7 @@ export async function GET(req: NextRequest) {
         gradeProviderOffers(scan.trades, grader).catch(() => new Map<string, TradeGradeView>()),
       ])
 
-      const yahooBase = ({ MLB: 'https://baseball.fantasysports.yahoo.com/b1', NBA: 'https://basketball.fantasysports.yahoo.com/nba',
-        NHL: 'https://hockey.fantasysports.yahoo.com/hockey' } as Record<string, string>)[league.sport ?? ''] ?? 'https://football.fantasysports.yahoo.com/f1'
+      const yahooBase = yahooSiteFor(league.sport)
       const yahooLeagueId = /(?:\.l\.|\/)(\d+)\/?(?:[?#].*)?$/.exec(league.platformLeagueId)?.[1] ?? (/^\d+$/.test(league.platformLeagueId) ? league.platformLeagueId : null)
       const yahooLeagueUrl = yahooLeagueId ? `${yahooBase}/${yahooLeagueId}` : null
       return NextResponse.json({

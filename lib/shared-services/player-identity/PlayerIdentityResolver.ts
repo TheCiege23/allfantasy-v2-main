@@ -1,4 +1,5 @@
 /** The same sport-scoped batch path serves individual players and whole rosters. */
+import { declaredRollingInsightsIds } from '@/lib/player-identity/declaredRollingInsightsId'
 import { identitySleeperColumn } from '@/lib/player-identity/identityMapSleeperColumn'
 import { prisma } from '@/lib/prisma'
 import { getTeamInfo, normalizePlayerName, normalizePositionForSport } from '@/lib/team-abbrev'
@@ -26,6 +27,7 @@ export type PlayerIdentityMapRow = {
   espnId: string | null
   mflId: string | null
   fleaflickerId: string | null
+  rollingInsightsId?: string | null
 }
 
 export const IDENTITY_MAP_SELECT = {
@@ -42,6 +44,7 @@ export const IDENTITY_MAP_SELECT = {
   espnId: true,
   mflId: true,
   fleaflickerId: true,
+  rollingInsightsId: true,
 } as const
 
 /**
@@ -192,14 +195,22 @@ export async function resolvePlayers(refs: ProviderPlayerRef[], options: Resolve
     const sport = sportOf(first)
     const provider = first.provider
     const capability = getProviderCapability(provider)
-    const column = provider === 'sleeper' ? identitySleeperColumn(sport)
-      : capability.directIdSources.find(s => s.table === 'PlayerIdentityMap')?.column
     const ids = [...new Set(indices.map(i => refs[i].sourceId).filter((id): id is string => !!id))]
+    /* Yahoo has no id column. A basketball, baseball or hockey player its import identified carries our own
+       id instead, and that number means one man only within his sport. */
+    const declared = provider === 'yahoo' && sport ? declaredRollingInsightsIds(ids) : new Map<string, string>()
+    const column = provider === 'sleeper' ? identitySleeperColumn(sport)
+      : declared.size ? 'rollingInsightsId'
+      : capability.directIdSources.find(s => s.table === 'PlayerIdentityMap')?.column
+    const columnIds = declared.size ? [...declared.keys()] : ids
     const scope = sport ? { sport } : {}
-    const direct = column && ids.length ? await prisma.playerIdentityMap.findMany({
-      where: { ...scope, [column]: { in: ids } }, select: IDENTITY_MAP_SELECT,
+    const direct = column && columnIds.length ? await prisma.playerIdentityMap.findMany({
+      where: { ...scope, [column]: { in: columnIds } }, select: IDENTITY_MAP_SELECT,
     }) : []
-    const byId = group(direct, r => column ? r[column as keyof typeof r] : null)
+    const byId = group(direct, r => {
+      const value = column ? r[column as keyof typeof r] : null
+      return value && declared.size ? declared.get(value) : value
+    })
     const missing = ids.filter(id => !byId.has(id))
     const catalog = provider === 'sleeper' && column && missing.length ? await prisma.sportsPlayer.findMany({
       where: { sport, sleeperId: { in: missing } },

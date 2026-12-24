@@ -662,6 +662,8 @@ export type BriefLeagueLink = {
   id: string
   name: string | null
   platform?: string | null
+  /** League.sport: Yahoo runs each sport on its own site. */
+  sport?: string | null
   platformLeagueId?: string | null
   season?: number | string | null
 }
@@ -693,6 +695,7 @@ export function attachBriefHandoffs(
         id: l.id,
         name: l.name,
         platform: l.platform,
+        sport: l.sport,
         platformLeagueId: l.platformLeagueId ?? null,
         season: l.season ?? null,
         teamId: teamIdByLeague.get(l.id) ?? null,

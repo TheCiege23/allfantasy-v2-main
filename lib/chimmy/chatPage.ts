@@ -24,6 +24,7 @@ type ChatPageLeague = {
   name: string
   platform: string
   platformLeagueId: string | null
+  sport: string | null
   isCommissioner: boolean
   teamCount: number
 }
@@ -49,6 +50,7 @@ export function toChatPageLeagues(rows: readonly unknown[]): ChatPageLeague[] {
       id,
       name,
       platform: String(r.platform ?? 'manual').toLowerCase(),
+      sport: typeof r.sport === 'string' ? r.sport : null,
       platformLeagueId: typeof r.platformLeagueId === 'string' && r.platformLeagueId ? r.platformLeagueId : null,
       isCommissioner: Boolean(r.isCommissioner),
       teamCount: Number(r.teamCount ?? 0) || 0,

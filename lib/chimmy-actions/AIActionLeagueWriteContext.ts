@@ -28,7 +28,7 @@ export async function resolveActionLeagueWrite(
   try {
     const league = await prisma.league.findUnique({
       where: { id },
-      select: { platform: true, settings: true, platformLeagueId: true, name: true, season: true },
+      select: { platform: true, settings: true, platformLeagueId: true, name: true, season: true, sport: true },
     })
     if (!league) return null
     const sourceLink =
@@ -38,6 +38,7 @@ export async function resolveActionLeagueWrite(
             sourceLeagueId: linkableSourceLeagueId(league, await fantraxSourceLeagueIds([league])),
             leagueName: league.name,
             season: league.season,
+            sport: league.sport,
             action: sourceLinkActionForScope(scope),
           })
         : null

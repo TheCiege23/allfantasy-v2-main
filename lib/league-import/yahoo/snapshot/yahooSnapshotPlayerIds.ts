@@ -84,9 +84,12 @@ export function isYahooPlayerKey(id: string): boolean {
   return /^(?:\d{1,6}|[a-z]{2,8})\.p\.\d{1,14}$/i.test(id)
 }
 
-/** The same, for a league read from Yahoo's API. NFL only: the registry this resolves against is NFL. */
+/**
+ * The same, for a league read from Yahoo's API, in any sport. Which registry the players are matched
+ * against depends on the sport, and that is the caller's to decide (`resolveYahooConnectedPlayerIds`).
+ */
 export function collectYahooConnectedPlayerRefs(payload: YahooImportPayload): YahooPastePlayerRef[] {
-  return payload.league.sport.trim().toUpperCase() === 'NFL' ? collectRefs(payload, isYahooPlayerKey) : []
+  return collectRefs(payload, isYahooPlayerKey)
 }
 
 function collectRefs(payload: YahooImportPayload, wanted: (id: string) => boolean): YahooPastePlayerRef[] {
@@ -199,6 +202,7 @@ export function applyYahooSnapshotPlayerIds(
 ): YahooImportPayload {
   if (ids.size === 0) return payload
   const swap = (id: string) => ids.get(id) ?? id
+  const swapKeys = <T,>(byId: Record<string, T>) => Object.fromEntries(Object.entries(byId).map(([id, value]) => [swap(id), value]))
   return {
     ...payload,
     teams: payload.teams.map((team) => ({
@@ -207,7 +211,8 @@ export function applyYahooSnapshotPlayerIds(
       starterPlayerIds: team.starterPlayerIds.map(swap),
       reservePlayerIds: team.reservePlayerIds.map(swap),
       minorsPlayerIds: (team.minorsPlayerIds ?? []).map(swap),
-      playerMap: Object.fromEntries(Object.entries(team.playerMap ?? {}).map(([id, p]) => [swap(id), p])),
+      ...(team.starterSlotById ? { starterSlotById: swapKeys(team.starterSlotById) } : {}),
+      playerMap: swapKeys(team.playerMap ?? {}),
     })),
     draftPicks: (payload.draftPicks ?? []).map((pick) => ({ ...pick, playerId: swap(String(pick.playerId ?? '')) })),
   }

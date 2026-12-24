@@ -78,4 +78,76 @@ describe('Player Finder daily-sport advice', () => {
     }))
     expect(result.impact[0].startOver).toBeNull()
   })
+
+  it('hands the outlook the league’s platform and type, so its host’s own rules price it', async () => {
+    db.league.findMany.mockResolvedValue([{ id: 'L', sport: 'NBA', platform: 'manual', platformLeagueId: null,
+      season: 2026, settings: { roster_positions: ['PG', 'SG', 'BN'] }, leagueType: 'dynasty', leagueVariant: null }])
+    await getFinderDailyImpact(subject, [slot], 'u1', false)
+    expect(outlook).toHaveBeenCalledWith(db, expect.objectContaining({
+      league: expect.objectContaining({ platform: 'manual', leagueType: 'dynasty', leagueVariant: null }),
+    }))
+  })
+})
+
+describe('Player Finder advice in a connected Yahoo league', () => {
+  const ours = (...numbers: string[]) => numbers.map((n) => `rolling_insights:${n}`)
+  const yahooSlot = { ...slot, platform: 'yahoo' }
+  /** Slot counts have no order, so each starter's seat comes from the one Yahoo stored beside him. */
+  const settings = { roster_positions: ['PG:1', 'SG:1', 'BN:2'] }
+  const mine = (over: Record<string, unknown> = {}) => ({
+    source_provider: 'yahoo',
+    players: ours('340', '341', '343'), starters: ours('340', '341'),
+    starter_slot_by_id: { 'rolling_insights:340': 'SG', 'rolling_insights:341': 'PG' },
+    player_metadata: {
+      'rolling_insights:340': { name: 'Jordan Smith', position: 'PG', team: 'BOS', eligiblePositions: ['PG', 'SG', 'G', 'Util'] },
+      'rolling_insights:341': { name: 'Player 341', position: 'PG', team: 'BOS', eligiblePositions: ['PG', 'G', 'Util'] },
+      'rolling_insights:343': { name: 'Player 343', position: 'PG', team: 'BOS', eligiblePositions: ['PG', 'SG', 'G', 'Util'] },
+    },
+    ...over,
+  })
+  const rosters = (playerData: unknown, theirs: unknown = { players: ours('999') }) => db.roster.findMany.mockResolvedValue([
+    { leagueId: 'L', platformUserId: 'me', playerData }, { leagueId: 'L', platformUserId: 'other', playerData: theirs },
+  ])
+
+  beforeEach(() => {
+    db.league.findMany.mockResolvedValue([{ id: 'L', sport: 'NBA', platform: 'yahoo', platformLeagueId: '466.l.1',
+      season: 2026, settings, leagueType: null, leagueVariant: null }])
+    db.playerIdentityMap.findMany.mockImplementation(async ({ where }: { where: any }) => {
+      if (where.id) return identities.filter((row) => where.id.in.includes(row.id))
+      const asked: string[] = where.OR.flatMap((clause: any) => clause.rollingInsightsId?.in ?? [])
+      return identities.filter((row) => asked.includes(row.rollingInsightsId))
+    })
+    outlook.mockResolvedValue({ byKey: new Map([
+      ['roster:rolling_insights:340', { projectedPoints: 10 }], ['roster:rolling_insights:341', { projectedPoints: 8 }],
+      ['roster:rolling_insights:343', { projectedPoints: 12 }], ['pool:rolling_insights:342', { projectedPoints: 18 }],
+    ]), period: { kind: 'day', season: 2026, week: 2, day: '2026-11-03' } })
+    rosters(mine())
+  })
+
+  it('compares him with the bench man Yahoo lets play his seat, and with a free agent', async () => {
+    const result = await getFinderDailyImpact(subject, [yahooSlot], 'u1', true)
+    expect(result.impact[0].afPoints).toMatchObject({ available: true, data: { points: 10 } })
+    // 343 is listed at PG, and Yahoo also lets him play SG, which is the seat being asked about.
+    expect(result.impact[0].replacements).toMatchObject({ available: true, data: [expect.objectContaining({ playerId: 'rolling_insights:343', delta: 2 })] })
+    expect(outlook).toHaveBeenCalledWith(db, expect.objectContaining({ league: expect.objectContaining({ platform: 'yahoo' }) }))
+  })
+
+  it('does not suggest a bench man for a seat Yahoo does not list for him', async () => {
+    const data = mine()
+    data.player_metadata['rolling_insights:343'].eligiblePositions = ['PG', 'G', 'Util']
+    rosters(data)
+    const result = await getFinderDailyImpact(subject, [yahooSlot], 'u1', false)
+    expect(JSON.stringify(result.impact[0].replacements)).not.toContain('rolling_insights:343')
+  })
+
+  it('offers a free agent for a seat he can play, and never one a rival rosters under Yahoo’s own key', async () => {
+    const guards = mine({ starter_slot_by_id: { 'rolling_insights:340': 'PG', 'rolling_insights:341': 'SG' } })
+    rosters(guards)
+    const free = await getFinderDailyImpact(subject, [yahooSlot], 'u1', true)
+    expect(free.moves).toMatchObject([{ freeAgents: [expect.objectContaining({ playerId: 'rolling_insights:342', delta: 8 })] }])
+
+    rosters(guards, { players: ['466.p.77'], player_metadata: { '466.p.77': { name: 'Player 342', position: 'PG', team: 'BOS' } } })
+    const held = await getFinderDailyImpact(subject, [yahooSlot], 'u1', true)
+    expect(JSON.stringify(held.moves)).not.toContain('rolling_insights:342')
+  })
 })

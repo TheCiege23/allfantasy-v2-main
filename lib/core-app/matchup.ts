@@ -24,6 +24,12 @@ import { weeklyFormat } from './weeklyCapabilities'
 import { loadMatchupSides, matchupLivePoints } from './matchupWinInputs'
 import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import { assignLineupToSlots, expandSlotCountTemplate, startingSlotTemplate } from './rosterSlots'
+import { canStartIn } from './seatEligibility'
+import { isFootball, startingSeats } from './slotEligibility'
+import { registryStatusKey } from './registryInjuryStatus'
+import { importedSeats } from '@/lib/league-import/importedPlayerMetadata'
+import { proTeamCode, type ProFantraxSport } from '@/lib/player-identity/proFantraxIdentityPlan'
+import { isDailyFormSport } from '@/lib/projections/dailySportForm'
 import { identityGapNote } from './identityGap'
 import { resolveSourceLink, type SourceLink } from '@/lib/league-links/sourceLinkResolver'
 import { fantraxSourceLeagueIds, linkableSourceLeagueId } from '@/lib/league-links/resolveSourceLinkForLeague'
@@ -602,6 +608,7 @@ async function buildMatchupData(
         sourceLeagueId: linkLeagueId,
         leagueName: leagueDisplayName(league.name),
         season: league.season,
+        sport,
         action: 'matchup',
       }),
       /* Set once the user's team is known, below. */
@@ -674,6 +681,7 @@ async function buildMatchupData(
         {
           id: league.id,
           platform: league.platform,
+          sport,
           platformLeagueId,
           season: league.season,
           name: league.name,
@@ -972,13 +980,18 @@ async function buildMatchupData(
         () => new Map<string, string>(),
       ))
     : new Map<string, string>()
-  /* A Fantrax starter the crosswalk could not translate is still named, from the registry (see lineupCrosswalk.ts). */
-  const untranslatedIds = identityIds.filter((id) => !playerCrosswalk.has(id))
-  const registryNames = untranslatedIds.length
-    ? await timer.time('registryNames', lineupRegistryNames(league.platform, sport, untranslatedIds, platformLeagueId).catch(
-        () => new Map<string, LineupRegistryName>(),
-      ))
-    : new Map<string, LineupRegistryName>()
+  /* A starter the crosswalk could not translate is still named, from the registry (see lineupCrosswalk.ts). The
+     projections already read the starters of a sport with no Sleeper ids, for their injuries. */
+  const alreadyNamed = sideProjections?.registryNames ?? new Map<string, LineupRegistryName>()
+  const untranslatedIds = identityIds.filter((id) => !playerCrosswalk.has(id) && !alreadyNamed.has(id))
+  const registryNames = new Map([
+    ...alreadyNamed,
+    ...(untranslatedIds.length
+      ? await timer.time('registryNames', lineupRegistryNames(league.platform, sport, untranslatedIds, platformLeagueId).catch(
+          () => new Map<string, LineupRegistryName>(),
+        ))
+      : []),
+  ])
   /* ⚠ ESPN D/ST ids (`-16002` is BUF) are not in the player crosswalk; the id alone names the club. */
   const sleeperIdByRosterId = String(sport ?? 'NFL').toUpperCase() === 'NFL'
     ? withTeamDefenseIds(league.platform, playerCrosswalk, identityIds.map((playerId) => ({ playerId })))
@@ -1288,8 +1301,11 @@ async function buildMatchupData(
       }
     }
     const identity = identityBy.get(entry.playerId)
-    // Name, position and club only: with no Sleeper id there is no headshot, injury status or box score to attach.
-    const registry = identity ? undefined : registryNames.get(entry.playerId)
+    // With no Sleeper id there is no box score to attach; the registry names him, or else the import did.
+    const registry: LineupRegistryName | undefined = identity
+      ? undefined
+      : registryNames.get(entry.playerId) ?? sideProjections?.importedNames?.[entry.playerId]
+    const statusKey = sleeperLookupId(league.platform, entry.playerId, sleeperIdByRosterId, sport) ?? registryStatusKey(entry.playerId)
     return {
       playerId: entry.playerId,
       /*
@@ -1307,10 +1323,12 @@ async function buildMatchupData(
        * distinct values in production; `teamLogoUrl` would hand
        * "KANSAS CITY CHIEFS" to the CDN resolver and get nothing back.
        */
-      team: normalizeTeamAbbrev(identity?.team ?? registry?.team),
+      team: registry && isDailyFormSport(sport)
+        ? proTeamCode(String(sport).toUpperCase() as ProFantraxSport, registry.team) ?? registry.team
+        : normalizeTeamAbbrev(identity?.team ?? registry?.team),
       sport,
       // Already vetted by `asHeadshotUrl` when the identity was composed.
-      imageUrl: identity?.imageUrl ?? null,
+      imageUrl: identity?.imageUrl ?? registry?.imageUrl ?? null,
       projected: entry.projected,
       afEngine: entry.afEngine ?? null,
       actual: actualBy.get(entry.playerId) ?? null,
@@ -1318,13 +1336,9 @@ async function buildMatchupData(
       unavailable: entry.unavailable ?? null,
       gameState: gameStateOf(entry),
       /* Only alongside a player who is still available — "OUT" already says the rest. */
-      injuryDetail: sideProjections?.injuryDetails?.[sleeperLookupId(league.platform, entry.playerId, sleeperIdByRosterId, sport) ?? ''],
-      designation: entry.unavailable === 'out'
-        ? sideProjections?.outBySleeperId?.[sleeperLookupId(league.platform, entry.playerId, sleeperIdByRosterId, sport) ?? '']
-        : null,
-      injury: !entry.unavailable && identity
-        ? atRisk[sleeperLookupId(league.platform, entry.playerId, sleeperIdByRosterId, sport) ?? ''] ?? null
-        : null,
+      injuryDetail: sideProjections?.injuryDetails?.[statusKey],
+      designation: entry.unavailable === 'out' ? sideProjections?.outBySleeperId?.[statusKey] : null,
+      injury: !entry.unavailable && (identity || registry) ? atRisk[statusKey] ?? null : null,
       ...fixtureOf(normalizeTeamAbbrev(identity?.team ?? registry?.team), identity?.position ?? registry?.position),
       ...finalLines(entry, identity ? sleeperLookupId(league.platform, entry.playerId, sleeperIdByRosterId, sport) : null, identity?.team ?? registry?.team),
     }
@@ -1350,7 +1364,12 @@ async function buildMatchupData(
          * SLOT:COUNT shape, rightly), so each side is PLACED into the league's own slot list instead
          * and the two are paired slot by slot. A Sleeper template and a native lineup never reach this.
          */
-        const leagueSlots = template || isNativePlatform(league.platform) ? null : expandSlotCountTemplate(league.settings)
+        const leagueSlots = template || isNativePlatform(league.platform)
+          ? null
+          : isFootball(sport)
+            ? expandSlotCountTemplate(league.settings)
+            // Football's list has no "1B" and no "IL+", and one such slot refused a whole baseball lineup.
+            : startingSeats(league.settings, sport)
         if (leagueSlots) {
           const place = (line: typeof yourLine, slotById: Record<string, string> | null | undefined) =>
             assignLineupToSlots(
@@ -1359,6 +1378,12 @@ async function buildMatchupData(
               (c) => slotById?.[c.entry.playerId],
               (c) => (c.cell && !c.cell.empty ? c.cell.position : null),
               sport,
+              isFootball(sport)
+                ? undefined
+                : (slot, c) => canStartIn(slot, {
+                    position: c.cell?.position,
+                    eligibleSlots: importedSeats(sideProjections.importedNames?.[c.entry.playerId]),
+                  }, sport),
             )
           const mine = place(yourLine, sideProjections.you.slotById)
           const theirs = place(oppLine, sideProjections.opponent.slotById)

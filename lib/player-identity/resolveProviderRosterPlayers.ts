@@ -5,6 +5,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import type { ImportProvider } from '@/lib/league-import/types'
 import { getProviderCapability } from '@/lib/shared-services/player-identity/ProviderAdapters'
+import { declaredRollingInsightsIds } from './declaredRollingInsightsId'
 
 /**
  * Resolve a non-Sleeper platform's roster player ids to names, positions and teams, through the
@@ -30,6 +31,9 @@ import { getProviderCapability } from '@/lib/shared-services/player-identity/Pro
  * `fantraxId` groups today, so this is a guard rather than a workaround — but guessing between two
  * people writes the wrong player onto somebody's roster, and an unresolved id only leaves the name
  * as it was.
+ *
+ * A platform with no column of its own (Yahoo) can still hold ids that say they are ours,
+ * `rolling_insights:<id>`. Those are asked of `rollingInsightsId` and returned under the roster's spelling.
  */
 export type ResolvedProviderPlayer = {
   name: string
@@ -70,12 +74,15 @@ export async function resolveProviderRosterPlayers(
   ambiguousIds?: Set<string>,
 ): Promise<Map<string, ResolvedProviderPlayer>> {
   const out = new Map<string, ResolvedProviderPlayer>()
-  const column = providerIdentityColumn(platform)
   const ids = [...new Set(playerIds.map((i) => String(i ?? '').trim()).filter(Boolean))]
-  if (!column || ids.length === 0) return out
+  const own = providerIdentityColumn(platform)
+  /* What the column holds → the roster id. The same string, except for a declared id. */
+  const rosterIdByValue = own ? new Map(ids.map((id) => [id, id])) : declaredRollingInsightsIds(ids)
+  const column = own ?? 'rollingInsightsId'
+  if (rosterIdByValue.size === 0) return out
 
   const rows = await prisma.playerIdentityMap.findMany({
-    where: { [column]: { in: ids }, sport } as Prisma.PlayerIdentityMapWhereInput,
+    where: { [column]: { in: [...rosterIdByValue.keys()] }, sport } as Prisma.PlayerIdentityMapWhereInput,
     select: {
       canonicalName: true,
       position: true,
@@ -114,7 +121,7 @@ export async function resolveProviderRosterPlayers(
 
   const matches = new Map<string, number>()
   for (const row of rows) {
-    const key = row[column]
+    const key = rosterIdByValue.get(row[column] ?? '')
     if (!key) continue
     matches.set(key, (matches.get(key) ?? 0) + 1)
     const portrait = row.sleeperId ? portraitBySleeperId.get(row.sleeperId) : undefined

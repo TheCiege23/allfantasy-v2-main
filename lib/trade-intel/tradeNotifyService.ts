@@ -897,7 +897,7 @@ async function notifyOffers(args: {
     const u = users.find((row) => row.user_id === creator)
     return u?.metadata?.team_name?.trim() || u?.display_name?.trim() || null
   }
-  const sleeperLink = resolveSourceScreenLink({ platform: 'sleeper', sourceLeagueId: sleeperLeagueId, screen: 'trade' })
+  const sleeperLink = resolveSourceScreenLink({ platform: 'sleeper', sourceLeagueId: sleeperLeagueId, sport: null, screen: 'trade' })
   const sleeperUrl = sleeperLink?.verified ? sleeperLink.href : null
 
   let emailsSent = 0

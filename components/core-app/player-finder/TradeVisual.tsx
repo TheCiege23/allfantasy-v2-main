@@ -144,6 +144,7 @@ export function TradeVisual({ state, playerName }: { state: SectionState<PlayerT
   const links = tradeLink({
     id: v.leagueId,
     platform: v.platform,
+    sport: v.sport,
     platformLeagueId: v.platformLeagueId,
     season: v.season,
     name: v.leagueName,

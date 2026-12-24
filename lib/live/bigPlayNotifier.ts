@@ -8,6 +8,7 @@ import { headshotUrl } from '@/lib/media-url'
 import { getNormalizedLineupSections } from '@/lib/roster/LineupTemplateValidation'
 import { SCORING_SEASON_STATUSES } from '@/lib/redraft/seasonStatus'
 import { leagueIdentityColumns, type LeagueIdentityColumn } from '@/lib/player-identity/externalIdNamespace'
+import { toDeclaredRollingInsightsId } from '@/lib/player-identity/declaredRollingInsightsId'
 
 /**
  * Turn live play events into notifications — but only for the managers who
@@ -121,8 +122,8 @@ const LEAGUE_IDENTITY_COLUMNS: readonly LeagueIdentityColumn[] = [
  * play's player's SLEEPER id was told "your starter scored" about a stranger. Measured on
  * production 2026-10-12: 23 of 120 Fleaflicker and 6 of 907 ESPN NFL starter slots hold an NFL
  * Sleeper id that is not their own player, and 20 distinct Sleeper/native starter ids are some other
- * NFL player's ESPN/Fleaflicker/MFL/Fantrax id. Yahoo (and any platform with no column) resolves
- * nobody — `rosterIdSpace` treats its ids as foreign; production holds no Yahoo rosters today.
+ * NFL player's ESPN/Fleaflicker/MFL/Fantrax id. A platform with no column resolves nobody, except a
+ * starter whose roster id says it is ours (`rolling_insights:<id>`, connected Yahoo leagues).
  */
 export async function starterImpactsByPlayerId(
   playerIds: string[],
@@ -161,6 +162,7 @@ export async function starterImpactsByPlayerId(
       riByColumn.set(column, byId)
       allCandidates.add(String(value))
     }
+    allCandidates.add(toDeclaredRollingInsightsId(identity.rollingInsightsId))
   }
   if (allCandidates.size === 0) return out
 

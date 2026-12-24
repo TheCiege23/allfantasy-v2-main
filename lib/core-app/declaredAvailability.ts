@@ -1,8 +1,9 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
-import { givenNameNicknameOf, normalizeMatchName, sideOfBall } from '@/lib/player-match/verifiedNameMatch'
-import { normalizePlayerName, normalizeTeamAbbrev } from '@/lib/team-abbrev'
+import { nameAmong, nameKeys, rosterMetadataById } from '@/lib/player-match/rosteredNames'
+import { sideOfBall } from '@/lib/player-match/verifiedNameMatch'
+import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import { bridgeColumnFor, bridgeVerdict, declaredBridgeMap, isDeclaredBridge } from './bridgedRosterIds'
 import { collectRosterIds } from './rosterIdSpace'
 
@@ -34,7 +35,7 @@ import { collectRosterIds } from './rosterIdSpace'
  * none stored he hides nothing and is still counted in `unmatched`, which is what the "N couldn't be
  * matched" line on every screen reports — so he is never silently listed AND never silently dropped.
  *
- * HOW TWO SPELLINGS MEET (2026-11-27). No new normalizer: both sides are keyed by `normalizeMatchName`
+ * HOW TWO SPELLINGS MEET (2026-11-27, `rosteredNames.ts`). No new normalizer: both sides are keyed by `normalizeMatchName`
  * (verifiedNameMatch.ts — accents, trailing suffix, punctuation), and each name is ALSO keyed through
  * `normalizePlayerName` first, because that one DROPS a non-ASCII letter ("José" → "jos") and the paste
  * id was built with it. Then a given-name nickname with the same surname ("Mitch"/"Mitchell",
@@ -88,7 +89,7 @@ export function declaredAvailability(
   if (map.size === 0) return null
   const { total, translated, readable } = bridgeVerdict(ids, map)
 
-  const metadata = playerMetadataOf(playerDatas)
+  const metadata = rosterMetadataById(playerDatas)
   const people: UnmatchedPerson[] = []
   const defenseClubs = new Set<string>()
   for (const id of ids) {
@@ -112,15 +113,7 @@ export function declaredAvailability(
     if (keys.size > 0) people.push({ keys, position })
   }
 
-  const byKey = new Map<string, UnmatchedPerson[]>()
-  const bySurname = new Map<string, Array<{ given: string; person: UnmatchedPerson }>>()
-  for (const person of people) {
-    for (const key of person.keys) {
-      byKey.set(key, [...(byKey.get(key) ?? []), person])
-      const split = splitKey(key)
-      if (split) bySurname.set(split.surname, [...(bySurname.get(split.surname) ?? []), { given: split.given, person }])
-    }
-  }
+  const isUnmatchedPerson = nameAmong(people)
 
   return {
     verified: readable,
@@ -131,58 +124,13 @@ export function declaredAvailability(
       if (DEFENSE_POSITIONS.has(String(row.position ?? '').trim().toUpperCase())) {
         return defenseClubs.has(normalizeTeamAbbrev(row.team ?? '') ?? '')
       }
-      const sameSide = (person: UnmatchedPerson) => {
+      return isUnmatchedPerson(row.name, (person) => {
         const a = sideOfBall(person.position)
         const b = sideOfBall(row.position)
         return a == null || b == null || a === b
-      }
-      for (const key of nameKeys(row.name ?? '')) {
-        if ((byKey.get(key) ?? []).some(sameSide)) return true
-        const split = splitKey(key)
-        if (!split) continue
-        const nickname = (bySurname.get(split.surname) ?? []).some(
-          (c) => givenNameNicknameOf(c.given, split.given) && sameSide(c.person),
-        )
-        if (nickname) return true
-      }
-      return false
+      })
     },
   }
-}
-
-/**
- * Every key one name can meet under: `normalizeMatchName` of it as written, and of it folded through
- * `normalizePlayerName` first (the paste id's normalizer, which drops a non-ASCII letter). Two existing
- * normalizers composed — not a third.
- */
-function nameKeys(name: string): string[] {
-  const raw = String(name ?? '').trim()
-  if (!raw) return []
-  return [...new Set([normalizeMatchName(raw), normalizeMatchName(normalizePlayerName(raw))])].filter(Boolean)
-}
-
-/** Given name and the rest, for the nickname pass. Null for a one-word key. */
-function splitKey(key: string): { given: string; surname: string } | null {
-  const words = key.split(' ')
-  return words.length >= 2 ? { given: words[0]!, surname: words.slice(1).join(' ') } : null
-}
-
-/** `player_metadata` across the league's rosters: id → the name, position and club the import stored. */
-function playerMetadataOf(playerDatas: readonly unknown[]): Map<string, { name: string; position: string; team: string }> {
-  const out = new Map<string, { name: string; position: string; team: string }>()
-  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
-  for (const pd of playerDatas) {
-    const meta = pd && typeof pd === 'object' ? (pd as Record<string, unknown>).player_metadata : null
-    if (!meta || typeof meta !== 'object' || Array.isArray(meta)) continue
-    for (const [id, row] of Object.entries(meta as Record<string, unknown>)) {
-      if (out.has(id) || !row || typeof row !== 'object') continue
-      const r = row as Record<string, unknown>
-      const name = text(r.name)
-      // A stored "name" that is only the id (a bare number) is no name at all.
-      out.set(id, { name: name === id ? '' : name, position: text(r.position), team: text(r.team) })
-    }
-  }
-  return out
 }
 
 /** `declaredAvailability` for one league, reading its rosters. No read for a league on another platform. */

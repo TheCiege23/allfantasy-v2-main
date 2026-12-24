@@ -232,7 +232,7 @@ export function picksFromReceipt(receipt: unknown): { getPicks: TradedPick[]; gi
 // ───────────────────────── the database half ─────────────────────────
 
 type Db = typeof prisma
-type Snap = { is_trade: boolean; surface: string | null; captured_at: Date; receipt: unknown; sport: string; league_type: string | null; league_variant: string | null; is_dynasty: boolean; settings: unknown }
+type Snap = { is_trade: boolean; surface: string | null; captured_at: Date; receipt: unknown; sport: string; league_type: string | null; league_variant: string | null; is_dynasty: boolean; settings: unknown; platform: string | null }
 type Row = NonNullable<Exclude<ReturnType<typeof tradeLedgerRow>, { skip: unknown }>> & {
   /** Draft picks each way, read off the grade's own lines (NFL dynasty value deals only). */
   getPicks?: TradedPick[]
@@ -243,6 +243,8 @@ type Row = NonNullable<Exclude<ReturnType<typeof tradeLedgerRow>, { skip: unknow
   sport: string
   kind: TradeOutcomeKind
   settings: unknown
+  /** Whose scoring `settings` holds: an imported league is graded by its host's rules, as its grade was. */
+  platform: string | null
   typeText: string
 }
 
@@ -274,7 +276,7 @@ export async function gradeAllTradeOutcomes(opts: {
       SELECT DISTINCT ON (COALESCE(s."inputHash", s.id))
              s."tradeId" IS NOT NULL AS is_trade, s.surface, s."capturedAt" AS captured_at, s."evaluationReceipt" AS receipt,
              upper(l.sport::text) AS sport, l."leagueType" AS league_type, l."leagueVariant" AS league_variant,
-             COALESCE(l."isDynasty", false) AS is_dynasty, l.settings
+             COALESCE(l."isDynasty", false) AS is_dynasty, l.settings, l.platform
       FROM trade_decision_snapshots s
       JOIN leagues l ON l.id = s."leagueId"
       WHERE s."evaluationReceipt" IS NOT NULL AND s."capturedAt" >= ${since}
@@ -315,7 +317,7 @@ export async function gradeAllTradeOutcomes(opts: {
           skip(outcomeBucketKey(sport, 'categories'), 'category_league')
           continue
         }
-        rows.push({ ...r, capturedAtMs: new Date(s.captured_at).getTime(), sport, kind: 'categories', categories: ctx.categories as readonly CategoryDefinition[], settings: s.settings, typeText })
+        rows.push({ ...r, capturedAtMs: new Date(s.captured_at).getTime(), sport, kind: 'categories', categories: ctx.categories as readonly CategoryDefinition[], settings: s.settings, platform: s.platform ?? null, typeText })
         continue
       }
     }
@@ -328,7 +330,7 @@ export async function gradeAllTradeOutcomes(opts: {
         continue
       }
     }
-    rows.push({ ...r, ...(picks ?? {}), capturedAtMs: new Date(s.captured_at).getTime(), sport, kind, settings: s.settings, typeText })
+    rows.push({ ...r, ...(picks ?? {}), capturedAtMs: new Date(s.captured_at).getTime(), sport, kind, settings: s.settings, platform: s.platform ?? null, typeText })
   }
 
   const callsBy = new Map<string, OutcomeCall[]>()
@@ -491,7 +493,7 @@ export async function gradeAllTradeOutcomes(opts: {
         push(catKey, net == null ? { status: 'unscored', letter: r.letter } : { status: 'graded', letter: r.letter, net, capturedAtMs: r.capturedAtMs })
         continue
       }
-      const scorer = buildLeagueStatScorer({ sport, settings: r.settings as never })
+      const scorer = buildLeagueStatScorer({ sport, settings: r.settings as never, platform: r.platform })
       if (!scorer) {
         skip(key, 'no_scoring_rules')
         continue

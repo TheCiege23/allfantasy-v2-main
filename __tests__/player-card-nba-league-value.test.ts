@@ -133,6 +133,21 @@ describe('getPlayerCard — an NBA card never reads the NFL chart', () => {
     })
   })
 
+  it('a Yahoo league’s board is asked for him by the id its rosters use', async () => {
+    setup('NBA')
+    const row = { id: 'pim-1', name: 'Spelled Differently', position: 'PG', perGame: 40, sampleGames: 26, aliases: [] }
+    const c = ctx({ board: [row], rosterIndex: new Map([['rolling_insights:812', row]]) } as never)
+    h.board.mockResolvedValue({ kind: 'ok', sport: 'NBA', ctx: c, byId: new Map([['pim-1', row]]) })
+    const opened = async (platform: string) => {
+      overrides.league!.findUnique = async () => ({ id: 'L1', name: 'The League', platform, sport: 'NBA', settings: {}, leagueType: 'redraft', platformLeagueId: 'P1', isDynasty: false })
+      overrides.sportsPlayer!.findFirst = async () => ({ externalId: '812', source: 'rolling_insights', sleeperId: null, sport: 'NBA', name: 'Hoop Star', position: 'PG', team: 'BOS',
+        number: null, imageUrl: null, age: null, height: null, weight: null, yearsExp: null, college: null })
+      return (await getPlayerCard({ sport: 'NBA', externalId: '812', leagueId: 'L1', userId: 'u1' }))!.league!.boardValue
+    }
+    expect(await opened('yahoo')).toMatchObject({ available: true, data: { perGame: 40 } })
+    expect(await opened('sleeper')).toMatchObject({ available: false })
+  })
+
   it('a board that cannot price him says why, in the board’s own words', async () => {
     setup('NBA')
     h.board.mockResolvedValue({ kind: 'unavailable', sport: 'NBA', reason: 'Only 40% of the board clears the sample bar.' })

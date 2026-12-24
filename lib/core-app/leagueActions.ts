@@ -54,6 +54,7 @@ function linkLeague(slot: LeagueSlot, partner?: string | null): LinkLeague {
   return {
     id: slot.leagueId,
     platform: slot.platform,
+    sport: slot.sport,
     platformLeagueId: slot.platformLeagueId,
     season: slot.season,
     name: slot.leagueName,

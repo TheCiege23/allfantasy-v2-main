@@ -132,6 +132,34 @@ describe('a Fantrax roster id in the trade analyzer', () => {
     expect(out.unresolved).toEqual(['Nobody Atall'])
   })
 
+  it('resolves a connected Yahoo roster id, which no column of ours holds', async () => {
+    rows.set('2349', record('NHL:2349', 'Jack Hughes', 'C', 'NJD'))
+    // Records are never asked for a declared id directly. This row would answer if they were.
+    rows.set('rolling_insights:2349', record('NHL:wrong', 'Someone Else', 'C'))
+    const resolve = identities({ 'rolling_insights:2349': { name: 'Jack Hughes', position: 'C', team: 'NEW JERSEY DEVILS', rollingInsightsId: '2349' } })
+    const out = await resolveNhl({ playerId: 'rolling_insights:2349', name: 'Jack Hughes' }, { platform: 'yahoo', resolveProviderIds: resolve })
+    expect(resolve).toHaveBeenCalledWith('yahoo', ['rolling_insights:2349'], 'NHL')
+    expect(out.unresolved).toEqual([])
+    expect(out.lines[0]).toMatchObject({ name: 'Jack Hughes', playerId: 'NHL:2349' })
+  })
+
+  it('reads the id a Yahoo offer carries the same way, even with no platform given', async () => {
+    rows.set('2349', record('NHL:2349', 'Jack Hughes', 'C', 'NJD'))
+    const resolve = identities({ 'rolling_insights:2349': { name: 'Jack Hughes', position: 'C', team: 'NEW JERSEY DEVILS', rollingInsightsId: '2349' } })
+    const offered = { name: 'Jack Hughes', providerIdentity: { provider: 'yahoo', id: 'rolling_insights:2349' } }
+    const out = await resolveNhl(offered as never, { platform: null, resolveProviderIds: resolve })
+    expect(resolve).toHaveBeenCalledWith('yahoo', ['rolling_insights:2349'], 'NHL')
+    expect(out.lines[0]).toMatchObject({ playerId: 'NHL:2349' })
+  })
+
+  it('leaves Yahoo’s own key unresolved, whatever name comes with it', async () => {
+    searchRows.list = [record('NHL:2349', 'Jack Hughes', 'C', 'NJD')]
+    const resolve = identities({})
+    const out = await resolveNhl({ playerId: '465.p.77', name: 'Jack Hughes' }, { platform: 'yahoo', resolveProviderIds: resolve })
+    expect(resolve).not.toHaveBeenCalled()
+    expect(out.unresolved).toEqual(['Jack Hughes'])
+  })
+
   it('does not read the identity map for a Sleeper league', async () => {
     rows.set('NHL:5', record('NHL:5', 'Some Skater', 'C'))
     const resolve = identities({})

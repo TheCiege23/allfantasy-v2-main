@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
  */
 
 const h = vi.hoisted(() => ({
+  scored: [] as unknown[],
   window: vi.fn((_sport: string, _season: number, week: number) =>
     week >= 1 ? { start: new Date(Date.UTC(2026, 10, 2 + 7 * (week - 1))), end: new Date(Date.UTC(2026, 10, 9 + 7 * (week - 1))) } : null,
   ),
@@ -26,8 +27,10 @@ vi.mock('@/lib/redraft/importedGameLogIdBridge', () => ({ bridgeImportedGameLogI
 vi.mock('@/lib/redraft/rosterGameLogIdBridge', () => ({ bridgeRosterIdsToGameLogIds: h.rosterBridge }))
 // The league's scoring: points per stat as the league's settings say (here: 1 per `pts`, x2 when settings.double).
 vi.mock('@/lib/redraft/scoringEngine', () => ({
-  buildLeagueStatScorer: (league: { settings?: { double?: boolean; none?: boolean } }) =>
-    league.settings?.none ? null : (stats: Record<string, number>) => (stats.pts ?? 0) * (league.settings?.double ? 2 : 1),
+  buildLeagueStatScorer: (league: { platform?: string | null; settings?: { double?: boolean; none?: boolean } }) => {
+    h.scored.push(league.platform)
+    return league.settings?.none ? null : (stats: Record<string, number>) => (stats.pts ?? 0) * (league.settings?.double ? 2 : 1)
+  },
 }))
 vi.mock('@/lib/scoring-runtime/dailySportStatNormalization', () => ({
   getDailySportNormalizer: () => (raw: unknown) => ({ stats: { ...(raw as Record<string, number>) }, unmappedKeys: [] }),
@@ -118,6 +121,12 @@ describe('🛑 an NBA call is graded on that week\'s stored game lines, under th
       { playerId: 'id-200', gameDate: day(4), normalizedStatMap: { pts: 40 } },
     ] }) as never })
     expect(doubled?.tally).toMatchObject({ wrong: 1, gain: -20 })
+  })
+
+  it('says who hosts the league, so an imported one is graded by its own rules', async () => {
+    h.scored.length = 0
+    await gradeSportBench('NBA', { now: NOW, db: dbWith({ rows: [call({ platform: 'yahoo' })], lines: [{ playerId: '100', gameDate: day(3), normalizedStatMap: { pts: 30 } }] }) as never })
+    expect(h.scored).toEqual(['yahoo'])
   })
 
   it('a native league\'s ids go through the roster bridge, the translated id winning over the id itself', async () => {

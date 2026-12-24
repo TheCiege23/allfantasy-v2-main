@@ -542,10 +542,10 @@ function needsConnectionSetup(message: string): boolean {
  * answers both with an empty collection rather than an error. Naming one would be
  * a confident guess, so it names both and offers the step that resolves either.
  */
-function emptyDiscoveryMessage(provider: ImportProvider): string {
+function emptyDiscoveryMessage(provider: ImportProvider, yahooAllSports: boolean): string {
   if (provider === 'yahoo') {
     return (
-      'Yahoo answered, and listed no NFL leagues on the connected account. ' +
+      `Yahoo answered, and listed no ${yahooAllSports ? 'football, basketball, baseball or hockey' : 'NFL'} leagues on the connected account. ` +
       'That happens when the Yahoo approval did not include fantasy read access, ' +
       'or when the leagues sit on a different Yahoo account. Reconnect and approve ' +
       'read-only access to try again.'
@@ -976,6 +976,8 @@ export type ImportV4Props = {
   yahooConnected?: boolean
   /** This account may import from Yahoo even while it is coming soon for everyone else (owner preview). */
   yahooOpen?: boolean
+  /** This account may also import Yahoo basketball, baseball and hockey (`previewSports`). */
+  yahooAllSports?: boolean
   /** The signed-in account's email, so the verify step can say where its link went. */
   viewerEmail?: string | null
   /** `/import?pairWith=` — this import is the other half of that AF league, which is preselected. */
@@ -1025,6 +1027,7 @@ export function ImportV4({
   yahooErrorDesc,
   yahooConnected,
   yahooOpen = false,
+  yahooAllSports = false,
   viewerEmail,
   initialPairWith,
 }: ImportV4Props) {
@@ -1226,7 +1229,7 @@ export function ImportV4({
       setPhase({ k: 'discovering' })
       const seq = ++discoverSeq.current
       const res = await discoverProviderLeagues(provider, identifier, {
-        sport: provider === 'sleeper' ? 'all' : 'nfl',
+        sport: provider === 'sleeper' || provider === 'yahoo' ? 'all' : 'nfl',
         ...(provider === 'sleeper' && searchSeason ? { season: searchSeason } : {}),
       })
       if (seq !== discoverSeq.current) return
@@ -1306,10 +1309,10 @@ export function ImportV4({
        * error for a screen they had only just opened.
        */
       if (payload?.warning) setError(payload.warning)
-      else if (found.length === 0) setError(emptyDiscoveryMessage(provider))
+      else if (found.length === 0) setError(emptyDiscoveryMessage(provider, yahooAllSports))
       setPhase({ k: 'idle' })
     },
-    [provider, yahooConnected, readHistory, searchSeason]
+    [provider, yahooConnected, readHistory, searchSeason, yahooAllSports]
   )
 
   /*
@@ -1326,7 +1329,7 @@ export function ImportV4({
     if (!isOpen(provider) || !canDiscover) return
     let cancelled = false
     const seq = discoverSeq.current
-    void discoverProviderLeagues(provider, '', { sport: provider === 'sleeper' ? 'all' : 'nfl' }).then(async (res) => {
+    void discoverProviderLeagues(provider, '', { sport: provider === 'sleeper' || provider === 'yahoo' ? 'all' : 'nfl' }).then(async (res) => {
       // An explicit lookup started since then owns the screen now.
       if (cancelled || seq !== discoverSeq.current) return
       /*
@@ -2384,6 +2387,8 @@ export function ImportV4({
       platform: provider,
       sourceLeagueId: phase.sourceId,
       leagueName: phase.leagueName,
+      // A pasted link was never in the discovered list, but its key says the sport: `nba.l.123`.
+      sport: phase.sport ?? phase.sourceId.split('.l.')[0],
       action: 'league',
     })
     return link ? { href: link.href, label: `Open in ${link.providerLabel}` } : null
@@ -3360,7 +3365,10 @@ export function ImportV4({
                   The number in your league&rsquo;s address —
                   football.fantasysports.yahoo.com/f1/<strong>123456</strong>/2. Paste the number or
                   the whole link. This asks Yahoo for that one league instead of for all of them, so
-                  it still works when the list above does not. Read as an NFL league.
+                  it still works when the list above does not.{' '}
+                  {yahooAllSports
+                    ? 'A bare number is read as football. For basketball, baseball or hockey, paste the whole link.'
+                    : 'Read as an NFL league.'}
                 </span>
               </div>
             )}

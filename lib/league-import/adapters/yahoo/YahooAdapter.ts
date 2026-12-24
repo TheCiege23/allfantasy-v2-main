@@ -102,6 +102,7 @@ export const YahooAdapter: ILeagueImportAdapter<YahooImportPayload> = {
       points_against: team.pointsAgainst ?? undefined,
       player_ids: team.rosterPlayerIds,
       starter_ids: team.starterPlayerIds,
+      ...(team.starterSlotById ? { starter_slot_by_id: team.starterSlotById } : {}),
       reserve_ids: team.reservePlayerIds.filter((id) => !minors.has(id)),
       taxi_ids: team.rosterPlayerIds.filter((id) => minors.has(id)),
       faab_remaining: team.faabBalance,

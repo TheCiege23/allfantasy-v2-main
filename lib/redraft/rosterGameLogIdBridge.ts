@@ -49,12 +49,17 @@
  * MLB rookie drafts offer Fantrax prospects too (`mlbFantraxProspects.ts`); the same lookup, scoped to
  * the MLB sport keys the caller passes, covers them with no MLB-specific code.
  *
+ * A `rolling_insights:<id>` ROSTER ID (a connected Yahoo NBA/MLB/NHL league, 2026-12-24) says which column it is, so it
+ * needs no Sleeper-id clash check (`lib/player-identity/declaredRollingInsightsId.ts`). Same refusal for an identity
+ * another roster id already reaches.
+ *
  * AN `apifootball:<id>` ROSTER ID (a SOCCER youth prospect, `lib/player-identity/soccerYouthProspects.ts`) IS BRIDGED
  * THROUGH THE LINK MAP `linkSoccerYouthIdentities.ts` STORES (2026-11-30). 🛑 NOT through `PlayerIdentityMap.apiSportsId`:
  * SOCCER Rolling Insights ids run 1–4876 and API-Football ids overlap them, and `identityWhereForLeagueId` and the trade
  * ledger OR a bare number across `apiSportsId` — so a youth id there would answer for another man. The map is read only
  * when an `apifootball:` id is on the roster and the db can read `sportsDataCache`; same refusals as Fantrax.
  */
+import { declaredRollingInsightsIds } from '@/lib/player-identity/declaredRollingInsightsId'
 import { normalizePlayerName } from '@/lib/team-abbrev'
 
 type IdentityRow = {
@@ -149,6 +154,20 @@ export async function bridgeRosterIdsToGameLogIds(
         toRoster.set(row.id, rosterId)
         bridged += 1
       }
+    }
+  }
+
+  const declared = declaredRollingInsightsIds(rosterIds)
+  if (declared.size > 0) {
+    const rows = await db.playerIdentityMap.findMany({
+      where: { sport: { in: sportKeys }, rollingInsightsId: { in: [...declared.keys()] } },
+      select: { id: true, rollingInsightsId: true, sleeperId: true },
+    })
+    for (const row of rows) {
+      const rosterId = row.rollingInsightsId ? declared.get(row.rollingInsightsId) : undefined
+      if (!rosterId || toRoster.has(row.id)) continue
+      toRoster.set(row.id, rosterId)
+      bridged += 1
     }
   }
 

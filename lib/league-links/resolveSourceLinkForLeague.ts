@@ -60,7 +60,7 @@ export async function resolveSourceLinkForLeague(
   if (!id) return null
   const league = await prisma.league.findUnique({
     where: { id },
-    select: { platform: true, platformLeagueId: true, name: true, season: true },
+    select: { platform: true, platformLeagueId: true, name: true, season: true, sport: true },
   })
   if (!league) return null
   const fantraxIds = await fantraxSourceLeagueIds([league])
@@ -69,6 +69,7 @@ export async function resolveSourceLinkForLeague(
     sourceLeagueId: linkableSourceLeagueId(league, fantraxIds),
     leagueName: league.name,
     season: league.season,
+    sport: league.sport,
     action,
   })
 }
@@ -83,7 +84,7 @@ export async function resolveSourceLinksForLeagueIds(
   if (!ids.length) return out
   const leagues = await prisma.league.findMany({
     where: { id: { in: ids } },
-    select: { id: true, platform: true, platformLeagueId: true, name: true, season: true },
+    select: { id: true, platform: true, platformLeagueId: true, name: true, season: true, sport: true },
   })
   const fantraxIds = await fantraxSourceLeagueIds(leagues)
   for (const l of leagues) {
@@ -92,6 +93,7 @@ export async function resolveSourceLinksForLeagueIds(
       sourceLeagueId: linkableSourceLeagueId(l, fantraxIds),
       leagueName: l.name,
       season: l.season,
+      sport: l.sport,
       action,
     })
     if (link) out.set(l.id, link)

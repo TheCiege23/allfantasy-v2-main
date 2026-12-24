@@ -206,6 +206,17 @@ describe('getWaiversBoard — every sport gets a section, and a sport with no pr
     expect(text).not.toContain('Hurt Star')
   })
 
+  it('never offers a man a Yahoo league holds under an id we do not know', async () => {
+    h.claimed = [league('B2', 'NBA', 'yahoo')]
+    const mine = { leagueId: 'B2', platformUserId: 'me', faabRemaining: 5, playerData: { players: ['rolling_insights:101', 'rolling_insights:102', 'rolling_insights:103'], starters: ['rolling_insights:101', 'rolling_insights:102'] } }
+    const rival = (name: string) => ({ leagueId: 'B2', platformUserId: 'them', faabRemaining: 5, playerData: { source_provider: 'yahoo', players: ['rolling_insights:201', '466.p.9'],
+      starters: [], player_metadata: { '466.p.9': { name, position: 'C', team: 'DEN' } } } })
+    h.rosters = [mine, rival('Nobody Filed')]
+    expect(JSON.stringify((await sectionOf('NBA'))?.rows)).toContain('Free Centre')
+    h.rosters = [mine, rival('Free Centre')]
+    expect(JSON.stringify((await sectionOf('NBA'))?.rows)).not.toContain('Free Centre')
+  })
+
   it('names why each NBA league is off the section, separately', async () => {
     const nba = await sectionOf('NBA')
     expect(nba?.considered).toBe(3)

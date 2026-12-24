@@ -1,8 +1,9 @@
 import { prisma } from '@/lib/prisma'
 import { normalizePlayerName } from '@/lib/team-abbrev'
+import { declaredRollingInsightsIds } from '@/lib/player-identity/declaredRollingInsightsId'
 import { proTeamCode } from '@/lib/player-identity/proFantraxIdentityPlan'
 
-type Provider = 'espn' | 'fleaflicker' | 'mfl' | 'fantrax'
+type Provider = 'espn' | 'fleaflicker' | 'mfl' | 'fantrax' | 'yahoo'
 type Identity = {
   id: string
   canonicalName: string
@@ -12,11 +13,14 @@ type Identity = {
   fleaflickerId: string | null
   mflId: string | null
   fantraxId: string | null
+  rollingInsightsId: string | null
   cfbdId: string | null
 }
 
-const column: Record<Provider, keyof Pick<Identity, 'espnId' | 'fleaflickerId' | 'mflId' | 'fantraxId'>> = {
+const column: Record<Provider, keyof Pick<Identity, 'espnId' | 'fleaflickerId' | 'mflId' | 'fantraxId' | 'rollingInsightsId'>> = {
   espn: 'espnId', fleaflicker: 'fleaflickerId', mfl: 'mflId', fantrax: 'fantraxId',
+  // Only for ids that say so (`rolling_insights:<id>`): Yahoo's own numbers are in no column.
+  yahoo: 'rollingInsightsId',
 }
 
 /** An imported roster id is never a game-log id merely because its digits happen to match. */
@@ -32,20 +36,23 @@ export async function bridgeImportedGameLogIds(args: {
   if (args.provider.toLowerCase() === 'sleeper' && args.sport.toUpperCase() === 'NBA') {
     return bridgeSleeperNbaIds(ids)
   }
-  if (!field || !ids.length) return { gameLogIds: [], rosterIdFor: () => undefined,
+  /* What the column holds → the roster id it was read from. The same string, except for a declared id. */
+  const rosterIdByValue = field === 'rollingInsightsId' ? declaredRollingInsightsIds(ids) : new Map(ids.map((id) => [id, id]))
+  if (!field || !rosterIdByValue.size) return { gameLogIds: [], rosterIdFor: () => undefined,
     metadata: new Map(), unresolved: ids, ambiguous: [] }
   const sport = args.sport.toUpperCase()
   const rows: Identity[] = await prisma.playerIdentityMap.findMany({
-    where: { sport, [field]: { in: ids } },
+    where: { sport, [field]: { in: [...rosterIdByValue.keys()] } },
     select: { id: true, canonicalName: true, position: true, currentTeam: true,
-      espnId: true, fleaflickerId: true, mflId: true, fantraxId: true, cfbdId: true },
+      espnId: true, fleaflickerId: true, mflId: true, fantraxId: true, rollingInsightsId: true, cfbdId: true },
   })
   const byRoster = new Map<string, Set<string>>()
   const byGameLog = new Map<string, Set<string>>()
+  const rosterIdOf = (row: Identity) => rosterIdByValue.get(row[field] ?? '')
   for (const row of rows) {
-    const rosterId = row[field]
+    const rosterId = rosterIdOf(row)
     const gameLogId = sport === 'NCAAF' ? row.cfbdId : row.id
-    if (!rosterId || !gameLogId || !ids.includes(rosterId)) continue
+    if (!rosterId || !gameLogId) continue
     byRoster.set(rosterId, (byRoster.get(rosterId) ?? new Set()).add(gameLogId))
     byGameLog.set(gameLogId, (byGameLog.get(gameLogId) ?? new Set()).add(rosterId))
   }
@@ -58,7 +65,7 @@ export async function bridgeImportedGameLogIds(args: {
       ambiguous.push(id)
     } else if (targets.length === 1) {
       mapping.set(targets[0]!, id)
-      const identity = rows.find((row) => row[field] === id &&
+      const identity = rows.find((row) => rosterIdOf(row) === id &&
         (sport === 'NCAAF' ? row.cfbdId : row.id) === targets[0])
       if (identity?.canonicalName) metadata.set(id, { name: identity.canonicalName,
         position: identity.position, team: identity.currentTeam })

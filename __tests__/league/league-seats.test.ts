@@ -19,6 +19,7 @@ import {
   countSeatsHeldByPeopleByLeague,
   releaseLeagueSeat,
 } from '@/lib/league/leagueSeats'
+import { managedForOwner, readManagedLineups } from '@/lib/inactive-manager/inactiveManagerMode'
 
 type Row = Record<string, any>
 
@@ -32,6 +33,7 @@ function matches(row: Row, where: Row | undefined): boolean {
     if (cond && typeof cond === 'object' && !Array.isArray(cond)) {
       if ('in' in cond) return (cond.in as unknown[]).includes(row[key])
       if ('not' in cond) return row[key] !== cond.not
+      if ('path' in cond) return row[key]?.[cond.path[0]] === cond.equals
     }
     return row[key] === cond
   })
@@ -40,6 +42,7 @@ function matches(row: Row, where: Row | undefined): boolean {
 function table(rows: Row[]) {
   return {
     rows,
+    create: async ({ data }: { data: Row }) => { const row = { ...data }; rows.push(row); return row },
     findUnique: async ({ where }: { where: Row }) => rows.find((r) => matches(r, where)) ?? null,
     findFirst: async ({ where }: { where?: Row }) => rows.find((r) => matches(r, where)) ?? null,
     findMany: async ({ where }: { where?: Row } = {}) => rows.filter((r) => matches(r, where)),
@@ -77,6 +80,7 @@ function table(rows: Row[]) {
 
 function nativeLeague() {
   const db = {
+    $queryRaw: async () => [],
     league: table([{ id: 'L', platform: 'manual', userId: 'commish' }]),
     appUser: table([
       { id: 'commish', username: 'commish' },
@@ -104,6 +108,9 @@ function nativeLeague() {
     leagueEntrySlot: table([1, 2, 3, 4].map((n) => ({ id: `s${n}`, leagueId: 'L', slotNumber: n, rosterId: `r${n}`, status: n === 1 ? 'FILLED' : 'OPEN' }))),
     redraftLeagueMember: table([{ leagueId: 'L', userId: 'commish', role: 'COMMISSIONER', teamNumber: 1 }]),
     draftSession: table([]),
+    leagueAuditLog: table([]),
+    waiverClaim: table([]),
+    afLeagueTrade: table([]),
     redraftRoster: table([
       { id: 'rr1', leagueId: 'L', seasonId: 'S', ownerId: 'commish', ownerName: 'Commish' },
       ...[2, 3, 4].map((n) => ({ id: `rr${n}`, leagueId: 'L', seasonId: 'S', ownerId: `open-slot-L-${n}`, ownerName: `Open Team ${n}` })),
@@ -320,7 +327,55 @@ describe('assignLeagueSeat — a native seat with no team row (2026-10-01)', () 
   })
 })
 
+describe('assignLeagueSeat — a team Chimmy was running', () => {
+  const CHIMMY = { source: 'chimmy_autopilot' }
+
+  it('drops the bids and offers Chimmy left waiting, and nobody else’s', async () => {
+    const db = nativeLeague()
+    await assignLeagueSeat(db, { leagueId: 'L', rosterId: 'r2', userId: 'amy' })
+    await releaseLeagueSeat(db, { leagueId: 'L', rosterId: 'r2' })
+    db.waiverClaim.rows.push(
+      { id: 'chimmy', leagueId: 'L', rosterId: 'r2', status: 'pending', metadata: CHIMMY },
+      { id: 'done', leagueId: 'L', rosterId: 'r2', status: 'processed', metadata: CHIMMY },
+      { id: 'other-team', leagueId: 'L', rosterId: 'r3', status: 'pending', metadata: CHIMMY },
+      { id: 'person', leagueId: 'L', rosterId: 'r2', status: 'pending', metadata: null },
+    )
+    db.afLeagueTrade.rows.push(
+      { id: 'sent', leagueId: 'L', proposerRosterId: 'r2', status: 'pending', metadata: CHIMMY },
+      { id: 'received', leagueId: 'L', proposerRosterId: 'r3', receiverRosterId: 'r2', status: 'pending', metadata: null },
+    )
+    expect((await assignLeagueSeat(db, { leagueId: 'L', rosterId: 'r2', userId: 'ben' })).ok).toBe(true)
+    expect(Object.fromEntries(db.waiverClaim.rows.map((r: Row) => [r.id, r.status]))).toEqual({ chimmy: 'cancelled', done: 'processed', 'other-team': 'pending', person: 'pending' })
+    expect(Object.fromEntries(db.afLeagueTrade.rows.map((r: Row) => [r.id, r.status]))).toEqual({ sent: 'cancelled', received: 'pending' })
+  })
+
+  it('leaves Chimmy’s entry for the hourly run, which tells the commissioner and then removes it', async () => {
+    const db = nativeLeague()
+    await assignLeagueSeat(db, { leagueId: 'L', rosterId: 'r2', userId: 'amy' })
+    await releaseLeagueSeat(db, { leagueId: 'L', rosterId: 'r2' })
+    const entry = { since: 's', byUserId: 'commish', ownerUserId: 'orphan-r2', autopilot: { style: 'win_now', since: 's', byUserId: 'commish' } }
+    db.league.rows[0].settings = { af_managed_lineups: { r2: entry } }
+    await assignLeagueSeat(db, { leagueId: 'L', rosterId: 'r2', userId: 'ben' })
+    const kept = readManagedLineups(db.league.rows[0].settings).r2!
+    // Still there to be reported, and already not Chimmy's to run: it names the empty seat, not Ben.
+    expect(managedForOwner(kept, db.roster.rows.find((r: Row) => r.id === 'r2')!.platformUserId)).toBe('new_owner')
+  })
+})
+
 describe('releaseLeagueSeat', () => {
+  it('keeps a record of who left a native team, so Chimmy can follow how they ran it', async () => {
+    const db = nativeLeague()
+    await assignLeagueSeat(db, { leagueId: 'L', rosterId: 'r2', userId: 'amy' })
+    expect((await releaseLeagueSeat(db, { leagueId: 'L', rosterId: 'r2' })).ok).toBe(true)
+    expect(db.leagueAuditLog.rows).toEqual([expect.objectContaining({
+      leagueId: 'L', entityType: 'roster', entityId: 'r2', actionType: 'chimmy.former_manager_seat_released',
+      metadata: { managerUserId: 'amy', teamName: "Amy's Team" },
+    })])
+    // Emptying a seat nobody has says nothing about a manager.
+    expect((await releaseLeagueSeat(db, { leagueId: 'L', rosterId: 'r2' })).ok).toBe(true)
+    expect(db.leagueAuditLog.rows).toHaveLength(1)
+  })
+
   it('takes the person out of every record and leaves the seat open for the next join', async () => {
     const db = nativeLeague()
     await assignLeagueSeat(db, { leagueId: 'L', rosterId: 'r2', userId: 'amy' })

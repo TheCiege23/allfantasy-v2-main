@@ -588,6 +588,7 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
       })
 
       let metadata: unknown = existingSeason?.metadata
+      let playedWeeks = weekMatchups
       if (archive) {
         const load = args.loadMoves
         const stamp = await persistWeeklyArchive(league.id, seasonState.league, weekMatchups, sport,
@@ -611,6 +612,9 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
           sleeperWeeksV1: stamp,
           ...(stamp.openingLink ? { sleeperOpeningManagerV1: stamp.openingLink } : {}),
         })
+        // Weeks before a late draft were never played. Stored, each would read as a 0-0 tie.
+        const openedAt = stamp.openedAt
+        if (openedAt) playedWeeks = weekMatchups.filter(w => w.week >= openedAt)
         if (stamp.inactive) {
           // Do not run the delete-and-replace path for an unplayed season.
           await persistDynastySeason(league.id, seasonState.season, seasonState.externalLeagueId,
@@ -624,7 +628,7 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
         leagueId: league.id,
         sport,
         season: seasonState.season,
-        weekMatchups,
+        weekMatchups: playedWeeks,
         canonicalIdByHistoricalRosterId,
       })
 
@@ -635,7 +639,7 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
           rosters,
           winnersBracket,
           losersBracket,
-          weekMatchups,
+          weekMatchups: playedWeeks,
           canonicalIdByHistoricalRosterId,
         })
       )
@@ -668,7 +672,7 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
 
       seasonsProcessed += 1
       matchupFactsPersisted += matchupRows.length
-      weeksWithMatchups += weekMatchups.filter((week) => week.matchups.length > 0).length
+      weeksWithMatchups += playedWeeks.filter((week) => week.matchups.length > 0).length
       if (winnersBracket.length > 0 || losersBracket.length > 0) {
         playoffSeasonsWithBracket += 1
       }

@@ -3,8 +3,8 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { asHeadshotUrl } from './playerIdentityCompose'
 import {
+  catalogIdOf,
   leagueSportOf,
-  nativeCatalogSource,
   rosterIdRouteFor,
   sportPlayerKey,
   type RosterIdRoute,
@@ -20,7 +20,8 @@ import {
  *     Fantrax id ──PlayerIdentityMap.fantraxId──▶ identity ──rollingInsightsId / cfbdId──▶ SportsPlayer
  *
  * NBA, NHL and NCAAB reach Rolling Insights rows; NCAAF reaches CFBD rows (39 of 39 carry a cfbdId,
- * only 12 a Rolling Insights id). A native league already holds the catalog's own ids.
+ * only 12 a Rolling Insights id). A native league already holds the catalog's own ids, and a connected
+ * Yahoo league names them (`rolling_insights:<id>`).
  *
  * ⚠ AN ID THAT DOES NOT RESOLVE IS DROPPED AND COUNTED, NEVER KEPT RAW. Kept raw it is whichever player
  * shares the number in some other vocabulary (the collision rosterIdSpace.ts exists for). The count is
@@ -116,8 +117,8 @@ export async function translateSportRosters(
   for (const p of plans) {
     for (const id of p.ids) {
       if (p.route.kind === 'catalog') {
-        const source = nativeCatalogSource(id)
-        candidatesOf.set(ckey(p.sport, p.route, id), source ? [{ source, externalId: id }] : [])
+        const row = catalogIdOf(p.league.platform, id)
+        candidatesOf.set(ckey(p.sport, p.route, id), row ? [row] : [])
       } else if (p.route.kind === 'identity') {
         const k = `${p.sport}#${p.route.column}`
         const ask = identityAsks.get(k) ?? { sport: p.sport, column: p.route.column, ids: new Set<string>() }
