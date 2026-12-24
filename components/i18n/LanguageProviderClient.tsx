@@ -31,6 +31,9 @@ import {
 
 type Language = LanguageCode;
 
+// A fresh empty object invalidates every translation consumer after hydration.
+const EMPTY_MESSAGES: Dictionary = Object.freeze({});
+
 type LanguageContextValue = {
   language: Language;
   setLanguage: (lang: Language) => void;
@@ -149,9 +152,9 @@ export function LanguageProviderClient({
   const [englishVersion, setEnglishVersion] = useState(0);
   const [language, setLanguageState] = useState<Language>(initialLanguage);
   // The API's dictionary for a non-English language (may be partial); English needs none.
-  const [messages, setMessages] = useState<Record<string, string>>({});
+  const [messages, setMessages] = useState<Record<string, string>>(EMPTY_MESSAGES);
   // The bundled dictionary for a non-English language, loaded on demand.
-  const [bundled, setBundled] = useState<Record<string, string>>({});
+  const [bundled, setBundled] = useState<Record<string, string>>(EMPTY_MESSAGES);
   const activeLanguageRef = useRef<Language>(language);
   /*
    * 🛑 A LANGUAGE SWITCH MUST RE-RENDER THE SERVER'S TEXT TOO (2026-10-03). Switching only set
@@ -239,8 +242,8 @@ export function LanguageProviderClient({
 
   useEffect(() => {
     applyLanguageToDocument(language);
-    setMessages({});
-    setBundled({});
+    setMessages(EMPTY_MESSAGES);
+    setBundled(EMPTY_MESSAGES);
     if (language === "en") return; // English comes from lib/i18n/englishRuntime — the API would return the same strings.
 
     let cancelled = false;

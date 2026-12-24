@@ -11,8 +11,10 @@
  */
 
 import { soccerPoolPosition } from '@/lib/draft-room/draftPoolPositionGroups'
-import React, { useMemo } from 'react'
+import { DRAFT_ROWS_READY } from '@/lib/analytics/afterRoomPaint'
+import React, { useEffect, useMemo } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
+import { observePoolViewport } from './observePoolViewport'
 import { AlertTriangle, Check, Flame, GitCompare, Plus, Sparkles, TrendingUp } from 'lucide-react'
 
 import { PlayerAvatar } from './PlayerAvatar'
@@ -785,6 +787,7 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
     estimateSize: () => rowHeight,
     // Paint a first screen while the scroll container is being measured.
     initialRect: { width: 0, height: rowHeight * 8 },
+    observeElementRect: observePoolViewport,
     overscan: 4,
     enabled: !disableVirtualization,
   })
@@ -795,6 +798,10 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
   )
 
   const items = virtualizer.getVirtualItems()
+  const rowsReady = disableVirtualization ? filtered.length > 0 : items.length > 0
+  useEffect(() => {
+    if (rowsReady) window.dispatchEvent(new Event(DRAFT_ROWS_READY))
+  }, [rowsReady])
   const totalSize = disableVirtualization ? filtered.length * rowHeight : virtualizer.getTotalSize()
 
   const minWidth = layout.minWidth
@@ -804,6 +811,7 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
       role="table"
       aria-label="Draft pool players"
       data-testid="sleeper-pool-table"
+      data-draft-rows-ready={rowsReady || undefined}
       style={{ minWidth }}
       className="select-none"
     >

@@ -854,12 +854,16 @@ export function DraftRoomPageClient({
 
   /** Draft pulse strip + board steal/reach badges — market ADP only (see lib/draft-room/draftPulse). */
   const pulseAvailablePlayers = useMemo(
-    () => filterPlayersAvailableForDraftAi(players, draftedNames, draftedPlayerIds),
+    () => draftedNames.size || draftedPlayerIds.size
+      ? filterPlayersAvailableForDraftAi(players, draftedNames, draftedPlayerIds)
+      : players,
     [players, draftedNames, draftedPlayerIds],
   )
+  // One pool index for the board and lookahead, even as the clock and picks change.
+  const poolAdpLookup = useMemo(() => buildAdpLookup(players), [players])
   const boardAdpDeltaByOverall = useMemo(
-    () => buildAdpDeltaByOverall(session?.picks ?? [], buildAdpLookup(players)),
-    [session?.picks, players],
+    () => session?.picks?.length ? buildAdpDeltaByOverall(session.picks, poolAdpLookup) : {},
+    [session?.picks, poolAdpLookup],
   )
   // Picks saved without a photo (auto / AI picks outside the NFL) take the pool's headshot.
   const boardPicks = useMemo(
@@ -3273,7 +3277,7 @@ export function DraftRoomPageClient({
     return buildDraftLookahead({
       picks: session.picks ?? [],
       available: pulseAvailablePlayers,
-      lookup: buildAdpLookup(players),
+      lookup: poolAdpLookup,
       slotOrder: session.slotOrder ?? [],
       tradedPicks: session.tradedPicks ?? [],
       teamCount,
@@ -3286,7 +3290,7 @@ export function DraftRoomPageClient({
       autoRosterIds: new Set([...aiManagedRosterIds, ...((session as DraftSessionSnapshot).orphanRosterIds ?? [])]),
       historyByRoster: managerHistoryByRoster,
     })
-  }, [session, currentPick?.overall, pulseAvailablePlayers, players, rosterConfig?.starterSlots, aiManagedRosterIds, managerHistoryByRoster])
+  }, [session, currentPick?.overall, pulseAvailablePlayers, poolAdpLookup, rosterConfig?.starterSlots, aiManagedRosterIds, managerHistoryByRoster])
   /** Player table LEFT @ column — the viewer's next pick after any picks they make now. */
   const leftAtPick = useMemo(() => {
     const overall = intelLookahead?.viewerNextOverall
@@ -3345,7 +3349,7 @@ export function DraftRoomPageClient({
   const [youreUpDismissedOverall, setYoureUpDismissedOverall] = useState<number | null>(null)
   const youreUpSuggestion = useMemo(() => {
     if (!isCurrentUserOnClock) return null
-    const byKey = new Map(players.map((p) => [`${normalizeDraftedPlayerName(p.name)}|${p.position.trim().toUpperCase()}`, p]))
+    const byKey = new Map((queue?.length ? players : []).map((p) => [`${normalizeDraftedPlayerName(p.name)}|${p.position.trim().toUpperCase()}`, p]))
     const queuedPlayers = (queue ?? [])
       .map((q) => byKey.get(`${normalizeDraftedPlayerName(q.playerName)}|${String(q.position).trim().toUpperCase()}`))
       .filter((p): p is PlayerEntry => Boolean(p))
