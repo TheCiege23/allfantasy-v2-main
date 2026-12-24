@@ -52,11 +52,12 @@ export const IMPORT_PROVIDER_UI_OPTIONS: {
    * Setting this to false closes every Yahoo entry point at once, except to YAHOO_PREVIEW_USER_IDS
    * (lib/yahoo/yahooAvailability.ts).
    *
-   * Basketball, baseball and hockey (2026-12-24) are `previewSports`: rosters are stored under our own
-   * player ids, but nothing here has read a real Yahoo league in those sports (contracts/yahoo/GAPS.md
-   * Y-05). Pasted leagues stay football only.
+   * Basketball opened 2026-12-24, after a real 10-team points league came through: all 130 players on the
+   * right man and club, the draft and scoring as Yahoo has them, kept through scheduled syncs, and the
+   * lineup checked by its manager. Baseball and hockey stay `previewSports` until a real league of each
+   * has been read (contracts/yahoo/GAPS.md Y-05). Pasted leagues stay football only.
    */
-  { provider: 'yahoo', label: 'Yahoo', available: true, supportsDiscovery: true, supportedSports: ['NFL'], previewSports: ['NBA', 'MLB', 'NHL'] },
+  { provider: 'yahoo', label: 'Yahoo', available: true, supportsDiscovery: true, supportedSports: ['NFL', 'NBA'], previewSports: ['MLB', 'NHL'] },
   /*
    * fantrax: LIVE. Fantrax turned out to have a real read API (`fxea`), so the
    * CSV upload is no longer the only way in — a league id is enough.

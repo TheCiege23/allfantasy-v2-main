@@ -38,6 +38,7 @@ import '@/components/core-app/af-import.css'
 import {
   IMPORT_PROVIDER_UI_OPTIONS,
   getImportProviderLabel,
+  getImportProviderSupportedSports,
   importComingSoonMessage,
   isImportProviderAvailable,
   supportsImportProviderDiscovery,
@@ -543,10 +544,20 @@ function needsConnectionSetup(message: string): boolean {
  * answers both with an empty collection rather than an error. Naming one would be
  * a confident guess, so it names both and offers the step that resolves either.
  */
+const YAHOO_SPORT_WORDS: Partial<Record<string, string>> = { NFL: 'football', NBA: 'basketball', MLB: 'baseball', NHL: 'hockey' }
+
+/** The sports this account may import from Yahoo, in words: "football or basketball". Read from the config, never typed. */
+function yahooSportWords(allSports: boolean, { exceptFootball = false } = {}): string {
+  const words = getImportProviderSupportedSports('yahoo', { preview: allSports })
+    .filter((sport) => !exceptFootball || sport !== 'NFL')
+    .map((sport) => YAHOO_SPORT_WORDS[sport] ?? sport)
+  return words.length > 1 ? `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}` : words.join('')
+}
+
 function emptyDiscoveryMessage(provider: ImportProvider, yahooAllSports: boolean): string {
   if (provider === 'yahoo') {
     return (
-      `Yahoo answered, and listed no ${yahooAllSports ? 'football, basketball, baseball or hockey' : 'NFL'} leagues on the connected account. ` +
+      `Yahoo answered, and listed no ${yahooSportWords(yahooAllSports)} leagues on the connected account. ` +
       'That happens when the Yahoo approval did not include fantasy read access, ' +
       'or when the leagues sit on a different Yahoo account. Reconnect and approve ' +
       'read-only access to try again.'
@@ -989,7 +1000,7 @@ export type ImportV4Props = {
   yahooConnected?: boolean
   /** This account may import from Yahoo even while it is coming soon for everyone else (owner preview). */
   yahooOpen?: boolean
-  /** This account may also import Yahoo basketball, baseball and hockey (`previewSports`). */
+  /** This account may also import the Yahoo sports still in preview (`previewSports`). */
   yahooAllSports?: boolean
   /** Fantrax is refusing our requests, so a league link or Secret ID cannot work (`isFantraxRefusingLeagues`). */
   fantraxPaused?: boolean
@@ -3393,9 +3404,7 @@ export function ImportV4({
                   football.fantasysports.yahoo.com/f1/<strong>123456</strong>/2. Paste the number or
                   the whole link. This asks Yahoo for that one league instead of for all of them, so
                   it still works when the list above does not.{' '}
-                  {yahooAllSports
-                    ? 'A bare number is read as football. For basketball, baseball or hockey, paste the whole link.'
-                    : 'Read as an NFL league.'}
+                  {`A bare number is read as football. For ${yahooSportWords(yahooAllSports, { exceptFootball: true })}, paste the whole link.`}
                 </span>
               </div>
             )}

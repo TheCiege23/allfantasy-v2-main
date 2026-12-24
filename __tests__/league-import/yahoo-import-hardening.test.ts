@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 /*
  * Yahoo import hardening — three defects that would have shipped the day Yahoo is switched on.
  *
- *   1. Sport gating. `provider-ui-config.ts` lists Yahoo as NFL-only, but discovery asks Yahoo for
+ *   1. Sport gating. `provider-ui-config.ts` listed Yahoo as NFL-only, but discovery asks Yahoo for
  *      `game_keys=nfl,nba,mlb,nhl` and the pipeline imported whatever came back.
  *   2. A league whose sport could not be read was imported as NFL (`?? 'NFL'`).
  *   3. Transactions were one `count=100` request, never paged — a league with 101+ lost the rest.
@@ -105,17 +105,17 @@ afterEach(() => {
 })
 
 describe('Yahoo import — sport gate (fix 1)', () => {
-  it('refuses an NBA Yahoo league with a clear message, through the real fetch and adapter', async () => {
-    stubYahoo({ league_key: 'nba.l.555', league_id: '555', name: 'Hoops', season: '2026', num_teams: 1, game_code: 'nba' })
+  it('refuses an NHL Yahoo league with a clear message, through the real fetch and adapter', async () => {
+    stubYahoo({ league_key: 'nhl.l.555', league_id: '555', name: 'Pucks', season: '2026', num_teams: 1, game_code: 'nhl' })
     const { runImportedLeagueNormalizationPipeline } = await import('@/lib/league-import/ImportedLeagueNormalizationPipeline')
 
-    const out = await runImportedLeagueNormalizationPipeline({ provider: 'yahoo', sourceId: 'nba.l.555', userId: 'u1' })
+    const out = await runImportedLeagueNormalizationPipeline({ provider: 'yahoo', sourceId: 'nhl.l.555', userId: 'u1' })
 
     expect(out.success).toBe(false)
     if (out.success) return
     expect(out.code).toBe('UNSUPPORTED_SPORT')
     expect(out.error).toBe(
-      'Yahoo imports support NFL leagues right now — this league is NBA, so it was not imported. Nothing was saved.',
+      'Yahoo imports support NFL, NBA leagues right now — this league is NHL, so it was not imported. Nothing was saved.',
     )
   })
 
