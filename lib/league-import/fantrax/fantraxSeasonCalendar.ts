@@ -65,6 +65,43 @@ export function fantraxDailySeasonCalendar(input: FantraxSeasonCalendarInput): F
   return { totalWeeks, playoffStartWeek: playoffStart ?? totalWeeks + 1 }
 }
 
+interface StoredFantraxLeague {
+  platform: string | null
+  season: number | null
+  settings: unknown
+}
+
+interface StoredFantraxSettings {
+  scoringPeriods?: unknown
+  firstPlayoffPeriod?: unknown
+  playoffs?: { used?: unknown } | null
+}
+
+/** Null when the league is not Fantrax, is official on AllFantasy, or its settings belong to another season. */
+function storedFantraxSettings(league: StoredFantraxLeague | null | undefined, season: number): StoredFantraxSettings | null {
+  if (league?.platform?.toLowerCase() !== 'fantrax' || league.season !== season) return null
+  const settings = league.settings as {
+    fantrax_settings?: StoredFantraxSettings | null
+    switching?: { official?: unknown } | null
+  } | null
+  if (settings?.switching?.official != null) return null
+  return settings?.fantrax_settings ?? null
+}
+
+/**
+ * The period an imported Fantrax league's playoffs start in. Null means Fantrax says it plays none.
+ *
+ * Undefined means Fantrax said nothing, and the caller keeps what it had. ⚠ That is often the
+ * `League.playoffStartWeek` column, which Fantrax never fills: it reads 14 for every one of these leagues.
+ */
+export function storedFantraxPlayoffStart(
+  league: StoredFantraxLeague | null | undefined,
+  season: number,
+): number | null | undefined {
+  const stored = storedFantraxSettings(league, season)
+  return period(stored?.firstPlayoffPeriod) ?? (stored?.playoffs?.used === false ? null : undefined)
+}
+
 /**
  * The scoring period an imported Fantrax league is in, from the period dates stored on the league.
  *
@@ -77,17 +114,11 @@ export function fantraxDailySeasonCalendar(input: FantraxSeasonCalendarInput): F
  * no dates are stored. The caller keeps the sport's week.
  */
 export function storedFantraxPeriod(
-  league: { platform: string | null; season: number | null; settings: unknown } | null | undefined,
+  league: StoredFantraxLeague | null | undefined,
   season: number,
   now: Date = new Date(),
 ): number | null {
-  if (league?.platform?.toLowerCase() !== 'fantrax' || league.season !== season) return null
-  const settings = league.settings as {
-    fantrax_settings?: { scoringPeriods?: unknown } | null
-    switching?: { official?: unknown } | null
-  } | null
-  if (settings?.switching?.official != null) return null
-  const scoringPeriods = settings?.fantrax_settings?.scoringPeriods
+  const scoringPeriods = storedFantraxSettings(league, season)?.scoringPeriods
   if (!Array.isArray(scoringPeriods)) return null
   // Undated periods would all read as "live" and answer 1 for the whole season.
   const dated = (scoringPeriods as NonNullable<FantraxLeagueInfo['scoringPeriods']>).filter(
