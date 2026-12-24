@@ -242,7 +242,10 @@ export function selectJobs(crons, args) {
   if (args.path) {
     const [wanted, query] = args.path.split('?')
     const matched = classifyCrons(crons).slow.filter((c) => c.path.split('?')[0] === wanted)
-    const exact = matched.find((c) => c.path === args.path)
+    if (matched.length === 0) return []
+    // Looked up in every tier: a slow route can have a fast mode (`?gameDay=1`), and only its own
+    // entry has the schedule that `rerunsAfterSwap` should judge.
+    const exact = crons.find((c) => c.path === args.path)
     if (exact) return [exact]
     return query ? matched.slice(0, 1).map((c) => ({ ...c, path: args.path })) : matched
   }
