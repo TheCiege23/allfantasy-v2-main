@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * Matchup, its in-league scoreboard and My Team for an imported Fantrax league whose sync has stopped.
+ * Matchup, its in-league scoreboard, My Team and League Home for an imported Fantrax league whose sync has stopped.
  *
  * The saved week stands still while Fantrax refuses our reads, so on 2026-12-24 all three opened on a finished week
  * and named its opponent. The week now comes from the period dates stored on the league. The league here started a
@@ -12,7 +12,7 @@ import type { LeagueContext } from '@/lib/core-app/leagueContext'
 
 const h = vi.hoisted(() => ({
   answers: {} as Record<string, (args: any) => unknown>, calls: [] as Array<{ key: string; args: any }>,
-  sides: vi.fn(), next: vi.fn(), ctx: null as unknown,
+  sides: vi.fn(), next: vi.fn(), rosterWeeks: vi.fn(), allPlay: vi.fn(), ctx: null as unknown,
   metadata: [] as unknown[],
 }))
 
@@ -33,6 +33,8 @@ vi.mock('@/lib/prisma', () => {
 vi.mock('@/lib/core-app/leagueWeekMetadata', () => ({ readLeagueWeekMetadata: async () => h.metadata }))
 vi.mock('@/lib/core-app/matchupWinInputs', async (original) => ({ ...await original<object>(), loadMatchupSides: h.sides }))
 vi.mock('@/lib/core-app/nextMatchup', async (original) => ({ ...await original<object>(), getNextMatchup: h.next }))
+vi.mock('@/lib/af-projections/leagueRosterWeek', async (original) => ({ ...await original<object>(), loadLeagueRosterWeeks: h.rosterWeeks }))
+vi.mock('@/lib/core-app/allPlay', async (original) => ({ ...await original<object>(), getAllPlayBoard: h.allPlay }))
 vi.mock('@/lib/core-app/leagueContext', async (original) => {
   const real = await original<{ leagueContextFor: (...a: unknown[]) => unknown }>()
   return { ...real, leagueContextFor: (l: unknown, u: unknown, c?: unknown) => c ?? h.ctx ?? real.leagueContextFor(l, u, c) }
@@ -89,6 +91,8 @@ beforeEach(() => {
   h.calls.length = 0
   h.sides.mockReset().mockResolvedValue(null)
   h.next.mockReset().mockResolvedValue(null)
+  h.rosterWeeks.mockReset().mockResolvedValue(new Map())
+  h.allPlay.mockReset().mockResolvedValue(null)
   schedule(21)
 })
 afterEach(() => { vi.useRealTimers() })
@@ -169,11 +173,57 @@ describe('My Team', () => {
 })
 
 describe('the league home page', () => {
-  it('keeps its matchup card on the saved week the rest of that page still shows', async () => {
+  const home = async (over: { settings?: object; platform?: string } = {}, week: number | null = null) => {
     const { getLeagueHomeData } = await import('@/lib/core-app/leagueHome')
-    const home = await getLeagueHomeData('L', 'u', null, context({ lifecycleState: 'in_season', userId: 'u' }) as never)
-    expect(home?.league.currentWeek).toBe(8)
-    expect(home?.matchup).toMatchObject({ available: true, data: { week: 8 } })
+    return (await getLeagueHomeData('L', 'u', week, context({ lifecycleState: 'in_season', userId: 'u', leagueType: 'redraft', ...over, settings: { regular_season_length: 21, leagueTypeConfirmation: { type: 'redraft' }, ...(over.settings ?? base.settings) } }) as never))!
+  }
+  const board = (data: Awaited<ReturnType<typeof home>>) => (data.scoreboard.available ? data.scoreboard.data : null)
+  const boardWeeks = () => h.calls.filter((c) => c.key === 'weeklyMatchup.findMany' && typeof c.args.where.week === 'number').map((c) => c.args.where.week)
+
+  it('is on the period Fantrax is in: header, picker, scoreboard and matchup card', async () => {
+    const data = await home()
+    expect(data.league.currentWeek).toBe(9)
+    expect(data.weekPicker).toMatchObject({ current: 9, selected: 9, isFuture: false })
+    expect(board(data)?.week).toBe(9)
+    expect(data.matchup).toEqual({ available: false, reason: expect.stringMatching(/^week 9 is on file but nothing has been scored/) })
+  })
+
+  it('prices the scoreboard on the NBA week the period is played in', async () => {
+    await home()
+    expect(h.rosterWeeks).toHaveBeenCalledWith([expect.objectContaining({ season: 2026, week: 10 })], expect.anything())
+  })
+
+  it('🛑 never treats the week the sync stopped in as finished', async () => {
+    const data = await home()
+    expect(h.allPlay).toHaveBeenCalledWith(expect.objectContaining({ throughWeek: 7 }))
+    expect(data.redraft?.recap ?? null).toBeNull()
+    const saved = await home({}, 8)
+    expect(saved.redraft?.scoreBug).toMatchObject({ week: 8, state: 'scored' })
+    expect((await home({}, 7)).redraft?.scoreBug).toMatchObject({ week: 7, state: 'final' })
+  })
+
+  it('recaps last week again once the sync has caught up', async () => {
+    const data = await home({ settings: { ...base.settings, current_week: 9 } })
+    expect(data.redraft?.recap).toMatchObject({ week: 8 })
+    expect(boardWeeks()).toContain(8)
+  })
+
+  it('says so when the stored schedule stops short of the week', async () => {
+    schedule(7)
+    const data = await home()
+    expect(data.league.currentWeek).toBe(9)
+    expect(data.scoreboard).toMatchObject({ available: false, reason: expect.stringContaining('week 9') })
+    expect(data.matchup.available).toBe(false)
+  })
+
+  it.each([
+    ['no stored period dates', { settings: { current_week: 8 } }],
+    ['another platform', { platform: 'yahoo' }],
+  ])('keeps the saved week and its recap: %s', async (_name, over) => {
+    const data = await home(over)
+    expect([data.league.currentWeek, board(data)?.week]).toEqual([8, 8])
+    expect(data.redraft?.recap).toMatchObject({ week: 7 })
+    expect(h.allPlay).toHaveBeenCalledWith(expect.objectContaining({ throughWeek: 7 }))
   })
 })
 
@@ -185,11 +235,13 @@ describe('the sport’s week for a period', () => {
   })
 })
 
-describe('the league page’s Matchup tab', () => {
+describe('the league page', () => {
   const src = readFileSync('app/league/[leagueId]/LeagueShell.tsx', 'utf8')
-  it('opens on the same week: both versions of the tab get the calendar week', () => {
-    expect(src).toMatch(/const matchupLeague = calendarWeek != null \? \{ \.\.\.selectedLeague, currentWeek: calendarWeek \} : selectedLeague/)
-    expect(src).toContain('<NativeMatchupScreen league={matchupLeague}')
-    expect(src).toContain('<MatchupTabContainer league={matchupLeague}')
+  it('opens its header, Home and Matchup on the calendar week', () => {
+    expect(src).toMatch(/const calendarLeague = calendarWeek != null \? \{ \.\.\.selectedLeague, currentWeek: calendarWeek \} : selectedLeague/)
+    expect(src).toContain('<NativeMatchupScreen league={calendarLeague}')
+    expect(src).toContain('<MatchupTabContainer league={calendarLeague}')
+    expect(src).toContain('league={headerLeague}')
+    expect(src.match(/<NflRedraftLeagueHomeDashboard\s+league=\{calendarLeague\}/g)).toHaveLength(2)
   })
 })

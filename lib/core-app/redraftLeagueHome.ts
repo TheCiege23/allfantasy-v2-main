@@ -40,7 +40,7 @@ export type RedraftDeckSide = {
 
 type RedraftScoreBug = {
   week: number
-  /** `final`: a week before the current one. `scored`: the current week has points. `upcoming`: none yet. */
+  /** `final`: a finished week. `scored`: one with points that is not. `upcoming`: no points yet. */
   state: 'final' | 'scored' | 'upcoming'
   you: RedraftDeckSide
   opponent: RedraftDeckSide
@@ -90,6 +90,8 @@ export type BuildRedraftHomeDeckInput = {
   identity: RedraftIdentity
   settings: unknown
   currentWeek: number | null
+  /** Weeks before this one are finished. Behind `currentWeek` only when the league's sync is; omitted, they are the same. */
+  finalBefore?: number | null
   stage: string | null
   preSeason: boolean
   standings: RedraftStandingInput[] | null
@@ -123,7 +125,7 @@ function phaseLabel(stage: string | null): string {
 
 function buildScoreBug(
   board: LeagueScoreboard | null,
-  currentWeek: number | null,
+  finalBefore: number | null,
   standings: RedraftStandingInput[] | null,
 ): RedraftScoreBug | null {
   if (!board) return null
@@ -150,7 +152,7 @@ function buildScoreBug(
   const winPct = p == null || !Number.isFinite(p) ? null : Math.round((youIndex === 0 ? p : 1 - p) * 100)
   return {
     week: board.week,
-    state: !scored ? 'upcoming' : currentWeek != null && board.week < currentWeek ? 'final' : 'scored',
+    state: !scored ? 'upcoming' : finalBefore != null && board.week < finalBefore ? 'final' : 'scored',
     you: side(you),
     opponent: side(opp),
     winPct,
@@ -219,7 +221,7 @@ export function buildRedraftHomeDeck(input: BuildRedraftHomeDeckInput): RedraftH
     },
     phaseLabel: phaseLabel(stage),
     regularSeason: week != null && regular != null && regular > 0 && week <= regular ? { week, of: regular } : null,
-    scoreBug: preSeason ? null : buildScoreBug(input.board, currentWeek, standings),
+    scoreBug: preSeason ? null : buildScoreBug(input.board, input.finalBefore ?? currentWeek, standings),
     playoffRace: buildPlayoffRace(settings, standings, preSeason),
     recap: preSeason ? null : buildRecap(input.lastWeekBoard, currentWeek),
   }
