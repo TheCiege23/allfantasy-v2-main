@@ -115,8 +115,9 @@ module.exports=async function chain({league,db,managers,login,play}){
   const next=await ensureDynastyNextSeason(leagueId,first.id)
   assert.equal(next?.season,year+1)
   log('offseason',first.id,next.id)
+  assert.equal(next.playersCarried,total,'players carried')
   const tick=()=>openDynastyRookieDraftsOnCalendar({
-    now:new Date(next.season+'-10-01'),limit:10,actorUserId:managers[0],nativePlatforms:['allfantasy'],
+    now:new Date(next.season+'-10-01'),limit:10,actorUserId:managers[0],nativePlatforms:require('../lib/dashboard/platform-label').NATIVE_PLATFORM_VALUES,
     resolveWeek:async()=>({ok:true,phase:'preseason'})
   })
   const outcome=await tick()
