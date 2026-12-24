@@ -455,6 +455,10 @@
 .nl-synced-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
 .nl-synced-bar .nl-synced-open{color:var(--gold)!important;border-color:color-mix(in srgb,var(--gold) 35%,transparent)}
 .nl-heading-name .nl-synced-note{flex-basis:100%;margin:0;font-size:12px;line-height:1.45;color:var(--text2)}
+/* "Not updated since Dec 15…": the one line here a reader must not miss, so full-strength text and a warning mark. */
+.nl-heading-name .nl-synced-stale{display:flex;align-items:flex-start;gap:6px;color:var(--text);font-weight:600}
+/* The card's own gold: some league cards stay dark in light mode, where the page's --warn is a brown that vanishes. */
+.nl-synced-stale svg{flex:none;margin-top:2px;color:var(--gold)}
 @media (max-width:767px){.nl-synced-bar .nl-button{min-height:44px}}
 /* Phone, dynasty: the banner is an art-backed CARD (rule above), so it needs a card's padding. The generic phone rules
    (.nl-league-heading{padding:10px 0 0}, .nl-workspace .nl-league-heading{padding-top:0}) are written for the

@@ -585,6 +585,9 @@
 .af-core .af-lctx-name { flex: 0 1 auto; }
 .af-core .af-lctx-details { flex: 0 0 auto; width: auto; }
 .af-core .af-lctx-details[open] { flex-basis: 100%; }
+/* "Not updated since Dec 15…": its own line, in the open. */
+.af-core .af-lctx-stale { display: flex; align-items: flex-start; gap: 6px; flex: 1 0 100%; margin: 0; color: var(--text); font-size: 12px; font-weight: 600; line-height: 1.45; }
+.af-core .af-lctx-stale svg { flex: none; margin-top: 2px; color: var(--warn); }
 .af-core .af-lctx-type,
 .af-core .af-lctx-action { flex-basis: 100%; }
 .af-core .af-lctx-type[hidden] { display: none; }

@@ -2044,6 +2044,7 @@ export default async function AfCorePage({
           logoLetter={selectedRailLeague?.mark}
           syncLabel={selectedSyncAge.label}
           syncStale={selectedSyncAge.stale}
+          lastSyncedAt={selectedLeagueRow?.lastSyncedAt ?? null}
           gameDayActive={coreActivity.gameDayActive}
           surface={activeKey}
           /*
