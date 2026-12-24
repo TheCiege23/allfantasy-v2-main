@@ -29,6 +29,46 @@ describe('light mode: the Zombie scene stays dark', () => {
     expect(ws).toMatch(/nl-league-heading\$\{zombieBanner \? ' af-draft-dark' : ''\}/)
     expect(read('components/league/native/zombie-workspace.css')).toMatch(/\.nl-workspace\[data-format=zombie\] \.nl-tab-content,[^{]*\{[^}]*--surface:\s*#0a1d30[^}]*--text:\s*#f4f9fc/)
   })
+
+  // 2026-12-24, on a real league: both team names on the matchup card were dark ink on the dark card, because a token
+  // light mode changes further up the page was not put back here. So: every one of those the screens read is put back.
+  const strip = (p: string) => read(p).replace(/\/\*[\s\S]*?\*\//g, '')
+  const declared = (css: string, selector: RegExp) => new Set(
+    [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => selector.test(m[1]))
+      .flatMap((m) => [...m[2].matchAll(/(--[a-z0-9-]+)\s*:/g)].map((t) => t[1])))
+  const screens = () => strip('components/league/native/screens/native-screens.css') + strip('components/league/native/native-league.css')
+  const frame = () => declared(strip('components/league/native/zombie-workspace.css'), /data-format=zombie\] \.nl-tab-content\s*,/)
+
+  it('puts back every colour light mode changes that the league screens read', () => {
+    const light = new Set([
+      ...declared(strip('components/core-app/af-core.css'), /data-mode='light'\] \.af-core\s*$/),
+      ...declared(strip('app/field-brand.css'), /data-mode='light'\]/),
+    ])
+    const readByScreens = new Set([...screens().matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]))
+    // --hero is the glow behind the page and the league heading; zombie art covers it.
+    const needed = [...readByScreens].filter((t) => light.has(t) && t !== '--hero')
+    expect(needed.length).toBeGreaterThan(15)
+    expect(needed.filter((t) => !frame().has(t))).toEqual([])
+  })
+  it('works the screens’ own aliases and the league skin’s text colours out again inside the frame', () => {
+    const aliases = [...declared(screens(), /^\s*\.nl-workspace\s*$/)].filter((t) => t !== '--nl-mono')
+    expect(aliases).toContain('--nl-win')
+    const lsk = [...declared(strip('components/league/league-type-skin.css'), /data-mode='light'\] \[data-league-skin\] \.af-core\s*$/)]
+    expect(lsk).toContain('--lsk-text')
+    expect([...aliases, ...lsk].filter((t) => !frame().has(t))).toEqual([])
+  })
+  it('keeps light mode’s dark inks out of the frame: badges, injury tags and projections', () => {
+    const css = strip('components/league/native/screens/native-screens.css') + strip('components/league/league-type-skin.css') + strip('components/core-app/league-actions.css')
+    const inks = [...css.matchAll(/html\[data-mode=['"]?light['"]?\] (?:\.league-flow )?\.(league-flow-manage|nls-pos|nls-week-alert|af-inj-tag|af-proj-af)[^{]*\{/g)].map((m) => m[0])
+    expect(inks.length).toBe(10)
+    for (const rule of inks) expect(rule).toContain(':where(:not(.af-draft-dark *))')
+  })
+  it('gives the in-season screens room inside the frame, on a phone too', () => {
+    const css = strip('components/league/native/zombie-workspace.css')
+    const pads = [...css.matchAll(/\.nl-tab-content \.nls \{\s*padding:(\d+)px (\d+)px/g)].map((m) => [Number(m[1]), Number(m[2])])
+    expect(pads.length).toBe(2)
+    for (const [y, x] of pads) { expect(y).toBeGreaterThanOrEqual(16); expect(x).toBeGreaterThanOrEqual(10) }
+  })
 })
 
 describe('plain words on player screens', () => {

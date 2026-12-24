@@ -105,6 +105,22 @@ describe('league-custom-skin.css', () => {
     expect(rules).not.toMatch(artRule)
   })
 
+  it('carries every skin into the zombie frame: cards, the banner art and the two league buttons', () => {
+    // Real-league check, 2026-12-24: only Cyberpunk tinted the banner, and the cards and buttons kept AF's own look.
+    const body = (selector: string) => {
+      const at = rules.indexOf(`${selector} {`)
+      expect(at, selector).toBeGreaterThan(-1)
+      return rules.slice(at, rules.indexOf('}', at))
+    }
+    const kit = "[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .nl-zombie-scene"
+    expect(body("[data-league-custom-skin] .nl-workspace[data-format='zombie'] .nl-tab-content.nl-tab-content")).toContain('--surface: var(--lcs-surface);')
+    expect(body(`${kit}::before`)).toMatch(/background: var\(--lcs-tint\);\s*mix-blend-mode: var\(--lcs-tint-blend\)/)
+    expect(rules).toMatch(/\.nl-zombie-scene::after \{\s*background: var\(--lcs-over\);\s*box-shadow: var\(--lcs-frame\)/)
+    // The copy stays above both layers.
+    expect(rules).toMatch(/\.nl-zombie-scene > \* \{ position: relative; z-index: 1; \}/)
+    expect(body("[data-league-custom-skin] .league-home-actions.league-home-actions > button[aria-haspopup='dialog']")).toContain('font-family: var(--lcs-font);')
+  })
+
   it('never redefines a type-skin token from itself (a cyclic custom property is invalid)', () => {
     for (const [, name, value] of rules.matchAll(/(--lsk-[a-z0-9-]+)\s*:\s*([^;]+);/g)) {
       expect(value, name).not.toContain(`var(${name}`)

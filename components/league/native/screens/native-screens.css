@@ -28,7 +28,9 @@
 .nls-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .nls-head-text { min-width: 0; }
 .nls-eyebrow { margin: 0 0 6px; color: var(--faint); font: 700 11px/1 var(--nl-mono); letter-spacing: .12em; text-transform: uppercase; }
-.nls-title { margin: 0; font-size: 34px; font-family: var(--af-display-face, Anton, Impact, sans-serif); font-weight: 400; letter-spacing: 0; text-transform: uppercase; overflow-wrap: anywhere; line-height: 1.14; color: var(--text); }
+/* The display face has one weight, and `.nl-workspace h2` asks for 800: without font-synthesis the browser smears a
+   second copy over it to fake the bold. */
+.nls-title { font-synthesis: none; margin: 0; font-size: 34px; font-family: var(--af-display-face, Anton, Impact, sans-serif); font-weight: 400; letter-spacing: 0; text-transform: uppercase; overflow-wrap: anywhere; line-height: 1.14; color: var(--text); }
 .nls-sub { margin: 8px 0 0; color: var(--muted); font: 14px var(--nl-mono); font-variant-numeric: tabular-nums; }
 .nls-head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
@@ -759,8 +761,9 @@
 
 /* Filled position badges (Sleeper): the tone colour as the fill, dark ink on top. */
 .nls-pos[data-tone=qb], .nls-pos[data-tone=rb], .nls-pos[data-tone=wr], .nls-pos[data-tone=te], .nls-pos[data-tone=k] { border-color: transparent; color: #0b1020; font-weight: 800; }
-/* Light mode deepens those tones, so its ink flips: dark on them was 2.6:1. */
-html[data-mode='light'] .nls-pos:is([data-tone=qb], [data-tone=rb], [data-tone=wr], [data-tone=te], [data-tone=k]) { color: #fff; }
+/* Light mode deepens those tones, so its ink flips: dark on them was 2.6:1. Not inside an always-dark frame
+   (.af-draft-dark, today the Zombie tabs), where the tones stay bright. */
+html[data-mode='light'] .nls-pos:is([data-tone=qb], [data-tone=rb], [data-tone=wr], [data-tone=te], [data-tone=k]):where(:not(.af-draft-dark *)) { color: #fff; }
 .nls-pos[data-tone=qb] { background: var(--nl-pos-qb); }
 .nls-pos[data-tone=rb] { background: var(--nl-pos-rb); }
 .nls-pos[data-tone=wr] { background: var(--nl-pos-wr); }
@@ -959,9 +962,9 @@ details[open] > .nls-fold-summary::after { content: 'Hide ▴'; }
 .nls-week-alert-names { margin: 0; color: #fdba74; font-size: 13px; line-height: 1.4; }
 .nls-week-alert .nls-week-alert-btn { justify-self: start; cursor: pointer; min-height: 48px; padding: 0 22px; border: 0; border-radius: 12px; background: #d6105a; color: #ffffff; font-size: 15px; font-weight: 700; }
 .nls-week-alert .nls-week-alert-btn:hover { background: #be0e50; }
-html[data-mode="light"] .nls-week-alert { border-color: #fdba74; background: #fff7ed; }
-html[data-mode="light"] .nls-week-alert-title { color: #9a3412; }
-html[data-mode="light"] .nls-week-alert-names { color: #c2410c; }
+html[data-mode="light"] .nls-week-alert:where(:not(.af-draft-dark *)) { border-color: #fdba74; background: #fff7ed; }
+html[data-mode="light"] .nls-week-alert-title:where(:not(.af-draft-dark *)) { color: #9a3412; }
+html[data-mode="light"] .nls-week-alert-names:where(:not(.af-draft-dark *)) { color: #c2410c; }
 .nls-card.nls-week-door { padding: 4px 18px; }
 .nls-week-door > summary { min-height: 52px; margin: 0; }
 .nls-week-door[open] { padding-bottom: 18px; }
