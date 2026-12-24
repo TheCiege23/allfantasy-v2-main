@@ -62,7 +62,7 @@ describe('pool read recovery', () => {
     const get = vi.fn().mockRejectedValueOnce(new DOMException('Timeout', 'TimeoutError'))
       .mockResolvedValueOnce(Response.json({ entries: [] }))
     vi.stubGlobal('fetch', get)
-    const result = readDraftPoolResponse('/draft/pool', () => true)
+    const result = readDraftPoolResponse(() => fetch('/draft/pool', { cache: 'no-store' }), () => true)
     await vi.advanceTimersByTimeAsync(800)
     expect(await result).toEqual({ entries: [] })
     expect(get).toHaveBeenCalledTimes(2)
@@ -75,7 +75,7 @@ describe('pool read recovery', () => {
   it.each([401, 403, 409, 429])('never retries HTTP %i', async status => {
     const get = vi.fn().mockResolvedValue(new Response(null, { status }))
     vi.stubGlobal('fetch', get)
-    expect(await readDraftPoolResponse('/draft/pool', () => true)).toBeNull()
+    expect(await readDraftPoolResponse(() => fetch('/draft/pool', { cache: 'no-store' }), () => true)).toBeNull()
     expect(get).toHaveBeenCalledOnce()
   })
 
@@ -84,7 +84,7 @@ describe('pool read recovery', () => {
     const get = vi.fn().mockResolvedValue(new Response(null, { status: 503 }))
     vi.stubGlobal('fetch', get)
     let active = true
-    const result = readDraftPoolResponse('/draft/pool', () => active)
+    const result = readDraftPoolResponse(() => fetch('/draft/pool', { cache: 'no-store' }), () => active)
     await vi.advanceTimersByTimeAsync(10)
     active = false
     await vi.advanceTimersByTimeAsync(800)

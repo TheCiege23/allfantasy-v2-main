@@ -1279,7 +1279,10 @@ export function DraftRoomPageClient({
     const endpoint = `/api/leagues/${encodeURIComponent(leagueId)}/draft/pool`
     const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
     try {
-      const data = await readDraftPoolResponse(endpoint, () => request === poolRequest.current)
+      const data = await readDraftPoolResponse(
+        () => fetch(endpoint, { cache: 'no-store', signal: AbortSignal.timeout(60000) }),
+        () => request === poolRequest.current,
+      )
       const elapsedMs = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt)
       if (request !== poolRequest.current) return
       if (process.env.NODE_ENV !== 'production') {
