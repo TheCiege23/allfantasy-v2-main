@@ -15,7 +15,7 @@ import dynamic from 'next/dynamic'
  */
 const MusicPanel = dynamic(() => import('@/components/app-music/MusicPanel'), { ssr: false })
 import { LeagueConversation } from './LeagueConversation'
-import { DM_PRIVACY, HUDDLE_PRIVACY } from './privacyCopy'
+import { chatPrivacyMessages } from './privacyCopy'
 import { useCommsKeyboardInset } from './useCommsKeyboardInset'
 import { tabBadgeText, type CommsTabCounts } from './useCommsTabCounts'
 import { readCommsUi, writeCommsUi } from './commsUiMemory'
@@ -61,9 +61,9 @@ export type { CommsLeague } from './ChimmyPanel'
  *   1. A LEAGUE-TAB ANSWER SAYS WHO SEES IT — `PUBLIC_ANSWER_NOTICE`, rendered
  *      on every @chimmy answer in the league tab. It used to say "everyone in the
  *      league" while nothing posted it; it now says only the asker sees it.
- *   2. HUDDLE SAYS IT CANNOT SEE ROSTERS — `HUDDLE_PRIVACY`, rendered on the
+ *   2. HUDDLE SAYS IT CANNOT SEE ROSTERS — `chatPrivacyMessages.huddle`, rendered on the
  *      panel every time it opens, not once on first visit.
- *   3. DMs SAY THEY ARE ALLFANTASY-ONLY — `DM_PRIVACY`. We do not read or mirror
+ *   3. DMs SAY THEY ARE ALLFANTASY-ONLY — `chatPrivacyMessages.dm`. We do not read or mirror
  *      Sleeper or ESPN messages, and saying so is the commitment.
  *   4. CHIMMY ALWAYS SHOWS ITS CURRENT SCOPE — the chip in the header. A user must
  *      never have to guess what an answer was grounded in.
@@ -163,7 +163,7 @@ export type CommsDrawerProps = {
 
 /* PUBLIC_ANSWER_NOTICE lives in ./ChimmyPanel beside the answers that carry it; LeaguePanel below uses it too. */
 
-/* HUDDLE_PRIVACY and DM_PRIVACY live in ./privacyCopy — the league page shows the same two. */
+/* The Huddle and DM disclosures live in ./privacyCopy — the league page shows the same two. */
 
 /*
  * 2026-09-14 (user's call): the fuller notice. The earlier text said only what
@@ -569,6 +569,7 @@ export function CommsDrawer({
     return added.length > 0 ? [...pageLeagues, ...added] : pageLeagues
   }, [pageLeagues, openedLeagues])
   const m = messagesFor(coreWidgetsMessages, language)
+  const privacy = messagesFor(chatPrivacyMessages, language)
   const [tab, setTab] = useState<CommsTab>(initialTab)
   const toolsRef = useRef<HTMLDetailsElement>(null)
   const [scopeId, setScopeId] = useState<string | null>(pageLeagueId)
@@ -1040,7 +1041,7 @@ export function CommsDrawer({
           <ThreadPanel
             key="huddle"
             kind="group"
-            privacy={HUDDLE_PRIVACY}
+            privacy={privacy.huddle}
             openThreadId={pendingThread}
             onOpenThreadHandled={clearPendingThread}
             onOpenThreadIsOtherKind={openPendingThreadIn}
@@ -1050,7 +1051,7 @@ export function CommsDrawer({
           <ThreadPanel
             key="dms"
             kind="dm"
-            privacy={DM_PRIVACY}
+            privacy={privacy.dm}
             startDmWith={pendingDm}
             onStartDmHandled={() => setPendingDm(null)}
             openThreadId={pendingThread}

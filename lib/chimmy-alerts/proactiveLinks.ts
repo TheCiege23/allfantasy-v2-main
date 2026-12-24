@@ -58,8 +58,8 @@ export function chimmyChatHref(args: {
  */
 const PUSH_SETUP_HREF = '/core/notifications'
 
-export function pushSetupEmailAction(base: string): { href: string; label: string } {
-  return { href: `${base}${PUSH_SETUP_HREF}`, label: 'Turn on alerts' }
+export function pushSetupEmailAction(base: string, label = 'Turn on alerts'): { href: string; label: string } {
+  return { href: `${base}${PUSH_SETUP_HREF}`, label }
 }
 
 /** The line under both weekly emails. Escaping is the caller's — `base` is a trusted origin. */

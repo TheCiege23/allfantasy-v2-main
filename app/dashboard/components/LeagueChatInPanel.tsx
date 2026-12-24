@@ -894,7 +894,6 @@ export function LeagueChatInPanel({
         <ChatComposer
           leagueId={selectedLeague.id}
           onSend={handleComposerSend}
-          placeholder="Message league..."
           onAskChimmy={onAskChimmy}
           initialDraftText={queryPrefill ?? zombieChimmyPrefill ?? null}
           bigBrotherAutocompleteLeagueId={

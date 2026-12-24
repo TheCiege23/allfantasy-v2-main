@@ -1,5 +1,6 @@
 import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import type { WaiverPlayer, WaiverSportSection } from '@/lib/core-app/waiversBoard'
+import { messagesFor } from '@/lib/i18n/messages'
 import { renderNotificationEmail } from '@/lib/notifications/designedNotificationEmail'
 import { notificationImageUrl } from '@/lib/notifications/notificationImages'
 import { knownDailySportSeasons, resolveDailySportSeasonStart } from '@/lib/season-week/dailySportSeasonStarts'
@@ -11,6 +12,7 @@ import {
   SPORT_WAIVER_ALERT_REPEAT_QUIET_DAYS,
   type SportWaiverAlertRule,
 } from './waiverAlertRules'
+import { weeklyCheckMessages } from './weeklyCheckMessages'
 
 /**
  * CHIMMY'S WAIVER CHECK FOR EVERY SPORT BUT THE NFL — the pure half (the runner is
@@ -232,8 +234,8 @@ export function recentSportWaiverClaimKeys(
   return out
 }
 
-function sportWaiverCheckHref(p: SportWaiverPick, from: ProactiveFrom = 'waiver_check'): string {
-  return chimmyChatHref({ prompt: waiverCheckPrompt(p), leagueId: p.leagueId, from, sport: p.sport })
+function sportWaiverCheckHref(p: SportWaiverPick, from: ProactiveFrom, language: string | undefined): string {
+  return chimmyChatHref({ prompt: waiverCheckPrompt(p, language), leagueId: p.leagueId, from, sport: p.sport })
 }
 
 /* ── What it says ─────────────────────────────────────────────────────────────────────────────── */
@@ -245,40 +247,35 @@ function who(p: WaiverPlayer): string {
   return bits ? `${p.name} (${bits})` : p.name
 }
 
-function shortName(name: string): string {
-  const t = name.trim() || 'your league'
+type Words = typeof weeklyCheckMessages.en
+
+function shortName(name: string, m: Words): string {
+  const t = name.trim() || m.yourLeague
   return t.length > 32 ? `${t.slice(0, 31)}…` : t
 }
 
 /** "NBA", but "college basketball" mid-sentence. */
-function sportInSentence(sport: string): string {
-  const label = waiverSportLabel(sport)
+function sportInSentence(sport: string, m: Words): string {
+  const label = m.sport(waiverSportLabel(sport))
   return label === label.toUpperCase() ? label : label.toLowerCase()
 }
 
-function joinAnd(items: string[]): string {
-  if (items.length <= 1) return items[0] ?? ''
-  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
-}
-
 /** What the per-game figure was priced on, briefly. */
-function sportBasisPhrase(p: Pick<SportWaiverPick, 'sport' | 'basis'>): string {
-  if (p.basis === 'league_value_board') return "on this league's own value board"
-  return p.basis === 'season_per_game_league'
-    ? "under this league's scoring"
-    : `on AllFantasy's default ${sportInSentence(p.sport)} scoring`
+function sportBasisPhrase(p: Pick<SportWaiverPick, 'sport' | 'basis'>, m: Words): string {
+  if (p.basis === 'league_value_board') return m.basisValueBoard
+  return p.basis === 'season_per_game_league' ? m.basisLeagueScoring : m.basisDefaultScoring(sportInSentence(p.sport, m))
 }
 
 /** "add X (C, BOS), drop Y — +4.3 pts per game · $57 FAAB left." */
-function describeSportPick(p: SportWaiverPick): string {
-  const faab = p.faabRemaining != null ? ` · ${formatFaab(p.faabRemaining)} FAAB left` : ''
-  return `add ${who(p.add)}, drop ${p.drop.name} — +${fmt(p.netGain)} pts per game${faab}.`
+function describeSportPick(p: SportWaiverPick, m: Words): string {
+  return m.sportPick(who(p.add), p.drop.name, fmt(p.netGain), p.faabRemaining != null ? m.faabLeft(formatFaab(p.faabRemaining)) : '')
 }
 
 type SportWaiverCheckMessage = {
   title: string
   body: string
   actionHref: string
+  actionLabel: string
   imageUrl: string | null
   email: { subject: string; html: string }
 }
@@ -287,44 +284,46 @@ const BODY_MAX = 300
 
 export function renderSportWaiverCheck(
   picks: readonly SportWaiverPick[],
-  opts: { baseUrl?: string | null } = {},
+  opts: { baseUrl?: string | null; language?: string } = {},
 ): SportWaiverCheckMessage | null {
   if (picks.length === 0) return null
+  const m = messagesFor(weeklyCheckMessages, opts.language)
   const top = picks[0]!
   const sports = [...new Set(picks.map((p) => p.sport))]
 
   const title =
     picks.length === 1
-      ? `Chimmy's ${waiverSportLabel(top.sport)} waiver pick for ${shortName(top.leagueName)}: ${top.add.name} (+${fmt(top.netGain)} pts/game)`
-      : `Chimmy's waiver picks: ${picks.length} upgrades across your ${joinAnd(sports.map(sportInSentence))} leagues`
+      ? m.sportPickTitle(m.sport(waiverSportLabel(top.sport)), shortName(top.leagueName, m), top.add.name, fmt(top.netGain))
+      : m.sportPickTitleMany(picks.length, m.list(sports.map((s) => sportInSentence(s, m))))
 
   let body = picks
-    .map((p) => `${shortName(p.leagueName)} (${waiverSportLabel(p.sport)}): ${describeSportPick(p)}`)
+    .map((p) => `${shortName(p.leagueName, m)} (${m.sport(waiverSportLabel(p.sport))}): ${describeSportPick(p, m)}`)
     .join('\n')
   if (body.length > BODY_MAX) body = `${body.slice(0, BODY_MAX - 1).trimEnd()}…`
 
   const base = opts.baseUrl ?? ''
   const sections = picks.map((p) => ({
-    title: p.leagueName.trim() || 'Your league',
-    caption: waiverSportLabel(p.sport),
+    title: p.leagueName.trim() || m.yourLeagueHeading,
+    caption: m.sport(waiverSportLabel(p.sport)),
     items: [{
-      title: `Add ${who(p.add)} · ${fmt(p.add.projected)} pts/game`,
-      detail: `Drop ${p.drop.name} · +${fmt(p.netGain)} pts per game ${sportBasisPhrase(p)}${p.faabRemaining == null ? '' : ` · ${formatFaab(p.faabRemaining)} FAAB left`}`,
+      title: `${m.add(who(p.add))} · ${m.perGame(fmt(p.add.projected))}`,
+      detail: `${m.drop(p.drop.name)} · ${m.sportGain(fmt(p.netGain), sportBasisPhrase(p, m))}${p.faabRemaining == null ? '' : m.faabLeft(formatFaab(p.faabRemaining))}`,
       imageUrls: [p.add.imageUrl],
     }],
     actions: [
-      { label: 'Review pickup', href: `${base}${sportWaiverCheckHref(p, 'waiver_check_email')}` },
-      { label: 'View waivers', href: `${base}${waiverBoardHref(p.leagueId)}` },
+      { label: m.reviewPickup, href: `${base}${sportWaiverCheckHref(p, 'waiver_check_email', opts.language)}` },
+      { label: m.viewWaivers, href: `${base}${waiverBoardHref(p.leagueId)}` },
     ],
   }))
   const html = renderNotificationEmail({
-    category: 'Waivers',
-    title: picks.length === 1 ? 'One pickup to review' : `${picks.length} pickups to review`,
-    summary: 'Gains are per game. Confirm each player is available before placing a claim.',
+    category: m.waivers,
+    title: m.waiverEmailTitle(picks.length),
+    summary: m.sportEmailSummary,
     sections,
-    footerAction: pushSetupEmailAction(base),
+    footerAction: pushSetupEmailAction(base, m.turnOnAlerts),
     baseUrl: opts.baseUrl,
+    language: opts.language,
   })
 
-  return { title, body, actionHref: sportWaiverCheckHref(top), imageUrl: notificationImageUrl(top.add.imageUrl), email: { subject: title, html } }
+  return { title, body, actionHref: sportWaiverCheckHref(top, 'waiver_check', opts.language), actionLabel: m.reviewPickup, imageUrl: notificationImageUrl(top.add.imageUrl), email: { subject: title, html } }
 }

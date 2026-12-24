@@ -5638,3 +5638,9 @@ html[data-mode='light'] .af-core.af-shell[data-dynasty-background=true] .af-cm[d
 /* Try again sits under centred words. */
 .af-cm .af-cm-empty .af-cm-retryrow { justify-content: center; margin-top: 12px; }
 .af-cm .af-cm-empty .af-cm-retry { min-height: 44px; }
+
+/* ── Who the open conversation is with: the name, and under it when they were last here. Beside it, a
+   longer status left the name a letter or two per line on a phone. ── */
+.af-cm .af-cm-threadwho { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 1px; line-height: 1.25; }
+.af-cm .af-cm-threadname { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.af-cm .af-cm-threadwho .af-cm-threadactive { overflow: hidden; margin-left: 0; text-overflow: ellipsis; }
