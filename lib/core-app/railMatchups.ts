@@ -452,10 +452,19 @@ async function getImportedRailMatchups(userId: string, leagues: RailLeagueInput[
    */
   const eliminationIds = [...new Set(leagues.filter((l) => l.elimination && l.platformLeagueId).map((l) => l.platformLeagueId!))]
   const statedByLeague = new Map<string, { seasonYear: number; week: number }>()
+  /*
+   * A Fantrax league by its own period dates: its stated week stops when its sync does. Not for an elimination
+   * league, where every week before the current one decides who is out, and the last synced week is only partly scored.
+   */
+  const calendarByLeague = new Map<string, { seasonYear: number; week: number; sportWeek: number | null }>()
   if (platformIds.length > 0) {
     const meta = await readLeagueWeekMetadata([...new Set(platformIds)], 'platform').catch(() => [])
     for (const m of meta) {
       const week = leagueWeekFromSettings(m.settings)
+      if (m.platformLeagueId && m.season != null && m.calendarWeek != null && !eliminationIds.includes(m.platformLeagueId)
+        && m.season >= (calendarByLeague.get(m.platformLeagueId)?.seasonYear ?? 0)) {
+        calendarByLeague.set(m.platformLeagueId, { seasonYear: m.season, week: m.calendarWeek, sportWeek: m.calendarSportWeek ?? null })
+      }
       if (!m.platformLeagueId || m.season == null || week == null) continue
       /*
        * ⚠ ONE SLEEPER LEAGUE CAN BE SEVERAL `leagues` ROWS (one per importer), and an importer whose row
@@ -471,6 +480,14 @@ async function getImportedRailMatchups(userId: string, leagues: RailLeagueInput[
 
   const currentByLeague = new Map<string, { seasonYear: number; week: number }>()
   for (const [leagueId, rows] of weekSummaryByLeague) {
+    const calendar = calendarByLeague.get(leagueId)
+    if (calendar) {
+      // A stored schedule that stops short of this week has no game to show, and an older week's is not this week's.
+      if (rows.some((r) => r.seasonYear === calendar.seasonYear && r.week === calendar.week)) {
+        currentByLeague.set(leagueId, { seasonYear: calendar.seasonYear, week: calendar.week })
+      }
+      continue
+    }
     const stated = statedByLeague.get(leagueId)
     if (stated && rows.some((r) => r.seasonYear === stated.seasonYear && r.week === stated.week)) {
       currentByLeague.set(leagueId, stated)
@@ -577,12 +594,16 @@ async function getImportedRailMatchups(userId: string, leagues: RailLeagueInput[
       const league = missingById.get(dbLeagueId)
       if (!league?.platformLeagueId) continue
       const inferredSeason = Math.max(...leagueFacts.map((fact) => fact.season ?? 0))
-      const current = resolveCurrentWeekFrom(leagueFacts.map((fact) => ({
-        seasonYear: fact.season ?? inferredSeason,
-        week: fact.weekOrPeriod,
-        pointsFor: fact.scoreA,
-        pointsAgainst: fact.scoreB,
-      })))
+      const calendar = calendarByLeague.get(league.platformLeagueId)
+      const current = calendar
+        ? { season: calendar.seasonYear, week: calendar.week }
+        : resolveCurrentWeekFrom(leagueFacts.map((fact) => ({
+            seasonYear: fact.season ?? inferredSeason,
+            week: fact.weekOrPeriod,
+            pointsFor: fact.scoreA,
+            pointsAgainst: fact.scoreB,
+          })))
+      if (calendar && !leagueFacts.some((fact) => (fact.season ?? inferredSeason) === calendar.seasonYear && fact.weekOrPeriod === calendar.week)) continue
       if (!current) continue
       currentByLeague.set(league.platformLeagueId, { seasonYear: current.season, week: current.week })
       leagueFacts
@@ -755,7 +776,7 @@ async function getImportedRailMatchups(userId: string, leagues: RailLeagueInput[
     afIntelligence: await viewerHasAfIntelligence(userId),
     fixtures: fixtures.map((f) => ({
       dbLeagueId: f.you.leagueId,
-      season: f.row.seasonYear, week: f.row.week,
+      season: f.row.seasonYear, week: f.row.week, sportWeek: calendarByLeague.get(f.row.leagueId)?.sportWeek,
       platformLeagueId: f.row.leagueId,
       /*
        * A paired league prices two lineups; an unpaired one prices its whole
@@ -959,7 +980,8 @@ export async function loadRailProjections(args: {
   sharedAf?: boolean
   /** The viewer's AF Intelligence (lib/core-app/afIntelligenceViewer.ts): false prices the boards without AF's factors. */
   afIntelligence?: boolean
-  fixtures: Array<{ dbLeagueId: string; platformLeagueId: string; rosterIds: string[]; season?: number; week?: number }>
+  /** `sportWeek`: the sport's week that covers `week`, when the league counts differently. Players are priced on it. */
+  fixtures: Array<{ dbLeagueId: string; platformLeagueId: string; rosterIds: string[]; season?: number; week?: number; sportWeek?: number | null }>
   /* ReadonlyMap, not Map: `Map` is invariant in its value type, so the caller's
      richer `TeamMeta` would not assign to a narrower one. */
   teamByKey: ReadonlyMap<string, { externalId: string; rosterKeys: string[] }>
@@ -1058,7 +1080,7 @@ export async function loadRailProjections(args: {
       leagueId, season: fixtures.get(leagueId)?.season ?? args.season, week: fixtures.get(leagueId)?.week ?? args.week,
       ids: entries.flatMap(side => side.starters),
     }))
-    const boards = await loadLeagueRosterWeeks(requests, { afIntelligence: args.afIntelligence })
+    const boards = await loadLeagueRosterWeeks(requests.map(r => ({ ...r, week: fixtures.get(r.leagueId)?.sportWeek ?? r.week })), { afIntelligence: args.afIntelligence })
     const byLeague = new Map<string, SidesForLeague>()
     for (const meta of leagueMeta) {
       const players = boards.get(meta.id)

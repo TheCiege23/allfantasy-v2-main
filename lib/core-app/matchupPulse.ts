@@ -17,6 +17,7 @@ import { leagueWeekFromSettings } from './seasonTimeline'
 import { realManagerName, rosterLabel } from './managerName'
 import { leagueWeekProgress } from './leagueWeekProgress'
 import { loadFinishedNflWeeks } from './finishedNflWeeks'
+import { storedFantraxPeriod, storedFantraxSportWeek } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
 import { starterGameStates, type StarterGameState } from './matchupGameState'
 import { eliminationFormat } from './railMatchupMode'
 import { weeklyFormat } from './weeklyCapabilities'
@@ -398,11 +399,11 @@ export async function getMatchupPulse(
    * questions none of which touch it. Dropped in SQL, the read is ~0.95 MB.
    *
    * ⚠ EXCLUDE, DO NOT INCLUDE. This board reads settings only through `leagueWeekFromSettings`,
-   * `extractScoringSettings`, `isBestBallSettings`, `leagueWeekProgress` and `eliminationFormat`;
-   * none reads any key below (checked 2026-10-03). Listing the keys they DO read instead would drop
-   * one silently the day one of them starts reading another — and nothing would fail, the week or
-   * the scoring would just quietly change. An unknown new key stays in. Adding a key to this list
-   * needs the same check against those five readers.
+   * `extractScoringSettings`, `isBestBallSettings`, `leagueWeekProgress`, `eliminationFormat` and the
+   * stored Fantrax calendar; none reads any key below (checked 2026-10-03, Fantrax 2026-12-24).
+   * Listing the keys they DO read instead would drop one silently the day one of them starts reading
+   * another — and nothing would fail, the week or the scoring would just quietly change. An unknown new key stays in. Adding a key to this list
+   * needs the same check against those readers.
    *
    * One row per league, where the select above repeats a league for every team claimed in it.
    */
@@ -491,9 +492,17 @@ export async function getMatchupPulse(
     else summaryByPlid.set(g.leagueId, [row])
   }
 
-  const weekByPlid = new Map<string, { season: number; week: number }>()
+  /** `sportWeek`: the sport's week that covers `week`, when the league counts its own. Players are priced on it. */
+  const weekByPlid = new Map<string, { season: number; week: number; sportWeek?: number | null }>()
   for (const [plid, rows] of summaryByPlid) {
     const league = mine.find((team) => team.league?.platformLeagueId === plid)?.league
+    const season = Number(league?.season)
+    // A Fantrax league's own period dates. Its stated week stops when its sync does, but still decides which weeks are final.
+    const period = league ? storedFantraxPeriod({ ...league, season }, season, now) : null
+    if (league && period != null) {
+      weekByPlid.set(plid, { season, week: period, sportWeek: storedFantraxSportWeek({ ...league, season }, season, period) })
+      continue
+    }
     const statedWeek = leagueWeekFromSettings(league?.settings)
     const resolved = statedWeek && league?.season
       ? { season: Number(league.season), week: statedWeek }
@@ -563,6 +572,7 @@ export async function getMatchupPulse(
     leagueBadge: string
     season: number
     week: number
+    sportWeek: number
     scored: boolean
     yourPoints: number
     theirPoints: number
@@ -648,6 +658,7 @@ export async function getMatchupPulse(
       leagueBadge: initialsOf(leagueName),
       season: resolved.season,
       week: resolved.week,
+      sportWeek: resolved.sportWeek ?? resolved.week,
       scored: isScored(mineRow) || isScored(oppRow),
       yourPoints: mineRow.pointsFor,
       theirPoints: oppRow.pointsFor,
@@ -741,7 +752,7 @@ export async function getMatchupPulse(
   // AF Intelligence: a locked viewer's pulse is priced without AF's learned factors.
   const weekPricesP = viewerHasAfIntelligence(userId).then((afIntelligence) => loadLeagueRosterWeeks(pending.map(p => {
     const lineup = lineups.get(p.leagueId)
-    return { leagueId: p.leagueId, season: p.season, week: p.week, ids: [...(lineup?.you ?? []), ...(lineup?.them ?? [])] }
+    return { leagueId: p.leagueId, season: p.season, week: p.sportWeek, ids: [...(lineup?.you ?? []), ...(lineup?.them ?? [])] }
   }), { afIntelligence }))
 
   /*
