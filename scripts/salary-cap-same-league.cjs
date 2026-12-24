@@ -5,7 +5,6 @@ const { getSalaryCapConfig }=require('../lib/salary-cap/SalaryCapLeagueConfig')
 const { getOrCreateLedger }=require('../lib/salary-cap/CapCalculationService')
 const auction=require('../lib/live-draft-engine/auction/AuctionEngine')
 const { submitPick }=require('../lib/live-draft-engine/PickSubmissionService')
-const { ensureDynastyNextSeason }=require('../lib/redraft/offseason/startDynastyNewSeason')
 const { openDynastyRookieDraftsOnCalendar }=require('../lib/redraft/offseason/openRookieDraftsOnCalendar')
 const { startScheduledDynastyDrafts }=require('../lib/draft/startScheduledRedraftDrafts')
 const { resolveDraftPoolCacheContext }=require('../lib/draft-room/ensureDraftPoolReady')
@@ -112,10 +111,17 @@ module.exports=async function chain({league,db,managers,login,play}){
   await checkLedger(year,300)
   const first=await db.redraftSeason.findFirstOrThrow({where:{leagueId,season:year}})
   await play(db,leagueId,first.id,managers,pos,false,{year,roster:opened.rounds})
-  const next=await ensureDynastyNextSeason(leagueId,first.id)
+  const next=await db.redraftSeason.findFirstOrThrow({where:{leagueId,season:year+1}})
   assert.equal(next?.season,year+1)
   log('offseason',first.id,next.id)
-  assert.equal(next.playersCarried,total,'players carried')
+  const incoming=await db.redraftRoster.findMany({where:{leagueId,seasonId:next.id}})
+  assert.equal(incoming.length,size)
+  const carried=await db.redraftRosterPlayer.findMany({where:{rosterId:{in:incoming.map(r=>r.id)},droppedAt:null}})
+  assert.equal(carried.length,total,'players carried')
+  for(const r of incoming){
+    const expected=vets.filter(v=>v.rosterId===ids[managers.indexOf(r.ownerId)]).map(v=>v.playerId).sort()
+    assert.deepEqual(carried.filter(p=>p.rosterId===r.id).map(p=>p.playerId).sort(),expected)
+  }
   const tick=()=>openDynastyRookieDraftsOnCalendar({
     now:new Date(next.season+'-10-01'),limit:10,actorUserId:managers[0],nativePlatforms:require('../lib/dashboard/platform-label').NATIVE_PLATFORM_VALUES,
     resolveWeek:async()=>({ok:true,phase:'preseason'})
