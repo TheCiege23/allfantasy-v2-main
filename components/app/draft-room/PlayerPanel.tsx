@@ -720,7 +720,7 @@ function PlayerPanelInner({
   }, [watchlistKeys])
 
   const filtered = useMemo(() => {
-    let list = hideDrafted
+    let list = hideDrafted && (draftedNames.size > 0 || draftedIdsForRows?.size)
       ? players.filter((p) => !isPlayerDraftedEntry(p, draftedNames, draftedIdsForRows))
       : [...players]
     if (watchlistOnly) {
@@ -745,28 +745,32 @@ function PlayerPanelInner({
       if (poolFilter === 'Devy') list = list.filter((p) => p.isDevy === true)
       else if (poolFilter === 'Pro') list = list.filter((p) => p.isDevy !== true)
     }
-    const asDraftPlayers = list.map((p) => ({
-      name: p.name,
-      position: p.position,
-      team: p.team,
-      adp: p.adp ?? undefined,
-    }))
-    const filteredDraft = applyDraftFilters(asDraftPlayers, {
-      searchQuery,
-      positionFilter,
-      draftedNames,
-      showDrafted: !hideDrafted,
-    })
-    const searchLower = searchQuery.trim().toLowerCase()
-    // A Set, not `filteredDraft.some(...)` per row: that was O(n^2), ~12.6M comparisons on a
-    // 5,022-player pool every time this list rebuilt (lib/draft-room/draftPoolRenderHelpers.ts).
-    const resolvedKeys = draftRowIdentitySet(filteredDraft)
-    list = list.filter((p) => {
-      const inResolved = resolvedKeys.has(draftRowIdentityKey(p))
-      const schoolMatch = Boolean(searchLower && (p.school ?? '').toLowerCase().includes(searchLower))
-      const landingSpotMatch = Boolean(searchLower && (p.projectedLandingSpot ?? '').toLowerCase().includes(searchLower))
-      return inResolved || schoolMatch || landingSpotMatch
-    })
+    // The default view already excluded drafted players by ID and normalized name.
+    // Avoid rebuilding the same pool as DTOs, identity strings and a Set on mount.
+    if (searchQuery.trim() || (positionFilter && positionFilter !== 'All')) {
+      const asDraftPlayers = list.map((p) => ({
+        name: p.name,
+        position: p.position,
+        team: p.team,
+        adp: p.adp ?? undefined,
+      }))
+      const filteredDraft = applyDraftFilters(asDraftPlayers, {
+        searchQuery,
+        positionFilter,
+        draftedNames,
+        showDrafted: !hideDrafted,
+      })
+      const searchLower = searchQuery.trim().toLowerCase()
+      // A Set, not `filteredDraft.some(...)` per row: that was O(n^2), ~12.6M comparisons on a
+      // 5,022-player pool every time this list rebuilt (lib/draft-room/draftPoolRenderHelpers.ts).
+      const resolvedKeys = draftRowIdentitySet(filteredDraft)
+      list = list.filter((p) => {
+        const inResolved = resolvedKeys.has(draftRowIdentityKey(p))
+        const schoolMatch = Boolean(searchLower && (p.school ?? '').toLowerCase().includes(searchLower))
+        const landingSpotMatch = Boolean(searchLower && (p.projectedLandingSpot ?? '').toLowerCase().includes(searchLower))
+        return inResolved || schoolMatch || landingSpotMatch
+      })
+    }
     /** D.3 — single sort path covers both toolbar (adp/aiAdp/projected/name) and table-header
      * sorts (bye/pts/avg + rushing/receiving/passing splits). Nulls always sort last; tiebreak is ADP asc then name asc. */
     list = applyPoolSort<PlayerEntry>(list, { key: sortBy, direction: sortDirection }, sport, sleeperStatOpts)

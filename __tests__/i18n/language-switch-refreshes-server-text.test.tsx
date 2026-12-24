@@ -97,3 +97,14 @@ describe('language switch refreshes server-rendered text', () => {
     expect(cookieLang()).toBe('es')
   })
 })
+
+it('keeps a seeded English consumer stable during the initial effects', () => {
+  const rendered = vi.fn()
+  function Reader() {
+    const { language } = useLanguage()
+    rendered(language)
+    return null
+  }
+  render(withRouter(<LanguageProviderClient><Reader /></LanguageProviderClient>))
+  expect(rendered).toHaveBeenCalledExactlyOnceWith('en')
+})

@@ -5,7 +5,8 @@ import { PostHogProvider } from 'posthog-js/react'
 import { useEffect } from 'react'
 import { useSession } from 'next-auth/react'
 import { appPlatformProperties } from '@/lib/platform/appPlatform'
-import { afterPageLoad, holdCallsUntilLoaded } from '@/lib/analytics/posthogDeferredStart'
+import { afterRoomPaint } from '@/lib/analytics/afterRoomPaint'
+import { holdCallsUntilLoaded } from '@/lib/analytics/posthogDeferredStart'
 import { needsWebKitReplayWorkaround, ADD_ONS_OFF_AT_START, onFirstInteraction, turnOnAddOns } from '@/lib/analytics/posthogAddOns'
 
 /**
@@ -78,7 +79,7 @@ export function PHProvider({ children }: { children: React.ReactNode }) {
     }
     if ((posthog as unknown as { __loaded?: boolean }).__loaded) return
     const hold = holdCallsUntilLoaded(posthog)
-    return afterPageLoad(() => {
+    return afterRoomPaint(() => {
       try {
         startPostHog(token, hold)
       } catch {
