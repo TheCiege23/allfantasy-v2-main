@@ -99,7 +99,7 @@ export function ResponsiveNavSystem({
       return
     }
 
-    router.push("/ai-chat")
+    router.push("/chimmy/chat")
   }, [isAdmin, router, leagueId, isCommissionerInLeague])
 
   useEffect(() => {

@@ -6,7 +6,7 @@ import { getDraftAIChatUrl } from "@/lib/draft-room/DraftToAIContextBridge"
 import { getMatchupAIChatUrl } from "@/lib/matchup-simulator/SimulatorToAIContextBridge"
 
 describe("chimmy chat routing services", () => {
-  it("builds private messaging AI href with preserved context", () => {
+  it("opens the full-page Chimmy with the question and everything it reads", () => {
     const href = buildAIChatHref({
       prompt: "Explain this trade",
       leagueId: "league-1",
@@ -18,12 +18,22 @@ describe("chimmy chat routing services", () => {
       source: "trade_analyzer",
     })
 
-    expect(href).toContain("/messages?tab=ai")
-    expect(href).toContain("prompt=Explain+this+trade")
-    expect(href).toContain("leagueId=league-1")
-    expect(href).toContain("insightType=trade")
-    expect(href).toContain("sport=NBA")
-    expect(href).toContain("source=trade_analyzer")
+    expect(href.startsWith("/chimmy/chat?")).toBe(true)
+    expect(Object.fromEntries(new URLSearchParams(href.split("?")[1]))).toEqual({
+      prompt: "Explain this trade",
+      leagueId: "league-1",
+      insightType: "trade",
+      teamId: "team-7",
+      sport: "NBA",
+      season: "2026",
+      week: "3",
+      source: "trade_analyzer",
+    })
+  })
+
+  it("is a plain address when there is nothing to carry", () => {
+    expect(buildAIChatHref()).toBe("/chimmy/chat")
+    expect(buildAIChatHref({ prompt: "   " })).toBe("/chimmy/chat")
   })
 
   it("reads context from search params and normalizes sport fallback", () => {
@@ -35,14 +45,14 @@ describe("chimmy chat routing services", () => {
     expect(context.sport).toBe("NFL")
   })
 
-  it("routes tool bridges into messages AI chat", () => {
+  it("routes tool bridges into the full-page Chimmy", () => {
     const trade = getTradeAnalyzerAIChatUrl("Trade check", { insightType: "trade", sport: "NFL" })
     const waiver = getWaiverAIChatUrl("Waiver help", { insightType: "waiver", sport: "NHL" })
     const draft = getDraftAIChatUrl("Draft help", { insightType: "draft", sport: "MLB" })
     const matchup = getMatchupAIChatUrl("Matchup help", { insightType: "matchup", sport: "SOCCER" })
 
     for (const href of [trade, waiver, draft, matchup]) {
-      expect(href.startsWith("/messages?tab=ai")).toBe(true)
+      expect(href.startsWith("/chimmy/chat?")).toBe(true)
     }
     expect(trade).toContain("source=trade_analyzer")
     expect(waiver).toContain("source=waiver_tool")

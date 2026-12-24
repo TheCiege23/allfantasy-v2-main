@@ -119,7 +119,7 @@ export default function ChimmyLandingClient({ trackRecord = null }: { trackRecor
           <section className="mt-10">
             <h2 className="text-xl font-semibold mb-4">Use Chimmy inside AllFantasy</h2>
             <p className="text-sm mb-4" style={{ color: 'var(--muted)' }}>
-              Open your chat with Chimmy in Messages to continue league-aware conversations, or launch from the Chimmy hub and tools.
+              Pick up your chat with Chimmy where you left off, or start from the Chimmy hub and tools.
             </p>
             <div className="flex flex-wrap gap-3">
               <Link
@@ -128,13 +128,6 @@ export default function ChimmyLandingClient({ trackRecord = null }: { trackRecor
               >
                 <Sparkles className="h-4 w-4" />
                 {t('home.chimmy.cta')}
-              </Link>
-              <Link
-                href="/chimmy/chat"
-                className="inline-flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-medium"
-                style={{ borderColor: 'var(--border)', color: 'var(--text)' }}
-              >
-                Open Chimmy Chat Route
               </Link>
               <Link
                 href="/ai"

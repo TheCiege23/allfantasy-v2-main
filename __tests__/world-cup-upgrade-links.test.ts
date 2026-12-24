@@ -31,11 +31,6 @@ const SETTINGS_SRC = readFileSync(
   "utf-8"
 )
 
-const AI_CHAT_PAGE_SRC = readFileSync(
-  resolve(process.cwd(), "app/ai-chat/page.tsx"),
-  "utf-8"
-)
-
 const PERSISTENCE_SRC = readFileSync(
   resolve(process.cwd(), "lib/chimmy-chat/AIThreadPersistenceService.ts"),
   "utf-8"
@@ -128,20 +123,6 @@ describe("Chimmy daily cap 429 — upgrade signal", () => {
     const result = await checkDailyCap("commissioner_brain", "test-user-id", "free")
     expect(result.allowed).toBe(false)
     expect(result.upgradePath).toBe("/pricing")
-  })
-})
-
-describe("/ai-chat page — proactive cap copy", () => {
-  it("shows a cap notice with data-testid", () => {
-    expect(AI_CHAT_PAGE_SRC).toContain("ai-chat-cap-notice")
-  })
-
-  it("cap notice links to /pricing", () => {
-    expect(AI_CHAT_PAGE_SRC).toContain('href="/pricing"')
-  })
-
-  it("cap notice mentions free daily limit", () => {
-    expect(AI_CHAT_PAGE_SRC).toMatch(/free.*\d.*day|day.*\d.*free/i)
   })
 })
 

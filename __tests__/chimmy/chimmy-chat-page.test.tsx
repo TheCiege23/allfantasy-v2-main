@@ -177,6 +177,38 @@ describe('/chimmy/chat is the drawer\'s Chimmy tab, full screen', () => {
     expect(postedForm().get('sport')).toBeNull()
   })
 
+  it('sends the topic, season and week a forecast button came with, until you pick another league', async () => {
+    openPage({ leagueId: 'L1', linkContext: { insightType: 'playoff', teamId: null, season: 2026, week: 9 } })
+
+    await ask('Explain my playoff odds')
+    await waitFor(() => expect(chimmyPosts()).toHaveLength(1))
+    expect(postedForm().get('insightType')).toBe('playoff')
+    expect(postedForm().get('season')).toBe('2026')
+    expect(postedForm().get('week')).toBe('9')
+    expect(postedForm().has('teamId')).toBe(false)
+
+    const picker = screen.getByLabelText('League scope') as HTMLSelectElement
+    await waitFor(() => expect(picker.disabled).toBe(false))
+    fireEvent.change(picker, { target: { value: 'L2' } })
+    await waitFor(() => expect(picker.value).toBe('L2'))
+    await ask('And my odds here?')
+    await waitFor(() => expect(chimmyPosts()).toHaveLength(2))
+    expect(postedForm(1).get('leagueId')).toBe('L2')
+    for (const key of ['insightType', 'season', 'week']) expect(postedForm(1).has(key)).toBe(false)
+  })
+
+  it('counts an opened bracket alert once, and nothing else', async () => {
+    const opens = () => calls((u, i) => u === '/api/ai/events' && String(i?.body).includes('bracket_alert_open'))
+    const { rerender } = openPage({ prompt: 'What changed in my bracket?', openedFromBracketAlert: true })
+    await waitFor(() => expect(opens()).toHaveLength(1))
+    rerender(<ChimmyChatPageClient userId="u1" leagues={LEAGUES} tokenCost={9} planAllowance={null} prompt="What changed in my bracket?" openedFromBracketAlert />)
+    expect(opens()).toHaveLength(1)
+    cleanup()
+    openPage({ prompt: 'Check my lineup' })
+    await waitFor(() => expect(historyReads().length).toBeGreaterThan(1))
+    expect(opens()).toHaveLength(1)
+  })
+
   it('opens on All leagues when ?leagueId= is not one of yours', () => {
     openPage({ leagueId: 'someone-elses' })
     expect((screen.getByLabelText('League scope') as HTMLSelectElement).value).toBe('')

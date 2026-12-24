@@ -46,9 +46,6 @@ describe('nothing links to the old inbox any more', () => {
     'lib/routing/DeepLinkHandler.ts',
     'lib/demo-league/demoLinks.ts',
     'lib/monetization/feature-monetization-matrix.ts',
-    // "Ask Chimmy" opens that page's Chimmy screen with a question and a league attached.
-    'lib/chimmy-chat/AIContextRouter.ts',
-    'components/ai-hub/UnifiedAIWorkbench.tsx',
   ])
   const LINK = /["'`]\/messages(?=["'`?/])/
 

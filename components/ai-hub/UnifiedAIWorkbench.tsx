@@ -13,7 +13,7 @@ import {
   UnifiedBrainResultView,
 } from '@/components/ai-interface'
 import type { AIMode } from '@/components/ai-interface'
-import { getChimmyChatHrefWithPrompt } from '@/lib/ai-product-layer/UnifiedChimmyEntryResolver'
+import { getChimmyChatHref, getChimmyChatHrefWithPrompt } from '@/lib/ai-product-layer/UnifiedChimmyEntryResolver'
 import AIFailureStateRenderer from '@/components/ai-reliability/AIFailureStateRenderer'
 import type { ReliabilityMetadata } from '@/lib/ai-reliability/types'
 import type { DeterministicContextEnvelope, NormalizedToolOutput } from '@/lib/ai-context-envelope'
@@ -542,7 +542,7 @@ export default function UnifiedAIWorkbench() {
           </p>
         </div>
         <Link
-          href="/messages?tab=ai"
+          href={getChimmyChatHref()}
           data-testid="unified-ai-chat-open-button"
           className="inline-flex min-h-[44px] w-full touch-manipulation items-center justify-center rounded-lg border border-white/20 bg-white/[0.03] px-3 py-2 text-xs text-white/80 hover:bg-white/10 sm:w-auto sm:justify-start sm:py-1.5"
         >

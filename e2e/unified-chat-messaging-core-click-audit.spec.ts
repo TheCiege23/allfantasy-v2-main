@@ -309,12 +309,8 @@ test.describe("@db @messaging unified chat click audit", () => {
     await page.getByRole("button", { name: "Back" }).click()
     await expect(page.getByRole("button", { name: /Weekend Waiver Group/i }).first()).toBeVisible()
 
-    const aiChatButton = page.getByRole("button", { name: /^Chimmy$|AI Chatbot|AI Chat/i }).first()
-    if (await aiChatButton.isVisible().catch(() => false)) {
-      await aiChatButton.click()
-    } else {
-      await page.goto("/messages?tab=ai", { waitUntil: "domcontentloaded" })
-    }
+    // By its button: the address `/messages?tab=ai` now forwards to the full-page Chimmy.
+    await page.getByRole("button", { name: /^Chimmy$|AI Chatbot|AI Chat/i }).first().click()
     await expect(page.getByTestId("chimmy-chat-shell")).toBeVisible()
     await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible()
   })

@@ -255,7 +255,7 @@ test.describe("@shell trade analyzer click audit", () => {
 
     await expect.poll(() => state.analyzeCalls).toBe(1)
     await expect(page.getByText("Fairness Score", { exact: true })).toBeVisible()
-    await expect(page.getByTestId("trade-ai-explanation-link")).toHaveAttribute("href", /\/messages\?tab=ai/)
+    await expect(page.getByTestId("trade-ai-explanation-link")).toHaveAttribute("href", /\/chimmy\/chat/)
     await expect(page.getByTestId("trade-ai-explanation-link")).toHaveAttribute("href", /sport=SOCCER/)
 
     await clickHydrated(page.getByTestId("trade-result-tab-breakdown"))

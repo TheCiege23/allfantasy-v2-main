@@ -87,15 +87,19 @@ export function readChatDeepLink(search: string | URLSearchParams | null | undef
  * An address in the old inbox (`/messages`), as the same place in the chat. Alerts saved or already
  * sitting on a phone still carry `/messages?thread=…`, and those have to open the chat as well.
  *
- * `?tab=ai` is left alone: it is the old inbox's Chimmy screen and carries a question and a league
- * that this link does not. So is anything that is not the inbox.
+ * `?tab=ai` was the old inbox's Chimmy screen: it becomes the full-page Chimmy with its question and
+ * league. Anything that is not the inbox is left alone.
  */
 export function currentChatHref(href: string): string {
   const match = /^\/messages\/?(?:\?([^#]*))?(?:#.*)?$/.exec(href)
   if (!match) return href
   const params = new URLSearchParams(match[1] ?? '')
   const tab = params.get('tab')
-  if (tab === 'ai') return href
+  if (tab === 'ai') {
+    params.delete('tab')
+    const rest = params.toString()
+    return rest ? `/chimmy/chat?${rest}` : '/chimmy/chat'
+  }
   const threadId = cleanId(params.get('thread'))
   if (threadId) return conversationHref(threadId, cleanId(params.get('message')), tab === 'groups' ? 'group' : 'dm')
   const username = cleanUsername(params.get('start'))
