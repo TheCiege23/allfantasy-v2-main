@@ -34,7 +34,7 @@
 }
 .league-flow .league-flow-go { color: var(--flow-ink); background: color-mix(in srgb,var(--flow-ink) 11%,transparent); }
 .league-flow .league-flow-manage { color: #d3beff; }
-html[data-mode=light] .league-flow .league-flow-manage { color: #6337a8; }
+html[data-mode=light] .league-flow .league-flow-manage:where(:not(.af-draft-dark *)) { color: #6337a8; }
 .league-flow :focus-visible { outline: 2px solid var(--flow-ink); outline-offset: -2px; }
 @media (hover:hover) { .league-flow button:hover { background: color-mix(in srgb,var(--flow-ink) 15%,transparent); } }
 @media(max-width:560px) {

@@ -93,7 +93,7 @@ export function ZombieBashingCard({
 
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
         <Side side={m.home} mine={m.mySide === 'home'} leading={m.leader === 'home'} revived={revived} />
-        <span className="text-xs font-black text-white/40">VS</span>
+        <span className="text-xs font-black text-white/60">VS</span>
         <Side side={m.away} mine={m.mySide === 'away'} leading={m.leader === 'away'} revived={revived} align="right" />
       </div>
 
