@@ -163,6 +163,8 @@ export type HubSlots = {
    * (hub/CommissionerHubExtras ImportedSwitchSlot). Its presence is what gives an imported league a Commissioner Hub tab.
    */
   importedCommish?: ReactNode
+  /** Imported league: the skin picker (league-settings/ImportedLeagueSkin). Opens inside the League skin card, since an imported league has no editors. */
+  leagueSkin?: ReactNode
   /** Imported league: "Run it on <host>", first of the cards that run the league (hub/CommissionerHubExtras). */
   importedHost?: ReactNode
   /** The league's owner: Commissioner OS, a row of the AllFantasy card (hub/CommissionerHubExtras CommissionerOsRow). */
@@ -625,7 +627,7 @@ export function LeagueSettingsHubView({
             by email, is `/league/:id/settings`, which opens this tab. The card draws nothing when nobody is waiting.
           */}
           {tab === 'setup' ? slots?.joinRequests ?? null : null}
-          {tab === 'setup' ? <SetupTab data={data} cb={hubCb} busyField={busyField} /> : null}
+          {tab === 'setup' ? <SetupTab data={data} cb={hubCb} busyField={busyField} skinPicker={slots?.leagueSkin} /> : null}
           {tab === 'members' ? <MembersTab data={data} cb={hubCb} slots={slots} /> : null}
           {tab === 'hub' ? <CommissionerHubTab data={data} cb={hubCb} slots={slots} /> : null}
           {tab === 'record' ? <RecordTab data={data} cb={hubCb} slots={slots} /> : null}
@@ -2018,7 +2020,34 @@ function LeagueSkinRows({ skin }: { skin: HubLeagueSkin }) {
   )
 }
 
-function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks; busyField: string | null }) {
+/**
+ * First, and never folded: at the bottom of General nobody found it (owner, 2026-12-24). An AllFantasy league's picker is
+ * one of its editors. An imported league has none, because its rules are the host's, so its picker opens right here.
+ */
+function LeagueSkinSection({ data, cb, picker }: { data: HubViewData; cb: HubCallbacks; picker?: ReactNode }) {
+  const [picking, setPicking] = useState(false)
+  const editorOpen = useContext(HubInline)?.open?.card === 'skin'
+  if (data.leagueSkin === null) return null
+  const imported = Boolean(data.importedFrom)
+  const showPicker = imported && picking && picker != null && !editorOpen
+  return (
+    <Card
+      id="skin"
+      title="League skin"
+      action={
+        <EditButton
+          show={data.canEdit && (!imported || (picker != null && !editorOpen))}
+          label={showPicker ? 'Done' : 'Change skin'}
+          onClick={() => (imported ? setPicking(!picking) : cb.onOpenEditor('skin'))}
+        />
+      }
+    >
+      {showPicker ? <div className="af-lsh-card-body">{picker}</div> : data.leagueSkin ? <LeagueSkinRows skin={data.leagueSkin} /> : <Loading lines={1} />}
+    </Card>
+  )
+}
+
+function SetupTab({ data, cb, busyField, skinPicker }: { data: HubViewData; cb: HubCallbacks; busyField: string | null; skinPicker?: ReactNode }) {
   const { t } = useT()
   const inlineLayout = useContext(HubSleeperLayout)
   const inline = useContext(HubInline)
@@ -2033,13 +2062,7 @@ function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks
 
   return (
     <>
-      {/* First, and never folded: at the bottom of General nobody found it (owner, 2026-12-24). An imported league has
-          none yet, since a sync from its host would erase the skin. */}
-      {data.leagueSkin === null || data.importedFrom ? null : (
-        <Card id="skin" title="League skin" action={<EditButton show={edit} label="Change skin" onClick={() => cb.onOpenEditor('skin')} />}>
-          {data.leagueSkin ? <LeagueSkinRows skin={data.leagueSkin} /> : <Loading lines={1} />}
-        </Card>
-      )}
+      <LeagueSkinSection data={data} cb={cb} picker={skinPicker} />
 
       <Card id="general" fold="open" title="General Settings" action={<EditButton show={edit} onClick={() => cb.onOpenEditor('general')} />}>
         <div className="af-lsh-card-body" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>

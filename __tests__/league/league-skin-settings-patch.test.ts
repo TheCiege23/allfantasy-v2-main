@@ -39,6 +39,7 @@ import { executeLeagueSettingsPatch } from '@/lib/league/execute-league-settings
 import { LEAGUE_CUSTOM_SKIN_SETTINGS_KEY as KEY } from '@/lib/league/leagueCustomSkin'
 
 let settingsInDb: Record<string, unknown>
+let platform: string
 
 function settingsWrites(): Record<string, unknown>[] {
   return m.prisma.league.update.mock.calls.map((c) => c[0].data).filter((d) => 'settings' in d).map((d) => d.settings)
@@ -47,9 +48,10 @@ function settingsWrites(): Record<string, unknown>[] {
 beforeEach(() => {
   vi.clearAllMocks()
   m.hasAccess = true
+  platform = 'manual'
   settingsInDb = { af_waiver_extras: { kept: true } }
   const leagueRow = {
-    id: 'L', platform: 'manual', leagueSize: 12, timezone: 'UTC', teams: [], leagueSettings: null,
+    id: 'L', get platform() { return platform }, leagueSize: 12, timezone: 'UTC', teams: [], leagueSettings: null,
     get settings() { return settingsInDb },
   }
   m.prisma.league.findFirst.mockImplementation(async () => leagueRow)
@@ -65,6 +67,19 @@ describe('the league skin through executeLeagueSettingsPatch', () => {
     expect(res.status).toBe(200)
     expect(settingsWrites().at(-1)).toEqual({ af_waiver_extras: { kept: true }, [KEY]: 'cyberpunk' })
   })
+
+  it.each(['sleeper', 'yahoo', 'espn', 'fantrax', 'mfl', 'fleaflicker'])(
+    'accepts a skin for a league imported from %s, with and without the settings section',
+    async (from) => {
+      platform = from
+      for (const opts of [{ section: 'general' as const }, undefined]) {
+        m.prisma.league.update.mockClear()
+        const res = await executeLeagueSettingsPatch('u', { leagueId: 'L', leagueSkin: 'noir' }, opts)
+        expect(res.status).toBe(200)
+        expect(settingsWrites().at(-1)).toEqual({ af_waiver_extras: { kept: true }, [KEY]: 'noir' })
+      }
+    },
+  )
 
   it('without the plan, picking a skin is refused and nothing is written', async () => {
     m.hasAccess = false

@@ -118,6 +118,8 @@ import { resolveLeagueScope } from '@/lib/core-app/finderLeaguePicks'
 import { getFinderLeaguePicks } from '@/lib/core-app/finderLeaguePicksStore'
 import { getLeaguePreferences } from '@/lib/core-app/leaguePreferencesStore'
 import { getViewerPersonalSkin } from '@/lib/league/personalSkinStore'
+import { getPickedLeagueSkin } from '@/lib/league/leagueCustomSkinStore'
+import { coreShellLeagueLook } from '@/lib/core-app/coreShellLeagueLook'
 import { hasSmsConsent } from '@/lib/sms/smsConsent'
 import { shouldShowTeamFollowPrompt } from '@/lib/follows/teamFollows'
 import { followKeyFor, isFollowingPlayer } from '@/lib/follows/playerFollows'
@@ -1201,6 +1203,8 @@ export default async function AfCorePage({
   const selectedLeagueRead = leagueCtx ? leagueCtx.league().catch(() => null) : Promise.resolve(null)
   /* Keep an early rejection from surfacing before its await, like the other shell reads. */
   selectedLeagueRead.catch(() => undefined)
+  /* The skin its commissioner picked, on whichever copy of the league holds it. Never throws; a pick on this copy costs no query. */
+  const pickedSkinRead = selectedLeagueRead.then((league) => getPickedLeagueSkin(league))
 
   /*
    * ── THE SHELL'S READS, TOGETHER ───────────────────────────────────────────
@@ -1482,6 +1486,8 @@ export default async function AfCorePage({
   const selectedLeaguePlatform = selectedLeagueRecord?.platform ?? selectedLeagueRow?.platform ?? null
   /* Dynasty Era identity for a dynasty ?league=, native or imported (lib/core-app/coreShellDynasty.ts). */
   const dynastyEra = coreShellDynasty(selectedLeagueRow, selectedLeagueRecord)
+  /* The league's skin, as /league/[id] shows it (lib/core-app/coreShellLeagueLook.ts). */
+  const leagueLook = coreShellLeagueLook(selectedLeagueRecord ?? selectedLeagueRow, await pickedSkinRead)
 
   // The Updates menu's "Fix lineup in <platform> ↗" for an imported league (lib/core-app/shellLineupHandoff.ts).
   const lineupHandoff =
@@ -1872,6 +1878,7 @@ export default async function AfCorePage({
       journeyViewerId={userId}
       viewerId={userId}
       personalSkin={viewerPersonalSkin}
+      leagueLook={leagueLook}
       welcomeUsername={shellUser?.username}
       nativeLeague={!!selectedLeagueId && !!selectedLeaguePlatform && !isImportedPlatform(selectedLeaguePlatform)}
       /* Redraft identity for a native or positively-redraft imported ?league= (lib/core-app/coreShellRedraftIdentity.ts); null = default look. */

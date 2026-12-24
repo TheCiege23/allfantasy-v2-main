@@ -54,6 +54,7 @@ import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { resolveLegacySettingsPanel } from '@/lib/league-settings-home/settingsEntryRouting'
 import type { SettingsSubPageId } from '@/lib/league-settings-home/buildLeagueSettingsHome'
 import { PlayerCsvDownload } from '@/components/league-export/PlayerCsvDownload'
+import { ImportedLeagueSkin } from '@/components/league-settings/ImportedLeagueSkin'
 import {
   initialsFromName,
   leagueAvatarSrc,
@@ -169,11 +170,14 @@ function ImportedLeagueSummary({
   displayLeague,
   platform,
   sleeperLeagueId,
+  skinAccess,
 }: {
   league: LeagueShellLeague
   displayLeague: UserLeague
   platform: string
   sleeperLeagueId: string | null
+  /** What the viewer may do with the league's skin; null while it loads, and the card waits for it. */
+  skinAccess: { canEdit: boolean; hasAfCommissionerSub: boolean } | null
 }) {
   const { t } = useLanguage()
   const settings = (league.settings && typeof league.settings === 'object' && !Array.isArray(league.settings)
@@ -245,6 +249,9 @@ function ImportedLeagueSummary({
           </a>
         ) : null}
       </div>
+      {skinAccess ? (
+        <ImportedLeagueSkin leagueId={league.id} league={league} {...skinAccess} cardClassName="rounded-xl border border-[#262c6a] bg-white/[0.03] p-4" />
+      ) : null}
       <PlayerCsvDownload leagueId={league.id} />
     </div>
   )
@@ -290,6 +297,7 @@ export function LeagueSettingsModal(props: LeagueSettingsModalProps) {
   /** Avoid treating `!idpLeague` as definitive until `/idp/config` has responded (prevents flashing off IDP tab). */
   const [idpConfigLoaded, setIdpConfigLoaded] = useState(false)
   const [hasAfCommissionerSub, setHasAfCommissionerSub] = useState(false)
+  const [skinAccess, setSkinAccess] = useState<{ canEdit: boolean; hasAfCommissionerSub: boolean } | null>(null)
 
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 768px)')
@@ -346,11 +354,15 @@ export function LeagueSettingsModal(props: LeagueSettingsModalProps) {
     let cancelled = false
     fetch(`/api/league/settings?leagueId=${encodeURIComponent(league.id)}`, { credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: { hasAfCommissionerSub?: boolean } | null) => {
-        if (!cancelled) setHasAfCommissionerSub(Boolean(d?.hasAfCommissionerSub))
+      .then((d: { hasAfCommissionerSub?: boolean; canEdit?: boolean } | null) => {
+        if (cancelled) return
+        setHasAfCommissionerSub(Boolean(d?.hasAfCommissionerSub))
+        setSkinAccess({ canEdit: Boolean(d?.canEdit), hasAfCommissionerSub: Boolean(d?.hasAfCommissionerSub) })
       })
       .catch(() => {
-        if (!cancelled) setHasAfCommissionerSub(false)
+        if (cancelled) return
+        setHasAfCommissionerSub(false)
+        setSkinAccess({ canEdit: false, hasAfCommissionerSub: false })
       })
     return () => {
       cancelled = true
@@ -595,6 +607,7 @@ export function LeagueSettingsModal(props: LeagueSettingsModalProps) {
                     displayLeague={displayLeague}
                     platform={importedPlatform}
                     sleeperLeagueId={sleeperLeagueId}
+                    skinAccess={skinAccess}
                   />
                 ) : isCommissioner && mainTab === 'general' && !onOpenSettingsHome ? (
                   <CommissionerLeagueSettingsShell

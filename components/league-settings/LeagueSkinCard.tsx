@@ -32,6 +32,7 @@ export function LeagueSkinCard({
   canEdit,
   hasAfCommissionerSub,
   cardClassName,
+  headingHidden = false,
   onSave,
 }: {
   league: Parameters<typeof leagueConceptArtUrl>[0]
@@ -39,6 +40,8 @@ export function LeagueSkinCard({
   canEdit: boolean
   hasAfCommissionerSub: boolean
   cardClassName: string
+  /** The card it sits in already shows the title; the heading then only names the picker for screen readers. */
+  headingHidden?: boolean
   onSave: (skin: Choice) => void
 }) {
   const { t } = useLanguage()
@@ -90,7 +93,7 @@ export function LeagueSkinCard({
   return (
     <section className={cardClassName} data-testid="league-settings-skin">
       <div className="mb-1 flex items-center justify-between gap-3">
-        <h3 id="league-skin-heading" className="text-[13px] font-bold uppercase tracking-wide text-cyan-200/90">{t('lsHub.skin.title')}</h3>
+        <h3 id="league-skin-heading" className={headingHidden ? 'sr-only' : 'text-[13px] font-bold uppercase tracking-wide text-cyan-200/90'}>{t('lsHub.skin.title')}</h3>
         {locked ? (
           <a
             href={upgradePathForPlan('af_commissioner', { feature: 'league_skins' })}
