@@ -25,8 +25,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '7e97b2a17a2e024a5ea447d5709282b8df07fd57'
-          fetch-depth: 2
+          ref: 'eeb40e5a8e1c0505e4e20fe614e65b38191dafd9'
+          fetch-depth: 3
           persist-credentials: false
       - name: Verify exact Core checkout
         id: source
@@ -35,24 +35,35 @@ jobs:
         run: |
           set -eu
           git log -1 --format='%H %T %P'
-          test "$(git rev-parse HEAD)" = '7e97b2a17a2e024a5ea447d5709282b8df07fd57'
-          test "$(git rev-parse HEAD^)" = '90faf752f0fc33a035bb5b6a5b8d4b9c49ec2fd4'
-          test "$(git rev-parse HEAD^{tree})" = 'ca9793588af9d7c34a70a019e0213aa6e7a40567'
-          git diff --stat HEAD^ HEAD
-          test "$(git diff --name-only HEAD^ HEAD | wc -l)" = 8
-          git diff --check HEAD^ HEAD
-          [[ "$BASE" =~ ^[0-9a-f]{40}$ ]]
-          git diff --binary HEAD^ HEAD > "$RUNNER_TEMP/core.patch"
-          git diff --raw --no-abbrev HEAD^ HEAD > "$RUNNER_TEMP/core.files"
+          test "$(git rev-parse HEAD)" = 'eeb40e5a8e1c0505e4e20fe614e65b38191dafd9'
+          test "$(git rev-parse HEAD^)" = '7e97b2a17a2e024a5ea447d5709282b8df07fd57'
+          test "$(git rev-parse HEAD^^)" = '90faf752f0fc33a035bb5b6a5b8d4b9c49ec2fd4'
+          test "$(git rev-parse HEAD^{tree})" = 'd2e374b5f651a15a391105ab892f3e750bbc03b6'
+          test "$BASE" = 'fbed246ba74f5cdb23ce4d38148e4f903cb0280c'
+          git diff --check HEAD^^ HEAD
+          git diff --binary HEAD^^ HEAD > "$RUNNER_TEMP/core.patch"
           git fetch --no-tags --depth=1 https://github.com/TheCiege23/allfantasy-v2-main.git "$BASE"
-          test "$(git rev-parse FETCH_HEAD)" = "$BASE"
-          git diff --quiet HEAD^ "$BASE" -- package.json package-lock.json .nvmrc scripts/railway* scripts/lib/layout-css-gate.cjs scripts/ts-error-ratchet.mjs
-          git fetch --no-tags --depth=1 https://github.com/TheCiege23/allfantasy-v2-main.git bd6c674b2718368e76d56896d3d75a517c5694e6
-          git diff --quiet bd6c674b2718368e76d56896d3d75a517c5694e6 "$BASE" -- .github/workflows
+          test "$(git rev-parse FETCH_HEAD^{tree})" = 'a901950bc2d98a0f4e94c68cfc91e39ae99d16e7'
+          git diff --quiet HEAD^^ "$BASE" -- package.json package-lock.json .nvmrc scripts/railway-clean-next-build.cjs scripts/railway-tailwind-prebuild.cjs scripts/railway-loader-cache-purge.cjs scripts/railway-postbuild-css-audit.cjs scripts/lib/layout-css-gate.cjs scripts/ts-error-ratchet.mjs
           git switch --detach "$BASE"
-          git apply --index "$RUNNER_TEMP/core.patch"
-          git diff --cached --raw --no-abbrev > "$RUNNER_TEMP/integrated.files"
-          diff -u "$RUNNER_TEMP/core.files" "$RUNNER_TEMP/integrated.files"
+          git apply --3way --index "$RUNNER_TEMP/core.patch"
+          git diff --cached --check
+          git diff --cached --stat
+          test "$(git diff --cached --name-only | wc -l)" = 8
+          test "$(git diff --cached --numstat | awk '{a+=$1; d+=$2} END {print a,d}')" = '205 43'
+          while read -r hash file; do
+            test "$(git rev-parse ":$file")" = "$hash"
+            test "$(git ls-files -s -- ":(literal)$file" | cut -d' ' -f1)" = 100644
+          done <<'FILES'
+          5afdd66356d2cb8abe63e4418cca92a0a2b40cc0 __tests__/core-app/dash34-read-overlap.test.ts
+          82f0d891c2d088828d4679b99372baff7f749933 __tests__/core-home-cards-stream.test.tsx
+          98555a1d64f49a5a60d37e404a97941f9dcd6d35 __tests__/core-page-shell-first.test.tsx
+          710f8109099fd2bf8ce892bc7753a5ad3a14e5bb app/core/(shell)/[[...screen]]/page.tsx
+          4477486c7870f0eb54de7fdfcd9184136398251c components/core-app/home/HomePanels.tsx
+          e68c9e2654e3539b13e542d4005c19300775a060 lib/core-app/dash34.ts
+          89a993a667d3b678a0573d5d68127f934e7b942d lib/core-app/homeReadBudget.ts
+          70d4025cd3bce45738f7c5ab690aaf0bef5178db lib/core-app/messages/homePanels.ts
+          FILES
           tree=$(git write-tree)
           echo "Verified baseline=$BASE integrated tree=$tree"
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
@@ -117,8 +128,8 @@ jobs:
           df -h / /mnt
       - uses: actions/checkout@v4
         with:
-          ref: '7e97b2a17a2e024a5ea447d5709282b8df07fd57'
-          fetch-depth: 2
+          ref: 'eeb40e5a8e1c0505e4e20fe614e65b38191dafd9'
+          fetch-depth: 3
           persist-credentials: false
       - name: Verify exact Core checkout
         id: source
@@ -127,24 +138,35 @@ jobs:
         run: |
           set -eu
           git log -1 --format='%H %T %P'
-          test "$(git rev-parse HEAD)" = '7e97b2a17a2e024a5ea447d5709282b8df07fd57'
-          test "$(git rev-parse HEAD^)" = '90faf752f0fc33a035bb5b6a5b8d4b9c49ec2fd4'
-          test "$(git rev-parse HEAD^{tree})" = 'ca9793588af9d7c34a70a019e0213aa6e7a40567'
-          git diff --stat HEAD^ HEAD
-          test "$(git diff --name-only HEAD^ HEAD | wc -l)" = 8
-          git diff --check HEAD^ HEAD
-          [[ "$BASE" =~ ^[0-9a-f]{40}$ ]]
-          git diff --binary HEAD^ HEAD > "$RUNNER_TEMP/core.patch"
-          git diff --raw --no-abbrev HEAD^ HEAD > "$RUNNER_TEMP/core.files"
+          test "$(git rev-parse HEAD)" = 'eeb40e5a8e1c0505e4e20fe614e65b38191dafd9'
+          test "$(git rev-parse HEAD^)" = '7e97b2a17a2e024a5ea447d5709282b8df07fd57'
+          test "$(git rev-parse HEAD^^)" = '90faf752f0fc33a035bb5b6a5b8d4b9c49ec2fd4'
+          test "$(git rev-parse HEAD^{tree})" = 'd2e374b5f651a15a391105ab892f3e750bbc03b6'
+          test "$BASE" = 'fbed246ba74f5cdb23ce4d38148e4f903cb0280c'
+          git diff --check HEAD^^ HEAD
+          git diff --binary HEAD^^ HEAD > "$RUNNER_TEMP/core.patch"
           git fetch --no-tags --depth=1 https://github.com/TheCiege23/allfantasy-v2-main.git "$BASE"
-          test "$(git rev-parse FETCH_HEAD)" = "$BASE"
-          git diff --quiet HEAD^ "$BASE" -- package.json package-lock.json .nvmrc scripts/railway* scripts/lib/layout-css-gate.cjs scripts/ts-error-ratchet.mjs
-          git fetch --no-tags --depth=1 https://github.com/TheCiege23/allfantasy-v2-main.git bd6c674b2718368e76d56896d3d75a517c5694e6
-          git diff --quiet bd6c674b2718368e76d56896d3d75a517c5694e6 "$BASE" -- .github/workflows
+          test "$(git rev-parse FETCH_HEAD^{tree})" = 'a901950bc2d98a0f4e94c68cfc91e39ae99d16e7'
+          git diff --quiet HEAD^^ "$BASE" -- package.json package-lock.json .nvmrc scripts/railway-clean-next-build.cjs scripts/railway-tailwind-prebuild.cjs scripts/railway-loader-cache-purge.cjs scripts/railway-postbuild-css-audit.cjs scripts/lib/layout-css-gate.cjs scripts/ts-error-ratchet.mjs
           git switch --detach "$BASE"
-          git apply --index "$RUNNER_TEMP/core.patch"
-          git diff --cached --raw --no-abbrev > "$RUNNER_TEMP/integrated.files"
-          diff -u "$RUNNER_TEMP/core.files" "$RUNNER_TEMP/integrated.files"
+          git apply --3way --index "$RUNNER_TEMP/core.patch"
+          git diff --cached --check
+          git diff --cached --stat
+          test "$(git diff --cached --name-only | wc -l)" = 8
+          test "$(git diff --cached --numstat | awk '{a+=$1; d+=$2} END {print a,d}')" = '205 43'
+          while read -r hash file; do
+            test "$(git rev-parse ":$file")" = "$hash"
+            test "$(git ls-files -s -- ":(literal)$file" | cut -d' ' -f1)" = 100644
+          done <<'FILES'
+          5afdd66356d2cb8abe63e4418cca92a0a2b40cc0 __tests__/core-app/dash34-read-overlap.test.ts
+          82f0d891c2d088828d4679b99372baff7f749933 __tests__/core-home-cards-stream.test.tsx
+          98555a1d64f49a5a60d37e404a97941f9dcd6d35 __tests__/core-page-shell-first.test.tsx
+          710f8109099fd2bf8ce892bc7753a5ad3a14e5bb app/core/(shell)/[[...screen]]/page.tsx
+          4477486c7870f0eb54de7fdfcd9184136398251c components/core-app/home/HomePanels.tsx
+          e68c9e2654e3539b13e542d4005c19300775a060 lib/core-app/dash34.ts
+          89a993a667d3b678a0573d5d68127f934e7b942d lib/core-app/homeReadBudget.ts
+          70d4025cd3bce45738f7c5ab690aaf0bef5178db lib/core-app/messages/homePanels.ts
+          FILES
           tree=$(git write-tree)
           echo "Verified baseline=$BASE integrated tree=$tree"
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
