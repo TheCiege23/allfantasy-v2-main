@@ -227,7 +227,7 @@ import { getWeekAll, scoredMatchupLeagueIds } from '@/lib/core-app/weekAll'
 import { buildWeeklyRoutine, getRoutineFacts } from '@/lib/core-app/weeklyRoutine'
 import { WeekHistoryNotice } from '@/components/core-app/WeekHistoryNotice'
 import WeekBoard from '@/components/core-app/boards/WeekBoard'
-import { getWeekBoard, getRivalryRadar } from '@/lib/core-app/weekBoard'
+import { getHomeWeekBoard, getWeekBoard, getRivalryRadar } from '@/lib/core-app/weekBoard'
 import { getSeasonOutlook } from '@/lib/core-app/seasonOutlook'
 import { readOddsHistory } from '@/lib/core-app/seasonOutlookOddsHistory'
 import { buildWeeklyBlueprint } from '@/lib/core-app/weeklyBlueprint'
@@ -4390,7 +4390,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
          * on this branch and 'week' on the other caller above, so the two are
          * mutually exclusive and nothing is fetched twice.
          */
-        const schedule = traceCard('schedule', () => getWeekBoard(userId, homeWeekLeagues)).catch(() => null)
+        const schedule = traceCard('schedule', () => getHomeWeekBoard(userId, homeWeekLeagues)).catch(() => null)
 
         /*
          * Trades that landed in the last fortnight. Reads the cache the

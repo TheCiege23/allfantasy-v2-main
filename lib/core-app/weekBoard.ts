@@ -16,6 +16,8 @@ import { leagueImageUrl, managerArtUrl } from './leagueArt'
 import { MIN_WEEKS_FOR_PROJECTION } from './weekBoardRules'
 import type { EliminationSettle } from './eliminationSettle'
 import { loadEliminationSettle } from './eliminationSettleLoader'
+import { readMatchupFacts, readWeeklyResults, type MatchupFactRow } from './weeklyResultRows'
+import { rowsForThisWeek, type WeekMarker } from './thisWeekRows'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { readExtraMatchupView } from '@/lib/redraft/oddTeamExtraMatchup'
 import type { ExtraMatchupView } from '@/lib/redraft/oddTeamExtraMatchupRules'
@@ -417,7 +419,13 @@ type LeagueMeta = {
   imageUrl: string | null
 }
 
-export async function readWeeklyHistory(userId: string, leagues: LeagueInput[], identityLeagues: LeagueInput[] = leagues): Promise<History | null> {
+export async function readWeeklyHistory(
+  userId: string,
+  leagues: LeagueInput[],
+  identityLeagues: LeagueInput[] = leagues,
+  /** Keep only what your own games this week need (`rowsForThisWeek`). Every other team's history is then partial. */
+  options: { thisWeekOnly?: boolean } = {},
+): Promise<History | null> {
   const platformIds = leagues
     .map((l) => l.platformLeagueId)
     .filter((v): v is string => typeof v === 'string' && v.length > 0)
@@ -445,19 +453,8 @@ export async function readWeeklyHistory(userId: string, leagues: LeagueInput[], 
 
   let historyIncomplete = [...scopesByPid.values()].some(s => s.size > 1)
   const [rawRows, teams, mine, priorFacts, periodMetadata] = await Promise.all([
-    prisma.weeklyMatchup.findMany({
-      where: { leagueId: { in: platformIds } },
-      select: {
-        leagueId: true,
-        seasonYear: true,
-        week: true,
-        rosterId: true,
-        matchupId: true,
-        pointsFor: true,
-        pointsAgainst: true,
-        win: true,
-      },
-    }),
+    // Packed: this is every week of every season, tens of thousands of rows on a big account.
+    readWeeklyResults(platformIds),
     /*
      * Every team in these leagues, not just the user's — this is what names an
      * OPPONENT. Without it a rivalry card can only say "roster 7", and a rivalry
@@ -497,65 +494,15 @@ export async function readWeeklyHistory(userId: string, leagues: LeagueInput[], 
      * every platform's historical backfill writes per-week rows here, keyed on the INTERNAL
      * league id, and nothing folded them into a projection until now.
      *
-     * 🛑 THE try/catch IS NOT A `.catch()`, AND THAT DISTINCTION IS THE BUG THIS SHIPPED WITH.
-     * `prisma.matchupFact.findMany(...).catch(...)` reads a PROPERTY before it builds a promise.
-     * Where the delegate is absent, the throw is SYNCHRONOUS — no promise exists yet, so
-     * `.catch` never runs, `Promise.all` rejects, and `readHistory` returns null. A board that
-     * the current season could fill perfectly well goes blank, which is the exact opposite of
-     * what the fail-open was written to guarantee. It was caught by seven red tests in a suite
-     * whose prisma mock lists the two delegates this module used to read.
-     *
      * A league with no imported history is the NORMAL case; the fold is additive by
      * construction, and neither an empty result nor a failed read may cost the reader a board.
      */
-    (async () => {
-      try {
-        return await prisma.matchupFact.findMany({
-          where: { leagueId: { in: [...platformIdByLeagueId.keys()] } },
-          select: {
-            leagueId: true,
-            season: true,
-            weekOrPeriod: true,
-            teamA: true,
-            teamB: true,
-            scoreA: true,
-            scoreB: true,
-          },
-        })
-      } catch {
-        historyIncomplete = true
-        return [] as Array<{
-          leagueId: string
-          season: number | null
-          weekOrPeriod: number
-          teamA: string
-          teamB: string
-          scoreA: number
-          scoreB: number
-        }>
-      }
-    })(),
+    readMatchupFacts([...platformIdByLeagueId.keys()]).catch((): MatchupFactRow[] => {
+      historyIncomplete = true
+      return []
+    }),
     readLeagueWeekMetadata(leagues.map((l) => l.id), 'internal', () => { historyIncomplete = true }),
   ])
-
-  // WeeklyMatchup has no provider column. Ambiguous external IDs are withheld,
-  // never assigned to either provider; canonical MatchupFact history remains usable.
-  const rows: MatchupRow[] = rawRows.flatMap(r => {
-    const scope = uniqueScope(r.leagueId)
-    return scope ? [{ ...r, leagueId: scope }] : []
-  })
-
-  const heldRows = new Set(rows.map(r => `${r.leagueId}|${r.seasonYear}|${r.week}|${r.rosterId}`))
-  const factRows = priorSeasonRowsFromFacts(priorFacts, platformIdByLeagueId, new Set())
-  let nextPair = rows.reduce((max, r) => Math.max(max, r.matchupId ?? 0), 0)
-  // Fill absent complete games, including gaps within a partially imported season.
-  // An orphan live row is preserved rather than overwritten by an older snapshot.
-  let priorRows = pairRows(factRows).flatMap(p => {
-    const key = (r: MatchupRow) => `${r.leagueId}|${r.seasonYear}|${r.week}|${r.rosterId}`
-    if (heldRows.has(key(p.a)) || heldRows.has(key(p.b))) return []
-    const matchupId = ++nextPair
-    return [{ ...p.a, matchupId }, { ...p.b, matchupId }]
-  })
 
   // Keep the metadata and partial-read status even when no matchup rows exist.
 
@@ -619,6 +566,77 @@ export async function readWeeklyHistory(userId: string, leagues: LeagueInput[], 
     if (avatar) rosterAvatars.set(`${pid}:${t.externalId}`, avatar)
   }
 
+  const scopeForMetadata = (l: { id: string; platformLeagueId: string | null }) => {
+    const input = leagues.find(x => x.id === l.id)
+    return input ? weeklyScopeKey(input) : uniqueScope(l.platformLeagueId)
+  }
+  // Each league owns its scoring calendar; portfolio-wide period voting drops other sports.
+  const finishedNfl = await loadFinishedNflWeeks(
+    periodMetadata.flatMap((l) => {
+      const week = leagueWeekFromSettings(l.settings)
+      return String(l.sport ?? '').toUpperCase() === 'NFL' && l.season != null && week != null ? [{ season: l.season, week }] : []
+    }),
+  )
+  const progressByLeague = new Map(periodMetadata.map((l) => [scopeForMetadata(l), leagueWeekProgress(l, finishedNfl)]))
+  const metadataByLeague = new Map(periodMetadata.map((l) => [scopeForMetadata(l), l]))
+
+  // WeeklyMatchup has no provider column. Ambiguous external IDs are withheld,
+  // never assigned to either provider; canonical MatchupFact history remains usable.
+  const markers = new Map<string, WeekMarker>()
+  if (options.thisWeekOnly) {
+    for (const [scope, metadata] of metadataByLeague) {
+      const week = progressByLeague.get(scope)?.currentWeek
+      if (!scope || metadata.season == null || week == null) continue
+      // The synced week or the next (`currentScheduledLeagueWeek`), or a Fantrax league's own calendar week.
+      markers.set(scope, { season: metadata.season, weeks: [week, week + 1, metadata.calendarWeek ?? week] })
+    }
+  }
+  const kept = options.thisWeekOnly
+    ? rowsForThisWeek({
+        results: rawRows,
+        facts: priorFacts,
+        scopeOfResult: uniqueScope,
+        scopeOfFact: (id) => platformIdByLeagueId.get(id) ?? null,
+        markers,
+        mine: myRosters,
+      })
+    : { results: rawRows, facts: priorFacts }
+  const rows: MatchupRow[] = kept.results.flatMap(r => {
+    const scope = uniqueScope(r.leagueId)
+    return scope ? [{ ...r, leagueId: scope }] : []
+  })
+
+  /* Every live roster-week, narrowed read or not: a fact is a gap only when NEITHER side has a live row. */
+  const held = new Map<string, Map<number, Set<string>>>()
+  const weekKey = (season: number, week: number) => season * 1000 + week
+  if (kept.facts.length > 0) for (const r of rawRows) {
+    let weeks = held.get(r.leagueId)
+    if (!weeks) held.set(r.leagueId, (weeks = new Map()))
+    const key = weekKey(r.seasonYear, r.week)
+    const rosters = weeks.get(key)
+    if (rosters) rosters.add(r.rosterId)
+    else weeks.set(key, new Set([r.rosterId]))
+  }
+  const heldByScope = new Map<string, Map<number, Set<string>>>()
+  for (const [platformId, weeks] of held) {
+    const scope = uniqueScope(platformId)
+    if (scope) heldByScope.set(scope, weeks)
+  }
+  const factRows = priorSeasonRowsFromFacts(kept.facts, platformIdByLeagueId, new Set())
+  let nextPair = rows.reduce((max, r) => Math.max(max, r.matchupId ?? 0), 0)
+  // Fill absent complete games, including gaps within a partially imported season.
+  // An orphan live row is preserved rather than overwritten by an older snapshot.
+  let priorRows: MatchupRow[] = []
+  // A fact is always two consecutive rows, its own two sides.
+  for (let i = 0; i + 1 < factRows.length; i += 2) {
+    const a = factRows[i]
+    const b = factRows[i + 1]
+    const rosters = heldByScope.get(a.leagueId)?.get(weekKey(a.seasonYear, a.week))
+    if (rosters && (rosters.has(a.rosterId) || rosters.has(b.rosterId))) continue
+    const matchupId = ++nextPair
+    priorRows.push({ ...a, matchupId }, { ...b, matchupId })
+  }
+
   const native = nativeIds.length ? await readNativeWeeklyHistory(userId, nativeIds).catch(() => {
     historyIncomplete = true
     return null
@@ -637,34 +655,28 @@ export async function readWeeklyHistory(userId: string, leagues: LeagueInput[], 
     for (const [k, v] of native.avatars) rosterAvatars.set(k, v)
     for (const [k, v] of native.mine) myRosters.set(k, v)
   }
-  const scopeForMetadata = (l: { id: string; platformLeagueId: string | null }) => {
-    const input = leagues.find(x => x.id === l.id)
-    return input ? weeklyScopeKey(input) : uniqueScope(l.platformLeagueId)
-  }
-  // Each league owns its scoring calendar; portfolio-wide period voting drops other sports.
-  const finishedNfl = await loadFinishedNflWeeks(
-    periodMetadata.flatMap((l) => {
-      const week = leagueWeekFromSettings(l.settings)
-      return String(l.sport ?? '').toUpperCase() === 'NFL' && l.season != null && week != null ? [{ season: l.season, week }] : []
-    }),
-  )
-  const progressByLeague = new Map(periodMetadata.map((l) => [scopeForMetadata(l), leagueWeekProgress(l, finishedNfl)]))
-  const metadataByLeague = new Map(periodMetadata.map((l) => [scopeForMetadata(l), l]))
   const periodsByLeague = new Map<string, { season: number; week: number }>(native?.periods)
+  const rowsByLeague = new Map<string, MatchupRow[]>()
+  for (const r of rows) {
+    const list = rowsByLeague.get(r.leagueId)
+    if (list) list.push(r)
+    else rowsByLeague.set(r.leagueId, [r])
+  }
   for (const pid of new Set(leagues.map(weeklyScopeKey))) {
     if (periodsByLeague.has(pid)) continue
+    const leagueRows = rowsByLeague.get(pid) ?? []
     const metadata = metadataByLeague.get(pid)
     const currentWeek = progressByLeague.get(pid)?.currentWeek
     if (metadata?.season != null && currentWeek != null) {
       // NFL's finished slate can precede the provider marker; require the next stored schedule.
-      const scheduledWeeks = rows.filter(r => r.leagueId === pid && r.seasonYear === metadata.season && r.matchupId != null).map(r => r.week)
+      const scheduledWeeks = leagueRows.filter(r => r.seasonYear === metadata.season && r.matchupId != null).map(r => r.week)
       const week = currentScheduledLeagueWeek(metadata, metadata.season, scheduledWeeks, finishedNfl) ?? currentWeek
       periodsByLeague.set(pid, { season: metadata.season, week })
       continue
     }
     const inLeagueSeason = (r: MatchupRow) =>
       r.leagueId === pid && (metadata?.season == null || r.seasonYear === metadata.season)
-    const liveRows = rows.filter(inLeagueSeason)
+    const liveRows = leagueRows.filter(inLeagueSeason)
     const candidates = liveRows.length > 0 ? liveRows : priorRows.filter(inLeagueSeason)
     const resolved = resolveCurrentWeekFrom(candidates)
     if (resolved) periodsByLeague.set(pid, { season: resolved.season, week: resolved.week })
@@ -1061,7 +1073,20 @@ export function buildEliminationWeeks(args: {
 
 // ── 24a — Your Week ────────────────────────────────────────────────────
 
-export async function getWeekBoard(
+/** The part of the board the /core home shows. The rest needs every team's history, which it does not read. */
+export type HomeWeekBoard = Pick<
+  WeekBoard,
+  'season' | 'week' | 'coinFlips' | 'leaning' | 'unprojected' | 'withoutSchedule' | 'firstKickoffAt' | 'historyIncomplete'
+>
+
+/** Your games this week, tiered exactly as `getWeekBoard` tiers them, without the history of teams you do not play. */
+export async function getHomeWeekBoard(userId: string, leagues: LeagueInput[]): Promise<HomeWeekBoard> {
+  const { season, week, coinFlips, leaning, unprojected, withoutSchedule, firstKickoffAt, historyIncomplete } =
+    await buildWeekBoard(userId, leagues, null, true)
+  return { season, week, coinFlips, leaning, unprojected, withoutSchedule, firstKickoffAt, historyIncomplete }
+}
+
+export function getWeekBoard(
   userId: string,
   leagues: LeagueInput[],
   /**
@@ -1071,13 +1096,23 @@ export async function getWeekBoard(
    */
   focusLeagueId?: string | null,
 ): Promise<WeekBoard> {
+  return buildWeekBoard(userId, leagues, focusLeagueId, false)
+}
+
+async function buildWeekBoard(
+  userId: string,
+  leagues: LeagueInput[],
+  focusLeagueId: string | null | undefined,
+  /** For `getHomeWeekBoard` only: `model`, `eliminationWeeks` and `rivalryPlans` are not usable. */
+  thisWeekOnly: boolean,
+): Promise<WeekBoard> {
   /*
    * The phase read runs beside the history read: it is what lets the empty
    * state distinguish "nothing synced" from "season not started", and it is
    * one cached findFirst — see lib/core-app/seasonPhase.ts.
    */
   const [history, firstKickoffAt] = await Promise.all([
-    readWeeklyHistory(userId, leagues),
+    readWeeklyHistory(userId, leagues, leagues, { thisWeekOnly }),
     getFirstStatedKickoff(),
   ])
 
@@ -1226,7 +1261,7 @@ export async function getWeekBoard(
    * Decided or not, read once here so the board, Your Week and Chimmy all say the same thing.
    * Only scored weeks, most urgent first (the build order), capped. The loader never throws.
    */
-  await Promise.all(
+  if (!thisWeekOnly) await Promise.all(
     eliminationWeeks
       .filter((e) => e.yourScore != null && !e.platformLeagueId.startsWith('native:'))
       .slice(0, MAX_SETTLE_READS)
@@ -1471,7 +1506,7 @@ export async function getWeekBoard(
     season: latest?.season ?? null,
     week: latest?.week ?? null,
     historyIncomplete: history.historyIncomplete,
-    rivalryPlans: weeklyRivalryPlans(pairRows(history.rows), myRosters, rosterNames, leagueByPlatformId, periodsByLeague),
+    rivalryPlans: thisWeekOnly ? undefined : weeklyRivalryPlans(pairRows(history.rows), myRosters, rosterNames, leagueByPlatformId, periodsByLeague),
     leagueBoard,
     coinFlips,
     leaning,

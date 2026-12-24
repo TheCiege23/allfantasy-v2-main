@@ -124,6 +124,7 @@ vi.mock('@/lib/core-app/urgencyBadges', () => ({
 vi.mock('@/lib/core-app/myTeam', () => ({ getMyTeamData: (screens.myTeam = vi.fn(async () => null)) }))
 vi.mock('@/lib/core-app/seasonOutlook', () => ({ getSeasonOutlook: (screens.outlook = vi.fn(async () => null)) }))
 vi.mock('@/lib/core-app/weekBoard', () => ({
+  getHomeWeekBoard: (screens.homeWeekBoard = vi.fn(async () => null)),
   getWeekBoard: (screens.weekBoard = vi.fn(async () => null)),
   getRivalryRadar: vi.fn(async () => null),
 }))

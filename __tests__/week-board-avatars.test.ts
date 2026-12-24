@@ -48,6 +48,8 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/core-app/weeklyResultRows', async () =>
+  (await import('@/__tests__/helpers/weeklyResultRowsMock')).weeklyResultRowsFromPrisma())
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     weeklyMatchup: { findMany: mocks.weeklyFindMany },

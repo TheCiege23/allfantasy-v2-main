@@ -41,6 +41,8 @@ const db = vi.hoisted(() => ({
   follows: [] as unknown[] | null,
   facts: null as unknown,
 }))
+vi.mock('@/lib/core-app/weeklyResultRows', async () =>
+  (await import('@/__tests__/helpers/weeklyResultRowsMock')).weeklyResultRowsFromPrisma())
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     leagueTeam: { findMany: vi.fn(async () => db.teams) },

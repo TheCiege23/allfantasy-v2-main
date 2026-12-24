@@ -60,6 +60,8 @@ vi.mock('@/lib/prisma', () => {
   } })
   return { prisma, default: prisma }
 })
+vi.mock('@/lib/core-app/weeklyResultRows', async () =>
+  (await import('@/__tests__/helpers/weeklyResultRowsMock')).weeklyResultRowsFromPrisma())
 vi.mock('@/lib/af-projections/leagueRosterWeek', async (original) => ({ ...await original<object>(), loadLeagueRosterWeeks: h.rosterWeeks }))
 vi.mock('@/lib/core-app/afIntelligenceViewer', () => ({ viewerHasAfIntelligence: async () => true }))
 

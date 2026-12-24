@@ -1,7 +1,7 @@
 import '@/components/core-app/af-core.css'
 import '@/components/core-app/af-dash-schedule.css'
 import { kickoffDayLabel } from '@/lib/core-app/kickoffLabel'
-import type { WeekBoard, WeekMatchup } from '@/lib/core-app/weekBoard'
+import type { HomeWeekBoard, WeekMatchup } from '@/lib/core-app/weekBoard'
 import { DashScheduleBandView } from '@/components/core-app/screens/DashScheduleBandView'
 
 /**
@@ -50,7 +50,7 @@ export function DashScheduleBand({
   board,
   syncLabel,
 }: {
-  board: WeekBoard | null
+  board: HomeWeekBoard | null
   /** "synced 4m ago" when fresh; null when stale or unknown — never guessed. */
   syncLabel: string | null
 }) {
