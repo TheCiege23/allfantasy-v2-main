@@ -96,7 +96,7 @@ describe('English ↔ Spanish trade experience',()=>{
   })
   it('translates dynamic limits and preserves player identity and evidence numbers',()=>{
     expect(tradeVisualCopy('Josh Allen: this value is more than 7 days old.','es')).toBe('Josh Allen: este valor tiene más de 7 días.')
-    expect(tradeVisualCopy('You’d need to drop 2 players to make room.','es')).toBe('Tendrías que dar de baja a 2 jugadores para hacer sitio.')
+    expect(tradeVisualCopy('You need to drop 2 players to fit this trade.','es')).toBe('Tienes que dar de baja a 2 jugadores para que quepa este intercambio.')
     expect(tradeVisualCopy('You lose depth at RB, WR.','es')).toBe('Pierdes profundidad en RB, WR.')
   })
   it('accepts a Spanish draft-pick description without misidentifying it as a player',async()=>{
