@@ -5,6 +5,8 @@ import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useChimmyAlertPreferences } from '@/hooks/useChimmyAlertPreferences'
 import type { ChimmyAlertClass, ChimmyAlertUserPreferences } from '@/lib/chimmy-alerts/types'
 import { tOr } from '@/lib/i18n/tInterpolate'
+import { useMessages } from '@/components/i18n/useMessages'
+import { chimmyAlertMessages } from './chimmyAlertMessages'
 
 /* `id` is the stored value in `mutedClasses`; `label`/`labelKey` are display only. */
 const ALERT_CLASSES: { id: ChimmyAlertClass; label: string; labelKey: string }[] = [
@@ -101,7 +103,8 @@ export default function ChimmyAlertPreferencesPanel({
   className = '',
 }: ChimmyAlertPreferencesPanelProps) {
   const { t, tInterpolate } = useOptionalLanguage()
-  const { prefs, loading, error, saving, patch } = useChimmyAlertPreferences()
+  const m = useMessages(chimmyAlertMessages)
+  const { prefs, loading, error, saving, saveFailed, patch, refresh } = useChimmyAlertPreferences()
 
   if (loading) {
     return (
@@ -114,10 +117,18 @@ export default function ChimmyAlertPreferencesPanel({
   }
 
   if (error || !prefs) {
+    /* The hook's `error` is a transport string ("HTTP 500"): say what happened, and offer the fix. */
     return (
-      <p className={`text-xs text-red-400 ${className}`}>
-        {error ?? t('settings.chimmyAlerts.loadFailed')}
-      </p>
+      <div className={`flex flex-wrap items-center gap-3 ${className}`} role="alert" data-testid="chimmy-alerts-load-error">
+        <p className="text-xs text-red-400">{m.loadFailed}</p>
+        <button
+          type="button"
+          onClick={() => void refresh()}
+          className="min-h-[40px] rounded-lg border border-white/15 px-3 text-xs font-medium text-white/85"
+        >
+          {m.retry}
+        </button>
+      </div>
     )
   }
 
@@ -139,6 +150,12 @@ export default function ChimmyAlertPreferencesPanel({
         <h3 className="text-sm font-semibold text-white">{t('settings.chimmyAlerts.title')}</h3>
         {saving && <span className="text-[11px] text-cyan-400/70">{t('settings.chimmyAlerts.saving')}</span>}
       </div>
+      {/* These controls save as you tap. A save that fails puts the value back — and says so. */}
+      {saveFailed && !saving ? (
+        <p role="alert" className="text-xs text-red-400" data-testid="chimmy-alerts-save-error">
+          {m.saveFailed}
+        </p>
+      ) : null}
 
       {/* Alert Volume */}
       <section className="space-y-2.5">

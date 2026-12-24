@@ -13,9 +13,11 @@ import { cleanup, render } from '@testing-library/react'
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }))
 vi.mock('next-auth/react', () => ({ signIn: vi.fn() }))
-vi.mock('@/components/i18n/LanguageProviderClient', () => ({
-  useLanguage: () => ({ t: (k: string) => k, tInterpolate: (k: string) => k }),
-}))
+// `useOptionalLanguage` too: the section's own strings come through useMessages, which reads it.
+vi.mock('@/components/i18n/LanguageProviderClient', () => {
+  const value = { t: (k: string) => k, tInterpolate: (k: string) => k, language: 'en' }
+  return { useLanguage: () => value, useOptionalLanguage: () => value }
+})
 vi.mock('@/lib/connected-accounts', () => ({
   getConnectedAccounts: vi.fn(async () => ({ providers: [], hasPassword: true })),
   disconnectConnectedAccount: vi.fn(),
@@ -31,9 +33,9 @@ import { ConnectedAccountsSettingsSection } from '@/app/settings/components/sect
 
 afterEach(() => cleanup())
 
-function panelOf(container: HTMLElement, label: string): HTMLElement | null {
-  const p = [...container.querySelectorAll('p')].find((e) => e.textContent?.trim() === label)
-  return (p?.closest('.rounded-xl') as HTMLElement | null) ?? null
+/* By test id: the panels were found by their Tailwind classes, which a restyle silently breaks. */
+function panelOf(container: HTMLElement, testId: string): HTMLElement | null {
+  return container.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
 }
 
 describe('Settings › Connected Accounts in the iOS app', () => {
@@ -41,14 +43,14 @@ describe('Settings › Connected Accounts in the iOS app', () => {
 
   it('marks the sign-in providers panel to be hidden in the app', () => {
     const { container } = render(<ConnectedAccountsSettingsSection profile={profile} onRefetchProfile={() => {}} />)
-    const panel = panelOf(container, 'settings.connected.signInProviders')
+    const panel = panelOf(container, 'settings-signin-providers')
     expect(panel).not.toBeNull()
     expect(panel!.hasAttribute('data-hide-in-ios-app')).toBe(true)
   })
 
   it('control: the Discord panel stays — it is chat linking, not sign-in', () => {
     const { container } = render(<ConnectedAccountsSettingsSection profile={profile} onRefetchProfile={() => {}} />)
-    const panel = panelOf(container, 'settings.connected.discord')
+    const panel = panelOf(container, 'settings-connected-discord')
     expect(panel).not.toBeNull()
     expect(panel!.closest('[data-hide-in-ios-app]')).toBeNull()
   })

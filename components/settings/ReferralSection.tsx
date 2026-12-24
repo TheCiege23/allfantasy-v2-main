@@ -1,9 +1,11 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useCallback, useState, useEffect, useRef } from "react"
 import Link from "next/link"
-import { Copy, Check, Users, UserPlus, Gift, Loader2 } from "lucide-react"
+import { BadgeCheck, Copy, Check, Users, UserPlus, Gift, Loader2 } from "lucide-react"
 import { useLanguage } from "@/components/i18n/LanguageProviderClient"
+import { useMessages } from "@/components/i18n/useMessages"
+import { claimErrorText, referralSectionMessages } from "./referralSectionMessages"
 import { ReferralShareBar } from "@/components/referral/ReferralShareBar"
 import { ProWeekOfferCard } from "@/components/referral/ProWeekOfferCard"
 import { copyText, selectField } from "@/lib/clipboard/copyText"
@@ -30,6 +32,7 @@ type Reward = {
 
 export function ReferralSection() {
   const { t } = useLanguage()
+  const m = useMessages(referralSectionMessages)
   const [code, setCode] = useState<string | null>(null)
   const [link, setLink] = useState<string | null>(null)
   const [stats, setStats] = useState<Stats | null>(null)
@@ -43,36 +46,41 @@ export function ReferralSection() {
   const codeInputRef = useRef<HTMLInputElement>(null)
   const linkInputRef = useRef<HTMLInputElement>(null)
 
+  // Set true on mount (not only at init) so a StrictMode remount does not leave it false.
+  const mounted = useRef(true)
   useEffect(() => {
-    let cancelled = false
-    async function run() {
-      try {
-        const [linkRes, statsRes, rewardsRes] = await Promise.all([
-          fetch("/api/referral/link"),
-          fetch("/api/referral/stats"),
-          fetch("/api/referral/rewards"),
-        ])
-        if (cancelled) return
-        if (linkRes.ok) {
-          const d = await linkRes.json()
-          if (d.code) setCode(d.code)
-          if (d.link) setLink(d.link)
-        }
-        if (statsRes.ok) {
-          const d = await statsRes.json()
-          if (d.stats) setStats(d.stats)
-        }
-        if (rewardsRes.ok) {
-          const d = await rewardsRes.json()
-          if (Array.isArray(d.rewards)) setRewards(d.rewards)
-        }
-      } finally {
-        if (!cancelled) setLoading(false)
-      }
+    mounted.current = true
+    return () => {
+      mounted.current = false
     }
-    run()
-    return () => { cancelled = true }
   }, [])
+
+  /*
+   * Each read stands on its own: a dropped connection on one used to reject all three, unhandled, and
+   * the only way back was to reload the page.
+   */
+  const load = useCallback(async () => {
+    setLoading(true)
+    const read = (url: string) =>
+      fetch(url)
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null)
+    const [linkData, statsData, rewardsData] = await Promise.all([
+      read("/api/referral/link"),
+      read("/api/referral/stats"),
+      read("/api/referral/rewards"),
+    ])
+    if (!mounted.current) return
+    if (linkData?.code) setCode(linkData.code)
+    if (linkData?.link) setLink(linkData.link)
+    if (statsData?.stats) setStats(statsData.stats)
+    if (Array.isArray(rewardsData?.rewards)) setRewards(rewardsData.rewards)
+    setLoading(false)
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
 
   /*
    * lib/clipboard/copyText tries the async clipboard API, then the legacy copy command, which still
@@ -84,7 +92,7 @@ export function ReferralSection() {
     setCopyError(null)
     if (await copyText(text)) return true
     selectField(input)
-    setCopyError("Couldn't copy automatically — the text is selected, so copy it from the field.")
+    setCopyError(m.copyFailed)
     return false
   }
 
@@ -116,7 +124,7 @@ export function ReferralSection() {
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
       // A refused redeem used to vanish: the route's 400 message was read and dropped.
       if (!res.ok || !data.ok) {
-        setRedeemError(typeof data.error === "string" && data.error ? data.error : "Couldn't redeem that reward. Please try again.")
+        setRedeemError(claimErrorText(m, data.error))
       }
       if (res.ok && data.ok) {
         setRewards((prev) =>
@@ -134,7 +142,7 @@ export function ReferralSection() {
         )
       }
     } catch {
-      setRedeemError("Couldn't redeem that reward. Check your connection and try again.")
+      setRedeemError(m.claimOffline)
     } finally {
       setRedeemingId(null)
     }
@@ -148,181 +156,133 @@ export function ReferralSection() {
     )
   }
 
+  const statusOf = (status: string): { label: string; tone?: "ok" | "accent" | "warn" } => {
+    // expired and blocked are real statuses (ReferralRewardStatus); both read "Pending" before 2026-10-02.
+    if (status === "redeemed") return { label: t("settings.referral.statusClaimed"), tone: "ok" }
+    if (status === "claimable") return { label: t("settings.referral.statusReady"), tone: "accent" }
+    if (status === "expired") return { label: t("settings.referral.statusExpired") }
+    if (status === "blocked") return { label: t("settings.referral.statusBlocked"), tone: "warn" }
+    return { label: t("settings.referral.statusPending") }
+  }
+
+  const statTiles = stats
+    ? [
+        { id: "clicks", icon: Users, label: t("settings.referral.statClicks"), value: stats.clicks },
+        { id: "signups", icon: UserPlus, label: t("settings.referral.statSignups"), value: stats.signups },
+        { id: "pending-rewards", icon: Gift, label: t("settings.referral.statPendingRewards"), value: unclaimedCount(stats) },
+        { id: "redeemed-rewards", icon: BadgeCheck, label: t("settings.referral.statRedeemed"), value: stats.redeemedRewards },
+      ]
+    : []
+
   return (
-    <div className="space-y-6">
-      <div>
+    <div className="nsx-screen">
+      <header>
         <h2 className="text-lg font-semibold" style={{ color: "var(--text)" }}>
           {t("settings.referral.title")}
         </h2>
         <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
           {t("settings.referral.subtitle")}
         </p>
-      </div>
+      </header>
 
       {(code || link) && (
-        <div className="rounded-xl border p-4" style={{ borderColor: "var(--border)", background: "color-mix(in srgb, var(--panel2) 60%, transparent)" }}>
-          {code && (
-            <>
-              <label htmlFor="referral-code-input" className="text-xs font-medium" style={{ color: "var(--muted)" }}>
-                {t("settings.referral.yourCode")}
-              </label>
-              <div className="mt-2 flex flex-wrap items-center gap-2 mb-4">
+        <section className="nsx-panel nsx-stack" data-tone="accent">
+          {link ? (
+            <div>
+              <label htmlFor="referral-link-input" className="nsx-eyebrow">{t("settings.referral.yourLink")}</label>
+              <div className="nsx-copy-row">
+                <input id="referral-link-input" ref={linkInputRef} type="text" readOnly value={link} className="nsx-field" />
+                <button type="button" onClick={copyLink} data-testid="referral-copy-link" className="ns-btn-primary">
+                  {copiedLink ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+                  {copiedLink ? t("settings.referral.copied") : t("settings.referral.copyLink")}
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {link ? <ReferralShareBar referralLink={link} testIdPrefix="referral-share" omit={["copy_link"]} /> : null}
+          {code ? (
+            <div>
+              <label htmlFor="referral-code-input" className="nsx-eyebrow">{t("settings.referral.yourCode")}</label>
+              <div className="nsx-copy-row">
                 <input
                   id="referral-code-input"
                   ref={codeInputRef}
                   type="text"
                   readOnly
                   value={code}
-                  className="min-w-0 flex-1 rounded-lg border px-3 py-2 text-sm font-mono"
-                  style={{ borderColor: "var(--border)", background: "var(--bg)", color: "var(--text)" }}
+                  className="nsx-field font-mono"
                 />
-                <button
-                  type="button"
-                  onClick={copyCode}
-                  data-testid="referral-copy-code"
-                  className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium"
-                  style={{ borderColor: "var(--border)", color: "var(--text)" }}
-                >
-                  {copiedCode ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                <button type="button" onClick={copyCode} data-testid="referral-copy-code" className="ns-btn-ghost">
+                  {copiedCode ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
                   {copiedCode ? t("settings.referral.copied") : t("settings.referral.copyCode")}
                 </button>
               </div>
-            </>
-          )}
-          <label htmlFor="referral-link-input" className="text-xs font-medium" style={{ color: "var(--muted)" }}>
-            {t("settings.referral.yourLink")}
-          </label>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <input
-              id="referral-link-input"
-              ref={linkInputRef}
-              type="text"
-              readOnly
-              value={link ?? ""}
-              className="min-w-0 flex-1 rounded-lg border px-3 py-2 text-sm"
-              style={{ borderColor: "var(--border)", background: "var(--bg)", color: "var(--text)" }}
-            />
-            <button
-              type="button"
-              onClick={copyLink}
-              data-testid="referral-copy-link"
-              className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium"
-              style={{ borderColor: "var(--border)", color: "var(--text)" }}
-            >
-              {copiedLink ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-              {copiedLink ? t("settings.referral.copied") : t("settings.referral.copyLink")}
-            </button>
-          </div>
-          {copyError ? (
-            <p className="mt-2 text-xs" role="status" style={{ color: "var(--muted2)" }}>
-              {copyError}
-            </p>
+            </div>
           ) : null}
-          {link && (
-            <div className="mt-3 pt-3 border-t" style={{ borderColor: "var(--border)" }}>
-              <ReferralShareBar referralLink={link} testIdPrefix="referral-share" omit={["copy_link"]} />
-            </div>
-          )}
-          {link && (
-            <div className="mt-3">
-              <ProWeekOfferCard testId="settings-referral-pro-week-offer" />
-            </div>
-          )}
+          {copyError ? <p className="nsx-msg" role="status">{copyError}</p> : null}
+          {link ? <ProWeekOfferCard testId="settings-referral-pro-week-offer" /> : null}
+        </section>
+      )}
+
+      {!link && !code && (
+        <div role="alert" className="nsx-panel nsx-stack">
+          <p className="nsx-msg">{t("settings.referral.loadFailed")}</p>
+          <div className="nsx-actions">
+            <button type="button" onClick={() => void load()} data-testid="referral-load-retry" className="ns-btn-primary">
+              {t("settings.tryAgain")}
+            </button>
+            <Link href="/referral" className="nsx-link">{t("settings.referral.openDashboard")}</Link>
+          </div>
         </div>
       )}
 
       {/* Two across on a phone (2026-11-25, the simplify pass): four full-width tiles were ~400px. */}
       {stats && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="referral-stats-grid">
-          <div data-testid="referral-stat-clicks" className="rounded-xl border p-4" style={{ borderColor: "var(--border)" }}>
-            <div className="flex items-center gap-2">
-              <Users className="h-5 w-5" style={{ color: "var(--muted)" }} />
-              <span className="text-sm" style={{ color: "var(--muted)" }}>{t("settings.referral.statClicks")}</span>
+          {statTiles.map(({ id, icon: Icon, label, value }) => (
+            <div key={id} data-testid={`referral-stat-${id}`} className="nsx-stat">
+              <span className="nsx-stat-label"><Icon aria-hidden="true" />{label}</span>
+              <p className="nsx-stat-value">{value}</p>
             </div>
-            <p className="mt-1 text-2xl font-semibold" style={{ color: "var(--text)" }}>{stats.clicks}</p>
-          </div>
-          <div data-testid="referral-stat-signups" className="rounded-xl border p-4" style={{ borderColor: "var(--border)" }}>
-            <div className="flex items-center gap-2">
-              <UserPlus className="h-5 w-5" style={{ color: "var(--muted)" }} />
-              <span className="text-sm" style={{ color: "var(--muted)" }}>{t("settings.referral.statSignups")}</span>
-            </div>
-            <p className="mt-1 text-2xl font-semibold" style={{ color: "var(--text)" }}>{stats.signups}</p>
-          </div>
-          <div data-testid="referral-stat-pending-rewards" className="rounded-xl border p-4" style={{ borderColor: "var(--border)" }}>
-            <div className="flex items-center gap-2">
-              <Gift className="h-5 w-5" style={{ color: "var(--muted)" }} />
-              <span className="text-sm" style={{ color: "var(--muted)" }}>{t("settings.referral.statPendingRewards")}</span>
-            </div>
-            <p className="mt-1 text-2xl font-semibold" style={{ color: "var(--text)" }}>{unclaimedCount(stats)}</p>
-          </div>
-          <div data-testid="referral-stat-redeemed-rewards" className="rounded-xl border p-4" style={{ borderColor: "var(--border)" }}>
-            <span className="text-sm" style={{ color: "var(--muted)" }}>{t("settings.referral.statRedeemed")}</span>
-            <p className="mt-1 text-2xl font-semibold" style={{ color: "var(--text)" }}>{stats.redeemedRewards}</p>
-          </div>
+          ))}
         </div>
       )}
 
       {rewards.length > 0 && (
-        <div>
-          <h3 className="text-sm font-semibold mb-3" style={{ color: "var(--text)" }}>
-            {t("settings.referral.rewardsHeading")}
-          </h3>
+        <section className="nsx-panel nsx-stack" aria-labelledby="referral-rewards">
+          <h3 id="referral-rewards" className="nsx-panel-title">{t("settings.referral.rewardsHeading")}</h3>
           {redeemError ? (
-            <p className="mb-2 text-xs text-red-600" role="alert" data-testid="referral-redeem-error">
-              {redeemError}
-            </p>
+            <p className="nsx-msg" data-tone="error" role="alert" data-testid="referral-redeem-error">{redeemError}</p>
           ) : null}
-          <ul className="space-y-2">
-            {rewards.map((r) => (
-              <li
-                key={r.id}
-                className="flex items-center justify-between gap-4 rounded-xl border px-4 py-3"
-                style={{ borderColor: "var(--border)" }}
-              >
-                <div>
-                  <span className="font-medium" style={{ color: "var(--text)" }}>{r.label}</span>
-                  <span className="ml-2 text-xs" style={{ color: "var(--muted)" }}>
-                    {/* expired and blocked are real statuses (ReferralRewardStatus); both read "Pending" before 2026-10-02. */}
-                    {r.status === "redeemed"
-                      ? t("settings.referral.statusClaimed")
-                      : r.status === "claimable"
-                        ? t("settings.referral.statusReady")
-                        : r.status === "expired"
-                          ? t("settings.referral.statusExpired")
-                          : r.status === "blocked"
-                            ? t("settings.referral.statusBlocked")
-                            : t("settings.referral.statusPending")}
-                  </span>
-                  {r.helperText ? (
-                    <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
-                      {r.helperText}
+          <ul className="nsx-rows">
+            {rewards.map((r) => {
+              const status = statusOf(r.status)
+              return (
+                <li key={r.id} className="nsx-row" data-inline="true">
+                  <div className="nsx-row-copy">
+                    <p className="nsx-row-title">
+                      {r.label}
+                      <span className="nsx-pill" data-tone={status.tone}>{status.label}</span>
                     </p>
-                  ) : null}
-                </div>
-                {r.status === "claimable" && (
-                  <button
-                    type="button"
-                    disabled={redeemingId === r.id}
-                    onClick={() => redeem(r.id)}
-                    data-testid={`referral-redeem-${r.id}`}
-                    className="rounded-lg border px-3 py-1.5 text-sm font-medium disabled:opacity-50"
-                    style={{ borderColor: "var(--accent)", color: "var(--accent)" }}
-                  >
-                    {redeemingId === r.id ? <Loader2 className="h-4 w-4 animate-spin" /> : r.claimLabel ?? t("settings.referral.claim")}
-                  </button>
-                )}
-              </li>
-            ))}
+                    {r.helperText ? <p className="nsx-row-sub">{r.helperText}</p> : null}
+                  </div>
+                  {r.status === "claimable" && (
+                    <button
+                      type="button"
+                      disabled={redeemingId === r.id}
+                      onClick={() => redeem(r.id)}
+                      data-testid={`referral-redeem-${r.id}`}
+                      className="ns-btn-primary nsx-btn-sm"
+                    >
+                      {redeemingId === r.id ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+                      {r.claimLabel ?? t("settings.referral.claim")}
+                    </button>
+                  )}
+                </li>
+              )
+            })}
           </ul>
-        </div>
-      )}
-
-      {!link && !code && !loading && (
-        <p className="text-sm" style={{ color: "var(--muted)" }}>
-          {t("settings.referral.loadFailed")}{" "}
-          <Link href="/referral" className="underline">{t("settings.referral.openDashboard")}</Link>{" "}
-          {t("settings.referral.tryRefresh")}
-        </p>
+        </section>
       )}
     </div>
   )

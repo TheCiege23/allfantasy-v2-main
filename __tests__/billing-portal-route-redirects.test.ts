@@ -63,10 +63,15 @@ describe('GET /api/subscription/billing-portal', () => {
     await expectRedirect(await GET(req()), `${ORIGIN}/login?callbackUrl=${encodeURIComponent('/settings?tab=billing')}`)
   })
 
-  it('sends a member with no Stripe customer to pricing', async () => {
+  /*
+   * 2026-12-23: this used to land on /pricing?msg=no_subscription. Nothing reads `msg`, and the
+   * pricing page's "Manage billing" links back to the Billing tab — so a plan holder with no card
+   * on file (a referral reward, a grant) went round in a circle. The Billing tab reads this reason.
+   */
+  it('sends a member with no Stripe customer back to Billing, with the reason', async () => {
     findFirstMock.mockResolvedValue(null)
     findManyMock.mockResolvedValue([])
-    await expectRedirect(await GET(req()), `${ORIGIN}/pricing?msg=no_subscription`)
+    await expectRedirect(await GET(req()), `${ORIGIN}/settings?tab=billing&billing=no_billing_account`)
   })
 
   /*

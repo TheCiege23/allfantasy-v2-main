@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Check } from "lucide-react"
+import { Check, ChevronDown } from "lucide-react"
 import ChimmyVoiceSettingsCard from "@/components/settings/ChimmyVoiceSettingsCard"
 import ChimmyPreferencesCard from "@/components/settings/ChimmyPreferencesCard"
 import AutoCoachSettingsCard from "@/components/settings/AutoCoachSettingsCard"
@@ -9,12 +9,12 @@ import LeagueListPreferencesCard from "@/components/settings/LeagueListPreferenc
 import PersonalSkinCard from "@/components/settings/PersonalSkinCard"
 import { useThemeMode } from "@/components/theme/ThemeProvider"
 import { useLanguage } from "@/components/i18n/LanguageProviderClient"
+import { useMessages } from "@/components/i18n/useMessages"
 import { DEFAULT_THEME, normalizeStoredTheme, type ThemeId } from "@/lib/theme"
 import { setStoredTheme } from "@/lib/preferences/ThemePreferenceService"
 import { SIGNUP_TIMEZONES } from "@/lib/signup/timezones"
 import {
   SUPPORTED_SPORTS,
-  DEFAULT_SPORT,
   isSupportedSport,
   normalizeToSupportedSport,
   type SupportedSport,
@@ -23,6 +23,43 @@ import { formatInTimezone } from "@/lib/preferences/TimezoneFormattingResolver"
 import { SELECTABLE_LANGUAGES, getLanguageOptionLabel, type LanguageCode } from "@/lib/i18n/constants"
 import type { SettingsOnSave, SettingsProfile } from "./settings-types"
 import { useSavedFlash } from "./useSavedFlash"
+import { useUnsavedGuard } from "../unsavedGuard"
+import { preferencesScreenMessages } from "./accountScreensMessages"
+
+/** A set of choices where exactly one is on. */
+function ChoiceChips<T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+  labelledBy,
+  testId,
+}: {
+  options: ReadonlyArray<{ value: T; label: string }>
+  value: T
+  onChange: (value: T) => void
+  label?: string
+  labelledBy?: string
+  testId?: string
+}) {
+  return (
+    <div className="nsx-choices" role="radiogroup" aria-label={label} aria-labelledby={labelledBy} data-testid={testId}>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          role="radio"
+          aria-checked={value === option.value}
+          onClick={() => onChange(option.value)}
+          className="nsx-choice"
+        >
+          {value === option.value ? <Check className="ns-chip-check" aria-hidden="true" /> : null}
+          {option.label}
+        </button>
+      ))}
+    </div>
+  )
+}
 
 export function PreferencesSettingsSection({
   profile,
@@ -35,16 +72,29 @@ export function PreferencesSettingsSection({
 }) {
   const { setMode } = useThemeMode()
   const { language, setLanguage, t, tInterpolate } = useLanguage()
-  const [timezone, setTimezone] = useState(profile?.timezone ?? "")
-  const [lang, setLang] = useState<LanguageCode>((profile?.preferredLanguage ?? language) as LanguageCode)
-  const [theme, setTheme] = useState<ThemeId>(() =>
-    normalizeStoredTheme(profile?.themePreference ?? DEFAULT_THEME)
-  )
+  const m = useMessages(preferencesScreenMessages)
+
+  /* What is saved now. The draft below starts from these and is compared with them. */
+  const savedTimezone = profile?.timezone ?? ""
+  const savedLang = (profile?.preferredLanguage ?? language) as LanguageCode
+  const savedTheme = normalizeStoredTheme(profile?.themePreference ?? DEFAULT_THEME)
+  /*
+   * "" when no sport was ever chosen. It used to fall back to NFL, so the field claimed a choice nobody
+   * made and saving the language wrote it to the profile.
+   */
+  const firstSport = profile?.preferredSports?.[0]
+  const savedSport: SupportedSport | "" = isSupportedSport(firstSport) ? firstSport : ""
+
+  const [timezone, setTimezone] = useState(savedTimezone)
+  const [lang, setLang] = useState<LanguageCode>(savedLang)
+  const [theme, setTheme] = useState<ThemeId>(savedTheme)
+  const [defaultSport, setDefaultSport] = useState<SupportedSport | "">(savedSport)
+  const [saveFailed, setSaveFailed] = useState(false)
   const savedFlash = useSavedFlash()
-  const [defaultSport, setDefaultSport] = useState<SupportedSport>(() => {
-    const first = profile?.preferredSports?.[0]
-    return isSupportedSport(first) ? first : DEFAULT_SPORT
-  })
+
+  const dirty =
+    timezone !== savedTimezone || lang !== savedLang || theme !== savedTheme || defaultSport !== savedSport
+  useUnsavedGuard(dirty)
 
   /*
    * The device's IANA zone, read after mount (Intl is client-only). Login already writes it to the
@@ -61,25 +111,24 @@ export function PreferencesSettingsSection({
   }, [])
 
   /*
-   * Keyed on the sports' CONTENT, not the array's identity: every profile refetch hands back a new
-   * array, which re-ran this effect and wiped unsaved edits to every field here. Profile settled
-   * the same problem with its own `sportsKey`.
+   * Keyed on the saved VALUES, not on the profile object: every refetch hands back a new one, which
+   * re-ran this effect and wiped unsaved edits to every field here.
    */
-  const sportsKey = (profile?.preferredSports ?? []).join(",")
   useEffect(() => {
-    setTimezone(profile?.timezone ?? "")
-    setLang(profile?.preferredLanguage ?? language)
-    setTheme(normalizeStoredTheme(profile?.themePreference ?? DEFAULT_THEME))
-    const first = profile?.preferredSports?.[0]
-    setDefaultSport(isSupportedSport(first) ? first : DEFAULT_SPORT)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- sportsKey stands in for preferredSports
-  }, [
-    profile?.timezone,
-    profile?.preferredLanguage,
-    profile?.themePreference,
-    sportsKey,
-    language,
-  ])
+    setTimezone(savedTimezone)
+    setLang(savedLang)
+    setTheme(savedTheme)
+    setDefaultSport(savedSport)
+  }, [savedTimezone, savedLang, savedTheme, savedSport])
+
+  /** Any edit makes the last save's result old news. */
+  const edit = <T,>(set: (value: T) => void) => (value: T) => {
+    savedFlash.clear()
+    setSaveFailed(false)
+    set(value)
+  }
+  const editTimezone = edit(setTimezone)
+  const editSport = edit(setDefaultSport)
 
   /*
    * ⚠ THE CURATED LIST IS 17 NORTH AMERICAN ZONES, BUT THE STORED VALUE CAN BE ANY ZONE. Login
@@ -101,16 +150,18 @@ export function PreferencesSettingsSection({
 
   const resetDraft = () => {
     savedFlash.clear()
-    setTimezone(profile?.timezone ?? "")
-    setLang(profile?.preferredLanguage ?? language)
-    setTheme(normalizeStoredTheme(profile?.themePreference ?? DEFAULT_THEME))
-    const first = profile?.preferredSports?.[0]
-    setDefaultSport(isSupportedSport(first) ? first : DEFAULT_SPORT)
+    setSaveFailed(false)
+    setTimezone(savedTimezone)
+    setLang(savedLang)
+    setTheme(savedTheme)
+    setDefaultSport(savedSport)
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!dirty || saving) return
     savedFlash.clear()
+    setSaveFailed(false)
     /*
      * The default sport is the FIRST preferred sport, not the only one. This used to send
      * [defaultSport] alone, so saving Preferences quietly erased every other sport picked under
@@ -121,19 +172,21 @@ export function PreferencesSettingsSection({
       preferredLanguage: lang,
       timezone: timezone || null,
       themePreference: theme,
-      preferredSports: [defaultSport, ...otherSports],
+      ...(defaultSport ? { preferredSports: [defaultSport, ...otherSports] } : {}),
     })
-    if (ok) {
-      savedFlash.flash()
-      setMode(theme)
-      setStoredTheme(theme)
-      setLanguage(lang)
-      if (typeof window !== "undefined") {
-        try {
-          window.localStorage.setItem("af_lang", lang)
-        } catch {
-          /* ignore */
-        }
+    if (!ok) {
+      setSaveFailed(true)
+      return
+    }
+    savedFlash.flash()
+    setMode(theme)
+    setStoredTheme(theme)
+    setLanguage(lang)
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem("af_lang", lang)
+      } catch {
+        /* ignore */
       }
     }
   }
@@ -141,212 +194,149 @@ export function PreferencesSettingsSection({
   const themeOptions: ThemeId[] = ["light", "dark", "legacy", "system"]
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold" style={{ color: "var(--text)" }}>{t("settings.preferences.title")}</h2>
-        {/* No intro line (2026-11-25, the simplify pass): it listed the four labels right below it. */}
-      </div>
+    <div className="nsx-screen">
+      <h2 className="text-lg font-semibold">{t("settings.preferences.title")}</h2>
 
-      <div>
-        <label className="mb-1 block text-sm font-medium" style={{ color: "var(--muted)" }}>{t("settings.preferences.language")}</label>
+      {/* The four settings that wait for Save, and nothing else. */}
+      <form onSubmit={handleSubmit} className="nsx-group">
+        <section className="nsx-panel nsx-stack">
+          <div>
+            <h3 className="nsx-panel-title">{m.basicsTitle}</h3>
+            <p className="nsx-panel-desc">{m.basicsDesc}</p>
+          </div>
+
+          <div className="nsx-field-grid">
+            <div>
+              <p className="ns-field-label">{t("settings.preferences.language")}</p>
+              {/* SELECTABLE, not SUPPORTED: future-only languages (fr/ar) have zero bundled strings and
+                  are not offered — see lib/i18n/constants. */}
+              <ChoiceChips
+                options={SELECTABLE_LANGUAGES.map((l) => ({ value: l, label: getLanguageOptionLabel(l) }))}
+                value={lang}
+                onChange={edit(setLang)}
+                label={t("settings.preferences.languageToggleAria")}
+                testId="settings-language-toggle"
+              />
+            </div>
+
+            <div>
+              <p id="settings-theme-label" className="ns-field-label">{t("settings.preferences.theme")}</p>
+              <ChoiceChips
+                options={themeOptions.map((id) => ({ value: id, label: t(`theme.${id}`) }))}
+                value={theme}
+                onChange={edit(setTheme)}
+                labelledBy="settings-theme-label"
+              />
+              {theme === "system" ? (
+                <p className="nsx-hint" style={{ marginTop: 8 }}>{t("settings.preferences.systemThemeHint")}</p>
+              ) : null}
+            </div>
+
+            <div>
+              <label htmlFor="settings-timezone" className="ns-field-label block">{t("settings.preferences.timezone")}</label>
+              <select
+                id="settings-timezone"
+                value={timezone}
+                onChange={(e) => editTimezone(e.target.value)}
+                className="nsx-field"
+              >
+                <option value="">{t("settings.preferences.timezonePlaceholder")}</option>
+                {timezoneOptions.map((z) => (
+                  <option key={z.value} value={z.value}>{z.label}</option>
+                ))}
+              </select>
+              {timezone ? (
+                <p className="nsx-hint" style={{ marginTop: 8 }}>
+                  {tInterpolate("settings.preferences.localTime", {
+                    time: formatInTimezone(new Date(), timezone, undefined, lang),
+                  })}
+                </p>
+              ) : null}
+              {deviceTimezone && deviceTimezone !== timezone ? (
+                <button
+                  type="button"
+                  onClick={() => editTimezone(deviceTimezone)}
+                  className="ns-btn-ghost nsx-btn-sm"
+                  style={{ marginTop: 10 }}
+                  data-testid="settings-use-device-timezone"
+                >
+                  {tInterpolate("settings.preferences.useDeviceTimezone", { zone: deviceTimezone })}
+                </button>
+              ) : null}
+            </div>
+
+            <div>
+              <label htmlFor="settings-default-sport" className="ns-field-label block">{t("settings.preferences.defaultSport")}</label>
+              <select
+                id="settings-default-sport"
+                value={defaultSport}
+                onChange={(e) => editSport(e.target.value ? normalizeToSupportedSport(e.target.value) : "")}
+                className="nsx-field"
+                aria-describedby="settings-default-sport-hint"
+              >
+                {savedSport ? null : <option value="">{m.noSport}</option>}
+                {SUPPORTED_SPORTS.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+              <p id="settings-default-sport-hint" className="nsx-hint" style={{ marginTop: 8 }}>{m.sportHint}</p>
+            </div>
+          </div>
+        </section>
+
         <div
-          className="flex flex-wrap gap-2"
-          data-testid="settings-language-toggle"
-          role="radiogroup"
-          aria-label={t("settings.preferences.languageToggleAria")}
+          className="ns-savebar"
+          data-pinned={dirty || savedFlash.saved || saveFailed ? "true" : undefined}
+          data-testid="settings-preferences-savebar"
         >
-          {/* SELECTABLE, not SUPPORTED: future-only languages (fr/ar) have zero
-              bundled strings and are not offered — see lib/i18n/constants. */}
-          {SELECTABLE_LANGUAGES.map((l) => (
-            <button
-              key={l}
-              type="button"
-              onClick={() => {
-                savedFlash.clear()
-                setLang(l)
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-medium transition hover:opacity-90"
-              style={
-                lang === l
-                  ? {
-                      borderColor: "var(--accent-cyan-strong)",
-                      background: "color-mix(in srgb, var(--accent-cyan) 12%, transparent)",
-                      color: "var(--text)",
-                    }
-                  : {
-                      borderColor: "var(--border)",
-                      background: "var(--panel)",
-                      color: "var(--muted)",
-                    }
-              }
-              role="radio"
-              aria-checked={lang === l}
-            >
-              {lang === l ? <Check className="ns-chip-check" aria-hidden="true" /> : null}
-              {getLanguageOptionLabel(l)}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div>
-        <label htmlFor="settings-timezone" className="mb-1 block text-sm font-medium" style={{ color: "var(--muted)" }}>{t("settings.preferences.timezone")}</label>
-        <select
-          id="settings-timezone"
-          value={timezone}
-          onChange={(e) => {
-            savedFlash.clear()
-            setTimezone(e.target.value)
-          }}
-          className="w-full max-w-md rounded-xl border px-3 py-2 text-sm outline-none"
-          style={{
-            borderColor: "var(--border)",
-            background: "var(--panel2)",
-            color: "var(--text)",
-          }}
-        >
-          <option value="">{t("settings.preferences.timezonePlaceholder")}</option>
-          {timezoneOptions.map((z) => (
-            <option key={z.value} value={z.value}>{z.label}</option>
-          ))}
-        </select>
-        {deviceTimezone && deviceTimezone !== timezone ? (
-          <button
-            type="button"
-            onClick={() => {
-              savedFlash.clear()
-              setTimezone(deviceTimezone)
-            }}
-            className="mt-2 rounded-lg border px-3 py-1.5 text-xs font-medium"
-            style={{ borderColor: "var(--border)", color: "var(--text)" }}
-            data-testid="settings-use-device-timezone"
+          <p
+            className="ns-savebar-msg"
+            role="status"
+            aria-live="polite"
+            data-tone={saveFailed ? "error" : savedFlash.saved ? "saved" : undefined}
           >
-            {tInterpolate("settings.preferences.useDeviceTimezone", { zone: deviceTimezone })}
-          </button>
-        ) : null}
-        {timezone && (
-          <p className="mt-1.5 text-xs" style={{ color: "var(--muted2)" }}>
-            {tInterpolate("settings.preferences.localTime", {
-              time: formatInTimezone(new Date(), timezone, undefined, lang),
-            })}
+            {saveFailed ? m.saveFailed : savedFlash.saved ? t("settings.preferences.saved") : dirty ? m.unsaved : ""}
           </p>
-        )}
-      </div>
-
-      <div>
-        <label htmlFor="settings-default-sport" className="mb-1 block text-sm font-medium" style={{ color: "var(--muted)" }}>{t("settings.preferences.defaultSport")}</label>
-        <select
-          id="settings-default-sport"
-          value={defaultSport}
-          onChange={(e) => {
-            savedFlash.clear()
-            setDefaultSport(normalizeToSupportedSport(e.target.value))
-          }}
-          className="w-full max-w-md rounded-xl border px-3 py-2 text-sm outline-none"
-          style={{
-            borderColor: "var(--border)",
-            background: "var(--panel2)",
-            color: "var(--text)",
-          }}
-        >
-          {SUPPORTED_SPORTS.map((s) => (
-            <option key={s} value={s}>{s}</option>
-          ))}
-        </select>
-      </div>
-
-      <div>
-        <label className="mb-1 block text-sm font-medium" style={{ color: "var(--muted)" }}>{t("settings.preferences.theme")}</label>
-        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("settings.preferences.theme")}>
-          {themeOptions.map((themeId) => (
-            <button
-              key={themeId}
-              type="button"
-              onClick={() => {
-                savedFlash.clear()
-                setTheme(themeId)
-              }}
-              role="radio"
-              aria-checked={theme === themeId}
-              className="inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-sm font-medium transition hover:opacity-90"
-              style={
-                theme === themeId
-                  ? {
-                      borderColor: "var(--accent-cyan-strong)",
-                      background: "color-mix(in srgb, var(--accent-cyan) 12%, transparent)",
-                      color: "var(--text)",
-                    }
-                  : {
-                      borderColor: "var(--border)",
-                      background: "var(--panel)",
-                      color: "var(--muted)",
-                    }
-              }
-            >
-              {theme === themeId ? <Check className="ns-chip-check" aria-hidden="true" /> : null}
-              {t(`theme.${themeId}`)}
+          {dirty ? (
+            <button type="button" onClick={resetDraft} disabled={saving} className="ns-btn-ghost">
+              {t("settings.actions.cancelChanges")}
             </button>
-          ))}
+          ) : null}
+          <button
+            type="submit"
+            disabled={saving || !dirty}
+            className={dirty ? "ns-btn-primary" : "ns-btn-ghost"}
+            data-testid="settings-preferences-save"
+          >
+            {saving ? t("settings.actions.saving") : t("settings.preferences.save")}
+          </button>
         </div>
-        {theme === "system" && (
-          <p className="mt-1.5 text-xs" style={{ color: "var(--muted2)" }}>{t("settings.preferences.systemThemeHint")}</p>
-        )}
-      </div>
+      </form>
 
       {/*
-        Chimmy's voice, Chimmy's preferences and AutoCoach behind one closed row (2026-11-25, the simplify
-        pass): about 800px open on a phone, above the Save button for the four settings above, which do
-        not include any of them. Each card inside still saves on its own.
+        Outside the form: each of these saves on its own, through its own endpoint. They used to sit
+        inside it, above the Save button, which looked like it covered them and did not.
       */}
-      <details className="ns-pref-fold group" data-testid="settings-preferences-chimmy-fold">
-        <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold [&::-webkit-details-marker]:hidden" style={{ borderColor: "var(--border)", background: "var(--panel2)", color: "var(--text)" }}>
-          {t("settings.preferences.chimmyFold")}
-          <span aria-hidden="true" className="text-xs transition-transform group-open:rotate-180" style={{ color: "var(--muted)" }}>▾</span>
-        </summary>
-        <div className="mt-3 space-y-5">
-          <ChimmyVoiceSettingsCard />
+      <section className="nsx-group" aria-labelledby="preferences-group-auto">
+        <h3 id="preferences-group-auto" className="nsx-eyebrow">{m.groupAuto}</h3>
+        <details className="nsx-panel nsx-fold-panel" data-testid="settings-preferences-chimmy-fold">
+          <summary>
+            <span>{t("settings.preferences.chimmyFold")}</span>
+            <ChevronDown className="nsx-fold-caret" aria-hidden="true" />
+          </summary>
+          <div className="nsx-fold-panel-body">
+            <ChimmyVoiceSettingsCard />
+            <ChimmyPreferencesCard />
+            <AutoCoachSettingsCard />
+          </div>
+        </details>
 
-          {/*
-            Saves on change through its own endpoint, not through this form's submit: a preference
-            Chimmy uses on the next message should not wait for "Save preferences".
-          */}
-          <ChimmyPreferencesCard />
+        {/* Favorite / hide / order the universal My Team view's leagues. */}
+        <LeagueListPreferencesCard />
 
-          {/* Saves on change through /api/user/autocoach, like the Chimmy card above. */}
-          <AutoCoachSettingsCard />
-        </div>
-      </details>
-
-      {/* Favorite / hide / order the universal My Team view's leagues. Saves on change. */}
-      <LeagueListPreferencesCard />
-
-      {/* A manager's own skin (AF Pro). Saves on change through /api/user/personal-skin. */}
-      <PersonalSkinCard />
-
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="submit"
-          disabled={saving}
-          className="ns-btn-primary"
-        >
-          {saving ? t("settings.actions.saving") : t("settings.preferences.save")}
-        </button>
-        <button
-          type="button"
-          onClick={resetDraft}
-          className="rounded-xl border px-4 py-2 text-sm font-medium transition hover:opacity-90"
-          style={{
-            borderColor: "var(--border)",
-            background: "var(--panel)",
-            color: "var(--muted)",
-          }}
-        >
-          {t("settings.actions.cancelChanges")}
-        </button>
-        <p role="status" aria-live="polite" className="text-sm font-semibold" style={{ color: "#34d399" }}>
-          {savedFlash.saved ? t("settings.preferences.saved") : ""}
-        </p>
-      </div>
-    </form>
+        {/* A manager's own skin (AF Pro). */}
+        <PersonalSkinCard />
+      </section>
+    </div>
   )
 }

@@ -1,245 +1,208 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
+import { ArrowRight, RefreshCw } from "lucide-react"
 import { useLanguage } from "@/components/i18n/LanguageProviderClient"
-import { SUPPORTED_SPORTS } from "@/lib/sport-scope"
+import { useMessages } from "@/components/i18n/useMessages"
 import {
   refreshLegacyImportStatus,
-  LEGACY_PROVIDER_IDS,
-  getLegacyProviderName,
-  getImportStatusLabel,
-  getImportStatusLabelKey,
   getProviderStatus,
   getLegacyProviderPrimaryAction,
   getLegacyPrimaryActionLabelKey,
   SLEEPER_CONNECT_HREF,
-  getLegacyProviderHelpHref,
   isImportStatusActive,
+  shouldShowRetryImport,
   type LegacyImportStatusResponse,
 } from "@/lib/legacy-import-settings"
+import { IMPORT_PROVIDER_UI_OPTIONS } from "@/lib/league-import/provider-ui-config"
 import { tOr } from "@/lib/i18n/tInterpolate"
-import { EmptyStateRenderer } from "@/components/ui-states"
-import { resolveNoResultsState } from "@/lib/ui-state"
-import { formatInTimezone } from "@/lib/preferences/TimezoneFormattingResolver"
 import { ImportedLeaguesPanel } from "./ImportedLeaguesPanel"
+import { RetryNotice } from "./RetryNotice"
+import { importsScreenMessages } from "./moreScreensMessages"
+
+/*
+ * Which platforms can be imported is read from the importer's own list, the one the import API refuses
+ * on. This tab used to ask /api/user/legacy-import-status, which only ever describes Sleeper and answers
+ * `available: false` for the rest — so it said "Coming soon" for five platforms /import was already
+ * taking leagues from. That status is still where Sleeper's own history import is read.
+ */
+
+/** No past-season reader exists for Fleaflicker (lib/league-import/*HistoricalBackfillService). */
+const CURRENT_SEASON_ONLY = new Set<string>(["fleaflicker"])
 
 export function LegacyImportSettingsSection() {
-  const { t, tInterpolate } = useLanguage()
+  const { t, tInterpolate, language } = useLanguage()
+  const m = useMessages(importsScreenMessages)
   const [legacyStatus, setLegacyStatus] = useState<LegacyImportStatusResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(true)
+  const [failed, setFailed] = useState(false)
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null)
+  const [leagueCounts, setLeagueCounts] = useState<Record<string, number>>({})
 
-  const loadLegacyStatus = async (asRefresh = false) => {
-    if (asRefresh) setRefreshing(true)
-    else setLoading(true)
-    setError(null)
+  const loadLegacyStatus = useCallback(async () => {
+    setBusy(true)
+    setFailed(false)
     try {
-      const data = await refreshLegacyImportStatus()
-      setLegacyStatus(data)
+      setLegacyStatus(await refreshLegacyImportStatus())
       setLastUpdatedAt(new Date())
     } catch {
-      setError(t("settings.legacy.loadError"))
+      setFailed(true)
     } finally {
-      if (asRefresh) setRefreshing(false)
-      else setLoading(false)
+      setBusy(false)
     }
-  }
+  }, [])
 
+  // Coming back from the import page in another tab should show what happened there.
   useEffect(() => {
     void loadLegacyStatus()
-  }, [])
+    const onFocus = () => void loadLegacyStatus()
+    window.addEventListener("focus", onFocus)
+    return () => window.removeEventListener("focus", onFocus)
+  }, [loadLegacyStatus])
 
+  const sleeper = legacyStatus ? getProviderStatus(legacyStatus, "sleeper") : null
+  const importing = isImportStatusActive(sleeper?.importStatus ?? null)
   useEffect(() => {
-    const onFocus = () => {
-      void loadLegacyStatus(true)
-    }
-    if (typeof window !== "undefined") {
-      window.addEventListener("focus", onFocus)
-      return () => window.removeEventListener("focus", onFocus)
-    }
-  }, [])
-
-  const hasActiveImport = LEGACY_PROVIDER_IDS.some((providerId) => {
-    const status = legacyStatus ? getProviderStatus(legacyStatus, providerId) : null
-    return isImportStatusActive(status?.importStatus ?? null)
-  })
-  const hasLinkedProvider = LEGACY_PROVIDER_IDS.some((providerId) => {
-    const status = legacyStatus ? getProviderStatus(legacyStatus, providerId) : null
-    return Boolean(status?.linked)
-  })
-  const hasCompletedImport = LEGACY_PROVIDER_IDS.some((providerId) => {
-    const status = legacyStatus ? getProviderStatus(legacyStatus, providerId) : null
-    return status?.importStatus === "completed"
-  })
-
-  useEffect(() => {
-    if (!hasActiveImport) return
-    const timer = window.setInterval(() => {
-      void loadLegacyStatus(true)
-    }, 15_000)
+    if (!importing) return
+    const timer = window.setInterval(() => void loadLegacyStatus(), 15_000)
     return () => window.clearInterval(timer)
-  }, [hasActiveImport])
+  }, [importing, loadLegacyStatus])
+
+  const sleeperFailed = shouldShowRetryImport(sleeper)
+  const sleeperPill = !sleeper?.linked
+    ? null
+    : importing
+      ? { tone: "accent", label: m.working }
+      : sleeperFailed
+        ? { tone: "danger", label: m.failed }
+        : sleeper.importStatus === "completed"
+          ? { tone: "ok", label: m.done }
+          : { tone: "ok", label: m.connected }
+  const sleeperAction = sleeper ? getLegacyProviderPrimaryAction({ providerId: "sleeper", status: sleeper }) : null
+  const sleeperActionLabel = (label: string) =>
+    label === "Connect first"
+      ? m.connect
+      : label === "Re-import / refresh"
+        ? m.again
+        : tOr(t, getLegacyPrimaryActionLabelKey(label), label)
+
+  const platforms = [...IMPORT_PROVIDER_UI_OPTIONS].sort((a, b) => Number(b.available) - Number(a.available))
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold" style={{ color: "var(--text)" }}>{t("settings.legacy.title")}</h2>
-        <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>
-          {tInterpolate("settings.legacy.subtitle", { sports: SUPPORTED_SPORTS.join(", ") })}
-        </p>
-      </div>
+    <div className="nsx-screen">
+      <header>
+        <h2 className="text-lg font-semibold" style={{ color: "var(--text)" }}>{t("settings.nav.legacy")}</h2>
+        <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>{t("settings.hub.desc.legacy")}</p>
+      </header>
 
-      <ImportedLeaguesPanel />
-
-      <p className="text-[11px] font-bold uppercase tracking-wide" style={{ color: "var(--muted2)" }}>{t("settings.legacy.importSources")}</p>
-      <div className="rounded-xl border p-4 text-sm" style={{ borderColor: "var(--border)", background: "var(--panel2)", color: "var(--muted)" }}>
-        <p className="font-medium" style={{ color: "var(--text)" }}>{t("settings.legacy.rankingsLevel")}</p>
-        <p className="mt-1">{t("settings.legacy.rankingsBody")}</p>
-      </div>
-      {error && (
-        <p className="text-sm" style={{ color: "var(--accent-red-strong)" }}>
-          {error}
-        </p>
-      )}
-      {loading ? (
-        <p className="text-sm" style={{ color: "var(--muted)" }}>{t("settings.legacy.loadingStatus")}</p>
-      ) : (
-        <div className="space-y-3 rounded-xl border p-4" style={{ borderColor: "var(--border)", background: "var(--panel2)" }}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-medium" style={{ color: "var(--muted2)" }}>{t("settings.legacy.importProviders")}</p>
-            <button
-              type="button"
-              onClick={() => void loadLegacyStatus(true)}
-              disabled={refreshing}
-              className="rounded-lg border px-3 py-1.5 text-xs font-medium"
-              style={{ borderColor: "var(--border)", color: "var(--text)" }}
-            >
-              {refreshing ? t("settings.legacy.refreshing") : t("settings.legacy.refreshStatus")}
-            </button>
+      <section className="nsx-panel nsx-stack" aria-labelledby="imports-from">
+        <div className="nsx-panel-head">
+          <div className="nsx-panel-copy">
+            <h3 id="imports-from" className="nsx-panel-title">{m.from}</h3>
+            <p className="nsx-panel-desc">{m.fromDesc}</p>
           </div>
-          {lastUpdatedAt && (
-            <p className="text-xs" style={{ color: "var(--muted)" }}>
+        </div>
+
+        {failed ? (
+          <RetryNotice message={m.statusUnknown} onRetry={() => void loadLegacyStatus()} testId="legacy-status-retry" />
+        ) : null}
+
+        <ul className="nsx-rows">
+          {platforms.map(({ provider, label, available }) => {
+            const isSleeper = provider === "sleeper"
+            const count = leagueCounts[provider] ?? 0
+            return (
+              <li
+                key={provider}
+                className="nsx-row"
+                data-inline={isSleeper && sleeper?.linked ? undefined : "true"}
+                data-testid={`import-platform-${provider}`}
+                /* A "Coming soon" row is a placeholder, and placeholders are not shown in the iOS app (2.1). */
+                data-hide-in-ios-app={available ? undefined : ""}
+              >
+                <span className="nsx-row-icon" aria-hidden="true">{label[0]}</span>
+                <div className="nsx-row-copy">
+                  <p className="nsx-row-title">
+                    {label}
+                    {!available ? (
+                      <span className="nsx-pill">{t("settings.legacy.comingSoon")}</span>
+                    ) : isSleeper && sleeperPill ? (
+                      <span className="nsx-pill" data-tone={sleeperPill.tone}>{sleeperPill.label}</span>
+                    ) : null}
+                  </p>
+                  <p className="nsx-row-sub">
+                    {[
+                      isSleeper && legacyStatus?.sleeperUsername ? m.connectedAs(legacyStatus.sleeperUsername) : null,
+                      count > 0 ? m.imported(count) : CURRENT_SEASON_ONLY.has(provider) ? m.currentOnly : m.withPast,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                  {isSleeper && sleeperFailed ? (
+                    <p className="nsx-msg" data-tone="error" role="alert">
+                      {sleeper?.error ? `${m.failedDesc} ${sleeper.error}` : m.failedDesc}
+                    </p>
+                  ) : null}
+                </div>
+                {available ? (
+                  <div className="nsx-row-action">
+                    {isSleeper ? (
+                      <>
+                        {sleeper?.linked ? (
+                          <Link href={SLEEPER_CONNECT_HREF} className="ns-btn-ghost nsx-btn-sm">
+                            {t("settings.legacy.reconnect")}
+                          </Link>
+                        ) : null}
+                        {sleeperAction ? (
+                          <Link
+                            href={sleeperAction.href}
+                            className={`${sleeper?.linked && !sleeperFailed ? "ns-btn-ghost" : "ns-btn-primary"} nsx-btn-sm`}
+                          >
+                            {sleeperActionLabel(sleeperAction.label)}
+                          </Link>
+                        ) : null}
+                      </>
+                    ) : (
+                      <Link href={`/import?provider=${provider}`} className="ns-btn-ghost nsx-btn-sm">
+                        {count > 0 ? m.importMore : m.importAction}
+                        <span className="sr-only"> · {label}</span>
+                      </Link>
+                    )}
+                  </div>
+                ) : null}
+              </li>
+            )
+          })}
+        </ul>
+
+        {importing ? <p className="nsx-hint" role="status">{t("settings.legacy.activeImportNote")}</p> : null}
+
+        <div className="nsx-actions">
+          <button type="button" onClick={() => void loadLegacyStatus()} disabled={busy} className="ns-btn-ghost nsx-btn-sm">
+            <RefreshCw className={busy ? "animate-spin" : undefined} aria-hidden="true" />
+            {busy ? t("settings.legacy.refreshing") : t("settings.legacy.refreshStatus")}
+          </button>
+          {lastUpdatedAt ? (
+            <p className="nsx-hint" data-testid="legacy-last-updated">
               {tInterpolate("settings.legacy.lastUpdated", {
-                time: formatInTimezone(lastUpdatedAt, undefined, undefined, "en"),
+                /* When THIS screen last checked, so the device's own clock. formatInTimezone showed US
+                   Eastern: it was given no zone, and it knows only North American ones. */
+                time: new Intl.DateTimeFormat(language === "es" ? "es-MX" : "en-US", {
+                  dateStyle: "short",
+                  timeStyle: "short",
+                }).format(lastUpdatedAt),
               })}
             </p>
-          )}
-          <ul className="space-y-4">
-            {LEGACY_PROVIDER_IDS.map((providerId) => {
-              const status = legacyStatus ? getProviderStatus(legacyStatus, providerId) : null
-              const isSleeper = providerId === "sleeper"
-              const name = getLegacyProviderName(providerId)
-              const linked = status?.linked ?? false
-              const importStatusLabel = status?.importStatus
-                ? tOr(t, getImportStatusLabelKey(status.importStatus), getImportStatusLabel(status.importStatus))
-                : "—"
-              const available = status?.available ?? false
-              const primaryAction = getLegacyProviderPrimaryAction({ providerId, status })
-              const helpHref = getLegacyProviderHelpHref(providerId)
-              const showReconnect = isSleeper && linked
-
-              return (
-                <li
-                  key={providerId}
-                  className="flex flex-wrap items-center justify-between gap-2 border-b pb-3 last:border-0 last:pb-0"
-                  style={{ borderColor: "var(--border)" }}
-                  /* An unavailable provider reads "Coming soon" twice — a placeholder, not in the iOS app (2.1). */
-                  data-hide-in-ios-app={legacyStatus && !available ? "" : undefined}
-                >
-                  <div>
-                    <p className="text-sm font-medium" style={{ color: "var(--text)" }}>{name}</p>
-                    <p className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>
-                      {available
-                        ? linked
-                          ? tInterpolate("settings.legacy.linkedImport", { status: importStatusLabel })
-                          : t("settings.legacy.notConnected")
-                        : t("settings.legacy.comingSoon")}
-                    </p>
-                    {status?.error && (
-                      <p className="text-xs mt-0.5" style={{ color: "var(--accent-red-strong)" }}>{status.error}</p>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {primaryAction ? (
-                      <Link
-                        href={primaryAction.href}
-                        className="rounded-lg border px-3 py-2 text-sm font-medium"
-                        style={{ borderColor: primaryAction.label.includes("Retry") ? "var(--accent-red)" : "var(--accent-cyan)", color: "var(--text)" }}
-                      >
-                        {tOr(t, getLegacyPrimaryActionLabelKey(primaryAction.label), primaryAction.label)}
-                      </Link>
-                    ) : (
-                      !available && (
-                        <span className="text-xs" style={{ color: "var(--muted)" }}>
-                          {t("settings.legacy.comingSoon")}
-                        </span>
-                      )
-                    )}
-                    {showReconnect && (
-                      <Link
-                        href={SLEEPER_CONNECT_HREF}
-                        className="rounded-lg border px-3 py-2 text-sm font-medium"
-                        style={{ borderColor: "var(--border)", color: "var(--text)" }}
-                      >
-                        {t("settings.legacy.reconnect")}
-                      </Link>
-                    )}
-                    <Link
-                      href={helpHref}
-                      className="rounded-lg border px-3 py-2 text-sm font-medium"
-                      style={{ borderColor: "var(--border)", color: "var(--text)" }}
-                    >
-                      {t("settings.legacy.help")}
-                    </Link>
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-          {hasActiveImport && (
-            <p className="text-xs" style={{ color: "var(--muted)" }}>{t("settings.legacy.activeImportNote")}</p>
-          )}
-          {!hasActiveImport && !hasLinkedProvider && !hasCompletedImport ? (
-            <EmptyStateRenderer
-              compact
-              title={resolveNoResultsState({ context: "legacy_import" }).title}
-              description={resolveNoResultsState({ context: "legacy_import" }).description}
-              actions={resolveNoResultsState({ context: "legacy_import" }).actions.map((action) => ({
-                id: action.id,
-                label: action.label,
-                href: action.href,
-              }))}
-              testId="legacy-import-empty-state"
-            />
           ) : null}
         </div>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Link
-          href="/af-legacy"
-          className="rounded-lg border px-3 py-2 text-sm font-medium"
-          style={{ borderColor: "var(--border)", color: "var(--text)" }}
-        >
-          {t("settings.legacy.openApp")}
-        </Link>
-        <Link
-          href={SLEEPER_CONNECT_HREF}
-          className="rounded-lg border px-3 py-2 text-sm font-medium"
-          style={{ borderColor: "var(--border)", color: "var(--text)" }}
-        >
-          {t("settings.legacy.dashboardLinkSleeper")}
-        </Link>
-        <Link
-          href="/import"
-          className="rounded-lg border px-3 py-2 text-sm font-medium"
-          style={{ borderColor: "var(--border)", color: "var(--text)" }}
-        >
-          {t("settings.legacy.importInstructions")}
-        </Link>
-      </div>
+      </section>
+
+      <ImportedLeaguesPanel onCounts={setLeagueCounts} />
+
+      <Link href="/af-legacy" className="nsx-link">
+        {m.openLegacy} <ArrowRight aria-hidden="true" />
+      </Link>
     </div>
   )
 }

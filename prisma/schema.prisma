@@ -4124,6 +4124,10 @@ model AppUser {
   emailVerified                            DateTime?
   username                                 String                                 @unique
   passwordHash                             String?
+  /// When the member set a password of their own. NULL with a `passwordHash` = the random placeholder a
+  /// Google/Apple sign-up stores (lib/auth/memberPassword.ts). Rows from before 2026-12-24 carry the
+  /// migration's time, so read those as "set by then".
+  passwordSetAt                            DateTime?
   displayName                              String?
   avatarUrl                                String?
   createdAt                                DateTime                               @default(now())
@@ -14400,6 +14404,9 @@ model UserSubscription {
   currentPeriodStart      DateTime?
   currentPeriodEnd        DateTime?
   gracePeriodEnd          DateTime?
+  /// The store says this plan stops at the end of the paid period (true) or renews (false).
+  /// NULL = the store has not told us. Never read NULL as "renews".
+  cancelAtPeriodEnd       Boolean?
   canceledAt              DateTime?
   expiresAt               DateTime?
   metadata                Json?

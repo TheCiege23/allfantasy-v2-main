@@ -1,0 +1,784 @@
+/**
+ * Settings screens — the 2026-12-23 pass on Profile, Connected Accounts, Billing and Notifications.
+ *
+ * The hub already had a designed layout; the tabs behind it were styled by `nocturne-settings.css`
+ * matching the sections' Tailwind class strings, which only reaches markup shaped like the old
+ * forms. These screens are built from the named pieces below instead (`nsx-*`), so their look no
+ * longer depends on which utility classes a section happens to use.
+ *
+ * - Scoped under `.nocturne-settings` and built on its `--ns-*` tokens: no new colours.
+ * - Every `@media` block is top-level and appended. Never insert one inside another (CLAUDE.md:
+ *   that closes the outer query early and silently moves the rules below it).
+ * - Touch targets are 44px on a phone or a coarse pointer, same floor as the rest of Settings.
+ */
+
+/* ── Layout ─────────────────────────────────────────────────────────────── */
+.nocturne-settings .nsx-screen { display: flex; flex-direction: column; gap: 18px; }
+.nocturne-settings .nsx-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.nocturne-settings .nsx-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+
+/* ── Panels ─────────────────────────────────────────────────────────────── */
+.nocturne-settings .nsx-panel {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--ns-border-soft);
+  border-radius: 14px;
+  background: var(--ns-panel);
+}
+.nocturne-settings .nsx-panel[data-tone='accent'] {
+  border-color: color-mix(in srgb, var(--ns-accent) 24%, transparent);
+  background:
+    radial-gradient(120% 150% at 0% 0%, color-mix(in srgb, var(--ns-accent) 13%, transparent), transparent 62%),
+    var(--ns-panel);
+}
+.nocturne-settings .nsx-panel[data-tone='warn'] {
+  border-color: color-mix(in srgb, var(--ns-warn) 40%, transparent);
+  background: color-mix(in srgb, var(--ns-warn) 7%, var(--ns-panel));
+}
+.nocturne-settings .nsx-panel[data-tone='danger'] {
+  border-color: color-mix(in srgb, #fb7185 42%, transparent);
+  background: color-mix(in srgb, #fb7185 7%, var(--ns-panel));
+}
+/* A panel whose parts are evenly spaced, top to bottom. */
+.nocturne-settings .nsx-stack { display: flex; flex-direction: column; gap: 14px; }
+.nocturne-settings .nsx-stack > .nsx-actions + .nsx-hint { margin-top: -6px; }
+.nocturne-settings .nsx-panel-head { display: flex; align-items: flex-start; gap: 12px; }
+.nocturne-settings .nsx-panel-head > .nsx-panel-copy { flex: 1; min-width: 0; }
+.nocturne-settings .nsx-panel-title { margin: 0; font: 800 14px/1.25 var(--ns-sans); color: var(--ns-text); }
+.nocturne-settings .nsx-panel-desc { margin: 5px 0 0; font: 400 12.5px/1.5 var(--ns-sans); color: var(--ns-muted); }
+.nocturne-settings .nsx-panel-body { margin-top: 14px; }
+.nocturne-settings .nsx-divider { height: 1px; margin: 16px 0; border: 0; background: var(--ns-border-soft); }
+
+.nocturne-settings .nsx-eyebrow {
+  margin: 0;
+  font: 700 11px/1.2 var(--ns-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ns-muted);
+}
+.nocturne-settings .nsx-hint { margin: 0; font: 400 12px/1.5 var(--ns-sans); color: var(--ns-dim); }
+.nocturne-settings .nsx-msg { margin: 0; font: 600 12.5px/1.45 var(--ns-sans); color: var(--ns-muted-2); }
+.nocturne-settings .nsx-msg[data-tone='ok'] { color: #34d399; }
+.nocturne-settings .nsx-msg[data-tone='error'] { color: #fb7185; }
+.nocturne-settings .nsx-msg[data-tone='warn'] { color: var(--ns-warn); }
+.nocturne-settings .nsx-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ns-accent);
+  font: 700 13px/1.4 var(--ns-sans);
+  text-decoration: none;
+}
+.nocturne-settings .nsx-link > svg { width: 14px; height: 14px; flex: none; }
+.nocturne-settings .nsx-link:hover { text-decoration: underline; }
+
+/* ── Pills ──────────────────────────────────────────────────────────────── */
+.nocturne-settings .nsx-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-height: 22px;
+  padding: 3px 9px;
+  border: 1px solid var(--ns-chip-line);
+  border-radius: 999px;
+  background: var(--ns-chip);
+  font: 700 11px/1.1 var(--ns-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ns-muted);
+  white-space: nowrap;
+}
+.nocturne-settings .nsx-pill > svg { width: 12px; height: 12px; flex: none; }
+.nocturne-settings .nsx-pill[data-tone='ok'] {
+  border-color: rgba(52, 211, 153, 0.36);
+  background: rgba(52, 211, 153, 0.1);
+  color: #34d399;
+}
+.nocturne-settings .nsx-pill[data-tone='warn'] {
+  border-color: color-mix(in srgb, var(--ns-warn) 40%, transparent);
+  background: color-mix(in srgb, var(--ns-warn) 11%, transparent);
+  color: var(--ns-warn);
+}
+.nocturne-settings .nsx-pill[data-tone='danger'] {
+  border-color: rgba(251, 113, 133, 0.4);
+  background: rgba(251, 113, 133, 0.1);
+  color: #fb7185;
+}
+.nocturne-settings .nsx-pill[data-tone='accent'] {
+  border-color: color-mix(in srgb, var(--ns-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--ns-accent) 11%, transparent);
+  color: var(--ns-accent);
+}
+
+/* ── Buttons ────────────────────────────────────────────────────────────── */
+.nocturne-settings :is(.ns-btn-ghost, .ns-btn-primary, .nsx-btn-danger) { gap: 7px; white-space: nowrap; }
+.nocturne-settings :is(.ns-btn-ghost, .ns-btn-primary, .nsx-btn-danger) > svg { width: 14px; height: 14px; flex: none; }
+.nocturne-settings .nsx-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 15px;
+  border: 1px solid color-mix(in srgb, #fb7185 52%, transparent);
+  border-radius: 9px;
+  background: transparent;
+  color: #fb7185;
+  font: 700 12.5px/1 var(--ns-sans);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.nocturne-settings .nsx-btn-danger:hover:not(:disabled) { background: rgba(251, 113, 133, 0.1); }
+.nocturne-settings .nsx-btn-danger:disabled { opacity: 0.5; cursor: default; }
+.nocturne-settings .nsx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+.nocturne-settings .nsx-btn-sm { min-height: 34px; padding: 0 12px; font-size: 12px; }
+
+/* ── Banner: the result of something you just did ───────────────────────── */
+.nocturne-settings .nsx-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px 11px 14px;
+  border: 1px solid color-mix(in srgb, var(--ns-accent) 34%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ns-accent) 9%, var(--ns-panel));
+  color: var(--ns-text);
+  font: 600 13px/1.45 var(--ns-sans);
+}
+.nocturne-settings .nsx-banner > span { flex: 1; min-width: 0; padding-top: 2px; }
+.nocturne-settings .nsx-banner[data-tone='success'] {
+  border-color: color-mix(in srgb, #34d399 40%, transparent);
+  background: color-mix(in srgb, #34d399 9%, var(--ns-panel));
+}
+.nocturne-settings .nsx-banner[data-tone='error'] {
+  border-color: color-mix(in srgb, #fb7185 46%, transparent);
+  background: color-mix(in srgb, #fb7185 9%, var(--ns-panel));
+}
+.nocturne-settings .nsx-banner-close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ns-muted);
+  cursor: pointer;
+}
+.nocturne-settings .nsx-banner-close:hover { background: rgba(255, 255, 255, 0.07); color: var(--ns-text); }
+.nocturne-settings .nsx-banner-close > svg { width: 14px; height: 14px; }
+
+/* ── Rows: one thing you can connect, turn on or open ───────────────────── */
+.nocturne-settings .nsx-rows { margin: 0; padding: 0; list-style: none; }
+.nocturne-settings .nsx-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 0;
+  border-top: 1px solid var(--ns-border-soft);
+}
+.nocturne-settings .nsx-rows > .nsx-row:first-child { border-top: 0; padding-top: 2px; }
+.nocturne-settings .nsx-rows > .nsx-row:last-child { padding-bottom: 2px; }
+.nocturne-settings .nsx-row-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  overflow: hidden;
+  border: 1px solid var(--ns-border-soft);
+  border-radius: 10px;
+  background: var(--ns-panel-2);
+  color: var(--ns-muted);
+  font: 800 14px/1 var(--ns-sans);
+}
+.nocturne-settings .nsx-row-icon > svg { width: 18px; height: 18px; }
+.nocturne-settings .nsx-row-icon > img { width: 100%; height: 100%; object-fit: cover; }
+.nocturne-settings .nsx-row-icon[data-round='true'] { border-radius: 50%; }
+.nocturne-settings .nsx-row-copy { flex: 1; min-width: 0; }
+.nocturne-settings .nsx-row-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin: 0;
+  font: 700 13.5px/1.3 var(--ns-sans);
+  color: var(--ns-text);
+}
+.nocturne-settings .nsx-row-sub {
+  margin: 3px 0 0;
+  font: 400 12px/1.45 var(--ns-sans);
+  color: var(--ns-muted);
+  overflow-wrap: anywhere;
+}
+.nocturne-settings .nsx-row-action { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+/* ── Disclosures: a form most people never need, one tap away ───────────── */
+.nocturne-settings .nsx-fold { border-top: 1px solid var(--ns-border-soft); }
+.nocturne-settings .nsx-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 6px 0;
+  font: 700 13px/1.3 var(--ns-sans);
+  color: var(--ns-text);
+  cursor: pointer;
+  list-style: none;
+}
+.nocturne-settings .nsx-fold > summary::-webkit-details-marker { display: none; }
+.nocturne-settings .nsx-fold > summary > .nsx-fold-copy { flex: 1; min-width: 0; }
+.nocturne-settings .nsx-fold > summary .nsx-fold-sub {
+  display: block;
+  margin-top: 2px;
+  font: 400 12px/1.4 var(--ns-sans);
+  color: var(--ns-muted);
+}
+.nocturne-settings .nsx-fold > summary > svg.nsx-fold-caret {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--ns-muted);
+  transition: transform 0.15s;
+}
+.nocturne-settings .nsx-fold[open] > summary > svg.nsx-fold-caret { transform: rotate(180deg); }
+.nocturne-settings .nsx-fold > .nsx-fold-body { padding: 4px 0 16px; }
+
+/* ── Profile ────────────────────────────────────────────────────────────── */
+.nocturne-settings .nsx-profile-hero {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px 22px;
+}
+.nocturne-settings .nsx-avatar-btn {
+  position: relative;
+  display: block;
+  width: 104px;
+  height: 104px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.nocturne-settings .nsx-avatar-btn:disabled { cursor: progress; }
+.nocturne-settings .nsx-avatar-face {
+  width: 104px;
+  height: 104px;
+  font-size: 46px;
+  border-color: var(--ns-border) !important; /* IdentityImageRenderer sets it inline */
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ns-accent) 15%, transparent);
+  transition: box-shadow 0.15s;
+}
+.nocturne-settings .nsx-avatar-btn:hover:not(:disabled) .nsx-avatar-face,
+.nocturne-settings .nsx-avatar-btn[data-drag='true'] .nsx-avatar-face {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ns-accent) 42%, transparent);
+}
+.nocturne-settings .nsx-avatar-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 3px solid var(--ns-panel);
+  border-radius: 50%;
+  background: var(--ns-accent);
+  color: var(--ns-accent-ink);
+}
+.nocturne-settings .nsx-avatar-badge > svg { width: 15px; height: 15px; }
+.nocturne-settings .nsx-avatar-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 10px;
+  border: 2px dashed var(--ns-accent);
+  border-radius: 50%;
+  background: rgba(4, 5, 12, 0.76);
+  color: var(--ns-accent);
+  font: 800 11.5px/1.25 var(--ns-sans);
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.nocturne-settings .nsx-avatar-btn:is([data-drag='true'], [data-busy='true']) .nsx-avatar-overlay { opacity: 1; }
+
+.nocturne-settings .nsx-profile-id { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.nocturne-settings .nsx-profile-name {
+  margin: 0;
+  font: 900 22px/1.15 var(--ns-sans);
+  letter-spacing: -0.02em;
+  color: var(--ns-text);
+  overflow-wrap: anywhere;
+}
+.nocturne-settings .nsx-profile-handle { margin: 4px 0 0; font: 400 12.5px/1.4 var(--ns-sans); color: var(--ns-muted); }
+.nocturne-settings .nsx-profile-handle > b { font: 600 12.5px/1.4 var(--ns-mono); color: var(--ns-muted-2); }
+.nocturne-settings .nsx-drag-hint { display: none; }
+.nocturne-settings .nsx-profile-presets { grid-column: 1 / -1; }
+.nocturne-settings .nsx-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.nocturne-settings .nsx-preset {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  height: 46px;
+  padding: 0 4px;
+  border: 1px solid var(--ns-border-soft);
+  border-radius: 12px;
+  background: var(--ns-panel-2);
+  color: var(--ns-text);
+  font: 800 11px/1 var(--ns-sans);
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s, transform 0.15s;
+}
+.nocturne-settings .nsx-preset > .nsx-preset-emoji { font-size: 21px; line-height: 1; }
+.nocturne-settings .nsx-preset:hover { border-color: var(--ns-border); transform: translateY(-1px); }
+
+.nocturne-settings .nsx-field { display: flex; flex-direction: column; min-width: 0; }
+.nocturne-settings .nsx-field + .nsx-field { margin-top: 16px; }
+.nocturne-settings .nsx-field-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.nocturne-settings .nsx-count { font: 600 11px/1 var(--ns-mono); color: var(--ns-dim); }
+.nocturne-settings .nsx-count[data-near='true'] { color: var(--ns-warn); }
+.nocturne-settings .nsx-input {
+  display: block;
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 12px;
+  border: 1px solid var(--ns-border);
+  border-radius: 9px;
+  background: var(--ns-panel-2);
+  color: var(--ns-text);
+  font: 400 13.5px/1.45 var(--ns-sans);
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.nocturne-settings .nsx-input::placeholder { color: color-mix(in srgb, var(--ns-dim) 70%, transparent); }
+.nocturne-settings .nsx-input:focus {
+  border-color: var(--ns-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ns-accent) 18%, transparent);
+}
+.nocturne-settings textarea.nsx-input { resize: vertical; min-height: 84px; }
+.nocturne-settings .nsx-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.nocturne-settings .nsx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 13px;
+  border: 1px solid var(--ns-border-soft);
+  border-radius: 9px;
+  background: var(--ns-panel-2);
+  color: var(--ns-muted);
+  font: 700 12px/1 var(--ns-sans);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+.nocturne-settings .nsx-chip:hover { border-color: var(--ns-border); color: var(--ns-text); }
+
+/* The card other managers see, drawn from the draft. */
+.nocturne-settings .nsx-preview-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 20px 16px;
+  border: 1px solid var(--ns-border-soft);
+  border-radius: 12px;
+  background: var(--ns-panel-2);
+  text-align: center;
+}
+.nocturne-settings .nsx-preview-face { width: 64px; height: 64px; font-size: 28px; }
+.nocturne-settings .nsx-preview-name {
+  margin: 0;
+  font: 800 16px/1.2 var(--ns-sans);
+  color: var(--ns-text);
+  overflow-wrap: anywhere;
+}
+.nocturne-settings .nsx-preview-handle { margin: 2px 0 0; font: 500 11.5px/1.3 var(--ns-mono); color: var(--ns-dim); }
+.nocturne-settings .nsx-preview-bio {
+  margin: 0;
+  font: 400 12.5px/1.5 var(--ns-sans);
+  color: var(--ns-muted);
+  overflow-wrap: anywhere;
+}
+.nocturne-settings .nsx-preview-bio[data-empty='true'] { color: var(--ns-dim); font-style: italic; }
+.nocturne-settings .nsx-preview-sports { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+
+/* ── Billing ────────────────────────────────────────────────────────────── */
+.nocturne-settings .nsx-plan-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.nocturne-settings .nsx-plan-copy { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.nocturne-settings .nsx-plan-name {
+  margin: 0;
+  font: 900 26px/1.1 var(--ns-sans);
+  letter-spacing: -0.02em;
+  color: var(--ns-text);
+  overflow-wrap: anywhere;
+}
+/* The top plan wears the same gold as the hub's plan chip. */
+.nocturne-settings .nsx-plan-name[data-tone='plan'] { color: var(--ns-warn); }
+.nocturne-settings .nsx-plan-tagline { margin: 0; max-width: 56ch; font: 400 13px/1.5 var(--ns-sans); color: var(--ns-muted); }
+.nocturne-settings .nsx-plan-head > .nsx-pill { flex: none; margin-top: 2px; }
+/* What a row says about itself, on the right: a date, or what went wrong. */
+.nocturne-settings .nsx-row-note {
+  flex: none;
+  max-width: 46%;
+  margin: 0;
+  text-align: right;
+  font: 600 12px/1.4 var(--ns-sans);
+  color: var(--ns-muted-2);
+}
+.nocturne-settings .nsx-row-note[data-tone='warn'] { color: var(--ns-warn); }
+.nocturne-settings .nsx-row-note[data-tone='danger'] { color: #fb7185; }
+/* A message that needs acting on, inside a panel. */
+.nocturne-settings .nsx-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 11px 13px;
+  border: 1px solid var(--ns-border);
+  border-radius: 10px;
+  background: var(--ns-panel-2);
+  font: 600 12.5px/1.5 var(--ns-sans);
+  color: var(--ns-text);
+}
+.nocturne-settings .nsx-alert > svg { width: 16px; height: 16px; flex: none; margin-top: 1px; }
+.nocturne-settings .nsx-alert[data-tone='warn'] {
+  border-color: color-mix(in srgb, var(--ns-warn) 38%, transparent);
+  background: color-mix(in srgb, var(--ns-warn) 9%, transparent);
+}
+.nocturne-settings .nsx-alert[data-tone='warn'] > svg { color: var(--ns-warn); }
+.nocturne-settings .nsx-alert[data-tone='danger'] {
+  border-color: color-mix(in srgb, #fb7185 42%, transparent);
+  background: color-mix(in srgb, #fb7185 9%, transparent);
+}
+.nocturne-settings .nsx-alert[data-tone='danger'] > svg { color: #fb7185; }
+.nocturne-settings .nsx-includes { display: flex; flex-direction: column; gap: 8px; }
+.nocturne-settings .nsx-checklist { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
+.nocturne-settings .nsx-checklist > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font: 400 13px/1.45 var(--ns-sans);
+  color: var(--ns-muted-2);
+}
+.nocturne-settings .nsx-checklist > li > svg { width: 15px; height: 15px; flex: none; margin-top: 2px; color: var(--ns-accent); }
+.nocturne-settings .nsx-token-balance { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; min-height: 34px; }
+.nocturne-settings .nsx-token-count {
+  font: 900 32px/1 var(--ns-sans);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ns-text);
+}
+.nocturne-settings .nsx-token-count[data-empty='true'] { color: var(--ns-dim); }
+.nocturne-settings .nsx-token-unit { font: 600 12.5px/1 var(--ns-sans); color: var(--ns-muted); }
+.nocturne-settings .nsx-spin { display: inline-block; width: 14px; height: 14px; vertical-align: -2px; animation: nsx-spin 0.9s linear infinite; }
+@keyframes nsx-spin { to { transform: rotate(360deg); } }
+
+/* A mouse can drag a file; a thumb cannot, so the hint only shows where it is true. */
+@media (hover: hover) and (pointer: fine) {
+  .nocturne-settings .nsx-drag-hint { display: inline; }
+}
+
+/* Tablet and narrower: one column. */
+@media (max-width: 1020px) {
+  .nocturne-settings .nsx-cols { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Phone. */
+@media (max-width: 560px) {
+  .nocturne-settings .nsx-panel { padding: 15px; }
+  .nocturne-settings .nsx-profile-hero { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; }
+  .nocturne-settings .nsx-profile-id { align-items: center; }
+  .nocturne-settings .nsx-profile-hero .nsx-actions { justify-content: center; }
+  .nocturne-settings .nsx-profile-presets { justify-self: stretch; text-align: left; }
+  .nocturne-settings .nsx-row { flex-wrap: wrap; }
+  .nocturne-settings .nsx-row-copy { flex-basis: calc(100% - 50px); }
+  .nocturne-settings .nsx-row-action { flex-basis: 100%; justify-content: flex-start; padding-left: 50px; }
+  .nocturne-settings .nsx-row-action:empty { display: none; }
+}
+
+/* Touch floor, by pointer as well as by width (matches nocturne-settings.css). */
+@media (max-width: 560px), (pointer: coarse) {
+  .nocturne-settings .nsx-btn-danger,
+  .nocturne-settings .nsx-chip,
+  .nocturne-settings .nsx-input:not(textarea) { min-height: 44px; }
+  .nocturne-settings .nsx-preset { height: 48px; }
+  .nocturne-settings .nsx-fold > summary { min-height: 52px; }
+}
+
+/* 13.5px text in a focused input zooms iOS Safari; 16px does not. */
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .nocturne-settings .nsx-input { font-size: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nocturne-settings .nsx-preset:hover { transform: none; }
+}
+
+/* Phone, Billing: the plan name takes the row; a row's note drops under its copy. */
+@media (max-width: 560px) {
+  .nocturne-settings .nsx-plan-head { flex-direction: column-reverse; gap: 10px; }
+  .nocturne-settings .nsx-plan-name { font-size: 23px; }
+  .nocturne-settings .nsx-row-note { flex-basis: 100%; max-width: none; padding-left: 50px; text-align: left; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nocturne-settings .nsx-spin { animation: none; }
+}
+
+/* Connected Accounts: small controls keep the touch floor; a panel's own action drops under its heading. */
+@media (max-width: 560px), (pointer: coarse) {
+  .nocturne-settings .nsx-btn-sm { min-height: 44px; }
+  .nocturne-settings .nsx-banner-close { width: 40px; height: 40px; margin: -6px -6px -6px 0; }
+}
+@media (max-width: 560px) {
+  .nocturne-settings .nsx-panel-head { flex-wrap: wrap; }
+  .nocturne-settings .nsx-panel-head > .nsx-btn-sm { flex: 1 0 100%; }
+}
+
+/* ── Group: a labelled run of cards on a long screen (Notifications) ────── */
+.nocturne-settings .nsx-group { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.nocturne-settings .nsx-group > .nsx-eyebrow { margin: 6px 2px -4px; }
+.nocturne-settings p.nsx-banner { margin: 0; }
+/*
+ * A card's title where it is not the `p`/`h3` first child nocturne-settings.css looks for — inside a
+ * label (Quiet hours), a header row, or a fold's summary. Without this those five read lighter than
+ * the titles of the cards beside them.
+ */
+.nocturne-settings[data-view='tab'] .ns-content-card .nsx-card-title {
+  font: 800 14px/1.25 var(--ns-sans);
+  color: var(--ns-text) !important;
+}
+
+/* ── Fields: a text box, password or dropdown built from named pieces ───── */
+.nocturne-settings .nsx-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 460px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ns-border-soft);
+}
+.nocturne-settings .nsx-panel .nsx-form { max-width: none; }
+.nocturne-settings .nsx-panel .nsx-form > * { width: 100%; max-width: 460px; }
+.nocturne-settings .nsx-field {
+  display: block;
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 12px;
+  border: 1px solid var(--ns-border);
+  border-radius: 9px;
+  background-color: var(--ns-panel-2);
+  color: var(--ns-text);
+  font: 500 13px/1.4 var(--ns-sans);
+}
+/* Chrome does not centre a select's text in a min-height, so the line fills the box instead. */
+.nocturne-settings select.nsx-field { padding-block: 0; line-height: 40px; }
+.nocturne-settings .nsx-field::placeholder { color: var(--ns-dim); }
+.nocturne-settings .nsx-field:focus { border-color: var(--ns-accent); outline: none; box-shadow: 0 0 0 1px var(--ns-accent); }
+.nocturne-settings .nsx-field[data-has-button='true'] { padding-right: 48px; }
+.nocturne-settings .nsx-field[data-fit='true'] { width: auto; min-width: 132px; }
+.nocturne-settings .nsx-field[data-code='true'] { max-width: 160px; font: 600 17px/1.3 var(--ns-mono); letter-spacing: 0.24em; }
+.nocturne-settings .nsx-field-wrap { position: relative; }
+.nocturne-settings .nsx-field-btn {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ns-muted);
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+.nocturne-settings .nsx-field-btn:hover { color: var(--ns-text); }
+.nocturne-settings .nsx-field-btn > svg { width: 16px; height: 16px; }
+
+/*
+ * Dropdowns had no arrow. @tailwindcss/forms draws it as a background-image, and every Settings
+ * dropdown sets the `background` shorthand (inline or in CSS), which clears it — so "Off" and "NFL"
+ * looked like text boxes. `!important` because the inline shorthand can be beaten no other way.
+ */
+.nocturne-settings[data-view='tab'] .ns-content-card select:not([multiple]):not([size]) {
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2394a9bf' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") !important;
+  background-position: right 11px center !important;
+  background-repeat: no-repeat !important;
+  background-size: 14px 14px !important;
+  appearance: none;
+}
+
+.nocturne-settings .nsx-panel-head > .nsx-row-action { align-self: center; }
+.nocturne-settings .nsx-link[data-inline='true'] { font-size: inherit; line-height: inherit; }
+
+/* On a phone a card's buttons take their own line under its text; the icon keeps the text's line. */
+@media (max-width: 620px) {
+  .nocturne-settings .nsx-panel-head[data-wrap='true'] { flex-wrap: wrap; }
+  .nocturne-settings .nsx-panel-head[data-wrap='true'] > .nsx-panel-copy { flex: 1 1 calc(100% - 50px); }
+  .nocturne-settings .nsx-panel-head[data-wrap='true'] > .nsx-row-action { width: 100%; justify-content: flex-start; }
+  .nocturne-settings .nsx-panel-head[data-wrap='true'] > .nsx-row-action > :is(button, a, select) { flex: 1 1 auto; }
+}
+/* 16px stops iOS zooming into a focused field; 44px is the app's touch floor. */
+@media (max-width: 720px), (pointer: coarse) {
+  .nocturne-settings .nsx-field { min-height: 44px; font-size: 16px; }
+  .nocturne-settings select.nsx-field { line-height: 42px; }
+}
+
+/* ── Preferences ────────────────────────────────────────────────────────── */
+.nocturne-settings .nsx-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 24px;
+  align-items: start;
+}
+.nocturne-settings .nsx-field-grid .ns-field-label { margin-top: 0; }
+.nocturne-settings .nsx-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.nocturne-settings .nsx-choice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--ns-border);
+  border-radius: 9px;
+  background: var(--ns-panel-2);
+  color: var(--ns-muted);
+  font: 700 12.5px/1 var(--ns-sans);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+.nocturne-settings .nsx-choice:hover { color: var(--ns-text); }
+.nocturne-settings .nsx-choice[aria-checked='true'] {
+  border-color: var(--ns-accent);
+  background: color-mix(in srgb, var(--ns-accent) 13%, var(--ns-panel-2));
+  color: var(--ns-text);
+}
+/* A panel that opens: its summary is the whole closed card. */
+.nocturne-settings .nsx-fold-panel { padding: 0; }
+.nocturne-settings .nsx-fold-panel > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 52px;
+  padding: 10px 18px;
+  color: var(--ns-text);
+  font: 800 14px/1.25 var(--ns-sans);
+  cursor: pointer;
+  list-style: none;
+}
+.nocturne-settings .nsx-fold-panel > summary::-webkit-details-marker { display: none; }
+.nocturne-settings .nsx-fold-panel .nsx-fold-caret { width: 16px; height: 16px; flex: none; color: var(--ns-muted); transition: transform 0.15s; }
+.nocturne-settings .nsx-fold-panel[open] > summary .nsx-fold-caret { transform: rotate(180deg); }
+.nocturne-settings .nsx-fold-panel-body { display: flex; flex-direction: column; gap: 18px; padding: 0 18px 18px; }
+@media (max-width: 720px) {
+  .nocturne-settings .nsx-field-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .nocturne-settings .nsx-choice { min-height: 44px; }
+}
+
+/* ── Legal: a whole row that opens a document ───────────────────────────── */
+.nocturne-settings .nsx-row-link { color: inherit; text-decoration: none; }
+.nocturne-settings .nsx-rows > li + li > .nsx-row-link { border-top: 1px solid var(--ns-border-soft); }
+.nocturne-settings .nsx-rows > li:first-child > .nsx-row-link { border-top: 0; }
+.nocturne-settings .nsx-row-link:hover .nsx-row-title { color: var(--ns-accent); }
+.nocturne-settings .nsx-row-chevron { width: 16px; height: 16px; flex: none; color: var(--ns-dim); }
+.nocturne-settings .nsx-rows > li > .nsx-row-link { min-height: 44px; padding-block: 8px; }
+/* A row with one short action keeps it on the right on a phone too, instead of a line of its own. */
+@media (max-width: 560px) {
+  .nocturne-settings :is(.nsx-row-link, .nsx-row[data-inline='true']) { flex-wrap: nowrap; }
+  .nocturne-settings .nsx-row[data-inline='true'] > .nsx-row-copy { flex-basis: 0; }
+  .nocturne-settings .nsx-row[data-inline='true'] > .nsx-row-action { flex: none; padding-left: 0; }
+}
+@media (max-width: 560px), (pointer: coarse) {
+  .nocturne-settings .nsx-row-link { min-height: 48px; }
+}
+
+/*
+ * ── Home page: "Show on top" belongs to the card above it ────────────────
+ * It sat loose between two cards, reading as a label for the next one. The ring moves to the pair, and
+ * the pin becomes the card's own bottom edge. It stays outside the label, so a tap on it never flips
+ * the switch.
+ */
+.nocturne-settings li:has(> .af-home-section-pin) {
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ns-accent) 10%, var(--ns-panel-2));
+  box-shadow: inset 0 0 0 2px var(--ns-accent);
+}
+.nocturne-settings li:has(> .af-home-section-pin) > .af-home-section-row {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.nocturne-settings .af-home-section-pin {
+  display: block;
+  width: calc(100% - 4px);
+  min-height: 38px;
+  margin: 0 2px 2px;
+  padding: 0 15px;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--ns-accent) 24%, transparent);
+  border-radius: 0 0 10px 10px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.nocturne-settings .af-home-section-pin:hover { background: color-mix(in srgb, var(--ns-accent) 8%, transparent); }
+@media (max-width: 560px), (pointer: coarse) {
+  .nocturne-settings .af-home-section-pin { min-height: 44px; }
+}
+
+/* ── Referrals: the four numbers ────────────────────────────────────────── */
+.nocturne-settings .nsx-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 15px;
+  border: 1px solid var(--ns-border-soft);
+  border-radius: 14px;
+  background: var(--ns-panel);
+}
+.nocturne-settings .nsx-stat-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 600 12px/1.3 var(--ns-sans);
+  color: var(--ns-muted);
+}
+.nocturne-settings .nsx-stat-label > svg { width: 15px; height: 15px; flex: none; }
+.nocturne-settings .nsx-stat-value {
+  margin: 0;
+  font: 900 24px/1 var(--ns-sans);
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ns-text);
+}
+/* A read-only value beside its copy button. */
+.nocturne-settings .nsx-copy-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.nocturne-settings .nsx-copy-row > .nsx-field { flex: 1; min-width: 0; text-overflow: ellipsis; }
+.nocturne-settings .nsx-copy-row > button { flex: none; }

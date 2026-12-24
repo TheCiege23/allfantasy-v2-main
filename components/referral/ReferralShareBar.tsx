@@ -13,8 +13,8 @@ import {
 import { buildInviteShareUrl } from "@/lib/invite-engine/shareUrls"
 import type { InviteShareChannel } from "@/lib/invite-engine/types"
 import { copyText } from "@/lib/clipboard/copyText"
-
-const DEFAULT_MESSAGE = "Join me on AllFantasy for smarter fantasy tools, league intel, and coaching from Chimmy."
+import { useMessages } from "@/components/i18n/useMessages"
+import { referralMessages } from "./referralMessages"
 
 const CHANNELS: { key: InviteShareChannel; label: string; icon: typeof Copy; action: "copy" | "external" | "manual_copy" }[] = [
   { key: "copy_link", label: "Copy link", icon: Copy, action: "copy" },
@@ -42,12 +42,15 @@ export interface ReferralShareBarProps {
 
 export function ReferralShareBar({
   referralLink,
-  message = DEFAULT_MESSAGE,
+  message,
   onShare,
   className = "",
   testIdPrefix = "referral-share",
   omit = [],
 }: ReferralShareBarProps) {
+  const m = useMessages(referralMessages)
+  // The other channels are brand names, the same in every language.
+  const channelLabel: Partial<Record<InviteShareChannel, string>> = { copy_link: m.copyLink, sms: m.sms, email: m.email }
   const [copiedChannel, setCopiedChannel] = useState<InviteShareChannel | null>(null)
   /*
    * Copy link and Discord used to RETURN on a failed copy — no message, no fallback, the button
@@ -77,7 +80,7 @@ export function ReferralShareBar({
       return
     }
 
-    const url = buildInviteShareUrl(referralLink, channel, { message, subject: "Join me on AllFantasy" })
+    const url = buildInviteShareUrl(referralLink, channel, { message: message ?? m.message, subject: m.subject })
     logShare(channel)
 
     if (channel === "email" || channel === "sms") {
@@ -91,7 +94,7 @@ export function ReferralShareBar({
   return (
     <div className={`flex flex-wrap items-center gap-2 ${className}`}>
       <span className="mr-1 text-xs font-medium" style={{ color: "var(--muted)" }}>
-        Share:
+        {m.share}
       </span>
       {CHANNELS.filter(({ key }) => !omit.includes(key)).map(({ key, label, icon: Icon, action }) => {
         const copied = copiedChannel === key
@@ -105,13 +108,13 @@ export function ReferralShareBar({
             style={{ borderColor: "var(--border)", color: "var(--text)" }}
           >
             {copied ? <Check className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
-            {copied ? "Copied" : label}
+            {copied ? m.copied : channelLabel[key] ?? label}
           </button>
         )
       })}
       {copyFailed ? (
         <p className="basis-full text-xs" role="status" style={{ color: "var(--muted)" }} data-testid={`${testIdPrefix}-copy-fallback`}>
-          Couldn&apos;t copy automatically. Press and hold (or select) the link to copy it:{" "}
+          {m.copyFallback}{" "}
           <span className="select-all break-all font-mono" style={{ color: "var(--text)" }}>
             {referralLink}
           </span>

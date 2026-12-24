@@ -41,6 +41,21 @@ export async function POST() {
   )
 
   const results = await sendPushToUser(userId, buildTestPush())
+  /*
+   * Devices exist, and none was even tried: the account's "Phone and tablet" / "Desktop" push switch
+   * (Settings › Notifications) is off for every one of them, and sendPushToUser honours it. This used
+   * to fall through as `sent: 0` with an empty device list, which the button could only report as
+   * "The test could not be sent." — on the one screen whose job is to say why.
+   */
+  if (results.length === 0) {
+    return NextResponse.json(
+      {
+        error: "DEVICE_SWITCHED_OFF",
+        message: "Push is switched off for this kind of device. Turn it on above, save, and send the test again.",
+      },
+      { status: 409 },
+    )
+  }
   const devices: TestPushDevice[] = results.map((r) => {
     const kind = (r.subscriptionId && kindById.get(r.subscriptionId)) || "browser"
     return r.ok ? { kind, ok: true } : explainPushFailure(kind, r.error)

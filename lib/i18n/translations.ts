@@ -1033,7 +1033,7 @@ export const translations: Record<string, Record<string, string>> = {
     "settings.security.verify": "Verificar",
     "settings.security.verifying": "Verificando…",
     "settings.security.resendCode": "Reenviar código",
-    "settings.security.phoneVerifiedUpdating": "Teléfono verificado. Actualizando…",
+    "settings.security.phoneVerifiedUpdating": "Teléfono verificado.",
     "settings.security.invalidCode": "Código no válido. Inténtalo de nuevo.",
     "settings.security.rateLimitedMinutes": "Demasiados intentos. Espera unos minutos.",
     "settings.security.phoneError.notConfigured": "La verificación por teléfono aún no está configurada en el servidor.",

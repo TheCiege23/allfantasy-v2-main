@@ -182,7 +182,17 @@ async function handleProfileWrite(req: Request, userId: string) {
   if (displayName !== undefined) profilePayload.displayName = displayName ?? null
   if (username !== undefined) profilePayload.username = username ?? null
   if (avatarPreset !== undefined) profilePayload.avatarPreset = avatarPreset ?? null
-  if (avatarUrl !== undefined) profilePayload.avatarUrl = avatarUrl ?? null
+  /*
+   * Removing the picture is the only change this route makes to it. An upload writes its own address
+   * (./avatar/route.ts), and no screen sends one here. It used to store any string: everyone who sees a
+   * member's picture loads it, so an address on the member's own server would log who looked. A form
+   * that sends back the picture it was given is left alone rather than refused.
+   */
+  if (avatarUrl === null || avatarUrl === "") {
+    profilePayload.avatarUrl = null
+  } else if (avatarUrl !== undefined && avatarUrl !== snapshot?.profileImageUrl) {
+    return NextResponse.json({ error: "Upload a picture instead of sending its address." }, { status: 400 })
+  }
   if (bio !== undefined) {
     const t = typeof bio === "string" ? bio.trim() : ""
     profilePayload.bio = t.length ? t.slice(0, 160) : null

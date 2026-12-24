@@ -76,7 +76,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ url })
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Upload failed"
-    return NextResponse.json({ error: message }, { status: 500 })
+    // The store's own words can name the bucket, the host or a key. They go to the log; the person gets
+    // the sentence AvatarUploadErrorCopy has for this code.
+    console.error("[api/user/profile/avatar] upload failed:", err instanceof Error ? err.message : err)
+    return NextResponse.json({ error: "INTERNAL_ERROR" }, { status: 500 })
   }
 }

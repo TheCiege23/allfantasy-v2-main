@@ -1,6 +1,7 @@
 import { BREACHED_PASSWORD_MESSAGE, isPasswordBreached } from "@/lib/auth/breachedPassword"
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
+import { MEMBER_PASSWORD_ROUNDS, memberPasswordFields } from "@/lib/auth/memberPassword"
 import bcrypt from "bcryptjs"
 import { sha256Hex, isStrongPassword } from "@/lib/tokens"
 import { clearResetCodeAttempts, consumeResetCodeAttempt } from "@/lib/auth/passwordResetAttempts"
@@ -70,12 +71,12 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "EXPIRED_TOKEN" }, { status: 400 })
     }
     userId = row.userId
-    const passwordHash = await bcrypt.hash(newPassword, 12)
+    const passwordHash = await bcrypt.hash(newPassword, MEMBER_PASSWORD_ROUNDS)
     try {
       await (prisma as any).$transaction(async (tx: any) => {
         await tx.appUser.update({
           where: { id: userId },
-          data: { passwordHash },
+          data: memberPasswordFields(passwordHash),
         })
         await tx.passwordResetToken.deleteMany({
           where: { userId },
@@ -114,12 +115,12 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "EXPIRED_TOKEN" }, { status: 400 })
     }
     userId = row.userId
-    const passwordHash = await bcrypt.hash(newPassword, 12)
+    const passwordHash = await bcrypt.hash(newPassword, MEMBER_PASSWORD_ROUNDS)
     try {
       await (prisma as any).$transaction(async (tx: any) => {
         await tx.appUser.update({
           where: { id: userId },
-          data: { passwordHash },
+          data: memberPasswordFields(passwordHash),
         })
         await tx.passwordResetToken.deleteMany({
           where: { userId },
@@ -152,13 +153,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "EXPIRED_TOKEN" }, { status: 400 })
   }
 
-  const passwordHash = await bcrypt.hash(newPassword, 12)
+  const passwordHash = await bcrypt.hash(newPassword, MEMBER_PASSWORD_ROUNDS)
 
   try {
     await (prisma as any).$transaction(async (tx: any) => {
       await tx.appUser.update({
         where: { id: row.userId },
-        data: { passwordHash },
+        data: memberPasswordFields(passwordHash),
       })
 
       await tx.passwordResetToken.delete({

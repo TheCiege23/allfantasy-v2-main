@@ -10,9 +10,16 @@ export function useChimmyAlertPreferences() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  /*
+   * A failed SAVE, kept apart from a failed load. It used to go in `error`, and the reload that
+   * reverts the optimistic change cleared `error` again a moment later — so the switch snapped back
+   * with no word about why. This one stays until the next save succeeds.
+   */
+  const [saveFailed, setSaveFailed] = useState(false)
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  const load = useCallback(async (quiet = false) => {
+    // `quiet`: the reload after a failed save keeps the panel on screen instead of its skeleton.
+    if (!quiet) setLoading(true)
     try {
       const res = await fetch('/api/ai/alerts/preferences', { cache: 'no-store' })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
@@ -44,10 +51,11 @@ export function useChimmyAlertPreferences() {
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const json = (await res.json()) as { prefs: ChimmyAlertUserPreferences }
         setPrefs(json.prefs)
-      } catch (e) {
-        // Revert on failure
-        void load()
-        setError(e instanceof Error ? e.message : 'Failed to save preferences')
+        setSaveFailed(false)
+      } catch {
+        // Put the stored value back on screen, and say the change did not save.
+        setSaveFailed(true)
+        void load(true)
       } finally {
         setSaving(false)
       }
@@ -55,5 +63,5 @@ export function useChimmyAlertPreferences() {
     [load],
   )
 
-  return { prefs, loading, error, saving, patch, refresh: load }
+  return { prefs, loading, error, saving, saveFailed, patch, refresh: () => load() }
 }

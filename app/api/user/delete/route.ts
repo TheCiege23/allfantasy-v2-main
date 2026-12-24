@@ -101,6 +101,7 @@ export async function POST(req: Request) {
           email: `deleted+${userId}@deleted.invalid`,
           username: `deleted_${userId}`,
           passwordHash: null,
+          passwordSetAt: null,
           displayName: null,
           avatarUrl: null,
           emailVerified: null,

@@ -272,6 +272,26 @@ describe("User contact email route contracts", () => {
     expect(emailVerifyTokenDeleteMock).not.toHaveBeenCalled() // a delivered link is kept
   })
 
+  it("still asks for the password when the stored one is a sign-up placeholder", async () => {
+    appUserFindUniqueMock.mockResolvedValueOnce({
+      id: "u1",
+      email: "old@example.com",
+      passwordHash: "$2b$10$placeholder",
+      passwordSetAt: null,
+    })
+    const { POST } = await import("@/app/api/user/contact/email/route")
+    const res = await POST(
+      createMockNextRequest("http://localhost/api/user/contact/email", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "new@example.com" }),
+      }) as any
+    )
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toBe("CURRENT_PASSWORD_REQUIRED")
+    expect(transactionMock).not.toHaveBeenCalled()
+  })
+
   it("still succeeds when verification email dispatch fails", async () => {
     appUserFindUniqueMock.mockResolvedValueOnce({
       id: "u1",

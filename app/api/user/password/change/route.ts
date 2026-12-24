@@ -4,6 +4,7 @@ import { getServerSession } from "next-auth"
 import { getToken } from "next-auth/jwt"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
+import { MEMBER_PASSWORD_ROUNDS, memberPasswordFields } from "@/lib/auth/memberPassword"
 import bcrypt from "bcryptjs"
 import { isStrongPassword } from "@/lib/tokens"
 import { clearPasswordGuesses, spendPasswordGuess } from "@/lib/auth/passwordGuessBudget"
@@ -87,10 +88,10 @@ export async function POST(req: NextRequest) {
 
   await clearPasswordGuesses(session.user.id)
 
-  const passwordHash = await bcrypt.hash(newPassword, 12)
+  const passwordHash = await bcrypt.hash(newPassword, MEMBER_PASSWORD_ROUNDS)
   await (prisma as any).appUser.update({
     where: { id: session.user.id },
-    data: { passwordHash },
+    data: memberPasswordFields(passwordHash),
   })
 
   /*
