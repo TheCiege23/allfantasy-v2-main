@@ -49,6 +49,73 @@ async function screen(stage,input){
     if(!id('draft-topbar-open-settings'))await click('draft-topbar-menu-toggle')
   }
   try{
+    if(stage.startsWith('os-')||stage.startsWith('chat-')){
+      const fit=()=>check(document.documentElement.scrollWidth<=innerWidth+2,'horizontal overflow '+innerWidth+'/'+document.documentElement.scrollWidth)
+      if(stage==='os-gateway'){
+        const select=await wait(()=>all('select').find(e=>[...e.options].some(o=>o.value===input.rows[0].leagueId)),'league picker')
+        for(const row of input.rows){
+          await fill(select,row.leagueId)
+          await wait(()=>all('a').some(a=>a.pathname==='/league/'+row.leagueId&&a.textContent.includes('QA '+row.sport)),'gateway '+row.sport)
+        }
+        await fill(select,'all')
+        await wait(()=>all('a').some(a=>a.pathname==='/manager-hub'),'hub')
+        fit()
+        return {options:select.options.length}
+      }
+      if(stage==='os-executive'){
+        const h=await wait(()=>all('h1')[0],'executive heading')
+        return {disabled:h.textContent.includes('Executive data source not enabled here')}
+      }
+      if(stage==='os-hub'){
+        for(const key of ['platform-os-workspace','manager-executive-workspace','waiver-os-workspace','draft-os-workspace']){
+          await wait(()=>id(key)&&id(key).innerText.length>0,key)
+        }
+        check(!id('manager-command-center-error'),'dashboard error')
+        for(const r of input.rows){
+          const item=await ready('manager-league-switcher-item-'+r.leagueId)
+          check(item.pathname==='/league/'+r.leagueId&&item.textContent.includes('QA '+r.sport),'league switcher '+r.sport)
+        }
+        fit()
+        return target('manager-league-switcher-item-'+input.row.leagueId)
+      }
+      if(stage==='os-landing'){
+        await wait(()=>location.pathname==='/league/'+input.row.leagueId&&document.body.innerText.includes('QA '+input.row.sport),'scoped home')
+        fit()
+        return {ok:true}
+      }
+      if(stage==='chat-send'){
+        const composer=await wait(()=>all('textarea[aria-label="Message"]')[0],'composer')
+        await wait(()=>document.querySelector('select[aria-label="League scope"]')?.value===input.row.leagueId,'selected '+input.row.sport)
+        await sleep(400)
+        await fill(composer,input.message)
+        const send=await wait(()=>all('button[aria-label="Send to Chimmy"]').find(b=>!b.disabled),'enabled send')
+        fit()
+        send.scrollIntoView({block:'center'})
+        await sleep(120)
+        return {button:send}
+      }
+      if(stage==='chat-result'){
+        let unlocked=false
+        const started=Date.now()
+        while(Date.now()-started<53500){
+          const turn=all('.af-cm-turn[data-role="chimmy"]').at(-1)
+          const answer=turn?.querySelector('.af-cm-rich')
+          const unlock=turn?.querySelector('[data-testid="chimmy-analysis-preview"] button')
+          if(unlock&&!unlocked&&!unlock.disabled){
+            check(/included answer|Unlock extra detail/i.test(unlock.innerText),'unexpected confirmation')
+            unlocked=true
+            await press(unlock)
+          }
+          if(answer&&visible(answer)&&answer.innerText.length>25&&turn.querySelector('[data-testid="chimmy-answer-foot"]')&&all('.af-cm-turn[data-role="you"]').some(t=>t.innerText.includes(input.message))){
+            fit()
+            answer.scrollIntoView({block:'center'})
+            return {text:answer.innerText,unlocked}
+          }
+          await sleep(200)
+        }
+        throw Error('answer timeout '+(document.querySelector('[role=alert],.af-cm-error')?.textContent||'').slice(0,60))
+      }
+    }
     if(stage==='live'){
       const result=await fetch('/api/chat/chimmy',{method:'POST'})
       const reply=await result.text()

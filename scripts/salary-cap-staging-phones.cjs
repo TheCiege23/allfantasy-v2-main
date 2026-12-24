@@ -7,6 +7,7 @@ const {spawn}=require('node:child_process')
 const {once}=require('node:events')
 const {setTimeout:delay}=require('node:timers/promises')
 const E=process.env
+const panels=E.CAP_QA_PANELS
 const key=E.BROWSERSTACK_ACCESS_KEY?.trim()
 const username=E.BROWSERSTACK_USERNAME?.trim()
 const authorization='Basic '+Buffer.from(username+':'+key).toString('base64')
@@ -45,12 +46,38 @@ async function bridge({host,cookies},rows){
         res.writeHead(200,{'content-type':'text/plain','cache-control':'no-store'}).end(reply)
         return
       }
+      if(panels&&path.origin===origin&&p==='/api/chat/chimmy'&&req.method==='POST'){
+        const current=server.current
+        assert.ok(current&&++current.attempts<=3&&!current.reply)
+        const parts=[]
+        let length=0
+        for await(const chunk of req){
+          length+=chunk.length
+          assert.ok(length<150000)
+          parts.push(chunk)
+        }
+        const body=Buffer.concat(parts)
+        const headers={'content-type':req.headers['content-type'],'x-chimmy-request-id':req.headers['x-chimmy-request-id']||'',cookie}
+        const form=await new Response(body,{headers:{'content-type':headers['content-type']}}).formData()
+        assert.equal(form.get('leagueId'),current.leagueId)
+        assert.equal(form.get('message'),current.message)
+        assert.ok(!form.has('image'))
+        const source=await fetch(host+p,{method:'POST',headers,body,redirect:'manual',signal:AbortSignal.timeout(55000)})
+        const bytes=Buffer.from(await source.arrayBuffer())
+        const data=JSON.parse(bytes.toString())
+        const provider=Object.entries(data.meta?.providerStatus||{}).find(([,status])=>status==='ok')?.[0]
+        const scoped=data.meta?.leagueGrounding?.leagueId===current.leagueId
+        console.log('PANEL',E.CAP_QA_PANELS,current.sport,'response',source.status,data.code||'-',provider||'-',scoped,data.response?.length)
+        if(source.ok&&provider&&scoped)current.reply=data.response
+        res.writeHead(source.status,{'content-type':'application/json','cache-control':'no-store'}).end(bytes)
+        return
+      }
       const draft=rows.find(r=>p.startsWith('/api/leagues/'+r.leagueId+'/draft/'))
       const create=full&&req.method==='POST'&&p==='/api/leagues'
       const update=full&&draft&&(
         req.method==='POST'&&(/\/draft\/(controls|auction\/bid)$/.test(p))||
         req.method==='PATCH'&&p.endsWith('/draft/settings'))
-      const read=req.method==='GET'&&(allowed.has(p)||rows.some(r=>r.room&&[('/draft/'+r.room+'/auction'),('/drafts/'+r.room)].includes(p))||p.startsWith('/_next/static/')||
+      const read=req.method==='GET'&&(panels&&['/manager-hub','/fantasy-os','/fantasy-os/executive','/chimmy/chat','/api/decision-os/manager-command-center','/api/chat/chimmy'].includes(p)||allowed.has(p)||rows.some(r=>r.room&&[('/draft/'+r.room+'/auction'),('/drafts/'+r.room)].includes(p))||p.startsWith('/_next/static/')||
          p==='/api/auth/session'||p.startsWith('/api/leagues/')&&rows.some(r=>p.startsWith('/api/leagues/'+r.leagueId+'/'))||
          full&&(p==='/create-league'||p==='/league/'+server.created||p==='/api/leagues'||
            p.startsWith('/api/drafts/')&&rows.some(r=>p.startsWith('/api/drafts/'+r.room))))
@@ -94,6 +121,7 @@ async function bridge({host,cookies},rows){
           server.patches++
         }
       }
+      if(panels&&p==='/api/decision-os/manager-command-center'&&source.ok)server.snapshot=await source.clone().json()
       res.writeHead(source.status,{'content-type':source.headers.get('content-type')||'application/octet-stream',
         'cache-control':path.pathname.startsWith('/_next/static/')?'public,max-age=900':'no-store'})
       res.end(Buffer.from(await source.arrayBuffer()))
@@ -193,13 +221,21 @@ module.exports=async function devices(login,owner,rows,browser){
   const dir=await fs.mkdtemp('/tmp/cap-local-')
   let server,child
   try{
-    const offline=['preflight','wide'].includes(E.CAP_QA_FULL)
+    const offline=['preflight','wide'].includes(panels||E.CAP_QA_FULL)
+    if(panels){
+      assert.equal(E.CAP_QA_PHONES,'1')
+      assert.equal(E.CAP_QA_LIVE,'1')
+      assert.equal((await db.appUser.findUniqueOrThrow({where:{id:owner}})).email,owner+'@example.invalid')
+      await db.adminSubscriptionGrant.create({data:{userId:owner,tier:'enterprise',expiresAt:new Date(Date.now()+1800000),
+        grantedByAdminId:'private-staging-fixture',grantedByEmail:'fixture@example.invalid',reason:'Isolated dashboard rehearsal'}})
+      await db.userTokenBalance.upsert({where:{userId:owner},create:{userId:owner,balance:100},update:{balance:100}})
+    }
     const binary=offline?null:await localBinary(dir)
     const creds=await login(owner)
     server=await bridge(creds,rows)
     const port=server.address().port
     if(offline)return await runFull({rows,owner,server,browser})
-    if(!E.CAP_QA_FULL){
+    if(!E.CAP_QA_FULL&&!panels){
     for(const {leagueId} of rows){
       const res=await fetch('http://127.0.0.1:'+port+'/api/leagues/'+leagueId+'/salary-cap/summary')
       assert.ok(res.ok,'summary preflight '+res.status)
@@ -234,7 +270,7 @@ module.exports=async function devices(login,owner,rows,browser){
     console.log('CAP_PHONE tunnel ready')
     const end=Date.now()+390000
     if(E.CAP_QA_DEVICE_RUN!=='1'){assert.notEqual(E.CAP_QA_CHAIN,'1');return}
-    if(E.CAP_QA_FULL)return await runFull({rows,owner,server,browser})
+    if(E.CAP_QA_FULL||panels)return await runFull({rows,owner,server,browser})
     for(const target of [
       {browserName:'safari',options:{deviceName:'iPhone 15',osVersion:'17'}},
       {browserName:'chrome',options:{deviceName:'Samsung Galaxy S23',osVersion:'13.0'}}
@@ -258,7 +294,43 @@ const labs={
   android:{browserName:'chrome',options:{deviceName:'Samsung Galaxy S23',osVersion:'13.0',realMobile:true}},
   mac:{browserName:'safari',browserVersion:'latest',options:{os:'OS X',osVersion:'Sonoma'}}
 }
+async function panelJourney({rows,origin,server,client}){
+  const lab=E.CAP_QA_PANELS
+  const test=async(stage,input={})=>client.act(stage,input)
+  await client.goto(origin+'/fantasy-os')
+  const gateway=await test('os-gateway',{rows})
+  assert.equal(gateway.options,rows.length+1)
+  await client.goto(origin+'/fantasy-os/executive')
+  console.log('PANEL',lab,'executive disabled',(await test('os-executive')).disabled)
+  for(const row of rows){
+    if((E.CAP_QA_DONE||'').split(',').includes(row.sport))continue
+    console.log('PANEL',lab,row.sport,'start',row.leagueId)
+    server.snapshot=null
+    await client.goto(origin+'/manager-hub')
+    await test('os-hub',{rows,row})
+    assert.equal(server.snapshot?.totalLeagues,rows.length,'manager portfolio count')
+    await test('os-landing',{row})
+    console.log('PANEL',lab,row.sport,'OS PASS',server.snapshot.unavailableLeagueCount)
+    const message='For my '+row.sport+' salary cap dynasty league, state the current base salary cap in dollars before rollover and explain in two sentences how annual growth affects keeping veterans versus rookies.'
+    server.current={...row,message,attempts:0}
+    await client.goto(origin+'/chimmy/chat?leagueId='+row.leagueId+'&sport='+row.sport)
+    await test('chat-send',{row,message})
+    const answer=await test('chat-result',{message})
+    const reply=server.current.reply
+    assert.ok(reply,'no grounded live provider answer')
+    const words=s=>s.toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/ +/).filter(w=>w.length>=4)
+    const rendered=new Set(words(answer.text))
+    const expected=words(reply)
+    assert.ok(expected.length>=4&&expected.filter(w=>rendered.has(w)).length>=expected.length*0.7,'different response rendered')
+    assert.ok(/\b200\b/.test(answer.text),'rendered cap mismatch')
+    console.log('PANEL',lab,row.sport,'CHAT PASS',answer.text.length,answer.unlocked)
+    server.current=null
+  }
+  console.log('PANEL',lab,'complete')
+}
+
 async function journey({rows,owner,origin,server,client}){
+  if(panels)return panelJourney({rows,origin,server,client})
   let step=''
   const until=async(fn,label)=>{
     for(let i=0;i<75;i++){
@@ -366,7 +438,7 @@ async function journey({rows,owner,origin,server,client}){
 async function runFull({rows,owner,server,browser}){
   const port=server.address().port
   const local='http://127.0.0.1:'+port
-  const platform=E.CAP_QA_FULL
+  const platform=panels||E.CAP_QA_FULL
   if(platform==='preflight'||platform==='wide'){
     const mobile=platform==='preflight'
     const page=await browser.newPage({viewport:mobile?{width:390,height:844}:{width:1440,height:900},isMobile:mobile,hasTouch:mobile})
@@ -401,13 +473,13 @@ async function runFull({rows,owner,server,browser}){
   const session=await driver('POST','',{capabilities:{alwaysMatch:{
     ...caps,pageLoadStrategy:'eager','bstack:options':{...options,local:true,localIdentifier:tunnel,
       projectName:'Salary cap staging',buildName:'Staging '+tunnel.slice(0,10),
-      sessionName:platform+' creation and draft rooms',video:false,debug:false,networkLogs:false,
+      sessionName:platform+(panels?' OS and Chimmy panels':' creation and draft rooms'),video:false,debug:false,networkLogs:false,
       consoleLogs:'disable',idleTimeout:60}}}},65000)
   assert.ok(session?.sessionId,'missing session')
   const prefix='/'+session.sessionId
   const send=(path,payload)=>{
     assert.ok(Date.now()-started<(E.CAP_QA_CHAIN==='1'?95000:410000),'device time budget')
-    return driver('POST',prefix+path,payload,payload?.args?.[0]==='live'?70000:40000)
+    return driver('POST',prefix+path,payload,['live','chat-result'].includes(payload?.args?.[0])?70000:40000)
   }
   let closed=false
   const client={
