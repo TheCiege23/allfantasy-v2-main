@@ -31,8 +31,8 @@
   font:800 12px/1 var(--font-jetbrains-mono,'JetBrains Mono',ui-monospace,monospace);font-variant-numeric:tabular-nums}
 .af-mt-dyn-age[data-tone=rising]{--tone:#5eead4}
 .af-mt-dyn-age[data-tone=aging]{--tone:#f6a27f}
-html[data-mode='light'] .af-mt-dyn-age[data-tone=rising]{--tone:#0f766e}
-html[data-mode='light'] .af-mt-dyn-age[data-tone=aging]{--tone:#b4441a}
+html[data-mode='light'] .af-mt-dyn-age[data-tone=rising]{--tone:#0b5e57}
+html[data-mode='light'] .af-mt-dyn-age[data-tone=aging]{--tone:#9a3412}
 
 /* ROOKIE: a solid gold tab, the one filled mark on the row, so a stash is findable at a glance. */
 .af-mt-dyn-rookie{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:5px;background:var(--dyn-gold,#D4A24C);color:var(--dyn-ink,#0B0F17);

@@ -567,7 +567,7 @@ export function PostDraftView({
                   type="button"
                   data-testid="post-draft-summary-open-ai-recap"
                   onClick={() => setTab('recap')}
-                  className="rounded border border-violet-300/30 bg-violet-500/10 px-2.5 py-1.5 text-xs text-violet-100 hover:bg-violet-500/20"
+                  className="rounded border border-violet-300/30 bg-violet-500/10 px-2.5 py-1.5 text-xs d31-chimmy hover:bg-violet-500/20"
                 >
                   Chimmy recap
                 </button>

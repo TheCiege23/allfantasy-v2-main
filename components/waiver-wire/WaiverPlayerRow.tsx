@@ -178,7 +178,7 @@ export default function WaiverPlayerRow({
             className="ring-1 ring-white/10"
           />
           <span
-            className="absolute -bottom-1 -right-1 rounded-full border border-black/70 px-1.5 py-0.5 text-[11px] font-black text-[var(--bg)]"
+            className="absolute -bottom-1 -right-1 rounded-full border border-black/70 px-1.5 py-0.5 text-[11px] font-black text-[#06111e]"
             style={{ backgroundColor: posColor }}
             data-testid={`waiver-player-position-chip-${player.id}`}
           >

@@ -1490,7 +1490,7 @@ export function LeagueBasicsStep({
                 key={skin ?? 'standard'}
                 className={cx(
                   'flex min-h-12 touch-manipulation items-start gap-3 rounded-xl border px-4 py-3 text-sm transition',
-                  locked ? 'cursor-not-allowed opacity-70' : 'cursor-pointer',
+                  locked ? 'cursor-not-allowed' : 'cursor-pointer',
                   on ? 'border-violet-500 bg-violet-600/10' : 'border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)]',
                 )}
                 data-testid={`g30-league-skin-${skin ?? 'standard'}`}

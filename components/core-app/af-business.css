@@ -39,6 +39,7 @@
   font-weight: 800;
   letter-spacing: 0.14em;
 }
+html[data-mode='light'] .af-biz-modelbar-tag { color: #fff; }
 
 .af-biz-modelbar-text {
   margin: 0;
