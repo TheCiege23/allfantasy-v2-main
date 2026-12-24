@@ -118,6 +118,83 @@ export function isTimeoutError(err) {
  */
 const RETRY_WINDOW_MS = 30_000
 
+/*
+ * ── A JOB KILLED BY A WORKER DEPLOY IS RUN AGAIN ONCE ───────────────────────────────────────────
+ *
+ * The rule above is right for a request that outlived its connection and wrong for one whose
+ * container was replaced: that handler is dead, and a daily job lost that way is lost for the day.
+ * Production, 2026-12-23: a worker-release dispatched at 06:40 swapped containers at 07:00:51, 50 s
+ * into `import-player-game-stats?multiSport=1`. The dispatcher got a 502, assumed the handler was
+ * still running, and the NBA player form went a day without a rebuild.
+ *
+ * Two independent signs are required before a second run, because running one beside a live handler
+ * is the double-ingest this file exists to prevent:
+ *   1. the failure is a dead connection -- Railway's "Application failed to respond", or a dropped
+ *      socket -- and not the edge's 5-minute cut, whose 502 says "upstream error"; and
+ *   2. `/api/af-debug/sha` names a different deployment than it did before the job was sent.
+ * No reading, or the same deployment, means no second run: exactly the old behaviour.
+ */
+
+/** The edge cuts a silent request at 300 s, and that handler lives on. Nothing this old is a kill. */
+const EDGE_CUT_MS = 290_000
+
+/** Wait after a swap before running again. Railway stops the last old container within seconds. */
+const RERUN_SETTLE_MS = 15_000
+
+/**
+ * Jobs that leave a `running` row which outlives the killed handler. Run again sooner and they see
+ * their own dead run, decline, and the day is lost anyway. `path` matches exactly when the query
+ * selects a mode without the lock. A test compares these with the routes' own thresholds.
+ */
+export const RERUN_LOCKS = [
+  { path: '/api/cron/import-player-game-stats', exact: true, holdMs: 10 * 60_000 },
+  { path: '/api/cron/recompute-allfantasy-adp', exact: false, holdMs: 45 * 60_000 },
+]
+
+export function rerunDelayMs(jobPath, settleMs = RERUN_SETTLE_MS) {
+  const lock = RERUN_LOCKS.find((l) => (l.exact ? jobPath === l.path : jobPath.split('?')[0] === l.path))
+  return settleMs + (lock?.holdMs ?? 0)
+}
+
+/** An hourly job is due again within the hour, so a lost run heals itself. Anything rarer does not. */
+export function rerunsAfterSwap(schedule) {
+  return String(schedule).trim().split(/\s+/)[1] !== '*'
+}
+
+/** Sign 1: does this failure look like the process on the other end died? */
+export function looksKilled(result) {
+  if (result.ok || result.elapsedMs >= EDGE_CUT_MS) return false
+  if (result.status === 502) return /Application failed to respond/i.test(result.body ?? '')
+  return result.dropped === true
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** The deployment answering at `baseUrl`, or null when it cannot be read. Never throws. */
+async function currentDeployment(baseUrl) {
+  try {
+    const res = await fetch(`${baseUrl.replace(/\/+$/, '')}/api/af-debug/sha`, {
+      headers: { 'user-agent': 'allfantasy-cron-dispatch/1' },
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (!res.ok) return null
+    const id = (await res.json())?.deploymentId
+    return typeof id === 'string' && id ? id : null
+  } catch {
+    return null
+  }
+}
+
+/** Sign 2. Asks a few times: mid-swap, an old replica or nobody at all may still answer. */
+async function deploymentChanged(baseUrl, before, settleMs) {
+  for (let ask = 0; ask < 12; ask += 1) {
+    if (ask > 0) await sleep(settleMs / 3)
+    const now = await currentDeployment(baseUrl)
+    if (now && now !== before) return true
+  }
+  return false
+}
+
 function parseArgs(argv) {
   const args = {
     schedule: null,
@@ -126,6 +203,7 @@ function parseArgs(argv) {
     dryRun: false,
     timeoutMs: DEFAULT_TIMEOUT_MS,
     retryWindowMs: RETRY_WINDOW_MS,
+    rerunSettleMs: RERUN_SETTLE_MS,
   }
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i]
@@ -137,6 +215,9 @@ function parseArgs(argv) {
     else if (a === '--retry-window-ms') {
       const n = Number(argv[++i])
       args.retryWindowMs = Number.isFinite(n) && n >= 0 ? n : RETRY_WINDOW_MS
+    } else if (a === '--rerun-settle-ms') {
+      const n = Number(argv[++i])
+      args.rerunSettleMs = Number.isFinite(n) && n >= 0 ? n : RERUN_SETTLE_MS
     }
   }
   return args
@@ -150,26 +231,23 @@ function parseArgs(argv) {
  * budget on NFL and never reaches MLB. The base path must still be a registered slow-tier job, so
  * this cannot reach a route the registry does not already list.
  *
- * ONE PATH IS ONE REQUEST. Several routes are registered once per mode, and every registration used
- * to be rewritten to the path that was asked for: `import-schedules?odds=1` went out five times.
- *   - A path registered exactly as given is that job alone, with its own schedule. This includes a
- *     bare one: the self-heal in cron-freshness.yml passes the stale job's registered path, so
- *     healing `/api/cron/import-players` must not also fire its healthy `?intel=1` mode.
- *   - An unregistered query on a registered route is sent once.
- *   - A bare path that names no single job (`/api/cron/import-schedules`) runs every mode. Only a
- *     person asks for that; sending it bare would run a mode the registry does not declare.
+ * ONE PATH, ONE REQUEST. A route registered under several schedules used to match once per
+ * registration, and each match was rewritten to the path asked for: `import-schedules?odds=1` was
+ * sent five times in a row. An exact match now selects only that job, so a bare path that is itself
+ * a registered job no longer fires its `?mode=` siblings too. A bare path registered ONLY with modes
+ * still selects each mode once.
  */
 export function selectJobs(crons, args) {
   if (args.all) return classifyCrons(crons).slow
   if (args.path) {
     const [wanted, query] = args.path.split('?')
-    const modes = classifyCrons(crons).slow.filter((c) => c.path.split('?')[0] === wanted)
-    if (modes.length === 0) return []
-    // Looked up in every tier: a slow route can have a fast mode (`?gameDay=1`), whose own schedule
-    // is the true one.
+    const matched = classifyCrons(crons).slow.filter((c) => c.path.split('?')[0] === wanted)
+    if (matched.length === 0) return []
+    // Looked up in every tier: a slow route can have a fast mode (`?gameDay=1`), and only its own
+    // entry has the schedule that `rerunsAfterSwap` should judge.
     const exact = crons.find((c) => c.path === args.path)
     if (exact) return [exact]
-    return query ? [{ ...modes[0], path: args.path }] : modes
+    return query ? matched.slice(0, 1).map((c) => ({ ...c, path: args.path })) : matched
   }
   if (args.schedule) return slowTierJobsForSchedule(crons, args.schedule)
   return []
@@ -188,8 +266,16 @@ export function selectJobs(crons, args) {
  *
  * AND A 5xx OR CONNECTION FAILURE IS RETRIED ONLY IF IT CAME FAST (within `retryWindowMs`). The
  * edge's own 5-minute cut arrives as a dropped socket, not a timeout -- see RETRY_WINDOW_MS.
+ *
+ * `workerReplaced`, when given, is asked about any failure that looks like a killed process. If it
+ * says yes the result carries `killedBySwap` and there is no immediate retry, which could reach
+ * another container about to stop: `main` runs the job again once the swap is over.
  */
-async function callJob(baseUrl, secret, job, timeoutMs, retryWindowMs = RETRY_WINDOW_MS) {
+async function callJob(baseUrl, secret, job, timeoutMs, retryWindowMs = RETRY_WINDOW_MS, workerReplaced = null) {
+  const settle = async (result) =>
+    workerReplaced && looksKilled(result) && (await workerReplaced())
+      ? { ...result, killedBySwap: true, error: `${result.error.split(' (NOT retried')[0]} -- a deploy replaced the worker` }
+      : result
   const url = `${baseUrl.replace(/\/+$/, '')}${job.path}`
   let lastError = null
 
@@ -210,16 +296,19 @@ async function callJob(baseUrl, secret, job, timeoutMs, retryWindowMs = RETRY_WI
 
       if (res.ok) return { ok: true, status: res.status, elapsedMs, body, attempt }
       if (res.status >= 500 && attempt === 1 && elapsedMs > retryWindowMs) {
-        return {
+        return await settle({
           ok: false, status: res.status, elapsedMs, body, attempt,
           error: `HTTP ${res.status} after ${elapsedMs}ms (NOT retried -- a request that ran this long reached its handler)`,
-        }
+        })
       }
-      if (res.status >= 500 && attempt === 1) {
-        lastError = `HTTP ${res.status}`
+      const failure = await settle({
+        ok: false, status: res.status, elapsedMs, body, attempt, error: `HTTP ${res.status}`,
+      })
+      if (res.status >= 500 && attempt === 1 && !failure.killedBySwap) {
+        lastError = failure.error
         continue
       }
-      return { ok: false, status: res.status, elapsedMs, body, attempt, error: `HTTP ${res.status}` }
+      return failure
     } catch (err) {
       const elapsedMs = Date.now() - startedAt
       if (isTimeoutError(err)) {
@@ -238,15 +327,18 @@ async function callJob(baseUrl, secret, job, timeoutMs, retryWindowMs = RETRY_WI
       lastError = err?.message ?? String(err)
       if (attempt === 1 && elapsedMs > retryWindowMs) {
         const cause = err?.cause?.code ?? err?.code
-        return {
-          ok: false, status: null, elapsedMs, body: '', attempt,
+        return await settle({
+          ok: false, status: null, elapsedMs, body: '', attempt, dropped: true,
           error:
             `${lastError}${cause ? ` (${cause})` : ''} after ${elapsedMs}ms` +
             ' (NOT retried -- a request that ran this long reached its handler)',
-        }
+        })
       }
-      if (attempt === 1) continue
-      return { ok: false, status: null, elapsedMs, body: '', attempt, error: lastError }
+      const failure = await settle({
+        ok: false, status: null, elapsedMs, body: '', attempt, dropped: true, error: lastError,
+      })
+      if (attempt === 1 && !failure.killedBySwap) continue
+      return failure
     } finally {
       clearTimeout(timer)
     }
@@ -287,12 +379,30 @@ async function main() {
   const results = []
   // Sequential on purpose. These are ingest jobs against one Postgres, and the unbounded
   // per-league fan-out shape already took production to an OOM (53200) once.
-  for (const job of jobs) {
+  const run = async (job, workerReplaced) => {
     process.stdout.write(`-> ${job.path} ... `)
-    const r = await callJob(baseUrl, secret, job, args.timeoutMs, args.retryWindowMs)
-    results.push({ job, ...r })
+    const r = await callJob(baseUrl, secret, job, args.timeoutMs, args.retryWindowMs, workerReplaced)
     console.log(r.ok ? `OK ${r.status} (${r.elapsedMs}ms)` : `FAIL ${r.error} (${r.elapsedMs}ms)`)
     if (r.body) console.log(`   ${r.body.replace(/\n/g, '\n   ')}`)
+    return { job, ...r, endedAt: Date.now() }
+  }
+
+  for (const job of jobs) {
+    const before = rerunsAfterSwap(job.schedule) ? await currentDeployment(baseUrl) : null
+    results.push(await run(job, before && (() => deploymentChanged(baseUrl, before, args.rerunSettleMs))))
+  }
+
+  // Last, so a job waiting out its own lock does not hold up the ones after it. One more run each:
+  // no `workerReplaced` is passed, so a second swap is reported as a failure and not chased.
+  const killed = results
+    .map((r, i) => ({ i, job: r.job, at: r.endedAt + rerunDelayMs(r.job.path, args.rerunSettleMs), killed: r.killedBySwap }))
+    .filter((r) => r.killed)
+    .sort((a, b) => a.at - b.at)
+  for (const { i, job, at } of killed) {
+    const wait = Math.max(0, at - Date.now())
+    console.log(`\nA worker deploy killed ${job.path}. Running it again in ${Math.round(wait / 1000)}s.`)
+    await sleep(wait)
+    results[i] = await run(job, null)
   }
 
   const failed = results.filter((r) => !r.ok)
