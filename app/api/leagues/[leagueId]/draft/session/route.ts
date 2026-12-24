@@ -137,25 +137,28 @@ export async function GET(
     const providerStatus = getProviderStatus()
     // Dedup key includes viewer userId because the snapshot now contains viewer-private fields (viewerAutopick).
     const shared = await dedupeInFlight(`draft:session:${leagueId}:${userId}`, async () => {
-      // Phase 3b — perf: automation ticks were running sequentially (4 awaits
-      // = 2-4 sec on a typical snake draft where most are no-ops). They don't
-      // depend on each other, so run in parallel. Same for the snapshot/UI
-      // settings/orphan/orderMode quartet which was already parallel.
-      // syncPostDraftArtifactsIfCompletedThrottled is also independent.
-      await Promise.all([
-        runKeeperAutomationTick(leagueId).catch(() => {}),
-        runSlowDraftAutomationTick(leagueId).catch(() => {}),
-        runAuctionAutomationTick(leagueId).catch(() => {}),
-        repairDraftCompletionIfBoardFull(leagueId).catch((e) => {
-          console.error('[draft/session GET] repairDraftCompletionIfBoardFull', leagueId, e)
-        }),
-        syncPostDraftArtifactsIfCompletedThrottled(leagueId).catch(() => {}),
-      ])
-      const [snapshot, uiSettings, orphanRosterIds, orderMode] = await Promise.all([
+      // Only overlapping league-wide work is shared. Keep each viewer's
+      // private autopick and roster state outside the league-wide keys.
+      await dedupeInFlight(`draft:automation:${leagueId}`, () =>
+        Promise.all([
+          runKeeperAutomationTick(leagueId).catch(() => {}),
+          runSlowDraftAutomationTick(leagueId).catch(() => {}),
+          runAuctionAutomationTick(leagueId).catch(() => {}),
+          repairDraftCompletionIfBoardFull(leagueId).catch((e) => {
+            console.error('[draft/session GET] repairDraftCompletionIfBoardFull', leagueId, e)
+          }),
+          syncPostDraftArtifactsIfCompletedThrottled(leagueId).catch(() => {}),
+        ])
+      )
+      const [snapshot, [uiSettings, orphanRosterIds, orderMode]] = await Promise.all([
         buildSessionSnapshot(leagueId, new Date(), userId),
-        getDraftUISettingsForLeague(leagueId),
-        getOrphanRosterIdsForLeague(leagueId),
-        getDraftOrderModeAndLotteryConfig(leagueId),
+        dedupeInFlight(`draft:room-settings:${leagueId}`, () =>
+          Promise.all([
+            getDraftUISettingsForLeague(leagueId),
+            getOrphanRosterIdsForLeague(leagueId),
+            getDraftOrderModeAndLotteryConfig(leagueId),
+          ])
+        ),
       ])
       return { snapshot, uiSettings, orphanRosterIds, orderMode }
     })
@@ -178,10 +181,29 @@ export async function GET(
       | null = null
     let canonicalParityCheckFailed = false
 
+    const [currentUserRosterId, poolReadiness, sportsContext, parity] = await Promise.all([
+      getCurrentUserRosterIdForLeague(leagueId, userId),
+      getDraftPoolReadiness(leagueId).catch(() => ({
+        warm: false,
+        ready: false,
+        source: 'missing' as const,
+        entryCount: 0,
+        syncedAt: null,
+        cacheKey: null,
+        sourceFingerprint: null,
+      })),
+      draftBoardSportsContext(leagueId, (shared.snapshot as { picks?: unknown })?.picks),
+      Promise.resolve().then(() => getCanonicalDraftState({ leagueId })).then(
+        state => ({ ok: true as const, state }),
+        error => ({ ok: false as const, error }),
+      ),
+    ])
+
     // Read canonical state for parity visibility only. Keep existing response
     // shape untouched until explicit route migration.
     try {
-      canonicalDraftState = await getCanonicalDraftState({ leagueId })
+      if (!parity.ok) throw parity.error
+      canonicalDraftState = parity.state
       if (canonicalDraftState) {
         const current = paritySnapshot(shared.snapshot)
         canonicalDraftStateParity = {
@@ -222,18 +244,6 @@ export async function GET(
       })
     }
 
-    const [currentUserRosterId, poolReadiness] = await Promise.all([
-      getCurrentUserRosterIdForLeague(leagueId, userId),
-      getDraftPoolReadiness(leagueId).catch(() => ({
-        warm: false,
-        ready: false,
-        source: 'missing' as const,
-        entryCount: 0,
-        syncedAt: null,
-        cacheKey: null,
-        sourceFingerprint: null,
-      })),
-    ])
     if (shared.snapshot && shouldPrewarmDraftPool(shared.snapshot.status) && !poolReadiness.ready) {
       triggerDraftPoolPrewarmBackground(leagueId)
     }
@@ -283,7 +293,6 @@ export async function GET(
       }
     }
 
-    const sportsContext = await draftBoardSportsContext(leagueId, (shared.snapshot as { picks?: unknown })?.picks)
     if (sportsContext) {
       ;(responseBody as Record<string, unknown>).sportsContext = sportsContext
     }

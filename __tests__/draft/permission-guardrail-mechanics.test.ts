@@ -201,9 +201,12 @@ vi.mock('@/lib/draft-lottery/lotteryConfigStorage', () => ({
   getDraftOrderModeAndLotteryConfig: vi.fn().mockResolvedValue(null),
 }))
 
-vi.mock('@/lib/api-performance', () => ({
-  dedupeInFlight: async (_key: string, fn: () => Promise<unknown>) => fn(),
+vi.mock('@/lib/api-performance', () => import('@/lib/api-performance/dedupe'))
+vi.mock('@/lib/draft-room/ensureDraftPoolReady', () => ({
+  getDraftPoolReadiness: vi.fn().mockResolvedValue({ ready: true }),
+  triggerDraftPoolPrewarmBackground: vi.fn(),
 }))
+vi.mock('@/lib/analytics/recordAnalyticsEvent', () => ({ recordEngineTelemetrySample: vi.fn() }))
 
 vi.mock('@/lib/live-draft-engine/postDraftFinalizeArtifacts', () => ({
   repairDraftCompletionIfBoardFull: vi.fn().mockResolvedValue(null),
@@ -249,7 +252,7 @@ vi.mock('@/lib/league/commissionerAccess', async () => {
 import { POST as postDraftControls } from '@/app/api/leagues/[leagueId]/draft/controls/route'
 import { POST as postDraftPick } from '@/app/api/leagues/[leagueId]/draft/pick/route'
 import { PUT as putDraftQueue } from '@/app/api/leagues/[leagueId]/draft/queue/route'
-import { POST as postDraftSession } from '@/app/api/leagues/[leagueId]/draft/session/route'
+import { GET as getDraftSession, POST as postDraftSession } from '@/app/api/leagues/[leagueId]/draft/session/route'
 
 function jsonRequest(url: string, body: Record<string, unknown>) {
   return new Request(url, {
@@ -304,6 +307,29 @@ describe('Phase 4 Slice 3 - permission and guardrail mechanics', () => {
     mocks.prisma.roster.findUnique.mockResolvedValue({ platformUserId: 'user-1' })
     mocks.prisma.roster.findFirst.mockResolvedValue({ id: 'roster-member-1', platformUserId: 'user-1' })
     mocks.prisma.league.findUnique.mockResolvedValue({ sport: 'NFL' })
+  })
+
+  it('shares overlapping room work while keeping roster and autopick private, then refreshes again', async () => {
+    const { runKeeperAutomationTick } = await import('@/lib/live-draft-engine/keeper')
+    mocks.getServerSession.mockResolvedValueOnce({ user: { id: 'alice' } })
+      .mockResolvedValueOnce({ user: { id: 'bob' } })
+    mocks.buildSessionSnapshot.mockImplementation(async (_league, _time, viewer) => ({
+      status: 'paused', picks: [], viewerAutopick: viewer === 'alice',
+    }))
+    mocks.getCurrentUserRosterIdForLeague.mockImplementation(async (_league, viewer) => 'roster-' + viewer)
+    const read = async () => {
+      const response = await getDraftSession({} as never, { params: Promise.resolve({ leagueId: 'two-viewers' }) })
+      expect(response.status).toBe(200)
+      return (await response.json()).session
+    }
+    const [alice, bob] = await Promise.all([read(), read()])
+    expect(alice).toMatchObject({ currentUserRosterId: 'roster-alice', viewerAutopick: true })
+    expect(bob).toMatchObject({ currentUserRosterId: 'roster-bob', viewerAutopick: false })
+    expect(runKeeperAutomationTick).toHaveBeenCalledTimes(1)
+    expect(mocks.getDraftUISettingsForLeague).toHaveBeenCalledTimes(1)
+    await read()
+    expect(runKeeperAutomationTick).toHaveBeenCalledTimes(2)
+    expect(mocks.getDraftUISettingsForLeague).toHaveBeenCalledTimes(2)
   })
 
   it('non-commissioner cannot start draft session via POST', async () => {
