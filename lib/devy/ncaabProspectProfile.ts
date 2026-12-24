@@ -89,14 +89,67 @@ export function ncaabDraftOutlook(args: {
   if (nationalRank == null || classYear == null || !Number.isInteger(classYear)) return null
   const band = RANK_BANDS.find(([lo, hi]) => nationalRank >= lo && nationalRank < hi)
   if (!band) return null
-  const draftsPassed = args.nextDraftYear - classYear - 1
-  const own = table.find((c) => c.position === args.position && c.rankMin === band[0])
+  return outlookAt(args.position, band[0], args.nextDraftYear - classYear - 1, table)
+}
+
+/** One rank band at one point of the window: his own position's cell, else the band over every position, else null. */
+function outlookAt(position: string | null, rankMin: number, draftsPassed: number, table: readonly BasketballDraftRateCell[]): NcaabDraftOutlook | null {
+  const own = table.find((c) => c.position === position && c.rankMin === rankMin)
   const ownLeft = own ? remainingDraftWindow(own, draftsPassed) : null
   if (own && ownLeft) return { pDrafted: ownLeft.rate, atRisk: ownLeft.atRisk, drafted: ownLeft.drafted, slotWeight: slotWeightOf(own), basis: 'position' }
-  const pooled = bandCell(band[0], table)
+  const pooled = bandCell(rankMin, table)
   const pooledLeft = pooled ? remainingDraftWindow(pooled, draftsPassed) : null
   if (pooled && pooledLeft) return { pDrafted: pooledLeft.rate, atRisk: pooledLeft.atRisk, drafted: pooledLeft.drafted, slotWeight: slotWeightOf(pooled), basis: 'band' }
   return null
+}
+
+export type NcaabBoardOutlook = {
+  /** 0-100, the chance he is drafted in the drafts he has left. A devy board lists the higher figure first. */
+  pct: number
+  /** True when his own rank band is too thin to measure, and this is a lower band's figure: he is at least this likely. */
+  floor: boolean
+}
+
+/**
+ * Pure: the figure a devy draft board orders a college basketball prospect by, from his stored row.
+ *
+ * His stored outlook (`draftProjectionScore`) when he has one. It is why a board ordered by recruiting rank alone
+ * was wrong: rank is per class, so a top-ten recruit of four years ago, still in college after three drafts
+ * passed him by, was listed above this year's 30th-ranked sophomore.
+ *
+ * 🛑 BUT THE BEST RECRUITS HAVE NO STORED OUTLOOK, AND "OUTLOOK FIRST" ALONE WOULD LIST THEM LAST. A top-25
+ * recruit still in college is rare (most were drafted), so his cell never reaches the minimum n. Production,
+ * 2026-12-22: all 38 top-25 recruits on the board had none, against 552 lower-ranked prospects who did. So a
+ * ranked prospect with no outlook takes the BEST MEASURED FIGURE OF A LOWER RANK BAND at the same point of the
+ * window, marked `floor`. The one assumption: a better-ranked recruit of the same age is at least as likely to be
+ * drafted as a worse-ranked one. Nothing is extrapolated past a measured cell, and the board breaks the tie with
+ * the lower-ranked recruits he is level with by recruiting rank, so he is listed ahead of them.
+ *
+ * ⚠ `collegeYear` (1-4, from the roster) stands in for the drafts that have passed him: year - 1. That is exact
+ * for a player who never redshirted and one draft generous for one who did. It is read only for the floor; a
+ * stored outlook was measured from his real high-school class.
+ */
+export function ncaabBoardOutlook(args: {
+  position: string | null
+  recruitingRanking: number | null
+  collegeYear: number | null
+  draftProjectionScore: number | null
+  table?: readonly BasketballDraftRateCell[]
+}): NcaabBoardOutlook | null {
+  const stored = args.draftProjectionScore
+  if (typeof stored === 'number' && Number.isFinite(stored) && stored > 0) return { pct: stored, floor: false }
+  const rank = args.recruitingRanking
+  const year = args.collegeYear
+  if (rank == null || year == null || !Number.isInteger(year) || year < 1) return null
+  const bandIndex = RANK_BANDS.findIndex(([lo, hi]) => rank >= lo && rank < hi)
+  if (bandIndex < 0) return null
+  const table = args.table ?? BASKETBALL_DRAFT_RATES
+  let best: number | null = null
+  for (const [rankMin] of RANK_BANDS.slice(bandIndex + 1)) {
+    const lower = outlookAt(args.position, rankMin, year - 1, table)
+    if (lower && (best == null || lower.pDrafted > best)) best = lower.pDrafted
+  }
+  return best == null ? null : { pct: Math.round(best * 1000) / 10, floor: true }
 }
 
 export type NcaabProspectProfile = {

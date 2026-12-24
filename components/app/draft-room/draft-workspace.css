@@ -17,6 +17,9 @@
  .draft-touch-room .draft-board-toolbar{min-height:44px}
  .draft-touch-room[data-board-size="hidden"] [data-testid="draft-premium-board-zone"]{display:none}
  .draft-touch-room [data-testid="draft-player-toolbar"] button{min-height:32px}
+ /* The pill row is 28px tall by class and scrolls sideways, which also clips it top and bottom:
+    a 32px pill lost 2px of each edge. */
+ .draft-touch-room [data-testid="draft-player-toolbar"] [data-testid="draft-position-filter"]{height:auto;min-height:32px}
  .draft-touch-room [data-testid="draft-right-dock"]{max-width:420px}
 }
 @media (max-width: 767px), (max-width: 1023px) and (max-height: 600px) and (pointer: coarse){
@@ -71,4 +74,98 @@
  .draft-touch-room [data-testid="draft-player-toolbar"]>.draft-filter-toggle{flex:0 0 auto;margin:0;min-height:44px}
  .draft-touch-room [data-testid="draft-player-toolbar"] [data-testid="draft-team-filter"]{display:none}
  .draft-touch-room [data-testid="draft-player-panel"][data-filters-expanded="true"] [data-testid="draft-team-filter"]{display:block;order:4;max-width:100%;flex:1 1 100%}
+}
+
+/* Touch tablets (2026-12-22). The 32px set above is the mouse density, and `.draft-touch-room` is on
+ * every room, so a touch screen 768px or wider got it too: the position pills, Filters, the team
+ * picker and the view switch were under the 44px tap minimum (pills measured 32px tall at 772, 791,
+ * 800, 820, 1032, 1114, 1180 and 1280px wide). Phones already get 44px from draft-mobile.css.
+ * Same selector weight as the 32px rule, so this block has to stay after it. */
+@media (min-width:768px) and (pointer:coarse){
+ .draft-touch-room [data-testid="draft-player-toolbar"] :is(button,select){min-height:44px}
+ .draft-touch-room [data-testid="draft-player-toolbar"] input{min-height:44px}
+ .draft-touch-room [data-testid="draft-player-toolbar"] [data-testid="draft-player-search"]{padding-top:0;padding-bottom:0}
+ .draft-touch-room [data-testid="draft-player-toolbar"] [data-testid="draft-position-filter"]{height:auto;min-height:44px}
+ .draft-touch-room [data-testid="draft-player-toolbar"] [data-testid="draft-pool-view-mode"] button{min-width:44px}
+}
+
+/* Touch tablets, the rest of the room (2026-12-22). A touch screen 768px or wider gets the desktop
+ * layout, whose controls are sized for a mouse: measured on ten tablet and unfolded-phone sizes,
+ * 28 to 88 controls per screen were under the 44px tap minimum (header buttons 32px, board arrows
+ * 32x24, table row buttons 32x40, sort headers 20px tall, tab bars 32 and 40px, chat and filter
+ * chips 22 and 24px). The phone room has had this rule since it was built (draft-mobile.css); the
+ * same components already live with it there.
+ * Left out on purpose, each handled below: board tiles (their icons stay 20px and get a tap area),
+ * the invite link and the Split pill (they keep their look and get a tap area). */
+@media (min-width:768px) and (pointer:coarse){
+ .draft-touch-room :is(button,a[aria-label],summary,[role=tab]):not([data-testid^="draft-board-cell-"],[data-testid="draft-copy-invite-inline"],[data-testid="draft-dock-view-menu"]){min-height:44px;min-width:44px;touch-action:manipulation}
+ .draft-touch-room :is(input:not([type=checkbox]):not([type=radio]),select,textarea){min-height:44px}
+ .draft-touch-room label:has(input[type=checkbox]),.draft-touch-room label:has(input[type=radio]){min-height:44px;display:inline-flex;align-items:center;gap:8px}
+ [data-testid=draft-topbar-menu] :is(button,a){min-height:44px;touch-action:manipulation}
+
+ /* The invite link sits in the header's one-line meta row: a 44px box would make that row 44px
+    tall. It keeps its line and gets 13px of tap area above and below. */
+ .draft-touch-room>header [data-testid="draft-copy-invite-inline"]{position:relative;z-index:1}
+ .draft-touch-room>header [data-testid="draft-copy-invite-inline"]::before{content:"";position:absolute;inset:-13px -4px}
+
+ /* The Split pill sits on a 24px divider between the board and the player panel, with a tab
+    directly above and below it, so its tap area cannot reach past the divider. The divider grows
+    to 44px plus its own 1px border here; the pill keeps its 20px look. Its tap area is measured
+    from inside the pill's 1px border, so 13px above and below the 18px inside makes 44px (12px
+    measured 42px). */
+ .draft-touch-room [data-testid="draft-dock-size-bar"]{height:45px}
+ /* The pill's wrapper is a line of text, taller than the pill, so the pill sat 4px under the middle
+    of the divider and its tap area ran 3px past the divider's bottom edge, where the panel below
+    covers it (40px measured at 1280x800). As a flex box the wrapper is the pill's own height, the
+    pill sits in the middle, and the tap area is the divider exactly. */
+ .draft-touch-room [data-testid="draft-dock-size-bar"]>div{display:flex}
+ .draft-touch-room [data-testid="draft-dock-view-menu"]{position:relative}
+ .draft-touch-room [data-testid="draft-dock-view-menu"]::before{content:"";position:absolute;inset:-13px -6px}
+ /* The pill's menu opened 4px under the pill, over the lower half of that tap area: tapping the
+    pill again to close it had 27px. It opens 4px under the divider instead. */
+ .draft-touch-room [data-testid="draft-dock-size-control"]{top:37px}
+
+ /* The music panel opens 40px under the top of its button, which was 32px tall: at 44px the panel
+    covered the button's bottom 4px. Same 8px gap, under the taller button. */
+ .draft-touch-room [data-testid="draft-room-music-toggle"]+section{top:52px}
+ /* The "See plans" link inside that panel is one line of text in a sentence. It keeps its line and
+    gets 13px of tap area above and below. */
+ .draft-touch-room [data-testid="draft-room-music-locked"] a{position:relative}
+ .draft-touch-room [data-testid="draft-room-music-locked"] a::before{content:"";position:absolute;inset:-13px 0}
+
+ /* The player table's header is 40px by inline style; its sort buttons are now 44px. A button
+    wider than its label keeps the label on the column's side (the cell sets the side). */
+ .draft-touch-room [data-testid="sleeper-pool-table-header"]{height:44px!important}
+ .draft-touch-room [data-testid="sleeper-pool-table-header"] :is(button,a){justify-content:inherit}
+ .draft-touch-room [data-testid="af-adp-lock-cta"]{display:inline-flex;align-items:center;min-height:44px;min-width:44px}
+
+ /* Board tile icons (edit, trade, trade history). From 768px up they show on hover only, and a
+    touch screen has no hover: on a tablet they were invisible, and still took the tap. Here they
+    are always visible, as on a phone, and as on a phone the trade icon shows on your own picks
+    only: on every other team's tile it was an unseen tap that opened a trade. */
+ .draft-touch-room [data-tile-icon]{opacity:.8}
+ .draft-touch-room [data-tile-icon="edit"]{opacity:.6}
+ .draft-touch-room [data-tile-icon="trade"]:not([data-own-pick]){display:none}
+ /* The icons stay 20px: a tile is 68px tall. Each gets a tap area 44px square reaching into its
+    own tile from its corner. When two or three share a corner they sit 22px apart, so each keeps
+    the 22px strip up to its neighbour and only the last one gets the full 44px. */
+ .draft-touch-room [data-tile-icon]::before{content:"";position:absolute;width:44px;height:44px}
+ .draft-touch-room [data-tile-icon][data-tile-corner="top-left"]::before{top:-2px;left:-2px}
+ .draft-touch-room [data-tile-icon][data-tile-corner="bottom-right"]::before{bottom:-2px;right:-2px}
+ .draft-touch-room [data-tile-icon][data-tile-crowded]::before{width:22px}
+}
+
+/* The Split menu is placed from the middle of its 94px pill, so it is laid out narrower than its
+   words: "Hide board" broke onto two lines inside a one-line button, on every screen size. */
+.draft-touch-room [data-testid="draft-dock-size-control"] button{white-space:nowrap}
+
+/* Touch screens 1024px to 1279px wide (iPad Pro 13 upright, an unfolded Surface Duo, an iPad on
+   its side). From 1024px the header puts the pick clock between the league details and the
+   buttons. With 44px buttons that row no longer fits: at 1032px the last button dropped under
+   the others and the league name was cut to "HARDW...". Until 1280px the clock keeps a row of
+   its own, as it has below 1024px: the same three declarations the header starts from. */
+@media (min-width:1024px) and (max-width:1279px) and (pointer:coarse){
+ .draft-touch-room>header>[data-room-row]{grid-template-columns:minmax(0,1fr) auto}
+ .draft-touch-room>header>[data-room-row]>[data-testid=draft-topbar-center-slot]{order:3;grid-column:1/-1}
+ .draft-touch-room>header>[data-room-row]>.draft-room-actions{order:2}
 }

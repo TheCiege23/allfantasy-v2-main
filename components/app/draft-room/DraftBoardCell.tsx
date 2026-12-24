@@ -325,6 +325,15 @@ function DraftBoardCellInner({
    * bottom edge, and below md these buttons are always visible (no hover on touch), so there they
    * move to the top-left corner, which a filled tile leaves free (the pick number is top-right).
    */
+  /*
+   * Touch tablets give each icon a tap area reaching into the tile from its corner
+   * (draft-workspace.css). `data-tile-corner` says which corner, and `data-tile-crowded` that
+   * another icon follows it in the same corner, so the area has to stop at that neighbour.
+   * There, as on a phone, the trade icon shows on the viewer's own picks only, so only then does
+   * it count as the pencil's neighbour.
+   */
+  const hasTradeHistory = Boolean(onViewTradeHistory && pick.tradedPickMeta)
+  const tradeShownOnTouch = Boolean(onTradeFromCell && isOwnPick)
   const topLeftStart = onCommissionerEditPick ? 'left-6' : 'left-0.5'
   const tradeSpot = isEmpty ? 'bottom-0.5 right-0.5' : `top-0.5 ${topLeftStart}`
   const historySpot = isEmpty
@@ -388,6 +397,9 @@ function DraftBoardCellInner({
             onCommissionerEditPick()
           }}
           data-testid={`draft-board-cell-commish-edit-${pick.overall}`}
+          data-tile-icon="edit"
+          data-tile-corner="top-left"
+          data-tile-crowded={!isEmpty && (tradeShownOnTouch || hasTradeHistory) ? 'true' : undefined}
           title={`Edit pick ${pick.overall}`}
           aria-label={`Edit pick ${pick.overall}`}
           /* Hover/focus-only on desktop to keep the tile clean; always visible on touch screens. */
@@ -424,6 +436,9 @@ function DraftBoardCellInner({
             onTradeFromCell()
           }}
           data-testid={`draft-board-cell-trade-${pick.overall}`}
+          data-tile-icon="trade"
+          data-tile-corner={isEmpty ? 'bottom-right' : 'top-left'}
+          data-tile-crowded={hasTradeHistory ? 'true' : undefined}
           title={t('draftRoom.board.offerPickTrade')}
           aria-label={t('draftRoom.board.offerPickTradeAria')}
           data-own-pick={isOwnPick ? 'true' : undefined}
@@ -440,6 +455,8 @@ function DraftBoardCellInner({
             onViewTradeHistory()
           }}
           data-testid={`draft-board-cell-history-${pick.overall}`}
+          data-tile-icon="history"
+          data-tile-corner={isEmpty ? 'bottom-right' : 'top-left'}
           title="View trade history for this pick"
           aria-label="View trade history for this pick"
           className={`absolute ${historySpot} z-[1] inline-flex h-5 w-5 items-center justify-center rounded bg-black/45 text-amber-200 opacity-80 transition duration-150 hover:bg-black/65 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/50 active:scale-90 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100`}

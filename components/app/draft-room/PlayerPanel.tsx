@@ -9,6 +9,7 @@ import { Check, Search, Plus, GitCompare, LayoutGrid, Rows3, SlidersHorizontal, 
 import { usePlayerComparisonUIOptional } from '@/components/player-comparison-ui'
 import { useLanguage, useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { applyDraftFilters, getPickConfirmationLabel, getPositionFilterOptionsForSport } from '@/lib/draft-room'
+import { collegeProspectFactLabels, isCollegeBasketballBoard } from '@/lib/draft-room/collegeProspectFacts'
 import type { DraftStatPlayerSource } from '@/lib/draft-room/draftSportStatColumns'
 import { DRAFT_PHONE_LAYOUT_QUERY } from '@/lib/draft-room/phoneDraftLayout'
 import { compactDraftPlayerStats } from '@/lib/draft-room/compactDraftPlayerStats'
@@ -113,6 +114,10 @@ export type PlayerEntry = Pick<
   classYearLabel?: string | null
   /** A college prospect's national recruiting rank (1 is best); orders a devy board that has no ADP. */
   recruitingRank?: number | null
+  /** College basketball: chance of being drafted in the drafts he has left, 0-100. A devy board lists it before rank. */
+  draftOutlookPct?: number | null
+  /** True when that figure is a lower rank band's, so he is at least this likely. */
+  draftOutlookFloor?: boolean
   /** A college player's transfer-portal move, one line (lib/devy/portalMoves.ts). */
   transferNote?: string | null
   /** A college football player's place at his school by usage (lib/college/usageDepth.ts). */
@@ -320,6 +325,7 @@ function PlayerListCards({
               isDevy={p.isDevy}
               school={p.school}
               classYearLabel={p.classYearLabel}
+              prospectFacts={collegeProspectFactLabels(p)}
               draftGrade={p.draftGrade}
               projectedLandingSpot={p.projectedLandingSpot}
               graduatedToNFL={p.graduatedToNFL}
@@ -537,9 +543,15 @@ function PlayerPanelInner({
   const showPoolFilter = Boolean(devyConfig?.enabled || c2cConfig?.enabled)
   const hasAiOverlaySignals = Boolean(aiOverlaySignals && Object.keys(aiOverlaySignals).length > 0)
 
+  /*
+   * A college basketball board in an NBA league. College players are listed G, F or C, so the NBA pills
+   * (PG, SG, SF, PF) could never match one: four of the five read 0/0 through a whole college draft. When every
+   * player on the board is a college prospect, the pills are college basketball's.
+   */
+  const collegeBasketballBoard = useMemo(() => isCollegeBasketballBoard(sport, players), [sport, players])
   const positionOptions = useMemo(
-    () => getPositionFilterOptionsForSport(sport, formatType),
-    [sport, formatType],
+    () => getPositionFilterOptionsForSport(collegeBasketballBoard ? 'NCAAB' : sport, formatType),
+    [sport, formatType, collegeBasketballBoard],
   )
 
   /**

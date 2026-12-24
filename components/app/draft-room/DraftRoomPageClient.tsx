@@ -808,6 +808,8 @@ export function DraftRoomPageClient({
             school: e.school ?? null,
             classYearLabel: e.classYearLabel ?? e.display?.metadata?.classYearLabel ?? null,
             recruitingRank: typeof e.recruitingRank === 'number' ? e.recruitingRank : null,
+            draftOutlookPct: typeof e.draftOutlookPct === 'number' ? e.draftOutlookPct : null,
+            draftOutlookFloor: e.draftOutlookFloor === true,
             transferNote: e.transferNote ?? null,
             depthNote: e.depthNote ?? null,
             draftGrade: e.draftGrade ?? e.display?.metadata?.draftGrade ?? null,
