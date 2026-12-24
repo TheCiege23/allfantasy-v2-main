@@ -13,7 +13,9 @@ const prismaMock = vi.hoisted(() => ({
   sportsDataCache: { findUnique: vi.fn(), upsert: vi.fn() },
   sportsTeam: { findMany: vi.fn() },
   sportsPlayer: { findMany: vi.fn(), upsert: vi.fn(), deleteMany: vi.fn() },
+  playerIdentityMap: { findMany: vi.fn() },
   $transaction: vi.fn(),
+  $executeRaw: vi.fn(),
 }))
 const cfbdMock = vi.hoisted(() => ({
   getCFBFbsRosterResult: vi.fn(),
@@ -110,6 +112,8 @@ beforeEach(() => {
   prismaMock.sportsDataCache.upsert.mockResolvedValue({})
   prismaMock.sportsTeam.findMany.mockResolvedValue(RI_TEAMS)
   prismaMock.sportsPlayer.findMany.mockResolvedValue([])
+  prismaMock.playerIdentityMap.findMany.mockResolvedValue([])
+  prismaMock.$executeRaw.mockResolvedValue(0)
   prismaMock.sportsPlayer.upsert.mockImplementation((args: unknown) => args)
   prismaMock.$transaction.mockImplementation(async (ops: unknown[]) => ops)
   cfbdMock.getCFBTeamDirectory.mockResolvedValue(DIRECTORY)
@@ -198,7 +202,7 @@ describe('refreshCollegeRosterPool', () => {
 describe('refreshCollegeRosterPoolIfDue', () => {
   it('skips when the last completed cycle is under a week old', async () => {
     prismaMock.sportsDataCache.findUnique.mockResolvedValue({
-      data: { season: 2026, cycleStartedAt: new Date(NOW - 86_400_000).toISOString(), completedAt: new Date(NOW - 86_400_000).toISOString() },
+      data: { season: 2026, cycleStartedAt: new Date(NOW - 86_400_000).toISOString(), completedAt: new Date(NOW - 86_400_000).toISOString(), defenders: true },
     })
     const result = await refreshCollegeRosterPoolIfDue({ now: NOW })
     expect(result.skipped).toMatch(/within 7 days/)
@@ -212,5 +216,86 @@ describe('refreshCollegeRosterPoolIfDue', () => {
     })
     const result = await refreshCollegeRosterPoolIfDue({ now: NOW })
     expect(result.completed).toBe(true)
+  })
+})
+
+/** What an identity row needs to be a defender this job can place. */
+const identity = (id: string, canonicalName: string, over: Record<string, unknown> = {}) => ({
+  id,
+  canonicalName,
+  currentTeam: 'UNIVERSITY OF ALABAMA',
+  position: 'DE',
+  cfbdId: null,
+  rollingInsightsId: `ri-${id}`,
+  ...over,
+})
+const linksWritten = () => prismaMock.$executeRaw.mock.calls.flatMap((c) => JSON.parse(c[1] as string))
+
+describe('college defenders', () => {
+  const setRoster = (...players: ReturnType<typeof rosterPlayer>[]) =>
+    cfbdMock.getCFBFbsRosterResult.mockResolvedValue({ ok: true, data: players })
+
+  it('gives a row to the defender whose identity has nothing behind it, and to no other', async () => {
+    setRoster(
+      rosterPlayer(6000001, 'Fantrax Only', 'DL', 'Alabama'),
+      rosterPlayer(6000002, 'Vendor Linked', 'DL', 'Alabama'),
+      rosterPlayer(6000003, 'Unknown Backer', 'LB', 'Alabama'),
+    )
+    prismaMock.playerIdentityMap.findMany.mockResolvedValue([
+      identity('a', 'Fantrax Only', { cfbdId: '6000001', rollingInsightsId: null }),
+      identity('b', 'Vendor Linked', { cfbdId: '6000002' }),
+    ])
+    const result = await refreshCollegeRosterPool({ now: NOW, state: null })
+
+    expect(upsertedRows().map((r) => r.where.sport_externalId_source.externalId)).toEqual(['6000001'])
+    expect(upsertedRows()[0].create).toMatchObject({ source: 'cfbd', position: 'DL', team: 'University of Alabama' })
+    expect(result.defenderSeeds).toBe(1)
+  })
+
+  it('links the unlinked identity of the same name, school and side of the ball, whatever the label', async () => {
+    setRoster(rosterPlayer(6000010, 'Edge Rusher Jr.', 'DL', 'Alabama'))
+    prismaMock.playerIdentityMap.findMany.mockResolvedValue([identity('a', 'Edge Rusher')])
+    prismaMock.$executeRaw.mockResolvedValue(1)
+    const result = await refreshCollegeRosterPool({ now: NOW, state: null })
+
+    expect(linksWritten()).toEqual([{ id: 'a', cfbdId: '6000010' }])
+    expect(result.defendersLinked).toBe(1)
+    expect(upsertedRows()).toEqual([])
+  })
+
+  it.each([
+    ['another school', [identity('a', 'Same Name', { currentTeam: 'LOUISIANA STATE UNIVERSITY' })], ['Same Name']],
+    ['two identities with that name there', [identity('a', 'Same Name'), identity('b', 'Same Name')], ['Same Name']],
+    ['two roster athletes with that name there', [identity('a', 'Same Name')], ['Same Name', 'Same Name']],
+    ['an athlete another identity already holds', [identity('a', 'Same Name'), identity('b', 'Other', { cfbdId: '6000020' })], ['Same Name']],
+  ])('links nobody for %s', async (_why, identities, names) => {
+    setRoster(...names.map((n, i) => rosterPlayer(6000020 + i, n, 'CB', 'Alabama')))
+    prismaMock.playerIdentityMap.findMany.mockResolvedValue(identities)
+    await refreshCollegeRosterPool({ now: NOW, state: null })
+    expect(linksWritten()).toEqual([])
+  })
+
+  it('never links an offensive player to a defender of the same name', async () => {
+    setRoster(rosterPlayer(6000030, 'Two Way', 'WR', 'Alabama'))
+    prismaMock.playerIdentityMap.findMany.mockResolvedValue([identity('a', 'Two Way')])
+    await refreshCollegeRosterPool({ now: NOW, state: null })
+    expect(linksWritten()).toEqual([])
+  })
+
+  it('keeps the skill players when identities cannot be read, and leaves the defenders due', async () => {
+    prismaMock.playerIdentityMap.findMany.mockRejectedValue(new Error('timeout'))
+    const result = await refreshCollegeRosterPool({ now: NOW, state: null })
+    expect(result).toMatchObject({ written: 3, completed: true, defenderError: 'timeout' })
+    expect(prismaMock.sportsDataCache.upsert.mock.calls.at(-1)![0].update.data.defenders).toBe(false)
+  })
+
+  it('runs at once when the last cycle was from before defenders were loaded', async () => {
+    const yesterday = new Date(NOW - 86_400_000).toISOString()
+    prismaMock.sportsDataCache.findUnique.mockResolvedValue({
+      data: { season: 2026, cycleStartedAt: yesterday, completedAt: yesterday },
+    })
+    const result = await refreshCollegeRosterPoolIfDue({ now: NOW })
+    expect(result.completed).toBe(true)
+    expect(prismaMock.sportsDataCache.upsert.mock.calls.at(-1)![0].update.data.defenders).toBe(true)
   })
 })

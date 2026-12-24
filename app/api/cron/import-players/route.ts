@@ -77,6 +77,10 @@ const ESPN_NCAAB_MIN_MS = 15_000
 const ESPN_PRO_MAX_MS = 30_000
 const ESPN_PRO_MIN_MS = 10_000
 
+/** The college defender headshot pass: one HEAD per player without a photo, 800 identities a tick. */
+const ESPN_DEFENDER_MAX_MS = 40_000
+const ESPN_DEFENDER_MIN_MS = 10_000
+
 async function handle(req: NextRequest, signal?: AbortSignal) {
   const url = new URL(req.url)
   const sportParam = url.searchParams.get("sport")
@@ -371,8 +375,13 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
             warnings: [
               ...(typeof intel.skipped === 'string' ? [`intel feeds skipped: ${intel.skipped}`] : []),
               ...phases.filter((p) => (Number(p.errors) || 0) > 0).map((p) => `${p.phase}: ${p.errors} errors`),
+              ...('defenderError' in r.collegeRosterPool && r.collegeRosterPool.defenderError ? [`college defenders: ${r.collegeRosterPool.defenderError}`] : []),
             ],
-            metadata: { phases: phases.map((p) => ({ phase: p.phase, updated: p.updated ?? 0, skipped: p.skipped ?? null })) },
+            metadata: {
+              phases: phases.map((p) => ({ phase: p.phase, updated: p.updated ?? 0, skipped: p.skipped ?? null })),
+              collegeRosterPool: r.collegeRosterPool,
+              collegeHeadshots: r.collegeHeadshots,
+            },
           }
         },
       )
@@ -458,6 +467,31 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
       }))
 
       /*
+       * ESPN headshots for college DEFENDERS, whose player row is Rolling Insights' and so is never seen by
+       * the CFBD-row pass above. Reached by identity, resumed by cursor (lib/devy/devyHeadshotRefresh.ts).
+       */
+      const espnDefenders = await withSyncJobRun(
+        { jobName: 'cron-espn-ncaaf-defender-headshots', jobScope: 'NCAAF', sport: 'NCAAF', trigger: 'cron' },
+        async () => {
+          const allowanceMs = Math.min(ESPN_DEFENDER_MAX_MS, budget.remainingMs() - TRADE_FACT_MIN_RUNWAY_MS)
+          if (allowanceMs < ESPN_DEFENDER_MIN_MS) return { skipped: 'no runway' as const, remainingMs: budget.remainingMs() }
+          const { refreshLinkedCollegeDefenderHeadshots } = await import('@/lib/devy/devyHeadshotRefresh')
+          return refreshLinkedCollegeDefenderHeadshots({ deadlineAt: Date.now() + allowanceMs })
+        },
+        (r) =>
+          'remainingMs' in r
+            ? { warnings: [`skipped: ${r.skipped}`] }
+            : {
+                rowsRead: r.checked,
+                rowsWritten: r.written,
+                warnings: r.errors > 0 ? [`${r.errors} row errors`] : [],
+                metadata: { noPhoto: r.missing, deferred: r.deferred },
+              },
+      ).catch((err: unknown) => ({
+        error: err instanceof Error ? err.message.slice(0, 160) : 'college defender headshot pass failed',
+      }))
+
+      /*
        * NEW SLEEPER TRADES -> `dw_transaction_facts` (lib/league-import/sleeper/sleeperTradeFactRotation.ts).
        *
        * The psych profile rotation ran here until 2026-11-19, when the manager-profile engine was retired
@@ -535,6 +569,7 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
         ...outcome,
         espnNcaab,
         espnPro,
+        espnDefenders,
         sleeperTradeFacts,
         providerWaivers,
         // After the existing keys: the dispatcher echoes only the first 1500 chars of the body.

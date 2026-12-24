@@ -102,7 +102,9 @@ export function buildNameIndex<T extends NameMatchCandidate>(rows: readonly T[])
 }
 
 const OFFENSE = new Set(['QB', 'RB', 'HB', 'FB', 'WR', 'TE', 'OL', 'OT', 'OG', 'T', 'G', 'C', 'IOL'])
-const DEFENSE = new Set(['DL', 'DE', 'DT', 'NT', 'EDGE', 'LB', 'ILB', 'OLB', 'MLB', 'DB', 'CB', 'S', 'SS', 'FS', 'SAF'])
+/** Every label the feeds use for an individual defender. */
+export const DEFENSE_POSITIONS = ['DL', 'DE', 'DT', 'NT', 'EDGE', 'LB', 'ILB', 'OLB', 'MLB', 'DB', 'CB', 'S', 'SS', 'FS', 'SAF'] as const
+const DEFENSE = new Set<string>(DEFENSE_POSITIONS)
 const SPECIAL = new Set(['K', 'PK', 'P', 'LS'])
 
 /**

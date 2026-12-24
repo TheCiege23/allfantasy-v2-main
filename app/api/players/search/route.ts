@@ -5,6 +5,8 @@ import { buildRateLimit429, consumeRateLimit, getClientIp } from '@/lib/rate-lim
 import { playerSlug } from '@/lib/core-app/playerSlug';
 import { asHeadshotUrl } from '@/lib/core-app/playerIdentityCompose';
 import { withoutDetectablyWrongHeadshots } from '@/lib/player-assets/playerImageStore';
+import { sideOfBall } from '@/lib/player-match/verifiedNameMatch';
+import { normalizePlayerName } from '@/lib/team-abbrev';
 
 const querySchema = z.object({
   q: z.string().min(2),
@@ -113,7 +115,7 @@ type SearchRow = {
  * came back three times — `sleeper:11560`, RI `8390`, `tsdb_34249077` — all carrying
  * sleeperId 11560 and all linking to the same /players page.
  *
- * Keyed on (sport, sleeperId), a PROVIDER-NATIVE id, never on name: same-name NFL rows
+ * Keyed on (sport, sleeperId), a PROVIDER-NATIVE id, never on name alone: same-name NFL rows
  * can be different people (see the PlayerIdentityMap duplicate notes), and sleeperId
  * is only unique within a sport. Nothing is merged in the database; this only stops
  * one person rendering as several clickable results.
@@ -129,8 +131,12 @@ function collapseSamePerson(rows: SearchRow[]): SearchRow[] {
       loose.push(row);
       continue;
     }
+    // A college defender can hold a CFBD row and a Rolling Insights row ("DL" and "DE"): same name,
+    // same school and both defenders is one man (lib/ncaaf/collegeDefenders.ts).
+    const collegeDefender = row.sport === 'NCAAF' && !!row.team && sideOfBall(row.position) === 'D';
     const key = row.sport === 'NFL'
       ? `${row.sport}|${row.sleeperId}`
+      : collegeDefender ? `${row.sport}|D|${normalizePlayerName(row.name)}|${row.team!.trim().toUpperCase()}`
       : `${row.sport}|${row.source ?? ''}|${row.externalId}`;
     const group = groups.get(key);
     if (group) group.push(row);
