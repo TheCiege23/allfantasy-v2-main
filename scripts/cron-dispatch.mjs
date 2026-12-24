@@ -118,6 +118,84 @@ export function isTimeoutError(err) {
  */
 const RETRY_WINDOW_MS = 30_000
 
+/**
+ * 🛑 THE RULE ABOVE LOSES A WHOLE DAY WHEN THE CONTAINER IS SWAPPED UNDER A DAILY JOB.
+ *
+ * "It ran for more than 30s, so it reached its handler" is right, and "so the handler is probably
+ * still running" is right about the edge's 5-minute cut. It is wrong about a worker redeploy: the
+ * container is gone and the handler with it. Production, 2026-12-23, `0 7 * * *`:
+ *
+ *     07:00:02  /api/cron/import-player-game-stats?multiSport=1&days=2   (deployment 160e4b5b)
+ *     07:00:52  HTTP 502 after 50542ms (NOT retried -- ...)               edge: "connection refused"
+ *     07:00:52  /api/cron/import-schedules?sport=all -> OK                (deployment d2433b0e)
+ *
+ * An hourly job loses an hour to that. A daily one loses the day, so a DAILY job is run again,
+ * once, and only when all of these hold:
+ *   - the request was CUT: the edge's own 502, or a dropped connection. A route that answered --
+ *     200, or its own 500/503 -- finished, and is never run again;
+ *   - it was cut before `edgeCutMs`. The edge's 5-minute limit ALSO arrives as a 502 (300,074ms on
+ *     2026-12-23, recompute-allfantasy-adp) with the handler still running;
+ *   - the worker's `deploymentId` differs from the one read just before the job was sent. Same
+ *     deployment, or no reading either side, means "cannot tell", and that is not a rerun.
+ * Railway kills the old container as its replacement goes live (no overlap or draining is
+ * configured on the worker), and `settleMs` covers a straggler before the second run starts.
+ */
+const SWAP_DEFAULTS = {
+  /** Kept clear of the edge's 300s limit: past this, a cut says nothing about the handler. */
+  edgeCutMs: 285_000,
+  /** How long to look for the new deployment after a cut. */
+  waitMs: 120_000,
+  pollMs: 5_000,
+  settleMs: 30_000,
+}
+const DEPLOYMENT_PATH = '/api/af-debug/sha'
+
+/** One fixed minute and one fixed hour: nothing else fires this job again today. */
+export function firesAtMostOnceADay(schedule) {
+  const [minute, hour] = String(schedule).trim().split(/\s+/)
+  return /^\d+$/.test(minute ?? '') && /^\d+$/.test(hour ?? '')
+}
+
+/** The deployment answering for the worker right now, or null when it cannot be read. */
+async function readDeployment(baseUrl) {
+  try {
+    const res = await fetch(`${baseUrl.replace(/\/+$/, '')}${DEPLOYMENT_PATH}`, { signal: AbortSignal.timeout(5_000) })
+    if (!res.ok) return null
+    const id = (await res.json())?.deploymentId
+    return typeof id === 'string' && id ? id : null
+  } catch {
+    return null
+  }
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** `callJob`, plus the one rerun described at SWAP_DEFAULTS. */
+async function runJob(baseUrl, secret, job, args) {
+  const call = () => callJob(baseUrl, secret, job, args.timeoutMs, args.retryWindowMs)
+  if (!firesAtMostOnceADay(job.schedule)) return call()
+
+  const before = await readDeployment(baseUrl)
+  process.stdout.write(before ? `[worker ${before}] ` : '[worker deployment unreadable: no rerun if cut off] ')
+  const first = await call()
+  const { edgeCutMs, waitMs, pollMs, settleMs } = args.swap
+  if (!first.cut || first.elapsedMs >= edgeCutMs || !before) return first
+
+  const giveUpAt = Date.now() + waitMs
+  let after = await readDeployment(baseUrl)
+  while ((!after || after === before) && Date.now() < giveUpAt) {
+    await sleep(Math.min(pollMs, Math.max(0, giveUpAt - Date.now())))
+    after = await readDeployment(baseUrl)
+  }
+  if (!after || after === before) return first
+
+  console.log(`CUT OFF ${first.error} (${first.elapsedMs}ms)`)
+  console.log(`   the worker was redeployed under this job (${before} -> ${after}); running it once more`)
+  await sleep(settleMs)
+  process.stdout.write(`-> ${job.path} (rerun) ... `)
+  return call()
+}
+
 function parseArgs(argv) {
   const args = {
     schedule: null,
@@ -126,6 +204,7 @@ function parseArgs(argv) {
     dryRun: false,
     timeoutMs: DEFAULT_TIMEOUT_MS,
     retryWindowMs: RETRY_WINDOW_MS,
+    swap: { ...SWAP_DEFAULTS },
   }
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i]
@@ -137,6 +216,10 @@ function parseArgs(argv) {
     else if (a === '--retry-window-ms') {
       const n = Number(argv[++i])
       args.retryWindowMs = Number.isFinite(n) && n >= 0 ? n : RETRY_WINDOW_MS
+    } else if (a === '--swap-timing') {
+      // Tests only: "edgeCutMs,waitMs,pollMs,settleMs", so a swap plays out in under a second.
+      const [edgeCutMs, waitMs, pollMs, settleMs] = String(argv[++i]).split(',').map(Number)
+      args.swap = { edgeCutMs, waitMs, pollMs, settleMs }
     }
   }
   return args
@@ -174,6 +257,9 @@ export function selectJobs(crons, args) {
  *
  * AND A 5xx OR CONNECTION FAILURE IS RETRIED ONLY IF IT CAME FAST (within `retryWindowMs`). The
  * edge's own 5-minute cut arrives as a dropped socket, not a timeout -- see RETRY_WINDOW_MS.
+ *
+ * A failure carries `cut: true` when nothing answered for the handler: the connection dropped, or
+ * the edge sent its own 502. `runJob` reads it; a status the route chose never sets it.
  */
 async function callJob(baseUrl, secret, job, timeoutMs, retryWindowMs = RETRY_WINDOW_MS) {
   const url = `${baseUrl.replace(/\/+$/, '')}${job.path}`
@@ -195,9 +281,10 @@ async function callJob(baseUrl, secret, job, timeoutMs, retryWindowMs = RETRY_WI
       const body = (await res.text().catch(() => '')).slice(0, 1500)
 
       if (res.ok) return { ok: true, status: res.status, elapsedMs, body, attempt }
+      const cut = res.status === 502 && body.includes('Application failed to respond')
       if (res.status >= 500 && attempt === 1 && elapsedMs > retryWindowMs) {
         return {
-          ok: false, status: res.status, elapsedMs, body, attempt,
+          ok: false, cut, status: res.status, elapsedMs, body, attempt,
           error: `HTTP ${res.status} after ${elapsedMs}ms (NOT retried -- a request that ran this long reached its handler)`,
         }
       }
@@ -205,7 +292,7 @@ async function callJob(baseUrl, secret, job, timeoutMs, retryWindowMs = RETRY_WI
         lastError = `HTTP ${res.status}`
         continue
       }
-      return { ok: false, status: res.status, elapsedMs, body, attempt, error: `HTTP ${res.status}` }
+      return { ok: false, cut, status: res.status, elapsedMs, body, attempt, error: `HTTP ${res.status}` }
     } catch (err) {
       const elapsedMs = Date.now() - startedAt
       if (isTimeoutError(err)) {
@@ -225,14 +312,14 @@ async function callJob(baseUrl, secret, job, timeoutMs, retryWindowMs = RETRY_WI
       if (attempt === 1 && elapsedMs > retryWindowMs) {
         const cause = err?.cause?.code ?? err?.code
         return {
-          ok: false, status: null, elapsedMs, body: '', attempt,
+          ok: false, cut: true, status: null, elapsedMs, body: '', attempt,
           error:
             `${lastError}${cause ? ` (${cause})` : ''} after ${elapsedMs}ms` +
             ' (NOT retried -- a request that ran this long reached its handler)',
         }
       }
       if (attempt === 1) continue
-      return { ok: false, status: null, elapsedMs, body: '', attempt, error: lastError }
+      return { ok: false, cut: true, status: null, elapsedMs, body: '', attempt, error: lastError }
     } finally {
       clearTimeout(timer)
     }
@@ -275,7 +362,7 @@ async function main() {
   // per-league fan-out shape already took production to an OOM (53200) once.
   for (const job of jobs) {
     process.stdout.write(`-> ${job.path} ... `)
-    const r = await callJob(baseUrl, secret, job, args.timeoutMs, args.retryWindowMs)
+    const r = await runJob(baseUrl, secret, job, args)
     results.push({ job, ...r })
     console.log(r.ok ? `OK ${r.status} (${r.elapsedMs}ms)` : `FAIL ${r.error} (${r.elapsedMs}ms)`)
     if (r.body) console.log(`   ${r.body.replace(/\n/g, '\n   ')}`)
