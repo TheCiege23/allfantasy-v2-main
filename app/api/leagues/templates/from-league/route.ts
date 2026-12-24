@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
+import { importedPlatformLabel } from '@/lib/dashboard/platform-label'
 import { saveTemplateFromLeague } from '@/lib/rule-templates/templateService'
 
 export async function POST(req: NextRequest) {
@@ -33,6 +34,13 @@ export async function POST(req: NextRequest) {
     name: typeof body.name === 'string' ? body.name : undefined,
     description: body.description ?? null,
   })
+  if (!result.ok && result.error === 'platform_not_allowed') {
+    const label = importedPlatformLabel(result.platform) ?? 'These'
+    return NextResponse.json(
+      { error: `${label} leagues can't be saved as a template for a new AllFantasy league.`, code: 'PLATFORM_NOT_ALLOWED' },
+      { status: 409 },
+    )
+  }
   if (!result.ok) {
     return NextResponse.json({ error: 'League not found or access denied' }, { status: 404 })
   }

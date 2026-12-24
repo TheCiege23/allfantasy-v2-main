@@ -9,8 +9,9 @@ import { importedPlatformLabel } from '@/lib/dashboard/platform-label'
  *
  * Every path that would run an imported league on AllFantasy asks this one file: the in-place switch and the imported
  * Zombie takeover (through nativeReadiness.ts), "Make it official" and a manager's own team switch (lib/league/switching),
- * and the Campus to Canton import that builds a new league (lib/league-import/c2cMultiSourceCommit.ts). The screens that
- * offer those read it too. Undoing a switch does not ask it.
+ * the Campus to Canton import that builds a new league (lib/league-import/c2cMultiSourceCommit.ts), and saving a league's
+ * rules as a template for a new one (lib/rule-templates/templateService.ts). The screens that offer those read it too.
+ * Undoing a switch does not ask it.
  *
  * Client-safe: no server imports.
  */
