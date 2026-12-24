@@ -8,6 +8,7 @@ import type { PrismaClient } from '@prisma/client'
 
 import { buildLeagueStatScorer } from '@/lib/redraft/scoringEngine'
 import { readScoringType } from '@/lib/category-scoring/leagueScoringType'
+import { isHostCategoryLeague } from '@/lib/redraft/importedProScoring'
 import { isDailyLineupScoringEnabled } from '@/lib/redraft/dailyLineups'
 import { buildWeekKickoffMap, easternDayKey, normalizeLockTeam } from '@/lib/redraft/lineupLock'
 import { bridgeRosterIdsToGameLogIds } from '@/lib/redraft/rosterGameLogIdBridge'
@@ -97,7 +98,15 @@ function teamCode(sport: string, team: string | null | undefined): string | null
 export async function loadDailySportOutlook(
   db: PrismaClient,
   args: {
-    league: { sport: string | null; season: number | null; settings: unknown }
+    /** `platform` prices a league imported from Yahoo, ESPN or Fantrax by its host's rules (importedProScoring.ts). */
+    league: {
+      sport: string | null
+      season: number | null
+      settings: unknown
+      platform?: string | null
+      leagueType?: string | null
+      leagueVariant?: string | null
+    }
     players: readonly OutlookPlayerInput[]
     now?: Date
     /**
@@ -122,9 +131,11 @@ export async function loadDailySportOutlook(
     reason,
   })
   if (!isDailyFormSport(sport)) return empty('not_a_daily_form_sport')
+  const { settings, platform, leagueType, leagueVariant } = args.league
+  const league = { sport, settings, platform, leagueType, leagueVariant }
   // A categories league has no points to project or rank by.
-  if (readScoringType(args.league.settings).mode !== 'points') return empty('category_league')
-  const scorer = buildLeagueStatScorer({ sport, settings: args.league.settings })
+  if (readScoringType(league.settings).mode !== 'points' || isHostCategoryLeague(league)) return empty('category_league')
+  const scorer = buildLeagueStatScorer(league)
   if (!scorer) return empty('no_scoring_rules')
   const now = args.now ?? new Date()
   const blob = await readDailySportForm(db, sport, now)
@@ -134,7 +145,7 @@ export async function loadDailySportOutlook(
   // (an NHL hat-trick bonus) declines it rather than score that category as 0 (dailySportSeasonTotals.ts).
   const stored = await readPriorDailySportForm(db, sport, blob.season, now).catch(() => null)
   const prior =
-    stored?.basis === 'season_totals' && !leagueAcceptsSeasonTotals({ sport, settings: args.league.settings }, stored)
+    stored?.basis === 'season_totals' && !leagueAcceptsSeasonTotals(league, stored)
       ? null
       : stored
 

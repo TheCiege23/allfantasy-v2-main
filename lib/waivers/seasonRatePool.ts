@@ -1,6 +1,9 @@
 import type { PrismaClient } from '@prisma/client'
 
 import { rosterPlayerIds } from '@/lib/core-app/myRoster'
+import { declaredRollingInsightsId, declaredRollingInsightsIds, toDeclaredRollingInsightsId } from '@/lib/player-identity/declaredRollingInsightsId'
+import { nameAmong, nameKeys, rosterMetadataById } from '@/lib/player-match/rosteredNames'
+import { yahooProSport } from '@/lib/league-import/yahoo/yahooProSports'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { scoreNcaafProjection } from '@/lib/projections/ncaafLeagueScoring'
 import { computeLeagueProjectedPoints } from '@/lib/projections/leagueScoring'
@@ -73,8 +76,14 @@ export function starterIdsOf(playerData: unknown): Set<string> {
   return out
 }
 
-/** The `PlayerIdentityMap` columns a league's roster ids can be written in. */
-export type LeagueIdColumn = 'cfbdId' | 'rollingInsightsId' | 'espnId' | 'fantraxId' | 'mflId' | 'fleaflickerId' | 'sleeperId' | 'sleeperNbaId'
+type IdentityColumn = 'cfbdId' | 'rollingInsightsId' | 'espnId' | 'fantraxId' | 'mflId' | 'fleaflickerId' | 'sleeperId' | 'sleeperNbaId'
+
+/**
+ * The `PlayerIdentityMap` columns a league's roster ids can be written in — plus one spelling that is not a column:
+ * `declaredRollingInsightsId`, a connected Yahoo league's `rolling_insights:<id>`. It reads `rollingInsightsId`
+ * and is compared, like every other, in the league's own spelling.
+ */
+export type LeagueIdColumn = IdentityColumn | 'declaredRollingInsightsId'
 
 const LEAGUE_ID_COLUMNS: readonly LeagueIdColumn[] = [
   'cfbdId',
@@ -85,7 +94,21 @@ const LEAGUE_ID_COLUMNS: readonly LeagueIdColumn[] = [
   'fleaflickerId',
   'sleeperId',
   'sleeperNbaId',
+  'declaredRollingInsightsId',
 ]
+
+/** The real column behind a `LeagueIdColumn`. Anything that queries by one must go through this. */
+export function identityColumnOf(column: LeagueIdColumn): IdentityColumn {
+  return column === 'declaredRollingInsightsId' ? 'rollingInsightsId' : column
+}
+
+/** A registry row's id as a league of this column writes it, or null when the row has none. */
+export function leagueSpelling(row: Partial<Record<IdentityColumn, string | null>>, column: LeagueIdColumn): string | null {
+  const value = row[identityColumnOf(column)]
+  const id = value ? String(value).trim() : ''
+  if (!id) return null
+  return column === 'declaredRollingInsightsId' ? toDeclaredRollingInsightsId(id) : id
+}
 
 const PLATFORM_COLUMN: Record<string, LeagueIdColumn> = {
   sleeper: 'sleeperId',
@@ -98,7 +121,11 @@ const PLATFORM_COLUMN: Record<string, LeagueIdColumn> = {
 
 /**
  * The one identity column this league's roster ids live in, or null when no column can hold them
- * (Yahoo, anything unrecognised) — that league is withheld as unreadable, never guessed at.
+ * (Yahoo football, anything unrecognised) — that league is withheld as unreadable, never guessed at.
+ *
+ * Yahoo basketball, baseball and hockey: the import writes our own id for each player it identified. One it
+ * could not keeps Yahoo's key, so he resolves to nobody and counts against the floor. He is also on a roster under
+ * a key no projected player can match: a board must ask `rosteredUnderUnknownId` before calling anybody free.
  *
  * A native (AllFantasy) league outside the NFL rosters Rolling Insights ids: all 72 native NHL
  * roster ids measured on production 2026-09-29 were RI numbers (see resolvePlayerNames.ts). Any
@@ -108,7 +135,28 @@ export function leagueIdColumn(platform: string | null | undefined, sport?: stri
   const p = String(platform ?? '').trim().toLowerCase()
   if (p === 'sleeper' && sport === 'NBA') return 'sleeperNbaId'
   if (isNativePlatform(p || null)) return 'rollingInsightsId'
+  if (p === 'yahoo') return yahooProSport(sport) ? 'declaredRollingInsightsId' : null
   return PLATFORM_COLUMN[p] ?? null
+}
+
+/**
+ * Is this player on one of these rosters under an id our records do not know? Only a connected Yahoo league can hide
+ * one: every registry player has an id in its spelling, so somebody the import could not match (a two-way star, a
+ * rookie we have not read yet, a man traded this week) would otherwise be offered to the league that rosters him.
+ *
+ * By name, so it only ever hides. Yahoo splits a two-way player into "(Batter)" and "(Pitcher)".
+ */
+export function rosteredUnderUnknownId(
+  column: LeagueIdColumn | null,
+  playerDatas: readonly unknown[],
+): (name: string | null | undefined) => boolean {
+  if (column !== 'declaredRollingInsightsId') return () => false
+  const metadata = rosterMetadataById(playerDatas)
+  const unknown = new Set(playerDatas.flatMap(allRosterIds).filter((id) => !declaredRollingInsightsId(id)))
+  return nameAmong([...unknown].flatMap((id) => {
+    const keys = nameKeys((metadata.get(id)?.name ?? '').replace(/\s*\((?:batter|pitcher)\)\s*$/i, ''))
+    return keys.length > 0 ? [{ keys }] : []
+  }))
 }
 
 /** Where a sport's projection key lives on `PlayerIdentityMap`. */
@@ -223,7 +271,7 @@ type KeyIdentity = {
   ambiguous: Set<LeagueIdColumn>
 }
 
-type IdentityRow = { id: string; cfbdId: string | null; currentTeam: string | null } & Record<LeagueIdColumn, string | null>
+type IdentityRow = { id: string; cfbdId: string | null; currentTeam: string | null } & Record<IdentityColumn, string | null>
 
 const IDENTITY_SELECT = {
   id: true,
@@ -263,7 +311,7 @@ export async function loadIdentityForKeys(
       const held: KeyIdentity = out.get(key) ?? { team: null, ids: {}, ambiguous: new Set() }
       held.team = held.team ?? r.currentTeam ?? null
       for (const col of LEAGUE_ID_COLUMNS) {
-        const v = r[col] ? String(r[col]).trim() : null
+        const v = leagueSpelling(r, col)
         const prev = held.ids[col]
         if (prev == null) held.ids[col] = v
         else if (v != null && v !== prev) held.ambiguous.add(col)
@@ -293,16 +341,17 @@ export async function resolveRosterIdsToKeys(
   rosterIds: readonly string[],
   projectedKeys?: ReadonlySet<string>,
 ): Promise<Map<string, string>> {
-  const ids = [...new Set(rosterIds.map((x) => String(x).trim()).filter(Boolean))]
+  const cleaned = [...new Set(rosterIds.map((x) => String(x).trim()).filter(Boolean))]
+  const ids = column === 'declaredRollingInsightsId' ? [...declaredRollingInsightsIds(cleaned).keys()] : cleaned
   if (ids.length === 0) return new Map()
   const field = projectionKeyField(sport)
   const rows = (await db.playerIdentityMap
-    .findMany({ where: { sport, [column]: { in: ids } }, select: IDENTITY_SELECT })
+    .findMany({ where: { sport, [identityColumnOf(column)]: { in: ids } }, select: IDENTITY_SELECT })
     .catch(() => [])) as IdentityRow[]
 
   const claims = new Map<string, string | null>()
   for (const r of rows) {
-    const from = r[column] ? String(r[column]).trim() : ''
+    const from = leagueSpelling(r, column)
     const to = field === 'id' ? r.id
       : r.cfbdId && (!projectedKeys || projectedKeys.has(r.cfbdId)) ? r.cfbdId
         : r.rollingInsightsId ? r.id : r.cfbdId

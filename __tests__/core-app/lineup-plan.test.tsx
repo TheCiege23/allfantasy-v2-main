@@ -35,6 +35,18 @@ describe('steps', () => {
     expect(Object.fromEntries(planTags(p))).toEqual({ b1: { kind: 'start', slot: 'FLEX' }, w2: { kind: 'sit' }, w3: { kind: 'move', slot: 'WR' } })
   })
 
+  it('basketball: follows a move only his own seat list allows', () => {
+    const hoops = (id: string, position: string, points: number, eligibleSlots: string[]) => player(id, id, position, points, { sport: 'NBA', eligibleSlots })
+    // Bench guard into PG, and the point guard slides to SG, which only his platform's list lets him play.
+    const starters = [seat('PG', hoops('combo', 'PG', 30, ['PG', 'SG'])), seat('SG', hoops('cold', 'SG', 8, ['SG']))]
+    const change = (inId: string, outId: string, slotIndex: number, slotLabel: string) => ({ inId, outId, slotIndex, slotLabel, inName: inId, outName: outId, inProjected: 20, outProjected: 8 })
+    const p = lineupPlan(starters, null, { state: 'improve', verdict: 'swap', currentTotal: 38, bestTotal: 50, gain: 12, lockedSeats: 0,
+      changes: [change('fresh', 'combo', 0, 'PG'), change('combo', 'cold', 1, 'SG')] } as never, [hoops('fresh', 'PG', 20, ['PG', 'SG'])], 'NBA')
+    // He can go straight to SG, so the point guard need not move at all.
+    expect(p.steps).toHaveLength(1)
+    expect(p.steps[0]).toMatchObject({ start: { name: 'fresh' }, slotLabel: 'SG', sit: { name: 'cold' }, moves: [] })
+  })
+
   it('puts the biggest gain first and says why an out starter sits', () => {
     const starters = [seat('RB', player('r1', 'Slow Back', 'RB', 7)), seat('TE', player('t1', 'Hurt End', 'TE', 0, { ruledOut: true, injuryStatus: 'Out' }))]
     const p = plan(starters, [player('b1', 'Fast Back', 'RB', 12), player('b2', 'Next End', 'TE', 9)], check(item({ name: 'Hurt End', playerId: 't1' })))

@@ -2,7 +2,10 @@ import 'server-only'
 
 import { prisma } from '@/lib/prisma'
 import { sleeperLookupId, withTeamDefenseIds } from './rosterIdCrosswalk'
-import { lineupCrosswalkToSleeperIds } from './lineupCrosswalk'
+import { lineupCrosswalkToSleeperIds, lineupRegistryNames, type LineupRegistryName } from './lineupCrosswalk'
+import { readRegistryInjuryStatus, registryStatusKey } from './registryInjuryStatus'
+import { isDailyFormSport } from '@/lib/projections/dailySportForm'
+import { readImportedRosterMetadata } from '@/lib/league-import/importedPlayerMetadata'
 import { isAtRisk, isRuledOut } from './injuryStatus'
 import { namesBySleeperId, readInjuryStatusById } from './injuryStatusById'
 import { getByeWeeks } from './byeWeeks'
@@ -89,9 +92,13 @@ export type SideProjections = {
   you: SideProjection
   opponent: SideProjection
   leagueScoring: { available: true } | { available: false; reason: string }
+  /** Starters with no Sleeper id, named by our registry (`lineupRegistryNames`), by roster id. */
+  registryNames?: ReadonlyMap<string, LineupRegistryName>
+  /** Whoever the import could name, by roster id: the last word when neither Sleeper nor the registry knows him. */
+  importedNames?: ReturnType<typeof readImportedRosterMetadata>
   /**
    * A starter's injury designation when it is an UNCERTAINTY — questionable, doubtful, day-to-day —
-   * keyed by Sleeper id. A designation of absence is already `unavailable: 'out'` on the lineup and
+   * keyed by Sleeper id (`registryStatusKey` for a starter who has none). A designation of absence is already `unavailable: 'out'` on the lineup and
    * is not repeated here. Read in the same pass as the absences, so the two cannot disagree; the
    * board shows it as a Q / D tag beside the name. Absent (not empty) when nothing was read.
    */
@@ -249,7 +256,31 @@ export async function loadSideProjections(args: {
   const canScore = hasScoringRules(scoring) || (pointBoard && byPlayer.size > 0)
   const { unavailableBySleeperId, atRiskBySleeperId, outBySleeperId, injuryDetails } = canScore
     ? await readPlayerAvailability({ sport: String(league?.sport ?? 'NFL'), season, week, sleeperIds: lookupIds })
-    : { unavailableBySleeperId: new Map<string, Unavailable>(), injuryDetails: {}, outBySleeperId: {}, atRiskBySleeperId: {} as Record<string, string> }
+    : { unavailableBySleeperId: new Map<string, Unavailable>(), injuryDetails: {} as Record<string, string>, outBySleeperId: {} as Record<string, string>, atRiskBySleeperId: {} as Record<string, string> }
+
+  /*
+   * 🛑 A BASKETBALL, HOCKEY OR BASEBALL STARTER WITH NO SLEEPER ID WAS NEVER RULED OUT. Every read above is keyed on
+   * Sleeper ids, which a Fantrax or connected Yahoo lineup of those sports does not hold, so a starter listed Out kept
+   * his whole projection on the board and in the win chance. His registry row says who he is, and the same rules decide.
+   */
+  const sport = String(league?.sport ?? 'NFL')
+  const registryNames = isDailyFormSport(sport)
+    ? await lineupRegistryNames(leaguePlatform, sport, [...new Set(rosterIds.filter((id) => lookupOf(id) == null))])
+        .catch(() => new Map<string, LineupRegistryName>())
+    : new Map<string, LineupRegistryName>()
+  if (canScore && registryNames.size > 0) {
+    const statuses = await readRegistryInjuryStatus(
+      sport,
+      [...registryNames].map(([id, player]) => ({ id, ...player })),
+      (id, detail) => { injuryDetails[registryStatusKey(id)] = detail },
+    ).catch(() => new Map<string, string>())
+    for (const [id, status] of statuses) {
+      if (isRuledOut(status)) {
+        unavailableBySleeperId.set(registryStatusKey(id), 'out')
+        outBySleeperId[registryStatusKey(id)] = status.trim()
+      } else if (isAtRisk(status)) atRiskBySleeperId[registryStatusKey(id)] = status.trim()
+    }
+  }
 
   const build = (ids: string[]): SideProjection => {
     const starters: MatchupPlayer[] = []
@@ -269,7 +300,7 @@ export async function loadSideProjections(args: {
         continue
       }
       const unavailable = isResolvableId(id)
-        ? unavailableBySleeperId.get(lookupOf(id) ?? '') ?? null
+        ? unavailableBySleeperId.get(lookupOf(id) ?? registryStatusKey(id)) ?? null
         : null
       if (unavailable) {
         starters.push({ playerId: id, projectedPoints: 0, actualPoints: 0, isFinal: false })
@@ -344,6 +375,11 @@ export async function loadSideProjections(args: {
     reserves: {
       you: rosterList(dataByUser.get(args.yourPlatformUserId), 'reserve'),
       opponent: rosterList(dataByUser.get(args.opponentPlatformUserId), 'reserve'),
+    },
+    registryNames,
+    importedNames: {
+      ...readImportedRosterMetadata(dataByUser.get(args.opponentPlatformUserId), leaguePlatform),
+      ...readImportedRosterMetadata(dataByUser.get(args.yourPlatformUserId), leaguePlatform),
     },
     injuryDetails,
     outBySleeperId,

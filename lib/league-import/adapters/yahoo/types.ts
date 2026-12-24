@@ -63,6 +63,8 @@ export interface YahooImportTeam {
   reservePlayerIds: string[]
   /** Players in the `NA` (not active / minors) slot — a subset of `reservePlayerIds`. Absent on older payloads. */
   minorsPlayerIds?: string[]
+  /** The slot each starter is in (`PG`, `Util`, `SP`). Basketball, baseball and hockey only. */
+  starterSlotById?: Record<string, string>
   playerMap: Record<string, { name: string; position: string; team: string; eligiblePositions?: string[] }>
   /*
    * 🛑 IMP-04 — WHY THIS TEAM'S ROSTER ARRAYS LOOK THE WAY THEY DO.

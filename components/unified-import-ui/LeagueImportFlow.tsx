@@ -249,7 +249,7 @@ export function LeagueImportFlow({
     if (!supportsAccountDiscovery) return
     if (activeImportProvider !== 'sleeper' && activeImportProvider !== 'yahoo') return
     let cancelled = false
-    void discoverProviderLeagues(activeImportProvider, '', { sport: activeImportProvider === 'sleeper' ? 'all' : 'nfl' }).then((result) => {
+    void discoverProviderLeagues(activeImportProvider, '', { sport: activeImportProvider === 'sleeper' || activeImportProvider === 'yahoo' ? 'all' : 'nfl' }).then((result) => {
       if (cancelled || !result.ok) return
       const payload = result.data as {
         account?: { displayName?: string; accountIdentifier?: string }
@@ -350,7 +350,7 @@ export function LeagueImportFlow({
 
     try {
       const result = await discoverProviderLeagues(provider, accountIdentifier, {
-        sport: provider === 'sleeper' ? 'all' : 'nfl',
+        sport: provider === 'sleeper' || provider === 'yahoo' ? 'all' : 'nfl',
       })
       if (!result.ok) {
         throw new Error(result.error || 'Failed to discover provider leagues.')

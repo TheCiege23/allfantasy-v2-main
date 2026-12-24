@@ -82,6 +82,7 @@ export function leagueCall(args: {
     fix: lineupFixLink({
       id: impact.leagueId,
       platform: impact.platform,
+      sport: impact.sport,
       platformLeagueId: impact.platformLeagueId,
       season: impact.season,
       name: impact.leagueName,

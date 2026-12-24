@@ -4,7 +4,7 @@ import { finderPlayerHref, finderTeamHref } from '@/lib/core-app/finderGuide'
 import { createHash } from 'node:crypto'
 import { prisma } from '@/lib/prisma'
 import { dispatchNotification } from '@/lib/notifications/NotificationDispatcher'
-import { resolvePlayerNewsIdentity, resolvePlayerNewsRecipients, FINISHED_SEASON_STATUSES, type ResolvedPlayerIdentity } from '@/lib/notifications/playerNewsRecipients'
+import { importedRosterPlayerId, resolvePlayerNewsIdentity, resolvePlayerNewsRecipients, FINISHED_SEASON_STATUSES, type ResolvedPlayerIdentity } from '@/lib/notifications/playerNewsRecipients'
 import { getNormalizedLineupSections } from '@/lib/roster/LineupTemplateValidation'
 import { planPlayerNews, markPlayerNewsTold, type PlayerNewsSubject } from '@/lib/notifications/playerNewsGate'
 import { statusBucket, isMeaningfulStatusChange } from '@/lib/notifications/playerNewsStatus'
@@ -36,9 +36,7 @@ async function startingLeagues(identity: ResolvedPlayerIdentity, userId: string,
       !!profile?.sleeperUserId && roster.platformUserId === profile.sleeperUserId ||
       roster.league.teams.some(t => t.platformUserId === roster.platformUserId && t.claimedByUserId === userId)
     if (!owns) continue
-    const platform = roster.league.platform.toLowerCase()
-    const id = platform === 'sleeper' ? identity.sleeperId : platform === 'espn' ? identity.espnId :
-      platform === 'fantrax' ? identity.fantraxId : platform === 'mfl' ? identity.mflId : platform === 'fleaflicker' ? identity.fleaflickerId : null
+    const id = importedRosterPlayerId(roster.league.platform.toLowerCase(), identity)
     if (id && importedPlayerIsStarting(roster.playerData, id)) leagues.add(roster.leagueId)
   }
   return [...leagues]

@@ -167,7 +167,7 @@ export function seasonTotalsWritableForSport(sport: string): boolean {
 
 /** Gate 2: this league's own scoring weights nothing the stored totals blob cannot supply. */
 export function leagueAcceptsSeasonTotals(
-  league: { sport: string; settings: unknown },
+  league: Parameters<typeof resolveLeagueScoringRules>[0],
   blob: Pick<DailySportFormBlob, 'mappedKeys'>,
 ): boolean {
   const rules = resolveLeagueScoringRules(league)

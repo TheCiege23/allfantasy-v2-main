@@ -105,9 +105,9 @@ describe('connected Yahoo rosters', () => {
     expect(out.transactions).toEqual(payload().transactions)
   })
 
-  it('changes nothing for another sport, or when the registry cannot be read', async () => {
-    const nba = payload('NBA')
-    expect((await resolveYahooConnectedPlayerIds(nba)).payload).toBe(nba)
+  it('changes nothing for a sport we have no records for, or when the registry cannot be read', async () => {
+    const college = payload('NCAAF')
+    expect((await resolveYahooConnectedPlayerIds(college)).payload).toBe(college)
     h.fail = true
     const nfl = payload()
     expect((await resolveYahooConnectedPlayerIds(nfl)).payload).toBe(nfl)
@@ -135,8 +135,8 @@ describe('open Yahoo offers use the ids the rosters store', () => {
     expect(review?.assetsReceived).toEqual([{ playerId: 'sleeper:4984' }])
   })
 
-  it('converts nothing in another sport', async () => {
-    h.sport = 'NBA'
+  it('converts nothing in a sport we have no records for', async () => {
+    h.sport = 'NCAAF'
     expect((await scan()).trades[0]!.assetsReceived[0]!.playerId).toBe(ALLEN)
   })
 

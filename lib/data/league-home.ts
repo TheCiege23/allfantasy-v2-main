@@ -4,7 +4,7 @@ import 'server-only'
 
 import type { LeagueLifecycleState, LeagueSport, Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { indexBySleeperId, leagueIdentityColumns, sleeperIdWhere } from '@/lib/player-identity/externalIdNamespace'
+import { indexBySleeperId, leagueIdentityColumns, rosterIdOfValue, sleeperIdWhere } from '@/lib/player-identity/externalIdNamespace'
 import { resolveLeagueAccess } from '@/lib/league-access'
 import { getLeagueRole } from '@/lib/league/permissions'
 import { getAllowedActions } from '@/server/services/leagueLifecycleService'
@@ -512,11 +512,12 @@ async function resolvePlayerIndex(
    * answering one id (possible outside `sleeperId`, the one unique column) name nobody.
    */
   const identityByAsked = new Map<string, (typeof identityRows)[number] | null>()
-  for (const { column, ids } of identityLookups) {
-    const asked = new Set(ids)
+  for (const lookup of identityLookups) {
+    const asked = new Set(lookup.ids)
     for (const row of identityRows) {
-      const key = row[column]
-      if (!key || !asked.has(key)) continue
+      const value = row[lookup.column]
+      if (!value || !asked.has(value)) continue
+      const key = rosterIdOfValue(lookup, value)
       identityByAsked.set(key, identityByAsked.has(key) ? null : row)
     }
   }

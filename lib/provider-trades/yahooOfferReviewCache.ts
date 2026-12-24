@@ -7,8 +7,10 @@ import type { PendingProviderTrade } from './scanPendingSleeperTrades'
 const key = (leagueId: string, userId: string) => 'yahoo-open-offers:' + leagueId + ':' + userId
 const expiresIn = 5 * 60_000
 const teamKey = z.string().regex(/^(?:\d{1,4}|[a-z]{2,8})\.l\.\d{1,14}\.t\.\d{1,6}$/i)
-// Yahoo's own key, or the id our rosters store for a player we identified (`declaredSleeperId.ts`).
-const asset = z.object({ playerId: z.string().regex(/^(?:(?:\d{1,4}|[a-z]{2,8})\.p\.\d{1,14}|sleeper:[a-z0-9]{1,14})$/i) })
+// Yahoo's own key, or the id our rosters store for a player we identified (`declaredSleeperId.ts`,
+// `declaredRollingInsightsId.ts`).
+const asset = z.object({ playerId: z.string().regex(
+  /^(?:(?:\d{1,4}|[a-z]{2,8})\.p\.\d{1,14}|sleeper:[a-z0-9]{1,14}|rolling_insights:\d{1,14})$/i) })
 const offer = z.object({
   transactionId: z.string().min(1).max(128),
   viewerRosterExternalId: teamKey,

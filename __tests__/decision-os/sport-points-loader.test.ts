@@ -58,7 +58,7 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 
-import { loadSportPointsBase } from '@/lib/decision-os/trade/sportPointsContext'
+import { loadImportedTradeIdentityCoverage, loadSportPointsBase } from '@/lib/decision-os/trade/sportPointsContext'
 import { createSportPointsGrader } from '@/lib/decision-os/trade/sportPointsGrader'
 import { sportPointsBasis } from '@/lib/decision-os/trade/sportPointsValue'
 
@@ -226,6 +226,65 @@ describe('loadSportPointsBase', () => {
     })!
     expect(await grader.grade([{ kind: 'player', rosterPlayerId: '900', name: 'Alpha' }], [{ kind: 'player', rosterPlayerId: '901' }]))
       .toMatchObject({ graded: false, valuationGap: 'unresolved_player' })
+  })
+
+  describe('a connected Yahoo league, whose rosters write our own ids', () => {
+    const league = (over: Record<string, unknown> = {}) => ({ id: 'L', platform: 'yahoo', settings: hostPointsSettings('yahoo'), leagueType: 'redraft', leagueSize: 2, ...over })
+    const load = (over?: Record<string, unknown>) => loadSportPointsBase({ sport: 'NBA', league: league(over), now: NOW })
+    const names = (players: Record<string, string>) => ({ source_provider: 'yahoo', players: Object.keys(players),
+      player_metadata: Object.fromEntries(Object.entries(players).map(([id, name]) => [id, { name, position: 'C', team: 'BOS' }])) })
+    beforeEach(() => {
+      nbaPlayer('a', 'Alpha', 'C', { points: 40 })
+      nbaPlayer('b', 'Beta', 'C', { points: 30 })
+      nbaPlayer('c', 'Gamma', 'C', { points: 20 })
+      nbaPlayer('d', 'Delta', 'C', { points: 10 })
+      // A Rolling Insights number that is somebody else's Sleeper number.
+      db.identities.forEach((row, i) => Object.assign(row, { rollingInsightsId: String(800 + i), currentTeam: 'BOSTON CELTICS', position: 'C' }))
+      schedule(['T1', 'T2'], 10, null)
+    })
+
+    it('grades a trade between players named only by those ids', async () => {
+      db.rosters = [{ playerData: names({ 'rolling_insights:800': 'Alpha' }) }, { playerData: names({ 'rolling_insights:801': 'Beta' }) }]
+      const grader = createSportPointsGrader({ sport: 'NBA', league: league() }, { loadBase: (args) => loadSportPointsBase({ ...args, now: NOW }) })!
+      const player = (id: string) => [{ kind: 'player' as const, rosterPlayerId: id }]
+      // 40 and 30 a game over ten games, each above the 20 of the best free centre.
+      expect(await grader.grade(player('rolling_insights:800'), player('rolling_insights:801'))).toMatchObject({ graded: true, giveValue: 200, getValue: 100 })
+      // The same digits without the prefix are Yahoo's or Sleeper's man, whoever he is.
+      expect(await grader.grade(player('800'), player('rolling_insights:801'))).toMatchObject({ graded: false, valuationGap: 'unresolved_player' })
+    })
+
+    it('knows a declared id even on a roster with no names beside it', async () => {
+      db.rosters = [{ playerData: { source_provider: 'yahoo', players: ['rolling_insights:800'] } }, { playerData: { source_provider: 'yahoo', players: ['rolling_insights:801'] } }]
+      const out = await load()
+      if (!out.ok) throw new Error(out.reason)
+      expect(out.ctx.rosterIndex?.get('rolling_insights:800')?.name).toBe('Alpha')
+      expect(out.ctx.replacementByPosition.get('C')?.name).toBe('Gamma')
+    })
+
+    it('🛑 a player the import could not match is held by name, so he is nobody’s best free agent', async () => {
+      // Gamma sits on a roster under Yahoo's own key, at a club our record has not caught up with.
+      const second = names({ 'rolling_insights:801': 'Beta', '466.p.77': 'Gamma' })
+      second.player_metadata['466.p.77']!.team = 'MIA'
+      db.rosters = [{ playerData: names({ 'rolling_insights:800': 'Alpha' }) }, { playerData: second }]
+      const out = await load()
+      if (!out.ok) throw new Error(out.reason)
+      expect(out.ctx.replacementByPosition.get('C')?.name).toBe('Delta')
+    })
+
+    it('goes by the id, whatever name the import stored beside it', async () => {
+      db.rosters = [{ playerData: names({ 'rolling_insights:800': 'Beta' }) }, { playerData: names({ 'rolling_insights:801': 'Alpha' }) }]
+      const out = await load()
+      if (!out.ok) throw new Error(out.reason)
+      expect(['rolling_insights:800', 'rolling_insights:801'].map((id) => out.ctx.rosterIndex?.get(id)?.name)).toEqual(['Alpha', 'Beta'])
+      expect(await loadImportedTradeIdentityCoverage({ id: 'L', platform: 'yahoo', sport: 'NBA' })).toEqual({ rostered: 2, linked: 2 })
+      db.rosters = [{ playerData: names({ 'rolling_insights:800': 'A Name Nobody Has' }) }]
+      expect(await loadImportedTradeIdentityCoverage({ id: 'L', platform: 'yahoo', sport: 'NBA' })).toEqual({ rostered: 1, linked: 1 })
+    })
+
+    it('counts how much of the league it could link', async () => {
+      db.rosters = [{ playerData: names({ 'rolling_insights:800': 'Alpha', '466.p.77': 'Nobody Filed' }) }]
+      expect(await loadImportedTradeIdentityCoverage({ id: 'L', platform: 'yahoo', sport: 'NBA' })).toEqual({ rostered: 2, linked: 1 })
+    })
   })
 
   it('counts upcoming games whose season type is NULL, and leaves out marked preseason games', async () => {

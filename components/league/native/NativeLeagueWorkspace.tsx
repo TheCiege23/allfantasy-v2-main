@@ -412,7 +412,7 @@ export function NativeLeagueWorkspace({ viewerId, native, sourceLeagueId = null,
    */
   const hostLabel = native ? null : importedPlatformLabel(league.platform) ?? 'another platform'
   const hostMode = native ? null : leagueWorkspaceMode({ platform: league.platform, settings: league.settings ?? null }, hostLanguage)
-  const hostSource = native || hostMode?.authority === 'NATIVE' ? null : resolveSourceLink({ platform: league.platform, sourceLeagueId, leagueName: league.name, season: league.season ?? null })
+  const hostSource = native || hostMode?.authority === 'NATIVE' ? null : resolveSourceLink({ platform: league.platform, sourceLeagueId, leagueName: league.name, season: league.season ?? null, sport: league.sport })
   const choose = (id: string) => { onSelectTab(id) }
   // Opens on All every time (owner, 2026-11-28: "it should show all leagues so the user can choose"): a filter left on
   // "On AF" last time hid every synced league the next time the switcher opened.

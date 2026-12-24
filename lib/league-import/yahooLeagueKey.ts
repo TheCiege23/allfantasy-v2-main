@@ -15,6 +15,8 @@
  * Pure and separate from the screen so this can be tested as behaviour rather
  * than asserted as source text.
  */
+const GAME_BY_PATH: Record<string, string> = { f1: 'nfl', nba: 'nba', b1: 'mlb', hockey: 'nhl' }
+
 export function toYahooLeagueKey(raw: string): string {
   const trimmed = raw.trim()
   if (!trimmed) return trimmed
@@ -23,11 +25,12 @@ export function toYahooLeagueKey(raw: string): string {
   if (trimmed.includes('.l.')) return trimmed
   /* Yahoo's football league URL is /f1/<leagueId>/<teamId>, so a pasted link
      carries the id in a knowable place — and pasting one is the likelier action
-     than reading the number out of it. */
-  const fromUrl = trimmed.match(/\/f1\/(\d+)/)
-  const id = fromUrl ? fromUrl[1] : trimmed
-  /* NFL because the screen this serves is NFL throughout — the discovery call it
-     sits beside passes sport: 'nfl'. Anything not a plain number is returned
-     untouched rather than wrapped into a key that could not be right. */
-  return /^\d+$/.test(id) ? `nfl.l.${id}` : trimmed
+     than reading the number out of it. The other sports' links differ only in
+     that first segment, which is also what says which sport it is. */
+  const fromUrl = trimmed.match(/\/(f1|nba|b1|hockey)\/(\d+)/)
+  if (fromUrl) return `${GAME_BY_PATH[fromUrl[1]!]}.l.${fromUrl[2]}`
+  /* A bare number says nothing about its sport and is read as football; the field
+     says so. Anything else is returned untouched rather than wrapped into a key
+     that could not be right. */
+  return /^\d+$/.test(trimmed) ? `nfl.l.${trimmed}` : trimmed
 }

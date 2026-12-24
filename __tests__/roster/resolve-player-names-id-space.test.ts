@@ -27,6 +27,7 @@ const IDENTITY_MAP: Row[] = [
   // Listed first on purpose: the old resolver kept the first name it was handed.
   { sport: 'NFL', canonicalName: 'Sleeper Eleven', sleeperId: '1111', espnId: null },
   { sport: 'NFL', canonicalName: 'ESPN Eleven', sleeperId: null, espnId: '1111' },
+  { sport: 'NHL', canonicalName: 'Aaron Dell', sleeperId: null, rollingInsightsId: '1086' },
 ]
 const CANONICAL: Record<string, string> = { '9228': 'Bryce Young', '1111': 'Sleeper Eleven' }
 
@@ -99,9 +100,18 @@ describe('resolvePlayerNamesForSport — each league asks only its own id space'
   })
 
   it('a platform with no identity column (Yahoo) names nobody rather than a stranger', async () => {
-    const names = await resolvePlayerNamesForSport(['9228'], 'NFL', 'yahoo')
+    const names = await resolvePlayerNamesForSport(['9228', '470.p.9228'], 'NFL', 'yahoo')
     expect(names.get('9228')).toBe('Player 9228')
+    expect(names.get('470.p.9228')).not.toBe('Bryce Young')
     expect(h.reads).toBe(0)
+  })
+
+  it('Yahoo: an id that says whose it is is named, in football and in the sports with no Sleeper ids', async () => {
+    expect((await resolvePlayerNamesForSport(['sleeper:9228'], 'NFL', 'yahoo')).get('sleeper:9228')).toBe('Bryce Young')
+    const hockey = await resolvePlayerNamesForSport(['rolling_insights:1086', '465.p.7'], 'NHL', 'yahoo')
+    expect(hockey.get('rolling_insights:1086')).toBe('Aaron Dell')
+    // Rolling Insights numbers each sport separately: basketball's 1086 is nobody we know.
+    expect((await resolvePlayerNamesForSport(['rolling_insights:1086'], 'NBA', 'yahoo')).get('rolling_insights:1086')).not.toBe('Aaron Dell')
   })
 })
 

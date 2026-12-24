@@ -53,6 +53,8 @@ export type LeagueImpact = {
   leagueId: string
   leagueName: string
   platform: string
+  /** League.sport: Yahoo runs each sport on its own site. */
+  sport: string | null
   /**
    * The provider's own league id and season, so the screen can build an
    * "Open in <platform>" link without a second read. Null for native leagues.
@@ -459,6 +461,7 @@ export async function getPlayerImpact(
       leagueId: t.leagueId,
       leagueName: leagueDisplayName(t.league?.name ?? null),
       platform: String(t.league?.platform ?? 'manual').toLowerCase(),
+      sport: t.league?.sport ? String(t.league.sport) : null,
       platformLeagueId: t.league?.platformLeagueId ?? null,
       season: t.league?.season ?? null,
       teamExternalId: t.externalId ?? null,

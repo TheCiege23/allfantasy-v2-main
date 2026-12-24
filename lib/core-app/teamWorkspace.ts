@@ -2,7 +2,7 @@ import { myTeamReasonText } from './myTeamReasonText'
 import type { LineupPlayer, MyTeamData } from './myTeam'
 import { lineupPoints } from '@/lib/decision-os/lineup/bestLineup'
 import { hasStarted } from './lineupDecision'
-import { isEligibleForSlot } from './rosterSlots'
+import { canStartIn, isOutOfPosition } from './seatEligibility'
 import { messagesFor } from '@/lib/i18n/messages'
 import { teamWorkspaceMessages } from './messages/teamWorkspace'
 
@@ -43,7 +43,7 @@ export function teamHealth(data: MyTeamData, language = 'en') {
   else for (const [index, slot] of data.starters.data.entries()) {
     const p = slot.player
     if (!automatic && slot.empty) checks.push({ id: `slot-${index}`, label: m.slotEmpty(slot.slotLabel), detail: m.slotEmptyDetail, tone: 'bad' })
-    if (!automatic && p && !isEligibleForSlot(slot.slotLabel, p.position, data.league.sport)) checks.push({ id: `eligibility-${index}`, label: m.positionMismatch(p.name), detail: m.positionMismatchDetail(p.position, slot.slotLabel), tone: 'warn', player: { name: p.name, imageUrl: p.imageUrl } })
+    if (!automatic && p && isOutOfPosition(slot.slotLabel, p, data.league.sport)) checks.push({ id: `eligibility-${index}`, label: m.positionMismatch(p.name), detail: m.positionMismatchDetail(p.position, slot.slotLabel), tone: 'warn', player: { name: p.name, imageUrl: p.imageUrl } })
     if (p?.ruledOut || p?.onBye) checks.push({ id: `player-${p.sleeperId}`, label: `${p.name}: ${p.onBye ? m.bye : m.unavailable}`, detail: automatic ? m.unavailableDetailAutomatic : m.unavailableDetailManual, tone: 'bad', player: { name: p.name, imageUrl: p.imageUrl } })
     if (slot.unresolvedId) checks.push({ id: `identity-${index}`, label: m.identityUnavailable, detail: m.identityDetail(slot.slotLabel), tone: 'info' })
   }
@@ -64,7 +64,7 @@ export function eligibleComparisons(data: MyTeamData, now: number) {
   return data.starters.data.map((slot, index) => {
     const current = slot.player && lineupPoints(slot.player)
     const candidates = bench
-      .filter(p => isEligibleForSlot(slot.slotLabel, p.position, data.league.sport))
+      .filter(p => canStartIn(slot.slotLabel, p, data.league.sport))
       .map(player => {
         const points = lineupPoints(player)
         return { player, points, started: hasStarted(player, now),

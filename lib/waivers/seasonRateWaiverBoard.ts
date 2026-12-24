@@ -15,6 +15,7 @@ import {
   newestSeasonRateSeason,
   priceSeasonRate,
   resolveRosterIdsToKeys,
+  rosteredUnderUnknownId,
   SEASON_RATE_ID_FLOOR,
 } from './seasonRatePool'
 import { bestLineup, type Scored, type WaiverBoard, type WaiverBoardState, type WaiverCandidate } from './waiverBoard'
@@ -126,6 +127,7 @@ export async function loadSeasonRateWaiverBoard(args: {
     .catch(() => [] as Array<{ playerData: unknown }>)
   const taken = new Set<string>(myIds)
   for (const r of allRosters) for (const id of allRosterIds(r.playerData)) taken.add(id)
+  const heldByName = rosteredUnderUnknownId(column, [mine.playerData, ...allRosters.map((r) => r.playerData)])
 
   const boardRows = onBoard ? boardRateRows(onBoard) : null
   const [pool, rosterRows] = boardRows ? [boardRows, new Map(boardRows.map(r => [r.key, r]))] as const : await Promise.all([
@@ -174,7 +176,7 @@ export async function loadSeasonRateWaiverBoard(args: {
       unprovable++
       continue
     }
-    if (taken.has(leagueId)) continue
+    if (taken.has(leagueId) || heldByName(row.name)) continue
     if (!isStartableInSport(sport, slots, positionOf(row.key, row.position))) {
       ineligible++
       continue

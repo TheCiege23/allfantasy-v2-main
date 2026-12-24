@@ -132,6 +132,7 @@ function LeagueLineupLink({ league }: { league: TriageLeague }) {
   const link = lineupLink({
     id: league.leagueId,
     platform: league.platform,
+    sport: league.sport,
     platformLeagueId: league.platformLeagueId ?? null,
     season: league.season ?? null,
     name: league.leagueName,

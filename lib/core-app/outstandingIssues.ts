@@ -115,6 +115,7 @@ function platformHome(league: UserLeague): { label: string; href: string; platfo
     {
       id: league.id,
       platform: league.platform,
+      sport: league.sport,
       platformLeagueId: row.platformLeagueId ?? league.sleeperLeagueId ?? null,
       season: league.season ?? null,
       name: league.name,

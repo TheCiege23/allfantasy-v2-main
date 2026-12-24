@@ -27,6 +27,7 @@
  */
 
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { declaredRollingInsightsIds } from './declaredRollingInsightsId'
 
 /** The id spaces `SportsPlayer` rows are written in. */
 export type IdNamespace =
@@ -233,6 +234,19 @@ const PLATFORM_IDENTITY_COLUMN: Record<string, LeagueIdentityColumn> = {
   fantrax: 'fantraxId',
 }
 
+export type LeagueIdentityLookup = {
+  column: LeagueIdentityColumn
+  /** What to ask the column for. */
+  ids: string[]
+  /** Set only when the column holds something other than the roster id itself: its value → the roster id. */
+  rosterIdByValue?: ReadonlyMap<string, string>
+}
+
+/** The roster id a column value was asked for. Every caller that files a row under a league id goes through this. */
+export function rosterIdOfValue(lookup: LeagueIdentityLookup, value: string): string {
+  return lookup.rosterIdByValue?.get(value) ?? value
+}
+
 /**
  * A league's player ids, grouped by the ONE `PlayerIdentityMap` column each is written in — the
  * identity-map counterpart of `leagueIdSpaces`.
@@ -245,21 +259,25 @@ const PLATFORM_IDENTITY_COLUMN: Record<string, LeagueIdentityColumn> = {
  *
  * The platform decides: Sleeper, ESPN, MFL, Fleaflicker and Fantrax ids each have their own column.
  * A native league (and ids with no league, which are native-shaped) holds Sleeper ids for NFL bare
- * numbers and Rolling Insights ids for other sports' bare numbers (a native NHL roster). Anything
- * else — Yahoo, an unknown platform, a self-describing `name:`/`tsdb_` token — has no column and
- * resolves to nobody.
+ * numbers and Rolling Insights ids for other sports' bare numbers (a native NHL roster). An imported
+ * roster id that says it is ours (`rolling_insights:<id>`, a connected Yahoo league) is asked of that
+ * column by its number. Anything else — Yahoo's own keys, an unknown platform, a self-describing
+ * `name:`/`tsdb_` token — has no column and resolves to nobody.
  */
 export function leagueIdentityColumns(
   ids: readonly string[],
   sport: string | null | undefined,
   platform: string | null | undefined,
-): Array<{ column: LeagueIdentityColumn; ids: string[] }> {
+): LeagueIdentityLookup[] {
   const clean = [...new Set(ids.map((id) => String(id ?? '').trim()).filter(Boolean))]
   if (clean.length === 0) return []
   const p = String(platform ?? '').trim().toLowerCase()
   const own = PLATFORM_IDENTITY_COLUMN[p]
   if (own) return [{ column: own, ids: clean }]
-  if (!isNativePlatform(p)) return []
+  if (!isNativePlatform(p)) {
+    const declared = declaredRollingInsightsIds(clean)
+    return declared.size ? [{ column: 'rollingInsightsId', ids: [...declared.keys()], rosterIdByValue: declared }] : []
+  }
   const { sleeperIds, providerIds } = leagueIdSpaces(clean, sport, p)
   const riIds = providerIds.filter((id) => /^\d+$/.test(id))
   return [

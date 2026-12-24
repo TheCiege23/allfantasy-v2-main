@@ -1939,6 +1939,7 @@ async function loadDash34Data(
                     ? lineupFixLink({
                         id,
                         platform: row.platform,
+                        sport: row.sport ? String(row.sport) : null,
                         platformLeagueId: row.platformLeagueId ?? row.sleeperLeagueId ?? null,
                         season: row.season ?? null,
                         teamId: teamByLeague.get(id)?.externalId ?? null,

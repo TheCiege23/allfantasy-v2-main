@@ -96,6 +96,41 @@ describe('Player Finder sport-qualified identity bridge', () => {
     expect(result.unmatched.map((l) => l.leagueId)).toEqual(['fantrax'])
   })
 
+  describe('a connected Yahoo league', () => {
+    const guard = { sport: 'NBA', source: 'rolling_insights', externalId: '340', name: 'Jordan Smith', position: 'PG' }
+    const yahoo = { ...leagues[0]!, id: 'yahoo', name: 'Yahoo Hoops', sport: 'NBA', platform: 'yahoo', platformLeagueId: '466.l.1' }
+    const team = { leagueId: 'yahoo', platformUserId: 'me', externalId: '466.l.1.t.1', claimedByUserId: 'u1', ownerName: 'Me', teamName: 'Mine', avatarUrl: null }
+    const roster = (playerData: Record<string, unknown>) => db.roster.findMany.mockResolvedValue([{ leagueId: 'yahoo', platformUserId: 'me', playerData }])
+    beforeEach(() => {
+      db.playerIdentityMap.findMany.mockResolvedValue([{ ...identity, sport: 'NBA', position: 'PG' }])
+      db.league.findMany.mockResolvedValue([yahoo])
+      db.leagueTeam.findMany.mockResolvedValue([team])
+    })
+
+    it('spells him the way its rosters do, and only in its three sports', () => {
+      expect(rosterIdForFinderPlayer(guard, 'yahoo', null)).toBe('rolling_insights:340')
+      // Found through another source's row of him: our record still has the number.
+      expect(rosterIdForFinderPlayer({ ...guard, source: 'sleeper', externalId: 'sleeper:1029' }, 'yahoo', identity)).toBe('rolling_insights:340')
+      expect(rosterIdForFinderPlayer({ ...guard, sport: 'NCAAB' }, 'yahoo', identity)).toBeNull()
+    })
+
+    it('finds him on a roster, and does not find him under Yahoo’s own 340', async () => {
+      roster({ players: ['rolling_insights:340'], starters: ['rolling_insights:340'] })
+      expect((await resolveNonNflLeagueSlots(guard, ['yahoo'], 'u1')).slots.map((s) => [s.leagueId, s.isYours, s.slot])).toEqual([['yahoo', true, 'STARTER']])
+      roster({ players: ['340', '466.p.340'], starters: ['340'] })
+      expect((await resolveNonNflLeagueSlots(guard, ['yahoo'], 'u1')).slots).toEqual([])
+    })
+
+    it('🛑 says a league could not be checked, never that he is free, when somebody holds him under a key we cannot read', async () => {
+      roster({ players: ['466.p.77'], player_metadata: { '466.p.77': { name: 'Jordan Smith', position: 'PG', team: 'BOS' } } })
+      const held = await resolveNonNflLeagueSlots(guard, ['yahoo'], 'u1')
+      expect(held.slots).toEqual([])
+      expect(held.unmatched).toEqual([{ leagueId: 'yahoo', leagueName: 'Yahoo Hoops', platform: 'yahoo' }])
+      roster({ players: ['466.p.77'], player_metadata: { '466.p.77': { name: 'Somebody Else', position: 'PG', team: 'BOS' } } })
+      expect((await resolveNonNflLeagueSlots(guard, ['yahoo'], 'u1')).unmatched).toEqual([])
+    })
+  })
+
   it('refuses ambiguous or wrong-name identity rows', async () => {
     db.playerIdentityMap.findMany.mockResolvedValueOnce([{ ...identity, sport: 'NCAAF' }, { ...identity, sport: 'NCAAF', canonicalName: 'Another Player' }])
     expect(await identityForFinderPlayer(player)).toBeNull()

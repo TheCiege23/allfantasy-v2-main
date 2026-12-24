@@ -62,6 +62,11 @@ describe('planImportedPlayerIdentity', () => {
     expect(plan.idMap.get('s1')).toBe('s1')
     expect(plan.playerDetails.get('s2')).toEqual({ name: 'Two', position: 'RB', team: 'NYG' })
   })
+  it('carries over a Yahoo basketball player by the id his roster declares', async () => {
+    const plan = await planImportedPlayerIdentity(tx([{ rollingInsightsId: '812', canonicalName: 'One', position: 'PG', currentTeam: 'BOS' }]),
+      { sport: 'NBA', platform: 'yahoo', teams: [team(1)], rosters: [roster(1, ['rolling_insights:812'])] })
+    expect([...plan.idMap]).toEqual([['rolling_insights:812', '812']])
+  })
   it('refuses duplicate ownership and unverifiable players with the carryover error class', async () => {
     const dup = planImportedPlayerIdentity(tx([]), { sport: 'NFL', platform: 'sleeper', teams: [team(1), team(2)], rosters: [roster(1, ['s1']), roster(2, ['s1'])] })
     await expect(dup).rejects.toThrow(/duplicate player ownership/)

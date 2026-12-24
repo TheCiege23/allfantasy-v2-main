@@ -18,16 +18,16 @@ describe('toChatPageLeagues', () => {
   it('shapes a dashboard league the way /core shapes it for the drawer', () => {
     expect(
       toChatPageLeagues([
-        { id: 'L1', name: 'KBFL', platform: 'Sleeper', platformLeagueId: '1180', isCommissioner: 1, teamCount: '12', extra: true },
+        { id: 'L1', name: 'KBFL', platform: 'Sleeper', sport: 'NFL', platformLeagueId: '1180', isCommissioner: 1, teamCount: '12', extra: true },
       ]),
     ).toEqual([
-      { id: 'L1', name: 'KBFL', platform: 'sleeper', platformLeagueId: '1180', isCommissioner: true, teamCount: 12 },
+      { id: 'L1', name: 'KBFL', platform: 'sleeper', sport: 'NFL', platformLeagueId: '1180', isCommissioner: true, teamCount: 12 },
     ])
   })
 
   it('defaults the platform, the platform id and the counts rather than inventing them', () => {
     expect(toChatPageLeagues([{ id: 'L2', name: 'Home league' }])).toEqual([
-      { id: 'L2', name: 'Home league', platform: 'manual', platformLeagueId: null, isCommissioner: false, teamCount: 0 },
+      { id: 'L2', name: 'Home league', platform: 'manual', platformLeagueId: null, sport: null, isCommissioner: false, teamCount: 0 },
     ])
   })
 

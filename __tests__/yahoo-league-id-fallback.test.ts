@@ -44,6 +44,12 @@ describe('⚠ a typed id must skip the call that is failing', () => {
     )
   })
 
+  it('reads the sport off a link to one of Yahoo’s other sites', () => {
+    expect(toYahooLeagueKey('https://basketball.fantasysports.yahoo.com/nba/424242/3')).toBe('nba.l.424242')
+    expect(toYahooLeagueKey('https://baseball.fantasysports.yahoo.com/b1/424242')).toBe('mlb.l.424242')
+    expect(toYahooLeagueKey('hockey.fantasysports.yahoo.com/hockey/424242/')).toBe('nhl.l.424242')
+  })
+
   it('never second-guesses a key that already names its game', () => {
     // Including the numeric game ids Yahoo issues per season.
     expect(toYahooLeagueKey('nfl.l.123456')).toBe('nfl.l.123456')
@@ -86,7 +92,7 @@ describe('⚠ the redirect loop', () => {
   })
 
   it('recomputes when that flag changes, or the guard reads a stale value', () => {
-    expect(SCREEN).toContain('[provider, yahooConnected, readHistory, searchSeason]')
+    expect(SCREEN).toContain('[provider, yahooConnected, readHistory, searchSeason, yahooAllSports]')
   })
 })
 

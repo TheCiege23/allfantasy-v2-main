@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 const h = vi.hoisted(() => ({ impacts: vi.fn(), observation: vi.fn(), saveObservation: vi.fn(), injuries: vi.fn(), native: vi.fn(), rosters: vi.fn(), profile: vi.fn(), exists: vi.fn(), identity: vi.fn(), recipients: vi.fn(), dispatch: vi.fn() }))
 vi.mock('@/lib/prisma', () => ({ prisma: { sportsDataCache: { findUnique: h.observation, upsert: h.saveObservation }, sportsInjury: { findMany: h.injuries }, redraftRosterPlayer: { findMany: h.native }, roster: { findMany: h.rosters }, userProfile: { findUnique: h.profile }, platformNotification: { findUnique: h.exists } } }))
-vi.mock('@/lib/notifications/playerNewsRecipients', () => ({ FINISHED_SEASON_STATUSES: ['completed'], resolvePlayerNewsIdentity: h.identity, resolvePlayerNewsRecipients: h.recipients }))
+vi.mock('@/lib/notifications/playerNewsRecipients', async (original) => ({ importedRosterPlayerId: (await original<typeof import('@/lib/notifications/playerNewsRecipients')>()).importedRosterPlayerId, FINISHED_SEASON_STATUSES: ['completed'], resolvePlayerNewsIdentity: h.identity, resolvePlayerNewsRecipients: h.recipients }))
 vi.mock('@/lib/notifications/NotificationDispatcher', () => ({ dispatchNotification: h.dispatch }))
 /*
  * The lineup read (the Player Finder's picker) is stubbed: by default it answers the way its own
@@ -44,6 +44,23 @@ describe('injury alerts', () => {
     expect(importedPlayerIsStarting({ starters: [{ playerId: 42 }] }, '42')).toBe(true)
     expect(importedPlayerIsStarting({ lineup_sections: { starters: [{ id: '42' }] } }, '42')).toBe(true)
     expect(importedPlayerIsStarting({ starters: ['24'], players: ['42', '24'] }, '42')).toBe(false)
+  })
+  it.each([
+    ['NFL', 'sleeper:1', { sleeperId: '1' }],
+    ['NHL', 'rolling_insights:55', { rollingInsightsId: '55' }],
+  ])('a starter on a connected Yahoo roster is a lineup alert in %s, and a bench player is not', async (sport, stored, ids) => {
+    h.native.mockResolvedValue([])
+    h.identity.mockImplementation(async ({ playerName }) => ({ status: 'resolved', identity: { identityId: playerName, sport, ...ids } }))
+    h.injuries.mockResolvedValue([{ playerName: 'Player', team: 'Team', status: 'Out', source: 'espn', date: new Date() }])
+    const category = async (starters: string[]) => {
+      h.dispatch.mockClear()
+      h.rosters.mockResolvedValue([{ leagueId: 'league', platformUserId: 't1', managerUserId: null, redraftRoster: null,
+        playerData: { players: [stored, '466.p.9'], starters }, league: { platform: 'yahoo', teams: [{ platformUserId: 't1', claimedByUserId: 'u' }] } }])
+      await notifySyncedInjuries(sport)
+      return h.dispatch.mock.calls[0]![0].category
+    }
+    expect(await category([stored])).toBe('lineup_alerts')
+    expect(await category(['466.p.9'])).toBe('injury_alerts')
   })
   it('does not substitute an ambiguous athlete', async () => {
     h.injuries.mockResolvedValue([{ playerName: 'Josh Allen', status: 'Out' }])

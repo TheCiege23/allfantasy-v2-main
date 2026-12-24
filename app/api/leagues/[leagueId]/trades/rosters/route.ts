@@ -822,7 +822,7 @@ export async function GET(
     stockIds.length ? resolvePlayerStock(stockIds, { format: valueBook.format, qbFormat: valueBook.qbFormat }).catch(() => new Map()) : new Map(),
     // Outside the NFL the arrow is recent FORM under this league's scoring (no market history exists there).
     league?.sport !== 'NFL' && rosterIds.length
-      ? resolvePlayerForm({ sport: String(league?.sport ?? ''), platform, settings: league?.settings ?? null, rosterIds }).catch(() => new Map())
+      ? resolvePlayerForm({ sport: String(league?.sport ?? ''), platform, leagueType: league?.leagueType, leagueVariant: league?.leagueVariant, settings: league?.settings ?? null, rosterIds }).catch(() => new Map())
       : new Map(),
     rosterIds.length ? readAfIntelligenceAccess(userId).then((a) => loadLeaguePlayerMetrics({ leagueId, rosterIds, limit: rosterIds.length, afIntelligence: a.unlocked })).catch(() => null) : null,
     league?.sport === 'NFL' ? (largeLeagueRookiePicks

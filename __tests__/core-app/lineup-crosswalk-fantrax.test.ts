@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const h = vi.hoisted(() => ({ shared: vi.fn(), fantrax: vi.fn(), snapshot: vi.fn() }))
+const h = vi.hoisted(() => ({ shared: vi.fn(), fantrax: vi.fn(), snapshot: vi.fn(), roster: vi.fn() }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => ({ prisma: { fantraxLeague: { findUnique: h.snapshot } } }))
 vi.mock('@/lib/core-app/rosterIdCrosswalk', () => ({ crosswalkToSleeperIds: h.shared }))
+vi.mock('@/lib/core-app/connectedRoster', () => ({ connectedRosterPlayers: h.roster }))
 vi.mock('@/lib/player-identity/resolveRosterPlayerIdentities', () => ({
   normalizeIdentitySport: (sport: string) => (String(sport ?? '').trim() ? String(sport).toUpperCase() : 'NFL'),
   resolveFantraxIdentities: h.fantrax,
@@ -44,6 +45,22 @@ describe('lineupCrosswalkToSleeperIds', () => {
 /** Production 2026-11-20: after the bridge, "2 of 18 players in this lineup could not be identified" - named in the registry, with no Sleeper id. */
 describe('lineupRegistryNames', () => {
   beforeEach(() => vi.clearAllMocks())
+
+  it('names a Fantrax or Yahoo basketball, hockey or baseball lineup from the registry', async () => {
+    h.roster.mockImplementation(async (_platform: string, _sport: string, ids: string[]) => ids.map((id) => id === 'nobody'
+      ? { id, name: 'Player nobody', position: null, team: null, imageUrl: null }
+      : { id, name: `Named ${id}`, position: 'C', team: 'BOSTON BRUINS', imageUrl: 'https://img.test/1.png' }))
+    const named = { position: 'C', team: 'BOSTON BRUINS', imageUrl: 'https://img.test/1.png' }
+    expect([...(await lineupRegistryNames('Fantrax', 'nhl', ['04abc', 'nobody']))]).toEqual([['04abc', { name: 'Named 04abc', ...named }]])
+    expect(h.roster).toHaveBeenCalledWith('fantrax', 'NHL', ['04abc', 'nobody'])
+    expect([...(await lineupRegistryNames('yahoo', 'NBA', ['rolling_insights:7']))].map(([id]) => id)).toEqual(['rolling_insights:7'])
+    // Yahoo lineups with none of our ids in them, and other sports, are left to the shared crosswalk.
+    h.roster.mockClear()
+    expect((await lineupRegistryNames('yahoo', 'NBA', ['466.p.7'])).size).toBe(0)
+    expect((await lineupRegistryNames('fantrax', 'NCAAB', ['04abc'])).size).toBe(0)
+    expect((await lineupRegistryNames('sleeper', 'NBA', ['1234'])).size).toBe(0)
+    expect(h.roster).not.toHaveBeenCalled()
+  })
 
   it('names a Fantrax NFL starter from the registry, and only one the registry names', async () => {
     h.fantrax.mockResolvedValue(new Map([

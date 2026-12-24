@@ -47,6 +47,8 @@ export type TriageLeague = {
   leagueId: string
   leagueName: string
   platform: string
+  /** League.sport: Yahoo runs each sport on its own site. */
+  sport: string | null
   platformLeagueId?: string | null
   season?: number | null
   teamId?: string | null
@@ -277,6 +279,7 @@ export function triageRows(args: {
       leagueId: s.leagueId,
       leagueName: s.leagueName,
       platform: s.platform,
+      sport: s.sport ?? null,
       platformLeagueId: s.platformLeagueId ?? null,
       season: s.season ?? null,
       teamId: s.teamId ?? null,

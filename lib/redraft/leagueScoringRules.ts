@@ -23,6 +23,7 @@ import { commissionerScoringForSeason } from './commissionerScoringHistory'
 import { readPositionPremium, type PositionPremium } from '@/lib/scoring/positionPremium'
 import { bridgeUiRulesToEngineCategoryPoints } from '@/lib/nfl-scoring/scoringKeyBridge'
 import { importedNcaafScoring } from './importedNcaafScoring'
+import { hostProScoring, isHostScoredProLeague } from './importedProScoring'
 import { parseFantraxSoccerScoring, type FantraxSoccerScoring } from '@/lib/league-import/fantrax/fantraxScoring'
 import { storeSavedByPerson, bridgeSportUiScoringStore } from '@/lib/redraft/uiScoringStoreBridge'
 
@@ -81,10 +82,17 @@ export type LeagueScoringRules = {
 /**
  * The scoring `buildLeagueStatScorer` applies. Null when the sport has no config.
  * `settings: null` resolves the sport's defaults (no league).
+ *
+ * `platform` is for a reader that shows a member a number: a basketball, baseball or hockey league hosted by Yahoo,
+ * ESPN or Fantrax then scores by ITS rules, and is null when they are categories or cannot all be read
+ * (./importedProScoring.ts). The native engine passes only the sport and settings.
  */
 export function resolveLeagueScoringRules(league: {
   sport: string
   settings: unknown
+  platform?: string | null
+  leagueType?: string | null
+  leagueVariant?: string | null
   verifiedSoccerOwnGoals?: boolean
   season?: number
 }): LeagueScoringRules | null {
@@ -92,6 +100,7 @@ export function resolveLeagueScoringRules(league: {
   const sport = resolveSportConfigKey(String(league.sport))
   const cfg = tryGetSportConfig(sport)
   if (!cfg) return null
+  if (isHostScoredProLeague(league)) return hostProScoring(league, cfg.scoringCategories)
 
   const sc = readSportConfig(league)
   const toggles = togglesFromSportConfig(sc)
