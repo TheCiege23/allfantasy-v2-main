@@ -8,7 +8,8 @@
 import { describe, expect, it } from 'vitest'
 
 import { audit } from '../scripts/railway-release-audit.mjs'
-import { DeployError, runBatchedDeploy } from '../scripts/railway-batched-deploy.mjs'
+import { servedContains } from '../scripts/deploy-verify-wait.mjs'
+import { DeployError, describeOutcome, runBatchedDeploy } from '../scripts/railway-batched-deploy.mjs'
 
 const SHA = 'a'.repeat(40)
 const NEWER = 'b'.repeat(40)
@@ -177,7 +178,7 @@ describe('runBatchedDeploy', () => {
     it('still deploys when the live commit is older, missing or malformed', async () => {
       for (const live of [NEWER, undefined, 'abc', 42]) {
         const api = fakeApi({ respond: liveList(live) })
-        await expect(runBatchedDeploy(harness({ fetchImpl: api.fetchImpl, quietSeconds: 0, skipIfLive: true }).opts)).resolves.toMatchObject({ outcome: 'live' })
+        await expect(runBatchedDeploy(harness({ fetchImpl: api.fetchImpl, quietSeconds: 0, skipIfLive: true, contains: async () => false }).opts)).resolves.toMatchObject({ outcome: 'live' })
         expect(deployed(api)).toBe(true)
       }
     })
@@ -204,6 +205,122 @@ describe('runBatchedDeploy', () => {
       const { readFileSync } = await import('node:fs')
       const yml = readFileSync('.github/workflows/railway-deploy.yml', 'utf8')
       expect(yml).toMatch(/^\s*SKIP_IF_LIVE: \$\{\{ github\.event_name == 'push' && '1' \|\| '0' \}\}/m)
+    })
+  })
+
+  describe('a run whose tested commit is older than the live one', () => {
+    // 2026-12-24: a run tested 919cabf15 and waited for Railway. fd619931b, its child, was deployed
+    // outside the workflow and went live meanwhile. The run then deployed 919cabf15 over it.
+    const listing = (live: unknown) => (call: Call) =>
+      call.query.includes('meta') ? { body: { data: { deployments: { edges: [{ node: { id: 'live', status: 'SUCCESS', meta: { commitHash: live } } }] } } } } : undefined
+    const deployedShas = (api: { calls: Call[] }) => api.calls.filter((c) => c.query.includes('serviceInstanceDeployV2')).map((c) => c.variables.c)
+    /** The real ancestry reader, over a fake GitHub that knows a straight line of commits, oldest first. */
+    const github = (line: string[], asked: string[] = []) => (base: string, head: string) => {
+      asked.push(`${base}...${head}`)
+      const [b, h] = [line.indexOf(base), line.indexOf(head)]
+      const status = b === h ? 'identical' : h > b ? 'ahead' : 'behind'
+      const fetchImpl = async () => (b < 0 || h < 0 ? { ok: false, status: 404 } : { ok: true, json: async () => ({ status }) })
+      return servedContains(base, head, { repo: 'o/r', token: '', fetchImpl: fetchImpl as unknown as typeof fetch, gitAncestor: () => null })
+    }
+    const run = async (live: unknown, over: Record<string, unknown>, inFlight = [0]) => {
+      const api = fakeApi({ respond: listing(live), inFlight })
+      const h = harness({ fetchImpl: api.fetchImpl, quietSeconds: 0, verifiedSha: SHA, skipIfLive: true, ...over })
+      return { result: await runBatchedDeploy(h.opts), api, h }
+    }
+
+    it('live is newer: starts no build and says which commit stayed live', async () => {
+      const { result, api, h } = await run(NEWER, { contains: github([SHA, NEWER]) })
+      expect(result).toMatchObject({ outcome: 'superseded', sha: SHA, liveSha: NEWER, deploymentId: null })
+      expect(deployedShas(api)).toEqual([])
+      expect(h.logs.join('\n')).toMatch(/bbbbbbbbb is already live and contains aaaaaaaaa/)
+      expect(describeOutcome(result)).toMatch(/^✅ .*`bbbbbbbbb`.*`aaaaaaaaa`.*no build started/)
+    })
+
+    it('reads the live commit after the wait, so a deployment that lands during it counts', async () => {
+      let polls = 0
+      const api = fakeApi({
+        inFlight: [1, 0],
+        respond: (call) => (call.query.includes('meta') ? listing(polls >= 2 ? NEWER : SHA)(call) : (call.query.includes('deployments(') && polls++, undefined)),
+      })
+      const h = harness({ fetchImpl: api.fetchImpl, quietSeconds: 0, verifiedSha: SHA, skipIfLive: true, contains: github([SHA, NEWER]) })
+      await expect(runBatchedDeploy(h.opts)).resolves.toMatchObject({ outcome: 'superseded', liveSha: NEWER })
+      expect(deployedShas(api)).toEqual([])
+    })
+
+    it('live is older: deploys', async () => {
+      const { result, api } = await run(NEWER, { contains: github([NEWER, SHA]) })
+      expect(result.outcome).toBe('live')
+      expect(deployedShas(api)).toEqual([SHA])
+    })
+
+    it('live is equal: already live, and ancestry is not asked', async () => {
+      const asked: string[] = []
+      const { result, api } = await run(SHA, { contains: github([SHA], asked) })
+      expect(result.outcome).toBe('already-live')
+      expect(deployedShas(api)).toEqual([])
+      expect(asked).toEqual([])
+    })
+
+    it('live is unreadable: deploys, and ancestry is not asked', async () => {
+      for (const live of [undefined, 'abc', 42]) {
+        const asked: string[] = []
+        const { api } = await run(live, { contains: github([SHA, NEWER], asked) })
+        expect(deployedShas(api)).toEqual([SHA])
+        expect(asked).toEqual([])
+      }
+    })
+
+    it('anything but a clear yes deploys: unknown commit, no answer, a throw, a truthy non-answer', async () => {
+      const answers = [
+        github([SHA]),
+        async () => null,
+        async () => { throw new Error('no such module') },
+        async () => 'ahead',
+      ]
+      for (const contains of answers) {
+        const { result, api, h } = await run(NEWER, { contains })
+        expect(result.outcome).toBe('live')
+        expect(deployedShas(api)).toEqual([SHA])
+        expect(h.logs.join('\n')).toMatch(/Could not tell whether .* — deploying/)
+      }
+    })
+
+    it('one unanswered request is retried, because giving up means rolling production back', async () => {
+      let tries = 0
+      const { result, api } = await run(NEWER, { contains: async () => (++tries < 2 ? null : true) })
+      expect(result.outcome).toBe('superseded')
+      expect(deployedShas(api)).toEqual([])
+    })
+
+    it('a deliberate older deploy goes ahead: a manual run, a recovery run, a named commit', async () => {
+      const deliberate = { manual: { skipIfLive: false }, recovery: { skipIfLive: false, beforeDeploy: () => {} }, named: { verifiedSha: undefined, deploySha: SHA } }
+      for (const over of Object.values(deliberate)) {
+        const asked: string[] = []
+        const { result, api } = await run(NEWER, { contains: github([SHA, NEWER], asked), ...over })
+        expect(result).toMatchObject({ outcome: 'live', sha: SHA })
+        expect(deployedShas(api)).toEqual([SHA])
+        expect(asked).toEqual([])
+      }
+    })
+
+    it('skipping leaves nothing undeployed: the queued run for a later merge still deploys it', async () => {
+      const LATEST = 'c'.repeat(40)
+      const contains = github([SHA, NEWER, LATEST])
+      expect((await run(NEWER, { contains })).result.outcome).toBe('superseded')
+      const next = await run(NEWER, { contains, verifiedSha: LATEST })
+      expect(deployedShas(next.api)).toEqual([LATEST])
+    })
+
+    it('the workflow gives each run the newest main, queues without cancelling, and can read ancestry', async () => {
+      const { readFileSync } = await import('node:fs')
+      const yml = readFileSync('.github/workflows/railway-deploy.yml', 'utf8')
+      expect(yml).toMatch(/ref: \$\{\{ github\.event_name == 'pull_request' && github\.sha \|\| 'refs\/heads\/main' \}\}/)
+      expect(yml).toMatch(/cancel-in-progress: false/)
+      const deploy = yml.split('  deploy:')[1]
+      // The script loads this file at run time; without it every answer is "could not tell".
+      expect(deploy).toMatch(/sparse-checkout: \|[\s\S]*scripts\/deploy-verify-wait\.mjs[\s\S]*sparse-checkout-cone-mode/)
+      expect(deploy).toContain('GITHUB_TOKEN: ${{ github.token }}')
+      expect(yml).toMatch(/^permissions:\n  contents: read$/m)
     })
   })
 
