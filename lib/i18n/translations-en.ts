@@ -5505,6 +5505,8 @@ export const translationsEn: Record<string, string> = {
   "createLeague.g30.leagueType.keeper.hint": "Keep a few players",
   "createLeague.g30.leagueType.best_ball": "Best Ball",
   "createLeague.g30.leagueType.best_ball.hint": "Optimal lineups",
+  "createLeague.g30.leagueType.king_of_the_hill": "King of the Hill",
+  "createLeague.g30.leagueType.king_of_the_hill.hint": "One team wears the crown. Everyone plays to take it.",
   "createLeague.g30.leagueType.guillotine": "Guilly",
   "createLeague.g30.leagueType.guillotine.hint": "Lowest score is cut every week",
   "createLeague.g30.name.label": "League name",

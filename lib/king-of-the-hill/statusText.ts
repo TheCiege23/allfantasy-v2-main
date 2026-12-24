@@ -7,6 +7,7 @@
  *
  * Pure.
  */
+import { say, type Translate } from './rules'
 import type { KothHomeView, KothStatusView } from './service'
 
 type HistoryEntry = Pick<KothStatusView['history'][number], 'week' | 'phase' | 'outcome' | 'kingName' | 'previousKingName'> & {
@@ -17,22 +18,46 @@ export const KOTH_FIRST_CROWN_LINE = 'The highest-scoring team of the league’s
 
 const points = (n: number) => `+${n} ${n === 1 ? 'point' : 'points'}`
 
-/** One line of the season's crown history. */
-export function kothHistoryLine(entry: HistoryEntry): string {
-  const when = entry.phase === 'playoffs' ? `Playoffs, week ${entry.week}` : `Week ${entry.week}`
+/** Who wears the crown, in one sentence, as the League Settings card opens. The reader's language with `t`. */
+export function kothCrownSentence(status: Pick<KothStatusView, 'season'> & {
+  king: { teamName: string; sinceWeek: number | null } | null
+  champion: { teamName: string } | null
+}, t?: Translate): string {
+  if (status.champion) return say({ key: 'status.champion', en: '{{team}} is the {{season}} King of the Hill champion.', vars: { season: status.season, team: status.champion.teamName } }, t)
+  if (!status.king) return say({ key: 'status.none', en: `No King yet. ${KOTH_FIRST_CROWN_LINE}` }, t)
+  const { teamName: team, sinceWeek: week } = status.king
+  return week
+    ? say({ key: 'status.king.since', en: '{{team}} wears the crown, since week {{week}}.', vars: { week, team } }, t)
+    : say({ key: 'status.king', en: '{{team}} wears the crown.', vars: { team } }, t)
+}
+
+/** One line of the season's crown history. English, or the reader's language with `t`. */
+export function kothHistoryLine(entry: HistoryEntry, t?: Translate): string {
+  const vars = { week: entry.week }
+  const when = entry.phase === 'playoffs'
+    ? say({ key: 'history.playoffs', en: 'Playoffs, week {{week}}', vars }, t)
+    : say({ key: 'history.week', en: 'Week {{week}}', vars }, t)
+  const king = entry.kingName
   const lost = entry.drops.filter((drop) => drop.status !== 'skipped')
-  const drops = lost.length ? ` ${entry.previousKingName ?? 'The old King'} lost ${lost.map((d) => `${d.playerName} (${d.position})`).join(', ')}.` : ''
+  const drops = lost.length
+    ? ` ${say({ key: 'history.lost', en: '{{old}} lost {{players}}.', vars: {
+        old: entry.previousKingName ?? say({ key: 'history.oldKing', en: 'The old King' }, t),
+        players: lost.map((d) => `${d.playerName} (${d.position})`).join(', '),
+      } }, t)}`
+    : ''
   switch (entry.outcome) {
     case 'first_crown':
-      return `${when}: ${entry.kingName} took the first crown.`
+      return `${when}: ${say({ key: 'history.first', en: '{{king}} took the first crown.', vars: { king } }, t)}`
     case 'defended':
-      return `${when}: ${entry.kingName} kept the crown.`
+      return `${when}: ${say({ key: 'history.kept', en: '{{king}} kept the crown.', vars: { king } }, t)}`
     case 'dethroned':
-      return `${when}: ${entry.kingName} took the crown from ${entry.previousKingName ?? 'the King'}.${drops}`
+      return `${when}: ${entry.previousKingName
+        ? say({ key: 'history.took', en: '{{king}} took the crown from {{old}}.', vars: { old: entry.previousKingName, king } }, t)
+        : say({ key: 'history.tookFromKing', en: '{{king}} took the crown from the King.', vars: { king } }, t)}${drops}`
     case 'vacated':
-      return `${when}: the crown was open. ${entry.kingName} took it.${drops}`
+      return `${when}: ${say({ key: 'history.open', en: 'the crown was open. {{king}} took it.', vars: { king } }, t)}${drops}`
     default:
-      return `${when}: no scores yet, so the crown did not move.`
+      return `${when}: ${say({ key: 'history.noScores', en: 'no scores yet, so the crown did not move.' }, t)}`
   }
 }
 
