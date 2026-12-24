@@ -176,7 +176,7 @@ html[data-mode='light'] .rdt-bridge :is([class*='text-amber-'],[class*='text-yel
 html[data-mode='light'] .rdt-bridge :is([class*='text-rose-'],[class*='text-red-']){color:var(--rdt-bad)}
 html[data-mode='light'] .rdt-bridge :is([class*='text-emerald-'],[class*='text-green-'],[class*='text-teal-']){color:var(--rdt-good)}
 html[data-mode='light'] .rdt-bridge :is([class*='text-slate-'],[class*='text-gray-'],[class*='text-zinc-']){color:var(--rdt-muted)}
-html[data-mode='light'] .rdt-bridge :is([class*='bg-[#0'],[class*='bg-[#1'],[class*='bg-black'],[class*='bg-slate-9'],[class*='bg-slate-8'],[class*='bg-gray-9'],[class*='from-[#0']){background-color:var(--rdt-surface);background-image:none}
+html[data-mode='light'] .rdt-bridge :is([class*='bg-[#0'],[class*='bg-[#1'],[class*='bg-black'],[class*='bg-slate-9'],[class*='bg-slate-8'],[class*='bg-gray-9'],[class*='from-[#0'],[class*='bg-[linear-gradient(160deg,rgba(15,23,42']){background-color:var(--rdt-surface);background-image:none}
 html[data-mode='light'] .rdt-bridge :is([class*='bg-white/'],[class*='bg-white\/']){background-color:var(--rdt-surface2)}
 html[data-mode='light'] .rdt-bridge :is([class*='border-white'],[class*='border-slate-'],[class*='border-gray-']){border-color:var(--rdt-line2)}
 html[data-mode='light'] .rdt-bridge :is(input,select,textarea){background-color:var(--rdt-surface2);color:var(--rdt-text)}

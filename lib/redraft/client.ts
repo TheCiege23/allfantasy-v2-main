@@ -419,8 +419,13 @@ export async function fetchRedraftMatchups(seasonId: string, week: number): Prom
   return body.matchups ?? []
 }
 
-export async function fetchRedraftSchedule(leagueId: string, seasonId?: string | null): Promise<RedraftScheduleClient | null> {
+/**
+ * `readOnly` is for a screen that only shows the schedule: it also gets the stored weeks of a format that sets
+ * its own (the state comes back with `readOnly: true`). Without it such a league is refused.
+ */
+export async function fetchRedraftSchedule(leagueId: string, seasonId?: string | null, options: { readOnly?: boolean } = {}): Promise<RedraftScheduleClient | null> {
   const qs = new URLSearchParams(seasonId ? { seasonId } : { leagueId })
+  if (options.readOnly) qs.set('readOnly', '1')
   const res = await fetch(`/api/redraft/schedule?${qs.toString()}`, {
     credentials: 'include',
   })

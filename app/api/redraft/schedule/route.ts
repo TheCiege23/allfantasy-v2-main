@@ -3,6 +3,7 @@ import { swapTeamsInWeek } from '@/lib/schedule-runtime/matchupSwapService'
 import { applyRivalryWeek, previewRivalryWeek } from '@/lib/schedule-runtime/rivalryWeekService'
 import { keepWeekAsCustom, randomizeSchedule, setCustomWeek } from '@/lib/schedule-runtime/scheduleToolsService'
 import { readCustomWeeks, type CustomPair } from '@/lib/schedule-runtime/customWeeks'
+import { scheduleRefusalMessage } from '@/lib/schedule-runtime/ownWeekSchedule'
 import { applyRealSchedule, previewRealSchedule } from '@/lib/league/copyLeagueScheduleService'
 import { copyLeagueHasRealSchedule, readCopyLeague } from '@/lib/league/copyLeague'
 import { getServerSession } from 'next-auth'
@@ -79,9 +80,16 @@ export async function GET(req: NextRequest) {
   // of what I just did" is the one place a cached input is most likely to be read as a bug.
   // Built ONCE per request so drainOutcomes() sees every fact this request resolved.
   const { loadRules, drainOutcomes } = createLeagueOsLoaders()
-  const resolved = await resolveNflRedraftScheduleRuntime({ seasonId: gate.season.id }, { loadRules })
+  // `readOnly=1` is the Schedule tab: it only looks, so a format that sets its own weeks (zombie, tournament)
+  // answers with its stored matchups. The commissioner's cards read without it ON PURPOSE: they take an answer to
+  // mean "this schedule can be edited", and their saves do not check the format.
+  const includeOwnWeekFormats = req.nextUrl.searchParams?.get('readOnly') === '1'
+  const resolved = await resolveNflRedraftScheduleRuntime(
+    { seasonId: gate.season.id, ...(includeOwnWeekFormats ? { includeOwnWeekFormats } : {}) },
+    { loadRules },
+  )
   emitFeedOutcomes('league', drainOutcomes())
-  if (!resolved.ok) return NextResponse.json({ error: resolved.reason }, { status: 409 })
+  if (!resolved.ok) return NextResponse.json({ error: scheduleRefusalMessage(resolved), code: resolved.reason }, { status: 409 })
 
   // The weeks a commissioner set by hand, which every regeneration keeps (lib/schedule-runtime/customWeeks.ts).
   const league = await prisma.league.findUnique({ where: { id: gate.season.leagueId }, select: { settings: true, sport: true } }).catch(() => null)

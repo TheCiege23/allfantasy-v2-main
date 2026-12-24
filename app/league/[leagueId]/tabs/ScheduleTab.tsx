@@ -30,6 +30,7 @@ export function ScheduleTab({
       key={league.id}
       leagueId={league.id}
       isCommissioner={isCommissioner}
+      platform={league.platform}
       tradeDeadlineWeek={league.tradeDeadlineWeek ?? null}
     />
   )
