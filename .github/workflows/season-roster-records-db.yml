@@ -1,0 +1,51 @@
+# An imported team's record, followed from the platform's sync into what Chimmy and the trade verdict read
+# (__tests__/fantasy-os/season-roster-records-db.test.ts), against a real, disposable PostgreSQL. Modelled on
+# yahoo-paste-live-db.yml. Never production: the spec refuses any DATABASE_URL that is not 127.0.0.1/seasonrecords.
+name: Season roster records integration
+on:
+  pull_request:
+    paths:
+      - 'lib/league-runtime/refreshSeasonRosterRecords.ts'
+      - 'lib/import-os/collector/refreshRedraftRosterPlayersAfterSync.ts'
+      - 'lib/import-os/collector/applySleeperLeagueSync.ts'
+      - 'lib/league-import/sleeper/SleeperLeagueCreationBootstrapService.ts'
+      - 'lib/league-import/canonicalSeasonMaterialization.ts'
+      - 'lib/league-runtime/seasonRosterPlan.ts'
+      - 'lib/dashboard/platform-label.ts'
+      - 'lib/league/switching/switchingLeague.ts'
+      # The readers.
+      - 'lib/chimmy/leagueStandingsGrounding.ts'
+      - 'lib/trade-value/captureSnapshot.ts'
+      - 'lib/trade-value/teamProfile.ts'
+      - 'lib/decision-os/trade/loader.ts'
+      - 'prisma/schema.prisma'
+      - '__tests__/fantasy-os/season-roster-records-db.test.ts'
+      - '__tests__/fantasy-os/fixtures/sleeperNormalizedFixture.ts'
+      - '.github/workflows/season-roster-records-db.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: season-roster-records-db-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  integration:
+    name: Season roster records real database
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql://seasonrecords:seasonrecords-test-only@127.0.0.1:55497/seasonrecords
+      DIRECT_URL: postgresql://seasonrecords:seasonrecords-test-only@127.0.0.1:55497/seasonrecords
+      RUN_SEASON_RECORDS_DB: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/ci/start-postgres.sh 18 "$DATABASE_URL"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Create isolated test schema
+        run: node scripts/prisma-cli-guard.cjs db push --skip-generate
+      - name: Move a record on the platform and follow it to every reader
+        run: npx vitest run __tests__/fantasy-os/season-roster-records-db.test.ts
