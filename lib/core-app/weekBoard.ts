@@ -388,7 +388,10 @@ type History = {
    */
   reportedGames: Map<string, number>
   nativeRules: Map<string, { season: number; playoffStartWeek: number; medianGame: boolean }>
+  /** Each league's week as its last sync left it: the one its scores and standings are good to. */
   periodsByLeague: Map<string, { season: number; week: number }>
+  /** The week to SHOW: the same, except a Fantrax league by its own period dates (`calendarWeek`). */
+  shownPeriods: Map<string, { season: number; week: number }>
   historyIncomplete: boolean
   /** Every row, all seasons, for leagues the user is in. */
   rows: MatchupRow[]
@@ -666,8 +669,14 @@ export async function readWeeklyHistory(userId: string, leagues: LeagueInput[], 
     const resolved = resolveCurrentWeekFrom(candidates)
     if (resolved) periodsByLeague.set(pid, { season: resolved.season, week: resolved.week })
   }
+  const shownPeriods = new Map(periodsByLeague)
+  for (const [pid, meta] of metadataByLeague) {
+    // An elimination league stays on its synced week: who is out turns on the weeks before it being complete.
+    if (!pid || meta.season == null || meta.calendarWeek == null || leagueByPlatformId.get(pid)?.elimination) continue
+    shownPeriods.set(pid, { season: meta.season, week: meta.calendarWeek })
+  }
   // Only print a portfolio period when all resolved leagues actually share it.
-  const periods = [...periodsByLeague.values()]
+  const periods = [...shownPeriods.values()]
   const latest = periods.length > 0 && periods.every((p) => p.season === periods[0].season && p.week === periods[0].week)
     ? periods[0] : null
 
@@ -684,6 +693,7 @@ export async function readWeeklyHistory(userId: string, leagues: LeagueInput[], 
     rosterNames,
     rosterAvatars,
     periodsByLeague,
+    shownPeriods,
     historyIncomplete,
     latest,
   }
@@ -1085,9 +1095,9 @@ export async function getWeekBoard(
   }
 
   if (!history) return empty
-  if (!history.periodsByLeague.size) return { ...empty, historyIncomplete: history.historyIncomplete }
+  if (!history.shownPeriods.size) return { ...empty, historyIncomplete: history.historyIncomplete }
 
-  const { latest, periodsByLeague, leagueByPlatformId, myRosters, rosterNames, rosterAvatars } = history
+  const { latest, shownPeriods: periodsByLeague, leagueByPlatformId, myRosters, rosterNames, rosterAvatars } = history
   const profiles = buildProfiles(history.rows)
   /*
    * The rosters `buildProfiles` dropped for being under the threshold. See
@@ -1503,9 +1513,9 @@ export async function getRivalryRadar(userId: string, leagues: LeagueInput[]): P
   }
 
   if (!history) return empty
-  if (!history.periodsByLeague.size) return { ...empty, historyIncomplete: history.historyIncomplete }
+  if (!history.shownPeriods.size) return { ...empty, historyIncomplete: history.historyIncomplete }
 
-  const { latest, periodsByLeague, leagueByPlatformId, myRosters, rosterNames, rosterAvatars } = history
+  const { latest, shownPeriods: periodsByLeague, leagueByPlatformId, myRosters, rosterNames, rosterAvatars } = history
   const profiles = buildProfiles(history.rows)
   const pairs = pairRows(history.rows)
 

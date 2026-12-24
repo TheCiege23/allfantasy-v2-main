@@ -1,3 +1,5 @@
+import { storedFantraxPeriod } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
+
 /**
  * Keys inside `League.settings` that must never reach a client.
  *
@@ -74,6 +76,10 @@ export function toSidebarLeague<T extends object>(league: T): SidebarLeague<T> {
   if (isPlainObject(settings)) {
     const slim: Record<string, unknown> = {}
     for (const k of SIDEBAR_SETTINGS_KEYS) if (k in settings) slim[k] = settings[k]
+    // A Fantrax league's week by its own period dates, which stay behind here; the saved one stops when its sync does.
+    const { platform, season } = league as { platform?: string | null; season?: number | null }
+    const period = season != null ? storedFantraxPeriod({ platform: platform ?? null, season, settings }, season) : null
+    if (period != null) slim.currentWeek = period
     out.settings = slim
   } else if ('settings' in row) {
     out.settings = settings

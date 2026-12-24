@@ -120,7 +120,14 @@ export async function getWeekAll(
   if (provider) {
     const [matchups, myTeams] = await Promise.all([
       prisma.weeklyMatchup.findMany({
-        where: { leagueId: { in: platformIds }, seasonYear: latest.seasonYear, week: latest.week },
+        where: provider.ownWeeks.size === 0
+          ? { leagueId: { in: platformIds }, seasonYear: latest.seasonYear, week: latest.week }
+          : {
+              OR: [
+                { leagueId: { in: platformIds.filter((id) => !provider.ownWeeks.has(id)) }, seasonYear: latest.seasonYear, week: latest.week },
+                ...[...provider.ownWeeks].map(([leagueId, own]) => ({ leagueId, ...own })),
+              ],
+            },
         select: { leagueId: true, rosterId: true, pointsFor: true, pointsAgainst: true, win: true, updatedAt: true },
       }),
       prisma.leagueTeam.findMany({
@@ -146,7 +153,8 @@ export async function getWeekAll(
       const meta = mine.get(`${m.leagueId}:${m.rosterId}`)
       if (!meta) continue // not the user's team in that league
 
-      const completed = provider.completedFor(m.leagueId, latest.seasonYear, latest.week)
+      const { seasonYear, week } = provider.ownWeeks.get(m.leagueId) ?? latest
+      const completed = provider.completedFor(m.leagueId, seasonYear, week)
       // Zero-zero alone is a schedule placeholder, but completion evidence can
       // establish a real tie. Custom scoring can also yield negative points.
       const scored = completed || m.pointsFor !== 0 || m.pointsAgainst !== 0
@@ -160,8 +168,8 @@ export async function getWeekAll(
         leagueId: meta.leagueId,
         leagueName: meta.name,
         platform: meta.platform,
-        season: latest.seasonYear,
-        week: latest.week,
+        season: seasonYear,
+        week,
         pointsFor: m.pointsFor,
         pointsAgainst: m.pointsAgainst,
         won: completed && m.pointsFor > m.pointsAgainst,
@@ -207,7 +215,20 @@ type WeekRef = { seasonYear: number; week: number }
 async function providerWeek(
   platformIds: string[],
   opts: { previous?: boolean },
-): Promise<{ latest: WeekRef; completedFor: (platformId: string, season: number, week: number) => boolean } | null> {
+): Promise<{
+  latest: WeekRef
+  /** Leagues read at a week of their own: Fantrax by its period dates, because its periods are not the NFL's weeks. */
+  ownWeeks: Map<string, WeekRef>
+  completedFor: (platformId: string, season: number, week: number) => boolean
+} | null> {
+  const metadata = await readLeagueWeekMetadata(platformIds, 'platform')
+  const calendars = new Map<string, WeekRef>()
+  for (const meta of metadata) {
+    if (!meta.platformLeagueId || meta.season == null || meta.calendarWeek == null) continue
+    if (meta.season >= (calendars.get(meta.platformLeagueId)?.seasonYear ?? 0)) {
+      calendars.set(meta.platformLeagueId, { seasonYear: meta.season, week: meta.calendarWeek })
+    }
+  }
   /*
    * The week actually in play, rather than "now" — the clock can be 2026 while
    * every row on file is 2025, and asking for the current week then returns
@@ -220,9 +241,9 @@ async function providerWeek(
    * simply not been looked at. See lib/core-app/currentWeek.ts for the
    * production measurement and the rule that survives both shapes.
    */
-  const current = await resolveCurrentWeek(platformIds)
+  const shared = platformIds.filter((id) => !calendars.has(id))
+  const current = (shared.length > 0 ? await resolveCurrentWeek(shared) : null) ?? commonWeek([...calendars.values()])
   if (!current) return null
-  const metadata = await readLeagueWeekMetadata(platformIds, 'platform')
   const metadataByLeague = new Map<string, typeof metadata>()
   for (const meta of metadata) {
     if (!meta.platformLeagueId) continue
@@ -259,13 +280,27 @@ async function providerWeek(
     return season < new Date().getUTCFullYear()
   }
   let latest: WeekRef = current
+  const ownWeeks = calendars
   if (opts.previous) {
+    for (const [id, own] of calendars) {
+      // The week before this one. When the sync has stopped it may not have been finished, and `completedFor` then withholds it.
+      if (!completedFor(id, own.seasonYear, own.week)) ownWeeks.set(id, { ...own, week: own.week - 1 })
+    }
     // Thursday points on every roster do not turn the current period into a completed week.
-    const allCompleted = platformIds.every((id) => completedFor(id, current.seasonYear, current.week))
+    const allCompleted = (shared.length > 0 ? shared : platformIds).every((id) => completedFor(id, current.seasonYear, current.week))
     latest = allCompleted ? current : { seasonYear: current.seasonYear, week: current.week - 1 }
     if (latest.week < 1) return null
   }
-  return { latest, completedFor }
+  return { latest, ownWeeks, completedFor }
+}
+
+/** The week most of these leagues are on, in their newest season; the lower week on a tie. */
+function commonWeek(weeks: WeekRef[]): WeekRef | null {
+  const seasonYear = Math.max(0, ...weeks.map((w) => w.seasonYear))
+  const counts = new Map<number, number>()
+  for (const w of weeks) if (w.seasonYear === seasonYear) counts.set(w.week, (counts.get(w.week) ?? 0) + 1)
+  const [top] = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])
+  return top ? { seasonYear, week: top[0] } : null
 }
 
 /*
