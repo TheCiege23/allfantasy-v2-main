@@ -1,4 +1,5 @@
 import { commissionerNoteInSpanish } from '@/lib/commissioner/commissionerNote'
+import { kothPostInSpanish } from '@/lib/king-of-the-hill/announcement'
 import { rookieLotteryPostInSpanish } from '@/lib/rookie-order/rookieLotteryPosts'
 
 /**
@@ -10,5 +11,7 @@ export function leaguePostText(body: string, metadata: unknown, language: string
   if (language !== 'es' || !metadata || typeof metadata !== 'object') return body
   const meta = metadata as Record<string, unknown>
   if (typeof meta.rookieLotterySeason === 'number') return rookieLotteryPostInSpanish(body) ?? body
+  // These two flags, not `contentType`: a member's own message may carry a `contentType`.
+  if (meta.kothCrown === true || meta.kothChampion === true) return kothPostInSpanish(body) ?? body
   return commissionerNoteInSpanish(body, meta) ?? body
 }

@@ -27,6 +27,7 @@ import { freshCreateLeagueState } from '@/components/create-league-v2/CreateLeag
 import { DEFAULT_V2_STATE, type CreateLeagueV2State } from '@/lib/create-league-v2/state'
 import { analyzeCreateLeagueCompletion } from '@/lib/create-league-v2/form-completion'
 import { translations } from '@/lib/i18n/translations'
+import { getClientLeagueCreateOptionsCatalog } from '@/lib/create-league-v2/options-catalog-client'
 
 let latest: CreateLeagueV2State
 const onSubmit = vi.fn()
@@ -218,5 +219,22 @@ describe('quick create', () => {
     const row = screen.getByTestId('quick-create-format-king_of_the_hill')
     expect(row.textContent).toContain('Rey de la colina')
     expect(row.textContent).toContain('Un equipo lleva la corona. Todos juegan para quitársela.')
+  })
+
+  it('🛑 describes every specialty format in Spanish, and keeps the catalog’s own words in English', () => {
+    const concepts = getClientLeagueCreateOptionsCatalog().concepts.filter((c) => !['redraft', 'dynasty', 'keeper', 'best_ball', 'guillotine', 'idp'].includes(c.id))
+    expect(concepts.length).toBeGreaterThan(7)
+    for (const { id, title, subtitle } of concepts) {
+      const key = `createLeague.g30.leagueType.${id}`
+      expect([translations.en[key], translations.en[`${key}.hint`]], id).toEqual([title, subtitle])
+      expect(translations.es[`${key}.hint`], id).toBeTruthy()
+      expect(translations.es[`${key}.hint`], id).not.toBe(subtitle)
+    }
+    dictionary.t = (k: string) => translations.es[k] ?? translations.en[k] ?? k
+    render(<Harness />)
+    click('quick-create-new')
+    click('quick-create-sport-NFL')
+    for (const { id, subtitle } of concepts) expect(screen.queryByTestId(`quick-create-format-${id}`)?.textContent ?? '', id).not.toContain(subtitle)
+    expect(screen.getByTestId('quick-create-format-pirate').textContent).toContain('Pirata')
   })
 })

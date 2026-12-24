@@ -30,6 +30,8 @@ export interface AppendDevyEventInput {
   devyPlayerId?: string
   proPlayerId?: string
   payload?: Record<string, unknown>
+  /** Only when one action writes several records: history is read by time, and a tie reads back in either order. */
+  createdAt?: Date
 }
 
 export async function appendDevyLifecycleEvent(input: AppendDevyEventInput, db: Prisma.TransactionClient = prisma): Promise<void> {
@@ -41,6 +43,7 @@ export async function appendDevyLifecycleEvent(input: AppendDevyEventInput, db: 
       devyPlayerId: input.devyPlayerId ?? null,
       proPlayerId: input.proPlayerId ?? null,
       payload: toPrismaNullableJsonInput(input.payload),
+      ...(input.createdAt ? { createdAt: input.createdAt } : {}),
     },
   })
 }
