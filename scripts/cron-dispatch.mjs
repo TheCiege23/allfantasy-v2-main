@@ -8,6 +8,9 @@
  *   node scripts/cron-dispatch.mjs --path /api/cron/import-injuries
  *   node scripts/cron-dispatch.mjs --all --dry-run
  *
+ * cron-scheduler.mjs adds `--slot <ISO minute>`, the firing this is, so a daily job is recorded as
+ * sent, and `--catchup` when it is asking about a firing from before it started. See cron-ledger.mjs.
+ *
  * ENV
  *   APP_URL       base URL of the deployed app, e.g. https://example.up.railway.app
  *   CRON_SECRET   sent as `Authorization: Bearer <secret>`
@@ -22,10 +25,12 @@
  * with `curl: (3) URL rejected: No host part in the URL` and mailing the owner about it forever.
  */
 
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
+import { claimJob, isDailyOrRarer, RECORD_UNREADABLE } from './cron-ledger.mjs'
 import { readVercelCrons, classifyCrons, slowTierJobsForSchedule } from './cron-tier.mjs'
 
 /**
@@ -198,6 +203,8 @@ async function deploymentChanged(baseUrl, before, settleMs) {
 function parseArgs(argv) {
   const args = {
     schedule: null,
+    slot: null,
+    catchup: false,
     path: null,
     all: false,
     dryRun: false,
@@ -208,6 +215,8 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i]
     if (a === '--schedule') args.schedule = argv[++i] ?? null
+    else if (a === '--slot') args.slot = argv[++i] ?? null
+    else if (a === '--catchup') args.catchup = true
     else if (a === '--path') args.path = argv[++i] ?? null
     else if (a === '--all') args.all = true
     else if (a === '--dry-run') args.dryRun = true
@@ -343,6 +352,54 @@ async function callJob(baseUrl, secret, job, timeoutMs, retryWindowMs = RETRY_WI
   return { ok: false, status: null, elapsedMs: 0, body: '', attempt: 2, error: lastError ?? 'unknown' }
 }
 
+/**
+ * How long a claimed job's request gets to leave this process before a SIGTERM may end it. Well
+ * inside the scheduler's own 10s grace.
+ */
+const FLUSH_MS = 3_000
+
+/**
+ * Claims jobs for one firing. `take` answers 'send', 'skip' or 'wait'.
+ *
+ * CLAIMED MUST MEAN SENT, or a restart would skip a job nobody sent. The scheduler stops this
+ * process with SIGTERM, so from asking for a claim until the job's request has left, that signal is
+ * held. At any other time it ends the process at once.
+ */
+function slotClaims(baseUrl, secret, { slot, catchup }) {
+  const owner = randomUUID()
+  let stopping = false
+  /** Infinity while a claim is being asked for; then until its job's request has left. */
+  let holdUntil = 0
+  const stop = () => {
+    stopping = true
+    if (holdUntil !== Infinity) setTimeout(() => process.exit(143), Math.max(0, holdUntil - Date.now()))
+  }
+  process.on('SIGTERM', stop)
+  const ask = (job) => claimJob(baseUrl, secret, { path: job.path, slot, owner, catchup })
+
+  return {
+    async take(job) {
+      // The last job answered while the signal was held. Do not claim one there is no time to send.
+      if (stopping) process.exit(143)
+      holdUntil = Infinity
+      const answer = await ask(job)
+      holdUntil = answer === 'claimed' ? Date.now() + FLUSH_MS : 0
+      if (stopping) {
+        // Not claimed: the next scheduler can still find it.
+        if (answer !== 'claimed') process.exit(143)
+        stop()
+      }
+      if (answer === 'claimed' || (answer === 'unreadable' && !catchup)) return { action: 'send', recorded: answer === 'claimed' }
+      if (answer === 'unreadable') return { action: 'wait' }
+      return { action: 'skip', why: answer === 'no-record' ? 'due before sent jobs were recorded' : 'already sent' }
+    },
+    /** The job went out unrecorded because the record could not be reached. It may be reachable now. */
+    async recordLate(job) {
+      if ((await ask(job)) === 'unreadable') console.log(`   could not record ${job.path} as sent for ${slot}`)
+    },
+  }
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2))
   const baseUrl = process.env.APP_URL?.trim()
@@ -373,6 +430,7 @@ async function main() {
     return 0
   }
 
+  const claims = args.slot ? slotClaims(baseUrl, secret, args) : null
   const results = []
   // Sequential on purpose. These are ingest jobs against one Postgres, and the unbounded
   // per-league fan-out shape already took production to an OOM (53200) once.
@@ -384,9 +442,23 @@ async function main() {
     return { job, ...r, endedAt: Date.now() }
   }
 
+  let unreadable = false
   for (const job of jobs) {
     const before = rerunsAfterSwap(job.schedule) ? await currentDeployment(baseUrl) : null
+    // Claimed last, so nothing slow sits between a claim and its request.
+    const claim = claims && isDailyOrRarer(job.schedule) ? await claims.take(job) : null
+    if (claim?.action === 'wait') {
+      console.log(`${job.path} -- cannot tell whether it was sent for ${args.slot}; not sending it.`)
+      // Not a return: a job already sent and killed by a worker deploy still needs its second run.
+      unreadable = true
+      break
+    }
+    if (claim?.action === 'skip') {
+      console.log(`${job.path} -- ${claim.why} (${args.slot}); not sending it.`)
+      continue
+    }
     results.push(await run(job, before && (() => deploymentChanged(baseUrl, before, args.rerunSettleMs))))
+    if (claim && !claim.recorded) await claims.recordLate(job)
   }
 
   // Last, so a job waiting out its own lock does not hold up the ones after it. One more run each:
@@ -399,8 +471,10 @@ async function main() {
     const wait = Math.max(0, at - Date.now())
     console.log(`\nA worker deploy killed ${job.path}. Running it again in ${Math.round(wait / 1000)}s.`)
     await sleep(wait)
+    // No new claim: this is the same firing, already claimed by this process.
     results[i] = await run(job, null)
   }
+  if (unreadable) return RECORD_UNREADABLE
 
   const failed = results.filter((r) => !r.ok)
   console.log(`\n${results.length - failed.length}/${results.length} succeeded.`)
