@@ -482,6 +482,8 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
 .af-lsh-season .af-lsh-pennant { flex: none; align-self: flex-start; width: 46px; padding: 8px 0 15px; text-align: center; font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: .02em; color: var(--lsh-on-accent); background: var(--lsh-accent); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 9px), 0 100%); }
 .af-lsh-season .af-lsh-face { font-size: 12px; color: var(--lsh-face-text); }
 .af-lsh-season[data-pennant='true'] strong { overflow-wrap: anywhere; }
+/* Moves to the next line whole: "Champion · Runner-up" with the name below it reads as if the champion were the runner-up. */
+.af-lsh-season .af-lsh-runner-up { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 /* A very narrow screen (a Fold cover): the name needs the room more than the picture does. */
 @container (max-width: 299px) { .af-lsh-season .af-lsh-face { display: none; } }
 .af-lsh-list { display: flex; flex-direction: column; gap: 8px; }

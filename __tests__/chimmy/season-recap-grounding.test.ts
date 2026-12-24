@@ -190,10 +190,15 @@ describe('buildSeasonRecapGrounding', () => {
     expect(m.prisma.leagueTeam.findMany).not.toHaveBeenCalled()
   })
 
-  it('never throws: a failed read is "no recap", and a failed ownership lookup still answers', async () => {
+  it('never throws: a failed read says it could not check, and a failed ownership lookup still answers', async () => {
     m.prisma.leagueSeason.findMany.mockResolvedValue([{ season: 2025 }])
     m.getSeasonRecap.mockRejectedValue(new Error('db down'))
-    expect(await buildSeasonRecapGrounding(RECAP_LEAGUE_ID, 'u1')).toMatch(/^No finished season with a recap is stored/)
+    for (const season of [undefined, 2025]) {
+      const failed = await buildSeasonRecapGrounding(RECAP_LEAGUE_ID, 'u1', season)
+      expect(failed).toMatch(/^The season recap could not be read just now/)
+      // "None is stored" would be a claim about the league that nobody checked.
+      expect(failed).not.toMatch(/is stored/)
+    }
 
     m.getSeasonRecap.mockReset()
     m.getSeasonRecap.mockResolvedValue(recap(2025))
@@ -202,6 +207,24 @@ describe('buildSeasonRecapGrounding', () => {
     const text = await buildSeasonRecapGrounding(RECAP_LEAGUE_ID, 'u1')
     expect(text).toContain('- Champion: Bears.')
     expect(text).not.toContain('THIS USER')
+  })
+
+  it('when the newest season cannot be read, does not answer with an older champion instead', async () => {
+    m.prisma.leagueSeason.findMany.mockResolvedValue([{ season: 2025 }, { season: 2024 }])
+    m.getSeasonRecap.mockImplementation(async (_id: string, year: number) => {
+      if (year === 2025) throw new Error('db down')
+      return recap(year)
+    })
+    expect(await buildSeasonRecapGrounding(RECAP_LEAGUE_ID, 'u1')).toMatch(/^The season recap could not be read just now/)
+  })
+
+  it('when either list of seasons cannot be read, says so: the newest one may be the one missing', async () => {
+    m.getSeasonRecap.mockImplementation(async (_id: string, year: number) => recap(year))
+    m.prisma.leagueSeason.findMany.mockResolvedValue([{ season: 2024 }])
+    m.prisma.redraftSeason.findMany.mockRejectedValueOnce(new Error('db down'))
+    expect(await buildSeasonRecapGrounding(RECAP_LEAGUE_ID, 'u1')).toMatch(/^The season recap could not be read just now/)
+    m.prisma.leagueSeason.findMany.mockRejectedValueOnce(new Error('db down'))
+    expect(await buildSeasonRecapGrounding(RECAP_LEAGUE_ID, 'u1')).toMatch(/^The season recap could not be read just now/)
   })
 
   it('no league: nothing is read', async () => {
@@ -218,6 +241,6 @@ describe('buildSeasonRecapGrounding', () => {
     await vi.advanceTimersByTimeAsync(3900)
     expect(settled).toBeNull()
     await vi.advanceTimersByTimeAsync(200)
-    expect(settled).toMatch(/^No finished season with a recap is stored/)
+    expect(settled).toMatch(/^The season recap could not be read just now/)
   })
 })

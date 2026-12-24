@@ -90,11 +90,19 @@ export function seasonRecapGroundingLines(recap: SeasonRecap, yourRosterIds: Rea
 
 /** How many past seasons are tried, newest first, when the question names none. */
 const SEASONS_TRIED = 4
-/** How long the whole read may take before Chimmy is told it has no recap. */
+/** How long the whole read may take before Chimmy is told the recap could not be checked. */
 const RECAP_DEADLINE_MS = 4000
 
 const NO_RECAP =
   'No finished season with a recap is stored for this league. Say so; do not name a champion or an award from the current standings.'
+
+/**
+ * ⚠ A FAILED OR SLOW READ IS NOT "NO RECAP". Saying none is stored would tell a manager their league has
+ * no champion on record when nobody looked. It also ends the search: when the newest season cannot be
+ * read, an older season's champion is the wrong answer to "who won last year".
+ */
+const RECAP_UNREAD =
+  'The season recap could not be read just now. Say you could not check it and that they can try again; do not say there is no recap, and do not name a champion or an award from the current standings.'
 
 /**
  * The recap block for one league. With `season`, that season only; without, the newest finished one.
@@ -113,15 +121,13 @@ export async function buildSeasonRecapGrounding(leagueId: string, userId: string
     let candidates: number[] = asked === null ? [] : [asked]
     if (asked === null) {
       const [archived, native] = await Promise.all([
-        prisma.leagueSeason.findMany({ where: { leagueId }, orderBy: { season: 'desc' }, select: { season: true }, take: SEASONS_TRIED }).catch(() => []),
-        prisma.redraftSeason
-          .findMany({ where: { leagueId, status: { in: ['complete', 'completed'] } }, orderBy: { season: 'desc' }, select: { season: true }, take: SEASONS_TRIED })
-          .catch(() => []),
+        prisma.leagueSeason.findMany({ where: { leagueId }, orderBy: { season: 'desc' }, select: { season: true }, take: SEASONS_TRIED }),
+        prisma.redraftSeason.findMany({ where: { leagueId, status: { in: ['complete', 'completed'] } }, orderBy: { season: 'desc' }, select: { season: true }, take: SEASONS_TRIED }),
       ])
       candidates = [...new Set([...archived, ...native].map((r) => r.season))].sort((a, b) => b - a).slice(0, SEASONS_TRIED)
     }
     for (const year of candidates) {
-      const out = await getSeasonRecap(leagueId, year).catch(() => null)
+      const out = await getSeasonRecap(leagueId, year)
       if (!out) continue
       const rosterIds = out.recap.teamLines.map((l) => l.team.rosterId)
       const yours = userId ? await yourRosterIds(prisma, leagueId, userId, rosterIds) : new Set<string>()
@@ -133,8 +139,8 @@ export async function buildSeasonRecapGrounding(leagueId: string, userId: string
   }
 
   let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<string>((resolve) => { timer = setTimeout(() => resolve(NO_RECAP), RECAP_DEADLINE_MS) })
-  const text = await Promise.race([read().catch(() => NO_RECAP), late])
+  const late = new Promise<string>((resolve) => { timer = setTimeout(() => resolve(RECAP_UNREAD), RECAP_DEADLINE_MS) })
+  const text = await Promise.race([read().catch(() => RECAP_UNREAD), late])
   if (timer) clearTimeout(timer)
   return text
 }

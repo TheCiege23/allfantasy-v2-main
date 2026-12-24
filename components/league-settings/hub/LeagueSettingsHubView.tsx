@@ -2620,7 +2620,7 @@ function RecordTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; s
                   ) : null}
                   <div>
                     <strong>{s.champion ?? t(`${s.year} Season`)}</strong>
-                    <span>{s.champion ? t(championWord(data.kind)) : t('Champion not recorded')}{s.runnerUp ? ` · ${t(`Runner-up ${s.runnerUp}`)}` : ''}</span>
+                    <span>{s.champion ? t(championWord(data.kind)) : t('Champion not recorded')}{s.runnerUp ? <> · <span className="af-lsh-runner-up">{t(`Runner-up ${s.runnerUp}`)}</span></> : null}</span>
                   </div>
                 </div>
               ))}
