@@ -252,10 +252,12 @@ export const LEAGUE_TYPE_MEDIA: Record<string, MediaAsset> = {
     poster: '/media/create-league/concept/thumbnails/Guillotine.png',
     fallback: '/league-type-guillotine-intro.mp4',
   },
-  // No clip yet: the tile shows the crown artwork from the King of the Hill handoff.
+  // The tile previews the wordless loop; the intro itself is the fallback. Both are made by
+  // scripts/media/king-of-the-hill-intro.
   king_of_the_hill: {
-    video: '',
+    video: '/media/create-league/concept/videos/King%20of%20the%20Hill.mp4',
     poster: '/specialty/koth/banner.svg',
+    fallback: '/media/league-intros/king-of-the-hill.mp4',
   },
   // No dedicated clip yet: Survivor Guilly shares Guilly's chop footage.
   survivor_guillotine: {

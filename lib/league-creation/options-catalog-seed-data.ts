@@ -134,8 +134,8 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
       id: 'king_of_the_hill',
       title: 'King of the Hill',
       subtitle: 'One team wears the crown. Everyone plays to take it.',
-      introVideoUrl: '',
-      introPosterUrl: '/specialty/koth/banner.svg',
+      introVideoUrl: '/media/league-intros/king-of-the-hill.mp4',
+      introPosterUrl: '/media/league-intros/king-of-the-hill-poster.jpg',
     },
     {
       id: 'zombie',

@@ -86,15 +86,8 @@ describe('media registries point at files that actually ship', () => {
 
   it('every create-league concept tile has a shipped poster, video, and video fallback', () => {
     const missing: string[] = []
-    // A tile with no clip yet shows its poster and no play button (CreateLeagueVideoTile draws the video
-    // and the play control only when there is a source). Named one by one, so a typo in another concept's
-    // clip path still fails here. King of the Hill has crown artwork and no clip (2026-12-23).
-    const POSTER_ONLY = new Set(['king_of_the_hill'])
-    for (const concept of POSTER_ONLY) {
-      expect(LEAGUE_TYPE_MEDIA[concept as keyof typeof LEAGUE_TYPE_MEDIA]?.video, concept).toBe('')
-    }
     for (const [concept, asset] of Object.entries(LEAGUE_TYPE_MEDIA)) {
-      if (!POSTER_ONLY.has(concept) && !shipped(asset.video)) missing.push(`${concept} video: ${asset.video}`)
+      if (!shipped(asset.video)) missing.push(`${concept} video: ${asset.video}`)
       if (!asset.poster || !shipped(asset.poster)) missing.push(`${concept} poster: ${asset.poster}`)
       if (asset.fallback && (!asset.fallback.endsWith('.mp4') || !shipped(asset.fallback))) {
         missing.push(`${concept} fallback: ${asset.fallback}`)

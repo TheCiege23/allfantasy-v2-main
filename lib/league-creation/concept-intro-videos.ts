@@ -9,6 +9,7 @@ const LOCAL_LEAGUE_TYPE_INTRO: Record<string, string> = {
   keeper: '/league-type-keeper-intro.mp4',
   best_ball: '/league-type-best-ball-intro.mp4',
   guillotine: '/league-type-guillotine-intro.mp4',
+  king_of_the_hill: '/media/league-intros/king-of-the-hill.mp4',
   survivor: '/league-type-survivor-intro.mp4',
   devy: '/league-type-devy-intro.mp4',
   c2c: '/league-type-c2c-intro.mp4',
