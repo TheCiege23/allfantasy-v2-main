@@ -18,7 +18,7 @@ import { fragilePositions, rosterSlots, topStack } from './portfolioInsights'
 import { isAtRisk, isRuledOut } from './injuryStatus'
 import { resolveSportsWeek } from './sportsWeek'
 import { getByeWeeks } from './byeWeeks'
-import { canFillSlot, startingSlots } from './slotEligibility'
+import { canFillSlot, startingSeats } from './slotEligibility'
 import { normalizePosition } from './positionNormalization'
 import { pctOf, simulateSeason, type SimAdjustment, type SimInput } from './outlookSim'
 import {
@@ -147,7 +147,7 @@ export async function loadScenarioModel(args: {
     leagueId: args.leagueId,
     basisWeek: null,
     refusal: null,
-    slots: startingSlots(args.settings) ?? [],
+    slots: startingSeats(args.settings, args.sport) ?? [],
     teams: [],
     freeAgents: [],
     sim: args.sim,

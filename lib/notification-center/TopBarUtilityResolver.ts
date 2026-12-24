@@ -1,4 +1,5 @@
 import { getPrimaryChimmyEntry } from '@/lib/ai-product-layer'
+import { MESSAGES_HREF } from '@/lib/chat-notifications/conversationLink'
 
 /**
  * TopBarUtilityResolver — which top bar utilities to show and in what order.
@@ -42,7 +43,7 @@ export function getTopBarUtilities(opts: {
   const list: TopBarUtilitySpec[] = [
     { id: "search", visible: !!hasSearch, title: "Search" },
     { id: "wallet", visible: true, title: "Wallet" },
-    { id: "messages", visible: true, href: "/messages", title: "Messages" },
+    { id: "messages", visible: true, href: MESSAGES_HREF, title: "Messages" },
     { id: "notifications", visible: true, title: "Notifications" },
     { id: "settings", visible: true, href: "/settings", title: "Settings" },
     { id: "ai_chat", visible: true, href: chimmy.href, title: chimmy.label },

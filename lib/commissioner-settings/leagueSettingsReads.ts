@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { slotNamesOf, startingSeats } from '@/lib/core-app/slotEligibility'
 import { SCORING_STAT_LABELS } from '@/lib/commissioner-settings/scoringStatLabels'
 import { leagueHasNoPlayoffs } from '@/lib/playoff-settings/noPlayoffFormats'
 import type {
@@ -113,8 +114,8 @@ export async function readLeagueSettingsSnapshot(leagueId: string): Promise<Leag
   const extensions = asRecord(concept?.extensions)
   const importMeta = asRecord(extensions?.importMetadata)
 
-  const positions = Array.isArray(s?.roster_positions) ? (s?.roster_positions as unknown[]).map(String) : []
-  const starters = positions.filter((p) => p !== 'BN' && p !== 'IR')
+  const positions = slotNamesOf(s?.roster_positions, league.sport)
+  const starters = startingSeats({ roster_positions: s?.roster_positions }, league.sport) ?? []
 
   const isDynasty = bool(s?.isDynasty)
 

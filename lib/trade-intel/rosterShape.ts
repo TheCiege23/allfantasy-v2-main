@@ -6,6 +6,8 @@
  * are properties of the ROSTER and the CALENDAR rather than of the assets.
  */
 
+import { isReserveSlot, slotNamesOf } from '@/lib/core-app/slotEligibility'
+
 /** Reserve assignments free active spots; incoming players require active space
  * until the manager explicitly assigns them to an eligible reserve slot. */
 export function activeRosterCapacity(args: {
@@ -26,7 +28,7 @@ export function activeRosterCapacity(args: {
   const active = new Set(Array.from(owned).filter((id) => !reserved.has(id)))
   const slotNames: unknown[] | null = Array.isArray(args.slots) ? args.slots : null
   const slots = slotNames && slotNames.length > 0 && slotNames.every((slot) => typeof slot === 'string')
-    ? slotNames.filter((slot) => typeof slot === 'string' && !['IR', 'TAXI', 'RES'].includes(slot.toUpperCase())).length : null
+    ? slotNamesOf(slotNames).filter((slot) => !isReserveSlot(slot)).length : null
   return {
     rosterSize: slots,
     held: active.size,

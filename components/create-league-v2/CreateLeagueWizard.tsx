@@ -34,6 +34,7 @@ import { CreateLeagueVideoTile } from '@/components/create-league-v2/CreateLeagu
 import { FormatLinkTile } from '@/components/create-league-v2/FormatLinkTile'
 import { FORMAT_LINKS } from '@/lib/create-league-v2/format-links'
 import { useEntitlements } from '@/hooks/useEntitlements'
+import { LEAGUE_CUSTOM_SKIN_COPY, LEAGUE_CUSTOM_SKINS, type LeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import { canRunSeasonForSport } from '@/lib/sport-scope'
 import {
@@ -581,9 +582,13 @@ export function CreateLeagueWizard(props: WizardProps) {
   // cleared. Drop them once we know the manager is not entitled.
   const { onChange } = props
   const hasStalePremium = !entitlements.loading && !isCommissioner && enabledPremium.length > 0
+  const hasStaleSkin = !entitlements.loading && !isCommissioner && props.state.leagueSkin != null
   useEffect(() => {
     if (hasStalePremium) onChange({ advancedSetup: {} })
   }, [hasStalePremium, onChange])
+  useEffect(() => {
+    if (hasStaleSkin) onChange({ leagueSkin: null })
+  }, [hasStaleSkin, onChange])
   const canCreate = props.completionIssues.length === 0
 
   // ── Validation, per step and per field ──────────────────────────────────────────────────
@@ -1530,6 +1535,61 @@ export function LeagueBasicsStep({
         </span>
       </label>
       ) : null}
+
+      {/* League skin (lib/league/leagueCustomSkin.ts): AF Commissioner. Without the plan the skins stay
+          visible and locked; Standard is always pickable. The server re-checks the plan on create. */}
+      <fieldset className="grid gap-2" data-testid="g30-league-skin">
+        <legend className="mb-1 flex w-full flex-wrap items-center justify-between gap-x-3 text-sm font-bold">
+          <span>{tx(t, 'createLeague.g30.leagueSkin.label', 'League skin')}</span>
+          {!hasCommissioner ? (
+            <a
+              href={upgradePathForPlan('af_commissioner', { feature: 'league_skins' })}
+              className="inline-flex min-h-11 items-center text-xs font-bold text-violet-600 underline dark:text-violet-300"
+              data-testid="g30-league-skin-upgrade"
+            >
+              {tx(t, 'createLeague.g30.leagueSkin.unlock', 'Unlock with AF Commissioner')}
+            </a>
+          ) : null}
+        </legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {([null, ...LEAGUE_CUSTOM_SKINS] as Array<LeagueCustomSkin | null>).map((skin) => {
+            const on = (state.leagueSkin ?? null) === skin
+            const locked = skin !== null && !hasCommissioner
+            return (
+              <label
+                key={skin ?? 'standard'}
+                className={cx(
+                  'flex min-h-12 touch-manipulation items-start gap-3 rounded-xl border px-4 py-3 text-sm transition',
+                  locked ? 'cursor-not-allowed opacity-70' : 'cursor-pointer',
+                  on ? 'border-violet-500 bg-violet-600/10' : 'border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)]',
+                )}
+                data-testid={`g30-league-skin-${skin ?? 'standard'}`}
+              >
+                <input
+                  type="radio"
+                  name="g30-league-skin"
+                  className="mt-1 h-4 w-4 shrink-0 accent-violet-600"
+                  checked={on}
+                  disabled={locked}
+                  onChange={() => onChange({ leagueSkin: skin })}
+                />
+                <span>
+                  <span className="block font-bold">
+                    {skin ? LEAGUE_CUSTOM_SKIN_COPY[skin].label : tx(t, 'createLeague.g30.leagueSkin.standard', 'Standard')}
+                    {locked ? <span className="ml-2 text-xs font-semibold text-[color:var(--text-secondary)]">{tx(t, 'createLeague.g30.leagueSkin.locked', 'AF Commissioner')}</span> : null}
+                  </span>
+                  <span className="block text-xs leading-5 text-[color:var(--text-secondary)]">
+                    {skin ? tx(t, `createLeague.g30.leagueSkin.tagline.${skin}`, LEAGUE_CUSTOM_SKIN_COPY[skin].tagline) : tx(t, 'createLeague.g30.leagueSkin.standardBody', 'The look your league type comes with.')}
+                  </span>
+                </span>
+              </label>
+            )
+          })}
+        </div>
+        <span className="text-xs text-[color:var(--text-secondary)]">
+          {tx(t, 'createLeague.g30.leagueSkin.hint', 'A skin changes the background, lettering and art finish. Your league type keeps its own colour and artwork. You can change it later in League settings.')}
+        </span>
+      </fieldset>
 
       {/* Guilly format (lib/guillotine/wipeout.ts): chop teams, or wipe the lowest teams' rosters and keep them in. */}
       {getEffectiveLeagueType(state) === 'guillotine' ? (

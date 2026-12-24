@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { canAccessLeagueDraft } from '@/lib/live-draft-engine/auth'
-import { prisma } from '@/lib/prisma'
+import { takeMessageTurn } from '@/lib/chat-core/messageTurn'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,38 +33,39 @@ export async function POST(
     return NextResponse.json({ error: 'optionIndex required (non-negative integer)' }, { status: 400 })
   }
 
-  const msg = await prisma.leagueChatMessage.findFirst({
-    where: { id: messageId, leagueId },
-    select: { id: true, type: true, metadata: true },
+  /* Read and written in one turn, or two people voting together keep only one of the votes. */
+  const error = await takeMessageTurn('league', messageId, async (tx) => {
+    const msg = await tx.leagueChatMessage.findFirst({
+      where: { id: messageId, leagueId },
+      select: { id: true, type: true, metadata: true },
+    })
+    if (!msg || msg.type !== 'poll' || !msg.metadata || typeof msg.metadata !== 'object') {
+      return 'Not a valid poll in this draft'
+    }
+
+    const meta = msg.metadata as Record<string, unknown>
+    const options = Array.isArray(meta.options) ? meta.options.map((o) => String(o)) : []
+    if (optionIndex >= options.length) return 'Invalid option index'
+    if (meta.closed === true) return 'Poll is closed'
+
+    const votes: Record<string, string[]> =
+      meta.votes && typeof meta.votes === 'object' && meta.votes !== null
+        ? { ...(meta.votes as Record<string, string[]>) }
+        : {}
+    for (const key of Object.keys(votes)) {
+      votes[key] = (votes[key] || []).filter((id) => id !== userId)
+    }
+    const optKey = String(optionIndex)
+    if (!votes[optKey]) votes[optKey] = []
+    if (!votes[optKey].includes(userId)) votes[optKey].push(userId)
+
+    await tx.leagueChatMessage.update({
+      where: { id: messageId },
+      data: { metadata: { ...meta, votes } },
+    })
+    return null
   })
-  if (!msg || msg.type !== 'poll' || !msg.metadata || typeof msg.metadata !== 'object') {
-    return NextResponse.json({ error: 'Not a valid poll in this draft' }, { status: 400 })
-  }
-
-  const meta = msg.metadata as Record<string, unknown>
-  const options = Array.isArray(meta.options) ? meta.options.map((o) => String(o)) : []
-  if (optionIndex >= options.length) {
-    return NextResponse.json({ error: 'Invalid option index' }, { status: 400 })
-  }
-  if (meta.closed === true) {
-    return NextResponse.json({ error: 'Poll is closed' }, { status: 400 })
-  }
-
-  const votes: Record<string, string[]> =
-    meta.votes && typeof meta.votes === 'object' && meta.votes !== null
-      ? { ...(meta.votes as Record<string, string[]>) }
-      : {}
-  for (const key of Object.keys(votes)) {
-    votes[key] = (votes[key] || []).filter((id) => id !== userId)
-  }
-  const optKey = String(optionIndex)
-  if (!votes[optKey]) votes[optKey] = []
-  if (!votes[optKey].includes(userId)) votes[optKey].push(userId)
-
-  await prisma.leagueChatMessage.update({
-    where: { id: messageId },
-    data: { metadata: { ...meta, votes } },
-  })
+  if (error) return NextResponse.json({ error }, { status: 400 })
 
   return NextResponse.json({ ok: true })
 }

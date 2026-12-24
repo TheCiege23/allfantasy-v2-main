@@ -39,7 +39,7 @@ vi.mock('@/lib/core-app/leagueHome', () => ({ leagueDisplayName: (n: string | nu
 
 import { getWaiversBoard } from '@/lib/core-app/waiversBoard'
 
-function claimed(platform: string) {
+function claimed(platform: string, roster_positions: string[] = ['WR', 'BN']) {
   return [
     {
       leagueId: 'L1',
@@ -51,7 +51,7 @@ function claimed(platform: string) {
         platform,
         sport: 'NFL',
         /* One WR slot: Free Agent Guy (10) replaces your starter (9); the bench WR is the drop. */
-        settings: { scoring_settings: { rec: 1 }, roster_positions: ['WR', 'BN'] },
+        settings: { scoring_settings: { rec: 1 }, roster_positions },
         platformLeagueId: 'P1',
         leagueType: 'redraft',
         scoring: null,
@@ -98,5 +98,23 @@ describe('getWaiversBoard — foreign roster ids never reach a Sleeper-id read',
     expect(board.rows).toHaveLength(0)
     expect(board.withheld.idSpace).toBe(1)
     expect(JSON.stringify(board)).not.toContain('Wrong Player')
+  })
+
+  it('🛑 a Yahoo league with our ids and Yahoo’s own slot counts is priced like any other', async () => {
+    const declared = (ids: string[]) => ids.map((id) => `sleeper:${id}`)
+    prismaMock.roster.findMany.mockResolvedValue(
+      ROSTERS.map((r) => ({ ...r, playerData: { players: declared(r.playerData.players), starters: declared(r.playerData.starters) } })),
+    )
+    prismaMock.leagueTeam.findMany.mockResolvedValue(claimed('yahoo', ['WR:1', 'BN:1', 'IR:2']))
+    const full = await getWaiversBoard('user-1')
+    expect(full.rows).toHaveLength(1)
+    // One WR seat and one bench spot, both taken: somebody has to go, and it is the bench receiver.
+    expect(full.rows[0]).toMatchObject({ netGain: 1, openRosterSpot: false, add: { name: 'Free Agent Guy' }, drop: { name: 'Wrong Player' } })
+
+    // The same two players with six bench spots: nobody has to go, so no drop is named.
+    prismaMock.leagueTeam.findMany.mockResolvedValue(claimed('yahoo', ['WR:1', 'BN:6', 'IR:2']))
+    const open = await getWaiversBoard('user-1')
+    expect(open.rows[0]).toMatchObject({ openRosterSpot: true, drop: null })
+    expect(open.rows[0]!.reasoning).toContain('open roster spot')
   })
 })

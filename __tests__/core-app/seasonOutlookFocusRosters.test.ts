@@ -71,13 +71,13 @@ function roster(id: string, platformUserId: string, players: string[], sourceTea
   }
 }
 
-function load() {
+function load(settings: { roster_positions: string[] } = SETTINGS) {
   return loadScenarioModel({
     leagueId: 'L1',
     userId: 'me',
     sport: 'NFL',
     platform: 'sleeper',
-    settings: SETTINGS,
+    settings,
     youRosterId: 't1',
     sim: SIM,
     seed: 1,
@@ -114,6 +114,12 @@ describe('loadScenarioModel — one roster per team', () => {
     const { model } = await load()
     expect(model.refusal).toBeNull()
     expect(playersOf(model, 't2')).toEqual(['p21', 'p22'])
+  })
+
+  it('🛑 models a league that stores slot counts (ESPN, Yahoo, Fantrax) exactly the same', async () => {
+    const listed = await load()
+    expect(listed.model.refusal).toBeNull()
+    expect(await load({ roster_positions: ['QB:1', 'RB:1', 'WR:1', 'W/R/T:1', 'BN:2', 'IR:1'] })).toEqual(listed)
   })
 
   it('still matches a row that predates the team id, through the owner key', async () => {

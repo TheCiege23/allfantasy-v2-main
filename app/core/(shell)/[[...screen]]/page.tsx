@@ -21,7 +21,7 @@ import { toPlayedLeagues } from '@/lib/core-app/playedLeagues'
 import { archivedLeagueIds, withArchivedHidden } from '@/lib/core-app/archivedLeagues'
 import { tradeDeadlineWeek } from '@/lib/core-app/seasonTimeline'
 import { findPlayedAlias } from '@/lib/core-app/leagueRowAlias'
-import { selectResyncCandidates } from '@/lib/core-app/resyncableLeagues'
+import { resyncableNow, selectResyncCandidates } from '@/lib/core-app/resyncableLeagues'
 import { getPausedSyncKeys } from '@/lib/core-app/syncPreferences'
 import { getLeagueDataSignals } from '@/lib/core-app/leagueDataSignals'
 import { getLeagueTypeMedia, resolveLeagueCardTypeKey } from '@/lib/league-media/leagueTypeMedia'
@@ -117,6 +117,7 @@ import { loadLeagueShareView } from '@/lib/core-app/playerSharesLeague'
 import { resolveLeagueScope } from '@/lib/core-app/finderLeaguePicks'
 import { getFinderLeaguePicks } from '@/lib/core-app/finderLeaguePicksStore'
 import { getLeaguePreferences } from '@/lib/core-app/leaguePreferencesStore'
+import { getViewerPersonalSkin } from '@/lib/league/personalSkinStore'
 import { hasSmsConsent } from '@/lib/sms/smsConsent'
 import { shouldShowTeamFollowPrompt } from '@/lib/follows/teamFollows'
 import { followKeyFor, isFollowingPlayer } from '@/lib/follows/playerFollows'
@@ -175,10 +176,10 @@ import { getRailPlayoffBrackets } from '@/lib/core-app/railPlayoffBrackets'
 import { getRailRecords } from '@/lib/core-app/railRecords'
 import type { WeekLineups } from '@/lib/core-app/weekLineups'
 import {
-  LEAGUE_FIRST_ALL_VIEW,
   LEAGUE_FIRST_COOKIE,
   isLeagueFirstEnabled,
   resolveLeagueFirstLanding,
+  wantsLeagueFirstLanding,
 } from '@/lib/core-app/leagueFirst'
 import { readLastLeague, rememberLastLeague } from '@/lib/core-app/leagueFirstStore'
 import { readLeagueChatPreview } from '@/lib/core-app/leagueChatPreview'
@@ -841,7 +842,7 @@ export default async function AfCorePage({
    * The "follow your teams" prompt (lib/follows/teamFollows): shown once — never seen, follows none,
    * follows available. Read in the same wave; it never throws (a failed read answers false).
    */
-  const [leagueListPayload, pausedSyncKeys, leaguePrefs, teamFollowPromptEligible] = await Promise.all([
+  const [leagueListPayload, pausedSyncKeys, leaguePrefs, teamFollowPromptEligible, viewerPersonalSkin] = await Promise.all([
     shellTimer.time(
       'leagueList',
       getDashboardLeagueListForUser(userId, { rosterDetail: 'count', requireCoreLeagues: true }).catch(() => null),
@@ -849,6 +850,8 @@ export default async function AfCorePage({
     shellTimer.time('pausedSync', getPausedSyncKeys(userId).catch(() => null)),
     shellTimer.time('leaguePrefs', getLeaguePreferences(userId)),
     shellTimer.time('followPrompt', shouldShowTeamFollowPrompt(userId)),
+    // The viewer's own skin (AF Pro) for the home views. Same wave, never throws; the plan is checked only when one is saved.
+    shellTimer.time('personalSkin', getViewerPersonalSkin(userId)),
   ])
   shellTimer.lap('listWave')
   const leagues = (leagueListPayload?.leagues ?? []) as unknown as UserLeague[]
@@ -856,7 +859,7 @@ export default async function AfCorePage({
   /*
    * How many leagues "Sync now" can actually re-read. Computed from the payload
    * ALREADY fetched above rather than by a second read, and by the same
-   * `selectResyncCandidates` the sync endpoint uses to build its work list —
+   * `resyncableNow` the sync endpoint uses to build its work list —
    * a count and a work-list from different code are not the same answer, and
    * the disagreement would show up as a button that is enabled and syncs
    * nothing, or greyed out over leagues the endpoint would have refreshed.
@@ -866,7 +869,7 @@ export default async function AfCorePage({
    * look at them.
    */
   const syncEligibleCount = leagueListPayload && pausedSyncKeys
-    ? selectResyncCandidates(leagueListPayload.leagues, pausedSyncKeys).length
+    ? (await resyncableNow(leagueListPayload.leagues, pausedSyncKeys)).length
     : null
   const pausedSyncLeagueIds = pausedSyncKeys ? new Set(
     selectResyncCandidates(leagueListPayload?.leagues ?? [])
@@ -964,8 +967,13 @@ export default async function AfCorePage({
     rolloutEnv: process.env.AF_LEAGUE_FIRST_ROLLOUT,
   })
   if (leagueFirst && selectedLeagueRow) void rememberLastLeague(userId, selectedLeagueRow.id)
-  const leagueFirstLanding =
-    leagueFirst && segment === '' && !selectedLeagueId && sp.view !== LEAGUE_FIRST_ALL_VIEW
+  const leagueFirstLanding = wantsLeagueFirstLanding({
+    leagueFirst,
+    segment,
+    selectedLeagueId,
+    view: sp.view,
+    openChat: sp.openChat,
+  })
   const lastLeagueRead = leagueFirstLanding ? readLastLeague(userId) : Promise.resolve(null)
   // The chat bar's newest line (phase 2). Started here, awaited just before the shell renders.
   const leagueChatPreviewRead =
@@ -1863,6 +1871,7 @@ export default async function AfCorePage({
     <AfCoreShell
       journeyViewerId={userId}
       viewerId={userId}
+      personalSkin={viewerPersonalSkin}
       welcomeUsername={shellUser?.username}
       nativeLeague={!!selectedLeagueId && !!selectedLeaguePlatform && !isImportedPlatform(selectedLeaguePlatform)}
       /* Redraft identity for a native or positively-redraft imported ?league= (lib/core-app/coreShellRedraftIdentity.ts); null = default look. */
@@ -5870,7 +5879,11 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
         )
       ) : activeKey === 'sync' ? (
         leagueSync ? (
-          <LeagueSync data={leagueSync} manageHref="/import" />
+          <LeagueSync
+            data={leagueSync}
+            manageHref="/import"
+            yahooReturn={{ connected: sp.yahoo_connected === '1', error: typeof sp.yahoo_error === 'string' ? sp.yahoo_error : null }}
+          />
         ) : (
           <PickALeague
             tabKey="sync"

@@ -15,6 +15,7 @@ import { resolveTradeEnrichment } from '@/lib/decision-os/trade/enrichmentPort'
 import { readConceptAliasTags } from '@/lib/league-contract/conceptAliasTags'
 import { readConfirmedLeagueConcept, resolveLeagueConcept } from '@/lib/league/leagueConceptOptions'
 import { leagueVariantFor } from '@/lib/core-app/valueBook'
+import { footballSlotNames } from '@/lib/core-app/slotEligibility'
 
 type RawAsset = {
   fromRosterId: string
@@ -161,7 +162,7 @@ export async function computeRedraftTradeValueSnapshot(
         (!readConfirmedLeagueConcept(league.settings) && league.isDynasty === true)
       formatKeeperCount = league.keeperCount ?? null
       const starterSlots = Array.isArray(league.starters)
-        ? (league.starters as unknown[]).filter((x): x is string => typeof x === 'string')
+        ? footballSlotNames((league.starters as unknown[]).filter((x) => typeof x === 'string'), league.sport ?? input.sport)
         : null
       scoring = scoringContextFromWorld({
         teams: seasonRosterCount,

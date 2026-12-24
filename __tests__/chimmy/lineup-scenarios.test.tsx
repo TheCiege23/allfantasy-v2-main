@@ -488,6 +488,16 @@ it('refuses a two-player swap after either option has kicked off', async () => {
   deps.checkLocks = async () => ({started:new Map([['wr3','started']]),unverified:[]})
   expect(await startSit('Start Jayden Reed or Tank Bigsby?')).toMatchObject({status:'unresolved',reason:'players_locked'})
 })
+it('🛑 does not guess which slot a started starter holds in a slot-count league', async () => {
+  const current = world()
+  Object.assign(current.league.rosterSettings, { starterSlotsUnordered: true })
+  resolveWorld.mockResolvedValue(current)
+  // Nobody has played: the two are compared as in any league.
+  expect(ready(await startSit('Start Garrett Wilson or Jayden Reed?')).options).toHaveLength(2)
+  current.rosters[0]!.starterIds = ['qb1','rb1','rb2','wr1','wr2','te1','rb3']
+  deps.checkLocks = async () => ({started:new Map([['rb3','started']]),unverified:[]})
+  expect(await startSit('Start Garrett Wilson or Jayden Reed?')).toMatchObject({ status: 'unresolved', reason: 'unknown_slots' })
+})
 it('preserves another started starter when comparing two future options', async () => {
   const current = world()
   current.rosters[0]!.starterIds = ['qb1','rb3','rb2','wr1','wr2','te1','wr3']

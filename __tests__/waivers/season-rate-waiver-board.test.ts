@@ -205,6 +205,13 @@ describe('loadWaiverBoard — a basketball league is priced from the basketball 
     expect(board.candidates[1]).toMatchObject({ name: 'Free Wing', gain: 5 })
   })
 
+  it('🛑 reads slot counts (Fantrax, ESPN) as the same lineup', async () => {
+    const listed = await load()
+    h.league = nbaLeague('manual', { roster_positions: ['C:1', 'PG:1', 'UTIL:1', 'BN:2', 'IR:1'] })
+    expect(await load()).toEqual(listed)
+    expect(listed.candidates).toHaveLength(2)
+  })
+
   it('never puts a projection key where a Sleeper id goes', async () => {
     const board = await load()
     expect(board.candidates.length).toBeGreaterThan(0)

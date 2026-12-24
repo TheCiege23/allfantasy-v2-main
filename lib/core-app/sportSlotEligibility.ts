@@ -33,6 +33,9 @@ const BASKETBALL: Table = {
     F: ['SF', 'PF', 'F'],
     'G/F': ['PG', 'SG', 'G', 'SF', 'PF', 'F'],
     'F/C': ['SF', 'PF', 'F', 'C'],
+    // The names a Fantrax import stores the same two slots under.
+    FLEX_G_F: ['PG', 'SG', 'G', 'SF', 'PF', 'F'],
+    FLEX_F_C: ['SF', 'PF', 'F', 'C'],
     UTIL: BASKETBALL_ALL,
     UT: BASKETBALL_ALL,
     FLEX: BASKETBALL_ALL,
@@ -59,6 +62,8 @@ const HOCKEY: Table = {
     RW: ['RW'],
     W: ['LW', 'RW', 'W'],
     F: ['C', 'LW', 'RW', 'W', 'F'],
+    // The name a Fantrax import stores a hockey forward slot under.
+    FLEX_CW: ['C', 'LW', 'RW', 'W', 'F'],
     D: ['D'],
     G: ['G'],
     UTIL: HOCKEY_SKATERS,

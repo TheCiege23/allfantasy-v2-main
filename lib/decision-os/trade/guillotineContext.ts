@@ -9,7 +9,7 @@ import { rosteredIdsOf } from './ncaafRedraftContext'
 import { scoringRulesFrom } from './scoringContextFromWorld'
 import { allowedPositionsForSlot } from '@/lib/redraft/lineupValidation'
 import { getDailyRedraftRosterLayout } from '@/lib/sportConfig/dailySportRedraftRoster'
-import { BENCH_SLOTS, startingSlots } from '@/lib/core-app/slotEligibility'
+import { BENCH_SLOTS, startingSeats } from '@/lib/core-app/slotEligibility'
 import { getGuillotineSportConfig } from '@/lib/guillotine/sportConfig'
 import { dailySportWeekForInstant, resolveDailySportSeasonStart, resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
 import { indexBoard, sampleGamesFromReasons, withUnmatchedHeld, type BoardPlayer } from './sportPointsValue'
@@ -117,30 +117,11 @@ export async function loadZombiePlayerContext(league: GuillotineLeague): Promise
   return loadNflGuillotineContext(league, 'zombie')
 }
 
-const ESPN_NFL_SEAT_NAMES = new Map([
-  ['BE', 'BN'], ['D/ST', 'DEF'], ['RB/WR', 'WRRB_FLEX'], ['WR/TE', 'REC_FLEX'], ['DP', 'IDP_FLEX'],
-])
-
-/** ESPN imports persist counts (for example RB:2) instead of one entry per slot. */
-function espnNflLineupSettings(settings: unknown): unknown {
-  const saved = (settings as { roster_positions?: unknown } | null)?.roster_positions
-  if (!Array.isArray(saved)) return settings
-  const slots: string[] = []
-  for (const raw of saved) {
-    const slot = /^([A-Z/_]+)(?::(\d+))?$/.exec(String(raw).trim().toUpperCase())
-    const count = Number(slot?.[2] ?? 1)
-    if (!slot || !Number.isInteger(count) || count > 100) return null
-    const label = slot[1]!
-    slots.push(...Array<string>(count).fill(ESPN_NFL_SEAT_NAMES.get(label) ?? label))
-  }
-  return { roster_positions: slots }
-}
-
 async function loadNflGuillotineContext(league: GuillotineLeague, mode: 'guillotine' | 'zombie' = 'guillotine'): Promise<GuillotineContextResult> {
   const format = mode === 'zombie' ? 'Zombie' : 'Guilly'
   const platform = league.platform?.trim().toLowerCase() ?? ''
   const espn = platform === 'espn'
-  const seatsRaw = lineupSeatsFromSettings(espn ? espnNflLineupSettings(league.settings) : league.settings)
+  const seatsRaw = lineupSeatsFromSettings(league.settings)
   if (!seatsRaw) return { ok: false, reason: `This league’s starting lineup could not be read, so a ${format} grade cannot be priced.` }
   const seats: GuillotineSeat[] = seatsRaw.map((s) => ({ slot: s.slot, eligible: s.eligible }))
   const rules = scoringRulesFrom(league.settings)
@@ -272,7 +253,7 @@ function dailySeats(sport: DailyGuillotineSport, settings: unknown): GuillotineS
     return eligible.length ? { slot: slot.toUpperCase(), eligible } : null
   }
   // A Sleeper import stores `roster_positions`; the redraft resolver reads the native slot map (or the defaults).
-  const imported = startingSlots(settings)
+  const imported = startingSeats(settings, sport)
   const tokens = imported
     ? imported.filter((t) => !BENCH_SLOTS.has(t) && t !== 'IL' && t !== 'IR' && t !== 'NA')
     : lineupSlotsFor(sport, settings).slots.flatMap((s) => Array.from({ length: s.count }, () => s.slot))

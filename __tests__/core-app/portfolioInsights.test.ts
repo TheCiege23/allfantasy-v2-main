@@ -290,6 +290,19 @@ describe('buildPortfolioInsights', () => {
     expect(out.players.find((p) => p.key === 'NFL:100')!.byeWeek).toBe(5)
   })
 
+  it('🛑 finds the thin spots of a league that stores slot counts (ESPN, Yahoo, Fantrax)', async () => {
+    const listed = (await buildPortfolioInsights(USER, NOW)).risk.find((x) => x.leagueIndex === 0)!
+    const claimed = await h.teamFindMany()
+    const roster_positions = ['QB:1', 'RB:2', 'WR:2', 'TE:1', 'FLEX:1', 'K:1', 'D/ST:1', 'BE:3', 'IR:1']
+    h.teamFindMany.mockResolvedValue(
+      claimed.map((t: { league: { id: string } }) =>
+        t.league.id === 'l1' ? { ...t, league: { ...t.league, settings: { roster_positions, scoring_settings: { rec: 1 } } } } : t),
+    )
+    const counted = (await buildPortfolioInsights(USER, NOW)).risk.find((x) => x.leagueIndex === 0)!
+    expect(counted.fragile!.map((f) => [f.position, f.starters, f.healthy])).toEqual([['QB', 1, 1], ['RB', 2, 2]])
+    expect(counted).toEqual(listed)
+  })
+
   it('🛑 ranks your roster value against every roster in the league, and states the status source', async () => {
     const out = await buildPortfolioInsights(USER, NOW)
     const l1 = out.leagues[0]

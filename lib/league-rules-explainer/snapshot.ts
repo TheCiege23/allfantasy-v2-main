@@ -47,6 +47,7 @@ import { readTaxiStealingRule } from '@/lib/taxi/taxiStealing'
 import { readTaxiMaxYears } from '@/lib/taxi/taxiMaxYears'
 import { supportsDailyLineups } from '@/lib/redraft/lineupModeSwitch'
 import { readPlayoffFormat } from '@/lib/core-app/outlookFormat'
+import { slotNamesOf } from '@/lib/core-app/slotEligibility'
 import { readTankingPenaltyPolicy } from '@/lib/integrity/tankingPenalties'
 import { readRookieDraftCalendarSettings } from '@/lib/dynasty-core/rookieDraftCalendar'
 import type { WeightedLotteryConfig } from '@/lib/draft-lottery/types'
@@ -362,10 +363,8 @@ export function importedRuleSnapshot(row: RulesLeagueRow): RuleSnapshot {
   const sport = rulesSportOf(row.sport)
   const teamCount = posInt(row.leagueSize)
   const bundle = providerBundle(row.settings)
-  const positions = Array.isArray(bundle.roster_positions) ? bundle.roster_positions : []
   const slots: Record<string, number> = {}
-  for (const p of positions) {
-    const key = String(p ?? '').trim().toUpperCase()
+  for (const key of slotNamesOf(bundle.roster_positions, sport)) {
     if (key) slots[key] = (slots[key] ?? 0) + 1
   }
   const playoff = teamCount ? readPlayoffFormat(bundle, Math.max(2, teamCount)) : null

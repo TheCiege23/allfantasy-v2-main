@@ -5,6 +5,7 @@ import { useRightRailData } from '@/hooks/useRightRailData'
 import { useAIAccessStatus } from '@/hooks/useAIAccessStatus'
 import { getPrimaryChimmyEntry, getChimmyChatHrefWithPrompt, AI_HUB_HREF } from '@/lib/ai-product-layer'
 import { inIosAppAccessLine } from '@/lib/chimmy/outOfAnswers'
+import { MESSAGES_HREF } from '@/lib/chat-notifications/conversationLink'
 
 export default function SharedRightRail() {
   const { data, loading, error } = useRightRailData()
@@ -27,7 +28,7 @@ export default function SharedRightRail() {
           <p className="mt-2 text-xs mode-muted">No new notifications.</p>
         )}
         <Link
-          href="/messages"
+          href={MESSAGES_HREF}
           className="mt-3 inline-flex rounded-lg border px-3 py-1.5 text-xs transition"
           style={{ borderColor: 'var(--border)', color: 'var(--text)' }}
         >

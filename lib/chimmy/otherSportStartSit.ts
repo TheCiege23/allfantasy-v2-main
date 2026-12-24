@@ -8,6 +8,7 @@ import { normalizeToSupportedSport, canRunSeasonForSport } from '@/lib/sport-sco
 import { normalizePlayerName } from '@/lib/player-identity/playerIdentityResolution'
 import { viewerRosterOf, activePlayerIds } from './leagueRosterIndex'
 import { collectRosterIds, isForeignIdSpace } from '@/lib/core-app/rosterIdSpace'
+import { startingSeats } from '@/lib/core-app/slotEligibility'
 import { buildLeagueStatScorer } from '@/lib/redraft/scoringEngine'
 import { bestBallLineupSetsItself } from '@/lib/bestball/bestBallLeagueState'
 import { bridgeRosterIdsToGameLogIds } from '@/lib/redraft/rosterGameLogIdBridge'
@@ -89,7 +90,7 @@ export async function buildOtherSportStartSit(args: {
     return missing('Both full player names must resolve uniquely to different active players on your roster.')
   }
   const ids = [named[0]![0]!, named[1]![0]!] as const
-  const slots = (world.league.rosterSettings.starterSlots ?? []).map((s) => s.toUpperCase())
+  const slots = (startingSeats({ roster_positions: world.league.rosterSettings.starterSlots }, sport) ?? [])
     .filter((s) => !['BN', 'BE', 'BENCH', 'IR', 'TAXI', 'IL', 'NA'].includes(s))
   const positions = ids.map((id) => String(metadata.get(id)?.position ?? '').toUpperCase().split(/[\/,\s]+/).filter(Boolean))
   const shared = slots.some((slot) => positions.every((list) => list.some((p) => eligibility[slot]?.includes(p))))

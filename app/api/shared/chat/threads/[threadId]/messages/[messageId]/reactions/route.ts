@@ -4,6 +4,7 @@ import { addReactionToMessage, removeReactionFromMessage } from "@/lib/platform/
 import { getLeagueIdFromVirtualRoom, isLeagueVirtualRoom } from "@/lib/chat-core"
 import { resolveLeagueAccess } from "@/lib/league-access"
 import { prisma } from "@/lib/prisma"
+import { takeMessageTurn } from "@/lib/chat-core/messageTurn"
 
 type ReactionEntry = { emoji: string; count: number; userIds: string[] }
 
@@ -53,6 +54,33 @@ function removeReaction(entries: ReactionEntry[], emoji: string, userId: string)
       return { ...entry, userIds, count: userIds.length }
     })
     .filter((entry) => entry.count > 0)
+}
+
+/**
+ * Reactions are stored beside a poll's votes, so this takes its turn on the message: a thumbs-up
+ * landing at the same moment as a vote used to erase it. False when the message is not this league's.
+ */
+async function changeLeagueReactions(
+  leagueId: string,
+  messageId: string,
+  change: (entries: ReactionEntry[]) => ReactionEntry[],
+): Promise<boolean> {
+  return takeMessageTurn("league", messageId, async (tx) => {
+    const row = await tx.leagueChatMessage.findUnique({
+      where: { id: messageId },
+      select: { id: true, leagueId: true, metadata: true },
+    })
+    if (!row || row.leagueId !== leagueId) return false
+    const baseMetadata =
+      row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+        ? (row.metadata as Record<string, unknown>)
+        : {}
+    await tx.leagueChatMessage.update({
+      where: { id: messageId },
+      data: { metadata: { ...baseMetadata, reactions: change(getReactionEntries(baseMetadata)) } },
+    })
+    return true
+  })
 }
 
 /**
@@ -117,22 +145,9 @@ export async function POST(
     const canAccessMainLeague = (await resolveLeagueAccess(leagueId, user.appUserId)) != null
     if (!canAccessMainLeague) return NextResponse.json({ error: "Not a member" }, { status: 403 })
 
-    const row = await (prisma as any).leagueChatMessage.findUnique({
-      where: { id: messageId },
-      select: { id: true, leagueId: true, metadata: true },
-    })
-    if (!row || row.leagueId !== leagueId) {
-      return NextResponse.json({ error: "Message not found in this league" }, { status: 404 })
-    }
-    const baseMetadata =
-      row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
-        ? (row.metadata as Record<string, unknown>)
-        : {}
-    const updatedReactions = addReaction(getReactionEntries(baseMetadata), emoji, user.appUserId)
-    await (prisma as any).leagueChatMessage.update({
-      where: { id: messageId },
-      data: { metadata: { ...baseMetadata, reactions: updatedReactions } },
-    })
+    const userId = user.appUserId
+    const saved = await changeLeagueReactions(leagueId, messageId, (entries) => addReaction(entries, emoji, userId))
+    if (!saved) return NextResponse.json({ error: "Message not found in this league" }, { status: 404 })
     return NextResponse.json({ status: "ok" })
   }
 
@@ -198,22 +213,9 @@ export async function DELETE(
     const canAccessMainLeague = (await resolveLeagueAccess(leagueId, user.appUserId)) != null
     if (!canAccessMainLeague) return NextResponse.json({ error: "Not a member" }, { status: 403 })
 
-    const row = await (prisma as any).leagueChatMessage.findUnique({
-      where: { id: messageId },
-      select: { id: true, leagueId: true, metadata: true },
-    })
-    if (!row || row.leagueId !== leagueId) {
-      return NextResponse.json({ error: "Message not found in this league" }, { status: 404 })
-    }
-    const baseMetadata =
-      row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
-        ? (row.metadata as Record<string, unknown>)
-        : {}
-    const updatedReactions = removeReaction(getReactionEntries(baseMetadata), emoji, user.appUserId)
-    await (prisma as any).leagueChatMessage.update({
-      where: { id: messageId },
-      data: { metadata: { ...baseMetadata, reactions: updatedReactions } },
-    })
+    const userId = user.appUserId
+    const saved = await changeLeagueReactions(leagueId, messageId, (entries) => removeReaction(entries, emoji, userId))
+    if (!saved) return NextResponse.json({ error: "Message not found in this league" }, { status: 404 })
     return NextResponse.json({ status: "ok" })
   }
 

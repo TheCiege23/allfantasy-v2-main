@@ -70,6 +70,7 @@ import {
   type PreviewCoverage,
 } from '@/lib/league-import/previewCoverageView'
 import { toYahooLeagueKey } from '@/lib/league-import/yahooLeagueKey'
+import { connectYahooHref, describeYahooError } from '@/lib/yahoo/connectYahoo'
 import { detectProviderFromLink } from '@/lib/league-import/detectProviderFromLink'
 import { postImportChimmyHref } from '@/lib/core-app/connectLeague'
 import { ImportReviewPanel, type ImportReviewState } from '@/components/import/ImportReviewPanel'
@@ -276,6 +277,8 @@ type Phase =
       joinedExisting: boolean
       /** A team-less league mate: co-owner of a shared team, or a viewer. Null for a team claim. */
       joinedAs?: 'co_owner' | 'viewer' | null
+      /** They had pasted this Yahoo league, and this read of Yahoo brought that same league to life. */
+      pastedCopyNowLive?: boolean
       /** The confirm screen's other half: linked (or why not), or "I'll import it next". */
       pairLink?: { ok: true; otherName: string | null } | { ok: false; error: string } | null
       importOtherHalfNext?: boolean
@@ -582,51 +585,8 @@ const BULK_STATUS_LABEL: Record<BulkStatus, string> = {
   unconfirmed: 'Unconfirmed',
 }
 
-/**
- * Where Yahoo's OAuth round-trip starts, and where it comes back to. `returnTo`
- * carries the provider so the user lands on the Yahoo tab they chose rather than
- * the default Sleeper one.
- */
-const YAHOO_CONNECT_HREF = `/api/auth/yahoo?returnTo=${encodeURIComponent('/import?provider=yahoo')}`
-
-/**
- * Yahoo's own description is the useful half. "This application is not authorized to
- * perform this action" names the exact missing permission and is actionable in the
- * Yahoo console; `user_fetch_failed` is actionable by nobody. Prefer Yahoo's words,
- * and only fall back to our own when it gave none.
- */
-function describeYahooError(code: string, description?: string): string {
-  const detail = description?.trim() ?? ''
-  if (/application is not authorized/i.test(detail)) {
-    return 'Yahoo sign-in worked, but Yahoo turned down AllFantasy’s request to read fantasy leagues. Nothing is wrong with your account, and this is ours to fix.'
-  }
-  if (detail) return detail
-  switch (code) {
-    case 'not_configured':
-      return 'Yahoo is not configured on this deployment yet.'
-    case 'invalid_state':
-      return 'That Yahoo sign-in expired before it finished. Please try again.'
-    case 'no_code':
-      return 'Yahoo did not send back an authorisation code. Please try again.'
-    case 'token_failed':
-      return 'Yahoo would not exchange that sign-in for a token. Please try again.'
-    case 'user_fetch_failed':
-      return 'Yahoo signed you in, but would not share your fantasy account.'
-    /*
-     * ⚠ THE ONLY CODE HERE THE MANAGER CANNOT FIX, AND THE ONLY ONE WE RAISE OURSELVES.
-     * Every other case above is Yahoo answering; this one is `/api/auth/yahoo` refusing to
-     * start because the configured redirect_uri is not one Yahoo has registered. So it must
-     * NOT say "please try again" — retrying is guaranteed to fail and the manager would keep
-     * paying for the attempt. Say it is ours and that nothing on their side is wrong. The
-     * operator gets the specific reason (which host was configured versus served) in the
-     * server log, where the config detail belongs.
-     */
-    case 'redirect_uri_not_registered':
-      return 'Yahoo sign-in is misconfigured on our side, so we stopped before sending you to Yahoo. Nothing is wrong with your account — we are on it.'
-    default:
-      return `Yahoo returned an error: ${code}`
-  }
-}
+/** Comes back to the Yahoo tab they chose rather than the default Sleeper one. */
+const YAHOO_CONNECT_HREF = connectYahooHref('/import?provider=yahoo')
 
 /**
  * The `?` affordance the handoff puts beside the READ-ONLY chip, the field label
@@ -1738,6 +1698,7 @@ export function ImportV4({
         skipped?: boolean
         joinedExisting?: boolean
         joinedAs?: 'co_owner' | 'viewer' | null
+        pastedCopyNowLive?: boolean
         pairLink?: { ok: boolean; otherName?: string | null; error?: string } | null
       }
       const leagueId = data?.leagueId || data?.league?.id || ''
@@ -1787,6 +1748,7 @@ export function ImportV4({
         skipped: Boolean(data?.skipped),
         joinedExisting: Boolean(data?.joinedExisting),
         joinedAs: data?.joinedAs === 'co_owner' || data?.joinedAs === 'viewer' ? data.joinedAs : null,
+        pastedCopyNowLive: data?.pastedCopyNowLive === true,
         pairLink: data?.pairLink
           ? data.pairLink.ok
             ? { ok: true, otherName: data.pairLink.otherName ?? null }
@@ -4155,7 +4117,9 @@ export function ImportV4({
                     : `${phase.leagueName} was already on AllFantasy — you've been added as your team. Nothing was changed on ${providerLabel}, and nothing of yours was re-imported.`
                 : phase.skipped
                   ? 'This league was already imported, so nothing was re-read and nothing was overwritten. Re-import it below if it is missing data.'
-                  : `${phase.leagueName} is ready in AllFantasy. Your league on ${providerLabel} is unchanged.`
+                  : phase.pastedCopyNowLive
+                    ? `${phase.leagueName} is the league you pasted. It now updates from ${providerLabel} by itself, with its teams, chat and settings as you left them.`
+                    : `${phase.leagueName} is ready in AllFantasy. Your league on ${providerLabel} is unchanged.`
             }
             sourceLink={doneSourceLink}
             note={doneChimmyNote}

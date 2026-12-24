@@ -65,6 +65,18 @@ describe('imported NBA season materialization', () => {
     }
   })
 
+  it("fills a portrait on a roster keyed by the team's own row, though its manager id is shared", async () => {
+    mocks.seasonFindUnique.mockResolvedValue({ id: 'season' })
+    mocks.teamFindMany.mockResolvedValue([
+      { id: 'c', platformUserId: 'shared', avatarUrl: 'https://img/c' },
+      { id: 'd', platformUserId: 'shared', avatarUrl: 'https://img/d' },
+    ])
+    mocks.missing.mockResolvedValue([{ id: 'r-d', ownerId: 'd' }])
+    await materializeRedraftSeasonForImportedLeague('nba-league')
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ data: { avatarUrl: 'https://img/d' } }))
+  })
+
   it('creates the NBA season and both teams, then projects their players for trade analysis', async () => {
     const result = await materializeRedraftSeasonForImportedLeague('nba-league')
     expect(result).toMatchObject({ seasonId: 'nba-season', created: true, rosterCount: 2 })

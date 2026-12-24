@@ -218,8 +218,8 @@ test.describe("@db @shell notification center + top bar click audit", () => {
     await bellButton.click()
     await expect(drawer).toBeVisible()
     await expect(
-      drawer.locator('a[href*="/messages?thread=thread-123"]').first()
-    ).toHaveAttribute("href", /\/messages\?thread=thread-123/)
+      drawer.locator('a[href*="thread=thread-123"]').first()
+    ).toHaveAttribute("href", "/core?openChat=dms&thread=thread-123")
     await expect(
       drawer.getByRole("link", { name: "See all notifications" })
     ).toHaveAttribute("href", "/app/notifications")

@@ -34,8 +34,15 @@ const h = vi.hoisted(() => ({
       findMany: vi.fn().mockResolvedValue([]),
     },
     league: { findFirst: vi.fn() },
-    leagueTeam: { findFirst: vi.fn(), update: vi.fn(async () => ({})) },
-    leagueManagerClaim: { create: vi.fn(async () => ({})) },
+    leagueTeam: {
+      findFirst: vi.fn(), update: vi.fn(async () => ({})), updateMany: vi.fn(async () => ({ count: 1 })),
+      findMany: vi.fn(async (): Promise<unknown[]> => []),
+    },
+    // Season rosters keyed to the person's own account: none, unless a test says otherwise.
+    redraftRoster: { findMany: vi.fn(async (): Promise<unknown[]> => []), update: vi.fn(async () => ({})) },
+    roster: { findMany: vi.fn(async (): Promise<unknown[]> => []) },
+    // `findFirst` answers "a team this person already holds here": nobody, unless a test says otherwise.
+    leagueManagerClaim: { findFirst: vi.fn(async (): Promise<unknown> => null), create: vi.fn(async () => ({})), delete: vi.fn(async () => ({})) },
     $transaction: vi.fn(async (ops: unknown) =>
       Array.isArray(ops) ? Promise.all(ops) : (ops as (tx: unknown) => unknown)(h.prisma),
     ),
@@ -138,6 +145,63 @@ describe('claimExistingLeagueForMember — the happy path', () => {
     await claimExistingLeagueForMember(ARGS)
 
     expect(h.prisma.$transaction).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('claimExistingLeagueForMember — a team they only PICKED gives way to the one they prove', () => {
+  /*
+   * A pasted Yahoo league or a public ESPN one is joined by picking a team from a list. Pick the wrong one,
+   * then connect the account, and the provider names another team. `@@unique([leagueId, afUserId])` allows
+   * one claim per person, so the claim used to fail and they landed in their own league as a viewer.
+   */
+  it('lets go of the wrong pick and claims the proven team, in one transaction', async () => {
+    h.prisma.league.findFirst.mockResolvedValue(OTHER_LEAGUE)
+    h.prisma.leagueTeam.findFirst.mockResolvedValue(UNCLAIMED_TEAM)
+    h.prisma.leagueManagerClaim.findFirst.mockResolvedValueOnce({ id: 'claim-wrong', teamExternalId: 'roster-9', isConfirmed: false })
+
+    const result = await claimExistingLeagueForMember(ARGS)
+
+    expect(result?.joinedExisting).toBe(true)
+    expect(h.prisma.leagueManagerClaim.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { leagueId: 'league-abc', afUserId: 'af-user-bob' } }),
+    )
+    expect(h.prisma.leagueManagerClaim.delete).toHaveBeenCalledWith({ where: { id: 'claim-wrong' } })
+    // Conditional on still being theirs, so a team that changed hands meanwhile is not taken from anyone.
+    expect(h.prisma.leagueTeam.updateMany).toHaveBeenCalledWith({
+      where: { leagueId: 'league-abc', externalId: 'roster-9', claimedByUserId: 'af-user-bob' },
+      data: { claimedByUserId: null },
+    })
+    expect(h.prisma.leagueManagerClaim.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ teamExternalId: 'roster-4', isConfirmed: true }),
+    })
+    expect(h.prisma.$transaction).toHaveBeenCalledTimes(1)
+  })
+
+  it('🛑 the season roster of the team they let go stops being theirs, or lineups would still open it', async () => {
+    h.prisma.league.findFirst.mockResolvedValue(OTHER_LEAGUE)
+    h.prisma.leagueTeam.findFirst.mockResolvedValue(UNCLAIMED_TEAM)
+    h.prisma.leagueManagerClaim.findFirst.mockResolvedValueOnce({ id: 'claim-wrong', teamExternalId: 'roster-9', isConfirmed: false })
+    // Opening a lineup had already moved that team's season roster to their account.
+    h.prisma.redraftRoster.findMany.mockResolvedValueOnce([{ id: 'season-9' }])
+    h.prisma.roster.findMany.mockResolvedValueOnce([{ redraftRosterId: 'season-9', playerData: { source_team_id: 'roster-9' } }])
+    h.prisma.leagueTeam.findMany.mockResolvedValueOnce([{ id: 'team-9', externalId: 'roster-9' }])
+
+    await claimExistingLeagueForMember(ARGS)
+
+    expect(h.prisma.redraftRoster.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { leagueId: 'league-abc', ownerId: 'af-user-bob' } }))
+    expect(h.prisma.redraftRoster.update).toHaveBeenCalledWith({ where: { id: 'season-9' }, data: { ownerId: 'team-9' } })
+  })
+
+  it('never gives up a CONFIRMED team: nothing is written and the import carries on as it did', async () => {
+    h.prisma.league.findFirst.mockResolvedValue(OTHER_LEAGUE)
+    h.prisma.leagueTeam.findFirst.mockResolvedValue(UNCLAIMED_TEAM)
+    h.prisma.leagueManagerClaim.findFirst.mockResolvedValueOnce({ id: 'claim-invite', teamExternalId: 'roster-9', isConfirmed: true })
+
+    expect(await claimExistingLeagueForMember(ARGS)).toBeNull()
+
+    expect(h.prisma.leagueManagerClaim.delete).not.toHaveBeenCalled()
+    expect(h.prisma.leagueTeam.updateMany).not.toHaveBeenCalled()
+    expect(h.prisma.leagueManagerClaim.create).not.toHaveBeenCalled()
   })
 })
 

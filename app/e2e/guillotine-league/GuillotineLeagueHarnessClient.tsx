@@ -15,6 +15,7 @@ import { GuillotineWarRoomPanel } from '@/app/league/[leagueId]/tabs/guillotine/
 import { GUILLOTINE_LEAGUE_ID, GUILLOTINE_WEEK, installGuillotineHarnessFetch, type GuillotineHarnessMood, type GuillotineHarnessTab } from './fixtures'
 // LeagueShell loads /core's palette itself (the workspace does not), so the harness must too.
 import '@/components/core-app/af-core.css'
+import SkinPreviewFrame from '../_skin/SkinPreviewFrame'
 
 const TABS = [
   { id: 'guillotine', label: 'Chop' }, { id: 'native_home', label: 'League home' }, { id: 'scores', label: 'Live scores' }, { id: 'war_room', label: 'War Room' },
@@ -64,6 +65,7 @@ export default function GuillotineLeagueHarnessClient({ tab, mood }: { tab: Guil
   return (
     <>
       <SpecialtyLeagueAtmosphere variant="guillotine" mood={mood} />
+      <SkinPreviewFrame type="guillotine" league={league}>
       <NativeLeagueWorkspace
         native
         selectInitialTab={false}
@@ -81,6 +83,7 @@ export default function GuillotineLeagueHarnessClient({ tab, mood }: { tab: Guil
       >
         {body}
       </NativeLeagueWorkspace>
+      </SkinPreviewFrame>
     </>
   )
 }

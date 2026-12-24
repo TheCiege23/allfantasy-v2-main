@@ -4,6 +4,7 @@ import { useState } from 'react'
 import type { UserLeague } from '@/app/dashboard/types'
 import { NativeLeagueWorkspace } from '@/components/league/native/NativeLeagueWorkspace'
 import LeagueChatSurface from '@/components/chat/LeagueChatSurface'
+import SkinPreviewFrame from '../../_skin/SkinPreviewFrame'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { resolveRedraftIdentity } from '@/lib/league-media/redraftIdentity'
 import { FIXTURE_LEAGUE_ID, FIXTURE_VIEWER_ID, fixtureMatchup, fixtureMessages } from './redraftChatFixture'
@@ -99,6 +100,7 @@ export default function RedraftChatHarnessClient({ sport, withScore, withChimmyS
     isCommissioner: true,
   }
   return (
+    <SkinPreviewFrame type="redraft" league={league}>
     <NativeLeagueWorkspace
       native
       league={league}
@@ -125,5 +127,6 @@ export default function RedraftChatHarnessClient({ sport, withScore, withChimmyS
         />
       </div>
     </NativeLeagueWorkspace>
+    </SkinPreviewFrame>
   )
 }

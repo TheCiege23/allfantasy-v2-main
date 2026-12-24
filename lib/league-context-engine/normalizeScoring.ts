@@ -1,4 +1,6 @@
 import type { NormalizedScoringRules } from '@/lib/league-context-engine/types'
+import { footballSlotNames, isFootball } from '@/lib/core-app/slotEligibility'
+import { detectIdpLeague } from '@/lib/idp-kicker-values'
 
 function toFiniteNumber(v: unknown): number | null {
   if (typeof v === 'number' && Number.isFinite(v)) return v
@@ -18,11 +20,6 @@ function absorbNumericMap(
     const n = toFiniteNumber(v)
     if (n != null) into[k] = n
   }
-}
-
-function startersArray(starters: unknown): string[] {
-  if (!Array.isArray(starters)) return []
-  return starters.map((x) => String(x))
 }
 
 /**
@@ -100,14 +97,13 @@ export function normalizeLeagueScoring(args: {
   const tepExtra =
     bonusRecTe != null && rec != null && bonusRecTe > rec ? bonusRecTe - rec : bonusRecTe
 
-  const st = startersArray(args.starters)
+  const st = footballSlotNames(args.starters, args.sport)
   const joined = st.join(',')
   const isSuperflex = /SUPER_FLEX|SFLEX|SUPERFLEX/i.test(joined) || st.includes('SUPER_FLEX')
   const qbCount = st.filter((x) => x === 'QB' || x.includes('QB')).length
   const isTwoQB = qbCount >= 2
-  const idpSlotsPresent = st.some((x) =>
-    ['DE', 'DT', 'LB', 'CB', 'S', 'DL', 'DB', 'IDP_FLEX', 'IDP'].some((p) => x.includes(p)),
-  )
+  // The slot itself, not a letter in it: `SUPER_FLEX` and `D/ST` both contain an S, so every superflex league read as IDP.
+  const idpSlotsPresent = isFootball(args.sport) && detectIdpLeague(st)
 
   let scoringModel: NormalizedScoringRules['scoringModel'] = 'unknown'
   if (Object.keys(pointsByStat).length > 0) scoringModel = 'points'

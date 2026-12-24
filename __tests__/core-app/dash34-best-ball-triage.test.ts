@@ -69,6 +69,14 @@ describe('getDash34Data — best ball has no starters in doubt', () => {
     ])
   })
 
+  it('🛑 a best ball league that stores slot counts gets the same depth alert', { timeout: 60_000 }, async () => {
+    const listed = await getDash34Data('u1', [LEAGUE], new Date('2026-10-14T12:00:00Z'))
+    db.settings = { best_ball: 1, roster_positions: ['QB:1', 'RB:1', 'WR:1', 'TE:1', 'FLEX:1', 'BN:2', 'IR:1'] }
+    const counted = await getDash34Data('u1', [LEAGUE], new Date('2026-10-14T12:00:00Z'))
+    expect(counted.depthAlerts).toEqual([expect.objectContaining({ leagueId: 'L1', position: 'QB', rostered: 3, healthy: 1 })])
+    expect(counted.depthAlerts).toEqual(listed.depthAlerts)
+  })
+
   it('CONTROL: the same roster in a lineup league IS a starter in doubt, with no depth check', { timeout: 60_000 }, async () => {
     db.settings = { roster_positions: ['QB', 'RB', 'WR', 'TE', 'FLEX', 'BN', 'BN'] }
     const result = await getDash34Data('u1', [LEAGUE], new Date())

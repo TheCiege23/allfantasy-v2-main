@@ -6,6 +6,9 @@ const resolveLeagueAccessMock = vi.fn()
 const prismaMock = {
   leagueChatMessage: { findUnique: vi.fn(), update: vi.fn() },
   redraftMatchup: { findUnique: vi.fn() },
+  /* A change takes its turn on the message (lib/chat-core/messageTurn.ts): lock the row, then work. */
+  $queryRaw: async () => [],
+  $transaction: async (work: (tx: unknown) => unknown): Promise<unknown> => work(prismaMock),
 }
 
 vi.mock('@/lib/platform/current-user', () => ({ resolvePlatformUser: resolvePlatformUserMock }))

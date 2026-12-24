@@ -131,6 +131,8 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
   if (lt === 'dynasty' && state.dynastyBestBall === true) {
     conceptSetup.dynastyBestBall = true
   }
+  // League skin (lib/league/leagueCustomSkin.ts): sent only when one is picked, so every other body is unchanged.
+  if (state.leagueSkin) conceptSetup.leagueSkin = state.leagueSkin
   if (lt === 'survivor') {
     conceptSetup.survivorTribeCount = state.survivorTribeCount
     conceptSetup.commissionerParticipationMode = state.survivorCommissionerParticipationMode ?? 'participating_player'

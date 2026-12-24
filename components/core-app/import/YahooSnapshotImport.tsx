@@ -26,7 +26,9 @@ import {
   submitImportCreation,
 } from '@/lib/league-import/LeagueCreationImportSubmissionService'
 import type { YahooSnapshotChecklist } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotModel'
+import type { YahooSnapshotExisting } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotStore'
 import { buildYahooSnapshotBookmarklet } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotBookmarklet'
+import { connectYahooHref } from '@/lib/yahoo/connectYahoo'
 import { OPEN_YAHOO_COPY_PASTE_EVENT, useYahooCopyPasteEnabled } from './yahooCopyPaste'
 
 const ENDPOINT = '/api/leagues/import/yahoo-snapshot'
@@ -125,6 +127,11 @@ export function summarizeSlots(slots: string[]): string {
   return [...counts].map(([slot, n]) => (n > 1 ? `${n} ${slot}` : slot)).join(', ')
 }
 
+/** Connect Yahoo for a pasted league: its Sync page is where the first real read of it then starts. */
+function connectHref(leagueId: string): string {
+  return connectYahooHref(`/core/sync?league=${encodeURIComponent(leagueId)}`)
+}
+
 function Mark({ done }: { done: boolean }) {
   return (
     <span className={done ? 'af-im-ys-mark af-im-ys-mark--done' : 'af-im-ys-mark'} aria-hidden>
@@ -139,6 +146,8 @@ export function YahooSnapshotImport() {
   const [leagueInput, setLeagueInput] = useState('')
   const [sourceId, setSourceId] = useState<string | null>(null)
   const [checklist, setChecklist] = useState<YahooSnapshotChecklist | null>(null)
+  /** The league behind this link, when they already have it. */
+  const [existing, setExisting] = useState<YahooSnapshotExisting | null>(null)
   const [text, setText] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
@@ -174,6 +183,7 @@ export function YahooSnapshotImport() {
       }
       setSourceId(body.sourceId)
       setChecklist(body.checklist)
+      setExisting(body.existing ?? null)
       setPhase({ k: 'collect' })
     } finally {
       setBusy(false)
@@ -205,7 +215,9 @@ export function YahooSnapshotImport() {
       fetch(`${ENDPOINT}?league=${encodeURIComponent(leagueId)}`, { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : null))
         .then((body) => {
-          if (body?.checklist) setChecklist(body.checklist)
+          if (!body?.checklist) return
+          setChecklist(body.checklist)
+          setExisting(body.existing ?? null)
         })
         .catch(() => {})
     }
@@ -239,6 +251,7 @@ export function YahooSnapshotImport() {
         return
       }
       setChecklist(body.checklist)
+      setExisting(body.existing ?? null)
       setNotice(
         body.page === 'roster' && body.team
           ? `Got it: ${body.team}'s roster.`
@@ -262,11 +275,18 @@ export function YahooSnapshotImport() {
         setError(result.error ?? 'We could not build a preview. Check the pages and try again.')
         return
       }
-      setPhase({ k: 'review', preview: toPreviewView(result.data) })
+      const preview = toPreviewView(result.data)
+      /* Pasting it again: they answered both questions the first time. Still theirs to change. */
+      if (existing) {
+        setRunBy((answer) => answer ?? existing.runBy)
+        const theirs = existing.teamId ? preview.teams.find((t) => t.id === existing.teamId)?.id : YAHOO_NO_TEAM
+        setTeamChoice((answer) => answer || (theirs ?? ''))
+      }
+      setPhase({ k: 'review', preview })
     } finally {
       setBusy(false)
     }
-  }, [sourceId])
+  }, [sourceId, existing])
 
   const commit = useCallback(
     async (force: boolean) => {
@@ -324,6 +344,7 @@ export function YahooSnapshotImport() {
       await fetch(`${ENDPOINT}?league=${encodeURIComponent(checklist.leagueId)}`, { method: 'DELETE' }).catch(() => {})
     }
     setChecklist(null)
+    setExisting(null)
     setSourceId(null)
     setText('')
     setFile(null)
@@ -337,6 +358,7 @@ export function YahooSnapshotImport() {
 
   if (!enabled) return null
 
+  const updating = alreadyImported || existing !== null
   const rostersAdded = checklist?.teams.filter((t) => t.hasRoster).length ?? 0
   /* A preview with no teams has nothing to pick from: a commissioner imports with no team, a member cannot. */
   const blockedHint =
@@ -383,8 +405,33 @@ export function YahooSnapshotImport() {
           </form>
         ) : null}
 
-        {phase.k === 'collect' && checklist ? (
+        {phase.k === 'collect' && existing?.live ? (
+          <div className="af-im-fx-done" role="status">
+            <p className="af-im-fx-done-h">{existing.name ?? 'This league'} updates by itself</p>
+            <p className="af-im-fx-note">
+              You already have this league and Yahoo keeps it up to date, so there is nothing to paste.
+            </p>
+            <div className="af-im-ys-row">
+              <a href={`/core?league=${encodeURIComponent(existing.leagueId)}`}>Open league →</a>
+              <a href={`/core/sync?league=${encodeURIComponent(existing.leagueId)}`}>Looks out of date? Sync it →</a>
+              <button type="button" className="af-im-ys-quiet" onClick={() => void startOver()} disabled={busy}>
+                Use a different link
+              </button>
+            </div>
+          </div>
+        ) : phase.k === 'collect' && checklist ? (
           <>
+            {existing ? (
+              <p className="af-im-fx-p" data-testid="yahoo-paste-again">
+                You pasted this league before. Paste its pages again to update it
+                {isImportProviderAvailable('yahoo') ? (
+                  <>
+                    , or <a href={connectHref(existing.leagueId)}>connect Yahoo</a> and it updates itself
+                  </>
+                ) : null}
+                .
+              </p>
+            ) : null}
             <ol className="af-im-ys-list">
               <li>
                 <Mark done={checklist.settings} />
@@ -615,7 +662,7 @@ export function YahooSnapshotImport() {
               <button type="button" className="af-im-ys-quiet" onClick={() => setPhase({ k: 'collect' })} disabled={busy}>
                 ← Back
               </button>
-              {alreadyImported ? (
+              {updating ? (
                 <button type="button" className="af-im-fx-go" onClick={() => void commit(true)} disabled={busy || blockedHint !== null}>
                   {busy ? 'Updating…' : 'Update my existing league'}
                 </button>
@@ -641,6 +688,13 @@ export function YahooSnapshotImport() {
             {phase.member ? (
               <p className="af-im-fx-note">You joined as a member with your team. Commissioner tools stay with the league&apos;s commissioner.</p>
             ) : null}
+            {isImportProviderAvailable('yahoo') ? (
+              <p className="af-im-fx-note" data-testid="yahoo-paste-goes-live">
+                It’s a copy of the pages you pasted, so new scores, trades and lineups won’t reach it yet.{' '}
+                <a href={connectHref(phase.leagueId)}>Connect Yahoo</a> and it keeps itself up to date, with every team
+                and setting where it is.
+              </p>
+            ) : null}
             <p className="af-im-fx-p">
               <a href={`/core?league=${encodeURIComponent(phase.leagueId)}`}>Open league →</a>
             </p>
@@ -653,7 +707,7 @@ export function YahooSnapshotImport() {
           </p>
         ) : null}
 
-        {phase.k !== 'start' && phase.k !== 'done' ? (
+        {phase.k !== 'start' && phase.k !== 'done' && !existing ? (
           <p className="af-im-fx-note">
             This is a copy, not a live connection, so it won&apos;t update by itself. Paste pages again any time to refresh.
           </p>

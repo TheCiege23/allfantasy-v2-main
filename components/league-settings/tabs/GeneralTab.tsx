@@ -12,6 +12,8 @@ import { canChangeDynastyBestBall, DYNASTY_BEST_BALL_KEY, isProDynastyRow, readD
 import { readDynastyExpansion } from '@/lib/redraft/offseason/dynastyExpansionRecord'
 import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
 import { RemoveDynastyTeamsPanel } from '@/components/league-settings/RemoveDynastyTeamsPanel'
+import { LeagueSkinCard } from '@/components/league-settings/LeagueSkinCard'
+import { readLeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 import type { LeagueSettingsTabProps } from '../league-settings-tabs-types'
 import { SETTINGS_CARD_CLASS, SETTINGS_INPUT_CLASS, SETTINGS_LABEL_CLASS, WaiversSection } from './WaiversTab'
 
@@ -230,6 +232,15 @@ export function GeneralTab({
           </label>
         </section>
       ) : null}
+
+      <LeagueSkinCard
+        league={ctx.league}
+        initial={readLeagueCustomSkin(ctx.league.settings)}
+        canEdit={canEdit}
+        hasAfCommissionerSub={hasAfCommissionerSub}
+        cardClassName={SETTINGS_CARD_CLASS}
+        onSave={(skin) => queuePatch({ leagueSkin: skin ?? 'standard' })}
+      />
 
       {showWaivers ? <WaiversSection ctx={ctx} canEdit={canEdit} timezone={timezone} hasAfCommissionerSub={hasAfCommissionerSub} /> : null}
     </div>

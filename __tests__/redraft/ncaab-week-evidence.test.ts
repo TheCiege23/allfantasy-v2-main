@@ -6,7 +6,9 @@ vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 
 const date = (d: string) => new Date(d + 'T00:00:00Z')
 const window = { start: date('2026-12-06'), end: date('2026-12-13') }
-const now = date('2026-12-20')
+// Inside the week the provider gets to correct its minutes; `settledNow` is the first moment after it.
+const now = date('2026-12-19')
+const settledNow = date('2026-12-20')
 const player = { sport: 'NCAAB', playerId: '77', playerName: 'Sam Guard', team: 'School' }
 const game = (day: string, plays = false) => ({
   day, gameId: day.replace(/-/g, '') + (plays ? '-10-11' : '-12-11'),
@@ -38,7 +40,7 @@ function fixture(plays = false) {
     playerGameStat: { findMany: vi.fn().mockResolvedValue(plays ? lines() : []) },
     sportsGame: { findMany: vi.fn().mockResolvedValue(plays ? [result] : []) },
   }
-  const run = () => classifyCollegeWeek(db as never, 2026, window, [player], now)
+  const run = (at = now) => classifyCollegeWeek(db as never, 2026, window, [player], at)
   return { db, run, cache, meta, games, registry }
 }
 
@@ -81,6 +83,39 @@ describe('college basketball week evidence', () => {
     own[5].normalizedStatMap.stats.minutes--
     db.playerGameStat.findMany.mockResolvedValueOnce(own)
     expect((await run()).counts.held).toBe(1)
+  })
+
+  it('stops waiting for a nearly whole own box seven days after the week ends', async () => {
+    const { run, db } = fixture(true)
+    const own = lines()
+    own[5].normalizedStatMap.stats.minutes--
+    db.playerGameStat.findMany.mockResolvedValue(own)
+    expect((await run(new Date(settledNow.getTime() - 1))).counts.held).toBe(1)
+    expect((await run(settledNow)).counts).toEqual({ offWeek: 0, noAppearance: 1, held: 0 })
+    // Points that do not add up are a missing player at any age.
+    own[5].normalizedStatMap.stats.points--
+    expect((await run(date('2027-01-20'))).counts.held).toBe(1)
+  })
+
+  it('accepts only rounding-sized minute gaps once settled', () => {
+    const settled = (minutes: number[], change?: (rows: ReturnType<typeof lines>) => void) => {
+      const rows = lines()
+      minutes.forEach((m, i) => { rows[5 + i].normalizedStatMap.stats.minutes = m })
+      change?.(rows)
+      return completeCollegeBox(result, rows, 'away', true)
+    }
+    expect(settled([36])).toBe(true)
+    expect(settled([44])).toBe(true)
+    expect(settled([35])).toBe(false)
+    expect(settled([34])).toBe(false)
+    // A teammate listed with no minutes counts as none.
+    const blank = (points: number) => (rows: ReturnType<typeof lines>) => {
+      rows.push({ ...rows[5], providerPlayerId: '99', normalizedStatMap: { stats: { player_id: 99, points } } } as never)
+    }
+    expect(settled([], blank(0))).toBe(true)
+    expect(settled([], blank(2))).toBe(false)
+    // An overtime opponent still shows a 200-minute box is missing somebody.
+    expect(settled([], rows => { rows.slice(0, 5).forEach(row => { row.normalizedStatMap.stats.minutes = 45 }) })).toBe(false)
   })
 
   it('requires every team game to be final with both sides accounted for', async () => {

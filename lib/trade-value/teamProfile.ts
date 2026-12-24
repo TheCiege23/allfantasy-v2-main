@@ -68,10 +68,12 @@ export function buildTeamProfile(input: TeamProfileInput): TeamProfile {
   if (stanceSettled && winPct >= 0.58 && seedTopHalf) stance = 'contender'
   else if (stanceSettled && winPct <= 0.4) stance = 'rebuilder'
 
+  // Counted under the name the slot table gives the need: a DST fills DEF, an end fills DL. Counted under his own
+  // name, every team in a league that starts a defense read as weak at it.
   const counts: Record<string, number> = {}
   for (const raw of input.positions) {
     const pos = String(raw || '').toUpperCase()
-    const key = pos === 'DEF' ? 'DST' : pos
+    const key = Object.keys(starterNeedsFromSlots([pos]).needs)[0] ?? pos
     counts[key] = (counts[key] ?? 0) + 1
   }
 

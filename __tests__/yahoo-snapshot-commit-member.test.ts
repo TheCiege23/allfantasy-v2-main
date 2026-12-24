@@ -46,6 +46,7 @@ vi.mock('@/lib/league-import/ImportedLeagueCommitService', () => ({
   ImportedLeagueConvertedError: class ImportedLeagueConvertedError extends Error {},
   ImportedLeagueTombstonedError: class ImportedLeagueTombstonedError extends Error {},
   ImportedLeagueAlreadyHereError: class ImportedLeagueAlreadyHereError extends Error {},
+  ImportedLeagueAlreadyLiveError: class ImportedLeagueAlreadyLiveError extends Error {},
 }))
 
 const SOURCE = 'yahoo-snapshot:424242'

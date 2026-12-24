@@ -156,6 +156,20 @@ describe('the resolver is told what it needs, or it silently returns null', () =
     league.starters = ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'K', 'DEF', 'LB', 'LB', 'DB']
   })
 
+  it('🛑 reads slot counts (ESPN, Yahoo, Fantrax) into the same format and slots', async () => {
+    const ask = async (starters: string[]) => {
+      calls.enrichment.length = 0
+      league.starters = starters
+      await captureRedraftTradeValueSnapshot(baseInput as never)
+      const args = calls.enrichment[0] as { valueFormat?: { qbFormat: string }; idpLeague?: { starterSlots: string[] } }
+      return { qb: args.valueFormat!.qbFormat, slots: [...(args.idpLeague?.starterSlots ?? [])].sort() }
+    }
+    const listed = await ask(['QB', 'RB', 'RB', 'WR', 'FLEX', 'SUPER_FLEX', 'LB', 'LB', 'DB', 'BN'])
+    expect(await ask(['QB:1', 'RB:2', 'WR:1', 'W/R/T:1', 'Q/W/R/T:1', 'LB:2', 'DB:1', 'BN:1'])).toEqual(listed)
+    expect(listed).toMatchObject({ qb: 'SUPERFLEX', slots: expect.arrayContaining(['LB', 'LB', 'DB']) })
+    league.starters = ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'K', 'DEF', 'LB', 'LB', 'DB']
+  })
+
   it("supplies idpLeague with the league's OWN slots and team count", async () => {
     await captureRedraftTradeValueSnapshot(baseInput as never)
     const args = calls.enrichment[0] as {

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { SessionProvider } from 'next-auth/react'
+import { AppMusicDock } from '@/components/app-music/AppMusicDock'
 import { CommsDrawer, type CommsTab } from '@/components/core-app/comms/CommsDrawer'
 import '@/components/core-app/af-core.css'
 
@@ -23,7 +24,7 @@ type SamplePoll = {
 }
 type SampleMessage = {
   id: string
-  senderUserId: string
+  senderUserId: string | null
   senderName: string
   body: string
   createdAt: string
@@ -54,10 +55,26 @@ const SAMPLE_GIFS = [
   gif('crying', 'Crying'),
 ]
 
+/** Emptied by the Unblock button, so a screenshot run can press it. */
+let blockedPeople = [{ userId: 'u8', username: 'loudmouth_larry', displayName: 'Loudmouth Larry' }]
+
+/** Chimmy's draft updates: one draft running (`t7`), one over (`t8`). */
+const DRAFT_UPDATES: Record<string, string[]> = {
+  t7: ['On deck in 5. I have two receivers and a tight end queued for you.', 'You are up in 3 picks. Top of your queue: Drake London, Trey McBride, Jayden Higgins.'],
+  t8: ['That is a wrap. 15 picks in, and your receivers are the best room in the league.'],
+}
+
 const THREADS = new Map<string, SampleMessage[]>()
 function threadStore(threadId: string): SampleMessage[] {
   const existing = THREADS.get(threadId)
   if (existing) return existing
+  if (DRAFT_UPDATES[threadId]) {
+    const updates = DRAFT_UPDATES[threadId].map((body, i, all) => ({
+      id: `${threadId}-${i}`, senderUserId: null, senderName: 'Chimmy', body, messageType: 'draft_intel_queue', createdAt: minsAgo((all.length - i) * 4),
+    }))
+    THREADS.set(threadId, updates)
+    return updates
+  }
   const them = { senderUserId: 'u5', senderName: 'Gridiron Gang' }
   const me = { senderUserId: ME, senderName: 'You' }
   const seeded: SampleMessage[] = [
@@ -90,6 +107,10 @@ function threadStore(threadId: string): SampleMessage[] {
 }
 
 function respond(url: string, method: string, body: unknown): unknown {
+  if (url.includes('/api/music/youtube-search')) {
+    const titles = ['Lofi beats to set your lineup to', 'Sunday pregame mix: three hours of instrumental hip hop', 'Rainy day study beats', 'Late night waiver wire']
+    return { status: 'ok', results: titles.map((title, n) => ({ videoId: `aaaaaaaaaa${n}`, title, channel: `Sample channel ${n + 1}`, thumb: null })) }
+  }
   // next-auth re-reads the session on mount; an empty body signs the viewer out and every "You" message drew on the left.
   if (url.includes('/api/auth/session')) {
     return { user: { id: ME, name: 'You' }, expires: new Date(Date.now() + 864e5).toISOString() }
@@ -152,6 +173,12 @@ function respond(url: string, method: string, body: unknown): unknown {
     }
     return { status: 'ok' }
   }
+  if (url.endsWith('/api/shared/chat/blocked')) return { status: 'ok', blockedUsers: blockedPeople }
+  if (url.endsWith('/api/shared/chat/unblock')) {
+    const id = (body as { blockedUserId?: unknown } | null)?.blockedUserId
+    blockedPeople = blockedPeople.filter((b) => b.userId !== id)
+    return { status: 'ok' }
+  }
   const messagesMatch = url.match(/\/api\/shared\/chat\/threads\/([^/]+)\/messages/)
   if (messagesMatch) {
     const store = threadStore(messagesMatch[1])
@@ -184,6 +211,8 @@ function respond(url: string, method: string, body: unknown): unknown {
         { id: 't1', threadType: 'dm', title: 'Gridiron Gang', lastMessageAt: minsAgo(2), unreadCount: 2, memberCount: 2, context: { lastMessagePreview: 'Would you move Pickens for a 2026 1st?', lastMessageCreatedAt: minsAgo(2), members: [person('u5', 'Gridiron Gang')], otherLastActiveAt: minsAgo(1) } },
         { id: 't2', threadType: 'dm', title: 'Bolt Up', lastMessageAt: minsAgo(18), unreadCount: 0, memberCount: 2, context: { lastMessagePreview: 'lol that waiver bid', lastMessageMine: true, lastMessageSeen: true, lastMessageCreatedAt: minsAgo(18), members: [person('u2', 'Bolt Up')] } },
         { id: 't3', threadType: 'dm', title: 'Hail Mary U', lastMessageAt: minsAgo(60 * 30), unreadCount: 0, memberCount: 2, context: { lastMessagePreview: 'Sup!', lastMessageMine: true, lastMessageCreatedAt: minsAgo(60 * 30), members: [person('u3', 'Hail Mary U')] } },
+        { id: 't7', threadType: 'ai', title: "Chimmy Draft Intel - Dynasty Bros '26", lastMessageAt: minsAgo(9), unreadCount: 0, memberCount: 1, context: { showInDmList: true, archived: false, lastMessagePreview: 'You are up in 3 picks.', lastMessageCreatedAt: minsAgo(9) } },
+        { id: 't8', threadType: 'ai', title: 'Chimmy Draft Intel - Redraft Rumble (Archived)', lastMessageAt: minsAgo(60 * 24 * 90), unreadCount: 0, memberCount: 1, context: { showInDmList: true, archived: true, lastMessagePreview: 'That is a wrap. 15 picks in.', lastMessageCreatedAt: minsAgo(60 * 24 * 90) } },
         { id: 't4', threadType: 'group', title: 'Week 9 · vs Gridiron Gang', lastMessageAt: minsAgo(3), unreadCount: 3, memberCount: 2, context: { lastMessagePreview: 'you sure about benching Kincaid?', lastMessageCreatedAt: minsAgo(3), members: [person('u5', 'Gridiron Gang'), person(ME, 'You')] } },
         { id: 't5', threadType: 'group', title: 'Commish council', lastMessageAt: minsAgo(60 * 50), unreadCount: 0, memberCount: 3, context: { lastMessagePreview: 'vote closes tonight', lastMessageCreatedAt: minsAgo(60 * 50), members: [person('u3', 'Hail Mary U'), person('u4', 'Texan Two-Step'), person(ME, 'You')] } },
         { id: 't6', threadType: 'group', title: "Week 8 · vs Pinto's Bean Store", lastMessageAt: minsAgo(60 * 24 * 12), unreadCount: 0, memberCount: 2, context: { members: [person('u6', "Pinto's Bean Store"), person(ME, 'You')] } },
@@ -231,6 +260,8 @@ export default function CommsDrawerPreviewClient({ tab, league, mode }: { tab: s
         <div aria-hidden style={{ padding: 32, color: mode === 'light' ? '#5c6587' : '#3a4350', fontFamily: 'system-ui', fontSize: 14 }}>
           Sample page behind the chat panel
         </div>
+        {/* The Music tab only drives the player, which the app mounts for signed-in people. */}
+        <AppMusicDock alwaysShow />
         <CommsDrawer
           open
           onClose={() => {}}

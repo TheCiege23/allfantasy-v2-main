@@ -22,10 +22,15 @@ export type ChatDeepLink = {
   threadId: string | null
   messageId: string | null
   leagueId: string | null
+  /** Someone to open a DM with, by username: the "Message" button on a profile. Nothing is sent. */
+  username: string | null
 }
 
 /** The query keys the link uses; removed from the address once the drawer has opened. */
-export const CHAT_DEEP_LINK_KEYS = ['openChat', 'thread', 'message', 'chatLeague'] as const
+export const CHAT_DEEP_LINK_KEYS = ['openChat', 'thread', 'message', 'chatLeague', 'with'] as const
+
+/** Where every plain "Messages" button goes: the chat, open on your DMs. */
+export const MESSAGES_HREF = '/core?openChat=dms'
 
 const TABS: readonly ChatDeepLinkTab[] = ['league', 'chimmy', 'huddle', 'dms']
 
@@ -34,6 +39,18 @@ function cleanId(value: string | null): string | null {
   if (!value) return null
   const v = value.trim()
   return v.length > 0 && v.length <= 128 && /^[A-Za-z0-9_:.-]+$/.test(v) ? v : null
+}
+
+/** A username as people type it (sign-up allows letters, digits and `_`; imported ones allow more). */
+function cleanUsername(value: string | null): string | null {
+  const v = (value ?? '').trim().replace(/^@+/, '')
+  return v.length > 0 && v.length <= 64 && !/[\s<>"'`\\/?#&]/.test(v) ? v : null
+}
+
+/** "Message @username": opens the DM with them, reusing the one you already have. */
+export function startDmHref(username: string): string {
+  const u = username.trim().replace(/^@+/, '')
+  return u ? `${MESSAGES_HREF}&with=${encodeURIComponent(u)}` : MESSAGES_HREF
 }
 
 export function conversationHref(
@@ -62,7 +79,28 @@ export function readChatDeepLink(search: string | URLSearchParams | null | undef
     threadId: cleanId(params.get('thread')),
     messageId: cleanId(params.get('message')),
     leagueId: cleanId(params.get('chatLeague')),
+    username: tab === 'dms' ? cleanUsername(params.get('with')) : null,
   }
+}
+
+/**
+ * An address in the old inbox (`/messages`), as the same place in the chat. Alerts saved or already
+ * sitting on a phone still carry `/messages?thread=…`, and those have to open the chat as well.
+ *
+ * `?tab=ai` is left alone: it is the old inbox's Chimmy screen and carries a question and a league
+ * that this link does not. So is anything that is not the inbox.
+ */
+export function currentChatHref(href: string): string {
+  const match = /^\/messages\/?(?:\?([^#]*))?(?:#.*)?$/.exec(href)
+  if (!match) return href
+  const params = new URLSearchParams(match[1] ?? '')
+  const tab = params.get('tab')
+  if (tab === 'ai') return href
+  const threadId = cleanId(params.get('thread'))
+  if (threadId) return conversationHref(threadId, cleanId(params.get('message')), tab === 'groups' ? 'group' : 'dm')
+  const username = cleanUsername(params.get('start'))
+  if (username) return startDmHref(username)
+  return tab === 'groups' ? '/core?openChat=huddle' : MESSAGES_HREF
 }
 
 /**

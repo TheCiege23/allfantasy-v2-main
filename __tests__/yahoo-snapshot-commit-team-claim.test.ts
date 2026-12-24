@@ -15,6 +15,11 @@ const h = vi.hoisted(() => ({
   persist: vi.fn(),
   applyAttestedCommissioner: vi.fn(async () => ({ teamsUpdated: 1 })),
   snapshotOpen: vi.fn(() => true),
+  AlreadyLive: class ImportedLeagueAlreadyLiveError extends Error {
+    constructor(readonly leagueId: string) {
+      super('This league is already connected to Yahoo')
+    }
+  },
 }))
 
 vi.mock('@/lib/yahoo/yahooAvailability', () => ({
@@ -44,6 +49,7 @@ vi.mock('@/lib/league-import/ImportedLeagueCommitService', () => ({
   ImportedLeagueConvertedError: class ImportedLeagueConvertedError extends Error {},
   ImportedLeagueTombstonedError: class ImportedLeagueTombstonedError extends Error {},
   ImportedLeagueAlreadyHereError: class ImportedLeagueAlreadyHereError extends Error {},
+  ImportedLeagueAlreadyLiveError: h.AlreadyLive,
 }))
 
 import { POST } from '@/app/api/leagues/import/commit/route'
@@ -119,5 +125,20 @@ describe('🛑 a pasted Yahoo league takes the importer’s team', () => {
     const res = await commit({ provider: 'yahoo', sourceId: SOURCE, attestation: ATTEST, claimSourceTeamId: 'nfl.l.424242.t.2' })
     expect(res.status).toBe(400)
     expect(h.persist).not.toHaveBeenCalled()
+  })
+})
+
+describe('pasting a league Yahoo already keeps current', () => {
+  it('🛑 has its own answer, naming the league: "update my existing league" would only be refused again', async () => {
+    h.persist.mockRejectedValue(new h.AlreadyLive('lg-live'))
+    const res = await commit({ provider: 'yahoo', sourceId: SOURCE, attestation: ATTEST })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'This league is already connected to Yahoo', code: 'LEAGUE_ALREADY_LIVE', leagueId: 'lg-live' })
+  })
+
+  it('an import that brought a pasted league to life says so, and any other says it did not', async () => {
+    expect(await (await commit({ provider: 'yahoo', sourceId: SOURCE, attestation: ATTEST })).json()).toMatchObject({ pastedCopyNowLive: false })
+    h.persist.mockResolvedValue({ ...PERSISTED, persisted: { ...PERSISTED.persisted, existed: true, pastedCopyNowLive: true } })
+    expect(await (await commit({ provider: 'yahoo', sourceId: SOURCE, attestation: ATTEST })).json()).toMatchObject({ pastedCopyNowLive: true })
   })
 })

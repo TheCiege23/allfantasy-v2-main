@@ -23,9 +23,13 @@ import { carryAfOwnedLeagueSettings } from '@/lib/league/afOwnedLeagueSettings'
 import { hasIdpRosterSlot } from './idpRosterSlots'
 import { IMPORT_CO_COMMISSIONERS_KEY, importCoCommissionerIds } from '@/lib/league/tournamentCoCommissioners'
 import { notifyCommissionerOfJoin, notifyLeagueMatesOfJoin } from '@/lib/league-join/notifyCommissionerOfJoin'
-import { joinExistingLeagueAsLeagueMate, otherAccountsCopy } from './joinExistingLeagueAsLeagueMate'
-import { equivalentPlatformLeagueIds, platformLeagueIdWhere } from './samePlatformLeague'
-import { isYahooSnapshotYahooSettings } from './yahoo/snapshot/yahooSnapshotModel'
+import { joinExistingLeagueAsLeagueMate, otherAccountsCopy, type OtherAccountsLeague } from './joinExistingLeagueAsLeagueMate'
+import { equivalentPlatformLeagueIds } from './samePlatformLeague'
+import { planOtherPastedYahooCopies } from './yahoo/pastedYahooCopies'
+import { yahooAnsweredForPastedLeague } from './yahoo/pastedLeagueGoesLive'
+import { pastedPagesReadAt } from './yahoo/pastedYahooLeague'
+import { releaseSeasonRosterKeys } from '@/lib/league-runtime/releaseSeasonRosterKeys'
+import { isPastedYahooLeagueSettings, isYahooSnapshotYahooSettings } from './yahoo/snapshot/yahooSnapshotModel'
 import type {
   CanonicalImportBundle,
   ImportProvider,
@@ -51,6 +55,17 @@ export class ImportedLeagueConvertedError extends ImportedLeagueConflictError {
  * did not vouch for them). No second copy is made; they join through the commissioner's invite link.
  */
 export class ImportedLeagueAlreadyHereError extends Error {}
+
+/**
+ * Pages were pasted for a league this account already has and Yahoo already keeps up to date. Never written,
+ * not even with "Update my existing league": a paste is older than what is there and names its teams by where
+ * they stood that day. Its own error, because "update it instead" is the one answer that must not be offered.
+ */
+export class ImportedLeagueAlreadyLiveError extends Error {
+  constructor(readonly leagueId: string) {
+    super("You already have this league, and it updates from Yahoo by itself. There's nothing to paste.")
+  }
+}
 
 /**
  * The user previously DELETED this league and has not confirmed they want it
@@ -120,6 +135,12 @@ export interface PersistImportedLeagueOptions {
    * placed in it. Set by the import route; other callers (a commissioner's own tools) keep creating.
    */
   refuseSecondCopy?: boolean
+  /**
+   * Bring this one league up to date from a read ANOTHER account made, as `userId`'s league. Nothing else is
+   * done in that person's name: no league is created if theirs has gone in the meantime, and the reader's own
+   * record is not filed as theirs. Set only for a pasted Yahoo copy; see `planOtherPastedYahooCopies`.
+   */
+  refreshLeagueId?: string
 }
 
 export interface PersistImportedLeagueResult {
@@ -139,6 +160,8 @@ export interface PersistImportedLeagueResult {
   joinedExisting: boolean
   /** How a team-less league mate joined an existing copy; unset for a team claim or a commissioner. */
   joinedAs?: 'co_owner' | 'viewer'
+  /** This import turned the account's own pasted copy of the league into one that updates from the provider. */
+  pastedCopyNowLive?: boolean
   /**
    * Post-create steps that did not complete.
    *
@@ -661,7 +684,9 @@ async function runHistoricalBackfill(args: {
     )
     return syncYahooHistoricalBackfillAfterImport({
       leagueId: args.leagueId,
-      userId: args.userId,
+      // The account whose Yahoo connection read the league. It is not always the league's owner: a league
+      // mate's read can bring somebody else's pasted copy up to date, and the owner may have no connection.
+      userId: args.normalized.read_as_user_id?.trim() || args.userId,
     })
   }
 
@@ -789,6 +814,27 @@ export async function runBootstrapStep(
 }
 
 /**
+ * One person holds one team per league (`@@unique([leagueId, afUserId])`), so a team this caller only PICKED
+ * from a list is let go before the one the provider proves is theirs can be claimed. A confirmed team is
+ * never given up: that throws, and the caller's transaction claims nothing.
+ */
+async function releaseOwnUnprovenPick(tx: any, args: { leagueId: string; userId: string }): Promise<void> {
+  const { leagueId, userId } = args
+  const ownPick = await tx.leagueManagerClaim.findFirst({
+    where: { leagueId, afUserId: userId },
+    select: { id: true, teamExternalId: true, isConfirmed: true },
+  })
+  if (!ownPick) return
+  if (ownPick.isConfirmed) throw new Error('caller already holds a confirmed team in this league')
+  await tx.leagueManagerClaim.delete({ where: { id: ownPick.id } })
+  await tx.leagueTeam.updateMany({
+    where: { leagueId, externalId: ownPick.teamExternalId, claimedByUserId: userId },
+    data: { claimedByUserId: null },
+  })
+  await releaseSeasonRosterKeys(tx, { leagueId, userId, teamExternalIds: [ownPick.teamExternalId] })
+}
+
+/**
  * The provider has proven `userId` manages `sourceManagerId` in this league. If that team is held by
  * an UNCONFIRMED claim (picked from a list, never proven), make it this caller's confirmed team:
  *
@@ -841,25 +887,15 @@ export async function confirmOrTakeOverUnprovenClaim(args: {
   const displacedUserId = held.claimedByUserId
   try {
     await prisma.$transaction(async (tx: any) => {
-      // This caller's own unconfirmed pick elsewhere in the league, if any, is released first.
-      const ownPick = await tx.leagueManagerClaim.findFirst({
-        where: { leagueId, afUserId: userId },
-        select: { id: true, teamExternalId: true, isConfirmed: true },
-      })
-      if (ownPick?.isConfirmed) throw new Error('caller already holds a confirmed team in this league')
-      if (ownPick) {
-        await tx.leagueManagerClaim.delete({ where: { id: ownPick.id } })
-        await tx.leagueTeam.updateMany({
-          where: { leagueId, externalId: ownPick.teamExternalId, claimedByUserId: userId },
-          data: { claimedByUserId: null },
-        })
-      }
+      await releaseOwnUnprovenPick(tx, { leagueId, userId })
       await tx.leagueManagerClaim.delete({ where: { id: holderClaim.id } })
       const moved = await tx.leagueTeam.updateMany({
         where: { id: held.id, claimedByUserId: displacedUserId },
         data: { claimedByUserId: userId, isOrphan: false },
       })
       if (moved.count !== 1) throw new Error('team changed hands during takeover')
+      // The season roster may be keyed to the account that only picked the team; it is no longer theirs to open.
+      await releaseSeasonRosterKeys(tx, { leagueId, userId: displacedUserId, teamExternalIds: [held.externalId] })
       await tx.leagueManagerClaim.create({
         data: {
           leagueId,
@@ -898,27 +934,13 @@ export async function confirmOrTakeOverUnprovenClaim(args: {
  * the import that would have happened anyway.
  */
 /** Exported for testability; not part of the public import API. */
-export async function claimExistingLeagueForMember(args: {
-  userId: string
+export async function claimExistingLeagueForMember(args: OtherAccountsLeague & {
   provider: ImportProvider
-  platformLeagueId: string
-  seasonYear: number
   sourceManagerId: string
 }): Promise<PersistImportedLeagueResult | null> {
-  const { userId, provider, platformLeagueId, seasonYear, sourceManagerId } = args
+  const { userId, provider, sourceManagerId } = args
 
-  const otherLeague = await (prisma as any).league.findFirst({
-    where: {
-      userId: { not: userId },
-      platform: provider,
-      // The same provider league under any id it is stored by (Fantrax: see samePlatformLeague.ts).
-      platformLeagueId: await platformLeagueIdWhere(provider, platformLeagueId),
-      season: seasonYear,
-    },
-    // Oldest first: with several copies already present, always the same one, never an arbitrary pick.
-    orderBy: { createdAt: 'asc' },
-    select: { id: true, name: true, sport: true },
-  })
+  const otherLeague = (await otherAccountsCopy(args)) as PersistImportedLeagueResult['league'] | null
   if (!otherLeague) return null
 
   /*
@@ -985,12 +1007,15 @@ export async function claimExistingLeagueForMember(args: {
   }
 
   try {
-    await prisma.$transaction([
-      (prisma as any).leagueTeam.update({
+    await prisma.$transaction(async (tx: any) => {
+      // They may have picked the wrong team here before they could prove theirs. Left in place, that pick
+      // failed this claim on the unique key and they joined their own league as a viewer.
+      await releaseOwnUnprovenPick(tx, { leagueId: otherLeague.id, userId })
+      await tx.leagueTeam.update({
         where: { id: team.id },
         data: { claimedByUserId: userId, isOrphan: false },
-      }),
-      (prisma as any).leagueManagerClaim.create({
+      })
+      await tx.leagueManagerClaim.create({
         data: {
           leagueId: otherLeague.id,
           afUserId: userId,
@@ -998,8 +1023,8 @@ export async function claimExistingLeagueForMember(args: {
           platformUserId: sourceManagerId,
           isConfirmed: true,
         },
-      }),
-    ])
+      })
+    })
   } catch (err) {
     /*
      * `@@unique([leagueId, afUserId])` / `@@unique([leagueId, teamExternalId])` on
@@ -1036,18 +1061,9 @@ export async function claimExistingLeagueForMember(args: {
  * Recorded in `League.settings[IMPORT_CO_COMMISSIONERS_KEY]`, which `isTournamentCoCommissioner`
  * reads as co-commissioner — NOT the tournament key, which the tournament sync rewrites wholesale.
  */
-export async function joinExistingLeagueAsCoCommissioner(args: {
-  userId: string
-  provider: ImportProvider
-  platformLeagueId: string
-  seasonYear: number
-}): Promise<PersistImportedLeagueResult | null> {
-  const { userId, provider, platformLeagueId, seasonYear } = args
-  const otherLeague = await (prisma as any).league.findFirst({
-    where: { userId: { not: userId }, platform: provider, platformLeagueId: await platformLeagueIdWhere(provider, platformLeagueId), season: seasonYear },
-    orderBy: { createdAt: 'asc' },
-    select: { id: true, name: true, sport: true },
-  })
+export async function joinExistingLeagueAsCoCommissioner(args: OtherAccountsLeague): Promise<PersistImportedLeagueResult | null> {
+  const { userId } = args
+  const otherLeague = (await otherAccountsCopy(args)) as PersistImportedLeagueResult['league'] | null
   if (!otherLeague) return null
 
   const alreadyCo = await prisma.$transaction(async (tx) => {
@@ -1083,6 +1099,13 @@ export async function persistImportedLeagueFromNormalization(
     typeof normalized.league.season === 'number' && Number.isFinite(normalized.league.season)
       ? normalized.league.season
       : new Date().getFullYear()
+  const resolvedSport = resolveImportedLeagueSport(normalized)
+  const thisLeague: OtherAccountsLeague = { userId, provider, platformLeagueId, seasonYear, sport: resolvedSport }
+  /* Yahoo only, and read before the checks below: a pasted league and a connected one spell the same id two ways. */
+  const yahooIds = provider === 'yahoo'
+    ? await equivalentPlatformLeagueIds(provider, platformLeagueId, { season: seasonYear, sport: resolvedSport })
+    : []
+  const isPaste = provider === 'yahoo' && isYahooSnapshotYahooSettings(normalized.league.yahoo_settings)
 
   /*
    * 🛑 A league already switched to AllFantasy is not imported again beside itself (IN_PLACE_NATIVE_CONVERSION_PLAN.md
@@ -1091,7 +1114,7 @@ export async function persistImportedLeagueFromNormalization(
    */
   const converted = await findConvertedLeague({
     platform: provider,
-    platformLeagueIds: [platformLeagueId, ...(normalized.previous_seasons ?? []).map((s) => s.source_league_id)],
+    platformLeagueIds: [platformLeagueId, ...yahooIds, ...(normalized.previous_seasons ?? []).map((s) => s.source_league_id)],
   })
   if (converted) throw new ImportedLeagueConvertedError(converted.leagueId, converted.leagueName)
 
@@ -1106,17 +1129,40 @@ export async function persistImportedLeagueFromNormalization(
   /*
    * The same account importing the same Fantrax league again (a different "which team is yours?"
    * choice makes a new snapshot, so a new id) refreshes its league instead of adding a copy. The
-   * exact id wins when it exists; otherwise the oldest league stored under a sibling id.
+   * exact id wins when it exists; otherwise the oldest league stored under a sibling id. The same goes for
+   * a Yahoo league this account pasted before it connected Yahoo.
    */
-  const siblingIds = exact ? [] : (await equivalentPlatformLeagueIds(provider, platformLeagueId)).filter((id) => id !== platformLeagueId)
-  const existing = exact ?? (siblingIds.length
+  const siblingIds = exact
+    ? []
+    : (provider === 'yahoo' ? yahooIds : await equivalentPlatformLeagueIds(provider, platformLeagueId)).filter((id) => id !== platformLeagueId)
+  const underSiblingId = !exact && siblingIds.length
     ? await (prisma as any).league.findFirst({
         where: { userId, platform: provider, platformLeagueId: { in: siblingIds }, season: seasonYear },
         orderBy: { createdAt: 'asc' },
       })
-    : null)
+    : null
+  /*
+   * A paste is filed under the number its owner typed. When Yahoo's league with that number has other teams, the
+   * paste is a different league filed under this one's number: it stays as it is, and this one is imported on
+   * its own rather than written over it.
+   */
+  const pasteOfAnotherLeague = provider === 'yahoo' && !isPaste && isPastedYahooLeagueSettings(underSiblingId?.settings) &&
+    !(await yahooAnsweredForPastedLeague(underSiblingId.id, normalized))
+  const existing = exact ?? (pasteOfAnotherLeague ? null : underSiblingId)
 
-  if (existing && !allowUpdateExisting) {
+  if (options.refreshLeagueId && existing?.id !== options.refreshLeagueId) {
+    throw new Error('The league to bring up to date is no longer in that account')
+  }
+  const existingIsPaste = provider === 'yahoo' && isPastedYahooLeagueSettings(existing?.settings)
+  // Yahoo already keeps this account's copy up to date, so pasted pages can only take it backwards.
+  if (existing && isPaste && !existingIsPaste) throw new ImportedLeagueAlreadyLiveError(existing.id)
+  /*
+   * They pasted this league, and now Yahoo itself has answered for it. That is the paste coming to life, not
+   * a second import, so it is not a conflict to confirm: the same row is written, under Yahoo's own id, and
+   * keeps its teams, chat, invites and settings (`rekeyPastedYahooTeams` moves the teams to Yahoo's keys).
+   */
+  const pastedCopyNowLive = Boolean(existing) && existingIsPaste && !isPaste
+  if (existing && !allowUpdateExisting && !pastedCopyNowLive) {
     throw new ImportedLeagueConflictError('This league already exists in your account')
   }
 
@@ -1161,6 +1207,28 @@ export async function persistImportedLeagueFromNormalization(
   }
 
   /*
+   * Another account may hold this Yahoo league as a paste. When Yahoo backs that copy up, this read brings it
+   * up to date as its owner's league and the importer joins it below, on the team Yahoo names as theirs. When
+   * it does not, the copy is left alone and none of the joins below may use it. The rule, and why it is not
+   * simply "join it", is `planOtherPastedYahooCopies`'s.
+   */
+  if (!existing && provider === 'yahoo' && !isPaste && options.importerSourceManagerId) {
+    const others = await planOtherPastedYahooCopies({
+      userId, platformLeagueId, seasonYear, sport: resolvedSport, rosters: normalized.rosters,
+    })
+    thisLeague.notJoinable = others.notJoinable
+    if (others.refresh) {
+      await persistImportedLeagueFromNormalization({
+        userId: others.refresh.ownerUserId,
+        provider,
+        normalized,
+        canonicalBundle,
+        refreshLeagueId: others.refresh.leagueId,
+      })
+    }
+  }
+
+  /*
    * 🛑 A SECOND REAL MEMBER OF THE SAME LEAGUE MUST JOIN THE EXISTING ROW, NOT CREATE A
    * DUPLICATE ONE. `League` is unique on `(userId, platform, platformLeagueId, season)` —
    * userId included — so this check above only ever catches the SAME account re-importing.
@@ -1185,10 +1253,8 @@ export async function persistImportedLeagueFromNormalization(
    */
   if (!existing && options.importerSourceManagerId) {
     const joined = await claimExistingLeagueForMember({
-      userId,
+      ...thisLeague,
       provider,
-      platformLeagueId,
-      seasonYear,
       sourceManagerId: options.importerSourceManagerId,
     })
     if (joined) {
@@ -1226,7 +1292,7 @@ export async function persistImportedLeagueFromNormalization(
 
   // A proven commissioner with no team to claim joins the existing copy rather than making another.
   if (!existing && options.importerIsProvenCommissioner) {
-    const joinedAsCo = await joinExistingLeagueAsCoCommissioner({ userId, provider, platformLeagueId, seasonYear })
+    const joinedAsCo = await joinExistingLeagueAsCoCommissioner(thisLeague)
     if (joinedAsCo) return joinedAsCo
   }
 
@@ -1239,7 +1305,7 @@ export async function persistImportedLeagueFromNormalization(
   if (!existing) {
     if (options.importerSourceManagerId) {
       const mate = await joinExistingLeagueAsLeagueMate({
-        userId, provider, platformLeagueId, seasonYear,
+        ...thisLeague,
         sourceManagerId: options.importerSourceManagerId,
         rosters: normalized.rosters,
       })
@@ -1257,16 +1323,18 @@ export async function persistImportedLeagueFromNormalization(
           incompleteSteps: [],
         }
       }
-    } else if (options.refuseSecondCopy && await otherAccountsCopy({ userId, provider, platformLeagueId, seasonYear })) {
+    } else if (options.refuseSecondCopy && await otherAccountsCopy(thisLeague)) {
       throw new ImportedLeagueAlreadyHereError(
-        'This league is already on AllFantasy. Ask its commissioner for the league invite link to join it.',
+        isPaste
+          ? "This league is already on AllFantasy. Ask its commissioner for the league invite link to join it. If you're the commissioner, connect your Yahoo account and import it that way."
+          : 'This league is already on AllFantasy. Ask its commissioner for the league invite link to join it.',
       )
     }
   }
 
-  const resolvedSport = resolveImportedLeagueSport(normalized)
   const resolvedVariant = resolveImportedLeagueVariant(normalized)
-  const derivedImport = deriveImportStatsFromNormalized(normalized)
+  // The record on this row is its owner's own season, which a read by somebody else does not know.
+  const derivedImport = options.refreshLeagueId ? null : deriveImportStatsFromNormalized(normalized)
   const importStatsPatch = derivedImport
     ? {
         importWins: derivedImport.importWins,
@@ -1326,7 +1394,14 @@ export async function persistImportedLeagueFromNormalization(
     starters: (normalized.league as Record<string, unknown>).roster_positions ?? undefined,
     avatarUrl: normalized.league_branding?.avatar_url ?? undefined,
     settings: settingsJson,
-    syncStatus: 'pending',
+    /*
+     * 'pending' means the background sync will read this league shortly. Nothing reads a pasted one until
+     * somebody connects Yahoo, so it stayed "Syncing" for good, and with no `lastSyncedAt` it "never synced".
+     * It is current as of the day its pages were read, and that is the date every screen should show.
+     */
+    ...(isPaste
+      ? { syncStatus: 'synced', lastSyncedAt: pastedPagesReadAt(normalized.league.yahoo_settings) ?? undefined }
+      : { syncStatus: 'pending' }),
     leagueVariant: resolvedVariant,
     /*
      * 🛑 A RE-IMPORT MUST NOT DOWNGRADE A CLASSIFICATION TO A SHRUG — and `?? undefined`
@@ -1878,6 +1953,7 @@ export async function persistImportedLeagueFromNormalization(
     historicalBackfill,
     existed: Boolean(existing),
     joinedExisting: false,
+    ...(pastedCopyNowLive ? { pastedCopyNowLive } : {}),
     incompleteSteps,
   }
 }

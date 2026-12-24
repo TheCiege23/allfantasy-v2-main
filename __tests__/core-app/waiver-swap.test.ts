@@ -127,8 +127,15 @@ describe('rosterCapacity', () => {
   it('counts every slot but IR and taxi', () => {
     expect(rosterCapacity({ roster_positions: ['QB', 'RB', 'FLEX', 'BN', 'BN', 'IR'] })).toBe(5)
   })
-  it('refuses NAME:count spellings rather than inventing open spots', () => {
-    expect(rosterCapacity({ roster_positions: ['QB:1', 'BN:7'] })).toBeNull()
+  it('counts every spot in `SLOT:COUNT` pairs, IR aside', () => {
+    // An ESPN league on file: 16 active spots, and its teams hold 16 or 17 with one on IR.
+    expect(rosterCapacity({ roster_positions: ['QB:1', 'RB:2', 'WR:2', 'TE:1', 'D/ST:1', 'K:1', 'BE:7', 'IR:1', 'FLEX:1'] })).toBe(16)
+    expect(rosterCapacity({ roster_positions: ['QB:1', 'RB:2', 'WR:2', 'TE:1', 'W/R/T:1', 'K:1', 'DEF:1', 'BN:6', 'IR:2'] })).toBe(15)
+    // Basketball, baseball and hockey spell their injured spots other ways.
+    expect(rosterCapacity({ roster_positions: ['C:2', 'LW:2', 'RW:2', 'D:4', 'G:2', 'BN:4', 'IR+:2', 'NA:1'] })).toBe(16)
+  })
+  it('is null when the counts name no bench — MFL lists its starters only, and that is not the roster', () => {
+    expect(rosterCapacity({ roster_positions: ['QB:1', 'RB:2', 'WR:3', 'TE:1', 'TAXI:5'] })).toBeNull()
   })
   it('is null with no slots on file', () => {
     expect(rosterCapacity({})).toBeNull()

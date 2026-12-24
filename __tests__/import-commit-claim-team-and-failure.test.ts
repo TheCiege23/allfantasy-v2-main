@@ -44,6 +44,7 @@ vi.mock('@/lib/league-import/ImportedLeagueCommitService', () => ({
   ImportedLeagueConflictError: class ImportedLeagueConflictError extends Error {},
   ImportedLeagueTombstonedError: class ImportedLeagueTombstonedError extends Error {},
   ImportedLeagueAlreadyHereError: class ImportedLeagueAlreadyHereError extends Error {},
+  ImportedLeagueAlreadyLiveError: class ImportedLeagueAlreadyLiveError extends Error {},
   // The route names a switched-to-AllFantasy league (conversion plan, step 5); the mock must export it too.
   ImportedLeagueConvertedError: class ImportedLeagueConvertedError extends Error {},
 }))

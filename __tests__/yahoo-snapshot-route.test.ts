@@ -12,6 +12,7 @@
  *   - open or closed, one account cannot read pages without limit: each page is an AI call;
  *   - nor can the whole site: a daily ceiling across every account, which fails closed;
  *   - snapshots are per user: one user's `yahoo-snapshot:<id>` is invisible to another;
+ *   - a page that prints another league's number is refused before it costs anything;
  *   - the import routes let a SNAPSHOT through, never a Yahoo API league;
  *   - a full import of a pasted league requires the commissioner's recorded confirmation.
  */
@@ -24,6 +25,7 @@ const h = vi.hoisted(() => ({
   extract: vi.fn(),
   assertGate: vi.fn(),
   daily: vi.fn(),
+  leagues: vi.fn(),
 }))
 
 /* Yahoo is live, so these run against the config with it switched off: closing it must still close it all. */
@@ -45,6 +47,8 @@ vi.mock('@/lib/prisma', () => ({
         h.store.delete(where.cacheKey)
       },
     },
+    league: { findMany: h.leagues },
+    leagueTeam: { findFirst: async () => ({ externalId: '470.l.987654.t.3' }) },
   },
 }))
 vi.mock('@/lib/rate-limit-daily', () => ({ consumeDailyLimit: h.daily }))
@@ -99,6 +103,8 @@ beforeEach(() => {
   h.extract.mockReset()
   h.daily.mockReset()
   h.daily.mockResolvedValue({ success: true, retryAfterSec: 0 })
+  h.leagues.mockReset()
+  h.leagues.mockResolvedValue([])
   vi.spyOn(console, 'info').mockImplementation(() => {})
 })
 afterEach(() => {
@@ -386,6 +392,52 @@ describe('building a snapshot', () => {
     const res = await POST(postPage(fields as Record<string, string>) as never)
     expect(res.status).toBe(status)
     expect(h.extract).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['another league only', 'League Settings\nLeague ID#:\t123456\nLeague Name:\tOther League', 422],
+    ['this league', 'League Settings\nLeague ID#:\t987654\nLeague Name:\tSunday Funday', 200],
+    ['this league beside another', 'League ID#: 123456 was last year. League ID#: 987654', 200],
+    ['none', 'Sunday Funday standings', 200],
+  ])('checks the league number a page prints against the link: %s', async (_name, text, status) => {
+    signedIn(OWNER)
+    const { POST } = await route()
+    h.extract.mockResolvedValueOnce({ status: 'ok', page: settingsPage })
+    const res = await POST(postPage({ league: LEAGUE_URL, text }) as never)
+    expect(res.status).toBe(status)
+    if (status === 200) return
+    const body = await res.json()
+    expect(body.code).toBe('league_mismatch')
+    expect(body.error).toContain('league 123456')
+    expect(body.error).toContain('league 987654')
+    // A slip of the finger costs no AI read, and none of the day's pages.
+    expect(h.extract).not.toHaveBeenCalled()
+    expect(h.daily).not.toHaveBeenCalled()
+  })
+
+  it('says when the account already has the league, from the link alone', async () => {
+    signedIn(OWNER)
+    h.leagues.mockImplementation(async ({ select }: { select: Record<string, boolean> }) =>
+      select.settings
+        ? [{ id: 'lg-1', userId: OWNER, name: 'Sunday Funday', settings: { yahoo_settings: { scoring_type: 'head' } } }]
+        : [{ platformLeagueId: '470.l.987654' }],
+    )
+    const { GET } = await route()
+    const body = await (await GET(createMockNextRequest(`${ENDPOINT}?league=987654`) as never)).json()
+    expect(body.existing).toEqual({ leagueId: 'lg-1', name: 'Sunday Funday', live: true, runBy: 'me', teamId: '470.l.987654.t.3' })
+    expect(h.leagues).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ platformLeagueId: { in: ['nfl.l.987654', '470.l.987654'] } }) }),
+    )
+  })
+
+  it('a lookup that fails costs only the shortcut: the page still goes in', async () => {
+    signedIn(OWNER)
+    h.leagues.mockRejectedValue(new Error('database is busy'))
+    const { POST } = await route()
+    h.extract.mockResolvedValueOnce({ status: 'ok', page: settingsPage })
+    const res = await POST(postPage({ league: LEAGUE_URL, text: 'x' }) as never)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ page: 'settings', existing: null, checklist: { settings: true } })
   })
 
   it('refuses a screenshot that is not an image', async () => {

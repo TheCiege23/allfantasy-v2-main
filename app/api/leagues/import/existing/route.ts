@@ -10,6 +10,7 @@ import { canCreateSurvivorInRelease, isReservedSurvivorLeague } from '@/lib/surv
 import { deriveSyncFreshness } from '@/lib/shared-services/league-hub/syncFreshness'
 import { collectResyncCandidates } from '@/lib/core-app/resyncableLeagues'
 import { getPausedSyncKeys } from '@/lib/core-app/syncPreferences'
+import { pastedYahooLeague } from '@/lib/league-import/yahoo/pastedYahooLeague'
 
 export const dynamic = 'force-dynamic'
 
@@ -71,6 +72,7 @@ export async function GET(request: Request) {
         ...(manage && r.userId === userId && r.platform === 'sleeper' && r.sport?.toLowerCase() === 'nfl'
           ? { canRepairHistory: true, historyHealth: readSleeperHistoryHealth(r.settings) } : {}),
         syncKey: keys.get(r.id) ?? null,
+        pasted: pastedYahooLeague(r) !== null,
         paused: paused?.has(`${r.platform}:${r.platformLeagueId}`) ?? false,
         freshness: deriveSyncFreshness({
           provider: r.platform ?? '', syncStatus: r.syncStatus, lastSyncedAt: r.lastSyncedAt,

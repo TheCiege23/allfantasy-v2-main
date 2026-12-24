@@ -1,3 +1,4 @@
+import type { LeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 import type { PirateNativeBaseFormat } from '@/lib/pirate/creation'
 import { KOTH_DEFAULT_RULES, normalizeKingOfTheHillRules, type KingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
 import { KOTH_DEFAULT_TEAMS, KOTH_TEAM_COUNTS } from '@/lib/king-of-the-hill/creation'
@@ -216,6 +217,8 @@ export interface CreateLeagueV2State {
   guillotineBestBall: boolean
   /** Dynasty only: lineups set themselves — every team plays its best lineup (lib/dynasty/dynastyBestBall.ts). */
   dynastyBestBall: boolean
+  /** The league skin picked at creation (lib/league/leagueCustomSkin.ts); null = the standard look. AF Commissioner. */
+  leagueSkin?: LeagueCustomSkin | null
   /**
    * Guilly: two-week elimination periods (lib/guillotine/eliminationPeriods.ts). Absent = the sport's default
    * (MLB two weeks, everything else one; lib/guillotine/sportCreationDefaults.ts).
@@ -445,6 +448,7 @@ export const DEFAULT_V2_STATE: CreateLeagueV2State = {
   medianGame: false,
   guillotineBestBall: false,
   dynastyBestBall: false,
+  leagueSkin: null,
   draftDate: '',
   draftTime: '',
   draftScheduleLater: false,

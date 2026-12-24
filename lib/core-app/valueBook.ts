@@ -49,6 +49,7 @@ import {
   readProviderKeeperFact,
   resolveLeagueConcept,
 } from '@/lib/league/leagueConceptOptions'
+import { slotNamesOf } from './slotEligibility'
 
 /** The three columns that identify a book in `PlayerValueSnapshot`. */
 export type ValueBook = {
@@ -167,8 +168,7 @@ export function keeperShareFromSettings(settings: unknown): number | null {
   const raw = [s.max_keepers, s.keeper_max_keepers, s.keeperMaxKeepers, s.keeperCount].find(
     (v) => typeof v === 'number' && Number.isFinite(v) && v > 0,
   ) as number | undefined
-  const positions = Array.isArray(s.roster_positions) ? s.roster_positions : []
-  const roster = positions.filter((p) => String(p ?? '').toUpperCase() !== 'IR').length
+  const roster = slotNamesOf(s.roster_positions).filter((p) => p !== 'IR').length
   if (!raw || roster === 0) return null
   return Math.min(1, raw / roster)
 }

@@ -6,6 +6,7 @@ import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
 import type { GradeInputs } from '@/lib/decision-os/trade/tradeGradeInputs'
 import { explainPlayerValue, type ScoringContext, type ValueBasis } from '@/lib/trade-value/valueEngine'
 import { newestProjectionSeason } from '@/lib/af-projections/readAfProjections'
+import { footballSlotNames } from '@/lib/core-app/slotEligibility'
 import { AF_SNAPSHOT_SCORING_FORMAT } from '@/lib/af-projections/types'
 import { normalizePlayerName } from '@/lib/player-identity/playerIdentityResolution'
 import { MAX_NAME_CANDIDATES, extractPlayerNameCandidates, splitSides } from './tradeSentence'
@@ -102,7 +103,7 @@ function isDynastyVariant(league: DescribedTradeLeague | null): boolean {
  */
 export function scoringContextFor(league: DescribedTradeLeague): ScoringContext {
   const starterSlots = Array.isArray(league.starters)
-    ? (league.starters as unknown[]).filter((x): x is string => typeof x === 'string')
+    ? footballSlotNames((league.starters as unknown[]).filter((x) => typeof x === 'string'))
     : null
 
   if (starterSlots && starterSlots.length > 0 && league.teamCount && league.teamCount >= 2) {

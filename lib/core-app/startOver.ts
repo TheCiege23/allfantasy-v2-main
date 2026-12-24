@@ -51,6 +51,8 @@ export function pickStartOver(args: {
   starters: readonly string[]
   /** The league's starting slots in lineup order, or null when not stored. */
   slots: string[] | null
+  /** Every seat the league starts, in no order (`startingSeats`) — used when the exact slot is unknown. */
+  seats?: string[] | null
   playerById: (id: string) => { name: string; position: string | null; team?: string | null } | undefined
   /** Points under this league's scoring, or null when he cannot be priced. */
   priceOf: (id: string) => number | null
@@ -70,7 +72,7 @@ export function pickStartOver(args: {
     const slot = slotForStarterIndex(slots, starters.length, i)
     const eligible = slot
       ? canFillSlot(slot, benched.position)
-      : shareAnySlot(slots, benched.position, row.position)
+      : shareAnySlot(slots ?? args.seats ?? null, benched.position, row.position)
     if (!eligible) continue
 
     const pts = priceOf(id)

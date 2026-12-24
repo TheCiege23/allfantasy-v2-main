@@ -6,6 +6,7 @@ import ChimmyVoiceSettingsCard from "@/components/settings/ChimmyVoiceSettingsCa
 import ChimmyPreferencesCard from "@/components/settings/ChimmyPreferencesCard"
 import AutoCoachSettingsCard from "@/components/settings/AutoCoachSettingsCard"
 import LeagueListPreferencesCard from "@/components/settings/LeagueListPreferencesCard"
+import PersonalSkinCard from "@/components/settings/PersonalSkinCard"
 import { useThemeMode } from "@/components/theme/ThemeProvider"
 import { useLanguage } from "@/components/i18n/LanguageProviderClient"
 import { DEFAULT_THEME, normalizeStoredTheme, type ThemeId } from "@/lib/theme"
@@ -318,6 +319,9 @@ export function PreferencesSettingsSection({
 
       {/* Favorite / hide / order the universal My Team view's leagues. Saves on change. */}
       <LeagueListPreferencesCard />
+
+      {/* A manager's own skin (AF Pro). Saves on change through /api/user/personal-skin. */}
+      <PersonalSkinCard />
 
       <div className="flex flex-wrap items-center gap-2">
         <button
