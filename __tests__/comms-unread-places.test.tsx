@@ -19,6 +19,7 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), info: vi.fn(), success: vi.f
 
 import CommsDock from '@/components/core-app/comms/CommsDock'
 import CommsDrawer, { type CommsDrawerProps } from '@/components/core-app/comms/CommsDrawer'
+import { UnreadPlaces } from '@/components/core-app/comms/UnreadPlaces'
 import { inAppPath, readUnreadPlaces, type UnreadPlace } from '@/lib/chat-core/unreadPlace'
 
 const place = (over: Partial<UnreadPlace>): UnreadPlace => ({
@@ -227,6 +228,22 @@ describe('the bubble hands the list over', () => {
     fireEvent.click(screen.getByRole('button', { name: /2/ }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([u, init]) => String(u) === '/api/chat/unread' && !(init as RequestInit)?.method)).toBe(true))
     expect(rows()).toHaveLength(2)
+  })
+})
+
+describe('in Spanish', () => {
+  const props = { compact: false, expanded: false, onExpand: () => {}, onPick: () => {} }
+  const crown = place({ preview: '👑 Week 4: the crown changes hands.', previewEs: '👑 Semana 4: la corona cambia de manos.' })
+
+  it('shows and reads out the app’s own posts in the reader’s language, and a person’s words as written', () => {
+    const view = render(<UnreadPlaces {...props} places={[crown, DM]} language="es" />)
+    expect(rows()).toEqual([
+      'Work League, Liga, 1 sin leer, 👑 Semana 4: la corona cambia de manos.',
+      expect.stringMatching(/^Sam, .*, You up\?$/),
+    ])
+    expect(screen.getByText('👑 Semana 4: la corona cambia de manos.')).toBeTruthy()
+    view.rerender(<UnreadPlaces {...props} places={[crown, DM]} language="en" />)
+    expect(rows()[0]).toBe('Work League, League, 1 unread, 👑 Week 4: the crown changes hands.')
   })
 })
 
