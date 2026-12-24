@@ -14,8 +14,11 @@ vi.mock('@/lib/prisma', () => ({
   prisma: {
     leagueTeam: { findMany: mockTeamFindMany },
     leagueSyncState: { findMany: mockStateFindMany },
+    roster: { findMany: async () => [] },
   },
 }))
+// The check-first step has its own suite (import-os/lineup-check-first.test.ts); with nothing stored it always syncs.
+vi.mock('@/lib/sleeper-client', () => ({ getLeagueRosters: async () => [] }))
 vi.mock('@/lib/import-os/collector/syncConnectedSleeperLeague', () => ({ syncConnectedLeague: mockSync }))
 
 import { lineupRefreshCandidates, RECENT_ATTEMPT_MS, refreshLineupsNow } from '@/lib/import-os/collector/lineupRefresh'

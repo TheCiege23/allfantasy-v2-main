@@ -9,8 +9,8 @@
  * Chimmy's "Refresh" under a stale answer. It can only NARROW: the filter runs inside the query over
  * the caller's own claimed teams, so naming a league they hold no team in refreshes nothing.
  *
- * The client loops while `remaining > 0` (a league takes ~2s; sixty-five do not fit one request),
- * then reloads the page. Rate limited per user: a loop is a handful of posts, a stuck button is not.
+ * The client loops while `remaining > 0`, then reloads the page. An account-wide run checks each Sleeper league
+ * with one request and syncs only the ones that moved; those are `refreshed`, the rest `unchanged`. Rate limited per user: a loop is a handful of posts, a stuck button is not.
  *
  * Also run automatically by the /core shell (components/core-app/useLineupAutoSync.ts) on opening the
  * app, returning to it, and opening a league.
@@ -55,6 +55,7 @@ export async function POST(request: Request) {
     total: result.total,
     remaining: result.remaining,
     refreshed: count('refreshed'),
+    unchanged: count('unchanged'),
     busy: count('busy'),
     skipped: count('skipped'),
     failed: count('failed'),

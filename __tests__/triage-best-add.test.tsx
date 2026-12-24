@@ -8,6 +8,17 @@ import { Dash3ATriage, type TriageBookRow } from '@/components/core-app/screens/
 import { bestAddCtaText, bestAddFrom, bestAddHref } from '@/components/core-app/screens/TriageBestAdd'
 import { fixAllSummary } from '@/components/core-app/screens/Dash3ATriageView'
 
+/* These cards wait for the page to finish loading (its own suite: core-app/after-page-load.test.ts). `hold` keeps them waiting. */
+const page = vi.hoisted(() => ({ hold: false, run: [] as Array<() => void> }))
+vi.mock('@/lib/core-app/afterPageLoad', async (original) => ({
+  ...(await original<typeof import('@/lib/core-app/afterPageLoad')>()),
+  afterPageLoad: (run: () => void) => {
+    if (page.hold) page.run.push(run)
+    else run()
+    return () => {}
+  },
+}))
+
 const NOW = new Date('2026-10-16T13:00:00Z')
 
 function row(over: Partial<TriageBookRow> = {}): TriageBookRow {
@@ -43,7 +54,7 @@ const boardCalls = (m: ReturnType<typeof vi.fn>) =>
 const okBoard = (candidates: unknown[]) => vi.fn(async (url: unknown) =>
   String(url).includes('view=waiver-board') ? new Response(JSON.stringify({ state: 'ok', candidates })) : new Response('{}'))
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { vi.unstubAllGlobals(); page.hold = false; page.run = [] })
 
 describe('the free-agent button', () => {
   it('reads as the add, with what he is worth to your lineup', () => {
@@ -77,6 +88,27 @@ describe('the triage card asks for the best add on demand', () => {
     expect(url).toContain('unavailable=12500')
     const cta = [...container.querySelectorAll('.af-triage-cta')].find((a) => a.textContent?.startsWith('Add '))
     expect(cta?.getAttribute('href')).toBe('/core/waivers?league=g26&player=9493&out=12500')
+  })
+
+  it('asks nothing until the page has loaded, then one board at a time', async () => {
+    let open = 0
+    let most = 0
+    const fetchMock = vi.fn(async (url: unknown) => {
+      if (!String(url).includes('view=waiver-board')) return new Response('{}')
+      most = Math.max(most, ++open)
+      await new Promise((r) => setTimeout(r, 5))
+      open -= 1
+      return new Response(JSON.stringify({ state: 'ok', candidates: [] }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    page.hold = true
+    const leagues = ['w1', 'w2'].map((id) => ({ id, name: id, platform: 'sleeper', imageUrl: null, slot: 'starter' as const }))
+    render(<Dash3ATriage book={[row({ leagues, startingIn: 2 })]} now={NOW} />)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(boardCalls(fetchMock)).toEqual([])
+    page.run.forEach((run) => run())
+    await waitFor(() => expect(boardCalls(fetchMock).length).toBe(2))
+    expect(most).toBe(1)
   })
 
   it('caps the asks across the whole card, so the home never fans out', async () => {

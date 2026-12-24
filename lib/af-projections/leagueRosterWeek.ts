@@ -94,7 +94,7 @@ async function storedOrBuiltBoard(
   if (stored && age >= 0 && age < ROSTER_WEEK_BOARD_TTL_MS) return { board: stored.data as Board, source: 'stored' }
   if (stored && age >= 0 && age < ROSTER_WEEK_BOARD_TTL_MS + ROSTER_WEEK_BOARD_SERVE_STALE_MS) {
     // Served now; the next view gets the rebuilt one. A failed rebuild leaves the stored board as it was.
-    rebuildBoard(key, leagueId, week, rosterIds).catch(() => undefined)
+    rebuildBehindTheView(key, leagueId, week, rosterIds)
     return { board: stored.data as Board, source: 'stale' }
   }
   return { board: await rebuildBoard(key, leagueId, week, rosterIds), source: 'built' }
@@ -118,6 +118,38 @@ function rebuildBoard(key: string, leagueId: string, week: number, rosterIds: st
   }
   build.then(release, release)
   return build
+}
+
+/**
+ * Rebuilds nobody is waiting for take turns, one at a time (2026-12-24).
+ *
+ * ⚠ THEY USED TO START TOGETHER. The pool below bounds the boards a view WAITS for; a stale one was handed back at
+ * once, so its rebuild left the pool and ran beside all the others. Nearly every return visit to /core finds 42-66
+ * stale boards, and each rebuild scores a full season of players — all on the thread rendering that page.
+ */
+const waiting = new Map<string, () => Promise<unknown>>()
+let working = false
+function rebuildBehindTheView(key: string, leagueId: string, week: number, rosterIds: string[]): void {
+  if (waiting.has(key) || rebuilding.has(key)) return
+  waiting.set(key, () => rebuildBoard(key, leagueId, week, rosterIds))
+  if (!working) void workThroughRebuilds()
+}
+async function workThroughRebuilds(): Promise<void> {
+  working = true
+  try {
+    for (;;) {
+      // Let requests that arrived during the last build go first.
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      const next = waiting.entries().next()
+      if (next.done) return
+      const [key, rebuild] = next.value
+      const build = rebuild()
+      waiting.delete(key)
+      await build.catch(() => undefined)
+    }
+  } finally {
+    working = false
+  }
 }
 
 let tier: DurableCacheTier | null | undefined

@@ -27,10 +27,24 @@
  * call starts leagues until its time budget is spent and reports `remaining`. It is stateless: a
  * league attempted inside `RECENT_ATTEMPT_MS` is not "remaining", so the next call naturally moves
  * on, and a double-click cannot refresh the same league twice.
+ *
+ * ── CHECK FIRST, SYNC WHAT MOVED (2026-12-24) ─────────────────────────────────
+ *
+ * The /core shell runs this for every league on every open. Late in a season one league's sync is about twenty-five
+ * provider requests, so one 20 s round cost about 20 s of processor time on the single thread that was also
+ * rendering the page, and up to three rounds ran. An account-wide run now asks Sleeper for each league's rosters
+ * (one request) and syncs only the leagues whose lineups moved.
+ *
+ * ⚠ A CHECK IS STAMPED ON `lastSuccessfulSyncAt`, NEVER ON `lastAttemptedSyncAt`. The active lane picks its leagues
+ * by the second one; writing it here would push back the lane's own sync, which is what keeps matchups, scores and
+ * transactions current for a manager who keeps the app open.
+ *
+ * Naming one league still runs its full sync: that caller asked for that league, whatever moved in it.
  */
 import { prisma } from '@/lib/prisma'
 import { buildRunKey } from './enumerate'
 import { ACTIVE_LANE_SUFFIX, ACTIVE_SYNC_CADENCE_MINUTES } from './activeSyncLane'
+import { sleeperLineupsMoved } from './sleeperLineupCheck'
 import { syncConnectedLeague, type SyncConnectedDeps, type SyncConnectedResult } from './syncConnectedSleeperLeague'
 import { SYNCABLE_PROVIDERS, type LeagueSyncConnection } from './types'
 import type { ImportProvider } from '@/lib/league-import/types'
@@ -46,8 +60,8 @@ const CONCURRENCY = 5
 type LineupRefreshOutcome = {
   runKey: string
   provider: string
-  /** refreshed = rosters written; busy = the lane or another click holds the lock; skipped = the collector declined (no credentials, league gone); failed = it threw or failed. */
-  status: 'refreshed' | 'busy' | 'skipped' | 'failed'
+  /** refreshed = the league was synced and moved; unchanged = checked, nothing had moved; busy = the lane or another click holds the lock; skipped = the collector declined (no credentials, league gone); failed = it threw or failed. */
+  status: 'refreshed' | 'unchanged' | 'busy' | 'skipped' | 'failed'
   reason?: string
 }
 
@@ -92,13 +106,35 @@ export async function lineupRefreshCandidates(
   return [...byKey.values()]
 }
 
-function outcomeOf(connection: LeagueSyncConnection, sync: SyncConnectedResult): LineupRefreshOutcome {
+/** `knownToMatter`: a check already saw a lineup move, or the caller named this league. */
+function outcomeOf(connection: LeagueSyncConnection, sync: SyncConnectedResult, knownToMatter: boolean): LineupRefreshOutcome {
   const base = { runKey: connection.runKey, provider: connection.provider }
   const status = sync.status ?? sync.result?.status
+  if (status === 'completed' && !knownToMatter && sync.rosterChangedLeagueIds?.length === 0) return { ...base, status: 'unchanged' }
   if (status === 'completed' || status === 'partial') return { ...base, status: 'refreshed' }
   if (status === 'locked') return { ...base, status: 'busy', reason: 'already refreshing' }
   if (status === 'failed') return { ...base, status: 'failed', reason: sync.warning ?? 'the refresh failed' }
   return { ...base, status: 'skipped', reason: sync.reason ?? sync.warning ?? 'not refreshed' }
+}
+
+/**
+ * Leagues proven current by the check alone. Best-effort: a lost stamp only means they are checked again.
+ *
+ * ⚠ `Roster.updatedAt` IS PART OF IT. The bootstrap advances it on an unchanged roster because "Lineups as of" and
+ * the game-day staleness line read it as "when this lineup was last read"; a check is such a read.
+ */
+async function stampChecked(checked: LeagueSyncConnection[]): Promise<void> {
+  if (checked.length === 0) return
+  const at = new Date()
+  const league = { platform: checked[0].provider, platformLeagueId: { in: checked.map((c) => c.externalLeagueId) }, season: checked[0].season }
+  await Promise.all([
+    prisma.roster.updateMany({ where: { league }, data: { updatedAt: at } }),
+    prisma.leagueSyncState.updateMany({
+      where: { runKey: { in: checked.map((c) => c.runKey) } },
+      data: { lastSuccessfulSyncAt: at },
+    }),
+    prisma.league.updateMany({ where: league, data: { lastSyncedAt: at } }),
+  ]).catch(() => undefined)
 }
 
 export async function refreshLineupsNow(input: {
@@ -119,20 +155,30 @@ export async function refreshLineupsNow(input: {
 
   const states = await prisma.leagueSyncState.findMany({
     where: { runKey: { in: candidates.map((c) => c.runKey) } },
-    select: { runKey: true, lastAttemptedSyncAt: true },
+    select: { runKey: true, lastAttemptedSyncAt: true, lastSuccessfulSyncAt: true },
   })
-  const attemptedAt = new Map(states.map((s) => [s.runKey, s.lastAttemptedSyncAt?.getTime() ?? 0]))
+  // A check is recorded as a success only (see the header), so the later of the two is when we last looked.
+  const attemptedAt = new Map(
+    states.map((s) => [s.runKey, Math.max(s.lastAttemptedSyncAt?.getTime() ?? 0, s.lastSuccessfulSyncAt?.getTime() ?? 0)]),
+  )
   // Oldest attempt first; anything attempted in the last few minutes is already current enough.
   const todo = candidates
     .filter((c) => now.getTime() - (attemptedAt.get(c.runKey) ?? 0) >= RECENT_ATTEMPT_MS)
     .sort((a, b) => (attemptedAt.get(a.runKey) ?? 0) - (attemptedAt.get(b.runKey) ?? 0))
 
   const attempted: LineupRefreshOutcome[] = []
+  const checked: LeagueSyncConnection[] = []
   let next = 0
   const worker = async () => {
     while (next < todo.length && Date.now() - startedAt < budgetMs) {
       const connection = todo[next++]
       try {
+        const checkFirst = !input.leagueId && connection.provider === 'sleeper'
+        if (checkFirst && !(await sleeperLineupsMoved(connection))) {
+          checked.push(connection)
+          attempted.push({ runKey: connection.runKey, provider: connection.provider, status: 'unchanged' })
+          continue
+        }
         const sync = await syncConnectedLeague(connection, now, {
           ...input.deps,
           force: true,
@@ -141,7 +187,7 @@ export async function refreshLineupsNow(input: {
           matchupStaleThresholdMs: ACTIVE_SYNC_CADENCE_MINUTES * 60_000,
           runTimeoutMs: LINEUP_REFRESH_LEAGUE_TIMEOUT_MS,
         })
-        attempted.push(outcomeOf(connection, sync))
+        attempted.push(outcomeOf(connection, sync, checkFirst || Boolean(input.leagueId)))
       } catch (err) {
         // Never echo the error text: a provider URL can carry a credential (CLAUDE.md, Credentials).
         void err
@@ -150,6 +196,7 @@ export async function refreshLineupsNow(input: {
     }
   }
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, todo.length) }, worker))
+  await stampChecked(checked)
 
   return { total: candidates.length, attempted, remaining: Math.max(0, todo.length - next) }
 }
