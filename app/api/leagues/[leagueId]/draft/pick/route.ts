@@ -141,15 +141,13 @@ export const POST = withTimedRoute('draft_pick', async (
   let effectiveRosterId = source === 'commissioner' ? expectedRosterId : (rosterId ?? expectedRosterId)
 
   // Check if user is commissioner - if so, allow drafting for any roster
-  const [isComm, executionMode] = await Promise.all([
-    canCommissionerAct(leagueId, userId, 'league'),
-    getDraftUISettingsForLeague(leagueId).then(ui => ui.executionMode).catch(() => null),
-  ])
+  const isComm = await canCommissionerAct(leagueId, userId, 'league')
   if (source === 'commissioner' && !isComm) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
   // An auto draft takes no pick by hand (autoDraftPickRule.ts). A settings read that fails refuses
   // nothing: a pick is never lost to this check.
+  const executionMode = await getDraftUISettingsForLeague(leagueId).then((ui) => ui.executionMode).catch(() => null)
   if (refusesHandPickInAutoDraft(executionMode, source)) {
     return NextResponse.json(
       { error: AUTO_DRAFT_HAND_PICK_ERROR, code: DRAFT_PICK_AUTO_DRAFT },
@@ -344,10 +342,14 @@ export const POST = withTimedRoute('draft_pick', async (
           ).catch(() => {})
         }
       } catch (_) {}
-      return buildSessionSnapshot(leagueId, new Date(), undefined, { skipRepair: true })
+      const updated = await buildSessionSnapshot(leagueId, new Date(), undefined, { skipRepair: true })
+      return updated
     })(),
     getCurrentUserRosterIdForLeague(leagueId, userId),
-    nonplayer ? undefined : draftPickSportsEvidence(leagueId, body.playerId ?? body.player_id, String(playerName).trim()),
+    (async () => {
+      const sportsDataDecision = nonplayer ? undefined : await draftPickSportsEvidence(leagueId, body.playerId ?? body.player_id, String(playerName).trim())
+      return sportsDataDecision
+    })(),
     offlineCommissionerPick ? undefined : notifyOnTheClockAfterPick(leagueId),
   ])
   if (!offlineCommissionerPick) void (async () => {
