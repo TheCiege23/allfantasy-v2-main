@@ -229,14 +229,14 @@ describe('the sentence', () => {
       for (const dropCount of [1, 2, 3]) {
         const said = crownSentence({ lose: 0.45, dropCount }, who)
         const alone = tradeVisualCopy(said, 'es')
-        expect(alone).toMatch(/corona.*45%.*waivers/)
+        expect(alone).toMatch(/corona.*45%.*lista de agentes libres/)
         expect(alone).not.toMatch(english)
         const both = tradeVisualCopy(`${windowSentence(contending, who)} ${said}`, 'es')
         expect(both).toContain(alone)
         expect(both).not.toMatch(english)
       }
       const reason = `this player could go to waivers if ${who === 'you' ? 'you lose' : 'they lose'} the crown`
-      expect(tradeVisualCopy(reason, 'es')).toMatch(/^este jugador podría ir a waivers si pierde[sn] la corona$/)
+      expect(tradeVisualCopy(reason, 'es')).toMatch(/^este jugador podría pasar a la lista de agentes libres si pierde[sn] la corona$/)
     }
   })
 })
