@@ -24,16 +24,17 @@ module.exports=async function chain({league,db,managers,login,play}){
     assert.ok(r.ok&&data&&!data.error,path.split('/').pop()+' '+r.status+' '+String(data?.error||data?.code||''))
     return data
   }
-  assert.equal(league.leagueSize,6)
+  const size=managers.length
+  assert.equal(league.leagueSize,size)
   assert.equal(league.userId,managers[0])
   const room=await db.draftSession.findFirstOrThrow({where:{leagueId}})
   log('created',year,room.id,room.draftType,room.rounds,room.auctionBudgetPerTeam,league.playoffTeams,league.playoffStartWeek)
   assert.equal(room.status,'pre_draft')
   assert.equal(room.draftType,'auction')
   assert.equal(room.auctionBudgetPerTeam,270)
-  for(let i=1;i<6;i++)await post(i,'/api/leagues/join',{code:league.settings.inviteCode})
+  for(let i=1;i<size;i++)await post(i,'/api/leagues/join',{code:league.settings.inviteCode})
   const teams=await db.roster.findMany({where:{leagueId}})
-  assert.equal(teams.length,6)
+  assert.equal(teams.length,size)
   const ids=managers.map(user=>teams.find(t=>t.platformUserId===user)?.id)
   assert.ok(ids.every(Boolean),'join did not populate six teams')
   const base='/api/leagues/'+leagueId
@@ -68,13 +69,13 @@ module.exports=async function chain({league,db,managers,login,play}){
   for(const id of ids)assert.equal(opened.auctionBudgets[id],270)
   const expire=id=>db.draftSession.update({where:{id},data:{timerEndAt:new Date(0)}})
   const order=opened.slotOrder.map(s=>s.rosterId)
-  const total=6*opened.rounds
+  const total=size*opened.rounds
   for(let n=0;n<total;n++){
     const vet={playerId:'test-'+leagueId+'-vet-'+n,playerName:'Veteran '+n,position:pos,team:'FA'}
     const current=await db.draftSession.findUniqueOrThrow({where:{id:room.id},select:{auctionState:true}})
-    const nominator=order[current.auctionState.nominationOrderIndex%6]
-    const winner=order[(n+1)%6]
-    const amount=n<6?12+n:3
+    const nominator=order[current.auctionState.nominationOrderIndex%size]
+    const winner=order[(n+1)%size]
+    const amount=n<size?12+n:3
     if(n===0){
       await post(ids.indexOf(nominator),draft+'auction/nominate',vet)
       await post(ids.indexOf(winner),draft+'auction/bid',{amount,contractYears:3})
@@ -120,8 +121,8 @@ module.exports=async function chain({league,db,managers,login,play}){
   assert.ok(settings.draftDateUtc)
   const {getDraftOrderModeAndLotteryConfig}=require('../lib/draft-lottery/lotteryConfigStorage')
   const lottery=(await getDraftOrderModeAndLotteryConfig(leagueId)).lotteryLastResult
-  assert.equal(lottery?.slotOrder?.length,6,'lottery not recorded')
-  const entries=Array.from({length:Math.max(40,rookie.rounds*6+4)},(_,i)=>({
+  assert.equal(lottery?.slotOrder?.length,size,'lottery not recorded')
+  const entries=Array.from({length:Math.max(40,rookie.rounds*size+4)},(_,i)=>({
     playerId:'test-'+leagueId+'-rookie-'+i,name:'Rookie '+i,position:pos,team:'FA',isRookie:true,adp:i+1,
   }))
   if(sport==='NFL'){
@@ -138,9 +139,9 @@ module.exports=async function chain({league,db,managers,login,play}){
   assert.equal(live.status,'in_progress','start '+JSON.stringify(start).slice(0,120))
   assert.deepEqual(live.slotOrder.map(s=>s.rosterId),lottery.slotOrder.map(s=>s.rosterId))
   log('rookie',live.id,method,live.rounds)
-  for(let n=0;n<live.rounds*6;n++){
+  for(let n=0;n<live.rounds*size;n++){
     const slot=method==='auction'?(await findRoom(live.id)).auctionState.nominationOrderIndex:
-      method==='snake'&&Math.floor(n/6)%2?5-n%6:n%6
+      method==='snake'&&Math.floor(n/size)%2?size-1-n%size:n%size
     const rosterId=live.slotOrder[slot].rosterId
     const player={playerId:entries[n].playerId,playerName:entries[n].name,position:pos,team:'FA'}
     if(method==='auction'){
@@ -154,7 +155,7 @@ module.exports=async function chain({league,db,managers,login,play}){
   }
   const done=await findRoom(live.id)
   assert.equal(done.status,'completed')
-  assert.equal(done.picks.length,6*live.rounds)
+  assert.equal(done.picks.length,size*live.rounds)
   const contracts=await db.playerContract.findMany({where:{leagueId}})
   assert.equal(contracts.length,vets.length+done.picks.length)
   for(const pick of done.picks){

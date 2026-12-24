@@ -58,7 +58,7 @@ module.exports = async function play(db, leagueId, seasonId, owners, position, f
   const teams = await db.redraftRoster.findMany({ where: { seasonId } })
   const scores = new Map()
   const players = []
-  assert.equal(teams.length, 6)
+  assert.equal(teams.length, owners.length)
   for (const team of teams) {
     const idx = owners.indexOf(team.ownerId)
     const roster = await db.redraftRosterPlayer.findMany({ where: { rosterId: team.id, droppedAt: null } })
@@ -88,7 +88,7 @@ module.exports = async function play(db, leagueId, seasonId, owners, position, f
       const result = await seal(week)
       assert.ok(result.finalized, 'seal ' + week + ' ' + result.refusal)
       const games = await db.redraftMatchup.findMany({ where: { seasonId, week } })
-      assert.equal(games.length, 3)
+      assert.equal(games.length, owners.length/2)
       for (const game of games) {
         assert.equal(game.homeScore, scores.get(game.homeRosterId), 'home score ' + week + ' ' + game.homeScore)
         assert.equal(game.awayScore, scores.get(game.awayRosterId))
@@ -121,6 +121,6 @@ module.exports = async function play(db, leagueId, seasonId, owners, position, f
   await post()
   const titles = await db.leagueChampionship.findMany({ where: { leagueId, season } })
   assert.equal(titles.length, 1, 'champion count ' + titles.length)
-  assert.equal(titles[0].championUserId, owners[5])
+  assert.equal(titles[0].championUserId, owners.at(-1))
   console.log('RESULT season', sport, season, row.playoffStartWeek - 1, 'weeks plus playoffs')
 }

@@ -350,7 +350,7 @@ async function run() {
     }
   } else if (E.CAP_QA_INTERRUPTED) await reclaimFixture(E.CAP_QA_INTERRUPTED)
   assert.equal(await db.league.count(), 0, 'Dedicated test database must be empty')
-  const managers = Array.from({ length: 6 }, () => randomUUID())
+  const managers = Array.from({ length: E.CAP_QA_CHAIN==='1'?8:6 }, () => randomUUID())
   const browser = E.CAP_QA_BROWSER === '1' ? await openBrowser() : null
   try {
     const tenantId = 'allfantasy'

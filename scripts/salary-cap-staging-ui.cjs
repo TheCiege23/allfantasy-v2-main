@@ -100,7 +100,7 @@ module.exports=async function creation({browser,uid,login,db,sport,mobile,contin
     await fill('g30-league-name',name)
     await click('g30-team-count-decrease')
     await click('g30-team-count-increase')
-    await fill('g30-team-count',continueLeague?'6':'8')
+    await fill('g30-team-count','8')
     await click('g30-privacy-public')
     await click('g30-privacy-private')
     await click('g30-next')
