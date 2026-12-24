@@ -51,6 +51,10 @@ jobs:
       PERF_BUDGET_CLS: "0.1"
       PERF_BUDGET_INP_MS: "250"
       AF_NEXT_DIST_DIR: .next-build-fix
+      # The runner has 16 GB. The normal build may use a 20 GB heap and renders pages in several
+      # workers at once, and the runner died in that step or hung until the job limit on 11 of the 14
+      # nights to 2026-12-24 (#5012). This is the app's own low-memory build (next.config.js).
+      AF_LOCAL_LOW_MEMORY: "1"
 
     steps:
       - uses: actions/checkout@v4
