@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { afterPageLoad } from '@/lib/core-app/afterPageLoad'
 
 /**
  * Your win probability per league, for the league list's odds bar — from `/api/core/rail-odds`,
@@ -10,6 +11,9 @@ import { useEffect, useState } from 'react'
  * when it opens and reuses the answer across every /core screen until it ages out. While games are
  * live it ages out sooner, so the bar follows the score. A failed read draws no bar, never a stale
  * guess presented as fresh: the last good answer is kept only within its own age limit.
+ *
+ * ⚠ THE FIRST ASK WAITS FOR THE SCREEN BEHIND THE LIST. The board covers every league, and on the open of a
+ * 100-league account it took 4-7 s of the thread that was still rendering the home's cards.
  */
 const IDLE_TTL_MS = 5 * 60_000
 const LIVE_TTL_MS = 90_000
@@ -63,11 +67,14 @@ export function useRailOdds(enabled: boolean): Record<string, number> {
         if (live) setOdds(fresh(shared, Date.now()) ? shared.odds : {})
       })
     }
-    read()
+    let cancel = () => {}
+    if (fresh(shared, Date.now())) read()
+    else cancel = afterPageLoad(read, 0)
     // Re-read when the shared answer ages out, while the list stays open.
     const timer = window.setInterval(read, LIVE_TTL_MS)
     return () => {
       live = false
+      cancel()
       window.clearInterval(timer)
     }
   }, [enabled])
