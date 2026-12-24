@@ -87,3 +87,9 @@ it('shows a rank range on ties and withholds incompatible category scenarios',()
   expect(tableRace([{...rows[0],wins:0},...rows.slice(1)],'u1','categories',2)?.scenarios).toBeUndefined()
   expect(tableRace([{...rows[0],pointsFor:27.5},...rows.slice(1)],'u1','roto',2)?.scenarios?.at(-1)?.tied).toBe(1)
 })
+
+it('ignores assigned preseason ranks when the import has no recorded competition',()=>{
+  const preseason=rows.map(r=>({...r,pointsFor:0,wins:0,losses:0,ties:0}))
+  for(const mode of ['season-points','roto','categories','points-only'] as const)
+    expect(tableRace(preseason,'u1',mode,2)).toBeNull()
+})

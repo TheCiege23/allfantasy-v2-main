@@ -684,8 +684,14 @@ export async function loadOutlookInputs(userId: string, leagues: LeagueInput[], 
     }
     const weeks = [...new Set(remaining.map((g) => g.week))].sort((a, b) => a - b)
     const knownIds = history.knownRosterIds.get(pid)
+    if (!nativeWeeklyLeague(effectiveLeague) && knownIds && knownIds.size > byRoster.size) {
+      withheld.push({ ...statusRow, kind: 'unavailable',
+        reason: 'The imported schedule is missing teams. Playoff projections need the full field.' })
+      continue
+    }
     // Missing teams, weeks or unpaired future games must never prove a clinch.
     const completeQualificationSchedule = endWeek != null && endWeek > 0 && endWeek <= 100
+      && [...pairs.values()].every(pair=>pair.ids.length===2 && pair.ids[0]!==pair.ids[1])
       && knownIds != null && knownIds.size === byRoster.size && [...knownIds].every(id => byRoster.has(id))
       && [...byRoster].every(([id, list]) => Array.from({ length: endWeek }, (_, i) => i + 1).every(week =>
         list.some(r => r.week === week && ((final(r) && (r.scored === true || r.pointsFor > 0 || r.pointsAgainst > 0))

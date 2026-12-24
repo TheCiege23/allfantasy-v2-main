@@ -23,6 +23,9 @@ export function tableRace(rows: Row[], userId: string, mode: TableMode, spots: n
   if (!userId || mine.length!==1 || rows.length<2) return null
   if (rows.some(t=>!t.currentRank || t.currentRank<1 || !Number.isInteger(t.currentRank) || t.currentRank>rows.length)) return null
   if (!rows.some(t=>t.currentRank===1) || !rows.some(t=>t.currentRank!>1)) return null
+  // Some imports assign ordinal ranks before any games have been scored.
+  if (!rows.some(r=>r.wins>0 || r.losses>0 || r.ties>0 ||
+      (mode!=='categories' && Number.isFinite(r.pointsFor) && r.pointsFor!==0))) return null
   const me = mine[0]
   const rank = me.currentRank!
   const field = (mode==='categories'||mode==='points-only') && spots && spots>0 && spots<rows.length ? spots : null
