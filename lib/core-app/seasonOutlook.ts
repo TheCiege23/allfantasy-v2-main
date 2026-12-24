@@ -178,6 +178,13 @@ export type OutlookAssumptions = {
 }
 
 export type OutlookLeague = {
+  sport?: string
+  push?: {
+    certified: boolean
+    injuriesCurrent: boolean
+    evidence: import('../decision-os/playoff-push/postseason').PushEvidence | null
+    regularMean: number | null
+  }
   /** Current scoring period of this model, distinct from a later pending scenario week. */
   period?: number
   leagueId: string
@@ -366,6 +373,7 @@ function describeWhatDecidesIt(
 export { describeTeamOutlook } from './outlookCopy'
 
 export type Prepared = {
+  regularMeans?: Map<string, number>
   period?: number
   statusCanBeCertified: boolean
   league: LeagueInput
@@ -716,6 +724,10 @@ export async function loadOutlookInputs(userId: string, leagues: LeagueInput[], 
     missing.push('Weekly scores are independent draws: bye weeks, injuries and trades only enter through the scenario tools.')
 
     prepared.push({
+      regularMeans: new Map(simTeams.map(t => {
+        const n = byRoster.get(t.rosterId)?.filter(playedRow).length ?? 0
+        return [t.rosterId, n ? t.pointsFor / n : NaN]
+      })),
       period: history.periodsByLeague.get(pid)?.week,
       // A median league is never certified — `canCertifyWeeklyPlayoffStatus` already refuses a stated
       // one, and an inferred one is the same league.
@@ -938,6 +950,7 @@ export async function getSeasonOutlook(
     out.push({
       leagueId: p.league.id,
       leagueName: p.leagueName,
+      sport: sportOf.get(p.league.id) ?? p.league.sport ?? '',
       platform: String(p.league.platform ?? 'manual').toLowerCase(),
       season: p.season,
       period: p.period,
@@ -1117,6 +1130,10 @@ export async function getSeasonOutlook(
     if (league && p) {
       const names = new Map<string, string>()
       for (const t of league.teams) if (t.name) names.set(t.rosterId, t.name)
+      const me = league.you
+      const evidence = me ? import('../decision-os/playoff-push/evidence').then(({ readPushEvidence }) =>
+        readPushEvidence(league.leagueId, league.season, league.platform, nativeWeeklyLeague(p.league),
+          me.rosterId, p.period, league.teams.map(t => t.rosterId))).catch(() => null) : null
       const loaded = await loadScenarioModel({
         leagueId: league.leagueId,
         userId,
@@ -1130,6 +1147,13 @@ export async function getSeasonOutlook(
         names,
         now,
       }).catch(() => null)
+      const mean = me && p.regularMeans?.get(me.rosterId)
+      league.push = {
+        certified: p.statusCanBeCertified,
+        regularMean: mean != null && Number.isFinite(mean) ? mean : null,
+        evidence: await evidence,
+        injuriesCurrent: league.sport === 'NFL' && !!loaded && !loaded.model.refusal && !loaded.injuryFeedNote,
+      }
       if (loaded) {
         const swing = swingByLeague[league.leagueId] ?? null
         const insights = league.you

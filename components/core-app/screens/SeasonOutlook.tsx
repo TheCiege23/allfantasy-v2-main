@@ -2,6 +2,7 @@
 
 import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
+import { PushPortfolio } from '../outlook/PlayoffPush'
 import type { SeasonOutlook as SeasonOutlookData } from '@/lib/core-app/seasonOutlook'
 import type { FreshnessMeta } from '@/lib/sports-os/freshness'
 import { kickoffDayLabel } from '@/lib/core-app/kickoffLabel'
@@ -104,6 +105,7 @@ export function SeasonOutlook({ data, freshness = null }: SeasonOutlookProps) {
 
       {hasLeagues ? (
         <>
+          <PushPortfolio leagues={data.leagues} />
           {/* Value first: each label finishes its figure's sentence ("3 · already clinched"). */}
           <StatStrip
             className="af-so-tiles"

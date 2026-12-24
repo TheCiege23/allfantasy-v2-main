@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { PlayoffPush } from '../outlook/PlayoffPush'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { OutlookLeague, SwingMatchup } from '@/lib/core-app/seasonOutlook'
 import type { FreshnessMeta } from '@/lib/sports-os/freshness'
@@ -348,6 +349,7 @@ export function SeasonOutlookLeague({ league, swing, basis, priorities = [], fre
       <div id="so-panel" role="tabpanel" aria-labelledby={`so-tab-${tab}`} className="af-olk-panel" tabIndex={0}>
         {tab === 'path' ? (
           <>
+            <PlayoffPush league={league} />
             <Clinch league={league} swing={swing} />
             {league.milestones ? (
               <MilestonePanel m={league.milestones} playoffTeams={league.playoffTeams} />
