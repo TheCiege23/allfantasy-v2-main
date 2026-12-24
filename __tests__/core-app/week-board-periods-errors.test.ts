@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({ rows: vi.fn(), teams: vi.fn(), facts: vi.fn(), metadata: vi.fn(), finished: vi.fn() }))
 vi.mock('@/lib/core-app/finishedNflWeeks', () => ({ loadFinishedNflWeeks: mocks.finished }))
+vi.mock('@/lib/core-app/weeklyResultRows', async () =>
+  (await import('@/__tests__/helpers/weeklyResultRowsMock')).weeklyResultRowsFromPrisma())
 vi.mock('@/lib/prisma', () => ({ prisma: {
   weeklyMatchup: { findMany: mocks.rows }, leagueTeam: { findMany: mocks.teams },
   matchupFact: { findMany: mocks.facts }, sportsGame: { findMany: vi.fn(async () => []) },

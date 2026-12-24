@@ -24,6 +24,8 @@ vi.mock('@/lib/core-app/scout', () => ({
   getLeagueEliminations: vi.fn(async () => (h.eliminated ? { eliminated: h.eliminated } : null)),
 }))
 
+vi.mock('@/lib/core-app/weeklyResultRows', async () =>
+  (await import('@/__tests__/helpers/weeklyResultRowsMock')).weeklyResultRowsFromPrisma())
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     $queryRaw: vi.fn(async () => h.leagueMetadata.season != null ? [{ id: 'L1', platformLeagueId: 'sl-1', sport: 'NFL', ...h.leagueMetadata }] : []),

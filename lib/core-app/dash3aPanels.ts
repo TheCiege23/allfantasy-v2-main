@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { readWeeklyResults } from './weeklyResultRows'
 import { sleeperIdsBySportWhere } from '@/lib/player-identity/externalIdNamespace'
 import { buildRosterIdMap } from './rosterIdMatch'
 import { isForeignIdSpace, sleeperReadableRosters } from './rosterIdSpace'
@@ -355,22 +356,10 @@ export async function getRivalRecords(
    * loop below — on a 60-league account that is 60 awaited round-trips to
    * render four rows, the same fan-out shape that took production Postgres to
    * the 53200 OOM. Same pattern as weekAll.ts: fetch every league's rows in
-   * one `leagueId: { in: [...] }` query with only the columns used, group in
-   * JS, and let the loop read its own league's slice from the map.
+   * one packed read (`weeklyResultRows.ts`), group in JS, and let the loop read
+   * its own league's slice from the map.
    */
-  const allRows = await prisma.weeklyMatchup
-    .findMany({
-      where: { leagueId: { in: leagues.map((l) => l.platformLeagueId) } },
-      select: {
-        leagueId: true,
-        seasonYear: true,
-        week: true,
-        rosterId: true,
-        matchupId: true,
-        pointsFor: true,
-      },
-    })
-    .catch(fellBack)
+  const allRows = await readWeeklyResults(leagues.map((l) => l.platformLeagueId)).catch(fellBack)
 
   /*
    * The element type, not `typeof allRows`: the `.catch(fellBack)` above makes
