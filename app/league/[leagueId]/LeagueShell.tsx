@@ -384,7 +384,7 @@ export type LeagueShellProps = {
    * our snapshot uuid. Omitted (undefined) → `league.platformLeagueId`, as before.
    */
   sourceLinkLeagueId?: string | null
-  /** An imported Fantrax league's week by its own period dates, for the War Room. Null for every other league. */
+  /** An imported Fantrax league's week by its own period dates, for the War Room and Matchup tabs. Null for every other league. */
   calendarWeek?: number | null
   playoffBracket?: PlayoffBracketStatus
   competitionTrackerEnabled?: boolean
@@ -2851,6 +2851,8 @@ function LeagueTabRouter({
   // A best ball Guilly league keeps the classic tab like a Best Ball league: its lineup sets itself. The same
   // test the lineup saves refuse by (guillotineBestBall.ts `lineupSetsItself`), so no editor is shown for a
   // save that would be refused.
+  // The Matchup tab opens on `league.currentWeek`: the week saved at the last sync, which a stalled sync leaves behind.
+  const matchupLeague = calendarWeek != null ? { ...selectedLeague, currentWeek: calendarWeek } : selectedLeague
   const nativeScreen = nativeScreenFor(activeTab, {
     hosted: isNativePlatform(selectedLeague.platform),
     inWorkspace: nativeScreens,
@@ -2900,7 +2902,7 @@ function LeagueTabRouter({
       case 'matchup':
         // No schedule exists until the draft ends (it is generated then), so there is no matchup to show.
         if (isPredraftLifecycle) return <MatchupAfterDraftNote onGoToDraft={() => onSelectTab('draft')} />
-        return oneLeagueWeek(<NativeMatchupScreen league={selectedLeague} onSelectTab={goTo} />)
+        return oneLeagueWeek(<NativeMatchupScreen league={matchupLeague} onSelectTab={goTo} />)
       case 'lineup':
         // Imported dynasty teams use the roster branch below. Their provider
         // roster may have no AF starter template for the native editor.
@@ -3000,7 +3002,7 @@ function LeagueTabRouter({
       if (guillyTabKind(selectedLeague, isNativePlatform(selectedLeague.platform)) === 'native') {
         return <GuillotineTab leagueId={leagueId} sport={sport} leagueName={selectedLeague.name} />
       }
-      return oneLeagueWeek(<MatchupTabContainer league={selectedLeague} />)
+      return oneLeagueWeek(<MatchupTabContainer league={matchupLeague} />)
     case 'schedule':
       if (isNflRedraftCoreDashboardFromUserLeague(selectedLeague)) {
         return <CanonicalRedraftScheduleTab leagueId={leagueId} isCommissioner={isCommissioner} platform={selectedLeague.platform} />

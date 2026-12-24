@@ -16,6 +16,7 @@
  */
 import { prisma } from '@/lib/prisma'
 import { resolveFantraxSeasonPosition, type FantraxLeagueInfo } from '@/lib/league-import/fantrax/fantraxApi'
+import { dailySportWeekForInstant } from '@/lib/season-week/dailySportSeasonStarts'
 import { DAILY_SPORT_SEASON_SHAPE, playoffStartWeekFor, type DailySeasonSport } from '@/lib/sportConfig/dailySportSeasonShape'
 
 /** `League.playoffStartWeek`'s `@default` in prisma/schema.prisma. On a Fantrax import it means "nobody said". */
@@ -118,13 +119,35 @@ export function storedFantraxPeriod(
   season: number,
   now: Date = new Date(),
 ): number | null {
+  return resolveFantraxSeasonPosition({ scoringPeriods: datedPeriods(league, season) }, now)?.period ?? null
+}
+
+/** The stored periods that carry both dates. Undated ones would all read as "live" and answer 1 all season. */
+function datedPeriods(league: StoredFantraxLeague | null | undefined, season: number) {
   const scoringPeriods = storedFantraxSettings(league, season)?.scoringPeriods
-  if (!Array.isArray(scoringPeriods)) return null
-  // Undated periods would all read as "live" and answer 1 for the whole season.
-  const dated = (scoringPeriods as NonNullable<FantraxLeagueInfo['scoringPeriods']>).filter(
+  if (!Array.isArray(scoringPeriods)) return []
+  return (scoringPeriods as NonNullable<FantraxLeagueInfo['scoringPeriods']>).filter(
     (p) => Number.isFinite(Date.parse(p?.startDate ?? '')) && Number.isFinite(Date.parse(p?.endDate ?? '')),
   )
-  return resolveFantraxSeasonPosition({ scoringPeriods: dated }, now)?.period ?? null
+}
+
+/**
+ * The SPORT's week that covers one of the league's periods: the week to look up real games and player
+ * projections by. In a league that started late, period 8 is played in NBA week 10.
+ *
+ * Read at the middle of the period, because the two turn over a day apart: Fantrax on Monday, the sport's
+ * week on the weekday of its opener. Null under the same conditions as `storedFantraxPeriod`, for a period
+ * with no dates, and for a sport whose opener is not known.
+ */
+export function storedFantraxSportWeek(
+  league: (StoredFantraxLeague & { sport: string | null }) | null | undefined,
+  season: number,
+  period: number,
+): number | null {
+  const found = datedPeriods(league, season).find((p) => Number(p.number) === period)
+  if (!found) return null
+  const middle = (Date.parse(found.startDate ?? '') + Date.parse(found.endDate ?? '')) / 2
+  return dailySportWeekForInstant(league?.sport, season, new Date(middle))
 }
 
 interface StoredSeasonRow {
