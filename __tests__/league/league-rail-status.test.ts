@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { adjacentLeagueId, leagueRailStatus, unreadBadgeText } from '@/lib/league/leagueRailStatus'
-import { tallyLeagueUnread } from '@/lib/chat-core/leagueUnreadTally'
+import { tallyLeagueUnread, unreadSinceMarks } from '@/lib/chat-core/leagueUnreadTally'
 import type { RailMatchupSummary } from '@/components/core-app/AfCoreShell'
 
 const h2h = (yourScore: number, opponentScore: number, scored = true): RailMatchupSummary => ({
@@ -64,16 +64,21 @@ describe('unreadBadgeText / adjacentLeagueId', () => {
 describe('tallyLeagueUnread (per-league badge = the bubble’s own count)', () => {
   const at = (m: number) => new Date(Date.UTC(2026, 9, 18, 12, m))
   it('splits the league count per league and skips rows older than the read mark', () => {
-    const t = tallyLeagueUnread(
+    const unread = unreadSinceMarks(
       [
-        { leagueId: 'L1', createdAt: at(10), mentionedUserIds: ['u1'] },
-        { leagueId: 'L1', createdAt: at(1), mentionedUserIds: [] },
-        { leagueId: 'L2', createdAt: at(30), mentionedUserIds: [] },
-        { leagueId: 'L2', createdAt: at(31), mentionedUserIds: [] },
+        { id: 'a', leagueId: 'L1', createdAt: at(10), mentionedUserIds: ['u1'] },
+        { id: 'b', leagueId: 'L1', createdAt: at(1), mentionedUserIds: [] },
+        { id: 'c', leagueId: 'L2', createdAt: at(30), mentionedUserIds: [] },
+        { id: 'd', leagueId: 'L2', createdAt: at(31), mentionedUserIds: [] },
       ],
       new Map([['L1', at(5)]]),
-      'u1',
     )
-    expect(t).toEqual({ count: 3, mentions: 1, byLeague: { L1: 1, L2: 2 } })
+    expect(tallyLeagueUnread(unread, 'u1')).toEqual({
+      count: 3,
+      mentions: 1,
+      byLeague: { L1: 1, L2: 2 },
+      mentionsByLeague: { L1: 1 },
+      latestByLeague: { L1: { id: 'a', createdAt: at(10) }, L2: { id: 'd', createdAt: at(31) } },
+    })
   })
 })

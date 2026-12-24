@@ -5550,3 +5550,91 @@ html[data-mode='light'] .af-core.af-shell[data-dynasty-background=true] .af-cm[d
   line-height: 1.45;
   text-align: center;
 }
+
+/*
+ * ── Where your unread messages are (2026-12-24, UnreadPlaces) ── a short list between the tabs and the
+ * open tab. Three rows at most until asked for more, and it scrolls inside itself, so it can never push
+ * the conversation or the message box off a short screen. Gone while a phone's keyboard is up.
+ */
+.af-cm .af-cm-unread {
+  flex: none;
+  max-height: 44%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 8px 8px;
+  border-bottom: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+.af-cm[data-keyboard='open'] .af-cm-unread { display: none; }
+.af-cm .af-cm-unread .af-cm-section-label { margin: 8px 8px 2px; }
+.af-cm .af-cm-unread-list { margin: 0; padding: 0; list-style: none; }
+.af-cm .af-cm-unread-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.af-cm .af-cm-unread-row:hover { background: var(--cm-raised); }
+.af-cm .af-cm-unread-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.af-cm .af-cm-unread-av {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+}
+/* A league is a square and a person is a circle, the same as the league list and the DM list. */
+.af-cm .af-cm-unread-av[data-kind='league'],
+.af-cm .af-cm-unread-av[data-kind='chimmy'] {
+  border-radius: 10px;
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  color: var(--accent);
+}
+.af-cm .af-cm-unread-av .af-cm-dmrow-initials { font-size: 12px; }
+.af-cm .af-cm-unread-av[data-kind='league'] .af-cm-dmrow-initials { color: inherit; }
+.af-cm .af-cm-unread-main { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 1px; }
+.af-cm .af-cm-unread-top { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.af-cm .af-cm-unread-top > b {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 750;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.af-cm .af-cm-unread-top > span { flex: none; font-size: 11.5px; color: var(--muted); }
+.af-cm .af-cm-unread-preview {
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--text2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.af-cm .af-cm-unread-more {
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+/* The New message box starts the DMs and Huddle tabs; keep it off the line above it. */
+.af-cm .af-cm-panel > .af-cm-start-thread { margin-top: 10px; }
+/* Try again sits under centred words. */
+.af-cm .af-cm-empty .af-cm-retryrow { justify-content: center; margin-top: 12px; }
+.af-cm .af-cm-empty .af-cm-retry { min-height: 44px; }

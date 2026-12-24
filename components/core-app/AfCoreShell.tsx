@@ -27,6 +27,7 @@ import { TeamFollowPrompt } from '@/components/follows/TeamFollowPrompt'
 import CommsDock from '@/components/core-app/comms/CommsDock'
 import type { CommsLeague } from '@/components/core-app/comms/CommsDrawer'
 import type { ChimmyPlanAllowanceView } from '@/lib/chimmy/planAllowanceView'
+import type { UnreadPlace } from '@/lib/chat-core/unreadPlace'
 import { AfCrest } from '@/components/core-app/AfCrest'
 import { CoreNavIcon } from '@/components/core-app/CoreNavIcon'
 import { Crown } from 'lucide-react'
@@ -605,6 +606,8 @@ type AfCoreShellProps = {
     unread?: number
     /** Of those, how many name you. Badged louder — see CommsDock. */
     mentions?: number
+    /** Which league chats, DMs, huddles and Chimmy checks `unread` is made of. */
+    unreadPlaces?: UnreadPlace[]
   } | null
   /** Unread count for the Notifications nav badge. Omitted when zero. */
   notificationCount?: number
@@ -3856,6 +3859,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           supportEmail={comms.supportEmail}
           unread={comms.unread ?? 0}
           mentions={comms.mentions ?? 0}
+          unreadPlaces={comms.unreadPlaces}
         />
       ) : null}
     </div>

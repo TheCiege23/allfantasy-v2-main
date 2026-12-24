@@ -65,10 +65,17 @@ export function tabBadgeText(n: number | undefined): string | null {
 /**
  * Called by the chat bubble (CommsDock), which hands the result to the drawer — the drawer itself
  * makes no request for opening. `tab` is the drawer's open tab, reported back through `onTabChange`.
+ * `onRead` gets each good answer whole, as in useChatBadge.
  */
-export function useCommsTabCounts(open: boolean, tab: CommsTab | null): CommsTabCounts {
+export function useCommsTabCounts(
+  open: boolean,
+  tab: CommsTab | null,
+  onRead?: (body: unknown) => void,
+): CommsTabCounts {
   const [counts, setCounts] = useState<CommsTabCounts>({})
   const stopped = useRef(false)
+  const onReadRef = useRef(onRead)
+  onReadRef.current = onRead
 
   const refresh = useCallback(async () => {
     if (stopped.current) return
@@ -79,8 +86,11 @@ export function useCommsTabCounts(open: boolean, tab: CommsTab | null): CommsTab
         return
       }
       if (!res.ok) return
-      const next = readCommsTabCounts(await res.json())
-      if (next) setCounts(next)
+      const body: unknown = await res.json()
+      const next = readCommsTabCounts(body)
+      if (!next) return
+      setCounts(next)
+      onReadRef.current?.(body)
     } catch {
       /* keep the last numbers */
     }

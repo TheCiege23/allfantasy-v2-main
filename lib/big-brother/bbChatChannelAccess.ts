@@ -25,6 +25,9 @@ const BB_CHANNEL_KEYS: ReadonlySet<string> = new Set<BigBrotherChannelKey>([
   'nominees',
 ])
 
+/** Every room but the main house: the tags a reader's unread count has to check before it counts them. */
+export const BB_PRIVATE_CHANNEL_KEYS: readonly BigBrotherChannelKey[] = ['hoh_room', 'have_nots', 'jury', 'nominees']
+
 export function isBbChannelKey(value: unknown): value is BigBrotherChannelKey {
   return typeof value === 'string' && BB_CHANNEL_KEYS.has(value)
 }

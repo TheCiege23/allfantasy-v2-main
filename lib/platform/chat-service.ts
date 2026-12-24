@@ -6,7 +6,6 @@
  */
 import { prisma } from '@/lib/prisma'
 import type { PlatformChatMessage, PlatformChatThread } from '@/types/platform-shared'
-import { getDefaultChatSport, resolveSportForChatRoom } from '@/lib/chat-core'
 import { applyPollVote, redactPollForViewer } from '@/lib/chat-core/messagePolls'
 import { takeMessageTurn, type MessageTx } from '@/lib/chat-core/messageTurn'
 
@@ -53,7 +52,7 @@ function mediaKindOf(messageType: string | null | undefined, metadata: unknown):
   return null
 }
 
-function toMessagePreview(
+export function toMessagePreview(
   messageType: string | null | undefined,
   body: string | null | undefined,
   metadata?: unknown,
@@ -105,7 +104,7 @@ function resolveSystemSenderName(messageType: string | null | undefined, metadat
  * Written as a relation filter rather than a pre-fetched id list, so it rides the list query and a
  * failed block-list read cannot quietly fall back to "blocked nobody".
  */
-function viewerVisibleMessageWhere(appUserId: string) {
+export function viewerVisibleMessageWhere(appUserId: string) {
   return {
     AND: [
       { OR: [{ isPrivate: false }, { isPrivate: true, visibleToUserId: appUserId }] },
@@ -190,36 +189,52 @@ function memberDisplayName(user: { displayName?: string | null; username?: strin
   return user?.displayName || user?.username || "Manager"
 }
 
-async function resolveUnreadCountForMember(
-  appUserId: string,
-  threadId: string,
-  lastReadAt: Date | null | undefined,
-  lastMessageAt: Date | null | undefined,
-): Promise<number> {
-  if (!lastMessageAt) return 0
-  if (lastReadAt && new Date(lastReadAt).getTime() >= new Date(lastMessageAt).getTime()) return 0
+/**
+ * Unread messages per conversation, for the whole list in ONE grouped query.
+ *
+ * It was one `count` per conversation, on a list the open drawer asks for every 8 seconds: an account
+ * with 50 rooms sent 50 of them each time (owner report 2026-12-24, the DMs tab timing out). A
+ * conversation read since its newest visible message has nothing to count and is left out of the query.
+ */
+async function unreadCountsFor(rows: any[], appUserId: string): Promise<Map<string, number>> {
+  const out = new Map<string, number>()
+  const waiting = rows.flatMap((m: any) => {
+    const newest = m?.thread?.messages?.[0]?.createdAt ?? m?.thread?.lastMessageAt ?? null
+    if (!m?.thread?.id || !newest) return []
+    if (m.lastReadAt && new Date(m.lastReadAt).getTime() >= new Date(newest).getTime()) return []
+    return [{ threadId: m.thread.id, ...(m.lastReadAt ? { createdAt: { gt: m.lastReadAt } } : {}) }]
+  })
+  if (waiting.length === 0) return out
   try {
-    const count = await (prisma as any).platformChatMessage.count({
+    const counts = await (prisma as any).platformChatMessage.groupBy({
+      by: ["threadId"],
       where: {
-        threadId,
-        ...(lastReadAt ? { createdAt: { gt: lastReadAt } } : {}),
+        // Under AND, because the shared visibility filter below is an `AND` of its own.
+        AND: [
+          { OR: waiting },
+          // A bold row for a message you cannot open is a notification about nothing.
+          viewerVisibleMessageWhere(appUserId),
+        ],
         NOT: { senderUserId: appUserId },
-        // A bold row for a message you cannot open is a notification about nothing.
-        ...viewerVisibleMessageWhere(appUserId),
       },
+      _count: { _all: true },
     })
-    return Math.max(0, Number(count || 0))
+    for (const c of counts as Array<{ threadId: string; _count: { _all: number } }>) {
+      out.set(c.threadId, Math.max(0, Number(c._count?._all || 0)))
+    }
   } catch {
-    return 0
+    /* a list without its bold rows rather than no list */
   }
+  return out
 }
 
-async function normalizeThread(
+function normalizeThread(
   row: any,
   memberRow: any,
   appUserId: string,
+  unreadCount: number,
   lastActive?: ReadonlyMap<string, Date>,
-): Promise<PlatformChatThread> {
+): PlatformChatThread {
   const visibleRows: any[] = Array.isArray(row?.messages) ? row.messages : []
   const latestMessage = visibleRows[0] ?? null
   /*
@@ -250,12 +265,6 @@ async function normalizeThread(
     otherDmMember?.user?.displayName ||
     otherDmMember?.user?.username ||
     "Direct message"
-  const unreadCount = await resolveUnreadCountForMember(
-    appUserId,
-    row.id,
-    memberRow?.lastReadAt ?? null,
-    latestMessage?.createdAt ?? row?.lastMessageAt ?? null,
-  )
   const lastMessageMine = Boolean(previewMessage?.senderUserId) && previewMessage?.senderUserId === appUserId
   return {
     id: row.id,
@@ -315,30 +324,35 @@ async function normalizeThread(
   }
 }
 
-async function getUnifiedThreads(appUserId: string): Promise<PlatformChatThread[] | null> {
-  try {
-    const rows = await (prisma as any).platformChatThreadMember.findMany({
-      where: { userId: appUserId, isBlocked: false },
-      include: {
-        thread: {
-          include: threadListInclude(appUserId),
-        },
+/**
+ * 🛑 A LIST THAT COULD NOT BE READ IS AN ERROR, NEVER AN EMPTY LIST (2026-12-24). This used to answer
+ * a database error with a different list — old bracket leagues and Chimmy sessions, none of which the
+ * drawer draws — so somebody with DMs was told "No DMs yet." It throws now, and the route says the
+ * list is unavailable; the messages read inside a thread has done the same since 2026-09-25.
+ */
+export async function getPlatformChatThreads(appUserId: string): Promise<PlatformChatThread[]> {
+  const rows = await (prisma as any).platformChatThreadMember.findMany({
+    where: { userId: appUserId, isBlocked: false },
+    include: {
+      thread: {
+        include: threadListInclude(appUserId),
       },
-      orderBy: { thread: { lastMessageAt: 'desc' } },
-      take: 100,
-    })
+    },
+    orderBy: { thread: { lastMessageAt: 'desc' } },
+    take: 100,
+  })
 
-    const lastActive = await lastChatActivityOf(
+  const [lastActive, unread] = await Promise.all([
+    lastChatActivityOf(
       rows.flatMap((m: any) =>
         m?.thread?.threadType === 'dm' && Array.isArray(m.thread.members)
           ? m.thread.members.map((x: any) => x?.userId).filter((id: unknown) => typeof id === 'string' && id !== appUserId)
           : [],
       ),
-    )
-    return Promise.all(rows.map((m: any) => normalizeThread(m.thread, m, appUserId, lastActive)))
-  } catch {
-    return null
-  }
+    ),
+    unreadCountsFor(rows, appUserId),
+  ])
+  return rows.map((m: any) => normalizeThread(m.thread, m, appUserId, unread.get(m.thread.id) ?? 0, lastActive))
 }
 
 /**
@@ -366,85 +380,6 @@ async function lastChatActivityOf(userIds: string[]): Promise<Map<string, Date>>
   return out
 }
 
-async function getLegacyFallbackThreads(appUserId: string): Promise<PlatformChatThread[]> {
-  const [leagueMemberships, aiConversations] = await Promise.all([
-    (prisma as any).bracketLeagueMember
-      .findMany({
-        where: { userId: appUserId },
-        include: {
-          league: {
-            select: {
-              id: true,
-              name: true,
-              updatedAt: true,
-              tournament: {
-                select: {
-                  sport: true,
-                },
-              },
-              _count: { select: { members: true } },
-            },
-          },
-        },
-        orderBy: { createdAt: 'desc' },
-      })
-      .catch(() => []),
-    (prisma as any).chatConversation
-      .findMany({
-        where: { userId: appUserId },
-        orderBy: { lastMessageAt: 'desc' },
-        take: 40,
-        select: {
-          id: true,
-          title: true,
-          messageCount: true,
-          lastMessageAt: true,
-        },
-      })
-      .catch(() => []),
-  ])
-
-  const leagueThreads: PlatformChatThread[] = leagueMemberships.map((m: any) => {
-    const sport =
-      resolveSportForChatRoom({ sport: m?.league?.tournament?.sport ?? null }) ?? getDefaultChatSport()
-    return {
-      id: `league:${m.league.id}`,
-      threadType: 'league',
-      productType: 'app',
-      title: m.league.name || 'League Chat',
-      lastMessageAt: toIso(m.league.updatedAt),
-      unreadCount: 0,
-      memberCount: Number(m.league?._count?.members || 0),
-      context: { leagueId: m.league.id, sport },
-    }
-  })
-
-  const aiThreads: PlatformChatThread[] = aiConversations.map((c: any) => ({
-    id: `ai:${c.id}`,
-    threadType: 'ai',
-    productType: 'legacy',
-    title: c.title || 'Chimmy Chat Session',
-    lastMessageAt: toIso(c.lastMessageAt),
-    unreadCount: 0,
-    memberCount: 1,
-    context: {
-      conversationId: c.id,
-      messageCount: Number(c.messageCount || 0),
-      sport: getDefaultChatSport(),
-    },
-  }))
-
-  return [...leagueThreads, ...aiThreads].sort(
-    (a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime(),
-  )
-}
-
-export async function getPlatformChatThreads(appUserId: string): Promise<PlatformChatThread[]> {
-  const unified = await getUnifiedThreads(appUserId)
-  if (unified) return unified
-  return getLegacyFallbackThreads(appUserId)
-}
-
 export async function getPlatformThreadById(appUserId: string, threadId: string): Promise<PlatformChatThread | null> {
   try {
     const member = await (prisma as any).platformChatThreadMember.findFirst({
@@ -456,7 +391,8 @@ export async function getPlatformThreadById(appUserId: string, threadId: string)
       },
     })
     if (!member) return null
-    return normalizeThread(member.thread, member, appUserId)
+    const unread = await unreadCountsFor([member], appUserId)
+    return normalizeThread(member.thread, member, appUserId, unread.get(member.thread.id) ?? 0)
   } catch {
     return null
   }

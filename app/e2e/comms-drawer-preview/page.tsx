@@ -5,6 +5,7 @@ import CommsDrawerPreviewClient from './CommsDrawerPreviewClient'
  * returns notFound() in production, so this never ships to allfantasy.ai.
  *
  * ?tab=league|chimmy|huddle|dms|discord   ?league=none (no league picked)   ?mode=light
+ * ?unread=recaps (two automatic recaps) | many (every kind)   ?list=fail (DMs and huddles do not load)
  */
 export default async function CommsDrawerPreviewPage({
   searchParams,
@@ -12,5 +13,5 @@ export default async function CommsDrawerPreviewPage({
   searchParams: Promise<Record<string, string | undefined>>
 }) {
   const sp = await searchParams
-  return <CommsDrawerPreviewClient tab={sp.tab ?? 'league'} league={sp.league ?? 'L1'} mode={sp.mode ?? 'dark'} />
+  return <CommsDrawerPreviewClient tab={sp.tab ?? 'league'} league={sp.league ?? 'L1'} mode={sp.mode ?? 'dark'} unread={sp.unread ?? ''} listFails={sp.list === 'fail'} />
 }

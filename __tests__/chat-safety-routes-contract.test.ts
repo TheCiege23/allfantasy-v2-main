@@ -6,6 +6,8 @@ const submitUserReportForUserMock = vi.fn()
 const getPlatformChatThreadsMock = vi.fn()
 const createPlatformThreadMock = vi.fn()
 const resolveConversationSafetyForUserMock = vi.fn()
+const refreshMatchupRoomsMock = vi.fn()
+const afterMock = vi.fn()
 
 vi.mock("@/lib/platform/current-user", () => ({
   resolvePlatformUser: resolvePlatformUserMock,
@@ -21,6 +23,13 @@ vi.mock("@/lib/platform/chat-service", () => ({
   getPlatformChatThreads: getPlatformChatThreadsMock,
   createPlatformThread: createPlatformThreadMock,
 }))
+
+// Work queued to run once the response has gone; a handler called straight from a test has no request.
+vi.mock("next/server", async (original) => ({
+  ...(await original<typeof import("next/server")>()),
+  after: afterMock,
+}))
+vi.mock("@/lib/chat-core/matchupThreads", () => ({ refreshMatchupRooms: refreshMatchupRoomsMock }))
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -94,5 +103,24 @@ describe("chat safety route contracts", () => {
       threads: [{ id: "group-1", threadType: "group" }],
     })
     expect(resolveConversationSafetyForUserMock).toHaveBeenCalledWith("user-1", [{ id: "dm-1", threadType: "dm" }])
+
+    // This week's matchup rooms wait until the reader has their messages.
+    expect(refreshMatchupRoomsMock).not.toHaveBeenCalled()
+    await afterMock.mock.calls[0][0]()
+    expect(refreshMatchupRoomsMock).toHaveBeenCalledWith("user-1")
+  })
+
+  it("says the thread list could not be read instead of sending an empty one", async () => {
+    const { GET } = await import("@/app/api/shared/chat/threads/route")
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    resolvePlatformUserMock.mockResolvedValueOnce({ appUserId: "user-1" })
+    getPlatformChatThreadsMock.mockRejectedValueOnce(new Error("db down"))
+
+    const res = await GET()
+    expect(res.status).toBe(503)
+    const body = await res.json()
+    expect(body).not.toHaveProperty("threads")
+    expect(body.error).toBe("Messages are temporarily unavailable. Try again in a moment.")
+    logged.mockRestore()
   })
 })

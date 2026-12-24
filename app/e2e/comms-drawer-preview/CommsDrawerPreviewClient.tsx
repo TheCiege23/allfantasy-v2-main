@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { SessionProvider } from 'next-auth/react'
 import { AppMusicDock } from '@/components/app-music/AppMusicDock'
 import { CommsDrawer, type CommsTab } from '@/components/core-app/comms/CommsDrawer'
+import type { UnreadPlace } from '@/lib/chat-core/unreadPlace'
 import '@/components/core-app/af-core.css'
 
 /* SAMPLE DATA — invented leagues, teams and messages for screenshots only. */
@@ -15,6 +16,22 @@ const LEAGUES = [
   { id: 'L2', name: 'Work League Redraft', platform: 'espn', platformLeagueId: null, teamCount: 10 },
   { id: 'L3', name: 'C2C Devy', platform: 'sleeper', platformLeagueId: null, teamCount: 14 },
 ]
+
+const RECAPS: UnreadPlace[] = [
+  { kind: 'league', id: 'L2', name: 'Work League Redraft', count: 1, mentions: 0, preview: 'Week 15 recap', at: minsAgo(60 * 40) },
+  { kind: 'league', id: 'L9', name: 'Hoops Dynasty', count: 1, mentions: 0, preview: 'Week 10 recap', at: minsAgo(60 * 41) },
+]
+const UNREAD: Record<string, UnreadPlace[]> = {
+  recaps: RECAPS,
+  many: [
+    { kind: 'group', id: 't4', name: 'Week 9 · vs Gridiron Gang', count: 3, mentions: 1, preview: 'Gridiron Gang: you sure about benching Kincaid?', at: minsAgo(3) },
+    { kind: 'dm', id: 't1', name: 'Gridiron Gang', count: 2, mentions: 0, preview: 'Would you move Pickens for a 2026 1st?', at: minsAgo(2) },
+    { kind: 'chimmy', id: 'n1', name: 'Chimmy', count: 1, mentions: 0, preview: 'Your lineup has 2 empty spots', at: minsAgo(90), href: '/core' },
+    ...RECAPS,
+  ],
+}
+/** `?list=fail`: set on mount, read by the stand-in fetch below. */
+let listFails = false
 
 type SamplePoll = {
   question: string
@@ -241,18 +258,24 @@ if (typeof window !== 'undefined' && !(window as { __afCommsMock?: boolean }).__
           body = null
         }
       }
+      if (listFails && url.endsWith('/api/shared/chat/threads')) {
+        return new Response(JSON.stringify({ error: 'Messages are temporarily unavailable.' }), { status: 503 })
+      }
       return new Response(JSON.stringify(respond(url, method, body)), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
     return real(input, init)
   }
 }
 
-export default function CommsDrawerPreviewClient({ tab, league, mode }: { tab: string; league: string; mode: string }) {
+export default function CommsDrawerPreviewClient({
+  tab, league, mode, unread, listFails: failList,
+}: { tab: string; league: string; mode: string; unread: string; listFails: boolean }) {
   const [ready, setReady] = useState(false)
   useEffect(() => {
+    listFails = failList
     document.documentElement.dataset.mode = mode === 'light' ? 'light' : 'dark'
     setReady(true)
-  }, [mode])
+  }, [mode, failList])
   if (!ready) return null
   return (
     <SessionProvider session={{ user: { id: ME, name: 'You' }, expires: new Date(Date.now() + 864e5).toISOString() } as never}>
@@ -270,7 +293,12 @@ export default function CommsDrawerPreviewClient({ tab, league, mode }: { tab: s
           chimmyTokenCost={10}
           initialTab={tab as CommsTab}
           userId={ME}
-          tabCounts={{ league: 4, chimmy: 1, huddle: 3, dms: 2, byLeague: { L2: 3, L3: 1 } }}
+          tabCounts={
+            unread === 'recaps'
+              ? { league: 2, byLeague: { L2: 1 } }
+              : { league: 4, chimmy: 1, huddle: 3, dms: 2, byLeague: { L2: 3, L3: 1 } }
+          }
+          unreadPlaces={UNREAD[unread]}
         />
       </div>
     </SessionProvider>

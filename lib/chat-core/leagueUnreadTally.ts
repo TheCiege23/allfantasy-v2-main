@@ -7,24 +7,41 @@
  * league instead of being thrown away — so the rail and the bubble can never disagree.
  */
 
-type LeagueUnreadRow = { leagueId: string; createdAt: Date; mentionedUserIds: string[] }
+export type LeagueUnreadRow = { id: string; leagueId: string; createdAt: Date; mentionedUserIds: string[] }
 
-type LeagueUnreadTally = { count: number; mentions: number; byLeague: Record<string, number> }
+export type LeagueUnreadTally = {
+  count: number
+  mentions: number
+  byLeague: Record<string, number>
+  mentionsByLeague: Record<string, number>
+  /** Each league's newest unread message, for the bubble's list of places (unreadPlaces.ts). */
+  latestByLeague: Record<string, { id: string; createdAt: Date }>
+}
 
-export function tallyLeagueUnread(
-  rows: readonly LeagueUnreadRow[],
+/** The rows sent after you last opened that league's chat. */
+export function unreadSinceMarks<T extends Pick<LeagueUnreadRow, 'leagueId' | 'createdAt'>>(
+  rows: readonly T[],
   marks: ReadonlyMap<string, Date>,
-  userId: string,
-): LeagueUnreadTally {
-  let count = 0
-  let mentions = 0
-  const byLeague: Record<string, number> = {}
-  for (const r of rows) {
+): T[] {
+  return rows.filter((r) => {
     const readAt = marks.get(r.leagueId)
-    if (readAt && r.createdAt.getTime() <= readAt.getTime()) continue
-    count += 1
-    byLeague[r.leagueId] = (byLeague[r.leagueId] ?? 0) + 1
-    if (r.mentionedUserIds.includes(userId)) mentions += 1
+    return !readAt || r.createdAt.getTime() > readAt.getTime()
+  })
+}
+
+export function tallyLeagueUnread(unread: readonly LeagueUnreadRow[], userId: string): LeagueUnreadTally {
+  const out: LeagueUnreadTally = { count: 0, mentions: 0, byLeague: {}, mentionsByLeague: {}, latestByLeague: {} }
+  for (const r of unread) {
+    out.count += 1
+    out.byLeague[r.leagueId] = (out.byLeague[r.leagueId] ?? 0) + 1
+    if (r.mentionedUserIds.includes(userId)) {
+      out.mentions += 1
+      out.mentionsByLeague[r.leagueId] = (out.mentionsByLeague[r.leagueId] ?? 0) + 1
+    }
+    const latest = out.latestByLeague[r.leagueId]
+    if (!latest || r.createdAt.getTime() > latest.createdAt.getTime()) {
+      out.latestByLeague[r.leagueId] = { id: r.id, createdAt: r.createdAt }
+    }
   }
-  return { count, mentions, byLeague }
+  return out
 }

@@ -1,6 +1,9 @@
 'use client'
 
-import ThreadPanel from './ThreadPanel'
+import ThreadPanel, { type ThreadPanelShowing } from './ThreadPanel'
+import { UnreadPlaces } from './UnreadPlaces'
+import { useUnreadList } from './useUnreadList'
+import { unreadPlaceKey, type UnreadPlace } from '@/lib/chat-core/unreadPlace'
 import { availableImportPlatformsPhrase } from '@/lib/league-import/provider-ui-config'
 import { LeagueScopePicker } from './LeagueScopePicker'
 import { distinctLeagueLabels } from '@/lib/core-app/leagueNameCollision'
@@ -149,6 +152,11 @@ export type CommsDrawerProps = {
    * useCommsTabCounts) rather than here, so the drawer itself makes no request just for opening.
    */
   tabCounts?: CommsTabCounts
+  /**
+   * Which conversations those counts are, listed under the tabs so nobody has to hunt for them
+   * (UnreadPlaces). Read by the chat bubble, like `tabCounts`.
+   */
+  unreadPlaces?: UnreadPlace[]
   /** Told on every tab switch — the bubble re-reads `tabCounts`, since opening a tab is what clears it. */
   onTabChange?: (tab: CommsTab) => void
 }
@@ -179,6 +187,9 @@ const TABS: Array<{ id: CommsTab; label: string; audience: string }> = [
 ]
 
 const CHAT_TABS = TABS.filter((tab) => tab.id !== 'music')
+
+const NO_PLACES: UnreadPlace[] = []
+const NOTHING_SHOWING: ThreadPanelShowing = { threadId: null, listFailed: false }
 
 /**
  * The expanded view's left pane: every league, its unread count, and "All leagues" (the cross-league
@@ -531,7 +542,6 @@ export function CommsDrawer({
   mode = 'overlay',
   open,
   onClose,
-  leagues,
   pageLeagueId,
   chimmyTokenCost,
   chimmyPlanAllowance = null,
@@ -542,10 +552,22 @@ export function CommsDrawer({
   openRequest = null,
   rememberPlace = false,
   tabCounts,
+  unreadPlaces = NO_PLACES,
   onTabChange,
   userId,
+  leagues: pageLeagues,
 }: CommsDrawerProps) {
   const { language } = useOptionalLanguage()
+  /*
+   * A league opened from the unread list that this page did not hand over. The list covers every league
+   * you are in; the page's own list can be shorter, and the picker has to be able to name the league
+   * it is showing. Nothing is claimed about a league known only by name: no platform, no commissioner.
+   */
+  const [openedLeagues, setOpenedLeagues] = useState<CommsLeague[]>([])
+  const leagues = useMemo(() => {
+    const added = openedLeagues.filter((l) => !pageLeagues.some((known) => known.id === l.id))
+    return added.length > 0 ? [...pageLeagues, ...added] : pageLeagues
+  }, [pageLeagues, openedLeagues])
   const m = messagesFor(coreWidgetsMessages, language)
   const [tab, setTab] = useState<CommsTab>(initialTab)
   const toolsRef = useRef<HTMLDetailsElement>(null)
@@ -775,6 +797,44 @@ export function CommsDrawer({
     if (next >= 0 && next < CHAT_TABS.length) setTab(CHAT_TABS[next]!.id)
   }
 
+  /* What the DMs or Huddle panel has on screen; it unmounts with its tab, and this goes with it. */
+  const [threadShowing, setThreadShowing] = useState(NOTHING_SHOWING)
+  const threadKind = tab === 'dms' ? 'dm' : tab === 'huddle' ? 'group' : null
+  useEffect(() => { if (!open || !threadKind) setThreadShowing(NOTHING_SHOWING) }, [open, threadKind])
+  const unread = useUnreadList({
+    open,
+    places: unreadPlaces,
+    onScreen: tab === 'league' && scopeId
+      ? unreadPlaceKey({ kind: 'league', id: scopeId })
+      : threadKind && threadShowing.threadId
+        ? unreadPlaceKey({ kind: threadKind, id: threadShowing.threadId })
+        : null,
+    listedKind: threadShowing.listFailed || threadShowing.threadId ? null : threadKind,
+  })
+  const openUnread = (place: UnreadPlace) => {
+    unread.pick(place)
+    if (place.kind === 'league') {
+      setOpenedLeagues((prev) =>
+        leagues.some((l) => l.id === place.id)
+          ? prev
+          : [...prev, { id: place.id, name: place.name, platform: '', platformLeagueId: null }],
+      )
+      setScopeId(place.id)
+      if (leagueDraft) setDismissedLeagueDraft(leagueDraft.id)
+      setTab('league')
+    } else if (place.kind === 'chimmy') {
+      /* The check opens the lineup or waiver screen it is about, so the panel gets out of its way. */
+      if (place.href) onClose()
+      else setTab('chimmy')
+      return
+    } else {
+      setPendingThread(place.id)
+      setTab(place.kind === 'group' ? 'huddle' : 'dms')
+    }
+    /* The row that had focus is gone; keep a keyboard reader inside the panel. */
+    panelRef.current?.focus({ preventScroll: true })
+  }
+
   if (!open) return null
 
   const scopeName = leagues.find((l) => l.id === scopeId)?.name ?? null
@@ -921,6 +981,17 @@ export function CommsDrawer({
           </nav>
         </header>
 
+        {tab === 'music' ? null : (
+          <UnreadPlaces
+            places={unread.list}
+            compact={unread.compact}
+            expanded={unread.expanded}
+            onExpand={unread.setExpanded}
+            onPick={openUnread}
+            language={language}
+          />
+        )}
+
         {tab === 'league' ? (
           <div className="af-cm-split" data-wide={wide || undefined}>
             {wide ? (
@@ -973,6 +1044,7 @@ export function CommsDrawer({
             openThreadId={pendingThread}
             onOpenThreadHandled={clearPendingThread}
             onOpenThreadIsOtherKind={openPendingThreadIn}
+            onShowing={setThreadShowing}
           />
         ) : tab === 'dms' ? (
           <ThreadPanel
@@ -984,6 +1056,7 @@ export function CommsDrawer({
             openThreadId={pendingThread}
             onOpenThreadHandled={clearPendingThread}
             onOpenThreadIsOtherKind={openPendingThreadIn}
+            onShowing={setThreadShowing}
           />
         ) : tab === 'music' ? (
           <MusicPanel />

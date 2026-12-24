@@ -23,6 +23,7 @@ import { DraftPollView, draftPollVoteUrl, readDraftPoll } from './draftPoll'
 import { censorProfanity } from '@/lib/chat-core/censorProfanity'
 import { readPinnedRefs, type PinnedRef } from '@/lib/chat-core/pinnedMessages'
 import { readReactions, toggleReactionLocally, type ViewerReaction } from '@/lib/chat-core/messageReactions'
+import { readFailureText } from './readFailure'
 import { notifyMentions, leagueMentionRoomId } from '@/lib/chat-core/notifyMentions'
 import { useChatPolling } from '@/lib/chat-core/useChatPolling'
 import { isDraftRoomSource, type LeagueDraftLink } from '@/lib/league-chat/draftChatLink'
@@ -376,11 +377,7 @@ export function LeagueConversation({
           .catch(() => setTyping([]))
       } catch (e) {
         if (activeLeague.current !== forLeague) return
-        setError(
-          e instanceof Error
-            ? `Could not load this league's chat (${e.message}).`
-            : "Could not load this league's chat.",
-        )
+        setError(`Could not load this league's chat. ${readFailureText(e, 'Try again in a moment.')}`)
       } finally {
         if (!quiet) setLoading(false)
       }
