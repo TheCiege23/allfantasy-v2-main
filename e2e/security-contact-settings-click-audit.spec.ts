@@ -112,7 +112,8 @@ test.describe("@db @security security-contact settings click audit", () => {
 
     await page.goto("/settings?tab=security")
     await expect(page.getByRole("heading", { name: "Security" })).toBeVisible()
-    await expect(page.getByText("Account security status")).toBeVisible()
+    await expect(page.getByRole("heading", { name: "How you sign in" })).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Where you’re signed in" })).toBeVisible()
 
     // Email actions: edit/save/verify
     await page.getByRole("button", { name: "Edit email" }).click()
@@ -123,10 +124,6 @@ test.describe("@db @security security-contact settings click audit", () => {
     await expect(page.getByText("updated.security@example.com")).toBeVisible()
     await page.getByRole("button", { name: "Send verification" }).click()
     await expect(page.getByText("Check your email for the verification link.")).toBeVisible()
-    await expect(page.getByRole("link", { name: "Verify / change" })).toHaveAttribute(
-      "href",
-      /\/verify\?method=email(?:&returnTo=.*)?/
-    )
 
     // Email cancel path
     await page.getByRole("button", { name: "Edit email" }).click()
@@ -135,12 +132,16 @@ test.describe("@db @security security-contact settings click audit", () => {
     // Phone actions: edit/send/resend/verify/cancel
     await page.getByRole("button", { name: "Update phone" }).click()
     await page.locator('input[placeholder="+1 234 567 8900"]').first().fill("+1 555 555 0199")
+    // No code is sent without the text-message consent box, which starts unticked.
+    await page.locator("#settings-sms-consent").check()
     await page.getByRole("button", { name: "Send verification code" }).click()
     await expect(page.locator('input[placeholder="000000"]').first()).toBeVisible()
     await page.getByRole("button", { name: "Resend code" }).click()
     await page.locator('input[placeholder="000000"]').first().fill("123456")
     await page.getByRole("button", { name: "Verify" }).click()
-    await expect(page.getByText("Verified · +15555550199")).toBeVisible()
+    const phoneCard = page.getByTestId("settings-security-phone")
+    await expect(phoneCard.getByText("+15555550199")).toBeVisible()
+    await expect(phoneCard.getByText("Verified", { exact: true })).toBeVisible()
 
     await page.getByRole("button", { name: "Update phone" }).click()
     await page.getByRole("button", { name: "Cancel" }).first().click()
@@ -160,7 +161,6 @@ test.describe("@db @security security-contact settings click audit", () => {
     await page.getByRole("button", { name: "Save new password" }).click()
     await expect(page.getByText("Password updated successfully.")).toBeVisible()
 
-    await page.waitForTimeout(2100)
     await page.getByRole("button", { name: "Change password" }).click()
     await page.getByRole("button", { name: "Cancel" }).first().click()
     await expect(page.locator('input[autocomplete="new-password"]').first()).not.toBeVisible()

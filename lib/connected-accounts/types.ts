@@ -11,4 +11,9 @@ export interface ProviderStatus {
 
 export interface ConnectedAccountsResponse {
   providers: ProviderStatus[]
+  /**
+   * false when the list could not be read. `providers` is empty then, and an empty list from a
+   * failed request must not be shown as "you have no sign-in methods".
+   */
+  ok?: boolean
 }

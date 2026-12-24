@@ -22,6 +22,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
+import { TradeOfferAdvice } from '@/components/trades/TradeOfferAdvice'
+import type { TradeOption } from '@/components/trades/TradeOptionsPanel'
+import type { TradeCounterIdea, TradeCounterPlan } from '@/lib/decision-os/trade/tradeAdvice'
+import type { TradeRef } from '@/lib/decision-os/trade/tradeRecord'
 import { AssetFace, DealGrade, TradeMoveCard, TradeSentence, type TradeRowAsset } from '@/components/trades/TradeParts'
 import { assetValues } from '@/lib/decision-os/trade/gradeLineValues'
 import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
@@ -171,6 +175,10 @@ export function TradeCenterPanel(props: {
   onLoad: (give: PickedAsset[], get: PickedAsset[], note: string | null) => void
   /** Arms the builder to counter a native offer (TradeCenter `startCounter`). */
   onCounter: (input: { tradeId: string; give: PickedAsset[]; get: PickedAsset[]; partnerRosterId: string; label: string }) => void
+  /** Opens a suggested counter in the builder. `answering` is the AllFantasy offer it answers; null for an imported one. */
+  onCounterIdea?: (plan: TradeCounterPlan, idea: TradeCounterIdea, answering: { tradeId: string; label: string } | null) => void
+  /** Opens a trade with another team in the builder. */
+  onDraftAlternative?: (option: TradeOption) => void
   /** Bumped by the screen after a send lands, so this panel re-reads. */
   reloadToken?: number
   /** Called after an action here changes a trade, so the rest of the screen re-reads too. */
@@ -413,6 +421,21 @@ export function TradeCenterPanel(props: {
     )
   }
 
+  /** "Should I accept?" for an offer waiting on the reader: the answer, and what they could send back instead. */
+  const offerAdvice = (key: string, trade: TradeRef, answering: { tradeId: string; label: string } | null) => {
+    const { onCounterIdea, onDraftAlternative } = props
+    return (
+      <TradeOfferAdvice
+        key={key}
+        simple
+        leagueId={leagueId}
+        trade={trade}
+        onCounter={onCounterIdea ? (plan, idea) => { setSelected(null); onCounterIdea(plan, idea, answering) } : undefined}
+        onDraft={onDraftAlternative ? (option) => { setSelected(null); onDraftAlternative(option) } : undefined}
+      />
+    )
+  }
+
   const renderDetail = (c: Card) => {
     if (c.kind === 'provider') {
       const o = c.offer
@@ -421,6 +444,7 @@ export function TradeCenterPanel(props: {
         <div className="af-tcp-detail-body">
           <TradeSentence size="lead" {...sentenceFromSides(sidesOf(c))} proposerId={proposerOf(c)} />
           {twoTeamBody(c, o.leagueGrade ?? null)}
+          {o.direction === 'incoming' ? offerAdvice(c.key, { kind: 'provider', provider: o.provider ?? 'sleeper', providerTradeId: o.transactionId }, null) : null}
           <p className="af-tcp-note" role="note">{m.readOnlyPlatform(platform)}</p>
           <div className="af-tcp-actions">
             <button type="button" className="af-btn af-btn--ghost" onClick={() => {
@@ -553,6 +577,8 @@ export function TradeCenterPanel(props: {
           </div>
         ) : null}
         {st === 'commissioner' && !t.viewerIsCommissioner ? <p className="af-tcp-note">{m.commissionerDecides}</p> : null}
+
+        {pending && t.viewerIsReceiver && mineInTwo ? offerAdvice(c.key, { kind: 'af', tradeId: t.id }, { tradeId: t.id, label: t.partnerName || m.detailTitle }) : null}
 
         {err ? <p className="af-tcp-error" role="alert">{err}</p> : null}
         {dropsFor?.tradeId === t.id ? (

@@ -174,6 +174,8 @@ export type LeagueTradeAsset = {
   pick?: { season: number | null; round: number; originalRosterId: string | null; fromRosterId: string | null }
   /** Waiver money in the deal. Absent on every other asset. */
   faabAmount?: number
+  /** A draft pick that has since been used: the player drafted with it. Absent on a pick not yet used. */
+  drafted?: string | null
   /**
    * Survivor: this player holds a player-bound idol that moves with him in the trade
    * (lib/survivor/playerBoundIdolTransfer.ts). Set only when the idol is public, or the viewer holds it —

@@ -1,4 +1,5 @@
 import type {
+  LeagueNotificationOverride,
   NotificationCategoryId,
   NotificationPreferences,
 } from "@/lib/notification-settings/types"
@@ -10,7 +11,7 @@ import type {
  * test can drive the REAL edit through the REAL server merge. A test that rebuilds these
  * objects by hand would prove only that the test agrees with itself.
  *
- * 🛑 EVERY "NO OPINION" RESULT IS `{}`, NEVER A DELETED KEY. The save path is
+ * 🛑 EVERY "NO OPINION" RESULT IS A NEUTRAL OBJECT (`neutralLeagueOverride`), NEVER A DELETED KEY. The save path is
  * `/api/user/profile` → `mergeNotificationPreferences`, which merges one level deep and so
  * computes `leagues = { ...stored, ...incoming }`. A key removed here is restored from
  * `stored` on the way in: the UI shows the override cleared, the request succeeds, and the
@@ -19,12 +20,36 @@ import type {
  * as inherit by design.
  */
 
+/**
+ * "No opinion about this league's NOTIFICATIONS" — which is not the same as an empty entry.
+ *
+ * 🛑 THE ENTRY IS SHARED. `draftReminderText` is a manager's "text me a reminder for the draft"
+ * opt-in, written from the league's Draft tab (app/api/leagues/[leagueId]/draft-reminder-text), and
+ * it lives in the same `leagues[id]` object as the mutes. A bare `{}` here replaced the whole
+ * entry on save, so choosing "Follow my settings", unmuting the last category, or pressing Reset
+ * on this screen silently withdrew a text reminder that this screen never shows. Nothing errored;
+ * the text just did not arrive on draft day.
+ *
+ * So the neutral value keeps what is not this screen's to clear. An explicit `false` is kept too:
+ * it is an answer, not an absence.
+ */
+export function neutralLeagueOverride(
+  current: LeagueNotificationOverride | undefined,
+): LeagueNotificationOverride {
+  return typeof current?.draftReminderText === "boolean"
+    ? { draftReminderText: current.draftReminderText }
+    : {}
+}
+
 /** Stop overriding: fall back to the global answer. */
 export function followGlobal(
   prefs: NotificationPreferences,
   leagueId: string,
 ): NotificationPreferences {
-  return { ...prefs, leagues: { ...(prefs.leagues ?? {}), [leagueId]: {} } }
+  return {
+    ...prefs,
+    leagues: { ...(prefs.leagues ?? {}), [leagueId]: neutralLeagueOverride(prefs.leagues?.[leagueId]) },
+  }
 }
 
 /** Silence one league entirely, leaving the rest of the account alone. */
@@ -63,7 +88,7 @@ export function toggleCategory(
    */
   nextLeagues[leagueId] =
     mutedCategories.length === 0 && current.enabled !== false
-      ? {}
+      ? neutralLeagueOverride(current)
       : { ...current, mutedCategories }
 
   return { ...prefs, leagues: nextLeagues }

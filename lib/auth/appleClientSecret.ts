@@ -79,10 +79,10 @@ export function __resetAppleClientSecretCache(): void {
 
 /**
  * Apple returns the user with a cross-site POST (`response_mode=form_post`).
- * NextAuth v4's PKCE and callback-url cookies default to SameSite=Lax, which a
+ * NextAuth v4's PKCE, state and callback-url cookies default to SameSite=Lax, which a
  * browser does NOT send on a cross-site POST — so the callback fails with
  * "PKCE code_verifier cookie was missing" and nobody can sign in with Apple.
- * Those two cookies are re-declared SameSite=None (which requires Secure).
+ * Those three cookies are re-declared SameSite=None (which requires Secure).
  *
  * Names keep NextAuth's own convention, so nothing else has to change. Returns
  * {} on plain http (local dev), where SameSite=None cannot be set at all.
@@ -93,6 +93,10 @@ export function appleFormPostCookies(useSecureCookies: boolean) {
   return {
     pkceCodeVerifier: {
       name: "__Secure-next-auth.pkce.code_verifier",
+      options: { ...options, maxAge: 60 * 15 },
+    },
+    state: {
+      name: "__Secure-next-auth.state",
       options: { ...options, maxAge: 60 * 15 },
     },
     callbackUrl: {

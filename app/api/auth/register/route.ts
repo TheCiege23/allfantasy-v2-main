@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { getPostHogClient } from '@/lib/posthog-server'
 import { prisma } from "@/lib/prisma"
+import { MEMBER_PASSWORD_ROUNDS, memberPasswordFields } from "@/lib/auth/memberPassword"
 import { isUndeliverableEmailDomain } from "@/lib/email/undeliverableDomains"
 import { notifyOwnerOfNewSignup } from "@/lib/notifications/notifyOwnerOfNewSignup"
 import { appSourceFrom, APP_SOURCE_COOKIE } from "@/lib/notifications/appSource"
@@ -499,7 +500,7 @@ export async function POST(req: Request) {
       )
     }
 
-    const passwordHash = await bcrypt.hash(password, isE2ERequest ? 6 : 12)
+    const passwordHash = await bcrypt.hash(password, isE2ERequest ? 6 : MEMBER_PASSWORD_ROUNDS)
     const now = new Date()
 
     let sleeperData: { sleeperUsername?: string; sleeperUserId?: string; sleeperLinkedAt?: Date } = {}
@@ -551,7 +552,7 @@ export async function POST(req: Request) {
     const buildUserCreateData = (finalUsername: string) => ({
       email,
       username: finalUsername,
-      passwordHash,
+      ...memberPasswordFields(passwordHash),
       displayName: displayName?.trim() || finalUsername,
       detectedStateCode,
       stateRestrictionLevel,

@@ -28,10 +28,18 @@
 
 import { EspnConnectPanel } from "@/components/core-app/import/EspnConnectPanel"
 
-export function EspnCookieConnection() {
+export function EspnCookieConnection({
+  onConnectedChange,
+}: {
+  /**
+   * Reports ESPN's connection state after every read. ⚠ Pass a STABLE function (useCallback):
+   * the panel re-reads whenever this prop's identity changes.
+   */
+  onConnectedChange?: (connected: boolean) => void
+}) {
   return (
     <div className="af-core">
-      <EspnConnectPanel />
+      <EspnConnectPanel onConnectedChange={onConnectedChange} />
     </div>
   )
 }

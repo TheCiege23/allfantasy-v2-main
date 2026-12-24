@@ -151,13 +151,13 @@ describe("linkSocialAccountToAppUser — duplicate-account protections", () => {
     expect(mocks.authAccountDeleteMany).not.toHaveBeenCalled()
   })
 
-  // The account's own address differs from the provider's and cannot take it (another
-  // row holds it). The account keeps an address nobody proved — it must stay unverified.
-  it("never marks the account's OWN unproven email verified when the provider email could not be applied", async () => {
+  // The account has no address, and cannot take the provider's (another row holds it).
+  // It stays without one — and nothing is marked verified.
+  it("does not take a provider email that belongs to another account, nor mark anything verified", async () => {
     mocks.authAccountFindFirst.mockResolvedValue({ id: "auth-acct-1", userId: EXISTING_USER.id })
     mocks.appUserFindUnique.mockResolvedValue({
       ...EXISTING_USER,
-      email: "admin-target@example.com",
+      email: null,
       emailVerified: null,
     })
     mocks.appUserFindFirst.mockResolvedValue({ id: "user-b-holds-provider-email" })
@@ -175,9 +175,30 @@ describe("linkSocialAccountToAppUser — duplicate-account protections", () => {
     }
   })
 
-  it("marks verified when the provider email IS applied to the account", async () => {
+  // An account can be linked to a Google whose email is not its own (Settings › Connected Accounts), and a
+  // member can change their email here. Signing in used to put the provider's back every time.
+  it("keeps the account's own email when a linked provider signs in with a different one", async () => {
     mocks.authAccountFindFirst.mockResolvedValue({ id: "auth-acct-1", userId: EXISTING_USER.id })
-    mocks.appUserFindUnique.mockResolvedValue({ ...EXISTING_USER, email: "old@example.com", emailVerified: null })
+    mocks.appUserFindUnique.mockResolvedValue({ ...EXISTING_USER, email: "mine@example.com", emailVerified: null })
+    mocks.appUserFindFirst.mockResolvedValue(null)
+
+    const result = await linkSocialAccountToAppUser({
+      provider: "apple",
+      providerAccountId: "apple-acct-1",
+      email: "relay-123@privaterelay.appleid.com",
+      emailVerified: true,
+    })
+
+    expect(result).toEqual(expect.objectContaining({ id: EXISTING_USER.id, email: "mine@example.com" }))
+    for (const call of mocks.appUserUpdate.mock.calls) {
+      expect(call[0].data).not.toHaveProperty("email")
+      expect(call[0].data).not.toHaveProperty("emailVerified")
+    }
+  })
+
+  it("gives an account without an email the provider's proven one, marked verified", async () => {
+    mocks.authAccountFindFirst.mockResolvedValue({ id: "auth-acct-1", userId: EXISTING_USER.id })
+    mocks.appUserFindUnique.mockResolvedValue({ ...EXISTING_USER, email: null, emailVerified: null })
     mocks.appUserFindFirst.mockResolvedValue(null)
 
     await linkSocialAccountToAppUser({

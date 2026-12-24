@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma"
+import { memberHasPassword, PASSWORD_STATE_SELECT } from "@/lib/auth/memberPassword"
 import { canConnectSpotify } from "@/lib/spotify/connectAccess"
 import { resolveLanguage } from "@/lib/i18n/constants"
 import { getUserSettingsRecord } from "./UserSettingsService"
@@ -89,7 +90,7 @@ async function queryBaseProfile(
       emailVerified: true,
       displayName: true,
       avatarUrl: true,
-      passwordHash: true,
+      ...PASSWORD_STATE_SELECT,
       profile: {
         select: {
           displayName: true,
@@ -159,7 +160,7 @@ async function queryBaseProfile(
       profile?.verificationMethod === "PHONE" || profile?.verificationMethod === "EMAIL"
         ? profile.verificationMethod
         : null,
-    hasPassword: !!(user as any).passwordHash,
+    hasPassword: memberHasPassword(user),
     profileComplete: profile?.profileComplete ?? false,
     sleeperUsername: profile?.sleeperUsername ?? null,
     sleeperUserId: profile?.sleeperUserId ?? null,
@@ -219,7 +220,7 @@ async function queryBaseProfileMinimal(
       emailVerified: true,
       displayName: true,
       avatarUrl: true,
-      passwordHash: true,
+      ...PASSWORD_STATE_SELECT,
       profile: {
         select: SAFE_USER_PROFILE_SELECT,
       },
@@ -254,7 +255,7 @@ async function queryBaseProfileMinimal(
       profile?.verificationMethod === "PHONE" || profile?.verificationMethod === "EMAIL"
         ? profile.verificationMethod
         : null,
-    hasPassword: !!(user as any).passwordHash,
+    hasPassword: memberHasPassword(user),
     profileComplete: profile?.profileComplete ?? false,
     sleeperUsername: profile?.sleeperUsername ?? null,
     sleeperUserId: profile?.sleeperUserId ?? null,

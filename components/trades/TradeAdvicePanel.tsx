@@ -1,3 +1,4 @@
+import { TradeIdeas, TradeIdeasMore, type OpenCounter } from './TradeIdeas'
 import { TradeOptionsPanel, type TradeOption } from './TradeOptionsPanel'
 import type { TradeAdvice, TradeAdviceTeam } from '@/lib/decision-os/trade/tradeAdvice'
 
@@ -87,13 +88,18 @@ function TeamRead({ team, side }: { team: TradeAdviceTeam; side: string }) {
   )
 }
 
-export function TradeAdvicePanel({ advice, onDraft }: { advice: TradeAdvice; onDraft?: (option: TradeOption) => void }) {
+export function TradeAdvicePanel({ advice, onDraft, onCounter }: {
+  advice: TradeAdvice; onDraft?: (option: TradeOption) => void; onCounter?: OpenCounter
+}) {
+  const options = advice.options && <TradeOptionsPanel options={advice.options} baseline={{ lineup: advice.you?.lineup ?? null, partner: advice.partner?.lineup ?? null,
+    value: advice.leagueValuePct, roto: advice.you?.roto?.delta }} offer onDraft={onDraft} />
   return (
     <section className="mt-4 rounded-2xl border border-white/15 p-4 text-white" aria-live="polite" data-testid="trade-decision-advice">
       <h2 className="text-lg font-bold">{advice.headline}</h2>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-white/85">
         {advice.reasons.map((reason) => <li key={reason}>{reason}</li>)}
       </ul>
+      {advice.counterPlan && <TradeIdeas plan={advice.counterPlan} others={advice.options?.alternatives ?? []} onCounter={onCounter} onDraft={onDraft} />}
       {!!advice.decisionChanges?.length && <details className="mt-3 rounded-lg bg-white/5 p-3 text-sm" open>
         <summary className="font-semibold">What could change the decision?</summary>
         <ul className="mt-1 list-disc space-y-1 pl-5">{advice.decisionChanges.map((reason) => <li key={reason}>{reason}</li>)}</ul>
@@ -172,15 +178,7 @@ export function TradeAdvicePanel({ advice, onDraft }: { advice: TradeAdvice; onD
       </details>}
       {advice.fantasyProsStatus === 'unsupported' && <p className="mt-2 text-sm">FantasyPros rankings are unavailable for this sport.</p>}
       {advice.fantasyProsStatus === 'unavailable' && <p className="mt-2 text-sm">FantasyPros rankings could not be verified for this season.</p>}
-      {!!advice.packageCounters?.length && <section className="mt-3 rounded-lg bg-white/5 p-3 text-sm">
-        <h3 className="font-semibold">Counters to this offer</h3>
-        <ul className="mt-1 list-disc space-y-1 pl-5">{advice.packageCounters.map((counter) => <li key={counter.add}>
-          Ask {counter.partner} to add {counter.add} · Grade {counter.letter} · League-value gap {counter.leagueValuePct}%
-          {counter.lineup && <> · Your lineup {counter.lineup.delta > 0 ? '+' : ''}{counter.lineup.delta} {counter.lineup.unit}</>}
-        </li>)}</ul>
-      </section>}
-      {advice.options && <TradeOptionsPanel options={advice.options} baseline={{ lineup: advice.you?.lineup ?? null, partner: advice.partner?.lineup ?? null,
-        value: advice.leagueValuePct, roto: advice.you?.roto?.delta }} offer onDraft={onDraft} />}
+      {advice.counterPlan && options ? <TradeIdeasMore>{options}</TradeIdeasMore> : options}
     </section>
   )
 }

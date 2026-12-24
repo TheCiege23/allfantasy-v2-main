@@ -32,12 +32,12 @@ type OutlookRoster = {
 }
 export const adviceTeamSelect = {
   id: true, externalId: true, legacyRosterId: true, platformUserId: true, teamName: true,
-  wins: true, losses: true, ties: true, currentRank: true, pointsFor: true, divisionId: true,
+  wins: true, losses: true, ties: true, currentRank: true, pointsFor: true, divisionId: true, claimedByUserId: true,
 } as const
 type OutlookTeam = {
   id: string; externalId: string; legacyRosterId: string | null; platformUserId: string | null;
   teamName: string; wins: number; losses: number; ties: number; currentRank: number | null;
-  pointsFor: number; divisionId: string | null
+  pointsFor: number; divisionId: string | null; claimedByUserId?: string | null
 }
 
 export function teamForTradeRoster(roster: OutlookRoster, teams: OutlookTeam[]) {

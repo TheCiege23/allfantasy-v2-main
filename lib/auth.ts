@@ -4,6 +4,8 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import GoogleProvider from "next-auth/providers/google";
 import AppleProvider from "next-auth/providers/apple";
 import { appleFormPostCookies, resolveAppleClientSecret } from "@/lib/auth/appleClientSecret";
+import { authCookiesAreSecure } from "@/lib/auth/accountLinkTicket";
+import { finishLinkIfAsked } from "@/lib/auth/linkProviderToAccount";
 import { hasAppleSignInCredentials } from "@/lib/auth/appleSignInEnv";
 import {
   isSessionRevoked,
@@ -469,10 +471,7 @@ const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
 const appleClientId = process.env.APPLE_CLIENT_ID;
 // lib/auth/appleSignInEnv: the .p8 signing key (preferred) or a pasted JWT.
 const appleConfigured = hasAppleSignInCredentials();
-// Mirrors NextAuth's own useSecureCookies default (https base URL), plus
-// production, where the site is always https even if NEXTAUTH_URL is unset.
-const useSecureAuthCookies =
-  (process.env.NEXTAUTH_URL ?? "").startsWith("https://") || process.env.NODE_ENV === "production";
+const useSecureAuthCookies = authCookiesAreSecure();
 
 if (googleClientId && googleClientSecret) {
   providers.push(
@@ -489,6 +488,9 @@ if (appleClientId && appleConfigured) {
   providers.push(
     AppleProvider({
       clientId: appleClientId,
+      // ⚠ Keep `state`, which is not in NextAuth's Apple default: it ties Apple's answer to the browser that
+      // asked. Its cookie is in appleFormPostCookies, or it would not survive Apple's cross-site POST.
+      checks: ["pkce", "state"],
       // A getter, not a value: NextAuth re-reads provider options per request,
       // so a long-running process re-signs before Apple's 6-month cap
       // (lib/auth/appleClientSecret). The callback URL to register with Apple
@@ -658,6 +660,18 @@ export const authOptions: NextAuthOptions = {
     async signIn({ user, account, profile }) {
       if (!account) {
         return true;
+      }
+
+      // Connect in Settings: link it to the account that asked, and go back there. Ahead of everything
+      // below, which looks an account up by email and signs it in.
+      if (account.provider === "google" || account.provider === "apple") {
+        const backToSettings = await finishLinkIfAsked({
+          provider: account.provider,
+          providerAccountId: account.providerAccountId,
+          email: resolveOAuthEmailFromCallback(user, profile),
+          emailVerified: resolveOAuthEmailVerifiedFromCallback(account.provider, profile),
+        });
+        if (backToSettings) return backToSettings;
       }
 
       if (account.provider === "google" || account.provider === "apple" || account.provider === "spotify" || account.provider === "facebook" || account.provider === "discord") {

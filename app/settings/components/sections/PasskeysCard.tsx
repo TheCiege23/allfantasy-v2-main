@@ -3,15 +3,20 @@
 import { useCallback, useEffect, useState } from "react"
 import { Loader2 } from "lucide-react"
 
+import { useMessages } from "@/components/i18n/useMessages"
+import { useLanguage } from "@/components/i18n/LanguageProviderClient"
 import { addPasskey, canUsePasskeys, deviceUnlockName } from "@/lib/auth/passkey-client"
+import { passkeyCopy, passkeyError } from "@/lib/auth/passkeyMessages"
 import { UnlockIcon } from "@/components/auth/PasskeySignInButton"
+import { passkeyMessages } from "./accountScreensMessages"
+import { useConfirm } from "./ConfirmDialog"
 
 type SavedPasskey = { id: string; label: string | null; createdAt: string; lastUsedAt: string | null }
 
-function day(iso: string | null): string | null {
-  if (!iso) return null
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
+function day(iso: string | null, language: string): string {
+  const d = iso ? new Date(iso) : null
+  if (!d || Number.isNaN(d.getTime())) return "—"
+  return d.toLocaleDateString(language, { month: "short", day: "numeric", year: "numeric" })
 }
 
 /**
@@ -20,28 +25,44 @@ function day(iso: string | null): string | null {
  * the add button only appears on a device that can make one (lib/auth/passkey-client).
  */
 export default function PasskeysCard() {
+  const m = useMessages(passkeyMessages)
+  const { language } = useLanguage()
+  const [askConfirm, confirmDialog] = useConfirm()
+  /** `null` while loading. A failed load is `loadFailed`, never an empty list: see `load`. */
   const [passkeys, setPasskeys] = useState<SavedPasskey[] | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [canAdd, setCanAdd] = useState(false)
   const [unlock, setUnlock] = useState("Face ID")
   const [busy, setBusy] = useState(false)
   const [removing, setRemoving] = useState<string | null>(null)
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null)
 
+  /*
+   * A failure used to become `[]`, so a member with three passkeys was told to "turn this on". On a
+   * security screen that reads as "somebody removed them".
+   */
   const load = useCallback(async () => {
     try {
       const res = await fetch("/api/user/passkeys", { cache: "no-store" })
       const data = (await res.json().catch(() => ({}))) as { passkeys?: SavedPasskey[] }
-      setPasskeys(res.ok && Array.isArray(data.passkeys) ? data.passkeys : [])
+      if (!res.ok || !Array.isArray(data.passkeys)) throw new Error("PASSKEYS_UNREADABLE")
+      setPasskeys(data.passkeys)
+      setLoadFailed(false)
     } catch {
-      setPasskeys([])
+      setLoadFailed(true)
     }
   }, [])
 
   useEffect(() => {
     void load()
-    setUnlock(deviceUnlockName().replace(/^your /, ""))
+    setUnlock(deviceUnlockName())
     void canUsePasskeys().then(setCanAdd)
   }, [load])
+
+  // The sign-in page's own name for this device's unlock ("your fingerprint", "tu huella digital")…
+  const signInMethod = passkeyCopy(language, unlock).method
+  // …and without its "your" / "tu" where this card is the one speaking.
+  const method = signInMethod.replace(/^(your|tu) /, "")
 
   async function add() {
     if (busy) return
@@ -49,24 +70,32 @@ export default function PasskeysCard() {
     setMessage(null)
     const result = await addPasskey()
     if (result.ok) {
-      setMessage({ kind: "ok", text: `Done. Next time, tap “Sign in with ${unlock}”.` })
+      setMessage({ kind: "ok", text: m.done(signInMethod) })
       await load()
     } else if (!result.cancelled) {
-      setMessage({ kind: "error", text: result.error ?? "That didn't work. Please try again." })
+      setMessage({ kind: "error", text: passkeyError(language, result.error, "setup") })
     }
     setBusy(false)
   }
 
-  async function remove(id: string) {
+  async function remove(passkey: SavedPasskey) {
     if (removing) return
-    setRemoving(id)
+    const name = passkey.label || m.fallbackName
+    const ok = await askConfirm({
+      title: m.removeTitle(name),
+      body: m.removeBody(name),
+      confirmLabel: m.remove,
+      cancelLabel: m.cancel,
+    })
+    if (!ok) return
+    setRemoving(passkey.id)
     setMessage(null)
     try {
-      const res = await fetch(`/api/user/passkeys/${encodeURIComponent(id)}`, { method: "DELETE" })
+      const res = await fetch(`/api/user/passkeys/${encodeURIComponent(passkey.id)}`, { method: "DELETE" })
       if (!res.ok && res.status !== 404) throw new Error()
       await load()
     } catch {
-      setMessage({ kind: "error", text: "Couldn't remove it. Please try again." })
+      setMessage({ kind: "error", text: m.removeFailed })
     } finally {
       setRemoving(null)
     }
@@ -75,80 +104,79 @@ export default function PasskeysCard() {
   const list = passkeys ?? []
 
   return (
-    <div
-      className="rounded-xl border p-4 space-y-3"
-      style={{ borderColor: "var(--border)", background: "var(--panel2)" }}
-      data-testid="settings-passkeys"
-    >
-      <div className="flex items-start gap-2">
-        <span className="mt-0.5 shrink-0" style={{ color: "var(--muted)" }}>
-          <UnlockIcon name={unlock} size={16} />
+    <section className="nsx-panel nsx-stack" data-testid="settings-passkeys">
+      <div className="nsx-panel-head">
+        <span className="nsx-row-icon" aria-hidden="true">
+          <UnlockIcon name={unlock} size={18} />
         </span>
-        <div>
-          <p className="text-sm font-medium" style={{ color: "var(--text)" }}>Sign in with {unlock}</p>
-          <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--muted)" }}>
-            No password to type. Your face or fingerprint stays on your device — we never see it.
+        <div className="nsx-panel-copy">
+          <p className="nsx-row-title">
+            {m.title(method)}
+            {list.length > 0 ? <span className="nsx-pill" data-tone="ok">{m.on}</span> : null}
           </p>
+          <p className="nsx-row-sub">{m.desc}</p>
         </div>
       </div>
 
-      {passkeys === null ? (
-        <Loader2 className="h-4 w-4 animate-spin" style={{ color: "var(--muted)" }} />
+      {loadFailed ? (
+        <div role="alert" className="nsx-actions" data-testid="settings-passkeys-error">
+          <p className="nsx-msg" data-tone="error">{m.loadFailed}</p>
+          <button type="button" className="ns-btn-ghost nsx-btn-sm" onClick={() => void load()}>{m.retry}</button>
+        </div>
+      ) : passkeys === null ? (
+        <Loader2 className="h-4 w-4 animate-spin" style={{ color: "var(--ns-muted)" }} aria-hidden="true" />
       ) : list.length > 0 ? (
-        <ul className="space-y-2" data-testid="settings-passkeys-list">
+        <ul className="nsx-rows" data-testid="settings-passkeys-list">
           {list.map((p) => (
-            <li
-              key={p.id}
-              className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2"
-              style={{ borderColor: "var(--border)", background: "var(--panel)" }}
-            >
-              <div className="min-w-0">
-                <p className="text-sm" style={{ color: "var(--text)" }}>{p.label || "Passkey"}</p>
-                <p className="text-xs" style={{ color: "var(--muted)" }}>
-                  {p.lastUsedAt ? `Last used ${day(p.lastUsedAt)}` : `Added ${day(p.createdAt)}`}
+            <li key={p.id} className="nsx-row">
+              <div className="nsx-row-copy">
+                <p className="nsx-row-title">{p.label || m.fallbackName}</p>
+                <p className="nsx-row-sub">
+                  {p.lastUsedAt ? m.lastUsed(day(p.lastUsedAt, language)) : m.added(day(p.createdAt, language))}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => void remove(p.id)}
-                disabled={removing !== null}
-                className="rounded-lg border px-3 py-1.5 text-xs font-medium disabled:opacity-60"
-                style={{ borderColor: "var(--border)", color: "var(--text)" }}
-                data-testid="settings-passkey-remove"
-              >
-                {removing === p.id ? "Removing…" : "Remove"}
-              </button>
+              <div className="nsx-row-action">
+                <button
+                  type="button"
+                  onClick={() => void remove(p)}
+                  disabled={removing !== null}
+                  className="ns-btn-ghost nsx-btn-sm"
+                  data-testid="settings-passkey-remove"
+                >
+                  {removing === p.id ? m.removing : m.remove}
+                </button>
+              </div>
             </li>
           ))}
         </ul>
       ) : null}
 
       {canAdd ? (
-        <button
-          type="button"
-          onClick={() => void add()}
-          disabled={busy}
-          className="rounded-lg border px-3 py-2 text-sm font-medium disabled:cursor-wait disabled:opacity-60"
-          style={{ borderColor: "var(--border)", color: "var(--text)" }}
-          data-testid="settings-passkey-add"
-        >
-          {busy ? "Setting up…" : list.length > 0 ? "Set up this device too" : `Turn on ${unlock}`}
-        </button>
-      ) : list.length === 0 && passkeys !== null ? (
-        <p className="text-xs" style={{ color: "var(--muted)" }}>
-          Open AllFantasy on your phone or computer browser to turn this on.
-        </p>
+        <div className="nsx-actions">
+          <button
+            type="button"
+            onClick={() => void add()}
+            disabled={busy}
+            className="ns-btn-ghost"
+            data-testid="settings-passkey-add"
+          >
+            {busy ? m.settingUp : list.length > 0 ? m.addThisDevice : m.turnOn(method)}
+          </button>
+        </div>
+      ) : list.length === 0 && passkeys !== null && !loadFailed ? (
+        <p className="nsx-hint">{m.notHere}</p>
       ) : null}
 
       {message ? (
         <p
           role={message.kind === "error" ? "alert" : "status"}
-          className="text-xs"
-          style={{ color: message.kind === "error" ? "var(--accent-red-strong)" : "var(--text)" }}
+          className="nsx-msg"
+          data-tone={message.kind === "error" ? "error" : "ok"}
         >
           {message.text}
         </p>
       ) : null}
-    </div>
+      {confirmDialog}
+    </section>
   )
 }

@@ -24,6 +24,20 @@ describe('historical receipts',()=>{
     expect(receipt).toMatchObject({receivedPoints:-2,sentPoints:null,stale:true})
     expect(receipt?.assets.at(-1)?.status).toContain('Flipped before the draft')
   })
+  it('finds an earlier season’s trade in the newest season’s ledger when that ledger is named',()=>{
+    // One league, two seasons: the 2026 ledger holds a 2023 trade under the 2023 league id.
+    const data=payload() as any;data.sleeperLeagueId='league-2026';data.trades[0].id='league-2023:tx'
+    const old={...args,leagueId:'league-2023'}
+    expect(realizedReceipt(data,{...old,ledgerLeagueId:'league-2026'})).toMatchObject({receivedPoints:50,sentPoints:25})
+    // Without the ledger named, the old rule holds: the ledger must be the trade's own season.
+    expect(realizedReceipt(data,old)).toBeNull()
+    // The wrong ledger named, a stranger, another transaction: nothing.
+    expect(realizedReceipt(data,{...old,ledgerLeagueId:'another-league'})).toBeNull()
+    expect(realizedReceipt(data,{...old,ledgerLeagueId:'league-2026',ownerId:'stranger'})).toBeNull()
+    expect(realizedReceipt(data,{...old,ledgerLeagueId:'league-2026',transactionId:'another'})).toBeNull()
+    // A trade is found only under the season it was made in: asking for it as a 2026 trade finds nothing.
+    expect(realizedReceipt(data,{...args,leagueId:'league-2026',ledgerLeagueId:'league-2026'})).toBeNull()
+  })
   it('refuses malformed numbers and multi-party caches',()=>{
     const data=payload();data.trades[0].multiTeam=true;expect(realizedReceipt(data,args)).toBeNull()
     data.trades[0].multiTeam=false;data.trades[0].sides[0].playersIn[0].creditedBySeason['2026']=NaN;expect(realizedReceipt(data,args)).toBeNull()

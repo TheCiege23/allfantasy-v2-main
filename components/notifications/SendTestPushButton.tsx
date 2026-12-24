@@ -9,30 +9,41 @@
  */
 
 import { useState } from 'react'
+import { useMessages } from '@/components/i18n/useMessages'
+import type { Catalog } from '@/lib/i18n/messages'
+import { pushTestMessages } from './pushTestMessages'
 
 type Device = { kind: 'iphone' | 'browser'; ok: boolean; code?: string; hint?: string }
 type Result = { tone: 'ok' | 'error'; text: string; code?: string }
+type Copy = typeof pushTestMessages extends Catalog<infer M> ? M : never
 
-function describe(data: { sent?: number; devices?: Device[]; message?: string }, status: number): Result {
-  if (status === 429 || status === 409) return { tone: 'error', text: data.message ?? 'Try again in a minute.' }
-  if (status === 401) return { tone: 'error', text: 'Sign in again, then retry.' }
+/**
+ * The sentence for one reply from /api/push/test, in the reader's language. The route's refusals are
+ * matched by their `error` code; a device's own `hint` (Apple's reason, in the server's words) is
+ * passed through as it is — it is diagnostic text, and the code beside it is what support reads.
+ */
+export function describePushTest(
+  m: Copy,
+  data: { sent?: number; devices?: Device[]; error?: string },
+  status: number,
+): Result {
+  if (status === 401) return { tone: 'error', text: m.signIn }
+  if (status === 429) return { tone: 'error', text: m.rateLimited }
+  if (status === 409) return { tone: 'error', text: data.error === 'DEVICE_SWITCHED_OFF' ? m.deviceOff : m.noDevices }
   const devices = data.devices ?? []
   const sent = data.sent ?? 0
   if (sent > 0) {
     const failed = devices.find((d) => !d.ok)
-    const where = sent === 1 ? 'your device' : `${sent} devices`
-    return {
-      tone: 'ok',
-      text: failed
-        ? `Sent to ${where}. One other device didn't accept it: ${failed.hint ?? 'delivery failed.'}`
-        : `Sent to ${where}. It should pop up within a few seconds.`,
-    }
+    if (!failed) return { tone: 'ok', text: sent === 1 ? m.sentOne : m.sentMany(sent) }
+    const hint = failed.hint ?? m.deliveryFailed
+    return { tone: 'ok', text: sent === 1 ? m.sentOneButFailed(hint) : m.sentManyButFailed(sent, hint) }
   }
   const first = devices.find((d) => !d.ok)
-  return { tone: 'error', text: first?.hint ?? 'The test could not be sent.', code: first?.code }
+  return { tone: 'error', text: first?.hint ?? m.failed, code: first?.code }
 }
 
 export function SendTestPushButton() {
+  const m = useMessages(pushTestMessages)
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<Result | null>(null)
 
@@ -42,9 +53,9 @@ export function SendTestPushButton() {
     try {
       const res = await fetch('/api/push/test', { method: 'POST' })
       const data = await res.json().catch(() => ({}))
-      setResult(describe(data, res.status))
+      setResult(describePushTest(m, data, res.status))
     } catch {
-      setResult({ tone: 'error', text: "Couldn't reach AllFantasy. Check your connection and try again." })
+      setResult({ tone: 'error', text: m.offline })
     } finally {
       setBusy(false)
     }
@@ -58,7 +69,7 @@ export function SendTestPushButton() {
         onClick={() => void send()}
         className="min-h-[44px] rounded-lg border border-white/15 px-3 py-1.5 text-sm font-medium disabled:opacity-50"
       >
-        {busy ? 'Sending…' : 'Send a test'}
+        {busy ? m.sending : m.send}
       </button>
       {result ? (
         <p

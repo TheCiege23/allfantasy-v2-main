@@ -22,6 +22,7 @@ import bcrypt from "bcryptjs"
 import type Stripe from "stripe"
 
 import { prisma } from "@/lib/prisma"
+import { MEMBER_PASSWORD_ROUNDS, memberPasswordFields } from "@/lib/auth/memberPassword"
 import { makeToken, sha256Hex } from "@/lib/tokens"
 import { generateUniqueUsername } from "@/lib/signup/AutoUsernameGenerator"
 import { ensureSharedAccountProfile } from "@/lib/auth/SharedAccountBootstrapService"
@@ -113,13 +114,13 @@ export async function resolveSupportGuestBuyer(session: Stripe.Checkout.Session)
   const displayName = name ? name.split(/\s+/)[0]!.slice(0, 40) : username
 
   const initialPassword = generateSupportPassword()
-  const passwordHash = await bcrypt.hash(initialPassword, 12)
+  const passwordHash = await bcrypt.hash(initialPassword, MEMBER_PASSWORD_ROUNDS)
 
   let user: { id: string; username: string }
   try {
     user = await prisma.$transaction(async (tx) => {
       const created = await tx.appUser.create({
-        data: { email, username, displayName, passwordHash },
+        data: { email, username, displayName, ...memberPasswordFields(passwordHash) },
         select: { id: true, username: true },
       })
       // The claim token is written WITH the account, so "the account exists" and "this checkout

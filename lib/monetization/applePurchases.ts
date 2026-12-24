@@ -67,7 +67,7 @@ export async function applyApplePurchase(
 
   const existing = await prisma.userSubscription.findUnique({
     where: { appleOriginalTransactionId: originalTransactionId },
-    select: { userId: true, currentPeriodEnd: true },
+    select: { userId: true, currentPeriodEnd: true, appleLatestTransactionId: true },
   })
   if (existing && existing.userId !== userId) {
     throw new ApplePurchaseError("Apple subscription is already linked to another account", 409)
@@ -89,6 +89,9 @@ export async function applyApplePurchase(
     canceledAt: null,
     expiresAt: null,
     metadata: { environment: transaction.environment },
+    // A transaction does not say whether auto-renew is on; the notification does (recordAppleAutoRenew).
+    // So a new period starts as "not told yet" instead of keeping the last period's answer.
+    ...(existing?.appleLatestTransactionId === transactionId ? {} : { cancelAtPeriodEnd: null }),
   }
   await prisma.userSubscription.upsert({
     where: { appleOriginalTransactionId: originalTransactionId },
@@ -129,6 +132,24 @@ export async function markAppleBillingRetry(
     data: { status: "past_due", gracePeriodEnd: gracePeriodEnd && gracePeriodEnd > new Date() ? gracePeriodEnd : null },
   })
   await syncUserProfileFromSubscriptions(row.userId)
+}
+
+/**
+ * Whether auto-renew is on, as Apple's signed renewal info says (1 on, 0 off). Only for the period the
+ * row is on, so a late notice about an old period cannot speak for the current one. Anything else Apple
+ * sends is "not told", and the row keeps what it had.
+ */
+export async function recordAppleAutoRenew(
+  transaction: JWSTransactionDecodedPayload,
+  autoRenewStatus: number | undefined
+): Promise<void> {
+  const originalTransactionId = transaction.originalTransactionId?.trim()
+  if (!originalTransactionId || !transaction.transactionId) return
+  if (autoRenewStatus !== 0 && autoRenewStatus !== 1) return
+  await prisma.userSubscription.updateMany({
+    where: { appleOriginalTransactionId: originalTransactionId, appleLatestTransactionId: transaction.transactionId },
+    data: { cancelAtPeriodEnd: autoRenewStatus === 0 },
+  })
 }
 
 export async function expireAppleSubscription(

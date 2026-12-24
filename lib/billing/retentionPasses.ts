@@ -101,8 +101,7 @@ export async function runRetentionPasses(deps: Deps = {}): Promise<RetentionPass
     if (!row.currentPeriodEnd || !row.stripeSubscriptionId) continue
     try {
       /*
-       * ⚠ STRIPE IS THE AUTHORITY: our row does not record cancel_at_period_end (the annual-renewal
-       * reminder's lesson). Telling someone who already cancelled "you'll be charged" is worse than
+       * ⚠ STRIPE IS THE AUTHORITY: our `cancelAtPeriodEnd` is a copy a missed webhook leaves stale. Telling someone who already cancelled "you'll be charged" is worse than
        * saying nothing, so a trial that will not renew gets nothing.
        */
       const sub = await stripe().subscriptions.retrieve(row.stripeSubscriptionId)

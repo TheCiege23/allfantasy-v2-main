@@ -68,7 +68,9 @@ import { TradeAssetSheet, usePhoneViewport } from '@/components/core-app/screens
 import {
   TradePartnerSuggestions,
   suggestionToPickedAssets,
+  counterIdeaToPickedAssets,
 } from '@/components/core-app/screens/TradePartnerSuggestions'
+import type { TradeCounterIdea, TradeCounterPlan } from '@/lib/decision-os/trade/tradeAdvice'
 import type { PartnerRecommendation } from '@/lib/trade-intel/partnerRanking'
 import { RebuildPlanCard } from '@/components/core-app/screens/RebuildPlanCard'
 import { CoreDepthGate, CoreDepthLock, FreeUntilNote } from '@/components/core-app/CoreDepthLock'
@@ -1440,6 +1442,35 @@ export function TradeCenter(props: {
     }
     startSuggestedDeal({ rosterId: option.teamId, ownerName: option.team, suggestion })
   }, [rosterData, startSuggestedDeal])
+
+  /**
+   * Put a suggested counter on the board. Answering an AllFantasy offer keeps counter mode, so sending it closes that
+   * offer; an offer from another platform is only built here and sent there.
+   */
+  const loadCounterIdea = useCallback((plan: TradeCounterPlan, idea: TradeCounterIdea, answering: { tradeId: string; label: string } | null) => {
+    const mine = rosterData?.rosters.find((roster) => roster.rosterId === rosterData.viewerTeamRosterId) ?? null
+    const target = rosterData?.rosters.find((roster) => roster.rosterId === plan.partnerRosterId) ?? null
+    const { give, get, dropped } = counterIdeaToPickedAssets(idea, mine, target)
+    if (dropped.length) {
+      setDraftNote(`${dropped.join(', ')} could not be found in the builder’s roster list. Refresh the league and check the offer again.`)
+      revealBuilder()
+      return
+    }
+    if (answering) {
+      startCounter({ tradeId: answering.tradeId, give, get, partnerRosterId: plan.partnerRosterId, label: answering.label })
+      return
+    }
+    setDraftTouched(true)
+    setRecoverableDraft(null)
+    setGiveAssets(give)
+    setGetAssets(get)
+    setResult(null)
+    setError(null)
+    setCountering(null)
+    setPartnerRosterId(plan.partnerRosterId)
+    setDraftNote(`Started from a suggested counter to ${plan.partner}. Adjust it, then send it on your league platform.`)
+    revealBuilder()
+  }, [rosterData, revealBuilder, startCounter])
 
   const blocked = isBlockingFormatNote((result?.formatNotes ?? [])[0])
 
@@ -3317,6 +3348,7 @@ export function TradeCenter(props: {
               screenshotDone={screenshotRead.done ?? null}
               onCounter={startCounter}
               onDraftAlternative={rosterData ? loadTradeOption : undefined}
+              onCounterIdea={rosterData ? loadCounterIdea : undefined}
               reloadToken={inboxReloadToken}
               importedHistory={completedHistory.list}
               onNeedsYouCount={setNeedsYou}
@@ -3414,6 +3446,8 @@ export function TradeCenter(props: {
             leagueId={props.league.id}
             onLoad={loadOffer}
             onCounter={startCounter}
+            onCounterIdea={rosterData ? loadCounterIdea : undefined}
+            onDraftAlternative={rosterData ? loadTradeOption : undefined}
             reloadToken={inboxReloadToken}
             onChanged={bumpInboxReload}
             importedHistory={completedHistory.list}

@@ -61,6 +61,31 @@ const zombieSeasonState = z.object({ ledgerBalance: z.number(), eligibleWeeks: z
 const zombieTeamOutcome = z.object({ before: zombieWeekState, after: zombieWeekState, throughWeek: z.number(),
   season: z.object({ before: zombieSeasonState, after: zombieSeasonState }) })
 
+const letterSchema = z.enum(['A', 'B', 'C', 'D', 'F'])
+/** Enough to put the asset back on the builder: a player by roster id, a pick by its season, round and first owner. */
+const counterAssetSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('player'), id: z.string(), name: z.string() }),
+  z.object({ kind: z.literal('pick'), id: z.string().nullable(), name: z.string(), season: z.number().int(), round: z.number().int(),
+    originalRosterId: z.string().nullable() }),
+  z.object({ kind: z.literal('faab'), name: z.string(), amount: z.number() }),
+])
+/** What to send back instead (`buildCounterPlan.ts`). Both letters are each team's own, from the one league grader. */
+const counterPlanSchema = z.object({
+  partner: z.string(),
+  partnerRosterId: z.string(),
+  note: z.union([z.object({ kind: z.enum(['works', 'ahead', 'nothing', 'none', 'rules', 'fewer']) }), z.object({ kind: z.literal('ungraded'), reason: z.string() })]).nullable(),
+  /** A cap league with no saved contracts: the ideas are shown, and the reader is told the cap was not checked. */
+  capUnchecked: z.literal(true).optional(),
+  counters: z.array(z.object({
+    move: z.enum(['ask_player', 'ask_pick', 'ask_faab', 'keep', 'send_instead', 'ask_instead']),
+    added: z.string().nullable(), removed: z.string().nullable(),
+    letter: letterSchema, partnerLetter: letterSchema, leagueValuePct: z.number().finite(),
+    /** Players the reader would have to drop to fit it. */
+    drops: z.number().int().positive().optional(),
+    give: z.array(counterAssetSchema), get: z.array(counterAssetSchema),
+  })).max(3),
+})
+
 export const tradeAdviceSchema = z.object({
   action: z.enum(['accept', 'counter', 'decline', 'review']),
   headline: z.string(),
@@ -76,8 +101,7 @@ export const tradeAdviceSchema = z.object({
     tier: z.enum(['early', 'mid', 'late']), letter: z.string(), leagueValuePct: z.number().finite(),
   })) }).optional(),
   eligibility: z.object({ status: z.enum(['blocked', 'partial', 'checked']), notes: z.array(z.string()) }).optional(),
-  packageCounters: z.array(z.object({ partner: z.string(), add: z.string(), letter: z.string(),
-    leagueValuePct: z.number().finite(), lineup: lineupSchema.nullable() })).optional(),
+  counterPlan: counterPlanSchema.optional(),
   collegeHoldings: z.array(z.object({ team: z.string(), before: z.number(), after: z.number(), limit: z.number() })).optional(),
   rotoGap: z.string().optional(),
   divisionImpacts: z.array(z.object({ division: z.enum(['Campus', 'Canton']), giveValue: z.number(), getValue: z.number() })).optional(),
@@ -95,6 +119,9 @@ export const tradeAdviceSchema = z.object({
 })
 
 export type TradeAdvice = z.infer<typeof tradeAdviceSchema>
+export type TradeCounterPlan = z.infer<typeof counterPlanSchema>
+export type TradeCounterIdea = TradeCounterPlan['counters'][number]
+export type TradeCounterAsset = z.infer<typeof counterAssetSchema>
 export type TradeAdviceTeam = z.infer<typeof teamSchema>
 export type TradeAdviceLineup = z.infer<typeof lineupSchema>
 export type TradeAdviceSeason = z.infer<typeof seasonSchema>

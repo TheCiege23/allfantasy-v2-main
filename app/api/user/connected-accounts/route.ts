@@ -3,6 +3,7 @@ import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
+import { memberHasPassword, PASSWORD_STATE_SELECT } from "@/lib/auth/memberPassword"
 
 export const dynamic = "force-dynamic"
 
@@ -70,7 +71,7 @@ export async function GET() {
     }).catch(() => []),
     (prisma as any).appUser.findUnique({
       where: { id: session.user.id },
-      select: { passwordHash: true },
+      select: PASSWORD_STATE_SELECT,
     }).catch(() => null),
   ])
 
@@ -80,7 +81,7 @@ export async function GET() {
       .filter(Boolean) as SignInProviderId[]
   )
   const linkedCount = PROVIDER_IDS.filter((id) => linkedSet.has(id)).length
-  const hasPassword = !!user?.passwordHash
+  const hasPassword = memberHasPassword(user)
 
   const providers = PROVIDER_IDS.map((id) => {
     const linked = linkedSet.has(id)

@@ -37,8 +37,9 @@ export function TradeOptionsPanel({ options, offer = false, baseline, onDraft }:
       {options.waiver.openingFilled && <p>Fills an open starting position.</p>}
     </div>}
     {(options.alternatives.length > 0 || baseline) &&
-      <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {baseline && <li className="rounded-lg border border-white/15 p-2 text-sm">
+      /* Columns by the width this list is given, not the window: the offer popup is narrow on a wide screen. */
+      <ul className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 15rem), 1fr))', overflowWrap: 'anywhere' }}>
+        {baseline && <li className="min-w-0 rounded-lg border border-white/15 p-2 text-sm">
           <strong>Received offer</strong>
           <p>{baseline.value == null ? 'League value unavailable' : `Your league-value gap ${delta(baseline.value)}%`}</p>
           {baseline.lineup ? <p>Your lineup {delta(baseline.lineup.delta)} {baseline.lineup.unit}</p> : <p>Your lineup impact unavailable</p>}
@@ -47,7 +48,7 @@ export function TradeOptionsPanel({ options, offer = false, baseline, onDraft }:
           {!!baseline.lineup?.starts.length && <p>Enters: {baseline.lineup.starts.join(', ')}</p>}
           {!!baseline.lineup?.leaves.length && <p>Leaves: {baseline.lineup.leaves.join(', ')}</p>}
         </li>}
-        {options.alternatives.slice(0, offer ? 3 : 4).map((pick) => <li className="rounded-lg bg-white/5 p-2 text-sm" key={pick.teamId}>
+        {options.alternatives.slice(0, offer ? 3 : 4).map((pick) => <li className="min-w-0 rounded-lg bg-white/5 p-2 text-sm" key={pick.teamId}>
         <strong>{pick.team}</strong>
         {pick.betterThanOffer && <span className="ml-2 text-emerald-300">Better projected fit and at least as much league value</span>}
         <p>Offer {pick.give.name} for {pick.get.name} ({pick.get.position})</p>
@@ -57,7 +58,7 @@ export function TradeOptionsPanel({ options, offer = false, baseline, onDraft }:
         {!!pick.starters?.enter.length && <p>Enters: {pick.starters.enter.join(', ')}</p>}
         {!!pick.starters?.leave.length && <p>Leaves: {pick.starters.leave.join(', ')}</p>}
         <p className="text-white/75">{pick.reasons.join(' ')}</p>
-        {onDraft && <button type="button" className="af-btn af-btn--ghost mt-2" onClick={() => onDraft(pick)}>Review this trade in the builder</button>}
+        {onDraft && <button type="button" className="af-btn af-btn--ghost mt-2 max-w-full" style={{ whiteSpace: 'normal' }} onClick={() => onDraft(pick)}>Review this trade in the builder</button>}
       </li>)}</ul>}
     {options.note && <p className="text-sm text-white/75">{options.note}</p>}
   </section>

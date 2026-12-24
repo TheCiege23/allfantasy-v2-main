@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-const m = vi.hoisted(() => ({ config: vi.fn(), viewer: vi.fn(), team: vi.fn(), roster: vi.fn(), teamRoster: vi.fn(), contracts: vi.fn(), validate: vi.fn() }))
+const m = vi.hoisted(() => ({ config: vi.fn(), viewer: vi.fn(), team: vi.fn(), roster: vi.fn(), teamRoster: vi.fn(), contracts: vi.fn(), count: vi.fn(), validate: vi.fn() }))
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/prisma', () => ({ prisma: { leagueTeam: { findFirst: m.team }, roster: { findFirst: m.roster }, playerContract: { findMany: m.contracts } } }))
+vi.mock('@/lib/prisma', () => ({ prisma: { leagueTeam: { findFirst: m.team }, roster: { findFirst: m.roster }, playerContract: { findMany: m.contracts, count: m.count } } }))
 vi.mock('@/lib/salary-cap/SalaryCapLeagueConfig', () => ({ getSalaryCapConfig: m.config }))
 vi.mock('@/lib/salary-cap/SalaryCapTradeValidator', () => ({ validateTradeCap: m.validate }))
 vi.mock('@/lib/trade-intel/viewerLeagueRoster', () => ({ resolveViewerLeagueRoster: m.viewer }))
@@ -21,6 +21,7 @@ beforeEach(() => {
   m.roster.mockImplementation(async ({ where }) => ({ id: where.platformUserId === 'user' ? 'roster-one' : 'roster-two', platformUserId: where.platformUserId }))
   m.teamRoster.mockResolvedValue({ id: 'roster-two', matchedBy: 'source_manager_id', playerData: {} })
   m.contracts.mockResolvedValue([contract])
+  m.count.mockResolvedValue(0)
   m.validate.mockResolvedValue(impact)
 })
 describe('proposal affordability', () => {
@@ -54,6 +55,15 @@ describe('proposal affordability', () => {
       : kind === 'foreign' ? [{ ...contract, rosterId: 'roster-two' }] : [contract, { ...contract, id: 'duplicate' }])
     expect(await (await prepareProposalCap(args))(give, [])).toMatchObject({ status: 'unavailable' })
     expect(m.validate).not.toHaveBeenCalled()
+  })
+  it('says the league has no contracts saved, instead of blaming one player', async () => {
+    m.contracts.mockResolvedValue([])
+    expect(await (await prepareProposalCap(args))(give, [])).toEqual({ status: 'unavailable', noContracts: true,
+      reason: 'This league’s player contracts are not saved here, so the salary cap could not be checked.' })
+    // Contracts elsewhere in the league mean these two teams did not match theirs: a repair, not a league without any.
+    m.count.mockResolvedValue(40)
+    const unmatched = await (await prepareProposalCap(args))([{ ...give[0], name: 'Player One Jr.' }], [])
+    expect(unmatched).toEqual({ status: 'unavailable', reason: 'Cannot identify one owned, unexpired contract for Player One Jr.' })
   })
   it('does not guess across multiple contract roster namespaces', async () => {
     m.contracts.mockResolvedValue([contract, { ...contract, rosterId: 'team-one', id: 'duplicate' }])

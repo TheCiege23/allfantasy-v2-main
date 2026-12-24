@@ -5,8 +5,13 @@
 
 interface PasswordChangeResult {
   ok: boolean
-  error?: "WRONG_PASSWORD" | "WEAK_PASSWORD" | "NO_PASSWORD" | "MISSING_FIELDS" | string
+  error?: "WRONG_PASSWORD" | "WEAK_PASSWORD" | "BREACHED_PASSWORD" | "TOO_MANY_ATTEMPTS" | "NO_PASSWORD" | "MISSING_FIELDS" | string
   message?: string
+  /**
+   * The route's answer about every OTHER device. `false` means the password changed but their
+   * sessions could not be ended, which the person must be told. Absent when the server didn't say.
+   */
+  otherSessionsSignedOut?: boolean
 }
 
 export async function changePassword(
@@ -30,5 +35,8 @@ export async function changePassword(
       message: data.message ?? "Failed to change password",
     }
   }
-  return { ok: true }
+  return {
+    ok: true,
+    ...(typeof data.otherSessionsSignedOut === "boolean" ? { otherSessionsSignedOut: data.otherSessionsSignedOut } : {}),
+  }
 }

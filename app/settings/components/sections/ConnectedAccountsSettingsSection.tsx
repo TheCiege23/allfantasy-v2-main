@@ -1,10 +1,11 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
+import { AppWindow, ChevronDown, KeyRound, RefreshCw, Trophy, X } from "lucide-react"
 import { useLanguage } from "@/components/i18n/LanguageProviderClient"
-import { signIn } from "next-auth/react"
+import { useMessages } from "@/components/i18n/useMessages"
 import { DiscordIcon } from "@/app/components/icons/DiscordIcon"
 import { discordAvatarUrl } from "@/lib/discord/avatar"
 import {
@@ -15,23 +16,60 @@ import {
   type SignInProviderId,
   type ProviderStatus,
 } from "@/lib/connected-accounts"
+import { startProviderLink } from "@/lib/connected-accounts/linkProvider"
+import type { LinkResult } from "@/lib/auth/accountLinkTicket"
 import { ConnectedIdentityRenderer } from "@/components/connected-accounts/ConnectedIdentityRenderer"
+import { SpotifyGlyph } from "@/components/connected-accounts/ProviderGlyph"
 import { EspnCookieConnection } from "@/components/settings/EspnCookieConnection"
 import { MflApiKeyConnection } from "@/components/settings/MflApiKeyConnection"
 import { ConnectedPlatforms } from "@/components/core-app/import/ConnectedPlatforms"
 import type { SettingsProfile } from "./settings-types"
 import { useConfirm } from "./ConfirmDialog"
+import { connectedScreenMessages } from "./settingsScreensMessages"
 
 /** Window-focus refreshes of providers + profile are at most this frequent. */
 const FOCUS_REFRESH_MIN_MS = 30_000
 
+type Tone = "success" | "error" | "info"
+type Status = { tone: Tone; text: string }
+
 /*
- * ⚠ THE HARDCODED PLATFORM LIST IS GONE, NOT MOVED. It named five platforms as
- * plain rows with no way to see whether any of them was connected.
- * `ConnectedPlatforms` iterates IMPORT_PROVIDER_UI_OPTIONS instead — the authority
- * for which providers exist and which are available — so a provider added or
- * switched off there shows up here without a second edit.
+ * What each OAuth round trip reports when it lands back here. The BOT install statuses
+ * (`bot-*`) land on this page too, alongside the account ones.
  */
+const DISCORD_STATUS: Record<string, { tone: Tone; key: string }> = {
+  connected: { tone: "success", key: "settings.connected.discordStatus.connected" },
+  "config-error": { tone: "error", key: "settings.connected.discordStatus.configError" },
+  error: { tone: "error", key: "settings.connected.discordStatus.error" },
+  "session-expired": { tone: "error", key: "settings.connected.discordStatus.expired" },
+  "authorization-expired": { tone: "error", key: "settings.connected.discordStatus.expired" },
+  cancelled: { tone: "info", key: "settings.connected.discordStatus.cancelled" },
+  "provider-error": { tone: "error", key: "settings.connected.discordStatus.providerError" },
+  "save-error": { tone: "error", key: "settings.connected.discordStatus.saveError" },
+  "account-required": { tone: "error", key: "settings.connected.discordStatus.accountRequired" },
+  "bot-linked": { tone: "success", key: "settings.connected.discordStatus.botLinked" },
+  "bot-unverified": { tone: "error", key: "settings.connected.discordStatus.botUnverified" },
+  "bot-not-ready": { tone: "error", key: "settings.connected.discordStatus.botNotReady" },
+  "bot-error": { tone: "error", key: "settings.connected.discordStatus.botError" },
+}
+const SPOTIFY_STATUS: Record<string, { tone: Tone; key: string }> = {
+  connected: { tone: "success", key: "settings.connected.spotifyStatus.connected" },
+  error: { tone: "error", key: "settings.connected.spotifyStatus.error" },
+  // Not on the Spotify tester allowlist yet — see lib/spotify/connectAccess.
+  "not-available": { tone: "info", key: "settings.connected.spotifyStatus.notAvailable" },
+}
+/** How a Google or Apple link ended (lib/auth/linkProviderToAccount). "failed" includes changing your mind. */
+const LINK_TONE: Record<LinkResult, Tone> = {
+  linked: "success",
+  already: "info",
+  taken: "error",
+  has_other: "error",
+  unverified: "error",
+  expired: "error",
+  failed: "info",
+}
+/** Result parameters this screen reads once and then removes from the address. */
+const RESULT_PARAMS = ["link", "link_result", "discord", "spotify", "yahoo_connected", "yahoo_error", "yahoo_error_desc"]
 
 function signInProviderLabel(id: SignInProviderId, t: (key: string) => string): string {
   return t(`settings.connected.signInProvider.${id}`)
@@ -51,16 +89,42 @@ export function ConnectedAccountsSettingsSection({
   onRefetchProfile: () => void
 }) {
   const { t, tInterpolate } = useLanguage()
+  const m = useMessages(connectedScreenMessages)
   const searchParams = useSearchParams()
   const [providers, setProviders] = useState<ProviderStatus[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [busyProviderId, setBusyProviderId] = useState<SignInProviderId | null>(null)
-  const [linkingProvider, setLinkingProvider] = useState<"discord" | "spotify" | null>(null)
+  const [linkingProvider, setLinkingProvider] = useState<"discord" | null>(null)
   const [disconnecting, setDisconnecting] = useState<"sleeper" | "discord" | "spotify" | null>(null)
   const [askConfirm, confirmDialog] = useConfirm()
-  const [statusMessage, setStatusMessage] = useState<string | null>(null)
-  const [statusTone, setStatusTone] = useState<"info" | "error" | "success" | null>(null)
+  const [status, setStatus] = useState<Status | null>(null)
+  const [discordAvatarFailed, setDiscordAvatarFailed] = useState(false)
+  /*
+   * `onError` alone misses the common case: on a server-rendered page the image can fail BEFORE
+   * React attaches the handler, and the event never comes again. So the element is also asked,
+   * once it is in the page, whether it already finished with nothing to show.
+   */
+  const discordAvatarRef = useRef<HTMLImageElement | null>(null)
+  useEffect(() => {
+    const img = discordAvatarRef.current
+    if (img && img.complete && img.naturalWidth === 0) setDiscordAvatarFailed(true)
+  }, [profile?.discordUserId, profile?.discordAvatar])
+  /** Bumped whenever a fantasy-platform credential may have changed, so the list above the forms re-reads. */
+  const [platformsVersion, setPlatformsVersion] = useState(0)
+  /*
+   * ⚠ BOTH CALLBACKS MUST BE STABLE. EspnConnectPanel calls `onConnectedChange` on EVERY status
+   * read, mount included, from a callback that lists it as a dependency — an inline arrow here
+   * would re-read, re-render and re-read without end. And it reports the state, not a change, so
+   * the list only re-reads when the answer actually differs from the last one.
+   */
+  const espnConnected = useRef<boolean | null>(null)
+  const onEspnConnectedChange = useCallback((connected: boolean) => {
+    if (espnConnected.current !== null && espnConnected.current !== connected) setPlatformsVersion((v) => v + 1)
+    espnConnected.current = connected
+  }, [])
+  const onMflChanged = useCallback(() => setPlatformsVersion((v) => v + 1), [])
 
   const linkedProvidersCount = providers.filter((provider) => provider.linked).length
   const hasPassword = !!profile?.hasPassword
@@ -72,10 +136,18 @@ export function ConnectedAccountsSettingsSection({
     try {
       if (asRefresh) onRefetchProfile()
       const data = await getConnectedAccounts()
-      setProviders(data.providers)
+      /*
+       * A failed read keeps the last good list and says so in the panel. It used to arrive as an
+       * empty list, which drew as "this account has nothing to link".
+       */
+      if (data.ok === false) {
+        setLoadFailed(true)
+      } else {
+        setProviders(data.providers)
+        setLoadFailed(false)
+      }
     } catch {
-      setStatusTone("error")
-      setStatusMessage(t("settings.connected.loadError"))
+      setLoadFailed(true)
     } finally {
       if (asRefresh) setRefreshing(false)
       else setLoading(false)
@@ -86,61 +158,32 @@ export function ConnectedAccountsSettingsSection({
     loadProviders()
   }, [])
 
+  /*
+   * A connect round trip reports its result in the address (`?discord=connected`, `?yahoo_error=…`).
+   * Read it once, show it, and take it back out: left in the address the same banner came back on
+   * every refresh and every Back, and tab links carried it to the other Settings tabs.
+   */
   useEffect(() => {
-    const discordStatus = searchParams?.get("discord")
-    const spotifyStatus = searchParams?.get("spotify")
-    if (discordStatus === "connected") {
-      setStatusTone("success")
-      setStatusMessage(t("settings.connected.discordStatus.connected"))
-    } else if (discordStatus === "config-error") {
-      setStatusTone("error")
-      setStatusMessage(t("settings.connected.discordStatus.configError"))
-    } else if (discordStatus === "error") {
-      setStatusTone("error")
-      setStatusMessage(t("settings.connected.discordStatus.error"))
-    } else if (discordStatus === "session-expired" || discordStatus === "authorization-expired") {
-      setStatusTone("error")
-      setStatusMessage(t("settings.connected.discordStatus.expired"))
-    } else if (discordStatus === "cancelled") {
-      setStatusTone("info")
-      setStatusMessage(t("settings.connected.discordStatus.cancelled"))
-    } else if (discordStatus === "provider-error") {
-      setStatusTone("error")
-      setStatusMessage(t("settings.connected.discordStatus.providerError"))
-    } else if (discordStatus === "save-error") {
-      setStatusTone("error")
-      setStatusMessage(t("settings.connected.discordStatus.saveError"))
-    } else if (discordStatus === "account-required") {
-      setStatusTone("error")
-      setStatusMessage(t("settings.connected.discordStatus.accountRequired"))
-    } else if (discordStatus === "bot-linked") {
-      /*
-       * The BOT install statuses land on this page too, and until now this
-       * handler only knew the ACCOUNT ones — so installing the bot redirected
-       * here and said nothing at all, whether it worked or not.
-       */
-      setStatusTone("success")
-      setStatusMessage(t("settings.connected.discordStatus.botLinked"))
-    } else if (discordStatus === "bot-unverified") {
-      setStatusTone("error")
-      setStatusMessage(t("settings.connected.discordStatus.botUnverified"))
-    } else if (discordStatus === "bot-not-ready") {
-      setStatusTone("error")
-      setStatusMessage(t("settings.connected.discordStatus.botNotReady"))
-    } else if (discordStatus === "bot-error") {
-      setStatusTone("error")
-      setStatusMessage(t("settings.connected.discordStatus.botError"))
-    } else if (spotifyStatus === "connected") {
-      setStatusTone("success")
-      setStatusMessage(t("settings.connected.spotifyStatus.connected"))
-    } else if (spotifyStatus === "error") {
-      setStatusTone("error")
-      setStatusMessage(t("settings.connected.spotifyStatus.error"))
-    } else if (spotifyStatus === "not-available") {
-      // Not on the Spotify tester allowlist yet — see lib/spotify/connectAccess.
-      setStatusTone("info")
-      setStatusMessage(t("settings.connected.spotifyStatus.notAvailable"))
-    }
+    if (!searchParams) return
+    const discord = DISCORD_STATUS[searchParams.get("discord") ?? ""]
+    const spotify = SPOTIFY_STATUS[searchParams.get("spotify") ?? ""]
+    const yahooError = searchParams.get("yahoo_error")
+    const linkResult = searchParams.get("link_result") as LinkResult | null
+    const linkedProvider = searchParams.get("link")
+    let next: Status | null = null
+    if (linkResult && Object.hasOwn(LINK_TONE, linkResult) && (linkedProvider === "google" || linkedProvider === "apple")) {
+      next = { tone: LINK_TONE[linkResult], text: m.linkResult(linkResult, signInProviderLabel(linkedProvider, t)) }
+    } else if (discord) next = { tone: discord.tone, text: t(discord.key) }
+    else if (spotify) next = { tone: spotify.tone, text: t(spotify.key) }
+    else if (searchParams.get("yahoo_connected")) next = { tone: "success", text: m.yahooConnected }
+    else if (yahooError === "coming_soon") next = { tone: "info", text: m.yahooUnavailable }
+    else if (yahooError) next = { tone: "error", text: m.yahooError }
+    if (next) setStatus(next)
+
+    if (typeof window === "undefined" || !RESULT_PARAMS.some((key) => searchParams.has(key))) return
+    const url = new URL(window.location.href)
+    for (const key of RESULT_PARAMS) url.searchParams.delete(key)
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`)
   }, [searchParams])
 
   /*
@@ -156,6 +199,7 @@ export function ConnectedAccountsSettingsSection({
       const now = Date.now()
       if (now - lastFocusRefresh.current < FOCUS_REFRESH_MIN_MS) return
       lastFocusRefresh.current = now
+      setPlatformsVersion((v) => v + 1)
       void loadProviders(true)
     }
     if (typeof window !== "undefined") {
@@ -164,42 +208,39 @@ export function ConnectedAccountsSettingsSection({
     }
   }, [])
 
-  const handleConnect = (providerId: SignInProviderId, configured: boolean) => {
-    const action = getProviderConnectAction(providerId, configured)
-    if (action === "fallback") {
-      setStatusTone("info")
-      setStatusMessage(localizedProviderFallback(providerId, t))
+  const refreshAll = () => {
+    setPlatformsVersion((v) => v + 1)
+    void loadProviders(true)
+  }
+
+  const handleConnect = async (providerId: SignInProviderId, configured: boolean) => {
+    const label = signInProviderLabel(providerId, t)
+    if (getProviderConnectAction(providerId, configured) === "fallback") {
+      setStatus({ tone: "info", text: localizedProviderFallback(providerId, t) })
       return
     }
-    setStatusMessage(null)
-    setStatusTone(null)
+    if (providerId !== "google" && providerId !== "apple") return
+    const go = await askConfirm({
+      title: m.linkTitle(label),
+      body: m.linkBody(label),
+      confirmLabel: m.linkContinue(label),
+      cancelLabel: t("settings.actions.cancel"),
+      tone: "default",
+    })
+    if (!go) return
+
+    setStatus(null)
     setBusyProviderId(providerId)
-    /*
-     * ⚠ `settings.connected.connectError` did not EXIST until 2026-10-02, and t() returns the KEY for
-     * a missing string — so the old `t(...) || fallback` put the raw key on screen and its fallback
-     * was dead code. The string now exists in en and es, and names the provider by its label
-     * ("Google"), not its id ("google").
-     */
-    const connectError = () =>
-      tInterpolate("settings.connected.connectError", { provider: signInProviderLabel(providerId, t) })
-    // signIn() for OAuth providers does a full-page redirect — the .finally() fires
-    // only if the redirect does NOT happen (e.g. the provider is missing on the server).
-    void signIn(providerId, { callbackUrl: "/settings?tab=connected" })
-      .then((result) => {
-        // result is only defined when redirect:false is passed; for OAuth providers NextAuth
-        // does a hard redirect so we never reach this branch on success.
-        if (result?.error) {
-          setStatusTone("error")
-          setStatusMessage(connectError())
-        }
-      })
-      .catch(() => {
-        setStatusTone("error")
-        setStatusMessage(connectError())
-      })
-      .finally(() => {
-        setBusyProviderId(null)
-      })
+    const started = await startProviderLink(providerId)
+    setBusyProviderId(null)
+    if (started.kind === "done") {
+      setStatus({ tone: LINK_TONE[started.result], text: m.linkResult(started.result, label) })
+      void loadProviders(true)
+    } else if (started.kind === "app_update") setStatus({ tone: "info", text: m.linkAppUpdate(label) })
+    else if (started.kind === "too_many") setStatus({ tone: "error", text: m.linkTooMany })
+    else if (started.kind === "error") {
+      setStatus({ tone: "error", text: tInterpolate("settings.connected.connectError", { provider: label }) })
+    }
   }
 
   /*
@@ -224,18 +265,20 @@ export function ConnectedAccountsSettingsSection({
     )
       return
     setDisconnecting(which)
-    setStatusMessage(null)
-    setStatusTone(null)
+    setStatus(null)
     try {
       const res = await request()
+      // The server refused because this is the account's only way in.
+      if (res.status === 409 && which === "spotify") {
+        setStatus({ tone: "error", text: m.spotifyOnlySignIn })
+        return
+      }
       if (!res.ok) throw new Error(String(res.status))
       onRefetchProfile()
       await loadProviders(true)
-      setStatusTone("success")
-      setStatusMessage(tInterpolate("settings.connected.disconnectSuccess", { provider: label }))
+      setStatus({ tone: "success", text: tInterpolate("settings.connected.disconnectSuccess", { provider: label }) })
     } catch {
-      setStatusTone("error")
-      setStatusMessage(tInterpolate("settings.connected.disconnectFailed", { provider: label }))
+      setStatus({ tone: "error", text: tInterpolate("settings.connected.disconnectFailed", { provider: label }) })
     } finally {
       setDisconnecting(null)
     }
@@ -268,338 +311,365 @@ export function ConnectedAccountsSettingsSection({
       "Discord",
     )
 
-  const handleDisconnectSpotify = () =>
-    runDisconnect(
+  /*
+   * Spotify is ONE connection with two jobs: music, and a way to sign in. Its disconnect removes
+   * both, so it is refused — here and on the server — when it is the account's only way in.
+   */
+  const spotifySignIn = providers.find((provider) => provider.id === "spotify")
+  const handleDisconnectSpotify = () => {
+    if (spotifySignIn?.linked && !canDisconnectProvider(spotifySignIn, linkedProvidersCount, hasPassword)) {
+      setStatus({ tone: "error", text: m.spotifyOnlySignIn })
+      return
+    }
+    return runDisconnect(
       "spotify",
       { title: t("settings.connected.confirmDisconnectSpotify"), body: t("settings.connected.reconnectAnyTime") },
       () => fetch("/api/auth/spotify/disconnect", { method: "POST" }),
       "Spotify",
     )
+  }
 
-  const handleLinkIdentity = async (provider: "discord" | "spotify") => {
-    setStatusMessage(null)
-    setStatusTone(null)
-    setLinkingProvider(provider)
-
-    try {
-      // Redirect to the custom OAuth flow routes
-      const authRoute = provider === "discord" ? "/api/auth/discord" : "/api/auth/spotify"
-      window.location.href = authRoute
-    } catch (error) {
-      setStatusTone("error")
-      setStatusMessage(
-        error instanceof Error ? error.message : tInterpolate("settings.connected.connectFailed", { provider }),
-      )
-      setLinkingProvider(null)
-    }
+  const handleLinkDiscord = () => {
+    setStatus(null)
+    setLinkingProvider("discord")
+    // A full navigation: the custom OAuth route redirects to Discord.
+    window.location.href = "/api/auth/discord"
   }
 
   const handleDisconnect = async (provider: ProviderStatus) => {
+    const label = signInProviderLabel(provider.id, t)
     if (!canDisconnectProvider(provider, linkedProvidersCount, hasPassword)) {
-      setStatusTone("error")
-      setStatusMessage(
-        tInterpolate("settings.connected.disconnectBlocked", {
-          provider: signInProviderLabel(provider.id, t),
-        }),
-      )
+      setStatus({ tone: "error", text: tInterpolate("settings.connected.disconnectBlocked", { provider: label }) })
       return
     }
     const shouldDisconnect = await askConfirm({
       title: tInterpolate("settings.connected.confirmDisconnectProvider", { provider: provider.name }),
-      body: tInterpolate("settings.connected.disconnectProviderBody", { provider: provider.name }),
+      /*
+       * Removing the LAST linked provider leaves the password as the only way in. An account that
+       * was created by a social sign-in has a password hash nobody knows, and the guard above
+       * cannot tell it from a real one — so the dialog says what the person needs before they go.
+       */
+      body:
+        linkedProvidersCount <= 1
+          ? m.lastMethodBody
+          : tInterpolate("settings.connected.disconnectProviderBody", { provider: provider.name }),
       confirmLabel: tInterpolate("settings.connected.confirmDisconnectLabel", { provider: provider.name }),
       cancelLabel: t("settings.actions.cancel"),
     })
     if (!shouldDisconnect) return
     setBusyProviderId(provider.id)
-    setStatusMessage(null)
-    setStatusTone(null)
-    const result = await disconnectConnectedAccount(provider.id)
-    setBusyProviderId(null)
-    if (!result.ok) {
-      setStatusTone("error")
-      if (result.error === "LOCKOUT_RISK") {
-        setStatusMessage(t("settings.connected.errorLockout"))
-      } else {
-        setStatusMessage(t("settings.connected.errorDisconnect"))
+    setStatus(null)
+    try {
+      const result = await disconnectConnectedAccount(provider.id)
+      if (!result.ok) {
+        setStatus({
+          tone: "error",
+          text: result.error === "LOCKOUT_RISK" ? t("settings.connected.errorLockout") : t("settings.connected.errorDisconnect"),
+        })
+        return
       }
-      return
+      if (result.providers && result.providers.length > 0) setProviders(result.providers)
+      else await loadProviders(true)
+      setStatus({ tone: "success", text: tInterpolate("settings.connected.disconnectSuccess", { provider: provider.name }) })
+    } catch {
+      // The row used to stay on "Disconnecting…" for good when the request threw.
+      setStatus({ tone: "error", text: t("settings.connected.errorDisconnect") })
+    } finally {
+      setBusyProviderId(null)
     }
-    if (result.providers && result.providers.length > 0) {
-      setProviders(result.providers)
-    } else {
-      await loadProviders(true)
-    }
-    setStatusTone("success")
-    setStatusMessage(
-      tInterpolate("settings.connected.disconnectSuccess", { provider: provider.name }),
-    )
   }
 
+  /*
+   * A provider this deployment has no OAuth credentials for cannot be linked — its Connect
+   * button only ever printed a "not available" note. Unlinked + unconfigured rows are dropped;
+   * a LINKED one stays so it can still be managed. Spotify is not in this list at all: it is one
+   * connection, and it lives under Apps with its music half.
+   */
+  const signInRows = providers.filter((provider) => provider.id !== "spotify" && (provider.configured || provider.linked))
+
+  const discordConnected = Boolean(profile?.discordUserId)
+  const spotifyConnected = Boolean(profile?.spotifyConnectedAt) || Boolean(spotifySignIn?.linked)
+  const spotifyAllowed = Boolean(profile?.spotifyConnectAllowed)
+  const discordSub = discordConnected
+    ? [profile?.discordUsername, profile?.discordEmail].filter(Boolean).join(" · ") || t("settings.connected.connectedLabel")
+    : t("settings.connected.discordBlurb")
+
   return (
-    <div className="space-y-6">
+    <div className="nsx-screen" data-testid="settings-connected-section">
       <div>
         <h2 className="text-lg font-semibold" style={{ color: "var(--text)" }}>{t("settings.connected.title")}</h2>
-        <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>{t("settings.connected.subtitle")}</p>
+        <p className="mt-1 text-sm" style={{ color: "var(--muted)" }}>{m.subtitle}</p>
       </div>
-      {statusMessage && (
+
+      {status ? (
         <div
           /* Announced: connect/disconnect results were silent to a screen reader. */
-          role={statusTone === "error" ? "alert" : "status"}
-          className="rounded-xl border px-3 py-2 text-sm"
-          style={{
-            borderColor: statusTone === "error" ? "var(--accent-red)" : "var(--accent-cyan)",
-            background:
-              statusTone === "error"
-                ? "color-mix(in srgb, var(--accent-red) 10%, transparent)"
-                : statusTone === "success"
-                  ? "color-mix(in srgb, #10b981 16%, transparent)"
-                  : "color-mix(in srgb, var(--accent-cyan) 12%, transparent)",
-            color: "var(--text)",
-          }}
+          role={status.tone === "error" ? "alert" : "status"}
+          className="nsx-banner"
+          data-tone={status.tone}
+          data-testid="settings-connected-status"
         >
-          {statusMessage}
+          <span>{status.text}</span>
+          <button type="button" className="nsx-banner-close" aria-label={m.dismiss} onClick={() => setStatus(null)}>
+            <X aria-hidden />
+          </button>
         </div>
-      )}
+      ) : null}
+
       {/*
         Not in the iOS app (lib/platform/iosApp): the login screen hides Google/Facebook/X sign-in
         there because Sign in with Apple is not live (App Store 4.8), and this panel offered the same
-        providers as sign-in methods — several of them "Not configured", a dead end for a reviewer.
-        Discord and fantasy-platform linking below are not sign-in and stay.
+        providers as sign-in methods. Discord and fantasy-platform linking below are not sign-in and stay.
       */}
-      <div
-        className="space-y-3 rounded-xl border p-4"
-        style={{ borderColor: "var(--border)", background: "var(--panel2)" }}
-        data-hide-in-ios-app
-        data-testid="settings-signin-providers"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-sm font-medium" style={{ color: "var(--muted2)" }}>{t("settings.connected.signInProviders")}</p>
+      <section className="nsx-panel nsx-stack" data-hide-in-ios-app data-testid="settings-signin-providers">
+        <div className="nsx-panel-head">
+          <span className="nsx-row-icon" aria-hidden><KeyRound /></span>
+          <div className="nsx-panel-copy">
+            <p className="nsx-panel-title">{t("settings.connected.signInProviders")}</p>
+            <p className="nsx-panel-desc">{m.signInDesc}</p>
+          </div>
           <button
             type="button"
-            onClick={() => void loadProviders(true)}
+            onClick={refreshAll}
             disabled={refreshing}
-            className="rounded-lg border px-3 py-1.5 text-xs font-medium"
-            style={{ borderColor: "var(--border)", color: "var(--text)" }}
+            className="ns-btn-ghost nsx-btn-sm"
+            data-testid="settings-connected-refresh"
           >
+            <RefreshCw aria-hidden className={refreshing ? "nsx-spin" : undefined} />
             {refreshing ? t("settings.connected.refreshing") : t("settings.connected.refreshStatus")}
           </button>
         </div>
+
+        {loadFailed ? (
+          <div className="nsx-actions" role="alert" data-testid="settings-signin-load-error">
+            <p className="nsx-msg" data-tone="error">{m.signInLoadFailed}</p>
+            <button type="button" className="nsx-link" onClick={() => void loadProviders(true)} disabled={refreshing}>
+              {m.retry}
+            </button>
+          </div>
+        ) : null}
+
         {loading ? (
-          <p className="text-sm" style={{ color: "var(--muted)" }}>{t("settings.connected.loading")}</p>
-        ) : (
-          <ul className="space-y-3">
-            {/*
-              A provider this deployment has no OAuth credentials for cannot be linked — its Connect
-              button only ever printed a "not available" note. Measured live 2026-10-02: Apple,
-              Facebook, Instagram, X and TikTok all rendered an enabled Connect beside "Not configured".
-              Unlinked + unconfigured rows are dropped; a LINKED one stays so it can still be managed.
-            */}
-            {providers.filter((provider) => provider.configured || provider.linked).map((provider) => (
-              <li key={provider.id} className="flex flex-wrap items-center justify-between gap-2">
-                <ConnectedIdentityRenderer provider={provider} size="md" />
-                {!provider.linked ? (
-                  <button
-                    type="button"
-                    onClick={() => handleConnect(provider.id, provider.configured)}
-                    disabled={busyProviderId === provider.id}
-                    className="rounded-lg border px-3 py-2 text-sm font-medium"
-                    style={{ borderColor: "var(--border)", color: "var(--text)" }}
-                  >
-                    {busyProviderId === provider.id ? t("settings.connected.connecting") : t("settings.connected.connect")}
-                  </button>
-                ) : canDisconnectProvider(provider, linkedProvidersCount, hasPassword) ? (
-                  <button
-                    type="button"
-                    onClick={() => void handleDisconnect(provider)}
-                    disabled={busyProviderId === provider.id}
-                    className="rounded-lg border px-3 py-2 text-sm font-medium"
-                    style={{ borderColor: "var(--accent-red)", color: "var(--accent-red-strong)" }}
-                  >
-                    {busyProviderId === provider.id
-                      ? t("settings.connected.disconnecting")
-                      : t("settings.connected.disconnect")}
-                  </button>
-                ) : (
-                  <span className="text-xs" style={{ color: "var(--muted)" }}>{t("settings.connected.protected")}</span>
-                )}
-              </li>
-            ))}
+          <p className="nsx-hint" role="status">{t("settings.connected.loading")}</p>
+        ) : signInRows.length > 0 ? (
+          <ul className="nsx-rows">
+            {signInRows.map((provider) => {
+              const label = signInProviderLabel(provider.id, t)
+              const removable = canDisconnectProvider(provider, linkedProvidersCount, hasPassword)
+              const busy = busyProviderId === provider.id
+              return (
+                <li key={provider.id} className="nsx-row" data-testid={`settings-signin-${provider.id}`}>
+                  <ConnectedIdentityRenderer
+                    provider={provider}
+                    label={label}
+                    status={!provider.linked ? m.signInNotLinked : removable ? m.signInLinked(label) : m.signInOnly}
+                  />
+                  <span className="nsx-row-action">
+                    {!provider.linked ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleConnect(provider.id, provider.configured)}
+                        disabled={busy}
+                        className="ns-btn-ghost"
+                      >
+                        {busy ? t("settings.connected.connecting") : t("settings.connected.connect")}
+                      </button>
+                    ) : removable ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleDisconnect(provider)}
+                        disabled={busy}
+                        className="nsx-btn-danger"
+                      >
+                        {busy ? t("settings.connected.disconnecting") : t("settings.connected.disconnect")}
+                      </button>
+                    ) : (
+                      <span className="nsx-pill" data-tone="ok">{t("settings.connected.protected")}</span>
+                    )}
+                  </span>
+                </li>
+              )
+            })}
           </ul>
+        ) : loadFailed ? null : (
+          <p className="nsx-hint">{m.signInNone}</p>
         )}
-        <p className="text-xs" style={{ color: "var(--muted)" }}>{t("settings.connected.lockoutHint")}</p>
-      </div>
+        <p className="nsx-hint">{t("settings.connected.lockoutHint")}</p>
+      </section>
 
-      <div className="space-y-3 rounded-xl border p-4" style={{ borderColor: "var(--border)", background: "var(--panel2)" }}>
-        <p className="text-sm font-medium" style={{ color: "var(--muted2)" }}>{t("settings.connected.discord")}</p>
-        {!profile?.discordUserId ? (
-          <div className="space-y-3">
-            <p className="text-xs" style={{ color: "var(--muted)" }}>{t("settings.connected.discordBlurb")}</p>
-            <button
-              type="button"
-              onClick={() => void handleLinkIdentity("discord")}
-              disabled={linkingProvider === "discord"}
-              data-testid="settings-connect-discord"
-              className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium"
-              style={{ borderColor: "#5865F2", background: "color-mix(in srgb, #5865F2 18%, transparent)", color: "var(--text)" }}
-            >
-              <DiscordIcon size={16} className="text-[#5865F2]" />
-              {linkingProvider === "discord" ? t("settings.connected.connecting") : t("settings.connected.connectDiscord")}
-            </button>
+      <section className="nsx-panel nsx-stack" data-testid="settings-connected-apps">
+        <div className="nsx-panel-head">
+          <span className="nsx-row-icon" aria-hidden><AppWindow /></span>
+          <div className="nsx-panel-copy">
+            <p className="nsx-panel-title">{m.appsTitle}</p>
+            <p className="nsx-panel-desc">{m.appsDesc}</p>
           </div>
-        ) : (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-2">
-              <img
-                src={discordAvatarUrl(profile.discordUserId, profile.discordAvatar)}
-                alt=""
-                className="h-9 w-9 shrink-0 rounded-full"
-              />
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium" style={{ color: "var(--text)" }}>
-                  {profile.discordUsername ?? t("settings.connected.discordFallbackName")}
-                </p>
-                <p className="truncate text-xs" style={{ color: "var(--muted)" }}>
-                  {profile.discordEmail ?? t("settings.connected.connectedLabel")}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              data-testid="settings-disconnect-discord"
-              onClick={() => void handleDisconnectDiscord()}
-              disabled={disconnecting === "discord"}
-              className="rounded-lg border px-3 py-2 text-xs font-medium"
-              style={{ borderColor: "var(--accent-red)", color: "var(--accent-red-strong)" }}
-            >
-              {disconnecting === "discord" ? t("settings.connected.disconnecting") : t("settings.connected.disconnect")}
-            </button>
-          </div>
-        )}
-      </div>
-
-      <div
-        className="space-y-3 rounded-xl border p-4"
-        style={{ borderColor: "var(--border)", background: "var(--panel2)" }}
-        /* Not connected and not a tester, this card is only "Spotify — coming soon": a placeholder, not in the iOS app (2.1). */
-        data-hide-in-ios-app={(profile as any)?.spotifyConnectedAt || (profile as any)?.spotifyConnectAllowed ? undefined : ""}
-      >
-        <p className="text-sm font-medium" style={{ color: "var(--muted2)" }}>Spotify</p>
-        {!(profile as any)?.spotifyConnectedAt ? (
-          <div className="space-y-3">
-            {/*
-              ⚠ CONNECT IS GATED TO SPOTIFY'S OWN ALLOWLIST. The Spotify app is in
-              Development Mode: only accounts allowlisted in the Spotify Developer
-              Dashboard can authorize, and everyone else lands on Spotify's own 403
-              "User not registered in the Developer Dashboard" page. So the live
-              button shows only when the server says this account is on
-              SPOTIFY_CONNECT_ALLOWLIST (or SPOTIFY_CONNECT_OPEN=1 once Extended
-              Quota is granted) — see lib/spotify/connectAccess. /api/auth/spotify
-              enforces the same rule. Everyone else keeps the SOON treatment that
-              matches /login.
-            */}
-            <p className="text-xs" style={{ color: "var(--muted)" }}>{t("settings.connected.spotifyBlurb")}</p>
-            {(profile as any)?.spotifyConnectAllowed ? (
-              <>
-                {/* An OAuth redirect route needs a full navigation; <Link> would client-route to it. */}
-                {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- see the line above */}
-                <a
-                  href="/api/auth/spotify"
-                  data-testid="settings-connect-spotify"
-                  className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium"
-                  style={{ borderColor: "#1DB954", background: "color-mix(in srgb, #1DB954 18%, transparent)", color: "var(--text)" }}
+        </div>
+        <ul className="nsx-rows">
+          <li className="nsx-row" data-testid="settings-connected-discord">
+            <span className="nsx-row-icon" data-round={discordConnected ? "true" : undefined}>
+              {discordConnected && profile?.discordUserId && !discordAvatarFailed ? (
+                // eslint-disable-next-line @next/next/no-img-element -- a remote avatar, with a mark to fall back to
+                <img
+                  ref={discordAvatarRef}
+                  src={discordAvatarUrl(profile.discordUserId, profile.discordAvatar)}
+                  alt=""
+                  onError={() => setDiscordAvatarFailed(true)}
+                />
+              ) : (
+                <DiscordIcon size={18} className="text-[#5865F2]" />
+              )}
+            </span>
+            <span className="nsx-row-copy">
+              <span className="nsx-row-title">
+                {t("settings.connected.discord")}
+                {discordConnected ? <span className="nsx-pill" data-tone="ok">{t("settings.connected.connectedLabel")}</span> : null}
+              </span>
+              <span className="nsx-row-sub" style={{ display: "block" }}>{discordSub}</span>
+            </span>
+            <span className="nsx-row-action">
+              {discordConnected ? (
+                <button
+                  type="button"
+                  data-testid="settings-disconnect-discord"
+                  onClick={() => void handleDisconnectDiscord()}
+                  disabled={disconnecting === "discord"}
+                  className="nsx-btn-danger"
                 >
-                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="#1DB954"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg>
+                  {disconnecting === "discord" ? t("settings.connected.disconnecting") : t("settings.connected.disconnect")}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleLinkDiscord}
+                  disabled={linkingProvider === "discord"}
+                  data-testid="settings-connect-discord"
+                  className="ns-btn-ghost"
+                >
+                  {linkingProvider === "discord" ? t("settings.connected.connecting") : t("settings.connected.connectDiscord")}
+                </button>
+              )}
+            </span>
+          </li>
+
+          {/*
+            ⚠ CONNECT IS GATED TO SPOTIFY'S OWN ALLOWLIST. The Spotify app is in Development Mode:
+            only accounts allowlisted in the Spotify Developer Dashboard can authorize, and everyone
+            else lands on Spotify's own 403 page. So the live button shows only when the server says
+            this account is on SPOTIFY_CONNECT_ALLOWLIST (or SPOTIFY_CONNECT_OPEN=1 once Extended
+            Quota is granted) — see lib/spotify/connectAccess. /api/auth/spotify enforces the same rule.
+
+            Not connected and not a tester, this row is only "Spotify · coming soon": a placeholder,
+            not in the iOS app (2.1).
+          */}
+          <li
+            className="nsx-row"
+            data-testid="settings-connected-spotify"
+            data-hide-in-ios-app={spotifyConnected || spotifyAllowed ? undefined : ""}
+          >
+            <span className="nsx-row-icon"><SpotifyGlyph /></span>
+            <span className="nsx-row-copy">
+              <span className="nsx-row-title">
+                Spotify
+                {spotifyConnected ? <span className="nsx-pill" data-tone="ok">{t("settings.connected.connectedLabel")}</span> : null}
+              </span>
+              <span className="nsx-row-sub" style={{ display: "block" }}>
+                {spotifyConnected
+                  ? (profile?.spotifyDisplayName ?? t("settings.connected.spotifyConnectedFallback"))
+                  : spotifyAllowed
+                    ? `${t("settings.connected.spotifyBlurb")} ${t("settings.connected.spotifyTesterNote")}`
+                    : t("settings.connected.spotifyBlurb")}
+              </span>
+            </span>
+            <span className="nsx-row-action">
+              {spotifyConnected ? (
+                <button
+                  type="button"
+                  data-testid="settings-disconnect-spotify"
+                  onClick={() => void handleDisconnectSpotify()}
+                  disabled={disconnecting === "spotify"}
+                  className="nsx-btn-danger"
+                >
+                  {disconnecting === "spotify" ? t("settings.connected.disconnecting") : t("settings.connected.disconnect")}
+                </button>
+              ) : spotifyAllowed ? (
+                /* An OAuth redirect route needs a full navigation; <Link> would client-route to it. */
+                // eslint-disable-next-line @next/next/no-html-link-for-pages -- see the line above
+                <a href="/api/auth/spotify" data-testid="settings-connect-spotify" className="ns-btn-ghost">
                   {t("settings.connected.connectSpotify")}
                 </a>
-                <p className="text-xs" style={{ color: "var(--muted)" }}>{t("settings.connected.spotifyTesterNote")}</p>
-              </>
-            ) : (
-              <span
-                className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium opacity-60"
-                style={{ borderColor: "var(--border)", color: "var(--muted)" }}
-              >
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="#1DB954"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg>
-                {t("settings.connected.spotifyComingSoon")}
-              </span>
-            )}
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-2">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full" style={{ background: "#1DB95433" }}>
-                <svg className="h-5 w-5" viewBox="0 0 24 24" fill="#1DB954"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg>
-              </div>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium" style={{ color: "var(--text)" }}>
-                  {(profile as any)?.spotifyDisplayName ?? t("settings.connected.spotifyConnectedFallback")}
-                </p>
-                <p className="truncate text-xs" style={{ color: "var(--muted)" }}>{t("settings.connected.connectedLabel")}</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => void handleDisconnectSpotify()}
-              disabled={disconnecting === "spotify"}
-              className="rounded-lg border px-3 py-2 text-xs font-medium"
-              style={{ borderColor: "var(--accent-red)", color: "var(--accent-red-strong)" }}
-            >
-              {disconnecting === "spotify" ? t("settings.connected.disconnecting") : t("settings.connected.disconnect")}
-            </button>
-          </div>
-        )}
-      </div>
+              ) : (
+                <span className="nsx-pill">{m.comingSoon}</span>
+              )}
+            </span>
+          </li>
+        </ul>
+      </section>
 
-      <div className="space-y-3 rounded-xl border p-4" style={{ borderColor: "var(--border)", background: "var(--panel2)" }}>
-        <p className="text-sm font-medium" style={{ color: "var(--muted2)" }}>{t("settings.connected.fantasyPlatformsTitle")}</p>
-        <p className="text-xs" style={{ color: "var(--muted)" }}>
-          {t("settings.connected.fantasyPlatformsBody")}
-        </p>
+      <section className="nsx-panel nsx-stack" data-testid="settings-connected-platforms">
+        <div className="nsx-panel-head">
+          <span className="nsx-row-icon" aria-hidden><Trophy /></span>
+          <div className="nsx-panel-copy">
+            <p className="nsx-panel-title">{t("settings.connected.fantasyPlatformsTitle")}</p>
+            <p className="nsx-panel-desc">{t("settings.connected.fantasyPlatformsBody")}</p>
+          </div>
+        </div>
         {/*
           ── 6e: Connected accounts ──────────────────────────────────────────
-          ⚠ THE STATUS LIST IS NOW ONE COMPONENT, AND THE CREDENTIAL FORMS STAY.
-          What this replaced was a per-platform row carrying only the platform's
-          name and an "Open import" link — it never reported whether the platform
-          was actually connected, which is the question this section exists to
-          answer. `ConnectedPlatforms` reads the real state from the existing
-          GET /api/league/auth, so no new endpoint and no new route.
+          `ConnectedPlatforms` reads the real state of every platform from GET /api/league/auth and
+          iterates IMPORT_PROVIDER_UI_OPTIONS — the authority for which providers exist — so a
+          provider added or switched off there shows up here without a second edit.
 
-          The two credential forms below it are unchanged and deliberately kept:
-          the rows report status and route, the forms are where an ESPN cookie or
-          MFL key is actually entered.
-
-          ⚠ `.af-core` IS LOAD BEARING — Settings is on the older --panel/--border
-          token set and everything inside this div is authored against the core
-          one, so without the wrapper every var() resolves to nothing.
+          ⚠ `.af-core` IS LOAD BEARING — Settings is on the older --panel/--border token set and
+          everything inside this div is authored against the core one, so without the wrapper
+          every var() resolves to nothing.
         */}
         <div className="af-core">
           <ConnectedPlatforms
+            embedded
+            refreshKey={platformsVersion}
             sleeperUsername={profile?.sleeperUsername ?? null}
             onDisconnectSleeper={() => void handleDisconnectSleeper()}
             sleeperBusy={disconnecting === "sleeper"}
           />
-          <div className="mt-4 space-y-4">
-            <EspnCookieConnection />
-            <MflApiKeyConnection />
-          </div>
         </div>
-        <div className="flex flex-wrap gap-2 pt-1">
-          <Link
-            href="/legacy-import"
-            className="rounded-lg border px-3 py-2 text-xs font-medium"
-            style={{ borderColor: "var(--border)", color: "var(--text)" }}
-          >
-            {t("settings.connected.legacyImportLink")}
-          </Link>
-          <Link
-            href="/import"
-            className="rounded-lg border px-3 py-2 text-xs font-medium"
-            style={{ borderColor: "var(--border)", color: "var(--text)" }}
-          >
-            {t("settings.connected.importHub")}
-          </Link>
+        {/*
+          The two credential forms. The rows above report status and route; these are where an ESPN
+          cookie or an MFL key is actually entered. Folded, because most people never need either
+          and open they were the longest thing on the page — and each tells the list to re-read
+          when it saves, so the row above no longer goes on saying "Not connected".
+        */}
+        <div>
+          <details className="nsx-fold" data-testid="settings-connected-espn">
+            <summary>
+              <span className="nsx-fold-copy">
+                {m.espnFoldTitle}
+                <span className="nsx-fold-sub">{m.espnFoldSub}</span>
+              </span>
+              <ChevronDown className="nsx-fold-caret" aria-hidden />
+            </summary>
+            <div className="nsx-fold-body">
+              <EspnCookieConnection onConnectedChange={onEspnConnectedChange} />
+            </div>
+          </details>
+          <details className="nsx-fold" data-testid="settings-connected-mfl">
+            <summary>
+              <span className="nsx-fold-copy">
+                {m.mflFoldTitle}
+                <span className="nsx-fold-sub">{m.mflFoldSub}</span>
+              </span>
+              <ChevronDown className="nsx-fold-caret" aria-hidden />
+            </summary>
+            <div className="nsx-fold-body">
+              <MflApiKeyConnection onChanged={onMflChanged} />
+            </div>
+          </details>
         </div>
-      </div>
+        <div className="nsx-actions">
+          <Link href="/import" className="ns-btn-ghost">{t("settings.connected.importHub")}</Link>
+          <Link href="/legacy-import" className="ns-btn-ghost">{t("settings.connected.legacyImportLink")}</Link>
+        </div>
+      </section>
       {confirmDialog}
     </div>
   )

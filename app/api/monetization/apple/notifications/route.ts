@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server"
 import { getMonetizationCatalogItemBySku, type MonetizationSku } from "@/lib/monetization/catalog"
-import { ApplePurchaseError, applyApplePurchase, expireAppleSubscription, markAppleBillingRetry } from "@/lib/monetization/applePurchases"
+import {
+  ApplePurchaseError,
+  applyApplePurchase,
+  expireAppleSubscription,
+  markAppleBillingRetry,
+  recordAppleAutoRenew,
+} from "@/lib/monetization/applePurchases"
 import { onPartnerAppleNotification } from "@/lib/partner-codes/storeLedger"
 import {
   appleIapConfigured,
@@ -115,6 +121,20 @@ export async function POST(request: Request) {
       default:
         // A cancellation turns off future renewals; access remains until the paid period ends.
         break
+    }
+    // Whether it will renew, for Settings › Billing. A label on the purchase, not a condition for it: info
+    // that will not verify is skipped, while a failed write is retried by Apple like any other. A failed
+    // payment is left out: it does not change the setting, and Billing shows the payment problem instead.
+    if (
+      item.type === "subscription" &&
+      payload.data?.signedRenewalInfo &&
+      payload.notificationType !== "DID_FAIL_TO_RENEW"
+    ) {
+      const renewal = await verifyAppleRenewalInfo(payload.data.signedRenewalInfo, environment).catch((error) => {
+        console.error("[apple/notifications] Renewal info could not be verified", error)
+        return null
+      })
+      await recordAppleAutoRenew(transaction, renewal?.autoRenewStatus)
     }
     // Commissioner Partner Codes (lib/partner-codes/storeLedger.ts): commission, refunds and churn for
     // a subscriber a commissioner brought. After the purchase is applied; never throws; off unless

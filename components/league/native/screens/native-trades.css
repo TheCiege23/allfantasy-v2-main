@@ -60,7 +60,10 @@
 }
 
 /* Trade rows with faces (polish pass, 2026-12-02): open offers, pending and history draw both sides as the offer card does. */
-.nls-trade-row { display: block; padding: 0 0 12px; border-bottom: 1px solid var(--line); }
+/* min-width: 0 lets a row be as narrow as the list. Without it the list's column took the width of the row's
+   longest one-line heading (338px with sample names), and on a 280px or 344px Fold cover every finished trade
+   ran past the right edge, where the page clips it. */
+.nls-trade-row { display: block; min-width: 0; padding: 0 0 12px; border-bottom: 1px solid var(--line); }
 .nls-trade-row:last-child { border-bottom: 0; }
 .nls-trade-row-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; }
 .nls-trade-row-head > span:first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -71,8 +74,8 @@
 .nls-trade-faces > li { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; font-weight: 600; }
 .nls-trade-face-text { min-width: 0; }
 .nls-trade-face-text > span, .nls-trade-face-text > small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nls-trade-face-text > small { color: var(--muted); font-size: 11px; }
-.nls-trade-faces .nls-pavatar { flex: none; width: 26px; height: 26px; font-size: 11px; }
+.nls-trade-face-text > small { color: var(--muted); font-size: 12px; }
+.nls-trade-faces .nls-pavatar { flex: none; width: 26px; height: 26px; font-size: 12px; }
 .nls-trade-faces .nls-pavatar-crest-text { display: none; }
 .nls-trade-sides .nls-trade-faces-more { display: block; margin-top: 6px; font-size: 12px; }
 .nls-trade-faces-more > summary { color: var(--muted); cursor: pointer; }
@@ -80,3 +83,19 @@
 .nls-trade-faces .nls-pavatar-crest { width: 13px; height: 13px; right: -4px; bottom: -3px; padding: 1px; }
 .nls-trade-row-head > .nls-trade-row-who { white-space: normal; }
 .nls-trade-row-who > .nls-offer-status { display: block; margin-top: 2px; }
+/* A finished trade's letters and its look-back, under the two sides. */
+/* One column that cannot be wider than the row: the look-back's points table has its own width, and an `auto`
+   column grew to fit it (275px in a 252px row on a 280px Fold cover). */
+.nls-trade-review { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 10px; min-width: 0; }
+.nls-trade-review > * { min-width: 0; }
+/* "How each player did" was a 21px line to tap. */
+.nls-trade-review summary { padding: 12px 0; cursor: pointer; }
+.nls-trades-more { display: block; width: 100%; min-height: 44px; margin-top: 12px; }
+/* When a trade happened. It was 11.2px; a date from an earlier season is read, not glanced at. */
+.nls-trade-row-head small.nls-muted { font-size: 12px; }
+/* A small phone: the heading wraps instead of being cut off, so a trade's date is never the part that is lost.
+   (One line with an ellipsis dropped "Oct 24, 2024" after a long team name at 280px.) */
+@media (max-width: 480px) {
+  .nls-trade-row-head { align-items: flex-start; }
+  .nls-trade-row-head > span:first-child { overflow: visible; text-overflow: clip; white-space: normal; }
+}

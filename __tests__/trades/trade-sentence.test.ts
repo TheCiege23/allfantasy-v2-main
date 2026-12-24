@@ -19,6 +19,12 @@ const move = (from: string, to: string, asset: SentenceAsset): SentenceMove => (
 const offer = [move('hk', 'me', player('Theo Lindqvist')), move('hk', 'me', first), move('me', 'hk', player('Marcus Vale'))]
 
 describe('two teams', () => {
+  it('ends with one full stop after a name like "Omar Cooper Jr."', () => {
+    const jr = [move('me', 'hk', player('Marcus Vale')), move('hk', 'me', player('Omar Cooper Jr.'))]
+    expect(tradeSentenceText({ teams: [YOU, KINGS], moves: jr, proposerId: 'me' })).toBe('You offer Marcus Vale for Harbor Kings’ Omar Cooper Jr.')
+    expect(tradeSentenceText({ teams: [YOU, KINGS], moves: jr, proposerId: 'me', language: 'es' })).toMatch(/[^.]Omar Cooper Jr\.$/)
+  })
+
   it('an offer to you, from the team that made it', () => {
     expect(tradeSentenceText({ teams: [YOU, KINGS], moves: offer, proposerId: 'hk' })).toBe('Harbor Kings offer Theo Lindqvist and their 2027 1st for your Marcus Vale.')
     expect(tradeSentenceText({ teams: [YOU, KINGS], moves: offer, proposerId: 'hk', language: 'es' })).toMatch(/^Harbor Kings .*Theo Lindqvist.*Marcus Vale/)

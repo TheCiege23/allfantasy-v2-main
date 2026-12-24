@@ -68,7 +68,7 @@ export async function syncGooglePlayPurchase(input: {
       const data = { userId: ownerId, subscriptionPlanId: plan.id, source: "google_play", sku: product.sku,
         status: verified.status === "pending" ? "incomplete" : verified.status, currentPeriodStart: verified.start, currentPeriodEnd: verified.end,
         gracePeriodEnd: verified.status === "grace" ? verified.end : null,
-        canceledAt: verified.status === "canceled" ? new Date() : null,
+        canceledAt: verified.status === "canceled" ? new Date() : null, cancelAtPeriodEnd: verified.cancelAtPeriodEnd,
         expiresAt: inactive || verified.status === "pending" ? new Date(0) : null, metadata: { playPurchaseHash: hash, basePlanId: product.basePlanId } }
       await tx.userSubscription.upsert({ where: { id: subscriptionId(hash) }, create: { id: subscriptionId(hash), ...data }, update: data })
       if (linked?.ownerId === ownerId && ["active", "grace"].includes(verified.status)) {

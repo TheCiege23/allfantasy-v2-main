@@ -43,7 +43,12 @@ async function fetchMflAuthStatus(): Promise<MflAuthStatus> {
   return { connected: Boolean(mfl?.hasApiKey), updatedAt: mfl?.updatedAt ?? null }
 }
 
-export function MflApiKeyConnection() {
+export function MflApiKeyConnection({
+  onChanged,
+}: {
+  /** Called after a key is saved or removed, so a platform list elsewhere on the page can re-read. */
+  onChanged?: () => void
+} = {}) {
   const { t, tInterpolate } = useLanguage()
   const [status, setStatus] = useState<MflAuthStatus | null>(null)
   const [apiKey, setApiKey] = useState("")
@@ -88,6 +93,7 @@ export function MflApiKeyConnection() {
       setApiKey("")
       setStatus(await fetchMflAuthStatus())
       setMessage({ tone: "ok", text: t("settings.mfl.saved") })
+      onChanged?.()
     } catch {
       setMessage({ tone: "error", text: t("settings.mfl.saveUnreachable") })
     } finally {
@@ -114,6 +120,7 @@ export function MflApiKeyConnection() {
         /* Says what it did NOT do: leagues already imported are unaffected. */
         text: t("settings.mfl.removed"),
       })
+      onChanged?.()
     } catch {
       setMessage({ tone: "error", text: t("settings.mfl.removeUnreachable") })
     } finally {

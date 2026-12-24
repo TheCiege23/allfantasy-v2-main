@@ -16,8 +16,8 @@ import { planDisplayNameForSku } from "@/lib/monetization/planPresentation"
  * cron schedule is at its ceiling), so every eligible subscription is seen many times inside
  * its window and exactly one reminder goes out per billing period.
  *
- * ⚠ STRIPE IS THE AUTHORITY HERE, NOT user_subscriptions. That table does not record
- * cancel_at_period_end, and the subscription webhook REPLACES its `metadata` on every update,
+ * ⚠ STRIPE IS THE AUTHORITY HERE, NOT user_subscriptions. Its `cancelAtPeriodEnd` is a copy that a
+ * missed webhook leaves stale or empty, and the subscription webhook REPLACES `metadata` on every update,
  * so neither "has this person cancelled?" nor "did we already remind them?" can live there.
  * Each candidate is re-read from Stripe (skipping anyone who has cancelled), the price is
  * Stripe's own preview of the renewal invoice (coupon and tax included), and the "reminded"

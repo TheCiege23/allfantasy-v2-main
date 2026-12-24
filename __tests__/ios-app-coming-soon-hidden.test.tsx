@@ -66,13 +66,12 @@ describe('the landing page — the app opens here signed out', () => {
 })
 
 describe('Settings › Connected — the Spotify card', () => {
-  const spotifyCard = (container: HTMLElement) =>
-    [...container.querySelectorAll('p')].find((e) => e.textContent?.trim() === 'Spotify')?.closest('.rounded-xl')
+  const spotifyCard = (container: HTMLElement) => container.querySelector('[data-testid="settings-connected-spotify"]')
 
   it('is hidden in the app while it only says "coming soon"', () => {
     const { container } = render(<ConnectedAccountsSettingsSection profile={{} as never} onRefetchProfile={() => {}} />)
     const card = spotifyCard(container)
-    expect(card?.textContent).toMatch(/coming soon/)
+    expect(card?.textContent).toMatch(/coming soon/i)
     expect(hidden(card)).toBe(true)
   })
 
@@ -92,7 +91,7 @@ describe('every other reachable placeholder carries the marker', () => {
   it.each([
     ['components/core-app/screens/ImportV4.tsx', /data-hide-in-ios-app=\{open \? undefined : ''\}/],
     ['components/core-app/import/ConnectedPlatforms.tsx', /data-hide-in-ios-app=\{status === 'coming-soon' \? '' : undefined\}/],
-    ['app/settings/components/sections/LegacyImportSettingsSection.tsx', /data-hide-in-ios-app=\{legacyStatus && !available \? "" : undefined\}/],
+    ['app/settings/components/sections/LegacyImportSettingsSection.tsx', /data-hide-in-ios-app=\{available \? undefined : ""\}/],
     ['components/unified-import-ui/LeagueImportFlow.tsx', /data-hide-in-ios-app=\{isImportProviderAvailable\(tabToImportProvider\(id\)\) \? undefined : ''\}/],
     ['components/unified-import-ui/LeagueImportFlow.tsx', /data-testid="import-provider-coming-soon"\s+data-hide-in-ios-app=""/],
     ['components/unified-import-ui/LeagueImportFlow.tsx', /<details[^>]*data-hide-in-ios-app=""/],

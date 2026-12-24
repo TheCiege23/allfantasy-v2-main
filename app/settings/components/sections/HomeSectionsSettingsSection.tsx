@@ -266,7 +266,7 @@ export function HomeSectionsSettingsSection({
                   {visible ? (
                     <button
                       type="button"
-                      className="af-home-section-pin ml-4 mt-1 min-h-[36px] rounded-lg px-2 text-xs font-semibold"
+                      className="af-home-section-pin text-xs font-semibold"
                       aria-pressed={pinned.has(section.id)}
                       aria-label={tInterpolate("settings.home.pinAria", { section: title })}
                       data-home-section-pin={section.id}

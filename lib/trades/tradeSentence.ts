@@ -204,9 +204,13 @@ function manyTeams(teams: SentenceTeam[], moves: SentenceMove[], lead: SentenceT
 const contract = (parts: SentencePart[]): SentencePart[] =>
   parts.map((part) => (part.asset ? part : { text: part.text.replace(/\ba el otro equipo\b/g, 'al otro equipo').replace(/\bde el otro equipo\b/g, 'del otro equipo') }))
 
+/** "…for your Omar Cooper Jr." already ends with its full stop. */
+const oneStop = (parts: SentencePart[]): SentencePart[] =>
+  parts.at(-1)?.text === '.' && parts.at(-2)?.text.endsWith('.') ? parts.slice(0, -1) : parts
+
 /** One array of parts per sentence. Empty when nothing moves yet. */
 export function tradeSentence(input: TradeSentenceInput): SentencePart[][] {
-  const out = writeSentences(input)
+  const out = writeSentences(input).map(oneStop)
   return input.language === 'es' ? out.map(contract) : out
 }
 

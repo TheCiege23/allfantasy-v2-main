@@ -60,8 +60,9 @@ export async function POST(req:Request) {
       })
       if (!row) return NextResponse.json({ error: 'This completed trade was not found in your archived league history.' }, { status: 404 })
       const [result, production, reviews] = await Promise.all([
-        reviewArchivedTrades({ leagueId, platformLeagueId: source.platformLeagueId, platform, sport: league.sport, rows: [row] }),
-        platform === 'sleeper' ? loadRealizedReceipt({ leagueId: source.platformLeagueId, transactionId: source.transactionId, ownerId }).catch(() => null) : null,
+        reviewArchivedTrades({ leagueId, platformLeagueId: source.platformLeagueId, ledgerLeagueId: league.platformLeagueId, platform, sport: league.sport, rows: [row] }),
+        // The league's newest season is named too: its ledger is where an earlier season's trade is recorded.
+        platform === 'sleeper' ? loadRealizedReceipt({ leagueId: source.platformLeagueId, transactionId: source.transactionId, ownerId, currentLeagueId: league.platformLeagueId }).catch(() => null) : null,
         row.id ? readOffseasonReviews(leagueId, row.id).catch(() => []) : [],
       ])
       for (const [id, name] of result.names) names.set(id, name)
