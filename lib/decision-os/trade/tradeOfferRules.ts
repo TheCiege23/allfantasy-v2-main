@@ -7,6 +7,7 @@ import { resolveLeagueTradeSettings, type LeagueTradeRuleSettings } from '@/lib/
 import { deadlinePassed, readDeadlineAt } from '@/lib/trade-deadline/tradeDeadlineTime'
 import { leagueWeekFromSettings, tradeDeadlineWeek } from '@/lib/core-app/seasonTimeline'
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
+import type { TradablePick } from './tradablePicks'
 import type { TradeAdvice } from './tradeAdvice'
 
 type Pick = Extract<TradeAssetInput, { kind: 'pick' }>
@@ -18,6 +19,8 @@ export async function tradeOfferRules(input: {
   leagueType: string
   college: ReadonlySet<string>
   week: number | null
+  /** Every team's picks for drafts still ahead, read only when a pick in the deal has no saved row of its own. */
+  tradablePicks?: () => Promise<TradablePick[]>
 }) {
   const { league, sides, leagueType, college } = input
   const blocked: string[] = []
@@ -87,7 +90,7 @@ export async function tradeOfferRules(input: {
       c2c ? prisma.c2CDraftPick.findMany({ where: { leagueId: league.id, season: { in: pickYears } },
         select: { season: true, round: true, pickSide: true, originalOwnerId: true, currentOwnerId: true, isUsed: true, isTradeable: true } }).catch(() => []) : [],
     ])
-    const check = (pick: Pick, aliases: string[]) => {
+    const check = async (pick: Pick, { id, aliases }: Side) => {
       const label = pick.label?.trim() || `${pick.year} round ${pick.round} pick`
       if (devy) {
         const lane = pick.pool === 'devy' ? 'devy' : 'rookie'
@@ -113,12 +116,18 @@ export async function tradeOfferRules(input: {
         row.pickSeason === pick.year && row.round === pick.round && row.originalRosterId === origin) : []
       const exact = specialty.length === 1 ? { owner: specialty[0]!.currentOwnerId, active: !specialty[0]!.isUsed && specialty[0]!.isTradeable }
         : ordinary.length === 1 ? { owner: ordinary[0]!.currentOwnerId, active: ordinary[0]!.status === 'active' } : null
-      if (!exact) missing.push(`Ownership of the ${label} still needs to be verified against the league’s draft inventory.`)
+      // A pick that never changed hands has no saved row: its holder comes from the inventory the trade screens show.
+      const held = !exact && origin && !pick.pool && (!pick.draftSide || pick.draftSide === 'canton') ? (await input.tradablePicks?.().catch(() => []) ?? [])
+        .find((row) => row.season === pick.year && row.round === pick.round && row.originalRosterId === origin) : undefined
+      if (held?.rosterId === id) return
+      if (held) blocked.push(`The sending team no longer holds a tradeable ${label} in the saved draft inventory.`)
+      else if (!exact) missing.push(`Ownership of the ${label} still needs to be verified against the league’s draft inventory.`)
       else if (!exact.active || !aliases.includes(exact.owner)) {
         blocked.push(`The sending team no longer holds a tradeable ${label} in the saved draft inventory.`)
       }
     }
-    for (const { pick, side } of pickSides) check(pick, side.aliases)
+    // This season's own draft pick (`redraftPickId`) is checked against its draft when the offer is sent and accepted.
+    await Promise.all(pickSides.filter(({ pick }) => !pick.redraftPickId).map(({ pick, side }) => check(pick, side)))
   }
   return { blocked: [...new Set(blocked)], missing: [...new Set(missing)], notes: [...new Set(notes)], collegeHoldings }
 }

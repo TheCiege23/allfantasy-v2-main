@@ -4,8 +4,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { db, plan, options, tribes, cap } = vi.hoisted(() => ({
+const { db, plan, options, tribes, cap, tradable } = vi.hoisted(() => ({
+  tradable: vi.fn(),
   db: { league: { findUnique: vi.fn() }, roster: { findMany: vi.fn() }, leagueTeam: { findMany: vi.fn() },
+    futureDraftPick: { findMany: vi.fn() },
     sportsDataCache: { findUnique: vi.fn(async () => null) }, playerIdentityMap: { findMany: vi.fn(async () => []) } },
   plan: vi.fn(), options: vi.fn(), tribes: vi.fn(), cap: vi.fn(),
 }))
@@ -16,11 +18,12 @@ vi.mock('@/lib/league-trade-engine/managerStrategy', () => ({ getTradeManagerStr
 vi.mock('@/lib/decision-os/trade/sportPointsContext', () => ({ loadSportPointsBase: vi.fn(async () => ({ ok: true, ctx: { scoringBasis: 'league', valueKind: 'points', rosterIndex: new Map(
   ['m1', 'm2', 'a1', 'a2', 'b1', 'b2'].map((id) => [id, { id, name: id, position: 'PG', perGame: 10, sampleGames: 20 }])) } })) }))
 vi.mock('@/lib/decision-os/trade/loadCounterPlan', () => ({ loadCounterPlan: plan }))
+vi.mock('@/lib/decision-os/trade/tradablePicks', () => ({ loadTradablePicks: tradable }))
 vi.mock('@/lib/decision-os/trade/loadTradeOptions', () => ({ loadTradeOptions: options }))
 vi.mock('@/lib/trade-value-console/proposalCap', () => ({ prepareProposalCap: async () => cap }))
 vi.mock('@/lib/decision-os/trade/tradeAgent', () => ({ readSurvivorTradeGroups: tribes }))
 
-import { loadTradeAdvice } from '@/lib/decision-os/trade/loadTradeAdvice'
+import { loadTradeAdvice, loadTradeChanges } from '@/lib/decision-os/trade/loadTradeAdvice'
 import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
 
 const league = { id: 'nba', sport: 'NBA', season: 2026, leagueSize: 3, status: 'in_season', platform: 'yahoo', leagueType: 'redraft', rosterSize: 2, settings: { roster_positions: ['PG:1', 'BN:1'] } }
@@ -37,7 +40,11 @@ beforeEach(() => {
   plan.mockResolvedValue({ partner: 'Ally', partnerRosterId: 'ally', note: { kind: 'none' }, counters: [] })
   options.mockResolvedValue({ goal: 'balanced', unit: 'x', period: 'x', note: null, injuries: [], alternatives: [], waiver: null })
   tribes.mockResolvedValue(new Map())
+  db.futureDraftPick.findMany.mockResolvedValue([])
+  tradable.mockResolvedValue([pickOf('mine', 1), pickOf('ally', 1), pickOf('rival', 1)])
 })
+
+const pickOf = (rosterId: string, round: number) => ({ id: `fdp:2027:${round}:${rosterId}`, rosterId, originalRosterId: rosterId, season: 2027, round, fromTeam: null, native: false })
 
 const offeredTeams = () => options.mock.calls[0]![0].teams.map((team: { id: string }) => team.id)
 
@@ -50,11 +57,98 @@ describe('the league’s rules on every suggestion', () => {
     expect(offeredTeams()).toEqual(['ally', 'rival'])
   })
 
-  const deals = async () => {
+  const deals = async (helped: 'you' | 'them' = 'you') => {
     await loadTradeAdvice(offer)
     const { allowed } = plan.mock.calls[0]![0]
-    return (sends: string[], receives: string[]) => allowed({ give: [], get: [], sends, receives })
+    return (sends: string[], receives: string[]) => allowed({ give: [], get: [], sends, receives, helped })
   }
+
+  it('lets the planner help the other team only on a deal the reader is building', async () => {
+    await loadTradeAdvice(offer)
+    expect(plan.mock.calls[0]![0].bothWays).toBeUndefined()
+    await loadTradeAdvice({ ...offer, counters: 'build' })
+    expect(plan.mock.calls[1]![0].bothWays).toEqual({ yourPicks: [pickOf('mine', 1)], yourFaab: 50 })
+    expect(plan.mock.calls[1]![0].theirPicks).toEqual([pickOf('ally', 1)])
+  })
+
+  it('lets a team trade its own pick, which has no saved row until it first changes hands', async () => {
+    await loadTradeAdvice(offer)
+    const { allowed } = plan.mock.calls[0]![0]
+    const withPick = (originalRosterId: string) => allowed({ give: [], sends: ['m1'], receives: ['a1'], helped: 'you',
+      get: [{ kind: 'pick', year: 2027, round: 1, originalRosterId }] })
+    expect(await withPick('ally')).toEqual({ drops: 0 })
+    // Somebody else holds this one, and nobody holds the last.
+    expect(await withPick('rival')).toBe(false)
+    expect(await withPick('nobody')).toBe(false)
+    expect(tradable).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not tell a reader their own untraded pick still needs checking', async () => {
+    const owned = async (originalRosterId: string) => JSON.stringify((await loadTradeAdvice({ ...offer,
+      get: [...offer.get, { kind: 'pick' as const, year: 2027, round: 1, originalRosterId }] })).eligibility ?? {})
+    expect(await owned('ally')).not.toContain('needs to be verified')
+    expect(await owned('nobody')).toContain('needs to be verified')
+  })
+
+  it('when the change helps the other team, they may drop one player and you are not asked to', async () => {
+    const deal = await deals('them')
+    expect(await deal(['m1', 'm2'], ['a1'])).toEqual({ drops: 1 })
+    expect(await deal(['m1', 'm2', 'b1'], ['a1'])).toBe(false)
+    expect(await deal(['m1'], ['a1', 'a2'])).toBe(false)
+  })
+
+  it('plans counters alone, with no search of the rest of the league, for a screen that needs only those', async () => {
+    const advice = await loadTradeAdvice({ ...offer, alternatives: undefined, counters: 'build', countersOnly: true })
+    expect(advice.counterPlan).toMatchObject({ partner: 'Ally' })
+    expect(advice.options).toBeUndefined()
+    expect(options).not.toHaveBeenCalled()
+  })
+
+  /** The caller has checked they may act for it: a co-owner's team, or one Chimmy plays. */
+  describe('for a team that is not the one you claimed', () => {
+    const { opponentTeamExternalId: _, grade: __, alternatives: ___, ...deal } = offer
+    const swapped = { ...deal, give: offer.get, get: offer.give, opponentRosterId: 'mine', actingRosterId: 'ally' }
+
+    it('plans from that team\'s side and never grades it as yours', async () => {
+      expect(await loadTradeChanges({ ...swapped, counters: 'build' })).toMatchObject({ counters: [] })
+      expect(plan.mock.calls[0]![0]).toMatchObject({ asTeam: 'ally', partnerRosterId: 'mine', giveIds: ['a1'], getIds: ['m1'], bothWays: { yourPicks: [pickOf('ally', 1)] } })
+      expect(options).not.toHaveBeenCalled()
+    })
+
+    it('keeps your own saved goal when the team is the one you claimed', async () => {
+      await loadTradeChanges({ ...deal, opponentRosterId: 'ally', actingRosterId: 'mine', counters: 'build' })
+      expect(plan.mock.calls[0]![0]).not.toHaveProperty('asTeam')
+      await loadTradeChanges({ ...deal, opponentRosterId: 'ally', actingRosterId: 'mine', counters: 'answer', chimmy: { margin: 0.08 } })
+      expect(plan.mock.calls[1]![0]).toMatchObject({ asTeam: 'mine', margin: 0.08 })
+    })
+
+    it('is null when nothing could be planned', async () => {
+      plan.mockResolvedValue(undefined)
+      expect(await loadTradeChanges({ ...swapped, counters: 'none' })).toBeNull()
+      expect(plan).not.toHaveBeenCalled()
+    })
+
+    it('lets Chimmy move bench players only, and never makes it drop anybody', async () => {
+      const lineup = (starter: string, bench: string) => ({ players: [starter, bench], lineup_sections: { starters: [{ id: starter }], bench: [{ id: bench }], ir: [], taxi: [], devy: [] } })
+      const rosters = await db.roster.findMany()
+      db.roster.findMany.mockResolvedValue(rosters.map((row: { id: string }) =>
+        row.id === 'mine' ? { ...row, playerData: lineup('m1', 'm2') } : row.id === 'ally' ? { ...row, playerData: lineup('a2', 'a1') } : row))
+      await loadTradeChanges({ ...swapped, counters: 'answer', chimmy: { margin: 0.08 } })
+      const asked = plan.mock.calls[0]![0]
+      // Chimmy plays the ally: a2 starts there and m1 starts for the other team.
+      expect(asked.mine.map((player: { id: string }) => player.id)).toEqual(['a1'])
+      expect(asked.theirs.map((player: { id: string }) => player.id)).toEqual(['m2'])
+      const fits = (sends: string[], receives: string[]) => asked.allowed({ give: [], get: [], sends, receives, helped: 'you' })
+      expect(await fits(['a1'], ['m1'])).toEqual({ drops: 0 })
+      expect(await fits(['a1'], ['m1', 'm2'])).toBe(false)
+    })
+  })
+
+  it('plans none for a screen or a plan that does not include them', async () => {
+    expect((await loadTradeAdvice({ ...offer, counters: 'none' })).counterPlan).toBeUndefined()
+    expect(plan).not.toHaveBeenCalled()
+    expect(options).toHaveBeenCalled()
+  })
 
   it('on full rosters you may drop one player to take one more, never two, and the other team is not asked to drop anybody', async () => {
     const deal = await deals()
@@ -71,7 +165,7 @@ describe('the league’s rules on every suggestion', () => {
       vi.clearAllMocks()
       cap.mockResolvedValue(result)
       plan.mockImplementation(async (args) => ({ partner: 'Ally', partnerRosterId: 'ally', note: null, counters: [],
-        fits: await args.allowed({ give: [], get: [], sends: ['m1'], receives: ['a1'] }) }))
+        fits: await args.allowed({ give: [], get: [], sends: ['m1'], receives: ['a1'], helped: 'you' }) }))
       const advice = await loadTradeAdvice(offer)
       return { fits: (advice?.counterPlan as unknown as { fits: unknown }).fits, unchecked: advice?.counterPlan?.capUnchecked,
         elsewhere: await options.mock.calls[0]![0].checkCap('rival', [], []) }

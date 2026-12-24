@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { DraftCounterEdit } from '@/lib/league-trade-engine/draftCounterEdit'
+import { TradeIdeas } from '@/components/trades/TradeIdeas'
+import type { DraftChange } from '@/lib/league-trade-engine/draftCounterEdit'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import { useMessages } from '@/components/i18n/useMessages'
 import type { TradeOfferReview } from '@/lib/league-trade-engine/tradeOfferReview'
@@ -9,7 +10,7 @@ import { tradeOfferReviewMessages } from './tradeOfferReviewMessages'
 import styles from './TradeOfferReviewPanel.module.css'
 
 type Props = {
-  onApply?: (edit: DraftCounterEdit) => boolean
+  onApply?: (change: DraftChange) => boolean
   leagueId: string
   proposerRosterId: string
   receiverRosterId: string
@@ -40,8 +41,8 @@ export function TradeOfferReviewPanel({ leagueId, proposerRosterId, receiverRost
   })
   // Changing the deal discards the previous result, including any in-flight response.
   const scope = JSON.stringify([leagueId, proposerRosterId, receiverRosterId, parentTradeId])
-  function apply(edit: DraftCounterEdit) {
-    if (!onApply?.(edit)) return false
+  function apply(change: DraftChange) {
+    if (!onApply?.(change)) return false
     setApplied(scope)
     return true
   }
@@ -132,7 +133,7 @@ function Review({ leagueId, body, partnerName, onApply, recheck, clearRecheck }:
           {review.lineups.reason && <p>{m[review.lineups.reason]}</p>}
           {!review.values && <p>{review.terms ? m.terms : m.unpriced}</p>}
           {review.guidance && <Guidance review={review} partner={partnerName || m.partner}
-            onApply={onApply && !stale ? edit => { if (!onApply(edit)) setStale(true) } : undefined} />}
+            onApply={onApply && !stale ? change => { if (!onApply(change)) setStale(true) } : undefined} />}
         </>}
       </div>
     </section>
@@ -140,15 +141,11 @@ function Review({ leagueId, body, partnerName, onApply, recheck, clearRecheck }:
 }
 
 
-function Guidance({ review, partner, onApply }: { review: TradeOfferReview; partner: string; onApply?: (edit: DraftCounterEdit) => void }) {
+function Guidance({ review, partner, onApply }: { review: TradeOfferReview; partner: string; onApply?: (change: DraftChange) => void }) {
   const m = useMessages(tradeOfferReviewMessages)
-  const { values, guidance: { counter, status, picks } } = review
+  const { values, guidance: { plan, status, picks } } = review
   const num = (n: number) => n.toLocaleString(getAppIntlLocale(), { maximumFractionDigits: 1 })
-  const delta = (n: number) => n.toLocaleString(getAppIntlLocale(), { maximumFractionDigits: 1, signDisplay: 'exceptZero' })
-  const reason = {
-    search: m.noCounter, rules: m.rulesStop, terms: m.priceStop, unpriced: m.priceStop,
-    lineups: m.noLineup, picks: m.pickStop, even: null,
-  }[status]
+  const reason = { search: m.noPlan, rules: m.rulesStop, terms: m.priceStop, unpriced: m.priceStop }[status]
   return (
     <>
       {picks.length > 0 && <div className={styles.analysis}>
@@ -173,21 +170,9 @@ function Guidance({ review, partner, onApply }: { review: TradeOfferReview; part
         <strong>{m.balanceTitle}</strong>
         {values && <p>{review.guidance.even ? m.equal : m.leans + ' · ' + (values.get > values.give ? m.mine : partner)}</p>}
         {review.lineups.points?.some(p => p.delta < 0) && <p className={styles.warning}>{m.depthCost}</p>}
-        {reason && !counter && <p>{reason}</p>}
+        {reason && !plan && <p>{reason}</p>}
       </div>
-      {counter && values && <div className={styles.suggestion}>
-        <strong>{m.counterTitle}</strong>
-        <p>{counter.from === 0 ? m.yourSide : m.theirSide}</p>
-        <b>{counter.add && counter.remove
-          ? [m.replace, counter.remove, m.withPlayer, counter.add].join(' ')
-          : counter.add ? m.add + ' ' + counter.add : m.remove + ' ' + counter.remove}</b>
-        <p>{m.gap} · {num(Math.abs(values.give - values.get))} → {num(Math.abs(counter.give - counter.get))}</p>
-        <p>{m.afterEdit} · {num(counter.give)} → {num(counter.get)}</p>
-        <p>{m.gains}<br />{m.mine} {delta(counter.gains[0])} · {partner} {delta(counter.gains[1])}</p>
-        {onApply && counter.edit && counter.edit.from === counter.from
-          ? <button type="button" className={styles.apply} onClick={() => onApply(counter.edit)}>{m.applyEdit}</button>
-          : <p>{m.manual}</p>}
-      </div>}
+      {plan && <TradeIdeas plan={{ ...plan, partner }} others={[]} onCounter={onApply ? (_, idea) => onApply(idea) : undefined} />}
     </>
   )
 }

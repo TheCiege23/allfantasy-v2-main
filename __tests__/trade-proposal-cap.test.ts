@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-const m = vi.hoisted(() => ({ config: vi.fn(), viewer: vi.fn(), team: vi.fn(), roster: vi.fn(), teamRoster: vi.fn(), contracts: vi.fn(), count: vi.fn(), validate: vi.fn() }))
+const m = vi.hoisted(() => ({ config: vi.fn(), viewer: vi.fn(), team: vi.fn(), roster: vi.fn(), teamRoster: vi.fn(), named: vi.fn(), contracts: vi.fn(), count: vi.fn(), validate: vi.fn() }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => ({ prisma: { leagueTeam: { findFirst: m.team }, roster: { findFirst: m.roster }, playerContract: { findMany: m.contracts, count: m.count } } }))
 vi.mock('@/lib/salary-cap/SalaryCapLeagueConfig', () => ({ getSalaryCapConfig: m.config }))
 vi.mock('@/lib/salary-cap/SalaryCapTradeValidator', () => ({ validateTradeCap: m.validate }))
-vi.mock('@/lib/trade-intel/viewerLeagueRoster', () => ({ resolveViewerLeagueRoster: m.viewer }))
+vi.mock('@/lib/trade-intel/viewerLeagueRoster', () => ({ resolveViewerLeagueRoster: m.viewer, rosterInLeague: m.named }))
 vi.mock('@/lib/leagues/rosterForTeam', () => ({ findRosterForTeam: m.teamRoster }))
 import { prepareProposalCap, proposalCapNote } from '@/lib/trade-value-console/proposalCap'
 const args = { leagueId: 'league', userId: 'user', opponentTeamExternalId: '2' }
@@ -49,6 +49,18 @@ describe('proposal affordability', () => {
       id: { notIn: ['contract'] }, source: { in: ['startup_auction', 'waiver_bid'] }, yearSigned: { gte: 2025, lte: 2026 },
     })
     expect(m.validate.mock.calls[0]?.[1].movingToReceiver).toEqual([{ contractId: 'contract', playerId: 'stored-player', salary: 30 }])
+  })
+  // A co-owner's team, or one Chimmy plays: the caller has checked permission, and the user's own team is somebody else's.
+  it('checks the named roster without a claim only when the caller has verified it', async () => {
+    m.viewer.mockResolvedValue({ ok: true, team: { platformUserId: 'platform-nine', externalId: '9' }, roster: { id: 'roster-nine' } })
+    m.named.mockResolvedValue({ ok: true, team: { platformUserId: 'platform-one', externalId: '1' }, roster: { id: 'roster-one' } })
+    const named = { ...args, viewerRosterId: 'roster-one' }
+    expect(await (await prepareProposalCap(named))(give, [])).toMatchObject({ status: 'unavailable', reason: expect.stringContaining('could not be verified') })
+    expect(m.named).not.toHaveBeenCalled()
+    expect(await (await prepareProposalCap({ ...named, rosterVerified: true }))(give, [])).toMatchObject({ status: 'evaluated', legal: true })
+    expect(m.named).toHaveBeenCalledWith('league', 'roster-one')
+    m.named.mockResolvedValue({ ok: false })
+    expect(await (await prepareProposalCap({ ...named, rosterVerified: true }))(give, [])).toMatchObject({ status: 'unavailable' })
   })
   it.each(['expired', 'foreign', 'ambiguous'])('withholds a %s player contract', async kind => {
     m.contracts.mockResolvedValue(kind === 'expired' ? [{ ...contract, yearsTotal: 1, yearSigned: 2025 }]

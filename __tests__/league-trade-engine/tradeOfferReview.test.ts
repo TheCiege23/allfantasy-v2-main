@@ -4,7 +4,7 @@ import { POST } from '@/app/api/leagues/[leagueId]/trades/offer-review/route'
 
 const mock = vi.hoisted(() => ({
   teams: vi.fn(), prepare: vi.fn(), grade: vi.fn(), salary: vi.fn(), basis: vi.fn(), prices: vi.fn(), period: vi.fn(),
-  session: vi.fn(), access: vi.fn(), limit: vi.fn(), conflicts: vi.fn(),
+  session: vi.fn(), access: vi.fn(), limit: vi.fn(), conflicts: vi.fn(), changes: vi.fn(),
 }))
 vi.mock('next-auth', () => ({ getServerSession: mock.session }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
@@ -17,6 +17,7 @@ vi.mock('@/lib/decision-os/trade/leagueTradeGrader', () => ({
   loadNativePlayerNames: async () => (id: string) => 'Player ' + id,
   gradeDeal: mock.grade,
 }))
+vi.mock('@/lib/decision-os/trade/loadTradeAdvice', () => ({ loadTradeChanges: mock.changes }))
 vi.mock('@/lib/core/forecast/scoringDifferences', () => ({ nflScoringDifferences: mock.conflicts }))
 vi.mock('@/lib/salary-cap/TradeContractSettlement', () => ({
   previewTradeContracts: mock.salary, SalaryCapSettlementRefused: class extends Error {},
@@ -59,6 +60,7 @@ beforeEach(() => {
     .map(([playerId, projectedPoints]) => [playerId, { playerId, projectedPoints, position: 'QB' }])))
   mock.grade.mockResolvedValue({ graded: true, giveValue: 10, getValue: 15, letter: 'A', sideAdvantage: 'you', percentDiff: 40, lines: [] })
   mock.salary.mockResolvedValue(null)
+  mock.changes.mockResolvedValue(null)
 })
 
 describe('unsent offer review', () => {
@@ -168,7 +170,7 @@ describe('guidance on both sides of a proposal', () => {
         lines: [{ side: 'give', assetKind: 'pick', leagueValue: value }] }
     })
     const result = await read({ ...offer, assets: [future, assets[1]] })
-    expect(result.guidance).toMatchObject({ status: 'picks', counter: null, picks: [
+    expect(result.guidance).toMatchObject({ status: 'search', plan: null, picks: [
       { year: 2027, round: 2, sent: true, value: 70, range: { early: 90, mid: 70, late: 40 } },
     ] })
     expect(result.values.give).toBe(70)
@@ -191,38 +193,45 @@ describe('guidance on both sides of a proposal', () => {
     } } }
     mock.prepare.mockResolvedValue({ ...p, offerAssets: [future, assets[1]] })
     const result = await read({ ...offer, assets: [future, assets[1]] })
-    expect(result.guidance).toMatchObject({ status: 'terms', counter: null, picks: [
+    expect(result.guidance).toMatchObject({ status: 'terms', plan: null, picks: [
       { value: null, range: null, terms: { kind: 'protected', top: 4, action: 'rolls_over' } },
     ] })
     expect(JSON.stringify(result)).not.toContain('private-trade')
     expect(mock.grade).not.toHaveBeenCalled()
+    expect(mock.changes).not.toHaveBeenCalled()
   })
+})
 
-  function setupSwap() {
+/** The ideas come from the one counter planner (its own tests). Here: what is asked, and what may be shown. */
+describe('suggested changes before sending', () => {
+  const player = (id: string) => ({ kind: 'player', id, name: 'Player ' + id })
+  const grades = { letter: 'B', partnerLetter: 'B', leagueValuePct: -2 }
+  const swap = { move: 'send_instead', added: 'Player a2', removed: 'Player a1', ...grades, give: [player('a2')], get: [player('b1')] }
+  const pick = { move: 'add_pick', added: '2027 round 2 pick', removed: null, ...grades, get: [player('b1')],
+    give: [player('a1'), { kind: 'pick', id: 'fdp:2027:2:a', name: '2027 round 2 pick', season: 2027, round: 2, originalRosterId: 'a' }] }
+  const plan = (...counters: object[]) => ({ partner: 'Rivals', partnerRosterId: 'b', helps: 'them', note: { kind: 'fewer' }, counters })
+  const setup = (...counters: object[]) => {
     const p = prepared()
-    p.league.rosterSize = 2
     mock.prepare.mockImplementation(async input => ({ ...p, offerAssets: input.assets }))
-    // Each side has a backup. Replacing a1 with a2 gives the other team a new starter.
-    mock.grade.mockResolvedValueOnce({ graded: true, sideAdvantage: 'you', giveValue: 60, getValue: 100, percentDiff: 50, lines: [] })
-      .mockResolvedValue({ graded: true, sideAdvantage: 'even', giveValue: 98, getValue: 100, percentDiff: 2, lines: [] })
-    mock.prices.mockResolvedValue(new Map(Object.entries({ a1: 20, a2: 19, b1: 10, b2: 10 })
-      .map(([playerId, projectedPoints]) => [playerId, { playerId, projectedPoints, position: 'QB' }])))
+    mock.changes.mockResolvedValue(plan(...counters))
     return p
   }
 
-  it('rechecks a balanced swap with the original counter link and shows both gains without sending', async () => {
-    setupSwap()
+  it('asks the shared planner about the same deal and sends every idea through the full send check', async () => {
+    setup(swap, pick)
     const result = await read({ ...offer, parentTradeId: 'parent' })
-    expect(result.guidance.counter).toEqual({ from: 0, remove: 'Player a1', add: 'Player a2',
-      edit: { from: 0, addId: 'a2', removeId: 'a1' },
-      give: 98, get: 100, gains: [0, 9] })
-    expect(mock.prepare).toHaveBeenLastCalledWith(expect.objectContaining({ parentTradeId: 'parent',
-      assets: [{ ...assets[0], itemReference: 'a2' }, assets[1]] }), 'send')
-    expect(mock.salary).toHaveBeenCalledTimes(2)
+    expect(mock.changes).toHaveBeenCalledWith({ leagueId: 'L', userId: 'manager', actingRosterId: 'a', opponentRosterId: 'b', counters: 'build',
+      give: [expect.objectContaining({ kind: 'player', rosterPlayerId: 'a1' })], get: [expect.objectContaining({ kind: 'player', rosterPlayerId: 'b1' })] })
+    expect(result.guidance).toMatchObject({ status: 'search', plan: { helps: 'them', note: { kind: 'fewer' }, counters: [swap, pick] } })
+    const sends = mock.prepare.mock.calls.filter(call => call[1] === 'send').map(call => call[0])
+    expect(sends).toHaveLength(2)
+    expect(sends[0]).toMatchObject({ parentTradeId: 'parent', assets: [{ itemReference: 'a2', fromRosterId: 'a', toRosterId: 'b' }, assets[1]] })
+    expect(sends[1].assets).toEqual([assets[0], expect.objectContaining({ itemType: 'future_pick', itemReference: 'fdp:2027:2:a', fromRosterId: 'a', toRosterId: 'b' }), assets[1]])
+    expect(JSON.stringify(result)).not.toMatch(/playerData|platformUserId|manager|veto/)
   })
 
-  it.each(['protection', 'cap', 'hold', 'changed', 'deadline', 'unknown'])('suppresses the alternative after a %s refusal', async reason => {
-    const p = setupSwap()
+  it.each(['protection', 'cap', 'hold', 'changed', 'deadline', 'unknown'])('never shows an idea after a %s refusal', async reason => {
+    const p = setup(swap)
     mock.prepare.mockResolvedValueOnce(p).mockImplementationOnce(async input => {
       if (reason === 'protection') throw new Error('protected')
       return { ...p, offerAssets: input.assets, held: reason === 'hold', deadline: { passed: reason === 'deadline' },
@@ -232,18 +241,47 @@ describe('guidance on both sides of a proposal', () => {
       { rosterId: 'a', violation: null }, { rosterId: 'b', violation: 'ceiling', violationYear: 2028 },
     ])
     if (reason === 'unknown') mock.salary.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('unavailable'))
-    expect((await read()).guidance.counter).toBeNull()
+    expect((await read()).guidance.plan).toMatchObject({ counters: [], note: { kind: 'rules' } })
     expect(mock.prepare).toHaveBeenCalledTimes(2)
   })
 
-  it('does not call a smaller value gap fair if one lineup loses points', async () => {
-    setupSwap()
-    mock.prices.mockResolvedValue(new Map(Object.entries({ a1: 20, a2: 19, b1: 10, b2: 5 })
-      .map(([playerId, projectedPoints]) => [playerId, { playerId, projectedPoints, position: 'QB' }])))
-    // Sending a2 keeps a1 starting, so make the other roster lose its best QB in the replacement.
-    mock.prices.mockResolvedValueOnce(new Map(Object.entries({ a1: 20, a2: 5, b1: 10, b2: 4 })
-      .map(([playerId, projectedPoints]) => [playerId, { playerId, projectedPoints, position: 'QB' }])))
-    expect((await read()).guidance.counter).toBeNull()
-    expect(mock.prepare).toHaveBeenCalledTimes(1)
+  it('keeps the ideas that pass when another is refused', async () => {
+    setup(swap, pick)
+    const send = mock.prepare.getMockImplementation()!
+    mock.prepare.mockImplementation(async (input, mode) => {
+      if (mode === 'send' && input.assets[0].itemReference === 'a2') throw new Error('protected')
+      return send(input, mode)
+    })
+    expect((await read()).guidance.plan).toMatchObject({ counters: [pick], note: { kind: 'fewer' } })
+  })
+
+  it('still suggests when somebody has to drop a player, and tests the send with a drop named', async () => {
+    const p = setup({ move: 'ask_player', added: 'Player b2', removed: null, ...grades, drops: 1, give: [player('a1')], get: [player('b1'), player('b2')] })
+    p.league.rosterSize = 2
+    expect((await read()).guidance.plan.counters).toHaveLength(1)
+    expect(mock.prepare).toHaveBeenLastCalledWith(expect.objectContaining({ proposerDrops: ['a2'] }), 'send')
+  })
+
+  it('does not plan at all when the roster limit is unknown or the cap fails, and survives a failed plan', async () => {
+    const p = setup(swap)
+    p.league.rosterSize = 0
+    expect((await read()).guidance).toMatchObject({ status: 'rules', plan: null })
+    p.league.rosterSize = 3
+    mock.salary.mockResolvedValueOnce([{ rosterId: 'a', violation: null }, { rosterId: 'b', violation: 'ceiling', violationYear: 2027 }])
+    expect((await read()).guidance).toMatchObject({ status: 'rules', plan: null })
+    expect(mock.changes).not.toHaveBeenCalled()
+    mock.changes.mockRejectedValueOnce(new Error('db details'))
+    expect(await read()).toMatchObject({ issue: null, guidance: { status: 'search', plan: null } })
+  })
+
+  it('hands back the check without suggestions when they take too long', async () => {
+    setup(swap)
+    vi.useFakeTimers()
+    try {
+      mock.changes.mockReturnValueOnce(new Promise(() => {}))
+      const waiting = read()
+      await vi.advanceTimersByTimeAsync(12_001)
+      expect(await waiting).toMatchObject({ issue: null, values: expect.anything(), guidance: { status: 'search', plan: null } })
+    } finally { vi.useRealTimers() }
   })
 })

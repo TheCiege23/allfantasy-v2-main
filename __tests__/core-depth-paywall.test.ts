@@ -196,6 +196,14 @@ describe('the trade analysis filter — the verdict stays, the breakdown goes', 
     expect(out.depth).toMatchObject({ unlocked: false, planName: 'AF Pro' })
   })
 
+  it('🛑 the counters inside the free advice are paid too, and nothing else in it is (owner, 2026-11-22)', () => {
+    const tradeAdvice = { headline: 'Counter the offer', reasons: ['x'], counterPlan: { counters: [{ added: 'Somebody' }] } }
+    const shut = applyTradeAnalysisDepth({ ...FULL, tradeAdvice }, locked('trade_depth')) as Record<string, unknown>
+    expect(shut.tradeAdvice).toEqual({ headline: 'Counter the offer', reasons: ['x'] })
+    expect(JSON.stringify(shut)).not.toContain('Somebody')
+    expect((applyTradeAnalysisDepth({ ...FULL, tradeAdvice }, open('trade_depth')) as Record<string, unknown>).tradeAdvice).toEqual(tradeAdvice)
+  })
+
   it('open: nothing is withheld', () => {
     const out = applyTradeAnalysisDepth(FULL, open('trade_depth')) as Record<string, unknown>
     for (const k of [...TRADE_VERDICT_FIELDS, ...TRADE_DEPTH_FIELDS]) expect(out[k], k).toBe(`value-of-${k}`)

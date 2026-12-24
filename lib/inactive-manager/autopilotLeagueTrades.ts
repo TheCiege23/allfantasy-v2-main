@@ -15,7 +15,8 @@ import 'server-only'
  * league's redraft season: a league with no season, or an asset the pricing cannot read, is declined.
  *
  * A counter here is the engine's counter: the original offer closes as `countered` and the new one is
- * linked to it, so there is no separate decline.
+ * linked to it, so there is no separate decline. What to send comes from ./chimmyCounter.ts: the same
+ * ideas the trade screens show, held to Chimmy's own limits.
  */
 import { prisma } from '@/lib/prisma'
 import { logAction } from '@/server/services/auditService'
@@ -27,7 +28,8 @@ import { priceChimmyDeal } from './chimmyBoardPricing'
 import type { TradeValueSnapshot } from '@/lib/trade-value/types'
 import { AF_MANAGED_LINEUPS_KEY, autopilotAllowsCounters, readManagedLineups } from './inactiveManagerMode'
 import { resolveManagerProfile, type ManagerProfile } from './managerProfile'
-import { TRADE_ANSWER_DELAY_MS, decideTradeOffer, planCounterOffer, type AskablePlayer, type TradeAnswer } from './autopilotTrades'
+import { TRADE_ANSWER_DELAY_MS, decideTradeOffer, type TradeAnswer } from './autopilotTrades'
+import { COUNTER_PLAN_MS, isCloseOffer, planChimmyCounter } from './chimmyCounter'
 import { isDevyFormatLeague } from '@/lib/core-app/dynastyRosterMarkers'
 import type { TradeAssetInput as EngineTradeAsset } from '@/lib/league-trade-engine/types'
 import { decideOnLeagueGrade } from './chimmyGradeDecision'
@@ -39,7 +41,6 @@ export const LEAGUE_TRADE_COUNTER_ACTION = 'chimmy_autopilot.league_trade_counte
 /** Offers answered per run, and counters a Chimmy team may send in any 7 days. */
 export const MAX_LEAGUE_ANSWERS_PER_RUN = 40
 export const MAX_LEAGUE_COUNTERS_PER_WEEK = 3
-const MAX_BENCH_PRICED = 20
 const WEEK_MS = 7 * 24 * 3600_000
 
 export type LeagueTradeAnswerRunResult = {
@@ -80,17 +81,14 @@ export function pricingAsset(item: Item, redraftIdOf: (rosterId: string) => stri
   return null
 }
 
-const sectionPlayers = (rows: Array<Record<string, unknown>>) =>
-  rows
-    .map((row) => ({ playerId: String(row.id ?? ''), playerName: typeof row.name === 'string' ? row.name : typeof row.playerName === 'string' ? row.playerName : null }))
-    .filter((p) => p.playerId)
-
 type LeagueCtx = {
   managed: ReturnType<typeof readManagedLineups>
   teams: Awaited<ReturnType<typeof chimmyTradeTeams>>
   /** Roster.id → { redraft roster id, season id, eliminated, playerData } for this league's current season. */
   rosters: Map<string, { redraftId: string | null; seasonId: string | null; eliminated: boolean; playerData: unknown }>
   season: { id: string; sport: string; season: number | null } | null
+  /** The league's own season, so a pick from a later one is a future pick. */
+  leagueSeason: number | null
   /**
    * A devy or campus-to-canton league: rosters mix pro and college players, so Chimmy answers on the
    * trade screen's own grade of the deal (./chimmyGradeDecision.ts), not a per-player price.
@@ -99,7 +97,7 @@ type LeagueCtx = {
 }
 
 async function loadLeague(leagueId: string): Promise<LeagueCtx> {
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, leagueType: true, leagueVariant: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, leagueType: true, leagueVariant: true, season: true } })
   const teams = await chimmyTradeTeams(leagueId)
   const rows = await prisma.roster.findMany({ where: { leagueId }, select: { id: true, redraftRosterId: true, playerData: true } })
   const redraftIds = rows.map((r) => r.redraftRosterId).filter((id): id is string => Boolean(id))
@@ -119,6 +117,7 @@ async function loadLeague(leagueId: string): Promise<LeagueCtx> {
     teams,
     rosters,
     season: season ? { id: season.id, sport: season.sport, season: season.season ?? null } : null,
+    leagueSeason: league?.season ?? null,
     devyFormat: isDevyFormatLeague(league),
   }
 }
@@ -169,7 +168,6 @@ export async function runAutopilotLeagueTradeAnswers(opts?: { now?: Date; deadli
       const ctx = await leagues.get(trade.leagueId)!
       const team = ctx.teams.get(trade.receiverRosterId)
       if (!team) continue
-      result.offers += 1
       const chimmyId = trade.receiverRosterId
       const entry = ctx.managed[chimmyId]
       const profile = resolveManagerProfile({ rosterId: chimmyId, style: entry?.autopilot?.style, savedPersonality: entry?.autopilot?.personality, formerManagerHistory: entry?.autopilot?.formerManagerHistory })
@@ -177,8 +175,11 @@ export async function runAutopilotLeagueTradeAnswers(opts?: { now?: Date; deadli
       const multiTeam = participants.length > 2
 
       const verdict = await decide({ ctx, leagueId: trade.leagueId, trade, chimmyId, profile, multiTeam })
-      // No counter on a deal answered on the screen's grade: it grades the whole deal, so there is no per-player price to ask with.
-      const counter = autopilotAllowsCounters(entry) && verdict.code === 'not_enough' && !multiTeam && !answersOnLeagueGrade(ctx, trade.items) && !ctx.teams.has(trade.proposerRosterId)
+      const close = autopilotAllowsCounters(entry) && verdict.code === 'not_enough' && !multiTeam && !ctx.teams.has(trade.proposerRosterId) && isCloseOffer(verdict, profile.fairness)
+      // Planning a counter takes a while. Without the time left for it, this offer and the ones after it wait for the next hourly run.
+      if (close && answered > 0 && deadline - Date.now() < COUNTER_PLAN_MS / 2) break
+      result.offers += 1
+      const counter = close
         ? await sendCounter({ ctx, leagueId: trade.leagueId, trade, chimmyId, actorUserId: team.actorUserId, profile, now }).catch((e) => {
             console.warn('[chimmy-autopilot] league counter-offer skipped', { tradeId: trade.id, error: String(e) })
             return null
@@ -269,7 +270,7 @@ async function decide(args: { ctx: LeagueCtx; leagueId: string; trade: { propose
   })
 }
 
-/** Make the counter for a close offer through the engine, or return null when there is none to make. */
+/** Send a counter for a close offer through the engine, or return null when there is none to send. */
 async function sendCounter(args: {
   ctx: LeagueCtx
   leagueId: string
@@ -279,47 +280,28 @@ async function sendCounter(args: {
   profile: ManagerProfile
   now: Date
 }): Promise<{ tradeId: string; reason: string } | null> {
-  const { ctx, trade, chimmyId, profile, now } = args
-  const otherId = trade.proposerRosterId
-  const mine = ctx.rosters.get(chimmyId)
-  const theirs = ctx.rosters.get(otherId)
-  if (!ctx.season || !mine?.redraftId || !theirs?.redraftId) return null
-  const sentThisWeek = await prisma.afLeagueTrade.count({ where: { leagueId: args.leagueId, proposerRosterId: chimmyId, createdAt: { gt: new Date(now.getTime() - WEEK_MS) } } })
+  const { ctx, leagueId, trade, chimmyId, profile, now } = args
+  const sentThisWeek = await prisma.afLeagueTrade.count({ where: { leagueId, proposerRosterId: chimmyId, createdAt: { gt: new Date(now.getTime() - WEEK_MS) } } })
   if (sentThisWeek >= MAX_LEAGUE_COUNTERS_PER_WEEK) return null
 
-  const redraftIdOf = (id: string) => ctx.rosters.get(id)?.redraftId ?? undefined
-  const assets = trade.items.map((i) => pricingAsset(i, redraftIdOf)) as NonNullable<ReturnType<typeof pricingAsset>>[]
-  const snapshot = (await priceDeal(ctx, args.leagueId, theirs.redraftId, mine.redraftId, assets)) as TradeValueSnapshot
-
-  // The other team's bench, priced on the same scale. Never its starters.
-  const bench = sectionPlayers(getNormalizedLineupSections(theirs.playerData).bench).slice(0, MAX_BENCH_PRICED)
-  let askable: AskablePlayer[] = []
-  if (bench.length > 0) {
-    const priced = await priceDeal(ctx, args.leagueId, theirs.redraftId, mine.redraftId,
-      bench.map((p) => ({ fromRosterId: theirs.redraftId!, toRosterId: mine.redraftId!, assetType: 'player', playerId: p.playerId, playerName: p.playerName })))
-    askable = (priced.sides ?? [])
-      .flatMap((s) => s.assets ?? [])
-      .filter((a) => a.playerId && a.valuationBasis !== 'none' && a.internalValue > 0)
-      .map((a) => ({ playerId: String(a.playerId), playerName: a.playerName ?? bench.find((b) => b.playerId === a.playerId)?.playerName ?? null, position: a.position ?? null, value: a.internalValue }))
-  }
-  const plan = planCounterOffer({ profile, snapshot, rosterId: mine.redraftId, askable })
+  const plan = await planChimmyCounter({
+    leagueId, actorUserId: args.actorUserId, rosterId: chimmyId, otherRosterId: trade.proposerRosterId, season: ctx.leagueSeason, margin: profile.fairness,
+    items: trade.items.map((i) => ({ itemType: i.itemType as EngineTradeAsset['itemType'], itemReference: i.itemReference, fromRosterId: i.fromRosterId, toRosterId: i.toRosterId, faabAmount: i.faabAmount, metadata: meta(i.metadata) })),
+    accepts: async (items) => {
+      const changed = items.map((i): Item => ({ itemType: i.itemType, itemReference: i.itemReference ?? null, fromRosterId: i.fromRosterId, toRosterId: i.toRosterId, faabAmount: i.faabAmount ?? null, metadata: i.metadata }))
+      return (await decide({ ctx, leagueId, trade: { proposerRosterId: trade.proposerRosterId, items: changed }, chimmyId, profile, multiTeam: false })).decision === 'accept'
+    },
+  })
   if (!plan) return null
 
-  // The same deal from Chimmy's side, with the one change. Items keep their engine shape.
-  const kept = plan.kind === 'keep_back' ? plan.keepPlayerId : null
-  const items = trade.items
-    .filter((i) => !(kept && i.fromRosterId === chimmyId && i.itemType === 'player' && i.itemReference === kept))
-    .map((i) => ({ itemType: i.itemType as 'player', itemReference: i.itemReference, fromRosterId: i.fromRosterId, toRosterId: i.toRosterId, faabAmount: i.faabAmount, metadata: meta(i.metadata) }))
-  if (plan.kind === 'add_on') items.push({ itemType: 'player', itemReference: plan.add.playerId, fromRosterId: otherId, toRosterId: chimmyId, faabAmount: null, metadata: {} })
-
   const made = await createAfLeagueTrade({
-    leagueId: args.leagueId,
+    leagueId,
     proposedByUserId: args.actorUserId,
     chimmyForRosterId: chimmyId,
     proposerRosterId: chimmyId,
-    receiverRosterId: otherId,
+    receiverRosterId: trade.proposerRosterId,
     parentTradeId: trade.id,
-    assets: items,
+    assets: plan.items,
     metadata: { source: 'chimmy_autopilot', note: plan.reason },
   })
   return { tradeId: made.id, reason: plan.reason }

@@ -309,6 +309,18 @@ describe('reading the two teams', () => {
     expect(await teams({ ownTeam: 'not in this league' })).toBeNull()
   })
 
+  // 2026-12-24: a counter planned for a team Chimmy plays needs both letters, with nobody's private goal in either.
+  it('grades the other team beside it when both are named', async () => {
+    const { deps, teams } = loader()
+    const both = (await teams({ ownTeam: 'r1', partner: '2' }))!
+    expect(both.you).toMatchObject({ rosterId: 'r1', window: rebuilding })
+    expect(both.partner).toMatchObject({ rosterId: 'r2', window: contending })
+    expect(both.others).toEqual([])
+    expect(deps.goal).not.toHaveBeenCalled()
+    expect((await teams({ ownTeam: 'r1', partner: 'r1' }))!.partner).toBeNull()
+    expect((await teams({ ownTeam: 'r1', partner: 'not in this league' }))!.partner).toBeNull()
+  })
+
   it('tells the rest of the league the letter and the standing, not what each player does for that team', () => {
     const mine = letters(vetForPick(), contending, null)
     expect(mine.rosterFit).toBeTruthy()

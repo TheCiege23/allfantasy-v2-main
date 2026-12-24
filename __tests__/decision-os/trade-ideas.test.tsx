@@ -69,6 +69,23 @@ describe('three ideas under the verdict', () => {
     expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Other trades to try')
   })
 
+  it('on a trade you are building, words each card as a change to it and names who would have to drop', () => {
+    const onCounter = vi.fn()
+    const p: TradeCounterPlan = { ...plan([idea({ move: 'add_player', drops: 1 }), idea({ move: 'add_pick', added: '2027 round 2 pick' }), idea({ move: 'let_keep', added: null, removed: 'Parker Vance' })]), helps: 'them' }
+    render(<TradeIdeas plan={p} others={[]} onCounter={onCounter} />)
+    expect(screen.getByRole('heading', { level: 3 }).textContent).toBe('Changes you could make')
+    expect(screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual([
+      'Add Theo Lindqvist to what you send.', 'Add your 2027 round 2 pick to what you send.', 'Let Night Shift keep Parker Vance and leave the rest as it is.'])
+    expect(screen.getByText('Night Shift has a full roster, so they would drop 1 player.')).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Use this change' })[0]!)
+    expect(onCounter).toHaveBeenCalledWith(p, p.counters[0])
+  })
+
+  it('says there is nothing to fix when both teams already come out fine', () => {
+    render(<TradeIdeas plan={{ ...plan([], { kind: 'fair' }), helps: 'you' }} others={[]} />)
+    expect(screen.getByText('Both teams come out at a C or better, so there is nothing to fix.')).toBeTruthy()
+  })
+
   it('opens another team’s trade as a new deal, not as an answer to this offer', () => {
     const onDraft = vi.fn(), onCounter = vi.fn()
     render(<TradeIdeas plan={plan([], { kind: 'none' })} others={[option('Kings')]} onDraft={onDraft} onCounter={onCounter} />)

@@ -2,10 +2,11 @@
 
 import { useCallback, useMemo, useState } from 'react'
 import { TradeOfferReviewPanel } from '@/components/core-app/screens/TradeOfferReviewPanel'
-import { editDraftPlayers, type DraftCounterEdit } from '@/lib/league-trade-engine/draftCounterEdit'
+import { draftAfterChange, type DraftChange } from '@/lib/league-trade-engine/draftCounterEdit'
 import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
 import { readTradeDropsNeeded, type TradeDropsNeeded } from '@/lib/league-trade-engine/tradeDropsClient'
 import { rosterPlayerAsset, type PickedAsset } from '@/components/core-app/screens/TradeAssetPicker'
+import { counterIdeaToPickedAssets } from '@/components/core-app/screens/TradePartnerSuggestions'
 import type { LeagueRoster, RosterPlayer } from '@/components/core-app/screens/useLeagueRosters'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
@@ -238,29 +239,37 @@ export function TradeProposePanel(props: {
     return terms ? { ...a, metadata: { ...(a.metadata ?? {}), pickTerms: terms } } : a
   }) ?? [], [reconciled, pickTerms])
 
-  function applyCounter(edit: DraftCounterEdit) {
+  function applyCounter(change: DraftChange) {
     if (sending || outcome?.ok || dropsNeeded || !props.onDraftEdit || !mine ||
       !partner?.canReceiveProposal || !reconciled || reconciled.blocked.length) return false
-    const giving = edit.from === 0
+    const sentBy = (roster: LeagueRoster) => reconciled.assets.filter((a) => a.fromRosterId === roster.rosterId)
+    const sends = (roster: LeagueRoster) => {
+      const ids = (pick: boolean) => sentBy(roster).flatMap((a) => (a.itemReference && a.itemType.endsWith('_pick') === pick ? [a.itemReference] : []))
+      return { roster, now: { players: ids(false), picks: ids(true), faab: sentBy(roster).find((a) => a.itemType === 'faab')?.faabAmount ?? 0 } }
+    }
+    const edit = draftAfterChange(change, sends(mine), sends(partner))
+    if (!edit) return false
+    const giving = edit.side === 'give'
     const from = giving ? mine : partner
-    const to = giving ? partner : mine
-    const side = reconciled.assets.filter(a => a.fromRosterId === from.rosterId)
-    const draft = [...(giving ? give : get)]
-    if (draft.length !== side.length) return false
-    const selected = side.filter(a => a.itemType === 'player').map(a => a.itemReference!)
-    const change = editDraftPlayers(edit, selected, from.players, to.players)
-    if (!change) return false
-    const index = edit.removeId ? side.findIndex(a => a.itemType === 'player' && a.itemReference === edit.removeId) : draft.length
-    if (index < 0) return false
-    if (edit.removeId) draft.splice(index, 1)
-    if (change.added) draft.splice(index, 0, rosterPlayerAsset(change.added, props.sport))
+    const sent = sentBy(from)
+    const drafted = giving ? give : get
+    if (drafted.length !== sent.length) return false
+    // What stays keeps its own row on the board. Only what is new is read from the roster.
+    const wanted = [...edit.next.players, ...edit.next.picks]
+    const stays = drafted.filter((_, i) => sent[i]!.itemReference != null && wanted.includes(sent[i]!.itemReference!))
+    const others = change[edit.side].filter((a) => a.kind !== 'player' && (a.kind === 'faab' || !sent.some((s) => s.itemReference === a.id)))
+    const added = counterIdeaToPickedAssets({ give: others, get: [] }, from, null)
+    if (added.dropped.length) return false
+    const draft = [...stays,
+      ...from.players.filter((p) => edit.next.players.includes(p.id) && !sent.some((s) => s.itemReference === p.id)).map((p) => rosterPlayerAsset(p, props.sport)),
+      ...added.give]
     // The board also accepts name-only market rows. Reject ambiguous or remapped identities.
     const checked = reconcileProposal({ give: giving ? draft : give, get: giving ? get : draft,
       myRosterId: mine.rosterId, theirRosterId: partner.rosterId, myPlayers: mine.players, theirPlayers: partner.players })
-    const ids = checked.assets.filter(a => a.fromRosterId === from.rosterId && a.itemType === 'player').map(a => a.itemReference)
-    if (checked.blocked.length || ids.length !== change.ids.length || ids.some((id, i) => id !== change.ids[i])) return false
+    const ids = checked.assets.flatMap((a) => (a.fromRosterId === from.rosterId && a.itemReference ? [a.itemReference] : []))
+    if (checked.blocked.length || ids.length !== wanted.length || wanted.some((id) => !ids.includes(id))) return false
     setOutcome(null)
-    props.onDraftEdit(giving ? 'give' : 'get', draft)
+    props.onDraftEdit(edit.side, draft)
     return true
   }
 

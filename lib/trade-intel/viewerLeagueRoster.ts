@@ -22,6 +22,18 @@ export type ViewerLeagueRoster =
       gap: string
     }
 
+/** The same answer for a roster the caller has ALREADY been cleared to act for: a co-owner's team, or one Chimmy plays. */
+export async function rosterInLeague(leagueId: string, rosterId: string): Promise<ViewerLeagueRoster> {
+  const roster = await prisma.roster.findFirst({ where: { leagueId, id: rosterId }, select: { id: true, platformUserId: true, playerData: true } })
+  const team = roster && await prisma.leagueTeam.findFirst({
+    where: { leagueId, OR: [{ externalId: roster.id }, { legacyRosterId: roster.id }, { platformUserId: roster.platformUserId }] },
+    select: { platformUserId: true, externalId: true },
+  })
+  return roster && team
+    ? { ok: true, team: { platformUserId: team.platformUserId ?? roster.platformUserId, externalId: team.externalId ?? null }, roster: { id: roster.id, playerData: roster.playerData } }
+    : { ok: false, gap: 'this team’s roster in the league' }
+}
+
 export async function resolveViewerLeagueRoster(leagueId: string, userId: string, rosterId?: string | null): Promise<ViewerLeagueRoster> {
   /*
    * A manager who runs several teams in one league: the team and the roster below are found by two
