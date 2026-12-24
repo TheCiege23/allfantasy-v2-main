@@ -51,10 +51,6 @@ jobs:
       PERF_BUDGET_CLS: "0.1"
       PERF_BUDGET_INP_MS: "250"
       AF_NEXT_DIST_DIR: .next-build-fix
-      # The runner has 16 GB. The normal build may use a 20 GB heap and renders pages in several
-      # workers at once, and the runner died in that step or hung until the job limit on 11 of the 14
-      # nights to 2026-12-24 (#5012). This is the app's own low-memory build (next.config.js).
-      AF_LOCAL_LOW_MEMORY: "1"
 
     steps:
       - uses: actions/checkout@v4
@@ -75,6 +71,19 @@ jobs:
 
       - name: Prepare DB schema
         run: npx prisma db push --skip-generate
+
+      # The build peaks at 14.9 GB and the runner has 16 GB, so it died or hung in this build on 11 of
+      # the 14 nights to 2026-12-24 (#5012). Swap covers the peak; the page is measured after it.
+      - name: Add swap for the build
+        run: |
+          set -euo pipefail
+          dir=/; if mountpoint -q /mnt; then dir=/mnt; fi
+          sudo fallocate -l 10G "$dir/build-swap"
+          sudo chmod 600 "$dir/build-swap"
+          sudo mkswap "$dir/build-swap"
+          sudo swapon "$dir/build-swap"
+          free -m
+          df -h "$dir"
 
       - name: Build app
         run: npm run build
