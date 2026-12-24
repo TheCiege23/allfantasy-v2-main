@@ -22,7 +22,9 @@
  *
  * Early in a season there is little to go on, so both readings start from "nothing known" and earn their
  * weight a week at a time. A week counts for a player only when he has points on record in it and most of
- * the King's roster does too: a hole in the record is not evidence that he, or anyone, was safe. PURE. The league's results come from `./tradeRiskLoader.ts`.
+ * the King's roster does too: a hole in the record is not evidence that he, or anyone, was safe.
+ *
+ * PURE. The league's results come from `./tradeRiskLoader.ts`.
  */
 import { selectCrownDrops, type KothDropCandidate } from './crown'
 import type { KothCrownMode } from './rules'
@@ -116,7 +118,7 @@ export function crownSentence(risk: Pick<KingTradeRisk, 'lose' | 'dropCount'>, w
   const [They, their, them] = who === 'you' ? ['You', 'your', 'you'] : ['They', 'their', 'them']
   const chance = Math.min(95, Math.max(5, Math.round(risk.lose * 20) * 5))
   const scorers = risk.dropCount === 1 ? 'top scorer' : `top ${risk.dropCount} scorers`
-  return `${They} wear the crown, with about a ${chance}% chance of losing it each week. Losing it sends ${their} ${scorers} to waivers, so big scorers are worth a little less to ${them}.`
+  return `${They} wear the crown, and the chance of losing it each week is about ${chance}%. Losing it sends ${their} ${scorers} to waivers, so big scorers are worth a little less to ${them}.`
 }
 
 /** What the crown does to each player in a deal the King makes, or null when it changes nothing. */

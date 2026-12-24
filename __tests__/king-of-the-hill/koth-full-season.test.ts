@@ -324,13 +324,19 @@ function seasonSuite({ title, input, rules }: Scenario) {
         expect(risk.weeks, `week ${w.week}`).toHaveLength(played.length)
         // The bonus the King plays with next: none in playoffs that do not count it.
         if (!playoffsNext) expect(risk.lose, `week ${w.week}`).toBeCloseTo(chance(king, played), 6)
-        // The points the release is chosen from are the points this reads.
-        for (const p of w.kingPlayers) expect(risk.weeks[i]!.get(p.playerId)?.points ?? 0, `week ${w.week} ${p.playerName}`).toBeCloseTo(p.points, 2)
+        // The points the release is chosen from are the points this reads, for everyone who played the week for him.
+        expect(w.kingPlayers.length === 0 || w.kingPlayers.some((p) => p.played), `week ${w.week}`).toBe(true)
+        for (const p of w.kingPlayers) if (p.played) expect(risk.weeks[i]!.get(p.playerId)?.points ?? 0, `week ${w.week} ${p.playerName}`).toBeCloseTo(p.points, 2)
         // Whoever was just released is no longer the King's to lose.
         for (const d of w.entry!.drops) if (d.status === 'dropped') expect(risk.held, `week ${w.week}`).not.toContain(d.playerId)
       }
-      // In the playoffs only a league that turned the releases on has anything to count, and only while a title game is left.
-      for (const w of run.playoffs) if (!rules.playoffDrops || w.home.king.next == null) expect(w.risk, `week ${w.week}`).toBeNull()
+      // In the playoffs only a league that turned the releases on has anything to count, and only while a King
+      // still in the bracket has a title game left.
+      for (const w of run.playoffs) {
+        const next = w.home.king.next
+        const atStake = rules.playoffDrops && rules.dropCount > 0 && next != null && next.situation !== 'out'
+        expect(w.risk?.kingRosterId ?? null, `week ${w.week}`).toBe(atStake ? w.home.king.king!.rosterId : null)
+      }
     })
 
     it('keeps the crown moving through the playoffs, on the title bracket only', () => {

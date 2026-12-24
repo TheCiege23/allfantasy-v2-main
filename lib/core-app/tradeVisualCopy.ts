@@ -363,8 +363,8 @@ const templates: Array<[string,string]> = [
   ['{0} of {1}, {2} games behind the last playoff spot','{0} de {1}, a {2} partidos del último puesto de playoffs'],['{0} of {1}, {2} game behind the last playoff spot','{0} de {1}, a {2} partido del último puesto de playoffs'],
   ['{0} of {1}, made the playoffs','{0} de {1}, clasificado a los playoffs'],
   // King of the Hill: the King's own letter counts the players the crown could cost (lib/king-of-the-hill/tradeRisk.ts).
-  ['You wear the crown, with about a {0}% chance of losing it each week.','Llevas la corona, con cerca de un {0}% de probabilidad de perderla cada semana.'],
-  ['They wear the crown, with about a {0}% chance of losing it each week.','Llevan la corona, con cerca de un {0}% de probabilidad de perderla cada semana.'],
+  ['You wear the crown, and the chance of losing it each week is about {0}%.','Llevas la corona, y la probabilidad de perderla cada semana es de cerca del {0}%.'],
+  ['They wear the crown, and the chance of losing it each week is about {0}%.','Llevan la corona, y la probabilidad de perderla cada semana es de cerca del {0}%.'],
   ['Losing it sends your top {0} scorers to waivers, so big scorers are worth a little less to you.','Si la pierdes, tus {0} máximos anotadores van a waivers, así que los grandes anotadores valen un poco menos para ti.'],
   ['Losing it sends their top {0} scorers to waivers, so big scorers are worth a little less to them.','Si la pierden, sus {0} máximos anotadores van a waivers, así que los grandes anotadores valen un poco menos para ellos.'],
   // Roster rows (2026-10-05). "No value: {0}" translates its reason through the entries above.

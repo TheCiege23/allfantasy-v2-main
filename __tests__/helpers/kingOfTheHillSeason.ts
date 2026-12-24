@@ -46,7 +46,11 @@ import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
 
 type Row = Record<string, any>
 
-export type KothPlayerLine = { playerId: string; playerName: string; position: string; points: number; isStarter: boolean }
+export type KothPlayerLine = {
+  playerId: string; playerName: string; position: string; points: number; isStarter: boolean
+  /** He was on this team for the week, not picked up once it was over. */
+  played: boolean
+}
 
 export type KothWeekLog = {
   week: number
@@ -208,6 +212,7 @@ export async function playKingOfTheHillSeason(db: InMemoryPrisma, input: KothSea
         position: p.position,
         points: points.get(p.playerId)?.points ?? 0,
         isStarter: points.get(p.playerId)?.isStarter ?? false,
+        played: points.has(p.playerId),
       }))
     }
     const kingGenericBefore = kingGoingIn ? getRosterPlayerIds(genericOf(kingGoingIn).playerData) : []
@@ -304,6 +309,20 @@ export async function playKingOfTheHillSeason(db: InMemoryPrisma, input: KothSea
     }
   }
 
+  /**
+   * Football weeks here are played on the real clock, moments apart, while the moves between them run on a
+   * pretend clock hours or days ahead. Bring what they stamped back to now, so a player added after one week
+   * is on the roster before the next is final, as in a real season. (The daily sports date both by the calendar.)
+   */
+  const settleClock = () => {
+    if (sim.sport !== 'NFL' && sim.sport !== 'NCAAF') return
+    const now = new Date()
+    for (const row of db.table('redraftRosterPlayer')) {
+      if (row.addedAt && row.addedAt > now) row.addedAt = now
+      if (row.droppedAt && row.droppedAt > now) row.droppedAt = now
+    }
+  }
+
   const result = await runRedraftFullSeasonSimulation(db, {
     ...sim,
     beforeSeason: async (ctx) => {
@@ -317,6 +336,7 @@ export async function playKingOfTheHillSeason(db: InMemoryPrisma, input: KothSea
       conceptSetup: { kingOfTheHill: { baseFormat: 'redraft', ...(setup ?? {}) } },
     },
     afterRegularWeek: async (ctx) => {
+      settleClock()
       const snap = await snapshot(ctx, ctx.week)
       const ran = await runTwice(ctx, ctx.week)
       const log = { week: ctx.week, ...snap, ...ran } as KothWeekLog
@@ -324,6 +344,7 @@ export async function playKingOfTheHillSeason(db: InMemoryPrisma, input: KothSea
       const releasedCount = ran.entry?.drops.filter((d) => d.status === 'dropped').length ?? 0
       if (bidOnReleases && !bid && ran.entry?.outcome === 'dethroned' && releasedCount >= 2) {
         bid = await bidOnReleasedPlayers(ctx, ctx.week, ran.entry)
+        settleClock()
       }
       if (changeRulesAfterWeek && ctx.week === changeRulesAfterWeek.week) {
         const league = db.table('league').find((r) => r.id === ctx.leagueId)!

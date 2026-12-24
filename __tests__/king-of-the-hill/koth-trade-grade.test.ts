@@ -219,8 +219,8 @@ describe('the board every other sport is graded on', () => {
 
 describe('the sentence', () => {
   it('says the chance to the nearest five and the league’s own number of players', () => {
-    expect(crownSentence({ lose: 0.437, dropCount: 3 }, 'you')).toBe('You wear the crown, with about a 45% chance of losing it each week. Losing it sends your top 3 scorers to waivers, so big scorers are worth a little less to you.')
-    expect(crownSentence({ lose: 0.999, dropCount: 1 }, 'they')).toBe('They wear the crown, with about a 95% chance of losing it each week. Losing it sends their top scorer to waivers, so big scorers are worth a little less to them.')
+    expect(crownSentence({ lose: 0.437, dropCount: 3 }, 'you')).toBe('You wear the crown, and the chance of losing it each week is about 45%. Losing it sends your top 3 scorers to waivers, so big scorers are worth a little less to you.')
+    expect(crownSentence({ lose: 0.999, dropCount: 1 }, 'they')).toBe('They wear the crown, and the chance of losing it each week is about 95%. Losing it sends their top scorer to waivers, so big scorers are worth a little less to them.')
   })
 
   it('has a Spanish version of every form, alone and after the playoff-race sentence', () => {

@@ -190,6 +190,7 @@ describe.skipIf(!enabled)('King of the Hill: a season and the one after it, in a
     const { KOTH_STATE_KEY } = await import('@/lib/king-of-the-hill/state')
     const { kothPositionGroup } = await import('@/lib/king-of-the-hill/crown')
     const { readScoreAdjustments } = await import('@/lib/score-adjustments/scoreAdjustments')
+    const { loadLeagueTeams } = await import('@/lib/decision-os/trade/loadDealTeams')
     const { readCommissionerDropReleases } = await import('@/lib/waiver-wire/commissionerDropReleases')
     const { getRosterPlayerIds } = await import('@/lib/waiver-wire/roster-utils')
     type CrownState = import('@/lib/king-of-the-hill/state').KothSeasonState
@@ -276,6 +277,20 @@ describe.skipIf(!enabled)('King of the Hill: a season and the one after it, in a
       expect(await service.runKingOfTheHillForSeason(seasonId)).toMatchObject({ outcome: 'ok', decided: 0, announced: 0, dropped: 0 })
       king = (await crownState()).king
       log.released = readCommissionerDropReleases((await prisma.league.findUniqueOrThrow({ where: { id: leagueId } })).settings)
+
+      // A trade graded now: the crown is on the King's team alone, read from the weeks this database holds, and
+      // off everyone's once the regular season is over (by default a dethroned King keeps his players then).
+      const crowned = (await loadLeagueTeams(leagueId))!.teams.filter((t) => t.crown)
+      expect(crowned.map((t) => t.rosterId), `week ${week} crown in the trade grade`).toEqual(week < lastRegularWeek ? [genericOf(king!)] : [])
+      if (week < lastRegularWeek) {
+        const { crown } = crowned[0]!
+        expect(crown).toMatchObject({ kingRosterId: king, dropCount: crownRules.dropCount, sport: 'NFL' })
+        expect(crown!.weeks).toHaveLength(week)
+        for (const p of kingPlayers) expect(crown!.weeks[week - 1]!.get(p.playerId)?.points, `week ${week} ${p.playerId}`).toBeCloseTo(p.points, 2)
+        expect(crown!.lose).toBeGreaterThan(0)
+        expect(crown!.lose).toBeLessThan(1)
+        expect([...crown!.held].sort()).toEqual([...new Set(crowned[0]!.ids)].sort())
+      }
 
       const closed = await advanceNflRedraftScheduleWeek({ seasonId, action: 'advance_week', week, actorUserId: WEEK_ROLLER_ACTOR, commissionerOverride: false })
       expect(closed.ok, JSON.stringify(closed)).toBe(true)
