@@ -32,6 +32,8 @@ export type OutlookEliminationFormat = 'guillotine' | 'survivor' | 'tournament'
 
 /** A league with no odds on this board, and why. Always shown — never silently dropped. */
 export type OutlookWithheld = {
+  table?: import('../decision-os/playoff-push/tableRace').TableRace
+  sport?: string
   leagueName: string
   /** The plain-language line the page prints for this league. */
   reason: string

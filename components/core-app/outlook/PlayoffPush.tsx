@@ -3,7 +3,8 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { AfCrest } from '../AfCrest'
-import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
+import { pushMessages } from '@/lib/core-app/messages/playoffPush'
 import { SPORT_MEDIA } from '@/lib/create-league-v2/theme'
 import type { OutlookLeague } from '@/lib/core-app/seasonOutlook'
 import { bestLineup } from '@/lib/core-app/outlookScenario'
@@ -15,7 +16,7 @@ import './playoff-push.css'
 
 // Render the league table locally. No private moves, roster IDs, injuries or
 // activity leave the page and no social account is contacted.
-async function saveCard(l:OutlookLeague, es:boolean) {
+async function saveCard(l:OutlookLeague, copy:typeof pushMessages.en) {
   const rows = l.teams.filter(t=>t.modelled)
   const canvas = document.createElement('canvas')
   canvas.width = 1080
@@ -41,11 +42,11 @@ async function saveCard(l:OutlookLeague, es:boolean) {
   ctx.font='bold 50px system-ui'
   ctx.fillText(l.leagueName,56,186,960)
   ctx.font='28px system-ui'
-  ctx.fillText([l.sport,l.season,es?'Probabilidad de clasificar':'Estimated playoff chances'].join('  ·  '),56,237)
+  ctx.fillText([l.sport,l.season,copy.estimatedChances].join('  ·  '),56,237)
   rows.forEach((t,i)=>{
     const y=320+i*74
     ctx.fillStyle='#f4f2ec'
-    ctx.fillText('#'+t.seed+'  '+(t.name || (es?'Equipo':'Team')),56,y,460)
+    ctx.fillText('#'+t.seed+'  '+(t.name || (copy.team)),56,y,460)
     ctx.fillStyle='#264469'
     ctx.fillRect(550,y-18,325,14)
     ctx.fillStyle='#22c3f2'
@@ -64,7 +65,7 @@ async function saveCard(l:OutlookLeague, es:boolean) {
 }
 
 const pctLabel = (v:number) => pct(v) + '%'
-function art(l: OutlookLeague) {
+function art(l: Pick<OutlookLeague,'sport'>) {
   const poster = SPORT_MEDIA[l.sport?.toUpperCase() ?? '']?.poster
   return poster ? { backgroundImage: 'linear-gradient(95deg,#08152bf7,#08152bc4 68%,#08152b80),url("' + poster + '")' } : {}
 }
@@ -79,22 +80,50 @@ function Gauge({ value }: { value: number }) {
   </div>
 }
 
+export function TableRaces({rows}:{rows: import('@/lib/core-app/seasonOutlookStatusRows').OutlookWithheld[]}) {
+  const copy = useMessages(pushMessages)
+  const labels = {
+    roto: 'Rotisserie', categories: copy.categories,
+    'season-points': copy.seasonPoints,
+    'points-only': copy.pointsSeeding,
+  }
+  return <section className="af-push">
+    <h2>{copy.standingsTitle}</h2>
+    <p>{copy.standingsNote}</p>
+    <div className="af-push-grid">{rows.map(row=>{
+      const t=row.table
+      if (!t || !row.leagueId) return null
+      return <Link key={row.leagueId} className="af-push-art" style={art(row)}
+        href={'/core/standings?league='+encodeURIComponent(row.leagueId)}>
+        <div><small>{row.sport} · {labels[t.mode]}</small>
+          <h3>{row.leagueName}</h3>
+          <b>#{t.rank} / {t.size}</b>
+          {t.record && <> · {t.record}</>}
+          {t.points!=null && <> · {t.points} pts</>}
+          {t.field!=null && <p>{copy.spots} · {t.field}</p>}
+          {t.toTie!=null && <p>{t.toTie} {copy.toTie} #{t.nextRank}</p>}
+        </div>
+      </Link>
+    })}</div>
+  </section>
+}
+
 export function PushPortfolio({ leagues }: { leagues: OutlookLeague[] }) {
-  const es = useOptionalLanguage().language === 'es'
+  const copy = useMessages(pushMessages)
   const rows = leagues.filter(l => l.you?.modelled && l.weeksRemaining > 0)
     .sort((a,b) => Number(!!a.you!.status)-Number(!!b.you!.status) ||
       Math.abs(a.you!.playoffPct-50)-Math.abs(b.you!.playoffPct-50))
   if (!rows.length) return null
   return <section className="af-push">
     <h2>Playoff Push</h2>
-    <p>{es ? 'Primero, las carreras más abiertas. Probabilidad de clasificar.' : 'Closest races first · chance to make the playoffs'}</p>
+    <p>{copy.portfolioNote}</p>
     <div className="af-push-strip">{rows.map(l => {
       const you = l.you!
       return <Link key={l.leagueId} className="af-push-art" style={art(l)}
         href={'/core/season-outlook?league=' + encodeURIComponent(l.leagueId) + '#playoff-push'}>
         <div><small>{l.sport} · {l.platform}</small><h3>{l.leagueName}</h3>
-          {you.status === 'clinched' ? (es ? 'Clasificado' : 'Clinched') : you.status === 'eliminated' ?
-            (es ? 'Eliminado' : 'Eliminated') : '#' + you.seed + ' · ' + you.wins + '–' + you.losses + (you.ties ? '–'+you.ties : '')}
+          {you.status === 'clinched' ? (copy.clinched) : you.status === 'eliminated' ?
+            (copy.eliminated) : '#' + you.seed + ' · ' + you.wins + '–' + you.losses + (you.ties ? '–'+you.ties : '')}
         </div><Gauge value={you.playoffPct} />
       </Link>
     })}</div>
@@ -106,53 +135,54 @@ function Bar({label, value}: {label:string; value:number}) {
 }
 
 export function PlayoffPush({league:l}: { league: OutlookLeague }) {
-  const es = useOptionalLanguage().language === 'es'
+  const copy = useMessages(pushMessages)
   const you = l.you
   if (!you) return null
   const evidence = l.push?.evidence
   const rounds = evidence?.rounds ?? []
-  const name = (id:string) => l.teams.find(t=>t.rosterId===id)?.name || (es?'Equipo sin nombre':'Unnamed team')
+  const name = (id:string) => l.teams.find(t=>t.rosterId===id)?.name || (copy.unnamed)
   const seed = evidence?.seed
   const headline = l.leagueName + ' · ' + l.season + ' · ' + (l.sport ?? '')
   return <section className="af-push" id="playoff-push">
     <div className="af-push-art" style={art(l)}>
       <AfCrest size={42} />
       <div><small>{headline}</small><h2>Playoff Push</h2>
-        {seed != null ? (es?'Cabeza de serie ':'Official seed ')+'#'+seed :
-          (es?'Posición del modelo ':'Model rank ')+'#'+you.seed}
+        {seed != null ? (copy.officialSeed)+'#'+seed :
+          (copy.modelRank)+'#'+you.seed}
         {' · '}{you.wins}–{you.losses}{you.ties ? '–'+you.ties : ''}
       </div>
       {you.modelled && l.weeksRemaining > 0 && <Gauge value={you.playoffPct}/>}
     </div>
     {evidence?.bracket && <article>
-      <small>{evidence.bracket.source==='published' ? (es?'Cuadro publicado':'Published bracket') :
-        (es?'Según los cruces publicados':'Reconstructed from published matchups')}</small>
-      {evidence.bracket.estimatedSeed != null && <p>{es?'Posición estimada':'Estimated seed'} #{evidence.bracket.estimatedSeed}</p>}
-      {evidence.bracket.winsToTitle != null && <h3>{es?'Victorias para el título':'Wins to title'} · {evidence.bracket.winsToTitle}</h3>}
-      {evidence.bracket.nextOpponents.length>0 && <p>{es?'Posibles rivales después':'Possible opponents after this round'} · {evidence.bracket.nextOpponents.join(' / ')}</p>}
+      <small>{evidence.bracket.source==='published' ? (copy.published) :
+        (copy.paired)}</small>
+      {evidence.bracket.estimatedSeed != null && <p>{copy.estimatedSeed} #{evidence.bracket.estimatedSeed}</p>}
+      {evidence.bracket.winsToTitle != null && <h3>{copy.winsToTitle} · {evidence.bracket.winsToTitle}</h3>}
+      {evidence.bracket.nextOpponents.length>0 && <p>{copy.opponents} · {evidence.bracket.nextOpponents.join(' / ')}</p>}
     </article>}
     {rounds.length > 0 ? <div className="af-push-grid">{rounds.map(r=>{
       const stats = recap(r,l.push?.regularMean ?? null)
       return <article key={r.round}>
-        <small>{es?'Ronda ':'Round '}{r.round} · {r.result ?? (es?'Pendiente':'Pending')}</small>
+        <small>{copy.round}{r.round} · {r.result ? copy.roundResult(r.result) : copy.pending}</small>
         <h3>{name(r.opponent)}</h3>
         {stats && <><b>{r.scored} – {r.allowed}</b>
           <div className="af-push-scores" aria-hidden="true">
             {[r.scored!,r.allowed!].map((v,j)=><i key={j} style={{width: Math.max(0,v)*100/Math.max(1,r.scored!,r.allowed!)+'%'}}/>)}
           </div>
-          <p>{stats.margin === 0 ? (es?'Empate resuelto':'Decided on a tiebreak') :
-            (es?'Margen ':'Margin ') + stats.margin.toFixed(2)}</p>
+          <p>{stats.margin === 0 ? (copy.tiebreak) :
+            (copy.margin) + stats.margin.toFixed(2)}</p>
           {stats.vsNormal != null && <p>{stats.vsNormal>0?'+':''}{stats.vsNormal.toFixed(2)}
-            {es?' vs. tu promedio regular':' vs. your regular-season average'}</p>}</>}
+            {copy.vsRegular}</p>}</>}
       </article>
-    })}</div> : !l.weeksRemaining && <p>{es?'Sin rondas verificadas todavía.':'No verified championship rounds on file yet.'}</p>}
-    {l.weeksRemaining > 0 && you.modelled && !l.focus && <p>{es?'No se pudo cargar el calendario.':'Weekly paths are unavailable for this snapshot.'}</p>}
+    })}</div> : !l.weeksRemaining && <p>{copy.noRounds}</p>}
+    {l.weeksRemaining > 0 && you.modelled && !l.focus && <p>{copy.noPaths}</p>}
     {l.weeksRemaining > 0 && you.modelled && l.focus &&
-      <Road key={l.leagueId + ':' + l.season + ':' + l.focus.scenario.seed} l={l} es={es}/>}
+      <Road key={l.leagueId + ':' + l.season + ':' + l.focus.scenario.seed} l={l}/>}
   </section>
 }
 
-function Road({l,es}:{l:OutlookLeague;es:boolean}) {
+function Road({l}:{l:OutlookLeague}) {
+  const copy = useMessages(pushMessages)
   const model = l.focus!.scenario
   const {sim,seed} = model
   const id = l.you!.rosterId
@@ -162,7 +192,7 @@ function Road({l,es}:{l:OutlookLeague;es:boolean}) {
   const [adjust,setAdjust] = useState(true)
   const bounds = useMemo(()=>winBounds(sim,id,!!l.push?.certified),[sim,id,l.push?.certified])
   const losses = useMemo(()=>{
-    if (!l.push?.injuriesCurrent || !model.basisWeek || Number(model.basisWeek.season)!==l.season) return []
+    if (!l.push?.injuriesCurrent || !model.basisWeek || Number(model.basisWeek.season)!==l.season || (l.period!=null && model.basisWeek.week!==l.period)) return []
     const week = model.basisWeek.week
     return model.teams.flatMap(t=>{
       if (sim.remaining.some(g=>g.week===week && g.live && (g.a===t.rosterId || g.b===t.rosterId))) return []
@@ -175,86 +205,126 @@ function Road({l,es}:{l:OutlookLeague;es:boolean}) {
       if (points>=0 || now.unknown.length || now.unfilled.length || full.unfilled.length) return []
       return [{rosterId:t.rosterId,points,fromWeek:week,toWeek:week}]
     })
-  },[model,sim,l.push?.injuriesCurrent,l.season])
-  const result = useMemo(()=>open ? race(sim,id,seed,picks,adjust?losses:[]) : null,[open,sim,id,seed,picks,adjust,losses])
+  },[model,sim,l.push?.injuriesCurrent,l.season,l.period])
+  const [manual,setManual] = useState<typeof losses>([])
+  const effects = useMemo(()=>[
+    ...(adjust ? losses : []).filter(x=>!manual.some(m=>m.rosterId===x.rosterId && m.fromWeek===x.fromWeek)),
+    ...manual,
+  ],[adjust,losses,manual])
+  const result = useMemo(()=>open ? race(sim,id,seed,picks,effects) : null,[open,sim,id,seed,picks,effects])
+  const availability = l.push?.availability
   const name = (team:string) => {
     const found = l.teams.find(t=>t.rosterId===team)
-    return found?.name || (es?'Equipo #':'Team #')+(found?.seed ?? '?')
+    return found?.name || (copy.teamNumber)+(found?.seed ?? '?')
   }
   const teams = sim.teams.filter(t=>t.profile)
   const mean = teams.reduce((s,t)=>s+t.profile!.mu,0)/teams.length
   const spread = teams.reduce((s,t)=>s+t.profile!.sigma,0)/teams.length
-  const weekLabel = es?'Periodo ':'Period '
+  const weekLabel = copy.period
   const brief = [l.leagueName+' · '+l.season+' · Playoff Push',
     ...l.teams.filter(t=>t.modelled).map(t=>'#'+t.seed+' '+name(t.rosterId)+' · '+pctLabel(t.playoffPct)),
-    es?'Estimaciones de clasificación de AllFantasy':'AllFantasy playoff estimates'].join('\n')
+    copy.estimates].join('\n')
   return <>
     {l.focus?.moves?.length ? <div className="af-push-grid">
       {l.focus.moves.slice(0,2).map(move=><article key={move.key}>
-        <small>{move.kind==='waiver'?(es?'Agentes libres':'Waiver'):(es?'Alineación':'Lineup')}</small>
-        <h3><Link href={move.href}>{move.title}</Link></h3>
-        <p>{es?'Cambio en puntos porcentuales':'Change in percentage points'}</p>
-        {es?'Clasificación':'Playoffs'} {move.playoffDelta>0?'+':''}{move.playoffDelta.toFixed(1)}
-        {' · '}{es?'Título':'Title'} {move.titleDelta>0?'+':''}{move.titleDelta.toFixed(1)}
+        <small>{move.kind==='waiver'?(copy.waiver):(copy.lineup)}</small>
+        <h3><Link href={move.href}>{copy.moveTitle(move.title)}</Link></h3>
+        <p>{copy.change}</p>
+        {copy.playoffs} {move.playoffDelta>0?'+':''}{move.playoffDelta.toFixed(1)}
+        {' · '}{copy.title} {move.titleDelta>0?'+':''}{move.titleDelta.toFixed(1)}
       </article>)}
     </div> : null}
-    {!bounds && l.assumptions?.playoffTeams?.source === 'default' && <p>{es?'Número de clasificados estimado':'Assumed playoff field'} · {l.playoffTeams}</p>}
+    {!bounds && l.assumptions?.playoffTeams?.source === 'default' && <p>{copy.assumedField} · {l.playoffTeams}</p>}
     {bounds && <div className="af-push-grid">
-      <article><small>{es?'Mínimo posible':'Fewest possible wins left'}</small>
-        <h3>{bounds.minimum ?? (bounds.exhaustive ? (es?'Sin camino':'No path') : '—')}</h3>
-        {es?'Con desempates a favor':'With favorable tiebreaks'}</article>
-      <article><small>{es?'Victorias suficientes':'Sufficient wins left'}</small>
-        <h3>{bounds.sufficient ?? (es?'Sin garantía':'No guarantee found')}</h3>
-        {es?'Incluso perdiendo desempates':'Even losing tiebreaks'}</article>
+      <article><small>{copy.minimum}</small>
+        <h3>{bounds.minimum ?? (bounds.exhaustive ? (copy.noPath) : '—')}</h3>
+        {copy.favorable}</article>
+      <article><small>{copy.sufficient}</small>
+        <h3>{bounds.sufficient ?? (copy.noGuarantee)}</h3>
+        {copy.unfavorable}</article>
     </div>}
-    <p>{bounds ? (es?'Calendario original sin nuevos empates.':'Original schedule, assuming no new draws.') :
-      (es?'Sin garantías con estos datos o reglas.':'No certified win target under the available schedule and rules.')}</p>
-    {bounds?.required.map((g,i)=><p key={i}>{weekLabel}{g.week} · {es?'Debe ganar ':'Must win: '}
+    <p>{bounds ? (copy.original) :
+      (copy.noTarget)}</p>
+    {bounds?.required.map((g,i)=><p key={i}>{weekLabel}{g.week} · {copy.mustWin}
       <b>{name(g.winner)}</b> vs {name(g.a===g.winner?g.b:g.a)}</p>)}
     <div className="af-push-actions">
-      <button type="button" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?(es?'Cerrar':'Close'):(es?'Simular resultados':'Explore weekly paths')}</button>
-      <button type="button" onClick={()=>void saveCard(l,es)}>{es?'Guardar imagen':'Save race card · PNG'}</button>
+      <button type="button" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?(copy.close):(copy.explore)}</button>
+      <button type="button" onClick={()=>void saveCard(l,copy)}>{copy.saveCard}</button>
       <button type="button" onClick={async()=>{try {await navigator.clipboard.writeText(brief);setCopied(true)}catch{window.prompt('Playoff Push',brief)}}}>
-        {copied?(es?'Copiado':'Copied'):(es?'Copiar informe de liga':'Copy league race report')}</button>
+        {copied?(copy.copied):(copy.copyReport)}</button>
     </div>
     {result && <>
-      <p>{es?'Las barras muestran tu probabilidad de clasificar si gana el equipo indicado.':'Each rival bar shows your playoff chance if that team wins. Picks below update the scenario only.'}</p>
-      <p>{es?'3.000 simulaciones · escenario privado':'3,000 simulations · private scenario'}</p>
+      <p>{copy.bars}</p>
+      <p>{copy.privateScenario}</p>
       {losses.length ? <label><input type="checkbox" checked={adjust} onChange={e=>setAdjust(e.target.checked)}/>
-        {es?' Ajustar por bajas confirmadas · periodo ':' Include confirmed absences · period '}{model.basisWeek?.week}</label>
-        : <p>{es?'Sin ajuste de lesiones verificable.':'No verified injury adjustment available.'}</p>}
-      <h3 aria-live="polite">{pctLabel(result.playoff)} {es?'clasificación':'playoffs'} · {pctLabel(result.title)} {es?'campeón':'title'}</h3>
-      {result.seeds.map((v,i)=><Bar key={i} label={i?'#'+i:(es?'Fuera':'Miss')} value={v}/>)}
-      {picks.length>0 && <button type="button" onClick={()=>setPicks([])}>{es?'Restablecer':'Clear picks'}</button>}
-      <p>{es?'Dificultad de 0 a 100 según resultados y puntuación. La actividad no cambia las probabilidades.':
-        'Difficulty uses record (40%) and scoring strength (60%). Recent moves cover three periods and do not affect odds.'}</p>
+        {copy.includeAbsences}{model.basisWeek?.week}</label>
+        : <p>{copy.noAdjustment}</p>}
+      {l.sport && l.sport!=='NFL' && <details open={!!availability?.teams.some(t=>t.out.length || t.uncertain.length)}>
+        <summary>{copy.availability}</summary>
+        {availability?.state==='reported' ? <>
+          <p>{copy.reports}</p>
+          {availability.teams.map(t=><p key={t.rosterId}>
+            <b>{name(t.rosterId)}</b> · {t.matched} {copy.matched}
+            {!!t.missing && <> · {t.missing} {copy.missing}</>}
+            {!!t.out.length && <><br/>{copy.out} · {t.out.join(', ')}</>}
+            {!!t.uncertain.length && <><br/>{copy.atRisk} · {t.uncertain.join(', ')}</>}
+          </p>)}
+        </> : <p>{availability?.state==='stale' ? (copy.stale) :
+          availability?.state==='unmatched' ? (copy.noStarters) :
+            (copy.unavailable)}</p>}
+      </details>}
+      <h3 aria-live="polite">{pctLabel(result.playoff)} {copy.playoffsShort} · {pctLabel(result.title)} {copy.titleShort}</h3>
+      {result.seeds.map((v,i)=><Bar key={i} label={i?'#'+i:(copy.miss)} value={v}/>)}
+      {!!manual.length && <button type="button" onClick={()=>setManual([])}>{copy.clearEstimates}</button>}
+      {picks.length>0 && <button type="button" onClick={()=>setPicks([])}>{copy.clearPicks}</button>}
+      <p>{copy.difficulty}</p>
       {result.weeks.map(w=><article key={w.week}>
         <small>{weekLabel}{w.week}</small>
         {w.mine.map((g,i)=>{
           const other = g.a===id?g.b:g.a
           const team = sim.teams.find(t=>t.rosterId===other)
-          const loss = adjust ? losses.find(x=>x.rosterId===other && x.fromWeek===w.week) : null
+          const loss = effects.find(x=>x.rosterId===other && x.fromWeek===w.week)
           const d = team ? difficulty(team,mean,spread,loss ? -loss.points : null) : null
           return <div key={i}><h3>vs {name(other)} {d!=null && ' · '+d+'/100'}</h3>
             {team && <span>{team.wins}–{team.losses} · </span>}
-            {l.push?.evidence?.recent.includes(other)?(es?'Movimiento reciente':'Recent roster move'):(es?'Actividad desconocida':'Activity unknown')}
-            {loss && <p>{loss.points.toFixed(1)} {es?'pts por lesiones':'pts from absences'}</p>}
-            {g.ifA!=null && g.ifB!=null && <p>{es?'Clasificación si ganas ':'Playoffs with a win '}{pctLabel(g.a===id?g.ifA:g.ifB)}
-              {es?' · derrota ':' · loss '}{pctLabel(g.a===id?g.ifB:g.ifA)}</p>}
+            {l.push?.evidence?.recent.includes(other)?(copy.recent):(copy.unknown)}
+            {loss && <p>{loss.points.toFixed(1)} {manual.includes(loss)?(copy.estimateLoss):(copy.absenceLoss)}</p>}
+            {g.ifA!=null && g.ifB!=null && <p>{copy.ifWin}{pctLabel(g.a===id?g.ifA:g.ifB)}
+              {copy.ifLoss}{pctLabel(g.a===id?g.ifB:g.ifA)}</p>}
           </div>
         })}
         {w.others.slice(0,3).map((g,i)=><div key={i}>
-          <b>{es?'Apoya a ':'Root for '}{name(g.root)} · +{g.gap.toFixed(1)} {es?'puntos':'percentage points'}</b>
+          <b>{copy.rootFor}{name(g.root)} · +{g.gap.toFixed(1)} {copy.percentagePoints}</b>
           <Bar label={name(g.a)} value={g.ifA!}/><Bar label={name(g.b)} value={g.ifB!}/>
         </div>)}
-        <details><summary>{es?'Elige ganadores':'Pick winners'}</summary>
+        {w.mine.length>0 && <details>
+          <summary>{copy.modelChange}</summary>
+          <p>{copy.estimateNote}</p>
+          {[...new Set(w.mine.flatMap(g=>[g.a,g.b]))].filter(team=>!w.rows.some(g=>g.live && (g.a===team || g.b===team))).map(team=>{
+            const same=(x:typeof losses[number])=>x.fromWeek===w.week && x.rosterId===team
+            return <form key={team} onSubmit={e=>{
+              e.preventDefault()
+              const field = e.currentTarget.elements.namedItem('points') as HTMLInputElement
+              if (!Number.isFinite(field.valueAsNumber)) return
+              const entry = {rosterId:team, points:field.valueAsNumber, fromWeek:w.week, toWeek:w.week}
+              setManual(prev=>[...prev.filter(x=>!same(x)),entry])
+            }}>
+              <label>{name(team)} · {weekLabel}{w.week}
+                <input key={manual.find(same)?.points ?? 'empty'} name="points" type="number" required min="-1000000" max="1000000" step="0.1"
+                  defaultValue={manual.find(same)?.points} placeholder="±" />
+              </label>
+              <button type="submit">{copy.apply}</button>
+            </form>
+          })}
+        </details>}
+        <details><summary>{copy.pickWinners}</summary>
           {w.rows.map((g,i)=>{
             const matches=(p:ForcedResult)=>p.week===g.week&&p.a===g.a&&p.b===g.b
             return <label key={i}>{name(g.a)} vs {name(g.b)}
               <select value={picks.find(matches)?.winner??''} onChange={e=>{
                 const winner=e.target.value
                 setPicks(old=>[...old.filter(p=>!matches(p)),...(winner?[{week:g.week,a:g.a,b:g.b,winner}]:[])])
-              }}><option value="">{es?'Simular':'Simulate'}</option>
+              }}><option value="">{copy.simulate}</option>
                 {[g.a,g.b].map(t=><option key={t} value={t}>{name(t)}</option>)}</select></label>
           })}
         </details>

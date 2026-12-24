@@ -23,3 +23,6 @@
 .af-push summary { padding:.75rem 0; color:var(--ice); cursor:pointer }
 .af-push-scores i { display:block; height:.48rem; border-radius:.4rem; margin:.4rem 0; background:#22c3f2 }
 .af-push-scores i+i { background:#ffca63 }
+.af-push form { display:flex; align-items:center; gap:.65rem; flex-wrap:wrap }
+.af-push form input { display:block; border:1px solid #4382a9; background:#071428; color:#f4f2ec; padding:.65rem; border-radius:10px; min-height:44px; width:100%; max-width:14rem }
+.af-push form input:focus-visible { outline:3px solid #ffca63 }

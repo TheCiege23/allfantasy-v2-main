@@ -2,7 +2,7 @@
 
 import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import Link from 'next/link'
-import { PushPortfolio } from '../outlook/PlayoffPush'
+import { PushPortfolio, TableRaces } from '../outlook/PlayoffPush'
 import type { SeasonOutlook as SeasonOutlookData } from '@/lib/core-app/seasonOutlook'
 import type { FreshnessMeta } from '@/lib/sports-os/freshness'
 import { kickoffDayLabel } from '@/lib/core-app/kickoffLabel'
@@ -76,7 +76,8 @@ export function SeasonOutlook({ data, freshness = null }: SeasonOutlookProps) {
   const statusRows = (data.withheld ?? [])
     .filter((w) => w.leagueId && (w.kind === 'elimination' || w.kind === 'not-started'))
     .sort((a, b) => statusOrder(a) - statusOrder(b))
-  const footerRows = (data.withheld ?? []).filter((w) => !statusRows.includes(w))
+  const rankedRows = (data.withheld ?? []).filter(w=>w.table && w.leagueId)
+  const footerRows = (data.withheld ?? []).filter((w) => !w.table && !statusRows.includes(w))
   const hasRows = hasLeagues || statusRows.length > 0
 
   return (
@@ -182,6 +183,7 @@ export function SeasonOutlook({ data, freshness = null }: SeasonOutlookProps) {
         </>
       ) : null}
 
+      {rankedRows.length > 0 && <TableRaces rows={rankedRows} />}
       {hasRows ? (
           <section className="af-so-tablewrap">
             <table className="af-so-table">
@@ -289,7 +291,7 @@ export function SeasonOutlook({ data, freshness = null }: SeasonOutlookProps) {
           </section>
       ) : null}
 
-      {hasRows ? null : preseasonKickoffLabel ? (
+      {hasRows || rankedRows.length ? null : preseasonKickoffLabel ? (
         <div className="af-so-empty">
           <p className="af-so-empty-t">{copy('The season has not started yet.')}</p>
           <p className="af-so-empty-b">

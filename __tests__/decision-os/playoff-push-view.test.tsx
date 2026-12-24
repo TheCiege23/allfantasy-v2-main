@@ -50,3 +50,16 @@ it('shows final scores and baseline comparison instead of another regular-season
   expect(screen.getByText(/-9.00 vs. your regular-season average/)).toBeTruthy()
   expect(screen.queryByText('Explore weekly paths')).toBeNull()
 })
+
+it('updates the matchup and odds for a private point estimate and resets both',()=>{
+  const {container}=render(<PlayoffPush league={league}/>)
+  fireEvent.click(screen.getByRole('button',{name:'Explore weekly paths'}))
+  const baseline=container.querySelector('[aria-live="polite"]')!.textContent
+  const input=container.querySelectorAll('input[name="points"]')[1] as HTMLInputElement
+  fireEvent.change(input,{target:{value:'-45'}})
+  fireEvent.submit(input.form!)
+  expect(screen.getByText(/-45.0 pts from your estimate/)).toBeTruthy()
+  expect(container.querySelector('[aria-live="polite"]')!.textContent===baseline).toBe(false)
+  fireEvent.click(screen.getByRole('button',{name:'Clear point estimates'}))
+  expect(container.querySelector('[aria-live="polite"]')!.textContent).toBe(baseline)
+})
