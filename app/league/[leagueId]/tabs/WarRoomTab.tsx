@@ -44,6 +44,8 @@ type WarRoomTabProps = {
   league: UserLeague
   sport?: string
   dashboardEmbed?: boolean
+  /** The week from an imported league's own calendar. `league.currentWeek` is only as fresh as its last sync. */
+  calendarWeek?: number | null
 }
 
 type QuickLink = { title: string; description: string; href: string; icon: typeof Telescope }
@@ -98,7 +100,8 @@ function GatedToolCard({ tool }: { tool: GatedTool }) {
   )
 }
 
-export function WarRoomTab({ league, sport, dashboardEmbed = false }: WarRoomTabProps) {
+export function WarRoomTab({ league, sport, dashboardEmbed = false, calendarWeek }: WarRoomTabProps) {
+  const currentWeek = calendarWeek ?? league.currentWeek
   const draftPlanning = useMessages(warRoomDraftPlanningMessages)
   const resolved = normalizeToSupportedSport(sport ?? league.sport) ?? 'NFL'
   const sportU = resolved.toUpperCase()
@@ -286,7 +289,7 @@ export function WarRoomTab({ league, sport, dashboardEmbed = false }: WarRoomTab
       data-redraft={identity ? 'true' : undefined}
       data-testid="league-war-room-tab"
     >
-      {isDynasty && !dashboardEmbed ? <OpenLeagueWarRoom key={league.id} leagueId={league.id} week={league.currentWeek} /> : null}
+      {isDynasty && !dashboardEmbed ? <OpenLeagueWarRoom key={league.id} leagueId={league.id} week={currentWeek} /> : null}
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
@@ -296,11 +299,11 @@ export function WarRoomTab({ league, sport, dashboardEmbed = false }: WarRoomTab
             <div>
               <p className={`rdt-eyebrow ${identity ? 'rdt-eyebrow-accent' : ''}`}>
                 {identity
-                  ? `Redraft war room · ${identity.sportLabel}${typeof league.currentWeek === 'number' ? ` · Week ${league.currentWeek}` : ''}`
+                  ? `Redraft war room · ${identity.sportLabel}${typeof currentWeek === 'number' ? ` · Week ${currentWeek}` : ''}`
                   : isGuillotineLeague
-                    ? `Guilly war room · ${sportU}${typeof league.currentWeek === 'number' ? ` · Week ${league.currentWeek}` : ''}`
+                    ? `Guilly war room · ${sportU}${typeof currentWeek === 'number' ? ` · Week ${currentWeek}` : ''}`
                     : isDynasty
-                      ? `Dynasty war room · ${sportU}${typeof league.currentWeek === 'number' ? ` · Week ${league.currentWeek}` : ''}`
+                      ? `Dynasty war room · ${sportU}${typeof currentWeek === 'number' ? ` · Week ${currentWeek}` : ''}`
                       : 'War room'}
               </p>
               <h1 className="text-lg font-bold tracking-tight rdt-text md:text-xl">AF Legacy</h1>

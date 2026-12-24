@@ -3,6 +3,7 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { tradeDeadlineWeek } from './seasonTimeline'
 import { resolveLeagueMembership } from '@/lib/league-access'
+import { storedFantraxPeriod } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
 import { resolveLeagueStage } from '@/lib/league-stage/leagueStage'
 import { resolveLeagueCardTypeKey } from '@/lib/league-media/leagueTypeMedia'
 import { loadDynastyPickCapital } from '@/lib/dynasty-war-room/dynastyPickCapital'
@@ -106,6 +107,8 @@ export type ScoutData = {
   week: { seasonYear: number; week: number } | null
   /** The manager you play this week. Null when the schedule names nobody, or the season is over. */
   opponent: ScoutOpponent | null
+  /** For a week read from the league's own calendar: Matchup's own week can be behind it, so the link names it. */
+  matchupWeek?: number
   managers: SectionState<ScoutedManager[]>
   /**
    * What the standings facts are measured over — stated before the cards, as the coverage line was,
@@ -275,14 +278,23 @@ export async function getScoutData(
   }
 
   /*
+   * 🛑 AN IMPORTED FANTRAX LEAGUE'S WEEK COMES FROM ITS PERIOD DATES. The resolver prefers the week saved at the
+   * last sync, which stands still while Fantrax refuses us. Measured 2026-12-24, nine days after the last sync:
+   * the War Room named a finished week, and its opponent, as this week's in every basketball and hockey league.
+   */
+  const fantraxPeriod = league.season != null ? storedFantraxPeriod(league, league.season) : null
+  /*
    * ⚠ `WeeklyMatchup.leagueId` IS `League.platformLeagueId`, NOT `League.id`.
    * They are different id spaces and the mistake is silent — the query simply
    * returns nothing, which reads as "no game this week" for every league in the
    * product. `nextMatchup.ts` carries the same warning on its own arguments.
    */
-  const resolvedWeek = league.platformLeagueId
-    ? await resolveCurrentWeekForLeague(league.platformLeagueId).catch(() => null)
-    : null
+  const resolvedWeek =
+    league.season != null && fantraxPeriod != null
+      ? { seasonYear: league.season, week: fantraxPeriod }
+      : league.platformLeagueId
+        ? await resolveCurrentWeekForLeague(league.platformLeagueId).catch(() => null)
+        : null
   /*
    * 🛑 A FINISHED SEASON HAS NO "THIS WEEK". When every week is scored the resolver answers
    * with the LAST week — honest for a standings table, wrong here: all off-season Scout read
@@ -362,6 +374,7 @@ export async function getScoutData(
     tradesClosed: dynasty && !!week && week.week > (tradeDeadlineWeek(league.settings) ?? Infinity),
     week: week ? { seasonYear: week.seasonYear, week: week.week } : null,
     opponent: opponentRow ? { managerId: opponentRow.managerId, teamName: opponentRow.teamName, headToHead } : null,
+    ...(fantraxPeriod != null && opponentRow ? { matchupWeek: fantraxPeriod } : {}),
     managers: { available: true, data: managers },
     basis: standings?.available
       ? {

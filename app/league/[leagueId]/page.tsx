@@ -38,6 +38,7 @@ import { getRailRecords } from '@/lib/core-app/railRecords'
 import { readUrgencyLeagueIds } from '@/lib/core-app/urgencyBadges'
 import { getLeaguePreferences } from '@/lib/core-app/leaguePreferencesStore'
 import { resolveViewerPersonalSkin } from '@/lib/league/personalSkinStore'
+import { storedFantraxPeriod } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
 import { fantraxSourceLeagueIds, linkableSourceLeagueId } from '@/lib/league-links/resolveSourceLinkForLeague'
 import { imageOf, type Dash34LeagueRow } from '@/lib/core-app/dash34'
 import { getLeagueTypeMedia, resolveLeagueCardTypeKey } from '@/lib/league-media/leagueTypeMedia'
@@ -590,6 +591,7 @@ export default async function LeaguePage(
             allLeagues={allLeagues.map(toSidebarLeague)}
             leagueRail={leagueRail}
             sourceLinkLeagueId={sourceLinkLeagueId}
+            calendarWeek={league.season != null ? storedFantraxPeriod(league, league.season) : null}
             userId={userId}
             userName={session.user.name ?? session.user.email ?? 'Manager'}
             userImage={userImage}
