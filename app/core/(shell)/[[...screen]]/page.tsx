@@ -2417,8 +2417,9 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
    * screens whose loaders ALSO skip work for a locked viewer.
    */
   const isHome3a = activeKey === 'home' && segment !== 'dashboard-v2' && !selectedLeagueId
-  const corePaywallRead = homeRead('access', resolveCorePaywall(userId, { email: viewerEmail, now }), isHome3a ? Date.now() + HOME_SHELL_MS : null)
-  corePaywallRead.catch(() => undefined) // observed below, even when an earlier loader fails
+  const corePaywallRead = resolveCorePaywall(userId, { email: viewerEmail, now })
+  const screenPaywallRead = homeRead('access', corePaywallRead, isHome3a ? Date.now() + HOME_SHELL_MS : null)
+  screenPaywallRead.catch(() => undefined) // observed below, even when an earlier loader fails
   // Independent finder reads can start alongside the access check. Keep detail
   // and league-specific reads below their paywall and saved-scope checks.
   const playerSport = normalizeFinderSport(sp.sport)
@@ -2819,7 +2820,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
   const shareCard =
     activeKey === 'career' && careerView === 'share' && careerScreen ? toShareCard(careerScreen.data) : null
 
-  const corePaywall = await corePaywallRead.catch(onHomeTimeout)
+  const corePaywall = await screenPaywallRead.catch(onHomeTimeout)
   if (isHome3a && !corePaywall) return <HomeReadFailure />
   /*
    * AF Intelligence (lib/core-app/afIntelligenceWithhold.ts): AF's own projection, its measured factors
@@ -4777,15 +4778,15 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
             loadDailyStreak(userId, now, { record: homeRecordVisit && !homeScoped }),
           ).catch(() => null),
           tradeDepth: traceCard('trade-depth', () =>
-            corePaywallRead.then((p) => p.trade_depth),
+            screenPaywallRead.then((p) => p.trade_depth),
           ).catch(() => null),
           // AF Pro on the triage card: the best-free-agent button and Questionable game-time calls.
           playerDepth: traceCard('player-depth', () =>
-            corePaywallRead.then((p) => p.player_depth),
+            screenPaywallRead.then((p) => p.player_depth),
           ).catch(() => null),
           // The Receipts card's link to the full log: /core/decisions is AF Pro + AF Supreme (2026-11-28).
           decisionLogDepth: traceCard('decision-log-depth', () =>
-            corePaywallRead.then((p) => p.decision_history),
+            screenPaywallRead.then((p) => p.decision_history),
           ).catch(() => null),
           brief,
           drafts,
