@@ -71,6 +71,7 @@ html:not([data-mode='light']) [data-league-custom-skin='cyberpunk'] :is(.af-lsk-
   .nl-chip, .nl-nav-group button, .nl-subtabs button
 ) {
   font-family: var(--lcs-font);
+  font-synthesis: none;
 }
 [data-league-custom-skin='cyberpunk'] :is(.af-lsk-hero-title, .nl-heading-name h1) {
   text-transform: uppercase;
@@ -120,7 +121,7 @@ html:not([data-mode='light']) [data-league-custom-skin='cyberpunk'] :is(.nl-nav-
     var(--lcs-scan),
     var(--lcs-scrim),
     var(--lcs-tint),
-    var(--lcs-art, none) right 45% / auto 165% no-repeat;
+    var(--lcs-art, none) right var(--lcs-art-y) / var(--lcs-art-w) auto no-repeat;
   background-blend-mode: normal, normal, color, normal;
   filter: saturate(1.5) contrast(1.25);
 }
@@ -130,7 +131,7 @@ html:not([data-mode='light']) [data-league-custom-skin='cyberpunk'] :is(.nl-nav-
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: var(--lcs-art, none) right 45% / auto 165% no-repeat;
+  background: var(--lcs-art, none) right var(--lcs-art-y) / var(--lcs-art-w) auto no-repeat;
   clip-path: polygon(46% 16%, 100% 16%, 100% 24%, 46% 24%, 46% 58%, 100% 58%, 100% 64%, 46% 64%);
   transform: translateX(14px);
   filter: hue-rotate(-60deg) saturate(2.6);
@@ -180,6 +181,7 @@ html:not([data-mode='light']) [data-league-custom-skin='cyberpunk'] :is(.nl-nav-
 }
 [data-league-custom-skin='cyberpunk'] .nl-zombie-scene strong {
   font-family: var(--lcs-font);
+  font-synthesis: none;
   text-transform: uppercase;
   text-shadow: 2px 0 var(--lcs-cyan), -2px 0 var(--lcs-magenta);
 }
@@ -331,6 +333,137 @@ body:has([data-league-custom-skin='cyberpunk']) [data-af-atmosphere]::after {
   --lcs-frame-radius: 16px;
 }
 
+/* ── Deep space: a cockpit window. Stars, thin instrument lines, cold blue light. ── */
+[data-league-custom-skin='deep-space'] {
+  --lcs-font: 'Exo 2', var(--font-archivo, 'Archivo'), system-ui, sans-serif;
+  --lcs-bg: color-mix(in srgb, var(--lsk-bg) 25%, #04070f);
+  --lcs-surface: color-mix(in srgb, var(--lsk-surface) 40%, #0a1122);
+  --lcs-surface2: color-mix(in srgb, var(--lsk-surface2) 40%, #111b33);
+  --lcs-line: color-mix(in srgb, var(--lsk-accent) 30%, #2a4470);
+  /* Two depths of stars. */
+  --lcs-pattern:
+    radial-gradient(rgba(255, 255, 255, 0.6) 0.8px, transparent 1.3px) 0 0 / 97px 83px,
+    radial-gradient(rgba(150, 195, 255, 0.4) 0.7px, transparent 1.2px) 31px 47px / 61px 71px;
+  --lcs-title-case: uppercase;
+  --lcs-title-space: 0.1em;
+  --lcs-title-shadow: 0 0 18px rgba(110, 170, 255, 0.75);
+  --lcs-header-border: 1px solid #6ea8ff;
+  --lcs-header-shadow: 0 0 28px rgba(60, 120, 255, 0.28), 0 12px 34px rgba(0, 0, 0, 0.5);
+  --lcs-tab: #9cc4ff;
+  --lcs-tab-glow: 0 0 10px rgba(110, 168, 255, 0.9);
+  --lcs-chip-radius: 6px;
+  --lcs-hero-radius: 14px;
+  --lcs-hero-border: 1px solid #6ea8ff;
+  --lcs-hero-shadow: 0 0 34px rgba(60, 120, 255, 0.35);
+  /* The window's inner frame. */
+  --lcs-hero-outline: 1px solid rgba(160, 200, 255, 0.4);
+  --lcs-over: repeating-linear-gradient(90deg, rgba(160, 200, 255, 0.12) 0 1px, transparent 1px 48px);
+  --lcs-scrim: linear-gradient(90deg, rgba(4, 7, 15, 0.95) 0%, rgba(4, 7, 15, 0.8) 40%, rgba(4, 7, 15, 0.1) 74%);
+  --lcs-tint: linear-gradient(120deg, rgba(40, 90, 230, 0.7), rgba(var(--lsk-rgb), 0.45) 52%, rgba(125, 80, 235, 0.65));
+  --lcs-tint-blend: color;
+  --lcs-art-filter: contrast(1.2) brightness(1.05);
+  --lcs-art2-filter: saturate(0.8) contrast(1.2) hue-rotate(8deg);
+  --lcs-frame: inset 0 0 0 1px #6ea8ff, inset 0 0 40px rgba(60, 120, 255, 0.28);
+  --lcs-frame-radius: 14px;
+}
+
+/* ── Comic book: a printed page. Paper-white outlines, halftone dots, a red drop shadow. ── */
+[data-league-custom-skin='comic-book'] {
+  --lcs-font: 'Luckiest Guy', Impact, 'Arial Narrow Bold', sans-serif;
+  --lcs-bg: color-mix(in srgb, var(--lsk-bg) 25%, #0b0d1a);
+  --lcs-surface: color-mix(in srgb, var(--lsk-surface) 40%, #141830);
+  --lcs-surface2: color-mix(in srgb, var(--lsk-surface2) 40%, #1c2242);
+  --lcs-line: color-mix(in srgb, var(--lsk-accent) 25%, #59618f);
+  /* Halftone, fading down the page. */
+  --lcs-pattern: radial-gradient(rgba(255, 255, 255, 0.1) 1.4px, transparent 2px) 0 0 / 11px 11px;
+  --lcs-title-case: uppercase;
+  --lcs-title-space: 0.05em;
+  --lcs-title-shadow: 3px 3px 0 #e8304a;
+  --lcs-header-border: 4px solid #f7f3e8;
+  --lcs-header-shadow: 0 5px 0 #e8304a;
+  --lcs-tab: #ffde28;
+  --lcs-tab-glow: none;
+  --lcs-chip-radius: 3px;
+  --lcs-hero-radius: 6px;
+  --lcs-hero-border: 4px solid #f7f3e8;
+  --lcs-hero-shadow: 7px 7px 0 #e8304a;
+  --lcs-hero-outline: none;
+  /* An SVG tile, not a gradient: the phone rule below resets every layer to its own size, which a tile has. */
+  --lcs-over: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='7'%3E%3Ccircle cx='3.5' cy='3.5' r='1.6' fill='%23000' fill-opacity='.5'/%3E%3C/svg%3E");
+  --lcs-scrim: linear-gradient(90deg, rgba(11, 13, 26, 0.95) 0%, rgba(11, 13, 26, 0.84) 40%, rgba(11, 13, 26, 0.08) 74%);
+  --lcs-tint: linear-gradient(120deg, rgba(255, 222, 40, 0.3), rgba(var(--lsk-rgb), 0.35) 55%, rgba(232, 48, 74, 0.35));
+  --lcs-tint-blend: soft-light;
+  --lcs-art-filter: saturate(1.9) contrast(1.35) brightness(1.1);
+  --lcs-art2-filter: saturate(1.8) contrast(1.35);
+  --lcs-frame: inset 0 0 0 4px #f7f3e8;
+  --lcs-frame-radius: 6px;
+}
+
+/* ── Noir: black and white through a window blind. The league type's accent is the only colour. ── */
+[data-league-custom-skin='noir'] {
+  --lcs-font: 'Special Elite', 'Courier New', ui-monospace, monospace;
+  --lcs-bg: color-mix(in srgb, var(--lsk-bg) 12%, #08090a);
+  --lcs-surface: color-mix(in srgb, var(--lsk-surface) 18%, #121315);
+  --lcs-surface2: color-mix(in srgb, var(--lsk-surface2) 18%, #1b1c1f);
+  --lcs-line: #4a4a4c;
+  /* Light through a blind. */
+  --lcs-pattern: repeating-linear-gradient(172deg, rgba(255, 255, 255, 0.035) 0 16px, transparent 16px 44px);
+  --lcs-title-case: none;
+  --lcs-title-space: 0.01em;
+  --lcs-title-shadow: 0 3px 10px rgba(0, 0, 0, 0.9);
+  --lcs-header-border: 1px solid #d8d4c8;
+  --lcs-header-shadow: 0 16px 36px rgba(0, 0, 0, 0.7);
+  --lcs-tab: #f2efe6;
+  --lcs-tab-glow: none;
+  --lcs-chip-radius: 2px;
+  --lcs-hero-radius: 2px;
+  --lcs-hero-border: 1px solid #d8d4c8;
+  --lcs-hero-shadow: 0 18px 40px rgba(0, 0, 0, 0.75);
+  --lcs-hero-outline: none;
+  --lcs-over: repeating-linear-gradient(172deg, rgba(0, 0, 0, 0.55) 0 10px, transparent 10px 26px);
+  --lcs-scrim: linear-gradient(90deg, rgba(8, 9, 10, 0.96) 0%, rgba(8, 9, 10, 0.84) 40%, rgba(8, 9, 10, 0.05) 74%);
+  --lcs-tint: linear-gradient(rgba(128, 128, 128, 1), rgba(128, 128, 128, 1));
+  --lcs-tint-blend: saturation;
+  --lcs-art-filter: contrast(1.35) brightness(1.1);
+  --lcs-art2-filter: grayscale(1) contrast(1.35);
+  --lcs-frame: inset 0 0 0 1px #d8d4c8, inset 0 0 60px rgba(0, 0, 0, 0.6);
+  --lcs-frame-radius: 2px;
+}
+
+/* ── Wild west: saloon boards and a wanted poster. Wood type, dust, a rope-brown frame. ── */
+[data-league-custom-skin='wild-west'] {
+  --lcs-font: 'Rye', Georgia, 'Times New Roman', serif;
+  --lcs-bg: color-mix(in srgb, var(--lsk-bg) 22%, #150c06);
+  --lcs-surface: color-mix(in srgb, var(--lsk-surface) 35%, #20130a);
+  --lcs-surface2: color-mix(in srgb, var(--lsk-surface2) 35%, #2d1c10);
+  --lcs-line: color-mix(in srgb, var(--lsk-accent) 22%, #6b4526);
+  /* Boards: a seam every 120px and a finer grain between. */
+  --lcs-pattern:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.45) 2px, transparent 2px) 0 0 / 120px 100%,
+    repeating-linear-gradient(90deg, rgba(255, 205, 150, 0.035) 0 1px, transparent 1px 9px);
+  --lcs-title-case: none;
+  --lcs-title-space: 0.02em;
+  --lcs-title-shadow: 0 2px 0 #3a1e0c, 0 5px 12px rgba(0, 0, 0, 0.6);
+  --lcs-header-border: 3px solid #a06a35;
+  --lcs-header-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  --lcs-tab: #f0d3a0;
+  --lcs-tab-glow: none;
+  --lcs-chip-radius: 3px;
+  --lcs-hero-radius: 4px;
+  --lcs-hero-border: 4px solid #a06a35;
+  --lcs-hero-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+  /* The poster's ruled border. */
+  --lcs-hero-outline: 1px solid rgba(240, 211, 160, 0.6);
+  --lcs-over: radial-gradient(ellipse at 70% 45%, transparent 35%, rgba(40, 20, 8, 0.55) 100%);
+  --lcs-scrim: linear-gradient(90deg, rgba(21, 12, 6, 0.95) 0%, rgba(21, 12, 6, 0.83) 40%, rgba(21, 12, 6, 0.08) 74%);
+  --lcs-tint: linear-gradient(120deg, rgba(206, 150, 84, 0.85), rgba(var(--lsk-rgb), 0.25) 58%, rgba(150, 92, 44, 0.8));
+  --lcs-tint-blend: color;
+  --lcs-art-filter: sepia(0.6) contrast(1.12) brightness(1.08);
+  --lcs-art2-filter: sepia(0.7) contrast(1.1);
+  --lcs-frame: inset 0 0 0 4px #a06a35, inset 0 0 0 5px rgba(240, 211, 160, 0.45);
+  --lcs-frame-radius: 4px;
+}
+
 /* ── The kit: structure shared by every skin but Cyberpunk ────────────────── */
 html:not([data-mode='light']) [data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .af-core.af-core {
   --hero: none;
@@ -366,6 +499,7 @@ html:not([data-mode='light']) [data-league-custom-skin]:not([data-league-custom-
   .nl-chip, .nl-nav-group button, .nl-subtabs button
 ) {
   font-family: var(--lcs-font);
+  font-synthesis: none;
 }
 [data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) :is(.af-lsk-hero-title, .nl-heading-name h1) {
   text-transform: var(--lcs-title-case);
@@ -414,7 +548,7 @@ html:not([data-mode='light']) [data-league-custom-skin]:not([data-league-custom-
     var(--lcs-over),
     var(--lcs-scrim),
     var(--lcs-tint),
-    var(--lcs-art, none) right 45% / auto 165% no-repeat;
+    var(--lcs-art, none) right var(--lcs-art-y) / var(--lcs-art-w) auto no-repeat;
   background-blend-mode: normal, normal, var(--lcs-tint-blend), normal;
   filter: var(--lcs-art-filter);
 }
@@ -442,6 +576,7 @@ html:not([data-mode='light']) [data-league-custom-skin]:not([data-league-custom-
 }
 [data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .nl-zombie-scene strong {
   font-family: var(--lcs-font);
+  font-synthesis: none;
   text-transform: var(--lcs-title-case);
 }
 [data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .pr-home-art::before { filter: var(--lcs-art2-filter); }
@@ -474,6 +609,54 @@ body:has([data-league-custom-skin='synthwave-sunset']) [data-af-atmosphere]::aft
   mix-blend-mode: overlay;
 }
 
+body:has([data-league-custom-skin='deep-space']) .af-atmo-layer { filter: saturate(0.85) contrast(1.2) hue-rotate(8deg) !important; }
+body:has([data-league-custom-skin='deep-space']) [data-af-atmosphere]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(rgba(255, 255, 255, 0.55) 0.8px, transparent 1.3px) 0 0 / 97px 83px;
+}
+body:has([data-league-custom-skin='comic-book']) .af-atmo-layer { filter: saturate(1.7) contrast(1.3) !important; }
+body:has([data-league-custom-skin='comic-book']) [data-af-atmosphere]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(rgba(0, 0, 0, 0.4) 1.5px, transparent 2px) 0 0 / 7px 7px;
+}
+body:has([data-league-custom-skin='noir']) .af-atmo-layer { filter: grayscale(1) contrast(1.35) !important; }
+body:has([data-league-custom-skin='noir']) [data-af-atmosphere]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(172deg, rgba(0, 0, 0, 0.45) 0 22px, transparent 22px 58px);
+}
+body:has([data-league-custom-skin='wild-west']) .af-atmo-layer { filter: sepia(0.7) contrast(1.1) !important; }
+body:has([data-league-custom-skin='wild-west']) [data-af-atmosphere]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.4) 2px, transparent 2px) 0 0 / 120px 100%;
+}
+
+/* Beside the copy, the art fades in from its left edge: it is a square in a wide frame, and the edge showed as a
+   hard seam. The glitch bands sit on the same picture, so they take the same fade. */
+/* The robot carries its head in the top third of the square; the pirate ship sits in the middle of its one. */
+[data-league-custom-skin] { --lcs-art-w: max(420px, 36%); --lcs-art-y: 14%; --lcs-art-top: -18vw; }
+[data-league-custom-skin][data-league-skin='pirate'] { --lcs-art-y: 45%; --lcs-art-top: -32vw; }
+@media (min-width: 561px) {
+  [data-league-custom-skin] .af-lsk-hero::before,
+  [data-league-custom-skin='cyberpunk'] .af-lsk-hero::after {
+    -webkit-mask-image: linear-gradient(90deg, transparent calc(100% - var(--lcs-art-w)), #000 calc(100% - var(--lcs-art-w) * 0.55));
+    mask-image: linear-gradient(90deg, transparent calc(100% - var(--lcs-art-w)), #000 calc(100% - var(--lcs-art-w) * 0.55));
+  }
+}
+/* These underlines are drawn for a dark tab row; on the light one the pale ones disappear. */
+html[data-mode='light'] [data-league-custom-skin]:is([data-league-custom-skin='retro-arcade'], [data-league-custom-skin='gridiron-classic'], [data-league-custom-skin='deep-space'], [data-league-custom-skin='comic-book'], [data-league-custom-skin='noir'], [data-league-custom-skin='wild-west']) {
+  --lcs-tab: var(--lsk-accent);
+}
+/* The season line is under half the title's size: the title's shadow smears it. */
+[data-league-custom-skin] .af-lsk-hero .af-lsk-hero-sub { text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85); }
+
 /* On a phone the art sits behind the copy rather than beside it, so the backing covers the full width. */
 @media (max-width: 560px) {
   [data-league-custom-skin='retro-arcade'] {
@@ -491,6 +674,20 @@ body:has([data-league-custom-skin='synthwave-sunset']) [data-af-atmosphere]::aft
   }
   [data-league-custom-skin='synthwave-sunset'] {
     --lcs-scrim: linear-gradient(180deg, rgba(18, 4, 31, 0.08) 0%, rgba(18, 4, 31, 0.3) 24%, rgba(18, 4, 31, 0.9) 44%, rgba(18, 4, 31, 0.94) 100%);
+  }
+  [data-league-custom-skin='deep-space'] {
+    --lcs-scrim: linear-gradient(180deg, rgba(4, 7, 15, 0.08) 0%, rgba(4, 7, 15, 0.3) 24%, rgba(4, 7, 15, 0.9) 44%, rgba(4, 7, 15, 0.94) 100%);
+  }
+  [data-league-custom-skin='comic-book'] {
+    --lcs-scrim: linear-gradient(180deg, rgba(11, 13, 26, 0.08) 0%, rgba(11, 13, 26, 0.3) 24%, rgba(11, 13, 26, 0.9) 44%, rgba(11, 13, 26, 0.94) 100%);
+    --lcs-hero-shadow: 4px 4px 0 #e8304a;
+    --lcs-title-shadow: 2px 2px 0 #e8304a;
+  }
+  [data-league-custom-skin='noir'] {
+    --lcs-scrim: linear-gradient(180deg, rgba(8, 9, 10, 0.08) 0%, rgba(8, 9, 10, 0.3) 24%, rgba(8, 9, 10, 0.9) 44%, rgba(8, 9, 10, 0.94) 100%);
+  }
+  [data-league-custom-skin='wild-west'] {
+    --lcs-scrim: linear-gradient(180deg, rgba(21, 12, 6, 0.08) 0%, rgba(21, 12, 6, 0.3) 24%, rgba(21, 12, 6, 0.9) 44%, rgba(21, 12, 6, 0.94) 100%);
   }
 }
 
@@ -510,6 +707,7 @@ html:not([data-mode='light']) [data-league-custom-skin] .af-league-deck-ground.a
    palette on 'body .af-core' at (0,3,2), which outranked the single form there. */
 [data-league-custom-skin] .nl-workspace.nl-workspace .nl-heading-name h1 {
   font-family: var(--lcs-font);
+  font-synthesis: none;
 }
 
 /* ── League chat (every skin) ───────────────────────────────────────────────────────────────────
@@ -537,6 +735,26 @@ html:not([data-mode='light']) [data-league-custom-skin] .af-league-deck-ground.a
   --lcs-chat-edge: rgba(255, 60, 172, 0.55);
   --lcs-chat-shadow: 0 0 12px rgba(255, 60, 172, 0.2);
 }
+[data-league-custom-skin='deep-space'] {
+  --lcs-chat-radius: 10px;
+  --lcs-chat-edge: rgba(110, 168, 255, 0.45);
+  --lcs-chat-shadow: 0 0 14px rgba(60, 120, 255, 0.16);
+}
+[data-league-custom-skin='comic-book'] {
+  --lcs-chat-radius: 4px;
+  --lcs-chat-edge: #f7f3e8;
+  --lcs-chat-shadow: 3px 3px 0 rgba(232, 48, 74, 0.85);
+}
+[data-league-custom-skin='noir'] {
+  --lcs-chat-radius: 2px;
+  --lcs-chat-edge: #77767a;
+  --lcs-chat-shadow: none;
+}
+[data-league-custom-skin='wild-west'] {
+  --lcs-chat-radius: 5px;
+  --lcs-chat-edge: #a06a35;
+  --lcs-chat-shadow: inset 0 0 0 1px rgba(240, 211, 160, 0.14);
+}
 html:not([data-mode='light']) [data-league-custom-skin] .af-cm {
   --cm-raised: var(--lcs-surface2);
   --cm-raised-line: var(--lcs-chat-edge);
@@ -553,6 +771,7 @@ html:not([data-mode='light']) [data-league-custom-skin] .af-cm .af-cm-row:not([d
 }
 [data-league-custom-skin] :is(.lcc-strip, .lcc-chip, .af-cm .af-cm-day) {
   font-family: var(--lcs-font);
+  font-synthesis: none;
 }
 [data-league-custom-skin] .lcc-strip .lcc-chip.lcc-chip.lcc-chip {
   border-radius: var(--lcs-chat-radius);
@@ -569,6 +788,19 @@ html:not([data-mode='light']) [data-league-custom-skin] [data-testid='league-cha
 [data-league-custom-skin] [data-testid='league-chat-panel'] button:is([aria-selected], [aria-pressed], [aria-current]) {
   border-radius: var(--lcs-chat-radius);
   font-family: var(--lcs-font);
+  font-synthesis: none;
+}
+
+/* ── Cards inside the league's tabs (every skin) ─────────────────────────────────────────────────
+   The four card families the tabs are built from: the league heading, the home cards, the in-season
+   screens and the redraft home. They take the same shape and edge as the chat bubbles, so a tab reads as
+   part of the skin. Only a card's own frame changes; a red or gold edge inside one still means what it says. */
+[data-league-custom-skin] .af-core :is(.nl-league-heading, .nl-card, .nls-card, .rdh-card):not(.nls-rd-offer) {
+  border-radius: var(--lcs-chat-radius);
+}
+html:not([data-mode='light']) [data-league-custom-skin] .af-core :is(.nl-league-heading, .nl-card, .nls-card, .rdh-card):not(.nls-rd-offer) {
+  border-color: var(--lcs-chat-edge);
+  box-shadow: var(--lcs-chat-shadow);
 }
 
 /* Phone: an art band above the copy (every skin). Beside-the-copy does not fit at this width, and a full-width
@@ -581,7 +813,7 @@ html:not([data-mode='light']) [data-league-custom-skin] [data-testid='league-cha
   }
   [data-league-custom-skin] .af-lsk-hero::before {
     background-size: auto, auto, auto, 100% auto;
-    background-position: 0 0, 0 0, 0 0, center top -18vw;
+    background-position: 0 0, 0 0, 0 0, center top var(--lcs-art-top);
   }
   /* Cyberpunk's two glitch stripes sit at 16% and 58% of the frame on desktop; on a phone 58% is the title
      line, so both move up into the art band. */

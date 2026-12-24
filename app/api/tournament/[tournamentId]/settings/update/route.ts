@@ -12,6 +12,8 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { logTournamentAudit } from '@/lib/tournament-mode/TournamentAuditService'
+import { hasAfCommissionerPlan } from '@/lib/entitlements/afCommissionerPlan'
+import { LEAGUE_CUSTOM_SKIN_SETTINGS_KEY, isLeagueCustomSkin, readLeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -43,7 +45,9 @@ function clampInt(v: unknown, min: number, max: number): number | null {
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ tournamentId: string }> }) {
-  const session = (await getServerSession(authOptions as never)) as { user?: { id?: string } } | null
+  const session = (await getServerSession(authOptions as never)) as {
+    user?: { id?: string; email?: string | null; username?: string | null }
+  } | null
   const userId = session?.user?.id ?? null
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
@@ -87,6 +91,24 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ to
     if (v !== (typeof currentHub.description === 'string' ? currentHub.description : '')) {
       hubSettings.description = v
       changed.push('description')
+    }
+  }
+
+  // The hub's skin. Same rule as a league's (execute-league-settings-patch): picking one is AF Commissioner,
+  // going back to Standard is free, and re-saving the one already on is not a new pick.
+  if (body.leagueSkin !== undefined) {
+    const raw = body.leagueSkin === 'standard' ? null : body.leagueSkin
+    if (raw !== null && !isLeagueCustomSkin(raw)) return NextResponse.json({ error: 'Invalid leagueSkin' }, { status: 400 })
+    if (raw !== readLeagueCustomSkin(currentHub)) {
+      if (raw !== null && !(await hasAfCommissionerPlan(session?.user))) {
+        return NextResponse.json(
+          { error: 'League skins are part of AF Commissioner.', code: 'LEAGUE_SKIN_REQUIRES_AF_COMMISSIONER' },
+          { status: 403 },
+        )
+      }
+      if (raw === null) delete hubSettings[LEAGUE_CUSTOM_SKIN_SETTINGS_KEY]
+      else hubSettings[LEAGUE_CUSTOM_SKIN_SETTINGS_KEY] = raw
+      changed.push('leagueSkin')
     }
   }
 
@@ -174,10 +196,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ to
     return NextResponse.json({ error: 'Tournament is locked — name/description are read-only' }, { status: 400 })
   }
 
-  if (changed.some((k) => k !== 'name' && k !== 'description')) {
+  if (changed.some((k) => k !== 'name' && k !== 'description' && k !== 'leagueSkin')) {
     update.settings = toPrismaJsonInput(settings)
   }
-  if (changed.includes('description')) {
+  if (changed.includes('description') || changed.includes('leagueSkin')) {
     update.hubSettings = toPrismaJsonInput(hubSettings)
   }
 

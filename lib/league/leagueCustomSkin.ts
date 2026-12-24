@@ -17,7 +17,16 @@ import { getLeagueTypeMedia, resolveLeagueConceptIntroKey } from '@/lib/league-m
 
 export const LEAGUE_CUSTOM_SKIN_SETTINGS_KEY = 'af_league_skin' as const
 
-export const LEAGUE_CUSTOM_SKINS = ['cyberpunk', 'retro-arcade', 'gridiron-classic', 'synthwave-sunset'] as const
+export const LEAGUE_CUSTOM_SKINS = [
+  'cyberpunk',
+  'retro-arcade',
+  'gridiron-classic',
+  'synthwave-sunset',
+  'deep-space',
+  'comic-book',
+  'noir',
+  'wild-west',
+] as const
 export type LeagueCustomSkin = (typeof LEAGUE_CUSTOM_SKINS)[number]
 
 export function isLeagueCustomSkin(value: unknown): value is LeagueCustomSkin {
@@ -72,14 +81,46 @@ export const LEAGUE_CUSTOM_SKIN_COPY: Record<LeagueCustomSkin, LeagueCustomSkinC
     swatch:
       'repeating-linear-gradient(transparent 0 6px, rgba(18,4,31,.55) 6px 8px), linear-gradient(180deg, rgba(255,60,172,.8), rgba(255,154,60,.8))',
   },
+  'deep-space': {
+    label: 'Deep space',
+    tagline: 'Star field, cockpit lines and wide lettering, with a cold blue light on your league art.',
+    fontHref: 'https://fonts.googleapis.com/css2?family=Exo+2:wght@600;800&display=swap',
+    swatch:
+      'repeating-linear-gradient(90deg, rgba(160,200,255,.35) 0 1px, transparent 1px 16px), linear-gradient(120deg, rgba(30,70,190,.8), rgba(120,70,220,.65))',
+  },
+  'comic-book': {
+    label: 'Comic book',
+    tagline: 'Thick outlines, halftone dots and shout lettering, with bright ink on your league art.',
+    fontHref: 'https://fonts.googleapis.com/css2?family=Luckiest+Guy&display=swap',
+    swatch:
+      `url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%275%27 height=%275%27%3E%3Ccircle cx=%272.5%27 cy=%272.5%27 r=%271.3%27 fill-opacity=%27.5%27/%3E%3C/svg%3E"), linear-gradient(120deg, rgba(255,222,40,.6), rgba(232,48,74,.65))`,
+  },
+  noir: {
+    label: 'Noir',
+    tagline: 'Black and white, window-blind shadows and typewriter lettering, with only your league’s colour left in.',
+    fontHref: 'https://fonts.googleapis.com/css2?family=Special+Elite&display=swap',
+    swatch:
+      'repeating-linear-gradient(172deg, rgba(0,0,0,.7) 0 5px, transparent 5px 13px), linear-gradient(120deg, rgba(20,20,22,.7), rgba(225,222,212,.35))',
+  },
+  'wild-west': {
+    label: 'Wild west',
+    tagline: 'Saloon boards, wood-type lettering and a dusty wanted-poster finish on your league art.',
+    fontHref: 'https://fonts.googleapis.com/css2?family=Rye&display=swap',
+    swatch:
+      'repeating-linear-gradient(90deg, rgba(60,30,10,.45) 0 1px, transparent 1px 12px), linear-gradient(120deg, rgba(196,136,70,.8), rgba(110,60,24,.8))',
+  },
 }
 
 type LeagueArtFields = Parameters<typeof resolveLeagueConceptIntroKey>[0]
 
 /**
  * The league concept's own artwork, for the skin to restyle. Same resolver the My Leagues cards use,
- * so a Pirate league gets the ship and a Zombie league gets the ruins.
+ * so a Pirate league gets the ship and a Zombie league gets the ruins. A header is far wider than the
+ * 256px icon, so it takes the 800px copy (scripts/build-league-hero-art.cjs).
  */
 export function leagueConceptArtUrl(league: LeagueArtFields | null | undefined): string {
-  return getLeagueTypeMedia(league ? resolveLeagueConceptIntroKey(league) : 'redraft').defaultLeagueImageUrl
+  return getLeagueTypeMedia(league ? resolveLeagueConceptIntroKey(league) : 'redraft').defaultLeagueImageUrl.replace(
+    '/league-art/',
+    '/league-art/hero/',
+  )
 }

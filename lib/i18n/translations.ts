@@ -1193,6 +1193,10 @@ export const translations: Record<string, Record<string, string>> = {
     "createLeague.g30.leagueSkin.tagline.retro-arcade": "Letras de píxeles, líneas de pantalla CRT y una sombra dura en el arte de tu liga.",
     "createLeague.g30.leagueSkin.tagline.gridiron-classic": "Fondo de pizarra, líneas de yardas, letras de bloque y un tono de cuero en el arte de tu liga.",
     "createLeague.g30.leagueSkin.tagline.synthwave-sunset": "Noche púrpura, una cuadrícula rosa y un baño de atardecer en el arte de tu liga.",
+    "createLeague.g30.leagueSkin.tagline.deep-space": "Campo de estrellas, líneas de cabina y letras anchas, con una luz azul fría en el arte de tu liga.",
+    "createLeague.g30.leagueSkin.tagline.comic-book": "Contornos gruesos, puntos de trama y letras de impacto, con tinta brillante en el arte de tu liga.",
+    "createLeague.g30.leagueSkin.tagline.noir": "Blanco y negro, sombras de persiana y letras de máquina de escribir, con solo el color de tu liga.",
+    "createLeague.g30.leagueSkin.tagline.wild-west": "Tablas de cantina, letras de madera y un acabado de cartel de «Se busca» en el arte de tu liga.",
     "createLeague.g30.leagueSkin.hint": "Un aspecto cambia el fondo, las letras y el acabado del arte. Tu tipo de liga conserva su propio color y su arte. Puedes cambiarlo después en Ajustes de la liga.",
     "createLeague.g30.title": "Crea una liga en minutos",
     "createLeague.g30.subtitle":
