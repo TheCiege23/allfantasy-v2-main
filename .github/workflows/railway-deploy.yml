@@ -16,7 +16,8 @@ name: Railway deploy (batched)
 # always finishes. Each production run:
 #   1. waits a short quiet window for more merges,
 #   2. checks out main and runs the league regressions without deploy credentials,
-#   3. waits for Railway to be idle and deploys only that tested commit,
+#   3. waits for Railway to be idle and deploys only that tested commit, unless the site already runs
+#      a newer one that contains it (deployed by hand meanwhile): an older build never replaces it,
 #   4. follows that deployment to the end — so a failed build is a red run here.
 #
 # 🛑 THIS FILE IS HALF THE CHANGE, AND IT IS INERT UNTIL BOTH HALVES ARE DONE. It runs only when the
@@ -151,6 +152,7 @@ jobs:
           sparse-checkout: |
             scripts/railway-batched-deploy.mjs
             scripts/railway-release-audit.mjs
+            scripts/deploy-verify-wait.mjs
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v4
         with:
@@ -163,5 +165,7 @@ jobs:
           ENVIRONMENT_ID: 2e0aba38-9e21-4df0-9957-484a346da227
           SERVICE_ID: 26e55ff8-c945-4526-8523-f6bfa723357e
           QUIET_SECONDS: '0'
+          # Read-only: asks GitHub whether the live commit already contains the tested one.
+          GITHUB_TOKEN: ${{ github.token }}
           SKIP_IF_LIVE: ${{ github.event_name == 'push' && '1' || '0' }}
         run: node scripts/railway-batched-deploy.mjs

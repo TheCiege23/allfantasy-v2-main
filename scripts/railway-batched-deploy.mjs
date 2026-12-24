@@ -11,7 +11,14 @@
  * Optional: QUIET_SECONDS (180), POLL_SECONDS (30), WAIT_IDLE_SECONDS (2700), WAIT_BUILD_SECONDS
  * (2700), DEPLOY_SHA (deploy this commit instead of the newest main), RAILWAY_API, SKIP_IF_LIVE
  * (`1`: start no build when the service already serves the newest main; the workflow sets it for
- * runs started by a push, never for a manual run or with DEPLOY_SHA).
+ * runs started by a push, never for a manual run or with DEPLOY_SHA). GITHUB_TOKEN: read-only, for
+ * the compare API that answers "does the live commit already contain this one?".
+ *
+ * ⚠ AN OLDER COMMIT NEVER REPLACES A NEWER ONE. The commit is fixed when it is tested, and the wait
+ * for an idle service can last long enough for someone to deploy a newer one by hand. On 2026-12-24
+ * that put 919cabf15 on top of fd619931b and took a finished fix off the site. So the live commit is
+ * read again right before deploying, on push and manual runs alike. Only DEPLOY_SHA and a recovery
+ * (RECOVERY_ID) may go backwards: a person chose those.
  *
  * ⚠ THE API REPORTS FAILURE IN AN `errors` ARRAY, OFTEN WITH HTTP 200 — an authorization denial is
  * a 200 (docs.railway.com/integrations/api). Every call checks `errors`; the status code alone is
@@ -88,6 +95,22 @@ export async function liveCommit(fetchImpl, conn, ids) {
   return typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha) ? sha : null
 }
 
+/**
+ * True only when `live` is known to be newer than `sha`: a different commit that contains it.
+ * "Could not tell" (null) is asked again, then answers false, so an unreachable GitHub never leaves
+ * a merge undeployed.
+ */
+export async function liveIsNewer({ contains, sleep, log }, sha, live) {
+  if (!live || live === sha) return false
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const verdict = await contains(sha, live).catch(() => null)
+    if (verdict !== null) return verdict === true
+    if (attempt < 3) await sleep(10_000)
+  }
+  log(`Could not tell whether live ${live.slice(0, 9)} is newer than ${sha.slice(0, 9)} — deploying`)
+  return false
+}
+
 export async function deploymentStatus(fetchImpl, conn, id) {
   const data = await gql(fetchImpl, conn, 'query($id: String!) { deployment(id: $id) { id status } }', { id })
   const status = data?.deployment?.status
@@ -131,6 +154,7 @@ export async function runBatchedDeploy(opts) {
     verifiedSha,
     deploySha = '',
     skipIfLive = false,
+    contains,
   } = opts
   const conn = { api: opts.api || DEFAULT_API, token: opts.token }
   const ids = { projectId: opts.projectId, environmentId: opts.environmentId, serviceId: opts.serviceId }
@@ -165,16 +189,21 @@ export async function runBatchedDeploy(opts) {
   //     deployed this very commit already. Measured 2026-11-25: 976895ad17 was built by the 04:52 run
   //     and again by the 05:00 run, a second full build of identical code. Skipped only when the
   //     service is known to be serving this commit: an unreadable answer deploys, as before.
-  if (skipIfLive && !deploySha) {
+  // 3c. Nor when the live commit is NEWER (see the header). `contains` is absent for a recovery.
+  if ((skipIfLive || contains) && !deploySha) {
     let live = null
     try {
       live = await liveCommit(fetchImpl, conn, ids)
     } catch (e) {
       log(`Could not read the live commit (${e?.message ?? e}) — deploying`)
     }
-    if (live === sha) {
+    if (skipIfLive && live === sha) {
       log(`${sha.slice(0, 9)} is already live — no build started`)
       return { outcome: 'already-live', sha, deploymentId: null, minutes: 0 }
+    }
+    if (contains && (await liveIsNewer({ contains, sleep, log }, sha, live))) {
+      log(`Live ${live.slice(0, 9)} is newer than ${sha.slice(0, 9)} and contains it — no build started`)
+      return { outcome: 'newer-live', sha, live, deploymentId: null, minutes: 0 }
     }
   }
 
@@ -216,7 +245,11 @@ async function main() {
     }
   }
   try {
+    // Loaded here, not at the top: railway-release-audit.mjs imports this file, and the restore
+    // monitor checks out only the two of them.
+    const { servedContains } = await import('./deploy-verify-wait.mjs')
     const r = await runBatchedDeploy({
+      contains: env.RECOVERY_ID ? undefined : servedContains,
       beforeDeploy: env.RECOVERY_ID ? () => execFileSync(process.execPath,
         ['scripts/railway-release-audit.mjs', 'before'], { stdio: 'inherit' }) : undefined,
       token: env.RAILWAY_TOKEN,
@@ -244,7 +277,9 @@ async function main() {
         ? `✅ Live: \`${r.sha.slice(0, 9)}\` (Railway deployment \`${r.deploymentId}\`) after ${r.minutes} min of build`
         : r.outcome === 'already-live'
           ? `✅ Already live: \`${r.sha.slice(0, 9)}\` — an earlier run deployed it, no build started`
-          : `⚠ Deployment \`${r.deploymentId}\` ended ${r.outcome.toUpperCase()} (superseded or skipped)`,
+          : r.outcome === 'newer-live'
+            ? `✅ Not deployed: live \`${r.live.slice(0, 9)}\` is newer than \`${r.sha.slice(0, 9)}\` and already contains it`
+            : `⚠ Deployment \`${r.deploymentId}\` ended ${r.outcome.toUpperCase()} (superseded or skipped)`,
     )
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)

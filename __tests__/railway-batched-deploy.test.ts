@@ -207,6 +207,74 @@ describe('runBatchedDeploy', () => {
     })
   })
 
+  describe('a newer commit went live while the run waited', () => {
+    // 2026-12-24: this job tested 919cabf15 and waited; fd619931b was deployed by hand and went
+    // live; the job then deployed 919cabf15 over it.
+    const live = (sha: unknown) => (call: Call) =>
+      call.query.includes('meta') ? { body: { data: { deployments: { edges: [{ node: { id: 'live', status: 'SUCCESS', meta: { commitHash: sha } } }] } } } } : undefined
+    const deployed = (api: { calls: Call[] }) => api.calls.some((c) => c.query.includes('serviceInstanceDeployV2'))
+    /** NEWER contains SHA; nothing else is known. */
+    const contains = async (expected: string, served: string) => expected === SHA && served === NEWER
+    const run = async (liveSha: unknown, over: Record<string, unknown> = {}) => {
+      const api = fakeApi({ inFlight: [1, 0], respond: live(liveSha) })
+      const h = harness({ fetchImpl: api.fetchImpl, quietSeconds: 0, verifiedSha: SHA, contains, ...over })
+      return { api, h, result: await runBatchedDeploy(h.opts) }
+    }
+
+    it('leaves the newer commit live, on a push and on a manual run', async () => {
+      for (const skipIfLive of [true, false]) {
+        const { api, h, result } = await run(NEWER, { skipIfLive })
+        expect(result).toMatchObject({ outcome: 'newer-live', sha: SHA, live: NEWER, deploymentId: null })
+        expect(deployed(api)).toBe(false)
+        expect(h.logs.join('\n')).toMatch(/newer/)
+      }
+    })
+
+    it('reads the live commit after the wait for idle, not before it', async () => {
+      const { api } = await run(NEWER)
+      const lists = api.calls.filter((c) => c.query.includes('deployments('))
+      expect(lists.map((c) => c.query.includes('meta'))).toEqual([false, false, true])
+    })
+
+    it('deploys over an older or unrelated live commit', async () => {
+      const { api, result } = await run(SHA, { verifiedSha: NEWER })
+      expect(result).toMatchObject({ outcome: 'live', sha: NEWER })
+      expect(deployed(api)).toBe(true)
+    })
+
+    it('a manual run still rebuilds the commit that is already live', async () => {
+      const { api } = await run(SHA, { contains: async () => true })
+      expect(deployed(api)).toBe(true)
+    })
+
+    it('asks again when GitHub cannot tell, then deploys and says so', async () => {
+      const answers = [null, null, true]
+      expect((await run(NEWER, { contains: async () => answers.shift() })).result.outcome).toBe('newer-live')
+      for (const unsure of [async () => null, async () => Promise.reject(new Error('down'))]) {
+        const { api, h } = await run(NEWER, { contains: unsure })
+        expect(deployed(api)).toBe(true)
+        expect(h.logs.join('\n')).toMatch(/Could not tell/)
+      }
+      expect(deployed((await run(undefined)).api)).toBe(true)
+    })
+
+    it('a commit named by a person, and a recovery, may go backwards', async () => {
+      expect(deployed((await run(NEWER, { deploySha: SHA })).api)).toBe(true)
+      expect(deployed((await run(NEWER, { contains: undefined })).api)).toBe(true)
+    })
+
+    it('the workflow gives the job what the check needs, and the restore monitor still loads', async () => {
+      const { readFileSync } = await import('node:fs')
+      const deploy = readFileSync('.github/workflows/railway-deploy.yml', 'utf8').split('  deploy:')[1]
+      expect(deploy).toContain('scripts/deploy-verify-wait.mjs')
+      expect(deploy).toMatch(/GITHUB_TOKEN: \$\{\{ github\.token \}\}/)
+      const script = readFileSync('scripts/railway-batched-deploy.mjs', 'utf8')
+      expect(script).toMatch(/^\s*contains: env\.RECOVERY_ID \? undefined : servedContains,/m)
+      // The monitor checks out only this script and the audit, so a static import would break it.
+      expect(script).not.toMatch(/^import .*deploy-verify-wait/m)
+    })
+  })
+
   it('deploys only the tested SHA when main moves during checks', async () => {
     const api = fakeApi({})
     await runBatchedDeploy(harness({ fetchImpl: api.fetchImpl, verifiedSha: SHA, readSha: () => NEWER }).opts)
