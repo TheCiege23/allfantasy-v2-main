@@ -35,6 +35,7 @@ import { getCurrentUserRosterIdForLeague } from './auth'
 import { buildApiResponse, parseCommissionerAiManagers } from '@/lib/commissioner-ai-draft-manager'
 import { formatPickLabel } from './DraftOrderService'
 import { getManagerColorBySeed } from '@/lib/draft-room'
+import { collegeRoundsOfSession, loadSchoolCrestForPicks } from '@/lib/draft-room/draftPickSchoolCrests'
 import {
   getAuctionStateFromSession,
   getBudgetsFromSession,
@@ -572,6 +573,15 @@ export async function buildSessionSnapshot(
 
   const isSlowDraft = (session.timerSeconds ?? 0) >= 3600 || uiSettings.timerMode === 'overnight_pause'
 
+  // A drafted college prospect's school crest rides on his pick, so the board tile, the "picked"
+  // banner and the roster lists show it (draftPickSchoolCrests.ts). Reads nothing unless this draft
+  // holds a college pick, is cached per sport, and never fails the snapshot.
+  const schoolCrest = await loadSchoolCrestForPicks({
+    sport: (session as { sportType?: string | null }).sportType ?? null,
+    picks: session.picks,
+    collegeRounds: collegeRoundsOfSession(session),
+  })
+
   const picks: DraftPickSnapshot[] = session.picks.map((p) => {
     // Emit traded-pick metadata according to commissioner UI settings.
     // No-trade picks never receive override metadata.
@@ -610,6 +620,7 @@ export async function buildSessionSnapshot(
     byeWeek: p.byeWeek,
     playerId: p.playerId,
     playerImageUrl: (p as { playerImageUrl?: string | null }).playerImageUrl ?? null,
+    ...(schoolCrest(p) ? { teamLogoUrl: schoolCrest(p) } : {}),
     ...(pickEditorEmpty ? { pickEditorEmpty: true as const } : {}),
     tradedPickMeta: tradedMeta,
     source: p.source ?? 'user',

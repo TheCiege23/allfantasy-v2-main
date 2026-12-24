@@ -186,6 +186,11 @@ export interface DraftPickSnapshot {
   playerId: string | null
   /** Resolved at pick time (e.g. DB headshot URL) — keeps board/history working without re-resolving assets. */
   playerImageUrl?: string | null
+  /**
+   * A drafted college prospect's stored school crest (`lib/draft-room/draftPickSchoolCrests.ts`).
+   * Absent on a pro pick, whose club crest the room resolves itself.
+   */
+  teamLogoUrl?: string | null
   /** Commissioner pick editor cleared this cell; no player is assigned until reassigned. */
   pickEditorEmpty?: boolean
   tradedPickMeta: TradedPickMeta | null

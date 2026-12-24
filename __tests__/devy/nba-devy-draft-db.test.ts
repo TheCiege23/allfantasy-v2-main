@@ -234,7 +234,8 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     console.info('NBA_DEVY', 'refusals', { pro: refusePro.error, unknown: refuseUnknown.error })
 
     const collegePicks = college.rounds * college.teamCount
-    const order = onBoard.map((e) => ({ playerId: idOf(e), playerName: String(e.name), position: String(e.position) }))
+    // The draft room sends the prospect's school with the pick, so the pick can carry its crest.
+    const order = onBoard.map((e) => ({ playerId: idOf(e), playerName: String(e.name), position: String(e.position), team: String(e.team) }))
     expect(order.length).toBeGreaterThanOrEqual(collegePicks)
     const AUTO_PICKS = 3
     const ORPHAN_PICK = AUTO_PICKS + 1
@@ -282,6 +283,27 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     const picks = await prisma.draftPick.findMany({ where: { sessionId: college.id }, orderBy: { overall: 'asc' } })
     expect(picks).toHaveLength(collegePicks)
     expect(new Set(picks.map((p) => p.assetType))).toEqual(new Set(['devy_pick']))
+    // Drafted prospects carry their school's crest on the pick itself: the board tile, the "picked"
+    // banner and the roster lists all draw a drafted player from the pick, not from the pool.
+    const drafted = (await buildSessionSnapshot(leagueId, new Date(), null, { skipRepair: true }))!.picks
+    const draftedAt = (school: string) => drafted.filter((p) => p.team === school)
+    expect(drafted).toHaveLength(collegePicks)
+    expect(draftedAt(SCHOOLS[0]!).length + draftedAt(SCHOOLS[1]!).length, 'drafted prospects at the two schools with a crest').toBeGreaterThan(0)
+    expect(draftedAt(SCHOOLS[0]!).every((p) => p.teamLogoUrl === crestOf(SCHOOLS[0]!)), 'stored team row crest on the pick').toBe(true)
+    expect(draftedAt(SCHOOLS[1]!).every((p) => p.teamLogoUrl === crestOf(SCHOOLS[1]!)), 'identity name crest on the pick').toBe(true)
+    expect([...draftedAt(SCHOOLS[2]!), ...draftedAt(SCHOOLS[3]!)].some((p) => p.teamLogoUrl), 'no crest on a pick whose school has none').toBe(false)
+
+    // Each pick's chat card is handed the crest too. The chat post is stubbed in this file, so read what
+    // it was called with. It runs in the background after the pick: wait for it.
+    const { postDraftPickChatEvent } = await import('@/lib/draft-room/postDraftPickChatEvent')
+    const crestPicks = [...draftedAt(SCHOOLS[0]!), ...draftedAt(SCHOOLS[1]!)]
+    const chatEvents = () => vi.mocked(postDraftPickChatEvent).mock.calls.map(([event]) => event).filter((e) => e.leagueId === leagueId)
+    const withCrest = () => chatEvents().filter((e) => e.teamLogoUrl)
+    for (let i = 0; i < 40 && withCrest().length < crestPicks.length; i++) await new Promise((resolve) => setTimeout(resolve, 250))
+    const chatCrestByPlayer = new Map(withCrest().map((e) => [e.playerName, e.teamLogoUrl]))
+    expect(chatEvents().length, 'chat posts for the college picks').toBeGreaterThanOrEqual(collegePicks)
+    expect(crestPicks.filter((p) => chatCrestByPlayer.get(p.playerName) !== p.teamLogoUrl).map((p) => p.playerName), 'drafted prospects whose chat card lacks the crest').toEqual([])
+    expect(chatCrestByPlayer.size, 'no chat card of a pro, or of a prospect whose school has no crest, gets one').toBe(crestPicks.length)
     const rights = await prisma.devyRights.findMany({ where: { leagueId } })
     expect(rights).toHaveLength(collegePicks)
     expect(new Set(rights.map((r) => r.state))).toEqual(new Set(['NCAA_DEVY_ACTIVE']))

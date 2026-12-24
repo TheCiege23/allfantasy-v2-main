@@ -3385,6 +3385,8 @@ export function DraftRoomPageClient({
         rosterId: p.rosterId,
         team: p.team ?? null,
         headshotUrl: p.playerImageUrl ?? null,
+        // A drafted college prospect's school crest, put on the pick by the server.
+        teamLogoUrl: p.teamLogoUrl ?? null,
         // Commit S — flow byeWeek through so the war room can detect
         // bye-week clusters in the focus team's drafted starters.
         byeWeek: (p as { byeWeek?: number | null }).byeWeek ?? null,
@@ -3448,6 +3450,7 @@ export function DraftRoomPageClient({
       byeWeek: p.byeWeek ?? null,
       pickLabel: p.pickLabel ?? null,
       imageUrl: p.playerImageUrl ?? null,
+      teamLogoUrl: p.teamLogoUrl ?? null,
       isTaxi: session?.taxiRounds?.includes(p.round) ?? false,
     }))
   }, [session?.picks, session?.taxiRounds])
@@ -5144,7 +5147,7 @@ export function DraftRoomPageClient({
           byeWeek: boardCardPick.byeWeek ?? null,
           adp: boardCardPool?.adp ?? null,
           headshotUrl: boardCardPick.playerImageUrl ?? boardCardPool?.display?.assets?.headshotUrl ?? null,
-          teamLogoUrl: boardCardPool?.display?.assets?.teamLogoUrl ?? null,
+          teamLogoUrl: boardCardPick.teamLogoUrl ?? boardCardPool?.display?.assets?.teamLogoUrl ?? null,
         }}
         leagueContext={{
           draftedPickLabel: boardCardPick.pickLabel,

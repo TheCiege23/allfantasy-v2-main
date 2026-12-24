@@ -98,12 +98,14 @@ function HeadshotOrFallback({
   size = 32,
   className = '',
   testIdBase = 'draft-player-headshot',
+  initialsClassName,
 }: {
   headshotUrl: string | null
   displayName: string
   size?: number
   className?: string
   testIdBase?: string
+  initialsClassName?: string
 }) {
   return (
     <PlayerAvatar
@@ -112,6 +114,7 @@ function HeadshotOrFallback({
       size={size}
       testIdBase={testIdBase}
       className={className}
+      initialsClassName={initialsClassName}
     />
   )
 }
@@ -325,6 +328,10 @@ function DraftPlayerCardInner({
   const teamLogoUrl = normalized.teamLogoUrl ?? assets?.teamLogoUrl ?? null
   const rowHeadshotSize = rs ? 36 : 32
   const rowLogoSize = rs ? 16 : 14
+  // The row's crest sits over the avatar's bottom-right corner, which is where the second initial
+  // of a player with no photo is drawn ("TY" read as "T" and a crest). With a crest, the initials
+  // move up and left by a quarter of the crest, clear of it.
+  const rowInitialsNudge = teamLogoUrl ? (rs ? '-left-[5px] -top-[5px]' : '-left-1 -top-1') : ''
   // Commit P — surface the explicit `projection` field as a stat-line
   // fallback when the upstream summary is absent. Pre-Commit-P the row
   // showed "No stats available" even when the resolver had a projected-
@@ -489,6 +496,7 @@ function DraftPlayerCardInner({
         <HeadshotOrFallback
           headshotUrl={headshotUrl}
           displayName={displayName}
+          initialsClassName={rowInitialsNudge}
           size={rowHeadshotSize}
           testIdBase={headshotTestBase}
         />
