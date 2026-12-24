@@ -12,6 +12,7 @@ vi.mock('@/lib/prisma', () => ({
   prisma: {
     leagueTradeHistory: { upsert: vi.fn(async (a: { create: { sleeperUsername: string } }) => ({ id: `hist-${a.create.sleeperUsername}` })) },
     leagueTrade: {
+      findMany: async () => [],
       upsert: vi.fn(async (a: { create: Record<string, unknown>; update: Record<string, unknown> }) => {
         h.upserts.push(a)
         return a.create
