@@ -236,3 +236,51 @@
   .af-tp-assets[data-pirate] .af-tp-board[data-roster-tab='both'] .af-tp-tile-meta { font-size: 12px; letter-spacing: 0; }
   .af-tp-assets[data-pirate] .af-tp-board[data-roster-tab='both'] [data-detail='stats'] { display: none; }
 }
+
+/*
+ * Short windows: most laptops, and a tablet on its side (2026-12-23).
+ *
+ * The team headers and the trade summary are both pinned. Measured with two picked players: at 1024×768 and
+ * 1366×768 they left 135px of roster, ONE row for each team; 1280×720 left 93px; 1440×900 left three rows.
+ * Here the team header is one line, the summary loses the title and the "You" row that repeat what the
+ * sentence above it says, and each roster list is sized to the room that is left, so it scrolls by itself
+ * and the pinned summary no longer sits on top of it. The summary also sits flush with the bottom of the
+ * pop-up; rows used to show through underneath it.
+ *
+ * Wider than 680px only: below that the summary is not pinned at all (see the block above).
+ * This is its own block on purpose. A new query written inside an older one closes it early.
+ */
+@media (min-width: 681px) and (max-height: 960px) {
+  .af-tp-assets[data-pirate] .af-tp-col-head { flex-direction: row; justify-content: center; gap: 8px; padding: 4px 0 6px; }
+  .af-tp-assets[data-pirate] .af-tp-col-head .af-tp-team-avatar { width: 28px; height: 28px; font-size: 12px; }
+  .af-tp-assets[data-pirate] .af-tp-tiles { max-height: clamp(140px, calc(100dvh - 470px), 460px); }
+  .af-tp-assets[data-pirate] .af-tp-aside { bottom: -16px; gap: 6px; padding: 8px 14px 10px; }
+  /* Not a visually-hidden box. Where the summary is not pinned (the block below), one stretched the pop-up 176px at 1024×600 and 224px at 874×402. The summary keeps its name (aria-label). */
+  .af-tp-assets[data-pirate] .af-tp-aside > h3 { display: none; }
+  .af-tp-assets[data-pirate] .af-tp-sum-team:only-child > header { display: none; }
+  .af-tp-assets[data-pirate] .af-tp-sum-cols { padding: 6px 10px; }
+  .af-tp-assets[data-pirate] .af-tp-sum-label { margin-bottom: 2px; }
+  .af-tp-assets[data-pirate] .af-tp-sum-cols ul { gap: 4px; }
+}
+
+/*
+ * Very short windows: a phone held sideways, a small laptop (2026-12-23). Under about 640px there is no room
+ * to pin a summary AND show rosters, so the summary goes back under the rosters, as it already is on a phone
+ * held upright, and the roster lists take the room it gives up. After the block above on purpose: same
+ * selectors, and the later one wins.
+ */
+@media (min-width: 681px) and (max-height: 640px) {
+  .af-tp-assets[data-pirate] .af-tp-aside { position: static; box-shadow: none; }
+  .af-tp-assets[data-pirate] .af-tp-aside[data-no-assets] { display: none; }
+  .af-tp-assets[data-pirate] .af-tp-tiles { max-height: clamp(140px, calc(100dvh - 330px), 460px); }
+}
+
+/*
+ * Under a finger, the summary's remove buttons take a 44px tap (2026-12-23). They draw 28px wide and 44px
+ * tall. The tap area grows sideways only, without moving anything: growing it up and down as well made it
+ * reach into the row below (measured: the first row's button answered for the second).
+ */
+@media (pointer: coarse) {
+  .af-tp-x { position: relative; }
+  .af-tp-x::before { content: ''; position: absolute; inset: 0 -8px; }
+}

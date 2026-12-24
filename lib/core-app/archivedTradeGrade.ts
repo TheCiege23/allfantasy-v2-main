@@ -79,6 +79,8 @@ export async function gradeArchivedTradeRows(args: {
   afLeagueId: string
   /** The provider's league id, which keys the graded ledger. */
   platformLeagueId: string
+  /** The league's newest season, when `platformLeagueId` is an earlier one: its ledger holds these trades' pick outcomes. */
+  ledgerLeagueId?: string | null
   rows: ReadonlyArray<ArchivedTradeRow>
   /** A stored player id to a display name, or null — an unnamed player withholds the letter. */
   nameOf: (sleeperId: string) => string | null
@@ -104,7 +106,7 @@ export async function gradeArchivedTradeRows(args: {
     loadLedgerSidesForTrades(
       args.rows
         .filter((t) => pickAssets(t.picksGiven).length + pickAssets(t.picksReceived).length > 0)
-        .map((t) => ({ sleeperLeagueId: args.platformLeagueId, transactionId: t.transactionId })),
+        .map((t) => ({ sleeperLeagueId: args.platformLeagueId, transactionId: t.transactionId, ledgerLeagueId: args.ledgerLeagueId ?? null })),
     ),
     // Each trade's frozen original on this row, one read for the whole list (`frozenCompletedGrade.ts`).
     args.freezeOriginal === false && !args.includeSavedOriginal ? Promise.resolve(new Map<string, FrozenCompletedGrade>()) : loadFrozenCompletedGrades(args.afLeagueId, args.rows.map((t) => t.transactionId)),
