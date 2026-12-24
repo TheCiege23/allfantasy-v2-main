@@ -53,6 +53,8 @@ export interface ResultsRosterPanelPick {
   /** Where it was drafted, e.g. "3.06". */
   pickLabel?: string | null
   imageUrl?: string | null
+  /** A drafted college prospect's school crest, carried on the pick. Absent for a pro. */
+  teamLogoUrl?: string | null
 }
 
 interface ResultsRosterPanelProps {
@@ -308,6 +310,7 @@ function SlotGroup({ heading, entries, showBye, sport, weekGames, testIdBase }: 
               <span className="flex min-w-0 flex-1 items-center gap-2">
                 <PlayerAvatar
                   headshotUrl={entry.pick.imageUrl ?? null}
+                  teamLogoUrl={entry.pick.teamLogoUrl ?? null}
                   teamAbbr={entry.pick.team ?? null}
                   position={entry.pick.position}
                   sport={sport}

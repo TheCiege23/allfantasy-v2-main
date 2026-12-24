@@ -32,6 +32,8 @@ import { maintainPirateClaims, queuePirateProtectionReminders, seedPirateClaims 
 import { runPirateAutopilot } from '@/lib/pirate/autopilot'
 import { capturePirateLineupEvidence } from '@/lib/pirate/lineupEvidence'
 import { isPirateLeague } from '@/lib/pirate/rules'
+import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
+import { runKingOfTheHillForSeason } from '@/lib/king-of-the-hill/service'
 import { sendChopZoneWarningsForSeason } from '@/lib/guillotine/chopAlerts'
 import { DAILY_LINEUP_LOCK_SPORTS } from '@/lib/redraft/lineupLock'
 import { seasonSportToLeagueSport } from '@/lib/season-week/standardSeasonScope'
@@ -312,6 +314,9 @@ async function runRedraftReconciliation() {
   let pirateSeedFailed = 0
   let pirateLocksCarried = 0
   let pirateStealsUndone = 0
+  let kothWeeksDecided = 0
+  let kothPending = 0
+  let kothFailed = 0
   let playoffMatchupsScored = 0
   let playoffFailed = 0
   const playoffOutcomes: Record<string, number> = {}
@@ -336,6 +341,24 @@ async function runRedraftReconciliation() {
       statCorrectionOutcomes[key] = (statCorrectionOutcomes[key] ?? 0) + 1
     } catch {
       statCorrectionFailed += 1
+    }
+  }
+
+  /*
+   * A King of the Hill league's crown (lib/king-of-the-hill/service.ts): every week that has sealed and is
+   * not yet in the crown record is decided, the King's bonus is written onto next week's matchup, a
+   * dethroned King's players go to waivers and league chat is told. Decided once per week inside; every
+   * pass after that is a read. A failure is counted and retried next tick, never a reason to stop the sweep.
+   */
+  const runKingOfTheHill = async (season: (typeof seasons)[number]) => {
+    if (!season.league || !isKingOfTheHillLeague(season.league)) return
+    try {
+      const crown = await runKingOfTheHillForSeason(season.id)
+      kothWeeksDecided += crown.decided
+      kothPending += crown.pending
+    } catch (e) {
+      kothFailed += 1
+      console.error('[score-sync king-of-the-hill]', season.leagueId, e instanceof Error ? e.message : 'unknown error')
     }
   }
 
@@ -421,6 +444,8 @@ async function runRedraftReconciliation() {
           await queuePirateProtectionReminders(season.leagueId)
         } catch { pirateSeedFailed += 1 }
       }
+      // The crown through the playoffs: a round is decided once the bracket has advanced past it.
+      await runKingOfTheHill(season)
       continue
     }
     try {
@@ -695,6 +720,8 @@ async function runRedraftReconciliation() {
         await queuePirateProtectionReminders(season.leagueId)
       } catch { pirateSeedFailed += 1 }
     }
+    // After the sweep above, so a week sealed on this tick is decided on this tick.
+    await runKingOfTheHill(season)
   }
 
   const pirateSettlements = await maintainPirateClaims({ limit: 30 }).catch(() => ({ considered: 0, transferred: 0, failed: 1 }))
@@ -723,6 +750,9 @@ async function runRedraftReconciliation() {
     pirateLocksCarried,
     pirateStealsUndone,
     pirateSettlements,
+    kothWeeksDecided,
+    kothPending,
+    kothFailed,
     playoffMatchupsScored,
     playoffFailed,
     playoffOutcomes,
@@ -880,6 +910,7 @@ export async function GET(request: Request) {
         ...(r.redraft.pirateSeedFailed > 0 ? [`pirate_seed: ${r.redraft.pirateSeedFailed} failed`] : []),
         ...(r.pirateEvidence.failed > 0 ? [`pirate_evidence: ${r.pirateEvidence.failed} failed`] : []),
         ...(r.redraft.pirateSettlements.failed > 0 ? [`pirate_settlements: ${r.redraft.pirateSettlements.failed} failed`] : []),
+        ...(r.redraft.kothFailed > 0 ? [`king_of_the_hill: ${r.redraft.kothFailed} failed`] : []),
         ...(r.redraft.tournamentFailed > 0 ? [`tournament: ${r.redraft.tournamentFailed} failed`] : []),
         ...(r.redraft.playoffFailed > 0 ? [`playoff: ${r.redraft.playoffFailed} failed`] : []),
       ],
@@ -897,6 +928,7 @@ export async function GET(request: Request) {
         r.redraft.pirateSeedFailed > 0 ||
         r.pirateEvidence.failed > 0 ||
         r.redraft.pirateSettlements.failed > 0 ||
+        r.redraft.kothFailed > 0 ||
         r.redraft.tournamentFailed > 0 ||
         r.redraft.playoffFailed > 0
           ? 'partial'

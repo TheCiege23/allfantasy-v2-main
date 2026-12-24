@@ -1,5 +1,5 @@
 /**
- * The 14 league-format demos. Each is a GENERATED example league (see ./sample.ts): real
+ * The 15 league-format demos. Each is a GENERATED example league (see ./sample.ts): real
  * NFL players, fake teams, invented results. Nothing is read from the database.
  *
  * ⚠ RULES TEXT FOLLOWS THE CODE, NOT THE DOCS, AND STATES NO DISPUTED NUMBER. Where the code
@@ -11,10 +11,12 @@
  * Titles, subtitles and posters come from the create-league catalog
  * (lib/league-creation/options-catalog-seed-data.ts) so the demo and the wizard use one name.
  */
-import { buildSampleBase, IDP_POOL, NFL_POOL, PROSPECT_POOL, teamNameOf, type SampleBase } from './sample'
+import { buildSampleBase, IDP_POOL, NFL_POOL, PROSPECT_POOL, sampleWeekPairs, teamNameOf, type SampleBase } from './sample'
 import type { FormatDemo, FormatDemoMeta, FormatPanel, PanelItem } from './types'
 import { demoRosterId, type FormatRealScreen } from './realScreens'
 import { defaultSGConfig } from '@/lib/survivor-guillotine/config'
+import { decideCrownWeek, selectCrownDrops, type KothWeekDecision } from '@/lib/king-of-the-hill/crown'
+import { KOTH_DEFAULT_RULES, kingOfTheHillRuleLines } from '@/lib/king-of-the-hill/rules'
 
 type Built = { base: SampleBase; panels: FormatPanel[]; standingsMode?: 'record' | 'points'; standingsTitle?: string; standingsNote?: string; elimination?: FormatDemo['elimination']; real?: FormatRealScreen }
 type Entry = FormatDemoMeta & { build: () => Built }
@@ -39,6 +41,54 @@ function chopOrder(base: SampleBase, weeks: number, perWeek = 1): Array<{ week: 
 function seasonPoints(base: SampleBase, slot: number): number {
   const t = base.teams.find((x) => x.slot === slot)!
   return r1(base.weekly.get(t.key)!.reduce((a, b) => a + b, 0))
+}
+
+/**
+ * The King of the Hill season in the product's own sentences (lib/king-of-the-hill/rules.ts), at the rules a
+ * new league starts with. The same lines the create screen, League Settings and the rules popup show, so the
+ * example cannot promise a crown the leagues do not play. [0] is the league underneath and the last is next
+ * season; the crown itself is everything between.
+ */
+const KOTH_LINES = kingOfTheHillRuleLines(KOTH_DEFAULT_RULES)
+const KOTH_CROWN_LINES = KOTH_LINES.slice(1, 6)
+const KOTH_PLAYOFF_LINES = KOTH_LINES.slice(6, 8)
+
+/**
+ * The crown, week by week, decided by the engine real leagues run (`decideCrownWeek`) over the sample's own
+ * scores and schedule. The scores on the page are the recorded ones, the King's bonus included, which is
+ * what the engine reads in a real league too.
+ */
+function crownHistory(base: SampleBase): Array<{ week: number; decision: KothWeekDecision; opponentScore: number | null }> {
+  const keys = base.teams.map((t) => t.key)
+  const ids = [...keys, ...(keys.length % 2 ? ['__bye__'] : [])]
+  const weeks = base.weekly.get(keys[0]!)!.length
+  const seasonPoints = new Map(keys.map((k) => [k, 0]))
+  const wins = new Map(keys.map((k) => [k, 0]))
+  const out: Array<{ week: number; decision: KothWeekDecision; opponentScore: number | null }> = []
+  let king: string | null = null
+  for (let week = 1; week <= weeks; week++) {
+    const score = (k: string) => base.weekly.get(k)![week - 1]!
+    const opponent = new Map<string, string>()
+    for (const [a, b] of sampleWeekPairs(ids, week)) {
+      if (a === '__bye__' || b === '__bye__') continue
+      opponent.set(a, b)
+      opponent.set(b, a)
+    }
+    const teams = keys.map((k) => ({
+      rosterId: k, score: score(k),
+      opponentRosterId: opponent.get(k) ?? null, opponentScore: opponent.has(k) ? score(opponent.get(k)!) : null,
+      seasonPoints: seasonPoints.get(k), wins: wins.get(k),
+    }))
+    const decision = decideCrownWeek({ mode: KOTH_DEFAULT_RULES.crownMode, king, teams })
+    const before = decision.kingBefore ? teams.find((t) => t.rosterId === decision.kingBefore) : null
+    out.push({ week, decision, opponentScore: before?.opponentScore ?? null })
+    king = decision.kingAfter
+    for (const t of teams) {
+      seasonPoints.set(t.rosterId, seasonPoints.get(t.rosterId)! + t.score)
+      if (t.opponentScore != null && t.score > t.opponentScore) wins.set(t.rosterId, wins.get(t.rosterId)! + 1)
+    }
+  }
+  return out
 }
 
 const ENTRIES: Entry[] = [
@@ -517,6 +567,105 @@ const ENTRIES: Entry[] = [
           { kind: 'list', title: 'Recent plunder', subtitle: 'Week 9 claims', items: plunder },
           { kind: 'list', title: `Protection deck — ${teamNameOf(base, t.slot)}`, subtitle: 'Locks at first kickoff', items: t.roster.map((p, i) => ({ label: `${p.name} (${p.position})`, badge: i < 3 ? 'Protected' : 'Exposed', tone: i < 3 ? 'success' : 'danger' })) },
         ],
+      }
+    },
+  },
+  {
+    id: 'king-of-the-hill', wizardType: 'king_of_the_hill', title: 'King of the Hill', subtitle: 'One team wears the crown. Everyone plays to take it.', poster: '/specialty/koth/banner.svg',
+    pitch: 'A Redraft or Keeper league with a crown on top. The King scores bonus points every week they hold it, and loses their best players the week they lose it.',
+    rules: KOTH_CROWN_LINES,
+    build: () => {
+      // This seed's nine weeks have the crown change hands twice (weeks 2 and 7), so the example shows a
+      // King defending, a King falling and what it cost. The plain 'king-of-the-hill' seed crowns one team
+      // in week 1 that never loses, which shows none of the format.
+      const base = buildSampleBase({ seed: 'king-of-the-hill-2026' })
+      const slotOf = new Map(base.teams.map((t) => [t.key, t.slot]))
+      const nameOf = (key: string | null) => (key ? teamNameOf(base, slotOf.get(key)!) : '')
+      const history = crownHistory(base)
+      const last = history[history.length - 1]!
+      const king = last.decision.kingAfter
+      // How long the crown has sat where it is: weeks since it last moved, the crowning week included.
+      const lastMove = [...history].reverse().find((h) => h.decision.outcome === 'first_crown' || h.decision.outcome === 'dethroned')
+      const reign = lastMove ? last.week - lastMove.week + 1 : 0
+      const nextWeek = last.week + 1
+      const keys = base.teams.map((t) => t.key)
+      const nextOpponent = king
+        ? sampleWeekPairs([...keys, ...(keys.length % 2 ? ['__bye__'] : [])], nextWeek).find(([a, b]) => a === king || b === king)
+        : undefined
+      const across = nextOpponent ? (nextOpponent[0] === king ? nextOpponent[1] : nextOpponent[0]) : null
+      const challenger = across && across !== '__bye__' ? across : null
+
+      const entries = history.map(({ week, decision, opponentScore }) => {
+        const when = `Week ${week}`
+        if (decision.outcome === 'first_crown') {
+          return { when, item: { slot: slotOf.get(decision.kingAfter!), label: `First King: the week’s top score, ${decision.topScore}`, badge: 'Crowned', tone: 'success' as const } }
+        }
+        if (decision.outcome === 'dethroned') {
+          return {
+            when,
+            item: {
+              slot: slotOf.get(decision.kingAfter!),
+              label: `New King: the week’s top score, ${decision.topScore}`,
+              detail: `${nameOf(decision.kingBefore)} lost ${decision.kingScore}–${opponentScore} to ${nameOf(decision.beatenBy)} and gave up the crown`,
+              badge: 'Crown moves', tone: 'warning' as const,
+            },
+          }
+        }
+        return {
+          when,
+          item: {
+            slot: slotOf.get(decision.kingAfter!),
+            label: decision.reason === 'tied_matchup' ? `Kept the crown on a tie, ${decision.kingScore}–${opponentScore}` : `Kept the crown: won ${decision.kingScore}–${opponentScore}`,
+            badge: 'Defended', tone: 'info' as const,
+          },
+        }
+      })
+
+      // The players the last dethroned King gave up, picked by the engine: top scorers, one per position.
+      const fall = [...history].reverse().find((h) => h.decision.outcome === 'dethroned')
+      const fallen = fall ? base.teams.find((t) => t.key === fall.decision.kingBefore)! : null
+      const panels: FormatPanel[] = [
+        {
+          kind: 'list', title: `The crown after week ${last.week}`, subtitle: `Week ${nextWeek} is next`,
+          items: [
+            ...(king ? [{
+              slot: slotOf.get(king), label: 'King of the Hill',
+              detail: `${reign === 1 ? 'Crowned this week' : `Has held the crown for ${reign} weeks`} · scores +${KOTH_DEFAULT_RULES.crownBonus} in week ${nextWeek}`,
+              badge: 'King', tone: 'warning' as const,
+            }] : []),
+            ...(challenger ? [{
+              slot: slotOf.get(challenger), label: `Plays the King in week ${nextWeek}`,
+              detail: 'If the King loses, that week’s highest scorer takes the crown',
+              badge: 'Challenger', tone: 'info' as const,
+            }] : []),
+          ],
+        },
+        { kind: 'timeline', title: 'Crown history', subtitle: 'League chat announces the King every week', entries },
+      ]
+      if (fall && fallen) {
+        // A sample has team scores only. The week's points are split across the starters so they add up to
+        // the score on the page; the bench scored too, and counts, because a top scorer is a top scorer.
+        const teamScore = base.weekly.get(fallen.key)![fall.week - 1]!
+        const starters = fallen.roster.slice(0, 5)
+        const weights = starters.map(() => base.rng.int(8, 30))
+        const total = weights.reduce((a, b) => a + b, 0)
+        const candidates = fallen.roster.map((p, i) => ({
+          playerId: `${fallen.key}:${i}`, playerName: p.name, position: p.position, isStarter: i < starters.length,
+          points: i < starters.length ? r1((teamScore * weights[i]!) / total) : r1(base.rng.int(20, 140) / 10),
+        }))
+        const drops = selectCrownDrops(candidates, KOTH_DEFAULT_RULES.dropCount, 'NFL')
+        panels.push({
+          kind: 'list', title: `What losing the crown cost — week ${fall.week}`,
+          subtitle: `${nameOf(fall.decision.kingBefore)} gave up their top ${drops.length} scorers of the week, one from each position`,
+          items: drops.map((p) => ({ label: `${p.playerName} (${p.position})`, detail: `${p.points} points that week`, badge: 'To waivers', tone: 'danger' as const })),
+        })
+        panels.push({ kind: 'callout', title: 'Anyone can bid', body: 'Those players go to waivers. Every manager can bid FAAB on them, the old King included.', tone: 'info' })
+      }
+      panels.push({ kind: 'callout', title: 'In the playoffs', body: KOTH_PLAYOFF_LINES.join(' '), tone: 'success' })
+      return {
+        base,
+        panels,
+        standingsNote: 'The King’s weekly bonus is part of their score, so it counts in the standings like any other points.',
       }
     },
   },

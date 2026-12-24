@@ -9,7 +9,10 @@ const h = vi.hoisted(() => ({
   tradeBlock: vi.fn(),
   injuries: vi.fn(),
   tradeHistory: vi.fn(),
+  seasonRecap: vi.fn(),
 }))
+
+vi.mock('@/lib/chimmy/seasonRecapGrounding', () => ({ buildSeasonRecapGrounding: h.seasonRecap }))
 
 vi.mock('@/lib/chimmy-trade/leagueTradeHistoryGrounding', () => ({
   buildLeagueTradeHistoryOutcome: h.tradeHistory,
@@ -124,6 +127,12 @@ describe('tool specs', () => {
       'get_league_standings',
       'get_head_to_head',
       /*
+       * A finished season's recap (2026-12-15): the stored recap the season recap page draws, read
+       * through `getSeasonRecap` for the membership-proven league. SELECT-only; it computes an
+       * unstored recap in memory and writes nothing.
+       */
+      'get_season_recap',
+      /*
        * Commissioner league health (2026-11-23): the Commissioner Hub's health engine over Commissioner OS's snapshot,
        * gated on the 'view' commissioner check before anything is read. SELECT-only; writes nothing.
        */
@@ -237,6 +246,35 @@ describe('tool specs', () => {
 describe('executeChimmyTool', () => {
   it('returns standings when they exist', async () => {
     expect(await executeChimmyTool('get_league_standings', {}, CTX)).toContain('Casey 3-0')
+  })
+
+  /* A finished season's recap (2026-12-15): the session's league and user, and the season only as a whole year. */
+  describe('get_season_recap', () => {
+    beforeEach(() => h.seasonRecap.mockResolvedValue('SEASON RECAP, 2025 season (finished).'))
+
+    it('reads the session league for the session user, most recent season when none is named', async () => {
+      expect(await executeChimmyTool('get_season_recap', {}, CTX)).toBe('SEASON RECAP, 2025 season (finished).')
+      expect(h.seasonRecap).toHaveBeenCalledWith('l1', 'u1', null)
+    })
+
+    it('passes a named season on as a whole year, whether it arrives as a number or as text', async () => {
+      await executeChimmyTool('get_season_recap', { season: 2024 }, CTX)
+      await executeChimmyTool('get_season_recap', { season: '2023' }, CTX)
+      await executeChimmyTool('get_season_recap', { season: 2022.9 }, CTX)
+      await executeChimmyTool('get_season_recap', { season: 'last year' }, CTX)
+      expect(h.seasonRecap.mock.calls.map((c) => c[2])).toEqual([2024, 2023, 2022, null])
+    })
+
+    it('ignores a league the model names: only the session league is ever read', async () => {
+      await executeChimmyTool('get_season_recap', { leagueId: 'someone-elses', league_id: 'someone-elses' }, CTX)
+      expect(h.seasonRecap).toHaveBeenCalledWith('l1', 'u1', null)
+    })
+
+    it('with no league selected, looks nothing up and says so', async () => {
+      const out = await executeChimmyTool('get_season_recap', { season: 2024 }, { leagueId: null, userId: 'u1' })
+      expect(out).toMatch(/NO LEAGUE IS SELECTED/)
+      expect(h.seasonRecap).not.toHaveBeenCalled()
+    })
   })
 
   /*

@@ -1,4 +1,5 @@
 import { isPirateLeague, readPirateRules } from '@/lib/pirate/rules'
+import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
 import { finalizeRotoSeason, type RotoFinalizeResult } from './finalizeRotoSeason'
 import { triggerCommissionerRatingPrompt } from '@/lib/commissioner/CommissionerRatingTrigger'
 /**
@@ -99,6 +100,27 @@ export async function finalizeSeasonAndEnterOffseason(input: {
         offseasonEntered: false, offseasonSnapshotId: null, keeperOffseasonTriggered: false,
         keeperOffseasonCompleted: false, result,
       }
+    }
+  }
+
+  /*
+   * A King of the Hill league ends with its champion crowned King for the season (lib/king-of-the-hill):
+   * the last playoff round's crown is settled and league chat is told. HERE because the score sync never
+   * comes back to a completed season, so nothing after this would ever do it. Before the offseason opens,
+   * so the crown is on the season the archive snapshots. Repeat finalizes change nothing and post nothing
+   * twice, and a failure is logged, never a reason to refuse a champion that is already decided.
+   */
+  const champion = 'championRosterId' in result ? result.championRosterId : null
+  if (champion && leagueScoring && isKingOfTheHillLeague(leagueScoring)) {
+    try {
+      const { crownKingOfTheHillChampion } = await import('@/lib/king-of-the-hill/service')
+      await crownKingOfTheHillChampion({ seasonId: input.seasonId, championRosterId: champion })
+    } catch (error) {
+      console.error('[finalize-season] King of the Hill champion not crowned', {
+        leagueId: input.leagueId,
+        seasonId: input.seasonId,
+        error: error instanceof Error ? error.message : String(error),
+      })
     }
   }
 

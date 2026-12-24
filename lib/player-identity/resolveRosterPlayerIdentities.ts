@@ -9,6 +9,7 @@ import { queueUnmatchedPlayerIds } from './playerIdReviewQueue'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { resolveNflPlayerRefs } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotPlayerIdResolver'
 import { planRosterLabelResolution, type RosterPlayerLabels } from './rosterLabelResolution'
+import { readDeclaredRollingInsightsPlayers } from './declaredRollingInsightsPlayers'
 
 export type { RosterPlayerLabel, RosterPlayerLabels } from './rosterLabelResolution'
 
@@ -60,8 +61,9 @@ export type RosterPlayerIdentity = {
   position: string | null
   team: string | null
   /**
-   * Provider ids carried through for callers that need a headshot. Populated only on the Fantrax
-   * path, where the image lives under a DIFFERENT provider's id than the roster holds.
+   * Provider ids carried through for callers that need a headshot. Populated on the Fantrax path and
+   * for a declared Rolling Insights id, where the image lives under a DIFFERENT provider's id than the
+   * roster holds.
    *
    * ⚠ HERE SO THE FANTRAX LOOKUP STAYS ONE QUERY. `connectedRoster` needs name AND image from the
    * same `PlayerIdentityMap` row; splitting them would mean reading that table twice per roster to
@@ -242,6 +244,9 @@ export function isRegistryMatch(hit: RosterPlayerIdentity | null | undefined): b
  * The NFL ids still unmatched that the id itself, or the roster's labels, can name: team defences
  * (one shared id, the team code), declared `sleeper:<id>`s, pasted Yahoo players, and labelled
  * players — see `rosterLabelResolution.ts`. Fills `out` in place; never removes or downgrades a hit.
+ *
+ * In another sport a label gives the player's NAME and nothing else, like the provider-name fallback: no
+ * record of ours was matched, so nothing may price him or take his position for a matched one.
  */
 async function resolveFromLabels(
   platform: string | null | undefined,
@@ -250,7 +255,13 @@ async function resolveFromLabels(
   out: Map<string, RosterPlayerIdentity>,
   labels: RosterPlayerLabels | null | undefined,
 ): Promise<void> {
-  if (normalizeIdentitySport(sport) !== 'NFL') return
+  if (normalizeIdentitySport(sport) !== 'NFL') {
+    for (const id of ids) {
+      const name = out.has(id) ? null : labelName(labels?.[id])
+      if (name) out.set(id, { ...EMPTY, name })
+    }
+    return
+  }
   const pending = ids.filter((id) => !isRegistryMatch(out.get(id)))
   if (pending.length === 0) return
   const { direct, refs } = planRosterLabelResolution(platform, pending, labels)
@@ -327,16 +338,35 @@ async function resolveIdentities(
     return out
   }
 
+  /*
+   * A connected Yahoo basketball, baseball or hockey league: the roster itself says which of our records
+   * each identified player is, so he reads from the registry as a Fantrax player does. The rest of the
+   * roster goes on below, where Yahoo's own keys match nothing.
+   */
+  for (const [id, row] of await readDeclaredRollingInsightsPlayers(identitySport, ids).catch(() => new Map())) {
+    out.set(id, {
+      name: tidyRegistryName(row.canonicalName),
+      position: row.position?.trim() || null,
+      team: row.currentTeam?.trim() || null,
+      rollingInsightsId: row.rollingInsightsId,
+      cfbdId: row.cfbdId,
+      sleeperId: row.sleeperId?.trim() || null,
+      imageUrl: null,
+    })
+  }
+  const others = ids.filter((id) => !out.has(id))
+  if (others.length === 0) return out
+
   const direct = DIRECT_SLEEPER_PLATFORMS.has(provider)
   const crosswalk = direct
     ? new Map<string, string>()
-    : await crosswalkToSleeperIds(provider, identitySport, ids)
-  const sleeperIds = direct ? ids : [...crosswalk.values()]
+    : await crosswalkToSleeperIds(provider, identitySport, others)
+  const sleeperIds = direct ? others : [...crosswalk.values()]
   const players = sleeperIds.length
     ? await resolveSleeperRosterPlayers(sleeperIds, identitySport)
     : new Map()
 
-  for (const id of ids) {
+  for (const id of others) {
     const hit = players.get(direct ? id : (crosswalk.get(id) ?? ''))
     if (!hit) continue
     out.set(id, {
@@ -360,7 +390,7 @@ async function resolveIdentities(
    * pricing him is not.
    */
   if (!direct) {
-    const unresolved = ids.filter((id) => !out.has(id))
+    const unresolved = others.filter((id) => !out.has(id))
     if (unresolved.length > 0) {
       const names = await lookupProviderIdentityNames(provider, identitySport, unresolved)
       for (const [id, value] of names) out.set(id, { ...EMPTY, name: value.name })

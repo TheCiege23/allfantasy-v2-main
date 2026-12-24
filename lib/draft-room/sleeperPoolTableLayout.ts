@@ -61,7 +61,40 @@ type SleeperPoolTableLayoutExtras = {
    * dash: a whole column of "—" said nothing and cost 66px of the player table.
    */
   hideAfAdp?: boolean
+  /**
+   * A devy league's college basketball board: NBA DRAFT, RECRUIT and CLASS follow ADP. The board is ordered by
+   * the first two, and without them nothing on screen said why one prospect was listed above another.
+   */
+  prospectColumns?: boolean
 }
+
+/** The prospect columns, in the order the board is sorted by. Exported so a test can pin them. */
+export const PROSPECT_COLUMNS: readonly SleeperColumnSpec[] = [
+  {
+    key: 'draftChance',
+    label: 'NBA DRAFT',
+    width: 86,
+    align: 'right',
+    title: 'Chance of being picked in the NBA drafts he has left, measured from recruits of his rank and class since 2017. The board is listed in this order.',
+    statLabel: 'NBA draft chance',
+  },
+  {
+    key: 'recruitRank',
+    label: 'RECRUIT',
+    width: 74,
+    align: 'right',
+    title: 'National recruiting rank in his high-school class (1 is best)',
+    statLabel: 'recruiting rank',
+  },
+  {
+    key: 'classYear',
+    label: 'CLASS',
+    width: 92,
+    align: 'right',
+    title: 'Year in college',
+    statLabel: 'class',
+  },
+]
 
 export function buildSleeperPoolTableLayout(
   draftSport: string,
@@ -126,6 +159,8 @@ export function buildSleeperPoolTableLayout(
       statLabel: 'chance available at your next pick',
     })
   }
+
+  if (extras?.prospectColumns) base.push(...PROSPECT_COLUMNS)
 
   if (showBye) {
     base.push({

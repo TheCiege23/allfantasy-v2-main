@@ -27,6 +27,7 @@ import { isBestBallSettings } from "@/lib/core-app/lineupMode"
 import { leagueVariantFor } from "@/lib/core-app/valueBook"
 import { readConfirmedLeagueConcept } from "@/lib/league/leagueConceptOptions"
 import { leagueTypeBasis } from "@/lib/league/leagueTypeGrading"
+import { storedFantraxPlayoffStart } from "@/lib/league-import/fantrax/fantraxSeasonCalendar"
 import { sleeperIdWhere } from "@/lib/player-identity/externalIdNamespace"
 
 // ─── League grounding sub-types ───────────────────────────────────────────────
@@ -254,6 +255,10 @@ function firstBoolean(...values: unknown[]): boolean {
  */
 export function resolveSettings(league: Record<string, unknown>): LeagueGroundingSettings {
   const settings = asRecord(league.settings)
+  const season = firstNumber(league.season)
+  const fantraxPlayoffStart = season == null
+    ? undefined
+    : storedFantraxPlayoffStart({ platform: firstString(league.platform), season, settings }, season)
   const storedType = typeof league.leagueType === 'string' ? league.leagueType : typeof league.format === 'string' ? league.format : null
   const confirmedType = readConfirmedLeagueConcept(settings)
   const type = leagueTypeBasis({ settings, leagueType: storedType }).type
@@ -300,7 +305,10 @@ export function resolveSettings(league: Record<string, unknown>): LeagueGroundin
      */
     isKeeper: variant.keeper || (!confirmedType && firstBoolean(league.isKeeper, settings.is_keeper, settings.isKeeper)),
     playoffTeams: league.playoffTeams != null ? Number(league.playoffTeams) : null,
-    playoffWeekStart: firstNumber(league.playoffWeekStart, league.playoffStartWeek),
+    // Fantrax never fills the column, so it read "week 14" for every imported Fantrax league.
+    playoffWeekStart: fantraxPlayoffStart !== undefined
+      ? fantraxPlayoffStart
+      : firstNumber(league.playoffWeekStart, league.playoffStartWeek),
     rosterSlots: firstNumber(league.rosterSlots, league.rosterSize, rosterSettings.rosterSize, rosterSettings.totalSlots),
     benchSlots: firstNumber(league.benchSlots, rosterSettings.benchSlots),
     irSlots: league.irSlots != null ? Number(league.irSlots) : null,
@@ -394,6 +402,7 @@ async function loadLeagueRow(leagueId: string): Promise<Record<string, unknown> 
         id: true,
         name: true,
         sport: true,
+        platform: true,
         leagueType: true,
         leagueSize: true,
         scoring: true,

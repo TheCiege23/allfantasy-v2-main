@@ -1,7 +1,10 @@
 import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { crosswalkToSleeperIds } from './rosterIdCrosswalk'
+import { connectedRosterPlayers } from './connectedRoster'
+import { declaredRollingInsightsId } from '@/lib/player-identity/declaredRollingInsightsId'
 import { normalizeIdentitySport, resolveFantraxIdentities } from '@/lib/player-identity/resolveRosterPlayerIdentities'
+import { isDailyFormSport } from '@/lib/projections/dailySportForm'
 
 /**
  * `rosterId` → `sleeperId` for the matchup board: the shared crosswalk, plus Fantrax NFL.
@@ -33,11 +36,16 @@ export async function lineupCrosswalkToSleeperIds(
   return out
 }
 
-/** A starter as the identity registry names him: no Sleeper id, so no headshot, projection or injury status. */
-export type LineupRegistryName = { name: string; position: string | null; team: string | null }
+/** A starter as the identity registry names him, with no Sleeper id behind him. */
+export type LineupRegistryName = { name: string; position: string | null; team: string | null; imageUrl?: string | null }
 
 /**
- * Names for the Fantrax NFL starters `lineupCrosswalkToSleeperIds` could not translate.
+ * Names for the starters `lineupCrosswalkToSleeperIds` could not translate: Fantrax NFL, and every Fantrax or
+ * connected Yahoo lineup of basketball, hockey or baseball.
+ *
+ * 🛑 THOSE THREE SPORTS HAVE NO SLEEPER ID TO TRANSLATE TO, so the board said "None of the 10 players in this lineup
+ * could be identified" of a lineup whose every player is in our registry. The registry row is the player here: name,
+ * position, club and face.
  *
  * The registry knows many Fantrax players by name with no Sleeper id beside it (staging 2026-11-20: 88 of the
  * 204 players in one league's first six draft rounds). The board showed those as a blank row — "2 of 18 players in
@@ -53,7 +61,16 @@ export async function lineupRegistryNames(
 ): Promise<Map<string, LineupRegistryName>> {
   const out = new Map<string, LineupRegistryName>()
   const identitySport = normalizeIdentitySport(sport)
-  if (platform.trim().toLowerCase() !== 'fantrax' || identitySport !== 'NFL' || rosterIds.length === 0) return out
+  const from = platform.trim().toLowerCase()
+  if (isDailyFormSport(identitySport) && (from === 'fantrax' || rosterIds.some((id) => declaredRollingInsightsId(id)))) {
+    for (const player of await connectedRosterPlayers(from, identitySport, rosterIds)) {
+      // The list renderer's stand-in for an id nobody holds.
+      if (player.name === `Player ${player.id}`) continue
+      out.set(player.id, { name: player.name, position: player.position, team: player.team, imageUrl: player.imageUrl })
+    }
+    return out
+  }
+  if (from !== 'fantrax' || identitySport !== 'NFL' || rosterIds.length === 0) return out
   for (const [rosterId, identity] of await resolveFantraxIdentities(identitySport, rosterIds)) {
     if (identity.name) out.set(rosterId, { name: identity.name, position: identity.position, team: identity.team })
   }

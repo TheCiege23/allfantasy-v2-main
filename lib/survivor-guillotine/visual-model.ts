@@ -77,6 +77,11 @@ function tribeIndex(tribeId: string): number {
   return tribeId.startsWith('gauntlet-') ? Math.max(0, n - 1) : n
 }
 
+/** A tribe's colour as text. Buff colours are drawn for the dark board; light mode deepens them (`--sg-name`, app/globals.css). */
+export function sgNameInk(color: string): string {
+  return `color-mix(in srgb, ${color} var(--sg-name, 100%), #000)`
+}
+
 export function sgTribeArt(tribeId: string, names?: Record<string, string>): SGTribeArt {
   if (tribeId === 'merged') {
     return { tribeId, name: names?.[tribeId] || 'Ember', buffSrc: `${SG_ART}/buff-ember.svg`, symbolSrc: `${SG_ART}/tribes/sym-flame.svg`, color: HEX.orange }

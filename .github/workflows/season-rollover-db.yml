@@ -24,17 +24,6 @@ jobs:
     name: Keeper and dynasty on disposable PostgreSQL
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:18
-        env:
-          POSTGRES_USER: rollover
-          POSTGRES_PASSWORD: rollover-test-only
-          POSTGRES_DB: dynasty_rollover_audit
-        ports: ['55495:5432']
-        options: >-
-          --health-cmd "pg_isready -U rollover -d dynasty_rollover_audit"
-          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgresql://rollover:rollover-test-only@127.0.0.1:55495/dynasty_rollover_audit
       DIRECT_URL: postgresql://rollover:rollover-test-only@127.0.0.1:55495/dynasty_rollover_audit
@@ -42,6 +31,7 @@ jobs:
       RUN_DYNASTY_ROLLOVER_DB: '1'
     steps:
       - uses: actions/checkout@v4
+      - run: bash scripts/ci/start-postgres.sh 18 "$DATABASE_URL"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc

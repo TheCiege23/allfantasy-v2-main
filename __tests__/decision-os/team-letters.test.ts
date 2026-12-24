@@ -312,11 +312,11 @@ describe('reading the two teams', () => {
   it('tells the rest of the league the letter and the standing, not what each player does for that team', () => {
     const mine = letters(vetForPick(), contending, null)
     expect(mine.rosterFit).toBeTruthy()
-    const seen = asOtherTeam(mine, contending) as Graded
+    const seen = asOtherTeam(mine, { window: contending }) as Graded
     expect(seen.letter).toBe(mine.letter)
     expect(seen.rosterFit).toBeNull()
     expect(seen.standingNotes).toEqual({ you: windowSentence(contending, 'they') })
-    expect(asOtherTeam({ graded: false, reason: 'x', basis: null }, contending)).toEqual({ graded: false, reason: 'x', basis: null })
+    expect(asOtherTeam({ graded: false, reason: 'x', basis: null }, { window: contending })).toEqual({ graded: false, reason: 'x', basis: null })
   })
 
   it('says nothing when the league cannot be read, and still grades without a goal', async () => {

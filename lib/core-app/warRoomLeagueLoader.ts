@@ -153,6 +153,7 @@ export async function loadWarLeagueStrategy(args: {
   const format: FormatBrief | null = outlook
     ? buildFormatBrief({
         model,
+        league: { sport: league.sport ?? null, settings: league.settings, platform: league.platform },
         scoringSettings: extractScoringSettings(league.settings) as Record<string, unknown> | null,
         playoffTeams: row?.playoffTeams ?? null,
         byeTeams: row?.byeTeams ?? null,

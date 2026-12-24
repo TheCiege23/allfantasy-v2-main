@@ -5,6 +5,7 @@
  * the import flow already holds — and it turned up a defect on the way: every
  * trade this importer has ever read arrived with `adds` and `drops` EMPTY.
  */
+import { yahooSiteFor } from '@/lib/league-links/sourceLinkResolver'
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -142,7 +143,9 @@ describe('⚠ a Yahoo offer must not be labelled Sleeper', () => {
   })
 
   it('links out to Yahoo, not to Sleeper', () => {
-    expect(ROUTE).toContain('football.fantasysports.yahoo.com')
+    // The league's own site: football here, basketball for a basketball league.
+    expect(ROUTE).toContain('const yahooBase = yahooSiteFor(league.sport)')
+    expect(yahooSiteFor('NFL')).toBe('https://football.fantasysports.yahoo.com/f1')
   })
 
   it('still names the platforms it cannot read', () => {

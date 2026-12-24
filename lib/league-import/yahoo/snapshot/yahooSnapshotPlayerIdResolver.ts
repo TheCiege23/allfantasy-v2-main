@@ -15,6 +15,8 @@ import { looseNflNameKey, nflNameParts } from '@/lib/player-identity/nflFantraxI
 import { readRowsByLooseName, readRowsBySurname } from '@/lib/player-identity/linkNflFantraxIdentities'
 import { declaredSleeperId } from '@/lib/core-app/declaredSleeperId'
 import type { YahooImportPayload } from '@/lib/league-import/adapters/yahoo/types'
+import { planYahooProPlayerIds, type YahooProPlayerIdCoverage } from '../yahooProPlayerIds'
+import { yahooProSport, type YahooProSport } from '../yahooProSports'
 import {
   applyYahooSnapshotPlayerIds,
   collectYahooConnectedPlayerRefs,
@@ -65,15 +67,64 @@ export async function resolveNflPlayerRefs(refs: readonly YahooPastePlayerRef[])
   return out
 }
 
-type ResolvedPayload = { payload: YahooImportPayload; coverage: YahooSnapshotPlayerIdCoverage | null }
+type ResolvedPayload = {
+  payload: YahooImportPayload
+  coverage: YahooSnapshotPlayerIdCoverage | YahooProPlayerIdCoverage | null
+}
 
 export async function resolveYahooSnapshotPlayerIds(payload: YahooImportPayload): Promise<ResolvedPayload> {
   return resolvePayload('pasted', payload, collectYahooPastePlayerRefs)
 }
 
-/** A league read from Yahoo's API: its `470.p.40896` keys → our ids, by the rule a paste uses. */
+/**
+ * A league read from Yahoo's API: its `470.p.40896` keys → our ids. NFL by the rule a paste uses, to Sleeper
+ * ids; basketball, baseball and hockey by the pro matcher, to Rolling Insights ids. Any other sport is left
+ * as Yahoo sent it.
+ */
 export async function resolveYahooConnectedPlayerIds(payload: YahooImportPayload): Promise<ResolvedPayload> {
-  return resolvePayload('connected', payload, collectYahooConnectedPlayerRefs)
+  const sport = payload.league.sport.trim().toUpperCase()
+  const pro = yahooProSport(sport)
+  if (pro) return resolveProPayload(pro, payload)
+  return sport === 'NFL' ? resolvePayload('connected', payload, collectYahooConnectedPlayerRefs) : { payload, coverage: null }
+}
+
+/**
+ * Basketball, baseball and hockey players named by name, club and position → the id our rosters store for
+ * each (`rolling_insights:<id>`). Anyone not matched to exactly one record is absent. Throws on a failed read.
+ *
+ * ⚠ READS THE SPORT'S WHOLE REGISTRY (2,000 to 7,000 rows of five short columns), like the trade board does.
+ * A league rosters players from every club, and the matcher compares surnames in a form Postgres does not
+ * store (accents, punctuation, hyphens and "Jr." removed), so a name filter would miss the spellings the
+ * matcher exists to catch.
+ */
+export async function resolveYahooProPlayerRefs(sport: YahooProSport, refs: readonly YahooPastePlayerRef[]) {
+  const identities = refs.length
+    ? await prisma.playerIdentityMap.findMany({
+        where: { sport, rollingInsightsId: { not: null } },
+        select: { id: true, canonicalName: true, currentTeam: true, position: true, rollingInsightsId: true },
+      })
+    : []
+  return planYahooProPlayerIds(sport, refs, identities)
+}
+
+async function resolveProPayload(sport: YahooProSport, payload: YahooImportPayload): Promise<ResolvedPayload> {
+  try {
+    const refs = collectYahooConnectedPlayerRefs(payload)
+    if (refs.length === 0) return { payload, coverage: null }
+    const { ids, coverage } = await resolveYahooProPlayerRefs(sport, refs)
+    console.info(
+      '[YahooImport] connected %s player ids: %d seen, %d resolved, %d unmatched, %d ambiguous',
+      sport,
+      coverage.provided,
+      coverage.resolved,
+      coverage.unmatched,
+      coverage.ambiguous,
+    )
+    return { payload: applyYahooSnapshotPlayerIds(payload, ids), coverage }
+  } catch (error) {
+    console.warn('[YahooImport] connected %s player id resolution skipped:', sport, error instanceof Error ? error.message : 'unknown error')
+    return { payload, coverage: null }
+  }
 }
 
 async function resolvePayload(

@@ -13,6 +13,11 @@ import { currentSleeperRoster } from './currentSleeperRoster'
 import { prisma } from '@/lib/prisma'
 import { leagueDisplayName, type SectionState, type UnavailableSection } from './leagueHome'
 import { isRuledOut } from './injuryStatus'
+import { readRegistryInjuryStatus } from './registryInjuryStatus'
+import { canStartIn } from './seatEligibility'
+import { isFootball, startingSeats } from './slotEligibility'
+import { declaredRollingInsightsId } from '@/lib/player-identity/declaredRollingInsightsId'
+import { importedSeats, readImportedRosterMetadata } from '@/lib/league-import/importedPlayerMetadata'
 import { isTeamlessNflPlayer } from './teamlessPlayer'
 import { loadPlayoffStakes } from '@/lib/chimmy-alerts/loadPlayoffStakes'
 import { namesBySleeperId, readInjuryStatusById } from './injuryStatusById'
@@ -22,7 +27,8 @@ import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import { computeLeagueProjectedPoints, extractScoringSettings, hasScoringRules } from '@/lib/projections/leagueScoring'
 import { resolveVenueForTeam } from '@/lib/weather/venueResolver'
 import { resolveSportsWeek, type SportsWeek } from './sportsWeek'
-import { describeScoringDifferences, hasIdpScoring, isIdpPosition } from './scoringNotes'
+import { leagueScoringNotes } from './leagueScoringNotes'
+import { hasIdpScoring, isIdpPosition } from './scoringNotes'
 import type { TaxiTenure } from './taxiTenure'
 import { loadTaxiTenureView } from '@/lib/taxi/taxiMaxYears'
 import { loadKnownYearsExp } from '@/lib/roster-lineup-engine/playerYearsExp'
@@ -70,7 +76,6 @@ import { optimizeLineup, type LineupOptimization } from '@/lib/decision-os/lineu
 import { createRenderTimer, type RenderTimer } from './renderTiming'
 import {
   BENCH_SWAP_POINTS,
-  isEligibleForSlot,
   orderStartingSlots,
   startingSlotTemplate,
   storedStarterSlotLabels,
@@ -105,6 +110,8 @@ export type LineupPlayer = {
   sleeperId: string
   name: string
   position: string | null
+  /** The seats his own platform says he may fill ("PG", "SG", "UTIL"). Basketball, hockey and baseball imports only. */
+  eligibleSlots?: string[]
   team: string | null
   /**
    * The league's sport, carried per player so the crest resolves off the right
@@ -577,6 +584,8 @@ async function resolvePlayers(
    * opponent pricing call; a private timer then holds the rejection handlers and never logs.
    */
   renderTimer?: RenderTimer,
+  /** Who the import said each player is, by roster id. The last word on a name, never on a price. */
+  importedLabels: ReturnType<typeof readImportedRosterMetadata> = {},
 ): Promise<Map<string, LineupPlayer>> {
   /*
    * ⚠ IN AN IDP LEAGUE THE GENERIC NUMBER IS NOT A PROJECTION OF ANYTHING for a
@@ -604,8 +613,13 @@ async function resolvePlayers(
   const timer = renderTimer ?? createRenderTimer('my-team-players')
   const isFantrax = platform.toLowerCase() === 'fantrax'
   const nativeCollege = isNativePlatform(platform) && String(sport).toUpperCase() === 'NCAAF'
-  const fantraxPlayersRead = isFantrax
-    ? timer.time('fantraxPlayers', connectedRosterPlayers('fantrax', sport, ids).catch(() => []))
+  /*
+   * A connected Yahoo basketball, baseball or hockey roster names our own player records
+   * (`rolling_insights:<id>`), so it is read from the registry exactly as a Fantrax roster is.
+   */
+  const registryRoster = isFantrax || ids.some((id) => declaredRollingInsightsId(id))
+  const registryPlayersRead = registryRoster
+    ? timer.time('fantraxPlayers', connectedRosterPlayers(platform.toLowerCase(), sport, ids).catch(() => []))
     : Promise.resolve([])
   const collegeProjectionsRead = (isFantrax || nativeCollege) && String(sport).toUpperCase() === 'NCAAF' && scoringSettings
     ? timer.time('collegeProjections', lookupNcaafProjections(ids, null, isFantrax ? 'fantrax' : 'pool').catch(() => new Map()))
@@ -962,10 +976,10 @@ async function resolvePlayers(
     if (resolved && !out.has(rosterId)) out.set(rosterId, resolved)
   }
 
-  if (isFantrax) {
-    const players = await fantraxPlayersRead
+  if (registryRoster) {
+    const players = (await registryPlayersRead).filter((player) => player.name !== `Player ${player.id}`)
+    const injuries = await timer.time('registryInjuries', readRegistryInjuryStatus(sport, players).catch(() => new Map<string, string>()))
     for (const player of players) {
-      if (player.name === `Player ${player.id}`) continue
       /*
        * A translated player keeps ONE entry, edited in place. The bye and scoring passes below find
        * him by his Sleeper id and the lineup finds him by his Fantrax id; a copy here would leave
@@ -977,10 +991,11 @@ async function resolvePlayers(
         existing.logoUrl = player.logoUrl
         continue
       }
+      const injuryStatus = injuries.get(player.id) ?? null
       out.set(player.id, {
         sleeperId: player.id, name: player.name, position: player.position, team: player.team,
         sport, imageUrl: player.imageUrl, logoUrl: player.logoUrl, gameContext: null, kickoff: null,
-        preseason: false, venue: null, injuryStatus: null, ruledOut: false, projectedPoints: null,
+        preseason: false, venue: null, injuryStatus, ruledOut: isRuledOut(injuryStatus), projectedPoints: null,
         afProjectedPoints: null, indoors: null, weather: null, market: null, onBye: false,
       })
     }
@@ -1094,9 +1109,10 @@ async function resolvePlayers(
     })
   }
 
+  /* Or the import described him: Yahoo names every player it lists, matched to our records or not. */
   for (const id of ids) {
     if (out.has(id)) continue
-    const described = parseDescriptiveId(id)
+    const described = parseDescriptiveId(id) ?? importedLabels[id]
     if (!described) continue
     out.set(id, {
       sleeperId: id,
@@ -1118,6 +1134,14 @@ async function resolvePlayers(
       market: null,
       onBye: false,
     })
+  }
+
+  /* Where else his platform lets him play, for every start/sit rule below. Football has its own table (`canStartIn`). */
+  if (!isFootball(sport)) {
+    for (const [id, player] of out) {
+      const seats = importedSeats(importedLabels[id])
+      if (seats.length > 0) player.eligibleSlots = seats
+    }
   }
 
   return out
@@ -1334,6 +1358,7 @@ async function loadMyTeamData(
         sourceLeagueId: linkLeagueId,
         leagueName: leagueDisplayName(league.name),
         season: league.season,
+        sport,
         /* "Fix Lineup in <league>" — the action this screen is actually about. */
         action: 'lineup',
       }),
@@ -1430,12 +1455,12 @@ async function loadMyTeamData(
   }
   const sourceScreen = resolveSourceScreenLink({
     platform: league.platform, sourceLeagueId: linkLeagueId,
-    leagueName: leagueDisplayName(league.name), season: league.season,
+    leagueName: leagueDisplayName(league.name), season: league.season, sport,
     teamId: myTeamRow.externalId, screen: base.league.bestBall ? 'league' : 'lineup',
   })
   base.league.sourceLink = sourceScreen?.verified ? sourceScreen : resolveSourceLink({
     platform: league.platform, sourceLeagueId: linkLeagueId,
-    leagueName: leagueDisplayName(league.name), season: league.season, action: 'league',
+    leagueName: leagueDisplayName(league.name), season: league.season, sport, action: 'league',
   })
   const roster = isSleeper && !savedRosterOnly
     ? (liveRoster ? { playerData: liveRoster } : null)
@@ -1629,6 +1654,7 @@ async function loadMyTeamData(
     String(league.platform ?? ''),
     league.platformLeagueId,
     timer,
+    readImportedRosterMetadata(pd, String(league.platform ?? '')),
   ))
 
   /*
@@ -1739,7 +1765,9 @@ async function loadMyTeamData(
    * put the QB fifth. Re-ordering the DISPLAY slots only — `starterIds` keeps its stored order,
    * which the native-lineup alignment check below compares against.
    */
-  const starterSlots = slotTemplate || isNativePlatform(league.platform) ? builtSlots : orderStartingSlots(builtSlots)
+  const starterSlots = slotTemplate || isNativePlatform(league.platform)
+    ? builtSlots
+    : orderStartingSlots(builtSlots, isFootball(sport) ? undefined : startingSeats(league.settings, sport) ?? [])
 
   /*
    * ⚠ TAXI WAS MISSING FROM THIS FILTER AND EVERY TAXI PLAYER RENDERED TWICE.
@@ -1843,7 +1871,7 @@ async function loadMyTeamData(
       // A player on no NFL club has no game: the same guaranteed zero (`noTeam`).
       if (benchProj == null || bench.onBye || bench.ruledOut || bench.noTeam) continue
       if (hasStarted(bench, adviceAt)) continue
-      if (!isEligibleForSlot(slot.slotLabel, bench.position, sport)) continue
+      if (!canStartIn(slot.slotLabel, bench, sport)) continue
       if (benchProj <= starterProj) continue
       benchCandidates.push({
         slotIndex,
@@ -1931,7 +1959,7 @@ async function loadMyTeamData(
    */
   const projectedIds = starterIds.filter((id) => id !== '0')
 
-  const scoringNotes = describeScoringDifferences(scoringSettings)
+  const scoringNotes = leagueScoringNotes({ sport, settings: league.settings, platform: league.platform }, scoringSettings)
   const nativeSections=getNormalizedLineupSections(pd)
   const nativeIdsAligned=JSON.stringify(nativeSections.starters.map(p=>String(p.id)))===JSON.stringify(starterIds)
   if (String(sport).toUpperCase() === 'NCAAF') {

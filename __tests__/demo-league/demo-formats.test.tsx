@@ -39,7 +39,7 @@ vi.mock('next/navigation', () => ({
   },
 }))
 
-const CATALOG_IDS = ['redraft', 'pirate', 'dynasty', 'keeper', 'best_ball', 'idp', 'salary_cap', 'devy', 'c2c', 'guillotine', 'survivor_guillotine', 'zombie', 'survivor', 'big_brother']
+const CATALOG_IDS = ['redraft', 'pirate', 'dynasty', 'keeper', 'best_ball', 'idp', 'salary_cap', 'devy', 'c2c', 'guillotine', 'survivor_guillotine', 'zombie', 'survivor', 'big_brother', 'king_of_the_hill']
 
 describe('format demos', () => {
   it('cover every create-league concept, each with a wizard type the wizard accepts', async () => {

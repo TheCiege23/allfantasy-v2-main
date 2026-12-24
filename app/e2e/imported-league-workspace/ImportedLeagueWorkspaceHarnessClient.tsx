@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import type { UserLeague, UserLeagueTeam } from '@/app/dashboard/types'
+import CoreLeagueContextBar from '@/components/core-app/CoreLeagueContextBar'
 import { NativeLeagueWorkspace } from '@/components/league/native/NativeLeagueWorkspace'
 import { NativeLeagueHome } from '@/components/league/native/NativeLeagueHome'
 import { WhatsNextPanel } from '@/components/league/whats-next/WhatsNextPanel'
@@ -68,7 +69,7 @@ const TEAMS: UserLeagueTeam[] = [
 ]
 
 /** Harness only (app/e2e is 404 in production): the real workspace and League home for an imported league, no database. */
-export default function ImportedLeagueWorkspaceHarnessClient({ member = false, extras = false }: { member?: boolean; extras?: boolean }) {
+export default function ImportedLeagueWorkspaceHarnessClient({ member = false, extras = false, lastSyncedAt = null, bar = false }: { member?: boolean; extras?: boolean; lastSyncedAt?: string | null; bar?: boolean }) {
   const [activeTab, setActiveTab] = useState('native_home')
   const [picked, setPicked] = useState<string | null>(null)
   const [idpView, setIdpView] = useState<IdpViewMode>('full')
@@ -82,10 +83,18 @@ export default function ImportedLeagueWorkspaceHarnessClient({ member = false, e
       ].map(item => ({ ...item, onSelect: () => setPicked(item.id) }))
     : null
   const tabIds = TABS.map(tab => tab.id)
+  if (bar) return (
+    <main className="af-core" style={{ minHeight: '100dvh', padding: 16 }}>
+      <CoreLeagueContextBar leagueId={IMPORTED.id} leagueName={IMPORTED.name ?? ''} platform="fantrax" coverageHref="#" syncLabel=""
+        syncStale={lastSyncedAt != null} lastSyncedAt={lastSyncedAt} gameDayActive={false} surface="matchup"
+        workspaceLink={<a className="af-lt-workspace-open" href="#">Open League</a>} />
+    </main>
+  )
   return (
     <NativeLeagueWorkspace
       native={false}
       sourceLeagueId="e2e-fantrax-league"
+      lastSyncedAt={lastSyncedAt}
       importActions={null}
       memberMenu={memberMenu}
       headingExtras={extras ? <DevyBucketCounts stats={{ active: 18, taxi: 3, devy: 6 }} /> : null}
@@ -110,7 +119,7 @@ export default function ImportedLeagueWorkspaceHarnessClient({ member = false, e
             draftDateIso={null}
             availableTabIds={tabIds}
             onSelectTab={setActiveTab}
-            imported={{ platform: 'fantrax', sourceLeagueId: 'e2e-fantrax-league', season: 2026, name: IMPORTED.name, status: 'in_season' }}
+            imported={{ platform: 'fantrax', sport: IMPORTED.sport ?? null, sourceLeagueId: 'e2e-fantrax-league', season: 2026, name: IMPORTED.name, status: 'in_season' }}
           />
           <NativeLeagueHome
             league={IMPORTED}

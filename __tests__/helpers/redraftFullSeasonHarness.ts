@@ -54,6 +54,7 @@ import { buildRedraftSettingsSnapshot } from '@/lib/league-concepts/redraftDefau
 import { buildDailyRedraftSettingsSnapshot } from '@/lib/league-concepts/dailySportRedraftDefaults'
 import { getDefaultLeagueSettings } from '@/lib/sport-defaults/LeagueDefaultSettingsService'
 import { applyPlayoffShapeToSettings, redraftPlayoffShapeFor, type RedraftPlayoffShape } from '@/lib/league-defaults/redraftPlayoffFit'
+import { firstRoundByesForTeams, playoffRoundsForTeams } from '@/lib/playoff-runtime/playoffFit'
 import { defaultMedianGameFor } from '@/lib/league/oddTeamLeagues'
 import { getRedraftSportConfig } from '@/lib/redraft/sportConfig'
 import { allowedPositionsForSlot } from '@/lib/redraft/lineupValidation'
@@ -87,6 +88,11 @@ export type FullSeasonSimInput = {
   medianGame?: boolean
   /** The odd-team extra matchup (lib/redraft/oddTeamExtraMatchupRules.ts). Default: off. */
   extraMatchup?: ExtraMatchupSettings | null
+  /**
+   * A playoff field the commissioner chose instead of the size's default, an odd one included (creation only
+   * ever fits an even field). It must play as many rounds as the default, so the season's weeks stand.
+   */
+  playoffTeams?: number
   seed?: number
   /** Regular-season weeks in which every team scores exactly the same (every game a tie). */
   tieWeeks?: number[]
@@ -109,6 +115,12 @@ export type FullSeasonSimInput = {
   beforeSeason?: (ctx: SimHookContext) => Promise<void>
   /** Runs after each regular-season week is scored and its standings written (and after that week's moves). */
   afterRegularWeek?: (ctx: SimHookContext & { week: number }) => Promise<void>
+  /** Runs after each playoff week is scored and the bracket has advanced as far as it can. */
+  afterPlayoffWeek?: (ctx: SimHookContext & { week: number }) => Promise<void>
+  /** Runs once the playoff bracket is drawn, before its first week is played. */
+  afterBracketDrawn?: (ctx: SimHookContext) => Promise<void>
+  /** Runs once the season is finalized and its champion known, before the league is renewed. */
+  afterSeasonFinalized?: (ctx: SimHookContext & { championRosterId: string | null }) => Promise<void>
   /**
    * A format with no fantasy playoffs (Zombie: `lib/zombie/zombieSeasonSchedule.ts`, `hasPlayoffs: false`).
    * The season is `seasonWeeks` regular weeks (default: the sport's fitted season length) and its
@@ -141,7 +153,7 @@ export type SimWeekSnapshot = {
 }
 
 export type FullSeasonSimResult = {
-  input: Required<Omit<FullSeasonSimInput, 'extraMatchup' | 'tieWeeks' | 'tiePlayoffs' | 'dynasty' | 'leagueType' | 'leagueVariant' | 'extraSettings' | 'footballKickoff' | 'beforeSeason' | 'afterRegularWeek' | 'noPlayoffs' | 'seasonWeeks'>> & {
+  input: Required<Omit<FullSeasonSimInput, 'extraMatchup' | 'playoffTeams' | 'tieWeeks' | 'tiePlayoffs' | 'dynasty' | 'leagueType' | 'leagueVariant' | 'extraSettings' | 'footballKickoff' | 'beforeSeason' | 'afterRegularWeek' | 'afterBracketDrawn' | 'afterPlayoffWeek' | 'afterSeasonFinalized' | 'noPlayoffs' | 'seasonWeeks'>> & {
     dynasty: boolean
     extraMatchup: ExtraMatchupSettings | null
     tieWeeks: number[]
@@ -481,10 +493,17 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
         : buildRedraftSettingsSnapshot({ sport, teamCount } as Parameters<typeof buildRedraftSettingsSnapshot>[0])
   // NCAAF is not fitted by `redraftPlayoffShapeFor`: its bracket ends on week 13 by its own rule
   // (`ncaafPlayoffWindow.ts`), and the football concept carries that shape — read it from there.
-  const fittedShape =
+  const defaultShape =
     redraftPlayoffShapeFor({ sport, leagueSize: teamCount, leagueType: dynasty ? 'dynasty' : 'redraft' }) ??
     (sport === 'NCAAF' ? conceptPlayoffShape(concept) : null)
-  if (!fittedShape) throw new Error(`no playoff shape for ${sport} ${teamCount}`)
+  if (!defaultShape) throw new Error(`no playoff shape for ${sport} ${teamCount}`)
+  const chosenField = input.playoffTeams
+  if (chosenField != null && (playoffRoundsForTeams(chosenField) !== playoffRoundsForTeams(defaultShape.playoffTeams) || chosenField > teamCount)) {
+    throw new Error(`a ${chosenField}-team bracket does not play the rounds ${sport} ${teamCount} is fitted to`)
+  }
+  const fittedShape: RedraftPlayoffShape = chosenField == null
+    ? defaultShape
+    : { ...defaultShape, playoffTeams: chosenField, firstRoundByes: firstRoundByesForTeams(chosenField) }
   // The season actually played. A no-playoffs format runs every week as a regular week and puts the
   // playoff start one past the last week (`finalizeDraftToRedraftSeason`); the league row keeps the
   // creation defaults it was made with.
@@ -1047,6 +1066,7 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
   if (corrected) {
     await p.redraftMatchup.update({ where: { id: corrected.id }, data: { homeScore: corrected.awayScore, awayScore: corrected.homeScore } })
   }
+  if (input.afterBracketDrawn) await input.afterBracketDrawn(hookContext)
   const scoring: FullSeasonSimResult['bracket']['scoring'] = []
   const playoffWeekStandings: FullSeasonSimResult['playoffWeekStandings'] = []
   for (let week = shape.playoffStartWeek; week <= shape.seasonWeeks; week++) {
@@ -1068,8 +1088,13 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
       if (!advanced.ok) break
     }
     scoring.push({ week, outcome: scored.outcome, lower: scored.lowerBracket?.outcome, advances })
+    if (input.afterPlayoffWeek) await input.afterPlayoffWeek({ ...hookContext, week })
   }
   const finalized = await finalizeNflRedraftPlayoffRuntimeSeason({ seasonId, actorUserId: commissionerId })
+  if (input.afterSeasonFinalized) {
+    const championRosterId = finalized.ok && 'championRosterId' in finalized ? (finalized.championRosterId as string | null) ?? null : null
+    await input.afterSeasonFinalized({ ...hookContext, championRosterId })
+  }
   const seasonAtEnd = { ...db.table('redraftSeason').find((r) => r.id === seasonId)! }
   const roundsAtEnd = db.table('redraftPlayoffRound').filter((r) => r.seasonId === seasonId).map((r) => ({ ...r }))
   const matchupsAtEnd = db.table('redraftPlayoffMatchup').filter((r) => r.seasonId === seasonId).map((r) => ({ ...r }))

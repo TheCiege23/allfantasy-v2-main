@@ -16,6 +16,7 @@ type RunSummary = {
   outsideWeeklyWindow?: boolean
   failed?: boolean
   warnings?: number
+  blocked?: number
 }
 
 type RecheckResult = { ok: boolean; runs: RunSummary[] }
@@ -46,15 +47,18 @@ async function checkCollege(): Promise<RecheckResult> {
       rowsRead: runs.reduce((n, r) => n + (r.checked ?? 0), 0),
       rowsWritten: runs.flatMap(r => r.writer ?? []).reduce((n, r) => n + r.written + (r.boxesWritten ?? 0), 0),
       errors: runs.flatMap(r => r.error ? [r.error] : []),
-      warnings: runs.flatMap(r => r.warnings ?? []),
+      // A source that refuses us outright keeps the row partial, after any warning that a retry could clear.
+      warnings: [...runs.flatMap(r => r.warnings ?? []), ...runs.flatMap(r => r.blocked ?? [])],
       metadata: { runs },
     }),
   )
   return {
+    // `blocked` is reported but not retried: the 503 only makes the dispatcher ask the same refused source again.
     ok: runs.every(r => !r.error && !r.warnings?.length),
     runs: runs.map(r => ({
       sport: r.sport, week: r.week, checked: r.checked, projected: r.projected,
       outsideWeeklyWindow: r.weeklyWindow === false, failed: Boolean(r.error), warnings: r.warnings?.length ?? 0,
+      blocked: r.blocked?.length ?? 0,
     })),
   }
 }

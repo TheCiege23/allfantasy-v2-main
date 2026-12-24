@@ -40,8 +40,20 @@ describe('imported roster to game-log identity bridge', () => {
   })
 
   it('refuses providers without a verified identity column', async () => {
-    const bridge = await bridgeImportedGameLogIds({ provider: 'yahoo', sport: 'NBA', rosterIds: ['55'] })
-    expect(bridge.unresolved).toEqual(['55'])
+    for (const [provider, id] of [['yahoo', '55'], ['yahoo', '466.p.55'], ['cbs', '55']]) {
+      const bridge = await bridgeImportedGameLogIds({ provider: provider!, sport: 'NBA', rosterIds: [id!] })
+      expect(bridge.unresolved).toEqual([id])
+    }
     expect(h.identities).not.toHaveBeenCalled()
+  })
+
+  it('reaches the games of a Yahoo player whose roster id says it is ours', async () => {
+    h.identities.mockResolvedValue([{ id: 'canonical-9', canonicalName: 'Pat Point', position: 'PG', currentTeam: 'BOSTON CELTICS', rollingInsightsId: '55' }])
+    const bridge = await bridgeImportedGameLogIds({ provider: 'yahoo', sport: 'NBA', rosterIds: ['rolling_insights:55', '466.p.7', '55'] })
+    expect(h.identities.mock.calls[0]![0].where).toEqual({ sport: 'NBA', rollingInsightsId: { in: ['55'] } })
+    expect(bridge.gameLogIds).toEqual(['canonical-9'])
+    expect(bridge.rosterIdFor('canonical-9')).toBe('rolling_insights:55')
+    expect(bridge.metadata!.get('rolling_insights:55')).toEqual({ name: 'Pat Point', position: 'PG', team: 'BOSTON CELTICS' })
+    expect(bridge.unresolved).toEqual(['466.p.7', '55'])
   })
 })

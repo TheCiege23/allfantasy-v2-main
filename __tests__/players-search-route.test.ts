@@ -133,4 +133,17 @@ describe('GET /api/players/search', () => {
     expect(body).toEqual([expect.objectContaining({ id: 'nba-ri', slug: expect.stringMatching(/^nba-player-nba-x[0-9a-f]+$/) })])
     expect(sportsPlayerFindManyMock.mock.calls.at(-1)?.[0].select).toMatchObject({ source: true, externalId: true })
   })
+
+  it('shows a college defender once when CFBD and Rolling Insights label him differently', async () => {
+    const base = { sport: 'NCAAF', sleeperId: null, age: null, number: null, college: null, imageUrl: null }
+    sportsPlayerFindManyMock.mockResolvedValue([
+      { ...base, id: 'ri', externalId: '501', source: 'rolling_insights', name: 'Same Man Jr.', position: 'DE', team: 'University of Alabama' },
+      { ...base, id: 'cfbd', externalId: '6000001', source: 'cfbd', name: 'Same Man', position: 'DL', team: 'University of Alabama' },
+      { ...base, id: 'away', externalId: '502', source: 'rolling_insights', name: 'Same Man', position: 'DE', team: 'Auburn University' },
+      { ...base, id: 'offense', externalId: '6000002', source: 'cfbd', name: 'Same Man', position: 'WR', team: 'University of Alabama' },
+    ])
+    const { GET } = await import('@/app/api/players/search/route')
+    const body = await (await GET(new Request('http://localhost/api/players/search?q=same&sport=NCAAF'))).json()
+    expect(body.map((p: { id: string }) => p.id)).toEqual(['ri', 'away', 'offense'])
+  })
 })

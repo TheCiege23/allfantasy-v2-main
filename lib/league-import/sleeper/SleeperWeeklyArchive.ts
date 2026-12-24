@@ -1,4 +1,5 @@
 import { proveVacancies, type Vacancy } from './SleeperRecoveryEvidence'
+import { lateStartWeek } from './SleeperSeasonEvidence'
 import type { SleeperRoster, SleeperTransaction } from '@/lib/sleeper-client'
 import { historyDigest } from './SleeperHistoryVerification'
 import { prisma } from '@/lib/prisma'
@@ -23,13 +24,13 @@ export function hasWeeklyArchive(metadata: unknown, externalId: string) {
 
 // A matchup is the historical lineup. Today's roster cannot tell us which
 // players were benched, traded or dropped during an earlier week.
-export function buildWeeklyArchive(league: SleeperLeague, weeks: Week[], vacancies: Vacancy[] = []) {
+export function buildWeeklyArchive(league: SleeperLeague, weeks: Week[], vacancies: Vacancy[] = [], openedAt?: number) {
   const games: Game[] = []
   const snapshots: Snapshot[] = []
   const issues: string[] = []
   let eliminatedSlots = 0
   const finished = league.status === 'complete'
-  const first = Math.max(1, Number(league.settings?.start_week) || 1)
+  const first = openedAt ?? Math.max(1, Number(league.settings?.start_week) || 1)
   const playoffs = Number(league.settings?.playoff_week_start)
   const last = Math.max(0, ...weeks.filter(w => w.matchups.some(m => sleeperScore(m) !== 0)).map(w => w.week))
   // A guillotine team can stay in the schedule after being cut. Require
@@ -117,6 +118,9 @@ export function buildWeeklyArchive(league: SleeperLeague, weeks: Week[], vacanci
 export async function persistWeeklyArchive(leagueId: string, source: SleeperLeague, weeks: Week[], sport: string,
   evidence?: { rosters: SleeperRoster[]; load: () => Promise<SleeperTransaction[] | null> }) {
   let archive = buildWeeklyArchive(source, weeks)
+  const openedAt = evidence && archive.issues.some(i => i.startsWith('missing week '))
+    ? lateStartWeek(source, evidence.rosters, weeks) : undefined
+  if (openedAt) archive = buildWeeklyArchive(source, weeks, [], openedAt)
   const extra = evidence && ((!archive.games.length && source.status === 'complete') ||
     (archive.games.length && evidence.rosters.some(t => !t.owner_id)))
     ? await import('./readSleeperSeasonEvidence').then(m =>
@@ -133,7 +137,7 @@ export async function persistWeeklyArchive(leagueId: string, source: SleeperLeag
         const week = Number(issue.slice(prefix.length))
         return issue.startsWith(prefix) && week >= v.from && week <= v.through
       }))
-    if (vacancies.length) archive = buildWeeklyArchive(source, weeks, vacancies)
+    if (vacancies.length) archive = buildWeeklyArchive(source, weeks, vacancies, openedAt)
   }
   const { games, snapshots, issues, eliminatedSlots } = archive
   const season = Number(source.season)
@@ -166,7 +170,8 @@ export async function persistWeeklyArchive(leagueId: string, source: SleeperLeag
     hs: historyDigest(games.map(g => g.week + ':' + g.rosterId + ':' + Math.round(g.pointsFor * 100))),
     hp: historyDigest(snapshots.map(s => s.week + ':' + s.rosterId + ':' + s.players.map(p => p.id).sort().join(','))),
     hl: historyDigest(snapshots.map(s => s.week + ':' + s.rosterId + ':' + s.starters.map(p => p.id).sort().join(','))),
-    games: games.length, snapshots: snapshots.length, issues, eliminatedSlots, vacancies }
+    games: games.length, snapshots: snapshots.length, issues, eliminatedSlots, vacancies,
+    ...(openedAt ? { openedAt } : {}) }
 }
 
 /** A preview only saw one season. Publish totals from the saved, verified chain. */

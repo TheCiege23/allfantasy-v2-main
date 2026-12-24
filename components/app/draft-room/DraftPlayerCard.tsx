@@ -38,6 +38,8 @@ type DraftPlayerCardProps = {
   /** Devy: school (e.g. "Ohio State") */
   school?: string | null
   classYearLabel?: string | null
+  /** A college prospect's rank and draft chance, already worded (lib/draft-room/collegeProspectFacts.ts). */
+  prospectFacts?: readonly string[]
   draftGrade?: string | null
   projectedLandingSpot?: string | null
   /** Devy: promoted to NFL */
@@ -96,12 +98,14 @@ function HeadshotOrFallback({
   size = 32,
   className = '',
   testIdBase = 'draft-player-headshot',
+  initialsClassName,
 }: {
   headshotUrl: string | null
   displayName: string
   size?: number
   className?: string
   testIdBase?: string
+  initialsClassName?: string
 }) {
   return (
     <PlayerAvatar
@@ -110,6 +114,7 @@ function HeadshotOrFallback({
       size={size}
       testIdBase={testIdBase}
       className={className}
+      initialsClassName={initialsClassName}
     />
   )
 }
@@ -155,6 +160,58 @@ function TeamLogoOrFallback({
   )
 }
 
+/**
+ * The team logo pinned to the corner of a row's avatar. It shows only once a logo image has
+ * loaded, and is removed when the image fails.
+ * - The text fallback (three letters at 11px) is wider than this 14px badge, so for a team with no
+ *   logo, every college school among them, it printed "UCO" across the player's initials.
+ * - While the image was still loading, the badge was an empty dark box over the second initial.
+ *   For a school that is every time: the address guessed for it does not exist.
+ * The team is named in the row's meta line either way.
+ */
+function AvatarTeamBadge({
+  logoUrl,
+  teamAbbr,
+  size,
+  testIdBase,
+}: {
+  logoUrl: string | null
+  teamAbbr: string | null
+  size: number
+  testIdBase: string
+}) {
+  const [failed, setFailed] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+  if (!logoUrl || failed) return null
+  return (
+    // `invisible`, not `hidden`: the image decides when to load by watching its own box, and a
+    // box that is not laid out is never seen.
+    <div
+      className={`absolute -bottom-0.5 -right-0.5 rounded border border-white/10 bg-[#0d1424] p-px ${loaded ? '' : 'invisible'}`}
+      data-testid={`${testIdBase}-badge`}
+      data-loaded={loaded ? 'true' : 'false'}
+    >
+      <LazyDraftImage
+        src={logoUrl}
+        alt={teamAbbr ?? ''}
+        width={size}
+        height={size}
+        testId={`${testIdBase}-image`}
+        className="rounded object-contain"
+        lazy
+        onLoad={() => setLoaded(true)}
+        onError={() => setFailed(true)}
+      />
+    </div>
+  )
+}
+
+/** Two labels name the same team when they match once case and outer spaces are ignored. */
+function sameTeamLabel(a: string | null | undefined, b: string | null | undefined): boolean {
+  const left = (a ?? '').trim().toLowerCase()
+  return left.length > 0 && left === (b ?? '').trim().toLowerCase()
+}
+
 function DraftPlayerCardInner({
   display,
   unifiedProductView = null,
@@ -176,6 +233,7 @@ function DraftPlayerCardInner({
   isDevy = false,
   school = null,
   classYearLabel = null,
+  prospectFacts,
   draftGrade = null,
   projectedLandingSpot = null,
   graduatedToNFL = false,
@@ -270,6 +328,10 @@ function DraftPlayerCardInner({
   const teamLogoUrl = normalized.teamLogoUrl ?? assets?.teamLogoUrl ?? null
   const rowHeadshotSize = rs ? 36 : 32
   const rowLogoSize = rs ? 16 : 14
+  // The row's crest sits over the avatar's bottom-right corner, which is where the second initial
+  // of a player with no photo is drawn ("TY" read as "T" and a crest). With a crest, the initials
+  // move up and left by a quarter of the crest, clear of it.
+  const rowInitialsNudge = teamLogoUrl ? (rs ? '-left-[5px] -top-[5px]' : '-left-1 -top-1') : ''
   // Commit P — surface the explicit `projection` field as a stat-line
   // fallback when the upstream summary is absent. Pre-Commit-P the row
   // showed "No stats available" even when the resolver had a projected-
@@ -434,12 +496,11 @@ function DraftPlayerCardInner({
         <HeadshotOrFallback
           headshotUrl={headshotUrl}
           displayName={displayName}
+          initialsClassName={rowInitialsNudge}
           size={rowHeadshotSize}
           testIdBase={headshotTestBase}
         />
-        <div className="absolute -bottom-0.5 -right-0.5 rounded border border-white/10 bg-[#0d1424] p-px">
-          <TeamLogoOrFallback logoUrl={teamLogoUrl} teamAbbr={teamAbbr} size={rowLogoSize} testIdBase={teamLogoTestBase} />
-        </div>
+        <AvatarTeamBadge logoUrl={teamLogoUrl} teamAbbr={teamAbbr} size={rowLogoSize} testIdBase={teamLogoTestBase} />
       </div>
 
       <div className="min-w-0">
@@ -479,8 +540,17 @@ function DraftPlayerCardInner({
               Pro
             </span>
           )}
-          {showCollegeBadge && devyLabel && (
-            <span className="rounded bg-violet-500/25 px-1 py-0.5 text-[11px] font-medium text-violet-200 shrink-0" title="College / devy">
+          {/*
+            Not when the school IS the row's team: a college prospect's team is his school, so the
+            chip repeated the name the meta line under it starts with (and, from md up, the team
+            chip beside it), and on a phone a long school name pushed the name row onto two lines.
+          */}
+          {showCollegeBadge && devyLabel && !sameTeamLabel(devyLabel, teamAbbr) && (
+            <span
+              className="rounded bg-violet-500/25 px-1 py-0.5 text-[11px] font-medium text-violet-200 shrink-0"
+              title="College / devy"
+              data-testid={testId ? `${testId}-school-chip` : 'draft-player-school-chip'}
+            >
               {devyLabel}
             </span>
           )}
@@ -514,6 +584,17 @@ function DraftPlayerCardInner({
           <span className="font-medium text-white/88">{teamAbbr ?? 'Free agent'}</span>
           {!rs ? ` · ${position}` : ''}
           {resolvedClassYearLabel ? ` · ${resolvedClassYearLabel}` : ''}
+          {/*
+            Each fact wraps as a unit: a narrow phone breaks between facts, never inside "19% NBA draft chance".
+            The separator sits OUTSIDE the unbreakable span. Inside it, two facts in a row had no place to break
+            between them and ran as one line past a 280px cover screen.
+          */}
+          {(prospectFacts ?? []).map((fact) => (
+            <span key={fact}>
+              {' · '}
+              <span className="whitespace-nowrap" data-testid={testId ? `${testId}-prospect-fact` : 'draft-player-prospect-fact'}>{fact}</span>
+            </span>
+          ))}
           {resolvedProjectedLandingSpot ? ` · ${resolvedProjectedLandingSpot}` : ''}
           {/* Phone only: the ADP/Bye box is hidden there, so its two numbers ride this line. */}
           {adpCellValue != null ? <span className="md:hidden" data-testid={testId ? `${testId}-adp-inline` : 'draft-player-adp-inline'}>

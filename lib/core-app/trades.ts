@@ -632,6 +632,7 @@ export async function startTradesRead(
           sourceLeagueId: league.platformLeagueId,
           leagueName: leagueDisplayName(league.name),
           season: league.season,
+          sport: league.sport,
           screen: 'trade',
           action: 'trade',
         }),

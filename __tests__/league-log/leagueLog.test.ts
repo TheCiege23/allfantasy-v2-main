@@ -46,6 +46,15 @@ describe('visibility setting', () => {
   })
 })
 
+describe('a manager who left', () => {
+  const left = row({ actionType: 'chimmy.former_manager_seat_released', entityId: 'r2', metadata: { managerUserId: 'm2', teamName: "Amy's Team" } })
+
+  it('is a sentence for the commissioner, and not shown to members', () => {
+    expect(describeLogEntry(left, { ...member, forCommissioner: true })).toMatchObject({ title: "The manager of Amy's Team left, and the team is open", category: 'rosters' })
+    expect(describeLogEntry(left, member)).toBeNull()
+  })
+})
+
 describe('what a member sees', () => {
   it('a sentence, never the raw row', () => {
     const e = describeLogEntry(

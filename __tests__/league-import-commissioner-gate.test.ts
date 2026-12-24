@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const {
   yahooFetchMock,
+  snapshotMock,
   espnFetchMock,
   mflUserLeaguesFetchMock,
   getDecryptedAuthMock,
 } = vi.hoisted(() => ({
   yahooFetchMock: vi.fn(),
+  snapshotMock: vi.fn(),
   espnFetchMock: vi.fn(),
   mflUserLeaguesFetchMock: vi.fn(),
   getDecryptedAuthMock: vi.fn(),
@@ -40,6 +42,8 @@ vi.mock('@/lib/league-import/yahoo/YahooLeagueFetchService', () => ({
   YahooImportLeagueNotFoundError: YahooImportLeagueNotFoundErrorMock,
   YahooApiResponseError: YahooApiResponseErrorMock,
 }))
+
+vi.mock('@/lib/league-import/yahoo/snapshot/yahooSnapshotStore', () => ({ loadYahooSnapshot: snapshotMock }))
 
 vi.mock('@/lib/league-import/espn/EspnLeagueFetchService', () => ({
   fetchEspnLeagueForImport: espnFetchMock,
@@ -405,21 +409,48 @@ describe('assertImportCommissioner', () => {
     expect(result.verification).toBe('member')
   })
 
-  it('requires explicit attestation for a full-league Yahoo commit — real membership alone is not enough (Import Security Closure phase)', async () => {
-    yahooFetchMock.mockResolvedValue({
-      viewerTeamKey: '401.l.1.t.7',
-      commissionerTeamKeys: [],
-      teams: [{ teamKey: '401.l.1.t.7', managerGuid: 'guid-7', managerId: 'guid-7' }],
+  describe('a full-league Yahoo commit by someone who is not on Yahoo’s commissioner list', () => {
+    const commit = async (over: Record<string, unknown> = {}) => {
+      const { assertImportCommissioner } = await import('@/lib/league-import/commissionerGate')
+      return assertImportCommissioner({ appUserId: 'u1', provider: 'yahoo', sourceLeagueId: '470.l.424242', requireCommissioner: true, ...over })
+    }
+    const member = {
+      viewerTeamKey: '470.l.424242.t.7',
+      commissionerTeamKeys: ['470.l.424242.t.1'],
+      teams: [{ teamKey: '470.l.424242.t.7', managerGuid: '--hidden--', managerId: '7' }],
+    }
+
+    it('needs no confirmation: Yahoo named a team in the league as theirs', async () => {
+      // Changed on purpose 2026-12-24 (owner's decision), to match ESPN. This asserted the opposite.
+      yahooFetchMock.mockResolvedValue(member)
+      const result = await commit()
+      expect(result).toMatchObject({ ok: true, verification: 'member', sourceManagerId: '470.l.424242.t.7' })
+      expect(result.requiresAttestation).toBeFalsy()
+      expect(result.isCommissioner).not.toBe(true)
     })
-    const { assertImportCommissioner } = await import('@/lib/league-import/commissionerGate')
-    const result = await assertImportCommissioner({
-      appUserId: 'u1',
-      provider: 'yahoo',
-      sourceLeagueId: '401.l.1',
-      requireCommissioner: true,
+
+    it('records what was proven, not a commissioner claim sent along with it', async () => {
+      yahooFetchMock.mockResolvedValue(member)
+      expect(await commit({ attestation: { accepted: true } })).toMatchObject({ ok: true, verification: 'member' })
     })
-    expect(result.ok).toBe(false)
-    expect(result.requiresAttestation).toBe(true)
+
+    it('still refuses a confirmation given for another league', async () => {
+      yahooFetchMock.mockResolvedValue(member)
+      const attestation = { accepted: true, confirmedProvider: 'yahoo', confirmedSourceLeagueId: '470.l.111' }
+      expect(await commit({ attestation })).toMatchObject({ ok: false, reason: expect.stringContaining('different league') })
+    })
+
+    it('🛑 still refuses someone Yahoo names no team for, whatever they confirm', async () => {
+      yahooFetchMock.mockResolvedValue({ ...member, viewerTeamKey: null })
+      expect((await commit({ attestation: { accepted: true } })).ok).toBe(false)
+    })
+
+    it('🛑 still asks for one when the league was PASTED, which proves nobody’s membership', async () => {
+      snapshotMock.mockResolvedValue({ leagueId: '424242' })
+      const pasted = { sourceLeagueId: 'yahoo-snapshot:424242' }
+      expect(await commit(pasted)).toMatchObject({ ok: false, requiresAttestation: true })
+      expect(await commit({ ...pasted, attestation: { accepted: true } })).toMatchObject({ ok: true, verification: 'attestation' })
+    })
   })
 
   it('allows fantrax imports for authenticated users when NOT a full-league commit (open-read provider, membership/legacy path)', async () => {

@@ -917,7 +917,7 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
             dynasty ? (
               <div className="af-mu" data-week={payload.matchupStatus}>
                 {startersCard}
-                {(!sharedCards || !rows.length) && <ReserveRows reserves={payload.reserves} />}
+                {(!sharedCards || !rows.length) && <ReserveRows reserves={payload.reserves} sport={league.sport} you={payload.left.teamName} opponent={payload.right.teamName} />}
                 {league.sport === 'NCAAF' ? <FootballRosterLegend /> : null}
                 <DynastyHistory data={payload} />
                 {benchCard ? <WeekDoor id="bench" label="Bench" doors={doors}>{benchCard}</WeekDoor> : null}

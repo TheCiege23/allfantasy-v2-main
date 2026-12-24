@@ -1,7 +1,5 @@
-import { crownCheckpoint } from './crownCheckpoint'
-import { loadSpecialtyMetadataSnapshot } from '@/lib/specialty-automation/syncMetadata'
-import { planLeagueEvent } from '@/lib/specialty-automation/actionPlans'
-import { getConceptExtensions, notApplicableTrigger } from '@/lib/specialty-automation/conceptHandlerUtils'
+import { prisma } from '@/lib/prisma'
+import { notApplicableTrigger } from '@/lib/specialty-automation/conceptHandlerUtils'
 import type { HandlerContext, HandlerResult } from '@/lib/specialty-automation/types'
 
 const ALLOWED = new Set([
@@ -12,49 +10,38 @@ const ALLOWED = new Set([
   'onPhaseTransition',
 ])
 
-/** King of the Hill — champion/challenger cadence from conceptRules.extensions. */
+/**
+ * King of the Hill. The crown is decided by `lib/king-of-the-hill/service.ts`, which the weekly score sync
+ * runs for every sport once a week is final: who is King, the bonus on next week's score, a dethroned King's
+ * players to waivers, the league chat post, the playoffs and the champion.
+ *
+ * This handler only asks that service to catch up, so a commissioner's manual automation run does the same
+ * thing the cron does. It writes no phase state of its own: the service owns `SpecialtyPhaseState` for the
+ * league (the crown record lives in its metadata), and a second writer would overwrite that record.
+ */
 export async function runKingOfTheHillHandler(ctx: HandlerContext): Promise<HandlerResult> {
   if (!ALLOWED.has(ctx.trigger)) {
     return notApplicableTrigger(ctx, 'King of the Hill')
   }
 
-  const meta = await loadSpecialtyMetadataSnapshot('king_of_the_hill', ctx)
-  const ext = getConceptExtensions(ctx)
-  const defenseCadenceWeeks =
-    typeof ext.defenseCadenceWeeks === 'number' ? ext.defenseCadenceWeeks : null
-
-  const crown = ctx.week == null ? null : await crownCheckpoint(ctx.leagueId, ctx.season, ctx.week)
-  if (ctx.week != null && !crown) {
-    return {
-      skipped: true, skipReason: 'crown_unresolved', actions: [], events: [],
-      summary: 'Crown pending. Check final regular-season matchups, schedule and top-score ties.',
-    }
+  const season = await prisma.redraftSeason.findUnique({
+    where: { leagueId_season: { leagueId: ctx.leagueId, season: ctx.season } },
+    select: { id: true },
+  })
+  if (!season) {
+    return { skipped: true, skipReason: 'no_season', actions: [], events: [], summary: 'No season to run the crown for yet.' }
   }
 
-  const events = []
-  if (ctx.week != null && defenseCadenceWeeks != null && ctx.week % defenseCadenceWeeks === 0) {
-    events.push(
-      planLeagueEvent(
-        'koth_title_defense',
-        'King of the Hill — title defense week',
-        'Challenger cycle per conceptRules.',
-        { week: ctx.week },
-      ),
-    )
+  const { runKingOfTheHillForSeason } = await import('@/lib/king-of-the-hill/service')
+  const run = await runKingOfTheHillForSeason(season.id)
+  if (run.outcome !== 'ok') {
+    return { skipped: true, skipReason: `crown_${run.outcome}`, actions: [], events: [], summary: `Crown not run: ${run.outcome.replace(/_/g, ' ')}.` }
   }
-
-  if (ctx.trigger === 'onManualRun' || ctx.trigger === 'onScheduledPass') {
-    events.push(planLeagueEvent('koth_sync', 'King of the Hill — state sync', undefined, ext))
-  }
-
   return {
-    summary: 'King of the Hill checkpoint recorded.',
-    actions: [{ actionType: 'koth_cycle_eval', metadata: { extensions: ext, week: ctx.week, crown } }],
-    events,
-    phaseState: crown ? {
-      currentPhase: 'koth',
-      currentWeekContext: ctx.week ?? undefined,
-      metadata: { ...meta, extensions: ext, crown, season: ctx.season },
-    } : undefined,
+    summary: run.decided > 0
+      ? `Crown decided for ${run.decided} week${run.decided === 1 ? '' : 's'}.`
+      : run.pending > 0 ? 'Crown up to date. Some follow-ups are still being retried.' : 'Crown up to date.',
+    actions: [],
+    events: [],
   }
 }

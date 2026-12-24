@@ -20,7 +20,9 @@ import { detectQbFormat } from '@/lib/core-app/slotEligibility'
 import { readProtections, resolveTribeRelation } from './formatState'
 import { isPirateLeague } from '@/lib/pirate/rules'
 import { readHostedPirateShield } from '@/lib/pirate/shield'
-import { crownValue, dethroneNote } from './kingOfTheHill'
+import { crownConcentrationNote, crownValue, dethroneNote, vacantCrownNote } from './kingOfTheHill'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { kothBonusFor, kothDropsApply, readKingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
 import {
   acquisitionSafety,
   attritionNote as pirateAttritionNote,
@@ -825,6 +827,7 @@ async function buildFormatNotes(args: {
     keeperRoundPenalty: number | null
     /** Needed for every week-driven format note below. */
     settings?: unknown
+    platform?: string | null
   }
   leagueId: string
   incomingIds: string[]
@@ -871,7 +874,7 @@ async function buildFormatNotes(args: {
    *
    * Each branch surfaces only what is derivable from the league's own settings
    * and the current week. Where a format needs state we hold no schema for —
-   * pirate protections, who currently wears the KOTH crown, tribe membership —
+   * pirate protections, tribe membership —
    * the note SAYS what it would need rather than guessing at it.
    */
   const week = leagueWeekFromSettings(args.league.settings ?? null)
@@ -900,19 +903,41 @@ async function buildFormatNotes(args: {
   }
 
   if (rules.concept === 'king_of_the_hill') {
+    // The league's own bonus and penalty (lib/king-of-the-hill/rules.ts), not the +10 / 3 defaults.
+    const koth = readKingOfTheHillRules(args.league.settings ?? null)
+    const playoffsStart = playoffStartWeek(args.league.settings ?? null)
     const crown = crownValue({
       currentWeek: week ?? 1,
-      playoffStartWeek: playoffStartWeek(args.league.settings ?? null),
+      playoffStartWeek: playoffsStart,
+      bonus: koth.crownBonus,
+      bonusInPlayoffs: koth.playoffBonus,
     })
     if (crown) notes.push(crown.basis)
 
+    const inPlayoffs = week != null && playoffsStart != null && week >= playoffsStart
+    const bonus = kothBonusFor(inPlayoffs, koth)
+    const penaltyPlayers = kothDropsApply(inPlayoffs, koth) ? koth.dropCount : 0
     /*
-     * ⚠ WE DO NOT KNOW WHO WEARS THE CROWN. Nothing in the schema tracks it, so
-     * the note is written for the challenger — the larger audience, and the one
-     * whose action item (hold FAAB for the week the King looks beatable) does
-     * not depend on knowing their own status.
+     * Who wears the crown, from the league's own record. An imported league keeps no record and a read
+     * can fail: the note is then written for the challenger, whose action item (hold FAAB for the week
+     * the King looks beatable) does not depend on knowing their own status.
      */
-    notes.push(dethroneNote({ viewerIsKing: false }))
+    const [status, yours] = await Promise.all([
+      import('@/lib/king-of-the-hill/service').then((m) => m.readKingOfTheHillStatus(args.leagueId)).catch(() => null),
+      args.yourRosterId
+        ? prisma.roster.findUnique({ where: { id: args.yourRosterId }, select: { redraftRosterId: true } }).catch(() => null)
+        : null,
+    ])
+    // The season is decided: there is no crown left to take or lose.
+    if (status?.champion) return notes
+    if (status && !status.king && status.history.length === 0 && isNativePlatform(args.league.platform)) {
+      notes.push(vacantCrownNote({ bonus }))
+      return notes
+    }
+    const viewerIsKing = Boolean(status?.king && yours?.redraftRosterId === status.king.rosterId)
+    notes.push(dethroneNote({ viewerIsKing, kingName: status?.king?.teamName ?? null, bonus, penaltyPlayers }))
+    const spread = crownConcentrationNote({ viewerIsKing, penaltyPlayers })
+    if (spread) notes.push(spread)
     return notes
   }
 

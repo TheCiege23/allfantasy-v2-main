@@ -145,8 +145,8 @@ describe('triage league links', () => {
     })
     const rows = triageRows({ starters: [s('A', 'sleeper', '3'), s('B', 'espn', '7')], injuries: new Map([['dalton kincaid', inj('Out')]]), kickoffs: KICKOFFS, nowIso: NOW })
     expect(rows[0].leagues).toEqual([
-      { leagueId: 'A', leagueName: 'A', platform: 'sleeper', platformLeagueId: 'p-A', season: 2026, teamId: '3' },
-      { leagueId: 'B', leagueName: 'B', platform: 'espn', platformLeagueId: 'p-B', season: 2026, teamId: '7' },
+      { leagueId: 'A', leagueName: 'A', platform: 'sleeper', sport: 'NFL', platformLeagueId: 'p-A', season: 2026, teamId: '3' },
+      { leagueId: 'B', leagueName: 'B', platform: 'espn', sport: 'NFL', platformLeagueId: 'p-B', season: 2026, teamId: '7' },
     ])
   })
 })

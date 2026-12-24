@@ -336,7 +336,7 @@ test.describe("@player-comparison-lab click audit", () => {
     await expect(page.getByTestId("comparison-ai-final-recommendation")).toContainText("Josh Allen is the strongest deterministic edge")
 
     const chimmyLink = page.getByTestId("open-in-chimmy-link")
-    await expect(chimmyLink).toHaveAttribute("href", /\/messages\?tab=ai/)
+    await expect(chimmyLink).toHaveAttribute("href", /\/chimmy\/chat/)
 
     expect(compareBodies.length).toBeGreaterThan(0)
     expect(insightBodies.length).toBeGreaterThan(0)

@@ -17,6 +17,7 @@ import { buildLineupListsFromPlayerData } from '@/lib/league/lineup-swap'
 import { optimalLineupListsRespectingLocks, type LineupPlayerInfo } from '@/lib/league/native/nativeScreenModels'
 import type { ExpandedStarterSlot } from '@/lib/league/lineup-expand-template'
 import { isNpcDraftPersonalityId, type NpcDraftPersonalityId } from '@/lib/live-draft-engine/npcDraftPersonalityTypes'
+import { readFormerManagerHistory, type FormerManagerHistory } from './formerManagerProfile'
 
 export const AF_MANAGED_LINEUPS_KEY = 'af_managed_lineups'
 
@@ -46,6 +47,8 @@ export type ChimmyAutopilot = {
   since: string
   byUserId: string
   personality?: NpcDraftPersonalityId
+  /** What the manager who left did with this team, when the commissioner asked Chimmy to follow it. */
+  formerManagerHistory?: FormerManagerHistory
   trades?: AutopilotTradeMode
   /** Existing teams may counter; commissioners can switch counters off independently. */
   counterOffers?: boolean
@@ -127,6 +130,8 @@ export function readManagedLineups(settings: unknown): ManagedLineups {
     const ap = o.autopilot && typeof o.autopilot === 'object' ? (o.autopilot as Record<string, unknown>) : null
     if (ap && typeof ap.since === 'string' && typeof ap.byUserId === 'string') {
       entry.autopilot = { style: isAutopilotStyle(ap.style) ? ap.style : DEFAULT_AUTOPILOT_STYLE, since: ap.since, byUserId: ap.byUserId }
+      const history = readFormerManagerHistory(ap.formerManagerHistory)
+      if (history) entry.autopilot.formerManagerHistory = history
       if (isNpcDraftPersonalityId(ap.personality)) entry.autopilot.personality = ap.personality
       if (isAutopilotTradeMode(ap.trades)) entry.autopilot.trades = ap.trades
       if (typeof ap.counterOffers === 'boolean') entry.autopilot.counterOffers = ap.counterOffers

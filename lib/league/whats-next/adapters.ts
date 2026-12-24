@@ -404,6 +404,7 @@ export type ImportedLeagueLike = {
   platform: string
   /** The provider's league id — the one the league header's source link uses. */
   sourceLeagueId: string | null
+  sport: string | null | undefined
   season?: number | string | null
   name?: string | null
   status?: string | null
@@ -427,7 +428,7 @@ const SHORT_PLATFORM: Record<string, string> = { mfl: 'MFL' }
 export function importedFacts(league: ImportedLeagueLike, draftDateIso: string | null, now = Date.now()): WhatsNextFacts {
   const provider = league.platform.toLowerCase()
   const platform = SHORT_PLATFORM[provider] ?? getImportProviderLabel(provider as ImportProvider)
-  const ctx = { platform: provider, sourceLeagueId: league.sourceLeagueId, season: league.season ?? null, leagueName: league.name ?? null }
+  const ctx = { platform: provider, sourceLeagueId: league.sourceLeagueId, season: league.season ?? null, sport: league.sport, leagueName: league.name ?? null }
   const hostLeagueUrl = resolveSourceScreenLink({ ...ctx, screen: 'league' })?.href ?? null
   const hostLineupUrl = resolveSourceScreenLink({ ...ctx, screen: 'lineup' })?.href ?? hostLeagueUrl
   const vars = { platform, hostLeagueUrl, hostLineupUrl }

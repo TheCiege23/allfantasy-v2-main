@@ -26,6 +26,7 @@ import { leagueConceptText } from '@/lib/core-app/shellCopy'
 import { leagueRecommendationText } from '@/lib/core-app/leagueRecommendationText'
 import { useMessages } from '@/components/i18n/useMessages'
 import { leagueContextBarMessages } from '@/lib/core-app/messages/leagueContextBar'
+import { StaleImportNote } from '@/components/league/StaleImportNote'
 import '@/components/core-app/af-league-tabs.css'
 
 /**
@@ -65,6 +66,8 @@ type CoreLeagueContextBarProps = {
   coverageHref?: string | null
   syncLabel: string
   syncStale: boolean
+  /** The last good sync. Over a day old, the bar says so in the open, not only inside "League details". */
+  lastSyncedAt?: Date | string | null
   gameDayActive: boolean
   decisionAvailable?: boolean
   recommendation?: CoreLeagueRecommendationValue | null
@@ -149,6 +152,7 @@ export default function CoreLeagueContextBar({
   coverageHref = null,
   syncLabel,
   syncStale,
+  lastSyncedAt = null,
   gameDayActive,
   decisionAvailable,
   recommendation,
@@ -391,6 +395,7 @@ export default function CoreLeagueContextBar({
           Chimmy · {surfaceLabel(surface)}
         </span>
       </div></details>
+      <StaleImportNote className="af-lctx-stale" platform={platform} lastSyncedAt={lastSyncedAt} />
 
       {/* The grading control: shown for an unconfirmed type, or when the chip reopens it. Grade links target `#league-type`. */}
       {canConfirm ? (

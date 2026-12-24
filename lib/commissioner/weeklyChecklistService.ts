@@ -38,7 +38,12 @@ type FormatFields = {
  * checklist rather than one built for a different week.
  */
 const COVERED_TYPES = new Set(['redraft', 'keeper', 'dynasty', 'guillotine', ...BESTBALL_VARIANTS])
-const COVERED_VARIANTS = new Set(['', 'redraft', 'keeper', 'dynasty', 'guillotine', ...BESTBALL_VARIANTS])
+/*
+ * `king_of_the_hill` is here on purpose (2026-12-23): it is a Redraft or Keeper league with a crown on top
+ * (lib/king-of-the-hill/rules.ts) and its week runs on exactly these tables, so it gets its base's checklist.
+ * Left out, a King of the Hill commissioner had no weekly checklist, no desk and no league health at all.
+ */
+const COVERED_VARIANTS = new Set(['', 'redraft', 'keeper', 'dynasty', 'guillotine', 'king_of_the_hill', ...BESTBALL_VARIANTS])
 
 export function checklistFormat(league: FormatFields): ChecklistFormat | null {
   if (resolveWriteAuthority(league) !== 'NATIVE') return null

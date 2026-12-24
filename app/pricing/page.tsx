@@ -10,10 +10,11 @@ import { authOptions } from "@/lib/auth";
 import { aiAccessResolver } from "@/lib/ai-access/AIAccessResolver";
 import { isSubscriptionEntitlementBypassUserId } from "@/lib/dev-admin/access";
 import { getDisplayPlanName } from "@/lib/subscription/feature-access";
-import type { PricingAccount } from "@/lib/core-app/pricingAccount";
+import { planEndOf, type PricingAccount } from "@/lib/core-app/pricingAccount";
 import { readWeeklyTokenSpend } from "@/lib/tokens/readWeeklyTokenSpend";
 import { buildPlanComparison } from "@/lib/monetization/planComparison";
 import { readHeldSubscriptionSkus } from "@/lib/core-app/readHeldSubscriptionSkus";
+import { readBillingSummary } from "@/lib/subscription/billingSummary";
 
 /**
  * /pricing — cut over to the V4 five-lane grid.
@@ -98,7 +99,7 @@ export default async function PricingPage(
   }));
 
   /*
-   * The Plans board's account layer: which plan the signed-in viewer is on, when it renews and their
+   * The Plans board's account layer: which plan the signed-in viewer is on, when it ends and their
    * token balance — the same resolver the /core shell's plan chip reads. A failed read is null and
    * the page renders exactly as it did before (no banner, no YOUR PLAN chip), rather than telling a
    * paying viewer they are on Free.
@@ -106,14 +107,15 @@ export default async function PricingPage(
   const userId = session?.user?.id ?? null;
   let account: PricingAccount | null = null;
   if (userId) {
-    const [access, weeklySpend, heldSkus] = await Promise.all([
+    const [access, weeklySpend, heldSkus, billing] = await Promise.all([
       aiAccessResolver.resolveForUser({ userId, userEmail: session?.user?.email, now: new Date() }).catch(() => null),
       readWeeklyTokenSpend(userId),
       readHeldSubscriptionSkus(userId),
+      readBillingSummary(userId),
     ]);
     if (isSubscriptionEntitlementBypassUserId(userId, session?.user?.email)) {
       // The spend chart reads the viewer's own ledger, which an admin account has like anyone else.
-      account = { planIds: ["supreme"], planName: "AF Supreme", renewsAt: null, tokenBalance: null, weeklySpend };
+      account = { planIds: ["supreme"], planName: "AF Supreme", planEnd: null, tokenBalance: null, weeklySpend };
     } else if (access) {
       /*
        * ⚠ `hasPlan`, NOT `hasSubscription`. `hasSubscription` means "holds Chimmy chat" (ai_chat),
@@ -123,7 +125,7 @@ export default async function PricingPage(
       account = {
         planIds,
         planName: planIds[0] ? getDisplayPlanName(planIds[0]) : null,
-        renewsAt: access.hasPlan ? access.subscription.currentPeriodEnd : null,
+        planEnd: planEndOf(planIds[0], billing?.lines ?? null, access.subscription.currentPeriodEnd),
         heldSkus,
         tokenBalance: access.tokenBalance,
         weeklySpend,

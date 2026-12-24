@@ -3,6 +3,8 @@ import 'server-only'
 import { readVerifiedNbaInactiveSince, readVerifiedNbaTeam } from '@/lib/af-projections/nbaVerifiedSeasonLines'
 
 import { providerIdentityColumn } from '@/lib/player-identity/resolveProviderRosterPlayers'
+import { declaredRollingInsightsId, toDeclaredRollingInsightsId } from '@/lib/player-identity/declaredRollingInsightsId'
+import { rosteredUnderUnknownId } from '@/lib/waivers/seasonRatePool'
 import { reduceCrosswalk } from '@/lib/core-app/crosswalkRules'
 import { readEspnNcaabClassYears } from '@/lib/espn/ncaabRosterSnapshot'
 import type { TradeValuationGap } from './tradeGrade'
@@ -26,7 +28,9 @@ import { blendWeight } from '@/lib/af-projections/seasonBlend'
 import { prisma } from '@/lib/prisma'
 import { buildLeagueStatScorer, type LeagueStatScorer } from '@/lib/redraft/scoringEngine'
 import { resolveLeagueScoringRules } from '@/lib/redraft/leagueScoringRules'
-import { loadObservedNbaTradeRates, nbaTradeStatsRequiringGames } from './nbaTradeStatRates'
+import { NBA_GAME_BONUSES } from '@/lib/redraft/importedProScoring'
+import { readDailySportForm } from '@/lib/projections/dailySportFormStore'
+import { loadObservedNbaTradeRates, nbaGameBonusRates, nbaTradeStatsRequiringGames } from './nbaTradeStatRates'
 import { readImportedPointsWeights, scoreImportedPoints, type NhlTimeOnIceTier } from './importedPointsScoring'
 import { readImportedCategoryRules } from './importedCategoryRules'
 import { weeklyFormat } from '@/lib/core-app/weeklyCapabilities'
@@ -249,7 +253,9 @@ const OPEN_CATEGORY_PRESETS: Partial<Record<PointsGradedSport, readonly SportSco
 }
 
 type Valuation =
-  | { kind: 'points'; scorer: LeagueStatScorer; importedNba?: Record<string, number>; importedNhl?: { weights: Record<string, number>; tier?: NhlTimeOnIceTier } }
+  | { kind: 'points'; scorer: LeagueStatScorer; importedNba?: Record<string, number>; importedNhl?: { weights: Record<string, number>; tier?: NhlTimeOnIceTier }
+      /** An imported league whose uncountable rules are named rather than refused (Sleeper NBA). */
+      rulesLeftOut?: string[]; gameBonuses?: string[] }
   | { kind: 'categories'; categories: readonly CategoryDefinition[] }
 
 /**
@@ -291,8 +297,12 @@ function valuationFor(
     const categories = getCategoryPresetDefinitions(format)
     if (categories?.length) return { kind: 'categories', categories }
   }
-  const scorer = buildLeagueStatScorer({ sport, settings: league?.settings ?? null, verifiedSoccerOwnGoals })
-  return scorer ? { kind: 'points', scorer } : { refuse: `No ${sport} scoring is configured, so this deal cannot be graded.` }
+  const rulebook = { sport, settings: league?.settings ?? null, verifiedSoccerOwnGoals, platform: league?.platform }
+  const scorer = buildLeagueStatScorer(rulebook)
+  // The scorer above already reads a Sleeper NBA league's own rules; this keeps what it could not count, and what needs game lines.
+  const rules = sport === 'NBA' && league ? resolveLeagueScoringRules(rulebook) : null
+  return scorer ? { kind: 'points', scorer, ...(rules?.rulesLeftOut
+    ? { rulesLeftOut: rules.rulesLeftOut, gameBonuses: Object.keys(NBA_GAME_BONUSES).filter((key) => rules.overrides[key]) } : {}) } : { refuse: `No ${sport} scoring is configured, so this deal cannot be graded.` }
 }
 
 async function withObservedNhlStats(lines: BoardLine[], valuation: Valuation, season: number, now: Date,
@@ -394,7 +404,7 @@ export async function loadSportPointsBase(args: {
   const canLinkFromRoster = provider === 'yahoo' || provider === 'espn' || (provider === 'fantrax' && sport === 'SOCCER')
   const claims = canLinkFromRoster ? providerRosterClaims(rosterRows, provider) : []
   const modeled = sport === 'SOCCER' ? await loadSoccerLines(now, column, claims)
-    : await loadSnapshotLines(sport, normalize, now, column, claims, projectionOnly ? league?.season ?? undefined : undefined)
+    : await loadSnapshotLines(sport, normalize, now, column, claims, projectionOnly ? league?.season ?? undefined : undefined, provider === 'yahoo')
   // A verified export contains actual accumulated league points and club games;
   // AF can estimate a rate from that history when component box scores are missing.
   const published = !modeled.ok && sport === 'SOCCER' && provider === 'fantrax' && league && valuation.kind === 'points'
@@ -427,7 +437,17 @@ export async function loadSportPointsBase(args: {
       if (!tradeLines.length) return { ok: false, reason: 'No NBA player has enough verified games covering all of this league’s scoring rules.', valuationGap: 'missing_projections' }
     }
   }
-  const finished = await finishBoard({ sport, league, valuation: sourcedValuation, season, games, lines: tradeLines, verifiedSoccerOwnGoals, publishedSoccerPoints: Boolean(published), rosterProvider: provider, rosterRows, campusOnly: Boolean(campus), projectionOnly, includeScheduleEvidence: args.includeScheduleEvidence })
+  let rulesLeftOut = sourcedValuation.kind === 'points' ? sourcedValuation.rulesLeftOut : undefined
+  let gameBonusesCounted = false
+  if (rulesLeftOut && sourcedValuation.kind === 'points' && sourcedValuation.gameBonuses?.length) {
+    // The same nightly per-player sums My Team projects from. A player without enough games keeps his line with no bonus.
+    const form = await readDailySportForm(prisma, 'NBA', now).catch(() => null)
+    const bonuses = nbaGameBonusRates(form, season, sourcedValuation.gameBonuses)
+    gameBonusesCounted = bonuses.counted.length > 0
+    rulesLeftOut = [...bonuses.uncounted.map((key) => NBA_GAME_BONUSES[key]!), ...rulesLeftOut]
+    tradeLines = tradeLines.map((line) => ({ ...line, stats: { ...line.stats, ...bonuses.rates.get(line.id) } }))
+  }
+  const finished = await finishBoard({ sport, league, rulesLeftOut, gameBonusesCounted, valuation: sourcedValuation, season, games, lines: tradeLines, verifiedSoccerOwnGoals, publishedSoccerPoints: Boolean(published), rosterProvider: provider, rosterRows, campusOnly: Boolean(campus), projectionOnly, includeScheduleEvidence: args.includeScheduleEvidence })
   if (projectionOnly) return finished
   if (finished.ok && league && league.season === season) {
     const deals = await loadCompletedSportDeals(sport, season, league.leagueType).catch(() => [])
@@ -577,14 +597,24 @@ function providerRosterClaims(rows: readonly RosterRow[], provider: string): Ros
   return [...claims.values()].filter((claim) => !conflicts.has(claim.fantraxId))
 }
 
-/** The strict name, recognized club, and role matcher is reused with this provider’s ID space. */
+/**
+ * The strict name, recognized club, and role matcher is reused with this provider’s ID space.
+ *
+ * `declared`: a Yahoo league, whose rosters write our own id for every player its import matched. That id settles
+ * who he is, so only the players still under Yahoo's key go to the matcher.
+ */
 function rosterProjectionLinks(
   sport: ProFantraxSport,
   column: RosterIdColumn,
   identities: Array<{ id: string; rollingInsightsId: string | null; canonicalName: string; currentTeam: string | null; position: string | null } & Partial<Record<NonNullable<RosterIdColumn>, string | null>>>,
-  claims: RosterClaim[],
+  allClaims: RosterClaim[],
+  declared = false,
 ): Map<string, string> {
-  const links = reduceCrosswalk(identities.map((i) => ({ from: column ? i[column] : null, to: i.id })))
+  const spelled = (i: (typeof identities)[number]) => declared
+    ? i.rollingInsightsId ? toDeclaredRollingInsightsId(i.rollingInsightsId) : null
+    : column ? i[column] : null
+  const links = reduceCrosswalk(identities.map((i) => ({ from: spelled(i), to: i.id })))
+  const claims = declared ? allClaims.filter((claim) => !declaredRollingInsightsId(claim.fantraxId)) : allClaims
   if (!claims.length) return links
   const planned = planProFantraxIdentityLinks(sport, claims, identities.map((row) => ({ ...row, fantraxId: column ? row[column] ?? null : null })))
   for (const link of planned.links) links.set(link.fantraxId, link.id)
@@ -602,7 +632,7 @@ export async function loadImportedTradeIdentityCoverage(league: { id: string; pl
   const sport = league.sport
   if (sport !== 'NBA' && sport !== 'NHL' && sport !== 'MLB' && sport !== 'SOCCER') return { rostered: ids.length, linked: 0 }
   const identities = await prisma.playerIdentityMap.findMany({ where: { sport }, select: crosswalkSelect })
-  const links = rosterProjectionLinks(sport, providerIdentityColumn(league.platform), identities, providerRosterClaims(rows, league.platform))
+  const links = rosterProjectionLinks(sport, providerIdentityColumn(league.platform), identities, providerRosterClaims(rows, league.platform), league.platform === 'yahoo')
   return { rostered: ids.length, linked: ids.filter((id) => links.has(id)).length }
 }
 
@@ -758,6 +788,7 @@ async function loadSnapshotLines(
   column: RosterIdColumn,
   claims: RosterClaim[],
   projectionSeason?: number,
+  declared = false,
 ): Promise<LinesResult> {
   /*
    * 🛑 THE NEWEST RUN'S SEASON, NEVER THE HIGHEST SEASON ON FILE. The projection writer stamps MLB with the
@@ -801,8 +832,8 @@ async function loadSnapshotLines(
       select: crosswalkSelect,
     })
     .catch(() => [])
-  const providerLinks = proSport && rosterClaims.length
-    ? rosterProjectionLinks(proSport, providerColumn, identities, rosterClaims)
+  const providerLinks = proSport && (rosterClaims.length || declared)
+    ? rosterProjectionLinks(proSport, providerColumn, identities, rosterClaims, declared)
     : providerColumn ? reduceCrosswalk(identities.map((i) => ({ from: i[providerColumn], to: i.id }))) : null
   const aliasesById = new Map(identities.map((i) => [i.id, [i.rollingInsightsId, sport === 'NBA' ? i.sleeperNbaId : i.sleeperId].filter((v): v is string => Boolean(v))]))
   const rosterAliasById = providerLinks
@@ -812,9 +843,7 @@ async function loadSnapshotLines(
   const scoringStats = (rates: Record<string, unknown>) => {
     const { stats } = normalize(rates)
     // Derived from ONE game's line by the normalizer; on a season average they would fire every night.
-    delete stats.dbl_dbl
-    delete stats.trpl_dbl
-    delete stats.quad_dbl
+    for (const key of Object.keys(NBA_GAME_BONUSES)) delete stats[key]
     // NHL rate bonuses are per game too: on an average line they would score the season's rate.
     delete stats.g_sv_pct_bonus
     delete stats.g_gaa_bonus
@@ -930,6 +959,8 @@ async function loadSnapshotLines(
 
 /** Value every line under the league's scoring, then build the board, its readiness and its waiver wire. */
 async function finishBoard(args: {
+  rulesLeftOut?: string[]
+  gameBonusesCounted?: boolean
   sport: PointsGradedSport
   league: SportPointsLeague | null
   valuation: Valuation
@@ -1060,7 +1091,12 @@ async function finishBoard(args: {
       }
       const completeRosters = args.rosterRows.length === teams && args.rosterRows.every((row) => rosteredIdsOf(row.playerData).length > 0)
       if ((!counts.size || completeRosters) && mapped / rostered.length >= MIN_ROSTER_MAPPING) {
-        const held = withUnmatchedHeld(board, onBoard, rostered.length - mapped, (p) => Boolean(p.rosterAlias))
+        // A Yahoo roster that hides a player under an id we do not know still names him, so he is held by name.
+        const hiddenByName = rosterProvider === 'yahoo'
+          ? rosteredUnderUnknownId('declaredRollingInsightsId', args.rosterRows.map((r) => r.playerData)) : null
+        const held = hiddenByName
+          ? new Set([...onBoard, ...board.filter((p) => hiddenByName(p.name)).map((p) => p.id)])
+          : withUnmatchedHeld(board, onBoard, rostered.length - mapped, (p) => Boolean(p.rosterAlias))
         replacementByPosition = replacementFromRosters(board, held, { splitPositions: counts.size > 0 })
         verifiedWire = replacementByPosition.size > 0
       }
@@ -1103,6 +1139,7 @@ async function finishBoard(args: {
         ...(games.scheduleKnown ? {} : { scheduleKnown: false }),
       },
       scoringBasis,
+      ...(args.rulesLeftOut ? { rulesLeftOut: args.rulesLeftOut, gameBonusesCounted: Boolean(args.gameBonusesCounted) } : {}),
       ...(verifiedSoccerOwnGoals ? { verifiedSoccerOwnGoals } : {}),
       ...(args.publishedSoccerPoints ? { publishedSoccerPoints: true } : {}),
       teams,

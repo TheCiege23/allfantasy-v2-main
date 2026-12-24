@@ -45,6 +45,36 @@ async function createBoard(sport: 'NFL'|'NBA'|'NHL'|'MLB'|'NCAAB'|'NCAAF'|'SOCCE
 }
 
 describe.skipIf(!url)('full PostgreSQL draft completion', () => {
+  it('replays batched assignments under a lease without reviving drops or trades', async () => {
+    const { leagueId, session } = await createBoard('NFL','QB','snake')
+    const { completeDraftSession } = await import('@/lib/live-draft-engine/DraftSessionService')
+    const { writeDraftSelections } = await import('@/lib/redraft/writeDraftSelections')
+    await completeDraftSession(leagueId, session.id)
+    const job = await db.draftFinalization.update({
+      where: { sessionId: session.id, state: 'ready' },
+      data: { state: 'processing', step: 'season' },
+    })
+    const [one, two] = await db.redraftRoster.findMany({ where: { leagueId } })
+    const rows = Array.from({ length: 61 }, () => ({
+      rosterId: one.id, playerId: randomUUID(), playerName: 'Fixture', position: 'QB', sport: 'NFL', slotType: 'bench',
+    }))
+    const run = () => writeDraftSelections(job.seasonId!, job, rows)
+    try {
+      await expect(writeDraftSelections(job.seasonId!, { ...job, attempt: job.attempt + 1 }, rows)).rejects.toMatchObject({ code: 'P2025' })
+      await expect(writeDraftSelections(job.seasonId!, job, [...rows, rows[0]])).rejects.toThrow('Duplicate')
+      const added = await Promise.all([run(), run()])
+      expect(added.flat()).toHaveLength(61)
+      const first = added.flat().find(p => p.playerId === rows[0].playerId)!
+      const last = added.flat().find(p => p.playerId === rows[60].playerId)!
+      await db.redraftRosterPlayer.update({ where: { id: first.id }, data: { droppedAt: new Date() } })
+      await db.redraftRosterPlayer.update({ where: { id: last.id }, data: { rosterId: two.id } })
+      expect(await run()).toEqual([])
+      expect(await db.redraftRosterPlayer.count({ where: { playerId: { in: rows.map(r => r.playerId) } } })).toBe(61)
+    } finally {
+      await db.draftFinalization.update({ where: { sessionId: session.id }, data: { state: 'ready', step: 'done', nextAttempt: null } })
+    }
+  }, 180000)
+
   it.each([
     ['NFL','QB','snake'],['NBA','PG','linear'],['NHL','C','snake'],['MLB','SS','linear'],
     ['NCAAB','PG','snake'],['NCAAF','QB','linear'],['SOCCER','GK','snake'],['NBA','PG','auction'],
@@ -294,6 +324,26 @@ describe.skipIf(!url)('full PostgreSQL draft completion', () => {
     const allowed = await assertLifecycleActionAllowed(leagueId,'trade_act',userId)
     if (!allowed.ok) expect(allowed.err.code).not.toBe('DRAFT_PREPARATION_PENDING')
   },360000)
+  it.each(['internal_test', 'manual'])('uses the stored league source for %s trend eligibility', async platform => {
+    const { leagueId, session } = await createBoard('NFL','QB','snake')
+    await db.league.update({ where: { id: leagueId }, data: { platform } })
+    const last = session.picks.find(p => p.overall === 2)!
+    await db.draftPick.delete({ where: { id: last.id } })
+    const signals = await import('@/lib/player-trend/signal-integration')
+    const signal = vi.spyOn(signals, 'recordTrendSignalByPlayerId').mockResolvedValue(undefined)
+    try {
+      const { submitPick } = await import('@/lib/live-draft-engine/PickSubmissionService')
+      const result = await submitPick({
+        leagueId, playerId: randomUUID(), playerName: 'Fixture', position: 'QB',
+        team: 'FA', source: 'commissioner', expectedOverall: 2, rosterId: last.rosterId,
+      })
+      expect(result.success).toBe(true)
+      expect(signal).toHaveBeenCalledTimes(platform === 'manual' ? 1 : 0)
+    } finally {
+      signal.mockRestore()
+    }
+  }, 360000)
+
   it.each([2, 12])('commits one final pick when %i independent requests race', async count => {
     const { leagueId, session } = await createBoard('NFL','QB','snake')
     const last = session.picks.find(p=>p.overall === 2)!

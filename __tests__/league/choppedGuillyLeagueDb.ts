@@ -111,6 +111,9 @@ export function league(flags: Row = {}) {
       ...[2, 3, 4].map((n) => ({ id: `rr${n}`, leagueId: 'G', seasonId: 'S', ownerId: `open-slot-G-${n}`, ownerName: `Open Team ${n}`, isEliminated: false })),
     ]),
     guillotineRosterState: table([]),
+    // A new manager's seat drops what Chimmy left waiting for the team; nothing is waiting here.
+    waiverClaim: table([]),
+    afLeagueTrade: table([]),
   }
   return db as any
 }

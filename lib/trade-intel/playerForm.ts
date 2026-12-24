@@ -3,6 +3,7 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { buildLeagueStatScorer } from '@/lib/redraft/scoringEngine'
 import { readScoringType } from '@/lib/category-scoring/leagueScoringType'
+import { isHostCategoryLeague } from '@/lib/redraft/importedProScoring'
 import { bridgeRosterIdsToGameLogIds } from '@/lib/redraft/rosterGameLogIdBridge'
 import { bridgeImportedGameLogIds } from '@/lib/redraft/importedGameLogIdBridge'
 import { isDailyFormSport } from '@/lib/projections/dailySportForm'
@@ -25,6 +26,8 @@ export { formDirection, type PlayerForm } from './playerFormDirection'
 export async function resolvePlayerForm(args: {
   sport: string
   platform: string | null
+  leagueType?: string | null
+  leagueVariant?: string | null
   settings: unknown
   rosterIds: readonly string[]
   now?: Date
@@ -33,8 +36,9 @@ export async function resolvePlayerForm(args: {
   const sport = String(args.sport ?? '').trim().toUpperCase()
   const ids = [...new Set(args.rosterIds.map((i) => String(i ?? '').trim()).filter(Boolean))]
   if (!isDailyFormSport(sport) || ids.length === 0) return out
-  if (readScoringType(args.settings).mode !== 'points') return out
-  const scorer = buildLeagueStatScorer({ sport, settings: args.settings })
+  const league = { sport, settings: args.settings, platform: args.platform, leagueType: args.leagueType, leagueVariant: args.leagueVariant }
+  if (readScoringType(args.settings).mode !== 'points' || isHostCategoryLeague(league)) return out
+  const scorer = buildLeagueStatScorer(league)
   if (!scorer) return out
   const blob = await readDailySportForm(prisma, sport, args.now ?? new Date()).catch(() => null)
   if (!blob) return out

@@ -48,6 +48,21 @@ person. Read it through `realYahooValue` / `yahooManagerKey`, never raw. See `Y-
   the list), and `[yahoo-import] the signed-in account's team could not be identified` carries
   counts only, including how each form of the list answered.
 
+- `Y-05` OPEN: basketball, baseball and hockey. No Yahoo league in these sports has been read, so the
+  importer follows the published clients and our own registry. It is open to the preview list only
+  (`previewSports` in `lib/league-import/provider-ui-config.ts`). **Needed:** one real import per sport,
+  or the owner's captures, to confirm:
+  1. what `is_starting` means on a daily roster. The lineup slot decides who starts; the flag is used
+     only when there is no slot;
+  2. the year in `season` for a season that spans two (believed to be the year it begins);
+  3. club spellings. "Anh" (Anaheim) and "LA" (Kings) are known; the rest are matched by abbreviation,
+     then by full club name;
+  4. two-way players. Yahoo lists "Shohei Ohtani (Batter)" and "(Pitcher)" separately, and both are left
+     unmatched so that one projection is not counted twice;
+  5. league page addresses: `basketball…/nba/<id>`, `baseball…/b1/<id>`, `hockey…/hockey/<id>`. Their
+     lineup, players and trade screens are unverified, so those buttons open the league page.
+  A player Yahoo shows on a new club stays unmatched until our own registry has the move.
+
 ## Interim shape source (2026-12-22)
 
 Until a capture lands, `YahooLeagueFetchService` follows the nesting two published clients read (npm

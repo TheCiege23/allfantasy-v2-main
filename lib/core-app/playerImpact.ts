@@ -11,7 +11,8 @@ import { loadIdpProjections, mergeIdpStatLine } from '@/lib/idp-projections/load
 import { startingSeats, startingSlots, slotForStarterIndex, canFillSlot, shareAnySlot } from './slotEligibility'
 import { leagueDisplayName } from './leagueHome'
 import { pickStartOver, type StartOver } from './startOver'
-import { isForeignIdSpace, translateRostersToSleeperIds } from './rosterIdSpace'
+import { isForeignIdSpace, rosterIdSpaceOf, translateRostersToSleeperIds } from './rosterIdSpace'
+import { resolveTeamWriteAuthority } from '@/lib/league/write-authority'
 import { applyBridge, loadBridgedLeagues } from './bridgedRosterIds'
 export type { StartOver } from './startOver'
 
@@ -53,6 +54,8 @@ export type LeagueImpact = {
   leagueId: string
   leagueName: string
   platform: string
+  /** League.sport: Yahoo runs each sport on its own site. */
+  sport: string | null
   /**
    * The provider's own league id and season, so the screen can build an
    * "Open in <platform>" link without a second read. Null for native leagues.
@@ -61,6 +64,13 @@ export type LeagueImpact = {
   season: number | null
   /** Your team's id on the platform (LeagueTeam.externalId) — what a lineup deep link needs. */
   teamExternalId: string | null
+  /**
+   * Your lineup in this league is set on AllFantasy, on this roster — so a start/bench swap can be made
+   * from here ("Swap now", player-finder/SwapNow.tsx). Absent when another platform sets it, when a team in
+   * a league made official here has not switched yet, and when the roster is not stored in Sleeper ids (the
+   * swap names players by them). The save checks all of it again.
+   */
+  swapRosterId?: string | null
   /** STARTER / BENCH / IR SLOT / TAXI — where this player sits in this league. */
   slot: string
   /**
@@ -196,6 +206,7 @@ export async function getPlayerImpact(
       ...(options.leagueIds ? { leagueId: { in: [...options.leagueIds] } } : {}),
     },
     select: {
+      id: true,
       leagueId: true,
       platformUserId: true,
       externalId: true,
@@ -227,7 +238,7 @@ export async function getPlayerImpact(
     const candidates = [t.platformUserId, t.externalId, userId].filter(Boolean) as string[]
     const found = await prisma.roster.findFirst({
       where: { leagueId: t.leagueId, platformUserId: { in: candidates } },
-      select: { playerData: true },
+      select: { id: true, playerData: true },
     })
     if (!found) continue
     // A bridged roster drops its unbridged ids; ESPN keeps its own translator's rules.
@@ -459,9 +470,15 @@ export async function getPlayerImpact(
       leagueId: t.leagueId,
       leagueName: leagueDisplayName(t.league?.name ?? null),
       platform: String(t.league?.platform ?? 'manual').toLowerCase(),
+      sport: t.league?.sport ? String(t.league.sport) : null,
       platformLeagueId: t.league?.platformLeagueId ?? null,
       season: t.league?.season ?? null,
       teamExternalId: t.externalId ?? null,
+      swapRosterId:
+        rosterIdSpaceOf(platform, sport) === 'sleeper' &&
+        resolveTeamWriteAuthority({ platform, settings: t.league?.settings }, t.id) === 'NATIVE'
+          ? found.id
+          : null,
       slot: placed.slot,
       exactSlot,
       slotConfirmed: Boolean(exactSlot) || !placed.starting,

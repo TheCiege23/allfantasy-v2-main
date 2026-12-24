@@ -41,15 +41,17 @@ export function ImportedHostCard({
   platform,
   sourceLeagueId,
   season,
+  sport,
 }: {
   leagueName: string | null
   platform: string
   sourceLeagueId: string | null
   season: string | number | null
+  sport: string | null | undefined
 }) {
   const { language } = useOptionalLanguage()
   const t = (s: string) => hubText(language, s, null)
-  const host = resolveSourceLink({ platform, sourceLeagueId, leagueName, season: season ?? undefined })
+  const host = resolveSourceLink({ platform, sourceLeagueId, leagueName, season: season ?? undefined, sport })
   if (!host) return null
   return (
     <section className="af-lsh-card" aria-labelledby="af-lsh-host-title" id="af-lsh-host">

@@ -94,6 +94,8 @@ export type LeagueSlot = {
   leagueId: string
   leagueName: string
   platform: string
+  /** League.sport: Yahoo runs each sport on its own site. */
+  sport: string | null
   format: string | null
   /** The provider's league id and season, for "Open in <platform>" links. */
   platformLeagueId: string | null
@@ -133,6 +135,8 @@ export type RecommendedMove = {
   claimTarget: ClaimTarget
   /** NBA/NHL/MLB outlooks are priced with this league's scoring. */
   scoringBasis?: 'league'
+  /** Set outside the NFL, where Yahoo's site differs by sport. */
+  sport?: string | null
   periodLabel?: string | null
 }
 
@@ -723,6 +727,7 @@ export async function resolveLeagueSlots(
         leagueName: league?.name ?? 'League',
         platform: String(league?.platform ?? 'manual').toLowerCase(),
         format: league?.leagueType ?? null,
+        sport: league?.sport ? String(league.sport) : null,
         platformLeagueId: league?.platformLeagueId ?? null,
         season: league?.season ?? null,
         teamExternalId: teamExternalIdByLeague.get(r.leagueId) ?? null,
@@ -885,6 +890,7 @@ export async function resolveLeagueSlots(
           leagueName: league?.name ?? 'League',
           platform: String(league?.platform ?? 'manual').toLowerCase(),
           format: league?.leagueType ?? null,
+          sport: league?.sport ? String(league.sport) : null,
           platformLeagueId: league?.platformLeagueId ?? null,
           season: league?.season ?? null,
           teamExternalId: teamExternalIdByLeague.get(leagueId) ?? null,

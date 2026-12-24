@@ -54,13 +54,13 @@ function hasPlayedGames(rows: RosterRow[]): boolean {
   return rows.some((r) => r.wins > 0 || r.losses > 0 || r.ties > 0 || r.pointsFor > 0)
 }
 
-function describeManager(r: RosterRow, isViewer: boolean, ranks?: { pf: number; pa: number } | null): string {
+function describeManager(r: RosterRow, isViewer: boolean, paKnown: boolean, ranks?: { pf: number; pa: number } | null): string {
   const who = r.teamName ? `${sanitizeUntrusted(r.teamName)} (${sanitizeUntrusted(r.ownerName)})` : sanitizeUntrusted(r.ownerName)
   const parts = [
     `${who}${isViewer ? ' ← THIS USER' : ''}`,
     `${r.wins}-${r.losses}${r.ties > 0 ? `-${r.ties}` : ''}`,
     `PF ${r.pointsFor.toFixed(1)}${ranks ? ` (#${ranks.pf})` : ''}`,
-    `PA ${r.pointsAgainst.toFixed(1)}${ranks ? ` (#${ranks.pa})` : ''}`,
+    ...(paKnown ? [`PA ${r.pointsAgainst.toFixed(1)}${ranks ? ` (#${ranks.pa})` : ''}`] : []),
   ]
   if (r.streak) parts.push(`streak ${r.streak}`)
   if (r.playoffSeed != null) parts.push(`seed ${r.playoffSeed}`)
@@ -189,10 +189,18 @@ export async function buildLeagueStandingsContext(
   const pfRank = complete ? rankOf((r) => r.pointsFor) : null
   const paRank = complete ? rankOf((r) => r.pointsAgainst) : null
 
-  lines.push(`Standings (use ONLY these numbers; do not compute your own${complete ? '; PF/PA rank in brackets, PA #1 = faced the most points' : ''}):`)
+  /*
+   * Some platforms (Fantrax) report no points against, so every row holds 0. Printing that ranks teams on
+   * a number nobody has, and names one of them as having the toughest schedule.
+   */
+  const paKnown = rows.some((r) => r.pointsAgainst > 0)
+  const rankNote = !complete ? '' : paKnown ? '; PF/PA rank in brackets, PA #1 = faced the most points' : '; PF rank in brackets'
+
+  lines.push(`Standings (use ONLY these numbers; do not compute your own${rankNote}):`)
+  if (!paKnown) lines.push('Points against is not known for this league: do not state it or compare schedules.')
   for (const r of sorted) {
     const ranks = pfRank && paRank ? { pf: pfRank.get(r.ownerId) ?? 0, pa: paRank.get(r.ownerId) ?? 0 } : null
-    lines.push(describeManager(r, viewer?.ownerId === r.ownerId, ranks))
+    lines.push(describeManager(r, viewer?.ownerId === r.ownerId, paKnown, ranks))
   }
 
   if (complete && sorted.length > 1) {
@@ -204,7 +212,7 @@ export async function buildLeagueStandingsContext(
     if (leader.ownerId !== topScorer.ownerId) {
       facts.push(`The standings leader, ${label(leader)}, is NOT the top scorer — #${pfRank?.get(leader.ownerId)} in points for. Say so when asked who is best.`)
     }
-    facts.push(`Toughest schedule so far: ${label(toughest)} (${toughest.pointsAgainst.toFixed(1)} PA, the most points faced).`)
+    if (paKnown) facts.push(`Toughest schedule so far: ${label(toughest)} (${toughest.pointsAgainst.toFixed(1)} PA, the most points faced).`)
     lines.push(`KEY FACTS: ${facts.join(' ')}`)
   }
 

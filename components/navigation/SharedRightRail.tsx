@@ -122,7 +122,7 @@ export default function SharedRightRail() {
         )}
         <div className="mt-3 flex flex-wrap gap-2">
           <Link
-            href="/ai-chat"
+            href={chimmyEntry.href}
             className="inline-flex rounded-lg border px-3 py-1.5 text-xs transition"
             style={{ borderColor: 'color-mix(in srgb, var(--accent-cyan) 45%, var(--border))', color: 'var(--accent-cyan-strong)' }}
           >

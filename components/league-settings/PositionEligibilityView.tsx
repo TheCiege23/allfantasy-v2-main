@@ -213,7 +213,7 @@ export function PositionEligibilityView({ players, log, canEdit, busy, error, in
                       }`}
                     >
                       {p}
-                      <span className="mt-0.5 block text-[11px] font-medium opacity-80">
+                      <span className="mt-0.5 block text-[11px] font-medium opacity-90">
                         {changedHere ? 'changed' : plays ? 'plays' : 'add'}
                       </span>
                     </button>

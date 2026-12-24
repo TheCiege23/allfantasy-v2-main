@@ -12,7 +12,9 @@ import type {
   YahooImportTeam,
   YahooImportTransaction,
 } from '@/lib/league-import/adapters/yahoo/types'
+import { proTeamCode } from '@/lib/player-identity/proFantraxIdentityPlan'
 import { resolveYahooConnectedPlayerIds } from './snapshot/yahooSnapshotPlayerIdResolver'
+import { yahooProSport } from './yahooProSports'
 import {
   isYahooTeamOwnedByCurrentLogin,
   realYahooValue,
@@ -34,14 +36,9 @@ const YAHOO_LEAGUE_LIST_URL =
  * `players − starters − reserve − taxi`, so filing `BN` here empties the bench and
  * reports healthy players as hurt. Same defect ESPN carried; see
  * `EspnLeagueFetchService`'s slot constants for the measurement.
- *
- * `NON_STARTING` stays the union because that is the question `is_starting` falls
- * back to — "is this a starting slot?" — and splitting it would change who counts
- * as a starter, which is not what is being fixed here.
  */
 const YAHOO_BENCH_POSITIONS = new Set(['BN', 'BE'])
 const YAHOO_IR_POSITIONS = new Set(['IR', 'IL', 'NA', 'DL'])
-const YAHOO_NON_STARTING_POSITIONS = new Set([...YAHOO_BENCH_POSITIONS, ...YAHOO_IR_POSITIONS])
 /**
  * Yahoo baseball/hockey `NA` — "not active", the minor-league stash. It is in `YAHOO_IR_POSITIONS`
  * (it is not a starting slot), but it is not an injury: for MLB/NHL the adapter carries it as the
@@ -59,6 +56,21 @@ function isYahooReserveSlot(slot: string): boolean {
   const s = slot.toUpperCase()
   if (YAHOO_IR_POSITIONS.has(s)) return true
   return s.startsWith('IR') || s.startsWith('IL')
+}
+
+/**
+ * The player's real club, as this importer stores it.
+ *
+ * NFL keeps Yahoo's abbreviation exactly as before. Basketball, baseball and hockey are written as our own
+ * team code, read from the club's full name first: Yahoo's abbreviations are its own ("Anh", "Mon", "Cls"),
+ * and a club our registry cannot recognise means the player is never matched to our record of him.
+ */
+function yahooClubLabel(player: Record<string, any>, sport: string | null | undefined): string | null {
+  const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null)
+  const abbreviation = text(player.editorial_team_abbr)
+  const pro = yahooProSport(sport)
+  const code = pro ? proTeamCode(pro, text(player.editorial_team_full_name)) ?? proTeamCode(pro, abbreviation) : null
+  return code ?? abbreviation
 }
 
 type YahooApiFetchContext = {
@@ -286,6 +298,11 @@ function sportFromYahooGameCode(code: unknown): string | null {
   return YAHOO_GAME_CODE_SPORT[code.trim().toLowerCase()] ?? null
 }
 
+/** The sport a league response names itself with. Used only to write clubs consistently; `null` is fine. */
+function sportOfYahooLeagueResponse(leagueNode: unknown): string | null {
+  return sportFromYahooGameCode(getYahooProperty(leagueNode, 'game_code'))
+}
+
 /**
  * The league's sport, from the first source that names one — or `null`.
  *
@@ -470,6 +487,7 @@ function createImportTeam(
     starterPlayerIds: roster.starterIds,
     reservePlayerIds: roster.reserveIds,
     minorsPlayerIds: roster.minorsIds ?? [],
+    ...(roster.starterSlotById ? { starterSlotById: roster.starterSlotById } : {}),
     playerMap: roster.playerMap,
     rosterFetchStatus,
   }
@@ -894,9 +912,11 @@ function parseYahooTeamsMetadata(teamsData: any): Map<string, YahooTeamMetadata>
   return metadataByTeamKey
 }
 
-function parseYahooRoster(rosterData: any): {
+function parseYahooRoster(rosterData: any, sport: string | null = null): {
   playerIds: string[]
   starterIds: string[]
+  /** The slot each starter is in, as Yahoo names it (`PG`, `Util`, `SP`). Not recorded for football. */
+  starterSlotById?: Record<string, string>
   reserveIds: string[]
   /** Players in Yahoo's `NA` (not active / minor league) slot. Still in `reserveIds` too; the adapter decides. */
   minorsIds?: string[]
@@ -914,6 +934,7 @@ function parseYahooRoster(rosterData: any): {
   const starterIds: string[] = []
   const reserveIds: string[] = []
   const minorsIds: string[] = []
+  const starterSlotById: Record<string, string> = {}
   const playerMap: YahooImportTeam['playerMap'] = {}
 
   for (const wrapper of players) {
@@ -934,12 +955,17 @@ function parseYahooRoster(rosterData: any): {
     const selectedPositionValue = getYahooProperty(selectedPosition, 'position')
     const startingStatusValue = getYahooProperty(startingStatus, 'is_starting')
     const selectedSlot = typeof selectedPositionValue === 'string' ? selectedPositionValue : ''
-    const isStarting =
-      startingStatusValue != null
+    /*
+     * 🛑 THE SLOT SAYS WHO THE MANAGER STARTED; `is_starting` SAYS WHO HIS REAL TEAM STARTED. Yahoo sends
+     * `starting_status` beside `batting_order`: it is tonight's real lineup card, not the fantasy one. Read
+     * first, it benched a hitter in the manager's C slot whose club rested him, and started a benched one
+     * whose club played him. It decides only when Yahoo names no slot at all.
+     */
+    const isStarting = selectedSlot
+      ? !YAHOO_BENCH_POSITIONS.has(selectedSlot.toUpperCase()) && !isYahooReserveSlot(selectedSlot)
+      : startingStatusValue != null
         ? parseBoolean(startingStatusValue)
-        : selectedSlot
-          ? !YAHOO_NON_STARTING_POSITIONS.has(selectedSlot.toUpperCase())
-          : false
+        : false
 
     const fullName =
       typeof getYahooProperty(player, 'name')?.full === 'string'
@@ -952,11 +978,8 @@ function parseYahooRoster(rosterData: any): {
           ? selectedSlot
           : 'N/A'
     const teamAbbr =
-      typeof player.editorial_team_abbr === 'string'
-        ? player.editorial_team_abbr
-        : typeof player.editorial_team_key === 'string'
-          ? player.editorial_team_key
-          : 'N/A'
+      yahooClubLabel(player, sport) ??
+      (typeof player.editorial_team_key === 'string' ? player.editorial_team_key : 'N/A')
 
     playerIds.push(playerId)
     /*
@@ -965,13 +988,19 @@ function parseYahooRoster(rosterData: any): {
      * the bench — is pushed to neither list and derived downstream.
      */
     if (isYahooReserveSlot(selectedSlot)) reserveIds.push(playerId)
-    else if (isStarting) starterIds.push(playerId)
+    else if (isStarting) {
+      starterIds.push(playerId)
+      if (selectedSlot && yahooProSport(sport)) starterSlotById[playerId] = selectedSlot
+    }
     if (selectedSlot.toUpperCase() === YAHOO_MINORS_POSITION) minorsIds.push(playerId)
     const rawEligibility = getYahooProperty(player, 'eligible_positions')
     const entries = Array.isArray(rawEligibility) ? rawEligibility : getYahooCollectionItems(rawEligibility)
     const eligiblePositions = entries.flatMap((row) => {
       const position = getYahooProperty(row, 'position')
-      return typeof position === 'string' && !YAHOO_NON_STARTING_POSITIONS.has(position.toUpperCase()) ? [position] : []
+      /* `IL+` and `IR+` are listed as eligible positions too, and nobody plays them. */
+      return typeof position === 'string' && !YAHOO_BENCH_POSITIONS.has(position.toUpperCase()) && !isYahooReserveSlot(position)
+        ? [position]
+        : []
     })
     playerMap[playerId] = {
       ...(eligiblePositions.length ? { eligiblePositions } : {}),
@@ -981,7 +1010,14 @@ function parseYahooRoster(rosterData: any): {
     }
   }
 
-  return { playerIds, starterIds, reserveIds, minorsIds, playerMap }
+  return {
+    playerIds,
+    starterIds,
+    ...(Object.keys(starterSlotById).length > 0 ? { starterSlotById } : {}),
+    reserveIds,
+    minorsIds,
+    playerMap,
+  }
 }
 
 function parseYahooMatchupCategories(team: Record<string, any>): Record<string, number> | undefined {
@@ -1109,6 +1145,7 @@ function parseYahooTeamMatchups(matchupsData: any, season: number): YahooImportS
 export function parseYahooTransactions(transactionsData: any): YahooImportTransaction[] {
   const leagueNode = transactionsData?.fantasy_content?.league
   const transactionWrappers = getYahooCollectionItems(getYahooProperty(leagueNode, 'transactions'))
+  const sport = sportOfYahooLeagueResponse(leagueNode)
 
   return transactionWrappers
     .map((wrapper) => {
@@ -1130,7 +1167,7 @@ export function parseYahooTransactions(transactionsData: any): YahooImportTransa
           players[playerId] = {
             name: fullName.trim(),
             position: typeof player.display_position === 'string' ? player.display_position : null,
-            team: typeof player.editorial_team_abbr === 'string' ? player.editorial_team_abbr : null,
+            team: yahooClubLabel(player, sport),
           }
         }
         // An array of one for an add or trade leg, a bare object for a drop.
@@ -1189,6 +1226,7 @@ export function parseYahooTransactions(transactionsData: any): YahooImportTransa
 function parseYahooDraftResults(draftResultsData: any): YahooImportDraftPick[] {
   const leagueNode = draftResultsData?.fantasy_content?.league
   const draftResultWrappers = getYahooCollectionItems(getYahooProperty(leagueNode, 'draft_results'))
+  const sport = sportOfYahooLeagueResponse(leagueNode)
 
   return draftResultWrappers
     .map((wrapper) => {
@@ -1234,11 +1272,8 @@ function parseYahooDraftResults(draftResultsData: any): YahooImportDraftPick[] {
               ? player.primary_position
               : null,
         team:
-          typeof player.editorial_team_abbr === 'string'
-            ? player.editorial_team_abbr
-            : typeof player.editorial_team_key === 'string'
-              ? player.editorial_team_key
-              : null,
+          yahooClubLabel(player, sport) ??
+          (typeof player.editorial_team_key === 'string' ? player.editorial_team_key : null),
       }
     })
     .filter(Boolean) as YahooImportDraftPick[]
@@ -1404,7 +1439,7 @@ export async function fetchYahooLeagueForImport(
   const rosterResults = await Promise.allSettled(
     teamKeys.map(async (teamKey) => {
       const rosterData = await yahooApiFetchJson(`${YAHOO_API_BASE}/team/${teamKey}/roster/players?format=json`, context)
-      return [teamKey, parseYahooRoster(rosterData)] as const
+      return [teamKey, parseYahooRoster(rosterData, sport)] as const
     })
   )
   const rostersByTeamKey = new Map<string, ReturnType<typeof parseYahooRoster>>()

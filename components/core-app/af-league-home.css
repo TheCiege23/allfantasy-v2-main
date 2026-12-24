@@ -703,6 +703,8 @@
   margin-right: 90px;
 }
 .af-sb-cols .af-label { text-align: right; font-size: 11px; opacity: 0.7; }
+/* Fading the light palette's label ink took these headings to 3.06:1. */
+html[data-mode='light'] .af-sb-cols .af-label { opacity: 1; }
 
 /* Home / away. Quiet — it is an anchor for the eye, not a fact about scoring. */
 .af-sb-ha {

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it } from 'vitest'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -92,4 +92,12 @@ it('no browser lane in playwright.yml depends on a single registry', () => {
   const jobs = workflow.match(/^ {4}runs-on:/gm) ?? []
   expect(jobs.length).toBeGreaterThan(0)
   expect(workflow.match(/bash scripts\/ci\/start-postgres\.sh 16 /g)).toHaveLength(jobs.length)
+})
+
+it('no workflow pulls its Postgres from a single registry', () => {
+  const dir = join(process.cwd(), '.github/workflows')
+  const files = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f))
+  expect(files.length).toBeGreaterThan(0)
+  const pinned = files.filter((f) => /^\s*(image|container):.*postgres/m.test(readFileSync(join(dir, f), 'utf8')))
+  expect(pinned, 'use scripts/ci/start-postgres.sh instead of a `services:` container').toEqual([])
 })

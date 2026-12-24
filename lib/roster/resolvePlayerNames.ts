@@ -1,6 +1,8 @@
 import type { LeagueSport } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { declaredSleeperId } from '@/lib/core-app/declaredSleeperId'
+import { declaredRollingInsightsIds } from '@/lib/player-identity/declaredRollingInsightsId'
 import {
   indexBySleeperId,
   mayBeSleeperId,
@@ -35,7 +37,8 @@ export function normalizePlayerLookupToken(value: string | null | undefined): st
 
 /**
  * The `PlayerIdentityMap` column that holds a foreign platform's own ids. A platform with no column
- * here (Yahoo, anything unrecognised) is named by nobody — its ids get the neutral fallback label.
+ * here (Yahoo, anything unrecognised) is named only by ids that say whose they are (`sleeper:<id>`,
+ * `rolling_insights:<id>`); any other id gets the neutral fallback label.
  */
 const FOREIGN_IDENTITY_COLUMN = {
   espn: 'espnId',
@@ -64,6 +67,8 @@ type ForeignColumn = (typeof FOREIGN_IDENTITY_COLUMN)[keyof typeof FOREIGN_IDENT
  *                          id in a sport Sleeper does not cover (a native NHL roster holds Rolling
  *                          Insights ids) — those are the ids `externalId` legitimately names.
  *   - ESPN/MFL/Fleaflicker/Fantrax   only that platform's identity-map column.
+ *   - Yahoo                the ids its import declared as ours: `sleeper:<id>` in football,
+ *                          `rolling_insights:<id>` in basketball, baseball and hockey.
  *   - anything else        nothing; the neutral fallback label beats a stranger's name.
  *
  * Measured on production 2026-09-29, the native split loses no name that was right: of 186 native
@@ -146,6 +151,26 @@ export async function resolvePlayerNamesForSport(
       }
     } catch {
       // Optional mapping layer; ignore lookup failures.
+    }
+  }
+
+  if (p === 'yahoo') {
+    const declaredSleeper = normalizedSport === 'NFL' ? uniquePlayerIds.filter((id) => declaredSleeperId(id)) : []
+    if (declaredSleeper.length > 0) {
+      const names = await resolvePlayerNamesForSport(declaredSleeper.map((id) => declaredSleeperId(id)!), 'NFL', 'sleeper')
+      for (const id of declaredSleeper) setNameIfPresent(nameMap, id, names.get(declaredSleeperId(id)!))
+    }
+    const declared = declaredRollingInsightsIds(uniquePlayerIds)
+    if (declared.size > 0) {
+      try {
+        const rows = await prisma.playerIdentityMap.findMany({
+          where: { sport: normalizedSport, rollingInsightsId: { in: [...declared.keys()] } },
+          select: { canonicalName: true, rollingInsightsId: true },
+        })
+        for (const row of rows) setNameIfPresent(nameMap, declared.get(row.rollingInsightsId ?? ''), row.canonicalName)
+      } catch {
+        // Optional mapping layer; ignore lookup failures.
+      }
     }
   }
 

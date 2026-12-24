@@ -35,7 +35,7 @@ import { requireCronAuth } from "@/app/api/cron/_auth"
 import { prisma } from "@/lib/prisma"
 import { toPrismaJsonInput } from "@/lib/prisma-json"
 import { createRunBudget, rotateForFairness } from "@/lib/cron/runBudget"
-import { recordSyncJobRun } from "@/lib/production-health/syncJobRunTelemetry"
+import { recordSyncJobRun, withSyncJobRun, type SyncJobOutcome } from "@/lib/production-health/syncJobRunTelemetry"
 import { findNflWeekInPlay } from "@/lib/player-game-stats/nflWeekInPlay"
 import {
   dateRange,
@@ -113,7 +113,33 @@ type WeekOutcome = ImportWeekReport | {
   status?: number
 }
 
-async function handle(req: NextRequest) {
+const multiSportCandidates = (sport: string | null | undefined) =>
+  MULTI_SPORT_GAME_LOG_SPORTS.filter((s) => (sport ? s === sport : true))
+
+/**
+ * The multi-sport sweep opens its heartbeat row BEFORE it starts and closes it at the end.
+ *
+ * It used to write one finished row at the end, so a run killed part-way left nothing: on 2026-12-23
+ * a worker redeploy ended it at 07:00:51 and the day read as "never fired". Now the row is there as
+ * `running`, and the shared sweep marks it failed ("abandoned") if nothing closes it.
+ */
+async function handleRecorded(req: NextRequest) {
+  const url = new URL(req.url)
+  if (url.searchParams.get("multiSport") !== "1") return handle(req)
+  // Replaced by the sweep's own outcome; left standing only if `handle` returned before the sweep.
+  let outcome: SyncJobOutcome = { errors: ["the run returned before the multi-sport sweep started"] }
+  return withSyncJobRun(
+    {
+      jobName: JOB_MULTI_SPORT,
+      jobScope: multiSportCandidates(url.searchParams.get("sport")?.trim().toUpperCase()).join(","),
+      trigger: "cron",
+    },
+    () => handle(req, (swept) => { outcome = swept }),
+    () => outcome,
+  )
+}
+
+async function handle(req: NextRequest, reportMultiSport?: (outcome: SyncJobOutcome) => void) {
   const url = new URL(req.url)
   const dryRun = url.searchParams.get("dryRun") === "true"
   const seasonParam = Number(url.searchParams.get("season"))
@@ -158,7 +184,7 @@ async function handle(req: NextRequest) {
     const fromDate = url.searchParams.get("from")
     const toDate = url.searchParams.get("to")
 
-    const candidates = MULTI_SPORT_GAME_LOG_SPORTS.filter((s) => (explicit ? s === explicit : true))
+    const candidates = multiSportCandidates(explicit)
     const budget = createRunBudget(RUN_BUDGET_MS)
     const perSport: Record<string, unknown> = {}
     const deferred: string[] = []
@@ -327,38 +353,34 @@ async function handle(req: NextRequest) {
         ...(result.errors ?? []).map((error) => `${sport}: ${error}`),
       ]
     })
-    await recordSyncJobRun(
-      { jobName: JOB_MULTI_SPORT, jobScope: candidates.join(","), trigger: "cron" },
-      {
-        rowsWritten: written,
-        rowsSkipped: deferred.length,
-        errors: importErrors,
-        metadata: {
-          days,
-          deferredSports: deferred,
-          explicitSport: explicit ?? null,
-          schedule,
-          nbaCampus,
-          lateIdentityBoxes,
-          // Lines dropped because the player has no identity. Nobody reads this route's response, and
-          // weeks of dropped college lines went unseen because the count was only there.
-          unresolvedLines: Object.fromEntries(
-            Object.entries(perSport)
-              .map(([sport, v]) => [sport, (v as { unresolved?: number }).unresolved ?? 0] as const)
-              .filter(([, count]) => count > 0),
-          ),
-          // `season_type` labels riSeasonType.ts could not classify (GAPS N-13). Persisted here
-          // because the route's response is read by nobody; an NHL preseason / MLB postseason
-          // label we have not seen yet is how that gap gets closed without a probe.
-          unrecognizedSeasonTypes: Object.fromEntries(
-            Object.entries(perSport)
-              .map(([sport, v]) => [sport, (v as { unrecognizedSeasonTypes?: string[] }).unrecognizedSeasonTypes ?? []] as const)
-              .filter(([, labels]) => labels.length > 0),
-          ),
-        },
+    reportMultiSport?.({
+      rowsWritten: written,
+      rowsSkipped: deferred.length,
+      errors: importErrors,
+      metadata: {
+        days,
+        deferredSports: deferred,
+        explicitSport: explicit ?? null,
+        schedule,
+        nbaCampus,
+        lateIdentityBoxes,
+        // Lines dropped because the player has no identity. Nobody reads this route's response, and
+        // weeks of dropped college lines went unseen because the count was only there.
+        unresolvedLines: Object.fromEntries(
+          Object.entries(perSport)
+            .map(([sport, v]) => [sport, (v as { unresolved?: number }).unresolved ?? 0] as const)
+            .filter(([, count]) => count > 0),
+        ),
+        // `season_type` labels riSeasonType.ts could not classify (GAPS N-13). Persisted here
+        // because the route's response is read by nobody; an NHL preseason / MLB postseason
+        // label we have not seen yet is how that gap gets closed without a probe.
+        unrecognizedSeasonTypes: Object.fromEntries(
+          Object.entries(perSport)
+            .map(([sport, v]) => [sport, (v as { unrecognizedSeasonTypes?: string[] }).unrecognizedSeasonTypes ?? []] as const)
+            .filter(([, labels]) => labels.length > 0),
+        ),
       },
-      Date.now() - startedAt,
-    )
+    })
 
     return NextResponse.json({
       ok: importErrors.length === 0,
@@ -612,12 +634,12 @@ export async function GET(req: NextRequest) {
   if (!requireCronAuth(req, "CRON_SECRET")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
-  return handle(req)
+  return handleRecorded(req)
 }
 
 export async function POST(req: NextRequest) {
   if (!requireCronAuth(req, "CRON_SECRET")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
-  return handle(req)
+  return handleRecorded(req)
 }

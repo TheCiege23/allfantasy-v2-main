@@ -55,6 +55,8 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     const { buildSessionSnapshot, startDraftSession } = await import('@/lib/live-draft-engine/DraftSessionService')
     const { CURRENT_DRAFT_SESSION_ORDER } = await import('@/lib/draft-room/currentDraftSession')
     const { submitPick } = await import('@/lib/live-draft-engine/PickSubmissionService')
+    const { submitBestAvailableAutopickForExpiredTimer } = await import('@/lib/live-draft-engine/autopickBestAvailableSubmit')
+    const { executeDraftPickForOrphan } = await import('@/lib/orphan-ai-manager/OrphanAIManagerService')
     const { getResolvedDraftPoolForLeague } = await import('@/lib/draft-room/getResolvedDraftPoolForLeague')
     const { currentNcaabSeasonYear, makeEspnNcaabRosterSnapshot, storeEspnNcaabRosterSnapshot } = await import('@/lib/espn/ncaabRosterSnapshot')
     const { materializeNcaabRosterPool } = await import('@/lib/devy/ncaabRosterPool')
@@ -157,8 +159,10 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     }
     const pooled = await materializeNcaabRosterPool(prisma, { now, deadlineAt: Date.now() + 60_000 })
     expect(pooled.created).toBe(prospects.length)
-    // Recruiting ranks for the first ten, by id, the way production links them: recruit -> athlete id -> ESPN id.
-    const ranked = prospects.slice(0, 10)
+    // Recruiting ranks for ten of them, by id, the way production links them: recruit -> athlete id -> ESPN id.
+    // No center is ranked, so the best of the board are all guards and forwards: an auto-pick that still
+    // filled the pro lineup's open C spot (the bug) would have to pass every one of them for an unranked center.
+    const ranked = prospects.filter((p) => p.position !== 'C').slice(0, 10)
     await prisma.sportsDataCache.create({ data: { cacheKey: `cbbd:recruits:v1:${seasonYear - 2}`, expiresAt: new Date(now.getTime() + 86_400_000), data: { classYear: seasonYear - 2, fetchedAt: now.toISOString(), source: 'test', recruits: ranked.map((p, i) => ({ athleteId: 700000 + i, name: p.name, position: p.position, nationalRank: 60 - i * 5 })) } } })
     await prisma.sportsDataCache.create({ data: { cacheKey: `cbbd:athlete-espn:v1:${seasonYear}`, expiresAt: new Date(now.getTime() + 86_400_000), data: { season: seasonYear, fetchedAt: now.toISOString(), schoolsRead: SCHOOLS.length, schoolsUnread: [], links: ranked.map((p, i) => [700000 + i, p.espnId]), conflicts: 0 } } })
     const profiles = await refreshNcaabProspectProfiles(prisma, { now })
@@ -202,8 +206,21 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     expect(from(SCHOOLS[1]!).every((e) => e.display?.team?.logoUrl === crestOf(SCHOOLS[1]!)), 'the team block carries the crest too').toBe(true)
     expect([...from(SCHOOLS[2]!), ...from(SCHOOLS[3]!)].some((e) => crestUrl(e).startsWith('https://crests.test/')), 'no crest for a school without one').toBe(false)
     expect(board.every((e) => idOf(e).startsWith('espn:ncaab:')), 'college draft shows college players only').toBe(true)
-    // ranked.at(-1) has the lowest (best) national rank, so he leads the board.
-    expect(idOf(onBoard[0]!)).toBe(`espn:ncaab:${ranked.at(-1)!.espnId}`)
+    // The likelier draftee first (the measured outlook, or a lower rank band's as a floor), then the better
+    // recruit, then everyone with neither. Checked as a rule, not as one name, so a re-measured rate table
+    // cannot break it.
+    const outlookOf = (e: Record<string, any>) => (typeof e.draftOutlookPct === 'number' ? e.draftOutlookPct : -1)
+    const rankOf = (e: Record<string, any>) => (typeof e.recruitingRank === 'number' ? e.recruitingRank : Number.POSITIVE_INFINITY)
+    for (let i = 1; i < onBoard.length; i++) {
+      const a = onBoard[i - 1]!
+      const b = onBoard[i]!
+      const inOrder = outlookOf(a) > outlookOf(b) || (outlookOf(a) === outlookOf(b) && rankOf(a) <= rankOf(b))
+      expect(inOrder, `board order at ${i}: ${JSON.stringify([a.name, outlookOf(a), rankOf(a), b.name, outlookOf(b), rankOf(b)])}`).toBe(true)
+    }
+    expect(onBoard.filter((e) => typeof e.recruitingRank === 'number'), 'every ranked prospect carries his rank').toHaveLength(ranked.length)
+    expect(onBoard.filter((e) => typeof e.draftOutlookPct === 'number').length, 'ranked prospects carry a draft outlook').toBeGreaterThan(0)
+    const rankedIds = new Set(ranked.map((p) => `espn:ncaab:${p.espnId}`))
+    expect(onBoard.slice(0, ranked.length).every((e) => rankedIds.has(idOf(e))), 'the ranked ten lead the board').toBe(true)
     console.info('NBA_DEVY', 'college board', { poolType: pool.poolType, shown: board.length, first: onBoard[0]!.name })
 
     // ── 6. The college draft, every pick; and what it must refuse ──────────────────────────────────────
@@ -217,23 +234,76 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     console.info('NBA_DEVY', 'refusals', { pro: refusePro.error, unknown: refuseUnknown.error })
 
     const collegePicks = college.rounds * college.teamCount
-    const order = onBoard.map((e) => ({ playerId: idOf(e), playerName: String(e.name), position: String(e.position) }))
+    // The draft room sends the prospect's school with the pick, so the pick can carry its crest.
+    const order = onBoard.map((e) => ({ playerId: idOf(e), playerName: String(e.name), position: String(e.position), team: String(e.team) }))
     expect(order.length).toBeGreaterThanOrEqual(collegePicks)
+    const AUTO_PICKS = 3
+    const ORPHAN_PICK = AUTO_PICKS + 1
+    const autoPicked: Array<{ playerId: string | null; position: string }> = []
     for (let overall = 1; overall <= collegePicks; overall++) {
       const current = (await buildSessionSnapshot(leagueId, new Date(), null, { skipRepair: true }))?.currentPick
       expect(current?.overall, 'college pick on the clock').toBe(overall)
       const player = order[overall - 1]!
+      if (overall <= AUTO_PICKS) {
+        // The clock's own auto-pick, not this test, makes the first picks: it must go down the board, best
+        // recruit first, whatever his position. It took centers by name (the starter guard read a DEVY seat
+        // as a starting spot, and a college G or F fits no NBA guard or forward slot), then the alphabet.
+        const auto = await submitBestAvailableAutopickForExpiredTimer(leagueId, current!.rosterId, overall)
+        expect(auto.ok, JSON.stringify({ overall, auto })).toBe(true)
+        if (auto.ok) autoPicked.push({ playerId: auto.pick.playerId, position: auto.pick.position })
+        expect(auto.ok ? auto.pick.playerId : null, `auto-pick ${overall} is board entry ${overall}`).toBe(player.playerId)
+        continue
+      }
+      if (overall === ORPHAN_PICK) {
+        // A team with no manager, drafted for by Chimmy. Its drafter built candidates from the NBA pro pool,
+        // which a college round refuses; here it must take the next prospect on the board, at once.
+        const rosterId = current!.rosterId
+        const before = await prisma.roster.findUniqueOrThrow({ where: { id: rosterId }, select: { platformUserId: true } })
+        const settings = ((await prisma.league.findUniqueOrThrow({ where: { id: leagueId }, select: { settings: true } })).settings ?? {}) as Record<string, unknown>
+        await prisma.roster.update({ where: { id: rosterId }, data: { platformUserId: `orphan-${rosterId}` } })
+        await prisma.league.update({ where: { id: leagueId }, data: { settings: { ...settings, draft_orphan_team_ai_manager_enabled: true } } })
+        const orphan = await executeDraftPickForOrphan({ leagueId, triggeredByUserId: user.id, expectedOverall: overall })
+        await prisma.roster.update({ where: { id: rosterId }, data: { platformUserId: before.platformUserId } })
+        expect(orphan.success, JSON.stringify({ overall, orphan })).toBe(true)
+        expect(orphan.pick?.playerName, 'a team with no manager takes the next prospect on the board').toBe(player.playerName)
+        console.info('NBA_DEVY', 'unmanaged team pick', orphan.pick)
+        continue
+      }
       const result = await submitPick({ leagueId, rosterId: current!.rosterId, ...player, madeByUserId: user.id, source: 'user', expectedOverall: overall })
       expect(result.success, JSON.stringify({ overall, result, player })).toBe(true)
-      if (overall === 1) {
+      if (overall === ORPHAN_PICK + 1) {
         const again = await submitPick({ leagueId, rosterId: current!.rosterId, ...player, source: 'user' })
         expect(again.success, 'the same prospect twice').toBe(false)
       }
     }
+    // The best of the board are guards and forwards (no center is ranked), and those are who was taken.
+    expect(autoPicked.every((p) => p.position !== 'C'), JSON.stringify(autoPicked)).toBe(true)
+    console.info('NBA_DEVY', 'auto-picks', autoPicked)
     expect((await prisma.draftSession.findUniqueOrThrow({ where: { id: college.id } })).status).toBe('completed')
     const picks = await prisma.draftPick.findMany({ where: { sessionId: college.id }, orderBy: { overall: 'asc' } })
     expect(picks).toHaveLength(collegePicks)
     expect(new Set(picks.map((p) => p.assetType))).toEqual(new Set(['devy_pick']))
+    // Drafted prospects carry their school's crest on the pick itself: the board tile, the "picked"
+    // banner and the roster lists all draw a drafted player from the pick, not from the pool.
+    const drafted = (await buildSessionSnapshot(leagueId, new Date(), null, { skipRepair: true }))!.picks
+    const draftedAt = (school: string) => drafted.filter((p) => p.team === school)
+    expect(drafted).toHaveLength(collegePicks)
+    expect(draftedAt(SCHOOLS[0]!).length + draftedAt(SCHOOLS[1]!).length, 'drafted prospects at the two schools with a crest').toBeGreaterThan(0)
+    expect(draftedAt(SCHOOLS[0]!).every((p) => p.teamLogoUrl === crestOf(SCHOOLS[0]!)), 'stored team row crest on the pick').toBe(true)
+    expect(draftedAt(SCHOOLS[1]!).every((p) => p.teamLogoUrl === crestOf(SCHOOLS[1]!)), 'identity name crest on the pick').toBe(true)
+    expect([...draftedAt(SCHOOLS[2]!), ...draftedAt(SCHOOLS[3]!)].some((p) => p.teamLogoUrl), 'no crest on a pick whose school has none').toBe(false)
+
+    // Each pick's chat card is handed the crest too. The chat post is stubbed in this file, so read what
+    // it was called with. It runs in the background after the pick: wait for it.
+    const { postDraftPickChatEvent } = await import('@/lib/draft-room/postDraftPickChatEvent')
+    const crestPicks = [...draftedAt(SCHOOLS[0]!), ...draftedAt(SCHOOLS[1]!)]
+    const chatEvents = () => vi.mocked(postDraftPickChatEvent).mock.calls.map(([event]) => event).filter((e) => e.leagueId === leagueId)
+    const withCrest = () => chatEvents().filter((e) => e.teamLogoUrl)
+    for (let i = 0; i < 40 && withCrest().length < crestPicks.length; i++) await new Promise((resolve) => setTimeout(resolve, 250))
+    const chatCrestByPlayer = new Map(withCrest().map((e) => [e.playerName, e.teamLogoUrl]))
+    expect(chatEvents().length, 'chat posts for the college picks').toBeGreaterThanOrEqual(collegePicks)
+    expect(crestPicks.filter((p) => chatCrestByPlayer.get(p.playerName) !== p.teamLogoUrl).map((p) => p.playerName), 'drafted prospects whose chat card lacks the crest').toEqual([])
+    expect(chatCrestByPlayer.size, 'no chat card of a pro, or of a prospect whose school has no crest, gets one').toBe(crestPicks.length)
     const rights = await prisma.devyRights.findMany({ where: { leagueId } })
     expect(rights).toHaveLength(collegePicks)
     expect(new Set(rights.map((r) => r.state))).toEqual(new Set(['NCAA_DEVY_ACTIVE']))

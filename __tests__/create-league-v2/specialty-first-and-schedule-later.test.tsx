@@ -42,6 +42,8 @@ describe('specialty formats are available on demand', () => {
     expect(special).toEqual(expect.arrayContaining(['pirate', 'guillotine', 'survivor_guillotine', 'big_brother', 'zombie']))
     // Survivor Guilly sits beside Guilly, its elimination sibling.
     expect(special.indexOf('survivor_guillotine')).toBe(special.indexOf('guillotine') + 1)
+    // King of the Hill is a specialty tile of its own (2026-12-23), after the two Guilly games.
+    expect(special.indexOf('king_of_the_hill')).toBe(special.indexOf('survivor_guillotine') + 1)
     expect(special).not.toContain('idp')
     expect(special).not.toEqual(expect.arrayContaining(['redraft']))
     expect(classic.compareDocumentPosition(specialty) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -52,28 +54,41 @@ describe('specialty formats are available on demand', () => {
     render(<LeagueBasicsStep state={state} onChange={vi.fn()} fieldErrors={null} />)
     const all = screen.getAllByRole('button').map((b) => b.getAttribute('data-testid') ?? '').filter((id) => id.startsWith('g30-league-type-'))
     expect(new Set(all).size).toBe(all.length)
-    // NBA: 4 classics + 9 specialties, Survivor Guilly included since 2026-11-10, C2C since 2026-11-24 and
-    // Devy since 2026-12-21.
-    expect(all).toHaveLength(13)
+    // NBA: 4 classics + 10 specialties, Survivor Guilly included since 2026-11-10, C2C since 2026-11-24,
+    // Devy since 2026-12-21 and King of the Hill since 2026-12-23.
+    expect(all).toHaveLength(14)
     expect(all).toContain('g30-league-type-c2c')
     expect(all).toContain('g30-league-type-devy')
+    expect(all).toContain('g30-league-type-king_of_the_hill')
   })
 
-  it('Tournament and King of the Hill are links beside the specialties, not selectable formats', () => {
+  it('Tournament is a link beside the specialties; King of the Hill is a format you can pick', () => {
     const onChange = vi.fn()
     const state = { ...DEFAULT_V2_STATE, sport: 'NBA' as const, leagueType: 'redraft' as const }
     render(<LeagueBasicsStep state={state} onChange={onChange} fieldErrors={null} />)
     const specialty = screen.getByTestId('g30-specialty-formats')
     const tournament = screen.getByTestId('g30-format-link-tournament')
-    const koth = screen.getByTestId('g30-format-link-king_of_the_hill')
-    expect(specialty.contains(tournament) && specialty.contains(koth)).toBe(true)
+    expect(specialty.contains(tournament)).toBe(true)
     expect(tournament.tagName).toBe('A')
     expect(tournament.getAttribute('href')).toBe('/tournament-hub/new')
-    expect(koth.getAttribute('href')).toBe('/formats/king-of-the-hill')
-    expect(koth).toHaveTextContent('Coming soon')
     expect(tournament).not.toHaveTextContent('Coming soon')
-    fireEvent.click(koth)
+    fireEvent.click(tournament)
     expect(onChange).not.toHaveBeenCalled()
+
+    // King of the Hill was a "Coming soon" link to its preview page until 2026-12-23. It is a league now.
+    expect(screen.queryByTestId('g30-format-link-king_of_the_hill')).toBeNull()
+    const koth = screen.getByTestId('g30-league-type-king_of_the_hill')
+    expect(specialty.contains(koth)).toBe(true)
+    expect(koth).not.toHaveTextContent('Coming soon')
+    expect(koth).not.toBeDisabled()
+    fireEvent.click(koth)
+    expect(onChange).toHaveBeenCalledTimes(1)
+    // The league underneath is Redraft until the manager picks Keeper; the crown rules start at the defaults.
+    expect(onChange.mock.calls[0][0]).toMatchObject({
+      leagueType: 'redraft',
+      leagueTypeTouched: true,
+      kingOfTheHill: { crownMode: 'matchup', crownBonus: 10, dropCount: 3, playoffDrops: false, playoffBonus: true },
+    })
   })
 
   it('choosing a specialty tile selects that format', () => {

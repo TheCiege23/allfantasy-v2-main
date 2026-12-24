@@ -58,6 +58,8 @@ export type PlayerLeagueView = {
   leagueId: string
   leagueName: string
   platform: string
+  /** League.sport: Yahoo runs each sport on its own site. */
+  sport: string | null
   platformLeagueId: string | null
   season: number | null
   format: string | null
@@ -370,6 +372,7 @@ export async function getPlayerLeagueView(
     leagueId: league.id,
     leagueName: leagueDisplayName(league.name),
     platform,
+    sport: league.sport ? String(league.sport) : null,
     platformLeagueId: league.platformLeagueId ?? null,
     season: league.season ?? null,
     format: league.leagueType ?? null,

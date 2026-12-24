@@ -40,6 +40,8 @@ export type PlatformLink = {
 export type LinkLeague = {
   id: string
   platform: string | null | undefined
+  /** League.sport: Yahoo runs each sport on its own site. Pass null when it is unknown. */
+  sport: string | null | undefined
   platformLeagueId?: string | null
   season?: number | string | null
   name?: string | null
@@ -107,6 +109,7 @@ function screenLink(league: LinkLeague, screen: SourceScreen): PlatformLink | nu
     sourceLeagueId: league.platformLeagueId ?? null,
     leagueName: league.name ?? null,
     season: league.season ?? null,
+    sport: league.sport,
     teamId: league.teamId ?? null,
     partnerTeamId: league.partnerTeamId ?? null,
     screen,
@@ -175,6 +178,7 @@ export function verifiedHandoff(league: LinkLeague, screen: SourceScreen): Platf
     sourceLeagueId: league.platformLeagueId ?? null,
     leagueName: league.name ?? null,
     season: league.season ?? null,
+    sport: league.sport,
     teamId: league.teamId ?? null,
     partnerTeamId: league.partnerTeamId ?? null,
     screen,

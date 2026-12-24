@@ -1,0 +1,184 @@
+/* "Swap now" on the player card (SwapNow.tsx). Sits inside a call's action row. */
+.af-core .af-swapnow-go,
+.af-core .af-swapnow-plain {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+.af-core .af-swapnow-go {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink, var(--bg));
+}
+.af-core .af-swapnow-plain {
+  border: 1px solid var(--line2);
+  background: transparent;
+  color: var(--text);
+}
+.af-core .af-swapnow-go:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.af-core .af-swapnow-go:active:not(:disabled),
+.af-core .af-swapnow-plain:active {
+  transform: scale(0.97);
+}
+.af-core .af-swapnow-go:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+.af-core .af-swapnow-go:focus-visible,
+.af-core .af-swapnow-plain:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The confirm card takes the whole row, so the swap reads on its own and the links wrap under it. */
+.af-core .af-swapnow-card,
+.af-core .af-swapnow-refused {
+  flex: 1 0 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--line2);
+  border-radius: 14px;
+  background: var(--surface2);
+  padding: 12px;
+}
+.af-core .af-swapnow-card {
+  border-color: var(--accent);
+  outline: none;
+  animation: af-swapnow-in 0.18s ease-out;
+}
+.af-core .af-swapnow-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+}
+.af-core .af-swapnow-moves {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.af-core .af-swapnow-moves li {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: inset 3px 0 0 var(--faint);
+}
+.af-core .af-swapnow-moves li[data-move='in'] {
+  box-shadow: inset 3px 0 0 var(--good);
+}
+.af-core .af-swapnow-way {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--text2);
+}
+.af-core .af-swapnow-moves li[data-move='in'] .af-swapnow-way {
+  color: var(--good);
+}
+.af-core .af-swapnow-who {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.af-core .af-swapnow-who strong {
+  font-size: 14px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.af-core .af-swapnow-who small {
+  font-size: 11.5px;
+  color: var(--text2);
+}
+.af-core .af-swapnow-slot {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--text2);
+}
+.af-core .af-swapnow-cautions {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--warn);
+}
+.af-core .af-swapnow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.af-core .af-swapnow-note {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text2);
+}
+.af-core .af-swapnow-refused {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.af-core .af-swapnow-refused p {
+  flex: 1 1 200px;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text);
+}
+.af-core .af-swapnow-done {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface2);
+  box-shadow: inset 3px 0 0 var(--good);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--text);
+}
+/* Focus lands here only because the control that had it is gone; there is nothing to press. */
+.af-core .af-swapnow-done:focus,
+.af-core .af-swapnow-refused:focus {
+  outline: none;
+}
+
+@keyframes af-swapnow-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@media (max-width: 720px) {
+  .af-core .af-swapnow-go,
+  .af-core .af-swapnow-plain {
+    min-height: 44px;
+    font-size: 13.5px;
+  }
+  .af-core .af-swapnow-card .af-swapnow-go {
+    flex: 1 1 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .af-core .af-swapnow-card {
+    animation: none;
+  }
+}

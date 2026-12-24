@@ -8,6 +8,9 @@
  *   node scripts/cron-dispatch.mjs --path /api/cron/import-injuries
  *   node scripts/cron-dispatch.mjs --all --dry-run
  *
+ * cron-scheduler.mjs adds `--slot <ISO minute>`, the firing this is, so a daily job is recorded as
+ * sent, and `--catchup` when it is asking about a firing from before it started. See cron-ledger.mjs.
+ *
  * ENV
  *   APP_URL       base URL of the deployed app, e.g. https://example.up.railway.app
  *   CRON_SECRET   sent as `Authorization: Bearer <secret>`
@@ -22,10 +25,12 @@
  * with `curl: (3) URL rejected: No host part in the URL` and mailing the owner about it forever.
  */
 
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
+import { claimJob, isDailyOrRarer, RECORD_UNREADABLE } from './cron-ledger.mjs'
 import { readVercelCrons, classifyCrons, slowTierJobsForSchedule } from './cron-tier.mjs'
 
 /**
@@ -118,18 +123,100 @@ export function isTimeoutError(err) {
  */
 const RETRY_WINDOW_MS = 30_000
 
+/*
+ * ── A JOB KILLED BY A WORKER DEPLOY IS RUN AGAIN ONCE ───────────────────────────────────────────
+ *
+ * The rule above is right for a request that outlived its connection and wrong for one whose
+ * container was replaced: that handler is dead, and a daily job lost that way is lost for the day.
+ * Production, 2026-12-23: a worker-release dispatched at 06:40 swapped containers at 07:00:51, 50 s
+ * into `import-player-game-stats?multiSport=1`. The dispatcher got a 502, assumed the handler was
+ * still running, and the NBA player form went a day without a rebuild.
+ *
+ * Two independent signs are required before a second run, because running one beside a live handler
+ * is the double-ingest this file exists to prevent:
+ *   1. the failure is a dead connection -- Railway's "Application failed to respond", or a dropped
+ *      socket -- and not the edge's 5-minute cut, whose 502 says "upstream error"; and
+ *   2. `/api/af-debug/sha` names a different deployment than it did before the job was sent.
+ * No reading, or the same deployment, means no second run: exactly the old behaviour.
+ */
+
+/** The edge cuts a silent request at 300 s, and that handler lives on. Nothing this old is a kill. */
+const EDGE_CUT_MS = 290_000
+
+/** Wait after a swap before running again. Railway stops the last old container within seconds. */
+const RERUN_SETTLE_MS = 15_000
+
+/**
+ * Jobs that leave a `running` row which outlives the killed handler. Run again sooner and they see
+ * their own dead run, decline, and the day is lost anyway. `path` matches exactly when the query
+ * selects a mode without the lock. A test compares these with the routes' own thresholds.
+ */
+export const RERUN_LOCKS = [
+  { path: '/api/cron/import-player-game-stats', exact: true, holdMs: 10 * 60_000 },
+  { path: '/api/cron/recompute-allfantasy-adp', exact: false, holdMs: 45 * 60_000 },
+]
+
+export function rerunDelayMs(jobPath, settleMs = RERUN_SETTLE_MS) {
+  const lock = RERUN_LOCKS.find((l) => (l.exact ? jobPath === l.path : jobPath.split('?')[0] === l.path))
+  return settleMs + (lock?.holdMs ?? 0)
+}
+
+/** An hourly job is due again within the hour, so a lost run heals itself. Anything rarer does not. */
+export function rerunsAfterSwap(schedule) {
+  return String(schedule).trim().split(/\s+/)[1] !== '*'
+}
+
+/** Sign 1: does this failure look like the process on the other end died? */
+export function looksKilled(result) {
+  if (result.ok || result.elapsedMs >= EDGE_CUT_MS) return false
+  if (result.status === 502) return /Application failed to respond/i.test(result.body ?? '')
+  return result.dropped === true
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** The deployment answering at `baseUrl`, or null when it cannot be read. Never throws. */
+async function currentDeployment(baseUrl) {
+  try {
+    const res = await fetch(`${baseUrl.replace(/\/+$/, '')}/api/af-debug/sha`, {
+      headers: { 'user-agent': 'allfantasy-cron-dispatch/1' },
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (!res.ok) return null
+    const id = (await res.json())?.deploymentId
+    return typeof id === 'string' && id ? id : null
+  } catch {
+    return null
+  }
+}
+
+/** Sign 2. Asks a few times: mid-swap, an old replica or nobody at all may still answer. */
+async function deploymentChanged(baseUrl, before, settleMs) {
+  for (let ask = 0; ask < 12; ask += 1) {
+    if (ask > 0) await sleep(settleMs / 3)
+    const now = await currentDeployment(baseUrl)
+    if (now && now !== before) return true
+  }
+  return false
+}
+
 function parseArgs(argv) {
   const args = {
     schedule: null,
+    slot: null,
+    catchup: false,
     path: null,
     all: false,
     dryRun: false,
     timeoutMs: DEFAULT_TIMEOUT_MS,
     retryWindowMs: RETRY_WINDOW_MS,
+    rerunSettleMs: RERUN_SETTLE_MS,
   }
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i]
     if (a === '--schedule') args.schedule = argv[++i] ?? null
+    else if (a === '--slot') args.slot = argv[++i] ?? null
+    else if (a === '--catchup') args.catchup = true
     else if (a === '--path') args.path = argv[++i] ?? null
     else if (a === '--all') args.all = true
     else if (a === '--dry-run') args.dryRun = true
@@ -137,6 +224,9 @@ function parseArgs(argv) {
     else if (a === '--retry-window-ms') {
       const n = Number(argv[++i])
       args.retryWindowMs = Number.isFinite(n) && n >= 0 ? n : RETRY_WINDOW_MS
+    } else if (a === '--rerun-settle-ms') {
+      const n = Number(argv[++i])
+      args.rerunSettleMs = Number.isFinite(n) && n >= 0 ? n : RERUN_SETTLE_MS
     }
   }
   return args
@@ -149,13 +239,24 @@ function parseArgs(argv) {
  * fired the registered all-sports rotation instead -- which, on a day NFL leads, spends the whole
  * budget on NFL and never reaches MLB. The base path must still be a registered slow-tier job, so
  * this cannot reach a route the registry does not already list.
+ *
+ * ONE PATH, ONE REQUEST. A route registered under several schedules used to match once per
+ * registration, and each match was rewritten to the path asked for: `import-schedules?odds=1` was
+ * sent five times in a row. An exact match now selects only that job, so a bare path that is itself
+ * a registered job no longer fires its `?mode=` siblings too. A bare path registered ONLY with modes
+ * still selects each mode once.
  */
 export function selectJobs(crons, args) {
   if (args.all) return classifyCrons(crons).slow
   if (args.path) {
     const [wanted, query] = args.path.split('?')
     const matched = classifyCrons(crons).slow.filter((c) => c.path.split('?')[0] === wanted)
-    return query ? matched.map((c) => ({ ...c, path: args.path })) : matched
+    if (matched.length === 0) return []
+    // Looked up in every tier: a slow route can have a fast mode (`?gameDay=1`), and only its own
+    // entry has the schedule that `rerunsAfterSwap` should judge.
+    const exact = crons.find((c) => c.path === args.path)
+    if (exact) return [exact]
+    return query ? matched.slice(0, 1).map((c) => ({ ...c, path: args.path })) : matched
   }
   if (args.schedule) return slowTierJobsForSchedule(crons, args.schedule)
   return []
@@ -174,8 +275,16 @@ export function selectJobs(crons, args) {
  *
  * AND A 5xx OR CONNECTION FAILURE IS RETRIED ONLY IF IT CAME FAST (within `retryWindowMs`). The
  * edge's own 5-minute cut arrives as a dropped socket, not a timeout -- see RETRY_WINDOW_MS.
+ *
+ * `workerReplaced`, when given, is asked about any failure that looks like a killed process. If it
+ * says yes the result carries `killedBySwap` and there is no immediate retry, which could reach
+ * another container about to stop: `main` runs the job again once the swap is over.
  */
-async function callJob(baseUrl, secret, job, timeoutMs, retryWindowMs = RETRY_WINDOW_MS) {
+async function callJob(baseUrl, secret, job, timeoutMs, retryWindowMs = RETRY_WINDOW_MS, workerReplaced = null) {
+  const settle = async (result) =>
+    workerReplaced && looksKilled(result) && (await workerReplaced())
+      ? { ...result, killedBySwap: true, error: `${result.error.split(' (NOT retried')[0]} -- a deploy replaced the worker` }
+      : result
   const url = `${baseUrl.replace(/\/+$/, '')}${job.path}`
   let lastError = null
 
@@ -196,16 +305,19 @@ async function callJob(baseUrl, secret, job, timeoutMs, retryWindowMs = RETRY_WI
 
       if (res.ok) return { ok: true, status: res.status, elapsedMs, body, attempt }
       if (res.status >= 500 && attempt === 1 && elapsedMs > retryWindowMs) {
-        return {
+        return await settle({
           ok: false, status: res.status, elapsedMs, body, attempt,
           error: `HTTP ${res.status} after ${elapsedMs}ms (NOT retried -- a request that ran this long reached its handler)`,
-        }
+        })
       }
-      if (res.status >= 500 && attempt === 1) {
-        lastError = `HTTP ${res.status}`
+      const failure = await settle({
+        ok: false, status: res.status, elapsedMs, body, attempt, error: `HTTP ${res.status}`,
+      })
+      if (res.status >= 500 && attempt === 1 && !failure.killedBySwap) {
+        lastError = failure.error
         continue
       }
-      return { ok: false, status: res.status, elapsedMs, body, attempt, error: `HTTP ${res.status}` }
+      return failure
     } catch (err) {
       const elapsedMs = Date.now() - startedAt
       if (isTimeoutError(err)) {
@@ -224,20 +336,71 @@ async function callJob(baseUrl, secret, job, timeoutMs, retryWindowMs = RETRY_WI
       lastError = err?.message ?? String(err)
       if (attempt === 1 && elapsedMs > retryWindowMs) {
         const cause = err?.cause?.code ?? err?.code
-        return {
-          ok: false, status: null, elapsedMs, body: '', attempt,
+        return await settle({
+          ok: false, status: null, elapsedMs, body: '', attempt, dropped: true,
           error:
             `${lastError}${cause ? ` (${cause})` : ''} after ${elapsedMs}ms` +
             ' (NOT retried -- a request that ran this long reached its handler)',
-        }
+        })
       }
-      if (attempt === 1) continue
-      return { ok: false, status: null, elapsedMs, body: '', attempt, error: lastError }
+      const failure = await settle({
+        ok: false, status: null, elapsedMs, body: '', attempt, dropped: true, error: lastError,
+      })
+      if (attempt === 1 && !failure.killedBySwap) continue
+      return failure
     } finally {
       clearTimeout(timer)
     }
   }
   return { ok: false, status: null, elapsedMs: 0, body: '', attempt: 2, error: lastError ?? 'unknown' }
+}
+
+/**
+ * How long a claimed job's request gets to leave this process before a SIGTERM may end it. Well
+ * inside the scheduler's own 10s grace.
+ */
+const FLUSH_MS = 3_000
+
+/**
+ * Claims jobs for one firing. `take` answers 'send', 'skip' or 'wait'.
+ *
+ * CLAIMED MUST MEAN SENT, or a restart would skip a job nobody sent. The scheduler stops this
+ * process with SIGTERM, so from asking for a claim until the job's request has left, that signal is
+ * held. At any other time it ends the process at once.
+ */
+function slotClaims(baseUrl, secret, { slot, catchup }) {
+  const owner = randomUUID()
+  let stopping = false
+  /** Infinity while a claim is being asked for; then until its job's request has left. */
+  let holdUntil = 0
+  const stop = () => {
+    stopping = true
+    if (holdUntil !== Infinity) setTimeout(() => process.exit(143), Math.max(0, holdUntil - Date.now()))
+  }
+  process.on('SIGTERM', stop)
+  const ask = (job) => claimJob(baseUrl, secret, { path: job.path, slot, owner, catchup })
+
+  return {
+    async take(job) {
+      // The last job answered while the signal was held. Do not claim one there is no time to send.
+      if (stopping) process.exit(143)
+      holdUntil = Infinity
+      const answer = await ask(job)
+      holdUntil = answer === 'claimed' ? Date.now() + FLUSH_MS : 0
+      if (stopping) {
+        // Not claimed: the next scheduler can still find it.
+        if (answer !== 'claimed') process.exit(143)
+        stop()
+      }
+      if (answer === 'claimed' || (answer === 'unreadable' && !catchup)) return { action: 'send', recorded: answer === 'claimed' }
+      if (answer === 'unreadable') return { action: 'wait' }
+      return { action: 'skip', why: answer === 'no-record' ? 'due before sent jobs were recorded' : 'already sent' }
+    },
+    /** The job went out unrecorded because the record could not be reached. It may be reachable now. */
+    async recordLate(job) {
+      if ((await ask(job)) === 'unreadable') console.log(`   could not record ${job.path} as sent for ${slot}`)
+    },
+  }
 }
 
 async function main() {
@@ -270,16 +433,51 @@ async function main() {
     return 0
   }
 
+  const claims = args.slot ? slotClaims(baseUrl, secret, args) : null
   const results = []
   // Sequential on purpose. These are ingest jobs against one Postgres, and the unbounded
   // per-league fan-out shape already took production to an OOM (53200) once.
-  for (const job of jobs) {
+  const run = async (job, workerReplaced) => {
     process.stdout.write(`-> ${job.path} ... `)
-    const r = await callJob(baseUrl, secret, job, args.timeoutMs, args.retryWindowMs)
-    results.push({ job, ...r })
+    const r = await callJob(baseUrl, secret, job, args.timeoutMs, args.retryWindowMs, workerReplaced)
     console.log(r.ok ? `OK ${r.status} (${r.elapsedMs}ms)` : `FAIL ${r.error} (${r.elapsedMs}ms)`)
     if (r.body) console.log(`   ${r.body.replace(/\n/g, '\n   ')}`)
+    return { job, ...r, endedAt: Date.now() }
   }
+
+  let unreadable = false
+  for (const job of jobs) {
+    const before = rerunsAfterSwap(job.schedule) ? await currentDeployment(baseUrl) : null
+    // Claimed last, so nothing slow sits between a claim and its request.
+    const claim = claims && isDailyOrRarer(job.schedule) ? await claims.take(job) : null
+    if (claim?.action === 'wait') {
+      console.log(`${job.path} -- cannot tell whether it was sent for ${args.slot}; not sending it.`)
+      // Not a return: a job already sent and killed by a worker deploy still needs its second run.
+      unreadable = true
+      break
+    }
+    if (claim?.action === 'skip') {
+      console.log(`${job.path} -- ${claim.why} (${args.slot}); not sending it.`)
+      continue
+    }
+    results.push(await run(job, before && (() => deploymentChanged(baseUrl, before, args.rerunSettleMs))))
+    if (claim && !claim.recorded) await claims.recordLate(job)
+  }
+
+  // Last, so a job waiting out its own lock does not hold up the ones after it. One more run each:
+  // no `workerReplaced` is passed, so a second swap is reported as a failure and not chased.
+  const killed = results
+    .map((r, i) => ({ i, job: r.job, at: r.endedAt + rerunDelayMs(r.job.path, args.rerunSettleMs), killed: r.killedBySwap }))
+    .filter((r) => r.killed)
+    .sort((a, b) => a.at - b.at)
+  for (const { i, job, at } of killed) {
+    const wait = Math.max(0, at - Date.now())
+    console.log(`\nA worker deploy killed ${job.path}. Running it again in ${Math.round(wait / 1000)}s.`)
+    await sleep(wait)
+    // No new claim: this is the same firing, already claimed by this process.
+    results[i] = await run(job, null)
+  }
+  if (unreadable) return RECORD_UNREADABLE
 
   const failed = results.filter((r) => !r.ok)
   console.log(`\n${results.length - failed.length}/${results.length} succeeded.`)

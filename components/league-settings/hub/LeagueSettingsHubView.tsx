@@ -19,6 +19,7 @@ import { PaidBadge } from '@/components/league/dues/PaidBadge'
 import { CommissionerMemberTools, ResetDraftAction } from './CommissionerMemberTools'
 import { ScheduleToolsCard } from '@/components/league-settings/ScheduleToolsCard'
 import { LeagueOpsList } from './LeagueOpsList'
+import { KingOfTheHillSummary } from './KingOfTheHillCard'
 import { CommissionerLineupPolicy } from './MyLeaguePreferences'
 import { LeagueOpsEditor } from './LeagueOpsEditor'
 import { CommissionerSnapshot } from '@/components/core-app/commissioner/CommissionerSnapshot'
@@ -81,6 +82,8 @@ export type HubViewData = {
   pirateVariant?: boolean
   /** A Pirate Keeper or Pirate Best Ball league's Pirate rules (lib/league-settings-hub buildPirateRuleGroups). */
   pirateRules?: HubGroup[]
+  /** A Redraft or Keeper league with the King of the Hill crown on top (lib/king-of-the-hill). */
+  kingOfTheHill?: boolean
   leagueName: string
   leagueAvatarUrl: string | null
   sport: string | null
@@ -109,7 +112,7 @@ export type HubViewData = {
   coOwners: { rosterId: string; invitations: HubCoOwner[] } | null | undefined
   invite: { link: string | null; filled: number; capacity: number | null } | null | undefined
   draftHistory: { title: string; status: string; resultsHref?: string | null } | null | undefined
-  seasons: Array<{ year: number; champion: string | null; runnerUp: string | null }> | null | undefined
+  seasons: Array<{ year: number; champion: string | null; runnerUp: string | null; championAvatar?: string | null }> | null | undefined
   standings: HubStandingRow[] | null | undefined
   highScores: Array<{ rank: number; holder: string; season: number | null; week?: number | null; value: string }> | null | undefined
   /** Set when team highs come from final results rather than the record-book engine: the seasons covered. */
@@ -1960,6 +1963,13 @@ function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks
         {data.waivers === undefined ? <Loading /> : <GroupGrid groups={data.waivers} canEdit={edit} busyField={busyField} onToggle={cb.onToggleSetting} onSet={cb.onSetSetting} />}
       </Card>
 
+      {data.kingOfTheHill && !data.importedFrom ? (
+        <Card id="koth" fold="open" title="King of the Hill" sub="One team wears the crown. Everyone plays to take it." action={<EditButton show={edit} onClick={() => cb.onOpenEditor('koth-rules')} />}>
+          {/* Re-read when its editor closes, so the card shows the rules that were just saved. */}
+          <KingOfTheHillSummary leagueId={data.leagueId} refreshKey={inline?.open?.card === 'koth' ? 1 : 0} />
+        </Card>
+      ) : null}
+
       {data.typeRules === undefined || data.typeRules.length ? (
         <Card id="rules" fold="closed" title={meta.rulesTitle} sub={meta.blurb} action={<EditButton show={edit} onClick={() => cb.onOpenEditor(rulesEditorFor(data.kind))} />}>
           {data.typeRules === undefined ? <Loading /> : <GroupGrid groups={data.typeRules} canEdit={edit} />}
@@ -2616,10 +2626,21 @@ function RecordTab({ data, cb, slots }: { data: HubViewData; cb: HubCallbacks; s
               {data.seasons === undefined ? <Loading lines={2} /> : !data.seasons?.length ? (
                 <p className="af-lsh-note" style={{ marginTop: 0 }}>{t('Past seasons appear here once one is complete.')}</p>
               ) : data.seasons.map((s) => (
-                <div className="af-lsh-season" key={s.year}>
+                /*
+                 * A season with a champion hangs a pennant (2026-12-15): the year on the pennant, the
+                 * champion's picture and name beside it. A season with no champion on record keeps the
+                 * plain row, so a pennant always means a title.
+                 */
+                <div className="af-lsh-season" key={s.year} data-testid="record-book-past-season" data-pennant={s.champion ? 'true' : undefined}>
+                  {s.champion ? (
+                    <>
+                      <span className="af-lsh-pennant" data-testid="record-book-pennant">{s.year}</span>
+                      <Face name={s.champion} src={s.championAvatar} />
+                    </>
+                  ) : null}
                   <div>
-                    <strong>{t(`${s.year} Season`)}</strong>
-                    <span>{s.champion ? `${t(championWord(data.kind))} · ${s.champion}` : t('Champion not recorded')}{s.runnerUp ? ` · ${t(`Runner-up ${s.runnerUp}`)}` : ''}</span>
+                    <strong>{s.champion ?? t(`${s.year} Season`)}</strong>
+                    <span>{s.champion ? t(championWord(data.kind)) : t('Champion not recorded')}{s.runnerUp ? <> · <span className="af-lsh-runner-up">{t(`Runner-up ${s.runnerUp}`)}</span></> : null}</span>
                   </div>
                 </div>
               ))}

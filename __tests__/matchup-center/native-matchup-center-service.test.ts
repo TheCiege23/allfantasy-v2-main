@@ -17,6 +17,8 @@ const db = vi.hoisted(() => ({
   players: [] as any[],
   scores: [] as any[],
   injuries: [] as any[],
+  meetings: [] as any[],
+  playoffMeetings: [] as any[],
   calls: { scores: 0, rounds: 0, seasons: 0 },
 }))
 const engine = vi.hoisted(() => ({ scoreRosterForWeek: vi.fn() }))
@@ -25,8 +27,9 @@ vi.mock('@/lib/prisma', () => ({
   prisma: {
     redraftSeason: { findMany: vi.fn(async () => { db.calls.seasons += 1; return db.seasons }) },
     redraftMatchup: {
-      findMany: vi.fn(async ({ where }: any) => db.matchups.filter((m) => m.seasonId === where.seasonId && m.week === where.week && !m.isMedianMatchup)),
+      findMany: vi.fn(async ({ where }: any) => where.OR ? db.meetings : db.matchups.filter((m) => m.seasonId === where.seasonId && m.week === where.week && !m.isMedianMatchup)),
     },
+    redraftPlayoffMatchup: { findMany: vi.fn(async () => db.playoffMeetings) },
     redraftPlayoffRound: { findMany: vi.fn(async () => { db.calls.rounds += 1; return db.rounds }) },
     redraftRosterPlayer: { findMany: vi.fn(async ({ where }: any) => db.players.filter((p) => where.rosterId.in.includes(p.rosterId))) },
     roster: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => ({ id: 'legacy-A' })) },
@@ -73,6 +76,8 @@ const ok = <T,>(v: T | { error: string; status: number; code?: string } | null):
 
 beforeEach(() => {
   db.injuries = []
+  db.meetings = []
+  db.playoffMeetings = []
   db.seasons = [{ id: 'S', season: 2026, currentWeek: 2, playoffStartWeek: 15, rosters: [roster('rA', 'me', 'Aces', 0, 1), roster('rB', 'u2', 'Bears', 1, 0), roster('rC', 'u3', 'Cubs'), roster('rD', 'u4', 'Ducks')] }]
   db.matchups = [
     { id: 'm1', seasonId: 'S', week: 1, homeRosterId: 'rA', awayRosterId: 'rB', homeScore: 681, awayScore: 718, status: 'final', isMedianMatchup: false },
@@ -90,6 +95,44 @@ beforeEach(() => {
   ]
   db.calls = { scores: 0, rounds: 0, seasons: 0 }
   engine.scoreRosterForWeek.mockReset()
+})
+
+describe('the two managers, beyond this week', () => {
+  const played = (season: number, week: number, home: string, homeScore: number, awayScore: number) =>
+    ({ week, season: { season }, homeRoster: { ownerId: home }, homeScore, awayScore })
+  const playoff = (roundNumber: number, over: Record<string, unknown> = {}) => ({
+    homeRoster: { ownerId: 'u3' }, homeScore: 101, awayScore: 120, round: { roundNumber },
+    season: { id: 'S25', season: 2025, playoffStartWeek: 15, playoffRounds: [1, 2, 3].map((n) => ({ roundNumber: n })) }, ...over,
+  })
+
+  it('🛑 counts playoff meetings, which live in their own table, in the week they were played', async () => {
+    db.meetings = [played(2025, 5, 'me', 70, 80), played(2026, 1, 'u3', 90, 100)]
+    db.playoffMeetings = [playoff(2), playoff(3, { homeScore: null })]
+    const { headToHead } = ok(await buildNativeMatchupCenterPayload({ league: LEAGUE, viewerUserId: 'me' }))
+    expect(headToHead).toMatchObject({ wins: 2, losses: 1, ties: 0, seasons: [2025, 2026] })
+    expect(headToHead!.meetings).toEqual([
+      { season: 2026, week: 1, you: 100, them: 90 },
+      { season: 2025, week: 16, you: 120, them: 101, playoff: true },
+      { season: 2025, week: 5, you: 70, them: 80 },
+    ])
+  })
+
+  it('leaves out a playoff game being shown right now', async () => {
+    db.playoffMeetings = [playoff(1, { season: { id: 'S', season: 2026, playoffStartWeek: 2, playoffRounds: [{ roundNumber: 1 }] } })]
+    expect(ok(await buildNativeMatchupCenterPayload({ league: LEAGUE, viewerUserId: 'me' })).headToHead!.meetings).toEqual([])
+  })
+
+  it('lists injured reserve and taxi for both teams with the live status, and no devy player as either', async () => {
+    db.players.push(player('rA', 'a-ir', 'SF', 'ir'), player('rA', 'a-taxi', 'PG', 'taxi'), player('rA', 'a-devy', 'PG', 'devy'), player('rC', 'c-ir', 'C', 'ir'),
+      { ...player('rC', 'c-gone', 'C', 'ir'), droppedAt: new Date() })
+    db.injuries = [{ sport: 'NBA', playerId: 'a-ir', playerName: 'Name a-ir', status: 'Out', type: 'Knee', fetchedAt: new Date() }]
+    const p = ok(await buildNativeMatchupCenterPayload({ league: LEAGUE, viewerUserId: 'me' }))
+    expect(p.reserves!.you.ir.map((x) => [x.name, x.position, x.team, x.status])).toEqual([['Name a-ir', 'SF', 'BOS', 'Out']])
+    expect(p.reserves!.you.taxi.map((x) => x.name)).toEqual(['Name a-taxi'])
+    expect(p.reserves!.opponent.ir.map((x) => x.name)).toEqual(['Name c-ir'])
+    // Parked players never join the starters.
+    expect(p.left.starters.map((s) => s.playerId)).toEqual(['a-pg', 'a-c'])
+  })
 })
 
 describe('the viewer’s matchup, from the league’s own season', () => {

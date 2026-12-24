@@ -6,13 +6,16 @@ import { createRequire } from 'node:module'
 import { render } from '@testing-library/react'
 import { SpecialtyFormatPreview } from '@/components/specialty-preview/SpecialtyFormatPreview'
 import { SPECIALTY_THEMES } from '@/components/league/specialty/theme'
-import { SPECIALTY_PREVIEW_FORMATS, getSpecialtyPreview } from '@/lib/specialty-preview/formats'
+import { KOTH_PUBLIC_BASE_LINE, SPECIALTY_PREVIEW_FORMATS, getSpecialtyPreview } from '@/lib/specialty-preview/formats'
 import { GOOGLE_FONTS_STYLESHEET_HREF } from '@/lib/fonts/googleFontsStylesheet'
+import { KOTH_DEFAULT_RULES, kingOfTheHillRuleLines } from '@/lib/king-of-the-hill/rules'
+import { KOTH_CREATE_SPORTS } from '@/lib/king-of-the-hill/creation'
+import { parseRequestedFormat } from '@/lib/create-league-v2/requestedFormat'
 
 const ROOT = resolve(__dirname, '../..')
 const formats = Object.values(SPECIALTY_PREVIEW_FORMATS)
 
-describe('King of the Hill preview (no engine: assets, tokens, static page only)', () => {
+describe('King of the Hill public page (live format: art, real rules, link into creating one)', () => {
   it('resolves King of the Hill only — Pirate shipped (#2852) and left the previews', () => {
     expect(getSpecialtyPreview('king-of-the-hill')?.name).toBe('King of the Hill')
     expect(getSpecialtyPreview('pirate')).toBeNull()
@@ -40,17 +43,43 @@ describe('King of the Hill preview (no engine: assets, tokens, static page only)
     }
   })
 
-  it('🛑 states no rule that only ONE of the two disagreeing rule sets holds', () => {
-    // Handoff-only (proposed) and kingOfTheHill.ts-only house rules. None may be shown as fact.
-    const forbidden = [/\+10/, /three scorers/i, /top scorer/i, /ties go/i, /most weeks/i]
+  it('states the rules the engine runs, word for word, and no longer says coming soon', () => {
+    // The page used to hold back every rule while two rule sets disagreed. The owner settled them and the
+    // engine shipped, so the list is the engine's own description: one source, never a hand-written copy.
+    // Only the first line differs: the engine names one base, this page is for both.
+    const expected = [KOTH_PUBLIC_BASE_LINE, ...kingOfTheHillRuleLines(KOTH_DEFAULT_RULES).slice(1)]
+    expect(expected).toHaveLength(kingOfTheHillRuleLines(KOTH_DEFAULT_RULES).length)
     for (const f of formats) {
-      const { container } = render(<SpecialtyFormatPreview format={f} />)
+      expect(f.rules).toEqual(expected)
+      const { container, getByTestId } = render(<SpecialtyFormatPreview format={f} />)
       const text = container.textContent ?? ''
-      for (const re of forbidden) expect(text, `${f.slug} ${re}`).not.toMatch(re)
-      expect(text).toContain('Coming soon')
-      expect(text).toContain('Rules not final')
-      expect(container.querySelector('ol')).toBeNull() // no numbered rules list
+      expect(text).not.toContain('Coming soon')
+      expect(text).not.toContain('Rules not final')
+      expect(text).not.toMatch(/not live yet/i)
+      expect(text).toContain('Live now')
+      const listed = [...getByTestId('specialty-preview-rules').querySelectorAll('ol > li')].map((li) => li.textContent)
+      expect(listed).toEqual(expected)
+      // The owner's defaults, shown as the defaults.
+      expect(text).toMatch(/\+10 points/)
+      expect(text).toMatch(/top 3 scorers/)
+      expect(text).toMatch(/one from each position/)
+      expect(text).toMatch(/bid FAAB/)
+      // The rule set that lost (the design handoff's "most weeks wearing the crown wins") is not the product.
+      expect(text).not.toMatch(/most weeks/i)
     }
+  })
+
+  it('links straight into creating a King of the Hill league, on a format the wizard accepts', () => {
+    const format = SPECIALTY_PREVIEW_FORMATS['king-of-the-hill']
+    const { getByTestId } = render(<SpecialtyFormatPreview format={format} />)
+    const link = getByTestId('specialty-preview-create')
+    expect(link.textContent).toBe('Create a King of the Hill league')
+    expect(link.getAttribute('href')).toBe('/create-league?type=king_of_the_hill')
+    expect(parseRequestedFormat(new URL(link.getAttribute('href')!, 'http://x').searchParams.get('type'))).toBe('king_of_the_hill')
+    // All seven sports and both bases are named, because that is what the create screen offers.
+    expect(KOTH_CREATE_SPORTS).toHaveLength(7)
+    expect(format.today).toMatch(/NFL, NBA, NHL, MLB, college football, college basketball and soccer/)
+    expect(format.today).toMatch(/Redraft or Keeper/)
   })
 
   it('renders the hero with the format art and real links', () => {
@@ -96,7 +125,7 @@ describe('King of the Hill preview (no engine: assets, tokens, static page only)
       destination: '/league-types/pirate',
       permanent: true,
     })
-    // King of the Hill is still a preview and must NOT be redirected away.
+    // King of the Hill is live at this path (its public page) and must NOT be redirected away.
     expect(redirects.some((r) => r.source === '/formats/king-of-the-hill')).toBe(false)
   })
 })

@@ -150,6 +150,17 @@ describe('applyDailySportToLineup', () => {
     expect(m.get('b')!.noGamePeriod).toBeUndefined()
   })
 
+  it('writes both clubs as codes when the registry spells ours out', async () => {
+    const daily = weekly({ a: { projectedPoints: 20, periodGames: 1 }, b: { projectedPoints: 20, periodGames: 1 } })
+    daily.period = { kind: 'day', season: 2026, week: 4, day: '2026-10-30' } as never
+    for (const key of ['a', 'b']) Object.assign(daily.byKey.get(key)!, { opponent: 'NYK', homeAway: 'away' })
+    h.outlook.mockResolvedValue(daily)
+    const m = new Map([['a', row('a', 'BOSTON CELTICS', { sport: 'NBA' })], ['b', row('b', 'A Club Nobody Knows', { sport: 'NBA' })]])
+    await applyDailySportToLineup(m, { ...LEAGUE, sport: 'NBA', platform: 'yahoo' })
+    expect(m.get('a')!.gameContext).toBe('BOS @ NYK')
+    expect(m.get('b')!.gameContext).toBe('A Club Nobody Knows @ NYK')
+  })
+
   it('CONTROL: NFL returns no period', async () => {
     const m = new Map([['a', row('a', 'KC', { sport: 'NFL' })]])
     expect(await applyDailySportToLineup(m, { ...LEAGUE, sport: 'NFL', platform: 'sleeper' })).toBeNull()

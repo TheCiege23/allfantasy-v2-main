@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { indexBySleeperId, leagueIdentityColumns, ourIdOrSleeperIdWhere, playerRowKeys } from '@/lib/player-identity/externalIdNamespace'
+import { indexBySleeperId, leagueIdentityColumns, ourIdOrSleeperIdWhere, playerRowKeys, rosterIdOfValue } from '@/lib/player-identity/externalIdNamespace'
 
 describe('ourIdOrSleeperIdWhere', () => {
   it('matches our row id, the sleeperId column, and Sleeper’s own sleeper:<id> spelling — never a bare externalId', () => {
@@ -47,6 +47,16 @@ describe('leagueIdentityColumns', () => {
   it('splits a native (or league-less) list: NFL numbers are Sleeper ids, other sports’ numbers RI ids, tokens nobody', () => {
     expect(leagueIdentityColumns(['9228', 'name:Josh Allen:QB:BUF'], 'NFL', 'native')).toEqual([{ column: 'sleeperId', ids: ['9228'] }])
     expect(leagueIdentityColumns(['4017', 'tsdb_1'], 'NHL', undefined)).toEqual([{ column: 'rollingInsightsId', ids: ['4017'] }])
+  })
+
+  it('asks for an id that says it is ours by its number, and remembers how the roster spells it', () => {
+    const [lookup, ...rest] = leagueIdentityColumns(['rolling_insights:812', '466.p.9', '812'], 'NBA', 'yahoo')
+    expect(rest).toEqual([])
+    expect(lookup).toMatchObject({ column: 'rollingInsightsId', ids: ['812'] })
+    expect(rosterIdOfValue(lookup!, '812')).toBe('rolling_insights:812')
+    // Every other lookup asks for the roster id itself.
+    const espn = leagueIdentityColumns(['44'], 'NBA', 'espn')[0]!
+    expect(rosterIdOfValue(espn, '44')).toBe('44')
   })
 
   it('names nobody for a platform with no column of its own', () => {

@@ -130,10 +130,11 @@ const transactions = {
   },
 }
 
+let gameCode = 'nfl'
 const league = (extra?: Record<string, unknown>) => ({
   fantasy_content: {
     league: [
-      { league_key: KEY, league_id: '777', name: 'Gridiron', season: '2026', num_teams: 2, game_code: 'nfl', start_week: '1', current_week: '1', end_week: '1' },
+      { league_key: KEY, league_id: '777', name: 'Gridiron', season: '2026', num_teams: 2, game_code: gameCode, start_week: '1', current_week: '1', end_week: '1' },
       ...(extra ? [extra] : []),
     ],
   },
@@ -141,6 +142,7 @@ const league = (extra?: Record<string, unknown>) => ({
 
 const realFetch = global.fetch
 afterEach(() => {
+  gameCode = 'nfl'
   global.fetch = realFetch
 })
 
@@ -176,7 +178,8 @@ function stub(rosterFor: (teamKey: string) => unknown) {
     })],
     [/\/teams\?/, () => league({ teams: { '0': { team: [teamMeta(T1, 'g1', true)] }, '1': { team: [teamMeta(T2, 'g2')] }, count: 2 } })],
     [/\/transactions;.*start=0/, () => transactions],
-    [/\/draftresults\?/, () => league({ draft_results: { '0': { draft_result: { pick: 1, round: 1, team_key: T1, player_key: '461.p.1' } }, count: 1 } })],
+    [/\/draftresults\?/, () => league({ draft_results: { '0': { draft_result: { pick: 1, round: 1, team_key: T1, player_key: '461.p.1',
+      player: [[{ name: { full: 'Player 1' } }, { editorial_team_full_name: 'Anaheim Ducks' }, { editorial_team_abbr: 'Anh' }]] } }, count: 1 } })],
     [/\/matchups;/, () => ({ fantasy_content: { team: [teamMeta(T1, 'g1'), { matchups: { '0': matchup('1'), count: 1 } }] } })],
     [/\/roster\/players\?/, (url) => rosterFor(/team\/([^/]+)\//.exec(url)![1])],
     [/\/league\/[^/]+\?format=json$/, () => league()],
@@ -231,5 +234,100 @@ describe('Yahoo published response layout', () => {
     stub((key) => (key === T2 ? { fantasy_content: {} } : rosterBody(key, [['1', 'QB']])))
     const out = await fetchYahooLeagueForImport('u1', KEY)
     expect(out.failedRosterTeamKeys).toEqual([T2])
+  })
+})
+
+/** One player of a daily sport: his club both ways Yahoo writes it, his fantasy slot, and his real team's lineup card. */
+type DailyPlayer = { id: string; slot?: string; abbr: string; club: string; eligible?: string[]; starting?: '0' | '1' }
+
+const dailyRoster = (players: DailyPlayer[]) => {
+  const body = rosterBody(T1, players.map((p) => [p.id, p.slot ?? '']))
+  const list = body.fantasy_content.team[1] as { roster: { '0': { players: Record<string, { player: unknown[] }> } } }
+  players.forEach((p, i) => {
+    const player = list.roster['0'].players[String(i)]!.player
+    player[0] = [
+      { player_key: `461.p.${p.id}` },
+      { name: { full: `Player ${p.id}` } },
+      { editorial_team_full_name: p.club },
+      { editorial_team_abbr: p.abbr },
+      { display_position: (p.eligible ?? ['C']).join(',') },
+      { eligible_positions: (p.eligible ?? ['C']).map((position) => ({ position })) },
+    ]
+    player[1] = p.slot ? { selected_position: [{ coverage_type: 'date' }, { position: p.slot }] } : {}
+    if (p.starting) player.push({ starting_status: [{ coverage_type: 'date' }, { is_starting: p.starting }] })
+  })
+  return body
+}
+
+describe('basketball, baseball and hockey rosters', () => {
+  it('starts whoever the manager started, not whoever his real club did', () => {
+    const roster = dailyRoster([
+      { id: '1', slot: 'C', abbr: 'NYY', club: 'New York Yankees', starting: '0' }, // rested tonight, still in the lineup
+      { id: '2', slot: 'BN', abbr: 'NYY', club: 'New York Yankees', starting: '1' }, // playing tonight, on the bench
+      { id: '3', slot: 'IL10', abbr: 'NYY', club: 'New York Yankees', starting: '1' },
+      { id: '4', abbr: 'NYY', club: 'New York Yankees', starting: '1' }, // Yahoo named no slot: the card is all there is
+    ])
+    const out = parseYahooRosterForTest(roster, 'MLB')
+    expect(out.starterIds).toEqual(['461.p.1', '461.p.4'])
+    expect(out.reserveIds).toEqual(['461.p.3'])
+  })
+
+  it('records the slot each starter is in, which football never had', () => {
+    const roster = () => dailyRoster([
+      { id: '1', slot: 'PG', abbr: 'Bos', club: 'Boston Celtics' },
+      { id: '2', slot: 'Util', abbr: 'Bos', club: 'Boston Celtics' },
+      { id: '3', slot: 'BN', abbr: 'Bos', club: 'Boston Celtics' },
+      { id: '4', slot: 'IL+', abbr: 'Bos', club: 'Boston Celtics' },
+    ])
+    expect(parseYahooRosterForTest(roster(), 'NBA').starterSlotById).toEqual({ '461.p.1': 'PG', '461.p.2': 'Util' })
+    expect(parseYahooRosterForTest(roster(), 'NFL')).not.toHaveProperty('starterSlotById')
+    expect(parseYahooRosterForTest(roster())).not.toHaveProperty('starterSlotById')
+  })
+
+  it('lists only the positions a player can play', () => {
+    const roster = dailyRoster([{ id: '1', slot: 'IL+', abbr: 'Bos', club: 'Boston Celtics', eligible: ['PG', 'SG', 'G', 'Util', 'IL', 'IL+', 'BN', 'NA'] }])
+    expect(parseYahooRosterForTest(roster, 'NBA').playerMap['461.p.1']!.eligiblePositions).toEqual(['PG', 'SG', 'G', 'Util'])
+  })
+
+  it.each([
+    ['NHL', 'Anh', 'Anaheim Ducks', 'ANA'],
+    ['NHL', 'Mon', 'Montreal Canadiens', 'MTL'],
+    ['NBA', 'GS', 'Golden State Warriors', 'GSW'],
+    ['MLB', 'CHW', 'Chicago White Sox', 'CWS'],
+    // The full name wins; the abbreviation is read when there is none, and kept when we do not know it.
+    ['NHL', 'LA', '', 'LAK'],
+    ['NHL', 'Anh', '', 'ANA'],
+    ['NBA', 'Zzz', 'Boston Celtics', 'BOS'],
+    ['NBA', 'Zzz', 'Some Other Club', 'Zzz'],
+  ])('writes a club as our records do: %s %s → %s', (sport, abbr, club, ours) => {
+    const out = parseYahooRosterForTest(dailyRoster([{ id: '1', slot: 'C', abbr, club }]), sport)
+    expect(out.playerMap['461.p.1']!.team).toBe(ours)
+  })
+
+  it('imports a whole hockey league with our clubs and its seats', async () => {
+    gameCode = 'nhl'
+    stub(() => dailyRoster([{ id: '1', slot: 'C', abbr: 'Anh', club: 'Anaheim Ducks' }]))
+    const out = await fetchYahooLeagueForImport('u1', KEY)
+    expect(out.league.sport).toBe('NHL')
+    expect(out.teams[0]!.playerMap['461.p.1']!.team).toBe('ANA')
+    expect(out.teams[0]!.starterSlotById).toEqual({ '461.p.1': 'C' })
+    expect(out.draftPicks[0]!.team).toBe('ANA')
+  })
+
+  it('keeps football clubs exactly as Yahoo writes them', () => {
+    const out = parseYahooRosterForTest(dailyRoster([{ id: '1', slot: 'QB', abbr: 'Buf', club: 'Buffalo Bills' }]), 'NFL')
+    expect(out.playerMap['461.p.1']!.team).toBe('Buf')
+  })
+
+  it('writes clubs the same way in transactions and offers, from the sport the reply names', () => {
+    const named = structuredClone(transactions) as typeof transactions
+    const league = named.fantasy_content.league as Array<Record<string, any>>
+    league[0]!.game_code = 'nhl'
+    league[1]!.transactions['0'].transaction[1].players['0'].player[0].push(
+      { editorial_team_full_name: 'Anaheim Ducks' }, { editorial_team_abbr: 'Anh' })
+    expect(parseYahooTransactions(named)[0]!.players!['461.p.10']!.team).toBe('ANA')
+    // Football, and a reply that names no sport, are left as they came.
+    league[0]!.game_code = 'nfl'
+    expect(parseYahooTransactions(named)[0]!.players!['461.p.10']!.team).toBe('Anh')
   })
 })

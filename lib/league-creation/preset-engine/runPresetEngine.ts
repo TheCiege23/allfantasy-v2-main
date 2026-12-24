@@ -109,7 +109,7 @@ function deriveFlags(formatId: LeagueFormatId, resolution: LeagueFormatResolutio
  * Main entry — `resolvePreset` equivalent for the Create League pipeline.
  */
 export function runPresetEngine(input: RunPresetEngineInput): PresetEngineOutput {
-  const normalizedConcept = normalizeConceptToFormat(input.concept)
+  const normalizedConcept = normalizeConceptToFormat(input.concept, input.conceptSetup)
   if (!normalizedConcept) {
     throw new Error('INVALID_CONCEPT')
   }

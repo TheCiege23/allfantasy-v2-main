@@ -1,3 +1,4 @@
+import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
 import { getLeagueTypeMedia, resolveLeagueConceptIntroKey } from '@/lib/league-media/leagueTypeMedia'
 
 /**
@@ -31,7 +32,8 @@ export function leagueHubArt(league: {
   bestBallMode?: boolean | null
   settings?: unknown
 }): HubArt {
-  const media = getLeagueTypeMedia(resolveLeagueConceptIntroKey(league))
+  // A King of the Hill league's type column holds its Redraft or Keeper base, so the crown is asked about first.
+  const media = getLeagueTypeMedia(isKingOfTheHillLeague(league) ? 'king_of_the_hill' : resolveLeagueConceptIntroKey(league))
   // An unknown key comes back dressed as redraft; only the real redraft may say so.
   const known = media.key === 'redraft' || media.thumbnail !== REDRAFT.thumbnail
   // Looping format art lives at /league-type-*.mp4; redraft's clip is a one-shot intro.

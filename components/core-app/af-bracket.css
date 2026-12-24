@@ -38,6 +38,8 @@
 }
 
 .af-bk-sport[data-soon='true'] { opacity: 0.62; }
+html[data-mode='light'] .af-bk-sport[data-soon='true'] { opacity: 0.88; }
+html[data-mode='light'] .af-bk-sport:not([aria-current='page']) .af-bk-soon { color: var(--muted); }
 
 .af-bk-soon {
   font-size: 11px;

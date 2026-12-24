@@ -162,6 +162,40 @@ describe('loadDailySportOutlook', () => {
   })
 })
 
+describe('a league imported from Yahoo, ESPN or Fantrax', () => {
+  const yahoo = (points: number, scoring_type = 'headpoint', stat = 'Points Scored') => ({ yahoo_settings: {
+    scoring_type,
+    stat_categories: { stats: [{ stat: { stat_id: 12, name: stat } }] },
+    stat_modifiers: { stats: [{ stat: { stat_id: 12, value: String(points) } }] },
+  } })
+  const players = [{ key: 'a', lookupId: '907', team: 'DEN', injuryStatus: null }]
+  const load = (settings: Record<string, unknown>, platform: string | null = 'yahoo') =>
+    loadDailySportOutlook(db, { league: { ...league(settings), platform }, players, now: NOW })
+
+  it('projects under the rules it imported, not AllFantasy’s defaults', async () => {
+    expect((await load(yahoo(2))).byKey.get('a')).toMatchObject({ perGame: 40, projectedPoints: 120 })
+    // The same settings on a league played here are not read as Yahoo's.
+    expect((await load(yahoo(2), 'manual')).byKey.get('a')).toMatchObject({ perGame: 20 })
+  })
+
+  it('has no points for a category league, nor for a rule our box scores do not carry', async () => {
+    expect((await load(yahoo(2, 'head'))).reason).toBe('category_league')
+    expect((await load(yahoo(2, 'roto'))).reason).toBe('category_league')
+    const unread = await load(yahoo(2, 'headpoint', 'Technical Fouls'))
+    expect(unread.byKey.get('a')?.projectedPoints ?? null).toBeNull()
+  })
+
+  it('takes last season’s totals when its own rules need nothing they lack', async () => {
+    store.prior = { ...blob, season: 2025, basis: 'season_totals', mappedKeys: ['pts', 'reb'],
+      players: { 'uuid-a': { pos: 'C', team: 'DEN', sg: 70, ss: { pts: 700 }, rg: 0, rs: {}, part: null } } }
+    // (3 x 20 + 6 x 10) / 9, doubled. AllFantasy's defaults weigh double-doubles and would refuse the totals.
+    const out = await load(yahoo(2))
+    expect(out.priorSeason).toBe(2025)
+    expect(out.byKey.get('a')).toMatchObject({ perGame: 26.67 })
+    store.prior = null
+  })
+})
+
 describe('the day picker: a daily league prices the SELECTED day', () => {
   const daily = { sportConfig: { lineupLockType: 'daily', dailyLineupsEnabled: true } }
   const roster = [

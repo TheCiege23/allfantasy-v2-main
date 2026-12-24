@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client'
 
+import { leftOutRulesNote } from '@/lib/core-app/leftOutRulesNote'
 import { findMyRoster } from '@/lib/core-app/myRoster'
 import { canFillSlotForSport, isStartableInSport } from '@/lib/core-app/sportSlotEligibility'
 import { startingSeats } from '@/lib/core-app/slotEligibility'
@@ -15,6 +16,7 @@ import {
   newestSeasonRateSeason,
   priceSeasonRate,
   resolveRosterIdsToKeys,
+  rosteredUnderUnknownId,
   SEASON_RATE_ID_FLOOR,
 } from './seasonRatePool'
 import { bestLineup, type Scored, type WaiverBoard, type WaiverBoardState, type WaiverCandidate } from './waiverBoard'
@@ -126,6 +128,7 @@ export async function loadSeasonRateWaiverBoard(args: {
     .catch(() => [] as Array<{ playerData: unknown }>)
   const taken = new Set<string>(myIds)
   for (const r of allRosters) for (const id of allRosterIds(r.playerData)) taken.add(id)
+  const heldByName = rosteredUnderUnknownId(column, [mine.playerData, ...allRosters.map((r) => r.playerData)])
 
   const boardRows = onBoard ? boardRateRows(onBoard) : null
   const [pool, rosterRows] = boardRows ? [boardRows, new Map(boardRows.map(r => [r.key, r]))] as const : await Promise.all([
@@ -174,7 +177,7 @@ export async function loadSeasonRateWaiverBoard(args: {
       unprovable++
       continue
     }
-    if (taken.has(leagueId)) continue
+    if (taken.has(leagueId) || heldByName(row.name)) continue
     if (!isStartableInSport(sport, slots, positionOf(row.key, row.position))) {
       ineligible++
       continue
@@ -221,6 +224,8 @@ export async function loadSeasonRateWaiverBoard(args: {
     ...(boardNote ? [boardNote] : []),
     waiverBasisSentence(basis, sport, onBoard ? { categoryList: onBoard.ctx.valueKind === 'categories' ? (onBoard.ctx.categoryList ?? 'as configured') : null } : null),
   ]
+  const leftOut = leftOutRulesNote(onBoard?.ctx.rulesLeftOut)
+  if (leftOut) notes.push(leftOut)
   if (onBoard?.ctx.window.baselineSeasonLabel) {
     notes.push(`Values still lean on the ${onBoard.ctx.window.baselineSeasonLabel} season while this one has few games; each add shows what its value rests on.`)
   }

@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { resolveSpecialtyConceptKey } from './types'
-import { actionKey, requireEvidence, ReviewRequired, seasonAction, type SeasonAction } from './seasonActions'
+import { actionKey, CROWN_RELEASE_RETIRED, requireEvidence, ReviewRequired, seasonAction, type SeasonAction } from './seasonActions'
 
 export const SEASON_JOB = 'commissioner_season_action'
 const jobSelect = { id: true, status: true, scheduledFor: true, finishedAt: true, metadata: true, lastError: true }
@@ -22,12 +22,14 @@ async function checkScope(db: Prisma.TransactionClient, leagueId: string, userId
     league.season === action.season && !league.guillotineMode && !league.survivorMode &&
     !['archived', 'deleted'].includes(league.status?.toLowerCase() ?? ''), 'League, season or owner changed')
   requireEvidence(!league.emergencyPaused, 'League automation paused')
+  // Retired: a dethroned King's players are released by the crown itself (lib/king-of-the-hill/service.ts).
+  // A second, hand-scheduled release on top of that would drop three more players.
+  requireEvidence(action.kind !== 'crown_release', CROWN_RELEASE_RETIRED)
   const concept = resolveSpecialtyConceptKey(league)
   const tags = [league.leagueType, league.leagueVariant].map(v => v?.toLowerCase())
   const matches = action.kind === 'devy_sync' ? concept === 'devy' && ['NFL', 'NBA'].includes(league.sport)
     : action.kind === 'royal_standings' ? concept === 'royal'
     : action.kind === 'vampire_swap' ? concept === 'pirate_vampire' && tags.includes('vampire') && league.sport === 'NFL'
-    : action.kind === 'crown_release' ? concept === 'king_of_the_hill' && league.sport === 'NFL'
     : concept === 'standard' && tags.some(v => v === 'salary_cap' || v === 'salarycap')
   requireEvidence(matches, 'Action does not match this league format')
   return league

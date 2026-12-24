@@ -7,10 +7,16 @@ import { getRedraftSportConfig } from '@/lib/redraft/sportConfig'
 import { resolveClaimTarget } from '@/lib/shared-services/league-hub/replacementOptions'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { playerNamesAgree } from '@/lib/player-identity/externalIdNamespace'
+import { declaredRollingInsightsIds } from '@/lib/player-identity/declaredRollingInsightsId'
+import { importedSeats, readImportedRosterMetadata } from '@/lib/league-import/importedPlayerMetadata'
+import { yahooRosterPlayerId } from '@/lib/league-import/yahoo/yahooRosterPlayerId'
+import { leagueIdColumn, rosteredUnderUnknownId } from '@/lib/waivers/seasonRatePool'
 import { identityForFinderPlayer, rosterIdForFinderPlayer } from './playerFinderIdentityBridge'
 import { isFinderPeriodPilotLeague } from './playerFinderPeriodPilot'
 import { normalizePosition } from './positionNormalization'
 import { slotForStarterIndex, startingSlots } from './slotEligibility'
+import { storedStarterSlotLabels } from './rosterSlots'
+import { canStartIn } from './seatEligibility'
 import { countedLineupReplacementIsLegal } from './countedLineupSwap'
 import type { LeagueImpact, ReplacementOption } from './playerImpact'
 import type { LeagueSlot, RecommendedMove } from './playerFinder'
@@ -44,10 +50,11 @@ function unavailable(status: string | null): boolean {
   return /^(out|doubtful|suspended|ir|injured reserve)/i.test(String(status ?? '').trim())
 }
 
-function rosterKey(platform: string, identity: Identity): string | null {
+function rosterKey(platform: string, identity: Identity, sport: string): string | null {
   if (isNativePlatform(platform)) return identity.rollingInsightsId
   if (platform === 'fantrax') return identity.fantraxId
   if (platform === 'sleeper') return identity.sleeperNbaId
+  if (platform === 'yahoo') return yahooRosterPlayerId(sport, identity)
   return null
 }
 
@@ -65,7 +72,8 @@ export async function getFinderDailyImpact(
   const leagueIds = held.map((slot) => slot.leagueId)
   const [leagues, teams, rosters, subjectIdentity] = await Promise.all([
     prisma.league.findMany({ where: { id: { in: leagueIds } },
-      select: { id: true, sport: true, platform: true, platformLeagueId: true, season: true, settings: true } }),
+      select: { id: true, sport: true, platform: true, platformLeagueId: true, season: true, settings: true,
+        leagueType: true, leagueVariant: true } }),
     prisma.leagueTeam.findMany({ where: { leagueId: { in: leagueIds }, claimedByUserId: userId },
       select: { leagueId: true, platformUserId: true, externalId: true } }),
     prisma.roster.findMany({ where: { leagueId: { in: leagueIds } },
@@ -90,20 +98,20 @@ export async function getFinderDailyImpact(
     const starters = ids(data.starters)
     const ownIds = rosterIds(data)
     if (!ownIds.includes(subjectId)) continue
-    const allIds = new Set(rosters.filter((roster) => roster.leagueId === league.id)
-      .flatMap((roster) => rosterIds(roster.playerData)))
+    const leagueRosters = rosters.filter((roster) => roster.leagueId === league.id).map((roster) => roster.playerData)
+    const allIds = new Set(leagueRosters.flatMap(rosterIds))
 
     // A provider id is accepted only when exactly one identity row owns it.
     const identityRows = await prisma.playerIdentityMap.findMany({
       where: { sport: subject.sport, OR: [
-        { rollingInsightsId: { in: ownIds } }, { fantraxId: { in: ownIds } },
+        { rollingInsightsId: { in: [...ownIds, ...declaredRollingInsightsIds(ownIds).keys()] } }, { fantraxId: { in: ownIds } },
         ...(subject.sport === 'NBA' ? [{ sleeperNbaId: { in: ownIds } }] : []),
       ] },
       select: { id: true, canonicalName: true, position: true, rollingInsightsId: true, sleeperNbaId: true, fantraxId: true, cfbdId: true },
     })
     const identityByRosterId = new Map<string, Identity | null>()
     for (const identity of identityRows) {
-      const key = rosterKey(platform, identity)
+      const key = rosterKey(platform, identity, subject.sport)
       if (key && ownIds.includes(key)) identityByRosterId.set(key, identityByRosterId.has(key) ? null : identity)
     }
     if (subject.sport === 'NCAAF' && ownIds.length > 0 &&
@@ -123,7 +131,7 @@ export async function getFinderDailyImpact(
       const identity = identityByRosterId.get(id)
       const athlete = athleteRows.find((row) => (platform === 'sleeper'
         ? row.source === 'sleeper' && row.sleeperId === id
-        : platform === 'fantrax'
+        : platform === 'fantrax' || platform === 'yahoo'
           ? (row.source === 'rolling_insights' && row.externalId === identity?.rollingInsightsId) ||
             (subject.sport === 'NCAAF' && row.source === 'cfbd' && row.externalId === identity?.cfbdId)
           : row.externalId === id && (row.source === 'rolling_insights' || row.source === 'thesportsdb')))
@@ -168,14 +176,15 @@ export async function getFinderDailyImpact(
     }) : []
     const poolKeyCounts = new Map<string, number>()
     for (const identity of poolIdentities) {
-      const id = rosterKey(platform, identity)
+      const id = rosterKey(platform, identity, subject.sport)
       if (id) poolKeyCounts.set(id, (poolKeyCounts.get(id) ?? 0) + 1)
     }
+    const heldByName = rosteredUnderUnknownId(leagueIdColumn(platform, subject.sport), leagueRosters)
     const pool = poolIdentities.flatMap((identity) => {
-      const id = rosterKey(platform, identity)
+      const id = rosterKey(platform, identity, subject.sport)
       const athlete = poolRows.find((row) => row.externalId === identity.rollingInsightsId ||
         subject.sport === 'NCAAF' && row.externalId === identity.cfbdId)
-      return id && poolKeyCounts.get(id) === 1 && athlete && !allIds.has(id) && athlete.team &&
+      return id && poolKeyCounts.get(id) === 1 && athlete && !allIds.has(id) && !heldByName(athlete.name) && athlete.team &&
         playerNamesAgree(identity.canonicalName, athlete.name) &&
         (!identity.position || !athlete.position || normalizePosition(identity.position) === normalizePosition(athlete.position)) &&
         !unavailable(athlete.status)
@@ -195,7 +204,8 @@ export async function getFinderDailyImpact(
     const loadOutlook = ['NCAAF', 'NCAAB', 'SOCCER'].includes(subject.sport)
       ? loadFinderCollegeSoccerOutlook : loadDailySportOutlook
     const outlook = await loadOutlook(prisma, {
-      league: { sport: subject.sport, season: league.season, settings: league.settings },
+      league: { sport: subject.sport, season: league.season, settings: league.settings,
+        platform, leagueType: league.leagueType, leagueVariant: league.leagueVariant },
       players: outlookPlayers,
       // AF Intelligence: a locked viewer's start-over comparison is priced without AF's learned factors.
       afIntelligence: (await resolveCoreDepth(userId, 'af_intelligence').catch(() => null))?.unlocked === true,
@@ -203,7 +213,14 @@ export async function getFinderDailyImpact(
     const subjectPoints = outlook?.byKey.get(`roster:${subjectId}`)?.projectedPoints ?? null
     const starterIndex = starters.indexOf(subjectId)
     const lineupSlots = startingSlots(league.settings)
-    const exactSlot = starterIndex >= 0 ? slotForStarterIndex(lineupSlots, starters.length, starterIndex) : null
+    /* Yahoo stores the seat of each starter, and every seat each of its players may fill. */
+    const yahooSeats = platform === 'yahoo' ? storedStarterSlotLabels(data.starter_slot_by_id, starters) : null
+    const yahooPlayers = platform === 'yahoo' ? readImportedRosterMetadata(data, 'yahoo') : null
+    const seatAt = (index: number) => slotForStarterIndex(lineupSlots, starters.length, index) ?? yahooSeats?.[index] ?? null
+    const fits = (seat: string, position: string | null, id?: string) => yahooPlayers
+      ? canStartIn(seat, { position, eligibleSlots: id ? importedSeats(yahooPlayers[id]) : null }, subject.sport)
+      : mayFill(subject.sport, seat, position)
+    const exactSlot = starterIndex >= 0 ? seatAt(starterIndex) : null
     const starterPositions = starters.map((id) => athleteById.get(id)?.position ?? null)
     const countedSwapIsLegal = (index: number, candidatePosition: string | null) =>
       subject.sport === 'NCAAF' && platform === 'fantrax' && countedLineupReplacementIsLegal({
@@ -214,9 +231,9 @@ export async function getFinderDailyImpact(
       unavailable(athleteById.get(subjectId)?.status ?? null) ? null
       : starters.reduce<LeagueImpact['startOver']>((weakest, id, index) => {
           const athlete = athleteById.get(id)
-          const seat = slotForStarterIndex(lineupSlots, starters.length, index)
+          const seat = seatAt(index)
           const points = outlook?.byKey.get(`roster:${id}`)?.projectedPoints ?? null
-          if (!athlete || !(seat ? mayFill(subject.sport, seat, subject.position) :
+          if (!athlete || !(seat ? fits(seat, subject.position, subjectId) :
             countedSwapIsLegal(index, subject.position)) || points == null) return weakest
           return weakest && weakest.afPoints <= points ? weakest : {
             playerId: id, name: athlete.name, position: athlete.position, team: athlete.team,
@@ -227,7 +244,7 @@ export async function getFinderDailyImpact(
     const replacements: ReplacementOption[] = starterIndex >= 0 ? benchIds.flatMap((id) => {
       const athlete = athleteById.get(id)
       const points = outlook?.byKey.get(`roster:${id}`)?.projectedPoints ?? null
-      const eligible = exactSlot ? mayFill(subject.sport, exactSlot, athlete?.position ?? null) :
+      const eligible = exactSlot ? fits(exactSlot, athlete?.position ?? null, id) :
         countedSwapIsLegal(starterIndex, athlete?.position ?? null)
       if (!athlete || !eligible || points == null || unavailable(athlete.status)) return []
       return [{ playerId: id, name: athlete.name, position: athlete.position, team: athlete.team,
@@ -236,7 +253,7 @@ export async function getFinderDailyImpact(
     }) : []
     replacements.sort((a, b) => (b.afPoints ?? -Infinity) - (a.afPoints ?? -Infinity))
     impact.push({ leagueId: league.id, leagueName: slot.leagueName, platform,
-      platformLeagueId: league.platformLeagueId, season: league.season, teamExternalId: slot.teamExternalId,
+      sport: String(league.sport), platformLeagueId: league.platformLeagueId, season: league.season, teamExternalId: slot.teamExternalId,
       slot: slot.slot, exactSlot, slotConfirmed: Boolean(exactSlot) || starterIndex < 0,
       isStarting: starterIndex >= 0,
       afPoints: subjectPoints == null
@@ -251,7 +268,7 @@ export async function getFinderDailyImpact(
 
     if (includeMoves && subjectPoints != null) {
       const freeAgents = pool.flatMap(({ id, athlete }) => {
-        if (!(exactSlot ? mayFill(subject.sport, exactSlot, athlete.position) :
+        if (!(exactSlot ? fits(exactSlot, athlete.position) :
           starterIndex >= 0 && countedSwapIsLegal(starterIndex, athlete.position))) return []
         const points = outlook?.byKey.get(`pool:${id}`)?.projectedPoints ?? null
         return points == null ? [] : [{ playerId: id, name: athlete.name, position: athlete.position,

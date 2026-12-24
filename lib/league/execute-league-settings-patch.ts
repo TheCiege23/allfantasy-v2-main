@@ -42,6 +42,8 @@ import { recordProductEvent } from '@/lib/analytics/recordAnalyticsEvent'
 import { FeatureGateService } from '@/lib/subscription/FeatureGateService'
 import { checkByePlan, isNaturalByePlan } from '@/lib/playoff-brackets/byePlan'
 import { nativeFormatPatch } from '@/lib/league/nativeFormatPatch'
+import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
+import { KOTH_FAAB_ONLY_CODE, KOTH_FAAB_ONLY_MESSAGE, kothRefusesWaiverType } from '@/lib/king-of-the-hill/waiverGuard'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { resizeNativeLeague } from '@/lib/league/resizeNativeLeague'
 import { changedStructuralKeys, structuralPatchRefusal } from '@/lib/league/structuralSettingsLock'
@@ -633,6 +635,11 @@ export async function executeLeagueSettingsPatch(
     }
   }
 
+  // A King of the Hill league stays on FAAB (lib/king-of-the-hill/waiverGuard.ts). Refused before anything is saved.
+  if (kothRefusesWaiverType(league, body.waiverType)) {
+    return NextResponse.json({ error: KOTH_FAAB_ONLY_MESSAGE, message: KOTH_FAAB_ONLY_MESSAGE, code: KOTH_FAAB_ONLY_CODE }, { status: 400 })
+  }
+
   // The extra matchup an odd-team league can play instead of the bye (lib/redraft/oddTeamExtraMatchupRules.ts)
   // is an AF Commissioner setting. Checked only when it is turned on or changed while on, so turning
   // it off is always allowed and a league keeps a setting saved before its plan lapsed.
@@ -1193,7 +1200,9 @@ export async function executeLeagueSettingsPatch(
 
   const { data: leaguePatch, keys: leagueKeys } = buildLeagueUpdateFromBody(body)
   if (typeof body.leagueType === 'string' && isNativePlatform(league.platform)) {
-    Object.assign(leaguePatch, nativeFormatPatch(body.leagueType, league.settings))
+    // A King of the Hill league passes itself in, so a patch that names its own base keeps the crown
+    // (nativeFormatPatch). Every other league is patched exactly as before.
+    Object.assign(leaguePatch, nativeFormatPatch(body.leagueType, league.settings, isKingOfTheHillLeague(league) ? league : undefined))
   }
   if (body.leagueSize != null && Number(body.leagueSize) !== league.leagueSize && isNativePlatform(league.platform)) {
     // An even league resized to an odd size starts with league median on, as a new odd league does:

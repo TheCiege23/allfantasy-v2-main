@@ -4,7 +4,7 @@
  *
  * /dashboard/universal mounts its own real tabbed floating chat (DMs/Huddle/
  * Chimmy, league-aware) in the same bottom-right corner -- the global FAB
- * (which just navigates to /ai-chat) would stack on top of it.
+ * (which just navigates to /chimmy/chat) would stack on top of it.
  */
 
 export function shouldHideChimmyFloatingFab(pathname: string | null | undefined): boolean {

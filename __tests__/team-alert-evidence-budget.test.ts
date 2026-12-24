@@ -40,3 +40,14 @@ describe('empty-bench injury evidence', () => {
  })
 })
 
+describe('best ball sets its own lineup', () => {
+ it.each([
+  ['the league column', { bestBall: true }],
+  ['an automatic lineup', { lineupMode: 'automatic' }],
+ ])('sends no hurt-starter alert, and keeps the deadline one (%s)', async (_name, league) => {
+   m.team.mockResolvedValue({ ...data(true), league: { ...data().league, ...league } })
+   const result = await readTeamAlerts('a', 'owner')
+   expect(result.alerts.map(a => a.kind)).toEqual(['deadline'])
+   expect(m.players).not.toHaveBeenCalled()
+ })
+})

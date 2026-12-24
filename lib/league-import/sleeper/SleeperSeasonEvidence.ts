@@ -17,6 +17,43 @@ export function blankSeason(source: SleeperLeague, teams: SleeperRoster[], weeks
       weeks.some(w => w.week === n && Array.isArray(w.matchups) && !w.matchups.length))
 }
 
+/** Points a team's stored weeks may fall short of Sleeper's own season total. A lost week is a whole game. */
+const SEASON_POINTS_SLACK = 1
+
+/**
+ * The first week a league really played, when it drafted after its `start_week` (2026-12-24).
+ *
+ * Sleeper leaves `start_week` at 1 for a league that drafts in October or December, and answers the
+ * earlier weeks with pairings and no points. That reads exactly like lost data, so those leagues were
+ * failed on every refresh and their matchups never stored. Sleeper's own season total tells the two
+ * apart: when every team's played weeks add up to its `fpts`, no week is missing.
+ *
+ * Returns undefined when the league started on time or the totals do not prove it.
+ */
+export function lateStartWeek(source: SleeperLeague, teams: SleeperRoster[], weeks: Schedule): number | undefined {
+  const points = (m: SleeperMatchup) => m.custom_points ?? m.points ?? 0
+  const start = Math.max(1, Number(source.settings?.start_week) || 1)
+  const opened = Math.min(...weeks.filter(w => w.matchups.some(m => points(m) !== 0)).map(w => w.week))
+  if (!Number.isFinite(opened) || opened <= start) return
+  for (let week = start; week < opened; week++) {
+    if (!weeks.some(w => w.week === week && w.matchups.length > 0)) return
+  }
+  if (!source.total_rosters || new Set(teams.map(t => t.roster_id)).size !== source.total_rosters) return
+  // `fpts` covers the regular season, up to the last week Sleeper has closed.
+  const playoffs = Number(source.settings?.playoff_week_start)
+  const through = Math.min(playoffs > 0 ? playoffs - 1 : 18, Number(source.settings?.last_scored_leg) || 18)
+  let total = 0
+  for (const t of teams) {
+    if (!Number.isFinite(t.settings?.fpts)) return
+    const season = t.settings.fpts + (t.settings.fpts_decimal ?? 0) / 100
+    const stored = weeks.filter(w => w.week >= opened && w.week <= through)
+      .flatMap(w => w.matchups).filter(m => m.roster_id === t.roster_id).reduce((n, m) => n + points(m), 0)
+    if (season - stored > SEASON_POINTS_SLACK) return
+    total += season
+  }
+  return total > 0 ? opened : undefined
+}
+
 export function preDraftOnly(source: SleeperLeague, drafts: Array<{
   status: string; league_id: string; season: string; draft_id: string
 }>, picks: unknown[][]) {

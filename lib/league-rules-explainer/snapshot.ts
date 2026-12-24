@@ -37,6 +37,7 @@ import { readGuillotineBestBall } from '@/lib/guillotine/guillotineBestBall'
 import { readPeriodWeeks } from '@/lib/guillotine/eliminationPeriods'
 import { isBlindAuctionLeague } from '@/lib/guillotine/blindWaiverCutoff'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { readKingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
 import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
 import { isDraftPickTradingAllowed } from '@/lib/league-trade-engine/tradeSettingsResolver'
 import { readPickTradeDeadline } from '@/lib/trade-deadline/pickTradeDeadline'
@@ -155,6 +156,13 @@ function specialtyConcept(row: RulesLeagueRow): RulesConcept | null {
 export function resolveRulesFormat(row: RulesLeagueRow): RulesFormat | null {
   const variant = lower(row.leagueVariant)
   const type = lower(row.leagueType)
+  /*
+   * 🛑 KING OF THE HILL IS NOT ITS OWN GAME: it is a Redraft or Keeper league with a crown on top
+   * (lib/king-of-the-hill/rules.ts). Read as `specialty` it lost the lineup lock, the keeper rules, the
+   * playoffs, the trades and the waivers from this popup, all of which it plays exactly as its base does.
+   * It is explained as its base, plus its own "King of the Hill" section (explain.ts).
+   */
+  if (specialtyConcept(row) === 'king_of_the_hill') return type === 'keeper' ? 'keeper' : 'redraft'
   if (specialtyConcept(row)) return 'specialty'
   if (row.guillotineMode === true || type === 'guillotine' || variant === 'guillotine') return 'guillotine'
   if (row.bestBallMode === true || BEST_BALL_VARIANTS.has(variant) || type === 'best_ball' || type === 'bestball') return 'best_ball'
@@ -283,6 +291,13 @@ export function ruleSnapshotFromLeague(row: RulesLeagueRow): RuleSnapshot {
     lineupMode: supportsDailyLineups(sport) ? readLineupMode(row.settings, sport) : null,
     lineupLock: lineupLockRule(row.settings, sport),
     concept: resolveRulesConcept(row),
+  }
+  if (snapshot.concept === 'king_of_the_hill') {
+    const koth = readKingOfTheHillRules(row.settings)
+    snapshot.kingOfTheHill = {
+      crownMode: koth.crownMode, crownBonus: koth.crownBonus, dropCount: koth.dropCount,
+      playoffDrops: koth.playoffDrops, playoffBonus: koth.playoffBonus,
+    }
   }
 
   if (format === 'keeper') {

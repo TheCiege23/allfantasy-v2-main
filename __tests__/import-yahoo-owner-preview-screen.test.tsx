@@ -43,3 +43,16 @@ describe('Yahoo on the import screen', () => {
     expect(discoverCalls()).toHaveLength(0)
   })
 })
+
+describe('Yahoo’s other sports on the import screen', () => {
+  it('asks for every sport, and says how to paste one only to an account that may import it', async () => {
+    const { unmount } = render(<ImportV4 defaultProvider="yahoo" yahooOpen yahooAllSports />)
+    expect(await screen.findByText(/For basketball, baseball or hockey, paste the whole link/)).toBeTruthy()
+    await waitFor(() => expect(discoverCalls().length).toBeGreaterThan(0))
+    expect(JSON.parse(String((discoverCalls()[0]![1] as RequestInit).body))).toMatchObject({ provider: 'yahoo', sport: 'all' })
+    unmount()
+    render(<ImportV4 defaultProvider="yahoo" yahooOpen />)
+    expect(await screen.findByText(/Read as an NFL league/)).toBeTruthy()
+    expect(screen.queryByText(/For basketball, baseball or hockey/)).toBeNull()
+  })
+})

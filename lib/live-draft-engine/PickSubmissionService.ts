@@ -804,7 +804,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
   try {
     const league = await prisma.league.findUnique({
       where: { id: input.leagueId },
-      select: { sport: true },
+      select: { sport: true, platform: true },
     })
     const sport = resolveSportForTrend(league?.sport)
     let resolvedPlayerId = pick.playerId ?? input.playerId ?? null
@@ -821,7 +821,9 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       resolvedPlayerId = byName ?? null
     }
 
-    if (resolvedPlayerId) {
+    // Isolated internal leagues use the normal pick path, but their selections
+    // must never move public player trends. Only trust the persisted source.
+    if (resolvedPlayerId && league?.platform !== 'internal_test') {
       await recordTrendSignalByPlayerId({
         playerId: resolvedPlayerId,
         sport,
@@ -946,8 +948,28 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
     }
   }
 
+  // The pick's chat card shows a drafted college prospect's school crest, as his board tile does
+  // (draftPickSchoolCrests.ts). Resolved inside the fire-and-forget below, so it never delays the
+  // pick, and a failure costs the crest, not the chat line.
+  const chatSchoolCrest = async (): Promise<string | null> => {
+    const { collegeRoundsOfSession, loadSchoolCrestForPicks } = await import('@/lib/draft-room/draftPickSchoolCrests')
+    const chatPick = {
+      round: Number(pick.round ?? round),
+      team: (pick.team ?? input.team ?? null) as string | null,
+      playerId: (pick.playerId ?? input.playerId ?? null) as string | null,
+      assetType: ((pick as { assetType?: string | null }).assetType ?? null) as string | null,
+      source: input.source ?? 'user',
+    }
+    const crest = await loadSchoolCrestForPicks({
+      sport: (session as { sportType?: string | null }).sportType ?? null,
+      picks: [chatPick],
+      collegeRounds: collegeRoundsOfSession(session),
+    })
+    return crest(chatPick)
+  }
+
   void import('@/lib/draft-room/postDraftPickChatEvent')
-    .then(({ postDraftPickChatEvent }) =>
+    .then(async ({ postDraftPickChatEvent }) =>
       postDraftPickChatEvent({
         leagueId: input.leagueId,
         rosterId: effectiveRosterId,
@@ -963,6 +985,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
         nflTeam: pick.team ?? input.team ?? null,
         // D.6.3 — pick chat card metadata (forwarded to LeagueChatMessage.metadata).
         headshotUrl: pick.playerImageUrl ?? input.playerImageUrl ?? null,
+        teamLogoUrl: await chatSchoolCrest().catch(() => null),
         // D.6.3 — flips the AI badge on the rendered card. Mutually exclusive with commissionerOverride below.
         aiManager: input.source === 'auto',
         // Why it was auto-picked (queue / Draft like me / best available), shown under the pick in chat.

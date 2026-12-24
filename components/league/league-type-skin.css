@@ -174,19 +174,19 @@ html[data-mode='light'] [data-league-skin] .af-core {
  * Pinned by __tests__/league/league-header-light-tones.test.ts.
  */
 html[data-mode='light'] .af-lsk-header .af-lsk-tone-good {
-  color: var(--good, #097352);
+  color: var(--good, #086447);
   background-color: var(--good-soft, rgba(9, 115, 82, 0.1));
-  border-color: color-mix(in srgb, var(--good, #097352) 35%, transparent);
+  border-color: color-mix(in srgb, var(--good, #086447) 35%, transparent);
 }
 html[data-mode='light'] .af-lsk-header .af-lsk-tone-warn {
-  color: var(--warn, #8d5905);
+  color: var(--warn, #7b4d04);
   background-color: var(--warn-soft, rgba(141, 89, 5, 0.1));
-  border-color: color-mix(in srgb, var(--warn, #8d5905) 35%, transparent);
+  border-color: color-mix(in srgb, var(--warn, #7b4d04) 35%, transparent);
 }
 html[data-mode='light'] .af-lsk-header .af-lsk-tone-bad {
-  color: var(--bad, #ba2c4b);
+  color: var(--bad, #a22641);
   background-color: var(--bad-soft, rgba(186, 44, 75, 0.1));
-  border-color: color-mix(in srgb, var(--bad, #ba2c4b) 35%, transparent);
+  border-color: color-mix(in srgb, var(--bad, #a22641) 35%, transparent);
 }
 
 /* ── Tabs: Sleeper's shape — uppercase, letter-spaced, a short bar under the active one ── */
@@ -391,8 +391,8 @@ html[data-mode='light'] .af-lsk-header .af-lsk-tone-bad {
 .af-lsk-sync .af-lsk-sync-remove { color: #fda4af; }
 .af-lsk-sync .af-lsk-sync-remove:hover { color: #ffe4e6; }
 /* Light mode: #fda4af is a pale rose for a dark strip. Use the light theme's own danger tone. */
-html[data-mode='light'] .af-lsk-sync .af-lsk-sync-remove { color: var(--bad, #ba2c4b); }
-html[data-mode='light'] .af-lsk-sync .af-lsk-sync-remove:hover { color: color-mix(in srgb, var(--bad, #ba2c4b) 75%, #000); }
+html[data-mode='light'] .af-lsk-sync .af-lsk-sync-remove { color: var(--bad, #a22641); }
+html[data-mode='light'] .af-lsk-sync .af-lsk-sync-remove:hover { color: color-mix(in srgb, var(--bad, #a22641) 75%, #000); }
 .af-lsk-sync-note { flex-basis: 100%; margin: 0; font-size: 12px; line-height: 1.5; color: var(--lsk-muted); }
 
 /* ── AF injury tag (components/league/AfInjuryTag.tsx), shared by matchup and roster rows ── */
@@ -411,9 +411,14 @@ html[data-mode='light'] .af-lsk-sync .af-lsk-sync-remove:hover { color: color-mi
 .af-inj-tag[data-tone='warn'] { color: #f5b342; background: rgba(245, 179, 66, 0.14); }
 .af-inj-tag[data-tone='risk'] { color: #fb923c; background: rgba(251, 146, 60, 0.14); }
 .af-inj-tag[data-tone='out'] { color: #fb7185; background: rgba(251, 113, 133, 0.14); }
+html[data-mode='light'] .af-inj-tag[data-tone='ok'] { color: #065f46; }
+html[data-mode='light'] .af-inj-tag[data-tone='warn'] { color: #92400e; }
+html[data-mode='light'] .af-inj-tag[data-tone='risk'] { color: #9a3412; }
+html[data-mode='light'] .af-inj-tag[data-tone='out'] { color: #9f1239; }
 
 /* AF's own projection, wherever it sits beside a provider projection. */
 .af-proj-af { color: var(--af-blue, #3b82f6); font-weight: 700; }
+html[data-mode='light'] .af-proj-af { color: #1d4ed8; }
 
 /* ── The rafters (components/league/LeagueRafters.tsx), on the league page's history ── */
 .af-lsk-rafters {

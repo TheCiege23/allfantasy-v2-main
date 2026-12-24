@@ -110,11 +110,14 @@ describe('week picker', () => {
 describe('head to head', () => {
   it('states the series and the last meeting', () => {
     render(<Matchup data={data()} />)
-    const series = screen.getByText('2 wins · 1 loss · 0 ties').closest('section')!
-    expect(series.querySelector('li')?.textContent).toContain('2026 · Week 2Win132.40 – 118.00')
+    const series = screen.getByText('You lead the series').closest('section')!
+    expect(series.querySelector('.af-mu-series-lead strong')?.textContent).toBe('2–1')
+    const season = series.querySelector('.af-mu-seasons > li')!
+    expect(season.querySelector('h3')?.textContent).toContain('2026')
+    expect(season.querySelector('ol > li')?.textContent).toBe('Won132.40 – 118.00Week 2')
   })
   it('explains when no scored meetings are on file', () => {
     render(<Matchup data={data({ headToHead: { wins: 0, losses: 0, ties: 0, meetings: [] } })} />)
-    expect(screen.getByText('No scored meetings found')).toBeTruthy()
+    expect(screen.getByText('You two have no scored games on file before this week.')).toBeTruthy()
   })
 })

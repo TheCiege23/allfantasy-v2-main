@@ -1932,6 +1932,7 @@ export default async function AfCorePage({
           id: l.id,
           name: l.name,
           platform: String(l.platform ?? 'manual').toLowerCase(),
+          sport: l.sport ? String(l.sport) : null,
           // Carries the `@global` affordance into the drawer; the broadcast
           // endpoint re-checks commissioner status against `League.userId`.
           isCommissioner: Boolean(l.isCommissioner),
@@ -2043,6 +2044,7 @@ export default async function AfCorePage({
           logoLetter={selectedRailLeague?.mark}
           syncLabel={selectedSyncAge.label}
           syncStale={selectedSyncAge.stale}
+          lastSyncedAt={selectedLeagueRow?.lastSyncedAt ?? null}
           gameDayActive={coreActivity.gameDayActive}
           surface={activeKey}
           /*

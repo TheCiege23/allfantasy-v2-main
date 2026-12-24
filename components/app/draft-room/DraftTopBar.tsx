@@ -866,7 +866,13 @@ export function DraftTopBar({
         card (who + timer). The meta line and the Format/Status/Current/Clock card are md+ only;
         the sticky bar under the header carries the pick number, and the menu carries Invite.
       */}
-      <div data-room-compact={draftStatus === 'pre_draft' && scheduledStart.phase === 'none' ? 'true' : undefined} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:gap-2">
+      {/*
+        `data-room-row`: below 768px draft-mobile.css lays this row out as a wrapping flex row, so
+        the controls drop to their own line when the league name cannot keep a readable width
+        beside them. As a grid the controls took their full width first and the name got what was
+        left: 12px on a 280px cover screen, one letter per line.
+      */}
+      <div data-room-row="true" data-room-compact={draftStatus === 'pre_draft' && scheduledStart.phase === 'none' ? 'true' : undefined} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:gap-2">
         <div className="min-w-0 draft-room-identity">
           <div className="flex items-start gap-2">
             {backHref ? (
@@ -909,8 +915,23 @@ export function DraftTopBar({
             )}
 
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="md:truncate max-md:[overflow-wrap:anywhere] text-sm font-bold tracking-tight text-white drop-shadow-sm sm:text-base">
+              {/*
+                Phones (below 640px): the name and the viewer count flow as one block of text, at
+                most two lines, then an ellipsis. The count used to be a fixed 46px box beside the
+                name, which left the name 7px on a 360px phone. Flowing inline it costs nothing
+                when the name is short and gives way when the name is long. Lines are 20px, so
+                two of them fit the 44px back button's row without making the header taller.
+                The clamp sits on a wrapper with ONE block child: a line clamp counts the lines
+                inside its children, and with the heading and the count as direct children each
+                would be its own block.
+              */}
+              <div className="max-sm:line-clamp-2" data-testid="draft-topbar-title-clamp">
+              <div className="flex items-center gap-2 max-sm:block max-sm:leading-5" data-testid="draft-topbar-title-row">
+                <h1
+                  title={leagueName}
+                  data-testid="draft-topbar-league-name"
+                  className="min-w-0 md:truncate max-md:[overflow-wrap:anywhere] max-sm:inline text-sm font-bold tracking-tight text-white drop-shadow-sm sm:text-base"
+                >
                   {leagueName}
                 </h1>
                 {/* sm+ only: a phone's header row has no room (it ran into Pause at 390px); there the
@@ -941,7 +962,7 @@ export function DraftTopBar({
                 ) : null}
                 {onlineCount != null && onlineCount > 0 && (
                   <span
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/12 px-2 py-0.5 text-[11px] font-semibold text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.15)]"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/12 px-2 py-0.5 text-[11px] font-semibold text-emerald-100 shadow-[0_0_12px_rgba(16,185,129,0.15)] max-sm:ml-1.5 max-sm:py-0 max-sm:align-middle"
                     title={tInterpolate(onlineCount === 1 ? 'draftRoom.topBarHint.onlineOne' : 'draftRoom.topBarHint.onlineMany', { count: onlineCount })}
                     data-testid="draft-topbar-online-count"
                   >
@@ -952,6 +973,7 @@ export function DraftTopBar({
                     {onlineCount}
                   </span>
                 )}
+              </div>
               </div>
               {/* G.1 — REDRAFT / SNAKE / NFL chip row removed.
                   These chips were redundant: the same info already renders in the

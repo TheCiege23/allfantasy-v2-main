@@ -8,12 +8,13 @@ import { ALL_LEAGUES_DASHBOARD_HREF, leagueWorkspaceMode } from '@/lib/league/le
 import { platformOnlyAuthority } from '@/lib/league/write-authority'
 import { resolveSourceLink } from '@/lib/league-links/sourceLinkResolver'
 
-export function LeagueWorkspaceNavigation({ leagueId, platform, sourceLeagueId, leagueName, season, variant = 'panel', trailing }: {
+export function LeagueWorkspaceNavigation({ leagueId, platform, sourceLeagueId, leagueName, season, sport, variant = 'panel', trailing }: {
   leagueId: string
   platform: string | null | undefined
   sourceLeagueId?: string | null
   leagueName: string
   season?: number | null
+  sport: string | null | undefined
   /**
    * `strip` is the league page's one-line version: the back links and where the league is hosted on
    * the left; `trailing` (the imported-league actions) and the host-platform button on the right; the
@@ -24,7 +25,7 @@ export function LeagueWorkspaceNavigation({ leagueId, platform, sourceLeagueId, 
 }) {
   const { language, t } = useOptionalLanguage()
   const mode = leagueWorkspaceMode(platformOnlyAuthority(platform), language)
-  const source = mode.authority === 'NATIVE' ? null : resolveSourceLink({ platform, sourceLeagueId, leagueName, season })
+  const source = mode.authority === 'NATIVE' ? null : resolveSourceLink({ platform, sourceLeagueId, leagueName, season, sport })
 
   if (variant === 'strip') {
     return (

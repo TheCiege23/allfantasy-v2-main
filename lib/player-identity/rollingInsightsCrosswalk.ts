@@ -19,10 +19,10 @@
  *
  * `rollingInsightsId`-column ids (a native non-NFL roster, e.g. NHL) already ARE RI ids and pass
  * through unchanged — `leagueIdentityColumns` only routes a bare number there when it cannot be a
- * Sleeper id.
+ * Sleeper id. A `rolling_insights:<id>` roster id passes through the same way, filed under the roster's spelling.
  */
 
-import type { LeagueIdentityColumn } from './externalIdNamespace'
+import { rosterIdOfValue, type LeagueIdentityColumn, type LeagueIdentityLookup } from './externalIdNamespace'
 
 type RiCrosswalkIdentity = {
   rollingInsightsId: string
@@ -53,12 +53,12 @@ type RiCrosswalk = {
 
 export async function crosswalkToRollingInsightsIds(
   db: RiCrosswalkDb,
-  args: { sport: string; lookups: Array<{ column: LeagueIdentityColumn; ids: readonly string[] }> },
+  args: { sport: string; lookups: Array<Omit<LeagueIdentityLookup, 'ids'> & { ids: readonly string[] }> },
 ): Promise<RiCrosswalk> {
   const sport = String(args.sport ?? '').trim().toUpperCase()
   const lookups = args.lookups
-    .map(({ column, ids }) => ({
-      column,
+    .map(({ ids, ...lookup }) => ({
+      ...lookup,
       ids: [...new Set(ids.map((id) => String(id ?? '').trim()).filter(Boolean))],
     }))
     .filter((l) => l.ids.length > 0)
@@ -71,9 +71,11 @@ export async function crosswalkToRollingInsightsIds(
     candidates.set(id, held)
   }
 
-  for (const { column, ids } of lookups) {
-    if (column !== 'rollingInsightsId') continue
-    for (const id of ids) add(id, { rollingInsightsId: id, canonicalName: null, currentTeam: null, position: null })
+  for (const lookup of lookups) {
+    if (lookup.column !== 'rollingInsightsId') continue
+    for (const id of lookup.ids) {
+      add(rosterIdOfValue(lookup, id), { rollingInsightsId: id, canonicalName: null, currentTeam: null, position: null })
+    }
   }
 
   const viaMap = lookups.filter((l) => l.column !== 'rollingInsightsId')

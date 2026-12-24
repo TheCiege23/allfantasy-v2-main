@@ -25,18 +25,34 @@ async function open(variant: string, choices: SeasonChoices, jobs: object[] = []
   return { posted, submit, fetcher }
 }
 
-it('requires an explicit crown week and confirmation, and invalidates confirmation on edits', async () => {
-  const { posted, submit } = await open('koth', { kind: 'crown_release', weeks: [3, 4] })
-  await screen.findByLabelText('Week')
-  change('Week', '3')
+// King of the Hill releases a dethroned King's players on its own (lib/king-of-the-hill/service.ts), so
+// there is no release to schedule by hand. A form here would let a commissioner drop three more players.
+it.each(['koth', 'king_of_the_hill'])('offers no season action to schedule in a %s league', variant => {
+  const { container } = render(<SeasonActionSchedule leagueId="L" leagueType="redraft" variant={variant} season={2026} />)
+  expect(container.querySelector('form')).toBeNull()
+  expect(screen.queryByText(/Schedule season actions/)).toBeNull()
+})
+
+it('invalidates the confirmation when a selection changes', async () => {
+  const player = (playerId: string, position: string) => ({ playerId, playerName: playerId, position })
+  const { posted, submit } = await open('vampire', {
+    kind: 'vampire_swap', games: [{ week: 7, a: 'a', b: 'b' }],
+    teams: [{ id: 'b', name: 'Bats', players: [player('give', 'RB'), player('give2', 'RB')] },
+      { id: 'a', name: 'Cats', players: [player('take', 'RB')] }],
+  })
+  const select = await screen.findByLabelText('Week and Vampire team') as HTMLSelectElement
+  change('Week and Vampire team', select.options[2]!.value)
+  change('Give from Bats', 'give')
+  change('Take from Cats', 'take')
   confirmRule()
-  change('Week', '4')
+  change('Give from Bats', 'give2')
+  change('Take from Cats', 'take')
   submit()
   expect(posted).toEqual([])
   confirmRule()
   submit()
   await screen.findByText('Schedule updated.')
-  expect(posted).toEqual([{ kind: 'crown_release', week: 4, season: 2026, rule: 'top_three_to_waivers' }])
+  expect(posted).toMatchObject([{ kind: 'vampire_swap', week: 7, givePlayerId: 'give2', takePlayerId: 'take' }])
 })
 
 it('binds the named swap to the selected matchup and only offers matching positions', async () => {
@@ -78,8 +94,8 @@ it('retains the home league, rejects duplicate sports and submits only selected 
 })
 
 it('allows cancellation without eligible fixtures and disables new jobs', async () => {
-  const { fetcher } = await open('king_of_the_hill', { kind: 'crown_release', weeks: [] }, [
-    { id: 'old', metadata: { kind: 'crown_release', week: 4 }, status: 'scheduled', scheduledFor: '2099-01-01T00:00:00Z' },
+  const { fetcher } = await open('vampire', { kind: 'vampire_swap', games: [], teams: [] }, [
+    { id: 'old', metadata: { kind: 'vampire_swap', week: 4 }, status: 'scheduled', scheduledFor: '2099-01-01T00:00:00Z' },
   ])
   fireEvent.click(await screen.findByText('Cancel'))
   await screen.findByText('Schedule updated.')

@@ -160,7 +160,7 @@ function composeMyTeamPlayerMoves(args: {
       player: { ...player, sport: player.sport ?? '', externalId: player.sleeperId },
       status: player.injuryStatus ? { label: player.injuryStatus, tone: player.ruledOut ? 'bad' : 'warn' } : null,
       description: null, reportedAt: null, inactive: null,
-      leagues: [{ leagueId: args.leagueId, leagueName: args.leagueName, platform: 'manual' }],
+      leagues: [{ leagueId: args.leagueId, leagueName: args.leagueName, platform: 'manual', sport: null }],
       kickoff: player.kickoff?.toISOString() ?? null,
       noGame: player.onBye, bye: player.onBye,
     }))

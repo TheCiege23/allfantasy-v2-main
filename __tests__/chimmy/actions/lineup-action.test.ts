@@ -12,6 +12,9 @@ const h = vi.hoisted(() => ({
   membership: vi.fn(),
   leagueFindUnique: vi.fn(),
   rosterFindFirst: vi.fn(),
+  /** Absent (undefined) for a manager with one team; the list of teams held when he has more. */
+  rosterFindMany: vi.fn(async (): Promise<unknown> => undefined),
+  teamFindFirst: vi.fn(async (): Promise<unknown> => null),
   gamesFindMany: vi.fn(async () => []),
   gamesCount: vi.fn(async () => 5),
   resolveNames: vi.fn(async () => new Map()),
@@ -25,7 +28,8 @@ const h = vi.hoisted(() => ({
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     league: { findUnique: h.leagueFindUnique },
-    roster: { findFirst: h.rosterFindFirst, update: h.anyWrite, updateMany: h.anyWrite },
+    leagueTeam: { findFirst: h.teamFindFirst },
+    roster: { findFirst: h.rosterFindFirst, findMany: h.rosterFindMany, update: h.anyWrite, updateMany: h.anyWrite },
     sportsGame: { findMany: h.gamesFindMany, count: h.gamesCount },
     $transaction: h.anyWrite,
   },
@@ -47,7 +51,7 @@ vi.mock('@/lib/sports/teamRef', () => ({ sameNflTeam: (a: string, b: string) => 
 vi.mock('@/lib/trade-engine/caching', () => ({ handleInvalidationTrigger: vi.fn() }))
 vi.mock('@/lib/league-notifications/realtimeHint', () => ({ publishLeagueRealtimeHint: vi.fn() }))
 
-import { executeLineupAction, proposeLineupChange } from '@/lib/chimmy/actions/lineupAction'
+import { executeLineupAction, proposeLineupChange, proposeLineupSwap } from '@/lib/chimmy/actions/lineupAction'
 import { verifyChimmyActionToken } from '@/lib/chimmy/actions/actionToken'
 
 const NOW = new Date('2026-09-25T15:00:00Z') // a Friday
@@ -180,6 +184,82 @@ describe('proposeLineupChange', () => {
   })
 })
 
+describe("proposeLineupSwap — the player card's Swap now", () => {
+  const swap = (over: Partial<Parameters<typeof proposeLineupSwap>[0]> = {}) =>
+    proposeLineupSwap({ leagueId: 'L1', userId: 'u1', rosterId: 'r1', startId: 'rb3', benchId: 'rb2', now: NOW, ...over })
+
+  it('signs the same card Chimmy would, from ids, and writes NOTHING', async () => {
+    const out = await swap()
+    if (!out.ok) throw new Error(out.code)
+    expect(out.card.lineup).toMatchObject({ moveIn: [{ name: 'Kyren Williams', slot: 'RB2' }], moveOut: [{ name: 'Tony Pollard' }] })
+    expect(out.cautions).toContainEqual({ kind: 'injury', name: 'Kyren Williams', status: 'Questionable' })
+    const v = verifyChimmyActionToken(out.card.token, NOW)
+    expect(v.ok && v.payload.spec).toMatchObject({ kind: 'lineup', rosterId: 'r1', moves: [{ playerId: 'rb3', to: 'starters' }, { playerId: 'rb2', to: 'bench' }] })
+    expect(h.persist).not.toHaveBeenCalled()
+    expect(h.anyWrite).not.toHaveBeenCalled()
+  })
+
+  it('answers in codes, with the names a sentence needs', async () => {
+    h.leagueFindUnique.mockResolvedValueOnce({ ...LEAGUE, platform: 'espn' })
+    expect(await swap()).toEqual({ ok: false, code: 'imported' })
+    h.membership.mockResolvedValueOnce({ ok: false, reason: 'not_member', status: 403 })
+    expect(await swap()).toEqual({ ok: false, code: 'not_member' })
+    expect(await swap({ startId: 'traded-away' })).toEqual({ ok: false, code: 'not_on_roster' })
+    h.lock.mockResolvedValueOnce({ locked: true, reason: 'All roster moves are locked by the commissioner.' })
+    expect(await swap()).toEqual({ ok: false, code: 'locked' })
+    h.leagueFindUnique.mockResolvedValueOnce({ ...LEAGUE, bestBallMode: true })
+    expect(await swap()).toEqual({ ok: false, code: 'best_ball' })
+    expect(await swap({ startId: 'wr2', benchId: 'qb' })).toEqual({ ok: false, code: 'no_fit' })
+    currentPd.lineup_sections.starters[2] = row('rb2', 'Tony Pollard', 'RB', { gameTime: '2026-09-25T00:15:00Z' })
+    expect(await swap()).toEqual({ ok: false, code: 'started', players: ['Tony Pollard'] })
+    delete (currentPd as { lineup_sections?: unknown }).lineup_sections
+    expect(await swap()).toMatchObject({ ok: false, code: expect.stringMatching(/not_on_roster|needs_save/) })
+  })
+
+  it('two teams in one league: changes the team the call was for, and refuses to guess', async () => {
+    const other = playerData()
+    other.lineup_sections.starters[2] = row('rb9', 'Rachaad White', 'RB')
+    other.players[2] = 'rb9'
+    h.rosterFindMany.mockResolvedValue([{ id: 'r1', redraftRosterId: null }, { id: 'r2', redraftRosterId: null }])
+    h.rosterFindFirst.mockImplementation(async ({ where }: { where: { id: string } }) =>
+      where.id === 'r2' ? { id: 'r2', platformUserId: 'team:r2', playerData: other } : { id: 'r1', platformUserId: 'u1', playerData: currentPd },
+    )
+    const out = await swap({ rosterId: 'r2', benchId: 'rb9' })
+    if (!out.ok) throw new Error(out.code)
+    const v = verifyChimmyActionToken(out.card.token, NOW)
+    if (!v.ok) throw new Error('token')
+    // The confirm saves that same team. It used to look for "your team" and find none, or the wrong one.
+    expect(await executeLineupAction(v.payload, 'u1', NOW)).toMatchObject({ ok: true, rosterId: 'r2' })
+    expect(h.persist.mock.calls[0]![0]).toMatchObject({ rosterId: 'r2' })
+
+    expect(await swap({ rosterId: null })).toEqual({ ok: false, code: 'no_team' })
+    expect(await swap({ rosterId: 'someone-elses' })).toEqual({ ok: false, code: 'no_team' })
+    h.rosterFindMany.mockResolvedValue(undefined)
+  })
+
+  it('an imported league made official here: only a team that has switched gets a card', async () => {
+    const official = (teams: Record<string, unknown>) => ({
+      ...LEAGUE,
+      platform: 'sleeper',
+      settings: { currentWeek: 4, switching: { official: { at: '2026-09-01T00:00:00Z', byUserId: 'c1' }, teams } },
+    })
+    h.teamFindFirst.mockResolvedValue({ id: 't1', teamName: 'Bijan Mustard' })
+    // How an imported roster names its team.
+    ;(currentPd as Record<string, unknown>).source_team_id = '7'
+    h.leagueFindUnique.mockResolvedValue(official({}))
+    expect(await swap()).toEqual({ ok: false, code: 'not_switched' })
+    h.leagueFindUnique.mockResolvedValue(official({ t1: { at: '2026-09-02T00:00:00Z', byUserId: 'u1' } }))
+    expect((await swap()).ok).toBe(true)
+    h.teamFindFirst.mockResolvedValue(null)
+  })
+
+  it('a swap half done in another tab is not offered as if it were whole', async () => {
+    const [start, bench] = [currentPd.lineup_sections.starters, currentPd.lineup_sections.bench]
+    bench.push(start.splice(2, 1)[0]!)
+    expect(await swap()).toEqual({ ok: false, code: 'changed' })
+  })
+})
+
 describe('executeLineupAction', () => {
   async function token() {
     const out = await proposeLineupChange({ leagueId: 'L1', userId: 'u1', start: ['Kyren Williams'], bench: ['Tony Pollard'], now: NOW })
@@ -225,9 +305,18 @@ describe('executeLineupAction', () => {
     expect(h.persist).not.toHaveBeenCalled()
   })
 
+  it('says which rule stopped it, so a screen can word it', async () => {
+    const payload = await token()
+    h.persist.mockResolvedValueOnce({ ok: false, error: 'x', status: 409, code: 'best_ball_lineup' })
+    expect(await executeLineupAction(payload, 'u1', NOW)).toMatchObject({ ok: false, code: 'best_ball' })
+    currentPd = playerData()
+    currentPd.lineup_sections.bench.reverse()
+    expect(await executeLineupAction(payload, 'u1', NOW)).toMatchObject({ ok: false, code: 'changed' })
+  })
+
   it("relays the engine's own refusal and claims nothing was changed", async () => {
     const payload = await token()
     h.persist.mockResolvedValue({ ok: false, error: 'Lineup is locked.', status: 403 })
-    expect(await executeLineupAction(payload, 'u1', NOW)).toEqual({ ok: false, message: 'Nothing was changed: Lineup is locked.' })
+    expect(await executeLineupAction(payload, 'u1', NOW)).toEqual({ ok: false, code: 'not_saved', message: 'Nothing was changed: Lineup is locked.' })
   })
 })

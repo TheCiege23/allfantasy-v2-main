@@ -6,7 +6,7 @@ import { ImportV4 } from "@/components/core-app/screens/ImportV4";
 import { normalizeIncomingImportProvider } from "@/lib/import/importSearchParams";
 import { IMPORT_PROVIDER_UI_OPTIONS } from "@/lib/league-import/provider-ui-config";
 import { prisma } from "@/lib/prisma";
-import { isYahooOpenForUser } from "@/lib/yahoo/yahooAvailability";
+import { isYahooOpenForUser, isYahooPreviewUser } from "@/lib/yahoo/yahooAvailability";
 import { safeInternalPathOr } from "@/lib/auth/auth-intent-resolver";
 import { isReferralCode } from "@/lib/referral/referralShareLink";
 
@@ -195,6 +195,7 @@ export default async function ImportPage(
       yahooErrorDesc={yahooErrorDesc}
       yahooConnected={yahooConnected}
       yahooOpen={yahooOpen}
+      yahooAllSports={isYahooPreviewUser(session.user.id)}
       viewerEmail={session.user.email ?? null}
     />
   );

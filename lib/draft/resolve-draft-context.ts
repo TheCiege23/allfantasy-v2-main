@@ -149,7 +149,13 @@ export async function resolveLiveDraftContextByDraftId(
     return null
   }
 
-  const orderMode = await getDraftOrderModeAndLotteryConfig(resolvedLeague.id).catch(() => null)
+  // Only a pre-draft, non-auction room can route to the lottery.
+  const [orderMode, commissioner] = await Promise.all([
+    session.status === 'pre_draft' && session.draftType !== 'auction'
+      ? getDraftOrderModeAndLotteryConfig(resolvedLeague.id).catch(() => null)
+      : null,
+    userId ? isCommissioner(resolvedLeague.id, userId).catch(() => false) : false,
+  ])
   const variant = String(resolvedLeague.leagueVariant ?? '').toUpperCase()
   const formatType = variant === 'IDP' || variant === 'DYNASTY_IDP' ? 'IDP' : variant === 'SURVIVOR' ? 'SURVIVOR' : undefined
   const routeType: DraftRouteType =
@@ -166,7 +172,7 @@ export async function resolveLiveDraftContextByDraftId(
     leagueName: resolvedLeague.name ?? 'League Draft',
     sport: normalizeToSupportedSport(String(resolvedLeague.sport ?? session.sportType ?? DEFAULT_SPORT)),
     isDynasty: isDynastyLeague(resolvedLeague),
-    isCommissioner: userId ? await isCommissioner(resolvedLeague.id, userId).catch(() => false) : false,
+    isCommissioner: commissioner,
     formatType,
     leagueType: draftRoomLeagueConceptRaw(resolvedLeague),
     routeType,

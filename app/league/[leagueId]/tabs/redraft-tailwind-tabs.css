@@ -34,6 +34,14 @@
   color:var(--rdt-text)
 }
 html[data-mode='light'] .rdt{--rdt-on-bad:#ffffff}
+/* A host with no /core palette: globals.css still sets --text to ink there, so the dark literals above put ink on
+   near-black. Same order of preference, light literals. */
+html[data-mode='light'] .rdt:not(.af-core *){
+  --rdt-surface:var(--rd-surface-elev,var(--surface,#ffffff));--rdt-surface2:var(--surface2,#eef1f9);--rdt-line:var(--line,rgba(11,16,32,.1));
+  --rdt-line2:var(--line2,rgba(11,16,32,.16));--rdt-accent:var(--rd-accent,#096d8e);--rdt-accent-text:var(--rd-accent-text,#096d8e);
+  --rdt-accent-ink:var(--rd-accent-ink,#ffffff);--rdt-track:var(--rd-track,var(--line2,rgba(11,16,32,.16)));
+  --rdt-text2:var(--text2,#333c5c);--rdt-good:#086447;--rdt-warn:#7b4d04;--rdt-bad:#a22641;--rdt-faint:var(--rdt-muted)
+}
 
 /* ── Colour utilities (replace the Tailwind white/hex utilities one for one) ─────────────────── */
 .rdt-text{color:var(--rdt-text)}

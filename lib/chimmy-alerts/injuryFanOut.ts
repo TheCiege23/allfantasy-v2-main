@@ -85,7 +85,7 @@ export async function buildFanOutLeagues(userId: string, group: readonly FanOutA
   const [leagues, teams] = await Promise.all([
     prisma.league.findMany({
       where: { id: { in: leagueIds } },
-      select: { id: true, name: true, platform: true, platformLeagueId: true, season: true },
+      select: { id: true, name: true, platform: true, platformLeagueId: true, season: true, sport: true },
     }),
     prisma.leagueTeam.findMany({
       where: { leagueId: { in: leagueIds }, claimedByUserId: userId },
@@ -141,7 +141,7 @@ export async function buildFanOutLeagues(userId: string, group: readonly FanOutA
     const l = a.leagueId ? byId.get(a.leagueId) : undefined
     if (!l) continue
     const startName = startByLeague.get(l.id) ?? null
-    const link: LinkLeague = { id: l.id, platform: l.platform, platformLeagueId: l.platformLeagueId, season: l.season, name: l.name, teamId: teamIdByLeague.get(l.id) ?? null }
+    const link: LinkLeague = { id: l.id, platform: l.platform, platformLeagueId: l.platformLeagueId, sport: l.sport, season: l.season, name: l.name, teamId: teamIdByLeague.get(l.id) ?? null }
     const fix = fixLinkFor(link)
     out.push({
       leagueId: l.id,

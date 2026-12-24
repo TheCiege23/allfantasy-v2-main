@@ -13,7 +13,7 @@ import PricingHarnessClient from './PricingHarnessClient'
  *   /e2e/pricing                  a visitor (not signed in)
  *   /e2e/pricing?state=free       a signed-in free account with 40 tokens
  *   /e2e/pricing?state=supreme    an AF Supreme member who spent tokens recently
- *   /e2e/pricing?state=pro        an AF Pro member
+ *   /e2e/pricing?state=pro        an AF Pro member who cancelled
  */
 type State = 'visitor' | 'free' | 'supreme' | 'pro'
 
@@ -21,15 +21,15 @@ const WEEKS = ['2026-09-21', '2026-09-28', '2026-10-05', '2026-10-12', '2026-10-
 
 const ACCOUNTS: Record<State, PricingAccount | null> = {
   visitor: null,
-  free: { planIds: [], planName: null, renewsAt: null, tokenBalance: 40, weeklySpend: WEEKS.map((weekStart) => ({ weekStart, spent: 0 })) },
+  free: { planIds: [], planName: null, planEnd: null, tokenBalance: 40, weeklySpend: WEEKS.map((weekStart) => ({ weekStart, spent: 0 })) },
   supreme: {
     planIds: ['supreme'],
     planName: 'AF Supreme',
-    renewsAt: '2026-12-14T12:00:00.000Z',
+    planEnd: { date: '2026-12-14T12:00:00.000Z', renews: true },
     tokenBalance: 120,
     weeklySpend: WEEKS.map((weekStart, i) => ({ weekStart, spent: [0, 4, 12, 0, 9, 22, 6, 3][i] })),
   },
-  pro: { planIds: ['pro'], planName: 'AF Pro', renewsAt: '2026-12-02T12:00:00.000Z', tokenBalance: 0, weeklySpend: null },
+  pro: { planIds: ['pro'], planName: 'AF Pro', planEnd: { date: '2026-12-02T12:00:00.000Z', renews: false }, tokenBalance: 0, weeklySpend: null },
 }
 
 export default async function PricingHarnessPage({ searchParams }: { searchParams: Promise<{ state?: string }> }) {

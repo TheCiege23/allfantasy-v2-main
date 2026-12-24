@@ -1,9 +1,14 @@
-import { hasAppleSignInCredentials } from "@/lib/auth/appleSignInEnv"
-import { NextResponse } from "next/server"
+import { isAppleSignInReady } from "@/lib/auth/appleClientSecret"
+import { NextResponse, type NextRequest } from "next/server"
 import { getServerSession } from "next-auth"
+import { getToken } from "next-auth/jwt"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { memberHasPassword, PASSWORD_STATE_SELECT } from "@/lib/auth/memberPassword"
+import { authCookiesAreSecure, isLinkableProvider, issueLinkTicket, linkTicketCookie, type LinkableProvider } from "@/lib/auth/accountLinkTicket"
+import { linkProviderToAccount, type ProviderIdentity } from "@/lib/auth/linkProviderToAccount"
+import { resolveAuthSecret } from "@/lib/auth/resolve-auth-secret"
+import { consumeSharedRateLimit } from "@/lib/security/sharedRateLimit"
 
 const PROVIDER_IDS = ["google", "spotify", "apple", "facebook", "instagram", "x", "tiktok"] as const
 type SignInProviderId = (typeof PROVIDER_IDS)[number]
@@ -68,6 +73,57 @@ async function resolveProviderStatuses(userId: string) {
   }
 }
 
+/** What the iPhone app's own Google or Apple sheet returned, checked with the provider's keys. */
+async function nativeIdentity(
+  provider: LinkableProvider,
+  body: { identityToken?: unknown; nonce?: unknown }
+): Promise<ProviderIdentity | null> {
+  if (provider === "google") {
+    const { verifyGoogleNativeIdToken } = await import("@/lib/auth/googleNativeSignIn")
+    const google = await verifyGoogleNativeIdToken(body.identityToken, body.nonce)
+    return google && { provider, providerAccountId: google.sub, email: google.email, emailVerified: true }
+  }
+  const { verifyAppleNativeIdentityToken } = await import("@/lib/auth/appleNativeSignIn")
+  const apple = await verifyAppleNativeIdentityToken(body.identityToken, body.nonce)
+  return apple && { provider, providerAccountId: apple.sub, email: apple.email, emailVerified: apple.emailVerified }
+}
+
+/**
+ * Connect Google or Apple to the signed-in account.
+ *
+ * On the web this only hands out a ticket for the trip to the provider (lib/auth/accountLinkTicket); the
+ * link is made when the browser comes back. The iPhone app cannot open Google's page in its web view, so it
+ * sends the signed token from its own sheet instead and the link is made here.
+ */
+export async function POST(req: NextRequest, ctx: { params: Promise<{ providerId?: string }> }) {
+  const session = (await getServerSession(authOptions as any)) as { user?: { id?: string } } | null
+  const userId = session?.user?.id
+  if (!userId) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 })
+
+  const provider = (await ctx.params)?.providerId
+  if (!isLinkableProvider(provider)) return NextResponse.json({ error: "INVALID_PROVIDER" }, { status: 400 })
+  if (!(await consumeSharedRateLimit(`account-link:${userId}`, 20, 10 * 60)).success) {
+    return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429 })
+  }
+
+  const body = ((await req.json().catch(() => null)) ?? {}) as { identityToken?: unknown; nonce?: unknown }
+  if (body.identityToken !== undefined) {
+    const identity = await nativeIdentity(provider, body)
+    const result = identity ? await linkProviderToAccount(userId, identity).catch(() => "failed" as const) : "failed"
+    return NextResponse.json({ result })
+  }
+
+  const secret = resolveAuthSecret()
+  const jwt = secret ? await getToken({ req, secret, secureCookie: authCookiesAreSecure() }).catch(() => null) : null
+  // No ticket without the session it belongs to: signing that session out is what takes the ticket back.
+  const own = jwt?.id === userId && typeof jwt.sid === "string" && typeof jwt.iat === "number" ? { sid: jwt.sid, iat: jwt.iat } : null
+  const ticket = own && (await issueLinkTicket({ userId, provider, sid: own.sid, sessionIat: own.iat }))
+  if (!ticket) return NextResponse.json({ error: "UNAVAILABLE" }, { status: 503 })
+  const res = NextResponse.json({ ticket: ticket.id }, { headers: { "Cache-Control": "no-store" } })
+  res.headers.append("set-cookie", linkTicketCookie(ticket.value))
+  return res
+}
+
 export async function DELETE(
   _req: Request,
   ctx: { params: Promise<{ providerId?: string }> }
@@ -100,7 +156,7 @@ export async function DELETE(
           : id === "spotify"
             ? !!(process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET)
           : id === "apple"
-            ? hasAppleSignInCredentials()
+            ? isAppleSignInReady()
             : false,
         linked,
         disconnectable,
@@ -144,7 +200,7 @@ export async function DELETE(
         : id === "spotify"
           ? !!(process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET)
         : id === "apple"
-          ? hasAppleSignInCredentials()
+          ? isAppleSignInReady()
           : false,
       linked,
       disconnectable,

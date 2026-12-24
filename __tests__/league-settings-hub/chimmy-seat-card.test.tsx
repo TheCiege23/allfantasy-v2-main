@@ -12,7 +12,7 @@ import { ChimmySeatCard } from '@/components/league-settings/hub/ChimmySeatCard'
 const PERSONALITIES = [{ id: 'BALANCED', label: 'Balanced' }, { id: 'ZERO_RB', label: 'Zero RB' }]
 const RUNNING = { personality: 'ZERO_RB', label: 'Zero RB', summary: 'Waits on running backs.', trades: 'answer', waivers: true, lineups: true }
 
-function stub(chimmy: typeof RUNNING | null, opts: { entitled?: boolean; native?: boolean; postStatus?: number; postBody?: unknown } = {}) {
+function stub(chimmy: typeof RUNNING | null, opts: { entitled?: boolean; native?: boolean; formerManager?: boolean; postStatus?: number; postBody?: unknown } = {}) {
   const posts: unknown[] = []
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: { method?: string; body?: string }) => {
     if (init?.method === 'POST') {
@@ -21,7 +21,7 @@ function stub(chimmy: typeof RUNNING | null, opts: { entitled?: boolean; native?
     }
     return { ok: true, status: 200, json: async () => ({
       native: opts.native ?? true, autopilotEntitled: opts.entitled ?? true, chimmyPersonalities: PERSONALITIES,
-      teams: [{ rosterId: 'r1', emptySeat: true, chimmy }],
+      teams: [{ rosterId: 'r1', emptySeat: true, formerManager: opts.formerManager, chimmy }],
     }) }
   }))
   return posts
@@ -48,6 +48,22 @@ describe('ChimmySeatCard', () => {
     fireEvent.click(r.getByTestId('cmt-chimmy-on'))
     await waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0]).toMatchObject({ personality: 'ZERO_RB' })
+  })
+
+  it('off: offers the former manager’s history only for a team somebody left, and never as the default', async () => {
+    stub(null)
+    const open = render(<ChimmySeatCard leagueId="L" rosterId="r1" teamName="Team 4" />)
+    expect([...((await open.findByTestId('cmt-chimmy-personality')) as HTMLSelectElement).options].map((o) => o.value)).toEqual(['random', 'BALANCED', 'ZERO_RB'])
+    cleanup()
+
+    const posts = stub(null, { formerManager: true })
+    const left = render(<ChimmySeatCard leagueId="L" rosterId="r1" teamName="Team 4" />)
+    const select = (await left.findByTestId('cmt-chimmy-personality')) as HTMLSelectElement
+    expect(select.value).toBe('random')
+    fireEvent.change(select, { target: { value: 'former_manager_history' } })
+    fireEvent.click(left.getByTestId('cmt-chimmy-on'))
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0]).toEqual({ rosterId: 'r1', autopilot: 'win_now', personality: 'former_manager_history' })
   })
 
   it('on: personality, trades, roster moves and lineups each send their own change; the switch takes Chimmy off', async () => {

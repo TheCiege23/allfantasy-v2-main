@@ -26,6 +26,7 @@ vi.mock('@/lib/prisma', () => ({
 
 import { translateSportRosters } from '@/lib/core-app/sportRosterTranslate'
 import {
+  catalogIdOf,
   isSportPlayerKey,
   parseSportPlayerKey,
   rosterIdRouteFor,
@@ -92,9 +93,21 @@ describe('sportRosterKey', () => {
     expect(rosterIdRouteFor('manual', 'NBA')).toEqual({ kind: 'catalog' })
     expect(rosterIdRouteFor('sleeper', 'NBA')).toEqual({ kind: 'sleeperCatalog' })
     expect(rosterIdRouteFor('espn', 'NBA')).toEqual({ kind: 'identity', column: 'espnId' })
-    expect(rosterIdRouteFor('yahoo', 'NBA')).toBeNull()
+    for (const sport of ['NBA', 'nhl', 'MLB']) expect(rosterIdRouteFor('yahoo', sport)).toEqual({ kind: 'catalog' })
+    // Yahoo has no college game, and its football rosters are the NFL readers' business.
+    expect(rosterIdRouteFor('yahoo', 'NCAAF')).toBeNull()
+    expect(rosterIdRouteFor('yahoo', 'NFL')).toBeNull()
     expect(rosterIdRouteFor('fantrax', 'NFL')).toBeNull()
     expect(rosterIdRouteFor('sleeper', null)).toBeNull()
+  })
+
+  it('reads a bare number as ours only in a native league, and a declared id anywhere', () => {
+    expect(catalogIdOf('manual', '9001')).toEqual({ source: 'rolling_insights', externalId: '9001' })
+    expect(catalogIdOf('manual', 'tsdb_34')).toEqual({ source: 'thesportsdb', externalId: 'tsdb_34' })
+    expect(catalogIdOf('yahoo', 'rolling_insights:9001')).toEqual({ source: 'rolling_insights', externalId: '9001' })
+    // Yahoo's own 9001 is somebody else, whichever way it is written.
+    expect(catalogIdOf('yahoo', '9001')).toBeNull()
+    expect(catalogIdOf('yahoo', '466.p.9001')).toBeNull()
   })
 })
 
@@ -170,7 +183,7 @@ describe('translateSportRosters', () => {
   it('marks a platform with no id link unsupported, and never touches NFL leagues', async () => {
     const out = await translateSportRosters(
       [
-        { id: 'YH', sport: 'NBA', platform: 'yahoo' },
+        { id: 'YH', sport: 'NCAAF', platform: 'yahoo' },
         { id: 'FOOT', sport: 'NFL', platform: 'sleeper' },
       ],
       new Map([
@@ -181,6 +194,19 @@ describe('translateSportRosters', () => {
     expect([...out.unsupported]).toEqual(['YH'])
     expect(out.rosters.size).toBe(0)
     expect(mockSportsPlayerFindMany).not.toHaveBeenCalled()
+  })
+
+  it('reads a connected Yahoo roster by the ids its import declared, and counts whom it could not match', async () => {
+    const out = await translateSportRosters(
+      [{ id: 'YH', sport: 'NBA', platform: 'yahoo' }],
+      new Map([['YH', { starters: ['rolling_insights:9001', '466.p.5432'], players: ['rolling_insights:9001', '466.p.5432', '777'] }]]),
+    )
+    const r = out.rosters.get('YH')!
+    expect(r.starters).toEqual(['NBA|rolling_insights|9001'])
+    expect(r.players).toEqual(['NBA|rolling_insights|9001'])
+    // 777 is a real player of ours; the same number in a Yahoo roster is Yahoo's.
+    expect(r.unidentified).toBe(2)
+    expect(out.catalog.get('NBA|rolling_insights|9001')?.name).toBe('Anthony Davis')
   })
 })
 

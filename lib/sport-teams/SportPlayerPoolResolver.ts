@@ -26,7 +26,7 @@ import { resolveCurrentInjuryDesignations } from '@/lib/injuries/currentInjuryDe
 import { buildPlayerKey, normalizeStoredPlayerKey } from '@/lib/adp/computeAllFantasyAdp'
 import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import { mergeKnownYearsExp } from '@/lib/draft-room/nonNflRookieFields'
-import { normalizeMatchName } from '@/lib/player-match/verifiedNameMatch'
+import { normalizeMatchName, sideOfBall } from '@/lib/player-match/verifiedNameMatch'
 import { rowsDescribeSamePlayer, selectAuthoritativePlayerRow } from '@/lib/player-match/authoritativePlayerRow'
 import { isSleeperPlaceholderName } from '@/lib/sleeper/placeholderPlayers'
 import { isEspnProHeadshot } from '@/lib/espn/espnProHeadshots'
@@ -370,11 +370,18 @@ function sportsPlayerQuality(row: {
  * photo outranks one without — the photo sources (TheSportsDB, CFBD, API-Football) carry the
  * players people actually draft (CFBD's ~5,100 college football photos are its FBS rosters).
  * Ties keep alphabetical order (the sort is stable).
+ *
+ * A COLLEGE DEFENDER'S PHOTO DOES NOT COUNT. He has had one only since 2026-12-24, and thousands of
+ * them tying with the offensive players would push those off every size-limited college list.
  */
-export function rosteredPlayerSignal(row: { team?: string | null; imageUrl?: string | null }): number {
+export function rosteredPlayerSignal(
+  row: { team?: string | null; imageUrl?: string | null; position?: string | null },
+  sport?: string,
+): number {
   const team = String(row.team ?? '').trim().toUpperCase()
   const onTeam = team !== '' && team !== 'FA' && team !== 'FREE AGENT' ? 2 : 0
-  return onTeam + (isHttpImage(row.imageUrl) ? 1 : 0)
+  const photoCounts = !(sport === 'NCAAF' && sideOfBall(row.position) === 'D')
+  return onTeam + (photoCounts && isHttpImage(row.imageUrl) ? 1 : 0)
 }
 
 /**
@@ -663,6 +670,9 @@ async function buildPlayerPoolRecords(
   // "PHI" / "Philadelphia Eagles"; other sports' team strings are not NFL clubs and stay as they are.
   const teamKeyOf = (team: string | null) =>
     (isNfl ? normalizeTeamAbbrev(team) : String(team ?? '').trim().toUpperCase()) ?? ''
+  // College defenders: CFBD says "DL" where Rolling Insights says "DE", so one man would be listed twice.
+  const positionKeyOf = (position: string | null) =>
+    sport === 'NCAAF' && sideOfBall(position) === 'D' ? 'DEFENDER' : String(position ?? '').trim().toUpperCase()
   // NFL: the Sleeper row speaks for its key; no photo or source rank outranks it.
   const isAuthoritative = (row: { source?: string | null }) => isNfl && row.source === 'sleeper'
   const bestByKey = new Map<string, (typeof rows)[number]>()
@@ -670,7 +680,7 @@ async function buildPlayerPoolRecords(
   // Experience is carried like the photo: the winning duplicate may be the one source that lacks it.
   const yearsExpValuesByKey = new Map<string, unknown[]>()
   for (const row of poolRows) {
-    const key = `${String(row.name ?? '').trim().toLowerCase()}|${String(row.position ?? '').trim().toUpperCase()}|${teamKeyOf(row.team)}`
+    const key = `${String(row.name ?? '').trim().toLowerCase()}|${positionKeyOf(row.position)}|${teamKeyOf(row.team)}`
     const ye = (row as { yearsExp?: number | null }).yearsExp
     if (ye != null) yearsExpValuesByKey.set(key, [...(yearsExpValuesByKey.get(key) ?? []), ye])
     const quality = sportsPlayerQuality(row)
@@ -729,7 +739,7 @@ async function buildPlayerPoolRecords(
       }
       const aRank = adpRankByKey.get(buildPlayerKey(String(a.name ?? ''), a.position))
       const bRank = adpRankByKey.get(buildPlayerKey(String(b.name ?? ''), b.position))
-      if (aRank === undefined && bRank === undefined) return rosteredPlayerSignal(b) - rosteredPlayerSignal(a)
+      if (aRank === undefined && bRank === undefined) return rosteredPlayerSignal(b, sport) - rosteredPlayerSignal(a, sport)
       if (aRank === undefined) return 1
       if (bRank === undefined) return -1
       return aRank - bRank

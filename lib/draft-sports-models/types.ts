@@ -177,6 +177,10 @@ export interface NormalizedDraftEntry {
   draftEligibleYear?: number | null
   /** A college prospect's national recruiting rank (1 is best). Orders a devy board that has no ADP. */
   recruitingRank?: number | null
+  /** College basketball: chance of being drafted in the drafts he has left, 0-100. A devy board lists it before rank. */
+  draftOutlookPct?: number | null
+  /** True when that figure is a lower rank band's, so he is at least this likely. */
+  draftOutlookFloor?: boolean
   /** Devy: true when player has graduated to NFL (promotion pipeline) */
   graduatedToNFL?: boolean
   /** C2C: explicit pool for Campus-to-Canton (college vs pro) */

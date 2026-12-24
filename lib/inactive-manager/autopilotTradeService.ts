@@ -100,7 +100,7 @@ export async function runAutopilotTradeAnswers(opts?: { now?: Date; deadline?: n
 
   type LeagueCtx = {
     /** Chimmy teams that answer offers, by REDRAFT roster id. */
-    teams: Map<string, { rosterId: string; ownerId: string | null; starterIds: string[]; style: Parameters<typeof resolveManagerProfile>[0]['style']; personality: unknown; allowsCounters: boolean }>
+    teams: Map<string, { rosterId: string; ownerId: string | null; starterIds: string[]; style: Parameters<typeof resolveManagerProfile>[0]['style']; personality: unknown; formerManagerHistory: Parameters<typeof resolveManagerProfile>[0]['formerManagerHistory']; allowsCounters: boolean }>
   }
   const leagues = new Map<string, LeagueCtx>()
   const leagueCtx = async (leagueId: string): Promise<LeagueCtx> => {
@@ -128,6 +128,7 @@ export async function runAutopilotTradeAnswers(opts?: { now?: Date; deadline?: n
         starterIds: getNormalizedLineupSections(r.playerData).starters.map((row) => String(row.id)).filter(Boolean),
         style: entry.autopilot!.style,
         personality: entry.autopilot!.personality,
+        formerManagerHistory: entry.autopilot!.formerManagerHistory,
         allowsCounters: autopilotAllowsCounters(entry),
       })
     }
@@ -144,7 +145,7 @@ export async function runAutopilotTradeAnswers(opts?: { now?: Date; deadline?: n
       result.offers += 1
 
       const multiTeam = isMultiTeamTrade(proposal)
-      const profile = resolveManagerProfile({ rosterId: team.rosterId, style: team.style, savedPersonality: team.personality })
+      const profile = resolveManagerProfile({ rosterId: team.rosterId, style: team.style, savedPersonality: team.personality, formerManagerHistory: team.formerManagerHistory })
       const verdict = decideTradeOffer({
         profile,
         snapshot: (valueSnapshot?.payload ?? null) as TradeValueSnapshot | null,
@@ -381,7 +382,7 @@ export async function runAutopilotTradeOffers(opts?: { now?: Date; deadline?: nu
         if (!mine?.redraftRosterId || managedForOwner(entry, mine.platformUserId) === 'new_owner') continue
         result.teams += 1
         const myId = mine.redraftRosterId
-        const profile = resolveManagerProfile({ rosterId, style: entry.autopilot!.style, savedPersonality: entry.autopilot!.personality })
+        const profile = resolveManagerProfile({ rosterId, style: entry.autopilot!.style, savedPersonality: entry.autopilot!.personality, formerManagerHistory: entry.autopilot!.formerManagerHistory })
 
         // Chimmy's offers live in the league trade engine, the trades the league page shows.
         const [sentThisWeek, waiting] = await Promise.all([

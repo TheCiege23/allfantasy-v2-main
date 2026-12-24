@@ -1,4 +1,6 @@
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { declaredRollingInsightsId } from '@/lib/player-identity/declaredRollingInsightsId'
+import { yahooProSport } from '@/lib/league-import/yahoo/yahooProSports'
 
 /**
  * The player key the Player Finder home uses for a roster in a sport OTHER than NFL.
@@ -49,7 +51,7 @@ export function leagueSportOf(sport: string | null | undefined): string {
  *
  *   - `identity`: look the id up in that column, then follow the identity to its catalog row.
  *   - `catalog`: the roster already holds a catalog id (a native league holds Rolling Insights or
- *     TheSportsDB ids) — `source` names which.
+ *     TheSportsDB ids, a connected Yahoo league `rolling_insights:<id>`) — `catalogIdOf` says which.
  *   - `sleeperCatalog`: a Sleeper league of another sport holds Sleeper's numbers for THAT sport,
  *     which the catalog stores in `sleeperId` on that sport's rows.
  *
@@ -70,12 +72,24 @@ export function rosterIdRouteFor(platform: string | null | undefined, sport: str
   if (p === 'espn') return { kind: 'identity', column: 'espnId' }
   if (p === 'mfl') return { kind: 'identity', column: 'mflId' }
   if (p === 'fleaflicker') return { kind: 'identity', column: 'fleaflickerId' }
+  if (p === 'yahoo' && yahooProSport(s)) return { kind: 'catalog' }
   return null
 }
 
-/** A native roster id's catalog source: Rolling Insights numbers, or TheSportsDB's `tsdb_` ids (soccer). */
-export function nativeCatalogSource(id: string): 'rolling_insights' | 'thesportsdb' | null {
-  if (/^tsdb_/.test(id)) return 'thesportsdb'
-  if (/^\d+$/.test(id)) return 'rolling_insights'
+/**
+ * The catalog row a `catalog` league's roster id names: a Rolling Insights number, TheSportsDB's `tsdb_` id
+ * (soccer), or a declared `rolling_insights:<id>`. Null for anything else, Yahoo's own keys included.
+ *
+ * ⚠ ONLY A NATIVE LEAGUE'S BARE NUMBER IS OURS, so the platform is required: Yahoo's would be Yahoo's.
+ */
+export function catalogIdOf(
+  platform: string | null | undefined,
+  id: string,
+): { source: 'rolling_insights' | 'thesportsdb'; externalId: string } | null {
+  const declared = declaredRollingInsightsId(id)
+  if (declared) return { source: 'rolling_insights', externalId: declared }
+  if (!isNativePlatform(platform)) return null
+  if (/^tsdb_/.test(id)) return { source: 'thesportsdb', externalId: id }
+  if (/^\d+$/.test(id)) return { source: 'rolling_insights', externalId: id }
   return null
 }

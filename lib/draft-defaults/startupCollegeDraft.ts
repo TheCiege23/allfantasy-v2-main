@@ -153,6 +153,41 @@ export function poolTypeForStartupDraftLabel(
   return null
 }
 
+/**
+ * A Devy league's college draft: every pick goes to a DEVY seat. Nothing drafted here fills a starting
+ * spot (the pro draft built the lineup), so the lineup rules auto-pick applies to an ordinary draft, the
+ * starter guard and a "need-based" pick, have nothing to read.
+ *
+ * Not a C2C league's college draft: its college players are set in a college lineup and score.
+ */
+export function isDevyCollegeDraft(
+  session: { draftModeLabel?: string | null; devyConfig?: unknown } | null | undefined,
+): boolean {
+  return isStartupCollegeDraft(session) && configOn(session?.devyConfig)
+}
+
+const configOn = (config: unknown) => Boolean(config && typeof config === 'object' && (config as { enabled?: unknown }).enabled === true)
+
+/**
+ * The second of a two-draft startup, Devy or C2C: every round is college-only, so only the league's college
+ * pool can be picked from. Anything that builds its own candidate list must build it from that pool.
+ */
+export function isStartupCollegeDraft(session: { draftModeLabel?: string | null } | null | undefined): boolean {
+  return String(session?.draftModeLabel ?? '').toLowerCase() === STARTUP_COLLEGE_DRAFT_LABEL
+}
+
+/**
+ * Which of a C2C league's two lineups one of its two startup drafts fills: the pro draft fills the pro lineup,
+ * the college draft the campus one. Null for any other draft, a merged C2C draft included (one draft, both).
+ */
+export function c2cStartupDraftSide(
+  session: { draftModeLabel?: string | null; c2cConfig?: unknown } | null | undefined,
+): 'pro' | 'college' | null {
+  if (!configOn(session?.c2cConfig)) return null
+  const label = String(session?.draftModeLabel ?? '').toLowerCase()
+  return label === STARTUP_COLLEGE_DRAFT_LABEL ? 'college' : label === STARTUP_PRO_DRAFT_LABEL ? 'pro' : null
+}
+
 type SessionRow = {
   id: string
   draftModeLabel: string | null

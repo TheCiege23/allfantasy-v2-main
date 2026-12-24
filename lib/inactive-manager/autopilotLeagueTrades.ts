@@ -172,7 +172,7 @@ export async function runAutopilotLeagueTradeAnswers(opts?: { now?: Date; deadli
       result.offers += 1
       const chimmyId = trade.receiverRosterId
       const entry = ctx.managed[chimmyId]
-      const profile = resolveManagerProfile({ rosterId: chimmyId, style: entry?.autopilot?.style, savedPersonality: entry?.autopilot?.personality })
+      const profile = resolveManagerProfile({ rosterId: chimmyId, style: entry?.autopilot?.style, savedPersonality: entry?.autopilot?.personality, formerManagerHistory: entry?.autopilot?.formerManagerHistory })
       const participants = [...new Set([trade.proposerRosterId, trade.receiverRosterId, ...trade.items.flatMap((i) => [i.fromRosterId, i.toRosterId])])]
       const multiTeam = participants.length > 2
 

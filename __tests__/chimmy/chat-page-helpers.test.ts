@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   CHIMMY_PAGE_SOURCE,
   initialChatScope,
+  linkContextApplies,
   readChatPageSport,
+  readChimmyLinkContext,
   shouldGoBackInHistory,
   toChatPageLeagues,
 } from '@/lib/chimmy/chatPage'
@@ -16,16 +18,16 @@ describe('toChatPageLeagues', () => {
   it('shapes a dashboard league the way /core shapes it for the drawer', () => {
     expect(
       toChatPageLeagues([
-        { id: 'L1', name: 'KBFL', platform: 'Sleeper', platformLeagueId: '1180', isCommissioner: 1, teamCount: '12', extra: true },
+        { id: 'L1', name: 'KBFL', platform: 'Sleeper', sport: 'NFL', platformLeagueId: '1180', isCommissioner: 1, teamCount: '12', extra: true },
       ]),
     ).toEqual([
-      { id: 'L1', name: 'KBFL', platform: 'sleeper', platformLeagueId: '1180', isCommissioner: true, teamCount: 12 },
+      { id: 'L1', name: 'KBFL', platform: 'sleeper', sport: 'NFL', platformLeagueId: '1180', isCommissioner: true, teamCount: 12 },
     ])
   })
 
   it('defaults the platform, the platform id and the counts rather than inventing them', () => {
     expect(toChatPageLeagues([{ id: 'L2', name: 'Home league' }])).toEqual([
-      { id: 'L2', name: 'Home league', platform: 'manual', platformLeagueId: null, isCommissioner: false, teamCount: 0 },
+      { id: 'L2', name: 'Home league', platform: 'manual', platformLeagueId: null, sport: null, isCommissioner: false, teamCount: 0 },
     ])
   })
 
@@ -48,6 +50,41 @@ describe('initialChatScope', () => {
     expect(initialChatScope('', leagues)).toBeNull()
     expect(initialChatScope(null, leagues)).toBeNull()
     expect(initialChatScope(undefined, [])).toBeNull()
+  })
+
+  it('finds the league by its number on the host, unless two of them share it', () => {
+    const hosted = [{ id: 'L1', platformLeagueId: '1180' }, { id: 'L2', platformLeagueId: '7' }, { id: 'L3', platformLeagueId: '7' }]
+    expect(initialChatScope('1180', hosted)).toBe('L1')
+    expect(initialChatScope('7', hosted)).toBeNull()
+  })
+})
+
+describe('what an Ask Chimmy button said the question is about', () => {
+  const read = (query: string) => {
+    const params = new URLSearchParams(query)
+    return readChimmyLinkContext((k) => params.get(k))
+  }
+
+  it('keeps the topic, team, season and week', () => {
+    expect(read('insightType=Playoff&teamId=t7&season=2026&week=9')).toEqual({ insightType: 'playoff', teamId: 't7', season: 2026, week: 9 })
+    expect(read('insightType=draft')).toEqual({ insightType: 'draft', teamId: null, season: null, week: null })
+  })
+
+  it('drops a value the answer route would refuse the whole question over', () => {
+    expect(read(`insightType=horoscope&teamId=${'x'.repeat(121)}&season=26&week=0`)).toBeNull()
+    for (const week of ['101', '-1', '9.5', '1e1', 'nine', '']) expect(read(`insightType=matchup&week=${week}`)?.week).toBeNull()
+  })
+
+  it('is nothing when the link said nothing', () => {
+    expect(read('prompt=hi&leagueId=L1')).toBeNull()
+  })
+
+  it('stays with the league the link opened', () => {
+    expect(linkContextApplies({ linkLeagueId: 'L1', openedScope: 'L1', scopeId: 'L1' })).toBe(true)
+    expect(linkContextApplies({ linkLeagueId: 'L1', openedScope: 'L1', scopeId: 'L2' })).toBe(false)
+    expect(linkContextApplies({ linkLeagueId: 'L1', openedScope: 'L1', scopeId: null })).toBe(false)
+    expect(linkContextApplies({ linkLeagueId: 'not-mine', openedScope: null, scopeId: 'L2' })).toBe(false)
+    expect(linkContextApplies({ linkLeagueId: null, openedScope: null, scopeId: 'L2' })).toBe(true)
   })
 })
 

@@ -2,6 +2,8 @@ import { prisma } from '@/lib/prisma'
 import { describeCfbdFailure } from '@/lib/cfbd-fetch'
 import { getCFBFbsRosterResult, getCFBTeamDirectory } from '@/lib/cfb-player-data'
 import { indexRiTeams, matchSchoolToRi, type CfbdSchool } from '@/lib/ncaaf/cfbdSchoolMatch'
+import { cfbdIdsWithoutRow, linkCollegeDefenders, loadCollegeDefenderIdentities, planCollegeDefenderLinks } from '@/lib/ncaaf/collegeDefenders'
+import { sideOfBall } from '@/lib/player-match/verifiedNameMatch'
 
 /**
  * Keeps the NCAAF skill-player pool (`SportsPlayer`, `source = 'cfbd'`) on the CURRENT season's
@@ -24,6 +26,14 @@ import { indexRiTeams, matchSchoolToRi, type CfbdSchool } from '@/lib/ncaaf/cfbd
  *     COUNTED as `notOnCurrentRoster` and left in place: rows here are referenced from leagues
  *     and drafts, and removing people is a decision for a human, not a weekly job.
  *
+ * DEFENDERS (2026-12-24). A defender gets a row here ONLY when an identity already holds his CFBD id
+ * and has no Rolling Insights row to point at: 2,297 of them on production, and because nothing
+ * stood behind that id a Fantrax roster dropped them and their card would not open. Every other
+ * defender already has a Rolling Insights row, so a second one would list him twice; he is LINKED to
+ * it instead (`lib/ncaaf/collegeDefenders.ts`), which is what lets his ESPN photo reach that row.
+ * About 950 of the 2,297 also have a Rolling Insights row under a SECOND identity; the draft pool and
+ * player search show one of the two (same name, same school, both defenders).
+ *
  * Two CFBD calls per cycle at most (the 30-day-cached team directory, one FBS roster call; a
  * second roster call only when the current season is not published yet), against a 75,000-call
  * monthly quota.
@@ -41,7 +51,13 @@ const ROW_TTL_MS = 30 * 24 * 60 * 60 * 1000
 const STATE_TTL_MS = 365 * 24 * 60 * 60 * 1000
 const BATCH = 100
 
-type PoolState = { season: number | null; cycleStartedAt: string; completedAt: string | null }
+type PoolState = {
+  season: number | null
+  cycleStartedAt: string
+  completedAt: string | null
+  /** Whether the completed cycle covered defenders. Absent on cycles from before they were loaded. */
+  defenders?: boolean
+}
 
 export interface CollegeRosterPoolResult {
   season: number | null
@@ -53,6 +69,10 @@ export interface CollegeRosterPoolResult {
   alreadyCurrent: number
   deferredRows: number
   notOnCurrentRoster: number
+  /** Defenders given a row of their own, and defenders linked to the Rolling Insights row they have. */
+  defenderSeeds: number
+  defendersLinked: number
+  defenderError?: string
   completed: boolean
   skipped?: string
   error?: string
@@ -69,6 +89,8 @@ function emptyResult(): CollegeRosterPoolResult {
     alreadyCurrent: 0,
     deferredRows: 0,
     notOnCurrentRoster: 0,
+    defenderSeeds: 0,
+    defendersLinked: 0,
     completed: false,
   }
 }
@@ -84,6 +106,7 @@ async function readState(): Promise<PoolState | null> {
     season: typeof data.season === 'number' ? data.season : null,
     cycleStartedAt: data.cycleStartedAt,
     completedAt: typeof data.completedAt === 'string' ? data.completedAt : null,
+    defenders: data.defenders === true,
   }
 }
 
@@ -105,7 +128,8 @@ export async function refreshCollegeRosterPoolIfDue(
 ): Promise<CollegeRosterPoolResult> {
   const now = opts.now ?? Date.now()
   const state = await readState()
-  if (state?.completedAt && now - Date.parse(state.completedAt) < COLLEGE_ROSTER_POOL_REFRESH_MS) {
+  // A cycle that never covered defenders is not "done": run once now instead of waiting out the week.
+  if (state?.completedAt && state.defenders && now - Date.parse(state.completedAt) < COLLEGE_ROSTER_POOL_REFRESH_MS) {
     return { ...emptyResult(), season: state.season, skipped: 'pool refreshed within 7 days' }
   }
   return refreshCollegeRosterPool({ now, deadlineAt: opts.deadlineAt, state })
@@ -158,21 +182,39 @@ export async function refreshCollegeRosterPool(
     directory.map((t) => [t.school, { school: t.school, abbreviation: t.abbreviation, alternateNames: t.alternateNames }]),
   )
 
+  /*
+   * A failed identity read costs the defenders this cycle, never the skill players: the state is then
+   * written without `defenders`, so the next tick tries again.
+   */
+  const defenderIdentities = await loadCollegeDefenderIdentities().catch((err: unknown) => {
+    result.defenderError = (err instanceof Error ? err.message : String(err)).slice(0, 200)
+    return null
+  })
+
   type Seed = { externalId: string; name: string; team: string; teamId: string | null; position: string; college: string }
   const seedById = new Map<string, Seed>()
   const riBySchool = new Map<string, ReturnType<typeof matchSchoolToRi>>()
   const unmatched = new Set<string>()
+  const defenders: Array<{ cfbdId: string; name: string; riTeam: string | null }> = []
+  const needsRow = cfbdIdsWithoutRow(defenderIdentities ?? [])
   for (const p of roster.data) {
     const position = String(p.position ?? '').trim().toUpperCase()
     const externalId = p.id != null ? String(p.id).trim() : ''
     const school = p.team.trim()
-    if (!externalId || !school || !FANTASY_POSITIONS.has(position)) continue
+    if (!externalId || !school) continue
+    const defender = defenderIdentities != null && sideOfBall(position) === 'D'
+    if (!defender && !FANTASY_POSITIONS.has(position)) continue
     if (!riBySchool.has(school)) {
       const cfbdSchool = schoolByName.get(school) ?? { school, abbreviation: null, alternateNames: null }
       riBySchool.set(school, matchSchoolToRi(cfbdSchool, riIndex))
     }
     const ri = riBySchool.get(school) ?? null
     if (!ri) unmatched.add(school)
+    if (defender) {
+      defenders.push({ cfbdId: externalId, name: p.fullName, riTeam: ri?.name ?? null })
+      if (!needsRow.has(externalId)) continue
+      result.defenderSeeds += 1
+    }
     seedById.set(externalId, {
       externalId,
       name: p.fullName.trim().slice(0, 128),
@@ -244,7 +286,17 @@ export async function refreshCollegeRosterPool(
     result.written += batch.length
   }
 
-  await writeState({ season, cycleStartedAt, completedAt: new Date().toISOString() })
+  let defendersDone = defenderIdentities != null
+  if (defenderIdentities) {
+    try {
+      result.defendersLinked = await linkCollegeDefenders(planCollegeDefenderLinks(defenders, defenderIdentities))
+    } catch (err) {
+      result.defenderError = (err instanceof Error ? err.message : String(err)).slice(0, 200)
+      defendersDone = false
+    }
+  }
+
+  await writeState({ season, cycleStartedAt, completedAt: new Date().toISOString(), defenders: defendersDone })
   result.completed = true
   return result
 }

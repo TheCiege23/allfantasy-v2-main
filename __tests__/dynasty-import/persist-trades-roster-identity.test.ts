@@ -24,7 +24,7 @@ const upsertHistory = vi.hoisted(() =>
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
-    leagueTrade: { upsert: upsertTrade },
+    leagueTrade: { upsert: upsertTrade, findMany: async () => [] },
     leagueTradeHistory: { upsert: upsertHistory },
     leagueDynastySeason: { upsert: vi.fn() },
   },

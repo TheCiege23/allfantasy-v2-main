@@ -17,6 +17,9 @@ import { extraMatchupForRoster } from '@/lib/redraft/oddTeamExtraMatchupRules'
 import { prisma } from '@/lib/prisma'
 import { getEffectiveLeagueRosterTemplate } from '@/lib/league/getEffectiveLeagueRosterTemplate'
 import { resolveLeagueAccess } from '@/lib/league-access'
+import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { resolveEffectiveRedraftWeek } from '@/lib/season-week/effectiveRedraftWeek'
+import { storedFantraxPeriod } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
 import { buildPlayerKey } from '@/lib/adp/computeAllFantasyAdp'
 import {
   fetchAdpByPlayerKey,
@@ -226,8 +229,13 @@ export async function buildRedraftWarRoomContext(
 
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { settings: true, sport: true },
+    select: { settings: true, sport: true, platform: true, season: true },
   })
+  // An imported season's stored week is 1 forever, so read it the way every other surface does. Native
+  // seasons keep their stored week, including a preseason 0.
+  if (league && !isNativePlatform(league.platform)) {
+    season.currentWeek = await resolveEffectiveRedraftWeek(season, league.platform)
+  }
   const settings = (league?.settings as Record<string, unknown> | null) ?? null
 
   // Roster template → lineup slots.
@@ -267,7 +275,12 @@ export async function buildRedraftWarRoomContext(
   // --- provider data (best-effort, flagged when empty) ---
   const seasonStr = String(season.season)
   const allPlayerIds = season.rosters.flatMap((r) => r.players.map((p) => p.playerId))
+  // `week` is the sport's week, which projections and NFL coverage are stored by. `leagueWeek` is the league's
+  // own: what the screen shows, on the same count as its season length and playoff start. They differ only for
+  // a Fantrax league that started after its sport did. A season with matchups here runs on AllFantasy's schedule.
   const week = season.currentWeek > 0 ? season.currentWeek : 1
+  const fantraxPeriod = season.schedule.length === 0 ? storedFantraxPeriod(league, season.season) : null
+  const leagueWeek = fantraxPeriod ?? week
 
   // Projections for the current week.
   type ProjectionRow = { playerId: string; projectedPoints: number; fetchedAt: Date }
@@ -405,7 +418,7 @@ export async function buildRedraftWarRoomContext(
       sport: resolvedSeason.sport,
       position: p.position,
       team: p.team,
-      currentWeek: week,
+      currentWeek: leagueWeek,
       totalWeeks: resolvedSeason.totalWeeks,
       byeWeek: p.byeWeek,
       injuryStatus,
@@ -526,7 +539,7 @@ export async function buildRedraftWarRoomContext(
       sport: season.sport,
       position: fa.position,
       team: fa.team,
-      currentWeek: week,
+      currentWeek: leagueWeek,
       totalWeeks: season.totalWeeks,
       injuryStatus,
       adp: fa.adp,
@@ -626,7 +639,7 @@ export async function buildRedraftWarRoomContext(
     leagueType: 'redraft',
     sport: season.sport,
     season: season.season,
-    currentWeek: season.currentWeek,
+    currentWeek: fantraxPeriod ?? season.currentWeek,
     totalWeeks: season.totalWeeks,
     playoffStartWeek: season.playoffStartWeek,
     seasonStatus: season.status,

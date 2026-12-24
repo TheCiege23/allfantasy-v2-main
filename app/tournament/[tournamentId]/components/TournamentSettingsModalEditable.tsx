@@ -1,7 +1,10 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
+import { LeagueSkinCard } from '@/components/league-settings/LeagueSkinCard'
+import type { LeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 import { useTournamentUi } from '@/app/tournament/[tournamentId]/TournamentUiContext'
 
 const TABS: { id: string; label: string; icon: string }[] = [
@@ -106,6 +109,9 @@ export function TournamentSettingsModalEditable({
   const [tab, setTab] = useState('general')
   const [saving, setSaving] = useState(false)
   const [rebalancing, setRebalancing] = useState(false)
+  const router = useRouter()
+  /** Bumped when a skin save fails, so the picker goes back to the saved one. */
+  const [skinReset, setSkinReset] = useState(0)
   // Tournament-level edits collected by the General/Playoffs/Advanced tabs.
   // Keys must match the body shape accepted by /api/tournament/[id]/settings/update.
   const [tournamentEdits, setTournamentEdits] = useState<Record<string, unknown>>({})
@@ -140,6 +146,23 @@ export function TournamentSettingsModalEditable({
       toast.error('Something went wrong')
     } finally {
       setSaving(false)
+    }
+  }
+
+  const saveSkin = async (skin: LeagueCustomSkin | null) => {
+    try {
+      const res = await fetch(`/api/tournament/${tournamentId}/settings/update`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ leagueSkin: skin ?? 'standard' }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data?.error ?? 'Could not save the skin')
+      toast.success('Skin saved')
+      router.refresh()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not save the skin')
+      setSkinReset((n) => n + 1)
     }
   }
 
@@ -232,6 +255,19 @@ export function TournamentSettingsModalEditable({
                   onChange={(v) => setTournamentEdit('description', v)}
                 />
               </Section>
+              {ctx.skinPicker ? (
+                <div className="mb-6">
+                  <LeagueSkinCard
+                    key={skinReset}
+                    league={{ leagueType: 'tournament' }}
+                    initial={ctx.skinPicker.current}
+                    canEdit
+                    hasAfCommissionerSub={ctx.skinPicker.hasPlan}
+                    cardClassName="rounded-xl border border-[var(--tournament-border)] bg-black/20 p-4"
+                    onSave={(skin) => void saveSkin(skin)}
+                  />
+                </div>
+              ) : null}
               <Section title="Tournament structure (read-only)">
                 <dl className="grid gap-2 text-[13px]">
                   <div className="flex justify-between gap-4 p-2 rounded-lg border border-white/10 bg-black/10">

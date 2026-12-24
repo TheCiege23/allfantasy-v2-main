@@ -16,6 +16,8 @@ import {
 } from '@/lib/standings/seasonForm'
 import { parseActiveLeagueDivisions, resolveRosterDivisions, type LeagueTeamIdentity } from '@/lib/league/divisions/leagueDivisions'
 import { loadNativeSeasonStandings } from '@/server/services/nativeStandings'
+import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
+import { readStandingsKing } from '@/lib/king-of-the-hill/standingsKing'
 
 export async function GET(req: NextRequest, props: { params: Promise<{ leagueId: string }> }) {
   const params = await props.params
@@ -147,6 +149,11 @@ export async function GET(req: NextRequest, props: { params: Promise<{ leagueId:
       : NaN
   const playoffCut = Number.isFinite(playoffTeams) && playoffTeams > 0 ? playoffTeams : null
 
+  // King of the Hill: who wears the crown. Best-effort: standings never fail over the mark beside a name.
+  const king = native && isKingOfTheHillLeague(league)
+    ? await readStandingsKing(leagueId, season, native.standings).catch(() => null)
+    : null
+
   /*
    * The commissioner's divisions (`settings.division_config`, keyed by `LeagueTeam.id`). A standings
    * row is a generic `Roster.id`, which is its team's `externalId`. Best-effort: a failed read shows the
@@ -183,5 +190,5 @@ export async function GET(req: NextRequest, props: { params: Promise<{ leagueId:
     }
   }
 
-  return NextResponse.json({ season, standings, scoringMode, viewerRosterId, playoffCut, divisions, divisionPlayoffRule: divisions ? activeDivisions?.playoffRule ?? null : null, source: 'native', sourcePlatform: 'AllFantasy', scoredWeeks, cumulative: league.bestBallMode && league.bbMatchupFormat === 'cumulative' }, { headers: { 'Cache-Control': 'private, no-store' } })
+  return NextResponse.json({ season, standings, scoringMode, viewerRosterId, playoffCut, ...(king ? { king } : {}), divisions, divisionPlayoffRule: divisions ? activeDivisions?.playoffRule ?? null : null, source: 'native', sourcePlatform: 'AllFantasy', scoredWeeks, cumulative: league.bestBallMode && league.bbMatchupFormat === 'cumulative' }, { headers: { 'Cache-Control': 'private, no-store' } })
 }

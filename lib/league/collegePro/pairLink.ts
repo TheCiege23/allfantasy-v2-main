@@ -81,7 +81,7 @@ export async function loadCollegeProPairLink(leagueId: string, userId: string): 
     const fantrax = String(r.platform ?? '').toLowerCase() === 'fantrax'
     const sourceLeagueId = fantrax ? (r.platformLeagueId ? fantraxSource.get(r.platformLeagueId) ?? null : null) : r.platformLeagueId
     if (!sourceLeagueId) return null
-    const link = resolveSourceLink({ platform: r.platform, sourceLeagueId, leagueName: r.name, season: r.season })
+    const link = resolveSourceLink({ platform: r.platform, sourceLeagueId, leagueName: r.name, season: r.season, sport: r.sport })
     return link && link.destinationType === 'league' ? link.href : null
   }
   const half = (r: typeof self, canOpen: boolean): CollegeProHalf => ({

@@ -1,12 +1,12 @@
 .af-mu-defense { padding: 2px 6px; border-radius: 5px; background: #98c8ff1a; color: #c4d7ee; }
-.af-mu-defense[data-tone=tough], .af-mu-series [data-result="-1"] { color: #ff949f; }
-.af-mu-defense[data-tone=easy], .af-mu-series [data-result="1"] { color: #54edbc; }
+.af-mu-defense[data-tone=tough] { color: #ff949f; }
+.af-mu-defense[data-tone=easy] { color: #54edbc; }
 .af-mu-ir, .af-mu-series { font-size: 16px; line-height: 1.5; }
 .af-mu-ir { margin-top: 20px; }
 .af-mu-key, .af-mu-series p, .af-mu-ir small { font-size: 14px; color: #b5c8dd; margin: 8px 0; }
-.af-mu-ir small { font-weight: 400; display: block; }
+.af-mu-ir small { font-weight: 400; }
 .af-mu .af-mu-series { padding: clamp(14px, 2vw, 28px); }
-.af-mu-series h2, .af-mu-ir h3,
+.af-mu-series h2, .af-mu-ir > h3,
 .af-mu-section-head > .af-label, .nls[data-dynasty-media] .nls-card-head {
   font: 400 clamp(23px, 2vw, 30px)/1.3 var(--af-script-face, 'Sedgwick Ave Display', Archivo, sans-serif);
   color: var(--af-ice, #55e4ff);
@@ -14,24 +14,49 @@
   letter-spacing: normal;
   overflow-wrap: anywhere;
 }
-.af-mu-ir h3 small { font-family: Archivo, sans-serif; }
-.af-mu-series strong { font-size: 18px; color: #67e5ff; }
-.af-mu-series ol { padding: 0; margin: 14px 0; }
-.af-mu-series li, .af-mu-ir > div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  gap: 8px;
-  align-items: center;
-  padding: 12px;
-  border-top: 1px solid #85c3f02e;
-  overflow-wrap: anywhere;
-}
-.af-mu-ir > div { background: linear-gradient(95deg,#47cfff0e,#af87ff10); }
-.af-mu-ir b { color: #ffadba; }
-.af-mu-series li span:last-child, .af-mu-ir span:last-child { text-align: right; }
-@media (max-width: 760px) {
-  .af-mu-series li, .af-mu-ir > div { padding: 10px 4px; font-size: 14px; }
-}
+.af-mu-ir > h3 small { display: block; font-family: Archivo, sans-serif; }
+/* Injured reserve and taxi: one column a team, side by side on every screen wide enough for a face and a name. */
+.af-mu-ir-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 14px; }
+.af-mu-ir-sides > div { min-width: 0; }
+.af-mu-ir-sides p { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 8px; margin: 0 0 8px; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.af-mu-ir-sides p small { margin: 0; }
+.af-mu-ir-sides p[data-empty] { justify-content: center; padding: 14px 10px; border: 1px dashed #85c3f04d; border-radius: 12px; color: #b5c8dd; font-size: 14px; font-weight: 400; }
+.af-mu-ir-sides ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.af-mu-ir-sides li { display: grid; grid-template-columns: 40px minmax(0, 1fr); justify-items: start; gap: 8px 12px; padding: 10px; border: 1px solid #85c3f02e; border-radius: 12px; background: linear-gradient(95deg,#47cfff0e,#af87ff10); }
+.af-mu-ir-face { position: relative; flex: none; width: 40px; height: 40px; }
+.af-mu-ir-face > :first-child { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: #1d3650; color: #dbe9f7; object-fit: cover; font-size: 13px; font-weight: 800; }
+.af-mu-ir-face > [data-club] { position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; object-fit: contain; }
+.af-mu-ir-who { display: grid; justify-items: start; gap: 2px; min-width: 0; line-height: 1.3; }
+.af-mu-ir-who b { max-width: 100%; font-size: 15px; overflow-wrap: break-word; }
+.af-mu-ir-who small { margin: 0; font-size: 13px; }
+.af-mu-ir-sides em { grid-column: 1 / -1; max-width: 100%; padding: 3px 9px; border-radius: 6px; background: #ffb34724; color: #ffd08a; font-size: 13px; font-style: normal; font-weight: 700; overflow-wrap: break-word; }
+.af-mu-ir-sides em[data-tone=out] { background: #ff6b7d24; color: #ffadba; }
+.af-mu :is(.af-mu-ir, .af-mu-series) summary { display: flex; align-items: center; gap: 8px; min-height: 48px; margin-top: 12px; border-top: 1px solid #85c3f02e; font-weight: 700; cursor: pointer; list-style: none; }
+.af-mu :is(.af-mu-ir, .af-mu-series) summary::-webkit-details-marker { display: none; }
+.af-mu :is(.af-mu-ir, .af-mu-series) summary::after { content: '▾' / ''; margin-left: auto; color: var(--af-ice, #55e4ff); }
+.af-mu :is(.af-mu-ir, .af-mu-series) details[open] > summary::after { content: '▴' / ''; }
+.af-mu :is(.af-mu-ir, .af-mu-series) summary:focus-visible { outline: 2px solid var(--af-ice, #55e4ff); outline-offset: 2px; border-radius: 8px; }
+
+/* The series: who leads in one glance, then each season's own games. */
+.af-mu-series-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin: 12px 0; padding: 14px 16px; border-radius: 14px; background: linear-gradient(95deg,#47cfff14,#af87ff17); }
+.af-mu-series-lead strong { color: #67e5ff; font-size: clamp(34px, 5vw, 46px); font-weight: 800; line-height: 1; white-space: nowrap; }
+.af-mu-series-lead[data-lead=up] strong { color: #54edbc; }
+.af-mu-series-lead[data-lead=down] strong { color: #ff949f; }
+.af-mu .af-mu-series-lead p { display: grid; gap: 2px; margin: 0; color: #dbe9f7; font-size: 15px; line-height: 1.35; }
+.af-mu .af-mu-series-lead p[data-average] { margin-left: auto; text-align: right; }
+.af-mu-series-lead p b { font-size: 16px; }
+.af-mu-seasons, .af-mu-seasons ol { margin: 0; padding: 0; list-style: none; }
+.af-mu-seasons { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 0 28px; }
+.af-mu-seasons > li { min-width: 0; padding: 12px 0; border-top: 1px solid #85c3f02e; }
+.af-mu-seasons h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; font: 700 17px/1.3 Archivo, sans-serif; }
+.af-mu-seasons h3 small { color: var(--af-ice, #55e4ff); font-size: 13px; }
+.af-mu-seasons h3 b { margin-left: auto; }
+.af-mu-seasons ol li { display: grid; grid-template-columns: 74px auto minmax(0, 1fr); align-items: center; gap: 10px; min-height: 36px; font-size: 15px; }
+.af-mu-seasons ol li > span { white-space: nowrap; }
+.af-mu-seasons ol li > small { color: #b5c8dd; font-size: 13px; text-align: right; }
+.af-mu-seasons [data-result] { padding: 3px 0; border-radius: 6px; background: #ffffff14; font-size: 13px; text-align: center; }
+.af-mu-seasons [data-result=W] { background: #54edbc1f; color: #54edbc; }
+.af-mu-seasons [data-result=L] { background: #ff949f1f; color: #ff949f; }
 @media (prefers-reduced-motion: no-preference) {
   .af-mu .af-mu-board-row { transition: background-color .2s ease; }
   .af-mu .af-mu-board-row:is(:hover,:focus-within) { background-color: #4dcaff17; }
@@ -84,3 +109,29 @@
 .nls[data-dynasty-media] .nls-score { background: linear-gradient(120deg,#141e39,#2b213b); }
 .nls[data-dynasty-media] .nls-card-foot { flex-wrap: wrap; gap: 8px; }
 .nls[data-dynasty-media] .nls-probline { font-size: 14px; white-space: normal; }
+
+/* Light mode: the colours above are drawn for the dark board and were 1.5:1 on a white card. */
+html[data-mode='light'] :is(.af-mu-series h2, .af-mu-ir > h3, .af-mu-section-head > .af-label, .nls[data-dynasty-media] .nls-card-head) { color: var(--field-emphasis, #096785); }
+html[data-mode='light'] .af-mu-series-lead strong { color: var(--field-emphasis, #096785); }
+html[data-mode='light'] :is(.af-mu-key, .af-mu-series p, .af-mu-ir small, .af-mu-seasons ol li > small) { color: var(--muted); }
+html[data-mode='light'] :is(.af-mu-ir-sides p, .af-mu .af-mu-series-lead p) { color: var(--text); }
+html[data-mode='light'] .af-mu-ir-sides p[data-empty] { color: var(--muted); }
+html[data-mode='light'] .af-mu-ir-face > span:first-child { background: var(--chip); color: var(--text2); }
+html[data-mode='light'] .af-mu-ir-sides em { background: var(--warn-soft); color: var(--warn); }
+html[data-mode='light'] .af-mu-ir-sides em[data-tone=out] { background: var(--bad-soft); color: var(--bad); }
+html[data-mode='light'] .af-mu-seasons h3 small { color: var(--field-emphasis, #096785); }
+html[data-mode='light'] .af-mu :is(.af-mu-ir, .af-mu-series) summary::after { color: var(--field-emphasis, #096785); }
+html[data-mode='light'] .af-mu-defense { color: var(--text2); }
+html[data-mode='light'] :is(.af-mu-defense[data-tone=tough], .af-mu-seasons [data-result=L], .af-mu-series-lead[data-lead=down] strong) { color: var(--bad); }
+html[data-mode='light'] :is(.af-mu-defense[data-tone=easy], .af-mu-seasons [data-result=W], .af-mu-series-lead[data-lead=up] strong) { color: var(--good); }
+html[data-mode='light'] .af-mu-seasons [data-result=W] { background: var(--good-soft); }
+html[data-mode='light'] .af-mu-seasons [data-result=L] { background: var(--bad-soft); }
+
+/* Phones: two narrow columns still hold a whole surname, and the average gets its own line. */
+@media (max-width: 560px) {
+  .af-mu-ir-sides { gap: 10px; }
+  .af-mu-ir-sides li { grid-template-columns: 34px minmax(0, 1fr); gap: 8px; padding: 9px; }
+  .af-mu-ir-face, .af-mu-ir-face > :first-child { width: 34px; height: 34px; }
+  .af-mu-ir-who b { font-size: 14px; }
+  .af-mu .af-mu-series-lead p[data-average] { display: flex; justify-content: space-between; align-items: baseline; width: 100%; margin: 0; padding-top: 10px; border-top: 1px solid #85c3f02e; text-align: left; }
+}

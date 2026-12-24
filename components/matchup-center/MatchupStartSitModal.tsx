@@ -34,7 +34,7 @@ export function MatchupStartSitModal({
   return (
     <div className="fixed inset-0 z-[100] flex items-end justify-center p-3 sm:items-center" role="dialog" aria-modal="true">
       <button type="button" className="absolute inset-0 bg-black/70 backdrop-blur-[2px]" aria-label="Close" onClick={onClose} />
-      <div className="af-action-card relative z-10 max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-cyan-300/25 p-4 shadow-2xl">
+      <div className="af-draft-dark af-action-card relative z-10 max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-cyan-300/25 p-4 shadow-2xl">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2">
             <Scale className="h-5 w-5 text-cyan-300" />

@@ -11,7 +11,7 @@ const n = (v: number) => v.toLocaleString('en-US')
 const card = 'rounded-2xl border border-[#2a2f5a] bg-[#12163e] p-5 sm:p-6'
 const label = 'text-xs font-semibold uppercase tracking-wider text-[#a3a8c9]'
 const btn = 'inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-sm font-bold'
-const btnPrimary = `${btn} bg-purple-500 text-white hover:bg-purple-400`
+const btnPrimary = `${btn} bg-purple-600 text-white hover:bg-purple-500`
 const btnGhost = `${btn} border border-[#3b3f6e] text-[#e8e9f5] hover:border-purple-400`
 
 /** Commissioner Partner Codes — the commissioner's own page. Copy follows the canvas design. */
@@ -27,7 +27,7 @@ export function PartnerCodeDashboard({ initial, demo, imageBase = '/api/partner-
   }, [demo])
 
   return (
-    <main className="min-h-dvh bg-[#0a0e1a] text-[#e8e9f5]">
+    <main className="af-draft-dark min-h-dvh bg-[#0a0e1a] text-[#e8e9f5]">
       {demo || c?.isDemo ? (
         <div className="bg-[#3b1d5e] px-4 py-2 text-center text-[13px] font-semibold text-[#f3e8ff]">Demo · sample numbers so you can see how the Partner Code page works</div>
       ) : null}

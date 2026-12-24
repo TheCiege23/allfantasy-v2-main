@@ -69,6 +69,9 @@ describe('claimPlaceholderRoster native open slots', () => {
       redraftRoster: {
         findMany: vi.fn().mockResolvedValue([]),
       },
+      // Anything Chimmy left waiting for the open team is dropped when a person takes it.
+      waiverClaim: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      afLeagueTrade: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     }
 
     const result = await claimPlaceholderRoster({

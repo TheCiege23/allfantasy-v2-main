@@ -45,10 +45,27 @@ import {
   getEffectiveLeagueType,
   isDynastyConcept,
   resolveBestBallSetupForWizard,
+  defaultKothWizardRules,
+  fitKothTeamCount,
+  isKingOfTheHillSelected,
+  kingOfTheHillRulesFor,
+  kothTeamCountOptions,
   type CreateLeagueV2State,
+  type KothWizardRules,
   type SupportedSport,
   type WizardDraftType,
 } from '@/lib/create-league-v2/state'
+import {
+  KOTH_BASE_FORMATS,
+  KOTH_CROWN_BONUS_MAX,
+  KOTH_CROWN_BONUS_MIN,
+  KOTH_CROWN_MODES,
+  KOTH_DROP_COUNT_MAX,
+  KOTH_DROP_COUNT_MIN,
+  isKothCrownBonus,
+  kingOfTheHillRuleLines,
+  type KothBaseFormat,
+} from '@/lib/king-of-the-hill/rules'
 import {
   getDraftTypeOptions,
   getIdpDraftTypeOptions,
@@ -135,7 +152,7 @@ const STEP_ORDER: readonly WizardStep[] = ['sport', 'basics', 'draft', 'review']
 /** The four familiar formats, shown as a compact row beneath the specialties. */
 const CLASSIC_FORMATS: readonly string[] = ['redraft', 'dynasty', 'keeper', 'best_ball']
 /** Specialty order on the Basics step: the elimination and social formats lead. */
-const SPECIALTY_ORDER: readonly string[] = ['survivor', 'pirate', 'guillotine', 'survivor_guillotine', 'big_brother', 'zombie', 'salary_cap', 'devy', 'c2c', 'idp']
+const SPECIALTY_ORDER: readonly string[] = ['survivor', 'pirate', 'guillotine', 'survivor_guillotine', 'king_of_the_hill', 'big_brother', 'zombie', 'salary_cap', 'devy', 'c2c', 'idp']
 
 /*
  * Tile grids: two to a row on a phone, one to a row under 320px. On a 280px cover screen (Galaxy Fold)
@@ -293,6 +310,7 @@ function draftWhenLabel(t: (key: string) => string, state: CreateLeagueV2State):
 /** The format as a manager reads it — "Best Ball", not `best_ball`. */
 function conceptLabel(t: (key: string) => string, state: CreateLeagueV2State): string {
   if (state.idpSelected) return 'IDP'
+  if (isKingOfTheHillSelected(state)) return state.leagueType === 'keeper' ? 'King of the Hill (Keeper)' : 'King of the Hill (Redraft)'
   const leagueType = getEffectiveLeagueType(state) ?? 'redraft'
   return getLeagueTypeLabel(t, leagueType, getClientLeagueCreateOptionsCatalog().concepts.find((concept) => concept.id === leagueType)?.title)
 }
@@ -330,20 +348,24 @@ export function nextStateForSport(state: CreateLeagueV2State, sport: SupportedSp
     ? chosen
     : defaultLeagueTypeForSport(sport)
   const idpSelected = state.idpSelected && (sport === 'NFL' || sport === 'NCAAF')
+  // King of the Hill runs in every sport, so it stays chosen whenever its Redraft or Keeper base does.
+  const kothSelected = isKingOfTheHillSelected(state) && leagueType === chosen
   const scoringPresetId = resolveValidScoringPresetIdForSelection('', {
     leagueType,
     sport,
     idpSelected,
+    kothSelected,
   })
   const draftOptions = idpSelected ? getIdpDraftTypeOptions() : getDraftTypeOptions(leagueType, sport)
   const draftType = draftOptions.some((option) => option.id === state.draftType)
     ? state.draftType
     : (draftOptions[0]?.id ?? 'snake') as WizardDraftType
 
-  return {
+  const next: Partial<CreateLeagueV2State> = {
     sport,
     ...(leagueType !== chosen ? { leagueType } : {}),
     idpSelected,
+    kingOfTheHill: kothSelected ? state.kingOfTheHill : null,
     draftType,
     // The server refuses a soccer league without a pipeline, and the wizard had no control for
     // it, so soccer could never be submitted. The player pool is European whichever is chosen
@@ -362,6 +384,8 @@ export function nextStateForSport(state: CreateLeagueV2State, sport: SupportedSp
     keeper: getDefaultKeeperSetup(sport),
     bestBall: bestBallSetupForTeamCount(sport, state.draftType, getTeamCountOptions(sport, leagueType, state.soccerPipeline).includes(state.teamCount) ? state.teamCount : getDefaultTeamCount(sport, leagueType, state.soccerPipeline)),
   }
+  if (!kothSelected) return next
+  return { ...next, teamCount: fitKothTeamCount(next.teamCount ?? state.teamCount, getTeamCountOptions(sport, leagueType, state.soccerPipeline)) }
 }
 
 function fitDynastySetupToTeamCount(setup: CreateLeagueV2State['dynasty'], teamCount: number) {
@@ -392,6 +416,8 @@ export function nextStateForLeagueType(state: CreateLeagueV2State, leagueType: L
   return {
     leagueType,
     idpSelected: false,
+    // Picking a format tile leaves King of the Hill; its own tile puts the crown back (below).
+    kingOfTheHill: null,
     scoringPresetId,
     draftType,
     // Zombie and Survivor Guilly open on their own default size rather than keeping the last
@@ -461,6 +487,25 @@ export function nextStateForIdp(state: CreateLeagueV2State): Partial<CreateLeagu
   }
 }
 
+/**
+ * King of the Hill is a Redraft or a Keeper league with a crown on top (lib/king-of-the-hill/). The base
+ * league's own transition runs first, so every base setting is one that format accepts; then the crown
+ * rules go on, the size is fitted to 4 to 20 and the scoring to a points preset.
+ */
+export function nextStateForKingOfTheHill(state: CreateLeagueV2State, base?: KothBaseFormat): Partial<CreateLeagueV2State> {
+  const already = isKingOfTheHillSelected(state)
+  const leagueType: KothBaseFormat = base ?? (already && state.leagueType === 'keeper' ? 'keeper' : 'redraft')
+  const next = nextStateForLeagueType(state, leagueType)
+  return {
+    ...next,
+    kingOfTheHill: already && state.kingOfTheHill ? state.kingOfTheHill : defaultKothWizardRules(),
+    teamCount: fitKothTeamCount(next.teamCount ?? state.teamCount, getTeamCountOptions(state.sport, leagueType, state.soccerPipeline)),
+    scoringPresetId: resolveValidScoringPresetIdForSelection(already ? state.scoringPresetId : '', {
+      leagueType, sport: state.sport, idpSelected: false, kothSelected: true,
+    }),
+  }
+}
+
 function useEnsureSimpleDefaults(state: CreateLeagueV2State, onChange: WizardProps['onChange']) {
   useEffect(() => {
     if (state.leagueType && state.scoringPresetId) return
@@ -471,8 +516,10 @@ function useEnsureSimpleDefaults(state: CreateLeagueV2State, onChange: WizardPro
         leagueType,
         sport: state.sport,
         idpSelected: state.idpSelected,
+        kothSelected: isKingOfTheHillSelected(state),
       }),
     })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onChange, state.idpSelected, state.leagueType, state.scoringPresetId, state.sport])
 }
 
@@ -489,6 +536,7 @@ const ISSUE_STEP: Record<string, WizardStep> = {
   survivor_cast_too_large: 'basics',
   survivor_unavailable: 'basics',
   survivor_dues_invalid: 'basics',
+  koth_rules_invalid: 'basics',
   league_name_invalid: 'basics',
   tournament_pool_invalid: 'basics',
   tournament_pool_mismatch: 'basics',
@@ -1051,20 +1099,30 @@ export function LeagueBasicsStep({
   const guillyTicks = guillotineWizardTicks(state.sport, state)
   // Odd keeper sizes are an AF Commissioner option: without the plan they leave the stepper and are
   // shown locked below instead (lib/league/oddTeamLeagues.ts).
+  const kothSelected = isKingOfTheHillSelected(state)
+  // A King of the Hill league offers its base's sizes within 4 to 20 (lib/king-of-the-hill/creation.ts).
+  const sizesFor = (leagueType: LeagueTypeId) => {
+    const sizes = getTeamCountOptions(state.sport, leagueType, state.soccerPipeline)
+    return kothSelected ? kothTeamCountOptions(sizes) : sizes
+  }
   const teamCountOptionsFor = (leagueType: LeagueTypeId) =>
-    teamCountOptionsForPlan(getTeamCountOptions(state.sport, leagueType, state.soccerPipeline), leagueType, hasCommissioner)
+    teamCountOptionsForPlan(sizesFor(leagueType), leagueType, hasCommissioner)
   const teamCountOptions = teamCountOptionsFor(getEffectiveLeagueType(state) ?? 'redraft')
-  const lockedTeamCounts = lockedOddTeamCounts(getTeamCountOptions(state.sport, getEffectiveLeagueType(state) ?? 'redraft', state.soccerPipeline), getEffectiveLeagueType(state), hasCommissioner)
+  const lockedTeamCounts = lockedOddTeamCounts(sizesFor(getEffectiveLeagueType(state) ?? 'redraft'), getEffectiveLeagueType(state), hasCommissioner)
   const teamCountStep = teamCountOptions.length > 1 ? teamCountOptions[1] - teamCountOptions[0] : 1
   const catalog = getClientLeagueCreateOptionsCatalog()
   // Only the concepts the server accepts for this sport (the catalog's allowedSportsByConcept).
   const typeOptions = catalog.concepts.filter((concept) =>
     concept.id !== 'idp'
+      // King of the Hill is a crown on Redraft or Keeper, so its tile is built below, like IDP's.
+      && concept.id !== 'king_of_the_hill'
       && (allowSurvivorCreation !== false || (concept.id !== 'survivor' && concept.id !== 'survivor_guillotine'))
       && isSportAllowedForType(state.sport, concept.id as LeagueTypeId),
   )
   const showIdp = catalog.concepts.some((concept) => concept.id === 'idp') &&
     (state.sport === 'NFL' || state.sport === 'NCAAF')
+  const kothConcept = catalog.concepts.find((concept) => concept.id === 'king_of_the_hill')
+  const showKoth = Boolean(kothConcept) && (catalog.allowedSportsByConcept?.king_of_the_hill ?? []).includes(state.sport)
   const setTeamCount = (teamCount: number) => {
     const tribeOptions = getSurvivorTribeOptions(teamCount)
     // League median follows the size's parity until the commissioner sets it: an odd league leaves one
@@ -1099,7 +1157,7 @@ export function LeagueBasicsStep({
       hint: unavailable ? survivorAvailabilityMessage(state.sport, unavailable, language)
         : tx(t, `createLeague.g30.leagueType.${leagueType}.hint`, concept.subtitle),
       unavailable: Boolean(unavailable),
-      selected: !state.idpSelected && getEffectiveLeagueType(state) === leagueType,
+      selected: !state.idpSelected && !kothSelected && getEffectiveLeagueType(state) === leagueType,
       onSelect: () => onChange({ ...nextStateForLeagueType(state, leagueType), leagueTypeTouched: true }),
       media: LEAGUE_TYPE_MEDIA[leagueType],
     }
@@ -1112,6 +1170,16 @@ export function LeagueBasicsStep({
       selected: state.idpSelected,
       onSelect: () => onChange({ ...nextStateForIdp(state), leagueTypeTouched: true }),
       media: LEAGUE_TYPE_MEDIA.idp,
+    })
+  }
+  if (showKoth) {
+    tiles.push({
+      id: 'king_of_the_hill',
+      title: tx(t, 'createLeague.g30.leagueType.king_of_the_hill.title', kothConcept?.title ?? 'King of the Hill'),
+      hint: tx(t, 'createLeague.g30.leagueType.king_of_the_hill.hint', kothConcept?.subtitle ?? 'One team wears the crown. Everyone plays to take it.'),
+      selected: kothSelected,
+      onSelect: () => onChange({ ...nextStateForKingOfTheHill(state), leagueTypeTouched: true }),
+      media: LEAGUE_TYPE_MEDIA.king_of_the_hill,
     })
   }
   // Any format not named as a classic is a specialty, so a new catalog concept lands up front.
@@ -1149,7 +1217,7 @@ export function LeagueBasicsStep({
         </div>
       ) : null}
       {/* Always open (owner, 2026-12-20): collapsed behind a link, managers did not know these existed.
-          Tournament and King of the Hill follow as links: neither is made by this form (format-links.ts). */}
+          Tournament follows as a link: it is made on its own screen, not by this form (format-links.ts). */}
       <div className="space-y-2.5" data-testid="g30-specialty-formats">
         <p tabIndex={-1} data-step-field="leagueType" className="text-xs font-black uppercase tracking-[0.16em] text-[color:var(--text-tertiary)] outline-none">
           {tx(t, 'createLeague.g30.formats.specialty', 'Specialty formats')}
@@ -1164,7 +1232,9 @@ export function LeagueBasicsStep({
       <FieldError message={survivorAvailability && getEffectiveLeagueType(state) === 'survivor'
         ? survivorAvailabilityMessage(state.sport, survivorAvailability, language)
         : fieldErrors?.leagueType} />
-      <FormatExplainerCard leagueType={getEffectiveLeagueType(state)} />
+      {kothSelected
+        ? <KingOfTheHillSetup state={state} onChange={onChange} fieldErrors={fieldErrors} />
+        : <FormatExplainerCard leagueType={getEffectiveLeagueType(state)} />}
 
       {(getEffectiveLeagueType(state) === 'devy' || getEffectiveLeagueType(state) === 'c2c') ? (
         <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm leading-6">
@@ -1490,7 +1560,7 @@ export function LeagueBasicsStep({
                 key={skin ?? 'standard'}
                 className={cx(
                   'flex min-h-12 touch-manipulation items-start gap-3 rounded-xl border px-4 py-3 text-sm transition',
-                  locked ? 'cursor-not-allowed opacity-70' : 'cursor-pointer',
+                  locked ? 'cursor-not-allowed' : 'cursor-pointer',
                   on ? 'border-violet-500 bg-violet-600/10' : 'border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)]',
                 )}
                 data-testid={`g30-league-skin-${skin ?? 'standard'}`}
@@ -1871,6 +1941,7 @@ export function DraftStep({
     leagueType,
     sport: state.sport,
     idpSelected: state.idpSelected,
+    kothSelected: isKingOfTheHillSelected(state),
   })
 
   const dynasty = leagueType === 'dynasty'
@@ -2389,6 +2460,7 @@ export function ReviewCreateStep({
           {getEffectiveLeagueType(state) === 'survivor_guillotine' ? (
             <SummaryTile label="Starting tribes" value={String(state.survivorGuillotineTribeCount ?? 2)} onEdit={edit('basics')} testId="g30-review-edit-sg-tribes" />
           ) : null}
+          <KingOfTheHillReviewTiles state={state} onEdit={edit('basics')} />
           <SummaryTile label={t('createLeague.summary.draft')} value={draftWhenLabel(t, state)} onEdit={edit('draft')} testId="g30-review-edit-draft" />
           <DynastyReviewTiles state={state} />
         </div>
@@ -2471,6 +2543,7 @@ export function LeaguePreviewCard({
     leagueType,
     sport: state.sport,
     idpSelected: state.idpSelected,
+    kothSelected: isKingOfTheHillSelected(state),
   }).find((option) => option.id === state.scoringPresetId)
 
   return (
@@ -2723,6 +2796,191 @@ function FieldError({ message }: { message?: string | null }) {
     <span role="alert" data-field-error="" className="block text-xs font-semibold leading-5 text-rose-600 dark:text-rose-300">
       {message}
     </span>
+  )
+}
+
+const KOTH_PANEL_COPY = {
+  en: {
+    title: 'King of the Hill rules',
+    body: 'The league runs as the Redraft or Keeper league you pick, with a crown on top. That choice is final. You can change the crown rules later in League Settings.',
+    base: 'League type',
+    mode: 'How the King keeps the crown',
+    bonus: 'King’s weekly bonus (points)',
+    bonusError: `Enter a bonus from ${KOTH_CROWN_BONUS_MIN} to ${KOTH_CROWN_BONUS_MAX} points.`,
+    drops: 'Players a dethroned King loses',
+    dropsNone: 'None',
+    playoffDrops: 'A King dethroned in the playoffs also loses players',
+    playoffBonus: 'The King’s bonus counts in playoff games',
+    season: 'How the season plays',
+    reviewMode: 'Crown rule',
+    reviewBonus: 'King’s bonus',
+    reviewDrops: 'Dethroned King loses',
+    reviewPlayoffs: 'Playoffs',
+    perWeek: (n: number) => `+${n} a week`,
+    players: (n: number) => (n === 0 ? 'No players' : n === 1 ? '1 player' : `${n} players, one per position`),
+    playoffsOn: 'Crown moves, players are lost',
+    playoffsOff: 'Crown moves, nobody loses players',
+  },
+  es: {
+    title: 'Reglas de King of the Hill',
+    body: 'La liga funciona como la liga Redraft o Keeper que elijas, con una corona encima. Esa elección es definitiva. Puedes cambiar las reglas de la corona después en la configuración de la liga.',
+    base: 'Tipo de liga',
+    mode: 'Cómo conserva la corona el Rey',
+    bonus: 'Bono semanal del Rey (puntos)',
+    bonusError: `Escribe un bono de ${KOTH_CROWN_BONUS_MIN} a ${KOTH_CROWN_BONUS_MAX} puntos.`,
+    drops: 'Jugadores que pierde un Rey destronado',
+    dropsNone: 'Ninguno',
+    playoffDrops: 'Un Rey destronado en los playoffs también pierde jugadores',
+    playoffBonus: 'El bono del Rey cuenta en los partidos de playoffs',
+    season: 'Cómo se juega la temporada',
+    reviewMode: 'Regla de la corona',
+    reviewBonus: 'Bono del Rey',
+    reviewDrops: 'El Rey destronado pierde',
+    reviewPlayoffs: 'Playoffs',
+    perWeek: (n: number) => `+${n} por semana`,
+    players: (n: number) => (n === 0 ? 'Ningún jugador' : n === 1 ? '1 jugador' : `${n} jugadores, uno por posición`),
+    playoffsOn: 'La corona cambia y se pierden jugadores',
+    playoffsOff: 'La corona cambia y nadie pierde jugadores',
+  },
+} as const
+
+function kothCopy(language: string) {
+  return KOTH_PANEL_COPY[language === 'es' ? 'es' : 'en']
+}
+
+/**
+ * King of the Hill on the Basics step: the rules a commissioner chooses, and under them the whole season
+ * in plain words, rewritten as the rules change (`kingOfTheHillRuleLines`, the same lines the league's
+ * rules page shows). The league is created with exactly what is on screen here.
+ */
+export function KingOfTheHillSetup({ state, onChange, fieldErrors }: Pick<WizardProps, 'state' | 'onChange' | 'fieldErrors'>) {
+  const { language } = useLanguage()
+  const copy = kothCopy(language)
+  const rules = kingOfTheHillRulesFor(state)
+  const [bonusText, setBonusText] = useState(() => String(rules?.crownBonus ?? ''))
+  if (!rules) return null
+  const set = (patch: Partial<KothWizardRules>) => onChange({ kingOfTheHill: { ...defaultKothWizardRules(), ...state.kingOfTheHill, ...patch } })
+  const bonusValue = bonusText.trim() === '' ? NaN : Number(bonusText)
+  const bonusInvalid = !isKothCrownBonus(bonusValue)
+  const error = (field: string) => fieldErrors?.[`conceptSetup.kingOfTheHill.${field}`]
+  return (
+    <section className="space-y-4 rounded-2xl border border-amber-400/35 bg-amber-500/8 p-4" aria-label={copy.title} data-testid="g30-koth-setup">
+      <div>
+        <p className="text-sm font-black">{copy.title}</p>
+        <p className="mt-1 text-xs leading-5 text-[color:var(--text-secondary)]">{copy.body}</p>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="space-y-2">
+          <span className="text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">{copy.base}</span>
+          <select
+            value={rules.baseFormat}
+            className={fieldClass(Boolean(error('baseFormat')))}
+            data-testid="g30-koth-base"
+            onChange={(event) => {
+              const base = KOTH_BASE_FORMATS.find(({ id }) => id === event.target.value)?.id
+              if (base && base !== rules.baseFormat) onChange({ ...nextStateForKingOfTheHill(state, base), leagueTypeTouched: true })
+            }}
+          >
+            {KOTH_BASE_FORMATS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </select>
+          <span className="block text-xs leading-5 text-[color:var(--text-secondary)]">{KOTH_BASE_FORMATS.find(({ id }) => id === rules.baseFormat)?.hint}</span>
+          <FieldError message={error('baseFormat')} />
+        </label>
+        <label className="space-y-2">
+          <span className="text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">{copy.bonus}</span>
+          <input
+            type="number"
+            inputMode="decimal"
+            min={KOTH_CROWN_BONUS_MIN}
+            max={KOTH_CROWN_BONUS_MAX}
+            step="0.5"
+            value={bonusText}
+            aria-invalid={bonusInvalid}
+            className={fieldClass(bonusInvalid || Boolean(error('crownBonus')))}
+            data-testid="g30-koth-bonus"
+            onChange={(event) => {
+              setBonusText(event.target.value)
+              const next = event.target.value.trim() === '' ? NaN : Number(event.target.value)
+              if (isKothCrownBonus(next)) set({ crownBonus: next })
+            }}
+            onBlur={() => { if (bonusInvalid) setBonusText(String(rules.crownBonus)) }}
+          />
+          <FieldError message={bonusInvalid ? copy.bonusError : error('crownBonus')} />
+        </label>
+      </div>
+      <fieldset className="space-y-2">
+        <legend className="text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">{copy.mode}</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {KOTH_CROWN_MODES.map((mode) => {
+            const selected = rules.crownMode === mode.id
+            return (
+              <button key={mode.id} type="button" aria-pressed={selected}
+                onClick={() => set({ crownMode: mode.id })}
+                className={cx('flex min-h-12 items-start gap-3 rounded-xl border p-3 text-left transition',
+                  selected ? 'border-violet-500 bg-violet-600/12' : 'border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)]')}
+                data-testid={`g30-koth-mode-${mode.id}`}>
+                <SelectionCheck selected={selected} className="mt-0.5" testId={`g30-koth-mode-${mode.id}-check`} />
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold">{mode.label}</span>
+                  <span className="block text-xs text-[color:var(--text-secondary)]">{mode.hint}</span>
+                </span>
+              </button>
+            )
+          })}
+        </div>
+        <FieldError message={error('crownMode')} />
+      </fieldset>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="space-y-2">
+          <span className="text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">{copy.drops}</span>
+          <select
+            value={rules.dropCount}
+            className={fieldClass(Boolean(error('dropCount')))}
+            data-testid="g30-koth-drops"
+            onChange={(event) => set({ dropCount: Number(event.target.value) })}
+          >
+            {Array.from({ length: KOTH_DROP_COUNT_MAX - KOTH_DROP_COUNT_MIN + 1 }, (_, i) => KOTH_DROP_COUNT_MIN + i).map((count) => (
+              <option key={count} value={count}>{count === 0 ? copy.dropsNone : count}</option>
+            ))}
+          </select>
+          <FieldError message={error('dropCount')} />
+        </label>
+        <div className="space-y-1">
+          <label className="flex min-h-11 cursor-pointer touch-manipulation items-center gap-3 text-sm font-semibold">
+            <input type="checkbox" checked={rules.playoffDrops} disabled={rules.dropCount === 0}
+              onChange={(event) => set({ playoffDrops: event.target.checked })} data-testid="g30-koth-playoff-drops" />
+            <span>{copy.playoffDrops}</span>
+          </label>
+          <label className="flex min-h-11 cursor-pointer touch-manipulation items-center gap-3 text-sm font-semibold">
+            <input type="checkbox" checked={rules.playoffBonus} disabled={rules.crownBonus === 0}
+              onChange={(event) => set({ playoffBonus: event.target.checked })} data-testid="g30-koth-playoff-bonus" />
+            <span>{copy.playoffBonus}</span>
+          </label>
+        </div>
+      </div>
+      <div className="rounded-xl border border-violet-500/25 bg-violet-600/8 p-4" data-testid="g30-koth-season">
+        <p className="text-sm font-black">{copy.season}</p>
+        <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm leading-6 text-[color:var(--text-secondary)]">
+          {kingOfTheHillRuleLines(rules).map((line) => <li key={line}>{line}</li>)}
+        </ol>
+      </div>
+    </section>
+  )
+}
+
+/** The crown rules on Review, beside the format they belong to. */
+function KingOfTheHillReviewTiles({ state, onEdit }: { state: CreateLeagueV2State; onEdit?: () => void }) {
+  const { language } = useLanguage()
+  const rules = kingOfTheHillRulesFor(state)
+  if (!rules) return null
+  const copy = kothCopy(language)
+  return (
+    <>
+      <SummaryTile label={copy.reviewMode} value={KOTH_CROWN_MODES.find(({ id }) => id === rules.crownMode)?.label ?? rules.crownMode} onEdit={onEdit} testId="g30-review-koth-mode" />
+      <SummaryTile label={copy.reviewBonus} value={copy.perWeek(rules.crownBonus)} onEdit={onEdit} testId="g30-review-koth-bonus" />
+      <SummaryTile label={copy.reviewDrops} value={copy.players(rules.dropCount)} onEdit={onEdit} testId="g30-review-koth-drops" />
+      <SummaryTile label={copy.reviewPlayoffs} value={rules.playoffDrops && rules.dropCount > 0 ? copy.playoffsOn : copy.playoffsOff} onEdit={onEdit} testId="g30-review-koth-playoffs" />
+    </>
   )
 }
 

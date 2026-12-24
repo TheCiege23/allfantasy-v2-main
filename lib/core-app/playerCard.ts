@@ -20,9 +20,12 @@ import { resolveFantraxCollegeTeam } from '@/lib/sport-teams/fantraxCollegeTeam'
 import { getRosteredMarket } from './rosteredMarket'
 import { boardPlayerValue, isBoardValueSport, loadLeagueValueBoard, type BoardPlayerValue } from '@/lib/sport-values/leagueValueBoard'
 import { loadLeaguePlayerMetrics, type LeaguePlayerMetric, type LeaguePlayerMetrics } from '@/lib/af-projections/leaguePlayerMetrics'
-import { isForeignIdSpace, isKnownNonNflSport, sleeperReadableRosters } from './rosterIdSpace'
+import { collectRosterIds, isForeignIdSpace, isKnownNonNflSport, sleeperReadableRosters } from './rosterIdSpace'
+import { declaredRollingInsightsId, declaredRollingInsightsIds } from '@/lib/player-identity/declaredRollingInsightsId'
+import { yahooRosterPlayerId } from '@/lib/league-import/yahoo/yahooRosterPlayerId'
+import { leagueIdColumn, rosteredUnderUnknownId } from '@/lib/waivers/seasonRatePool'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
-import { isDeclaredReadableLeague } from './bridgedRosterIds'
+import { bridgeCoverageReadable, isDeclaredReadableLeague } from './bridgedRosterIds'
 import { latestProjectionWeek, lookupAfEngineProjections, lookupProjections } from './playerProjections'
 import { playoffStartWeek } from './seasonTimeline'
 import { MIN_PLAUSIBLE_SLATE } from './byeWeeks'
@@ -1483,6 +1486,7 @@ async function loadLeague(
   /** The id the card was opened with, in this league's own id space (a Fantrax `04yla`). */
   rosterPlayerId: string | null = null,
   contractPlayerIds: string[] = [],
+  playerName: string | null = null,
 ): Promise<PlayerCardLeague | null> {
   const league = await prisma.league
     .findUnique({
@@ -1553,6 +1557,18 @@ async function loadLeague(
      */
     if (holder == null && raw.length > 0 && isNativePlatform(league.platform) && isKnownNonNflSport(league.sport)) {
       slot = 'NOT ROSTERED'
+    }
+    /*
+     * A Yahoo basketball, baseball or hockey league writes our own ids for the players it matched. Once that is most
+     * of them a miss can be trusted too, unless somebody it rosters under an id we do not know has his name.
+     */
+    if (holder == null && declaredRollingInsightsId(rosterPlayerId)) {
+      const playerDatas = raw.map((r) => r.playerData)
+      const ids = collectRosterIds(playerDatas)
+      if (
+        bridgeCoverageReadable(declaredRollingInsightsIds(ids).size, ids.length) &&
+        !rosteredUnderUnknownId(leagueIdColumn(league.platform, league.sport), playerDatas)(playerName)
+      ) slot = 'NOT ROSTERED'
     }
   }
   if (sleeperId && holder == null) {
@@ -1863,6 +1879,9 @@ export async function anchorLookupFor(
   }
   const id = String(req.sleeperId ?? '').trim()
   if (!id) return null
+  /* A connected Yahoo basketball, baseball or hockey roster writes our own id for him, and says so. */
+  const declared = declaredRollingInsightsId(id)
+  if (declared) return { source: 'rolling_insights', externalId: declared, rosterId: id }
   if (!req.leagueId) return { sleeperId: id }
   const league = await prisma.league
     .findUnique({ where: { id: req.leagueId }, select: { platform: true, sport: true } })
@@ -1998,7 +2017,7 @@ export async function getPlayerCard(req: PlayerCardRequest): Promise<PlayerCardD
         .findUnique({
           where: { id: req.leagueId },
           // The format columns too: the dynasty marker (below) is gated on them — no extra query.
-          select: { settings: true, leagueType: true, isDynasty: true, leagueVariant: true, sport: true },
+          select: { settings: true, leagueType: true, isDynasty: true, leagueVariant: true, sport: true, platform: true },
         })
         .catch(() => null)
     : null
@@ -2012,6 +2031,15 @@ export async function getPlayerCard(req: PlayerCardRequest): Promise<PlayerCardD
    * or a native league's Rolling Insights id); the board falls back to his name only when no id matches.
    */
   const leagueMatches = String(leagueBookRow?.sport ?? '').trim().toUpperCase() === sportKey
+  /*
+   * The id the league's rosters hold for him. A Yahoo basketball, baseball or hockey card opened from our own record
+   * (search, the free-agent list) has to spell it the way that league does. Decided by the row we found, because the
+   * same bare number in another feed is somebody else.
+   */
+  const leagueRosterId = lookup.rosterId ??
+    (leagueMatches && leagueBookRow?.platform?.trim().toLowerCase() === 'yahoo' && anchor.source === 'rolling_insights'
+      ? yahooRosterPlayerId(sportKey, { rollingInsightsId: anchor.externalId })
+      : null)
   const leagueValueBoard = req.leagueId && leagueMatches && isBoardValueSport(sportKey)
     ? loadLeagueValueBoard(req.leagueId)
     : undefined
@@ -2021,7 +2049,7 @@ export async function getPlayerCard(req: PlayerCardRequest): Promise<PlayerCardD
           .then((b) =>
             boardPlayerValue(b, {
               playerId: player.sleeperId ?? (player.source === 'rolling_insights' ? player.externalId : null),
-              rosterPlayerId: lookup.rosterId ?? null,
+              rosterPlayerId: leagueRosterId,
               name: player.name,
             }),
           )
@@ -2066,11 +2094,12 @@ export async function getPlayerCard(req: PlayerCardRequest): Promise<PlayerCardD
           book,
           player.team,
           projWeek ? Number(projWeek.season) : new Date().getFullYear(),
-          /* The roster's own id for him — only when it arrived through the Fantrax crosswalk. A
-             Fleaflicker card is opened with a real Sleeper id, and matching THAT against raw foreign
-             rosters is the collision player-card-league-foreign-ids pins. */
-          lookup.rosterId ?? null,
+          /* The roster's own id for him — only when it arrived through the Fantrax crosswalk, or a Yahoo league
+             writes ours. A Fleaflicker card is opened with a real Sleeper id, and matching THAT against raw
+             foreign rosters is the collision player-card-league-foreign-ids pins. */
+          leagueRosterId,
           leagueMatches ? [anchor.id, player.id, givenId].filter(Boolean) : [],
+          player.name,
         ).catch(() => null)
       : Promise.resolve(null),
     /*

@@ -1,5 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { pirateBaseFromSetup, PIRATE_TEAM_COUNT_OPTIONS } from '@/lib/pirate/creation'
+import { isKothCreateConcept } from '@/lib/king-of-the-hill/creation'
+import { KOTH_RULES_KEY, KOTH_VARIANT, isKothBaseFormat, normalizeKingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
 import { isPirateProtectionLimit, newPirateLeagueRuleSettings } from '@/lib/pirate/rules'
 import { LEAGUE_LOCAL_WAIVER_CLEAR_KEY, defaultLocalWaiverClear, engineScheduleFromLocalClear } from '@/lib/waivers/leagueLocalWaiverClock'
 import { isSurvivorReleaseConcept, isSurvivorReleaseRestricted, SURVIVOR_RESERVED_RELEASE_SETTING } from '@/lib/survivor/reservedRelease'
@@ -249,6 +251,24 @@ export async function createCanonicalLeagueInTransaction(
     free_agent_unlock_behavior?: string
   }
 
+  /*
+   * King of the Hill (lib/king-of-the-hill/): the league is the Redraft or Keeper league `formatId` names,
+   * with the crown rules stored beside it. Every rule is normalized here, so the stored copy holds the
+   * defaults for whatever the request left out (+10 a week, the matchup rule, three players, no releases
+   * in the playoffs) and the league plays by exactly what its rules page shows.
+   */
+  const kingOfTheHillRules = isKothCreateConcept(body.concept) && isKothBaseFormat(formatId)
+    ? normalizeKingOfTheHillRules({ ...(body.conceptSetup?.[KOTH_RULES_KEY] as Record<string, unknown> | undefined), baseFormat: formatId })
+    : null
+  if (kingOfTheHillRules) {
+    // A dethroned King's players go to waivers for the league to bid on, so the league runs FAAB. Redraft and
+    // Keeper already default to FAAB in every sport (getWaiverDefaults), so today this changes nothing: it
+    // pins the rule here, where the crown is, so a later change to a sport's default cannot quietly put a
+    // King of the Hill league on rolling waivers. koth-create-db.test.ts fails if creation writes anything else.
+    waiverDefaults.waiver_type = 'faab'
+    if (typeof waiverDefaults.FAAB_budget_default !== 'number' || waiverDefaults.FAAB_budget_default <= 0) waiverDefaults.FAAB_budget_default = 100
+  }
+
   const coreDraft = mapCanonicalDraftTypeToEngineCore(body.draftType)
   const capSetup = formatId === 'salary_cap' ? body.conceptSetup : null
   const startupCap = readNumber(capSetup, 'totalCap', DEFAULT_STARTUP_CAP_BY_SPORT[sport] ?? 250)
@@ -481,6 +501,9 @@ export async function createCanonicalLeagueInTransaction(
     },
     soccer_pipeline: sport === 'SOCCER' ? soccerPipeline : undefined,
     canonical_creation_source: 'post_api_leagues_v1',
+    // The request's setup is kept as sent (the snapshot above); the crown rules in it are replaced by the complete,
+    // normalized set, so the league's own record never has a missing rule or a base the league was not built on.
+    ...(kingOfTheHillRules ? { conceptSetup: { ...(body.conceptSetup ?? {}), [KOTH_RULES_KEY]: kingOfTheHillRules } } : {}),
     // Both stored copies of the Pirate rules, checked: see `newPirateLeagueRuleSettings` for why one was not enough.
     ...(pirateBase ? newPirateLeagueRuleSettings({ conceptSetup: body.conceptSetup, conceptRules: engine.settingsSnapshot.conceptRules, baseFormat: pirateBase }) : {}),
     constitution_request: {
@@ -850,6 +873,9 @@ export async function createCanonicalLeagueInTransaction(
               ? 'salary_cap'
               : formatId === 'pirate'
                 ? 'pirate'
+              // King of the Hill: the crown engine, the settings card and the league page all key on this.
+              : kingOfTheHillRules
+                ? KOTH_VARIANT
               // A pro-sport C2C league carries the C2C variant every C2C surface keys on (2026-11-24: a wizard
               // C2C league had none, so it had no college lineup). A college-sport C2C league keeps none.
               : formatId === 'c2c' && (sport === 'NFL' || sport === 'NBA')

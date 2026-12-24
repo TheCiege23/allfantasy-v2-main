@@ -2,7 +2,7 @@ import { defineMessages } from '@/lib/i18n/messages'
 
 /**
  * The /pricing page's account layer and card kickers (components/core-app/screens/PricingV4.tsx,
- * from the Plans board 2026-11-05): who you are on, when it renews, your token balance, and which card
+ * from the Plans board 2026-11-05): who you are on, when it renews or ends, your token balance, and which card
  * is yours. Everything else on the page keeps its existing copy.
  */
 export const plansScreenMessages = defineMessages({
@@ -11,7 +11,10 @@ export const plansScreenMessages = defineMessages({
     planQuestionsDisclosure: 'Plan questions',
     youreOn: (planName: string) => `You’re on ${planName}`,
     youreFree: 'You’re on the free plan',
+    // `renews` and `ends` only when the store said so; `periodEnds` is true either way (planEndOf).
     renews: (date: string) => `Renews ${date}`,
+    ends: (date: string) => `Ends ${date}, won’t renew`,
+    periodEnds: (date: string) => `Current period ends ${date}`,
     tokens: (n: string) => `${n} tokens left`,
     manageBilling: 'Manage billing',
     seeTokens: 'Tokens and what they buy',
@@ -37,6 +40,8 @@ export const plansScreenMessages = defineMessages({
     youreOn: (planName: string) => `Tienes ${planName}`,
     youreFree: 'Tienes el plan gratuito',
     renews: (date: string) => `Se renueva el ${date}`,
+    ends: (date: string) => `Termina el ${date}, no se renovará`,
+    periodEnds: (date: string) => `El periodo actual termina el ${date}`,
     tokens: (n: string) => `${n} tokens disponibles`,
     manageBilling: 'Gestionar facturación',
     seeTokens: 'Tokens y lo que compran',

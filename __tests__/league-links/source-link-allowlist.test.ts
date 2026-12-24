@@ -21,7 +21,12 @@ describe('source-link provider allowlist', () => {
     expect(PROVIDER_ALLOWED_HOSTS).toEqual({
       sleeper: ['sleeper.com', 'www.sleeper.com'],
       espn: ['fantasy.espn.com'],
-      yahoo: ['football.fantasysports.yahoo.com'],
+      yahoo: [
+        'football.fantasysports.yahoo.com',
+        'basketball.fantasysports.yahoo.com',
+        'baseball.fantasysports.yahoo.com',
+        'hockey.fantasysports.yahoo.com',
+      ],
       mfl: ['www.myfantasyleague.com', 'myfantasyleague.com'],
       fantrax: ['www.fantrax.com', 'fantrax.com'],
       fleaflicker: ['www.fleaflicker.com', 'fleaflicker.com'],

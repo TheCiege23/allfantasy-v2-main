@@ -57,3 +57,4 @@
   .af-recent-clips-compact .af-x-embed > a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 
+html[data-mode='light'] .af-recent-clips a{color:var(--accent-cyan-strong,#0e7490)}

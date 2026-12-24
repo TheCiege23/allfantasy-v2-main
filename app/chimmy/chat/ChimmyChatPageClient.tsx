@@ -6,12 +6,16 @@ import { ChevronLeft, Eye, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { ChimmyPanel, type CommsLeague } from '@/components/core-app/comms/ChimmyPanel'
 import type { ChimmyPlanAllowanceView } from '@/lib/chimmy/planAllowanceView'
+import { trackChimmyAIEvent } from '@/lib/chimmy-chat/analytics-events-client'
+import { getChimmyFeatureFlags } from '@/lib/chimmy-chat/feature-flags'
 import { useVisibleViewportHeight } from '@/app/chimmy/hooks/useVisibleViewportHeight'
 import {
   CHIMMY_PAGE_BACK_FALLBACK,
   CHIMMY_PAGE_SOURCE,
   initialChatScope,
+  linkContextApplies,
   shouldGoBackInHistory,
+  type ChimmyLinkContext,
 } from '@/lib/chimmy/chatPage'
 import './chimmy-page.css'
 
@@ -42,11 +46,16 @@ export type ChimmyChatPageClientProps = {
   leagueId?: string | null
   /** `?sport=`, already validated — context for a question asked with no league in scope. */
   sport?: string | null
+  /** What the button that opened this page said the question is about, already validated. */
+  linkContext?: ChimmyLinkContext | null
+  /** Opened from a "Your bracket changed" alert — the open is counted once. */
+  openedFromBracketAlert?: boolean
 }
 
 export function ChimmyChatPageClient(props: ChimmyChatPageClientProps) {
   const router = useRouter()
-  const [scopeId, setScopeId] = useState<string | null>(() => initialChatScope(props.leagueId, props.leagues))
+  const [openedScope] = useState<string | null>(() => initialChatScope(props.leagueId, props.leagues))
+  const [scopeId, setScopeId] = useState<string | null>(openedScope)
   const scopeName = props.leagues.find((l) => l.id === scopeId)?.name ?? null
 
   /*
@@ -60,6 +69,19 @@ export function ChimmyChatPageClient(props: ChimmyChatPageClientProps) {
       body: JSON.stringify({ scope: 'chimmy' }),
     }).catch(() => {})
   }, [])
+
+  /* The same event the old Chimmy screen sent, so the count of opened bracket alerts has no gap. */
+  const countBracketAlert = Boolean(props.openedFromBracketAlert && props.prompt?.trim())
+  useEffect(() => {
+    if (!countBracketAlert || !getChimmyFeatureFlags().aiKpiEvents) return
+    void trackChimmyAIEvent({
+      event_name: 'bracket_alert_open',
+      surface: 'chimmy_chat',
+      action: 'bracket_alert_open',
+      timestamp: new Date().toISOString(),
+      metadata: { source: 'bracket_change_alert' },
+    })
+  }, [countBracketAlert])
 
   /*
    * 🛑 THE KEYBOARD DOES NOT SHRINK `100dvh`. The dynamic viewport units track browser chrome, not
@@ -117,19 +139,22 @@ export function ChimmyChatPageClient(props: ChimmyChatPageClientProps) {
               <ChevronLeft size={18} aria-hidden />
               <span>Back</span>
             </Link>
+            {/* The drawer's header: its mark, the title, and who can read this under the title. */}
+            <span className="af-cm-brandmark" aria-hidden="true">
+              <Sparkles size={18} strokeWidth={2.2} />
+            </span>
             <span className="af-cm-brand">
-              <Sparkles size={15} aria-hidden />
               <h1 className="af-cm-title">Chimmy</h1>
+              <p className="af-cm-audience">
+                <Eye size={12} aria-hidden />
+                <span>Who sees this: Just you</span>
+              </p>
             </span>
             {/* Same contract as the drawer's header: the current scope is always on screen. */}
             <span className="af-cm-scopechip" data-global={scopeId == null}>
               {scopeName ?? 'GLOBAL'}
             </span>
           </div>
-          <p className="af-cm-audience">
-            <Eye size={12} aria-hidden />
-            <span>Who sees this: Just you</span>
-          </p>
         </header>
 
         {/*
@@ -150,6 +175,11 @@ export function ChimmyChatPageClient(props: ChimmyChatPageClientProps) {
           initialDraft={props.prompt ?? null}
           userId={props.userId}
           sport={props.sport ?? null}
+          linkContext={
+            linkContextApplies({ linkLeagueId: props.leagueId, openedScope, scopeId })
+              ? props.linkContext ?? null
+              : null
+          }
           source={CHIMMY_PAGE_SOURCE}
         />
       </div>

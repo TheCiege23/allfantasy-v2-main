@@ -29,6 +29,7 @@
  */
 import { resolveCurrentWeek } from '@/lib/chimmy-context/providers/_helpers/currentWeek'
 import { eliminationFormat } from '@/lib/core-app/railMatchupMode'
+import { storedFantraxPlayoffStart } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
 import { prisma as defaultPrisma } from '@/lib/prisma'
 
 export interface WeekMilestone {
@@ -75,7 +76,10 @@ const defaultDeps: LeagueDeadlineDeps = {
     const [league, settings] = await Promise.all([
       defaultPrisma.league.findUnique({
         where: { id: leagueId },
-        select: { tradeDeadlineWeek: true, playoffStartWeek: true, waiverProcessTime: true, leagueType: true, guillotineMode: true, settings: true },
+        select: {
+          tradeDeadlineWeek: true, playoffStartWeek: true, waiverProcessTime: true, leagueType: true, guillotineMode: true,
+          settings: true, platform: true, season: true,
+        },
       }),
       defaultPrisma.leagueSettings.findUnique({
         where: { leagueId },
@@ -83,11 +87,15 @@ const defaultDeps: LeagueDeadlineDeps = {
       }),
     ])
     if (!league) return null
+    // Same default, other cause: Fantrax never fills the column, so its own stored playoff start wins.
+    const fantraxPlayoffStart = storedFantraxPlayoffStart(league, league.season)
     return {
       tradeDeadlineWeek: league.tradeDeadlineWeek ?? null,
       // 🛑 A Guilly league was told "Playoffs start in week 14": the column defaults to 14, and the season ends when
       // one team is left (Guilly audit, 2026-12-15).
-      playoffStartWeek: eliminationFormat(league) ? null : league.playoffStartWeek ?? null,
+      playoffStartWeek: eliminationFormat(league)
+        ? null
+        : fantraxPlayoffStart !== undefined ? fantraxPlayoffStart : league.playoffStartWeek ?? null,
       waiverProcessTime: league.waiverProcessTime ?? null,
       draftDateUtc: settings?.draftDateUtc ? settings.draftDateUtc.toISOString() : null,
     }

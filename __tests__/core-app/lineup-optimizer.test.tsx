@@ -65,6 +65,26 @@ describe('optimizeLineup', () => {
     expect(r.verdict).toBe('swap')
   })
 
+  it('basketball: two point guards can hold different seats, because each man’s own list decides', () => {
+    const hoops = (id: string, position: string, proj: number, eligibleSlots?: string[]) => player(id, position, proj, { sport: 'NBA', ...(eligibleSlots ? { eligibleSlots } : {}) })
+    const starters = [slot('PG', hoops('pg-start', 'PG', 30, ['PG', 'G'])), slot('SG', hoops('sg-start', 'SG', 12, ['SG', 'G']))]
+    const pointOnly = hoops('point-only', 'PG', 28, ['PG', 'G'])
+    const both = hoops('combo', 'PG', 20, ['PG', 'SG', 'G'])
+    // The better projection may not start at shooting guard. The combo guard may.
+    const r = optimizeLineup({ starters, bench: [pointOnly, both], sport: 'NBA', now: NOW })
+    expect(r?.state === 'improve' ? r.changes.map((c) => `${c.slotLabel}: ${c.inName} for ${c.outName}`) : r?.state).toEqual(['SG: combo for sg-start'])
+    // With no list, his position decides, and neither point guard fits.
+    expect(optimizeLineup({ starters, bench: [hoops('point-only', 'PG', 28), hoops('combo', 'PG', 20)], sport: 'NBA', now: NOW })?.state).not.toBe('improve')
+  })
+
+  it('hockey and baseball: a better winger or first baseman on the bench is found at all', () => {
+    const man = (sport: string, id: string, position: string, proj: number) => player(id, position, proj, { sport })
+    for (const [sport, seat, position] of [['NHL', 'LW', 'LW'], ['NHL', 'W', 'RW'], ['MLB', '1B', '1B'], ['MLB', 'SP', 'P']] as const) {
+      const r = optimizeLineup({ starters: [slot(seat, man(sport, 'cold', position, 5))], bench: [man(sport, 'hot', position, 15)], sport, now: NOW })
+      expect([seat, r?.state]).toEqual([seat, 'improve'])
+    }
+  })
+
   it('keeps a starter who stays in his own seat instead of shuffling him', () => {
     const starters = [slot('RB', player('rb1', 'RB', 15)), slot('FLEX', player('wr-flex', 'WR', 6))]
     const bench = [player('rb2', 'RB', 11)]

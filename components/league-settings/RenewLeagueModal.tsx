@@ -132,7 +132,10 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
   const [keepBestBallFormat, setKeepBestBallFormat] = useState(false)
   /** "Pirate Redraft" / "Pirate Keeper" / "Pirate Best Ball": a Pirate League renews as the format it is. */
   const [pirateFormatLabel, setPirateFormatLabel] = useState<string | null>(null)
-  const formatLocked = keepBestBallFormat || pirateFormatLabel !== null
+  /** A King of the Hill league renews as the Redraft or Keeper league it is; the type is shown, not picked. */
+  const [kingOfTheHillBase, setKingOfTheHillBase] = useState<'redraft' | 'keeper' | null>(null)
+  /** The league renews as the format it already is, so the type picker is not offered. */
+  const formatLocked = keepBestBallFormat || pirateFormatLabel !== null || kingOfTheHillBase !== null
   const [selectedType, setSelectedType] = useState('redraft')
   const [members, setMembers] = useState<RenewMember[]>([])
   const [orphans, setOrphans] = useState<OrphanMember[]>([])
@@ -190,9 +193,11 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
               ? 'keeper'
               : 'redraft'
         const keepFormat = data.keepBestBallFormat === true
-        const renewalType = keepFormat ? 'redraft' : normalizedLt
+        const kothBase = data.kingOfTheHillBase === 'keeper' || data.kingOfTheHillBase === 'redraft' ? data.kingOfTheHillBase : null
+        const renewalType = keepFormat ? 'redraft' : kothBase ?? normalizedLt
         setKeepBestBallFormat(keepFormat)
         setPirateFormatLabel(typeof data.pirateFormatLabel === 'string' && data.pirateFormatLabel ? data.pirateFormatLabel : null)
+        setKingOfTheHillBase(kothBase)
         setCurrentLeagueType(renewalType)
         setSelectedType(renewalType)
         setMembers(data.members ?? [])
@@ -413,6 +418,11 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
                     </p>
                   ) : keepBestBallFormat ? (
                     <p className="text-[12px] text-white/55">{t('renew.bestBallKeepsFormat')}</p>
+                  ) : kingOfTheHillBase ? (
+                    <p className="text-[12px] text-white/55" data-testid="renew-koth-keeps-format">
+                      King of the Hill renews as the same {kingOfTheHillBase === 'keeper' ? 'Keeper' : 'Redraft'} league. The crown rules carry over,
+                      last season’s champion stays in the record, and the crown starts open again in Week 1.
+                    </p>
                   ) : (
                   <ul className="list-disc space-y-1.5 pl-4 text-[12px] text-white/45">
                     <li>
@@ -550,7 +560,7 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
                     Moving <strong className="text-white/85">{currentSeason}</strong> →{' '}
                     <strong className="text-white/85">{nextSeason}</strong> as{' '}
                     <strong className="text-white/85">
-                      {pirateFormatLabel ?? (keepBestBallFormat ? 'Best Ball' : (LEAGUE_TYPES.find((x) => x.value === selectedType)?.label ?? selectedType))}
+                      {pirateFormatLabel ? pirateFormatLabel : keepBestBallFormat ? 'Best Ball' : kingOfTheHillBase ? `King of the Hill (${kingOfTheHillBase === 'keeper' ? 'Keeper' : 'Redraft'})` : (LEAGUE_TYPES.find((x) => x.value === selectedType)?.label ?? selectedType)}
                     </strong>
                     . {dispersalDraftEligible ? ' Dispersal draft may apply.' : ''}
                   </p>
