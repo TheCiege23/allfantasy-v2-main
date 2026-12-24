@@ -149,13 +149,27 @@ function parseArgs(argv) {
  * fired the registered all-sports rotation instead -- which, on a day NFL leads, spends the whole
  * budget on NFL and never reaches MLB. The base path must still be a registered slow-tier job, so
  * this cannot reach a route the registry does not already list.
+ *
+ * ONE PATH IS ONE REQUEST. Several routes are registered once per mode, and every registration used
+ * to be rewritten to the path that was asked for: `import-schedules?odds=1` went out five times.
+ *   - A path registered exactly as given is that job alone, with its own schedule. This includes a
+ *     bare one: the self-heal in cron-freshness.yml passes the stale job's registered path, so
+ *     healing `/api/cron/import-players` must not also fire its healthy `?intel=1` mode.
+ *   - An unregistered query on a registered route is sent once.
+ *   - A bare path that names no single job (`/api/cron/import-schedules`) runs every mode. Only a
+ *     person asks for that; sending it bare would run a mode the registry does not declare.
  */
 export function selectJobs(crons, args) {
   if (args.all) return classifyCrons(crons).slow
   if (args.path) {
     const [wanted, query] = args.path.split('?')
-    const matched = classifyCrons(crons).slow.filter((c) => c.path.split('?')[0] === wanted)
-    return query ? matched.map((c) => ({ ...c, path: args.path })) : matched
+    const modes = classifyCrons(crons).slow.filter((c) => c.path.split('?')[0] === wanted)
+    if (modes.length === 0) return []
+    // Looked up in every tier: a slow route can have a fast mode (`?gameDay=1`), whose own schedule
+    // is the true one.
+    const exact = crons.find((c) => c.path === args.path)
+    if (exact) return [exact]
+    return query ? [{ ...modes[0], path: args.path }] : modes
   }
   if (args.schedule) return slowTierJobsForSchedule(crons, args.schedule)
   return []
