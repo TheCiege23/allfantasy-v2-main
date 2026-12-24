@@ -10,7 +10,7 @@
  *
  *   [loop] busyPct=12 longestFreezeMs=120        once a minute
  *   [loop-profile] {"seconds":10,"busyPct":97,"pauseMs":510,"heapMb":520,"self":[…],"app":[…]}
- *                                                after 10 s at 90%+, at most once in 10 minutes
+ *                                                when 80% of the last 10 s was busy, at most once in 10 minutes
  *
  *   app      our own functions by time spent in them AND in what they called. Start here.
  *   self     where the thread itself was, garbage collection included.
@@ -25,12 +25,19 @@
  * with 45 at once the freeze was a single 21 s block, and a recorder on the same thread logged nothing.
  *
  * 🛑 STARTING THE PROFILER IS ITSELF A PAUSE, WHICH IS WHY IT IS RATIONED. V8 walks the whole heap to switch
- * it on: 0.5 s at a 500 MB heap, 1 s at 1 GB, 1.9 s at 2 GB (GitHub Linux runner, Node 24, 2026-12-24).
- * So: only for a freeze already 10 s old and still going, once per COOLDOWN_MS, never above MAX_HEAP_MB.
+ * it on: 0.6 s at a 500 MB heap, then about 1 s per GB up to 3.9 s at 4 GB, with no measurable extra memory
+ * (GitHub Linux runner, Node 24, 2026-12-24). So: only for a freeze that is still going, once per
+ * COOLDOWN_MS, never above MAX_HEAP_MB.
  *
  * 🛑 DO NOT "FIX" THAT BY LEAVING THE PROFILER ON. While it runs on Linux the event-loop meter is wrong: it
  * read 80% busy in a process using 0.2% of a CPU, and `loopBusy.ts` gives that same meter to the home-page
  * timing logs. So `busyPct` runs high in a minute that holds a recording.
+ *
+ * WHY THESE LIMITS. Both come from the web service's own logs, for the 24 hours to 2026-12-24 19:40 UTC.
+ *   MAX_HEAP_MB          the two highest heap readings were both taken in a slowdown: 2,030 MB (06:20) and
+ *                        2,049 MB (15:51). A limit near them would skip the freezes that matter.
+ *   SUSTAINED_BUSY_PCT   a busy thread held a home page for 10 s or more in 15 separate spells, and five of
+ *                        them averaged only 82-88% busy, 15:51 included. At 90% some would be missed.
  *
  * ⚠ A freeze shorter than 10 s is measured (`longestFreezeMs`) but not explained, and a longer one is
  * explained by what ran after its first 10 s.
@@ -49,10 +56,11 @@ import { loopBusyPctSince, markLoop } from './loopBusy'
 const TICK_MS = 250
 const REPORT_MS = 60_000
 const SUSTAINED_MS = 10_000
-const SUSTAINED_BUSY_PCT = 90
+const SUSTAINED_BUSY_PCT = 80
 const RECORD_MS = 10_000
 const COOLDOWN_MS = 10 * 60_000
-const MAX_HEAP_MB = 2_000
+const SKIP_RETRY_MS = 60_000
+const MAX_HEAP_MB = 3_000
 const SAMPLE_INTERVAL_US = 10_000
 const TOP_SELF = 8
 const TOP_APP = 15
@@ -249,7 +257,7 @@ type WatcherMessage = { heapMb: number; pauseMs: number; profile: CpuProfile } |
 const WATCHER_SOURCE = `
 const { parentPort, workerData } = require('node:worker_threads')
 const { Session } = require('node:inspector')
-const { beats, tickMs, sustainedMs, recordMs, cooldownMs, maxHeapMb, sampleIntervalUs } = workerData
+const { beats, tickMs, sustainedMs, recordMs, cooldownMs, skipRetryMs, maxHeapMb, sampleIntervalUs } = workerData
 
 let lastBeat = -1
 let silentMs = 0
@@ -275,6 +283,8 @@ async function record() {
     session.connectToMainThread()
     const heapMb = Math.round((await post('Runtime.getHeapUsage')).usedSize / 1024 / 1024)
     if (heapMb > maxHeapMb) {
+      // Nothing was recorded, so only wait long enough not to fill the log with skips.
+      nextAllowedAt = performance.now() + skipRetryMs
       parentPort.postMessage({ heapMb })
       return
     }
@@ -312,9 +322,11 @@ async function logRecording({ heapMb, pauseMs, profile }: { heapMb: number; paus
 const g = globalThis as typeof globalThis & { __afFreezeRecorder?: { stop: () => void } }
 
 /** The timings are options only so a test does not have to freeze for real lengths of time. */
-export function startFreezeRecorder(options: { reportMs?: number; sustainedMs?: number; recordMs?: number; maxHeapMb?: number } = {}): void {
+export function startFreezeRecorder(
+  options: { reportMs?: number; sustainedMs?: number; recordMs?: number; skipRetryMs?: number; maxHeapMb?: number } = {},
+): void {
   if (process.env.AF_FREEZE_RECORDER === '0' || g.__afFreezeRecorder) return
-  const { reportMs = REPORT_MS, sustainedMs = SUSTAINED_MS, recordMs = RECORD_MS, maxHeapMb = MAX_HEAP_MB } = options
+  const { reportMs = REPORT_MS, sustainedMs = SUSTAINED_MS, recordMs = RECORD_MS, skipRetryMs = SKIP_RETRY_MS, maxHeapMb = MAX_HEAP_MB } = options
 
   const now = () => performance.now()
   const failed = (err: unknown) => console.error('[loop-profile] failed:', err instanceof Error ? err.message : err)
@@ -324,7 +336,7 @@ export function startFreezeRecorder(options: { reportMs?: number; sustainedMs?: 
   const startWatcher = () => {
     // Not imported: instrumentation.ts is bundled by webpack, which cannot resolve `node:` there (memoryLog.ts).
     const { Worker } = process.getBuiltinModule('node:worker_threads')
-    const workerData = { beats, tickMs: TICK_MS, sustainedMs, recordMs, cooldownMs: COOLDOWN_MS, maxHeapMb, sampleIntervalUs: SAMPLE_INTERVAL_US }
+    const workerData = { beats, tickMs: TICK_MS, sustainedMs, recordMs, cooldownMs: COOLDOWN_MS, skipRetryMs, maxHeapMb, sampleIntervalUs: SAMPLE_INTERVAL_US }
     // An empty env: the thread needs none of the server's secrets, nor what NODE_OPTIONS would preload.
     const worker = new Worker(WATCHER_SOURCE, { eval: true, env: {}, execArgv: [], workerData })
     worker.unref()
