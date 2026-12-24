@@ -57,6 +57,9 @@ module.exports = async function play(db, leagueId, seasonId, owners, position, f
   assert.ok(unit > 0)
   const teams = await db.redraftRoster.findMany({ where: { seasonId } })
   const scores = new Map()
+  // Every team plays once per week with a distinct score. Repeated opponents
+  // can change win order, especially in the ten-week college football season.
+  const wins = new Map(teams.map(team => [team.id, 0]))
   const players = []
   assert.equal(teams.length, owners.length)
   for (const team of teams) {
@@ -92,6 +95,9 @@ module.exports = async function play(db, leagueId, seasonId, owners, position, f
       for (const game of games) {
         assert.equal(game.homeScore, scores.get(game.homeRosterId), 'home score ' + week + ' ' + game.homeScore)
         assert.equal(game.awayScore, scores.get(game.awayRosterId))
+        assert.notEqual(game.homeScore,game.awayScore)
+        const winner=game.homeScore>game.awayScore?game.homeRosterId:game.awayRosterId
+        wins.set(winner,wins.get(winner)+1)
       }
       if(firstOnly){
         assert.equal(row.currentWeek,1)
@@ -104,7 +110,12 @@ module.exports = async function play(db, leagueId, seasonId, owners, position, f
     } else {
       if (week === row.playoffStartWeek) {
         const seeds = await db.redraftPlayoffSeed.findMany({ where: { seasonId }, orderBy: { seed: 'asc' } })
-        assert.deepEqual(seeds.map(s => s.rosterId), [...scores.keys()].sort((a,b) => scores.get(b)-scores.get(a)).slice(0,chain?playoffTeams:4))
+        const ranking=[...scores.keys()].sort((a,b)=>wins.get(b)-wins.get(a)||scores.get(b)-scores.get(a))
+        const expected=ranking.slice(0,chain?playoffTeams:4)
+        const actual=seeds.map(s=>s.rosterId)
+        const describe=ids=>ids.map(id=>wins.get(id)+'W/'+scores.get(id)).join(',')
+        if(chain)console.log('CAP_CHAIN',sport,leagueId,'seeds',season,describe(actual))
+        assert.deepEqual(actual,expected,'seed order '+describe(actual)+' expected '+describe(expected))
       }
       const round = await scoreActivePlayoffRound({ seasonId, calendarWeek: week }, {
         prisma: db, finalizeWeek: args => seal(args.week, args.rosterIds),
