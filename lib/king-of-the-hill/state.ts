@@ -74,8 +74,8 @@ export type KothLedgerEntry = {
 /** `announced`: league chat has been told. Absent on a record written before the flag existed. */
 export type KothChampion = { rosterId: string; teamName: string; crownedAt: string; announced?: boolean }
 
-/** One finished season, as the league remembers it once the next season has its own record. */
-export type KothPastKing = { season: number; teamName: string; crownedAt: string }
+/** One finished season, as the league remembers it once the next season has its own record. `rosterId`: the team's id in that season. */
+export type KothPastKing = { season: number; rosterId: string | null; teamName: string; crownedAt: string }
 
 export type KothSeasonState = {
   version: 1
@@ -131,6 +131,13 @@ export function readKothState(metadata: unknown, seasonId: string, season: numbe
   }
 }
 
+/** The crown record the league holds now, whichever season it belongs to. Null when there is none. */
+export function readKothRecord(metadata: unknown): KothSeasonState | null {
+  const raw = record(record(metadata)[KOTH_STATE_KEY])
+  if (typeof raw.seasonId !== 'string' || typeof raw.season !== 'number') return null
+  return readKothState(metadata, raw.seasonId, raw.season)
+}
+
 /** The champions of seasons already played, oldest first. */
 export function readKothPastKings(metadata: unknown): KothPastKing[] {
   const raw = record(metadata)[KOTH_PAST_KEY]
@@ -138,7 +145,7 @@ export function readKothPastKings(metadata: unknown): KothPastKing[] {
   return raw.flatMap((r) => {
     const o = record(r)
     return typeof o.season === 'number' && typeof o.teamName === 'string'
-      ? [{ season: o.season, teamName: o.teamName, crownedAt: String(o.crownedAt ?? '') }]
+      ? [{ season: o.season, rosterId: typeof o.rosterId === 'string' ? o.rosterId : null, teamName: o.teamName, crownedAt: String(o.crownedAt ?? '') }]
       : []
   })
 }
@@ -161,7 +168,7 @@ export function withKothState(metadata: unknown, state: KothSeasonState): Record
   ) {
     const season = previous.season
     past = [...past.filter((p) => p.season !== season), {
-      season, teamName: String(champion.teamName ?? 'Team'), crownedAt: String(champion.crownedAt ?? ''),
+      season, rosterId: champion.rosterId, teamName: String(champion.teamName ?? 'Team'), crownedAt: String(champion.crownedAt ?? ''),
     }].sort((a, b) => a.season - b.season).slice(-KOTH_PAST_LIMIT)
   }
   return { ...base, [KOTH_STATE_KEY]: state, ...(past.length > 0 ? { [KOTH_PAST_KEY]: past } : {}) }

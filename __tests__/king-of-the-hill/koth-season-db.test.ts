@@ -98,6 +98,18 @@ describe.skipIf(!enabled)('King of the Hill: a season and the one after it, in a
     await (await import('@/lib/prisma')).prisma.$disconnect()
   })
 
+  /** The standings of a finished season mark its champion as King, and next season's table marks nobody yet. */
+  async function expectChampionInStandings(leagueId: string, seasonYear: number, championId: string) {
+    const { loadNativeSeasonStandings } = await import('@/server/services/nativeStandings')
+    const { readStandingsKing } = await import('@/lib/king-of-the-hill/standingsKing')
+    const table = async (year: number) => (await loadNativeSeasonStandings({ leagueId, platform: 'allfantasy', seasonYear: year, scoringMode: 'points' }))!.standings
+    const played = await table(seasonYear)
+    const king = await readStandingsKing(leagueId, seasonYear, played)
+    expect(king).toMatchObject({ sinceWeek: null, champion: true })
+    expect(played.find((r) => r.rosterId === king!.rosterId)!.seasonRosterId).toBe(championId)
+    expect(await readStandingsKing(leagueId, seasonYear + 1, await table(seasonYear + 1))).toBeNull()
+  }
+
   /** A league from the wizard, drafted to the last pick through the live draft engine. */
   async function createAndDraft(sport: Sport, base: 'redraft' | 'keeper', tag: string) {
     const { prisma } = await import('@/lib/prisma')
@@ -412,6 +424,7 @@ describe.skipIf(!enabled)('King of the Hill: a season and the one after it, in a
     // The league page now shows the new season: nobody wears the crown yet, and last season's King is remembered.
     const status = await service.readKingOfTheHillStatus(leagueId)
     expect(status).toMatchObject({ season: seasonYear + 1, king: null, champion: null, history: [], rules: crownRules })
+    await expectChampionInStandings(leagueId, seasonYear, championId)
     expect(status!.pastKings).toEqual([expect.objectContaining({ season: seasonYear, teamName: nameOf(championId) })])
     // The new season has no games yet, so there is nothing to decide and nothing is posted.
     expect(await service.runKingOfTheHillForSeason(incoming.id)).toMatchObject({ outcome: 'ok', decided: 0, announced: 0 })
@@ -533,6 +546,7 @@ describe.skipIf(!enabled)('King of the Hill: a season and the one after it, in a
 
     const status = await service.readKingOfTheHillStatus(leagueId)
     expect(status).toMatchObject({ season: seasonYear + 1, king: null, champion: null, history: [], rules: edited })
+    await expectChampionInStandings(leagueId, seasonYear, championId!)
     expect(status!.pastKings).toEqual([expect.objectContaining({ season: seasonYear, teamName: nameOf(championId!) })])
     note(`${sport} redraft renewed`, { champion: nameOf(championId!), nextSeason: body.nextSeason, pastKings: status!.pastKings })
 

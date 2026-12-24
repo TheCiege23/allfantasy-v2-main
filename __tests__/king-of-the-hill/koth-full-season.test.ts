@@ -265,6 +265,8 @@ function seasonSuite({ title, input, rules }: Scenario) {
         expect(w.home.king.king, `week ${w.week}`).toMatchObject({ rosterId: king, teamName: name(king) })
         expect(w.home.king.viewer, `week ${w.week}`).toEqual({ isKing: true, playsKing: false, isChampion: false })
         expect(w.home.outsider, `week ${w.week}`).toBeNull()
+        // The standings mark the same team, since the same week.
+        expect(w.standings, `week ${w.week}`).toEqual({ rosterId: `page-${king}`, sinceWeek: w.home.king.king!.sinceWeek, champion: false })
         if (w.home.king.next?.opponent) expect(w.home.foe, `week ${w.week}`).toEqual({ isKing: false, playsKing: true, isChampion: false })
       }
       for (const [i, ahead] of run.regular.entries()) {
@@ -396,6 +398,8 @@ function seasonSuite({ title, input, rules }: Scenario) {
         history: [],
         pastKings: [{ season: run.result.seasonYear, teamName: name(champion) }],
       })
+      // Last season's table still shows its King. The new one has nobody to mark yet.
+      expect(run.end.standingsAfterRenewal).toEqual({ played: { rosterId: `page-${champion}`, sinceWeek: null, champion: true }, next: null })
       // The new season has not started, so there is nothing to decide and nothing is posted.
       expect(run.end.newSeasonRun).toMatchObject({ outcome: 'ok', decided: 0, king: null, announced: 0 })
     })

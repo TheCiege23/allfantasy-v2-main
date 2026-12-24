@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
 import StandingsTable, { type StandingsRow } from '@/components/standings/StandingsTable'
+import type { StandingsKing } from '@/lib/king-of-the-hill/standingsKing'
 
 /**
  * Standings 9a.
@@ -71,6 +72,7 @@ export default function StandingsPage({
   const [scoringMode, setScoringMode] = useState<'points' | 'h2h_category' | 'roto'>('points')
   const [viewerRosterId, setViewerRosterId] = useState<string | null>(null)
   const [playoffCut, setPlayoffCut] = useState<number | null>(null)
+  const [king, setKing] = useState<StandingsKing | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [tab, setTab] = useState<Tab>('overall')
@@ -91,6 +93,7 @@ export default function StandingsPage({
       setScoringMode(mode)
       setViewerRosterId(typeof data.viewerRosterId === 'string' ? data.viewerRosterId : null)
       setPlayoffCut(typeof data.playoffCut === 'number' ? data.playoffCut : null)
+      setKing(typeof data.king?.rosterId === 'string' ? data.king : null)
       setRows(
         list.map(
           (r: StandingsRow & Record<string, unknown>): StandingsRow => ({
@@ -230,6 +233,7 @@ export default function StandingsPage({
               scoringMode={scoringMode}
               viewerRosterId={viewerRosterId}
               playoffCut={cutForView}
+              king={king}
             />
           ) : null}
         </div>

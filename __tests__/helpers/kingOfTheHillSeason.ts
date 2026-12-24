@@ -30,6 +30,7 @@ import {
   type KothRunResult,
   type KothStatusView,
 } from '@/lib/king-of-the-hill/service'
+import { readStandingsKing, type StandingsKing } from '@/lib/king-of-the-hill/standingsKing'
 import { KOTH_STATE_KEY, type KothLedgerEntry, type KothSeasonState } from '@/lib/king-of-the-hill/state'
 import { readKingOfTheHillRules, type KingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
 import { planKothRulesPatch, withKothRulesEdits } from '@/lib/king-of-the-hill/rulesPatch'
@@ -69,6 +70,8 @@ export type KothWeekLog = {
    * someone who runs no team here.
    */
   home: { king: KothHomeView; foe: KothHomeView['viewer']; outsider: KothHomeView['viewer'] }
+  /** The team the standings mark as King once the week was over. */
+  standings: StandingsKing | null
 }
 
 export type KothPlayoffLog = KothWeekLog & {
@@ -142,6 +145,8 @@ export type KothSeasonRun = {
     league: Row
     rosters: Row[]
     statusAfterRenewal: KothStatusView | null
+    /** The King the standings mark once the league is renewed: in the season just played, and in the new one. */
+    standingsAfterRenewal: { played: StandingsKing | null; next: StandingsKing | null }
     /** The crown run on the renewed league's new season, which has not started. */
     newSeasonRun: KothRunResult | null
   }
@@ -202,6 +207,10 @@ export async function playKingOfTheHillSeason(db: InMemoryPrisma, input: KothSea
     const kingGenericBefore = kingGoingIn ? getRosterPlayerIds(genericOf(kingGoingIn).playerData) : []
     return { kingGoingIn, games, baseScores, kingPlayers, kingGenericBefore }
   }
+
+  /** The season's standings rows, as the endpoint has them: the league page's id beside the season's own. */
+  const standingsKing = (leagueId: string, seasonId: string, year: number) =>
+    readStandingsKing(leagueId, year, db.table('redraftRoster').filter((r) => r.seasonId === seasonId).map((r) => ({ rosterId: `page-${r.id}`, seasonRosterId: String(r.id) })))
 
   const readHome = async (ctx: SimHookContext): Promise<KothWeekLog['home']> => {
     const ownerOfTeam = (rosterId: string | null | undefined) => String(db.table('redraftRoster').find((r) => r.id === rosterId)?.ownerId ?? 'no-such-team')
@@ -326,6 +335,7 @@ export async function playKingOfTheHillSeason(db: InMemoryPrisma, input: KothSea
         record.king = topSeed
       }
       log.home = await readHome(ctx)
+      log.standings = await standingsKing(ctx.leagueId, ctx.seasonId, ctx.seasonYear)
     },
     afterBracketDrawn: async (ctx) => { homeAtBracket = await readHome(ctx) },
     afterPlayoffWeek: async (ctx) => {
@@ -363,7 +373,7 @@ export async function playKingOfTheHillSeason(db: InMemoryPrisma, input: KothSea
         g.homeBase = over(g.homeRosterId)
         g.awayBase = over(g.awayRosterId)
       }
-      playoffs.push({ week: ctx.week, ...snap, ...ran, home: await readHome(ctx), titleGames, resting })
+      playoffs.push({ week: ctx.week, ...snap, ...ran, home: await readHome(ctx), standings: await standingsKing(ctx.leagueId, ctx.seasonId, ctx.seasonYear), titleGames, resting })
     },
     afterSeasonFinalized: async (ctx) => {
       // The production chain: it settles the last round's crown, crowns the champion and opens the offseason.
@@ -383,6 +393,10 @@ export async function playKingOfTheHillSeason(db: InMemoryPrisma, input: KothSea
     league: { ...db.table('league').find((r) => r.id === result.leagueId)! },
     rosters: db.table('redraftRoster').filter((r) => r.seasonId === result.seasonId).map((r) => ({ ...r })),
     statusAfterRenewal: await readKingOfTheHillStatus(result.leagueId),
+    standingsAfterRenewal: {
+      played: await standingsKing(result.leagueId, result.seasonId, result.seasonYear),
+      next: newSeason ? await standingsKing(result.leagueId, String(newSeason.id), result.seasonYear + 1) : null,
+    },
     newSeasonRun,
   }
   return { result, regular, playoffs, homeAtBracket, bid, champion, finalState, statusAtEnd, end }
