@@ -1,4 +1,5 @@
 import { kickoffText, weekdayEs } from './kickoffText'
+import { LEFT_OUT_RULES_PATTERN, leftOutRulesNoteEs } from './leftOutRulesNote'
 import { ageText } from './shellCopy'
 
 /** Shared Core navigation copy. The source labels remain the English fallback. */
@@ -1825,6 +1826,7 @@ const spanishPatterns: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
     /^This league's own (.+) value board is not available \((.+)\), so the wire is priced on the basis below instead\.$/,
     (m) => `La tabla de valor de ${m[1]} de esta liga no está disponible (${coreUiCopy(`${m[2]}.`, 'es').replace(/[.]$/, '')}), así que los agentes libres se valoran con la base de abajo.`,
   ],
+  [LEFT_OUT_RULES_PATTERN, leftOutRulesNoteEs],
   [
     /^Values still lean on the (.+) season while this one has few games; each add shows what its value rests on\.$/,
     (m) => `Los valores todavía se apoyan en la temporada ${m[1]} mientras esta tiene pocos partidos; cada alta muestra en qué se apoya su valor.`,

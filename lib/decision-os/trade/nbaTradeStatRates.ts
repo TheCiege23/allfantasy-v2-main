@@ -3,6 +3,7 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { normalizeNbaGameStats } from '@/lib/scoring-runtime/dailySportStatNormalization'
 import { easternCalendarDay } from '@/lib/sports-data/easternGameDay'
+import type { DailySportFormBlob } from '@/lib/projections/dailySportForm'
 
 const labels: Record<string, string> = {
   nba_ejections: 'ejections',
@@ -19,6 +20,27 @@ const labels: Record<string, string> = {
 
 export function nbaTradeStatsRequiringGames(weights: Record<string, number>) {
   return Object.entries(labels).filter(([key]) => weights[key]).map(([key, label]) => ({ key, label }))
+}
+
+/** Games a player needs before his single-game bonuses are read as a rate. */
+const MIN_BONUS_GAMES = 3
+
+/**
+ * How often each player earns a single-game bonus, from the nightly form sums (`dailySportForm.ts`: every regular-season
+ * game's line, already normalized per game). `uncounted`: bonuses those sums cannot answer yet — none stored, or stored
+ * before the normalizer counted the 40/50-point kind, which the defensive-rebound sum it gained with them shows.
+ */
+export function nbaGameBonusRates(form: DailySportFormBlob | null, season: number, keys: readonly string[]) {
+  const usable = form && !form.basis && (form.season === season || form.season === season - 1) ? form : null
+  const players = Object.entries(usable?.players ?? {})
+  const countsMarks = players.some(([, player]) => player.ss.dreb !== undefined)
+  const counted = keys.filter((key) => players.length > 0 && (key.endsWith('_dbl') || countsMarks))
+  const rates = new Map<string, Record<string, number>>()
+  for (const [id, player] of players) {
+    if (player.sg < MIN_BONUS_GAMES) continue
+    rates.set(id, Object.fromEntries(counted.map((key) => [key, (player.ss[key] ?? 0) / player.sg])))
+  }
+  return { rates, counted, uncounted: keys.filter((key) => !counted.includes(key)) }
 }
 
 function record(value: unknown): Record<string, unknown> {

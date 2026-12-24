@@ -27,7 +27,8 @@ import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import { computeLeagueProjectedPoints, extractScoringSettings, hasScoringRules } from '@/lib/projections/leagueScoring'
 import { resolveVenueForTeam } from '@/lib/weather/venueResolver'
 import { resolveSportsWeek, type SportsWeek } from './sportsWeek'
-import { describeScoringDifferences, hasIdpScoring, isIdpPosition } from './scoringNotes'
+import { leagueScoringNotes } from './leagueScoringNotes'
+import { hasIdpScoring, isIdpPosition } from './scoringNotes'
 import type { TaxiTenure } from './taxiTenure'
 import { loadTaxiTenureView } from '@/lib/taxi/taxiMaxYears'
 import { loadKnownYearsExp } from '@/lib/roster-lineup-engine/playerYearsExp'
@@ -1958,7 +1959,7 @@ async function loadMyTeamData(
    */
   const projectedIds = starterIds.filter((id) => id !== '0')
 
-  const scoringNotes = describeScoringDifferences(scoringSettings)
+  const scoringNotes = leagueScoringNotes({ sport, settings: league.settings, platform: league.platform }, scoringSettings)
   const nativeSections=getNormalizedLineupSections(pd)
   const nativeIdsAligned=JSON.stringify(nativeSections.starters.map(p=>String(p.id)))===JSON.stringify(starterIds)
   if (String(sport).toUpperCase() === 'NCAAF') {

@@ -42,6 +42,7 @@ import { dollarValue, FULL_SEASON_TEAM_GAMES, KEEPER_OPTION_BASIS, KEEPER_OPTION
 import { keeperCostsNote, keeperCostText, keeperGapNote, settleKeeperDeal } from './keeperDeal'
 import { boardFaabBasis, boardFaabValue, faabLineName, type LeagueFaab } from './boardFaabValue'
 import { roundCostOnChart } from '@/lib/keeper/roundCostOnChart'
+import { leftOutRulesNote } from '@/lib/core-app/leftOutRulesNote'
 
 /** Sports this grade covers. Soccer's board comes from its match rows, not projections (`./soccerBoard.ts`). */
 export type PointsGradedSport = 'NBA' | 'NCAAB' | 'NHL' | 'MLB' | 'SOCCER'
@@ -140,6 +141,10 @@ export type SportPointsContext = {
   scoringBasis: 'league' | 'default' | 'default_in_league' | 'partial_fantrax_soccer'
   teams: number
   teamCountAssumed?: boolean
+  /** Set when an imported league is scored by its host's own rules: the ones left out, in plain words (may be empty). */
+  rulesLeftOut?: readonly string[]
+  /** With `rulesLeftOut`: double-doubles and other single-game bonuses are in `perGame`, from each player's games. */
+  gameBonusesCounted?: boolean
   /**
    * What `perGame` measures: fantasy points, or — in a category league — the sum of the player's per-game
    * category scores (`./sportCategoryValue.ts`). Absent means points.
@@ -234,7 +239,7 @@ export const SEASON_PICK_BASIS =
 const round1 = (n: number) => Math.round(n * 10) / 10
 
 export function sportPointsBasis(
-  ctx: Pick<SportPointsContext, 'sport' | 'window' | 'scoringBasis' | 'teams' | 'teamCountAssumed' | 'valueKind' | 'categoryList' | 'verifiedSoccerOwnGoals' | 'publishedSoccerPoints' | 'replacementSlots' | 'replacementWireEstimated'>,
+  ctx: Pick<SportPointsContext, 'sport' | 'window' | 'scoringBasis' | 'teams' | 'teamCountAssumed' | 'valueKind' | 'categoryList' | 'verifiedSoccerOwnGoals' | 'publishedSoccerPoints' | 'replacementSlots' | 'replacementWireEstimated' | 'rulesLeftOut' | 'gameBonusesCounted'>,
 ): string {
   const label = SPORT_LABEL[ctx.sport]
   const teamCountNote = ctx.teamCountAssumed ? ` This league has no verified team count. The grade uses ${ctx.teams} teams.` : ''
@@ -288,7 +293,10 @@ export function sportPointsBasis(
         : ctx.scoringBasis === 'partial_fantrax_soccer'
           ? 'scored on supported Fantrax Soccer rules. Some categories are omitted because their stats or rules cannot be reproduced'
           : `scored on AllFantasy’s default ${label} points for a ${ctx.teams}-team league with standard lineups`
-  const bonus = ctx.sport === 'NBA' || ctx.sport === 'NCAAB' ? ' Double-double and triple-double bonuses are not projected.' : ''
+  const leftOut = leftOutRulesNote(ctx.rulesLeftOut)
+  const bonus = ctx.rulesLeftOut
+    ? `${ctx.gameBonusesCounted ? ' Double-doubles and other single-game bonuses count at the rate each player has earned them in his games.' : ''}${leftOut ? ` ${leftOut}` : ''}`
+    : ctx.sport === 'NBA' || ctx.sport === 'NCAAB' ? ' Double-double and triple-double bonuses are not projected.' : ''
   // A quality start is a one-game test that a season line cannot pass or fail.
   const qs = mlb ? ' Quality starts are not projected.' : ''
   // Soccer's board blends two seasons and scales to club matches (`./soccerBoard.ts`).

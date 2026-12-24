@@ -1,5 +1,5 @@
 import { bestLineup, type ScenarioModel, type ScenarioPlayer } from './outlookScenario'
-import { describeScoringDifferences } from './scoringNotes'
+import { leagueScoringNotes } from './leagueScoringNotes'
 
 /**
  * War Room phase 3 — the league's format brief: what THIS league's rules reward, and where it is won.
@@ -13,7 +13,7 @@ import { describeScoringDifferences } from './scoringNotes'
  *
  * ⚠ EVERY NUMBER IS READ OFF THE LEAGUE'S OWN DATA. Starters and free agents are Season Outlook's
  * roster model (`ScenarioModel`, DB-backed, league-scored on one projection week); the scoring lines
- * are `describeScoringDifferences`, which reads only the league's own `scoring_settings` and says
+ * are `leagueScoringNotes`, which reads only the league's own `scoring_settings` and says
  * nothing about a key the league did not record. Nothing comes from a format label.
  *
  * ⚠ YOUR TEAM AGAINST THE LEAGUE, NEVER AGAINST A NAMED RIVAL. The comparison is to the league
@@ -132,6 +132,8 @@ export function buildFormatBrief(args: {
   model: ScenarioModel | null
   /** `extractScoringSettings(league.settings)`. */
   scoringSettings: Record<string, unknown> | null
+  /** The league itself, so a basketball rulebook is not described as football. Absent: read as football. */
+  league?: { sport: string | null; settings: unknown; platform?: string | null }
   playoffTeams: number | null
   byeTeams: number | null
   playoffStartWeek: number | null
@@ -143,7 +145,7 @@ export function buildFormatBrief(args: {
   return {
     lineup,
     twoQb: lineup.some((r) => TWO_QB_SLOTS.has(r.slot)) || (lineup.find((r) => r.slot === 'QB')?.count ?? 0) >= 2,
-    scoringNotes: describeScoringDifferences(args.scoringSettings),
+    scoringNotes: leagueScoringNotes(args.league ?? { sport: null, settings: null }, args.scoringSettings),
     scarcity: args.model ? measureScarcity(args.model) : [],
     calendar: {
       playoffTeams: args.playoffTeams,

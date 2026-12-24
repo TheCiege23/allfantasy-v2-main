@@ -28,7 +28,9 @@ import { blendWeight } from '@/lib/af-projections/seasonBlend'
 import { prisma } from '@/lib/prisma'
 import { buildLeagueStatScorer, type LeagueStatScorer } from '@/lib/redraft/scoringEngine'
 import { resolveLeagueScoringRules } from '@/lib/redraft/leagueScoringRules'
-import { loadObservedNbaTradeRates, nbaTradeStatsRequiringGames } from './nbaTradeStatRates'
+import { NBA_GAME_BONUSES } from '@/lib/redraft/importedProScoring'
+import { readDailySportForm } from '@/lib/projections/dailySportFormStore'
+import { loadObservedNbaTradeRates, nbaGameBonusRates, nbaTradeStatsRequiringGames } from './nbaTradeStatRates'
 import { readImportedPointsWeights, scoreImportedPoints, type NhlTimeOnIceTier } from './importedPointsScoring'
 import { readImportedCategoryRules } from './importedCategoryRules'
 import { weeklyFormat } from '@/lib/core-app/weeklyCapabilities'
@@ -251,7 +253,9 @@ const OPEN_CATEGORY_PRESETS: Partial<Record<PointsGradedSport, readonly SportSco
 }
 
 type Valuation =
-  | { kind: 'points'; scorer: LeagueStatScorer; importedNba?: Record<string, number>; importedNhl?: { weights: Record<string, number>; tier?: NhlTimeOnIceTier } }
+  | { kind: 'points'; scorer: LeagueStatScorer; importedNba?: Record<string, number>; importedNhl?: { weights: Record<string, number>; tier?: NhlTimeOnIceTier }
+      /** An imported league whose uncountable rules are named rather than refused (Sleeper NBA). */
+      rulesLeftOut?: string[]; gameBonuses?: string[] }
   | { kind: 'categories'; categories: readonly CategoryDefinition[] }
 
 /**
@@ -293,8 +297,12 @@ function valuationFor(
     const categories = getCategoryPresetDefinitions(format)
     if (categories?.length) return { kind: 'categories', categories }
   }
-  const scorer = buildLeagueStatScorer({ sport, settings: league?.settings ?? null, verifiedSoccerOwnGoals })
-  return scorer ? { kind: 'points', scorer } : { refuse: `No ${sport} scoring is configured, so this deal cannot be graded.` }
+  const rulebook = { sport, settings: league?.settings ?? null, verifiedSoccerOwnGoals, platform: league?.platform }
+  const scorer = buildLeagueStatScorer(rulebook)
+  // The scorer above already reads a Sleeper NBA league's own rules; this keeps what it could not count, and what needs game lines.
+  const rules = sport === 'NBA' && league ? resolveLeagueScoringRules(rulebook) : null
+  return scorer ? { kind: 'points', scorer, ...(rules?.rulesLeftOut
+    ? { rulesLeftOut: rules.rulesLeftOut, gameBonuses: Object.keys(NBA_GAME_BONUSES).filter((key) => rules.overrides[key]) } : {}) } : { refuse: `No ${sport} scoring is configured, so this deal cannot be graded.` }
 }
 
 async function withObservedNhlStats(lines: BoardLine[], valuation: Valuation, season: number, now: Date,
@@ -429,7 +437,17 @@ export async function loadSportPointsBase(args: {
       if (!tradeLines.length) return { ok: false, reason: 'No NBA player has enough verified games covering all of this league’s scoring rules.', valuationGap: 'missing_projections' }
     }
   }
-  const finished = await finishBoard({ sport, league, valuation: sourcedValuation, season, games, lines: tradeLines, verifiedSoccerOwnGoals, publishedSoccerPoints: Boolean(published), rosterProvider: provider, rosterRows, campusOnly: Boolean(campus), projectionOnly, includeScheduleEvidence: args.includeScheduleEvidence })
+  let rulesLeftOut = sourcedValuation.kind === 'points' ? sourcedValuation.rulesLeftOut : undefined
+  let gameBonusesCounted = false
+  if (rulesLeftOut && sourcedValuation.kind === 'points' && sourcedValuation.gameBonuses?.length) {
+    // The same nightly per-player sums My Team projects from. A player without enough games keeps his line with no bonus.
+    const form = await readDailySportForm(prisma, 'NBA', now).catch(() => null)
+    const bonuses = nbaGameBonusRates(form, season, sourcedValuation.gameBonuses)
+    gameBonusesCounted = bonuses.counted.length > 0
+    rulesLeftOut = [...bonuses.uncounted.map((key) => NBA_GAME_BONUSES[key]!), ...rulesLeftOut]
+    tradeLines = tradeLines.map((line) => ({ ...line, stats: { ...line.stats, ...bonuses.rates.get(line.id) } }))
+  }
+  const finished = await finishBoard({ sport, league, rulesLeftOut, gameBonusesCounted, valuation: sourcedValuation, season, games, lines: tradeLines, verifiedSoccerOwnGoals, publishedSoccerPoints: Boolean(published), rosterProvider: provider, rosterRows, campusOnly: Boolean(campus), projectionOnly, includeScheduleEvidence: args.includeScheduleEvidence })
   if (projectionOnly) return finished
   if (finished.ok && league && league.season === season) {
     const deals = await loadCompletedSportDeals(sport, season, league.leagueType).catch(() => [])
@@ -825,9 +843,7 @@ async function loadSnapshotLines(
   const scoringStats = (rates: Record<string, unknown>) => {
     const { stats } = normalize(rates)
     // Derived from ONE game's line by the normalizer; on a season average they would fire every night.
-    delete stats.dbl_dbl
-    delete stats.trpl_dbl
-    delete stats.quad_dbl
+    for (const key of Object.keys(NBA_GAME_BONUSES)) delete stats[key]
     // NHL rate bonuses are per game too: on an average line they would score the season's rate.
     delete stats.g_sv_pct_bonus
     delete stats.g_gaa_bonus
@@ -943,6 +959,8 @@ async function loadSnapshotLines(
 
 /** Value every line under the league's scoring, then build the board, its readiness and its waiver wire. */
 async function finishBoard(args: {
+  rulesLeftOut?: string[]
+  gameBonusesCounted?: boolean
   sport: PointsGradedSport
   league: SportPointsLeague | null
   valuation: Valuation
@@ -1121,6 +1139,7 @@ async function finishBoard(args: {
         ...(games.scheduleKnown ? {} : { scheduleKnown: false }),
       },
       scoringBasis,
+      ...(args.rulesLeftOut ? { rulesLeftOut: args.rulesLeftOut, gameBonusesCounted: Boolean(args.gameBonusesCounted) } : {}),
       ...(verifiedSoccerOwnGoals ? { verifiedSoccerOwnGoals } : {}),
       ...(args.publishedSoccerPoints ? { publishedSoccerPoints: true } : {}),
       teams,

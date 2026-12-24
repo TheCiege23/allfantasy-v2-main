@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client'
 
+import { leftOutRulesNote } from '@/lib/core-app/leftOutRulesNote'
 import { findMyRoster } from '@/lib/core-app/myRoster'
 import { canFillSlotForSport, isStartableInSport } from '@/lib/core-app/sportSlotEligibility'
 import { startingSeats } from '@/lib/core-app/slotEligibility'
@@ -223,6 +224,8 @@ export async function loadSeasonRateWaiverBoard(args: {
     ...(boardNote ? [boardNote] : []),
     waiverBasisSentence(basis, sport, onBoard ? { categoryList: onBoard.ctx.valueKind === 'categories' ? (onBoard.ctx.categoryList ?? 'as configured') : null } : null),
   ]
+  const leftOut = leftOutRulesNote(onBoard?.ctx.rulesLeftOut)
+  if (leftOut) notes.push(leftOut)
   if (onBoard?.ctx.window.baselineSeasonLabel) {
     notes.push(`Values still lean on the ${onBoard.ctx.window.baselineSeasonLabel} season while this one has few games; each add shows what its value rests on.`)
   }
