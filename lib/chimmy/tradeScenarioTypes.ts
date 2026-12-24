@@ -154,6 +154,7 @@ export type WaiverScenarioUnresolvedReason =
   | 'no_viewer_roster'
   | RosterIdsUnreadable
   | 'add_not_found'
+  | 'add_unavailable'
   | 'add_rostered'
   | 'drop_not_on_roster'
   | 'ambiguous_player'

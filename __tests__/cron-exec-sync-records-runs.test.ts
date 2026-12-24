@@ -18,6 +18,7 @@ const runExternalMatchupParityMock = vi.hoisted(() => vi.fn())
 const runFantraxMatchupParityMock = vi.hoisted(() => vi.fn())
 const refreshProfilesMock = vi.hoisted(() => vi.fn())
 const materializeDraftsMock = vi.hoisted(() => vi.fn())
+const alignFantraxMock = vi.hoisted(() => vi.fn())
 const recordSyncJobRunMock = vi.hoisted(() => vi.fn())
 const withSyncJobRunMock = vi.hoisted(() => vi.fn())
 
@@ -36,6 +37,7 @@ vi.mock('@/lib/psychological-profiles/ProfileRefreshService', () => ({
 vi.mock('@/lib/sleeper/sync/materializeSleeperDraftSessions', () => ({
   materializeSleeperDraftSessions: materializeDraftsMock,
 }))
+vi.mock('@/lib/league-import/fantrax/fantraxSeasonCalendar', () => ({ alignFantraxSeasonCalendars: alignFantraxMock }))
 vi.mock('@/lib/production-health/syncJobRunTelemetry', () => ({
   recordSyncJobRun: recordSyncJobRunMock,
   withSyncJobRun: withSyncJobRunMock,
@@ -70,6 +72,7 @@ describe('exec-sync heartbeat run recording', () => {
     runFantraxMatchupParityMock.mockResolvedValue({})
     refreshProfilesMock.mockResolvedValue({ leaguesProfiled: 0, managersProfiled: 0 })
     materializeDraftsMock.mockResolvedValue({})
+    alignFantraxMock.mockResolvedValue({ checked: 4, corrected: 1 })
     recordSyncJobRunMock.mockResolvedValue(undefined)
     // Faithful stand-in: run the body, hand the extractor its result, return it.
     withSyncJobRunMock.mockImplementation(async (_ctx, fn, extract) => {
@@ -153,6 +156,19 @@ describe('exec-sync heartbeat run recording', () => {
     expect(extract({ summary: { ...SUMMARY, results: [
       { runKey: 'fantrax:private:2026', status: 'failed' },
     ] } }).warnings).toEqual(['Connected league sync: fantrax failed=1'])
+  })
+
+  it('corrects Fantrax season calendars for every league, records it, and survives its failure', async () => {
+    process.env[ENV] = 'true'
+    const { GET } = await import('@/app/api/cron/fantasy-os-exec-sync/route')
+    await expect((await GET(req())).json()).resolves.toMatchObject({ executed: true, fantraxCalendars: { checked: 4, corrected: 1 } })
+    expect(alignFantraxMock).toHaveBeenCalledWith()
+    const extract = withSyncJobRunMock.mock.calls[0]![2] as (r: unknown) => Record<string, unknown>
+    expect(extract({ summary: SUMMARY, fantraxCalendars: { checked: 4, corrected: 1 } }).metadata)
+      .toMatchObject({ fantraxCalendars: { checked: 4, corrected: 1 } })
+
+    alignFantraxMock.mockRejectedValue(new Error('no database'))
+    await expect((await GET(req())).json()).resolves.toMatchObject({ executed: true, fantraxCalendars: { error: 'no database' } })
   })
 
   it('reports success when no league failed', async () => {

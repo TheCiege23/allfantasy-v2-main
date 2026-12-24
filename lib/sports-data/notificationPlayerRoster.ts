@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { getAllPlayers } from '@/lib/api-cache/SleeperCacheLayer'
+import { withTimeout } from '@/lib/async-utils'
 import { isRuledOut } from '@/lib/core-app/injuryStatus'
 import { prisma } from '@/lib/prisma'
 import { getTeamInfo } from '@/lib/team-abbrev'
@@ -17,6 +18,23 @@ export async function loadNflNotificationRoster(): Promise<NflRosterDirectory> {
   // Team defenses are included in the same directory.
   if (!players?.BUF || !players?.SF || !players?.MIA) throw new Error('NFL roster directory is unavailable')
   return players
+}
+
+/** How long an answer waits for the older list once the fresh one has failed. */
+const OLDER_ROSTER_WAIT_MS = 3_000
+
+/**
+ * The same directory, for an answer somebody asked for.
+ *
+ * A notification nobody asked for is dropped when the list cannot be refreshed inside the hour. An answer
+ * is not: the last good copy still knows who has been off every roster for weeks, which is the mistake this
+ * guards. Null only when there is no copy at all.
+ */
+export async function loadNflRosterForAnswer(): Promise<NflRosterDirectory | null> {
+  const fresh = await loadNflNotificationRoster().catch(() => null)
+  if (fresh) return fresh
+  const older = await withTimeout(getAllPlayers(), OLDER_ROSTER_WAIT_MS).catch(() => null)
+  return older?.ok && older.value?.BUF && older.value?.SF ? older.value : null
 }
 
 export function currentNflRosterTeam(directory: NflRosterDirectory, playerId: string): string | null {
@@ -38,6 +56,19 @@ function unavailableStatus(status: unknown): boolean {
 export function eligibleNflRosterPlayer(directory: NflRosterDirectory, playerId: string): boolean {
   const row = directory[playerId.replace(/^sleeper:/, '')] as CatalogPlayer | undefined
   return currentNflRosterTeam(directory, playerId) != null && row?.active !== false && !unavailableStatus(row?.status)
+}
+
+/**
+ * Why the directory says a player cannot play for anyone this week: on no club, or on one but not active.
+ *
+ * ⚠ NULL FOR A PLAYER THE DIRECTORY DOES NOT LIST. That is a gap in our data, not a finding about him, and
+ * benching a real starter over it is the opposite mistake (see `lib/core-app/teamlessPlayer.ts`).
+ */
+export function nflRosterGap(directory: NflRosterDirectory, playerId: string): 'no_team' | 'inactive' | null {
+  const row = directory[playerId.replace(/^sleeper:/, '')] as CatalogPlayer | undefined
+  if (!row) return null
+  if (confirmedNflTeamless(directory, playerId)) return 'no_team'
+  return row.active === false || unavailableStatus(row.status) ? 'inactive' : null
 }
 
 type RecommendationPlayer = { playerId: string; team: string | null }

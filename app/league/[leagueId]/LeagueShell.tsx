@@ -1947,6 +1947,7 @@ export function LeagueShell({
           selectInitialTab={!nativeWorkspace}
           keeperSelectionOpen={keeperSelectionOpen}
           sourceLeagueId={sourceLinkLeagueId !== undefined ? sourceLinkLeagueId : league.platformLeagueId ?? null}
+          lastSyncedAt={league.lastSyncedAt}
           leagueActions={
             (activeTab !== 'commissioner' || isDynastyLeague(league)) && (
               <LeagueHomeActions

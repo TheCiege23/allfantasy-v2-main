@@ -94,7 +94,7 @@ const needs = (...entries: Array<[string, number, number?]>) => async () =>
 
 /** Discovery double including the third reason a league is listed: a roster with no redraft link. */
 const needsWithUnlinked =
-  (...entries: Array<{ leagueId: string; stale?: number; missing?: number; unlinked?: number }>) =>
+  (...entries: Array<{ leagueId: string; stale?: number; missing?: number; unlinked?: number; noSeason?: boolean }>) =>
   async () =>
     entries.map((e) => ({ stale: 0, missing: 0, unlinked: 0, ...e }))
 
@@ -273,6 +273,42 @@ describe('a season that is short of teams', () => {
     expect(query).toContain("<> ALL(${native}::text[])")
     // An archived team is never given a season roster, so it must not count as one that is missing.
     expect(query).toContain(`t."lifecycleState" <> 'ARCHIVED'`)
+  })
+})
+
+/* The query itself runs against a real database in missing-season.db.integration.test.ts. */
+describe('a league with no season at all', () => {
+  const run = (over: Partial<Parameters<typeof refreshRedraftRosterPlayersAfterSync>[0]>) =>
+    refreshRedraftRosterPlayersAfterSync({ results: [], maxLeagues: 10, budgetMs: 60_000, ...over })
+
+  it('🛑 is given one, and its players are not projected twice', async () => {
+    const materialize = vi.fn(async (_leagueId: string) => counts)
+    const createSeason = vi.fn(async (_leagueId: string) => ({ created: true, players: { playersDropped: 0, playersCreated: 30, playersRepaired: 0 } }))
+    const out = await run({
+      materialize, createSeason,
+      findLeaguesNeedingWork: needsWithUnlinked({ leagueId: 'none', unlinked: 12, noSeason: true }, { leagueId: 'linkOnly', unlinked: 1 }),
+    })
+    expect(createSeason.mock.calls.map(([id]) => id)).toEqual(['none'])
+    expect(materialize.mock.calls.map(([id]) => id)).toEqual(['linkOnly'])
+    expect(out).toMatchObject({ refreshed: 2, seasonsCreated: 1, playersCreated: 31, errors: [] })
+  })
+
+  it('one that cannot be created is reported, and does not stop the others', async () => {
+    const out = await run({
+      materialize: async () => counts,
+      createSeason: async () => { throw new Error('db down') },
+      findLeaguesNeedingWork: needsWithUnlinked({ leagueId: 'none', unlinked: 12, noSeason: true }, { leagueId: 'linkOnly', unlinked: 1 }),
+    })
+    expect(out).toMatchObject({ refreshed: 1, seasonsCreated: 0, errors: [{ leagueId: 'none', error: 'db down' }] })
+  })
+
+  it('🛑 is never created on the fallback list, where nothing has checked that it should be', async () => {
+    const createSeason = vi.fn()
+    await run({
+      results: [{ rosterChangedLeagueIds: ['L1'] }], createSeason, materialize: async () => counts,
+      findLeaguesNeedingWork: async () => { throw new Error('query timeout') },
+    })
+    expect(createSeason).not.toHaveBeenCalled()
   })
 })
 

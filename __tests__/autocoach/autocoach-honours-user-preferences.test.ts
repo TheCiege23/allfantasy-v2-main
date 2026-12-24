@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   aiSwapOn: true,
   teams: {} as Record<string, string>,
   startedTeams: new Set<string>(),
+  league: {} as Record<string, unknown>,
 }))
 
 // AI swap is off until the subscriber turns it on (lib/lineup-automation/aiSwapPolicy.ts).
@@ -48,6 +49,7 @@ vi.mock('@/lib/prisma', () => ({
         bestBallMode: false,
         autoCoachEnabled: true,
         starters: ['QB', 'RB'],
+        ...mocks.league,
       })),
     },
     autoCoachSetting: {
@@ -142,6 +144,7 @@ beforeEach(() => {
   mocks.aiSwapOn = true
   mocks.teams = {}
   mocks.startedTeams = new Set()
+  mocks.league = {}
 })
 
 describe('autoCoachSkipReason (pure)', () => {
@@ -208,5 +211,15 @@ describe('runAutoCoachForLeague', () => {
     mocks.prefs = { aggressiveness: 'conservative', confidenceThreshold: 100, minProjectionDelta: 50 }
     await runAutoCoachForLeague('L1')
     expect(mocks.swapLogs).toHaveLength(2)
+  })
+
+  it.each([
+    ['the provider flag an import keeps in settings', { settings: { best_ball: 1 } }],
+    ['the league type', { leagueType: 'best_ball' }],
+    ['the league column', { bestBallMode: true }],
+  ])('makes no swap in a best ball league, known by %s', async (_name, league) => {
+    mocks.league = league
+    await runAutoCoachForLeague('L1')
+    expect(mocks.swapLogs).toEqual([])
   })
 })
