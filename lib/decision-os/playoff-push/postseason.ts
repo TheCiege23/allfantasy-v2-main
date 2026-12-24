@@ -5,6 +5,9 @@ export type Round = {
   result: 'W' | 'L' | null
   scored: number | null
   allowed: number | null
+  weeks?: number[]
+  series?: { wins:number; losses:number }
+  positions?: Array<{position:string; delta:number}>
 }
 
 export type BracketGame = {
@@ -12,6 +15,8 @@ export type BracketGame = {
   a: string | null
   b: string | null
   winner: string | null
+  weeks?: number[]
+  series?: { homeWins:number; awayWins:number }
   scoreA?: number | null
   scoreB?: number | null
 }
@@ -27,6 +32,10 @@ export function titlePath(games: BracketGame[], id: string): Round[] {
     const scored = home ? g.scoreA : g.scoreB
     const allowed = home ? g.scoreB : g.scoreA
     rounds.push({ round:g.round, opponent, result,
+      ...(g.weeks?.length ? { weeks:g.weeks } : {}),
+      ...(g.series ? { series: {
+        wins:home?g.series.homeWins:g.series.awayWins, losses:home?g.series.awayWins:g.series.homeWins,
+      } } : {}),
       scored: result && Number.isFinite(scored) ? scored! : null,
       allowed: result && Number.isFinite(allowed) ? allowed! : null })
     if (result !== 'W') break
@@ -40,7 +49,7 @@ export function recap(round: Round, mean: number | null) {
   if (round.scored == null || round.allowed == null || !round.result) return null
   return {
     margin: round.scored - round.allowed,
-    vsNormal: mean != null ? round.scored - mean : null,
+    vsNormal: mean != null ? round.scored / (round.weeks?.length || 1) - mean : null,
   }
 }
 
@@ -64,7 +73,7 @@ export function importedPath(board: PlayoffBoard | null, season: number, id: str
   const mine = rounds.flatMap(r => [...r.byes, ...r.games.flatMap(g=>[g.a.team,g.b.team])]).filter(t=>t?.isYou)
   if (!mine.length || mine.some(t=>t?.id !== id)) return null
   const games = rounds.flatMap(r => r.games.filter(g=>g.isYours && (g.place == null || g.place===1)).map(g=>({
-    round: r.round, a:g.a.team?.id ?? null, b:g.b.team?.id ?? null,
+    round: r.round, weeks:g.weeks, a:g.a.team?.id ?? null, b:g.b.team?.id ?? null,
     winner:g.state==='final' ? g.winnerId : null, scoreA:g.a.score, scoreB:g.b.score,
   })))
   const bracket: NonNullable<PushEvidence['bracket']> = {
@@ -74,4 +83,17 @@ export function importedPath(board: PlayoffBoard | null, season: number, id: str
     nextOpponents: board.you.afterNext?.opponents.map(t=>t.name) ?? [],
   }
   return { bracket, rounds:titlePath(games,id) }
+}
+
+export function scoringDetails(value:unknown) {
+  if (!value || typeof value!=='object') return {}
+  const { scoredWeeks,series } = value as {scoredWeeks?:unknown;series?:{homeWins?:unknown;awayWins?:unknown}}
+  const weeks = Array.isArray(scoredWeeks) && scoredWeeks.every(w=>Number.isInteger(w) && w>0)
+    ? [...new Set<number>(scoredWeeks)] : []
+  const wins = (n:unknown):n is number=>typeof n==='number' && Number.isInteger(n) && n>=0
+  return {
+    weeks,
+    ...(series && wins(series.homeWins) && wins(series.awayWins)
+      ? { series:{homeWins:series.homeWins,awayWins:series.awayWins} } : {}),
+  }
 }

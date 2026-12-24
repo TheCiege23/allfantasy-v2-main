@@ -165,14 +165,25 @@ export function PlayoffPush({league:l}: { league: OutlookLeague }) {
       return <article key={r.round}>
         <small>{copy.round}{r.round} · {r.result ? copy.roundResult(r.result) : copy.pending}</small>
         <h3>{name(r.opponent)}</h3>
+        {r.series && <p>{copy.series} · {r.series.wins}–{r.series.losses}</p>}
         {stats && <><b>{r.scored} – {r.allowed}</b>
           <div className="af-push-scores" aria-hidden="true">
             {[r.scored!,r.allowed!].map((v,j)=><i key={j} style={{width: Math.max(0,v)*100/Math.max(1,r.scored!,r.allowed!)+'%'}}/>)}
           </div>
-          <p>{stats.margin === 0 ? (copy.tiebreak) :
-            (copy.margin) + stats.margin.toFixed(2)}</p>
+          <p>{stats.margin === 0 && !r.series ? copy.tiebreak :
+            (r.series ? copy.aggregateMargin : copy.margin) + stats.margin.toFixed(2)}</p>
           {stats.vsNormal != null && <p>{stats.vsNormal>0?'+':''}{stats.vsNormal.toFixed(2)}
-            {copy.vsRegular}</p>}</>}
+            {r.weeks && r.weeks.length>1 ? copy.perPeriod : copy.vsRegular}</p>}
+          {!!r.positions?.length && <details>
+            <summary>{copy.byPosition}</summary>
+            {r.positions.map(group=><div className="af-push-delta" key={group.position}>
+              <span>{group.position}</span>
+              <div aria-hidden="true"><i data-negative={group.delta<0}
+                style={{width:Math.abs(group.delta)*50/Math.max(1,...r.positions!.map(g=>Math.abs(g.delta)))+'%'}}/></div>
+              <b>{group.delta>0?'+':''}{group.delta.toFixed(2)}</b>
+            </div>)}
+          </details>}
+        </>}
       </article>
     })}</div> : !l.weeksRemaining && <p>{copy.noRounds}</p>}
     {l.weeksRemaining > 0 && you.modelled && !l.focus && <p>{copy.noPaths}</p>}

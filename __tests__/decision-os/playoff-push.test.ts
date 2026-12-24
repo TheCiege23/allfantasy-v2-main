@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { difficulty, race, winBounds } from '../../lib/decision-os/playoff-push/race'
 import type { PlayoffBoard } from '../../lib/core-app/playoffBoardModel'
-import { importedPath, titlePath, recap } from '../../lib/decision-os/playoff-push/postseason'
+import { positionReport } from '../../lib/decision-os/playoff-push/positionReport'
+import { importedPath, titlePath, recap, scoringDetails } from '../../lib/decision-os/playoff-push/postseason'
 import { weeklyScopeKey, weeklyFormat, canCertifyWeeklyPlayoffStatus } from '../../lib/core-app/weeklyCapabilities'
 import type { SimInput } from '../../lib/core-app/outlookSim'
 
@@ -72,4 +73,22 @@ it('checks season, claimed team, actual bracket state and placement before attac
   expect(importedPath(board,2025,'1')).toBeNull()
   expect(importedPath(board,2026,'2')).toBeNull()
   expect(importedPath({...board,state:'projected'},2026,'1')).toBeNull()
+})
+
+it('compares scores per period and respects the official series winner despite aggregate points',()=>{
+  const [round]=titlePath([{round:1,a:'a',b:'b',winner:'b',scoreA:310,scoreB:305,
+    ...scoringDetails({scoredWeeks:[9,10,11],series:{homeWins:1,awayWins:2}})}],'b')
+  expect(round.series).toEqual({wins:2,losses:1})
+  expect(round.result).toBe('W')
+  expect(recap(round,100)?.vsNormal).toBeCloseTo(1.6667)
+})
+it('requires complete finalized position totals for both sides',()=>{
+  const r={round:1,result:'L' as const,opponent:'b',weeks:[7],scored:65,allowed:69}
+  const line=(position:string,points:number)=>({week:7,playerId:position,position,points,isFinalized:true})
+  const mine=[line('QB',35),line('WR',30)]
+  const theirs=[line('QB',20),line('WR',49)]
+  expect(positionReport(r,mine,theirs)).toEqual([{position:'QB',delta:15},{position:'WR',delta:-19}])
+  expect(positionReport({...r,allowed:70},mine,theirs)).toEqual([])
+  expect(positionReport({...r,weeks:[7,8]},mine,theirs)).toEqual([])
+  expect(positionReport(r,mine,[theirs[0],{...theirs[1],isFinalized:false}])).toEqual([])
 })

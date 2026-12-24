@@ -1,7 +1,9 @@
 import 'server-only'
+import { nativeSeatMap, NATIVE_PLAYER_SCORE_SOURCE } from '@/lib/redraft/nativePlayerWeeklyScores'
+import { positionReport } from './positionReport'
 import { prisma } from '@/lib/prisma'
 import { rosterIdOf, storedBracketGames } from '@/lib/league-import/sleeper/bracketPlacements'
-import { importedPath, titlePath, type PushEvidence } from './postseason'
+import { importedPath, scoringDetails, titlePath, type PushEvidence } from './postseason'
 
 // Only called for the authenticated viewer's selected Outlook league.
 // Never return owner IDs, waiver details, last-login times or private activity.
@@ -34,22 +36,26 @@ export async function readPushEvidence(leagueId: string, season: number, platfor
     const row = await prisma.redraftSeason.findFirst({
       where: { leagueId, season, status: { in: ['playoffs','complete','completed'] }, rosters: { some: { id } } },
       select: {
+        rosters: { select: { id:true } },
         playoffSeeds: { where: { rosterId: id }, select: { seed: true } },
         playoffMatchups: {
           where: { metadata: { path: ['bracketType'], equals: 'championship' }, round: { roundNumber: { lt: 100 } } },
           select: { homeRosterId: true, awayRosterId: true, winnerRosterId: true, status: true,
-            homeScore: true, awayScore: true, round: { select: { roundNumber: true } } },
+            metadata: true, homeScore: true, awayScore: true, round: { select: { roundNumber: true } } },
         },
       },
     }).catch(() => null)
     if (row) {
       data.seed = row.playoffSeeds[0]?.seed ?? null
       data.rounds = titlePath(row.playoffMatchups.map(m => ({
-        round: m.round.roundNumber, a: m.homeRosterId, b: m.awayRosterId,
+        ...scoringDetails(m.metadata), round: m.round.roundNumber, a: m.homeRosterId, b: m.awayRosterId,
         winner: m.status === 'final' ? m.winnerRosterId : null,
         scoreA: m.homeScore == null ? null : Number(m.homeScore),
         scoreB: m.awayScore == null ? null : Number(m.awayScore),
       })), id)
+      if (data.rounds.some(r=>r.result && r.weeks?.length)) {
+        await addPositionReports(data,leagueId,season,id,row.rosters.map(r=>r.id)).catch(()=>undefined)
+      }
     }
   } else if (platform === 'sleeper' && rosterIdOf(id) != null) {
     const rows = await prisma.$queryRaw<Array<{ bracket: unknown }>>`
@@ -63,4 +69,29 @@ export async function readPushEvidence(leagueId: string, season: number, platfor
       .map(g => ({ round: g.r!, a: key(g.t1), b: key(g.t2), winner: key(g.w) })), key(id)!)
   }
   return data
+}
+
+async function addPositionReports(data:PushEvidence,leagueId:string,seasonYear:number,id:string,allIds:string[]) {
+  const ids = new Set([id,...data.rounds.map(r=>r.opponent)])
+  const seats = nativeSeatMap(allIds)
+  const weeks = [...new Set(data.rounds.flatMap(r=>r.weeks??[]))]
+  const [scores,players] = await Promise.all([
+    prisma.leaguePlayerWeeklyScore.findMany({
+      where:{leagueId,seasonYear,week:{in:weeks},isStarter:true,source:NATIVE_PLAYER_SCORE_SOURCE,
+        rosterId:{in:[...seats].filter(([,r])=>ids.has(r)).map(([seat])=>seat)}},
+      select:{week:true,playerId:true,rosterId:true,points:true,isFinalized:true},
+    }),
+    prisma.redraftRosterPlayer.findMany({
+      where:{rosterId:{in:[...ids]}},select:{rosterId:true,playerId:true,position:true},
+    }),
+  ])
+  const lines = (roster:string)=>scores.filter(s=>seats.get(s.rosterId)===roster).map(s=>{
+    const positions=new Set(players.filter(p=>p.rosterId===roster && p.playerId===s.playerId).map(p=>p.position))
+    return {...s,position:positions.size===1?[...positions][0]??null:null}
+  })
+  const own = lines(id)
+  for (const round of data.rounds) {
+    const groups = positionReport(round,own,lines(round.opponent))
+    if (groups.length) round.positions=groups
+  }
 }

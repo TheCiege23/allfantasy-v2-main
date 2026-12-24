@@ -26,3 +26,8 @@
 .af-push form { display:flex; align-items:center; gap:.65rem; flex-wrap:wrap }
 .af-push form input { display:block; border:1px solid #4382a9; background:#071428; color:#f4f2ec; padding:.65rem; border-radius:10px; min-height:44px; width:100%; max-width:14rem }
 .af-push form input:focus-visible { outline:3px solid #ffca63 }
+.af-push-delta { display:grid; grid-template-columns:3.8rem 1fr 4.5rem; gap:.5rem; align-items:center; font-variant-numeric:tabular-nums }
+.af-push-delta div { position:relative; background:linear-gradient(90deg,#213653 49.5%,#a5bed6 50%,#213653 50.5%); height:.6rem; border-radius:6px }
+.af-push-delta i { position:absolute; left:50%; height:100%; background:#62dbff }
+.af-push-delta i[data-negative=true] { left:auto; right:50%; background:#ffca63 }
+.af-push-delta b { text-align:right }
