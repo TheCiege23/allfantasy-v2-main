@@ -38,6 +38,7 @@ import {
 import { deriveCanonicalPlayerIdentity } from '@/lib/canonical/canonicalIdentity'
 import { normalizePlayerName, pickHeadshotFromRosterRows } from '@/lib/player-assets/headshotCandidateMatch'
 import { isPlaceholderHeadshot } from '@/lib/player-assets/apiSportsPlaceholder'
+import { noteUnansweredPhotoSource } from '@/lib/providers/theSportsDbSweep'
 
 export type HeadshotProvider =
   | 'clearsports'
@@ -447,7 +448,11 @@ async function resolveFromProviders(
   // ── 2. SportsDB ──
   // Per-player headshot search. The provider's name index is unforgiving with
   // apostrophes / periods / hyphens, so we try several variants before giving up.
-  const nameCandidates = buildNameSearchVariants(input.name, targetName)
+  // A spelling that differs from an earlier one only in capitals cannot find anybody new, and it doubled the
+  // searches spent on every player without a photo, so it is dropped.
+  const nameCandidates = buildNameSearchVariants(input.name, targetName).filter(
+    (name, i, all) => all.findIndex((other) => other.toLowerCase() === name.toLowerCase()) === i,
+  )
   // ⚠ Ask each provider whether it covers this sport BEFORE calling it. `api-chain` does; this
   // resolver called `.fetch` directly and skipped the check, so every NBA/MLB/NHL/NCAAB/soccer
   // lookup reached api-sports, which only knows American football — 163 players were given a
@@ -515,6 +520,7 @@ async function resolveFromProviders(
         }
       } catch {
         /* swallow — provider may be down or unconfigured */
+        noteUnansweredPhotoSource('apisports')
       }
     }
   }

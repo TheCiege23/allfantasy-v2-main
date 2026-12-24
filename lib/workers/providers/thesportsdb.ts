@@ -3,6 +3,7 @@ import { apiChainSportToDbSport, toApiChainSport, type ApiFetchParams, type ApiP
 import { getTheSportsDbApiKeyOrFallback } from '@/lib/env/sports-media-keys'
 import { pickHeadshotCandidate } from '@/lib/player-assets/headshotCandidateMatch'
 import { normalizeTheSportsDbImageUrl } from '@/lib/player-assets/imageUrlHygiene'
+import { theSportsDbJson } from '@/lib/providers/theSportsDbSweep'
 
 const THESPORTSDB_LEAGUE_IDS = {
   NFL: '4391',
@@ -68,12 +69,10 @@ async function fetchTheSportsDb(path: string, params?: Record<string, string>): 
   Object.entries(params ?? {}).forEach(([key, value]) => {
     if (value) url.searchParams.set(key, value)
   })
-  const response = await fetch(url.toString(), {
+  return (await theSportsDbJson(url.toString(), {
     method: 'GET',
     headers: { Accept: 'application/json' },
-  })
-  if (!response.ok) return null
-  return (await response.json()) as Record<string, unknown>
+  })) as Record<string, unknown> | null
 }
 
 function asRows<T = Record<string, unknown>>(data: Record<string, unknown> | null, key: string): T[] {
