@@ -76,6 +76,18 @@ describe('SwapNow', () => {
     expect(sent(mock, 1)).toEqual({ url: '/api/chimmy/actions/confirm', body: { token: 'signed-token' } })
   })
 
+  it('the card has focus the moment it is on screen, not a beat later', async () => {
+    server({ ok: true, card: CARD, cautions: [] })
+    const { container } = render(<SwapNow {...props} onSaved={vi.fn()} />)
+    const focusedOnArrival: boolean[] = []
+    new MutationObserver(() => {
+      const card = container.querySelector('.af-swapnow-card')
+      if (card && focusedOnArrival.length === 0) focusedOnArrival.push(document.activeElement === card)
+    }).observe(container, { childList: true, subtree: true })
+    await openCard()
+    expect(focusedOnArrival).toEqual([true])
+  })
+
   it('Cancel drops the card, sends nothing more, and puts focus back on the button', async () => {
     const mock = server({ ok: true, card: CARD, cautions: [] })
     render(<SwapNow {...props} onSaved={vi.fn()} />)
