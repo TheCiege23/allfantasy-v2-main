@@ -8,6 +8,7 @@ import { fetchEspnActivityForSync } from "@/lib/league-import/espn/EspnLeagueFet
 import { fetchYahooActivityForSync } from "@/lib/league-import/yahoo/YahooLeagueFetchService"
 import { fetchMflActivityForSync } from "@/lib/league-import/mfl/MflLeagueFetchService"
 import { runImportedLeagueNormalizationPipeline } from "@/lib/league-import/ImportedLeagueNormalizationPipeline"
+import { isFantraxAccessRefusal } from "@/lib/league-import/fantrax/accessMessage"
 import { buildManagerIdentityIndex } from "@/lib/decision-os/ingestion/importedActivityNormalizer"
 import { PrismaImportedActivityStore } from "@/lib/decision-os/ingestion/prismaImportedActivityStore"
 import {
@@ -688,7 +689,7 @@ export async function GET(request: Request) {
       const ingestDeadline = startedAt + INGEST_BUDGET_MS
 
       // External providers first, under their own budget — see PLATFORM_BUDGET_MS for why the order matters.
-      const platform = { discovered: platformEligible.length, selected: platformLeagues.length, processed: 0, failed: 0, skippedForTime: 0, created: 0, updated: 0, unfetched: 0, errors: [] as string[] }
+      const platform = { discovered: platformEligible.length, selected: platformLeagues.length, processed: 0, failed: 0, refused: 0, skippedForTime: 0, created: 0, updated: 0, unfetched: 0, errors: [] as string[] }
       const platformDeadline = Math.min(startedAt + PLATFORM_BUDGET_MS, ingestDeadline)
       for (const league of platformLeagues) {
         if (Date.now() > platformDeadline) {
@@ -704,6 +705,11 @@ export async function GET(request: Request) {
           platform.updated += r.updated
           if (!r.fetched) platform.unfetched += 1
         } catch (error) {
+          // Fantrax refusing the whole integration is a known gap, not this league failing.
+          if (league.platform === "fantrax" && error instanceof Error && isFantraxAccessRefusal(error.message)) {
+            platform.refused += 1
+            continue
+          }
           platform.failed += 1
           if (platform.errors.length < 5) platform.errors.push(`${league.platform}:${league.id}: ${error instanceof Error ? error.message : "unknown_error"}`)
         }
@@ -908,6 +914,7 @@ export async function GET(request: Request) {
         // Dead-lettered rows will never be retried by the relay — they need a human.
         ...(s.relay.deadLettered > 0 ? [`${s.relay.deadLettered} outbox events dead-lettered`] : []),
       ],
+      knownGaps: (s.platform?.refused ?? 0) > 0 ? [`${s.platform!.refused} Fantrax leagues not read: Fantrax requires API access`] : [],
     }),
   )
 
