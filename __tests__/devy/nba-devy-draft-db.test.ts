@@ -27,7 +27,8 @@ vi.mock('server-only', () => ({}))
 const notices = vi.hoisted(() => [] as Array<Record<string, any>>)
 vi.mock('@/lib/notifications/NotificationDispatcher', () => ({
   dispatchNotification: vi.fn(async (p: Record<string, any>) => {
-    notices.push(p)
+    // The league's own phase announcements go through here too; only the promotion notices are under test.
+    if (String(p.type).startsWith('devy_promotion_')) notices.push(p)
     return { requested: p.userIds.length, suppressed: 0, delivered: p.userIds.length, failed: 0 }
   }),
 }))
