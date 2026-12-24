@@ -67,6 +67,8 @@ import {
   KOTH_DROP_COUNT_MIN,
   isKothCrownBonus,
   kingOfTheHillRuleLines,
+  kothBaseText,
+  kothCrownModeText,
   type KothBaseFormat,
 } from '@/lib/king-of-the-hill/rules'
 import { kothBonusHint } from '@/lib/king-of-the-hill/creation'
@@ -314,7 +316,9 @@ function draftWhenLabel(t: (key: string) => string, state: CreateLeagueV2State):
 /** The format as a manager reads it — "Best Ball", not `best_ball`. */
 function conceptLabel(t: (key: string) => string, state: CreateLeagueV2State): string {
   if (state.idpSelected) return 'IDP'
-  if (isKingOfTheHillSelected(state)) return state.leagueType === 'keeper' ? 'King of the Hill (Keeper)' : 'King of the Hill (Redraft)'
+  if (isKingOfTheHillSelected(state)) {
+    return `${tx(t, 'createLeague.g30.leagueType.king_of_the_hill', 'King of the Hill')} (${state.leagueType === 'keeper' ? 'Keeper' : 'Redraft'})`
+  }
   const leagueType = getEffectiveLeagueType(state) ?? 'redraft'
   return getLeagueTypeLabel(t, leagueType, getClientLeagueCreateOptionsCatalog().concepts.find((concept) => concept.id === leagueType)?.title)
 }
@@ -1180,7 +1184,7 @@ export function LeagueBasicsStep({
   if (showKoth) {
     tiles.push({
       id: 'king_of_the_hill',
-      title: tx(t, 'createLeague.g30.leagueType.king_of_the_hill.title', kothConcept?.title ?? 'King of the Hill'),
+      title: tx(t, 'createLeague.g30.leagueType.king_of_the_hill', kothConcept?.title ?? 'King of the Hill'),
       hint: tx(t, 'createLeague.g30.leagueType.king_of_the_hill.hint', kothConcept?.subtitle ?? 'One team wears the crown. Everyone plays to take it.'),
       selected: kothSelected,
       onSelect: () => onChange({ ...nextStateForKingOfTheHill(state), leagueTypeTouched: true }),
@@ -2911,7 +2915,7 @@ const KOTH_PANEL_COPY = {
     playoffsOff: 'Crown moves, nobody loses players',
   },
   es: {
-    title: 'Reglas de King of the Hill',
+    title: 'Reglas de Rey de la colina',
     body: 'La liga funciona como la liga Redraft o Keeper que elijas, con una corona encima. Esa elección es definitiva. Puedes cambiar las reglas de la corona después en la configuración de la liga.',
     base: 'Tipo de liga',
     mode: 'Cómo conserva la corona el Rey',
@@ -2947,7 +2951,7 @@ function kothCopy(language: string) {
  * rules page shows). The league is created with exactly what is on screen here.
  */
 export function KingOfTheHillSetup({ state, onChange, fieldErrors }: Pick<WizardProps, 'state' | 'onChange' | 'fieldErrors'>) {
-  const { language } = useLanguage()
+  const { language, t } = useLanguage()
   const copy = kothCopy(language)
   const rules = kingOfTheHillRulesFor(state)
   const [bonusText, setBonusText] = useState(() => String(rules?.crownBonus ?? ''))
@@ -2974,9 +2978,9 @@ export function KingOfTheHillSetup({ state, onChange, fieldErrors }: Pick<Wizard
               if (base && base !== rules.baseFormat) onChange({ ...nextStateForKingOfTheHill(state, base), leagueTypeTouched: true })
             }}
           >
-            {KOTH_BASE_FORMATS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+            {KOTH_BASE_FORMATS.map(({ id }) => <option key={id} value={id}>{kothBaseText(id, t).label}</option>)}
           </select>
-          <span className="block text-xs leading-5 text-[color:var(--text-secondary)]">{KOTH_BASE_FORMATS.find(({ id }) => id === rules.baseFormat)?.hint}</span>
+          <span className="block text-xs leading-5 text-[color:var(--text-secondary)]">{kothBaseText(rules.baseFormat, t).hint}</span>
           <FieldError message={error('baseFormat')} />
         </label>
         <label className="space-y-2">
@@ -3007,6 +3011,7 @@ export function KingOfTheHillSetup({ state, onChange, fieldErrors }: Pick<Wizard
         <div className="grid gap-2 sm:grid-cols-2">
           {KOTH_CROWN_MODES.map((mode) => {
             const selected = rules.crownMode === mode.id
+            const text = kothCrownModeText(mode.id, t)
             return (
               <button key={mode.id} type="button" aria-pressed={selected}
                 onClick={() => set({ crownMode: mode.id })}
@@ -3015,8 +3020,8 @@ export function KingOfTheHillSetup({ state, onChange, fieldErrors }: Pick<Wizard
                 data-testid={`g30-koth-mode-${mode.id}`}>
                 <SelectionCheck selected={selected} className="mt-0.5" testId={`g30-koth-mode-${mode.id}-check`} />
                 <span className="min-w-0">
-                  <span className="block text-sm font-bold">{mode.label}</span>
-                  <span className="block text-xs text-[color:var(--text-secondary)]">{mode.hint}</span>
+                  <span className="block text-sm font-bold">{text.label}</span>
+                  <span className="block text-xs text-[color:var(--text-secondary)]">{text.hint}</span>
                 </span>
               </button>
             )
@@ -3070,7 +3075,7 @@ export function KingOfTheHillSetup({ state, onChange, fieldErrors }: Pick<Wizard
       <div className="rounded-xl border border-violet-500/25 bg-violet-600/8 p-4" data-testid="g30-koth-season">
         <p className="text-sm font-black">{copy.season}</p>
         <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm leading-6 text-[color:var(--text-secondary)]">
-          {kingOfTheHillRuleLines(rules).map((line) => <li key={line}>{line}</li>)}
+          {kingOfTheHillRuleLines(rules, t).map((line) => <li key={line}>{line}</li>)}
         </ol>
       </div>
     </section>
@@ -3079,13 +3084,13 @@ export function KingOfTheHillSetup({ state, onChange, fieldErrors }: Pick<Wizard
 
 /** The crown rules on Review, beside the format they belong to. */
 function KingOfTheHillReviewTiles({ state, onEdit }: { state: CreateLeagueV2State; onEdit?: () => void }) {
-  const { language } = useLanguage()
+  const { language, t } = useLanguage()
   const rules = kingOfTheHillRulesFor(state)
   if (!rules) return null
   const copy = kothCopy(language)
   return (
     <>
-      <SummaryTile label={copy.reviewMode} value={KOTH_CROWN_MODES.find(({ id }) => id === rules.crownMode)?.label ?? rules.crownMode} onEdit={onEdit} testId="g30-review-koth-mode" />
+      <SummaryTile label={copy.reviewMode} value={kothCrownModeText(rules.crownMode, t).label} onEdit={onEdit} testId="g30-review-koth-mode" />
       <SummaryTile label={copy.reviewBonus} value={copy.perWeek(rules.crownBonus)} onEdit={onEdit} testId="g30-review-koth-bonus" />
       <SummaryTile label={copy.reviewDrops} value={copy.players(rules.dropCount)} onEdit={onEdit} testId="g30-review-koth-drops" />
       <SummaryTile label={copy.reviewPlayoffs} value={rules.playoffDrops && rules.dropCount > 0 ? copy.playoffsOn : copy.playoffsOff} onEdit={onEdit} testId="g30-review-koth-playoffs" />

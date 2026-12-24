@@ -1,8 +1,10 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { KOTH_CROWN_MODES, type KingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
-import { KOTH_FIRST_CROWN_LINE, kothHistoryLine } from '@/lib/king-of-the-hill/statusText'
+import { kothCrownSentence, kothHistoryLine } from '@/lib/king-of-the-hill/statusText'
+import { hubText } from '@/lib/league-settings-hub/hubI18n'
 
 /**
  * What the King of the Hill card in League Settings shows: who wears the crown, how the crown has moved this
@@ -28,6 +30,7 @@ type Status = {
   }>
 }
 
+/** The rules as rows, in English; the card shows each through `hubText`. */
 export function kothRuleRows(rules: KingOfTheHillRules): Array<{ label: string; value: string }> {
   const drops = rules.dropCount
   return [
@@ -42,6 +45,8 @@ export function kothRuleRows(rules: KingOfTheHillRules): Array<{ label: string; 
 }
 
 export function KingOfTheHillSummary({ leagueId, refreshKey = 0 }: { leagueId: string; refreshKey?: number }) {
+  const { language, t } = useOptionalLanguage()
+  const T = (text: string) => hubText(language, text)
   const [status, setStatus] = useState<Status | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -63,44 +68,39 @@ export function KingOfTheHillSummary({ leagueId, refreshKey = 0 }: { leagueId: s
     return () => controller.abort()
   }, [leagueId, refreshKey])
 
-  if (loading && !status) return <p className="af-lsh-card-body" role="status">Loading King of the Hill…</p>
-  if (error && !status) return <p className="af-lsh-note" data-tone="error" role="alert">{error}</p>
+  if (loading && !status) return <p className="af-lsh-card-body" role="status">{T('Loading King of the Hill…')}</p>
+  if (error && !status) return <p className="af-lsh-note" data-tone="error" role="alert">{T(error)}</p>
   if (!status) return null
 
-  const crown = status.champion
-    ? `${status.champion.teamName} is the ${status.season} King of the Hill champion.`
-    : status.king
-      ? `${status.king.teamName} wears the crown${status.king.sinceWeek ? `, since week ${status.king.sinceWeek}` : ''}.`
-      : `No King yet. ${KOTH_FIRST_CROWN_LINE}`
   const recent = [...status.history].reverse().slice(0, 6)
 
   return (
     <div data-testid="koth-card">
       <div className="af-lsh-card-body">
-        <p style={{ fontSize: 16, fontWeight: 800 }} data-testid="koth-card-crown">{crown}</p>
+        <p style={{ fontSize: 16, fontWeight: 800 }} data-testid="koth-card-crown">{kothCrownSentence(status, t)}</p>
       </div>
       <div className="af-lsh-grid">
         <div className="af-lsh-col">
           {kothRuleRows(status.rules).map((row) => (
             <div className="af-lsh-row" key={row.label}>
-              <div className="af-lsh-row-copy"><span>{row.label}</span></div>
-              <strong style={{ fontSize: 14, textAlign: 'right' }}>{row.value}</strong>
+              <div className="af-lsh-row-copy"><span>{T(row.label)}</span></div>
+              <strong style={{ fontSize: 14, textAlign: 'right' }}>{T(row.value)}</strong>
             </div>
           ))}
         </div>
         <div className="af-lsh-col">
           <div className="af-lsh-card-body" style={{ paddingTop: 14 }}>
-            <p style={{ fontSize: 13, fontWeight: 800, marginBottom: 6 }}>This season’s crown</p>
+            <p style={{ fontSize: 13, fontWeight: 800, marginBottom: 6 }}>{T('This season’s crown')}</p>
             {recent.length === 0 ? (
-              <p style={{ fontSize: 13, color: 'var(--lsh-muted)' }}>The crown is decided when the league’s first week is final, and league chat is told each week.</p>
+              <p style={{ fontSize: 13, color: 'var(--lsh-muted)' }}>{T('The crown is decided when the league’s first week is final, and league chat is told each week.')}</p>
             ) : (
               <ul style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, listStyle: 'none', padding: 0, margin: 0 }} data-testid="koth-card-history">
-                {recent.map((entry) => <li key={`${entry.phase}-${entry.week}`}>{kothHistoryLine(entry)}</li>)}
+                {recent.map((entry) => <li key={`${entry.phase}-${entry.week}`}>{kothHistoryLine(entry, t)}</li>)}
               </ul>
             )}
             {status.pastKings.length ? (
               <p style={{ fontSize: 13, color: 'var(--lsh-muted)', marginTop: 10 }} data-testid="koth-card-past">
-                Past champions: {[...status.pastKings].reverse().map((k) => `${k.teamName} (${k.season})`).join(', ')}
+                {T('Past champions')}: {[...status.pastKings].reverse().map((k) => `${k.teamName} (${k.season})`).join(', ')}
               </p>
             ) : null}
           </div>

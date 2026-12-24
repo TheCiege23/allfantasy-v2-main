@@ -25,6 +25,8 @@
  *
  * Pure.
  */
+import { interpolateTemplate } from '@/lib/i18n/interpolate'
+import { tOr } from '@/lib/i18n/tInterpolate'
 import { CROWN_BONUS, CROWN_PENALTY_PLAYERS } from '@/lib/trade-intel/kingOfTheHill'
 
 export const KOTH_VARIANT = 'king_of_the_hill'
@@ -177,41 +179,68 @@ export function kothBonusFor(isPlayoffs: boolean, rules: Pick<KingOfTheHillRules
   return !isPlayoffs || rules.playoffBonus ? rules.crownBonus : 0
 }
 
-function plural(n: number, one: string, many: string): string {
-  return n === 1 ? one : many
+/** `t` from `useLanguage()`: a catalog key to the reader's language. */
+export type Translate = (key: string) => string
+
+/** English beside the catalog key that says the same thing (lib/i18n/league-rules-copy.ts, `leagueRules.koth.*`). */
+type KothCopy = { key: string; en: string; vars?: Record<string, string | number> }
+
+/** In the reader's language with `t`; the English, never a raw key, without it or while its dictionary loads. */
+export function say({ key, en, vars }: KothCopy, t?: Translate): string {
+  return interpolateTemplate(t ? tOr(t, `leagueRules.koth.${key}`, en) : en, vars ?? {})
 }
 
-/** The whole season in plain words: the create screen, the rules page and the settings card all show these. */
-export function kingOfTheHillRuleLines(rules: KingOfTheHillRules = KOTH_DEFAULT_RULES): string[] {
+/** A crown rule's name and one-line explanation, as the create form and League Settings offer it. */
+export function kothCrownModeText(id: KothCrownMode, t?: Translate): { label: string; hint: string } {
+  const mode = KOTH_CROWN_MODES.find((m) => m.id === id) ?? KOTH_CROWN_MODES[0]
+  return { label: say({ key: `mode.${mode.id}`, en: mode.label }, t), hint: say({ key: `mode.${mode.id}.hint`, en: mode.hint }, t) }
+}
+
+/** The league type's name and one-line explanation, as the create form and League Settings show it. */
+export function kothBaseText(id: KothBaseFormat, t?: Translate): { label: string; hint: string } {
+  const base = KOTH_BASE_FORMATS.find((b) => b.id === id) ?? KOTH_BASE_FORMATS[0]
+  return { label: say({ key: `base.${base.id}.label`, en: base.label }, t), hint: say({ key: `base.${base.id}.hint`, en: base.hint }, t) }
+}
+
+/**
+ * The whole season in plain words: the create screen, the rules page and the settings card all show these. English,
+ * or the reader's language with `t`. The League Rules popup says the same season from the same keys
+ * (lib/league-rules-explainer/explain.ts), so a line reworded there is reworded here.
+ */
+export function kingOfTheHillRuleLines(rules: KingOfTheHillRules = KOTH_DEFAULT_RULES, t?: Translate): string[] {
   const bonus = rules.crownBonus
   const drops = rules.dropCount
-  const defend = rules.crownMode === 'top_score'
-    ? 'To keep the crown, the King has to be the highest-scoring team in the league that week.'
-    : 'To keep the crown, the King has to win their head-to-head matchup that week.'
-  return [
+  const lines: Array<KothCopy | null> = [
     rules.baseFormat === 'keeper'
-      ? 'A Keeper league with a crown: managers keep players between seasons, and one team wears the crown each week.'
-      : 'A Redraft league with a crown: a fresh draft every season, and one team wears the crown each week.',
-    rules.bestBall ? 'Best ball lineups: nobody sets a lineup. Each week every team is scored on its best possible one.' : '',
-    'The highest-scoring team of the league’s first week is the first King of the Hill.',
-    bonus > 0
-      ? `The King scores +${bonus} ${plural(bonus, 'point', 'points')} every week they hold the crown.`
-      : 'The King scores no bonus in this league.',
-    defend,
+      ? { key: 'base.keeper', en: 'A Keeper league with a crown: managers keep players between seasons, and one team wears the crown each week.' }
+      : { key: 'base.redraft', en: 'A Redraft league with a crown: a fresh draft every season, and one team wears the crown each week.' },
+    rules.bestBall
+      ? { key: 'bestBall', en: 'Best ball lineups: nobody sets a lineup. Each week every team is scored on its best possible one.' }
+      : null,
+    { key: 'first', en: 'The highest-scoring team of the league’s first week is the first King of the Hill.' },
+    bonus <= 0
+      ? { key: 'bonus.none', en: 'The King scores no bonus in this league.' }
+      : bonus === 1
+        ? { key: 'bonus.one', en: 'The King scores +{{n}} point every week they hold the crown.', vars: { n: bonus } }
+        : { key: 'bonus.other', en: 'The King scores +{{n}} points every week they hold the crown.', vars: { n: bonus } },
+    rules.crownMode === 'top_score'
+      ? { key: 'defend.top_score', en: 'To keep the crown, the King has to be the highest-scoring team in the league that week.' }
+      : { key: 'defend.matchup', en: 'To keep the crown, the King has to win their head-to-head matchup that week.' },
     drops > 1
-      ? `A King who loses the crown loses their top ${drops} scorers of that week, one from each position, never two from the same position. They go to waivers, where any manager can bid FAAB on them, the old King included.`
+      ? { key: 'drops.other', en: 'A King who loses the crown loses their top {{n}} scorers of that week, one from each position, never two from the same position. They go to waivers, where any manager can bid FAAB on them, the old King included.', vars: { n: drops } }
       : drops === 1
-        ? 'A King who loses the crown loses their top scorer of that week. That player goes to waivers, where any manager can bid FAAB on them, the old King included.'
-        : 'A King who loses the crown keeps their players in this league.',
-    'That week’s highest scorer becomes the new King. League chat announces the King every week.',
+        ? { key: 'drops.one', en: 'A King who loses the crown loses their top scorer of that week. That player goes to waivers, where any manager can bid FAAB on them, the old King included.' }
+        : { key: 'drops.none', en: 'A King who loses the crown keeps their players in this league.' },
+    { key: 'next', en: 'That week’s highest scorer becomes the new King. League chat announces the King every week.' },
     // With no players lost at all, the playoff switch has nothing to say.
     drops === 0
-      ? 'The crown carries into the playoffs.'
+      ? { key: 'playoffs.crown', en: 'The crown carries into the playoffs.' }
       : rules.playoffDrops
-        ? 'The crown carries into the playoffs, and a King dethroned there still loses players.'
-        : 'The crown carries into the playoffs, but nobody loses players there.',
-    rules.playoffBonus || bonus === 0 ? '' : 'The King’s bonus stops when the playoffs start.',
-    'The playoff champion is crowned King of the Hill for the season.',
-    'After that, the commissioner can start next season with the same rules. The crown starts open again in Week 1.',
-  ].filter(Boolean)
+        ? { key: 'playoffs.drops.on', en: 'The crown carries into the playoffs, and a King dethroned there still loses players.' }
+        : { key: 'playoffs.drops.off', en: 'The crown carries into the playoffs, but nobody loses players there.' },
+    rules.playoffBonus || bonus === 0 ? null : { key: 'playoffs.bonus.off', en: 'The King’s bonus stops when the playoffs start.' },
+    { key: 'champion', en: 'The playoff champion is crowned King of the Hill for the season.' },
+    { key: 'renew', en: 'After that, the commissioner can start next season with the same rules. The crown starts open again in Week 1.' },
+  ]
+  return lines.flatMap((line) => (line ? [say(line, t)] : []))
 }

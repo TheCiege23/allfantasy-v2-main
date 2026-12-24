@@ -26,6 +26,7 @@ import { QuickCreate } from '@/components/create-league-v2/QuickCreate'
 import { freshCreateLeagueState } from '@/components/create-league-v2/CreateLeagueWizard'
 import { DEFAULT_V2_STATE, type CreateLeagueV2State } from '@/lib/create-league-v2/state'
 import { analyzeCreateLeagueCompletion } from '@/lib/create-league-v2/form-completion'
+import { translations } from '@/lib/i18n/translations'
 
 let latest: CreateLeagueV2State
 const onSubmit = vi.fn()
@@ -207,5 +208,15 @@ describe('quick create', () => {
     click('quick-create-format-dynasty')
     click('quick-create-all-settings')
     expect(onOpenWizard).toHaveBeenCalledWith('basics', { step: 'name' })
+  })
+
+  it('🛑 names King of the Hill in Spanish on the format list', () => {
+    dictionary.t = (k: string) => translations.es[k] ?? translations.en[k] ?? k
+    render(<Harness />)
+    click('quick-create-new')
+    click('quick-create-sport-NFL')
+    const row = screen.getByTestId('quick-create-format-king_of_the_hill')
+    expect(row.textContent).toContain('Rey de la colina')
+    expect(row.textContent).toContain('Un equipo lleva la corona. Todos juegan para quitársela.')
   })
 })

@@ -1,8 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import {
-  KOTH_BASE_FORMATS,
   KOTH_CROWN_BONUS_MAX,
   KOTH_CROWN_BONUS_MIN,
   KOTH_CROWN_MODES,
@@ -10,9 +10,12 @@ import {
   KOTH_DROP_COUNT_MIN,
   isKothCrownBonus,
   kingOfTheHillRuleLines,
+  kothBaseText,
+  kothCrownModeText,
   type KingOfTheHillRules,
 } from '@/lib/king-of-the-hill/rules'
 import type { KothBestBallSwitch } from '@/lib/king-of-the-hill/bestBall'
+import { hubText } from '@/lib/league-settings-hub/hubI18n'
 import { useSaveScopeParticipant } from './SettingsSaveScope'
 
 /**
@@ -25,6 +28,8 @@ import { useSaveScopeParticipant } from './SettingsSaveScope'
  * switched until the draft starts; after that the switch shows what the league plays, and why it is locked.
  */
 export function KingOfTheHillRulesEditor({ leagueId, onSaved }: { leagueId: string; onSaved?: (rules: KingOfTheHillRules) => void }) {
+  const { language, t } = useOptionalLanguage()
+  const T = (text: string) => hubText(language, text)
   const [rules, setRules] = useState<KingOfTheHillRules | null>(null)
   const [bonusText, setBonusText] = useState('')
   const [bonusHint, setBonusHint] = useState('')
@@ -111,33 +116,34 @@ export function KingOfTheHillRulesEditor({ leagueId, onSaved }: { leagueId: stri
   return (
     <section className="mx-auto max-w-2xl space-y-5 p-1" data-testid="koth-rules-editor">
       <div>
-        {!inSaveScope ? <h2 className="text-2xl font-black">King of the Hill rules</h2> : null}
+        {!inSaveScope ? <h2 className="text-2xl font-black">{T('King of the Hill rules')}</h2> : null}
         <p className="mt-1 text-sm leading-6 opacity-80">
-          A change is played from the next time the crown is decided. This week’s bonus stays as it was announced.
+          {T('A change is played from the next time the crown is decided. This week’s bonus stays as it was announced.')}
         </p>
       </div>
-      {loading ? <p role="status" className="text-sm opacity-80">Loading the King of the Hill rules…</p> : null}
-      {error ? <p role="alert" className="rounded-lg border border-rose-400/50 bg-rose-500/10 p-3 text-sm">{error}</p> : null}
+      {loading ? <p role="status" className="text-sm opacity-80">{T('Loading the King of the Hill rules…')}</p> : null}
+      {error ? <p role="alert" className="rounded-lg border border-rose-400/50 bg-rose-500/10 p-3 text-sm">{T(error)}</p> : null}
       {draft && rules ? (
         <>
           <div className="space-y-1" data-testid="koth-rules-base">
-            <p className={label}>League type</p>
-            <p className="text-sm font-semibold">{KOTH_BASE_FORMATS.find(({ id }) => id === rules.baseFormat)?.label ?? rules.baseFormat}</p>
-            <p className="text-xs opacity-70">Redraft or Keeper is chosen when the league is created.</p>
+            <p className={label}>{T('League type')}</p>
+            <p className="text-sm font-semibold">{kothBaseText(rules.baseFormat, t).label}</p>
+            <p className="text-xs opacity-70">{T('Redraft or Keeper is chosen when the league is created.')}</p>
           </div>
 
           <fieldset className="space-y-2">
-            <legend className={label}>How the King keeps the crown</legend>
+            <legend className={label}>{T('How the King keeps the crown')}</legend>
             <div className="grid gap-2 sm:grid-cols-2">
               {KOTH_CROWN_MODES.map((mode) => {
                 const selected = rules.crownMode === mode.id
+                const text = kothCrownModeText(mode.id, t)
                 return (
                   <button key={mode.id} type="button" role="radio" aria-checked={selected}
                     onClick={() => set({ crownMode: mode.id })}
                     className={`flex min-h-12 flex-col items-start gap-1 rounded-xl border p-3 text-left ${selected ? 'border-violet-400 bg-violet-500/15' : 'border-white/20'}`}
                     data-testid={`koth-rules-mode-${mode.id}`}>
-                    <span className="text-sm font-bold">{mode.label}</span>
-                    <span className="text-xs opacity-75">{mode.hint}</span>
+                    <span className="text-sm font-bold">{text.label}</span>
+                    <span className="text-xs opacity-75">{text.hint}</span>
                   </button>
                 )
               })}
@@ -146,26 +152,26 @@ export function KingOfTheHillRulesEditor({ leagueId, onSaved }: { leagueId: stri
 
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="space-y-2">
-              <span className={label}>King’s weekly bonus (points)</span>
+              <span className={label}>{T('King’s weekly bonus (points)')}</span>
               <input type="number" inputMode="decimal" step="0.5" min={KOTH_CROWN_BONUS_MIN} max={KOTH_CROWN_BONUS_MAX}
                 value={bonusText} aria-invalid={!bonusValid} className={field} data-testid="koth-rules-bonus"
                 onChange={(event) => { setSaved(false); setBonusText(event.target.value) }} />
-              {bonusHint ? <span className="block text-xs opacity-70" data-testid="koth-rules-bonus-hint">{bonusHint}</span> : null}
+              {bonusHint ? <span className="block text-xs opacity-70" data-testid="koth-rules-bonus-hint">{T(bonusHint)}</span> : null}
               {!bonusValid ? (
                 <span role="alert" className="block text-xs font-semibold text-rose-300">
-                  Enter a bonus from {KOTH_CROWN_BONUS_MIN} to {KOTH_CROWN_BONUS_MAX} points.
+                  {T(`Enter a bonus from ${KOTH_CROWN_BONUS_MIN} to ${KOTH_CROWN_BONUS_MAX} points.`)}
                 </span>
               ) : null}
             </label>
             <label className="space-y-2">
-              <span className={label}>Players a dethroned King loses</span>
+              <span className={label}>{T('Players a dethroned King loses')}</span>
               <select value={rules.dropCount} className={field} data-testid="koth-rules-drops"
                 onChange={(event) => set({ dropCount: Number(event.target.value) })}>
                 {Array.from({ length: KOTH_DROP_COUNT_MAX - KOTH_DROP_COUNT_MIN + 1 }, (_, i) => KOTH_DROP_COUNT_MIN + i).map((count) => (
-                  <option key={count} value={count}>{count === 0 ? 'None' : count}</option>
+                  <option key={count} value={count}>{count === 0 ? T('None') : count}</option>
                 ))}
               </select>
-              <span className="block text-xs opacity-70">Their top scorers of that week, one from each position.</span>
+              <span className="block text-xs opacity-70">{T('Their top scorers of that week, one from each position.')}</span>
             </label>
           </div>
 
@@ -173,12 +179,12 @@ export function KingOfTheHillRulesEditor({ leagueId, onSaved }: { leagueId: stri
             <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm font-semibold">
               <input type="checkbox" checked={rules.playoffDrops} disabled={rules.dropCount === 0}
                 onChange={(event) => set({ playoffDrops: event.target.checked })} data-testid="koth-rules-playoff-drops" />
-              <span>A King dethroned in the playoffs also loses players</span>
+              <span>{T('A King dethroned in the playoffs also loses players')}</span>
             </label>
             <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm font-semibold">
               <input type="checkbox" checked={rules.playoffBonus} disabled={draft.crownBonus === 0}
                 onChange={(event) => set({ playoffBonus: event.target.checked })} data-testid="koth-rules-playoff-bonus" />
-              <span>The King’s bonus counts in playoff games</span>
+              <span>{T('The King’s bonus counts in playoff games')}</span>
             </label>
           </div>
 
@@ -187,26 +193,26 @@ export function KingOfTheHillRulesEditor({ leagueId, onSaved }: { leagueId: stri
               <input type="checkbox" className="mt-1" checked={rules.bestBall} disabled={bestBallSwitch !== 'open'}
                 onChange={(event) => set({ bestBall: event.target.checked })} data-testid="koth-rules-best-ball" />
               <span className="min-w-0">
-                <span className="block font-bold">Best ball lineups</span>
-                <span className="mt-1 block text-xs leading-5 opacity-75">Nobody sets a lineup. Each week every team is scored on its best possible lineup from its players’ points. The crown, waivers and trades work the same.</span>
-                <span className="mt-1 block text-xs opacity-75" data-testid="koth-rules-best-ball-when">{bestBallSwitch === 'open' ? 'You can change this until the draft starts.' : 'Locked once the draft starts.'}</span>
+                <span className="block font-bold">{T('Best ball lineups')}</span>
+                <span className="mt-1 block text-xs leading-5 opacity-75">{T('Nobody sets a lineup. Each week every team is scored on its best possible lineup from its players’ points. The crown, waivers and trades work the same.')}</span>
+                <span className="mt-1 block text-xs opacity-75" data-testid="koth-rules-best-ball-when">{T(bestBallSwitch === 'open' ? 'You can change this until the draft starts.' : 'Locked once the draft starts.')}</span>
               </span>
             </label>
           ) : null}
 
           <div className="rounded-xl border border-violet-400/30 bg-violet-500/10 p-4" data-testid="koth-rules-season">
-            <p className="text-sm font-black">How the season plays with these rules</p>
+            <p className="text-sm font-black">{T('How the season plays with these rules')}</p>
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm leading-6 opacity-90">
-              {kingOfTheHillRuleLines(draft).map((line) => <li key={line}>{line}</li>)}
+              {kingOfTheHillRuleLines(draft, t).map((line) => <li key={line}>{line}</li>)}
             </ol>
           </div>
 
-          {saved ? <p role="status" className="text-sm font-semibold text-emerald-300" data-testid="koth-rules-saved">Saved. The league plays these rules from the next crown decision.</p> : null}
+          {saved ? <p role="status" className="text-sm font-semibold text-emerald-300" data-testid="koth-rules-saved">{T('Saved. The league plays these rules from the next crown decision.')}</p> : null}
           {!inSaveScope ? (
             <button type="button" onClick={() => void save()} disabled={!valid || !dirty || saving}
               className="min-h-[48px] w-full rounded-xl bg-violet-600 px-4 py-3 text-sm font-black text-white disabled:opacity-50"
               data-testid="koth-rules-save">
-              {saving ? 'Saving…' : 'Save King of the Hill rules'}
+              {T(saving ? 'Saving…' : 'Save King of the Hill rules')}
             </button>
           ) : null}
         </>
