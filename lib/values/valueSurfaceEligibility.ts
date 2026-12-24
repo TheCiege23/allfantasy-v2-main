@@ -19,9 +19,12 @@
 
 import type { PrismaClient } from '@prisma/client'
 
+import { sharedRead } from '@/lib/af-projections/sharedReadCache'
+import { hasIdpScoring } from '@/lib/core-app/scoringNotes'
 import { resolveLeagueIdpScoring } from '@/lib/idp-projections/leagueIdpVorp'
 import { resolveLeagueKickerValue } from '@/lib/kicker-values/leagueKickerValue'
 import { extractLeagueRosterPositions } from '@/lib/kicker-values/loadLeagueKickerValue'
+import { extractScoringSettings } from '@/lib/projections/leagueScoring'
 
 export interface ValueSurfaceEligibility {
   /** The league scores IDP, so defenders are priced from its own rules. */
@@ -99,12 +102,7 @@ export async function resolveLeagueValueSurfaces(
      * `resolveLeagueKickerValue` rather than counting slots here keeps ONE definition of what
      * counts as a kicker slot, including the AF-native slot-map spelling.
      */
-    const hasKicker =
-      resolveLeagueKickerValue({
-        rosterPositions: extractLeagueRosterPositions(league.settings),
-        numTeams: 12,
-        isDynasty: true,
-      }).value != null
+    const hasKicker = startsKicker(league.settings)
 
     const idp = await resolveLeagueIdpScoring(prisma, league.id)
     return finish(idp.ok, hasKicker)
@@ -112,6 +110,19 @@ export async function resolveLeagueValueSurfaces(
     return NONE
   }
 }
+
+function startsKicker(settings: unknown): boolean {
+  return resolveLeagueKickerValue({
+    rosterPositions: extractLeagueRosterPositions(settings),
+    numTeams: 12,
+    isDynasty: true,
+  }).value != null
+}
+
+/** Leagues per query: a league's settings average 56 KB and reach 1 MB, so not all of them in one answer. */
+const LEAGUES_PER_READ = 25
+/** Which positions a manager's leagues start changes when they join or import a league, not between two opens. */
+const USER_ANSWER_TTL_MS = 10 * 60_000
 
 /**
  * Every league this manager is in.
@@ -122,32 +133,40 @@ export async function resolveLeagueValueSurfaces(
  *
  * ⚠ SHORT-CIRCUITS ONCE BOTH ARE TRUE. A manager in thirty leagues should not pay thirty
  * scoring lookups to render one link.
+ *
+ * ⚠ EACH LEAGUE IS READ ONCE, IN GROUPS, AND THE ANSWER IS KEPT (2026-12-24). It asked league by league, reading each
+ * one's settings twice, on every home open: 11 s for a 98-league account while the home was rendering beside it. The
+ * two questions are the ones `resolveLeagueValueSurfaces` asks, answered from the settings already in hand.
  */
 export async function resolveUserValueSurfaces(
   prisma: PrismaClient,
   userId: string,
 ): Promise<ValueSurfaceEligibility> {
-  try {
-    const [claimed, owned] = await Promise.all([
-      prisma.leagueTeam
-        .findMany({ where: { claimedByUserId: userId }, select: { leagueId: true } })
-        .catch(() => [] as Array<{ leagueId: string }>),
-      prisma.league.findMany({ where: { userId }, select: { id: true } }).catch(() => [] as Array<{ id: string }>),
-    ])
+  // A failed read throws out of the shared read, so it is asked again next time rather than kept as "no".
+  return sharedRead('user-value-surfaces', userId, USER_ANSWER_TTL_MS, () => readUserValueSurfaces(prisma, userId)).catch(
+    () => NONE,
+  )
+}
 
-    const ids = [...new Set([...claimed.map((t) => t.leagueId), ...owned.map((l) => l.id)])]
-    if (ids.length === 0) return NONE
+async function readUserValueSurfaces(prisma: PrismaClient, userId: string): Promise<ValueSurfaceEligibility> {
+  const [claimed, owned] = await Promise.all([
+    prisma.leagueTeam.findMany({ where: { claimedByUserId: userId }, select: { leagueId: true } }),
+    prisma.league.findMany({ where: { userId }, select: { id: true } }),
+  ])
+  const ids = [...new Set([...claimed.map((t) => t.leagueId), ...owned.map((l) => l.id)])]
 
-    let hasIdp = false
-    let hasKicker = false
-    for (const id of ids) {
-      const one = await resolveLeagueValueSurfaces(prisma, id)
-      hasIdp = hasIdp || one.hasIdp
-      hasKicker = hasKicker || one.hasKicker
+  let hasIdp = false
+  let hasKicker = false
+  for (let i = 0; i < ids.length && !(hasIdp && hasKicker); i += LEAGUES_PER_READ) {
+    const leagues = await prisma.league.findMany({
+      where: { id: { in: ids.slice(i, i + LEAGUES_PER_READ) } },
+      select: { settings: true },
+    })
+    for (const { settings } of leagues) {
+      hasIdp ||= hasIdpScoring(extractScoringSettings(settings))
+      hasKicker ||= startsKicker(settings)
       if (hasIdp && hasKicker) break
     }
-    return finish(hasIdp, hasKicker)
-  } catch {
-    return NONE
   }
+  return finish(hasIdp, hasKicker)
 }

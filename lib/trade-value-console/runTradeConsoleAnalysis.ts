@@ -2,7 +2,7 @@ import 'server-only'
 
 import { openaiChatJson, parseJsonContentFromChatCompletion } from '@/lib/openai-client'
 import { getPlayer } from '@/lib/data/players'
-import { availableRosterTargets, evaluateCounterOffers } from './counterOffers'
+import { availableRosterTargets } from './rosterTargets'
 import { prepareProposalCap, proposalCapNote } from './proposalCap'
 import { compositeScore } from '@/lib/hybrid-valuation'
 import { computeValueFairness } from '@/lib/lineup-optimizer'
@@ -909,53 +909,6 @@ export async function runTradeConsoleAnalysis(
   const salaryCap = await evaluateCap(input.sideGive, input.sideGet)
   const capNote = proposalCapNote(salaryCap)
   if (capNote) evaluation.bullets.unshift(capNote)
-  const counterOffers = await evaluateCounterOffers({
-    canRecommend: salaryCap.status === 'not_applicable' ? undefined : async (give, get) => {
-      const cap = await evaluateCap(give, get)
-      return cap.status === 'evaluated' && cap.legal
-    },
-    grade: input.opponentTeamExternalId && rosterCtxForDrivers?.theirRoster?.length
-      ? grade : { graded: false, reason: 'Select a counterparty with a resolved roster.', basis: null },
-    give: input.sideGive,
-    get: input.sideGet,
-    selectedProviderIds,
-    theirTargets: opponentRosterTargets ?? [],
-    yourTargets: (rosterCtxForDrivers?.yourRoster ?? [])
-      .filter(a => a.type === 'PLAYER')
-      .map(a => ({ id: a.rosterPlayerId ?? a.id, name: a.name ?? a.id, position: a.pos ?? null, marketValue: a.marketValue ?? a.value ?? 0,
-        providerIdentity: a.valuationIdentity, playerId: a.valuationPlayerId })),
-    evaluate: async (counterGive, counterGet) => {
-      // A counter in a college league is graded on the same basis as the deal it counters.
-      const collegeCounter = collegeGrader ? await collegeGrader.grade(counterGive, counterGet, dealTeams) : null
-      if (collegeCounter) return collegeCounter
-      if (guillotineGrader) return guillotineGrader.grade(counterGive, counterGet, dealTeams)
-      if (zombieGrader) return zombieGrader.grade(counterGive, counterGet, dealTeams)
-      if (sportPointsGrader) return sportPointsGrader.grade(counterGive, counterGet, dealTeams)
-      const counterPickWhy = assetPolicy?.pickRefusal([...counterGive, ...counterGet]) ?? null
-      if (counterPickWhy) return { graded: false, reason: counterPickWhy, basis: null }
-      const opts = { effectiveSport, nflCtx: chart.nflCtx, waiverBudget: chart.waiverBudget, faabState: chart.faabState ?? null,
-        dataGaps: [] as string[], fcPlayers: chart.fcPlayers, resolveEnrichmentIds: false,
-        pickSlots: chart.pickSlots ?? null, combinedPickQuote, platform: leagueRow?.platform ?? null }
-      const [g, t] = await Promise.all([resolveAssets(counterGive, opts), resolveAssets(counterGet, opts)])
-      if (g.unresolved.length || t.unresolved.length) return { graded: false, reason: 'Counter assets could not be resolved.', basis: null }
-      const [gd, td] = assetPolicy
-        ? await Promise.all([
-            assetPolicy.priceDevy({ inputs: counterGive, lines: g.lines, priced: g.priced, chart }),
-            assetPolicy.priceDevy({ inputs: counterGet, lines: t.lines, priced: t.priced, chart }),
-          ])
-        : [{ ...g, devyPriced: 0, floored: [] as string[], elite: [] as string[] }, { ...t, devyPriced: 0, floored: [] as string[], elite: [] as string[] }]
-      const { grade: counterGrade } = await gradePricedSides({
-        chart, teams: dealTeams, giveLines: gd.lines, getLines: td.lines,
-        givePriced: applyChartTePremium(chart, gd.priced), getPriced: applyChartTePremium(chart, td.priced),
-        basisNotes: devyBasisNotes(gd, td),
-        need: marketCtx && leagueRow && input.leagueId && input.userId
-          ? { leagueId: input.leagueId.trim(), userId: input.userId, sport: String(effectiveSport), starters: leagueRow.starters }
-          : null,
-      })
-      return footballFormat ? footballFormat(counterGrade, chart, [...counterGive, ...counterGet]) : counterGrade
-    },
-  })
-  mark('counter_offers')
 
   let negotiationToolkit: Record<string, unknown> | null = null
   try {
@@ -1074,11 +1027,11 @@ export async function runTradeConsoleAnalysis(
     scoringSummary: scoringSummaryLine,
   })
 
-  if (input.leagueId && input.opponentTeamExternalId) {
-    tradeIntelligence.rebalanceSuggestions = counterOffers.map(counter =>
-      `${counter.addTo === 'get' ? 'Ask for' : 'Offer'} ${counter.name}. With that change you’d grade ${counter.grade.letter} and they’d grade ${counter.grade.partnerLetter}: ${Math.abs(counter.grade.percentDiff)}% apart, with ${counter.remainingGap.toLocaleString('en-US')} in value left to even out. ${counter.balanced ? 'That’s about even.' : 'Closer, but not even yet.'} Grade it again after you change the trade.`,
-    )
-  }
+  /*
+   * With both teams known, the changes to make come from the one counter planner (`tradeAdvice.counterPlan`): graded for
+   * both teams and checked against the league's rules. A second list here, from prices alone, could disagree with it.
+   */
+  if (input.leagueId && input.opponentTeamExternalId) tradeIntelligence.rebalanceSuggestions = []
 
   const validation = buildTradeConsoleValidation({
     leagueNormCtx,
@@ -1296,7 +1249,6 @@ export async function runTradeConsoleAnalysis(
     evaluation,
     negotiationToolkit,
     opponentRosterTargets,
-    counterOffers,
     salaryCap,
     tradeIntelligence,
     chimmyPayload,

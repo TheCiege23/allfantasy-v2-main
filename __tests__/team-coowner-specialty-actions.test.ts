@@ -24,7 +24,7 @@ describe('co-owner specialty actions', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     h.roster.mockResolvedValue({ platformUserId: 'owner' })
-    h.right.mockResolvedValue({ leagueId: 'league', rosterId: 'roster' })
+    h.right.mockResolvedValue({ leagueId: 'league', rosterId: 'roster', promotedProPlayerId: 'player' })
     h.commissioner.mockResolvedValue(false)
     h.eligibility.mockResolvedValue({ canPromote: true })
     h.promote.mockResolvedValue({ ok: true })
@@ -35,6 +35,25 @@ describe('co-owner specialty actions', () => {
     const result = await promote(req({ rightsId: 'right', promotedProPlayerId: 'player' }), { params: Promise.resolve({ leagueId: 'league' }) })
     expect(result.status).toBe(status)
     expect(h.promote).toHaveBeenCalledTimes(status === 200 ? 1 : 0)
+  })
+  // The pro player's id comes from the browser. A manager may only confirm the match stored on the rights.
+  it.each([
+    ['manager', 'somebody-else', 403],
+    ['manager', 'player', 200],
+    ['commissioner', 'somebody-else', 200],
+  ])('a %s promoting to %s gets %s', async (who, promotedProPlayerId, status) => {
+    h.coOwner.mockResolvedValue('roster')
+    h.commissioner.mockResolvedValue(who === 'commissioner')
+    const result = await promote(req({ rightsId: 'right', promotedProPlayerId }), { params: Promise.resolve({ leagueId: 'league' }) })
+    expect(result.status).toBe(status)
+    expect(h.promote).toHaveBeenCalledTimes(status === 200 ? 1 : 0)
+  })
+  it('a manager cannot promote a prospect nobody has matched yet', async () => {
+    h.coOwner.mockResolvedValue('roster')
+    h.right.mockResolvedValue({ leagueId: 'league', rosterId: 'roster', promotedProPlayerId: null })
+    const result = await promote(req({ rightsId: 'right', promotedProPlayerId: 'player' }), { params: Promise.resolve({ leagueId: 'league' }) })
+    expect(result.status).toBe(403)
+    expect(h.promote).not.toHaveBeenCalled()
   })
   it.each([['roster', 200], [null, 403], ['other', 403]])('limits dispersal passes to the accepted roster (%s)', async (id, status) => {
     h.coOwner.mockResolvedValue(id)

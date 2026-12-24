@@ -1,10 +1,13 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-const h = vi.hoisted(() => ({ league: vi.fn(), pool: vi.fn(), legality: vi.fn() }))
+const h = vi.hoisted(() => ({ league: vi.fn(), pool: vi.fn(), legality: vi.fn(), rights: vi.fn() }))
 vi.mock('@/lib/prisma', () => ({ prisma: {
   league: { findFirst: h.league },
   roster: { findFirst: async () => ({ id: 'r1', playerData: [], faabRemaining: 100 }), findMany: async () => [] },
   leagueWaiverSettings: { findUnique: async () => ({}) },
+  devyRights: { findMany: h.rights },
+  devyPlayer: { findMany: async () => [{ id: 'espn:ncaab:501', name: 'Nikola Jokic' }] },
+  playerIdentityMap: { findMany: async () => [{ espnId: '501', rollingInsightsId: '114', canonicalName: 'Nikola Jokic' }] },
   sportsPlayer: { findMany: async () => [{ name: 'Nikola Jokic', externalId: '114', source: 'rolling_insights', status: 'ACT', team: 'DEN', fetchedAt: new Date(), expiresAt: new Date(Date.now() + 86400000) }] },
 } }))
 vi.mock('@/lib/sport-teams/SportPlayerPoolResolver', () => ({ getPlayerPoolForLeague: h.pool }))
@@ -35,6 +38,24 @@ describe('authoritative NBA waiver transaction gate', () => {
     h.league.mockResolvedValue({ ...(await h.league()), sport: 'NFL' })
     await expect(assertWaiverClaimEligibility({ leagueId: 'nba', rosterId: 'r1', addPlayerId: 'football-player' })).resolves.toBeUndefined()
     expect(h.pool).not.toHaveBeenCalled()
+  })
+})
+
+describe('a rookie whose college rights a team holds', () => {
+  const claim = (rosterId = 'r1') => assertWaiverClaimEligibility({ leagueId: 'nba', rosterId, addPlayerId: '114' })
+  beforeEach(() => h.rights.mockResolvedValue([{ rosterId: 'r2', devyPlayerId: 'espn:ncaab:501', promotedProPlayerId: null }]))
+
+  it.each([
+    ['devy', { leagueType: 'devy', leagueVariant: null, isDynasty: true }],
+    ['C2C', { leagueType: 'c2c', leagueVariant: 'c2c', isDynasty: false }],
+    ['dynasty', { leagueType: 'dynasty', leagueVariant: null, isDynasty: true }],
+  ])('cannot be claimed by anyone else in a %s league', async (_name, format) => {
+    h.league.mockResolvedValue({ ...(await h.league()), ...format })
+    await expect(claim()).rejects.toThrow('Another team holds the devy rights to Nikola Jokic.')
+  })
+  it('is not looked up at all in a redraft league', async () => {
+    await expect(claim()).resolves.toBeUndefined()
+    expect(h.rights).not.toHaveBeenCalled()
   })
 })
 

@@ -53,14 +53,22 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ leagueId: s
         where: { id: leagueId }, select: { season: true, leagueType: true, leagueVariant: true },
       })
       if (!league || !isPirateLeague(league)) return NextResponse.json({ error: 'Pirate League not found.' }, { status: 404 })
-      const [previousChampion, action] = await Promise.all([
+      const [previousChampion, crowned, action] = await Promise.all([
         prisma.leagueSeason.findFirst({
           where: { leagueId, championName: { not: null }, ...(league.season ? { season: { lt: league.season } } : {}) },
           orderBy: { season: 'desc' }, select: { season: true, championName: true },
         }),
+        // This season's champion, on record as soon as the title game has a winner (recordTitleWinnerOnceDecided).
+        // The Deck only ever named a past season's, so a finished season crowned nobody here until renewal.
+        league.season
+          ? prisma.leagueChampionship.findUnique({
+              where: { leagueId_season: { leagueId, season: league.season } }, select: { season: true, teamName: true },
+            })
+          : null,
         readPirateWeekAction(leagueId, actor),
       ])
-      return NextResponse.json({ previousChampion, action })
+      const champion = crowned?.teamName ? { season: crowned.season, championName: crowned.teamName } : null
+      return NextResponse.json({ previousChampion, champion, action })
     }
     if (view === 'rules') {
       const league = await prisma.league.findUnique({

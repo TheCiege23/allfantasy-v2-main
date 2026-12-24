@@ -112,6 +112,16 @@ describe('Make it official', () => {
   })
 })
 
+describe('a platform whose leagues may not move here', () => {
+  it.each(['fantrax', 'Fantrax'])('refuses both switches for %s, reading no team and writing nothing', async (platform) => {
+    h.db.league.findUnique.mockResolvedValue({ ...baseLeague, platform })
+    const reason = expect.stringContaining("Fantrax leagues can't switch to AllFantasy")
+    expect(await makeLeagueOfficial({ leagueId: 'L1', userId: 'commish', now })).toEqual({ ok: false, reason })
+    expect(await switchTeamToAllFantasy({ leagueId: 'L1', userId: 'mgr-2', now })).toEqual({ ok: false, status: 409, reason })
+    for (const write of [h.db.league.update, h.db.leagueInvite.create, h.db.$transaction, h.copySchedule, h.writeRoster, h.resolveActingRoster]) expect(write).not.toHaveBeenCalled()
+  })
+})
+
 describe('the scoring an official league plays by', () => {
   it("keeps scoring a commissioner saved here, converts the platform's NFL rules, and refuses to fall to defaults", () => {
     const saved = { nfl_scoring_config: { lastUpdatedBy: 'commish', source: 'MANUAL', rules: [] } }

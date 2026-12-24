@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
+import { Crown } from 'lucide-react'
 import { CrownBonusNote } from './CrownBonusNote'
 import type { UserLeague } from '@/app/dashboard/types'
 import { resolveRedraftIdentity, type RedraftIdentity } from '@/lib/league-media/redraftIdentity'
@@ -168,7 +169,10 @@ export function RedraftDeadlineBar({ state, currentWeek }: { state: TradeDeadlin
 
 /* ── Standings & playoffs ──────────────────────────────────────────────────────────────────────── */
 
-export function RedraftBracket({ columns }: { columns: BracketColumn[] }) {
+/** `championRosterId` puts the crown on the title winner, in the last round they won (the final). */
+export function RedraftBracket({ columns, championRosterId = null }: { columns: BracketColumn[]; championRosterId?: string | null }) {
+  const isTitle = (s: { rosterId: string | null; won: boolean }) => championRosterId != null && s.won && s.rosterId === championRosterId
+  const finalId = columns.filter(col => col.games.some(g => isTitle(g.home) || (g.away != null && isTitle(g.away)))).at(-1)?.id ?? null
   return (
     <div className="nls-rd-bracket" data-testid="redraft-playoff-bracket-view" aria-label="Playoff bracket">
       {columns.map(col => (
@@ -178,9 +182,12 @@ export function RedraftBracket({ columns }: { columns: BracketColumn[] }) {
             {col.games.map(g => (
               <li key={g.id} className="nls-rd-game" data-state={g.state} data-viewer={g.viewer || undefined}>
                 {[g.home, ...(g.away ? [g.away] : [])].map((s, i) => (
-                  <div key={i} className="nls-rd-slot" data-won={s.won || undefined} data-tbd={!s.name || undefined}>
+                  <div key={i} className="nls-rd-slot" data-won={s.won || undefined} data-champion={(col.id === finalId && isTitle(s)) || undefined} data-tbd={!s.name || undefined}>
                     <span>{s.seed ?? ''}</span>
-                    <strong>{s.name ?? 'TBD'}</strong>
+                    <strong>
+                      {col.id === finalId && isTitle(s) ? <Crown size={14} role="img" aria-label="Champion" /> : null}
+                      {s.name ?? 'TBD'}
+                    </strong>
                     <b>{s.score != null ? fmt1(s.score) : ''}</b>
                   </div>
                 ))}

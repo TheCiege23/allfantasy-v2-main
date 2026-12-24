@@ -585,7 +585,9 @@ const ALLOWED_PATH_PATTERNS = [
    * 2026-12-21 (same four forms): four importers, all ingestion. The two added that day are
    * `lib/devy/cbbdRecruitsIngest.ts` and `lib/devy/cbbdAthleteEspnLinkIngest.ts`, each run by its own
    * `scripts/backfill-*` script. The request path reads `lib/devy/cbbdRecruitsStore.ts` and
-   * `lib/devy/cbbdAthleteEspnLinkStore.ts`, which import no adapter. If a request path
+   * `lib/devy/cbbdAthleteEspnLinkStore.ts`, which import no adapter. Re-censused 2026-12-24 (same four
+   * forms): a fifth importer, `lib/devy/cbbdRecruitingRefresh.ts`, ingestion run from the same cron tick
+   * (`app/api/cron/import-players`, its only caller). If a request path
    * ever imports it, this entry is no longer earned.
    */
   /^lib\/cbbd\/cbbdFetch\.(ts|tsx|js|jsx|mjs|cjs)$/i,

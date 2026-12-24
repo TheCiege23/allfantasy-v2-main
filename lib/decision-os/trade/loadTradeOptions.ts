@@ -10,7 +10,7 @@ import { playerIdSpaceFor } from './tradePlayers'
 import type { GradeInputs } from './tradeGradeInputs'
 import { fillLineup } from './rosterImpact'
 import { bestTradeWaiver, shortlistTradeOptions, tradeOptionsSchema, type TradeOptions } from './tradeAlternatives'
-import { loadTradablePicks } from './tradablePicks'
+import type { TradablePick } from './tradablePicks'
 import type { TradeAdviceLineup } from './tradeAdvice'
 import type { TradeGradeView } from './tradeGrade'
 
@@ -18,7 +18,9 @@ type Search = Parameters<typeof shortlistTradeOptions>[0]
 type Player = Search['mine']['players'][number]
 
 export async function loadTradeOptions(args: Omit<Search, 'injured'> & {
-  leagueId: string; platform: string; sport: string; season: number; status: string | null; unit: string; period: string;
+  leagueId: string; platform: string; sport: string; unit: string; period: string;
+  /** Picks every team can still trade. Read only by a rebuilding search. */
+  picks?: TradablePick[];
   /** The reader. With it each suggestion carries both teams' own letters, and both must be C or better. */
   userId?: string;
   allMyPlayers: Player[]; nativeInjuries: TradeOptions['injuries']; injuryOnly: boolean; injuredPlayerName?: string;
@@ -78,8 +80,7 @@ export async function loadTradeOptions(args: Omit<Search, 'injured'> & {
   })
   const waiverCheck = waiver ? assertWaiverClaimEligibility({ leagueId: args.leagueId, rosterId: args.mine.id,
     addPlayerId: waiver.player.id, dropPlayerId: waiver.drop?.id }).then(() => waiver, () => null) : null
-  const pickInventory = args.goal === 'rebuild' ? await loadTradablePicks({ leagueId: args.leagueId, season: args.season, status: args.status,
-    ownerIds: args.teams.map((team) => team.id) }) : []
+  const pickInventory = args.goal === 'rebuild' ? (args.picks ?? []).filter((pick) => args.teams.some((team) => team.id === pick.rosterId)) : []
   const grader = candidates.length || pickInventory.length
     ? await createLeagueTradeGrader({ leagueId: args.leagueId, ...(args.userId ? { userId: args.userId } : {}) }).catch(() => null) : null
   const space = playerIdSpaceFor({ platform: args.platform, sport: args.sport })
@@ -128,8 +129,8 @@ export async function loadTradeOptions(args: Omit<Search, 'injured'> & {
       ...values, betterThanOffer, reasons }
   }))
   const pickOffers = await Promise.all(pickInventory.filter((pick, index) => pickInventory.findIndex((p) =>
-    p.ownerId === pick.ownerId) === index).slice(0, 8).map(async (pick): Promise<TradeOptions['alternatives'][number] | null> => {
-    const team = args.teams.find((row) => row.id === pick.ownerId)
+    p.rosterId === pick.rosterId) === index).slice(0, 8).map(async (pick): Promise<TradeOptions['alternatives'][number] | null> => {
+    const team = args.teams.find((row) => row.id === pick.rosterId)
     if (!team) return null
     const outbound = args.mine.players.filter((p) => !p.young && !unavailable.has(p.id) && p.projectedPoints != null)
       .sort((a, b) => Number(args.offeredGiveIds.has(b.id)) - Number(args.offeredGiveIds.has(a.id)) || b.projectedPoints! - a.projectedPoints!).slice(0, 3)
@@ -139,14 +140,14 @@ export async function loadTradeOptions(args: Omit<Search, 'injured'> & {
     const beforeMine = eligible(mine)
     const beforeOther = eligible(other)
     for (const give of outbound) {
-      const values = await price(team.id, [asset(give)], [{ kind: 'pick', year: pick.season, round: pick.round, originalRosterId: pick.originalRosterId }])
+      const values = await price(team.id, [asset(give)], [{ kind: 'pick', year: pick.season, round: pick.round, originalRosterId: pick.originalRosterId, ...(pick.native ? { draftSide: 'canton' as const } : {}) }])
       if (!values) continue
       const afterMine = eligible(mine.filter((p) => p.id !== give.id))
       const afterOther = eligible([...other, give])
       return { team: team.name, teamId: team.id, give, get: { id: pick.id, name: `${pick.season} Round ${pick.round} pick`, position: 'Pick' },
         pick: { year: pick.season, round: pick.round }, lineupGain: Math.round((afterMine.points - beforeMine.points) * 100) / 100,
         partnerGain: Math.round((afterOther.points - beforeOther.points) * 100) / 100, openingFilled: false, ...values, betterThanOffer: false,
-        reasons: ['The pick is active in the other team’s saved draft inventory.',
+        reasons: ['The other team still owns this pick.',
           ...[capReason(values.cap)].filter((reason): reason is string => reason != null)] }
     }
     return null

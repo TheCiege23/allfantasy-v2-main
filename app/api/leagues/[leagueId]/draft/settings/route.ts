@@ -437,6 +437,12 @@ export async function PATCH(
   if (['per_pick', 'soft_pause', 'overnight_pause', 'none'].includes(body.timerMode)) uiPatch.timerMode = body.timerMode
   if (typeof body.commissionerForceAutoPickEnabled === 'boolean') uiPatch.commissionerForceAutoPickEnabled = body.commissionerForceAutoPickEnabled
   if (typeof body.commissionerPauseControlsEnabled === 'boolean') uiPatch.commissionerPauseControlsEnabled = body.commissionerPauseControlsEnabled
+  // The draft room's two Round 1 switches. The room sent them and nothing here took them, so the save answered
+  // ok with the old value and the pick reveal could never be turned off.
+  if (typeof body.roundOnePickAnnouncementEnabled === 'boolean')
+    uiPatch.roundOnePickAnnouncementEnabled = body.roundOnePickAnnouncementEnabled
+  if (typeof body.roundOneHeyGenHighlightEnabled === 'boolean')
+    uiPatch.roundOneHeyGenHighlightEnabled = body.roundOneHeyGenHighlightEnabled
   if (typeof body.allowPicksDuringOvernightPause === 'boolean')
     uiPatch.allowPicksDuringOvernightPause = body.allowPicksDuringOvernightPause
   if (typeof body.guillotineAutoHeyGenEnabled === 'boolean')
@@ -504,6 +510,40 @@ export async function PATCH(
       uiPatch.allowPicksDuringOvernightPause = true
     } else if ((await currentVariant()).draftUISettings.timerMode === 'overnight_pause') {
       uiPatch.timerMode = 'per_pick'
+    }
+  } else if (uiPatch.timerMode !== undefined) {
+    // The draft room's "Timer mode" menu sends the mode alone. The clock stops only when the league also has pause
+    // hours, so "Overnight pause" chosen there saved, showed as on, and the clock ran all night.
+    const saved = (await currentVariant()).draftUISettings
+    const wasOvernight = saved.timerMode === 'overnight_pause'
+    if (uiPatch.timerMode === 'overnight_pause') {
+      const effectiveTimer =
+        typeof configPatch.timer_seconds === 'number'
+          ? (configPatch.timer_seconds as number)
+          : ((await currentVariant()).config?.timer_seconds ?? null)
+      if (!slowDraftPauseAllowed(effectiveTimer)) {
+        if (!wasOvernight) {
+          return NextResponse.json({ error: 'Overnight pause is only for slow drafts (30 minutes or more per pick).' }, { status: 400 })
+        }
+      } else if (uiPatch.slowDraftPauseWindow == null) {
+        const from = saved.slowDraftPauseWindow?.start || '21:00'
+        const to = saved.slowDraftPauseWindow?.end || '09:00'
+        if (!wasOvernight || !saved.slowDraftPauseWindow?.start || !saved.slowDraftPauseWindow?.end) {
+          uiPatch.slowDraftPauseWindow = {
+            start: from,
+            end: to,
+            timezone: saved.slowDraftPauseWindow?.timezone || leagueForFormat?.timezone || 'America/New_York',
+          }
+          // As League Settings saves it: the clock stops, managers may still pick.
+          if (typeof body.allowPicksDuringOvernightPause !== 'boolean') uiPatch.allowPicksDuringOvernightPause = true
+          lsPatch.slowDraftPause = true
+          lsPatch.slowPauseFrom = from
+          lsPatch.slowPauseUntil = to
+        }
+      }
+    } else if (wasOvernight) {
+      // League Settings reads its own copy of the switch: turned off here, it must read off there.
+      lsPatch.slowDraftPause = false
     }
   }
 

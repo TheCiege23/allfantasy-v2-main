@@ -85,7 +85,6 @@ import { TradeEvidencePanel } from './TradeEvidencePanel'
 import { TradeMarketEvidence } from './TradeMarketEvidence'
 import { TradeDecisionSummary } from './TradeDecisionSummary'
 import { TradePackageCost } from './TradePackageCost'
-import { counterDecision } from '@/lib/decision-os/trade/decisionSummary'
 import { tradeVisualCopy } from '@/lib/core-app/tradeVisualCopy'
 import { useTradeVisualCopy } from './useTradeVisualCopy'
 import { TradeTranslationStatus } from './TradeTranslationStatus'
@@ -265,7 +264,6 @@ type AnalyzeResult = {
   tradeAdvice?: TradeAdvice
   evaluationReceipt?: ({ status: 'saved' } & import('@/lib/decision-os/trade/evaluationReceipt').SavedTradeEvaluation) | { status: 'unavailable' } | null
   salaryCap?: import('@/lib/trade-value-console/proposalCap').ProposalCapResult
-  counterOffers?: import('@/lib/trade-value-console/counterOffers').EvaluatedCounterOffer[]
   labels?: { fairnessLabel?: string; confidenceLabel?: string }
   fairnessScore?: number | null
   confidenceScore?: number | null
@@ -1468,7 +1466,8 @@ export function TradeCenter(props: {
     setError(null)
     setCountering(null)
     setPartnerRosterId(plan.partnerRosterId)
-    setDraftNote(`Started from a suggested counter to ${plan.partner}. Adjust it, then send it on your league platform.`)
+    setDraftNote(plan.helps ? `Changed your trade with ${plan.partner}. Grade it again, then send it.`
+      : `Started from a suggested counter to ${plan.partner}. Adjust it, then send it on your league platform.`)
     revealBuilder()
   }, [rosterData, revealBuilder, startCounter])
 
@@ -2738,7 +2737,8 @@ export function TradeCenter(props: {
             Which league type that chart is for, and whether anyone confirmed it. The league-type
             control sits in this page's header (CoreLeagueContextBar, `#league-type`).
           */}
-          {result.tradeAdvice ? <TradeAdvicePanel advice={result.tradeAdvice} onDraft={rosterData ? loadTradeOption : undefined} /> : null}
+          {result.tradeAdvice ? <TradeAdvicePanel advice={result.tradeAdvice} onDraft={rosterData ? loadTradeOption : undefined}
+            onCounter={rosterData ? (plan, idea) => loadCounterIdea(plan, idea, countering) : undefined} /> : null}
           {serverGrade ? <TradeDecisionSummary grade={serverGrade} evaluatedAt={analyzedAt} gaps={result.dataGaps} visual={result.visualImpact} /> : null}
           {serverGrade?.graded && !depthLocked ? <TradeEvidencePanel grade={serverGrade} evaluatedAt={analyzedAt} gaps={result.dataGaps} /> : null}
           {serverGrade && !depthLocked ? <TradeValueChart grade={serverGrade} /> : null}
@@ -2904,18 +2904,6 @@ export function TradeCenter(props: {
             <p>{copy(agreementBlocker)}</p>
             <small>{copy("A fair trade isn’t always an accepted one. Their needs and preferences matter too.")}</small>
             {!depthLocked ? <TradePartnerEvidence notes={result.leverageNotes ?? []} rosterRead={serverGrade.partnerLetterBasis === 'their_team'} copy={copy} /> : null}
-            {!depthLocked && result.counterOffers?.[0] ? <div className="af-tc-partner-counter">
-              <strong>{copy("Make it more even: ")}{copy(result.counterOffers[0].addTo === 'get' ? 'ask for' : 'offer')} {result.counterOffers[0].name}</strong>
-              <span>{result.counterOffers[0].balanced ? copy('About even') : `${Math.abs(result.counterOffers[0].grade.percentDiff)}% ${copy('apart')}`}{copy(" once it’s added.")}</span>
-              <button type="button" className="af-btn af-btn-ghost" onClick={() => {
-                const counter = result.counterOffers?.[0]
-                if (!counter) return
-                addAsset(counter.addTo, { kind: 'player', name: counter.name,
-                  playerId: counter.asset.kind === 'player' ? counter.asset.playerId ?? (counter.asset.providerIdentity ? counter.rosterPlayerId : null) : null,
-                  providerIdentity: counter.asset.kind === 'player' ? counter.asset.providerIdentity : undefined,
-                  position: counter.position, team: null, value: counter.marketValue })
-              }}>{copy("Try this deal")}</button>
-            </div> : null}
           </div> : null}
 
           {movedLines.length > 0 || result.valueBasis?.needGap ? (
@@ -2941,32 +2929,6 @@ export function TradeCenter(props: {
               {result.valueBasis?.needGap ? (
                 <p className="af-tc-row-sub">{copy('Roster need was not priced: we could not see')} {copy(result.valueBasis.needGap)}{copy(".")}</p>
               ) : null}
-            </div>
-          ) : null}
-
-          {!noSignal && (result.counterOffers ?? []).length > 0 ? (
-            <div className="af-tc-moves af-tc-counters">
-              <div className="af-label">{copy('Ways to even it out')}</div>
-              <p className="af-tc-row-sub">{copy('Each idea is graded the same way as your trade. Grades compare value only — they don’t predict whether the other manager will accept.')}</p>
-              <ul>
-                {result.counterOffers!.map(counter => (
-                  <li key={`${counter.addTo}-${counter.rosterPlayerId}`}>
-                    <strong>{copy(counter.addTo === 'get' ? 'Ask for' : 'Offer')} {counter.name}</strong>
-                    {serverGrade ? <p className="af-tc-row-sub">{copy(counterDecision({before:serverGrade,after:counter.grade,addTo:counter.addTo,cost:result.visualImpact?.packageCost,language}))}</p> : null}
-                    <span className="af-tc-row-sub">{copy('Market value')} {money(counter.marketValue)}{copy(" · ")}{copy('Value in your league')} {money(counter.assetLeagueValue)}</span>
-                    <span className="af-tc-row-sub">
-                      {copy('You')} {counter.grade.letter}{copy(" / ")}{theirLabel} {counter.grade.partnerLetter}{copy(" · ")}{counter.balanced ? copy('About even') : `${Math.abs(counter.grade.percentDiff)}% ${copy('apart')}`}{copy(" · ")}{money(counter.remainingGap)} {copy('gap left')}
-                    </span>
-                    <button type="button" className="af-btn af-btn-ghost" onClick={() => addAsset(counter.addTo, { kind: 'player', name: counter.name,
-                      playerId: counter.asset.kind === 'player'
-                        ? counter.asset.playerId ?? (counter.asset.providerIdentity ? counter.rosterPlayerId : null) : null,
-                      providerIdentity: counter.asset.kind === 'player' ? counter.asset.providerIdentity : undefined,
-                      position: counter.position, team: null, value: counter.marketValue })}>
-                      {copy('Add to proposal')}
-                    </button>
-                  </li>
-                ))}
-              </ul>
             </div>
           ) : null}
 
@@ -3173,7 +3135,8 @@ export function TradeCenter(props: {
             </>
           ) : null}
 
-          {(intel.alternateTargets ?? []).length > 0 ? (
+          {/* A price list, not graded ideas: shown only when there are no graded changes above. */}
+          {!result?.tradeAdvice?.counterPlan?.counters.length && (intel.alternateTargets ?? []).length > 0 ? (
             <>
               <div className="af-label">{copy('Counter targets')}</div>
               <ul className="af-tc-list">

@@ -9,7 +9,9 @@ import { prisma } from '@/lib/prisma'
 import { getDevyConfig } from '../DevyLeagueConfig'
 import { canTransition } from './DevyLifecycleEngine'
 import { appendDevyLifecycleEvent } from './DevyAuditLog'
-import { executePromotion } from '../promotion/DevyPromotionService'
+import { checkPromotionEligibility, executePromotion } from '../promotion/DevyPromotionService'
+import { PROMOTION_LEAGUE_SELECT, proRosterSpace } from '../promotion/proRosterSpace'
+import { NCAAB_PROSPECT_ID_PREFIX, resolveNbaProLinks, type NbaLinkRefusal } from '../nbaProLink'
 import { DEVY_LIFECYCLE_STATE } from '../types'
 import type { DevyLifecycleState, PromotionTiming } from '../types'
 
@@ -36,7 +38,11 @@ export interface AutomationSyncResult {
   leagueId: string
   declaredSynced: number
   draftedSynced: number
+  /** NBA: drafted players matched to their NBA player, and so ready to promote. */
+  linkedToPro: number
   autoPromoted: number
+  /** Automatic promotions the league's own rules held back: a full roster, the yearly limit. */
+  autoPromotionBlocked: number
   expired: number
   errors: string[]
   processedAt: string
@@ -165,26 +171,88 @@ export async function syncDraftedStatus(
   return { count, errors }
 }
 
+// ─── College player to NBA player ─────────────────────────────────────────────
+
+/**
+ * Match this league's drafted, rights-held basketball prospects to their NBA players by ESPN id, and make each one
+ * matched ready to promote. Football's pro id lives on `DevyPlayer.sleeperId` and is not read here.
+ *
+ * Only `DRAFTED_RIGHTS_HELD` moves. A right already past that with no pro player is one the commissioner reversed on
+ * purpose (`revokePromotion`), and matching it again would undo that decision on the next tick.
+ */
+export async function linkDraftedRightsToPros(
+  leagueId: string
+): Promise<{ count: number; waiting: Partial<Record<NbaLinkRefusal, number>>; errors: string[] }> {
+  const errors: string[] = []
+  const waiting: Partial<Record<NbaLinkRefusal, number>> = {}
+  const from = DEVY_LIFECYCLE_STATE.DRAFTED_RIGHTS_HELD
+  const to = DEVY_LIFECYCLE_STATE.PROMOTION_ELIGIBLE
+
+  const rights = await prisma.devyRights.findMany({
+    where: { leagueId, state: from, devyPlayerId: { startsWith: NCAAB_PROSPECT_ID_PREFIX } },
+    select: { id: true, rosterId: true, devyPlayerId: true },
+  })
+  if (!rights.length) return { count: 0, waiting, errors }
+
+  const players = await prisma.devyPlayer.findMany({
+    where: { id: { in: [...new Set(rights.map((r) => r.devyPlayerId))] }, sport: 'NCAAB', draftStatus: 'drafted', devyEligible: false },
+    select: { id: true, name: true },
+  })
+  const { proIdByProspect, refused } = await resolveNbaProLinks(prisma, players)
+
+  let count = 0
+  for (const r of rights) {
+    const proPlayerId = proIdByProspect.get(r.devyPlayerId)
+    if (!proPlayerId) {
+      const why = refused.get(r.devyPlayerId)
+      if (why) waiting[why] = (waiting[why] ?? 0) + 1
+      continue
+    }
+    try {
+      count += await prisma.$transaction(async (tx) => {
+        const changed = await tx.devyRights.updateMany({
+          where: { id: r.id, leagueId, rosterId: r.rosterId, devyPlayerId: r.devyPlayerId, state: from },
+          data: { state: to, promotedProPlayerId: proPlayerId, sourceConfidence: 100 },
+        })
+        if (!changed.count) return 0
+        await appendDevyLifecycleEvent({
+          leagueId, rosterId: r.rosterId, devyPlayerId: r.devyPlayerId, proPlayerId,
+          eventType: 'graduation', payload: { from, to, matchedBy: 'espn_id' },
+        }, tx)
+        return 1
+      })
+    } catch (e) {
+      errors.push(`Rights ${r.id}: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+  return { count, waiting, errors }
+}
+
 // ─── Auto-promotion by timing rule ───────────────────────────────────────────
 
 /**
  * Apply `promotionTiming` config to auto-promote eligible rights.
  *
  * - `immediate_after_pro_draft`: promote all PROMOTION_ELIGIBLE on this call
- * - `rollover`: promote all PROMOTION_ELIGIBLE (called at new year)
+ * - `rollover`: promote all PROMOTION_ELIGIBLE (called at new year). A caller that runs all year instead passes
+ *   `rolloverSeason`, the league's own season: only players drafted up to it are promoted.
  * - `manager_choice_before_rookie_draft`: no-op (managers choose; this fn returns 0)
+ *
+ * Automatic is not exempt from the league's rules: a full roster or the yearly limit holds a player back, counted in
+ * `blocked`, and his manager still sees Promote. Until 2026-12-23 it promoted straight past both.
  */
 export async function runAutoPromotionByTiming(
   leagueId: string,
-  seasonYear: number
-): Promise<{ promoted: number; errors: string[] }> {
+  seasonYear: number,
+  opts: { rolloverSeason?: number | null } = {}
+): Promise<{ promoted: number; blocked: number; errors: string[] }> {
   const errors: string[] = []
   const config = await getDevyConfig(leagueId)
-  if (!config) return { promoted: 0, errors: ['Not a devy league'] }
+  if (!config) return { promoted: 0, blocked: 0, errors: ['Not a devy league'] }
 
   const timing: PromotionTiming = (config.promotionTiming as PromotionTiming) ?? 'manager_choice_before_rookie_draft'
   if (timing === 'manager_choice_before_rookie_draft') {
-    return { promoted: 0, errors: [] }
+    return { promoted: 0, blocked: 0, errors: [] }
   }
 
   // Both 'immediate_after_pro_draft' and 'rollover' auto-promote all PROMOTION_ELIGIBLE rights
@@ -194,14 +262,22 @@ export async function runAutoPromotionByTiming(
       leagueId,
       state: DEVY_LIFECYCLE_STATE.PROMOTION_ELIGIBLE,
       promotedProPlayerId: { not: null },
+      ...(timing === 'rollover' && opts.rolloverSeason !== undefined ? { seasonYear: { lte: opts.rolloverSeason ?? 0 } } : {}),
     },
     select: { id: true, promotedProPlayerId: true, rosterId: true, devyPlayerId: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   })
 
   let promoted = 0
+  let blocked = 0
   for (const r of eligible) {
     if (!r.promotedProPlayerId) continue
     try {
+      const allowed = await checkPromotionEligibility({ leagueId, rosterId: r.rosterId, rightsId: r.id, seasonYear })
+      if (!allowed.canPromote) {
+        blocked++
+        continue
+      }
       const result = await executePromotion({
         rightsId: r.id,
         promotedProPlayerId: r.promotedProPlayerId,
@@ -230,7 +306,7 @@ export async function runAutoPromotionByTiming(
       },
     })
   }
-  return { promoted, errors }
+  return { promoted, blocked, errors }
 }
 
 // ─── Rights expiration ────────────────────────────────────────────────────────
@@ -313,15 +389,15 @@ export async function getPromotionWindowStatus(leagueId: string): Promise<Promot
  * Used for task banners and commissioner audit.
  */
 export async function getRosterLegalityBlockers(leagueId: string): Promise<RosterLegalityBlocker[]> {
-  const [eligible, league] = await Promise.all([
+  const [held, league] = await Promise.all([
     prisma.devyRights.findMany({
-      where: { leagueId, state: DEVY_LIFECYCLE_STATE.PROMOTION_ELIGIBLE },
-      select: { id: true, rosterId: true, devyPlayerId: true },
+      where: { leagueId, state: { not: DEVY_LIFECYCLE_STATE.PROMOTED_TO_PRO } },
+      select: { id: true, rosterId: true, devyPlayerId: true, state: true },
     }),
     prisma.league.findUnique({
       where: { id: leagueId },
       select: {
-        rosterSize: true,
+        ...PROMOTION_LEAGUE_SELECT,
         rosters: {
           select: { id: true, playerData: true },
         },
@@ -329,35 +405,25 @@ export async function getRosterLegalityBlockers(leagueId: string): Promise<Roste
     }),
   ])
 
+  const eligible = held.filter((r) => r.state === DEVY_LIFECYCLE_STATE.PROMOTION_ELIGIBLE)
   if (!league || eligible.length === 0) return []
 
-  const rosterSizeMap = new Map(
-    league.rosters.map((r) => {
-      let count = 0
-      try {
-        const data = r.playerData as unknown
-        if (Array.isArray(data)) count = data.length
-        else if (data && typeof data === 'object' && 'players' in data) {
-          const players = (data as { players?: unknown[] }).players
-          count = Array.isArray(players) ? players.length : 0
-        }
-      } catch {
-        count = 0
-      }
-      return [r.id, count] as const
-    })
+  const spaceByRoster = new Map(
+    league.rosters.map((r) => [
+      r.id,
+      proRosterSpace(league, r.playerData, held.filter((h) => h.rosterId === r.id).map((h) => h.devyPlayerId)),
+    ] as const)
   )
 
   const blockers: RosterLegalityBlocker[] = []
   for (const r of eligible) {
-    const currentSize = rosterSizeMap.get(r.rosterId) ?? 0
-    const maxSize = league.rosterSize ?? 22
-    if (currentSize >= maxSize) {
+    const space = spaceByRoster.get(r.rosterId)
+    if (space && space.used >= space.limit) {
       blockers.push({
         rosterId: r.rosterId,
         rightsId: r.id,
         devyPlayerId: r.devyPlayerId,
-        reason: `Roster full (${currentSize}/${maxSize}); create space before promoting.`,
+        reason: `Roster full (${space.used}/${space.limit}); create space before promoting.`,
       })
     }
   }
@@ -368,7 +434,7 @@ export async function getRosterLegalityBlockers(leagueId: string): Promise<Roste
 
 /**
  * Master automation entry point — called by job handler.
- * Runs declare sync → drafted sync → auto-promotion → expiration for a league.
+ * Runs declare sync → drafted sync → NBA player match → auto-promotion → expiration for a league.
  */
 export async function runLifecycleAutomationSync(args: {
   leagueId: string
@@ -385,10 +451,15 @@ export async function runLifecycleAutomationSync(args: {
   const draftedResult = await syncDraftedStatus(leagueId, sport, seasonYear)
   allErrors.push(...declareResult.errors, ...draftedResult.errors)
 
+  const linkResult = sport === 'NBA' ? await linkDraftedRightsToPros(leagueId) : { count: 0, errors: [] }
+  allErrors.push(...linkResult.errors)
+
   let autoPromoted = 0
+  let autoPromotionBlocked = 0
   if (enableAutoPromotion) {
     const promResult = await runAutoPromotionByTiming(leagueId, seasonYear)
     autoPromoted = promResult.promoted
+    autoPromotionBlocked = promResult.blocked
     allErrors.push(...promResult.errors)
   }
 
@@ -403,7 +474,9 @@ export async function runLifecycleAutomationSync(args: {
     leagueId,
     declaredSynced: declareResult.count,
     draftedSynced: draftedResult.count,
+    linkedToPro: linkResult.count,
     autoPromoted,
+    autoPromotionBlocked,
     expired,
     errors: allErrors,
     processedAt,

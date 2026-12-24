@@ -81,7 +81,7 @@ import type { PlatformLink } from '@/lib/core-app/platformLinks'
 import { isLeagueScreen } from '@/lib/core-app/leagueScreens'
 import { RAIL_WARM_DWELL_MS, railAutoPrefetchEnabled, shouldWarmRailLeague } from '@/components/core-app/railPrefetch'
 import { speculationGate } from '@/components/core-app/speculationGate'
-import { routeRefreshClaimed } from '@/components/core-app/routeRefreshClaim'
+import { noteRouteRebuild, routeRebuiltSince, routeRefreshClaimed } from '@/components/core-app/routeRefreshClaim'
 import { CORE_NAV_ATTRIBUTE, CoreNavPendingContext, pendingCoreNavTarget } from '@/components/core-app/coreNavPending'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
@@ -1495,7 +1495,9 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   const router = useRouter()
   // A lineup set on the platform reaches these screens without a button press — on opening the
   // app, coming back to it, and opening a league. See lib/core-app/lineupAutoSync.ts.
-  useLineupAutoSync(props.selectedLeagueId)
+  // Filled by the change-check effect below, which owns rebuilding this page.
+  const lineupsMovedRef = useRef<() => void>(() => {})
+  useLineupAutoSync(props.selectedLeagueId, () => lineupsMovedRef.current())
   const sections = useMemo(() => navSections(props), [props])
   /* The desktop and tablet rail inside a league: the league's own groups only — see LEAGUE_RAIL_OMITTED_SECTIONS. */
   const navRailSections = useMemo(
@@ -1761,12 +1763,15 @@ function AfCoreShell(incoming: AfCoreShellProps) {
         return typeof v==='string'?v:null
       } catch { return null }
     }
-    const rebuild=()=>{
+    const rebuild=(askedAt:number)=>{
       lastRefreshAt=Date.now()
       // 🛑 After a deploy this refresh would be a FULL PAGE RELOAD under the reader — see
       // lib/core-app/deployGuard. The guard skips it; NewVersionReload picks the build up unseen.
       void canRefreshInBackground().then((ok)=>{
         if (!ok || !alive || navPendingRef.current || shellRefreshPendingRef.current) return
+        // Another check on this page noticed the same change first (routeRefreshClaim.ts).
+        if (routeRebuiltSince(askedAt)) return
+        noteRouteRebuild()
         startShellRefresh(() => router.refresh())
       })
     }
@@ -1780,12 +1785,24 @@ function AfCoreShell(incoming: AfCoreShellProps) {
       // timers on one route paid for two full renders every period.
       if (routeRefreshClaimed()) return
       checking=true
+      const askedAt=Date.now()
       const next=await fetchVersion()
       checking=false
       if (!alive || navPendingRef.current) return
       const decision=decideCoreRefresh(seenVersion,next,Date.now()-lastRefreshAt)
       seenVersion=decision.seen
-      if (decision.refresh) rebuild()
+      if (decision.refresh) rebuild(askedAt)
+    }
+    /* The automatic sync moved a lineup: rebuild now, and take the new fingerprint as seen, so the next tick does
+       not rebuild again for the same change. A rebuild already running leaves it unseen for that tick to pick up. */
+    lineupsMovedRef.current=()=>{
+      if (shellRefreshPendingRef.current) return
+      const askedAt=Date.now()
+      void fetchVersion().then((next)=>{
+        if (!alive) return
+        if (next!==null) seenVersion=next
+        rebuild(askedAt)
+      })
     }
     // Baseline now, so a change landing before the first tick is not mistaken for the page's own state.
     void fetchVersion().then((v)=>{ if (alive && seenVersion===null) seenVersion=v })
@@ -1800,6 +1817,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
     document.addEventListener('visibilitychange',resume)
     return () => {
       alive=false
+      lineupsMovedRef.current=()=>{}
       controller.abort()
       window.clearInterval(clock)
       window.clearInterval(refresh)

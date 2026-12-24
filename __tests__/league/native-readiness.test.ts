@@ -120,7 +120,7 @@ describe('checkNativeReadiness', () => {
   })
 
   it('reports MLB scoring that cannot convert, but does not demand the weekly-lineup confirmation', async () => {
-    const report = await checkNativeReadiness(db({ platform: 'fantrax', sport: 'MLB' }) as never, 'L', NOW)
+    const report = await checkNativeReadiness(db({ platform: 'espn', sport: 'MLB' }) as never, 'L', NOW)
     expect(codes(report)).toContain('scoring_unconvertible')
     expect(report?.items.map((i) => i.action).join(' ')).not.toMatch(/Confirm weekly lineups/)
   })

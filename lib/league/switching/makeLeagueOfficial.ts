@@ -32,6 +32,7 @@ import { planImportedRosterLayout, savedInAllFantasy, sportScoringStore } from '
 import { writeLeagueRosterConfig } from '@/lib/roster-engine/UnifiedRosterConfigService'
 import { bootstrapLeagueWaiverSettings } from '@/lib/waiver-defaults/LeagueWaiverBootstrapService'
 import { ensureLeagueSettingsRow } from '@/lib/draft-defaults/ensureLeagueSettingsRow'
+import { canMoveToAllFantasy, cannotMoveMessage } from '@/lib/league/platformMovePolicy'
 import { sourcePlatformLabel } from '@/lib/league/write-authority'
 import { copyPlatformScheduleToAllFantasy } from './takeOverSchedule'
 import { endSwitchingInTransaction, tellCommissionerSwitchingEnded } from './endSwitching'
@@ -94,6 +95,7 @@ export async function makeLeagueOfficial(
   })
   if (!league) return { ok: false, reason: 'League not found.' }
   if (isNativePlatform(league.platform)) return { ok: false, reason: 'This league already runs on AllFantasy.' }
+  if (!canMoveToAllFantasy(league.platform)) return { ok: false, reason: cannotMoveMessage(league.platform) }
 
   const existingInvite = () => db.leagueInvite.findFirst({ where: { leagueId, isActive: true }, select: { token: true } })
   if (isOfficialOnAllFantasy(league.settings)) {

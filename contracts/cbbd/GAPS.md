@@ -278,7 +278,9 @@ with too little history for their year, and price as before.
    2026-12-21, so no freshman can be joined to a roster and none is priced from the table. Classes 2022-2025 carry
    one on about 87% of rows. Store the class again once CBBD fills it: delete nothing, the backfill skips a stored
    class, so that needs a `--refresh` it does not have yet. A name join is still not acceptable.
-2. **Nothing refreshes these rows on a schedule.** Both backfills are hand-run. A stale link row still covers
+   ✅ 2026-12-24: the backfill takes `--refresh`, and the class is asked for weekly without anyone running it (B-14).
+2. ✅ *Superseded 2026-12-24 by B-14: both now run on a schedule, and the commands below are for a hand run.*
+   **Nothing refreshes these rows on a schedule.** Both backfills are hand-run. A stale link row still covers
    every returning player (the loader also reads last season's row); it misses players new to a roster. Each
    autumn: store the new class, then run the link backfill for the new season.
 3. **The slots are pooled over the whole window.** The table says how many went in each draft and at which
@@ -346,12 +348,10 @@ A player on a college roster in a season AFTER his draft is not marked: 1 of the
 a 2026-27 roster. Dry run on production 2026-12-21: 54 picks, 1 with a prospect row, that 1 still in college,
 0 to mark. No league held a basketball prospect on that date (0 `devy_rights` rows on NCAAB players).
 
-**Where it stops, on purpose: "drafted, rights held".** Putting the NBA player on the manager's pro roster needs
-his NBA player id. The stored pick carries his COLLEGE ESPN id and the NBA team's name; ESPN numbers college and
-NBA athletes separately and `PlayerIdentityMap` has no join between them. This stack does not match by name, so
-that step is the commissioner's (`force-promote`), exactly as in a single-league football devy league, where
-automation also ends at `DRAFTED_RIGHTS_HELD`. Only the paired college + pro football leagues promote on their
-own (`footballDraftPromotion.ts`), and they can because `DevyPlayer.sleeperId` exists for football.
+🛑 **CORRECTED 2026-12-24: this section said "ESPN numbers college and NBA athletes separately", so automation had to
+stop at "drafted, rights held". That was asserted and never measured, and it is false.** An athlete keeps his ESPN id
+when he turns pro: 51 of the 54 college picks of 2026 are in `PlayerIdentityMap` (NBA) under the id their college row
+had. The join is built; see B-13.
 
 **Devy on NBA in the create catalog** (`options-catalog-seed-data.ts`): sport list, `nba_points`, 8 to 30 teams.
 League creation had football-only fallbacks: an NBA devy league was given `collegeSports: ['NCAAF']`. It now gets
@@ -359,8 +359,7 @@ League creation had football-only fallbacks: an NBA devy league was given `colle
 `create-every-format-db.test.ts` against a local PostgreSQL: 85 of 85 pairs, NBA Devy among them.
 
 **Not built:** an NBA devy settings snapshot (the preset engine builds one for football only, so the NBA league's
-roster comes from the NBA dynasty template), college-side scoring for an NBA devy league (it is stash-only), and
-the id link that would let promotion run without the commissioner.
+roster comes from the NBA dynasty template), and college-side scoring for an NBA devy league (it is stash-only).
 
 ## B-10 — B-08's "the draft pool now orders basketball by recruiting rank" WAS ONLY HALF TRUE — **CORRECTED 2026-12-22**
 
@@ -447,3 +446,46 @@ redshirted and one draft generous for one who did. A stored outlook is unaffecte
 real high-school class.
 
 ⚠ Still true: this season's freshmen have no rank (B-07), so they have no figure and are listed last, by name.
+
+## B-13 — From the NBA draft to a manager's pro roster, by id — **BUILT 2026-12-24**
+
+Measured on production 2026-12-23, read only: of the 54 college picks of 2026, **51 have an NBA row in
+`PlayerIdentityMap` with the same ESPN id** they had in college, every one with the Rolling Insights id a native NBA
+roster uses. 50 carry the same name and 1 differs by "Jr.". The other 3 were on no ESPN NBA roster yet.
+
+`lib/devy/nbaGraduationSweep.ts` runs on every import-players intel tick, on stored rows only:
+
+1. marks the prospects the NBA drafted (B-09's step, moved out of the college roster pass, which is **off from May to
+   September**: the draft is in late June, so nobody would have graduated before October);
+2. moves the rights to "drafted, rights held";
+3. matches each to his NBA player (`nbaProLink.ts`) and makes him ready to promote;
+4. promotes him where the league chose automatic promotion. "Manager must choose", the default, stops at 3.
+
+**A match is refused, never guessed:** no NBA row with his id, two rows with it, no roster id, or a different name on
+the same id (the name only vetoes, it never matches). He waits, and is asked about again on the next tick.
+
+Four defects the same work found and fixed:
+
+- **Promotion left the college player on the roster** beside his pro self, and never told the season roster, so he
+  held two spots and would have scored nothing in a lineup.
+- **The roster check counted prospects.** A team with a full devy section was told its roster was full.
+- **The manager's Promote request accepted any player id the browser sent.** It must now be the stored match; naming
+  another player is the commissioner's. (C2C's promotion screen still asks the manager to type an id. Not changed here.)
+- **A drafted prospect's NBA self was free to claim** on waivers and in the rookie draft while his manager decided.
+
+**Not covered:** a prospect who goes undrafted and signs with an NBA team (nothing marks him drafted), and C2C
+leagues: the sweep runs for leagues with a Devy setup only.
+
+## B-14 — Recruiting ranks keep themselves current — **BUILT 2026-12-24**
+
+B-07 limits 1 and 2. `lib/devy/cbbdRecruitingRefresh.ts`, on the same tick, behind the shared CFBD background reserve:
+
+- **Classes:** a class still in its draft window is asked for again weekly while it is missing or fewer than 80% of
+  its recruits have an athlete id. Classes 2022-2025 settled at 83-88%, so today that is class 2026 alone: one call a
+  week. A poorer answer (fewer ids, or a tenth fewer recruits) never replaces the stored class.
+- **Links:** read when the season has none, about 290 calls in ~30-second slices over two to three days, and again
+  only if the row is a month old and most of the new class is not in it.
+
+**What the freshmen are waiting for is one thing, and it is CBBD's.** 1,120 of the 1,389 freshmen in the prospect pool
+were already in the season's links on 2026-12-24. What is missing is the athlete id on their recruiting rows (0 of 400).
+The week CBBD adds them, one call gives them their ranks. A name join is still not acceptable.

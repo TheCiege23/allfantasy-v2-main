@@ -154,6 +154,7 @@ type DevyFeedEventRow = {
 
 const EVENT_COPY: Record<string, string> = {
   declare_detected: 'declared for the draft',
+  graduation: 'is ready to move to a pro roster',
   promotion: 'was promoted to a pro roster',
   force_promote: 'was promoted by the commissioner',
   revoke_promotion: 'had a promotion reversed',

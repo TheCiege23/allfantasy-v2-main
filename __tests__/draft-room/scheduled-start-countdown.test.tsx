@@ -116,6 +116,17 @@ describe('scheduledDraftAutoStarts', () => {
     expect(scheduledDraftAutoStarts(false, { ...native, sport: 'NFL', leagueType: 'redraft', isDynasty: false, guillotineMode: true })).toBe(false)
   })
 
+  it('is true for Pirate Redraft whatever the toggle says, and follows the toggle for keeper and Pirate Keeper', () => {
+    const pirate = { ...native, sport: 'NBA', leagueType: 'pirate', isDynasty: false, leagueVariant: 'pirate' }
+    expect(scheduledDraftAutoStarts(false, pirate)).toBe(true)
+    const keeper = { ...native, sport: 'NFL', leagueType: 'keeper', isDynasty: false }
+    expect(scheduledDraftAutoStarts(true, keeper)).toBe(true)
+    expect(scheduledDraftAutoStarts(false, keeper)).toBe(false)
+    expect(scheduledDraftAutoStarts(true, { ...keeper, leagueVariant: 'pirate' })).toBe(true)
+    expect(scheduledDraftAutoStarts(false, { ...keeper, leagueVariant: 'pirate' })).toBe(false)
+    expect(scheduledDraftAutoStarts(true, { ...keeper, platform: 'sleeper' })).toBe(false)
+  })
+
   it('is false where no starter runs: a redraft sport outside the list, an imported league, no league', () => {
     expect(scheduledDraftAutoStarts(true, { ...native, sport: 'CRICKET', leagueType: 'redraft', isDynasty: false })).toBe(false)
     // College basketball redraft starts on the server since 2026-11-25, Autostart on or off.

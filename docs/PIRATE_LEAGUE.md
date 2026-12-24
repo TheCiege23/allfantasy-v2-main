@@ -8,10 +8,24 @@ Pirate League is a native weekly head-to-head format for NFL, NBA, MLB, NHL, NCA
 2. The first scheduled game locks that period's declarations. Oversized or late changes are rejected and the last valid declaration stays locked. Repeating an identical saved declaration after lock leaves it unchanged.
 3. The default permits equal exchanges of protected players once games begin. Commissioners can also allow normal trading or disable voluntary trading. Claim reservations apply to roster changes. The trade guard runs at proposal and settlement.
 4. A final, non-tied head-to-head matchup gives its winner one claim against the loser. Pre-league backfills never authorize steals. The winner selects one unprotected player and may optionally offer one of their own players in return.
-5. In after-matchup mode the winner selects within the configured window (24 hours by default) or passes. An unanswered selection expires as a pass. In advance mode a private ranking resolves to the first eligible player after the result. The loser may accept or counter with a requested return player. The winner may accept or decline the counter. The winner's claim remains valid if a counter is declined or unanswered. When the response deadline arrives, a pending offer goes with the steal unless the league requires consent or the offered player has left. An unanswered counter settles one-way. Active protections prevent counter requests and are checked again at acceptance. A winner may voluntarily offer a player.
+5. In after-matchup mode the winner selects within the configured window (24 hours by default) or passes. An unanswered selection expires as a pass, and the commissioner can reopen it (see **Reopen a missed steal**). In advance mode a private ranking resolves to the first eligible player after the result. The loser may accept or counter with a requested return player. The winner may accept or decline the counter. The winner's claim remains valid if a counter is declined or unanswered. When the response deadline arrives, a pending offer goes with the steal unless the league requires consent or the offered player has left. An unanswered counter settles one-way. Active protections prevent counter requests and are checked again at acceptance. A winner may voluntarily offer a player.
 
    A known next kickoff allows a bench transfer even after lock. The outgoing membership closes at the instant the new one begins. Earlier game locks stay with the original roster, including keepers. On a daily scoring day with no known game time, the original team keeps that day. If the required next schedule is missing, the agreed return is saved and score sync retries the queued transfer after 15 minutes.
 6. Claims do not run in playoffs unless the commissioner enables them. A tie does not create a claim.
+
+### Reopen a missed steal
+
+When a winner runs out of time, the claim closes and appears under **Missed steals** on the commissioner's Pirate Deck. The winner sees it there too, without the button. **Reopen this steal** needs a reason. It gives the winner a new pick window of the league's usual length. When the next scoring period is close the window is shorter, but a league's window is never cut below two hours. Both managers are notified, and the reason is written to the transaction ledger.
+
+The winner picks a reopened steal by hand, including in advance mode, and may take any player who was on the losing roster at that week's lock, was not protected, is still on that roster and is not already part of another steal.
+
+Reopening is refused when:
+
+- the winner chose to pass, or a steal limit closed the claim
+- the final score no longer names that winner
+- the winner has since used every steal the league allows
+- nobody is left who can be taken
+- the season is complete, or steals ended with the regular season. A steal from the last regular-season week can still be reopened until three hours before the first playoff game. When the commissioner lets steals continue in the playoffs, this cutoff does not apply.
 
 ### Verify and recover a claim
 
@@ -46,7 +60,7 @@ Missing snapshots, stale or failed injury ingestion, unresolved identities, chan
 
 The claim is recorded and the roster change is applied transactionally to the native redraft roster and its legacy roster mirror. A five-second visual celebrates completed claims. If the game schedule or season is missing, the protection edit path refuses to guess a lock time.
 
-Commissioners can select for an overdue winner, void a disputed open claim with a reason, retry an overdue transfer, or reverse a completed steal after a finalized score correction changes the winner. Reversal checks that the stolen and exchanged players remain on the expected rosters, moves them back transactionally, records the commissioner and reason on the claim and transaction ledger, and creates a claim for the corrected winner. A roster conflict requires manual resolution.
+Commissioners can select for a winner whose pick is still open, reopen a missed steal, void a disputed open claim with a reason, retry an overdue transfer, or reverse a completed steal after a finalized score correction changes the winner. Reversal checks that the stolen and exchanged players remain on the expected rosters, moves them back transactionally, records the commissioner and reason on the claim and transaction ledger, and creates a claim for the corrected winner. A roster conflict requires manual resolution.
 
 When the league's **Undo a steal when a scoring correction changes who won** rule is on, score sync makes the same reversal itself. It acts only between periods, only on a final matchup with both scores present, and only when every moved player is still where the steal put them. Anything else stays with the commissioner. Both managers are notified. New leagues start with this on. Earlier leagues keep it off until the commissioner turns it on.
 

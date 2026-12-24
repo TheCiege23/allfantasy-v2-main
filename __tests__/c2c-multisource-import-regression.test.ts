@@ -165,7 +165,7 @@ describe('C2C multi-source merge and commit', () => {
           proPlayers: [{ playerId: 'p-pro-1', name: 'Pro 1', position: 'RB', team: 'BUF' }],
           collegePlayers: [{ playerId: 'p-col-1', name: 'College 1', position: 'WR', team: 'BAMA' }],
           proSource: { provider: 'sleeper', teamId: 'pro1' },
-          collegeSource: { provider: 'fantrax', teamId: 'college1' },
+          collegeSource: { provider: 'mfl', teamId: 'college1' },
         },
         {
           mergedKey: 'pro2::college2',
@@ -175,7 +175,7 @@ describe('C2C multi-source merge and commit', () => {
           proPlayers: [{ playerId: 'p-pro-2', name: 'Pro 2', position: 'WR', team: 'KC' }],
           collegePlayers: [{ playerId: 'p-col-2', name: 'College 2', position: 'RB', team: 'UGA' }],
           proSource: { provider: 'sleeper', teamId: 'pro2' },
-          collegeSource: { provider: 'fantrax', teamId: 'college2' },
+          collegeSource: { provider: 'mfl', teamId: 'college2' },
         },
       ],
       proSource: {
@@ -185,7 +185,7 @@ describe('C2C multi-source merge and commit', () => {
         rosterDepth: 'all',
       },
       collegeSource: {
-        provider: 'fantrax',
+        provider: 'mfl',
         sourceId: 'college-league-1',
         side: 'college',
         rosterDepth: 'all',
@@ -203,6 +203,6 @@ describe('C2C multi-source merge and commit', () => {
 
     const settingsPayload = leagueUpdateMock.mock.calls[0]?.[0]?.data?.settings
     expect(settingsPayload.c2cImport.pro.provider).toBe('sleeper')
-    expect(settingsPayload.c2cImport.college.provider).toBe('fantrax')
+    expect(settingsPayload.c2cImport.college.provider).toBe('mfl')
   })
 })

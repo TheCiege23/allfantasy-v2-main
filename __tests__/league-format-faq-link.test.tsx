@@ -46,6 +46,27 @@ describe('member format FAQ links', () => {
     expect(leagueFormatFaqHref({ leagueType: 'redraft', leagueVariant: 'idp' })).toBe(faq + '#redraft')
     expect(leagueFormatFaqHref({ leagueType: 'redraft', leagueVariant: 'superflex' })).toBe(faq + '#redraft')
   })
+  /*
+   * A native Pirate League stores its base in the type column and `pirate` in the variant. The column alone
+   * sent Pirate Keeper to the Keeper rules and Pirate Best Ball to the Best Ball rules.
+   */
+  it('a Pirate League links to the Pirate rules whichever base it is stored under', () => {
+    expect(leagueFormatFaqHref({ leagueType: 'pirate', leagueVariant: 'pirate' })).toBe(faq + '#pirate')
+    expect(leagueFormatFaqHref({ leagueType: 'keeper', leagueVariant: 'pirate' })).toBe(faq + '#pirate')
+    expect(leagueFormatFaqHref({ leagueType: 'best_ball', leagueVariant: 'pirate', bestBallMode: true })).toBe(faq + '#pirate')
+    expect(leagueFormatFaqHref({ leagueType: 'Keeper', leagueVariant: ' Pirate ' })).toBe(faq + '#pirate')
+    render(<LeagueFormatFaqLink league={{ leagueType: 'keeper', leagueVariant: 'pirate' }} />)
+    expect(screen.getByRole('link', { name: 'Format rules FAQ' }).getAttribute('href')).toBe(faq + '#pirate')
+  })
+  it('[control] a keeper or best ball league that is not a Pirate League keeps its own rules', () => {
+    expect(leagueFormatFaqHref({ leagueType: 'keeper', leagueVariant: 'keeper' })).toBe(faq + '#keeper')
+    expect(leagueFormatFaqHref({ leagueType: 'keeper', leagueVariant: 'superflex' })).toBe(faq + '#keeper')
+    expect(leagueFormatFaqHref({ leagueType: 'best_ball', leagueVariant: 'best_ball' })).toBe(faq + '#best_ball')
+    // A base Pirate is never created on keeps the page of its own column.
+    expect(leagueFormatFaqHref({ leagueType: 'dynasty', leagueVariant: 'pirate' })).toBe(faq + '#dynasty')
+    // A member-confirmed concept still wins over everything.
+    expect(leagueFormatFaqHref({ leagueType: 'keeper', leagueVariant: 'pirate', settings: { leagueTypeConfirmation: { type: 'keeper' } } })).toBe(faq + '#keeper')
+  })
   it('recognizes the Survivor Guilly redraft shell without replacing another canonical format', () => {
     expect(leagueFormatFaqHref({ leagueType: 'redraft', leagueVariant: 'survivor_guillotine' })).toBe(faq + '#survivor-guillotine')
     expect(leagueFormatFaqHref({ leagueType: 'dynasty', leagueVariant: 'survivor_guillotine' })).toBe(faq + '#dynasty')

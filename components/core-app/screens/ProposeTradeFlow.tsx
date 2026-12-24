@@ -23,7 +23,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { TradeOfferReviewPanel } from '@/components/core-app/screens/TradeOfferReviewPanel'
-import { editDraftPlayers, type DraftCounterEdit } from '@/lib/league-trade-engine/draftCounterEdit'
+import { draftAfterChange, type DraftChange } from '@/lib/league-trade-engine/draftCounterEdit'
 import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
 import { readTradeDropsNeeded, type TradeDropsNeeded } from '@/lib/league-trade-engine/tradeDropsClient'
 import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
@@ -289,26 +289,34 @@ export function ProposeTradeFlow(props: {
     setAssets((list) => list.filter((a) => a.fromRosterId !== rosterId && a.toRosterId !== rosterId))
   }
 
-  function applyCounter(edit: DraftCounterEdit) {
+  function applyCounter(change: DraftChange) {
     if (step !== 3 || partners.length !== 1 || sending || outcome?.ok || dropsNeeded) return false
-    const from = byId.get(dealTeams[edit.from])
-    const to = byId.get(dealTeams[1 - edit.from])
-    if (!from || !to || !byId.get(partners[0]!)?.canReceiveProposal) return false
-    const selected = assets.filter(a => a.kind === 'player' && a.fromRosterId === from.rosterId)
-    const next = editDraftPlayers(edit, selected.map(a => a.ref!), from.players, to.players)
-    if (!next) return false
-    const revised = [...assets]
-    const index = edit.removeId ? revised.findIndex(a => a.kind === 'player' &&
-      a.fromRosterId === from.rosterId && a.ref === edit.removeId) : revised.length
-    if (index < 0) return false
-    const player = next.added
-    if (edit.removeId) revised.splice(index, 1)
-    if (player) revised.splice(index, 0, {
-      key: from.rosterId + ':player:' + player.id, kind: 'player', ref: player.id, label: player.name,
-      fromRosterId: from.rosterId, toRosterId: to.rosterId, value: player.value,
-    })
+    const mine = byId.get(viewerRosterId)
+    const theirs = byId.get(partners[0]!)
+    if (!mine || !theirs?.canReceiveProposal) return false
+    const sends = (roster: LeagueRoster) => {
+      const rows = assets.filter((a) => a.fromRosterId === roster.rosterId)
+      const ids = (kind: FlowAsset['kind']) => rows.flatMap((a) => (a.kind === kind && a.ref ? [a.ref] : []))
+      return { roster, now: { players: ids('player'), picks: ids('pick'), faab: rows.find((a) => a.kind === 'faab')?.amount ?? 0 } }
+    }
+    const edit = draftAfterChange(change, sends(mine), sends(theirs))
+    if (!edit) return false
+    const [from, to] = edit.side === 'give' ? [mine, theirs] : [theirs, mine]
+    const { players, picks, faab: dollars } = edit.next
+    const stays = assets.filter((a) => a.fromRosterId !== from.rosterId ||
+      (a.kind === 'player' ? players : a.kind === 'pick' ? picks : []).includes(a.ref ?? ''))
+    const held = new Set(stays.map((a) => a.key))
+    const way = { fromRosterId: from.rosterId, toRosterId: to.rosterId }
+    const added: FlowAsset[] = [
+      ...from.players.filter((p) => players.includes(p.id)).map((p): FlowAsset => (
+        { key: `${from.rosterId}:player:${p.id}`, kind: 'player', ref: p.id, label: p.name, value: p.value, ...way })),
+      ...from.picks.filter((p) => picks.includes(p.pickId)).map((p): FlowAsset => (
+        { key: `${from.rosterId}:pick:${p.pickId}`, kind: 'pick', ref: p.pickId, itemType: p.itemType, label: p.label, value: p.value, ...way })),
+    ].filter((a) => !held.has(a.key))
+    if (dollars) added.push({ key: `${from.rosterId}:faab`, kind: 'faab', ref: null, label: `$${dollars} FAAB`, amount: dollars, value: null, ...way })
     setOutcome(null)
-    setAssets(revised)
+    setFaab((f) => ({ ...f, [from.rosterId]: dollars ? String(dollars) : '' }))
+    setAssets([...stays, ...added])
     return true
   }
 

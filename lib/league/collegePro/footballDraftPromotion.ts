@@ -4,7 +4,8 @@ import { prisma } from '@/lib/prisma'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { applyRedraftRosterMoves } from '@/lib/league-runtime/redraftRosterMoveSync'
 import { rewriteRosterPlayerIds, rosterPlayerIds } from '@/lib/league-runtime/rosterPlayerIdRewrite'
-import { addPlayerToRosterData, removePlayerFromRosterData } from '@/lib/waiver-wire/roster-utils'
+import { addPlayerToRosterData } from '@/lib/waiver-wire/roster-utils'
+import { withoutCollegePlayer } from './collegeRosterData'
 import { loadPairContext, readLeaguePair, teamsOf } from './leaguePair'
 import { COLLEGE_PRO_AFFILIATIONS_KEY, readCollegeAffiliations } from './affiliations'
 import { FOOTBALL_DRAFT_DECLARATIONS, readFootballDraftDeclarations } from './footballDraftDeclarations'
@@ -321,31 +322,4 @@ export async function syncNativeFootballDraftPromotions(shouldStop: () => boolea
     }
   }
   return { promoted, linked, declared, pending, failed, deferred }
-}
-
-/** Keep the legacy reserves and starter slot assignment in sync with the native lineup. */
-function withoutCollegePlayer(data: Prisma.JsonValue, id: string): Prisma.JsonValue {
-  const removed = removePlayerFromRosterData(data, id)
-  if (!removed || typeof removed !== 'object' || Array.isArray(removed)) return removed as Prisma.JsonValue
-  const row = removed as Record<string, unknown>
-  const matches = (value: unknown) => typeof value === 'object' && value
-    ? String((value as Record<string, unknown>).id ?? (value as Record<string, unknown>).player_id ?? (value as Record<string, unknown>).playerId) === id
-    : String(value) === id
-  if (data && typeof data === 'object' && !Array.isArray(data) && Array.isArray(data.starters)) {
-    row.starters = data.starters.map((entry) => matches(entry) ? '0' : entry)
-  }
-  for (const key of ['reserve', 'taxi', 'devy', 'bench', 'ir']) {
-    if (Array.isArray(row[key])) row[key] = row[key].filter((entry) => !matches(entry))
-  }
-  if (row.lineup_sections && typeof row.lineup_sections === 'object') {
-    row.lineup_sections = Object.fromEntries(Object.entries(row.lineup_sections).map(([key, value]) =>
-      [key, Array.isArray(value) ? value.filter((entry) => !matches(entry)) : value],
-    ))
-  }
-  for (const key of ['starter_slot_by_id', 'player_metadata']) {
-    if (row[key] && typeof row[key] === 'object') {
-      row[key] = Object.fromEntries(Object.entries(row[key]).filter(([playerId]) => playerId !== id))
-    }
-  }
-  return row as Prisma.JsonValue
 }

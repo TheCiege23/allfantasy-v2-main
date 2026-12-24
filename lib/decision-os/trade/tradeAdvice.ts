@@ -73,14 +73,16 @@ const counterAssetSchema = z.discriminatedUnion('kind', [
 const counterPlanSchema = z.object({
   partner: z.string(),
   partnerRosterId: z.string(),
-  note: z.union([z.object({ kind: z.enum(['works', 'ahead', 'nothing', 'none', 'rules', 'fewer']) }), z.object({ kind: z.literal('ungraded'), reason: z.string() })]).nullable(),
+  /** Set only on a deal the reader is still building: which team the changes help. Absent on an offer they received. */
+  helps: z.enum(['you', 'them']).optional(),
+  note: z.union([z.object({ kind: z.enum(['works', 'ahead', 'nothing', 'none', 'rules', 'fewer', 'fair']) }), z.object({ kind: z.literal('ungraded'), reason: z.string() })]).nullable(),
   /** A cap league with no saved contracts: the ideas are shown, and the reader is told the cap was not checked. */
   capUnchecked: z.literal(true).optional(),
   counters: z.array(z.object({
-    move: z.enum(['ask_player', 'ask_pick', 'ask_faab', 'keep', 'send_instead', 'ask_instead']),
+    move: z.enum(['ask_player', 'ask_pick', 'ask_faab', 'keep', 'send_instead', 'ask_instead', 'add_player', 'add_pick', 'add_faab', 'let_keep']),
     added: z.string().nullable(), removed: z.string().nullable(),
     letter: letterSchema, partnerLetter: letterSchema, leagueValuePct: z.number().finite(),
-    /** Players the reader would have to drop to fit it. */
+    /** Players the team it helps would have to drop to fit it. */
     drops: z.number().int().positive().optional(),
     give: z.array(counterAssetSchema), get: z.array(counterAssetSchema),
   })).max(3),

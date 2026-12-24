@@ -376,3 +376,51 @@ describe('lazy image', () => {
     expect(onLoad).toHaveBeenCalledTimes(1)
   })
 })
+
+/**
+ * The clock and the on-the-clock chip share one row (2026-12-23). The clock never shrinks and the
+ * chip's label could not either, so with the draft PAUSED the label ran under the clock on a 280px
+ * cover screen, and the team's name had 0 to 55px on every phone. Measured in a browser at 19 sizes
+ * with the clock running, paused, and counting hours: no overlap, and the name keeps 58px or more.
+ */
+describe('draft room header: the clock beside the team on the clock', () => {
+  const chip = () => screen.getByTestId('draft-topbar-on-clock-chip')
+  const name = () => screen.getByTestId('draft-topbar-on-clock-manager')
+  const label = () => chip().querySelector('[data-on-clock-label]')!
+  const paused = { ...live, timerStatus: 'paused' as const, draftStatus: 'paused', timerRemainingSeconds: 75 }
+
+  it('never shrinks the clock, and clips the chip instead of letting its text run out', () => {
+    render(<DraftTopBar {...paused} />)
+    expect(classes(screen.getByTestId('draft-topbar-clock'))).toContain('shrink-0')
+    expect(classes(chip())).toEqual(expect.arrayContaining(['min-w-0', 'overflow-hidden']))
+  })
+
+  it("paused on a phone: another team's turn shows the team, its label is for screen readers", () => {
+    render(<DraftTopBar {...paused} />)
+    expect(name().textContent).toBe('Open Team 4')
+    expect(classes(name())).not.toContain('max-[479px]:sr-only')
+    expect(classes(label())).toContain('max-[479px]:sr-only')
+    expect(label().textContent).toMatch(/on the clock/i)
+  })
+
+  it('paused on a phone: your own turn shows that it is your turn, and that label can shrink', () => {
+    render(<DraftTopBar {...paused} currentManagerOnClock="Night Owls" isCurrentUserOnClock />)
+    expect(classes(name())).toContain('max-[479px]:sr-only')
+    expect(classes(label())).not.toContain('max-[479px]:sr-only')
+    expect(classes(label())).toEqual(
+      expect.arrayContaining(['max-[479px]:min-w-0', 'max-[479px]:shrink', 'max-[479px]:truncate']),
+    )
+  })
+
+  it('a short running clock leaves room for both on a phone; only a folded cover drops one', () => {
+    render(<DraftTopBar {...live} />)
+    expect(classes(label())).toContain('max-[359px]:sr-only')
+    expect(classes(label())).not.toContain('max-[479px]:sr-only')
+  })
+
+  it('a slow draft counting hours needs the room a paused one does', () => {
+    render(<DraftTopBar {...live} timerRemainingSeconds={86_399} />)
+    expect(screen.getByTestId('draft-topbar-timer-value').textContent!.length).toBeGreaterThan(5)
+    expect(classes(label())).toContain('max-[479px]:sr-only')
+  })
+})

@@ -328,7 +328,7 @@ describe('Fine-tune asks before dropping an unsaved change', () => {
   it('LeagueShell asks before both of its tab switches', () => {
     const src = fs.readFileSync(path.join(process.cwd(), 'app/league/[leagueId]/LeagueShell.tsx'), 'utf8')
     expect(src).toMatch(/^import \{ confirmLeaveFineTune \} from '@\/lib\/league-settings-home\/fineTuneUnsaved'/m)
-    expect(src.match(/^\s*if \(t !== activeTab && !confirmLeaveFineTune\(\)\) return$/gm)).toHaveLength(2)
+    expect(src.match(/^\s*if \(tab !== activeTab && !confirmLeaveFineTune\(\)\) return$/gm)).toHaveLength(2)
   })
 })
 

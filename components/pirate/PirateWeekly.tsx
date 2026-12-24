@@ -93,8 +93,8 @@ export function WeeklyDeck({ data, commissioner, selected, ranking }: {
     </div>
     {commissioner && watch && <div className="pw-ops">
       <strong>Commissioner · {exceptions.length ? exceptions.length + ' to review' : 'No exceptions to review'}</strong>
-      <p>Missed picks pass automatically. Unanswered offers settle at the deadline or next open period.</p>
-      {exceptions.map(({c,reason}) => <button type="button" key={c.id} onClick={() => jump('pw-review-' + c.id)}>Week {c.week} · {reason} · {teamLabel(data.rosters.find(r => r.id === c.loserRosterId))} <ArrowRight size={14}/></button>)}
+      <p>Missed picks pass automatically, and you can reopen one. Unanswered offers settle at the deadline or next open period.</p>
+      {exceptions.map(({c,reason}) => <button type="button" key={c.id} onClick={() => jump('pw-review-' + c.id)}>Week {c.week} · {reason} · {teamLabel(data.rosters.find(r => r.id === (c.missedSteal ? c.winnerRosterId : c.loserRosterId)))} <ArrowRight size={14}/></button>)}
       <details><summary><Scale size={17}/> Competitive balance · {watch.alert ? 'Review trend' : watch.total ? 'No concentration flagged' : 'Awaiting steals'} <ChevronDown size={15}/></summary>
         {watch.total > 0 && <><p>Weeks {watch.first}–{watch.latest} · Each bar marks a week with a steal. Net counts players gained after returns. Three winning weeks or +3 players flags a team.{data.claims.length >= 50 ? ' Based on the latest 50 claims.' : ''}</p>
           {watch.rows.filter(row => row.wins || row.net).map(row => <div className="pw-line pw-team" key={row.team.id}><span>{teamLabel(row.team)}</span><b><span className="pw-bars" aria-hidden>{[1,2,3,4].map(n => <i key={n} data-filled={n <= row.weeks}/>)}</span>{row.wins} {row.wins === 1 ? 'steal' : 'steals'} · {row.net > 0 ? '+' : ''}{row.net} net</b></div>)}</>}

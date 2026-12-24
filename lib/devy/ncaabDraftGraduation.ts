@@ -19,9 +19,9 @@
  *
  * It calls no provider and writes only rows the ESPN roster source owns. It never unmarks a row.
  *
- * What it does NOT do: put the NBA player on a manager's pro roster. No stored id links a college athlete to his
- * NBA player record (ESPN numbers them separately), and this stack does not match by name. That step is the
- * commissioner's, exactly as in a single-league football devy league.
+ * What it does NOT do: put the NBA player on a manager's pro roster. `lib/devy/nbaGraduationSweep.ts` runs this first
+ * and then does that: ESPN keeps an athlete's id when he turns pro, so the college id finds his NBA player
+ * (`lib/devy/nbaProLink.ts`). Until 2026-12-24 this comment said ESPN numbers the two separately. It does not.
  */
 import type { PrismaClient } from '@prisma/client'
 import { parseStoredDraftPicks } from '@/lib/league/collegePro/pipeline'

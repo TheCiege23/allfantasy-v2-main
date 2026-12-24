@@ -38,6 +38,7 @@ function Idea(props: {
   letters?: { you: string; them: string } | null
   note?: string | null
   onOpen?: () => void
+  openLabel?: string
 }) {
   const m = useMessages(tradePartsMessages)
   const teams = [{ id: YOU, name: m.youLabel, isViewer: true }, { id: THEM, name: props.partner }]
@@ -55,7 +56,7 @@ function Idea(props: {
       <TradeSentence teams={teams} moves={moves} proposerId={YOU} />
       {grades ? <TeamLetters teams={teams} grades={grades} /> : null}
       {props.note ? <p className="af-trp-price">{props.note}</p> : null}
-      {props.onOpen ? <button type="button" className="af-trp-idea-open" onClick={props.onOpen}>{m.ideasOpen}</button> : null}
+      {props.onOpen ? <button type="button" className="af-trp-idea-open" onClick={props.onOpen}>{props.openLabel ?? m.ideasOpen}</button> : null}
     </li>
   )
 }
@@ -71,18 +72,20 @@ export function TradeIdeas({ plan, others, onCounter, onDraft }: {
   const lang = language === 'es' ? 'es' : 'en'
   const ideas = threeIdeas(plan.counters, others)
   if (!ideas.counters.length && !ideas.others.length && !plan.note) return null
+  // `helps` is set only for a deal still being built, where these are changes to it and not a reply to anybody.
+  const mainTitle = plan.helps ? m.ideasTitleBuild : m.ideasTitle
   return (
     <section className="af-trp-ideas" data-testid="trade-ideas">
-      <h3>{ideas.counters.length || !ideas.others.length ? m.ideasTitle : m.ideasTitleOthers}</h3>
-      {plan.note ? <p className="af-trp-price">{counterNoteText(plan.note, lang)}</p> : null}
+      <h3>{ideas.counters.length || !ideas.others.length ? mainTitle : m.ideasTitleOthers}</h3>
+      {plan.note ? <p className="af-trp-price">{counterNoteText(plan.note, lang, plan.helps)}</p> : null}
       {ideas.counters.length || ideas.others.length ? <p className="af-trp-price">{m.ideasBasis}</p> : null}
       {plan.capUnchecked && (ideas.counters.length || ideas.others.length) ? <p className="af-trp-price">{counterCapText(lang)}</p> : null}
       <ul>
         {ideas.counters.map((idea) => (
           <Idea key={`${idea.move}-${idea.added}-${idea.removed}`} title={counterSentence(idea, plan.partner, lang)} partner={plan.partner}
             give={idea.give.map(sentenceAsset)} get={idea.get.map(sentenceAsset)} letters={{ you: idea.letter, them: idea.partnerLetter }}
-            note={counterDropText(idea.drops, lang)}
-            onOpen={onCounter ? () => onCounter(plan, idea) : undefined} />
+            note={counterDropText(idea.drops, lang, plan.helps === 'them' ? plan.partner : undefined)}
+            onOpen={onCounter ? () => onCounter(plan, idea) : undefined} openLabel={plan.helps ? m.ideasUse : undefined} />
         ))}
         {ideas.others.map((option) => (
           <Idea key={option.teamId} title={m.ideasTeam(option.team)} partner={option.team}

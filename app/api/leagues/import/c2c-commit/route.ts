@@ -6,6 +6,7 @@ import { internalHopHeaders } from '@/lib/http/internalHop'
 import { resolveAppUserIdForLeagueCreate } from '@/lib/redraft-creation/resolve-app-user-for-league'
 import { mergeC2CSources } from '@/lib/league-import/c2cMultiSourceMerge'
 import { persistC2CMultiSource } from '@/lib/league-import/c2cMultiSourceCommit'
+import { canMoveToAllFantasy, cannotMoveMessage } from '@/lib/league/platformMovePolicy'
 import { IMPORT_PROVIDERS, type C2CImportSource } from '@/lib/league-import/types'
 
 export const dynamic = 'force-dynamic'
@@ -50,6 +51,10 @@ export async function POST(req: NextRequest) {
     }
     if (!s.sourceId?.trim()) {
       return NextResponse.json({ error: 'Each source needs a sourceId.' }, { status: 400 })
+    }
+    // Before either source is read: this route builds a new league here from their rosters.
+    if (!canMoveToAllFantasy(s.provider)) {
+      return NextResponse.json({ error: cannotMoveMessage(s.provider), code: 'PLATFORM_NOT_ALLOWED' }, { status: 409 })
     }
   }
   const leagueName = body?.leagueName?.trim()

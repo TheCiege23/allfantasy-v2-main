@@ -36,8 +36,10 @@ import { resolveBestBallLeagueState } from '@/lib/bestball/bestBallLeagueState'
 import { isSeasonTotalBestBallLeague } from '@/lib/bestball/seasonTotalLeague'
 import {
   isAlreadyRenewedIntoSeason,
+  isSamePirateRenewalFormat,
   isSeasonOverForRenewal,
   normalizeRenewalModalType,
+  pirateRenewalLock,
   renewalKindFromSelection,
   resolveCurrentRenewalFormat,
   kingOfTheHillRenewalBase,
@@ -188,6 +190,8 @@ export async function GET(
     nextSeason,
     leagueType,
     keepBestBallFormat: resolveBestBallLeagueState(league).shape === 'classic',
+    // A Pirate League renews as the format it is; the screen names it and offers no other (pirateRenewalLock).
+    pirateFormatLabel: pirateRenewalLock(league)?.label ?? null,
     // King of the Hill renews as the same Redraft or Keeper league, with its crown rules (POST refuses a switch).
     kingOfTheHillBase: kingOfTheHillRenewalBase(league),
     sport: league.sport,
@@ -327,7 +331,16 @@ export async function POST(
     }, { status: 400 })
   }
   const currentFormat = resolveCurrentRenewalFormat(league)
-  const newLeagueType = keepBestBallFormat || keepSalaryCapFormat || kingOfTheHillBase ? null : requestedTypeKey || null
+  // 🛑 A Pirate League renews as the format it is: a switch here erased `pirate` or left a keeper
+  // league with nothing to keep (lib/leagues/renewalPolicy.ts, pirateRenewalLock).
+  const pirateLock = pirateRenewalLock(league)
+  if (pirateLock && !isSamePirateRenewalFormat(pirateLock, requestedTypeKey)) {
+    return NextResponse.json({
+      error: 'pirate_format_locked',
+      message: `${pirateLock.label} renews in the same format. A Pirate League's format is chosen before its first draft.`,
+    }, { status: 400 })
+  }
+  const newLeagueType = keepBestBallFormat || keepSalaryCapFormat || pirateLock || kingOfTheHillBase ? null : requestedTypeKey || null
   // Unknown values normalize to redraft for legacy display. They cannot authorize clearing a roster.
   if (newLeagueType && newLeagueType !== 'redraft' && normalizeRenewalModalType(newLeagueType) === 'redraft'
     && normalizeRenewalModalType(currentFormat) !== 'redraft') {

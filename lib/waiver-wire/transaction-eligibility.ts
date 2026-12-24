@@ -25,6 +25,8 @@ import { commissionerOverrideAllowed, getCommissionerOverrides } from './commiss
 import { assertCurrentNbaWaiverPlayer } from './current-nba-player-pool'
 import { assertNhlProspectFreeAgencyAdd } from './nhlProspectFreeAgency'
 import { assertSoccerYouthFreeAgencyAdd } from './soccerYouthFreeAgency'
+import { assertNotHeldNbaRookie } from '@/lib/devy/nbaProLink'
+import { formatCountsTaxiAndDevy } from '@/lib/draft/draftSettingsPolicy'
 import { isCommissionerRosterLocked } from '@/lib/league/commissioner-roster-lock'
 import { isImportedPlatform } from '@/lib/league/isNativeLeague'
 
@@ -272,6 +274,11 @@ async function checkWaiverEligibility(input: WaiverClaimEligibilityInput, projec
     addId,
     rosteredElsewhere.map((r) => r.playerData),
   )
+  // NBA devy: a rookie whose college rights a team already holds is that team's to promote, not anyone's to claim.
+  // Only a format with devy spots can hold such rights, so a redraft league is never asked.
+  if (formatCountsTaxiAndDevy([league.leagueVariant, league.leagueType], league.isDynasty)) {
+    await assertNotHeldNbaRookie(prisma, { leagueId, sport: league.sport, rosterId, playerId: addId })
+  }
 
   // The same limit trades and the draft use (lib/league/rosterLimit.ts): active spots, IR / taxi aside.
   const rosterLimit = leagueRosterLimit(league, 20)

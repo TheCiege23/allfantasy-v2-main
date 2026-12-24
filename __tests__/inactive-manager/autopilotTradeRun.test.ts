@@ -52,8 +52,6 @@ vi.mock('@/lib/subscription/EntitlementResolver', () => ({
 import {
   CHIMMY_TRADE_ACTOR,
   TRADE_ACCEPT_ACTION,
-  TRADE_COUNTER_ACTION,
-  MAX_COUNTERS_PER_WEEK,
   TRADE_REJECT_ACTION,
   runAutopilotTradeAnswers,
 } from '@/lib/inactive-manager/autopilotTradeService'
@@ -109,61 +107,18 @@ describe('runAutopilotTradeAnswers', () => {
     expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ actionType: TRADE_REJECT_ACTION }))
   })
 
-  describe('counter-offers', () => {
-    // Gives 1000, gets 950: balanced needs 130 more. The other team's bench has a 150 and a 900.
-    const close = () => { m.state.proposals = [offer(1000, 950, { assets: [
-      { fromRosterId: 'rr-chimmy', toRosterId: 'rr-other', assetType: 'player', playerId: 'b1', playerName: 'Mine', metadata: {} },
-      { fromRosterId: 'rr-other', toRosterId: 'rr-chimmy', assetType: 'player', playerId: 'in1', playerName: 'Theirs', metadata: {} },
-    ] })] }
-
-    it('declines a close offer with a counter: the same deal plus the smallest bench player that closes it', async () => {
-      close()
-      const r = await runAutopilotTradeAnswers()
-      expect(r).toMatchObject({ accepted: 0, rejected: 1, countered: 1 })
-      const made = (m.create.mock.calls[0] as unknown as [Record<string, any>])[0]
-      // From the Chimmy team to the team that made the offer, as Chimmy.
-      expect(made).toMatchObject({ proposer: { id: 'rr-chimmy' }, receiver: { id: 'rr-other' }, actorUserId: CHIMMY_TRADE_ACTOR, proposerName: 'Chimmy (Ghosts)', additionalRosterIds: [] })
-      expect(made.assets.map((a: { playerId: string }) => a.playerId)).toEqual(['b1', 'in1', 'ob1'])
-      expect(made.assets[2]).toMatchObject({ fromRosterId: 'rr-other', toRosterId: 'rr-chimmy', assetType: 'player' })
-      // Only the other team's BENCH was priced.
-      expect((m.price.mock.calls[0] as unknown as [{ assets: Array<{ playerId: string }> }])[0].assets.map((a) => a.playerId)).toEqual(['ob1', 'ob2'])
-      expect(m.reject).toHaveBeenCalledWith(expect.objectContaining({ reason: 'Chimmy would do this deal with Other Bench added. It sent you a counter-offer.' }))
-      expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ actionType: TRADE_COUNTER_ACTION, metadata: expect.objectContaining({ counterProposalId: 'p-counter', counter: 'add_on' }) }))
-    })
-
-    it('just declines when the weekly limit is reached, an offer of its own is waiting, or the counter cannot be made', async () => {
-      close()
-      m.prisma.redraftTradeProposal.count.mockResolvedValueOnce(MAX_COUNTERS_PER_WEEK)
-      expect(await runAutopilotTradeAnswers()).toMatchObject({ rejected: 1, countered: 0 })
-      m.prisma.redraftTradeProposal.count.mockResolvedValueOnce(0).mockResolvedValueOnce(1)
-      expect(await runAutopilotTradeAnswers()).toMatchObject({ rejected: 1, countered: 0 })
-      expect(m.create).not.toHaveBeenCalled()
-      m.create.mockResolvedValueOnce({ ok: false, status: 400, body: { error: 'no' } } as never)
-      expect(await runAutopilotTradeAnswers()).toMatchObject({ rejected: 1, countered: 0 })
-      expect(m.reject).toHaveBeenLastCalledWith(expect.objectContaining({ reason: expect.stringMatching(/a bit more/) }))
-      m.price.mockRejectedValueOnce(new Error('pricing down'))
-      expect(await runAutopilotTradeAnswers()).toMatchObject({ rejected: 1, countered: 0, failures: [] })
-    })
-
-    it('answers a close offer without making a counter when the commissioner disables counters', async () => {
-      close()
-      m.state.settings = chimmy({ trades: 'answer_and_send', counterOffers: false })
-      expect(await runAutopilotTradeAnswers()).toMatchObject({ rejected: 1, countered: 0 })
-      expect(m.create).not.toHaveBeenCalled()
-      expect(m.reject).toHaveBeenCalled()
-    })
-
-    it('does not counter an offer that is nowhere near', async () => {
-      m.state.proposals = [offer(2000, 500)]
-      expect(await runAutopilotTradeAnswers()).toMatchObject({ rejected: 1, countered: 0 })
-      expect(m.create).not.toHaveBeenCalled()
-    })
+  it('only says yes or no to one of these older offers, however close it is', async () => {
+    m.state.proposals = [offer(1000, 950)]
+    expect(await runAutopilotTradeAnswers()).toMatchObject({ accepted: 0, rejected: 1 })
+    expect(m.reject).toHaveBeenCalledWith(expect.objectContaining({ reason: expect.stringMatching(/a bit more/) }))
+    expect(m.create).not.toHaveBeenCalled()
+    expect(m.prisma.redraftTradeProposal.count).not.toHaveBeenCalled()
   })
 
-  it('declines any offer involving a team that is out of the league, and sends no counter', async () => {
+  it('declines any offer involving a team that is out of the league', async () => {
     m.prisma.redraftRoster.findMany.mockResolvedValueOnce([{ id: 'rr-chimmy', ownerId: 'orphan-r1', isEliminated: true }, { id: 'rr-other', ownerId: 'uA' }] as never)
     const r = await runAutopilotTradeAnswers()
-    expect(r).toMatchObject({ accepted: 0, rejected: 1, countered: 0 })
+    expect(r).toMatchObject({ accepted: 0, rejected: 1 })
     expect(m.accept).not.toHaveBeenCalled()
     expect(m.reject).toHaveBeenCalledWith(expect.objectContaining({ reason: 'One of these teams is out of the league, so Chimmy passed.' }))
     expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ code: 'eliminated' }) }))

@@ -5284,6 +5284,8 @@ export const translationsEn: Record<string, string> = {
     "You’re moving this league into a new season beginning in the offseason (same flow as Sleeper: renew, then draft or carry rosters depending on format).",
   "renew.step2Title": "Format & members",
   "renew.bestBallKeepsFormat": "Best Ball keeps its format and league history. Teams draft new rosters for the next season.",
+  "renew.pirateRedraftKeepsFormat": "keeps its format, its Pirate rules and its league history. Teams draft new rosters for the next season.",
+  "renew.pirateKeeperKeepsFormat": "keeps its format, its Pirate rules and its league history. Rosters stay with their teams until keepers are locked, then everyone else is drafted.",
   "renew.step3Title": "Confirm",
   "renew.next": "Next",
   "renew.back": "Back",

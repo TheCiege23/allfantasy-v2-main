@@ -19,9 +19,12 @@ const playerFindUnique = vi.fn()
 const playerUpdate = vi.fn()
 const writePrimaryPlayerImage = vi.fn()
 const isPlaceholderHeadshot = vi.fn()
+/** The raw query for photos on file whose player has none. */
+const waiting = vi.fn()
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
+    $queryRaw: (...a: unknown[]) => waiting(...a),
     devyPlayer: {
       findMany: (...a: unknown[]) => findMany(...a),
       update: (...a: unknown[]) => update(...a),
@@ -174,6 +177,64 @@ describe('college SportsPlayer headshots', () => {
     playerUpdate.mockReset().mockResolvedValue({})
     writePrimaryPlayerImage.mockReset().mockResolvedValue({ written: true })
     isPlaceholderHeadshot.mockReset().mockResolvedValue(false)
+    waiting.mockReset().mockResolvedValue([])
+  })
+
+  describe('photos already on file for a player who has none', () => {
+    const run = async (remainingMs?: number) =>
+      (await import('@/lib/devy/devyHeadshotRefresh')).refreshCollegeSportsPlayerHeadshots(budget(remainingMs) as never)
+    beforeEach(() => {
+      findMany.mockResolvedValue([])
+      playerFindUnique.mockResolvedValue({ imageUrl: null })
+      waiting.mockResolvedValue([{ playerId: 'ty-robinson', athleteId: '4689721' }])
+      vi.stubGlobal('fetch', vi.fn(async () => headResponse(200, 'image/png', '254626')))
+    })
+
+    it('copies the photo his own athlete id addresses, though no row is due a lookup', async () => {
+      // Production: listed at Ball State, his CFBD row at Illinois. The name search refuses him.
+      expect((await run()).carried).toBe(1)
+      expect(playerUpdate).toHaveBeenCalledWith({ where: { id: 'ty-robinson' }, data: { imageUrl: ESPN('4689721') } })
+      expect(writePrimaryPlayerImage).toHaveBeenCalledWith(
+        expect.objectContaining({ playerId: 'ty-robinson', url: ESPN('4689721'), provider: 'espn', sportKey: 'NCAAF' }),
+      )
+    })
+
+    it('links by identity id and the exact photo URL, never by name', async () => {
+      await run()
+      const [sql, ...values] = waiting.mock.calls[0] as [TemplateStringsArray, ...unknown[]]
+      const text = sql.join('?').replace(/\s+/g, ' ')
+      expect(text).toContain('p.id = i.player_id')
+      expect(text).toContain('s."externalId" = i.provider_player_id')
+      expect(text).toContain(`s."imageUrl" = ?::text || i.provider_player_id || '.png'`)
+      expect(text).toContain('p.image_url IS NULL')
+      // One production player is linked to two athlete ids: only the id his own record names counts.
+      expect(text).toContain(`p.provider_ids->>'cfbd' = i.provider_player_id`)
+      expect(text).not.toMatch(/name/i)
+      expect(values[0]).toBe(ESPN('').replace('.png', ''))
+    })
+
+    it('stores nothing when ESPN no longer serves the photo', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => headResponse(404, 'text/html', '1')))
+      expect((await run()).carried).toBe(0)
+      expect(playerUpdate).not.toHaveBeenCalled()
+      expect(writePrimaryPlayerImage).not.toHaveBeenCalled()
+    })
+
+    it('counts only photos that were stored', async () => {
+      writePrimaryPlayerImage.mockResolvedValue({ written: false })
+      expect((await run()).carried).toBe(0)
+    })
+
+    it('does not stop the ordinary refresh when its query fails', async () => {
+      waiting.mockRejectedValue(new Error('down'))
+      findMany.mockResolvedValue([{ id: 'sp9', externalId: '4880203', imageUrl: null }])
+      expect(await run()).toMatchObject({ carried: 0, written: 1 })
+    })
+
+    it('does not start without room to finish', async () => {
+      await run(5_000)
+      expect(waiting).not.toHaveBeenCalled()
+    })
   })
 
   it('only touches CFBD-sourced rows — RI ids are a DIFFERENT id space', async () => {

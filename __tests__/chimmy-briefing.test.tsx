@@ -10,6 +10,11 @@ import type { RecentTrade } from '@/lib/core-app/recentTrades'
 
 const db = vi.hoisted(() => ({ leagueTeam: { findMany: vi.fn() }, $queryRaw: vi.fn() }))
 vi.mock('@/lib/prisma', () => ({ prisma: db }))
+// The best-add card waits for the page to finish loading (its own suite: core-app/after-page-load.test.ts).
+vi.mock('@/lib/core-app/afterPageLoad', async (original) => ({
+  ...(await original<typeof import('@/lib/core-app/afterPageLoad')>()),
+  afterPageLoad: (run: () => void) => { run(); return () => {} },
+}))
 vi.mock('next/link', () => ({
   default: (props: React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props} />,
 }))

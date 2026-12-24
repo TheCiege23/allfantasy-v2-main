@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { LeagueCalls } from '@/components/core-app/player-finder/LeagueCalls'
@@ -66,7 +66,8 @@ describe('SwapNow', () => {
       'BenchDalton KincaidTE · BUF',
       'Tucker Kraft is listed as Questionable.',
     ])
-    expect(card).toHaveFocus()
+    // The card is on the page a moment before React moves focus to it.
+    await waitFor(() => expect(card).toHaveFocus())
     expect(mock).toHaveBeenCalledTimes(1)
     expect(sent(mock, 0)).toEqual({ url: '/api/core/players/lineup-swap', body: props })
     expect(onSaved).not.toHaveBeenCalled()
@@ -74,6 +75,18 @@ describe('SwapNow', () => {
     await act(async () => void fireEvent.click(within(card).getByRole('button', { name: 'Confirm swap' })))
     expect(onSaved).toHaveBeenCalledWith('Saved. Tucker Kraft starts over Dalton Kincaid in week 4.')
     expect(sent(mock, 1)).toEqual({ url: '/api/chimmy/actions/confirm', body: { token: 'signed-token' } })
+  })
+
+  it('the card has focus the moment it is on screen, not a beat later', async () => {
+    server({ ok: true, card: CARD, cautions: [] })
+    const { container } = render(<SwapNow {...props} onSaved={vi.fn()} />)
+    const focusedOnArrival: boolean[] = []
+    new MutationObserver(() => {
+      const card = container.querySelector('.af-swapnow-card')
+      if (card && focusedOnArrival.length === 0) focusedOnArrival.push(document.activeElement === card)
+    }).observe(container, { childList: true, subtree: true })
+    await openCard()
+    expect(focusedOnArrival).toEqual([true])
   })
 
   it('Cancel drops the card, sends nothing more, and puts focus back on the button', async () => {

@@ -9,6 +9,7 @@ import { effectiveFaabRolloverRule, faabBalanceAfterRollover, storedFaabRollover
 import { buildRenewalSlotOrder, resolveRenewDraftOrderMode, worstToFirstDraftRosterIds, draftOrderMethodForRenewMode } from './renewRedraftLeague'
 import { seasonTotalNoPlayoffsAtRenewal } from '@/lib/bestball/seasonTotalRenewal'
 import { isSeasonTotalBestBallLeague } from '@/lib/bestball/seasonTotalLeague'
+import { pickTimerRulesForNewDraft } from '@/lib/draft-order/pickTimer'
 
 export class RedraftRenewalError extends Error {
   constructor(message: string, public status = 409) { super(message) }
@@ -108,8 +109,11 @@ export async function renewNativeRedraft(input: Input) {
     await tx.afLeagueTrade.updateMany({ where: { leagueId: league.id, status: { in: ['pending', 'scheduled'] } }, data: { status: 'cancelled', cancelledAt: new Date() } })
     await tx.redraftTradeProposal.updateMany({ where: { leagueId: league.id, status: 'pending' }, data: { status: 'cancelled', cancelledAt: new Date(), reason: note } })
     await tx.redraftLeagueTrade.updateMany({ where: { leagueId: league.id, status: 'pending' }, data: { status: 'cancelled', processedAt: new Date(), notes: note } })
+    const draftRounds = oldDraft?.rounds ?? [...config.starterCapacities.values()].reduce((sum, n) => sum + n, config.benchSlots)
     const draft = await tx.draftSession.create({ data: { leagueId: league.id, status: 'pre_draft', sessionKind: 'live', sportType: completed.sport,
-      draftType: oldDraft?.draftType ?? 'snake', rounds: oldDraft?.rounds ?? [...config.starterCapacities.values()].reduce((sum, n) => sum + n, config.benchSlots),
+      draftType: oldDraft?.draftType ?? 'snake', rounds: draftRounds,
+      // The clock by round carries into the new draft (pickTimerRulesForNewDraft); it was dropped here.
+      timerRules: toPrismaJsonInput(pickTimerRulesForNewDraft(settings, oldDraft?.timerRules, draftRounds)),
       teamCount: league.rosters.length, timerSeconds: oldDraft?.timerSeconds ?? 120, thirdRoundReversal: oldDraft?.thirdRoundReversal ?? false, reversalRound: oldDraft?.reversalRound ?? null,
       cpuAutoPick: oldDraft?.cpuAutoPick ?? true, aiAutoPick: oldDraft?.aiAutoPick ?? false,
       auctionBudgetPerTeam: oldDraft?.auctionBudgetPerTeam,

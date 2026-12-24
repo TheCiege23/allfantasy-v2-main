@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import { afterPageLoad } from '@/lib/core-app/afterPageLoad'
 
 /**
  * A link to `/player-values`, shown only where it is relevant.
@@ -53,13 +54,18 @@ export function ValuesPageLink({
     const qs = leagueId
       ? `leagueId=${encodeURIComponent(leagueId)}&view=value-eligibility`
       : 'view=value-eligibility'
-    fetch(`/api/idp/players?${qs}`)
-      .then(async (r) => (r.ok ? ((await r.json()) as Eligibility) : null))
-      .then((p) => live && setData(p))
-      /* A failed lookup shows nothing. A link is never worth breaking a page over. */
-      .catch(() => live && setData(null))
+    const ask = () => {
+      fetch(`/api/idp/players?${qs}`)
+        .then(async (r) => (r.ok ? ((await r.json()) as Eligibility) : null))
+        .then((p) => live && setData(p))
+        /* A failed lookup shows nothing. A link is never worth breaking a page over. */
+        .catch(() => live && setData(null))
+    }
+    /* The user-scoped question reads every league he has, so on /core it waits for the page's own cards. */
+    const cancel = leagueId ? (ask(), null) : afterPageLoad(ask)
     return () => {
       live = false
+      cancel?.()
     }
   }, [leagueId])
 

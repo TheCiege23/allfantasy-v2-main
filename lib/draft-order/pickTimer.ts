@@ -42,6 +42,25 @@ export function normalizePickTimerRules(raw: unknown, maxRound?: number): PickTi
 }
 
 /**
+ * The rules a league's NEXT draft starts with, cut to that draft's rounds.
+ *
+ * The list saved on the league wins (`League.settings.draft_timer_rules`, or the older nested
+ * `draftSettings.timerRules`): it is the one the settings screen shows, and an edit made after the last draft
+ * finished reaches only it (a finished draft keeps the record it was drafted under). A league that has never
+ * saved the list keeps what its last draft ran under.
+ *
+ * 🛑 A RENEWED REDRAFT LEAGUE LOST ITS ROUND CLOCKS (2026-12-23). Both redraft renewals built next season's draft
+ * with no `timerRules` at all, while the league still held the list. The settings screen went on showing
+ * "10 minutes from round 5" and every pick of the new draft got the base clock.
+ */
+export function pickTimerRulesForNewDraft(leagueSettings: unknown, previousDraftRules: unknown, rounds?: number): PickTimerRule[] {
+  const asRecord = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+  const settings = asRecord(leagueSettings)
+  const saved = settings.draft_timer_rules ?? asRecord(settings.draftSettings).timerRules
+  return normalizePickTimerRules(saved ?? previousDraftRules, rounds)
+}
+
+/**
  * Seconds on the clock for a pick in `round`. An untimed draft (base null or 0) stays untimed: a rule changes the
  * length of a clock, it does not start one.
  */

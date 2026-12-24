@@ -38,7 +38,7 @@ export function asOfLabel(iso: string | null | undefined, nowIso: string): strin
   return mins < 24 * 60 && clock ? `Lineups as of ${clock} · ${ago}` : `Lineups as of ${ago}`
 }
 
-type Batch = { total: number; remaining: number; refreshed: number; busy: number; skipped: number; failed: number }
+type Batch = { total: number; remaining: number; refreshed: number; unchanged?: number; busy: number; skipped: number; failed: number }
 
 const MAX_ROUNDS = 8
 
@@ -59,7 +59,7 @@ export function RefreshLineups({ asOf, nowIso }: { asOf: string | null | undefin
         if (res.status === 429) break // just refreshed — reload what we have
         if (!res.ok) throw new Error(String(res.status))
         const b = (await res.json()) as Batch
-        done += b.refreshed + b.busy
+        done += b.refreshed + (b.unchanged ?? 0) + b.busy
         failed += b.failed
         if (b.remaining <= 0) break
         setState({ phase: 'running', note: `Refreshing your lineups… ${done} of ${b.total}` })

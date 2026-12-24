@@ -4,6 +4,7 @@
  */
 
 import { availableImportPlatformsPhrase, getImportPlatforms } from '@/lib/league-import/provider-ui-config'
+import { canMoveToAllFantasy } from '@/lib/league/platformMovePolicy'
 import { getPublicSiteOrigin } from '@/lib/site-public-origin'
 
 // www via the shared helper: the apex 301s to www, so an apex canonical names a redirect.
@@ -548,7 +549,7 @@ export const TOOL_CONFIG: Record<ToolSlug, ToolConfig> = {
     slug: 'league-transfer',
     title: 'League Transfer – Move Your League to AllFantasy | AllFantasy',
     description:
-      `Move your league from ${availableImportPlatformsPhrase()} to AllFantasy with manager names, settings and rosters copied over, plus draft history, playoffs and trades where the platform provides them.`,
+      `Move your league from ${availableImportPlatformsPhrase('or', canMoveToAllFantasy)} to AllFantasy with manager names, settings and rosters copied over, plus draft history, playoffs and trades where the platform provides them.`,
     headline: 'League Transfer',
     benefitSummary:
       'Commissioners can move a league into AllFantasy with an exact transfer flow for league settings, managers, rosters, and historical context.',

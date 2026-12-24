@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto'
 import { pirateBaseFromSetup, PIRATE_TEAM_COUNT_OPTIONS } from '@/lib/pirate/creation'
 import { isKothCreateConcept } from '@/lib/king-of-the-hill/creation'
 import { KOTH_RULES_KEY, KOTH_VARIANT, isKothBaseFormat, normalizeKingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
-import { isPirateProtectionLimit, NEW_PIRATE_LEAGUE_DEFAULTS, PIRATE_PLAN_RULES_OFF, readPirateRules } from '@/lib/pirate/rules'
+import { isPirateProtectionLimit, newPirateLeagueRuleSettings } from '@/lib/pirate/rules'
 import { LEAGUE_LOCAL_WAIVER_CLEAR_KEY, defaultLocalWaiverClear, engineScheduleFromLocalClear } from '@/lib/waivers/leagueLocalWaiverClock'
 import { isSurvivorReleaseConcept, isSurvivorReleaseRestricted, SURVIVOR_RESERVED_RELEASE_SETTING } from '@/lib/survivor/reservedRelease'
 import { careerXpLevel, decideCareerJoin } from '@/lib/league-join/careerJoinGate'
@@ -504,7 +504,8 @@ export async function createCanonicalLeagueInTransaction(
     // The request's setup is kept as sent (the snapshot above); the crown rules in it are replaced by the complete,
     // normalized set, so the league's own record never has a missing rule or a base the league was not built on.
     ...(kingOfTheHillRules ? { conceptSetup: { ...(body.conceptSetup ?? {}), [KOTH_RULES_KEY]: kingOfTheHillRules } } : {}),
-    ...(pirateBase ? { conceptSetup: { pirate: { ...readPirateRules({ pirate: NEW_PIRATE_LEAGUE_DEFAULTS, conceptSetup: body.conceptSetup }), baseFormat: pirateBase, weeklyCommissionerSummary: false, ...PIRATE_PLAN_RULES_OFF } } } : {}),
+    // Both stored copies of the Pirate rules, checked: see `newPirateLeagueRuleSettings` for why one was not enough.
+    ...(pirateBase ? newPirateLeagueRuleSettings({ conceptSetup: body.conceptSetup, conceptRules: engine.settingsSnapshot.conceptRules, baseFormat: pirateBase }) : {}),
     constitution_request: {
       requestedAt: new Date().toISOString(),
       notes: '',
@@ -949,7 +950,10 @@ export async function createCanonicalLeagueInTransaction(
        */
       // And an NCAAF redraft or keeper league: college football has its own playoff window, so it has no
       // `redraftShape` and was created with no deadline while its settings said week 9.
-      ...(!redraftShape && (DYNASTY_FAMILY_FORMATS.has(formatId) || ['redraft', 'keeper'].includes(String(formatId))) && scoringMode !== 'roto'
+      // And a Pirate League with no `redraftShape`: every NCAAF one, and every Pirate Best Ball (it plays a weekly
+      // head-to-head bracket with trades on). Both were created with no deadline, so their trades stayed open
+      // through the playoffs, while a Pirate Redraft or Keeper league in any other sport closed them.
+      ...(!redraftShape && (DYNASTY_FAMILY_FORMATS.has(formatId) || ['redraft', 'keeper', 'pirate'].includes(String(formatId))) && scoringMode !== 'roto'
         ? { tradeDeadlineWeek: defaultTradeDeadlineWeek(playoffStartWeekColumn) }
         : {}),
       // `keeperCount` defaults to 3 in the schema, so a league that says nothing reads as a

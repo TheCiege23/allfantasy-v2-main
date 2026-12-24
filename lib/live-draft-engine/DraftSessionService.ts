@@ -28,7 +28,7 @@ import { getDraftConfigForLeague } from '@/lib/draft-defaults/DraftRoomConfigRes
 import { resolveCurrentOnTheClock } from './CurrentOnTheClockResolver'
 import { isDraftPickRowEmpty, resolveNextOpenPickOverall } from './draftPickEmpty'
 import { applyTradedOwnerToCurrentPick } from './PickOwnershipResolver'
-import { computeTimerStateWithPauseWindow, isInsidePauseWindow } from './DraftTimerService'
+import { computeTimerStateWithPauseWindow, isInsidePauseWindow, resolveOvernightClockWrite } from './DraftTimerService'
 import { getDraftUISettingsForLeague } from '@/lib/draft-defaults/DraftUISettingsResolver'
 import { getViewerAutopickPreference } from './LiveDraftAutopickPreferenceService'
 import { getCurrentUserRosterIdForLeague } from './auth'
@@ -164,42 +164,19 @@ export async function reconcileOvernightDraftTimerForLeague(leagueId: string, no
       ? ui.slowDraftPauseWindow
       : null
 
-  const frozen = session.overnightFrozenPickSeconds
-
-  if (!window) {
-    if (frozen != null) {
-      const sec = Math.max(0, frozen)
-      await updateSessionWithArchive(session, {
-          overnightFrozenPickSeconds: null,
-          timerEndAt: sec > 0 ? new Date(now.getTime() + sec * 1000) : null,
-          version: { increment: 1 },
-      }, 'resume', { overnight: true })
-    }
-    return
-  }
-
-  const inside = isInsidePauseWindow(now, window)
-
-  if (!inside) {
-    if (frozen != null) {
-      const sec = Math.max(0, frozen)
-      await updateSessionWithArchive(session, {
-          overnightFrozenPickSeconds: null,
-          timerEndAt: sec > 0 ? new Date(now.getTime() + sec * 1000) : null,
-          version: { increment: 1 },
-      }, 'resume', { overnight: true })
-    }
-    return
-  }
-
-  if (frozen == null && session.timerEndAt) {
-    const rem = Math.max(0, Math.ceil((session.timerEndAt.getTime() - now.getTime()) / 1000))
-    await updateSessionWithArchive(session, {
-        overnightFrozenPickSeconds: rem,
-        timerEndAt: null,
-        version: { increment: 1 },
-    }, 'pause', { overnight: true })
-  }
+  // One rule for all three cases (no window any more, outside it, inside it): resolveOvernightClockWrite.
+  const write = resolveOvernightClockWrite({
+    insideWindow: window ? isInsidePauseWindow(now, window) : false,
+    frozenSeconds: session.overnightFrozenPickSeconds,
+    timerEndAt: session.timerEndAt,
+    now,
+  })
+  if (!write) return
+  await updateSessionWithArchive(session, {
+      overnightFrozenPickSeconds: write.overnightFrozenPickSeconds,
+      timerEndAt: write.timerEndAt,
+      version: { increment: 1 },
+  }, write.event, { overnight: true })
 }
 
 function isCompleteSlotOrder(order: unknown, teamCount: number): boolean {

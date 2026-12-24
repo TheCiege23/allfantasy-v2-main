@@ -10,6 +10,8 @@ import { pirateLockAt, pirateScoringPeriod } from './period'
 import { readPiratePlayerPresentation } from './playerPresentation'
 import { piratePeriodRecordId, pirateRecordedPlayers, pirateRosterAtLock } from './periodLedger'
 import { hasStealLimits, lockLimitForStanding, readUsedSteals, stealLimitReason } from './balance'
+import { RESERVED_CLAIM_STATES } from './claimReservation'
+import { isMissedSteal, isReopenedSteal, MISSED_PICK_NOTE, NO_LIST_PICK_NOTE, REOPENED_STEAL_NOTE } from './missedSteal'
 import { canRunSeasonForSport, SUPPORTED_SPORTS } from '@/lib/sport-scope'
 import { lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 
@@ -82,6 +84,26 @@ export async function pirateWindowEnd(input: {
   // period anyway, so the manager keeps the full configured window.
   if (!nextLock || nextLock <= now + input.floorMs) return new Date(configured)
   return new Date(Math.min(configured, Math.max(now + input.floorMs, nextLock - input.leadMs)))
+}
+
+/**
+ * A reopened steal can be weeks old, so its windows are measured from the week being played now, not from the
+ * week it was won. Measured from its own week, the next lock is long past and nothing would shorten them.
+ */
+async function reopenedWindowWeek(claimWeek: number, league: { sport: string }, season: {
+  id: string; currentWeek: number; totalWeeks: number; season: number
+}, now: Date, db: Prisma.TransactionClient) {
+  const period = await pirateScoringPeriod(league, season, db)
+  return Math.max(claimWeek, isProtectionLocked(period.lockAt, now) ? period.week : period.week - 1)
+}
+
+/** Why no steal can be reopened now, or null. Steals end with the regular season unless the league plays them on. */
+function stealsOverReason(state: { enabled: boolean; lockAt: Date | null }, seasonStatus: string, now: Date): string | null {
+  if (seasonStatus === 'complete') return 'The season is over, so this steal can’t be reopened.'
+  // The last regular-season week can still be put right before the first playoff game, with time to pick and answer.
+  const timeLeft = state.lockAt ? state.lockAt.getTime() - now.getTime() : 0
+  if (!state.enabled && timeLeft < SELECTION_FLOOR_MS + RESPONSE_FLOOR_MS) return 'Steals ended with the regular season.'
+  return null
 }
 
 export async function pirateWeekState(leagueId: string, db: Db = prisma) {
@@ -282,6 +304,8 @@ async function resolvePirateAdvancePicks(leagueId: string, seasonId: string, db:
     where: { leagueId, seasonId, status: 'awaiting_selection' }, orderBy: { week: 'asc' }, take: 50,
   })
   for (const claim of claims) {
+    // Reopened because the list was empty or came up short: the winner picks this one by hand.
+    if (isReopenedSteal(claim)) continue
     const key = { leagueId, seasonId, week: claim.week, rosterId: claim.winnerRosterId }
     const ranking = await db.redraftLeagueTransaction.findUnique({
       where: { id: piratePeriodRecordId('ranking', key) }, select: { metadata: true },
@@ -293,10 +317,11 @@ async function resolvePirateAdvancePicks(leagueId: string, seasonId: string, db:
     for (const playerId of candidates) {
       try {
         await assertClaimablePlayer(claim, playerId, db)
+        await assertNotInAnotherSteal(claim, playerId, db)
         selected = playerId
         break
       } catch (error) {
-        if (!(error instanceof Error) || !['That player is no longer', 'That player was protected', 'That player did not belong'].some((message) => error.message.startsWith(message))) throw error
+        if (!(error instanceof Error) || !['That player is no longer', 'That player was protected', 'That player did not belong', 'That player is already part'].some((message) => error.message.startsWith(message))) throw error
       }
     }
     if (selected) {
@@ -306,7 +331,7 @@ async function resolvePirateAdvancePicks(leagueId: string, seasonId: string, db:
     } else {
       await db.pirateClaim.updateMany({
         where: { id: claim.id, status: 'awaiting_selection' },
-        data: { status: 'passed', resolutionNote: 'There was no eligible player on the winner’s advance list.' },
+        data: { status: 'passed', resolutionNote: NO_LIST_PICK_NOTE },
       })
     }
   }
@@ -441,11 +466,15 @@ export async function getPirateDashboard(leagueId: string, actorUserId: string, 
       week: state.week, players: rosters.flatMap((roster) => roster.players), claims,
     }),
   ])
+  const seasonRow = claims.some(isMissedSteal)
+    ? await db.redraftSeason.findUnique({ where: { id: state.season.id }, select: { status: true } }) : null
+  const canReopen = seasonRow != null && stealsOverReason(state, seasonRow.status, new Date()) == null
   const displayedClaims = claims.map((claim, index) => {
     const matchup = matchupRows[index]
     const winner = matchup?.homeScore == null || matchup?.awayScore == null || matchup.homeScore === matchup.awayScore ? null
       : matchup.homeScore > matchup.awayScore ? matchup.homeRosterId : matchup.awayRosterId
-    return { ...claim, scoreCorrectionNeedsReversal: claim.status === 'transferred' && matchup?.status === 'final' && winner !== claim.winnerRosterId }
+    return { ...claim, scoreCorrectionNeedsReversal: claim.status === 'transferred' && matchup?.status === 'final' && winner !== claim.winnerRosterId,
+      missedSteal: canReopen && isMissedSteal(claim) && matchup?.status === 'final' && winner === claim.winnerRosterId }
   })
   const protections = await db.pirateProtectionSet.findMany({
     where: {
@@ -496,7 +525,9 @@ export async function getPirateDashboard(leagueId: string, actorUserId: string, 
       }, scheduled)
       const protectedPlayers = new Set(protectedIds(protections.find((set) => set.rosterId === claim.loserRosterId && set.week === claim.week)))
       const currentRoster = new Set(rosters.find((roster) => roster.id === claim.loserRosterId)?.players.map((player) => player.playerId) ?? [])
-      return [claim.id, lockRoster.filter((id) => currentRoster.has(id) && !protectedPlayers.has(id))]
+      const taken = new Set(claims.filter((other) => other.id !== claim.id && other.loserRosterId === claim.loserRosterId
+        && RESERVED_CLAIM_STATES.includes(other.status)).map((other) => other.playerId))
+      return [claim.id, lockRoster.filter((id) => currentRoster.has(id) && !protectedPlayers.has(id) && !taken.has(id))]
     })))
   const matchup = ownRosterId ? await pirateMatchup(state, ownRosterId, db) : null
   const advanceOpponent = state.enabled && state.rules.claimTiming === 'before_matchup' ? matchup?.opponentId : null
@@ -664,6 +695,18 @@ async function assertClaimablePlayer(claim: {
   return player
 }
 
+/**
+ * Two weeks' steals can be open against one team at once, and the same player cannot settle for both. Asked when a
+ * player is picked, never at the transfer: there, two older picks of one player would each wait on the other.
+ */
+async function assertNotInAnotherSteal(claim: { id: string; loserRosterId: string }, playerId: string, db: Prisma.TransactionClient) {
+  const other = await db.pirateClaim.findFirst({
+    where: { id: { not: claim.id }, loserRosterId: claim.loserRosterId, playerId, status: { in: RESERVED_CLAIM_STATES } },
+    select: { id: true },
+  })
+  if (other) refusal('That player is already part of another steal.')
+}
+
 async function selectPirateClaimInternal(input: {
   claimId: string; actorUserId: string; playerId: string; offeredPlayerId?: string | null; now?: Date; automatic?: boolean
 }, db: Db, commissionerOverride: boolean) {
@@ -671,7 +714,7 @@ async function selectPirateClaimInternal(input: {
   if (!claim || !(claim.status === 'awaiting_selection' || commissionerOverride && claim.status === 'selection_expired')) refusal('This claim is no longer open for selection.')
   const league = await nativePirateLeague(claim.leagueId, db)
   const rules = readPirateRules(league.settings)
-  if (!commissionerOverride && !input.automatic && rules.claimTiming === 'before_matchup') {
+  if (!commissionerOverride && !input.automatic && rules.claimTiming === 'before_matchup' && !isReopenedSteal(claim)) {
     refusal('This league uses the private ranking saved before the matchup.')
   }
   if (!commissionerOverride) await managedRoster(claim.seasonId, claim.winnerRosterId, input.actorUserId, db)
@@ -691,6 +734,7 @@ async function selectPirateClaimInternal(input: {
     if (refused) refusal(refused)
   }
   await assertClaimablePlayer(claim, input.playerId, db)
+  await assertNotInAnotherSteal(claim, input.playerId, db)
   if (input.offeredPlayerId) {
     const offered = await db.redraftRosterPlayer.findFirst({
       where: { rosterId: claim.winnerRosterId, playerId: input.offeredPlayerId, droppedAt: null },
@@ -698,9 +742,12 @@ async function selectPirateClaimInternal(input: {
     })
     if (!offered) refusal('The offered player is not on your roster.')
   }
-  const season = await db.redraftSeason.findUnique({ where: { id: claim.seasonId }, select: { season: true, totalWeeks: true } })
+  const season = await db.redraftSeason.findUnique({
+    where: { id: claim.seasonId }, select: { id: true, season: true, currentWeek: true, totalWeeks: true },
+  })
   const deadlineAt = season
-    ? await pirateWindowEnd({ sport: league.sport, season: season.season, week: claim.week, totalWeeks: season.totalWeeks,
+    ? await pirateWindowEnd({ sport: league.sport, season: season.season, totalWeeks: season.totalWeeks,
+      week: isReopenedSteal(claim) ? await reopenedWindowWeek(claim.week, league, season, now, db) : claim.week,
       hours: rules.claimHours, now, leadMs: RESPONSE_LEAD_MS, floorMs: RESPONSE_FLOOR_MS }, db)
     : new Date(now.getTime() + rules.claimHours * HOUR_MS)
   const updated = await db.pirateClaim.updateMany({
@@ -755,6 +802,96 @@ export async function commissionerVoidPirateClaim(input: {
   })
   if (updated.count !== 1) refusal('This claim cannot be voided.')
   return db.pirateClaim.findUniqueOrThrow({ where: { id: input.claimId } })
+}
+
+/**
+ * Give a winner who forgot to pick another chance. Never for a pass they chose, and never past a league limit:
+ * the season's end, the steal caps, a corrected score, or a losing team with nobody left to take.
+ */
+export async function commissionerRestorePirateClaim(input: {
+  leagueId: string; claimId: string; actorUserId: string; reason: string; now?: Date
+}, db: Db = prisma) {
+  const reason = input.reason.trim()
+  if (reason.length < 5 || reason.length > 500) refusal('Provide a reason between 5 and 500 characters.')
+  const now = input.now ?? new Date()
+  const claim = await db.$transaction(async (tx) => {
+    const client = tx as unknown as Db
+    const missed = await tx.pirateClaim.findFirst({ where: { id: input.claimId, leagueId: input.leagueId } })
+    if (!missed) refusal('Claim not found in this league.')
+    if (!isMissedSteal(missed)) refusal('Only a steal the winner forgot to make can be reopened.')
+    const state = await pirateWeekState(input.leagueId, client)
+    if (missed.seasonId !== state.season.id) refusal('The season is over, so this steal can’t be reopened.')
+    const season = await tx.redraftSeason.findUniqueOrThrow({ where: { id: missed.seasonId }, select: { status: true } })
+    const over = stealsOverReason(state, season.status, now)
+    if (over) refusal(over)
+    const matchup = await readClaimMatchup(missed, client)
+    if (!matchup || matchup.status !== 'final' || winnerOfMatchup(matchup) !== missed.winnerRosterId) {
+      refusal('The final score no longer names this winner.')
+    }
+    if (hasStealLimits(state.rules)) {
+      const refused = stealLimitReason(state.rules, missed, await readUsedSteals(tx, missed.seasonId))
+      if (refused) refusal(refused)
+    }
+    if (!await hasPlayerLeftToSteal(missed, client)) {
+      refusal('Nobody from that week can still be taken. Every player left, was protected, or is in another steal.')
+    }
+    const selectionDeadlineAt = await pirateWindowEnd({
+      sport: state.league.sport, season: state.season.season, totalWeeks: state.season.totalWeeks,
+      week: await reopenedWindowWeek(missed.week, state.league, state.season, now, tx),
+      hours: state.rules.selectionHours, now, leadMs: SELECTION_LEAD_MS, floorMs: SELECTION_FLOOR_MS,
+    }, tx)
+    const changed = await tx.pirateClaim.updateMany({
+      where: { id: missed.id, status: 'passed', updatedAt: missed.updatedAt },
+      data: { status: 'awaiting_selection', selectionDeadlineAt, resolutionNote: `${REOPENED_STEAL_NOTE} Reason: ${reason}` },
+    })
+    if (changed.count !== 1) refusal('Another action changed this claim.')
+    await tx.redraftLeagueTransaction.create({ data: {
+      leagueId: missed.leagueId, seasonId: missed.seasonId, rosterId: missed.winnerRosterId, type: 'pirate_claim_restored',
+      metadata: { pirateClaimId: missed.id, week: missed.week, loserRosterId: missed.loserRosterId, actorUserId: input.actorUserId,
+        reason, previousNote: missed.resolutionNote, selectionDeadlineAt: selectionDeadlineAt.toISOString() },
+    } })
+    return tx.pirateClaim.findUniqueOrThrow({ where: { id: missed.id } })
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+  await queueReopenedStealNotices(claim, reason, now, db)
+    .catch((error) => console.warn('[pirate] reopened steal notices failed', error))
+  return claim
+}
+
+async function hasPlayerLeftToSteal(claim: PirateClaim, db: Db): Promise<boolean> {
+  const roster = await db.redraftRosterPlayer.findMany({
+    where: { rosterId: claim.loserRosterId, droppedAt: null }, select: { playerId: true },
+  })
+  for (const { playerId } of roster) {
+    try {
+      await assertClaimablePlayer(claim, playerId, db)
+      await assertNotInAnotherSteal(claim, playerId, db)
+      return true
+    } catch (error) {
+      // "That player …" is about one player. Anything else, such as a missing schedule, stops the reopening.
+      if (!(error instanceof Error) || !error.message.startsWith('That player')) throw error
+    }
+  }
+  return false
+}
+
+/** Both managers hear about it: one has a pick to make, the other has players at risk again. */
+async function queueReopenedStealNotices(claim: PirateClaim, reason: string, now: Date, db: Db) {
+  const rosters = await db.redraftRoster.findMany({
+    where: { id: { in: [claim.winnerRosterId, claim.loserRosterId] } },
+    select: { id: true, ownerId: true, ownerName: true, teamName: true },
+  })
+  const winner = rosters.find((roster) => roster.id === claim.winnerRosterId)
+  const loser = rosters.find((roster) => roster.id === claim.loserRosterId)
+  const name = (roster: typeof winner) => roster?.teamName || roster?.ownerName || 'your opponent'
+  const why = reason.length > 140 ? `${reason.slice(0, 139)}…` : reason
+  // A second reopening is a new notice, so the time is part of its key.
+  const shared = { leagueId: claim.leagueId, claimId: claim.id, key: `${claim.id}:${now.getTime()}`, expiresAt: claim.selectionDeadlineAt ?? undefined }
+  if (winner?.ownerId) await enqueuePirateReminder(db, { ...shared, userId: winner.ownerId, event: 'pirate_claim_restored',
+    title: 'Your missed steal is open again',
+    body: `Your commissioner reopened your Week ${claim.week} steal from ${name(loser)}. Pick a player before the new deadline. Commissioner’s reason: ${why}` })
+  if (loser?.ownerId) await enqueuePirateReminder(db, { ...shared, userId: loser.ownerId, event: 'pirate_claim_restored_against',
+    title: 'A missed steal is open again',
+    body: `Week ${claim.week}: ${name(winner)} can still take an unlocked player from you. Commissioner’s reason: ${why}` })
 }
 
 /** Retry a failed automatic transfer after its response window has elapsed. */
@@ -1073,7 +1210,7 @@ export async function maintainPirateClaims(input: { leagueId?: string; now?: Dat
   for (const correctedLeagueId of correctedLeagues) await seedPirateClaims(correctedLeagueId, db)
   await db.pirateClaim.updateMany({
     where: { ...(input.leagueId ? { leagueId: input.leagueId } : {}), status: 'awaiting_selection', selectionDeadlineAt: { lte: now } },
-    data: { status: 'passed', resolutionNote: 'The selection deadline ended without a pick.' },
+    data: { status: 'passed', resolutionNote: MISSED_PICK_NOTE },
   })
   const due = await db.pirateClaim.findMany({
     where: {
@@ -1140,6 +1277,8 @@ function reminderId(event: string, claimOrRosterId: string, userId: string, chan
 
 export async function enqueuePirateReminder(db: Db, input: {
   leagueId: string; userId: string; event: string; key: string; title: string; body: string; sendAfter?: Date; expiresAt?: Date
+  /** The claim the notice is about, when `key` is not the claim id itself. */
+  claimId?: string
   protection?: { seasonId: string; week: number; rosterId: string }
 }) {
   const actionHref = `/league/${encodeURIComponent(input.leagueId)}?tab=pirate`
@@ -1151,7 +1290,7 @@ export async function enqueuePirateReminder(db: Db, input: {
       metadata: {
         actionHref, actionLabel: 'Open Pirate Deck', notificationCategory: 'league_announcements',
         expiresAt: input.expiresAt?.toISOString(),
-        ...(input.protection ? { pirateProtection: input.protection } : { pirateClaimId: input.key }),
+        ...(input.protection ? { pirateProtection: input.protection } : { pirateClaimId: input.claimId ?? input.key }),
       },
     })),
     skipDuplicates: true,
@@ -1161,7 +1300,7 @@ export async function enqueuePirateReminder(db: Db, input: {
 export async function queuePirateClaimReminders(leagueId: string, db: Db = prisma) {
   const claims = await db.pirateClaim.findMany({
     where: { leagueId, status: { in: ['awaiting_selection', 'pending', 'countered'] } },
-    select: { id: true, status: true, winnerRosterId: true, loserRosterId: true, selectionDeadlineAt: true, deadlineAt: true },
+    select: { id: true, status: true, winnerRosterId: true, loserRosterId: true, selectionDeadlineAt: true, deadlineAt: true, resolutionNote: true },
   })
   if (!claims.length) return
   const rosters = await db.redraftRoster.findMany({
@@ -1171,6 +1310,7 @@ export async function queuePirateClaimReminders(leagueId: string, db: Db = prism
   const owner = new Map(rosters.map((roster) => [roster.id, roster.ownerId]))
   for (const claim of claims) {
     if (claim.status === 'awaiting_selection') {
+      if (isReopenedSteal(claim)) continue // The winner heard about it when it was reopened.
       const userId = owner.get(claim.winnerRosterId)
       if (userId) await enqueuePirateReminder(db, { leagueId, userId, event: 'pirate_claim_created', key: claim.id,
         title: 'Your Pirate claim is ready', body: 'Choose an unprotected player before the selection deadline.', expiresAt: claim.selectionDeadlineAt ?? undefined })

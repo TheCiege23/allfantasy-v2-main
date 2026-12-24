@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useRef, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
+import { noteRouteRebuild, routeRebuiltSince } from '@/components/core-app/routeRefreshClaim'
 import { primeDeployBaseline, refreshInBackground } from '@/lib/core-app/deployGuard'
 
 /** Cheap change detection; expensive Home reads run only when the trade feed changes. */
@@ -16,6 +17,7 @@ export default function CoreTradeRefresh() {
     const check = async () => {
       if (document.visibilityState !== 'visible' || checking || pendingRef.current) return
       checking = true
+      const askedAt = Date.now()
       try {
         const response = await fetch('/api/core/trade-version', { cache: 'no-store', signal: controller.signal })
         if (!response.ok) return
@@ -27,7 +29,11 @@ export default function CoreTradeRefresh() {
         if (version !== next) {
           version = next
           // Guarded: after a deploy a background refresh is a full page reload (lib/core-app/deployGuard).
-          void refreshInBackground(() => startRefresh(() => router.refresh()))
+          void refreshInBackground(() => {
+            if (routeRebuiltSince(askedAt)) return
+            noteRouteRebuild()
+            startRefresh(() => router.refresh())
+          })
         }
       } catch { /* Existing shell refresh remains the fallback. */ }
       finally { checking = false }

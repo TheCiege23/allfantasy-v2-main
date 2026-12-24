@@ -8,6 +8,7 @@
 
 import type { Prisma } from '@prisma/client'
 import { executeCanonicalLeagueCreation } from '@/lib/league-creation/canonical/executeCanonicalLeagueCreation'
+import { canMoveToAllFantasy, cannotMoveMessage } from '@/lib/league/platformMovePolicy'
 import type { MergedC2CRoster } from './c2cMultiSourceMerge'
 import type { C2CImportSource } from './types'
 
@@ -40,6 +41,10 @@ interface C2CCommitResult {
 export async function persistC2CMultiSource(input: C2CCommitInput): Promise<C2CCommitResult> {
   const { appUserId, leagueName, sport, draftType, scoringPreset, merged, proSource, collegeSource } = input
 
+  // This builds a NEW AllFantasy league from the sources' rosters, which some platforms do not allow.
+  for (const { provider } of [proSource, collegeSource]) {
+    if (!canMoveToAllFantasy(provider)) throw new Error(cannotMoveMessage(provider))
+  }
   if (merged.length === 0) {
     throw new Error('No merged managers to commit')
   }

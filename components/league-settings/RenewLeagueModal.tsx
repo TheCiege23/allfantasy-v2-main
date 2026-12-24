@@ -130,8 +130,12 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
   const [currentSeason, setCurrentSeason] = useState(2025)
   const [currentLeagueType, setCurrentLeagueType] = useState('redraft')
   const [keepBestBallFormat, setKeepBestBallFormat] = useState(false)
+  /** "Pirate Redraft" / "Pirate Keeper" / "Pirate Best Ball": a Pirate League renews as the format it is. */
+  const [pirateFormatLabel, setPirateFormatLabel] = useState<string | null>(null)
   /** A King of the Hill league renews as the Redraft or Keeper league it is; the type is shown, not picked. */
   const [kingOfTheHillBase, setKingOfTheHillBase] = useState<'redraft' | 'keeper' | null>(null)
+  /** The league renews as the format it already is, so the type picker is not offered. */
+  const formatLocked = keepBestBallFormat || pirateFormatLabel !== null || kingOfTheHillBase !== null
   const [selectedType, setSelectedType] = useState('redraft')
   const [members, setMembers] = useState<RenewMember[]>([])
   const [orphans, setOrphans] = useState<OrphanMember[]>([])
@@ -192,6 +196,7 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
         const kothBase = data.kingOfTheHillBase === 'keeper' || data.kingOfTheHillBase === 'redraft' ? data.kingOfTheHillBase : null
         const renewalType = keepFormat ? 'redraft' : kothBase ?? normalizedLt
         setKeepBestBallFormat(keepFormat)
+        setPirateFormatLabel(typeof data.pirateFormatLabel === 'string' && data.pirateFormatLabel ? data.pirateFormatLabel : null)
         setKingOfTheHillBase(kothBase)
         setCurrentLeagueType(renewalType)
         setSelectedType(renewalType)
@@ -406,7 +411,12 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
                 <div className="space-y-3">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-400/90">{t('renew.step1Title')}</p>
                   <p className="text-[13px] leading-relaxed text-white/60">{t('renew.step1Body')}</p>
-                  {keepBestBallFormat ? (
+                  {pirateFormatLabel ? (
+                    <p className="text-[12px] text-white/55" data-testid="renew-pirate-format-note">
+                      <strong className="text-white/80">{pirateFormatLabel}</strong>{' '}
+                      {t(selectedType === 'keeper' ? 'renew.pirateKeeperKeepsFormat' : 'renew.pirateRedraftKeepsFormat')}
+                    </p>
+                  ) : keepBestBallFormat ? (
                     <p className="text-[12px] text-white/55">{t('renew.bestBallKeepsFormat')}</p>
                   ) : kingOfTheHillBase ? (
                     <p className="text-[12px] text-white/55" data-testid="renew-koth-keeps-format">
@@ -436,7 +446,7 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
                 <div className="space-y-6">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-400/90">{t('renew.step2Title')}</p>
 
-                  {!keepBestBallFormat && !kingOfTheHillBase && <div className="space-y-3">
+                  {!formatLocked && <div className="space-y-3">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-white/40">League Type</p>
                     {LEAGUE_TYPES.map((type) => (
                       <label key={type.value}
@@ -550,7 +560,7 @@ export function RenewLeagueModal({ leagueId, isOpen, onClose, onRenewed }: Props
                     Moving <strong className="text-white/85">{currentSeason}</strong> →{' '}
                     <strong className="text-white/85">{nextSeason}</strong> as{' '}
                     <strong className="text-white/85">
-                      {keepBestBallFormat ? 'Best Ball' : kingOfTheHillBase ? `King of the Hill (${kingOfTheHillBase === 'keeper' ? 'Keeper' : 'Redraft'})` : (LEAGUE_TYPES.find((x) => x.value === selectedType)?.label ?? selectedType)}
+                      {pirateFormatLabel ? pirateFormatLabel : keepBestBallFormat ? 'Best Ball' : kingOfTheHillBase ? `King of the Hill (${kingOfTheHillBase === 'keeper' ? 'Keeper' : 'Redraft'})` : (LEAGUE_TYPES.find((x) => x.value === selectedType)?.label ?? selectedType)}
                     </strong>
                     . {dispersalDraftEligible ? ' Dispersal draft may apply.' : ''}
                   </p>

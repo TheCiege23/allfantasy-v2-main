@@ -58,6 +58,11 @@ const rosterFindUniqueMock = vi.hoisted(() =>
   vi.fn(async () => ({ platformUserId: 'on-clock-user' })),
 )
 const leagueFindUniqueMock = vi.hoisted(() => vi.fn(async () => ({ sport: 'NFL', id: 'league-1', settings: {} })))
+/** The expired clock's best-available chooser. Null by default, so the older cases keep exercising the plain list. */
+type BestPick = { playerName: string; position: string; team: string | null; playerId: string | null; byeWeek: number | null; reason: string; strategy: string }
+const resolveBestAvailableMock = vi.hoisted(() => vi.fn(async (_leagueId: string, _rosterId: string): Promise<BestPick | null> => null))
+/** The plain list for a sport with no ADP feed: the player pool as stored, which carries no ranking. */
+const getPlayerPoolForLeagueMock = vi.hoisted(() => vi.fn(async (): Promise<Array<Record<string, unknown>>> => []))
 
 const makeSession = (overrides: Record<string, unknown> = {}) => ({
   id: 'session-1',
@@ -169,7 +174,10 @@ vi.mock('@/lib/provider-config', () => ({
   getProviderStatus: vi.fn(() => ({ anyAi: false })),
 }))
 vi.mock('@/lib/sport-teams/SportPlayerPoolResolver', () => ({
-  getPlayerPoolForLeague: vi.fn(async () => []),
+  getPlayerPoolForLeague: (...a: unknown[]) => (getPlayerPoolForLeagueMock as (...args: unknown[]) => unknown)(...a),
+}))
+vi.mock('@/lib/live-draft-engine/autopickBestAvailableSubmit', () => ({
+  resolveBestAvailableAutopickCandidate: (...a: [string, string]) => resolveBestAvailableMock(...a),
 }))
 vi.mock('@/lib/draft-notifications', () => ({
   getLeagueMemberAppUserIds: vi.fn(async () => []),
@@ -272,6 +280,111 @@ describe('POST /api/leagues/[leagueId]/draft/controls — force_autopick', () =>
     resolvePickOwnerMock.mockReturnValue({ rosterId: 'roster-a' })
     getAllowedPositionsAndRosterSizeMock.mockResolvedValue(null)
     draftPickAuditLogCreateMock.mockResolvedValue({})
+    resolveBestAvailableMock.mockResolvedValue(null)
+    getPlayerPoolForLeagueMock.mockResolvedValue([])
+  })
+
+  /*
+   * 🛑 Outside the NFL the plain list has no ranking (`adp: null` on every row), so it was sorted by name and a
+   * forced pick with an empty queue took the first name in the alphabet. The expired clock never did that: it
+   * asks the best-available chooser. A forced pick now asks the same chooser first.
+   */
+  describe('a forced pick takes the player the clock would have taken', () => {
+    const NBA_POOL = [
+      { full_name: 'Aaron Aardvark', position: 'C', team_abbreviation: 'UTA', external_source_id: 'p-aa' },
+      { full_name: 'Bobby Bench', position: 'PG', team_abbreviation: 'DET', external_source_id: 'p-bb' },
+      { full_name: 'Nikola Jokic', position: 'C', team_abbreviation: 'DEN', external_source_id: 'p-nj' },
+    ]
+    const JOKIC: BestPick = { playerName: 'Nikola Jokic', position: 'C', team: 'DEN', playerId: 'p-nj', byeWeek: null, reason: 'Queue empty; selected best ranked available player.', strategy: 'bpa' }
+    const givenSport = (sport: string) => {
+      leagueFindUniqueMock.mockResolvedValue({ sport, id: 'league-1', settings: {} })
+      draftSessionFindUniqueMock.mockResolvedValue(makeSession({ sportType: sport }))
+      getPlayerPoolForLeagueMock.mockResolvedValue(NBA_POOL)
+    }
+    const firstAttempt = () => (submitPickMock.mock.calls[0] as unknown as [{ playerName: string; playerId: string | null; rosterId: string; source: string }])[0]
+
+    it.each(['NBA', 'MLB', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER'])('%s: the best available player, not the first name in the alphabet', async (sport) => {
+      givenSport(sport)
+      resolveBestAvailableMock.mockResolvedValue(JOKIC)
+      const res = await POST(makeRequest(forceAutopickBody()), makeCtx())
+      expect(res.status).toBe(200)
+      expect(firstAttempt()).toMatchObject({ playerName: 'Nikola Jokic', playerId: 'p-nj', rosterId: 'roster-a', source: 'commissioner' })
+      expect(submitPickMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('asks about the team on the clock in this league', async () => {
+      givenSport('NBA')
+      resolveBestAvailableMock.mockResolvedValue(JOKIC)
+      await POST(makeRequest(forceAutopickBody()), makeCtx())
+      expect(resolveBestAvailableMock).toHaveBeenCalledWith('league-1', 'roster-a')
+    })
+
+    it('[control] with no best-available answer the plain list is still used, and it is in name order', async () => {
+      givenSport('NBA')
+      const res = await POST(makeRequest(forceAutopickBody()), makeCtx())
+      expect(res.status).toBe(200)
+      // The defect, pinned: this is the pick every non-NFL forced pick used to get.
+      expect(firstAttempt()).toMatchObject({ playerName: 'Aaron Aardvark' })
+    })
+
+    it('a failing chooser never blocks the commissioner: the plain list still makes the pick', async () => {
+      givenSport('NBA')
+      resolveBestAvailableMock.mockRejectedValue(new Error('pool not warm'))
+      const res = await POST(makeRequest(forceAutopickBody()), makeCtx())
+      expect(res.status).toBe(200)
+      expect(submitPickMock).toHaveBeenCalledTimes(1)
+    })
+
+    it("the manager's queue still comes first, and the best available player is next if that pick is refused", async () => {
+      givenSport('NBA')
+      resolveBestAvailableMock.mockResolvedValue(JOKIC)
+      draftSessionFindUniqueMock.mockResolvedValue(makeSession({
+        sportType: 'NBA',
+        queues: [{ userId: 'on-clock-user', order: [{ playerName: 'Bobby Bench', position: 'PG', team: 'DET', playerId: 'p-bb' }] }],
+      }))
+      submitPickMock
+        .mockResolvedValueOnce({ success: false, code: 'PLAYER_ALREADY_ROSTERED', error: 'taken', snapshot: undefined })
+        .mockResolvedValueOnce({ success: true, code: undefined, error: undefined, snapshot: { rosterId: 'roster-a' } })
+      const res = await POST(makeRequest(forceAutopickBody()), makeCtx())
+      expect(res.status).toBe(200)
+      const attempts = submitPickMock.mock.calls.map((call) => (call as unknown as [{ playerName: string }])[0].playerName)
+      expect(attempts).toEqual(['Bobby Bench', 'Nikola Jokic'])
+    })
+
+    it('a player the commissioner names is tried before anything else', async () => {
+      givenSport('NBA')
+      resolveBestAvailableMock.mockResolvedValue(JOKIC)
+      const res = await POST(makeRequest(forceAutopickBody({ playerName: 'Bobby Bench', position: 'PG' })), makeCtx())
+      expect(res.status).toBe(200)
+      expect(firstAttempt()).toMatchObject({ playerName: 'Bobby Bench' })
+    })
+
+    it('a player already drafted is never offered, even when the chooser names him', async () => {
+      givenSport('NBA')
+      resolveBestAvailableMock.mockResolvedValue(JOKIC)
+      draftSessionFindUniqueMock.mockResolvedValue(makeSession({
+        sportType: 'NBA',
+        picks: [{ id: 'pk1', overall: 1, round: 1, slot: 1, rosterId: 'roster-b', playerName: 'Nikola Jokic', position: 'C' }],
+      }))
+      const res = await POST(makeRequest(forceAutopickBody()), makeCtx())
+      expect(res.status).toBe(200)
+      expect(firstAttempt()).toMatchObject({ playerName: 'Aaron Aardvark' })
+    })
+
+    it('[control] Chimmy Queue with a queued player does not consult the chooser at all', async () => {
+      givenSport('NBA')
+      resolveBestAvailableMock.mockResolvedValue(JOKIC)
+      getViewerAutopickPreferenceMock.mockResolvedValue({ enabled: true, mode: 'ai_queue', isProEligible: true, updatedAt: null })
+      entitlementResolveForUserMock.mockResolvedValue({ hasAccess: true })
+      draftSessionFindUniqueMock.mockResolvedValue(makeSession({
+        sportType: 'NBA',
+        queues: [{ userId: 'on-clock-user', order: [{ playerName: 'Bobby Bench', position: 'PG', team: 'DET', playerId: 'p-bb' }] }],
+      }))
+      const res = await POST(makeRequest(forceAutopickBody()), makeCtx())
+      expect(res.status).toBe(200)
+      expect(resolveBestAvailableMock).not.toHaveBeenCalled()
+      expect(firstAttempt()).toMatchObject({ playerName: 'Bobby Bench' })
+    })
   })
 
   it('returns 401 when unauthenticated', async () => {

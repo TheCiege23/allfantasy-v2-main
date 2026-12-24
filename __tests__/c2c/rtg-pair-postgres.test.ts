@@ -3,6 +3,13 @@ import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 
 const auth = vi.hoisted(() => ({ user: '' }))
+// Fantrax leagues may not switch (lib/league/platformMovePolicy.ts). The rule is checked first, then lifted, so the pair's
+// switch, seats and promotions stay covered for the day Fantrax permits it.
+const policy = vi.hoisted(() => ({ lifted: false }))
+vi.mock('@/lib/league/platformMovePolicy', async (orig) => {
+  const real = await orig<typeof import('@/lib/league/platformMovePolicy')>()
+  return { ...real, canMoveToAllFantasy: (platform: string | null | undefined) => policy.lifted || real.canMoveToAllFantasy(platform) }
+})
 vi.mock('next-auth', () => ({ getServerSession: async () => ({ user: { id: auth.user } }) }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
 vi.mock('server-only', () => ({}))
@@ -203,6 +210,11 @@ integration('Road to Glory sized paired Fantrax workspace', () => {
           ] },
           status: 'in_season', lifecycleState: 'in_season',
         } })
+        policy.lifted = false
+        await expect(convertImportedLeagueInPlace(prisma, { leagueId: side.id, userId: owner })).rejects.toMatchObject({
+          blockers: [expect.objectContaining({ code: 'platform_not_allowed' })],
+        })
+        policy.lifted = true
         await expect(convertImportedLeagueInPlace(prisma, { leagueId: side.id, userId: owner })).rejects.toMatchObject({
           blockers: expect.arrayContaining([expect.objectContaining({ code: 'season_in_progress' })]),
         } satisfies Partial<NativeConversionRefusal>)

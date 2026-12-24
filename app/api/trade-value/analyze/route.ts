@@ -481,6 +481,8 @@ export const POST = withApiUsage({ endpoint: '/api/trade-value/analyze', tool: '
             get: perspective === 'give' ? parsed.data.sideGet : parsed.data.sideGive,
             grade: adviceGrade,
             alternatives: {},
+            // Counter targets are part of the paid breakdown here (owner, 2026-11-22), so a locked plan never pays for them.
+            counters: paywall.trade_depth.unlocked ? 'build' : 'none',
             opponentTeamExternalId: parsed.data.opponentTeamExternalId,
             capApplicable: Boolean(out.salaryCap && out.salaryCap.status !== 'not_applicable'),
             capLegal: perspective === 'give' && out.salaryCap?.status === 'evaluated' ? out.salaryCap.legal : null,

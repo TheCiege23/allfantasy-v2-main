@@ -9,6 +9,7 @@
  */
 import { prisma } from '@/lib/prisma'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { canMoveToAllFantasy, cannotMoveMessage } from '@/lib/league/platformMovePolicy'
 import { resolveActingRoster } from '@/lib/league/viewerTeams'
 import { hasTeamSwitched, isOfficialOnAllFantasy, withTeamSwitched } from './switchingLeague'
 import { endSwitchingInTransaction, tellCommissionerSwitchingEnded } from './endSwitching'
@@ -29,6 +30,7 @@ export async function switchTeamToAllFantasy(args: {
   const league = await prisma.league.findUnique({ where: { id: args.leagueId }, select: { platform: true, settings: true } })
   if (!league) return { ok: false, status: 404, reason: 'League not found.' }
   if (isNativePlatform(league.platform)) return { ok: false, status: 409, reason: 'This league already runs on AllFantasy.' }
+  if (!canMoveToAllFantasy(league.platform)) return { ok: false, status: 409, reason: cannotMoveMessage(league.platform) }
 
   const acting = await resolveActingRoster(args.leagueId, args.userId, args.rosterId ?? null, { allowCoOwner: false })
   if (!acting.ok) return { ok: false, status: acting.status, reason: acting.message }

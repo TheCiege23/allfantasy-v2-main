@@ -37,7 +37,15 @@ export type CounterAsset = {
  * - `send_instead`: a different player of yours goes.
  * - `ask_instead`: a different player of theirs comes.
  */
-export type CounterMove = 'ask_player' | 'ask_pick' | 'ask_faab' | 'keep' | 'send_instead' | 'ask_instead'
+type AskMove = 'ask_player' | 'ask_pick' | 'ask_faab' | 'keep' | 'send_instead' | 'ask_instead'
+
+/**
+ * The same changes when they help the OTHER team, for a deal you are building that they would be wrong to accept:
+ * - `add_player`, `add_pick`, `add_faab`: you add something.
+ * - `let_keep`: you stop asking for one of the things you wanted.
+ * A swap reads the same from either chair, so it keeps `send_instead` or `ask_instead`.
+ */
+export type CounterMove = AskMove | 'add_player' | 'add_pick' | 'add_faab' | 'let_keep'
 
 export type CounterDraft = {
   move: CounterMove
@@ -61,7 +69,7 @@ export type PlannedCounter = CounterDraft & {
 }
 
 /** Tried for each kind of change, nearest first. Together they bound the grading work for one offer. */
-const TRIES: Record<CounterMove, number> = { ask_player: 3, ask_pick: 2, ask_faab: 1, keep: 2, send_instead: 3, ask_instead: 3 }
+const TRIES: Record<AskMove, number> = { ask_player: 3, ask_pick: 2, ask_faab: 1, keep: 2, send_instead: 3, ask_instead: 3 }
 /** An added or swapped value this far from what the offer is short by is worth grading. */
 const NEAR = { low: 0.5, high: 1.6 }
 /** An offer this close to level (share of the larger side) is improved by a like-for-like swap, never by asking for more. */
@@ -80,9 +88,10 @@ function addFaab(side: CounterAsset[], faab: CounterAsset): CounterAsset[] {
     ? { ...held, name: `$${amount} FAAB`, input: { kind: 'faab', amount }, value: held.value + faab.value } : asset)
 }
 
-/** Past even, and in your favour: a counter would only take from the other team. */
-export function alreadyAhead(give: readonly CounterAsset[], get: readonly CounterAsset[]): boolean {
-  return total(get) - total(give) > LEVEL * Math.max(total(give), total(get))
+/** Past even (or past `margin`), and in your favour: a counter would only take from the other team. */
+export function alreadyAhead(give: readonly CounterAsset[], get: readonly CounterAsset[], margin = 0): boolean {
+  const target = total(give) * (1 + margin)
+  return total(get) - target > LEVEL * Math.max(target, total(get))
 }
 
 /**
@@ -99,6 +108,8 @@ export function draftCounters(args: {
   theirPicks?: CounterAsset[]
   /** What one dollar of the other team's FAAB is worth here, and how many they have left to send. */
   theirFaab?: { valuePerDollar: number; available: number } | null
+  /** Extra value wanted, as a share of what you give. People get none; a team Chimmy plays wants its manager's margin. */
+  margin?: number
 }): CounterDraft[] {
   const { give, get } = args
   if (!give.length || !get.length) return []
@@ -108,26 +119,29 @@ export function draftCounters(args: {
   const theirs = free(args.theirs)
   const picks = free(args.theirPicks)
 
-  const short = total(give) - total(get)
-  const level = Math.abs(short) <= LEVEL * Math.max(total(give), total(get))
-  if (alreadyAhead(give, get)) return []
+  const target = total(give) * (1 + (args.margin ?? 0))
+  const short = target - total(get)
+  const slight = LEVEL * Math.max(target, total(get))
+  const level = !args.margin && Math.abs(short) <= slight
+  if (alreadyAhead(give, get, args.margin)) return []
 
-  const fits = (delta: number) => level
-    ? Math.abs(delta) <= LEVEL * Math.max(total(give), total(get))
-    : delta >= NEAR.low * short && delta <= NEAR.high * short
+  const fits = (delta: number) => level ? Math.abs(delta) <= slight
+    // A team that wants a margin has no use for a change that still leaves it short of one.
+    : args.margin ? delta >= short && delta <= Math.max(NEAR.high * short, slight)
+      : delta >= NEAR.low * short && delta <= NEAR.high * short
   const near = (a: CounterDraft, b: CounterDraft) => Math.abs(a.delta - short) - Math.abs(b.delta - short)
   // Between equal values the better projection is the one that can help a lineup. Sending one of yours instead of
   // another GIVES UP the added player, so its gain runs the other way.
   const pointsGain = (draft: CounterDraft) =>
     (draft.move === 'send_instead' ? -1 : 1) * ((draft.added?.projectedPoints ?? 0) - (draft.removed?.projectedPoints ?? 0))
   const byPoints = (a: CounterDraft, b: CounterDraft) => pointsGain(b) - pointsGain(a)
-  const take = (move: CounterMove, drafts: CounterDraft[]) =>
+  const take = (move: AskMove, drafts: CounterDraft[]) =>
     drafts.filter((draft) => fits(draft.delta)).sort((a, b) => (level ? byPoints(a, b) : near(a, b)) ||
       (a.added?.name ?? a.removed?.name ?? '').localeCompare(b.added?.name ?? b.removed?.name ?? '')).slice(0, TRIES[move])
 
   const asks: CounterDraft[] = []
   if (!level) {
-    const ask = (move: CounterMove, assets: CounterAsset[]) => take(move, assets.map((asset) =>
+    const ask = (move: AskMove, assets: CounterAsset[]) => take(move, assets.map((asset) =>
       ({ move, give, get: [...get, asset], added: asset, removed: null, delta: asset.value })))
     asks.push(...ask('ask_player', theirs), ...ask('ask_pick', picks))
     const faab = args.theirFaab
@@ -155,6 +169,47 @@ export function draftCounters(args: {
 /** Whether the offer as it stands leaves you anything to ask for. At B or better for you, it does not. */
 export function offerNeedsCounter(offer: TradeGradeView): boolean {
   return offer.graded && rank(offer.letter) <= RANK.C
+}
+
+/** Whether this team would be wrong to accept. Only then is a deal you are building worth sweetening for them. */
+export function wrongToAccept(offer: TradeGradeView): boolean {
+  return offer.graded && rank(offer.letter) < RANK.C
+}
+
+/**
+ * The same grade read from the other team's chair. PLANNING ONLY: the words on the grade are not rewritten.
+ *
+ * 🛑 NOT `mirrorTradeGrade`. That one falls back to league value for both teams, and a plan made on it would call a
+ * deal fair to a team whose own roster and record say otherwise. Here each team keeps its OWN letter.
+ */
+export function fromOtherChair(view: TradeGradeView): TradeGradeView {
+  if (!view.graded) return view
+  const price = view.market ?? view
+  return {
+    ...view,
+    letter: view.partnerLetter, partnerLetter: view.letter,
+    percentDiff: view.partnerFit?.percentDiff ?? -price.percentDiff,
+    letterBasis: view.partnerFit ? 'your_team' : 'market',
+    giveValue: view.getValue, getValue: view.giveValue,
+    market: view.partnerFit ? { letter: price.partnerLetter, partnerLetter: price.letter, percentDiff: -price.percentDiff,
+      label: price.label, giveValue: view.getValue, getValue: view.giveValue } : null,
+    lines: view.lines.map((line) => ({ ...line, side: line.side === 'give' ? 'get' as const : 'give' as const })),
+  }
+}
+
+const FROM_YOUR_CHAIR: Record<AskMove, CounterMove> = {
+  ask_player: 'add_player', ask_pick: 'add_pick', ask_faab: 'add_faab', keep: 'let_keep',
+  send_instead: 'ask_instead', ask_instead: 'send_instead',
+}
+
+/** A change planned for the other team, told from yours. `drops` stays theirs: the added players land on their roster. */
+export function toYourChair(counter: PlannedCounter): PlannedCounter {
+  return {
+    ...counter, move: FROM_YOUR_CHAIR[counter.move as AskMove] ?? counter.move,
+    give: counter.get, get: counter.give, giveValue: counter.getValue, getValue: counter.giveValue,
+    letter: counter.partnerLetter, partnerLetter: counter.letter,
+    delta: -counter.delta, leagueValuePct: -counter.leagueValuePct,
+  }
 }
 
 /**
@@ -200,11 +255,30 @@ export function threeIdeas<Counter, Other>(counters: readonly Counter[], others:
 export type CounterLanguage = 'en' | 'es'
 
 /** Why there are fewer than three counters. `reason` is the grader's own sentence for an offer with no grade. */
-export type CounterNote = { kind: 'works' | 'ahead' | 'nothing' | 'none' | 'rules' | 'fewer' } | { kind: 'ungraded'; reason: string }
+export type CounterNote = { kind: 'works' | 'ahead' | 'nothing' | 'none' | 'rules' | 'fewer' | 'fair' } | { kind: 'ungraded'; reason: string }
 
-export function counterNoteText(note: CounterNote, lang: CounterLanguage = 'en'): string {
+/**
+ * Set only on a deal the reader is still building: which team the changes help. Absent on an offer they received,
+ * where every counter helps the reader.
+ */
+export type CounterHelps = 'you' | 'them'
+
+export function counterNoteText(note: CounterNote, lang: CounterLanguage = 'en', helps?: CounterHelps): string {
   const es = lang === 'es'
+  // A deal that is not sent yet gets changes, not counters.
+  if (helps) {
+    if (note.kind === 'none') return es ? 'Ningún cambio que revisamos deja a los dos equipos en C o mejor.' : 'No change we checked leaves both teams at a C or better.'
+    if (note.kind === 'rules') return es ? 'Encontramos cambios que dejan a los dos equipos en C o mejor, pero ninguno pasó la revisión de reglas, plantilla y tope salarial de esta liga.'
+      : 'We found changes that leave both teams at a C or better, but none passed this league’s rule, roster and salary cap checks.'
+    if (note.kind === 'fewer') return es ? 'Son los únicos cambios que revisamos que dejan a los dos equipos en C o mejor y pasan las reglas que podemos revisar.'
+      : 'These are the only changes we checked that leave both teams at a C or better and pass the rule checks we can run.'
+    if (note.kind === 'ungraded') return `${es ? 'Los cambios sugeridos necesitan un intercambio con calificación.' : 'Suggested changes need a graded trade.'} ${note.reason}`
+  }
+  if (helps === 'them' && note.kind === 'ahead') return es ? 'El otro equipo ya recibe más de lo que da en precio de liga. Su plantilla y su récord son la razón de su calificación, así que agregar más solo te costaría a ti.'
+    : 'The other team already gets more than it gives on league price. Its roster and record are why it grades low, so adding more would only cost you.'
   switch (note.kind) {
+    case 'fair':
+      return es ? 'Los dos equipos quedan en C o mejor, así que no hay nada que arreglar.' : 'Both teams come out at a C or better, so there is nothing to fix.'
     case 'works':
       return es ? 'Esta oferta ya te conviene, así que no hay nada que pedir.' : 'This offer already works for you, so there is nothing to ask for.'
     case 'ahead':
@@ -229,9 +303,12 @@ export function counterCapText(lang: CounterLanguage = 'en'): string {
     : 'This league’s player contracts are not saved here, so the salary cap was not checked. Check it before you send.'
 }
 
-/** Said beside a counter that needs roster room. Null when it fits as it is. */
-export function counterDropText(drops: number | undefined, lang: CounterLanguage = 'en'): string | null {
+/** Said beside a counter that needs roster room. Null when it fits as it is. `team` names the other team when the drop is theirs. */
+export function counterDropText(drops: number | undefined, lang: CounterLanguage = 'en', team?: string): string | null {
   if (!drops) return null
+  if (team) return lang === 'es'
+    ? `La plantilla de ${team} está llena, así que tendría que soltar a ${drops} jugador${drops === 1 ? '' : 'es'}.`
+    : `${team} has a full roster, so they would drop ${drops} player${drops === 1 ? '' : 's'}.`
   return lang === 'es'
     ? `Tu plantilla está llena, así que tendrías que soltar a ${drops} jugador${drops === 1 ? '' : 'es'}.`
     : `Your roster is full, so you would drop ${drops} player${drops === 1 ? '' : 's'}.`
@@ -246,13 +323,23 @@ export function counterSentence(counter: CounterWords, partner: string, lang: Co
   return counterWords(counter, partner, lang).replace(/\.\.$/, '.')
 }
 
+/** Stored as "2027 round 2 pick", with "(from Team)" when the pick started with somebody else. */
+const pickInSpanish = (name: string | null) =>
+  String(name).replace(/^(\d{4}) round (\d+) pick/, 'selección de ronda $2 de $1').replace('(from ', '(de ')
+
 function counterWords({ move, added, removed }: CounterWords, partner: string, lang: CounterLanguage): string {
   const es = lang === 'es'
   switch (move) {
+    case 'add_player':
+    case 'add_faab':
+      return es ? `Agrega ${added} a lo que envías.` : `Add ${added} to what you send.`
+    case 'add_pick':
+      return es ? `Agrega tu ${pickInSpanish(added)} a lo que envías.` : `Add your ${added} to what you send.`
+    case 'let_keep':
+      return es ? `Deja que ${partner} se quede con ${removed} y deja lo demás igual.` : `Let ${partner} keep ${removed} and leave the rest as it is.`
     case 'ask_pick':
-      // Stored as "2027 round 2 pick", with "(from Team)" when the pick started with somebody else.
       return es
-        ? `Pide a ${partner} que agregue su ${String(added).replace(/^(\d{4}) round (\d+) pick/, 'selección de ronda $2 de $1').replace('(from ', '(de ')}.`
+        ? `Pide a ${partner} que agregue su ${pickInSpanish(added)}.`
         : `Ask ${partner} to add their ${added}.`
     case 'ask_player':
     case 'ask_faab':

@@ -23,7 +23,9 @@ import {
  *   position   PG / SG / CG / SF / PF / C on the wire. Stored in the draft feed's G / F / C:
  *              PG, SG, CG -> G; SF, PF -> F; C -> C. Anything else is stored as null, never guessed.
  *
- * A stored class does not change, so a class already stored is never fetched again. One call per class.
+ * ONE CALL PER CLASS. A stored class is skipped unless the run is asked to refresh it: its ranks do not change, but
+ * CBBD fills in athlete ids after a class enrolls (0 of 400 on the class of 2026 in December 2026). A refresh never
+ * replaces a class with a poorer one (`poorerClassReason`). The weekly refresh is `lib/devy/cbbdRecruitingRefresh.ts`.
  *
  * COST. The quota is CFBD football's (same key, same month): the backfill stops at the shared background
  * reserve (`cfbdBackgroundAllowed`), paces its calls and refuses a range wider than `MAX_RECRUIT_BACKFILL_YEARS`.
@@ -90,6 +92,21 @@ export function toRecruitClass(
   return { ok: true, row: { classYear, fetchedAt: now.toISOString(), source: `${RECRUITS_SOURCE_PATH}?year=${classYear}`, recruits } }
 }
 
+/** A class may lose this share of its rows between two reads: CBBD does drop duplicates and withdrawn recruits. */
+const MAX_ROWS_LOST = 0.1
+
+/**
+ * Pure: why `next` must not replace `stored`, or null. An id CBBD once gave and no longer does would unlink a
+ * prospect who has a rank today, and a short answer would drop recruits from the class.
+ */
+export function poorerClassReason(stored: StoredBasketballRecruitClass | null, next: StoredBasketballRecruitClass): string | null {
+  if (!stored || stored.recruits.length === 0) return null
+  const ids = (c: StoredBasketballRecruitClass) => c.recruits.filter((r) => r.athleteId != null).length
+  if (next.recruits.length < stored.recruits.length * (1 - MAX_ROWS_LOST)) return `kept the stored class: ${next.recruits.length} recruits now, ${stored.recruits.length} stored`
+  if (ids(next) < ids(stored)) return `kept the stored class: ${ids(next)} athlete ids now, ${ids(stored)} stored`
+  return null
+}
+
 type CacheDb = {
   sportsDataCache: {
     findUnique(args: { where: { cacheKey: string }; select: { data: true } }): Promise<{ data: unknown } | null>
@@ -141,7 +158,7 @@ export function recruitBackfillRangeError(from: number, to: number, now: Date, m
 
 /**
  * Store every recruiting class in [from, to] not already stored. Idempotent: a second run over the same range
- * makes no call. Bounded: refuses a range outside `recruitBackfillRangeError`, and stops, keeping what it
+ * makes no call. With `refresh`, stored classes are fetched again too. Bounded: refuses a range outside `recruitBackfillRangeError`, and stops, keeping what it
  * wrote, on the first failed call or when the shared quota reserve is reached. Paced: `delayMs` between calls.
  */
 export async function backfillCbbdRecruits(opts: {
@@ -151,6 +168,8 @@ export async function backfillCbbdRecruits(opts: {
   delayMs?: number
   maxYears?: number
   dryRun?: boolean
+  /** Fetch classes already stored as well, and replace each unless the answer is poorer. */
+  refresh?: boolean
   deps?: RecruitBackfillDeps
 } = {}): Promise<RecruitBackfillResult> {
   const now = opts.now ?? new Date()
@@ -170,7 +189,7 @@ export async function backfillCbbdRecruits(opts: {
   for (let year = from; year <= to; year++) {
     const key = `${CBBD_RECRUITS_KEY_PREFIX}${year}`
     const existing = parseStoredRecruitClass((await db.sportsDataCache.findUnique({ where: { cacheKey: key }, select: { data: true } }))?.data)
-    if (existing && existing.recruits.length > 0) {
+    if (existing && existing.recruits.length > 0 && !opts.refresh) {
       years.push({ year, status: 'skipped', reason: 'already stored' })
       continue
     }
@@ -190,6 +209,11 @@ export async function backfillCbbdRecruits(opts: {
     const built = toRecruitClass(year, res.data, now)
     if (!built.ok) {
       years.push({ year, status: 'skipped', reason: built.reason })
+      continue
+    }
+    const poorer = poorerClassReason(existing, built.row)
+    if (poorer) {
+      years.push({ year, status: 'skipped', reason: poorer })
       continue
     }
     await writeRecruitClass(built.row, db)
