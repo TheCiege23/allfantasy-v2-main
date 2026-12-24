@@ -1,98 +1,103 @@
-# Does this app build correctly on a Linux runner that is not Railway's?
-#
-# Railway's build loses the root layout: app-build-manifest.json lists no CSS
-# for /layout, nothing in the output carries Tailwind's marker, and every App
-# Router route is served with no <!DOCTYPE html>, <html>, <head> or <body>. The
-# same commit built on Windows is correct, and an official node:20 Docker image
-# on Railway produced the same broken bundle as Nixpacks — so the builder image
-# is ruled out, but Railway's build infrastructure is not.
-#
-# This runs Railway's own build command on a GitHub-hosted Ubuntu runner and
-# prints the same audit. It splits the remaining question in two:
-#   - correct here  -> Railway's builder is at fault; build elsewhere and ship
-#                      the artifact, and the hosting bill does not have to change
-#   - broken here   -> Next 14.2.35 on Linux at this route count is at fault,
-#                      and the fix is a Next version change rather than a host
-#
-# Manual trigger, plus a run on push so the answer arrives without waiting.
 name: build-env-check
-
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/build-env-check.yml'
-
-# Least privilege for GITHUB_TOKEN: this workflow only reads the repo. Jobs that
-# need more declare it at job level.
 permissions:
   contents: read
-
+env:
+  DISABLE_INSTRUMENTATION_DURING_BUILD: '1'
+  DATABASE_URL: 'postgresql://user:pass@localhost:5432/db?schema=public'
+  DIRECT_URL: 'postgresql://user:pass@localhost:5432/db?schema=public'
+  NEXTAUTH_SECRET: 'build-only-not-a-real-secret'
+  NEXTAUTH_URL: 'http://localhost:3000'
+  NEXT_TELEMETRY_DISABLED: '1'
+  RAILWAY_ENVIRONMENT: 'production'
 jobs:
-  build:
+  checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      # The build must not reach a real database. instrumentation.ts throws in
-      # production when these are unset, and this guard is the codebase's own
-      # signal for "this is a build, not a serving process".
-      DISABLE_INSTRUMENTATION_DURING_BUILD: '1'
-      DATABASE_URL: 'postgresql://user:pass@localhost:5432/db?schema=public'
-      DIRECT_URL: 'postgresql://user:pass@localhost:5432/db?schema=public'
-      NEXTAUTH_SECRET: 'build-only-not-a-real-secret'
-      NEXTAUTH_URL: 'http://localhost:3000'
-      # Take the same branches inside the build scripts that Railway takes.
-      RAILWAY_ENVIRONMENT: 'production'
-      # NODE_ENV is deliberately NOT set here. At job level it makes npm ci skip
-      # devDependencies, and next.config.js requires @next/bundle-analyzer
-      # unconditionally, so the build dies before it starts. next build sets
-      # NODE_ENV=production itself.
-
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-
+        with:
+          ref: '7e97b2a17a2e024a5ea447d5709282b8df07fd57'
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact Core checkout
+        run: |
+          set -eu
+          git log -1 --format='%H %T %P'
+          test "$(git rev-parse HEAD)" = '7e97b2a17a2e024a5ea447d5709282b8df07fd57'
+          test "$(git rev-parse HEAD^)" = '90faf752f0fc33a035bb5b6a5b8d4b9c49ec2fd4'
+          test "$(git rev-parse HEAD^{tree})" = 'ca9793588af9d7c34a70a019e0213aa6e7a40567'
+          git diff --stat HEAD^ HEAD
+          test "$(git diff --name-only HEAD^ HEAD | wc -l)" = 8
+          git diff --check HEAD^ HEAD
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-          cache: 'npm'
-
-      - name: Install
-        # --include=dev is explicit: the build needs tailwindcss, autoprefixer
-        # and @next/bundle-analyzer, all devDependencies.
-        run: npm ci --include=dev --no-audit --no-fund
-
-      - name: Confirm the build's dev dependencies are actually present
+      - run: npm ci --include=dev --no-audit --no-fund
+      - id: install
+        run: node scripts/verify-node-modules.cjs && git diff --exit-code --quiet
+      - name: Full TypeScript and project error baseline
         run: |
-          for pkg in @next/bundle-analyzer tailwindcss autoprefixer postcss; do
-            if [ -d "node_modules/$pkg" ]; then echo "present: $pkg"; else echo "MISSING: $pkg"; fi
-          done
-
-      - name: Build the way Railway builds
-        run: npm run build:railway
-
-      - name: Report what the build emitted for the root layout
-        if: always()
+          log="$RUNNER_TEMP/tsc.log"
+          code=0
+          node --max-old-space-size=12288 ./node_modules/typescript/lib/tsc.js --pretty false --noEmit > "$log" 2>&1 || code=$?
+          echo "full tsc exit $code"
+          grep -E '^(app/core/\(shell\)/|lib/core-app/(homeReadBudget|dash34|messages/homePanels)\.ts|components/core-app/home/HomePanels\.tsx)' "$log" || true
+          case "$code" in 0|1|2) ;; *) tail -25 "$log"; exit "$code";; esac
+          node scripts/ts-error-ratchet.mjs --from "$log"
+          node scripts/ts-error-ratchet.mjs --scope redraft --from "$log"
+      - name: Core route, role, roster and access regressions
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
-          node -e "
-          const fs=require('fs'),path=require('path');
-          const d=process.env.AF_NEXT_DIST_DIR || '.next';
-          if(!fs.existsSync(d)){console.log('NO DIST DIR', d);process.exit(0)}
-          const m=JSON.parse(fs.readFileSync(path.join(d,'app-build-manifest.json'),'utf8'));
-          for(const k of ['/layout','/page']){
-            const e=m.pages[k]||[];
-            const c=e.filter(f=>f.endsWith('.css'));
-            console.log(k,'->',e.length,'files,',c.length,'css');
-          }
-          const cssDir=path.join(d,'static','css');
-          const files=fs.existsSync(cssDir)?fs.readdirSync(cssDir):[];
-          let total=0,marked=[];
-          for(const f of files){
-            const p=path.join(cssDir,f), s=fs.statSync(p).size;
-            total+=s;
-            if(fs.readFileSync(p,'utf8').includes('--tw-border-spacing-x')) marked.push(f+' ('+s+'b)');
-          }
-          console.log('css chunks:',files.length,'total bytes:',total);
-          console.log('TAILWIND-MARKED CHUNKS:',marked.length,JSON.stringify(marked.slice(0,3)));
-          console.log(marked.length>0 ? 'VERDICT: BUILD IS CORRECT HERE' : 'VERDICT: BUILD IS BROKEN HERE');
-          "
+          node node_modules/vitest/vitest.mjs run --maxWorkers 1 --reporter=verbose \
+            __tests__/core-app/dash34-read-overlap.test.ts \
+            __tests__/core-page-shell-first.test.tsx \
+            __tests__/core-home-cards-stream.test.tsx \
+            __tests__/model-admin-authorization-policy.test.ts \
+            __tests__/settings-profile-shared-load.test.tsx \
+            __tests__/core-app/league-view-saved.test.tsx \
+            __tests__/core-app/home-access.test.tsx \
+            __tests__/core-commissioner-overview.test.tsx \
+            __tests__/core-rail-default-open.test.tsx \
+            __tests__/pirate/pirateDeckPreview.test.tsx
+      - run: node scripts/check-css-syntax.cjs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+  build:
+    needs: checks
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '7e97b2a17a2e024a5ea447d5709282b8df07fd57'
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact Core checkout
+        run: |
+          set -eu
+          git log -1 --format='%H %T %P'
+          test "$(git rev-parse HEAD)" = '7e97b2a17a2e024a5ea447d5709282b8df07fd57'
+          test "$(git rev-parse HEAD^)" = '90faf752f0fc33a035bb5b6a5b8d4b9c49ec2fd4'
+          test "$(git rev-parse HEAD^{tree})" = 'ca9793588af9d7c34a70a019e0213aa6e7a40567'
+          git diff --stat HEAD^ HEAD
+          test "$(git diff --name-only HEAD^ HEAD | wc -l)" = 8
+          git diff --check HEAD^ HEAD
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --include=dev --no-audit --no-fund
+      - id: install
+        run: node scripts/verify-node-modules.cjs && git diff --exit-code --quiet
+      - name: Normal production build with Railway CSS audit
+        run: /usr/bin/time -v npm run build:railway
+      - name: Root layout CSS gate
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/lib/layout-css-gate.cjs
+      - name: Inspect emitted CSS and root manifest
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          node scripts/railway-postbuild-css-audit.cjs
+          node -e "const m=require('./.next/app-build-manifest.json');for(const k of ['/layout','/page']){const a=m.pages[k]||[]; console.log(k,a.length,'files',a.filter(s=>s.endsWith('.css')).length,'CSS')}"
+
