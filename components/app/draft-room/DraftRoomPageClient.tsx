@@ -164,6 +164,7 @@ import type { DraftAssistantRoomContext } from '@/components/app/draft-room/Play
 const PlayerDetailModal = dynamic(() => import('@/components/app/draft-room/PlayerDetailModal').then(m => m.PlayerDetailModal), { ssr: false })
 import { readPlanRefusal } from '@/lib/monetization/planRefusal'
 import { AfAdpLockContext, afAdpLockOf } from './afAdpLock'
+import { readDraftPoolResponse } from '@/lib/draft-room/readDraftPoolResponse'
 import { canRetainDraftPool, isSameCachedDraftPool } from '@/lib/draft-room/draftPoolRenderHelpers'
 import type { BestBallDraftNotes } from '@/lib/bestball/ai/draftAssistant'
 
@@ -193,6 +194,7 @@ type DraftRoomPageClientProps = {
    * first render. Omit for the legacy client-fetch flow.
    */
   initialSnapshot?: DraftSessionSnapshot | null
+  initialPoolJson?: string | null
   initialPoolReadiness?: DraftPoolReadinessClientState | null
 }
 
@@ -315,6 +317,7 @@ export function DraftRoomPageClient({
   draftType = null,
   initialSnapshot,
   initialPoolReadiness = null,
+  initialPoolJson = null,
 }: DraftRoomPageClientProps) {
   const leagueAccent = useMemo(() => leagueAccentFor(leagueType, { isDynasty }), [leagueType, isDynasty])
   /*
@@ -591,9 +594,11 @@ export function DraftRoomPageClient({
   const roundOneSeenPickIdsRef = useRef(new Set<string>())
   const roundOneBootstrapRef = useRef(false)
   const [pickError, setPickError] = useState<string | null>(null)
-  const [draftPool, setDraftPool] = useState<DraftPoolClientPayload | null>(null)
+  const [draftPool, setDraftPool] = useState<DraftPoolClientPayload | null>(() =>
+    initialPoolJson && initialSnapshot ? JSON.parse(initialPoolJson) : null,
+  )
   // AF ADP's lock for a viewer whose plan does not include it (./afAdpLock.tsx), read off the pool response.
-  const [afAdpLock, setAfAdpLock] = useState<ReturnType<typeof afAdpLockOf>>(null)
+  const [afAdpLock, setAfAdpLock] = useState<ReturnType<typeof afAdpLockOf>>(() => afAdpLockOf(draftPool))
   const [poolFetching, setPoolFetching] = useState(true)
   const [poolError, setPoolError] = useState(false)
   const [draftAssistantContext, setDraftAssistantContext] = useState<{
@@ -1274,10 +1279,17 @@ export function DraftRoomPageClient({
     const endpoint = `/api/leagues/${encodeURIComponent(leagueId)}/draft/pool`
     const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
     try {
-      const res = await fetch(endpoint, { cache: 'no-store', signal: AbortSignal.timeout(60000) })
+      const response = await readDraftPoolResponse(
+        () => fetch(endpoint, { cache: 'no-store', signal: AbortSignal.timeout(60000) }),
+        () => request === poolRequest.current,
+      )
       const elapsedMs = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt)
-      const data = await res.json().catch(() => ({}))
       if (request !== poolRequest.current) return
+      if (!response?.data) {
+        setPoolError(true)
+        return
+      }
+      const { res, data } = response
       if (process.env.NODE_ENV !== 'production') {
         const rowCount = Array.isArray(data?.entries) ? data.entries.length : 0
         const source = typeof data?.meta?.source === 'string' ? data.meta.source : null
@@ -2335,6 +2347,7 @@ export function DraftRoomPageClient({
 
     return () => {
       cancelled = true
+      poolRequest.current++
     }
   }, [leagueId, initialSnapshot, fetchSession, fetchQueue, fetchDraftSettings, fetchDraftChromeData, fetchChat, fetchDraftPool, fetchDraftAssistantContext])
 

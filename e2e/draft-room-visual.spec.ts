@@ -1,3 +1,4 @@
+import { cpus } from 'node:os'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -172,4 +173,54 @@ test('preserves the rookie marker in the live player pool', async ({ page }) => 
   await page.goto('/e2e/draft-room-fixture?leagueType=dynasty&sport=nfl&phase=rookie', { waitUntil: 'domcontentloaded' })
   const playerPanel = page.getByTestId('draft-desktop-layout').getByTestId('draft-player-panel')
   await expect(playerPanel.getByTestId('sleeper-pool-row-0-name')).toBeVisible({ timeout: 30_000 })
+})
+
+// An independent desktop regression on the warmed test server. Keep it read-only.
+// Log starting utilization so a busy runner is never counted as idle evidence.
+test('NFL usability: eight simultaneous rooms recover an interrupted pool read', async ({ browser, baseURL }) => {
+  test.setTimeout(240_000)
+  const rooms = [createLeagueId('load-a'), createLeagueId('load-b')]
+  const contexts = await Promise.all(Array.from({ length: 8 }, () => browser.newContext({ baseURL })))
+  try {
+    let interrupted = 0
+    const pages = await Promise.all(contexts.map(async (context, i) => {
+      const page = await context.newPage()
+      await prepareDraftRoomUsability(page)
+      await page.setViewportSize({ width: 1280, height: 900 })
+      await mockDraftRoomApis(page, rooms[i % 2], 'NFL')
+      if (i === 0) {
+        await page.route('**/api/leagues/*/draft/pool', route => {
+          interrupted++
+          return route.fulfill({ status: 503, json: { error: 'Temporary failure' } })
+        }, { times: 1 })
+      }
+      return page
+    }))
+
+    const sample = () => cpus().reduce((acc, cpu) => {
+      acc.idle += cpu.times.idle
+      acc.total += Object.values(cpu.times).reduce((a, b) => a + b, 0)
+      return acc
+    }, { idle: 0, total: 0 })
+    let prev = sample()
+    const loads: number[] = []
+    for (let n = 0; n < 12; n++) {
+      await new Promise(resolve => setTimeout(resolve, 3000))
+      const next = sample()
+      loads.push(Math.round(100 * (1 - (next.idle - prev.idle) / Math.max(1, next.total - prev.total))))
+      prev = next
+      if (n >= 2 && loads.slice(-3).every(value => value <= 20)) break
+    }
+
+    const elapsed = await Promise.all(pages.map(async (page, i) => {
+      await page.goto('/e2e/draft-room?leagueId=' + rooms[i % 2] + '&sport=NFL&e2eRoom=1', { waitUntil: 'commit', timeout: 90000 })
+      const desktop = page.getByTestId('draft-desktop-layout')
+      await expect(desktop.getByTestId('sleeper-pool-row-0-name').first()).toBeVisible({ timeout: 90000 })
+      return page.evaluate(() => Math.round(performance.now()))
+    }))
+    expect(interrupted).toBe(1)
+    console.log('draft eight-browser regression', JSON.stringify({ preflightCpu: loads.slice(-3), elapsed }))
+  } finally {
+    await Promise.all(contexts.map(context => context.close()))
+  }
 })
