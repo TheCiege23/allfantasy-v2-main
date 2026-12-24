@@ -197,14 +197,17 @@ describe('step 2 — add trade assets', () => {
   })
 })
 
-const suggestion = {
+const named = (id: string, name: string) => ({ kind: 'player', id, name })
+const kincaid = named('p2', 'Dalton Kincaid')
+const nacua = named('p3', 'Puka Nacua')
+const round3 = { kind: 'pick', id: 'pk1', name: '2027 round 3 pick', season: 2027, round: 3, originalRosterId: 'r1' }
+const change = (idea: object) => ({
   issue: null, checked: '2026-12-15T12:00:00Z', values: { give: 60, get: 100 }, lineups: { reason: 'drops' },
   teams: [0, 1].map(() => ({ size: { before: 2, after: 2, limit: 3, drops: 0 } })),
-  guidance: { status: 'search', picks: [], counter: {
-    from: 0, add: 'Dalton Kincaid', remove: 'Jahmyr Gibbs', give: 98, get: 100, gains: [0, 9],
-    edit: { from: 0, addId: 'p2', removeId: 'p1' },
-  } },
-}
+  guidance: { status: 'search', picks: [], plan: { partner: 'x', partnerRosterId: 'r2', helps: 'them', note: null,
+    counters: [{ move: 'send_instead', added: 'Dalton Kincaid', removed: 'Jahmyr Gibbs', letter: 'B', partnerLetter: 'B', leagueValuePct: 0, ...idea }] } },
+})
+const suggestion = change({ give: [kincaid], get: [nacua] })
 
 describe('applying a review to a draft', () => {
   it('rechecks the revised proposal, preserving the note and expiry until explicitly sent', async () => {
@@ -218,12 +221,12 @@ describe('applying a review to a draft', () => {
     fireEvent.change(r.getByLabelText('Message (optional)'), { target: { value: 'How about this?' } })
     fireEvent.change(r.getByLabelText('Offer expires in'), { target: { value: '24' } })
     fireEvent.click(r.getByRole('button', { name: 'Check both teams' }))
-    fireEvent.click(await r.findByRole('button', { name: 'Apply to draft' }))
+    fireEvent.click(await r.findByRole('button', { name: 'Use this change' }))
     await r.findByText('Draft updated. Nothing sent.')
     expect(calls.map(c => c.url)).toEqual(Array(2).fill('/api/leagues/lg1/trades/offer-review'))
     const assets = [
-      { itemType: 'player', itemReference: 'p2', fromRosterId: 'r1', toRosterId: 'r2' },
       { itemType: 'player', itemReference: 'p3', fromRosterId: 'r2', toRosterId: 'r1' },
+      { itemType: 'player', itemReference: 'p2', fromRosterId: 'r1', toRosterId: 'r2' },
     ]
     expect(calls[1]!.body).toMatchObject({ assets })
     expect(r.container.textContent).toContain('Market value in 90 · out 30')
@@ -235,8 +238,40 @@ describe('applying a review to a draft', () => {
     } })
   })
 
+  it.each([
+    ['a pick', { ...round3 }, { itemType: 'future_pick', itemReference: 'pk1' }],
+    ['FAAB', { kind: 'faab', name: '$25 FAAB', amount: 25 }, { itemType: 'faab', faabAmount: 25 }],
+  ])('adds %s to what you send, and checks the new deal', async (_, added, item) => {
+    const gibbs = named('p1', 'Jahmyr Gibbs')
+    stubFetch(url => url.endsWith('/offer-review') ? change({ move: 'add_pick', removed: null, give: [gibbs, added], get: [nacua] }) : { ok: true })
+    const r = renderFlow()
+    fireEvent.click(r.getByRole('button', { name: 'Add Gridiron Goons as a trade partner' }))
+    fireEvent.click(within(footer(r.container)).getByRole('button', { name: 'Next' }))
+    fireEvent.click(r.getByRole('button', { name: 'Include Jahmyr Gibbs' }))
+    fireEvent.click(r.getByRole('button', { name: 'Include Puka Nacua' }))
+    fireEvent.click(within(footer(r.container)).getByRole('button', { name: 'Next' }))
+    fireEvent.click(r.getByRole('button', { name: 'Check both teams' }))
+    fireEvent.click(await r.findByRole('button', { name: 'Use this change' }))
+    await r.findByText('Draft updated. Nothing sent.')
+    const sent = (calls[1]!.body as { assets: unknown[] }).assets
+    expect(sent).toHaveLength(3)
+    expect(sent).toContainEqual({ ...item, fromRosterId: 'r1', toRosterId: 'r2' })
+    expect(r.onSent).not.toHaveBeenCalled()
+  })
+
+  it('adds a pick to the board without touching the players already on it', async () => {
+    const [gibbs, theirs] = [rosterPlayerAsset(ROSTERS[0]!.players[0]!, 'NFL'), rosterPlayerAsset(ROSTERS[1]!.players[0]!, 'NFL')]
+    stubFetch(url => url.endsWith('/offer-review') ? change({ move: 'add_pick', removed: null, give: [named('p1', 'Jahmyr Gibbs'), round3], get: [nacua] }) : {})
+    const edit = vi.fn()
+    const r = render(<TradeProposePanel leagueId="lg1" sport="NFL" viewerRosterId="r1" partnerRosterId="r2" rosters={ROSTERS}
+      give={[gibbs]} get={[theirs]} onChoosePartner={vi.fn()} onDraftEdit={edit} />)
+    fireEvent.click(r.getByRole('button', { name: 'Check both teams' }))
+    fireEvent.click(await r.findByRole('button', { name: 'Use this change' }))
+    expect(edit).toHaveBeenCalledWith('give', [gibbs, expect.objectContaining({ kind: 'pick', pickId: 'pk1', itemType: 'future_pick', year: 2027, round: 3 })])
+  })
+
   it('replaces only the matching board player and keeps the original pick', async () => {
-    stubFetch(url => url.endsWith('/offer-review') ? suggestion : {})
+    stubFetch(url => url.endsWith('/offer-review') ? change({ give: [round3, kincaid], get: [nacua] }) : {})
     const edit = vi.fn()
     const pick = { kind: 'pick' as const, pickId: 'pk1', label: '2027 Round 3', year: 2027, round: 3, value: 8 }
     const r = render(<TradeProposePanel leagueId="lg1" sport="NFL" viewerRosterId="r1" partnerRosterId="r2" rosters={ROSTERS}
@@ -244,7 +279,7 @@ describe('applying a review to a draft', () => {
       get={[rosterPlayerAsset(ROSTERS[1]!.players[0]!, 'NFL')]}
       onChoosePartner={vi.fn()} onDraftEdit={edit} />)
     fireEvent.click(r.getByRole('button', { name: 'Check both teams' }))
-    fireEvent.click(await r.findByRole('button', { name: 'Apply to draft' }))
+    fireEvent.click(await r.findByRole('button', { name: 'Use this change' }))
     expect(edit).toHaveBeenCalledWith('give', [pick, rosterPlayerAsset(ROSTERS[0]!.players[1]!, 'NFL')])
     expect(calls.filter(c => c.method === 'POST').every(c => c.url.endsWith('/offer-review'))).toBe(true)
   })

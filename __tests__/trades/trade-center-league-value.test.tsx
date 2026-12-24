@@ -329,29 +329,45 @@ describe('🛑 the page shows the numbers the grade is taken on', () => {
     await analyze(container)
     expect(screen.getByText(/Missing owned contract/).textContent).toContain('value grade does not establish cap legality')
   })
-  it('adds a re-evaluated counter to the right side and clears the previous verdict', async () => {
-    const counterGrade = gradeTrade({ giveValue: 5000, getValue: 5000, giveMarket: 5000, getMarket: 5000,
-      unpriced: 0, giveCount: 1, getCount: 2, basis: 'League', scoringApplied: false, needApplied: false,
-      needGap: null, lines: [], moves: [] })
-    fetchMock.mockImplementation(async (url: string) => String(url).includes('/api/trade-value/analyze')
-      ? { ok: true, status: 200, json: async () => ({ ...ANALYSIS, counterOffers: [{
-        addTo: 'get', name: 'Depth Receiver', rosterPlayerId: 'sleeper-depth', position: 'WR', marketValue: 300,
-        asset: { kind: 'player', name: 'Depth Receiver', providerIdentity: { provider: 'sleeper', id: 'sleeper-depth', position: 'WR' } }, grade: counterGrade, remainingGap: 0, balanced: true,
-      }] }) } : { ok: false, status: 500, json: async () => ({}) })
+  const withDepth = () => {
+    const data = rosterData.current as { rosters: Array<{ players: unknown[] }> }
+    data.rosters[1]!.players.push(player('p10', 'Depth Receiver', 'WR', 300))
+  }
+  const planned = (over: object = {}) => ({ action: 'counter', headline: 'Counter the offer', reasons: [], leagueValuePct: -6, you: null, partner: null,
+    counterPlan: { partner: 'Matt Jones', partnerRosterId: 'r2', helps: 'you', note: { kind: 'fewer' }, counters: [{ move: 'ask_player', added: 'Depth Receiver', removed: null,
+      letter: 'C', partnerLetter: 'C', leagueValuePct: 0, give: [{ kind: 'player', id: 'p1', name: 'Kenneth Walker' }],
+      get: [{ kind: 'player', id: 'p9', name: 'Trey McBride' }, { kind: 'player', id: 'p10', name: 'Depth Receiver' }], ...over }] } })
+  const serveAdvice = (tradeAdvice: unknown, more: object = {}) => fetchMock.mockImplementation(async (url: string) => String(url).includes('/api/trade-value/analyze')
+    ? { ok: true, status: 200, json: async () => ({ ...ANALYSIS, ...more, tradeAdvice }) } : { ok: false, status: 500, json: async () => ({}) })
+
+  it('puts a suggested change on the right side, clears the previous verdict and grades the new trade', async () => {
+    withDepth()
+    serveAdvice(planned())
     const { container } = render(<TradeCenter league={{ id: `l-${Math.random()}`, name: 'L', format: 'Dynasty', teamCount: 12 }} />)
     await analyze(container)
-    expect(screen.getByText('Ways to even it out')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Add to proposal' }))
+    expect(screen.getByText('Ask Matt Jones to add Depth Receiver.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Use this change' }))
     expect(container.querySelector(".af-tc-team[data-side='get']")!.textContent).toContain('Depth Receiver')
+    expect(container.querySelector(".af-tc-team[data-side='give']")!.textContent).toContain('Kenneth Walker')
     expect(container.querySelector('.af-tc-verdict')).toBeNull()
     await act(async () => { fireEvent.click(container.querySelector<HTMLButtonElement>('.af-tc-stepbar-primary')!) })
     const calls = fetchMock.mock.calls.filter(([url]) => String(url).includes('/api/trade-value/analyze'))
     const submitted = JSON.parse(calls.at(-1)![1].body)
-    expect(submitted.sideGet).toContainEqual(expect.objectContaining({
-      kind: 'player', playerId: 'sleeper-depth',
-      providerIdentity: { provider: 'sleeper', id: 'sleeper-depth', position: 'WR' },
-    }))
+    expect(submitted.sideGet).toHaveLength(2)
+    expect(submitted.sideGet).toContainEqual(expect.objectContaining({ kind: 'player', name: 'Depth Receiver', playerId: 'p10' }))
+    expect(submitted.sideGive).toHaveLength(1)
   })
+
+  it('🛑 suggests changes in one place only: no second list from the old price-only search', async () => {
+    withDepth()
+    serveAdvice(planned(), { counterOffers: [{ addTo: 'get', name: 'Old Idea' }],
+      tradeIntelligence: { alternateTargets: [{ name: 'Price List Player', position: 'WR', marketValue: 900 }], rebalanceSuggestions: [] } })
+    const { container } = render(<TradeCenter league={{ id: `l-${Math.random()}`, name: 'L', format: 'Dynasty', teamCount: 12 }} />)
+    await analyze(container)
+    expect(screen.getAllByTestId('trade-ideas')).toHaveLength(1)
+    expect(container.textContent).not.toMatch(/Old Idea|Price List Player|Make it more even|Ways to even it out/)
+  })
+
   it('before analysis every row is its market value; after, the league value — with the market beside it', async () => {
     const { container } = render(<TradeCenter league={{ id: `l-${Math.random()}`, name: 'L', format: 'Dynasty', teamCount: 12 }} />)
     fireEvent.click(screen.getByLabelText('Add Kenneth Walker'))

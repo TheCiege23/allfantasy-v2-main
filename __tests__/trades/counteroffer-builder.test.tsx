@@ -20,10 +20,10 @@ function setup(stale = false) {
     else if (url.endsWith('/offer-review')) body = {
       issue: null, checked: '2026-12-15T12:00:00Z', values: { give: 60, get: 100 }, lineups: { reason: 'drops' },
       teams: [0, 1].map(() => ({ size: { before: 2, after: 2, limit: 3, drops: 0 } })),
-      guidance: { status: 'search', picks: [], counter: {
-        from: 1, add: 'Gamma', remove: 'Beta', give: 98, get: 100, gains: [0, 9],
-        edit: { from: 1, addId: 'p3', removeId: 'p2' },
-      } },
+      guidance: { status: 'search', picks: [], plan: { partner: 'Rival', partnerRosterId: 'r2', helps: 'you', note: null, counters: [
+        { move: 'ask_instead', added: 'Gamma', removed: 'Beta', letter: 'B', partnerLetter: 'C', leagueValuePct: 4,
+          give: [{ kind: 'player', id: 'p1', name: 'Alpha' }], get: [{ kind: 'player', id: 'p3', name: 'Gamma' }] },
+      ] } },
     }
     else if (url.endsWith('/t1/counter') && init?.method === 'POST') body = { ok: true, tradeId: 't2' }
     else if (url.endsWith('/t1')) body = { trade: { status: 'pending', proposerRosterId: 'r2', receiverRosterId: 'r1', items: [
@@ -49,7 +49,7 @@ describe('native counteroffer builder', () => {
     await waitFor(() => expect(alpha.getAttribute('aria-pressed')).toBe('true'))
     fireEvent.click(screen.getByTestId('propose-trade-next'))
     fireEvent.click(screen.getByRole('button', { name: 'Check both teams' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Apply to draft' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Use this change' }))
     await screen.findByText('Draft updated. Nothing sent.')
     const reviews = fetchMock.mock.calls.filter(([url]) => url.endsWith('/offer-review'))
     expect(reviews).toHaveLength(2)

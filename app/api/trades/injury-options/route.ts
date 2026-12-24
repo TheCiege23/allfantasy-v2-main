@@ -21,6 +21,7 @@ export async function POST(req: Request) {
       leagueId: gate.leagueId, userId: gate.userId, give: [], get: [],
       grade: { graded: false, reason: '', basis: null },
       alternatives: { goal: body.data.goal, injuryOnly: true, injuredPlayerName: body.data.player },
+      counters: 'none',
     })
     if (!advice.options) return NextResponse.json({ error: advice.reasons.find(Boolean) ?? 'This roster could not be read.' }, { status: 422 })
     return NextResponse.json({ options: advice.options })

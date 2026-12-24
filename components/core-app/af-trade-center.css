@@ -2494,26 +2494,6 @@ html[data-mode='light'] .af-core .af-tc {
 .af-tc-moves-why b { color: var(--text); }
 .af-tc-moves-why[data-dir='up'] b { color: var(--good); }
 .af-tc-moves-why[data-dir='down'] b { color: var(--bad); }
-/*
- * Counteroffer rows STACK. They borrow `.af-tc-moves` for its spacing, but its `li` is a two-column
- * grid built for "name | number" rows. A counter row has five children (title, sentence, two detail
- * lines, button), so the grid paired them up: the long sentence took the `auto` column and squeezed
- * the title, the value labels and the button into a sliver beside it — one word per line, text
- * overlapping, "Add to proposal" spilling out of its button on a phone (reported 2026-11-11).
- */
-.af-tc-counters li {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-}
-.af-tc-counters li > * {
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-.af-tc-counters li > p { margin: 0; }
-.af-tc-counters li > .af-btn { margin-top: 4px; }
 
 /* ── Phone audit, 2026-10-01 ─────────────────────────────────────────────────
  *
@@ -2622,8 +2602,6 @@ html[data-mode='light'] .af-core .af-tc {
 .af-tc-partner-summary { display: grid; gap: 8px; }
 .af-tc-partner-summary p, .af-tc-partner-summary small, .af-tc-snapshots p, .af-tc-share-card small { color: var(--text2); line-height: 1.45; }
 .af-tc-partner-summary p { margin: 4px 0; }
-.af-tc-partner-counter { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
-.af-tc-partner-counter span { color: var(--text2); }
 .af-tc-snapshots-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .af-tc-snapshots h3 { margin: 0; font-size: 18px; }
 .af-tc-snapshots-head p { margin: 4px 0 0; font-size: 13px; }

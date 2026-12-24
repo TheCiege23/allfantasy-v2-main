@@ -512,7 +512,7 @@ export async function GET(request: Request) {
           offers: redraft.offers + league.offers,
           accepted: redraft.accepted + league.accepted,
           rejected: redraft.rejected + league.rejected,
-          countered: redraft.countered + league.countered,
+          countered: league.countered,
           skipped: { ...redraft.skipped, ...Object.fromEntries(Object.entries(league.skipped).map(([k, v]) => [`league:${k}`, v])) },
           failures: [...redraft.failures, ...league.failures.map((f) => ({ leagueId: f.leagueId, proposalId: f.tradeId, error: f.error }))],
         }

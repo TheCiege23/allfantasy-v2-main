@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { getSalaryCapConfig } from '@/lib/salary-cap/SalaryCapLeagueConfig'
 import { validateTradeCap } from '@/lib/salary-cap/SalaryCapTradeValidator'
 import type { TradeCapImpact } from '@/lib/salary-cap/types'
-import { resolveViewerLeagueRoster } from '@/lib/trade-intel/viewerLeagueRoster'
+import { resolveViewerLeagueRoster, rosterInLeague } from '@/lib/trade-intel/viewerLeagueRoster'
 import { findRosterForTeam } from '@/lib/leagues/rosterForTeam'
 import type { TradeAssetInput } from './types'
 
@@ -24,6 +24,8 @@ const unavailable = (reason: string): ProposalCapResult => ({ status: 'unavailab
 export async function prepareProposalCap(args: {
   leagueId: string; userId: string; opponentTeamExternalId?: string | null; requiresCap?: boolean;
   viewerRosterId?: string | null; opponentRosterId?: string | null; includeMarketSalary?: boolean
+  /** The caller has already checked this user may act for `viewerRosterId`, so no claim is looked up. */
+  rosterVerified?: boolean
 }): Promise<CapEvaluator> {
   try {
     const config = await getSalaryCapConfig(args.leagueId)
@@ -33,7 +35,8 @@ export async function prepareProposalCap(args: {
     const missing = (reason: string): CapEvaluator => async () => unavailable(reason)
     if (!config.configId) return missing('Persist salary-cap rules before checking this proposal.')
     if (!args.opponentTeamExternalId) return missing('Select the other team to check both teams’ cap commitments.')
-    const viewer = await resolveViewerLeagueRoster(args.leagueId, args.userId, args.viewerRosterId)
+    const viewer = args.rosterVerified && args.viewerRosterId ? await rosterInLeague(args.leagueId, args.viewerRosterId)
+      : await resolveViewerLeagueRoster(args.leagueId, args.userId, args.viewerRosterId)
     if (args.viewerRosterId && (!viewer.ok || viewer.roster.id !== args.viewerRosterId)) return missing('Your selected roster could not be verified.')
     const [yourTeam, theirTeam, nativeRoster] = await Promise.all([
       prisma.leagueTeam.findFirst({ where: { leagueId: args.leagueId,

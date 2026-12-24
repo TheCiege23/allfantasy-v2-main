@@ -451,6 +451,7 @@ export type LeagueTradeGrader = {
     /**
      * Grade the `give` side on THIS team's roster and standing, by roster id or team id, when it is not the viewer's:
      * every team in a 3 to 5 team deal gets its own letter (`multiTeamTradeGrade.ts`). Its notes say "they".
+     * With `partner` too, `partnerLetter` is that team's own letter: a deal planned for a team Chimmy plays.
      */
     ownTeam?: string | null
     /**
@@ -907,7 +908,7 @@ export async function createLeagueTradeGrader(args: {
       // A dated grade is never priced for roster need: the roster it would read is today's.
       // Today's learned market only on today's chart: never on a dated grade, never on a marketless grader.
       const useMarket = !dated && !args.marketless && !useYahooArchive
-      const own = !dated && deal.ownTeam && !deal.viewerSide && !deal.needRoster ? await dealTeams({ ownTeam: deal.ownTeam }) : null
+      const own = !dated && deal.ownTeam && !deal.viewerSide && !deal.needRoster ? await dealTeams({ ownTeam: deal.ownTeam, partner: deal.partner ?? null }) : null
       const teams = own ?? (!dated && (deal.needRoster || deal.viewerSide)
         ? await dealTeams({ needRoster: deal.needRoster ?? null, partner: deal.partner ?? null }) : null)
       const needRoster = own?.you ? { playerData: own.you.playerData, rosterId: own.you.rosterId } : deal.needRoster

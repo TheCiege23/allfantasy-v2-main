@@ -2,7 +2,7 @@
 
 import '@/components/core-app/af-core.css'
 import { TradeOfferReviewPanel } from '@/components/core-app/screens/TradeOfferReviewPanel'
-import { editDraftPlayers, type DraftCounterEdit } from '@/lib/league-trade-engine/draftCounterEdit'
+import { draftAfterChange, type DraftChange } from '@/lib/league-trade-engine/draftCounterEdit'
 import { TradeDropsPicker } from '@/components/trades/TradeDropsPicker'
 import { readTradeDropsNeeded, type TradeDropsNeeded } from '@/lib/league-trade-engine/tradeDropsClient'
 import '@/components/league/league-transactions.css'
@@ -632,19 +632,22 @@ export function ProposeTradeModal({
     if (nextPartner) patchBundle('give', nextPartner, add)
   }
 
-  function applyCounter(edit: DraftCounterEdit) {
+  function applyCounter(change: DraftChange) {
     if (!myRoster || !partnerRoster?.canReceiveProposal || !canSubmit || isConnectedPlan ||
       multiTeam || directPartnerLegs.length || dropsNeeded) return false
-    const giving = edit.from === 0
     const partnerId = partnerRoster.rosterId
-    const bundle = giving ? giveBundle(partnerId) : getBundle(partnerId)
-    const change = editDraftPlayers(edit, [...bundle.players],
-      giving ? myRoster.players : partnerRoster.players,
-      giving ? partnerRoster.players : myRoster.players)
-    if (!change || change.added?.pirate?.tradeHold) return false
+    const sends = (roster: TradeableRoster, bundle: TradeBundle) => ({ roster,
+      now: { players: [...bundle.players], picks: [...bundle.picks], faab: Math.max(0, Math.floor(Number(bundle.faab)) || 0) } })
+    const give = sends(myRoster, giveBundle(partnerId))
+    const get = sends(partnerRoster, getBundle(partnerId))
+    const edit = draftAfterChange(change, give, get)
+    if (!edit) return false
+    const { players, picks, faab } = edit.next
+    const from = edit.side === 'give' ? give : get
+    if (from.roster.players.some((p) => players.includes(p.id) && !from.now.players.includes(p.id) && p.pirate?.tradeHold)) return false
     markCustomChange()
     setError(null)
-    patchBundle(giving ? 'give' : 'get', partnerId, b => ({ ...b, players: new Set(change.ids) }))
+    patchBundle(edit.side, partnerId, () => ({ players: new Set(players), picks: new Set(picks), faab: faab ? String(faab) : '' }))
     return true
   }
 

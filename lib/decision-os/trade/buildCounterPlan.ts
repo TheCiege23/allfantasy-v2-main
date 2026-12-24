@@ -27,7 +27,8 @@ export type CounterPlanResult = {
 const PRICE_BATCH = 6
 /** Players looked at on each roster, best projection first; the rest are priced below anything worth moving. */
 const MAX_PLAYERS = 24
-const MAX_PICKS = 12
+/** Three drafts of up to six rounds. */
+const MAX_PICKS = 18
 
 async function priced(grade: CounterGrade, give: TradeAssetInput[], assets: UnpricedCounterAsset[]): Promise<CounterAsset[]> {
   const read = async (batch: UnpricedCounterAsset[]): Promise<CounterAsset[]> => {
@@ -61,12 +62,16 @@ export async function buildCounterPlan(input: {
   /** Dollars the other team can still send, or null when this league has no FAAB to trade. */
   theirFaab: number | null
   grade: CounterGrade
+  /** The offer's own grade for both teams, when the caller already has it. */
+  offer?: TradeGradeView | null
+  /** Extra value wanted (`draftCounters`). */
+  margin?: number
   /** League rules, roster room and the salary cap for the whole changed deal: false, or the players you would drop. */
   allowed: (give: CounterAsset[], get: CounterAsset[]) => Promise<{ drops: number } | false>
 }): Promise<CounterPlanResult> {
   const inputs = (assets: UnpricedCounterAsset[]) => assets.map((asset) => asset.input)
   const giveInputs = inputs(input.give)
-  const offer = await input.grade(giveInputs, inputs(input.get), true).catch(() => null)
+  const offer = input.offer ?? await input.grade(giveInputs, inputs(input.get), true).catch(() => null)
   if (!offer?.graded) return { counters: [], note: { kind: 'ungraded', reason: offer?.reason ?? 'This offer could not be priced just now.' } }
   if (!offerNeedsCounter(offer)) return { counters: [], note: { kind: 'works' } }
 
@@ -77,7 +82,7 @@ export async function buildCounterPlan(input: {
   const give = side('give', input.give)
   const get = side('get', input.get)
   if (!give || !get) return { counters: [], note: { kind: 'nothing' } }
-  if (alreadyAhead(give, get)) return { counters: [], note: { kind: 'ahead' } }
+  if (alreadyAhead(give, get, input.margin)) return { counters: [], note: { kind: 'ahead' } }
 
   const faabAvailable = input.theirFaab != null ? Math.floor(input.theirFaab) : 0
   const faabInput: UnpricedCounterAsset = { key: 'faab', kind: 'faab', name: 'FAAB', position: null, input: { kind: 'faab', amount: faabAvailable } }
@@ -88,12 +93,14 @@ export async function buildCounterPlan(input: {
     faabAvailable >= 1 ? priced(input.grade, giveInputs, [faabInput]) : [],
   ])
 
-  const drafts = draftCounters({ give, get, mine, theirs, theirPicks,
+  const drafts = draftCounters({ give, get, mine, theirs, theirPicks, margin: input.margin,
     theirFaab: faab[0] ? { valuePerDollar: faab[0].value / faabAvailable, available: faabAvailable } : null })
   if (!drafts.length) return { counters: [], note: { kind: 'nothing' } }
   const graded = await Promise.all(drafts.map(async (draft) => {
     const view = await input.grade(inputs(draft.give), inputs(draft.get), true).catch(() => null)
-    return view && acceptableCounter(offer, view) ? plannedCounter(draft, view) : null
+    if (!view || !acceptableCounter(offer, view)) return null
+    // The whole deal can grade below the sum of its parts, so a wanted margin is checked on the deal too.
+    return input.margin && view.getValue < view.giveValue * (1 + input.margin) ? null : plannedCounter(draft, view)
   }))
   // The rule checks read the database, so they run on the ones that already grade, best first.
   const ranked = pickCounters(graded.filter((counter): counter is PlannedCounter => counter != null), graded.length)

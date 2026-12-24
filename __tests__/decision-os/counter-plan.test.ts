@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  acceptableCounter, counterDropText, counterNoteText, counterSentence, draftCounters, offerNeedsCounter, pickCounters, threeIdeas,
+  acceptableCounter, alreadyAhead, counterDropText, counterNoteText, counterSentence, draftCounters, offerNeedsCounter, pickCounters, threeIdeas,
   type CounterAsset, type CounterMove, type PlannedCounter,
 } from '@/lib/decision-os/trade/counterPlan'
 import { buildCounterPlan, type UnpricedCounterAsset } from '@/lib/decision-os/trade/buildCounterPlan'
@@ -35,6 +35,20 @@ describe('which counters are worth trying', () => {
     const poor = draftCounters({ ...offer, mine: [], theirs: [], theirFaab: { valuePerDollar: 5, available: 40 } })
     expect(poor.find((draft) => draft.move === 'ask_faab')?.added?.name).toBe('$40 FAAB')
     expect(draftCounters({ ...offer, mine: [], theirs: [], theirFaab: { valuePerDollar: 5, available: 10 } })).toEqual([])
+  })
+
+  it('looks for more when the team wants a margin, and calls an even deal short of it', () => {
+    // Wants 10% more than the 1,000 it sends: 400 short instead of 300.
+    const drafts = draftCounters({ ...offer, margin: 0.1, mine: [], theirs: [player('Even', 300), player('Close', 390), player('Margin', 410)] })
+    // 390 is nearer than 410 was to an even deal, and still leaves it short of what it wants.
+    expect(drafts.filter((draft) => draft.move === 'ask_player').map((draft) => draft.added?.name)).toEqual(['Margin'])
+    // An even deal is short of the margin by 100, so it asks for something small instead of only offering a swap.
+    const small = draftCounters({ give: [player('Mine', 1000)], get: [player('Same', 1000)], margin: 0.1, mine: [], theirs: [player('Bench', 120), player('Star', 600)] })
+    expect(small.map((draft) => [draft.move, draft.added?.name])).toEqual([['ask_player', 'Bench']])
+    const even = [player('Same', 1000)]
+    expect(alreadyAhead([player('Mine', 1000)], even)).toBe(false)
+    expect(alreadyAhead([player('Mine', 1000)], [player('More', 1100)])).toBe(true)
+    expect(alreadyAhead([player('Mine', 1000)], [player('More', 1100)], 0.15)).toBe(false)
   })
 
   it('raises the FAAB already in the offer instead of listing it twice', () => {
@@ -195,6 +209,18 @@ describe('planning one offer end to end', () => {
     for (const counter of plan.counters) {
       expect(grade).toHaveBeenCalledWith(counter.give.map((asset) => asset.input), counter.get.map((asset) => asset.input), true)
     }
+  })
+
+  it('holds the whole graded deal to the margin, not only the sum of its parts', async () => {
+    const whole = grader()
+    // Two players for one lose a tenth once the deal is graded whole.
+    const grade = vi.fn(async (give: TradeAssetInput[], get: TradeAssetInput[], forBoth: boolean): Promise<TradeGradeView> => {
+      const view = await whole(give, get, forBoth)
+      return forBoth && get.length > 1 && view.graded ? { ...view, getValue: view.getValue * 0.9 } : view
+    })
+    const offer = { ...base, grade, theirs: [unpriced('Helper'), unpriced('Second')], theirFaab: 100 }
+    expect((await buildCounterPlan(offer)).counters.length).toBeGreaterThan(0)
+    expect((await buildCounterPlan({ ...offer, margin: 0.03 })).counters).toEqual([])
   })
 
   it('drops a counter the other team would be wrong to accept', async () => {

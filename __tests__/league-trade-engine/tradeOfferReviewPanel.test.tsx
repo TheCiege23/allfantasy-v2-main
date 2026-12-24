@@ -53,26 +53,29 @@ it('localizes refusals, preserves pick terms and aborts a pending retry on unmou
   expect(send.mock.calls[1][1].signal.aborted).toBe(true)
 })
 
-it('explains the proposed edit, the new value gap and the two projected outcomes without sending it', async () => {
+const swap = { move: 'send_instead', added: 'Bench QB', removed: 'Starting QB', letter: 'B', partnerLetter: 'B', leagueValuePct: -2,
+  give: [{ kind: 'player', id: 'p2', name: 'Bench QB' }], get: [{ kind: 'player', id: 'p3', name: 'Their WR' }] }
+const plan = { partner: 'team r2', partnerRosterId: 'b', helps: 'them', note: { kind: 'fewer' }, counters: [swap] }
+
+it('shows the shared suggestions beside the lineup changes, without sending anything', async () => {
   const data = { ...result, values: { give: 60, get: 100 },
     lineups: { reason: null, season: '2026', week: 9, points: [
       { before: 100, after: 95, delta: -5, uncovered: ['RB'] }, { before: 100, after: 110, delta: 10, covered: ['QB'] },
     ] },
     teams: [{ size: result.teams[0].size, focus: { wins: 7, losses: 1, ties: 0, focus: 'contend' } },
       { size: result.teams[0].size }],
-    guidance: { status: 'search', picks: [], counter: {
-      from: 0, add: 'Bench QB', remove: 'Starting QB', give: 98, get: 100, gains: [0, 9],
-    } },
+    guidance: { status: 'search', picks: [], plan },
   }
   const send = vi.fn().mockResolvedValue({ ok: true, json: async () => data })
   vi.stubGlobal('fetch', send)
   render(<TradeOfferReviewPanel {...props} />)
   fireEvent.click(screen.getByRole('button'))
-  expect(await screen.findByText('Replace Starting QB with Bench QB')).toBeTruthy()
+  const ideas = await screen.findByTestId('trade-ideas')
+  expect(ideas.textContent).toMatch(/Bench QB/)
+  expect(ideas.textContent).toMatch(/Rivals/)
+  expect(ideas.textContent).not.toMatch(/team r2/)
   expect(screen.getByText(/Contender lean/)).toBeTruthy()
   expect(screen.getByText(/Loses its last backup · RB/)).toBeTruthy()
-  expect(screen.getByText('League value gap · 40 → 2')).toBeTruthy()
-  expect(screen.getByText(/Rivals \+9/)).toBeTruthy()
   expect(send).toHaveBeenCalledTimes(1)
   expect(screen.getAllByRole('button')).toHaveLength(1)
 })
@@ -82,17 +85,15 @@ it('keeps a stale edit out of the draft and asks for a new review', async () => 
   const send = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
     issue: null, checked: '2026-12-15T12:00:00Z', values: { give: 60, get: 100 }, lineups: { reason: 'drops' },
     teams: [0, 1].map(() => ({ size: { before: 2, after: 2, limit: 3, drops: 0 } })),
-    guidance: { status: 'search', picks: [], counter: {
-      from: 0, add: 'Dalton Kincaid', remove: 'Jahmyr Gibbs', give: 98, get: 100, gains: [0, 9],
-      edit: { from: 0, addId: 'p2', removeId: 'p1' },
-    } },
+    guidance: { status: 'search', picks: [], plan },
   }) })
   vi.stubGlobal('fetch', send)
   render(<TradeOfferReviewPanel {...props} onApply={onApply} />)
   fireEvent.click(screen.getByRole('button'))
-  fireEvent.click(await screen.findByRole('button', { name: 'Apply to draft' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Use this change' }))
+  expect(onApply).toHaveBeenCalledWith(swap)
   expect(screen.getByText(/The roster or offer changed/)).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Apply to draft' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Use this change' })).toBeNull()
   expect(send).toHaveBeenCalledOnce()
 })
 
@@ -107,5 +108,18 @@ it('explains pick scenarios and inherited protection in Spanish without offering
   fireEvent.click(screen.getByRole('button'))
   expect(await screen.findByText(/primeras 4/)).toBeTruthy()
   expect(screen.getByText(/la selección cambia a la ronda 2/)).toBeTruthy()
-  expect(screen.queryByText('Contraoferta sugerida')).toBeNull()
+  expect(screen.queryByTestId('trade-ideas')).toBeNull()
+})
+
+it('says so when nothing could be planned, and still reads an answer from the previous version of the site', async () => {
+  const base = { ...result, values: { give: 60, get: 100 } }
+  const send = vi.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ ...base, guidance: { status: 'search', picks: [], plan: null } }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ ...base, guidance: { status: 'even', even: true, picks: [], counter: null } }) })
+  vi.stubGlobal('fetch', send)
+  render(<TradeOfferReviewPanel {...props} />)
+  fireEvent.click(screen.getByRole('button'))
+  expect(await screen.findByText('Suggested changes are not available for this deal right now.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+  expect(await screen.findByText('The league values are close.')).toBeTruthy()
 })

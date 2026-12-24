@@ -119,8 +119,8 @@ export type DealTeamsRequest = {
   partner?: string | null
   /**
    * Grade the `give` side as THIS team, by roster id or team id, whoever runs it: a 3 to 5 team deal gives every team
-   * its own letter. Answers with that team alone, or null when no single team matches. A goal its manager saved is
-   * never applied: the letter is shown to the rest of the league.
+   * its own letter. Null when no single team matches. A goal its manager saved is never applied: the letter is shown
+   * to the rest of the league. The other team comes back only when `partner` names it too.
    */
   ownTeam?: string | null
 }
@@ -149,12 +149,18 @@ export function createDealTeams(args: { leagueId: string; userId?: string | null
   const safely = async <T>(run: () => Promise<T>): Promise<T | null> => { try { return await run() } catch { return null } }
 
   return async ({ needRoster, partner, ownTeam }) => {
+    const named = partner?.trim()
+    const partnerIn = (teams: LeagueTeams['teams']): DealTeam | null => {
+      const matches = named ? teams.filter((t) => t.aliases.includes(named)) : []
+      return matches.length === 1 ? matches[0]! : null
+    }
     const own = ownTeam?.trim()
     if (own) {
       const all = await (league ??= safely(() => deps.load(args.leagueId)))
       const mine = all?.teams.filter((t) => t.rosterId === own || t.aliases.includes(own)) ?? []
       if (!all || mine.length !== 1) return null
-      return { you: { ...mine[0]!, window: windowForManager(mine[0]!.window, null) }, others: [], partner: null, nflSeasonLeft: all.nflSeasonLeft }
+      return { you: { ...mine[0]!, window: windowForManager(mine[0]!.window, null) }, others: [],
+        partner: partnerIn(all.teams.filter((t) => t !== mine[0])), nflSeasonLeft: all.nflSeasonLeft }
     }
     if (!needRoster && !args.userId) return null
     const [loaded, me] = await Promise.all([
@@ -176,8 +182,6 @@ export function createDealTeams(args: { leagueId: string; userId?: string | null
         ? { rosterId: wanted ?? '', playerData: needRoster.playerData, ids: rosteredIdsOf(needRoster.playerData), activeIds: activeRosterIds(needRoster.playerData), window: null }
         : null
     const others = needRoster ? [] : loaded.teams.filter((t) => t.rosterId !== found?.rosterId)
-    const named = partner?.trim()
-    const matches = named ? others.filter((t) => t.aliases.includes(named)) : []
-    return { you, others, partner: matches.length === 1 ? matches[0]! : null, nflSeasonLeft: loaded.nflSeasonLeft }
+    return { you, others, partner: partnerIn(others), nflSeasonLeft: loaded.nflSeasonLeft }
   }
 }

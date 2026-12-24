@@ -2,18 +2,7 @@ import type { TradeGradeView } from './tradeGrade'
 import type { VisualImpactResult } from './loadVisualImpact'
 import { tradeEvidence, tradePackageReview, tradeValueSensitivity } from './tradeEvidence'
 import { projectedLetterFor } from '@/lib/trade-intel/gradeScale'
-import type { PackageCost } from './packageCost'
 import { getIntlLocale, type LanguageCode } from '@/lib/i18n/constants'
-
-export function counterDecision(args:{before:TradeGradeView;after:TradeGradeView;addTo:'give'|'get';cost?:PackageCost|null;language?:LanguageCode}) {
-  const locale=getIntlLocale(args.language??'en')
-  if (!args.before.graded || !args.after.graded) return 'Grade this counteroffer again to see what it changes.'
-  const before=Math.abs(args.before.getValue-args.before.giveValue),after=Math.abs(args.after.getValue-args.after.giveValue)
-  const net=args.addTo==='get'?1:-1
-  const capacity=args.cost?.capacity
-  const drops=capacity!=null&&args.cost?Math.max(0,args.cost.activeAfter+net-capacity):null
-  return `Adding this player cuts the value gap from ${before.toLocaleString(locale)} to ${after.toLocaleString(locale)}. ${drops==null?'We couldn’t check your roster space.':drops===0?'You have room for this player.':`You’d need to drop ${drops} player${drops===1?'':'s'} to make room.`} Add it and grade again to see the effect on your lineup.`
-}
 
 /** Explain observed price and roster signals without inventing risks or acceptance odds. */
 export function decisionSummary(args: { grade: TradeGradeView; evaluatedAt?: string | null; gaps?: readonly string[]; visual?: VisualImpactResult | null; generic?: boolean;language?:LanguageCode }) {

@@ -14,6 +14,7 @@
  * ⚠ THE SAME DEPTH IS COPIED ACROSS SEVERAL FIELDS: `chimmyPayload` carries `tradeIntelligence`
  * again, `opponentRosterTargets` is the counter-target list under another name, and `summaryLine`
  * names both winners. Withholding `tradeIntelligence` alone would have left all three in place.
+ * `tradeAdvice` is free, and its `counterPlan` (the counters themselves) is taken out of it below.
  *
  * ⚠ A DROP-LIST LEAKS WHATEVER IS ADDED LATER, so every top-level field is classified here, as
  * depth or as verdict, and __tests__/core-depth-paywall.test.ts fails on a response field that is
@@ -29,7 +30,6 @@ export const TRADE_DEPTH_FIELDS = [
   'tradeIntelligence',
   'chimmyPayload',
   'opponentRosterTargets',
-  'counterOffers',
   'summaryLine',
   'secondary',
   'drivers',
@@ -121,6 +121,12 @@ export function applyTradeAnalysisDepth<T extends object>(
   if (grade && typeof grade === 'object' && !Array.isArray(grade)) {
     const { moves: _moves, rosterFit: _rosterFit, partnerFit: _partnerFit, ...basic } = grade as Record<string, unknown>
     kept.grade = basic
+  }
+  /* The advice is part of the free verdict; the counter targets inside it are the breakdown's (2026-11-22). */
+  const advice = kept.tradeAdvice
+  if (advice && typeof advice === 'object' && !Array.isArray(advice)) {
+    const { counterPlan: _counterPlan, ...free } = advice as Record<string, unknown>
+    kept.tradeAdvice = free
   }
   return { ...(kept as T), depth: access }
 }

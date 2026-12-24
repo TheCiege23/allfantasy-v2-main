@@ -6,7 +6,6 @@ import type { UnpricedReason } from '@/lib/trade-value/unpricedReason'
 import type { LeagueValueAdjustment } from '@/lib/trade-value/leagueTradeValue'
 import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
 import type { C2CDraftSide } from '@/lib/parsePickLabel'
-import type { EvaluatedCounterOffer } from './counterOffers'
 
 type TradeSportFilter = 'ALL' | SupportedSport
 
@@ -380,7 +379,6 @@ export type TradeConsoleAnalyzeResult = {
   negotiationToolkit: Record<string, unknown> | null
   /** Present when league opponent roster was loaded; not part of the trade's receive side. */
   opponentRosterTargets?: TradeConsoleOpponentRosterTarget[]
-  counterOffers?: EvaluatedCounterOffer[]
   salaryCap?: import('./proposalCap').ProposalCapResult
   tradeIntelligence: TradeIntelligence
   chimmyPayload: Record<string, unknown>
