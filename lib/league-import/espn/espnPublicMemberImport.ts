@@ -24,14 +24,16 @@
  * Someone in a public league Yahoo created could only import by ticking "I'm the commissioner" — a
  * false attestation. A pasted page proves no more than a public ESPN read does, so it takes this same
  * path with `platform: 'yahoo'`: system-owned league, UNCONFIRMED claim, no attestation, no `C`.
- * Pasted Yahoo pages carry no commissioner flags at all, so point 3 is vacuous there, and point 4
- * has no proof path yet (no Yahoo API) — the copy below says so rather than pointing at ESPN.
+ * Pasted Yahoo pages carry no commissioner flags at all, so point 3 is vacuous there until the league is
+ * read from Yahoo itself (`yahoo/pastedYahooCopies.ts`), which also brings the proof point 4 needs.
  */
 import { prisma } from '@/lib/prisma'
 import { calculateAndSaveRank } from '@/lib/rank/calculateRank'
 import type { PersistImportedLeagueResult } from '@/lib/league-import/ImportedLeagueCommitService'
 import type { NormalizedImportResult } from '@/lib/league-import/types'
+import { platformLeagueIdWhere } from '@/lib/league-import/samePlatformLeague'
 import { ensureSystemLeagueOwner, isSystemLeagueOwner } from '@/lib/league-import/systemLeagueOwner'
+import { isPastedYahooLeagueSettings } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotModel'
 
 /** The import screen's answer to "Who's the commissioner of this league on ESPN?" */
 type EspnLeagueRunBy = 'espn' | 'member' | 'me'
@@ -53,7 +55,8 @@ const PROOF_HINT: Record<PublicMemberPlatform, { commissionerTeam: string; taken
       "This league is already on AllFantasy, set up by its commissioner. Ask them for the league's invite link — or connect ESPN and import again to join with your team.",
   },
   yahoo: {
-    commissionerTeam: "Yahoo lists that team as one of this league's commissioners, so it can't be claimed this way.",
+    commissionerTeam:
+      "Yahoo lists that team as one of this league's commissioners. To claim it, connect your Yahoo account and import the league so we can confirm it's yours.",
     taken: "If it's yours, ask your league's commissioner on AllFantasy to sort it out.",
     runByCommissioner:
       "This league is already on AllFantasy, set up by its commissioner. Ask them for the league's invite link to join with your team.",
@@ -108,9 +111,17 @@ export async function importPublicEspnLeagueAsMember(args: {
   }
 
   const rows = (await prisma.league.findMany({
-    where: { platform, platformLeagueId, season },
-    select: { id: true, name: true, sport: true, userId: true },
-  })) as Array<{ id: string; name: string | null; sport: string | null; userId: string }>
+    where: {
+      platform,
+      // A pasted league may have gone live since, under Yahoo's own id for it.
+      platformLeagueId:
+        platform === 'yahoo'
+          ? await platformLeagueIdWhere('yahoo', platformLeagueId, { season, sport: normalized.league.sport })
+          : platformLeagueId,
+      season,
+    },
+    select: { id: true, name: true, sport: true, userId: true, settings: true },
+  })) as Array<{ id: string; name: string | null; sport: string | null; userId: string; settings: unknown }>
 
   // Already theirs (imported earlier as its proven commissioner): nothing to claim.
   const own = rows.find((r) => r.userId === userId)
@@ -141,7 +152,9 @@ export async function importPublicEspnLeagueAsMember(args: {
   if (systemRow) {
     league = { id: systemRow.id, name: systemRow.name ?? `${label} League`, sport: systemRow.sport ?? 'NFL' }
     joinedExisting = true
-    if (args.refreshExisting) {
+    // A league Yahoo keeps up to date is never rewritten from pasted pages, which are older by definition.
+    const updatesFromYahoo = platform === 'yahoo' && !isPastedYahooLeagueSettings(systemRow.settings)
+    if (args.refreshExisting && !updatesFromYahoo) {
       const holds = await prisma.leagueTeam.findFirst({
         where: { leagueId: systemRow.id, claimedByUserId: userId },
         select: { id: true },

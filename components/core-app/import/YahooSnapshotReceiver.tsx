@@ -19,6 +19,7 @@ import {
   YAHOO_READY_MESSAGE,
 } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotBookmarklet'
 import type { YahooSnapshotChecklist } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotModel'
+import { pasteYahooLeagueHref } from '@/lib/yahoo/connectYahoo'
 
 const PAGE_LABEL: Record<string, string> = {
   settings: 'League settings',
@@ -172,7 +173,7 @@ function Done({ state }: { state: Extract<State, { k: 'done' }> }) {
       </p>
       {c.ready ? (
         <p className="af-im-fx-p">
-          <a className="af-im-fx-go af-im-ys-recv-go" href={`/import?yahooLeague=${encodeURIComponent(c.leagueId)}`} target="_blank" rel="noopener">
+          <a className="af-im-fx-go af-im-ys-recv-go" href={pasteYahooLeagueHref(c.leagueId)} target="_blank" rel="noopener">
             Review &amp; import →
           </a>
         </p>

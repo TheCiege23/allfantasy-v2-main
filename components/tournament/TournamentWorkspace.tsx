@@ -9,7 +9,7 @@ import { describeAge } from '@/lib/sports-data/freshnessPolicy'
 import { toPlayedLeagues } from '@/lib/core-app/playedLeagues'
 import { applyLeagueOrder } from '@/lib/core-app/leaguePreferences'
 import { getLeaguePreferences } from '@/lib/core-app/leaguePreferencesStore'
-import { selectResyncCandidates } from '@/lib/core-app/resyncableLeagues'
+import { resyncableNow } from '@/lib/core-app/resyncableLeagues'
 import { getPausedSyncKeys } from '@/lib/core-app/syncPreferences'
 import { imageOf, type Dash34LeagueRow } from '@/lib/core-app/dash34'
 import './tournament-workspace.css'
@@ -52,7 +52,7 @@ export async function TournamentWorkspace({ viewer, children }: { viewer: Viewer
       leagues={leagues}
       hiddenLeagueIds={preferences.hidden}
       syncAge={{ label: age.label, stale: age.stale }}
-      syncEligibleCount={payload && paused ? selectResyncCandidates(payload.leagues, paused).length : null}
+      syncEligibleCount={payload && paused ? (await resyncableNow(payload.leagues, paused)).length : null}
       commissionerCount={leagues.filter(league => league.isCommissioner).length}
       profile={{ name: viewer.name ?? null, imageUrl: viewer.image ?? null }}
     >

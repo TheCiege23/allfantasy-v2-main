@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
+import { describeYahooError } from '@/lib/yahoo/connectYahoo'
 import { checkYahooRedirectUri } from '@/lib/yahoo/oauthConfig'
 
 const read = (p: string) => readFileSync(resolve(process.cwd(), p), 'utf8').replace(/\r\n/g, '\n')
@@ -200,16 +201,17 @@ describe('⚠ the one Yahoo error a manager must not be told to retry', () => {
    * URI is not registered with Yahoo. A retry is guaranteed to fail, so "please try again"
    * would have the manager pay for the attempt repeatedly.
    */
-  it('has an honest message for the code the route now emits', () => {
-    expect(IMPORT_SCREEN).toContain("case 'redirect_uri_not_registered':")
+  it('does not tell them to try again, and does not blame their account', () => {
+    const message = describeYahooError('redirect_uri_not_registered')
+    expect(message).not.toMatch(/try again/i)
+    expect(message).toMatch(/misconfigured on our side/i)
+    expect(describeYahooError('invalid_state')).toMatch(/try again/i)
+    // Yahoo's own words, when it gave some, name the cause that ours cannot.
+    expect(describeYahooError('token_failed', ' The account is locked. ')).toBe('The account is locked.')
   })
 
-  it('does not tell them to try again, and does not blame their account', () => {
-    const start = IMPORT_SCREEN.indexOf("case 'redirect_uri_not_registered':")
-    expect(start).toBeGreaterThan(-1)
-    const message = IMPORT_SCREEN.slice(start, IMPORT_SCREEN.indexOf('\n', IMPORT_SCREEN.indexOf('return', start)))
-    expect(message).not.toMatch(/try again/i)
-    expect(message).toMatch(/misconfigured/i)
+  it('is what the import screen shows', () => {
+    expect(IMPORT_SCREEN).toContain('describeYahooError(')
   })
 
   it('keeps the specific host detail in the server log, not on the manager screen', () => {

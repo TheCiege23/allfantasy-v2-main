@@ -16,14 +16,17 @@
  *      ⚠ A career-board snapshot passes test 1 and fails this one, deliberately:
  *      re-syncing it would materialize a native league out of what the user sees
  *      as read-only history.
- *   3. Its provider is registered AND available today. Yahoo is registered but
- *      cannot complete an import, so offering it would fail every press.
+ *   3. Its provider is registered AND available today.
+ *
+ * And a league pasted from Yahoo is left out until somebody in it has connected Yahoo
+ * (`pastedLeaguesNobodyCanRead`): until then there is nothing to read it with.
  */
 
 import { getDashboardLeagueListForUser } from '@/lib/dashboard/get-dashboard-league-list'
 import { resolveProvider } from '@/lib/league-import/ImportProviderResolver'
 import { isImportProviderAvailable } from '@/lib/league-import/provider-ui-config'
 import type { ImportProvider } from '@/lib/league-import/types'
+import { pastedLeaguesNobodyCanRead } from './pastedYahooReaders'
 import { getPausedSyncKeys } from './syncPreferences'
 
 /** The subset of a dashboard league row these tests read. */
@@ -49,7 +52,7 @@ export type ResyncCandidate = {
  * rather than paying for a second read just to decide whether a button is
  * clickable. `getDashboardLeagueListForUser` types `leagues` as `unknown[]`.
  */
-export function selectResyncCandidates(leagues: readonly unknown[], pausedKeys: ReadonlySet<string> = new Set()): ResyncCandidate[] {
+export function selectResyncCandidates(leagues: readonly unknown[], skippedKeys: ReadonlySet<string> = new Set()): ResyncCandidate[] {
   /*
    * Deduplicated by provider+sourceId: one external league can appear on the
    * dashboard list under more than one row, and re-syncing it twice is a wasted
@@ -65,13 +68,21 @@ export function selectResyncCandidates(leagues: readonly unknown[], pausedKeys: 
     const provider = resolveProvider(String(raw.platform ?? ''))
     if (!provider || !isImportProviderAvailable(provider)) continue
     const key = `${provider}:${sourceId}`
-    if (pausedKeys.has(key)) continue
+    if (skippedKeys.has(key)) continue
     if (seen.has(key)) continue
     seen.add(key)
     out.push({ key, row: raw, provider, sourceId })
   }
 
   return out
+}
+
+/**
+ * The leagues "Sync now" can re-read right now: `selectResyncCandidates`, less the paused ones and the pasted
+ * ones nobody in the league can read yet. Both the button's count and the endpoint's work list are this.
+ */
+export async function resyncableNow(leagues: readonly unknown[], pausedKeys: ReadonlySet<string>): Promise<ResyncCandidate[]> {
+  return selectResyncCandidates(leagues, new Set([...pausedKeys, ...(await pastedLeaguesNobodyCanRead(leagues))]))
 }
 
 /**
@@ -88,5 +99,5 @@ export async function collectResyncCandidates(userId: string): Promise<ResyncCan
     getPausedSyncKeys(userId),
   ]).catch(() => null)
   if (!reads || !Array.isArray(reads[0].leagues)) return null
-  return selectResyncCandidates(reads[0].leagues, reads[1])
+  return resyncableNow(reads[0].leagues, reads[1])
 }

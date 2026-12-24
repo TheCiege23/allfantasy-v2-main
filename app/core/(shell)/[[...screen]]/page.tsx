@@ -21,7 +21,7 @@ import { toPlayedLeagues } from '@/lib/core-app/playedLeagues'
 import { archivedLeagueIds, withArchivedHidden } from '@/lib/core-app/archivedLeagues'
 import { tradeDeadlineWeek } from '@/lib/core-app/seasonTimeline'
 import { findPlayedAlias } from '@/lib/core-app/leagueRowAlias'
-import { selectResyncCandidates } from '@/lib/core-app/resyncableLeagues'
+import { resyncableNow, selectResyncCandidates } from '@/lib/core-app/resyncableLeagues'
 import { getPausedSyncKeys } from '@/lib/core-app/syncPreferences'
 import { getLeagueDataSignals } from '@/lib/core-app/leagueDataSignals'
 import { getLeagueTypeMedia, resolveLeagueCardTypeKey } from '@/lib/league-media/leagueTypeMedia'
@@ -859,7 +859,7 @@ export default async function AfCorePage({
   /*
    * How many leagues "Sync now" can actually re-read. Computed from the payload
    * ALREADY fetched above rather than by a second read, and by the same
-   * `selectResyncCandidates` the sync endpoint uses to build its work list —
+   * `resyncableNow` the sync endpoint uses to build its work list —
    * a count and a work-list from different code are not the same answer, and
    * the disagreement would show up as a button that is enabled and syncs
    * nothing, or greyed out over leagues the endpoint would have refreshed.
@@ -869,7 +869,7 @@ export default async function AfCorePage({
    * look at them.
    */
   const syncEligibleCount = leagueListPayload && pausedSyncKeys
-    ? selectResyncCandidates(leagueListPayload.leagues, pausedSyncKeys).length
+    ? (await resyncableNow(leagueListPayload.leagues, pausedSyncKeys)).length
     : null
   const pausedSyncLeagueIds = pausedSyncKeys ? new Set(
     selectResyncCandidates(leagueListPayload?.leagues ?? [])
@@ -5879,7 +5879,11 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
         )
       ) : activeKey === 'sync' ? (
         leagueSync ? (
-          <LeagueSync data={leagueSync} manageHref="/import" />
+          <LeagueSync
+            data={leagueSync}
+            manageHref="/import"
+            yahooReturn={{ connected: sp.yahoo_connected === '1', error: typeof sp.yahoo_error === 'string' ? sp.yahoo_error : null }}
+          />
         ) : (
           <PickALeague
             tabKey="sync"

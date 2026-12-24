@@ -4819,6 +4819,8 @@ export const translationsEn: Record<string, string> = {
   "settings.importedLeagues.untitled": "Untitled league",
   "settings.importedLeagues.open": "Open",
   "settings.importedLeagues.resync": "Resync",
+  "settings.importedLeagues.pasted": "Pasted copy",
+  "settings.importedLeagues.connect": "Connect Yahoo",
   "settings.importedLeagues.syncing": "Syncing…",
   "settings.importedLeagues.synced": "Synced ✓",
   "settings.importedLeagues.alreadySyncing": "Already syncing",

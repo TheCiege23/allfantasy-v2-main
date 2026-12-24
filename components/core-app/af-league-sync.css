@@ -52,6 +52,7 @@
   border: 1px solid var(--warn);
   color: var(--warn);
 }
+.af-sy-status[data-status='pasted'],
 .af-sy-status[data-status='never'] {
   background: var(--chip);
   border: 1px solid var(--chip-line);
@@ -107,6 +108,10 @@
   background: var(--warn-soft);
   border: 1px solid var(--warn);
 }
+.af-sy-alert[data-tone='info'] {
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+}
 .af-sy-alert[data-tone='bad'] .af-label {
   color: var(--bad);
 }
@@ -130,6 +135,8 @@
   margin-top: 0;
 }
 .af-core .af-btn.af-sy-alert-cta[data-variant='danger'] {
+  /* `.af-btn` is filled with the accent colour, and red on that cannot be read. */
+  background: transparent;
   color: var(--bad);
   border-color: var(--bad);
 }

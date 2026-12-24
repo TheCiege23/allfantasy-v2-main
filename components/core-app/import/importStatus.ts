@@ -3,7 +3,8 @@ import type { Existing } from './useImportHistory'
 export type Connection = 'checking' | 'unknown' | 'expired' | 'ok'
 
 export function needsAttention(r: Existing, auth: Connection) {
-  return !r.paused && (r.freshness?.state === 'failed' || r.freshness?.state === 'stale' ||
+  // A pasted copy is as old as the day it was pasted, by design. The row says so and offers to connect it.
+  return !r.paused && !r.pasted && (r.freshness?.state === 'failed' || r.freshness?.state === 'stale' ||
     (r.platform === 'espn' && auth === 'expired'))
 }
 
@@ -14,7 +15,7 @@ export function summarize(rows: Existing[], auth: Connection) {
     if (Number.isFinite(time)) last = Math.max(last, time)
     if (row.paused) paused++
     else if (needsAttention(row, auth)) issues++
-    else if (row.freshness?.state === 'fresh' && (row.platform !== 'espn' || auth === 'ok')) fresh++
+    else if (!row.pasted && row.freshness?.state === 'fresh' && (row.platform !== 'espn' || auth === 'ok')) fresh++
   }
   return { fresh, issues, paused, other: rows.length - fresh - issues - paused, last }
 }

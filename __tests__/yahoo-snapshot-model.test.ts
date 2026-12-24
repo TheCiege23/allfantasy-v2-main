@@ -14,7 +14,9 @@ import {
   parseYahooLeagueId,
   parseYahooSnapshotSourceId,
   YahooSnapshotIncompleteError,
+  yahooLeagueIdsPrintedOn,
   yahooSnapshotChecklist,
+  yahooSnapshotLeague,
   yahooSnapshotSourceId,
 } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotModel'
 import { parseYahooSnapshotReply } from '@/lib/league-import/yahoo/snapshot/extractYahooSnapshotPage'
@@ -118,6 +120,26 @@ describe('league id and source id', () => {
     expect(isYahooSnapshotSourceId('nfl.l.987654')).toBe(false)
     expect(isYahooSnapshotSourceId('yahoo-snapshot:abc')).toBe(false)
     expect(isYahooSnapshotSourceId('yahoo-snapshot:1/../2')).toBe(false)
+  })
+
+  it.each([
+    ['League ID#:\t987654\nLeague Name:\tSunday Funday', ['987654']],
+    ['LEAGUE ID 987654', ['987654']],
+    ['League ID: 123456 (last season)\nLeague ID#: 987654', ['123456', '987654']],
+    ['Sunday Funday standings, week 12', []],
+    ['Colleague ID 5 and a League Idea 77', []],
+  ])('reads the league numbers a page prints as its own: %j', (text, ids) => {
+    expect(yahooLeagueIdsPrintedOn(text)).toEqual(ids)
+  })
+
+  it('knows which league a link is before its settings page is in', () => {
+    // Played from September into the new year, so January still belongs to the season that began in September.
+    const on = (day: string) => yahooSnapshotLeague(emptyYahooSnapshot(LEAGUE), new Date(day))
+    expect(on('2026-12-23T00:00:00Z')).toEqual({ leagueKey: 'nfl.l.987654', season: 2026, sport: 'NFL' })
+    expect(on('2027-01-04T00:00:00Z').season).toBe(2026)
+    expect(on('2027-09-01T00:00:00Z').season).toBe(2027)
+    // The page itself settles it when it is in.
+    expect(yahooSnapshotLeague(full(), new Date('2031-10-01T00:00:00Z')).season).toBe(settings.season)
   })
 })
 

@@ -38,6 +38,8 @@ type LeagueRow = {
   userRole?: string | null
   navigationLeagueId?: string | null
   hasUnifiedRecord?: boolean | null
+  /** Still only what somebody pasted from Yahoo, so nothing refreshes it until Yahoo is connected. */
+  pasted?: object | null
 }
 
 function platformLabel(p?: string): string {
@@ -49,8 +51,9 @@ function platformLabel(p?: string): string {
 }
 
 /** `label` is a translation key. */
-function syncPill(status?: string | null): { label: string; tone: "accent" | "danger" | "ok" } {
-  const s = (status ?? "").toLowerCase()
+function syncPill({ syncStatus, pasted }: LeagueRow): { label: string; tone?: "accent" | "danger" | "ok" } {
+  if (pasted) return { label: "settings.importedLeagues.pasted" }
+  const s = (syncStatus ?? "").toLowerCase()
   if (s === "syncing" || s === "pending" || s === "importing")
     return { label: "settings.importedLeagues.syncing", tone: "accent" }
   if (s === "error" || s === "failed") return { label: "settings.importedLeagues.syncError", tone: "danger" }
@@ -285,7 +288,7 @@ export function ImportedLeaguesPanel({ onCounts }: { onCounts?: (byPlatform: Rec
               // A sync status only means something for an IMPORTED league. A native AllFantasy league has
               // nothing to sync, and the pill's "Active" default read as an import that was fine.
               const imported = IMPORT_PLATFORMS.has((l.platform ?? "").toLowerCase())
-              const pill = imported ? syncPill(l.syncStatus) : null
+              const pill = imported ? syncPill(l) : null
               const managers = l.teamCount ?? l.leagueSize
               const meta = [
                 platformLabel(l.platform),
@@ -298,7 +301,7 @@ export function ImportedLeaguesPanel({ onCounts }: { onCounts?: (byPlatform: Rec
               const openHref = l.navigationLeagueId ? `/league/${l.navigationLeagueId}` : "/dashboard"
               const rs = resyncing[l.id]
               return (
-                <li key={l.id} className="nsx-row" data-inline={canResync(l) ? undefined : "true"}>
+                <li key={l.id} className="nsx-row" data-inline={l.pasted || canResync(l) ? undefined : "true"}>
                   <span className="nsx-row-icon" aria-hidden="true">{(l.name ?? "?").slice(0, 2).toUpperCase()}</span>
                   <div className="nsx-row-copy">
                     <p className="nsx-row-title">
@@ -328,7 +331,14 @@ export function ImportedLeaguesPanel({ onCounts }: { onCounts?: (byPlatform: Rec
                     <Link href={openHref} className="ns-btn-ghost nsx-btn-sm">
                       <ExternalLink aria-hidden="true" /> {t("settings.importedLeagues.open")}
                     </Link>
-                    {canResync(l) ? (
+                    {l.pasted ? (
+                      <Link
+                        href={`/core/sync?league=${encodeURIComponent(l.navigationLeagueId || l.id)}`}
+                        className="ns-btn-ghost nsx-btn-sm"
+                      >
+                        {t("settings.importedLeagues.connect")}
+                      </Link>
+                    ) : canResync(l) ? (
                       <button
                         type="button"
                         onClick={() => void resync(l)}
