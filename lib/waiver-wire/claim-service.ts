@@ -1,5 +1,6 @@
 import { readContractYears, resolveContractYears } from "@/lib/salary-cap/contractTerms"
 import { prisma } from "@/lib/prisma"
+import type { Prisma } from "@prisma/client"
 import { recordAfLearningEvent } from "@/lib/ai-learning-system/recordEvent"
 import { normalizeToSupportedSport } from "@/lib/sport-scope"
 import type { WaiverClaimInput } from "./types"
@@ -143,7 +144,16 @@ async function assertClaimContractYears(leagueId: string, years: number | undefi
   }
 }
 
-export async function createClaim(leagueId: string, rosterId: string, input: WaiverClaimInput) {
+/**
+ * `authorizeAutopilot` is Chimmy's: it re-checks, inside the write's own transaction, that Chimmy may still
+ * act for this team. A throw files nothing.
+ */
+export async function createClaim(
+  leagueId: string,
+  rosterId: string,
+  input: WaiverClaimInput,
+  authorizeAutopilot?: (tx: Prisma.TransactionClient) => Promise<void>,
+) {
   const { league, roster } = await checkClaimSubmission(leagueId, rosterId, input)
   const contractYears = input.contractYears ?? readContractYears(input.metadata)
   await assertClaimContractYears(leagueId, contractYears, input.faabBid)
@@ -155,24 +165,29 @@ export async function createClaim(leagueId: string, rosterId: string, input: Wai
   const priorityOrder = (maxOrder?._max?.priorityOrder ?? -1) + 1
   const submitterId =
     typeof input.userId === "string" && input.userId.trim() ? input.userId.trim() : null
-  const created = await (prisma as any).waiverClaim.create({
-    data: {
-      leagueId,
-      sportType: league?.sport ?? null,
-      rosterId,
-      userId: submitterId,
-      addPlayerId: input.addPlayerId,
-      dropPlayerId: input.dropPlayerId ?? null,
-      faabBid: input.faabBid ?? null,
-      priorityOrder: input.priorityOrder ?? priorityOrder,
-      claimType: input.claimType ?? "add_drop",
-      status: "pending",
-      metadata: metadata === undefined || metadata === null ? undefined : (metadata as object),
-    },
-  })
+  const data: Prisma.WaiverClaimUncheckedCreateInput = {
+    leagueId,
+    sportType: league?.sport ?? null,
+    rosterId,
+    userId: submitterId,
+    addPlayerId: input.addPlayerId,
+    dropPlayerId: input.dropPlayerId ?? null,
+    faabBid: input.faabBid ?? null,
+    priorityOrder: input.priorityOrder ?? priorityOrder,
+    claimType: input.claimType ?? "add_drop",
+    status: "pending",
+    metadata: metadata === undefined || metadata === null ? undefined : (metadata as Prisma.InputJsonValue),
+  }
+  const created = authorizeAutopilot
+    ? await prisma.$transaction(async tx => {
+        await authorizeAutopilot(tx)
+        return tx.waiverClaim.create({ data })
+      })
+    : await prisma.waiverClaim.create({ data })
 
   const uid = typeof roster.platformUserId === "string" ? roster.platformUserId.trim() : ""
-  if (uid) {
+  // Chimmy's claim says nothing about how the team's manager plays the wire.
+  if (uid && !authorizeAutopilot) {
     const sport = normalizeToSupportedSport(league?.sport ?? undefined)
     void recordAfLearningEvent({
       eventType: "waiver_claim_submitted",
