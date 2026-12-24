@@ -10,8 +10,9 @@
  * `Project-Access-Token` header and never printed. PROJECT_ID, ENVIRONMENT_ID, SERVICE_ID. Actions supplies VERIFIED_SHA. Standalone callers may use REPO_URL.
  * Optional: QUIET_SECONDS (180), POLL_SECONDS (30), WAIT_IDLE_SECONDS (2700), WAIT_BUILD_SECONDS
  * (2700), DEPLOY_SHA (deploy this commit instead of the newest main), RAILWAY_API, SKIP_IF_LIVE
- * (`1`: start no build when the service already serves the newest main; the workflow sets it for
- * runs started by a push, never for a manual run or with DEPLOY_SHA).
+ * (`1`: start no build when the service already serves this commit or a newer one that contains it;
+ * the workflow sets it for runs started by a push, never for a manual run or with DEPLOY_SHA),
+ * GITHUB_TOKEN (read-only, for GitHub's compare API: "does the live commit contain this one?").
  *
  * ⚠ THE API REPORTS FAILURE IN AN `errors` ARRAY, OFTEN WITH HTTP 200 — an authorization denial is
  * a 200 (docs.railway.com/integrations/api). Every call checks `errors`; the status code alone is
@@ -114,6 +115,27 @@ export function readMainSha(repoUrl, exec = execFileSync) {
 }
 
 /**
+ * Does `live` contain `sha`? True only on a clear yes; anything else is "could not tell" or "no".
+ *
+ * Loaded at run time on purpose. A queued run uses the workflow file of its own push but checks out
+ * the newest main, so its sparse checkout can lack this file. That must mean "could not tell", not a
+ * run that dies before it deploys.
+ */
+async function liveContains(sha, live) {
+  const { servedContains } = await import('./deploy-verify-wait.mjs')
+  return servedContains(sha, live)
+}
+
+/** The run's result as one line for the job summary. */
+export function describeOutcome(r) {
+  const sha = `\`${r.sha.slice(0, 9)}\``
+  if (r.outcome === 'live') return `✅ Live: ${sha} (Railway deployment \`${r.deploymentId}\`) after ${r.minutes} min of build`
+  if (r.outcome === 'already-live') return `✅ Already live: ${sha} — an earlier run deployed it, no build started`
+  if (r.outcome === 'superseded') return `✅ Newer commit already live: \`${r.liveSha.slice(0, 9)}\` contains ${sha} — no build started`
+  return `⚠ Deployment \`${r.deploymentId}\` ended ${r.outcome.toUpperCase()} (superseded or skipped)`
+}
+
+/**
  * The whole run. Returns { outcome, sha, deploymentId, minutes }; throws DeployError on anything
  * that must turn the run red.
  */
@@ -131,6 +153,7 @@ export async function runBatchedDeploy(opts) {
     verifiedSha,
     deploySha = '',
     skipIfLive = false,
+    contains = liveContains,
   } = opts
   const conn = { api: opts.api || DEFAULT_API, token: opts.token }
   const ids = { projectId: opts.projectId, environmentId: opts.environmentId, serviceId: opts.serviceId }
@@ -175,6 +198,28 @@ export async function runBatchedDeploy(opts) {
     if (live === sha) {
       log(`${sha.slice(0, 9)} is already live — no build started`)
       return { outcome: 'already-live', sha, deploymentId: null, minutes: 0 }
+    }
+
+    // 3c. Never put an older commit over a newer live one. On 2026-12-24 a deployment started
+    //     outside this workflow landed fd619931b during the wait above, and this run then replaced
+    //     it with its parent. Skipping strands no merge: a later merge has its own queued run, which
+    //     checks out the newest main. Only a clear yes skips. It is asked twice because one lost
+    //     request would roll production back.
+    if (live) {
+      let newer = null
+      for (let attempt = 1; attempt <= 2 && typeof newer !== 'boolean'; attempt++) {
+        if (attempt > 1) await sleep(5_000)
+        try {
+          newer = await contains(sha, live)
+        } catch (e) {
+          log(`Ancestry check failed (${e?.message ?? e})`)
+        }
+      }
+      if (newer === true) {
+        log(`${live.slice(0, 9)} is already live and contains ${sha.slice(0, 9)} — no build started`)
+        return { outcome: 'superseded', sha, liveSha: live, deploymentId: null, minutes: 0 }
+      }
+      if (newer !== false) log(`Could not tell whether ${live.slice(0, 9)} contains ${sha.slice(0, 9)} — deploying`)
     }
   }
 
@@ -239,13 +284,7 @@ async function main() {
         stdio: 'inherit', env: { ...env, RELEASE_ID: r.deploymentId },
       })
     }
-    summary(
-      r.outcome === 'live'
-        ? `✅ Live: \`${r.sha.slice(0, 9)}\` (Railway deployment \`${r.deploymentId}\`) after ${r.minutes} min of build`
-        : r.outcome === 'already-live'
-          ? `✅ Already live: \`${r.sha.slice(0, 9)}\` — an earlier run deployed it, no build started`
-          : `⚠ Deployment \`${r.deploymentId}\` ended ${r.outcome.toUpperCase()} (superseded or skipped)`,
-    )
+    summary(describeOutcome(r))
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     console.log(`::error::${msg}`)
