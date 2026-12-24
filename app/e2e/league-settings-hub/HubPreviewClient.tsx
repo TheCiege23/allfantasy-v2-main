@@ -25,6 +25,7 @@ import { LeagueRecords, LeagueRivalries } from '@/components/league-settings/hub
 import { LeagueDocs } from '@/components/league-settings/hub/LeagueDocs'
 import type { LeagueDocsView } from '@/lib/league-docs/leagueDocs'
 import { previewLeagueH2H } from './h2hPreviewFixture'
+import { pastSeasonsFor } from '@/lib/league-settings-hub/recordBookModel'
 import { HubSetupDecisions } from '@/components/league-settings/home/HubSetupDecisions'
 import { CommissionerOsRow, ImportedHostCard, ImportedLeagueHealth, ImportedSwitchSlot, NativeLeagueHealth } from '@/components/league-settings/hub/CommissionerHubExtras'
 import { WeeklyJobs } from '@/components/league-settings/hub/WeeklyJobs'
@@ -206,7 +207,12 @@ export function HubPreviewClient({
       coOwners: { rosterId: 'r4', invitations: [{ id: 'c1', name: 'SundayScaries', accepted: true }, { id: 'c2', name: 'FlexFiend', accepted: false }] },
       invite: { link: commish ? 'https://allfantasy.ai/join/7Q2K9X41' : null, filled: 12, capacity: 12 },
       draftHistory: { title: kind === 'dynasty' ? '2026 Rookie Draft' : '2026 Season Draft', status: 'completed · snake · 15 rounds', resultsHref: '/league/kn-2026/draft-results' },
-      seasons: [2025, 2024, 2023, 2022].map((y, i) => ({ year: y, champion: MANAGERS[i * 2], runnerUp: MANAGERS[i * 2 + 1] })),
+      // Through the same shaping the real hub uses: 2026 is being played, so it is not a past season.
+      seasons: pastSeasonsFor([
+        { season: 2026, championName: null, runnerUpName: null, status: 'active' },
+        ...[2025, 2024, 2023, 2022].map((y, i) => ({ season: y, championName: MANAGERS[i * 2], runnerUpName: MANAGERS[i * 2 + 1], status: 'complete' })),
+        { season: 2021, championName: null, runnerUpName: null, status: 'complete' },
+      ]),
       standings: buildAllTimeStandings(MANAGERS.map((m, i) => ({ managerName: m, managerAvatar: null, totalWins: 46 - i * 2, totalLosses: 24 + i * 2, totalTies: 0, winPct: (46 - i * 2) / 70, totalPoints: 6412.3 - i * 61.4, seasonsPlayed: 5, championships: i < 4 ? 1 : 0 }))),
       // Native leagues whose record-book engine has not run: team highs come from final results.
       highScores: native
