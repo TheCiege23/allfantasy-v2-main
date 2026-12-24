@@ -229,7 +229,7 @@ export async function buildTradeContextNotes(args: {
     })
     .catch(() => null)
 
-  const requirements = readSlotRequirements(league?.starters)
+  const requirements = readSlotRequirements(league?.starters, league?.sport)
   if (!league || !requirements || league.season == null) return EMPTY
 
   /*
@@ -482,7 +482,7 @@ export async function buildTradeContextNotes(args: {
      * list, not about the manager.
      */
     isDynasty: Boolean(league.isDynasty),
-    qbFormat: detectQbFormat(league.starters),
+    qbFormat: detectQbFormat(league.starters, league.sport),
   }).catch(() => [])
 
   const { postureNotes, pickNotes } = await buildPostureAndPickNotes({
@@ -515,6 +515,7 @@ export async function buildTradeContextNotes(args: {
     leagueId,
     settings: league.settings,
     starters: league.starters,
+    sport: league.sport,
     rosterIds,
     capacity: activeRosterCapacity({
       slots: league.starters,
@@ -1080,6 +1081,7 @@ async function buildScaleNotes(args: {
   leagueId: string
   settings: unknown
   starters: unknown
+  sport: string | null
   rosterIds: string[]
   format: string | null
   capacity: ReturnType<typeof activeRosterCapacity>
@@ -1100,7 +1102,7 @@ async function buildScaleNotes(args: {
     .catch(() => 0)
 
   if (teamCount >= 2) {
-    const scale = assessLeagueScale({ teamCount, starters: args.starters })
+    const scale = assessLeagueScale({ teamCount, starters: args.starters, sport: args.sport })
     if (scale) notes.push(...scale.notes)
   }
 

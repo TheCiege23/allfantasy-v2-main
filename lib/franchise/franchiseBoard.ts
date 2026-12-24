@@ -45,9 +45,9 @@ async function loadProNeed(linkId: string): Promise<RosterNeed | null> {
 
   const league = await prisma.league.findUnique({
     where: { id: member.leagueId },
-    select: { starters: true },
+    select: { starters: true, sport: true },
   })
-  const requirements = readSlotRequirements(league?.starters)
+  const requirements = readSlotRequirements(league?.starters, league?.sport)
   if (!requirements) return null
 
   const team = await prisma.leagueTeam.findFirst({

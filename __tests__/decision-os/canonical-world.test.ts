@@ -52,6 +52,23 @@ describe('Canonical World Assembly — substrate behavior (origin-blind facts)',
     expect(roster.teamId).toBe('nteam-A') // joined via platformUserId
   })
 
+  it('(2b) spells out an import’s slot counts, and says they are not in lineup order', () => {
+    const slots = (sport: string, starters: string[]) => {
+      const input = makeImportedProviderWorld()
+      Object.assign(input.league, { sport, starters })
+      const { starterSlots, starterSlotsUnordered } = assembleCanonicalWorld(input, { now: NOW }).league.rosterSettings
+      return { starterSlots, starterSlotsUnordered }
+    }
+    expect(slots('NFL', ['QB:1', 'RB:2', 'W/R/T:1', 'Q/W/R/T:1', 'DEF:1', 'BN:2', 'IR:1'])).toEqual({
+      starterSlots: ['QB', 'RB', 'RB', 'FLEX', 'SUPER_FLEX', 'DEF', 'BN', 'BN', 'IR'],
+      starterSlotsUnordered: true,
+    })
+    // One entry per slot IS the lineup order, and stays exactly as stored.
+    expect(slots('NFL', ['QB', 'RB', 'FLEX', 'BN'])).toEqual({ starterSlots: ['QB', 'RB', 'FLEX', 'BN'], starterSlotsUnordered: undefined })
+    // Another sport's names are left for that sport's own readers: `SS` is a shortstop here.
+    expect(slots('MLB', ['C:1', 'SS:1', 'SP:2'])).toEqual({ starterSlots: ['C:1', 'SS:1', 'SP:2'], starterSlotsUnordered: true })
+  })
+
   it('(3) derives FAAB remaining from budget − used when not stored', () => {
     // Imported world: no stored remaining, but inject a persisted waiver_budget_used to derive from.
     const input = makeImportedProviderWorld()

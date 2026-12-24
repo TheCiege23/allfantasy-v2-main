@@ -17,6 +17,7 @@ import { inventoryPickId, type InventoryPick } from '@/lib/league-trade-engine/f
 import { leaguePickValue } from './leagueTradePricing'
 import { resolveViewerLeagueRoster } from '@/lib/trade-intel/viewerLeagueRoster'
 import { leagueVariantFor } from '@/lib/core-app/valueBook'
+import { footballSlotNames } from '@/lib/core-app/slotEligibility'
 import { readConfirmedLeagueConcept } from '@/lib/league/leagueConceptOptions'
 
 /** Mirrors internal `RosterContext` in trade-engine (not exported). */
@@ -96,11 +97,6 @@ export function inferThinPositionsFromRoster(assets: Asset[], sport: SupportedSp
 }
 
 const DEFAULT_NFL_SLOTS = ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'SUPER_FLEX']
-
-function normalizeStarters(raw: unknown): string[] {
-  if (!Array.isArray(raw) || raw.length === 0) return []
-  return raw.map((x) => String(x).trim().toUpperCase()).filter(Boolean)
-}
 
 async function resolveNflIdToName(playerIds: string[]): Promise<Map<string, { name: string; position: string | null }>> {
   const map = new Map<string, { name: string; position: string | null }>()
@@ -290,7 +286,7 @@ export async function loadTradeEngineRosterContext(args: {
   // Counteroffers and lineup context belong to the explicitly selected counterparty.
 
   const sport = normalizeToSupportedSport(league.sport)
-  let positions = normalizeStarters(league.starters)
+  let positions = footballSlotNames(league.starters, sport).filter(Boolean)
   if (positions.length === 0 && sport === 'NFL') {
     positions = DEFAULT_NFL_SLOTS
     args.dataGaps.push('League starter slots missing — using default NFL slot template for lineup simulation.')

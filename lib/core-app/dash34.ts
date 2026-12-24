@@ -29,6 +29,7 @@ import { isBestBallLeagueRow } from './leagueBestBall'
 import { isTop25Sport, pollIsKnown, showCollegeGame } from '@/lib/live/collegeTop25'
 import { readFollowedTeams, readRankBook } from '@/lib/live/collegeTop25Store'
 import { bestBallDepthAlerts, type DepthAlert } from './bestBallDepth'
+import { startingSeats } from './slotEligibility'
 import { slateWeekLabel } from './slateWeekLabel'
 import { clubKey, indexFixturesByWeek, weekVerdict } from './lineupWeekFixtures'
 import { coverOptions, type CoverCandidate, type CoverOptions } from './lineupCover'
@@ -1405,9 +1406,7 @@ async function loadDash34Data(
     hurt.startingUnavailable = eligibility.hurtStarters
     if (bestBall && roster && !eliminated && !eliminationRosterEmpty
       && !['pre_draft', 'setup', 'drafting', 'complete', 'completed', 'offseason'].includes(String(stage ?? ''))) {
-      const settingsSlots = (format?.settings as { roster_positions?: unknown } | null | undefined)?.roster_positions
-      const slots = roster.verification?.slots
-        ?? (Array.isArray(settingsSlots) ? settingsSlots.map(String) : null)
+      const slots = roster.verification?.slots ?? startingSeats(format?.settings, row.sport)
       for (const alert of bestBallDepthAlerts(slots, roster.all.map((id) => {
         const d = designationOf(id)
         return {

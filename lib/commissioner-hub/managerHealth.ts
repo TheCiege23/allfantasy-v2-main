@@ -27,7 +27,7 @@ import 'server-only'
  * ⚠ THE LINEUP DENOMINATOR IS THE LEAGUE'S OWN STARTER COUNT, NOT 11. The
  * screenshot shows `11/11` because that mock league starts eleven; a superflex
  * or a 2QB league does not, and hardcoding 11 would show `11/9` to a real
- * commissioner. `expectedStarters` is resolved per league from `League.starters`
+ * commissioner. `expectedStarters` is the league's own rule (`readRequiredStarterCount`)
  * and falls back to the widest roster's own starter count rather than a constant.
  *
  * ⚠ NULL LINEUP DATA IS `null`, NEVER ZERO. A roster we could not parse and a
@@ -39,6 +39,7 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { commissionerActivityRules, isManagerInactive } from './activityRules'
 import { loadOwnerLastActions } from './ownerLastAction'
+import { readRequiredStarterCount } from './requiredStarters'
 import { readEliminatedTeams } from '@/lib/guillotine/eliminatedTeams'
 import { isOrphanPlatformUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
 import { getNormalizedLineupSections } from '@/lib/roster/LineupTemplateValidation'
@@ -143,11 +144,14 @@ function countStarters(playerData: unknown): { filled: number; slots: number } |
   return { filled, slots: starters.length }
 }
 
-function resolveExpectedStarters(leagueStarters: unknown, rosterSlotCounts: number[]): number | null {
-  if (Array.isArray(leagueStarters) && leagueStarters.length > 0) return leagueStarters.length
+function resolveExpectedStarters(league: { starters: unknown; settings?: unknown }, rosterSlotCounts: number[]): number | null {
+  const leagueStarters = league.starters
   if (typeof leagueStarters === 'number' && Number.isFinite(leagueStarters) && leagueStarters > 0) {
     return Math.round(leagueStarters)
   }
+  // Not the list's length: an import stores its bench in it (a nine-man lineup read 9/15), or `RB:2` (9/7).
+  const required = readRequiredStarterCount(league)
+  if (required > 0) return required
   // Fall back to the widest roster actually observed, never to a constant.
   const widest = rosterSlotCounts.filter((n) => n > 0).sort((a, b) => b - a)[0]
   return widest ?? null
@@ -253,7 +257,7 @@ export async function getLeagueManagerHealth(leagueId: string): Promise<LeagueMa
 
   const starterShapes = rosters.map((r) => countStarters(r.playerData))
   const expectedStarters = resolveExpectedStarters(
-    league?.starters,
+    league,
     starterShapes.map((s) => s?.slots ?? 0),
   )
 

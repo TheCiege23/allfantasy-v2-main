@@ -33,7 +33,7 @@ import { myRosterCandidates } from './myRoster'
 import { countRealLeagues, keepBestPerRealLeague } from './realLeague'
 import { canFillSlotForSport, isStartableInSport } from './sportSlotEligibility'
 import { pickLineupSwap, rosterCapacity, swapReasoning, type SwapCandidate, type SwapRosterPlayer } from './waiverSwap'
-import { startingSlots } from './slotEligibility'
+import { startingSeats } from './slotEligibility'
 import { faabRemainingOf, formatOf, rowWaiverSchedule } from './waiverRowMeta'
 import { loadSleeperWaiverSchedules, type SleeperWaiverSchedule } from '@/lib/waivers/sleeperWaiverSchedule'
 import { boardPerGame, boardRateRows, isBoardValueSport, loadLeagueValueBoard, type LeagueValueBoard } from '@/lib/sport-values/leagueValueBoard'
@@ -298,7 +298,7 @@ async function buildSection(sport: string, teams: ClaimedTeam[], userId: string)
     for (const r of rostersByLeague.get(c.leagueId) ?? []) for (const id of allRosterIds(r.playerData)) taken.add(id)
     const myKeys = new Set(mineIds.map((id) => keyOf.get(id)).filter((k): k is string => k != null))
 
-    const slots = startingSlots(l.settings)
+    const slots = startingSeats(l.settings, sport)
     if (!slots || slots.length === 0) {
       withheld.noScoring++
       continue

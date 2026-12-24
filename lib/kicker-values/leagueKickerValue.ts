@@ -45,6 +45,8 @@
  * Pure: no prisma, no fetch, no clock.
  */
 
+import { footballSlotNames } from '@/lib/core-app/slotEligibility'
+
 /**
  * How many kickers the NFL supplies at a time.
  *
@@ -109,8 +111,7 @@ export const KICKER_CEILING_REDRAFT = 650
 
 /** How many kicker starting slots a league's roster demands. */
 export function countKickerSlots(rosterPositions: readonly string[] | null | undefined): number {
-  if (!Array.isArray(rosterPositions)) return 0
-  return rosterPositions.filter((p) => String(p).toUpperCase() === 'K').length
+  return footballSlotNames(rosterPositions).filter((p) => p === 'K').length
 }
 
 export interface LeagueKickerValueArgs {

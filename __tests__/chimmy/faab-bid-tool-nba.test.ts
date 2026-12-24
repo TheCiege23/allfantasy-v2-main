@@ -84,6 +84,13 @@ describe('get_faab_bid_plan in an NBA league', () => {
     expect(text).not.toContain('1 QB / 2 RB')
   })
 
+  it('🛑 names the slots of a league that stores them as counts (Fantrax, ESPN)', async () => {
+    h.league.mockResolvedValue({ ...LEAGUE, settings: { ...LEAGUE.settings, roster_positions: ['PG:1', 'SG:1', 'UTIL:2', 'BN:3', 'IR+:1'] } })
+    const plan = await computeFaabBidPlan('N1', 'me', { valueBoard: board(), waiverBoard: wire([]) })
+    if (plan.status !== 'ok') throw new Error(plan.line)
+    expect(plan.seatsLabel).toBe('PG, SG, UTIL ×2')
+  })
+
   it('a category league says category score', async () => {
     const plan = await computeFaabBidPlan('N1', 'me', { valueBoard: board(ctx({ valueKind: 'categories', categoryList: 'PTS and REB' })), waiverBoard: wire([cand('k-a', 'A', 1)]) })
     if (plan.status !== 'ok') throw new Error(plan.line)

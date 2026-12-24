@@ -67,6 +67,13 @@ describe('other-sport league start/sit', () => {
     expect(h.logs.mock.calls[0][0].where).toMatchObject({ sportType: { in: ['NBA', 'nba'] }, playerId: { in: ['a', 'b'] }, gameDate: { gte: expect.any(Date), lte: expect.any(Date) } })
   })
 
+  it('🛑 answers a league that stores slot counts (Fantrax, ESPN) the same way', async () => {
+    const listed = await buildOtherSportStartSit(inputs)
+    h.world.mockResolvedValue({ league: { sport: 'NBA', rosterSettings: { starterSlots: ['G:1', 'BN:1', 'IR:2'], starterSlotsUnordered: true } }, provenance: { provider: 'allfantasy' } })
+    expect(await buildOtherSportStartSit(inputs)).toEqual(listed)
+    expect(listed.ready).toBe(true)
+  })
+
   it('uses the verified game-log identity for a roster player', async () => {
     h.bridge.mockResolvedValue({
       gameLogIds: ['identity-a', 'identity-b'],

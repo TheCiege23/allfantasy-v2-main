@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import { seatStarters } from '@/lib/waivers/bestLineup'
 import { bestLineup, loadWaiverBoard, lockedBestLineup, type Scored } from '@/lib/waivers/waiverBoard'
 import { FOREIGN_IDS_UNREADABLE } from '@/lib/core-app/foreignIdSpaceCopy'
 
@@ -275,10 +276,10 @@ describe('loadWaiverBoard — kickoff locks', () => {
     { homeTeam: 'BUF', awayTeam: 'NE', startTime: SUN, seasonType: 'regular', venue: null },
     { homeTeam: 'CHI', awayTeam: 'NYJ', startTime: SUN, seasonType: 'regular', venue: null },
   ]
-  const prisma = (starters: string[]) =>
+  const prisma = (starters: string[], roster_positions: string[]) =>
     ({
       league: {
-        findUnique: async () => ({ id: 'L1', settings: { scoring_settings: { rec: 1 }, roster_positions: ['RB', 'RB', 'BN'] }, platform: 'sleeper' }),
+        findUnique: async () => ({ id: 'L1', settings: { scoring_settings: { rec: 1 }, roster_positions }, platform: 'sleeper' }),
         findFirst: async () => null,
       },
       roster: { findMany: async () => [{ playerData: { players: ['s1', 's2', 'b1'], starters } }] },
@@ -303,14 +304,14 @@ describe('loadWaiverBoard — kickoff locks', () => {
     faThu: { name: 'Thursday FA', line: 20, position: 'RB', team: 'CLE' },
   }
 
-  const run = async (feed: typeof extraFeed, starters: string[], now: Date = SAT, fixturesWeek = 4) => {
+  const run = async (feed: typeof extraFeed, starters: string[], now: Date = SAT, fixturesWeek = 4, slots = ['RB', 'RB', 'BN']) => {
     extraFeed = feed
     try {
       const { findMyRoster } = await import('@/lib/core-app/myRoster')
       vi.mocked(findMyRoster).mockResolvedValueOnce({ found: true, playerData: { players: ['s1', 's2', 'b1'], starters } } as never)
       const { resolveSportsWeek } = await import('@/lib/core-app/sportsWeek')
       vi.mocked(resolveSportsWeek).mockResolvedValueOnce({ season: 2026, week: fixturesWeek, seasonType: 'regular' } as never)
-      return await loadWaiverBoard({ prisma: prisma(starters), leagueId: 'L1', userId: 'u-1', now })
+      return await loadWaiverBoard({ prisma: prisma(starters, slots), leagueId: 'L1', userId: 'u-1', now })
     } finally {
       extraFeed = {}
     }
@@ -362,6 +363,34 @@ describe('loadWaiverBoard — kickoff locks', () => {
     )
     // Unpinned, so the old rule applies: the Sunday FA may take the 4-point back's seat.
     expect(board.candidates.map((c) => c.name)).toEqual(['Sunday FA'])
+  })
+
+  /*
+   * ESPN, Yahoo, Fantrax and Fleaflicker store how many of each slot they have, not who sits where. Read as slot
+   * names, no back fits a slot called "RB:2", and all of them were told nobody on the wire could help.
+   */
+  it('🛑 the same league stored as slot counts gets the same board', async () => {
+    const COUNTS = ['RB:2', 'BN:1', 'IR:1']
+    const listed = await run(DOWDLE_WEEK, ['s1', 's2'])
+    const counted = await run(DOWDLE_WEEK, ['s1', 's2'], SAT, 4, COUNTS)
+    expect(counted.candidates.map((c) => c.name)).toEqual(['Sunday FA'])
+    expect(counted).toEqual(listed)
+
+    // And a starter who already played keeps a seat his position fits, so nobody "replaces" him.
+    const played = { ...DOWDLE_WEEK, s1: { name: 'Thursday Starter', line: 4, position: 'RB', team: 'PIT' }, b1: { name: 'Bench Back', line: 3, position: 'RB', team: 'KC' } }
+    const locked = await run(played, ['s1', 's2'], SAT, 4, COUNTS)
+    expect(locked.candidates).toEqual([])
+    expect(locked).toEqual(await run(played, ['s1', 's2']))
+  })
+})
+
+describe('seatStarters — a seat for each starter where only slot counts are known', () => {
+  it('takes the narrowest slot his position fits, so the flex is left for whoever needs it', () => {
+    expect(seatStarters(['FLEX', 'RB', 'RB', 'SUPER_FLEX', 'QB'], ['RB', 'RB', 'RB', 'QB', 'QB'])).toEqual([1, 2, 0, 4, 3])
+  })
+
+  it('never seats two players in one slot, and leaves the one who fits nowhere unseated', () => {
+    expect(seatStarters(['QB', 'RB'], ['RB', 'RB', null, 'K', 'QB'])).toEqual([1, null, null, null, 0])
   })
 })
 

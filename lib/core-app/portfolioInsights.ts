@@ -18,7 +18,7 @@ import { normalizeMatchName } from '@/lib/player-match/verifiedNameMatch'
 import { isAtRisk, isRuledOut } from './injuryStatus'
 import { resolveSportsWeek, isPreseason } from './sportsWeek'
 import { getByeWeeks } from './byeWeeks'
-import { canFillSlot, startingSlots } from './slotEligibility'
+import { canFillSlot, startingSeats } from './slotEligibility'
 import { classifyLeagueFormat, competitiveStatus } from './portfolioClassify'
 import type {
   InjuryKind,
@@ -580,7 +580,7 @@ export async function buildPortfolioInsights(userId: string, now: Date = new Dat
        * that cannot hold anybody into every exposure share's denominator.
        */
       hasRoster: (mySlots[li]?.size ?? 0) > 0,
-      slotsKnown: startingSlots(lg.settings) != null,
+      slotsKnown: startingSeats(lg.settings, lg.sport) != null,
     }
   })
 
@@ -633,7 +633,7 @@ export async function buildPortfolioInsights(userId: string, now: Date = new Dat
       if (off.length > 0) byesFor[String(w)] = off.map(k)
     }
     const fragile = fragilePositions(
-      startingSlots(t.league!.settings),
+      startingSeats(t.league!.settings),
       slots,
       (id) => identity.get(k(id))?.position ?? null,
       (id) => injuryBy.get(k(id))?.kind === 'out',

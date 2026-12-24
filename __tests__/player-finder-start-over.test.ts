@@ -111,6 +111,15 @@ describe('pickStartOver', () => {
     expect(got).toMatchObject({ playerId: 'te1', slot: null, delta: 3.3 })
   })
 
+  it('a league that stores slot counts knows its seats but not who sits in them', () => {
+    const args = { benched: { position: 'WR', afPoints: 12.0 }, starters: STARTERS, slots: null, playerById, priceOf: priceOf(PRICES) }
+    expect(pickStartOver({ ...args, seats: ['QB', 'WR', 'RB', 'TE', 'FLEX'] })).toMatchObject({ playerId: 'te1', slot: null, delta: 3.3 })
+    // With no FLEX, only the receivers share a seat with him.
+    expect(pickStartOver({ ...args, seats: ['QB', 'WR', 'RB', 'TE', 'WR'] })).toMatchObject({ playerId: 'flx', slot: null })
+    // Nothing on file about the lineup at all: his own position, and nobody else's.
+    expect(pickStartOver({ ...args, benched: { position: 'RB', afPoints: 12.0 } })).toMatchObject({ playerId: 'rb1', slot: null })
+  })
+
   /* A negative delta is an answer ("the bench is right"), not an absence. */
   it('returns a negative delta rather than hiding a correctly benched player', () => {
     const got = pickStartOver({

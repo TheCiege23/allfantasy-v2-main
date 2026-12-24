@@ -142,6 +142,13 @@ describe('getManagerPresence — he is yours', () => {
     ])
   })
 
+  it('🛑 slot counts (ESPN, Yahoo, Fantrax) state the same needs as a slot per entry', async () => {
+    const listed = await getManagerPresence('L-gang', KINCAID, 'me', { position: 'TE' })
+    mockLeagueFindUnique.mockResolvedValue({ ...LEAGUE, settings: { roster_positions: ['QB:1', 'RB:2', 'WR:2', 'TE:1', 'FLEX:1', 'BE:2', 'IR:1'] } })
+    expect(await getManagerPresence('L-gang', KINCAID, 'me', { position: 'TE' })).toEqual(listed)
+    expect(listed.available && listed.data.managers.map((m) => m.need?.starters)).toEqual([1, 1, 1])
+  })
+
   it('lists the buyers thinnest-first at his position, never you, capped', async () => {
     const res = await getManagerPresence('L-gang', KINCAID, 'me', { position: 'TE' })
     expect(res.available).toBe(true)

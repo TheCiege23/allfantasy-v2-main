@@ -94,6 +94,12 @@ describe('optimize_my_lineup outside the NFL (baseline)', () => {
     expect(out).toMatch(/propose_lineup_change/)
   })
 
+  it('🛑 answers a league that stores slot counts, instead of refusing "PG:1" as a slot it does not know', async () => {
+    const listed = await buildBaselineLineupContext({ leagueId: 'L1', userId: 'u1' }, deps(world('NBA', ['PG', 'G', 'C', 'BN'], ['a', 'b', 'c'])))
+    const counted = await buildBaselineLineupContext({ leagueId: 'L1', userId: 'u1' }, deps(world('NBA', ['PG:1', 'G:1', 'C:1', 'BN:3', 'IL+:1'], ['a', 'b', 'c'])))
+    expect(counted).toBe(listed)
+  })
+
   it('refuses a slot it does not understand rather than leaving it out', async () => {
     const out = await buildBaselineLineupContext({ leagueId: 'L1', userId: 'u1' }, deps(world('NBA', ['PG', 'WEIRD'], ['a'])))
     expect(out).toMatch(/NOT COMPUTED/)

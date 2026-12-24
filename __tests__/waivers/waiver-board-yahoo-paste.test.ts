@@ -41,10 +41,10 @@ vi.mock('@/lib/core-app/sportsWeek', () => ({ resolveSportsWeek: vi.fn(async () 
 
 const declared = (n: number) => Array.from({ length: n }, (_, i) => `sleeper:${7000 + i}`)
 
-const prismaWith = (rosters: Array<{ players: string[] }>) =>
+const prismaWith = (rosters: Array<{ players: string[] }>, roster_positions: string[] = ['TE']) =>
   ({
     league: {
-      findUnique: async () => ({ id: 'Y1', settings: { scoring_settings: { rec: 1 }, roster_positions: ['TE'] }, platform: 'yahoo', sport: 'NFL' }),
+      findUnique: async () => ({ id: 'Y1', settings: { scoring_settings: { rec: 1 }, roster_positions }, platform: 'yahoo', sport: 'NFL' }),
       findFirst: async () => null,
     },
     roster: { findMany: async () => rosters.map((pd) => ({ playerData: pd })) },
@@ -71,6 +71,17 @@ describe('loadWaiverBoard — a pasted Yahoo league', () => {
     expect(board.state).toBe('ok')
     expect(board.unmatchedRostered).toBe(1)
     expect(board.candidates.map((c) => c.name)).toEqual(['Real Free Agent'])
+  })
+
+  it('🛑 suggests somebody under the slots Yahoo really sends, which are counts', async () => {
+    const board = await loadWaiverBoard({
+      prisma: prismaWith([{ players: ['sleeper:6038', ...declared(8)] }, { players: ['yahoo-paste:pasted guy|TE|KC'] }], ['TE:1', 'BN:6', 'IR:2']),
+      leagueId: 'Y1',
+      userId: 'u-1',
+    })
+    // Before: "TE:1" was a slot no tight end fits, so this list was empty in every Yahoo league.
+    expect(board.candidates.map((c) => [c.name, c.gain])).toEqual([['Real Free Agent', 7]])
+    expect(board.notes.join(' ')).not.toMatch(/skipped because no slot/)
   })
 
   it('🛑 the unmatched pasted player is never listed as available, even as the best add on the wire', async () => {

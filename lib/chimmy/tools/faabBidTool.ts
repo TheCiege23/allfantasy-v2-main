@@ -12,14 +12,13 @@ import {
   type SurvivorHorizon,
 } from '@/lib/trade-intel/survivorSchedule'
 import { describeSeats } from '@/lib/trade-intel/faabLineupGain'
-import { lineupSeatsFromSettings } from '@/lib/core-app/slotEligibility'
+import { lineupSeatsFromSettings, startingSeats } from '@/lib/core-app/slotEligibility'
 import { leagueContextFor } from '@/lib/core-app/leagueContext'
 import { resolveCurrentWeekForLeague } from '@/lib/core-app/currentWeek'
 import { isForeignIdSpace } from '@/lib/core-app/rosterIdSpace'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { readEliminatedTeams, type EliminatedTeams } from '@/lib/guillotine/eliminatedTeams'
 import { loadDeclaredAvailability, type DeclaredAvailability } from '@/lib/core-app/declaredAvailability'
-import { startingSlots } from '@/lib/core-app/slotEligibility'
 import { prisma } from '@/lib/prisma'
 import { boardGamesText, boardUnit, isBoardValueSport, loadLeagueValueBoard, type LeagueValueBoard } from '@/lib/sport-values/leagueValueBoard'
 import { allRosterIds } from '@/lib/waivers/seasonRatePool'
@@ -433,7 +432,7 @@ async function computeBoardFaabPlan(
   const settings = (league.settings ?? {}) as Record<string, unknown>
   const budgetRaw = Number(settings.faab_budget)
   const remaining = typeof myRoster.faabRemaining === 'number' && Number.isFinite(myRoster.faabRemaining) ? myRoster.faabRemaining : null
-  const slots = startingSlots(league.settings)
+  const slots = startingSeats(league.settings, sport)
   const base: PlanBase = {
     status: 'ok' as const,
     valueUnit: boardUnit(board.ctx),

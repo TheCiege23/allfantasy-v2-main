@@ -11,7 +11,7 @@ import { countRealLeagues, keepBestPerRealLeague } from './realLeague'
 import { sleeperReadableRosters } from './rosterIdSpace'
 import { isOutDesignation, isRuledOut, ruledOutByFact } from './injuryStatus'
 import { sleeperIdWhere } from '@/lib/player-identity/externalIdNamespace'
-import { isStartableIn, startingSlots } from './slotEligibility'
+import { isStartableIn, startingSeats } from './slotEligibility'
 import { resolveInjuryFacts } from '@/lib/injuries/injuryReadPort'
 import { normalizeMatchName } from '@/lib/player-match/verifiedNameMatch'
 import type { WaiverValueBasis } from '@/lib/waivers/waiverSportBasis'
@@ -707,7 +707,7 @@ async function nflWaiversBoard(
      * No starting slots, no lineup to improve — counted with the scoring gate, whose note names
      * both, because both mean "this league did not publish what we need to price an add".
      */
-    const slots = startingSlots(l.settings)
+    const slots = startingSeats(l.settings)
     if (!slots || slots.length === 0) {
       withheld.noScoring++
       continue

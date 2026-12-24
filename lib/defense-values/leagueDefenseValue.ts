@@ -32,6 +32,8 @@
  * Pure: no prisma, no fetch, no clock.
  */
 
+import { footballSlotNames } from '@/lib/core-app/slotEligibility'
+
 /** One defense per NFL team. */
 const DEFENSE_SUPPLY = 32
 
@@ -82,8 +84,7 @@ const DEFENSE_SLOT_NAMES = new Set(['DEF', 'DST', 'D/ST'])
 
 /** How many team-defense starting slots a league's roster demands. */
 export function countDefenseSlots(rosterPositions: readonly string[] | null | undefined): number {
-  if (!Array.isArray(rosterPositions)) return 0
-  return rosterPositions.filter((p) => DEFENSE_SLOT_NAMES.has(String(p).trim().toUpperCase())).length
+  return footballSlotNames(rosterPositions).filter((p) => DEFENSE_SLOT_NAMES.has(p)).length
 }
 
 export interface LeagueDefenseValue {
