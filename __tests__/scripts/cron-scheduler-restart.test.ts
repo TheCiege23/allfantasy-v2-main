@@ -37,7 +37,7 @@ vi.mock('@/lib/prisma', () => ({
 }))
 
 import { POST } from '../../app/api/cron/dispatch-claim/route'
-import { catchUp, isDailyOrRarer, recentDailySlots, RECORD_UNREADABLE } from '../../scripts/cron-ledger.mjs'
+import { catchUp, catchupKind, isDailyOrRarer, missableSlots, RECORD_UNREADABLE } from '../../scripts/cron-ledger.mjs'
 import { compileCron, dispatchArgs } from '../../scripts/cron-scheduler.mjs'
 
 const SECRET = 'test-secret-never-a-real-one'
@@ -56,6 +56,8 @@ let url: string
 let sent: string[]
 let recordUp: boolean
 let deployment: string
+/** A worker from before intraday jobs had their own record: it ignores `kind` and does not answer with it. */
+let oldWorker: boolean
 /** What the fake worker does with a job request. Default: answer 200. */
 let onJob: (url: string, res: http.ServerResponse) => void
 const running = new Set<ChildProcess>()
@@ -76,10 +78,11 @@ beforeAll(async () => {
         new NextRequest(`http://worker${req.url}`, {
           method: 'POST',
           headers: { authorization: req.headers.authorization ?? '' },
-          body,
+          body: oldWorker ? JSON.stringify({ ...JSON.parse(body), kind: undefined }) : body,
         }),
       )
-      return void res.writeHead(answer.status, { 'content-type': 'application/json' }).end(await answer.text())
+      const text = await answer.text()
+      return void res.writeHead(answer.status, { 'content-type': 'application/json' }).end(oldWorker ? text.replace(/,"kind":"\w+"/, '') : text)
     }
     // Asking which deployment is serving is not a job.
     if (req.url === '/api/af-debug/sha') return void res.writeHead(200).end(JSON.stringify({ deploymentId: deployment }))
@@ -113,6 +116,7 @@ beforeEach(() => {
   sent = []
   recordUp = true
   deployment = 'one'
+  oldWorker = false
   onJob = (_url, res) => void res.writeHead(200).end('{}')
 })
 
@@ -171,6 +175,11 @@ function recordKeptSince(at: Date) {
     createdAt: at,
   })
 }
+/** The same for intraday jobs, which have a record of their own. */
+function intradayKeptSince(at: Date) {
+  const cacheKey = 'cron-dispatch:v1:intraday:since'
+  store.rows.set(cacheKey, { cacheKey, data: {}, expiresAt: new Date(at.getTime() + 90 * 86_400_000), createdAt: at })
+}
 const yesterday = () => new Date(slot.getTime() - 86_400_000)
 const count = (p: string) => sent.filter((u) => u === p).length
 
@@ -223,6 +232,52 @@ describe('a scheduler restart in the middle of a daily schedule', () => {
     await restartScheduler()
     expect(count(DAILY_A)).toBe(1)
     expect(count(DAILY_B)).toBe(1)
+  }, 60_000)
+})
+
+describe('a scheduler restart in the middle of a six-hourly schedule', () => {
+  const SIX_A = '/api/cron/six-a'
+  const SIX_B = '/api/cron/six-b?x=1'
+  const h = slot.getUTCHours()
+  const expr = `${slot.getUTCMinutes()} ${[h, h + 6, h + 12, h + 18].map((x) => x % 24).sort((a, b) => a - b).join(',')} * * *`
+  const sixHourly = () => start('cron-dispatch.mjs', ['--schedule', expr, '--slot', slot.toISOString()])
+  beforeEach(() => {
+    const crons = [SIX_A, SIX_B].map((p) => ({ path: p, schedule: expr }))
+    fs.writeFileSync(path.join(root, 'cron-schedule.json'), JSON.stringify({ crons }))
+    recordKeptSince(yesterday())
+  })
+
+  it('sends the job that was still waiting, once, and not the one still running (2026-12-24, 06:00 and 12:07)', async () => {
+    intradayKeptSince(yesterday())
+    onJob = (u, res) => void (u === SIX_A || res.writeHead(200).end('{}')) // A is still running
+    const before = sixHourly()
+    await until('job A to be sent', () => count(SIX_A) === 1, () => before.out)
+    before.child.kill('SIGTERM')
+    await before.closed
+    expect(sent).toEqual([SIX_A])
+
+    await restartScheduler()
+    await restartScheduler()
+    expect(count(SIX_A)).toBe(1)
+    expect(count(SIX_B)).toBe(1)
+  }, 60_000)
+
+  it('does not send one from before intraday jobs were recorded, though daily ones already were', async () => {
+    const out = await restartScheduler()
+    expect(count(SIX_A) + count(SIX_B)).toBe(0)
+    expect(out).toContain('due before sent jobs were recorded')
+  }, 60_000)
+
+  it('sends nothing on the word of a worker that does not know the intraday record', async () => {
+    oldWorker = true
+    await restartScheduler()
+    expect(count(SIX_A) + count(SIX_B)).toBe(0)
+  }, 60_000)
+
+  it('still sends a firing on its own schedule through that worker', async () => {
+    oldWorker = true
+    expect(await sixHourly().closed).toBe(0)
+    expect(sent).toEqual([SIX_A, SIX_B])
   }, 60_000)
 })
 
@@ -303,25 +358,72 @@ describe('when the record cannot be read', () => {
     expect(left).toEqual(slots)
     expect(lines.at(-1)).toContain('gave up on 2 firing(s): a | b')
   })
+
+  it('a firing that waited until its next one was near is left to that one', async () => {
+    const asked: string[] = []
+    let clock = 0
+    const left = await catchUp({
+      slots: [{ expr: 'a', slot }, { expr: 'late', slot, until: 100 }, { expr: 'b', slot, until: 1_000 }],
+      sleep: async () => {},
+      log: () => {},
+      now: () => clock,
+      dispatch: async (s: { expr: string }) => {
+        asked.push(s.expr)
+        clock = 100
+        return 0
+      },
+    })
+    expect(asked).toEqual(['a', 'b'])
+    expect(left).toEqual([])
+  })
 })
 
 describe('which firings are looked back for', () => {
   const compiled = ['10 5 * * *', '0 7 * * *', '0 12 * * *', '0 * * * *', '10 3,9 * * *', '0 */6 * * *', '0 4 * * 3'].map(
     (expr) => ({ expr, matches: compileCron(expr) }),
   )
-  const at = (iso: string) => recentDailySlots(compiled, new Date(iso)).map((s) => `${s.expr} @ ${s.slot.toISOString()}`)
+  const at = (iso: string) => missableSlots(compiled, new Date(iso)).map((s) => `${s.expr} @ ${s.slot.toISOString()}`)
 
-  it('the 2026-12-11 outage: every daily job of that morning, oldest first', () => {
+  it('the 2026-12-11 outage: every daily job of that morning, and the last of each intraday one, oldest first', () => {
     expect(at('2026-12-11T13:19:09Z')).toEqual([
       '10 5 * * * @ 2026-12-11T05:10:00.000Z',
       '0 7 * * * @ 2026-12-11T07:00:00.000Z',
+      '10 3,9 * * * @ 2026-12-11T09:10:00.000Z',
       '0 12 * * * @ 2026-12-11T12:00:00.000Z',
+      '0 */6 * * * @ 2026-12-11T12:00:00.000Z',
     ])
   })
 
   it('includes the minute it started in, a weekly job on its day, and nothing older than 12 hours', () => {
-    expect(at('2026-12-16T04:00:30Z')).toEqual(['0 4 * * 3 @ 2026-12-16T04:00:00.000Z'])
-    expect(at('2026-12-12T01:00:00Z')).toEqual([])
+    const daily = (iso: string) => at(iso).filter((s) => !/\*\/6|3,9/.test(s))
+    expect(daily('2026-12-16T04:00:30Z')).toEqual(['0 4 * * 3 @ 2026-12-16T04:00:00.000Z'])
+    expect(daily('2026-12-12T01:00:00Z')).toEqual([])
+  })
+
+  it('a six-hourly firing until 45 minutes before the next one, and never an older one', () => {
+    const six = (iso: string) => at(iso).filter((s) => s.startsWith('0 */6'))
+    expect(six('2026-12-24T12:08:00Z')).toEqual(['0 */6 * * * @ 2026-12-24T12:00:00.000Z'])
+    expect(six('2026-12-24T17:14:59Z')).toEqual(['0 */6 * * * @ 2026-12-24T12:00:00.000Z'])
+    expect(six('2026-12-24T17:15:00Z')).toEqual([])
+  })
+
+  it('every schedule in cron-schedule.json that fires at least three hours apart, and no other', () => {
+    const { crons } = JSON.parse(fs.readFileSync('cron-schedule.json', 'utf8')) as { crons: { schedule: string }[] }
+    const kinds = Object.fromEntries(crons.map((c) => [c.schedule, catchupKind(c.schedule)]))
+    for (const [expr, kind] of Object.entries(kinds)) {
+      // Measured from the schedule itself over a week, not from the rule under test.
+      const matches = compileCron(expr)
+      const fires: number[] = []
+      for (let t = Date.UTC(2026, 11, 21); t < Date.UTC(2026, 11, 28); t += MINUTE) if (matches(new Date(t))) fires.push(t)
+      const gap = Math.min(...fires.slice(1).map((t, i) => t - fires[i]))
+      expect([expr, kind !== null], expr).toEqual([expr, fires.length === 1 || gap >= 3 * 60 * MINUTE])
+    }
+    expect(kinds).toMatchObject({ '0 */6 * * *': 'intraday', '0 */3 * * *': 'intraday', '10 3,9 * * *': 'intraday', '0 7 * * *': 'daily', '0 * * * *': null, '0 14-19 * * 2': null })
+  })
+
+  it('a step that does not divide the day is judged by its short gap at midnight', () => {
+    expect(catchupKind('0 */5 * * *')).toBe('intraday') // 20:00 -> 00:00
+    expect(catchupKind('0 */11 * * *')).toBeNull() // 22:00 -> 00:00
   })
 
   it('counts daily and weekly schedules, not ones that fire again the same day', () => {
@@ -342,9 +444,9 @@ describe('POST /api/cron/dispatch-claim', () => {
   const good = { path: DAILY_A, slot: slot.toISOString(), owner: 'one', catchup: false }
 
   it('gives a firing to one dispatcher, and repeats its answer to that same one', async () => {
-    expect(await (await ask(good)).json()).toEqual({ ok: true, claimed: true })
-    expect(await (await ask(good)).json()).toEqual({ ok: true, claimed: true })
-    expect(await (await ask({ ...good, owner: 'two' })).json()).toEqual({ ok: true, claimed: false, reason: 'already-sent' })
+    expect(await (await ask(good)).json()).toEqual({ ok: true, claimed: true, kind: 'daily' })
+    expect(await (await ask(good)).json()).toEqual({ ok: true, claimed: true, kind: 'daily' })
+    expect(await (await ask({ ...good, owner: 'two' })).json()).toEqual({ ok: true, claimed: false, kind: 'daily', reason: 'already-sent' })
   })
 
   it('refuses a wrong secret and a malformed firing', async () => {
