@@ -81,7 +81,7 @@
       "schedule": "0 9 * * *"
     },
     {
-      "path": "/api/cron/sync-player-images?sport=NCAAF&limit=500&scope=players",
+      "path": "/api/cron/sync-player-images?sport=NCAAF&limit=250&scope=players",
       "schedule": "10 9 * * *"
     },
     {

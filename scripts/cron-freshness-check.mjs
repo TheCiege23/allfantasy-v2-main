@@ -235,7 +235,9 @@ export const PROBES = {
    * shared column hides, so these two get heartbeats keyed on the requested sport.
    */
   '/api/cron/sync-player-images?sport=NFL&limit=500&scope=players': { heartbeat: 'cron-sync-player-images-nfl' },
-  '/api/cron/sync-player-images?sport=NCAAF&limit=500&scope=players': { heartbeat: 'cron-sync-player-images-ncaaf' },
+  /* 250 a pass, not 500: this sport always has a full page to fill AND a full page to refresh, and
+     1,000 lookups never fitted the route's 240s, so it reported PARTIAL every night. */
+  '/api/cron/sync-player-images?sport=NCAAF&limit=250&scope=players': { heartbeat: 'cron-sync-player-images-ncaaf' },
   /*
    * ⚠ `lastUpdatedAt`, NOT `createdAt`. This job UPSERTS, so `createdAt` freezes at first insert
    * and never moves again no matter how many times the row is refreshed.

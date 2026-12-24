@@ -138,6 +138,39 @@ const TIME_BUDGET_MS = 240_000;
 /** Courtesy delay between provider lookups, matching the script this replaces. */
 const PROVIDER_DELAY_MS = 250;
 
+/*
+ * WHERE THE FILL PASS LEFT OFF, PER SPORT. Every run resumes here; until 2026-12-24 only a
+ * `?backfill=1` run did. A scheduled run took the players with the oldest `lastSyncedAt`, which a
+ * failed lookup does not move, so the college sweep retried the same 500 players nobody has a photo of
+ * every night while about 27,500 others waited (production: 500 failures a night, 3 photos in 9 days).
+ *
+ * Best effort: a bookmark that cannot be read or saved costs a repeated page, never the run.
+ */
+const photoCursorKey = (sport: string) => "player-photo-sweep:v1:" + sport;
+
+async function readPhotoCursor(sport: string) {
+  try {
+    const row = await prisma.sportsDataCache.findUnique({ where: { cacheKey: photoCursorKey(sport) } });
+    return readPhotoSweepCursor(row && row.expiresAt > new Date() ? row.data : null);
+  } catch {
+    return readPhotoSweepCursor(null);
+  }
+}
+
+async function savePhotoCursor(sport: string, data: ReturnType<typeof readPhotoSweepCursor>) {
+  try {
+    const cacheKey = photoCursorKey(sport);
+    const expiresAt = new Date(Date.now() + 30 * 86_400_000);
+    await prisma.sportsDataCache.upsert({
+      where: { cacheKey },
+      create: { cacheKey, data, expiresAt },
+      update: { data, expiresAt },
+    });
+  } catch (err) {
+    console.warn("[cron/sync-player-images] sweep bookmark not saved:", err instanceof Error ? err.message : String(err));
+  }
+}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 interface PassSummary {
@@ -567,25 +600,17 @@ async function handle(req: NextRequest) {
          */
         const priorityPositions = FANTASY_POSITIONS_BY_SPORT[sport];
 
-        // This mode is scoped to the four pro sports and explicitly requested backfills.
-        const resumePhotos = initializeIdentities && ['NFL', 'NBA', 'NHL', 'MLB'].includes(sport);
-        const photoCursorKey = 'player-photo-sweep:v1:' + sport;
-        const cursorRow = resumePhotos ? await prisma.sportsDataCache.findUnique({ where: { cacheKey: photoCursorKey } }).catch(() => null) : null;
-        const savedCursor = readPhotoSweepCursor(cursorRow && cursorRow.expiresAt > new Date() ? cursorRow.data : null);
+        const savedCursor = await readPhotoCursor(sport);
         const page = (where: Prisma.PlayerWhereInput, cursor: string | null, take: number, excluded: string[] = []) =>
           readPhotoSweepPage(cursor, take, (range, pageTake) => prisma.player.findMany({
             where: { ...where, id: { ...range, ...(excluded.length ? { notIn: excluded } : {}) } },
             take: pageTake, orderBy: { id: 'asc' }, select: canonicalSelect,
           }));
         const priorityWhere = { sport, imageUrl: null, active: true, team: { not: null }, position: { in: priorityPositions ?? [] } };
-        const priority = priorityPositions
-          ? resumePhotos ? await page(priorityWhere, savedCursor.priority, limit)
-            : await prisma.player.findMany({ where: priorityWhere, take: limit, orderBy: { lastSyncedAt: 'asc' }, select: canonicalSelect })
-          : [];
+        const priority = priorityPositions ? await page(priorityWhere, savedCursor.priority, limit) : [];
         const backfillRoom = limit - priority.length;
         const backfill = backfillRoom > 0
-          ? resumePhotos ? await page({ sport, imageUrl: null }, savedCursor.general, backfillRoom, priority.map(p => p.id))
-            : await prisma.player.findMany({ where: { sport, imageUrl: null, ...(priority.length ? { id: { notIn: priority.map(p => p.id) } } : {}) }, take: backfillRoom, orderBy: { lastSyncedAt: 'asc' }, select: canonicalSelect })
+          ? await page({ sport, imageUrl: null }, savedCursor.general, backfillRoom, priority.map(p => p.id))
           : [];
 
         const missing = [...priority, ...backfill];
@@ -651,14 +676,8 @@ async function handle(req: NextRequest) {
           fill = await resolveBatch(missing, sport, deadline, {
             skipCache: false,
           });
-          if (resumePhotos && fill.lastAttemptedId) {
-            const data = advancePhotoSweepCursor(savedCursor, priority.map(p => p.id), missing.map(p => p.id), fill.lastAttemptedId);
-            const expiresAt = new Date(Date.now() + 30 * 86400000);
-            await prisma.sportsDataCache.upsert({
-              where: { cacheKey: photoCursorKey },
-              create: { cacheKey: photoCursorKey, data, expiresAt },
-              update: { data, expiresAt },
-            });
+          if (fill.lastAttemptedId) {
+            await savePhotoCursor(sport, advancePhotoSweepCursor(savedCursor, priority.map(p => p.id), missing.map(p => p.id), fill.lastAttemptedId));
           }
           const rest = await resolveBatch(stalePlayers, sport, deadline, {
             skipCache: true,
