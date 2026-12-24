@@ -380,14 +380,17 @@ async function run() {
       assert.equal(E.RAILWAY_SERVICE_NAME,'salary-cap-worker')
       const chain=require('./salary-cap-same-league.cjs')
       for(const sport of sports){
-        await require('./salary-cap-staging-ui.cjs')({browser,uid:managers[0],login,db,sport,mobile:false,
-          continueLeague:async league=>{
-            try{await chain({league,db,managers,login,play})}
+        const continueLeague=async (league,bid,rookieVisit)=>{
+            try{await chain({league,db,managers,login,play,bid,rookieVisit})}
             finally{
               await db.playerWeeklyScore.deleteMany({where:{playerId:{startsWith:'test-'+league.id+'-'}}})
               await db.draftPoolCache.deleteMany({where:{leagueId:league.id}})
             }
-          }})
+          }
+        if(E.CAP_QA_FULL){
+          assert.equal(sports.length,1)
+          await require('./salary-cap-staging-phones.cjs')(login,managers[0],[{sport,chain:continueLeague}],browser)
+        }else await require('./salary-cap-staging-ui.cjs')({browser,uid:managers[0],login,db,sport,mobile:false,continueLeague})
       }
       return
     }

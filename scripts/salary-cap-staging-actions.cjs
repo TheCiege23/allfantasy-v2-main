@@ -150,12 +150,13 @@ module.exports = async function actions({ leagueId, owners, ids, sport, position
     const signed = await db.playerContract.findFirst({where:{leagueId,playerId:add.playerId}})
     assert.ok(signed && signed.rosterId===ids[2] && signed.salary>0 && signed.yearsTotal>0,'waiver status '+claim?.status)
   }
-  async function live() {
+  async function live(expected=210) {
+    if (!clients.has(0)) clients.set(0,(await login(owners[0])).request)
     assert.equal(E.CAP_QA_LIVE, '1')
     const userId = owners[0]
     await db.userTokenBalance.upsert({where:{userId},create:{userId,balance:100},update:{balance:100}})
     const body = new FormData()
-    body.set('message','For my '+sport+' salary cap dynasty league, explain in two sentences how our cap growth affects keeping veterans versus rookies. Include the current league cap amount from my settings.')
+    body.set('message','For my '+sport+' salary cap dynasty league, explain in two sentences how our cap growth affects keeping veterans versus rookies. Include the current base cap amount before rollover from my settings.')
     body.set('leagueId',leagueId)
     body.set('sport',sport)
     const requestId = require('node:crypto').randomUUID()
@@ -176,8 +177,9 @@ module.exports = async function actions({ leagueId, owners, ids, sport, position
     const providers = data?.meta?.providerStatus ?? {}
     const text = String(data?.response || '')
     log(sport,'provider',res.status,JSON.stringify(providers).slice(0,140),String(data?.code||data?.source||'').slice(0,45),text.length,
-      data?.meta?.leagueGrounding?.leagueId===leagueId,/210/.test(text))
-    assert.ok(res.ok && data?.meta?.leagueGrounding?.leagueId===leagueId && text.length>30 && Object.values(providers).some(x=>/^(ok|success|completed|available|used)$/i.test(String(x))) && /210/.test(text),'no verified live cap reply')
+      data?.meta?.leagueGrounding?.leagueId===leagueId,text.includes(String(expected)))
+    assert.ok(res.ok && data?.meta?.leagueGrounding?.leagueId===leagueId && text.length>30 && Object.values(providers).some(x=>/^(ok|success|completed|available|used)$/i.test(String(x))) && text.includes(String(expected)),'no verified live cap reply')
+    return text
   }
   return { api, control, cron, controls, exercise, create, trade, waivers, live }
 }

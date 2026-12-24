@@ -10,7 +10,7 @@ const { startScheduledDynastyDrafts }=require('../lib/draft/startScheduledRedraf
 const { resolveDraftPoolCacheContext }=require('../lib/draft-room/ensureDraftPoolReady')
 const { buildSalaryCapContextForChimmy }=require('../lib/salary-cap/ai/salaryCapContextForChimmy')
 
-module.exports=async function chain({league,db,managers,login,play}){
+module.exports=async function chain({league,db,managers,login,play,bid,rookieVisit}){
   const {id:leagueId,sport,season:year}=league
   const log=(...args)=>console.log('CAP_CHAIN',sport,leagueId,...args)
   const pos={NFL:'QB',NCAAF:'QB',NHL:'C',NBA:'PG',NCAAB:'PG',SOCCER:'FWD',MLB:'OF'}[sport]
@@ -83,7 +83,10 @@ module.exports=async function chain({league,db,managers,login,play}){
     const nominator=order[current.auctionState.nominationOrderIndex%size]
     const winner=order[(n+1)%size]
     const amount=n<size?12+n:3
-    if(n===0){
+    if(bid&&winner===ids[0]&&n<size){
+      await post(ids.indexOf(nominator),draft+'auction/nominate',vet)
+      await bid({leagueId,room:room.id,auction:true,bidder:winner})
+    }else if(n===0){
       await post(ids.indexOf(nominator),draft+'auction/nominate',vet)
       await post(ids.indexOf(winner),draft+'auction/bid',{amount,contractYears:3})
     }else{
@@ -155,6 +158,11 @@ module.exports=async function chain({league,db,managers,login,play}){
   assert.equal(live.status,'in_progress','start '+JSON.stringify(start).slice(0,120))
   assert.deepEqual(live.slotOrder.map(s=>s.rosterId),lottery.slotOrder.map(s=>s.rosterId))
   log('rookie',live.id,method,live.rounds)
+  if(rookieVisit){
+    const actions=await require('./salary-cap-staging-actions.cjs')({leagueId,owners:managers,ids,sport,position:pos,login})
+    await rookieVisit({leagueId,room:live.id,auction:method==='auction',rookie:true,
+      live:process.env.CAP_QA_LIVE==='1'?()=>actions.live(315):null})
+  }
   for(let n=0;n<live.rounds*size;n++){
     const slot=method==='auction'?(await findRoom(live.id)).auctionState.nominationOrderIndex:
       method==='snake'&&Math.floor(n/size)%2?size-1-n%size:n%size
@@ -189,6 +197,7 @@ module.exports=async function chain({league,db,managers,login,play}){
     const event=await db.domainEvent.findUnique({where:{idempotencyKey:'draft.completed:'+session.id}})
     assert.equal(event?.leagueId,leagueId,'OS missing draft event')
   }
+  log('OS',room.id,live.id)
   await play(db,leagueId,next.id,managers,pos,false,{year,roster:opened.rounds+live.rounds})
   const titles=await db.leagueChampionship.findMany({where:{leagueId}})
   assert.deepEqual(titles.map(t=>t.season).sort(),[year,year+1])

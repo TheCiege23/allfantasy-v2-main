@@ -38,12 +38,19 @@ async function bridge({host,cookies},rows){
       const path=new URL(req.url,origin)
       const full=!!E.CAP_QA_FULL
       const p=path.pathname
+      if(path.origin===origin&&req.method==='POST'&&p==='/api/chat/chimmy'&&server.live){
+        const ask=server.live
+        server.live=null
+        const reply=await ask()
+        res.writeHead(200,{'content-type':'text/plain','cache-control':'no-store'}).end(reply)
+        return
+      }
       const draft=rows.find(r=>p.startsWith('/api/leagues/'+r.leagueId+'/draft/'))
       const create=full&&req.method==='POST'&&p==='/api/leagues'
       const update=full&&draft&&(
         req.method==='POST'&&(/\/draft\/(controls|auction\/bid)$/.test(p))||
         req.method==='PATCH'&&p.endsWith('/draft/settings'))
-      const read=req.method==='GET'&&(allowed.has(p)||p.startsWith('/_next/static/')||
+      const read=req.method==='GET'&&(allowed.has(p)||rows.some(r=>r.room&&[('/draft/'+r.room+'/auction'),('/drafts/'+r.room)].includes(p))||p.startsWith('/_next/static/')||
          p==='/api/auth/session'||p.startsWith('/api/leagues/')&&rows.some(r=>p.startsWith('/api/leagues/'+r.leagueId+'/'))||
          full&&(p==='/create-league'||p==='/league/'+server.created||p==='/api/leagues'||
            p.startsWith('/api/drafts/')&&rows.some(r=>p.startsWith('/api/drafts/'+r.room))))
@@ -179,7 +186,8 @@ async function phone(rows,origin,target,end){
 module.exports=async function devices(login,owner,rows,browser){
   assert.equal(E.RAILWAY_ENVIRONMENT_ID,'f0c7fa84-c1a7-4e5e-803c-f4daaf15439d')
   assert.equal(E.RAILWAY_SERVICE_NAME,'salary-cap-worker')
-  if(E.CAP_QA_FULL)assert.ok(rows.length>=2&&rows.length%2===0)
+  if(E.CAP_QA_CHAIN==='1')assert.equal(rows.length,1)
+  else if(E.CAP_QA_FULL)assert.ok(rows.length>=2&&rows.length%2===0)
   else assert.equal(rows.length,7)
   assert.ok(key&&username,'lab credentials required')
   const dir=await fs.mkdtemp('/tmp/cap-local-')
@@ -225,7 +233,7 @@ module.exports=async function devices(login,owner,rows,browser){
     })
     console.log('CAP_PHONE tunnel ready')
     const end=Date.now()+390000
-    if(E.CAP_QA_DEVICE_RUN!=='1')return
+    if(E.CAP_QA_DEVICE_RUN!=='1'){assert.notEqual(E.CAP_QA_CHAIN,'1');return}
     if(E.CAP_QA_FULL)return await runFull({rows,owner,server,browser})
     for(const target of [
       {browserName:'safari',options:{deviceName:'iPhone 15',osVersion:'17'}},
@@ -260,6 +268,33 @@ async function journey({rows,owner,origin,server,client}){
     }
     throw Error('not observed '+label)
   }
+  const visit=async fixture=>{
+    const {room,auction,rookie,sport}=fixture
+    await db.draftSession.update({where:{id:room},data:{timerEndAt:new Date(Date.now()+180000)}})
+    await client.goto(origin+(auction?'/draft/'+room+'/auction':'/drafts/'+room))
+    if(!rookie){
+      await client.act('bid')
+      await until(async()=>{
+        const s=await db.draftSession.findUniqueOrThrow({where:{id:room}})
+        return s.auctionState.currentBid===12&&s.auctionState.currentBidYears===3&&s.auctionState.currentBidderRosterId===fixture.bidder
+      },'owner bid')
+    }
+    for(const action of ['pause','resume','timer','reset']){
+      server.receipt=null
+      await client.act(action)
+      await until(()=>server.receipt===({timer:'set_timer_seconds',reset:'reset_timer'}[action]||action),action)
+      const state=await db.draftSession.findUniqueOrThrow({where:{id:room}})
+      assert.equal(state.status,action==='pause'?'paused':'in_progress')
+      if(action==='timer')assert.equal(state.timerSeconds,120)
+    }
+    console.log('CAP_DEVICE',sport,rookie?'rookie':'startup','PASS',fixture.leagueId)
+    if(fixture.live){
+      server.live=fixture.live
+      const result=await client.act('live')
+      console.log('CAP_DEVICE',sport,'live PASS',result.length,fixture.leagueId)
+    }
+  }
+  if(rows[0].visitOnly)return visit(rows[0])
   for(const row of rows.filter(r=>!r.rookie)){
     if((E.CAP_QA_DONE||'').split(',').includes(row.sport))continue
     const name='QA Cap '+row.sport+' '+randomUUID().slice(0,8)
@@ -279,6 +314,14 @@ async function journey({rows,owner,origin,server,client}){
       assert.deepEqual([config.startupDraftType,config.startupCap,config.auctionHoldback,config.franchiseTagEnabled],['auction',300,30,true])
       await delay(1400)
       console.log('CAP_DEVICE',row.sport,'created PASS')
+      if(row.chain){
+        step='lifecycle'
+        return await row.chain(league,async data=>{
+          Object.assign(row,data)
+          await visit(row)
+          await client.close?.()
+        })
+      }
       for(const fixture of [row,rows.find(r=>r.sport===row.sport&&r.rookie)]){
         const {room,auction,rookie}=fixture
         const state=()=>db.draftSession.findUniqueOrThrow({where:{id:room}})
@@ -340,6 +383,13 @@ async function runFull({rows,owner,server,browser}){
         return result
       }
     }
+    if(rows[0].chain){
+      const original=rows[0].chain
+      rows[0].chain=(league,bid)=>original(league,bid,async data=>{
+        Object.assign(rows[0],data,{visitOnly:true,chain:null})
+        await runFull({rows,owner,server,browser})
+      })
+    }
     try{await journey({rows,owner,origin:local,server,client})}finally{await page.close()}
     return
   }
@@ -358,7 +408,14 @@ async function runFull({rows,owner,server,browser}){
     assert.ok(Date.now()-started<410000,'device time budget')
     return driver('POST',prefix+path,payload,40000)
   }
+  let closed=false
   const client={
+    async close(){
+      if(closed)return
+      await driver('DELETE',prefix,null,10000)
+      closed=true
+      console.log('CAP_DEVICE closed',platform,Math.round((Date.now()-started)/1000))
+    },
     async goto(url){
       const path=new URL(url).pathname
       // Safari can acknowledge an eager navigation while the previous
@@ -390,9 +447,16 @@ async function runFull({rows,owner,server,browser}){
   try{
     console.log('CAP_DEVICE connected',platform,session.capabilities?.browserName,session.capabilities?.platformName)
     await send('/timeouts',{pageLoad:30000,script:36000})
-    await journey({rows,owner,origin:'http://bs-local.com:'+port,server,client})
+    const open=()=>journey({rows,owner,origin:'http://bs-local.com:'+port,server,client})
+    if(rows[0].chain){
+      const original=rows[0].chain
+      rows[0].chain=(league,bid)=>original(league,bid,async data=>{
+        Object.assign(rows[0],data,{visitOnly:true,chain:null})
+        await runFull({rows,owner,server,browser})
+      })
+    }
+    await open()
   }finally{
-    await driver('DELETE',prefix,null,10000)
-    console.log('CAP_DEVICE closed',platform,Math.round((Date.now()-started)/1000))
+    await client.close()
   }
 }

@@ -49,6 +49,12 @@ async function screen(stage,input){
     if(!id('draft-topbar-open-settings'))await click('draft-topbar-menu-toggle')
   }
   try{
+    if(stage==='live'){
+      const result=await fetch('/api/chat/chimmy',{method:'POST'})
+      const reply=await result.text()
+      check(result.ok&&reply.includes('315')&&reply.length>30,'unverified live response')
+      return {length:reply.length}
+    }
     if(stage==='create'){
       await ready('quick-create-new')
       // The server paints the welcome step before the client is interactive.
