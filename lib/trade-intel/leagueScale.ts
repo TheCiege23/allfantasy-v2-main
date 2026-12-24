@@ -29,6 +29,8 @@
  * trade screen has to say so rather than grade half a deal and call it fair.
  */
 
+import { isFootball, slotNamesOf } from '@/lib/core-app/slotEligibility'
+
 /** Positions the market feed can actually price. Everything else is unpriced. */
 const PRICED_POSITIONS = new Set(['QB', 'RB', 'WR', 'TE'])
 
@@ -74,13 +76,16 @@ export function assessLeagueScale(args: {
   teamCount: number
   /** The league's `roster_positions`. */
   starters: unknown
+  sport?: string | null
 }): LeagueScale | null {
   const { teamCount } = args
-  if (!Array.isArray(args.starters) || args.starters.length === 0 || teamCount < 2) return null
+  // Every number below is football's: the pick curve, the market feed, how many players there are to add.
+  if (!isFootball(args.sport)) return null
+  /* An import that stores `RB:2` lists its IR beside them; Sleeper's list never does. IR is not a roster spot here. */
+  const spots = slotNamesOf(args.starters, args.sport).filter((x) => x && x !== 'IR')
+  if (spots.length === 0 || teamCount < 2) return null
 
-  const slots = args.starters
-    .map((x) => String(x).toUpperCase().trim())
-    .filter((x) => x && !NON_PLAYING.has(x))
+  const slots = spots.filter((x) => !NON_PLAYING.has(x))
 
   const unpriced = slots.filter((s) => {
     /* A flex slot is priced if anything eligible for it is priced. */
@@ -101,7 +106,7 @@ export function assessLeagueScale(args: {
    * Team count still drives the PICK conversion, because a round really is
    * teamCount picks. The two questions want different numbers.
    */
-  const leagueWideRosterSpots = teamCount * args.starters.length
+  const leagueWideRosterSpots = teamCount * spots.length
 
   /*
    * Calibrated against real leagues rather than round numbers:
@@ -127,7 +132,7 @@ export function assessLeagueScale(args: {
   }
   if (scrutiny === 'deep' || scrutiny === 'very-deep') {
     notes.push(
-      `${teamCount} teams hold ${args.starters.length} players each — ${leagueWideRosterSpots} rostered league-wide. Replacement is far worse here than the market assumes, so a starter is harder to replace and a pick is worth less than its round suggests.`,
+      `${teamCount} teams hold ${spots.length} players each — ${leagueWideRosterSpots} rostered league-wide. Replacement is far worse here than the market assumes, so a starter is harder to replace and a pick is worth less than its round suggests.`,
     )
   }
 
@@ -147,7 +152,7 @@ export function assessLeagueScale(args: {
       )} player off the board — still an early-second in the 12-team terms our prices use. Late-round picks are worth far more here than their round name suggests.`,
     )
     notes.push(
-      `Only ${leagueWideRosterSpots} players are rostered across the whole league (${teamCount} teams × ${args.starters.length} spots), so most of the NFL is unrostered. Depth players cost their market price on paper and close to nothing in practice, because the other side can replace them from free agency.`,
+      `Only ${leagueWideRosterSpots} players are rostered across the whole league (${teamCount} teams × ${spots.length} spots), so most of the NFL is unrostered. Depth players cost their market price on paper and close to nothing in practice, because the other side can replace them from free agency.`,
     )
   }
   if (unpriced.length > 0) {

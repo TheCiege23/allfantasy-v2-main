@@ -39,6 +39,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
+import { slotNamesOf } from '@/lib/core-app/slotEligibility'
 import { parseSettingsSnapshot } from '@/lib/league-contract/types'
 import { readAllFantasyAdpForLeague } from '@/lib/adp/readSnapshotForLeague'
 import { getRosterTemplate } from '@/lib/multi-sport/RosterTemplateService'
@@ -271,9 +272,7 @@ function resolveScoringFormat(settingsJson: unknown): 'standard' | 'half_ppr' | 
 function parseStarterSlotCounts(startersJson: unknown): Record<string, number> {
   const out: Record<string, number> = {}
   if (Array.isArray(startersJson)) {
-    for (const slot of startersJson) {
-      if (typeof slot !== 'string') continue
-      const key = slot.toUpperCase()
+    for (const key of slotNamesOf(startersJson.filter((slot) => typeof slot === 'string'))) {
       out[key] = (out[key] ?? 0) + 1
     }
   } else if (startersJson && typeof startersJson === 'object') {

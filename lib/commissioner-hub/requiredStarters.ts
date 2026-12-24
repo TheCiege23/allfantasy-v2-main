@@ -17,6 +17,8 @@
  * Pure: no Prisma.
  */
 
+import { expandProviderRosterPositions } from '@/lib/league/importedLineupTemplate'
+
 const RESERVE_SLOT_KEYS = new Set([
   'BN',
   'BE',
@@ -47,8 +49,10 @@ function normalizeSlotKey(key: string): string {
 
 function sumStarterSlots(raw: unknown): number {
   if (Array.isArray(raw)) {
-    return raw.filter((slot) => {
-      const key = normalizeSlotKey(String(slot))
+    // ESPN, Yahoo, Fantrax and Fleaflicker store `RB:2`. Counted as one slot, a nine-man lineup needed seven, and a
+    // team with two empty spots passed.
+    return expandProviderRosterPositions(raw).filter((slot) => {
+      const key = normalizeSlotKey(slot)
       return key && !RESERVE_SLOT_KEYS.has(key)
     }).length
   }

@@ -376,7 +376,10 @@ export interface RawScheduleGameRow {
 
 export interface LeagueRosterSettingsFacts {
   rosterSize: number | null
+  /** One name per slot, bench included. Outside football it is the list the platform stored, which may be `SS:1`. */
   starterSlots: string[] | null
+  /** The league stores slot counts (`RB:2`), so `starterSlots` is not in lineup order: never index it by starter. */
+  starterSlotsUnordered?: boolean
   irSlots: number | null
   taxiSlots: number | null
 }

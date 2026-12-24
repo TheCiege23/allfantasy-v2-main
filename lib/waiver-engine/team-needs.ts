@@ -162,7 +162,8 @@ export function mapSlotToPositions(slot: string): string[] {
    * worth the whole league median.
    */
   if (s === 'DEF' || s === 'DST' || s === 'D/ST') return ['DEF', 'DST', 'D/ST']
-  if (s === 'FLEX' || s === 'RB/WR/TE') return ['RB', 'FB', 'WR', 'TE']
+  if (s === 'FLEX' || s === 'RB/WR/TE' || s === 'WRRB_WRT') return ['RB', 'FB', 'WR', 'TE']
+  if (s === 'WRRB_FLEX') return ['RB', 'FB', 'WR']
   if (s === 'SUPER_FLEX' || s === 'SF' || s === 'QB/RB/WR/TE') return ['QB', 'RB', 'FB', 'WR', 'TE']
   if (s === 'REC_FLEX' || s === 'WR/TE') return ['WR', 'TE']
   /*

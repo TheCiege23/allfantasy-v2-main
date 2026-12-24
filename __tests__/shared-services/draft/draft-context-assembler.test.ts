@@ -158,6 +158,17 @@ describe('buildDraftDecisionContext', () => {
     expect(ctx.is2QB).toBe(false)
   })
 
+  it.each([
+    ['a superflex named by its counts (Yahoo)', ['QB:1', 'RB:2', 'WR:2', 'TE:1', 'Q/W/R/T:1', 'BN:6'], true, false],
+    ['two quarterbacks counted, not listed (ESPN)', ['QB:2', 'RB:2', 'WR:2', 'TE:1', 'BE:6'], false, true],
+    ['one quarterback', ['QB:1', 'RB:2', 'WR:2', 'TE:1', 'BE:6'], false, false],
+  ])('🛑 reads slot counts: %s', async (_name, starters, isSF, is2QB) => {
+    mockLeagueFindUnique.mockResolvedValue({ ...BASE_LEAGUE, starters })
+    mockDraftSessionFindUnique.mockResolvedValue(BASE_SESSION)
+    const ctx = await buildDraftDecisionContext({ leagueId: 'league-1', rosterId: 'roster-1' })
+    expect({ isSF: ctx.isSF, is2QB: ctx.is2QB }).toEqual({ isSF, is2QB })
+  })
+
   it('resolves the real roster template format via isIdpLeague, not a hardcoded standard (Phase 32)', async () => {
     // Phase 32 real finding: this call previously hardcoded 'standard' as the formatType
     // argument to getRosterTemplate, meaning even a real IDP league's roster template

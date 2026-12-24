@@ -362,7 +362,7 @@ export async function buildStartSitScenario(
   for (const [index, id] of (roster.starterIds ?? []).entries()) {
     if (!locks.started.has(id)) continue
     const entry = priced.get(id)
-    if (!entry || entry.projectedPoints == null || !DEFAULT_SLOT_ELIGIBILITY[startingSlots[index]?.toUpperCase() ?? '']?.includes(entry.position.toUpperCase())) {
+    if (world.league.rosterSettings.starterSlotsUnordered || !entry || entry.projectedPoints == null || !DEFAULT_SLOT_ELIGIBILITY[startingSlots[index]?.toUpperCase() ?? '']?.includes(entry.position.toUpperCase())) {
       return startSitUnresolved('unknown_slots', 'An already-started starter could not be priced or placed. No whole-lineup start/sit comparison was computed.')
     }
     fixed.set(index, id)

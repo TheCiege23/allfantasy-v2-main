@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { isFootball } from '@/lib/core-app/slotEligibility'
 import { detectIdpLeague, detectKickerLeague, type IdpLeagueValuationContext } from '@/lib/idp-kicker-values'
 import { loadLeagueIdpVorp } from '@/lib/idp-projections/leagueIdpVorp'
 import { resolveLeagueKickerValue } from '@/lib/kicker-values/leagueKickerValue'
@@ -129,8 +130,9 @@ export async function loadIdpKickerValueSlice(args: IdpKickerSliceArgs): Promise
   }
 
   const positions = args.rosterPositions ?? []
-  const hasIdp = detectIdpLeague([...positions].map(String))
-  const hasKicker = detectKickerLeague([...positions].map(String))
+  // Football's slots only: a baseball league's `SS` is a shortstop.
+  const hasIdp = isFootball(sport) && detectIdpLeague([...positions].map(String))
+  const hasKicker = isFootball(sport) && detectKickerLeague([...positions].map(String))
 
   /*
    * ✅ THE CHEAP EXIT. Four leagues in five stop here, before a single query. This is checked on

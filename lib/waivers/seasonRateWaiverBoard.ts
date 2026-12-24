@@ -2,7 +2,7 @@ import type { PrismaClient } from '@prisma/client'
 
 import { findMyRoster } from '@/lib/core-app/myRoster'
 import { canFillSlotForSport, isStartableInSport } from '@/lib/core-app/sportSlotEligibility'
-import { startingSlots } from '@/lib/core-app/slotEligibility'
+import { startingSeats } from '@/lib/core-app/slotEligibility'
 import { extractScoringSettings } from '@/lib/projections/leagueScoring'
 
 import {
@@ -98,7 +98,7 @@ export async function loadSeasonRateWaiverBoard(args: {
   const scoring = extractScoringSettings(league.settings)
   if (!onBoard && basis === 'season_per_game_league' && !scoring) return empty('no_scoring_settings', plan)
 
-  const slots = startingSlots(league.settings)
+  const slots = startingSeats(league.settings, sport)
   if (!slots || slots.length === 0) return empty('no_slots', plan)
 
   const mine = await findMyRoster(prisma, league.id, userId)

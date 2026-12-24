@@ -39,6 +39,7 @@ import { IDPRosterPanel } from '@/app/idp/components/settings/IDPRosterPanel'
 import { IDPAIPanel } from '@/app/idp/components/settings/IDPAIPanel'
 import { DeleteLeagueFromAfPanel } from './DeleteLeagueFromAfPanel'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { slotNamesOf } from '@/lib/core-app/slotEligibility'
 import { seatInviteUrl } from '@/lib/league-join/joinLanding'
 import { checkTeamName, MAX_TEAM_NAME_LENGTH } from '@/lib/league/myTeamEdit'
 import { importedPlatformLabel } from '@/lib/dashboard/platform-label'
@@ -183,7 +184,7 @@ function RosterSettingsReadonlyPanel({ ctx }: { ctx: SubPanelContext }) {
   const { t } = useLanguage()
   const bundle = useMemo(() => getSleeperLikeBundle(ctx.league.settings), [ctx.league.settings])
   const settings = useMemo(() => getSettingsRecord(ctx.league.settings), [ctx.league.settings])
-  const rosterPositions = (bundle.roster_positions as string[] | undefined) ?? []
+  const rosterPositions = useMemo(() => slotNamesOf(bundle.roster_positions, ctx.league.sport), [bundle, ctx.league.sport])
   const groups = useMemo(() => groupRosterSlotCounts(rosterPositions), [rosterPositions])
   const [tab, setTab] = useState<'spots' | 'limits'>('spots')
   const reserveSlots = bundle.reserve_slots ?? settings.reserve_slots

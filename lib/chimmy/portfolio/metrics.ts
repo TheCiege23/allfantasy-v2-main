@@ -1,12 +1,13 @@
-import { canFillSlot, lineupSeatsFromSettings } from '@/lib/core-app/slotEligibility'
+import { canFillSlot, lineupSeatsFromSettings, startingSeats } from '@/lib/core-app/slotEligibility'
 import type { PortfolioMetric, PortfolioTeam } from './types'
 
 export const leaguePercentile = (rank: number, outOf: number) => outOf > 1 ? Math.round(100 * (outOf - rank) / (outOf - 1)) : null
 
 /** Roster structure, not a second player valuation model. IR/taxi never count as active depth. */
-export function rosterStructure(slots: string[] | null, players: Array<{ id: string; position: string | null; reserve: boolean }>): PortfolioMetric[] {
-  const seats = slots ? lineupSeatsFromSettings({ roster_positions: slots }) : null
-  if (!slots?.length || !seats) return [{ key: 'depth', label: 'Backup coverage', value: null, detail: 'Starting-slot eligibility is unavailable for this format.' }]
+export function rosterStructure(stored: string[] | null, players: Array<{ id: string; position: string | null; reserve: boolean }>): PortfolioMetric[] {
+  const settings = { roster_positions: stored }
+  const slots = lineupSeatsFromSettings(settings) ? startingSeats(settings) : null
+  if (!slots) return [{ key: 'depth', label: 'Backup coverage', value: null, detail: 'Starting-slot eligibility is unavailable for this format.' }]
   const active = players.filter(p => !p.reserve && p.position).sort((a, b) => a.id.localeCompare(b.id))
   // Bipartite matching avoids assigning a flex player twice or greedily losing overlapping slots.
   const assignment = new Map<string, number>()

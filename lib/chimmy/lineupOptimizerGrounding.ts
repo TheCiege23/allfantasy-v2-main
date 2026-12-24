@@ -279,7 +279,7 @@ export async function buildLineupOptimization(
     if (!locks.started.has(id)) continue
     const entry = priced.get(id)
     if (!entry || entry.projectedPoints == null) return unresolved('locked_starter_unpriced', 'A starter whose game has started has no projection. A complete remaining lineup comparison cannot be computed.')
-    if (!DEFAULT_SLOT_ELIGIBILITY[startingSlots[index]?.toUpperCase() ?? '']?.includes(entry.position.toUpperCase())) {
+    if (world.league.rosterSettings.starterSlotsUnordered || !DEFAULT_SLOT_ELIGIBILITY[startingSlots[index]?.toUpperCase() ?? '']?.includes(entry.position.toUpperCase())) {
       return unresolved('unknown_slots', 'The placement of an already-started player could not be verified. No swap was computed.')
     }
     fixed.set(index, id)

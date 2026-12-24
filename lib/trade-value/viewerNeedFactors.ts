@@ -250,7 +250,7 @@ export async function loadViewerNeedFactors(args: {
 }): Promise<NeedFactors> {
   const { give, get } = args
   try {
-    const requirements: SlotRequirements | null = readSlotRequirements(args.starters)
+    const requirements: SlotRequirements | null = readSlotRequirements(args.starters, args.sport)
     if (!requirements) return none(give, get, "this league's starting lineup, so roster need is not priced")
 
     const viewer = await resolveViewerLeagueRoster(args.leagueId, args.userId)
@@ -280,7 +280,7 @@ export async function loadRosterNeedFactors(args: {
 }): Promise<NeedFactors> {
   const { give, get } = args
   try {
-    const requirements: SlotRequirements | null = readSlotRequirements(args.starters)
+    const requirements: SlotRequirements | null = readSlotRequirements(args.starters, args.sport)
     if (!requirements) return none(give, get, "this league's starting lineup, so roster need is not priced")
     // A roster named directly has no claimed team, so no record: the learned need premium only, never posture.
     const learned = await learnedInputsFor({ book: args.book ?? null, leagueId: args.leagueId, teamExternalId: null, get, sport: args.sport }).catch(() => null)

@@ -3,6 +3,7 @@ import 'server-only'
 import { resolveNames } from '@/lib/ai-payload/resolveAiTeamContext'
 import { FOREIGN_IDS_UNREADABLE } from '@/lib/core-app/foreignIdSpaceCopy'
 import { espnSportOf, isForeignIdSpace } from '@/lib/core-app/rosterIdSpace'
+import { startingSeats } from '@/lib/core-app/slotEligibility'
 import { resolveCanonicalWorld } from '@/lib/decision-os/world'
 import type { CanonicalWorld } from '@/lib/decision-os/world/facts'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
@@ -126,7 +127,7 @@ export async function buildBaselineLineupContext(
   if (isForeignIdSpace(world.provenance?.provider, espnSportOf(world.provenance?.provider, sport))) {
     return notComputed(`${FOREIGN_IDS_UNREADABLE}, so your roster cannot be read to build a lineup.`)
   }
-  const slots = (world.league.rosterSettings.starterSlots ?? []).map((s) => s.toUpperCase()).filter((s) => !NON_STARTING.has(s))
+  const slots = (startingSeats({ roster_positions: world.league.rosterSettings.starterSlots }, sport) ?? []).filter((s) => !NON_STARTING.has(s))
   if (slots.length === 0) return notComputed("This league's starting lineup slots are not on file, so no lineup can be built.")
   const unknown = [...new Set(slots.filter((s) => !elig[s]))]
   if (unknown.length > 0) return notComputed(`The lineup has slots this model cannot fill: ${unknown.join(', ')}.`)

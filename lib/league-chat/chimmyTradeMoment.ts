@@ -2,6 +2,7 @@ import 'server-only'
 
 import { prisma } from '@/lib/prisma'
 import { readFantasyCalcValuesFromDb } from '@/lib/fantasycalc-db'
+import { detectQbFormat } from '@/lib/core-app/slotEligibility'
 import type { FantasyCalcPlayer, FantasyCalcSettings } from '@/lib/fantasycalc'
 import { safeDisplayName } from '@/lib/chat-notifications/displayName'
 import { postChimmyMoment, type PostChimmyMomentResult } from '@/lib/league-chat/chimmyMoments'
@@ -55,10 +56,8 @@ function num(value: unknown): number | null {
 /** The FantasyCalc profile that best describes a league, from what its row already says. */
 export function fantasyCalcSettingsForTradeLeague(league: TradeLeagueFacts): FantasyCalcSettings {
   const settings = record(league.settings)
-  const positions = settings.roster_positions ?? settings.rosterPositions
-  const slots = Array.isArray(positions) ? positions.map((p) => String(p).toUpperCase()) : []
   const superflex =
-    slots.includes('SUPER_FLEX') || slots.filter((s) => s === 'QB').length >= 2 || settings.superflex === true
+    detectQbFormat(settings.roster_positions ?? settings.rosterPositions) === 'SUPERFLEX' || settings.superflex === true
   const size = league.leagueSize && league.leagueSize > 0 ? league.leagueSize : 12
   const numTeams = SUPPORTED_TEAM_COUNTS.find((n) => n >= size) ?? SUPPORTED_TEAM_COUNTS[SUPPORTED_TEAM_COUNTS.length - 1]!
   const scoring = String(league.scoring ?? '').toLowerCase()

@@ -42,6 +42,7 @@ import { getRosterPlayerIds } from '@/lib/waiver-wire/roster-utils'
 import { getPlayerPoolForSport } from '@/lib/sport-teams/SportPlayerPoolResolver'
 import { sleeperIdWhere } from '@/lib/player-identity/externalIdNamespace'
 import { espnSportOf, sleeperReadableRostersWithGaps } from '@/lib/core-app/rosterIdSpace'
+import { slotNamesOf } from '@/lib/core-app/slotEligibility'
 import { declaredAvailability } from '@/lib/core-app/declaredAvailability'
 import { normalizeMatchName } from '@/lib/player-match/verifiedNameMatch'
 import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
@@ -91,7 +92,7 @@ export interface WaiverPool {
   myRoster: WaiverRosterPlayer[]
   /** Every roster in the league, priced — the league median behind "your weakest slot". */
   leagueRosters: { players: WaiverRosterPlayer[] }[]
-  /** The league's own starting slots (`roster_positions`), for the slot maths. */
+  /** The league's own slots, one name each (`slotNamesOf`), for the slot maths. */
   rosterPositions: string[]
   /** The traits the scorer reads, taken from the market context so no predicate is re-derived. */
   leagueTraits: { numTeams: number; isSF: boolean; isTEP: boolean; isDynasty: boolean }
@@ -412,8 +413,7 @@ export async function loadWaiverPool(leagueId: string, sport: string, rosterId?:
   const myRoster = rosterId ? shapeRoster(slotsByRoster.get(rosterId) ?? new Map()) : []
   const allRosters = [...slotsByRoster.values()].map((slots) => ({ players: shapeRoster(slots) }))
 
-  const rawPositions = (settings as { roster_positions?: unknown } | null)?.roster_positions
-  const rosterPositions = Array.isArray(rawPositions) ? rawPositions.map((p) => String(p).toUpperCase()) : []
+  const rosterPositions = slotNamesOf((settings as { roster_positions?: unknown } | null)?.roster_positions, sport)
 
   /*
    * ⚠ WITH NO WEEK THERE IS NO BYE SLATE, because "which byes are still ahead" is measured against

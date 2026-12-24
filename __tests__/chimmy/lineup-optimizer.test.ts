@@ -31,13 +31,13 @@ const team = (teamId: string, managerUserId: string) =>
 const MINE = ['qb1', 'rb1', 'rb2', 'rb3', 'wr1', 'wr2', 'wr3', 'te1', 'wr-bye', 'rb-ir']
 
 let starterIds: string[]
-const world = (over: { slots?: string[] | null; sport?: string; scoring?: unknown } = {}) =>
+const world = (over: { slots?: string[] | null; sport?: string; scoring?: unknown; unordered?: boolean } = {}) =>
   ({
     league: {
       sport: over.sport ?? 'NFL',
       season: 2026,
       scoringSettings: 'scoring' in over ? over.scoring : { scoring_settings: RULES },
-      rosterSettings: { starterSlots: over.slots === undefined ? SLOTS : over.slots },
+      rosterSettings: { starterSlots: over.slots === undefined ? SLOTS : over.slots, ...(over.unordered ? { starterSlotsUnordered: true } : {}) },
     },
     teams: [team('t1', 'viewer-1'), team('t2', 'rival-2')],
     rosters: [
@@ -332,6 +332,27 @@ it('keeps a started starter in its slot and excludes a started bench upgrade', a
 it('refuses a complete comparison when a started starter is unpriced', async () => {
   deps.checkLocks = async () => ({started:new Map([['wr-bye','started']]),unverified:[]})
   expect(await run()).toMatchObject({status:'unresolved',reason:'locked_starter_unpriced'})
+})
+/*
+ * ESPN, Yahoo, Fantrax and Fleaflicker say how many of each slot a league has, not who sits where. The best lineup
+ * does not need to know. A starter whose game has begun does: he holds one exact slot, and guessing it could tell
+ * somebody to start a receiver in the flex he is already in.
+ */
+it('🛑 a slot-count league gets its best lineup, and no guess at where a started starter sits', async () => {
+  const COUNTED = ['QB', 'WR', 'WR', 'RB', 'RB', 'TE', 'BN', 'BN', 'BN', 'FLEX']
+  resolveWorld.mockImplementation(async () => world({ slots: COUNTED, unordered: true }))
+  const open = await run()
+  if (open.status !== 'ready') throw new Error('not ready')
+  expect(open.best.points).toBe(106)
+  expect(open.startInstead.map((p) => p.playerId).sort()).toEqual(['wr2', 'wr3'])
+
+  deps.checkLocks = async () => ({ started: new Map([['rb1', 'started']]), unverified: [] })
+  // Even where the counts happen to line up with his spot in the list: nothing says they do.
+  resolveWorld.mockImplementation(async () => world({ unordered: true }))
+  expect(await run()).toMatchObject({ status: 'unresolved', reason: 'unknown_slots' })
+  // CONTROL: the same start in a league that lists its slots in order is placed, and the rest is solved.
+  resolveWorld.mockImplementation(async () => world())
+  expect((await run()).status).toBe('ready')
 })
 it('reports unknown locks when the schedule read fails', async () => {
   deps.checkLocks = async () => {throw new Error('schedule unavailable')}

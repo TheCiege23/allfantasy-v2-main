@@ -192,6 +192,13 @@ describe('getWaiversBoard — every sport gets a section, and a sport with no pr
     expect(row.startsOver).toMatchObject({ name: 'Me Bench', projected: 12 })
   })
 
+  it('🛑 the same league stored as slot counts (Fantrax) gets the same row', async () => {
+    const listed = (await sectionOf('NBA'))!.rows
+    h.claimed[0] = league('B1', 'NBA', 'manual', { roster_positions: ['C:1', 'PG:1', 'UTIL:1', 'BN:1', 'IL:2'] })
+    expect((await sectionOf('NBA'))!.rows).toEqual(listed)
+    expect(listed).toHaveLength(1)
+  })
+
   it('never names a rostered, an unprovable or a ruled-out player as the add', async () => {
     const text = JSON.stringify(await sectionOf('NBA'))
     expect(text).not.toContain('Their Star')
