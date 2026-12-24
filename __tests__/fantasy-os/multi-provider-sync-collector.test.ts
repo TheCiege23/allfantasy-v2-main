@@ -171,6 +171,7 @@ describe('needs a USER vs needs a CREDENTIAL — the distinction Fantrax lives i
       sourceId: 'abc',
       userId: 'owner-1',
       currentStateOnly: true,
+      refreshOfImportedLeague: true,
       transactionWeeks: WEEK_WINDOW,
       maxMatchupWeeks: MATCHUP_CAP,
     })
@@ -235,6 +236,7 @@ describe('a scheduled refresh asks for CURRENT STATE ONLY', () => {
       sourceId: '123:2026',
       userId: 'u1',
       currentStateOnly: true,
+      refreshOfImportedLeague: true,
       transactionWeeks: WEEK_WINDOW,
       maxMatchupWeeks: MATCHUP_CAP,
     })
@@ -266,6 +268,7 @@ describe('a scheduled refresh asks for CURRENT STATE ONLY', () => {
       provider: 'sleeper',
       sourceId: '123',
       currentStateOnly: true,
+      refreshOfImportedLeague: true,
       transactionWeeks: WEEK_WINDOW,
       maxMatchupWeeks: MATCHUP_CAP,
     })
@@ -288,6 +291,38 @@ describe('a scheduled refresh asks for CURRENT STATE ONLY', () => {
   })
 })
 
+describe('a scheduled refresh is never held to the import sport list', () => {
+  /* 2026-12-24: a Yahoo NBA league already imported was refused by its own syncs, because this path did not say
+     it was a refresh. The list decides what may be imported, not what may keep syncing. */
+  it.each([
+    ['a user-scoped provider', { provider: 'yahoo', externalLeagueId: '478.l.424242', sport: 'NBA' }],
+    ['a keyless provider', { provider: 'sleeper', externalLeagueId: '424242', sport: 'NBA' }],
+  ] as const)('says it is a refresh: %s', async (_name, league) => {
+    const seen: ImportedLeagueNormalizationInput[] = []
+    await fetchNormalizedForConnection(connection(league), {
+      resolveCandidates: async () => ['u1'],
+      runPipeline: async (input) => {
+        seen.push(input as ImportedLeagueNormalizationInput)
+        return ok()
+      },
+    })
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toMatchObject({ refreshOfImportedLeague: true })
+  })
+
+  it('still refuses an answer about a league in another sport', async () => {
+    await expect(
+      fetchNormalizedForConnection(connection({ provider: 'yahoo', externalLeagueId: '478.l.424242', sport: 'NBA' }), {
+        resolveCandidates: async () => ['u1'],
+        runPipeline: async () => ({
+          success: true as const,
+          normalized: { league: { sport: 'NFL', season: 2026 } } as unknown as NormalizedImportResult,
+        }),
+      }),
+    ).rejects.toThrow()
+  })
+})
+
 describe('fetchNormalizedForConnection — keyless providers', () => {
   it('reads without resolving any user, and never passes a userId', async () => {
     /* Declares its argument because the assertion below reads it — see the note on `h.prisma`. */
@@ -305,6 +340,7 @@ describe('fetchNormalizedForConnection — keyless providers', () => {
       provider: 'sleeper',
       sourceId: '123',
       currentStateOnly: true,
+      refreshOfImportedLeague: true,
       transactionWeeks: WEEK_WINDOW,
       maxMatchupWeeks: MATCHUP_CAP,
     })
