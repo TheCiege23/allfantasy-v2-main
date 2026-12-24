@@ -10,6 +10,7 @@ import { getServerSession }          from 'next-auth'
 import { authOptions }               from '@/lib/auth'
 import { prisma }                    from '@/lib/prisma'
 import { toPrismaJsonInput }          from '@/lib/prisma-json'
+import { canMoveToAllFantasy, cannotMoveMessage } from '@/lib/league/platformMovePolicy'
 
 // ─── TYPES ──────────────────────────────────────────────────────
 
@@ -296,6 +297,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'platform and leagueId are required' }, { status: 400 })
   }
 
+  if (!canMoveToAllFantasy(platform)) {
+    return NextResponse.json({ step: 'unavailable', progress: 0, message: cannotMoveMessage(platform) } satisfies TransferProgress)
+  }
+
   // Only Sleeper is fully supported right now
   if (platform !== 'sleeper') {
     return NextResponse.json({
@@ -368,7 +373,7 @@ export async function GET(req: NextRequest) {
   if (platform !== 'sleeper') {
     return NextResponse.json({
       available: false,
-      message:   `${platform} preview coming soon`,
+      message:   canMoveToAllFantasy(platform) ? `${platform} preview coming soon` : cannotMoveMessage(platform),
     })
   }
 

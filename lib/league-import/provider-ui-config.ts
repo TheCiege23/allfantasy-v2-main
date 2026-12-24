@@ -131,8 +131,11 @@ const SHORT_LABEL: Partial<Record<ImportProvider, string>> = { mfl: 'MFL' };
  * MFL and Fleaflicker instead — while Yahoo is unavailable ("Coming soon" on the importer). Every
  * sentence that names platforms reads this, so flipping a platform's `available` updates them all.
  */
-export function availableImportPlatformsPhrase(conjunction: 'or' | 'and' = 'or'): string {
-  const names = IMPORT_PROVIDER_UI_OPTIONS.filter((o) => o.available).map((o) => SHORT_LABEL[o.provider] ?? o.label);
+export function availableImportPlatformsPhrase(
+  conjunction: 'or' | 'and' = 'or',
+  include: (provider: ImportProvider) => boolean = () => true,
+): string {
+  const names = IMPORT_PROVIDER_UI_OPTIONS.filter((o) => o.available && include(o.provider)).map((o) => SHORT_LABEL[o.provider] ?? o.label);
   if (names.length <= 1) return names.join('');
   return `${names.slice(0, -1).join(', ')} ${conjunction} ${names[names.length - 1]}`;
 }

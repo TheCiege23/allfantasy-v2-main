@@ -3,6 +3,7 @@
 import { useState, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { isImportProviderAvailable } from '@/lib/league-import/provider-ui-config'
+import { canMoveToAllFantasy } from '@/lib/league/platformMovePolicy'
 import { PLATFORM_LANDINGS } from '@/lib/league-import/platformLandingCopy'
 
 // ─── TYPES ────────────────────────────────────────────────────────
@@ -73,7 +74,7 @@ const PLATFORMS: {
   {
     id: 'fantrax', label: 'Fantrax', emoji: '📊', color: '#a78bfa',
     available: false,
-    support: 'Full history transfer — coming soon'
+    support: 'Follow it here. Fantrax leagues stay on Fantrax.'
   },
 ]
 
@@ -173,7 +174,7 @@ function PlatformStep({ onSelect }: { onSelect: (p: Platform) => void }) {
               boxShadow:   p.available && hovered === p.id ? `0 0 24px ${p.color}20` : 'none',
             }}
           >
-            {!p.available && (
+            {!p.available && canMoveToAllFantasy(p.id) && (
               <div className="absolute top-3 right-3 text-[11px] font-black bg-white/10 text-white/40 rounded-full px-2 py-0.5">
                 SOON
               </div>

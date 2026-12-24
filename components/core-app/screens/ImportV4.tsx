@@ -42,6 +42,7 @@ import {
   isImportProviderAvailable,
   supportsImportProviderDiscovery,
 } from '@/lib/league-import/provider-ui-config'
+import { canMoveToAllFantasy } from '@/lib/league/platformMovePolicy'
 import { FantraxUpload } from '@/components/core-app/import/FantraxUpload'
 import { YahooSnapshotImport } from '@/components/core-app/import/YahooSnapshotImport'
 import { openYahooCopyPaste, useYahooCopyPasteEnabled } from '@/components/core-app/import/yahooCopyPaste'
@@ -4211,12 +4212,14 @@ export function ImportV4({
                 >
                   Customize your AllFantasy copy
                 </Link>
-                <Link
-                  href={`/create-league?fromLeague=${encodeURIComponent(phase.leagueId)}`}
-                  className="af-btn af-btn--ghost af-done-alt"
-                >
-                  Make this league native to AllFantasy
-                </Link>
+                {canMoveToAllFantasy(provider) ? (
+                  <Link
+                    href={`/create-league?fromLeague=${encodeURIComponent(phase.leagueId)}`}
+                    className="af-btn af-btn--ghost af-done-alt"
+                  >
+                    Make this league native to AllFantasy
+                  </Link>
+                ) : null}
               </>
             ) : null}
             {phase.skipped ? (

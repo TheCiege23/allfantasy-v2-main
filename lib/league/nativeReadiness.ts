@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { importedPlatformLabel, isNativePlatform } from '@/lib/dashboard/platform-label'
+import { canMoveToAllFantasy, cannotMoveCopy } from '@/lib/league/platformMovePolicy'
 import { readImportedPlayerMetadata } from '@/lib/league-import/importedPlayerMetadata'
 import { planImportedRosterLayout, savedInAllFantasy, savedNativeRosterSlots, sportScoringStore } from '@/lib/league/nativeScaffolding'
 import {
@@ -34,6 +35,7 @@ import {
 type Db = Prisma.TransactionClient
 
 export type NativeReadinessCode =
+  | 'platform_not_allowed'
   | 'duplicate_copies'
   | 'provider_draft_live'
   | 'season_in_progress'
@@ -126,6 +128,13 @@ export async function checkNativeReadiness(db: Db, leagueId: string, now: Date =
   const platform = String(league.platform)
   const label = importedPlatformLabel(platform) ?? platform
   const sport = String(league.sport)
+  // Nothing the commissioner fixes would let this league switch, so the rest of the checklist is not run or shown.
+  if (!canMoveToAllFantasy(platform)) {
+    return {
+      leagueId, status: 'blocked', platformLabel: label, sport, teamCount: 0, playerCount: 0, checkedAt,
+      items: [{ code: 'platform_not_allowed', severity: 'blocker', ...cannotMoveCopy(platform) }],
+    }
+  }
   const items: NativeReadinessItem[] = []
 
   const [read, otherCopies, liveDraft, futurePicks] = await Promise.all([

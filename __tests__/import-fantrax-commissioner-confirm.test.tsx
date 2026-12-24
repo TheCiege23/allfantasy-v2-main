@@ -46,12 +46,12 @@ beforeEach(() => {
   submitImportCreation.mockResolvedValue(COMMITTED)
 })
 
-async function openPreview(commissionerConfirmable: boolean) {
+async function openPreview(commissionerConfirmable: boolean, provider: 'fantrax' | 'fleaflicker' = 'fantrax') {
   fetchImportPreview.mockResolvedValue({
     ok: true,
     data: { league: { name: 'Big Fantrax League' }, ...(commissionerConfirmable ? { commissionerConfirmable: true } : {}) },
   })
-  render(<ImportV4 defaultProvider="fantrax" initialLeagueSourceId={SOURCE} />)
+  render(<ImportV4 defaultProvider={provider} initialLeagueSourceId={SOURCE} />)
   return screen.findByTestId('import-commit')
 }
 
@@ -84,5 +84,13 @@ describe('🛑 Fantrax: "I\'m the commissioner" on the preview', () => {
   it('is not shown when the server did not offer it', async () => {
     await openPreview(false)
     expect(screen.queryByTestId('import-preview-commissioner')).toBeNull()
+  })
+})
+
+describe('the finished import', () => {
+  it.each([['fantrax', false], ['fleaflicker', true]] as const)('%s: offers to make the league native = %s', async (provider, offered) => {
+    fireEvent.click(await openPreview(false, provider))
+    await screen.findByText('Customize your AllFantasy copy')
+    expect(screen.queryByText('Make this league native to AllFantasy') != null).toBe(offered)
   })
 })

@@ -8,6 +8,7 @@ import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { generateSchedule } from '@/lib/redraft/scheduleEngine'
 import { takeoverItems, takeoverItemLabel, validateTakeoverTeamIds, type TakeoverInput } from './importedTakeoverInput'
 import { settingsObject } from '@/lib/league/competitionStatus'
+import { canMoveToAllFantasy, cannotMoveMessage } from '@/lib/league/platformMovePolicy'
 import { convertImportedLeagueInPlace, NativeConversionRefusal } from '@/lib/league/convertImportedLeagueInPlace'
 import { matchImportedRoster, readImportedSource, ImportedLeagueCarryoverError } from '@/lib/league-creation/canonical/importedIdentityPlan'
 import { importedZombieFinalWeek } from './zombieSeasonSchedule'
@@ -57,7 +58,8 @@ export async function readImportedTakeover(leagueId: string, userId: string) {
     const claimed = teams.flatMap(team => team.claimedByUserId ? [team.claimedByUserId] : [])
     let mapped: Array<{ rosterId: string; name: string }> = []
     let blocker: string | null = null
-    if (league.zombieLeague.hordeTakeoverWeek != null) blocker = 'The Horde already took over this league.'
+    if (!canMoveToAllFantasy(league.platform)) blocker = cannotMoveMessage(league.platform)
+    else if (league.zombieLeague.hordeTakeoverWeek != null) blocker = 'The Horde already took over this league.'
     else if (teams.length < 2 || new Set(claimed).size !== teams.length) blocker = 'Every imported team needs a distinct claimed AllFantasy manager.'
     else {
       try {
