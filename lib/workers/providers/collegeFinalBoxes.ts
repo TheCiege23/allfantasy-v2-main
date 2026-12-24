@@ -87,7 +87,23 @@ async function seasonScheduleForEmptyDates(sport: CollegeSport, season: number) 
     ? [`${season}-08-01`, `${season}-09-30`, `${season}-11-20`, `${season}-12-31`]
     : [`${season}-10-01`, `${season}-11-30`, `${season + 1}-03-01`, `${season + 1}-04-30`]
   if (!first || !last || first < bounds[0]! || first > bounds[1]! || last < bounds[2]! || last > bounds[3]!) return null
-  return { first, last, scheduledDays: new Set(games.map(game => game.day)) }
+  const firstStart = new Map<string, number>()
+  for (const { day, startTime } of games) {
+    // A game with no readable time could already be under way, so its day never counts as not started.
+    firstStart.set(day, Math.min(firstStart.get(day) ?? Infinity, startTime ? Date.parse(startTime) : -Infinity))
+  }
+  return { first, last, firstStart }
+}
+
+/**
+ * Whether an empty live feed is what this date should have. Production, 2026-12-08 to 2026-12-24: game days were
+ * reported as a failed feed until their first game started, and football dates kept failing after its season ended.
+ */
+function emptyDateReason(date: string, schedule: { first: string; last: string; firstStart: Map<string, number> }, now: Date) {
+  if (date < schedule.first) return null
+  // Only regular-season boxes are saved, so nothing after the last regular-season day is missing.
+  if (date > schedule.last || !schedule.firstStart.has(date)) return 'no_games'
+  return schedule.firstStart.get(date)! > now.getTime() ? 'not_started' : null
 }
 
 /** Game finality and the roster-to-player and player-to-school joins must all agree. */
@@ -95,7 +111,8 @@ export async function ingestCollegeFinalBoxes(
   sport: CollegeSport, season: number, players: WatchedPlayer[], now = new Date(),
 ) {
   const ready = await watchIdentities(sport, players)
-  const result = { written: 0, warnings: [] as string[], noGameDates: [] as string[], players: [...ready.values()] }
+  const result = { written: 0, warnings: [] as string[], noGameDates: [] as string[],
+    waitingForDates: [] as string[], players: [...ready.values()] }
   if (!ready.size) return result
 
   const historical = await prisma.playerGameStat.findMany({
@@ -119,12 +136,13 @@ export async function ingestCollegeFinalBoxes(
         if ((notModified || /^HTTP 404 live\//.test(error)) && !appearanceDates.has(date)) {
           seasonSchedule ??= seasonScheduleForEmptyDates(sport, season)
           const schedule = await seasonSchedule
-          if (schedule && date >= schedule.first && date <= schedule.last && !schedule.scheduledDays.has(date)) {
-            result.noGameDates.push(date)
+          const reason = schedule && emptyDateReason(date, schedule, now)
+          if (reason) {
+            (reason === 'no_games' ? result.noGameDates : result.waitingForDates).push(date)
             continue
           }
         }
-        result.warnings.push(sport + ' final box feed unavailable for ' + date)
+        result.warnings.push(sport + ' final box feed unavailable for ' + date + ' (' + error + ')')
         continue
       }
       for (const raw of rows ?? []) {

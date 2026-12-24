@@ -81,8 +81,39 @@ describe('verified college box ingestion', () => {
     const watched = mode === 'logged' ? { ...roster, dates: [...roster.dates, '2026-11-21'] } : roster
     const result = await ingestCollegeFinalBoxes('NCAAF', 2026, [watched], now)
     expect(result.noGameDates).toEqual([])
-    expect(result.warnings).toEqual(['NCAAF final box feed unavailable for 2026-11-21'])
+    expect(result.waitingForDates).toEqual([])
+    expect(result.warnings).toEqual([`NCAAF final box feed unavailable for 2026-11-21 (${mode === 'network' ? 'timeout' : 'HTTP 304'})`])
     expect(result.written).toBe(0)
+  })
+
+  describe('an empty feed that the schedule explains', () => {
+    const game = (day: string, time: string | null, type = 'Regular Season') => ({ game_ID: day + '-2-1', season_type: type, game_time: time })
+    const run = (at: string, games: unknown[], error = 'HTTP 404 live/NCAAFB') => {
+      m.feed.mockImplementation(async (endpoint, { date }) => endpoint === 'schedule_season' ? { rows: games, error: null }
+        : date === at.slice(0, 10) ? { rows: [], error } : { rows: [] })
+      return ingestCollegeFinalBoxes('NCAAF', 2026, [roster], new Date(at))
+    }
+    const season = [game('20260905', 'Sat, 05 Sep 2026 16:00:00 GMT'), game('20261212', 'Sat, 12 Dec 2026 20:00:00 GMT')]
+    const today = 'NCAAF final box feed unavailable for 2026-12-12 (HTTP 404 live/NCAAFB)'
+
+    it('waits for a game day until its first game starts, then reports a missing feed', async () => {
+      const early = [...season, game('20261212', 'Sat, 12 Dec 2026 17:00:00 GMT')]
+      const before = await run('2026-12-12T16:59:00Z', early)
+      expect(before).toMatchObject({ warnings: [], waitingForDates: ['2026-12-12'], noGameDates: [] })
+      const after = await run('2026-12-12T17:01:00Z', early)
+      expect(after).toMatchObject({ warnings: [today], waitingForDates: [] })
+    })
+
+    it('does not assume a game with no readable time has not started', async () => {
+      expect((await run('2026-12-12T16:00:00Z', [...season, game('20261212', null)])).warnings).toEqual([today])
+    })
+
+    it('expects nothing after the regular season, including on a bowl day', async () => {
+      const bowls = [...season, game('20261219', 'Sat, 19 Dec 2026 17:00:00 GMT', 'Postseason')]
+      for (const day of ['2026-12-17', '2026-12-19']) {
+        expect(await run(day + 'T20:00:00Z', bowls)).toMatchObject({ warnings: [], noGameDates: [day], waitingForDates: [] })
+      }
+    })
   })
 
   it('rejects a live box, a namesake, a wrong school, and an unused player', async () => {
