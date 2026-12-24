@@ -12,6 +12,7 @@
  * other way when it shipped (#2852): /formats/pirate 308s to /league-types/pirate (next.config.js).
  */
 
+import { KOTH_PUBLIC_BONUS_LINE } from '@/lib/king-of-the-hill/creation'
 import { KOTH_DEFAULT_RULES, kingOfTheHillRuleLines } from '@/lib/king-of-the-hill/rules'
 
 type SpecialtyPreviewSlug = 'king-of-the-hill'
@@ -56,9 +57,9 @@ export const SPECIALTY_PREVIEW_FORMATS: Record<SpecialtyPreviewSlug, SpecialtyPr
       { icon: '/specialty/koth/icon-challenge.svg', label: 'The chase', body: 'When the King falls, the crown goes to that week’s highest scorer.' },
       { icon: '/specialty/koth/icon-defend.svg', label: 'The price', body: 'A King who loses the crown loses their best players of that week to waivers, where the whole league can bid on them.' },
     ],
-    // The engine's lines for the default rules. Only the first is replaced: it names one base (Redraft or
-    // Keeper), and this page is for both.
-    rules: [KOTH_PUBLIC_BASE_LINE, ...kingOfTheHillRuleLines(KOTH_DEFAULT_RULES).slice(1)],
+    // The engine's lines for the default rules. Two are replaced, because this page is for every league: the
+    // first names one base (Redraft or Keeper), and the third one sport's bonus.
+    rules: kingOfTheHillRuleLines(KOTH_DEFAULT_RULES).map((line, i) => (i === 0 ? KOTH_PUBLIC_BASE_LINE : i === 2 ? KOTH_PUBLIC_BONUS_LINE : line)),
     today:
       'King of the Hill is live for NFL, NBA, NHL, MLB, college football, college basketball and soccer, as a Redraft or Keeper league. The commissioner picks the crown rule, the King’s bonus and what a dethroned King loses, and can change them in League Settings.',
     createHref: '/create-league?type=king_of_the_hill',

@@ -25,6 +25,7 @@ import { useSaveScopeParticipant } from './SettingsSaveScope'
 export function KingOfTheHillRulesEditor({ leagueId, onSaved }: { leagueId: string; onSaved?: (rules: KingOfTheHillRules) => void }) {
   const [rules, setRules] = useState<KingOfTheHillRules | null>(null)
   const [bonusText, setBonusText] = useState('')
+  const [bonusHint, setBonusHint] = useState('')
   const [baseline, setBaseline] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -46,6 +47,7 @@ export function KingOfTheHillRulesEditor({ leagueId, onSaved }: { leagueId: stri
         const loaded = body.rules as KingOfTheHillRules
         setRules(loaded)
         setBonusText(String(loaded.crownBonus))
+        setBonusHint(typeof body.bonusHint === 'string' ? body.bonusHint : '')
         setBaseline(JSON.stringify(loaded))
       })
       .catch((cause) => {
@@ -140,6 +142,7 @@ export function KingOfTheHillRulesEditor({ leagueId, onSaved }: { leagueId: stri
               <input type="number" inputMode="decimal" step="0.5" min={KOTH_CROWN_BONUS_MIN} max={KOTH_CROWN_BONUS_MAX}
                 value={bonusText} aria-invalid={!bonusValid} className={field} data-testid="koth-rules-bonus"
                 onChange={(event) => { setSaved(false); setBonusText(event.target.value) }} />
+              {bonusHint ? <span className="block text-xs opacity-70" data-testid="koth-rules-bonus-hint">{bonusHint}</span> : null}
               {!bonusValid ? (
                 <span role="alert" className="block text-xs font-semibold text-rose-300">
                   Enter a bonus from {KOTH_CROWN_BONUS_MIN} to {KOTH_CROWN_BONUS_MAX} points.

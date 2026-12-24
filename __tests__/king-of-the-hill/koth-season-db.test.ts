@@ -122,6 +122,7 @@ describe.skipIf(!enabled)('King of the Hill: a season and the one after it, in a
     const { CURRENT_DRAFT_SESSION_ORDER } = await import('@/lib/draft-room/currentDraftSession')
     const { submitPick } = await import('@/lib/live-draft-engine/PickSubmissionService')
     const rules = await import('@/lib/king-of-the-hill/rules')
+    const { kothStartingBonus } = await import('@/lib/king-of-the-hill/creation')
 
     // The league is made and drafted before its season starts, as most are.
     vi.useFakeTimers({ toFake: ['Date'] })
@@ -147,7 +148,8 @@ describe.skipIf(!enabled)('King of the Hill: a season and the one after it, in a
     const league = await prisma.league.findUniqueOrThrow({ where: { id: leagueId } })
     expect(league).toMatchObject({ sport, leagueType: base, leagueVariant: 'king_of_the_hill', leagueSize: TEAMS, waiverType: 'faab' })
     const crownRules = rules.readKingOfTheHillRules(league.settings)
-    expect(crownRules).toEqual({ ...rules.KOTH_DEFAULT_RULES, baseFormat: base })
+    // The whole season is then played on the sport's own bonus.
+    expect(crownRules).toEqual({ ...rules.KOTH_DEFAULT_RULES, baseFormat: base, crownBonus: kothStartingBonus(sport) })
     const seasonYear = league.season!
 
     // ── 2. The draft, every pick, through the live draft engine. ────────────────────────────────────────

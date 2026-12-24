@@ -5,7 +5,8 @@
  *   - A King of the Hill league is a Redraft or a Keeper league with a crown on top.
  *   - The highest-scoring team of the league's first week is the first King (week 1, or the week a league
  *     drafted mid-season starts in).
- *   - Every week he holds the crown, the King scores a bonus (default +10 points).
+ *   - Every week he holds the crown, the King scores a bonus. A new league starts on its sport's own number
+ *     (`KOTH_STARTING_BONUS`, ./creation.ts): +10 in football. A league with no number stored plays +10.
  *   - The commissioner picks how the crown is defended:
  *       `matchup`    the King keeps it by winning his head-to-head game;
  *       `top_score`  the King keeps it only by outscoring every other team.
@@ -51,7 +52,7 @@ export function isKothCrownMode(value: unknown): value is KothCrownMode {
 
 export const KOTH_DEFAULT_CROWN_BONUS = CROWN_BONUS
 export const KOTH_CROWN_BONUS_MIN = 0
-export const KOTH_CROWN_BONUS_MAX = 50
+export const KOTH_CROWN_BONUS_MAX = 100
 export const KOTH_DEFAULT_DROP_COUNT = CROWN_PENALTY_PLAYERS
 export const KOTH_DROP_COUNT_MIN = 0
 export const KOTH_DROP_COUNT_MAX = 3
@@ -85,7 +86,7 @@ function record(value: unknown): Record<string, unknown> {
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 
-/** A bonus a commissioner may save: 0 to 50 points, two decimals at most. */
+/** A bonus a commissioner may save: 0 to 100 points, two decimals at most. */
 export function isKothCrownBonus(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= KOTH_CROWN_BONUS_MIN &&
     value <= KOTH_CROWN_BONUS_MAX && round2(value) === value

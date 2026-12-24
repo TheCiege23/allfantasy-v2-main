@@ -9,7 +9,7 @@ import { SPECIALTY_THEMES } from '@/components/league/specialty/theme'
 import { KOTH_PUBLIC_BASE_LINE, SPECIALTY_PREVIEW_FORMATS, getSpecialtyPreview } from '@/lib/specialty-preview/formats'
 import { GOOGLE_FONTS_STYLESHEET_HREF } from '@/lib/fonts/googleFontsStylesheet'
 import { KOTH_DEFAULT_RULES, kingOfTheHillRuleLines } from '@/lib/king-of-the-hill/rules'
-import { KOTH_CREATE_SPORTS } from '@/lib/king-of-the-hill/creation'
+import { KOTH_CREATE_SPORTS, KOTH_PUBLIC_BONUS_LINE } from '@/lib/king-of-the-hill/creation'
 import { parseRequestedFormat } from '@/lib/create-league-v2/requestedFormat'
 
 const ROOT = resolve(__dirname, '../..')
@@ -46,8 +46,10 @@ describe('King of the Hill public page (live format: art, real rules, link into 
   it('states the rules the engine runs, word for word, and no longer says coming soon', () => {
     // The page used to hold back every rule while two rule sets disagreed. The owner settled them and the
     // engine shipped, so the list is the engine's own description: one source, never a hand-written copy.
-    // Only the first line differs: the engine names one base, this page is for both.
-    const expected = [KOTH_PUBLIC_BASE_LINE, ...kingOfTheHillRuleLines(KOTH_DEFAULT_RULES).slice(1)]
+    // Two lines differ, because this page is for every league: the engine names one base and one sport's bonus.
+    const engine = kingOfTheHillRuleLines(KOTH_DEFAULT_RULES)
+    expect(engine[2]).toMatch(/\+10/)
+    const expected = [KOTH_PUBLIC_BASE_LINE, engine[1], KOTH_PUBLIC_BONUS_LINE, ...engine.slice(3)]
     expect(expected).toHaveLength(kingOfTheHillRuleLines(KOTH_DEFAULT_RULES).length)
     for (const f of formats) {
       expect(f.rules).toEqual(expected)
@@ -59,8 +61,9 @@ describe('King of the Hill public page (live format: art, real rules, link into 
       expect(text).toContain('Live now')
       const listed = [...getByTestId('specialty-preview-rules').querySelectorAll('ol > li')].map((li) => li.textContent)
       expect(listed).toEqual(expected)
-      // The owner's defaults, shown as the defaults.
-      expect(text).toMatch(/\+10 points/)
+      // The owner's defaults, shown as the defaults. The bonus is each sport's own, so no single number stands for all.
+      expect(text).toContain(KOTH_PUBLIC_BONUS_LINE)
+      expect(text).not.toMatch(/scores \+10/)
       expect(text).toMatch(/top 3 scorers/)
       expect(text).toMatch(/one from each position/)
       expect(text).toMatch(/bid FAAB/)

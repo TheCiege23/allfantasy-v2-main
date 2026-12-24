@@ -42,6 +42,8 @@ vi.mock('@/lib/meta-capi', async (importOriginal) => ({
 
 const SPORTS = ['NFL', 'NBA', 'NHL', 'MLB', 'NCAAF', 'NCAAB', 'SOCCER'] as const
 const BASES = ['redraft', 'keeper'] as const
+/** What a new league in each sport starts on, written out: changing it should be a decision. */
+const STARTING_BONUS = { NFL: 10, NCAAF: 10, NBA: 60, NCAAB: 35, MLB: 20, NHL: 15, SOCCER: 6 } as const
 const PAIRS = SPORTS.flatMap((sport) => BASES.map((base) => [sport, base] as const))
 
 describe.skipIf(!enabled)('King of the Hill, created against a real database', () => {
@@ -109,15 +111,16 @@ describe.skipIf(!enabled)('King of the Hill, created against a real database', (
     expect(league._count).toEqual({ teams: state.teamCount, rosters: state.teamCount })
     expect(league.isDynasty).toBe(false)
 
-    // The weekly crown run finds it, and plays the rules that were on screen: +10, win the matchup, three players.
+    // The weekly crown run finds it, and plays the rules that were on screen: the sport's own bonus, win the matchup, three players.
     expect(rules.isKingOfTheHillLeague(league)).toBe(true)
     const stored = rules.readKingOfTheHillRules(league.settings)
-    expect(stored).toEqual({ ...rules.KOTH_DEFAULT_RULES, baseFormat: base })
-    expect(stored).toMatchObject({ crownBonus: 10, crownMode: 'matchup', dropCount: 3, playoffDrops: false, playoffBonus: true })
+    const starting = { ...rules.KOTH_DEFAULT_RULES, baseFormat: base, crownBonus: STARTING_BONUS[sport] }
+    expect(stored).toEqual(starting)
+    expect(stored).toMatchObject({ crownMode: 'matchup', dropCount: 3, playoffDrops: false, playoffBonus: true })
     // The record of what the league was created with, which later rule edits never overwrite: it is what keeps
     // the base (Redraft or Keeper) fixed for the life of the league.
     const settings = league.settings as { conceptSetup?: Record<string, unknown> }
-    expect(settings.conceptSetup?.kingOfTheHill).toEqual({ ...rules.KOTH_DEFAULT_RULES, baseFormat: base })
+    expect(settings.conceptSetup?.kingOfTheHill).toEqual(starting)
 
     // A dethroned King's players go to waivers for FAAB bids, so the league is a FAAB league with a waiver hold.
     expect(league.waiverType).toBe('faab')
@@ -172,6 +175,24 @@ describe.skipIf(!enabled)('King of the Hill, created against a real database', (
     expect(rules.readKingOfTheHillRules(league.settings)).toEqual({ ...rules.KOTH_DEFAULT_RULES, baseFormat: 'keeper', crownBonus: 12 })
   })
 
+  it.each(SPORTS)('%s: a request that names no bonus starts on the sport’s own', async (sport) => {
+    await signIn()
+    const state = wizardState(sport, 'redraft')
+    const response = await postCreateLeague(new Request('http://127.0.0.1/api/leagues', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        concept: 'king_of_the_hill', sport, scoringPreset: state.scoringPresetId, teamCount: state.teamCount, draftType: 'snake',
+        leagueName: `Quiet crown ${sport}`, conceptSetup: { kingOfTheHill: { baseFormat: 'redraft' } },
+        ...(sport === 'SOCCER' ? { soccerPipeline: 'mls' } : {}),
+      }),
+    }))
+    const body = await response.json()
+    expect(response.status, JSON.stringify(body)).toBe(200)
+    const league = await prisma.league.findUniqueOrThrow({ where: { id: body.league.id } })
+    expect(rules.readKingOfTheHillRules(league.settings)).toEqual({ ...rules.KOTH_DEFAULT_RULES, crownBonus: STARTING_BONUS[sport] })
+  })
+
   /*
    * The rule: a dethroned King's players go to waivers "where any manager can bid on them using FAAB". Several
    * sports default to rolling, reverse-standings or first-come waivers (SportDefaultsRegistry), and the wizard
@@ -223,7 +244,7 @@ describe.skipIf(!enabled)('King of the Hill, created against a real database', (
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         concept: 'king_of_the_hill', sport: 'NFL', scoringPreset: 'fb_half_ppr', teamCount: 12, draftType: 'snake',
-        leagueName: 'Refused crown', conceptSetup: { kingOfTheHill: { baseFormat: 'redraft', crownBonus: 51 } },
+        leagueName: 'Refused crown', conceptSetup: { kingOfTheHill: { baseFormat: 'redraft', crownBonus: 101 } },
       }),
     }))
     expect(response.status).toBe(400)
@@ -310,7 +331,7 @@ describe.skipIf(!enabled)('King of the Hill, created against a real database', (
     it('🛑 refuses a bad value and a change of base, and writes nothing', async () => {
       const { leagueId } = await createLeague('NBA', 'keeper')
       const before = await prisma.league.findUniqueOrThrow({ where: { id: leagueId } })
-      for (const [body, field] of [[{ crownBonus: 80 }, 'crownBonus'], [{ dropCount: 4 }, 'dropCount'], [{ crownMode: 'x' }, 'crownMode'], [{ baseFormat: 'redraft', crownBonus: 5 }, 'baseFormat']] as const) {
+      for (const [body, field] of [[{ crownBonus: 180 }, 'crownBonus'], [{ dropCount: 4 }, 'dropCount'], [{ crownMode: 'x' }, 'crownMode'], [{ baseFormat: 'redraft', crownBonus: 5 }, 'baseFormat']] as const) {
         const res = await route.PATCH(request(leagueId, body) as never, ctx(leagueId))
         expect(res.status, field).toBe(400)
         expect((await res.json()).field).toBe(field)
@@ -442,7 +463,7 @@ describe.skipIf(!enabled)('King of the Hill, created against a real database', (
       // None of it touched the crown.
       const league = await prisma.league.findUniqueOrThrow({ where: { id: leagueId } })
       expect(league).toMatchObject({ leagueType: base, leagueVariant: 'king_of_the_hill', sport })
-      expect(rules.readKingOfTheHillRules(league.settings)).toEqual({ ...rules.KOTH_DEFAULT_RULES, baseFormat: base })
+      expect(rules.readKingOfTheHillRules(league.settings)).toEqual({ ...rules.KOTH_DEFAULT_RULES, baseFormat: base, crownBonus: STARTING_BONUS[sport] })
     })
 
     it.each(BASES)('🛑 confirming a %s-based league as its own type keeps it a King of the Hill league', async (base) => {

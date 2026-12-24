@@ -1,15 +1,16 @@
 /**
- * King of the Hill: a crown worth +10 a week, and the most violent single-week
+ * King of the Hill: a crown worth points every week (+10 in football), and the most violent single-week
  * downside in any format here.
  *
- * Week 1's top scorer takes the crown. The King scores +10 every week until he
+ * Week 1's top scorer takes the crown. The King scores that bonus every week until he
  * LOSES — and when he does, he forfeits his top THREE scorers from that week to
  * waivers, where he has to bid against the league to get any of them back. That
  * week's top scorer takes the crown.
  *
  * 🛑 THE +10 AND THE THREE ARE DEFAULTS, NOT THE RULE (2026-12-23). The commissioner sets the bonus
- * (0–50), how many players a dethroned King loses (0–3, never two at one position), and whether
- * either applies in the playoffs — lib/king-of-the-hill/rules.ts. By default the crown and the bonus
+ * (0–100, starting on the sport's own number: lib/king-of-the-hill/creation.ts), how many players a
+ * dethroned King loses (0–3, never two at one position), and whether either applies in the playoffs
+ * — lib/king-of-the-hill/rules.ts. By default the crown and the bonus
  * run THROUGH the playoffs and only the player losses stop there; "it all stops when the playoffs
  * start" is no longer true of any league. Every function here takes the league's own numbers, and
  * falls back to the defaults only when a caller has none to give.

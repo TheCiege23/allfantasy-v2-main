@@ -332,7 +332,7 @@ export function resolveTradeGradingPolicy(input: {
       ],
       supportingEvidence: COMMON_SUPPORTING,
       rules: [
-        'The first week’s top scorer becomes King and scores a weekly bonus (+10 unless the league changes it) until losing the crown. The crown runs through the playoffs; the bonus does too unless the league turns it off.',
+        'The first week’s top scorer becomes King and scores a weekly bonus (the league’s own number; +10 in football, more or less in other sports) until losing the crown. The crown runs through the playoffs; the bonus does too unless the league turns it off.',
         'When the King loses the crown, release that roster’s highest scorers of the week (three unless the league changes it, never two from one position) to waivers, then use the league’s normal claim process. In the playoffs only if the league turned that on.',
         'The top scorer of the loss week becomes the new King.',
         'For the current King, price the expected crown bonus against the probability and expected cost of losing those players.',

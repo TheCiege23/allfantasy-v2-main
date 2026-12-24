@@ -60,7 +60,7 @@ function normalizeInitialState(state: CreateLeagueV2State): CreateLeagueV2State 
     ...state,
     leagueType,
     // A draft saved before King of the Hill existed has no crown rules: it is not a King of the Hill league.
-    kingOfTheHill: isKingOfTheHillSelected(state) ? { ...defaultKothWizardRules(), ...state.kingOfTheHill } : null,
+    kingOfTheHill: isKingOfTheHillSelected(state) ? { ...defaultKothWizardRules(state.sport), ...state.kingOfTheHill } : null,
     scoringPresetId: resolveScoringPresetId(scoringPresetId, {
       leagueType,
       sport: state.sport,

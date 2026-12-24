@@ -10,6 +10,7 @@
 import {
   KOTH_CROWN_BONUS_MAX,
   KOTH_CROWN_BONUS_MIN,
+  KOTH_DEFAULT_CROWN_BONUS,
   KOTH_DROP_COUNT_MAX,
   KOTH_DROP_COUNT_MIN,
   KOTH_RULES_KEY,
@@ -35,6 +36,61 @@ export const KOTH_MIN_TEAMS = 4
 export const KOTH_MAX_TEAMS = 20
 export const KOTH_DEFAULT_TEAMS = 12
 export const KOTH_TEAM_COUNTS: readonly number[] = Array.from({ length: KOTH_MAX_TEAMS - KOTH_MIN_TEAMS + 1 }, (_, i) => KOTH_MIN_TEAMS + i)
+
+/**
+ * The King's weekly bonus a new league starts with, sized to its sport (asked for by the owner, 2026-12-24). The
+ * commissioner may change it.
+ *
+ * One number cannot serve every sport: a week is about 1,100 to 1,350 points in the NBA and about 50 in soccer.
+ * At +10 everywhere the NBA crown was decoration and the soccer King was close to unbeatable. So each sport gets the
+ * bonus that tips an even matchup about as far as +10 does in football, where the King goes from 50% to about 64%.
+ *
+ *              a team's week   +10 gives the King   starts at   which gives
+ *   NFL             100               64%              10          64%
+ *   NCAAF           110               62%              10          62%
+ *   NBA     1,100-1,350               52%              60          62-65%
+ *   NCAAB           500               54%              35          63%
+ *   MLB             300               57%              20          64%
+ *   NHL             200               60%              15          64%
+ *   SOCCER           50               72%               6          64%
+ *
+ * An estimate, not league history: 40,000 simulated weeks a sport, on the default points scoring and lineup, with
+ * typical stat lines for a starter in a 12-team league.
+ *
+ * ⚠ ONLY A NEW LEAGUE READS THIS. The number is stored with the league, so a change here never moves a league that
+ * already exists.
+ */
+export const KOTH_STARTING_BONUS: Record<KothCreateSport, number> = {
+  NFL: 10,
+  NCAAF: 10,
+  NBA: 60,
+  NCAAB: 35,
+  MLB: 20,
+  NHL: 15,
+  SOCCER: 6,
+}
+
+export function kothStartingBonus(sport: unknown): number {
+  return isKothCreateSport(sport) ? KOTH_STARTING_BONUS[sport] : KOTH_DEFAULT_CROWN_BONUS
+}
+
+/** Under the bonus field on the create form and in League Settings: the sport's number, and what it is worth. */
+export function kothBonusHint(sport: unknown, language?: string): string {
+  const football = sport === 'NFL' || sport === 'NCAAF'
+  const suggested = kothStartingBonus(sport)
+  if (language === 'es') {
+    return football
+      ? `Sugerido para el fútbol americano: +${suggested}.`
+      : `Sugerido para este deporte: +${suggested}. Ayuda al Rey más o menos lo mismo que +${KOTH_STARTING_BONUS.NFL} en el fútbol americano.`
+  }
+  return football
+    ? `Suggested for football: +${suggested}.`
+    : `Suggested for this sport: +${suggested}. It helps the King about as much as +${KOTH_STARTING_BONUS.NFL} does in football.`
+}
+
+/** The bonus on a page about every sport at once, in place of the one-league line `kingOfTheHillRuleLines` gives. */
+export const KOTH_PUBLIC_BONUS_LINE =
+  `The King scores bonus points every week they hold the crown. Each sport starts on its own number, from +${KOTH_STARTING_BONUS.SOCCER} in soccer and +${KOTH_STARTING_BONUS.NFL} in football to +${KOTH_STARTING_BONUS.NBA} in the NBA, and the commissioner can change it.`
 
 /**
  * Points scoring only. The crown is decided on a team's weekly total, and the King's bonus is points

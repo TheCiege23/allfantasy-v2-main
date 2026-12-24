@@ -252,7 +252,7 @@ describe('the King of the Hill settings route', () => {
     })
 
     it.each([
-      [{ crownBonus: 80 }, 'crownBonus'],
+      [{ crownBonus: 180 }, 'crownBonus'],
       [{ dropCount: 7 }, 'dropCount'],
       [{ crownMode: 'coin_flip' }, 'crownMode'],
       [{ playoffDrops: 'on' }, 'playoffDrops'],

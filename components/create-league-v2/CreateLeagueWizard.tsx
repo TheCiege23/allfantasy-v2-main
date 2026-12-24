@@ -49,6 +49,7 @@ import {
   fitKothTeamCount,
   isKingOfTheHillSelected,
   kingOfTheHillRulesFor,
+  kothRulesForNewSport,
   kothTeamCountOptions,
   type CreateLeagueV2State,
   type KothWizardRules,
@@ -68,6 +69,7 @@ import {
   kingOfTheHillRuleLines,
   type KothBaseFormat,
 } from '@/lib/king-of-the-hill/rules'
+import { kothBonusHint } from '@/lib/king-of-the-hill/creation'
 import {
   getDraftTypeOptions,
   getIdpDraftTypeOptions,
@@ -367,7 +369,7 @@ export function nextStateForSport(state: CreateLeagueV2State, sport: SupportedSp
     sport,
     ...(leagueType !== chosen ? { leagueType } : {}),
     idpSelected,
-    kingOfTheHill: kothSelected ? state.kingOfTheHill : null,
+    kingOfTheHill: kothSelected && state.kingOfTheHill ? kothRulesForNewSport(state.kingOfTheHill, state.sport, sport) : null,
     draftType,
     // The server refuses a soccer league without a pipeline, and the wizard had no control for
     // it, so soccer could never be submitted. The player pool is European whichever is chosen
@@ -500,7 +502,7 @@ export function nextStateForKingOfTheHill(state: CreateLeagueV2State, base?: Kot
   const next = nextStateForLeagueType(state, leagueType)
   return {
     ...next,
-    kingOfTheHill: already && state.kingOfTheHill ? state.kingOfTheHill : defaultKothWizardRules(),
+    kingOfTheHill: already && state.kingOfTheHill ? state.kingOfTheHill : defaultKothWizardRules(state.sport),
     teamCount: fitKothTeamCount(next.teamCount ?? state.teamCount, getTeamCountOptions(state.sport, leagueType, state.soccerPipeline)),
     scoringPresetId: resolveValidScoringPresetIdForSelection(already ? state.scoringPresetId : '', {
       leagueType, sport: state.sport, idpSelected: false, kothSelected: true,
@@ -2942,7 +2944,7 @@ export function KingOfTheHillSetup({ state, onChange, fieldErrors }: Pick<Wizard
   const rules = kingOfTheHillRulesFor(state)
   const [bonusText, setBonusText] = useState(() => String(rules?.crownBonus ?? ''))
   if (!rules) return null
-  const set = (patch: Partial<KothWizardRules>) => onChange({ kingOfTheHill: { ...defaultKothWizardRules(), ...state.kingOfTheHill, ...patch } })
+  const set = (patch: Partial<KothWizardRules>) => onChange({ kingOfTheHill: { ...defaultKothWizardRules(state.sport), ...state.kingOfTheHill, ...patch } })
   const bonusValue = bonusText.trim() === '' ? NaN : Number(bonusText)
   const bonusInvalid = !isKothCrownBonus(bonusValue)
   const error = (field: string) => fieldErrors?.[`conceptSetup.kingOfTheHill.${field}`]
@@ -2988,6 +2990,7 @@ export function KingOfTheHillSetup({ state, onChange, fieldErrors }: Pick<Wizard
             }}
             onBlur={() => { if (bonusInvalid) setBonusText(String(rules.crownBonus)) }}
           />
+          <span className="block text-xs leading-5 text-[color:var(--text-secondary)]" data-testid="g30-koth-bonus-hint">{kothBonusHint(state.sport, language)}</span>
           <FieldError message={bonusInvalid ? copy.bonusError : error('crownBonus')} />
         </label>
       </div>
