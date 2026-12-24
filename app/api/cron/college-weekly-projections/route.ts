@@ -47,8 +47,9 @@ async function checkCollege(): Promise<RecheckResult> {
       rowsRead: runs.reduce((n, r) => n + (r.checked ?? 0), 0),
       rowsWritten: runs.flatMap(r => r.writer ?? []).reduce((n, r) => n + r.written + (r.boxesWritten ?? 0), 0),
       errors: runs.flatMap(r => r.error ? [r.error] : []),
-      // A source that refuses us outright keeps the row partial, after any warning that a retry could clear.
-      warnings: [...runs.flatMap(r => r.warnings ?? []), ...runs.flatMap(r => r.blocked ?? [])],
+      warnings: runs.flatMap(r => r.warnings ?? []),
+      // Fantrax refusing the integration: a standing condition, so it is on the record and not a warning.
+      knownGaps: runs.flatMap(r => r.blocked ?? []),
       metadata: { runs },
     }),
   )

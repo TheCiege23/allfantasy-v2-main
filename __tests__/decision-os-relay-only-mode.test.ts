@@ -109,6 +109,8 @@ vi.mock('@/lib/league-import/yahoo/YahooLeagueFetchService', () => ({ fetchYahoo
 // Mocked so an MFL league in the platform loop can never reach the real MyFantasyLeague API.
 const fetchMflMock = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/league-import/mfl/MflLeagueFetchService', () => ({ fetchMflActivityForSync: fetchMflMock }))
+const importLeagueMock = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/league-import/ImportedLeagueNormalizationPipeline', () => ({ runImportedLeagueNormalizationPipeline: importLeagueMock }))
 vi.mock('@/lib/decision-os/ingestion/importedActivityNormalizer', () => ({
   buildManagerIdentityIndex: vi.fn(() => ({})),
 }))
@@ -130,6 +132,7 @@ vi.mock('@/scripts/decision-os-ingest-sleeper-activity-helpers', () => ({
 
 import { GET } from '@/app/api/cron/decision-os-activity-ingest/route'
 import { getLeagueRosters, getLeagueTransactions } from '@/lib/sleeper-client'
+import { FANTRAX_ACCESS_REQUIRED } from '@/lib/league-import/fantrax/accessMessage'
 
 const SECRET = 'test-cron-secret'
 const ORIGINAL_ENV = { ...process.env }
@@ -381,6 +384,26 @@ describe('decision-os-activity-ingest ok + platform warnings', () => {
     const body = await (await GET(req('/api/cron/decision-os-activity-ingest?discover=1'))).json()
     expect(body.platform).toMatchObject({ failed: 0, processed: 1 })
     expect(body.ok).toBe(true)
+  })
+
+  it('a league Fantrax refuses is a known gap: not failed, not an error, ok stays true', async () => {
+    onlyPlatformLeague('fantrax')
+    importLeagueMock.mockResolvedValueOnce({ success: false, code: 'PROVIDER_UNAVAILABLE', error: FANTRAX_ACCESS_REQUIRED })
+    const body = await (await GET(req('/api/cron/decision-os-activity-ingest?discover=1'))).json()
+    expect(importLeagueMock).toHaveBeenCalledTimes(1)
+    expect(body.platform).toMatchObject({ failed: 0, refused: 1, processed: 0, errors: [] })
+    expect(body.ok).toBe(true)
+    const outcome = syncRuns.find((r) => r.ctx.jobName === 'cron-decision-os-activity-ingest')!.outcome as Record<string, string[]>
+    expect(outcome.knownGaps).toEqual(['1 Fantrax leagues not read: Fantrax requires API access'])
+    expect([...outcome.errors, ...outcome.warnings].filter((line) => /fantrax/i.test(line))).toEqual([])
+  })
+
+  it('a Fantrax league failing for any other reason still fails', async () => {
+    onlyPlatformLeague('fantrax')
+    importLeagueMock.mockResolvedValueOnce({ success: false, code: 'PROVIDER_UNAVAILABLE', error: 'Fantrax request failed: timeout' })
+    const body = await (await GET(req('/api/cron/decision-os-activity-ingest?discover=1'))).json()
+    expect(body.platform).toMatchObject({ failed: 1, refused: 0 })
+    expect(body.ok).toBe(false)
   })
 
   it('names an unfetched MFL feed without calling it ESPN/Yahoo', async () => {
