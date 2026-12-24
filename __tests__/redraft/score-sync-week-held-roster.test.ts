@@ -1,11 +1,15 @@
 /**
- * The score sync refreshes every player a best ball week COUNTS, not only the current roster (2026-11-07).
+ * The score sync refreshes every player a week COUNTS, not only the current roster (2026-11-07).
  *
  * Best ball scores the week as held (lib/redraft/bestBallWeekRoster.ts): a player dropped after his game,
  * and the whole roster of a Guilly team chopped after the week, still count for it. The sync used to read
  * `droppedAt: null` only, so a stat correction or a late stat line for exactly those players was never
  * written, and the week went on counting the stale score. It now adds them through the same loader the
  * scorer and the finalizer use. No provider is called: the NFL week fetcher is injected.
+ *
+ * 2026-12-24: a weekly-lineup league has scored the week as held since 2026-11-30, and a daily-lineup league
+ * counts the days before a drop, but this sync still added the dropped players for best ball only. A starter
+ * dropped before his line was synced had no row, and the finalizer will not close a week over a missing starter.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -14,7 +18,7 @@ const prismaMock = vi.hoisted(() => ({
   league: { findFirst: vi.fn(), findUnique: vi.fn() },
   playerGameLogCache: { findMany: vi.fn() },
   playerGameStat: { findMany: vi.fn() },
-  playerIdentityMap: { findFirst: vi.fn() },
+  playerIdentityMap: { findFirst: vi.fn(), findMany: vi.fn(async () => []) },
   playerWeeklyScore: { upsert: vi.fn(), findUnique: vi.fn(), findMany: vi.fn(async () => []) },
   redraftRoster: { findMany: vi.fn() },
   redraftRosterPlayer: { findMany: vi.fn() },
@@ -63,7 +67,7 @@ async function runSync(fetchNflWeekStats: ReturnType<typeof fetcher>) {
 const upsertedIds = () =>
   prismaMock.playerWeeklyScore.upsert.mock.calls.map((c) => c[0].where.playerId_week_season_sport.playerId).sort()
 
-describe('score sync — the best ball week as held', () => {
+describe('score sync — the week as held', () => {
   it('🛑 refreshes a player dropped after his game and a chopped team’s player, through the week-roster loader', async () => {
     const f = fetcher()
     const summary = await runSync(f)
@@ -99,10 +103,18 @@ describe('score sync — the best ball week as held', () => {
     expect(summary.weekHeldDroppedPlayers).toBe(1)
   })
 
-  it('a league that is not best ball keeps the current-roster read and never calls the loader', async () => {
+  it('🛑 a weekly-lineup league scores the week as held too, so its dropped players are refreshed as well', async () => {
     prismaMock.league.findUnique.mockResolvedValue({ platform: null, survivorMode: false, settings: {}, bestBallMode: false })
     const summary = await runSync(fetcher())
-    expect(weekRoster.load).not.toHaveBeenCalled()
+    expect(weekRoster.load).toHaveBeenCalledTimes(1)
+    expect(upsertedIds()).toEqual(['1001', '2002', '3003'])
+    expect(summary.weekHeldDroppedPlayers).toBe(2)
+  })
+
+  it('adds nobody when the week roster is just the current one (an imported league, or no schedule)', async () => {
+    prismaMock.league.findUnique.mockResolvedValue({ platform: 'sleeper', survivorMode: false, settings: {}, bestBallMode: false })
+    weekRoster.load.mockResolvedValue([row('1001')])
+    const summary = await runSync(fetcher())
     expect(upsertedIds()).toEqual(['1001'])
     expect(summary.weekHeldDroppedPlayers).toBeUndefined()
   })
@@ -114,5 +126,31 @@ describe('score sync — the best ball week as held', () => {
     expect(upsertedIds()).toEqual(['1001'])
     expect(summary.weekHeldDroppedPlayers).toBeUndefined()
     warn.mockRestore()
+  })
+})
+
+describe('score sync — a daily-lineup week', () => {
+  const NCAAB = { id: 'season-1', leagueId: 'league-1', sport: 'NCAAB', season: 2026, currentWeek: 2 }
+  const DAILY_ON = { sportConfig: { lineupLockType: 'daily', dailyLineupsEnabled: true } }
+  const hoops = (playerId: string, droppedAt: Date | null = null) => ({ playerId, playerName: `P${playerId}`, position: 'G', sport: 'NCAAB', team: 'Duke University', rosterId: 'roster-1', droppedAt })
+
+  it('🛑 refreshes a player dropped on the first day of the week, the way a dethroned King’s players leave', async () => {
+    const { resolveDailySportWeekWindow } = await import('@/lib/season-week/dailySportSeasonStarts')
+    const window = resolveDailySportWeekWindow('NCAAB', 2026, 2)!
+    const rows = [hoops('1'), hoops('2', new Date(window.start.getTime() + 16 * 3_600_000)), hoops('3', new Date(window.start.getTime() - 86_400_000))]
+    prismaMock.redraftSeason.findFirst.mockResolvedValue(NCAAB)
+    prismaMock.league.findFirst.mockResolvedValue({ id: 'league-1', settings: DAILY_ON })
+    prismaMock.league.findUnique.mockResolvedValue({ platform: 'manual', survivorMode: false, settings: DAILY_ON, bestBallMode: false })
+    // Answers the `droppedAt` part of the query the way Postgres would: a mock that returns every row would pass without the fix.
+    prismaMock.redraftRosterPlayer.findMany.mockImplementation(async ({ where }: { where: Record<string, any> }) =>
+      rows.filter((r) => (where.OR ?? [where]).some((w: Record<string, any>) => (w.droppedAt === null ? r.droppedAt === null : r.droppedAt != null && r.droppedAt >= w.droppedAt.gte))),
+    )
+    prismaMock.playerGameStat.findMany.mockResolvedValue([])
+
+    const summary = await syncPlayerWeeklyScoresForRedraftSeason({ seasonId: 'season-1', week: 2, actorId: 'test' })
+
+    expect(weekRoster.load).not.toHaveBeenCalled()
+    expect(summary.weekHeldDroppedPlayers).toBe(1) // not the one who left the week before
+    expect(summary.rosteredPlayers).toBe(2)
   })
 })

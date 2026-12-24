@@ -69,8 +69,9 @@ const BIG_BROTHER_NAV: Record<string, [string, string, string]> = {
 /**
  * Tab ids that open the SAME screen (LeagueShell renders `matchups` and `matchup` from one `case`). When one of a set
  * is placed, the rest are not a second destination — they were showing as a second "Matchup" under More tools.
+ * Soccer's Fixtures and Squad are its Matchup and My team (`nativeScreenFor`), and showed again under League.
  */
-const SAME_SCREEN_ALIASES: string[][] = [['matchups', 'matchup']]
+const SAME_SCREEN_ALIASES: string[][] = [['matchups', 'matchup', 'fixtures'], ['team', 'squad']]
 
 /**
  * The head-to-head tab ids a guillotine league does not show: its Chop tab is that screen (see `guilly` in

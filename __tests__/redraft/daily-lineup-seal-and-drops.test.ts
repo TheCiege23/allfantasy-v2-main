@@ -35,6 +35,7 @@ vi.mock('@/lib/c2c/scoringEngine', () => ({ leagueUsesC2CEngine: vi.fn(async () 
 vi.mock('@/lib/events', () => ({ getPlatformEvents: () => ({ emit: vi.fn(async () => undefined) }), EVENT: {} }))
 vi.mock('@/lib/sports-evidence/gates', () => ({ isSportsDataEnabled: () => false }))
 
+import { clearBestBallKickoffCache } from '@/lib/redraft/bestBallWeekRoster'
 import { daysOnRoster } from '@/lib/redraft/dailyLineups'
 import { calculateScoreFromSportConfig, scoreRosterForWeek } from '@/lib/redraft/scoringEngine'
 import { finalizeRedraftWeek } from '@/lib/redraft/weekFinalizer'
@@ -148,5 +149,22 @@ describe('sealing a daily-lineup week', () => {
     const result = await run()
     expect(result.starters).toBe(1)
     expect(db.redraftDailyLineup.findMany).not.toHaveBeenCalled()
+  })
+
+  it('🛑 a weekly league seals a starter who left after his game: the matchup still scores him', async () => {
+    arrange({})
+    clearBestBallKickoffCache()
+    db.sportsGame.findMany.mockResolvedValue([
+      { status: 'final', homeTeam: 'Boston Bruins', awayTeam: 'Buffalo Sabres', startTime: new Date('2026-10-01T23:00:00.000Z'), source: 'thesportsdb', fetchedAt: new Date('2026-10-06T06:00:00Z'), season: 2026, week: 1 },
+    ])
+    const left = (playerId: string, slotType: string, droppedAt: string) => ({ rosterId: 'r1', playerId, position: 'C', sport: 'NHL', team: 'Boston Bruins', slotType, addedAt: null, droppedAt: new Date(droppedAt) })
+    const all = [...rows, left('after', 'C', '2026-10-02T15:00:00Z'), left('after-bench', 'bench', '2026-10-02T15:00:00Z'), left('before', 'C', '2026-10-01T15:00:00Z')]
+    db.redraftRosterPlayer.findMany.mockImplementation(async ({ where }: AnyArgs) => honoursDroppedAt(all, where))
+
+    const result = await run()
+
+    expect(result.refusal).toBeNull()
+    const sealed = db.playerWeeklyScore.updateMany.mock.calls[0][0].where.playerId.in as string[]
+    expect([...sealed].sort()).toEqual(['after', 'p1'])
   })
 })

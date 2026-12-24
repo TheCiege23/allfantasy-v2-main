@@ -146,12 +146,17 @@ describe('LeagueShell wiring (source contract)', () => {
   const shell = readFileSync(resolve(__dirname, '..', 'app/league/[leagueId]/LeagueShell.tsx'), 'utf8')
 
   it('imports and uses the echo guard, and records the synced view', () => {
-    expect(shell).toContain("import { resolveTeamViewTab, shouldApplyIncomingView, shouldMirrorActiveView } from '@/lib/league/leagueTabSync'")
+    expect(shell).toContain("import { resolveSportTab, resolveTeamViewTab, shouldApplyIncomingView, shouldMirrorActiveView } from '@/lib/league/leagueTabSync'")
     expect(shell).toContain('lastSyncedViewRef')
     expect(shell).toContain('lastSyncedViewRef.current = activeTab')
     expect(shell).toMatch(/if \(!shouldApplyIncomingView\(key, lastSyncedViewRef\.current\)\) return/)
     expect(shell).toContain('pendingIncomingTabRef.current = target')
     expect(shell).toContain('if (!shouldMirrorActiveView(activeTab, pendingIncomingTabRef.current)) return')
+  })
+
+  it('finds a link’s and a button’s tab under the name the sport uses (Soccer: Table, Transfers)', () => {
+    expect(shell).toContain('target = resolveSportTab(target, ids)')
+    expect(shell.match(/const tab = resolveSportTab\(t, tabIdSet\)/g)).toHaveLength(2)
   })
 
   it('resets the synced-view ref on league change', () => {
