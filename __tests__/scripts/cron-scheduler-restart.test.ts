@@ -233,8 +233,8 @@ it('the scheduler records the daily jobs it sends on their own minute', async ()
   const ahead = due.getTime() - 1_000 - Date.now()
   const clock = `data:text/javascript,const now=Date.now.bind(Date);Date.now=()=>now()+${ahead}`
   const run = start('cron-scheduler.mjs', [], ['--import', clock])
-  await until('both daily jobs', () => count(DAILY_A) === 1 && count(DAILY_B) === 1, () => run.out)
-  expect(count(HOURLY)).toBe(1)
+  // Each schedule is its own process, so the hourly job can arrive after both daily ones.
+  await until('all three jobs', () => [DAILY_A, DAILY_B, HOURLY].every((p) => count(p) === 1), () => run.out)
   run.child.kill('SIGTERM')
   await until('its children to stop', () => run.out.includes('[fast] window ended'), () => run.out)
   const recorded = [...store.rows.keys()].filter((k) => !k.endsWith(':since')).sort()
