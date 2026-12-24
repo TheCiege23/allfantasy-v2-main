@@ -1094,6 +1094,10 @@ describe('🛑 an imported league lists its real draft picks', () => {
   })
 
   it('🛑 a next-draft pick shows the price of where its team is projected to finish, as the grade prices it', async () => {
+    findUniqueLeague.mockResolvedValue({
+      season: 2026, sport: 'NFL', platform: 'sleeper', isDynasty: true, leagueType: 'dynasty', starters: null, leagueSize: 12,
+      settings: { status: 'in_season' },
+    })
     getFantasyCalcValues.mockResolvedValue([
       ...DYNASTY_PICK_ROWS,
       { player: { name: '2027 1st (Early)', position: 'PICK' }, value: 4000 },
