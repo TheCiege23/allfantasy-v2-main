@@ -14,6 +14,7 @@ import {
   fetchSleeperRosterToOwner,
 } from "./sleeper-historical";
 import { persistStandings, persistDynastySeason, persistTradesForSeason } from "./normalize-historical";
+import { resolveTradeManagers } from "./tradeManagers";
 import { isSeasonComplete } from "@/lib/league-import/seasonCompletion";
 import type { BackfillStatus, BackfillObservability, HistoricalSeasonRef } from "./types";
 
@@ -224,9 +225,15 @@ export async function runDynastyBackfill(input: DynastyBackfillInput): Promise<D
       const rosterToOwner = !feed?.seasonOwners && feed?.moves?.length && trades.some(t => t.rosterIds.some(id => !rosterOwners.has(id)))
         ? await recoverOwners(ref.platformLeagueId, rosterOwners, feed.moves).catch(() => rosterOwners)
         : rosterOwners;
-      const count = await persistTradesForSeason(ref.platformLeagueId, ref.season, trades, rosterToOwner);
+      // Everyone Sleeper shows acting on a roster this season, so a trade stays with whoever made it.
+      const sightings = feed?.moves?.filter(m => m.status === 'complete' && m.creator).flatMap(m =>
+        (m.roster_ids ?? []).map(id => ({ rosterId: String(id), managerId: m.creator, at: m.status_updated || m.created })));
+      const managers = await resolveTradeManagers({
+        platformLeagueId: ref.platformLeagueId, trades, owners: rosterToOwner, sightings,
+      });
+      const count = await persistTradesForSeason(ref.platformLeagueId, ref.season, trades, rosterToOwner, undefined, undefined, managers);
       tradesPersisted += count;
-      const unresolved = trades.filter(t => !t.rosterIds.length || t.rosterIds.some(id => !rosterToOwner.has(id))).length;
+      const unresolved = trades.filter(t => !t.rosterIds.length || t.rosterIds.some(id => !managers.of(t.transactionId, id))).length;
       if (feed?.expectedTeams && standingsRes.rows.length !== feed.expectedTeams) throw new Error("Incomplete season standings");
       if (input.canSealArchive && feed?.feeds?.length === 18) {
         // Only seal after both fact and manager-ledger persistence. Preserve matchup and season metadata.
@@ -247,9 +254,9 @@ export async function runDynastyBackfill(input: DynastyBackfillInput): Promise<D
               r.pointsFor == null ? '' : Math.round(r.pointsFor * 100),
               r.pointsAgainst == null ? '' : Math.round(r.pointsAgainst * 100)].join(':'))),
             managerHash: historyDigest(trades.flatMap(t => [...new Set(t.rosterIds)]
-              .filter(id => rosterToOwner.has(id)).map(id => t.transactionId + ':' + rosterToOwner.get(id)))),
+              .filter(id => managers.of(t.transactionId, id)).map(id => t.transactionId + ':' + managers.of(t.transactionId, id)))),
             ht: historyDigest(trades.map(t => t.transactionId)),
-            ha: historyDigest(trades.filter(t => t.rosterIds.some(id => rosterToOwner.has(id))).map(t => t.transactionId)),
+            ha: historyDigest(trades.filter(t => t.rosterIds.some(id => managers.of(t.transactionId, id))).map(t => t.transactionId)),
           },
         });
       }
