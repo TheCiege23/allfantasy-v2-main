@@ -17,6 +17,8 @@ import { extraMatchupForRoster } from '@/lib/redraft/oddTeamExtraMatchupRules'
 import { prisma } from '@/lib/prisma'
 import { getEffectiveLeagueRosterTemplate } from '@/lib/league/getEffectiveLeagueRosterTemplate'
 import { resolveLeagueAccess } from '@/lib/league-access'
+import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { resolveEffectiveRedraftWeek } from '@/lib/season-week/effectiveRedraftWeek'
 import { buildPlayerKey } from '@/lib/adp/computeAllFantasyAdp'
 import {
   fetchAdpByPlayerKey,
@@ -226,8 +228,13 @@ export async function buildRedraftWarRoomContext(
 
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { settings: true, sport: true },
+    select: { settings: true, sport: true, platform: true },
   })
+  // An imported season's stored week is 1 forever, so read it the way every other surface does. Native
+  // seasons keep their stored week, including a preseason 0.
+  if (league && !isNativePlatform(league.platform)) {
+    season.currentWeek = await resolveEffectiveRedraftWeek(season, league.platform)
+  }
   const settings = (league?.settings as Record<string, unknown> | null) ?? null
 
   // Roster template → lineup slots.
