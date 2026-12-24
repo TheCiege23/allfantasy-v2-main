@@ -168,6 +168,7 @@ import { DecideHome } from '@/components/decide/DecideHome'
 import { TradeIdeasScreen } from '@/components/league/native/screens/TradeIdeasScreen'
 import { LeagueRecordScreen } from '@/components/league/native/screens/LeagueRecordScreen'
 import { LeagueInfoRail } from '@/components/decide/LeagueInfoRail'
+import { leagueDeadlineWeek } from '@/lib/trade-deadline/leagueDeadlineWeek'
 import { bestBallTradesClosed, withoutClosedTradeTabs } from '@/lib/bestball/bestBallTradeTabs'
 import { ChimmyBubble } from '@/components/decide/ChimmyBubble'
 import { buildLeagueTabGroups, groupForLeagueTab } from '@/components/decide/leagueTabGroups'
@@ -330,7 +331,7 @@ function weekFromLeagueSettings(settings: unknown): number | null {
 
 function prismaLeagueToUserLeague(
   l: SidebarLeague<League>,
-  extra?: { draftDate?: string | null; redraftCurrentWeek?: number | null },
+  extra?: { draftDate?: string | null; redraftCurrentWeek?: number | null; tradeDeadlineWeek?: number | null },
 ): UserLeague {
   const sport = normalizeToSupportedSport(String(l.sport)) ?? DEFAULT_SPORT
   const settings = (l.settings as Record<string, unknown> | undefined) ?? undefined
@@ -363,6 +364,8 @@ function prismaLeagueToUserLeague(
     keeperPhaseActive: l.keeperPhaseActive ?? undefined,
     // The lower bracket the bracket is built from; the standings "Playoff format" card reads it.
     playoffLowerBracket: l.playoffLowerBracket ?? null,
+    // The open league only: the sidebar's slim rows do not carry it. Left out, every deadline on the page read "none".
+    tradeDeadlineWeek: extra?.tradeDeadlineWeek,
     isCommissioner: Boolean(l.isCommissioner),
   }
 }
@@ -630,7 +633,7 @@ export function LeagueShell({
     () => ({
       totalWeeks: redraftSeason?.totalWeeks ?? null,
       playoffStartWeek: redraftSeason?.playoffStartWeek ?? readChosenPlayoffStartWeek(league),
-      tradeDeadlineWeek: league.tradeDeadlineWeek ?? null,
+      tradeDeadlineWeek: leagueDeadlineWeek(league),
       // A RedraftSeason row is only created once the draft finalizes (see the note above).
       ...(redraftSeason ? { draftComplete: true } : {}),
     }),
@@ -1467,7 +1470,7 @@ export function LeagueShell({
   }, [devyConfig, league.id, userId])
 
   const selectedLeague = useMemo(
-    () => prismaLeagueToUserLeague(league, { draftDate: draftDateIso, redraftCurrentWeek }),
+    () => prismaLeagueToUserLeague(league, { draftDate: draftDateIso, redraftCurrentWeek, tradeDeadlineWeek: leagueDeadlineWeek(league) }),
     [league, draftDateIso, redraftCurrentWeek],
   )
   /** The header names the calendar's week, as the tabs under it do (`calendarWeek`); the saved one can be behind. */

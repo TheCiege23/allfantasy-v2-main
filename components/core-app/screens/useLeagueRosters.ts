@@ -76,6 +76,8 @@ export type RosterPick = {
   proposable?: boolean
   /** The team the pick originally belonged to, when that is not this roster. */
   fromTeam?: string | null
+  /** Whose pick it is, own picks included. Sent with the deal so the grade can place it and confirm who holds it. */
+  originalRosterId?: string
 }
 
 /**

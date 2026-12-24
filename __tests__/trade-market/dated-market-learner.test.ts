@@ -228,9 +228,9 @@ describe('the gather', () => {
     const liveDb = fakePrisma(5)
     await recalculateFormatMarkets(liveDb as never, { sinceSeason: 2024, dryRun: false, writeLineupFactors: false, now: NOW, env: ENV() })
     expect(oldDb.writes.length).toBeGreaterThan(0)
-    expect(oldDb.writes.every((w) => w.calculationVersion === 'ct2.0' && !w.reasons.join(' ').includes('chart of its own day'))).toBe(true)
+    expect(oldDb.writes.every((w) => w.calculationVersion === 'ct2.1' && !w.reasons.join(' ').includes('chart of its own day'))).toBe(true)
     expect(liveDb.writes.length).toBeGreaterThan(0)
-    expect(liveDb.writes.every((w) => w.calculationVersion === 'ct3.1-dated' && w.reasons.join(' ').includes('chart of its own day'))).toBe(true)
+    expect(liveDb.writes.every((w) => w.calculationVersion === 'ct3.2-dated' && w.reasons.join(' ').includes('chart of its own day'))).toBe(true)
   })
 
   it('after a book is written, the OTHER rule\'s prices in that book stop counting; nothing is deleted', async () => {
@@ -248,7 +248,7 @@ describe('the gather', () => {
     // One retirement per book that wrote, none for a book that wrote nothing.
     expect(live.retireCalls.map((c) => c.where.leagueConcept).sort()).toEqual(written.map((b) => b.concept).sort())
     for (const c of live.retireCalls) {
-      expect(c.where).toMatchObject({ sport: 'NFL', sourceVersion: 'completed-trade-signals', published: true, calculationVersion: { not: 'ct3.1-dated' } })
+      expect(c.where).toMatchObject({ sport: 'NFL', sourceVersion: 'completed-trade-signals', published: true, calculationVersion: { not: 'ct3.2-dated' } })
       expect(c.data).toEqual({ published: false })
     }
     expect(written.every((b) => b.retired === 3)).toBe(true)
@@ -256,7 +256,7 @@ describe('the gather', () => {
     // Switched back, it is this rule's rows that are retired.
     const back = await run(ENV({ TRADE_MARKET_LEARNER: 'current' }))
     expect(back.retireCalls.length).toBeGreaterThan(0)
-    expect(back.retireCalls.every((c) => c.where.calculationVersion.not === 'ct2.0')).toBe(true)
+    expect(back.retireCalls.every((c) => c.where.calculationVersion.not === 'ct2.1')).toBe(true)
 
     // A dry run writes nothing and retires nothing.
     const dry = await run(ENV(), true)

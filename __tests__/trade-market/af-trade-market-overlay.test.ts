@@ -12,7 +12,7 @@ import {
   tradeMarketAdjustment,
   type AfMarketRow,
 } from '@/lib/trade-market/afTradeMarketReads'
-import { bookConcept, type LineupFactorTable, type MarketBook } from '@/lib/trade-market/formatMarkets'
+import { bookConcept, type LineupFactorTable, type MarketBook, DATED_CALCULATION_VERSION, FORMAT_CALCULATION_VERSION } from '@/lib/trade-market/formatMarkets'
 import { marketWindows, runScheduledMarketRecalc } from '@/lib/trade-market/scheduledMarketRecalc'
 import { lineupProfileFromCounts } from '@/lib/league/lineupProfile'
 import { buildTradeMarketOverlay, sleeperIdOfLine, tradeMarketAppliesTo } from '@/lib/trade-value-console/tradeMarketOverlay'
@@ -114,6 +114,20 @@ describe('reading rows', () => {
     expect((where.playerId as { in: string[] }).in).toEqual(['4034', '6797'])
     expect([...map.keys()]).toEqual(['4034', '6797'])
   })
+  it('🛑 a dynasty price learned with picks at a third of their price is not read; a redraft one from the same rules is (2026-12-24)', async () => {
+    const whereFor = async (book: typeof SF) => {
+      const findMany = vi.fn(async (_args: unknown) => [])
+      await loadAfTradeMarketRows({ allFantasyMarketPlayerValue: { findMany } } as never, ['4034'], book, NOW)
+      return (findMany.mock.calls[0]![0] as { where: { calculationVersion?: { notIn: string[] } } }).where.calculationVersion
+    }
+    const skipped = (await whereFor(SF))!.notIn
+    expect(skipped).toEqual(expect.arrayContaining(['ct2.0', 'ct3.1-dated']))
+    // What the market job writes from now on is read.
+    expect(skipped).not.toContain(FORMAT_CALCULATION_VERSION)
+    expect(skipped).not.toContain(DATED_CALCULATION_VERSION)
+    expect(await whereFor({ ...SF, format: 'REDRAFT' } as never)).toBeUndefined()
+  })
+
   it('a read failure is an empty map, so the grade runs on the chart alone', async () => {
     const findMany = vi.fn(async () => { throw new Error('db down') })
     await expect(loadAfTradeMarketRows({ allFantasyMarketPlayerValue: { findMany } }, ['4034'], SF, NOW)).resolves.toEqual(new Map())

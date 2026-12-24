@@ -745,7 +745,8 @@ function toInput(a: PickedAsset) {
     }
   }
   if (a.kind === 'pick') {
-    return { kind: 'pick' as const, year: a.year, round: a.round, label: a.label }
+    return { kind: 'pick' as const, year: a.year, round: a.round, label: a.label,
+      ...(a.originalRosterId ? { originalRosterId: a.originalRosterId } : {}) }
   }
   return { kind: 'faab' as const, amount: a.amount }
 }
@@ -1094,7 +1095,7 @@ export function TradeCenter(props: {
           marketValue:
             props.league?.id
               ? (valuedByVerdict(a) ? readPickPreviewValue({ leagueId: props.league.id,
-                  book: rosterData?.pickPreviewBook, year: a.year, round: a.round }) : null)
+                  book: rosterData?.pickPreviewBook, year: a.year, round: a.round, originalRosterId: a.originalRosterId }) : null)
               : a.value ??
             (!a.unpricedReason && Number.isFinite(a.round) && a.round >= 1
               ? pickValueByOverall({

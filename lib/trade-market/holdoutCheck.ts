@@ -27,6 +27,11 @@ import type { PostureObservation } from './postureMarketLearner'
  * OFF on positive evidence that it made grades worse. `TRADE_HOLDOUT_CHECK=off` stops the check being computed; with
  * no stored verdict the grades behave exactly as they did before this existed.
  *
+ * ⚠ PICKS ARE THE EXCEPTION: A PICK CORRECTION HAS TO PROVE ITSELF FIRST (2026-12-24). The list price it would move is
+ * already a market price, and on 3,290 trades the two measured level. So the grade moves a pick only on a stored `held`
+ * measured against that list ({@link picksHeld}); missing, stale and `unknown` all mean the list price. `held` for picks
+ * also needs {@link PICK_HOLDOUT_MIN_IMPROVEMENT_PCT}, so a rounding error cannot switch prices on one day and off the next.
+ *
  * ⚠ It answers "does the price match", not "did the trade work out" — see the backtest's own header.
  */
 
@@ -36,6 +41,8 @@ export const holdoutCheckOn = (env: NodeJS.ProcessEnv = process.env) => String(e
 
 /** Later trades a learned row could move, below which a verdict is not given either way. */
 export const HOLDOUT_MIN_TEST_TRADES = 30
+/** How much closer than the list price, in percent, a pick correction must come on later trades before a grade uses it. */
+export const PICK_HOLDOUT_MIN_IMPROVEMENT_PCT = 2
 const HOLDOUT_MAX_AGE_MS = 21 * 24 * 60 * 60 * 1000
 
 export type HoldoutVerdict = 'held' | 'not_held' | 'unknown'
@@ -51,6 +58,8 @@ export type HoldoutRow = {
   testTrades: number
   publishedRows: number
   flippedRows: number
+  /** Picks only: what the learned prices were compared with. Verdicts stored before 2026-12-24 lack it: they used the old curve. */
+  against?: 'list_price'
 }
 export type HoldoutDoc = { generatedAt: string; cutoff: string; sinceSeason: number; rows: HoldoutRow[] }
 
@@ -59,8 +68,9 @@ export function holdoutRowOf(b: LearnerBacktest): HoldoutRow {
   const published = b.rows.filter((r) => r.trainPct != null)
   const moved = b.overall.learned.trades
   const imp = b.overall.improvementPct
+  const needed = b.learner === 'picks' ? PICK_HOLDOUT_MIN_IMPROVEMENT_PCT : 0
   const verdict: HoldoutVerdict =
-    published.length === 0 || imp == null || moved < HOLDOUT_MIN_TEST_TRADES ? 'unknown' : imp > 0 ? 'held' : imp < 0 ? 'not_held' : 'unknown'
+    published.length === 0 || imp == null || moved < HOLDOUT_MIN_TEST_TRADES ? 'unknown' : imp > 0 && imp >= needed ? 'held' : imp < 0 ? 'not_held' : 'unknown'
   return {
     learner: b.learner,
     book: b.book,
@@ -70,6 +80,7 @@ export function holdoutRowOf(b: LearnerBacktest): HoldoutRow {
     testTrades: moved,
     publishedRows: published.length,
     flippedRows: published.filter((r) => r.sameDirection === false).length,
+    ...(b.learner === 'picks' ? { against: 'list_price' as const } : {}),
   }
 }
 
@@ -137,13 +148,20 @@ export function booksNotHeld(rows: readonly HoldoutRow[], learner: HoldoutLearne
   return new Set(rows.filter((r) => r.learner === learner && r.verdict === 'not_held').map((r) => r.book))
 }
 
+/** The books whose pick correction came measurably closer than the list price on later trades: the only ones a grade may use. PURE. */
+export function picksHeld(rows: readonly HoldoutRow[]): Set<string> {
+  return new Set(rows.filter((r) => r.learner === 'picks' && r.against === 'list_price' && r.verdict === 'held').map((r) => r.book))
+}
+
 /**
  * Is the learned market good enough to show outside the company (the partner page's panel)? At least one learner
- * held on later trades, and more held than failed. Absent verdicts = not yet. PURE.
+ * held on later trades, and more held than failed. Absent verdicts = not yet. A pick verdict from before 2026-12-24 was
+ * measured against a price nobody was graded on and counts for nothing. PURE.
  */
 export function learnedMarketHolds(rows: readonly HoldoutRow[]): boolean {
-  const held = rows.filter((r) => r.verdict === 'held').length
-  const notHeld = rows.filter((r) => r.verdict === 'not_held').length
+  const sound = rows.filter((r) => r.learner !== 'picks' || r.against === 'list_price')
+  const held = sound.filter((r) => r.verdict === 'held').length
+  const notHeld = sound.filter((r) => r.verdict === 'not_held').length
   return held >= 1 && held > notHeld
 }
 
@@ -151,5 +169,8 @@ export function describeHoldout(r: HoldoutRow): string {
   const on = `${r.testTrades} later trades`
   if (r.verdict === 'held') return `Held: the learned grade was ${r.improvementPct}% closer to what later trades cost (${on}).`
   if (r.verdict === 'not_held') return `Did not hold: the learned grade was ${Math.abs(r.improvementPct ?? 0)}% further from what later trades cost (${on}) — grades ignore it for this book.`
+  if (r.learner === 'picks' && r.publishedRows > 0 && r.testTrades >= HOLDOUT_MIN_TEST_TRADES) {
+    return `Level with the list price on later trades (${on}; needs ${PICK_HOLDOUT_MIN_IMPROVEMENT_PCT}% closer) — grades use the list price.`
+  }
   return r.publishedRows === 0 ? 'Not checked: nothing was published from the earlier trades.' : `Not enough later trades to tell yet (${on}; needs ${HOLDOUT_MIN_TEST_TRADES}).`
 }

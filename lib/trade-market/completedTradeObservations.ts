@@ -101,16 +101,33 @@ export function attributeTrade(
    * caller in chart units. It counts toward the side's worth (so "player for $35 FAAB" is no longer a
    * side worth nothing) but is never attributed to anyone.
    */
-  opts: { allowPicks?: boolean; extraGiven?: number; extraReceived?: number } = {},
+  opts: {
+    allowPicks?: boolean
+    extraGiven?: number
+    extraReceived?: number
+    /**
+     * What a stored pick column was worth on the chart (`pickListPrice.ts`), or null when a pick in it has no price, and
+     * the trade is then not used. Every live market passes it. Without it picks sit on the old curve above, about a third
+     * of the price the grade gives them.
+     */
+    pickWorth?: (column: unknown) => number | null
+  } = {},
 ): TradeAttribution {
   const given = asIds(t.playersGiven)
   const received = asIds(t.playersReceived)
   if (given.length === 0 && received.length === 0) return { kind: 'skip', reason: 'no_players' }
 
-  const gPicks = pickValue(t.picksGiven)
-  const rPicks = pickValue(t.picksReceived)
+  let gPicks = pickValue(t.picksGiven)
+  let rPicks = pickValue(t.picksReceived)
   if (gPicks == null || rPicks == null) return { kind: 'skip', reason: 'unparseable_pick' }
-  if (opts.allowPicks === false && (gPicks > 0 || rPicks > 0)) return { kind: 'skip', reason: 'picks_not_priced' }
+  if (gPicks > 0 || rPicks > 0) {
+    if (opts.allowPicks === false) return { kind: 'skip', reason: 'picks_not_priced' }
+    if (opts.pickWorth) {
+      gPicks = opts.pickWorth(t.picksGiven)
+      rPicks = opts.pickWorth(t.picksReceived)
+      if (gPicks == null || rPicks == null) return { kind: 'skip', reason: 'picks_not_priced' }
+    }
+  }
 
   /*
    * Every player on BOTH sides must be priced. Attributing a side's value while treating an

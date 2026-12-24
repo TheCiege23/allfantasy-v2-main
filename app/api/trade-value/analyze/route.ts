@@ -81,6 +81,8 @@ const assetSchema = z.discriminatedUnion('kind', [
     draftSide: z.enum(['campus', 'canton', 'combined']).optional(),
     overall: z.number().int().positive().optional(),
     label: z.string().optional(),
+    // Whose pick it is (`LeagueTeam.externalId`): what places it in the draft and confirms who holds it.
+    originalRosterId: z.string().trim().min(1).max(128).optional(),
   }),
   z.object({ kind: z.literal('faab'), amount: z.number() }),
 ])

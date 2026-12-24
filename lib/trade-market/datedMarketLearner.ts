@@ -31,7 +31,17 @@ import {
  *     this market, as below     miss 0.7269   3.89% better (± 0.65)
  *     right sizes, wrong players              1.16% WORSE             <- the control: the gain is the players, not the size
  *
- * Nearly all of the gain is superflex dynasty (2,310 of the trades: +2.9% over the old market, ± 0.8). The other three
+ * 🛑 THE DYNASTY HALF OF THAT TABLE WAS WRONG (found 2026-12-24). Both the learning and this test priced picks on the old
+ * curve (a 1st = 950; the grade says about 2,900), so the test rewarded the very error it should have caught. Scored on
+ * the prices the grade really uses, 1,904 later superflex trades:
+ *
+ *     as it shipped, picks on the old curve      8-9% WORSE than no trade data
+ *     picks on the chart of the day (now)        level with no trade data (-0.4%, ± 0.8)
+ *
+ * The rule below is unchanged (halving or doubling the trust, or a tighter limit, measured level too); its input is
+ * fixed. Redraft trades carry no picks and their results stand.
+ *
+ * What the first test said: nearly all of the gain is superflex dynasty (2,310 of the trades: +2.9% over the old market, ± 0.8). The other three
  * books are level with it inside their error bars, never measurably worse. It was ahead in all six periods.
  *
  * What the old market got wrong, and why "a 1st three months ago, a 3rd now" graded badly: it measured every trade on

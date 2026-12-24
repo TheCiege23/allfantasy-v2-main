@@ -27,6 +27,12 @@ const DYNASTY_PICK_ROWS = [2027, 2028, 2029].flatMap((season, i) => [
   { player: { name: `${season} Round 1`, position: 'PICK' }, value: 3000 - i * 200 },
   { player: { name: `${season} Round 2`, position: 'PICK' }, value: 1500 - i * 100 },
 ])
+// Where each team's next-draft picks are projected to land. Null unless a test says otherwise.
+const pickSlots = vi.hoisted(() => ({ current: null as unknown }))
+vi.mock('@/lib/trade-value-console/leagueTradePricing', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/trade-value-console/leagueTradePricing')>()),
+  loadPickSlotProjection: async () => pickSlots.current,
+}))
 const metricRows = vi.fn()
 vi.mock('@/lib/af-projections/leaguePlayerMetrics', () => ({ loadLeaguePlayerMetrics: (...args: unknown[]) => metricRows(...args) }))
 const leagueRows = (values: Record<string, number>, weekly: Record<string, number> = {}) => ({
@@ -1078,6 +1084,34 @@ describe('🛑 an imported league lists its real draft picks', () => {
     const own2nd = picksOf('r1').find((p) => p.pickId === 'fdp:2027:2:1')!
     expect(own1st.value!).toBeGreaterThan(own2nd.value!)
     expect(own1st.fromTeam).toBeNull()
+  })
+
+  it('🛑 says whose pick each one is, own picks included: without it the grade could not confirm who holds it (2026-12-24)', async () => {
+    const { body } = await load()
+    const whose = (body.rosters as unknown as Array<{ picks: Array<{ pickId: string; originalRosterId?: string }> }>).flatMap((r) => r.picks)
+    expect(whose.length).toBeGreaterThan(0)
+    for (const p of whose) expect(p.pickId.endsWith(`:${p.originalRosterId}`)).toBe(true)
+  })
+
+  it('🛑 a next-draft pick shows the price of where its team is projected to finish, as the grade prices it', async () => {
+    getFantasyCalcValues.mockResolvedValue([
+      ...DYNASTY_PICK_ROWS,
+      { player: { name: '2027 1st (Early)', position: 'PICK' }, value: 4000 },
+      { player: { name: '2027 1st (Mid)', position: 'PICK' }, value: 3000 },
+      { player: { name: '2027 1st (Late)', position: 'PICK' }, value: 2200 },
+    ])
+    // Alpha is headed for the last spot in the league, Bravo for the title.
+    pickSlots.current = { draftYear: 2027, weeksLeft: 1, oddsByTeam: new Map([['1', { early: 1, mid: 0, late: 0 }], ['2', { early: 0, mid: 0, late: 1 }]]) }
+    try {
+      const { picksOf, body } = await load()
+      const value = (id: string) => [...picksOf('r1'), ...picksOf('r2')].find((p) => p.pickId === id)!.value!
+      expect(value('fdp:2027:1:1')).toBeGreaterThan(value('fdp:2027:1:2'))
+      // A draft whose order is not projected yet: every team's pick at the round's price.
+      expect(value('fdp:2028:1:1')).toBe(value('fdp:2028:1:2'))
+      const book = (body as unknown as { pickPreviewBook: { values: Record<string, number> } }).pickPreviewBook.values
+      expect([book['2027:1:1'], book['2027:1:2']]).toEqual([value('fdp:2027:1:1'), value('fdp:2027:1:2')])
+      expect(book['2028:1:1']).toBeUndefined()
+    } finally { pickSlots.current = null }
   })
 
   it('🛑 never lists a pick from a draft that has already happened', async () => {
