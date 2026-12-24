@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
-import { signIn } from "next-auth/react"
 import { AppWindow, ChevronDown, KeyRound, RefreshCw, Trophy, X } from "lucide-react"
 import { useLanguage } from "@/components/i18n/LanguageProviderClient"
 import { useMessages } from "@/components/i18n/useMessages"
@@ -17,6 +16,8 @@ import {
   type SignInProviderId,
   type ProviderStatus,
 } from "@/lib/connected-accounts"
+import { startProviderLink } from "@/lib/connected-accounts/linkProvider"
+import type { LinkResult } from "@/lib/auth/accountLinkTicket"
 import { ConnectedIdentityRenderer } from "@/components/connected-accounts/ConnectedIdentityRenderer"
 import { SpotifyGlyph } from "@/components/connected-accounts/ProviderGlyph"
 import { EspnCookieConnection } from "@/components/settings/EspnCookieConnection"
@@ -57,8 +58,18 @@ const SPOTIFY_STATUS: Record<string, { tone: Tone; key: string }> = {
   // Not on the Spotify tester allowlist yet — see lib/spotify/connectAccess.
   "not-available": { tone: "info", key: "settings.connected.spotifyStatus.notAvailable" },
 }
+/** How a Google or Apple link ended (lib/auth/linkProviderToAccount). "failed" includes changing your mind. */
+const LINK_TONE: Record<LinkResult, Tone> = {
+  linked: "success",
+  already: "info",
+  taken: "error",
+  has_other: "error",
+  unverified: "error",
+  expired: "error",
+  failed: "info",
+}
 /** Result parameters this screen reads once and then removes from the address. */
-const RESULT_PARAMS = ["discord", "spotify", "yahoo_connected", "yahoo_error", "yahoo_error_desc"]
+const RESULT_PARAMS = ["link", "link_result", "discord", "spotify", "yahoo_connected", "yahoo_error", "yahoo_error_desc"]
 
 function signInProviderLabel(id: SignInProviderId, t: (key: string) => string): string {
   return t(`settings.connected.signInProvider.${id}`)
@@ -157,8 +168,12 @@ export function ConnectedAccountsSettingsSection({
     const discord = DISCORD_STATUS[searchParams.get("discord") ?? ""]
     const spotify = SPOTIFY_STATUS[searchParams.get("spotify") ?? ""]
     const yahooError = searchParams.get("yahoo_error")
+    const linkResult = searchParams.get("link_result") as LinkResult | null
+    const linkedProvider = searchParams.get("link")
     let next: Status | null = null
-    if (discord) next = { tone: discord.tone, text: t(discord.key) }
+    if (linkResult && Object.hasOwn(LINK_TONE, linkResult) && (linkedProvider === "google" || linkedProvider === "apple")) {
+      next = { tone: LINK_TONE[linkResult], text: m.linkResult(linkResult, signInProviderLabel(linkedProvider, t)) }
+    } else if (discord) next = { tone: discord.tone, text: t(discord.key) }
     else if (spotify) next = { tone: spotify.tone, text: t(spotify.key) }
     else if (searchParams.get("yahoo_connected")) next = { tone: "success", text: m.yahooConnected }
     else if (yahooError === "coming_soon") next = { tone: "info", text: m.yahooUnavailable }
@@ -204,21 +219,10 @@ export function ConnectedAccountsSettingsSection({
       setStatus({ tone: "info", text: localizedProviderFallback(providerId, t) })
       return
     }
-    /*
-     * ⚠ SIGN-IN MATCHES A PROVIDER TO AN ACCOUNT BY EMAIL — it does not know which account pressed
-     * Connect (lib/auth/SocialAccountLinkingService never reads the session). So a Google account
-     * whose email is not this account's does not link here: it signs the person in to a DIFFERENT
-     * AllFantasy account, new or existing. Until linking is bound to the signed-in account, this
-     * screen says which email to pick, before the redirect, and does not start a link that cannot work.
-     */
-    const email = profile?.email?.trim()
-    if (!email) {
-      setStatus({ tone: "info", text: m.linkNeedsEmail(label) })
-      return
-    }
+    if (providerId !== "google" && providerId !== "apple") return
     const go = await askConfirm({
       title: m.linkTitle(label),
-      body: m.linkBody(label, email),
+      body: m.linkBody(label),
       confirmLabel: m.linkContinue(label),
       cancelLabel: t("settings.actions.cancel"),
       tone: "default",
@@ -227,27 +231,16 @@ export function ConnectedAccountsSettingsSection({
 
     setStatus(null)
     setBusyProviderId(providerId)
-    /*
-     * ⚠ `settings.connected.connectError` did not EXIST until 2026-10-02, and t() returns the KEY for
-     * a missing string — so the old `t(...) || fallback` put the raw key on screen and its fallback
-     * was dead code. The string now exists in en and es, and names the provider by its label
-     * ("Google"), not its id ("google").
-     */
-    const connectError = () => tInterpolate("settings.connected.connectError", { provider: label })
-    // signIn() for OAuth providers does a full-page redirect — the .finally() fires
-    // only if the redirect does NOT happen (e.g. the provider is missing on the server).
-    void signIn(providerId, { callbackUrl: "/settings?tab=connected" })
-      .then((result) => {
-        // result is only defined when redirect:false is passed; for OAuth providers NextAuth
-        // does a hard redirect so we never reach this branch on success.
-        if (result?.error) setStatus({ tone: "error", text: connectError() })
-      })
-      .catch(() => {
-        setStatus({ tone: "error", text: connectError() })
-      })
-      .finally(() => {
-        setBusyProviderId(null)
-      })
+    const started = await startProviderLink(providerId)
+    setBusyProviderId(null)
+    if (started.kind === "done") {
+      setStatus({ tone: LINK_TONE[started.result], text: m.linkResult(started.result, label) })
+      void loadProviders(true)
+    } else if (started.kind === "app_update") setStatus({ tone: "info", text: m.linkAppUpdate(label) })
+    else if (started.kind === "too_many") setStatus({ tone: "error", text: m.linkTooMany })
+    else if (started.kind === "error") {
+      setStatus({ tone: "error", text: tInterpolate("settings.connected.connectError", { provider: label }) })
+    }
   }
 
   /*

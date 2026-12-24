@@ -1,3 +1,4 @@
+import type { LinkResult } from '@/lib/auth/accountLinkTicket'
 import { defineMessages } from '@/lib/i18n/messages'
 
 /**
@@ -172,11 +173,22 @@ export const connectedScreenMessages = defineMessages({
     signInNone: 'No other sign-in methods are available right now.',
     signInLoadFailed: 'We couldn’t load your sign-in methods.',
     linkTitle: (provider: string): string => `Link ${provider} to this account?`,
-    linkBody: (provider: string, email: string): string =>
-      `Choose the ${provider} account that uses ${email}. If you pick one with a different email, you are signed in to a separate AllFantasy account instead of linking it here.`,
+    linkBody: (provider: string): string =>
+      `Pick the ${provider} account you want to sign in with. Its email can be different. You stay in this AllFantasy account, and your email here does not change.`,
     linkContinue: (provider: string): string => `Continue to ${provider}`,
-    linkNeedsEmail: (provider: string): string =>
-      `${provider} is matched to your account by email, and this account has no email yet. Add and verify one in Security first.`,
+    linkResult: (result: LinkResult, provider: string): string =>
+      ({
+        linked: `${provider} is linked. You can sign in with it from now on.`,
+        already: `That ${provider} account is already linked here.`,
+        taken: `That ${provider} account already signs in to a different AllFantasy account, so it was not linked here. Pick another one, or disconnect it from that account first.`,
+        has_other: `Another ${provider} account is already linked here. Disconnect it first, then connect the new one.`,
+        unverified: `Verify this account’s email in Security first, then connect ${provider}. Nothing changed.`,
+        expired: `The request to link ${provider} ran out of time. Nothing changed. Please try again.`,
+        failed: `${provider} was not linked. Nothing changed.`,
+      })[result],
+    linkAppUpdate: (provider: string): string =>
+      `Update the AllFantasy app to link ${provider}, or link it from Settings on allfantasy.ai.`,
+    linkTooMany: 'Too many tries. Please wait a few minutes and try again.',
     lastMethodBody:
       'After this, you sign in with your email and password. If you have never set a password, set one in Security first, or you will need a password reset to get back in.',
     // Apps
@@ -205,11 +217,22 @@ export const connectedScreenMessages = defineMessages({
     signInNone: 'No hay otros métodos de inicio de sesión disponibles ahora mismo.',
     signInLoadFailed: 'No pudimos cargar tus métodos de inicio de sesión.',
     linkTitle: (provider: string): string => `¿Vincular ${provider} a esta cuenta?`,
-    linkBody: (provider: string, email: string): string =>
-      `Elige la cuenta de ${provider} que usa ${email}. Si eliges una con otro correo, entrarás en una cuenta de AllFantasy distinta en lugar de vincularla aquí.`,
+    linkBody: (provider: string): string =>
+      `Elige la cuenta de ${provider} con la que quieres iniciar sesión. Puede tener otro correo. Sigues en esta cuenta de AllFantasy y tu correo aquí no cambia.`,
     linkContinue: (provider: string): string => `Continuar con ${provider}`,
-    linkNeedsEmail: (provider: string): string =>
-      `${provider} se asocia a tu cuenta por correo, y esta cuenta aún no tiene correo. Añade y verifica uno en Seguridad primero.`,
+    linkResult: (result: LinkResult, provider: string): string =>
+      ({
+        linked: `${provider} está vinculado. Desde ahora puedes iniciar sesión con esa cuenta.`,
+        already: `Esa cuenta de ${provider} ya está vinculada aquí.`,
+        taken: `Esa cuenta de ${provider} ya inicia sesión en otra cuenta de AllFantasy, así que no se vinculó aquí. Elige otra o desconéctala primero de esa cuenta.`,
+        has_other: `Ya hay otra cuenta de ${provider} vinculada aquí. Desconéctala primero y luego conecta la nueva.`,
+        unverified: `Primero verifica el correo de esta cuenta en Seguridad y luego conecta ${provider}. No cambió nada.`,
+        expired: `Se acabó el tiempo para vincular ${provider}. No cambió nada. Inténtalo de nuevo.`,
+        failed: `${provider} no se vinculó. No cambió nada.`,
+      })[result],
+    linkAppUpdate: (provider: string): string =>
+      `Actualiza la app de AllFantasy para vincular ${provider}, o hazlo desde Ajustes en allfantasy.ai.`,
+    linkTooMany: 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.',
     lastMethodBody:
       'Después de esto, inicias sesión con tu correo y contraseña. Si nunca has creado una contraseña, créala primero en Seguridad, o tendrás que restablecerla para volver a entrar.',
     appsTitle: 'Apps',
