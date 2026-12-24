@@ -384,3 +384,66 @@ The same run found two more, neither about CBBD:
   half is fixed here (`syncCompletedDraftToRedraftSeason` now includes the pro board for a college draft, as
   it already did the veteran board for a rookie draft).
 
+## B-11 — B-10 SAID AUTO-PICK WAS FIXED. IT WAS NOT — **CORRECTED 2026-12-22**
+
+B-10 reads as if carrying `recruitingRank` to "both sorts" fixed the board AND auto-pick. It fixed the board.
+Auto-pick has a third sort of its own (`resolveBestAvailableAutopickCandidate`), and the end-to-end test made
+every college pick itself, so nothing exercised it. The claim also went into #4997's description.
+
+Seen the same day on a seeded NBA devy league (96 real prospects): 25 automatic picks took every center in name
+order, then everyone else by first name, while three prospects ranked #17 were never taken. Two causes:
+
+- **The starter guard ran in a draft where no pick is a starter** (`autopickStarterGuard.ts`). A devy league's
+  college draft fills DEVY seats; the pro draft built the lineup. Five college rounds against the NBA devy
+  lineup's seven starting spots made the guard bite from pick 1, and a college `G` fits no G slot (`PG`/`SG`)
+  and a college `F` no F slot (`SF`/`PF`). Only centers were allowed. The same guard skipped a manager's QUEUED
+  guard or forward when his clock ran out. `loadStarterGuard` now takes the session and returns no guard for
+  `isDevyCollegeDraft` (`startupCollegeDraft.ts`); all three callers pass it.
+- **The order fell to the name.** No ADP, no projection, and the rank was dropped when the pool entry became an
+  auto-pick candidate. It is carried now and compared where the board compares it: after ADP, before name.
+
+A "need-based" auto-pick setting also skips the pro-lineup recommender in that draft, for the same reason.
+
+Not for C2C, whose college players are set in a lineup and score. The two cases left "not checked" here were
+checked the same day and both were broken: see B-12.
+
+`__tests__/devy/nba-devy-draft-db.test.ts` now makes the first three college picks through the real auto-pick
+and asserts they are the board's first three.
+
+## B-12 — The two cases B-11 left unchecked, and the board's order — **FIXED 2026-12-22**
+
+**1. A team with no manager could not pick in a college draft.** `executeDraftPickForOrphan` built its candidates
+from the league sport's PRO pool, and a startup college draft (Devy or C2C) takes college players only, so every
+pick it built was refused and the team waited out its whole clock. A college draft now goes straight to the
+shared best-available pick, which reads the draft's own board (`isStartupCollegeDraft`). The end-to-end test
+makes its fourth college pick this way.
+
+**2. A C2C league's two startup drafts each read BOTH lineups.** Its template holds a pro lineup and a campus one
+(`C2C_*` slots). Measured on the templates creation writes, by walking the guard pick by pick:
+
+| draft | what the guard did |
+|---|---|
+| NBA pro draft | allowed nine point guards where the pro lineup takes four (the extra five were "seated" at C2C_G and C2C_UTIL); with eight campus spots always open, the last pick was never forced to be the missing starter |
+| NBA college draft | seated a college center at the pro C before the campus one, so extra centers were allowed |
+| NFL college draft | seated the first quarterback at the pro QB, so the campus QB spot stayed "open" |
+
+The pro draft now reads the pro slots and the college draft the campus slots (`templateSlotsForDraft`). A merged
+C2C draft, which fills both lineups in one draft, still reads the template whole.
+
+**3. The board listed by recruiting rank alone.** Rank is per class, so a top-ten recruit of four years ago, still
+in college after three drafts passed him by, was listed above this year's 30th-ranked sophomore; and equal ranks
+fell to the name. The board, the room's list and auto-pick now compare the measured draft outlook first, then
+rank (`ncaabBoardOutlook`).
+
+🛑 **"Outlook first" alone would have listed the best recruits LAST.** A top-25 recruit still in college is rare,
+so his cell never reaches the minimum n. Production, 2026-12-22: all 38 top-25 recruits on the board had no
+outlook, against 552 lower-ranked prospects who did. A ranked prospect with no outlook therefore takes the best
+measured figure of a LOWER rank band at the same point of the window, marked as a floor ("19%+"). The one
+assumption is that a better-ranked recruit of the same age is at least as likely to be drafted. The figure is
+computed when the board is read; nothing new is stored.
+
+⚠ The floor reads the roster's college year (1-4) as drafts passed. That is exact for a player who never
+redshirted and one draft generous for one who did. A stored outlook is unaffected: it was measured from his
+real high-school class.
+
+⚠ Still true: this season's freshmen have no rank (B-07), so they have no figure and are listed last, by name.

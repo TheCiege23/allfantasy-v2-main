@@ -66,7 +66,7 @@ describe('weeklyTokenSpend', () => {
 })
 
 const ACCOUNT = (weeklySpend: PricingAccount['weeklySpend']): PricingAccount => ({
-  planIds: ['pro'], planName: 'AF Pro', renewsAt: null, tokenBalance: 40, weeklySpend,
+  planIds: ['pro'], planName: 'AF Pro', planEnd: null, tokenBalance: 40, weeklySpend,
 })
 
 describe('the token-spend chart', () => {

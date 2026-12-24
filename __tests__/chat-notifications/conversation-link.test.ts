@@ -98,8 +98,13 @@ describe('an address in the old inbox', () => {
     expect(currentChatHref('/messages?start=alex')).toBe('/core?openChat=dms&with=alex')
   })
 
-  it('leaves its Chimmy screen, and everything that is not the inbox, alone', () => {
-    for (const same of ['/messages?tab=ai&prompt=hi', '/messages-archive', '/core?openChat=dms', '/league/l1?tab=trades', 'https://evil.example/messages', '']) {
+  it('turns its Chimmy screen into the full-page Chimmy, question and league included', () => {
+    expect(currentChatHref('/messages?tab=ai')).toBe('/chimmy/chat')
+    expect(currentChatHref('/messages?tab=ai&prompt=Start+him%3F&leagueId=l1')).toBe('/chimmy/chat?prompt=Start+him%3F&leagueId=l1')
+  })
+
+  it('leaves everything that is not the inbox alone', () => {
+    for (const same of ['/messages-archive', '/chimmy/chat?prompt=hi', '/core?openChat=dms', '/league/l1?tab=trades', 'https://evil.example/messages', '']) {
       expect(currentChatHref(same)).toBe(same)
     }
   })

@@ -156,6 +156,8 @@
 .d31-text { color: var(--text); }
 .d31-muted { color: var(--muted); }
 .d31-accent { color: var(--accent); }
+.d31-chimmy { color: #ede9fe; }
+html[data-mode='light'] .d31-chimmy { color: #5b21b6; }
 .d31-border { border-color: var(--line); }
 .d31-box { background: var(--surface2); }
 .d31-surface { background: var(--surface); }

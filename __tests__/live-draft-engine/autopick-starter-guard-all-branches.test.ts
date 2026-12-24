@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /**
  * 🛑 THE STARTER GUARD PROTECTED ONLY AUTOPICK'S LAST BRANCH. The queue went first, and a team whose
@@ -34,6 +34,12 @@ vi.mock('@/lib/league/league-draft-template-payload', async (orig) => ({
 vi.setConfig({ testTimeout: 60000 })
 
 import { guardCandidates, starterGuardFor } from '@/lib/live-draft-engine/autopickStarterGuard'
+
+// The slow-draft service pulls in most of the draft engine. A cold import can outlast one test's timeout
+// on a busy machine, so it is paid once here rather than inside whichever queue test runs first.
+beforeAll(async () => {
+  await import('@/lib/live-draft-engine/slow-draft/SlowDraftRuntimeService')
+}, 900_000)
 
 /** NHL best ball: C, W, D, G starters (one each), two bench spots — six rounds. */
 const NHL_SLOTS = [
@@ -116,5 +122,169 @@ describe('queue-first autopick obeys the starter guard', () => {
     hm.draftSession.mockResolvedValue(sessionWith(['C', 'LW'], [{ playerName: 'Star Center', position: 'C' }, { playerName: 'Backup Goalie', position: 'G' }]))
     const { tryQueueAutoPick } = await import('@/lib/live-draft-engine/slow-draft/SlowDraftRuntimeService')
     expect(await tryQueueAutoPick('league-1', 'roster-1')).toMatchObject({ success: true, playerName: 'Star Center' })
+  })
+})
+
+/**
+ * 🛑 THE GUARD RAN IN A DEVY LEAGUE'S COLLEGE DRAFT, WHERE NO PICK FILLS A STARTING SPOT. Those picks go
+ * to DEVY seats; the pro draft built the lineup. Five college rounds against seven NBA starting spots
+ * made the guard bite from the first pick, and a college "G" fits no G slot (PG/SG) and a college "F"
+ * no F slot (SF/PF) — so a manager's queued guard was skipped and only centers were auto-picked.
+ */
+describe("a devy league's college draft is not a lineup draft: no starter guard", () => {
+  /** The NBA devy lineup as creation writes it (SportDefaultsRegistry DEVY_DYNASTY_ROSTER_DEFAULTS.NBA). */
+  const NBA_DEVY_SLOTS = [
+    { slotName: 'G', allowedPositions: ['PG', 'SG'], starterCount: 2 },
+    { slotName: 'F', allowedPositions: ['SF', 'PF'], starterCount: 2 },
+    { slotName: 'C', allowedPositions: ['C'], starterCount: 1 },
+    { slotName: 'FLEX', allowedPositions: ['PG', 'SG', 'SF', 'PF', 'C'], starterCount: 2 },
+    { slotName: 'BN', allowedPositions: ['PG', 'SG', 'SF', 'PF', 'C'], starterCount: 0 },
+  ]
+  const DEVY_COLLEGE = { draftModeLabel: 'college', devyConfig: { enabled: true, devyRounds: [1, 2, 3, 4, 5] } }
+  const queue = [{ playerName: 'Queued Guard', position: 'G' }, { playerName: 'Queued Center', position: 'C' }]
+  const collegeSession = (extra: Record<string, unknown>) => ({
+    status: 'in_progress',
+    rounds: 5,
+    picks: [],
+    queues: [{ userId: 'user-1', order: queue.map((q) => ({ ...q, team: 'DUKE', playerId: null })) }],
+    ...extra,
+  })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    hm.allowed.mockResolvedValue({
+      draftEligiblePositions: new Set(['PG', 'SG', 'SF', 'PF', 'C']),
+      rosterUnionAllowedPositions: new Set(['PG', 'SG', 'SF', 'PF', 'C', 'G', 'F', 'FLEX', 'BN']),
+      totalRosterSize: 31,
+      sport: 'NBA',
+    })
+    hm.roster.mockResolvedValue({ platformUserId: 'user-1' })
+    hm.submitPick.mockResolvedValue({ success: true })
+    hm.template.mockResolvedValue({ template: { slots: NBA_DEVY_SLOTS } })
+  })
+
+  it('isDevyCollegeDraft: only the college draft of a devy league', async () => {
+    const { isDevyCollegeDraft } = await import('@/lib/draft-defaults/startupCollegeDraft')
+    expect(isDevyCollegeDraft(DEVY_COLLEGE)).toBe(true)
+    // A C2C league's college draft: its college players are set in a lineup and score.
+    expect(isDevyCollegeDraft({ draftModeLabel: 'college', devyConfig: null, c2cConfig: { enabled: true } } as never)).toBe(false)
+    // The pro draft of the same devy league builds the lineup.
+    expect(isDevyCollegeDraft({ draftModeLabel: 'startup_pro', devyConfig: { enabled: true, devyRounds: [] } })).toBe(false)
+    expect(isDevyCollegeDraft({ draftModeLabel: null, devyConfig: { enabled: true } })).toBe(false)
+    expect(isDevyCollegeDraft(null)).toBe(false)
+  })
+
+  it('loadStarterGuard: open for a devy college draft, and still biting without one', async () => {
+    const { loadStarterGuard } = await import('@/lib/live-draft-engine/autopickStarterGuard')
+    const college = await loadStarterGuard('league-1', [], 5, DEVY_COLLEGE)
+    expect(college.mustFill).toBe(false)
+    expect(college.allows('G')).toBe(true)
+
+    // Control: the same league, picks and rounds with no session named is the guard as it always was.
+    const plain = await loadStarterGuard('league-1', [], 5)
+    expect(plain.mustFill).toBe(true)
+    expect(plain.allows('G')).toBe(false)
+    expect(plain.allows('C')).toBe(true)
+  })
+
+  it("takes the manager's queued guard first", async () => {
+    hm.draftSession.mockResolvedValue(collegeSession(DEVY_COLLEGE))
+    const { tryQueueAutoPick } = await import('@/lib/live-draft-engine/slow-draft/SlowDraftRuntimeService')
+    expect(await tryQueueAutoPick('league-1', 'roster-1')).toMatchObject({ success: true, playerName: 'Queued Guard' })
+  })
+
+  it('control: the same queue in an ordinary five-round draft skips the guard for the center', async () => {
+    hm.draftSession.mockResolvedValue(collegeSession({ draftModeLabel: null, devyConfig: null }))
+    const { tryQueueAutoPick } = await import('@/lib/live-draft-engine/slow-draft/SlowDraftRuntimeService')
+    expect(await tryQueueAutoPick('league-1', 'roster-1')).toMatchObject({ success: true, playerName: 'Queued Center' })
+  })
+})
+
+/**
+ * 🛑 A C2C LEAGUE'S TEMPLATE HOLDS TWO LINEUPS, PRO AND CAMPUS, AND THE GUARD READ THEM AS ONE. Each of its two
+ * startup drafts had its picks seated in the other lineup's spots, so the guard forced nothing: the pro draft
+ * allowed nine point guards where the pro lineup takes four, and its last pick was never the missing starter.
+ * The slots below are what creation writes (read from a real league, 2026-12-22).
+ */
+describe("a C2C league's two startup drafts each read their own lineup", () => {
+  const slot = (slotName: string, allowedPositions: string[], starterCount: number) => ({ slotName, allowedPositions, starterCount })
+  const NBA_C2C_SLOTS = [
+    slot('C', ['C'], 2), slot('F', ['SF', 'PF'], 1), slot('G', ['PG', 'SG'], 1), slot('BN', [], 0), slot('IL', [], 0),
+    slot('PF', ['PF'], 1), slot('PG', ['PG'], 1), slot('SF', ['SF'], 1), slot('SG', ['SG'], 1),
+    slot('UTIL', ['PG', 'SG', 'SF', 'PF', 'C'], 2),
+    slot('C2C_C', ['C'], 1), slot('C2C_F', ['F', 'SF', 'PF'], 2), slot('C2C_G', ['G', 'PG', 'SG'], 2), slot('C2C_BN', [], 0),
+    slot('CAMPUS', [], 0), slot('C2C_UTIL', ['G', 'F', 'C', 'PG', 'SG', 'SF', 'PF'], 3),
+  ]
+  const NFL_C2C_SLOTS = [
+    slot('BN', [], 0), slot('IR', [], 0), slot('QB', ['QB'], 1), slot('RB', ['RB'], 2), slot('TE', ['TE'], 1), slot('WR', ['WR'], 2),
+    slot('FLEX', ['WR', 'RB', 'TE'], 2), slot('TAXI', [], 0), slot('C2C_BN', [], 0), slot('C2C_QB', ['QB'], 1), slot('C2C_RB', ['RB'], 2),
+    slot('C2C_TE', ['TE'], 1), slot('C2C_WR', ['WR'], 3), slot('C2C_FLEX', ['QB', 'RB', 'WR', 'TE'], 2), slot('SUPERFLEX', ['QB', 'WR', 'RB', 'TE'], 1),
+  ]
+  const PRO = { draftModeLabel: 'startup_pro', c2cConfig: { enabled: true, collegeRounds: [] } }
+  const COLLEGE = { draftModeLabel: 'college', c2cConfig: { enabled: true, collegeRounds: [1, 2, 3, 4, 5, 6] } }
+  const PRO_ROUNDS = 11
+  const COLLEGE_ROUNDS = 6
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    hm.template.mockResolvedValue({ template: { slots: NBA_C2C_SLOTS } })
+  })
+
+  it('templateSlotsForDraft: pro slots for the pro draft, campus slots for the college draft, all of them otherwise', async () => {
+    const { templateSlotsForDraft } = await import('@/lib/live-draft-engine/autopickStarterGuard')
+    const names = (session: unknown) => templateSlotsForDraft(NBA_C2C_SLOTS, session as never).map((s) => s.slotName)
+    expect(names(PRO)).toEqual(['C', 'F', 'G', 'BN', 'IL', 'PF', 'PG', 'SF', 'SG', 'UTIL', 'CAMPUS'])
+    expect(names(COLLEGE)).toEqual(['C2C_C', 'C2C_F', 'C2C_G', 'C2C_BN', 'C2C_UTIL'])
+    // A merged C2C draft fills both lineups in one draft, and a devy or ordinary draft has one lineup.
+    expect(templateSlotsForDraft(NBA_C2C_SLOTS, { draftModeLabel: null, c2cConfig: { enabled: true, collegeRounds: [12, 13] } })).toBe(NBA_C2C_SLOTS)
+    expect(templateSlotsForDraft(NBA_C2C_SLOTS, { draftModeLabel: 'startup_pro', devyConfig: { enabled: true } })).toBe(NBA_C2C_SLOTS)
+    expect(templateSlotsForDraft(NBA_C2C_SLOTS, null)).toBe(NBA_C2C_SLOTS)
+  })
+
+  it('pro draft: a sixth point guard is refused once PG, G, both UTIL and the one spare pick are taken', async () => {
+    const { loadStarterGuard } = await import('@/lib/live-draft-engine/autopickStarterGuard')
+    // Ten pro starting spots, eleven rounds: four point guards start, a fifth is the spare, six spots stay open.
+    const own = ['PG', 'PG', 'PG', 'PG', 'PG']
+    const guard = await loadStarterGuard('league-1', own, PRO_ROUNDS, PRO)
+    expect(guard.mustFill).toBe(true)
+    expect(guard.allows('PG')).toBe(false)
+    expect(guard.allows('C')).toBe(true)
+    // Control: read as one lineup, the campus G and UTIL spots took him.
+    expect((await loadStarterGuard('league-1', own, PRO_ROUNDS)).allows('PG')).toBe(true)
+  })
+
+  it('pro draft: the last pick must be the missing center', async () => {
+    const { loadStarterGuard } = await import('@/lib/live-draft-engine/autopickStarterGuard')
+    // Ten picks: every pro starter but one C, and one spare guard on the bench.
+    const own = ['C', 'PG', 'SG', 'SF', 'PF', 'PG', 'SF', 'PG', 'SG', 'PG']
+    const guard = await loadStarterGuard('league-1', own, PRO_ROUNDS, PRO)
+    expect(guard.open.map((o) => `${o.slotName}x${o.count}`)).toEqual(['Cx1'])
+    expect(guard.allows('C')).toBe(true)
+    expect(guard.allows('SG')).toBe(false)
+    // Control: with eight campus spots "open" too, any position was allowed and the C could stay empty.
+    expect((await loadStarterGuard('league-1', own, PRO_ROUNDS)).allows('SG')).toBe(true)
+  })
+
+  it('college draft: a fifth center is refused once the campus C and all three UTIL are taken', async () => {
+    const { loadStarterGuard } = await import('@/lib/live-draft-engine/autopickStarterGuard')
+    const own = ['C', 'C', 'C', 'C']
+    const guard = await loadStarterGuard('league-1', own, COLLEGE_ROUNDS, COLLEGE)
+    expect(guard.mustFill).toBe(true)
+    expect(guard.allows('C')).toBe(false)
+    // A college guard or forward still has a campus spot: unlike a devy draft, this one is guarded.
+    expect(guard.allows('G')).toBe(true)
+    expect(guard.allows('F')).toBe(true)
+    // Control: the pro C and UTIL spots took the extra centers.
+    expect((await loadStarterGuard('league-1', own, COLLEGE_ROUNDS)).allows('C')).toBe(true)
+  })
+
+  it('college football: a fourth quarterback is refused once the campus QB and both FLEX are taken', async () => {
+    hm.template.mockResolvedValue({ template: { slots: NFL_C2C_SLOTS } })
+    const { loadStarterGuard } = await import('@/lib/live-draft-engine/autopickStarterGuard')
+    const own = ['QB', 'QB', 'QB']
+    const guard = await loadStarterGuard('league-1', own, COLLEGE_ROUNDS, COLLEGE)
+    expect(guard.allows('QB')).toBe(false)
+    expect(guard.allows('RB')).toBe(true)
+    expect((await loadStarterGuard('league-1', own, COLLEGE_ROUNDS)).allows('QB')).toBe(true)
   })
 })

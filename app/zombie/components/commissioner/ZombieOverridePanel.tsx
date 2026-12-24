@@ -234,7 +234,7 @@ export function ZombieOverridePanel({ leagueId, canEdit }: { leagueId: string; c
               type="button"
               disabled={d || (needsUser && !selectedUser) || !reason.trim()}
               onClick={() => actionDef?.destructive ? setConfirmOpen(true) : void executeAction()}
-              className="rounded-lg bg-zombie-crimson/20 px-5 py-2 text-[12px] font-semibold text-[var(--zombie-crimson)] transition hover:bg-zombie-crimson/30 disabled:opacity-40"
+              className="rounded-lg bg-zombie-crimson/20 px-5 py-2 text-[12px] font-semibold text-[var(--zombie-red)] transition hover:bg-zombie-crimson/30 disabled:opacity-40"
             >
               Execute override
             </button>

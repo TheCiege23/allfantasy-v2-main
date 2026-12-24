@@ -8,7 +8,6 @@ import type { AIProductContext } from './types';
 import { buildAIChatHref, resolveSportForAIChat } from '@/lib/chimmy-chat';
 
 const CHIMMY_LANDING = '/chimmy';
-const CHIMMY_CHAT_ROUTE = '/chimmy/chat';
 const LEGACY_CHAT = '/legacy?tab=chat';
 
 function normalizeChimmyContext(context?: AIProductContext) {
@@ -29,7 +28,7 @@ function normalizeChimmyContext(context?: AIProductContext) {
 }
 
 /**
- * Base href for opening private AI chat in Messages AI tab.
+ * Base href for opening your private chat with Chimmy.
  */
 export function getChimmyChatHref(context?: AIProductContext): string {
   return buildAIChatHref(normalizeChimmyContext(context));
@@ -40,13 +39,6 @@ export function getChimmyChatHref(context?: AIProductContext): string {
  */
 export function getChimmyLandingHref(): string {
   return CHIMMY_LANDING;
-}
-
-/**
- * Standalone Chimmy route (non-messages shell).
- */
-export function getChimmyStandaloneChatHref(): string {
-  return CHIMMY_CHAT_ROUTE;
 }
 
 /**
@@ -69,7 +61,6 @@ export function getUnifiedChimmyEntries(context?: AIProductContext): ChimmyEntry
   const chatHref = getChimmyChatHref(context);
   return [
     { href: chatHref, label: 'Chimmy Chat' },
-    { href: CHIMMY_CHAT_ROUTE, label: 'Chimmy Chat Route' },
     { href: CHIMMY_LANDING, label: 'Meet Chimmy' },
     { href: LEGACY_CHAT, label: 'Legacy Chimmy Chat' },
   ];

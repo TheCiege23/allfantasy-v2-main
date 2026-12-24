@@ -3,7 +3,7 @@
   --sea-gold: #ffd18a;
   --sea-rule: color-mix(in srgb, var(--text) 13%, transparent);
   --sea-wash: color-mix(in srgb, var(--sea-gold) 8%, transparent);
-  --sea-ship: url('/league-art/pirate-hero.webp');
+  --sea-ship: url('/league-art/hero/pirate-hero.webp');
 }
 html[data-mode=light] .nl-workspace[data-pirate=true] { --sea-gold: #825000; }
 .nl-workspace[data-pirate=true] .nl-content {

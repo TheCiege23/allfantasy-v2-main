@@ -37,12 +37,12 @@ const cardOf = (name: string) => screen.getByRole('heading', { name: new RegExp(
 
 describe('pricingCardStatus', () => {
   it('marks the held plan, the lanes Supreme includes, and Free only for a planless viewer', () => {
-    const supreme: PricingAccount = { planIds: ['supreme'], planName: 'AF Supreme', renewsAt: null, tokenBalance: null }
+    const supreme: PricingAccount = { planIds: ['supreme'], planName: 'AF Supreme', planEnd: null, tokenBalance: null }
     expect(pricingCardStatus('af_supreme', supreme)).toBe('yours')
     expect(pricingCardStatus('af_pro', supreme)).toBe('included')
     expect(pricingCardStatus('af_commissioner', supreme)).toBe('included')
     expect(pricingCardStatus('free', supreme)).toBeNull()
-    const free: PricingAccount = { planIds: [], planName: null, renewsAt: null, tokenBalance: 3 }
+    const free: PricingAccount = { planIds: [], planName: null, planEnd: null, tokenBalance: 3 }
     expect(pricingCardStatus('free', free)).toBe('yours')
     expect(pricingCardStatus('af_pro', free)).toBeNull()
     expect(pricingCardStatus('af_pro', null)).toBeNull()
@@ -51,7 +51,7 @@ describe('pricingCardStatus', () => {
 
 describe('PricingV4 account layer', () => {
   it('names the plan in the headline, its renewal and tokens below, marks the card, and leaves its checkout button alone', () => {
-    const account: PricingAccount = { planIds: ['commissioner'], planName: 'AF Commissioner', renewsAt: '2026-12-14T12:00:00.000Z', tokenBalance: 120 }
+    const account: PricingAccount = { planIds: ['commissioner'], planName: 'AF Commissioner', planEnd: { date: '2026-12-14T12:00:00.000Z', renews: true }, tokenBalance: 120 }
     render(<PricingV4 plans={PLANS} packs={[]} savingsHeadline={null} signedIn account={account} />)
     // 2026-11-14: the headline names the plan, so the strip under it no longer repeats it.
     expect(screen.getByTestId('pricing-headline').textContent).toBe('You’re on AF Commissioner')
@@ -67,7 +67,7 @@ describe('PricingV4 account layer', () => {
   })
 
   it('a free viewer is told every league is free, has no billing to manage, and the Free card is theirs', () => {
-    render(<PricingV4 plans={PLANS} packs={[]} savingsHeadline={null} signedIn account={{ planIds: [], planName: null, renewsAt: null, tokenBalance: 5 }} />)
+    render(<PricingV4 plans={PLANS} packs={[]} savingsHeadline={null} signedIn account={{ planIds: [], planName: null, planEnd: null, tokenBalance: 5 }} />)
     expect(screen.getByTestId('pricing-headline').textContent).toBe('Every league is free. Plans from $4.99 a month')
     const banner = screen.getByTestId('pricing-account')
     expect(within(banner).getByText('5 tokens left')).toBeTruthy()
@@ -76,7 +76,7 @@ describe('PricingV4 account layer', () => {
   })
 
   it('a Supreme holder sees Pro and Commissioner as included, and is not offered them for sale', () => {
-    render(<PricingV4 plans={PLANS} packs={[]} savingsHeadline={null} signedIn account={{ planIds: ['supreme'], planName: 'AF Supreme', renewsAt: null, tokenBalance: null }} />)
+    render(<PricingV4 plans={PLANS} packs={[]} savingsHeadline={null} signedIn account={{ planIds: ['supreme'], planName: 'AF Supreme', planEnd: null, tokenBalance: null }} />)
     expect(within(cardOf('AF Pro')).getByText('Included in AF Supreme')).toBeTruthy()
     expect(within(cardOf('AF Supreme')).getByText('Your plan')).toBeTruthy()
     expect(screen.queryByTestId('pricing-subscription-cta-af_pro_monthly')).toBeNull()
@@ -123,7 +123,7 @@ describe('PricingV4 current plan', () => {
    * because the held card kept its buy button. The exact SKU held now reads "Current plan".
    */
   it('replaces the buy button on the exact SKU held, and leaves the other plans buyable', () => {
-    const account: PricingAccount = { planIds: ['pro'], planName: 'AF Pro', renewsAt: null, tokenBalance: 0, heldSkus: ['af_pro_monthly'] }
+    const account: PricingAccount = { planIds: ['pro'], planName: 'AF Pro', planEnd: null, tokenBalance: 0, heldSkus: ['af_pro_monthly'] }
     render(<PricingV4 plans={PLANS} packs={[]} savingsHeadline={null} signedIn account={account} />)
     const pro = cardOf('AF Pro')
     expect(within(pro).getByTestId('pricing-current-af_pro_monthly').textContent).toContain('Current plan')
@@ -132,7 +132,7 @@ describe('PricingV4 current plan', () => {
   })
 
   it('keeps the button when the held SKU is unknown (a failed read)', () => {
-    const account: PricingAccount = { planIds: ['pro'], planName: 'AF Pro', renewsAt: null, tokenBalance: 0 }
+    const account: PricingAccount = { planIds: ['pro'], planName: 'AF Pro', planEnd: null, tokenBalance: 0 }
     render(<PricingV4 plans={PLANS} packs={[]} savingsHeadline={null} signedIn account={account} />)
     expect(screen.queryByTestId('pricing-current-af_pro_monthly')).toBeNull()
   })

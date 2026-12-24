@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 
 /*
  * Settings › Connected Accounts: what each control does when the easy path is not the one taken —
- * a sign-in provider whose email will not match, a list that cannot be read, a disconnect that
+ * a sign-in provider that cannot be linked, a list that cannot be read, a disconnect that
  * throws, and Spotify as the only way in.
  */
 
@@ -46,6 +46,7 @@ import { ConnectedAccountsSettingsSection } from '@/app/settings/components/sect
 import { connectedScreenMessages } from '@/app/settings/components/sections/settingsScreensMessages'
 import { getConnectedAccounts as realGetConnectedAccounts } from '@/lib/connected-accounts/ConnectedAccountService'
 import { missingMessages } from '@/lib/i18n/messages'
+import * as googleSheet from '@/lib/auth/google-native-client'
 
 const provider = (id: string, over: Record<string, unknown> = {}) => ({
   id,
@@ -78,37 +79,100 @@ afterEach(() => {
 })
 
 describe('linking a sign-in provider', () => {
-  /*
-   * Sign-in matches a provider to an account by email and never learns who pressed Connect, so a
-   * Google account with another email signs the person in to a different account. The screen says
-   * which email to pick BEFORE the redirect.
-   */
-  it('names the email to pick before it redirects, and does nothing on Cancel', async () => {
+  const server = (status: number, body: unknown) => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(body), { status }))
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+  const connect = async (id = 'google') => {
+    fireEvent.click(within(await row(id)).getByRole('button', { name: 'Connect' }))
+    await screen.findByTestId('settings-confirm-dialog')
+    fireEvent.click(screen.getByTestId('settings-confirm-accept'))
+  }
+  const inTheApp = (sheet: Record<string, unknown>) => {
+    vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 AllFantasyiOS')
+    vi.spyOn(googleSheet, 'hasNativeGoogleSignIn').mockReturnValue(true)
+    vi.spyOn(googleSheet, 'requestGoogleIdentity').mockResolvedValue(sheet as never)
+  }
+
+  it('says the emails may differ and that nothing here changes, and does nothing on Cancel', async () => {
+    const fetchMock = server(200, { ticket: 't-1' })
     show([provider('google')])
     fireEvent.click(within(await row('google')).getByRole('button', { name: 'Connect' }))
     const dialog = await screen.findByTestId('settings-confirm-dialog')
     expect(dialog.textContent).toMatch(/Link Google to this account\?/)
-    expect(dialog.textContent).toMatch(/owner@example\.test/)
-    expect(dialog.textContent).toMatch(/separate AllFantasy account/)
+    expect(dialog.textContent).toMatch(/email can be different.*You stay in this AllFantasy account/)
     fireEvent.click(screen.getByTestId('settings-confirm-cancel'))
     await waitFor(() => expect(screen.queryByTestId('settings-confirm-dialog')).toBeNull())
+    expect(fetchMock).not.toHaveBeenCalled()
     expect(signIn).not.toHaveBeenCalled()
   })
 
-  it('starts the provider sign-in, back to this tab, once confirmed', async () => {
-    show([provider('google')])
-    fireEvent.click(within(await row('google')).getByRole('button', { name: 'Connect' }))
-    await screen.findByTestId('settings-confirm-dialog')
-    fireEvent.click(screen.getByTestId('settings-confirm-accept'))
-    await waitFor(() => expect(signIn).toHaveBeenCalledWith('google', { callbackUrl: '/settings?tab=connected' }))
-  })
-
-  it('does not start a link that cannot work: an account with no email has nothing to match', async () => {
+  it('goes to the provider with the ticket the server handed out — with no email on the account too', async () => {
+    const fetchMock = server(200, { ticket: 't-1' })
     show([provider('google')], { ...PROFILE, email: null })
-    fireEvent.click(within(await row('google')).getByRole('button', { name: 'Connect' }))
-    await waitFor(() => expect(banner()).toMatch(/no email yet/))
-    expect(screen.queryByTestId('settings-confirm-dialog')).toBeNull()
+    await connect()
+    await waitFor(() => expect(signIn).toHaveBeenCalledWith('google', { callbackUrl: '/settings?tab=connected', linkTicket: 't-1' }))
+    expect(fetchMock).toHaveBeenCalledWith('/api/user/connected-accounts/google', expect.objectContaining({ method: 'POST', body: '{}' }))
+  })
+
+  it.each([
+    [500, {}, /Could not connect Google|couldn’t|Couldn/i],
+    [200, {}, /Could not connect Google|couldn’t|Couldn/i],
+    [429, {}, /Too many tries/],
+  ])('never starts a sign-in without a ticket (%i)', async (status, body, says) => {
+    server(status, body)
+    show([provider('google')])
+    await connect()
+    await waitFor(() => expect(banner()).toMatch(says))
     expect(signIn).not.toHaveBeenCalled()
+    expect((within(await row('google')).getByRole('button', { name: 'Connect' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('uses the iPhone app’s own sheet, links right there, and rereads the list', async () => {
+    const fetchMock = server(200, { result: 'linked' })
+    inTheApp({ ok: true, identityToken: 'signed', nonce: 'n-1' })
+    show([provider('google')])
+    await connect()
+    await waitFor(() => expect(banner()).toMatch(/Google is linked/))
+    expect(fetchMock.mock.calls[0]![1]!.body).toBe(JSON.stringify({ identityToken: 'signed', nonce: 'n-1' }))
+    expect(signIn).not.toHaveBeenCalled()
+    await waitFor(() => expect(accounts.getConnectedAccounts.mock.calls.length).toBeGreaterThan(1))
+  })
+
+  it('in the app: closing the sheet says nothing, and an older build is told to update', async () => {
+    const fetchMock = server(200, { ticket: 't-1' })
+    inTheApp({ ok: false, cancelled: true })
+    show([provider('google'), provider('apple')])
+    await connect()
+    await waitFor(() => expect(googleSheet.requestGoogleIdentity).toHaveBeenCalled())
+    expect(screen.queryByTestId('settings-connected-status')).toBeNull()
+    await connect('apple')
+    await waitFor(() => expect(banner()).toMatch(/Update the AllFantasy app to link Apple/))
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(signIn).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['linked', 'status', /Google is linked/],
+    ['already', 'status', /already linked here/],
+    ['taken', 'alert', /different AllFantasy account, so it was not linked/],
+    ['has_other', 'alert', /Another Google account is already linked/],
+    ['unverified', 'alert', /Verify this account’s email in Security first/],
+    ['expired', 'alert', /ran out of time/],
+    ['failed', 'status', /was not linked\. Nothing changed/],
+  ])('says how it ended when the browser comes back: %s', async (result, role, says) => {
+    window.history.pushState(null, '', `/settings?tab=connected&link=google&link_result=${result}`)
+    show([], PROFILE, `tab=connected&link=google&link_result=${result}`)
+    await waitFor(() => expect(banner()).toMatch(says))
+    expect(screen.getByTestId('settings-connected-status').getAttribute('role')).toBe(role)
+    expect(window.location.search).toBe('?tab=connected')
+  })
+
+  it.each(['link=google&link_result=constructor', 'link=evil&link_result=linked'])('ignores a made-up result (%s)', async (query) => {
+    show([], PROFILE, `tab=connected&${query}`)
+    await waitFor(() => expect(accounts.getConnectedAccounts).toHaveBeenCalled())
+    expect(screen.queryByTestId('settings-connected-status')).toBeNull()
   })
 })
 

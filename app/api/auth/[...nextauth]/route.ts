@@ -1,13 +1,14 @@
 import NextAuth from "next-auth";
 import { NextResponse } from "next/server";
 import { authOptions } from "@/lib/auth";
+import { withAccountLink } from "@/lib/auth/accountLinkRequest";
 import { getClientIp, consumeRateLimit } from "@/lib/rate-limit";
 import { consumeSharedRateLimit } from "@/lib/security/sharedRateLimit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const handler = NextAuth(authOptions);
+const handler = withAccountLink(NextAuth(authOptions));
 
 const AUTH_SIGNIN_MAX = 10;
 const AUTH_SIGNIN_WINDOW_MS = 60 * 1000;
@@ -44,7 +45,7 @@ async function wrappedHandler(req: Request, ctx: unknown) {
       }
     }
   }
-  return handler(req as any, ctx as any);
+  return handler(req, ctx);
 }
 
 export const GET = handler;

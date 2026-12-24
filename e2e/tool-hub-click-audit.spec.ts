@@ -53,13 +53,13 @@ test.describe("@toolhub tool hub click audit", () => {
     // AI "best tool for me" entry point
     await page.goto("/tools-hub", { waitUntil: "domcontentloaded" })
     const chimmyLink = page.getByTestId("tools-hub-chimmy-link")
-    await expect(chimmyLink).toHaveAttribute("href", /\/messages\?tab=ai/)
+    await expect(chimmyLink).toHaveAttribute("href", /\/chimmy\/chat/)
     await chimmyLink.click()
-    await expect(page).toHaveURL(/\/messages\?tab=ai/, { timeout: 20_000 })
+    await expect(page).toHaveURL(/chimmy(\/|%2F)chat/, { timeout: 20_000 })
 
     await page.goto("/tools-hub", { waitUntil: "domcontentloaded" })
     await page.getByTestId("tools-hub-best-tool-link").click()
-    await expect(page).toHaveURL(/\/messages\?tab=ai/, { timeout: 20_000 })
+    await expect(page).toHaveURL(/chimmy(\/|%2F)chat/, { timeout: 20_000 })
 
     // Back button path
     await page.goto("/tools-hub", { waitUntil: "domcontentloaded" })

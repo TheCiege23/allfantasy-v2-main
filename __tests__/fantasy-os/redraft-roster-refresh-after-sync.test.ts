@@ -386,3 +386,34 @@ describe('a roster with no redraft link puts its league on the list', () => {
     expect(out).toMatchObject({ skippedClean: 0, carriedOver: 0, unlinkedOnly: 1, refreshed: 1 })
   })
 })
+
+/** The rule for WHICH rosters is SQL, and is tested against PostgreSQL in season-roster-records-db.test.ts. */
+describe('season records are refreshed on every pass', () => {
+  const pass = (over: Partial<Parameters<typeof refreshRedraftRosterPlayersAfterSync>[0]>) =>
+    refreshRedraftRosterPlayersAfterSync({
+      results: [{ rosterChangedLeagueIds: [] }],
+      maxLeagues: 10,
+      budgetMs: 60_000,
+      materialize: vi.fn(async () => counts),
+      findLeaguesNeedingWork: async () => [],
+      ...over,
+    })
+
+  it('🛑 with no league needing roster work, no budget and no slots, and says how many', async () => {
+    const refreshRecords = vi.fn(async () => ({ rosters: 24, leagues: 2 }))
+    const out = await pass({ refreshRecords, maxLeagues: 0, budgetMs: 0 })
+    expect(refreshRecords).toHaveBeenCalledTimes(1)
+    expect(out).toMatchObject({ seasonRecords: { rosters: 24, leagues: 2 }, seasonRecordsError: null })
+  })
+
+  it('🛑 a failure is reported and does not cost the leagues their roster refresh', async () => {
+    const materialize = vi.fn(async (_leagueId: string) => counts)
+    const out = await pass({
+      materialize,
+      findLeaguesNeedingWork: needsWithUnlinked({ leagueId: 'L1', stale: 1 }),
+      refreshRecords: async () => { throw new Error('statement timeout') },
+    })
+    expect(materialize).toHaveBeenCalledWith('L1')
+    expect(out).toMatchObject({ refreshed: 1, seasonRecords: null, seasonRecordsError: 'statement timeout' })
+  })
+})

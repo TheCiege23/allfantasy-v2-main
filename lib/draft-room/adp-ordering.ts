@@ -5,6 +5,7 @@ type AdpLikeEntry = {
   adp?: number | null
   aiAdp?: number | null
   recruitingRank?: number | null
+  draftOutlookPct?: number | null
   display?: { stats?: { projectedPointsPerGame?: number | null } | null } | null
 }
 
@@ -53,8 +54,15 @@ export function compareDraftEntriesByStableRank(
    * boards are ADP-ordered, is unaffected.
    */
   if (adpA == null && adpB == null && aiA == null && aiB == null) {
-    // A devy board: the better recruit first, a ranked recruit before an unranked one. Only a devy league's
-    // college entries carry a rank (getResolvedDraftPoolForLeague), so no other board changes.
+    // A devy board: the likelier draftee first (college basketball's measured outlook), then the better
+    // recruit, a ranked recruit before an unranked one. Only a devy league's college entries carry either
+    // (getResolvedDraftPoolForLeague), so no other board changes.
+    const outlookA = normalizeAdpValue(a.draftOutlookPct)
+    const outlookB = normalizeAdpValue(b.draftOutlookPct)
+    if (outlookA != null && outlookB != null && outlookA !== outlookB) return outlookB - outlookA
+    if (outlookA != null && outlookB == null) return -1
+    if (outlookA == null && outlookB != null) return 1
+
     const rankA = normalizeAdpValue(a.recruitingRank)
     const rankB = normalizeAdpValue(b.recruitingRank)
     if (rankA != null && rankB != null && rankA !== rankB) return rankA - rankB

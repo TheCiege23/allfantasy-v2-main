@@ -26,7 +26,7 @@ html[data-mode='light'] .pr{
   --pr-text:var(--text,#0b1020);--pr-text2:var(--text2,#333c5c);--pr-muted:var(--muted,#484f69);
   --pr-surface:var(--surface,#ffffff);--pr-surface2:var(--surface2,#eef1f9);--pr-field:var(--bg,#f4f6fc);
   --pr-line:var(--line,rgba(11,16,32,.09));--pr-line2:var(--line2,rgba(11,16,32,.16));
-  --pr-accent:var(--accent,#096d8e);--pr-good:var(--good,#097352);--pr-warn:var(--warn,#8d5905);--pr-bad:var(--bad,#ba2c4b);
+  --pr-accent:var(--accent,#096d8e);--pr-good:var(--good,#086447);--pr-warn:var(--warn,#7b4d04);--pr-bad:var(--bad,#a22641);
 }
 
 /* Text. Two classes so a link carrying one beats the workspace's `.af-core a` / `.nl-workspace a` colour. */

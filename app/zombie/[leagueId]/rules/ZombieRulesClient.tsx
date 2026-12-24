@@ -89,7 +89,7 @@ export function ZombieRulesClient({
             className={clsx(
               'min-h-[44px] rounded-lg px-4 py-2 text-[12px] font-semibold whitespace-nowrap transition-colors',
               tab === t.id
-                ? 'bg-zombie-crimson/15 text-[var(--zombie-crimson)]'
+                ? 'bg-zombie-crimson/15 text-[var(--zombie-red)]'
                 : 'text-[var(--zombie-text-dim)] hover:text-[var(--zombie-text-mid)]',
             )}
           >

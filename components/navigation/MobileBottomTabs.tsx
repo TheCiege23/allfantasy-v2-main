@@ -15,7 +15,7 @@ const MOBILE_BOTTOM_TABS: BottomTab[] = [
   { href: "/dashboard", label: "Home", icon: Home },
   { href: "/discover/leagues", label: "Leagues", icon: Users },
   { href: "/war-room", label: "AF Legacy", icon: Swords },
-  { href: "/ai-chat", label: "Chimmy", icon: Sparkles },
+  { href: "/chimmy/chat", label: "Chimmy", icon: Sparkles },
   { href: "/profile", label: "Profile", icon: User },
 ]
 

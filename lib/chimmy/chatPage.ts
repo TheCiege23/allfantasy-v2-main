@@ -61,13 +61,71 @@ export function toChatPageLeagues(rows: readonly unknown[]): ChatPageLeague[] {
  * The scope the page opens in: `?leagueId=` when it is one of the viewer's own leagues, otherwise
  * "All leagues". A league id in a URL is something anyone can type, so it scopes the chat only when
  * the picker could have scoped to it too — the drawer applies the same test to an open request.
+ *
+ * Trade Finder links carry the host's league number (Sleeper's), not ours, so that finds the league
+ * too — but only when exactly one of the viewer's leagues has it. Two hosts can use the same number.
  */
 export function initialChatScope(
   leagueId: string | null | undefined,
-  leagues: ReadonlyArray<{ id: string }>,
+  leagues: ReadonlyArray<{ id: string; platformLeagueId?: string | null }>,
 ): string | null {
   if (typeof leagueId !== 'string' || !leagueId) return null
-  return leagues.some((l) => l.id === leagueId) ? leagueId : null
+  if (leagues.some((l) => l.id === leagueId)) return leagueId
+  const byHostNumber = leagues.filter((l) => l.platformLeagueId === leagueId)
+  return byHostNumber.length === 1 ? byHostNumber[0]!.id : null
+}
+
+const LINK_TOPICS = ['matchup', 'playoff', 'dynasty', 'trade', 'waiver', 'draft'] as const
+
+/**
+ * What an "Ask Chimmy" button said its question is about. `/api/chat/chimmy` reads more for it: the
+ * live draft board for `draft`, the matchup prediction for `matchup`, the playoff odds for `playoff`.
+ *
+ * 🛑 `week` IS NOT DECORATION. The route's matchup and playoff reads fall back to WEEK 1 when none is
+ * sent (`getInsightBundle`), so a forecast link that loses its week gets confident, wrong odds.
+ */
+export type ChimmyLinkContext = {
+  insightType: (typeof LINK_TOPICS)[number] | null
+  teamId: string | null
+  season: number | null
+  week: number | null
+}
+
+/**
+ * The same limits the route's own validation uses. One value outside them makes the route refuse the
+ * whole question, so a bad one is dropped here instead of being passed on.
+ */
+export function readChimmyLinkContext(
+  read: (key: string) => string | null | undefined,
+): ChimmyLinkContext | null {
+  const topic = (read('insightType') ?? '').trim().toLowerCase()
+  const team = (read('teamId') ?? '').trim()
+  const context: ChimmyLinkContext = {
+    insightType: LINK_TOPICS.find((t) => t === topic) ?? null,
+    teamId: team && team.length <= 120 ? team : null,
+    season: wholeNumber(read('season'), 1900, 3000),
+    week: wholeNumber(read('week'), 1, 100),
+  }
+  return Object.values(context).some((v) => v !== null) ? context : null
+}
+
+function wholeNumber(raw: string | null | undefined, min: number, max: number): number | null {
+  if (typeof raw !== 'string' || !/^\d{1,4}$/.test(raw.trim())) return null
+  const n = Number(raw.trim())
+  return n >= min && n <= max ? n : null
+}
+
+/**
+ * Whether the link's context still describes what is being asked. It goes with the league the link
+ * opened: week 9 of one league says nothing about another the user has since picked. A link that
+ * named no league keeps its topic wherever the conversation goes.
+ */
+export function linkContextApplies(args: {
+  linkLeagueId: string | null | undefined
+  openedScope: string | null
+  scopeId: string | null
+}): boolean {
+  return !args.linkLeagueId || args.scopeId === args.openedScope
 }
 
 /**

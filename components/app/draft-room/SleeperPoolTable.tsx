@@ -19,6 +19,7 @@ import { PlayerAvatar } from './PlayerAvatar'
 import { positionTintHex } from '@/lib/draft-room/positionTint'
 import { SKIN_DRAFT_BUTTON, SKIN_ON_FILL } from '@/lib/draft-room/sleeperSkin'
 import type { DraftAiOverlaySignal, PlayerEntry } from './PlayerPanel'
+import { formatNbaDraftChance, formatRecruitRank, hasCollegeProspectFacts, nbaDraftChanceTitle } from '@/lib/draft-room/collegeProspectFacts'
 import { normalizePlayer } from '@/lib/players/normalizePlayer'
 import { getPlayerImage } from '@/lib/players/getPlayerImage'
 import type { NflDraftProjectionSplits } from '@/lib/draft/analytics/nfl-draft-pool-projection-splits'
@@ -442,6 +443,42 @@ function SleeperRow(props: SleeperRowProps) {
           </Cell>
         )
       }
+      case 'draftChance': {
+        const chance = formatNbaDraftChance(p.draftOutlookPct, p.draftOutlookFloor)
+        return (
+          <Cell key={col.key} width={col.width} align="right">
+            <span
+              data-testid={`${testIdBase}-draft-chance`}
+              title={nbaDraftChanceTitle(p.name, p.draftOutlookPct, p.draftOutlookFloor)}
+              className={chance == null ? 'text-white/35' : 'font-semibold tabular-nums text-white'}
+            >
+              {chance ?? '—'}
+            </span>
+          </Cell>
+        )
+      }
+      case 'recruitRank': {
+        const rank = formatRecruitRank(p.recruitingRank)
+        return (
+          <Cell key={col.key} width={col.width} align="right">
+            <span
+              data-testid={`${testIdBase}-recruit-rank`}
+              title={rank ? `${p.name}: ranked ${rank} nationally as a recruit` : `${p.name}: not a ranked recruit`}
+              className={rank == null ? 'text-white/35' : 'tabular-nums'}
+            >
+              {rank ?? '—'}
+            </span>
+          </Cell>
+        )
+      }
+      case 'classYear':
+        return (
+          <Cell key={col.key} width={col.width} align="right">
+            <span data-testid={`${testIdBase}-class-year`} className={p.classYearLabel ? 'truncate' : 'text-white/35'}>
+              {p.classYearLabel ?? '—'}
+            </span>
+          </Cell>
+        )
       case 'afAdp':
         if (afAdpLocked) {
           return (
@@ -726,9 +763,15 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
     () => afAdpLock != null || filtered.some((p) => p.afAdp != null && Number.isFinite(Number(p.afAdp))),
     [filtered, afAdpLock],
   )
+  // A devy league's college basketball board: its rows carry a recruiting rank or a draft chance (only that
+  // board's do), and three columns show them. Like AF ADP, the columns appear only when a row has a value.
+  const prospectColumns = useMemo(
+    () => String(draftSport ?? '').toUpperCase() === 'NBA' && filtered.some(hasCollegeProspectFacts),
+    [draftSport, filtered],
+  )
   const layout = useMemo(
-    () => buildSleeperPoolTableLayout(draftSport, statColumnOptions, { leftAtPickLabel, hideAfAdp: !hasAfAdp }),
-    [draftSport, statColumnOptions, leftAtPickLabel, hasAfAdp],
+    () => buildSleeperPoolTableLayout(draftSport, statColumnOptions, { leftAtPickLabel, hideAfAdp: !hasAfAdp, prospectColumns }),
+    [draftSport, statColumnOptions, leftAtPickLabel, hasAfAdp, prospectColumns],
   )
 
   const statByKey = useMemo(() => new Map(layout.statDefs.map((d) => [d.key, d])), [layout.statDefs])

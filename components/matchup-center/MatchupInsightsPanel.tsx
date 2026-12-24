@@ -15,7 +15,7 @@ export function MatchupInsightsPanel({
   onStartSit?: () => void
 }) {
   return (
-    <div className="af-action-card space-y-2 rounded-2xl border border-cyan-300/25 p-4">
+    <div className="af-draft-dark af-action-card space-y-2 rounded-2xl border border-cyan-300/25 p-4">
       <div className="flex items-center justify-between gap-2">
         <h3 className="af-display-title">Chimmy & insights</h3>
         {partialData ? (
@@ -67,7 +67,7 @@ export function MatchupInsightsPanel({
           Check Waiver Wire
         </Link>
         <Link
-          href={`/ai-chat?leagueId=${leagueId}`}
+          href={`/chimmy/chat?leagueId=${encodeURIComponent(leagueId)}`}
           className="rounded-lg border border-violet-400/25 bg-violet-500/10 px-3 py-1.5 text-[11px] font-medium text-violet-200 hover:bg-violet-500/20"
         >
           Ask Chimmy

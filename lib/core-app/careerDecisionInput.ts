@@ -46,7 +46,8 @@ export async function loadCareerDecisionInput(args: {
 
     const pausedKeys = await getPausedSyncKeys(userId).catch(() => new Set<string>())
     const pausedLeagueIds = new Set(
-      selectResyncCandidates(leagueRows, pausedKeys)
+      // Not passed `pausedKeys`: the second argument LEAVES OUT those keys, and these are the ones wanted.
+      selectResyncCandidates(leagueRows)
         .filter((c) => pausedKeys.has(c.key))
         .map((c) => c.row.navigationLeagueId || c.row.id || '')
         .filter(Boolean),

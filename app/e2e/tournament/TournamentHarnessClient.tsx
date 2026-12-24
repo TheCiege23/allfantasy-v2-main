@@ -12,6 +12,8 @@ import TournamentForumPage from '@/app/tournament/[tournamentId]/forum/page'
 import TournamentHistoryPage from '@/app/tournament/[tournamentId]/history/page'
 import { TournamentCommissionerPageShell } from '@/app/tournament/[tournamentId]/commissioner/TournamentCommissionerPageShell'
 import type { TournamentCommissionerTabId } from '@/components/tournament/TournamentCommissionerDashboard'
+import { HubSkin } from '@/components/league/HubSkin'
+import { isLeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 import { HARNESS_USER_ID, layout } from './fixtures'
 import type { TournamentHarnessScreen } from './screens'
 
@@ -34,16 +36,24 @@ export default function TournamentHarnessClient({
   screen,
   commissionerTab,
   tournamentName,
+  skin,
+  commish,
 }: {
   screen: TournamentHarnessScreen
   /** `?tab=` for the commissioner screen; the real page always opens on the overview. */
   commissionerTab?: string
   /** `?name=` renames the tournament, e.g. to see the King Buffalo Invitational's "Presented by" strip. */
   tournamentName?: string
+  /** `?skin=` puts a league skin on the hub, as the real layout does. */
+  skin?: string
+  /** `?commish=1` (or `free`, without the plan) signs in as the commissioner, whose settings hold the skin picker. */
+  commish?: string
 }) {
   const shell = tournamentName ? { ...layout.shell, name: tournamentName } : layout.shell
+  const leagueSkin = isLeagueCustomSkin(skin) ? skin : null
   return (
-    <TournamentUiProvider value={{ ...layout, shell, viewerUserId: HARNESS_USER_ID }}>
+    <TournamentUiProvider value={{ ...layout, shell, viewerUserId: HARNESS_USER_ID, isCommissioner: Boolean(commish), skinPicker: { current: leagueSkin, hasPlan: commish !== 'free' } }}>
+      <HubSkin hub="tournament" leagueSkin={leagueSkin}>
       <div className="af-draft-dark tournament-theme af-tournament-immersive relative min-h-dvh">
         <TournamentChrome>
           {screen === 'commissioner' ? (
@@ -59,6 +69,7 @@ export default function TournamentHarnessClient({
           )}
         </TournamentChrome>
       </div>
+      </HubSkin>
     </TournamentUiProvider>
   )
 }

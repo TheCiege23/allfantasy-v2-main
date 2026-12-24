@@ -36,6 +36,7 @@ import {
   buildTribeRace,
   sgMergePeriod,
   sgPhase,
+  sgNameInk,
   sgTribeArt,
   shareCardsFor,
   type SGVisualInput,
@@ -202,8 +203,8 @@ export function SGVisualSet({
                 <Buff tribeId={two[0].tribeId} />
                 <div className={s.raceMid}>
                   <div className={s.raceNames}>
-                    <span className={s.cinzel} style={{ color: two[0].color }}>{two[0].name} <b className={s.mono}>{fmt(two[0].metric ?? two[0].totalPoints, two[0].metricLabel)}</b></span>
-                    <span className={s.cinzel} style={{ color: two[1].color }}><b className={s.mono}>{fmt(two[1].metric ?? two[1].totalPoints, two[1].metricLabel)}</b> {two[1].name}</span>
+                    <span className={s.cinzel} style={{ color: sgNameInk(two[0].color) }}>{two[0].name} <b className={s.mono}>{fmt(two[0].metric ?? two[0].totalPoints, two[0].metricLabel)}</b></span>
+                    <span className={s.cinzel} style={{ color: sgNameInk(two[1].color) }}><b className={s.mono}>{fmt(two[1].metric ?? two[1].totalPoints, two[1].metricLabel)}</b> {two[1].name}</span>
                   </div>
                   <div className={s.split} role="img" aria-label={`${two[0].name} ${two[0].metric ?? two[0].totalPoints}, ${two[1].name} ${two[1].metric ?? two[1].totalPoints} (${two[0].metricLabel})`}>
                     <i style={{ width: `${((two[0].metric ?? two[0].totalPoints) / twoTotal) * 100}%`, background: two[0].color }} />
@@ -230,7 +231,7 @@ export function SGVisualSet({
                   <div>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={t.buffSrc} alt="" aria-hidden />
-                    <h3 style={{ color: t.color }}>{t.name}</h3>
+                    <h3 style={{ color: sgNameInk(t.color) }}>{t.name}</h3>
                   </div>
                   {t.standing !== 'pending' ? <SpecialtyTag tone={t.standing === 'leading' ? 'safe' : t.standing === 'tied' ? 'gold' : 'danger'}>{t.standing}</SpecialtyTag> : null}
                 </div>
@@ -320,7 +321,7 @@ export function SGVisualSet({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={`${SG_ART}/${t.lit ? 'torch-lit' : 'torch-out'}.svg`} alt="" aria-hidden />
                 <span>{t.name}{t.you ? ' (you)' : ''}</span>
-                <span style={{ color: t.lit ? (t.tribeId ? sgTribeArt(t.tribeId).color : 'var(--sp-t3, #9aa3b8)') : 'var(--sp-t3, #9aa3b8)' }}>{t.lit ? (t.tribeId ? sgTribeArt(t.tribeId).name : 'No tribe yet') : 'Chopped'}</span>
+                <span style={{ color: t.lit ? (t.tribeId ? sgNameInk(sgTribeArt(t.tribeId).color) : 'var(--sp-t3, #9aa3b8)') : 'var(--sp-t3, #9aa3b8)' }}>{t.lit ? (t.tribeId ? sgTribeArt(t.tribeId).name : 'No tribe yet') : 'Chopped'}</span>
               </div>
             ))}
           </div>

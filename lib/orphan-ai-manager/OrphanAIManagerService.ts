@@ -26,6 +26,7 @@ import { getAssignmentForRoster, parseCommissionerAiManagers } from '@/lib/commi
 import { mapAiStyleToCpuMode } from '@/lib/commissioner-ai-draft-manager/mapAiStyle'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { ANNUAL_C2C_DRAFT } from '@/lib/live-draft-engine/annualC2CDraft'
+import { isStartupCollegeDraft } from '@/lib/draft-defaults/startupCollegeDraft'
 import { filterCandidatesForPlayerPool } from '@/lib/live-draft-engine/serverRookieStatus'
 import { guardCandidates, loadStarterGuard } from '@/lib/live-draft-engine/autopickStarterGuard'
 import { playerPoolForRound, startupTaxiRoundsForDraft } from '@/lib/taxi/startupTaxiRounds'
@@ -243,11 +244,16 @@ export async function executeDraftPickForOrphan(
     orderBy: CURRENT_DRAFT_SESSION_ORDER,
     select: { playerPool: true, draftModeLabel: true, rounds: true, devyConfig: true, c2cConfig: true },
   })
-  if (sessionPool?.draftModeLabel === ANNUAL_C2C_DRAFT) {
+  /*
+   * A startup college draft (Devy or C2C) takes college players only, and the pool below is the league sport's
+   * PROS: every pick this built there was refused, so a team with no manager waited out its whole clock for the
+   * timer's auto-pick. It goes straight to that pick, which reads the draft's own board.
+   */
+  if (sessionPool?.draftModeLabel === ANNUAL_C2C_DRAFT || isStartupCollegeDraft(sessionPool)) {
     const { submitBestAvailableAutopickForExpiredTimer } = await import('@/lib/live-draft-engine/autopickBestAvailableSubmit')
     const overall = snapshot.currentPick.overall
     const result = await submitBestAvailableAutopickForExpiredTimer(leagueId, currentRosterId, input.expectedOverall ?? overall)
-    if (!result.ok) return { success: false, error: 'No eligible pick could be made on the combined draft board.' }
+    if (!result.ok) return { success: false, error: 'No eligible pick could be made on the draft board.' }
     return {
       success: true,
       pick: { playerName: result.pick.playerName, position: result.pick.position, overall, round: snapshot.currentPick.round, slot: snapshot.currentPick.slot },
@@ -302,7 +308,7 @@ export async function executeDraftPickForOrphan(
   const teamRoster = myPicks.map((p) => ({ position: p.position }))
   // The same starter guard autopick applies (autopickStarterGuard.ts): once this team's remaining picks
   // only just cover its open starting spots, Chimmy chooses only among players who can start in one.
-  const guard = await loadStarterGuard(leagueId, myPicks.map((p) => p.position), snapshot.rounds)
+  const guard = await loadStarterGuard(leagueId, myPicks.map((p) => p.position), snapshot.rounds, sessionPool)
   const candidates = guardCandidates(guard, available, (p) => p.position)
   const rosterSlots = await getRosterSlotLabelsForLeagueDraft(leagueId, String(sport))
 

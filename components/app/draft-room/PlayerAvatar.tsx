@@ -42,6 +42,11 @@ export interface PlayerAvatarProps {
   highlighted?: boolean
   /** Team-logo badge size in px. Default: about a third of `size`. */
   badgeSize?: number
+  /**
+   * Extra classes for the fallback initials. A caller that draws its own corner badge over the
+   * avatar passes an offset here, so the badge does not cover the second letter.
+   */
+  initialsClassName?: string
 }
 
 export function PlayerAvatar({
@@ -56,6 +61,7 @@ export function PlayerAvatar({
   className = '',
   highlighted = false,
   badgeSize: badgeSizeProp,
+  initialsClassName = '',
 }: PlayerAvatarProps) {
   const source = classifyAvatarSource(headshotUrl)
   const [imgError, setImgError] = useState(false)
@@ -149,7 +155,7 @@ export function PlayerAvatar({
             <path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
           </svg>
           <span
-            className="relative font-bold text-white/90"
+            className={`relative font-bold text-white/90 ${initialsClassName}`}
             style={{ fontSize: Math.max(9, size * 0.32) }}
             data-testid={`${testIdBase}-initials`}
           >

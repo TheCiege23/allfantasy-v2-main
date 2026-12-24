@@ -14,6 +14,8 @@ export type LazyDraftImageProps = {
   /** Root margin for IO (e.g. "100px" to load slightly before visible) */
   rootMargin?: string
   onError?: () => void
+  /** Called once the image has loaded, for a parent that shows nothing until there is a picture. */
+  onLoad?: () => void
   testId?: string
 }
 
@@ -30,6 +32,7 @@ export function LazyDraftImage({
   lazy = true,
   rootMargin = '100px',
   onError,
+  onLoad,
   testId,
 }: LazyDraftImageProps) {
   const [inView, setInView] = useState(false)
@@ -45,8 +48,13 @@ export function LazyDraftImage({
     if (!el) return
 
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) setInView(true)
+      // Every entry, not only the first. A browser hands over all the changes it has queued for a
+      // target in one call: a list that mounts hidden and is then shown (the phone's Players sheet)
+      // can deliver [hidden, visible] together on a busy device. Reading entry 0 alone saw
+      // "hidden", and no later change ever came, so the image never loaded (measured: 100 team
+      // logo boxes on a phone list, no image requested for any of them).
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setInView(true)
       },
       { rootMargin, threshold: 0.01 }
     )
@@ -93,6 +101,11 @@ export function LazyDraftImage({
           loading="lazy"
           decoding="async"
           onError={handleError}
+          onLoad={onLoad}
+          // A cached picture can be complete before the load handler is attached.
+          ref={(el) => {
+            if (el?.complete && el.naturalWidth > 0) onLoad?.()
+          }}
         />
       )}
     </span>
