@@ -58,7 +58,7 @@ import { usePaidTeamIds } from '@/components/league/dues/PaidBadge'
 import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings } from '@/lib/waivers/dailyWaiverSchedule'
 import type { CalendarEvent } from '@/lib/core-app/commissioner/calendar'
 import type { CommissionerSnapshotData } from '@/lib/core-app/commissioner/snapshotData'
-import { LeagueSettingsHubView, type HubDirectEditor, type HubInlineEditor, type HubSlots, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
+import { LeagueSettingsHubView, Loading, type HubDirectEditor, type HubInlineEditor, type HubSlots, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
 import { isLeagueEligibleForDispersalDraft } from '@/lib/league/dispersal-draft-eligibility'
 import type { ReactNode } from 'react'
 import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
@@ -89,7 +89,7 @@ type Loadable<T> = T | null | undefined
 const RivalryWeekCard = dynamic(() => import('@/components/league-settings/RivalryWeekCard').then((m) => m.RivalryWeekCard), { ssr: false })
 const StorylineStudio = dynamic(() => import('@/components/core-app/commissioner/StorylineStudio').then((m) => m.StorylineStudio), { ssr: false })
 const JoinRequestsSlot = dynamic(() => import('./JoinRequestsSlot').then((m) => m.JoinRequestsSlot), { ssr: false })
-const ImportedLeagueSkin = dynamic(() => import('@/components/league-settings/ImportedLeagueSkin').then((m) => m.ImportedLeagueSkin), { ssr: false })
+const ImportedLeagueSkin = dynamic(() => import('@/components/league-settings/ImportedLeagueSkin').then((m) => m.ImportedLeagueSkin), { ssr: false, loading: () => <Loading /> })
 const HubCsvDownload = dynamic(() => import('./HubCsvDownload').then((m) => m.HubCsvDownload), { ssr: false })
 const LeagueRecords = dynamic(() => import('./LeagueRecordsRivalries').then((m) => m.LeagueRecords), { ssr: false })
 const LeagueDocs = dynamic(() => import('./LeagueDocs').then((m) => m.LeagueDocs), { ssr: false })

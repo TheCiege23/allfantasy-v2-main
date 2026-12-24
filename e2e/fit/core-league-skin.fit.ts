@@ -225,16 +225,21 @@ test.describe('on a touch screen, where buttons grow to 44px', () => {
             await expect(card).toBeVisible({ timeout: 2_000 })
           }).toPass({ timeout: 120_000 })
           // A member is told the look and has the switch; a commissioner opens the skins.
-          if (canEdit) await card.getByRole('button', { name: 'Change skin' }).click()
+          if (canEdit) {
+            await card.getByRole('button', { name: 'Change skin' }).click()
+            await card.getByTestId('league-settings-skin').waitFor({ timeout: 120_000 })
+          }
         } else {
           // The window scrolls inside itself; let it grow so one photo holds the whole card.
           await page.addStyleTag({ content: '[role="dialog"]{max-height:none!important}' })
         }
         // The words come with the language file, after the card itself.
+        if (canEdit || screen === 'window') await card.getByText('A skin changes the background').waitFor({ timeout: 120_000 })
         await card.getByText('Show league skins').waitFor({ timeout: 120_000 })
         await page.evaluate(() => document.fonts.ready)
         for (const [width, height] of [[280, 653], ...CONTRAST_SIZES] as const) {
-          await page.setViewportSize({ width, height: screen === 'window' ? 2600 : height })
+          // Tall where the card is short or scrolls in a window, so the bars at the edges of the screen cover none of it.
+          await page.setViewportSize({ width, height: screen === 'window' || !canEdit ? 2600 : height })
           await page.waitForTimeout(150)
           const at = `${who} ${width}px`
           findings.push(...(await unreadable(page, root, screen === 'settings' && !canEdit ? 4 : 15)).map((f) => `${at} contrast: ${f}`))

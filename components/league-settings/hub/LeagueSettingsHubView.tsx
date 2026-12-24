@@ -741,7 +741,7 @@ function Switch({ on, label, disabled, onChange }: { on: boolean; label: string;
   )
 }
 
-function Loading({ lines = 3 }: { lines?: number }) {
+export function Loading({ lines = 3 }: { lines?: number }) {
   const { t } = useT()
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '6px 18px 20px' }} aria-busy="true" aria-label={t('Loading')}>
