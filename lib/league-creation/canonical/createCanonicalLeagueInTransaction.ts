@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto'
 import { pirateBaseFromSetup, PIRATE_TEAM_COUNT_OPTIONS } from '@/lib/pirate/creation'
-import { isKothCreateConcept } from '@/lib/king-of-the-hill/creation'
+import { isKothCreateConcept, kothStartingBonus } from '@/lib/king-of-the-hill/creation'
 import { KOTH_RULES_KEY, KOTH_VARIANT, isKothBaseFormat, normalizeKingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
 import { isPirateProtectionLimit, newPirateLeagueRuleSettings } from '@/lib/pirate/rules'
 import { LEAGUE_LOCAL_WAIVER_CLEAR_KEY, defaultLocalWaiverClear, engineScheduleFromLocalClear } from '@/lib/waivers/leagueLocalWaiverClock'
@@ -254,11 +254,11 @@ export async function createCanonicalLeagueInTransaction(
   /*
    * King of the Hill (lib/king-of-the-hill/): the league is the Redraft or Keeper league `formatId` names,
    * with the crown rules stored beside it. Every rule is normalized here, so the stored copy holds the
-   * defaults for whatever the request left out (+10 a week, the matchup rule, three players, no releases
-   * in the playoffs) and the league plays by exactly what its rules page shows.
+   * defaults for whatever the request left out (the sport's own bonus, the matchup rule, three players, no
+   * releases in the playoffs) and the league plays by exactly what its rules page shows.
    */
   const kingOfTheHillRules = isKothCreateConcept(body.concept) && isKothBaseFormat(formatId)
-    ? normalizeKingOfTheHillRules({ ...(body.conceptSetup?.[KOTH_RULES_KEY] as Record<string, unknown> | undefined), baseFormat: formatId })
+    ? normalizeKingOfTheHillRules({ crownBonus: kothStartingBonus(sport), ...(body.conceptSetup?.[KOTH_RULES_KEY] as Record<string, unknown> | undefined), baseFormat: formatId })
     : null
   if (kingOfTheHillRules) {
     // A dethroned King's players go to waivers for the league to bid on, so the league runs FAAB. Redraft and

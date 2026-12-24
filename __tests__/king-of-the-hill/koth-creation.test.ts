@@ -51,14 +51,19 @@ import {
 } from '@/components/create-league-v2/CreateLeagueWizard'
 import {
   KOTH_CREATE_SPORTS,
+  KOTH_PUBLIC_BONUS_LINE,
   KOTH_SCORING_PRESETS,
   KOTH_TEAM_COUNTS,
   checkKothCreateSetup,
+  kothBonusHint,
+  kothStartingBonus,
 } from '@/lib/king-of-the-hill/creation'
-import { KOTH_DEFAULT_RULES, kingOfTheHillRuleLines, type KothBaseFormat } from '@/lib/king-of-the-hill/rules'
+import { KOTH_DEFAULT_RULES, isKothCrownBonus, kingOfTheHillRuleLines, readKingOfTheHillRules, type KothBaseFormat } from '@/lib/king-of-the-hill/rules'
 
 const SPORTS: readonly SupportedSport[] = ['NFL', 'NBA', 'NHL', 'MLB', 'NCAAF', 'NCAAB', 'SOCCER']
 const BASES: readonly KothBaseFormat[] = ['redraft', 'keeper']
+/** Written out rather than read from the code: changing what a new league starts on should be a decision. */
+const STARTING_BONUS: Record<SupportedSport, number> = { NFL: 10, NCAAF: 10, NBA: 60, NCAAB: 35, MLB: 20, NHL: 15, SOCCER: 6 }
 const PAIRS = SPORTS.flatMap((sport) => BASES.map((base) => [sport, base] as const))
 
 /** The wizard on a King of the Hill league: the sport picked, then the King of the Hill tile, then the base. */
@@ -130,8 +135,7 @@ describe.each(PAIRS)('the wizard on King of the Hill: %s on a %s base', (sport, 
   it('starts on the default rules with nothing left to fix', () => {
     const state = wizardState(sport, base)
     expect(state.leagueType).toBe(base)
-    expect(kingOfTheHillRulesFor(state)).toEqual({ ...KOTH_DEFAULT_RULES, baseFormat: base })
-    expect(kingOfTheHillRulesFor(state)?.crownBonus).toBe(10)
+    expect(kingOfTheHillRulesFor(state)).toEqual({ ...KOTH_DEFAULT_RULES, baseFormat: base, crownBonus: STARTING_BONUS[sport] })
     expect(analyzeCreateLeagueCompletion(state)).toEqual([])
   })
 
@@ -194,7 +198,7 @@ describe('what the King of the Hill wizard cannot build, the server refuses', ()
   it.each([
     ['a base that is not Redraft or Keeper', { baseFormat: 'dynasty' }, 'conceptSetup.kingOfTheHill.baseFormat'],
     ['a crown rule that does not exist', { crownMode: 'coin_flip' }, 'conceptSetup.kingOfTheHill.crownMode'],
-    ['a bonus over 50', { crownBonus: 51 }, 'conceptSetup.kingOfTheHill.crownBonus'],
+    ['a bonus over 100', { crownBonus: 101 }, 'conceptSetup.kingOfTheHill.crownBonus'],
     ['a negative bonus', { crownBonus: -1 }, 'conceptSetup.kingOfTheHill.crownBonus'],
     ['more than three players lost', { dropCount: 4 }, 'conceptSetup.kingOfTheHill.dropCount'],
     ['a playoff switch that is not on or off', { playoffDrops: 'yes' }, 'conceptSetup.kingOfTheHill.playoffDrops'],
@@ -250,12 +254,47 @@ describe('moving around the wizard', () => {
     }
   })
 
+  it('moves a bonus nobody touched to the new sport’s number, there and back', () => {
+    for (const from of SPORTS) {
+      for (const to of SPORTS) {
+        const state = wizardState(from, 'redraft')
+        const moved = { ...state, ...nextStateForSport(state, to) }
+        expect(kingOfTheHillRulesFor(moved)?.crownBonus, `${from} to ${to}`).toBe(STARTING_BONUS[to])
+        expect(kingOfTheHillRulesFor({ ...moved, ...nextStateForSport(moved, from) })?.crownBonus, `${to} back to ${from}`).toBe(STARTING_BONUS[from])
+      }
+    }
+  })
+
   it('names a rule the server would refuse before the request is sent', () => {
-    const state = wizardState('NFL', 'redraft', { kingOfTheHill: { ...KOTH_DEFAULT_RULES, crownBonus: 80 } })
-    // The rules are normalized on the way out, so a stored 80 can never reach the server as 80.
-    expect(kingOfTheHillRulesFor(state)?.crownBonus).toBe(50)
+    const state = wizardState('NFL', 'redraft', { kingOfTheHill: { ...KOTH_DEFAULT_RULES, crownBonus: 180 } })
+    // The rules are normalized on the way out, so a stored 180 can never reach the server as 180.
+    expect(kingOfTheHillRulesFor(state)?.crownBonus).toBe(100)
     const tooFew = { ...state, teamCount: 2 }
     expect(analyzeCreateLeagueCompletion(tooFew).map((i) => i.code)).toContain('team_count_invalid')
+  })
+})
+
+describe('the King’s starting bonus is sized to the sport', () => {
+  it.each(SPORTS)('%s', (sport) => {
+    expect(kothStartingBonus(sport)).toBe(STARTING_BONUS[sport])
+    expect(isKothCrownBonus(kothStartingBonus(sport))).toBe(true)
+    expect(kothBonusHint(sport)).toContain(`+${STARTING_BONUS[sport]}.`)
+    expect(kothBonusHint(sport, 'es')).toContain(`+${STARTING_BONUS[sport]}.`)
+    expect(kothBonusHint(sport, 'es')).not.toBe(kothBonusHint(sport))
+  })
+
+  it('🛑 leaves every existing league alone: a stored bonus is read as stored, and none stored is still +10', () => {
+    for (const sport of SPORTS) {
+      expect(readKingOfTheHillRules({ sport, conceptSetup: { kingOfTheHill: { baseFormat: 'redraft', crownBonus: 10 } } }).crownBonus, sport).toBe(10)
+      expect(readKingOfTheHillRules({ sport, conceptSetup: { kingOfTheHill: { baseFormat: 'redraft' } } }).crownBonus, sport).toBe(10)
+    }
+    expect(readKingOfTheHillRules({ conceptSetup: { kingOfTheHill: { baseFormat: 'redraft', crownBonus: 50 } } }).crownBonus).toBe(50)
+  })
+
+  it('names the range in the public line from the same numbers', () => {
+    expect(KOTH_PUBLIC_BONUS_LINE).toContain('+6 in soccer')
+    expect(KOTH_PUBLIC_BONUS_LINE).toContain('+10 in football')
+    expect(KOTH_PUBLIC_BONUS_LINE).toContain('+60 in the NBA')
   })
 })
 

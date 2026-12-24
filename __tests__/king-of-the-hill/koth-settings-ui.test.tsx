@@ -12,6 +12,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { KingOfTheHillRulesEditor } from '@/components/league-settings/home/KingOfTheHillRulesEditor'
 import { KingOfTheHillSummary, kothRuleRows } from '@/components/league-settings/hub/KingOfTheHillCard'
+import { kothBonusHint } from '@/lib/king-of-the-hill/creation'
 import { kothHistoryLine } from '@/lib/king-of-the-hill/statusText'
 import { LeagueSettingsHubView, type HubCallbacks, type HubViewData } from '@/components/league-settings/hub/LeagueSettingsHubView'
 import { inlineSubPageFor } from '@/components/league-settings/hub/InlineSettingsEditor'
@@ -48,6 +49,16 @@ afterEach(() => {
 describe('the commissioner’s King of the Hill editor', () => {
   const load = (rules: KingOfTheHillRules = DEFAULTS) => fetchMock.mockResolvedValueOnce(json({ rules, lines: kingOfTheHillRuleLines(rules), canEdit: true }))
   const seasonText = () => screen.getByTestId('koth-rules-season').textContent ?? ''
+
+  it('says what the sport’s suggested bonus is when the server sends it, and changes nothing by itself', async () => {
+    const rules = { ...DEFAULTS, crownBonus: 10 }
+    fetchMock.mockResolvedValueOnce(json({ rules, lines: kingOfTheHillRuleLines(rules), canEdit: true, bonusHint: kothBonusHint('NBA') }))
+    render(<KingOfTheHillRulesEditor leagueId="L1" />)
+    expect((await screen.findByTestId('koth-rules-bonus-hint')).textContent).toBe(kothBonusHint('NBA'))
+    expect(kothBonusHint('NBA')).toContain('+60')
+    expect((screen.getByTestId('koth-rules-bonus') as HTMLInputElement).value).toBe('10')
+    expect(calls()).toHaveLength(1)
+  })
 
   it('opens on the league’s rules: +10, win the matchup, three players, drops off and bonus on in the playoffs', async () => {
     load()
@@ -126,13 +137,13 @@ describe('the commissioner’s King of the Hill editor', () => {
     expect((screen.getByTestId('koth-rules-save') as HTMLButtonElement).disabled).toBe(false)
   })
 
-  it.each(['80', '-1', '', '10.123'])('🛑 a bonus of "%s" is refused on screen and cannot be saved', async (value) => {
+  it.each(['130', '-1', '', '10.123'])('🛑 a bonus of "%s" is refused on screen and cannot be saved', async (value) => {
     load()
     render(<KingOfTheHillRulesEditor leagueId="L1" />)
     await screen.findByTestId('koth-rules-season')
     fireEvent.change(screen.getByTestId('koth-rules-bonus'), { target: { value } })
     expect(screen.getByTestId('koth-rules-bonus').getAttribute('aria-invalid')).toBe('true')
-    expect(screen.getByText('Enter a bonus from 0 to 50 points.')).toBeTruthy()
+    expect(screen.getByText('Enter a bonus from 0 to 100 points.')).toBeTruthy()
     expect((screen.getByTestId('koth-rules-save') as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(screen.getByTestId('koth-rules-save'))
     expect(calls().filter((call) => call.method === 'PATCH')).toHaveLength(0)

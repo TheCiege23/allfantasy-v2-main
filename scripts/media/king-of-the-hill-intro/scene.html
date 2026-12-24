@@ -14,8 +14,8 @@
  * always paints the same picture. render.mjs turns the frames into the shipped files.
  *
  * WHAT THE WORDS MAY SAY. One film plays for every King of the Hill league, whatever its commissioner
- * chose, so each line has to be true for all of them: the bonus is 0 to 50 (10 by default), the players
- * lost are 0 to 3, and the crown is defended by matchup or by top score (lib/king-of-the-hill/rules.ts).
+ * chose, so each line has to be true for all of them: the bonus is 0 to 100 and starts on the sport's own
+ * number, so the film names no number, the players lost are 0 to 3, and the crown is defended by matchup or by top score (lib/king-of-the-hill/rules.ts).
  *
  * KEEP THE TOP LEFT CLEAR. The player's "Tap for sound" button sits there, and on a phone it covers the
  * first 800 x 300 of this 1920 x 1080 picture. So the words live low, and nothing that matters goes there.
@@ -285,9 +285,9 @@ function throneRoom(t, x, y) {
 function sceneBonus(t) {
   throneRoom(t, 1440, 520); robot(1440, 540, lerp(1120, 1190, span(t, 0, 2.2))); embers(t + 2, 0.9, 5)
   vignette(); const pop = outBack(span(t, 0.1, 0.45))
-  glow(560, 500, 560, 0.35 * clamp(pop)); g.save(); g.translate(560, 650); g.scale(pop, pop); headline('+10', 0, 0, 350, 9); g.restore(); burst(560, 500, t - 0.25, 70, 720, 14)
+  glow(560, 500, 560, 0.35 * clamp(pop)); g.save(); g.translate(560, 650); g.scale(pop, pop); headline('BONUS', 0, 0, 262, 9); g.restore(); burst(560, 500, t - 0.25, 70, 720, 14)
   headline('POINTS EVERY WEEK', 560, 822, 142, t, { at: 0.35 })
-  line('The King’s bonus. Your', 560, 922, t, { at: 0.65 }); line('commissioner can change it.', 560, 1006, t, { at: 0.65 })
+  line('Each league sets its own. The', 560, 922, t, { at: 0.65 }); line('commissioner can change it.', 560, 1006, t, { at: 0.65 })
 }
 
 // ── 4. Losing the crown ──

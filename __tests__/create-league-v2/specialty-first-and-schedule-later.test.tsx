@@ -11,7 +11,7 @@ vi.mock('@/components/create-league-v2/CreateLeagueVideoTile', () => ({
   ),
 }))
 
-import { DraftStep, LeagueBasicsStep, ReviewCreateStep, freshCreateLeagueState } from '@/components/create-league-v2/CreateLeagueWizard'
+import { DraftStep, LeagueBasicsStep, ReviewCreateStep, freshCreateLeagueState, nextStateForKingOfTheHill, nextStateForSport } from '@/components/create-league-v2/CreateLeagueWizard'
 import { submitCreateLeagueV2 } from '@/lib/create-league-v2/submit'
 import { validateCreatePayload } from '@/lib/league-creation/canonical/validateCreateLeague'
 
@@ -83,12 +83,20 @@ describe('specialty formats are available on demand', () => {
     expect(koth).not.toBeDisabled()
     fireEvent.click(koth)
     expect(onChange).toHaveBeenCalledTimes(1)
-    // The league underneath is Redraft until the manager picks Keeper; the crown rules start at the defaults.
+    // The league underneath is Redraft until the manager picks Keeper; the crown rules start at the defaults, and the bonus at the sport's own.
     expect(onChange.mock.calls[0][0]).toMatchObject({
       leagueType: 'redraft',
       leagueTypeTouched: true,
-      kingOfTheHill: { crownMode: 'matchup', crownBonus: 10, dropCount: 3, playoffDrops: false, playoffBonus: true },
+      kingOfTheHill: { crownMode: 'matchup', crownBonus: 60, dropCount: 3, playoffDrops: false, playoffBonus: true },
     })
+  })
+
+  it.each([['NBA', '60'], ['SOCCER', '6'], ['NFL', '10']] as const)('King of the Hill in %s opens on +%s and says why', (sport, bonus) => {
+    const picked = { ...DEFAULT_V2_STATE, ...nextStateForSport(DEFAULT_V2_STATE, sport) }
+    const state = { ...picked, ...nextStateForKingOfTheHill(picked) }
+    render(<LeagueBasicsStep state={state} onChange={vi.fn()} fieldErrors={null} />)
+    expect((screen.getByTestId('g30-koth-bonus') as HTMLInputElement).value).toBe(bonus)
+    expect(screen.getByTestId('g30-koth-bonus-hint').textContent).toContain(`+${bonus}.`)
   })
 
   it('choosing a specialty tile selects that format', () => {

@@ -262,7 +262,7 @@ describe('King of the Hill: the rules a league plays by', () => {
 
   it('clamps anything out of range instead of trusting it', () => {
     const read = (kingOfTheHill: Record<string, unknown>) => readKingOfTheHillRules({ conceptSetup: { kingOfTheHill } })
-    expect(read({ crownBonus: 9999 }).crownBonus).toBe(50)
+    expect(read({ crownBonus: 9999 }).crownBonus).toBe(100)
     expect(read({ crownBonus: -4 }).crownBonus).toBe(0)
     expect(read({ crownBonus: 'abc' }).crownBonus).toBe(10)
     expect(read({ crownBonus: '12.5' }).crownBonus).toBe(12.5)
@@ -272,7 +272,8 @@ describe('King of the Hill: the rules a league plays by', () => {
     expect(read({ baseFormat: 'dynasty' }).baseFormat).toBe('redraft')
     expect(isKothCrownBonus(10)).toBe(true)
     expect(isKothCrownBonus(10.555)).toBe(false)
-    expect(isKothCrownBonus(51)).toBe(false)
+    expect(isKothCrownBonus(100)).toBe(true)
+    expect(isKothCrownBonus(101)).toBe(false)
   })
 
   it('knows a King of the Hill league by its variant, its type or its confirmed concept', () => {

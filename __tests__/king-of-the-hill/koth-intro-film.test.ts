@@ -8,7 +8,8 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { LEAGUE_TYPE_MEDIA } from '@/lib/create-league-v2/theme'
-import { KOTH_DEFAULT_CROWN_BONUS, KOTH_DROP_COUNT_MAX } from '@/lib/king-of-the-hill/rules'
+import { KOTH_CREATE_SPORTS, kothStartingBonus } from '@/lib/king-of-the-hill/creation'
+import { KOTH_DROP_COUNT_MAX } from '@/lib/king-of-the-hill/rules'
 import { getConceptIntroVideoUrl } from '@/lib/league-creation/concept-intro-videos'
 import { LEAGUE_CREATE_OPTIONS_CATALOG_V1 } from '@/lib/league-creation/options-catalog-seed-data'
 import { getLeagueTypeMedia } from '@/lib/league-media/leagueTypeMedia'
@@ -20,8 +21,10 @@ const FILM = '/media/league-intros/king-of-the-hill.mp4'
 describe('the King of the Hill intro film', () => {
   const scene = readFileSync(root('scripts/media/king-of-the-hill-intro/scene.html'), 'utf8')
 
-  it('states the default bonus, and that a commissioner can change it', () => {
-    expect(scene).toContain(`headline('+${KOTH_DEFAULT_CROWN_BONUS}'`)
+  it('names no number for the bonus, because every sport starts on its own, and says a commissioner can change it', () => {
+    expect(new Set(KOTH_CREATE_SPORTS.map(kothStartingBonus)).size).toBeGreaterThan(1)
+    expect(scene).toContain("headline('BONUS'")
+    expect(scene).not.toMatch(/(headline|line)\('[^']*\+\d/)
     expect(scene).toContain('commissioner can change it.')
   })
 

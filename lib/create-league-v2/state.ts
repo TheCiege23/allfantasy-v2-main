@@ -1,7 +1,7 @@
 import type { LeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 import type { PirateNativeBaseFormat } from '@/lib/pirate/creation'
 import { KOTH_DEFAULT_RULES, normalizeKingOfTheHillRules, type KingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
-import { KOTH_DEFAULT_TEAMS, KOTH_TEAM_COUNTS } from '@/lib/king-of-the-hill/creation'
+import { KOTH_DEFAULT_TEAMS, KOTH_TEAM_COUNTS, kothStartingBonus } from '@/lib/king-of-the-hill/creation'
 /**
  * Create League v2 — client-side state shape (concept-first unified flow).
  *
@@ -548,9 +548,15 @@ export function clearPersistedV2State(): void {
 /** The crown rules the wizard edits. The base is the league type itself, so it is not held twice. */
 export type KothWizardRules = Omit<KingOfTheHillRules, 'baseFormat'>
 
-export function defaultKothWizardRules(): KothWizardRules {
+/** The crown rules a new league in this sport starts on: the bonus is the sport's own. */
+export function defaultKothWizardRules(sport: CreateLeagueV2State['sport']): KothWizardRules {
   const { baseFormat: _base, ...rules } = KOTH_DEFAULT_RULES
-  return { ...rules }
+  return { ...rules, crownBonus: kothStartingBonus(sport) }
+}
+
+/** The same rules after the sport changes. A bonus still on the old sport's number moves to the new one's; a chosen one stays. */
+export function kothRulesForNewSport(rules: KothWizardRules, from: CreateLeagueV2State['sport'], to: CreateLeagueV2State['sport']): KothWizardRules {
+  return rules.crownBonus === kothStartingBonus(from) ? { ...rules, crownBonus: kothStartingBonus(to) } : rules
 }
 
 /** True when the league being created is King of the Hill (on its Redraft or Keeper base). */

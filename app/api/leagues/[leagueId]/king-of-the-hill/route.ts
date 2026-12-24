@@ -6,6 +6,7 @@ import { resolveLeagueMembership } from '@/lib/league-access'
 import { assertLeagueCommissioner } from '@/lib/league/league-access'
 import { formatRulesLockedResponse, logFormatRulesChange } from '@/lib/league/formatRulesGuard'
 import { prisma } from '@/lib/prisma'
+import { kothBonusHint } from '@/lib/king-of-the-hill/creation'
 import { isKingOfTheHillLeague, kingOfTheHillRuleLines, readKingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
 import { planKothRulesPatch, withKothRulesEdits } from '@/lib/king-of-the-hill/rulesPatch'
 import { readKingOfTheHillHome } from '@/lib/king-of-the-hill/service'
@@ -40,7 +41,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
     const status = await readKingOfTheHillHome(leagueId, actor)
     if (!status) return NextResponse.json({ error: 'This is not a King of the Hill league.' }, { status: 404 })
     const gate = await assertLeagueCommissioner(leagueId, actor, 'league')
-    return NextResponse.json({ ...status, lines: kingOfTheHillRuleLines(status.rules), canEdit: gate.ok })
+    return NextResponse.json({ ...status, lines: kingOfTheHillRuleLines(status.rules), canEdit: gate.ok, ...(gate.ok ? { bonusHint: kothBonusHint(gate.league.sport) } : {}) })
   } catch (error) {
     console.error('[king-of-the-hill] status failed', { leagueId, error: error instanceof Error ? error.message : String(error) })
     return NextResponse.json({ error: 'King of the Hill is unavailable right now. Try again in a moment.' }, { status: 500 })
