@@ -41,6 +41,25 @@ describe('Playoff Push', () => {
     expect(canCertifyWeeklyPlayoffStatus({},'default')).toBe(false)
     expect(weeklyFormat({settings:{scoringType:'roto'}})).not.toBe('head-to-head')
   })
+  it('proves long-schedule minimums against independent enumeration with ties and shared opponents', () => {
+    const s = fixture()
+    s.teams[1].ties = 1
+    const ids = s.teams.map(t => t.rosterId)
+    const pairs = [[0,1],[2,3],[0,2],[1,3],[0,3],[1,2]]
+    const games = Array.from({length: 18}, (_,i) => pairs[i % pairs.length])
+    s.remaining = games.map(([a,b],i) => ({week:11+Math.floor(i/2),a:ids[a],b:ids[b]}))
+    const initial = s.teams.map(t => t.wins + (t.ties ?? 0)/2)
+    const best = ids.map(() => Infinity)
+    for (let mask=0; mask < 2 ** games.length; mask++) {
+      const totals = initial.slice()
+      games.forEach((pair,i) => totals[pair[(mask >> i) & 1]]++)
+      totals.forEach((score,i) => {
+        if (totals.filter(x => x > score).length < s.playoffTeams)
+          best[i] = Math.min(best[i], score - initial[i])
+      })
+    }
+    for (const [i,id] of ids.entries()) expect(winBounds(s,id,true)?.minimum).toBe(best[i])
+  })
   it('falls back safely for long schedules and missing data', () => {
     const s = fixture()
     s.remaining = Array.from({length:18},(_,i)=>({...s.remaining[i%2],week:11+Math.floor(i/2)}))

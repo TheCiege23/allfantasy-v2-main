@@ -99,7 +99,7 @@ const STALE_WHILE_REVALIDATE_MS = 6 * 60 * 60_000
 registerScreenSummary<SeasonOutlook | null>({
   screen: SEASON_OUTLOOK_SCREEN,
   /** ⚠ Bump whenever `SeasonOutlook` changes shape — the version is part of the cache key. */
-  version: 7,
+  version: 8,
   ttlMs: TTL_MS,
   staleWhileRevalidateMs: STALE_WHILE_REVALIDATE_MS,
   // See the header: a partial league sweep would desynchronize the focused and cross-league boards.
@@ -175,7 +175,7 @@ export async function readSeasonOutlookSummary(
   )
 }
 
-type FingerprintLeague = { id: string; platform?: string | null; platformLeagueId?: string | null; settings?: unknown }
+type FingerprintLeague = { id: string; sport?: string | null; platform?: string | null; platformLeagueId?: string | null; settings?: unknown }
 
 const stamp = (d: Date | null | undefined) => (d ? d.getTime() : 0)
 
@@ -252,10 +252,11 @@ export async function seasonOutlookFingerprint(
     teams === 'err' ? 'err' : `${stamp(teams._max.lastUpdatedAt)}/${teams._count._all}`,
   ]
   const settings = createHash('sha1')
-  for (const l of leagues) settings.update(`${l.id}:${JSON.stringify(l.settings ?? null)}|`)
+  for (const l of leagues) settings.update(`${l.id}:${l.sport ?? ""}:${JSON.stringify(l.settings ?? null)}|`)
   parts.push(settings.digest('hex'))
 
   if (focusLeagueId) {
+    const sport = leagues.find(l => l.id === focusLeagueId)?.sport?.trim().toUpperCase() || 'NFL'
     parts.push(`f=${focusLeagueId}`)
     parts.push(rosters === 'err' || rosters == null ? 'err' : `${stamp(rosters._max.updatedAt)}/${rosters._count._all}`)
     parts.push(
@@ -264,7 +265,7 @@ export async function seasonOutlookFingerprint(
         : String(
             Math.max(
               0,
-              ...injuries.filter((r) => String(r.sport).toUpperCase() === 'NFL').map((r) => stamp(r.lastSuccessAt)),
+              ...injuries.filter((r) => String(r.sport).toUpperCase() === sport).map((r) => stamp(r.lastSuccessAt)),
             ),
           ),
     )

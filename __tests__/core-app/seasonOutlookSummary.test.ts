@@ -186,6 +186,15 @@ describe('seasonOutlookFingerprint', () => {
     expect(await seasonOutlookFingerprint(LEAGUES, 'l1')).not.toBe(injured)
   })
 
+  it('refreshes the focused sport only when its own injury feed changes', async () => {
+    const leagues = [{ ...LEAGUES[0], sport: 'nba' }]
+    const focused = await seasonOutlookFingerprint(leagues, 'l1')
+    db.sync = [{ sport: 'NFL', lastSuccessAt: new Date('2026-09-17T14:00:00Z') }]
+    expect(await seasonOutlookFingerprint(leagues, 'l1')).toBe(focused)
+    db.sync = [{ sport: 'NBA', lastSuccessAt: new Date('2026-09-17T14:00:00Z') }]
+    expect(await seasonOutlookFingerprint(leagues, 'l1')).not.toBe(focused)
+  })
+
   it('🛑 a failed stamp never collides with a healthy one', async () => {
     const healthy = await seasonOutlookFingerprint(LEAGUES, null)
     db.matchups = new Error('timeout')

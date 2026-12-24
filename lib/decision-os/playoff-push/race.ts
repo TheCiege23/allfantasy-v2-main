@@ -3,6 +3,70 @@ import { simulateSeason, type SimInput, type SimGame, type ForcedResult, type Si
 const involves = (g: SimGame, id: string) => g.a === id || g.b === id
 const record = (t: SimInput['teams'][number]) => t.wins + (t.ties ?? 0) / 2
 
+// For a proposed win total, cap every rival at a tie and allow up to
+// field - 1 teams to exceed it. Assign each game to a winner. If full,
+// move one of that team's earlier wins to the opponent recursively.
+// A failed search identifies a saturated group. At least one member
+// must be allowed above the cutoff, so branch only within that group.
+// A budget protects the interactive view. Unknown is never a proof.
+function minimumWins(scores: number[], games: number[][], mine: number, n: number, field: number) {
+  if (scores.length > 64 || games.length > 512) return null
+  let budget = 250_000
+  function possible(wins: number): boolean | null {
+    const cutoff = scores[mine] + wins
+    const caps = scores.map((score,i) => i === mine ? wins : Math.floor(cutoff - score))
+    const room = field - 1 - caps.filter(c => c < 0).length
+    if (room < 0) return false
+    function solve(slots: number): boolean | null {
+      const assigned = scores.map(() => [] as number[])
+      for (const [a,b] of games) {
+        const seen = new Set<number>()
+        function take(team: number, opponent: number): boolean {
+          if (--budget < 0 || seen.has(team)) return false
+          seen.add(team)
+          const list = assigned[team]
+          if (caps[team] < 0 || list.length < caps[team]) {
+            list.push(opponent)
+            return true
+          }
+          for (let i=0; i<list.length; i++) {
+            if (take(list[i], team)) {
+              list[i] = opponent
+              return true
+            }
+          }
+          return false
+        }
+        if (take(a,b) || take(b,a)) continue
+        if (budget < 0) return null
+        if (!slots) return false
+        for (const team of seen) {
+          if (team === mine) continue
+          const cap = caps[team]
+          caps[team] = -1
+          const result = solve(slots - 1)
+          caps[team] = cap
+          if (result !== false) return result
+        }
+        return false
+      }
+      // Any unused personal wins can be flipped from losses, which
+      // only lowers rivals' scores. Feasibility is monotone in wins.
+      return true
+    }
+    return solve(room)
+  }
+  let lo = 0, hi = n + 1
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2)
+    const result = possible(mid)
+    if (result === null) return null
+    if (result) hi = mid
+    else lo = mid + 1
+  }
+  return lo <= n ? lo : null
+}
+
 // Bounds for a complete win/loss schedule. Treat *every* tie against us for
 // guarantees and in our favor for possibility. Never use a sampled zero as proof.
 export function winBounds(sim: SimInput, id: string, certified: boolean) {
@@ -45,6 +109,7 @@ export function winBounds(sim: SimInput, id: string, certified: boolean) {
     if (minimum != null) required = sim.remaining.flatMap(({week,a,b},i) =>
       ((common ^ any) >> i) & 1 ? [] : [{week,a,b,winner: (common >> i) & 1 ? b : a}])
   } else {
+    minimum = minimumWins(scores, games, mine, n, sim.playoffTeams)
     // Conservative even when the remaining schedule is too large to enumerate.
     const ceiling = scores.map((s,i) => s + left[i]).filter((_,i) => i !== mine).sort((a,b) => b-a)
     const target = Math.max(0, Math.floor(ceiling[sim.playoffTeams-1] - record(me)) + 1)
