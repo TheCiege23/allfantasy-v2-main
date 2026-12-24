@@ -71,6 +71,18 @@ describe('official NBA recovery of real incomplete primary boxes', () => {
    player.name='Different Person'
    expect(()=>prepareSGOfficialNbaBox(target(box),match(box),box,mapped,now)).toThrow('UNRESOLVED_PLAYER_'+officialId)
  })
+ it('settles a duplicate catalog name only by who the primary box lists for this game and team',()=>{
+   // Production, 2026-12-24: Blake Wesley is RI 1427 and 1428, and his game failed every run.
+   const row=prepareSGOfficialNbaBox(target(cle),match(cle),cle,identities,now).rows[0]
+   const name=identities.find(i=>i.id===row.playerId)!.canonicalName
+   const doubled=[{id:'stale-duplicate',canonicalName:name,rollingInsightsId:'stale'},...identities]
+   const run=(listed:Array<{playerId:string;team:string|null}>)=>()=>prepareSGOfficialNbaBox(target(cle),match(cle),cle,doubled,now,listed)
+   expect(run([{playerId:row.playerId,team:row.team}])().rows[0].playerId).toBe(row.playerId)
+   const why=`UNRESOLVED_PLAYER_${row.providerPlayerId} (${name}, ${row.team}, 2 catalog matches)`
+   expect(run([])).toThrow(why)
+   expect(run([{playerId:row.playerId,team:row.opponent}])).toThrow(why)
+   expect(run([{playerId:row.playerId,team:row.team},{playerId:'stale-duplicate',team:row.team}])).toThrow(why)
+ })
  it('accepts official provenance only for NBA and preserves the genuine correction window',()=>{
    expect(acceptedDailyBoxSource('NBA','nba_official_live')).toBe(true)
    expect(acceptedDailyBoxSource('NFL','nba_official_live')).toBe(false)
