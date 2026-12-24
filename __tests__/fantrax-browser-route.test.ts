@@ -2,6 +2,8 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest'
 import {NextRequest, NextResponse} from 'next/server'
 const mocks=vi.hoisted(()=>({auth:vi.fn(),context:vi.fn(),importScores:vi.fn()}))
+// The connector is paused (fantrax-browser-pause.test.ts). These keep the working path covered for when it is not.
+vi.mock('@/lib/import-os/collector/fantraxBrowserPause', () => ({ FANTRAX_BROWSER_CONNECTOR_PAUSED: false }))
 vi.mock('@/lib/auth-guard',()=>({requireVerifiedUser: mocks.auth, requireAgeConfirmedUser: mocks.auth}))
 vi.mock('@/lib/http/served-origin',()=>({getServedOrigin:()=> 'https://www.allfantasy.ai'}))
 vi.mock('@/lib/import-os/collector/fantraxBrowserContext',()=>({fantraxBrowserContext:mocks.context}))

@@ -5,11 +5,14 @@ import {fantraxBrowserContext} from '@/lib/import-os/collector/fantraxBrowserCon
 import {importFantraxBrowserActuals} from '@/lib/import-os/collector/fantraxBrowserActuals'
 import {fantraxTransactionContext,importFantraxTransactionExports} from '@/lib/import-os/collector/fantraxTransactionSync'
 import {fantraxTeamLogoContext,importFantraxTeamLogos} from '@/lib/import-os/collector/fantraxTeamLogoSync'
+import {FANTRAX_BROWSER_CONNECTOR_PAUSED,FANTRAX_BROWSER_CONNECTOR_PAUSED_MESSAGE} from '@/lib/import-os/collector/fantraxBrowserPause'
 export const dynamic='force-dynamic'
 export const maxDuration=120
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
+const paused=()=>NextResponse.json({error:FANTRAX_BROWSER_CONNECTOR_PAUSED_MESSAGE,code:'CONNECTOR_PAUSED'},{status:503,headers:{'Cache-Control':'no-store'}})
 export async function GET(req:NextRequest){
  const auth=await requireAgeConfirmedUser();if(!auth.ok)return auth.response
+ if(FANTRAX_BROWSER_CONNECTOR_PAUSED)return paused()
  const leagueId=req.nextUrl.searchParams.get('leagueId')??''
  if(!uuid.test(leagueId))return NextResponse.json({error:'Valid league ID required'},{status:400})
  // `kind=transactions`: the two Transaction History download addresses (trades, claims and drops). Any sport; commissioner only.
@@ -24,6 +27,7 @@ export async function GET(req:NextRequest){
 }
 export async function POST(req:NextRequest){
  const auth=await requireAgeConfirmedUser();if(!auth.ok)return auth.response
+ if(FANTRAX_BROWSER_CONNECTOR_PAUSED)return paused()
  // Railway's nextUrl origin can be the bind address; trust configured deployment origin.
  if(req.headers.get('origin')!==getServedOrigin(req))return NextResponse.json({error:'Same-origin request required'},{status:403})
  try{

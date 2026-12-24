@@ -1,5 +1,10 @@
 # AllFantasy Fantrax Score Connector
 
+> **Paused since 2026-12-24.** AllFantasy refuses every request from the connector, so it gets no download
+> addresses and never contacts Fantrax. Fantrax's terms (updated 2026-12-15) may not allow downloads made with a
+> commissioner's login. It stays paused until Fantrax confirms they do. The switch is
+> `lib/import-os/collector/fantraxBrowserPause.ts`.
+
 Operator preview for Chrome. The connector downloads every team for selected
 completed weeks through the commissioner's existing Fantrax login. Chrome attaches
 the session directly to Fantrax requests; the connector never extracts or stores
