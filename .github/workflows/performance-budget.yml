@@ -72,6 +72,19 @@ jobs:
       - name: Prepare DB schema
         run: npx prisma db push --skip-generate
 
+      # The build peaks at 14.9 GB and the runner has 16 GB, so it died or hung in this build on 11 of
+      # the 14 nights to 2026-12-24 (#5012). Swap covers the peak; the page is measured after it.
+      - name: Add swap for the build
+        run: |
+          set -euo pipefail
+          dir=/; if mountpoint -q /mnt; then dir=/mnt; fi
+          sudo fallocate -l 10G "$dir/build-swap"
+          sudo chmod 600 "$dir/build-swap"
+          sudo mkswap "$dir/build-swap"
+          sudo swapon "$dir/build-swap"
+          free -m
+          df -h "$dir"
+
       - name: Build app
         run: npm run build
 
