@@ -14,4 +14,10 @@ describe('the scoring word in a league header', () => {
     expect(headerScoringLabel('NBA', 'points')).toBe('points')
     expect(headerScoringLabel('NBA', '')).toBeNull()
   })
+
+  it('never prints a host\'s own code', () => {
+    expect(headerScoringLabel('NHL', 'HEAD_TO_HEAD_POINTS_BASED')).toBe('Points')
+    expect(headerScoringLabel('NBA', 'HEAD_TO_HEAD_ROTI_SINGLE_WIN')).toBe('Categories')
+    expect(headerScoringLabel('NFL', 'SOME_NEW_CODE')).toBeNull()
+  })
 })

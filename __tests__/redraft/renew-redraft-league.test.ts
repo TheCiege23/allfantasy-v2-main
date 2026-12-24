@@ -37,11 +37,16 @@ const m = vi.hoisted(() => ({
   releaseRemoved: vi.fn(),
   txDraftSessionFindUnique: vi.fn(),
   applySwitch: vi.fn(),
+  firstBoard: vi.fn(),
+  txRosterFindMany: vi.fn(),
+  txRosterUpdate: vi.fn(),
+  txRedraftRosterFindMany: vi.fn(),
 }))
 
 const tx = {
   draftSession: { findFirst: m.txDraftSessionFindFirst, create: m.txDraftSessionCreate, findUnique: m.txDraftSessionFindUnique },
-  roster: { updateMany: m.txRosterUpdateMany },
+  roster: { updateMany: m.txRosterUpdateMany, findMany: m.txRosterFindMany, update: m.txRosterUpdate },
+  redraftRoster: { findMany: m.txRedraftRosterFindMany },
   afRosterLineupAssignment: { deleteMany: m.txLineupDeleteMany },
   afLineupLockState: { deleteMany: m.txLockDeleteMany },
   waiverClaim: { updateMany: m.txWaiverUpdateMany },
@@ -65,7 +70,7 @@ vi.mock('@/lib/prisma', () => ({
     $transaction: m.transaction,
   },
 }))
-vi.mock('@/lib/live-draft-engine/DraftSessionService', () => ({ buildSlotOrderForLeague: m.buildSlotOrder }))
+vi.mock('@/lib/live-draft-engine/DraftSessionService', () => ({ buildSlotOrderForLeague: m.buildSlotOrder, firstDraftBoard: m.firstBoard }))
 vi.mock('@/lib/redraft/offseason/ensureNextRedraftSeasonShell', () => ({ ensureNextRedraftSeasonShell: m.ensureShell }))
 vi.mock('@/lib/live-draft-engine/createNextLeagueDraft', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/live-draft-engine/createNextLeagueDraft')>()),
@@ -168,6 +173,44 @@ beforeEach(() => {
   m.txLeagueUpdate.mockResolvedValue({})
   m.logAction.mockResolvedValue({ id: 'audit' })
   m.releaseRemoved.mockResolvedValue({ released: 0 })
+  m.txRosterFindMany.mockResolvedValue([])
+  m.txRedraftRosterFindMany.mockResolvedValue([])
+})
+
+describe('each team is moved onto its new season', () => {
+  it('points every link at the new season\'s roster for the same owner, and leaves the ones it cannot place', async () => {
+    m.txRosterFindMany.mockResolvedValue([
+      { id: 'R-a', platformUserId: 'user-a', redraftRosterId: 's-a' },
+      // Claimed since: the link's own owner id is what places it, not the roster's.
+      { id: 'R-b', platformUserId: 'someone-new', redraftRosterId: 's-b' },
+      { id: 'R-c', platformUserId: 'user-c', redraftRosterId: null },
+      { id: 'R-d', platformUserId: 'orphan-d', redraftRosterId: 's-gone' },
+    ])
+    m.txRedraftRosterFindMany.mockImplementation(async ({ where }: { where: { seasonId?: string } }) => where.seasonId === 'season-2'
+      ? [{ id: 'n-a', ownerId: 'user-a' }, { id: 'n-b', ownerId: 'user-b' }, { id: 'n-c', ownerId: 'user-c' }]
+      : [{ id: 's-a', ownerId: 'user-a' }, { id: 's-b', ownerId: 'user-b' }])
+    expect((await renewRedraftLeague('L1', 'commish', { draftOrder: 'random' })).ok).toBe(true)
+    expect(m.txRosterUpdate.mock.calls.map(([call]) => [call.where.id, call.data.redraftRosterId])).toEqual([['R-a', 'n-a'], ['R-b', 'n-b'], ['R-c', 'n-c']])
+  })
+})
+
+describe('a finished season with no draft on file (played on another platform before the league switched here)', () => {
+  const board = { draftType: 'snake', rounds: 21, thirdRoundReversal: false, reversalRound: null, timerSeconds: 7200, timerRules: [], aiAutoPick: false, cpuAutoPick: true, playerPool: 'all', alphabeticalSort: true }
+  beforeEach(() => {
+    m.draftSessionFindFirst.mockResolvedValue(null)
+    m.firstBoard.mockResolvedValue(board)
+  })
+
+  it('renews with the league\'s own first-draft settings', async () => {
+    expect((await renewRedraftLeague('L1', 'commish', { draftOrder: 'random' })).ok).toBe(true)
+    expect(m.txDraftSessionCreate.mock.calls[0]![0].data).toMatchObject({ status: 'pre_draft', draftType: 'snake', rounds: 21, timerSeconds: 7200, cpuAutoPick: true, teamCount: 4 })
+  })
+
+  it('still sends a league that has not played yet to its first draft', async () => {
+    m.seasonFindMany.mockResolvedValue([{ id: 'season-1', season: 2026, status: 'setup' }])
+    expect(await renewRedraftLeague('L1', 'commish', { draftOrder: 'random' })).toMatchObject({ ok: false, code: 'NO_PRIOR_DRAFT' })
+    expect(m.txDraftSessionCreate).not.toHaveBeenCalled()
+  })
 })
 
 describe('draft order modes map onto the existing draftOrderMethod values', () => {

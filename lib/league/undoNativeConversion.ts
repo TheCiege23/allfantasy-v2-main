@@ -262,6 +262,11 @@ async function undoInTransaction(tx: Tx, args: { leagueId: string; userId: strin
       },
     })
   }
+  const seasonBefore = s.seasonAtSwitch?.before
+  if (s.seasonAtSwitch && seasonBefore) {
+    const { lifecycleState: _league, ...seasonState } = seasonBefore
+    await tx.redraftSeason.updateMany({ where: { id: s.seasonAtSwitch.id }, data: seasonState })
+  }
   let playersMissing = 0
   for (const p of s.redraftPlayers) {
     const done = await tx.redraftRosterPlayer.updateMany({ where: { id: p.id }, data: { playerId: p.playerId, acquisitionType: p.acquisitionType, slotType: p.slotType, droppedAt: null } })
@@ -334,8 +339,12 @@ async function undoInTransaction(tx: Tx, args: { leagueId: string; userId: strin
         ...(s.league.columns.irSlots !== undefined ? { irSlots: s.league.columns.irSlots } : {}),
         ...(s.league.columns.taxiSlots !== undefined ? { taxiSlots: s.league.columns.taxiSlots } : {}),
       } : {}),
+      ...(s.league.guilly?.columns ?? {}),
+      ...(seasonBefore ? { lifecycleState: seasonBefore.lifecycleState } : {}),
     },
   })
+  // The chop settings row the switch created: an imported Guilly league has none, and `isGuillotineLeague` reads its presence.
+  if (s.league.guilly?.configCreated) await tx.guillotineLeagueConfig.deleteMany({ where: { leagueId } })
 
   return { kind: 'undone', conversionId: conversion!.id, discarded: preview.discards, notRestored }
 }

@@ -50,15 +50,20 @@ export function buildImportedGuillyView(args: {
   /** Every team in the league: provider roster id → name. */
   teams: ReadonlyArray<{ rosterId: string; name: string }>
   dangerMarginPoints?: number
+  /** The week the league is in (./importedGuillyHealth.ts `importedGuillyWeek`). Absent: the last scored week. */
+  currentWeek?: number | null
 }): ImportedGuillyViewData {
   const margin = args.dangerMarginPoints ?? DEFAULT_DANGER_MARGIN_POINTS
   const scoredWeeks = args.rows.filter((r) => r.pointsFor > 0).map((r) => r.week)
-  const week = scoredWeeks.length ? Math.max(...scoredWeeks) : null
+  const lastScored = scoredWeeks.length ? Math.max(...scoredWeeks) : null
   const nameOf = new Map(args.teams.map((t) => [t.rosterId, t.name]))
   const name = (id: string) => nameOf.get(id) ?? `Team ${id}`
-  const { out } = week == null ? { out: new Map<string, number>() } : chopTimeline(args.rows, week)
+  const inWeek = lastScored == null ? null : Math.max(lastScored, args.currentWeek ?? lastScored)
+  const { out } = inWeek == null ? { out: new Map<string, number>() } : chopTimeline(args.rows, inWeek)
 
   const alive = args.teams.filter((t) => !out.has(t.rosterId))
+  // One team left: the season is won, so the board stays on the week that decided it.
+  const week = alive.length > 1 ? inWeek : lastScored
   const pointsThisWeek = new Map(args.rows.filter((r) => r.week === week).map((r) => [r.rosterId, r.pointsFor]))
   const scored = alive.filter((t) => (pointsThisWeek.get(t.rosterId) ?? 0) > 0)
   // The chop line is only meaningful once the alive field has scores to compare.

@@ -119,6 +119,14 @@ describe('checkNativeReadiness', () => {
     expect(codes(await checkNativeReadiness(db({ status: null, lifecycleState: 'in_season' }) as never, 'L', NOW))).toEqual(['season_in_progress'])
   })
 
+  it('lets a league that has not drafted yet switch, though every import carries an in-season lifecycle', async () => {
+    expect(codes(await checkNativeReadiness(db({ status: 'pre_draft', lifecycleState: 'in_season' }) as never, 'L', NOW))).toEqual([])
+    // Control: a draft under way, and a season in its last weeks, still wait.
+    for (const status of ['drafting', 'post_season']) {
+      expect(codes(await checkNativeReadiness(db({ status, lifecycleState: 'in_season' }) as never, 'L', NOW))).toEqual(['season_in_progress'])
+    }
+  })
+
   it('reports MLB scoring that cannot convert, but does not demand the weekly-lineup confirmation', async () => {
     const report = await checkNativeReadiness(db({ platform: 'espn', sport: 'MLB' }) as never, 'L', NOW)
     expect(codes(report)).toContain('scoring_unconvertible')

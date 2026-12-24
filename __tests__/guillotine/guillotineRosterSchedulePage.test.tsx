@@ -235,15 +235,15 @@ describe('setting a change', () => {
   })
 
   it('a change the roster cannot take is said on the page, and Save waits for it to be fixed', async () => {
-    mount(view())
+    mount(view({ roster: roster({ layout: { ...LAYOUT, SUPERFLEX: 8 } }) }))
     await ready()
     add()
     set(inRow(0, 'guillotine-roster-slot'), 'SUPERFLEX')
     set(inRow(0, 'guillotine-roster-count'), 3)
-    expect(screen.getByRole('alert').textContent).toBe('Week 4: a league can have at most 2 Super Flex (QB/WR/RB/TE) spots, and this would make 3.')
+    expect(screen.getByRole('alert').textContent).toBe('Week 4: a league can have at most 10 Super Flex (QB/WR/RB/TE) spots, and this would make 11.')
     expect(save().disabled).toBe(true)
     set(inRow(0, 'guillotine-roster-count'), 2)
-    expect(result()).toBe('From week 4: 11 starters, 6 bench.')
+    expect(result()).toBe('From week 4: 19 starters, 6 bench.')
     expect(save().disabled).toBe(false)
   })
 

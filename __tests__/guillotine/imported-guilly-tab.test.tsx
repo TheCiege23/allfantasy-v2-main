@@ -41,6 +41,7 @@ vi.mock('@/lib/prisma', () => ({
 }))
 
 import { buildImportedGuillyView, guillyTabKind, importedGuillyTiers } from '@/lib/guillotine/importedGuillyView'
+import { importedGuillyWeek } from '@/lib/guillotine/importedGuillyHealth'
 import { GET } from '@/app/api/leagues/[leagueId]/guillotine/imported/route'
 import { ImportedGuillyTab } from '@/app/league/[leagueId]/tabs/ImportedGuillyTab'
 import { NextRequest } from 'next/server'
@@ -83,6 +84,26 @@ describe('the view (lib/guillotine/importedGuillyView.ts)', () => {
     expect(importedGuillyTiers(buildImportedGuillyView({ rows: ROWS, teams: TEAMS }))).toEqual({ '1': 'danger', '2': 'chop_zone', '3': 'chopped', '4': 'chopped' })
     // Before any score, nobody alive has a tier — only the chopped are known, and here none are.
     expect(importedGuillyTiers(buildImportedGuillyView({ rows: [], teams: TEAMS }))).toEqual({})
+  })
+
+  it('a finished week is over: its chop is in, and the board waits for the next week', () => {
+    const v = buildImportedGuillyView({ rows: ROWS.slice(0, 8), teams: TEAMS, currentWeek: 3 })
+    expect(v).toMatchObject({ week: 3, teamsAlive: 2, scoredThisWeek: 0 })
+    expect(v.chopped).toEqual([{ rosterId: '3', name: 'Cleavers', week: 2 }, { rosterId: '4', name: 'Daggers', week: 1 }])
+    expect(v.standings.map((s) => [s.name, s.tier])).toEqual([['Axes', null], ['Blades', null]])
+    // One team left: the season is won, and the board stays on the week that decided it.
+    expect(buildImportedGuillyView({ rows: ROWS, teams: TEAMS, currentWeek: 4 })).toMatchObject({ week: 3, teamsAlive: 1, scoredThisWeek: 1 })
+  })
+
+  it('the week the league is in comes from the host’s week, one past the last score at most', () => {
+    expect(importedGuillyWeek(ROWS, { settings: { current_week: 3 } })).toBe(3)
+    expect(importedGuillyWeek(ROWS, { settings: { current_week: 4 } })).toBe(4)
+    expect(importedGuillyWeek(ROWS, { settings: { current_week: 9 } })).toBe(4)
+    // A host week behind the scores is stale, and a league with none stored keeps the last scored week.
+    expect(importedGuillyWeek(ROWS, { settings: { current_week: 2 } })).toBe(3)
+    expect(importedGuillyWeek(ROWS, { settings: null })).toBe(3)
+    expect(importedGuillyWeek(ROWS, { settings: {}, status: 'complete' })).toBe(4)
+    expect(importedGuillyWeek([], { settings: { current_week: 1 } })).toBeNull()
   })
 
   it('before any score there is no week and no chop line', () => {

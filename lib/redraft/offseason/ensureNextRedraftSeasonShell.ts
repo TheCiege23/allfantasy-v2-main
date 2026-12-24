@@ -4,7 +4,8 @@ import { prisma } from '@/lib/prisma'
 import { generateSchedule } from '@/lib/redraft/scheduleEngine'
 import { seasonScheduleOrder } from './seasonScheduleOrder'
 import { scheduleDivisionsForRosters } from '@/lib/league/divisions/leagueDivisions'
-import { isGuillotineLeague } from '@/lib/guillotine/GuillotineLeagueConfig'
+import { getGuillotineConfig, isGuillotineLeague } from '@/lib/guillotine/GuillotineLeagueConfig'
+import { resolveGuillotineSeasonWeeks } from '@/lib/redraft/createdSeasonLength'
 import { noPlayoffBestBallSeasonWeeks } from '@/lib/bestball/noPlayoffSeason'
 
 export type NextRedraftSeasonShell = { id: string; season: number }
@@ -113,7 +114,14 @@ export async function ensureNextRedraftSeasonShell(
    * with no games. Its first season is built the same way (resolveCreatedSeasonWeeks).
    */
   const noPlayoffWeeks = noPlayoffBestBallSeasonWeeks(league)
-  const totalWeeks = noPlayoffWeeks ?? completedSeason.totalWeeks
+  /*
+   * A Guilly season runs to its last chop week, whatever last season was recorded as (2026-12-24). An imported season
+   * keeps the host's length, and 62 of the 63 Sleeper Guilly leagues on production hold a ONE-week season (Sleeper gives
+   * them no playoff week to count back from), so a clone made the first season played here one week long. The first
+   * season of a league created here reads the same config (finalizeDraftToRedraftSeason.ts).
+   */
+  const chopEndWeek = isGuillotine ? (await getGuillotineConfig(leagueId).catch(() => null))?.eliminationEndWeek ?? null : null
+  const totalWeeks = noPlayoffWeeks ?? (isGuillotine ? resolveGuillotineSeasonWeeks(chopEndWeek, completedSeason.totalWeeks) : completedSeason.totalWeeks)
   const playoffStartWeek = isGuillotine || noPlayoffWeeks != null ? totalWeeks + 1 : completedSeason.playoffStartWeek
 
   const write = async (tx: ShellDb): Promise<NextRedraftSeasonShell> => {

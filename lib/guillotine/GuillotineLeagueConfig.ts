@@ -104,7 +104,13 @@ export async function getGuillotineConfig(leagueId: string): Promise<GuillotineC
     }
   }
 
-  if (league.leagueVariant !== GUILLOTINE_VARIANT) return null
+  /*
+   * 🛑 A LEAGUE THAT IS GUILLY BY TYPE ALONE GOT NULL HERE, AND WAS NEVER CHOPPED (2026-12-24). `isGuillotineLeague`
+   * said yes and this said no settings, so the weekly run filed it as "not guillotine" with no alert. A native league
+   * without the row (one retyped here, or switched before nativeGuillySetup.ts) now plays by the defaults below. An
+   * imported league still answers null: it is chopped on its own platform.
+   */
+  if (league.leagueVariant !== GUILLOTINE_VARIANT && nativeGuillotineState(league) !== true) return null
 
   const settings = (league.settings ?? {}) as Record<string, unknown>
   const defaultEndWeek =

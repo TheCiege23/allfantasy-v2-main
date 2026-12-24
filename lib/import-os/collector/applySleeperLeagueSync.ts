@@ -456,6 +456,12 @@ async function applyTeamsRosters(
         `teams_rosters: ${plan.unlinkedSourceTeamIds.length} chopped team(s) have no redraft roster to mark yet`,
       )
     }
+    // A league chopped by hand sends no such week: its chops are the emptied rosters the scores prove.
+    const { markProvenImportedChops } = await import('@/lib/guillotine/importedLikelyChopsLoad')
+    const proven = await markProvenImportedChops(leagueId)
+    if (proven.marked || proven.returned) {
+      out.notes.push(`teams_rosters: ${proven.marked} hand-run chop(s) marked from the scores, ${proven.returned} team(s) back in`)
+    }
   } catch (err) {
     out.notes.push(`teams_rosters: chop mirror failed — ${err instanceof Error ? err.message.slice(0, 120) : 'unknown'}`)
   }

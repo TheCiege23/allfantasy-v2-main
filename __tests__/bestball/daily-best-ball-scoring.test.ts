@@ -207,6 +207,8 @@ describe('scoring a best ball week', () => {
     expect(r.bestBall?.period).toBe('daily')
     expect(r.bestBall?.days?.map((d) => d.day)).toEqual(['2026-10-20', '2026-10-21'])
     expect(r.bestBall?.counted?.map((c) => [c.playerId, c.days])).toEqual([['X', 1], ['Y', 1]])
+    // Category totals of the lineups that counted: a roto Guilly chop ranks these (lib/guillotine/rotoChop.ts).
+    expect(r.statTotals).toMatchObject({ pts: 55 })
   })
 
   it('the SAME stats in a weekly league count one lineup on weekly totals: 30', async () => {
@@ -215,6 +217,7 @@ describe('scoring a best ball week', () => {
     expect(r.points).toBe(Math.round((await f(30)) * 100) / 100)
     expect(r.bestBall?.period).toBeUndefined()
     expect(r.bestBall?.assignments.map((a) => a.playerId)).toEqual(['X'])
+    expect(r.statTotals).toMatchObject({ pts: 30 })
     expect(db.playerDailyScore.findMany).not.toHaveBeenCalled()
   })
 

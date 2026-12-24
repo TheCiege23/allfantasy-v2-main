@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma'
 import { resolveLeagueAccess } from '@/lib/league-access'
 import { canCommissionerAct, commissionerAccessResponse } from '@/lib/league/commissionerAccess'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { isGuillotineFormat } from '@/lib/guillotine/nativeGuillotineScreens'
 import { canMoveToAllFantasy } from '@/lib/league/platformMovePolicy'
 import { resolveViewingRoster } from '@/lib/league/viewerTeams'
 import { sourcePlatformLabel } from '@/lib/league/write-authority'
@@ -33,7 +34,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ leagueId: stri
   const access = await resolveLeagueAccess(leagueId, userId)
   if (!access?.isMember) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, settings: true, status: true, lifecycleState: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, settings: true, status: true, lifecycleState: true, leagueType: true, leagueVariant: true, guillotineMode: true } })
   if (!league) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const noStore = { headers: { 'Cache-Control': 'private, no-store' } }
   // A platform whose leagues may not move here has nothing to offer either card (lib/league/platformMovePolicy.ts).
@@ -59,7 +60,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ leagueId: stri
     official,
     /** The switching period is over (step 5): every team runs here and nothing is copied any more. */
     ended: state?.ended != null,
-    seasonInProgress: isSeasonInProgress(league),
+    // A Guilly league is never made official mid-season (makeLeagueOfficial.ts), so its commissioner sees the offseason
+    // switch instead, which says when it opens.
+    seasonInProgress: isSeasonInProgress(league) && !isGuillotineFormat(league),
     platformLabel: sourcePlatformLabel(league.platform),
     isHeadCommissioner: isHead,
     myTeam: mine ? { name: mine.teamName?.trim() || 'Your team', switched: hasTeamSwitched(league.settings, mine.id) } : null,

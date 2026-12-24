@@ -122,4 +122,8 @@ html[data-mode='light'] .af-core:is(.nl-workspace,.af-shell)[data-format=redraft
   .nl-workspace[data-format=redraft] .nl-league-heading[data-compact=true]>.nl-button{width:44px;min-height:44px}
   .nl-workspace[data-format=redraft] .nl-league-heading[data-compact=true] .nl-heading-name>p{white-space:normal}
   .nl-workspace .nl-rd-week{padding:0 10px;letter-spacing:.04em}
+  /* An imported league's strip also holds its "Open in <host>" button and sync notes. Beside the week and two buttons
+     they got 153 of 347px (a real Fantrax league, 2026-12-24). The top bar has the settings, the line above the notes
+     has the week, and League home has the rules, so on a phone those three go, as they do on the full heading. */
+  .nl-workspace[data-format=redraft]:has(>.nl-mobile-top) .nl-league-heading[data-compact=true]:has(.nl-synced-bar)>:is(.nl-button,.nl-member-menu-wrap,.nl-rd-week){display:none}
 }

@@ -103,8 +103,8 @@ describe('one change', () => {
   })
 
   it('refuses what the roster editor would refuse, and says why', () => {
-    const tooMany = applyRosterChange({ ...LAYOUT, SUPERFLEX: 2 }, change({ kind: 'add_starter', slot: 'SUPERFLEX' }), spots)
-    expect(!tooMany.ok && tooMany.reason).toMatch(/at most 2 Super Flex/)
+    const tooMany = applyRosterChange({ ...LAYOUT, SUPERFLEX: 10 }, change({ kind: 'add_starter', slot: 'SUPERFLEX' }), spots)
+    expect(!tooMany.ok && tooMany.reason).toMatch(/at most 10 Super Flex/)
     const benchFull = applyRosterChange({ ...LAYOUT, BN: 30 }, change({ kind: 'add_bench' }), spots)
     expect(!benchFull.ok && benchFull.reason).toMatch(/at most 30 bench spots/)
     const noBench = applyRosterChange({ ...LAYOUT, BN: 1 }, change({ kind: 'bench_to_starter', slot: 'WR', count: 2 }), spots)
@@ -144,9 +144,9 @@ describe('a season of changes', () => {
   })
 
   it('a change the layout cannot take is reported, and the rest still run', () => {
-    const walk = walkRosterSchedule({ ...LAYOUT, SUPERFLEX: 2 }, season, spots)
+    const walk = walkRosterSchedule({ ...LAYOUT, SUPERFLEX: 10 }, season, spots)
     expect(walk.steps.find((s) => s.change.id === 'w10a')).toMatchObject({ ok: false })
-    expect(walk.slots).toMatchObject({ FLEX: 2, SUPERFLEX: 2, BN: 6, WR: 3 })
+    expect(walk.slots).toMatchObject({ FLEX: 2, SUPERFLEX: 10, BN: 6, WR: 3 })
   })
 })
 
@@ -203,10 +203,10 @@ describe('saving a list', () => {
         { id: 'a', week: 4, kind: 'add_starter', slot: 'SUPERFLEX', count: 2 },
         { id: 'b', week: 9, kind: 'add_starter', slot: 'SUPERFLEX', count: 1 },
       ],
-      ctx,
+      { ...ctx, layout: { ...LAYOUT, SUPERFLEX: 8 } },
     )
     expect(r).toMatchObject({ ok: false, error: 'bad_layout' })
-    expect(!r.ok && r.message).toMatch(/^Week 9: a league can have at most 2 Super Flex/)
+    expect(!r.ok && r.message).toMatch(/^Week 9: a league can have at most 10 Super Flex/)
   })
 
   it('an earlier change can make a later one legal', () => {

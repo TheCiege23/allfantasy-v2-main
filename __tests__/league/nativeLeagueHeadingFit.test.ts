@@ -197,6 +197,17 @@ describe('a phone, where the top bar already shows the league picture, name and 
     for (const r of [...phone, ...sideways]) for (const one of r.selector.split(',')) expect(one.trim().startsWith(HEAD)).toBe(true)
   })
 
+  it("an imported redraft league's one-line strip gives its button and notes the whole width", () => {
+    // Measured 2026-12-24 at 375px on a real Fantrax league: 153 of 347px, beside the week and two buttons.
+    const strip = rulesOf(REDRAFT_CSS).filter((r) => r.selector.includes('[data-compact=true]:has(.nl-synced-bar)'))
+    expect(strip).toHaveLength(1)
+    expect(strip[0].at).toBe('@media(max-width:767px)')
+    expect(strip[0].body).toBe('display:none')
+    // Direct children only, and only where the top bar has the settings: the Go-to button inside the bar stays.
+    expect(strip[0].selector).toContain(':has(>.nl-mobile-top)')
+    expect(strip[0].selector.endsWith('>:is(.nl-button,.nl-member-menu-wrap,.nl-rd-week)')).toBe(true)
+  })
+
   it('held sideways, the badges go and the note sits beside its button', () => {
     expect(sideways.some((r) => endsOn(r.selector, /\.nl-badges$/) && /display:\s*none/.test(r.body))).toBe(true)
     expect(sideways.some((r) => endsOn(r.selector, /\.nl-heading-name$/) && /flex-direction:\s*row/.test(r.body) && /flex-wrap:\s*wrap/.test(r.body))).toBe(true)
