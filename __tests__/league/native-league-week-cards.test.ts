@@ -60,6 +60,18 @@ beforeEach(() => {
 })
 
 describe('loadNativeLeagueWeekCards', () => {
+  it('the King of the Hill’s card says what the crown adds, once, and counts it in his projection', async () => {
+    const crown = { points: 10, perWeek: 10 }
+    const pair = (id: string, extra: Record<string, unknown> = {}) => ({ id, kind: 'regular', label: null, status: 'live', mine: false,
+      home: { rosterId: 'r3', teamName: 'Mob', totalPoints: 20 }, away: { rosterId: 'r1', teamName: 'Ghosts', totalPoints: 15, ...extra } })
+    // Two games a week: the bonus is on the second of them.
+    games.mockReturnValue([pair('g1'), pair('g2', { totalPoints: 25, crown })])
+    const [card] = (await loadNativeLeagueWeekCards({ league, viewerUserId: 'nobody' }))!.cards
+    expect(card.away).toMatchObject({ rosterId: 'r1', points: 40, projected: 70, crown })
+    expect(card.home.crown).toBeUndefined()
+    expect(card.home.projected).toBe(30)
+  })
+
   it('puts your side first, sums only starters, and gives the win chance from both projections', async () => {
     const out = await loadNativeLeagueWeekCards({ league, viewerUserId: 'me' })
     const [mine, other] = out!.cards

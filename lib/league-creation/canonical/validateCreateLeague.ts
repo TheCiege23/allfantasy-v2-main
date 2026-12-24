@@ -33,6 +33,7 @@ import {
 import { DEFAULT_STARTUP_CAP_BY_SPORT } from '@/lib/salary-cap/constants'
 import { isAllowedIdpDraftType, normalizeToSupportedSport, supportsIdpLeagueSport } from '@/lib/sport-scope'
 import { normalizeConceptToFormat } from '@/lib/league-creation/canonical/normalizeConcept'
+import { KOTH_POINTS_ONLY_MESSAGE, KOTH_TEAM_COUNTS, checkKothCreateSetup, isKothScoringPreset } from '@/lib/king-of-the-hill/creation'
 import { checkRetiredConcept } from '@/lib/league-creation/retiredConcepts'
 import {
   isSurvivorCreationSportAvailable,
@@ -203,7 +204,7 @@ export function validateCreatePayload(
     }
   }
 
-  const normalized = normalizeConceptToFormat(data.concept)
+  const normalized = normalizeConceptToFormat(data.concept, data.conceptSetup)
   if (!normalized) {
     return {
       ok: false,
@@ -228,6 +229,17 @@ export function validateCreatePayload(
   }
 
   const formatId = normalized.formatId
+  // King of the Hill: a Redraft or Keeper league with a crown (lib/king-of-the-hill/). Its own rules are
+  // checked here; everything else below is the base format's, which is what `formatId` now names.
+  const kingOfTheHill = normalized.aliasTags.includes('king_of_the_hill')
+  if (kingOfTheHill) {
+    const issue = checkKothCreateSetup(data.conceptSetup)
+    if (issue) return { ok: false, status: 400, error: issue.message, errors: [issue] }
+    if (!isKothScoringPreset(sport, data.scoringPreset)) {
+      return { ok: false, status: 400, error: KOTH_POINTS_ONLY_MESSAGE,
+        errors: [{ path: 'scoringPreset', message: KOTH_POINTS_ONLY_MESSAGE, code: 'KOTH_POINTS_SCORING_ONLY' }] }
+    }
+  }
   if (formatId === 'zombie') {
     try { zombieCreationLeagueCount(data.conceptSetup) } catch (error) {
       const message = error instanceof Error ? error.message : 'Invalid Zombie league count.'
@@ -428,7 +440,9 @@ export function validateCreatePayload(
     }
   }
 
+  // A King of the Hill league offers the sizes its base does, within its own range.
   const teamOpts = getTeamCountOptions(sport as SupportedSport, formatId as LeagueTypeId, data.soccerPipeline ?? null)
+    .filter((n) => !kingOfTheHill || KOTH_TEAM_COUNTS.includes(n))
 
   const importedCountAccepted =
     options.importedTeamCount != null &&

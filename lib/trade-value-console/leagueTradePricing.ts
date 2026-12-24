@@ -18,6 +18,8 @@ import {
   resolveProviderRosterPlayers,
   type ResolvedProviderPlayer,
 } from '@/lib/player-identity/resolveProviderRosterPlayers'
+import { declaredRollingInsightsId } from '@/lib/player-identity/declaredRollingInsightsId'
+import { yahooProSport } from '@/lib/league-import/yahoo/yahooProSports'
 import { prisma } from '@/lib/prisma'
 import { isDefensePositionLoose, loadLeagueTradeValues } from '@/lib/league-values/leagueTradeValues'
 import { resolveLeagueDefenseValue } from '@/lib/defense-values/leagueDefenseValue'
@@ -820,6 +822,7 @@ async function onePersonNamed(
 
 /**
  * A non-Sleeper league's roster id (Fantrax, ESPN, Fleaflicker, MFL) as the identity it names, or null.
+ * A Yahoo basketball, baseball or hockey roster writes our own id, `rolling_insights:<id>`.
  * Sleeper is not handled here: its ids are the records' own keys. Never throws — an identity read that
  * fails leaves the name search to settle the player, as it did for a typed name.
  */
@@ -829,7 +832,7 @@ export async function identifyProviderRosterId(
   sport: string,
   resolve: typeof resolveProviderRosterPlayers = resolveProviderRosterPlayers,
 ): Promise<ResolvedProviderPlayer | null> {
-  if (!providerIdentityColumn(platform)) return null
+  if (!providerIdentityColumn(platform) && !declaredRollingInsightsId(id)) return null
   const hits = await resolve(platform, [id], sport).catch(() => null)
   return hits?.get(id) ?? null
 }
@@ -934,7 +937,11 @@ export async function resolveAssets(
   const pickProjections: string[] = []
   const pickRounds: number[] = []
 
-  for (const raw of items) {
+  for (const item of items) {
+    /* The crosswalk below is football's. Yahoo's other sports carry the league's own id, read like any roster id. */
+    const raw = item.kind === 'player' && item.providerIdentity?.provider === 'yahoo' && yahooProSport(args.effectiveSport)
+      ? { ...item, playerId: item.providerIdentity.id, providerIdentity: undefined } : item
+    const platform = raw === item ? args.platform : 'yahoo'
     if (raw.kind === 'pick' && !sportHasPickMarket(args.effectiveSport)) {
       /*
        * 🛑 THE PICK BRANCH HAD NO SPORT CHECK (trade grade audit, 2026-10-09). Every pick went to the
@@ -1080,7 +1087,7 @@ export async function resolveAssets(
       }
     }
 
-    const lookupId = providerSleeperId ?? raw.playerId?.trim()
+    const lookupId = providerSleeperId ?? (declaredRollingInsightsId(raw.playerId) ? null : raw.playerId?.trim())
     const yahooMarketOnly = args.effectiveSport === 'NFL' && raw.providerIdentity?.provider === 'yahoo'
       && args.resolveEnrichmentIds === false
     if (lookupId && !yahooMarketOnly) {
@@ -1237,8 +1244,8 @@ export async function resolveAssets(
      */
     let identityPosition: string | null = null
     let identity: ResolvedProviderPlayer | null = null
-    if (!row && !providerSleeperId && !raw.providerIdentity && raw.playerId?.trim() && args.platform) {
-      identity = await identifyProviderRosterId(raw.playerId.trim(), args.platform, args.effectiveSport, args.resolveProviderIds)
+    if (!row && !providerSleeperId && !raw.providerIdentity && raw.playerId?.trim() && platform) {
+      identity = await identifyProviderRosterId(raw.playerId.trim(), platform, args.effectiveSport, args.resolveProviderIds)
       if (identity) {
         identityPosition = identity.position
         displayName = identity.name || displayName

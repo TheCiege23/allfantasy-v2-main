@@ -1,3 +1,4 @@
+import { KOTH_FAAB_ONLY_CODE, KOTH_FAAB_ONLY_MESSAGE, kothRefusesWaiverType } from '@/lib/king-of-the-hill/waiverGuard'
 import { requestedRosterIdFrom, resolveViewingRoster } from '@/lib/league/viewerTeams'
 import { commissionerAccessResponse } from '@/lib/league/commissionerAccess'
 import { NextRequest, NextResponse } from "next/server"
@@ -81,6 +82,10 @@ export async function PUT(req: NextRequest, props: { params: Promise<{ leagueId:
   if (!league) return NextResponse.json({ error: "League not found" }, { status: 404 })
 
   const body = await req.json().catch(() => ({}))
+  // A King of the Hill league stays on FAAB (lib/king-of-the-hill/waiverGuard.ts).
+  if (kothRefusesWaiverType(league, body.waiverType)) {
+    return NextResponse.json({ error: KOTH_FAAB_ONLY_MESSAGE, code: KOTH_FAAB_ONLY_CODE }, { status: 400 })
+  }
   const settings = await upsertLeagueWaiverSettings(leagueId, {
     waiverType: body.waiverType,
     processingDayOfWeek: body.processingDayOfWeek,

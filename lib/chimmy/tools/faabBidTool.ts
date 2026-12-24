@@ -115,6 +115,7 @@ export type FaabBidPlan =
       outcome: 'no_pool' | 'no_calc' | 'save' | 'rank' | 'bid'
       leagueName: string
       platform: string
+      sport: string | null
       platformLeagueId: string | null
       concept: string
       elimination: boolean
@@ -264,6 +265,7 @@ export async function computeFaabBidPlan(leagueId: string, userId: string, deps:
     valueUnit: 'market',
     leagueName: String(league.name ?? ''),
     platform: String(league.platform ?? ''),
+    sport: league.sport ? String(league.sport) : null,
     platformLeagueId: league.platformLeagueId ?? null,
     concept,
     elimination,
@@ -438,6 +440,7 @@ async function computeBoardFaabPlan(
     valueUnit: boardUnit(board.ctx),
     leagueName: String(league.name ?? ''),
     platform: String(league.platform ?? ''),
+    sport: league.sport ? String(league.sport) : null,
     platformLeagueId: league.platformLeagueId ?? null,
     concept,
     elimination,

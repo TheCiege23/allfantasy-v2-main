@@ -416,7 +416,7 @@ export function NativeLeagueWorkspace({ viewerId, native, sourceLeagueId = null,
    */
   const hostLabel = native ? null : importedPlatformLabel(league.platform) ?? 'another platform'
   const hostMode = native ? null : leagueWorkspaceMode({ platform: league.platform, settings: league.settings ?? null }, hostLanguage)
-  const hostSource = native || hostMode?.authority === 'NATIVE' ? null : resolveSourceLink({ platform: league.platform, sourceLeagueId, leagueName: league.name, season: league.season ?? null })
+  const hostSource = native || hostMode?.authority === 'NATIVE' ? null : resolveSourceLink({ platform: league.platform, sourceLeagueId, leagueName: league.name, season: league.season ?? null, sport: league.sport })
   // A league switched to AllFantasy keeps its old platform for a moment, and nothing is out of date there.
   const staleSync = native || hostMode?.authority === 'NATIVE' ? null : staleImport({ platform: league.platform, lastSyncedAt }, new Date(), hostLanguage)
   const choose = (id: string) => { onSelectTab(id) }

@@ -1,6 +1,6 @@
 import type { LineupCheck, LineupCheckItem } from './lineupCheck'
 import type { LineupPlayer, LineupSlot } from './myTeam'
-import { isEligibleForSlot } from './rosterSlots'
+import { canStartIn } from './seatEligibility'
 import type { LineupOptimization, LineupOptimizerChange } from '@/lib/decision-os/lineup/bestLineup'
 
 /**
@@ -63,8 +63,8 @@ function stepsFromChanges(
   const incoming = new Map(changes.map((c) => [idOf(c.inId, c.inName), c]))
   const leaving = new Set(changes.flatMap((c) => (c.outName ? [idOf(c.outId, c.outName)] : [])))
   const everyone = [...starters.flatMap((s) => (s.player ? [s.player] : [])), ...bench]
-  const positionOf = (id: string | null | undefined, name: string) =>
-    everyone.find((p) => (id ? p.sleeperId === id : p.name === name))?.position ?? null
+  const playerOf = (id: string | null | undefined, name: string) =>
+    everyone.find((p) => (id ? p.sleeperId === id : p.name === name))
   return changes
     .filter((c) => !leaving.has(idOf(c.inId, c.inName)))
     .map((first) => {
@@ -78,8 +78,8 @@ function stepsFromChanges(
       }
       const last = chain[chain.length - 1]
       const furthest = (from: number, id: string | null | undefined, name: string) => {
-        const position = positionOf(id, name)
-        for (let i = chain.length - 1; i > from; i -= 1) if (isEligibleForSlot(chain[i].slotLabel, position, sport)) return i
+        const player = playerOf(id, name)
+        for (let i = chain.length - 1; player && i > from; i -= 1) if (canStartIn(chain[i].slotLabel, player, sport)) return i
         return from
       }
       let seat = furthest(0, first.inId, first.inName)

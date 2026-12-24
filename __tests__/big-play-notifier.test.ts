@@ -507,6 +507,21 @@ describe('one id column per league platform — no cross-provider recipients', (
     expect(leagues).toEqual(['espn-own', 'flea-own', 'native-own', 'sleeper-own'])
   })
 
+  it('a Yahoo starter is matched only by a roster id that says it is ours', async () => {
+    ROSTERS.push(
+      roster('yahoo-own', 'yahoo', 'u-yahoo-own', 'rolling_insights:101'),
+      roster('yahoo-bare', 'yahoo', 'u-yahoo-bare', '101'),
+      roster('yahoo-key', 'yahoo', 'u-yahoo-key', '465.p.101'),
+    )
+    try {
+      const impacts = await starterImpactsByPlayerId(['101'], 'NFL')
+      const leagues = (impacts.get('101') ?? []).flatMap((u) => u.leagues.map((l) => l.leagueId))
+      expect(leagues.filter((id) => id.startsWith('yahoo'))).toEqual(['yahoo-own'])
+    } finally {
+      ROSTERS.splice(-3)
+    }
+  })
+
   it('REGRESSION: a stranger sharing the number on another platform is not told "your starter scored"', async () => {
     await notifyBigPlays([ev({ type: 'TOUCHDOWN', delta: 20 })])
     const recipients = h.ingestBatch.mock.calls.flatMap((call) => call[0].flatMap((n: any) => n.userIds))

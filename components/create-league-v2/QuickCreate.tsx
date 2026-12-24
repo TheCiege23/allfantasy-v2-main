@@ -38,6 +38,7 @@ import { FORMAT_LINKS, comingSoonLabel, formatLinkCopy } from '@/lib/create-leag
 import type { LeagueTypeId } from '@/lib/league-creation-wizard/types'
 import {
   nextStateForIdp,
+  nextStateForKingOfTheHill,
   nextStateForLeagueType,
   nextStateForSport,
   stepForIssue,
@@ -55,7 +56,7 @@ type FullWizardStep = 'sport' | 'basics' | 'draft' | 'review'
 
 const CLASSICS = ['redraft', 'dynasty', 'keeper', 'best_ball'] as const
 /** Specialty order, same as the wizard's Basics step: the elimination and social formats lead. */
-const SPECIALTY_ORDER: readonly string[] = ['survivor', 'pirate', 'guillotine', 'survivor_guillotine', 'big_brother', 'zombie', 'salary_cap', 'devy', 'c2c', 'idp']
+const SPECIALTY_ORDER: readonly string[] = ['survivor', 'pirate', 'guillotine', 'survivor_guillotine', 'king_of_the_hill', 'big_brother', 'zombie', 'salary_cap', 'devy', 'c2c', 'idp']
 const SPORT_ICON: Record<string, string> = { NFL: '🏈', NBA: '🏀', NHL: '🏒', MLB: '⚾', NCAAF: '🏟️', NCAAB: '🎓', SOCCER: '⚽' }
 /** Seasons that span two calendar years read "2026-27". */
 const SPLIT_YEAR = new Set(['NBA', 'NHL', 'NCAAB', 'NCAABB', 'SOCCER'])
@@ -166,7 +167,7 @@ export function QuickCreate(props: Props) {
     .filter((id, i, all) => all.indexOf(id) === i && !(CLASSICS as readonly string[]).includes(id) && id !== 'tournament' && allowed(id))
     .sort((a, b) => rank(a) - rank(b))
   const availability = new Map<string, FormatSeasonAvailability>(
-    specialties.map((id) => [id, id === 'idp' ? { available: true } : getFormatSeasonAvailability(sport, id as LeagueTypeId)]),
+    specialties.map((id) => [id, id === 'idp' || id === 'king_of_the_hill' ? { available: true } : getFormatSeasonAvailability(sport, id as LeagueTypeId)]),
   )
   const open = specialties.filter((id) => availability.get(id)?.available !== false)
   const later = specialties.filter((id) => availability.get(id)?.available === false)
@@ -190,9 +191,12 @@ export function QuickCreate(props: Props) {
   }
 
   const pickSpecialty = (id: string) => {
+    // King of the Hill is a crown on Redraft or Keeper; the wizard's Basics step shows its rules.
     const patch = id === 'idp'
       ? nextStateForIdp(state)
-      : { ...nextStateForLeagueType({ ...state, idpSelected: false }, id as LeagueTypeId), idpSelected: false }
+      : id === 'king_of_the_hill'
+        ? nextStateForKingOfTheHill({ ...state, idpSelected: false })
+        : { ...nextStateForLeagueType({ ...state, idpSelected: false }, id as LeagueTypeId), idpSelected: false }
     onChange({ ...patch, leagueTypeTouched: true })
     props.onOpenWizard('basics', { step: 'format' })
   }
@@ -302,8 +306,8 @@ export function QuickCreate(props: Props) {
               ))}
             </div>
             {/* Specialty formats sit on this screen, open (owner, 2026-12-20): behind a "Try something
-                different" row, managers did not know they existed. Tournament and King of the Hill follow
-                as links: neither is made by this form (lib/create-league-v2/format-links.ts). */}
+                different" row, managers did not know they existed. Tournament follows as a link: it is
+                made on its own screen, not by this form (lib/create-league-v2/format-links.ts). */}
             <div className="mt-6" data-testid="quick-create-specialty">
               <p className="text-xs font-black uppercase tracking-[0.14em] text-[color:var(--text-tertiary)]">{copy.more.title}</p>
               <p className="mb-2.5 mt-1 text-sm text-[color:var(--text-secondary)]">{copy.more.sub}</p>

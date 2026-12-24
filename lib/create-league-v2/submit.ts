@@ -9,7 +9,7 @@
 import { isSurvivorTwistPresetId, SURVIVOR_TWIST_PRESET_DEFAULT } from '@/lib/survivor/survivorTwistPresets'
 import type { CreateLeagueV2State } from './state'
 import { getDefaultKeeperSetup } from './state'
-import { getEffectiveLeagueType, isDynastyConcept, resolveBestBallSetupForWizard } from './state'
+import { getEffectiveLeagueType, isDynastyConcept, kingOfTheHillRulesFor, resolveBestBallSetupForWizard } from './state'
 import { bestBallCompetitionOf } from './bestBallWizard'
 import { finalizeCanonicalCreatePayload } from '@/lib/league-creation/normalizeCreateLeaguePayload'
 import { resolveEffectiveDraftType, isThirdRoundReversalAvailable } from '@/lib/create-league-v2/rules-engine'
@@ -72,7 +72,9 @@ function getEndpoint(state: CreateLeagueV2State): string {
  */
 function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unknown> {
   const lt = getEffectiveLeagueType(state) as LeagueTypeId
-  const concept = state.idpSelected ? 'idp' : lt
+  // King of the Hill is sent as its own concept; `lt` is the Redraft or Keeper base it is built on.
+  const kingOfTheHill = kingOfTheHillRulesFor(state)
+  const concept = state.idpSelected ? 'idp' : kingOfTheHill ? 'king_of_the_hill' : lt
 
   const conceptSetup: Record<string, unknown> = {
     visibility: state.privacy,
@@ -195,6 +197,7 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
   }
 
   if (lt === 'pirate') conceptSetup.pirate = { baseFormat: state.pirateBaseFormat ?? 'redraft' }
+  if (kingOfTheHill) conceptSetup.kingOfTheHill = kingOfTheHill
 
   if (lt === 'keeper' || (lt === 'pirate' && state.pirateBaseFormat === 'keeper')) {
     const k = state.keeper ?? getDefaultKeeperSetup()

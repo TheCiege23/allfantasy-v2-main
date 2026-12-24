@@ -10,7 +10,6 @@ export type SwapTeam = {
   players: { playerId: string; playerName: string; position: string; team?: string | null }[]
 }
 export type SeasonChoices =
-  | { kind: 'crown_release'; weeks: number[] }
   | { kind: 'vampire_swap'; teams: SwapTeam[]; games: { week: number; a: string; b: string }[] }
   | { kind: 'royal_standings'; leagues: { id: string; name: string; sport: string }[] }
   | null
@@ -34,14 +33,15 @@ export async function seasonChoices(leagueId: string, userId: string, season: nu
   }
   const vampire = concept === 'pirate_vampire' &&
     [league.leagueType, league.leagueVariant].some(v => v?.toLowerCase() === 'vampire')
-  if (league.sport !== 'NFL' || !(vampire || concept === 'king_of_the_hill')) return null
+  // King of the Hill has nothing to schedule: the crown, its bonus and a dethroned King's releases all
+  // run on their own when a week is final (lib/king-of-the-hill/service.ts).
+  if (league.sport !== 'NFL' || !vampire) return null
   const row = await prisma.redraftSeason.findUnique({
     where: { leagueId_season: { leagueId, season } },
     select: { id: true, sport: true, status: true, currentWeek: true, playoffStartWeek: true },
   })
   const weeks = row && row.sport === 'NFL' && RUNNING_SEASON_STATUSES.includes(row.status)
-    ? [row.currentWeek - 1, row.currentWeek].filter(w => w >= (vampire ? 1 : 2) && w <= 18 && w < row.playoffStartWeek) : []
-  if (!vampire) return { kind: 'crown_release', weeks }
+    ? [row.currentWeek - 1, row.currentWeek].filter(w => w >= 1 && w <= 18 && w < row.playoffStartWeek) : []
   if (!row || !weeks.length) return { kind: 'vampire_swap', games: [], teams: [] }
   const [rosters, matchups] = await Promise.all([
     prisma.redraftRoster.findMany({

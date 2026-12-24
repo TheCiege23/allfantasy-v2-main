@@ -3443,7 +3443,8 @@
 }
 
 @media (max-width: 720px) {
-  .af-core .af-pf-call-ask {
+  .af-core .af-pf-call-ask,
+  .af-core .af-pf-call-fix {
     min-height: 44px;
   }
 }

@@ -36,6 +36,7 @@
 import { gradeTrade, type TradeGradeLine, type TradeGradeView } from './tradeGrade'
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
 import { playerNamesAgree } from '@/lib/player-identity/externalIdNamespace'
+import { declaredRollingInsightsId } from '@/lib/player-identity/declaredRollingInsightsId'
 import { PRIOR_SEASON_APPEARANCES as SOCCER_PRIOR_APPEARANCES } from './soccerBoard'
 import { dollarValue, FULL_SEASON_TEAM_GAMES, KEEPER_OPTION_BASIS, KEEPER_OPTION_SHARE, keeperCostChart, keeperCostFor, keeperOptionValue, keeperPriceBasis, mostKeeperValue, type KeeperAuction, type KeeperCost } from './sportPointsKeeper'
 import { keeperCostsNote, keeperCostText, keeperGapNote, settleKeeperDeal } from './keeperDeal'
@@ -454,6 +455,14 @@ export function resolveBoardPlayer(
   const label = String(asset.name ?? '').trim() || String(asset.playerId ?? '').trim() || 'A player'
   const raw = String(asset.playerId ?? '').trim()
   const rosterId = asset.rosterPlayerId?.trim()
+  /* `rolling_insights:123` (a Yahoo basketball, baseball or hockey roster) names one man. Its bare number is
+     another player's in Sleeper's numbering, so it is never looked up without the prefix. */
+  const declared = [rosterId, raw].find((id) => declaredRollingInsightsId(id))
+  if (declared) {
+    const hit = rosterIndex?.get(declared)
+    return hit ? { ok: true, player: hit }
+      : { ok: false, reason: `${label} has no projection linked to this league’s player ID.`, valuationGap: 'unresolved_player' }
+  }
   if (requireProviderId) {
     const hit = rosterIndex?.get(rosterId || raw)
     return hit ? { ok: true, player: hit }

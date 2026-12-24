@@ -2,7 +2,8 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { resolveLeagueMembership } from '@/lib/league-access'
-import { importedBrackets, type Game, type Postseason } from '@/lib/core-app/postseason'
+import { getPlayoffBoard } from '@/lib/core-app/playoffBoard'
+import { importedBrackets, postseasonFromBoard, type Game, type Postseason } from '@/lib/core-app/postseason'
 import { playoffSpots, playoffStartWeek, tradeDeadlineWeek } from '@/lib/core-app/seasonTimeline'
 import { CONSOLATION_ROUND_OFFSET, isChampionshipRoundNumber } from '@/lib/playoff-runtime/playoffRoundWeeks'
 import { getRailPlayoffBrackets } from '@/lib/core-app/railPlayoffBrackets'
@@ -42,13 +43,22 @@ export async function GET(_request: Request, { params }: { params: Promise<{ lea
   const mine = claims.length === 1 ? claims[0] : null
   const names = new Map(teams.map(t => [String(t.externalId), t.teamName || t.ownerName || 'Unnamed team']))
   const structure = (snapshot?.metadata as { playoffStructure?: unknown } | null)?.playoffStructure
+  const hostedGames = hosted?.playoffMatchups.some(g => g.status !== 'cancelled') ?? false
+  /*
+   * An imported league's bracket with its seeds, weeks and scores, or today's standings as a bracket before
+   * the playoffs. Without one (a league with divisions and no published bracket, or a failed read) the
+   * stored bracket is drawn plain, as it always was.
+   */
+  const board = hostedGames ? null : await getPlayoffBoard(leagueId, user).catch(() => null)
+  const drawn = board ? postseasonFromBoard(board) : null
   const data: Postseason = {
-    ...importedBrackets(structure, names, mine?.externalId ?? null),
-    spots: playoffSpots(league.settings), seed: mine?.currentRank ?? null,
-    deadline: tradeDeadlineWeek(league.settings), week: hosted?.currentWeek ?? null,
+    ...(drawn ?? importedBrackets(structure, names, mine?.externalId ?? null)),
+    // The projected bracket's own seed, so the plan and the bracket never disagree.
+    spots: playoffSpots(league.settings), seed: drawn?.projected?.seed ?? mine?.currentRank ?? null,
+    deadline: tradeDeadlineWeek(league.settings), week: hosted?.currentWeek ?? board?.currentWeek ?? null,
     start: hosted?.playoffStartWeek ?? playoffStartWeek(league.settings),
   }
-  if (hosted?.playoffMatchups.some(g => g.status !== 'cancelled')) {
+  if (hosted && hostedGames) {
     const rosters = new Map(hosted.rosters.map(t => [t.id, t]))
     data.championship = []
     data.consolation = []
@@ -60,7 +70,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ lea
       const side = (id: string | null, score: number | null, seed: number | null) => {
         const team = id ? rosters.get(id) : null
         return {
-          seed, name: team?.teamName || team?.ownerName || (g.status === 'bye' ? 'Bye' : 'To be decided'),
+          seed, name: team?.teamName || team?.ownerName || null,
           winner: Boolean(id && g.status === 'final' && id === g.winnerRosterId),
           mine: team?.ownerId === user || team?.managerUserId === user,
           score: ['final', 'live', 'in_progress'].includes(g.status) ? score : null,
@@ -69,7 +79,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ lea
       const sources = hosted.playoffMatchups.filter(prev => prev.status !== 'cancelled' && prev.nextMatchupId === g.id).map(prev => prev.id)
       const game: Game = { complete: g.status === 'final', bye: g.status === 'bye',
         id: g.id, sources, round: title ? round : round - CONSOLATION_ROUND_OFFSET,
-        label: 'Game ' + g.matchupNumber, teams: [side(g.homeRosterId, g.homeScore, g.homeSeed), side(g.awayRosterId, g.awayScore, g.awaySeed)] }
+        no: g.matchupNumber, live: ['live', 'in_progress'].includes(g.status), teams: [side(g.homeRosterId, g.homeScore, g.homeSeed), side(g.awayRosterId, g.awayScore, g.awaySeed)] }
       if (title) data.championship.push(game)
       else data.consolation.push(game)
     }

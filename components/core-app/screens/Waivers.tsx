@@ -156,7 +156,7 @@ export function Waivers({ onManageClaims, data, comparison, edge = null, edgeAcc
   /** A league AllFantasy runs takes its claims (and its free-agent board) here; any other is only read. */
   const claimsHere = isNativePlatform(data.league.platform)
   const providerClaim = verifiedHandoff(
-    { id: data.league.id, platform: data.league.platform, platformLeagueId: data.league.platformLeagueId ?? null, name: data.league.name },
+    { id: data.league.id, platform: data.league.platform, sport: data.league.sport, platformLeagueId: data.league.platformLeagueId ?? null, name: data.league.name },
     'waivers',
   )
   const isFaab = data.waiverType.available && data.waiverType.data.kind === 'faab'

@@ -47,6 +47,7 @@ vi.mock('@/lib/devy/ingestFantraxDevyAdp', () => ({
 vi.mock('@/lib/devy/devyHeadshotRefresh', () => ({
   refreshDevyHeadshots: vi.fn(async () => ({ refreshed: 0 })),
   refreshCollegeSportsPlayerHeadshots: vi.fn(async () => ({ refreshed: 0 })),
+  refreshLinkedCollegeDefenderHeadshots: vi.fn(async () => ({ checked: 0, written: 0, missing: 0, errors: 0, deferred: false })),
 }))
 /* The ESPN NCAAB phase shares this tick. Mocked so the real module (prisma + ESPN) never runs here. */
 vi.mock('@/lib/espn/ncaabEspnIngest', () => ({

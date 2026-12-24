@@ -4,7 +4,8 @@ import type { LeagueSport } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { extractSeasonAggregate } from '@/lib/af-projections/core'
 import { NBA_VERIFIED_BOX_SOURCE, pickNbaVerifiedSeasonLines } from '@/lib/af-projections/nbaVerifiedSeasonLines'
-import type { LeagueIdColumn } from '@/lib/waivers/seasonRatePool'
+import { declaredRollingInsightsIds } from '@/lib/player-identity/declaredRollingInsightsId'
+import { identityColumnOf, leagueSpelling, type LeagueIdColumn } from '@/lib/waivers/seasonRatePool'
 import { normalizeSoccerGameStats } from '@/lib/scoring-runtime/soccerStatNormalization'
 import { hasCollegeBoxParticipation } from '@/lib/workers/providers/collegeFinalBoxes'
 
@@ -28,14 +29,14 @@ export async function loadProjectionEvidence(args: {
 }): Promise<Map<string, ProjectionEvidence>> {
   const { sport, season, namespace, ids, knownKeys, now } = args
   const identities = namespace ? await prisma.playerIdentityMap.findMany({
-    where: { sport, [namespace]: { in: ids } },
+    where: { sport, [identityColumnOf(namespace)]: { in: namespace === 'declaredRollingInsightsId' ? [...declaredRollingInsightsIds(ids).keys()] : ids } },
     select: { id: true, cfbdId: true, sleeperId: true, canonicalName: true, rollingInsightsId: true, espnId: true,
       fantraxId: true, mflId: true, fleaflickerId: true, sleeperNbaId: true },
   }) : []
   const byRoster = new Map<string, typeof identities>()
   for (const row of identities) {
-    const key = namespace ? row[namespace] : null
-    if (typeof key === 'string') byRoster.set(key, [...(byRoster.get(key) ?? []), row])
+    const key = namespace ? leagueSpelling(row, namespace) : null
+    if (key) byRoster.set(key, [...(byRoster.get(key) ?? []), row])
   }
   const resolveProjectionKeys = (id: string) => {
     const keys = byRoster.get(id)?.map(row => sport === 'NCAAF' ? row.cfbdId ?? row.id : row.id) ?? []

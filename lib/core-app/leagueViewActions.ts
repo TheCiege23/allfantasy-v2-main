@@ -31,6 +31,7 @@ export function leagueViewActions(view: PlayerLeagueView, playerName: string): L
   const league = {
     id: view.leagueId,
     platform: view.platform,
+    sport: view.sport,
     platformLeagueId: view.platformLeagueId,
     season: view.season,
     name: view.leagueName,

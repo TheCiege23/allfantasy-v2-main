@@ -8,11 +8,13 @@
  * verified today, so flipping a flag is a visible, deliberate test change.
  */
 import { describe, expect, it } from 'vitest'
+import { handoffFor, verifiedHandoff } from '@/lib/core-app/platformLinks'
 import {
   isSafeProviderUrl,
   normalizeYahooLeagueId,
   normalizeYahooTeamId,
   PROVIDER_ALLOWED_HOSTS,
+  resolveSourceLink,
   resolveSourceScreenLink,
   VERIFIED_SCREENS,
 } from '@/lib/league-links/sourceLinkResolver'
@@ -204,5 +206,40 @@ describe('Fantrax — needs Fantrax\'s own league id, never the local uuid', () 
       expect(link.href).not.toContain('/fantasy/league/')
       expect(link.destinationType).toBe('homepage')
     }
+  })
+})
+
+describe('Yahoo runs each sport on its own site', () => {
+  const league = { platform: 'yahoo', sourceLeagueId: '466.l.424242', teamId: '466.l.424242.t.3', leagueName: 'Hoops' }
+
+  it.each([
+    ['NBA', 'https://basketball.fantasysports.yahoo.com/nba/424242'],
+    ['mlb', 'https://baseball.fantasysports.yahoo.com/b1/424242'],
+    ['NHL', 'https://hockey.fantasysports.yahoo.com/hockey/424242'],
+    ['NFL', 'https://football.fantasysports.yahoo.com/f1/424242'],
+    [null, 'https://football.fantasysports.yahoo.com/f1/424242'],
+  ])('%s opens %s', (sport, href) => {
+    expect(resolveSourceLink({ ...league, sport })).toMatchObject({ href, destinationType: 'league' })
+  })
+
+  it('sends other sports to the league page, because their screens were never opened', () => {
+    for (const screen of ['lineup', 'waivers', 'trade'] as const) {
+      expect(resolveSourceScreenLink({ ...league, sport: 'NBA', screen })).toMatchObject({
+        verified: false,
+        href: 'https://basketball.fantasysports.yahoo.com/nba/424242',
+        candidate: expect.stringContaining('basketball.fantasysports.yahoo.com/nba/424242/'),
+      })
+      expect(resolveSourceScreenLink({ ...league, sport: 'NFL', screen })?.verified).toBe(true)
+    }
+  })
+
+  it('falls back to that sport’s front page', () => {
+    expect(resolveSourceLink({ platform: 'yahoo', sport: 'NHL' })).toMatchObject({ href: 'https://hockey.fantasysports.yahoo.com', isFallback: true })
+  })
+
+  it('offers no “your lineup” button we have not verified, only the league itself', () => {
+    const l = { id: 'L', name: 'Hoops', platform: 'yahoo', sport: 'NBA', platformLeagueId: '466.l.424242', teamId: '3' }
+    expect(verifiedHandoff(l, 'lineup')).toBeNull()
+    expect(handoffFor(l, 'lineup')).toMatchObject({ href: 'https://basketball.fantasysports.yahoo.com/nba/424242', screen: 'League' })
   })
 })

@@ -284,7 +284,10 @@ export function resolveLeagueRules(league: LeagueRuleInput): ResolvedLeagueRules
     pricingBaseFormat: formatRules.concept,
     modifiers,
     aliasTags,
-    flattenedOnto: concept?.flattenedOnto ?? null,
+    // King of the Hill sits on Redraft or Keeper; the league's own type says which (lib/king-of-the-hill/rules.ts).
+    flattenedOnto: concept?.id === 'king_of_the_hill' && String(league.leagueType ?? '').trim().toLowerCase() === 'keeper'
+      ? 'keeper'
+      : concept?.flattenedOnto ?? null,
     sport,
     sportSupported,
     keeperEvidence: formatRules.keeperEvidence,

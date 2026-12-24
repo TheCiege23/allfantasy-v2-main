@@ -28,6 +28,7 @@ import { pendingFootballDraftDeclarations } from '@/lib/league/collegePro/footba
 import { TournamentBracketCard } from './TournamentBracketCard'
 import { slotGameState } from '@/lib/league-media/redraftScreens'
 import { buildSurvivorMatchupView, type SurvivorMatchupInput } from '@/lib/survivor/survivorMatchupModel'
+import { CrownBonusNote } from './CrownBonusNote'
 import { RedraftScoreBug, RedraftScreen, useRedraftScreen, useRedraftScreenContext } from './RedraftScreenParts'
 import { resolveBestBallLeagueState } from '@/lib/bestball/bestBallLeagueState'
 import { isSeasonTotalBestBall, ordinal, rankByPoints, weekScoresFromGames, type WeekScore } from '@/lib/bestball/seasonTotalWeek'
@@ -424,6 +425,7 @@ function BoardSide({ side, other, winPct, categories }: { side: NativeBoardSide;
     <div className="nls-board-side" data-lead={lead || undefined}>
       <div className="nls-board-line" data-lead={lead}>
         <span>{side.teamName}</span>
+        {side.crown ? <CrownBonusNote crown={side.crown} testId="native-scoreboard-crown" /> : null}
         <span className="nls-board-score">{pts == null ? '—' : categories ? String(Math.round(pts)) : fmt1(pts)}</span>
       </div>
       {proj != null || winPct != null ? (
@@ -857,6 +859,7 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
               <div className="nls-side-name">
                 <strong>{left.teamName}</strong>
                 <small>{sideLine(left.record, left.remainingStarters)}</small>
+                <CrownBonusNote crown={left.crown} />
               </div>
             </div>
             <div className="nls-score-mid">
@@ -871,6 +874,7 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
               <div className="nls-side-name">
                 <strong>{right.teamName}</strong>
                 <small>{sideLine(right.record, right.remainingStarters)}</small>
+                <CrownBonusNote crown={right.crown} />
               </div>
             </div>
             <div className="nls-prob">
@@ -917,7 +921,7 @@ function HeadToHeadMatchupScreen({ league, onSelectTab }: ScreenProps) {
             dynasty ? (
               <div className="af-mu" data-week={payload.matchupStatus}>
                 {startersCard}
-                {(!sharedCards || !rows.length) && <ReserveRows reserves={payload.reserves} />}
+                {(!sharedCards || !rows.length) && <ReserveRows reserves={payload.reserves} sport={league.sport} you={payload.left.teamName} opponent={payload.right.teamName} />}
                 {league.sport === 'NCAAF' ? <FootballRosterLegend /> : null}
                 <DynastyHistory data={payload} />
                 {benchCard ? <WeekDoor id="bench" label="Bench" doors={doors}>{benchCard}</WeekDoor> : null}

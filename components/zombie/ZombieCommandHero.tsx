@@ -36,7 +36,7 @@ function StatTile({
   return (
     <div className="zombie-hero-stat rounded-2xl bg-[rgba(3,14,13,0.88)]">
       <div className={clsx('h-full rounded-2xl border p-3', tones[tone])}>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/45">{label}</p>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/60">{label}</p>
         <p className="mt-2 text-xl font-black tabular-nums text-white">{value}</p>
         <p className="mt-0.5 text-[11px] text-white/55">{hint}</p>
       </div>

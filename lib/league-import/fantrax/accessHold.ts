@@ -43,6 +43,24 @@ export async function holdFantrax(path: string, now = Date.now()): Promise<void>
   }
 }
 
+/** The syncs ask again soon after a hold ends. Until one has, the last answer we had still stands. */
+const RETRY_GRACE_MS = 20 * 60_000
+
+/**
+ * Is Fantrax refusing to share leagues right now? For the import page, so it can say so before anyone types a league ID.
+ *
+ * It only reads the last refusal and never asks Fantrax. Nothing turns it off by hand: once Fantrax answers again the
+ * hold stops being renewed and this goes false within the grace. A database that cannot be read says nothing is wrong.
+ */
+export async function isFantraxRefusingLeagues(now = Date.now()): Promise<boolean> {
+  try {
+    const row = await (await locks()).findUnique({ where: { lockKey: lockKeyOf('getLeagueInfo') }, select: { expiresAt: true } })
+    return row != null && row.expiresAt.getTime() + RETRY_GRACE_MS > now
+  } catch {
+    return false
+  }
+}
+
 export function resetFantraxHoldsForTests() {
   known.clear()
 }

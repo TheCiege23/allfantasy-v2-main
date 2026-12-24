@@ -5,6 +5,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { upsertSeasonResults } from "@/lib/rankings-engine/hall-of-fame";
+import { resolveTradeManagers, type TradeManagers } from "./tradeManagers";
 import type { NormalizedStandingRow, NormalizedTradeFact } from "./types";
 
 /**
@@ -113,14 +114,26 @@ export async function persistTradesForSeason(
    * on create for rows it creates. Omitted, an UPDATE leaves the stored sport alone — so a Sleeper
    * backfill (which passes nothing) cannot revert a sport the live sync already wrote correctly.
    */
-  sport?: string
+  sport?: string,
+  /**
+   * Who made each side of each trade, already settled by a caller that read the roster's activity.
+   * Omitted for Sleeper, it is settled here from what is on record, so a sync never credits a second
+   * manager with a trade that already has one. Other providers can rename the same manager's id, so
+   * they keep today's owner.
+   */
+  settled?: TradeManagers
 ): Promise<number> {
   if (trades.length === 0) return 0;
   const sportColumn = sport?.trim().toLowerCase() || undefined;
+  const managers = settled ?? (platform === "sleeper"
+    ? await resolveTradeManagers({ platformLeagueId, trades, owners: rosterIdToOwner })
+    : null);
+  const managerOf = (transactionId: string, rosterId: string) =>
+    managers ? managers.of(transactionId, rosterId) : rosterIdToOwner.get(rosterId);
   const ownerIdsNeeded = new Set<string>();
   for (const t of trades) {
     for (const rid of t.rosterIds) {
-      const owner = rosterIdToOwner.get(rid);
+      const owner = managerOf(t.transactionId, rid);
       if (owner) ownerIdsNeeded.add(owner);
     }
   }
@@ -153,7 +166,7 @@ export async function persistTradesForSeason(
     const drops = t.drops ?? {};
     const picks = t.draftPicks ?? [];
     for (const rosterId of rosterIds) {
-      const ownerId = rosterIdToOwner.get(rosterId);
+      const ownerId = managerOf(t.transactionId, rosterId);
       if (!ownerId) continue;
       const historyId = historyByOwner.get(ownerId);
       if (!historyId) continue;
@@ -208,6 +221,10 @@ export async function persistTradesForSeason(
       });
       inserted++;
     }
+  }
+  // Only after every settled side is written: a failure above leaves the old rows alone.
+  if (managers?.supersededRowIds.length) {
+    await prisma.leagueTrade.deleteMany({ where: { id: { in: managers.supersededRowIds } } });
   }
   return inserted;
 }

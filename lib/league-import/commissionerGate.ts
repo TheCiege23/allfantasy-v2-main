@@ -431,6 +431,7 @@ export const OPEN_READ_PROVIDERS: readonly ImportProvider[] = [
  * when commissioner status can't be API-verified. Union of:
  *  - MEMBERSHIP_VERIFIED_UNDETERMINED_COMMISSIONER (mfl, espn, yahoo): real membership
  *    proven, commissioner unknowable → attest.
+ *    ESPN and a connected Yahoo account are let through before this applies: see `membershipProven`.
  *  - OPEN_READ_PROVIDERS (fantrax, fleaflicker): public read, NO membership proof at all
  *    → attest. Closes the "any authenticated user can import" hole.
  */
@@ -543,7 +544,16 @@ export async function assertImportCommissioner(args: {
    * before control reaches here. A stranger with only a league ID still cannot
    * import it.
    */
-  if (args.provider === 'espn' && base.isCommissioner === undefined && base.verification === 'api') {
+  /*
+   * YAHOO THE SAME WAY (owner's decision, 2026-12-24): `checkYahoo` answers `ok` only when Yahoo names a team in
+   * this league as the connected account's own.
+   *
+   * 🛑 A PASTED YAHOO LEAGUE IS NOT THAT, and must stay below. It carries the same provider and the same
+   * `verification: 'api'`, but only proves this account pasted the pages, which anyone who can see them can do.
+   */
+  const membershipProven =
+    args.provider === 'espn' || (args.provider === 'yahoo' && !isYahooSnapshotSourceId(args.sourceLeagueId))
+  if (membershipProven && base.isCommissioner === undefined && base.verification === 'api') {
     /*
      * ⚠ NOT REQUIRING AN ATTESTATION IS NOT THE SAME AS IGNORING A BAD ONE.
      * This returned `member` unconditionally, which quietly retired the replay

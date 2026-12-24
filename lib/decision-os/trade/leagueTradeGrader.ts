@@ -23,7 +23,8 @@ import type { TradeAssetInput, TradeConsolePlayerLine } from '@/lib/trade-value-
 import { withBasisNote } from './basisText'
 import { gradeTrade, signedGapPct, type TradeGradeLine, type TradeGradeMove, type TradeGradeView } from './tradeGrade'
 import { leagueFaabNote } from '@/lib/trade-value/faabValue'
-import { asOtherTeam, partnerHolding, teamFit, withTeamLetters, type DealTeams } from './teamGrade'
+import { crownEffect, type CrownEffect } from '@/lib/king-of-the-hill/tradeRisk'
+import { asOtherTeam, partnerHolding, teamFit, withTeamLetters, type DealTeam, type DealTeams } from './teamGrade'
 import { createDealTeams } from './loadDealTeams'
 import { nflNowShares } from './nflNowShare'
 import {
@@ -398,9 +399,19 @@ export async function gradePricedSides(args: {
       ? { give: values(fit.giveLines), get: values(fit.getLines), moves }
       : { give: values(fit.getLines), get: values(fit.giveLines), moves: moves.map((m) => ({ ...m, side: m.side === 'give' ? 'get' as const : 'give' as const })) }
   }
-  const you = teamFit({ view: grade, side: 'give', need: null, who: 'you', window: teams?.you?.window ?? null,
+  // King of the Hill: the players the crown could cost the King, whichever side of the deal the King is on.
+  const crownOf = (team: DealTeam | null | undefined, who: 'you' | 'they'): CrownEffect | null => {
+    const risk = team?.crown
+    if (!risk) return null
+    const known = new Map([...risk.positions.keys()].map((id) => [id.replace(/^(?:sleeper:|NFL:)/i, ''), id]))
+    const idsOf = (lines: readonly TradeConsolePlayerLine[]) => lines.map((l) => isNonPlayerLine(l) ? null
+      : known.get(sleeperIdOfLine(l) ?? '') ?? known.get(l.playerId?.trim() ?? '') ?? null)
+    const [sent, received] = [idsOf(args.giveLines), idsOf(args.getLines)]
+    return crownEffect(risk, who === 'you' ? { give: sent, get: received } : { give: received, get: sent }, who)
+  }
+  const you = teamFit({ view: grade, side: 'give', need: null, who: 'you', window: teams?.you?.window ?? null, crown: crownOf(teams?.you, 'you'),
     fitted: rosterFitGrade && rosterFitGrade.totals.unpriced === 0 ? fittedFrom(rosterFitGrade, 'give') : null })
-  const them = partner ? teamFit({ view: grade, side: 'get', need: null, who: 'they', window: partner.window,
+  const them = partner ? teamFit({ view: grade, side: 'get', need: null, who: 'they', window: partner.window, crown: crownOf(partner, 'they'),
     fitted: partnerFitGrade && partnerFitGrade.totals.unpriced === 0 ? fittedFrom(partnerFitGrade, 'get') : null }) : null
   return { leagueGrade, grade: withTeamLetters({ ...grade, rosterFit: null }, you, them), needFactors }
 }
@@ -902,7 +913,7 @@ export async function createLeagueTradeGrader(args: {
       const needRoster = own?.you ? { playerData: own.you.playerData, rosterId: own.you.rosterId } : deal.needRoster
       const view = await gradeOnce(chart, floorWindow, useMarket, dated ? { ...deal, viewerSide: false, needRoster: undefined } : { ...deal, needRoster, teams })
       const typed = withType(footballFormat ? await footballFormat(view, chart, [...deal.give, ...deal.get], asOf) : view)
-      return own?.you ? asOtherTeam(typed, own.you.window) : typed
+      return own?.you ? asOtherTeam(typed, own.you) : typed
     },
     ...(book
       ? {

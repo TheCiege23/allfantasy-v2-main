@@ -211,7 +211,7 @@ export async function gradeSportBench(
     const scorers = new Map<string, ReturnType<typeof buildLeagueStatScorer>>()
     for (const r of overRows) {
       const window = periods.get(periodKey(r))!.window!
-      if (!scorers.has(r.league_id)) scorers.set(r.league_id, buildLeagueStatScorer({ sport, settings: r.settings } as never))
+      if (!scorers.has(r.league_id)) scorers.set(r.league_id, buildLeagueStatScorer({ sport, settings: r.settings, platform: r.platform } as never))
       const scorer = scorers.get(r.league_id)
       if (!scorer || !normalizer) continue
       for (const key of [r.rec_key, r.alt_key]) {

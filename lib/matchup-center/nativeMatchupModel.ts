@@ -31,12 +31,31 @@ export function nativeGameStatus(status: string | null | undefined): NativeGameS
  * 0.0 - 0.0 beside five that read as not started (seen on the real page, 2026-11-19). In a points
  * league a game with no points on either side has not started as far as anyone watching can tell.
  * A category league is left alone: 0 - 0 there can be a week of tied categories.
+ *
+ * ⚠ POINTS NOBODY PLAYED FOR ARE NOT A KICKOFF. The King of the Hill's +10, like any score adjustment, is
+ * in the stored score before a player takes the field, so his game read LIVE at 0.0 - 10.0 on a Tuesday
+ * (King of the Hill test, 2026-12-24). `homeAdjustment` / `awayAdjustment` are taken off before the test.
  */
-export function regularGameStatus(args: { status: string | null | undefined; homeScore: number; awayScore: number; pointsLeague: boolean }): NativeGameStatus {
+export function regularGameStatus(args: {
+  status: string | null | undefined
+  homeScore: number
+  awayScore: number
+  pointsLeague: boolean
+  /** Points in each score that no player earned (lib/score-adjustments). */
+  homeAdjustment?: number
+  awayAdjustment?: number
+}): NativeGameStatus {
   const status = nativeGameStatus(args.status)
-  if (status === 'live' && args.pointsLeague && args.homeScore === 0 && args.awayScore === 0) return 'upcoming'
+  const played = (score: number, adjustment: number | undefined) => Math.round((score - (adjustment ?? 0)) * 100) !== 0
+  if (status === 'live' && args.pointsLeague && !played(args.homeScore, args.homeAdjustment) && !played(args.awayScore, args.awayAdjustment)) return 'upcoming'
   return status
 }
+
+/**
+ * The King of the Hill's bonus on one side of a game. `points` is what the score on screen already
+ * holds; `perWeek` is what the crown pays for one week, which is what a projection adds.
+ */
+export type CrownBonus = { points: number; perWeek: number }
 
 type SeasonLike = { season: number; currentWeek: number }
 
@@ -86,6 +105,14 @@ export type NativeWeekGame = {
   homeScore: number
   awayScore: number
   status: NativeGameStatus
+  /** Set when one of the two teams is the King of the Hill and the crown pays points in this game. */
+  crown?: (CrownBonus & { rosterId: string }) | null
+}
+
+/** The crown bonus one team plays with in a game, or null. */
+export function crownFor(game: Pick<NativeWeekGame, 'crown'> | null | undefined, rosterId: string | null): CrownBonus | null {
+  const c = game?.crown
+  return c && rosterId != null && c.rosterId === rosterId ? { points: c.points, perWeek: c.perWeek } : null
 }
 
 /** The games a team plays this week, in the order the schedule holds them. A bye is not a game. */
@@ -116,8 +143,13 @@ export type NativeBoardSide = {
   rosterId: string
   teamName: string
   totalPoints: number | null
-  /** The team's AF projection for its starters this week, in this league's scoring. Null when unknown. */
+  /**
+   * The team's AF projection for its starters this week, in this league's scoring, plus the King of the
+   * Hill's bonus when it has one. Null when unknown.
+   */
   projectedPoints?: number | null
+  /** The King of the Hill's bonus, on the King's side only. */
+  crown?: CrownBonus | null
 }
 
 /** One team's AF projection: the sum over starters, and whether every starter had one. */
@@ -132,13 +164,18 @@ export function withBoardProjections(
   board: readonly NativeBoardGame[],
   projections: ReadonlyMap<string, NativeTeamProjection>,
 ): NativeBoardGame[] {
-  const sideWith = (s: NativeBoardSide): NativeBoardSide => {
+  // The crown pays its points whoever plays, so they are in the projection and the win chance too.
+  const projectionOf = (s: NativeBoardSide): NativeTeamProjection | undefined => {
     const p = projections.get(s.rosterId)
+    return p && s.crown ? { ...p, total: p.total + s.crown.perWeek } : p
+  }
+  const sideWith = (s: NativeBoardSide): NativeBoardSide => {
+    const p = projectionOf(s)
     return { ...s, projectedPoints: p ? Math.round(p.total * 10) / 10 : null }
   }
   return board.map((g) => {
-    const hp = projections.get(g.home.rosterId)
-    const ap = g.away ? projections.get(g.away.rosterId) : undefined
+    const hp = projectionOf(g.home)
+    const ap = g.away ? projectionOf(g.away) : undefined
     let homeWinProbability: number | null = null
     if (hp?.complete && ap?.complete && hp.total >= 0 && ap.total >= 0 && hp.total + ap.total > 0) {
       homeWinProbability = Math.max(0.05, Math.min(0.95, hp.total / (hp.total + ap.total)))
@@ -158,15 +195,17 @@ export function buildNativeBoard(
 ): NativeBoardGame[] {
   const out = games.map((g): NativeBoardGame => {
     const played = g.status !== 'upcoming'
+    const side = (rosterId: string, score: number): NativeBoardSide => {
+      const crown = crownFor(g, rosterId)
+      return { rosterId, teamName: nameOf(rosterId), totalPoints: played ? score : null, ...(crown ? { crown } : {}) }
+    }
     return {
       id: g.id,
       kind: g.kind,
       label: g.label,
       status: g.status,
-      home: { rosterId: g.homeRosterId, teamName: nameOf(g.homeRosterId), totalPoints: played ? g.homeScore : null },
-      away: g.awayRosterId
-        ? { rosterId: g.awayRosterId, teamName: nameOf(g.awayRosterId), totalPoints: played ? g.awayScore : null }
-        : null,
+      home: side(g.homeRosterId, g.homeScore),
+      away: g.awayRosterId ? side(g.awayRosterId, g.awayScore) : null,
       mine: viewerRosterId != null && (g.homeRosterId === viewerRosterId || g.awayRosterId === viewerRosterId),
     }
   })

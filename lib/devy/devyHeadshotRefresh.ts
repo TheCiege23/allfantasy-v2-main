@@ -3,6 +3,7 @@ import type { RunBudget } from '@/lib/cron/runBudget'
 import { isPlaceholderHeadshot } from '@/lib/player-assets/apiSportsPlaceholder'
 import { writeCanonicalHeadshot } from '@/lib/player-assets/canonicalHeadshotWrite'
 import { isServedImage } from '@/lib/player-assets/servedImage'
+import { DEFENSE_POSITIONS } from '@/lib/player-match/verifiedNameMatch'
 
 /**
  * Headshots for devy players, derived from the id we already hold.
@@ -260,5 +261,105 @@ export async function refreshCollegeSportsPlayerHeadshots(
   }
 
   await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()))
+  return result
+}
+
+/** Where the linked-defender pass stopped. A cursor, because `updatedAt` cannot order these rows. */
+export const LINKED_DEFENDER_HEADSHOT_STATE_KEY = 'espn:ncaaf:linked-defender-headshots:v1'
+const LINKED_DEFENDER_STATE_TTL_MS = 365 * 24 * 60 * 60 * 1000
+
+/**
+ * ESPN headshots for the college defenders whose row is ROLLING INSIGHTS', reached by identity.
+ *
+ * The pass above reads CFBD rows only, and defenders have none, so 48 of the 2,129 on users' rosters
+ * had a photo (2026-12-24) against 2,857 of 3,041 offensive players. This does not break its rule
+ * against RI rows: the ESPN id comes from `PlayerIdentityMap.cfbdId` on the identity that holds this
+ * row's own RI id (unique per sport), never from the RI id itself and never from a name.
+ *
+ * It walks identities by id and remembers where it stopped. The nightly RI sync stamps `updatedAt` on
+ * every row, so the rotation used above would re-check the same first players each day; the sync does
+ * keep a stored photo (`COALESCE`), so what is written here stays.
+ */
+export async function refreshLinkedCollegeDefenderHeadshots({
+  deadlineAt,
+  limit = 800,
+}: {
+  deadlineAt: number
+  limit?: number
+}): Promise<DevyHeadshotRefreshResult> {
+  const result: DevyHeadshotRefreshResult = { checked: 0, written: 0, missing: 0, errors: 0, deferred: false }
+  const state = await prisma.sportsDataCache.findUnique({
+    where: { cacheKey: LINKED_DEFENDER_HEADSHOT_STATE_KEY },
+    select: { data: true },
+  })
+  const stored = (state?.data as { after?: unknown } | null | undefined)?.after
+  const after = typeof stored === 'string' ? stored : null
+
+  const identities = await prisma.playerIdentityMap.findMany({
+    where: {
+      sport: 'NCAAF',
+      position: { in: [...DEFENSE_POSITIONS] },
+      cfbdId: { not: null },
+      rollingInsightsId: { not: null },
+      ...(after ? { id: { gt: after } } : {}),
+    },
+    select: { id: true, cfbdId: true, rollingInsightsId: true },
+    orderBy: { id: 'asc' },
+    take: limit,
+  })
+  const rows = identities.length
+    ? await prisma.sportsPlayer.findMany({
+        where: {
+          sport: 'NCAAF',
+          source: 'rolling_insights',
+          externalId: { in: identities.map((i) => i.rollingInsightsId!) },
+          OR: [{ imageUrl: null }, { imageUrl: { startsWith: 'https://media.api-sports.io/' } }],
+        },
+        select: { id: true, externalId: true, imageUrl: true },
+      })
+    : []
+  const rowByRiId = new Map(rows.map((row) => [row.externalId, row]))
+
+  let next = 0
+  let stoppedAt = identities.length
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const index = next++
+      if (index >= identities.length) return
+      if (Date.now() >= deadlineAt) {
+        result.deferred = true
+        stoppedAt = Math.min(stoppedAt, index)
+        return
+      }
+      const identity = identities[index]!
+      const row = rowByRiId.get(identity.rollingInsightsId!)
+      if (!row) continue
+
+      result.checked += 1
+      const url = await resolveHeadshot(identity.cfbdId!)
+      if (!url) {
+        result.missing += 1
+        continue
+      }
+      try {
+        await prisma.sportsPlayer.update({ where: { id: row.id }, data: { imageUrl: url } })
+        await writeCanonicalCollegeHeadshot(identity.cfbdId!, url, row.imageUrl)
+        result.written += 1
+      } catch {
+        result.errors += 1
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()))
+
+  // A short page that was finished is the end of the list: start over next time.
+  const finished = stoppedAt === identities.length && identities.length < limit
+  const data = { after: finished ? null : stoppedAt > 0 ? identities[stoppedAt - 1]!.id : after }
+  const expiresAt = new Date(Date.now() + LINKED_DEFENDER_STATE_TTL_MS)
+  await prisma.sportsDataCache.upsert({
+    where: { cacheKey: LINKED_DEFENDER_HEADSHOT_STATE_KEY },
+    create: { cacheKey: LINKED_DEFENDER_HEADSHOT_STATE_KEY, data, expiresAt },
+    update: { data, expiresAt },
+  })
   return result
 }

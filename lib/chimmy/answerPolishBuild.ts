@@ -93,7 +93,7 @@ export function faabCardFromPlan(plan: FaabBidPlan, leagueId: string): ChimmyFaa
   const listed = plan.outcome === 'save' ? [] : plan.upgrades.slice(0, FAAB_CARD_MAX_BIDS)
   if (plan.outcome !== 'save' && listed.length === 0) return null
   const link = verifiedHandoff(
-    { id: leagueId, platform: plan.platform, platformLeagueId: plan.platformLeagueId, name: plan.leagueName },
+    { id: leagueId, platform: plan.platform, sport: plan.sport, platformLeagueId: plan.platformLeagueId, name: plan.leagueName },
     'waivers',
   )
   return {

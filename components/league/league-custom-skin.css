@@ -570,8 +570,9 @@ html:not([data-mode='light']) [data-league-custom-skin]:not([data-league-custom-
   border-radius: var(--lcs-frame-radius);
   box-shadow: var(--lcs-frame);
 }
+/* The frame itself is drawn on the banner's top layer (see "Zombie's framed tab area" below): drawn here, the tint
+   would lie over it. */
 [data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .nl-zombie-scene {
-  box-shadow: var(--lcs-frame);
   border-radius: var(--lcs-frame-radius);
 }
 [data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .nl-zombie-scene strong {
@@ -801,6 +802,63 @@ html:not([data-mode='light']) [data-league-custom-skin] [data-testid='league-cha
 html:not([data-mode='light']) [data-league-custom-skin] .af-core :is(.nl-league-heading, .nl-card, .nls-card, .rdh-card):not(.nls-rd-offer) {
   border-color: var(--lcs-chat-edge);
   box-shadow: var(--lcs-chat-shadow);
+}
+
+/* ── Zombie's framed tab area (every skin) ───────────────────────────────────────────────────────
+   zombie-workspace.css gives the scene its own fixed dark tokens, below the wrapper, so the skin's ground stopped
+   at the frame and every card inside stayed AF navy. The scene is dark in light mode too, so this holds in every
+   mode: `--lcs-*` is mixed on the wrapper, from the zombie skin's own dark values. */
+[data-league-custom-skin] .nl-workspace[data-format='zombie'] .nl-tab-content.nl-tab-content {
+  --surface: var(--lcs-surface);
+  --surface2: var(--lcs-surface2);
+  --line: var(--lcs-line);
+  --line2: var(--lcs-line);
+  --lsk-surface: var(--lcs-surface);
+  --lsk-surface2: var(--lcs-surface2);
+  --lsk-line: var(--lcs-line);
+}
+/* The banner over each tab took Cyberpunk's tint and none of the others'. Two layers, because the tint has to blend
+   with the picture and the overlay (scanlines, blind, halftone) has to darken it. */
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .nl-zombie-scene { isolation: isolate; }
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .nl-zombie-scene > * { position: relative; z-index: 1; }
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .nl-zombie-scene::before,
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .nl-zombie-scene::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .nl-zombie-scene::before {
+  background: var(--lcs-tint);
+  mix-blend-mode: var(--lcs-tint-blend);
+}
+[data-league-custom-skin]:not([data-league-custom-skin='cyberpunk']) .nl-zombie-scene::after {
+  background: var(--lcs-over);
+  box-shadow: var(--lcs-frame);
+  border-radius: inherit;
+}
+
+/* ── The two buttons above the league heading (Commissioner Hub, Rookie Draft Order) ─────────────
+   They carry AF's brand lettering on every page, so on a skinned league they were the one piece still in it. */
+[data-league-custom-skin] .league-home-actions.league-home-actions > button[aria-haspopup='dialog'] {
+  border-radius: var(--lcs-chat-radius);
+  font-family: var(--lcs-font);
+  font-synthesis: none;
+  font-size: 17px;
+}
+html:not([data-mode='light']) [data-league-custom-skin] .league-home-actions.league-home-actions > button[aria-haspopup='dialog'] {
+  border-color: var(--lcs-chat-edge);
+  background: var(--lcs-surface);
+  box-shadow: var(--lcs-chat-shadow);
+  color: var(--lsk-accent);
+}
+/* Half a phone each: these faces are far wider than the brand script they replace. */
+@media (max-width: 1023px) {
+  [data-league-custom-skin] .league-home-actions.league-home-actions > button[aria-haspopup='dialog'] {
+    font-size: clamp(12px, 3.5vw, 16px);
+    overflow-wrap: normal;
+  }
 }
 
 /* Phone: an art band above the copy (every skin). Beside-the-copy does not fit at this width, and a full-width

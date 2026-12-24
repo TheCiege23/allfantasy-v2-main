@@ -316,7 +316,7 @@ export function resolveTradeGradingPolicy(input: {
       format: 'king_of_the_hill',
       lifecycle: 'single_season',
       eligibility,
-      objective: 'Improve championship odds after the expected crown bonus, dethroning risk, three-player waiver penalty, and playoff cutoff.',
+      objective: 'Improve championship odds after the league’s crown bonus, dethroning risk, the players a dethroned King loses to waivers, and the league’s playoff crown rules.',
       primaryOutcome: 'crown_adjusted_championship_odds',
       rosterMethod: 'submitted_lineup',
       allowsFuturePicks: false,
@@ -332,10 +332,10 @@ export function resolveTradeGradingPolicy(input: {
       ],
       supportingEvidence: COMMON_SUPPORTING,
       rules: [
-        'Week 1’s top scorer becomes King and receives +10 points each week until losing; the mechanic ends when playoffs begin.',
-        'When the King loses, release that King roster’s three highest scorers from that week to waivers, then use the league’s normal claim process.',
+        'The first week’s top scorer becomes King and scores a weekly bonus (+10 unless the league changes it) until losing the crown. The crown runs through the playoffs; the bonus does too unless the league turns it off.',
+        'When the King loses the crown, release that roster’s highest scorers of the week (three unless the league changes it, never two from one position) to waivers, then use the league’s normal claim process. In the playoffs only if the league turned that on.',
         'The top scorer of the loss week becomes the new King.',
-        'For the current King, price expected +10 bonuses against the probability and expected cost of losing three weekly top scorers.',
+        'For the current King, price the expected crown bonus against the probability and expected cost of losing those players.',
         'For every other team, include the probability of gaining the crown and acquiring released players through the actual FAAB or waiver market.',
       ],
     }

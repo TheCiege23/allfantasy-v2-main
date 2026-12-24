@@ -5,6 +5,8 @@ import { noScheduleYet } from '@/lib/league/scheduleState'
 import { isNativeGuillotineLeague } from '@/lib/guillotine/nativeGuillotineScreens'
 import { GuillotineStandingsScreen } from './NativeGuillotineScreens'
 import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Crown } from 'lucide-react'
+import type { StandingsKing } from '@/lib/king-of-the-hill/standingsKing'
 import type { UserLeague } from '@/app/dashboard/types'
 import { allPlayShare, fitPlayoffFormatToLeague, fmt1, initialsOf, oddsTone, ordinal, powerOrder, readPlayoffFormat, streakTone } from '@/lib/league/native/nativeScreenModels'
 import { Card, ScreenHead, Segmented } from './NativeScreenParts'
@@ -42,6 +44,8 @@ type StandingsData = {
   /** The commissioner's divisions; absent or null when the league has none. */
   divisions?: DivisionRow[] | null
   divisionPlayoffRule?: 'top_seeds' | 'guaranteed' | 'none' | null
+  /** King of the Hill only: the team wearing the crown. Absent before the first one. */
+  king?: StandingsKing | null
 }
 type Forecast = { teamId: string; teamName?: string; playoffProbability: number; byeProbability: number }
 type Seed = { rosterId: string; seed: number | null; teamName: string }
@@ -181,10 +185,19 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
   }, [data?.scoredWeeks, format, seeds, rows, data?.viewerRosterId])
 
   const paidIds = usePaidTeamIds(league.id)
+  const king = data?.king ?? null
+  const kingChip = (r: Row) =>
+    king && king.rosterId === r.rosterId ? (
+      <span className="nls-chip nls-king" data-tone="gold" data-testid={`native-standings-king-${r.rosterId}`}
+        title={king.champion ? `King of the Hill for ${data?.season ?? season}` : king.sinceWeek ? `King of the Hill since week ${king.sinceWeek}` : 'King of the Hill'}>
+        <Crown size={12} aria-hidden />King
+      </span>
+    ) : null
   const teamCell = (r: Row, i: number) => (
     <div className="nls-team">
       <span className="af-paid-wrap"><span className="nls-avatar" aria-hidden>{initialsOf(r.teamName)}</span><PaidBadge show={paidIds.has(r.rosterId)} /></span>
       <strong>{r.teamName}</strong>
+      {kingChip(r)}
       {byes > 0 && i < byes ? <span className="nls-chip" data-tone="good">BYE</span> : null}
       {(() => {
         const st = race(r)
@@ -355,6 +368,7 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
                                 <div className="nls-team">
                                   <span className="af-paid-wrap"><span className="nls-avatar" aria-hidden>{initialsOf(r.teamName)}</span><PaidBadge show={paidIds.has(r.rosterId)} /></span>
                                   <strong>{r.teamName}</strong>
+                                  {kingChip(r)}
                                   {r.divisionRank === 1 ? <span className="nls-chip" data-tone="good">Leader</span> : null}
                                   {r.rosterId === data.viewerRosterId ? null : <MessageManagerButton contact={contactFor(r.rosterId, r.seasonRosterId)} />}
                                 </div>

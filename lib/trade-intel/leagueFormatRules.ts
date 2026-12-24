@@ -19,6 +19,8 @@ import { resolveLeagueConcept } from '@/lib/league/leagueConceptOptions'
 import { readConceptAliasTags } from '@/lib/league-contract/conceptAliasTags'
 import { IMPOSSIBLE_PICK_MARKER } from './formatNoteBlocking'
 import { readPirateRules } from '@/lib/pirate/rules'
+import { readKingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
+import { kingOfTheHillFormatNote } from './kingOfTheHill'
 
 export type LeagueConcept =
   | 'redraft'
@@ -497,9 +499,28 @@ export function readFormatRules(league: {
      *
      * Pricing lives in lib/trade-intel/kingOfTheHill.ts.
      */
-    futurePicksTradeable = false
+    /*
+     * 🛑 THE LEAGUE'S OWN NUMBERS, NOT "+10" AND "3" (2026-12-23). The bonus, how many players a
+     * dethroned King loses, how the crown is defended and what applies in the playoffs are
+     * commissioner settings (lib/king-of-the-hill/rules.ts). With no settings on the row this reads
+     * the defaults, which is what the old fixed sentence said — except that it no longer claims the
+     * format "stops at the playoffs": the crown runs through them.
+     *
+     * A KEEPER base leaves future picks UNKNOWN, as the keeper branch below does, instead of
+     * saying there are none to trade.
+     */
+    const koth = readKingOfTheHillRules(league.settings)
+    const keeperBase = koth.baseFormat === 'keeper' || String(league.leagueType ?? '').trim().toLowerCase() === 'keeper'
+    futurePicksTradeable = keeperBase ? null : false
     notes.push(
-      `King of the Hill: the King scores +10 a week until he loses, and when he does he forfeits that week's top 3 scorers to waivers for the whole league to bid on. It is the biggest single-week roster loss in any format here, and it stops at the playoffs.`,
+      kingOfTheHillFormatNote({
+        bonus: koth.crownBonus,
+        penaltyPlayers: koth.dropCount,
+        crownMode: koth.crownMode,
+        playoffDrops: koth.playoffDrops,
+        playoffBonus: koth.playoffBonus,
+        keeperBase,
+      }),
     )
   } else if (concept === 'pirate') {
     /*

@@ -61,6 +61,19 @@ describe('POST /api/leagues/import/discover — Yahoo sport filter', () => {
     expect(data.leagues.map((l) => l.sourceId)).toEqual(['461.l.1'])
   })
 
+  it('asked for every sport, lists what this account may import', async () => {
+    const { POST } = await import('@/app/api/leagues/import/discover/route')
+    const listed = async () => {
+      const res = await POST(discover({ provider: 'yahoo', sport: 'all' }) as never)
+      expect(res.status).toBe(200)
+      return ((await res.json()) as { leagues: Array<{ sourceId: string }> }).leagues.map((l) => l.sourceId)
+    }
+    expect(await listed()).toEqual(['461.l.1'])
+    vi.stubEnv('YAHOO_PREVIEW_USER_IDS', 'u1')
+    expect((await listed()).sort()).toEqual(['461.l.1', '466.l.2'])
+    vi.unstubAllEnvs()
+  })
+
   it('refuses a request for a sport Yahoo import does not support, before calling Yahoo', async () => {
     const { POST } = await import('@/app/api/leagues/import/discover/route')
     const res = await POST(discover({ provider: 'yahoo', sport: 'nba' }) as never)

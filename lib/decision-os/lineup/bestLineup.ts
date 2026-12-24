@@ -1,6 +1,7 @@
 import { hasStarted } from '@/lib/core-app/lineupDecision'
 import { computeOptimalLineup, type LineupSlotSpec } from '@/lib/lineup-optimizer/optimalLineup'
-import { BENCH_SWAP_POINTS, isEligibleForSlot } from '@/lib/core-app/rosterSlots'
+import { BENCH_SWAP_POINTS } from '@/lib/core-app/rosterSlots'
+import { canStartIn } from '@/lib/core-app/seatEligibility'
 import type { LineupPlayer, LineupSlot } from '@/lib/core-app/myTeam'
 
 /**
@@ -17,7 +18,7 @@ import type { LineupPlayer, LineupSlot } from '@/lib/core-app/myTeam'
  *   · a player on bye, ruled OUT, or on no NFL club (`noTeam`) is a guaranteed 0, the one honest zero;
  *   · an UNPRICED open starter ends it (null is not zero, and the total would be a guess);
  *   · a player whose game has kicked off is LOCKED: his seat and he are left out of the question;
- *   · eligibility comes from the league's slot template (`isEligibleForSlot`).
+ *   · eligibility comes from the league's own seats (`canStartIn`).
  *
  * Pure: slots, bench and a clock in, an answer out. AllFantasy never sets the lineup.
  */
@@ -89,29 +90,30 @@ export function optimizeLineup(args: {
   }
   if (open.length === 0) return null
 
-  type Candidate = { id: string; player: LineupPlayer; value: number; position: string }
+  type Candidate = { id: string; player: LineupPlayer; value: number }
   const pool = new Map<string, Candidate>()
   const add = (p: LineupPlayer) => {
     const value = lineupPoints(p)
-    const position = (p.position ?? '').trim().toUpperCase()
     // A bench player on no NFL club is never offered as a start, even into an empty seat (2026-12-19, Aaron Rodgers).
-    if (value == null || !position || locked(p) || pool.has(p.sleeperId) || args.canStart?.(p) === false) return
+    if (value == null || !p.position?.trim() || locked(p) || pool.has(p.sleeperId) || args.canStart?.(p) === false) return
     if (p.noTeam && !open.some((i) => starters[i].player?.sleeperId === p.sleeperId)) return
-    pool.set(p.sleeperId, { id: p.sleeperId, player: p, value, position })
+    pool.set(p.sleeperId, { id: p.sleeperId, player: p, value })
   }
   for (const i of open) if (starters[i].player) add(starters[i].player!)
   for (const p of bench) add(p)
 
-  const positions = [...new Set([...pool.values()].map((c) => c.position))]
-  const slots: LineupSlotSpec[] = open.map((i, order) => ({
-    slot: String(i),
-    eligible: positions.filter((pos) => isEligibleForSlot(starters[i].slotLabel, pos, sport)),
-    count: 1,
-    slotOrder: order,
-  }))
+  /*
+   * Eligibility is the player's, not his position's: two point guards can hold different seats on Yahoo. So the solver
+   * is given the open seats each man may fill, by seat number.
+   */
+  const slots: LineupSlotSpec[] = open.map((i, order) => ({ slot: String(i), eligible: [String(i)], count: 1, slotOrder: order }))
   const result = computeOptimalLineup({
     slots,
-    players: [...pool.values()].map((c) => ({ playerId: c.id, positions: [c.position], points: c.value })),
+    players: [...pool.values()].map((c) => ({
+      playerId: c.id,
+      positions: open.filter((i) => canStartIn(starters[i].slotLabel, c.player, sport)).map(String),
+      points: c.value,
+    })),
   })
 
   const currentTotal = round1(open.reduce((sum, i) => sum + (starters[i].player ? lineupPoints(starters[i].player!) ?? 0 : 0), 0))
@@ -160,7 +162,7 @@ function arrange(
   open: readonly number[],
   starters: readonly LineupSlot[],
   chosen: ReadonlySet<string>,
-  pool: ReadonlyMap<string, { position: string }>,
+  pool: ReadonlyMap<string, { player: LineupPlayer }>,
   sport: string | null | undefined,
 ): Map<number, string> | null {
   const target = new Map<number, string>()
@@ -175,7 +177,7 @@ function arrange(
   const freeSeats = open.filter((i) => !target.has(i))
   const movers = [...chosen].filter((id) => !seated.has(id))
   const owner = new Map<number, string>()
-  const fits = (id: string, seat: number) => isEligibleForSlot(starters[seat].slotLabel, pool.get(id)?.position, sport)
+  const fits = (id: string, seat: number) => canStartIn(starters[seat].slotLabel, pool.get(id)!.player, sport)
   const tryPlace = (id: string, seen: Set<number>): boolean => {
     for (const seat of freeSeats) {
       if (seen.has(seat) || !fits(id, seat)) continue

@@ -133,6 +133,8 @@ import { resolveLegacySettingsPanel } from '@/lib/league-settings-home/settingsE
 import type { SettingsSubPageId } from '@/lib/league-settings-home/buildLeagueSettingsHome'
 import { LeagueRulesHomeHost } from '@/components/league/native/LeagueRulesHomeHost'
 import { LeagueStakesCard, stakesFormatFor } from '@/components/league/native/LeagueStakesCard'
+import { KingOfTheHillHomeCard } from '@/components/league/native/KingOfTheHillHomeCard'
+import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
 import { WhatsNextPanel } from '@/components/league/whats-next/WhatsNextPanel'
 import type { ImportedLeagueLike } from '@/lib/league/whats-next/adapters'
 import { NativeMatchupScreen } from '@/components/league/native/screens/NativeMatchupScreen'
@@ -1507,6 +1509,7 @@ export function LeagueShell({
         platform: String(league.platform ?? ''),
         sourceLeagueId: sourceLinkLeagueId !== undefined ? sourceLinkLeagueId : league.platformLeagueId ?? null,
         season: selectedLeague.season ?? null,
+        sport: String(league.sport ?? ''),
         name: league.name ?? null,
         status: selectedLeague.status ?? null,
       }
@@ -2896,7 +2899,7 @@ function LeagueTabRouter({
         return otherHalf('trades', <NativeTradesScreen league={selectedLeague} teams={teamSlots} />)
       case 'standings':
         // The League page: this week's matchups, the standings, the activity (Sleeper's League tab).
-        return oneLeagueStandings(<NativeLeaguePageScreen league={selectedLeague} isCommissioner={isCommissioner} onSelectTab={goTo} teams={teamSlots.map((team) => ({ id: team.id, teamName: team.teamName || team.ownerName || 'Open seat' }))} />)
+        return oneLeagueStandings(<NativeLeaguePageScreen league={selectedLeague} isCommissioner={isCommissioner} onSelectTab={goTo} onOpenRecordBook={() => { onHubTabChange?.('settings', 'record'); goTo('settings') }} teams={teamSlots.map((team) => ({ id: team.id, teamName: team.teamName || team.ownerName || 'Open seat' }))} />)
     }
   }
 
@@ -2925,7 +2928,7 @@ function LeagueTabRouter({
        * Every league gets the one simple League home, whatever the sport, format or host
        * (owner, 2026-11-28: redraft first, then "simplify the dynasty and specialty league homes too").
        * Its next-up card does the "What's next?" job, so the panel is not stacked above it. A format
-       * adds only its stakes card (Guillotine, Big Brother) and one row per format tab (Picks, Taxi,
+       * adds only its stakes card (Guillotine, Big Brother; King of the Hill's crown) and one row per format tab (Picks, Taxi,
        * Keepers, Chop…). Survivor too (owner, same day): its island — tribes, council, idols — is the
        * Island tab, so the home lists Island / Tribal / Challenges / Jury rows instead of the whole board.
        * Imported leagues too (owner, same day): their "What's next?" is the main card (it says where the
@@ -2952,7 +2955,8 @@ function LeagueTabRouter({
           formatRows={tabDefs.filter((item) => SIMPLE_HOME_FORMAT_TABS.has(item.id))}
           formatSlot={imported && hasPirateSurface(selectedLeague)
             ? <PirateActionLauncher home leagueId={leagueId} primary="protections" live={false} />
-            : stakesFormat ? <LeagueStakesCard leagueId={leagueId} format={stakesFormat} onSelectTab={onSelectTab} /> : null}
+            : stakesFormat ? <LeagueStakesCard leagueId={leagueId} format={stakesFormat} onSelectTab={onSelectTab} />
+            : !imported && isKingOfTheHillLeague(selectedLeague) ? <KingOfTheHillHomeCard leagueId={leagueId} /> : null}
           nextSlot={plainRedraft && !imported ? undefined : whatsNext}
         />,
       )
@@ -3286,6 +3290,7 @@ function LeagueTabRouter({
                       platform={importedWhatsNext.platform}
                       sourceLeagueId={importedWhatsNext.sourceLeagueId}
                       season={importedWhatsNext.season ?? null}
+                      sport={importedWhatsNext.sport}
                     />
                   ),
                   leagueHealth: (

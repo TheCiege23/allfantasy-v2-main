@@ -28,7 +28,9 @@
 .nls-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .nls-head-text { min-width: 0; }
 .nls-eyebrow { margin: 0 0 6px; color: var(--faint); font: 700 11px/1 var(--nl-mono); letter-spacing: .12em; text-transform: uppercase; }
-.nls-title { margin: 0; font-size: 34px; font-family: var(--af-display-face, Anton, Impact, sans-serif); font-weight: 400; letter-spacing: 0; text-transform: uppercase; overflow-wrap: anywhere; line-height: 1.14; color: var(--text); }
+/* The display face has one weight, and `.nl-workspace h2` asks for 800: without font-synthesis the browser smears a
+   second copy over it to fake the bold. */
+.nls-title { font-synthesis: none; margin: 0; font-size: 34px; font-family: var(--af-display-face, Anton, Impact, sans-serif); font-weight: 400; letter-spacing: 0; text-transform: uppercase; overflow-wrap: anywhere; line-height: 1.14; color: var(--text); }
 .nls-sub { margin: 8px 0 0; color: var(--muted); font: 14px var(--nl-mono); font-variant-numeric: tabular-nums; }
 .nls-head-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
@@ -79,6 +81,9 @@
 .nls-chip[data-tone=warn] { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
 .nls-chip[data-tone=good] { color: var(--good); border-color: color-mix(in srgb, var(--good) 40%, transparent); }
 .nls-chip[data-tone=bad] { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+/* King of the Hill: the team wearing the crown (NativeStandingsScreen). */
+.nls-chip[data-tone=gold] { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 45%, transparent); background: color-mix(in srgb, var(--gold) 10%, transparent); }
+.nls-king { flex: none; gap: 5px; }
 
 /* Position pill: dark well, coloured mono label. */
 .nls-pos { display: inline-grid; place-items: center; flex: none; min-width: 48px; height: 30px; padding: 0 6px; border: 1px solid var(--line2); border-radius: 5px; background: var(--surface2); color: var(--text2); font: 700 11px/1 var(--nl-mono); letter-spacing: .04em; }
@@ -480,6 +485,9 @@
   .nls-table-players .nls-pcell-pos { display: inline-flex; }
   .nls-oddsbar > span:first-child { width: 56px; }
   .nls-team .nls-avatar { display: none; }
+  /* A team's tags (King, Clinched, Leader) go under its name. Beside it they left the name about one letter wide. */
+  .nls-team:has(> .nls-chip) { display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: 6px; }
+  .nls-team > .nls-chip { grid-column: 2; justify-self: start; margin-left: 0; }
   .nls-team strong { font-size: 14px; }
   /* The per-row message button took the width the team names need on a phone (polish pass, 2026-12-01: names broke
      mid-word and were cut). Managers are a tap away on Matchup and on the team's card. */
@@ -759,8 +767,9 @@
 
 /* Filled position badges (Sleeper): the tone colour as the fill, dark ink on top. */
 .nls-pos[data-tone=qb], .nls-pos[data-tone=rb], .nls-pos[data-tone=wr], .nls-pos[data-tone=te], .nls-pos[data-tone=k] { border-color: transparent; color: #0b1020; font-weight: 800; }
-/* Light mode deepens those tones, so its ink flips: dark on them was 2.6:1. */
-html[data-mode='light'] .nls-pos:is([data-tone=qb], [data-tone=rb], [data-tone=wr], [data-tone=te], [data-tone=k]) { color: #fff; }
+/* Light mode deepens those tones, so its ink flips: dark on them was 2.6:1. Not inside an always-dark frame
+   (.af-draft-dark, today the Zombie tabs), where the tones stay bright. */
+html[data-mode='light'] .nls-pos:is([data-tone=qb], [data-tone=rb], [data-tone=wr], [data-tone=te], [data-tone=k]):where(:not(.af-draft-dark *)) { color: #fff; }
 .nls-pos[data-tone=qb] { background: var(--nl-pos-qb); }
 .nls-pos[data-tone=rb] { background: var(--nl-pos-rb); }
 .nls-pos[data-tone=wr] { background: var(--nl-pos-wr); }
@@ -959,9 +968,9 @@ details[open] > .nls-fold-summary::after { content: 'Hide ▴'; }
 .nls-week-alert-names { margin: 0; color: #fdba74; font-size: 13px; line-height: 1.4; }
 .nls-week-alert .nls-week-alert-btn { justify-self: start; cursor: pointer; min-height: 48px; padding: 0 22px; border: 0; border-radius: 12px; background: #d6105a; color: #ffffff; font-size: 15px; font-weight: 700; }
 .nls-week-alert .nls-week-alert-btn:hover { background: #be0e50; }
-html[data-mode="light"] .nls-week-alert { border-color: #fdba74; background: #fff7ed; }
-html[data-mode="light"] .nls-week-alert-title { color: #9a3412; }
-html[data-mode="light"] .nls-week-alert-names { color: #c2410c; }
+html[data-mode="light"] .nls-week-alert:where(:not(.af-draft-dark *)) { border-color: #fdba74; background: #fff7ed; }
+html[data-mode="light"] .nls-week-alert-title:where(:not(.af-draft-dark *)) { color: #9a3412; }
+html[data-mode="light"] .nls-week-alert-names:where(:not(.af-draft-dark *)) { color: #c2410c; }
 .nls-card.nls-week-door { padding: 4px 18px; }
 .nls-week-door > summary { min-height: 52px; margin: 0; }
 .nls-week-door[open] { padding-bottom: 18px; }
@@ -1006,3 +1015,10 @@ html[data-mode="light"] .nls-week-alert-names { color: #c2410c; }
 .nls-ir-return a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .nls-ir-return-tag { white-space: nowrap; font-size: 11px; }
 .nls li[data-ir-return] { scroll-margin-top: 104px; box-shadow: inset 3px 0 #5aa8ff; background: color-mix(in srgb, #1d77cd 14%, var(--surface)); }
+
+/* King of the Hill (2026-12-24): "King +10" beside the King's score, wherever his score is drawn. */
+.nls-crown { display: inline-flex; align-items: center; gap: 4px; width: fit-content; color: var(--gold, var(--warn)); font-size: 12px; font-weight: 700; line-height: 1.3; white-space: nowrap; }
+.nls-crown svg { flex: none; }
+.nls-lp-side[data-align=right] > .nls-crown { justify-self: end; }
+.nls-board-line > .nls-crown { margin-right: auto; font-family: inherit; }
+.nls-side[data-side=right] .nls-crown { margin-left: auto; }

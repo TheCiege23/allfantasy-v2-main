@@ -42,7 +42,7 @@ export type LineupPlan =
       beforeStarterIds: string[]
       afterStarterIds: string[]
     }
-  | { ok: false; reason: string }
+  | { ok: false; reason: string; /** Set when the fix is not a different swap: save the lineup once, or nothing to do. */ code?: 'needs_save' | 'already_set' }
 
 const SECTIONS = ['starters', 'bench', 'ir', 'taxi', 'devy'] as const
 type Section = (typeof SECTIONS)[number]
@@ -186,7 +186,7 @@ export function planLineupMoves(args: {
       ? (pd.lineup_sections as Record<string, unknown>)
       : null
   if (!pd || !rawSections) {
-    return { ok: false, reason: 'This team has no saved lineup to edit yet — set it once in the Roster tab first.' }
+    return { ok: false, code: 'needs_save', reason: 'This team has no saved lineup to edit yet — set it once in the Roster tab first.' }
   }
 
   const where = new Map<string, Section>()
@@ -202,6 +202,7 @@ export function planLineupMoves(args: {
   if (!sameSet) {
     return {
       ok: false,
+      code: 'needs_save',
       reason: "This team's saved lineup doesn't list every player on the roster, so it can't be edited safely from chat — open the Roster tab and save it once there.",
     }
   }
@@ -212,6 +213,7 @@ export function planLineupMoves(args: {
   if (starterIds.length > args.slots.length) {
     return {
       ok: false,
+      code: 'needs_save',
       reason: `Your saved lineup has ${starterIds.length} starters but this league has ${args.slots.length} starting slots — fix it in the Roster tab first.`,
     }
   }
@@ -238,7 +240,7 @@ export function planLineupMoves(args: {
     }
   }
   if (moveIn.length === 0 && moveOut.length === 0) {
-    return { ok: false, reason: 'Your lineup is already set that way — nothing to change.' }
+    return { ok: false, code: 'already_set', reason: 'Your lineup is already set that way — nothing to change.' }
   }
 
   const outSet = new Set(moveOut)

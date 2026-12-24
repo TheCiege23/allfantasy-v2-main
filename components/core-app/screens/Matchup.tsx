@@ -36,6 +36,7 @@ import { ReserveRows, SeriesHistory } from './MatchupDetails'
 import { injuryTag } from '@/lib/injuries/afInjuryTag'
 import { useMessages } from '@/components/i18n/useMessages'
 import { matchupScreenMessages } from '@/lib/core-app/messages/matchupScreen'
+import { matchupDetailsMessages } from '@/lib/core-app/messages/matchupDetails'
 import { lineupHoles, swingGame, toWin, type WeekState } from '@/lib/core-app/matchupInsights'
 
 /* The one "More detail" fold's note line (2026-11-20). */
@@ -426,6 +427,7 @@ export function Matchup({ data }: MatchupProps) {
   const g = useMessages(matchupGuideMessages)
   /* The head-to-head branch below (not empty, not an elimination league): the history's own condition. */
   const md = useMessages(matchupMoreDetailMessages)
+  const details = useMessages(matchupDetailsMessages)
   const inHeadToHead = !data.league.elimination && (data.teams.available || data.lineups.available)
   const pWin = data.winProbability.available ? data.winProbability.data.pWin : null
   const head = matchupHeadline({ weekState, scored, projected, pWin })
@@ -819,16 +821,18 @@ export function Matchup({ data }: MatchupProps) {
           {data.lineups.available ? <BoardTip live={data.playerScoring.available} /> : null}
         </header>
         {data.lineups.available && data.lineups.data.some(row => row.you?.defenseRank || row.opponent?.defenseRank) ? (
-          <p className="af-mu-key">DEF ranks NFL teams by fantasy points allowed per game to each position before this week. #1 allows the fewest. Green marks a favorable matchup, red a tough one.</p>
+          <p className="af-mu-key">{details.defenseKey}</p>
         ) : null}
         <LineupBoard data={data} />
-        <ReserveRows reserves={data.reserves} />
+        <ReserveRows reserves={data.reserves} sport={data.league.sport}
+          you={data.teams.available ? data.teams.data.you.teamName : null}
+          opponent={data.teams.available ? data.teams.data.opponent.teamName : null} />
       </section>
 
       </>
       )}
       {inHeadToHead ? <SeriesHistory headToHead={data.headToHead} title={g.historyTitle}
-        opponent={data.teams.available ? data.teams.data.opponent.teamName : 'Opponent'}
+        opponent={data.teams.available ? data.teams.data.opponent.teamName : details.opponent}
         season={data.week.available ? data.week.data.season : undefined} /> : null}
       <MoreDetail className="af-mu-more" testId="matchup-more" note={md.note}>
         {/* Your starters' scoring environment, from the stored odds. Self-contained: nothing off-NFL or once final. */}

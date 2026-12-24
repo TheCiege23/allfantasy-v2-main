@@ -3,6 +3,8 @@ import 'server-only'
 import { readVerifiedNbaInactiveSince, readVerifiedNbaTeam } from '@/lib/af-projections/nbaVerifiedSeasonLines'
 
 import { providerIdentityColumn } from '@/lib/player-identity/resolveProviderRosterPlayers'
+import { declaredRollingInsightsId, toDeclaredRollingInsightsId } from '@/lib/player-identity/declaredRollingInsightsId'
+import { rosteredUnderUnknownId } from '@/lib/waivers/seasonRatePool'
 import { reduceCrosswalk } from '@/lib/core-app/crosswalkRules'
 import { readEspnNcaabClassYears } from '@/lib/espn/ncaabRosterSnapshot'
 import type { TradeValuationGap } from './tradeGrade'
@@ -402,7 +404,7 @@ export async function loadSportPointsBase(args: {
   const canLinkFromRoster = provider === 'yahoo' || provider === 'espn' || (provider === 'fantrax' && sport === 'SOCCER')
   const claims = canLinkFromRoster ? providerRosterClaims(rosterRows, provider) : []
   const modeled = sport === 'SOCCER' ? await loadSoccerLines(now, column, claims)
-    : await loadSnapshotLines(sport, normalize, now, column, claims, projectionOnly ? league?.season ?? undefined : undefined)
+    : await loadSnapshotLines(sport, normalize, now, column, claims, projectionOnly ? league?.season ?? undefined : undefined, provider === 'yahoo')
   // A verified export contains actual accumulated league points and club games;
   // AF can estimate a rate from that history when component box scores are missing.
   const published = !modeled.ok && sport === 'SOCCER' && provider === 'fantrax' && league && valuation.kind === 'points'
@@ -595,14 +597,24 @@ function providerRosterClaims(rows: readonly RosterRow[], provider: string): Ros
   return [...claims.values()].filter((claim) => !conflicts.has(claim.fantraxId))
 }
 
-/** The strict name, recognized club, and role matcher is reused with this provider’s ID space. */
+/**
+ * The strict name, recognized club, and role matcher is reused with this provider’s ID space.
+ *
+ * `declared`: a Yahoo league, whose rosters write our own id for every player its import matched. That id settles
+ * who he is, so only the players still under Yahoo's key go to the matcher.
+ */
 function rosterProjectionLinks(
   sport: ProFantraxSport,
   column: RosterIdColumn,
   identities: Array<{ id: string; rollingInsightsId: string | null; canonicalName: string; currentTeam: string | null; position: string | null } & Partial<Record<NonNullable<RosterIdColumn>, string | null>>>,
-  claims: RosterClaim[],
+  allClaims: RosterClaim[],
+  declared = false,
 ): Map<string, string> {
-  const links = reduceCrosswalk(identities.map((i) => ({ from: column ? i[column] : null, to: i.id })))
+  const spelled = (i: (typeof identities)[number]) => declared
+    ? i.rollingInsightsId ? toDeclaredRollingInsightsId(i.rollingInsightsId) : null
+    : column ? i[column] : null
+  const links = reduceCrosswalk(identities.map((i) => ({ from: spelled(i), to: i.id })))
+  const claims = declared ? allClaims.filter((claim) => !declaredRollingInsightsId(claim.fantraxId)) : allClaims
   if (!claims.length) return links
   const planned = planProFantraxIdentityLinks(sport, claims, identities.map((row) => ({ ...row, fantraxId: column ? row[column] ?? null : null })))
   for (const link of planned.links) links.set(link.fantraxId, link.id)
@@ -620,7 +632,7 @@ export async function loadImportedTradeIdentityCoverage(league: { id: string; pl
   const sport = league.sport
   if (sport !== 'NBA' && sport !== 'NHL' && sport !== 'MLB' && sport !== 'SOCCER') return { rostered: ids.length, linked: 0 }
   const identities = await prisma.playerIdentityMap.findMany({ where: { sport }, select: crosswalkSelect })
-  const links = rosterProjectionLinks(sport, providerIdentityColumn(league.platform), identities, providerRosterClaims(rows, league.platform))
+  const links = rosterProjectionLinks(sport, providerIdentityColumn(league.platform), identities, providerRosterClaims(rows, league.platform), league.platform === 'yahoo')
   return { rostered: ids.length, linked: ids.filter((id) => links.has(id)).length }
 }
 
@@ -776,6 +788,7 @@ async function loadSnapshotLines(
   column: RosterIdColumn,
   claims: RosterClaim[],
   projectionSeason?: number,
+  declared = false,
 ): Promise<LinesResult> {
   /*
    * 🛑 THE NEWEST RUN'S SEASON, NEVER THE HIGHEST SEASON ON FILE. The projection writer stamps MLB with the
@@ -819,8 +832,8 @@ async function loadSnapshotLines(
       select: crosswalkSelect,
     })
     .catch(() => [])
-  const providerLinks = proSport && rosterClaims.length
-    ? rosterProjectionLinks(proSport, providerColumn, identities, rosterClaims)
+  const providerLinks = proSport && (rosterClaims.length || declared)
+    ? rosterProjectionLinks(proSport, providerColumn, identities, rosterClaims, declared)
     : providerColumn ? reduceCrosswalk(identities.map((i) => ({ from: i[providerColumn], to: i.id }))) : null
   const aliasesById = new Map(identities.map((i) => [i.id, [i.rollingInsightsId, sport === 'NBA' ? i.sleeperNbaId : i.sleeperId].filter((v): v is string => Boolean(v))]))
   const rosterAliasById = providerLinks
@@ -1078,7 +1091,12 @@ async function finishBoard(args: {
       }
       const completeRosters = args.rosterRows.length === teams && args.rosterRows.every((row) => rosteredIdsOf(row.playerData).length > 0)
       if ((!counts.size || completeRosters) && mapped / rostered.length >= MIN_ROSTER_MAPPING) {
-        const held = withUnmatchedHeld(board, onBoard, rostered.length - mapped, (p) => Boolean(p.rosterAlias))
+        // A Yahoo roster that hides a player under an id we do not know still names him, so he is held by name.
+        const hiddenByName = rosterProvider === 'yahoo'
+          ? rosteredUnderUnknownId('declaredRollingInsightsId', args.rosterRows.map((r) => r.playerData)) : null
+        const held = hiddenByName
+          ? new Set([...onBoard, ...board.filter((p) => hiddenByName(p.name)).map((p) => p.id)])
+          : withUnmatchedHeld(board, onBoard, rostered.length - mapped, (p) => Boolean(p.rosterAlias))
         replacementByPosition = replacementFromRosters(board, held, { splitPositions: counts.size > 0 })
         verifiedWire = replacementByPosition.size > 0
       }

@@ -123,8 +123,9 @@ describe('2026-09-19 league audit reproductions', () => {
       serverCounts: LEAGUE_CREATE_OPTIONS_CATALOG_V1.teamCountOptionsByConceptSport[c.id]?.NFL,
     }))
     console.log('AUDIT_NFL_MATRIX', JSON.stringify(matrix))
-    // 14 since Survivor Guilly became a catalog concept (2026-11-10).
-    expect(matrix).toHaveLength(14)
+    // 14 since Survivor Guilly became a catalog concept (2026-11-10); 15 with King of the Hill (2026-12-23).
+    expect(matrix).toHaveLength(15)
+    expect(matrix.map((row) => row.concept)).toContain('king_of_the_hill')
   })
 
   // ✅ FIXED 2026-09-24: the bootstrap now seeds the chosen preset (see

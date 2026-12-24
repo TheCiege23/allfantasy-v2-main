@@ -6,7 +6,8 @@ import { ImportV4 } from "@/components/core-app/screens/ImportV4";
 import { normalizeIncomingImportProvider } from "@/lib/import/importSearchParams";
 import { IMPORT_PROVIDER_UI_OPTIONS } from "@/lib/league-import/provider-ui-config";
 import { prisma } from "@/lib/prisma";
-import { isYahooOpenForUser } from "@/lib/yahoo/yahooAvailability";
+import { isYahooOpenForUser, isYahooPreviewUser } from "@/lib/yahoo/yahooAvailability";
+import { isFantraxRefusingLeagues } from "@/lib/league-import/fantrax/accessHold";
 import { safeInternalPathOr } from "@/lib/auth/auth-intent-resolver";
 import { isReferralCode } from "@/lib/referral/referralShareLink";
 
@@ -169,6 +170,7 @@ export default async function ImportPage(
    * is the same answer the old query-only check gave, so the floor has not
    * moved.
    */
+  const fantraxPausedRead = isFantraxRefusingLeagues();
   const yahooAuthRow = await (prisma as never as {
     leagueAuth: {
       findUnique: (args: unknown) => Promise<{ oauthToken: string | null } | null>;
@@ -195,6 +197,8 @@ export default async function ImportPage(
       yahooErrorDesc={yahooErrorDesc}
       yahooConnected={yahooConnected}
       yahooOpen={yahooOpen}
+      fantraxPaused={await fantraxPausedRead}
+      yahooAllSports={isYahooPreviewUser(session.user.id)}
       viewerEmail={session.user.email ?? null}
     />
   );

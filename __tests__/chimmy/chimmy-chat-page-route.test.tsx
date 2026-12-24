@@ -78,7 +78,7 @@ beforeEach(() => {
     leagues: [
       { id: 'L2', name: 'Zombie Beta', platform: 'ESPN', isCommissioner: true, teamCount: 10 },
       { id: 'LEG', name: 'AF Legacy 2019', platform: 'sleeper', hasUnifiedRecord: false },
-      { id: 'L1', name: 'KBFL', platform: 'sleeper', platformLeagueId: '1180', teamCount: 12 },
+      { id: 'L1', name: 'KBFL', platform: 'sleeper', sport: 'NBA', platformLeagueId: '1180', teamCount: 12 },
     ],
   })
   readChimmyAnswerAllowance.mockResolvedValue(null)
@@ -104,8 +104,8 @@ describe('/chimmy/chat on the server', () => {
     expect(props.userId).toBe('u1')
     // Played leagues only (no AF Legacy snapshot), name-sorted, shaped like /core's drawer leagues.
     expect(props.leagues).toEqual([
-      { id: 'L1', name: 'KBFL', platform: 'sleeper', platformLeagueId: '1180', isCommissioner: false, teamCount: 12 },
-      { id: 'L2', name: 'Zombie Beta', platform: 'espn', platformLeagueId: null, isCommissioner: true, teamCount: 10 },
+      { id: 'L1', name: 'KBFL', platform: 'sleeper', sport: 'NBA', platformLeagueId: '1180', isCommissioner: false, teamCount: 12 },
+      { id: 'L2', name: 'Zombie Beta', platform: 'espn', sport: null, platformLeagueId: null, isCommissioner: true, teamCount: 10 },
     ])
     expect(props.tokenCost).toBe(getTokenSpendRuleMatrixEntry('ai_chimmy_chat_message')?.tokenCost ?? null)
     expect(props.tokenCost).toEqual(expect.any(Number))

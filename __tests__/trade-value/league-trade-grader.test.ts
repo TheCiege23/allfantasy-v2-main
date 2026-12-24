@@ -370,6 +370,26 @@ describe('createLeagueTradeGrader', () => {
       expect(v.market!.letter).toBe('C')
     })
 
+    it('counts what the crown could cost a King of the Hill, from either seat, and leaves the other team’s price alone', async () => {
+      const week = new Map([['2', { points: 30, isStarter: true }], ['3', { points: 2, isStarter: true }], ['5', { points: 9, isStarter: true }]])
+      const crown = {
+        kingRosterId: 'king', lose: 0.8, lostShare: 1, dropCount: 1, sport: 'NFL', weeks: Array.from({ length: 9 }, () => week),
+        positions: new Map([['2', 'WR'], ['3', 'WR'], ['5', 'RB']]), held: ['3', '5'],
+      }
+      const grade = async (crownOn: boolean) => {
+        // The other team is the King: they hold Smith-Njigba, and would receive Drake London, the league's top scorer.
+        h.teams = { you: seat('r1', ['2']), others: [], partner: { ...seat('r2', ['3']), ...(crownOn ? { crown } : {}) }, nflSeasonLeft: 0.5 }
+        return graded(await (await createLeagueTradeGrader({ leagueId: 'L1', userId: 'u' }))!.grade({ ...deal, partner: 'r2' }))
+      }
+      const [plain, v] = [await grade(false), await grade(true)]
+      expect(v.partnerFit!.getValue).toBeLessThan(plain.partnerFit!.getValue)
+      expect(v.partnerFit!.giveValue).toBe(plain.partnerFit!.giveValue)
+      expect(v.partnerFit!.moves.find((m) => m.name === 'Drake London')!.reasons).toContain('this player could go to waivers if they lose the crown')
+      expect(v.standingNotes).toEqual({ partner: 'They wear the crown, and the chance of losing it each week is about 80%. Losing it sends their top scorer to waivers, so big scorers are worth a little less to them.' })
+      // Nothing about the viewer's own grade or the league's own value moves.
+      expect([v.letter, v.percentDiff, v.rosterFit, v.market]).toEqual([plain.letter, plain.percentDiff, plain.rosterFit, plain.market])
+    })
+
     it('never reads the teams for a completed trade or a grade with no viewer', async () => {
       h.teams = { you: seat('r1', ['2'], contending), others: [], partner: seat('r2', ['3'], rebuilding), nflSeasonLeft: 1 }
       const v = graded(await (await createLeagueTradeGrader({ leagueId: 'L1', userId: 'u' }))!.grade({ ...deal, viewerSide: false }))

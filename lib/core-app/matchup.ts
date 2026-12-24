@@ -1,11 +1,14 @@
 import 'server-only'
 import { loadDefenseVsPositionRanks } from '@/lib/redraft/nflRosterOutlook'
 import type { OpponentRank } from '@/lib/redraft/nflRosterOutlookModel'
-import { reserveSlots, seriesRecord, seasonPair } from './dynastyMatchup'
+import { reserveSlots, seriesRecord, seasonPair, type MatchupReserves, type ReservePlayer, type SeriesMeeting } from './dynastyMatchup'
+import { longerAbsence } from './playerStatusTag'
 import { getGameWeather, type GameWeather } from './gameWeather'
 
 import { prisma } from '@/lib/prisma'
 import { sleeperLookupId, withTeamDefenseIds } from './rosterIdCrosswalk'
+import { playoffStartWeek } from './seasonTimeline'
+import { storedPlayoffStarts } from './storedPlayoffStarts'
 import { lineupCrosswalkToSleeperIds, lineupRegistryNames, type LineupRegistryName } from './lineupCrosswalk'
 import { ownPointsByPlayer } from './matchupOwnPoints'
 import { extractScoringSettings } from '@/lib/projections/leagueScoring'
@@ -24,6 +27,12 @@ import { weeklyFormat } from './weeklyCapabilities'
 import { loadMatchupSides, matchupLivePoints } from './matchupWinInputs'
 import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import { assignLineupToSlots, expandSlotCountTemplate, startingSlotTemplate } from './rosterSlots'
+import { canStartIn } from './seatEligibility'
+import { isFootball, startingSeats } from './slotEligibility'
+import { registryStatusKey } from './registryInjuryStatus'
+import { importedSeats } from '@/lib/league-import/importedPlayerMetadata'
+import { proTeamCode, type ProFantraxSport } from '@/lib/player-identity/proFantraxIdentityPlan'
+import { isDailyFormSport } from '@/lib/projections/dailySportForm'
 import { identityGapNote } from './identityGap'
 import { resolveSourceLink, type SourceLink } from '@/lib/league-links/sourceLinkResolver'
 import { fantraxSourceLeagueIds, linkableSourceLeagueId } from '@/lib/league-links/resolveSourceLinkForLeague'
@@ -389,14 +398,15 @@ export type MatchupData = {
     you: { upcoming: number; live: number; final: number; unknown: number }
     opponent: { upcoming: number; live: number; final: number; unknown: number }
   } | null
-  reserves?: { you: string[]; opponent: string[]; capacity: number }
+  /** Both teams' injured reserve and taxi, with who each player is and why he is out. */
+  reserves?: MatchupReserves
   /** Scored meetings for this roster pair and verified previous owner pairs. */
   headToHead?: {
     seasons?: number[]
     wins: number
     losses: number
     ties: number
-    meetings: Array<{ season: number; week: number; you: number; them: number }>
+    meetings: SeriesMeeting[]
   } | null
   /** The neighbouring weeks this league has results stored for, for the week picker. */
   weekNav?: { prev: number | null; next: number | null } | null
@@ -422,6 +432,8 @@ export function headToHeadFrom(
   rows: ReadonlyArray<H2HRow>,
   mineId: string,
   exclude: { season: number; week: number },
+  /** The first playoff week by season, so a playoff meeting can say so. A season not in it is untagged. */
+  playoffStarts?: ReadonlyMap<number, number>,
 ): NonNullable<MatchupData['headToHead']> {
   const byWeek = new Map<string, { mine?: H2HRow; theirs?: H2HRow }>()
   for (const r of rows) {
@@ -432,11 +444,15 @@ export function headToHeadFrom(
     else slot.theirs = r
     byWeek.set(key, slot)
   }
-  const meetings: Array<{ season: number; week: number; you: number; them: number }> = []
+  const meetings: SeriesMeeting[] = []
   for (const { mine: a, theirs: b } of byWeek.values()) {
     if (!a || !b || a.matchupId == null || a.matchupId !== b.matchupId) continue
     if (a.pointsFor === 0 && b.pointsFor === 0) continue
-    meetings.push({ season: a.seasonYear, week: a.week, you: a.pointsFor, them: b.pointsFor })
+    const start = playoffStarts?.get(a.seasonYear)
+    meetings.push({
+      season: a.seasonYear, week: a.week, you: a.pointsFor, them: b.pointsFor,
+      ...(start != null && a.week >= start ? { playoff: true } : {}),
+    })
   }
   return seriesRecord(meetings)
 }
@@ -602,6 +618,7 @@ async function buildMatchupData(
         sourceLeagueId: linkLeagueId,
         leagueName: leagueDisplayName(league.name),
         season: league.season,
+        sport,
         action: 'matchup',
       }),
       /* Set once the user's team is known, below. */
@@ -674,6 +691,7 @@ async function buildMatchupData(
         {
           id: league.id,
           platform: league.platform,
+          sport,
           platformLeagueId,
           season: league.season,
           name: league.name,
@@ -857,13 +875,18 @@ async function buildMatchupData(
         }))
         .then(async (rowsAll) => {
           const opponent = (await teamsRead).find(t => String(t.externalId) === opponentRow.rosterId)
-          const earlier = platform === 'sleeper' && myTeam.platformUserId && opponent?.platformUserId
-            ? await previousMeetings(league.id, latest.seasonYear, myTeam.platformUserId,
-                opponent.platformUserId, mine.rosterId, opponentRow.rosterId).catch(() => [])
-            : []
+          const [earlier, starts] = platform === 'sleeper' && myTeam.platformUserId && opponent?.platformUserId
+            ? await Promise.all([
+                previousMeetings(league.id, latest.seasonYear, myTeam.platformUserId,
+                  opponent.platformUserId, mine.rosterId, opponentRow.rosterId).catch(() => []),
+                storedPlayoffStarts(league.id),
+              ])
+            : [[], new Map<number, number>()]
+          const thisStart = playoffStartWeek(league.settings)
+          if (thisStart != null) starts.set(latest.seasonYear, thisStart)
           const verified = new Set(earlier.map(row => row.seasonYear))
           const history = [...rowsAll.filter(row => !verified.has(row.seasonYear)), ...earlier]
-          const record = headToHeadFrom(history, mine.rosterId, { season: latest.seasonYear, week: latest.week })
+          const record = headToHeadFrom(history, mine.rosterId, { season: latest.seasonYear, week: latest.week }, starts)
           return { ...record, seasons: [...new Set(history.map(row => row.seasonYear))].sort() }
         })
         .catch(() => null))
@@ -966,19 +989,25 @@ async function buildMatchupData(
    * one lookup would silently break the score join.
    */
   const ir = sideProjections?.reserves
-  const identityIds = [...new Set([...scoreIds, ...(ir?.you ?? []), ...(ir?.opponent ?? [])])]
+  const parkedIds = ir ? [...ir.you.ir, ...ir.you.taxi, ...ir.opponent.ir, ...ir.opponent.taxi] : []
+  const identityIds = [...new Set([...scoreIds, ...parkedIds])]
   const playerCrosswalk = identityIds.length
     ? await timer.time('crosswalk', lineupCrosswalkToSleeperIds(league.platform, sport, identityIds).catch(
         () => new Map<string, string>(),
       ))
     : new Map<string, string>()
-  /* A Fantrax starter the crosswalk could not translate is still named, from the registry (see lineupCrosswalk.ts). */
-  const untranslatedIds = identityIds.filter((id) => !playerCrosswalk.has(id))
-  const registryNames = untranslatedIds.length
-    ? await timer.time('registryNames', lineupRegistryNames(league.platform, sport, untranslatedIds, platformLeagueId).catch(
-        () => new Map<string, LineupRegistryName>(),
-      ))
-    : new Map<string, LineupRegistryName>()
+  /* A starter the crosswalk could not translate is still named, from the registry (see lineupCrosswalk.ts). The
+     projections already read the starters of a sport with no Sleeper ids, for their injuries. */
+  const alreadyNamed = sideProjections?.registryNames ?? new Map<string, LineupRegistryName>()
+  const untranslatedIds = identityIds.filter((id) => !playerCrosswalk.has(id) && !alreadyNamed.has(id))
+  const registryNames = new Map([
+    ...alreadyNamed,
+    ...(untranslatedIds.length
+      ? await timer.time('registryNames', lineupRegistryNames(league.platform, sport, untranslatedIds, platformLeagueId).catch(
+          () => new Map<string, LineupRegistryName>(),
+        ))
+      : []),
+  ])
   /* ⚠ ESPN D/ST ids (`-16002` is BUF) are not in the player crosswalk; the id alone names the club. */
   const sleeperIdByRosterId = String(sport ?? 'NFL').toUpperCase() === 'NFL'
     ? withTeamDefenseIds(league.platform, playerCrosswalk, identityIds.map((playerId) => ({ playerId })))
@@ -1001,7 +1030,8 @@ async function buildMatchupData(
           where: { sport: String(sport ?? 'NFL').toUpperCase(), sleeperId: { in: lookupIds } },
           // `sport` is required by `composePlayerIdentities` — it gates the NFL-only
           // club fold, and omitting it would silently leave every club unfolded.
-          select: { sleeperId: true, name: true, position: true, team: true, sport: true, imageUrl: true, source: true, fetchedAt: true },
+          // `status` is Sleeper's own roster word, the one place "Injured Reserve" is kept once the feed says "Out".
+          select: { sleeperId: true, name: true, position: true, team: true, sport: true, imageUrl: true, source: true, fetchedAt: true, status: true },
         })
         .catch(() => [])
     : Promise.resolve([]))
@@ -1288,8 +1318,11 @@ async function buildMatchupData(
       }
     }
     const identity = identityBy.get(entry.playerId)
-    // Name, position and club only: with no Sleeper id there is no headshot, injury status or box score to attach.
-    const registry = identity ? undefined : registryNames.get(entry.playerId)
+    // With no Sleeper id there is no box score to attach; the registry names him, or else the import did.
+    const registry: LineupRegistryName | undefined = identity
+      ? undefined
+      : registryNames.get(entry.playerId) ?? sideProjections?.importedNames?.[entry.playerId]
+    const statusKey = sleeperLookupId(league.platform, entry.playerId, sleeperIdByRosterId, sport) ?? registryStatusKey(entry.playerId)
     return {
       playerId: entry.playerId,
       /*
@@ -1307,10 +1340,12 @@ async function buildMatchupData(
        * distinct values in production; `teamLogoUrl` would hand
        * "KANSAS CITY CHIEFS" to the CDN resolver and get nothing back.
        */
-      team: normalizeTeamAbbrev(identity?.team ?? registry?.team),
+      team: registry && isDailyFormSport(sport)
+        ? proTeamCode(String(sport).toUpperCase() as ProFantraxSport, registry.team) ?? registry.team
+        : normalizeTeamAbbrev(identity?.team ?? registry?.team),
       sport,
       // Already vetted by `asHeadshotUrl` when the identity was composed.
-      imageUrl: identity?.imageUrl ?? null,
+      imageUrl: identity?.imageUrl ?? registry?.imageUrl ?? null,
       projected: entry.projected,
       afEngine: entry.afEngine ?? null,
       actual: actualBy.get(entry.playerId) ?? null,
@@ -1318,13 +1353,9 @@ async function buildMatchupData(
       unavailable: entry.unavailable ?? null,
       gameState: gameStateOf(entry),
       /* Only alongside a player who is still available — "OUT" already says the rest. */
-      injuryDetail: sideProjections?.injuryDetails?.[sleeperLookupId(league.platform, entry.playerId, sleeperIdByRosterId, sport) ?? ''],
-      designation: entry.unavailable === 'out'
-        ? sideProjections?.outBySleeperId?.[sleeperLookupId(league.platform, entry.playerId, sleeperIdByRosterId, sport) ?? '']
-        : null,
-      injury: !entry.unavailable && identity
-        ? atRisk[sleeperLookupId(league.platform, entry.playerId, sleeperIdByRosterId, sport) ?? ''] ?? null
-        : null,
+      injuryDetail: sideProjections?.injuryDetails?.[statusKey],
+      designation: entry.unavailable === 'out' ? sideProjections?.outBySleeperId?.[statusKey] : null,
+      injury: !entry.unavailable && (identity || registry) ? atRisk[statusKey] ?? null : null,
       ...fixtureOf(normalizeTeamAbbrev(identity?.team ?? registry?.team), identity?.position ?? registry?.position),
       ...finalLines(entry, identity ? sleeperLookupId(league.platform, entry.playerId, sleeperIdByRosterId, sport) : null, identity?.team ?? registry?.team),
     }
@@ -1350,7 +1381,12 @@ async function buildMatchupData(
          * SLOT:COUNT shape, rightly), so each side is PLACED into the league's own slot list instead
          * and the two are paired slot by slot. A Sleeper template and a native lineup never reach this.
          */
-        const leagueSlots = template || isNativePlatform(league.platform) ? null : expandSlotCountTemplate(league.settings)
+        const leagueSlots = template || isNativePlatform(league.platform)
+          ? null
+          : isFootball(sport)
+            ? expandSlotCountTemplate(league.settings)
+            // Football's list has no "1B" and no "IL+", and one such slot refused a whole baseball lineup.
+            : startingSeats(league.settings, sport)
         if (leagueSlots) {
           const place = (line: typeof yourLine, slotById: Record<string, string> | null | undefined) =>
             assignLineupToSlots(
@@ -1359,6 +1395,12 @@ async function buildMatchupData(
               (c) => slotById?.[c.entry.playerId],
               (c) => (c.cell && !c.cell.empty ? c.cell.position : null),
               sport,
+              isFootball(sport)
+                ? undefined
+                : (slot, c) => canStartIn(slot, {
+                    position: c.cell?.position,
+                    eligibleSlots: importedSeats(sideProjections.importedNames?.[c.entry.playerId]),
+                  }, sport),
             )
           const mine = place(yourLine, sideProjections.you.slotById)
           const theirs = place(oppLine, sideProjections.opponent.slotById)
@@ -1488,9 +1530,29 @@ async function buildMatchupData(
   }
 
   /* Head to head with this opponent — started beside the team list above; see the note there. */
-  const reserveName = (id: string) => identityBy.get(id)?.name ?? registryNames.get(id)?.name ??
-    (id.startsWith('name:') ? id.split(':')[1] : 'Player ' + id)
-  const reserves = ir ? reserveSlots(league.settings, ir.you.map(reserveName), ir.opponent.map(reserveName)) : undefined
+  const rosterStatus = new Map(identityRows.flatMap((r) => (r.source === 'sleeper' && r.status ? [[r.sleeperId, r.status] as const] : [])))
+  const parkedPlayer = (id: string): ReservePlayer => {
+    const who = identityBy.get(id) ?? registryNames.get(id) ?? sideProjections?.importedNames?.[id]
+    // A descriptor the importer wrote when it had no id: "name:Lamar Jackson:QB:BAL".
+    const [, name, position, team] = id.startsWith('name:') ? id.split(':') : []
+    const lookup = sleeperLookupId(league.platform, id, sleeperIdByRosterId, sport)
+    const now = sideProjections?.parkedStatus?.[id]
+    return {
+      id,
+      sleeperId: identityBy.has(id) ? lookup : null,
+      name: who?.name ?? name ?? null,
+      position: displayPosition(who?.position ?? position),
+      team: identityBy.has(id) || !who ? normalizeTeamAbbrev(who?.team ?? team) : who.team ?? null,
+      imageUrl: identityBy.get(id)?.imageUrl ?? registryNames.get(id)?.imageUrl ?? null,
+      status: longerAbsence(now?.status, lookup ? rosterStatus.get(lookup) : null),
+      detail: now?.detail ?? null,
+    }
+  }
+  const reserves = ir ? reserveSlots(
+    { taxiSlots: league.taxiSlots, ...(league.settings as object | null) },
+    { ir: ir.you.ir.map(parkedPlayer), taxi: ir.you.taxi.map(parkedPlayer) },
+    { ir: ir.opponent.ir.map(parkedPlayer), taxi: ir.opponent.taxi.map(parkedPlayer) },
+  ) : undefined
   const headToHead: MatchupData['headToHead'] = await headToHeadRead
 
   if (!anyPoints) {

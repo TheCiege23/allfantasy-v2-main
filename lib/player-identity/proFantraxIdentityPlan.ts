@@ -55,7 +55,7 @@ const NBA_TEAMS: Record<string, string[]> = {
 }
 
 const NHL_TEAMS: Record<string, string[]> = {
-  ANA: ['Anaheim Ducks'], BOS: ['Boston Bruins'], BUF: ['Buffalo Sabres'], CGY: ['Calgary Flames', 'CAL'],
+  ANA: ['Anaheim Ducks', 'ANH'], BOS: ['Boston Bruins'], BUF: ['Buffalo Sabres'], CGY: ['Calgary Flames', 'CAL'],
   CAR: ['Carolina Hurricanes'], CHI: ['Chicago Blackhawks'], COL: ['Colorado Avalanche'], CBJ: ['Columbus Blue Jackets', 'CLS'],
   DAL: ['Dallas Stars'], DET: ['Detroit Red Wings'], EDM: ['Edmonton Oilers'], FLA: ['Florida Panthers', 'FLO'],
   LAK: ['Los Angeles Kings', 'LA'], MIN: ['Minnesota Wild'], MTL: ['Montreal Canadiens', 'MON'], NSH: ['Nashville Predators', 'NAS'],

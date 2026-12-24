@@ -4,7 +4,8 @@ import { prisma } from '@/lib/prisma'
 import { saveYahooOfferReviewCache } from './yahooOfferReviewCache'
 import { toDeclaredSleeperId } from '@/lib/core-app/declaredSleeperId'
 import { isYahooPlayerKey } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotPlayerIds'
-import { resolveNflPlayerRefs } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotPlayerIdResolver'
+import { resolveNflPlayerRefs, resolveYahooProPlayerRefs } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotPlayerIdResolver'
+import { yahooProSport } from '@/lib/league-import/yahoo/yahooProSports'
 import { fetchYahooPendingTrades } from '@/lib/league-import/yahoo/YahooLeagueFetchService'
 import type { PendingProviderTrade, PendingTradeAsset } from './scanPendingSleeperTrades'
 
@@ -88,9 +89,10 @@ export function splitYahooTradeForTeam(args: {
 }
 
 /**
- * The offered players' ids as this league's rosters store them: `sleeper:<id>` for a player the import
- * could identify (`resolveYahooConnectedPlayerIds`), Yahoo's own key for anyone else. An offer left in
- * Yahoo's keys would name players who are on no stored roster. NFL only, like the import.
+ * The offered players' ids as this league's rosters store them: `sleeper:<id>` (NFL) or
+ * `rolling_insights:<id>` (basketball, baseball, hockey) for a player the import could identify
+ * (`resolveYahooConnectedPlayerIds`), Yahoo's own key for anyone else. An offer left in Yahoo's keys would
+ * name players who are on no stored roster.
  */
 async function rosterIdsForOffers(leagueId: string, trades: readonly YahooTrade[]): Promise<Map<string, string>> {
   const named = new Map(trades.flatMap((t) => Object.entries(t.players ?? {})))
@@ -98,6 +100,8 @@ async function rosterIdsForOffers(leagueId: string, trades: readonly YahooTrade[
     isYahooPlayerKey(id) ? [{ id, name: p.name, position: p.position ?? '', team: p.team ?? '' }] : [])
   if (refs.length === 0) return new Map()
   const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true } })
+  const pro = yahooProSport(league?.sport)
+  if (pro) return (await resolveYahooProPlayerRefs(pro, refs)).ids
   if (String(league?.sport ?? '').toUpperCase() !== 'NFL') return new Map()
   const found = await resolveNflPlayerRefs(refs)
   return new Map([...found].map(([id, sleeperId]) => [id, toDeclaredSleeperId(sleeperId)]))

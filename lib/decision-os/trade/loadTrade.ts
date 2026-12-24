@@ -242,6 +242,7 @@ function originFor(args: {
           sourceLeagueId: args.league.platformLeagueId,
           leagueName: args.league.name,
           season: args.league.season,
+          sport: args.league.sport,
           screen: 'trade',
         })
       : null
@@ -399,7 +400,7 @@ export async function loadTrade(
     space = playerIdSpaceFor({ platform: league.platform, sport: league.sport })
   } else if (args.ref.provider === 'yahoo' && args.ref.completed) {
     if (platformOf(league) !== 'yahoo' || !(await isCommissioner())) return PRIVATE_REFUSAL
-    const recorded = await d.loadCompletedYahooTrade?.(league.id, args.ref.providerTradeId).catch(() => null)
+    const recorded = await d.loadCompletedYahooTrade?.(league.id, args.ref.providerTradeId, league.sport).catch(() => null)
     if (!recorded) return refuse('not_found', 'The Yahoo trade has no complete settled record for review.')
     const sides = twoSides(recorded.assets)
     if (!sides.ok) return sides

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { chimmyAsk, inactiveListClock, leagueCall } from '@/lib/core-app/leagueCall'
+import { canSwapNow, chimmyAsk, inactiveListClock, leagueCall } from '@/lib/core-app/leagueCall'
 import type { LeagueImpact, ReplacementOption } from '@/lib/core-app/playerImpact'
 
 /*
@@ -39,6 +39,20 @@ describe('leagueCall', () => {
     ]
     const c = leagueCall({ impact: impact({ replacements: { available: true, data: options } }), player: HIM, readinessTone: 'bad', kickoffs: KICKOFFS, nowIso: NOW })
     expect(c).toMatchObject({ kind: 'sit', tone: 'bad', headline: 'Sit him — start Tucker Kraft', swap: { startId: 'ok', benchId: '10236' } })
+  })
+
+  it('can be swapped from here only when AllFantasy sets the lineup and the advice is to change it', () => {
+    const replacements = { available: true, data: [opt({ playerId: 'ok', name: 'Tucker Kraft', delta: -1 })] } as LeagueImpact['replacements']
+    const at = (o: Partial<LeagueImpact>, readinessTone: 'bad' | 'warn' | null) =>
+      canSwapNow(leagueCall({ impact: impact({ replacements, ...o }), player: HIM, readinessTone, kickoffs: KICKOFFS, nowIso: NOW }))
+    expect(at({ swapRosterId: 'r1' }, 'bad')).toBe(true)
+    // Another platform sets it.
+    expect(at({ swapRosterId: null }, 'bad')).toBe(false)
+    expect(at({}, 'bad')).toBe(false)
+    // Questionable: he has a fallback, but the call is to keep him in.
+    expect(at({ swapRosterId: 'r1' }, 'warn')).toBe(false)
+    // Nobody can come in.
+    expect(at({ swapRosterId: 'r1', replacements: { available: true, data: [] } }, 'bad')).toBe(false)
   })
 
   it('sit a healthy starter only when a movable bench player out-projects him HERE', () => {

@@ -133,12 +133,13 @@ describe('planLineupMoves', () => {
     const pd = roster()
     pd.players.push('ghost')
     const r = plan([{ playerId: 'rb4', to: 'starters' }, { playerId: 'rb2', to: 'bench' }], pd)
-    expect(r).toEqual({ ok: false, reason: expect.stringMatching(/doesn't list every player/) })
+    expect(r).toEqual({ ok: false, code: 'needs_save', reason: expect.stringMatching(/doesn't list every player/) })
   })
 
   it('refuses a roster with no saved lineup at all', () => {
     expect(plan([{ playerId: 'rb4', to: 'starters' }], { players: ['rb4'] })).toEqual({
       ok: false,
+      code: 'needs_save',
       reason: expect.stringMatching(/no saved lineup/),
     })
   })
@@ -146,6 +147,7 @@ describe('planLineupMoves', () => {
   it('says so when nothing would change', () => {
     expect(plan([{ playerId: 'rb1', to: 'starters' }, { playerId: 'rb4', to: 'bench' }])).toEqual({
       ok: false,
+      code: 'already_set',
       reason: expect.stringMatching(/already set that way/),
     })
   })

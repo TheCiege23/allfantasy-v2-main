@@ -19,6 +19,7 @@ import { PaidBadge } from '@/components/league/dues/PaidBadge'
 import { CommissionerMemberTools, ResetDraftAction } from './CommissionerMemberTools'
 import { ScheduleToolsCard } from '@/components/league-settings/ScheduleToolsCard'
 import { LeagueOpsList } from './LeagueOpsList'
+import { KingOfTheHillSummary } from './KingOfTheHillCard'
 import { CommissionerLineupPolicy } from './MyLeaguePreferences'
 import { LeagueOpsEditor } from './LeagueOpsEditor'
 import { CommissionerSnapshot } from '@/components/core-app/commissioner/CommissionerSnapshot'
@@ -79,6 +80,8 @@ export type HubViewData = {
   leagueId: string
   kind: HubKind
   pirateVariant?: boolean
+  /** A Redraft or Keeper league with the King of the Hill crown on top (lib/king-of-the-hill). */
+  kingOfTheHill?: boolean
   leagueName: string
   leagueAvatarUrl: string | null
   sport: string | null
@@ -1957,6 +1960,13 @@ function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks
       <Card id="waivers" fold="closed" title={data.kind === 'zombie' ? 'Free Agency' : 'Waiver Settings'} action={<EditButton show={edit} onClick={() => cb.onOpenEditor('waivers')} />}>
         {data.waivers === undefined ? <Loading /> : <GroupGrid groups={data.waivers} canEdit={edit} busyField={busyField} onToggle={cb.onToggleSetting} onSet={cb.onSetSetting} />}
       </Card>
+
+      {data.kingOfTheHill && !data.importedFrom ? (
+        <Card id="koth" fold="open" title="King of the Hill" sub="One team wears the crown. Everyone plays to take it." action={<EditButton show={edit} onClick={() => cb.onOpenEditor('koth-rules')} />}>
+          {/* Re-read when its editor closes, so the card shows the rules that were just saved. */}
+          <KingOfTheHillSummary leagueId={data.leagueId} refreshKey={inline?.open?.card === 'koth' ? 1 : 0} />
+        </Card>
+      ) : null}
 
       {data.typeRules === undefined || data.typeRules.length ? (
         <Card id="rules" fold="closed" title={meta.rulesTitle} sub={meta.blurb} action={<EditButton show={edit} onClick={() => cb.onOpenEditor(rulesEditorFor(data.kind))} />}>

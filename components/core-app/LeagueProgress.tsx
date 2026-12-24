@@ -131,7 +131,8 @@ export function ProgressPill({ value }: { value?: Progress | null }) {
       style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0, gap: 4, marginInlineStart: 5,
         padding: '3px 7px', borderRadius: 20, verticalAlign: 'middle', whiteSpace: 'nowrap',
         background: 'color-mix(in srgb, ' + color + ' 12%, #0a1222)', color,
-        fontFamily: style.font, fontWeight: 800, fontSize: 12,
+        // Impact, Papyrus and the rest have one weight; without this the browser fakes 800 and smears 12px letters.
+        fontFamily: style.font, fontWeight: 800, fontSynthesis: 'style', fontSize: 12,
         fontStyle: format === 'survivor' ? 'italic' : 'normal', lineHeight: '13px',
         textTransform: 'uppercase', letterSpacing: format.includes('guillotine') ? '.7px' : '.1px' }}>
       {state === 'won' || (state === 'playing' && !label.startsWith('Bowl')) ? <span aria-hidden>🏆</span> : null}

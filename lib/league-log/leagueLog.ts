@@ -423,6 +423,15 @@ export const LOG_ACTIONS: Record<string, Action> = {
       }
     },
   },
+  // Written when a seat is emptied, so Chimmy can follow how that manager ran the team (lib/inactive-manager).
+  'chimmy.former_manager_seat_released': {
+    category: 'rosters',
+    members: false,
+    line: (ctx) => {
+      const name = str(obj(ctx.row.metadata).teamName)
+      return { en: `The manager of ${name ?? 'a team'} left, and the team is open`, es: `El mánager de ${name ?? 'un equipo'} se fue y el equipo está libre` }
+    },
+  },
   // Inactive manager mode (lib/inactive-manager): the league should know who is setting a team's lineup.
   'inactive_manager_mode.on': {
     category: 'rosters',

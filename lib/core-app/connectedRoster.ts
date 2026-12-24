@@ -2,6 +2,7 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { asHeadshotUrl } from './playerIdentityCompose'
 import { teamLogoUrl } from './teamLogo'
+import { declaredRollingInsightsId } from '@/lib/player-identity/declaredRollingInsightsId'
 import { loadCollegeTeamIndex } from '@/lib/sport-teams/collegeTeamIndexStore'
 import { resolveFantraxCollegeTeam } from '@/lib/sport-teams/fantraxCollegeTeam'
 import {
@@ -43,7 +44,8 @@ export async function connectedRosterPlayers(platform: string, sport: string, ra
   const directory = normalizedSport === 'NCAAF' ? await loadCollegeTeamIndex().catch(() => null) : null
   const identities = await resolveRosterPlayerIdentities(platform, normalizedSport, ids)
 
-  if (platform !== 'fantrax') {
+  /* A connected Yahoo league of another sport resolves through the registry too, so it reads faces the same way. */
+  if (platform !== 'fantrax' && !ids.some((id) => declaredRollingInsightsId(id))) {
     return ids.map((id) => {
       const p = identities.get(id)
       return { id, name: p?.name ?? `Player ${id}`, position: p?.position ?? null, team: p?.team ?? null,

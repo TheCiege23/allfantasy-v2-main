@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { normalizePlayerName } from '@/lib/team-abbrev'
+import { yahooRosterPlayerId } from '@/lib/league-import/yahoo/yahooRosterPlayerId'
 
 /**
  * Who should hear about a piece of player news — resolved from IDENTITY, never from a name
@@ -281,11 +282,9 @@ export type PlayerNewsRecipients = {
 /**
  * Imported platforms whose ATHLETE ids we can match, and the identity column that holds them.
  *
- * ⚠ YAHOO IS ABSENT AND THAT IS A DATA GAP, NOT AN OVERSIGHT. `PlayerIdentityMap` has no Yahoo
- * player-id column at all, so a Yahoo roster's player ids cannot be matched to a canonical
- * athlete by any means available here. Yahoo rosters are therefore never searched, and that is
- * reported in `unsearchedPlatforms` rather than being indistinguishable from "no Yahoo manager
- * rosters this player".
+ * Yahoo is not in this table because `PlayerIdentityMap` has no Yahoo player-id column. Its rosters are still
+ * searched: the import writes our own id for every player it could identify (`yahooRosterPlayerId`). One it could
+ * not identify keeps Yahoo's key, and his manager is not told.
  */
 const IMPORTED_PLATFORM_ID_FIELD: Record<string, keyof ResolvedPlayerIdentity> = {
   sleeper: 'sleeperId',
@@ -293,6 +292,13 @@ const IMPORTED_PLATFORM_ID_FIELD: Record<string, keyof ResolvedPlayerIdentity> =
   fantrax: 'fantraxId',
   mfl: 'mflId',
   fleaflicker: 'fleaflickerId',
+}
+
+/** The athlete's id as this platform's rosters write it, or null when he has none there. */
+export function importedRosterPlayerId(platform: string, identity: ResolvedPlayerIdentity): string | null {
+  if (platform === 'yahoo') return yahooRosterPlayerId(identity.sport, identity)
+  const field = IMPORTED_PLATFORM_ID_FIELD[platform]
+  return field ? identity[field]?.trim() || null : null
 }
 
 /** Every platform this module knows how to look at, including the ones it cannot map. */
@@ -483,10 +489,9 @@ export async function resolvePlayerNewsRecipients(
 
   // ── Imported rosters ──────────────────────────────────────────────────────
   for (const platform of KNOWN_IMPORT_PLATFORMS) {
-    const field = IMPORTED_PLATFORM_ID_FIELD[platform]
-    const platformPlayerId = field ? identity[field] : null
+    const platformPlayerId = importedRosterPlayerId(platform, identity)
 
-    if (typeof platformPlayerId !== 'string' || platformPlayerId.trim() === '') {
+    if (!platformPlayerId) {
       // No id in this platform's namespace — its rosters are NOT searched, and saying so is the
       // point. "Nobody found" and "never looked" are different answers.
       unsearchedPlatforms.push(platform)

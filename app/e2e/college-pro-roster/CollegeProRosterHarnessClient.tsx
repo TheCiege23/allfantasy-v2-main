@@ -272,8 +272,8 @@ function installFetch(lead: 'pro' | 'college', format: 'c2c' | 'devy', initialSc
       if (!linked) return json({ applies: false })
       return json({
         applies: true, role: 'pro',
-        self: { leagueId: 'harness', name: 'Peach Bowl (C2C)', platform: 'sleeper', sport: 'NFL', label: 'NFL', canOpen: true, logoUrl: '/brand/af-shield-transparent.png', sourceUrl: resolveSourceLink({ platform: 'sleeper', sourceLeagueId: '1312978017894563840' })?.href ?? null },
-        other: { leagueId: 'harness-college', name: 'Cream Bowl', platform: 'fantrax', sport: 'NCAAF', label: 'College', canOpen: true, sourceUrl: resolveSourceLink({ platform: 'fantrax', sourceLeagueId: 'v2kzedypmm8jp61b' })?.href ?? null },
+        self: { leagueId: 'harness', name: 'Peach Bowl (C2C)', platform: 'sleeper', sport: 'NFL', label: 'NFL', canOpen: true, logoUrl: '/brand/af-shield-transparent.png', sourceUrl: resolveSourceLink({ platform: 'sleeper', sport: 'NFL', sourceLeagueId: '1312978017894563840' })?.href ?? null },
+        other: { leagueId: 'harness-college', name: 'Cream Bowl', platform: 'fantrax', sport: 'NCAAF', label: 'College', canOpen: true, sourceUrl: resolveSourceLink({ platform: 'fantrax', sport: 'NCAAF', sourceLeagueId: 'v2kzedypmm8jp61b' })?.href ?? null },
       })
     }
     if (url.includes('/api/league/college-pro-draft') && init?.method === 'PATCH') return json({ ok: true })

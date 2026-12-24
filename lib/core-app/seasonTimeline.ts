@@ -142,9 +142,9 @@ export function tradeDeadlineWeek(settings: unknown): number | null {
 /**
  * The first playoff week, when the league states one.
  *
- * Several formats stop at the playoffs rather than at the end of the season —
- * King of the Hill's crown, for one — so this is the horizon those models need
- * and it must come from the league rather than a guess.
+ * Some rules change at the playoffs — King of the Hill stops releasing players there
+ * by default — so this is the horizon those models need and it must come from the
+ * league rather than a guess.
  */
 export function playoffStartWeek(settings: unknown): number | null {
   const s = readSettings(settings)

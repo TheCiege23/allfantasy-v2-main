@@ -34,10 +34,14 @@ import type { MatchupCenterPayload, MatchupGameStatus, MatchupPlayerSlot, Matchu
 import { buildMatchupInsightsBlock } from '@/lib/matchup-center/matchupAiInsights'
 import { computeMatchupWinProbability } from '@/lib/matchup-center/winProbability'
 import { applyMatchupCommandCenterMeta } from '@/lib/matchup-center/matchupAggregation'
+import { conceptOverlayLabel } from '@/lib/matchup-center/conceptOverlay'
+import { adjustmentFor, crownBonusApplied, readScoreAdjustments } from '@/lib/score-adjustments/scoreAdjustments'
+import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
+import { kothBonusForRound, readKothState } from '@/lib/king-of-the-hill/state'
 import { sanitizeStarterRow } from '@/lib/matchup-center/validateMatchupPayload'
 import { afSideTotal, loadMatchupAfProjections } from '@/lib/matchup-center/afProjections'
 import { isInjuredReserveRosterSlot, resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
-import { seriesRecord, reserveSlots } from '@/lib/core-app/dynastyMatchup'
+import { seriesRecord, reserveSlots, type ReserveSide, type SeriesMeeting } from '@/lib/core-app/dynastyMatchup'
 import { loadNflRosterOutlook } from '@/lib/redraft/nflRosterOutlook'
 import { lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 import { buildBestBallSlots } from '@/lib/bestball/productionLineup'
@@ -47,6 +51,7 @@ import {
   buildNativeBoard,
   buildNativeBench,
   buildNativeStarters,
+  crownFor,
   gamesForRoster,
   isByeWeek,
   nativeGameStatus,
@@ -176,22 +181,46 @@ export async function loadNativeWeekGames(league: LeagueRow, season: SeasonRow, 
       : Promise.resolve([]),
   ])
 
-  const games: NativeWeekGame[] = regular.map((m) => ({
-    id: m.id,
-    kind: 'regular',
-    label: null,
-    homeRosterId: m.homeRosterId,
-    awayRosterId: m.awayRosterId,
-    homeScore: m.homeScore,
-    awayScore: m.awayScore,
-    status: regularGameStatus({ status: m.status, homeScore: m.homeScore, awayScore: m.awayScore, pointsLeague }),
-  }))
+  // Points in a score that no player earned: a commissioner's adjustment, or the King of the Hill's bonus.
+  const adjustments = pointsLeague ? readScoreAdjustments(league.settings) : []
+  const games: NativeWeekGame[] = regular.map((m) => {
+    const sides = [m.homeRosterId, m.awayRosterId].filter((id): id is string => id != null)
+    const king = sides.map((rosterId) => ({ rosterId, points: crownBonusApplied(adjustments, m.id, rosterId) })).find((c) => c.points > 0)
+    return {
+      id: m.id,
+      kind: 'regular',
+      label: null,
+      homeRosterId: m.homeRosterId,
+      awayRosterId: m.awayRosterId,
+      homeScore: m.homeScore,
+      awayScore: m.awayScore,
+      status: regularGameStatus({
+        status: m.status,
+        homeScore: m.homeScore,
+        awayScore: m.awayScore,
+        pointsLeague,
+        homeAdjustment: adjustmentFor(adjustments, m.id, m.homeRosterId),
+        awayAdjustment: m.awayRosterId ? adjustmentFor(adjustments, m.id, m.awayRosterId) : 0,
+      }),
+      ...(king ? { crown: { ...king, perWeek: king.points } } : {}),
+    }
+  })
 
   if (rounds.length) {
     const titleRounds = rounds.filter((r) => isChampionshipRoundNumber(r.roundNumber))
     const finalRoundNumber = titleRounds.length ? titleRounds[titleRounds.length - 1].roundNumber : null
     const seriesLengths = readPlayoffSeriesLengths(league.settings)
     const championshipLength = readChampionshipLength(league.settings)
+    /*
+     * A playoff game's crown bonus is written on the game once it is scored (playoffRoundScoring.ts). Before
+     * that it is only in the season's crown record, which is read for a King of the Hill league alone.
+     */
+    const kingState = pointsLeague && isKingOfTheHillLeague(league)
+      ? await prisma.specialtyPhaseState
+          .findUnique({ where: { leagueId: league.id }, select: { metadata: true } })
+          .then((row) => readKothState(row?.metadata ?? null, season.id, season.season))
+          .catch(() => null)
+      : null
     for (const round of rounds) {
       const title = isChampionshipRoundNumber(round.roundNumber)
       // The one rule every reader uses for a round's weeks; a lower-bracket round is stored at 100 + n.
@@ -204,7 +233,23 @@ export async function loadNativeWeekGames(league: LeagueRow, season: SeasonRow, 
         seriesLengths,
       })
       if (!weeks.includes(week)) continue
+      const roundCrown = title && kingState ? kothBonusForRound(kingState, round.roundNumber) : null
       for (const m of round.matchups) {
+        // A top seed's week off, said as one: skipping the row told the best team in the league it had "no game".
+        const resting = m.status === 'bye' ? m.homeRosterId ?? m.awayRosterId : null
+        if (resting) {
+          games.push({
+            id: m.id,
+            kind: title ? 'playoff' : 'consolation',
+            label: round.roundName?.trim() || (title ? 'Playoffs' : 'Consolation'),
+            homeRosterId: resting,
+            awayRosterId: null,
+            homeScore: 0,
+            awayScore: 0,
+            status: 'upcoming',
+          })
+          continue
+        }
         // A seat still waiting on an earlier round has no game to draw yet.
         if (!m.homeRosterId || !m.awayRosterId || m.status === 'bye' || m.status === 'cancelled') continue
         const live = record(record(m.metadata).live)
@@ -213,6 +258,13 @@ export async function loadNativeWeekGames(league: LeagueRow, season: SeasonRow, 
         const final = m.status === 'final' && m.homeScore != null && m.awayScore != null
         // While a round is being played its score lives in `metadata.live`; the columns are written at final.
         const status = final ? 'final' : liveHome != null || liveAway != null ? 'live' : nativeGameStatus(m.status)
+        const scored = record(record(m.metadata).crownBonus)
+        const scoredPerWeek = num(scored.pointsPerWeek)
+        const crown = typeof scored.rosterId === 'string' && scoredPerWeek
+          ? { rosterId: scored.rosterId, perWeek: scoredPerWeek, points: scoredPerWeek * (Array.isArray(scored.weeks) ? scored.weeks.length : 1) }
+          : roundCrown && (roundCrown.rosterId === m.homeRosterId || roundCrown.rosterId === m.awayRosterId)
+            ? { rosterId: roundCrown.rosterId, perWeek: roundCrown.points, points: 0 }
+            : null
         games.push({
           id: m.id,
           kind: title ? 'playoff' : 'consolation',
@@ -222,6 +274,7 @@ export async function loadNativeWeekGames(league: LeagueRow, season: SeasonRow, 
           homeScore: final ? m.homeScore ?? 0 : liveHome ?? 0,
           awayScore: final ? m.awayScore ?? 0 : liveAway ?? 0,
           status,
+          ...(crown ? { crown } : {}),
         })
       }
     }
@@ -360,17 +413,7 @@ export async function buildNativeMatchupCenterPayload(params: {
       startedRosterIds: started,
       pointsLeague: !categories,
     }),
-    myOwner && theirOwner && !categories ? prisma.redraftMatchup.findMany({
-      where: {
-        leagueId: league.id, status: 'final', isMedianMatchup: false,
-        OR: [
-          { homeRoster: { ownerId: myOwner }, awayRoster: { ownerId: theirOwner } },
-          { homeRoster: { ownerId: theirOwner }, awayRoster: { ownerId: myOwner } },
-        ],
-        NOT: { seasonId: season.id, week },
-      },
-      select: { week: true, season: { select: { season: true } }, homeRoster: { select: { ownerId: true } }, homeScore: true, awayScore: true },
-    }).catch(() => null) : null,
+    myOwner && theirOwner && !categories ? loadManagerMeetings({ league, season, week, mine: myOwner, theirs: theirOwner }).catch(() => null) : null,
   ])
 
   /*
@@ -437,18 +480,22 @@ export async function buildNativeMatchupCenterPayload(params: {
   const oppStarters = oppRosterId ? startersOf(oppRosterId) : []
   const myBench = benchOf(myRosterId)
   const oppBench = oppRosterId ? benchOf(oppRosterId) : undefined
-  const playersWithMedia = [...myStarters, ...oppStarters, ...(myBench?.players ?? []), ...(oppBench?.players ?? [])]
+  // Injured reserve and taxi, listed under the starters with the same faces and the same live status.
+  const activeRows = players.filter((p) => p.droppedAt == null)
+  const isTaxi = (slot: string | null) => slot?.trim().toLowerCase() === 'taxi'
+  const parkedRows = activeRows.filter((p) => isInjuredReserveRosterSlot(p.slotType) || isTaxi(p.slotType))
+  const parkedRow = (p: (typeof parkedRows)[number]): NativeStarter => ({ playerId: p.playerId, name: p.playerName, position: p.position, team: p.team, points: null })
+  const playersWithMedia = [...myStarters, ...oppStarters, ...(myBench?.players ?? []), ...(oppBench?.players ?? []), ...parkedRows.map(parkedRow)]
   /*
    * 🛑 THE STORED STATUS IS STALE BY CONSTRUCTION (2026-11-24). `RedraftRosterPlayer.injuryStatus` is a
    * snapshot from draft/import time; the roster route already discards it for the live `SportsInjury`
    * designation (app/api/redraft/roster/route.ts), and the matchup tab read it raw. Same read here: the
    * snapshot is cleared and only a live row (id + name agreeing, see rosterInjuryStatus.ts) sets a status.
    */
-  const activeRows = players.filter((p) => p.droppedAt == null)
   const injuryDetails = new Map<string, string>()
   const injuryOf = new Map<string, string | null>()
   try {
-    const starterIds = new Set([...myStarters, ...oppStarters].map((s) => s.playerId))
+    const starterIds = new Set([...myStarters, ...oppStarters, ...parkedRows].map((s) => s.playerId))
     const wanted = activeRows.filter((p) => starterIds.has(p.playerId))
     const leagueSport = String(league.sport ?? 'NFL').toUpperCase()
     if (wanted.length > 0) {
@@ -584,6 +631,9 @@ export async function buildNativeMatchupCenterPayload(params: {
     const r = rosterById.get(rosterId)
     const slots = starters.map((s) => toSlot(rosterId, s))
     const af = afSideTotal(slots)
+    // The King's bonus is points he plays the week with, so his projections and the win chance hold it too.
+    const crown = crownFor(game, rosterId)
+    const bonus = crown?.perWeek ?? 0
     const wins = r?.wins ?? 0
     const losses = r?.losses ?? 0
     const ties = r?.ties ?? 0
@@ -595,12 +645,13 @@ export async function buildNativeMatchupCenterPayload(params: {
       record: { wins, losses, ties },
       winPct: played > 0 ? (wins + ties * 0.5) / played : 0,
       totalPoints: total,
-      projectedTotal: slots.reduce((s, x) => s + x.projectedPoints, 0),
-      afProjectedTotal: af.total,
+      projectedTotal: slots.reduce((s, x) => s + x.projectedPoints, 0) + bonus,
+      afProjectedTotal: af.total == null ? null : af.total + bonus,
       afProjectedFrom: af.from,
       projectedTotalIncludesFallback: slots.some((s) => !s.hasRealProjection),
       starters: slots,
       remainingStarters: slots.filter((s) => s.gameStatus !== 'final').length,
+      ...(crown ? { crown } : {}),
       ...(bench ? { bench: { ...bench, players: bench.players.map((p) => ({ ...p, ...mediaFor(p) })) } } : {}),
     }
   }
@@ -625,26 +676,30 @@ export async function buildNativeMatchupCenterPayload(params: {
 
   const board = buildNativeBoard(games, nameOf, myRosterId)
   const hasPlayerPoints = [...myStarters, ...oppStarters].some((s) => s.points != null)
-  const irNames = (id: string | null) => players
-    .filter(p => p.rosterId === id && p.droppedAt == null && isInjuredReserveRosterSlot(p.slotType))
-    .map(p => p.playerName || p.playerId)
-  const irSlots = resolveRedraftRosterConfig(String(league.sport), league.settings).irSlots
+  const parkedSide = (rosterId: string | null): ReserveSide => {
+    const list = (taxi: boolean) => parkedRows.filter((p) => p.rosterId === rosterId && isTaxi(p.slotType) === taxi).map((p) => {
+      const key = p.rosterId + '|' + p.playerId
+      return {
+        id: p.playerId, name: p.playerName || null, position: p.position, team: p.team,
+        imageUrl: mediaFor(parkedRow(p)).headshotUrl,
+        status: injuryOf.get(key) ?? null, detail: injuryDetails.get(key) ?? null,
+      }
+    })
+    return { ir: list(false), taxi: list(true) }
+  }
+  const { irSlots, taxiSlots } = resolveRedraftRosterConfig(String(league.sport), league.settings)
   const base = applyMatchupCommandCenterMeta({
-    reserves: oppRosterId ? reserveSlots({ irSlots }, irNames(myRosterId), irNames(oppRosterId)) : undefined,
+    reserves: oppRosterId ? reserveSlots({ irSlots, taxiSlots }, parkedSide(myRosterId), parkedSide(oppRosterId)) : undefined,
     headToHead: history ? {
-      seasons: [...new Set([season.season, ...history.map(h => h.season.season)])].sort(),
-      ...seriesRecord(history.map(h => ({
-        season: h.season.season, week: h.week,
-        you: h.homeRoster.ownerId === myOwner ? h.homeScore : h.awayScore,
-        them: h.homeRoster.ownerId === myOwner ? h.awayScore : h.homeScore,
-      }))),
+      seasons: [...new Set([season.season, ...history.map(h => h.season)])].sort(),
+      ...seriesRecord(history),
     } : null,
     leagueId: league.id,
     season: season.season,
     week,
     sport: String(league.sport),
     matchupStatus: game?.status ?? 'upcoming',
-    conceptOverlay: league.leagueVariant ? `Format: ${league.leagueVariant}` : null,
+    conceptOverlay: conceptOverlayLabel(league.leagueVariant),
     left,
     right,
     winProbabilityLeft: oppRosterId ? computeMatchupWinProbability(left, right) : null,
@@ -663,6 +718,61 @@ export async function buildNativeMatchupCenterPayload(params: {
       gameCount: mine.length,
     },
   }
+}
+
+/**
+ * Every finished game between two managers in this league, regular season and playoffs, matched by owner in
+ * each season: a roster id lives for one season. The week on screen is left out; it is being played.
+ *
+ * 🛑 PLAYOFF GAMES LIVE IN THEIR OWN TABLE. Counting `RedraftMatchup` alone left out every playoff meeting,
+ * the ones two managers remember, so the record on screen was wrong for exactly those pairs.
+ */
+async function loadManagerMeetings(args: {
+  league: LeagueRow; season: SeasonRow; week: number; mine: string; theirs: string
+}): Promise<SeriesMeeting[]> {
+  const { league, season, week, mine, theirs } = args
+  const pair = [
+    { homeRoster: { ownerId: mine }, awayRoster: { ownerId: theirs } },
+    { homeRoster: { ownerId: theirs }, awayRoster: { ownerId: mine } },
+  ]
+  const [regular, playoff] = await Promise.all([
+    prisma.redraftMatchup.findMany({
+      where: { leagueId: league.id, status: 'final', isMedianMatchup: false, OR: pair, NOT: { seasonId: season.id, week } },
+      select: { week: true, season: { select: { season: true } }, homeRoster: { select: { ownerId: true } }, homeScore: true, awayScore: true },
+    }),
+    prisma.redraftPlayoffMatchup.findMany({
+      where: { season: { leagueId: league.id }, status: 'final', OR: pair },
+      select: {
+        homeRoster: { select: { ownerId: true } }, homeScore: true, awayScore: true,
+        round: { select: { roundNumber: true } },
+        season: { select: { id: true, season: true, playoffStartWeek: true, playoffRounds: { select: { roundNumber: true } } } },
+      },
+    }),
+  ])
+  const meeting = (home: string | undefined, homeScore: number, awayScore: number) =>
+    home === mine ? { you: homeScore, them: awayScore } : { you: awayScore, them: homeScore }
+  return [
+    ...regular.map((g) => ({ season: g.season.season, week: g.week, ...meeting(g.homeRoster.ownerId, g.homeScore, g.awayScore) })),
+    ...playoff.flatMap((g) => {
+      if (g.homeScore == null || g.awayScore == null) return []
+      const round = g.round.roundNumber
+      const title = isChampionshipRoundNumber(round)
+      const titleRounds = g.season.playoffRounds.map((r) => r.roundNumber).filter(isChampionshipRoundNumber)
+      const weeks = playoffRoundWeeks({
+        playoffStartWeek: g.season.playoffStartWeek,
+        roundNumber: title ? round : round - CONSOLATION_ROUND_OFFSET,
+        weeksPerRound: league.playoffWeeksPerRound ?? null,
+        finalRoundNumber: titleRounds.length ? Math.max(...titleRounds) : null,
+        championshipLength: readChampionshipLength(league.settings),
+        seriesLengths: readPlayoffSeriesLengths(league.settings),
+      })
+      if (!weeks.length || (g.season.id === season.id && weeks.includes(week))) return []
+      return [{
+        season: g.season.season, week: weeks[weeks.length - 1]!, playoff: true,
+        ...meeting(g.homeRoster?.ownerId, g.homeScore, g.awayScore),
+      }]
+    }),
+  ]
 }
 
 /** The league scoreboard for one week of a native league's season. Null when it has no season. */

@@ -120,6 +120,7 @@ export function LeagueTypeSkinsHarnessClient() {
           platform="sleeper"
           sourceLeagueId="1180000000000000000"
           season={2026}
+          sport="NFL"
           trailing={<ImportedLeagueQuickActions compact leagueId="harness-league" leagueName={sample.name} platform="sleeper" canRemove />}
         />
         <LeagueHeader

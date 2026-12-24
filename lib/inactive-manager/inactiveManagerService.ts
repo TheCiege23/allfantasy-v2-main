@@ -19,6 +19,8 @@ import { getNormalizedPlayerData } from '@/lib/player-data/getNormalizedPlayerDa
 import { serializeUnifiedPlayerForApi } from '@/lib/player-data/serializeUnifiedPlayerForApi'
 import type { LineupPlayerInfo } from '@/lib/league/native/nativeScreenModels'
 import { startersOnBye } from '@/lib/league/native/lineupMoves'
+import { lineupVersionOf } from '@/lib/roster/lineupVersion'
+import { isRuledOut } from '@/lib/core-app/injuryStatus'
 import { dispatchNotification } from '@/lib/notifications/NotificationDispatcher'
 import { EntitlementResolver } from '@/lib/subscription/EntitlementResolver'
 import { DRAFT_AS_ME_FEATURE, DRAFT_AS_ME_SETTING } from '@/lib/draft-room/draftAsMeAutopick'
@@ -49,6 +51,8 @@ import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform
 import { AUTO_HANDOVER_KEY, parseAutoHandover, readAutoHandover, teamsToHandOver, type AutoHandoverRule } from './autoHandover'
 import { loadOwnerLastActions } from '@/lib/commissioner-hub/ownerLastAction'
 import { isNpcDraftPersonalityId, type NpcDraftPersonalityId } from '@/lib/live-draft-engine/npcDraftPersonalityTypes'
+import { FORMER_MANAGER_HISTORY_OPTION } from './formerManagerOption'
+import { FORMER_MANAGER_RELEASE_ACTION, formerLineupProjection } from './formerManagerProfile'
 import { MANAGER_PERSONALITY_OPTIONS, resolveManagerProfile, resolvePersonalityChoice } from './managerProfile'
 
 /**
@@ -88,13 +92,13 @@ export async function chimmyTeamLimitFor(leagueOwnerUserId: string | null | unde
 const settingsObject = (s: unknown) => (s && typeof s === 'object' && !Array.isArray(s) ? (s as Record<string, unknown>) : {})
 
 /** Rewrite the managed map under the league row lock, so two switches and an owner's return cannot interleave. */
-async function updateManaged(leagueId: string, change: (current: ManagedLineups) => ManagedLineups | null): Promise<ManagedLineups | null> {
+async function updateManaged(leagueId: string, change: (current: ManagedLineups, tx: Prisma.TransactionClient) => ManagedLineups | null | Promise<ManagedLineups | null>): Promise<ManagedLineups | null> {
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
     const league = await tx.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
     if (!league) return null
     const settings = settingsObject(league.settings)
-    const next = change(readManagedLineups(settings))
+    const next = await change(readManagedLineups(settings), tx)
     if (!next) return null
     const written = { ...settings }
     if (Object.keys(next).length) written[AF_MANAGED_LINEUPS_KEY] = next
@@ -102,6 +106,23 @@ async function updateManaged(leagueId: string, change: (current: ManagedLineups)
     await tx.league.update({ where: { id: leagueId }, data: { settings: written as Prisma.InputJsonValue } })
     return next
   })
+}
+
+async function assertManagedRosterAction(
+  tx: Prisma.TransactionClient, leagueId: string, rosterId: string, expectedOwner: string,
+  action: 'lineup' | 'waiver',
+) {
+  // A commissioner can switch management off while the worker is planning. Lock the same
+  // league row the settings writer uses and check ownership inside the command transaction.
+  await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${leagueId} FOR UPDATE`
+  const league = await tx.league.findUnique({ where: { id: leagueId }, select: { settings: true, lockAllMoves: true } })
+  const owner = await tx.$queryRaw<Array<{ platformUserId: string }>>`SELECT "platformUserId" FROM rosters WHERE id = ${rosterId} AND "leagueId" = ${leagueId} FOR UPDATE`
+  const entry = readManagedLineups(league?.settings)[rosterId]
+  if (!league || league.lockAllMoves || owner[0]?.platformUserId !== expectedOwner || !entry ||
+      managedForOwner(entry, expectedOwner) === 'new_owner' ||
+      !(action === 'lineup' ? managedSetsLineups(entry) : autopilotMakesWaiverMoves(entry))) {
+    throw new Error('Chimmy permission or team ownership changed.')
+  }
 }
 
 export type InactiveManagerTeam = {
@@ -114,6 +135,8 @@ export type InactiveManagerTeam = {
   suggested: boolean
   /** No manager has this seat: Chimmy can still be handed it, to draft and run all season. */
   emptySeat: boolean
+  /** An empty seat somebody managed and left, so Chimmy can be asked to follow how they ran it. */
+  formerManager?: boolean
   /** The league owner's own team: never suggested to them as inactive (they are the one reading). */
   leagueOwnerTeam?: boolean
   /**
@@ -121,13 +144,15 @@ export type InactiveManagerTeam = {
    * COMMISSIONER-ONLY (owner decision 2026-11-25): this view is only ever served behind
    * `canCommissionerAct`, and the personality must not be added to any member-facing payload.
    */
-  chimmy: { personality: string; label: string; summary: string; trades: AutopilotTradeMode; counterOffers: boolean; waivers: boolean; lineups: boolean } | null
+  chimmy: { personality: string; label: string; summary: string; trades: AutopilotTradeMode; counterOffers: boolean; waivers: boolean; lineups: boolean; learned?: { lineupWeeks: number; waiverClaims: number; completedTrades: number } } | null
 }
 
 function chimmyViewFor(rosterId: string, entry: ManagedLineup | undefined): InactiveManagerTeam['chimmy'] {
   if (!entry?.autopilot) return null
   const p = resolveManagerProfile({ rosterId, style: entry.autopilot.style, savedPersonality: entry.autopilot.personality })
-  return { personality: p.personality, label: p.label, summary: p.summary, trades: autopilotTradeMode(entry), counterOffers: autopilotAllowsCounters(entry), waivers: autopilotMakesWaiverMoves(entry), lineups: managedSetsLineups(entry) }
+  const learned = entry.autopilot.formerManagerHistory
+  return { personality: p.personality, label: p.label, summary: p.summary, trades: autopilotTradeMode(entry), counterOffers: autopilotAllowsCounters(entry), waivers: autopilotMakesWaiverMoves(entry), lineups: managedSetsLineups(entry),
+    ...(learned ? { learned: { lineupWeeks: learned.lineupWeeks, waiverClaims: learned.waiverClaims, completedTrades: learned.completedTrades } } : {}) }
 }
 
 export async function readInactiveManagerView(
@@ -139,6 +164,9 @@ export async function readInactiveManagerView(
   const health = await getLeagueManagerHealth(leagueId)
   const owners = await prisma.roster.findMany({ where: { leagueId }, select: { id: true, platformUserId: true } })
   const emptySeats = new Set(owners.filter((r) => !r.platformUserId || isSeatPlaceholderUserId(r.platformUserId)).map((r) => r.id))
+  const leftSeats = new Set(emptySeats.size === 0 ? [] : (await prisma.leagueAuditLog
+    .findMany({ where: { leagueId, actionType: FORMER_MANAGER_RELEASE_ACTION, entityId: { in: [...emptySeats] } }, select: { entityId: true } })
+    .catch(() => [])).map((row) => row.entityId))
   const ownerSeats = new Set(owners.filter((r) => league.userId && r.platformUserId === league.userId).map((r) => r.id))
   const suggested = new Set(suggestInactiveTeams(health.rows, managed))
   return {
@@ -161,6 +189,7 @@ export async function readInactiveManagerView(
       managed: managed[r.rosterId] ?? null,
       suggested: suggested.has(r.rosterId),
       emptySeat: emptySeats.has(r.rosterId),
+      formerManager: leftSeats.has(r.rosterId),
       leagueOwnerTeam: ownerSeats.has(r.rosterId),
       chimmy: chimmyViewFor(r.rosterId, managed[r.rosterId]),
     })),
@@ -265,21 +294,38 @@ export async function applyChimmyAutopilot(
   if (typeof rosterId !== 'string' || !rosterId) return { ok: false, status: 400, error: 'Name a team.' }
   const nextStyle = style === null ? null : isAutopilotStyle(style) ? style : style === undefined ? DEFAULT_AUTOPILOT_STYLE : undefined
   if (nextStyle === undefined) return { ok: false, status: 400, error: 'Choose a style: dynasty_owner, win_now or rebuild.' }
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, settings: true, userId: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { id: true, sport: true, season: true, platform: true, settings: true, userId: true } })
   if (!league) return { ok: false, status: 404, error: 'League not found' }
   if (resolveWriteAuthority(league) !== 'NATIVE') return { ok: false, status: 409, error: 'Chimmy can only run teams in leagues AllFantasy runs.' }
   // Without the plan Chimmy still runs one team for free (CHIMMY_FREE_TEAMS); the plan raises it to the
   // league limit. Which one is free is decided under the league lock below, with the limit.
   const teamLimit = await chimmyTeamLimitFor(league.userId)
   const entitled = nextStyle === null ? true : await autopilotEntitled(league.userId)
-  const roster = await prisma.roster.findFirst({ where: { id: rosterId, leagueId }, select: { id: true, platformUserId: true } })
+  const roster = await prisma.roster.findFirst({ where: { id: rosterId, leagueId }, select: { id: true, platformUserId: true, updatedAt: true } })
   if (!roster) return { ok: false, status: 404, error: 'That team is not in this league.' }
+
+  const season = league.season
+  const useHistory = nextStyle !== null && opts?.personality === FORMER_MANAGER_HISTORY_OPTION
+  const history = useHistory && season ? await import('./loadFormerManagerHistory').then(m =>
+    m.loadFormerManagerHistory({ ...league, season }, roster)).catch(() => null) : null
+  if (useHistory && !history) {
+    return { ok: false, status: 422, error: 'There is not enough history from the last manager for Chimmy to follow. Choose a personality instead.' }
+  }
 
   let changed = false
   let overLimit = false
   let overFree = false
+  let seatChanged = false
   const now = new Date().toISOString()
-  await updateManaged(leagueId, (current) => {
+  await updateManaged(leagueId, async (current, tx) => {
+    if (useHistory) {
+      const rows = await tx.$queryRaw<Array<{ platformUserId: string; updatedAt: Date }>>`SELECT "platformUserId", "updatedAt" FROM rosters WHERE id = ${rosterId} AND "leagueId" = ${leagueId} FOR UPDATE`
+      const locked = rows[0]
+      if (locked?.platformUserId !== roster.platformUserId || locked.updatedAt.getTime() !== roster.updatedAt.getTime()) {
+        seatChanged = true
+        return null
+      }
+    }
     const entry = current[rosterId]
     if (nextStyle !== null && chimmyManagerLimitReached(current, rosterId, entitled ? teamLimit : CHIMMY_FREE_TEAMS)) {
       if (entitled) overLimit = true
@@ -292,21 +338,24 @@ export async function applyChimmyAutopilot(
       const { autopilot: _off, ...rest } = entry
       return { ...current, [rosterId]: rest }
     }
-    if (entry?.autopilot?.style === nextStyle) return null
+    if (entry?.autopilot?.style === nextStyle && !useHistory && managedForOwner(entry, roster.platformUserId) !== 'new_owner') return null
     changed = true
-    const base = entry ?? { since: now, byUserId: userId, ownerUserId: roster.platformUserId ?? null }
-    // A personality already on the team is kept: a later style change or handover never swaps the manager.
-    const personality = entry?.autopilot?.personality ?? resolvePersonalityChoice(opts?.personality) ?? undefined
-    const kept = entry?.autopilot
+    const sameOwner = entry && managedForOwner(entry, roster.platformUserId) !== 'new_owner'
+    const base = sameOwner && entry ? { ...entry, ownerUserId: roster.platformUserId } : { since: now, byUserId: userId, ownerUserId: roster.platformUserId }
+    const kept = sameOwner ? entry?.autopilot : undefined
+    const personality = history ? kept?.personality ?? 'BALANCED' : kept?.personality ?? resolvePersonalityChoice(opts?.personality) ?? undefined
+    const learned = history ?? (sameOwner ? kept?.formerManagerHistory : undefined)
     return { ...current, [rosterId]: { ...base, autopilot: {
       style: nextStyle, since: kept?.since ?? now, byUserId: userId,
       ...(personality ? { personality } : {}),
+      ...(learned ? { formerManagerHistory: learned } : {}),
       ...(kept?.trades ? { trades: kept.trades } : {}),
       ...(typeof kept?.counterOffers === 'boolean' ? { counterOffers: kept.counterOffers } : {}),
       ...(typeof kept?.waivers === 'boolean' ? { waivers: kept.waivers } : {}),
       ...(typeof kept?.lineups === 'boolean' ? { lineups: kept.lineups } : {}),
     } } }
   })
+  if (seatChanged) return { ok: false, status: 409, error: 'The team changed while Chimmy was reading its history. Refresh and try again.' }
   if (overFree) {
     return { ok: false, status: 402, error: `Chimmy runs ${CHIMMY_FREE_TEAMS} team for free. AF Pro or AF Supreme lets it run up to ${CHIMMY_MANAGER_LIMIT}.` }
   }
@@ -569,9 +618,10 @@ export async function setChimmyPersonality(leagueId: string, userId: string, ros
     const entry = current[rosterId]
     if (!entry?.autopilot) return null
     found = true
-    if (entry.autopilot.personality === chosen) return null
+    if (entry.autopilot.personality === chosen && !entry.autopilot.formerManagerHistory) return null
     changed = true
-    return { ...current, [rosterId]: { ...entry, autopilot: { ...entry.autopilot, personality: chosen } } }
+    const { formerManagerHistory: _history, ...autopilot } = entry.autopilot
+    return { ...current, [rosterId]: { ...entry, autopilot: { ...autopilot, personality: chosen } } }
   })
   if (!found) return { ok: false, status: 409, error: 'Chimmy is not running that team.' }
   if (changed) await logAction({ leagueId, userId, actionType: PERSONALITY_ACTION, entityType: 'roster', entityId: rosterId, metadata: { rosterId, personality: chosen } })
@@ -840,7 +890,7 @@ export async function runInactiveManagerLineups(opts?: { limit?: number; deadlin
         result.teams += 1
         try {
           const roster = await prisma.roster.findFirst({ where: { id: rosterId, leagueId } })
-          if (!roster?.platformUserId) {
+          if (!roster?.platformUserId || managedForOwner(managedEntries[rosterId]!, roster.platformUserId) === 'new_owner') {
             skip('no_roster')
             continue
           }
@@ -862,11 +912,24 @@ export async function runInactiveManagerLineups(opts?: { limit?: number; deadlin
             skip('lineup_locked')
             continue
           }
-          const rows = await getNormalizedPlayerData({ surface: 'roster', leagueId, userId: roster.platformUserId, limit: 200 })
+          const rows = (await getNormalizedPlayerData({ surface: 'roster', leagueId, userId: roster.platformUserId, limit: 200 })).map(serializeUnifiedPlayerForApi)
+          const chimmy = managedEntries[rosterId]?.autopilot
+          /*
+           * An empty team Chimmy runs is priced under the league's own scoring and period, as My Team is. A
+           * league those numbers do not cover (categories, or a failed read) keeps the plain projections: its
+           * lineup is still set, instead of left as the last manager had it.
+           */
+          let forecasts = rows
+          if (chimmy && isSeatPlaceholderUserId(roster.platformUserId)) {
+            const { leagueRosterForecasts } = await import('@/lib/af-projections/leagueRosterForecasts')
+            const scored = await leagueRosterForecasts(rows, league, rows.map((row) => row.id))
+            if (scored.some((p) => p.projectedPoints != null)) forecasts = scored
+          }
           const players: Record<string, LineupPlayerInfo> = {}
           const byeFacts: Record<string, { byeWeek: number | null }> = {}
-          for (const p of rows.map(serializeUnifiedPlayerForApi)) {
-            players[p.id] = { position: p.position, projectedPoints: p.projectedPoints }
+          for (const p of forecasts) {
+            // A player ruled out scores nothing, whatever an older projection says.
+            players[p.id] = { position: p.position, projectedPoints: isRuledOut(p.injuryStatus) ? 0 : formerLineupProjection(chimmy?.formerManagerHistory, p.id, p.projectedPoints) }
             byeFacts[p.id] = { byeWeek: p.product?.byeWeek ?? p.nflRedraftGameContext?.byeWeek ?? null }
           }
           // The lineup screen's own bye test: a starter whose bye week is this week.
@@ -891,6 +954,8 @@ export async function runInactiveManagerLineups(opts?: { limit?: number; deadlin
             rosterId,
             actorUserId: roster.platformUserId,
             expectedOwnerUserId: roster.platformUserId,
+            expectedLineupVersion: lineupVersionOf(roster.playerData),
+            transactionCheck: (tx) => assertManagedRosterAction(tx, leagueId, rosterId, roster.platformUserId, 'lineup'),
             season: season!,
             week: week!,
             source: 'system',
@@ -1037,7 +1102,7 @@ export async function runAutopilotWaivers(opts?: { limit?: number; deadline?: nu
         result.teams += 1
         try {
           const roster = await prisma.roster.findFirst({ where: { id: rosterId, leagueId } })
-          if (!roster?.platformUserId) {
+          if (!roster?.platformUserId || managedForOwner(managed[rosterId]!, roster.platformUserId) === 'new_owner') {
             skip('no_roster')
             continue
           }
@@ -1093,6 +1158,7 @@ export async function runAutopilotWaivers(opts?: { limit?: number; deadline?: nu
               minBid: waiverSettings.faabMinBid,
               allowZero: waiverSettings.allowZeroFaabBid,
               minimumOnly: c.slot === UPGRADE_SLOT,
+              formerMedianBid: managed[rosterId]!.autopilot!.formerManagerHistory?.medianBid,
             })
             if (bid === 'unaffordable') {
               skip('faab_unaffordable')
@@ -1103,9 +1169,13 @@ export async function runAutopilotWaivers(opts?: { limit?: number; deadline?: nu
                 addPlayerId: c.addPlayerId,
                 dropPlayerId: c.dropPlayerId,
                 faabBid: bid,
-                userId: roster.platformUserId,
+                /*
+                 * Nobody's account: an empty seat has none (`orphan-…` is refused by the column's own link to
+                 * the accounts table, so these claims never saved), and a manager who is away did not make it.
+                 */
+                userId: null,
                 metadata: { source: 'chimmy_autopilot', style, slot: c.slot },
-              })
+              }, (tx) => assertManagedRosterAction(tx, leagueId, rosterId, roster.platformUserId, 'waiver'))
               result.claims += 1
               if (bid != null && faabLeft != null) faabLeft -= bid
               const addPlayerName = playerNames.get(c.addPlayerId) ?? null

@@ -1,3 +1,4 @@
+import { isKingOfTheHillLeague, readKingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
 import type { LeagueLifecycleState } from '@prisma/client'
 
 export type RenewalKind =
@@ -78,6 +79,10 @@ export function resolveCurrentRenewalFormat(league: {
 }): string {
   const settings = (league.settings ?? {}) as Record<string, unknown>
   const variant = league.leagueVariant?.trim().toLowerCase()
+  // King of the Hill is a crown on a Redraft or Keeper league, and it renews as that league
+  // (lib/king-of-the-hill/rules.ts). Its variant names the crown, never a format to renew into.
+  const kingOfTheHillBase = kingOfTheHillRenewalBase(league)
+  if (kingOfTheHillBase) return kingOfTheHillBase
   if (variant && ['redraft', 'keeper', 'tournament', 'season_tournament', 'zombie'].includes(variant)) return variant
   if (variant && DYNASTY_FAMILY_VARIANTS.has(variant)) return variant
   for (const raw of [league.leagueType, settings.league_type, settings.leagueType]) {
@@ -86,6 +91,20 @@ export function resolveCurrentRenewalFormat(league: {
   }
   if (league.isDynasty) return 'dynasty'
   return resolveLeagueVariantKey(variant, settings)
+}
+
+/**
+ * The format a King of the Hill league renews in: the Redraft or Keeper league it was created on. Null for
+ * every other league. The base is fixed when the league is made, so renewal cannot move it either.
+ */
+export function kingOfTheHillRenewalBase(league: {
+  leagueVariant?: string | null
+  leagueType?: string | null
+  settings?: unknown
+}): 'redraft' | 'keeper' | null {
+  if (!isKingOfTheHillLeague(league)) return null
+  // A league made here stores its base as its type; the creation record covers a league that does not.
+  return String(league.leagueType ?? '').trim().toLowerCase() === 'keeper' ? 'keeper' : readKingOfTheHillRules(league.settings).baseFormat
 }
 
 export function renewalKindFromSelection(args: {

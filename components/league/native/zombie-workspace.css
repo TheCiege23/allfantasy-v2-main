@@ -66,7 +66,36 @@
   color: var(--text);
 }
 
+/* Light mode, the rest of the palette (2026-12-24). The block above restores /core's own tokens, but three more sets
+ * reach this frame as finished LIGHT colours: the league skin's (`--lsk-*`), the screens' aliases (`--nl-*`, worked out
+ * on .nl-workspace), and the tier, platform and position tones. Measured on a real league: the tab's text colour is
+ * `--lsk-text`, so both team names on the matchup card were #061d31 on #0a1d30, and the opponent ranks 2.12:1.
+ * Light mode only: in dark and AF modes the inherited values are these ones already (read off the same page). */
+html[data-mode='light'] .nl-workspace[data-format=zombie] .nl-tab-content,
+html[data-mode='light'] .nl-league-heading[data-format=zombie] {
+  --bg: #06111e; --rail: #06111e; --raised: color-mix(in srgb, var(--text) 6%, var(--surface));
+  --lsk-bg: #06111e; --lsk-surface: #0b2034; --lsk-surface2: #122b41; --lsk-line: #28445c;
+  --lsk-text: #f4f9fc; --lsk-text2: #c9d9ea; --lsk-muted: #adc2d8; --lsk-heading: #f4f9fc;
+  --lsk-accent: #a3e635; --lsk-accent-strong: #84cc16; --lsk-accent-ink: #0d1a02;
+  --lsk-soft: rgba(132,204,22,.12); --lsk-accent-line: rgba(132,204,22,.38); --lsk-glow: rgba(132,204,22,.2);
+  --tier-blue: #4d9be0; --tier-blue-fg: #7fb7e8; --tier-blue-soft: rgba(24,95,165,.22);
+  --p-sleeper-bg: #1f2a4d; --p-sleeper-fg: #9fd4ff; --p-espn-bg: #4a1414; --p-espn-fg: #ffb4b4;
+  --p-yahoo-bg: #3a1d55; --p-yahoo-fg: #dcb4ff; --p-fantrax-bg: #123a2c; --p-fantrax-fg: #6fe3ad;
+  --p-mfl-bg: #3a2410; --p-mfl-fg: #f0b46a; --p-fleaflicker-bg: #123244; --p-fleaflicker-fg: #7fd4f0;
+  --p-manual-bg: #2a2a33; --p-manual-fg: #b8bccb; --p-green-bg: #12352a; --p-green-fg: #7ff0c4;
+  --p-gold-bg: #3a2a12; --p-gold-soft: rgba(246,196,69,.14);
+  --nl-pos-qb: var(--bad); --nl-pos-rb: var(--good); --nl-pos-wr: var(--tier-blue-fg); --nl-pos-te: var(--warn);
+  --nl-pos-k: var(--p-yahoo-fg); --nl-pos-def: var(--text2); --nl-pos-flex: var(--text2);
+  --nl-win: var(--good); --nl-loss: var(--bad);
+}
+
+/* The in-season screens (`.nls`: matchup, team, standings, trades) carry no padding of their own, because every other
+ * league type shows them straight on the page. In here they sit inside a framed scene, so their headings and cards
+ * touched the banner and the frame. News, settings and the home cards already pad themselves. */
+.nl-workspace[data-format=zombie] .nl-tab-content .nls { padding:20px 18px }
+
 @media(max-width:767px) {
+  .nl-workspace[data-format=zombie] .nl-tab-content .nls { padding:16px 10px }
   .nl-workspace[data-format=zombie] .nl-tab-content { border-radius:14px; background-size:auto,auto 520px }
   .nl-workspace[data-format=zombie] .nl-zombie-scene { min-height:132px; padding:18px; background-position:center,right,center }
   .nl-workspace[data-format=zombie] .nl-zombie-scene strong { font-size:23px }

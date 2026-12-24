@@ -250,7 +250,7 @@ export function ZombieArmory({ leagueId, onChange, initialData, embedded = false
               <li key={i.id} className="flex items-center justify-between gap-3 py-2 text-[13px]">
                 <span className="min-w-0 truncate text-white/85">
                   {i.itemLabel}
-                  {i.acquiredReason ? <span className="text-white/45"> · {i.acquiredReason}</span> : null}
+                  {i.acquiredReason ? <span className="text-white/60"> · {i.acquiredReason}</span> : null}
                 </span>
                 <span className="shrink-0 text-[12px] text-white/50">
                   {i.isUsed
@@ -282,7 +282,7 @@ export function ZombieArmory({ leagueId, onChange, initialData, embedded = false
         ) : null}
       </section>}
 
-      <p className="text-center text-[12px] text-white/45">
+      <p className="text-center text-[12px] text-white/60">
         {data.experienceMode === 'simple' ? 'Serum actions go through @Chimmy.' : 'Serum and defensive weapon actions go through @Chimmy.'}{' '}
         <Link href={`/zombie/${leagueId}/rules`} className="text-lime-300 underline">
           Full rules

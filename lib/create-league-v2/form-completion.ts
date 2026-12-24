@@ -10,8 +10,10 @@ import {
   getDefaultKeeperSetup,
   getEffectiveLeagueType,
   isDynastyConcept,
+  isKingOfTheHillSelected,
   resolveBestBallSetupForWizard,
 } from './state'
+import { KOTH_MAX_TEAMS, KOTH_MIN_TEAMS, KOTH_TEAM_COUNTS, checkKothCreateSetup } from '@/lib/king-of-the-hill/creation'
 import {
   getDraftTypeOptions,
   getIdpDraftTypeOptions,
@@ -212,6 +214,7 @@ export function analyzeCreateLeagueCompletion(state: CreateLeagueV2State): Creat
       leagueType: lt,
       sport: state.sport,
       idpSelected: state.idpSelected,
+      kothSelected: isKingOfTheHillSelected(state),
     })
     if (presetOpts.length > 0 && !presetOpts.some((p) => p.id === state.scoringPresetId)) {
       issues.push({
@@ -236,6 +239,15 @@ export function analyzeCreateLeagueCompletion(state: CreateLeagueV2State): Creat
         message: `Team count must be one of the supported sizes for this format (${allowedTeams.slice(0, 6).join(', ')}${allowedTeams.length > 6 ? ', …' : ''}).`,
       })
     }
+  }
+
+  if (isKingOfTheHillSelected(state)) {
+    // The same checks the server runs (lib/king-of-the-hill/creation.ts), so the form never sends a refusal.
+    if (state.teamCount > 0 && !KOTH_TEAM_COUNTS.includes(state.teamCount) && !issues.some((issue) => issue.code === 'team_count_invalid')) {
+      issues.push({ code: 'team_count_invalid', message: `A King of the Hill league has ${KOTH_MIN_TEAMS} to ${KOTH_MAX_TEAMS} teams.` })
+    }
+    const refused = checkKothCreateSetup({ kingOfTheHill: { ...state.kingOfTheHill, baseFormat: lt } })
+    if (refused) issues.push({ code: 'koth_rules_invalid', message: refused.message })
   }
 
   const nameLen = state.name.trim().length

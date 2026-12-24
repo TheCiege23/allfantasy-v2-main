@@ -98,14 +98,14 @@ async function loadPresence(entries: readonly DepthEntry[], userId: string, leag
   if (backups.length === 0) return null
   const ids = [...leagueIds]
   const leagues = await prisma.league
-    .findMany({ where: { id: { in: ids } }, select: { id: true, name: true, platform: true, platformLeagueId: true, season: true } })
-    .catch(() => [] as Array<{ id: string; name: string | null; platform: string | null; platformLeagueId: string | null; season: number | null }>)
+    .findMany({ where: { id: { in: ids } }, select: { id: true, name: true, platform: true, platformLeagueId: true, season: true, sport: true } })
+    .catch(() => [] as Array<{ id: string; name: string | null; platform: string | null; platformLeagueId: string | null; season: number | null; sport: string | null }>)
   if (leagues.length === 0) return null
   const byId = new Map(leagues.map((l) => [l.id, l]))
   const named = leagues.map((l) => ({ id: l.id, name: l.name ?? 'League' }))
   const claimFor = (leagueId: string) => {
     const l = byId.get(leagueId)
-    return l ? waiverClaimLink({ id: l.id, platform: l.platform, platformLeagueId: l.platformLeagueId, season: l.season, name: l.name }) : null
+    return l ? waiverClaimLink({ id: l.id, platform: l.platform, platformLeagueId: l.platformLeagueId, sport: l.sport, season: l.season, name: l.name }) : null
   }
 
   const reads = await Promise.all(

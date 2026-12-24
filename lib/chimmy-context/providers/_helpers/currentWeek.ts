@@ -7,6 +7,7 @@
  * so MatchupContextProvider (and future providers) share a single resolution.
  *
  * Cascade (in priority order):
+ *   0. The stored Fantrax period, for a league still played on Fantrax
  *   1. RedraftSeason.currentWeek (AF-native redraft)
  *   2. TeamWeekResult MAX(week WHERE status='final') + 1 (any AF-scored league)
  *   3. WeeklyMatchup MAX(week WHERE seasonYear === league.season) + 1 (Sleeper)
@@ -15,19 +16,22 @@
  *   Then, for an NFL league in the season under way, the calendar is a floor under 4 and 5.
  *
  * Playoff context (best-effort, never throws):
- *   - playoffStartWeek prefers RedraftSeason.playoffStartWeek when available,
+ *   - A league still played on Fantrax uses Fantrax's own playoff start, or null when it plays none.
+ *   - Otherwise playoffStartWeek prefers RedraftSeason.playoffStartWeek when available,
  *     else League.playoffStartWeek (Int? @default(14)), else null.
  *   - isPlayoffWeek = week >= playoffStartWeek (when both known), else false.
  *   - weeksUntilPlayoffs = max(0, playoffStartWeek - week) when both known.
  */
 
 import { resolveEffectiveRedraftWeek } from '@/lib/season-week/effectiveRedraftWeek'
+import { storedFantraxPeriod, storedFantraxPlayoffStart } from "@/lib/league-import/fantrax/fantraxSeasonCalendar"
 import { prisma } from "@/lib/prisma"
 import { nflWeekForDate } from "@/lib/import-os/season"
 import type { ChimmyContextRequest } from "@/lib/chimmy-context/types"
 
 export type CurrentWeekSource =
   | "requestOverride"
+  | "fantraxPeriod"
   | "redraftSeason"
   | "teamWeekResult"
   | "weeklyMatchup"
@@ -172,6 +176,26 @@ export async function resolveCurrentWeek(
   let week: number | null = clampWeek(args.week ?? null)
   let source: CurrentWeekSource = week != null ? "requestOverride" : "fallback"
 
+  // 🛑 A FANTRAX LEAGUE COUNTS ITS OWN PERIODS, NOT THE SPORT'S WEEKS. Its schedule (`WeeklyMatchup`) and its
+  // playoff start are numbered by them, and a league can start after the sport does. Measured 2026-12-24, in NBA
+  // week 10: two leagues were in periods 9 and 8, so Chimmy named a future opponent for all 22 teams.
+  // A season with matchups of its own is played on AllFantasy's schedule and keeps AllFantasy's week.
+  let fantraxPeriod = storedFantraxPeriod(league, fallbackSeason, args.now)
+  let fantraxPlayoffStart = storedFantraxPlayoffStart(league, fallbackSeason)
+  if (redraftSeason && (fantraxPeriod != null || fantraxPlayoffStart !== undefined)) {
+    const ownMatchup = await prisma.redraftMatchup
+      .findFirst({ where: { seasonId: redraftSeason.id }, select: { id: true } })
+      .catch(() => null)
+    if (ownMatchup) {
+      fantraxPeriod = null
+      fantraxPlayoffStart = undefined
+    }
+  }
+  if (week == null && fantraxPeriod != null) {
+    week = clampWeek(fantraxPeriod)
+    source = "fantraxPeriod"
+  }
+
   // 2. RedraftSeason wins when available.
   // 🛑 An IMPORTED season's stored currentWeek is 1 forever (nothing maintains it), so it goes through
   // the same effective-week read the season and roster routes use (schedule week for imports, stored
@@ -245,8 +269,10 @@ export async function resolveCurrentWeek(
   }
 
   const playoffStartWeek =
-    clampWeek(redraftSeason?.playoffStartWeek ?? null) ??
-    clampWeek(league?.playoffStartWeek ?? null)
+    fantraxPlayoffStart !== undefined
+      ? clampWeek(fantraxPlayoffStart)
+      : clampWeek(redraftSeason?.playoffStartWeek ?? null) ??
+        clampWeek(league?.playoffStartWeek ?? null)
 
   const isPlayoffWeek = playoffStartWeek != null && week >= playoffStartWeek
   const weeksUntilPlayoffs =

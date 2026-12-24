@@ -185,6 +185,34 @@ export function canFillSlotForSport(sport: string | null | undefined, slot: stri
   return positionsForSport(s, position).some((p) => accepts.includes(p))
 }
 
+/** Is there a rule for this slot at all? Without one nobody may be called out of position in it. */
+export function knowsSlotForSport(sport: string | null | undefined, slot: string): boolean {
+  return Boolean(TABLES[sportOf(sport)]?.accepts[slot.trim().toUpperCase()])
+}
+
+/**
+ * Can he fill this slot, by the list his own platform keeps for him?
+ *
+ * Yahoo and ESPN list every seat he may fill ("PG, SG, G, Util"), so the seat's name settles it. A Fantrax list can
+ * hold positions only ("PG, SG"), so a flex is still read from the table.
+ *
+ * ⚠ FROM HIS NARROWEST NAMES ONLY. "P" beside "SP" is a seat he may also fill, not a pitcher of any kind: read as a
+ * position it seats a starting pitcher at RP, and a "G" beside "PG" seats a point guard at SG.
+ */
+export function canFillSlotFromList(
+  sport: string | null | undefined,
+  slot: string,
+  listed: readonly string[],
+): boolean {
+  const names = listed.map((n) => n.trim().toUpperCase()).filter(Boolean)
+  if (names.includes(slot.trim().toUpperCase())) return true
+  const accepts = TABLES[sportOf(sport)]?.accepts
+  if (!accepts) return false
+  const isSeatOfSeveral = (name: string) =>
+    names.some((n) => n !== name && accepts[name]?.includes(n) && accepts[name].length > (accepts[n]?.length ?? 0))
+  return names.some((name) => !isSeatOfSeveral(name) && canFillSlotForSport(sport, slot, name))
+}
+
 /**
  * Could this player start in this league at all? With the league's slots, he must fit one; without
  * them, he must hold a position some slot in his sport accepts.
