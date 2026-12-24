@@ -406,8 +406,8 @@ async function runFull({rows,owner,server,browser}){
   assert.ok(session?.sessionId,'missing session')
   const prefix='/'+session.sessionId
   const send=(path,payload)=>{
-    assert.ok(Date.now()-started<410000,'device time budget')
-    return driver('POST',prefix+path,payload,40000)
+    assert.ok(Date.now()-started<(E.CAP_QA_CHAIN==='1'?95000:410000),'device time budget')
+    return driver('POST',prefix+path,payload,payload?.args?.[0]==='live'?70000:40000)
   }
   let closed=false
   const client={
@@ -447,7 +447,7 @@ async function runFull({rows,owner,server,browser}){
   }
   try{
     console.log('CAP_DEVICE connected',platform,session.capabilities?.browserName,session.capabilities?.platformName)
-    await send('/timeouts',{pageLoad:30000,script:36000})
+    await send('/timeouts',{pageLoad:30000,script:66000})
     const open=()=>journey({rows,owner,origin:'http://bs-local.com:'+port,server,client})
     if(rows[0].chain){
       const original=rows[0].chain
