@@ -12,6 +12,17 @@ import { ValuesPageLink } from '@/components/values/ValuesPageLink'
  * to that manager.
  */
 
+/* These cards wait for the page to finish loading (its own suite: core-app/after-page-load.test.ts). `hold` keeps them waiting. */
+const page = vi.hoisted(() => ({ hold: false, run: [] as Array<() => void> }))
+vi.mock('@/lib/core-app/afterPageLoad', async (original) => ({
+  ...(await original<typeof import('@/lib/core-app/afterPageLoad')>()),
+  afterPageLoad: (run: () => void) => {
+    if (page.hold) page.run.push(run)
+    else run()
+    return () => {}
+  },
+}))
+
 vi.mock('next/link', () => ({
   default: ({ children, href, className, ...rest }: Record<string, unknown> & { children: React.ReactNode }) => (
     <a href={href as string} className={className as string} {...rest}>
@@ -29,7 +40,7 @@ const mount = (payload: unknown, props: Record<string, unknown> = {}, ok = true)
 }
 
 beforeEach(() => vi.clearAllMocks())
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { vi.unstubAllGlobals(); page.hold = false; page.run = [] })
 
 describe('ValuesPageLink eligibility rules', () => {
   it('offers BOTH when the league has IDP and kickers', async () => {
@@ -61,6 +72,16 @@ describe('ValuesPageLink eligibility rules', () => {
 })
 
 describe('ValuesPageLink scope and resilience', () => {
+  it('asks about every league only after the page has loaded; about one league, at once', () => {
+    page.hold = true
+    mount({ eligible: false })
+    expect(fetch).not.toHaveBeenCalled()
+    page.run.forEach((run) => run())
+    expect(fetch).toHaveBeenCalledTimes(1)
+    mount({ eligible: false }, { leagueId: 'L1' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
   /**
    * ⚠ /core IS NOT A LEAGUE. Omitting leagueId must ask the USER-scoped question, or a manager
    * whose only IDP league is not the selected one would never see the link.

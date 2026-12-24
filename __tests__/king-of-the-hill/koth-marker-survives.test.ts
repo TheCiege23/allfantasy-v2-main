@@ -254,4 +254,16 @@ describe('renewing a King of the Hill league for next season', () => {
     const plain = await GET(new Request('http://localhost/api/commissioner/leagues/l1/renew') as never, { params: Promise.resolve({ leagueId: 'l1' }) })
     expect((await plain.json()).kingOfTheHillBase).toBeNull()
   })
+
+  it('🛑 the button names the season the renewal opens: a Keeper league already moved on is renewed into it, not past it', async () => {
+    const { GET } = await import('@/app/api/commissioner/leagues/[leagueId]/renew/route')
+    // Closing 2026 built the 2027 season and moved the league onto it. The button used to offer 2028.
+    h.leagueFindUnique.mockResolvedValue(league('keeper', { season: 2027, zombieLeague: null }))
+    h.redraftSeasonFindFirst.mockImplementation(async ({ where }: { where: { season: number } }) =>
+      where.season === 2027 ? { id: 's27', season: 2027, status: 'setup' } : where.season === 2026 ? { id: 's26', season: 2026 } : null)
+    const read = async () => (await (await GET(new Request('http://localhost/api/commissioner/leagues/l1/renew') as never, { params: Promise.resolve({ leagueId: 'l1' }) })).json())
+    expect((await read()).nextSeason).toBe(2027)
+    const res = await post({})
+    expect((await res.json()).nextSeason).toBe(2027)
+  })
 })

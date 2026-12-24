@@ -5,10 +5,13 @@ import type { UserLeague } from '@/app/dashboard/types'
 import { LeagueActivityTab } from '@/components/league/LeagueActivityTab'
 import { fmt1, initialsOf } from '@/lib/league/native/nativeScreenModels'
 import type { LeagueWeekCard, LeagueWeekCards, LeagueWeekCardTeam } from '@/server/services/nativeLeagueWeekCards'
+import { CrownBonusNote } from './CrownBonusNote'
 import { NativeStandingsScreen } from './NativeStandingsScreen'
 import { noScheduleYet } from '@/lib/league/scheduleState'
 import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import { LeagueMore } from '@/components/league/LeagueMore'
+import { KingOfTheHillHomeCard } from '@/components/league/native/KingOfTheHillHomeCard'
+import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
 
 /**
  * The League page (owner, 2026-11-27): Sleeper's League tab is three things — every matchup this week,
@@ -20,21 +23,33 @@ export function NativeLeaguePageScreen(props: {
   league: UserLeague
   isCommissioner: boolean
   onSelectTab: (id: string) => void
+  /**
+   * Settings > History: the draft, each past season's champion, all-time standings and records. The `legacy` tab
+   * this link used to open reads a Sleeper league's chain only, so in a league played here it said that history
+   * "isn't synced yet" even with a finished season on file (found on a played-out league, 2026-12-24).
+   */
+  onOpenRecordBook?: () => void
   /** Every team in the league, so the standings list them all (0-0) before a week is scored. */
   teams?: ReadonlyArray<{ id: string; teamName: string }>
 }) {
-  const { league, isCommissioner, onSelectTab, teams } = props
+  const { league, isCommissioner, onSelectTab, onOpenRecordBook, teams } = props
   const dynasty = isDynastyLeague(league)
   const stories = noScheduleYet(league) ? null : <LeagueStories leagueId={league.id} />
   const history = (
     <div className="nls-lp-more">
-      <button type="button" className="nls-btn" data-testid="league-page-history" onClick={() => onSelectTab('legacy')}>
+      <button type="button" className="nls-btn" data-testid="league-page-history" onClick={() => (onOpenRecordBook ? onOpenRecordBook() : onSelectTab('legacy'))}>
         League history
       </button>
     </div>
   )
   return (
     <div className="nls nls-league-page" data-testid="native-league-page">
+      {/*
+        Who is King, what he must do to keep the crown, and what that means for you. The other formats keep that on a
+        tab of their own (Chop, Pirate Deck, Island); King of the Hill has none, and its card was only on the league
+        overview, which the League tab stopped opening on 2026-11-27: on a phone nobody could reach it.
+      */}
+      {isKingOfTheHillLeague(league) ? <KingOfTheHillHomeCard leagueId={league.id} compact /> : null}
       {/*
         Before the draft the section is still there, with its week picker, saying there are no matchups yet (owner,
         2026-11-28: "the matchup portion should be there but not show anything yet til after the draft plus the weeks
@@ -235,6 +250,7 @@ function Side({ team, pct, status, won, align }: { team: LeagueWeekCardTeam; pct
         <span>{team.name}{team.isYou ? <span className="nls-sr"> (your team)</span> : null}</span>
         {team.record ? <small>{team.record}</small> : null}
       </div>
+      <CrownBonusNote crown={team.crown} testId={`league-page-crown-${team.rosterId}`} />
     </div>
   )
 }

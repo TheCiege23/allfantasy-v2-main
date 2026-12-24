@@ -783,7 +783,9 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
     count: filtered.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => rowHeight,
-    overscan: 8,
+    // Paint a first screen while the scroll container is being measured.
+    initialRect: { width: 0, height: rowHeight * 8 },
+    overscan: 4,
     enabled: !disableVirtualization,
   })
 

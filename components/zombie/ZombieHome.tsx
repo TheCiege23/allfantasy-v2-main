@@ -271,7 +271,7 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
             </option>
           ))}
         </select>
-        {loading && <span className="text-xs text-white/40">Updating…</span>}
+        {loading && <span className="text-xs text-white/60">Updating…</span>}
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -302,16 +302,16 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
                   <div>
                     <ZombieStatusChip status={myChip} />
                     <p className="mt-2 font-mono text-2xl font-bold text-white">{fmt(m.myScore)}</p>
-                    <p className="text-xs text-white/45">You</p>
+                    <p className="text-xs text-white/60">You</p>
                   </div>
                   <span className="text-xl font-black text-lime-300">VS</span>
                   <div>
                     <ZombieStatusChip status={chipFor(m.opponentRosterId, m.opponentStatus)} />
                     <p className="mt-2 font-mono text-2xl font-bold text-white">{fmt(m.opponentScore)}</p>
-                    <p className="truncate text-xs text-white/45">{m.opponentName}</p>
+                    <p className="truncate text-xs text-white/60">{m.opponentName}</p>
                   </div>
                 </div>
-                <p className="mt-3 text-center text-xs text-white/45">{m.final ? 'Final' : "Not final yet — infections run after the week's last game"}</p>
+                <p className="mt-3 text-center text-xs text-white/60">{m.final ? 'Final' : "Not final yet — infections run after the week's last game"}</p>
               </>
             ) : (
               <p className="mt-2 text-sm text-white/60">No matchup for you this week.</p>
@@ -412,7 +412,7 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
                 ) : null}
               </>
             )}
-            <p className="mt-4 text-xs text-white/45">
+            <p className="mt-4 text-xs text-white/60">
               Infections run after the week&apos;s last game. A stat correction can replay a week.
             </p>
           </section>
@@ -498,7 +498,7 @@ export function ZombieHome({ leagueId }: ZombieHomeProps) {
           <details className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:p-5" data-testid="zombie-rules-30s">
             <summary className="flex min-h-[44px] cursor-pointer items-center">
               <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-white/55">{es ? 'Reglas en 30 segundos' : 'Rules in 30 seconds'}</h2>
-              <span className="ml-auto text-[13px] text-white/40" aria-hidden>▾</span>
+              <span className="ml-auto text-[13px] text-white/60" aria-hidden>▾</span>
             </summary>
             <ol className="mt-3 space-y-2.5 text-[13px] leading-snug text-white/80">
               {[

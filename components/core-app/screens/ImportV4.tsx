@@ -726,6 +726,12 @@ const importMessages = defineMessages({
     removed: 'Previously removed. Select to import again.',
     secretOption: 'Use a Fantrax Secret ID instead',
     secretHint: 'League link or Secret ID',
+    csvOnly: 'CSV upload only for now',
+    fantraxPausedTitle: 'Bring in a past Fantrax season',
+    fantraxPausedSub: 'Live Fantrax leagues are unavailable right now.',
+    fantraxPaused: 'Fantrax isn’t sharing live leagues with AllFantasy right now, so a league link or Secret ID won’t work. You can still upload a CSV export of a past NFL or college football season below.',
+    fantraxCsv: 'Have a Fantrax CSV export? (optional — for past seasons)',
+    fantraxCsvPaused: 'Upload a past season from a Fantrax CSV export',
     pickLeague: 'Pick at least one league',
     importSelected: (count: number): string => `Import ${count} ${count === 1 ? 'league' : 'leagues'}`,
     importingLeague: (current: number, total: number): string => `Importing league ${current} of ${total}…`,
@@ -795,6 +801,12 @@ const importMessages = defineMessages({
     removed: 'La eliminaste antes. Márcala para volver a importarla.',
     secretOption: 'Usar un ID secreto de Fantrax',
     secretHint: 'Enlace o ID secreto',
+    csvOnly: 'Por ahora, solo archivo CSV',
+    fantraxPausedTitle: 'Importa una temporada pasada de Fantrax',
+    fantraxPausedSub: 'Las ligas en vivo de Fantrax no están disponibles ahora.',
+    fantraxPaused: 'Fantrax no comparte ligas en vivo con AllFantasy en este momento, así que el enlace de la liga y el ID secreto no funcionarán. Aún puedes subir abajo un archivo CSV de una temporada pasada de la NFL o de fútbol americano universitario.',
+    fantraxCsv: '¿Tienes un archivo CSV de Fantrax? (opcional, para temporadas pasadas)',
+    fantraxCsvPaused: 'Sube una temporada pasada con un archivo CSV de Fantrax',
     pickLeague: 'Selecciona al menos una liga',
     importSelected: (count: number): string => `Importar ${count} ${count === 1 ? 'liga' : 'ligas'}`,
     importingLeague: (current: number, total: number): string => `Importando liga ${current} de ${total}…`,
@@ -978,6 +990,8 @@ export type ImportV4Props = {
   yahooOpen?: boolean
   /** This account may also import Yahoo basketball, baseball and hockey (`previewSports`). */
   yahooAllSports?: boolean
+  /** Fantrax is refusing our requests, so a league link or Secret ID cannot work (`isFantraxRefusingLeagues`). */
+  fantraxPaused?: boolean
   /** The signed-in account's email, so the verify step can say where its link went. */
   viewerEmail?: string | null
   /** `/import?pairWith=` — this import is the other half of that AF league, which is preselected. */
@@ -1028,13 +1042,16 @@ export function ImportV4({
   yahooConnected,
   yahooOpen = false,
   yahooAllSports = false,
+  fantraxPaused = false,
   viewerEmail,
   initialPairWith,
 }: ImportV4Props) {
   const language = useOptionalLanguage().language
   const copy = messagesFor(importMessages, language)
   const [provider, setProvider] = useState<ImportProvider>(defaultProvider ?? 'sleeper')
-  const headline = FIELD_HEADLINE_KEYS[provider]
+  const headline = provider === 'fantrax' && fantraxPaused
+    ? { title: 'fantraxPausedTitle' as const, sub: 'fantraxPausedSub' as const }
+    : FIELD_HEADLINE_KEYS[provider]
   const providerNote = headline && copy[headline.sub]
   /*
    * Phase 4 (simplify plan): the screen opens on ONE question, "Where do you play?", and the field
@@ -1139,8 +1156,9 @@ export function ImportV4({
   const hints: Partial<Record<ImportProvider, string>> = {
     sleeper: copy.username,
     mfl: copy.apiKey,
-    fantrax: copy.secretHint,
+    fantrax: fantraxPaused ? copy.csvOnly : copy.secretHint,
   }
+  const fantraxNotice = provider === 'fantrax' && fantraxPaused
   const yahooViaPaste = provider === 'yahoo' && !selectable && yahooCopyPasteEnabled
   // Provider display name comes from the shared config, never a local literal — the same
   // reason availability does (see the header note).
@@ -3228,6 +3246,14 @@ export function ImportV4({
               </span>
             </span>
           </p>
+        ) : fantraxNotice ? (
+          /* The form stays: this clears itself, and the first person to try after that should get through. */
+          <p className="af-im-blocked af-im-blocked--selected" role="status" data-testid="import-fantrax-paused">
+            <span className="af-im-blocked-line">
+              <span className="af-label">Fantrax</span>
+              <span>{copy.fantraxPaused}</span>
+            </span>
+          </p>
         ) : null}
 
         {/* ── Step 2: the provider's own field ──────────────────────── */}
@@ -3464,7 +3490,8 @@ export function ImportV4({
               copy a link; the ones who cannot open it. (It used to fill the right-hand column on a
               wide screen and sit between the platform and the field on a phone.)
             */}
-            <details className="af-im-door" data-testid="import-where-door">
+            {/* While Fantrax refuses us, its guide would only walk people through the two ways in that fail. */}
+            {fantraxNotice ? null : <details className="af-im-door" data-testid="import-where-door">
               <summary>{copy.findHelp}</summary>
               {field ? <p className="af-im-door-lead">{provider === 'espn' && espnConnected === true
                 ? 'ESPN is connected, so paste a league ID — the leagueId= number in your league URL — and we will read it as you. Paste either. We never ask for your ESPN password.'
@@ -3492,7 +3519,7 @@ export function ImportV4({
                   <PlatformMark provider={provider} className="af-provider-compact" />
                 }
               />
-            </details>
+            </details>}
             {provider === 'espn' ? (
               /*
                 Phase 4: the cookie step is a door. A public league never needs it, so it starts
@@ -3665,9 +3692,10 @@ export function ImportV4({
         read has nowhere else to go. So it stays one click away instead of in the way.
       */}
       {provider === 'fantrax' && !onPickScreen && !importTakeover ? (
-        <details className="af-im-fx-disclosure">
-          <summary className="af-im-fx-link">Have a Fantrax CSV export? (optional — for past seasons)</summary>
+        <details className="af-im-fx-disclosure" open={fantraxPaused || undefined}>
+          <summary className="af-im-fx-link">{fantraxPaused ? copy.fantraxCsvPaused : copy.fantraxCsv}</summary>
           <FantraxUpload
+            liveReadsPaused={fantraxPaused}
             reviewLabel={importCopy(es).reviewImport}
             onReview={(snapshotId) => void runPreview(`id:${snapshotId}`)}
           />

@@ -55,6 +55,19 @@ import {
 
 export const dynamic = 'force-dynamic'
 
+/**
+ * Whether `League.season` already names next season's unplayed shell: a keeper or dynasty league is moved onto
+ * it when its season closes. GET names the year with this and POST renews with it, so the two cannot disagree
+ * (the button offered 2028 for a league POST renewed into 2027, 2026-12-24).
+ */
+async function isOnUnplayedNextSeason(leagueId: string, season: number): Promise<boolean> {
+  const [shell, played] = await Promise.all([
+    prisma.redraftSeason.findFirst({ where: { leagueId, season, status: 'setup' }, select: { id: true, season: true, status: true } }),
+    prisma.redraftSeason.findFirst({ where: { leagueId, season: season - 1 }, select: { id: true, season: true } }),
+  ])
+  return shell?.status === 'setup' && shell.season === season && played?.season === season - 1
+}
+
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ leagueId: string }> }
@@ -111,7 +124,8 @@ export async function GET(
 
   const settings = (league.settings as Record<string, unknown>) ?? {}
   const currentSeason = league.season ?? new Date().getFullYear()
-  const nextSeason = currentSeason + 1
+  // The season POST will renew INTO, so the button names the right year ("Renew League for 2027").
+  const nextSeason = (await isOnUnplayedNextSeason(leagueId, currentSeason)) ? currentSeason : currentSeason + 1
   const leagueType = resolveCurrentRenewalFormat(league)
   const duesConfig = settings.dues_tracker as Record<string, unknown> | undefined
 
@@ -456,11 +470,7 @@ export async function POST(
    * already decided: history belongs to the season before, and next season is the one already current.
    */
   if (!redraftRenewal) {
-    const [shell, played] = await Promise.all([
-      prisma.redraftSeason.findFirst({ where: { leagueId, season: currentSeason, status: 'setup' }, select: { id: true, season: true, status: true } }),
-      prisma.redraftSeason.findFirst({ where: { leagueId, season: currentSeason - 1 }, select: { id: true, season: true } }),
-    ])
-    if (shell?.status === 'setup' && shell.season === currentSeason && played?.season === currentSeason - 1) {
+    if (await isOnUnplayedNextSeason(leagueId, currentSeason)) {
       nextSeason = currentSeason
       currentSeason = currentSeason - 1
     }

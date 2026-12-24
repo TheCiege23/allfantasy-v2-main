@@ -70,6 +70,46 @@ describe('rail week boards kept across deploys', () => {
     expect((table.get(key)!.data as ReturnType<typeof board>).rows[0].weekly).toBe(20)
   })
 
+  /*
+   * 2026-12-24: a return visit found 42-66 stale boards and rebuilt every one of them at once, on the thread that was
+   * rendering the page. They now take turns, and a board already waiting its turn is not queued again.
+   */
+  it('rebuilds many stale boards one at a time, never in a burst, and each only once', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ leagueId: `B${i}`, season: 2026, week: 11, ids: ['s1'] }))
+    for (const r of many) {
+      table.set(rosterWeekBoardKey(r.leagueId, 11, ['s1']), {
+        data: { ...board(12.5), leagueId: r.leagueId }, fetchedAt: Date.now() - ROSTER_WEEK_BOARD_TTL_MS - 60_000, source: 'live', staleAfterMs: null,
+      })
+    }
+    let running = 0
+    let most = 0
+    metrics.mockImplementation(async () => {
+      most = Math.max(most, ++running)
+      await new Promise((r) => setTimeout(r, 2))
+      running -= 1
+      return board(20)
+    })
+    const result = await loadLeagueRosterWeeks(many)
+    expect([...result.values()].map((m) => m.get('s1')?.points)).toEqual(Array(12).fill(12.5))
+    // A second view before they are done: another process's cache state, the same stale rows.
+    setSharedReadCacheForTests(true)
+    await loadLeagueRosterWeeks(many)
+    await vi.waitFor(() => expect(tier.write).toHaveBeenCalledTimes(12))
+    await new Promise((r) => setTimeout(r, 30))
+    expect(most).toBe(1)
+    expect(metrics).toHaveBeenCalledTimes(12)
+  })
+
+  it('one failed rebuild does not stop the ones behind it', async () => {
+    const many = ['X', 'Y', 'Z'].map((leagueId) => ({ leagueId, season: 2026, week: 11, ids: ['s1'] }))
+    for (const r of many) {
+      table.set(rosterWeekBoardKey(r.leagueId, 11, ['s1']), { data: board(12.5), fetchedAt: Date.now() - ROSTER_WEEK_BOARD_TTL_MS - 60_000, source: 'live', staleAfterMs: null })
+    }
+    metrics.mockRejectedValueOnce(new Error('down'))
+    await loadLeagueRosterWeeks(many)
+    await vi.waitFor(() => expect(tier.write).toHaveBeenCalledTimes(2))
+  })
+
   it('waits for a rebuild when the stored board is older than that', async () => {
     stored(12.5, ROSTER_WEEK_BOARD_TTL_MS + ROSTER_WEEK_BOARD_SERVE_STALE_MS + 60_000)
     const result = await loadLeagueRosterWeeks(request)

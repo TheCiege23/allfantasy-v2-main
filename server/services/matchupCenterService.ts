@@ -3,6 +3,7 @@
  * Does not mutate scoring rules — read-only assembly from Prisma + optional media resolution.
  */
 
+import { conceptOverlayLabel } from '@/lib/matchup-center/conceptOverlay'
 import { prisma } from '@/lib/prisma'
 import { resolveLeagueMembership } from '@/lib/league-access'
 import { buildRosterLabelMap } from '@/lib/scoring-engine/resolveTeamLabels'
@@ -192,7 +193,7 @@ export async function buildMatchupCenterPayload(params: {
           leagueId: params.leagueId,
           sport: String(league.sport),
           season: params.season ?? league.season,
-          conceptOverlay: league.leagueVariant ? `Format: ${league.leagueVariant}` : null,
+          conceptOverlay: conceptOverlayLabel(league.leagueVariant),
         })
       : null
     if (imported) {
@@ -310,7 +311,7 @@ export async function buildMatchupCenterPayload(params: {
       week,
       sport: String(league.sport),
       matchupStatus: 'upcoming',
-      conceptOverlay: league.leagueVariant ? `Format: ${league.leagueVariant}` : null,
+      conceptOverlay: conceptOverlayLabel(league.leagueVariant),
       left: byeLeft,
       right: byeRight,
       winProbabilityLeft: null,
@@ -483,7 +484,7 @@ export async function buildMatchupCenterPayload(params: {
     week,
     sport: String(league.sport),
     matchupStatus: ms,
-    conceptOverlay: league.leagueVariant ? `Concept: ${league.leagueVariant}` : null,
+    conceptOverlay: conceptOverlayLabel(league.leagueVariant, 'Concept'),
     left,
     right,
     winProbabilityLeft: winProb,

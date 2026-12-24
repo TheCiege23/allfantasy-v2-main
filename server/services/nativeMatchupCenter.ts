@@ -34,6 +34,10 @@ import type { MatchupCenterPayload, MatchupGameStatus, MatchupPlayerSlot, Matchu
 import { buildMatchupInsightsBlock } from '@/lib/matchup-center/matchupAiInsights'
 import { computeMatchupWinProbability } from '@/lib/matchup-center/winProbability'
 import { applyMatchupCommandCenterMeta } from '@/lib/matchup-center/matchupAggregation'
+import { conceptOverlayLabel } from '@/lib/matchup-center/conceptOverlay'
+import { adjustmentFor, crownBonusApplied, readScoreAdjustments } from '@/lib/score-adjustments/scoreAdjustments'
+import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
+import { kothBonusForRound, readKothState } from '@/lib/king-of-the-hill/state'
 import { sanitizeStarterRow } from '@/lib/matchup-center/validateMatchupPayload'
 import { afSideTotal, loadMatchupAfProjections } from '@/lib/matchup-center/afProjections'
 import { isInjuredReserveRosterSlot, resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
@@ -47,6 +51,7 @@ import {
   buildNativeBoard,
   buildNativeBench,
   buildNativeStarters,
+  crownFor,
   gamesForRoster,
   isByeWeek,
   nativeGameStatus,
@@ -176,22 +181,46 @@ export async function loadNativeWeekGames(league: LeagueRow, season: SeasonRow, 
       : Promise.resolve([]),
   ])
 
-  const games: NativeWeekGame[] = regular.map((m) => ({
-    id: m.id,
-    kind: 'regular',
-    label: null,
-    homeRosterId: m.homeRosterId,
-    awayRosterId: m.awayRosterId,
-    homeScore: m.homeScore,
-    awayScore: m.awayScore,
-    status: regularGameStatus({ status: m.status, homeScore: m.homeScore, awayScore: m.awayScore, pointsLeague }),
-  }))
+  // Points in a score that no player earned: a commissioner's adjustment, or the King of the Hill's bonus.
+  const adjustments = pointsLeague ? readScoreAdjustments(league.settings) : []
+  const games: NativeWeekGame[] = regular.map((m) => {
+    const sides = [m.homeRosterId, m.awayRosterId].filter((id): id is string => id != null)
+    const king = sides.map((rosterId) => ({ rosterId, points: crownBonusApplied(adjustments, m.id, rosterId) })).find((c) => c.points > 0)
+    return {
+      id: m.id,
+      kind: 'regular',
+      label: null,
+      homeRosterId: m.homeRosterId,
+      awayRosterId: m.awayRosterId,
+      homeScore: m.homeScore,
+      awayScore: m.awayScore,
+      status: regularGameStatus({
+        status: m.status,
+        homeScore: m.homeScore,
+        awayScore: m.awayScore,
+        pointsLeague,
+        homeAdjustment: adjustmentFor(adjustments, m.id, m.homeRosterId),
+        awayAdjustment: m.awayRosterId ? adjustmentFor(adjustments, m.id, m.awayRosterId) : 0,
+      }),
+      ...(king ? { crown: { ...king, perWeek: king.points } } : {}),
+    }
+  })
 
   if (rounds.length) {
     const titleRounds = rounds.filter((r) => isChampionshipRoundNumber(r.roundNumber))
     const finalRoundNumber = titleRounds.length ? titleRounds[titleRounds.length - 1].roundNumber : null
     const seriesLengths = readPlayoffSeriesLengths(league.settings)
     const championshipLength = readChampionshipLength(league.settings)
+    /*
+     * A playoff game's crown bonus is written on the game once it is scored (playoffRoundScoring.ts). Before
+     * that it is only in the season's crown record, which is read for a King of the Hill league alone.
+     */
+    const kingState = pointsLeague && isKingOfTheHillLeague(league)
+      ? await prisma.specialtyPhaseState
+          .findUnique({ where: { leagueId: league.id }, select: { metadata: true } })
+          .then((row) => readKothState(row?.metadata ?? null, season.id, season.season))
+          .catch(() => null)
+      : null
     for (const round of rounds) {
       const title = isChampionshipRoundNumber(round.roundNumber)
       // The one rule every reader uses for a round's weeks; a lower-bracket round is stored at 100 + n.
@@ -204,7 +233,23 @@ export async function loadNativeWeekGames(league: LeagueRow, season: SeasonRow, 
         seriesLengths,
       })
       if (!weeks.includes(week)) continue
+      const roundCrown = title && kingState ? kothBonusForRound(kingState, round.roundNumber) : null
       for (const m of round.matchups) {
+        // A top seed's week off, said as one: skipping the row told the best team in the league it had "no game".
+        const resting = m.status === 'bye' ? m.homeRosterId ?? m.awayRosterId : null
+        if (resting) {
+          games.push({
+            id: m.id,
+            kind: title ? 'playoff' : 'consolation',
+            label: round.roundName?.trim() || (title ? 'Playoffs' : 'Consolation'),
+            homeRosterId: resting,
+            awayRosterId: null,
+            homeScore: 0,
+            awayScore: 0,
+            status: 'upcoming',
+          })
+          continue
+        }
         // A seat still waiting on an earlier round has no game to draw yet.
         if (!m.homeRosterId || !m.awayRosterId || m.status === 'bye' || m.status === 'cancelled') continue
         const live = record(record(m.metadata).live)
@@ -213,6 +258,13 @@ export async function loadNativeWeekGames(league: LeagueRow, season: SeasonRow, 
         const final = m.status === 'final' && m.homeScore != null && m.awayScore != null
         // While a round is being played its score lives in `metadata.live`; the columns are written at final.
         const status = final ? 'final' : liveHome != null || liveAway != null ? 'live' : nativeGameStatus(m.status)
+        const scored = record(record(m.metadata).crownBonus)
+        const scoredPerWeek = num(scored.pointsPerWeek)
+        const crown = typeof scored.rosterId === 'string' && scoredPerWeek
+          ? { rosterId: scored.rosterId, perWeek: scoredPerWeek, points: scoredPerWeek * (Array.isArray(scored.weeks) ? scored.weeks.length : 1) }
+          : roundCrown && (roundCrown.rosterId === m.homeRosterId || roundCrown.rosterId === m.awayRosterId)
+            ? { rosterId: roundCrown.rosterId, perWeek: roundCrown.points, points: 0 }
+            : null
         games.push({
           id: m.id,
           kind: title ? 'playoff' : 'consolation',
@@ -222,6 +274,7 @@ export async function loadNativeWeekGames(league: LeagueRow, season: SeasonRow, 
           homeScore: final ? m.homeScore ?? 0 : liveHome ?? 0,
           awayScore: final ? m.awayScore ?? 0 : liveAway ?? 0,
           status,
+          ...(crown ? { crown } : {}),
         })
       }
     }
@@ -578,6 +631,9 @@ export async function buildNativeMatchupCenterPayload(params: {
     const r = rosterById.get(rosterId)
     const slots = starters.map((s) => toSlot(rosterId, s))
     const af = afSideTotal(slots)
+    // The King's bonus is points he plays the week with, so his projections and the win chance hold it too.
+    const crown = crownFor(game, rosterId)
+    const bonus = crown?.perWeek ?? 0
     const wins = r?.wins ?? 0
     const losses = r?.losses ?? 0
     const ties = r?.ties ?? 0
@@ -589,12 +645,13 @@ export async function buildNativeMatchupCenterPayload(params: {
       record: { wins, losses, ties },
       winPct: played > 0 ? (wins + ties * 0.5) / played : 0,
       totalPoints: total,
-      projectedTotal: slots.reduce((s, x) => s + x.projectedPoints, 0),
-      afProjectedTotal: af.total,
+      projectedTotal: slots.reduce((s, x) => s + x.projectedPoints, 0) + bonus,
+      afProjectedTotal: af.total == null ? null : af.total + bonus,
       afProjectedFrom: af.from,
       projectedTotalIncludesFallback: slots.some((s) => !s.hasRealProjection),
       starters: slots,
       remainingStarters: slots.filter((s) => s.gameStatus !== 'final').length,
+      ...(crown ? { crown } : {}),
       ...(bench ? { bench: { ...bench, players: bench.players.map((p) => ({ ...p, ...mediaFor(p) })) } } : {}),
     }
   }
@@ -642,7 +699,7 @@ export async function buildNativeMatchupCenterPayload(params: {
     week,
     sport: String(league.sport),
     matchupStatus: game?.status ?? 'upcoming',
-    conceptOverlay: league.leagueVariant ? `Format: ${league.leagueVariant}` : null,
+    conceptOverlay: conceptOverlayLabel(league.leagueVariant),
     left,
     right,
     winProbabilityLeft: oppRosterId ? computeMatchupWinProbability(left, right) : null,

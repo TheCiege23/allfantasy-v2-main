@@ -411,14 +411,14 @@ html[data-mode='light'] .af-lsk-sync .af-lsk-sync-remove:hover { color: color-mi
 .af-inj-tag[data-tone='warn'] { color: #f5b342; background: rgba(245, 179, 66, 0.14); }
 .af-inj-tag[data-tone='risk'] { color: #fb923c; background: rgba(251, 146, 60, 0.14); }
 .af-inj-tag[data-tone='out'] { color: #fb7185; background: rgba(251, 113, 133, 0.14); }
-html[data-mode='light'] .af-inj-tag[data-tone='ok'] { color: #065f46; }
-html[data-mode='light'] .af-inj-tag[data-tone='warn'] { color: #92400e; }
-html[data-mode='light'] .af-inj-tag[data-tone='risk'] { color: #9a3412; }
-html[data-mode='light'] .af-inj-tag[data-tone='out'] { color: #9f1239; }
+html[data-mode='light'] .af-inj-tag[data-tone='ok']:where(:not(.af-draft-dark *)) { color: #065f46; }
+html[data-mode='light'] .af-inj-tag[data-tone='warn']:where(:not(.af-draft-dark *)) { color: #92400e; }
+html[data-mode='light'] .af-inj-tag[data-tone='risk']:where(:not(.af-draft-dark *)) { color: #9a3412; }
+html[data-mode='light'] .af-inj-tag[data-tone='out']:where(:not(.af-draft-dark *)) { color: #9f1239; }
 
 /* AF's own projection, wherever it sits beside a provider projection. */
 .af-proj-af { color: var(--af-blue, #3b82f6); font-weight: 700; }
-html[data-mode='light'] .af-proj-af { color: #1d4ed8; }
+html[data-mode='light'] .af-proj-af:where(:not(.af-draft-dark *)) { color: #1d4ed8; }
 
 /* ── The rafters (components/league/LeagueRafters.tsx), on the league page's history ── */
 .af-lsk-rafters {

@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
+import { afterPageLoad, inTurn } from '@/lib/core-app/afterPageLoad'
 import { coreTriageMessages } from '@/lib/core-app/messages/coreTriage'
 import { langFromFlag } from '@/lib/core-app/messages/coreLocale'
 import { messagesFor } from '@/lib/i18n/messages'
@@ -114,22 +115,26 @@ export function TriageFreeAgentCta({
     const url =
       `/api/idp/players?view=waiver-board&limit=1&leagueId=${encodeURIComponent(leagueId)}` +
       `&unavailable=${encodeURIComponent(injuredId)}`
-    let request = inFlight.get(key)
-    if (!request) {
-      request = fetch(url)
-        .then((r) => (r.ok ? (r.json() as Promise<Board>) : null))
-        .then((board) => {
-          const next = bestAddFrom(board)
-          cache.set(key, { at: Date.now(), add: next })
-          return next
-        })
-        .catch(() => null)
-        .finally(() => inFlight.delete(key))
-      inFlight.set(key, request)
-    }
-    void request.then((next) => { if (live) setAdd(next) })
+    // After the page, and one board at a time: each one prices a whole league's waiver wire (afterPageLoad.ts).
+    const cancel = afterPageLoad(() => {
+      let request = inFlight.get(key)
+      if (!request) {
+        request = inTurn(() => fetch(url))
+          .then((r) => (r.ok ? (r.json() as Promise<Board>) : null))
+          .then((board) => {
+            const next = bestAddFrom(board)
+            cache.set(key, { at: Date.now(), add: next })
+            return next
+          })
+          .catch(() => null)
+          .finally(() => inFlight.delete(key))
+        inFlight.set(key, request)
+      }
+      void request.then((next) => { if (live) setAdd(next) })
+    })
     return () => {
       live = false
+      cancel()
     }
     // `fresh` is derived from `key`; re-running on its identity would refetch a cached answer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
