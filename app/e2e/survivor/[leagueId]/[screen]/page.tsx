@@ -14,9 +14,16 @@ import { SURVIVOR_HARNESS_SCREENS } from '../../screens'
  *   /e2e/survivor/e2e-survivor/home
  *   /e2e/survivor/e2e-survivor/tribal       ← voting open, week 9
  */
-export default async function SurvivorHarnessPage({ params }: { params: Promise<{ leagueId: string; screen: string }> }) {
+export default async function SurvivorHarnessPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ leagueId: string; screen: string }>
+  searchParams: Promise<{ skin?: string }>
+}) {
   if (process.env.NODE_ENV === 'production') notFound()
   const { leagueId, screen } = await params
   if (!(SURVIVOR_HARNESS_SCREENS as readonly string[]).includes(screen)) notFound()
-  return <SurvivorHarnessClient leagueId={leagueId} screen={screen as (typeof SURVIVOR_HARNESS_SCREENS)[number]} />
+  const { skin } = await searchParams
+  return <SurvivorHarnessClient leagueId={leagueId} screen={screen as (typeof SURVIVOR_HARNESS_SCREENS)[number]} skin={skin} />
 }

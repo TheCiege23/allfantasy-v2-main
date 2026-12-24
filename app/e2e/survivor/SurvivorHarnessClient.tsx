@@ -16,6 +16,8 @@ import SurvivorSeasonStoryPage from '@/app/survivor/[leagueId]/story/page'
 import SurvivorRulesPage from '@/app/survivor/[leagueId]/rules/page'
 import SurvivorSwapPage from '@/app/survivor/[leagueId]/swap/page'
 
+import { HubSkin } from '@/components/league/HubSkin'
+import { isLeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 import type { SurvivorHarnessScreen as Screen } from './screens'
 
 const PAGES: Record<Screen, ComponentType> = {
@@ -38,13 +40,15 @@ const PAGES: Record<Screen, ComponentType> = {
  * Harness only (app/e2e is 404 in production). The pages read `useParams().leagueId`, which this route
  * provides as its own `[leagueId]` segment, so each one runs exactly as it does under /survivor/[leagueId].
  */
-export default function SurvivorHarnessClient({ leagueId, screen }: { leagueId: string; screen: Screen }) {
+export default function SurvivorHarnessClient({ leagueId, screen, skin }: { leagueId: string; screen: Screen; skin?: string }) {
   const Page = PAGES[screen]
   return (
     <div data-testid="survivor-harness" data-screen={screen}>
-      <SurvivorAppShell leagueId={leagueId}>
-        <Page />
-      </SurvivorAppShell>
+      <HubSkin hub="survivor" leagueSkin={isLeagueCustomSkin(skin) ? skin : null}>
+        <SurvivorAppShell leagueId={leagueId}>
+          <Page />
+        </SurvivorAppShell>
+      </HubSkin>
     </div>
   )
 }

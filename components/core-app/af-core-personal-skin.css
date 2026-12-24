@@ -143,6 +143,118 @@ html:not([data-mode='light']) .af-core.af-shell[data-personal-skin='synthwave-su
   --pks-card-shadow: 0 0 18px rgba(255, 60, 172, 0.18);
 }
 
+/* ── Deep space ── */
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin='deep-space'],
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin='deep-space'] .af-core {
+  --bg: #04070f;
+  --rail: #03050b;
+  --surface: #0a1122;
+  --surface2: #0c1628;
+  --line: #2a4470;
+  --line2: #36558a;
+  --accent: #9cc4ff;
+  --accent-ink: #061022;
+  --accent-soft: rgba(110, 168, 255, 0.15);
+  --accent-line: rgba(110, 168, 255, 0.46);
+}
+.af-core.af-shell[data-personal-skin='deep-space'] {
+  --pks-font: 'Exo 2', system-ui, sans-serif;
+  --pks-space: 0.08em;
+  --pks-ground:
+    radial-gradient(rgba(255, 255, 255, 0.55) 0.8px, transparent 1.3px) 0 0 / 97px 83px,
+    radial-gradient(rgba(150, 195, 255, 0.36) 0.7px, transparent 1.2px) 31px 47px / 61px 71px;
+  --pks-topbar: #6ea8ff;
+  --pks-nav: rgba(110, 168, 255, 0.4);
+  --pks-h1-shadow: 0 0 16px rgba(110, 170, 255, 0.7);
+  --pks-card-radius: 12px;
+  --pks-card-border: rgba(110, 168, 255, 0.45);
+  --pks-card-bg: rgba(10, 17, 34, 0.88);
+  --pks-card-shadow: 0 0 18px rgba(60, 120, 255, 0.16);
+}
+
+/* ── Comic book ── */
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin='comic-book'],
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin='comic-book'] .af-core {
+  --bg: #0b0d1a;
+  --rail: #080a14;
+  --surface: #121529;
+  --surface2: #151a30;
+  --line: #4a5280;
+  --line2: #5a6496;
+  --accent: #ffde28;
+  --accent-ink: #14121f;
+  --accent-soft: rgba(255, 222, 40, 0.14);
+  --accent-line: rgba(255, 222, 40, 0.46);
+}
+.af-core.af-shell[data-personal-skin='comic-book'] {
+  --pks-font: 'Luckiest Guy', Impact, 'Arial Narrow Bold', sans-serif;
+  --pks-space: 0.04em;
+  --pks-ground: radial-gradient(rgba(255, 255, 255, 0.09) 1.4px, transparent 2px) 0 0 / 11px 11px;
+  --pks-topbar: #f7f3e8;
+  --pks-nav: rgba(255, 222, 40, 0.5);
+  --pks-h1-shadow: 3px 3px 0 #e8304a;
+  --pks-card-radius: 4px;
+  --pks-card-border: #f7f3e8;
+  --pks-card-bg: rgba(18, 21, 41, 0.92);
+  --pks-card-shadow: 5px 5px 0 rgba(232, 48, 74, 0.85);
+}
+
+/* ── Noir ── */
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin='noir'],
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin='noir'] .af-core {
+  --bg: #08090a;
+  --rail: #060607;
+  --surface: #101113;
+  --surface2: #151618;
+  --line: #4a4a4c;
+  --line2: #5c5c5f;
+  --accent: #f2efe6;
+  --accent-ink: #111214;
+  --accent-soft: rgba(242, 239, 230, 0.12);
+  --accent-line: rgba(242, 239, 230, 0.42);
+}
+.af-core.af-shell[data-personal-skin='noir'] {
+  --pks-font: 'Special Elite', 'Courier New', ui-monospace, monospace;
+  --pks-space: 0.01em;
+  --pks-ground: repeating-linear-gradient(172deg, rgba(255, 255, 255, 0.035) 0 16px, transparent 16px 44px);
+  --pks-topbar: #d8d4c8;
+  --pks-nav: rgba(242, 239, 230, 0.32);
+  --pks-h1-shadow: 0 3px 10px rgba(0, 0, 0, 0.9);
+  --pks-card-radius: 2px;
+  --pks-card-border: #5c5c5f;
+  --pks-card-bg: rgba(16, 17, 19, 0.92);
+  --pks-card-shadow: 0 14px 30px rgba(0, 0, 0, 0.55);
+}
+
+/* ── Wild west ── */
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin='wild-west'],
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin='wild-west'] .af-core {
+  --bg: #150c06;
+  --rail: #100904;
+  --surface: #1c1109;
+  --surface2: #22150b;
+  --line: #6b4526;
+  --line2: #805530;
+  --accent: #f0d3a0;
+  --accent-ink: #241407;
+  --accent-soft: rgba(240, 211, 160, 0.13);
+  --accent-line: rgba(240, 211, 160, 0.42);
+}
+.af-core.af-shell[data-personal-skin='wild-west'] {
+  --pks-font: 'Rye', Georgia, 'Times New Roman', serif;
+  --pks-space: 0.01em;
+  --pks-ground:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.45) 2px, transparent 2px) 0 0 / 120px 100%,
+    repeating-linear-gradient(90deg, rgba(255, 205, 150, 0.035) 0 1px, transparent 1px 9px);
+  --pks-topbar: #a06a35;
+  --pks-nav: rgba(240, 211, 160, 0.34);
+  --pks-h1-shadow: 0 2px 0 #3a1e0c;
+  --pks-card-radius: 4px;
+  --pks-card-border: #805530;
+  --pks-card-bg: rgba(28, 17, 9, 0.92);
+  --pks-card-shadow: inset 0 0 0 2px rgba(240, 211, 160, 0.12);
+}
+
 /* ── Shared rules: every skin, reading its `--pks-*` values ──────────────────────────────────── */
 html:not([data-mode='light']) .af-core.af-shell[data-personal-skin] {
   background: var(--pks-ground);
@@ -174,14 +286,16 @@ html:not([data-mode='light']) .af-core.af-shell[data-personal-skin] .af-nav {
    ties with the plain form and wins on load order. */
 .af-core.af-shell[data-personal-skin] :is(h1, h2, .af3a-label, .af3a-card .af3a-cardhead .af3a-label, .af-hgl-kicker > span:first-child) {
   font-family: var(--pks-font);
+  font-synthesis: none;
   letter-spacing: var(--pks-space);
 }
 html:not([data-mode='light']) .af-core.af-shell[data-personal-skin] h1 {
   text-shadow: var(--pks-h1-shadow);
 }
 /* Cards: the skin's corner and edge, slightly see-through so the pattern reads behind them. The home
-   overview's head ("Fantasy home") and the My leagues head are cards by another name. */
-html:not([data-mode='light']) .af-core.af-shell[data-personal-skin] :is(.af3a-card, .af-hgl .af-hgl-head, .af-mlg-head) {
+   overview's head ("Fantasy home") and the My leagues head are cards by another name. On the current My leagues page (.af-directory) that head is
+   a bare title with no frame or padding, so a card edge around it only reads as stray lines. */
+html:not([data-mode='light']) .af-core.af-shell[data-personal-skin] :is(.af3a-card, .af-hgl .af-hgl-head, .af-mlg-head:not(.af-directory *)) {
   border-radius: var(--pks-card-radius);
   border-color: var(--pks-card-border);
   background: var(--pks-card-bg);

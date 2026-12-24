@@ -1,0 +1,127 @@
+/* A picked skin on the Tournament hub and the Survivor island (components/league/HubSkin.tsx).
+ *
+ * league-custom-skin.css already works out each skin's world as `--lcs-*` on the stamped wrapper. This file only
+ * hands those values to the hubs' own tokens, one level down, so a skin added to the kit works here with no new
+ * rules. Owner's rule holds: each hub keeps its art, its accent and its status colours (gold, bubble, torch,
+ * immunity); the skin changes the ground, the lettering, the shapes and the finish on the art.
+ */
+
+/* Cyberpunk sets fewer variables than the kit: it has rules of its own for the league page. */
+[data-hub-skin][data-league-custom-skin='cyberpunk'] {
+  --lcs-pattern:
+    linear-gradient(var(--lcs-grid) 1px, transparent 1px) 0 0 / 34px 34px,
+    linear-gradient(90deg, var(--lcs-grid) 1px, transparent 1px) 0 0 / 34px 34px;
+  --lcs-title-case: uppercase;
+  --lcs-title-space: 0.02em;
+  --lcs-title-shadow: 2px 0 0 rgba(0, 240, 255, 0.6), -2px 0 0 rgba(255, 43, 214, 0.6);
+  --lcs-header-border: 2px solid var(--lcs-magenta);
+  --lcs-header-shadow: 0 0 24px rgba(255, 43, 214, 0.3), 0 12px 34px rgba(0, 0, 0, 0.46);
+  --lcs-hero-radius: 4px;
+  --lcs-hero-border: 2px solid var(--lsk-accent);
+  --lcs-hero-shadow: 0 0 30px rgba(var(--lsk-rgb), 0.4);
+  --lcs-over: var(--lcs-scan);
+  --lcs-tint-blend: color;
+}
+
+/* The league page's titles are twice this size; the arcade's two-step shadow smears here. */
+[data-hub-skin][data-league-custom-skin='retro-arcade'] { --lcs-title-shadow: 2px 2px 0 rgba(var(--lsk-rgb), 0.5); }
+[data-hub-skin][data-league-custom-skin='comic-book'] { --lcs-title-shadow: 2px 2px 0 #e8304a; }
+
+/* ── Tournament: dark in every mode, so these rules have no mode condition ── */
+/* Tournament has no entry in league-type-skin.css, so its accent and its always-dark ground are stated here. */
+html body [data-hub-skin='tournament'][data-league-skin='tournament'] {
+  --lsk-accent: #00c6ff;
+  --lsk-rgb: 0, 198, 255;
+  --lsk-bg: #060a10;
+  --lsk-surface: #0c1219;
+  --lsk-surface2: #16202c;
+}
+[data-hub-skin='tournament'] .tournament-theme {
+  --tournament-bg: var(--lcs-bg);
+  --tournament-panel: var(--lcs-surface);
+  --tournament-border: var(--lcs-line);
+  /* 45% white is short of 4.5:1 on the skins' lighter panels. */
+  --tournament-text-dim: rgba(255, 255, 255, 0.64);
+}
+[data-hub-skin='tournament'] .tournament-theme > .relative.flex { background: var(--lcs-pattern); }
+[data-hub-skin='tournament'] .tournament-theme :is(aside, header.sticky, nav.fixed) {
+  background-color: color-mix(in srgb, var(--lcs-bg) 88%, transparent);
+}
+[data-hub-skin='tournament'] .tournament-theme header.sticky {
+  border-bottom: var(--lcs-header-border);
+  box-shadow: var(--lcs-header-shadow);
+}
+[data-hub-skin='tournament'] .tournament-theme main :is(h1, h2),
+[data-hub-skin='tournament'] .tournament-theme header.sticky p:first-child {
+  font-family: var(--lcs-font);
+  font-synthesis: none;
+  letter-spacing: var(--lcs-title-space);
+  text-transform: var(--lcs-title-case);
+  overflow-wrap: anywhere;
+}
+[data-hub-skin='tournament'] .tournament-theme main h1 { text-shadow: var(--lcs-title-shadow); }
+[data-hub-skin='tournament'] .tournament-theme main :is(.tournament-panel, .rounded-2xl.border) {
+  border-radius: var(--lcs-hero-radius);
+}
+
+/* ── Survivor: follows the page's mode. Dark takes the skin's ground; light keeps its sand. ── */
+html:not([data-mode='light']) [data-hub-skin='survivor'] .sv-island {
+  --survivor-bg: var(--lcs-bg);
+  --survivor-panel: var(--lcs-surface);
+  --survivor-panel-2: color-mix(in srgb, var(--lcs-surface) 60%, var(--lcs-bg));
+  --survivor-border: color-mix(in srgb, var(--lcs-line) 70%, transparent);
+  --survivor-border-strong: var(--lcs-line);
+  --survivor-text-dim: #bcb5aa;
+  --sv-fade-top: color-mix(in srgb, var(--lcs-bg) 25%, transparent);
+  --sv-fade-mid: color-mix(in srgb, var(--lcs-bg) 78%, transparent);
+  --sv-chrome: color-mix(in srgb, var(--lcs-bg) 90%, transparent);
+  --sv-btn-bg: color-mix(in srgb, var(--lcs-surface) 86%, transparent);
+  --sv-chimmy-wash: color-mix(in srgb, var(--survivor-torch) 14%, var(--lcs-surface));
+}
+html:not([data-mode='light']) [data-hub-skin='survivor'] .sv-island > .flex.flex-1 { background: var(--lcs-pattern); }
+/* The island scene behind the top of the page, under everything: .sv-island is its own stacking context. */
+html:not([data-mode='light']) [data-hub-skin='survivor'] .sv-island::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 440px;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--lcs-tint);
+  mix-blend-mode: var(--lcs-tint-blend);
+  -webkit-mask-image: linear-gradient(#000, transparent);
+  mask-image: linear-gradient(#000, transparent);
+}
+[data-hub-skin='survivor'] .sv-island { --sv-serif: var(--lcs-font); }
+[data-hub-skin='survivor'] .sv-island .sv-topbar { border-bottom: var(--lcs-header-border); box-shadow: var(--lcs-header-shadow); }
+[data-hub-skin='survivor'] .sv-island :is(.sv-h, .sv-topbar-league, .sv-banner-league) {
+  letter-spacing: var(--lcs-title-space);
+  text-transform: var(--lcs-title-case);
+}
+/* The hub banner is dark in both modes, so its art takes the skin in both. */
+[data-hub-skin='survivor'] .sv-island .sv-banner {
+  isolation: isolate;
+  border: var(--lcs-hero-border);
+  border-radius: var(--lcs-hero-radius);
+  box-shadow: var(--lcs-hero-shadow);
+}
+[data-hub-skin='survivor'] .sv-island .sv-banner::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--lcs-tint);
+  mix-blend-mode: var(--lcs-tint-blend);
+}
+[data-hub-skin='survivor'] .sv-island .sv-banner::after {
+  background:
+    linear-gradient(90deg, rgba(5, 6, 10, 0.92) 0%, rgba(5, 6, 10, 0.72) 36%, rgba(5, 6, 10, 0.12) 66%, rgba(5, 6, 10, 0) 82%),
+    linear-gradient(180deg, rgba(5, 6, 10, 0) 58%, rgba(5, 6, 10, 0.8) 100%),
+    var(--lcs-over);
+}
+/* The skins' display faces run wider than Anton, so the league name comes down a step. */
+[data-hub-skin='survivor'] .sv-island .sv-banner-league { font-size: 32px; text-shadow: var(--lcs-title-shadow); }
+@media (max-width: 720px) {
+  [data-hub-skin='survivor'] .sv-island .sv-banner-league { font-size: 24px; }
+}
+[data-hub-skin='survivor'] .sv-island .survivor-panel { border-radius: var(--lcs-hero-radius); }
