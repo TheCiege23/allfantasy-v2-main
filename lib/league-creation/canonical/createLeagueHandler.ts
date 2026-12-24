@@ -102,7 +102,7 @@ export async function postCreateLeague(req: Request): Promise<NextResponse<Creat
   }
 
   const catalog = await getLeagueCreateOptionsCatalog()
-  const normalizedConcept = normalizeConceptToFormat(validated.data.concept)
+  const normalizedConcept = normalizeConceptToFormat(validated.data.concept, validated.data.conceptSetup)
 
   // Defence in depth: `validateCreatePayload` already rejects retired concepts,
   // but this handler is the boundary for POST /api/leagues, so it refuses them
@@ -126,7 +126,12 @@ export async function postCreateLeague(req: Request): Promise<NextResponse<Creat
     ? 'idp'
     : normalizedConcept?.aliasTags.includes('survivor_guillotine')
       ? 'survivor_guillotine'
-      : normalizedConcept?.formatId ?? validated.data.concept
+      : normalizedConcept?.aliasTags.includes('king_of_the_hill')
+        ? 'king_of_the_hill'
+        : normalizedConcept?.formatId ?? validated.data.concept
+  // The odd-size plan gate follows the league the request builds: a King of the Hill league is a Redraft
+  // or a Keeper league, and an odd one is gated exactly as that base is (lib/league/oddTeamLeagues.ts).
+  const oddGateLeagueType = catalogConcept === 'king_of_the_hill' ? normalizedConcept?.formatId ?? 'redraft' : catalogConcept
 
   const allowedSports = getAllowedSportsFromCatalog(catalog, catalogConcept)
   if (allowedSports.length > 0 && !allowedSports.includes(validated.data.sport)) {
@@ -212,17 +217,17 @@ export async function postCreateLeague(req: Request): Promise<NextResponse<Creat
   }
 
   // Odd redraft and keeper sizes are an AF Commissioner option (lib/league/oddTeamLeagues.ts).
-  if (oddTeamCountNeedsAfCommissioner(catalogConcept, validated.data.teamCount)) {
+  if (oddTeamCountNeedsAfCommissioner(oddGateLeagueType, validated.data.teamCount)) {
     const hasPlan = await hasAfCommissionerPlan({ ...session.user, id: resolvedUser.appUserId })
     if (!hasPlan) {
       return NextResponse.json(
         {
           success: false,
-          error: `AF Commissioner is required for an odd-team ${oddTeamGateLeagueWord(catalogConcept)}league`,
+          error: `AF Commissioner is required for an odd-team ${oddTeamGateLeagueWord(oddGateLeagueType)}league`,
           errors: [
             {
               path: 'teamCount',
-              message: `A ${validated.data.teamCount}-team ${oddTeamGateLeagueWord(catalogConcept)}league is part of AF Commissioner. Choose an even team count or upgrade.`,
+              message: `A ${validated.data.teamCount}-team ${oddTeamGateLeagueWord(oddGateLeagueType)}league is part of AF Commissioner. Choose an even team count or upgrade.`,
               code: 'ODD_TEAM_COUNT_REQUIRES_AF_COMMISSIONER',
             },
           ],

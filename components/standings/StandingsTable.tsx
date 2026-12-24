@@ -1,5 +1,8 @@
 'use client'
 
+import { Crown } from 'lucide-react'
+import type { StandingsKing } from '@/lib/king-of-the-hill/standingsKing'
+
 /**
  * Standings 9a — the standings table.
  *
@@ -54,6 +57,8 @@ type Props = {
   viewerRosterId?: string | null
   /** Teams making the playoffs; draws the cut divider after that rank. Null omits the divider. */
   playoffCut?: number | null
+  /** King of the Hill only: the team wearing the crown. */
+  king?: StandingsKing | null
 }
 
 /** Two-letter tile standing in for a team logo, as drawn in the handoff. */
@@ -67,7 +72,7 @@ function TeamMark({ name }: { name: string }) {
   return (
     <span
       aria-hidden
-      className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/[0.07] font-mono text-[11px] font-bold text-white/70"
+      className="hidden h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/[0.07] font-mono text-[11px] font-bold text-white/70 md:grid"
     >
       {initials || '—'}
     </span>
@@ -83,11 +88,15 @@ export default function StandingsTable({
   scoringMode = 'points',
   viewerRosterId = null,
   playoffCut = null,
+  king = null,
 }: Props) {
   const showCategories = scoringMode === 'h2h_category'
+  // A phone keeps the record, the points (categories in a category league) and all-play. With all the
+  // number columns the team column was 0px wide there, so no team's name could be read.
   const gridCols = showCategories
-    ? 'grid-cols-[40px_minmax(0,1fr)_repeat(6,minmax(0,84px))]'
-    : 'grid-cols-[40px_minmax(0,1fr)_repeat(5,minmax(0,84px))]'
+    ? 'grid-cols-[20px_minmax(0,1fr)_repeat(3,52px)] md:grid-cols-[40px_minmax(0,1fr)_repeat(6,minmax(0,84px))]'
+    : 'grid-cols-[20px_minmax(0,1fr)_repeat(3,52px)] md:grid-cols-[40px_minmax(0,1fr)_repeat(5,minmax(0,84px))]'
+  const pfCell = showCategories ? 'hidden md:block' : ''
 
   return (
     <div
@@ -110,9 +119,9 @@ export default function StandingsTable({
             CAT
           </div>
         ) : null}
-        <div className="text-right">{scoringMode === 'roto' ? 'Rank pts' : 'PF'}</div>
-        <div className="text-right">PA</div>
-        <div className="text-right">Strk</div>
+        <div className={`text-right ${pfCell}`}>{scoringMode === 'roto' ? 'Rank pts' : 'PF'}</div>
+        <div className="hidden text-right md:block">PA</div>
+        <div className="hidden text-right md:block">Strk</div>
         <div className="text-right" title="Record against every other team, every week">
           All-play
         </div>
@@ -150,6 +159,17 @@ export default function StandingsTable({
                     >
                       {r.teamName}
                     </span>
+                    {king?.rosterId === r.rosterId ? (
+                      <span
+                        className="flex items-center gap-1 text-[11px] font-bold text-amber-300"
+                        data-testid={`standings-king-${r.rosterId}`}
+                      >
+                        <Crown size={12} aria-hidden className="shrink-0" />
+                        <span className="min-w-0 truncate">
+                          {king.champion || !king.sinceWeek ? 'King of the Hill' : `King since week ${king.sinceWeek}`}
+                        </span>
+                      </span>
+                    ) : null}
                     {isViewer ? (
                       <span className="block text-[11px] text-white/45">you</span>
                     ) : null}
@@ -166,11 +186,11 @@ export default function StandingsTable({
                     {r.categoryWinsFor ?? 0}-{r.categoryLossesFor ?? 0}-{r.categoryTiesFor ?? 0}
                   </span>
                 ) : null}
-                <span className="text-right font-mono tabular-nums text-white/85">
+                <span className={`text-right font-mono tabular-nums text-white/85 ${pfCell}`}>
                   {r.pointsFor.toFixed(1)}
                 </span>
                 <span
-                  className={`text-right font-mono tabular-nums ${
+                  className={`hidden text-right font-mono tabular-nums md:block ${
                     paIsBadLuck ? 'text-rose-400' : 'text-white/60'
                   }`}
                   title={paIsBadLuck ? 'Conceding more than they score' : undefined}
@@ -178,7 +198,7 @@ export default function StandingsTable({
                   {r.pointsAgainst.toFixed(1)}
                 </span>
                 <span
-                  className={`text-right font-mono tabular-nums ${
+                  className={`hidden text-right font-mono tabular-nums md:block ${
                     r.streak?.startsWith('W')
                       ? 'text-emerald-400'
                       : r.streak?.startsWith('L')

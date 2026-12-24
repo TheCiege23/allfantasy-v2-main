@@ -14,6 +14,7 @@ vi.mock('@/components/i18n/LanguageProviderClient', () => ({ useLanguage: () => 
 
 import {
   nextStateForIdp,
+  nextStateForKingOfTheHill,
   nextStateForLeagueType,
   nextStateForSport,
 } from '@/components/create-league-v2/CreateLeagueWizard'
@@ -21,6 +22,8 @@ import {
   DEFAULT_V2_STATE,
   SUPPORTED_SPORTS,
   getEffectiveLeagueType,
+  isKingOfTheHillSelected,
+  kothTeamCountOptions,
   type CreateLeagueV2State,
   type WizardDraftType,
 } from '@/lib/create-league-v2/state'
@@ -45,14 +48,23 @@ function apply(state: CreateLeagueV2State, patch: Partial<CreateLeagueV2State>):
   return { ...state, ...patch }
 }
 
-/** Mirrors LeagueBasicsStep: the concepts shown for a sport, plus IDP for the football sports. */
+/**
+ * Mirrors LeagueBasicsStep: the concepts shown for a sport, plus IDP for the football sports, plus King of the
+ * Hill. Like IDP, King of the Hill is its own tile with its own transition: the league underneath is Redraft
+ * or Keeper, which the manager picks on the tile's setup panel, so both are walked.
+ */
 function formatsShownFor(state: CreateLeagueV2State): Array<{ id: string; next: Partial<CreateLeagueV2State> }> {
   const catalog = getClientLeagueCreateOptionsCatalog()
   const shown = catalog.concepts
-    .filter((concept) => concept.id !== 'idp' && isSportAllowedForType(state.sport, concept.id as LeagueTypeId))
+    .filter((concept) => concept.id !== 'idp' && concept.id !== 'king_of_the_hill' && isSportAllowedForType(state.sport, concept.id as LeagueTypeId))
     .map((concept) => ({ id: concept.id, next: nextStateForLeagueType(state, concept.id as LeagueTypeId) }))
   if (catalog.concepts.some((concept) => concept.id === 'idp') && (state.sport === 'NFL' || state.sport === 'NCAAF')) {
     shown.push({ id: 'idp', next: nextStateForIdp(state) })
+  }
+  if (catalog.concepts.some((concept) => concept.id === 'king_of_the_hill') && (catalog.allowedSportsByConcept?.king_of_the_hill ?? []).includes(state.sport)) {
+    const redraft = nextStateForKingOfTheHill(state)
+    shown.push({ id: 'king_of_the_hill', next: redraft })
+    shown.push({ id: 'king_of_the_hill_keeper', next: nextStateForKingOfTheHill(apply(state, redraft), 'keeper') })
   }
   return shown
 }
@@ -83,8 +95,10 @@ function everyReachableChoice(): Choice[] {
       const afterFormat = apply(afterSport, collegeSurvivor ? { ...format.next, draftDate: '2026-08-24' } : format.next)
       const leagueType = getEffectiveLeagueType(afterFormat) ?? 'redraft'
       const draftTypes = afterFormat.idpSelected ? getIdpDraftTypeOptions() : getDraftTypeOptions(leagueType, sport)
-      const presets = getScoringPresetOptionsForSelection({ leagueType, sport, idpSelected: afterFormat.idpSelected })
-      const sizes = getTeamCountOptions(sport, leagueType, afterFormat.soccerPipeline)
+      const presets = getScoringPresetOptionsForSelection({ leagueType, sport, idpSelected: afterFormat.idpSelected, kothSelected: isKingOfTheHillSelected(afterFormat) })
+      // The size picker narrows to the sizes a King of the Hill league can be, exactly as LeagueBasicsStep does.
+      const baseSizes = getTeamCountOptions(sport, leagueType, afterFormat.soccerPipeline)
+      const sizes = isKingOfTheHillSelected(afterFormat) ? kothTeamCountOptions(baseSizes) : baseSizes
       const teamCounts = [...new Set([sizes[0], getDefaultTeamCount(sport, leagueType, afterFormat.soccerPipeline), sizes.at(-1)])]
       for (const draft of draftTypes) {
         for (const preset of presets) {
@@ -156,6 +170,11 @@ describe('every option the create wizard offers is creatable', () => {
     expect(choices.length).toBeGreaterThan(200)
     expect(choices.some((c) => c.label.startsWith('NFL/idp/'))).toBe(true)
     expect(choices.some((c) => c.label.startsWith('SOCCER/'))).toBe(true)
+    // King of the Hill is walked in every sport, on both of the leagues it can sit on.
+    for (const sport of SUPPORTED_SPORTS) {
+      expect(choices.some((c) => c.label.startsWith(`${sport}/king_of_the_hill/`) && c.state.leagueType === 'redraft' && c.state.kingOfTheHill), sport).toBe(true)
+      expect(choices.some((c) => c.label.startsWith(`${sport}/king_of_the_hill_keeper/`) && c.state.leagueType === 'keeper' && c.state.kingOfTheHill), sport).toBe(true)
+    }
   })
 
   it('chooses a valid tribe count when a 15-manager cast selects Survivor', () => {

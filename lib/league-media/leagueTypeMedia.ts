@@ -60,6 +60,19 @@ const LEAGUE_TYPE_MEDIA_MAP: Record<string, Omit<LeagueTypeMedia, 'key'>> = {
     introVideo: '/league-type-guillotine-intro.mp4',
     thumbnailFallback: FALLBACK_THUMBNAIL,
   },
+  /*
+   * A King of the Hill league's type column holds its Redraft or Keeper base, so nothing reaches this
+   * entry by type alone: a caller that means the format asks `isKingOfTheHillLeague` first
+   * (LeagueConceptIntroGate does).
+   */
+  king_of_the_hill: {
+    label: 'King of the Hill',
+    thumbnail: '/media/league-intros/king-of-the-hill-poster.jpg',
+    defaultLeagueImageUrl: '/league-art/af-robot-king.webp',
+    selectionVideo: '/media/create-league/concept/videos/King of the Hill.mp4',
+    introVideo: '/media/league-intros/king-of-the-hill.mp4',
+    thumbnailFallback: FALLBACK_THUMBNAIL,
+  },
   pirate: {
     label: 'Pirate League',
     thumbnail: '/images/league-types/pirate-hero.png',

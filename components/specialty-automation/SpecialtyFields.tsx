@@ -19,10 +19,6 @@ function matchups(choices: Extract<Choices, { kind: 'vampire_swap' }>) {
 
 export function selectedAction(c: Choices, season: number, home: string, data: FormData): SeasonAction | null {
   if (!data.has('confirm')) return null
-  if (c.kind === 'crown_release') {
-    const week = Number(data.get('week'))
-    return c.weeks.includes(week) ? { kind: c.kind, season, week, rule: 'top_three_to_waivers' } : null
-  }
   if (c.kind === 'royal_standings') {
     const chosen = c.leagues.filter(l => l.id === home || data.has('include-' + l.id))
     if (!chosen.some(l => l.id === home) || chosen.length < 2 || chosen.length > 7 ||
@@ -91,7 +87,6 @@ function LeagueWeight({ id, name, home, es }: { id: string; name: string; home: 
 export function hasOptions(choices: SeasonChoices, home: string) {
   if (!choices) return false
   if (choices.kind === 'vampire_swap') return choices.games.length > 0
-  if (choices.kind === 'crown_release') return choices.weeks.length > 0
   return choices.leagues.some(l => l.id === home) && new Set(choices.leagues.map(l => l.sport)).size > 1
 }
 
@@ -103,16 +98,6 @@ export default function SpecialtyFields({ choices, home, es }: { choices: Choice
   return <>
     <div className="space-y-3" onChange={() => setConfirmed(false)}>
       {choices.kind === 'vampire_swap' && <SwapFields choices={choices} es={es} />}
-      {choices.kind === 'crown_release' && <>
-        <p>{es ? 'Si el campeón pierde incluso con la ventaja de 10 puntos, sus tres mejores anotadores, incluidos los suplentes, quedan disponibles para reclamos. Si hay un empate por el tercer puesto, el comisionado debe revisarlo.' :
-          'If the crown holder loses with the 10-point bonus, the three highest scorers go to waivers, including bench players. Ties at the cutoff require review.'}</p>
-        <label className="block">{es ? 'Semana' : 'Week'}
-          <select name="week" required className={field} defaultValue="">
-            <option value="">{es ? 'Selecciona' : 'Select'}</option>
-            {choices.weeks.map(w => <option key={w} value={w}>{w}</option>)}
-          </select>
-        </label>
-      </>}
       {choices.kind === 'royal_standings' && <>
         <p>{es ? 'Elige de 2 a 7 deportes con los mismos participantes. Asigna un peso de 1 a 100. El último recibe un punto y cada puesto superior suma uno antes de aplicar el peso.' :
           'Choose 2–7 distinct sports with the same managers. Set weights from 1 to 100. Last place earns one point, each higher place earns one more, then the weight applies.'}</p>

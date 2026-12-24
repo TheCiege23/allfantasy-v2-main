@@ -17,6 +17,7 @@
  *
  * PURE.
  */
+import { crownEffect, type CrownEffect, type KingTradeRisk } from '@/lib/king-of-the-hill/tradeRisk'
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
 import type { LeagueValueAdjustment } from '@/lib/trade-value/leagueTradeValue'
 import { NEED_PREMIUM_CAP, SURPLUS_DISCOUNT } from '@/lib/trade-intel/rosterNeed'
@@ -109,6 +110,21 @@ export function boardNeedFactors(args: {
   return { give: giving.map((p) => factorFor(p, false)), get: getting.map((p) => factorFor(p, true)) }
 }
 
+/** The traded players by their id on this league's rosters: the board's own match, or the id the asset came with. */
+function kingIds(risk: KingTradeRisk, board: NeedBoard | null, assets: readonly TradeAssetInput[]): Array<string | null> {
+  let byBoard: Map<string, string> | null = null
+  return assets.map((asset) => {
+    if (asset.kind !== 'player') return null
+    const hit = board?.resolve(asset)
+    if (hit) {
+      byBoard ??= new Map([...risk.positions.keys()].flatMap((id) => { const p = board!.find(id); return p ? [[p.id, id] as const] : [] }))
+      const id = byBoard.get(hit.id)
+      if (id) return id
+    }
+    return [asset.rosterPlayerId, asset.playerId].find((id) => id && risk.positions.has(id)) ?? null
+  })
+}
+
 /**
  * A board-priced deal with each team's own letter. `teams` null (a completed trade, the open analyzer, a surface with
  * no viewer) returns the league-value grade unchanged, and so does a board that cannot say anything about either team.
@@ -133,7 +149,12 @@ export function withBoardTeams(view: TradeGradeView, args: {
   const need = (team: DealTeam, who: 'you' | 'they') => board && aligned
     ? boardNeedFactors({ board, activeIds: team.activeIds, give: who === 'you' ? give : get, get: who === 'you' ? get : give, who })
     : null
-  const you = teamFit({ view, side: 'give', need: need(teams.you, 'you'), window: teams.you.window, who: 'you' })
-  const them = partner ? teamFit({ view, side: 'get', need: need(partner, 'they'), window: partner.window, who: 'they' }) : null
+  const crown = (team: DealTeam, who: 'you' | 'they'): CrownEffect | null => {
+    if (!team.crown || !aligned) return null
+    const [sent, received] = [kingIds(team.crown, board, give), kingIds(team.crown, board, get)]
+    return crownEffect(team.crown, who === 'you' ? { give: sent, get: received } : { give: received, get: sent }, who)
+  }
+  const you = teamFit({ view, side: 'give', need: need(teams.you, 'you'), window: teams.you.window, crown: crown(teams.you, 'you'), who: 'you' })
+  const them = partner ? teamFit({ view, side: 'get', need: need(partner, 'they'), window: partner.window, crown: crown(partner, 'they'), who: 'they' }) : null
   return withTeamLetters(view, you, them)
 }

@@ -280,15 +280,9 @@ async function runOnce(input: RunSpecialtyAutomationInput): Promise<RunSpecialty
       await persistAutomationActions(runRow.id, input.leagueId, handlerResult.actions, tx)
       await persistLeagueEvents(input.leagueId, handlerResult.events, runRow.id, tx)
 
-      if (handlerResult.phaseState) {
-        // Distinct trigger keys can finish out of order. Preserve a newer crown.
-        if (conceptKey === 'king_of_the_hill') {
-          await tx.$queryRaw`SELECT id FROM leagues WHERE id = ${input.leagueId} FOR UPDATE`
-          const previous = await tx.specialtyPhaseState.findUnique({ where: { leagueId: input.leagueId } })
-          const season = (previous?.metadata as { season?: number } | null)?.season
-          if (season != null && (season > input.season ||
-              (season === input.season && (previous?.currentWeekContext ?? 0) > (input.week ?? 0)))) return
-        }
+      // King of the Hill's phase state belongs to lib/king-of-the-hill/service.ts (its crown record is in
+      // the metadata). No handler result may overwrite it, whatever a future handler returns.
+      if (handlerResult.phaseState && conceptKey !== 'king_of_the_hill') {
         await upsertPhaseState(input.leagueId, handlerResult.phaseState, tx)
       }
     })

@@ -70,12 +70,13 @@ describe('create catalog only names presets that exist', () => {
       for (const [sport, ids] of Object.entries(bySport ?? {})) {
         for (const id of ids ?? []) {
           const rule = findScoringPresetRule(id)
-          const ctx = {
-            leagueType: (concept === 'idp' ? 'redraft' : concept) as LeagueTypeId,
-            sport: sport as CreateLeagueV2State['sport'],
-            idpSelected: concept === 'idp',
+          // IDP and King of the Hill are tiles laid over another league: IDP over Redraft, King of the Hill
+          // over Redraft or Keeper. The preset has to exist for the league underneath, on every base.
+          const leagueTypes = (concept === 'idp' ? ['redraft'] : concept === 'king_of_the_hill' ? ['redraft', 'keeper'] : [concept]) as LeagueTypeId[]
+          for (const leagueType of leagueTypes) {
+            const ctx = { leagueType, sport: sport as CreateLeagueV2State['sport'], idpSelected: concept === 'idp' }
+            if (!rule || !rule.matches(ctx)) missing.push(`${concept}/${sport}/${id}/${leagueType}`)
           }
-          if (!rule || !rule.matches(ctx)) missing.push(`${concept}/${sport}/${id}`)
         }
       }
     }

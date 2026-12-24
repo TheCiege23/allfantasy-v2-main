@@ -124,6 +124,12 @@ export type RuleSnapshot = {
   blindAuction?: boolean | null
   /** Guilly: best ball — lineups set themselves; each team plays its best lineup (lib/guillotine/guillotineBestBall.ts). */
   bestBallLineups?: boolean | null
+  /**
+   * The crown rules of a King of the Hill league (lib/king-of-the-hill/rules.ts): how the King keeps the crown,
+   * the weekly bonus, how many players a dethroned King loses, and what applies in the playoffs. Null on every
+   * other league. Read-only here: it is shown in the popup and is not one of the changeable rule keys.
+   */
+  kingOfTheHill?: { crownMode: 'matchup' | 'top_score'; crownBonus: number; dropCount: number; playoffDrops: boolean; playoffBonus: boolean } | null
   /** Guilly: weeks per elimination period — 1, or 2 for an MLB two-week league (lib/guillotine/eliminationPeriods.ts). */
   chopPeriodWeeks?: number | null
   /** Keeper leagues: `League.keeperCount`, `keeperCostSystem`, `keeperMaxYears`. */
@@ -260,7 +266,7 @@ export type RuleText = { k: string; vars?: Record<string, RuleVar> }
 
 export type RuleLine = { id: string; text: RuleText }
 
-type RuleSectionId = 'overview' | 'scoring' | 'roster' | 'lineups' | 'playoffs' | 'trades' | 'waivers' | 'guillotine' | 'keeper' | 'dynasty' | 'draft' | 'feeder'
+type RuleSectionId = 'overview' | 'scoring' | 'roster' | 'lineups' | 'playoffs' | 'trades' | 'waivers' | 'guillotine' | 'keeper' | 'dynasty' | 'draft' | 'feeder' | 'kingOfTheHill'
 
 export type RuleSection = { id: RuleSectionId; title: RuleText; lines: RuleLine[] }
 

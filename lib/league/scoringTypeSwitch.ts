@@ -11,6 +11,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
+import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
 import {
   applyScoringTypeChange,
   readScoringType,
@@ -82,7 +83,7 @@ export async function switchLeagueScoringType(args: {
 }): Promise<ScoringTypeSwitchResult> {
   const league = await prisma.league.findUnique({
     where: { id: args.leagueId },
-    select: { sport: true, season: true, settings: true },
+    select: { sport: true, season: true, settings: true, leagueType: true, leagueVariant: true },
   })
   if (!league) return { ok: false, status: 404, code: 'NOT_FOUND', error: 'League not found' }
 
@@ -90,6 +91,20 @@ export async function switchLeagueScoringType(args: {
   const validation = validateScoringTypeChange(league.sport, args.input, previous)
   if (!validation.ok) return { ok: false, status: 400, code: validation.code, error: validation.error }
   const next = validation.next
+  /*
+   * 🛑 A KING OF THE HILL LEAGUE STAYS ON POINTS. The crown is decided by each team's points for the week, and the
+   * King's bonus is points added to his score; a category or rotisserie league has neither. The weekly crown run
+   * simply does nothing on such a league (lib/king-of-the-hill/service.ts), so this switch used to be allowed
+   * and the crown stopped moving with no word to anyone. Refused here, in words, before anything is saved.
+   */
+  if (next.mode !== 'points' && isKingOfTheHillLeague(league)) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'king_of_the_hill_points_only',
+      error: 'King of the Hill is decided by weekly points, so this league stays on points scoring. You can still change what each stat is worth.',
+    }
+  }
   if (sameScoringType(previous, next)) {
     return { ok: true, changed: false, previous, next, effectiveFromWeek: null, season: null }
   }

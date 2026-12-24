@@ -87,7 +87,9 @@ describe.skipIf(!enabled)('every format and sport the wizard offers', () => {
     let state = { ...defaults, ...wizard.nextStateForSport(defaults, sport as never) }
     state = {
       ...state,
-      ...(concept === 'idp' ? wizard.nextStateForIdp(state) : wizard.nextStateForLeagueType(state, concept as never)),
+      ...(concept === 'idp' ? wizard.nextStateForIdp(state)
+        : concept === 'king_of_the_hill' ? wizard.nextStateForKingOfTheHill(state)
+          : wizard.nextStateForLeagueType(state, concept as never)),
       leagueTypeTouched: true,
       name: `${concept} ${sport}`,
       nameTouched: true,
@@ -111,7 +113,7 @@ describe.skipIf(!enabled)('every format and sport the wizard offers', () => {
     const league = await prisma.league.findUniqueOrThrow({ where: { id: leagueId }, include: { _count: { select: { teams: true, rosters: true } } } })
     expect(league.userId).toBe(user.id)
     expect(league.sport).toBe(sport)
-    // IDP and Survivor Guilly are stored as a variant of redraft; the rest under their own type.
+    // IDP, Survivor Guilly and King of the Hill are stored as a variant of redraft; the rest under their own type.
     expect([league.leagueType, league.leagueVariant]).toContain(concept)
     expect(league.leagueSize).toBe(state.teamCount)
     expect(league._count).toEqual({ teams: state.teamCount, rosters: state.teamCount })
@@ -138,7 +140,8 @@ describe.skipIf(!enabled)('every format and sport the wizard offers', () => {
     expect(initial.status).toBe(200)
     const identity = { id: leagueId, sport, teamCount: state.teamCount, leagueVariant: league.leagueVariant }
     const details = await initial.json()
-    expect(resolveHubKind({ ...details.league, settings: details.settings })).toBe(concept)
+    // A King of the Hill league's settings are its base league's (Redraft here), with the crown card on top.
+    expect(resolveHubKind({ ...details.league, settings: details.settings })).toBe(concept === 'king_of_the_hill' ? 'redraft' : concept)
     expect(details).toMatchObject({ canEdit: true, userRole: 'commissioner', league: identity })
     const name = `Updated ${concept} ${sport}`
     for (let attempt = 0; attempt < 2; attempt++) {

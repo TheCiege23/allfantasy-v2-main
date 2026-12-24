@@ -1,3 +1,5 @@
+import { KOTH_FAAB_ONLY_CODE, KOTH_FAAB_ONLY_MESSAGE, kothRefusesWaiverType, waiverTypeLeavesFaab } from '@/lib/king-of-the-hill/waiverGuard'
+import { prisma } from '@/lib/prisma'
 import { commissionerAccessResponse } from '@/lib/league/commissionerAccess'
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
@@ -49,6 +51,15 @@ export async function PUT(req: NextRequest, props: { params: Promise<{ leagueId:
 
   const parsed = waiverSettingsRequestSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'Invalid waiver settings', details: parsed.error.flatten() }, { status: 400 })
+  // A King of the Hill league stays on FAAB (lib/king-of-the-hill/waiverGuard.ts). The league is read only when
+  // the save names a type other than FAAB: no other save can be refused.
+  const requestedType = (parsed.data as { waiverType?: unknown }).waiverType
+  if (waiverTypeLeavesFaab(requestedType)) {
+    const crownLeague = await prisma.league.findUnique({ where: { id: params.leagueId }, select: { leagueType: true, leagueVariant: true, settings: true } })
+    if (kothRefusesWaiverType(crownLeague, requestedType)) {
+      return NextResponse.json({ error: KOTH_FAAB_ONLY_MESSAGE, code: KOTH_FAAB_ONLY_CODE }, { status: 400 })
+    }
+  }
   // Read before the write for the "What changed" card; a failed read only drops the card.
   let before: Awaited<ReturnType<typeof getEffectiveLeagueWaiverSettings>> | null = null
   try {

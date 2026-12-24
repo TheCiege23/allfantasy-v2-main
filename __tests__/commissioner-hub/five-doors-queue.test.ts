@@ -168,6 +168,12 @@ describe('hub key art', () => {
   })
 
   it('does not call an unknown format "Redraft"', () => {
-    expect(leagueHubArt({ leagueType: 'king_of_the_hill' })).toEqual(ROBOT_KING_ART)
+    expect(leagueHubArt({ leagueType: 'some_future_format' })).toEqual(ROBOT_KING_ART)
+  })
+
+  it('calls a King of the Hill league by its name, whichever base its type column holds', () => {
+    for (const leagueType of ['redraft', 'keeper']) {
+      expect(leagueHubArt({ leagueType, leagueVariant: 'king_of_the_hill', settings: {} })).toEqual({ ...ROBOT_KING_ART, label: 'King of the Hill' })
+    }
   })
 })

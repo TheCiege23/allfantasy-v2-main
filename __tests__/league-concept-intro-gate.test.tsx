@@ -2,6 +2,8 @@ import React from 'react'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LeagueConceptIntroGate } from '@/components/league/LeagueConceptIntroGate'
+import { KOTH_CREATE_SPORTS } from '@/lib/king-of-the-hill/creation'
+import { KOTH_BASE_FORMATS } from '@/lib/king-of-the-hill/rules'
 
 describe('LeagueConceptIntroGate', () => {
   beforeEach(() => {
@@ -169,6 +171,39 @@ describe('LeagueConceptIntroGate', () => {
         />,
       )
       expect(await videoSrc()).toBe('/media/create-league/concept/videos/Redraft.mp4')
+    })
+
+    /** The type column holds the base, so before this a King of the Hill league played the sport or Redraft clip. */
+    describe('King of the Hill', () => {
+      const FILM = '/media/league-intros/king-of-the-hill.mp4'
+      const setup = (baseFormat: string) => ({
+        conceptRules: { aliasTags: ['king_of_the_hill'] },
+        conceptSetup: { kingOfTheHill: { baseFormat }, introVideoUrl: '/league-type-keeper-intro.mp4' },
+      })
+
+      it.each(
+        KOTH_CREATE_SPORTS.flatMap((sport) => KOTH_BASE_FORMATS.map(({ id }) => [sport, id] as const)),
+      )('a %s %s league plays its own intro', async (sport, base) => {
+        mockUnseen()
+        render(
+          <LeagueConceptIntroGate leagueId="koth" shouldPlayIntro leagueType={base} leagueVariant="king_of_the_hill" sport={sport} settings={setup(base)} />,
+        )
+        expect(await videoSrc()).toBe(FILM)
+        expect(screen.getByTestId('concept-intro-video')).toHaveAttribute('poster', '/media/league-intros/king-of-the-hill-poster.jpg')
+        expect(screen.getByText('Welcome to King of the Hill')).toBeInTheDocument()
+      })
+
+      it('knows the league by its saved rules when the variant is gone', async () => {
+        mockUnseen()
+        render(<LeagueConceptIntroGate leagueId="koth" shouldPlayIntro leagueType="redraft" sport="NBA" settings={setup('redraft')} />)
+        expect(await videoSrc()).toBe(FILM)
+      })
+
+      it('replays from League Home', async () => {
+        render(<LeagueConceptIntroGate leagueId="koth" shouldPlayIntro={false} leagueType="redraft" leagueVariant="king_of_the_hill" sport="NFL" settings={setup('redraft')} />)
+        fireEvent(window, new CustomEvent('af:replay-league-intro', { detail: { leagueId: 'koth' } }))
+        expect(await videoSrc()).toBe(FILM)
+      })
     })
 
     it('a commissioner-set custom intro still outranks the sport clip', async () => {

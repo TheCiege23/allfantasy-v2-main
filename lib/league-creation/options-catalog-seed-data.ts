@@ -7,6 +7,7 @@ import { guillotineTeamCountOptions } from '@/lib/guillotine/teamCountLimits'
 import { SURVIVOR_CREATION_DRAFT_MODES, SURVIVOR_CREATION_SPORTS } from '@/lib/survivor/survivorCreationAvailability'
 import { KEEPER_EVEN_TEAM_COUNTS, KEEPER_ODD_TEAM_COUNTS } from '@/lib/league/oddTeamLeagues'
 import { sgCreateTeamCounts } from '@/lib/survivor-guillotine/createFit'
+import { KOTH_CREATE_SPORTS, KOTH_DRAFT_TYPES, KOTH_SCORING_PRESETS, KOTH_TEAM_COUNTS } from '@/lib/king-of-the-hill/creation'
 
 type CreateMode = 'quick' | 'advanced'
 
@@ -128,6 +129,15 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
       introPosterUrl: '/league-type-guillotine.png',
     },
     {
+      // A Redraft or Keeper league with a crown: the King scores a weekly bonus until he is dethroned,
+      // and a dethroned King loses players to waivers (lib/king-of-the-hill/).
+      id: 'king_of_the_hill',
+      title: 'King of the Hill',
+      subtitle: 'One team wears the crown. Everyone plays to take it.',
+      introVideoUrl: '/media/league-intros/king-of-the-hill.mp4',
+      introPosterUrl: '/media/league-intros/king-of-the-hill-poster.jpg',
+    },
+    {
       id: 'zombie',
       title: 'Zombie',
       subtitle: 'Infection-style survival',
@@ -178,6 +188,7 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
     guillotine: ALL_SPORTS,
     // The Survivor Guilly engine schedules NFL weeks and NBA scoring periods only.
     survivor_guillotine: ['NFL', 'NBA', 'MLB', 'NHL', 'NCAAB', 'SOCCER', 'NCAAF'],
+    king_of_the_hill: [...KOTH_CREATE_SPORTS],
     zombie: [...ALL_SPORTS],
     survivor: SURVIVOR_ALLOWED_SPORTS,
     tournament: ALL_SPORTS,
@@ -199,6 +210,8 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
     // No linear for Guilly (owner, 2026-12-02): every redraft type except linear.
     guillotine: ['snake', 'auction', 'offline', 'auto'],
     survivor_guillotine: [...SURVIVOR_CREATION_DRAFT_MODES],
+    // Whatever its base offers (lib/king-of-the-hill/creation.ts); the base's own rules narrow it.
+    king_of_the_hill: [...KOTH_DRAFT_TYPES],
     zombie: ['snake', 'offline', 'auto'],
     survivor: [...SURVIVOR_CREATION_DRAFT_MODES],
     tournament: ['snake', 'linear', 'auction', 'offline', 'auto'],
@@ -284,6 +297,8 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
       NCAAB: ['ncaab_points'],
       SOCCER: ['soc_points'],
     },
+    // Points only: the crown is decided on a weekly total, and the King's bonus is added to it.
+    king_of_the_hill: Object.fromEntries(KOTH_CREATE_SPORTS.map((sport) => [sport, [...KOTH_SCORING_PRESETS[sport]]])),
     // Weekly totals decide every chop, so NBA, MLB and NHL are points only (categories have no single total).
     survivor_guillotine: {
       NFL: ['fb_half_ppr', 'fb_ppr', 'fb_espn_ppr', 'fb_sleeper_ppr', 'fb_standard'],
@@ -417,6 +432,8 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
     // Every size whose season the create transaction can fit to exactly three finalists — the
     // same function that fits it, so the catalog cannot offer a size the server then refuses.
     survivor_guillotine: Object.fromEntries((['NFL', 'NBA', 'MLB', 'NHL', 'NCAAB', 'SOCCER', 'NCAAF'] as const).map((s) => [s, sgCreateTeamCounts(s)])),
+    // 4 to 20; the base (Redraft or Keeper) narrows it for the sport, and odd sizes follow the base's plan gate.
+    king_of_the_hill: Object.fromEntries(KOTH_CREATE_SPORTS.map((sport) => [sport, [...KOTH_TEAM_COUNTS]])),
     zombie: Object.fromEntries(ALL_SPORTS.map(sport => [sport, getZombieCreationTeamCounts(sport)])),
     // `SURVIVOR_CAST_SIZE_OPTIONS` is every cast size the season engine accepts (the deleted
     // `POST /api/league/create` clamped to it, deleted 2026-12-12). New leagues are offered the 16 / 20

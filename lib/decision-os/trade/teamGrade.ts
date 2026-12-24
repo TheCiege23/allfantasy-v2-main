@@ -1,12 +1,14 @@
 /**
- * What a deal is worth to ONE of the teams in it: league value, moved by that team's need and by whether it is
- * playing for this season (`./teamWindow.ts`). Owner's decision, 2026-12-22: each team is graded on its own team, so
+ * What a deal is worth to ONE of the teams in it: league value, moved by that team's need, by whether it is
+ * playing for this season (`./teamWindow.ts`) and, for a King of the Hill, by the players the crown could cost
+ * (`lib/king-of-the-hill/tradeRisk.ts`). Owner's decision, 2026-12-22: each team is graded on its own team, so
  * both can win a trade.
  *
  * League value stays whole beside it (`TradeGradeView.market`): it is what trade history, fairness and veto checks read.
  *
  * PURE. The rosters and standings come from `./loadDealTeams.ts`.
  */
+import { crownSentence, type CrownEffect, type KingTradeRisk } from '@/lib/king-of-the-hill/tradeRisk'
 import type { LeagueValueAdjustment } from '@/lib/trade-value/leagueTradeValue'
 import { signedGapPct, withYourTeamLetter, type TradeGradeLine, type TradeGradeMove, type TradeGradeView, type TradeRosterFit } from './tradeGrade'
 import { windowSentence, type TeamWindow } from './teamWindow'
@@ -20,6 +22,8 @@ export type DealTeam = {
   activeIds: readonly string[]
   /** Null: the standings and the manager say nothing either way. */
   window: TeamWindow | null
+  /** King of the Hill: this team is the King and has players to lose. Absent for every other team. */
+  crown?: KingTradeRisk | null
 }
 
 export type DealTeams = {
@@ -67,9 +71,12 @@ export function teamFit(args: {
   need: TeamNeed | null
   fitted?: { give: readonly number[]; get: readonly number[]; moves: TradeGradeMove[] } | null
   window: TeamWindow | null
+  /** What the crown does to each asset, when this team is the King (`crownEffect`). `give` is what this team sends. */
+  crown?: CrownEffect | null
   who: 'you' | 'they'
 }): TradeRosterFit | null {
   const { view, side, window, who, fitted } = args
+  const crown = args.crown ?? null
   const sends = view.lines.filter((l) => l.side === side)
   const receives = view.lines.filter((l) => l.side !== side)
   if (!sends.length || !receives.length || view.lines.some((l) => l.leagueValue == null)) return null
@@ -78,15 +85,24 @@ export function teamFit(args: {
   // data. A deal where every asset splits the same way moves both sides alike, so there is nothing to say.
   const shares = view.lines.map((l) => l.nowShare)
   const lean = window && shares.every((s) => s != null) && new Set(shares).size > 1 ? window : null
-  if (!need && !fitted && !lean) return null
+  if (!need && !fitted && !lean && !crown) return null
 
   const moves: TradeGradeMove[] = fitted ? [...fitted.moves] : []
   const total = (lines: readonly TradeGradeLine[], to: 'give' | 'get') => lines.reduce((sum, l, i) => {
     const adjustment = fitted ? null : need?.[to][i] ?? null
     const factor = adjustment && Number.isFinite(adjustment.factor) && adjustment.factor > 0 ? adjustment.factor : 1
-    const value = (fitted?.[to][i] ?? l.leagueValue! * factor) * windowFactor(l.nowShare, lean)
+    const risk = crown?.[to][i] ?? null
+    const value = (fitted?.[to][i] ?? l.leagueValue! * factor) * windowFactor(l.nowShare, lean) * (risk?.factor ?? 1)
     if (adjustment && factor !== 1) {
       moves.push({ side: to, name: l.name, base: l.leagueValue!, leagueValue: round1(value), reasons: [adjustment.reason] })
+    }
+    if (risk) {
+      // One entry per asset: a player his need already moved gets the crown as a second reason.
+      const at = moves.findIndex((m) => m.side === to && m.name === l.name)
+      const move = at < 0 ? { side: to, name: l.name, base: l.leagueValue!, reasons: [] as string[] } : moves[at]!
+      const moved = { ...move, leagueValue: round1(value), reasons: [...move.reasons, risk.reason] }
+      if (at < 0) moves.push(moved)
+      else moves[at] = moved
     }
     return sum + value
   }, view.rosterSpot && (view.rosterSpot.side === side) === (to === 'give') ? view.rosterSpot.value : 0)
@@ -99,6 +115,7 @@ export function teamFit(args: {
     percentDiff: signedGapPct(giveValue, getValue, view.gapScale ?? 0),
     moves,
     ...(lean ? { window: { status: lean.status, text: windowSentence(lean, who) } } : {}),
+    ...(crown ? { crown: { text: crown.text } } : {}),
   }
 }
 
@@ -106,10 +123,14 @@ export function teamFit(args: {
  * A team's own grade as the REST OF THE LEAGUE reads it: the letter stays, its standing is said in the third person,
  * and what each asset does for its roster stays with it.
  */
-export function asOtherTeam(view: TradeGradeView, window: TeamWindow | null): TradeGradeView {
+export function asOtherTeam(view: TradeGradeView, team: Pick<DealTeam, 'window' | 'crown'>): TradeGradeView {
   if (!view.graded) return view
-  const { standingNotes, ...rest } = view
-  return { ...rest, rosterFit: null, ...(standingNotes?.you && window ? { standingNotes: { you: windowSentence(window, 'they') } } : {}) }
+  const { standingNotes: _yours, rosterFit, ...rest } = view
+  const note = [
+    rosterFit?.window && team.window ? windowSentence(team.window, 'they') : null,
+    rosterFit?.crown && team.crown ? crownSentence(team.crown, 'they') : null,
+  ].filter(Boolean).join(' ')
+  return { ...rest, rosterFit: null, ...(note ? { standingNotes: { you: note } } : {}) }
 }
 
 /** The letters for both teams. A team nothing is known about keeps the league-value letter. */

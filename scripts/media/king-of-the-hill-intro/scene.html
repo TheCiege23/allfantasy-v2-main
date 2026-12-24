@@ -1,0 +1,391 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>King of the Hill intro</title>
+<style>
+  /* Fonts and pictures come from public/, served by render.mjs. */
+  @font-face { font-family: Anton; src: url(/fonts/landing/anton-latin-400-normal.woff2); }
+  @font-face { font-family: Archivo; font-weight: 700; src: url(/fonts/landing/archivo-latin-700-normal.woff2); }
+  body { margin: 0; background: #000; }
+</style>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+/*
+ * The King of the Hill league intro, drawn one frame at a time: draw(t) paints second t, and the same t
+ * always paints the same picture. render.mjs turns the frames into the shipped files.
+ *
+ * WHAT THE WORDS MAY SAY. One film plays for every King of the Hill league, whatever its commissioner
+ * chose, so each line has to be true for all of them: the bonus is 0 to 50 (10 by default), the players
+ * lost are 0 to 3, and the crown is defended by matchup or by top score (lib/king-of-the-hill/rules.ts).
+ *
+ * KEEP THE TOP LEFT CLEAR. The player's "Tap for sound" button sits there, and on a phone it covers the
+ * first 800 x 300 of this 1920 x 1080 picture. So the words live low, and nothing that matters goes there.
+ */
+const W = 1920, H = 1080
+const canvas = document.getElementById('c')
+const g = canvas.getContext('2d')
+const TAU = Math.PI * 2
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
+const lerp = (a, b, k) => a + (b - a) * k
+const span = (t, a, b) => clamp((t - a) / (b - a))
+const outCubic = (k) => 1 - (1 - k) ** 3
+const inCubic = (k) => k ** 3
+const inOut = (k) => (k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2)
+const outBack = (k) => 1 + 2.2 * (k - 1) ** 3 + 1.2 * (k - 1) ** 2
+const rng = (seed) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
+
+/** Scene starts, in seconds. render.mjs hands the same list to sound.py, so picture and sound cannot drift apart. */
+const CUT = { hill: 0, score: 2.6, bonus: 5.2, fall: 7.4, playoffs: 10.4, king: 12.4, end: 15 }
+const LOOP = 6
+
+function sprite(w, h, paint) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h
+  paint(c.getContext('2d'), w, h); return c
+}
+function glowSprite(color, size = 512) {
+  return sprite(size, size, (x) => {
+    const r = x.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
+    r.addColorStop(0, `rgba(${color},1)`); r.addColorStop(0.25, `rgba(${color},.45)`)
+    r.addColorStop(0.6, `rgba(${color},.1)`); r.addColorStop(1, `rgba(${color},0)`)
+    x.fillStyle = r; x.fillRect(0, 0, size, size)
+  })
+}
+const GLOW = { gold: glowSprite('255,196,92'), white: glowSprite('255,244,214'), violet: glowSprite('150,84,255'), red: glowSprite('255,70,90'), blue: glowSprite('60,150,255') }
+function glow(x, y, r, a = 1, kind = 'gold') {
+  if (a <= 0) return
+  g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha *= clamp(a); g.drawImage(GLOW[kind], x - r, y - r, r * 2, r * 2); g.restore()
+}
+
+// ── The world: a dusk sky, far ridges, and the hill everybody wants ──
+const SKY = sprite(W, 1500, (x, w, h) => {
+  const s = x.createLinearGradient(0, 0, 0, h)
+  s.addColorStop(0, '#07030f'); s.addColorStop(0.3, '#1b0b3a'); s.addColorStop(0.55, '#5a1f63'); s.addColorStop(0.74, '#c2583f'); s.addColorStop(0.86, '#ffab52')
+  s.addColorStop(1, '#ffcf86'); x.fillStyle = s; x.fillRect(0, 0, w, h)
+  const r = rng(7)
+  for (let i = 0; i < 420; i++) { const y = r() * h * 0.6; x.fillStyle = `rgba(255,240,220,${(0.2 + r() * 0.75) * (1 - y / (h * 0.62))})`; x.beginPath(); x.arc(r() * w, y, 0.5 + r() * 1.7, 0, TAU); x.fill() }
+  // Cloud bands lit from below.
+  for (let i = 0; i < 46; i++) {
+    const cy = h * (0.42 + r() * 0.42), cx = r() * w, rw = 200 + r() * 520, rh = 6 + r() * 22
+    const lit = clamp((cy / h - 0.4) / 0.4), c = x.createRadialGradient(0, 0, 0, 0, 0, 1)
+    c.addColorStop(0, `rgba(${lerp(70, 255, lit) | 0},${lerp(24, 150, lit) | 0},${lerp(110, 90, lit) | 0},.32)`); c.addColorStop(1, 'rgba(80,20,80,0)')
+    x.save(); x.translate(cx, cy); x.scale(rw, rh); x.fillStyle = c; x.beginPath(); x.arc(0, 0, 1, 0, TAU); x.fill(); x.restore()
+  }
+})
+const RAYS = sprite(1600, 1600, (x, w) => {
+  x.translate(w / 2, w / 2); const r = rng(21)
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * TAU + r() * 0.12, sp = 0.035 + r() * 0.05
+    const f = x.createRadialGradient(0, 0, 60, 0, 0, w / 2); f.addColorStop(0, `rgba(255,226,160,${0.16 + r() * 0.2})`); f.addColorStop(1, 'rgba(255,190,110,0)')
+    x.fillStyle = f; x.beginPath(); x.moveTo(0, 0); x.lineTo(Math.cos(a - sp) * w, Math.sin(a - sp) * w); x.lineTo(Math.cos(a + sp) * w, Math.sin(a + sp) * w); x.closePath(); x.fill()
+  }
+})
+/** The hill, 2400 x 1400, its flat top centred at (1200, 200). Same silhouette as public/specialty/koth/banner.svg. */
+const PEAK = { x: 1200, y: 200 }
+const FLANK = [[400, 850], [700, 760], [900, 440], [1096, 214]]
+function hillPath(x) {
+  const m = ([px, py]) => [2400 - px, py], [a, b, c, d] = FLANK
+  x.beginPath(); x.moveTo(-60, 1010); x.bezierCurveTo(100, 940, 250, 895, ...a); x.bezierCurveTo(...b, ...c, ...d)
+  x.quadraticCurveTo(1200, 188, ...m(d)); x.bezierCurveTo(...m(c), ...m(b), ...m(a)); x.bezierCurveTo(2150, 895, 2300, 940, 2460, 1010)
+  x.lineTo(2460, 1500); x.lineTo(-60, 1500); x.closePath()
+}
+/** A point on the slope: k 0 at the foot, 1 at the top; dir 1 is the left side, -1 the right. */
+function slope(k, dir) {
+  const q = 1 - k, at = (i) => q ** 3 * FLANK[0][i] + 3 * q * q * k * FLANK[1][i] + 3 * q * k * k * FLANK[2][i] + k ** 3 * FLANK[3][i]
+  return [dir > 0 ? at(0) : 2400 - at(0), at(1)]
+}
+const HILL = sprite(2400, 1400, (x, w, h) => {
+  x.save(); hillPath(x); x.clip()
+  const s = x.createLinearGradient(0, 180, 0, h); s.addColorStop(0, '#3f5a2e'); s.addColorStop(0.22, '#24401f'); s.addColorStop(0.6, '#122414'); s.addColorStop(1, '#060d08')
+  x.fillStyle = s; x.fillRect(0, 0, w, h)
+  const r = rng(11); x.lineCap = 'round'
+  for (let i = 0; i < 15000; i++) {
+    const px = r() * w, py = 190 + r() * (h - 190), near = (py - 190) / (h - 190), dx = px - 1200, len = 5 + near * 26
+    const warm = clamp(1 - near * 1.7) * clamp(1 - Math.abs(dx) / 700)
+    x.strokeStyle = `rgba(${lerp(60, 226, warm) | 0},${lerp(110, 170, warm) | 0},${lerp(56, 84, warm) | 0},${0.05 + r() * 0.17})`
+    x.lineWidth = 0.8 + near * 1.8; x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + dx * 0.004, py - len * 0.6, px + (r() - 0.5) * 10 + dx * 0.012, py - len); x.stroke()
+  }
+  // Warm light spilling down from the top, and shade on both flanks.
+  const lit = x.createRadialGradient(1200, 200, 0, 1200, 200, 620); lit.addColorStop(0, 'rgba(255,214,120,.62)'); lit.addColorStop(0.4, 'rgba(240,160,70,.22)'); lit.addColorStop(1, 'rgba(240,140,60,0)'); x.fillStyle = lit; x.fillRect(0, 0, w, h)
+  for (const side of [0, w]) { const d = x.createLinearGradient(side, 0, 1200, 0); d.addColorStop(0, 'rgba(2,3,8,.8)'); d.addColorStop(0.7, 'rgba(2,3,8,.1)'); d.addColorStop(1, 'rgba(2,3,8,0)'); x.fillStyle = d; x.fillRect(Math.min(side, 1200), 0, 1200, h) }
+  x.restore()
+  hillPath(x); x.lineWidth = 7; const rim = x.createRadialGradient(1200, 200, 0, 1200, 200, 900); rim.addColorStop(0, 'rgba(255,230,160,1)'); rim.addColorStop(0.5, 'rgba(255,164,84,.55)'); rim.addColorStop(1, 'rgba(255,140,80,0)'); x.strokeStyle = rim; x.stroke()
+})
+function ridge(seed, base, amp, color) {
+  return sprite(2600, 700, (x, w, h) => {
+    const r = rng(seed), k = [r() * 6, r() * 6, r() * 6]
+    x.fillStyle = color; x.beginPath(); x.moveTo(0, h)
+    for (let i = 0; i <= w; i += 8) x.lineTo(i, base - amp * (0.5 * Math.sin(i / 260 + k[0]) + 0.3 * Math.sin(i / 97 + k[1]) + 0.13 * Math.sin(i / 31 + k[2])))
+    x.lineTo(w, h); x.fill()
+  })
+}
+const FAR = ridge(3, 210, 90, 'rgba(92,40,92,.75)'), MID = ridge(5, 260, 110, 'rgba(44,20,58,.92)')
+
+/** cam: cx/cy = the hill point held at the middle of the frame, z = zoom. */
+function world(cam, t, sun = 1) {
+  g.drawImage(SKY, 0, clamp(cam.cy * 0.3 + 190, 0, 420), W, 1080, 0, 0, W, H)
+  const at = (x, y) => [W / 2 + (x - cam.cx) * cam.z, H / 2 + (y - cam.cy) * cam.z]
+  const [sx, sy] = at(PEAK.x, PEAK.y - 40)
+  g.save(); g.globalCompositeOperation = 'lighter'; g.translate(sx, sy); g.globalAlpha = 0.5 * sun
+  g.rotate(t * 0.05); g.drawImage(RAYS, -1150, -1150, 2300, 2300); g.rotate(-t * 0.115); g.globalAlpha = 0.32 * sun; g.drawImage(RAYS, -1000, -1000, 2000, 2000); g.restore()
+  glow(sx, sy, 900 * cam.z, 0.6 * sun); glow(sx, sy, 380 * cam.z, 0.75 * sun, 'white')
+  const [, hy] = at(0, 760)
+  g.drawImage(FAR, -340 - (cam.cx - 1200) * 0.2, hy - 340, 2600, 700); g.drawImage(MID, -340 - (cam.cx - 1200) * 0.35, hy - 230, 2600, 700)
+  const [hx, hyy] = at(0, 0); g.drawImage(HILL, hx, hyy, 2400 * cam.z, 1400 * cam.z)
+  const foot = hyy + 1400 * cam.z; if (foot < H) { g.fillStyle = '#060d08'; g.fillRect(0, foot - 2, W, H - foot + 2) }
+  return at
+}
+
+// ── The crown ──
+const CROWN = sprite(1200, 960, (x) => {
+  x.scale(6, 6); x.lineJoin = 'round'
+  const gold = (y0, y1) => { const s = x.createLinearGradient(6, y0, 194, y1); [['#7a4a0c', 0], ['#f4c64a', 0.14], ['#fff3bf', 0.3], ['#e5a72c', 0.46], ['#ffe48c', 0.62], ['#c98516', 0.8], ['#6b3d08', 1]].forEach(([c, k]) => s.addColorStop(k, c)); return s }
+  x.fillStyle = '#5a3206'; x.beginPath(); x.ellipse(100, 112, 79, 15, 0, 0, TAU); x.fill()
+  for (const [px, py] of [[62, 62], [138, 62]]) { x.fillStyle = '#8a5710'; x.beginPath(); x.moveTo(px - 22, 112); x.lineTo(px, py); x.lineTo(px + 22, 112); x.fill() }
+  x.beginPath(); x.moveTo(20, 122); x.lineTo(6, 48); x.lineTo(38, 84); x.lineTo(53, 28); x.lineTo(77, 78); x.lineTo(100, 14); x.lineTo(123, 78); x.lineTo(147, 28); x.lineTo(162, 84); x.lineTo(194, 48); x.lineTo(180, 122); x.quadraticCurveTo(100, 146, 20, 122); x.closePath()
+  x.fillStyle = gold(20, 60); x.fill(); x.lineWidth = 2.4; x.strokeStyle = '#4a2a05'; x.stroke()
+  x.lineWidth = 1.3; x.strokeStyle = 'rgba(255,250,220,.85)'
+  for (const [a, b, c, d] of [[9, 53, 22, 114], [54, 34, 41, 84], [101, 21, 82, 78], [148, 34, 128, 78], [191, 53, 168, 86]]) { x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke() }
+  x.beginPath(); x.moveTo(18, 108); x.quadraticCurveTo(100, 134, 182, 108); x.lineTo(179, 133); x.quadraticCurveTo(100, 159, 21, 133); x.closePath()
+  x.fillStyle = gold(100, 150); x.fill(); x.lineWidth = 2.4; x.strokeStyle = '#4a2a05'; x.stroke()
+  x.lineWidth = 1.2; x.strokeStyle = 'rgba(255,250,214,.8)'; x.beginPath(); x.moveTo(21, 112); x.quadraticCurveTo(100, 137, 179, 112); x.stroke()
+  const gem = (cx, cy, rx, ry, a, b) => { const s = x.createRadialGradient(cx - rx * 0.35, cy - ry * 0.4, 0, cx, cy, rx * 1.2); s.addColorStop(0, '#fff'); s.addColorStop(0.25, a); s.addColorStop(1, b); x.fillStyle = s; x.beginPath(); x.ellipse(cx, cy, rx, ry, 0, 0, TAU); x.fill(); x.lineWidth = 1.5; x.strokeStyle = '#5a3206'; x.stroke() }
+  gem(100, 134, 10, 8, '#ff5b7c', '#8c0a2c'); gem(66, 130, 6.6, 6, '#6cb8ff', '#0c3f9e'); gem(134, 130, 6.6, 6, '#6cb8ff', '#0c3f9e'); gem(37, 124, 5, 5, '#b98bff', '#4a14a0'); gem(163, 124, 5, 5, '#b98bff', '#4a14a0')
+  for (const [cx, cy, r] of [[6, 47, 5.5], [53, 26, 6], [100, 12, 7], [147, 26, 6], [194, 47, 5.5]]) gem(cx, cy, r, r, '#ffe79a', '#a5680c')
+})
+/** Drawn by the middle of its base, so it sits on whatever it is put on. */
+function crown(x, y, w, { a = 1, rot = 0, light = 1, sx = 1 } = {}) {
+  if (a <= 0) return
+  glow(x, y - w * 0.35, w * 1.15, 0.55 * light * a)
+  g.save(); g.globalAlpha *= a; g.translate(x, y); g.rotate(rot); g.scale(sx, 1); g.drawImage(CROWN, -w / 2, -w * 0.78, w, w * 0.8); g.restore()
+}
+function glint(x, y, r, a) {
+  if (a <= 0) return
+  g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha *= a; g.translate(x, y); g.fillStyle = '#fff8dc'
+  for (const k of [0, 1]) { g.rotate((k * Math.PI) / 2); g.beginPath(); g.ellipse(0, 0, r, r * 0.055, 0, 0, TAU); g.fill() }
+  g.restore(); glow(x, y, r * 0.5, a * 0.8, 'white')
+}
+
+// ── People. (0, 0) is the ground between the feet; h is the height. ──
+const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))
+const mix = (a, b, k) => { const p = hex(a), q = hex(b); return `rgb(${p.map((v, i) => lerp(v, q[i], k) | 0).join(',')})` }
+function person(x, y, h, color, { arms = 0, step = 0, rim = 1, dir = 1 } = {}) {
+  g.save(); g.translate(x, y); g.scale((h / 100) * dir, h / 100); g.lineCap = 'round'; g.lineJoin = 'round'
+  const dark = mix(color, '#0c0616', 0.42), limb = (w, c, pts) => { g.lineWidth = w; g.strokeStyle = c; g.beginPath(); pts.forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b))); g.stroke() }
+  const s = Math.sin(step) * 9
+  limb(11, dark, [[-6, -40], [-9 - s * 0.6, -21], [-9 - s, 0]]); limb(11, dark, [[6, -40], [10 + s * 0.6, -21], [9 + s, 0]])
+  const hand = (side) => [[side * 12, -70], [side * lerp(21, 25, arms), lerp(-52, -80, arms)], [side * lerp(20, 29, arms), lerp(-36, -101, arms)]]
+  limb(9, dark, hand(-1)); limb(9, dark, hand(1))
+  g.fillStyle = color; g.beginPath(); g.moveTo(-15, -76); g.quadraticCurveTo(0, -83, 15, -76); g.lineTo(11, -38); g.quadraticCurveTo(0, -34, -11, -38); g.closePath(); g.fill()
+  g.fillStyle = 'rgba(0,0,0,.28)'; g.beginPath(); g.moveTo(-15, -76); g.lineTo(-3, -80); g.lineTo(-3, -36); g.lineTo(-11, -38); g.fill()
+  g.fillStyle = mix(color, '#ffffff', 0.62); g.beginPath(); g.arc(0, -90, 10.5, 0, TAU); g.fill()
+  if (rim) { g.globalAlpha *= rim; g.strokeStyle = '#ffd68a'; g.lineWidth = 1.8; g.beginPath(); g.arc(0, -90, 10.5, -1.9, 0.5); g.stroke(); g.beginPath(); g.moveTo(8, -79); g.lineTo(15, -76); g.lineTo(11, -39); g.stroke() }
+  g.restore()
+}
+const TEAM = ['#e0355b', '#2f86ff', '#ffb62e', '#19b67a', '#a05bff']
+function flag(x, y, h, color, t) {
+  g.strokeStyle = '#1a0f12'; g.lineWidth = h * 0.045; g.lineCap = 'round'; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - h); g.stroke()
+  g.fillStyle = color; g.beginPath(); g.moveTo(x, y - h); for (let i = 0; i <= 10; i++) g.lineTo(x + (i / 10) * h * 0.66, y - h + Math.sin(i * 0.7 - t * TAU) * h * 0.03 * (i / 5) + i * h * 0.012)
+  for (let i = 10; i >= 0; i--) g.lineTo(x + (i / 10) * h * 0.66, y - h * 0.62 - i * h * 0.012 + Math.sin(i * 0.7 - t * TAU) * h * 0.03 * (i / 5)); g.closePath(); g.fill()
+}
+
+// ── Sparks. Closed form, so any frame can be drawn on its own. ──
+const EMBERS = (() => { const r = rng(31); return Array.from({ length: 120 }, () => ({ x: r(), y: r(), v: 1 + ((r() * 3) | 0), s: 1 + r() * 2.8, p: r() * TAU, d: 20 + r() * 70 })) })()
+function embers(t, a = 1, period = LOOP) {
+  g.save(); g.globalCompositeOperation = 'lighter'
+  for (const e of EMBERS) { const k = (e.y + (t / period) * e.v) % 1; g.globalAlpha = a * Math.sin(k * Math.PI) * 0.8; g.fillStyle = '#ffc46a'; g.beginPath(); g.arc(e.x * W + Math.sin(k * 7 + e.p) * e.d, H * (1.05 - k * 1.1), e.s, 0, TAU); g.fill() }
+  g.restore()
+}
+function burst(x, y, dt, n, speed, seed, color = '#ffd27a') {
+  if (dt <= 0 || dt > 1.4) return
+  const r = rng(seed); g.save(); g.globalCompositeOperation = 'lighter'; g.fillStyle = color
+  for (let i = 0; i < n; i++) { const a = r() * TAU, v = speed * (0.3 + r()), k = 1 - Math.exp(-3 * dt); g.globalAlpha = clamp(1 - dt / (0.6 + r() * 0.8)); g.beginPath(); g.arc(x + Math.cos(a) * v * k, y + Math.sin(a) * v * k * 0.7 + 260 * dt * dt, 1.5 + r() * 4, 0, TAU); g.fill() }
+  g.restore()
+}
+function ring(x, y, dt, r) {
+  if (dt <= 0 || dt > 0.7) return
+  g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = (1 - dt / 0.7) * 0.8; g.strokeStyle = '#ffe2a0'; g.lineWidth = 14 * (1 - dt / 0.7) + 1; g.beginPath(); g.ellipse(x, y, r * outCubic(dt / 0.7), r * 0.26 * outCubic(dt / 0.7), 0, 0, TAU); g.stroke(); g.restore()
+}
+
+// ── Words ──
+function headline(text, x, y, size, t, { align = 'center', at = 0, out = 99, gold = true } = {}) {
+  const k = span(t, at, at + 0.28), a = Math.min(clamp(k * 2.2), 1 - span(t, out - 0.2, out)); if (a <= 0) return
+  const z = lerp(1.09, 1, outCubic(k))
+  g.save(); g.globalAlpha *= a; g.font = `${size}px Anton`; g.textAlign = align; g.textBaseline = 'alphabetic'; g.translate(x, y); g.scale(z, z)
+  g.lineJoin = 'round'; g.strokeStyle = 'rgba(12,4,20,.92)'; g.lineWidth = size * 0.13; g.shadowColor = 'rgba(0,0,0,.75)'; g.shadowBlur = size * 0.24; g.shadowOffsetY = size * 0.05; g.strokeText(text, 0, 0); g.shadowColor = 'transparent'
+  const f = g.createLinearGradient(0, -size * 0.92, 0, size * 0.04)
+  if (gold) { f.addColorStop(0, '#fffbe2'); f.addColorStop(0.42, '#ffd65c'); f.addColorStop(0.56, '#f0a51f'); f.addColorStop(1, '#ffdf83') } else { f.addColorStop(0, '#ffffff'); f.addColorStop(1, '#d9dcf2') }
+  g.fillStyle = f; g.fillText(text, 0, 0); g.restore()
+}
+function line(text, x, y, t, { align = 'center', at = 0, out = 99, size = 72 } = {}) {
+  const k = outCubic(span(t, at, at + 0.35)), a = Math.min(k, 1 - span(t, out - 0.2, out)); if (a <= 0) return
+  g.save(); g.globalAlpha *= a; g.font = `700 ${size}px Archivo`; g.textAlign = align; g.textBaseline = 'alphabetic'; g.lineJoin = 'round'
+  const yy = y + (1 - k) * 34; g.strokeStyle = 'rgba(12,4,20,.9)'; g.lineWidth = size * 0.2; g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 24; g.strokeText(text, x, yy); g.shadowColor = 'transparent'; g.fillStyle = '#fff'; g.fillText(text, x, yy); g.restore()
+}
+const shade = (stops) => { const s = g.createLinearGradient(0, 0, 0, H); stops.forEach(([k, a]) => s.addColorStop(k, `rgba(8,3,18,${a})`)); g.fillStyle = s; g.fillRect(0, 0, W, H) }
+
+// ── 1. The crown lands on the hill ──
+const LAND = 0.95
+function sceneHill(t) {
+  const push = outCubic(span(t, 0, 1.5)), settle = inOut(span(t, 0.9, 2.6))
+  const cam = { cx: 1200, cy: lerp(760, 150, push) + settle * 170, z: lerp(1.35, 1.02, push) - settle * 0.1 }
+  const shake = t > LAND ? Math.exp(-(t - LAND) * 7) * 14 : 0
+  g.save(); g.translate(Math.sin(t * 90) * shake, Math.cos(t * 77) * shake)
+  const at = world(cam, t, 0.7 + 0.3 * span(t, LAND, LAND + 0.3))
+  climbers(at, cam.z, t)
+  const [px, py] = at(PEAK.x, PEAK.y + 6), drop = inCubic(span(t, 0.35, LAND))
+  if (t > 0.35) { crown(px, lerp(-160, py, drop), 270 * cam.z, { rot: (1 - drop) * -0.5, light: 1 + Math.exp(-Math.max(0, t - LAND) * 4) * (t > LAND ? 1.2 : 0) }) }
+  ring(px, py, t - LAND, 760); burst(px, py, t - LAND, 90, 620, 5); glow(px, py - 60, 900, t > LAND ? Math.exp(-(t - LAND) * 5) * 0.75 : 0, 'white')
+  glint(px + 62, py - 178, 120, Math.sin(span(t, 1.5, 2.2) * Math.PI)); g.restore()
+  embers(t, 0.8); shade([[0, 0], [0.5, 0], [0.74, 0.58], [1, 0.8]]); vignette()
+  headline('KING OF THE HILL', W / 2, 890, 218, t, { at: 1.05 }); line('One team wears the crown', W / 2, 1006, t, { at: 1.4, size: 76 })
+}
+function climbers(at, z, t) {
+  for (const [k, c, d] of [[0.34, 2, 1], [0.66, 0, 1], [0.58, 1, -1], [0.24, 3, -1]]) { const [x, y] = slope(k, d), [px, py] = at(x, y + 6); flag(px, py, 150 * z, TEAM[c], (t / LOOP) * 6) }
+  const spots = [[0.2, 0, 1], [0.52, 1, 1], [0.72, 3, -1], [0.4, 4, -1]]
+  spots.forEach(([k, c, d], i) => { const [x, y] = slope(k + 0.018 * Math.sin((t / LOOP) * TAU * 2 + i), d), [px, py] = at(x, y + 8); person(px, py, 138 * z, TEAM[c], { arms: 0.55 + 0.4 * Math.sin((t / LOOP) * TAU * 4 + i * 1.7), step: (t / LOOP) * TAU * 6 + i, dir: d }) })
+}
+
+// ── 2. Top score takes it ──
+const SCORES = [['98.4', 0.5], ['121.7', 0.74], ['143.2', 1], ['109.9', 0.61], ['87.6', 0.4]]
+function sceneScore(t) {
+  world({ cx: 1200, cy: 420 - t * 14, z: 0.8 }, t + 3, 0.8); shade([[0, 0.3], [0.4, 0.12], [0.74, 0.6], [1, 0.86]])
+  const base = 770, gap = 340
+  SCORES.forEach(([score, k], i) => {
+    const grow = outCubic(span(t, 0.15 + i * 0.05, 1.15)), h = 330 * k * grow, x = W / 2 + (i - 2) * gap, top = base - h, win = i === 2 ? span(t, 1.2, 1.45) : 0
+    const s = g.createLinearGradient(0, top, 0, base); s.addColorStop(0, win ? '#ffe48c' : TEAM[i]); s.addColorStop(1, 'rgba(12,6,26,.9)')
+    if (i === 2) glow(x, top, 420, win * 0.9)
+    g.fillStyle = s; g.beginPath(); g.roundRect(x - 104, top, 208, h, 18); g.fill(); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(x - 86, top + 6, 172, 5)
+    if (grow > 0.15) { g.font = '62px Anton'; g.textAlign = 'center'; g.fillStyle = win > 0.5 ? '#3a1c00' : '#fff'; g.fillText((Number(score) * grow).toFixed(1), x, top + 82) }
+    person(x, top + 4, 142, TEAM[i], { arms: win ? outBack(win) : 0.08, step: win ? 0 : Math.sin(t * 5 + i) * 0.3 })
+    if (i === 2 && t > 1.0) { const d = inCubic(span(t, 1.0, 1.32)), cy = top - 132; crown(x, lerp(cy - 420, cy, d), 118, { rot: (1 - d) * 0.6, light: 1 + win }); burst(x, cy, t - 1.32, 50, 380, 9); glint(x + 30, cy - 80, 74, Math.sin(span(t, 1.6, 2.2) * Math.PI)) }
+  })
+  vignette(); headline('TOP SCORE TAKES THE CROWN', W / 2, 926, 160, t, { at: 0.05 }); line('Your first week makes the first King', W / 2, 1024, t, { at: 0.4 })
+}
+
+// ── The robot king, cut out of the brand picture ──
+let ROBOT
+function buildRobot(img) {
+  // The ellipse keeps the throne and its crown, and leaves out the ring of other sports' props around them.
+  return sprite(682, 1024, (x) => {
+    x.drawImage(img, 0, 0); x.globalCompositeOperation = 'destination-in'; x.translate(341, 480); x.scale(1, 2.05)
+    const m = x.createRadialGradient(0, 0, 0, 0, 0, 222); m.addColorStop(0, '#000'); m.addColorStop(0.72, '#000'); m.addColorStop(0.9, 'rgba(0,0,0,.35)'); m.addColorStop(1, 'rgba(0,0,0,0)')
+    x.fillStyle = m; x.fillRect(-341, -500, 682, 1000)
+    // The two props that reach in beside the crown.
+    x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'destination-out'
+    for (const [px, py, r] of [[150, 175, 125], [530, 170, 120]]) { const e = x.createRadialGradient(px, py, 0, px, py, r); e.addColorStop(0, '#000'); e.addColorStop(0.65, '#000'); e.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = e; x.fillRect(px - r, py - r, r * 2, r * 2) }
+  })
+}
+function robot(x, y, h, a = 1) { g.save(); g.globalAlpha *= a; g.drawImage(ROBOT, x - (h * 682) / 1024 / 2, y - h / 2, (h * 682) / 1024, h); g.restore() }
+function throneRoom(t, x, y) {
+  const s = g.createRadialGradient(x, y, 80, x, y, 1500); s.addColorStop(0, '#6a3410'); s.addColorStop(0.3, '#331338'); s.addColorStop(0.65, '#150a2b'); s.addColorStop(1, '#07030f'); g.fillStyle = s; g.fillRect(0, 0, W, H)
+  g.save(); g.globalCompositeOperation = 'lighter'; g.translate(x, y); g.globalAlpha = 0.55; g.rotate(t * 0.08); g.drawImage(RAYS, -1200, -1200, 2400, 2400); g.rotate(-t * 0.19); g.globalAlpha = 0.35; g.drawImage(RAYS, -950, -950, 1900, 1900); g.restore()
+  glow(x, y - 60, 760, 0.7 + 0.08 * Math.sin(t * 6))
+}
+
+// ── 3. The King's bonus ──
+function sceneBonus(t) {
+  throneRoom(t, 1440, 520); robot(1440, 540, lerp(1120, 1190, span(t, 0, 2.2))); embers(t + 2, 0.9, 5)
+  vignette(); const pop = outBack(span(t, 0.1, 0.45))
+  glow(560, 500, 560, 0.35 * clamp(pop)); g.save(); g.translate(560, 650); g.scale(pop, pop); headline('+10', 0, 0, 350, 9); g.restore(); burst(560, 500, t - 0.25, 70, 720, 14)
+  headline('POINTS EVERY WEEK', 560, 822, 142, t, { at: 0.35 })
+  line('The King’s bonus. Your', 560, 922, t, { at: 0.65 }); line('commissioner can change it.', 560, 1006, t, { at: 0.65 })
+}
+
+// ── 4. Losing the crown ──
+function starCard(x, y, rot, color, a) {
+  g.save(); g.globalAlpha *= a; g.translate(x, y); g.rotate(rot); g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 30; g.shadowOffsetY = 14
+  const s = g.createLinearGradient(0, -170, 0, 170); s.addColorStop(0, color); s.addColorStop(1, '#140a26'); g.fillStyle = s; g.beginPath(); g.roundRect(-122, -170, 244, 340, 24); g.fill(); g.shadowColor = 'transparent'
+  g.lineWidth = 7; g.strokeStyle = '#ffd76e'; g.stroke(); person(0, 120, 214, '#ffffff', { arms: 0.15, rim: 0 })
+  g.fillStyle = '#ffd34f'; g.strokeStyle = '#5a3206'; g.lineWidth = 4; g.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 19 : 44, q = -Math.PI / 2 + (i * Math.PI) / 5; g.lineTo(-74 + Math.cos(q) * r, -122 + Math.sin(q) * r) } g.closePath(); g.fill(); g.stroke(); g.restore()
+}
+function sceneFall(t) {
+  const hit = 0.45, shake = t > hit ? Math.exp(-(t - hit) * 6) * 16 : 0
+  g.save(); g.translate(Math.sin(t * 88) * shake, 0)
+  const at = world({ cx: 1200, cy: 500, z: 0.98 }, t + 6, lerp(1, 0.4, span(t, hit, 1.1))); const [px, py] = at(PEAK.x, PEAK.y + 6)
+  shade([[0, 0.2], [0.4, 0.08], [0.68, 0.5], [1, 0.88]]); glow(px, py, 1100, 0.32 * span(t, hit, 0.8), 'red')
+  burst(px, py - 40, t - hit, 60, 560, 17, '#ff8a8a')
+  ;[[430, -0.1, TEAM[1]], [W / 2, 0.03, TEAM[0]], [1490, 0.11, TEAM[3]]].forEach(([x, rot, c], i) => {
+    const k = span(t, 0.5 + i * 0.13, 1.35 + i * 0.13); if (k <= 0) return
+    const e = outCubic(k), y = lerp(py - 40, 492, e) - Math.sin(k * Math.PI) * 120, bob = Math.sin(t * 3 + i) * 5 * e
+    starCard(lerp(px, x, e), y + bob, rot + (1 - e) * (i - 1.2) * 2.4, c, clamp(k * 4))
+  })
+  // The crown is knocked off the top and tumbles down the right side, in front of everything.
+  const roll = Math.min(Math.max(0, t - hit), 1.6)
+  crown(px + roll * 520, py + roll * roll * 330 - Math.sin(clamp(roll / 0.6) * Math.PI) * 60, 240, { rot: roll * 4.4, light: 1 - clamp(roll) * 0.6, a: 1 - span(t, 1.55, 1.95) }); g.restore()
+  vignette(); headline('LOSE IT AND YOUR STARS GO', W / 2, 838, 156, t, { at: 0.5 })
+  line('Up to 3 top scorers hit waivers,', W / 2, 936, t, { at: 1.35 }); line('and any manager can bid on them', W / 2, 1022, t, { at: 1.35 })
+}
+
+// ── 5. The playoffs ──
+function scenePlayoffs(t) {
+  const x0 = W / 2, y0 = 530; throneRoom(t, x0, y0 - 40); shade([[0, 0.3], [0.5, 0.1], [0.76, 0.5], [1, 0.8]])
+  const draw = inOut(span(t, 0.1, 1.05)); g.lineCap = 'round'; g.lineJoin = 'round'
+  const path = (pts, k, color, w) => { // the first k of a polyline
+    const seg = pts.slice(1).map((p, i) => Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1])); let left = seg.reduce((a, b) => a + b, 0) * k
+    g.strokeStyle = color; g.lineWidth = w; g.beginPath(); g.moveTo(...pts[0]); for (let i = 0; i < seg.length && left > 0; i++) { const q = Math.min(1, left / seg[i]); g.lineTo(lerp(pts[i][0], pts[i + 1][0], q), lerp(pts[i][1], pts[i + 1][1], q)); left -= seg[i] } g.stroke()
+  }
+  for (const d of [-1, 1]) for (const [i, y] of [[0, 346], [1, 466], [2, 594], [3, 714]]) {
+    const mid = i < 2 ? 406 : 654, live = (d === -1 && i === 2) || (d === 1 && i === 1), x = x0 + d * 760
+    const pts = [[x, y], [x0 + d * 560, y], [x0 + d * 560, mid], [x0 + d * 370, mid], [x0 + d * 370, y0], [x0 + d * 190, y0]]
+    path(pts, Math.min(draw, live ? 1 : 0.42), live ? '#ffcf5e' : 'rgba(178,160,226,.55)', live ? 13 : 9)
+    g.fillStyle = TEAM[(i + (d > 0 ? 2 : 0)) % 5]; g.strokeStyle = live ? '#ffe08a' : 'rgba(255,255,255,.4)'; g.lineWidth = 5; g.beginPath(); g.roundRect(x - 92, y - 42, 184, 84, 18); g.fill(); g.stroke()
+    person(x, y + 38, 76, '#ffffff', { arms: live ? draw : 0.05, rim: 0 })
+  }
+  const pop = outBack(span(t, 0.95, 1.3)); if (pop > 0) { glow(x0, y0, 560, 0.8); crown(x0, y0 + 130, 340 * pop, { light: 1.4 }); burst(x0, y0, t - 1.0, 90, 760, 23); glint(x0 + 80, y0 - 96, 130, Math.sin(span(t, 1.35, 1.95) * Math.PI)) }
+  vignette(); headline('WIN THE PLAYOFFS', W / 2, 926, 170, t, { at: 0.05 }); line('The champion is crowned King', W / 2, 1028, t, { at: 0.45, size: 76 })
+}
+
+// ── 6. Take the hill ──
+let BALLS = []
+function sceneKing(t) {
+  const x = 1425, y = 540; throneRoom(t + 1, x, y)
+  robot(x, y, lerp(1230, 1140, outCubic(span(t, 0, 1))))
+  ;[[-372, -270], [-405, 60], [372, -270], [0, 420], [405, 60]].forEach(([dx, dy], i) => { const k = outBack(span(t, 0.15 + i * 0.09, 0.6 + i * 0.09)), sz = 150 * k; if (k <= 0) return; glow(x + dx * k, y + dy * k, 130, 0.5); g.save(); g.translate(x + dx * k, y + dy * k + Math.sin(t * 2.4 + i * 1.3) * 9); g.rotate(Math.sin(t * 1.3 + i) * 0.18); g.drawImage(BALLS[i], -sz / 2, -sz / 2, sz, sz); g.restore() })
+  embers(t + 1, 1, 5)
+  vignette(); headline('KING OF', 90, 526, 226, t, { at: 0.1, align: 'left' }); headline('THE HILL', 90, 762, 226, t, { at: 0.2, align: 'left' })
+  line('Take the crown. Keep it.', 96, 874, t, { at: 0.55, align: 'left', size: 72 })
+  const k = span(t, 0.85, 1.2); if (k > 0) { g.save(); g.globalAlpha = k; g.drawImage(CREST, 92, 916, 112, 112); g.font = '72px Anton'; g.textAlign = 'left'; g.fillStyle = '#fff'; g.shadowColor = '#000'; g.shadowBlur = 16; g.fillText('ALLFANTASY', 228, 1000); g.restore() }
+}
+
+/** The wordless loop behind the create-league tile. Everything in it repeats every LOOP seconds. */
+function loop(t) {
+  const s = Math.sin((t / LOOP) * TAU), at = (() => { const cam = { cx: 1200 + s * 18, cy: 400, z: 1.02 + 0.03 * Math.cos((t / LOOP) * TAU) }; loopCam = cam; return worldStill(cam) })()
+  climbers(at, loopCam.z, t); const [px, py] = at(PEAK.x, PEAK.y + 6)
+  crown(px, py - 10 - 8 * Math.sin((t / LOOP) * TAU * 2), 300, { rot: 0.03 * s, light: 1.2 + 0.3 * Math.sin((t / LOOP) * TAU * 3) }); glint(px + 70, py - 205, 130, Math.max(0, Math.sin((t / LOOP) * TAU * 2 - 1)) ** 6); embers(t, 1)
+}
+let loopCam
+/** world() turns its light rays with time; in the loop they rock instead, so the last frame meets the first. */
+const worldStill = (cam) => world(cam, 2 + 1.6 * Math.sin((loopT / LOOP) * TAU))
+let loopT = 0
+
+const SCENES = [['hill', sceneHill], ['score', sceneScore], ['bonus', sceneBonus], ['fall', sceneFall], ['playoffs', scenePlayoffs], ['king', sceneKing]]
+function vignette() {
+  const v = g.createRadialGradient(W / 2, H / 2, 520, W / 2, H / 2, 1180); v.addColorStop(0, 'rgba(4,1,10,0)'); v.addColorStop(1, 'rgba(4,1,10,.5)'); g.fillStyle = v; g.fillRect(0, 0, W, H)
+}
+function draw(t, mode = 'intro') {
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.fillStyle = '#000'; g.fillRect(0, 0, W, H)
+  if (mode === 'loop') { loopT = t; loop(t); vignette(); return }
+  let i = SCENES.length - 1; while (i > 0 && t < CUT[SCENES[i][0]]) i--
+  const start = CUT[SCENES[i][0]], next = i + 1 < SCENES.length ? CUT[SCENES[i + 1][0]] : CUT.end
+  SCENES[i][1](t - start)
+  // Cuts ride a soft warm bloom, not a white flash.
+  const bloom = Math.max(i ? 1 - span(t, start, start + 0.22) : 0, i + 1 < SCENES.length ? span(t, next - 0.08, next) * 0.6 : 0)
+  if (bloom > 0) { g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = bloom * 0.42; g.drawImage(GLOW.gold, -480, -900, W + 960, H + 1800); g.restore() }
+  const dark = Math.max(1 - span(t, 0, 0.3), span(t, CUT.end - 0.35, CUT.end) * 0.9); if (dark > 0) { g.fillStyle = `rgba(0,0,0,${dark})`; g.fillRect(0, 0, W, H) }
+}
+
+const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(`picture did not load: ${src}`)); i.src = src })
+let CREST
+window.ready = (async () => {
+  await Promise.all([document.fonts.load('100px Anton'), document.fonts.load('700 72px Archivo')])
+  if (!document.fonts.check('100px Anton') || !document.fonts.check('700 72px Archivo')) throw new Error('fonts did not load')
+  ROBOT = buildRobot(await load('/branding/allfantasy-robot-king.png')); CREST = await load('/af-crest-transparent.png')
+  // The ball drawings without their faces: a face is the group of white eyes and the smile, always drawn last.
+  BALLS = await Promise.all(['football', 'basketball', 'baseball', 'hockey', 'soccer'].map(async (n) => {
+    const svg = await (await fetch(`/specialty/guilly/heads/${n}-calm.svg`)).text(), face = svg.search(/<ellipse[^>]*fill="#fff" stroke="#0e0a08"/)
+    if (face < 0) throw new Error(`no face found in ${n}`)
+    return load(URL.createObjectURL(new Blob([`${svg.slice(0, face)}</svg>`.replace('width="128" height="128"', 'width="512" height="512"')], { type: 'image/svg+xml' })))
+  }))
+  return { ...CUT, loop: LOOP }
+})()
+window.frame = (t, mode, type = 'image/jpeg', q = 0.95) => { draw(t, mode); return canvas.toDataURL(type, q).split(',')[1] }
+</script>

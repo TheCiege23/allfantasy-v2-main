@@ -37,8 +37,12 @@ export const FORMAT_EXPLAINERS: Record<string, FormatExplainer> = {
     ],
   },
   king_of_the_hill: {
-    summary: 'Win the crown, then defend it against challengers.',
-    howItWorks: ['One team holds the crown each period.', 'Challengers try to take it; the longest reign wins.'],
+    summary: 'One team wears the crown and gets bonus points for it. Lose, and the crown and your best players go.',
+    howItWorks: [
+      'Week 1’s highest scorer is the first King. The King gets bonus points every week they hold the crown.',
+      'A King who loses gives up the crown and their top scorers, one per position; they go to waivers for FAAB bids.',
+      'That week’s highest scorer is the new King. The playoff champion ends the season wearing the crown.',
+    ],
   },
   big_brother: {
     summary: 'A weekly social game: win Head of Household, nominate, vote, evict.',

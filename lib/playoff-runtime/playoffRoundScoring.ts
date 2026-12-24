@@ -48,6 +48,11 @@
  * and a tie on wins goes to the seed like any tie. In series mode each week's GAME is that week's
  * categories. The category list is the one in force for the round's first week (`settingsForScoringWeek`).
  *
+ * ⚠ A KING OF THE HILL LEAGUE'S KING SCORES HIS CROWN BONUS HERE TOO (lib/king-of-the-hill). In the regular
+ * season the bonus is a score adjustment on his matchup; a playoff round is scored from rosters and reads no
+ * adjustment list, so the bonus is added to his points for each week of the round, in the title bracket
+ * only. The league can turn the playoff bonus off, and then nothing is added. Points leagues only.
+ *
  * The score of each team is `scoreRosterForWeek`, the function the guillotine uses for a week
  * scored outside a head-to-head matchup: starter slots, best ball's optimal lineup, or the devy
  * engine, by the same rules as a regular-season matchup. Nothing is re-implemented here.
@@ -63,6 +68,7 @@ import { readPlayoffSeriesLengths, resolvePlayoffSeries, seriesLengthForRound, t
 import { accumulateTeamTotals, resolveCategoryMatchup, type TeamStatTotals } from '@/lib/category-scoring'
 import { resolveLeagueCategories, settingsForScoringWeek } from '@/lib/category-scoring/leagueScoringType'
 import type { CategoryDefinition } from '@/lib/category-scoring/types'
+import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
 
 type PlayoffRoundScoreOutcome =
   /** The season is not in its playoffs (still regular season, or already complete). */
@@ -101,6 +107,12 @@ type PlayoffRoundScoreDeps = {
   scoreRoster?: typeof scoreRosterForWeek
   finalizeWeek?: typeof finalizeWeekWithRefresh
   syncWeekStats?: WeekFinalizerDeps['syncWeekStats']
+  /**
+   * The King of the Hill's crown bonus in a title-bracket round: who scores it and how many points a week
+   * (lib/king-of-the-hill/service.ts `kingOfTheHillPlayoffBonus`); injected for tests. Asked only in a King
+   * of the Hill league.
+   */
+  crownBonus?: (args: { seasonId: string; roundNumber: number }) => Promise<{ rosterId: string; points: number } | null>
   /**
    * Tells the round's story once its scores are sealed (lib/redraft/playoffStoryline.ts); injected for tests.
    * `postToChat` is false when the scorer was handed its own database client, because the chat post speaks
@@ -236,15 +248,20 @@ export async function scoreActivePlayoffRound(
   // Every championship round is generated up front, so the highest one IS the final.
   const finalRoundNumber = rounds[rounds.length - 1].roundNumber
 
-  let leagueRead: Promise<{ playoffWeeksPerRound: number | null; settings: unknown } | null> | null = null
+  type LeagueRead = { playoffWeeksPerRound: number | null; settings: unknown; leagueType?: string | null; leagueVariant?: string | null }
+  let leagueRead: Promise<LeagueRead | null> | null = null
   const league = () =>
     (leagueRead ??= db.league.findFirst({
       where: { id: season.leagueId },
-      select: { playoffWeeksPerRound: true, settings: true },
-    }) as Promise<{ playoffWeeksPerRound: number | null; settings: unknown } | null>)
+      select: { playoffWeeksPerRound: true, settings: true, leagueType: true, leagueVariant: true },
+    }) as Promise<LeagueRead | null>)
 
   let pointer = season.currentWeek
-  const scoreGroup = async (active: PlayoffRoundRow | undefined, roundNumber: (r: PlayoffRoundRow) => number): Promise<GroupScore> => {
+  const scoreGroup = async (
+    active: PlayoffRoundRow | undefined,
+    roundNumber: (r: PlayoffRoundRow) => number,
+    titleBracket: boolean,
+  ): Promise<GroupScore> => {
     const group: GroupScore = { outcome: 'no_active_round', matchupsScored: 0, matchupsLive: 0, weekRefusals: {} }
     if (!active) return group
     const contested = active.matchups.filter(isContested)
@@ -266,6 +283,22 @@ export async function scoreActivePlayoffRound(
     group.roundNumber = active.roundNumber
     group.weeks = weeks
     if (params.calendarWeek < weeks[0]) return { ...group, outcome: 'round_not_started' }
+
+    // The King of the Hill's bonus for this round (see the header). Never a reason to fail a round's scores.
+    let crown: { rosterId: string; points: number } | null = null
+    if (titleBracket && !categories && isKingOfTheHillLeague(leagueRow)) {
+      try {
+        const read = deps.crownBonus ?? (await import('@/lib/king-of-the-hill/service')).kingOfTheHillPlayoffBonus
+        crown = await read({ seasonId: season.id, roundNumber: active.roundNumber })
+      } catch (error) {
+        console.error('[playoffRoundScoring] Unable to read the King of the Hill bonus', {
+          seasonId: season.id,
+          roundNumber: active.roundNumber,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+    const crownBonusFor = (rosterId: string) => (crown && crown.points > 0 && crown.rosterId === rosterId ? crown.points : 0)
 
     /*
      * Keep the league's week pointer on the round being played, forward only. Nothing moved
@@ -298,7 +331,7 @@ export async function scoreActivePlayoffRound(
       const weekStats: TeamStatTotals[] = []
       for (const week of playedWeeks) {
         const summary = await scoreRoster({ leagueId: season.leagueId, rosterId, week, seasonYear: season.season })
-        points += summary.points
+        points += summary.points + crownBonusFor(rosterId)
         weekStats.push(summary.statTotals ?? {})
         if (!summary.allFinal) allFinal = false
       }
@@ -324,7 +357,7 @@ export async function scoreActivePlayoffRound(
         const rows: Array<{ week: number; points: number; allFinal: boolean; stats: TeamStatTotals }> = []
         for (const week of playedWeeks) {
           const summary = await scoreRoster({ leagueId: season.leagueId, rosterId, week, seasonYear: season.season })
-          rows.push({ week, points: Math.round(summary.points * 100) / 100, allFinal: summary.allFinal, stats: summary.statTotals ?? {} })
+          rows.push({ week, points: Math.round((summary.points + crownBonusFor(rosterId)) * 100) / 100, allFinal: summary.allFinal, stats: summary.statTotals ?? {} })
         }
         return rows
       }
@@ -419,6 +452,8 @@ export async function scoreActivePlayoffRound(
 
       const { homeScore, awayScore, categoryMatchup } = decide(home, away)
       if (categoryMatchup) metadata.categoryMatchup = categoryMatchup
+      const crownSide = crownBonusFor(matchup.homeRosterId) ? matchup.homeRosterId : crownBonusFor(matchup.awayRosterId) ? matchup.awayRosterId : null
+      if (crownSide && crown) metadata.crownBonus = { rosterId: crownSide, pointsPerWeek: crown.points, weeks: playedWeeks }
 
       if (roundSealed && home.allFinal && away.allFinal) {
         delete metadata.live
@@ -455,7 +490,7 @@ export async function scoreActivePlayoffRound(
   }
 
   // The title bracket: the round being played, with the third-place game that shares the final's row.
-  const title = await scoreGroup(activeRoundOf(rounds), (r) => r.roundNumber)
+  const title = await scoreGroup(activeRoundOf(rounds), (r) => r.roundNumber, true)
 
   /*
    * The round's story, the moment its scores are sealed: a `LeagueStoryline` row for the League page and one
@@ -489,7 +524,7 @@ export async function scoreActivePlayoffRound(
     select: ROUND_SELECT,
   })) as PlayoffRoundRow[] | null ?? []).filter((r) => r.roundNumber >= CONSOLATION_ROUND_OFFSET)
   const lower = lowerRows.length
-    ? await scoreGroup(activeRoundOf(lowerRows), (r) => r.roundNumber - CONSOLATION_ROUND_OFFSET)
+    ? await scoreGroup(activeRoundOf(lowerRows), (r) => r.roundNumber - CONSOLATION_ROUND_OFFSET, false)
     : null
 
   /*

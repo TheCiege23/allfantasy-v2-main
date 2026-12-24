@@ -70,40 +70,4 @@ describe.skipIf(!local)('offseason replay on disposable PostgreSQL', () => {
     expect((await db.devyLifecycleEvent.findMany({ where: { leagueId } })).map(e => e.eventType).sort())
       .toEqual(['declare_detected', 'draft_detected'])
   }, 60000)
-
-  it('recovers the crown from final weeks once, despite two simultaneous weekly sweeps', async () => {
-    const { prisma: db } = await import('@/lib/prisma')
-    const { runWeeklyCheckpoints } = await import('@/lib/specialty-automation/weeklyCheckpoints')
-    const leagueId = randomUUID()
-    await db.appUser.create({ data: { id: leagueId, username: leagueId, updatedAt: new Date() } })
-    await db.league.create({ data: {
-      id: leagueId, userId: leagueId, platform: 'manual', platformLeagueId: leagueId, name: 'Crown replay',
-      sport: 'NFL', season: 2026, leagueType: 'redraft', leagueVariant: 'koth', updatedAt: new Date(),
-    } })
-    const season = await db.redraftSeason.create({ data: {
-      leagueId, sport: 'NFL', season: 2026, status: 'active', totalWeeks: 4,
-      playoffStartWeek: 4, currentWeek: 3, updatedAt: new Date(),
-    } })
-    const roster = (owner: string) => db.redraftRoster.create({ data: {
-      seasonId: season.id, leagueId, ownerId: owner, ownerName: owner,
-    } })
-    const home = await roster('home')
-    const away = await roster('away')
-    for (const [week, homeScore, awayScore] of [[1, 100, 80], [2, 95, 98], [3, 80, 110]] as const) {
-      await db.redraftMatchup.create({ data: {
-        leagueId, seasonId: season.id, week, homeRosterId: home.id, awayRosterId: away.id,
-        homeScore, awayScore, status: 'final',
-      } })
-    }
-    const runs = await Promise.all([runWeeklyCheckpoints(), runWeeklyCheckpoints()])
-    expect(runs.map(r => r.failed)).toEqual([0, 0])
-    expect((await runWeeklyCheckpoints()).recorded).toBe(0)
-    expect(await db.specialtyAutomationRun.findMany({ where: { leagueId } })).toMatchObject([{ status: 'completed' }])
-    expect(await db.specialtyAutomationAction.count({ where: { leagueId } })).toBe(1)
-    const { dispatchSpecialtyAutomationTrigger } = await import('@/lib/specialty-automation/triggerDispatcher')
-    await dispatchSpecialtyAutomationTrigger({ leagueId, season: 2026, week: 1, trigger: 'onWeekFinalized' })
-    expect(await db.specialtyPhaseState.findUnique({ where: { leagueId } })).toMatchObject({
-      currentWeekContext: 3, metadata: { crown: { holder: away.id, changes: [{ week: 1 }, { week: 3 }] } },
-    })
-  }, 120000)
 })

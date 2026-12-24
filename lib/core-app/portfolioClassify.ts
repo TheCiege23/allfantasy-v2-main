@@ -63,8 +63,9 @@ type LeagueFormatFacts = {
  *
  * ⚠ DEVY, C2C AND PIRATE ARE DYNASTY. They carry players across seasons, which is the property
  * the filter is asking about — `careerLedger.normalizeLeagueType` folds devy and c2c the same way.
- * Guillotine and king-of-the-hill are one-season games, so they are redraft. Zombie, survivor and
- * tournament vary by league and are left as `other` rather than guessed.
+ * Guillotine is a one-season game, so it is redraft. King of the Hill leagues are stored as their base,
+ * `redraft` or `keeper`; the entry below only covers a row that names the format itself. Zombie, survivor
+ * and tournament vary by league and are left as `other` rather than guessed.
  */
 const FAMILY: Record<string, FormatFamily> = {
   dynasty: 'dynasty',

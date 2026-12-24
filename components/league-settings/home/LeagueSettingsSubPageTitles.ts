@@ -14,6 +14,7 @@ export const SUB_PAGE_TITLES: Record<SettingsSubPageId, string> = {
   'guillotine-chop-rules': 'Guilly rules',
   'guillotine-rules': 'Guilly rules',
   'pirate-rules': 'Pirate rules',
+  'koth-rules': 'King of the Hill rules',
   'af-options': 'AllFantasy options',
   playoffs: 'Playoff settings',
   members: 'Managers',

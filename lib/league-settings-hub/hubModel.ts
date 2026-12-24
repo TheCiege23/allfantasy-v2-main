@@ -73,7 +73,10 @@ export const HUB_KIND_META: Record<HubKind, HubKindMeta> = {
   tournament: { label: 'Tournament', blurb: 'Leagues feed a bracket. Advancers re-draft each round.', rulesTitle: 'Tournament Rules', endgameLabel: 'Advancement', carriesOver: false, autoLineups: false },
   idp: { label: 'IDP', blurb: 'Individual defensive players score alongside your offense.', rulesTitle: 'IDP Rules', endgameLabel: 'Playoffs', carriesOver: false, autoLineups: false },
   pirate: { label: 'Pirate', blurb: 'Plunder, treasure and a pirate deck on top of a classic season.', rulesTitle: 'Pirate Rules', endgameLabel: 'Playoffs', carriesOver: false, autoLineups: false },
-  king_of_the_hill: { label: 'King of the Hill', blurb: 'One crown, defended every week.', rulesTitle: 'King of the Hill Rules', endgameLabel: 'Endgame', carriesOver: false, autoLineups: true },
+  // A native King of the Hill league is a Redraft or Keeper league with a crown card on top, so it resolves to its
+  // base kind (resolveHubKind). This entry is only reached by a league whose stored type is King of the Hill itself;
+  // it has playoffs and managers set their own lineups, like the base formats.
+  king_of_the_hill: { label: 'King of the Hill', blurb: 'One crown, defended every week.', rulesTitle: 'King of the Hill Rules', endgameLabel: 'Playoffs', carriesOver: false, autoLineups: false },
 }
 
 export function resolveHubKind(input: {

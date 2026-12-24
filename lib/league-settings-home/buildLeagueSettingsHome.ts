@@ -28,6 +28,8 @@ export type SettingsSubPageId =
   /** Guillotine: endgame, release timing, tiebreakers, correction wait… (lib/guillotine/guillotineRules.ts). */
   | 'guillotine-rules'
   | 'pirate-rules'
+  /** King of the Hill: the crown rule, the King's bonus and what a dethroned King loses (lib/king-of-the-hill). */
+  | 'koth-rules'
   /** AllFantasy-only rules with no other native editor: the odd-team extra matchup and keeper rules (Phase C2). */
   | 'af-options'
   | 'playoffs'

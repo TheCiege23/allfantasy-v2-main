@@ -78,7 +78,9 @@ describe.skipIf(!local)('one-time commissioner actions on disposable PostgreSQL'
       .toEqual([a.leagueId, b.leagueId].sort())
   }, 90000)
 
-  it('releases the dethroned team’s top three exactly once with waiver holds', async () => {
+  it('refuses a hand-scheduled crown release, and a job stored before it was retired releases nobody', async () => {
+    // The crown releases a dethroned King's players itself (lib/king-of-the-hill/service.ts). A second
+    // release by hand on top of that would drop three more players.
     const { db, jobs, leagueId, owner, now, team, game } = await create('koth')
     const a = await team('a'), b = await team('b')
     await game(a.id, b.id, 1, 102, 80)
@@ -88,16 +90,18 @@ describe.skipIf(!local)('one-time commissioner actions on disposable PostgreSQL'
       isFinalized: true, isStarter: true, points: [30, 5, 20, 15][i]!,
     })) })
     const { seasonChoices } = await import('@/lib/specialty-automation/seasonChoices')
-    expect(await seasonChoices(leagueId, owner, 2026)).toEqual({ kind: 'crown_release', weeks: [2] })
+    expect(await seasonChoices(leagueId, owner, 2026)).toBeNull()
     const request = { kind: 'crown_release', season: 2026, week: 2, rule: 'top_three_to_waivers' } as const
-    await jobs.scheduleSeasonAction(leagueId, owner, request, now)
-    expect((await jobs.processSeasonActions(new Date(now.getTime() - 1))).completed).toBe(0)
-    await Promise.all([jobs.processSeasonActions(now), jobs.processSeasonActions(now)])
-    expect((await jobs.listSeasonActions(leagueId))[0]).toMatchObject({ status: 'completed' })
-    expect((await db.waiverTransaction.findMany({ where: { leagueId } })).map(x => x.dropPlayerId).sort()).toEqual(['a1','a3','a4'])
-    expect(await db.redraftRosterPlayer.count({ where: { rosterId: a.id, droppedAt: null } })).toBe(1)
-    expect((await db.roster.findUnique({ where: { id: a.generic } }))?.playerData).toMatchObject({ players: ['a2'] })
-    await expect(jobs.scheduleSeasonAction(leagueId, owner, request, now)).rejects.toThrow('already')
+    await expect(jobs.scheduleSeasonAction(leagueId, owner, request, now)).rejects.toThrow(/on its own/)
+    expect(await jobs.listSeasonActions(leagueId)).toEqual([])
+    // A job stored before the change: processed, sent to review with the reason, and nothing moves.
+    await db.automationJob.create({ data: { leagueId, userId: owner, jobType: jobs.SEASON_JOB, scheduledFor: now,
+      idempotencyKey: 'season-action-' + leagueId, status: 'scheduled', metadata: request, attemptCount: 0 } })
+    expect(await jobs.processSeasonActions(now)).toMatchObject({ completed: 0, review: 1 })
+    expect((await jobs.listSeasonActions(leagueId))[0]).toMatchObject({ status: 'review', lastError: expect.stringMatching(/on its own/) })
+    expect(await db.waiverTransaction.count({ where: { leagueId } })).toBe(0)
+    expect(await db.redraftRosterPlayer.count({ where: { rosterId: a.id, droppedAt: null } })).toBe(4)
+    expect((await db.roster.findUnique({ where: { id: a.generic } }))?.playerData).toMatchObject({ players: a.players })
   }, 90000)
 
   it('keeps Vampire swaps out of Pirate leagues even after a final matchup', async () => {

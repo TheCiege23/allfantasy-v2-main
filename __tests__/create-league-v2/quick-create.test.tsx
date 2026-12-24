@@ -139,7 +139,7 @@ describe('quick create', () => {
     }
   })
 
-  it('lists specialty formats on the format screen without a tap, then Tournament and King of the Hill as links', () => {
+  it('lists specialty formats on the format screen without a tap, then Tournament as a link', () => {
     render(<Harness />)
     click('quick-create-new')
     click('quick-create-sport-NFL')
@@ -148,13 +148,27 @@ describe('quick create', () => {
     const tournament = screen.getByTestId('quick-create-link-tournament')
     expect(tournament.tagName).toBe('A')
     expect(tournament.getAttribute('href')).toBe('/tournament-hub/new')
-    const koth = screen.getByTestId('quick-create-link-king_of_the_hill')
-    expect(koth.getAttribute('href')).toBe('/formats/king-of-the-hill')
-    expect(koth).toHaveTextContent('Coming soon')
     expect(tournament).not.toHaveTextContent('Coming soon')
     // A link changes nothing on the form and never opens the wizard.
-    fireEvent.click(koth)
+    fireEvent.click(tournament)
     expect(onOpenWizard).not.toHaveBeenCalled()
+  })
+
+  it('King of the Hill is a format you can pick, in every sport: it opens the wizard on a Redraft league with the crown rules', () => {
+    for (const sport of ['NFL', 'NBA', 'NHL', 'MLB', 'NCAAF', 'NCAAB', 'SOCCER']) {
+      onOpenWizard.mockClear()
+      const view = render(<Harness />)
+      click('quick-create-new')
+      click(`quick-create-sport-${sport}`)
+      // It was a "Coming soon" link to its preview page until 2026-12-23.
+      expect(screen.queryByTestId('quick-create-link-king_of_the_hill'), sport).toBeNull()
+      const koth = screen.getByTestId('quick-create-format-king_of_the_hill')
+      expect(koth, sport).not.toHaveTextContent('Coming soon')
+      expect(koth.getAttribute('aria-disabled'), sport).not.toBe('true')
+      fireEvent.click(koth)
+      expect(onOpenWizard, sport).toHaveBeenCalledWith('basics', { step: 'format' })
+      view.unmount()
+    }
   })
 
   it('greys out a format that cannot fit this season, with the season it is back for', () => {

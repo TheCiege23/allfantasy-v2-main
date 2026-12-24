@@ -11,6 +11,7 @@ import {
   REASON_MAX,
   SCORE_ADJUSTMENTS_KEY,
   adjustmentFor,
+  isCrownBonusAdjustment,
   parseAdjustmentInput,
   readScoreAdjustments,
   statCorrectionApplied,
@@ -29,7 +30,7 @@ import { readManualFinals } from './manualFinal'
  * points-for move with the score. Every change writes the audit log with its reason.
  */
 
-export type AdjustmentError = AdjustmentInputError | 'not_found' | 'not_points' | 'c2c' | 'median_only' | 'too_many'
+export type AdjustmentError = AdjustmentInputError | 'not_found' | 'not_points' | 'c2c' | 'median_only' | 'too_many' | 'crown_bonus'
 
 export const ADJUSTMENT_SERVICE_ERROR_TEXT: Record<Exclude<AdjustmentError, AdjustmentInputError>, string> = {
   not_found: 'That matchup or adjustment is not in this league.',
@@ -37,6 +38,7 @@ export const ADJUSTMENT_SERVICE_ERROR_TEXT: Record<Exclude<AdjustmentError, Adju
   c2c: 'Campus to Canton matchups are scored by their own engine and cannot be adjusted here yet.',
   median_only: 'This row is the league median game; adjust the team’s head-to-head matchup instead.',
   too_many: `This league has reached ${MAX_ADJUSTMENTS_PER_LEAGUE} adjustments.`,
+  crown_bonus: 'This is the King of the Hill’s crown bonus. Change the bonus in the King of the Hill rules; to take points off the King, add your own adjustment.',
 }
 
 type Side = 'home' | 'away'
@@ -193,6 +195,8 @@ export async function removeScoreAdjustment(
     if (!league) return { ok: false as const, error: 'not_found' as const }
     const target = league.list.find((a) => a.id === adjustmentId)
     if (!target) return { ok: false as const, error: 'not_found' as const }
+    // The crown engine owns the King's bonus and would put a removed one straight back.
+    if (isCrownBonusAdjustment(target)) return { ok: false as const, error: 'crown_bonus' as const }
     const matchup = await tx.redraftMatchup.findFirst({
       where: { id: target.matchupId, leagueId },
       select: { id: true, seasonId: true, week: true, homeRosterId: true, awayRosterId: true },

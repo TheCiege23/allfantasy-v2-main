@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { CROWN_PENALTY_PLAYERS } from '@/lib/trade-intel/kingOfTheHill'
 
 const id = z.string().trim().min(1).max(64)
 const week = z.number().int().min(1).max(18)
@@ -9,6 +8,8 @@ export const seasonAction = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('cap_rollover'), season }).strict(),
   z.object({ kind: z.literal('cap_advance'), season }).strict(),
   z.object({ kind: z.literal('devy_sync'), season, expireRights: z.boolean() }).strict(),
+  // Retired, never scheduled or settled again (see CROWN_RELEASE_RETIRED). The shape stays so a job
+  // stored before the change still reads, and is refused with a reason instead of a parse error.
   z.object({ kind: z.literal('crown_release'), season, week, rule: z.literal('top_three_to_waivers') }).strict(),
   z.object({ kind: z.literal('vampire_swap'), season, week, vampireRosterId: id, opponentRosterId: id,
     takePlayerId: id, givePlayerId: id, rule: z.literal('same_position_on_win') }).strict(),
@@ -21,6 +22,10 @@ export const scheduleRequest = z.object({
 }).strict()
 
 export class ReviewRequired extends Error {}
+
+/** Why a hand-scheduled crown release is refused: the crown does it on its own (lib/king-of-the-hill/service.ts). */
+export const CROWN_RELEASE_RETIRED =
+  'King of the Hill releases a dethroned King’s players on its own when the week is final. Nothing to schedule.'
 
 export function requireEvidence(value: unknown, reason: string): asserts value {
   if (!value) throw new ReviewRequired(reason)
@@ -49,13 +54,4 @@ export function royalStandings(legs: { sport: string; weight: number; finishes: 
   const ranking = [...totals].map(([userId, points]) => ({ userId, points })).sort((a, b) => b.points - a.points)
   requireEvidence(new Set(ranking.map(r => r.points)).size === size, 'Tied Royal standings need commissioner review')
   return ranking
-}
-
-export function crownDrops(lines: { playerId: string; points: number; isFinalized: boolean }[], active: string[]) {
-  const n = CROWN_PENALTY_PLAYERS
-  requireEvidence(lines.length >= n && lines.length === active.length && new Set(lines.map(l => l.playerId)).size === active.length &&
-    lines.every(l => l.isFinalized && Number.isFinite(l.points) && active.includes(l.playerId)), 'Incomplete final box or changed roster')
-  const sorted = [...lines].sort((a, b) => b.points - a.points)
-  requireEvidence(sorted[n - 1]!.points !== sorted[n]?.points, 'Tied release boundary')
-  return sorted.slice(0, n).map(l => l.playerId)
 }

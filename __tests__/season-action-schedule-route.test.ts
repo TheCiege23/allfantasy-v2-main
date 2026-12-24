@@ -28,7 +28,7 @@ it('keeps the week check private and independent from the owner schedule', async
 })
 
 it('loads options only for a valid season with verified owner scope', async () => {
-  h.choices.mockRejectedValueOnce(new ReviewRequired('Owner changed')).mockResolvedValueOnce({ kind: 'crown_release', weeks: [2] })
+  h.choices.mockRejectedValueOnce(new ReviewRequired('Owner changed')).mockResolvedValueOnce({ kind: 'vampire_swap', games: [], teams: [] })
   const req = new Request('https://example.test/schedule?season=2026')
   expect((await GET(new Request('https://example.test/schedule?season=0'), ctx)).status).toBe(400)
   expect((await GET(req, ctx)).status).toBe(403)
@@ -37,7 +37,7 @@ it('loads options only for a valid season with verified owner scope', async () =
   const res = await GET(req, ctx)
   expect(h.list).toHaveBeenCalledWith('L', 'owner')
   expect(h.choices).toHaveBeenCalledWith('L', 'owner', 2026)
-  expect(await res.json()).toEqual({ choices: { kind: 'crown_release', weeks: [2] }, jobs: [] })
+  expect(await res.json()).toEqual({ choices: { kind: 'vampire_swap', games: [], teams: [] }, jobs: [] })
 })
 
 it('rejects past times, duplicate selections and missing home leagues before writing', async () => {

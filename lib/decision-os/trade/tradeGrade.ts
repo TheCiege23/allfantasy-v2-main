@@ -103,6 +103,8 @@ export type TradeRosterFit = {
   moves: TradeGradeMove[]
   /** Contending or rebuilding, when it moved this team's values (`./teamWindow.ts`), and the sentence that says so. */
   window?: { status: 'contending' | 'rebuilding' | 'out'; text: string } | null
+  /** King of the Hill: this team wears the crown and it moved these values (`lib/king-of-the-hill/tradeRisk.ts`), and the sentence that says so. */
+  crown?: { text: string } | null
 }
 
 /** The league-value grade of a deal whose headline is the your-team letter — what the partner and history see. */
@@ -455,9 +457,12 @@ export function withYourTeamLetter(view: TradeGradeView): TradeGradeView {
   const letter = projectedLetterFor({ percentDiff: fit.percentDiff, hasSignal: true })
   if (!letter) return view
   const partnerLetter = (view.partnerFit && projectedLetterFor({ percentDiff: view.partnerFit.percentDiff, hasSignal: true })) || view.partnerLetter
+  const noteOf = (team: TradeRosterFit | null | undefined) => [team?.window?.text, team?.crown?.text].filter(Boolean).join(' ')
+  const yours = noteOf(fit)
+  const theirs = noteOf(view.partnerFit)
   const standingNotes = {
-    ...(fit.window ? { you: fit.window.text } : {}),
-    ...(view.partnerFit?.window ? { partner: view.partnerFit.window.text } : {}),
+    ...(yours ? { you: yours } : {}),
+    ...(theirs ? { partner: theirs } : {}),
   }
   const { label: gapLabel, sideAdvantage } = tradeGradeLabel(fit.percentDiff)
   // "Slightly favors you" would be untrue of a deal that is as good for the other team, on its own roster.

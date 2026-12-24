@@ -244,6 +244,19 @@ export type SampleOptions = {
 /** A fixed "now" so samples render identically on every visit; the page labels them as samples. */
 export const SAMPLE_NOW = Date.UTC(2026, 10, 10, 18, 0, 0)
 
+/**
+ * Who plays whom in `week` of the sample's round robin (circle method), in matchup order. `ids` is the
+ * team keys in seat order, with '__bye__' appended for an odd league. The schedule below is built from
+ * this, and a format demo that needs a past week's opponents (King of the Hill: did the King win?) reads
+ * the same pairs, so the two cannot disagree.
+ */
+export function sampleWeekPairs(ids: readonly string[], week: number): Array<[string, string]> {
+  const rot = [ids[0]!, ...ids.slice(1).map((_, i, rest) => rest[(i + week - 1) % rest.length]!)]
+  const pairs: Array<[string, string]> = []
+  for (let m = 0; m < rot.length / 2; m++) pairs.push([rot[m]!, rot[rot.length - 1 - m]!])
+  return pairs
+}
+
 export function buildSampleBase(opts: SampleOptions): SampleBase {
   const rng = seededRng(opts.seed)
   const teamCount = opts.teamCount ?? 12
@@ -283,10 +296,9 @@ export function buildSampleBase(opts: SampleOptions): SampleBase {
    */
   const scheduleWeeks = Math.max(totalWeeks, 14)
   for (let week = 1; week <= scheduleWeeks; week++) {
-    const rot = [ids[0]!, ...ids.slice(1).map((_, i, rest) => rest[(i + week - 1) % rest.length]!)]
-    for (let m = 0; m < rot.length / 2; m++) {
-      const a = rot[m]!
-      const b = rot[rot.length - 1 - m]!
+    const pairs = sampleWeekPairs(ids, week)
+    for (let m = 0; m < pairs.length; m++) {
+      const [a, b] = pairs[m]!
       if (a === '__bye__' || b === '__bye__') continue
       const pa = week <= scoredWeeks ? weekly.get(a)![week - 1]! : week === totalWeeks && m < 2 ? Math.round(rng.int(20, 70) * 10) / 10 : 0
       const pb = week <= scoredWeeks ? weekly.get(b)![week - 1]! : week === totalWeeks && m < 2 ? Math.round(rng.int(20, 70) * 10) / 10 : 0

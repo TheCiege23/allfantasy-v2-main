@@ -328,9 +328,9 @@ describe('value breakdown', () => {
     expect(FORMAT_FIT.legality.ok).toBe(false)
     render(<TradeValueBreakdown snapshot={SNAP} sideNames={{ r1: 'Halcones', r2: 'Tigres' }} />)
     expect(screen.getByTestId('tv-asset-fit-reason').textContent).toBe(
-      'Rey de la Colina · Como Rey actual, esta plantilla tiene un 20.0% de probabilidad estimada de perder a este jugador por la regla que manda a la agencia libre a los tres que más puntúan esa semana tras una derrota.',
+      'Rey de la Colina · Como Rey actual, esta plantilla tiene un 20.0% de probabilidad estimada de perder a este jugador por la regla que manda a reclamos a los máximos anotadores de esa semana del Rey destronado.',
     )
-    expect(screen.getByTestId('tv-asset-legality').textContent).toBe('⚠ El Rey de la Colina termina cuando empiezan los playoffs, en la semana 14.')
+    expect(screen.getByTestId('tv-asset-legality').textContent).toBe('⚠ Los intercambios se cerraron después de la semana 12.')
     expect(screen.getByTestId('tv-asset-fit-reason').textContent!.toLowerCase()).not.toContain('waiver')
     cleanup()
 

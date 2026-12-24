@@ -6,6 +6,7 @@ import { LEAGUE_CREATE_OPTIONS_CATALOG_V1 } from '@/lib/league-creation/options-
 import { getConceptIntroVideoUrl } from '@/lib/league-creation/concept-intro-videos'
 import { getLeagueTypeMedia, resolveLeagueConceptIntroKey } from '@/lib/league-media/leagueTypeMedia'
 import { resolveSportLeagueIntro } from '@/lib/league-media/sportLeagueIntros'
+import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
 
 type LeagueConceptIntroGateProps = {
   leagueId: string
@@ -104,12 +105,18 @@ export function LeagueConceptIntroGate({
   const onSettledRef = useRef(onSettled)
   onSettledRef.current = onSettled
   const settle = useCallback(() => onSettledRef.current?.(), [])
+  // The type column of a King of the Hill league says Redraft or Keeper, so the crown is asked about first.
+  const kingOfTheHill = useMemo(
+    () => isKingOfTheHillLeague({ leagueType, leagueVariant, settings }),
+    [leagueType, leagueVariant, settings],
+  )
   const forceRedraftIntro = useMemo(
-    () => isRedraftLeagueType(leagueType, settings) && !guillotineMode && !bestBallMode && !isDynasty,
-    [leagueType, settings, guillotineMode, bestBallMode, isDynasty],
+    () => !kingOfTheHill && isRedraftLeagueType(leagueType, settings) && !guillotineMode && !bestBallMode && !isDynasty,
+    [kingOfTheHill, leagueType, settings, guillotineMode, bestBallMode, isDynasty],
   )
 
   const conceptKey = useMemo(() => {
+    if (kingOfTheHill) return 'king_of_the_hill'
     if (forceRedraftIntro) return 'redraft'
 
     return resolveLeagueConceptIntroKey({
@@ -120,7 +127,7 @@ export function LeagueConceptIntroGate({
       guillotineMode,
       bestBallMode,
     })
-  }, [forceRedraftIntro, leagueType, leagueVariant, settings, isDynasty, guillotineMode, bestBallMode])
+  }, [kingOfTheHill, forceRedraftIntro, leagueType, leagueVariant, settings, isDynasty, guillotineMode, bestBallMode])
 
   const seed = useMemo(() => CONCEPT_SEED.get(conceptKey) ?? null, [conceptKey])
   const mediaBundle = useMemo(() => getLeagueTypeMedia(conceptKey), [conceptKey])
