@@ -196,6 +196,12 @@ describe('bring your leaguemates', () => {
     expect(screen.queryByTestId('import-invite-card')).toBeNull()
   })
 
+  it('a pasted league that Yahoo has now answered for is called the same league, not a new one', async () => {
+    await importOne('sleeper', { leagueId: 'af_1', name: 'Taco Tuesday', pastedCopyNowLive: true })
+    await screen.findByText(/Taco Tuesday is the league you pasted/)
+    expect(screen.queryByText(/is ready in AllFantasy/)).toBeNull()
+  })
+
   it('is not offered for Fantrax, whose picked row is a team rather than the league', async () => {
     await importOne('fantrax', { leagueId: 'af_2', name: 'Taco Tuesday' })
     await waitFor(() => expect(submitImportCreation).toHaveBeenCalled())

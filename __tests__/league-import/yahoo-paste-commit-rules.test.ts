@@ -11,9 +11,12 @@ type League = { id: string; userId: string; platform: string; platformLeagueId: 
 const h = vi.hoisted(() => ({
   leagues: [] as League[],
   writes: [] as Array<{ op: 'update' | 'create'; id?: string; data: Record<string, any> }>,
+  /** The team names each league was stored with. A league not named here holds the ones Yahoo answers with. */
+  teams: {} as Record<string, string[]>,
   plan: vi.fn(),
   claimed: vi.fn(),
 }))
+const TEAMS = ['Alpha Dogs', 'Blitz Kids']
 const STOP = 'STOP_AFTER_LEAGUE_WRITE'
 
 vi.mock('server-only', () => ({}))
@@ -37,7 +40,11 @@ vi.mock('@/lib/prisma', () => {
         create: async ({ data }: any) => { h.writes.push({ op: 'create', data }); throw new Error(STOP) },
       },
       deletedLeagueTombstone: { findUnique: async () => null },
-      leagueTeam: { findFirst: async (args: any) => { h.claimed(args.where.leagueId); return null } },
+      leagueTeam: {
+        findFirst: async (args: any) => { h.claimed(args.where.leagueId); return null },
+        findMany: async ({ where }: any) =>
+          (h.teams[where.leagueId] ?? TEAMS).map((teamName, i) => ({ id: `t${i}`, externalId: `nfl.l.5.t.${i + 1}`, teamName, ownerName: null, claimedByUserId: null })),
+      },
       roster: { findMany: async () => [] },
       $transaction: async () => true,
     },
@@ -69,7 +76,10 @@ function normalized(sourceLeagueId: string): any {
       name: 'Sunday Funday', sport: 'NFL', season: 2026, leagueSize: 10, scoring: null, isDynasty: false,
       ...(sourceLeagueId === PASTED ? PASTE_STAMP : { yahoo_settings: {} }),
     },
-    rosters: [], schedule: [], draft_picks: [], transactions: [], standings: [], player_map: {}, coverage: {},
+    rosters: TEAMS.map((name, i) => ({
+      source_team_id: `${sourceLeagueId}.t.${i + 1}`, source_manager_id: `${sourceLeagueId}.t.${i + 1}`, team_name: name, owner_name: null, player_ids: [],
+    })),
+    schedule: [], draft_picks: [], transactions: [], standings: [], player_map: {}, coverage: {},
   }
 }
 /** Runs the import and answers what it did: the league it wrote, or the refusal. */
@@ -88,6 +98,7 @@ async function run(userId: string, sourceLeagueId: string, over: Record<string, 
 beforeEach(() => {
   h.leagues = []
   h.writes = []
+  h.teams = {}
   h.plan.mockReset().mockResolvedValue({ refresh: null, notJoinable: [] })
   h.claimed.mockReset()
 })
@@ -96,6 +107,12 @@ describe('this account pasted the league, and now reads it from Yahoo', () => {
   it("🛑 the pasted league becomes the live one, under Yahoo's id, with nothing to confirm", async () => {
     add('mine', 'ana', PASTED)
     expect(await run('ana', LIVE)).toEqual({ updated: 'mine', as: LIVE })
+  })
+
+  it('🛑 unless the pasted link was mistyped and Yahoo has another league there: each stays its own league', async () => {
+    add('mine', 'ana', PASTED)
+    h.teams.mine = ['Cobra Kai', 'Dawgs']
+    expect(await run('ana', LIVE)).toEqual({ created: 'ana', as: LIVE })
   })
 
   it('a league already live is still a conflict to confirm, even while filed under the pasted id', async () => {
@@ -147,7 +164,7 @@ describe('another account pasted it, and this one reads it from Yahoo', () => {
   it("🛑 brings their league up to date as their league, and does not file the reader's record as theirs", async () => {
     const read = normalized(LIVE)
     read.viewer_source_team_id = `${LIVE}.t.2`
-    read.rosters = [1, 2].map((n) => ({ source_team_id: `${LIVE}.t.${n}`, source_manager_id: `${LIVE}.t.${n}`, wins: 9, losses: 5, ties: 0, points_for: 1500 }))
+    read.rosters = read.rosters.map((r: object) => ({ ...r, wins: 9, losses: 5, ties: 0, points_for: 1500 }))
     const record = () => ({ importWins: h.writes[0]!.data.importWins, importPointsFor: h.writes[0]!.data.importPointsFor })
 
     add('theirs', 'ana', PASTED)

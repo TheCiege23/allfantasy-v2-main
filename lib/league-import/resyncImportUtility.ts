@@ -9,6 +9,8 @@ import { buildCanonicalImportBundle } from '@/lib/league-import/canonicalImportN
 import { persistImportWithCanonicalAudit } from '@/lib/league-import/importPersistenceService'
 import type { ImportProvider } from '@/lib/league-import/types'
 import { OUTSIDER_RESYNC_ERROR, resolveLeagueCopyTarget } from '@/lib/league-import/existingLeagueCopy'
+import { yahooAnsweredForAnotherLeague } from '@/lib/league-import/yahoo/pastedLeagueGoesLive'
+import { ANOTHER_YAHOO_LEAGUE_MESSAGE } from '@/lib/league-import/yahoo/pastedYahooLeague'
 
 /**
  * Honest, sanitized outcome of the durable read-model refresh — no provider payload,
@@ -65,6 +67,16 @@ export async function resyncImportedLeague(input: {
       sport: result.normalized.league?.sport ?? null,
     })
     if (target.kind === 'outsider') return { ok: false, error: OUTSIDER_RESYNC_ERROR, httpStatus: 403 }
+    // A pasted league's number was typed by a person. A sync must never write a stranger's league over it.
+    if (
+      typeof season === 'number' &&
+      (await yahooAnsweredForAnotherLeague(
+        { provider: input.provider, externalLeagueId: input.sourceId, season },
+        result.normalized,
+      ))
+    ) {
+      return { ok: false, error: ANOTHER_YAHOO_LEAGUE_MESSAGE }
+    }
     const ownerUserId = target.kind === 'member' ? target.ownerUserId : input.userId
     const { persisted, runId } = await persistImportWithCanonicalAudit({
       userId: ownerUserId,

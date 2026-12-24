@@ -251,6 +251,16 @@ export async function resolveStoredCredentialUserIds(
 }
 
 /**
+ * Yahoo answers nobody who has not connected it, so a person who never did is not a candidate: all they can do is
+ * use up one of the few tries. A pasted league is mostly such people, and the one who connects is as likely to be
+ * the tenth to join as the first. With nobody connected, the full list is kept for the message it ends in.
+ */
+async function yahooCandidates(connection: LeagueSyncConnection): Promise<string[]> {
+  const connected = await resolveStoredCredentialUserIds(connection)
+  return connected.length > 0 ? connected : resolveCredentialCandidates(connection)
+}
+
+/**
  * Fetch + normalize the CURRENT state of one connected league.
  *
  * Throws on every path the runner should treat as "do not advance freshness":
@@ -355,7 +365,8 @@ export async function fetchNormalizedForConnection(
     throw new Error(`${connection.provider} normalize failed: ${result.error}`)
   }
 
-  const resolveCandidates = deps.resolveCandidates ?? resolveCredentialCandidates
+  const resolveCandidates =
+    deps.resolveCandidates ?? (connection.provider === 'yahoo' ? yahooCandidates : resolveCredentialCandidates)
   const candidates = (await resolveCandidates(connection)).slice(0, maxCandidates)
 
   if (candidates.length === 0) {

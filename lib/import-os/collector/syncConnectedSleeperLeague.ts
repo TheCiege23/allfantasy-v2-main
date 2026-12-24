@@ -39,6 +39,8 @@ import { sleeperScoreTargetWeeks } from '@/lib/sleeper/sync/sleeperScoreTargetWe
 import { sleeperScoreBackfillWeeks } from '@/lib/sleeper/sync/sleeperScoreBackfillWeeks'
 import { processSleeperImportedAlerts } from '@/lib/imported-league-alerts/sleeperAlerts'
 import { credentialSkipReason } from './credentialSkip'
+import { takeYahoosLeagueKey, yahooAnsweredForAnotherLeague } from '@/lib/league-import/yahoo/pastedLeagueGoesLive'
+import { ANOTHER_YAHOO_LEAGUE } from '@/lib/league-import/yahoo/pastedYahooLeague'
 
 /** NFL regular season + playoffs. The cache only fetches weeks it lacks. */
 const MAX_WEEKS = 18
@@ -281,11 +283,19 @@ export async function syncConnectedLeague(
     }
   }
 
-  const loadNormalized = createMemoizedNormalizedLoader(() =>
-    deps.fetchNormalized
+  const loadNormalized = createMemoizedNormalizedLoader(async () => {
+    const normalized = await (deps.fetchNormalized
       ? deps.fetchNormalized(connection.externalLeagueId, connection)
-      : fetchNormalizedForLeague(connection, now),
-  )
+      : fetchNormalizedForLeague(connection, now))
+    /*
+     * A pasted Yahoo league is filed under a number its owner typed. When Yahoo answers with somebody else's
+     * league, the answer is the same as "no such league": stop, write nothing, ask again tomorrow.
+     */
+    if (await yahooAnsweredForAnotherLeague(connection, normalized)) {
+      throw new SyncLeagueGoneError(`${connection.provider}: league ${connection.externalLeagueId} ${ANOTHER_YAHOO_LEAGUE}`)
+    }
+    return normalized
+  })
   const store = createPrismaSleeperSyncStore({
     connection,
     loadNormalized,
@@ -530,6 +540,19 @@ export async function syncConnectedLeague(
         connection.externalLeagueId,
         err instanceof Error ? err.message : err,
       )
+    }
+  }
+
+  /*
+   * LAST, because everything above finds the league by the name it was stored under when the run began. A league
+   * that was pasted has now been read from Yahoo in full, so it takes Yahoo's own name. A failure here costs
+   * nothing: the next completed run asks again.
+   */
+  if (connection.provider === 'yahoo' && result.status === 'completed') {
+    try {
+      await takeYahoosLeagueKey(connection, await loadNormalized())
+    } catch (err: unknown) {
+      console.warn('[sync] a pasted Yahoo league kept its old id', connection.externalLeagueId, err instanceof Error ? err.message : err)
     }
   }
 

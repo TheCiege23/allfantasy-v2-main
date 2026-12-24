@@ -37,6 +37,7 @@ import {
   getImportProviderLabel,
 } from '@/lib/league-import/provider-ui-config'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
+import { connectYahooHref } from '@/lib/yahoo/connectYahoo'
 
 type AuthRow = {
   platform: string
@@ -107,7 +108,7 @@ function statusFor(platform: string, row: AuthRow | undefined, available: boolea
 /** Import by league id alone — there is no account to connect, so no "connected" state exists. */
 const CREDENTIAL_FREE_PLATFORMS = new Set<string>(['fleaflicker'])
 
-const YAHOO_CONNECT_HREF = `/api/auth/yahoo?returnTo=${encodeURIComponent('/settings')}`
+const YAHOO_CONNECT_HREF = connectYahooHref('/settings')
 
 export type ConnectedPlatformsProps = {
   /** From the profile — Sleeper lives there, not in LeagueAuth. */

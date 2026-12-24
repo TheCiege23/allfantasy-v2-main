@@ -26,6 +26,8 @@ import { notifyCommissionerOfJoin, notifyLeagueMatesOfJoin } from '@/lib/league-
 import { joinExistingLeagueAsLeagueMate, otherAccountsCopy, type OtherAccountsLeague } from './joinExistingLeagueAsLeagueMate'
 import { equivalentPlatformLeagueIds } from './samePlatformLeague'
 import { planOtherPastedYahooCopies } from './yahoo/pastedYahooCopies'
+import { yahooAnsweredForPastedLeague } from './yahoo/pastedLeagueGoesLive'
+import { pastedPagesReadAt } from './yahoo/pastedYahooLeague'
 import { releaseSeasonRosterKeys } from '@/lib/league-runtime/releaseSeasonRosterKeys'
 import { isPastedYahooLeagueSettings, isYahooSnapshotYahooSettings } from './yahoo/snapshot/yahooSnapshotModel'
 import type {
@@ -1133,12 +1135,20 @@ export async function persistImportedLeagueFromNormalization(
   const siblingIds = exact
     ? []
     : (provider === 'yahoo' ? yahooIds : await equivalentPlatformLeagueIds(provider, platformLeagueId)).filter((id) => id !== platformLeagueId)
-  const existing = exact ?? (siblingIds.length
+  const underSiblingId = !exact && siblingIds.length
     ? await (prisma as any).league.findFirst({
         where: { userId, platform: provider, platformLeagueId: { in: siblingIds }, season: seasonYear },
         orderBy: { createdAt: 'asc' },
       })
-    : null)
+    : null
+  /*
+   * A paste is filed under the number its owner typed. When Yahoo's league with that number has other teams, the
+   * paste is a different league filed under this one's number: it stays as it is, and this one is imported on
+   * its own rather than written over it.
+   */
+  const pasteOfAnotherLeague = provider === 'yahoo' && !isPaste && isPastedYahooLeagueSettings(underSiblingId?.settings) &&
+    !(await yahooAnsweredForPastedLeague(underSiblingId.id, normalized))
+  const existing = exact ?? (pasteOfAnotherLeague ? null : underSiblingId)
 
   if (options.refreshLeagueId && existing?.id !== options.refreshLeagueId) {
     throw new Error('The league to bring up to date is no longer in that account')
@@ -1384,7 +1394,14 @@ export async function persistImportedLeagueFromNormalization(
     starters: (normalized.league as Record<string, unknown>).roster_positions ?? undefined,
     avatarUrl: normalized.league_branding?.avatar_url ?? undefined,
     settings: settingsJson,
-    syncStatus: 'pending',
+    /*
+     * 'pending' means the background sync will read this league shortly. Nothing reads a pasted one until
+     * somebody connects Yahoo, so it stayed "Syncing" for good, and with no `lastSyncedAt` it "never synced".
+     * It is current as of the day its pages were read, and that is the date every screen should show.
+     */
+    ...(isPaste
+      ? { syncStatus: 'synced', lastSyncedAt: pastedPagesReadAt(normalized.league.yahoo_settings) ?? undefined }
+      : { syncStatus: 'pending' }),
     leagueVariant: resolvedVariant,
     /*
      * 🛑 A RE-IMPORT MUST NOT DOWNGRADE A CLASSIFICATION TO A SHRUG — and `?? undefined`

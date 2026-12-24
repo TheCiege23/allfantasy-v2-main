@@ -2158,6 +2158,10 @@
 
 .af-im-ys-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; }
 .af-im-ys-row--end { justify-content: flex-end; }
+/* The base reset draws a link as plain text, so each of these says it is one. */
+.af-im-ys-row a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-size: 13px; font-weight: 700; }
+.af-im-ys .af-im-fx-p a,
+.af-im-ys .af-im-fx-note a { color: var(--accent); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 .af-im-ys-row .af-im-fx-go { min-height: 44px; }
 .af-im-fx-go:disabled { opacity: 0.55; cursor: not-allowed; }
 

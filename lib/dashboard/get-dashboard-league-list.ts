@@ -13,6 +13,7 @@ import { IMPORT_VIEWERS_KEY } from '@/lib/league/importViewers'
 import { IMPORT_CO_COMMISSIONERS_KEY, isTournamentCoCommissioner, TOURNAMENT_CO_COMMISSIONERS_KEY } from '@/lib/league/tournamentCoCommissioners'
 import { isImportedPlatform } from '@/lib/league/isNativeLeague'
 import { tombstoneLookupKey } from '@/lib/league-delete/leagueTombstones'
+import { pastedYahooLeague } from '@/lib/league-import/yahoo/pastedYahooLeague'
 import { labelSameNamedLeagues } from '@/lib/dashboard/labelSameNamedLeagues'
 
 const VARIANT_NOT_IN = Array.from(EXCLUDED_VARIANTS)
@@ -848,6 +849,9 @@ export async function getDashboardLeagueListForUser(
       navigationLeagueId: lgCore.id,
       unifiedLeagueId: lgCore.id,
       hasUnifiedRecord: true,
+      /* Set while this Yahoo league is only what somebody pasted. Worked out here because `settings` is dropped
+         from the summary response the Settings list reads. */
+      pasted: pastedYahooLeague(lgCore),
       teamCount: teamCountForFilter,
       isCommissioner,
       /*

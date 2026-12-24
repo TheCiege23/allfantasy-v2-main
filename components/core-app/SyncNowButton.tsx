@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import { bindClientSyncAccount, claimClientSyncRefresh, getClientSyncSnapshot, getServerSyncSnapshot, resumeClientSync, startClientSync, subscribeClientSync } from '@/lib/core-app/clientSyncJob'
 import { useClientSyncAccount } from '@/components/providers/ClientSyncAccountProvider'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -34,6 +34,8 @@ import { syncNowButtonMessages } from '@/lib/core-app/messages/syncNowButton'
 
 export type SyncNowButtonProps = {
   onlyKey?: string | null
+  /** Press it for them, once: they have just come back from connecting the platform so that it could sync. */
+  autoStart?: boolean
   /**
    * `panel` is the full-width action row on the /core home screen — the visible
    * button. `chip` is the compact topbar form carried on every other screen.
@@ -66,7 +68,7 @@ export type SyncNowButtonProps = {
   totalLeagues?: number | null
 }
 
-export function SyncNowButton({ variant = 'chip', eligibleCount, onlyKey, syncAge = null, totalLeagues = null }: SyncNowButtonProps) {
+export function SyncNowButton({ variant = 'chip', eligibleCount, onlyKey, autoStart = false, syncAge = null, totalLeagues = null }: SyncNowButtonProps) {
   const router = useRouter()
   const accountId = useClientSyncAccount()
   const { phase, message, completion } = useSyncExternalStore(subscribeClientSync, getClientSyncSnapshot, getServerSyncSnapshot)
@@ -86,6 +88,13 @@ export function SyncNowButton({ variant = 'chip', eligibleCount, onlyKey, syncAg
     if (!accountId || phase === 'busy' || nothingToSync) return
     void startClientSync(onlyKey).catch(() => undefined)
   }, [accountId, phase, nothingToSync, onlyKey])
+
+  const autoStarted = useRef(false)
+  useEffect(() => {
+    if (!autoStart || autoStarted.current || !accountId || phase === 'busy') return
+    autoStarted.current = true
+    run()
+  }, [autoStart, accountId, phase, run])
 
   /* In the reader's language — the chip is in the top bar of every /core screen (2026-10-03). */
   const { language } = useOptionalLanguage()

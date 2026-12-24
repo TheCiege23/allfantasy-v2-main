@@ -15,6 +15,10 @@ on:
       - 'lib/league-import/espn/espnPublicMemberImport.ts'
       - 'lib/league-import/sleeper/SleeperLeagueCreationBootstrapService.ts'
       - 'lib/import-os/collector/applySleeperLeagueSync.ts'
+      - 'lib/import-os/collector/syncConnectedSleeperLeague.ts'
+      - 'lib/import-os/collector/normalizedLoader.ts'
+      - 'lib/import-os/collector/manualRefresh.ts'
+      - 'lib/import-os/collector/lineupRefresh.ts'
       # A manager's lineup and trades are found by the season roster's key, which these write, move and read.
       - 'lib/league-runtime/seasonRosterPlan.ts'
       - 'lib/league-runtime/releaseSeasonRosterKeys.ts'
@@ -34,23 +38,13 @@ jobs:
     name: Pasted Yahoo league real database
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:18
-        env:
-          POSTGRES_USER: yahoopaste
-          POSTGRES_PASSWORD: yahoopaste-test-only
-          POSTGRES_DB: yahoopaste
-        ports: ['55494:5432']
-        options: >-
-          --health-cmd "pg_isready -U yahoopaste -d yahoopaste"
-          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgresql://yahoopaste:yahoopaste-test-only@127.0.0.1:55494/yahoopaste
       DIRECT_URL: postgresql://yahoopaste:yahoopaste-test-only@127.0.0.1:55494/yahoopaste
       RUN_YAHOO_PASTE_DB: '1'
     steps:
       - uses: actions/checkout@v4
+      - run: bash scripts/ci/start-postgres.sh 18 "$DATABASE_URL"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc

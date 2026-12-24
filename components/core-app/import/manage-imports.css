@@ -57,7 +57,7 @@
   margin-bottom: 22px;
 }
 .af-mi-heading p { margin: 8px 0 0; color: var(--muted); font-size: 16px; }
-.af-mi-heading a, .af-mi-actions button, .af-mi-table footer button {
+.af-mi-heading a, .af-mi-actions button, .af-mi-actions a.af-mi-connect, .af-mi-table footer button {
   border: 1px solid var(--line2);
   color: var(--text2);
   font-size: 14px;
@@ -133,6 +133,7 @@ html[data-mode=light] .af-mi-state[data-status=fresh] { color: #08644f; }
 html[data-mode=light] .af-mi-state:is([data-status=failed],[data-status=reconnect],[data-status=stale]) { color: #8c4600; }
 .af-mi-actions { justify-content: flex-end; gap: 2px; }
 .af-mi-actions a { justify-content: center; width: 44px; min-height: 44px; color: var(--muted); }
+.af-mi-actions a.af-mi-connect { width: auto; }
 .af-im-library a:hover, .af-im-library button:hover:not(:disabled), .af-mi-tabs button:hover { color: var(--accent); }
 .af-mi-table footer { padding: 10px 0; font-size: 14px; color: var(--muted); }
 .af-mi-table footer span { margin-right: auto; }
@@ -168,7 +169,7 @@ html[data-mode=light] .af-mi-state:is([data-status=failed],[data-status=reconnec
   .af-mi-actions { grid-row: 1; grid-column: 3; }
   .af-mi-state { font-size: 12px; gap: 5px; }
   .af-mi-date { grid-column: 2/-1; margin: 0; text-align: right; font-size: 12px; }
-  .af-mi-actions button { font-size: 13px; padding: 0 10px; }
+  .af-mi-actions button, .af-mi-actions a.af-mi-connect { font-size: 13px; padding: 0 10px; }
   .af-mi-actions a { width: 36px; }
 }
 @media (max-width: 430px) {

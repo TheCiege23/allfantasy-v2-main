@@ -3,6 +3,7 @@ import SyncNowButton from '../SyncNowButton'
 import SyncPauseButton from '../SyncPauseButton'
 import RemoveLeagueButton from '../RemoveLeagueButton'
 import ConfirmGuillyButton from '../ConfirmGuillyButton'
+import PastedYahooLeagueCard from '../PastedYahooLeagueCard'
 import type { LeagueSyncResult, SyncDataRow } from '@/lib/core-app/leagueSync'
 import '@/components/core-app/af-league-sync.css'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
@@ -27,6 +28,8 @@ type LeagueSyncProps = {
   data: LeagueSyncResult
   /** The account-wide connect/re-sync surface, which this does not replace. */
   manageHref: string
+  /** How the Yahoo sign-in this page sent them to ended, on the way back. Only a pasted league sends anybody. */
+  yahooReturn?: { connected: boolean; error: string | null }
 }
 
 function fmtDate(d: Date | string | null): string {
@@ -36,7 +39,7 @@ function fmtDate(d: Date | string | null): string {
   return date.toLocaleDateString(getAppIntlLocale(), { month: 'short', year: 'numeric' })
 }
 
-export function LeagueSync({ data, manageHref }: LeagueSyncProps) {
+export function LeagueSync({ data, manageHref, yahooReturn }: LeagueSyncProps) {
   if (!data.available) {
     return (
       <div className="af-sy">
@@ -68,8 +71,10 @@ export function LeagueSync({ data, manageHref }: LeagueSyncProps) {
     orphanedRun,
     providerGone,
     canRemove,
+    pasted,
   } = data
   const platformLabel = platformName(league.platform)
+  const source = league.platform === 'manual' ? 'your platform' : platformLabel
 
   return (
     <div className="af-sy">
@@ -80,27 +85,41 @@ export function LeagueSync({ data, manageHref }: LeagueSyncProps) {
           <span className="af-sy-status af-label" data-status={status}>
             {status === 'paused'
               ? 'Account sync paused'
-              : status === 'gone'
-                ? `Gone from ${platformLabel}`
-                : status === 'ok'
-                  ? 'All synced'
-                  : status === 'attention'
-                    ? 'Needs attention'
-                    : 'Never synced'}
+              : status === 'pasted'
+                ? 'Pasted copy'
+                : status === 'gone'
+                  ? `Gone from ${platformLabel}`
+                  : status === 'ok'
+                    ? 'All synced'
+                    : status === 'attention'
+                      ? 'Needs attention'
+                      : 'Never synced'}
           </span>
         </div>
         <p className="af-sy-sub">
-          What AllFantasy reads from {league.platform === 'manual' ? 'your platform' : league.platform}{' '}
-          for this league, and when we last read it.
+          {pasted
+            ? 'What AllFantasy has for this league: the Yahoo pages somebody pasted.'
+            : `What AllFantasy reads from ${source} for this league, and when we last read it.`}
         </p>
       </header>
 
       {data.syncKey ? <>
-        {!data.syncPaused ? <SyncNowButton onlyKey={data.syncKey} eligibleCount={1} /> : null}
+        {!data.syncPaused ? (
+          <SyncNowButton onlyKey={data.syncKey} eligibleCount={1} autoStart={pasted?.canSync === true && yahooReturn?.connected === true} />
+        ) : null}
         <SyncPauseButton leagueId={league.id} paused={data.syncPaused === true} />
-      </> : (
+      </> : pasted ? null : (
         <p className="af-sy-sub">This league has no supported external connection to refresh.</p>
       )}
+      {pasted && !data.syncPaused ? (
+        <PastedYahooLeagueCard
+          pasted={pasted}
+          league={league}
+          lastError={lastError}
+          pastedAge={pasted.pastedAt ? describeWhen(pasted.pastedAt) : null}
+          yahooError={yahooReturn?.error}
+        />
+      ) : null}
       {/* ── The stuck-run warning ───────────────────────────────────── */}
       {orphanedRun && !data.syncPaused ? (
         <div className="af-sy-alert" data-tone="bad">
@@ -120,7 +139,7 @@ export function LeagueSync({ data, manageHref }: LeagueSyncProps) {
         league". Faster collection cannot fix that, so this says what happened and offers the three
         things that can — check now, import the league's new home, or remove this copy.
       */}
-      {providerGone && !data.syncPaused ? (
+      {providerGone && !data.syncPaused && !pasted ? (
         <div className="af-sy-alert" data-tone="warn" data-testid="league-sync-provider-gone">
           <span className="af-label">{platformLabel} no longer has this league</span>
           <p>
@@ -141,7 +160,7 @@ export function LeagueSync({ data, manageHref }: LeagueSyncProps) {
         </div>
       ) : null}
 
-      {consecutiveFailures > 0 && !data.syncPaused && !providerGone ? (
+      {consecutiveFailures > 0 && !data.syncPaused && !providerGone && !pasted ? (
         <div className="af-sy-alert" data-tone="warn">
           <span className="af-label">
             {consecutiveFailures} failed {consecutiveFailures === 1 ? 'run' : 'runs'} in a row
@@ -170,7 +189,7 @@ export function LeagueSync({ data, manageHref }: LeagueSyncProps) {
           <div className="af-sy-conn-text">
             <span className="af-sy-conn-name">{league.name}</span>
             <span className="af-sy-conn-meta">
-              Connected {fmtDate(connectedSince)}
+              {pasted ? 'Added' : 'Connected'} {fmtDate(connectedSince)}
               {seasonsOnFile.available ? (
                 <> · {seasonsOnFile.data} {seasonsOnFile.data === 1 ? 'season' : 'seasons'} of history</>
               ) : null}
@@ -179,7 +198,7 @@ export function LeagueSync({ data, manageHref }: LeagueSyncProps) {
         </div>
 
         <div className="af-sy-conn-read">
-          <span className="af-label">{rostersReadAt ? 'Last full read' : 'Last read'}</span>
+          <span className="af-label">{pasted ? 'Pasted' : rostersReadAt ? 'Last full read' : 'Last read'}</span>
           {/*
             ⚠ "WE LAST READ", NOT "DATA IS N OLD". The stored value is our own
             collection time; the provider publishes no per-league data
@@ -197,7 +216,7 @@ export function LeagueSync({ data, manageHref }: LeagueSyncProps) {
               <span className="af-num">{describeWhen(rostersReadAt)}</span>
             </span>
           ) : null}
-          {coarse ? (
+          {coarse && !pasted ? (
             <span className="af-sy-conn-coarse">
               from the league record — no per-run history has been written for this connection, so
               this is coarser than the per-scope detail below
@@ -222,8 +241,7 @@ export function LeagueSync({ data, manageHref }: LeagueSyncProps) {
       {data.guilly ? <GuillyCheck guilly={data.guilly} platform={league.platform} leagueId={league.id} canConfirm={data.guillyCanConfirm === true} /> : null}
 
       <p className="af-sy-foot">
-        AllFantasy is read-only on {league.platform === 'manual' ? 'your platform' : league.platform}
-        . We never change a lineup, accept a trade or post a message — every change is still made
+        AllFantasy is read-only on {source}. We never change a lineup, accept a trade or post a message — every change is still made
         there. <Link href={manageHref}>Manage connections</Link>
       </p>
     </div>

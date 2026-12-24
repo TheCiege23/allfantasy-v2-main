@@ -252,6 +252,28 @@ function currentNflSeason(now: Date): number {
   return now.getUTCMonth() < 2 ? y - 1 : y
 }
 
+/**
+ * Which league a snapshot is, as it is stored. A `/f1/<id>` link is always this season's league, so the season
+ * is known before the settings page that prints it is in.
+ */
+export function yahooSnapshotLeague(snapshot: YahooLeagueSnapshot, now: Date = new Date()) {
+  return {
+    leagueKey: `nfl.l.${snapshot.leagueId}`,
+    season: snapshot.settings?.season ?? currentNflSeason(now),
+    sport: 'NFL' as const,
+  }
+}
+
+/**
+ * The league numbers a pasted page prints as its own ("League ID#: 123456" on the settings page).
+ *
+ * ⚠ THE WORDING IS NOT FROM A CAPTURE, so a page that prints none proves nothing. Only a page that prints a
+ * number, and not the one in the link, says the link is wrong.
+ */
+export function yahooLeagueIdsPrintedOn(text: string): string[] {
+  return [...text.matchAll(/\bleague\s+id\s*#?\s*:?\s*(\d{1,12})\b/gi)].map((m) => m[1]!)
+}
+
 const GROUP_POSITION_TYPE: Record<string, string | null> = { offense: 'O', kickers: 'K', defense: 'DT', other: null }
 
 export class YahooSnapshotIncompleteError extends Error {}
@@ -268,7 +290,7 @@ export function buildYahooSnapshotPayload(snapshot: YahooLeagueSnapshot, now: Da
     )
   }
 
-  const leagueKey = `nfl.l.${snapshot.leagueId}`
+  const { leagueKey, season, sport } = yahooSnapshotLeague(snapshot, now)
   const ordered = orderedStandingsTeams(snapshot)
   const teamKeyByName = new Map<string, string>()
   const { byTeam: rosterByTeam } = matchRostersToTeams(snapshot)
@@ -402,8 +424,8 @@ export function buildYahooSnapshotPayload(snapshot: YahooLeagueSnapshot, now: Da
       leagueKey,
       leagueId: snapshot.leagueId,
       name: settings.leagueName,
-      sport: 'NFL',
-      season: settings.season ?? currentNflSeason(now),
+      sport,
+      season,
       numTeams,
       draftStatus: draftPicks.length > 0 ? 'postdraft' : null,
       currentWeek: null,

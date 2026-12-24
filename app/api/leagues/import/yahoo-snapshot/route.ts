@@ -1,7 +1,8 @@
 /**
  * Pasted Yahoo league — build a snapshot one page at a time.
  *
- *   GET    ?league=<url|id>   { enabled, checklist? }  — is this open to me, and what is still missing
+ *   GET    ?league=<url|id>   { enabled, checklist?, existing? } — is this open to me, what is still missing,
+ *                                                        and the league when this account already has it
  *   POST   multipart: league, and text OR image        — read one page, fold it in, return the checklist
  *   DELETE ?league=<url|id>                            — throw the snapshot away and start over
  *
@@ -34,6 +35,7 @@ import { alertOwnerYahooSnapshotSiteLimitReached } from '@/lib/league-import/yah
 import {
   mergeYahooSnapshotPage,
   parseYahooLeagueId,
+  yahooLeagueIdsPrintedOn,
   yahooSnapshotChecklist,
   yahooSnapshotSourceId,
 } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotModel'
@@ -41,7 +43,9 @@ import {
   deleteYahooSnapshot,
   loadOrStartYahooSnapshot,
   saveYahooSnapshot,
+  yahooSnapshotExisting,
 } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotStore'
+import type { YahooLeagueSnapshot } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotTypes'
 
 /**
  * Pages one account may have read per UTC day. Each page is an AI call, and this is open to every
@@ -65,6 +69,17 @@ function reopensIn(seconds: number): string {
   return hours === 1 ? 'about an hour' : `about ${hours} hours`
 }
 
+/** Where a league stands: which pages are in, and the league itself when this account already has it. */
+async function progress(userId: string, snapshot: YahooLeagueSnapshot) {
+  return {
+    enabled: true,
+    sourceId: yahooSnapshotSourceId(snapshot.leagueId),
+    checklist: yahooSnapshotChecklist(snapshot),
+    // Only spares them questions they have answered before; the import checks all of it again.
+    existing: await yahooSnapshotExisting(userId, snapshot).catch(() => null),
+  }
+}
+
 function closed(): NextResponse {
   return NextResponse.json({ enabled: false, error: 'Pasting a Yahoo league is not available on your account yet.' }, { status: 403 })
 }
@@ -81,12 +96,7 @@ export const GET = withApiUsage({ endpoint: '/api/leagues/import/yahoo-snapshot'
     const leagueId = parseYahooLeagueId(raw)
     if (!leagueId) return NextResponse.json({ enabled: true, error: BAD_LEAGUE }, { status: 400 })
 
-    const snapshot = await loadOrStartYahooSnapshot(auth.userId, leagueId)
-    return NextResponse.json({
-      enabled: true,
-      sourceId: yahooSnapshotSourceId(leagueId),
-      checklist: yahooSnapshotChecklist(snapshot),
-    })
+    return NextResponse.json(await progress(auth.userId, await loadOrStartYahooSnapshot(auth.userId, leagueId)))
   },
 )
 
@@ -121,6 +131,18 @@ export const POST = withApiUsage({ endpoint: '/api/leagues/import/yahoo-snapshot
     }
     if (text && text.length > YAHOO_SNAPSHOT_MAX_TEXT_CHARS) {
       return NextResponse.json({ error: 'That paste is too long to be one league page. Copy a single page at a time.' }, { status: 413 })
+    }
+    /* A mistyped link would file this league under somebody else's number, and connecting Yahoo later would then
+       find a stranger's league there. The page is the only thing that can say so, and only while it is text. */
+    const printed = yahooLeagueIdsPrintedOn(text)
+    if (printed.length > 0 && !printed.includes(leagueId)) {
+      return NextResponse.json(
+        {
+          error: `That page is from league ${printed[0]}, but the link you gave is league ${leagueId}. Check the number: press Start over to use a different link.`,
+          code: 'league_mismatch',
+        },
+        { status: 422 },
+      )
     }
     if (image) {
       if (!(YAHOO_SNAPSHOT_IMAGE_TYPES as readonly string[]).includes(image.type)) {
@@ -241,11 +263,9 @@ export const POST = withApiUsage({ endpoint: '/api/leagues/import/yahoo-snapshot
     console.info('[YahooSnapshot] user=%s league=%s page=%s', auth.userId.slice(0, 8), leagueId, result.page.kind)
 
     return NextResponse.json({
-      enabled: true,
-      sourceId: yahooSnapshotSourceId(leagueId),
+      ...(await progress(auth.userId, snapshot)),
       page: result.page.kind,
       ...(result.page.kind === 'roster' ? { team: result.page.teamName } : {}),
-      checklist: yahooSnapshotChecklist(snapshot),
     })
   },
 )
