@@ -172,11 +172,36 @@ export type ChimmyActionCard = {
   warnings: string[]
 }
 
+/**
+ * Why a lineup move was refused, for a screen that says it in its own words and language (the player
+ * card's "Swap now"). `message` stays the English sentence Chimmy's card shows.
+ */
+export type LineupRefusalCode =
+  | 'unavailable'
+  | 'not_member'
+  | 'imported'
+  | 'no_team'
+  | 'not_on_roster'
+  | 'not_switched'
+  | 'eliminated'
+  | 'best_ball'
+  | 'locked'
+  | 'started'
+  | 'needs_save'
+  | 'already_set'
+  | 'no_fit'
+  | 'changed'
+  | 'week_moved'
+  | 'not_saved'
+
 /** The confirm route's answer. */
 export type ChimmyActionConfirmResult = {
   ok: boolean
   status: 'executed' | 'already_executed' | 'refused' | 'expired' | 'invalid'
   message: string
+  /** Lineup refusals only: which rule stopped it, and the players it names. */
+  code?: LineupRefusalCode
+  players?: string[]
   kind?: ChimmyActionKind
   tradeId?: string
   /**

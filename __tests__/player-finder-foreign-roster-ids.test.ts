@@ -28,7 +28,7 @@ const byId = new Map(LEAGUES.map((l) => [l.id, l]))
 
 /** Your team in S, E and F; F2 is a league you play but hold no claimed team in. */
 const CLAIMED = [
-  { leagueId: 'S', platformUserId: 'me-s', externalId: '1' },
+  { id: 'team-S', leagueId: 'S', platformUserId: 'me-s', externalId: '1' },
   { leagueId: 'E', platformUserId: 'me-e', externalId: '2' },
   { leagueId: 'F', platformUserId: 'me-f', externalId: '3' },
 ]
@@ -115,6 +115,28 @@ describe('resolveLeagueSlots — which of your leagues roster him', () => {
     )
     const { unmatched } = await resolveLeagueSlots(HIM, ['S', 'F', 'F2'], 'u1')
     expect(unmatched.map((u) => u.leagueId)).toEqual(['F'])
+  })
+})
+
+describe('getPlayerImpact — whose lineup "Swap now" may change', () => {
+  const one = async (league: Record<string, unknown>) => {
+    byId.set('S', { ...LEAGUES[0]!, ...league } as (typeof LEAGUES)[number])
+    db.roster.findFirst.mockResolvedValue({ id: 'roster-1', playerData: { players: [HIM, '9'], starters: [HIM] } })
+    const rows = await getPlayerImpact(HIM, 'u1', { leagueIds: ['S'] })
+    byId.set('S', LEAGUES[0]!)
+    return rows[0]?.swapRosterId
+  }
+  const official = { official: { at: '2026-09-01T00:00:00Z', byUserId: 'c1' } }
+
+  it('an AllFantasy league names your roster there; a connected one never does', async () => {
+    expect(await one({ platform: 'allfantasy' })).toBe('roster-1')
+    expect(await one({ platform: 'sleeper' })).toBeNull()
+    expect(await one({ platform: 'espn' })).toBeFalsy()
+  })
+
+  it('a league made official here: your team must have switched first', async () => {
+    expect(await one({ platform: 'sleeper', settings: { switching: { ...official, teams: {} } } })).toBeNull()
+    expect(await one({ platform: 'sleeper', settings: { switching: { ...official, teams: { 'team-S': { at: '2026-09-02T00:00:00Z', byUserId: 'u1' } } } } })).toBe('roster-1')
   })
 })
 

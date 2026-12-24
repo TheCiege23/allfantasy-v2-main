@@ -10,7 +10,7 @@ import { executeTradeAction } from './tradeAction'
 import { executeAutomationAction } from './automationAction'
 import { executeQueueAction } from './queueAction'
 import { executeSettingsAction } from './settingsAction'
-import type { ChimmyActionConfirmResult } from './types'
+import type { ChimmyActionConfirmResult, LineupRefusalCode } from './types'
 
 /**
  * The ONE place a Chimmy action changes anything — reached only by the signed-in user tapping
@@ -41,6 +41,8 @@ type ClaimData = {
   leagueId: string
   kind: string
   message?: string
+  code?: LineupRefusalCode
+  players?: string[]
   tradeId?: string
   at: string
 }
@@ -104,6 +106,8 @@ export async function confirmChimmyAction(args: { token: unknown; userId: string
       status: 'refused',
       kind: payload.spec.kind,
       message: data.message ?? 'This card was already used. Ask Chimmy again for a fresh one.',
+      ...(data.code ? { code: data.code } : {}),
+      ...(data.players?.length ? { players: data.players } : {}),
     }
   }
 
@@ -111,8 +115,9 @@ export async function confirmChimmyAction(args: { token: unknown; userId: string
     if (payload.spec.kind === 'lineup') {
       const r = await executeLineupAction(payload, args.userId, now)
       if (!r.ok) {
-        await writeOutcome(key, { ...base, status: 'refused', message: r.message, at: new Date().toISOString() })
-        return { ok: false, status: 'refused', kind: 'lineup', message: r.message }
+        const why = { ...(r.code ? { code: r.code } : {}), ...(r.players?.length ? { players: r.players } : {}) }
+        await writeOutcome(key, { ...base, status: 'refused', message: r.message, ...why, at: new Date().toISOString() })
+        return { ok: false, status: 'refused', kind: 'lineup', message: r.message, ...why }
       }
       await writeOutcome(key, { ...base, status: 'executed', message: r.message, at: new Date().toISOString() })
       await logAction({

@@ -102,6 +102,9 @@ export const playerFinderMessages = defineMessages({
     verdictScopeAll: (n: number) => `Verdict · ${n} ${n === 1 ? 'league' : 'leagues'}`,
     verdictReadOnly: (platforms: string) =>
       `AllFantasy is read-only. Every change happens on ${platforms} — we show you which league and which screen.`,
+    // Shown instead when one of his leagues sets its lineup on AllFantasy: there "Swap now" really changes it.
+    verdictSwapHere: (platforms: string) =>
+      `“Swap now” changes lineups that run on AllFantasy. On ${platforms} you make the change there — we show you which league and which screen.`,
     verdictPrompt: (playerName: string) => `What should I do with ${playerName} this week?`,
     verdictAskAbout: 'Ask Chimmy about',
 
@@ -214,6 +217,8 @@ export const playerFinderMessages = defineMessages({
     verdictScopeAll: (n) => `Veredicto · ${n} ${n === 1 ? 'liga' : 'ligas'}`,
     verdictReadOnly: (platforms) =>
       `AllFantasy es de solo lectura. Cada cambio se hace en ${platformsPhraseText(platforms, 'es')}: te mostramos qué liga y qué pantalla.`,
+    verdictSwapHere: (platforms) =>
+      `«Cambiar ahora» cambia las alineaciones que se llevan en AllFantasy. En ${platformsPhraseText(platforms, 'es')} el cambio se hace allí: te mostramos qué liga y qué pantalla.`,
     verdictPrompt: (playerName) => `¿Qué debería hacer con ${playerName} esta semana?`,
     verdictAskAbout: 'Preguntar a Chimmy sobre',
 

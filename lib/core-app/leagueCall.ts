@@ -41,6 +41,16 @@ export type LeagueCall = {
    * editor (platformLinks.lineupFixLink) — null when neither exists (MFL / Fantrax / Fleaflicker).
    */
   fix?: PlatformLink | null
+  /** Set when AllFantasy sets this lineup: the roster "Swap now" changes (LeagueImpact.swapRosterId). */
+  swapRosterId?: string | null
+}
+
+/**
+ * The call asks for a swap that can be made right here. A questionable hold carries a swap too, but its
+ * advice is to keep him in, so it offers no button that says otherwise.
+ */
+export function canSwapNow(call: LeagueCall): boolean {
+  return Boolean(call.swapRosterId && call.swap && (call.kind === 'sit' || call.kind === 'start'))
 }
 
 function fmt(n: number): string {
@@ -79,6 +89,7 @@ export function leagueCall(args: {
     leagueId: impact.leagueId,
     leagueName: impact.leagueName,
     platform: impact.platform,
+    swapRosterId: impact.swapRosterId ?? null,
     fix: lineupFixLink({
       id: impact.leagueId,
       platform: impact.platform,
@@ -123,7 +134,7 @@ export function leagueCall(args: {
      * ⚠ THE GAME-DAY CASE: QUESTIONABLE, AND NOBODY IS CLEARLY BETTER. "Keep him in" alone leaves the
      * manager to rediscover the plan at 11:30. So the call names the fallback — the best bench player
      * who can still come in — and WHEN the question is answered: the inactive list lands about 90
-     * minutes before HIS kickoff. The swap is carried so Ask Chimmy (and a later "swap now") start
+     * minutes before HIS kickoff. The swap is carried so Ask Chimmy starts
      * from the contingency, not from scratch.
      */
     if (readinessTone === 'warn') {
