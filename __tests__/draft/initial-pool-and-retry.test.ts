@@ -64,7 +64,7 @@ describe('pool read recovery', () => {
     vi.stubGlobal('fetch', get)
     const result = readDraftPoolResponse(() => fetch('/draft/pool', { cache: 'no-store' }), () => true)
     await vi.advanceTimersByTimeAsync(800)
-    expect(await result).toEqual({ entries: [] })
+    expect(await result).toMatchObject({ res: { ok: true }, data: { entries: [] } })
     expect(get).toHaveBeenCalledTimes(2)
     for (const [url, opts] of get.mock.calls) {
       expect(url).toBe('/draft/pool')

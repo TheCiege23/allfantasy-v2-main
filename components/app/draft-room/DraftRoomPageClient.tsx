@@ -1279,12 +1279,17 @@ export function DraftRoomPageClient({
     const endpoint = `/api/leagues/${encodeURIComponent(leagueId)}/draft/pool`
     const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
     try {
-      const data = await readDraftPoolResponse(
+      const response = await readDraftPoolResponse(
         () => fetch(endpoint, { cache: 'no-store', signal: AbortSignal.timeout(60000) }),
         () => request === poolRequest.current,
       )
       const elapsedMs = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - startedAt)
       if (request !== poolRequest.current) return
+      if (!response?.data) {
+        setPoolError(true)
+        return
+      }
+      const { res, data } = response
       if (process.env.NODE_ENV !== 'production') {
         const rowCount = Array.isArray(data?.entries) ? data.entries.length : 0
         const source = typeof data?.meta?.source === 'string' ? data.meta.source : null
@@ -1297,7 +1302,7 @@ export function DraftRoomPageClient({
           cacheHit: source === 'db-cache',
         })
       }
-      if (Array.isArray(data?.entries)) {
+      if (res.ok && Array.isArray(data.entries)) {
         setAfAdpLock(afAdpLockOf(data))
         const nextPool: DraftPoolClientPayload = {
           entries: data.entries,

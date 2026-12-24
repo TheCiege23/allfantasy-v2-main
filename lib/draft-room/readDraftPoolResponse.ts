@@ -8,7 +8,7 @@ export async function readDraftPoolResponse(read: () => Promise<Response>, curre
         await res.body?.cancel().catch(() => {})
       } else {
         const data = await res.json()
-        return current() ? data : null
+        return current() ? { res, data } : null
       }
     } catch (error) {
       if (attempt || !current()) throw error
