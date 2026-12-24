@@ -103,9 +103,9 @@ describe('trade results reach the other manager', () => {
 })
 
 describe('clinched and eliminated, in a native league', () => {
-  function seasonDb(opts: { platform?: string; sent?: string[] } = {}) {
+  function seasonDb(opts: { platform?: string; sent?: string[]; muted?: boolean } = {}) {
     return {
-      redraftSeason: { findUnique: vi.fn(async () => ({ leagueId: 'lg-1', season: 2026, league: { name: 'Dynasty Bros', platform: opts.platform ?? 'allfantasy' } })) },
+      redraftSeason: { findUnique: vi.fn(async () => ({ leagueId: 'lg-1', season: 2026, league: { name: 'Dynasty Bros', platform: opts.platform ?? 'allfantasy', settings: { leagueNotificationPrefs: { playoffRace: !opts.muted } } } })) },
       redraftRoster: {
         findMany: vi.fn(async () => [
           { id: 'r1', ownerId: 'u1', teamName: 'Gridiron Gurus', ownerName: 'Ann' },
@@ -118,6 +118,17 @@ describe('clinched and eliminated, in a native league', () => {
   }
   const statuses = async () => ({ season: 2026, statuses: new Map([['r1', 'clinched'], ['r2', 'eliminated'], ['r3', 'eliminated']] as const) })
 
+  it('honors a muted playoff race and ignores status from another season', async () => {
+    for (const muted of [true,false]) {
+      const result = await notifyNativePlayoffStatus({ prisma: seasonDb({muted}) as never, seasonId: 's1' }, {
+        loadStatuses: async () => ({ season: muted ? 2026 : 2025, statuses: new Map([['r1','clinched' as const]]) }),
+        dispatch: m.dispatch,
+      })
+      expect(result.notified).toBe(0)
+    }
+    expect(m.dispatch).not.toHaveBeenCalled()
+  })
+
   it('tells each manager once, in plain words, and never an open seat', async () => {
     const r = await notifyNativePlayoffStatus({ prisma: seasonDb() as never, seasonId: 's1' }, { loadStatuses: statuses as never, dispatch: m.dispatch })
     expect(r.notified).toBe(2)
@@ -125,7 +136,7 @@ describe('clinched and eliminated, in a native league', () => {
       [['u1'], 'playoff_clinched', 'You clinched a playoff spot in Dynasty Bros', 'playoff-status:lg-1:2026:clinched'],
       [['u2'], 'playoff_eliminated', 'Your playoff race is over in Dynasty Bros', 'playoff-status:lg-1:2026:eliminated'],
     ])
-    expect(m.dispatch.mock.calls[0]![0]).toMatchObject({ category: 'matchup_results', actionHref: '/league/lg-1/standings' })
+    expect(m.dispatch.mock.calls[0]![0]).toMatchObject({ category: 'matchup_results', actionHref: '/core/season-outlook?league=lg-1#playoff-push', actionLabel: 'Open Playoff Push' })
   })
 
   it('a re-run, or a manager already told by the rebuild notice, hears nothing new', async () => {

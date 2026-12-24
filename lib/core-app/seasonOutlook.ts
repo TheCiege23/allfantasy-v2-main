@@ -1,4 +1,6 @@
 import 'server-only'
+import { tableRace, type TableMode } from '../decision-os/playoff-push/tableRace'
+import { isPointsOnlySeeding, resolveConfiguredPlayoffSeedingRule } from '@/lib/playoff-defaults/seedingRule'
 
 import { prisma } from '@/lib/prisma'
 import { historicalScoringSpread } from './historicalScoringSpread'
@@ -178,6 +180,14 @@ export type OutlookAssumptions = {
 }
 
 export type OutlookLeague = {
+  sport?: string
+  push?: {
+    certified: boolean
+    injuriesCurrent: boolean
+    availability?: import('../decision-os/playoff-push/availability').Availability | null
+    evidence: import('../decision-os/playoff-push/postseason').PushEvidence | null
+    regularMean: number | null
+  }
   /** Current scoring period of this model, distinct from a later pending scenario week. */
   period?: number
   leagueId: string
@@ -366,6 +376,7 @@ function describeWhatDecidesIt(
 export { describeTeamOutlook } from './outlookCopy'
 
 export type Prepared = {
+  regularMeans?: Map<string, number>
   period?: number
   statusCanBeCertified: boolean
   league: LeagueInput
@@ -454,7 +465,7 @@ export type OutlookInputs = {
 export async function loadOutlookInputs(userId: string, leagues: LeagueInput[], identityLeagues: LeagueInput[] = leagues): Promise<OutlookInputs | null> {
   const [history, sports] = await Promise.all([
     readWeeklyHistory(userId, leagues, identityLeagues),
-    prisma.league.findMany({ where: { id: { in: leagues.map(l => l.id) } }, select: { id: true, sport: true, season: true, settings: true, status: true, leagueType: true, platform: true, playoffTeams: true, guillotineMode: true } }),
+    prisma.league.findMany({ where: { id: { in: leagues.map(l => l.id) } }, select: { id: true, sport: true, season: true, settings: true, status: true, leagueType: true, platform: true, playoffTeams: true, playoffSeedingRule: true, guillotineMode: true } }),
   ])
   if (!history) return null
   const rows = history.rows
@@ -468,6 +479,7 @@ export async function loadOutlookInputs(userId: string, leagues: LeagueInput[], 
     else rowsByLeague.set(r.leagueId, [r])
   }
 
+  const tables = new Map<string,{ mode: TableMode; settings: unknown; nativeSpots: number | null }>()
   const withheld: SeasonOutlook['withheld'] = []
   const prepared: Prepared[] = []
 
@@ -512,6 +524,19 @@ export async function loadOutlookInputs(userId: string, leagues: LeagueInput[], 
       continue
     }
     const formatMode = weeklyFormat({ ...league, leagueType, settings: leagueSettings })
+    const byPoints = isPointsOnlySeeding(resolveConfiguredPlayoffSeedingRule({
+      settings: leagueSettings, playoffSeedingRule: storedLeague?.playoffSeedingRule,
+    }))
+    if ((byPoints && formatMode !== 'elimination') || formatMode === 'categories' || formatMode === 'roto' || formatMode === 'season-points') {
+      const mode: TableMode = formatMode==='roto' || formatMode==='season-points' || formatMode==='categories' ? formatMode : 'points-only'
+      if (userId && !isPreseasonStage(stage)) tables.set(league.id, {
+        mode, settings:leagueSettings, nativeSpots:storedLeague && isNativePlatform(storedLeague.platform) ? storedLeague.playoffTeams : null,
+      })
+      withheld.push({ ...statusRow, sport:sportOf.get(league.id) ?? league.sport ?? '', kind:'unavailable',
+        reason:byPoints ? 'This league seeds by points only. Matchup wins cannot determine its playoff path.' :
+          'This format needs a category, season-table or survival model; head-to-head points playoff odds are unavailable.' })
+      continue
+    }
     if (formatMode !== 'head-to-head') {
       withheld.push({ ...statusRow, kind: 'unavailable', reason: 'This format needs a category, season-table or survival model; head-to-head points playoff odds are unavailable.' })
       continue
@@ -659,8 +684,14 @@ export async function loadOutlookInputs(userId: string, leagues: LeagueInput[], 
     }
     const weeks = [...new Set(remaining.map((g) => g.week))].sort((a, b) => a - b)
     const knownIds = history.knownRosterIds.get(pid)
+    if (!nativeWeeklyLeague(effectiveLeague) && knownIds && knownIds.size > byRoster.size) {
+      withheld.push({ ...statusRow, kind: 'unavailable',
+        reason: 'The imported schedule is missing teams. Playoff projections need the full field.' })
+      continue
+    }
     // Missing teams, weeks or unpaired future games must never prove a clinch.
     const completeQualificationSchedule = endWeek != null && endWeek > 0 && endWeek <= 100
+      && [...pairs.values()].every(pair=>pair.ids.length===2 && pair.ids[0]!==pair.ids[1])
       && knownIds != null && knownIds.size === byRoster.size && [...knownIds].every(id => byRoster.has(id))
       && [...byRoster].every(([id, list]) => Array.from({ length: endWeek }, (_, i) => i + 1).every(week =>
         list.some(r => r.week === week && ((final(r) && (r.scored === true || r.pointsFor > 0 || r.pointsAgainst > 0))
@@ -716,6 +747,10 @@ export async function loadOutlookInputs(userId: string, leagues: LeagueInput[], 
     missing.push('Weekly scores are independent draws: bye weeks, injuries and trades only enter through the scenario tools.')
 
     prepared.push({
+      regularMeans: new Map(simTeams.map(t => {
+        const n = byRoster.get(t.rosterId)?.filter(playedRow).length ?? 0
+        return [t.rosterId, n ? t.pointsFor / n : NaN]
+      })),
       period: history.periodsByLeague.get(pid)?.week,
       // A median league is never certified — `canCertifyWeeklyPlayoffStatus` already refuses a stated
       // one, and an inferred one is the same league.
@@ -739,6 +774,24 @@ export async function loadOutlookInputs(userId: string, leagues: LeagueInput[], 
   }
 
   await attachLiveBoards(prepared, sportOf)
+  if (tables.size) {
+    // One scoped read for all standings-based races. Skip it in the shared prewarm.
+    try {
+      const ranked = await prisma.leagueTeam.findMany({
+        where:{leagueId:{in:[...tables.keys()]}},
+        select:{leagueId:true,claimedByUserId:true,currentRank:true,teamName:true,pointsFor:true,wins:true,losses:true,ties:true},
+      })
+      for (const row of withheld) {
+        const entry = row.leagueId && tables.get(row.leagueId)
+        if (!entry) continue
+        const teams = ranked.filter(t=>t.leagueId===row.leagueId)
+        if (teams.length<2) continue
+        const field = readPlayoffFormat(entry.settings,teams.length,entry.nativeSpots)
+        const table = tableRace(teams,userId,entry.mode,field.playoffTeamsSource==='league'?field.playoffTeams:null)
+        if (table) row.table=table
+      }
+    } catch { /* Keep the existing format explanation if standings are unavailable. */ }
+  }
   return { prepared, withheld, nameByRoster, myRosters, sportOf }
 }
 
@@ -938,6 +991,7 @@ export async function getSeasonOutlook(
     out.push({
       leagueId: p.league.id,
       leagueName: p.leagueName,
+      sport: sportOf.get(p.league.id) ?? p.league.sport ?? '',
       platform: String(p.league.platform ?? 'manual').toLowerCase(),
       season: p.season,
       period: p.period,
@@ -1117,10 +1171,19 @@ export async function getSeasonOutlook(
     if (league && p) {
       const names = new Map<string, string>()
       for (const t of league.teams) if (t.name) names.set(t.rosterId, t.name)
+      const me = league.you
+      const availability = me && league.sport && league.sport !== 'NFL' && p.weeksRemaining
+        ? import('../decision-os/playoff-push/availability').then(m=>m.readAvailability({
+          leagueId:league.leagueId, sport:league.sport!, platform:league.platform, native:nativeWeeklyLeague(p.league),
+          ids:league.teams.map(t=>t.rosterId), now, season:league.season, period:p.period, external:p.league.platformLeagueId ?? undefined,
+        })).catch(()=>null) : null
+      const evidence = me ? import('../decision-os/playoff-push/evidence').then(({ readPushEvidence }) =>
+        readPushEvidence(league.leagueId, league.season, league.platform, nativeWeeklyLeague(p.league),
+          me.rosterId, p.period, league.teams.map(t => t.rosterId), p.weeksRemaining ? undefined : userId)).catch(() => null) : null
       const loaded = await loadScenarioModel({
         leagueId: league.leagueId,
         userId,
-        sport: sportOf.get(league.leagueId) ?? 'NFL',
+        sport: league.sport ?? '',
         platform: league.platform,
         settings: p.league.settings,
         youRosterId: league.you?.rosterId ?? null,
@@ -1130,6 +1193,14 @@ export async function getSeasonOutlook(
         names,
         now,
       }).catch(() => null)
+      const mean = me && p.regularMeans?.get(me.rosterId)
+      league.push = {
+        certified: p.statusCanBeCertified,
+        regularMean: mean != null && Number.isFinite(mean) ? mean : null,
+        evidence: await evidence,
+        availability: await availability,
+        injuriesCurrent: league.sport === 'NFL' && !!loaded && !loaded.model.refusal && !loaded.injuryFeedNote,
+      }
       if (loaded) {
         const swing = swingByLeague[league.leagueId] ?? null
         const insights = league.you
@@ -1155,6 +1226,13 @@ export async function getSeasonOutlook(
         // A pasted Yahoo league: the free agents shown leave out players it could not match — say how many.
         if (loaded.unmatchedNote) insights.notes = [...insights.notes, loaded.unmatchedNote]
         league.focus = { scenario: loaded.model, ...insights }
+      } else if (me && p.weeks.length) {
+        // A projection outage must not hide a verified remaining schedule.
+        league.focus = {
+          scenario: { leagueId: league.leagueId, basisWeek: null, refusal: 'Roster projections unavailable.',
+            slots: [], teams: [], freeAgents: [], sim: p.sim, seed: p.seed, weeks: p.weeks, youRosterId: me.rosterId },
+          moves: [], drivers: [], durability: null, branchIterations: BRANCH_ITERATIONS, notes: [],
+        }
       }
     }
   }

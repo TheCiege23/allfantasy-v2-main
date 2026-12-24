@@ -132,6 +132,7 @@ export function RedraftHomeDeck({ deck, leagueId, season, under }: {
                   </li>
                 ))}
               </ol>
+              <Link className="af-lh-rd-more" href={`/core/season-outlook${q}#playoff-push`}>Playoff Push</Link>
               <Link className="af-lh-rd-more" href={`/core/standings${q}`}>
                 {m.fullStandings}
               </Link>

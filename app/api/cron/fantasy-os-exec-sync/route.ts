@@ -374,7 +374,13 @@ export async function GET(req: NextRequest) {
             error: capacityErr instanceof Error ? capacityErr.message.slice(0, 160) : 'sync capacity check failed',
           }
         }
+        // Evaluate only completed imports after provider matchup reconciliation.
+        const playoffNotices = summary.completed && summary.results?.length
+          ? await import('@/lib/decision-os/playoff-push/importAlerts')
+              .then(m=>m.importAlerts(summary.results)).catch(()=>({ sent:0, failed:1 }))
+          : { sent:0, failed:0 }
         return {
+          playoffNotices,
           summary,
           capacity,
           redraftRosterPlayers,

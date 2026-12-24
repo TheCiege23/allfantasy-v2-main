@@ -84,6 +84,7 @@ type Candidate = { source: string; externalId: string }
 export async function translateSportRosters(
   leagues: readonly SportRosterLeague[],
   rosterByLeague: ReadonlyMap<string, unknown>,
+  onIdentity?: (leagueId: string, raw: string, key: string) => void,
 ): Promise<TranslatedSportRosters> {
   const rosters = new Map<string, TranslatedRoster>()
   const catalog = new Map<string, SportCatalogPlayer>()
@@ -227,7 +228,7 @@ export async function translateSportRosters(
       const hit = (candidatesOf.get(ckey(p.sport, p.route, id)) ?? [])
         .map((c) => sportPlayerKey(p.sport, c.source, c.externalId))
         .find((k) => catalog.has(k))
-      if (hit) keyOf.set(id, hit)
+      if (hit) { keyOf.set(id, hit); onIdentity?.(p.league.id, id, hit) }
     }
     const map = (ids: string[]) => [...new Set(ids.map((id) => keyOf.get(id)).filter((k): k is string => Boolean(k)))]
     rosters.set(p.league.id, {

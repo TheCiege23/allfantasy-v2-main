@@ -186,6 +186,7 @@ export function outlookText(english: string, language: string): string {
 export function seasonOutlookSentence(english: string, language: string): string {
   if (language !== 'es') return english
   const fixed: Record<string, string> = {
+    'The imported schedule is missing teams. Playoff projections need the full field.': 'Faltan equipos en el calendario importado. Las proyecciones de playoffs necesitan todos los equipos.',
     'No matchups have been synced for this league.': 'No se han sincronizado enfrentamientos de esta liga.',
     'We cannot identify your team in this league, so nothing here is about you.': 'No podemos identificar tu equipo en esta liga, así que esta explicación no se refiere a ti.',
     'Settled — you are in.': 'Decidido: estás dentro.',

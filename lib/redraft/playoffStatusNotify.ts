@@ -1,3 +1,4 @@
+import { isLeaguePrefEnabled, parseLeagueNotificationPrefs } from '@/lib/league/league-notification-prefs'
 import 'server-only'
 
 import type { PrismaClient } from '@prisma/client'
@@ -92,12 +93,13 @@ export async function notifyNativePlayoffStatus(
     if (String(process.env.PLAYOFF_STATUS_PUSH ?? '').trim().toLowerCase() === 'off') return { notified: 0 }
     const season = await args.prisma.redraftSeason.findUnique({
       where: { id: args.seasonId },
-      select: { leagueId: true, season: true, league: { select: { name: true, platform: true } } },
+      select: { leagueId: true, season: true, league: { select: { name: true, platform: true, settings: true } } },
     })
     if (!season?.league || !isNativePlatform(season.league.platform)) return { notified: 0 }
 
+    if (!isLeaguePrefEnabled(parseLeagueNotificationPrefs(season.league.settings), 'playoffRace')) return { notified: 0 }
     const loaded = await d.loadStatuses(season.leagueId)
-    if (!loaded || loaded.statuses.size === 0) return { notified: 0 }
+    if (!loaded || loaded.season !== season.season || loaded.statuses.size === 0) return { notified: 0 }
 
     const rosters = await args.prisma.redraftRoster.findMany({
       where: { id: { in: [...loaded.statuses.keys()] } },
@@ -131,8 +133,8 @@ export async function notifyNativePlayoffStatus(
         type: status === 'clinched' ? 'playoff_clinched' : 'playoff_eliminated',
         title: copy.title,
         body: copy.body,
-        actionHref: `/league/${encodeURIComponent(season.leagueId)}/standings`,
-        actionLabel: 'See standings',
+        actionHref: `/core/season-outlook?league=${encodeURIComponent(season.leagueId)}#playoff-push`,
+        actionLabel: 'Open Playoff Push',
         leagueId: season.leagueId,
         severity: 'medium',
         dedupePrefix: `${prefix}:${status}`,
