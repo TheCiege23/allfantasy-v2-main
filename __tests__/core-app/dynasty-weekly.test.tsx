@@ -17,7 +17,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 const league = { id: 'abc', isDynasty: true, platform: 'sleeper', name: 'Weekly', currentWeek: 15 } as UserLeague
 function mockSchedule(source: UserLeague) {
   const fetcher = vi.fn(async (url: string) => {
-    if (url.endsWith('postseason')) return Response.json({ championship: [{ round: 1, teams: [], label: 'Game 1' }], consolation: [] })
+    if (url.endsWith('postseason')) return Response.json({ championship: [{ round: 1, teams: [], no: 1 }], consolation: [] })
     const week = url.endsWith('week=14') ? 14 : 15
     return Response.json({ data: {
       league: source, timeline: { available: false }, matchup: { available: false },
