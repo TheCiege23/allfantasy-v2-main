@@ -2,8 +2,9 @@
  * Stored college basketball recruiting classes — the DENOMINATOR of the basketball devy measurement
  * (`contracts/cbbd/GAPS.md` B-02 item 1, B-04). Read side only.
  *
- * WRITER: `lib/devy/cbbdRecruitsIngest.ts`, written from `contracts/cbbd/fixtures/recruiting-2019.json` and run
- * by `scripts/backfill-cbbd-recruits.ts`. Classes 2009-2021 were stored on 2026-12-21.
+ * WRITER: `lib/devy/cbbdRecruitsIngest.ts`, written from `contracts/cbbd/fixtures/recruiting-2019.json`, run by
+ * `scripts/backfill-cbbd-recruits.ts` and, for classes still in their draft window, weekly by
+ * `lib/devy/cbbdRecruitingRefresh.ts`. Classes 2009-2021 were stored on 2026-12-21.
  *
  * `StoredBasketballRecruit` is OUR stored shape, not a description of what CBBD sends:
  *

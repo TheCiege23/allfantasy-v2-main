@@ -4,7 +4,9 @@
  *
  * ⚠ THE QUOTA IS CFBD FOOTBALL'S. Same key, same month. The run stops at the shared background reserve and paces
  * its calls. Default range: 2009 through the newest class whose five-draft window has closed (2021 on 2026-12-21,
- * 13 calls); a re-run makes none.
+ * 13 calls); a re-run makes none. `--refresh` fetches stored classes again (one call each), for athlete ids CBBD has
+ * filled in since, and keeps the stored class if the answer is poorer. The weekly job does this by itself for the
+ * classes still in their draft window (lib/devy/cbbdRecruitingRefresh.ts).
  *
  * ⚠ IT WRITES TO WHATEVER DATABASE `DATABASE_URL` NAMES. Run it under `railway run` against the intended
  * service, or with a `.env` you have checked. `--dry-run` reads the stored rows and makes no CBBD call.
@@ -13,7 +15,7 @@
  * failure kinds only.
  *
  * Usage:
- *   node --require ./scripts/_audit-preload.cjs --import tsx scripts/backfill-cbbd-recruits.ts [--from=2009] [--to=2021] [--delay-ms=2000] [--dry-run]
+ *   node --require ./scripts/_audit-preload.cjs --import tsx scripts/backfill-cbbd-recruits.ts [--from=2009] [--to=2021] [--delay-ms=2000] [--refresh] [--dry-run]
  */
 import { hasCfbdApiKey } from '../lib/cfbd-env'
 import {
@@ -33,6 +35,7 @@ function intArg(name: string): number | undefined {
 
 async function main() {
   const dryRun = process.argv.includes('--dry-run')
+  const refresh = process.argv.includes('--refresh')
   const now = new Date()
   const from = intArg('from') ?? DEFAULT_RECRUIT_BACKFILL_FROM
   const to = intArg('to') ?? lastClosedRecruitClass(now)
@@ -40,7 +43,7 @@ async function main() {
   if (!dryRun && !hasCfbdApiKey()) throw new Error('No CFBD/CBBD key in CFBD_API_KEY, CFBD_KEY or COLLEGE_FOOTBALL_DATA_API_KEY.')
 
   console.log(`Basketball recruiting classes ${from}-${to}${dryRun ? ' (dry run: no CBBD calls)' : `, ${delayMs} ms between calls`}`)
-  const result = await backfillCbbdRecruits({ from, to, now, delayMs, dryRun })
+  const result = await backfillCbbdRecruits({ from, to, now, delayMs, dryRun, refresh })
   for (const y of result.years) {
     if (y.status === 'stored') console.log(`  ${y.year}  stored   ${y.recruits} recruits, ${y.withAthleteId} with a CBBD athlete id, ${y.ranked} ranked, ${y.withPosition} with a position`)
     else console.log(`  ${y.year}  ${y.status.padEnd(8)} ${y.reason}`)

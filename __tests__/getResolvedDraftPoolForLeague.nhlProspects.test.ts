@@ -13,6 +13,7 @@ const hm = vi.hoisted(() => ({
   draftSessionFindUnique: vi.fn(),
   playerAnalyticsFindMany: vi.fn(),
   devyPlayerFindMany: vi.fn(),
+  devyRightsFindMany: vi.fn(),
   getLiveADP: vi.fn(),
   getPlayerPoolForLeague: vi.fn(),
   loadRollingInsightsSeasonByDraftPoolKey: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock('@/lib/prisma', () => ({
     draftSession: { findUnique: hm.draftSessionFindUnique, findFirst: hm.draftSessionFindUnique },
     playerAnalyticsSnapshot: { findMany: hm.playerAnalyticsFindMany },
     devyPlayer: { findMany: hm.devyPlayerFindMany },
+    devyRights: { findMany: (...args: unknown[]) => hm.devyRightsFindMany(...args) },
     injuryReportRecord: { findMany: vi.fn().mockResolvedValue([]) },
     sportsPlayer: { findMany: hm.sportsPlayerFindMany },
     sportsPlayerRecord: { findMany: vi.fn().mockResolvedValue([]) },
@@ -135,6 +137,7 @@ describe('NHL rookie draft: Fantrax prospects join the board', () => {
     hm.draftSessionFindUnique.mockResolvedValue({ devyConfig: null, c2cConfig: null, keeperSelections: null, draftType: 'snake', playerPool: 'rookies_only', draftModeLabel: null })
     hm.playerAnalyticsFindMany.mockResolvedValue([])
     hm.devyPlayerFindMany.mockResolvedValue([])
+    hm.devyRightsFindMany.mockResolvedValue([])
     hm.loadRollingInsightsSeasonByDraftPoolKey.mockResolvedValue({ identityByPoolKey: new Map(), riSeasonByPlayerId: new Map() })
     hm.loadRollingInsightsStatsDetailByPlayerIds.mockResolvedValue(new Map())
     hm.adpDataFindFirst.mockResolvedValue(null)

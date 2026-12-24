@@ -1,7 +1,8 @@
 /**
  * PROMPT 3: Offseason promotion panel.
  * GET: list promotion-eligible devy rights for the league (and per-roster if rosterId provided).
- * POST: manager or commissioner submits promotion (rightsId + promotedProPlayerId).
+ * POST: manager or commissioner submits promotion (rightsId + promotedProPlayerId). A manager may only confirm the
+ * match already stored on the rights; naming a different pro player is the commissioner's.
  */
 
 import { isRosterManagedBy } from '@/lib/league/rosterManager'
@@ -133,6 +134,14 @@ export async function POST(
   const isOwner = isRosterManagedBy(roster, userId) || (await acceptedCoOwnerRosterId(leagueId, userId)) === right.rosterId
   if (!commissioner && !isOwner) {
     return NextResponse.json({ error: 'Only the rights holder or commissioner can promote' }, { status: 403 })
+  }
+  // The id comes from the browser. Until 2026-12-23 it was used as sent, so a manager holding any eligible prospect
+  // could have put any NBA or NFL player on his roster.
+  if (!commissioner && String(promotedProPlayerId) !== right.promotedProPlayerId) {
+    return NextResponse.json(
+      { error: 'That is not the pro player matched to your prospect. Your commissioner can change the match.' },
+      { status: 403 }
+    )
   }
 
   const seasonYear = getSeasonYear()

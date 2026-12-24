@@ -28,7 +28,8 @@ import { currentNcaabSeasonYear, readEspnNcaabClassYears } from '@/lib/espn/ncaa
  * outlives the link it came from.
  *
  * ⚠ THIS SEASON'S FRESHMEN HAVE NO RANK YET (2026-12-21): CBBD has given class 2026 no athlete ids, so none can
- * be linked (`contracts/cbbd/GAPS.md` B-07). They get a class year and nothing else.
+ * be linked (`contracts/cbbd/GAPS.md` B-07). They get a class year and nothing else. The class is asked for again
+ * every week (`lib/devy/cbbdRecruitingRefresh.ts`), and their ranks appear here on the tick after CBBD adds the ids.
  */
 
 const SOURCE = 'espn_ncaab_roster'

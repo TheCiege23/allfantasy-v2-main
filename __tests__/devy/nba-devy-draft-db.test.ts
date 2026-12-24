@@ -63,7 +63,11 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     const { refreshNcaabProspectProfiles } = await import('@/lib/devy/ncaabProspectProfile')
     const { markNcaabDraftedProspects } = await import('@/lib/devy/ncaabDraftGraduation')
     const { runLifecycleAutomationSync } = await import('@/lib/devy/lifecycle/DevyLifecycleAutomation')
-    const { forcePromote } = await import('@/lib/devy/promotion/DevyPromotionService')
+    const { checkPromotionEligibility, executePromotion, forcePromote, revokePromotion } = await import('@/lib/devy/promotion/DevyPromotionService')
+    const { sweepNbaGraduations } = await import('@/lib/devy/nbaGraduationSweep')
+    const { heldNbaRookies, assertNotHeldNbaRookie } = await import('@/lib/devy/nbaProLink')
+    const { PROMOTION_LEAGUE_SELECT, proRosterSpace } = await import('@/lib/devy/promotion/proRosterSpace')
+    const { removePlayerFromRosterData } = await import('@/lib/waiver-wire/roster-utils')
     const { isDevyLeague } = await import('@/lib/devy')
 
     const tag = randomUUID().slice(0, 8)
@@ -360,13 +364,130 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     const next = await getResolvedDraftPoolForLeague(leagueId, { limit: 500, modeOverride: { draftModeLabel: 'college', playerPool: 'all' } })
     expect((next.entries as Array<Record<string, any>>).some((e) => idOf(e) === `espn:ncaab:${undrafted.espnId}`), 'an NBA draftee on the devy board').toBe(false)
 
-    // ── 8. The commissioner puts the NBA player on the manager's roster ────────────────────────────────
-    const proId = `nbadevy-${tag}-rookie`
-    const promoted = await forcePromote({ leagueId, rightsId: heldRight.id, promotedProPlayerId: proId, addToRoster: true })
-    expect(promoted, JSON.stringify(promoted)).toMatchObject({ ok: true })
-    expect(await prisma.devyRights.findUniqueOrThrow({ where: { id: heldRight.id } })).toMatchObject({ state: 'PROMOTED_TO_PRO', promotedProPlayerId: proId })
-    const ownerRoster = await prisma.roster.findUniqueOrThrow({ where: { id: heldRight.rosterId } })
-    expect(JSON.stringify(ownerRoster.playerData)).toContain(proId)
-    console.info('NBA_DEVY', 'graduated and promoted', { prospect: held.playerName, state: 'PROMOTED_TO_PRO' })
+    // ── 8. His NBA player is found by id, and his manager moves him to the pro roster ──────────────────
+    await prisma.playerIdentityMap.deleteMany({ where: { sport: 'NBA', status: 'devy-e2e' } })
+    const sweep = () => sweepNbaGraduations({ now, deadlineAt: Date.now() + 120_000 })
+    const rightOf = (devyPlayerId: string) => prisma.devyRights.findFirstOrThrow({ where: { leagueId, devyPlayerId } })
+    const rosterOf = async (id: string) => (await prisma.roster.findUniqueOrThrow({ where: { id } })).playerData as Record<string, any>
+    const seasonRow = (playerId: string) => prisma.redraftRosterPlayer.findMany({ where: { roster: { leagueId }, playerId, droppedAt: null } })
+    const signsWithNba = async (pick: { playerId: string | null; playerName: string; position: string }, n: number) => {
+      const proId = String(base + 50_000 + n)
+      await prisma.playerIdentityMap.create({ data: { sport: 'NBA', status: 'devy-e2e', canonicalName: `${pick.playerName} Jr.`, normalizedName: `${pick.playerName} ${n}`.toLowerCase(), espnId: pick.playerId!.slice('espn:ncaab:'.length), rollingInsightsId: proId } })
+      await prisma.sportsPlayer.create({ data: { externalId: proId, name: pick.playerName, position: pick.position, sport: 'NBA', team: 'SAS', source: 'rolling_insights', expiresAt: new Date(now.getTime() + 86_400_000) } })
+      return proId
+    }
+    // Drops pros until one spot is open by the league's own limit, the one waivers and trades use.
+    const openOneProSpot = async (rosterId: string) => {
+      const limitOf = await prisma.league.findUniqueOrThrow({ where: { id: leagueId }, select: PROMOTION_LEAGUE_SELECT })
+      const collegeIds = (await prisma.devyRights.findMany({ where: { leagueId, rosterId, state: { not: 'PROMOTED_TO_PRO' } }, select: { devyPlayerId: true } })).map((r) => r.devyPlayerId)
+      let data = await rosterOf(rosterId)
+      let space = proRosterSpace(limitOf, data, collegeIds)
+      expect(space.used, 'the startup draft filled every pro spot').toBeGreaterThanOrEqual(space.limit)
+      while (space.used >= space.limit) {
+        const gone = (data.players as string[]).find((id) => id.startsWith(`nbadevy-${tag}-pro-`))!
+        data = removePlayerFromRosterData(data, gone) as Record<string, any>
+        space = proRosterSpace(limitOf, data, collegeIds)
+      }
+      expect(space.used).toBe(space.limit - 1)
+      await prisma.roster.update({ where: { id: rosterId }, data: { playerData: data as never } })
+    }
+
+    // On no NBA roster yet: he waits, and is asked again on the next run.
+    expect(await sweep()).toMatchObject({ leagues: 1, linked: 0, promoted: 0, waiting: { no_nba_player: 1 }, errors: [], complete: true })
+    expect((await rightOf(held.playerId!)).state).toBe('DRAFTED_RIGHTS_HELD')
+
+    const proId = await signsWithNba(held, 1)
+    const beforeMatch = await rosterOf(heldRight.rosterId)
+    expect(await sweep()).toMatchObject({ linked: 1, promoted: 0, waiting: {}, errors: [] })
+    expect(await rightOf(held.playerId!)).toMatchObject({ state: 'PROMOTION_ELIGIBLE', promotedProPlayerId: proId, seasonYear })
+    // This league leaves the choice to the manager, so nothing has moved, and running again changes nothing.
+    expect(await rosterOf(heldRight.rosterId)).toEqual(beforeMatch)
+    expect(await sweep()).toMatchObject({ linked: 0, promoted: 0, errors: [] })
+
+    // While his manager decides, he is nobody else's to take.
+    const rival = rosters.find((r) => r.id !== heldRight.rosterId)!
+    expect([...(await heldNbaRookies(prisma, leagueId))]).toEqual([[proId, { rosterId: heldRight.rosterId, name: held.playerName }]])
+    await expect(assertNotHeldNbaRookie(prisma, { leagueId, sport: 'NBA', rosterId: rival.id, playerId: proId })).rejects.toThrow(/holds the devy rights/)
+    await expect(assertNotHeldNbaRookie(prisma, { leagueId, sport: 'NBA', rosterId: rival.id, playerId: String(base + 60_000) })).resolves.toBeUndefined()
+
+    // The startup draft filled every pro spot. His prospects do not count against it; one open spot is the room.
+    const ask = { leagueId, rosterId: heldRight.rosterId, rightsId: heldRight.id, seasonYear: now.getFullYear() }
+    expect(await checkPromotionEligibility(ask)).toMatchObject({ canPromote: false, rosterLegal: false })
+    await openOneProSpot(heldRight.rosterId)
+    expect(await checkPromotionEligibility(ask)).toMatchObject({ canPromote: true, rosterLegal: true })
+
+    // A rival already has him: refused, and nothing is half done.
+    const rivalData = await rosterOf(rival.id)
+    await prisma.roster.update({ where: { id: rival.id }, data: { playerData: { ...rivalData, players: [...rivalData.players, proId] } } })
+    expect(await executePromotion({ rightsId: heldRight.id, promotedProPlayerId: proId, addToRoster: true })).toMatchObject({ ok: false, error: expect.stringMatching(/another team/i) })
+    expect(await rightOf(held.playerId!)).toMatchObject({ state: 'PROMOTION_ELIGIBLE', promotedAt: null })
+    await prisma.roster.update({ where: { id: rival.id }, data: { playerData: rivalData } })
+
+    // Promote, pressed twice at once: one promotion.
+    const press = () => executePromotion({ rightsId: heldRight.id, promotedProPlayerId: proId, addToRoster: true })
+    const pressed = await Promise.all([press(), press()])
+    expect(pressed.filter((r) => r.ok), JSON.stringify(pressed)).toHaveLength(1)
+    expect(await rightOf(held.playerId!)).toMatchObject({ state: 'PROMOTED_TO_PRO', promotedProPlayerId: proId })
+    const promotedData = await rosterOf(heldRight.rosterId)
+    expect((promotedData.players as string[]).filter((id) => id === proId)).toHaveLength(1)
+    expect((promotedData.lineup_sections.bench as Array<{ id: string }>).map((r) => r.id)).toContain(proId)
+    // `draftPicks` is the record of who was drafted. It keeps every name, a dropped player's too.
+    const { draftPicks: _drafted, ...lists } = promotedData
+    expect(JSON.stringify(lists), 'his college row is gone from every list').not.toContain(held.playerId!)
+    expect(promotedData.lineup_sections.devy, 'the other prospects stay').toHaveLength(college.rounds - 1)
+    // Lineups and scoring read the season roster: he is on it, under his name.
+    expect(await seasonRow(proId)).toMatchObject([{ playerName: held.playerName, acquisitionType: 'college_promotion' }])
+    expect((await heldNbaRookies(prisma, leagueId)).size).toBe(0)
+
+    // The commissioner takes it back: everything returns, and the next run leaves that decision alone.
+    expect(await revokePromotion({ leagueId, rightsId: heldRight.id })).toEqual({ ok: true })
+    const revoked = await rosterOf(heldRight.rosterId)
+    expect(revoked.players).not.toContain(proId)
+    expect(revoked.players).toContain(held.playerId!)
+    expect((revoked.lineup_sections.devy as Array<{ id: string }>).map((r) => r.id)).toContain(held.playerId!)
+    expect(await seasonRow(proId)).toEqual([])
+    expect(await sweep()).toMatchObject({ linked: 0, promoted: 0, errors: [] })
+    expect(await rightOf(held.playerId!)).toMatchObject({ state: 'PROMOTION_ELIGIBLE', promotedProPlayerId: null })
+
+    // And puts him back by hand.
+    expect(await forcePromote({ leagueId, rightsId: heldRight.id, promotedProPlayerId: proId, addToRoster: true })).toEqual({ ok: true })
+    expect((await rosterOf(heldRight.rosterId)).players).toContain(proId)
+    expect(await seasonRow(proId)).toHaveLength(1)
+    const events = (await prisma.devyLifecycleEvent.findMany({ where: { leagueId, devyPlayerId: held.playerId! }, orderBy: { createdAt: 'asc' } })).map((e) => e.eventType)
+    expect(events).toEqual(['declare_detected', 'draft_detected', 'graduation', 'promotion', 'revoke_promotion', 'promotion', 'force_promote'])
+    console.info('NBA_DEVY', 'graduated and promoted', { prospect: held.playerName, events })
+
+    // ── 9. Leagues that chose automatic promotion ───────────────────────────────────────────────────────
+    const others = picks.filter((p) => p.rosterId !== heldRight.rosterId)
+    const second = others[0]!
+    const third = others.find((p) => p.rosterId !== second.rosterId)!
+    const nbaDrafts = async (pick: typeof second, overall: number) => {
+      const row = await prisma.sportsDataCache.findUniqueOrThrow({ where: { cacheKey: `cbbd:draft-picks:v1:${seasonYear}` } })
+      const data = row.data as { picks: unknown[] }
+      await prisma.sportsDataCache.update({ where: { cacheKey: row.cacheKey }, data: { data: { ...data, picks: [...data.picks, {
+        collegeAthleteId: pick.playerId!.slice('espn:ncaab:'.length), name: pick.playerName, position: pick.position, collegeTeam: 'Beta Tech', nflTeam: 'Kings', round: 1, pick: overall, overall,
+      }] } as never } })
+    }
+    // Right after the pro draft: from college to the pro roster in one run, but never past a full roster.
+    await prisma.devyLeagueConfig.update({ where: { leagueId }, data: { promotionTiming: 'immediate_after_pro_draft' } })
+    await nbaDrafts(second, 4)
+    const secondPro = await signsWithNba(second, 2)
+    expect(await sweep()).toMatchObject({ marked: { marked: 1 }, drafted: 1, linked: 1, promoted: 0, blocked: 1, errors: [] })
+    await openOneProSpot(second.rosterId)
+    expect(await sweep()).toMatchObject({ linked: 0, promoted: 1, blocked: 0, errors: [] })
+    expect((await rosterOf(second.rosterId)).players).toContain(secondPro)
+    expect(await seasonRow(secondPro)).toHaveLength(1)
+
+    // At the league new year: held until the league's own season reaches his draft year.
+    await prisma.devyLeagueConfig.update({ where: { leagueId }, data: { promotionTiming: 'rollover' } })
+    await prisma.league.update({ where: { id: leagueId }, data: { season: seasonYear - 1 } })
+    await nbaDrafts(third, 5)
+    const thirdPro = await signsWithNba(third, 3)
+    await openOneProSpot(third.rosterId)
+    expect(await sweep()).toMatchObject({ drafted: 1, linked: 1, promoted: 0, blocked: 0, errors: [] })
+    await prisma.league.update({ where: { id: leagueId }, data: { season: seasonYear } })
+    expect(await sweep()).toMatchObject({ linked: 0, promoted: 1, errors: [] })
+    expect((await rosterOf(third.rosterId)).players).toContain(thirdPro)
+    console.info('NBA_DEVY', 'automatic promotion', { immediate: secondPro, rollover: thirdPro })
   }, 2_400_000)
 })
