@@ -23,9 +23,9 @@ const m = vi.hoisted(() => {
       roster: { findMany: vi.fn(async () => []), findFirst: vi.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id, platformUserId: `orphan-${where.id}`, faabRemaining: state.faabRemaining, playerData: { lineup_sections: { starters: [{ id: 'qb', position: 'QB' }, { id: 'rb', position: 'RB' }], bench: [{ id: 'te', position: 'TE' }], ir: [], taxi: [], devy: [] } } })) },
     },
     createClaim: vi.fn(async () => ({ id: 'c1' })),
-    notify: vi.fn(async () => ({})),
+    notify: vi.fn(async (_notification: { body: string }) => ({})),
     pending: vi.fn(async () => []),
-    log: vi.fn(async () => ({})),
+    log: vi.fn(async (_action: unknown) => ({})),
     lifecycle: vi.fn(async () => (state.lifecycleOk ? { ok: true } : { ok: false, err: {} })),
     legality: vi.fn(async () => ({ ok: true })),
     data: vi.fn(async ({ surface }: { surface: string }) =>
@@ -89,9 +89,9 @@ describe('runAutopilotWaivers', () => {
       addPlayerId: 'faRb',
       dropPlayerId: 'te',
       faabBid: null,
-      userId: 'orphan-r1',
+      userId: null,
       metadata: { source: 'chimmy_autopilot', style: 'dynasty_owner', slot: 'RB' },
-    }))
+    }), expect.any(Function))
     expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ actionType: AUTOPILOT_CLAIM_ACTION, entityId: 'r1', userId: 'commish' }))
     // The league log names the players in Chimmy's move, and the commissioner who handed it the team hears.
     expect(m.log.mock.calls[0]![0]).toMatchObject({ metadata: { addPlayerName: 'Free Back', dropPlayerName: 'Spare End' } })
@@ -103,9 +103,9 @@ describe('runAutopilotWaivers', () => {
     m.state.waivers = { normalizedWaiverType: 'faab', faabBudget: 100, faabMinBid: null, allowZeroFaabBid: false }
     m.state.faabRemaining = 60
     expect(await runAutopilotWaivers()).toMatchObject({ claims: 1 })
-    expect(m.createClaim).toHaveBeenCalledWith('L', 'r1', expect.objectContaining({ faabBid: 4 }))
+    expect(m.createClaim).toHaveBeenCalledWith('L', 'r1', expect.objectContaining({ faabBid: 4 }), expect.any(Function))
     expect(JSON.stringify(m.log.mock.calls[0]![0])).not.toContain('faab')
-    expect(String((m.notify.mock.calls[0]![0] as { body: string }).body)).not.toContain('$')
+    expect(m.notify.mock.calls[0]![0].body).not.toContain('$')
   })
 
   it('makes no claim a FAAB league would refuse for want of money', async () => {
@@ -126,7 +126,7 @@ describe('runAutopilotWaivers', () => {
     const r = await runAutopilotWaivers()
     expect(r).toMatchObject({ teams: 1, claims: 1, skipped: { not_entitled: 1 } })
     expect(m.createClaim).toHaveBeenCalledTimes(1)
-    expect(m.createClaim).toHaveBeenCalledWith('L', 'r3', expect.anything())
+    expect(m.createClaim).toHaveBeenCalledWith('L', 'r3', expect.anything(), expect.any(Function))
     // With the plan, both run.
     vi.clearAllMocks()
     m.state.ownerHasPlan = true
@@ -151,7 +151,7 @@ describe('runAutopilotWaivers', () => {
       m.state.faabRemaining = 50
       const r = await runAutopilotWaivers()
       expect(r.claims).toBe(1)
-      expect(m.createClaim).toHaveBeenCalledWith('L', 'r1', expect.objectContaining({ addPlayerId: 'faTe', dropPlayerId: 'te', faabBid: 1, metadata: expect.objectContaining({ slot: 'Upgrade' }) }))
+      expect(m.createClaim).toHaveBeenCalledWith('L', 'r1', expect.objectContaining({ addPlayerId: 'faTe', dropPlayerId: 'te', faabBid: 1, metadata: expect.objectContaining({ slot: 'Upgrade' }) }), expect.any(Function))
       expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ actionType: AUTOPILOT_CLAIM_ACTION, metadata: expect.objectContaining({ slot: 'Upgrade', addPlayerId: 'faTe' }) }))
     })
 
