@@ -30,7 +30,7 @@ function normalize(value: string) {
 
 // Read only the labels rendered for this viewer. Never index editor values or hidden tabs.
 function entries(root: HTMLElement, mode: Mode): Entry[] {
-  const selector = mode === 'teams' ? '[data-find-team]' : mode === 'tools' ? '.af-ch-fold-title, .af-lsh-door-head > span, .af-lsh-card-head h2, .af-lsh-task-title' :
+  const selector = mode === 'teams' ? '[data-find-team]' : mode === 'tools' ? '.af-ch-fold-title, .af-lsh-door-head > span, .af-lsh-card-head h2, .af-lsh-nav > .af-lsh-row-copy > span:first-child, .af-lsh-task-title' :
     '[data-find-member], .af-lsh-card-head h2, .af-lsh-row-copy > span:first-child, .af-lsh-task-title'
   return Array.from(root.querySelectorAll<HTMLElement>(selector)).flatMap(node => {
     if (node.closest('[hidden],[aria-hidden="true"],[role="dialog"]')) return []

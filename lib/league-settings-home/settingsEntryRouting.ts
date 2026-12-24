@@ -24,6 +24,8 @@ export const SETTINGS_SUB_PAGE_IDS: readonly SettingsSubPageId[] = [
   'guillotine-rules',
   'pirate-rules',
   'koth-rules',
+  // The league skin picker (2026-12-24). It sat at the bottom of General, where commissioners did not find it.
+  'skin',
   'af-options',
   'playoffs',
   'members',
@@ -89,6 +91,7 @@ export const LEGACY_SETTINGS_PANEL_TO_SUB_PAGE: Readonly<Record<string, Settings
   'survivor-settings': 'survivor-rules',
   idols: 'survivor-rules',
   'tribe-setup': 'survivor-tribes',
+  'league-skin': 'skin',
   ...Object.fromEntries(SETTINGS_SUB_PAGE_IDS.map((id) => [id, id])),
 }
 

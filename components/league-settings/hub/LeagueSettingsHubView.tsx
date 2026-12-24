@@ -20,6 +20,8 @@ import { CommissionerMemberTools, ResetDraftAction } from './CommissionerMemberT
 import { ScheduleToolsCard } from '@/components/league-settings/ScheduleToolsCard'
 import { LeagueOpsList } from './LeagueOpsList'
 import { KingOfTheHillSummary } from './KingOfTheHillCard'
+import { useLeagueSkinsHidden } from '@/hooks/useLeagueSkinsHidden'
+import { LEAGUE_CUSTOM_SKIN_COPY, leagueSkinSwatchStyle, type LeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 import { CommissionerLineupPolicy } from './MyLeaguePreferences'
 import { LeagueOpsEditor } from './LeagueOpsEditor'
 import { CommissionerSnapshot } from '@/components/core-app/commissioner/CommissionerSnapshot'
@@ -35,7 +37,7 @@ import { timeZoneShortName, utcToWallClock, wallClockToUtc } from '@/lib/timezon
 import { formatFaab, readFaabBudget } from '@/lib/waiver-wire/faabBudgetLimit'
 import './league-settings-hub.css'
 import {
-  Activity, ArrowLeftRight, CalendarDays, ChevronRight, ClipboardList, Coins, Crown, Flame, HeartPulse, History, Lock, LockKeyhole, Network, Palette, Scale, Settings2, Shuffle, Sparkles, Swords, Trophy, UserCog, UserPlus, Users, type LucideIcon,
+  Activity, ArrowLeftRight, CalendarDays, ChevronRight, ClipboardList, Coins, Crown, Flame, HeartPulse, History, Lock, LockKeyhole, Network, Paintbrush, Palette, Scale, Settings2, Shuffle, Sparkles, Swords, Trophy, UserCog, UserPlus, Users, type LucideIcon,
 } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { hubLocale, hubScheduleMode, hubSeasons, hubText } from '@/lib/league-settings-hub/hubI18n'
@@ -76,6 +78,8 @@ type HubMember = {
 
 type HubCoOwner = { id: string; name: string; accepted: boolean }
 
+type HubLeagueSkin = { current: LeagueCustomSkin | null; art: string }
+
 /** `undefined` = still loading, `null` = not available for this league / viewer. */
 export type HubViewData = {
   leagueId: string
@@ -85,6 +89,8 @@ export type HubViewData = {
   pirateRules?: HubGroup[]
   /** A Redraft or Keeper league with the King of the Hill crown on top (lib/king-of-the-hill). */
   kingOfTheHill?: boolean
+  /** The skin the commissioner picked (`current: null` is the standard look), over the league type's own art. */
+  leagueSkin?: HubLeagueSkin | null
   leagueName: string
   leagueAvatarUrl: string | null
   sport: string | null
@@ -268,6 +274,8 @@ const HubSleeperLayout = createContext(false)
 /** An editor asked for from outside the hub (header gear, an old `?settingsPanel=` link): opened in a card of its own. */
 export type HubDirectEditor = { panel: string; title: string; tab: HubTabId; nonce: number }
 const DIRECT_CARD = 'direct-editor'
+/** The skin card is already first on its tab, so a link to the picker opens it there, not in a second card above it. */
+const directCardFor = (panel: string) => (panel === 'skin' ? 'skin' : DIRECT_CARD)
 
 /**
  * One editor failing must not take the Settings page with it: on its own page a crash cost that page, here it
@@ -405,12 +413,12 @@ export function LeagueSettingsHubView({
   // to open an editor, so every existing Edit / Open button opens in its own card without being rewired.
   const pressedIn = useRef<HTMLElement | null>(null)
   const [inlineOpen, setInlineOpen] = useState<InlineOpen | null>(null)
-  useEffect(() => setInlineOpen((cur) => (cur && cur.card === DIRECT_CARD && cur.tab === tab ? cur : null)), [tab])
+  useEffect(() => setInlineOpen((cur) => (cur && cur.tab === tab ? cur : null)), [tab])
   // After the effect above, so the direct editor's own tab switch does not close it.
   useEffect(() => {
     if (!directEditor || !inlineEditor?.canInline(directEditor.panel)) return
     setTab(directEditor.tab)
-    setInlineOpen({ panel: directEditor.panel, card: DIRECT_CARD, tab: directEditor.tab })
+    setInlineOpen({ panel: directEditor.panel, card: directCardFor(directEditor.panel), tab: directEditor.tab })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [directEditor?.nonce])
   const sleeper = sleeperLayout ?? inlineEditor != null
@@ -1166,6 +1174,7 @@ export function IMPORTED_TOOL_LINKS(leagueId: string, kind?: HubKind): HubLink[]
   ]
 }
 
+const LEAGUE_SKIN_LINK: HubLink = { label: 'League skin', description: 'Pick the look everyone in the league sees.', panel: 'skin', testid: 'hub-league-skin' }
 const LEAGUE_CHIMMY_LINK: HubLink = { label: 'Chimmy helpers', description: 'Chimmy’s helpers for managers, and what Chimmy watches for you.', panel: 'ai', testid: 'hub-league-chimmy' }
 
 /** A link the AllFantasy option rows already open (same editor) is not listed twice. */
@@ -1220,6 +1229,7 @@ const HUB_LINK_ICON: Record<string, LucideIcon> = {
   'hub-draft': Users,
   'hub-more-trade-rules': ArrowLeftRight,
   'hub-team-settings': Palette,
+  'hub-league-skin': Paintbrush,
   'hub-previous-leagues': History,
   'hub-activity': Activity,
   'hub-dynasty-supplemental': UserPlus,
@@ -1749,6 +1759,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
               {/* Score adjustments are per matchup, and a Guilly league has none. */}
               <HubLinks links={SEASON_LINKS.filter((l) => l.testid !== 'hub-edit-lineups' && (headToHead || l.testid !== 'hub-score-adjustments'))} cb={cb} />
               <HubLinks links={SCHEDULE_LINKS.filter((l) => l.testid !== 'hub-edit-schedule')} cb={cb} />
+              <HubLinks links={[LEAGUE_SKIN_LINK]} cb={cb} />
               {slots?.commissionerOs ?? null}
             </Card>
           )}
@@ -1981,6 +1992,32 @@ function DeleteLeagueCard({ cb }: { cb: HubCallbacks }) {
 
 /* ------------------------------------------------------------- Setup tab */
 
+/** The look the league has now, and the viewer's own switch for skins. The picker shows both while it is open. */
+function LeagueSkinRows({ skin }: { skin: HubLeagueSkin }) {
+  const { t } = useT()
+  const [hidden, setHidden] = useLeagueSkinsHidden()
+  if (useContext(HubInline)?.open?.card === 'skin') return null
+  return (
+    <>
+      <div className="af-lsh-row" data-testid="league-settings-skin-now">
+        <span className="af-lsh-skin-swatch" style={leagueSkinSwatchStyle(skin.current, skin.art)} aria-hidden />
+        <div className="af-lsh-row-copy" style={{ flex: '1 1 auto' }}>
+          <span>{skin.current ? LEAGUE_CUSTOM_SKIN_COPY[skin.current].label : t('Standard')}</span>
+          <span>{t(skin.current ? 'Everyone in the league sees this look.' : 'The look your league type comes with.')}</span>
+        </div>
+      </div>
+      {/* Every manager's own, on this device: never tied to who may edit the league. */}
+      <div className="af-lsh-row">
+        <div className="af-lsh-row-copy">
+          <span>{t('Show league skins')}</span>
+          <span>{t('Only for you, on this device. Turn it off if a skin is hard to read.')}</span>
+        </div>
+        <Switch on={!hidden} label={t('Show league skins')} onChange={(on) => setHidden(!on)} />
+      </div>
+    </>
+  )
+}
+
 function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks; busyField: string | null }) {
   const { t } = useT()
   const inlineLayout = useContext(HubSleeperLayout)
@@ -1996,6 +2033,14 @@ function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks
 
   return (
     <>
+      {/* First, and never folded: at the bottom of General nobody found it (owner, 2026-12-24). An imported league has
+          none yet, since a sync from its host would erase the skin. */}
+      {data.leagueSkin === null || data.importedFrom ? null : (
+        <Card id="skin" title="League skin" action={<EditButton show={edit} label="Change skin" onClick={() => cb.onOpenEditor('skin')} />}>
+          {data.leagueSkin ? <LeagueSkinRows skin={data.leagueSkin} /> : <Loading lines={1} />}
+        </Card>
+      )}
+
       <Card id="general" fold="open" title="General Settings" action={<EditButton show={edit} onClick={() => cb.onOpenEditor('general')} />}>
         <div className="af-lsh-card-body" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
           <div className="af-lsh-avatar" aria-hidden>{data.leagueAvatarUrl ? <img src={data.leagueAvatarUrl} alt="" /> : initials(data.leagueName)}</div>

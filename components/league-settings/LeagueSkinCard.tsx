@@ -1,7 +1,8 @@
 'use client'
 
 /**
- * League skin picker (lib/league/leagueCustomSkin.ts), in League settings → General.
+ * League skin picker (lib/league/leagueCustomSkin.ts): League settings → League Setup → League skin (tabs/SkinTab),
+ * and the tournament settings window.
  *
  * Picking a skin is AF Commissioner; going back to Standard is always free, so a league whose plan
  * lapsed can still turn its skin off. Without the plan the skins stay visible, locked, with one
@@ -9,11 +10,12 @@
  * under the tiles says so, because that is the first thing a commissioner of those leagues asks.
  */
 import { useState } from 'react'
-import { Lock } from 'lucide-react'
+import { Check, Lock } from 'lucide-react'
 import {
   LEAGUE_CUSTOM_SKIN_COPY,
   LEAGUE_CUSTOM_SKINS,
   leagueConceptArtUrl,
+  leagueSkinSwatchStyle,
   type LeagueCustomSkin,
 } from '@/lib/league/leagueCustomSkin'
 import { upgradePathForPlan } from '@/lib/monetization/upgradeDestination'
@@ -63,19 +65,24 @@ export function LeagueSkinCard({
         }}
         className={`flex min-h-11 w-full items-center gap-3 rounded-xl border p-2 text-left transition-colors ${
           on ? 'border-cyan-300 bg-cyan-300/10' : 'border-white/15 bg-white/[0.03] hover:border-white/30'
-        } ${blocked ? 'cursor-not-allowed opacity-70' : ''}`}
+        } ${blocked ? 'cursor-not-allowed' : ''}`}
         data-testid={`league-skin-option-${value ?? 'standard'}`}
       >
         <span
           aria-hidden
-          className="h-12 w-16 shrink-0 rounded-lg border border-white/15 bg-cover bg-center"
-          style={{ backgroundImage: value ? `${LEAGUE_CUSTOM_SKIN_COPY[value].swatch}, url('${art}')` : `url('${art}')`, backgroundBlendMode: value ? 'normal, color, normal' : undefined }}
+          // Only the picture fades when a skin is locked: its name and description are what sells the plan.
+          className={`h-12 w-16 shrink-0 rounded-lg border border-white/15 bg-cover bg-center${blocked ? ' opacity-60' : ''}`}
+          style={leagueSkinSwatchStyle(value, art)}
         />
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold text-white">{label}</span>
           <span className="mt-0.5 block text-xs text-white/60">{hint}</span>
         </span>
-        {value !== null && locked ? <Lock aria-hidden className="h-4 w-4 shrink-0 text-amber-200" /> : null}
+        {on ? (
+          <Check aria-hidden className="h-5 w-5 shrink-0 text-cyan-300" strokeWidth={3} data-testid="league-skin-picked" />
+        ) : value !== null && locked ? (
+          <Lock aria-hidden className="h-4 w-4 shrink-0 text-amber-200" />
+        ) : null}
       </button>
     )
   }
