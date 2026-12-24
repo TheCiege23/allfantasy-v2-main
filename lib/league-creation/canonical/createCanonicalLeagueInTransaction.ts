@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { pirateBaseFromSetup, PIRATE_TEAM_COUNT_OPTIONS } from '@/lib/pirate/creation'
 import { isKothCreateConcept, kothStartingBonus } from '@/lib/king-of-the-hill/creation'
+import { kothBestBallSettings } from '@/lib/king-of-the-hill/bestBall'
 import { KOTH_RULES_KEY, KOTH_VARIANT, isKothBaseFormat, normalizeKingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
 import { isPirateProtectionLimit, newPirateLeagueRuleSettings } from '@/lib/pirate/rules'
 import { LEAGUE_LOCAL_WAIVER_CLEAR_KEY, defaultLocalWaiverClear, engineScheduleFromLocalClear } from '@/lib/waivers/leagueLocalWaiverClock'
@@ -698,6 +699,9 @@ export async function createCanonicalLeagueInTransaction(
   // league (rookie drafts, taxi, picks, trades) and only its lineups set themselves. Pro dynasty only: a
   // devy or C2C league has a college side whose lineup is its own.
   if (formatId === 'dynasty' && body.conceptSetup?.dynastyBestBall === true) Object.assign(mergedSettings, dynastyBestBallSettings())
+  // King of the Hill best ball (lib/king-of-the-hill/bestBall.ts): the lineup flag beside the rule saved above, never
+  // `bestBallMode`, so it stays a King of the Hill league with its waivers and trades.
+  if (kingOfTheHillRules?.bestBall) Object.assign(mergedSettings, kothBestBallSettings(true))
   // League skin picked in the wizard. The plan check is in createLeagueHandler; an unknown value is dropped.
   if (isLeagueCustomSkin(body.conceptSetup?.leagueSkin)) mergedSettings[LEAGUE_CUSTOM_SKIN_SETTINGS_KEY] = body.conceptSetup.leagueSkin
   // Guilly: two-week elimination periods (lib/guillotine/eliminationPeriods.ts), any sport. Anything else is

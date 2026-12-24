@@ -117,4 +117,22 @@ describe('executeLeagueSettingsPatch: settingsMerge.best_ball on its own', () =>
     expect((await saveFlag(1)).status).toBe(200)
     expect(settingsInDb.best_ball).toBe(1)
   })
+
+  it('🛑 cannot switch King of the Hill best ball lineups by replacing its rules, and still saves its other rules', async () => {
+    Object.assign(row, { leagueType: 'redraft', leagueVariant: 'king_of_the_hill', isDynasty: false })
+    settingsInDb = { conceptSetup: { kingOfTheHill: { bestBall: false, crownBonus: 10 } }, conceptRules: { aliasTags: ['king_of_the_hill'] } }
+    const before = structuredClone(settingsInDb)
+    const merge = (settingsMerge: Record<string, unknown>) => executeLeagueSettingsPatch('u', { leagueId: 'L', settingsMerge })
+    for (const attempt of [
+      { conceptSetup: { kingOfTheHill: { bestBall: true, crownBonus: 10 } } },
+      { conceptRules: { aliasTags: ['king_of_the_hill'], extensions: { kingOfTheHill: { bestBall: true } } } },
+      { best_ball: true, conceptSetup: { kingOfTheHill: { bestBall: true, crownBonus: 10 } } },
+    ]) {
+      const refused = await merge(attempt)
+      expect(refused.status, JSON.stringify(attempt)).toBe(400)
+      expect((await refused.json()).error).toContain('King of the Hill rules')
+    }
+    expect(settingsInDb).toEqual(before)
+    expect((await merge({ conceptSetup: { kingOfTheHill: { bestBall: false, crownBonus: 15 } } })).status).toBe(200)
+  })
 })

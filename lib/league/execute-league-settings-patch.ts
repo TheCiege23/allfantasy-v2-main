@@ -42,7 +42,8 @@ import { recordProductEvent } from '@/lib/analytics/recordAnalyticsEvent'
 import { FeatureGateService } from '@/lib/subscription/FeatureGateService'
 import { checkByePlan, isNaturalByePlan } from '@/lib/playoff-brackets/byePlan'
 import { nativeFormatPatch } from '@/lib/league/nativeFormatPatch'
-import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
+import { KOTH_BEST_BALL_ELSEWHERE_MESSAGE } from '@/lib/king-of-the-hill/bestBall'
+import { isKingOfTheHillLeague, readKingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
 import { KOTH_FAAB_ONLY_CODE, KOTH_FAAB_ONLY_MESSAGE, kothRefusesWaiverType } from '@/lib/king-of-the-hill/waiverGuard'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { resizeNativeLeague } from '@/lib/league/resizeNativeLeague'
@@ -1000,7 +1001,18 @@ export async function executeLeagueSettingsPatch(
     // change how scores are made at any point in the season. Sending the value already stored is fine.
     const stored = isBestBallSettings({ best_ball: (league.settings as Record<string, unknown> | null)?.best_ball })
     if (isBestBallSettings({ best_ball: (merge as Record<string, unknown>).best_ball }) !== stored) {
-      return jsonError('Best ball is chosen when the league is created. It cannot be switched with this setting.', 400)
+      return jsonError(isKingOfTheHillLeague(league)
+        ? KOTH_BEST_BALL_ELSEWHERE_MESSAGE
+        : 'Best ball is chosen when the league is created. It cannot be switched with this setting.', 400)
+    }
+  }
+
+  // The same rule kept in the King of the Hill rules themselves (lib/king-of-the-hill/bestBall.ts): replacing that
+  // block here would switch how scores are made mid-season, around the before-the-draft check its own route makes.
+  if (merge && typeof merge === 'object' && !Array.isArray(merge) && ('conceptSetup' in merge || 'conceptRules' in merge) && isKingOfTheHillLeague(league)) {
+    const stored = (league.settings ?? {}) as Record<string, unknown>
+    if (readKingOfTheHillRules({ ...stored, ...merge }).bestBall !== readKingOfTheHillRules(stored).bestBall) {
+      return jsonError(KOTH_BEST_BALL_ELSEWHERE_MESSAGE, 400)
     }
   }
 

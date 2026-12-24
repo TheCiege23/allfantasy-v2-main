@@ -48,6 +48,7 @@ import {
   type RedraftRosterStateSnapshot,
 } from '@/lib/redraft/tradeExecutionSnapshot'
 import { copyRedraftFaabToGeneric } from '@/lib/league/faabMirror'
+import { lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 
 type Db = Prisma.TransactionClient | typeof prisma
 
@@ -244,8 +245,13 @@ export async function reverseNativeTrade(input: ReverseNativeTradeInput): Promis
 
       const before = readRosters(snapshot.beforeState)
       const after = readRosters(snapshot.afterState)
-      const league = await tx.league.findUnique({ where: { id: proposal.leagueId }, select: { sport: true, survivorMode: true } })
+      const league = await tx.league.findUnique({ where: { id: proposal.leagueId }, select: {
+        sport: true, survivorMode: true, bestBallMode: true, leagueVariant: true, leagueType: true, guillotineMode: true, settings: true,
+      } })
       const preserveNbaSurvivorOwnership = league?.sport === 'NBA' && league.survivorMode === true
+      // Best ball scores whoever held a player at his first game of the week, so an undone trade has to leave both
+      // stays on record. Moving the row back whole would take him off the team that held him for a week already played.
+      const keepsWeekOwners = lineupSetsItself(league)
 
       // Players: only those whose roster differs between before and after moved in this trade.
       const original = new Map<string, { rosterId: string; slotType: string; acquisitionType: string }>()
@@ -262,7 +268,11 @@ export async function reverseNativeTrade(input: ReverseNativeTradeInput): Promis
           if (!orig || orig.rosterId === r.rosterId) continue
           // The exact inverse of settlement's `updateMany` — same WHERE shape, moving every matching
           // undropped row back. `isLocked` is deliberately untouched: the lock is derived at read time; see the header.
-          const moved = preserveNbaSurvivorOwnership
+          const moved = keepsWeekOwners
+            // `trade`, not how he first joined: his old row still covers the weeks before the trade, and a `drafted`
+            // row counts from the season's start (lib/redraft/bestBallWeekRoster.ts), so those weeks would count him twice.
+            ? await transferNbaSurvivorRosterPlayer(tx, { playerId: p.playerId, fromRosterId: r.rosterId, toRosterId: orig.rosterId, slotType: orig.slotType, acquisitionType: 'trade' })
+            : preserveNbaSurvivorOwnership
             ? await transferNbaSurvivorRosterPlayer(tx, { playerId: p.playerId, fromRosterId: r.rosterId, toRosterId: orig.rosterId, slotType: orig.slotType, acquisitionType: orig.acquisitionType })
             : (await tx.redraftRosterPlayer.updateMany({
               where: { rosterId: r.rosterId, playerId: p.playerId, droppedAt: null },

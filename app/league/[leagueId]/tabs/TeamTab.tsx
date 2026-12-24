@@ -39,6 +39,7 @@ import {
   buildReserveSwapCandidates,
   buildSwapCandidates,
   initOrSyncLineupLists,
+  seatSelfSettingLineup,
   swapPlayersInLists,
   type RosterLineupLists,
 } from '@/app/league/[leagueId]/tabs/team-tab-roster-helpers'
@@ -1305,7 +1306,8 @@ export function TeamTab({
           lineupLockHelp: d.lineupLockHelp ?? null,
         })
         setWeek(d.leagueWeek ?? 1)
-        setLineupLists(initOrSyncLineupLists(d.roster, slots))
+        const lists = initOrSyncLineupLists(d.roster, slots)
+        setLineupLists(isBestBall ? seatSelfSettingLineup(lists, d.roster, slots, d.unifiedRoster ?? []) : lists)
       } else {
         setDbRosterMeta(null)
         setLineupLists(null)
@@ -1316,7 +1318,7 @@ export function TeamTab({
     } finally {
       setLoading(false)
     }
-  }, [isSleeper, league.id, userTeam])
+  }, [isSleeper, league.id, userTeam, isBestBall])
 
   useEffect(() => {
     void load()

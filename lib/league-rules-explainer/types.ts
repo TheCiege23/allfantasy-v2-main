@@ -122,7 +122,7 @@ export type RuleSnapshot = {
   faabOnChopPercent?: number | null
   /** Guilly: claims are held before each waiver run and settled as one blind FAAB auction (fixed by sport). */
   blindAuction?: boolean | null
-  /** Guilly: best ball — lineups set themselves; each team plays its best lineup (lib/guillotine/guillotineBestBall.ts). */
+  /** Guilly or King of the Hill: best ball — lineups set themselves; each team plays its best lineup (lib/guillotine/guillotineBestBall.ts, lib/king-of-the-hill/bestBall.ts). */
   bestBallLineups?: boolean | null
   /**
    * The crown rules of a King of the Hill league (lib/king-of-the-hill/rules.ts): how the King keeps the crown,

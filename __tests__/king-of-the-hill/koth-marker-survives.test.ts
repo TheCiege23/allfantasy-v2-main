@@ -57,6 +57,7 @@ vi.mock('@/lib/redraft/offseason/renewRedraftLeague', async (importOriginal) => 
 }))
 vi.mock('@/lib/league/commissionerAccess', async () => (await import('../helpers/commissionerAccessMock')).accessFromOwner(() => 'commish'))
 
+import { lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 import { nativeFormatPatch } from '@/lib/league/nativeFormatPatch'
 import { confirmLeagueType } from '@/lib/career/leagueTypeConfirmation'
 import { KOTH_DEFAULT_RULES, isKingOfTheHillLeague, readKingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
@@ -98,6 +99,21 @@ describe('the format patch on a King of the Hill league', () => {
     expect((patch.settings.conceptRules as { aliasTags: string[] }).aliasTags).toEqual([])
     // No variant, no type and no alias left that would keep the crown running where nobody can see it.
     expect(isKingOfTheHillLeague({ leagueType: next, leagueVariant: patch.leagueVariant, settings: patch.settings })).toBe(false)
+  })
+
+  it('🛑 best ball lineups stay with the crown, and leave with it', () => {
+    const settings = { ...kothSettings('redraft'), best_ball: true, conceptSetup: { kingOfTheHill: { ...KOTH_DEFAULT_RULES, bestBall: true } } }
+    const league = { ...stored('redraft'), settings }
+    expect(lineupSetsItself(league)).toBe(true)
+    const kept = nativeFormatPatch('redraft', settings, stored('redraft'))
+    expect(lineupSetsItself({ leagueType: 'redraft', leagueVariant: kept.leagueVariant, settings: kept.settings })).toBe(true)
+    // Any other format scores the saved lineup again, so the flag every lineup screen reads goes off with it.
+    for (const next of ['dynasty', 'keeper']) {
+      const left = nativeFormatPatch(next, settings, stored('redraft'))
+      expect(lineupSetsItself({ leagueType: next, leagueVariant: left.leagueVariant, settings: left.settings }), next).toBe(false)
+      expect((left.settings as { best_ball?: unknown }).best_ball, next).toBe(false)
+    }
+    expect(nativeFormatPatch('best_ball', settings, stored('redraft'))).toMatchObject({ bestBallMode: true, settings: { best_ball: true } })
   })
 
   it('a change of base (Redraft to Keeper) is a real change too: the base is fixed when the league is made', () => {

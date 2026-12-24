@@ -89,9 +89,22 @@ const h = vi.hoisted(() => {
     },
   }
 
+  /** Roster rows, so what a player trade leaves on record can be read back. */
+  const rows: Array<Record<string, unknown>> = []
+  const redraftRosterPlayer = {
+    findFirst: async ({ where }: { where: { rosterId: string; playerId: string } }) =>
+      rows.find((r) => r.rosterId === where.rosterId && r.playerId === where.playerId && r.droppedAt == null) ?? null,
+    updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+      const hit = rows.filter((r) => Object.entries(where).every(([k, v]) => (r[k] ?? null) === v))
+      for (const r of hit) Object.assign(r, data)
+      return { count: hit.length }
+    },
+    create: async ({ data }: { data: Record<string, unknown> }) => { rows.push({ id: `new-${rows.length}`, droppedAt: null, ...data }); return data },
+  }
+
   const tx = {
     redraftTradeProposal: { updateMany: async () => ({ count: 1 }) },
-    redraftRosterPlayer: { updateMany: async () => ({ count: 1 }) },
+    redraftRosterPlayer,
     redraftRoster,
     redraftLeagueTransaction: { create: async () => ({}) },
     redraftTradeDecision: { upsert: async () => ({}) },
@@ -101,7 +114,7 @@ const h = vi.hoisted(() => {
     redraftSeason: { findFirst: async () => season },
     league: { findUnique: async () => ({ settings: {} }) },
     redraftRoster,
-    redraftRosterPlayer: { findMany: async () => [] },
+    redraftRosterPlayer: { findMany: async () => rows.filter((r) => r.droppedAt == null) },
     sportsGame: { findMany: async () => [] },
     redraftTradeProposal: {
       findUnique: async () => ({ seasonId: 'season-1' }),
@@ -112,7 +125,7 @@ const h = vi.hoisted(() => {
     $transaction: async (cb: (client: typeof tx) => unknown) => cb(tx),
   }
 
-  return { faab, rules, prisma }
+  return { faab, rules, prisma, rows, proposalRow }
 })
 
 vi.mock('@/lib/prisma', () => ({ prisma: h.prisma }))
@@ -136,5 +149,25 @@ describe('trade runtime settlement does not mint FAAB', () => {
 
     // Not alpha 0 / beta 130: the 20 FAAB alpha never had must not appear on beta.
     expect(h.faab).toEqual({ alpha: 10, beta: 100 })
+  })
+})
+
+describe('trade runtime settlement keeps who held a player before the trade', () => {
+  it('🛑 ends his stay on one team and starts one on the other, instead of moving the row', async () => {
+    // A re-scored best ball week counts a player for the team that held him then. A moved row says the new team always did.
+    const added = new Date('2026-08-30T00:00:00.000Z')
+    h.rows.push({ id: 'row-1', rosterId: 'alpha', playerId: 'p1', playerName: 'Traded Player', position: 'RB', team: 'KC', sport: 'NFL', slotType: 'RB', acquisitionType: 'drafted', addedAt: added, droppedAt: null, isKept: false })
+    const faabAsset = h.proposalRow.assets[0]!
+    h.proposalRow.assets = [{ ...faabAsset, assetType: 'player', playerId: 'p1', playerName: 'Traded Player', faabAmount: null }] as never
+    try {
+      await actOnNflRedraftTradeProposal({ proposalId: 'proposal-1', action: 'commissioner_approve', actorUserId: 'commish' })
+      expect(h.rows).toHaveLength(2)
+      expect(h.rows[0]).toMatchObject({ rosterId: 'alpha', acquisitionType: 'drafted', addedAt: added })
+      expect(h.rows[0]!.droppedAt).toBeInstanceOf(Date)
+      expect(h.rows[1]).toMatchObject({ rosterId: 'beta', playerId: 'p1', slotType: 'BENCH', acquisitionType: 'trade', droppedAt: null })
+    } finally {
+      h.proposalRow.assets = [faabAsset]
+      h.rows.length = 0
+    }
   })
 })

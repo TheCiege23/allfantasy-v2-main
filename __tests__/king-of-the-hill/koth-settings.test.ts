@@ -45,6 +45,7 @@ import {
   type KingOfTheHillRules,
 } from '@/lib/king-of-the-hill/rules'
 import { KOTH_EDITABLE_FIELDS, planKothRulesPatch, withKothRulesEdits } from '@/lib/king-of-the-hill/rulesPatch'
+import { isBestBallKingOfTheHill } from '@/lib/king-of-the-hill/bestBall'
 import { GET, PATCH } from '@/app/api/leagues/[leagueId]/king-of-the-hill/route'
 import { switchLeagueScoringType } from '@/lib/league/scoringTypeSwitch'
 import { KOTH_FAAB_ONLY_MESSAGE, kothRefusesWaiverType } from '@/lib/king-of-the-hill/waiverGuard'
@@ -91,6 +92,7 @@ describe('a commissioner’s change to the rules, checked before it is saved', (
     ['crownMode', 3],
     ['playoffDrops', 'yes'],
     ['playoffBonus', 1],
+    ['bestBall', 'yes'],
     ['baseFormat', 'keeper'],
     ['baseFormat', 'dynasty'],
   ] as const)('🛑 refuses %s = %j and names the field, saving nothing', (field, value) => {
@@ -272,14 +274,56 @@ describe('the King of the Hill settings route', () => {
       expect(h.leagueUpdate).not.toHaveBeenCalled()
     })
 
+    it('🛑 best ball lineups: switched before the draft, with the lineup flag beside the rule', async () => {
+      h.commissioner.mockResolvedValue({ ok: true, league: league({ platform: 'allfantasy', status: 'pre_draft' }) })
+      expect((await (await get()).json()).bestBallSwitch).toBe('open')
+      const res = await patch({ bestBall: true })
+      expect(res.status).toBe(200)
+      expect(await res.json()).toMatchObject({ changed: ['bestBall'], rules: { ...DEFAULTS, bestBall: true } })
+      const written = h.leagueUpdate.mock.calls[0]![0].data.settings
+      expect(written).toMatchObject({ inviteCode: 'KEEP', best_ball: true })
+      expect(isBestBallKingOfTheHill(league({ settings: written }))).toBe(true)
+
+      // And off again: both halves go together, so no screen says lineups set themselves while scoring reads a saved one.
+      h.commissioner.mockResolvedValue({ ok: true, league: league({ platform: 'allfantasy', status: 'pre_draft', settings: written }) })
+      expect((await patch({ bestBall: false })).status).toBe(200)
+      const off = h.leagueUpdate.mock.calls[1]![0].data.settings
+      expect(off.best_ball).toBe(false)
+      expect(isBestBallKingOfTheHill(league({ settings: off }))).toBe(false)
+    })
+
+    it.each(['drafting', 'in_season', 'complete'])('🛑 best ball lineups are locked once the league is %s, and the other rules still save', async (stage) => {
+      h.commissioner.mockResolvedValue({ ok: true, league: league({ platform: 'allfantasy', status: stage }) })
+      expect((await (await get()).json()).bestBallSwitch).toBe('locked')
+      const res = await patch({ bestBall: true, crownBonus: 15 })
+      expect(res.status).toBe(400)
+      expect(await res.json()).toMatchObject({ field: 'bestBall', error: 'Best ball lineups can be changed only before the draft starts.' })
+      expect(h.leagueUpdate).not.toHaveBeenCalled()
+      // Sent back as it already is, it is not a change.
+      expect((await patch({ bestBall: false, crownBonus: 15 })).status).toBe(200)
+      expect(h.leagueUpdate.mock.calls[0]![0].data.settings).not.toHaveProperty('best_ball')
+    })
+
+    it('an imported league’s lineups are its own platform’s, so the switch is not offered', async () => {
+      const imported = league({ platform: 'sleeper', status: 'pre_draft', settings: { ...settings(), best_ball: 1 } })
+      h.commissioner.mockResolvedValue({ ok: true, league: imported })
+      expect((await (await get()).json()).bestBallSwitch).toBe('not_offered')
+      expect((await patch({ bestBall: true })).status).toBe(400)
+      // Another rule saves, and the platform's own flag is left alone. It does not make AllFantasy score best ball.
+      expect((await patch({ crownBonus: 15 })).status).toBe(200)
+      expect(h.leagueUpdate.mock.calls[0]![0].data.settings.best_ball).toBe(1)
+      expect(isBestBallKingOfTheHill(imported)).toBe(false)
+    })
+
     it('saves the change, keeps everything else, logs it, and answers with the rules now in force', async () => {
       const res = await patch({ crownMode: 'top_score', crownBonus: 12.5, dropCount: 2, playoffDrops: true, playoffBonus: false })
       expect(res.status).toBe(200)
-      const expected: KingOfTheHillRules = { baseFormat: 'redraft', crownMode: 'top_score', crownBonus: 12.5, dropCount: 2, playoffDrops: true, playoffBonus: false }
+      const expected: KingOfTheHillRules = { baseFormat: 'redraft', crownMode: 'top_score', crownBonus: 12.5, dropCount: 2, playoffDrops: true, playoffBonus: false, bestBall: false }
       const body = await res.json()
       expect(body.rules).toEqual(expected)
       expect(body.lines).toEqual(kingOfTheHillRuleLines(expected))
-      expect(body.changed.sort()).toEqual([...KOTH_EDITABLE_FIELDS].sort())
+      const moved = KOTH_EDITABLE_FIELDS.filter((field) => field !== 'bestBall').sort()
+      expect(body.changed.sort()).toEqual(moved)
 
       expect(h.leagueUpdate).toHaveBeenCalledTimes(1)
       const call = h.leagueUpdate.mock.calls[0]![0]
@@ -295,7 +339,7 @@ describe('the King of the Hill settings route', () => {
         leagueId: 'L1', userId: 'commish', actionType: 'settings_patch',
         metadata: { section: 'conceptRules', format: 'king_of_the_hill' },
       })
-      expect(h.auditCreate.mock.calls[0]![0].data.metadata.fields.sort()).toEqual([...KOTH_EDITABLE_FIELDS].sort())
+      expect(h.auditCreate.mock.calls[0]![0].data.metadata.fields.sort()).toEqual(moved)
     })
 
     it('saving the rules unchanged writes nothing and logs nothing', async () => {

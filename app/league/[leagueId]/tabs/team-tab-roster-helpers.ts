@@ -7,6 +7,7 @@ import {
   swapPlayersInLists,
   type RosterLineupLists,
 } from '@/lib/league/lineup-swap'
+import { seatStartersInSlots } from '@/lib/league/native/lineupMoves'
 import type { PlayerMap } from '@/lib/hooks/useSleeperPlayers'
 import type { DisplayPlayerMap } from '@/lib/player-data/adapters/redraftDisplayPlayers'
 import { getNormalizedLineupSections } from '@/lib/roster/LineupTemplateValidation'
@@ -147,6 +148,26 @@ export function initOrSyncLineupLists(
   slots: ExpandedStarterSlot[],
 ): RosterLineupLists {
   return buildLineupListsFromPlayerData(playerData, slots.length)
+}
+
+/**
+ * The rows of a lineup that sets itself, each starter beside a slot he can fill. The draft stores starters in its own
+ * order and no manager ever re-saves this lineup, so by list position a kicker sat in the QB row. Display only: a best
+ * ball save is refused, so no saved order is changed by it.
+ */
+export function seatSelfSettingLineup(
+  lists: RosterLineupLists,
+  playerData: unknown,
+  slots: ExpandedStarterSlot[],
+  players: ReadonlyArray<{ id: string; position?: string | null }>,
+): RosterLineupLists {
+  const position = new Map<string, string | null | undefined>()
+  for (const row of getNormalizedLineupSections(playerData).starters) {
+    const player = row as { id?: unknown; position?: unknown }
+    if (typeof player?.id === 'string' && typeof player.position === 'string') position.set(player.id, player.position)
+  }
+  for (const player of players) if (player.position) position.set(player.id, player.position)
+  return { ...lists, starters: seatStartersInSlots(lists.starters, slots, (id) => position.get(id)) }
 }
 
 export { applyLineupPick, swapPlayersInLists, type RosterLineupLists }

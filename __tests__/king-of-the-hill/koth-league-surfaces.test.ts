@@ -106,6 +106,22 @@ describe('the League Rules popup on a King of the Hill league', () => {
     for (const line of crownLines) expect(section, line).toContain(line)
   })
 
+  it('🛑 with best ball lineups, says they set themselves instead of explaining a lineup nobody sets', () => {
+    for (const base of ['redraft', 'keeper'] as const) {
+      const settings = { ...kothSettings(base, { bestBall: true }), best_ball: true }
+      const bestBall = ruleSnapshotFromLeague(row(base, {}, { settings }))
+      expect(lines(explainLeagueRules(bestBall), 'lineups')).toEqual([
+        'Lineups set themselves: after each week your highest scorers fill your starting spots. There is nothing to set and nothing to lock.',
+      ])
+      // Everything else a King of the Hill league explains is still there, waivers and trades included.
+      const ids = explainLeagueRules(bestBall).map((s) => s.id)
+      for (const id of ['kingOfTheHill', 'playoffs', 'trades', 'waivers']) expect(ids, id).toContain(id)
+      // A stray lineup flag without the rule is not one: scoring still reads the saved lineup, and so does the page.
+      const stray = ruleSnapshotFromLeague(row(base, {}, { settings: { ...kothSettings(base), best_ball: true } }))
+      expect(lines(explainLeagueRules(stray), 'lineups').join(' ')).not.toContain('set themselves')
+    }
+  })
+
   it('reads cleanly in English and Spanish, with every key translated', () => {
     for (const edits of [{}, { crownMode: 'top_score' as const, crownBonus: 1, dropCount: 1, playoffDrops: true, playoffBonus: false }, { crownBonus: 0, dropCount: 0 }]) {
       const sections = explainLeagueRules(ruleSnapshotFromLeague(row('keeper', edits)))

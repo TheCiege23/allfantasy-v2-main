@@ -153,6 +153,9 @@ export function checkKothCreateSetup(conceptSetup: unknown): KothCreateIssue | n
   if (r.dropCount !== undefined && !isKothDropCount(r.dropCount)) {
     return { path: at('dropCount'), message: `A King who loses the crown can lose ${KOTH_DROP_COUNT_MIN} to ${KOTH_DROP_COUNT_MAX} players.` }
   }
+  if (r.bestBall !== undefined && typeof r.bestBall !== 'boolean') {
+    return { path: at('bestBall'), message: 'Choose yes or no for best ball lineups.' }
+  }
   for (const flag of ['playoffBonus', 'playoffDrops'] as const) {
     if (r[flag] !== undefined && typeof r[flag] !== 'boolean') {
       return { path: at(flag), message: 'Choose yes or no for this King of the Hill playoff rule.' }

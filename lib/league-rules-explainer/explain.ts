@@ -743,8 +743,8 @@ export function explainLeagueRules(s: RuleSnapshot, ctx: ExplainContext = {}): R
     line('overview-format', overviewFormat(s)),
     line('overview-median', seasonal && s.medianGame === true ? text('overview.median') : null),
   ])
-  // A best ball Guilly league sets no lineup: one line saying so, and no lineup mode or lock to explain.
-  const autoLineups = !imported && format === 'guillotine' && s.bestBallLineups === true
+  // Guilly or King of the Hill with best ball lineups sets none: one line saying so, and no lineup mode or lock to explain.
+  const autoLineups = !imported && (format === 'guillotine' || s.concept === 'king_of_the_hill') && s.bestBallLineups === true
   const lineups: RuleLine[] = autoLineups
     ? [{ id: 'lineups-best-ball', text: text('lineups.bestBall') }]
     : !imported && format !== 'best_ball' && s.lineupMode && LINEUP_MODES.has(s.lineupMode)

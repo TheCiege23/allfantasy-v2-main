@@ -13,6 +13,7 @@ import { evaluateRedraftTradeDeadline, tradeDeadlinePassedMessage } from '@/lib/
 import { applyRedraftFaabDeltasInTransaction } from '@/lib/redraft/faabTransfer'
 import { hydrateRedraftLineupLocksForRosters } from '@/lib/redraft/lineupLock'
 import { resolveCurrentLockTeams } from '@/lib/redraft/lineupLockCurrentTeam'
+import { transferNbaSurvivorRosterPlayer } from '@/lib/survivor/transferNbaSurvivorRosterPlayer'
 import {
   validateRedraftLineup,
   type RedraftLineupPlayer,
@@ -694,11 +695,12 @@ async function applyExecutedTrade(input: {
     const faabDelta = new Map<string, number>()
     for (const asset of proposal.assets) {
       if (asset.assetType === 'player' && asset.playerId) {
-        const moved = await tx.redraftRosterPlayer.updateMany({
-          where: { rosterId: asset.fromRosterId, playerId: asset.playerId, droppedAt: null },
-          data: { rosterId: asset.toRosterId, acquisitionType: 'trade', slotType: 'BENCH', isLocked: false },
+        // Close his row here and open one there, as lib/redraft/tradeSettlement.ts does. Moving the row whole erased who
+        // held him before, so a week re-scored after the trade gave the new team points it never had.
+        const moved = await transferNbaSurvivorRosterPlayer(tx, {
+          playerId: asset.playerId, fromRosterId: asset.fromRosterId, toRosterId: asset.toRosterId, acquisitionType: 'trade', slotType: 'BENCH',
         })
-        if (moved.count === 0) throw new Error(`Traded player ${asset.playerId} is no longer on the sending roster`)
+        if (moved === 0) throw new Error(`Traded player ${asset.playerId} is no longer on the sending roster`)
       }
       if (asset.assetType === 'faab' && asset.faabAmount) {
         faabDelta.set(asset.fromRosterId, (faabDelta.get(asset.fromRosterId) ?? 0) - asset.faabAmount)

@@ -37,6 +37,7 @@ export function kothRuleRows(rules: KingOfTheHillRules): Array<{ label: string; 
     { label: 'A dethroned King loses', value: drops === 0 ? 'No players' : drops === 1 ? 'Their top scorer' : `Their top ${drops} scorers, one per position` },
     { label: 'Dethroned in the playoffs', value: drops === 0 ? 'No players lost' : rules.playoffDrops ? 'Loses players too' : 'Keeps their players' },
     { label: 'King’s bonus in the playoffs', value: rules.crownBonus === 0 ? 'No bonus' : rules.playoffBonus ? 'Counts' : 'Does not count' },
+    ...(rules.bestBall ? [{ label: 'Lineups', value: 'Best ball: they set themselves' }] : []),
   ]
 }
 

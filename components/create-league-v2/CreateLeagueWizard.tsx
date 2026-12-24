@@ -2903,6 +2903,10 @@ const KOTH_PANEL_COPY = {
     reviewPlayoffs: 'Playoffs',
     perWeek: (n: number) => `+${n} a week`,
     players: (n: number) => (n === 0 ? 'No players' : n === 1 ? '1 player' : `${n} players, one per position`),
+    bestBall: 'Best ball lineups',
+    bestBallBody: 'Nobody sets a lineup. Each week every team is scored on its best possible lineup from its players’ points. The crown, waivers and trades work the same. You can change this until the draft starts.',
+    reviewLineups: 'Lineups',
+    reviewBestBall: 'Best ball: they set themselves',
     playoffsOn: 'Crown moves, players are lost',
     playoffsOff: 'Crown moves, nobody loses players',
   },
@@ -2924,6 +2928,10 @@ const KOTH_PANEL_COPY = {
     reviewPlayoffs: 'Playoffs',
     perWeek: (n: number) => `+${n} por semana`,
     players: (n: number) => (n === 0 ? 'Ningún jugador' : n === 1 ? '1 jugador' : `${n} jugadores, uno por posición`),
+    bestBall: 'Alineaciones best ball',
+    bestBallBody: 'Nadie arma su alineación. Cada semana cada equipo suma su mejor alineación posible con los puntos de sus jugadores. La corona, los reclamos y los intercambios funcionan igual. Puedes cambiarlo hasta que empiece el draft.',
+    reviewLineups: 'Alineaciones',
+    reviewBestBall: 'Best ball: se arman solas',
     playoffsOn: 'La corona cambia y se pierden jugadores',
     playoffsOff: 'La corona cambia y nadie pierde jugadores',
   },
@@ -3044,6 +3052,21 @@ export function KingOfTheHillSetup({ state, onChange, fieldErrors }: Pick<Wizard
           </label>
         </div>
       </div>
+      {/* Lineups set themselves (lib/king-of-the-hill/bestBall.ts). Still King of the Hill: crown, waivers, trades. */}
+      <label
+        className={cx(
+          'flex min-h-12 cursor-pointer touch-manipulation items-start gap-3 rounded-xl border px-4 py-3 text-sm transition',
+          rules.bestBall ? 'border-violet-500 bg-violet-600/12' : 'border-[color:var(--border-subtle)] bg-[color:var(--surface-card-soft)]',
+        )}
+        data-testid="g30-koth-best-ball"
+      >
+        <CheckBox className="mt-0.5" checked={rules.bestBall} onChange={(checked) => set({ bestBall: checked })} />
+        <span className="min-w-0">
+          <span className="block font-bold">{copy.bestBall}</span>
+          <span className="block text-xs leading-5 text-[color:var(--text-secondary)]">{copy.bestBallBody}</span>
+          <FieldError message={error('bestBall')} />
+        </span>
+      </label>
       <div className="rounded-xl border border-violet-500/25 bg-violet-600/8 p-4" data-testid="g30-koth-season">
         <p className="text-sm font-black">{copy.season}</p>
         <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm leading-6 text-[color:var(--text-secondary)]">
@@ -3066,6 +3089,7 @@ function KingOfTheHillReviewTiles({ state, onEdit }: { state: CreateLeagueV2Stat
       <SummaryTile label={copy.reviewBonus} value={copy.perWeek(rules.crownBonus)} onEdit={onEdit} testId="g30-review-koth-bonus" />
       <SummaryTile label={copy.reviewDrops} value={copy.players(rules.dropCount)} onEdit={onEdit} testId="g30-review-koth-drops" />
       <SummaryTile label={copy.reviewPlayoffs} value={rules.playoffDrops && rules.dropCount > 0 ? copy.playoffsOn : copy.playoffsOff} onEdit={onEdit} testId="g30-review-koth-playoffs" />
+      {rules.bestBall ? <SummaryTile label={copy.reviewLineups} value={copy.reviewBestBall} onEdit={onEdit} testId="g30-review-koth-best-ball" /> : null}
     </>
   )
 }
