@@ -181,9 +181,12 @@ export function PlayerVerdict({
 
       {/*
         The read-only promise is stated, not implied — the handoff is explicit
-        that this is a promise rather than a footnote.
+        that this is a promise rather than a footnote. It is not true of a lineup
+        that runs on AllFantasy, which "Swap now" below changes, so it says so.
       */}
-      <p className="af-pf-verdict-readonly">{m.verdictReadOnly(availableImportPlatformsPhrase())}</p>
+      <p className="af-pf-verdict-readonly">
+        {(impact.some((i) => i.swapRosterId) ? m.verdictSwapHere : m.verdictReadOnly)(availableImportPlatformsPhrase())}
+      </p>
 
       {/*
         The paid click (Guap, 2026-09-02). It lands in the chat, not on the

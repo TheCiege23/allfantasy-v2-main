@@ -74,6 +74,16 @@ afterEach(() => {
 })
 
 describe('confirmChimmyAction', () => {
+  it("passes on which rule refused a lineup, on the first tap and on a repeat of it", async () => {
+    h.lineup.mockResolvedValue({ ok: false, message: "Nothing was changed: A's game has already started", code: 'started', players: ['A'] })
+    const token = lineupToken()
+    const first = await confirmChimmyAction({ token, userId: 'u1', now: NOW })
+    expect(first).toMatchObject({ ok: false, status: 'refused', code: 'started', players: ['A'] })
+    expect(await confirmChimmyAction({ token, userId: 'u1', now: NOW })).toMatchObject({ ok: false, status: 'refused', code: 'started', players: ['A'] })
+    expect(h.lineup).toHaveBeenCalledTimes(1)
+    expect(h.audit).not.toHaveBeenCalled()
+  })
+
   it('runs an automation card once through its executor', async () => {
     h.automation.mockResolvedValue({ ok: true, message: 'Saved — 3 automation settings changed.' })
     const token = signChimmyActionToken({

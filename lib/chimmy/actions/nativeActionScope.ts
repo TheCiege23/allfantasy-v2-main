@@ -31,7 +31,7 @@ type ActionLeague = League
 
 type ActionScope =
   | { ok: true; league: ActionLeague; week: number; season: number }
-  | { ok: false; message: string }
+  | { ok: false; code: 'unavailable' | 'not_member' | 'imported'; message: string }
 
 function importedLeagueRefusal(args: {
   leagueName: string | null
@@ -54,16 +54,16 @@ function importedLeagueRefusal(args: {
 /** Membership, a native league, and its current week — or the sentence saying why not. */
 export async function loadActionScope(leagueId: string, userId: string, action: 'lineup' | 'trade'): Promise<ActionScope> {
   const membership = await resolveLeagueMembership(leagueId, userId).catch(() => null)
-  if (!membership) return { ok: false, message: 'Your league membership could not be checked just now, so nothing can be prepared. Say so; do not offer the move.' }
+  if (!membership) return { ok: false, code: 'unavailable', message: 'Your league membership could not be checked just now, so nothing can be prepared. Say so; do not offer the move.' }
   if (!membership.ok) {
-    return { ok: false, message: 'The signed-in user is not a member of this league, so nothing can be prepared. Say so; do not offer the move.' }
+    return { ok: false, code: 'not_member', message: 'The signed-in user is not a member of this league, so nothing can be prepared. Say so; do not offer the move.' }
   }
 
   const league = await prisma.league.findUnique({ where: { id: leagueId } }).catch(() => null)
-  if (!league) return { ok: false, message: 'The league could not be loaded, so nothing can be prepared. Say so; do not offer the move.' }
+  if (!league) return { ok: false, code: 'unavailable', message: 'The league could not be loaded, so nothing can be prepared. Say so; do not offer the move.' }
 
   if (resolveWriteAuthority(league) !== 'NATIVE') {
-    return { ok: false, message: importedLeagueRefusal({ leagueName: league.name ?? null, platform: league.platform ?? null, action }) }
+    return { ok: false, code: 'imported', message: importedLeagueRefusal({ leagueName: league.name ?? null, platform: league.platform ?? null, action }) }
   }
 
   return {

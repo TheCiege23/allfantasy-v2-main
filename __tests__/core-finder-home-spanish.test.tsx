@@ -259,6 +259,21 @@ describe('Player Finder — the moves, from composePlayerMoves’ real output', 
     )
   })
 
+  it('PlayerVerdict — "read-only" is not said to someone whose lineup is set on AllFantasy', () => {
+    const note = (impact: LeagueImpact[]) => {
+      const { container, unmount } = render(<PlayerVerdict playerName="Dalton Kincaid" impact={impact} moves={[]} />)
+      const out = container.querySelector('.af-pf-verdict-readonly')?.textContent ?? ''
+      unmount()
+      return out
+    }
+    expect(note([DRAGONS, WARRIORS])).toMatch(/^AllFantasy is read-only\. Every change happens on /)
+    expect(note([DRAGONS, { ...WARRIORS, swapRosterId: 'r1' }])).toMatch(/^“Swap now” changes lineups that run on AllFantasy\. On .+ you make the change there/)
+    lang.language = 'es'
+    const es = note([DRAGONS, { ...WARRIORS, swapRosterId: 'r1' }])
+    expect(es).toMatch(/^«Cambiar ahora» cambia las alineaciones que se llevan en AllFantasy\./)
+    expect(es).not.toMatch(/ (or|and) /)
+  })
+
   it('PlayerVerdict — English is unchanged', () => {
     const { container } = render(<PlayerVerdict playerName="Dalton Kincaid" impact={[DRAGONS, ELITES, WARRIORS]} moves={movesOn(DAYS[0]!)[0]!} />)
     expect(container.querySelector('.af-pf-verdict-headline')?.textContent).toBe('He is misplaced in 2 of 3 leagues. 2 fixes for +13.0.')

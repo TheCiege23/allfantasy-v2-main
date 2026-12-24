@@ -1765,7 +1765,9 @@ export function PlayerFinder({
           */}
           {impactRows.length > 0 && detail.player.sleeperId ? (
             <LeagueCalls
+              key={`${detail.player.sport}:${detail.player.externalId}`}
               playerName={detail.player.name}
+              onLineupChanged={() => router.refresh()}
               calls={impactRows
                 .filter((i) => !leagueRows.some((r) => r.slot.leagueId === i.leagueId && r.slot.bestBall))
                 .map((i) =>
