@@ -9,11 +9,12 @@ import { isAtRisk, isRuledOut } from '@/lib/core-app/injuryStatus'
 
 export type Availability = {
   state: 'unavailable' | 'stale' | 'reported' | 'unmatched'
+  estimates?: Array<{ rosterId:string; points:number; fromWeek:number; toWeek:number }>
   teams: Array<{ rosterId: string; matched: number; missing: number; out: string[]; uncertain: string[] }>
 }
 
 export async function readAvailability(args: {
-  leagueId: string; platform: string; native: boolean; sport: string; ids: string[]; now: Date
+  leagueId: string; platform: string; native: boolean; sport: string; ids: string[]; now: Date; season?:number; period?:number; external?:string
 }): Promise<Availability> {
   const { leagueId, platform, native, ids, now } = args
   const sport = args.sport.toUpperCase()
@@ -41,12 +42,16 @@ export async function readAvailability(args: {
   for (const [id,r] of byTeam) {
     if (!native && (!r.updatedAt || now.getTime()-r.updatedAt.getTime()>48*3600_000)) continue
     const data = r.playerData as { starters?: unknown } | null
-    if (Array.isArray(data?.starters) && data.starters.length) inputs.set(id,{starters:data.starters})
+    if (Array.isArray(data?.starters) && data.starters.length) inputs.set(id,data)
   }
   if (!inputs.size) return blank('unmatched')
+  const raw = new Map<string,string[]>()
   const { catalog, rosters: resolved } = await translateSportRosters(
-    [...inputs.keys()].map(id=>({ id,sport,platform:native?'allfantasy':platform })),inputs)
-  const players = [...new Set([...resolved.values()].flatMap(r=>r.starters))].flatMap(key=>{
+    [...inputs.keys()].map(id=>({ id,sport,platform:native?'allfantasy':platform })),inputs,(team,id,key)=>{
+      const k=JSON.stringify([team,key])
+      raw.set(k,[...(raw.get(k)??[]),id])
+    })
+  const players = [...new Set([...resolved.values()].flatMap(r=>[...r.starters,...(r.players??[])]))].flatMap(key=>{
     const p = catalog.get(key)
     return p && p.sport === sport ? [p] : []
   })
@@ -76,5 +81,57 @@ export async function readAvailability(args: {
     }
     result.teams.push(row)
   }
+  const { season,period,external } = args
+  if (!period || period < 4 || !season || !result.teams.some(r=>r.out.length)) return result
+  const source=native?'allfantasy':platform.toLowerCase()
+  if (!native && (!external || !['sleeper','fantrax'].includes(source))) return result
+  const scores=await prisma.leaguePlayerWeeklyScore.findMany({
+    where:{ leagueId:native?leagueId:external!, seasonYear:season, source, isFinalized:true,
+      week:{gte:period-5,lt:period} },
+    select:{playerId:true,points:true,week:true},
+  }).catch(()=>[])
+  const means=new Map<string,number>()
+  for(const id of new Set(scores.map(s=>s.playerId))){
+    const history=scores.filter(s=>s.playerId===id)
+    if(history.length>=3 && new Set(history.map(s=>s.week)).size===history.length)
+      means.set(id,history.reduce((sum,s)=>sum+s.points,0)/history.length)
+  }
+  result.estimates=[]
+  for(const row of result.teams){
+    const r=resolved.get(row.rosterId)
+    if(!r || !row.out.length || row.missing || !r.players?.length) continue
+    const priced=(key:string)=>{
+      const ids=raw.get(JSON.stringify([row.rosterId,key]))
+      return ids?.length===1 ? means.get(ids[0]) : undefined
+    }
+    const bench=r.players.filter(k=>{
+      const player=catalog.get(k)
+      if(!player || !player.position || [...r.starters,...r.reserve,...r.taxi].includes(k)) return false
+      const name=normalizeMatchName(player.name)
+      const report=facts.byPlayer.get(name)
+      return counts.get(name)===1 && !report?.stale && (!report?.status || (!isRuledOut(report.status) && !isAtRisk(report.status)))
+    })
+    const change=replacementDelta(r.starters.filter(k=>row.out.includes(catalog.get(k)!.name)),bench,
+      k=>catalog.get(k)?.position,priced)
+    if(change!=null && change<0) result.estimates.push({rosterId:row.rosterId,points:change,fromWeek:period,toWeek:period})
+  }
   return result
+}
+
+// Price each replacement once, using only exact position matches. Withhold
+// a team estimate when a candidate is unpriced or a vacancy is unresolved.
+export function replacementDelta(out:string[],bench:string[],position:(key:string)=>string|null|undefined,
+  price:(key:string)=>number|undefined){
+  const unused=new Set(bench)
+  let delta=0
+  for(const key of out){
+    const pos=position(key), before=price(key)
+    if(!pos || before==null || !Number.isFinite(before)) return null
+    const pool=[...unused].filter(k=>position(k)===pos)
+    if(!pool.length || pool.some(k=>!Number.isFinite(price(k)))) return null
+    const best=pool.sort((a,b)=>price(b)!-price(a)!)[0]
+    unused.delete(best)
+    delta+=Math.min(0,price(best)!-before)
+  }
+  return delta
 }

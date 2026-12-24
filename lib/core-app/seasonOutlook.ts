@@ -1169,7 +1169,7 @@ export async function getSeasonOutlook(
       const availability = me && league.sport && league.sport !== 'NFL' && p.weeksRemaining
         ? import('../decision-os/playoff-push/availability').then(m=>m.readAvailability({
           leagueId:league.leagueId, sport:league.sport!, platform:league.platform, native:nativeWeeklyLeague(p.league),
-          ids:league.teams.map(t=>t.rosterId), now,
+          ids:league.teams.map(t=>t.rosterId), now, season:league.season, period:p.period, external:p.league.platformLeagueId ?? undefined,
         })).catch(()=>null) : null
       const evidence = me ? import('../decision-os/playoff-push/evidence').then(({ readPushEvidence }) =>
         readPushEvidence(league.leagueId, league.season, league.platform, nativeWeeklyLeague(p.league),

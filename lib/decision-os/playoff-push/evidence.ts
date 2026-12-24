@@ -85,7 +85,7 @@ async function addPositionReports(data:PushEvidence,leagueId:string,seasonYear:n
       where:{rosterId:{in:[...ids]}},select:{rosterId:true,playerId:true,position:true},
     }),
   ])
-  const lines = (roster:string)=>scores.filter(s=>seats.get(s.rosterId)===roster).map(s=>{
+  const lines = (roster:string)=>scores.filter(s=>s.rosterId!=null && seats.get(s.rosterId)===roster).map(s=>{
     const positions=new Set(players.filter(p=>p.rosterId===roster && p.playerId===s.playerId).map(p=>p.position))
     return {...s,position:positions.size===1?[...positions][0]??null:null}
   })

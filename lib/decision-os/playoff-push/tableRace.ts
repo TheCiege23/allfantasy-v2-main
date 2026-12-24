@@ -12,6 +12,7 @@ export type TableRace = {
   nextRank: number | null
   toTie: number | null
   points: number | null
+  scenarios?: { delta:number; rank:number; tied:number }[]
   record: string | null
 }
 
@@ -30,8 +31,18 @@ export function tableRace(rows: Row[], userId: string, mode: TableMode, spots: n
     rows.some(r=>r.pointsFor!==0) && rows.every(a=>!rows.some(b=>b.currentRank!>a.currentRank! && b.pointsFor>a.pointsFor))
   const target = rows.filter(r=>r.currentRank===nextRank)
   const delta = scores && target.length ? Math.min(...target.map(r=>r.pointsFor))-me.pointsFor : 0
+  // Hold rival records fixed. Show a category sensitivity only if the
+  // published order agrees with record percentage throughout the league.
+  const pct=(r:Row,delta=0)=>(r.wins+r.ties/2+Math.max(0,delta))/(r.wins+r.ties+r.losses+Math.abs(delta))
+  const byRecord=mode==='categories' && rows.every(a=>Number.isFinite(pct(a)) &&
+    !rows.some(b=>b.currentRank!>a.currentRank! && pct(b)>pct(a)))
+  const scenarios=scores || byRecord ? [-3,-1,1,3].map(delta=>{
+    const value=byRecord?pct(me,delta):me.pointsFor+delta
+    const others=rows.filter(r=>r!==me).map(r=>byRecord?pct(r):r.pointsFor)
+    return {delta,rank:1+others.filter(x=>x>value).length,tied:others.filter(x=>x===value).length}
+  }) : undefined
   return {
-    mode, rank, size:rows.length, field, nextRank,
+    scenarios, mode, rank, size:rows.length, field, nextRank,
     toTie: delta>0 ? Math.round(delta*100)/100 : null,
     points: scores ? me.pointsFor : null,
     record: mode==='categories' && me.wins+me.losses+me.ties>0 ? [me.wins,me.losses,me.ties].join('–') : null,

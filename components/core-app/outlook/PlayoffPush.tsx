@@ -93,17 +93,24 @@ export function TableRaces({rows}:{rows: import('@/lib/core-app/seasonOutlookSta
     <div className="af-push-grid">{rows.map(row=>{
       const t=row.table
       if (!t || !row.leagueId) return null
-      return <Link key={row.leagueId} className="af-push-art" style={art(row)}
-        href={'/core/standings?league='+encodeURIComponent(row.leagueId)}>
+      return <article key={row.leagueId} className="af-push-art" style={art(row)}>
         <div><small>{row.sport} · {labels[t.mode]}</small>
-          <h3>{row.leagueName}</h3>
+          <h3><Link href={'/core/standings?league='+encodeURIComponent(row.leagueId)}>{row.leagueName} ↗</Link></h3>
           <b>#{t.rank} / {t.size}</b>
           {t.record && <> · {t.record}</>}
           {t.points!=null && <> · {t.points} pts</>}
           {t.field!=null && <p>{copy.spots} · {t.field}</p>}
           {t.toTie!=null && <p>{t.toTie} {copy.toTie} #{t.nextRank}</p>}
+          {!!t.scenarios?.length && <details>
+            <summary>{copy.rankLab}</summary>
+            <p>{t.mode==='categories'?copy.categoryLab:copy.pointLab}</p>
+            {t.scenarios.map(s=><p key={s.delta}>
+              {s.delta>0?'+':''}{s.delta} → #{s.rank}{s.tied>0 && '–'+(s.rank+s.tied)}
+              <progress aria-label={copy.rankLab} max={t.size} value={t.size-s.rank+1}/>
+            </p>)}
+          </details>}
         </div>
-      </Link>
+      </article>
     })}</div>
   </section>
 }
@@ -203,6 +210,9 @@ function Road({l}:{l:OutlookLeague}) {
   const [adjust,setAdjust] = useState(true)
   const bounds = useMemo(()=>winBounds(sim,id,!!l.push?.certified),[sim,id,l.push?.certified])
   const losses = useMemo(()=>{
+    if (l.sport && l.sport!=='NFL') return (l.push?.availability?.estimates ?? []).filter(x=>
+      sim.remaining.some(g=>g.week===x.fromWeek && (g.a===x.rosterId || g.b===x.rosterId)) &&
+      !sim.remaining.some(g=>g.week===x.fromWeek && g.live && (g.a===x.rosterId || g.b===x.rosterId)))
     if (!l.push?.injuriesCurrent || !model.basisWeek || Number(model.basisWeek.season)!==l.season || (l.period!=null && model.basisWeek.week!==l.period)) return []
     const week = model.basisWeek.week
     return model.teams.flatMap(t=>{
@@ -216,7 +226,7 @@ function Road({l}:{l:OutlookLeague}) {
       if (points>=0 || now.unknown.length || now.unfilled.length || full.unfilled.length) return []
       return [{rosterId:t.rosterId,points,fromWeek:week,toWeek:week}]
     })
-  },[model,sim,l.push?.injuriesCurrent,l.season,l.period])
+  },[model,sim,l.sport,l.push?.availability,l.push?.injuriesCurrent,l.season,l.period])
   const [manual,setManual] = useState<typeof losses>([])
   const effects = useMemo(()=>[
     ...(adjust ? losses : []).filter(x=>!manual.some(m=>m.rosterId===x.rosterId && m.fromWeek===x.fromWeek)),
@@ -268,7 +278,7 @@ function Road({l}:{l:OutlookLeague}) {
       <p>{copy.bars}</p>
       <p>{copy.privateScenario}</p>
       {losses.length ? <label><input type="checkbox" checked={adjust} onChange={e=>setAdjust(e.target.checked)}/>
-        {copy.includeAbsences}{model.basisWeek?.week}</label>
+        {copy.includeAbsences}{losses[0].fromWeek}</label>
         : <p>{copy.noAdjustment}</p>}
       {l.sport && l.sport!=='NFL' && <details open={!!availability?.teams.some(t=>t.out.length || t.uncertain.length)}>
         <summary>{copy.availability}</summary>

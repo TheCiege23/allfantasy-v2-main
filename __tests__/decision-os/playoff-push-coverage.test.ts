@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { tableRace } from '../../lib/decision-os/playoff-push/tableRace'
-import { readAvailability } from '../../lib/decision-os/playoff-push/availability'
+import { readAvailability, replacementDelta } from '../../lib/decision-os/playoff-push/availability'
 
 const mocks = vi.hoisted(()=>({
   rosters:vi.fn(), teams:vi.fn(), translate:vi.fn(), injuries:vi.fn(),
@@ -72,4 +72,18 @@ it('rejects a stale roster or feed and hides ambiguous matches',async()=>{
     catalog:new Map(['a','b'].map(k=>[k,{sport:'NBA',name:'a'}])),
   })
   expect((await readAvailability(args)).teams[0]).toMatchObject({missing:2,out:[]})
+})
+
+it('prices a replacement only once and requires sufficient same-position depth',()=>{
+  const price=(k:string)=>({a:30,b:25,c:14,d:12,e:45} as Record<string,number>)[k]
+  const pos=(k:string)=>k==='e'?'C':'G'
+  expect(replacementDelta(['a','b'],['c','d','e'],pos,price)).toBe(-29)
+  expect(replacementDelta(['a','b'],['c','e'],pos,price)).toBeNull()
+  expect(replacementDelta(['a'],['unpriced'],pos,price)).toBeNull()
+})
+it('shows a rank range on ties and withholds incompatible category scenarios',()=>{
+  expect(tableRace(rows,'u1','roto',2)?.scenarios?.at(-1)?.rank).toBe(1)
+  expect(tableRace(rows,'u2','categories',2)?.scenarios?.at(-1)?.rank).toBe(2)
+  expect(tableRace([{...rows[0],wins:0},...rows.slice(1)],'u1','categories',2)?.scenarios).toBeUndefined()
+  expect(tableRace([{...rows[0],pointsFor:27.5},...rows.slice(1)],'u1','roto',2)?.scenarios?.at(-1)?.tied).toBe(1)
 })

@@ -52,13 +52,17 @@ export function NotificationsSettingsPanel({
         subtitle="League-level notification defaults. Delivery still respects each member’s account and device settings."
       />
 
-      {/*
-        🛑 FOUR OF THESE FIVE SWITCHES DID NOTHING (2026-11-15). Trade alerts, waiver results, lineup lock reminders and
-        playoff race were saved and never read by any sender. The first three are each manager's own alerts (an offer
-        to them, their claim, their lineup), so a league-wide switch would hide things members must act on; members
-        already turn them on or off per league in their own notification settings. Only the broadcast switch, which
-        the announcement sender reads, is offered here.
-      */}
+      <label className="block space-y-2">
+        <span>Playoff Push alerts</span>
+        <select className="block w-full rounded-lg bg-slate-900 p-3" disabled={disabled}
+          value={p.playoffRace == null ? 'default' : String(p.playoffRace)}
+          onChange={e=>push({playoffRace:e.target.value==='true'})}>
+          {p.playoffRace == null && <option value="default">Default · AllFantasy on, imports off</option>}
+          <option value="true">On</option>
+          <option value="false">Off</option>
+        </select>
+        <span className="block text-xs text-white/60">Send a clinch or elimination alert when the result is certain. Members can mute matchup results.</span>
+      </label>
       <p className="mb-2 text-[11px] leading-relaxed text-white/40" data-testid="notifications-member-owned">
         Trade, waiver and lineup alerts belong to each manager, who can turn them on or off for this league in their own
         notification settings.
