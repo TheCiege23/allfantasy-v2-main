@@ -41,20 +41,6 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: allfantasy_ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d allfantasy_ci"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     env:
       NEXTAUTH_SECRET: ci-nextauth-secret
       NEXTAUTH_URL: http://127.0.0.1:3000
@@ -68,6 +54,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Start Postgres
+        run: bash scripts/ci/start-postgres.sh 16 "$DATABASE_URL"
 
       - uses: actions/setup-node@v4
         with:

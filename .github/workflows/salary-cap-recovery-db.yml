@@ -28,17 +28,6 @@ jobs:
     name: Salary Cap PostgreSQL recovery
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:18
-        env:
-          POSTGRES_USER: captest
-          POSTGRES_PASSWORD: local-test-only
-          POSTGRES_DB: salary_cap_qa
-        ports: ['56846:5432']
-        options: >-
-          --health-cmd "pg_isready -U captest -d salary_cap_qa"
-          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgresql://captest:local-test-only@127.0.0.1:56846/salary_cap_qa
       DIRECT_URL: postgresql://captest:local-test-only@127.0.0.1:56846/salary_cap_qa
@@ -47,6 +36,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - run: bash scripts/ci/start-postgres.sh 18 "$DATABASE_URL"
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc

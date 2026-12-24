@@ -35,7 +35,9 @@ if [ -z "$image" ]; then
   exit 1
 fi
 
-docker run --detach --name ci-postgres --publish "$port:5432" \
+# POSTGRES_HOST_AUTH_METHOD is the image's own setting. Named without a value, docker passes it on only when the
+# step sets it; `trust` is for a suite whose URL carries no password.
+docker run --detach --name ci-postgres --publish "$port:5432" --env POSTGRES_HOST_AUTH_METHOD \
   --env "POSTGRES_USER=$user" --env "POSTGRES_PASSWORD=$password" --env "POSTGRES_DB=$database" "$image"
 
 # Asked over TCP on purpose: while it creates the database, the image runs a temporary server that answers
