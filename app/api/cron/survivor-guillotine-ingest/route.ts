@@ -27,6 +27,7 @@ function feedOutcome(feed: Feed): SyncJobOutcome {
       games: feed.games ?? 0, officialRecoveries: feed.officialRecoveries?.length ?? 0,
       // Inside the grace window these games are waiting, so the run is healthy; this is where they show.
       ...(feed.officialFailures?.length ? { officialFailures: feed.officialFailures } : {}),
+      ...(feed.waitingForPlayers?.length ? { waitingForPlayers: feed.waitingForPlayers } : {}),
       weeks: snapshots.map(s => ({ week: s.week, fetched: s.fetched, changed: s.changed, removed: s.removed,
         complete: s.complete, correctionsReady: s.correctionsReady })),
     },
