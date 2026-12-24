@@ -1,4 +1,4 @@
-import { isPirateLeague, readPirateRules } from '@/lib/pirate/rules'
+import { isPirateLeague, piratePlayoffStartNote, readPirateRules } from '@/lib/pirate/rules'
 import { STANDINGS_LOCKS_FROM_WEEK } from '@/lib/pirate/balance'
 import { readPirateLockAdvice } from '@/lib/pirate/lockAdvice'
 import { readPirateWeekAction } from '@/lib/pirate/service'
@@ -97,7 +97,7 @@ export async function resolveLeagueIntelligenceGrounding(args: {
         id: leagueId,
         OR: [{ userId }, { teams: { some: { claimedByUserId: userId } } }],
       },
-      select: { name: true, platform: true, platformLeagueId: true, leagueType: true, leagueVariant: true, settings: true },
+      select: { name: true, platform: true, platformLeagueId: true, leagueType: true, leagueVariant: true, season: true, settings: true },
     })
     if (!league) return null
     if (['af', 'manual', 'allfantasy'].includes(league.platform) && isPirateLeague(league)) {
@@ -112,6 +112,7 @@ export async function resolveLeagueIntelligenceGrounding(args: {
         rules.claimTiming === 'before_matchup' ? 'The winner’s private ranked list is used after the result.' : 'The winner can choose a player after the matchup finalizes.',
         trade,
         rules.playoffClaims ? 'Championship bracket matchups can award steals.' : 'Playoff matchups do not award steals.',
+        piratePlayoffStartNote(rules, league.season) ?? '',
         rules.keepLastWeekLocks ? 'A manager who saves no locks keeps last week’s.' : 'Locks do not carry over. A manager who saves none has nobody protected.',
         rules.maxStealsPerSeason ? `Each team may steal at most ${rules.maxStealsPerSeason} players a season.` : '',
         rules.stealCooldownWeeks ? `A team must wait ${rules.stealCooldownWeeks} weeks before stealing from the same team again.` : '',

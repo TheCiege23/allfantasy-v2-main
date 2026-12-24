@@ -12,7 +12,7 @@ vi.mock('@/lib/prisma', () => ({ prisma: { league: { findUnique: h.findUnique } 
 vi.mock('next-auth', () => ({ getServerSession: vi.fn(async () => ({ user: { id: 'commissioner' } })) }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
 vi.mock('@/lib/league-access', () => ({ resolveLeagueMembership: h.membership }))
-vi.mock('@/lib/pirate/service', () => ({ seedPirateClaims: h.seedClaims, getPirateDashboard: h.dashboard }))
+vi.mock('@/lib/pirate/service', () => ({ seedPirateClaims: h.seedClaims, getPirateDashboard: h.dashboard, readPiratePlayoffNote: async () => null }))
 
 import { GET } from '@/app/api/leagues/[leagueId]/pirate/route'
 
@@ -32,7 +32,7 @@ describe('Pirate rules before the season exists', () => {
         claimHours: 24, overflowGraceHours: 18, playoffClaims: true } } } } })
     const response = await GET(new NextRequest('http://localhost/api/leagues/league/pirate?view=rules'), ctx)
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ rules: { exchangeRequiresConsent: false, protectionLimit: 4, selectionHours: 12,
+    expect(await response.json()).toEqual({ playoffStealsNote: null, rules: { playoffClaimsFrom: null, exchangeRequiresConsent: false, protectionLimit: 4, selectionHours: 12,
       claimHours: 24, overflowGraceHours: 18, playoffClaims: true, tradePolicy: 'protected_only',
       claimTiming: 'after_matchup', recoveryProtection: false, stolenPlayersCanBeKept: true, forfeitIllegalLineup: true, weeklyCommissionerSummary: false,
       keepLastWeekLocks: false, autoReverseCorrections: false, maxStealsPerSeason: 0, stealCooldownWeeks: 0, standingsLocks: false } })

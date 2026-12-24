@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { buildWeekKickoffMap } from '@/lib/redraft/lineupLock'
 import { seasonSportToLeagueSport } from '@/lib/season-week/standardSeasonScope'
+import { openPiratePlayoffWeek, readPiratePlayoffRounds } from './playoffRounds'
 
 type PeriodDb = Prisma.TransactionClient
 
@@ -31,10 +32,14 @@ export async function pirateLockAt(sportValue: string, season: number, week: num
 
 export async function pirateScoringPeriod(
   league: { sport: string },
-  season: { id: string; currentWeek: number; totalWeeks: number; season: number },
+  season: { id: string; currentWeek: number; totalWeeks: number; season: number; playoffStartWeek: number },
   db: PeriodDb,
 ) {
   const currentWeek = Math.max(1, season.currentWeek)
+  if (currentWeek >= season.playoffStartWeek) {
+    const week = openPiratePlayoffWeek(currentWeek, await readPiratePlayoffRounds(season, db))
+    return { week, lockAt: await pirateLockAt(league.sport, season.season, week, db) }
+  }
   const matchups = await db.redraftMatchup.findMany({
     where: { seasonId: season.id, week: currentWeek, isMedianMatchup: false },
     select: { status: true, awayRosterId: true },

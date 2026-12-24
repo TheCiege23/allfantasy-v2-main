@@ -18,6 +18,7 @@ export function PirateRulesEditor({ leagueId, onSaved }: { leagueId: string; onS
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [baseline, setBaseline] = useState('')
+  const [playoffNote, setPlayoffNote] = useState<string | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -37,6 +38,7 @@ export function PirateRulesEditor({ leagueId, onSaved }: { leagueId: string; onS
         if (isPirateNativeBaseFormat(body.baseFormat)) { setBase(body.baseFormat); setSavedBase(body.baseFormat) }
         setCanChangeBase(body.canChangeBase === true)
         setBaseline(JSON.stringify(body.rules))
+        setPlayoffNote(typeof body.playoffStealsNote === 'string' ? body.playoffStealsNote : null)
       })
       .catch((cause) => {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not load Pirate rules')
@@ -69,6 +71,7 @@ export function PirateRulesEditor({ leagueId, onSaved }: { leagueId: string; onS
       if (!body.rules) throw new Error('The server did not confirm your Pirate rules. Try saving again.')
       setRules(body.rules as PirateRules)
       setBaseline(JSON.stringify(body.rules))
+      setPlayoffNote(typeof body.playoffStealsNote === 'string' ? body.playoffStealsNote : null)
       if (isPirateNativeBaseFormat(body.baseFormat)) { setBase(body.baseFormat); setSavedBase(body.baseFormat) }
       onSaved?.(body.rules as PirateRules)
       setSaved(true)
@@ -80,6 +83,11 @@ export function PirateRulesEditor({ leagueId, onSaved }: { leagueId: string; onS
       setSaving(false)
     }
   }
+
+  const turningOnPlayoffs = Boolean(rules?.playoffClaims && baseline && !(JSON.parse(baseline) as PirateRules).playoffClaims)
+  const playoffHelp = turningOnPlayoffs
+    ? 'If the playoffs have started, steals begin with the next round, so every team can set locks first.'
+    : rules?.playoffClaims ? playoffNote : null
 
   const inSaveScope = useSaveScopeParticipant(Boolean(rules && baseline && (JSON.stringify(rules) !== baseline || base !== savedBase)), save)
 
@@ -151,10 +159,13 @@ export function PirateRulesEditor({ leagueId, onSaved }: { leagueId: string; onS
             </label>
           ))}
           <label className="pr-well pr-text flex min-h-[52px] items-center gap-3 rounded-xl px-4 text-sm font-semibold">
-            <input type="checkbox" checked={rules.playoffClaims} onChange={(event) => { setRules({ ...rules, playoffClaims: event.target.checked }); setSaved(false) }} className="size-5" style={{ accentColor: 'var(--pr-gold)' }} />
+            <input type="checkbox" aria-describedby="pirate-playoff-help" checked={rules.playoffClaims} onChange={(event) => { setRules({ ...rules, playoffClaims: event.target.checked }); setSaved(false) }} className="size-5 shrink-0" style={{ accentColor: 'var(--pr-gold)' }} />
             Allow steals in playoffs
           </label>
-          <p className="pr-muted text-xs leading-5">Set the playoff start week in Playoff settings.</p>
+          <div id="pirate-playoff-help" className="space-y-1" aria-live="polite">
+            {playoffHelp ? <p className="pr-text text-sm leading-6" data-testid="pirate-playoff-start">{playoffHelp}</p> : null}
+            <p className="pr-muted text-xs leading-5">Set the playoff start week in Playoff settings.</p>
+          </div>
           <details className="pr-well rounded-xl p-4" data-testid="pirate-balance-rules">
             <summary className="pr-text min-h-[44px] cursor-pointer py-2.5 font-semibold">Keep teams even (AF Commissioner)</summary>
             <div className="mt-3 grid gap-4 sm:grid-cols-2">

@@ -435,7 +435,7 @@ export async function scoreActivePlayoffRound(
                   ...stored,
                   games: [...stored.games, ...liveGames.map((g) => ({ ...g, winnerRosterId: null, live: true }))],
                 },
-                live: { homeScore: sum(all, 'homePoints'), awayScore: sum(all, 'awayPoints'), weeks: playedWeeks, updatedAt: scoredAt },
+                live: { homeScore: sum(all, 'homePoints'), awayScore: sum(all, 'awayPoints'), weeks: playedWeeks, sealedWeeks: [...sealed], updatedAt: scoredAt },
               } as Prisma.InputJsonObject,
             },
           })
@@ -479,7 +479,7 @@ export async function scoreActivePlayoffRound(
           data: {
             metadata: {
               ...metadata,
-              live: { homeScore, awayScore, weeks: playedWeeks, updatedAt: scoredAt },
+              live: { homeScore, awayScore, weeks: playedWeeks, sealedWeeks: [...sealed], updatedAt: scoredAt },
             } as Prisma.InputJsonObject,
           },
         })

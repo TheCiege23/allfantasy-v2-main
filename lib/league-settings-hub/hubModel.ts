@@ -16,7 +16,7 @@ import { ODD_TEAM_MEDIAN_LEAGUE_TYPES, isOddTeamCount } from '@/lib/league/oddTe
 import { readExtraMatchupSettings } from '@/lib/redraft/oddTeamExtraMatchupRules'
 import { copyLeagueAvailable, readCopyLeague } from '@/lib/league/copyLeague'
 import { keeperCostOption, resolveKeeperRules } from '@/lib/keeper/keeperRules'
-import { readPirateRules } from '@/lib/pirate/rules'
+import { piratePlayoffStart, readPirateRules } from '@/lib/pirate/rules'
 import { describeByePlan, isNaturalByePlan, naturalByePlan, parseStoredByePlan } from '@/lib/playoff-brackets/byePlan'
 import { maxPlayoffStartWeekForSport } from '@/lib/redraft/regularSeasonCap'
 import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings, type DailyWaiverSchedule } from '@/lib/waivers/dailyWaiverSchedule'
@@ -765,11 +765,12 @@ const PIRATE_TRADING_LABEL = {
  */
 export function buildPirateRuleGroups(p: HubSettingsPayload, opts: { keeper?: boolean } = {}): HubGroup[] {
   const rules = readPirateRules(p.settingsSnapshot ?? {})
+  const playoffStart = piratePlayoffStart(rules, p.league?.season)
   const rows: HubRow[] = [
     { key: 'pirateLocks', label: 'Locks per team', value: plural(rules.protectionLimit, 'player') },
     { key: 'pirateSelection', label: 'Time to pick a player', value: plural(rules.selectionHours, 'hour') },
     { key: 'pirateClaim', label: 'Time to answer a claim', value: plural(rules.claimHours, 'hour') },
-    { key: 'piratePlayoffs', label: 'Steals in playoffs', value: yesNo(rules.playoffClaims) },
+    { key: 'piratePlayoffs', label: 'Steals in playoffs', value: !playoffStart ? yesNo(rules.playoffClaims) : playoffStart.week == null ? 'From next season' : `From Week ${playoffStart.week}` },
     { key: 'pirateTrading', label: 'Voluntary trading', value: PIRATE_TRADING_LABEL[rules.tradePolicy] },
   ]
   if (opts.keeper) rows.push({ key: 'pirateKeepStolen', label: 'Stolen players can be kept', value: yesNo(rules.stolenPlayersCanBeKept) })

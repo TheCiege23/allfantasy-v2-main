@@ -3,10 +3,13 @@ import { createHash } from 'node:crypto'
 import { prisma } from '@/lib/prisma'
 import { addPlayerToRosterData, removePlayerFromRosterData } from '@/lib/waiver-wire/roster-utils'
 import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
-import { lastWeekOfPlayoffRound, readChampionshipLength } from '@/lib/playoff-runtime/playoffRoundWeeks'
-import { isPirateHistorySeason, isPirateLeague, isProtectionLocked, PIRATE_PROTECTION_MAX, pirateClaimsEnabled, protectedIds, readPirateRules } from './rules'
+import {
+  isPirateHistorySeason, isPirateLeague, isProtectionLocked, PIRATE_PROTECTION_MAX, pirateClaimsEnabled, piratePlayoffStartNote,
+  pirateStealsResumeWeek, protectedIds, readPirateRules, type PiratePlayoffStart, type PirateRules,
+} from './rules'
 import { PRE_LEAGUE_MATCHUP_TYPE } from '@/lib/redraft/preLeagueWeeksRules'
 import { pirateLockAt, pirateScoringPeriod } from './period'
+import { piratePlayoffResult, readPiratePlayoffRounds } from './playoffRounds'
 import { readPiratePlayerPresentation } from './playerPresentation'
 import { piratePeriodRecordId, pirateRecordedPlayers, pirateRosterAtLock } from './periodLedger'
 import { hasStealLimits, lockLimitForStanding, readUsedSteals, stealLimitReason } from './balance'
@@ -91,18 +94,25 @@ export async function pirateWindowEnd(input: {
  * week it was won. Measured from its own week, the next lock is long past and nothing would shorten them.
  */
 async function reopenedWindowWeek(claimWeek: number, league: { sport: string }, season: {
-  id: string; currentWeek: number; totalWeeks: number; season: number
+  id: string; currentWeek: number; totalWeeks: number; season: number; playoffStartWeek: number
 }, now: Date, db: Prisma.TransactionClient) {
   const period = await pirateScoringPeriod(league, season, db)
   return Math.max(claimWeek, isProtectionLocked(period.lockAt, now) ? period.week : period.week - 1)
 }
 
 /** Why no steal can be reopened now, or null. Steals end with the regular season unless the league plays them on. */
-function stealsOverReason(state: { enabled: boolean; lockAt: Date | null }, seasonStatus: string, now: Date): string | null {
+function stealsOverReason(
+  state: Pick<Awaited<ReturnType<typeof pirateWeekState>>, 'enabled' | 'lockAt' | 'week' | 'season' | 'rules'>,
+  seasonStatus: string, now: Date,
+): string | null {
   if (seasonStatus === 'complete') return 'The season is over, so this steal can’t be reopened.'
   // The last regular-season week can still be put right before the first playoff game, with time to pick and answer.
   const timeLeft = state.lockAt ? state.lockAt.getTime() - now.getTime() : 0
-  if (!state.enabled && timeLeft < SELECTION_FLOOR_MS + RESPONSE_FLOOR_MS) return 'Steals ended with the regular season.'
+  const playoffsBegan = state.week > state.season.playoffStartWeek || timeLeft < SELECTION_FLOOR_MS + RESPONSE_FLOOR_MS
+  if (!state.enabled && playoffsBegan) {
+    const back = pirateStealsResumeWeek(state.week, state.season, state.rules)
+    return back ? `Steals are paused until Week ${back}. Reopen this one then.` : 'Steals ended with the regular season.'
+  }
   return null
 }
 
@@ -112,10 +122,45 @@ export async function pirateWeekState(leagueId: string, db: Db = prisma) {
   const period = await pirateScoringPeriod(league, season, db)
   const rules = readPirateRules(league.settings)
   const enabled = canRunSeasonForSport(league.sport, season.season) &&
-    pirateClaimsEnabled(period.week, season.playoffStartWeek, rules)
+    pirateClaimsEnabled(period.week, season, rules)
   return { league, season, ...period, rules, enabled }
 }
 
+/**
+ * Where steals begin for a commissioner switching playoff steals on now. While they are off, locks are closed, so a
+ * round already under way would be played with nobody able to protect anyone: steals start with the first round
+ * nobody has started. Null when no round has started, so the whole postseason counts.
+ */
+export async function piratePlayoffStealsStart(leagueId: string, now = new Date(), db: Db = prisma): Promise<PiratePlayoffStart | null> {
+  const [league, season] = await Promise.all([
+    db.league.findUnique({ where: { id: leagueId }, select: { sport: true } }),
+    db.redraftSeason.findFirst({
+      where: { leagueId }, orderBy: [{ season: 'desc' }, { createdAt: 'desc' }],
+      select: { id: true, season: true, status: true, currentWeek: true, totalWeeks: true, playoffStartWeek: true },
+    }),
+  ])
+  if (!league || !season) return null
+  const none = { season: season.season, week: null }
+  if (season.status === 'complete') return none
+  const period = await pirateScoringPeriod(league, season, db)
+  const rounds = await readPiratePlayoffRounds(season, db)
+  for (const { weeks: [first] } of rounds) {
+    if (first < period.week) continue
+    const lockAt = first === period.week ? period.lockAt : await pirateLockAt(league.sport, season.season, first, db)
+    // A later round with no schedule yet has not started. The week being played with none is closed, as its locks are.
+    const started = first === period.week ? isProtectionLocked(lockAt, now) : Boolean(lockAt && lockAt <= now)
+    if (!started) return first === rounds[0].weeks[0] ? null : { season: season.season, week: first }
+  }
+  return rounds.length ? none : null
+}
+
+/** The rules screen's sentence about a postseason that pays steals for only some of its rounds. */
+export async function readPiratePlayoffNote(leagueId: string, rules: PirateRules, db: Db = prisma): Promise<string | null> {
+  const latest = await db.redraftSeason.findFirst({
+    where: { leagueId }, orderBy: [{ season: 'desc' }, { createdAt: 'desc' }], select: { season: true },
+  })
+  return piratePlayoffStartNote(rules, latest?.season)
+}
 
 export async function readPirateWeekAction(leagueId: string, userId: string, now = new Date(), db: Db = prisma) {
   const latest = await db.redraftSeason.findFirst({
@@ -351,23 +396,25 @@ export async function seedPirateClaims(leagueId: string, db: Db = prisma) {
     },
     select: { id: true, week: true, homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true },
   })
-  const finalRound = rules.playoffClaims ? await db.redraftPlayoffRound.findFirst({
-    where: { seasonId: season.id, roundNumber: { lt: 100 } }, orderBy: { roundNumber: 'desc' }, select: { roundNumber: true },
-  }) : null
+  const roundWeeks = new Map(rules.playoffClaims
+    ? (await readPiratePlayoffRounds(season, db)).map((round) => [round.roundNumber, round.weeks] as const) : [])
   const playoff = rules.playoffClaims ? await db.redraftPlayoffMatchup.findMany({
     where: { seasonId: season.id, status: 'final', homeRosterId: { not: null }, awayRosterId: { not: null },
       round: { roundNumber: { lt: 100 } } },
-    select: { id: true, homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true,
+    select: { id: true, homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true, metadata: true,
       round: { select: { roundNumber: true } } },
   }) : []
-  const candidates = [
-    ...regular.map((matchup) => ({ ...matchup, playoffMatchupId: null as string | null, matchupId: matchup.id as string | null })),
-    ...playoff.map((matchup) => ({ ...matchup,
-      week: lastWeekOfPlayoffRound({ playoffStartWeek: season.playoffStartWeek,
-        roundNumber: matchup.round.roundNumber, weeksPerRound: league.playoffWeeksPerRound,
-        finalRoundNumber: finalRound?.roundNumber, championshipLength: readChampionshipLength(league.settings) }),
-      matchupId: null as string | null, playoffMatchupId: matchup.id as string | null,
-    })),
+  const finals = [
+    ...regular.map((matchup) => ({ ...matchup, roundStart: matchup.week,
+      playoffMatchupId: null as string | null, matchupId: matchup.id as string | null })),
+    ...playoff.flatMap((matchup) => {
+      const weeks = roundWeeks.get(matchup.round.roundNumber)
+      if (!weeks) return []
+      const { homeScore, awayScore, decidedWeek } = piratePlayoffResult(matchup)
+      return [{ id: matchup.id, homeRosterId: matchup.homeRosterId, awayRosterId: matchup.awayRosterId, homeScore, awayScore,
+        week: decidedWeek ?? weeks[weeks.length - 1], roundStart: weeks[0],
+        matchupId: null as string | null, playoffMatchupId: matchup.id as string | null }]
+    }),
   ]
   const existing = await db.pirateClaim.findMany({
     where: { leagueId, seasonId: season.id,
@@ -376,6 +423,10 @@ export async function seedPirateClaims(leagueId: string, db: Db = prisma) {
     select: { matchupId: true, playoffMatchupId: true, claimCycle: true, status: true },
   })
   const keyOf = (claim: { matchupId: string | null; playoffMatchupId: string | null }) => claim.matchupId ?? claim.playoffMatchupId
+  // A round that began before playoff steals were switched on pays none. A game that already paid one stays, so a
+  // score correction can still replace its steal.
+  const paid = new Set(existing.map(keyOf))
+  const candidates = finals.filter((matchup) => paid.has(matchup.id) || pirateClaimsEnabled(matchup.roundStart, season, rules))
   const blocked = new Set(existing.filter((claim) => !['reversed', 'score_corrected'].includes(claim.status)).map(keyOf))
   const now = new Date()
   const selectionDeadlineByWeek = new Map<number, Date>()
@@ -419,7 +470,12 @@ type ClaimMatchupRef = { matchupId: string | null; playoffMatchupId: string | nu
 
 export async function readClaimMatchup(claim: ClaimMatchupRef, db: Db) {
   const select = { status: true, homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true } as const
-  if (claim.playoffMatchupId) return db.redraftPlayoffMatchup.findUnique({ where: { id: claim.playoffMatchupId }, select })
+  if (claim.playoffMatchupId) {
+    const game = await db.redraftPlayoffMatchup.findUnique({ where: { id: claim.playoffMatchupId }, select: { ...select, metadata: true } })
+    if (!game) return null
+    const { homeScore, awayScore } = piratePlayoffResult(game)
+    return { status: game.status, homeRosterId: game.homeRosterId, awayRosterId: game.awayRosterId, homeScore, awayScore }
+  }
   if (!claim.matchupId) return null
   const game = await db.redraftMatchup.findUnique({ where: { id: claim.matchupId }, select: { ...select, type: true } })
   return game?.type === PRE_LEAGUE_MATCHUP_TYPE ? null : game
@@ -428,7 +484,7 @@ export async function readClaimMatchup(claim: ClaimMatchupRef, db: Db) {
 export async function readPirateRosterProtections(leagueId: string, actor: string, requestedWeek: number | null, db: Db = prisma) {
   const state = await pirateWeekState(leagueId, db)
   const week = requestedWeek ?? state.week
-  if (week > state.week || !pirateClaimsEnabled(week, state.season.playoffStartWeek, state.rules)) return { week, playerIds: [] }
+  if (week > state.week || !pirateClaimsEnabled(week, state.season, state.rules)) return { week, playerIds: [] }
   const lock = week === state.week ? state.lockAt : await pirateLockAt(state.league.sport, state.season.season, week, db)
   const publicLocks = Boolean(lock && isProtectionLocked(lock))
   const own = publicLocks && requestedWeek !== null ? null : await db.redraftRoster.findFirst({ where: { seasonId: state.season.id, ownerId: actor }, select: { id: true } })
@@ -743,7 +799,7 @@ async function selectPirateClaimInternal(input: {
     if (!offered) refusal('The offered player is not on your roster.')
   }
   const season = await db.redraftSeason.findUnique({
-    where: { id: claim.seasonId }, select: { id: true, season: true, currentWeek: true, totalWeeks: true },
+    where: { id: claim.seasonId }, select: { id: true, season: true, currentWeek: true, totalWeeks: true, playoffStartWeek: true },
   })
   const deadlineAt = season
     ? await pirateWindowEnd({ sport: league.sport, season: season.season, totalWeeks: season.totalWeeks,
@@ -941,7 +997,7 @@ export async function settlePirateClaim(input: {
     const league = await tx.league.findUniqueOrThrow({ where: { id: claim.leagueId }, select: { sport: true, settings: true, rosterSize: true } })
     const season = await tx.redraftSeason.findUniqueOrThrow({
       where: { id: claim.seasonId },
-      select: { id: true, season: true, currentWeek: true, totalWeeks: true, status: true },
+      select: { id: true, season: true, currentWeek: true, totalWeeks: true, playoffStartWeek: true, status: true },
     })
     const matchup = await readClaimMatchup(claim, tx as unknown as Db)
     if (!matchup || matchup.status !== 'final' || winnerOfMatchup(matchup) !== claim.winnerRosterId) {

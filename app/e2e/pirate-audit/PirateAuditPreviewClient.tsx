@@ -13,7 +13,8 @@ import {
   buildDraftGroups, buildGeneralGroups, buildNotificationGroups, buildPirateRuleGroups, buildTypeRuleGroups, buildWaiverGroups,
   resolveHubKind, type HubSettingsPayload,
 } from '@/lib/league-settings-hub/hubModel'
-import { readPirateRules } from '@/lib/pirate/rules'
+import { piratePlayoffStartNote, readPirateRules } from '@/lib/pirate/rules'
+import { PirateRulesEditor } from '@/components/league-settings/home/PirateRulesEditor'
 import { pirateState } from '@/lib/pirate/demo'
 import { MISSED_PICK_NOTE } from '@/lib/pirate/missedSteal'
 import '@/components/core-app/af-core.css'
@@ -119,11 +120,25 @@ function missedDeck(state: string) {
   const deck = pirateState('winner')
   const [open] = deck.claims
   const [mine, rival, other] = deck.rosters.map((roster) => roster.id)
-  const missed = { ...open, status: 'passed', selectionDeadlineAt: null, resolutionNote: MISSED_PICK_NOTE, missedSteal: true }
+  const missed = { ...open, status: 'passed', selectionDeadlineAt: null as string | null, resolutionNote: MISSED_PICK_NOTE, missedSteal: true }
   const claims = state === 'manager' ? [missed]
     : [{ ...missed, winnerRosterId: other, loserRosterId: rival }, { ...missed, id: 'c0', week: 4, winnerRosterId: rival, loserRosterId: mine }]
   if (reopened || state === 'reopened') claims[0] = { ...claims[0], status: 'awaiting_selection', selectionDeadlineAt: open.selectionDeadlineAt, missedSteal: false }
   return { ...deck, lineupPreviews: {}, claims }
+}
+
+// ── Playoff steals: the rules screen before and after the switch, and the Deck while the first round waits. ──
+function playoffRules(state: string) {
+  const on = state !== 'before'
+  return readPirateRules({ pirate: { protectionLimit: 3, keepLastWeekLocks: true, playoffClaims: on,
+    ...(on ? { playoffClaimsFrom: { season: 2026, week: state === 'none-left' ? null : 16 } } : {}) } })
+}
+function playoffDeck(state: string) {
+  const deck = pirateState('quiet')
+  const open = state === 'deck-open'
+  return { ...deck, rules: playoffRules(state), season: { season: 2026, playoffStartWeek: 15 }, week: open ? 16 : 15,
+    lockAt: open ? deck.lockAt : new Date(Date.now() - 2 * 3_600_000).toISOString(),
+    canEditProtections: open, protectionsEnabled: open, protections: [], claims: [] }
 }
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -162,6 +177,11 @@ function installFetch(part: string, state: string) {
         return json({ message: 'Steal reopened. We’re letting both managers know.' })
       }
       if (path.endsWith('/pirate')) return json(missedDeck(state))
+    }
+    if (part === 'playoffs' && path.endsWith('/pirate')) {
+      if (state.startsWith('deck')) return json(url.searchParams.get('view') === 'week' ? { action: null } : playoffDeck(state))
+      const rules = playoffRules((init?.method ?? 'GET') === 'GET' ? state : 'saved')
+      return json({ rules, playoffStealsNote: piratePlayoffStartNote(rules, 2026) })
     }
     if (part === 'grades' && path.endsWith('/draft/recap')) {
       if (state === 'loading') return new Promise<Response>(() => undefined)
@@ -206,6 +226,9 @@ export default function PirateAuditPreviewClient({ part, state }: { part: string
       )
     : part === 'crown' ? <PirateActionLauncher leagueId="pirate-audit" primary="steal" live home onSelectTab={noop} />
     : part === 'missed' ? <PirateHome leagueId="pirate-audit" isCommissioner={state !== 'manager'} />
+    : part === 'playoffs' ? (state.startsWith('deck')
+        ? <PirateHome leagueId="pirate-audit" isCommissioner={state !== 'deck-manager'} />
+        : <PirateRulesEditor leagueId="pirate-audit" />)
     : part === 'grades' ? (
         <div className="af-draft-dark">
           <PostDraftView leagueId="pirate-audit" leagueName="Plunder Bay" sport="NFL" session={session as never} currentUserRosterId="r1" slotOrder={slotOrder as never} />
