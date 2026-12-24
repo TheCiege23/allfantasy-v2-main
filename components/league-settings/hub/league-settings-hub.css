@@ -236,6 +236,7 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
 }
 .af-lsh-avatar { width: 52px; height: 52px; flex: none; border-radius: 14px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--lsh-raised); border: 1px solid var(--lsh-line); color: var(--lsh-accent-ink); font-weight: 800; font-size: 17px; }
 .af-lsh-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.af-lsh-skin-swatch { flex: none; width: 64px; height: 44px; border-radius: 10px; border: 1px solid var(--lsh-line); background-position: center; background-size: cover; }
 .af-lsh-head-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .af-lsh-head-copy h1 {
   margin: 0;

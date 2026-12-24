@@ -111,6 +111,13 @@ export const LEAGUE_CUSTOM_SKIN_COPY: Record<LeagueCustomSkin, LeagueCustomSkinC
   },
 }
 
+/** A skin's preview swatch: its colours laid over the league's own art, or the art alone for the standard look. */
+export function leagueSkinSwatchStyle(skin: LeagueCustomSkin | null, art: string): { backgroundImage: string; backgroundBlendMode?: string } {
+  return skin
+    ? { backgroundImage: `${LEAGUE_CUSTOM_SKIN_COPY[skin].swatch}, url('${art}')`, backgroundBlendMode: 'normal, color, normal' }
+    : { backgroundImage: `url('${art}')` }
+}
+
 type LeagueArtFields = Parameters<typeof resolveLeagueConceptIntroKey>[0]
 
 /**

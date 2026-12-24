@@ -27,7 +27,7 @@ export function hubTabForSubPage(id: SettingsSubPageId | null): HubTabId {
     case 'tournament-rules':
       return 'hub'
     default:
-      // general, format, roster, scoring, draft, waivers, trades, af-options, playoffs, divisions, the format
+      // general, skin, format, roster, scoring, draft, waivers, trades, af-options, playoffs, divisions, the format
       // pages, delete-league — and null (open Settings with no editor).
       return 'setup'
   }

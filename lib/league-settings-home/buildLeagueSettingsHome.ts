@@ -30,6 +30,8 @@ export type SettingsSubPageId =
   | 'pirate-rules'
   /** King of the Hill: the crown rule, the King's bonus and what a dethroned King loses (lib/king-of-the-hill). */
   | 'koth-rules'
+  /** The look the commissioner picks for the league (lib/league/leagueCustomSkin.ts). */
+  | 'skin'
   /** AllFantasy-only rules with no other native editor: the odd-team extra matchup and keeper rules (Phase C2). */
   | 'af-options'
   | 'playoffs'

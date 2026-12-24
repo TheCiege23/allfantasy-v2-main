@@ -61,6 +61,7 @@ import { LeagueSettingsHubView, type HubDirectEditor, type HubInlineEditor, type
 import { isLeagueEligibleForDispersalDraft } from '@/lib/league/dispersal-draft-eligibility'
 import type { ReactNode } from 'react'
 import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
+import { leagueConceptArtUrl, readLeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 
 const COMMISSIONER_NOTES_KEY = 'commissioner_notes'
 
@@ -229,6 +230,15 @@ export function LeagueSettingsHub({
     })
     return () => { live = false }
   }, [leagueId, loadSettings, refreshKey])
+
+  // An editor on this page saved: show the new value now, not only after its Done.
+  useEffect(() => {
+    const onSaved = (event: Event) => {
+      if ((event as CustomEvent<{ leagueId?: string }>).detail?.leagueId === leagueId) void loadSettings()
+    }
+    window.addEventListener('af:league-settings-saved', onSaved)
+    return () => window.removeEventListener('af:league-settings-saved', onSaved)
+  }, [leagueId, loadSettings])
 
   const teams = useMemo(() => payload?.league?.teams ?? [], [payload])
   const myTeam = useMemo(() => teams.find((t) => t.claimedByUserId === userId) ?? null, [teams, userId])
@@ -533,6 +543,9 @@ export function LeagueSettingsHub({
     // Past seasons only: the season being played is left out (lib/league-settings-hub/recordBookModel.ts).
     const seasons = pastSeasonsFor(history?.seasons)
     const draftRow = (p?.settings ?? {}) as Record<string, unknown>
+    const pl = (p?.league ?? {}) as Record<string, unknown>
+    // The fresh read first; the page's own copy only fills in until it arrives. With neither, the look is not known.
+    const skinSettings = p?.settingsSnapshot ?? league.settings ?? null
     const preset = (p?.league?.scoring as string | undefined) ?? p?.scoringConfig?.formatType ?? null
 
     return {
@@ -545,6 +558,17 @@ export function LeagueSettingsHub({
         leagueVariant: (league.leagueVariant ?? p?.league?.leagueVariant ?? null) as string | null,
         settings: league.settings ?? p?.league?.settings ?? null,
       }),
+      leagueSkin: !native || (p === null && !skinSettings) ? null : !skinSettings ? undefined : {
+        current: readLeagueCustomSkin(skinSettings),
+        art: leagueConceptArtUrl({
+          leagueType: (league.leagueType ?? pl.leagueType ?? null) as string | null,
+          leagueVariant: (league.leagueVariant ?? pl.leagueVariant ?? null) as string | null,
+          settings: skinSettings,
+          isDynasty: (league.isDynasty ?? pl.isDynasty ?? null) as boolean | null,
+          guillotineMode: (league.guillotineMode ?? pl.guillotineMode ?? null) as boolean | null,
+          bestBallMode: (league.bestBallMode ?? pl.bestBallMode ?? null) as boolean | null,
+        }),
+      },
       leagueName: (p?.league?.name as string | undefined) ?? league.name ?? 'League',
       leagueAvatarUrl: (p?.league?.logoUrl as string | undefined) ?? league.logoUrl ?? league.avatarUrl ?? null,
       sport,

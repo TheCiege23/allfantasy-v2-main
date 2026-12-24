@@ -23,6 +23,7 @@ import { JoinRequestsSlot } from '@/components/league-settings/hub/JoinRequestsS
 import { HubCsvDownload } from '@/components/league-settings/hub/HubCsvDownload'
 import { LeagueRecords, LeagueRivalries } from '@/components/league-settings/hub/LeagueRecordsRivalries'
 import { LeagueDocs } from '@/components/league-settings/hub/LeagueDocs'
+import { leagueConceptArtUrl, readLeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 import type { LeagueDocsView } from '@/lib/league-docs/leagueDocs'
 import { previewLeagueH2H } from './h2hPreviewFixture'
 import { pastSeasonsFor } from '@/lib/league-settings-hub/recordBookModel'
@@ -148,7 +149,10 @@ export function HubPreviewClient({
   embedded = false,
   inline = false,
   setup = false,
+  skin = null,
 }: {
+  /** `?skin=cyberpunk`: the league's picked skin. */
+  skin?: string | null
   /** `?inline=1`: edit in place, as a redraft league's Settings tab does, with the real editors. */
   inline?: boolean
   /** `?setup=1`: before the draft (the 5-decisions card heads the Commissioner Hub). */
@@ -171,12 +175,12 @@ export function HubPreviewClient({
   // The real editors, fed a fixture league. Their reads and saves go to the dev server (stubbed by the e2e spec).
   const editorCtx = useMemo(() => {
     const fixture = fixturePayload('redraft', native).league as Record<string, unknown>
-    const league = { ...fixture, id: 'kn-2026', name: 'Kingdom North', sport, platform: 'allfantasy', platformLeagueId: 'kn-2026', leagueSize: 12, userId: 'u-commish', settings: {}, teams: [] }
+    const league = { ...fixture, id: 'kn-2026', name: 'Kingdom North', sport, platform: 'allfantasy', platformLeagueId: 'kn-2026', leagueSize: 12, userId: 'u-commish', settings: skin ? { af_league_skin: skin } : {}, teams: [] }
     return {
       league, displayLeague: league, userId: 'u-commish', userTeam: null, sleeperLeagueId: null, platformLeagueId: 'kn-2026',
       isCommissioner: commish, isHeadCommissioner: commish, sleeperMemberMap: {}, onGoToDraftTab: () => {}, commissionerToolsView: null,
     } as unknown as SubPanelContext
-  }, [native, sport, commish])
+  }, [native, sport, commish, skin])
   const inlineEditor = useMemo<HubInlineEditor | undefined>(() => {
     if (!inline) return undefined
     return { canInline: (panel) => inlineSubPageFor(panel) != null, render: (panel) => <InlineSettingsEditor ctx={editorCtx} panel={panel} /> }
@@ -195,6 +199,7 @@ export function HubPreviewClient({
     return {
       leagueId: 'kn-2026', kind, leagueName: 'Kingdom North', leagueAvatarUrl: null, sport, season: 2026,
       teamCount: Number(p.league?.teamCount), leagueArt: null, canEdit: commish, isHeadCommissioner: commish, importedFrom,
+      leagueSkin: { current: readLeagueCustomSkin({ af_league_skin: skin }), art: leagueConceptArtUrl({ leagueType: kind }) },
       myTeam: { name: 'Ghost Protocol', avatarUrl: null },
       notifications: { groups, on, leagueEnabled: leagueOn },
       general: buildGeneralGroups(p, kind), waivers: buildWaiverGroups(p, kind), typeRules: buildTypeRuleGroups(p, kind),
@@ -290,7 +295,7 @@ export function HubPreviewClient({
         })),
       },
     }
-  }, [kind, commish, muted, leagueOn, co, note, native, sport, sf, importedFrom])
+  }, [kind, commish, muted, leagueOn, co, note, native, sport, sf, importedFrom, skin])
 
   const hub = (
     <LeagueSettingsHubView

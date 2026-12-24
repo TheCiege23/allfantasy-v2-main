@@ -60,6 +60,7 @@ const INLINE_SUB_PAGES: ReadonlySet<SettingsSubPageId> = new Set<SettingsSubPage
   'guillotine-chop-rules',
   'pirate-rules',
   'koth-rules',
+  'skin',
   'survivor-tribes',
   'zombie-rules',
   'zombie-tools',

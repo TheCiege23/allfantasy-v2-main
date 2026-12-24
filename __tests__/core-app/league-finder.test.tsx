@@ -71,6 +71,21 @@ it('asks the native hub to reveal the door without saving a new preference', () 
   expect(screen.getByText('Managers').closest('details')).not.toHaveAttribute('open')
 })
 
+it('finds a tool by its row inside a closed door, and opens that door', () => {
+  const reveal = vi.fn(), open = vi.fn()
+  render(<div data-find-scope=""><LeagueFinder mode="tools" onDoor={reveal} />
+    <details className="af-lsh-door" data-door="rules"><summary className="af-lsh-door-head"><span>Rules and settings</span></summary>
+      <button className="af-lsh-row af-lsh-nav" onClick={open}><span className="af-lsh-row-copy"><span>League skin</span><span>Pick the look</span></span></button>
+    </details>
+  </div>)
+  const input = screen.getByRole('textbox')
+  fireEvent.change(input, {target:{value:'skin'}})
+  expect(screen.getByRole('status')).toHaveTextContent('1 match')
+  fireEvent.keyDown(input, {key:'Enter'})
+  expect(reveal).toHaveBeenCalledWith('rules')
+  expect(open).not.toHaveBeenCalled()
+})
+
 it('keeps commissioner section links available without competing with search results', () => {
   render(<LeagueFinder mode="tools"><a href="#weekly">Weekly</a></LeagueFinder>)
   const toggle = screen.getByText('Browse sections')

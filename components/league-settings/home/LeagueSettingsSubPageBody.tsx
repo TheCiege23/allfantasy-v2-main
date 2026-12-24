@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 import type { SubPanelContext } from '@/app/league/[leagueId]/components/LeagueSettingsSubPanels'
 import type { SettingsSubPageId } from '@/lib/league-settings-home/buildLeagueSettingsHome'
 import { GeneralTab } from '@/components/league-settings/tabs/GeneralTab'
+import { SkinTab } from '@/components/league-settings/tabs/SkinTab'
 import { ConceptRulesTab } from '@/components/league-settings/tabs/ConceptRulesTab'
 import { RostersTab } from '@/components/league-settings/tabs/RostersTab'
 import { ScoringTab } from '@/components/league-settings/tabs/ScoringTab'
@@ -47,6 +48,9 @@ export function LeagueSettingsSubPageBody({
   switch (id) {
     case 'general':
       body = <GeneralTab {...props} showWaivers={false} />
+      break
+    case 'skin':
+      body = <SkinTab {...props} />
       break
     case 'format':
       body = <ConceptRulesTab {...props} />
