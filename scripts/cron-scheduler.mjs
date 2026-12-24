@@ -23,9 +23,9 @@
  * compare against the GitHub runs — and it means deploying this service cannot double-fire
  * anything while the workflows are still live. Going live and disabling the workflows is one step.
  *
- * A RESTART DOES NOT LOSE A DAILY JOB. On start, the daily firings of the last 12 hours are handed to
- * the dispatcher again with --catchup; it sends only the jobs the worker has no record of sending.
- * See scripts/cron-ledger.mjs. Hourly and six-hourly jobs are not caught up: they fire again soon.
+ * A RESTART DOES NOT LOSE A DAILY OR SIX-HOURLY JOB. On start, their firings of the last 12 hours are
+ * handed to the dispatcher again with --catchup; it sends only the jobs the worker has no record of
+ * sending. See scripts/cron-ledger.mjs. Hourly jobs are not caught up: they fire again soon.
  *
  * Env: CRON_SCHEDULER_LIVE ('1' = send requests), APP_URL, CRON_SECRET (required when live),
  * CRON_CATCHUP_DELAY_MS (tests only).
@@ -38,7 +38,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { reapOnce } from './cron-build-reaper.mjs'
-import { catchUp, CATCHUP_DELAY_MS, recentDailySlots } from './cron-ledger.mjs'
+import { catchUp, CATCHUP_DELAY_MS, missableSlots } from './cron-ledger.mjs'
 import { readCronSchedule, slowTierSchedules } from './cron-tier.mjs'
 import { catchupOnce } from './worker-release-catchup.mjs'
 
@@ -100,7 +100,7 @@ export function dueSchedules(compiled, date) {
   return compiled.filter((c) => c.matches(date)).map((c) => c.expr)
 }
 
-/** The dispatcher's arguments for one firing. `--slot` is what lets a daily job be recorded as sent. */
+/** The dispatcher's arguments for one firing. `--slot` is what lets a job be recorded as sent. */
 export function dispatchArgs(expr, slot, { live, catchup = false }) {
   return ['--schedule', expr, '--slot', slot.toISOString(), ...(catchup ? ['--catchup'] : []), ...(live ? [] : ['--dry-run'])]
 }
@@ -191,11 +191,11 @@ async function slowTier(live, compiled) {
   }
 }
 
-/** Once per start: the daily jobs the previous scheduler never got to. */
-async function catchUpDaily(compiled, startedAt) {
-  const slots = recentDailySlots(compiled, startedAt)
+/** Once per start: the jobs the previous scheduler never got to. */
+async function catchUpMissed(compiled, startedAt) {
+  const slots = missableSlots(compiled, startedAt)
   if (!slots.length) return
-  log(`[catch-up] checking ${slots.length} daily firing(s) since ${slots[0].slot.toISOString()}`)
+  log(`[catch-up] checking ${slots.length} firing(s) since ${slots[0].slot.toISOString()}`)
   await sleep(Number(process.env.CRON_CATCHUP_DELAY_MS ?? CATCHUP_DELAY_MS))
   const left = await catchUp({
     slots,
@@ -258,7 +258,7 @@ async function main() {
   // `new Date()` AFTER slowTier has picked its first minute, so no minute falls between the two. One
   // that lands in both is sent once: the claim settles it.
   const loops = [fastTier(live), slowTier(live, compiled), reaperLoop(), catchupLoop()]
-  if (live) loops.push(catchUpDaily(compiled, new Date()))
+  if (live) loops.push(catchUpMissed(compiled, new Date()))
   await Promise.all(loops)
   // Only reachable once stopping; let in-flight children finish inside the grace period.
   while (children.size) await sleep(250)
