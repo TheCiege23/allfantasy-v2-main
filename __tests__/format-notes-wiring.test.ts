@@ -68,10 +68,10 @@ describe('⚠ what a format CANNOT see is stated, not guessed', () => {
     expect(SRC).toContain('could not place both managers in a tribe')
   })
 
-  it('king of the hill does not pretend to know who wears the crown', () => {
-    // The crown is on file now, but this builder is not handed the viewer's roster: it writes to the challenger.
-    expect(SRC).toContain('THIS BUILDER IS NOT TOLD WHO WEARS THE CROWN')
-    expect(SRC).toContain('dethroneNote({ viewerIsKing: false,')
+  it('king of the hill reads who wears the crown, instead of writing to the challenger every time', () => {
+    // What it says for each team is covered in __tests__/king-of-the-hill/koth-trade-grade.test.ts.
+    expect(SRC).toContain('readKingOfTheHillStatus(')
+    expect(SRC).toContain('dethroneNote({ viewerIsKing,')
   })
 
   it('⚠ pirate now READS protections, and distinguishes absent from empty', () => {

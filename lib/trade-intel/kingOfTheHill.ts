@@ -166,6 +166,12 @@ export function dethroneNote(args: {
     : `${who} holds ${prize}. A dethroned King keeps their players in this league, so taking the crown is worth ${bonus > 0 ? `the +${bonus} a week` : 'the title'} and nothing lands on waivers.`
 }
 
+/** Before the first week is decided nobody holds the crown, so there is no King to beat and nobody to lose players. */
+export function vacantCrownNote(args: { bonus?: number }): string {
+  const bonus = args.bonus ?? CROWN_BONUS
+  return `Nobody wears the crown yet. The highest scorer of the first finished week takes it${bonus > 0 ? ` and scores +${bonus} a week from then on` : ''}.`
+}
+
 /**
  * The one-paragraph format note for a trade in this league, in the league's own numbers.
  *

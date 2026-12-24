@@ -1,7 +1,8 @@
 import 'server-only'
 
 /**
- * The two teams in a deal: their rosters, and whether each is contending or rebuilding (`./teamWindow.ts`).
+ * The two teams in a deal: their rosters, whether each is contending or rebuilding (`./teamWindow.ts`), and in a
+ * King of the Hill league what the King stands to lose with the crown (`lib/king-of-the-hill/tradeRisk.ts`).
  *
  * Read once per grader, and only when a deal is graded from the viewer's side. Never for a completed trade: today's
  * roster and standings are not the ones the trade was made with.
@@ -10,6 +11,7 @@ import 'server-only'
  */
 import { prisma } from '@/lib/prisma'
 import { leagueWeekFromSettings } from '@/lib/core-app/seasonTimeline'
+import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
 import { readPlayoffFormat } from '@/lib/core-app/outlookFormat'
 import { nativeWeeklyLeague, weeklyFormat } from '@/lib/core-app/weeklyCapabilities'
 import { getTradeManagerStrategy } from '@/lib/league-trade-engine/managerStrategy'
@@ -63,9 +65,16 @@ export async function loadLeagueTeams(leagueId: string): Promise<LeagueTeams | n
   if (!league) return null
   const sport = String(league.sport).toUpperCase()
   const native = nativeWeeklyLeague(league)
-  const [current, ahead] = await Promise.all([
+  const [current, ahead, crown] = await Promise.all([
     nativeStandings(league, standingsRows, rosters),
     firstWeekAhead(sport, league.season ?? null),
+    // A crown that cannot be read leaves every letter as it is in any other league.
+    isKingOfTheHillLeague(league)
+      ? import('@/lib/king-of-the-hill/tradeRiskLoader').then((m) => m.loadKingTradeRisk(leagueId)).catch((error: unknown) => {
+          console.error('[trade grade] king of the hill crown read failed', error)
+          return null
+        })
+      : null,
   ])
   const standings = current.standings
   const format = league.guillotineMode ? 'elimination' as const : weeklyFormat(league)
@@ -93,6 +102,7 @@ export async function loadLeagueTeams(leagueId: string): Promise<LeagueTeams | n
         ids: rosteredIdsOf(roster.playerData),
         activeIds: activeRosterIds(roster.playerData),
         window: team ? windowOf(team.id) : null,
+        ...(crown && roster.redraftRosterId === crown.kingRosterId ? { crown } : {}),
         aliases: [roster.id, roster.redraftRosterId, roster.platformUserId, team?.id, team?.externalId, source == null ? null : String(source)]
           .filter((id): id is string => Boolean(id)),
       }

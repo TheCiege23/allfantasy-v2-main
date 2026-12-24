@@ -10,7 +10,7 @@ import { playoffRoundWeeks, readChampionshipLength } from '@/lib/playoff-runtime
 import { readPlayoffSeriesLengths } from '@/lib/playoff-runtime/playoffSeries'
 import { readExtraMatchupRecord } from '@/lib/redraft/oddTeamExtraMatchupRules'
 import { isPreLeagueMatchup } from '@/lib/redraft/preLeagueWeeksRules'
-import { scoreRosterForWeek } from '@/lib/redraft/scoringEngine'
+import { scoreRosterForWeek, weekRosterAsOf } from '@/lib/redraft/scoringEngine'
 import { REDRAFT_SEASON_STATUS } from '@/lib/redraft/seasonStatus'
 import { isSealedWeek } from '@/lib/redraft/weekSealed'
 import { adjustmentFor, readScoreAdjustments } from '@/lib/score-adjustments/scoreAdjustments'
@@ -21,7 +21,7 @@ import { kothChampionAnnouncement, kothChampionChatKey, kothWeekAnnouncement, ko
 import { decideCrownWeek, selectCrownDrops, type KothDropCandidate, type KothWeekTeam } from './crown'
 import { crownMatchupFor, setCrownBonus } from './crownBonus'
 import { releaseCrownPlayer } from './crownDrops'
-import { isKingOfTheHillLeague, kothDropsApply, readKingOfTheHillRules, type KingOfTheHillRules } from './rules'
+import { isKingOfTheHillLeague, kothBonusFor, kothDropsApply, readKingOfTheHillRules, type KingOfTheHillRules } from './rules'
 import {
   KOTH_DROP_MAX_ATTEMPTS,
   KOTH_PHASE,
@@ -262,13 +262,19 @@ async function regularWeekTeams(ctx: Ctx, week: number, rows: readonly MatchupRo
 
 /**
  * The players a dethroned King loses: his top scorers over `weeks`, one per position, among the players
- * still on his roster. Scored the way the week was scored, bench included.
+ * still on his roster. Scored the way the week was scored, bench included, and on the roster that played it:
+ * a player he picked up after the week ended scored nothing for him, so he is not one of his top scorers.
  */
 async function planCrownDrops(ctx: Ctx, rosterId: string, weeks: readonly number[], count: number): Promise<KothLedgerDrop[]> {
   const points = new Map<string, { points: number; isStarter: boolean }>()
+  const games = (await prisma.redraftMatchup.findMany({
+    where: { seasonId: ctx.season.id, week: { in: [...weeks] }, OR: [{ homeRosterId: rosterId }, { awayRosterId: rosterId }] },
+  })) as unknown as MatchupRow[]
   for (const week of weeks) {
+    const game = games.find((m) => m.week === week && !m.isMedianMatchup)
     const summary = await scoreRosterForWeek({
       leagueId: ctx.league.id, rosterId, week, seasonYear: ctx.season.season, includeBench: true, collectPlayerPoints: true,
+      rosterAsOf: game ? weekRosterAsOf(game) : null,
     })
     for (const p of summary.playerPoints ?? []) {
       const prev = points.get(p.playerId)
@@ -826,6 +832,45 @@ async function readNextDefense(ctx: Ctx, state: KothSeasonState): Promise<KothNe
     opponent: game ? team(game.homeRosterId === king ? game.awayRosterId : game.homeRosterId) : null,
     // A bonus is scored in a game, so a King with none this round has none to score.
     bonus: game && owed && owed.rosterId === king ? owed.points : 0,
+  }
+}
+
+/** The King, while losing the crown would still cost them players. */
+export type CrownAtStake = {
+  seasonId: string
+  season: number
+  sport: string | null
+  king: string
+  rules: KingOfTheHillRules
+  state: KothSeasonState
+  /** Regular-season weeks already decided. */
+  decidedWeeks: number
+  totalWeeks: number
+  /** What the King scores on top the next time the crown is decided. */
+  bonus: number
+}
+
+/**
+ * The King's players at stake, for the trade grade (./tradeRiskLoader.ts). Null whenever the next decision
+ * cannot cost the King a player: no King yet, the champion is crowned, the league takes no players, the
+ * playoffs have started without playoff drops, or the King is out of the bracket.
+ */
+export async function readCrownAtStake(leagueId: string): Promise<CrownAtStake | null> {
+  const live = (await loadStatus(leagueId))?.live
+  if (!live?.state.king) return null
+  const { ctx, state } = live
+  const next = await readNextDefense(ctx, state)
+  if (!next || next.situation === 'out' || !kothDropsApply(next.phase === 'playoffs', ctx.rules)) return null
+  return {
+    seasonId: ctx.season.id,
+    season: ctx.season.season,
+    sport: ctx.league.sport,
+    king: state.king!,
+    rules: ctx.rules,
+    state,
+    decidedWeeks: Math.min(state.lastDecidedWeek, ctx.lastRegularWeek),
+    totalWeeks: ctx.season.totalWeeks,
+    bonus: kothBonusFor(next.phase === 'playoffs', ctx.rules),
   }
 }
 

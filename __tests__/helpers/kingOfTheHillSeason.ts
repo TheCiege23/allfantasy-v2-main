@@ -31,10 +31,12 @@ import {
   type KothStatusView,
 } from '@/lib/king-of-the-hill/service'
 import { readStandingsKing, type StandingsKing } from '@/lib/king-of-the-hill/standingsKing'
+import type { KingTradeRisk } from '@/lib/king-of-the-hill/tradeRisk'
+import { loadKingTradeRisk } from '@/lib/king-of-the-hill/tradeRiskLoader'
 import { KOTH_STATE_KEY, type KothLedgerEntry, type KothSeasonState } from '@/lib/king-of-the-hill/state'
 import { readKingOfTheHillRules, type KingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
 import { planKothRulesPatch, withKothRulesEdits } from '@/lib/king-of-the-hill/rulesPatch'
-import { scoreRosterForWeek } from '@/lib/redraft/scoringEngine'
+import { scoreRosterForWeek, weekRosterAsOf } from '@/lib/redraft/scoringEngine'
 import { finalizeSeasonAndEnterOffseason } from '@/lib/redraft/offseason/finalizeSeasonAndEnterOffseason'
 import { createClaim } from '@/lib/waiver-wire/claim-service'
 import { processLeagueWaiversJob } from '@/lib/automation/jobs/waivers/processLeagueWaiversJob'
@@ -72,6 +74,8 @@ export type KothWeekLog = {
   home: { king: KothHomeView; foe: KothHomeView['viewer']; outsider: KothHomeView['viewer'] }
   /** The team the standings mark as King once the week was over. */
   standings: StandingsKing | null
+  /** What a trade graded once the week was over counts against the King. Null: the crown can cost no players. */
+  risk: KingTradeRisk | null
 }
 
 export type KothPlayoffLog = KothWeekLog & {
@@ -194,6 +198,8 @@ export async function playKingOfTheHillSeason(db: InMemoryPrisma, input: KothSea
     if (kingGoingIn) {
       const scored = await scoreRosterForWeek({
         leagueId: ctx.leagueId, rosterId: kingGoingIn, week, seasonYear: ctx.seasonYear, includeBench: true, collectPlayerPoints: true,
+        // The roster that played the week: a player he picked up once it was over scored nothing for him.
+        rosterAsOf: weekRosterAsOf(games.find((g) => !g.isMedianMatchup && (g.homeRosterId === kingGoingIn || g.awayRosterId === kingGoingIn)) ?? {}),
       })
       const points = new Map((scored.playerPoints ?? []).map((p) => [p.playerId, p]))
       kingPlayers = activePlayers(kingGoingIn).map((p) => ({
@@ -336,6 +342,7 @@ export async function playKingOfTheHillSeason(db: InMemoryPrisma, input: KothSea
       }
       log.home = await readHome(ctx)
       log.standings = await standingsKing(ctx.leagueId, ctx.seasonId, ctx.seasonYear)
+      log.risk = await loadKingTradeRisk(ctx.leagueId)
     },
     afterBracketDrawn: async (ctx) => { homeAtBracket = await readHome(ctx) },
     afterPlayoffWeek: async (ctx) => {
@@ -373,7 +380,7 @@ export async function playKingOfTheHillSeason(db: InMemoryPrisma, input: KothSea
         g.homeBase = over(g.homeRosterId)
         g.awayBase = over(g.awayRosterId)
       }
-      playoffs.push({ week: ctx.week, ...snap, ...ran, home: await readHome(ctx), standings: await standingsKing(ctx.leagueId, ctx.seasonId, ctx.seasonYear), titleGames, resting })
+      playoffs.push({ week: ctx.week, ...snap, ...ran, home: await readHome(ctx), standings: await standingsKing(ctx.leagueId, ctx.seasonId, ctx.seasonYear), risk: await loadKingTradeRisk(ctx.leagueId), titleGames, resting })
     },
     afterSeasonFinalized: async (ctx) => {
       // The production chain: it settles the last round's crown, crowns the champion and opens the offseason.

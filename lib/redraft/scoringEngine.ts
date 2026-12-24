@@ -1266,6 +1266,8 @@ export async function scoreRosterForWeek(args: {
   collectPlayerPoints?: boolean
   /** Also return `dailyBestBall` for a daily best ball week (the Guilly stat-correction baseline). */
   collectDailyBestBallDetail?: boolean
+  /** A week already final: score the roster it was finalized with when no schedule can say (`weekRosterAsOf`). */
+  rosterAsOf?: Date | null
 }): Promise<RosterScoreSummary> {
   const useDevyEngine = await leagueUsesDevyEngine(args.leagueId)
   const bestBall = useDevyEngine ? null : await loadBestBallContext(args.leagueId)
@@ -1694,13 +1696,19 @@ async function updateByeRowScore(row: {
     m.lineupSnapshots,
   )
   if (isNativePlatform(league.platform) && isBasketballC2CLeague(league) && (bestBall || useDevyEngine)) throw new Error('NBA Campus to Canton currently requires points scoring and a manually selected lineup.')
-  const home = await scoreRosterStarters({
+  // A King of the Hill trade grade reads every team's finished weeks player by player, the bye team's too
+  // (lib/king-of-the-hill/tradeRiskLoader.ts). `playerPoints` is split off so it never lands in `lineupSnapshots`.
+  // A re-score of a week already final keeps the roster it was finalized with, as a matchup's does.
+  const rosterAsOf = weekRosterAsOf(m)
+  const { playerPoints, ...home } = await scoreRosterStarters({
     leagueId: m.leagueId,
     rosterId: m.homeRosterId,
     week: m.week,
     seasonYear: season.season,
     useDevyEngine,
     bestBall,
+    collectPlayerPoints: isKingOfTheHillLeague(league) && isNativePlatform(league.platform),
+    rosterAsOf,
   })
   const adjustments = readScoreAdjustments(scoringSettings)
   if (adjustments.length) home.points = adjustedScore(home.points, adjustments, m.id, m.homeRosterId)
@@ -1726,6 +1734,7 @@ async function updateByeRowScore(row: {
         ...(m.lineupSnapshots && typeof m.lineupSnapshots === 'object' && !Array.isArray(m.lineupSnapshots) ? m.lineupSnapshots : {}),
         redraftScoring: {
           scoredAt: new Date().toISOString(),
+          ...(isFinal ? { finalizedAt: (rosterAsOf ?? new Date()).toISOString() } : {}),
           isComplete,
           bye: true,
           ...(campus ? { campusProWeight } : {}),
@@ -1750,6 +1759,13 @@ async function updateByeRowScore(row: {
       },
     },
   })
+  // Once the week closes, and again when a closed week is corrected.
+  if (isFinal || m.status === 'final') {
+    await persistNativePlayerPoints({
+      leagueId: m.leagueId, seasonYear: season.season, week: m.week, isFinalized: isFinal,
+      rosters: [{ redraftRosterId: m.homeRosterId, players: playerPoints }],
+    })
+  }
 }
 
 export async function recalculateMatchupsForSeasonWeek(
