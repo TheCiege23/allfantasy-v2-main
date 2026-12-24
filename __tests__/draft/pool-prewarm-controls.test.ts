@@ -589,32 +589,28 @@ describe('Behavioral: pause never checks pool cache', () => {
 
 const draftPageSrc = readFileSync(resolve(root, 'app/drafts/[draftId]/page.tsx'), 'utf8')
 
-describe('Invariant 15: drafts page imports prewarm helpers', () => {
-  it('imports checkDraftPoolCacheFast', () => {
-    expect(draftPageSrc).toContain('checkDraftPoolCacheFast')
+describe('Invariant 15: authenticated room starts one nonblocking pool prewarm', () => {
+  it('delegates the freshness decision to the shared prewarmer', () => {
     expect(draftPageSrc).toContain("from '@/lib/draft-room/ensureDraftPoolReady'")
+    expect(draftPageSrc).not.toContain('checkDraftPoolCacheFast(')
+    const body = prewarmSrc.slice(prewarmSrc.indexOf('async function ensureDraftPoolReadyOnce('))
+    expect(body).toContain('await getDraftPoolReadiness(leagueId)')
+    expect(body).toContain('if (readiness.warm)')
   })
 
-  it('imports triggerDraftPoolPrewarmBackground', () => {
-    expect(draftPageSrc).toContain('triggerDraftPoolPrewarmBackground')
+  it('starts after authorization and before building the snapshot', () => {
+    const authorized = draftPageSrc.indexOf('if (!allowed)')
+    const prewarm = draftPageSrc.indexOf('triggerDraftPoolPrewarmBackground(context.leagueId)')
+    expect(authorized).toBeGreaterThan(0)
+    expect(prewarm).toBeGreaterThan(authorized)
+    expect(prewarm).toBeLessThan(draftPageSrc.indexOf('buildSessionSnapshot(context.leagueId'))
+    expect(draftPageSrc).not.toContain('await triggerDraftPoolPrewarmBackground')
   })
 
-  it('calls checkDraftPoolCacheFast with leagueId', () => {
-    expect(draftPageSrc).toContain('checkDraftPoolCacheFast(context.leagueId)')
-  })
-
-  it('calls triggerDraftPoolPrewarmBackground on cold cache', () => {
-    expect(draftPageSrc).toContain('triggerDraftPoolPrewarmBackground(context.leagueId)')
-  })
-
-  it('runs cache check concurrently with buildSessionSnapshot via Promise.all', () => {
-    const promiseAllIdx = draftPageSrc.indexOf('Promise.all(')
-    expect(promiseAllIdx).toBeGreaterThan(-1)
-    // Both calls must appear INSIDE the Promise.all block (after it in source)
-    const poolCheckCallIdx = draftPageSrc.indexOf('checkDraftPoolCacheFast(context.leagueId)')
-    const snapshotCallIdx = draftPageSrc.indexOf('buildSessionSnapshot(')
-    expect(poolCheckCallIdx).toBeGreaterThan(promiseAllIdx)
-    expect(snapshotCallIdx).toBeGreaterThan(promiseAllIdx)
+  it('preloads only the same-origin pool keyed by the authorized league', () => {
+    expect(draftPageSrc).toContain('as="fetch"')
+    expect(draftPageSrc).toContain('crossOrigin="anonymous"')
+    expect(draftPageSrc).toContain('/api/leagues/${encodeURIComponent(context.leagueId)}/draft/pool')
   })
 })
 
