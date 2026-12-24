@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { LeagueCalls } from '@/components/core-app/player-finder/LeagueCalls'
@@ -66,7 +66,8 @@ describe('SwapNow', () => {
       'BenchDalton KincaidTE · BUF',
       'Tucker Kraft is listed as Questionable.',
     ])
-    expect(card).toHaveFocus()
+    // The card is on the page a moment before React moves focus to it.
+    await waitFor(() => expect(card).toHaveFocus())
     expect(mock).toHaveBeenCalledTimes(1)
     expect(sent(mock, 0)).toEqual({ url: '/api/core/players/lineup-swap', body: props })
     expect(onSaved).not.toHaveBeenCalled()
