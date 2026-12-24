@@ -80,7 +80,11 @@ function data(state: 'upcoming' | 'live' | 'final' = 'live', lineup: MatchupSlot
 describe('dynasty preview and Open League', () => {
   it.each(['upcoming', 'live', 'final'] as const)('matches the %s scoreboard, slot cards, reserves and series', state => {
     const fixture = data(state)
-    fixture.reserves = { capacity: 2, you: ['Reserve'], opponent: [] }
+    fixture.reserves = {
+      irSlots: 2, taxiSlots: 3,
+      you: { ir: [{ id: '1', sleeperId: '1', name: 'Reserve', position: 'RB', team: 'SF', status: 'Injured Reserve', detail: 'Knee' }], taxi: [{ id: '2', name: 'Rookie' }] },
+      opponent: { ir: [], taxi: [] },
+    }
     fixture.headToHead = { wins: 3, losses: 5, ties: 0, seasons: [2025, 2026],
       meetings: Array.from({ length: 8 }, (_, i) => ({ season: 2025, week: 8 - i, you: i < 3 ? 120 : 90, them: 100 })) }
     const mapped = matchupCenterFromMatchupData(fixture, { leagueId: 'l1', season: 2026, sport: 'NFL', conceptOverlay: null })!
@@ -96,7 +100,8 @@ describe('dynasty preview and Open League', () => {
       expect(text(preview).length).toBeGreaterThan(0)
       expect(text(opened), selector).toEqual(text(preview))
     }
-    expect(opened.querySelectorAll('.af-mu-series li')).toHaveLength(8)
+    expect(opened.querySelector('.af-mu-ir')?.textContent).toContain('Injured reserve · Knee')
+    expect(opened.querySelectorAll('.af-mu-seasons ol > li')).toHaveLength(8)
   })
 })
 

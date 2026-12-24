@@ -4,6 +4,7 @@ import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { matchupConfidenceText, matchupReasonText } from '@/lib/core-app/matchupReasonText'
 import { matchupScreenMessages } from '@/lib/core-app/messages/matchupScreen'
+import { matchupDetailsMessages } from '@/lib/core-app/messages/matchupDetails'
 import { platformLabel } from '@/lib/core-app/platformLinks'
 import '@/components/core-app/matchup/af-matchup-guide.css'
 import { BannerTip, ProbabilityBar, StarterBoard, TeamCard, differentProjection } from '@/components/core-app/screens/MatchupCards'
@@ -103,6 +104,7 @@ export function DynastyStarters({ data, sport, declarations, protectedWeek }: Bo
   const openCard = useNativePlayerCard(sport)
   const { language } = useOptionalLanguage()
   const m = useMessages(matchupScreenMessages)
+  const details = useMessages(matchupDetailsMessages)
   const scoring = data.previewContext?.playerScoring
   const actuals = scoring?.available ?? (data.matchupStatus !== 'upcoming')
   const show = data.native?.playerPointsAvailable ?? true
@@ -130,7 +132,7 @@ export function DynastyStarters({ data, sport, declarations, protectedWeek }: Bo
   })
   return <>
     {sport === 'NFL' && slots.some(s => s.you?.defenseRank || s.opponent?.defenseRank) ?
-      <p className="af-mu-key">DEF ranks NFL teams by fantasy points allowed per game to each position before this week. #1 allows the fewest. Green marks a favorable matchup, red a tough one.</p> : null}
+      <p className="af-mu-key">{details.defenseKey}</p> : null}
     <StarterBoard slots={slots} live={actuals} sport={sport} bestBall={data.previewContext?.bestBall} notes={<>
       {data.previewContext?.identityNote ? <p className="af-mu-identity-gap">{data.previewContext.identityNote}</p> : null}
       {scoring ? <p className="af-mu-note af-mu-note--lead">{scoring.available
@@ -140,7 +142,11 @@ export function DynastyStarters({ data, sport, declarations, protectedWeek }: Bo
       left: extras(data.left.starters[i], 'left'),
       right: extras(data.right.starters[i], 'right'),
     })} />
-    <ReserveRows reserves={data.reserves} />
+    <ReserveRows reserves={data.reserves} sport={sport} you={data.left.teamName} opponent={data.right.teamName}
+      renderName={(p, name) => {
+        const ref = { id: p.id, name, position: p.position ?? '', team: p.team ?? null, imageUrl: p.imageUrl ?? null }
+        return p.name ? <PlayerNameButton name={name} refAttrs={openCard.refAttrs(ref)} onOpen={el => openCard(ref, el)}>{name}</PlayerNameButton> : name
+      }} />
   </>
 }
 
