@@ -19,6 +19,8 @@ export type UnreadPlace = {
   mentions: number
   /** The newest unread message in one line, already "Sam: see you Sunday" where a sender matters. */
   preview: string | null
+  /** `preview` in Spanish, when the words are the app's own. Absent when a person wrote them. */
+  previewEs?: string
   /** When that message was sent (ISO). */
   at: string
   /** Chimmy's weekly checks open the lineup or waiver screen they are about. An in-app path. */
@@ -27,6 +29,11 @@ export type UnreadPlace = {
 
 export function unreadPlaceKey(place: Pick<UnreadPlace, 'kind' | 'id'>): string {
   return `${place.kind === 'dm' || place.kind === 'group' ? 'thread' : place.kind}:${place.id}`
+}
+
+/** The line this reader sees. */
+export function unreadPreview(place: Pick<UnreadPlace, 'preview' | 'previewEs'>, language: string): string | null {
+  return (language === 'es' && place.previewEs) || place.preview
 }
 
 const KINDS: ReadonlySet<string> = new Set(['league', 'dm', 'group', 'chimmy'])
@@ -47,6 +54,7 @@ export function readUnreadPlaces(body: unknown): UnreadPlace[] | null {
       count: Math.floor(p.count),
       mentions: typeof p.mentions === 'number' && p.mentions > 0 ? Math.floor(p.mentions) : 0,
       preview: typeof p.preview === 'string' && p.preview ? p.preview : null,
+      ...(typeof p.previewEs === 'string' && p.previewEs ? { previewEs: p.previewEs } : {}),
       at: typeof p.at === 'string' ? p.at : '',
       href: inAppPath(p.href),
     }]
