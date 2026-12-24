@@ -11,6 +11,7 @@
  * engine render verbatim.
  */
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { useEffect, useState } from 'react'
 import { shareCardImage } from '@/components/decide/shareCard'
 import type {
@@ -170,7 +171,7 @@ function SideBlock({ side, trade }: { side: TradeSideGrade; trade: GradedTrade }
         ))}
         {side.faabIn ? (
           <div className="bdx-row" style={{ alignItems: 'center' }}>
-            <span className="x" style={{ textAlign: 'left', flex: 1 }}>${side.faabIn} FAAB</span>
+            <span className="x" style={{ textAlign: 'left', flex: 1 }}>{formatFaab(side.faabIn)} FAAB</span>
           </div>
         ) : null}
         {side.playersIn.length === 0 && side.picksIn.length === 0 && !side.faabIn ? (
@@ -187,7 +188,7 @@ function SideBlock({ side, trade }: { side: TradeSideGrade; trade: GradedTrade }
         ))}
         {side.faabOut ? (
           <div className="bdx-row" style={{ alignItems: 'center' }}>
-            <span className="x" style={{ textAlign: 'left', flex: 1 }}>${side.faabOut} FAAB</span>
+            <span className="x" style={{ textAlign: 'left', flex: 1 }}>{formatFaab(side.faabOut)} FAAB</span>
           </div>
         ) : null}
         {side.playersOut.length === 0 && side.picksOut.length === 0 && !side.faabOut ? (

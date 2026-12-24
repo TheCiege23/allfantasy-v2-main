@@ -1,3 +1,4 @@
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 import type {
   BoardTrade,
@@ -448,7 +449,7 @@ export function TradesBoard({ data, allHref, totalLeagues, embedded = false, lan
                           {it.reference ?? it.itemType}
                         </span>
                         <span className="af-bd-asset-val">
-                          {it.faabAmount != null ? `$${it.faabAmount}` : it.itemType}
+                          {it.faabAmount != null ? formatFaab(it.faabAmount) : it.itemType}
                         </span>
                       </span>
                     ))}

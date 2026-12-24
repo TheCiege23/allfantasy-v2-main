@@ -347,12 +347,19 @@ export async function createCanonicalLeagueInTransaction(
     foundationDefaults.draftSettings.rounds = draftRounds
     foundationDefaults.waiverSettings.waiverType = dynastySetup.waiverTypeRecommended ?? foundationDefaults.waiverSettings.waiverType
     foundationDefaults.waiverSettings.waiver_type = foundationDefaults.waiverSettings.waiverType
-    if (typeof dynastySetup.faabBudget === 'number') {
-      foundationDefaults.waiverSettings.faabBudget = dynastySetup.faabBudget
-      foundationDefaults.waiverSettings.FAAB_budget_default = dynastySetup.faabBudget
-    }
     if (typeof dynastySetup.waiverTypeRecommended === 'string') waiverDefaults.waiver_type = dynastySetup.waiverTypeRecommended
-    if (typeof dynastySetup.faabBudget === 'number') waiverDefaults.FAAB_budget_default = dynastySetup.faabBudget
+  }
+  /*
+   * The FAAB budget the commissioner typed on the create form (lib/create-league-v2/faabBudget.ts), in EVERY format
+   * that starts on FAAB. Only a dynasty league read it before; every other league was created on its format's default
+   * whatever was sent. Checked in validateCreateLeague. A league that does not bid keeps its own defaults, except
+   * dynasty, which has always kept the budget it was sent for a later switch to FAAB.
+   */
+  const typedFaabBudget = body.conceptSetup?.faabBudget
+  if (typeof typedFaabBudget === 'number' && (waiverDefaults.waiver_type === 'faab' || formatId === 'dynasty')) {
+    waiverDefaults.FAAB_budget_default = typedFaabBudget
+    foundationDefaults.waiverSettings.faabBudget = typedFaabBudget
+    foundationDefaults.waiverSettings.FAAB_budget_default = typedFaabBudget
   }
   const timerSeconds = readNumber(draftSettings, 'timerSeconds', draftDefaults.timer_seconds_default ?? 90)
   const pickTimerPreset = secondsToPickTimerPreset(timerSeconds)

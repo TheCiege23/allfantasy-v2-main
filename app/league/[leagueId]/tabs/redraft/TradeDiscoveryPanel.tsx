@@ -1,5 +1,6 @@
 'use client'
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { useCallback, useState } from 'react'
 import {
   fetchTradeDiscovery,
@@ -147,7 +148,7 @@ export function TradeDiscoveryPanel({
                       packages.map((pkg) => (
                         <div key={pkg.packageId} className="mb-1 text-[11px] text-white/70">
                           <span className="text-white/80">
-                            {pkg.giveAssets.map((a) => (a.kind === 'faab' ? `$${a.faabAmount} FAAB` : a.playerName)).join(' + ')}
+                            {pkg.giveAssets.map((a) => (a.kind === 'faab' ? `${formatFaab(a.faabAmount ?? 0)} FAAB` : a.playerName)).join(' + ')}
                             {' → '}
                             {pkg.receiveAssets.map((a) => a.playerName).join(' + ')}
                           </span>

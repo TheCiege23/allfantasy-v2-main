@@ -5,6 +5,7 @@
  * the member-safe season payload, shaped by lib/survivor-guillotine/visual-boards.ts.
  */
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { useState } from 'react'
 import { SpecialtyCard, SpecialtyTag, usePrefersReducedMotion } from '@/components/league/specialty/SpecialtyShell'
 import { SG_ART, sgNameInk } from '@/lib/survivor-guillotine/visual-model'
@@ -177,7 +178,7 @@ export function SGWaiversCard({ players, faab, waiverHref, teamName, canBid = tr
   const period = players[0].period
   const from = [...new Set(players.map((p) => teamName(p.fromRosterId)))].join(', ')
   return (
-    <SpecialtyCard label={`Waivers · ${from}'s roster`} icon={`${SG_ART}/icon-chop.svg`} testId="sg-waivers" aside={faab != null ? <span className={s.mono} style={{ fontSize: 13 }}>${faab} FAAB left</span> : undefined}>
+    <SpecialtyCard label={`Waivers · ${from}'s roster`} icon={`${SG_ART}/icon-chop.svg`} testId="sg-waivers" aside={faab != null ? <span className={s.mono} style={{ fontSize: 13 }}>{formatFaab(faab)} FAAB left</span> : undefined}>
       <ul className={s.waivers}>
         {players.map((p) => (
           <li key={p.id}>

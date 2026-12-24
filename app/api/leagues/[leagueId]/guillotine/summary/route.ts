@@ -45,6 +45,7 @@ import { readGuillotineAdvanced, saveGuillotineAdvanced } from '@/lib/guillotine
 import { readRosterScheduleView, saveRosterSchedule } from '@/lib/guillotine/rosterScheduleSave'
 import { loadLastWordsState, removeLastWords, saveLastWords } from '@/lib/guillotine/lastWordsStore'
 import { MAX_FAAB_AMOUNT, describeSchedule } from '@/lib/guillotine/chopSchedule'
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { readGuillotineRules, saveGuillotineRules, leagueHasPaidGuillotineRules } from '@/lib/guillotine/guillotineRulesSave'
 import { loadChopPreview } from '@/lib/guillotine/chopPreviewLoad'
 import { readGuillotineBestBall } from '@/lib/guillotine/guillotineBestBall'
@@ -489,11 +490,11 @@ export async function PATCH(
         saved.error === 'not_entitled'
           ? 'Chop schedules, immunity and FAAB after a chop are part of AF Commissioner.'
           : saved.error === 'bad_faab'
-            ? `FAAB after a chop must be a whole dollar amount up to ${MAX_FAAB_AMOUNT}.`
+            ? `FAAB after a chop must be a whole dollar amount up to ${formatFaab(MAX_FAAB_AMOUNT)}.`
             : saved.error === 'bad_remaining'
               ? 'Each "teams left" rule needs its own number of teams, from 2 up, and up to 4 chops.'
               : saved.error === 'bad_bonus'
-                ? `The top scorer's bonus must be a whole dollar amount up to ${MAX_FAAB_AMOUNT}.`
+                ? `The top scorer's bonus must be a whole dollar amount up to ${formatFaab(MAX_FAAB_AMOUNT)}.`
             : ('message' in saved && saved.message) || saved.error
       return NextResponse.json({ error: message, code: saved.error }, { status })
     }

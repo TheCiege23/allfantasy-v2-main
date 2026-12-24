@@ -936,7 +936,7 @@ export const CHIMMY_TOOL_SPECS = [
         properties: {
           name: { type: 'string', description: 'New league name.' },
           waiver_type: { type: 'string', enum: ['faab', 'rolling', 'reverse_standings'], description: 'New waiver type.' },
-          waiver_budget: { type: 'number', description: 'New FAAB budget per team, in dollars (1-10000).' },
+          waiver_budget: { type: 'number', description: 'New FAAB budget per team, in whole dollars (1-1000000).' },
           waiver_min_bid: { type: 'number', description: 'New minimum FAAB bid, in dollars (0-100).' },
           trade_review_hours: { type: 'number', description: 'New trade review period in hours (0-168; 0 = no review).' },
           trade_deadline_week: { type: 'number', description: 'New trade deadline week (1-18), or 0 for no deadline.' },

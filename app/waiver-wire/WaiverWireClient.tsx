@@ -1,5 +1,6 @@
 "use client"
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { useState, useEffect, useMemo, useRef } from "react"
 import { useRouter } from "next/navigation"
 import posthog from 'posthog-js'
@@ -242,7 +243,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
             <div>
               <h1 style={{ fontFamily: "var(--af-display-face)" }} className="text-3xl uppercase">Waiver Wire</h1>
               <p className="text-sm text-white/50">
-                {isFaab ? (faabBalance != null ? `FAAB Budget: $${faabBalance}` : 'FAAB Budget: unavailable') :
+                {isFaab ? (faabBalance != null ? `FAAB Budget: ${formatFaab(faabBalance)}` : 'FAAB Budget: unavailable') :
                   waiverType === 'fcfs' ? 'First come, first served' : 'Waiver priority · ' + (priority ?? 'unknown')}
               </p>
             </div>
@@ -434,7 +435,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
                       <div key={claim.id} className="flex items-center justify-between border-b border-white/5 pb-2">
                         <span>{players.find(p => p.id === claim.addPlayerId)?.name ?? claim.addPlayerId}</span>
                         <div className="flex items-center gap-3">
-                          {claim.faabBid != null && <span className="text-white/50">${claim.faabBid}</span>}
+                          {claim.faabBid != null && <span className="text-white/50">{formatFaab(claim.faabBid)}</span>}
                           <span
                             className={`text-xs ${
                               claim.status === "pending"
@@ -528,7 +529,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
                       placeholder="Enter bid..."
                     />
                     <div className="mt-1 flex justify-between text-xs text-white/30">
-                      <span>{faabBalance != null ? `Remaining: $${faabBalance}` : 'Remaining: unavailable'}</span>
+                      <span>{faabBalance != null ? `Remaining: ${formatFaab(faabBalance)}` : 'Remaining: unavailable'}</span>
                       <button
                         onClick={() => setBidAmount("0")}
                         className="text-cyan-400 hover:underline"
@@ -540,7 +541,7 @@ export function WaiverWireClient({ leagueId, preselectPlayerId = null }: WaiverW
                           onClick={() => setBidAmount(faabBalance.toString())}
                           className="text-cyan-400 hover:underline"
                         >
-                          ${faabBalance}
+                          {formatFaab(faabBalance)}
                         </button>
                       )}
                     </div>

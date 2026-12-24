@@ -9,6 +9,7 @@ import { rateLimit, getClientIp } from '@/lib/rate-limit'
 import { runTradeConsoleAnalysis } from '@/lib/trade-value-console/runTradeConsoleAnalysis'
 import { evaluateAiCostGate } from '@/lib/ai-protection/costGate'
 import { SUPPORTED_SPORTS } from '@/lib/sport-scope'
+import { MAX_FAAB_BUDGET } from '@/lib/waiver-wire/faabBudgetLimit'
 import type { TradeConsoleAnalyzeInput } from '@/lib/trade-value-console/types'
 import { httpStatusForLeagueToolCode } from '@/lib/ai-tools/league-tool-access-messages'
 import { recordTradeSurfaceShadow } from '@/lib/decision-os/trade/surfaceShadow'
@@ -92,7 +93,7 @@ const bodySchema = z.object({
   leagueSize: z.number().min(4).max(32).optional(),
   tePremium: z.boolean().optional(),
   isSuperFlex: z.boolean().optional(),
-  waiverBudget: z.number().min(0).max(10000).optional(),
+  waiverBudget: z.number().min(0).max(MAX_FAAB_BUDGET).optional(),
   strategy: z.enum(['contender', 'rebuilder', 'win_now', 'long_term', 'neutral']),
   teamContext: z.enum(['my_team', 'team_a', 'team_b', 'neutral']),
   analysisTab: z.string().max(64).optional().default('raw'),

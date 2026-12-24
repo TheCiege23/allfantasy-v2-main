@@ -1,3 +1,4 @@
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import type { WaiverBoardRow, WaiverPlayer } from '@/lib/core-app/waiversBoard'
 import { renderNotificationEmail } from '@/lib/notifications/designedNotificationEmail'
 import { nflNotificationImage, notificationImageUrl } from '@/lib/notifications/notificationImages'
@@ -169,7 +170,7 @@ function shortName(name: string): string {
 
 /** "add X (RB, PIT), drop Y — +4.3 projected pts in week 4 · $57 FAAB left." */
 export function describePick(p: WaiverPick): string {
-  const faab = p.faabRemaining != null ? ` · $${p.faabRemaining} FAAB left` : ''
+  const faab = p.faabRemaining != null ? ` · ${formatFaab(p.faabRemaining)} FAAB left` : ''
   return `add ${who(p.add)}, drop ${p.drop.name} — +${fmt(p.netGain)} projected pts in week ${p.week}${faab}.`
 }
 
@@ -205,7 +206,7 @@ export function renderWaiverCheck(
     title: p.leagueName.trim() || 'Your league',
     items: [{
       title: `Add ${who(p.add)}`,
-      detail: `Drop ${p.drop.name} · +${fmt(p.netGain)} projected pts${p.faabRemaining == null ? '' : ` · $${p.faabRemaining} FAAB left`}`,
+      detail: `Drop ${p.drop.name} · +${fmt(p.netGain)} projected pts${p.faabRemaining == null ? '' : ` · ${formatFaab(p.faabRemaining)} FAAB left`}`,
       imageUrls: [photo(p)],
     }],
     actions: [

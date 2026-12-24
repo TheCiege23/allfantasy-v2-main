@@ -1,3 +1,4 @@
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import 'server-only'
 
 import { Prisma } from '@prisma/client'
@@ -1229,7 +1230,7 @@ export async function getCommissionerHub(input: {
             data: (() => {
               const kind = String(waiverSettings.waiverType).toLowerCase()
               const label = m.waiverTypeLabel(kind, WAIVER_TYPE_LABEL[kind], WAIVER_TYPE_LABEL_ES[kind])
-              return kind === 'faab' && waiverSettings.faabBudget != null ? `${label} · $${waiverSettings.faabBudget}` : label
+              return kind === 'faab' && waiverSettings.faabBudget != null ? `${label} · ${formatFaab(waiverSettings.faabBudget)}` : label
             })(),
           }
         : {

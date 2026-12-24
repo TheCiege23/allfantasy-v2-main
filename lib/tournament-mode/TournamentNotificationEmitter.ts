@@ -4,6 +4,7 @@
  * Integrates with the existing NotificationDispatcher.
  */
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { prisma } from '@/lib/prisma'
 import { dispatchNotification } from '@/lib/notifications/NotificationDispatcher'
 
@@ -88,7 +89,7 @@ const EVENT_CONFIG: Record<TournamentEvent, {
   },
   FAAB_RESET: {
     title: (name) => `${name}: FAAB budgets reset`,
-    body: (_, meta) => `Your FAAB budget has been reset to $${meta?.budget ?? 100} for the new round.`,
+    body: (_, meta) => `Your FAAB budget has been reset to ${formatFaab(Number(meta?.budget ?? 100))} for the new round.`,
     severity: 'low',
   },
 }

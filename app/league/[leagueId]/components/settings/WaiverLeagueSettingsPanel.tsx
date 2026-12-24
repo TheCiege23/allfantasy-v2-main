@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import type { CommissionerSettingsFormData } from '@/lib/league/commissioner-league-patch'
+import { FaabBudgetInput } from '@/components/league-settings/FaabBudgetInput'
 import {
   SettingsPanelHeading,
   SettingsSectionLabel,
@@ -57,7 +58,7 @@ export function WaiverLeagueSettingsPanel({
   leagueId: string
   initialData: CommissionerSettingsFormData
   canEdit: boolean
-  debouncedSave: (partial: Record<string, unknown>) => void
+  debouncedSave: (partial: Record<string, unknown>, delayMs?: number) => void
 }) {
   const disabled = !canEdit
   const leagueTimeZone = initialData.timezone?.trim() || 'America/New_York'
@@ -141,16 +142,16 @@ export function WaiverLeagueSettingsPanel({
       <div className="grid gap-4 md:grid-cols-2">
         <div>
           <SettingsSectionLabel>Waiver budget (FAAB)</SettingsSectionLabel>
-          <input
-            type="number"
-            min={0}
+          <FaabBudgetInput
             className={controlClass}
             disabled={disabled}
             value={budget}
-            onChange={(e) => {
-              const n = Number(e.target.value)
+            ariaLabel="Waiver budget (FAAB)"
+            testId="waiver-panel-faab-budget"
+            onCommit={(n) => {
               setBudget(n)
-              debouncedSave({ waiverBudget: n })
+              // Now, not after the typing pause: another setting changed inside it would replace this save.
+              debouncedSave({ waiverBudget: n }, 0)
             }}
           />
           <SettingsHelper>How much each team can spend on bids for the whole season.</SettingsHelper>

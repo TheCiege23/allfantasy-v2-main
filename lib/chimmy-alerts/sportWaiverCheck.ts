@@ -1,3 +1,4 @@
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import type { WaiverPlayer, WaiverSportSection } from '@/lib/core-app/waiversBoard'
 import { renderNotificationEmail } from '@/lib/notifications/designedNotificationEmail'
 import { notificationImageUrl } from '@/lib/notifications/notificationImages'
@@ -270,7 +271,7 @@ function sportBasisPhrase(p: Pick<SportWaiverPick, 'sport' | 'basis'>): string {
 
 /** "add X (C, BOS), drop Y — +4.3 pts per game · $57 FAAB left." */
 function describeSportPick(p: SportWaiverPick): string {
-  const faab = p.faabRemaining != null ? ` · $${p.faabRemaining} FAAB left` : ''
+  const faab = p.faabRemaining != null ? ` · ${formatFaab(p.faabRemaining)} FAAB left` : ''
   return `add ${who(p.add)}, drop ${p.drop.name} — +${fmt(p.netGain)} pts per game${faab}.`
 }
 
@@ -308,7 +309,7 @@ export function renderSportWaiverCheck(
     caption: waiverSportLabel(p.sport),
     items: [{
       title: `Add ${who(p.add)} · ${fmt(p.add.projected)} pts/game`,
-      detail: `Drop ${p.drop.name} · +${fmt(p.netGain)} pts per game ${sportBasisPhrase(p)}${p.faabRemaining == null ? '' : ` · $${p.faabRemaining} FAAB left`}`,
+      detail: `Drop ${p.drop.name} · +${fmt(p.netGain)} pts per game ${sportBasisPhrase(p)}${p.faabRemaining == null ? '' : ` · ${formatFaab(p.faabRemaining)} FAAB left`}`,
       imageUrls: [p.add.imageUrl],
     }],
     actions: [

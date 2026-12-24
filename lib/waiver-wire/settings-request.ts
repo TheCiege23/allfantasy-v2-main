@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { TIEBREAK_RULES, WAIVER_TYPES } from './types'
+import { MAX_FAAB_BUDGET } from './faabBudgetLimit'
 import { FAAB_ROLLOVER_RULES, FREE_AGENCY_MODES } from './hub-waiver-options'
 
 const integer = z.number().int().min(0).max(2_147_483_647)
@@ -36,7 +37,7 @@ export const waiverSettingsRequestSchema = z.object({
   processingDayOfWeek: z.number().int().min(0).max(6).nullable().optional(),
   processingTimeUtc: time.nullable().optional(),
   claimLimitPerPeriod: integer.nullable().optional(), claimLimitPerWeek: integer.nullable().optional(),
-  claimLimitPerRun: integer.nullable().optional(), faabBudget: integer.nullable().optional(),
+  claimLimitPerRun: integer.nullable().optional(), faabBudget: z.number().int().min(0).max(MAX_FAAB_BUDGET).nullable().optional(),
   faabResetDate: date.nullable().optional(), faabResetType: text.nullable().optional(),
   waiverOrderResetPolicy: text.nullable().optional(), postGameWaiverBehavior: text.nullable().optional(),
   processingDays: days.nullable().optional(), freeAgentWindowRules: windowRules.nullable().optional(),

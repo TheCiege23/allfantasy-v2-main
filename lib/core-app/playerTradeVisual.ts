@@ -1,3 +1,4 @@
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
@@ -429,7 +430,7 @@ function toAssets(list: TradePackage['giveAssets']): TradeVisualAsset[] {
   return list.map((a) => ({
     kind: a.kind,
     playerId: a.playerId ?? null,
-    name: a.kind === 'faab' ? `$${a.faabAmount ?? 0} FAAB` : (a.playerName ?? 'Unknown player'),
+    name: a.kind === 'faab' ? `${formatFaab(a.faabAmount ?? 0)} FAAB` : (a.playerName ?? 'Unknown player'),
     position: a.position ?? null,
     value: a.value,
   }))

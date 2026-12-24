@@ -13,6 +13,7 @@ const db = vi.hoisted(() => ({
   roster: { findMany: vi.fn(), updateMany: vi.fn() },
   redraftRoster: { updateMany: vi.fn(), findMany: vi.fn() },
   $transaction: vi.fn(async (ops: unknown[]) => Promise.all(ops)),
+  $executeRaw: vi.fn(async (_sql: TemplateStringsArray, ..._values: unknown[]) => 1),
 }))
 vi.mock('@/lib/prisma', () => ({ prisma: db }))
 
@@ -51,11 +52,10 @@ describe('moving the league\'s balances', () => {
     expect(db.roster.findMany).not.toHaveBeenCalled()
   })
 
-  it('applies to leagues AllFantasy runs, not imported or survivor guillotine ones', () => {
+  it('applies to every league AllFantasy runs, not imported ones', () => {
     expect(faabBudgetRebaseApplies({ platform: 'allfantasy', platformLeagueId: null })).toBe(true)
     expect(faabBudgetRebaseApplies({ platform: null, platformLeagueId: null })).toBe(true)
     expect(faabBudgetRebaseApplies({ platform: 'sleeper', platformLeagueId: '123' })).toBe(false)
-    expect(faabBudgetRebaseApplies({ platform: 'allfantasy', leagueVariant: 'survivor_guillotine' })).toBe(false)
   })
 })
 
@@ -67,6 +67,34 @@ describe('saving waiver settings (every budget editor saves through here)', () =
     db.roster.findMany.mockResolvedValue([])
     await upsertLeagueWaiverSettings('L1', { faabBudget: 200 })
     expect(db.roster.findMany).toHaveBeenCalledWith({ where: { leagueId: 'L1', faabRemaining: { not: null } }, select: { id: true } })
+  })
+
+  /*
+   * 🛑 Survivor Guilly was skipped because its rules keep their own copy of the budget, so a budget changed in League
+   * Settings was saved, shown, and given to no team (2026-12-24). Its balances move now, and so does that copy.
+   */
+  it('a Survivor Guilly budget change reaches its teams and its own rules', async () => {
+    db.league.findUnique.mockResolvedValue({ sport: 'NFL', leagueVariant: 'survivor_guillotine', platform: 'allfantasy', platformLeagueId: null })
+    db.leagueWaiverSettings.findUnique.mockResolvedValue({ waiverType: 'faab', faabBudget: 1000 })
+    db.leagueWaiverSettings.upsert.mockResolvedValue({ waiverType: 'faab', faabBudget: 1_000_000 })
+    db.roster.findMany
+      .mockResolvedValueOnce([{ id: 'r1' }])
+      .mockResolvedValueOnce([{ id: 'r1', faabRemaining: 999_960, redraftRosterId: null }])
+    await upsertLeagueWaiverSettings('L1', { faabBudget: 1_000_000 })
+    expect(db.roster.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['r1'] } }, data: { faabRemaining: { increment: 999_000 } } })
+    expect(db.$executeRaw).toHaveBeenCalledTimes(1)
+    const [sql, ...values] = db.$executeRaw.mock.calls[0]!
+    expect(sql.join('?')).toContain('UPDATE "survivor_guillotine_leagues"')
+    expect(values).toEqual([1_000_000, 'L1', 1_000_000])
+  })
+
+  it('no other league writes to the Survivor Guilly rules', async () => {
+    db.league.findUnique.mockResolvedValue({ sport: 'NFL', leagueVariant: 'guillotine', platform: 'allfantasy', platformLeagueId: null })
+    db.leagueWaiverSettings.findUnique.mockResolvedValue({ waiverType: 'faab', faabBudget: 100 })
+    db.leagueWaiverSettings.upsert.mockResolvedValue({ waiverType: 'faab', faabBudget: 200 })
+    db.roster.findMany.mockResolvedValue([])
+    await upsertLeagueWaiverSettings('L1', { faabBudget: 200 })
+    expect(db.$executeRaw).not.toHaveBeenCalled()
   })
 
   it('an imported league\'s balances are left to its platform sync', async () => {

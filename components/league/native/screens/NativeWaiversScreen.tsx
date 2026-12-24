@@ -1,5 +1,6 @@
 'use client'
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { LeagueActions } from '@/components/core-app/LeagueActions'
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronLeft, Star } from 'lucide-react'
@@ -635,7 +636,7 @@ export function NativeWaiversScreen({ league, useClaimRoster = false }: { league
   const totalBid = claims.reduce((s, c) => s + (Number(c.faabBid) || 0), 0)
   const mine = history.filter((t) => roster.id && t.roster?.id === roster.id).slice(0, 4)
   // A FAAB league says it once, with the money: "$64 of $100 FAAB" (polish pass, 2026-12-01: "FAAB bidding · FAAB $64 left").
-  const faabLine = faabMode && roster.faab != null ? '$' + roster.faab + (settings?.faabBudget ? ' of $' + settings.faabBudget : '') + ' FAAB' : null
+  const faabLine = faabMode && roster.faab != null ? formatFaab(roster.faab) + (settings?.faabBudget ? ' of ' + formatFaab(settings.faabBudget) : '') + ' FAAB' : null
   const waiverLine = [
     settings && !faabLine ? waiverClaimTypeLabel(settings.waiverType) : null,
     faabLine,
@@ -924,7 +925,7 @@ export function NativeWaiversScreen({ league, useClaimRoster = false }: { league
             <ChevronLeft size={18} aria-hidden /> Back to players
           </button>
           <ScreenHead eyebrow={waiverLine || undefined} title={claims.length ? `${claims.length} ${claims.length === 1 ? 'claim' : 'claims'} waiting` : 'No claims waiting'} />
-          <Card label="In run order" right={faabMode && totalBid > 0 ? <span className="nls-mono">${totalBid} bid</span> : undefined}>
+          <Card label="In run order" right={faabMode && totalBid > 0 ? <span className="nls-mono">{formatFaab(totalBid)} bid</span> : undefined}>
             {claims.length ? (
               <ol className="nls-claims">
                 {[...claims].sort((a, b) => a.priorityOrder - b.priorityOrder).map((c, i) => {
@@ -976,7 +977,7 @@ export function NativeWaiversScreen({ league, useClaimRoster = false }: { league
                               if (bidDrafts[c.id] != null && Number.isFinite(n) && n !== c.faabBid) void patchClaim(c.id, { faabBid: n })
                             }}
                           />
-                          {roster.faab != null ? <span>of ${roster.faab}</span> : null}
+                          {roster.faab != null ? <span>of {formatFaab(roster.faab)}</span> : null}
                         </div>
                       ) : null}
                     </li>
@@ -999,7 +1000,7 @@ export function NativeWaiversScreen({ league, useClaimRoster = false }: { league
                   <li key={t.id} className="nls-pl nls-feed-player">
                     {/* An unnamed add (a player no longer in either list) would draw an empty circle: leave it text. */}
                     {nameOf(t.addPlayerId) ? <PlayerAvatar name={nameOf(t.addPlayerId)} headshotUrl={mediaOf(t.addPlayerId)?.headshotUrl} teamLogoUrl={mediaOf(t.addPlayerId)?.teamLogoUrl} team={mediaOf(t.addPlayerId)?.team} sport={waiverSport} /> : null}
-                    <span>You added <b>{nameOf(t.addPlayerId) ?? 'a player'}</b>{t.faabSpent != null ? ` · $${t.faabSpent}` : ''}</span>
+                    <span>You added <b>{nameOf(t.addPlayerId) ?? 'a player'}</b>{t.faabSpent != null ? ` · ${formatFaab(t.faabSpent)}` : ''}</span>
                   </li>
                 ))}
                 {lastRunOthers ? <li>{lastRunOthers} {lastRunOthers === 1 ? 'move' : 'moves'} by other managers</li> : null}

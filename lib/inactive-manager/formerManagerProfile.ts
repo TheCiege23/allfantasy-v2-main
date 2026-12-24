@@ -1,3 +1,4 @@
+import { MAX_FAAB_BUDGET } from '@/lib/waiver-wire/faabBudgetLimit'
 import { z } from 'zod'
 
 /** Written to the league's audit log when a manager's seat is emptied: who left, and when. */
@@ -7,7 +8,7 @@ const history = z.object({
   lineupWeeks: z.number().int().min(0).max(60),
   preferredStarters: z.array(z.string().min(1).max(128)).max(30),
   waiverClaims: z.number().int().min(0).max(80),
-  medianBid: z.number().finite().min(0).max(10000).nullable(),
+  medianBid: z.number().finite().min(0).max(MAX_FAAB_BUDGET).nullable(),
   completedTrades: z.number().int().min(0).max(50),
   preferredTradePositions: z.array(z.string().regex(/^[A-Z0-9\/-]{1,12}$/)).max(3),
 })

@@ -1,3 +1,4 @@
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { z } from 'zod'
 import type { TradeGradeView } from './tradeGrade'
 import { tradeOptionsSchema } from './tradeAlternatives'
@@ -233,7 +234,7 @@ export function tradeAdviceFor({
     const count = Math.abs(you.futureAssets)
     reasons.push(`You would ${you.futureAssets > 0 ? 'gain' : 'give up'} ${count} future ${count === 1 ? 'pick' : 'picks'} on balance.`)
   }
-  if (you?.faabChange) reasons.push(`Your waiver budget would ${you.faabChange > 0 ? 'increase' : 'decrease'} by $${Math.abs(you.faabChange)} FAAB.`)
+  if (you?.faabChange) reasons.push(`Your waiver budget would ${you.faabChange > 0 ? 'increase' : 'decrease'} by ${formatFaab(Math.abs(you.faabChange))} FAAB.`)
 
   const completeContractGain = contractPlayersOnly && contracts?.legal && (marketEdge ?? 0) > 0 && headroomChange > 0 &&
     contracts.years.every((year) => year.yourAfter <= year.yourBefore) && lineup != null && !lineup.missingProjectionCount &&

@@ -1,3 +1,4 @@
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
@@ -243,7 +244,7 @@ export async function postNativeTradeMoment(input: {
       }
       const label =
         type === 'faab'
-          ? `$${item.faabAmount ?? num(meta.amount) ?? 0} FAAB`
+          ? `${formatFaab(item.faabAmount ?? num(meta.amount) ?? 0)} FAAB`
           : type === 'devy_pick'
             ? 'a devy pick'
             : (str(meta.label) ?? str(meta.name) ?? 'a special asset')

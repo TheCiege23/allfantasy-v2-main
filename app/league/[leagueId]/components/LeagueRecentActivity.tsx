@@ -23,7 +23,7 @@ function transactionPill(item: LeagueActivityItem): { label: string; className: 
   if (item.badge === 'FREE AGENCY' || item.badge.toUpperCase().includes('FREE')) {
     return { label: 'FREE AGENT', className: 'border-sky-500/35 bg-sky-500/10 text-sky-100/95' }
   }
-  const bid = item.amountLabel?.match(/\$(\d+)/)
+  const bid = item.amountLabel?.match(/\$([\d,]+)/)
   const amt = bid ? bid[1] : '0'
   return {
     label: `WAIVERED $${amt}`,

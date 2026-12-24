@@ -12,6 +12,7 @@ import { isC2CLeague, getC2CConfig, upsertC2CConfig } from '@/lib/merged-devy-c2
 import { mirrorRookieDraftToDynasty,
   variantRookieRoundsRefusal, publishVariantConfigChange, readVariantConfigRules } from '@/lib/league-rules-explainer/variantConfigChange'
 import { formatRulesLockedResponse, logFormatRulesChange } from '@/lib/league/formatRulesGuard'
+import { faabBudgetRefusal, readFaabBudget } from '@/lib/waiver-wire/faabBudgetLimit'
 import { prisma } from '@/lib/prisma'
 import { campusSport } from '@/lib/c2c/campusLineup'
 import { BASKETBALL_C2C_RULE, basketballC2CConflicts } from '@/lib/c2c/basketballC2CRules'
@@ -119,6 +120,8 @@ export async function PATCH(
   if (body.hybridProWeight !== undefined && (typeof body.hybridProWeight !== 'number' || !Number.isFinite(body.hybridProWeight) || body.hybridProWeight < 0 || body.hybridProWeight > 100)) {
     return NextResponse.json({ error: 'Pro scoring weight must be between 0 and 100 percent.' }, { status: 400 })
   }
+  const collegeBudget = body.collegeFAABBudget == null ? null : readFaabBudget(body.collegeFAABBudget)
+  if (collegeBudget && !collegeBudget.ok) return NextResponse.json({ error: faabBudgetRefusal(0, 'The college FAAB budget') }, { status: 400 })
   const leagueRow = await prisma.league.findUnique({ where: { id: leagueId }, select: { leagueVariant: true, leagueType: true, sport: true } })
   if (leagueRow && campusSport(leagueRow) === 'basketball' && basketballC2CConflicts(body).length) {
     return NextResponse.json({ error: BASKETBALL_C2C_RULE, fields: basketballC2CConflicts(body) }, { status: 400 })
@@ -177,7 +180,7 @@ export async function PATCH(
     ...(body.hybridChampionshipTieBreaker !== undefined && { hybridChampionshipTieBreaker: String(body.hybridChampionshipTieBreaker) }),
     ...(body.collegeFAEnabled !== undefined && { collegeFAEnabled: Boolean(body.collegeFAEnabled) }),
     ...(body.collegeFAABSeparate !== undefined && { collegeFAABSeparate: Boolean(body.collegeFAABSeparate) }),
-    ...(body.collegeFAABBudget !== undefined && { collegeFAABBudget: body.collegeFAABBudget === null ? null : Number(body.collegeFAABBudget) }),
+    ...(body.collegeFAABBudget !== undefined && { collegeFAABBudget: collegeBudget?.ok ? collegeBudget.value : null }),
   })
   if (!updated) return NextResponse.json({ error: 'Update failed' }, { status: 500 })
   // The rookie draft is built from the dynasty config: its rounds and type go there too.

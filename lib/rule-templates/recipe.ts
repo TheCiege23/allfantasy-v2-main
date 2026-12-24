@@ -18,6 +18,7 @@
  */
 
 import { createStateFromImportedLeague } from '@/lib/create-league-v2/import-template'
+import { MAX_FAAB_BUDGET, formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import type { CreateLeagueV2State, DynastyRookieOrderMethod, KeeperSetupState } from '@/lib/create-league-v2/state'
 
 type DynastyRecipe = {
@@ -101,7 +102,7 @@ export function recipeFromLeague(src: RecipeSource): TemplateRecipe {
         taxiEligibilityYears: intIn(d.taxiEligibilityYears, 1, 3),
         futurePickTradeYears: intIn(d.futurePicksYearsOut, 1, 5),
         waiverType: src.waiver?.waiverType && WAIVER.has(src.waiver.waiverType) ? (src.waiver.waiverType as DynastyRecipe['waiverType']) : undefined,
-        faabBudget: intIn(src.waiver?.faabBudget, 0, 10000),
+        faabBudget: intIn(src.waiver?.faabBudget, 0, MAX_FAAB_BUDGET),
       })
     : null
   const k = type === 'keeper' ? src.keeper : null
@@ -200,7 +201,7 @@ export function describeRecipe(recipe: TemplateRecipe): string[] {
   if (recipe.draftType && recipe.draftType !== 'snake') tags.push(`${recipe.draftType} draft`)
   if (recipe.medianGame) tags.push('Median game')
   if (recipe.dynasty?.rookieDraftOrderMethod) tags.push(`Rookie order: ${ORDER_LABEL[recipe.dynasty.rookieDraftOrderMethod]}`)
-  if (recipe.dynasty?.waiverType === 'faab') tags.push(recipe.dynasty.faabBudget != null ? `FAAB $${recipe.dynasty.faabBudget}` : 'FAAB')
+  if (recipe.dynasty?.waiverType === 'faab') tags.push(recipe.dynasty.faabBudget != null ? `FAAB ${formatFaab(recipe.dynasty.faabBudget)}` : 'FAAB')
   if (recipe.dynasty?.taxiSlotCount) tags.push(`${recipe.dynasty.taxiSlotCount} taxi`)
   if (recipe.keeper?.keeperMaxKeepers != null) tags.push(`${recipe.keeper.keeperMaxKeepers} keepers`)
   return tags

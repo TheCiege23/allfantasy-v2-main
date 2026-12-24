@@ -1,5 +1,6 @@
 "use client"
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { paidToolFetchWithConfirm } from '@/lib/tokens/paidToolClient'
 
 import '@/components/core-app/af-core.css'
@@ -1140,7 +1141,7 @@ export default function WaiverWirePage({
           {isFaab ? (
             <StatusItem
               label="Your FAAB remaining"
-              value={faabRemaining != null ? `$${faabRemaining}` : 'Not available yet'}
+              value={faabRemaining != null ? formatFaab(faabRemaining) : 'Not available yet'}
             />
           ) : (
             <StatusItem
@@ -1307,7 +1308,7 @@ export default function WaiverWirePage({
                 >
                   <CheckCircle className="h-4 w-4 shrink-0 text-emerald-400" />
                   <span>Add {t.addPlayerId}</span>
-                  {t.faabSpent != null && <span className="text-[var(--accent)]">${t.faabSpent}</span>}
+                  {t.faabSpent != null && <span className="text-[var(--accent)]">{formatFaab(t.faabSpent)}</span>}
                   <span className="ml-auto text-xs text-[var(--muted)]">
                     {formatInTimezone(t.processedAt)}
                   </span>
@@ -1426,7 +1427,7 @@ export default function WaiverWirePage({
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-2 sm:flex-col sm:items-end">
-                          {c.faabBid != null && <span className="text-[var(--accent)]">${c.faabBid}</span>}
+                          {c.faabBid != null && <span className="text-[var(--accent)]">{formatFaab(c.faabBid)}</span>}
                           {c.processedAt && (
                             <span className="text-xs text-[var(--muted)]">{formatInTimezone(c.processedAt)}</span>
                           )}
@@ -1551,7 +1552,7 @@ export default function WaiverWirePage({
                     </span>
                     <span className="text-[var(--accent)]">
                       {suggestion.recommendation} · Score {suggestion.compositeScore}
-                      {suggestion.faabBid != null ? ` · FAAB $${suggestion.faabBid}` : ""}
+                      {suggestion.faabBid != null ? ` · FAAB ${formatFaab(suggestion.faabBid)}` : ""}
                     </span>
                   </div>
                   {suggestion.topDrivers.length > 0 && (

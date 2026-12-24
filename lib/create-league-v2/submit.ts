@@ -9,6 +9,7 @@
 import { isSurvivorTwistPresetId, SURVIVOR_TWIST_PRESET_DEFAULT } from '@/lib/survivor/survivorTwistPresets'
 import type { CreateLeagueV2State } from './state'
 import { getDefaultKeeperSetup } from './state'
+import { createFaabBudget } from './faabBudget'
 import { getEffectiveLeagueType, isDynastyConcept, kingOfTheHillRulesFor, resolveBestBallSetupForWizard } from './state'
 import { bestBallCompetitionOf } from './bestBallWizard'
 import { finalizeCanonicalCreatePayload } from '@/lib/league-creation/normalizeCreateLeaguePayload'
@@ -167,7 +168,6 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
     conceptSetup.playoffTeamCount = d.playoffTeamCount
     conceptSetup.playoffByeCount = d.playoffByeCount
     conceptSetup.waiverTypeRecommended = d.waiverType
-    conceptSetup.faabBudget = d.faabBudget
     conceptSetup.divisionCount = d.divisionCount
     conceptSetup.commissionerAi = d.commissionerAi
     conceptSetup.userAi = d.userAi
@@ -198,6 +198,8 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
 
   if (lt === 'pirate') conceptSetup.pirate = { baseFormat: state.pirateBaseFormat ?? 'redraft' }
   if (kingOfTheHill) conceptSetup.kingOfTheHill = kingOfTheHill
+  const faabBudget = createFaabBudget(state)
+  if (faabBudget?.ok) conceptSetup.faabBudget = faabBudget.value
 
   if (lt === 'keeper' || (lt === 'pirate' && state.pirateBaseFormat === 'keeper')) {
     const k = state.keeper ?? getDefaultKeeperSetup()

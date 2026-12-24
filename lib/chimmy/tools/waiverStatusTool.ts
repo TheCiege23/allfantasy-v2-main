@@ -1,3 +1,4 @@
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { resolveViewingRoster } from '@/lib/league/viewerTeams'
 import 'server-only'
 
@@ -127,7 +128,7 @@ async function nativeWaivers(league: LeagueRow, userId: string, now: Date, roste
   ]
   const typeLabel = getWaiverTypeLabel(settings.normalizedWaiverType ?? settings.waiverType)
   lines.push(`- Waiver type: ${typeLabel}.`)
-  if (settings.faabBudget != null) lines.push(`- FAAB budget: $${settings.faabBudget} per team${settings.faabMinBid != null ? `, minimum bid $${settings.faabMinBid}` : ''}.`)
+  if (settings.faabBudget != null) lines.push(`- FAAB budget: ${formatFaab(settings.faabBudget)} per team${settings.faabMinBid != null ? `, minimum bid ${formatFaab(settings.faabMinBid)}` : ''}.`)
 
   const nextRunIso =
     state?.nextRunAt instanceof Date
@@ -156,7 +157,7 @@ async function nativeWaivers(league: LeagueRow, userId: string, now: Date, roste
     lines.push('- The user has no team in this league, so they have no budget, priority or claims to report.')
   } else {
     const bits: string[] = []
-    if (mine.faabRemaining != null) bits.push(`$${mine.faabRemaining} FAAB left`)
+    if (mine.faabRemaining != null) bits.push(`${formatFaab(mine.faabRemaining)} FAAB left`)
     if (mine.waiverPriority != null) bits.push(`waiver priority #${mine.waiverPriority}`)
     lines.push(bits.length ? `- THIS USER: ${bits.join(', ')}.` : '- THIS USER: no FAAB balance or waiver priority is on file for their team.')
   }
@@ -167,7 +168,7 @@ async function nativeWaivers(league: LeagueRow, userId: string, now: Date, roste
   if (ordered.length > 0) {
     const shown = ordered.slice(0, MAX_ORDER_SHOWN).map((r) => {
       const you = mine && r.id === mine.id ? ' (you)' : ''
-      const faab = r.faabRemaining != null ? `, $${r.faabRemaining}` : ''
+      const faab = r.faabRemaining != null ? `, ${formatFaab(r.faabRemaining)}` : ''
       return `#${r.waiverPriority} ${label(r.platformUserId)}${you}${faab}`
     })
     lines.push(`- Waiver order: ${shown.join('; ')}${ordered.length > shown.length ? ` (+${ordered.length - shown.length} more)` : ''}.`)
@@ -203,7 +204,7 @@ async function nativeWaivers(league: LeagueRow, userId: string, now: Date, roste
       lines.push(`- THIS USER's pending claims (${claims.length}), in their priority order:`)
       for (const c of claims) {
         const drop = nm(c.dropPlayerId)
-        lines.push(`  • add ${nm(c.addPlayerId)}${drop ? `, drop ${drop}` : ''}${c.faabBid != null ? ` — bid $${c.faabBid}` : ''}`)
+        lines.push(`  • add ${nm(c.addPlayerId)}${drop ? `, drop ${drop}` : ''}${c.faabBid != null ? ` — bid ${formatFaab(c.faabBid)}` : ''}`)
       }
     }
     lines.push('- Other managers\' pending claims are private to them — never guess at them.')
@@ -215,7 +216,7 @@ async function nativeWaivers(league: LeagueRow, userId: string, now: Date, roste
     for (const r of results) {
       const drop = nm(r.dropPlayerId)
       lines.push(
-        `  • ${formatEt(r.processedAt)}: ${label(rosterOwner.get(r.rosterId))} added ${nm(r.addPlayerId)}${r.faabSpent != null ? ` for $${r.faabSpent}` : ''}${drop ? `, dropped ${drop}` : ''}`,
+        `  • ${formatEt(r.processedAt)}: ${label(rosterOwner.get(r.rosterId))} added ${nm(r.addPlayerId)}${r.faabSpent != null ? ` for ${formatFaab(r.faabSpent)}` : ''}${drop ? `, dropped ${drop}` : ''}`,
       )
     }
   } else {
@@ -274,7 +275,7 @@ async function importedWaivers(league: LeagueRow, userId: string, rosterId?: str
   const lines: string[] = [
     `WAIVER WIRE — "${league.name ?? 'this league'}" is imported from ${platform}. Only what the import stored is below; ${platform} is the system of record.`,
     `- Waiver type: ${type ?? `not in the data ${platform} sent us — do not guess it`}.`,
-    `- FAAB budget: ${budget != null ? `$${budget} per team` : 'not in the imported data'}.`,
+    `- FAAB budget: ${budget != null ? `${formatFaab(budget)} per team` : 'not in the imported data'}.`,
     processingLine,
   ]
 
@@ -284,7 +285,7 @@ async function importedWaivers(league: LeagueRow, userId: string, rosterId?: str
     const used = readWaiverBudgetUsed({ settings: mine.settings, playerData: mine.playerData } as never)
     const remaining = mine.faabRemaining ?? (budget != null && used != null ? budget - used : null)
     const bits: string[] = []
-    if (remaining != null) bits.push(`$${remaining} FAAB left${mine.faabRemaining == null ? ' (budget minus what the sync says was spent)' : ''}`)
+    if (remaining != null) bits.push(`${formatFaab(remaining)} FAAB left${mine.faabRemaining == null ? ' (budget minus what the sync says was spent)' : ''}`)
     if (mine.waiverPriority != null) bits.push(`waiver priority #${mine.waiverPriority}`)
     lines.push(bits.length ? `- THIS USER (as of the last sync): ${bits.join(', ')}.` : `- THIS USER: ${platform} did not send a FAAB balance or waiver position for their team.`)
   }

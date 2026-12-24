@@ -10,7 +10,12 @@
  * for `seedNullFaabBalances`, which gives them the new budget.
  *
  * ⚠ IMPORTED LEAGUES ARE LEFT ALONE: their balances come from the host platform on every sync, so a rebase here would
- * be overwritten. ⚠ SURVIVOR GUILLOTINE is left alone too: its rules write sets every balance from its own budget.
+ * be overwritten.
+ *
+ * ⚠ SURVIVOR GUILLOTINE KEEPS A THIRD COPY, in its own rules, and used to be left alone because of it. So a budget
+ * typed in League Settings was saved, shown, and given to nobody (2026-12-24). It is rebased like every other league
+ * now, and `copyFaabBudgetToSurvivorGuillotineRules` keeps its rules on the same number: they set every balance again
+ * when they are saved before the season, and they cap a commissioner's FAAB credit during it.
  */
 import { prisma } from '@/lib/prisma'
 import { copyGenericFaabToRedraft } from '@/lib/league/faabMirror'
@@ -45,9 +50,19 @@ export async function rebaseFaabBalancesForBudgetChange(
   return { rebased: ids.length, delta }
 }
 
-/** Native leagues only, and not survivor guillotine (see the header). Pure. */
-export function faabBudgetRebaseApplies(league: { platform?: string | null; platformLeagueId?: string | null; leagueVariant?: string | null }): boolean {
-  if (league.leagueVariant === 'survivor_guillotine') return false
+/**
+ * The Survivor Guillotine rules' own copy of the budget (see the header). One key is set in place, so nothing a
+ * concurrent rules or period write puts in that row is lost. A no-op in every other league: they have no such row.
+ */
+export async function copyFaabBudgetToSurvivorGuillotineRules(leagueId: string, budget: number | null): Promise<void> {
+  if (budget == null || !Number.isInteger(budget) || budget < 0) return
+  await prisma.$executeRaw`UPDATE "survivor_guillotine_leagues"
+    SET "config" = jsonb_set("config", '{faabBudget}', to_jsonb(${budget}::int)), "revision" = "revision" + 1, "updatedAt" = NOW()
+    WHERE "leagueId" = ${leagueId} AND ("config"->>'faabBudget') IS DISTINCT FROM (${budget}::int)::text`
+}
+
+/** Native leagues only (see the header). Pure. */
+export function faabBudgetRebaseApplies(league: { platform?: string | null; platformLeagueId?: string | null }): boolean {
   const platform = String(league.platform ?? '').trim().toLowerCase()
   return !platform || platform === 'allfantasy' || platform === 'manual' || platform === 'native' || !league.platformLeagueId
 }

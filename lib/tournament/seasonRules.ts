@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { getDefaultScoringTemplate, SCORING_DEFAULTS_REGISTRY_VERSION } from '@/lib/scoring-defaults/ScoringDefaultsRegistry'
+import { MAX_FAAB_BUDGET } from '@/lib/waiver-wire/faabBudgetLimit'
 import type { SeasonBlueprint } from './seasonBlueprint'
 import { KBI_FORMAT } from './seasonKbi'
 import { MLB_TOURNAMENT_STAT_KEYS } from './seasonMlbStats'
@@ -83,7 +84,7 @@ export const seasonRulesSchema = z.object({
   leagueMedian: z.boolean().optional(),
   soccerCompetition: z.enum(['EPL', 'LALIGA', 'SERIEA']).optional(),
   nbaGames: z.object({ mode: z.enum(['capped_starts', 'all_scheduled']), startsPerPeriod: z.number().int().min(1).max(100), shortPeriods: z.enum(['same_cap', 'prorate_by_days']) }),
-  waivers: z.object({ mode: z.enum(['faab', 'rolling_priority']), budget: z.number().int().min(0).max(1000), processingHourUtc: z.number().int().min(0).max(23), holdHours: z.number().int().min(0).max(72) }),
+  waivers: z.object({ mode: z.enum(['faab', 'rolling_priority']), budget: z.number().int().min(0).max(MAX_FAAB_BUDGET), processingHourUtc: z.number().int().min(0).max(23), holdHours: z.number().int().min(0).max(72) }),
   tradeDeadlineHoursBeforeCut: z.number().int().min(1).max(168),
   tradeReviewHours: z.number().int().min(0).max(72),
   correctionHours: z.number().int().min(1).max(168),

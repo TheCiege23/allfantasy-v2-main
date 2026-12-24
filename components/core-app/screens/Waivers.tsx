@@ -1,5 +1,6 @@
 'use client'
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { ComparisonArrival } from '../ComparisonArrival'
 import type { ComparisonIntent } from '@/lib/core-app/comparisonMove'
 import Link from 'next/link'
@@ -249,8 +250,8 @@ export function Waivers({ onManageClaims, data, comparison, edge = null, edgeAcc
                           rostersWithBudget: number
                         }
                         return {
-                          value: `$${b.faabRemaining}`,
-                          of: faabTrack(b.faabRemaining, faabBudget) != null ? `/ $${faabBudget}` : undefined,
+                          value: formatFaab(b.faabRemaining),
+                          of: faabBudget != null && faabTrack(b.faabRemaining, faabBudget) != null ? `/ ${formatFaab(faabBudget)}` : undefined,
                           sub: b.rankByBudget != null ? m.budgetRank(b.rankByBudget, b.rostersWithBudget) : undefined,
                           track: faabTrack(b.faabRemaining, faabBudget),
                         }
@@ -432,7 +433,7 @@ export function Waivers({ onManageClaims, data, comparison, edge = null, edgeAcc
                     {copy(data.waiverType.data.label)}
                     {data.waiverType.data.budget != null ? (
                       <span className="af-wv-rule-budget af-num">
-                        ${data.waiverType.data.budget} {copy('budget')}
+                        {formatFaab(data.waiverType.data.budget)} {copy('budget')}
                       </span>
                     ) : null}
                   </span>

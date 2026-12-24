@@ -1,6 +1,7 @@
 /**
  * WaiverClaimFlowController — claim submit validation and FAAB/priority normalization.
  */
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 
 export function clampFaabBid(bid: number, remaining: number | null): number {
   if (remaining == null) return Math.max(0, bid)
@@ -29,7 +30,7 @@ export function canSubmitClaim(opts: {
 export function getClaimSummary(addName: string, dropName: string | null, faabBid: number | null): string {
   const parts = [addName]
   if (dropName) parts.push(`drop ${dropName}`)
-  if (faabBid != null && faabBid > 0) parts.push(`$${faabBid} FAAB`)
+  if (faabBid != null && faabBid > 0) parts.push(`${formatFaab(faabBid)} FAAB`)
   return parts.join(" · ")
 }
 

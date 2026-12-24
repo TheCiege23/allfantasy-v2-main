@@ -1,3 +1,4 @@
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { defineMessages } from '@/lib/i18n/messages'
 
 /**
@@ -41,7 +42,7 @@ export const proposeTradeFlowMessages = defineMessages({
     picks: 'Picks',
     pickNotHere: 'Traded on its own platform',
     faab: 'FAAB',
-    faabOf: (left: number) => `of $${left} left`,
+    faabOf: (left: number) => `of ${formatFaab(left)} left`,
     include: (asset: string) => `Include ${asset}`,
     toTeam: 'To',
     toWhom: (asset: string) => `Who receives ${asset}`,
@@ -100,7 +101,7 @@ export const proposeTradeFlowMessages = defineMessages({
     picks: 'Selecciones',
     pickNotHere: 'Se intercambia en su propia plataforma',
     faab: 'FAAB',
-    faabOf: (left: number) => `de $${left} restantes`,
+    faabOf: (left: number) => `de ${formatFaab(left)} restantes`,
     include: (asset: string) => `Incluir ${asset}`,
     toTeam: 'Para',
     toWhom: (asset: string) => `Quién recibe ${asset}`,

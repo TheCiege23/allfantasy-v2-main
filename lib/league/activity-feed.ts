@@ -9,6 +9,7 @@
  * reactable. A trade Chimmy did not post (its toggle is off, or its daily cap was spent) still
  * appears, from the trades source, without reactions.
  */
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { readReactions, type ViewerReaction } from '@/lib/chat-core/messageReactions'
 import type { LeagueMove } from '@/lib/league-chat/leagueMoves'
 
@@ -101,7 +102,7 @@ function leagueMoveItem(m: LeagueMove): FeedItem[] {
   ]
   const label = m.inferred ? (m.kind === 'trade' ? 'Looks like a trade' : 'Roster change') : undefined
   const where = m.league ? `${m.league.label} · ${m.league.name}` : null
-  const bid = m.bid != null ? `Bid $${m.bid}` : null
+  const bid = m.bid != null ? `Bid ${formatFaab(m.bid)}` : null
   return [{
     id: `league-move:${m.id}`,
     kind: MOVE_KIND[m.kind],

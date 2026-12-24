@@ -421,6 +421,7 @@ const ES: Record<string, string> = {
   'Reverse Standings': 'Clasificación inversa',
   'None · free agency': 'Ninguno · agencia libre',
   'Waiver Budget': 'Presupuesto de reclamos',
+  'Type any whole number from {min} to {max}.': 'Escribe cualquier número entero de {min} a {max}.',
   'Min Bid': 'Puja mínima',
   'Waivers Clear After Games': 'Los reclamos se resuelven después de los partidos',
   'Time on Waivers After Drop': 'Período de reclamos tras soltarlo',

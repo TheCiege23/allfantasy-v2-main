@@ -1,3 +1,4 @@
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import 'server-only'
 
 import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
@@ -147,7 +148,7 @@ export async function loadNativeTradeOffer(tradeId: string): Promise<Loaded | nu
   const label = (item: (typeof trade.items)[number]): TradeOfferAsset => {
     const meta = obj(item.metadata)
     const type = String(item.itemType ?? 'player').toLowerCase()
-    if (type === 'faab') return { label: `$${item.faabAmount ?? num(meta.amount) ?? 0} FAAB` }
+    if (type === 'faab') return { label: `${formatFaab(item.faabAmount ?? num(meta.amount) ?? 0)} FAAB` }
     if (type.includes('pick')) {
       const fallback = type === 'devy_pick' ? 'Devy pick' : 'Draft pick'
       return { label: pickLabel(num(meta.pickSeason ?? meta.season), num(meta.pickRound ?? meta.round), fallback) }
@@ -301,7 +302,7 @@ export async function loadDraftPickTradeOffer(input: {
 // ── Imported leagues (Sleeper sweep, Yahoo scan) ─────────────────────────────────────────────────
 
 export function providerAssetLabel(a: PendingTradeAsset): TradeOfferAsset {
-  if (typeof a.faabAmount === 'number') return { label: `$${a.faabAmount} FAAB` }
+  if (typeof a.faabAmount === 'number') return { label: `${formatFaab(a.faabAmount)} FAAB` }
   if (a.isPick) return { label: str(a.pickRound) ?? pickLabel(a.pickYear ?? null, a.pickRoundNumber ?? null) }
   return { label: str(a.playerName) ?? 'Unknown player', detail: playerDetail(str(a.position), str(a.team)) }
 }

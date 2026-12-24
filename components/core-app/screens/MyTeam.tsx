@@ -1,5 +1,6 @@
 'use client'
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { ComparisonArrival } from '../ComparisonArrival'
 import type { ComparisonIntent } from '@/lib/core-app/comparisonMove'
 import Link from 'next/link'
@@ -359,7 +360,7 @@ function TeamActivityCard({ activity, myTeamName }: { activity: NonNullable<MyTe
                   {partners.length ? (
                     <span className="af-mt-moves-meta">{m.tradedWith} {partners.join(', ')}</span>
                   ) : null}
-                  {move.bid != null ? <span className="af-mt-moves-bid af-num">${move.bid}</span> : null}
+                  {move.bid != null ? <span className="af-mt-moves-bid af-num">{formatFaab(move.bid)}</span> : null}
                 </div>
                 <div className="af-mt-moves-body">
                   {move.adds.map((p) => (

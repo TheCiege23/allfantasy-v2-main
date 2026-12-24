@@ -115,8 +115,9 @@ export function resolveSGCreateConfig(body: {
   if (usePlan) {
     const setup = body.conceptSetup
     try {
-      return { kind: 'ok', ...planSGSeason({ sport: body.sport, teamCount: body.teamCount, tribeCount,
-        draftAt: body.draftAt, overrides: setup?.survivorGuillotineEliminationOverrides }) }
+      const plan = planSGSeason({ sport: body.sport, teamCount: body.teamCount, tribeCount,
+        draftAt: body.draftAt, overrides: setup?.survivorGuillotineEliminationOverrides })
+      return { kind: 'ok', ...plan, config: withTypedFaabBudget(plan.config, setup) }
     } catch (error) {
       return { kind: 'invalid', path: 'conceptSetup.survivorGuillotineEliminationOverrides',
         message: error instanceof Error ? error.message : 'Invalid Survivor Guillotine season calendar.' }
@@ -133,7 +134,12 @@ export function resolveSGCreateConfig(body: {
       message: `Survivor Guilly needs ${SG_CREATE_MIN_TEAMS}–${Math.max(...sgCreateTeamCounts(body.sport))} managers for ${body.sport}.`,
     }
   }
-  return { kind: 'ok', config }
+  return { kind: 'ok', config: withTypedFaabBudget(config, body.conceptSetup) }
+}
+
+/** The budget typed on the create form (validateCreateLeague has checked it); these rules set every balance from it. */
+function withTypedFaabBudget(config: SGConfig, setup: Record<string, unknown> | null | undefined): SGConfig {
+  return typeof setup?.faabBudget === 'number' ? { ...config, faabBudget: setup.faabBudget } : config
 }
 
 /** Build the persisted calendar from the same, verified fantasy weeks as Survivor. */

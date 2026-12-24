@@ -1,3 +1,4 @@
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import type { LeagueActivityItem } from '@/lib/core-app/leagueActivity'
 
 /**
@@ -49,7 +50,7 @@ type Words = {
 export function activityText(row: ActivityRow, t: Words): string {
   const parts: string[] = []
   if (row.adds.length > 0) {
-    parts.push(row.bid != null && row.bid > 0 ? `${t.added(row.adds.join(', '))} ${t.bid(`$${row.bid}`)}` : t.added(row.adds.join(', ')))
+    parts.push(row.bid != null && row.bid > 0 ? `${t.added(row.adds.join(', '))} ${t.bid(formatFaab(row.bid))}` : t.added(row.adds.join(', ')))
   }
   if (row.drops.length > 0) parts.push(t.dropped(row.drops.join(', ')))
   if (parts.length === 0) return row.kind === 'waiver' ? t.aClaim : t.aMove

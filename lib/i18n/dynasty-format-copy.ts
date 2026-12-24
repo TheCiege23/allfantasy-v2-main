@@ -6,6 +6,8 @@
  * concurrent changes, and these strings belong to two components only. Both read `useLanguage()`
  * and pick a column here; anything that is not Spanish reads English.
  */
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
+
 type DynastyFormatLang = 'en' | 'es'
 
 export function dynastyFormatLang(language: string | null | undefined): DynastyFormatLang {
@@ -116,14 +118,14 @@ export const DYNASTY_REVIEW_COPY = {
     roster: 'Roster',
     waivers: 'Waivers',
     rosterValue: (r: ReviewRoster) => `${r.starters} starters · ${r.bench} bench · ${r.ir} IR · ${r.taxi} taxi`,
-    faab: (budget: number) => `FAAB · $${budget} budget · none before the draft`,
+    faab: (budget: number) => `FAAB · ${formatFaab(budget)} budget · none before the draft`,
     priority: 'Waiver priority · none before the draft',
   },
   es: {
     roster: 'Plantilla',
     waivers: 'Reclamos',
     rosterValue: (r: ReviewRoster) => `${r.starters} titulares · ${r.bench} banca · ${r.ir} IR · ${r.taxi} taxi`,
-    faab: (budget: number) => `FAAB · presupuesto $${budget} · ningún reclamo antes del draft`,
+    faab: (budget: number) => `FAAB · presupuesto ${formatFaab(budget)} · ningún reclamo antes del draft`,
     priority: 'Prioridad de reclamo · ningún reclamo antes del draft',
   },
 } as const

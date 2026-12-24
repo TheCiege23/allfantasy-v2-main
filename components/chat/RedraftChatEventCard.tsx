@@ -1,5 +1,6 @@
 'use client'
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { useState } from 'react'
 import { formatChatMessageTimestamp, formatChatMessageTimestampFull, toDateTimeAttr } from '@/lib/chat-core/chat-timestamps'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
@@ -25,7 +26,7 @@ export function RedraftChatEventCard({ event, createdAt }: { event: RedraftChatE
   const time = formatChatMessageTimestamp(createdAt)
   const s = event.score
   const named = s && s.homeName && s.awayName ? s : null
-  const faab = event.faab != null ? ` · $${event.faab} FAAB` : ''
+  const faab = event.faab != null ? ` · ${formatFaab(event.faab)} FAAB` : ''
   return (
     <article className="rdc-event" data-rd-event={event.kind} aria-label={`${event.label}${faab}${time ? `, ${time}` : ''}`}>
       <p className="rdc-event-head">

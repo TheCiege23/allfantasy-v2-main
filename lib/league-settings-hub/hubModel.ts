@@ -11,6 +11,7 @@
  */
 
 import type { NotificationCategoryId } from '@/lib/notification-settings/types'
+import { MAX_FAAB_BUDGET, formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { resolveLeagueConceptIntroKey } from '@/lib/league-media/leagueTypeMedia'
 import { ODD_TEAM_MEDIAN_LEAGUE_TYPES, isOddTeamCount } from '@/lib/league/oddTeamLeagues'
 import { readExtraMatchupSettings } from '@/lib/redraft/oddTeamExtraMatchupRules'
@@ -129,7 +130,16 @@ export type HubRow = {
 }
 
 export type HubRowChoice = { value: string | number; label: string; note?: string }
-export type HubRowEdit = { field: string; current: string | number | null; choices: HubRowChoice[] }
+export type HubRowEdit = {
+  field: string
+  current: string | number | null
+  choices: HubRowChoice[]
+  /**
+   * A dollar amount the commissioner can also TYPE, any whole number in this range (owner, 2026-12-24: "input any
+   * number up to 1 million as FAAB"). The choices stay under the box as quick picks.
+   */
+  amount?: { min: number; max: number }
+}
 
 /** The choices with the stored value kept even when it is not one of them, so a picker never hides it. */
 function choicesWith(current: string | number | null, choices: HubRowChoice[], label: (v: string | number) => string): HubRowChoice[] {
@@ -600,7 +610,7 @@ export function buildWaiverGroups(p: HubSettingsPayload, kind: HubKind): HubGrou
   const budget = num(l.waiverBudget)
   const minBid = num(l.waiverMinBid)
   const rawType = str(l.waiverType)?.toLowerCase() ?? null
-  const money = (v: string | number) => `$${Number(v).toLocaleString('en-US')}`
+  const money = (v: string | number) => formatFaab(Number(v))
   const left: HubRow[] = [
     {
       key: 'type',
@@ -617,12 +627,12 @@ export function buildWaiverGroups(p: HubSettingsPayload, kind: HubKind): HubGrou
         value: budget != null ? money(budget) : DASH,
         indent: true,
         locked: !isFaab,
-        edit: { field: 'waiverBudget', current: budget, choices: choicesWith(budget, [50, 100, 200, 300, 500, 1000].map((v) => ({ value: v, label: money(v) })), money) },
+        edit: { field: 'waiverBudget', current: budget, choices: choicesWith(budget, [50, 100, 200, 300, 500, 1000].map((v) => ({ value: v, label: money(v) })), money), amount: { min: 0, max: MAX_FAAB_BUDGET } },
       },
       {
         key: 'minBid',
         label: 'Min Bid',
-        value: minBid != null ? `$${minBid}` : DASH,
+        value: minBid != null ? formatFaab(minBid) : DASH,
         indent: true,
         locked: !isFaab,
         edit: { field: 'waiverMinBid', current: minBid, choices: choicesWith(minBid, [{ value: 0, label: '$0', note: '$0 bids allowed' }, { value: 1, label: '$1' }], (v) => `$${v}`) },

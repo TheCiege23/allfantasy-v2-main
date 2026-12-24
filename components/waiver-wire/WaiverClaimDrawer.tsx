@@ -1,5 +1,6 @@
 "use client"
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { useState, useEffect } from "react"
 import { X, DollarSign, ArrowDownCircle } from "lucide-react"
 import {
@@ -274,7 +275,7 @@ export default function WaiverClaimDrawer({
                 data-testid="waiver-faab-bid-input"
                 className="min-h-11 w-28 rounded-lg border border-[var(--line2)] bg-[var(--surface2)] px-3 text-sm text-[var(--text)] outline-none"
               />
-              {faabRemaining != null && <span className="text-xs text-[var(--accent)]">${faabRemaining} remaining</span>}
+              {faabRemaining != null && <span className="text-xs text-[var(--accent)]">{formatFaab(faabRemaining)} remaining</span>}
             </div>
             {signing ? (
               <div className="mt-3">
@@ -365,7 +366,7 @@ export default function WaiverClaimDrawer({
           <span data-testid="waiver-claim-summary">
             Add {player.name}
             {dropLabel ? ` · drop ${dropLabel}` : ""}
-            {normalizedBid != null ? ` · $${normalizedBid} bid` : ""}
+            {normalizedBid != null ? ` · ${formatFaab(normalizedBid)} bid` : ""}
             {signing && normalizedBid != null ? ` · ${contractYears} ${contractYears === 1 ? "season" : "seasons"}` : ""}
           </span>
         </div>

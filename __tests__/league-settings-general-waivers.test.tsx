@@ -10,7 +10,8 @@ import { cleanup, fireEvent, render } from '@testing-library/react'
 vi.mock('@/components/i18n/LanguageProviderClient', async () => {
   const { translations: dict } = await import('@/lib/i18n/translations')
   const t = (k: string) => dict.en[k] ?? k
-  return { useLanguage: () => ({ language: 'en', t, setLanguage: () => {} }) }
+  const value = () => ({ language: 'en', t, setLanguage: () => {} })
+  return { useLanguage: value, useOptionalLanguage: value }
 })
 
 const patches = vi.hoisted(() => ({ general: [] as Record<string, unknown>[], waivers: [] as Record<string, unknown>[] }))

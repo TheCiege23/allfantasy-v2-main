@@ -55,6 +55,8 @@ import {
   type SupportedSport,
   type WizardDraftType,
 } from '@/lib/create-league-v2/state'
+import { MIN_CREATE_FAAB_BUDGET, createFaabBudget, defaultCreateFaabBudget } from '@/lib/create-league-v2/faabBudget'
+import { MAX_FAAB_BUDGET, formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import {
   KOTH_BASE_FORMATS,
   KOTH_CROWN_BONUS_MAX,
@@ -537,6 +539,7 @@ const ISSUE_STEP: Record<string, WizardStep> = {
   survivor_unavailable: 'basics',
   survivor_dues_invalid: 'basics',
   koth_rules_invalid: 'basics',
+  faab_budget_invalid: 'basics',
   league_name_invalid: 'basics',
   tournament_pool_invalid: 'basics',
   tournament_pool_mismatch: 'basics',
@@ -1349,6 +1352,8 @@ export function LeagueBasicsStep({
           ) : null}
         </div>
       </div>
+
+      <FaabBudgetSetup state={state} onChange={onChange} fieldErrors={fieldErrors} />
 
       {getEffectiveLeagueType(state) === 'survivor' ? (
         <div className="space-y-4 rounded-2xl border border-violet-500/25 bg-violet-600/5 p-4" data-testid="g30-survivor-setup">
@@ -2461,6 +2466,7 @@ export function ReviewCreateStep({
             <SummaryTile label="Starting tribes" value={String(state.survivorGuillotineTribeCount ?? 2)} onEdit={edit('basics')} testId="g30-review-edit-sg-tribes" />
           ) : null}
           <KingOfTheHillReviewTiles state={state} onEdit={edit('basics')} />
+          <FaabBudgetReviewTile state={state} onEdit={edit('basics')} />
           <SummaryTile label={t('createLeague.summary.draft')} value={draftWhenLabel(t, state)} onEdit={edit('draft')} testId="g30-review-edit-draft" />
           <DynastyReviewTiles state={state} />
         </div>
@@ -2799,6 +2805,83 @@ function FieldError({ message }: { message?: string | null }) {
   )
 }
 
+const FAAB_BUDGET_COPY = {
+  en: {
+    label: 'FAAB budget',
+    help: 'FAAB is the money each team spends all season bidding on free agents. The highest bid wins the player.',
+    hint: (min: string, max: string) => `What every team gets to bid with. Any whole number from ${min} to ${max}. You can change it later in League Settings.`,
+    error: (min: string, max: string) => `Enter a whole number from ${min} to ${max}.`,
+    perTeam: (amount: string) => `${amount} per team`,
+  },
+  es: {
+    label: 'Presupuesto FAAB',
+    help: 'FAAB es el dinero que cada equipo gasta durante la temporada para pujar por agentes libres. La puja más alta se queda con el jugador.',
+    hint: (min: string, max: string) => `Lo que cada equipo tiene para pujar. Cualquier número entero de ${min} a ${max}. Puedes cambiarlo después en la configuración de la liga.`,
+    error: (min: string, max: string) => `Escribe un número entero de ${min} a ${max}.`,
+    perTeam: (amount: string) => `${amount} por equipo`,
+  },
+} as const
+
+/**
+ * The budget every team bids with, typed (owner, 2026-12-24: any number up to $1,000,000, in every league that uses
+ * FAAB). Shown only when the league will start on FAAB (`createFaabBudget`), with the format's own default in it.
+ */
+export function FaabBudgetSetup({ state, onChange, fieldErrors }: Pick<WizardProps, 'state' | 'onChange' | 'fieldErrors'>) {
+  const { language } = useLanguage()
+  const copy = FAAB_BUDGET_COPY[language === 'es' ? 'es' : 'en']
+  const [emptied, setEmptied] = useState(false)
+  const reading = createFaabBudget(state)
+  if (!reading) return null
+  const typed = state.faabBudgetText ?? ''
+  // Emptying the box shows it empty while someone retypes; leaving it empty goes back to the default.
+  const text = typed.trim() || emptied ? typed : formatFaab(defaultCreateFaabBudget(state)).slice(1)
+  const min = formatFaab(MIN_CREATE_FAAB_BUDGET)
+  const max = formatFaab(MAX_FAAB_BUDGET)
+  const message = reading.ok ? fieldErrors?.faabBudget : copy.error(min, max)
+  return (
+    <div className="space-y-2" data-testid="g30-faab-budget">
+      <div className="flex items-center gap-2">
+        <label htmlFor="g30-faab-budget-input" className="text-xs font-black uppercase tracking-wide text-[color:var(--text-tertiary)]">{copy.label}</label>
+        <HelpTip label={copy.label} testId="g30-faab-budget-help">{copy.help}</HelpTip>
+      </div>
+      <div className="relative sm:max-w-xs">
+        <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-base font-semibold text-[color:var(--text-secondary)]">$</span>
+        <input
+          id="g30-faab-budget-input"
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={20}
+          value={text}
+          aria-invalid={Boolean(message)}
+          aria-describedby="g30-faab-budget-hint"
+          className={cx(fieldClass(Boolean(message)), 'pl-7')}
+          data-testid="g30-faab-budget-input"
+          onChange={(event) => {
+            setEmptied(event.target.value.trim() === '')
+            onChange({ faabBudgetText: event.target.value })
+          }}
+          onBlur={() => {
+            setEmptied(false)
+            if (typed.trim() && reading.ok) onChange({ faabBudgetText: formatFaab(reading.value).slice(1) })
+          }}
+        />
+      </div>
+      <FieldError message={message} />
+      <span id="g30-faab-budget-hint" className="block text-xs leading-5 text-[color:var(--text-secondary)]">{copy.hint(min, max)}</span>
+    </div>
+  )
+}
+
+/** The budget on Review. A dynasty league shows it in its own waivers tile. */
+function FaabBudgetReviewTile({ state, onEdit }: { state: CreateLeagueV2State; onEdit?: () => void }) {
+  const { language } = useLanguage()
+  const reading = createFaabBudget(state)
+  if (!reading?.ok || getEffectiveLeagueType(state) === 'dynasty') return null
+  const copy = FAAB_BUDGET_COPY[language === 'es' ? 'es' : 'en']
+  return <SummaryTile label={copy.label} value={copy.perTeam(formatFaab(reading.value))} onEdit={onEdit} testId="g30-review-faab-budget" />
+}
+
 const KOTH_PANEL_COPY = {
   en: {
     title: 'King of the Hill rules',
@@ -3026,10 +3109,11 @@ function DynastyReviewTiles({ state }: { state: CreateLeagueV2State }) {
   const roster = resolveDynastyCreationRoster(state.sport as LeagueSport,
     { benchCount: d.benchCount, irCount: d.irCount, taxiSlots: d.taxiSlotCount }, state.scoringPresetId)
   const starters = Object.values(roster.starters).reduce((sum, n) => sum + n, 0)
+  const faabBudget = createFaabBudget(state)
   return (
     <>
       <SummaryTile label={copy.roster} value={copy.rosterValue({ starters, bench: roster.benchSlots, ir: roster.irSlots, taxi: roster.taxiSlots })} testId="g30-review-dynasty-roster" />
-      <SummaryTile label={copy.waivers} value={d.waiverType === 'faab' ? copy.faab(d.faabBudget) : copy.priority} testId="g30-review-dynasty-waivers" />
+      <SummaryTile label={copy.waivers} value={faabBudget?.ok ? copy.faab(faabBudget.value) : copy.priority} testId="g30-review-dynasty-waivers" />
     </>
   )
 }

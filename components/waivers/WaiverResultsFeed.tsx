@@ -1,5 +1,6 @@
 "use client"
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { CheckCircle } from "lucide-react"
 
 type ResultTransaction = {
@@ -71,7 +72,7 @@ export default function WaiverResultsFeed({
               ) : null}
             </span>
           )}
-          {t.faabSpent != null && <span className="text-cyan-300">${t.faabSpent}</span>}
+          {t.faabSpent != null && <span className="text-cyan-300">{formatFaab(t.faabSpent)}</span>}
           <span className="ml-auto text-xs text-white/50">{formatTime(t.processedAt)}</span>
         </li>
       ))}

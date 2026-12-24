@@ -1,5 +1,6 @@
 'use client'
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import '@/components/core-app/af-core.css'
 import '@/components/league/league-overview.css'
 
@@ -238,7 +239,7 @@ export function LeagueManagersStandingsSection({
     const hasRecord = team.wins > 0 || team.losses > 0 || team.ties > 0
     const showUnclaimed = draftTabExtras && team.isOrphan && draftTabExtras.isOwner
     const faab =
-      team.faabRemaining != null && Number.isFinite(team.faabRemaining) ? `$${team.faabRemaining}` : '—'
+      team.faabRemaining != null && Number.isFinite(team.faabRemaining) ? formatFaab(team.faabRemaining) : '—'
     const prio =
       team.waiverPriority != null && Number.isFinite(team.waiverPriority) ? team.waiverPriority : '—'
     const sub = subtitleForTeam(league, team, rank, total, seasonSnapshot, preDraft, showDraftPositions)
