@@ -2,6 +2,7 @@ import 'server-only'
 
 import { prisma } from '@/lib/prisma'
 import { buildTemplatePayloadFromLeague } from '@/lib/league-templates/buildTemplatePayloadFromLeague'
+import { canMoveToAllFantasy } from '@/lib/league/platformMovePolicy'
 import {
   describeRecipe,
   readRecipe,
@@ -30,17 +31,19 @@ import type { CreateLeagueV2State } from '@/lib/create-league-v2/state'
 export async function saveTemplateFromLeague(
   userId: string,
   input: { leagueId: string; name?: string; description?: string | null },
-): Promise<{ ok: true; template: { id: string; name: string; description: string | null; payload: unknown } } | { ok: false; error: 'not_found' }> {
+): Promise<{ ok: true; template: { id: string; name: string; description: string | null; payload: unknown } } | { ok: false; error: 'not_found' } | { ok: false; error: 'platform_not_allowed'; platform: string }> {
   const league = await prisma.league.findFirst({
     where: { id: input.leagueId, userId },
     select: {
-      id: true, name: true, sport: true, leagueSize: true, leagueVariant: true, leagueType: true, scoring: true, scoringPresetId: true,
+      id: true, name: true, platform: true, sport: true, leagueSize: true, leagueVariant: true, leagueType: true, scoring: true, scoringPresetId: true,
       isDynasty: true, rosterSize: true, settings: true, medianGame: true,
       keeperCount: true, keeperMaxYears: true, keeperRoundPenalty: true, keeperWaiverAllowed: true, keeperEligibilityRule: true,
       leagueSettings: { select: { draftType: true } },
     },
   })
   if (!league) return { ok: false, error: 'not_found' }
+  // A template exists to start a new AllFantasy league with this league's rules, which some platforms do not allow.
+  if (!canMoveToAllFantasy(league.platform)) return { ok: false, error: 'platform_not_allowed', platform: league.platform }
   const [dynastyConfig, waiver] = await Promise.all([
     prisma.dynastyLeagueConfig.findUnique({ where: { leagueId: league.id } }).catch(() => null),
     prisma.leagueWaiverSettings.findUnique({ where: { leagueId: league.id }, select: { waiverType: true, faabBudget: true } }).catch(() => null),

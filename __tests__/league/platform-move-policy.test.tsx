@@ -130,6 +130,37 @@ describe('building a new league from imported rosters', () => {
   })
 })
 
+describe('saving a league’s rules as a template for a new league', () => {
+  const save = async () => {
+    const { POST } = await import('@/app/api/leagues/templates/from-league/route')
+    return POST(new Request('http://t/api/leagues/templates/from-league', { method: 'POST', body: JSON.stringify({ leagueId: 'L' }) }) as never)
+  }
+  beforeEach(() => {
+    Object.assign(h.prisma, {
+      dynastyLeagueConfig: { findUnique: vi.fn(async () => null) },
+      leagueWaiverSettings: { findUnique: vi.fn(async () => null) },
+      leagueTemplate: { create: vi.fn(async ({ data }: { data: { name: string } }) => ({ id: 't1', description: null, payload: {}, name: data.name })) },
+    })
+    // Prisma returns only the selected columns, so a check on a column nobody selected must fail here too.
+    h.prisma.league.findFirst = vi.fn(async ({ select }: { select: Record<string, unknown> }) =>
+      Object.fromEntries(Object.entries({ ...h.league, name: 'RTG', leagueSize: 12 }).filter(([key]) => key in select)))
+  })
+
+  it('refuses a Fantrax league and stores nothing', async () => {
+    const res = await save()
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: "Fantrax leagues can't be saved as a template for a new AllFantasy league.", code: 'PLATFORM_NOT_ALLOWED' })
+    expect(h.prisma.leagueTemplate.create).not.toHaveBeenCalled()
+  })
+
+  it.each(['sleeper', 'manual'])('still saves a %s league', async (platform) => {
+    h.league.platform = platform
+    const res = await save()
+    expect(res.status).toBe(200)
+    expect(h.prisma.leagueTemplate.create).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('the transfer page’s route', () => {
   it('does not promise Fantrax is coming, and still does for a platform that may move', async () => {
     const { POST, GET } = await import('@/app/api/league/transfer/route')
