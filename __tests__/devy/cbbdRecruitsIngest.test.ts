@@ -29,6 +29,7 @@ vi.mock('@/lib/league/collegePro/draftNotices', () => ({ notifyNewDraftPicks: vi
 import {
   backfillCbbdRecruits,
   lastClosedRecruitClass,
+  poorerClassReason,
   recruitBackfillRangeError,
   recruitPosition,
   toRecruitClass,
@@ -195,5 +196,49 @@ describe('what the writer stores is what the measurement reads', () => {
     expect(cell.drafted).toBe(1)
     expect(cell.slots).toEqual([{ overall: 2, count: 1 }])
     expect(measured.provenance).toMatchObject({ recruitClasses: [2019], totalDrafted: 1, join: { collegePicksInWindow: 1, matchedToRecruit: 1 } })
+  })
+})
+
+describe('--refresh: asking again for a class already stored', () => {
+  const stored = () => (h.rows.get(`${CBBD_RECRUITS_KEY_PREFIX}2019`)!.data as { recruits: Array<{ athleteId: number | null }>; fetchedAt: string })
+  const idCount = () => stored().recruits.filter((r) => r.athleteId != null).length
+  const later = new Date('2027-02-01T12:00:00Z')
+  const answer = (rows: Array<Record<string, unknown>>) => { respond = () => new Response(JSON.stringify(rows), { status: 200 }) }
+
+  it('fills in the athlete ids CBBD has added since, and only when asked to', async () => {
+    answer(RECRUITS_2019.map((r) => ({ ...r, athleteId: null })))
+    await backfillCbbdRecruits({ from: 2019, to: 2019, now: NOW, deps })
+    expect(idCount()).toBe(0)
+
+    answer(RECRUITS_2019)
+    expect((await backfillCbbdRecruits({ from: 2019, to: 2019, now: later, deps })).calls).toBe(0)
+    expect(idCount()).toBe(0)
+
+    const res = await backfillCbbdRecruits({ from: 2019, to: 2019, now: later, refresh: true, deps })
+    expect(res.years).toEqual([expect.objectContaining({ status: 'stored', recruits: 534, withAthleteId: 432 })])
+    expect(idCount()).toBe(432)
+    expect(stored().fetchedAt).toBe(later.toISOString())
+  })
+
+  it('keeps the stored class when the answer is poorer', async () => {
+    await backfillCbbdRecruits({ from: 2019, to: 2019, now: NOW, deps })
+    for (const [poorer, why] of [
+      [RECRUITS_2019.map((r) => ({ ...r, athleteId: null })), /0 athlete ids now, 432 stored/],
+      [RECRUITS_2019.slice(0, 300), /300 recruits now, 534 stored/],
+    ] as const) {
+      answer([...poorer])
+      const res = await backfillCbbdRecruits({ from: 2019, to: 2019, now: later, refresh: true, deps })
+      expect(res.years[0]).toMatchObject({ status: 'skipped', reason: expect.stringMatching(why) })
+      expect(idCount()).toBe(432)
+      expect(stored().fetchedAt).toBe(NOW.toISOString())
+    }
+  })
+
+  it('lets a class lose a few rows, and replaces anything when nothing is stored', () => {
+    const row = (n: number, ids: number) => ({ classYear: 2019, fetchedAt: '', source: '', recruits: Array.from({ length: n }, (_, i) => ({ athleteId: i < ids ? i : null, name: `r${i}`, position: null, nationalRank: null })) })
+    expect(poorerClassReason(row(100, 50), row(95, 50))).toBeNull()
+    expect(poorerClassReason(row(100, 50), row(89, 50))).toMatch(/kept the stored class/)
+    expect(poorerClassReason(null, row(1, 0))).toBeNull()
+    expect(poorerClassReason(row(0, 0), row(1, 0))).toBeNull()
   })
 })

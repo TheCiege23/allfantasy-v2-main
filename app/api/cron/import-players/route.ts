@@ -76,6 +76,12 @@ const ESPN_NCAAB_MIN_MS = 15_000
  */
 const ESPN_PRO_MAX_MS = 30_000
 const ESPN_PRO_MIN_MS = 10_000
+/** Stored rows only, and almost always nothing to do: a couple of reads. */
+const NBA_GRADUATION_MAX_MS = 20_000
+const NBA_GRADUATION_MIN_MS = 4_000
+/** College basketball recruiting (CBBD). One call in a normal week; a season's first links pass takes about ten ticks. */
+const CBBD_RECRUITING_MAX_MS = 30_000
+const CBBD_RECRUITING_MIN_MS = 8_000
 
 async function handle(req: NextRequest, signal?: AbortSignal) {
   const url = new URL(req.url)
@@ -407,24 +413,19 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
           const profiles = pool && !('error' in pool) && deadlineAt - Date.now() > 3_000
             ? await (await import('@/lib/devy/ncaabProspectProfile')).refreshNcaabProspectProfiles(prisma, { now: new Date(), deadlineAt: deadlineAt - 1_000 }).catch((err: unknown) => ({ error: err instanceof Error ? err.message.slice(0, 120) : 'failed' }))
             : null
-          // The NBA draft on those rows: a drafted prospect stops being devy-eligible (stored rows only, by id).
-          const drafted = pool && !('error' in pool) && deadlineAt - Date.now() > 3_000
-            ? await (await import('@/lib/devy/ncaabDraftGraduation')).markNcaabDraftedProspects(prisma, { now: new Date(), deadlineAt: deadlineAt - 1_000 }).catch((err: unknown) => ({ error: err instanceof Error ? err.message.slice(0, 120) : 'failed' }))
-            : null
-          return { teamMap, rosters, pool, profiles, drafted }
+          return { teamMap, rosters, pool, profiles }
         },
         (r) =>
           'skipped' in r
             ? { warnings: r.skipped === 'out of season' ? [] : [`skipped: ${r.skipped}`] }
             : {
-                rowsWritten: (r.rosters?.identitiesCreated ?? 0) + (r.rosters?.headshotsWritten ?? 0) + (r.rosters?.rosterSnapshotsStored ?? 0) + (r.pool?.created ?? 0) + (r.pool?.updated ?? 0) + (r.profiles && 'written' in r.profiles ? r.profiles.written : 0) + (r.drafted && 'marked' in r.drafted ? r.drafted.marked : 0),
+                rowsWritten: (r.rosters?.identitiesCreated ?? 0) + (r.rosters?.headshotsWritten ?? 0) + (r.rosters?.rosterSnapshotsStored ?? 0) + (r.pool?.created ?? 0) + (r.pool?.updated ?? 0) + (r.profiles && 'written' in r.profiles ? r.profiles.written : 0),
                 warnings: [
                   ...(r.teamMap.skipped === 'blocked' || r.rosters?.blocked ? ['ESPN returned 403 — pass stopped'] : []),
                   ...(r.rosters && r.rosters.errors > 0 ? [`${r.rosters.errors} school/row errors`] : []),
                   ...(r.rosters && (r.rosters.rosterSnapshotsRejected ?? 0) > 0 ? [`${r.rosters.rosterSnapshotsRejected} roster snapshots rejected`] : []),
                   ...(r.pool && 'error' in r.pool ? [`college pool: ${r.pool.error}`] : []),
                   ...(r.profiles && 'error' in r.profiles ? [`prospect profiles: ${r.profiles.error}`] : []),
-                  ...(r.drafted && 'error' in r.drafted ? [`draft graduation: ${r.drafted.error}`] : []),
                 ],
                 metadata: { teamMap: { ...r.teamMap, unmatched: r.teamMap.unmatched.length }, rosters: r.rosters, pool: r.pool },
               },
@@ -455,6 +456,62 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
               },
       ).catch((err: unknown) => ({
         error: err instanceof Error ? err.message.slice(0, 160) : 'espn pro headshot pass failed',
+      }))
+
+      /*
+       * THE NBA DRAFT, ALL THE WAY TO A MANAGER'S ROSTER (lib/devy/nbaGraduationSweep.ts): drafted prospects stop
+       * being devy-eligible, their rights move on, each is matched to his NBA player, and leagues set to automatic
+       * promotion promote him. Stored rows only, no provider call.
+       *
+       * 🛑 ON ITS OWN, NOT INSIDE THE COLLEGE ROSTER PASS ABOVE. Marking drafted players lived there, and that pass is
+       * off from May to September: the NBA draft is in late June, so nobody would have graduated before October.
+       * After the ESPN pro pass, which writes the NBA ids it matches on.
+       */
+      const nbaGraduation = await withSyncJobRun(
+        { jobName: 'cron-nba-devy-graduation', jobScope: 'NBA', trigger: 'cron' },
+        async () => {
+          const allowanceMs = Math.min(NBA_GRADUATION_MAX_MS, budget.remainingMs() - TRADE_FACT_MIN_RUNWAY_MS)
+          if (allowanceMs < NBA_GRADUATION_MIN_MS) return { skipped: 'no runway' as const, remainingMs: budget.remainingMs() }
+          const { sweepNbaGraduations } = await import('@/lib/devy/nbaGraduationSweep')
+          return sweepNbaGraduations({ now: new Date(), deadlineAt: Date.now() + allowanceMs })
+        },
+        (r) =>
+          'skipped' in r
+            ? { warnings: [`skipped: ${r.skipped}`] }
+            : {
+                rowsWritten: r.marked.marked + r.drafted + r.linked + r.promoted,
+                warnings: [...(r.errors.length ? [`${r.errors.length} errors: ${r.errors[0]}`] : []), ...(r.complete ? [] : ['stopped at the time limit'])],
+                metadata: { marked: r.marked, leagues: r.leagues, drafted: r.drafted, linked: r.linked, promoted: r.promoted, blocked: r.blocked, waiting: r.waiting },
+              },
+      ).catch((err: unknown) => ({
+        error: err instanceof Error ? err.message.slice(0, 160) : 'nba devy graduation failed',
+      }))
+
+      /*
+       * Recruiting ranks for college basketball prospects (lib/devy/cbbdRecruitingRefresh.ts): asks CBBD weekly for a
+       * class whose recruits have no athlete ids yet, which is what this season's freshmen wait for, and reads a new
+       * season's rosters in slices. The prospect rows are filled from it by the ESPN roster pass on the next tick.
+       * It takes only what is left above the trade-fact rotation's runway.
+       */
+      const cbbdRecruiting = await withSyncJobRun(
+        { jobName: 'cron-cbbd-recruiting', jobScope: 'NCAAB', sport: 'NCAAB', provider: 'cbbd', trigger: 'cron' },
+        async () => {
+          if (!cfbdGate.allowed) return { skipped: cfbdGate.reason ?? 'CFBD quota reserve', remainingMs: budget.remainingMs() }
+          const allowanceMs = Math.min(CBBD_RECRUITING_MAX_MS, budget.remainingMs() - TRADE_FACT_MIN_RUNWAY_MS)
+          if (allowanceMs < CBBD_RECRUITING_MIN_MS) return { skipped: 'no runway', remainingMs: budget.remainingMs() }
+          const { refreshCbbdRecruiting } = await import('@/lib/devy/cbbdRecruitingRefresh')
+          return refreshCbbdRecruiting({ deadlineAt: Date.now() + allowanceMs })
+        },
+        (r) =>
+          'skipped' in r
+            ? { warnings: [`skipped: ${r.skipped}`] }
+            : {
+                rowsWritten: r.classes.filter((c) => c.outcome === 'stored').length + (r.links.outcome === 'stored' ? 1 : 0),
+                warnings: r.errors,
+                metadata: { season: r.season, calls: r.calls, classes: r.classes, links: r.links, stopped: r.stopped },
+              },
+      ).catch((err: unknown) => ({
+        error: err instanceof Error ? err.message.slice(0, 160) : 'cbbd recruiting refresh failed',
       }))
 
       /*
@@ -535,6 +592,8 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
         ...outcome,
         espnNcaab,
         espnPro,
+        nbaGraduation,
+        cbbdRecruiting,
         sleeperTradeFacts,
         providerWaivers,
         // After the existing keys: the dispatcher echoes only the first 1500 chars of the body.
