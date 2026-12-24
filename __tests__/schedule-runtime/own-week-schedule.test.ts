@@ -39,11 +39,11 @@ import {
 } from '@/lib/schedule-runtime/resolveNflRedraftScheduleRuntime'
 import { resolveCanonicalLeagueRules } from '@/lib/league-runtime'
 
-const rules = (format: string, sport = 'NFL') =>
+const rules = (format: string, sport = 'NFL', variant: string | null = null) =>
   ({
     leagueId: 'league-1',
     version: 'v1',
-    general: { sport, format, season: 2026, status: 'active' },
+    general: { sport, format, variant, season: 2026, status: 'active' },
     playoffs: { teamCount: 0, startWeek: 15, standingsTiebreakers: [] },
     schedule: { regularSeasonLength: 14 },
   }) as never
@@ -150,5 +150,53 @@ describe('everything that writes still refuses', () => {
     const out = await generateNflRedraftScheduleForSeason({ seasonId: 'season-1' } as never)
     expect(out.ok).toBe(false)
     expect(h.createMany).not.toHaveBeenCalled()
+  })
+})
+
+/*
+ * 🛑 A LEAGUE CAN PLAY AS ONE FORMAT AND BE SAVED AS ANOTHER. An imported league taken over as Zombie keeps
+ * `leagueType: 'redraft'` and only gains `leagueVariant: 'zombie'` (lib/zombie/importedTakeover.ts), and every
+ * Survivor Guilly and season tournament league is saved that way. The runtime read the type alone, so their
+ * commissioners were offered "Advance to week N" and "Regenerate schedule" over their own engine's matchups.
+ */
+describe('a league saved as redraft whose variant sets its own weeks', () => {
+  const variants = ['zombie', 'Zombie', 'guillotine', 'survivor_guillotine', 'season_tournament']
+  const readAs = (variant: string | null, input: Record<string, unknown> = {}, format = 'redraft') =>
+    resolveNflRedraftScheduleRuntime({ seasonId: 'season-1', ...input } as never, { loadRules: async () => rules(format, 'NFL', variant) })
+
+  it.each(variants)('%s: a plain read, the one that means "you can edit this", is refused', async (variant) => {
+    expect(await readAs(variant)).toEqual({ ok: false, reason: 'not_nfl_redraft' })
+  })
+
+  it.each(variants)('%s: the Schedule tab gets the stored weeks, read-only', async (variant) => {
+    const out = await readAs(variant, { includeOwnWeekFormats: true })
+    expect(out).toMatchObject({ ok: true, state: { readOnly: true, playoffStartWeek: null } })
+    expect(out.ok && out.state.weeks.map((w) => w.week)).toEqual([14, 15, 16, 17])
+  })
+
+  it.each(variants)('%s: neither the hourly roller nor a commissioner moves the week, and nothing is generated', async (variant) => {
+    vi.mocked(resolveCanonicalLeagueRules).mockResolvedValue(rules('redraft', 'NFL', variant))
+    expect(await advanceNflRedraftScheduleWeek({ seasonId: 'season-1', action: 'advance_week', week: 16 })).toMatchObject({ ok: false, code: 'not_nfl_redraft' })
+    expect(await generateNflRedraftScheduleForSeason({ seasonId: 'season-1', regenerate: true } as never)).toMatchObject({ ok: false, code: 'NOT_NFL_REDRAFT' })
+    expect(h.update).not.toHaveBeenCalled()
+    expect(h.createMany).not.toHaveBeenCalled()
+  })
+
+  it('no stored weeks: refused under the format it plays as, never a made-up round robin', async () => {
+    h.season.mockResolvedValue(season([]))
+    expect(await readAs('zombie', { includeOwnWeekFormats: true })).toMatchObject({ ok: false, reason: 'not_nfl_redraft', format: 'zombie' })
+    expect(await readAs('survivor_guillotine', { includeOwnWeekFormats: true })).toMatchObject({ ok: false, format: 'survivor_guillotine' })
+  })
+
+  it.each([
+    ['redraft', null], ['redraft', ''], ['redraft', 'king_of_the_hill'], ['redraft', 'pirate'], ['redraft', 'idp'], ['redraft', 'SUPERFLEX'],
+    ['redraft', 'legacy_summary'], ['keeper', 'pirate'], ['dynasty', 'DYNASTY_IDP'], ['dynasty', 'devy_dynasty'], ['best_ball', 'pirate'],
+    ['c2c', 'c2c'], ['salary_cap', 'salary_cap'],
+    // These still move their weeks with the standard roller: no engine of their own writes the season's week.
+    ['redraft', 'tournament_mode'], ['redraft', 'big_brother'], ['redraft', 'survivor'],
+  ])('[control] %s + %s keeps the standard, editable schedule', async (format, variant) => {
+    const out = await readAs(variant, {}, format)
+    expect(out.ok).toBe(true)
+    expect(out.ok && (out.state as { readOnly?: boolean }).readOnly).toBeFalsy()
   })
 })

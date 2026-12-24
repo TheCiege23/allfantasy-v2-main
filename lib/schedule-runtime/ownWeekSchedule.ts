@@ -54,6 +54,7 @@ export function scheduleRefusalMessage({ reason, format, sport }: ScheduleRefusa
   // No format: the caller did not ask for the stored weeks, so do not claim there are none.
   if (!f) return 'This format sets its own weeks. They are on the Schedule tab.'
   if (f === 'guillotine') return 'A Guillotine league has no weekly opponents. Everyone plays the chop line, so the week is on the Chop tab.'
+  if (f === 'survivor_guillotine') return 'This league has no weekly opponents. Follow the season on the league island.'
   if (f === 'survivor') return 'A Survivor league has no weekly opponents. Follow the season on the Island tab.'
   if (String(sport ?? '').trim().toUpperCase() === 'PGA') return 'Golf leagues have no weekly opponents, so there is no schedule to show.'
   return 'No matchups are set for this league yet. They show up here once they are.'
