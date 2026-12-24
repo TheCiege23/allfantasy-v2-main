@@ -52,6 +52,7 @@ import { leagueChatThreadLinkRefusalInPatch } from '@/lib/league/leagueChatThrea
 import { parseDeadlineAtInput, TRADE_DEADLINE_AT_KEY } from '@/lib/trade-deadline/tradeDeadlineTime'
 import { parsePickTradeDeadline, PICK_TRADE_DEADLINE_KEY } from '@/lib/trade-deadline/pickTradeDeadline'
 import { canChangeDynastyBestBall, DYNASTY_BEST_BALL_KEY, isProDynastyRow } from '@/lib/dynasty/dynastyBestBall'
+import { isBestBallSettings } from '@/lib/core-app/lineupMode'
 import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
 import { LEAGUE_LOG_VISIBILITY_KEY, parseLeagueLogVisibility } from '@/lib/league-log/leagueLog'
 import { ELIMINATED_LINEUP_RULE_KEY, parseEliminatedLineupRule } from '@/lib/eliminated-lineups/eliminatedLineups'
@@ -993,6 +994,14 @@ export async function executeLeagueSettingsPatch(
     }
     if (!canChangeDynastyBestBall(league)) return jsonError('Best ball lineups can be changed only before the draft starts.', 400)
     m.best_ball = on
+  } else if (merge && typeof merge === 'object' && !Array.isArray(merge) && 'best_ball' in merge && isNativePlatform(league.platform)) {
+    // On its own the `best_ball` flag is not a setting. In most leagues the screens would say lineups set
+    // themselves while scoring still used the saved lineup; in a Guilly or dynasty best ball league it would
+    // change how scores are made at any point in the season. Sending the value already stored is fine.
+    const stored = isBestBallSettings({ best_ball: (league.settings as Record<string, unknown> | null)?.best_ball })
+    if (isBestBallSettings({ best_ball: (merge as Record<string, unknown>).best_ball }) !== stored) {
+      return jsonError('Best ball is chosen when the league is created. It cannot be switched with this setting.', 400)
+    }
   }
 
   // The orphan auction (lib/orphan-auction) is state, not a setting: its assets, bids and result are

@@ -131,6 +131,41 @@ describe('loading the week roster', () => {
   })
 })
 
+describe('a finished week with no schedule to lock by', () => {
+  const CLOSED = T('2026-10-06T10:00:00Z')
+  const rows = [
+    row({ playerId: 'here', acquisitionType: 'drafted' }),
+    row({ playerId: 'dropped-after', acquisitionType: 'drafted', droppedAt: T('2026-10-06T14:00:00Z') }),
+    row({ playerId: 'dropped-before', acquisitionType: 'drafted', droppedAt: T('2026-10-01T14:00:00Z') }),
+    row({ playerId: 'added-after', acquisitionType: 'free_agent', addedAt: T('2026-10-07T14:00:00Z') }),
+  ]
+  /** Answers the query it is asked, so a read of today's roster really is today's roster. */
+  const database = () => ({
+    redraftRosterPlayer: {
+      findMany: vi.fn(async ({ where }: { where: { droppedAt?: null; OR?: Array<{ droppedAt: null | { gte: Date } }> } }) => {
+        const from = where.OR?.map((o) => o.droppedAt).find((d): d is { gte: Date } => d != null)?.gte
+        return rows.filter((r) => r.droppedAt == null || (from != null && r.droppedAt >= from))
+      }),
+    },
+  }) as never
+  const load = (over: Record<string, unknown>) =>
+    loadBestBallWeekRosterRows(database(), { rosterIds: ['r1'], sport: 'NFL', season: 2026, week: 4, platform: 'manual', kickoffs: null, ...over } as never)
+      .then((out) => out.map((r: any) => r.playerId).sort())
+
+  it('keeps the roster it closed with: a later drop stays, a later pickup does not count', async () => {
+    expect(await load({ finalizedAt: CLOSED })).toEqual(['dropped-after', 'here'])
+  })
+
+  it('a week still being played, or an imported league, reads the current roster', async () => {
+    expect(await load({ finalizedAt: null })).toEqual(['added-after', 'here'])
+    expect(await load({ finalizedAt: CLOSED, platform: 'sleeper' })).toEqual(['added-after', 'here'])
+  })
+
+  it('a schedule still decides when there is one', async () => {
+    expect(await load({ finalizedAt: T('2026-12-01T00:00:00Z'), kickoffs: KICKOFFS })).toEqual(['dropped-after', 'here'])
+  })
+})
+
 describe('the production best ball scorer uses the week roster', () => {
   const SETTINGS = { sportConfig: { scoringPreset: 'PPR' }, roster: { config: { sections: [{ slots: { QB: 1, WR: 1, BN: 4 } }] } } }
   const ROWS = [
@@ -216,6 +251,14 @@ describe('the production best ball scorer uses the week roster', () => {
     kickoffMock.mockRejectedValue(new Error('schedule down'))
     const expected = Math.round(((await pts('q1')) + (await pts('wLate'))) * 100) / 100
     const result = await scoreRosterForWeek({ leagueId: 'L1', rosterId: 'home', week: 4, seasonYear: 2026 })
+    expect(result.points).toBe(expected)
+  })
+
+  it('re-scoring a finished week with an unreadable schedule keeps the score it closed with', async () => {
+    kickoffMock.mockRejectedValue(new Error('schedule down'))
+    const expected = Math.round(((await pts('q1')) + (await pts('wDrop'))) * 100) / 100
+    // Closed on Monday morning; the WR was dropped at noon and the big pickup came on Tuesday.
+    const result = await scoreRosterForWeek({ leagueId: 'L1', rosterId: 'home', week: 4, seasonYear: 2026, rosterAsOf: T('2026-10-05T10:00:00Z') })
     expect(result.points).toBe(expected)
   })
 })

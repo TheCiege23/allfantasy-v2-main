@@ -49,7 +49,7 @@ import { capSlotKey, loadDailyGamesPlayed, loadPriorSeasonLedger, positionTokens
 import { loadGamesCountScoring, scoreCountedGames, type GamesCountScoring } from './gamesCountStore'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { runsOnAllFantasy } from '@/lib/league/switching/switchingLeague'
-import { heldAtLock, heldFromSeasonStart, loadBestBallWeekRosterRows, loadWeekKickoffsCached } from '@/lib/redraft/bestBallWeekRoster'
+import { heldFromSeasonStart, loadBestBallWeekRosterRows, loadWeekKickoffsCached } from '@/lib/redraft/bestBallWeekRoster'
 import { isPreLeagueMatchup } from '@/lib/redraft/preLeagueWeeksRules'
 import { resolveBestBallScoringPeriod } from '@/lib/bestball/scoringPeriod'
 import { computeDailyBestBall, type DailyBestBallCandidate, type DailyBestBallCounted, type DailyBestBallDay } from '@/lib/bestball/dailyBestBall'
@@ -442,21 +442,10 @@ async function loadWeekRosterRows(args: {
   // A Guilly bye day's games count for no one, so a player's lock is his first COUNTING game (lib/guillotine/byeDay.ts).
   const byeDay = await guillotineByeDayKey({ leagueId: args.leagueId, sport, settings: league.settings, season: args.seasonYear, week: args.week })
   const kickoffs = allKickoffs && byeDay ? kickoffsWithoutDay(allKickoffs, byeDay) : allKickoffs
-  if (kickoffs?.firstKickoff) {
-    return loadBestBallWeekRosterRows(prisma, {
-      rosterIds: [args.rosterId], sport, season: args.seasonYear, week: args.week,
-      platform: league.platform, settings: league.settings ?? null, kickoffs,
-    })
-  }
-  // No schedule to lock by: a week already final keeps the roster it was finalized with.
-  if (args.rosterAsOf) {
-    const asOf = args.rosterAsOf
-    const rows = await prisma.redraftRosterPlayer.findMany({
-      where: { rosterId: args.rosterId, OR: [{ droppedAt: null }, { droppedAt: { gte: asOf } }] },
-    })
-    return rows.filter((r: (typeof rows)[number]) => heldAtLock(r, asOf))
-  }
-  return current()
+  return loadBestBallWeekRosterRows(prisma, {
+    rosterIds: [args.rosterId], sport, season: args.seasonYear, week: args.week,
+    platform: league.platform, settings: league.settings ?? null, kickoffs: kickoffs ?? null, finalizedAt: args.rosterAsOf,
+  })
 }
 
 /**
@@ -994,6 +983,8 @@ async function scoreRosterBestBall(args: {
   /** Also return `benchPoints`: the scored players the optimal lineup left out (the guillotine tiebreak). */
   includeBench?: boolean
   collectDailyBestBallDetail?: boolean
+  /** A week already final: score the roster it was finalized with when no schedule can say (`weekRosterAsOf`). */
+  rosterAsOf?: Date | null
 }): Promise<RosterScoreSummary> {
   if (args.bestBall.daily) {
     const daily = await scoreRosterBestBallDaily(args)
@@ -1014,6 +1005,7 @@ async function scoreRosterBestBall(args: {
         week: args.week,
         platform: args.bestBall.platform,
         settings: args.bestBall.settings ?? null,
+        finalizedAt: args.rosterAsOf,
         ...(byeKickoffs !== undefined ? { kickoffs: byeKickoffs } : {}),
       })
     : await prisma.redraftRosterPlayer.findMany({ where: { rosterId: args.rosterId, droppedAt: null } })
@@ -1113,6 +1105,7 @@ async function scoreRosterBestBallDaily(args: {
   collectPlayerPoints?: boolean
   includeBench?: boolean
   collectDailyBestBallDetail?: boolean
+  rosterAsOf?: Date | null
 }): Promise<RosterScoreSummary | null> {
   const sport = String(args.bestBall.sport).toUpperCase()
   let window = resolveDailySportWeekWindow(sport, args.seasonYear, args.week)
@@ -1134,6 +1127,7 @@ async function scoreRosterBestBallDaily(args: {
     week: args.week,
     platform: args.bestBall.platform,
     settings: args.bestBall.settings ?? null,
+    finalizedAt: args.rosterAsOf,
     ...(dailyBbKickoffs !== undefined ? { kickoffs: dailyBbKickoffs } : {}),
   })
   const weekLineups = await loadWeekLineups(prisma, { redraftRosterIds: [args.rosterId], season: args.seasonYear, week: args.week })

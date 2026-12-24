@@ -29,7 +29,8 @@
  *
  * Fails toward the old behaviour, never toward losing points: an imported league (its rows are
  * materialised whenever the importer runs) or a week whose schedule cannot be read scores the current
- * roster exactly as before.
+ * roster exactly as before. A week already final is the exception: with no schedule it keeps the roster it
+ * was finalized with (`finalizedAt`).
  */
 import type { PrismaClient } from '@prisma/client'
 import { isRosterTransfer } from './rosterTransferAcquisition'
@@ -132,7 +133,11 @@ type RosterPlayerDb = Pick<PrismaClient, 'redraftRosterPlayer'>
  */
 export async function loadBestBallWeekRosterRows(
   db: RosterPlayerDb,
-  args: { rosterIds: readonly string[]; sport: string; season: number; week: number; platform: string | null | undefined; settings: unknown; kickoffs?: WeekKickoffs | null },
+  args: {
+    rosterIds: readonly string[]; sport: string; season: number; week: number; platform: string | null | undefined; settings: unknown; kickoffs?: WeekKickoffs | null
+    /** A week already final: the instant it was first finalized. Used only when no schedule can say who was held. */
+    finalizedAt?: Date | null
+  },
 ): Promise<Awaited<ReturnType<RosterPlayerDb['redraftRosterPlayer']['findMany']>>> {
   if (args.rosterIds.length === 0) return []
   // One roster reads by id, exactly the query the scorer always made; several read with `in`.
@@ -143,7 +148,14 @@ export async function loadBestBallWeekRosterRows(
     args.kickoffs !== undefined
       ? args.kickoffs
       : await loadWeekKickoffsCached(db as unknown as PrismaClient, { sport: args.sport, season: args.season, week: args.week })
-  if (!kickoffs?.firstKickoff) return current()
+  if (!kickoffs?.firstKickoff) {
+    // No schedule to lock by: a week already final keeps the roster it was finalized with, so a later drop or
+    // trade cannot change a score that is already in the standings.
+    const at = args.finalizedAt
+    if (!at) return current()
+    const held = await db.redraftRosterPlayer.findMany({ where: { rosterId, OR: [{ droppedAt: null }, { droppedAt: { gte: at } }] } })
+    return held.filter((row) => heldAtLock(row, at))
+  }
   const rows = await db.redraftRosterPlayer.findMany({
     where: {
       rosterId,
