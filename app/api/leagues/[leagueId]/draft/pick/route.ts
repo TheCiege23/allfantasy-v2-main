@@ -141,13 +141,15 @@ export const POST = withTimedRoute('draft_pick', async (
   let effectiveRosterId = source === 'commissioner' ? expectedRosterId : (rosterId ?? expectedRosterId)
 
   // Check if user is commissioner - if so, allow drafting for any roster
-  const isComm = await canCommissionerAct(leagueId, userId, 'league')
+  const [isComm, executionMode] = await Promise.all([
+    canCommissionerAct(leagueId, userId, 'league'),
+    getDraftUISettingsForLeague(leagueId).then(ui => ui.executionMode).catch(() => null),
+  ])
   if (source === 'commissioner' && !isComm) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
   // An auto draft takes no pick by hand (autoDraftPickRule.ts). A settings read that fails refuses
   // nothing: a pick is never lost to this check.
-  const executionMode = await getDraftUISettingsForLeague(leagueId).then((ui) => ui.executionMode).catch(() => null)
   if (refusesHandPickInAutoDraft(executionMode, source)) {
     return NextResponse.json(
       { error: AUTO_DRAFT_HAND_PICK_ERROR, code: DRAFT_PICK_AUTO_DRAFT },
@@ -321,29 +323,33 @@ export const POST = withTimedRoute('draft_pick', async (
     })
   }
   const offlineCommissionerPick = source === 'commissioner' && await isOfflineDraft(leagueId)
-  if (!offlineCommissionerPick) await notifyOnTheClockAfterPick(leagueId)
   if (!nonplayer) void notifyDraftIntelPickConfirmation(leagueId, effectiveRosterId, String(playerName).trim()).catch(() => {})
 
-  try {
-    if (result.snapshot?.rosterId && !isNonplayer({ assetType: body.assetType ?? body.asset_type })) {
-      await appendPickToRosterDraftSnapshot(
-        leagueId,
-        result.snapshot.rosterId,
-        {
-          playerName: String(playerName).trim(),
-          position: String(position).trim(),
-          team: body.team ?? null,
-          playerId: body.playerId ?? null,
-          byeWeek: body.byeWeek ?? null,
+  // Keep the roster write ahead of the response snapshot. Wait for the clock
+  // notification, but overlap its work with the independent response reads.
+  const [updated, currentUserRosterId, sportsDataDecision] = await Promise.all([
+    (async () => {
+      try {
+        if (result.snapshot?.rosterId && !isNonplayer({ assetType: body.assetType ?? body.asset_type })) {
+          await appendPickToRosterDraftSnapshot(
+            leagueId,
+            result.snapshot.rosterId,
+            {
+              playerName: String(playerName).trim(),
+              position: String(position).trim(),
+              team: body.team ?? null,
+              playerId: body.playerId ?? null,
+              byeWeek: body.byeWeek ?? null,
+            }
+          ).catch(() => {})
         }
-      ).catch(() => {})
-    }
-  } catch (_) {}
-
-  const updated = await buildSessionSnapshot(leagueId, new Date(), undefined, { skipRepair: true })
-  const currentUserRosterId = await getCurrentUserRosterIdForLeague(leagueId, userId)
-  // Evidence-only certified sports context for the committed pick (never affects the authoritative result above).
-  const sportsDataDecision = nonplayer ? undefined : await draftPickSportsEvidence(leagueId, body.playerId ?? body.player_id, String(playerName).trim())
+      } catch (_) {}
+      return buildSessionSnapshot(leagueId, new Date(), undefined, { skipRepair: true })
+    })(),
+    getCurrentUserRosterIdForLeague(leagueId, userId),
+    nonplayer ? undefined : draftPickSportsEvidence(leagueId, body.playerId ?? body.player_id, String(playerName).trim()),
+    offlineCommissionerPick ? undefined : notifyOnTheClockAfterPick(leagueId),
+  ])
   if (!offlineCommissionerPick) void (async () => {
     const states = await publishDraftIntelForUpcomingManagers({
       leagueId,

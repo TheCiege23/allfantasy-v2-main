@@ -18,7 +18,7 @@ import {
 import { useSession } from 'next-auth/react'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
-import KeeperPanel from '@/components/app/draft-room/KeeperPanel'
+const KeeperPanel = dynamic(() => import('@/components/app/draft-room/KeeperPanel'), { ssr: false })
 import { DraftRoomShell, type MobileDraftTab } from '@/components/app/draft-room/DraftRoomShell'
 import { DraftTopBar } from '@/components/app/draft-room/DraftTopBar'
 import { scheduledDraftAutoStarts } from '@/lib/draft/scheduledStartCountdown'
@@ -27,11 +27,11 @@ import DraftRoomMusicBar, { MUSIC_ROW_ANCHOR_ID } from './DraftRoomMusicBar'
 import { readLivePlaylist, type DraftPlaylist } from '@/lib/draft-room/draftPlaylist'
 import { useLiveDraftSync } from '@/hooks/useLiveDraftSync'
 import { useCommissionerActions } from '@/hooks/useCommissionerActions'
-import { DraftRoomSettingsModal } from '@/components/app/draft-room/DraftRoomSettingsModal'
+const DraftRoomSettingsModal = dynamic(() => import('@/components/app/draft-room/DraftRoomSettingsModal').then(m => m.DraftRoomSettingsModal), { ssr: false })
 import { queueNameKey } from '@/components/app/draft-room/QueuePanel'
 import { DraftBoard } from '@/components/app/draft-room/DraftBoard'
 import type { DraftTeamStripTeamMeta } from '@/components/app/draft-room/DraftTeamStrip'
-import { PickTradeHistoryModal } from '@/components/app/draft-room/PickTradeHistoryModal'
+const PickTradeHistoryModal = dynamic(() => import('@/components/app/draft-room/PickTradeHistoryModal').then(m => m.PickTradeHistoryModal), { ssr: false })
 import { useEntitlements } from '@/hooks/useEntitlements'
 import { useTokenBalance } from '@/hooks/useTokenBalance'
 import { SportAwareDraftRoom } from '@/components/app/draft-room/SportAwareDraftRoom'
@@ -160,7 +160,8 @@ import {
 } from '@/lib/draft-room/assistantFeedLookup'
 import { buildDraftChatPlayerContextFromDisplay } from '@/lib/draft-room/draft-chat-player-context'
 import { leagueAccentFor } from '@/lib/draft-room/leagueAccent'
-import { PlayerDetailModal, type DraftAssistantRoomContext } from '@/components/app/draft-room/PlayerDetailModal'
+import type { DraftAssistantRoomContext } from '@/components/app/draft-room/PlayerDetailModal'
+const PlayerDetailModal = dynamic(() => import('@/components/app/draft-room/PlayerDetailModal').then(m => m.PlayerDetailModal), { ssr: false })
 import { readPlanRefusal } from '@/lib/monetization/planRefusal'
 import { AfAdpLockContext, afAdpLockOf } from './afAdpLock'
 import { canRetainDraftPool, isSameCachedDraftPool } from '@/lib/draft-room/draftPoolRenderHelpers'
@@ -2856,6 +2857,8 @@ export function DraftRoomPageClient({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             ...(rookieOverride ? { rookieOverride: true } : {}),
+            // Bind this click (including an override retry) to the displayed snake turn.
+            expectedOverall: currentPick?.overall ?? draftCore?.currentOverall,
             // A commissioner entering an offline pick is picking for the team on the clock, not their own
             // (the server enforces it too — draft/pick/route.ts).
             rosterId: draftUISettings?.executionMode === 'offline' && isCommissioner ? undefined : (currentUserRosterId ?? undefined),
@@ -2934,6 +2937,7 @@ export function DraftRoomPageClient({
             errText && codeText ? `${errText} (${codeText})` : errText ?? codeText ?? 'Pick failed. Try again.'
           draftRoomPickTrace({ event: 'pick-error', status: res.status, error: errText, code: codeText })
           setPickError(detail)
+          if (res.status === 409) void fetchSession()
         }
       } catch (err) {
         draftRoomWarn('pick-network', err)
@@ -5869,7 +5873,7 @@ export function DraftRoomPageClient({
     />
     {/* The floating "AF" War Room bubble is gone (2026-11-19): the same DraftTeamPanel is the
         Chimmy tab's "Board read", and the bubble sat over the chat box and the Draft buttons. */}
-    <DraftRoomSettingsModal
+    {draftRoomSettingsOpen && (<DraftRoomSettingsModal
       open={draftRoomSettingsOpen}
       onClose={() => setDraftRoomSettingsOpen(false)}
       leagueId={leagueId}
@@ -5881,7 +5885,7 @@ export function DraftRoomPageClient({
       onSaved={() => {
         void fetchDraftSettings()
       }}
-    />
+    />)}
     {commissionerEditModalOpen && commissionerCanEditBoard && (
       <div
         className="fixed inset-0 z-50 flex items-start justify-center overflow-auto bg-black/60 p-4 sm:items-center"
@@ -6084,13 +6088,13 @@ export function DraftRoomPageClient({
         </div>
       </div>
     )}
-    <PickTradeHistoryModal
+    {tradeHistoryOpen && (<PickTradeHistoryModal
       open={tradeHistoryOpen}
       onClose={() => setTradeHistoryOpen(false)}
       tradedPicks={((session as DraftSessionSnapshot | null)?.tradedPicks) ?? []}
       focusRound={tradeHistoryFocus?.round ?? null}
       focusOriginalRosterId={tradeHistoryFocus?.originalRosterId ?? null}
-    />
+    />)}
 
     {/* The tablet Draft Helper bubble is gone too (2026-11-19): the Chimmy tab opens the helper. */}
 
