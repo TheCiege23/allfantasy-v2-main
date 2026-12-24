@@ -1,14 +1,22 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { tradePartsMessages } from '@/lib/core-app/messages/tradeParts'
 import { tradeAdviceSchema, type TradeAdvice } from '@/lib/decision-os/trade/tradeAdvice'
 import { TradeGameLogs } from './TradeGameLogs'
 import type { LoadedTrade, TradeRef } from '@/lib/decision-os/trade/tradeRecord'
 import { TradeAdvicePanel } from './TradeAdvicePanel'
+import type { OpenCounter } from './TradeIdeas'
 import { TradeGoalPicker, type TradeOption } from './TradeOptionsPanel'
 import type { TradeGoal } from '@/lib/decision-os/trade/tradeAlternatives'
 
-export function TradeOfferAdvice({ leagueId, trade, onDraft }: { leagueId: string; trade: TradeRef; onDraft?: (option: TradeOption) => void }) {
+export function TradeOfferAdvice({ leagueId, trade, onDraft, onCounter, simple = false }: {
+  leagueId: string; trade: TradeRef; onDraft?: (option: TradeOption) => void; onCounter?: OpenCounter
+  /** One button and the answer. The goal picker stays on the fuller list. */
+  simple?: boolean
+}) {
+  const m = useMessages(tradePartsMessages)
   const [advice, setAdvice] = useState<TradeAdvice | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -74,16 +82,16 @@ export function TradeOfferAdvice({ leagueId, trade, onDraft }: { leagueId: strin
     }
   }
 
-  return <div className="w-full">
+  return <div className="af-trp-ask w-full">
     <fieldset disabled={loading} className="flex flex-wrap items-center gap-2">
-      <TradeGoalPicker goal={goal} allowSaved onChange={(value) => { setGoal(value); setAdvice(null) }} />
+      {simple ? null : <TradeGoalPicker goal={goal} allowSaved onChange={(value) => { setGoal(value); setAdvice(null) }} />}
       <button className="af-btn af-btn--ghost" type="button" onClick={() => void review()}>
-        {loading ? 'Checking your league…' : advice ? 'Refresh recommendation' : 'Should I accept?'}
+        {loading ? m.askChecking : advice ? m.askAgain : m.ask}
       </button>
     </fieldset>
     {error ? <p role="alert" className="mt-2 text-sm">{error}</p> : null}
     {advice ? <>
-      <TradeAdvicePanel advice={advice} onDraft={onDraft} />
+      <TradeAdvicePanel advice={advice} onDraft={onDraft} onCounter={onCounter} />
       <div className="mt-3 text-sm" aria-live="polite">
         <button type="button" className="af-btn af-btn--ghost" disabled={watchBusy} onClick={() => void toggleWatch()}>
           {watch?.state === 'watching' ? 'Stop watching' : 'Watch for changes'}

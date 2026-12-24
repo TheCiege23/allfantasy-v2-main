@@ -17,8 +17,7 @@ import { getTradeManagerStrategy } from '@/lib/league-trade-engine/managerStrate
 import { leagueTypeBasis } from '@/lib/league/leagueTypeGrading'
 import { normalizeMatchName } from '@/lib/player-match/verifiedNameMatch'
 import type { TradeAssetInput } from '@/lib/trade-value-console/types'
-import { createLeagueTradeGrader, gradeDeal, loadNativePlayerNames } from './leagueTradeGrader'
-import { gradePlayerFromRoster } from './tradeGradeInputs'
+import { loadNativePlayerNames } from './leagueTradeGrader'
 import { countTowardRosterLimit, leagueRosterLimit, uncountedPlayerIds } from '@/lib/league/rosterLimit'
 import { leagueWeekBasis, isLeagueWeekRefusal, priceLeagueWeek } from './leagueWeekPricing'
 import { loadNcaafRedraftBase } from './ncaafRedraftContext'
@@ -27,7 +26,7 @@ import { isPointsGradedSport, meetsSampleBar, replacementForBoardPlayer } from '
 import { isEarlyCareerPlayer, missingAgeAssumption, playerDynastyValue } from './sportDynastyValue'
 import type { ScheduledTradePlayer } from './dailyTradeSchedule'
 import { fillLineup, type SlotEligibility } from './rosterImpact'
-import { playerIdSpaceFor, rosteredIdsOf } from './tradePlayers'
+import { rosteredIdsOf } from './tradePlayers'
 import { readImportedPlayerMetadata } from '@/lib/league-import/importedPlayerMetadata'
 import type { TradeGradeView } from './tradeGrade'
 import type { TradeGoal, TradeOptionPlayer, TradeOptions } from './tradeAlternatives'
@@ -42,7 +41,7 @@ const leagueSelect = {
   platform: true, platformLeagueId: true, starters: true, leagueSize: true, playoffTeams: true, rosterSize: true, lockAllMoves: true, guillotineEndgame: true,
   playoffStartWeek: true, playoffWeeksPerRound: true, medianGame: true, guillotineMode: true, isDynasty: true,
   tradeDeadlineWeek: true, tradeReviewHours: true, bestBallMode: true, draftPickTrading: true,
-  salaryCapConfig: { select: { id: true } },
+  salaryCapConfig: { select: { id: true } }, waiverType: true,
 } as const
 
 type Roster = {
@@ -393,16 +392,20 @@ export async function loadTradeAdvice(input: {
   if (capLegal === false) reasons.push('This offer fails the configured cap or salary floor.')
   else if (capApplies && capLegal !== true) reasons.push(cap?.status === 'unavailable' ? cap.reason : 'Cap affordability needs verification before you make this trade.')
   const collegeHoldings = new Set(isC2C || leagueType === 'devy' ? rosters.flatMap((row) => [...collegeIds(row.playerData)]) : [])
-  const rules = await tradeOfferRules({ league: savedLeague, leagueType, college: collegeHoldings, week: lineupWeek,
-    sides: [{ team: mine, gives: input.give, sends: [...idsOut, ...myCuts], receives: idsIn },
-      ...(theirs ? [{ team: theirs, gives: input.get, sends: [...idsIn, ...theirCuts], receives: idsOut }] : [])]
+  /** The league's own rules on one deal: the offer as made, and again on every counter to it. */
+  const offerRules = (deal: { give: TradeAssetInput[]; get: TradeAssetInput[]; sends: (string | null)[]; receives: (string | null)[];
+    myDrops?: (string | null)[]; theirDrops?: (string | null)[] }) => tradeOfferRules({ league: savedLeague, leagueType, college: collegeHoldings, week: lineupWeek,
+    sides: [{ team: mine, gives: deal.give, sends: [...deal.sends, ...(deal.myDrops ?? [])], receives: deal.receives },
+      ...(theirs ? [{ team: theirs, gives: deal.get, sends: [...deal.receives, ...(deal.theirDrops ?? [])], receives: deal.sends }] : [])]
       .map(({ team, gives, sends, receives }) => {
         const saved = teamForTradeRoster(team, standings)
         return { name: saved?.teamName ?? 'League team', id: team.id, playerData: team.playerData,
           aliases: [team.id, team.redraftRosterId, saved?.externalId].filter((id): id is string => Boolean(id)),
           gives, sends, receives }
       }),
-  }).catch(() => ({ blocked: [], missing: ['League trade rules could not be verified just now.'], notes: [], collegeHoldings: [] }))
+  })
+  const rules = await offerRules({ give: input.give, get: input.get, sends: idsOut, receives: idsIn, myDrops: myCuts, theirDrops: theirCuts })
+    .catch(() => ({ blocked: [], missing: ['League trade rules could not be verified just now.'], notes: [], collegeHoldings: [] }))
   reasons.push(...rules.blocked)
   const buildTeam = (team: Roster, sends: (string | null)[], receives: (string | null)[], give: TradeAssetInput[], get: TradeAssetInput[]): TradeAdviceTeam => {
     const held = ownership.get(team.id) ?? []
@@ -744,40 +747,68 @@ export async function loadTradeAdvice(input: {
     if (scenarios) advice.pickScenarios = scenarios
   }
 
-  const currentMarket = grade.graded ? grade.market ?? grade : null
-  const reviewedLineup = teamLineups.get(mine.id)
-  if (advice.action === 'counter' && currentMarket && currentMarket.percentDiff < -10 && reviewedLineup && theirs && partner &&
-    !capApplies && !rules.blocked.length && !rules.missing.length && !input.stale && !input.drops && format !== 'roto' &&
-    (league.rosterSize != null || config.source === 'commissioner')) {
-    const capacity = leagueRosterLimit(league, config.maxRosterSize)
-    const uncounted = uncountedPlayerIds(mine.playerData, capacity.counts)
-    const sends = idsOut.filter((id) => id && !uncounted.has(id) && !collegeHoldings.has(id)).length
-    const receives = idsIn.filter((id) => id && !collegeHoldings.has(id)).length
-    const room = capacity.limit - (countTowardRosterLimit(mine.playerData, capacity.counts) - sends + receives)
-    if (room >= 1) {
-      const taken = new Set(idsIn)
-      const targets = activeIds(theirs, ownership.get(theirs.id) ?? [])
-        .map((id) => ({ id, player: catalog.get(id) }))
-        .filter(({ id, player }) => !taken.has(id) && !collegeHoldings.has(id) && !unavailable.has(id) && player?.name && player.projectedPoints != null)
-        .sort((a, b) => b.player!.projectedPoints! - a.player!.projectedPoints!)
-        .slice(0, 8)
-      const grader = targets.length ? await createLeagueTradeGrader({ leagueId: league.id }).catch(() => null) : null
-      const space = playerIdSpaceFor({ platform, sport })
-      if (grader) {
-        const candidates = await Promise.all(targets.map(async ({ id, player }) => {
-          const asset = gradePlayerFromRoster({ id, name: player!.name!, position: player!.position, space })
-          const counter = await gradeDeal(grader, { give: { assets: input.give, unpriceable: [] },
-            get: { assets: [...input.get, asset], unpriceable: [] }, viewerSide: false }).catch(() => null)
-          if (!counter?.graded || counter.percentDiff < -10 || Math.abs(counter.percentDiff) >= Math.abs(currentMarket.percentDiff)) return null
-          const lineup = compareLegalTradeLineups({ before: reviewedLineup.before, after: [...reviewedLineup.after, player!], slots, eligibility, unit, period })
-          return { partner: partner.name, add: player!.name!, letter: counter.letter, leagueValuePct: counter.percentDiff, lineup }
-        }))
-        const choices = candidates.filter((item): item is NonNullable<typeof item> => item != null)
-          .sort((a, b) => Math.abs(a.leagueValuePct) - Math.abs(b.leagueValuePct)).slice(0, 2)
-        if (choices.length) advice.packageCounters = choices
-      }
-    }
+  // What to send back instead. Needs both sides verified on the saved rosters; a conditional drop is left to the manager.
+  const knockout = Boolean(league.guillotineMode || weeklyFormat(league) === 'elimination')
+  // Set by either search below when the league has no saved contracts to check a suggestion against.
+  let capUnchecked = false
+  /** A check that ran must pass. With no contracts saved at all, the idea stays and says the cap was not checked. */
+  const capAllows = (check: Awaited<ReturnType<Awaited<ReturnType<typeof prepareCapFor>>>>): boolean | 'unchecked' => {
+    if (check.status === 'evaluated') return check.legal
+    if (check.status !== 'unavailable' || !check.noContracts) return false
+    capUnchecked = true
+    return 'unchecked'
   }
+  const planCounters = async () => {
+    if (!theirs || !partner || input.stale || input.drops || league.lockAllMoves || (knockout && you.season?.eliminated) ||
+      [...idsOut, ...idsIn].some((id) => id == null)) return null
+    // A deal with nothing in it is only refused when no trade can be sent at all: a passed deadline, or trading switched off.
+    if (await offerRules({ give: [], get: [], sends: [], receives: [] }).then((check) => check.blocked.length > 0)) return null
+    const capacity = leagueRosterLimit(league, config.maxRosterSize)
+    const limitKnown = league.rosterSize != null || config.source === 'commissioner'
+    /** Players a team would have to drop. With no known limit, every player more than it has now counts as one. */
+    const overflow = (team: Roster, sends: string[], receives: string[]) => {
+      const uncounted = uncountedPlayerIds(team.playerData, capacity.counts)
+      const before = countTowardRosterLimit(team.playerData, capacity.counts)
+      const after = before - sends.filter((id) => !uncounted.has(id) && !collegeHoldings.has(id)).length +
+        receives.filter((id) => !collegeHoldings.has(id)).length
+      return Math.max(0, after - Math.max(before, limitKnown ? capacity.limit : 0))
+    }
+    const offered = { mine: overflow(mine, idsOut as string[], idsIn as string[]), theirs: overflow(theirs, idsIn as string[], idsOut as string[]) }
+    const theirTeam = teamForTradeRoster(theirs, standings)
+    const counterCap = capApplies ? prepareCapFor(theirs) : null
+    return import('./loadCounterPlan').then(({ loadCounterPlan }) => loadCounterPlan({
+      league, userId: input.userId, partnerRosterId: theirs.id, partner: partner.name,
+      partnerAliases: [theirs.id, theirs.redraftRosterId, theirTeam?.externalId].filter((id): id is string => Boolean(id)),
+      give: input.give, get: input.get, giveIds: idsOut as string[], getIds: idsIn as string[],
+      teamNames: new Map(rosters.flatMap((row) => {
+        const saved = teamForTradeRoster(row, standings)
+        return saved?.teamName ? [row.id, row.redraftRosterId, saved.externalId].flatMap((id) => id ? [[id, saved.teamName!] as const] : []) : []
+      })),
+      ...(() => {
+        const movable = (team: Roster) => activeIds(team, ownership.get(team.id) ?? [])
+          .filter((id) => !collegeHoldings.has(id) && !unavailable.has(id))
+          .flatMap((id) => {
+            const player = catalog.get(id)
+            return player?.name ? [{ id, name: player.name, position: player.position || null, projectedPoints: player.projectedPoints }] : []
+          })
+        return { mine: movable(mine), theirs: movable(theirs) }
+      })(),
+      theirFaab: theirs.faabRemaining,
+      allowed: async ({ give, get, sends, receives }) => {
+        // Real rosters are full, so you may have to drop one player to take one more. The other team is never asked to.
+        const drops = overflow(mine, sends, receives)
+        if (drops > Math.max(limitKnown ? 1 : 0, offered.mine) || overflow(theirs, receives, sends) > offered.theirs) return false
+        const check = await offerRules({ give, get, sends, receives })
+        // A gap the offer already had is on screen beside it; a counter must not add one.
+        if (check.blocked.length || check.missing.some((line) => !rules.missing.includes(line))) return false
+        const fits = { drops: limitKnown ? drops : 0 }
+        if (!counterCap) return fits
+        return capAllows(await (await counterCap)(give, get)) ? fits : false
+      },
+    }))
+  }
+  // Runs beside the search of the rest of the league below: neither needs the other.
+  const countering = planCounters().catch(() => null)
 
   const goal = search.goal ?? savedGoal ?? (canBuild && you.season?.eliminated ? 'rebuild' : 'balanced')
   const optionPlayer = (id: string) => {
@@ -793,6 +824,15 @@ export async function loadTradeAdvice(input: {
   }
   const cutoff = tradeDeadlineWeek(settings)
   const currentWeek = leagueWeekFromSettings(settings) ?? lineupWeek
+  // Survivor: another tribe is not somebody you can trade with. Unreadable groups suggest nobody rather than the wrong team.
+  const survivor = await import('@/lib/trade-intel/leagueFormatRules').then(({ readFormatRules }) => readFormatRules({ leagueType: league.leagueType,
+    leagueVariant: league.leagueVariant, isDynasty: Boolean(league.isDynasty), settings }).concept === 'survivor').catch(() => false)
+  const tribes = survivor ? await import('./tradeAgent').then(({ readSurvivorTradeGroups }) => readSurvivorTradeGroups(league.id)).catch(() => new Map<string, string>()) : null
+  const tribeOf = (row: Roster) => {
+    const owner = teamForTradeRoster(row, standings)?.claimedByUserId
+    return owner ? tribes?.get(owner) ?? null : null
+  }
+  const canTradeWith = (row: Roster) => !tribes || (tribeOf(mine) != null && tribeOf(row) === tribeOf(mine))
   const allMyPlayers = (ownership.get(mine.id) ?? []).flatMap((id) => optionPlayer(id) ?? [])
   const unavailableReason = input.stale ? 'Refresh the saved rosters to compare trade partners.'
     : league.lockAllMoves ? 'League roster moves are locked.'
@@ -825,16 +865,14 @@ export async function loadTradeAdvice(input: {
     return own && other ? { yours: own.delta, theirs: other.delta } : null
   } : undefined
   const capByTeam = new Map<string, ReturnType<typeof prepareCapFor>>()
-  return {
-    ...advice,
-    options: await import('./loadTradeOptions').then(({ loadTradeOptions }) => loadTradeOptions({
-      leagueId: league.id, platform, sport, season: league.season, goal, unit, period, slots, eligibility, mine: asTeam(mine),
-      teams: rosters.filter((row) => row.id !== mine.id && teamForTradeRoster(row, standings) &&
+  const [counterPlan, found] = await Promise.all([countering,
+    import('./loadTradeOptions').then(({ loadTradeOptions }) => loadTradeOptions({
+      leagueId: league.id, platform, sport, season: league.season, status: league.status, userId: input.userId, goal, unit, period, slots, eligibility, mine: asTeam(mine),
+      teams: rosters.filter((row) => row.id !== mine.id && teamForTradeRoster(row, standings) && canTradeWith(row) &&
         (!(league.guillotineMode || weeklyFormat(league) === 'elimination') || !outlook.get(row.id)?.eliminated)).map(asTeam),
       allMyPlayers, nativeInjuries, injuryOnly: Boolean(search.injuryOnly), opponentId: theirs?.id,
       injuredPlayerName: search.injuredPlayerName,
       offeredGiveIds: new Set(idsOut.filter((id): id is string => id != null)),
-      offeredGetIds: new Set(idsIn.filter((id): id is string => id != null)),
       focusPositions: idsIn.flatMap((id) => id == null ? [] : catalog.get(id)?.eligiblePositions ?? [normalizeToken(catalog.get(id)?.position)]).filter(Boolean),
       offerLineup: reasons.length || input.give.length !== 1 || input.get.length !== 1 ? null : you.lineup,
       offerGrade: grade, unavailableReason, compareRoto, offerRotoDelta: you.roto?.delta,
@@ -843,11 +881,11 @@ export async function loadTradeAdvice(input: {
         if (!team) return false
         const pending = capByTeam.get(teamId) ?? prepareCapFor(team)
         capByTeam.set(teamId, pending)
-        const check = await (await pending)(give, get)
-        return check.status === 'evaluated' && check.legal
+        return capAllows(await (await pending)(give, get))
       } : undefined,
       waiverPlayers, rosterSpace: league.rosterSize != null && (ownership.get(mine.id)?.length ?? 0) < league.rosterSize,
     })).catch(() => ({ goal, unit, period, injuries: [], alternatives: [], waiver: null,
       note: 'The rest of the league could not be evaluated just now.' })),
-  }
+  ])
+  return { ...advice, ...(counterPlan ? { counterPlan: { ...counterPlan, ...(capUnchecked ? { capUnchecked } : {}) } } : {}), options: found }
 }

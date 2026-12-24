@@ -15,6 +15,8 @@ export const tradeOptionsSchema = z.object({
     team: z.string(), teamId: z.string(), give: playerSchema, get: playerSchema,
     lineupGain: z.number(), partnerGain: z.number(), openingFilled: z.boolean(), leagueValuePct: z.number(),
     giveValue: z.number(), getValue: z.number(),
+    /** Each team's own letter for this deal, from the one league grader. */
+    letter: z.enum(['A', 'B', 'C', 'D', 'F']).optional(), partnerLetter: z.enum(['A', 'B', 'C', 'D', 'F']).optional(),
     pick: z.object({ year: z.number().int(), round: z.number().int() }).optional(),
     betterThanOffer: z.boolean(), reasons: z.array(z.string()),
     starters: z.object({ enter: z.array(z.string()), leave: z.array(z.string()) }).optional(),

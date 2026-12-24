@@ -275,6 +275,64 @@ describe('TradeCenterPanel — the detail pane and its actions', () => {
   })
 })
 
+describe('TradeCenterPanel — "Should I accept?" and what to send back', () => {
+  const idea = { move: 'ask_player', added: 'Theo Lindqvist', removed: null, letter: 'C', partnerLetter: 'C', leagueValuePct: 1,
+    give: [{ kind: 'player', id: 'i1', name: 'Jahmyr Gibbs' }], get: [{ kind: 'player', id: 'i2', name: 'Puka Nacua' }, { kind: 'player', id: 'i9', name: 'Theo Lindqvist' }] }
+  const plan = { partner: 'Gridiron Goons', partnerRosterId: 'r2', note: null, counters: [idea] }
+  const other = { team: 'Taco Tuesday', teamId: 'r7', give: { id: 'i1', name: 'Jahmyr Gibbs', position: 'RB', projectedPoints: 15 }, get: { id: 'o2', name: 'Tee Higgins', position: 'WR', projectedPoints: 16 },
+    lineupGain: 1, partnerGain: 1, openingFilled: false, leagueValuePct: 1, giveValue: 10, getValue: 11, letter: 'B', partnerLetter: 'C', betterThanOffer: true, reasons: [] }
+  const answer = { ok: true, receipt: { tradeAdvice: { action: 'counter', headline: 'Counter the offer', reasons: ['You get 24% less than you give.'], leagueValuePct: -24, you: null, partner: null, counterPlan: plan,
+    options: { goal: 'balanced', unit: 'points', period: 'Week 16', note: null, injuries: [], alternatives: [other], waiver: null } } } }
+  const asked: unknown[] = []
+  beforeEach(() => {
+    asked.length = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { body?: string }) => {
+      if (url === '/api/trades/evaluate') { asked.push(JSON.parse(init!.body!)); return { ok: true, status: 200, json: async () => answer } }
+      return { ok: false, status: 404, json: async () => ({}) }
+    }))
+  })
+
+  it('asks about the open offer only when tapped, then opens a counter in the builder as the answer to it', async () => {
+    const onCounterIdea = vi.fn()
+    const r = renderPanel({ onCounterIdea, onDraftAlternative: vi.fn() })
+    fireEvent.click(await cardSaying(r, 'Puka Nacua'))
+    expect(asked).toEqual([])
+    fireEvent.click(r.getByRole('button', { name: 'Should I accept?' }))
+    const ideas = await r.findByTestId('trade-ideas')
+    expect(asked).toEqual([{ leagueId: expect.any(String), trade: { kind: 'af', tradeId: 't-in' } }])
+    fireEvent.click(within(within(ideas).getByText('Ask Gridiron Goons to add Theo Lindqvist.').closest('li')!).getByRole('button'))
+    expect(onCounterIdea).toHaveBeenCalledWith(plan, idea, { tradeId: 't-in', label: 'Gridiron Goons' })
+    expect(r.queryByTestId('trade-ideas')).toBeNull()
+  })
+
+  it('opens a trade with another team as a new deal', async () => {
+    const onDraftAlternative = vi.fn()
+    const r = renderPanel({ onCounterIdea: vi.fn(), onDraftAlternative })
+    fireEvent.click(await cardSaying(r, 'Puka Nacua'))
+    fireEvent.click(r.getByRole('button', { name: 'Should I accept?' }))
+    fireEvent.click(within((await r.findByText('Trade with Taco Tuesday instead')).closest('li')!).getByRole('button'))
+    expect(onDraftAlternative).toHaveBeenCalledWith(expect.objectContaining({ teamId: 'r7' }))
+  })
+
+  it('answers an imported offer on its own platform: no AllFantasy offer is named', async () => {
+    const onCounterIdea = vi.fn()
+    const r = renderPanel({ onCounterIdea })
+    fireEvent.click(await cardSaying(r, 'Baker Mayfield'))
+    fireEvent.click(r.getByRole('button', { name: 'Should I accept?' }))
+    fireEvent.click(within(await r.findByTestId('trade-ideas')).getAllByRole('button')[0]!)
+    expect(asked).toEqual([{ leagueId: expect.any(String), trade: { kind: 'provider', provider: 'sleeper', providerTradeId: 'sl-1' } }])
+    expect(onCounterIdea).toHaveBeenCalledWith(plan, idea, null)
+  })
+
+  it('is not offered on your own offer, or on a trade with three or more teams', async () => {
+    const r = renderPanel()
+    fireEvent.click(await cardSaying(r, 'Tee Higgins'))
+    expect(r.queryByRole('button', { name: 'Should I accept?' })).toBeNull()
+    fireEvent.click(await cardSaying(r, 'C One'))
+    expect(r.queryByRole('button', { name: 'Should I accept?' })).toBeNull()
+  })
+})
+
 describe('TradeCenterPanel — Review: the league vote and commissioner review', () => {
   it('shows the veto meter and sends the viewer’s roster with the vote', async () => {
     const r = renderPanel()

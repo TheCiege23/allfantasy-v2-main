@@ -10,7 +10,8 @@ import type { TradeAssetInput } from './types'
 
 export type ProposalCapResult =
   | { status: 'not_applicable' }
-  | { status: 'unavailable'; reason: string }
+  /** `noContracts`: the league has cap rules but not one saved contract (Sleeper shares none), so nothing can be checked. */
+  | { status: 'unavailable'; reason: string; noContracts?: true }
   | { status: 'evaluated'; legal: boolean; impact: TradeCapImpact;
       contracts: Array<{ side: 'give' | 'get'; name: string; salary: number; expires: number;
         marketSalary?: number; marketYear?: number }> }
@@ -67,6 +68,8 @@ export async function prepareProposalCap(args: {
     const to = rosterKey(theirs, otherRoster?.id ?? theirTeam.id)
     if (!from || !to) return missing('Contracts use ambiguous roster identities; repair the league import before evaluating cap legality.')
     const year = config.season ?? new Date().getFullYear()
+    const leagueHasNone = contracts.length === 0 &&
+      await prisma.playerContract.count({ where: { leagueId: args.leagueId, configId: config.configId } }) === 0
     return async (give, get) => {
       try {
         const selected: Array<{ side: 'give' | 'get'; contract: typeof contracts[number] }> = []
@@ -83,7 +86,9 @@ export async function prepareProposalCap(args: {
             const matches = byId.length ? byId : byName
             if (matches.length !== 1 || (byId.length && asset.name && matches[0].playerName
               && matches[0].playerName.trim().toLowerCase() !== asset.name.trim().toLowerCase())) {
-              return unavailable(`Cannot identify one owned, unexpired contract for ${asset.name ?? asset.playerId ?? 'this player'}.`)
+              if (leagueHasNone) return { ...unavailable('This league’s player contracts are not saved here, so the salary cap could not be checked.'), noContracts: true }
+              // "…for Deebo Samuel Sr." already ends with its full stop.
+              return unavailable(`Cannot identify one owned, unexpired contract for ${asset.name ?? asset.playerId ?? 'this player'}.`.replace(/\.\.$/, '.'))
             }
             selected.push({ side, contract: matches[0] })
           }

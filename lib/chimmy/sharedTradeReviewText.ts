@@ -1,3 +1,4 @@
+import { counterCapText, counterDropText, counterSentence } from '@/lib/decision-os/trade/counterPlan'
 import { formatCapMoney } from '@/lib/salary-cap/capMoney'
 import type { ReadyTradeScenario } from './tradeScenarioTypes'
 
@@ -42,9 +43,10 @@ export function sharedTradeReviewLines(scenario: ReadyTradeScenario): string[] {
     lines.push(`${team.team} moves from ${team.before} to ${team.after} college slots with a limit of ${team.limit}.`)
   }
   if (advice.rotoGap) lines.push(advice.rotoGap)
-  for (const counter of advice.packageCounters ?? []) {
-    lines.push(`A counter to the original offer asks ${counter.partner} to add ${counter.add}. It grades ${counter.letter} at a ${counter.leagueValuePct}% league value gap.`)
+  for (const counter of advice.counterPlan?.counters ?? []) {
+    lines.push(`A counter to the original offer: ${counterSentence(counter, advice.counterPlan!.partner)} You would get a ${counter.letter} and they would get a ${counter.partnerLetter}.${counter.drops ? ` ${counterDropText(counter.drops)}` : ''}`)
   }
+  if (advice.counterPlan?.capUnchecked) lines.push(counterCapText())
   if (advice.options?.note) lines.push(advice.options.note)
   const options = advice.options?.alternatives.slice(0, 3) ?? []
   if (options.length) {
