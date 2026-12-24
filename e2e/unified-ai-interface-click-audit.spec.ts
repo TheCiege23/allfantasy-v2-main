@@ -322,10 +322,10 @@ test.describe('@ai unified ai interface click audit', () => {
     }
     await expect(promptInput).toHaveValue('')
 
-    await expect(page.getByTestId('unified-ai-chat-open-button')).toHaveAttribute('href', /\/messages\?tab=ai/)
+    await expect(page.getByTestId('unified-ai-chat-open-button')).toHaveAttribute('href', /\/chimmy\/chat/)
     await expect(page.getByTestId('unified-ai-open-chimmy-with-prompt-link')).toHaveAttribute(
       'href',
-      /\/messages\?tab=ai/
+      /\/chimmy\/chat/
     )
     /*
      * ONE SURFACE NOW (2026-09-16). `/ai/saved` listed "saved recommendations" from a stub with

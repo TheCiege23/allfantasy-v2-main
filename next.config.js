@@ -514,6 +514,14 @@ const nextConfig = {
     return [
       // Moves folded into Trades (2026-11-14). The query string — ?league= — is passed through.
       { source: '/core/moves', destination: '/core/trades', permanent: false },
+      // The old inbox's Chimmy tab (2026-12-24). Alerts already on a phone and saved links still carry
+      // it; the question and league in the query string are passed through.
+      {
+        source: '/messages',
+        has: [{ type: 'query', key: 'tab', value: 'ai' }],
+        destination: '/chimmy/chat',
+        permanent: false,
+      },
       // /startup-dynasty retired 2026-12-12: unlinked, and the last native caller of the deprecated
       // POST /api/league/create. /create-league creates dynasty leagues and has import.
       { source: '/startup-dynasty', destination: '/create-league', permanent: false },

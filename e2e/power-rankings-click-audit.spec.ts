@@ -184,7 +184,7 @@ test.describe("@power-rankings click audit", () => {
     await expect.poll(() => rankingRequests.length).toBeGreaterThan(requestCountBeforeRefresh)
 
     const chimmyLink = page.getByTestId("power-rankings-chimmy-explanation-link")
-    await expect(chimmyLink).toHaveAttribute("href", /\/messages\?tab=ai/)
+    await expect(chimmyLink).toHaveAttribute("href", /\/chimmy\/chat/)
     await chimmyLink.click({ force: true }).catch(() => null)
     await chimmyLink.evaluate((node) => (node as HTMLAnchorElement).click()).catch(() => null)
     await expect

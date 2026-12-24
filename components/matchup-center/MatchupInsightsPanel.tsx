@@ -67,7 +67,7 @@ export function MatchupInsightsPanel({
           Check Waiver Wire
         </Link>
         <Link
-          href={`/ai-chat?leagueId=${leagueId}`}
+          href={`/chimmy/chat?leagueId=${encodeURIComponent(leagueId)}`}
           className="rounded-lg border border-violet-400/25 bg-violet-500/10 px-3 py-1.5 text-[11px] font-medium text-violet-200 hover:bg-violet-500/20"
         >
           Ask Chimmy

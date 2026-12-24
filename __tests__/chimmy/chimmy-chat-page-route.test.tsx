@@ -61,6 +61,8 @@ type ClientProps = {
   prompt: string | null
   leagueId: string | null
   sport: string | null
+  linkContext: Record<string, unknown> | null
+  openedFromBracketAlert: boolean
 }
 
 async function openWith(sp: Record<string, string | string[] | undefined>) {
@@ -111,6 +113,16 @@ describe('/chimmy/chat on the server', () => {
     expect(props.leagueId).toBe('L1')
     expect(props.sport).toBe('NBA')
     expect(props.planAllowance).toBeNull()
+  })
+
+  it('hands over what the button said the question is about, and whether a bracket alert opened it', async () => {
+    const props = await openWith({ insightType: 'playoff', season: '2026', week: '9', source: 'bracket_change_alert' })
+    expect(props.linkContext).toEqual({ insightType: 'playoff', teamId: null, season: 2026, week: 9 })
+    expect(props.openedFromBracketAlert).toBe(true)
+
+    const plain = await openWith({ prompt: 'Hi', source: 'top_bar' })
+    expect(plain.linkContext).toBeNull()
+    expect(plain.openedFromBracketAlert).toBe(false)
   })
 
   it('drops a ?sport= the app does not support', async () => {

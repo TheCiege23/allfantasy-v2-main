@@ -7,7 +7,7 @@ import { getDashboardLeagueListForUser } from '@/lib/dashboard/get-dashboard-lea
 import { toPlayedLeagues } from '@/lib/core-app/playedLeagues'
 import { getTokenSpendRuleMatrixEntry } from '@/lib/tokens/pricing-matrix'
 import { planAllowanceMeta, readChimmyAnswerAllowance } from '@/lib/chimmy/planAllowance'
-import { readChatPageSport, toChatPageLeagues } from '@/lib/chimmy/chatPage'
+import { readChatPageSport, readChimmyLinkContext, toChatPageLeagues } from '@/lib/chimmy/chatPage'
 import { ChimmyChatPageClient } from './ChimmyChatPageClient'
 
 function firstParam(v: string | string[] | undefined): string | undefined {
@@ -29,10 +29,11 @@ function firstParam(v: string | string[] | undefined): string | undefined {
  *   leagueId  the scope the chat opens in, when it is one of the viewer's leagues
  *   sport     context for a question asked with no league in scope (validated)
  *   from      a weekly Chimmy message's tag — the open is counted (proactiveLinks.ts)
- *   teamId, week, strategyMode — read by the old page, NOT by this one. The panel has no
- *             equivalent: the league scope already names the viewer's team, the route resolves the
- *             week itself, and Fast/Deep is the answer mode (the route ranks `assistantMode` above
- *             `strategyMode`, so a URL value could never have applied alongside it).
+ *   insightType, teamId, season, week — what the button said the question is about. Sent with the
+ *             question; see `readChimmyLinkContext` for why the week in particular must survive.
+ *   source    `bracket_change_alert` counts an opened bracket alert; any other value is unused
+ *   strategyMode — read by an older page, NOT by this one: Fast/Deep is the answer mode, and the
+ *             route ranks `assistantMode` above `strategyMode`.
  */
 export default async function ChimmyChatPage(
   props: {
@@ -101,6 +102,8 @@ export default async function ChimmyChatPage(
       prompt={firstParam(sp.prompt) ?? null}
       leagueId={firstParam(sp.leagueId) ?? null}
       sport={readChatPageSport(firstParam(sp.sport))}
+      linkContext={readChimmyLinkContext((key) => firstParam(sp[key]))}
+      openedFromBracketAlert={firstParam(sp.source) === 'bracket_change_alert'}
     />
   )
 }
