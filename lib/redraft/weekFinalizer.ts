@@ -660,12 +660,14 @@ export async function finalizeRedraftWeek(
     }
   } else {
     /*
-     * ⚠ BEST BALL SEALS THE ROSTER IT SCORES: the week's roster as of each player's lock
-     * (`bestBallWeekRoster.ts`), which keeps a player dropped after his game and leaves out one added
-     * after it. Sealing the current roster instead left the dropped player's row unsealed — and the
-     * matchup, which now scores him, could never go final.
+     * ⚠ THE SEAL COVERS THE ROSTER THAT IS SCORED: the week's roster as of each player's lock
+     * (`bestBallWeekRoster.ts`), which keeps a player dropped after his game. Sealing the current roster
+     * instead left the dropped player's row unsealed — and the matchup, which scores him, could never go
+     * final. Best ball seals exactly those rows. A weekly-lineup league scores by the same rule
+     * (`loadWeekRosterRows`, 2026-11-30), so his row is added to the current starters: without it, one
+     * starter released after his game held the week open for good and the season stopped there (2026-12-24).
      */
-    const sealRows = bestBall && rosterIds.length
+    const heldRows = rosterIds.length
       ? await loadBestBallWeekRosterRows(prisma, {
           rosterIds,
           sport,
@@ -674,7 +676,8 @@ export async function finalizeRedraftWeek(
           platform: league?.platform ?? null,
           settings: league?.settings ?? null,
         })
-      : rosterPlayers
+      : []
+    const sealRows = bestBall ? heldRows : [...rosterPlayers, ...heldRows.filter((p) => p.droppedAt != null)]
     for (const p of sealRows) {
       if (!countsTowardScore(weekSlotType(p, weekLineups), bestBall)) continue
       const row = p as { playerName?: string | null; team?: string | null; position?: string | null }

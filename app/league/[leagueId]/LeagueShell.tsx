@@ -43,7 +43,7 @@ import { normalizeOpenChatQueryParam } from '@/lib/dashboard/open-chat-query'
 import { COMMS_OPEN_EVENT } from '@/components/core-app/comms/commsEvents'
 import { fetchRedraftSeason, type RedraftSeasonClient } from '@/lib/redraft/client'
 import { readChosenPlayoffStartWeek } from '@/lib/playoff-settings/resolvePlayoffStartWeek'
-import { resolveTeamViewTab, shouldApplyIncomingView, shouldMirrorActiveView } from '@/lib/league/leagueTabSync'
+import { resolveSportTab, resolveTeamViewTab, shouldApplyIncomingView, shouldMirrorActiveView } from '@/lib/league/leagueTabSync'
 import { LeagueLiveStrip } from '@/components/sports/LeagueLiveStrip'
 import { LeagueStoryCard } from '@/components/sports/LeagueStoryCard'
 import { createPortal } from 'react-dom'
@@ -887,10 +887,11 @@ export function LeagueShell({
         openLeagueChatBubble()
         return
       }
-      if (t !== activeTab && !confirmLeaveFineTune()) return
-      setActiveTab(t)
+      const tab = resolveSportTab(t, tabIdSet)
+      if (tab !== activeTab && !confirmLeaveFineTune()) return
+      setActiveTab(tab)
     },
-    [workspaceShell, openLeagueChatBubble, activeTab],
+    [workspaceShell, openLeagueChatBubble, activeTab, tabIdSet],
   )
   const handleUserTabChange = useCallback(
     (t: string) => {
@@ -898,12 +899,13 @@ export function LeagueShell({
         openLeagueChatBubble()
         return
       }
-      if (t !== activeTab && !confirmLeaveFineTune()) return
+      const tab = resolveSportTab(t, tabIdSet)
+      if (tab !== activeTab && !confirmLeaveFineTune()) return
       userPickedTabRef.current = true
       pendingIncomingTabRef.current = null
-      setActiveTab(t)
+      setActiveTab(tab)
     },
-    [workspaceShell, openLeagueChatBubble, activeTab],
+    [workspaceShell, openLeagueChatBubble, activeTab, tabIdSet],
   )
   // A `?view=league_chat` link (or a remembered tab) lands on League home with the bubble open.
   useEffect(() => {
@@ -1182,6 +1184,8 @@ export function LeagueShell({
      * holds the waiver experience) is now only the fallback for a tab set without one.
      */
     if (target === 'waivers' && !ids.has('waivers')) target = 'players'
+    // Soccer's Standings, Trades and Matchups are its Table, Transfers and Fixtures.
+    target = resolveSportTab(target, ids)
     if (ids.has(target)) {
       userPickedTabRef.current = true
       pendingIncomingTabRef.current = target

@@ -40,3 +40,27 @@ export function resolveTeamViewTab(preferred: string, availableTabs: ReadonlySet
   if (availableTabs.has(preferred)) return preferred
   return ['team', 'roster', 'squad'].find(tab => availableTabs.has(tab)) ?? preferred
 }
+
+/**
+ * One screen, the name each sport's tab list gives it (LeagueTabs.tsx). Soccer says Table, Transfers, Fixtures and
+ * Squad where the other sports say Standings, Trades, Matchups and Roster, and opens the same screens with them
+ * (`nativeScreenFor`). Every link and button is written with the common names.
+ */
+const SAME_SCREEN_TABS: readonly (readonly string[])[] = [
+  ['roster', 'team', 'squad'],
+  ['standings', 'table'],
+  ['trades', 'transfers'],
+  ['matchups', 'matchup', 'fixtures'],
+]
+
+/**
+ * The tab that opens `wanted`'s screen in this league: `wanted` itself when the league has it, else the name its
+ * sport uses. Unchanged when the league has neither (a tab closed or not loaded yet stays closed or pending).
+ *
+ * 2026-12-24: without it a soccer league's `?view=trades` and `?view=standings` opened the matchup, and its phone
+ * bar had no League or Team button at all.
+ */
+export function resolveSportTab(wanted: string, availableTabs: ReadonlySet<string>): string {
+  if (availableTabs.has(wanted)) return wanted
+  return SAME_SCREEN_TABS.find(names => names.includes(wanted))?.find(name => availableTabs.has(name)) ?? wanted
+}

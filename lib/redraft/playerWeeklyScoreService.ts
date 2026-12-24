@@ -50,7 +50,7 @@ import { teamDefenseSleeperId } from '@/lib/core-app/teamDefenseCrosswalk'
 import { rosterIdSpaceOf } from '@/lib/core-app/rosterIdSpace'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { readExileRoster } from '@/lib/survivor/exileRosterRules'
-import { isDailyLineupScoringEnabled } from '@/lib/redraft/dailyLineups'
+import { droppedInWindow, isDailyLineupScoringEnabled } from '@/lib/redraft/dailyLineups'
 import { isDailyBestBallLeague } from '@/lib/bestball/scoringPeriod'
 import { addDatedGameRow, buildPlayerDailyStatLines, type DatedGameRows } from '@/lib/redraft/playerDailyStatLines'
 import { readGamesLimits } from '@/lib/redraft/gamesLimits'
@@ -205,6 +205,14 @@ async function recordScoreSyncAudit(summary: WeeklyScoreSyncSummary, actorId: st
   }
 }
 
+/** The rows a daily-lineup league's week is scored from (`scoreRosterStartersDaily`), a player dropped during it included. */
+async function loadDailyWeekRosterRows(rosterIds: string[], args: { sport: string; season: number; week: number }) {
+  await ensureDailySportSeasonStart(args.sport, args.season, { db: prisma as never })
+  const window = resolveDailySportWeekWindow(args.sport, args.season, args.week)
+  if (!window) return []
+  return prisma.redraftRosterPlayer.findMany({ where: { rosterId: { in: rosterIds }, ...droppedInWindow(window) } })
+}
+
 export async function syncPlayerWeeklyScoresForRedraftSeason(params: {
   seasonId?: string
   leagueId?: string
@@ -277,25 +285,31 @@ export async function syncPlayerWeeklyScoresForRedraftSeason(params: {
     select: { platform: true, survivorMode: true, settings: true, bestBallMode: true, leagueVariant: true, leagueType: true, guillotineMode: true },
   })
   /*
-   * 🛑 BEST BALL SCORES THE WEEK AS HELD, SO THE REFRESH MUST TOO. `scoreRosterBestBall` and the week
-   * finalizer count every player held at his first game lock of the week (`loadBestBallWeekRosterRows`),
-   * including one dropped after his game and the whole roster of a team chopped after the week. The
-   * current-roster read above skips exactly those players, so a stat correction or a late stat line for
-   * them was never synced, and the week kept counting the stale score. The same loader adds them here —
-   * bounded by it: only rows dropped at or after this week's first kickoff, only for a native league with
-   * a readable schedule (otherwise it returns the current roster and nothing is added).
+   * 🛑 THE WEEK IS SCORED AS HELD, SO THE REFRESH MUST TOO. A player dropped during the week still counts for
+   * the team that had him, and the current-roster read above skips exactly him. Best ball counts every player
+   * held at his first game lock (`loadBestBallWeekRosterRows`), and so has a native weekly-lineup league since
+   * 2026-11-30 (`loadWeekRosterRows` in scoringEngine.ts); a daily-lineup league counts the days he was here
+   * (`droppedInWindow`). The same readers add them here, so the players scored are the players refreshed.
+   *
+   * ⚠ LEFT OUT, A DROP COULD HOLD THE WEEK OPEN FOR GOOD. The finalizer will not close a week while a starter
+   * has no line. Found 2026-12-24 by playing King of the Hill through this job: a dethroned King's best three
+   * players are released on the first day of the next week, before the sync has written them anything. In
+   * college basketball, which never seals over a missing line, that next week never closed and the season
+   * stopped there.
    */
   let weekHeldDropped: Array<{ playerId: string; playerName: string | null; sport: string; position: string | null; team: string | null }> = []
-  if (rosterIds.length && leagueIsBestBall(survivorLeague)) {
+  if (rosterIds.length) {
     try {
-      const held = await loadBestBallWeekRosterRows(prisma, {
-        rosterIds,
-        sport,
-        season: seasonYear,
-        week,
-        platform: survivorLeague?.platform ?? null,
-        settings: survivorLeague?.settings ?? null,
-      })
+      const held = isDailySport && !leagueIsBestBall(survivorLeague) && isDailyLineupScoringEnabled(survivorLeague?.settings ?? null, sport)
+        ? await loadDailyWeekRosterRows(rosterIds, { sport, season: seasonYear, week })
+        : await loadBestBallWeekRosterRows(prisma, {
+            rosterIds,
+            sport,
+            season: seasonYear,
+            week,
+            platform: survivorLeague?.platform ?? null,
+            settings: survivorLeague?.settings ?? null,
+          })
       const current = new Set(ordinaryRosterPlayers.map((p) => p.playerId))
       const added = new Set<string>()
       weekHeldDropped = held

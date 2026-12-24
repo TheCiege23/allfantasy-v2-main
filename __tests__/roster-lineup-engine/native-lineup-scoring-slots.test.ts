@@ -95,9 +95,10 @@ function finalizerPrisma() {
     roster: { findMany: async () => [] },
     afRosterLineupAssignment: { findMany: async () => [] },
     redraftRosterPlayer: {
+      // One roster is asked for by id, several with `in` — both are real queries the seal makes.
       findMany: async (args: AnyArgs) =>
         h.state.rows
-          .filter((r) => args.where.rosterId.in.includes(r.rosterId) && r.droppedAt === null)
+          .filter((r) => [args.where.rosterId.in ?? args.where.rosterId].flat().includes(r.rosterId) && r.droppedAt === null)
           .map((r) => ({ playerId: r.playerId, sport: r.sport, slotType: r.slotType })),
     },
     playerWeeklyScore: {

@@ -62,6 +62,7 @@ import './native-league.css'
 import './zombie-workspace.css'
 import './pirate-workspace.css'
 import { hasPirateSurface } from '@/lib/pirate/surface'
+import { resolveSportTab } from '@/lib/league/leagueTabSync'
 import './redraft-identity.css'
 import '@/components/guillotine/guillotine-identity.css'
 
@@ -241,14 +242,17 @@ export function NativeLeagueWorkspace({ viewerId, native, sourceLeagueId = null,
    * The phone bar's League slot: the League page (a hosted league, 2026-11-27: its League tab is one page,
    * matchups + standings + activity, on the `standings` id), else an imported league's first page.
    */
-  const homeLeafId = ['native_home', 'home', 'decide', 'standings'].find(id => leaves.some(row => row.id === id)) ?? 'native_home'
+  const leafIds = new Set(leaves.map(leaf => leaf.id))
+  // Soccer calls these screens Table and Squad (resolveSportTab): looked up by the common names alone, its phone
+  // bar had no League and no Team button (2026-12-24).
+  const homeLeafId = ['native_home', 'home', 'decide', resolveSportTab('standings', leafIds)].find(id => leafIds.has(id)) ?? 'native_home'
   const phaseLeafId = draftDone
     ? (survivor && leaves.some(item => item.id === 'survivor') ? 'survivor' : nativeLeagueLandingTab(tabs, true))
     : nativeLeagueLandingTab(tabs, false, keeperSelectionOpen) ?? 'matchups'
   const phoneNav = [
     { id: homeLeafId, label: 'league' },
     { id: phaseLeafId, label: 'matchup' },
-    { id: 'roster', label: 'team' },
+    { id: resolveSportTab('roster', leafIds), label: 'team' },
     { id: leaves.some(leaf => leaf.id === 'waivers') ? 'waivers' : 'players', label: 'players' },
   ].flatMap(({ id, label }) => {
     const leaf = leaves.find(item => item.id === id)
