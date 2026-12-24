@@ -28,20 +28,41 @@ const stepNamed = (name: string) => {
 }
 
 describe('schema-drift workflow: triggers and permissions', () => {
-  it('runs on a schedule, on schema changes to main, and by hand', () => {
+  it('runs on a schedule, after each production deploy, and by hand', () => {
     // js-yaml parses the bare `on:` key as the string "on"; guard against a loader that maps it to true.
     const on = wf.on ?? wf[true as unknown as string]
     expect(on.schedule.length).toBeGreaterThanOrEqual(1)
-    expect(on.push.branches).toEqual(['main'])
-    expect(on.push.paths).toEqual(
-      expect.arrayContaining(['prisma/schema.prisma', 'scripts/schema-drift-baseline.json', 'scripts/check-schema-drift.ts']),
-    )
+    // At the merge the migration is not applied yet: the deploy applies it (#5030).
+    expect(on.push).toBeUndefined()
+    // workflow_run matches by NAME, so a renamed deploy workflow would silently stop this check.
+    const deploy = readFileSync(join(ROOT, '.github', 'workflows', 'railway-deploy.yml'), 'utf8')
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(on.workflow_run).toEqual({ workflows: [(yaml.load(deploy) as any).name], types: ['completed'], branches: ['main'] })
+    expect(wf.jobs.drift.if).toContain("github.event.workflow_run.conclusion == 'success'")
     expect(on.workflow_dispatch).toBeTruthy()
     expect(on.pull_request).toBeUndefined()
   })
 
   it('asks for nothing beyond reading the repo and writing one issue', () => {
     expect(wf.permissions).toEqual({ contents: 'read', issues: 'write' })
+  })
+})
+
+describe('schema-drift workflow measures the commit production is running', () => {
+  it('checks out the commit the live site reports, before anything reads the schema', () => {
+    const live = steps.findIndex((s) => s.id === 'live')
+    const checkouts = steps.filter((s) => String(s.uses).startsWith('actions/checkout@'))
+    expect(live).toBeGreaterThan(-1)
+    expect(checkouts).toHaveLength(1)
+    expect(checkouts[0].with.ref).toBe('${{ steps.live.outputs.sha }}')
+    expect(steps.indexOf(checkouts[0])).toBeGreaterThan(live)
+  })
+
+  it('accepts only a full commit id, and says so when it has to fall back to main', () => {
+    const run: string = stepNamed('Find the commit production is running').run
+    expect(run).toContain('/api/af-debug/sha')
+    expect(run).toContain('=~ ^[0-9a-f]{40}$')
+    expect(run).toContain('::warning::')
   })
 })
 
