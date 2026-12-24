@@ -46,7 +46,9 @@ jobs:
           git diff --raw --no-abbrev HEAD^ HEAD > "$RUNNER_TEMP/core.files"
           git fetch --no-tags --depth=1 https://github.com/TheCiege23/allfantasy-v2-main.git "$BASE"
           test "$(git rev-parse FETCH_HEAD)" = "$BASE"
-          git diff --quiet HEAD^ "$BASE" -- package.json package-lock.json .nvmrc .github/workflows scripts/railway* scripts/lib/layout-css-gate.cjs scripts/ts-error-ratchet.mjs
+          git diff --quiet HEAD^ "$BASE" -- package.json package-lock.json .nvmrc scripts/railway* scripts/lib/layout-css-gate.cjs scripts/ts-error-ratchet.mjs
+          git fetch --no-tags --depth=1 https://github.com/TheCiege23/allfantasy-v2-main.git bd6c674b2718368e76d56896d3d75a517c5694e6
+          git diff --quiet bd6c674b2718368e76d56896d3d75a517c5694e6 "$BASE" -- .github/workflows
           git switch --detach "$BASE"
           git apply --index "$RUNNER_TEMP/core.patch"
           git diff --cached --raw --no-abbrev > "$RUNNER_TEMP/integrated.files"
@@ -59,7 +61,7 @@ jobs:
           node-version-file: .nvmrc
       - run: npm ci --include=dev --no-audit --no-fund
       - id: install
-        run: node scripts/verify-node-modules.cjs && git diff --exit-code --quiet
+        run: node scripts/verify-node-modules.cjs && git diff --exit-code --quiet && test "$(git write-tree)" = "${{ steps.source.outputs.tree }}"
       - name: Full TypeScript and project error baseline
         run: |
           log="$RUNNER_TEMP/tsc.log"
@@ -92,6 +94,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
+      - name: Reserve temporary swap on the disposable VM before checkout
+        run: |
+          set -euo pipefail
+          nproc
+          free -m
+          df -h / /mnt
+          # Leave the existing swap and kernel settings untouched.
+          dir=/mnt
+          if [ "$(df --output=avail -BM /mnt | tail -1 | tr -dc 0-9)" -lt "$(df --output=avail -BM / | tail -1 | tr -dc 0-9)" ]; then dir=/; fi
+          available=$(df --output=avail -BM "$dir" | tail -1 | tr -dc 0-9)
+          reserve=11264
+          if [ "$(stat -c %d "$dir")" != "$(stat -c %d "$GITHUB_WORKSPACE")" ]; then reserve=2048; fi
+          size=$((available - reserve))
+          if ((size > 10240)); then size=10240; fi
+          if ((size < 2048)); then echo "Insufficient room for extra swap"; exit 1; fi
+          swap=$(sudo mktemp "$dir/core-swap.XXXXXXXX")
+          sudo dd if=/dev/zero of="$swap" bs=1M count="$size" status=none
+          sudo mkswap "$swap"
+          sudo swapon "$swap"
+          free -m
+          df -h / /mnt
       - uses: actions/checkout@v4
         with:
           ref: '7e97b2a17a2e024a5ea447d5709282b8df07fd57'
@@ -115,7 +138,9 @@ jobs:
           git diff --raw --no-abbrev HEAD^ HEAD > "$RUNNER_TEMP/core.files"
           git fetch --no-tags --depth=1 https://github.com/TheCiege23/allfantasy-v2-main.git "$BASE"
           test "$(git rev-parse FETCH_HEAD)" = "$BASE"
-          git diff --quiet HEAD^ "$BASE" -- package.json package-lock.json .nvmrc .github/workflows scripts/railway* scripts/lib/layout-css-gate.cjs scripts/ts-error-ratchet.mjs
+          git diff --quiet HEAD^ "$BASE" -- package.json package-lock.json .nvmrc scripts/railway* scripts/lib/layout-css-gate.cjs scripts/ts-error-ratchet.mjs
+          git fetch --no-tags --depth=1 https://github.com/TheCiege23/allfantasy-v2-main.git bd6c674b2718368e76d56896d3d75a517c5694e6
+          git diff --quiet bd6c674b2718368e76d56896d3d75a517c5694e6 "$BASE" -- .github/workflows
           git switch --detach "$BASE"
           git apply --index "$RUNNER_TEMP/core.patch"
           git diff --cached --raw --no-abbrev > "$RUNNER_TEMP/integrated.files"
@@ -129,9 +154,25 @@ jobs:
           node-version-file: .nvmrc
       - run: npm ci --include=dev --no-audit --no-fund
       - id: install
-        run: node scripts/verify-node-modules.cjs && git diff --exit-code --quiet
-      - name: Normal production build with Railway CSS audit
-        run: /usr/bin/time -v npm run build:railway
+        run: node scripts/verify-node-modules.cjs && git diff --exit-code --quiet && test "$(git write-tree)" = "${{ steps.source.outputs.tree }}"
+      - name: Build the way Railway builds
+        run: |
+          set -euo pipefail
+          sample() {
+            date -u '+%FT%TZ'
+            free -m
+            df -h /
+            cat /proc/loadavg
+            ps -eo comm,rss,pcpu --sort=-rss | head -7 || true
+            for f in memory.current memory.peak memory.events memory.swap.current; do
+              if [[ -r "/sys/fs/cgroup/$f" ]]; then echo "$f"; cat "/sys/fs/cgroup/$f"; fi
+            done
+          }
+          (while true; do sample; sleep 30; done) &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true; sample' EXIT
+          /usr/bin/time -v npm run build:railway
+
       - name: Root layout CSS gate
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node scripts/lib/layout-css-gate.cjs
