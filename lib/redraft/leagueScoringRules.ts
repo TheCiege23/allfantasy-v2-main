@@ -23,6 +23,7 @@ import { commissionerScoringForSeason } from './commissionerScoringHistory'
 import { readPositionPremium, type PositionPremium } from '@/lib/scoring/positionPremium'
 import { bridgeUiRulesToEngineCategoryPoints } from '@/lib/nfl-scoring/scoringKeyBridge'
 import { importedNcaafScoring } from './importedNcaafScoring'
+import { importedProScoring } from './importedProScoring'
 import { parseFantraxSoccerScoring, type FantraxSoccerScoring } from '@/lib/league-import/fantrax/fantraxScoring'
 import { storeSavedByPerson, bridgeSportUiScoringStore } from '@/lib/redraft/uiScoringStoreBridge'
 
@@ -76,6 +77,11 @@ export type LeagueScoringRules = {
   overrides: Record<string, number>
   fantraxSoccer?: FantraxSoccerScoring
   positionPremium?: PositionPremium
+  /**
+   * Present when an imported pro league is scored by its host's own rules (`./importedProScoring.ts`): the rules our game
+   * data cannot count, in plain words. Empty when every rule is counted.
+   */
+  rulesLeftOut?: string[]
 }
 
 /**
@@ -87,6 +93,8 @@ export function resolveLeagueScoringRules(league: {
   settings: unknown
   verifiedSoccerOwnGoals?: boolean
   season?: number
+  /** The league's host. Without it an imported league is recognised by the source its import stamped in the settings. */
+  platform?: string | null
 }): LeagueScoringRules | null {
   league = { ...league, settings: commissionerScoringForSeason(league.settings, league.season) }
   const sport = resolveSportConfigKey(String(league.sport))
@@ -105,6 +113,7 @@ export function resolveLeagueScoringRules(league: {
     typeof sc.categoryPoints === 'object' && sc.categoryPoints !== null
       ? (sc.categoryPoints as Record<string, number>)
       : {}
+  let rulesLeftOut: string[] | undefined
   if (Object.keys(overrides).length === 0) {
     const settings = league.settings as Record<string, unknown> | null
     const fantrax = settings?.fantrax_settings as { scoringSystem?: Record<string, unknown> | null } | undefined
@@ -119,7 +128,10 @@ export function resolveLeagueScoringRules(league: {
       }
     }
     const savedPanel = storeSavedByPerson(settings?.ncaaf_scoring_config)
-    const imported = savedPanel ? null : importedNcaafScoring(cfg.sport, settings, cfg.scoringCategories)
+    const pro = cfg.sport === 'NBA' && !storeSavedByPerson(settings?.nba_scoring_config)
+      ? importedProScoring(cfg.sport, settings, cfg.scoringCategories, league.platform) : null
+    rulesLeftOut = pro?.leftOut
+    const imported = pro ?? (savedPanel ? null : importedNcaafScoring(cfg.sport, settings, cfg.scoringCategories))
     // Explicit commissioner edits retain precedence. Untouched seeded panel defaults cannot
     // override the actual source weights or reintroduce penalties the source never awards.
     if (imported) {
@@ -135,5 +147,5 @@ export function resolveLeagueScoringRules(league: {
     categories = [...categories, cfg.scoringCategories.find(c => c.key === 'te_premium')!]
   }
   const positionPremium = readPositionPremium(league.settings)
-  return { categories, overrides, ...(positionPremium ? { positionPremium } : {}) }
+  return { categories, overrides, ...(positionPremium ? { positionPremium } : {}), ...(rulesLeftOut ? { rulesLeftOut } : {}) }
 }

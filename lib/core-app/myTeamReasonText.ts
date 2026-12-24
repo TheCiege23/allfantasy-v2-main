@@ -1,3 +1,4 @@
+import { LEFT_OUT_RULES_PATTERN, leftOutRulesNoteEs } from './leftOutRulesNote'
 import { matchupReasonText } from './matchupReasonText'
 
 /**
@@ -79,6 +80,7 @@ export const myTeamCardReasonText = myTeamReasonText
  * roster saying how this league's scoring differs from generic PPR. Number-bearing, so by pattern.
  */
 const NOTE_PATTERNS_ES: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
+  [LEFT_OUT_RULES_PATTERN, leftOutRulesNoteEs],
   [/^Receptions are worth nothing here — this is standard scoring, not PPR\.$/, () => 'Las recepciones no valen nada aquí: es puntuación estándar, no PPR.'],
   [/^Receptions are worth ([\d.]+), not 1\.$/, (m) => `Las recepciones valen ${m[1]}, no 1.`],
   [/^Tight ends get an extra ([\d.]+) per catch on top\.$/, (m) => `Los tight ends reciben ${m[1]} extra por recepción.`],
