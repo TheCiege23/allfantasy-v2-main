@@ -33,6 +33,8 @@
  */
 import { prisma } from '@/lib/prisma'
 import { NATIVE_PLATFORM_VALUES } from '@/lib/dashboard/platform-label'
+import { FANTRAX_PERIOD_CALENDAR_SPORTS } from '@/lib/league-import/fantrax/fantraxProSports'
+import { IMPORTED_SEASON_SPORTS } from '@/lib/league-import/importedSeasonSports'
 import type { MaterializeResult } from '@/lib/league-runtime/materializeRedraftRosterPlayers'
 
 interface LeagueNeedingWork {
@@ -43,6 +45,8 @@ interface LeagueNeedingWork {
   missing: number
   /** Imported rosters here with no redraft link, in a league where one is free to claim or still to be added. */
   unlinked: number
+  /** The league has teams and rosters but no season at all, so there is nothing to link to until one is made. */
+  noSeason?: boolean
 }
 
 interface RefreshAfterSyncResult {
@@ -62,6 +66,8 @@ interface RefreshAfterSyncResult {
   playersDropped: number
   playersCreated: number
   playersRepaired: number
+  /** Seasons created for imported leagues that had none. */
+  seasonsCreated: number
   /** Season rosters added for teams an imported season had none for. */
   seasonRostersAdded: number
   /** Season rosters that were keyed or labelled as another team, given back to their own. */
@@ -83,10 +89,46 @@ interface RefreshAfterSyncInput {
       'playersDropped' | 'playersCreated' | 'playersRepaired' | 'seasonRostersAdded' | 'seasonRostersCorrected'
     >
   >
+  /** Injectable for tests. Default = the import's own season creator. */
+  createSeason?: (leagueId: string) => Promise<CreatedSeason>
   /** Injectable for tests. Default = {@link findLeaguesNeedingWork}. */
   findLeaguesNeedingWork?: () => Promise<LeagueNeedingWork[]>
   /** Injectable for tests. */
   now?: () => number
+}
+
+type CreatedSeason = {
+  created: boolean
+  players?: Pick<MaterializeResult, 'playersDropped' | 'playersCreated' | 'playersRepaired'>
+}
+
+/**
+ * Give an imported league the season its import never made, through the import's own creator.
+ *
+ * 🛑 THE SEASON WAS CREATED IN ONE PLACE, ONCE: the import commit. A league that missed it there stayed
+ * without standings, matchups or rosters on every season-based screen, synced every few minutes, for
+ * good. Measured read-only on production 2026-12-24, seven leagues:
+ *
+ *   - 2 Sleeper leagues imported before the creator existed (added 2026-07-14);
+ *   - 1 Fantrax NHL and 2 Fantrax NCAAB leagues imported days before their sport was admitted
+ *     (2026-11-07 and 2026-11-09);
+ *   - 1 Sleeper league whose import stopped after writing its rosters, and nothing went back for the rest;
+ *   - 1 Sleeper league for next season, brought in by `followRenewedSleeperLeagues`, whose import path
+ *     has no season step at all. Every league Sleeper renews from here on arrives that way.
+ *
+ * ⚠ TWO CRONS RUN THIS PASS, SOMETIMES IN THE SAME SECOND. `(leagueId, season)` is unique, so one of
+ * them creates the season and the other either finds it or is refused. Both mean "somebody else has it":
+ * nothing is reported here, and the next pass finishes whatever is still short.
+ */
+async function defaultCreateSeason(leagueId: string): Promise<CreatedSeason> {
+  if (await prisma.redraftSeason.findFirst({ where: { leagueId }, select: { id: true } })) return { created: false }
+  const { materializeRedraftSeasonForImportedLeague } = await import('@/lib/league-import/canonicalSeasonMaterialization')
+  try {
+    return await materializeRedraftSeasonForImportedLeague(leagueId)
+  } catch (err) {
+    if ((err as { code?: unknown } | null)?.code === 'P2002') return { created: false }
+    throw err
+  }
 }
 
 async function defaultMaterialize(leagueId: string) {
@@ -98,7 +140,7 @@ async function defaultMaterialize(leagueId: string) {
 
 /**
  * Every imported league whose redraft rows disagree with its rosters — or that holds a roster with
- * no redraft link at all — largest gap first.
+ * no redraft link at all, or has no season to link to — largest gap first.
  *
  * ⚠ THE `LIMIT` IS REACHABLE NOW, AND THE ORDER IS WHAT KEEPS IT SAFE. Link-only leagues are far
  * more numerous than drifting ones (226 eligible against a limit of 200 on staging), so they are
@@ -113,8 +155,10 @@ async function defaultMaterialize(leagueId: string) {
  */
 async function findLeaguesNeedingWork(limit = 200): Promise<LeagueNeedingWork[]> {
   const native = [...NATIVE_PLATFORM_VALUES]
+  const seasonSports = [...IMPORTED_SEASON_SPORTS]
+  const fantraxPeriodSports = [...FANTRAX_PERIOD_CALENDAR_SPORTS]
   const rows = await prisma.$queryRaw<
-    Array<{ leagueId: string; stale: number; missing: number; unlinked: number }>
+    Array<{ leagueId: string; stale: number; missing: number; unlinked: number; noSeason: boolean }>
   >`
     WITH scope AS (
       SELECT g."leagueId", g."redraftRosterId", g."playerData" AS pd
@@ -161,10 +205,10 @@ async function findLeaguesNeedingWork(limit = 200): Promise<LeagueNeedingWork[]>
      * only leagues that happened to have stale rows as well — and orphan links moved by 2.
      *
      * ⚠ LISTED ONLY WHERE THE LEAGUE CAN PROGRESS: some redraft roster there must still be free
-     * for a roster to claim. 3 production leagues (34 rosters) have no redraft season at all, and
-     * listing those would put work in the queue that can never finish, taking a slot from a league
-     * that can — on every run, forever. That is the starvation the Season Outlook pre-compute hit
-     * (#1006).
+     * for a roster to claim. Listing one that has nothing to claim would put work in the queue that can
+     * never finish, taking a slot from a league that can — on every run, forever. That is the
+     * starvation the Season Outlook pre-compute hit (#1006). A league with no redraft season at all is
+     * "seasonless" below, which makes the season first.
      *
      * 🛑 OR WHERE THE SEASON IS SHORT OF TEAMS (2026-12-23). A season whose creation failed part-way has
      * one redraft roster, already linked, and nothing free — so its other nine teams were never listed
@@ -189,15 +233,42 @@ async function findLeaguesNeedingWork(limit = 200): Promise<LeagueNeedingWork[]>
               AND (SELECT count(*) FROM redraft_rosters rr WHERE rr."seasonId" = rs.id)
                 < (SELECT count(*) FROM league_teams t
                    WHERE t."leagueId" = g."leagueId" AND t."lifecycleState" <> 'ARCHIVED')))
-      GROUP BY 1)
-    SELECT coalesce(stale."leagueId", missing."leagueId", unlinked."leagueId") AS "leagueId",
+      GROUP BY 1),
+    /*
+     * No season of any year: see defaultCreateSeason. Every condition mirrors a case the creator declines
+     * or must not take, so a league listed here gets a season and stops matching:
+     *   - only the sports it makes seasons for, and at least one team that has not left;
+     *   - not a league official on AllFantasy, whose season is not the sync's to make;
+     *   - not one with an earlier season only: that league was rolled forward, which is another job's;
+     *   - not one still being imported. The import writes its teams, then its season (51 seconds later at
+     *     most, over 1,176 Sleeper imports), and must find that place empty.
+     */
+    seasonless AS (
+      SELECT g."leagueId", count(*)::int AS n
+      FROM rosters g JOIN leagues l ON l.id = g."leagueId"
+      WHERE lower(coalesce(l.platform, 'allfantasy')) <> ALL(${native}::text[])
+        AND l.settings::jsonb #> '{switching,official}' IS NULL
+        AND l."createdAt" < (now() AT TIME ZONE 'UTC') - interval '15 minutes'
+        AND (l.sport::text = ANY(${seasonSports}::text[])
+             OR (lower(l.platform) = 'fantrax' AND l.sport::text = ANY(${fantraxPeriodSports}::text[])))
+        AND NOT EXISTS (SELECT 1 FROM redraft_seasons rs WHERE rs."leagueId" = l.id)
+        AND EXISTS (
+          SELECT 1 FROM league_teams t
+          WHERE t."leagueId" = l.id AND t."lifecycleState" <> 'ARCHIVED')
+      GROUP BY 1),
+    nolink AS (
+      SELECT "leagueId", n, false AS "noSeason" FROM unlinked
+      UNION ALL
+      SELECT "leagueId", n, true FROM seasonless WHERE "leagueId" NOT IN (SELECT "leagueId" FROM unlinked))
+    SELECT coalesce(stale."leagueId", missing."leagueId", nolink."leagueId") AS "leagueId",
            coalesce(stale.n, 0) AS stale,
            coalesce(missing.n, 0) AS missing,
-           coalesce(unlinked.n, 0) AS unlinked
+           coalesce(nolink.n, 0) AS unlinked,
+           coalesce(nolink."noSeason", false) AS "noSeason"
     FROM stale
     FULL JOIN missing ON missing."leagueId" = stale."leagueId"
-    FULL JOIN unlinked ON unlinked."leagueId" = coalesce(stale."leagueId", missing."leagueId")
-    ORDER BY coalesce(stale.n, 0) + coalesce(missing.n, 0) DESC, coalesce(unlinked.n, 0) DESC
+    FULL JOIN nolink ON nolink."leagueId" = coalesce(stale."leagueId", missing."leagueId")
+    ORDER BY coalesce(stale.n, 0) + coalesce(missing.n, 0) DESC, coalesce(nolink.n, 0) DESC
     LIMIT ${limit}
   `
   return rows.map((r) => ({
@@ -205,6 +276,7 @@ async function findLeaguesNeedingWork(limit = 200): Promise<LeagueNeedingWork[]>
     stale: Number(r.stale),
     missing: Number(r.missing),
     unlinked: Number(r.unlinked),
+    noSeason: r.noSeason === true,
   }))
 }
 
@@ -213,6 +285,7 @@ export async function refreshRedraftRosterPlayersAfterSync(
 ): Promise<RefreshAfterSyncResult> {
   const now = input.now ?? Date.now
   const materialize = input.materialize ?? defaultMaterialize
+  const createSeason = input.createSeason ?? defaultCreateSeason
   const discover = input.findLeaguesNeedingWork ?? (() => findLeaguesNeedingWork())
   const changed = [...new Set(input.results.flatMap((r) => r.rosterChangedLeagueIds ?? []))]
   const out: RefreshAfterSyncResult = {
@@ -226,6 +299,7 @@ export async function refreshRedraftRosterPlayersAfterSync(
     playersDropped: 0,
     playersCreated: 0,
     playersRepaired: 0,
+    seasonsCreated: 0,
     seasonRostersAdded: 0,
     seasonRostersCorrected: 0,
     discoveryMs: 0,
@@ -236,6 +310,8 @@ export async function refreshRedraftRosterPlayersAfterSync(
   const deadline = now() + Math.max(0, input.budgetMs)
 
   let queue: string[]
+  /* Known only from discovery. When that fails, a league without a season is left for the next pass. */
+  let noSeason = new Set<string>()
   const discoveryStarted = now()
   try {
     const needing = await discover()
@@ -245,6 +321,7 @@ export async function refreshRedraftRosterPlayersAfterSync(
     // Rows to repair come first; a league listed only for a missing link is still worth a slot,
     // because until it is materialized once, nothing else will ever give it one.
     const rank = (a: LeagueNeedingWork, b: LeagueNeedingWork) => gap(b) - gap(a) || b.unlinked - a.unlinked
+    noSeason = new Set(needing.filter((n) => n.noSeason).map((n) => n.leagueId))
     const changedSet = new Set(changed)
     const needingIds = new Set(needing.map((n) => n.leagueId))
     const changedFirst = needing.filter((n) => changedSet.has(n.leagueId)).sort(rank)
@@ -269,6 +346,16 @@ export async function refreshRedraftRosterPlayersAfterSync(
       break
     }
     try {
+      if (noSeason.has(leagueId)) {
+        // The creator links the rosters and projects their players itself, so there is nothing to repeat.
+        const made = await createSeason(leagueId)
+        out.refreshed += 1
+        out.seasonsCreated += made.created ? 1 : 0
+        out.playersDropped += made.players?.playersDropped ?? 0
+        out.playersCreated += made.players?.playersCreated ?? 0
+        out.playersRepaired += made.players?.playersRepaired ?? 0
+        continue
+      }
       const r = await materialize(leagueId)
       out.refreshed += 1
       out.playersDropped += r.playersDropped

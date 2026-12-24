@@ -24,7 +24,12 @@ on:
       - 'lib/league-runtime/releaseSeasonRosterKeys.ts'
       - 'lib/league-runtime/completeImportedSeasonRosters.ts'
       - 'lib/redraft/redraftRosterIdentity.ts'
+      # An imported league that never got a season is given one by the after-sync pass (missing-season test).
+      - 'lib/import-os/collector/refreshRedraftRosterPlayersAfterSync.ts'
+      - 'lib/league-import/canonicalSeasonMaterialization.ts'
+      - 'lib/league-import/importedSeasonSports.ts'
       - 'prisma/schema.prisma'
+      - '__tests__/league-import/missing-season.db.integration.test.ts'
       - '__tests__/league-import/yahoo-paste-live-db.test.ts'
       - '.github/workflows/yahoo-paste-live-db.yml'
   workflow_dispatch:
@@ -42,6 +47,7 @@ jobs:
       DATABASE_URL: postgresql://yahoopaste:yahoopaste-test-only@127.0.0.1:55494/yahoopaste
       DIRECT_URL: postgresql://yahoopaste:yahoopaste-test-only@127.0.0.1:55494/yahoopaste
       RUN_YAHOO_PASTE_DB: '1'
+      RUN_IMPORTED_SEASON_DB: '1'
     steps:
       - uses: actions/checkout@v4
       - run: bash scripts/ci/start-postgres.sh 18 "$DATABASE_URL"
@@ -54,3 +60,5 @@ jobs:
         run: node scripts/prisma-cli-guard.cjs db push --skip-generate
       - name: Paste a league, connect Yahoo, sync it, and bring league mates in
         run: npx vitest run __tests__/league-import/yahoo-paste-live-db.test.ts
+      - name: Give an imported league the season its import never made
+        run: npx vitest run __tests__/league-import/missing-season.db.integration.test.ts
