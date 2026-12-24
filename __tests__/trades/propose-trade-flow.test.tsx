@@ -39,6 +39,8 @@ const ROSTERS: LeagueRoster[] = [
 ]
 
 let calls: Array<{ url: string; method: string; body: unknown }> = []
+/** Every request but the live grade, which is asked for on a short delay and so can land anywhere in between. */
+const dealCalls = () => calls.filter((c) => !c.url.endsWith('/grade-preview'))
 function stubFetch(handler?: (url: string, init?: { method?: string; body?: string }) => unknown) {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
     calls.push({ url: String(url), method: init?.method ?? 'GET', body: init?.body ? JSON.parse(init.body) : null })
@@ -223,17 +225,17 @@ describe('applying a review to a draft', () => {
     fireEvent.click(r.getByRole('button', { name: 'Check both teams' }))
     fireEvent.click(await r.findByRole('button', { name: 'Use this change' }))
     await r.findByText('Draft updated. Nothing sent.')
-    expect(calls.map(c => c.url)).toEqual(Array(2).fill('/api/leagues/lg1/trades/offer-review'))
+    expect(dealCalls().map(c => c.url)).toEqual(Array(2).fill('/api/leagues/lg1/trades/offer-review'))
     const assets = [
       { itemType: 'player', itemReference: 'p3', fromRosterId: 'r2', toRosterId: 'r1' },
       { itemType: 'player', itemReference: 'p2', fromRosterId: 'r1', toRosterId: 'r2' },
     ]
-    expect(calls[1]!.body).toMatchObject({ assets })
+    expect(dealCalls()[1]!.body).toMatchObject({ assets })
     expect(r.container.textContent).toContain('Market value in 90 · out 30')
     expect(r.onSent).not.toHaveBeenCalled()
     fireEvent.click(r.getByRole('button', { name: 'Send offer' }))
     await waitFor(() => expect(r.onSent).toHaveBeenCalledOnce())
-    expect(calls[2]).toMatchObject({ url: '/api/leagues/lg1/trades', body: {
+    expect(dealCalls()[2]).toMatchObject({ url: '/api/leagues/lg1/trades', body: {
       assets, expiresInHours: 24, metadata: { offerMessage: 'How about this?' },
     } })
   })
@@ -253,7 +255,7 @@ describe('applying a review to a draft', () => {
     fireEvent.click(r.getByRole('button', { name: 'Check both teams' }))
     fireEvent.click(await r.findByRole('button', { name: 'Use this change' }))
     await r.findByText('Draft updated. Nothing sent.')
-    const sent = (calls[1]!.body as { assets: unknown[] }).assets
+    const sent = (dealCalls()[1]!.body as { assets: unknown[] }).assets
     expect(sent).toHaveLength(3)
     expect(sent).toContainEqual({ ...item, fromRosterId: 'r1', toRosterId: 'r2' })
     expect(r.onSent).not.toHaveBeenCalled()
@@ -281,7 +283,7 @@ describe('applying a review to a draft', () => {
     fireEvent.click(r.getByRole('button', { name: 'Check both teams' }))
     fireEvent.click(await r.findByRole('button', { name: 'Use this change' }))
     expect(edit).toHaveBeenCalledWith('give', [pick, rosterPlayerAsset(ROSTERS[0]!.players[1]!, 'NFL')])
-    expect(calls.filter(c => c.method === 'POST').every(c => c.url.endsWith('/offer-review'))).toBe(true)
+    expect(dealCalls().filter(c => c.method === 'POST').every(c => c.url.endsWith('/offer-review'))).toBe(true)
   })
 })
 
@@ -299,7 +301,7 @@ describe('step 3 — review and send', () => {
     fireEvent.change(r.getByLabelText('Offer expires in'), { target: { value: '24' } })
     fireEvent.click(r.getByRole('button', { name: 'Send offer' }))
     await waitFor(() => expect(r.onSent).toHaveBeenCalled())
-    const post = calls.find((c) => c.method === 'POST')!
+    const post = dealCalls().find((c) => c.method === 'POST')!
     expect(post.url).toBe('/api/leagues/lg1/trades')
     expect(post.body).toEqual({
       proposerRosterId: 'r1',
