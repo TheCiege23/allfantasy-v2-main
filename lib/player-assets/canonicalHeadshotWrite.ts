@@ -16,7 +16,7 @@ import { PLAYER_IMAGE_TYPE_HEADSHOT, writePrimaryPlayerImage } from '@/lib/playe
  * reached by identity is the best primary available.
  *
  * Best-effort: the caller's own row write has already landed, so a failure here is logged
- * and swallowed rather than counted as that row failing.
+ * and swallowed rather than counted as that row failing. Resolves to whether the photo was stored.
  */
 export async function writeCanonicalHeadshot(args: {
   playerId: string
@@ -25,15 +25,15 @@ export async function writeCanonicalHeadshot(args: {
   previousUrl: string | null
   provider: string
   logTag: string
-}): Promise<void> {
+}): Promise<boolean> {
   try {
     const player = await prisma.player.findUnique({ where: { id: args.playerId }, select: { imageUrl: true } })
-    if (!player) return
+    if (!player) return false
     const current = player.imageUrl
     if (!current || isApiSportsImageUrl(current) || current === args.previousUrl) {
       await prisma.player.update({ where: { id: args.playerId }, data: { imageUrl: args.url } })
     }
-    await writePrimaryPlayerImage({
+    const { written } = await writePrimaryPlayerImage({
       playerId: args.playerId,
       sportKey: args.sportKey,
       imageType: PLAYER_IMAGE_TYPE_HEADSHOT,
@@ -41,7 +41,9 @@ export async function writeCanonicalHeadshot(args: {
       provider: args.provider,
       confidence: 1,
     })
+    return written
   } catch (err) {
     console.warn(`[${args.logTag}] canonical write failed:`, err instanceof Error ? err.message : String(err))
+    return false
   }
 }

@@ -34,8 +34,8 @@ import { isServedImage } from '@/lib/player-assets/servedImage'
  */
 
 /** ESPN's public college-football headshot CDN, keyed by athlete id. */
-const ESPN_CFB_HEADSHOT = (athleteId: string) =>
-  `https://a.espncdn.com/i/headshots/college-football/players/full/${athleteId}.png`
+const ESPN_CFB_HEADSHOT_BASE = 'https://a.espncdn.com/i/headshots/college-football/players/full/'
+const ESPN_CFB_HEADSHOT = (athleteId: string) => `${ESPN_CFB_HEADSHOT_BASE}${athleteId}.png`
 
 /** Concurrency. Enough to drain 1,718 inside a cron budget, gentle on a CDN. */
 const CONCURRENCY = 8
@@ -51,6 +51,8 @@ export interface DevyHeadshotRefreshResult {
   errors: number
   deferred: boolean
   skipped?: string
+  /** Photos a `SportsPlayer` row already held, copied to the player it is linked to. */
+  carried?: number
 }
 
 async function resolveHeadshot(athleteId: string): Promise<string | null> {
@@ -164,6 +166,53 @@ async function writeCanonicalCollegeHeadshot(
   }
 }
 
+/** Photos to carry over in one run. Production had 427 waiting on 2026-12-24. */
+const CARRY_LIMIT = 500
+
+/**
+ * Copy photos already verified onto `SportsPlayer` to players that still have none.
+ *
+ * `writeCanonicalCollegeHeadshot` runs only when a row FIRST gets its photo. A row that had one before its
+ * player was linked, or before that write existed, holds an ESPN URL and so is never a candidate again:
+ * 427 college players had a photo on file and showed none. The nightly name search cannot place them
+ * either, because it refuses a player whose school differs, which is every transfer.
+ *
+ * Same identity rule as the write it catches up on: the `cfbd` identity row links the two, and the URL
+ * must be the one that id addresses. The player's own `providerIds` must name the same id, because one
+ * player is linked to two. Never a name match. Random order, so photos ESPN has since dropped
+ * cannot hold the front of the queue.
+ */
+async function carryCollegeHeadshotsToPlayers(budget: RunBudget): Promise<number> {
+  let carried = 0
+  try {
+    const waiting = await prisma.$queryRaw<Array<{ playerId: string; athleteId: string }>>`
+      SELECT i.player_id AS "playerId", i.provider_player_id AS "athleteId"
+      FROM sports_core_player_provider_identities i
+      JOIN "Player" p ON p.id = i.player_id AND p.sport = 'NCAAF' AND p.image_url IS NULL
+      JOIN "SportsPlayer" s ON s.sport = 'NCAAF' AND s.source = 'cfbd' AND s."externalId" = i.provider_player_id
+      WHERE i.provider = 'cfbd' AND i.sport_key = 'NCAAF'
+        AND p.provider_ids->>'cfbd' = i.provider_player_id
+        AND s."imageUrl" = ${ESPN_CFB_HEADSHOT_BASE}::text || i.provider_player_id || '.png'
+      ORDER BY random()
+      LIMIT ${CARRY_LIMIT}
+    `
+    let cursor = 0
+    const worker = async (): Promise<void> => {
+      while (cursor < waiting.length && budget.remainingMs() >= MIN_RUNWAY_MS) {
+        const { playerId, athleteId } = waiting[cursor++]!
+        const url = await resolveHeadshot(athleteId)
+        if (url && await writeCanonicalHeadshot({
+          playerId, sportKey: 'NCAAF', url, previousUrl: null, provider: 'espn', logTag: 'devyHeadshotRefresh',
+        })) carried += 1
+      }
+    }
+    await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()))
+  } catch (err) {
+    console.warn('[devyHeadshotRefresh] carry-over failed:', err instanceof Error ? err.message : String(err))
+  }
+  return carried
+}
+
 /**
  * The same derivation for `SportsPlayer`, which is the table the player cards
  * and search actually read — the devy pool is only 1,718 of 73,883 NCAAF rows.
@@ -196,6 +245,8 @@ export async function refreshCollegeSportsPlayerHeadshots(
   if (budget.exhausted() || budget.remainingMs() < MIN_RUNWAY_MS) {
     return { ...result, deferred: true, skipped: 'no runway' }
   }
+
+  result.carried = await carryCollegeHeadshotsToPlayers(budget)
 
   // ⚠ AN api-sports URL IS A CANDIDATE TOO, NOT A FINISHED ROW. Selecting only
   // `imageUrl: null` left 4,728 of 5,226 CFBD rows (measured 2026-10-01) holding an
