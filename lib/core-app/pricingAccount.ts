@@ -1,3 +1,8 @@
+import type { BillingLine } from '@/lib/subscription/billingSummary'
+
+/** The end of the viewer's plan, and whether it renews then: null means the store has not told us. */
+export type PlanEnd = { date: string; renews: boolean | null }
+
 /**
  * The signed-in viewer's standing on /pricing (the Plans board's "You're on …" banner and the YOUR PLAN
  * chip). Read on the server from the same entitlement resolver the /core shell uses; null for a
@@ -8,8 +13,8 @@ export type PricingAccount = {
   planIds: string[]
   /** Display name of the first held plan; null on the free tier. */
   planName: string | null
-  /** ISO end of the current billing period, when the entitlement carries one. */
-  renewsAt: string | null
+  /** When the plan named above ends; null when there is no date we can stand behind (`planEndOf`). */
+  planEnd: PlanEnd | null
   /** Spendable tokens; null when the read did not return one. */
   tokenBalance: number | null
   /**
@@ -19,6 +24,33 @@ export type PricingAccount = {
   heldSkus?: string[]
   /** Tokens spent per week, net of refunds, oldest first (lib/tokens/weeklyTokenSpend.ts); null when unread. */
   weeklySpend?: { weekStart: string; spent: number }[] | null
+}
+
+/**
+ * When the plan the page names ends, and whether it renews.
+ *
+ * ⚠ NOT THE ENTITLEMENT'S `currentPeriodEnd`. That is the latest date across every plan and grant, and it says
+ * nothing about renewing: the page printed "Renews" from it for cancelled plans too. It is only used when
+ * there is no subscription row to read (a granted plan, or `lines` null because the read failed), and then
+ * without a claim either way.
+ */
+export function planEndOf(
+  planId: string | undefined,
+  lines: readonly BillingLine[] | null,
+  entitlementEnd: string | null,
+  now: Date = new Date()
+): PlanEnd | null {
+  if (!planId) return null
+  const own: Pick<BillingLine, 'periodEnd' | 'renews'>[] = lines?.length
+    ? // Not `grace`: its payment failed, so the period's end is no promise. Billing explains it.
+      lines.filter((l) => l.state === 'active' && l.planFamily?.replace(/^af_/, '') === planId)
+    : [{ periodEnd: entitlementEnd, renews: null }]
+  const ends = own.flatMap((l) =>
+    l.periodEnd && Date.parse(l.periodEnd) > now.getTime() ? [{ date: l.periodEnd, renews: l.renews }] : []
+  )
+  // Held twice (monthly and yearly): the one that goes on decides, then the later date.
+  const certainty = (e: PlanEnd) => (e.renews === true ? 0 : e.renews === null ? 1 : 2)
+  return ends.sort((a, b) => certainty(a) - certainty(b) || Date.parse(b.date) - Date.parse(a.date))[0] ?? null
 }
 
 const FAMILY_BY_PLAN: Record<string, string> = {
