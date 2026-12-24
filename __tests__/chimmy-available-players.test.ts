@@ -447,6 +447,17 @@ describe('the FantasyCalc board matches the league, not a default', () => {
     expect(h.fantasyCalc).toHaveBeenCalledWith(expect.objectContaining({ numQbs: 2 }))
   })
 
+  it.each([
+    [['QB:1', 'RB:2', 'WR:2', 'TE:1', 'SUPER_FLEX:1', 'BE:6'], 2],
+    [['QB:2', 'RB:2', 'WR:2', 'TE:1', 'BN:6'], 2],
+    [['QB:1', 'RB:2', 'WR:2', 'TE:1', 'W/R/T:1', 'BN:6'], 1],
+  ])('🛑 reads slot counts (ESPN, Yahoo): %j is a %iQB board', async (roster_positions, numQbs) => {
+    h.leagueFind.mockResolvedValue({ ...KBFL, settings: { roster_positions } })
+
+    await buildAvailablePlayersContext(LEAGUE, USER)
+    expect(h.fantasyCalc).toHaveBeenCalledWith(expect.objectContaining({ numQbs }))
+  })
+
   /*
    * ⚠ FantasyCalc PUBLISHES A FIXED LADDER OF LEAGUE SIZES. KBFL has 32 teams
    * and no such board exists, so it clamps to the deepest rather than asking

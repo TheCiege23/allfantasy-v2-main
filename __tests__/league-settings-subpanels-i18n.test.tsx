@@ -183,6 +183,16 @@ describe('🛑 the panels read Spanish in Spanish', () => {
     expect(englishIn(r.container)).toEqual([])
   })
 
+  it('🛑 slot counts (ESPN, Yahoo, Fantrax) read as slots, not as a slot named "RB:2"', async () => {
+    const base = ctx() as unknown as { league: Record<string, unknown> }
+    const roster_positions = ['QB:1', 'RB:2', 'WR:2', 'TE:1', 'W/R/T:1', 'DEF:1', 'BN:6', 'IR:2']
+    const r = await panel('roster', 'Puestos de plantilla', ctx({ league: { ...base.league, platform: 'yahoo', settings: { ...SETTINGS, roster_positions } } }))
+    const text = r.container.textContent ?? ''
+    expect(text).not.toMatch(/[A-Z]:\d/)
+    expect(r.getByLabelText('Corredor (RB): 2')).toBeTruthy()
+    expect(r.getByLabelText('Banca (BN): 6')).toBeTruthy()
+  })
+
   it('commish-controls, a tool opened — back, hints, the team list, its host link', async () => {
     const r = await panel('commish-controls', 'Zona de peligro')
     fireEvent.click(r.getByTestId('commish-tile-edit-lineups'))

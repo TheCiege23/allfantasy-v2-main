@@ -7,6 +7,7 @@ import { espnSportOf, isForeignIdSpace, sleeperReadableRostersWithGaps } from '@
 import { excludeUntranslatedEspn } from '@/lib/decision-os/waiver/pool'
 import { declaredAvailability, type DeclaredAvailability } from '@/lib/core-app/declaredAvailability'
 import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
+import { startingSeats } from '@/lib/core-app/slotEligibility'
 import { valueBookFor, type ValueBook } from '@/lib/core-app/valueBook'
 
 /**
@@ -123,10 +124,6 @@ function limitLines(basis: string, unrankedStarterSlots: string[]): string[] {
 const RANKED_POSITIONS = new Set(['QB', 'RB', 'WR', 'TE', 'FLEX', 'SUPER_FLEX', 'BN', 'IR', 'TAXI'])
 
 function unrankedStarterSlots(settings: unknown): string[] {
-  const raw = (settings ?? null) as Record<string, unknown> | null
-  const positions = raw?.roster_positions ?? raw?.rosterPositions
-  if (!Array.isArray(positions)) return []
-
   const labels: Record<string, string> = {
     DL: 'defensive linemen',
     LB: 'linebackers',
@@ -137,8 +134,7 @@ function unrankedStarterSlots(settings: unknown): string[] {
     K: 'a kicker',
   }
   const seen = new Set<string>()
-  for (const p of positions) {
-    const slot = String(p).toUpperCase()
+  for (const slot of startingSeats(settings) ?? []) {
     if (RANKED_POSITIONS.has(slot)) continue
     const label = labels[slot]
     if (label) seen.add(label)
@@ -171,11 +167,9 @@ function fantasyCalcSettingsForLeague(league: {
   settings?: unknown
   teamCount: number
 }): FantasyCalcSettings | null {
-  const raw = (league.settings ?? null) as Record<string, unknown> | null
-  const positions = raw?.roster_positions ?? raw?.rosterPositions
-  if (!Array.isArray(positions) || positions.length === 0) return null
+  const slots = startingSeats(league.settings)
+  if (!slots) return null
 
-  const slots = positions.map((p) => String(p).toUpperCase())
   /*
    * SUPER_FLEX is the usual spelling, but a league can also reach two starting
    * quarterbacks by simply listing QB twice — both are superflex to FantasyCalc.

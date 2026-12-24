@@ -18,6 +18,8 @@ import {
   projectRosterSlots,
   readWaiverBudgetUsed,
 } from './derive'
+import { footballSlotNames } from '@/lib/core-app/slotEligibility'
+import { parseProviderRosterPositions } from '@/lib/league/importedLineupTemplate'
 import { matchTeamIdForRoster, readSourceManagerId, readSourceTeamId } from '@/lib/leagues/rosterTeamIdentity'
 import type { CanonicalWorld, CanonicalWorldRawInput, LeagueFacts, RawRosterRow, RosterFacts, TeamFacts, WorldCompleteness, WorldProvenance } from './facts'
 
@@ -103,9 +105,16 @@ export { matchTeamIdForRoster } from '@/lib/leagues/rosterTeamIdentity'
 
 function assembleLeagueFacts(input: CanonicalWorldRawInput): LeagueFacts {
   const { league, performances } = input
-  const starterSlots = Array.isArray(league.starters)
+  const storedSlots = Array.isArray(league.starters)
     ? (league.starters as unknown[]).filter((s): s is string => typeof s === 'string')
     : null
+  /*
+   * ESPN, Yahoo, Fantrax and Fleaflicker store `RB:2`, not a slot per seat. Passed on as they were, the lineup
+   * optimizer refused every one of those leagues ("slots this model cannot fill: QB:1, RB:2") and team benefit,
+   * roster needs and the QB format read slot names nobody plays. Spelled out, they are not in lineup order. Football
+   * only: the readers of another sport's list spell it out themselves.
+   */
+  const slotCounts = parseProviderRosterPositions(storedSlots)?.pairs === true
 
   const week = deriveCurrentWeek(performances, league.season)
 
@@ -121,7 +130,8 @@ function assembleLeagueFacts(input: CanonicalWorldRawInput): LeagueFacts {
     scoringSettings: narrowScoringSettings(league.settings),
     rosterSettings: {
       rosterSize: league.rosterSize,
-      starterSlots,
+      starterSlots: storedSlots && footballSlotNames(storedSlots, league.sport),
+      ...(slotCounts ? { starterSlotsUnordered: true } : {}),
       irSlots: league.irSlots,
       taxiSlots: league.taxiSlots,
     },

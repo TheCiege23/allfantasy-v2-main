@@ -1,3 +1,4 @@
+import { footballSlotSpec, parseProviderRosterPositions } from '@/lib/league/importedLineupTemplate'
 import { normalizePosition } from './positionNormalization'
 
 /**
@@ -50,19 +51,115 @@ const SLOT_ACCEPTS: Record<string, string[]> = {
   DL: ['DL', 'DE', 'DT', 'NT'],
   LB: ['LB', 'ILB', 'OLB', 'MLB'],
   DB: ['DB', 'CB', 'S', 'FS', 'SS'],
+  // Fantrax and ESPN also start defenders by exact position.
+  DE: ['DE'],
+  DT: ['DT', 'NT'],
+  OLB: ['OLB'],
+  CB: ['CB'],
+  S: ['S', 'FS', 'SS'],
   IDP_FLEX: ['DL', 'DE', 'DT', 'NT', 'LB', 'ILB', 'OLB', 'MLB', 'DB', 'CB', 'S', 'FS', 'SS'],
 }
 
-/** The starting slots, in lineup order, or null when the league has none stored. */
-export function startingSlots(leagueSettings: unknown): string[] | null {
+/** `roster_positions` wherever a league keeps it, or null when it stores none. */
+function storedPositions(leagueSettings: unknown): unknown[] | null {
   const s = (leagueSettings ?? {}) as Record<string, unknown>
   const raw =
     (s.roster_positions as unknown) ??
     (s.rosterPositions as unknown) ??
     ((s.rosterSettings as Record<string, unknown> | undefined)?.roster_positions as unknown)
-  if (!Array.isArray(raw) || raw.length === 0) return null
+  return Array.isArray(raw) && raw.length > 0 ? raw : null
+}
+
+/**
+ * The starting slots IN LINEUP ORDER, or null when the league stores no such list.
+ *
+ * ⚠ A `SLOT:COUNT` LEAGUE HAS NO ORDER TO GIVE. ESPN, Yahoo, MFL, Fantrax and Fleaflicker imports store
+ * `["QB:1","RB:2",…,"BE:7"]`: which slots exist, not which starter sits in which. Read as an order, nine pairs
+ * matched a nine-man ESPN lineup and named a starter's slot "BE:7". Ask `startingSeats` who could start.
+ */
+export function startingSlots(leagueSettings: unknown): string[] | null {
+  const raw = storedPositions(leagueSettings)
+  if (!raw || parseProviderRosterPositions(raw)?.pairs !== false) return null
   const slots = raw.map((x) => String(x).toUpperCase()).filter((x) => !BENCH_SLOTS.has(x))
   return slots.length > 0 ? slots : null
+}
+
+/** `importedLineupTemplate`'s football names that this file spells differently. */
+const SLOT_NAME: Record<string, string> = { DST: 'DEF', SUPERFLEX: 'SUPER_FLEX', BENCH: 'BN' }
+
+/** A league whose sport is not on file is read as football, as every reader here always has. */
+export function isFootball(sport: string | null | undefined): boolean {
+  return ['NFL', 'NCAAF'].includes(String(sport ?? '').trim().toUpperCase() || 'NFL')
+}
+
+/** Seats football does not have. Every baseball, basketball and hockey list on file names one; no football list does. */
+const OTHER_SPORT_SEATS = new Set(['C', '1B', '2B', '3B', 'OF', 'SP', 'RP', 'PG', 'SG', 'PF', 'G', 'F', 'W', 'LW', 'RW', 'UT', 'UTIL'])
+
+/**
+ * ⚠ WITH NO SPORT AT HAND THE LIST ANSWERS. The defender and kicker counters are given slots and nothing else, and
+ * hockey's `D:4` is four defensemen, not four IDP flexes.
+ */
+function isFootballList(entries: ReadonlyArray<{ token: string }>, sport?: string | null): boolean {
+  return sport ? isFootball(sport) : !entries.some(({ token }) => OTHER_SPORT_SEATS.has(token))
+}
+
+/**
+ * A stored slot list as one name per slot, bench included. `SLOT:COUNT` pairs are spelled out, and football's are
+ * renamed to this file's slots (Yahoo's `Q/W/R/T:1` is one SUPER_FLEX). A name nobody knows is kept. A list that
+ * already has one entry per slot is only upper-cased.
+ */
+export function slotNamesOf(raw: unknown, sport?: string | null): string[] {
+  const parsed = parseProviderRosterPositions(raw)
+  if (!parsed?.pairs) return asStored(raw)
+  const football = isFootballList(parsed.entries, sport)
+  return parsed.entries.flatMap(({ token, count }) => {
+    const known = football ? footballSlotSpec(token)?.name : null
+    return Array<string>(count).fill(known ? (SLOT_NAME[known] ?? known) : token)
+  })
+}
+
+function asStored(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.map((s) => String(s ?? '').trim().toUpperCase()) : []
+}
+
+/**
+ * `slotNamesOf` for code that reads FOOTBALL's slot names. Another sport's list comes back as it is stored: a
+ * baseball `SS:1` is a shortstop, not a safety, and a basketball `SF:1` is not a superflex.
+ */
+export function footballSlotNames(raw: unknown, sport?: string | null): string[] {
+  const parsed = parseProviderRosterPositions(raw)
+  return parsed && isFootballList(parsed.entries, sport) ? slotNamesOf(raw, sport) : asStored(raw)
+}
+
+/** Slots that hold a player outside the active roster: a taxi, minors or devy squad, the injured list (`IL+`, `IL10`). */
+const RESERVE = /^(TAXI|RES|RESERVE|NA|MINORS|DEVY|I[RL]([+\-_\d].*)?)$/
+
+export function isReserveSlot(name: string): boolean {
+  return RESERVE.test(name.trim().toUpperCase())
+}
+
+const BENCH_NAMES = new Set(['BN', 'BE', 'BENCH'])
+
+/**
+ * Every seat the league starts, one entry per seat, whichever shape its import stored — for asking WHO COULD
+ * START HERE and for filling a best lineup.
+ *
+ * ⚠ NOT IN LINEUP ORDER for a `SLOT:COUNT` league, so never index it against `starters`. That is
+ * `startingSlots`, which refuses those leagues.
+ *
+ * 🛑 THE WAIVER BOARDS USED TO READ THE PAIRS AS SLOT NAMES. No position fits a slot called "RB:2", so every
+ * ESPN, Yahoo, Fantrax and Fleaflicker league was told nobody on the wire could help it (33 leagues on
+ * production, 2026-12-24). A seat this file does not know keeps its own name, and accepts nobody.
+ */
+export function startingSeats(leagueSettings: unknown, sport?: string | null): string[] | null {
+  const raw = storedPositions(leagueSettings)
+  const parsed = parseProviderRosterPositions(raw)
+  if (!parsed) return null
+  if (!parsed.pairs) return startingSlots(leagueSettings)
+  // `DL` is a defensive lineman in football and the old disabled list anywhere else.
+  const football = isFootballList(parsed.entries, sport)
+  const seats = slotNamesOf(raw, sport).filter((s) => !BENCH_NAMES.has(s) && !isReserveSlot(s) && (s !== 'DL' || football))
+  return seats.length > 0 ? seats : null
 }
 
 /**
@@ -96,7 +193,7 @@ export function slotForStarterIndex(
 export function lineupSeatsFromSettings(
   leagueSettings: unknown,
 ): Array<{ slot: string; eligible: string[]; count: number }> | null {
-  const slots = startingSlots(leagueSettings)
+  const slots = startingSeats(leagueSettings)
   if (!slots) return null
   const seats: Array<{ slot: string; eligible: string[]; count: number }> = []
   for (const slot of slots) {
@@ -179,8 +276,8 @@ export function shareAnySlot(
  * Lives here rather than beside either caller because two copies of this predicate is exactly
  * how a league starts being valued one way on one screen and another way on the next.
  */
-export function detectQbFormat(starters: unknown): 'ONE_QB' | 'SUPERFLEX' {
-  const slots = Array.isArray(starters) ? starters.map((s) => String(s).toUpperCase()) : []
+export function detectQbFormat(starters: unknown, sport?: string | null): 'ONE_QB' | 'SUPERFLEX' {
+  const slots = footballSlotNames(starters, sport)
   if (slots.some((s) => s.includes('SUPER_FLEX') || s === 'SUPERFLEX' || s === 'SF')) {
     return 'SUPERFLEX'
   }
@@ -255,8 +352,7 @@ export function starterNeedsFromSlots(
   let superflex = false
   let dedicatedQb = 0
 
-  for (const raw of rosterSlots ?? []) {
-    const slot = String(raw ?? '').trim().toUpperCase()
+  for (const slot of footballSlotNames(rosterSlots)) {
     const eligible = SLOT_POSITIONS[slot]
     if (!eligible) continue
     if (eligible.length > 1) {

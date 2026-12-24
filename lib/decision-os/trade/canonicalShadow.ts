@@ -347,7 +347,7 @@ export async function runCanonicalTradeShadowAttempt(
          */
         valueFormat: {
           format: world.league.isDynasty ? 'DYNASTY' : 'REDRAFT',
-          qbFormat: detectQbFormat(world.league.rosterSettings.starterSlots),
+          qbFormat: detectQbFormat(world.league.rosterSettings.starterSlots, world.league.sport),
         },
         // Dynasty rookie-pick prices from the same market as the players (null otherwise).
         pickMarket: pickMarketArgsFromWorld(world),

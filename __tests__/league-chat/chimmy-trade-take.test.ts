@@ -285,6 +285,17 @@ describe('an accepted AllFantasy trade becomes one Chimmy trade card with the ta
     })
   })
 
+  it.each([
+    ['superflex by name', ['QB:1', 'RB:2', 'WR:2', 'SUPER_FLEX:1', 'BN:6'], 2],
+    ['two quarterbacks', ['QB:2', 'RB:2', 'WR:2', 'BE:6'], 2],
+    ['one quarterback', ['QB:1', 'RB:2', 'WR:2', 'BE:6'], 1],
+  ])('🛑 prices a slot-count league on its own board: %s', async (_name, roster_positions, numQbs) => {
+    const league = await h.leagueFindUnique()
+    h.leagueFindUnique.mockResolvedValue({ ...league, settings: { roster_positions } })
+    await postNativeTradeMoment({ tradeId: 't1', now: NOW })
+    expect(h.readValues.mock.calls[0][0]).toMatchObject({ numQbs })
+  })
+
   it('🛑 with a frozen receipt, the grade is the verdict: letters in the message and on the card, no market read', async () => {
     h.receiptFindFirst.mockResolvedValueOnce({
       tradeId: 't1',

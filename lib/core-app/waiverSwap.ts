@@ -1,5 +1,6 @@
+import { parseProviderRosterPositions } from '@/lib/league/importedLineupTemplate'
 import { bestLineup, type Scored } from '@/lib/waivers/bestLineup'
-import { canFillSlot } from './slotEligibility'
+import { canFillSlot, isReserveSlot, slotNamesOf } from './slotEligibility'
 
 /**
  * The cross-league Waivers board's one decision per league: which free agent to add, what he does
@@ -84,25 +85,20 @@ type PickLineupSwapArgs = {
 }
 
 /**
- * How many players a roster carries outside IR and taxi: every `roster_positions` entry that is not
- * IR or TAXI (Sleeper keeps those as separate settings, so they are rarely listed at all).
+ * How many players a roster carries outside IR and taxi: every stored spot that is not a reserve one
+ * (Sleeper keeps those as separate settings, so they are rarely listed at all). ESPN's `BE:7` is seven.
  *
- * ⚠ NULL FOR ANY `NAME:count` ENTRY. ESPN, Yahoo, MFL and Fantrax write `"BN:7"` (see valueBook's
- * superflex note); reading that as one slot would invent open spots on every such roster. Unknown
- * capacity means the drop is chosen as if the roster were full, which is today's behaviour.
+ * ⚠ NULL WHEN `SLOT:COUNT` PAIRS NAME NO BENCH. MFL lists its starters and taxi only, so the bench is
+ * unknown and its starters alone would call every roster full. Unknown capacity means the drop is chosen
+ * as if the roster were full.
  */
 export function rosterCapacity(settings: unknown): number | null {
   const s = (settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : {}) as Record<string, unknown>
   const raw = s.roster_positions ?? s.rosterPositions
-  if (!Array.isArray(raw) || raw.length === 0) return null
-  let n = 0
-  for (const x of raw) {
-    const slot = String(x ?? '').trim().toUpperCase()
-    if (!slot || slot.includes(':')) return null
-    if (slot === 'IR' || slot === 'TAXI') continue
-    n++
-  }
-  return n > 0 ? n : null
+  const names = slotNamesOf(raw)
+  if (names.length === 0 || names.includes('')) return null
+  if (parseProviderRosterPositions(raw)?.pairs && !names.some((n) => n === 'BN' || n === 'BE')) return null
+  return names.filter((n) => !isReserveSlot(n)).length || null
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100

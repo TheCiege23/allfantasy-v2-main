@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import type { SectionState } from './leagueHome'
 import { leagueDisplayName } from './leagueHome'
 import { normalizePosition } from './positionNormalization'
+import { startingSeats } from './slotEligibility'
 import { coverageReason, rosterIdCoverage, sampleRosterIds } from './rosterIdCoverage'
 import { translateRostersToSleeperIds } from './rosterIdSpace'
 import { activityWindow, DEFAULT_TIME_ZONE, zoneLabel, type ActivityWindow } from './managerActivityWindow'
@@ -322,8 +323,7 @@ export async function getManagerPresence(
    */
   if (!position) return { available: true, data: { ...base, holder: 'yours', managers: [] } }
 
-  const settings = (league.settings ?? {}) as Record<string, unknown>
-  const slots = Array.isArray(settings.roster_positions) ? settings.roster_positions.map((s) => normalizePosition(String(s))) : []
+  const slots = (startingSeats(league.settings, league.sport) ?? []).map((s) => normalizePosition(s))
   const starters = slots.filter((s) => s === position).length
 
   const ids = [...new Set(rosters.flatMap((r) => allIds((r.playerData ?? {}) as Record<string, unknown>)))]

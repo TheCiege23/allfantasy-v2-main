@@ -23,6 +23,7 @@
  */
 
 import { idpPositionGroup } from '@/lib/core-app/scoringNotes'
+import { footballSlotNames } from '@/lib/core-app/slotEligibility'
 
 /** The three groups Sleeper actually rosters defenders as. */
 type IdpGroup = 'LB' | 'DL' | 'DB'
@@ -123,8 +124,7 @@ export function parseIdpSlots(rosterSlots: readonly string[] | null | undefined)
 } {
   const dedicated: Record<IdpGroup, number> = { LB: 0, DL: 0, DB: 0 }
   let flex = 0
-  for (const raw of rosterSlots ?? []) {
-    const slot = String(raw ?? '').trim().toUpperCase()
+  for (const slot of footballSlotNames(rosterSlots)) {
     const eligible = SLOT_ELIGIBILITY[slot]
     if (!eligible) continue
     if (eligible.length > 1) flex++

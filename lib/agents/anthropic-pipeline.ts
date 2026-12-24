@@ -12,6 +12,7 @@ import { buildDevyContextForChimmy } from '@/lib/devy/ai/devyContextForChimmy'
 import { buildIdpContextForChimmy } from '@/lib/idp/ai/idpContextForChimmy'
 import { buildC2CContextForChimmy } from '@/lib/merged-devy-c2c/ai/c2cContextForChimmy'
 import { prisma } from '@/lib/prisma'
+import { slotNamesOf } from '@/lib/core-app/slotEligibility'
 import { resolvePlayerStats } from '@/lib/player-comparison-lab/PlayerStatsResolver'
 import { resolveRosterPlayerIdentities } from '@/lib/player-identity/resolveRosterPlayerIdentities'
 import { DEFAULT_SPORT, normalizeToSupportedSport, type SupportedSport } from '@/lib/sport-scope'
@@ -930,10 +931,9 @@ export function countUnidentified(
   return ids.reduce((total, playerId) => (nameMap.has(playerId) ? total : total + 1), 0)
 }
 
-function countStarterSlots(starters: unknown): Record<string, number> {
+function countStarterSlots(starters: unknown, sport: string | null | undefined): Record<string, number> {
   if (Array.isArray(starters)) {
-    return starters.reduce<Record<string, number>>((acc, slot) => {
-      const key = typeof slot === 'string' ? slot.toUpperCase() : ''
+    return slotNamesOf(starters.filter((slot) => typeof slot === 'string'), sport).reduce<Record<string, number>>((acc, key) => {
       if (!key) return acc
       acc[key] = (acc[key] ?? 0) + 1
       return acc
@@ -1511,7 +1511,7 @@ async function buildStructuredFantasyContext(
   }
 
   const settings = asRecord(league.settings)
-  const starterSlots = countStarterSlots(league.starters)
+  const starterSlots = countStarterSlots(league.starters, league.sport)
   const scoringLabel = inferScoringLabel(league.scoring, settings, ctx)
   const leagueScoringSettings = buildLeagueScoringSettings(settings, starterSlots)
   const currentWeek = ctx.week ?? readNumber(settings, ['current_week', 'currentWeek'])
@@ -1712,6 +1712,9 @@ async function buildStructuredFantasyContext(
   const benchSize =
     readNumber(settings, ['bench_size', 'benchSize']) ??
     league.idpConfig?.benchSlots ??
+    // An imported slot list counts its own bench. Taken from the roster size instead, it came out as none.
+    starterSlots.BN ??
+    starterSlots.BE ??
     Math.max((league.rosterSize ?? 0) - Object.values(starterSlots).reduce((sum, count) => sum + count, 0), 0)
   const irSlots =
     readNumber(settings, ['ir_slots', 'IR_slots', 'irSlots']) ?? league.idpConfig?.irSlots ?? null

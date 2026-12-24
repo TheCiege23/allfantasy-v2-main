@@ -75,6 +75,25 @@ export interface LineupLocks {
 
 export const NO_LOCKS: LineupLocks = { pinned: new Map(), frozenOut: new Set() }
 
+const POSITIONS = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'LB', 'DB']
+
+/**
+ * A slot for each starter in a league that stores how many of each slot it has and not who sits where
+ * (`startingSeats`): the narrowest free slot his position fits, so a running back takes RB before FLEX and the
+ * flex stays open to everybody it can hold. Null for a starter whose position is unknown or who fits no slot left.
+ */
+export function seatStarters(slots: readonly string[], positions: ReadonlyArray<string | null>): Array<number | null> {
+  const breadth = slots.map((slot) => POSITIONS.filter((p) => canFillSlot(slot, p)).length)
+  const narrowestFirst = slots.map((_, i) => i).sort((a, b) => breadth[a]! - breadth[b]! || a - b)
+  const taken = new Set<number>()
+  return positions.map((position) => {
+    const seat = narrowestFirst.find((i) => !taken.has(i) && canFillSlot(slots[i]!, position))
+    if (seat == null) return null
+    taken.add(seat)
+    return seat
+  })
+}
+
 /**
  * `bestLineup` with kickoff respected: locked starters keep their slots (and their points), locked
  * bench players stay out, and only the open slots are re-solved from the players still movable.

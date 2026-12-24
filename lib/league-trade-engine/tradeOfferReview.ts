@@ -2,6 +2,7 @@ import 'server-only'
 import type { League, Roster } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { nflScoringDifferences } from '@/lib/core/forecast/scoringDifferences'
+import { slotNamesOf } from '@/lib/core-app/slotEligibility'
 import { narrowScoringSettings } from '@/lib/decision-os/world/assemble'
 import { leagueWeekBasis, isLeagueWeekRefusal, priceLeagueWeek } from '@/lib/decision-os/trade/leagueWeekPricing'
 import { computeRosterImpact } from '@/lib/decision-os/trade/rosterImpact'
@@ -47,8 +48,9 @@ async function compareLineups(league: League, sides: Side[], save: (project: Pro
   if (sides.some(s => s.size.drops)) return { reason: 'drops' }
   if (sides.some(s => s.outgoing.some(p => s.reserves.has(p)))) return { reason: 'reserve' }
   if (nflScoringDifferences(league.settings, league.season).length) return { reason: 'conflict' }
-  const slots = league.starters
-  if (!Array.isArray(slots) || !slots.length || slots.some(s => typeof s !== 'string' || !s.trim())) return { reason: 'slots' }
+  const stored = league.starters
+  if (!Array.isArray(stored) || !stored.length || stored.some(s => typeof s !== 'string' || !s.trim())) return { reason: 'slots' }
+  const slots = slotNamesOf(stored, league.sport)
   const basis = await leagueWeekBasis({ sport: league.sport, scoringSettings: narrowScoringSettings(league.settings) })
   if (isLeagueWeekRefusal(basis)) return { reason: basis.refuse === 'no_scoring_rules' ? 'rules' : 'week' }
   const period = await resolveServerTradeWeek(league)
@@ -62,7 +64,7 @@ async function compareLineups(league: League, sides: Side[], save: (project: Pro
     if (candidates.some(s => s.size.drops || s.outgoing.some(id => s.reserves.has(id)))) return null
     const points: Points[] = []
     for (const [i, side] of candidates.entries()) {
-      const impact = computeRosterImpact({ roster: active[i].map(player), slots: slots as string[],
+      const impact = computeRosterImpact({ roster: active[i].map(player), slots,
         incoming: side.incoming.map(player), outgoingPlayerIds: side.outgoing })
       const { startingPointsBefore: before, startingPointsAfter: after, startingPointsDelta: delta } = impact
       if (before == null || after == null || delta == null || !impact.startersBefore?.length ||

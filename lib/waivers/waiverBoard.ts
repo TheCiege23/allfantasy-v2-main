@@ -4,7 +4,7 @@ import { findMyRoster, rosterPlayerIds } from '@/lib/core-app/myRoster'
 import { sleeperReadableRosters, sleeperReadablePlayerDataOf, rosterIdSpaceOf } from '@/lib/core-app/rosterIdSpace'
 import { FOREIGN_IDS_UNREADABLE, availabilityUnverifiedSentence } from '@/lib/core-app/foreignIdSpaceCopy'
 import { declaredAvailability } from '@/lib/core-app/declaredAvailability'
-import { canFillSlot, startingSlots } from '@/lib/core-app/slotEligibility'
+import { canFillSlot, startingSeats, startingSlots } from '@/lib/core-app/slotEligibility'
 import { loadAfNflWeek } from '@/lib/af-projections/nflLeagueWeek'
 import { computeLeagueProjectedPoints } from '@/lib/projections/leagueScoring'
 
@@ -150,7 +150,7 @@ const EMPTY = (state: WaiverBoardState, notes: string[] = []): WaiverBoard => ({
 })
 
 export { bestLineup, lockedBestLineup, type LineupLocks, type Scored } from './bestLineup'
-import { lockedBestLineup, NO_LOCKS, type LineupLocks, type Scored } from './bestLineup'
+import { lockedBestLineup, NO_LOCKS, seatStarters, type LineupLocks, type Scored } from './bestLineup'
 import { rosterNeeds, type RosterNeeds } from './rosterNeeds'
 import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
 
@@ -228,7 +228,7 @@ export async function loadWaiverBoard(args: LoadWaiverBoardArgs): Promise<Waiver
     | null
   if (!scoring) return EMPTY('no_scoring_settings')
 
-  const slots = startingSlots(league.settings)
+  const slots = startingSeats(league.settings, league.sport)
   if (!slots || slots.length === 0) {
     // Without the league's own slots there is no lineup to improve, and assuming a standard
     // shape would price a superflex or IDP add against a roster nobody runs.
@@ -457,7 +457,8 @@ export async function loadWaiverBoard(args: LoadWaiverBoardArgs): Promise<Waiver
    *
    * ⚠ A STARTER IS PINNED ONLY WHEN HIS SLOT IS KNOWN. `starters` is positional against the starting
    * slots only when the lengths match (`slotForStarterIndex`); on a mismatch he stays movable — the
-   * old behaviour — rather than being pinned to a slot read off by one.
+   * old behaviour — rather than being pinned to a slot read off by one. A league that stores slot counts
+   * has no order at all, so there he is pinned to a slot his position fits (`seatStarters`).
    * ⚠ AN UNKNOWN KICKOFF IS NOT A LOCK (a club missing from the week's map reads as movable), and the
    * whole read is applied only when the fixtures' week IS the projections' week. Fails open.
    */
@@ -483,13 +484,18 @@ export async function loadWaiverBoard(args: LoadWaiverBoardArgs): Promise<Waiver
         lockedNow = isLocked
         const rawStarters = (readable as { starters?: unknown } | null)?.starters
         const starters = Array.isArray(rawStarters) ? rawStarters.map((x) => (x == null ? '' : String(x))) : []
+        const ordered = startingSlots(league.settings)
+        const seats = ordered
+          ? starters.map((_, i) => (slotForStarterIndex(ordered, starters.length, i) != null ? i : null))
+          : seatStarters(slots, starters.map((id) => mineProj.get(id)?.position ?? null))
         const pinned = new Map<number, string>()
         const frozenOut = new Set<string>()
         for (const p of roster) {
           if (!isLocked(p.team)) continue
           const index = starters.indexOf(p.sleeperId)
+          const seat = index < 0 ? null : seats[index]
           if (index < 0) frozenOut.add(p.sleeperId)
-          else if (slotForStarterIndex(slots, starters.length, index) != null) pinned.set(index, p.sleeperId)
+          else if (seat != null) pinned.set(seat, p.sleeperId)
         }
         locks = { pinned, frozenOut }
       }

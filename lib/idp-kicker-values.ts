@@ -6,6 +6,7 @@
  * the route's test transform cost went from 14s to 47s and pushed its contract tests past
  * their timeout. Only the TYPE was ever used.
  */
+import { footballSlotNames } from '@/lib/core-app/slotEligibility'
 import type { PlayerValueMap } from './rankings-engine/league-rankings-v2'
 
 const IDP_POSITION_MAP: Record<string, string> = {
@@ -534,14 +535,14 @@ export async function buildIdpKickerValueMap(
 
 export function detectIdpLeague(rosterPositions: string[]): boolean {
   const idpSlots = ['DL', 'LB', 'DB', 'IDP_FLEX', 'DE', 'DT', 'CB', 'S', 'SS', 'FS']
-  return rosterPositions.some(p => idpSlots.includes(p.toUpperCase()))
+  return footballSlotNames(rosterPositions).some(p => idpSlots.includes(p))
 }
 
 export function detectKickerLeague(rosterPositions: string[]): boolean {
-  return rosterPositions.some(p => p.toUpperCase() === 'K')
+  return footballSlotNames(rosterPositions).includes('K')
 }
 
 export function countIdpSlots(rosterPositions: string[]): number {
   const idpSlots = ['DL', 'LB', 'DB', 'IDP_FLEX', 'DE', 'DT', 'CB', 'S', 'SS', 'FS']
-  return rosterPositions.filter(p => idpSlots.includes(p.toUpperCase())).length
+  return footballSlotNames(rosterPositions).filter(p => idpSlots.includes(p)).length
 }

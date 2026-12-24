@@ -169,6 +169,16 @@ describe('get_faab_bid_plan', () => {
     expect(text).toContain('3 other valued unrostered players would not improve the lineup')
   })
 
+  it('🛑 the same slots stored as counts (ESPN, Yahoo) give the same plan', async () => {
+    const plan = (roster_positions: string[]) => {
+      h.league.mockResolvedValue({ ...LEAGUE, settings: { ...LEAGUE.settings, roster_positions } })
+      return buildFaabBidContext('L1', 'me')
+    }
+    const listed = await plan(['FLEX', 'FLEX', 'FLEX', 'FLEX', 'SUPER_FLEX', 'BN', 'BN', 'BN'])
+    expect(await plan(['FLEX:4', 'SUPER_FLEX:1', 'BN:3', 'IR:1'])).toBe(listed)
+    expect(listed).toContain('would start in place of My QB')
+  })
+
   it('says when the slots are missing and the standard lineup was assumed', async () => {
     const text = await buildFaabBidContext('L1', 'me')
     expect(text).toContain("This league's starting slots are NOT on file")

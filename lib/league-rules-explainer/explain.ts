@@ -83,9 +83,9 @@ export const HEADLINE_STATS: Record<string, readonly string[]> = {
 /** Sports scored like American football, where a catch can be worth points. */
 const RECEPTION_SPORTS = new Set(['NFL', 'NCAAF'])
 
-const BENCH_SLOTS = new Set(['BN', 'BENCH'])
-const RESERVE_SLOTS = new Set(['IR', 'IR_PLUS', 'IL', 'IL_PLUS', 'RESERVE'])
-const STASH_SLOTS = new Set(['TAXI', 'DEVY', 'PROSPECT', 'CAMPUS', 'RIGHTS'])
+const BENCH_SLOTS = new Set(['BN', 'BE', 'BENCH'])
+const RESERVE_SLOTS = new Set(['IR', 'IR+', 'IR_PLUS', 'IL', 'IL+', 'IL_PLUS', 'RESERVE'])
+const STASH_SLOTS = new Set(['TAXI', 'DEVY', 'PROSPECT', 'CAMPUS', 'RIGHTS', 'NA', 'MINORS'])
 const SLOT_KEY = /^[A-Z][A-Z0-9_+/]{0,23}$/
 
 /** "FLEX_WR_RB" -> "FLEX (WR/RB)", "IL_PLUS" -> "IL+". Position abbreviations read the same in both languages. */

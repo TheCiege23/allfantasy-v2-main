@@ -26,6 +26,8 @@
  * is the one the ledger uses, and the others should migrate to it.
  */
 
+import { footballSlotNames } from '@/lib/core-app/slotEligibility'
+
 /** Slot names that accept more than one position, and what they accept. */
 const FLEX_ELIGIBILITY: Record<string, string[]> = {
   FLEX: ['RB', 'WR', 'TE'],
@@ -57,14 +59,13 @@ export type SlotRequirements = {
  * default shape — a guessed lineup produces confident needs for a league we
  * cannot see, which is exactly the bug this module exists to replace.
  */
-export function readSlotRequirements(starters: unknown): SlotRequirements | null {
+export function readSlotRequirements(starters: unknown, sport?: string | null): SlotRequirements | null {
   if (!Array.isArray(starters) || starters.length === 0) return null
 
   const dedicated = new Map<string, number>()
   const flex: Array<{ slot: string; eligible: string[] }> = []
 
-  for (const raw of starters) {
-    const slot = String(raw).toUpperCase().trim()
+  for (const slot of footballSlotNames(starters, sport)) {
     if (!slot || NON_PLAYING_SLOTS.has(slot)) continue
     const eligible = FLEX_ELIGIBILITY[slot]
     if (eligible) flex.push({ slot, eligible })

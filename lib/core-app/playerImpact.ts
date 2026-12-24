@@ -8,7 +8,7 @@ import type { SectionState } from './leagueHome'
 import { normalizePosition } from './positionNormalization'
 import { hasIdpScoring, isIdpPosition } from './scoringNotes'
 import { loadIdpProjections, mergeIdpStatLine } from '@/lib/idp-projections/loadIdpProjections'
-import { startingSlots, slotForStarterIndex, canFillSlot, shareAnySlot } from './slotEligibility'
+import { startingSeats, startingSlots, slotForStarterIndex, canFillSlot, shareAnySlot } from './slotEligibility'
 import { leagueDisplayName } from './leagueHome'
 import { pickStartOver, type StartOver } from './startOver'
 import { isForeignIdSpace, translateRostersToSleeperIds } from './rosterIdSpace'
@@ -249,6 +249,7 @@ export async function getPlayerImpact(
      * the wider list is explained rather than puzzling.
      */
     const slots = startingSlots(t.league?.settings)
+    const seats = startingSeats(t.league?.settings)
     const exactSlot = placed.starting
       ? slotForStarterIndex(slots, placed.startersLength, placed.starterIndex)
       : null
@@ -385,6 +386,7 @@ export async function getPlayerImpact(
           benched: { position: injured?.position ?? null, afPoints: mine?.points ?? null },
           starters: asIds(pd.starters),
           slots,
+          seats,
           playerById: (id) => playerById.get(id),
           priceOf: (id) => priceOf(id)?.points ?? null,
         })
@@ -414,7 +416,7 @@ export async function getPlayerImpact(
        */
       const eligible = exactSlot
         ? canFillSlot(exactSlot, row.position)
-        : shareAnySlot(slots, injured?.position ?? null, row.position)
+        : shareAnySlot(seats, injured?.position ?? null, row.position)
       if (!eligible) continue
       const priced = priceOf(id)
       replacements.push({
