@@ -21,3 +21,5 @@
 .af-push label { display:block; margin:.75rem 0 }
 .af-push select { display:block; width:100%; margin-top:.25rem }
 .af-push summary { padding:.75rem 0; color:var(--ice); cursor:pointer }
+.af-push-scores i { display:block; height:.48rem; border-radius:.4rem; margin:.4rem 0; background:#22c3f2 }
+.af-push-scores i+i { background:#ffca63 }

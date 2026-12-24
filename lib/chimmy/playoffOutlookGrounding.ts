@@ -1,4 +1,5 @@
 import 'server-only'
+import { winBounds } from '@/lib/decision-os/playoff-push/race'
 
 import { prisma } from '@/lib/prisma'
 import {
@@ -126,7 +127,7 @@ function swingLines(s: SwingMatchup | undefined): string[] {
   if (s.helpIfLose.length > 0) {
     out.push(`- If they lose, the teams whose misses help them most: ${s.helpIfLose.join(', ')} — "root against" these.`)
   } else if (s.ifLose < s.ifWin) {
-    out.push('- If they lose, no single other result rescues them — it comes down to their own games.')
+    out.push('- If they lose, the model identified no single reliable rescue result. Do not infer elimination.')
   }
   return out
 }
@@ -152,6 +153,23 @@ function leagueBlock(league: OutlookLeague, swing: SwingMatchup | undefined): st
         `championship ${pct(you.titlePct)}${range(you.range?.title)}.`,
       `- What decides it: ${league.whatDecidesIt}`,
     )
+    if (league.focus && league.push?.certified) {
+      const path = winBounds(league.focus.scenario.sim, you.rosterId, true)
+      if (path) {
+        lines.push('- Playoff Push models remaining games as wins or losses, with no new draws.')
+        if (path.minimum != null) lines.push('- Minimum additional wins with favorable tiebreaks and help: ' + path.minimum)
+        if (path.sufficient != null) lines.push('- Additional wins sufficient even losing tiebreaks: ' + path.sufficient)
+        for (const g of path.required) {
+          const winner = league.teams.find(t => t.rosterId === g.winner)?.name
+          const loser = league.teams.find(t => t.rosterId === (g.winner === g.a ? g.b : g.a))?.name
+          if (winner && loser) lines.push('- Required in every viable win/loss path, period ' + g.week + ': ' + winner + ' beats ' + loser)
+        }
+      }
+    }
+    for (const g of swing?.rooting ?? []) {
+      if (!g.aName || !g.bName) continue
+      lines.push('- Conditional playoff estimates, week ' + g.week + ': ' + g.aName + ' wins ' + pct(g.ifA) + ', ' + g.bName + ' wins ' + pct(g.ifB) + '. A swing alone does not prove necessity.')
+    }
     const m = league.milestones
     if (m) {
       const bits = [
@@ -226,6 +244,13 @@ function leagueBlock(league: OutlookLeague, swing: SwingMatchup | undefined): st
       `Playoff field ${a.playoffTeams.value} (${a.playoffTeams.source}). Run at ${a.computedAt}.`,
   )
   if (a.missing.length) lines.push(`- Not modelled: ${a.missing.join('; ')}. Say so if the answer depends on it.`)
+  const evidence = league.push?.evidence
+  if (evidence?.seed) lines.push('- Official bracket seed: ' + evidence.seed)
+  for (const g of evidence?.rounds ?? []) {
+    const name = league.teams.find(t=>t.rosterId===g.opponent)?.name ?? 'opponent unknown'
+    lines.push('- Championship bracket round ' + g.round + ' vs ' + name + ': ' + (g.result ?? 'pending') +
+      (g.scored != null && g.allowed != null ? ' (' + g.scored + ' to ' + g.allowed + ')' : ''))
+  }
   lines.push(`- Full outlook screen: /core/season-outlook?league=${encodeURIComponent(league.leagueId)}`)
   return lines.filter(Boolean).join('\n')
 }

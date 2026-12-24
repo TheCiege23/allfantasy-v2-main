@@ -1137,7 +1137,7 @@ export async function getSeasonOutlook(
       const loaded = await loadScenarioModel({
         leagueId: league.leagueId,
         userId,
-        sport: sportOf.get(league.leagueId) ?? 'NFL',
+        sport: league.sport ?? '',
         platform: league.platform,
         settings: p.league.settings,
         youRosterId: league.you?.rosterId ?? null,
@@ -1179,6 +1179,13 @@ export async function getSeasonOutlook(
         // A pasted Yahoo league: the free agents shown leave out players it could not match — say how many.
         if (loaded.unmatchedNote) insights.notes = [...insights.notes, loaded.unmatchedNote]
         league.focus = { scenario: loaded.model, ...insights }
+      } else if (me && p.weeks.length) {
+        // A projection outage must not hide a verified remaining schedule.
+        league.focus = {
+          scenario: { leagueId: league.leagueId, basisWeek: null, refusal: 'Roster projections unavailable.',
+            slots: [], teams: [], freeAgents: [], sim: p.sim, seed: p.seed, weeks: p.weeks, youRosterId: me.rosterId },
+          moves: [], drivers: [], durability: null, branchIterations: BRANCH_ITERATIONS, notes: [],
+        }
       }
     }
   }
