@@ -187,6 +187,11 @@ describe('notification outbox relay', () => {
     ['pirate_claim_response_reminder', 'countered', 0],
     ['pirate_claim_counter', 'countered', 1],
     ['pirate_claim_counter_reminder', 'pending', 0],
+    // A reopened steal: both notices hold until the winner picks, then neither is worth sending.
+    ['pirate_claim_restored', 'awaiting_selection', 1],
+    ['pirate_claim_restored', 'pending', 0],
+    ['pirate_claim_restored_against', 'awaiting_selection', 1],
+    ['pirate_claim_restored_against', 'transferred', 0],
   ])('relays %s only while the claim awaits that action', async (eventType, status, sent) => {
     pirateClaimFind.mockResolvedValue({ status })
     stageRows([row({ channel: 'in_app', eventType, metadata: { pirateClaimId: 'claim' } })])

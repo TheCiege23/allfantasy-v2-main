@@ -108,6 +108,16 @@ describe('every sport\'s real calendar fits the cap, and NFL is unchanged', () =
     expect(regularSeasonCapApplies({ leagueType: 'redraft', sport: 'SOCCER' })).toBe(true)
     expect(regularSeasonCapApplies({ leagueType: 'dynasty', sport: 'SOCCER' })).toBe(false)
   })
+
+  // Pirate Redraft is stored as its own league type; Pirate Keeper as `keeper`. Creation fits both as redraft.
+  it('applies to Pirate Redraft in every sport, like the redraft it is fitted as', () => {
+    for (const sport of ['NFL', 'NBA', 'MLB', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER']) {
+      expect(regularSeasonCapApplies({ leagueType: 'pirate', sport }), sport).toBe(true)
+      expect(maxPlayoffStartWeekFor({ leagueType: 'pirate', sport }), sport).toBe(maxPlayoffStartWeekFor({ leagueType: 'redraft', sport }))
+    }
+    // Pirate Best Ball follows best ball, which is not capped.
+    expect(regularSeasonCapApplies({ leagueType: 'best_ball', sport: 'NHL' })).toBe(false)
+  })
 })
 
 function buildTx() {
@@ -194,6 +204,11 @@ describe('the season builder\'s length: capped only for redraft and keeper', () 
     expect(resolveCreatedSeasonWeeks({ ...nhl4, leagueType: 'redraft' }, 28)).toBe(27)
     expect(resolveCreatedSeasonWeeks({ ...nhl4, leagueType: 'keeper', playoffTeams: 6 }, 28)).toBe(28)
     expect(playoffBracketWeeks({ teams: 4, championshipLength: 2 })).toBe(3)
+  })
+  // It kept the sport's 28 weeks, so the final ended in week 27 and week 28 was left with nothing to play.
+  it('Pirate Redraft ends with its final too', () => {
+    expect(resolveCreatedSeasonWeeks({ ...nhl4, leagueType: 'pirate' }, 28)).toBe(27)
+    expect(resolveCreatedSeasonWeeks({ ...nhl4, leagueType: 'pirate', playoffTeams: 6 }, 28)).toBe(28)
   })
   it('dynasty, roto, and a caller that does not say the league type keep the sport\'s season', () => {
     expect(resolveCreatedSeasonWeeks({ ...nhl4, leagueType: 'dynasty' }, 28)).toBe(28)

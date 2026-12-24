@@ -46,6 +46,7 @@ import {
   readExtraMatchupSettings,
 } from '@/lib/redraft/oddTeamExtraMatchupRules'
 import { assignExtraMatchupForWeek, readExtraMatchupView } from '@/lib/redraft/oddTeamExtraMatchup'
+import { ODD_TEAM_MEDIAN_LEAGUE_TYPES } from '@/lib/league/oddTeamLeagues'
 import { updateStandings } from '@/lib/redraft/standingsEngine'
 
 const IDS = ['A', 'B', 'C', 'D', 'E', 'F', 'G']
@@ -206,12 +207,12 @@ describe('scoring the extra game', () => {
   })
 })
 
-function arrangeAssign(opts: { enabled?: boolean; teams?: number; week?: number; existing?: boolean; playoffStartWeek?: number } = {}) {
+function arrangeAssign(opts: { enabled?: boolean; teams?: number; week?: number; existing?: boolean; playoffStartWeek?: number; leagueType?: string } = {}) {
   const teams = opts.teams ?? 5
   const ids = IDS.slice(0, teams)
   h.db.redraftSeason.findUnique.mockResolvedValue({
     id: 's1', leagueId: 'L1', playoffStartWeek: opts.playoffStartWeek ?? 15,
-    league: { leagueType: 'redraft', settings: { [EXTRA_MATCHUP_SETTINGS_KEY]: { enabled: opts.enabled ?? true, opponent: 'top_scorer', scoring: 'leftover_only' } } },
+    league: { leagueType: opts.leagueType ?? 'redraft', settings: { [EXTRA_MATCHUP_SETTINGS_KEY]: { enabled: opts.enabled ?? true, opponent: 'top_scorer', scoring: 'leftover_only' } } },
   })
   h.db.redraftRoster.findMany.mockResolvedValue(ids.map((id, i) => ({ id, playoffSeed: i + 1 })))
   const week = opts.week ?? 3
@@ -254,6 +255,27 @@ describe('fixing the pick when the week opens', () => {
     arrangeAssign(opts)
     const out = await assignExtraMatchupForWeek({ seasonId: 's1', week: opts.week ?? 3 })
     expect(out).toEqual({ status: 'skipped', reason })
+    expect(h.db.redraftMatchup.update).not.toHaveBeenCalled()
+  })
+
+  /*
+   * Every league type that may SAVE the extra matchup plays it. The settings save reads one list
+   * (ODD_TEAM_MEDIAN_LEAGUE_TYPES) and this engine kept its own, which never got `pirate`: a Pirate Redraft
+   * league saved the setting and each week skipped it as "format_not_supported".
+   */
+  it.each([...ODD_TEAM_MEDIAN_LEAGUE_TYPES])('a %s league that saved it gets its pick', async (leagueType) => {
+    arrangeAssign({ leagueType })
+    const out = await assignExtraMatchupForWeek({ seasonId: 's1', week: 3 })
+    expect(out).toMatchObject({ status: 'assigned', matchupId: 'bye', record: { opponentRosterId: 'A' } })
+  })
+
+  it('the list includes Pirate, as the settings save says it does', () => {
+    expect([...ODD_TEAM_MEDIAN_LEAGUE_TYPES]).toEqual(expect.arrayContaining(['redraft', 'keeper', 'pirate']))
+  })
+
+  it.each(['dynasty', 'best_ball', 'guillotine'])('[control] a %s league is still skipped: it cannot save the setting either', async (leagueType) => {
+    arrangeAssign({ leagueType })
+    expect(await assignExtraMatchupForWeek({ seasonId: 's1', week: 3 })).toEqual({ status: 'skipped', reason: 'format_not_supported' })
     expect(h.db.redraftMatchup.update).not.toHaveBeenCalled()
   })
 

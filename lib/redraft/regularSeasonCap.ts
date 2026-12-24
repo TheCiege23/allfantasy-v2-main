@@ -25,7 +25,12 @@ export const MAX_PLAYOFF_START_WEEK = MAX_REGULAR_SEASON_WEEKS + 1
 /** Soccer's regular season: its 38-matchweek calendar leaves room for a longer one. */
 export const SOCCER_MAX_REGULAR_SEASON_WEEKS = 34
 
-const CAPPED_LEAGUE_TYPES: ReadonlySet<string> = new Set(['redraft', 'keeper'])
+/*
+ * `pirate` is Pirate Redraft's own league type (lib/pirate/creation.ts); Pirate Keeper is stored as `keeper`.
+ * Creation already fits a Pirate Redraft bracket as redraft, cap included, but every later check read the type
+ * and skipped it: its season kept the sport's full length past the final, and a later playoff start was accepted.
+ */
+const CAPPED_LEAGUE_TYPES: ReadonlySet<string> = new Set(['redraft', 'keeper', 'pirate'])
 const CAPPED_SPORTS: ReadonlySet<string> = new Set(['NFL', 'NBA', 'NHL', 'MLB', 'NCAAF', 'NCAAB', 'SOCCER'])
 /** Sports whose cap is not the 24-week one. */
 const SPORT_MAX_REGULAR_SEASON_WEEKS: Readonly<Record<string, number>> = { SOCCER: SOCCER_MAX_REGULAR_SEASON_WEEKS }

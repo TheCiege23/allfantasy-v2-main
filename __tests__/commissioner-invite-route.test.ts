@@ -9,6 +9,7 @@ const getLeagueRoleMock = vi.fn()
 const leagueFindUniqueMock = vi.fn()
 const leagueUpdateMock = vi.fn()
 const leagueInviteUpsertMock = vi.fn()
+const leagueInviteUpdateManyMock = vi.fn()
 const redraftLeagueExtendedSettingsFindUniqueMock = vi.fn()
 
 vi.mock('next-auth', () => ({
@@ -50,6 +51,7 @@ vi.mock('@/lib/prisma', () => ({
     },
     leagueInvite: {
       upsert: leagueInviteUpsertMock,
+      updateMany: leagueInviteUpdateManyMock,
     },
     redraftLeagueExtendedSettings: {
       findUnique: redraftLeagueExtendedSettingsFindUniqueMock,
@@ -174,5 +176,62 @@ describe('/api/commissioner/leagues/[leagueId]/invite route', () => {
     )
     const body = await res.json()
     expect(body.bypassRankGate).toBe(false)
+    // The code did not change, so no link is switched off.
+    expect(leagueInviteUpdateManyMock).not.toHaveBeenCalled()
+  })
+
+  /*
+   * Replacing the link gave the league a new code and left the old code's invite row active. Joining by code had
+   * already forgotten the old code; POST /api/league/invite/claim, which the same code reaches, still took it.
+   */
+  describe('replacing the invite link', () => {
+    const replace = async (body: Record<string, unknown>) => {
+      const { POST } = await import('@/app/api/commissioner/leagues/[leagueId]/invite/route')
+      return POST(
+        new Request('http://localhost/api/commissioner/leagues/league-1/invite', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }) as any,
+        { params: Promise.resolve({ leagueId: 'league-1' }) },
+      )
+    }
+    /** The league row answers with whatever the save wrote, as the database does. */
+    const storesWhatIsWritten = () =>
+      leagueUpdateMock.mockImplementation(async ({ data }: { data: { settings: Record<string, unknown> } }) => ({ id: 'league-1', settings: data.settings }))
+
+    it('🛑 switches the old link off, and only that one', async () => {
+      leagueFindUniqueMock.mockResolvedValueOnce({ settings: { inviteCode: 'OLDCODE1' } })
+      storesWhatIsWritten()
+      leagueInviteUpdateManyMock.mockResolvedValue({ count: 1 })
+
+      const res = await replace({ regenerate: true })
+      expect(res.status).toBe(200)
+      const newCode = (await res.json()).inviteCode as string
+      expect(newCode).toBeTruthy()
+      expect(newCode).not.toBe('OLDCODE1')
+      // The new link is the one that is made active.
+      expect(leagueInviteUpsertMock).toHaveBeenCalledWith(expect.objectContaining({ where: { token: newCode } }))
+      expect(leagueInviteUpdateManyMock).toHaveBeenCalledExactlyOnceWith({
+        where: { leagueId: 'league-1', token: 'OLDCODE1', isActive: true },
+        data: { isActive: false },
+      })
+    })
+
+    it('a league that never had a link has nothing to switch off', async () => {
+      leagueFindUniqueMock.mockResolvedValueOnce({ settings: {} })
+      storesWhatIsWritten()
+      expect((await replace({ regenerate: true })).status).toBe(200)
+      expect(leagueInviteUpdateManyMock).not.toHaveBeenCalled()
+    })
+
+    it('[control] keeping the same link (only its expiry changes) switches nothing off', async () => {
+      leagueFindUniqueMock.mockResolvedValueOnce({ settings: { inviteCode: 'KEEPME01' } })
+      storesWhatIsWritten()
+      const res = await replace({ regenerate: false, expiresInDays: 7 })
+      expect(res.status).toBe(200)
+      expect((await res.json()).inviteCode).toBe('KEEPME01')
+      expect(leagueInviteUpdateManyMock).not.toHaveBeenCalled()
+    })
   })
 })

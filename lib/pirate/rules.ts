@@ -110,6 +110,28 @@ export function readPirateRules(settings: unknown): PirateRules {
 /** The AF Commissioner rules, turned off. A create request cannot turn them on: the plan check lives on the settings save. */
 export const PIRATE_PLAN_RULES_OFF = { maxStealsPerSeason: 0, stealCooldownWeeks: 0, standingsLocks: false } as const
 
+/**
+ * What a new Pirate League stores for its rules, in BOTH places they are read from.
+ *
+ * The create request's `conceptSetup` is checked and written to `settings.conceptSetup.pirate`. The preset engine
+ * also copies the request, unchecked, into `settings.conceptRules.extensions`, and `readPirateRules` reads that
+ * copy LAST. So with only the first place cleaned, a hand-made create request still switched on the AF Commissioner
+ * rules (and the weekly summary) through the second. The same checked rules now go to both.
+ */
+export function newPirateLeagueRuleSettings(input: { conceptSetup: unknown; conceptRules: unknown; baseFormat: string }): {
+  conceptSetup: { pirate: Record<string, unknown> }
+  conceptRules: Record<string, unknown>
+} {
+  const pirate: Record<string, unknown> = {
+    ...readPirateRules({ pirate: NEW_PIRATE_LEAGUE_DEFAULTS, conceptSetup: input.conceptSetup }),
+    baseFormat: input.baseFormat,
+    weeklyCommissionerSummary: false,
+    ...PIRATE_PLAN_RULES_OFF,
+  }
+  const conceptRules = record(input.conceptRules)
+  return { conceptSetup: { pirate }, conceptRules: { ...conceptRules, extensions: { ...record(conceptRules.extensions), pirate } } }
+}
+
 export function protectedIds(set: { status: string; playerIds: unknown } | null | undefined): string[] {
   if (!set || set.status !== 'active' || !Array.isArray(set.playerIds)) return []
   return set.playerIds.filter((id): id is string => typeof id === 'string' && id.length > 0)

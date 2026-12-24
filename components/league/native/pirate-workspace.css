@@ -426,3 +426,13 @@ html[data-mode=light] .nl-workspace[data-pirate=true] { --sea-gold: #825000; }
 @media (horizontal-viewport-segments: 2) and (min-width: 1200px) {
   .af-core.nl-workspace[data-pirate=true]:not(.nl-embedded):not([data-rail-collapsed=true]) { --sea-rail: 300px; }
 }
+
+/* Standings: the Champion / Clinched label sits beside the team name, so a record like 11–3 broke onto two lines
+ * and the last column was cut off. Same answer as Redraft's table: full width, one line, scrolls inside its card. */
+.nl-workspace[data-pirate=true][data-view=standings] .nls-cols:has(> section > .nls-table) { grid-template-columns: minmax(0, 1fr); }
+.nl-workspace[data-pirate=true][data-view=standings] section:has(> .nls-table) { position: relative; overflow-x: auto; }
+.nl-workspace[data-pirate=true][data-view=standings] .nls-table td { white-space: nowrap; }
+@media (max-width: 767px) {
+  .nl-workspace[data-pirate=true][data-view=standings] .nls-rd-race { margin-left: 4px; }
+  .nl-workspace[data-pirate=true][data-view=standings] .nls-rd-th-lead { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}

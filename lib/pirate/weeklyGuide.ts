@@ -23,6 +23,8 @@ export function myTask(c: Claim, id: string | null, now: number) {
 export function reviewReasonFor(data: PirateDashboard, c: Claim, now: number) {
   if (c.status === 'transferred' && c.scoreCorrectionNeedsReversal) return 'Score changed'
   if (c.status === 'selection_expired') return 'Pick expired'
+  // Only the newest week asks for a look. Older ones stay listed under Claims without nagging.
+  if (c.missedSteal) return c.week >= data.week - 1 ? 'Missed pick' : null
   if (!['pending', 'countered', 'awaiting_selection'].includes(c.status)) return null
   if (c.status !== 'awaiting_selection' && c.deadlineAt && Date.parse(c.deadlineAt) < now - 15 * 60_000) return 'Transfer overdue'
   const ruling = data.lineupRulings?.find(r => r.claimId === c.id)

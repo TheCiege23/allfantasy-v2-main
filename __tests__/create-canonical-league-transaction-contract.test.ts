@@ -788,6 +788,43 @@ describe('a new dynasty league starts with a trade deadline (owner, 2026-12-02)'
   })
 })
 
+/*
+ * A Pirate League closes trades three weeks before its own playoffs, like the redraft or keeper league it is fitted
+ * as. Two kinds were created with no deadline at all, so their trades stayed open through the playoffs:
+ *  - every NCAAF one (college football has its own playoff window, so the league gets no fitted bracket shape);
+ *  - every Pirate Best Ball (it plays a weekly head-to-head bracket, with trades on).
+ * The fallback that covers a redraft or keeper league in that position named those two formats and not Pirate.
+ */
+describe('a new Pirate League starts with a trade deadline, in every sport and base format', () => {
+  const create = async (sport: string, baseFormat: string) => {
+    const tx = buildTx()
+    await createCanonicalLeagueInTransaction(
+      tx as any,
+      'app-user-1',
+      buildBody({ concept: 'pirate', sport, teamCount: 12, scoringPreset: undefined, conceptSetup: { pirate: { baseFormat, protectionLimit: 3 } } }),
+      buildEngine({ leagueFormatId: 'pirate' }),
+    )
+    return tx.league.create.mock.calls[0]?.[0].data as { tradeDeadlineWeek?: number | null; playoffStartWeek?: number | null; leagueType?: string; leagueVariant?: string | null }
+  }
+  const SPORTS = ['NFL', 'NBA', 'MLB', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER']
+
+  it.each(SPORTS.flatMap((sport) => ['redraft', 'keeper', 'best_ball'].map((base) => [sport, base] as const)))(
+    '%s Pirate %s: three weeks before its own playoffs',
+    async (sport, base) => {
+      const data = await create(sport, base)
+      expect(data.leagueVariant).toBe('pirate')
+      expect(data.playoffStartWeek).toBeGreaterThan(3)
+      expect(data.tradeDeadlineWeek).toBe((data.playoffStartWeek as number) - 3)
+    },
+  )
+
+  it('is stored under the league type the rest of the app reads: pirate, keeper or best_ball', async () => {
+    expect((await create('NFL', 'redraft')).leagueType).toBe('pirate')
+    expect((await create('NFL', 'keeper')).leagueType).toBe('keeper')
+    expect((await create('NFL', 'best_ball')).leagueType).toBe('best_ball')
+  })
+})
+
 /**
  * Third-round reversal is OFF by default for a best ball league made through the API or an older path (owner,
  * 2026-12-04, best ball audit section 4 item 4). `getDefaultBestBallSettings` used to switch it on for every NFL snake

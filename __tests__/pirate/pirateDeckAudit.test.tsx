@@ -11,13 +11,14 @@
  */
 import React from 'react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a>,
 }))
 
-import { PirateHome } from '@/components/pirate/PirateHome'
+import { PirateHome, type PirateDashboard } from '@/components/pirate/PirateHome'
+import { reviewReasonFor } from '@/lib/pirate/weeklyGuide'
 import { pirateHouseRuleLines } from '@/lib/pirate/rules'
 
 const pl = (id: string, name: string, pos: string, slot: string) => ({ id, playerId: id, playerName: name, position: pos, team: 'X', slotType: slot })
@@ -128,6 +129,66 @@ describe('Claim cards say what is happening (5)', () => {
   })
 })
 
+describe('A missed steal can be reopened (owner, 2026-12-23)', () => {
+  const missed = (over: Record<string, unknown> = {}) => claim({
+    id: 'm', status: 'passed', selectionDeadlineAt: null, resolutionNote: 'The selection deadline ended without a pick.', missedSteal: true, ...over,
+  })
+
+  it('gives the commissioner one button, which waits for a reason and sends it', async () => {
+    await deck(data([missed({ winnerRosterId: 'other' })]))
+    const row = screen.getByTestId('pirate-missed-m')
+    expect(row.querySelector('summary')?.textContent).toBe('Week 6: Jolly Rogers didn’t pick a player from Davy Jones Lockers in time.')
+    const button = within(row).getByRole('button', { name: 'Reopen this steal', hidden: true }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    fireEvent.change(within(row).getByLabelText('Reason for reopening the Week 6 steal'), { target: { value: 'Sam was on a flight' } })
+    expect(button.disabled).toBe(false)
+    fireEvent.click(button)
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/claims/m/commissioner'))).toBe(true))
+    const sent = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith('/claims/m/commissioner'))!
+    expect(JSON.parse(String(sent[1]!.body))).toEqual({ action: 'restore', reason: 'Sam was on a flight' })
+  })
+
+  it('tells the manager who missed it, without a button, and tells nobody else', async () => {
+    await deck(data([missed()]), false)
+    const list = screen.getByTestId('pirate-missed-steals')
+    expect(list.textContent).toMatch(/Week 6: You didn’t pick a player from Davy Jones Lockers in time\. Your commissioner can reopen it\./)
+    expect(within(list).queryByRole('button')).toBeNull()
+    cleanup()
+    await deck(data([missed({ winnerRosterId: 'other' })]), false)
+    expect(screen.queryByTestId('pirate-missed-steals')).toBeNull()
+  })
+
+  it('shows every steal missed in the newest week, and folds earlier weeks', async () => {
+    const week6 = Array.from({ length: 6 }, (_, i) => missed({ id: `m${i}`, winnerRosterId: 'other' }))
+    await deck(data([...week6, missed({ id: 'old', week: 3, winnerRosterId: 'other' })]))
+    const earlier = screen.getByTestId('pirate-missed-earlier') as HTMLDetailsElement
+    expect(earlier.open).toBe(false)
+    expect(earlier.querySelector('summary')?.textContent).toBe('Earlier weeks (1)')
+    expect(within(earlier).getByTestId('pirate-missed-old')).toBeTruthy()
+    for (const { id } of week6) expect(earlier.contains(screen.getByTestId(`pirate-missed-${id}`))).toBe(false)
+  })
+
+  it('names the team that missed the pick in the review list, and opens its row', async () => {
+    Element.prototype.scrollIntoView = vi.fn()
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    await deck(data([missed({ winnerRosterId: 'other' })]))
+    fireEvent.click(screen.getByRole('button', { name: /Week 6 · Missed pick · Jolly Rogers/ }))
+    expect((screen.getByTestId('pirate-missed-m') as HTMLDetailsElement).open).toBe(true)
+  })
+
+  it('lists nothing for a pass the server did not mark as reopenable', async () => {
+    await deck(data([missed({ missedSteal: false })]))
+    expect(screen.queryByTestId('pirate-missed-steals')).toBeNull()
+  })
+
+  it('asks the commissioner for a look at the newest week only', () => {
+    const board = data([]) as unknown as PirateDashboard
+    const reason = (week: number) => reviewReasonFor(board, missed({ week }) as never, Date.now())
+    expect(reason(6)).toBe('Missed pick')
+    expect(reason(4)).toBeNull()
+  })
+})
+
 describe('One rules editor (6)', () => {
   it('lists the optional rules a league uses in plain words, and no card when it uses none', async () => {
     expect(pirateHouseRuleLines({ maxStealsPerSeason: 1, stealCooldownWeeks: 1 })).toEqual([
@@ -143,7 +204,8 @@ describe('One rules editor (6)', () => {
   it('sends the commissioner to Settings instead of a second editor on the deck', async () => {
     await deck(data([]))
     expect(screen.queryByRole('button', { name: 'Save Pirate rules' })).toBeNull()
-    expect(screen.getByRole('link', { name: /Change Pirate rules/ }).getAttribute('href')).toBe('/league/L?tab=settings')
+    // Straight to the Pirate rules editor. The bare Settings tab had no Pirate rules card to find (2026-12-23).
+    expect(screen.getByRole('link', { name: /Change Pirate rules/ }).getAttribute('href')).toBe('/league/L?view=settings&settingsPanel=pirate-rules')
   })
 })
 

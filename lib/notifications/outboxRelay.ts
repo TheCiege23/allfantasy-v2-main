@@ -134,7 +134,9 @@ async function deliver(row: OutboxRow): Promise<{ outcome: RelayRowOutcome; erro
   const metadata = row.metadata && typeof row.metadata === 'object' ? row.metadata as Record<string, unknown> : {}
   if (row.eventType.startsWith('pirate_claim_') && typeof metadata.pirateClaimId === 'string') {
     const claim = await prisma.pirateClaim.findUnique({ where: { id: metadata.pirateClaimId }, select: { status: true } })
-    const expectedStatus = row.eventType === 'pirate_claim_created' ? 'awaiting_selection'
+    // A reopened steal waits on the winner's pick again, so both managers' notices hold only until it is made.
+    const expectedStatus = row.eventType === 'pirate_claim_created' || row.eventType.startsWith('pirate_claim_restored')
+      ? 'awaiting_selection'
       : row.eventType.startsWith('pirate_claim_counter') ? 'countered'
         : 'pending'
     if (claim?.status !== expectedStatus) return { outcome: 'skipped', error: 'pirate claim is no longer awaiting this action' }

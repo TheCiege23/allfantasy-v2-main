@@ -29,7 +29,7 @@ import { mirrorActiveSleeperDrafts } from '@/lib/draft/mirrorActiveSleeperDrafts
 import { startScheduledSurvivorDrafts } from '@/lib/survivor/startScheduledSurvivorDrafts'
 import { runPublicQuickJoinTick } from '@/lib/public-quick-join/publicQuickJoinService'
 import { reportSurvivorAutomationError } from '@/lib/survivor/survivorAutomationReporting'
-import { startScheduledDynastyDrafts, startScheduledRedraftDrafts } from '@/lib/draft/startScheduledRedraftDrafts'
+import { startScheduledDynastyDrafts, startScheduledKeeperDrafts, startScheduledRedraftDrafts } from '@/lib/draft/startScheduledRedraftDrafts'
 import { fillAutoDraftBoards, type FillAutoDraftBoardsSummary } from '@/lib/live-draft-engine/autoDraftFill'
 import { processExpiredDispersalPicks, type ExpiredDispersalPicksSummary } from '@/lib/dispersal-draft/expiredDispersalPicks'
 import { advanceDueChopAuctions, type ChopAuctionTickSummary } from '@/lib/guillotine/chopAuctionRun'
@@ -138,6 +138,12 @@ export async function GET(request: NextRequest) {
           scanned: 0, started: 0, skipped: 0, skips: [] as Array<{ leagueId: string; reason: string }>,
           errors: [{ leagueId: '', error: error instanceof Error ? error.message : String(error) }],
         }))
+        // And a keeper league (Pirate Keeper is stored as one) with Autostart Draft on. It waits for the
+        // keeper deadline: the start is refused while keepers are open and retried on the next tick.
+        const keeperStarts = await startScheduledKeeperDrafts().catch((error) => ({
+          scanned: 0, started: 0, skipped: 0, skips: [] as Array<{ leagueId: string; reason: string }>,
+          errors: [{ leagueId: '', error: error instanceof Error ? error.message : String(error) }],
+        }))
         // An auto draft is the commissioner's instruction that the computer drafts every seat, so
         // like a scheduled start it runs whether or not server-side autopick is enabled.
         const autoDrafts: FillAutoDraftBoardsSummary = await fillAutoDraftBoards({ maxLeagues: 10, budgetMs: 40_000 }).catch((error) => ({
@@ -162,10 +168,10 @@ export async function GET(request: NextRequest) {
             return { scanned: 0, errors: 1 }
           })
         console.info('[draft-recovery]', JSON.stringify({ scanned: Number(recovery.scanned), errors: Number(recovery.errors) }))
-        const startErrors = recovery.errors + survivorStarts.errors.length + redraftStarts.errors.length + dynastyStarts.errors.length + autoDrafts.errors.length + dispersal.errors.length + chopAuctions.errors.length
+        const startErrors = recovery.errors + survivorStarts.errors.length + redraftStarts.errors.length + dynastyStarts.errors.length + keeperStarts.errors.length + autoDrafts.errors.length + dispersal.errors.length + chopAuctions.errors.length
 
         // Autopick is inert until deliberately enabled — see SAFETY above.
-        if (!isEnabled()) return { disabled: true as const, mirror, publicQuickJoin, survivorStarts, redraftStarts, dynastyStarts, autoDrafts, dispersal, chopAuctions, recovery, startErrors, summary: null }
+        if (!isEnabled()) return { disabled: true as const, mirror, publicQuickJoin, survivorStarts, redraftStarts, dynastyStarts, keeperStarts, autoDrafts, dispersal, chopAuctions, recovery, startErrors, summary: null }
 
         const summary = await processExpiredDraftPicks({ maxLeagues })
         const chimmyOffers = await import('@/lib/commissioner-ai-draft-manager/draftChimmyOffers')
@@ -174,7 +180,7 @@ export async function GET(request: NextRequest) {
             console.error('[draft-tick Chimmy offers]', error)
             return { examined: 0, sent: 0 }
           })
-        return { disabled: false as const, mirror, publicQuickJoin, survivorStarts, redraftStarts, dynastyStarts, autoDrafts, dispersal, chopAuctions, recovery, startErrors, summary, chimmyOffers }
+        return { disabled: false as const, mirror, publicQuickJoin, survivorStarts, redraftStarts, dynastyStarts, keeperStarts, autoDrafts, dispersal, chopAuctions, recovery, startErrors, summary, chimmyOffers }
       },
       (r) =>
         r.summary
@@ -197,6 +203,7 @@ export async function GET(request: NextRequest) {
                 publicQuickJoin: r.publicQuickJoin,
                 redraftStarts: { ...r.redraftStarts, skips: r.redraftStarts.skips.slice(0, 10) },
                 dynastyStarts: { ...r.dynastyStarts, skips: r.dynastyStarts.skips.slice(0, 10) },
+                keeperStarts: { ...r.keeperStarts, skips: r.keeperStarts.skips.slice(0, 10) },
                 autoDrafts: autoDraftsMeta(r.autoDrafts),
                 dispersal: dispersalMeta(r.dispersal),
                 chopAuctions: { ...r.chopAuctions, errors: r.chopAuctions.errors.slice(0, 10) },
@@ -212,6 +219,7 @@ export async function GET(request: NextRequest) {
                 publicQuickJoin: r.publicQuickJoin,
                 redraftStarts: { ...r.redraftStarts, skips: r.redraftStarts.skips.slice(0, 10) },
                 dynastyStarts: { ...r.dynastyStarts, skips: r.dynastyStarts.skips.slice(0, 10) },
+                keeperStarts: { ...r.keeperStarts, skips: r.keeperStarts.skips.slice(0, 10) },
                 autoDrafts: autoDraftsMeta(r.autoDrafts),
                 dispersal: dispersalMeta(r.dispersal),
                 chopAuctions: { ...r.chopAuctions, errors: r.chopAuctions.errors.slice(0, 10) },
@@ -228,13 +236,14 @@ export async function GET(request: NextRequest) {
         survivorStarts: tick.survivorStarts,
         redraftStarts: tick.redraftStarts,
         dynastyStarts: tick.dynastyStarts,
+        keeperStarts: tick.keeperStarts,
         autoDrafts: autoDraftsMeta(tick.autoDrafts),
         dispersal: dispersalMeta(tick.dispersal),
         ranAt: new Date().toISOString(),
       })
     }
 
-    return NextResponse.json({ ok: true, ...tick.summary, recovery: tick.recovery, mirror: tick.mirror, survivorStarts: tick.survivorStarts, redraftStarts: tick.redraftStarts, dynastyStarts: tick.dynastyStarts, autoDrafts: autoDraftsMeta(tick.autoDrafts), dispersal: dispersalMeta(tick.dispersal), ranAt: new Date().toISOString() })
+    return NextResponse.json({ ok: true, ...tick.summary, recovery: tick.recovery, mirror: tick.mirror, survivorStarts: tick.survivorStarts, redraftStarts: tick.redraftStarts, dynastyStarts: tick.dynastyStarts, keeperStarts: tick.keeperStarts, autoDrafts: autoDraftsMeta(tick.autoDrafts), dispersal: dispersalMeta(tick.dispersal), ranAt: new Date().toISOString() })
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: err instanceof Error ? err.message : 'draft-tick failed' },

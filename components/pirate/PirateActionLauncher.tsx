@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Anchor, ChevronRight, Shield, Trophy } from 'lucide-react'
+import { Anchor, ChevronRight, Crown, Shield, Trophy } from 'lucide-react'
 import { AppModal } from '@/components/ui/AppModal'
 import { piratePromptFocus, takePiratePrompt, type PirateWeekActionLike } from '@/lib/pirate/weekPrompt'
 import { PirateDeckPreview } from './PirateDeckPreview'
@@ -21,6 +21,8 @@ type Props = {
 type Week = {
   action?: PirateWeekActionLike
   previousChampion?: { season: number; championName: string | null } | null
+  /** This season's champion, once the title game has a winner. */
+  champion?: { season: number; championName: string | null } | null
 }
 
 export function PirateActionLauncher(props: Props) {
@@ -109,6 +111,8 @@ function Launcher({ leagueId, primary, live, home, onSelectTab, onExampleComplet
     </nav>
   )
   const champion = week?.previousChampion
+  // The season just won comes first: once it has a champion, that is the news, and last season's is in League history.
+  const crowned = week?.champion?.championName ? week.champion : null
   return (
     <>
       {home ? <section className="pr-home" aria-label="This week in Pirate League">
@@ -122,7 +126,10 @@ function Launcher({ leagueId, primary, live, home, onSelectTab, onExampleComplet
         </div>
         {!live && <div className="pr-home-links"><PirateDeckPreview leagueId={leagueId} /></div>}
         {live && <div className="pr-home-links">
-          {onSelectTab && champion?.championName && <button type="button" data-testid="previous-pirate-champion" onClick={() => onSelectTab?.('legacy')}>
+          {onSelectTab && crowned && <button type="button" data-testid="pirate-champion" onClick={() => onSelectTab?.('standings')}>
+            <Crown size={15} aria-hidden /> {crowned.season} Pirate champion · {crowned.championName} · See the bracket
+          </button>}
+          {onSelectTab && !crowned && champion?.championName && <button type="button" data-testid="previous-pirate-champion" onClick={() => onSelectTab?.('legacy')}>
             <Trophy size={15} aria-hidden /> {champion.season} Pirate champion · {champion.championName} · League history
           </button>}
           <button type="button" onClick={() => onSelectTab ? onSelectTab('pirate') : setDeck(true)}>Open Pirate Deck <ChevronRight size={14} aria-hidden /></button>

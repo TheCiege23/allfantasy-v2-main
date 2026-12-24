@@ -165,6 +165,23 @@ async function loadFallbackCandidates(leagueId: string, sport: string): Promise<
 }
 
 /**
+ * The clock's own best-available choice for the team on the clock, for a forced pick. Never throws: any
+ * failure (no pool yet, a draft that is not this team's turn) leaves the forced pick to the plain list.
+ * Loaded on demand because only this one control needs the chooser.
+ */
+async function bestAvailableForForcedPick(leagueId: string, onClockRosterId: string): Promise<AutoPickCandidate | null> {
+  try {
+    const { resolveBestAvailableAutopickCandidate } = await import('@/lib/live-draft-engine/autopickBestAvailableSubmit')
+    const best = await resolveBestAvailableAutopickCandidate(leagueId, onClockRosterId)
+    if (!best?.playerName || !best.position) return null
+    return { playerName: best.playerName, position: best.position, team: best.team ?? null, playerId: best.playerId ?? null, byeWeek: best.byeWeek ?? null }
+  } catch (err) {
+    console.warn('[draft/controls] best-available choice unavailable for a forced pick; using the plain list', err)
+    return null
+  }
+}
+
+/**
  * Every commissioner control that succeeds is written to the league log with who did it
  * (lib/draft-room/commissionerDraftActions.ts). Timer ticks are automation and are not.
  */
@@ -590,6 +607,14 @@ async function handleDraftControl(
       }
 
       if (!useAiQueueMode) {
+        /*
+         * First the player the expired clock would have taken (ADP, then this league's projections, the team's
+         * needs, players already on a roster left out). The list below is only the net under it: outside the
+         * NFL it carries no ranking at all, so a forced pick with an empty queue took the first name in the
+         * alphabet in the other six sports.
+         */
+        const best = await bestAvailableForForcedPick(leagueId, onClockRosterId)
+        if (best) pushCandidate(best)
         const league = await prisma.league.findUnique({
           where: { id: leagueId },
           select: { sport: true },

@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth'
 import { assertLeagueCommissioner } from '@/lib/league/league-access'
 import { isPirateLeague } from '@/lib/pirate/rules'
 import {
+  commissionerRestorePirateClaim,
   commissionerRetryPirateClaim,
   commissionerReversePirateClaim,
   commissionerRulePirateLineup,
@@ -30,6 +31,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
     } else if (body.action === 'void') {
       if (typeof body.reason !== 'string') throw new Error('A reason is required.')
       claim = await commissionerVoidPirateClaim({ leagueId, claimId, actorUserId, reason: body.reason })
+    } else if (body.action === 'restore') {
+      if (typeof body.reason !== 'string') throw new Error('A reason is required.')
+      claim = await commissionerRestorePirateClaim({ leagueId, claimId, actorUserId, reason: body.reason })
+      return NextResponse.json({ claim, message: 'Steal reopened. We’re letting both managers know.' })
     } else if (body.action === 'retry') {
       claim = await commissionerRetryPirateClaim({ leagueId, claimId, actorUserId })
     } else if (body.action === 'reverse') {
