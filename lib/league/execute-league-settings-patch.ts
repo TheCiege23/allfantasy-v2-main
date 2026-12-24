@@ -109,6 +109,7 @@ import { playoffFitOverflow, playoffFitOverflowMessage, type PlayoffFitChange } 
 import { MAX_PLAYOFF_TEAMS } from '@/lib/playoff-runtime/playoffFit'
 import { playoffStartWeekCapRefusal, regularSeasonCapApplies, settingsMergeCapRefusal } from '@/lib/redraft/regularSeasonCap'
 import { noPlayoffsPatchRefusal } from '@/lib/playoff-settings/noPlayoffFormats'
+import { faabBudgetRefusal, readFaabBudget } from '@/lib/waiver-wire/faabBudgetLimit'
 import { planSeasonPlayoffStartSync, type PlayoffStartSyncPlan } from '@/lib/schedule-runtime/seasonPlayoffStartSync'
 import { applySeasonPlayoffStartSync, loadCurrentSeasonForPlayoffSync } from '@/lib/schedule-runtime/seasonPlayoffStartSyncApply'
 import { MID_SEASON_CONFIRMATION_CODE, hasMidSeasonConfirmation } from '@/lib/league/midSeasonConfirmation'
@@ -400,6 +401,14 @@ export async function executeLeagueSettingsPatch(
   // start week saved here used to cut the guillotine season to that week; any CHANGE to a playoff field is refused.
   const noPlayoffsRefusal = noPlayoffsPatchRefusal(league, body as Record<string, unknown>)
   if (noPlayoffsRefusal) return jsonError(noPlayoffsRefusal, 400)
+
+  // The FAAB budget, for every league that bids (lib/waiver-wire/faabBudgetLimit.ts). Nothing here checked it, so a
+  // half-typed or oversized number reached every team's balance. Null still means "no budget on file".
+  if (body.waiverBudget != null) {
+    const budget = readFaabBudget(body.waiverBudget)
+    if (!budget.ok) return jsonError(faabBudgetRefusal(), 400)
+    ;(body as Record<string, unknown>).waiverBudget = budget.value
+  }
 
   // The hub's waiver options (lib/waiver-wire/hub-waiver-options.ts): the minimum bid is checked
   // against the budget this save leaves in place; the option keys are written after the columns.

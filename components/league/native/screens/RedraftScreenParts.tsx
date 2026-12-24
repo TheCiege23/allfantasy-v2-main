@@ -1,5 +1,6 @@
 'use client'
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import { CrownBonusNote } from './CrownBonusNote'
 import type { UserLeague } from '@/app/dashboard/types'
@@ -129,12 +130,12 @@ export function RedraftWaiverHeader({ claimType, faab, faabRemaining, runLabel, 
   const cells: ReactNode[] = []
   if (claimType) cells.push(<div key="type"><dt>Claim type</dt><dd data-testid="redraft-waiver-claim-type">{claimType}</dd></div>)
   // A balance with no known budget is still real: show it, without the bar it cannot draw.
-  if (!faab && faabRemaining != null) cells.push(<div key="faab"><dt>FAAB left</dt><dd className="nls-rd-faab" data-testid="redraft-waiver-faab">${faabRemaining}</dd></div>)
+  if (!faab && faabRemaining != null) cells.push(<div key="faab"><dt>FAAB left</dt><dd className="nls-rd-faab" data-testid="redraft-waiver-faab">{formatFaab(faabRemaining)}</dd></div>)
   if (faab)
     cells.push(
       <div key="faab">
         <dt>FAAB budget</dt>
-        <dd className="nls-rd-faab" data-testid="redraft-waiver-faab">${faab.remaining}<small> / ${faab.budget}</small></dd>
+        <dd className="nls-rd-faab" data-testid="redraft-waiver-faab">{formatFaab(faab.remaining)}<small> / {formatFaab(faab.budget)}</small></dd>
         <span className="nls-rd-meter" role="meter" aria-label="FAAB left" aria-valuemin={0} aria-valuemax={faab.budget} aria-valuenow={Math.min(faab.budget, Math.max(0, faab.remaining))}><i style={{ width: `${faab.pct}%` }} /></span>
       </div>,
     )

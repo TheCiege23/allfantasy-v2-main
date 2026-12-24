@@ -4,6 +4,7 @@ import { useState } from 'react'
 import type { SeasonBlueprint } from '@/lib/tournament/seasonBlueprint'
 import { assessSeasonRules, defaultSeasonRules, SEASON_DRAFT_DEADLINE_POLICY, type SeasonDraftOverride, type SeasonRules } from '@/lib/tournament/seasonRules'
 import { buildSeasonLeagueLayout } from '@/lib/tournament/seasonLeagueLayout'
+import { MAX_FAAB_BUDGET } from '@/lib/waiver-wire/faabBudgetLimit'
 
 const field = 'min-h-11 w-full rounded-xl border border-white/20 bg-slate-900 px-3 py-2 text-white'
 const utcInput = (value: string) => value ? new Date(value).toISOString().slice(0, 16) : ''
@@ -76,7 +77,7 @@ export function SeasonPlayingRulesEditor({ config, onChange }: { config: SeasonB
       </div>}
       <details><summary className="min-h-11 cursor-pointer py-2 text-cyan-200">Waivers, trades and score corrections</summary><div className="space-y-3">
         <label className="block">Waiver system<select className={field} value={r.waivers.mode} onChange={e => update('waivers', { ...r.waivers, mode: e.target.value as SeasonRules['waivers']['mode'] })}><option value="faab">FAAB</option><option value="rolling_priority">Rolling priority</option></select></label>
-        <label className="block">FAAB budget per stage<input className={field} type="number" min={0} max={1000} value={r.waivers.budget} onChange={e => update('waivers', { ...r.waivers, budget: Number(e.target.value) })} /></label>
+        <label className="block">FAAB budget per stage<input className={field} type="number" min={0} max={MAX_FAAB_BUDGET} value={r.waivers.budget} onChange={e => update('waivers', { ...r.waivers, budget: Number(e.target.value) })} /></label>
         <label className="block">Daily waiver processing hour (UTC)<input className={field} type="number" min={0} max={23} value={r.waivers.processingHourUtc} onChange={e => update('waivers', { ...r.waivers, processingHourUtc: Number(e.target.value) })} /></label>
         <label className="block">Dropped-player waiver hold (hours)<input className={field} type="number" min={0} max={72} value={r.waivers.holdHours} onChange={e => update('waivers', { ...r.waivers, holdHours: Number(e.target.value) })} /></label>
         {config.trades && <><label className="block">Trade deadline hours before each qualifier cut<input className={field} type="number" min={1} max={168} value={r.tradeDeadlineHoursBeforeCut} onChange={e => update('tradeDeadlineHoursBeforeCut', Number(e.target.value))} /></label><label className="block">Trade review hours<input className={field} type="number" min={0} max={72} value={r.tradeReviewHours} onChange={e => update('tradeReviewHours', Number(e.target.value))} /></label></>}

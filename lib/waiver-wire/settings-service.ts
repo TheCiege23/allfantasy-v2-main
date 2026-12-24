@@ -9,7 +9,7 @@ import {
   parseWaiverEngineConfig,
   type WaiverEngineConfigJson,
 } from "./waiver-engine-config"
-import { faabBudgetRebaseApplies, rebaseFaabBalancesForBudgetChange } from "./faabBudgetRebase"
+import { copyFaabBudgetToSurvivorGuillotineRules, faabBudgetRebaseApplies, rebaseFaabBalancesForBudgetChange } from "./faabBudgetRebase"
 import { defaultProcessingDaysList, resolveFreeAgentUnlockBehavior } from "./free-agent-unlock"
 import {
   readFaabRolloverRule,
@@ -338,6 +338,11 @@ export async function upsertLeagueWaiverSettings(
     await rebaseFaabBalancesForBudgetChange(leagueId, fallbackFaabBudget ?? null, data.faabBudget ?? null).catch((err) => {
       console.warn("[waiver-settings] FAAB balance rebase failed", { leagueId, error: err instanceof Error ? err.message : String(err) })
     })
+    if (variant === "survivor_guillotine") {
+      await copyFaabBudgetToSurvivorGuillotineRules(leagueId, data.faabBudget ?? null).catch((err) => {
+        console.warn("[waiver-settings] Survivor Guilly budget copy failed", { leagueId, error: err instanceof Error ? err.message : String(err) })
+      })
+    }
   }
   // Best-effort: the settings row is saved; a failed seed must not fail the save.
   await seedNullFaabBalances(leagueId).catch((err) => {

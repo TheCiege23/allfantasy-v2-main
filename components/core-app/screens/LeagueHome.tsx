@@ -1,5 +1,6 @@
 'use client'
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { LeagueFormatFaqLink } from '@/components/league/LeagueFormatFaqLink'
 
 import { MemberStatusCard } from '@/components/league-home/MemberStatusCard'
@@ -107,7 +108,7 @@ function HomeKpiRow({
       {kpis.faab ? (
         <div className="af-card af-lh-kpi" data-kpi="faab">
           <span className="af-label">{m.kpiFaab}</span>
-          <strong className="af-num af-lh-kpi-value">${kpis.faab.remaining}</strong>
+          <strong className="af-num af-lh-kpi-value">{formatFaab(kpis.faab.remaining)}</strong>
           <span className="af-lh-kpi-sub">{m.kpiFaabNote}</span>
         </div>
       ) : null}
@@ -1054,7 +1055,7 @@ export function LeagueHome({
                         are broke.
                       */}
                       {data.faabEnabled === true ? <span className="af-standings-faab af-num">
-                        {t.faabRemaining == null ? '\u2014' : `$${t.faabRemaining}`}
+                        {t.faabRemaining == null ? '\u2014' : formatFaab(t.faabRemaining)}
                       </span> : null}
                     </li>
                   ))}
@@ -1278,7 +1279,7 @@ export function LeagueHome({
                           and show nothing at all -- an unrecorded bid and a $0
                           bid are different facts, and $0 is a real, common bid.
                         */}
-                        {b.bid != null ? <span className="af-buzz-bid">${b.bid}</span> : null}
+                        {b.bid != null ? <span className="af-buzz-bid">{formatFaab(b.bid)}</span> : null}
                       </span>
                       {/*
                         A trade's grade: one letter per team, from THE grade (the Trade Center's

@@ -11,6 +11,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
+import { faabBudgetRefusal, readFaabBudget } from '@/lib/waiver-wire/faabBudgetLimit'
 import { logTournamentAudit } from '@/lib/tournament-mode/TournamentAuditService'
 import { hasAfCommissionerPlan } from '@/lib/entitlements/afCommissionerPlan'
 import { LEAGUE_CUSTOM_SKIN_SETTINGS_KEY, isLeagueCustomSkin, readLeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
@@ -20,7 +21,6 @@ export const runtime = 'nodejs'
 
 const NAME_MAX = 120
 const DESCRIPTION_MAX = 1500
-const FAAB_MAX = 10_000
 const BENCH_MAX = 20
 const ADV_MAX = 12
 const BUBBLE_SIZE_MAX = 64
@@ -114,9 +114,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ to
 
   // ---- Advancement defaults (safe to edit while locked but never mid-elimination) ----
   if (body.faabBudgetDefault != null) {
-    const v = clampInt(body.faabBudgetDefault, 0, FAAB_MAX)
-    if (v != null && v !== currentSettings.faabBudgetDefault) {
-      settings.faabBudgetDefault = v
+    // Refused, not rounded down to the limit: the save would report a number the commissioner did not type.
+    const budget = readFaabBudget(body.faabBudgetDefault)
+    if (!budget.ok) return NextResponse.json({ error: faabBudgetRefusal() }, { status: 400 })
+    if (budget.value !== currentSettings.faabBudgetDefault) {
+      settings.faabBudgetDefault = budget.value
       changed.push('faabBudgetDefault')
     }
   }

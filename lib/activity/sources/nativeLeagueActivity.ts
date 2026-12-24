@@ -1,3 +1,4 @@
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import "server-only"
 
 import { prisma } from "@/lib/prisma"
@@ -185,7 +186,7 @@ export async function collectNativeLeagueActivity(ctx: ActivitySourceContext): P
 
     const describeAsset = (item: { itemType: string; itemReference: string | null; faabAmount: number | null }): string => {
       if (item.itemType === "player") return item.itemReference ? playerNames.get(item.itemReference) ?? "a player" : "a player"
-      if (item.itemType === "faab") return item.faabAmount != null ? `$${item.faabAmount} FAAB` : "FAAB"
+      if (item.itemType === "faab") return item.faabAmount != null ? `${formatFaab(item.faabAmount)} FAAB` : "FAAB"
       if (item.itemType.endsWith("_pick")) return "a draft pick"
       return "an asset"
     }

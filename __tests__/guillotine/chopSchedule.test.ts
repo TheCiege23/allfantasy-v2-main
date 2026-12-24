@@ -64,9 +64,11 @@ describe('describeSchedule', () => {
       expect(normalizeAdvanced({ faab: { mode: 'unchanged', amount: 999 } })).toMatchObject({ ok: true, value: { faab: { mode: 'unchanged', amount: 0 } } })
     })
     it('refuses a bad mode, a $0 top-up, fractions and amounts over the cap', () => {
-      for (const faab of [{ mode: 'double', amount: 5 }, { mode: 'add', amount: 0 }, { mode: 'set', amount: 2.5 }, { mode: 'set', amount: 10_001 }, { mode: 'add', amount: '5' }, 'add']) {
+      for (const faab of [{ mode: 'double', amount: 5 }, { mode: 'add', amount: 0 }, { mode: 'set', amount: 2.5 }, { mode: 'set', amount: 1_000_001 }, { mode: 'add', amount: '5' }, 'add']) {
         expect(normalizeAdvanced({ faab })).toEqual({ ok: false, error: 'bad_faab' })
       }
+      // The same $1,000,000 limit as the league's budget.
+      expect(normalizeAdvanced({ faab: { mode: 'set', amount: 1_000_000 } })).toMatchObject({ ok: true, value: { faab: { mode: 'set', amount: 1_000_000 } } })
     })
     it('a FAAB rule alone is not the default season', () => {
       expect(isDefault(rules({ faab: { mode: 'add', amount: 10 } }))).toBe(false)

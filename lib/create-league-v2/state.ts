@@ -176,6 +176,11 @@ export interface CreateLeagueV2State {
    * null means the league is not King of the Hill (`isKingOfTheHillSelected`).
    */
   kingOfTheHill?: KothWizardRules | null
+  /**
+   * The FAAB budget as typed. Absent or empty = the format's default. Read it through
+   * `createFaabBudget` (./faabBudget), which also says whether this league bids at all.
+   */
+  faabBudgetText?: string
   sport: SupportedSport
   /** Soccer-only: MLS vs European data pipeline. */
   soccerPipeline: SoccerPipeline | null

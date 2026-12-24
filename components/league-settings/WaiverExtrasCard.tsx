@@ -9,6 +9,7 @@ import { useState } from 'react'
 import { SettingsSwitch } from '@/components/league-settings/SettingsSwitch'
 import { upgradePathForPlan } from '@/lib/monetization/upgradeDestination'
 import { defaultWaiverExtras, type WaiverExtras } from '@/lib/waivers/waiverExtras'
+import { MAX_FAAB_BUDGET, formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
 const hourLabel = (h: number) => (h === 0 || h === 24 ? '12 AM' : h === 12 ? '12 PM' : h < 12 ? `${h} AM` : `${h - 12} PM`)
@@ -107,7 +108,7 @@ export function WaiverExtrasCard({
           <p className={HINT}>Every team gets extra FAAB at the start of a week you choose — for example $25 at the trade deadline.</p>
           {x.faabRefills.map((r, i) => (
             <div key={`${r.week}-${i}`} className="flex items-center gap-2 text-[12px] text-white/80">
-              Week {r.week}: +${r.amount}
+              Week {r.week}: +{formatFaab(r.amount)}
               <button type="button" disabled={!canEdit} onClick={() => update({ ...x, faabRefills: x.faabRefills.filter((_, j) => j !== i) })} className="text-white/50 underline">
                 Remove
               </button>
@@ -148,8 +149,8 @@ function RefillAdder({ disabled, onAdd }: { disabled: boolean; onAdd: (r: { week
       Week
       <input type="number" min={1} max={30} value={week} disabled={disabled} onChange={(e) => setWeek(Number(e.target.value) || 1)} className={`${INPUT} w-16`} aria-label="Refill week" />
       +$
-      <input type="number" min={1} max={10000} value={amount} disabled={disabled} onChange={(e) => setAmount(Number(e.target.value) || 1)} className={`${INPUT} w-20`} aria-label="Refill amount" />
-      <button type="button" disabled={disabled} onClick={() => onAdd({ week: Math.max(1, Math.min(30, week)), amount: Math.max(1, amount) })} className="rounded-lg bg-white/10 px-3 py-1.5 font-semibold text-white disabled:opacity-40" data-testid="waiver-extras-add-refill">
+      <input type="number" min={1} max={MAX_FAAB_BUDGET} value={amount} disabled={disabled} onChange={(e) => setAmount(Number(e.target.value) || 1)} className={`${INPUT} w-28`} aria-label="Refill amount" />
+      <button type="button" disabled={disabled} onClick={() => onAdd({ week: Math.max(1, Math.min(30, week)), amount: Math.max(1, Math.min(MAX_FAAB_BUDGET, Math.round(amount))) })} className="rounded-lg bg-white/10 px-3 py-1.5 font-semibold text-white disabled:opacity-40" data-testid="waiver-extras-add-refill">
         Add refill
       </button>
     </div>

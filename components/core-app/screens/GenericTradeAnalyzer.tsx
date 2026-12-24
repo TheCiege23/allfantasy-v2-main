@@ -4,6 +4,7 @@ import { TradeTranslationStatus } from './TradeTranslationStatus'
 import { TopicTip } from '@/components/core-app/TopicTip'
 
 import { useEffect, useState } from 'react'
+import { MAX_FAAB_BUDGET } from '@/lib/waiver-wire/faabBudgetLimit'
 import type { ChangeEvent } from 'react'
 import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
 import { TradeEvidencePanel } from './TradeEvidencePanel'
@@ -397,7 +398,7 @@ export function GenericTradeAnalyzer({ viewerId, initialSport = 'NFL' }: { viewe
         <div className="af-tc-generic-pick" data-testid="generic-faab-row">
           <strong>{copy("Add FAAB")}</strong>
           <label>{copy("Amount ")}<input type="number" min={1} max={waiverBudget} value={faabAmount} onChange={(event) => setFaabAmount(event.target.value)} placeholder="25" /></label>
-          <label>{copy("League budget ")}<input type="number" min={1} max={10000} value={waiverBudget} onChange={(event) => { setWaiverBudget(Math.max(1, Math.min(10000, Number(event.target.value) || 100))); setResult(null) }} /></label>
+          <label>{copy("League budget ")}<input type="number" min={1} max={MAX_FAAB_BUDGET} value={waiverBudget} onChange={(event) => { setWaiverBudget(Math.max(1, Math.min(MAX_FAAB_BUDGET, Number(event.target.value) || 100))); setResult(null) }} /></label>
           <button type="button" onClick={() => addFaab('A')}>{copy("Add FAAB to A")}</button>
           <button type="button" onClick={() => addFaab('B')}>{copy("Add FAAB to B")}</button>
         </div>

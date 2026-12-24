@@ -4,6 +4,8 @@ import { useLeagueSectionData } from '@/hooks/useLeagueSectionData'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { waiverSettingsRequestSchema } from '@/lib/waiver-wire/settings-request'
+import { FaabBudgetInput } from '@/components/league-settings/FaabBudgetInput'
+import { faabBudgetRefusal, formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 
 type WaiverConfig = {
   waiver_type?: string
@@ -22,6 +24,8 @@ type WaiverConfig = {
   tiebreak_rule?: string | null
   instant_fa_after_clear?: boolean
 }
+
+const faabText = (budget: number | null | undefined) => (budget == null ? '—' : formatFaab(budget))
 
 type EditableWaiverForm = {
   waiverType: string
@@ -88,6 +92,8 @@ function LeagueWaiverSettingsPanel({ leagueId }: { leagueId: string }) {
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState<EditableWaiverForm | null>(null)
+  /** The box holds something that is not a budget: `form.faabBudget` is then the last one that was, never to be saved. */
+  const [budgetInvalid, setBudgetInvalid] = useState(false)
   const mounted = useRef(true)
   const savingRef = useRef(false)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
@@ -133,6 +139,7 @@ function LeagueWaiverSettingsPanel({ leagueId }: { leagueId: string }) {
 
   async function saveOverrides() {
     if (!form || savingRef.current || !canEdit) return
+    if (budgetInvalid && form.waiverType === 'faab') { toast.error(faabBudgetRefusal()); return }
     const validated = waiverSettingsRequestSchema.safeParse(form)
     if (!validated.success) { toast.error('Check waiver limits and processing time before saving'); return }
     savingRef.current = true
@@ -356,22 +363,18 @@ function LeagueWaiverSettingsPanel({ leagueId }: { leagueId: string }) {
             {form.waiverType === 'faab' && (
               <label className="text-xs text-white/70">
                 FAAB budget
-                <input
-                  type="number"
-                  min={0}
-                  value={form.faabBudget ?? ''}
-                  onChange={(e) =>
-                    setForm((prev) =>
-                      prev
-                        ? {
-                            ...prev,
-                            faabBudget: e.target.value === '' ? null : Math.max(0, Number(e.target.value) || 0),
-                          }
-                        : prev
-                    )
-                  }
+                <FaabBudgetInput
+                  value={form.faabBudget}
+                  onType={(reading) => {
+                    setBudgetInvalid(!reading.ok)
+                    if (reading.ok) setForm((prev) => (prev ? { ...prev, faabBudget: reading.value } : prev))
+                  }}
+                  onClear={() => {
+                    setBudgetInvalid(false)
+                    setForm((prev) => (prev ? { ...prev, faabBudget: null } : prev))
+                  }}
                   className="mt-1 w-full rounded border border-white/20 bg-black/40 px-2 py-1.5 text-xs text-white"
-                  data-testid="commissioner-waiver-faab-budget-input"
+                  testId="commissioner-waiver-faab-budget-input"
                 />
               </label>
             )}
@@ -395,6 +398,7 @@ function LeagueWaiverSettingsPanel({ leagueId }: { leagueId: string }) {
               type="button"
               onClick={() => {
                 setForm(toEditableForm(config))
+                setBudgetInvalid(false)
                 setEditing(false)
               }}
               data-testid="commissioner-waiver-cancel"
@@ -455,7 +459,7 @@ function LeagueWaiverSettingsPanel({ leagueId }: { leagueId: string }) {
         {isFaab && (
           <div>
             <dt className="text-white/50">FAAB budget</dt>
-            <dd className="text-white/90">{editing ? form.faabBudget ?? '—' : config.faab_budget ?? '—'}</dd>
+            <dd className="text-white/90">{faabText(editing ? form.faabBudget : config.faab_budget)}</dd>
           </div>
         )}
         {config.faab_reset_rules && (

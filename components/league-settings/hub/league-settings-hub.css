@@ -661,6 +661,16 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
 .af-lsh-quick { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 18px 4px; }
 .af-lsh-quick .af-lsh-pill[aria-pressed=true] { background: var(--lsh-accent); border-color: var(--lsh-accent-edge); color: var(--lsh-on-accent); }
 .af-lsh-sheet-actions { padding: 12px 18px 4px; }
+/* The typed amount above the quick picks (AmountEntry). The $ sits inside the box, so the number reads as money. */
+.af-lsh-amount { padding: 2px 18px 12px; border-bottom: 1px solid var(--lsh-hairline); }
+.af-lsh-amount-row { display: flex; gap: 10px; }
+.af-lsh-amount-box { position: relative; flex: 1 1 auto; min-width: 0; }
+.af-lsh-amount-box > span { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--lsh-muted); font: 800 18px/1 'JetBrains Mono', ui-monospace, monospace; pointer-events: none; }
+.af-lsh-amount .af-lsh-step-input { padding: 0 12px 0 32px; font-size: 20px; text-align: left; }
+.af-lsh-amount .af-lsh-step-input[aria-invalid=true] { border-color: var(--lsh-error-border); }
+.af-lsh-amount .af-lsh-btn { flex: none; min-width: 88px; min-height: 52px; font-size: 14px; }
+.af-lsh-amount-hint { margin: 8px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--lsh-muted); }
+.af-lsh-amount-hint[data-problem] { color: var(--lsh-bad); }
 .af-lsh-sheet-actions .af-lsh-btn, .af-lsh-sheet-confirm .af-lsh-btn { width: 100%; min-height: 48px; font-size: 14px; }
 .af-lsh-sheet-confirm { margin: 10px 18px 4px; padding: 12px; border-radius: 12px; border: 1px solid var(--lsh-confirm-border); background: var(--lsh-confirm-bg); }
 .af-lsh-sheet-confirm p { margin: 0 0 10px; font-size: 13px; line-height: 1.45; color: var(--lsh-warn); }

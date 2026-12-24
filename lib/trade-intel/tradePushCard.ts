@@ -7,6 +7,7 @@
  * trade through `completedSideLetter`, the email's own rule — so the picture and the inbox cannot
  * name different winners.
  */
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import type { TradeCard, TradeCardAsset } from '@/lib/push-notifications/tradeCard'
 import type { PendingTradeAsset } from '@/lib/provider-trades/scanPendingSleeperTrades'
 import type { GradedTrade, TradeSideGrade } from '@/lib/trade-intel/sleeperTradeGradeService'
@@ -19,7 +20,7 @@ function headshotId(playerId: string | null | undefined, isNfl: boolean): string
 }
 
 function pendingAsset(a: PendingTradeAsset, isNfl: boolean): TradeCardAsset {
-  if (a.faabAmount != null) return { n: `$${a.faabAmount} FAAB` }
+  if (a.faabAmount != null) return { n: `${formatFaab(a.faabAmount)} FAAB` }
   if (a.isPick) return { n: `${a.pickRound ?? a.playerName} pick`, d: 'Draft pick' }
   const d = [a.position, a.team].filter((v) => v && v !== '—').join(' · ')
   return { n: a.playerName, ...(d ? { d } : {}), ...(headshotId(a.playerId, isNfl) ? { id: a.playerId as string } : {}) }
@@ -64,7 +65,7 @@ function completedAssets(side: TradeSideGrade, isNfl: boolean): TradeCardAsset[]
     ...(headshotId(p.playerId, isNfl) ? { id: p.playerId } : {}),
   }))
   const picks = side.picksIn.map((p) => ({ n: p.resolved ? `${p.label} → ${p.resolved.name}` : `${p.label} pick`, d: 'Draft pick' }))
-  const faab = side.faabIn != null && side.faabIn > 0 ? [{ n: `$${side.faabIn} FAAB` }] : []
+  const faab = side.faabIn != null && side.faabIn > 0 ? [{ n: `${formatFaab(side.faabIn)} FAAB` }] : []
   return [...players, ...picks, ...faab]
 }
 

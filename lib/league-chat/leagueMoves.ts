@@ -14,6 +14,7 @@
  *
  * Pure: shared by the route, the conversation and the tests.
  */
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 
 type LeagueMoveKind = 'trade' | 'waiver' | 'roster_move'
 
@@ -122,7 +123,7 @@ export function moveVerb(move: LeagueMove): string {
 export function describeMove(move: LeagueMove): string {
   const names = (ps: LeagueMovePlayer[]) => ps.map((p) => p.name).join(', ')
   const parts = [`${moveActor(move)} ${moveVerb(move)}.`]
-  if (move.adds.length) parts.push(`Added ${names(move.adds)}${move.bid != null ? ` for $${move.bid}` : ''}.`)
+  if (move.adds.length) parts.push(`Added ${names(move.adds)}${move.bid != null ? ` for ${formatFaab(move.bid)}` : ''}.`)
   if (move.drops.length) parts.push(`Dropped ${names(move.drops)}.`)
   if (move.picks.length) parts.push(`Picks: ${move.picks.join(', ')}.`)
   return parts.join(' ')

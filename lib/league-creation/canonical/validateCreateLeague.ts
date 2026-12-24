@@ -35,6 +35,7 @@ import { isAllowedIdpDraftType, normalizeToSupportedSport, supportsIdpLeagueSpor
 import { normalizeConceptToFormat } from '@/lib/league-creation/canonical/normalizeConcept'
 import { KOTH_POINTS_ONLY_MESSAGE, KOTH_TEAM_COUNTS, checkKothCreateSetup, isKothScoringPreset } from '@/lib/king-of-the-hill/creation'
 import { checkRetiredConcept } from '@/lib/league-creation/retiredConcepts'
+import { MAX_FAAB_BUDGET, faabBudgetRefusal } from '@/lib/waiver-wire/faabBudgetLimit'
 import {
   isSurvivorCreationSportAvailable,
   isSurvivorCreationDraftMode,
@@ -97,7 +98,7 @@ const dynastyCreationChoicesSchema = z.object({
   regularSeasonWeeks: z.number().int().min(6).max(40).optional(),
   playoffTeamCount: z.number().int().min(2).max(32).optional(),
   waiverTypeRecommended: z.enum(['faab', 'rolling', 'reverse_standings']).optional(),
-  faabBudget: z.number().int().min(0).max(10000).optional(),
+  faabBudget: z.number().int().min(0).max(MAX_FAAB_BUDGET).optional(),
 }).passthrough()
 
 const SPORTS = z.enum(['NFL', 'NBA', 'MLB', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER'])
@@ -229,6 +230,12 @@ export function validateCreatePayload(
   }
 
   const formatId = normalized.formatId
+  // The FAAB budget can be sent for any format (createCanonicalLeagueInTransaction applies it where the league bids).
+  const faabBudget = data.conceptSetup?.faabBudget
+  if (faabBudget != null && !(typeof faabBudget === 'number' && Number.isInteger(faabBudget) && faabBudget >= 0 && faabBudget <= MAX_FAAB_BUDGET)) {
+    const message = faabBudgetRefusal()
+    return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.faabBudget', message }] }
+  }
   // King of the Hill: a Redraft or Keeper league with a crown (lib/king-of-the-hill/). Its own rules are
   // checked here; everything else below is the base format's, which is what `formatId` now names.
   const kingOfTheHill = normalized.aliasTags.includes('king_of_the_hill')

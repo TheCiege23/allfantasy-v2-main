@@ -16,6 +16,7 @@
  * Pure and dependency-light (zod only).
  */
 import { z } from 'zod'
+import { MAX_FAAB_BUDGET } from '@/lib/waiver-wire/faabBudgetLimit'
 
 export const WAIVER_EXTRAS_SETTINGS_KEY = 'af_waiver_extras' as const
 
@@ -32,7 +33,7 @@ const lockWindow = z
 const refill = z.object({
   /** League week the refill lands at the start of. */
   week: z.number().int().min(1).max(30),
-  amount: z.number().int().min(1).max(10_000),
+  amount: z.number().int().min(1).max(MAX_FAAB_BUDGET),
 })
 
 export const waiverExtrasSchema = z

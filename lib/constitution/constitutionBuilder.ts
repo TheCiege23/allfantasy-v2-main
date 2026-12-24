@@ -15,6 +15,7 @@
  * change applied by amendment rewrites the matching section the next time the builder runs; a
  * hand-edited section is the commissioner's words and is kept as written.
  */
+import { MAX_FAAB_BUDGET, formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 
 // ── Questions ───────────────────────────────────────────────────────────────
 
@@ -143,7 +144,7 @@ export function buildConstitution(f: LeagueFacts, a: ConstitutionAnswers): Const
 
   const waivers =
     (f.waiverType ?? '').toLowerCase() === 'faab'
-      ? `Waivers use FAAB: each team has $${n(f.waiverBudget) ?? 100} for the season${n(f.waiverMinBid) ? `, minimum bid $${n(f.waiverMinBid)}` : ', and $0 bids are allowed'}. Highest bid wins.`
+      ? `Waivers use FAAB: each team has ${formatFaab(n(f.waiverBudget) ?? 100)} for the season${n(f.waiverMinBid) ? `, minimum bid ${formatFaab(n(f.waiverMinBid) ?? 0)}` : ', and $0 bids are allowed'}. Highest bid wins.`
       : (f.waiverType ?? '').toLowerCase() === 'reverse_standings'
         ? 'Waiver priority follows reverse standings: the team with the worst record claims first.'
         : (f.waiverType ?? '').toLowerCase() === 'fcfs'
@@ -271,7 +272,7 @@ export const AMENDABLE: Record<string, Amendable> = {
   playoffTeams: { label: 'Playoff teams', kind: 'int', min: 2, max: 16 },
   playoffStartWeek: { label: 'Playoffs start week', kind: 'int', min: 10, max: 18 },
   medianGame: { label: 'Median game', kind: 'bool' },
-  waiverBudget: { label: 'FAAB budget', kind: 'int', min: 0, max: 10000 },
+  waiverBudget: { label: 'FAAB budget', kind: 'int', min: 0, max: MAX_FAAB_BUDGET },
   waiverMinBid: { label: 'FAAB minimum bid', kind: 'int', min: 0, max: 100 },
   irSlots: { label: 'IR slots', kind: 'int', min: 0, max: 10 },
   taxiSlots: { label: 'Taxi slots', kind: 'int', min: 0, max: 10 },

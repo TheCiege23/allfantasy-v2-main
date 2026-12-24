@@ -8,6 +8,7 @@
  * validate and route the values there. Pure; the write is in
  * lib/league/execute-league-settings-patch.ts.
  */
+import { MAX_FAAB_BUDGET, formatFaab } from './faabBudgetLimit'
 import { HOLD_HOURS_BY_POSITION_KEY, parseHoldHoursByPositionInput } from './hold-by-position'
 
 /** Hub patch keys. Each names "waiver" so the settings lock files it under the waivers group. */
@@ -52,8 +53,8 @@ export function weeklyResetSurvivorRefusal(options: HubWaiverOptions, isSurvivor
 /** The waiver types whose order is a priority list a weekly reset can rewrite. */
 export const PRIORITY_RESET_WAIVER_TYPES = ['rolling', 'standard'] as const
 
-/** The highest minimum bid accepted, matching the hub's FAAB budget ceiling. */
-const MAX_FAAB_MIN_BID = 10_000
+/** The highest minimum bid accepted, matching the FAAB budget ceiling. */
+const MAX_FAAB_MIN_BID = MAX_FAAB_BUDGET
 
 export function readHubTiebreakRule(stored: string | null | undefined): HubTiebreakRule {
   const v = String(stored ?? '').trim().toLowerCase()
@@ -199,7 +200,7 @@ export function parseHubWaiverOptions(
     }
     const budget = ctx.budget
     if (typeof budget === 'number' && Number.isFinite(budget) && min > budget) {
-      return { ok: false, error: `The minimum bid cannot be more than the FAAB budget ($${budget}).` }
+      return { ok: false, error: `The minimum bid cannot be more than the FAAB budget (${formatFaab(budget)}).` }
     }
   }
 

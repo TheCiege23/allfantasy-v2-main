@@ -1,5 +1,6 @@
 'use client'
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import type { ReactNode } from 'react'
 import { useMemo } from 'react'
 import type { UserLeague } from '@/app/dashboard/types'
@@ -134,7 +135,7 @@ export function LeagueRulesSummarySection({
       <div>
         <SectionLabel>{t('lsPanel.rules.waiversBudget')}</SectionLabel>
         <SummaryRow label={t('lsPanel.waiverType')} value={waiverTypeText(waiverType, t)} />
-        <SummaryRow label={t('lsPanel.rules.budget')} value={waiverBudget != null ? `$${waiverBudget}` : '—'} />
+        <SummaryRow label={t('lsPanel.rules.budget')} value={waiverBudget != null ? formatFaab(Number(waiverBudget)) : '—'} />
         {waiverTime != null ? (
           <SummaryRow label={t('lsPanel.rules.waiverTime')} value={String(waiverTime)} />
         ) : null}

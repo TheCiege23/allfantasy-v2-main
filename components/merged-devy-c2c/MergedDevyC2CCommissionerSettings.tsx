@@ -5,6 +5,7 @@
  */
 
 import { useEffect, useState } from 'react'
+import { FaabBudgetInput } from '@/components/league-settings/FaabBudgetInput'
 
 import { BASKETBALL_C2C_RULE, basketballC2CScoringBlocked } from '@/lib/c2c/basketballC2CRules'
 
@@ -363,15 +364,19 @@ export function MergedDevyC2CCommissionerSettings({ leagueId }: MergedDevyC2CCom
           {config.collegeFAABSeparate && (
             <label className="block text-sm text-white/80">
               <span className="block text-white/50">College FAAB budget</span>
-              <input
-                type="number"
-                min={0}
+              <FaabBudgetInput
                 className="mt-1 w-full rounded border border-white/20 bg-white/5 px-2 py-1.5 text-white"
-                value={config.collegeFAABBudget ?? ''}
-                onChange={(e) => setConfig((c) => (c ? { ...c, collegeFAABBudget: e.target.value === '' ? null : Number(e.target.value) } : null))}
-                onBlur={() => patch({ collegeFAABBudget: config.collegeFAABBudget ?? null })}
+                value={config.collegeFAABBudget ?? null}
+                onCommit={(collegeFAABBudget) => {
+                  setConfig((c) => (c ? { ...c, collegeFAABBudget } : null))
+                  void patch({ collegeFAABBudget })
+                }}
+                onClear={() => {
+                  setConfig((c) => (c ? { ...c, collegeFAABBudget: null } : null))
+                  void patch({ collegeFAABBudget: null })
+                }}
                 disabled={saving}
-                placeholder="Optional"
+                testId="c2c-college-faab-budget"
               />
             </label>
           )}

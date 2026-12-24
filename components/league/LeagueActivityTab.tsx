@@ -1,5 +1,6 @@
 'use client'
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { useEffect, useMemo, useState } from 'react'
 import type { LeagueMove, LeagueMovePlayer } from '@/lib/league-chat/leagueMoves'
 import { POSITION_COLORS } from '@/lib/league-labels/catalog'
@@ -246,7 +247,7 @@ export function LeagueActivityTab({ leagueId }: { leagueId: string }) {
                       <span className="block text-[13px]" style={{ color: T.muted }}>
                         {paired && m.league ? <span data-testid="league-activity-item-league">{m.league.label} · {m.league.name} · </span> : null}
                         {when(m.occurredAt)}
-                        {m.bid != null ? ` · $${m.bid} bid` : ''}
+                        {m.bid != null ? ` · ${formatFaab(m.bid)} bid` : ''}
                       </span>
                     </span>
                     <span className="ml-auto shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold" style={{ borderColor: tagColor, color: tagColor }}>

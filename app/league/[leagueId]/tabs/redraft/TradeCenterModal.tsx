@@ -1,5 +1,6 @@
 'use client'
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AppModal } from '@/components/ui/AppModal'
 import { buildTradeValueSnapshot, type EnrichedTradeAsset } from '@/lib/trade-value/snapshot'
@@ -1058,7 +1059,7 @@ function SummarySide({
           {players.map((p) => (
             <li key={p.id}>{p.playerName}</li>
           ))}
-          {faab > 0 ? <li>${faab} FAAB</li> : null}
+          {faab > 0 ? <li>{formatFaab(faab)} FAAB</li> : null}
         </ul>
       )}
     </div>
@@ -1083,7 +1084,7 @@ function ReviewSide(props: { label: string; players: RedraftRosterPlayerClient[]
               </span>
             </li>
           ))}
-          {props.faab > 0 ? <li className="text-emerald-300">${props.faab} FAAB</li> : null}
+          {props.faab > 0 ? <li className="text-emerald-300">{formatFaab(props.faab)} FAAB</li> : null}
         </ul>
       )}
     </div>

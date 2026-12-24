@@ -15,6 +15,7 @@
  * fielding nobody on the strength of our own parse failure.
  */
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import type { ManagerHealthRow, ManagerHealthStatus } from '@/lib/commissioner-hub/managerHealth'
 import { useInactiveFlagRecord } from '@/components/core-app/useAdviceRecord'
 
@@ -140,7 +141,7 @@ function ManagerHealthTable({ rows, flagRecord = false }: { rows: ManagerHealthR
                   <td className="af-num">{row.trades}</td>
                   {showFaab ? (
                     <td className="af-num" data-testid="manager-faab">
-                      {row.faabRemaining == null ? '—' : `$${row.faabRemaining}`}
+                      {row.faabRemaining == null ? '—' : formatFaab(row.faabRemaining)}
                     </td>
                   ) : null}
                   <td style={{ color: 'var(--muted)' }}>{ago(row.lastActionAt)}</td>

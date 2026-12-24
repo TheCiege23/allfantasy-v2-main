@@ -6,6 +6,7 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { getEffectiveLeagueWaiverSettings, upsertLeagueWaiverSettings } from "@/lib/waiver-wire"
+import { faabBudgetRefusal, readFaabBudget } from "@/lib/waiver-wire/faabBudgetLimit"
 import { buildWriteAuthorityEnvelope } from "@/lib/league/write-authority"
 import { loadDailyTransactionPolicy } from "@/lib/waiver-wire/daily-schedule-gate"
 import { loadWaiverPhasePolicy } from "@/lib/waiver-wire/season-phase-gate"
@@ -86,6 +87,13 @@ export async function PUT(req: NextRequest, props: { params: Promise<{ leagueId:
   if (kothRefusesWaiverType(league, body.waiverType)) {
     return NextResponse.json({ error: KOTH_FAAB_ONLY_MESSAGE, code: KOTH_FAAB_ONLY_CODE }, { status: 400 })
   }
+  // The one FAAB budget limit (lib/waiver-wire/faabBudgetLimit.ts); this route passed the number straight through.
+  let faabBudget = body.faabBudget
+  if (faabBudget != null) {
+    const budget = readFaabBudget(faabBudget)
+    if (!budget.ok) return NextResponse.json({ error: faabBudgetRefusal() }, { status: 400 })
+    faabBudget = budget.value
+  }
   const settings = await upsertLeagueWaiverSettings(leagueId, {
     waiverType: body.waiverType,
     processingDayOfWeek: body.processingDayOfWeek,
@@ -95,7 +103,7 @@ export async function PUT(req: NextRequest, props: { params: Promise<{ leagueId:
     claimLimitPerRun: body.claimLimitPerRun,
     processingDays: body.processingDays,
     freeAgentWindowRules: body.freeAgentWindowRules,
-    faabBudget: body.faabBudget,
+    faabBudget,
     faabResetDate: body.faabResetDate,
     faabResetType: body.faabResetType,
     tiebreakRule: body.tiebreakRule,

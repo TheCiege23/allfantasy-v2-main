@@ -1,3 +1,4 @@
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { defineMessages } from '@/lib/i18n/messages'
 
 /**
@@ -42,7 +43,7 @@ export const waiverLineupBoardMessages = defineMessages({
     addedTitle: (leagues: number, active: number) => `Added in ${leagues} of the ${active} synced Sleeper leagues with a pickup in the last 7 days`,
     bidTitle: 'Suggested bid by the Waiver intelligence rule below: budget × his market value ÷ the anchor, capped at 60% of the budget',
     bid: 'bid',
-    overYourLeft: (remaining: number) => ` · over your $${remaining} left`,
+    overYourLeft: (remaining: number) => ` · over your ${formatFaab(remaining)} left`,
     over: 'over',
     fillsEmptySlot: 'fills an empty slot',
     rosterNeedsLabel: 'What your roster needs',
@@ -93,7 +94,7 @@ export const waiverLineupBoardMessages = defineMessages({
     addedTitle: (leagues: number, active: number) => `Fichado en ${leagues} de las ${active} ligas de Sleeper sincronizadas con altas en los últimos 7 días`,
     bidTitle: 'Oferta sugerida con la regla de Inteligencia de agentes libres de abajo: presupuesto × su valor de mercado ÷ el ancla, con un tope del 60% del presupuesto',
     bid: 'oferta',
-    overYourLeft: (remaining) => ` · más que tus $${remaining} restantes`,
+    overYourLeft: (remaining) => ` · más que tus ${formatFaab(remaining)} restantes`,
     over: 'en lugar de',
     fillsEmptySlot: 'ocupa un puesto vacío',
     rosterNeedsLabel: 'Lo que necesita tu plantilla',

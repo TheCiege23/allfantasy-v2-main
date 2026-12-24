@@ -1,3 +1,4 @@
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { toPrismaJsonInput } from "@/lib/prisma-json"
 /**
  * [UPDATED] lib/tournament-mode/TournamentAdvancementService.ts
@@ -372,7 +373,7 @@ export async function condenseRound(
         `Round ${fromRoundIndex} is complete. ${totalAdvancing} players advance to ${phaseName}.`,
         `${eliminatedRosterIds.length} player(s) have been eliminated.`,
         leagueIds.length > 0 ? `${leagueIds.length} new league(s) created.` : '',
-        settings.faabResetByRound ? `FAAB budgets reset to $${faabBudget}.` : '',
+        settings.faabResetByRound ? `FAAB budgets reset to ${formatFaab(faabBudget)}.` : '',
         `Bench spots: ${benchSpots}. No IR.`,
         redraftResult.scheduled > 0 ? `${redraftResult.scheduled} redraft(s) scheduled — check your league for draft room details.` : '',
       ].filter(Boolean).join(' '),

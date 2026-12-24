@@ -32,6 +32,7 @@ import type { CommissionerSnapshotData } from '@/lib/core-app/commissioner/snaps
 import { readHealthSummary } from './hubHealthFetch'
 import { leagueOpsViewsFor, opsExtrasOf, type LeagueOpsData, type LeagueOpsView } from '@/lib/league-settings-home/leagueOpsViews'
 import { timeZoneShortName, utcToWallClock, wallClockToUtc } from '@/lib/timezone'
+import { formatFaab, readFaabBudget } from '@/lib/waiver-wire/faabBudgetLimit'
 import './league-settings-hub.css'
 import {
   Activity, ArrowLeftRight, CalendarDays, ChevronRight, ClipboardList, Coins, Crown, Flame, HeartPulse, History, Lock, LockKeyhole, Network, Palette, Scale, Settings2, Shuffle, Sparkles, Swords, Trophy, UserCog, UserPlus, Users, type LucideIcon,
@@ -845,6 +846,7 @@ function SettingPicker({ row, onSet, onClose }: { row: HubRow; onSet: OnSetSetti
         </div>
         {row.description ? <p className="af-lsh-sheet-sub">{t(row.description)}</p> : null}
         {error ? <p className="af-lsh-sheet-error" role="alert">{error}</p> : null}
+        {edit.amount ? <AmountEntry label={t(row.label)} current={edit.current} range={edit.amount} saving={saving != null} onSave={choose} /> : null}
         <div className="af-lsh-sheet-list" role="radiogroup" aria-label={t(row.label)} ref={listRef}>
           {edit.choices.map((c) => {
             const on = c.value === edit.current
@@ -872,6 +874,57 @@ function SettingPicker({ row, onSet, onClose }: { row: HubRow; onSet: OnSetSetti
     </div>
   )
   return typeof document === 'undefined' ? sheet : createPortal(sheet, document.body)
+}
+
+/**
+ * The box above the quick picks where a commissioner types the amount they want (FAAB budget, 2026-12-24). Nothing is
+ * sent until Save or Enter: a half-typed budget would move every team's balance. What cannot be saved says why here.
+ */
+function AmountEntry({ label, current, range, saving, onSave }: {
+  label: string
+  current: string | number | null
+  range: { min: number; max: number }
+  saving: boolean
+  onSave: (value: number) => void
+}) {
+  const { t } = useT()
+  const [text, setText] = useState(typeof current === 'number' ? formatFaab(current).slice(1) : '')
+  const reading = readFaabBudget(text, range.min)
+  const problem = !reading.ok && reading.problem !== 'empty'
+  return (
+    <form
+      className="af-lsh-amount"
+      onSubmit={(e) => { e.preventDefault(); if (reading.ok && !saving) onSave(reading.value) }}
+      data-testid="setting-amount"
+    >
+      <div className="af-lsh-amount-row">
+        <span className="af-lsh-amount-box">
+          <span aria-hidden>$</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={20}
+            className="af-lsh-step-input"
+            aria-label={label}
+            aria-invalid={problem || undefined}
+            aria-describedby="af-lsh-amount-hint"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onFocus={(e) => e.target.select()}
+            onBlur={() => { if (reading.ok) setText(formatFaab(reading.value).slice(1)) }}
+            data-testid="setting-amount-input"
+          />
+        </span>
+        <button type="submit" className="af-lsh-btn" data-variant="primary" disabled={!reading.ok || saving} data-testid="setting-amount-save">
+          {saving ? t('Saving…') : t('Save')}
+        </button>
+      </div>
+      <p id="af-lsh-amount-hint" className="af-lsh-amount-hint" data-problem={problem || undefined} role={problem ? 'alert' : undefined}>
+        {t('Type any whole number from {min} to {max}.').replace('{min}', formatFaab(range.min)).replace('{max}', formatFaab(range.max))}
+      </p>
+    </form>
+  )
 }
 
 /**

@@ -1,3 +1,4 @@
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { resolveViewingRoster } from '@/lib/league/viewerTeams'
 import { toImageUrl } from '@/lib/media/imageUrl'
 import 'server-only'
@@ -1431,7 +1432,7 @@ async function buildActivityItems(context: LeagueContext): Promise<LeagueActivit
       badgeTone: row.faabSpent != null ? 'teal' : 'neutral',
       timestamp: formatDateTime(row.processedAt),
       occurredAt: row.processedAt ? new Date(row.processedAt).toISOString() : null,
-      amountLabel: row.faabSpent != null ? `BID $${row.faabSpent}` : null,
+      amountLabel: row.faabSpent != null ? `BID ${formatFaab(row.faabSpent)}` : null,
       lines: [
         ...(addPlayer
           ? [{

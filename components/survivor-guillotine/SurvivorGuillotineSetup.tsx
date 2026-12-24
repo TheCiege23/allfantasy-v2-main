@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react'
 import Image from 'next/image'
 import { allStarsSGConfig, buildSGSchedule, defaultSGConfig, SG_MODE_LABELS } from '@/lib/survivor-guillotine/config'
 import { SG_POWER_LABELS } from '@/lib/survivor-guillotine/powers'
+import { MAX_FAAB_BUDGET } from '@/lib/waiver-wire/faabBudgetLimit'
 import type { SGConfig, SGMode, SGPowerKind } from '@/lib/survivor-guillotine/types'
 import styles from './setup.module.css'
 
@@ -141,7 +142,7 @@ export function SurvivorGuillotineSetup() {
           {numberField('championshipPeriod', 'Championship scoring period', 2, 60)}
           {numberField('gauntletPeriods', 'Gauntlet periods', 0, 20)}
           {numberField('mergedChopPeriods', 'Individual chop periods', 1, 20)}
-          {numberField('faabBudget', 'Season FAAB budget', 0, 100000)}<label className={styles.field}>Post-chop FAAB bidding window (hours)<input type="number" min={0} max={168} value={config.waiverDelayHours ?? 0} onChange={e => update('waiverDelayHours', Number(e.target.value))} /></label>
+          {numberField('faabBudget', 'Season FAAB budget', 0, MAX_FAAB_BUDGET)}<label className={styles.field}>Post-chop FAAB bidding window (hours)<input type="number" min={0} max={168} value={config.waiverDelayHours ?? 0} onChange={e => update('waiverDelayHours', Number(e.target.value))} /></label>
           {selectField('tribeFormation', 'Form tribes', [['commissioner', 'Commissioner assigns'], ['random', 'Random draw'], ['captain_draft', 'Captain draft'], ['manager_choice', 'Manager choice']])}
         </div><p className={styles.hint}>The last three elimination periods are individual by default. The Gauntlet sits immediately before them. Change the lengths or individual periods below.</p>
         {config.sport !== 'NFL' && <div className={styles.inset}><h3>{config.sport} scoring calendar</h3><p>Use your league’s actual weekly scoring periods, including combined weeks. Choose your championship period; football’s Week 14 merge does not apply.</p>{config.sport === 'NBA' && <div className={styles.fields}>

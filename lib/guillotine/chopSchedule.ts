@@ -18,6 +18,7 @@
  *
  * Pure.
  */
+import { MAX_FAAB_BUDGET, formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 
 export const ADVANCED_KEY = 'guillotine_advanced'
 export const MAX_CHOPS_PER_WEEK = 4
@@ -25,7 +26,8 @@ export const MAX_CHOPS_PER_WEEK = 4
 const MAX_WEEK = 40
 
 type ImmunityRule = 'off' | 'top_scorer'
-export const MAX_FAAB_AMOUNT = 10_000
+/** A reset after a chop can hand every survivor the whole budget again, so this is the budget's own limit. */
+export const MAX_FAAB_AMOUNT = MAX_FAAB_BUDGET
 
 /** After each chop: survivors keep their FAAB, get `amount` added, or are reset to `amount`. */
 export type FaabAfterChop = { mode: 'unchanged' | 'add' | 'set'; amount: number }
@@ -195,8 +197,8 @@ export function describeSchedule(a: GuillotineAdvanced, base: number, startWeek:
     lines.push(r.chops === 0 ? `Once ${r.teamsLeft} teams are left: no more chops.` : `Once ${r.teamsLeft} teams are left: ${t(r.chops)} a week.`)
   }
   if (a.immunity === 'top_scorer') lines.push('Each week’s top scorer cannot be chopped the next week.')
-  if (a.faab.mode === 'add') lines.push(`After each chop, every surviving team gets $${a.faab.amount} more FAAB.`)
-  if (a.faab.mode === 'set') lines.push(`After each chop, every surviving team’s FAAB resets to $${a.faab.amount}.`)
+  if (a.faab.mode === 'add') lines.push(`After each chop, every surviving team gets ${formatFaab(a.faab.amount)} more FAAB.`)
+  if (a.faab.mode === 'set') lines.push(`After each chop, every surviving team’s FAAB resets to ${formatFaab(a.faab.amount)}.`)
   if (a.topScorerBonus && a.topScorerBonus > 0) lines.push(`After each chop, the week’s top scorer gets $${a.topScorerBonus} more FAAB.`)
   return lines
 }

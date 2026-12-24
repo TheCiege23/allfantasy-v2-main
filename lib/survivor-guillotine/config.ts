@@ -2,6 +2,10 @@ import { countEliminations, planEliminationCalendar, readEliminationOverrides } 
 import type { SGConfig, SGMode, SGPeriod, SGSport } from './types'
 import { validateSGExtensions } from './seasonRules'
 import { isSurvivorPlanSport } from '../survivor/survivorPlanCalendar'
+import { MAX_FAAB_BUDGET, faabBudgetRefusal } from '../waiver-wire/faabBudgetLimit'
+
+/** What each team starts with when the commissioner chooses no budget. */
+export const SG_DEFAULT_FAAB_BUDGET = 1000
 
 export function sgMaximumTribes(sport: SGSport, planned: boolean): number {
   return planned && (sport === 'NBA' || sport === 'NHL' || sport === 'MLB') ? 6 : 4
@@ -83,7 +87,7 @@ export function defaultSGConfig(sport: SGSport = 'NFL', championshipPeriod = SG_
     matchupOrder: 'alternating', matchupBatchSize: 3,
     gauntletDraft: 'snake', gauntletCaptains: 'previous_period_top_two',
     gauntletElimination: 'per_tribe', gauntletTribeImmunity: false,
-    gauntletIdolAuction: false, shufflePeriods: [], faabBudget: 1000,
+    gauntletIdolAuction: false, shufflePeriods: [], faabBudget: SG_DEFAULT_FAAB_BUDGET,
     tradesEnabled: false, nbaScoring: 'total_points', nbaGameCap: 40,
     ceremonyMode: 'automatic', ceremonyPresentation: true,
     immunityDeadline: 'scheduled_ceremony', customImmunityDeadline: null,
@@ -122,7 +126,7 @@ export function buildSGSchedule(config: SGConfig): { periods: SGPeriod[]; errors
   if (!Number.isInteger(config.gauntletPeriods) || config.gauntletPeriods < 0 || config.gauntletPeriods > 20) errors.push('Gauntlet length must be 0–20 scoring periods.')
   if (config.gauntletIdolAuction && config.gauntletPeriods === 0) errors.push('Gauntlet idol bidding needs at least one Gauntlet period.')
   if (!Number.isInteger(config.mergedChopPeriods) || config.mergedChopPeriods < 1 || config.mergedChopPeriods > 20) errors.push('Choose 1–20 individual elimination periods.')
-  if (!Number.isFinite(config.faabBudget) || config.faabBudget < 0) errors.push('FAAB budget must be zero or greater.')
+  if (!Number.isInteger(config.faabBudget) || config.faabBudget < 0 || config.faabBudget > MAX_FAAB_BUDGET) errors.push(faabBudgetRefusal())
   if (config.nbaScoring === 'capped_games' && (!Number.isInteger(config.nbaGameCap) || config.nbaGameCap < 1)) errors.push('Choose a positive player-game cap.')
   if (!config.enabledPowers.includes('personal_immunity')) errors.push('Personal immunity must remain in the power pool.')
   for (const key of Object.keys(config.periodOverrides)) {

@@ -1,3 +1,4 @@
+import { MAX_FAAB_BUDGET, formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import type { ChimmySettingKey } from './types'
 
 /**
@@ -68,8 +69,8 @@ export const SETTINGS_CATALOG: Record<ChimmySettingKey, SettingDef> = {
     key: 'waiverBudget',
     label: 'FAAB budget',
     section: 'waivers',
-    parse: (raw) => int(raw, 1, 10_000, 'the FAAB budget'),
-    show: (v) => (v == null ? 'not set' : `$${v}`),
+    parse: (raw) => int(raw, 1, MAX_FAAB_BUDGET, 'the FAAB budget'),
+    show: (v) => (v == null ? 'not set' : formatFaab(Number(v))),
   },
   waiverMinBid: {
     key: 'waiverMinBid',

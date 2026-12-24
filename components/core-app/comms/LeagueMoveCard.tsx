@@ -1,5 +1,6 @@
 'use client'
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { ArrowLeftRight } from 'lucide-react'
 import { MessageTime } from './MessageTime'
 import { initialsFor, safeAvatarUrl } from './chatLayout'
@@ -108,7 +109,7 @@ function PlayerRow({ player, sign, bid }: { player: LeagueMovePlayer; sign: '+' 
         {meta ? <span className="af-cm-move-meta">{meta}</span> : null}
       </span>
       {/* Null is UNKNOWN, not free — nothing is drawn rather than "$0". */}
-      {bid != null ? <span className="af-cm-move-bid">${bid}</span> : null}
+      {bid != null ? <span className="af-cm-move-bid">{formatFaab(bid)}</span> : null}
     </li>
   )
 }

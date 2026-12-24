@@ -1,3 +1,4 @@
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { dailyTeamCode, readDailyTeamNames } from '@/lib/redraft/dailyTeamIdentity'
 import { normalizeNflTeam } from '@/lib/redraft/lineupLock'
 import {sgAutomationAllowed,recordSGAutomation} from './commissionerRuntime'
@@ -698,7 +699,7 @@ export async function executeSGLiveChop(leagueId: string, periodNumber: number) 
         rosterIds: result.choppedTeamIds, placements: result.placements } } })
     // After the chop announcement, so the league reads them in order.
     if (faabSplit) await tx.leagueChatMessage.create({ data: { leagueId, userId: league.userId, type: 'system',
-      message: `The chopped team's unspent FAAB ($${faabSplit.pool}) is split among the ${Object.keys(faabSplit.shares).length} survivors.`,
+      message: `The chopped team's unspent FAAB (${formatFaab(faabSplit.pool)}) is split among the ${Object.keys(faabSplit.shares).length} survivors.`,
       metadata: { survivorGuillotine: true, event: 'faab_split', period: periodNumber, pool: faabSplit.pool, shares: faabSplit.shares } } })
     if (result.choppedTeamIds.length && config.waiverDelayHours) {
       const notBefore = new Date(now.getTime() + config.waiverDelayHours * 3600_000)

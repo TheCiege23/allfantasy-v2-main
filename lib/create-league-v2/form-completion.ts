@@ -6,6 +6,8 @@
 import { MAX_NATIVE_TEAMS } from '@/lib/league/teamCountLimits'
 import type { LeagueTypeId } from '@/lib/league-creation-wizard/types'
 import type { CreateLeagueV2State } from './state'
+import { MIN_CREATE_FAAB_BUDGET, createFaabBudget } from './faabBudget'
+import { faabBudgetRefusal } from '@/lib/waiver-wire/faabBudgetLimit'
 import {
   getDefaultKeeperSetup,
   getEffectiveLeagueType,
@@ -250,6 +252,11 @@ export function analyzeCreateLeagueCompletion(state: CreateLeagueV2State): Creat
     if (refused) issues.push({ code: 'koth_rules_invalid', message: refused.message })
   }
 
+  const faabBudget = createFaabBudget(state)
+  if (faabBudget && !faabBudget.ok) {
+    issues.push({ code: 'faab_budget_invalid', message: faabBudgetRefusal(MIN_CREATE_FAAB_BUDGET) })
+  }
+
   const nameLen = state.name.trim().length
   if (nameLen < 3 || nameLen > 100) {
     issues.push({
@@ -364,12 +371,6 @@ export function analyzeCreateLeagueCompletion(state: CreateLeagueV2State): Creat
       issues.push({
         code: 'dynasty_rookie_future',
         message: 'Rookie draft rounds and future pick trade years must be at least 1.',
-      })
-    }
-    if (d.waiverType === 'faab' && d.faabBudget < 1) {
-      issues.push({
-        code: 'dynasty_faab',
-        message: 'Set a FAAB budget of at least 1, or pick a non-FAAB waiver type.',
       })
     }
   }

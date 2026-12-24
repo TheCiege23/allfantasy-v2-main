@@ -1,5 +1,6 @@
 'use client'
 
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { EmptyState, ErrorState } from '@/components/commissioner-os/states'
 import { PreviewDataBanner } from '@/components/commissioner-os/PreviewDataBanner'
@@ -39,7 +40,7 @@ export function summaryLine(r: ManagerRecord, language: string): string {
     const n = r.waivers.data.claims
     parts.push(es ? `${n} ${n === 1 ? 'reclamo ganado' : 'reclamos ganados'} esta temporada` : `${n} waiver ${n === 1 ? 'claim' : 'claims'} won this season`)
     const faab = r.waivers.data.faabRemaining
-    if (faab != null) parts.push(es ? `$${faab} de FAAB` : `$${faab} FAAB left`)
+    if (faab != null) parts.push(es ? `${formatFaab(faab)} de FAAB` : `${formatFaab(faab)} FAAB left`)
   }
   if (r.drafts.available) {
     const n = r.drafts.data.drafts

@@ -1,3 +1,4 @@
+import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import type { CompareCopy, FaCopy, PickerCopy, SearchBoxCopy, StripCopy } from '../finderSearchCopy'
 import { coreUiCopy } from '../coreUiCopy'
 import { defineMessages, messagesFor } from '@/lib/i18n/messages'
@@ -162,8 +163,8 @@ export const finderFaMessages = defineMessages<FaCopy>({
   en: {
     heading: (n) => `Available in ${n} of your leagues`,
     bid: (amount) => `Bid ~$${amount}`,
-    ofBudget: (budget) => ` of $${budget}`,
-    left: (remaining) => ` · $${remaining} left`,
+    ofBudget: (budget) => ` of ${formatFaab(budget)}`,
+    left: (remaining) => ` · ${formatFaab(remaining)} left`,
     room: (median, p75, claims) => `This league's winning bids: median $${median} · p75 $${p75} (${claims} ${claims === 1 ? 'claim' : 'claims'})`,
     claim: (last, platform) => messagesFor(finderSearchMessages, 'en').claim(last, platform),
     foot:
@@ -172,8 +173,8 @@ export const finderFaMessages = defineMessages<FaCopy>({
   es: {
     heading: (n) => `Disponible en ${n} de tus ligas`,
     bid: (amount) => `Puja ~$${amount}`,
-    ofBudget: (budget) => ` de $${budget}`,
-    left: (remaining) => ` · quedan $${remaining}`,
+    ofBudget: (budget) => ` de ${formatFaab(budget)}`,
+    left: (remaining) => ` · quedan ${formatFaab(remaining)}`,
     room: (median, p75, claims) => `Pujas ganadoras de esta liga: mediana $${median} · p75 $${p75} (${claims} ${claims === 1 ? 'reclamo' : 'reclamos'})`,
     claim: (last, platform) => messagesFor(finderSearchMessages, 'es').claim(last, platform),
     foot:

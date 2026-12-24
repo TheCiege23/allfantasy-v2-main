@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import { AutosaveStatus } from '@/components/league-settings/AutosaveStatus'
 import { useLeagueSettingsSectionAutosave } from '@/hooks/useLeagueSettingsSectionAutosave'
+import { FaabBudgetInput } from '@/components/league-settings/FaabBudgetInput'
 import { SettingsSwitch } from '@/components/league-settings/SettingsSwitch'
 import { savedOr } from '@/lib/league-settings/savedLeagueOverrides'
 import {
@@ -419,19 +420,21 @@ export function WaiversSection({
           <div className="grid grid-cols-1 gap-4 min-[380px]:grid-cols-2" data-testid="league-settings-faab-fields">
             <label className="block min-w-0">
               <span className={SETTINGS_LABEL_CLASS}>{t('lsHub.wv.budget')}</span>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={10000}
+              <FaabBudgetInput
                 value={waiverBudget}
                 disabled={!canEdit}
-                onChange={(e) => {
-                  const v = Math.max(0, Number(e.target.value) || 0)
+                className={SETTINGS_INPUT_CLASS}
+                testId="league-settings-faab-budget"
+                // With a "Save changes" bar the page holds what the box says. An unreadable budget is held as typed, so
+                // the save is refused in words instead of quietly saving the last number that happened to parse.
+                onType={manual ? (reading, text) => {
+                  if (reading.ok) setWaiverBudget(reading.value)
+                  queuePatch({ waiverBudget: reading.ok ? reading.value : text })
+                } : undefined}
+                onCommit={manual ? undefined : (v) => {
                   setWaiverBudget(v)
                   queuePatch({ waiverBudget: v })
                 }}
-                className={SETTINGS_INPUT_CLASS}
               />
               <span className="mt-1 block text-[11px] leading-snug text-white/40">{t('lsHub.wv.budgetHint')}</span>
             </label>
