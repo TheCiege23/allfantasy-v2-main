@@ -51,39 +51,57 @@ jobs:
           path: draft-pool-sweep.log
           retention-days: 14
 
-      - name: Open issue on failure
-        if: failure()
+      # One issue for as long as the sweep is failing, not a new one every night. Its body is
+      # edited in place (an edit sends no email; the failed run already does) and it closes itself
+      # on the first good run. Matched by exact title, so the older dated issues are left alone.
+      - name: Open, update or close the sweep issue
+        if: success() || failure()
         uses: actions/github-script@v7
+        env:
+          JOB_STATUS: ${{ job.status }}
         with:
           script: |
-            const title = `[Auto] Draft pool data-quality sweep FAILED — ${new Date().toISOString().slice(0,10)}`;
+            const title = '[Auto] Draft pool data-quality sweep is failing';
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
+            const runUrl = `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}`;
+            const open = await github.paginate(github.rest.issues.listForRepo, {
+              ...repo, state: 'open', labels: 'draft-pool,automated', per_page: 100,
+            });
+            const existing = open.find((issue) => issue.title === title);
+
+            if (process.env.JOB_STATUS === 'success') {
+              if (!existing) return;
+              await github.rest.issues.createComment({
+                ...repo, issue_number: existing.number, body: `Fixed: the sweep found no errors in ${runUrl}`,
+              });
+              await github.rest.issues.update({ ...repo, issue_number: existing.number, state: 'closed' });
+              return;
+            }
+
             const body = [
-              '## Draft Pool Data-Quality Sweep Failed',
+              '## Draft Pool Data-Quality Sweep Is Failing',
               '',
-              `**Run:** [${context.runId}](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`,
+              `**Latest failed run:** ${runUrl} (${new Date().toISOString().slice(0, 10)})`,
               '',
-              'One or more leagues failed the 11-check data-quality gate.',
-              'Check the uploaded `draft-pool-sweep-*.log` artifact for per-league details.',
+              'At least one league has an error, or the sweep could not run. Warnings alone do not fail it.',
+              'The uploaded `draft-pool-sweep-*` artifact has the per-league details.',
               '',
               '### Remediation',
               '```bash',
               '# Re-warm affected leagues',
               'npm run draft-pool:cache:warm -- --leagueId <id>',
               '',
-              '# Apply Sleeper ID backfill if identityMissingSleeperForward > 0',
-              'npm run draft-pool:backfill-blocked-sleeper-ids -- --leagueId <id> --apply',
-              '',
               '# Re-run sweep to confirm',
               'npm run draft-pool:sweep-multi-league',
               '```',
             ].join('\n');
-            await github.rest.issues.create({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              title,
-              body,
-              labels: ['data-quality', 'draft-pool', 'automated'],
-            });
+            if (existing) {
+              await github.rest.issues.update({ ...repo, issue_number: existing.number, body });
+            } else {
+              await github.rest.issues.create({
+                ...repo, title, body, labels: ['data-quality', 'draft-pool', 'automated'],
+              });
+            }
 
   # ---------------------------------------------------------------------------------------
   # A SECOND, INDEPENDENT JOB — deliberately not a step in the sweep above.

@@ -6,8 +6,8 @@ Run before every production deploy that touches draft, player identity, or pool-
 npm run draft-pool:sweep-multi-league
 ```
 
-Exits non-zero on any failure — safe to add to CI pre-deploy step.
-Automated nightly check: `.github/workflows/draft-pool-data-quality-nightly.yml` (runs 10:00 UTC daily, opens issue on failure).
+Exits non-zero when a league has an error. Warnings are printed and do not fail it, so read the `WARN` count too.
+Automated nightly check: `.github/workflows/draft-pool-data-quality-nightly.yml` (runs 10:00 UTC daily, keeps one issue open while it is failing).
 
 **Status as of 2026-04-27:** 4/4 leagues PASS, 11/11 checks clean  
 `dupPlayerIds=0  dupSleeperIds=0  pairCollisions=0  missingHeadshots=0  missingTeamLogos=0  missingProjections=0  identityMissingSleeperForward=0  rookieSignalPct=99.16%`
