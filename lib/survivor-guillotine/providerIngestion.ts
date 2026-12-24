@@ -12,6 +12,10 @@ import { syncSGNflWeek } from './providerNflSnapshot'
 import { saveSGProviderHealth } from './providerHealth'
 import { sgNbaBoxStillExpected } from './nbaBoxGrace'
 
+/** Only owned messages leave the job. Provider URLs/tokens never enter its HTTP response. */
+const ownedMessage = (error: unknown) =>
+  error instanceof Error && !/https?:|token|password/i.test(error.message) ? error.message.slice(0, 240) : 'Provider ingestion failed'
+
 export type SGIngestRequest = { sport: SGProviderSport; season?: number; week?: number; date?: string; refreshCatalog?: boolean }
 /** Per-sport lease prevents overlapping scheduled/manual fetches from racing snapshots. */
 export async function ingestSGProviderData(args: SGIngestRequest) {
@@ -20,7 +24,7 @@ export async function ingestSGProviderData(args: SGIngestRequest) {
   const acquired = created.count === 1 || (await prisma.sportsDataCache.updateMany({ where: { cacheKey, expiresAt: { lte: now } }, data: { data: lease, expiresAt } })).count === 1
   if (!acquired) return { ok: true, sport: args.sport, skipped: 'already_running' as const }
   let season = args.season ?? (now.getUTCMonth() >= 7 ? now.getUTCFullYear() : now.getUTCFullYear() - 1)
-  let diagnostics: { incompleteGameIds: string[]; gameResults: unknown } | undefined
+  let diagnostics: { incompleteGameIds: string[]; gameResults: unknown; officialFailures?: unknown } | undefined
   try {
     let stateWeek: number | undefined
     if (args.sport === 'NFL' && (!args.season || !args.week)) {
@@ -73,7 +77,8 @@ export async function ingestSGProviderData(args: SGIngestRequest) {
     const measured = new Map((result.gameResults ?? []).map(game => [game.gameId, game]))
     let missing = expected.filter(game => !measured.get(game.externalId)?.committed || (game.status === 'final' && !measured.get(game.externalId)?.boxCertified))
     diagnostics = { incompleteGameIds: missing.map(game => game.externalId), gameResults: result.gameResults }
-    const official = await recoverSGOfficialNbaGames(season, missing.filter(game => game.status === 'final'))
+    const { recovered: official, failures } = await recoverSGOfficialNbaGames(season, missing.filter(game => game.status === 'final'))
+    const officialFailures = failures.map(failure => ({ gameId: failure.gameId, error: ownedMessage(failure.error) }))
     const recovered = new Set(official.map(game => game.gameId))
     missing = missing.filter(game => !recovered.has(game.externalId))
     const officialById = new Map(official.map(game => [game.gameId,game]))
@@ -82,22 +87,23 @@ export async function ingestSGProviderData(args: SGIngestRequest) {
       return replacement ? {...game,...replacement,written:replacement.lines,unresolved:0} : game
     })
     const unresolved = gameResults.reduce((sum,game)=>sum+game.unresolved,0)
-    diagnostics = { incompleteGameIds: missing.map(game => game.externalId), gameResults }
+    diagnostics = { incompleteGameIds: missing.map(game => game.externalId), gameResults, officialFailures }
     /*
      * A game still being played, or one that went final minutes ago, has no certified box YET. Counting it as
      * missing failed this job every 5 minutes through every NBA slate (381 of 2,037 runs in the 7 days to
      * 2026-12-12, almost all '1 missing complete boxes'). It is waiting, not failed, inside a grace window;
-     * past the window a box that never certified still fails.
+     * past the window a box that never certified still fails. The official fallback gets the same window: a
+     * player it could not match failed 447 runs between 2026-12-01 and 2026-12-24.
      */
     const waitingForGames = missing.filter(game => sgNbaBoxStillExpected(game, now)).map(game => game.externalId)
     const overdue = missing.filter(game => !waitingForGames.includes(game.externalId))
-    if ((result.errors.length && !official.length) || unresolved || overdue.length) throw Error(`NBA snapshot incomplete: ${result.errors.length} errors, ${unresolved} unresolved players, ${overdue.length} missing complete boxes`)
+    const why = officialFailures.find(failure => overdue.some(game => game.externalId === failure.gameId))
+    if ((result.errors.length && !official.length) || unresolved || overdue.length) throw Error(`NBA snapshot incomplete: ${result.errors.length} errors, ${unresolved} unresolved players, ${overdue.length} missing complete boxes${why ? `; ${why.gameId}: ${why.error}` : ''}`)
     await saveSGProviderHealth(args.sport, season, { checkedAt: new Date().toISOString(), status: 'healthy' })
     return { ok: true, sport: args.sport, season, catalog, scheduledGames: schedule.games, dates, games: result.games, lines: result.lines,
-      written: result.written + official.reduce((sum,game)=>sum+game.lines,0), expectedGames: expected.length, gameResults, officialRecoveries: official, primaryErrors: result.errors, waitingForDates, waitingForGames }
+      written: result.written + official.reduce((sum,game)=>sum+game.lines,0), expectedGames: expected.length, gameResults, officialRecoveries: official, officialFailures, primaryErrors: result.errors, waitingForDates, waitingForGames }
   } catch (error) {
-    // Only owned messages leave the job. Provider URLs/tokens never enter its HTTP response.
-    const message = error instanceof Error && !/https?:|token|password/i.test(error.message) ? error.message.slice(0, 180) : 'Provider ingestion failed'
+    const message = ownedMessage(error)
     await saveSGProviderHealth(args.sport, season, { checkedAt: new Date().toISOString(), status: 'failed', message }).catch(() => {})
     return { ok: false, sport: args.sport, season, error: message, ...(diagnostics ? { diagnostics } : {}) }
   } finally {

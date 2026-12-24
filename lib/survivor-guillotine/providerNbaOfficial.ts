@@ -12,6 +12,8 @@ type Obj = Record<string, any>
 const obj = (value: unknown): Obj => value && typeof value === 'object' && !Array.isArray(value) ? value as Obj : {}
 export type OfficialGame = { id: string; home: string; away: string; start: string; season: number; final?: boolean }
 type Identity = { id: string; canonicalName: string; rollingInsightsId: string | null }
+/** A player the primary provider already lists for the game being recovered. */
+type ListedPlayer = { playerId: string; team: string | null }
 // Verified against official NBA boxes and the primary NBA player catalog.
 // Each alias checks BOTH provider IDs and BOTH names; suffixes are never dropped globally.
 const aliases: Record<string, { official: string; primary: string; riId: string }> = {
@@ -114,7 +116,11 @@ export function prepareOfficialNbaFinalBox(match: OfficialGame, payload: unknown
   return { players, startTime, day, homeScore, awayScore }
 }
 
-export function prepareSGOfficialNbaBox(expected: SGScheduledGame, match: OfficialGame, payload: unknown, identities: Identity[], now = new Date()) {
+/**
+ * The primary catalog can hold one player twice (Blake Wesley is RI 1427 and 1428). A shared name is
+ * settled only by the primary box for this same game and team; with no single answer there it still fails.
+ */
+export function prepareSGOfficialNbaBox(expected: SGScheduledGame, match: OfficialGame, payload: unknown, identities: Identity[], now = new Date(), listed: ListedPlayer[] = []) {
   const { players, startTime, day, homeScore, awayScore } = prepareOfficialNbaFinalBox(match, payload, now)
   const names = new Map<string, Identity[]>()
   for (const i of identities) if (i.rollingInsightsId) { const key = canonicalName(i.canonicalName); names.set(key, [...(names.get(key) ?? []), i]) }
@@ -122,8 +128,9 @@ export function prepareSGOfficialNbaBox(expected: SGScheduledGame, match: Offici
   const rows = players.map((p): RiGameWrite => {
     const alias = aliases[p.id]
     const reviewed = alias && canonicalName(alias.official) === canonicalName(p.name) ? alias : null
-    const found = reviewed ? identities.filter(i => i.rollingInsightsId === reviewed.riId && canonicalName(i.canonicalName) === canonicalName(reviewed.primary)) : names.get(canonicalName(p.name)) ?? []
-    if (found.length !== 1 || seen.has(found[0].id)) return fail('UNRESOLVED_PLAYER_' + p.id)
+    const named = reviewed ? identities.filter(i => i.rollingInsightsId === reviewed.riId && canonicalName(i.canonicalName) === canonicalName(reviewed.primary)) : names.get(canonicalName(p.name)) ?? []
+    const found = named.length > 1 ? named.filter(i => listed.some(l => l.playerId === i.id && dailyTeamCode('NBA', l.team) === p.team)) : named
+    if (found.length !== 1 || seen.has(found[0].id)) return fail(`UNRESOLVED_PLAYER_${p.id} (${p.name}, ${p.team}, ${named.length} catalog matches)`)
     seen.add(found[0].id)
     return { playerId: found[0].id, sportType: 'NBA', gameId: expected.externalId, providerGameId: expected.externalId, providerPlayerId: p.id, season: match.season, weekOrRound: 0,
       statPayload: { ...p.stats, player: p.name, minutes: p.minutes, officialGameId: match.id, officialPlayerId: p.id },
@@ -145,14 +152,18 @@ export async function readSGOfficialNbaSchedule(season: number): Promise<Officia
   return games
 }
 
-/** Only incomplete final primary boxes use this independently validated, atomic replacement. */
+/**
+ * Only incomplete final primary boxes use this independently validated, atomic replacement.
+ * A game that cannot be recovered is reported and skipped: one bad box must not cost the others theirs.
+ */
 export async function recoverSGOfficialNbaGames(season: number, expected: SGScheduledGame[]) {
-  if (!expected.length) return []
+  if (!expected.length) return { recovered: [], failures: [] }
   const games = (await readSGOfficialNbaSchedule(season)).filter(game => game.id.startsWith('002'))
   const identities = await prisma.playerIdentityMap.findMany({where:{sport:'NBA',rollingInsightsId:{not:null}},select:{id:true,canonicalName:true,rollingInsightsId:true}})
-  const results = []
-  for (const target of expected) {
-    const match = matchOfficialNbaGame(target,games), prepared = prepareSGOfficialNbaBox(target,match,await fetchOfficialNbaLiveBox(match.id),identities)
+  const recovered = [], failures: Array<{ gameId: string; error: unknown }> = []
+  for (const target of expected) try {
+    const listed = await prisma.playerGameStat.findMany({where:{sportType:'NBA',gameId:target.externalId},select:{playerId:true,team:true}})
+    const match = matchOfficialNbaGame(target,games), prepared = prepareSGOfficialNbaBox(target,match,await fetchOfficialNbaLiveBox(match.id),identities,new Date(),listed)
     await prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`NBA:${target.externalId}`},0))`
       const schedule = await tx.sportsGame.findUnique({where:{sport_externalId_source:{sport:'NBA',externalId:target.externalId,source:'rolling_insights'}}})
@@ -164,7 +175,7 @@ export async function recoverSGOfficialNbaGames(season: number, expected: SGSche
       await tx.sportsGame.update({where:{id:schedule.id},data:{homeScore:prepared.homeScore,awayScore:prepared.awayScore,status:'completed'}})
       await writeStatCoverage(tx,prepared.coverage)
     },{timeout:30000})
-    results.push({gameId:target.externalId,officialGameId:match.id,source:SG_OFFICIAL_NBA_SOURCE,lines:prepared.rows.length,boxCertified:true,committed:true})
-  }
-  return results
+    recovered.push({gameId:target.externalId,officialGameId:match.id,source:SG_OFFICIAL_NBA_SOURCE,lines:prepared.rows.length,boxCertified:true,committed:true})
+  } catch (error) { failures.push({ gameId: target.externalId, error }) }
+  return { recovered, failures }
 }
