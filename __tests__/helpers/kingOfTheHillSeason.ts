@@ -21,7 +21,15 @@ import {
   type FullSeasonSimResult,
   type SimHookContext,
 } from './redraftFullSeasonHarness'
-import { crownKingOfTheHillChampion, readKingOfTheHillStatus, runKingOfTheHillForSeason, type KothRunResult, type KothStatusView } from '@/lib/king-of-the-hill/service'
+import {
+  crownKingOfTheHillChampion,
+  readKingOfTheHillHome,
+  readKingOfTheHillStatus,
+  runKingOfTheHillForSeason,
+  type KothHomeView,
+  type KothRunResult,
+  type KothStatusView,
+} from '@/lib/king-of-the-hill/service'
 import { KOTH_STATE_KEY, type KothLedgerEntry, type KothSeasonState } from '@/lib/king-of-the-hill/state'
 import { readKingOfTheHillRules, type KingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
 import { planKothRulesPatch, withKothRulesEdits } from '@/lib/king-of-the-hill/rulesPatch'
@@ -56,6 +64,11 @@ export type KothWeekLog = {
   entry: KothLedgerEntry | null
   /** The King going in, right after the crown ran: his active players in both roster copies. */
   kingRosterAfter: { active: string[]; generic: string[] } | null
+  /**
+   * League home once the week was over: as the King sees it, and where it puts the King's next opponent and
+   * someone who runs no team here.
+   */
+  home: { king: KothHomeView; foe: KothHomeView['viewer']; outsider: KothHomeView['viewer'] }
 }
 
 export type KothPlayoffLog = KothWeekLog & {
@@ -88,7 +101,7 @@ export type KothBidLog = {
   jobs: unknown[]
 }
 
-export type KothSeasonInput = Omit<FullSeasonSimInput, 'leagueVariant' | 'afterRegularWeek' | 'afterPlayoffWeek' | 'afterSeasonFinalized'> & {
+export type KothSeasonInput = Omit<FullSeasonSimInput, 'leagueVariant' | 'afterRegularWeek' | 'afterBracketDrawn' | 'afterPlayoffWeek' | 'afterSeasonFinalized'> & {
   /** Creation choices saved on the league (`settings.conceptSetup.kingOfTheHill`). Unset = the format's defaults. */
   setup?: Partial<KingOfTheHillRules>
   /** Run the FAAB scenario on the first dethroning that released at least two players. */
@@ -110,6 +123,8 @@ export type KothSeasonRun = {
   result: FullSeasonSimResult
   regular: KothWeekLog[]
   playoffs: KothPlayoffLog[]
+  /** League home with the bracket drawn and no playoff game played. */
+  homeAtBracket: KothWeekLog['home'] | null
   bid: KothBidLog | null
   champion: {
     rosterId: string | null
@@ -139,6 +154,7 @@ export async function playKingOfTheHillSeason(db: InMemoryPrisma, input: KothSea
   const regular: KothWeekLog[] = []
   const playoffs: KothPlayoffLog[] = []
   let bid: KothBidLog | null = null
+  let homeAtBracket: KothWeekLog['home'] | null = null
   let champion: KothSeasonRun['champion'] = null
   let finalState: KothSeasonState | null = null
   let statusAtEnd: KothStatusView | null = null
@@ -185,6 +201,13 @@ export async function playKingOfTheHillSeason(db: InMemoryPrisma, input: KothSea
     }
     const kingGenericBefore = kingGoingIn ? getRosterPlayerIds(genericOf(kingGoingIn).playerData) : []
     return { kingGoingIn, games, baseScores, kingPlayers, kingGenericBefore }
+  }
+
+  const readHome = async (ctx: SimHookContext): Promise<KothWeekLog['home']> => {
+    const ownerOfTeam = (rosterId: string | null | undefined) => String(db.table('redraftRoster').find((r) => r.id === rosterId)?.ownerId ?? 'no-such-team')
+    const king = (await readKingOfTheHillHome(ctx.leagueId, ownerOfTeam(state(ctx.leagueId)?.king)))!
+    const foe = king.next?.opponent ? (await readKingOfTheHillHome(ctx.leagueId, ownerOfTeam(king.next.opponent.rosterId)))!.viewer : null
+    return { king, foe, outsider: (await readKingOfTheHillHome(ctx.leagueId, 'someone-else'))!.viewer }
   }
 
   const runTwice = async (ctx: SimHookContext, week: number) => {
@@ -281,7 +304,8 @@ export async function playKingOfTheHillSeason(db: InMemoryPrisma, input: KothSea
     afterRegularWeek: async (ctx) => {
       const snap = await snapshot(ctx, ctx.week)
       const ran = await runTwice(ctx, ctx.week)
-      regular.push({ week: ctx.week, ...snap, ...ran })
+      const log = { week: ctx.week, ...snap, ...ran } as KothWeekLog
+      regular.push(log)
       const releasedCount = ran.entry?.drops.filter((d) => d.status === 'dropped').length ?? 0
       if (bidOnReleases && !bid && ran.entry?.outcome === 'dethroned' && releasedCount >= 2) {
         bid = await bidOnReleasedPlayers(ctx, ctx.week, ran.entry)
@@ -301,7 +325,9 @@ export async function playKingOfTheHillSeason(db: InMemoryPrisma, input: KothSea
         if (last.bonus) last.bonus.rosterId = topSeed
         record.king = topSeed
       }
+      log.home = await readHome(ctx)
     },
+    afterBracketDrawn: async (ctx) => { homeAtBracket = await readHome(ctx) },
     afterPlayoffWeek: async (ctx) => {
       const snap = await snapshot(ctx, ctx.week)
       playoffBase.set(ctx.week, snap.baseScores)
@@ -337,7 +363,7 @@ export async function playKingOfTheHillSeason(db: InMemoryPrisma, input: KothSea
         g.homeBase = over(g.homeRosterId)
         g.awayBase = over(g.awayRosterId)
       }
-      playoffs.push({ week: ctx.week, ...snap, ...ran, titleGames, resting })
+      playoffs.push({ week: ctx.week, ...snap, ...ran, home: await readHome(ctx), titleGames, resting })
     },
     afterSeasonFinalized: async (ctx) => {
       // The production chain: it settles the last round's crown, crowns the champion and opens the offseason.
@@ -359,7 +385,7 @@ export async function playKingOfTheHillSeason(db: InMemoryPrisma, input: KothSea
     statusAfterRenewal: await readKingOfTheHillStatus(result.leagueId),
     newSeasonRun,
   }
-  return { result, regular, playoffs, bid, champion, finalState, statusAtEnd, end }
+  return { result, regular, playoffs, homeAtBracket, bid, champion, finalState, statusAtEnd, end }
 }
 
 /** A roster's generic `Roster` player ids (the copy the waiver wire and the roster page read). */

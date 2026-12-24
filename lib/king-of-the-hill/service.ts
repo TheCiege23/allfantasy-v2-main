@@ -98,7 +98,15 @@ type LeagueRow = {
   playoffWeeksPerRound: number | null
 }
 
-type RosterRow = { id: string; teamName: string | null; ownerName: string | null; pointsFor: number | null; wins: number | null }
+type RosterRow = {
+  id: string
+  ownerId: string | null
+  managerUserId: string | null
+  teamName: string | null
+  ownerName: string | null
+  pointsFor: number | null
+  wins: number | null
+}
 
 type Ctx = {
   season: SeasonRow
@@ -157,7 +165,7 @@ async function loadContext(seasonId: string): Promise<{ ctx: Ctx } | { outcome: 
   if (!isNativePlatform(league.platform) || scoringMode(league.settings) !== 'points') return { outcome: 'not_supported' }
   const rosterRows = (await prisma.redraftRoster.findMany({
     where: { seasonId: season.id },
-    select: { id: true, teamName: true, ownerName: true, pointsFor: true, wins: true },
+    select: { id: true, ownerId: true, managerUserId: true, teamName: true, ownerName: true, pointsFor: true, wins: true },
   })) as RosterRow[]
   const hasPlayoffs = season.playoffStartWeek > 0 && season.playoffStartWeek <= season.totalWeeks
   return {
@@ -681,20 +689,47 @@ export type KothStatusView = {
   }>
 }
 
-/** The crown for the league's newest season, for the league page and the settings card. Null when it is not a King of the Hill league. */
-export async function readKingOfTheHillStatus(leagueId: string): Promise<KothStatusView | null> {
+/**
+ * What the King has to get through next. `game`: a head-to-head game. `bye`: no opponent that week or
+ * round. `out`: the King is not in the title bracket, so the round's winners play for a free crown.
+ * `unset`: the regular season is over and the next playoff games are not drawn yet.
+ */
+export type KothNextDefense = {
+  phase: 'regular' | 'playoffs'
+  /** Regular season only; a playoff round can run several weeks and goes by `roundName`. */
+  week: number | null
+  roundName: string | null
+  situation: 'game' | 'bye' | 'out' | 'unset'
+  opponent: { rosterId: string; teamName: string } | null
+  /** Points the King scores for the crown in it, each week. 0: none. */
+  bonus: number
+}
+
+/** The crown as league home shows it: the status, the King's next test, and where the viewer stands. */
+export type KothHomeView = KothStatusView & {
+  next: KothNextDefense | null
+  /** Null when the viewer runs no team in the season (a commissioner who only hosts). */
+  viewer: { isKing: boolean; playsKing: boolean; isChampion: boolean } | null
+}
+
+type LoadedStatus = { view: KothStatusView; live: { ctx: Ctx; state: KothSeasonState } | null }
+
+async function loadStatus(leagueId: string): Promise<LoadedStatus | null> {
   const [season, phase] = await Promise.all([
     prisma.redraftSeason.findFirst({ where: { leagueId }, orderBy: { season: 'desc' }, select: { id: true } }),
     prisma.specialtyPhaseState.findUnique({ where: { leagueId }, select: { metadata: true } }),
   ])
   const metadata = phase?.metadata ?? null
-  const blank = (league: { settings: unknown; season: number | null }): KothStatusView => ({
-    rules: readKingOfTheHillRules(league.settings),
-    season: Number(league.season ?? new Date().getFullYear()),
-    king: null,
-    champion: null,
-    pastKings: readKothPastKings(metadata),
-    history: [],
+  const blank = (league: { settings: unknown; season: number | null }): LoadedStatus => ({
+    view: {
+      rules: readKingOfTheHillRules(league.settings),
+      season: Number(league.season ?? new Date().getFullYear()),
+      king: null,
+      champion: null,
+      pastKings: readKothPastKings(metadata),
+      history: [],
+    },
+    live: null,
   })
   if (!season) {
     const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { leagueType: true, leagueVariant: true, settings: true, season: true } })
@@ -710,7 +745,7 @@ export async function readKingOfTheHillStatus(leagueId: string): Promise<KothSta
   const { ctx } = loaded
   const state = readKothState(metadata, ctx.season.id, ctx.season.season)
   const name = nameOf(ctx)
-  return {
+  const view: KothStatusView = {
     rules: ctx.rules,
     season: ctx.season.season,
     king: state.king ? { rosterId: state.king, teamName: name(state.king), sinceWeek: state.kingSince } : null,
@@ -730,5 +765,85 @@ export async function readKingOfTheHillStatus(leagueId: string): Promise<KothSta
       topScore: e.topScore,
       drops: e.drops.map((d) => ({ playerName: d.playerName, position: d.position, status: d.status })),
     })),
+  }
+  return { view, live: { ctx, state } }
+}
+
+/** The crown for the league's newest season, for the settings card and the trade notes. Null when it is not a King of the Hill league. */
+export async function readKingOfTheHillStatus(leagueId: string): Promise<KothStatusView | null> {
+  return (await loadStatus(leagueId))?.view ?? null
+}
+
+/** The first week or playoff round the record has not decided yet, from the King's side. Null with no King, or with nothing left to play. */
+async function readNextDefense(ctx: Ctx, state: KothSeasonState): Promise<KothNextDefense | null> {
+  const king = state.king
+  if (!king || state.champion) return null
+  const name = nameOf(ctx)
+  const team = (rosterId: string | null | undefined) => (rosterId ? { rosterId, teamName: name(rosterId) } : null)
+
+  if (state.lastDecidedWeek < ctx.lastRegularWeek) {
+    const ahead = ((await prisma.redraftMatchup.findMany({
+      where: {
+        seasonId: ctx.season.id,
+        week: { gt: state.lastDecidedWeek, lte: ctx.lastRegularWeek },
+        OR: [{ homeRosterId: king }, { awayRosterId: king }],
+      },
+    })) as unknown as MatchupRow[]).filter((m) => !m.isMedianMatchup && !isPreLeagueMatchup(m))
+    if (ahead.length > 0) {
+      const week = Math.min(...ahead.map((m) => m.week))
+      const own = crownMatchupFor(ahead.filter((m) => m.week === week), king)!
+      // The extra matchup an odd-team league can play instead of the bye is a game like any other.
+      const foe = own.awayRosterId
+        ? (own.homeRosterId === king ? own.awayRosterId : own.homeRosterId)
+        : readExtraMatchupRecord(own.lineupSnapshots)?.opponentRosterId ?? null
+      const owed = state.entries[state.entries.length - 1]?.bonus
+      return {
+        phase: 'regular', week, roundName: null, situation: foe ? 'game' : 'bye', opponent: team(foe),
+        bonus: owed && owed.rosterId === king && owed.weeks.includes(week) ? owed.points : 0,
+      }
+    }
+  }
+
+  if (!ctx.hasPlayoffs) return null
+  const rounds = await loadTitleRounds(ctx)
+  const left = rounds.filter((r) => !state.entries.some((e) => e.phase === 'playoffs' && e.round === r.roundNumber))
+  if (rounds.length > 0 && left.length === 0) return null
+  // The first round still to be decided. A round with nobody in it yet has not been drawn.
+  const undecided = left
+    .map((r) => ({ ...r, matchups: r.matchups.filter((m) => isTitlePath(m) && Boolean(m.homeRosterId || m.awayRosterId)) }))
+    .filter((r) => r.matchups.length > 0)
+  const round = undecided[0]
+  if (!round) return { phase: 'playoffs', week: null, roundName: null, situation: 'unset', opponent: null, bonus: 0 }
+  const plays = (m: PlayoffMatchup) => m.homeRosterId === king || m.awayRosterId === king
+  const game = round.matchups.find((m) => plays(m) && m.homeRosterId && m.awayRosterId && m.status !== 'bye')
+  const resting = !game && undecided.some((r) => r.matchups.some(plays))
+  const owed = kothBonusForRound(state, round.roundNumber)
+  return {
+    phase: 'playoffs',
+    week: null,
+    roundName: round.roundName?.trim() || `Playoff round ${round.roundNumber}`,
+    situation: game ? 'game' : resting ? 'bye' : 'out',
+    opponent: game ? team(game.homeRosterId === king ? game.awayRosterId : game.homeRosterId) : null,
+    // A bonus is scored in a game, so a King with none this round has none to score.
+    bonus: game && owed && owed.rosterId === king ? owed.points : 0,
+  }
+}
+
+/** The crown for league home, seen by one member. Null when it is not a King of the Hill league. */
+export async function readKingOfTheHillHome(leagueId: string, viewerId: string): Promise<KothHomeView | null> {
+  const loaded = await loadStatus(leagueId)
+  if (!loaded) return null
+  if (!loaded.live) return { ...loaded.view, next: null, viewer: null }
+  const { ctx, state } = loaded.live
+  const next = await readNextDefense(ctx, state)
+  // A manager can run more than one team in a league, so any of them counts.
+  const mine = new Set([...ctx.rosters.values()].filter((r) => r.ownerId === viewerId || r.managerUserId === viewerId).map((r) => r.id))
+  const has = (rosterId: string | null | undefined) => Boolean(rosterId && mine.has(rosterId))
+  return {
+    ...loaded.view,
+    next,
+    viewer: mine.size > 0
+      ? { isKing: has(state.king), playsKing: has(next?.opponent?.rosterId), isChampion: has(state.champion?.rosterId) }
+      : null,
   }
 }

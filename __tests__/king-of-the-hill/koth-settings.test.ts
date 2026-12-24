@@ -29,7 +29,7 @@ vi.mock('@/lib/auth', () => ({ authOptions: {} }))
 vi.mock('@/lib/league-access', () => ({ resolveLeagueMembership: h.membership }))
 vi.mock('@/lib/league/league-access', () => ({ assertLeagueCommissioner: h.commissioner }))
 vi.mock('@/lib/league/settingsLockGuard', () => ({ settingsLockedResponse: h.locked }))
-vi.mock('@/lib/king-of-the-hill/service', () => ({ readKingOfTheHillStatus: h.status }))
+vi.mock('@/lib/king-of-the-hill/service', () => ({ readKingOfTheHillHome: h.status }))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     league: { update: h.leagueUpdate, findUnique: h.leagueFindUnique },
@@ -193,6 +193,8 @@ describe('the King of the Hill settings route', () => {
       const body = await res.json()
       expect(body).toMatchObject({ king: { teamName: 'Kings', sinceWeek: 3 }, rules: DEFAULTS, canEdit: false })
       expect(body.lines).toEqual(kingOfTheHillRuleLines(DEFAULTS))
+      // The crown is read for the person asking, so "you wear the crown" is only ever told to the King.
+      expect(h.status).toHaveBeenCalledWith('L1', 'member')
     })
 
     it('the commissioner sees the same and may edit', async () => {

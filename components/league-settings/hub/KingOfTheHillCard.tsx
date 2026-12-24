@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { KOTH_CROWN_MODES, type KingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
+import { KOTH_FIRST_CROWN_LINE, kothHistoryLine } from '@/lib/king-of-the-hill/statusText'
 
 /**
  * What the King of the Hill card in League Settings shows: who wears the crown, how the crown has moved this
@@ -25,25 +26,6 @@ type Status = {
     previousKingName: string | null
     drops: Array<{ playerName: string; position: string; status: string }>
   }>
-}
-
-/** One line of the season's crown history, newest first on the card. */
-export function kothHistoryLine(entry: Status['history'][number]): string {
-  const when = entry.phase === 'playoffs' ? `Playoffs, week ${entry.week}` : `Week ${entry.week}`
-  const lost = entry.drops.filter((drop) => drop.status !== 'skipped')
-  const drops = lost.length ? ` ${entry.previousKingName ?? 'The old King'} lost ${lost.map((d) => `${d.playerName} (${d.position})`).join(', ')}.` : ''
-  switch (entry.outcome) {
-    case 'first_crown':
-      return `${when}: ${entry.kingName} took the first crown.`
-    case 'defended':
-      return `${when}: ${entry.kingName} kept the crown.`
-    case 'dethroned':
-      return `${when}: ${entry.kingName} took the crown from ${entry.previousKingName ?? 'the King'}.${drops}`
-    case 'vacated':
-      return `${when}: the crown was open. ${entry.kingName} took it.${drops}`
-    default:
-      return `${when}: no scores yet, so the crown did not move.`
-  }
 }
 
 export function kothRuleRows(rules: KingOfTheHillRules): Array<{ label: string; value: string }> {
@@ -88,7 +70,7 @@ export function KingOfTheHillSummary({ leagueId, refreshKey = 0 }: { leagueId: s
     ? `${status.champion.teamName} is the ${status.season} King of the Hill champion.`
     : status.king
       ? `${status.king.teamName} wears the crown${status.king.sinceWeek ? `, since week ${status.king.sinceWeek}` : ''}.`
-      : 'No King yet. The highest-scoring team of the league’s first week takes the first crown.'
+      : `No King yet. ${KOTH_FIRST_CROWN_LINE}`
   const recent = [...status.history].reverse().slice(0, 6)
 
   return (
@@ -109,7 +91,7 @@ export function KingOfTheHillSummary({ leagueId, refreshKey = 0 }: { leagueId: s
           <div className="af-lsh-card-body" style={{ paddingTop: 14 }}>
             <p style={{ fontSize: 13, fontWeight: 800, marginBottom: 6 }}>This season’s crown</p>
             {recent.length === 0 ? (
-              <p style={{ fontSize: 13, color: 'var(--lsh-muted)' }}>The crown is decided when Week 1’s scores are final, and league chat is told each week.</p>
+              <p style={{ fontSize: 13, color: 'var(--lsh-muted)' }}>The crown is decided when the league’s first week is final, and league chat is told each week.</p>
             ) : (
               <ul style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, listStyle: 'none', padding: 0, margin: 0 }} data-testid="koth-card-history">
                 {recent.map((entry) => <li key={`${entry.phase}-${entry.week}`}>{kothHistoryLine(entry)}</li>)}

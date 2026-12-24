@@ -8,15 +8,16 @@ import { formatRulesLockedResponse, logFormatRulesChange } from '@/lib/league/fo
 import { prisma } from '@/lib/prisma'
 import { isKingOfTheHillLeague, kingOfTheHillRuleLines, readKingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
 import { planKothRulesPatch, withKothRulesEdits } from '@/lib/king-of-the-hill/rulesPatch'
-import { readKingOfTheHillStatus } from '@/lib/king-of-the-hill/service'
+import { readKingOfTheHillHome } from '@/lib/king-of-the-hill/service'
 
 export const dynamic = 'force-dynamic'
 
 /**
  * The crown, for the league's own screens.
  *
- *   GET    any member: who the King is, the season's crown history, past champions, and the rules in force,
- *          with the season in plain words (`lines`), the same lines the create screen showed.
+ *   GET    any member: who the King is, the King's next game (`next`), where the member stands (`viewer`), the
+ *          season's crown history, past champions, and the rules in force, with the season in plain words
+ *          (`lines`), the same lines the create screen showed.
  *   PATCH  commissioner: the crown rule, the King's weekly bonus, how many players a dethroned King loses,
  *          and the two playoff switches. The base (Redraft or Keeper) is fixed at creation.
  *
@@ -36,7 +37,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
   const access = await resolveLeagueMembership(leagueId, actor)
   if (!access.ok) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   try {
-    const status = await readKingOfTheHillStatus(leagueId)
+    const status = await readKingOfTheHillHome(leagueId, actor)
     if (!status) return NextResponse.json({ error: 'This is not a King of the Hill league.' }, { status: 404 })
     const gate = await assertLeagueCommissioner(leagueId, actor, 'league')
     return NextResponse.json({ ...status, lines: kingOfTheHillRuleLines(status.rules), canEdit: gate.ok })

@@ -253,6 +253,50 @@ function seasonSuite({ title, input, rules }: Scenario) {
       }
     })
 
+    it('league home names the King, and before each week the game the King then plays', () => {
+      const seen = new Set<string>()
+      // The regular season is over and the bracket is not drawn: home says the next games are not set.
+      expect(run.regular[run.regular.length - 1]!.home.king.next).toMatchObject({ phase: 'playoffs', situation: 'unset', opponent: null })
+      const everyone = [...run.regular, ...run.playoffs]
+      for (const w of everyone) {
+        // The crown home shows is the one on the record. (One scenario moves the record by hand after the last week.)
+        const handed = input.crownTopSeedForPlayoffs && w === run.regular[run.regular.length - 1]
+        const king = handed ? run.playoffs[0]!.kingGoingIn : w.entry?.kingAfter ?? w.kingGoingIn
+        expect(w.home.king.king, `week ${w.week}`).toMatchObject({ rosterId: king, teamName: name(king) })
+        expect(w.home.king.viewer, `week ${w.week}`).toEqual({ isKing: true, playsKing: false, isChampion: false })
+        expect(w.home.outsider, `week ${w.week}`).toBeNull()
+        if (w.home.king.next?.opponent) expect(w.home.foe, `week ${w.week}`).toEqual({ isKing: false, playsKing: true, isChampion: false })
+      }
+      for (const [i, ahead] of run.regular.entries()) {
+        if (i === 0) continue
+        const { king, next } = run.regular[i - 1]!.home.king
+        const foe = weekTeams(ahead).opponent.get(king!.rosterId) ?? null
+        expect(next, `before week ${ahead.week}`).toMatchObject({ phase: 'regular', week: ahead.week, situation: foe ? 'game' : 'bye', bonus: rules.crownBonus })
+        expect(next!.opponent, `before week ${ahead.week}`).toEqual(foe ? { rosterId: foe, teamName: name(foe) } : null)
+        seen.add(next!.situation)
+      }
+      for (const ahead of run.playoffs) {
+        if (ahead.titleGames.length === 0) continue
+        const before = ahead === run.playoffs[0] ? run.homeAtBracket! : run.playoffs[run.playoffs.indexOf(ahead) - 1]!.home
+        const king = ahead.kingGoingIn!
+        const game = ahead.titleGames.find((g) => g.homeRosterId === king || g.awayRosterId === king)
+        const foe = game ? (game.homeRosterId === king ? game.awayRosterId : game.homeRosterId) : null
+        const next = before.king.next
+        expect(next, `before playoff week ${ahead.week}`).toMatchObject({
+          phase: 'playoffs', week: null, situation: game ? 'game' : ahead.resting.includes(king) ? 'bye' : 'out',
+          bonus: game && rules.playoffBonus ? rules.crownBonus : 0,
+        })
+        expect(next!.opponent, `before playoff week ${ahead.week}`).toEqual(foe ? { rosterId: foe, teamName: name(foe) } : null)
+        seen.add(`playoffs-${next!.situation}`)
+      }
+      if (input.crownTopSeedForPlayoffs) expect(seen, 'a King resting on a bye').toContain('playoffs-bye')
+      // Both halves of the season were really compared.
+      expect(seen).toContain('game')
+      expect([...seen].some((s) => s.startsWith('playoffs-')), [...seen].join(',')).toBe(true)
+      // With the last round decided there is nothing left to defend.
+      expect(run.playoffs[run.playoffs.length - 1]!.home.king.next).toBeNull()
+    })
+
     it('keeps the crown moving through the playoffs, on the title bracket only', () => {
       expect(run.playoffs.length).toBeGreaterThan(0)
       // Read from the first playoff week: one scenario hands the crown to the top seed in between.

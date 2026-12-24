@@ -111,6 +111,8 @@ export type FullSeasonSimInput = {
   afterRegularWeek?: (ctx: SimHookContext & { week: number }) => Promise<void>
   /** Runs after each playoff week is scored and the bracket has advanced as far as it can. */
   afterPlayoffWeek?: (ctx: SimHookContext & { week: number }) => Promise<void>
+  /** Runs once the playoff bracket is drawn, before its first week is played. */
+  afterBracketDrawn?: (ctx: SimHookContext) => Promise<void>
   /** Runs once the season is finalized and its champion known, before the league is renewed. */
   afterSeasonFinalized?: (ctx: SimHookContext & { championRosterId: string | null }) => Promise<void>
   /**
@@ -1057,6 +1059,7 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
   if (corrected) {
     await p.redraftMatchup.update({ where: { id: corrected.id }, data: { homeScore: corrected.awayScore, awayScore: corrected.homeScore } })
   }
+  if (input.afterBracketDrawn) await input.afterBracketDrawn(hookContext)
   const scoring: FullSeasonSimResult['bracket']['scoring'] = []
   const playoffWeekStandings: FullSeasonSimResult['playoffWeekStandings'] = []
   for (let week = shape.playoffStartWeek; week <= shape.seasonWeeks; week++) {
