@@ -297,7 +297,30 @@ export function normalizeNbaGameStats(raw: unknown): NormalizedGameStats {
   const result = normalizeWithAliases(raw, NBA_STAT_ALIASES)
   if (Object.keys(result.stats).length === 0) return result
   addBasketballExtras(raw, result)
+  addNbaImportedRuleStats(raw, result)
   return result
+}
+
+/**
+ * Stats only an imported NBA league scores (lib/redraft/importedProScoring.ts): the two rebound halves, and Sleeper's
+ * single-game bonuses, counted here because a season total or an average cannot say which games reached the mark.
+ * They are not categories of `lib/sportConfig/configs/nba.ts`, so no AllFantasy league scores or lists them.
+ */
+function addNbaImportedRuleStats(raw: unknown, result: NormalizedGameStats): void {
+  const source = isRecord(raw) && isRecord(raw.stats) ? raw.stats : raw
+  if (!isRecord(source)) return
+  const { stats } = result
+  for (const [key, spelling] of [['oreb', 'offensive_rebounds'], ['dreb', 'defensive_rebounds']] as const) {
+    const value = asNumber(source[spelling]) ?? asNumber(source[key])
+    if (value === undefined) continue
+    stats[key] = value
+    result.unmappedKeys = result.unmappedKeys.filter((k) => k !== spelling && k !== key)
+  }
+  // A 50-point game reaches both marks and earns both bonuses.
+  if ((stats.pts ?? 0) >= 40) stats.pts_40 = 1
+  if ((stats.pts ?? 0) >= 50) stats.pts_50 = 1
+  if ((stats.ast ?? 0) >= 15) stats.ast_15 = 1
+  if ((stats.reb ?? 0) >= 20) stats.reb_20 = 1
 }
 
 export function normalizeNcaabGameStats(raw: unknown): NormalizedGameStats {

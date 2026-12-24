@@ -1926,9 +1926,15 @@ export function MyTeam({ onLineupSaved, data, comparison, collegeRoster, rosterO
           <div className="af-mt-basis-text">
             <ProjectionTiles proj={proj} bestBall={bestBall} />
             {data.projectionBasis.scoringKnown && !footballScoring ? (
-              <p className="af-mt-basis-lead">
-                {copy('This league’s scoring rules are saved. Projection totals appear when a compatible player stat feed is available.')}
-              </p>
+              <>
+                <p className="af-mt-basis-lead">
+                  {copy('This league’s scoring rules are saved. Projection totals appear when a compatible player stat feed is available.')}
+                </p>
+                {/* The rules an NBA league's numbers leave out. Other sports' notes are written for football. */}
+                {(data.league.sport ?? '').toUpperCase() === 'NBA' ? data.projectionBasis.notes.map((n) => (
+                  <p key={n} className="af-mt-basis-lead">{scoringNoteText(n, language)}</p>
+                )) : null}
+              </>
             ) : data.projectionBasis.scoringKnown ? (
               data.projectionBasis.notes.length > 0 ? (
                 <>

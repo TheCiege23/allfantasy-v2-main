@@ -319,11 +319,14 @@ describe('real vendor keys from the committed /live fixtures', () => {
   // being invented as 0 — the scoring engine treats absent and zero alike, but
   // a fabricated 0 would hide a future mapping regression.
   it('leaves unmapped vendor extras out of stats but names them', () => {
-    const { stats, unmappedKeys } = normalizeNbaGameStats(NBA_BOX)
+    const { stats, unmappedKeys } = normalizeNbaGameStats({ ...NBA_BOX, technical_fouls: 1 })
     expect(stats).not.toHaveProperty('minutes')
+    expect(stats).not.toHaveProperty('technical_fouls')
     // Minutes and fouls are scored categories since 2026-11-26 (as min / pf), so they are no longer extras.
     expect(unmappedKeys).not.toContain('minutes')
     expect(unmappedKeys).not.toContain('fouls')
-    expect(unmappedKeys).toContain('defensive_rebounds')
+    // The rebound halves are read since 2026-12-24 for imported leagues that score them; no AllFantasy category does.
+    expect(stats).toMatchObject({ reb: 12, oreb: 4, dreb: 8 })
+    expect(unmappedKeys).toEqual(['technical_fouls'])
   })
 })

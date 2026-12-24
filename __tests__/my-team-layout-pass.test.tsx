@@ -137,3 +137,18 @@ describe('the DOM the layout rules depend on', () => {
     expect(starters.compareDocumentPosition(decisions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
+
+/* 2026-12-24: an imported Sleeper NBA league's rules we have no game data for are named beside its projections. */
+describe('the rules a basketball projection leaves out', () => {
+  it('are named in both scoring panels, without the football lead-in', () => {
+    const note = 'This league also scores technical fouls. Our game data does not carry them, so these numbers leave them out.'
+    const data = layoutData()
+    data.league.sport = 'NBA'
+    data.starters = { available: true, data: [{ slotLabel: 'C', player: player({ sport: 'NBA', position: 'C' }), empty: false, unresolvedId: null }] }
+    data.projectionBasis = { notes: [note], scoringKnown: true }
+    const { container } = render(<MyTeam data={data} />)
+    expect(container.querySelector('.af-mt-basis')!.textContent).toContain(note)
+    expect(container.textContent!.split(note)).toHaveLength(3)
+    expect(container.textContent).not.toContain('scores differently from the standard projection')
+  })
+})
