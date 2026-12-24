@@ -53,6 +53,23 @@ function ask(nonceHash: string, timeoutMs = 300_000): Promise<NativeResult> {
   })
 }
 
+export type NativeIdentity =
+  | { ok: true; identityToken: string; nonce: string }
+  | { ok: false; cancelled?: boolean; error?: string }
+
+/** Open Google's sheet and return its signed token, for signing in or for linking (Settings). */
+export async function requestGoogleIdentity(): Promise<NativeIdentity> {
+  try {
+    const nonce = randomNonce()
+    const result = await ask(await sha256Hex(nonce))
+    if (result.cancelled) return { ok: false, cancelled: true }
+    if (result.error || !result.idToken) return { ok: false, error: result.error || "Sign in with Google didn't work." }
+    return { ok: true, identityToken: result.idToken, nonce }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Sign in with Google didn't work." }
+  }
+}
+
 export type GoogleNativeSignInResult = { ok: true } | { ok: false; cancelled?: boolean; error?: string }
 
 /**
@@ -61,11 +78,9 @@ export type GoogleNativeSignInResult = { ok: true } | { ok: false; cancelled?: b
  */
 export async function signInWithGoogleNative(): Promise<GoogleNativeSignInResult> {
   try {
-    const nonce = randomNonce()
-    const result = await ask(await sha256Hex(nonce))
-    if (result.cancelled) return { ok: false, cancelled: true }
-    if (result.error || !result.idToken) return { ok: false, error: result.error || "Sign in with Google didn't work." }
-    const response = await signIn("google-native", { idToken: result.idToken, nonce, redirect: false })
+    const identity = await requestGoogleIdentity()
+    if (!identity.ok) return identity
+    const response = await signIn("google-native", { idToken: identity.identityToken, nonce: identity.nonce, redirect: false })
     if (response?.ok && !response.error) return { ok: true }
     if (response?.error === "ACCOUNT_SUSPENDED") return { ok: false, error: "This account can't sign in right now. Email support@allfantasy.ai." }
     return { ok: false, error: "Sign in with Google didn't work. Please try again." }
