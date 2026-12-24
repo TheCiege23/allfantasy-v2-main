@@ -130,6 +130,7 @@ export type MatchupContextSlice = {
   /** Where the current-week value originated (debug / observability). */
   currentWeekSource?:
     | "requestOverride"
+    | "fantraxPeriod"
     | "redraftSeason"
     | "teamWeekResult"
     | "weeklyMatchup"
