@@ -3,6 +3,9 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { playerNamesAgree } from '@/lib/player-identity/externalIdNamespace'
+import { yahooProSport } from '@/lib/league-import/yahoo/yahooProSports'
+import { yahooRosterPlayerId } from '@/lib/league-import/yahoo/yahooRosterPlayerId'
+import { leagueIdColumn, rosteredUnderUnknownId } from '@/lib/waivers/seasonRatePool'
 import type { LeagueSlot, PlayerMatch } from './playerFinder'
 import { isBestBallLeagueRow } from './leagueBestBall'
 import { normalizePosition } from './positionNormalization'
@@ -119,6 +122,11 @@ export function rosterIdForFinderPlayer(
     if (player.source === 'thesportsdb' && /^tsdb_/.test(player.externalId)) return player.externalId
     return identity?.rollingInsightsId?.trim() || null
   }
+  if (provider === 'yahoo' && yahooProSport(player.sport)) {
+    const rollingInsightsId = player.source === 'rolling_insights' && /^\d+$/.test(player.externalId)
+      ? player.externalId : identity?.rollingInsightsId
+    return yahooRosterPlayerId(player.sport, { rollingInsightsId })
+  }
   const column = PLATFORM_COLUMN[provider]
   return column ? identity?.[column]?.trim() || null : null
 }
@@ -176,7 +184,13 @@ export async function resolveNonNflLeagueSlots(
     }
     const holder = leagueRosters.map((r) => ({ roster: r, slot: slotOf(r.playerData, playerId) }))
       .find((r) => r.slot)
-    if (!holder) continue
+    if (!holder) {
+      /* Rostered under an id we do not know is not the same as rostered by nobody. */
+      if (rosteredUnderUnknownId(leagueIdColumn(platform, player.sport), leagueRosters.map((r) => r.playerData))(player.name)) {
+        result.unmatched.push({ leagueId: league.id, leagueName: league.name ?? 'League', platform })
+      }
+      continue
+    }
     const leagueTeams = teams.filter((t) => t.leagueId === league.id)
     const yours = leagueTeams.some((t) => t.claimedByUserId === userId &&
       [t.platformUserId, t.externalId, userId].includes(holder.roster.platformUserId))
@@ -187,6 +201,7 @@ export async function resolveNonNflLeagueSlots(
       leagueName: league.name ?? 'League',
       platform,
       format: league.leagueType ?? null,
+      sport: league.sport ? String(league.sport) : null,
       platformLeagueId: league.platformLeagueId ?? null,
       season: league.season ?? null,
       teamExternalId: yourTeam?.externalId ?? null,

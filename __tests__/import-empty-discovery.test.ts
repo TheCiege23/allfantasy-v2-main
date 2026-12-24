@@ -37,7 +37,7 @@ const SLEEPER = FN.slice(FN.indexOf("provider === 'sleeper'"), FN.indexOf('retur
 
 describe('⚠ an empty result is reported, not swallowed', () => {
   it('sets a message when the lookup succeeds with no leagues', () => {
-    expect(FILE).toContain('if (found.length === 0) setError(emptyDiscoveryMessage(provider))')
+    expect(FILE).toContain('if (found.length === 0) setError(emptyDiscoveryMessage(provider, yahooAllSports))')
   })
 
   it('says why the blank screen was the worst option', () => {

@@ -140,6 +140,8 @@ export type PlayerTradeVisual = {
   leagueId: string
   leagueName: string
   platform: string
+  /** League.sport: Yahoo runs each sport on its own site. */
+  sport: string | null
   platformLeagueId: string | null
   season: number | null
   target: {
@@ -847,6 +849,7 @@ export async function getPlayerTradeVisual(
       leagueId: league.id,
       leagueName: leagueDisplayName(league.name),
       platform: String(league.platform ?? 'manual').toLowerCase(),
+      sport: league.sport ? String(league.sport) : null,
       platformLeagueId: league.platformLeagueId ?? null,
       season: league.season ?? null,
       target: {

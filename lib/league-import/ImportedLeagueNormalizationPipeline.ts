@@ -43,6 +43,7 @@ import {
 } from './fleaflicker/FleaflickerLeagueFetchService'
 import { runImportNormalizationPipeline } from './ImportNormalizationPipeline'
 import { checkImportSportRunnable, checkImportSportSupported } from './provider-ui-config'
+import { isYahooPreviewUser } from '@/lib/yahoo/yahooAvailability'
 import type { ImportProvider, NormalizedImportResult } from './types'
 
 export interface ImportedLeagueNormalizationInput {
@@ -264,7 +265,9 @@ export async function runImportedLeagueNormalizationPipeline(
     if (!refreshOfImportedLeague) {
       const sportCheck =
         provider === 'yahoo'
-          ? checkImportSportSupported(provider, normalized.league?.sport)
+          ? checkImportSportSupported(provider, normalized.league?.sport, {
+              preview: isYahooPreviewUser(typeof input === 'string' ? null : input.userId),
+            })
           : checkImportSportRunnable(
               provider,
               provider === 'sleeper' && !sleeperRawSport(payload) ? null : normalized.league?.sport,

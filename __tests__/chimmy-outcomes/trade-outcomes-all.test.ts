@@ -121,6 +121,25 @@ describe('gradeAllTradeOutcomes (database read, mocked)', () => {
     expect(out['NBA:points']).toBeUndefined()
   })
 
+  it('an imported Yahoo basketball league’s trade is measured by the league’s own rules', async () => {
+    const yahoo = (stat: string, scoring_type = 'headpoint') => ({ yahoo_settings: { scoring_type,
+      stat_categories: { stats: [{ stat: { stat_id: 1, name: stat } }] }, stat_modifiers: { stats: [{ stat: { stat_id: 1, value: '10' } }] } } })
+    const grade = async (settings: unknown, platform: string | null = 'yahoo') => {
+      const d = db([snap({ sport: 'NBA', receipt: receipt('A', 'redraft', ['1'], ['2']), settings, platform })])
+      const game = (playerId: string, blocks: number) => ({ playerId, gameId: 'g', providerGameId: 'g', gameDate: new Date(NOW.getTime() - 50 * DAY),
+        normalizedStatMap: { stats: { points: 1, blocks }, seasonType: 'regular' } })
+      d.playerGameStat.findMany = vi.fn(async () => [game('1', 2), game('2', 0)]) as never
+      return { out: await gradeAllTradeOutcomes({ now: NOW, db: d as never }), sql: (d.$queryRaw.mock.calls[0]![0] as TemplateStringsArray).join('?') }
+    }
+    // Two blocks at 10 apiece, over the 60 days since the grade, per week. AllFantasy's defaults pay a block 3.
+    const { out, sql } = await grade(yahoo('Blocked Shots'))
+    expect(out['NBA:points']!.byLetter.A).toMatchObject({ n: 1, net: 2.3, ahead: 1 })
+    expect(sql).toMatch(/l\.platform/)
+    expect((await grade(yahoo('Blocked Shots'), null)).out['NBA:points']!.byLetter.A!.net).toBe(0.7)
+    // A rule our box scores do not carry: counted as skipped, with the reason, never scored on the defaults.
+    expect((await grade(yahoo('Technical Fouls'))).out['NBA:points']).toMatchObject({ gradable: 0, skips: { no_scoring_rules: 1 } })
+  })
+
   it('another sport’s dynasty deal goes to that sport’s points bucket, over the longer window', () => {
     expect(DYNASTY_POINTS_HORIZON_DAYS).toBeGreaterThan(300)
   })

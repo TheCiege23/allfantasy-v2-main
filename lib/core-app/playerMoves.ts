@@ -136,6 +136,7 @@ export function composePlayerMoves(args: {
     const league = {
       id: im.leagueId,
       platform: im.platform,
+      sport: im.sport,
       platformLeagueId: im.platformLeagueId,
       season: im.season,
       name: im.leagueName,
@@ -202,7 +203,7 @@ export function composePlayerMoves(args: {
   for (const mv of freeAgents) {
     const fa = mv.freeAgents[0]
     if (!fa || fa.delta == null || fa.delta <= 0) continue
-    const league = { id: mv.leagueId, platform: mv.platform, name: mv.leagueName }
+    const league = { id: mv.leagueId, platform: mv.platform, sport: mv.sport, name: mv.leagueName }
     // The engine already resolved where the claim happens; keep its answer.
     const link: PlatformLink | null =
       mv.claimTarget.kind === 'provider'

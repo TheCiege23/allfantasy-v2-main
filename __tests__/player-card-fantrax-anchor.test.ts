@@ -184,6 +184,53 @@ describe('the card a Fantrax hockey player opens to (live, 2026-11-06)', () => {
   })
 })
 
+describe('a connected Yahoo basketball, baseball or hockey league', () => {
+  const HIM = 'rolling_insights:1114'
+  const open = (id: string) => getPlayerCard({ sport: 'NHL', sleeperId: id, leagueId: 'L1' })
+  /** Two rosters written by the import: our own ids, and Yahoo's key where nobody of ours matched. */
+  const rosters = (...teams: Array<Record<string, string>>) => {
+    overrides.roster = { findMany: async () => teams.map((team, i) => ({ id: `r${i}`, platformUserId: `u${i}`, playerData: { source_provider: 'yahoo',
+      players: Object.keys(team), starters: Object.keys(team).slice(0, 1),
+      player_metadata: Object.fromEntries(Object.entries(team).map(([id, name]) => [id, { name, position: 'G', team: 'NYI' }])) } })) }
+  }
+  const others = Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [`rolling_insights:${n}`, `Other ${n}`]))
+  beforeEach(() => leagueOn('yahoo'))
+
+  it('opens the card by the id the roster holds, and finds who has him', async () => {
+    rosters({ 'rolling_insights:9': 'Someone' }, { [HIM]: 'Ilya Sorokin' })
+    const card = await open(HIM)
+    expect(anchorWheres[0]).toMatchObject({ externalId: '1114', source: 'rolling_insights' })
+    expect(card?.player.name).toBe('Ilya Sorokin')
+    expect(card?.league?.slot).toBe('STARTER')
+  })
+
+  it('🛑 opened from search by our own record, he is still found on the roster that has him', async () => {
+    rosters({ [HIM]: 'Ilya Sorokin' })
+    const search = async (row: Record<string, unknown>) => {
+      overrides.sportsPlayer!.findFirst = async (args: { where: Record<string, unknown> }) => (args.where.externalId === '1114' ? { ...SORO, ...row } : null)
+      return (await getPlayerCard({ sport: 'NHL', externalId: '1114', leagueId: 'L1' }))?.league?.slot
+    }
+    expect(await search({})).toBe('STARTER')
+    // The same number in another feed is somebody else, so it is not turned into ours.
+    expect(await search({ source: 'thesportsdb', name: 'Another Man' })).toBe('UNREADABLE')
+  })
+
+  it('calls him a free agent only when the rosters can be read, and nobody under an id we do not know has his name', async () => {
+    rosters(others)
+    expect((await open(HIM))?.league?.slot).toBe('NOT ROSTERED')
+    rosters(others, { '465.p.77': 'Ilya Sorokin' })
+    expect((await open(HIM))?.league?.slot).toBe('UNREADABLE')
+    // Two of three matched is too few to trust a miss.
+    rosters({ 'rolling_insights:1': 'Other 1', 'rolling_insights:2': 'Other 2', '465.p.78': 'Nobody Filed' })
+    expect((await open(HIM))?.league?.slot).toBe('UNREADABLE')
+  })
+
+  it('never reads the bare number as his', async () => {
+    rosters({ '1114': 'A Sleeper Number' }, others)
+    expect((await open(HIM))?.league?.slot).not.toBe('STARTER')
+  })
+})
+
 describe('control: every other caller reads exactly as before', () => {
   it('a Sleeper league reads the id as a Sleeper id', async () => {
     leagueOn('sleeper', 'NFL')

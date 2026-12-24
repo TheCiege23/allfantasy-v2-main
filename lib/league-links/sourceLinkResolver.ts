@@ -18,7 +18,7 @@
  * Verified league-page formats (official/live sources, 2026-07):
  *  - Sleeper: https://sleeper.com/leagues/{leagueId}/league
  *  - ESPN:    https://fantasy.espn.com/football/league?leagueId={leagueId}[&seasonId={year}]
- *  - Yahoo:   https://football.fantasysports.yahoo.com/f1/{leagueId}   (f1 = NFL; AF imports are NFL)
+ *  - Yahoo:   https://football.fantasysports.yahoo.com/f1/{leagueId}   (each sport has its own site: YAHOO_SITES)
  *  - Fantrax: https://www.fantrax.com/fantasy/league/{leagueId}/home   (league page only)
  */
 
@@ -47,6 +47,8 @@ interface SourceScreenArgs {
   teamId?: string
   /** The other manager's team, for a trade screen that takes a counterparty. */
   partnerTeamId?: string
+  /** League.sport. Yahoo runs each sport on its own site. */
+  sport?: string | null
 }
 
 /**
@@ -70,6 +72,11 @@ export interface SourceLinkContext {
   platform: string | null | undefined
   /** The source (provider) league id — League.platformLeagueId. */
   sourceLeagueId?: string | null
+  /**
+   * League.sport. Required, because Yahoo numbers each sport's leagues separately: a basketball league's
+   * number opened on the football site is some other manager's league. Pass null when it is unknown.
+   */
+  sport: string | null | undefined
   /** League.name — used only for the human label (never for the URL). */
   leagueName?: string | null
   /** Drives the action-aware label; the destination is still the closest RELIABLE page. */
@@ -112,9 +119,11 @@ interface ProviderConfig {
    * Verified league-page builder. Absent ⇒ homepage fallback. Returns null when the stored id is
    * not one this provider's URL can carry (e.g. AllFantasy's own Fantrax snapshot uuid) ⇒ homepage.
    */
-  buildLeagueUrl?: (leagueId: string, season?: string) => string | null
+  buildLeagueUrl?: (leagueId: string, season?: string, sport?: string | null) => string | null
   /** Screen formats beyond the league page. See SourceScreenFormat for the verified gate. */
   screens?: Partial<Record<Exclude<SourceScreen, 'league'>, SourceScreenFormat>>
+  /** Which sports the verified screens were verified in. Absent means every sport this provider links. */
+  screensVerifiedFor?: (sport: string | null | undefined) => boolean
 }
 
 /**
@@ -128,9 +137,22 @@ export function normalizeYahooLeagueId(raw: string | null | undefined): string |
   if (!s) return null
   const fromKey = s.match(/\.l\.(\d+)/)
   if (fromKey) return fromKey[1]
-  const fromUrl = s.match(/\/f1\/(\d+)/)
+  const fromUrl = s.match(/\/(?:f1|nba|b1|hockey)\/(\d+)/)
   if (fromUrl) return fromUrl[1]
   return /^\d+$/.test(s) ? s : null
+}
+
+/** Yahoo's site for each sport it runs, and the path its leagues sit under. */
+const YAHOO_FOOTBALL = 'https://football.fantasysports.yahoo.com/f1'
+const YAHOO_SITES: Record<string, string> = {
+  NBA: 'https://basketball.fantasysports.yahoo.com/nba',
+  MLB: 'https://baseball.fantasysports.yahoo.com/b1',
+  NHL: 'https://hockey.fantasysports.yahoo.com/hockey',
+}
+
+/** Where a Yahoo league of this sport lives. Football when the sport is unknown, as every link was. */
+export function yahooSiteFor(sport: string | null | undefined): string {
+  return YAHOO_SITES[(sport ?? '').trim().toUpperCase()] ?? YAHOO_FOOTBALL
 }
 
 export function normalizeYahooTeamId(raw: string | null | undefined): string | null {
@@ -243,17 +265,24 @@ const PROVIDERS: Record<SourcePlatform, ProviderConfig> = {
     key: 'yahoo',
     label: 'Yahoo Fantasy',
     homepage: 'https://football.fantasysports.yahoo.com',
-    allowedHosts: ['football.fantasysports.yahoo.com'],
-    buildLeagueUrl: (id) => `https://football.fantasysports.yahoo.com/f1/${normalizeYahooLeagueId(id) ?? encodeURIComponent(id)}`,
+    allowedHosts: [
+      'football.fantasysports.yahoo.com',
+      'basketball.fantasysports.yahoo.com',
+      'baseball.fantasysports.yahoo.com',
+      'hockey.fantasysports.yahoo.com',
+    ],
+    buildLeagueUrl: (id, _season, sport) => `${yahooSiteFor(sport)}/${normalizeYahooLeagueId(id) ?? encodeURIComponent(id)}`,
+    // The screens below were opened on a football league only, so other sports get their league page.
+    screensVerifiedFor: (sport) => yahooSiteFor(sport) === YAHOO_FOOTBALL,
     screens: {
       // VERIFIED 2026-09-05: Guap's own team page, pasted from his browser —
       // league 1361311, team 10 — is exactly this format.
       lineup: {
         verified: true,
-        build: ({ leagueId, teamId }) => {
+        build: ({ leagueId, teamId, sport }) => {
           const l = normalizeYahooLeagueId(leagueId)
           const t = normalizeYahooTeamId(teamId)
-          return l && t ? `https://football.fantasysports.yahoo.com/f1/${l}/${t}` : null
+          return l && t ? `${yahooSiteFor(sport)}/${l}/${t}` : null
         },
       },
       // VERIFIED 2026-09-05: Guap opened both on league 1361311 (team 10) and
@@ -263,17 +292,17 @@ const PROVIDERS: Record<SourcePlatform, ProviderConfig> = {
       // Yahoo's own screen.
       waivers: {
         verified: true,
-        build: ({ leagueId }) => {
+        build: ({ leagueId, sport }) => {
           const l = normalizeYahooLeagueId(leagueId)
-          return l ? `https://football.fantasysports.yahoo.com/f1/${l}/players` : null
+          return l ? `${yahooSiteFor(sport)}/${l}/players` : null
         },
       },
       trade: {
         verified: true,
-        build: ({ leagueId, teamId }) => {
+        build: ({ leagueId, teamId, sport }) => {
           const l = normalizeYahooLeagueId(leagueId)
           const t = normalizeYahooTeamId(teamId)
-          return l && t ? `https://football.fantasysports.yahoo.com/f1/${l}/${t}/proposetrade` : null
+          return l && t ? `${yahooSiteFor(sport)}/${l}/${t}/proposetrade` : null
         },
       },
     },
@@ -440,14 +469,14 @@ export function resolveSourceLink(ctx: SourceLinkContext): SourceLink | null {
 
   // 2) Constructed league page (launch providers with a verified format + a real league id).
   if (leagueId && cfg.buildLeagueUrl) {
-    const built = cfg.buildLeagueUrl(leagueId, season)
+    const built = cfg.buildLeagueUrl(leagueId, season, ctx.sport)
     if (built && isSafeProviderUrl(built, cfg.allowedHosts)) {
       return makeLink(cfg, built, 'league', ctx.action, leagueName)
     }
   }
 
   // 3) Approved homepage fallback (validated defensively).
-  const homepage = isSafeProviderUrl(cfg.homepage, cfg.allowedHosts) ? cfg.homepage : cfg.homepage
+  const homepage = platform === 'yahoo' ? new URL(yahooSiteFor(ctx.sport)).origin : cfg.homepage
   return makeLink(cfg, homepage, 'homepage', ctx.action, leagueName)
 }
 
@@ -506,11 +535,12 @@ export function resolveSourceScreenLink(
     season,
     teamId: ctx.teamId ?? undefined,
     partnerTeamId: ctx.partnerTeamId ?? undefined,
+    sport: ctx.sport,
   })
   if (!built || !isSafeProviderUrl(built, cfg.allowedHosts)) {
     return { ...base, screen: ctx.screen, verified: false, candidate: null }
   }
-  if (!fmt.verified) return { ...base, screen: ctx.screen, verified: false, candidate: built }
+  if (!fmt.verified || cfg.screensVerifiedFor?.(ctx.sport) === false) return { ...base, screen: ctx.screen, verified: false, candidate: built }
 
   return {
     ...makeLink(cfg, built, 'action', ctx.action ?? (ctx.screen === 'waivers' ? 'waiver' : ctx.screen), (ctx.leagueName ?? '').trim() || cfg.label),

@@ -24,6 +24,12 @@ export const IMPORT_PROVIDER_UI_OPTIONS: {
   supportsDiscovery?: boolean;
   /** Sports proven by the provider fetch/normalization source path. */
   supportedSports: readonly ImportSupportedSport[];
+  /**
+   * Sports only the preview list may import (YAHOO_PREVIEW_USER_IDS, lib/yahoo/yahooAvailability.ts).
+   * Built and tested, but no real league of the sport has been through the importer yet. Moving a sport
+   * from here to `supportedSports` opens it to everyone, and updates every page that lists our sports.
+   */
+  previewSports?: readonly ImportSupportedSport[];
 }[] = [
   { provider: 'sleeper', label: 'Sleeper', available: true, supportsDiscovery: true, supportedSports: ['NFL'] },
   { provider: 'espn', label: 'ESPN', available: true, supportedSports: ['NFL', 'MLB'] },
@@ -45,8 +51,12 @@ export const IMPORT_PROVIDER_UI_OPTIONS: {
    *
    * Setting this to false closes every Yahoo entry point at once, except to YAHOO_PREVIEW_USER_IDS
    * (lib/yahoo/yahooAvailability.ts).
+   *
+   * Basketball, baseball and hockey (2026-12-24) are `previewSports`: rosters are stored under our own
+   * player ids, but nothing here has read a real Yahoo league in those sports (contracts/yahoo/GAPS.md
+   * Y-05). Pasted leagues stay football only.
    */
-  { provider: 'yahoo', label: 'Yahoo', available: true, supportsDiscovery: true, supportedSports: ['NFL'] },
+  { provider: 'yahoo', label: 'Yahoo', available: true, supportsDiscovery: true, supportedSports: ['NFL'], previewSports: ['NBA', 'MLB', 'NHL'] },
   /*
    * fantrax: LIVE. Fantrax turned out to have a real read API (`fxea`), so the
    * CSV upload is no longer the only way in — a league id is enough.
@@ -203,8 +213,13 @@ export function supportsImportProviderDiscovery(provider: ImportProvider): boole
   );
 }
 
-export function getImportProviderSupportedSports(provider: ImportProvider): readonly ImportSupportedSport[] {
-  return IMPORT_PROVIDER_UI_OPTIONS.find((option) => option.provider === provider)?.supportedSports ?? [];
+/** The sports `provider` imports: for everyone, or with `preview` for an account on the preview list. */
+export function getImportProviderSupportedSports(
+  provider: ImportProvider,
+  { preview = false }: { preview?: boolean } = {},
+): readonly ImportSupportedSport[] {
+  const option = IMPORT_PROVIDER_UI_OPTIONS.find((o) => o.provider === provider);
+  return [...(option?.supportedSports ?? []), ...(preview ? option?.previewSports ?? [] : [])];
 }
 
 type ImportSportCheck =
@@ -260,6 +275,7 @@ export function checkImportSportRunnable(
 export function checkImportSportSupported(
   provider: ImportProvider,
   sport: string | null | undefined,
+  options: { preview?: boolean } = {},
 ): ImportSportCheck {
   const label = getImportProviderLabel(provider);
   const normalized = typeof sport === 'string' ? sport.trim().toUpperCase() : '';
@@ -270,7 +286,7 @@ export function checkImportSportSupported(
       message: `${label} did not say which sport this league is, so it was not imported. Nothing was saved.`,
     };
   }
-  const supported = getImportProviderSupportedSports(provider);
+  const supported = getImportProviderSupportedSports(provider, options);
   if (!(supported as readonly string[]).includes(normalized)) {
     const list = supported.length > 0 ? supported.join(', ') : 'no sports';
     return {

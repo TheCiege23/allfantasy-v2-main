@@ -4,12 +4,15 @@ import { describe, expect, it } from 'vitest'
 import { canFillSlot, isStartableIn } from '@/lib/core-app/slotEligibility'
 import { canFillSlotForSport, isStartableInSport, positionsForSport } from '@/lib/core-app/sportSlotEligibility'
 import {
+  identityColumnOf,
   leagueIdColumn,
   leagueIdOf,
+  leagueSpelling,
   loadIdentityForKeys,
   loadSeasonRatePool,
   priceSeasonRate,
   resolveRosterIdsToKeys,
+  rosteredUnderUnknownId,
 } from '@/lib/waivers/seasonRatePool'
 import { isPerGameBasis, waiverBasisSentence, waiverSportPlan } from '@/lib/waivers/waiverSportBasis'
 
@@ -104,9 +107,46 @@ describe('leagueIdColumn — one column per platform, never a guess', () => {
     expect(leagueIdColumn('sleeper')).toBe('sleeperId')
   })
 
-  it('has no column for Yahoo or an unknown platform', () => {
-    expect(leagueIdColumn('yahoo')).toBeNull()
-    expect(leagueIdColumn('cbs')).toBeNull()
+  it('reads Yahoo basketball, baseball and hockey by the id the import writes, and has no column for its other sports', () => {
+    for (const sport of ['NBA', 'MLB', 'NHL']) expect(leagueIdColumn('yahoo', sport)).toBe('declaredRollingInsightsId')
+    expect(identityColumnOf('declaredRollingInsightsId')).toBe('rollingInsightsId')
+    expect(identityColumnOf('espnId')).toBe('espnId')
+    for (const sport of ['NFL', 'NCAAF', undefined]) expect(leagueIdColumn('yahoo', sport)).toBeNull()
+    expect(leagueIdColumn('cbs', 'NBA')).toBeNull()
+  })
+
+  it('spells a record’s id the way that league’s rosters do', () => {
+    const record = { rollingInsightsId: ' 812 ', espnId: '44' }
+    expect(leagueSpelling(record, 'declaredRollingInsightsId')).toBe('rolling_insights:812')
+    expect(leagueSpelling(record, 'rollingInsightsId')).toBe('812')
+    expect(leagueSpelling(record, 'fantraxId')).toBeNull()
+    expect(leagueSpelling({ rollingInsightsId: '  ' }, 'declaredRollingInsightsId')).toBeNull()
+  })
+})
+
+describe('rosteredUnderUnknownId — a rostered player our records do not know is still rostered', () => {
+  const roster = (players: string[], names: Record<string, string>) => ({
+    players, player_metadata: Object.fromEntries(Object.entries(names).map(([id, name]) => [id, { name, position: 'P', team: 'LAD' }])),
+  })
+  const theirs = [
+    roster(['458.p.1', '458.p.2', 'rolling_insights:9'], {
+      '458.p.1': 'Shohei Ohtani (Batter)', '458.p.2': 'Mitch Marner', 'rolling_insights:9': 'Aaron Judge',
+    }),
+  ]
+
+  it('knows him by name, by a nickname, and without Yahoo’s two-way label', () => {
+    const held = rosteredUnderUnknownId('declaredRollingInsightsId', theirs)
+    expect([held('Shohei Ohtani'), held('Mitchell Marner'), held('Nathan MacKinnon'), held(null)]).toEqual([true, true, false, false])
+  })
+
+  it('says nothing about a player whose id already answers: his id decides, not a namesake', () => {
+    expect(rosteredUnderUnknownId('declaredRollingInsightsId', theirs)('Aaron Judge')).toBe(false)
+  })
+
+  it('is off everywhere else, where a missing id already counts against the board', () => {
+    for (const column of ['fantraxId', 'espnId', 'rollingInsightsId', null] as const) {
+      expect(rosteredUnderUnknownId(column, theirs)('Shohei Ohtani')).toBe(false)
+    }
   })
 })
 

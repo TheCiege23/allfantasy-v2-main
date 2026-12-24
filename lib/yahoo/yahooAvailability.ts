@@ -59,6 +59,14 @@ export function yahooPreviewUserIds(): ReadonlySet<string> {
   )
 }
 
+/**
+ * Is this account on the preview list? While Yahoo is open to everyone, this decides one thing: whether
+ * the sports still in preview (`previewSports` in provider-ui-config.ts) are open to them.
+ */
+export function isYahooPreviewUser(userId: string | null | undefined): boolean {
+  return Boolean(userId) && yahooPreviewUserIds().has(userId!)
+}
+
 /** True when an allowlist is configured at all — i.e. it is worth reading the session. */
 export function isYahooPreviewConfigured(): boolean {
   return yahooPreviewUserIds().size > 0

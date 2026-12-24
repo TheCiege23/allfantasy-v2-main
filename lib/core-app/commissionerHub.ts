@@ -818,6 +818,7 @@ export async function getCommissionerHub(input: {
     id: leagueId,
     name: leagueName,
     platform,
+    sport,
     platformLeagueId: league.platformLeagueId,
     season: league.season,
     native,

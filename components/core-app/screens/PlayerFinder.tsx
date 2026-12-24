@@ -685,7 +685,7 @@ export function PlayerFinder({
   const flipLink = (leagueId: string): FlipLink | null => {
     const s = leagueRows.find((r) => r.slot.leagueId === leagueId)?.slot
     if (!s) return null
-    const l = lineupFixLink({ id: s.leagueId, platform: s.platform, platformLeagueId: s.platformLeagueId, season: s.season, name: s.leagueName, teamId: s.teamExternalId })
+    const l = lineupFixLink({ id: s.leagueId, platform: s.platform, sport: s.sport, platformLeagueId: s.platformLeagueId, season: s.season, name: s.leagueName, teamId: s.teamExternalId })
     return l ? { href: l.href, external: l.external, platformLabel: l.platformLabel } : null
   }
   const unmatched = (detail?.rosterCoverage.unmatched ?? []).filter((u) => inScope(u.leagueId))
@@ -731,6 +731,7 @@ export function PlayerFinder({
       link: lineupLink({
         id: r.slot.leagueId,
         platform: r.slot.platform,
+        sport: r.slot.sport,
         platformLeagueId: r.slot.platformLeagueId,
         season: r.slot.season,
         name: r.slot.leagueName,

@@ -72,7 +72,7 @@ export async function loadRecentGameLogs(input: {
   })
   const scoringLabel = category ? `${league?.name ?? 'League'} categories`
     : categoryMode ? 'Box scores · League categories unavailable'
-    : !scorer && !importedRules ? 'Box scores'
+    : !(importedNfl ? importedRules : scorer) ? 'Box scores'
     : league ? `${league.name ?? 'League'} scoring`
     : sport === 'NFL' ? `${preset} scoring` : `${sport} default points`
   const dailyNormalizer = getDailySportNormalizer(sport)

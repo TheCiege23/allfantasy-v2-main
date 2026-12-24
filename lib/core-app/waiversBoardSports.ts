@@ -14,6 +14,7 @@ import {
   newestSeasonRateSeason,
   priceSeasonRate,
   resolveRosterIdsToKeys,
+  rosteredUnderUnknownId,
   SEASON_RATE_ID_FLOOR,
   starterIdsOf,
   type LeagueIdColumn,
@@ -296,6 +297,7 @@ async function buildSection(sport: string, teams: ClaimedTeam[], userId: string)
     /* Everybody held by anybody in this league is off the wire — in the LEAGUE's id space. */
     const taken = new Set<string>()
     for (const r of rostersByLeague.get(c.leagueId) ?? []) for (const id of allRosterIds(r.playerData)) taken.add(id)
+    const heldByName = rosteredUnderUnknownId(column, (rostersByLeague.get(c.leagueId) ?? []).map((r) => r.playerData))
     const myKeys = new Set(mineIds.map((id) => keyOf.get(id)).filter((k): k is string => k != null))
 
     const slots = startingSeats(l.settings, sport)
@@ -313,7 +315,7 @@ async function buildSection(sport: string, teams: ClaimedTeam[], userId: string)
       if (myKeys.has(row.key)) continue
       // A player with no id in this league's space cannot be looked for on its rosters: not provably free.
       const leagueId = onBoard?.byId.get(row.key)?.rosterAlias ?? leagueIdOf(identity.get(row.key), column)
-      if (!leagueId || taken.has(leagueId)) continue
+      if (!leagueId || taken.has(leagueId) || heldByName(row.name)) continue
       // On a board, the board's position (a pitcher filed SP or RP, not `P` — see seasonRateWaiverBoard.ts).
       const position = onBoard?.byId.get(row.key)?.position ?? row.position
       if (!isStartableInSport(sport, slots, position)) continue

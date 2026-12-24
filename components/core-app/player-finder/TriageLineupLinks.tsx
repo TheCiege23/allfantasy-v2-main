@@ -89,6 +89,7 @@ export function TriageLineupLinks({
         const link = lineupLink({
           id: l.leagueId,
           platform: l.platform,
+          sport: l.sport,
           platformLeagueId: l.platformLeagueId ?? null,
           season: l.season ?? null,
           name: l.leagueName,

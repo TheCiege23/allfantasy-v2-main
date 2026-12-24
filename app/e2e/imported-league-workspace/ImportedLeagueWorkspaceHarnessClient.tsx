@@ -119,7 +119,7 @@ export default function ImportedLeagueWorkspaceHarnessClient({ member = false, e
             draftDateIso={null}
             availableTabIds={tabIds}
             onSelectTab={setActiveTab}
-            imported={{ platform: 'fantrax', sourceLeagueId: 'e2e-fantrax-league', season: 2026, name: IMPORTED.name, status: 'in_season' }}
+            imported={{ platform: 'fantrax', sport: IMPORTED.sport ?? null, sourceLeagueId: 'e2e-fantrax-league', season: 2026, name: IMPORTED.name, status: 'in_season' }}
           />
           <NativeLeagueHome
             league={IMPORTED}

@@ -1,6 +1,7 @@
 import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { bridgeImportedGameLogIds } from '@/lib/redraft/importedGameLogIdBridge'
+import { proTeamCode, type ProFantraxSport } from '@/lib/player-identity/proFantraxIdentityPlan'
 import { isDailyFormSport } from '@/lib/projections/dailySportForm'
 import { loadDailySportOutlook, type OutlookPlayerInput } from '@/lib/projections/dailySportOutlook'
 import { loadFinderCollegeSoccerOutlook } from '@/lib/projections/finderCollegeSoccerOutlook'
@@ -142,7 +143,8 @@ export async function applyDailySportToLineup(
       p.projectionSource = 'allfantasy'
     }
     p.periodGames = o.periodGames
-    if (p.gameContext == null) p.gameContext = dailyGameContext(p.team, o, kind)
+    // A Fantrax or Yahoo player's club is the registry's full name; the opponent beside it is a code ("BOS vs NYR").
+    if (p.gameContext == null) p.gameContext = dailyGameContext(proTeamCode(sport as ProFantraxSport, p.team) ?? p.team, o, kind)
     /*
      * The period's slate WAS read for him and holds no game for his team: an off day (daily lineup) or
      * an idle week. `periodGames` is null when his team's slate is unknown, and that stays unmarked —

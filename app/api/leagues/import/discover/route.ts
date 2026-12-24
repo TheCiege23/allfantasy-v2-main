@@ -9,7 +9,7 @@ import {
   importComingSoonMessage,
   supportsImportProviderDiscovery,
 } from '@/lib/league-import/provider-ui-config'
-import { isImportProviderOpenForUser } from '@/lib/yahoo/yahooAvailability'
+import { isImportProviderOpenForUser, isYahooPreviewUser } from '@/lib/yahoo/yahooAvailability'
 import {
   getFantraxLeagueTeams,
   parseFantraxLeagueId,
@@ -174,9 +174,12 @@ export async function POST(req: NextRequest) {
 
   /*
    * The sport asked for must be one this provider imports (`supportedSports`), or the list
-   * would offer leagues the import then refuses. Every caller today asks for `nfl`.
+   * would offer leagues the import then refuses. The import screens ask Yahoo for `all`: every
+   * league in a sport this account may import, which for the preview list is more than football.
    */
-  const requestedSportCheck = provider === 'yahoo' ? checkImportSportSupported(provider, sport) : { ok: true as const }
+  const yahooSports = { preview: provider === 'yahoo' && isYahooPreviewUser(auth.userId) }
+  const requestedSportCheck =
+    provider === 'yahoo' && sport !== 'all' ? checkImportSportSupported(provider, sport, yahooSports) : { ok: true as const }
   if (!requestedSportCheck.ok) {
     return NextResponse.json({ error: requestedSportCheck.message }, { status: 400 })
   }
@@ -199,8 +202,8 @@ export async function POST(req: NextRequest) {
         .filter(
           (league) =>
             !!league.sport &&
-            league.sport.toLowerCase() === sport &&
-            checkImportSportSupported('yahoo', league.sport).ok,
+            (sport === 'all' || league.sport.toLowerCase() === sport) &&
+            checkImportSportSupported('yahoo', league.sport, yahooSports).ok,
         )
         .sort((a, b) => (b.season ?? 0) - (a.season ?? 0))
       /*

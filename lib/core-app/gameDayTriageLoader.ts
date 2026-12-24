@@ -303,6 +303,7 @@ export async function loadGameDayTriage(userId: string | null | undefined, leagu
       leagueId,
       leagueName: league?.name ?? 'League',
       platform: String(league?.platform ?? 'manual').toLowerCase(),
+      sport: league?.sport ?? null,
       platformLeagueId: league?.platformLeagueId ?? null,
       season: league?.season ?? null,
       teamId: teamIdByLeague.get(leagueId) ?? null,
@@ -396,6 +397,8 @@ export async function loadGameDayTriage(userId: string | null | undefined, leagu
           const identity = identities.get(id)
           if (!identity?.name) continue
           starters.push({
+            // First: his own sport, below, wins over the league's.
+            ...ref,
             sleeperId: p.sleeperId,
             sport: identity.sport ?? p.sport,
             externalId: p.externalId,
@@ -405,7 +408,6 @@ export async function loadGameDayTriage(userId: string | null | undefined, leagu
             position: displayPosition(identity.position),
             team: identity.team,
             imageUrl: identity.imageUrl,
-            ...ref,
           })
         }
       }

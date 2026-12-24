@@ -112,6 +112,9 @@ describe('useSettingsProfile › a successful save, with the real next-auth sess
       </SessionProvider>,
     )
     await waitFor(() => expect(screen.getByTestId('name').textContent).toBe('Old Name'))
+    // The name is on screen before React runs the effect that counts the mount. Read too early, on a busy
+    // machine, the count was 0 and this first mount looked like the save's (CI, 2026-12-24).
+    await waitFor(() => expect(mounts.section).toBe(1))
     const mountsBefore = mounts.section
     screens.length = 0
     screens.push('PAGE')

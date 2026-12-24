@@ -100,6 +100,16 @@ describe('other-sport league start/sit', () => {
     expect(h.names).not.toHaveBeenCalled()
   })
 
+  it('scores an imported league by its host’s rules, which need the platform', async () => {
+    h.league.mockResolvedValue({ sport: 'NBA', season: 2026, settings: { yahoo_settings: {} }, platform: 'yahoo', leagueType: null, bestBallMode: false })
+    await buildOtherSportStartSit(inputs)
+    expect(h.league.mock.calls[0][0].select).toMatchObject({ platform: true, settings: true, leagueType: true })
+    expect(h.scorer).toHaveBeenCalledWith(expect.objectContaining({ sport: 'NBA', platform: 'yahoo', settings: { yahoo_settings: {} } }))
+    // A Yahoo category league gets no points comparison at all.
+    h.league.mockResolvedValue({ sport: 'NBA', season: 2026, settings: { yahoo_settings: { scoring_type: 'head' } }, platform: 'yahoo', leagueType: null, bestBallMode: false })
+    expect(await buildOtherSportStartSit(inputs)).toMatchObject({ ready: false })
+  })
+
   it('reads original provider roster IDs when the canonical world stripped them', async () => {
     h.world.mockResolvedValue({ league: { sport: 'NBA', rosterSettings: { starterSlots: ['G'] } },
       provenance: { provider: 'espn' } })

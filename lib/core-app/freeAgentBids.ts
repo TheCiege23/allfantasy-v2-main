@@ -95,8 +95,8 @@ export async function loadFreeAgentBids(args: {
   if (ids.length === 0) return { rows: [], bidsLocked: !args.includeBids }
 
   const leagues = await prisma.league
-    .findMany({ where: { id: { in: ids } }, select: { id: true, name: true, platform: true, platformLeagueId: true, season: true } })
-    .catch(() => [] as Array<{ id: string; name: string | null; platform: string | null; platformLeagueId: string | null; season: number | null }>)
+    .findMany({ where: { id: { in: ids } }, select: { id: true, name: true, platform: true, platformLeagueId: true, season: true, sport: true } })
+    .catch(() => [] as Array<{ id: string; name: string | null; platform: string | null; platformLeagueId: string | null; season: number | null; sport: string | null }>)
   const byId = new Map(leagues.map((l) => [l.id, l]))
   const ordered = ids.map((id) => byId.get(id)).filter((l): l is NonNullable<typeof l> => Boolean(l))
   ordered.sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? '')))
@@ -120,7 +120,7 @@ export async function loadFreeAgentBids(args: {
   const rows: FreeAgentBidRow[] = ordered.map((l) => {
     const leagueName = l.name ?? 'your league'
     const platform = String(l.platform ?? 'allfantasy')
-    const claim = waiverClaimLink({ id: l.id, platform: l.platform, platformLeagueId: l.platformLeagueId, season: l.season, name: l.name })
+    const claim = waiverClaimLink({ id: l.id, platform: l.platform, platformLeagueId: l.platformLeagueId, sport: l.sport, season: l.season, name: l.name })
     const base = { leagueId: l.id, leagueName, platform, claim }
     if (!args.includeBids) return { ...base, bid: null, room: null, note: null }
     if (!args.sleeperId) return { ...base, bid: null, room: null, note: 'no market value to price him' }

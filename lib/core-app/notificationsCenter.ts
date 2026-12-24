@@ -390,7 +390,7 @@ export async function getNotificationsCenter(input: {
         // For the row's mute control: the dispatcher stamps meta.notificationCategory.
         meta: true,
         // platformLeagueId + season build the provider handoff link.
-        league: { select: { name: true, platform: true, platformLeagueId: true, season: true } },
+        league: { select: { name: true, platform: true, platformLeagueId: true, season: true, sport: true } },
       },
     })
     .catch(() => [])
@@ -465,6 +465,7 @@ export async function getNotificationsCenter(input: {
             {
               id: n.leagueId,
               platform: n.league.platform,
+              sport: n.league.sport,
               platformLeagueId: n.league.platformLeagueId,
               season: n.league.season,
               name: n.league.name,

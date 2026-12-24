@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /*
  * The import sport gate: `supportedSports` in provider-ui-config.ts is enforced for Yahoo.
@@ -88,6 +88,24 @@ async function runFor(provider: ImportProvider, sport: string | null, extra: { r
 beforeEach(() => {
   sportBox.sport = 'NFL'
   sportBox.sleeperRaw = undefined
+})
+
+describe('Yahoo basketball, baseball and hockey: the preview list only', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it.each(['NBA', 'MLB', 'NHL'])('imports %s for an account on the list, and for nobody else', async (sport) => {
+    vi.stubEnv('YAHOO_PREVIEW_USER_IDS', 'someone-else, u1')
+    expect((await runFor('yahoo', sport)).success).toBe(true)
+    vi.stubEnv('YAHOO_PREVIEW_USER_IDS', 'someone-else')
+    expect(await runFor('yahoo', sport)).toMatchObject({ success: false, code: 'UNSUPPORTED_SPORT' })
+  })
+
+  it('opens no other sport, and says which ones are open', async () => {
+    vi.stubEnv('YAHOO_PREVIEW_USER_IDS', 'u1')
+    const out = await runFor('yahoo', 'NCAAF')
+    expect(out).toMatchObject({ success: false, code: 'UNSUPPORTED_SPORT' })
+    expect(JSON.stringify(out)).toContain('NFL, NBA, MLB, NHL')
+  })
 })
 
 describe('import sport gate — every provider', () => {

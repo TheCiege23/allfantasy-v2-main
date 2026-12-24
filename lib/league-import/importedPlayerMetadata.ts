@@ -30,6 +30,19 @@ export function readImportedPlayerMetadata(blob: unknown, provider: string, play
   return snapshotImportedPlayerMetadata([playerId], data?.player_metadata)[playerId] ?? null
 }
 
+/** `readImportedPlayerMetadata` for a whole roster: everybody on it the import could name, by roster id. */
+export function readImportedRosterMetadata(blob: unknown, provider: string): Record<string, Metadata> {
+  const data = object(blob)
+  if (text(data?.source_provider).toLowerCase() !== provider.toLowerCase()) return {}
+  const ids = Array.isArray(data?.players) ? data.players.filter((id): id is string => typeof id === 'string') : []
+  return snapshotImportedPlayerMetadata(ids, data?.player_metadata)
+}
+
+/** Every seat the platform lists for him. Yahoo and Fantrax store the list as positions, ESPN as slots. */
+export function importedSeats(player: Metadata | undefined): string[] {
+  return [...(player?.eligiblePositions ?? []), ...(player?.eligibleSlots ?? [])]
+}
+
 /** The saved Fantrax snapshot contains source IDs and directory positions, not AF identities. */
 export function fantraxSnapshotPlayerMap(snapshot: unknown): Record<string, Metadata> {
   const out: Record<string, Metadata> = {}

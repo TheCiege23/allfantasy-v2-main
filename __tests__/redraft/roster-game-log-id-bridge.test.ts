@@ -52,6 +52,25 @@ describe('bridgeRosterIdsToGameLogIds', () => {
     expect(b.bridged).toBe(0)
   })
 
+  it('a roster id that says it is ours needs no clash check: another man\'s Sleeper number cannot be meant', async () => {
+    const { db: d, findMany } = db(
+      [{ id: 'pim-ri', rollingInsightsId: '5850', sleeperId: null }],
+      [{ id: 'pim-other', rollingInsightsId: null, sleeperId: '5850' }],
+    )
+    const b = await bridgeRosterIdsToGameLogIds(d, ['NBA'], ['rolling_insights:5850', '466.p.5850'])
+    expect(b.rosterIdFor('pim-ri')).toBe('rolling_insights:5850')
+    expect(b.ambiguous).toEqual([])
+    expect(b.bridged).toBe(1)
+    expect(findMany.mock.calls.map(([args]) => args.where)).toContainEqual({ sport: { in: ['NBA'] }, rollingInsightsId: { in: ['5850'] } })
+  })
+
+  it('never moves a record another roster id already reaches', async () => {
+    const { db: d } = db([{ id: 'pim-ri', rollingInsightsId: '5850', sleeperId: null }])
+    const b = await bridgeRosterIdsToGameLogIds(d, ['NBA'], ['pim-ri', 'rolling_insights:5850'])
+    expect(b.rosterIdFor('pim-ri')).toBe('pim-ri')
+    expect(b.bridged).toBe(0)
+  })
+
   it('does not treat a player\'s OWN matching Sleeper id as a clash', async () => {
     const me = { id: 'pim-me', rollingInsightsId: '777', sleeperId: '777' }
     const { db: d } = db([me], [me])

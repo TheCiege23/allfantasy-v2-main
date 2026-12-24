@@ -246,12 +246,46 @@ describe('loadWaiverBoard — a basketball league is priced from the basketball 
     expect(board.candidates.find((c) => c.name === 'Free Centre')?.gain).toBe(42)
   })
 
-  it('refuses a league whose platform has no identity column (Yahoo) as unreadable', async () => {
-    h.league = nbaLeague('yahoo')
+  it('refuses a league whose platform has no identity column as unreadable', async () => {
+    h.league = nbaLeague('cbs')
     const board = await load()
     expect(board.state).toBe('ids_unreadable')
     expect(board.candidates).toEqual([])
     expect(JSON.stringify(board)).not.toContain('NFL Interloper')
+  })
+
+  describe('a connected Yahoo league', () => {
+    const ours = (...numbers: string[]) => numbers.map((n) => `rolling_insights:${n}`)
+    beforeEach(() => {
+      h.league = nbaLeague('yahoo')
+      h.myRoster = { players: ours('101', '102', '103'), starters: ours('101', '102') }
+      h.otherRosters = [{ playerData: { players: ours('201'), starters: ours('201') } }]
+    })
+
+    it('reads its rosters like any other, and says the same thing about them', async () => {
+      const board = await load()
+      expect(board.state).toBe('ok')
+      expect(board.candidates.map((c) => [c.name, c.gain])).toEqual([['Free Centre', 22], ['Free Wing', 5]])
+      expect(board.currentLineupPoints).toBe(85)
+      expect(JSON.stringify(board)).not.toContain('Their Star')
+    })
+
+    it('🛑 never offers a player somebody rosters under Yahoo’s own key', async () => {
+      // The import could not match him, so his record looks unrostered by id. His name is on their roster.
+      h.otherRosters = [{ playerData: {
+        players: [...ours('201'), '466.p.77'],
+        starters: ours('201'),
+        player_metadata: { '466.p.77': { name: 'Free Centre (Batter)', position: 'C', team: 'DEN' } },
+      } }]
+      expect((await load()).candidates.map((c) => c.name)).toEqual(['Free Wing'])
+    })
+
+    it('does not read a bare number, or football’s spelling, as one of ours', async () => {
+      h.myRoster = { players: ['101', 'sleeper:102', '466.p.103'], starters: ['101'] }
+      const board = await load()
+      expect(board.state).toBe('ids_unreadable')
+      expect(board.candidates).toEqual([])
+    })
   })
 
   it('reads an ESPN league through espnId only', async () => {

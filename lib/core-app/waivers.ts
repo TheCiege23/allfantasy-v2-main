@@ -77,7 +77,7 @@ export type WaiverRunInfo = {
 
 export type WaiversData = {
   /** `platformLeagueId` is carried so the screen can link to the provider's own player page. */
-  league: { id: string; name: string; platform: string; format: string | null; platformLeagueId: string | null }
+  league: { id: string; name: string; platform: string; sport: string | null; format: string | null; platformLeagueId: string | null }
   budget: SectionState<WaiverBudget>
   waiverPriority: SectionState<{ priority: number; leagueRosters: number }>
   rosterLoad: SectionState<{ playersHeld: number; starters: number; bench: number; reserve: number }>
@@ -326,6 +326,7 @@ export async function getWaiversData(
       name: leagueDisplayName(league.name),
       platform: String(league.platform ?? 'manual').toLowerCase(),
       format: league.leagueType ?? null,
+      sport: league.sport ? String(league.sport) : null,
       platformLeagueId: league.platformLeagueId ?? null,
     },
     waiverType: rules.waiverType,

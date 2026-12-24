@@ -2,6 +2,8 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { isCompletedTrade } from '@/lib/league-import/transactionFinality'
 import { snapshotImportedPlayerMetadata } from '@/lib/league-import/importedPlayerMetadata'
+import { yahooProSport, type YahooProSport } from '@/lib/league-import/yahoo/yahooProSports'
+import { resolveYahooProPlayerRefs } from '@/lib/league-import/yahoo/snapshot/yahooSnapshotPlayerIdResolver'
 
 export type YahooTradePlayer = { name: string; position: string | null; team: string | null }
 
@@ -43,9 +45,29 @@ export function verifiedYahooTrade(rows: readonly Row[]) {
   return { assets, completedAt: Math.max(...rows.map((row) => row.createdAt.getTime())), playerMetadata }
 }
 
-export async function readCompletedYahooTrade(leagueId: string, tradeId: string) {
+type CompletedYahooTrade = NonNullable<ReturnType<typeof verifiedYahooTrade>>
+
+/**
+ * The trade with our own ids for its players, as a basketball, baseball or hockey roster stores them. The ledger keeps
+ * Yahoo's keys on purpose (converting them would save old trades twice), and the trade boards for those sports
+ * know a player only by the roster's id. Anyone not matched keeps his Yahoo key and his recorded name.
+ */
+async function withRosterIds(trade: CompletedYahooTrade, sport: YahooProSport): Promise<CompletedYahooTrade> {
+  const refs = [...trade.playerMetadata].map(([id, player]) => ({ id, name: player.name, position: player.position ?? '', team: player.team ?? '' }))
+  const { ids } = await resolveYahooProPlayerRefs(sport, refs)
+  const own = (id: string) => ids.get(id) ?? id
+  return {
+    ...trade,
+    assets: trade.assets.map((row) => ({ ...row, asset: { ...row.asset, playerId: own(row.asset.playerId) } })),
+    playerMetadata: new Map([...trade.playerMetadata].map(([id, player]) => [own(id), player])),
+  }
+}
+
+export async function readCompletedYahooTrade(leagueId: string, tradeId: string, sport?: string | null) {
   const rows = await prisma.transactionFact.findMany({ where: { leagueId, type: 'trade',
     payload: { path: ['yahooTransactionId'], equals: tradeId } },
     select: { rosterId: true, playerId: true, payload: true, createdAt: true }, take: 101 })
-  return verifiedYahooTrade(rows)
+  const trade = verifiedYahooTrade(rows)
+  const pro = yahooProSport(sport)
+  return trade && pro ? withRosterIds(trade, pro).catch(() => trade) : trade
 }

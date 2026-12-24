@@ -16,6 +16,7 @@ type Row = Record<string, unknown>
 type Where = { OR?: Array<Record<string, { in: string[] }>> }
 const state = vi.hoisted(() => ({
   platform: 'sleeper',
+  sport: 'NFL',
   rosterPlayers: ['6038', '9001'] as string[],
   pim: [] as Row[],
   sportsPlayers: [] as Row[],
@@ -49,7 +50,7 @@ vi.mock('@/lib/prisma', () => {
       findUnique: async () => ({
         id: 'L1',
         name: 'The League',
-        sport: 'NFL',
+        sport: state.sport,
         season: 2026,
         leagueSize: 2,
         avatarUrl: null,
@@ -106,6 +107,7 @@ const pimRow = (canonicalName: string, cols: Row): Row => ({
 })
 
 beforeEach(() => {
+  state.sport = 'NFL'
   state.rosterPlayers = ['6038', '9001']
   state.pim = [
     // '6038' IS a Sleeper id — a stranger to any foreign league that uses 6038 for someone else.
@@ -166,6 +168,17 @@ describe('resolvePlayerIndex — one identity column per platform (2026-09-30)',
     // The impostor is listed LAST: the old index filed every column's hit under its value, last write winning.
     state.pim = [pimRow('Bryce Young', { sleeperId: '9228' }), pimRow('Michael Tarquin', { rollingInsightsId: '9228' })]
     expect((await players('sleeper'))['9228']?.name).toBe('Bryce Young')
+  })
+
+  it('a Yahoo basketball id that says it is ours names our man, under the roster’s own spelling', async () => {
+    state.sport = 'NBA'
+    state.rosterPlayers = ['rolling_insights:9228', '466.p.9228', '9228']
+    state.sportsPlayers = [{ externalId: '9228', sleeperId: '9228', name: 'Sleeper Stranger', position: 'C', team: 'NYK', imageUrl: null }]
+    state.pim = [pimRow('Pat Point', { rollingInsightsId: '9228' })]
+    const p = await players('yahoo')
+    expect(p['rolling_insights:9228']?.name).toBe('Pat Point')
+    expect(Object.values(p).map((x) => x.name)).not.toContain('Sleeper Stranger')
+    for (const id of ['466.p.9228', '9228']) expect(p[id]?.name).toBe(`Player ${id}`)
   })
 
   it('🛑 an ESPN league’s id is translated to Sleeper before any Sleeper-keyed read, and filed back under the ESPN id', async () => {

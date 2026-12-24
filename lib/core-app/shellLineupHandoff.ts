@@ -7,6 +7,7 @@ import { handoffFor, type PlatformLink } from './platformLinks'
 type ShellLeague = {
   id: string
   platform: string | null | undefined
+  sport: string | null | undefined
   platformLeagueId?: string | null
   season?: number | string | null
   name?: string | null
@@ -42,6 +43,7 @@ export async function shellLineupHandoff(userId: string, league: ShellLeague): P
     {
       id: league.id,
       platform: league.platform,
+      sport: league.sport,
       platformLeagueId,
       season: league.season ?? null,
       name: league.name ?? null,

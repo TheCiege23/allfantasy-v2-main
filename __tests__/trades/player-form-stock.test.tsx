@@ -13,13 +13,14 @@ const m = vi.hoisted(() => ({
   blob: null as unknown,
   scoringMode: 'points',
   scorer: (stats: { pts: number }) => stats.pts,
+  scored: [] as unknown[],
   bridgeRoster: vi.fn(),
   bridgeImported: vi.fn(),
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 vi.mock('@/lib/projections/dailySportFormStore', () => ({ readDailySportForm: vi.fn(async () => m.blob) }))
-vi.mock('@/lib/redraft/scoringEngine', () => ({ buildLeagueStatScorer: () => m.scorer }))
+vi.mock('@/lib/redraft/scoringEngine', () => ({ buildLeagueStatScorer: (league: unknown) => { m.scored.push(league); return m.scorer } }))
 vi.mock('@/lib/category-scoring/leagueScoringType', () => ({ readScoringType: () => ({ mode: m.scoringMode }) }))
 vi.mock('@/lib/redraft/rosterGameLogIdBridge', () => ({ bridgeRosterIdsToGameLogIds: m.bridgeRoster }))
 vi.mock('@/lib/redraft/importedGameLogIdBridge', () => ({ bridgeImportedGameLogIds: m.bridgeImported }))
@@ -65,6 +66,13 @@ describe('the loader', () => {
     const out = await resolvePlayerForm({ sport: 'NBA', platform: 'sleeper', settings: {}, rosterIds: ['sl-1'] })
     expect(m.bridgeImported).toHaveBeenCalledWith({ provider: 'sleeper', sport: 'NBA', rosterIds: ['sl-1'] })
     expect(out.get('sl-1')?.direction).toBe('up')
+  })
+  it('an imported league is scored by its host’s rules, and has no arrow where the host scores categories', async () => {
+    const yahoo = (scoring_type: string) => ({ sport: 'NBA', platform: 'yahoo', settings: { yahoo_settings: { scoring_type } }, rosterIds: ['114'] })
+    m.scored.length = 0
+    expect((await resolvePlayerForm(yahoo('headpoint'))).get('114')?.direction).toBe('up')
+    expect(m.scored).toEqual([expect.objectContaining({ sport: 'NBA', platform: 'yahoo', settings: { yahoo_settings: { scoring_type: 'headpoint' } } })])
+    expect((await resolvePlayerForm(yahoo('head'))).size).toBe(0)
   })
   it('no arrow in a categories league, or in a sport with no stored form (NFL keeps its market arrow)', async () => {
     m.scoringMode = 'categories'

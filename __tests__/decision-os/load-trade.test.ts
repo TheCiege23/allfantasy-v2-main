@@ -63,6 +63,14 @@ describe('loadTrade — Yahoo pending review', () => {
       .toMatchObject({ ok: true, viewer: { side: 'A' }, trade: { status: 'proposed', sideA: { teamId: own, rosterId: 'r1' }, sideB: { teamId: other } } })
     expect(loadYahooOffer).toHaveBeenCalledWith('L1', 'u1', 'offer', NOW)
   })
+
+  it('reads a completed trade in the league’s sport, which decides whose ids name its players', async () => {
+    const loadCompletedYahooTrade = vi.fn(async () => null)
+    const d = deps({ loadCompletedYahooTrade, isCommissioner: async () => true, loadLeague: async () => ({ ...LEAGUE, sport: 'NBA', platform: 'yahoo', platformLeagueId: '461.l.88' }) })
+    const ref = { kind: 'provider' as const, provider: 'yahoo' as const, providerTradeId: 'done', completed: true as const }
+    expect(await loadTrade({ leagueId: 'L1', userId: 'u1', ref }, d)).toMatchObject({ ok: false, refusal: { code: 'not_found' } })
+    expect(loadCompletedYahooTrade).toHaveBeenCalledWith('L1', 'done', 'NBA')
+  })
 })
 
 describe('loadTrade — AfLeagueTrade', () => {

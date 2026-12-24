@@ -4,6 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { crosswalkToRollingInsightsIds, type RiCrosswalkDb } from '@/lib/player-identity/rollingInsightsCrosswalk'
+import { leagueIdentityColumns } from '@/lib/player-identity/externalIdNamespace'
 
 type Row = Record<string, unknown>
 
@@ -52,6 +53,13 @@ describe('crosswalkToRollingInsightsIds', () => {
     const out = await crosswalkToRollingInsightsIds(db, { sport: 'NFL', lookups: [{ column: 'espnId', ids: ['11', '12'] }] })
     expect(out.byId.size).toBe(0)
     expect(out.ambiguous.sort()).toEqual(['11', '12'])
+  })
+
+  it('files a connected Yahoo league’s ids back under the roster’s own spelling', async () => {
+    const { db } = fakeDb([])
+    const lookups = leagueIdentityColumns(['rolling_insights:1086', '465.p.7'], 'NHL', 'yahoo')
+    const out = await crosswalkToRollingInsightsIds(db, { sport: 'NHL', lookups })
+    expect([...out.byId].map(([id, row]) => [id, row.rollingInsightsId])).toEqual([['rolling_insights:1086', '1086']])
   })
 
   it('passes rollingInsightsId-column ids (native non-NFL rosters) through without a query', async () => {

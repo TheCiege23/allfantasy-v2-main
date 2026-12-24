@@ -83,12 +83,16 @@ export function startingSlotTemplate(settings: unknown): string[] | null {
   return slots.length > 0 ? slots : null
 }
 
-/** ESPN's slot names (`espnLookups.ts`) in this file's vocabulary. */
+/** ESPN's (`espnLookups.ts`) and Yahoo's slot names in this file's vocabulary. */
 const PROVIDER_SLOT_ALIAS: Record<string, string> = {
   'D/ST': 'DEF',
   'RB/WR': 'W/R',
   'WR/TE': 'W/T',
   OP: 'SFLEX',
+  /* Nobody was eligible for a slot called "W/R/T", so every Yahoo football board showed that row empty and
+     listed the flex starter again on a row of his own. */
+  'W/R/T': 'FLEX',
+  'Q/W/R/T': 'SFLEX',
 }
 
 /**
@@ -131,10 +135,14 @@ const LINEUP_READING_ORDER = ['QB', 'RB', 'WR', 'TE', 'W/R', 'W/T', 'FLEX', 'SFL
  * roster array happened to list players — Ja'Marr Chase first, the QB fifth — so without this the
  * screen read as a shuffled list rather than a lineup.
  */
-export function orderStartingSlots<T extends { slotLabel: string }>(slots: readonly T[]): T[] {
+export function orderStartingSlots<T extends { slotLabel: string }>(
+  slots: readonly T[],
+  /** Another sport's order: the league's own seats. Football's would put a baseball `P` seat first. */
+  order: readonly string[] = LINEUP_READING_ORDER,
+): T[] {
   const rank = (label: string) => {
-    const i = LINEUP_READING_ORDER.indexOf(label.trim().toUpperCase())
-    return i === -1 ? LINEUP_READING_ORDER.length : i
+    const i = order.indexOf(label.trim().toUpperCase())
+    return i === -1 ? order.length : i
   }
   return slots
     .map((slot, index) => ({ slot, index }))
@@ -142,8 +150,8 @@ export function orderStartingSlots<T extends { slotLabel: string }>(slots: reado
     .map(({ slot }) => slot)
 }
 
-/** ESPN slot names (`espnLookups.ts`) that are not starting slots, beyond `NON_STARTING_SLOT`. */
-const COMPRESSED_NON_STARTING = new Set(['BE', 'IR', 'HC'])
+/** ESPN and Yahoo slot names that are not starting slots, beyond `NON_STARTING_SLOT`. */
+const COMPRESSED_NON_STARTING = new Set(['BE', 'IR', 'IR+', 'HC'])
 
 /**
  * ESPN's compressed template (`["QB:1","RB:2",…,"BE:7","IR:1","FLEX:1"]`) expanded into one entry
@@ -165,7 +173,7 @@ export function expandSlotCountTemplate(settings: unknown): string[] | null {
   if (!raw || raw.length === 0) return null
   const slots: string[] = []
   for (const value of raw) {
-    const m = /^([A-Z/_]+):(\d+)$/.exec(String(value ?? '').trim().toUpperCase())
+    const m = /^([A-Z/_+]+):(\d+)$/.exec(String(value ?? '').trim().toUpperCase())
     if (!m) return null
     const [, name, countText] = m
     if (NON_STARTING_SLOT.has(name) || COMPRESSED_NON_STARTING.has(name)) continue
@@ -176,6 +184,11 @@ export function expandSlotCountTemplate(settings: unknown): string[] | null {
   return orderStartingSlots(slots.map((slotLabel) => ({ slotLabel }))).map((s) => s.slotLabel)
 }
 
+const norm = (v: string | null | undefined) => {
+  const u = (v ?? '').trim().toUpperCase()
+  return u === 'DST' || u === 'D/ST' ? 'DEF' : u
+}
+
 /**
  * Place a lineup into a league's slots: each slot gets one player or null, and anyone who fits no
  * slot is returned in `extra` rather than dropped.
@@ -183,7 +196,7 @@ export function expandSlotCountTemplate(settings: unknown): string[] | null {
  * Passes, each over the slots still free:
  *   1. the slot the PROVIDER recorded for the player (`storedLabel`) — exact, when it was imported;
  *   2. a slot named for the player's own position (an RB into an RB slot);
- *   3. any slot the position is eligible for (`isEligibleForSlot` — the FLEX, the superflex);
+ *   3. any slot the player is eligible for (`fits`; by default `isEligibleForSlot` — the FLEX, the superflex);
  *   4. a player with no known position takes any free slot, so a nameless starter still shows.
  *
  * ⚠ PASS 2 BEFORE PASS 3 MATTERS ONLY WHEN A FLEX PRECEDES A POSITION SLOT. In the reading order
@@ -198,16 +211,14 @@ export function assignLineupToSlots<T>(
   storedLabelOf: (player: T) => string | null | undefined,
   positionOf: (player: T) => string | null | undefined,
   sport?: string | null,
+  /** Who may fill a seat, for a caller that knows more than a position (`canStartIn`). */
+  fits: (slot: string, player: T) => boolean = (slot, player) => isEligibleForSlot(slot, norm(positionOf(player)), sport),
 ): { slots: Array<T | null>; extra: T[] } {
   const placed: Array<T | null> = slots.map(() => null)
   const left = players.map((player) => player)
-  const norm = (v: string | null | undefined) => {
-    const u = (v ?? '').trim().toUpperCase()
-    return u === 'DST' || u === 'D/ST' ? 'DEF' : u
-  }
-  const pass = (fits: (slot: string, player: T) => boolean) => {
+  const pass = (takes: (slot: string, player: T) => boolean) => {
     for (let p = 0; p < left.length; ) {
-      const slot = placed.findIndex((filled, i) => filled === null && fits(slots[i], left[p]))
+      const slot = placed.findIndex((filled, i) => filled === null && takes(slots[i], left[p]))
       if (slot === -1) { p++; continue }
       placed[slot] = left[p]
       left.splice(p, 1)
@@ -218,7 +229,7 @@ export function assignLineupToSlots<T>(
     return stored !== '' && norm(SLOT_ALIAS[stored] ?? PROVIDER_SLOT_ALIAS[stored] ?? stored) === norm(slot)
   })
   pass((slot, player) => norm(positionOf(player)) !== '' && norm(positionOf(player)) === norm(slot))
-  pass((slot, player) => isEligibleForSlot(slot, norm(positionOf(player)), sport))
+  pass(fits)
   pass((_slot, player) => norm(positionOf(player)) === '')
   return { slots: placed, extra: left }
 }
