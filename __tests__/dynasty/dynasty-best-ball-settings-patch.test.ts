@@ -84,3 +84,37 @@ describe('executeLeagueSettingsPatch: settingsMerge.dynasty_best_ball', () => {
     expect(settingsInDb.dynasty_best_ball).toBeUndefined()
   })
 })
+
+describe('executeLeagueSettingsPatch: settingsMerge.best_ball on its own', () => {
+  const saveFlag = (value: unknown, extra: Record<string, unknown> = {}) =>
+    executeLeagueSettingsPatch('u', { leagueId: 'L', settingsMerge: { best_ball: value, ...extra } })
+
+  it.each([
+    ['King of the Hill', { leagueType: 'redraft', leagueVariant: 'king_of_the_hill', isDynasty: false }],
+    ['redraft', { leagueType: 'redraft', isDynasty: false }],
+    ['dynasty', {}],
+    ['Guilly', { leagueType: 'guillotine', guillotineMode: true, isDynasty: false }],
+  ])('cannot switch a %s league AllFantasy runs, either way', async (_name, over) => {
+    Object.assign(row, over)
+    for (const on of [true, 1, '1']) expect((await saveFlag(on)).status, String(on)).toBe(400)
+    expect(settingsInDb.best_ball).toBeUndefined()
+
+    settingsInDb = { best_ball: true, dynasty_best_ball: true }
+    for (const off of [false, null]) expect((await saveFlag(off)).status, String(off)).toBe(400)
+    expect(settingsInDb).toEqual({ best_ball: true, dynasty_best_ball: true })
+  })
+
+  it('still saves the rest of the settings when the flag is unchanged', async () => {
+    expect((await saveFlag(false, { note: 'kept' })).status).toBe(200)
+    expect(settingsInDb).toMatchObject({ best_ball: false, note: 'kept' })
+    settingsInDb = { best_ball: true, dynasty_best_ball: true }
+    expect((await saveFlag(true, { note: 'kept' })).status).toBe(200)
+    expect(settingsInDb).toMatchObject({ best_ball: true, dynasty_best_ball: true, note: 'kept' })
+  })
+
+  it('leaves an imported league to its own host', async () => {
+    Object.assign(row, { platform: 'sleeper', leagueType: 'redraft', isDynasty: false })
+    expect((await saveFlag(1)).status).toBe(200)
+    expect(settingsInDb.best_ball).toBe(1)
+  })
+})
