@@ -13,10 +13,12 @@ import type { FantraxLeagueInfo } from './fantraxApi'
 /** Stored `FantraxLeague.sport` values whose season spans two calendar years. */
 const SPLIT_SEASON_SPORTS = new Set(['nba', 'nhl', 'ncaab'])
 
-/** Imports that retain Fantrax’s period calendar on the canonical league. */
+/** Sports whose Fantrax imports retain Fantrax’s period calendar on the canonical league. */
+export const FANTRAX_PERIOD_CALENDAR_SPORTS = ['SOCCER', 'NCAAB'] as const
+
 export function usesFantraxPeriodCalendar(sport: string | null | undefined): boolean {
-  const key = String(sport ?? '').trim().toLowerCase()
-  return key === 'soccer' || key === 'ncaab'
+  const key = String(sport ?? '').trim().toUpperCase()
+  return FANTRAX_PERIOD_CALENDAR_SPORTS.some((s) => s === key)
 }
 
 export function isFantraxSplitSeasonSport(sport: string | null | undefined): boolean {
