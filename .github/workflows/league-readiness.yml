@@ -19,23 +19,13 @@ jobs:
     name: League readiness real database
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:18
-        env:
-          POSTGRES_USER: readiness
-          POSTGRES_PASSWORD: readiness-test-only
-          POSTGRES_DB: readiness
-        ports: ['55477:5432']
-        options: >-
-          --health-cmd "pg_isready -U readiness -d readiness"
-          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgresql://readiness:readiness-test-only@127.0.0.1:55477/readiness
       DIRECT_URL: postgresql://readiness:readiness-test-only@127.0.0.1:55477/readiness
       RUN_LEAGUE_READINESS_DB: '1'
     steps:
       - uses: actions/checkout@v4
+      - run: bash scripts/ci/start-postgres.sh 18 "$DATABASE_URL"
       - uses: actions/setup-node@v4
         with:
           # Follow .nvmrc (package.json engines: 24.x); floating LTS selected Node 26.
