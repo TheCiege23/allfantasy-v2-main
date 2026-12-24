@@ -29,6 +29,7 @@ type LiveDraftBoardProps = {
    * client-side.
    */
   initialSnapshot?: DraftSessionSnapshot | null
+  initialPoolJson?: string | null
   initialPoolReadiness?: DraftPoolReadinessClientState | null
 }
 
@@ -59,6 +60,7 @@ export function DraftBoard(props: DraftBoardProps) {
       presentationVariant={props.presentationVariant ?? 'default'}
       draftType={props.draftType ?? null}
       initialSnapshot={props.initialSnapshot ?? null}
+      initialPoolJson={props.initialPoolJson ?? null}
       initialPoolReadiness={props.initialPoolReadiness ?? null}
     />
   )

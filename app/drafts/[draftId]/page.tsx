@@ -23,6 +23,7 @@ import { loadDraftRoomLeagueFacts } from '@/lib/draft-room/loadDraftRoomLeagueFa
 import { normalizeLeagueConcept } from '@/lib/draft-room/leagueAccent'
 import { SeasonDraftAssistant } from '@/components/tournament/SeasonDraftAssistant'
 import { Suspense } from 'react'
+import { draftPoolSeedWithinBudget } from '@/lib/draft-room/readDraftPoolSeed'
 import { triggerDraftPoolPrewarmBackground } from '@/lib/draft-room/ensureDraftPoolReady'
 
 export const dynamic = 'force-dynamic'
@@ -94,7 +95,7 @@ export default async function DraftsByIdPage({
   // The shared prewarmer checks freshness itself. Start once access is known,
   // without making every viewer await a second cache probe before receiving HTML.
   triggerDraftPoolPrewarmBackground(context.leagueId)
-  const [initialSnapshot, leagueFacts] = await Promise.all([
+  const [initialSnapshot, leagueFacts, poolSeed] = await Promise.all([
     buildSessionSnapshot(context.leagueId, new Date(), userId).catch((err) => {
       console.warn('[drafts:snapshot:error]', {
         draftId,
@@ -112,6 +113,7 @@ export default async function DraftsByIdPage({
       teamCount: context.teamCount,
       rookieDraft: context.rookieDraft,
     }).catch(() => null),
+    draftPoolSeedWithinBudget(context.leagueId, userId, context.sport),
   ])
 
   return (
@@ -126,7 +128,7 @@ export default async function DraftsByIdPage({
     >
       {/* Match the client's same-origin credential mode. The endpoint checks
           membership again. Never preload a room that needs a session retry. */}
-      {initialSnapshot && (
+      {initialSnapshot && !poolSeed && (
         <link
           rel="preload"
           as="fetch"
@@ -158,6 +160,7 @@ export default async function DraftsByIdPage({
             : 'default'
         }
         initialSnapshot={initialSnapshot}
+        initialPoolJson={initialSnapshot ? poolSeed : null}
         initialPoolReadiness={null}
       />
     </div>
