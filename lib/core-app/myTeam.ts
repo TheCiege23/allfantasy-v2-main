@@ -38,6 +38,7 @@ import { getByeWeeks } from './byeWeeks'
 import { getGameWeather, type GameWeather } from './gameWeather'
 import { getRosteredMarket, MIN_LEAGUES_FOR_MARKET } from './rosteredMarket'
 import { resolveCurrentWeekForLeague } from './currentWeek'
+import { storedFantraxPeriod } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
 import { scheduleBenchCheckLedger, type BenchLedgerCall } from './benchCheckLedger'
 import { loadBenchCalibration } from '@/lib/decision-os/lineup/benchCalibrationStore'
 import { benchCallRecord, benchEdgeScaleFor, type BenchCallRecord } from '@/lib/decision-os/lineup/benchCalibration'
@@ -1578,9 +1579,14 @@ async function loadMyTeamData(
    * the projection feed's week and the real-world NFL week. Matchups are keyed
    * by it, and it is resolved from the matchup rows themselves rather than a
    * calendar because sync bootstraps every week as an unscored 0-0 row.
+   *
+   * ⚠ A FANTRAX LEAGUE'S SAVED WEEK STOPS WHEN ITS SYNC DOES, so its stored period dates come first. Only this
+   * clock: the player projections above stay on the sport's own week, which is how they are stored.
    */
+  const fantraxPeriod = league.season != null ? storedFantraxPeriod(league, league.season) : null
   const leagueWeekRead = fullView && league.platformLeagueId
-    ? timer.time('leagueWeek', resolveCurrentWeekForLeague(league.platformLeagueId))
+    ? timer.time('leagueWeek', resolveCurrentWeekForLeague(league.platformLeagueId).then((stored) =>
+        stored && fantraxPeriod != null ? { seasonYear: league.season as number, week: fantraxPeriod } : stored))
     : Promise.resolve(null)
 
   // Needs only the feed week, so it starts the moment that arrives rather than after the players.

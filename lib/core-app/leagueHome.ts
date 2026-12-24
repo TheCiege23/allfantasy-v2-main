@@ -15,6 +15,7 @@ import {
   type TimelinePhase,
 } from './seasonTimeline'
 import { resolveCurrentWeekForLeague } from './currentWeek'
+import { storedFantraxPeriod } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
 import { leagueContextFor, type LeagueContext } from './leagueContext'
 import { resolvePairedHalf, type PairedHalf } from './leaguePairing'
 import { getLeagueActivity } from './leagueActivity'
@@ -637,7 +638,12 @@ export async function getLeagueHomeData(
     },
     orderBy: [{ currentRank: 'asc' }, { wins: 'desc' }, { pointsFor: 'desc' }],
   }))
-  const matchupRead = timer.time('matchup', preSeason ? Promise.resolve(null) : getMatchupData(league.id, userId, null, lc).catch(() => null))
+  /*
+   * The matchup card must name the week the rest of this page is on. `getMatchupData` opens a Fantrax league on
+   * its own period dates; this page's board, picker and recap still follow the saved week, so ask for that one.
+   */
+  const fantraxDated = league.season != null && storedFantraxPeriod(league, league.season) != null
+  const matchupRead = timer.time('matchup', preSeason ? Promise.resolve(null) : getMatchupData(league.id, userId, fantraxDated ? settingsWeek : null, lc).catch(() => null))
   const rivalRead = timer.time('rivals', preSeason ? Promise.resolve(null) : getRivalRecords(userId, [league.id]).catch(() => null))
   const pairingRead = timer.time('pairing', resolvePairedHalf(league.id, userId).catch(() => null))
   /*

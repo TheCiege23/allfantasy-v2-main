@@ -3,6 +3,7 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { leagueContextFor } from '@/lib/core-app/leagueContext'
 import { resolveCurrentWeekForLeague } from '@/lib/core-app/currentWeek'
+import { storedFantraxPeriod } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
 import { currentScheduledLeagueWeek, leagueWeekProgress } from '@/lib/core-app/leagueWeekProgress'
 import { loadFinishedNflWeeks } from '@/lib/core-app/finishedNflWeeks'
 import { rosterLabel } from '@/lib/core-app/managerName'
@@ -30,7 +31,13 @@ export async function loadImportedScoreboard(params: {
   if (!league || !platformLeagueId || eliminationFormat(league)) return null
 
   const progress = leagueWeekProgress(league)
-  const resolved = await resolveCurrentWeekForLeague(platformLeagueId, params.week ?? progress.currentWeek)
+  const fantraxPeriod = league.season != null ? storedFantraxPeriod(league, league.season) : null
+  const wantedWeek = params.week ?? fantraxPeriod ?? progress.currentWeek
+  const resolved = await resolveCurrentWeekForLeague(platformLeagueId, wantedWeek)
+  // The stored schedule can stop before Fantrax's current period: that week's board is empty, not another week's.
+  if (!resolved && fantraxPeriod != null && wantedWeek === fantraxPeriod) {
+    return { season: league.season as number, week: fantraxPeriod, games: [] }
+  }
   if (!resolved) return null
   let { seasonYear, week } = resolved
 

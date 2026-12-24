@@ -18,6 +18,7 @@ import {
 } from './playerIdentityCompose'
 import { displayPosition, inferSlotLabel } from './positionLabels'
 import { resolveCurrentWeekForLeague } from './currentWeek'
+import { storedFantraxPeriod, storedFantraxSportWeek } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
 import { currentScheduledLeagueWeek, leagueWeekProgress } from './leagueWeekProgress'
 import { loadFinishedNflWeeks } from './finishedNflWeeks'
 import { leagueDisplayName, type SectionState, type UnavailableSection } from './leagueHome'
@@ -579,6 +580,12 @@ async function buildMatchupData(
   /* Pure reads of the league row, hoisted so the reads below can start before `base` exists. */
   const elimination = eliminationFormat(league)
   const progress = leagueWeekProgress(league)
+  /*
+   * ⚠ A FANTRAX LEAGUE'S SAVED WEEK STOPS WHEN ITS SYNC DOES. Its stored period dates still say which period
+   * it is in. Null for every other platform, and for a league with no dates, which keep the saved week.
+   */
+  const fantraxPeriod = league.season != null ? storedFantraxPeriod(league, league.season) : null
+  const wantedWeek = weekParam ?? fantraxPeriod ?? progress.currentWeek
 
   /*
    * ── Independent reads, started together (2026-11-14) ──────────────────
@@ -599,7 +606,7 @@ async function buildMatchupData(
     ? timer.time('claimedTeam', lc.claimedTeam())
     : Promise.resolve(null)
   const resolvedRead = league.platformLeagueId && !elimination
-    ? timer.time('currentWeek', resolveCurrentWeekForLeague(league.platformLeagueId, weekParam ?? progress.currentWeek))
+    ? timer.time('currentWeek', resolveCurrentWeekForLeague(league.platformLeagueId, wantedWeek))
     : Promise.resolve(null)
 
   /* Fantrax's real league id, for the "Open in Fantrax" link — `platformLeagueId` is our own snapshot uuid there. */
@@ -723,15 +730,19 @@ async function buildMatchupData(
    * explicit ?week= still wins; only the inference changed. See
    * lib/core-app/currentWeek.ts.
    */
-  const resolved = await resolvedRead
+  const stored = await resolvedRead
+  /*
+   * The stored schedule can stop before the period Fantrax is in. That is a week with nothing on file, not a
+   * league with nothing on file: keep the week, so the screen names it and still links back to the stored ones.
+   */
+  const pastSchedule = stored == null && fantraxPeriod != null && wantedWeek === fantraxPeriod
+  const resolved = pastSchedule ? { seasonYear: league.season as number, week: fantraxPeriod } : stored
 
-  if (!resolved) {
-    const noWeek = {
-      available: false as const,
-      reason: 'no weekly results stored for this league',
-    }
-    return { ...base, week: noWeek, sides: noWeek }
+  const noWeek = {
+    available: false as const,
+    reason: 'no weekly results stored for this league',
   }
+  if (!resolved) return { ...base, week: noWeek, sides: noWeek }
   let latest = resolved
 
   /*
@@ -764,6 +775,7 @@ async function buildMatchupData(
   const finalProgress = finishedNfl ? leagueWeekProgress(league, finishedNfl) : progress
 
   const storedWeeks = await storedWeeksRead
+  if (pastSchedule && storedWeeks.length === 0) return { ...base, week: noWeek, sides: noWeek }
   // Explicit historical selections remain on that week, including a finished Tuesday slate.
   if (weekParam == null && latest.week === progress.currentWeek) {
     const week = currentScheduledLeagueWeek(league, latest.seasonYear, storedWeeks, finishedNfl)
@@ -775,6 +787,11 @@ async function buildMatchupData(
       where: { leagueId: platformLeagueId, seasonYear: latest.seasonYear, week: latest.week },
       select: { rosterId: true, matchupId: true, game: true, pointsFor: true, pointsAgainst: true, win: true },
     })
+  /*
+   * ⚠ TWO CLOCKS. `latest.week` is the league's and picks the opponent. Real games and player projections go by
+   * the sport's week, which a Fantrax league that started late is behind. They are the same for every other league.
+   */
+  const sportWeek = storedFantraxSportWeek(league, latest.seasonYear, latest.week) ?? latest.week
   // All-zero rows are a scheduled matchup, not a scored result.
   const anyPoints = rows.some((r) => r.pointsFor > 0 || r.pointsAgainst > 0)
 
@@ -814,12 +831,8 @@ async function buildMatchupData(
   const mine = myGames.find((r) => (r.game ?? 1) === gameParam) ?? myGames[0]
 
   if (!mine) {
-    return {
-      ...base,
-      week,
-      weekNav,
-      sides: { available: false, reason: `your team has no result stored for week ${latest.week}` },
-    }
+    const noResult = { available: false as const, reason: `your team has no result stored for week ${latest.week}` }
+    return { ...base, ...(pastSchedule ? { teams: noResult } : {}), week, weekNav, sides: noResult }
   }
 
   const opponentRow =
@@ -847,7 +860,7 @@ async function buildMatchupData(
     ? loadDefenseVsPositionRanks(prisma, latest.seasonYear, latest.week).catch(() => new Map<string, OpponentRank>())
     : Promise.resolve(new Map<string, OpponentRank>())
   const gamesRead = timer.time('games', prisma.sportsGame.findMany({
-    where: { sport: sport ?? 'NFL', season: latest.seasonYear, week: latest.week, OR: [{ seasonType: 'regular' }, { seasonType: null }] },
+    where: { sport: sport ?? 'NFL', season: latest.seasonYear, week: sportWeek, OR: [{ seasonType: 'regular' }, { seasonType: null }] },
     select: { homeTeam: true, awayTeam: true, homeScore: true, awayScore: true, status: true, startTime: true, fetchedAt: true, seasonType: true },
     take: 400,
   }).catch(() => []))
@@ -906,7 +919,7 @@ async function buildMatchupData(
   const sideProjections = await loadMatchupSides({
     leagueId: league.id,
     season: latest.seasonYear,
-    week: latest.week,
+    week: sportWeek,
     userId,
     you: { platformUserId: myTeam.platformUserId, externalId: myTeam.externalId },
     opponent: opponentRow

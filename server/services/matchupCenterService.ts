@@ -18,6 +18,7 @@ import { sanitizeStarterRow } from '@/lib/matchup-center/validateMatchupPayload'
 import { afSideTotal, loadMatchupAfProjections } from '@/lib/matchup-center/afProjections'
 import { buildNativeMatchupCenterPayload } from './nativeMatchupCenter'
 import { resolveCurrentWeekForLeague } from '@/lib/core-app/currentWeek'
+import { storedFantraxPeriod } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
 import { getMatchupData } from '@/lib/core-app/matchup'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { matchupCenterFromMatchupData } from '@/lib/matchup-center/importedMatchupCenter'
@@ -213,6 +214,8 @@ export async function buildMatchupCenterPayload(params: {
    */
   const week =
     params.week ??
+    // A Fantrax league's own period dates outlast its last sync; the week in its settings does not.
+    storedFantraxPeriod(league, league.season) ??
     weekFromSettings(league.settings) ??
     (league.platformLeagueId ? (await resolveCurrentWeekForLeague(league.platformLeagueId).catch(() => null))?.week : null) ??
     1
