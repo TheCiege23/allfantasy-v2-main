@@ -19,10 +19,12 @@ const SPORTS = [
   { value: 'cfb', label: 'College football' },
 ] as const
 
-export function FantraxUpload({ onUploaded, onReview, reviewLabel = 'Review import' }: {
+export function FantraxUpload({ onUploaded, onReview, reviewLabel = 'Review import', liveReadsPaused = false }: {
   onUploaded?: (snapshotId: string) => void
   onReview?: (snapshotId: string) => void
   reviewLabel?: string
+  /** Fantrax is refusing live reads, so "a league ID is all an import needs" is not true today. */
+  liveReadsPaused?: boolean
 }) {
   const [username, setUsername] = useState('')
   const [leagueName, setLeagueName] = useState('')
@@ -125,9 +127,15 @@ export function FantraxUpload({ onUploaded, onReview, reviewLabel = 'Review impo
       */}
       <h2 className="af-im-fx-h"><PlatformMark provider="fantrax" />Have a Fantrax CSV export?</h2>
       <p className="af-im-fx-p">
-        Optional. A league ID is all an import needs &mdash; we read Fantrax directly. An export is
-        only worth uploading for past seasons the live API does not expose, or a league whose ID
-        will not read.
+        {liveReadsPaused ? (
+          <>Sign in to Fantrax, export your league&rsquo;s past season, and add the files here.</>
+        ) : (
+          <>
+            Optional. A league ID is all an import needs &mdash; we read Fantrax directly. An export is
+            only worth uploading for past seasons the live API does not expose, or a league whose ID
+            will not read.
+          </>
+        )}
       </p>
 
       <form onSubmit={submit} className="af-im-fx-form">
