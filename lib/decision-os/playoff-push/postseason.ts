@@ -7,6 +7,7 @@ export type Round = {
   allowed: number | null
   weeks?: number[]
   series?: { wins:number; losses:number }
+  bench?: {week:number; position:string; starter:string; reserve:string; delta:number}
   positions?: Array<{position:string; delta:number}>
 }
 

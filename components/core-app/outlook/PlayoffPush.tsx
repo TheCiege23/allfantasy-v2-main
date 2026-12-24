@@ -181,6 +181,9 @@ export function PlayoffPush({league:l}: { league: OutlookLeague }) {
             (r.series ? copy.aggregateMargin : copy.margin) + stats.margin.toFixed(2)}</p>
           {stats.vsNormal != null && <p>{stats.vsNormal>0?'+':''}{stats.vsNormal.toFixed(2)}
             {r.weeks && r.weeks.length>1 ? copy.perPeriod : copy.vsRegular}</p>}
+          {r.bench && <p>{copy.bench} · {copy.period}{r.bench.week} · {r.bench.position}<br/>
+            {r.bench.reserve} +{r.bench.delta.toFixed(2)} vs. {r.bench.starter}<br/>
+            <small>{copy.hindsight}</small></p>}
           {!!r.positions?.length && <details>
             <summary>{copy.byPosition}</summary>
             {r.positions.map(group=><div className="af-push-delta" key={group.position}>

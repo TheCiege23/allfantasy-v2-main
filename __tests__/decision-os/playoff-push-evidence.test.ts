@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import { benchComparison } from '../../lib/decision-os/playoff-push/positionReport'
 import { readPushEvidence } from '../../lib/decision-os/playoff-push/evidence'
 
 const db = vi.hoisted(()=>({
@@ -40,4 +41,14 @@ it('keeps an unavailable activity read unknown and does not reuse another provid
   db.transactionFact.findMany.mockRejectedValueOnce(new Error('offline'))
   expect(await readPushEvidence('L',2026,'yahoo',false,'1',8,['1'])).toEqual({seed:null,recent:[],rounds:[]})
   expect(db.$queryRaw).not.toHaveBeenCalled()
+})
+
+it('uses only finalized same-position bench comparisons with a reconciled starter score',()=>{
+  const round={round:1,result:'L' as const,opponent:'x',scored:12,allowed:18,weeks:[2]}
+  const a={week:2,playerId:'a',position:'G',name:'A',points:12,isFinalized:true,isStarter:true}
+  const b={...a,playerId:'b',name:'B',isStarter:false,points:23}
+  expect(benchComparison(round,[a,b])).toMatchObject({delta:11,starter:'A',reserve:'B'})
+  for(const change of [{position:'C'},{week:3},{isFinalized:false},{points:10},{playerId:'a'}])
+    expect(benchComparison(round,[a,{...b,...change}])).toBeUndefined()
+  expect(benchComparison({...round,scored:13},[a,b])).toBeUndefined()
 })

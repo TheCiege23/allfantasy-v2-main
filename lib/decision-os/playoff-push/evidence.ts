@@ -1,6 +1,6 @@
 import 'server-only'
 import { nativeSeatMap, NATIVE_PLAYER_SCORE_SOURCE } from '@/lib/redraft/nativePlayerWeeklyScores'
-import { positionReport } from './positionReport'
+import { benchComparison, positionReport } from './positionReport'
 import { prisma } from '@/lib/prisma'
 import { rosterIdOf, storedBracketGames } from '@/lib/league-import/sleeper/bracketPlacements'
 import { importedPath, scoringDetails, titlePath, type PushEvidence } from './postseason'
@@ -30,7 +30,12 @@ export async function readPushEvidence(leagueId: string, season: number, platfor
   if (!native && postseasonUserId) {
     const board = await import('../../core-app/playoffBoard').then(m=>m.getPlayoffBoard(leagueId,postseasonUserId)).catch(()=>null)
     const path = importedPath(board,season,id)
-    if (path) return { ...data, ...path }
+    if (path) {
+      const result={...data,...path}
+      if(platform==='sleeper' && result.rounds.some(r=>r.result && r.weeks?.length))
+        await sleeperReports(result,leagueId,season,id).catch(()=>undefined)
+      return result
+    }
   }
   if (native) {
     const row = await prisma.redraftSeason.findFirst({
@@ -77,21 +82,51 @@ async function addPositionReports(data:PushEvidence,leagueId:string,seasonYear:n
   const weeks = [...new Set(data.rounds.flatMap(r=>r.weeks??[]))]
   const [scores,players] = await Promise.all([
     prisma.leaguePlayerWeeklyScore.findMany({
-      where:{leagueId,seasonYear,week:{in:weeks},isStarter:true,source:NATIVE_PLAYER_SCORE_SOURCE,
+      where:{leagueId,seasonYear,week:{in:weeks},source:NATIVE_PLAYER_SCORE_SOURCE,
         rosterId:{in:[...seats].filter(([,r])=>ids.has(r)).map(([seat])=>seat)}},
-      select:{week:true,playerId:true,rosterId:true,points:true,isFinalized:true},
+      select:{isStarter:true,week:true,playerId:true,rosterId:true,points:true,isFinalized:true},
     }),
     prisma.redraftRosterPlayer.findMany({
-      where:{rosterId:{in:[...ids]}},select:{rosterId:true,playerId:true,position:true},
+      where:{rosterId:{in:[...ids]}},select:{rosterId:true,playerId:true,playerName:true,position:true},
     }),
   ])
   const lines = (roster:string)=>scores.filter(s=>s.rosterId!=null && seats.get(s.rosterId)===roster).map(s=>{
     const positions=new Set(players.filter(p=>p.rosterId===roster && p.playerId===s.playerId).map(p=>p.position))
-    return {...s,position:positions.size===1?[...positions][0]??null:null}
+    const names=new Set(players.filter(p=>p.rosterId===roster && p.playerId===s.playerId).map(p=>p.playerName))
+    return {...s,name:names.size===1?[...names][0]:null,position:positions.size===1?[...positions][0]??null:null}
   })
   const own = lines(id)
   for (const round of data.rounds) {
-    const groups = positionReport(round,own,lines(round.opponent))
+    round.bench=benchComparison(round,own)
+    const groups = positionReport(round,own.filter(s=>s.isStarter),lines(round.opponent).filter(s=>s.isStarter))
     if (groups.length) round.positions=groups
+  }
+}
+
+async function sleeperReports(data:PushEvidence,leagueId:string,seasonYear:number,id:string) {
+  const league=await prisma.league.findUnique({where:{id:leagueId},select:{platformLeagueId:true,season:true,sport:true,platform:true}})
+  if(!league || league.platform.toLowerCase()!=='sleeper' || league.season!==seasonYear) return
+  const seats=[id,...data.rounds.map(r=>r.opponent)]
+  if(!seats.every(s=>/^[1-9]\d*$/.test(s) && Number.isSafeInteger(Number(s)))) return
+  const weeks=[...new Set(data.rounds.flatMap(r=>r.weeks??[]))]
+  const scores=await prisma.leaguePlayerWeeklyScore.findMany({
+    where:{leagueId:league.platformLeagueId,source:'sleeper',seasonYear,week:{in:weeks},rosterId:{in:seats.map(Number)}},
+    select:{week:true,playerId:true,points:true,isStarter:true,isFinalized:true,rosterId:true},
+  })
+  if(!scores.length) return
+  const players=await prisma.sportsPlayer.findMany({
+    where:{sport:league.sport,sleeperId:{in:[...new Set(scores.map(s=>s.playerId))]}},
+    select:{sleeperId:true,name:true,position:true},
+  })
+  const lines=(seat:string)=>scores.filter(s=>s.rosterId===Number(seat)).map(s=>{
+    const entries=players.filter(p=>p.sleeperId===s.playerId)
+    const names=new Set(entries.map(p=>p.name)),positions=new Set(entries.map(p=>p.position))
+    return {...s,name:names.size===1?[...names][0]:null,position:positions.size===1?[...positions][0]:null}
+  })
+  const own=lines(id)
+  for(const round of data.rounds){
+    round.bench=benchComparison(round,own)
+    const groups=positionReport(round,own.filter(s=>s.isStarter),lines(round.opponent).filter(s=>s.isStarter))
+    if(groups.length) round.positions=groups
   }
 }
