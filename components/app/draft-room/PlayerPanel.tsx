@@ -719,7 +719,7 @@ function PlayerPanelInner({
     }
   }, [watchlistKeys])
 
-  const filtered = useMemo(() => {
+  const sortedCandidates = useMemo(() => {
     let list = hideDrafted && (draftedNames.size > 0 || draftedIdsForRows?.size)
       ? players.filter((p) => !isPlayerDraftedEntry(p, draftedNames, draftedIdsForRows))
       : [...players]
@@ -745,6 +745,36 @@ function PlayerPanelInner({
       if (poolFilter === 'Devy') list = list.filter((p) => p.isDevy === true)
       else if (poolFilter === 'Pro') list = list.filter((p) => p.isDevy !== true)
     }
+    /** D.3 — single sort path covers both toolbar (adp/aiAdp/projected/name) and table-header
+     * sorts (bye/pts/avg + rushing/receiving/passing splits). Nulls always sort last; tiebreak is ADP asc then name asc. */
+    list = applyPoolSort<PlayerEntry>(list, { key: sortBy, direction: sortDirection }, sport, sleeperStatOpts)
+    return list
+  }, [
+    players,
+    draftedNames,
+    draftedIdsForRows,
+    hideDrafted,
+    watchlistOnly,
+    rookiesOnly,
+    vetsOnly,
+    watchlistKeys,
+    watchKeyFor,
+    teamFilter,
+    poolFilter,
+    devyConfig?.enabled,
+    c2cConfig?.enabled,
+    sortBy,
+    sortDirection,
+    useAiAdp,
+    sport,
+    sleeperStatOpts,
+    rookieFilterContext,
+  ])
+
+  // Search and position are order-preserving subsets. Reuse the sorted rows
+  // across keystrokes, including when clearing the search field.
+  const filtered = useMemo(() => {
+    let list = sortedCandidates
     // The default view already excluded drafted players by ID and normalized name.
     // Avoid rebuilding the same pool as DTOs, identity strings and a Set on mount.
     if (searchQuery.trim() || (positionFilter && positionFilter !== 'All')) {
@@ -771,33 +801,8 @@ function PlayerPanelInner({
         return inResolved || schoolMatch || landingSpotMatch
       })
     }
-    /** D.3 — single sort path covers both toolbar (adp/aiAdp/projected/name) and table-header
-     * sorts (bye/pts/avg + rushing/receiving/passing splits). Nulls always sort last; tiebreak is ADP asc then name asc. */
-    list = applyPoolSort<PlayerEntry>(list, { key: sortBy, direction: sortDirection }, sport, sleeperStatOpts)
     return list
-  }, [
-    players,
-    draftedNames,
-    draftedIdsForRows,
-    hideDrafted,
-    watchlistOnly,
-    rookiesOnly,
-    vetsOnly,
-    watchlistKeys,
-    watchKeyFor,
-    searchQuery,
-    positionFilter,
-    teamFilter,
-    poolFilter,
-    devyConfig?.enabled,
-    c2cConfig?.enabled,
-    sortBy,
-    sortDirection,
-    useAiAdp,
-    sport,
-    sleeperStatOpts,
-    rookieFilterContext,
-  ])
+  }, [sortedCandidates, searchQuery, positionFilter, draftedNames, hideDrafted])
 
   useEffect(() => {
     if (process.env.NODE_ENV === 'production') return
