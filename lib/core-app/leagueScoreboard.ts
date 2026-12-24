@@ -149,6 +149,8 @@ export async function getLeagueScoreboard(args: {
   platformLeagueId: string | null
   seasonYear: number
   week: number
+  /** The sport's week that covers `week`, when the league counts differently (Fantrax): what lineups are priced on. */
+  sportWeek?: number | null
   /** The viewer's roster id, so their row can be marked. Null is fine. */
   yourRosterId: string | null
   scoringSettings: Record<string, unknown> | null
@@ -248,7 +250,7 @@ export async function getLeagueScoreboard(args: {
   const sport = rosters.find(r => r.league?.sport)?.league?.sport ?? 'NFL'
   const everyStarter = anyScored || (sport === 'NFL' && !hasScoringRules(args.scoringSettings))
     ? [] : [...new Set([...startersBy.values()].flat())]
-  const projections = (await loadLeagueRosterWeeks([{ leagueId, season: seasonYear, week, ids: everyStarter }], { afIntelligence: args.afIntelligence })).get(leagueId)
+  const projections = (await loadLeagueRosterWeeks([{ leagueId, season: seasonYear, week: args.sportWeek ?? week, ids: everyStarter }], { afIntelligence: args.afIntelligence })).get(leagueId)
 
   function build(rosterId: string, points: number | null): ScoreboardTeam {
     const t = teamBy.get(String(rosterId))

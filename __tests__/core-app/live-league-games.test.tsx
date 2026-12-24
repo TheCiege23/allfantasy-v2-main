@@ -10,11 +10,12 @@ import { cleanup, render, screen } from '@testing-library/react'
 vi.mock('@/components/i18n/LanguageProviderClient', () => ({ useOptionalLanguage: () => ({ language: 'en' }) }))
 
 const scoreboard = vi.fn()
+let leagueOver: object = {}
 vi.mock('@/lib/core-app/leagueScoreboard', () => ({ getLeagueScoreboard: (args: unknown) => scoreboard(args) }))
 vi.mock('@/lib/core-app/playerProjections', () => ({ latestProjectionWeek: async () => ({ season: '2026', week: 9 }) }))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
-    league: { findUnique: async () => ({ id: 'lg', platformLeagueId: 'p-lg', settings: {} }) },
+    league: { findUnique: async () => ({ id: 'lg', platformLeagueId: 'p-lg', settings: {}, ...leagueOver }) },
     leagueTeam: { findFirst: async () => ({ externalId: '3' }) },
   },
 }))
@@ -26,6 +27,7 @@ import type { ScoreboardGame, ScoreboardTeam } from '@/lib/core-app/leagueScoreb
 afterEach(() => {
   cleanup()
   scoreboard.mockReset()
+  leagueOver = {}
 })
 
 function team(rosterId: string, name: string, points: number | null, projected: number | null, isYou = false): ScoreboardTeam {
@@ -45,6 +47,16 @@ describe('the stored scoreboard, minus your own game', () => {
     const out = await getLiveLeagueGames({ leagueId: 'lg', userId: 'u', seasonYear: 2026, week: 9 })
     expect(scoreboard).toHaveBeenCalledWith(expect.objectContaining({ platformLeagueId: 'p-lg', seasonYear: 2026, week: 9, yourRosterId: '3' }))
     expect(out?.games.map((g) => g.matchupId)).toEqual([2, 3])
+  })
+
+  it('prices a Fantrax league on the sport’s week, when its own weeks started later', async () => {
+    const period = (number: number, startDate: string, endDate: string) => ({ number, startDate, endDate })
+    leagueOver = { platform: 'fantrax', sport: 'NBA', season: 2026, settings: { fantrax_settings: { scoringPeriods: [
+      period(8, '2026-12-15T00:00:00Z', '2026-12-21T23:59:59Z'), period(9, '2026-12-22T00:00:00Z', '2026-12-28T23:59:59Z'),
+    ] } } }
+    scoreboard.mockResolvedValue(null)
+    await getLiveLeagueGames({ leagueId: 'lg', userId: 'u', seasonYear: 2026, week: 9 })
+    expect(scoreboard).toHaveBeenCalledWith(expect.objectContaining({ week: 9, sportWeek: 10 }))
   })
 
   it('is null when the board cannot be read, so the section stays away', async () => {

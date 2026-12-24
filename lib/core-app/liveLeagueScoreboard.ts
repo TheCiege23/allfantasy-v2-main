@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { extractScoringSettings } from '@/lib/projections/leagueScoring'
+import { storedFantraxSportWeek } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
 import { getLeagueScoreboard, type ScoreboardGame } from './leagueScoreboard'
 import { latestProjectionWeek } from './playerProjections'
 import { viewerHasAfIntelligence } from '@/lib/core-app/afIntelligenceViewer'
@@ -29,7 +30,7 @@ export async function getLiveLeagueGames(args: {
 }): Promise<LiveLeagueGames | null> {
   const league = await prisma.league.findUnique({
     where: { id: args.leagueId },
-    select: { id: true, platformLeagueId: true, settings: true },
+    select: { id: true, platformLeagueId: true, settings: true, platform: true, sport: true, season: true },
   })
   if (!league) return null
   const yours = await prisma.leagueTeam.findFirst({
@@ -42,6 +43,7 @@ export async function getLiveLeagueGames(args: {
     platformLeagueId: league.platformLeagueId,
     seasonYear: args.seasonYear,
     week: args.week,
+    sportWeek: storedFantraxSportWeek(league, args.seasonYear, args.week),
     yourRosterId: yours?.externalId ?? null,
     scoringSettings: extractScoringSettings(league.settings),
     projectionWeek: await latestProjectionWeek().catch(() => null),

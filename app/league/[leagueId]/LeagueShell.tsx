@@ -1466,6 +1466,11 @@ export function LeagueShell({
     () => prismaLeagueToUserLeague(league, { draftDate: draftDateIso, redraftCurrentWeek }),
     [league, draftDateIso, redraftCurrentWeek],
   )
+  /** The header names the calendar's week, as the tabs under it do (`calendarWeek`); the saved one can be behind. */
+  const headerLeague = useMemo(
+    () => (calendarWeek != null ? { ...selectedLeague, currentWeek: calendarWeek } : selectedLeague),
+    [selectedLeague, calendarWeek],
+  )
   /**
    * Settings edits IN PLACE (redraft 2026-11-28, every AllFantasy league 2026-12-01): the hub draws each editor
    * inside the card whose Edit was pressed, with the same context the separate editor page got. Redraft alone also
@@ -2007,7 +2012,7 @@ export function LeagueShell({
                 ]
               : null
           }
-          league={selectedLeague}
+          league={headerLeague}
           leagues={leagueList}
           tabs={tabDefs}
           activeTab={activeTab}
@@ -2851,8 +2856,8 @@ function LeagueTabRouter({
   // A best ball Guilly league keeps the classic tab like a Best Ball league: its lineup sets itself. The same
   // test the lineup saves refuse by (guillotineBestBall.ts `lineupSetsItself`), so no editor is shown for a
   // save that would be refused.
-  // The Matchup tab opens on `league.currentWeek`: the week saved at the last sync, which a stalled sync leaves behind.
-  const matchupLeague = calendarWeek != null ? { ...selectedLeague, currentWeek: calendarWeek } : selectedLeague
+  // League home and the Matchup tab open on `league.currentWeek`: the week saved at the last sync, which a stalled sync leaves behind.
+  const calendarLeague = calendarWeek != null ? { ...selectedLeague, currentWeek: calendarWeek } : selectedLeague
   const nativeScreen = nativeScreenFor(activeTab, {
     hosted: isNativePlatform(selectedLeague.platform),
     inWorkspace: nativeScreens,
@@ -2902,7 +2907,7 @@ function LeagueTabRouter({
       case 'matchup':
         // No schedule exists until the draft ends (it is generated then), so there is no matchup to show.
         if (isPredraftLifecycle) return <MatchupAfterDraftNote onGoToDraft={() => onSelectTab('draft')} />
-        return oneLeagueWeek(<NativeMatchupScreen league={matchupLeague} onSelectTab={goTo} />)
+        return oneLeagueWeek(<NativeMatchupScreen league={calendarLeague} onSelectTab={goTo} />)
       case 'lineup':
         // Imported dynasty teams use the roster branch below. Their provider
         // roster may have no AF starter template for the native editor.
@@ -2959,7 +2964,7 @@ function LeagueTabRouter({
       const plainRedraft = isRedraftFormatUserLeague(selectedLeague) && guillyTabKind(selectedLeague, true) == null && !pirate
       return oneLeagueHome(
         <NflRedraftLeagueHomeDashboard
-          league={selectedLeague}
+          league={calendarLeague}
           leagueId={leagueId}
           teamSlots={teamSlots}
           userTeamName={userTeam?.teamName ?? null}
@@ -2983,7 +2988,7 @@ function LeagueTabRouter({
     case 'home':
       return oneLeagueHome(
         <NflRedraftLeagueHomeDashboard
-          league={selectedLeague}
+          league={calendarLeague}
           leagueId={leagueId}
           teamSlots={teamSlots}
           userTeamName={userTeam?.teamName ?? null}
@@ -3002,7 +3007,7 @@ function LeagueTabRouter({
       if (guillyTabKind(selectedLeague, isNativePlatform(selectedLeague.platform)) === 'native') {
         return <GuillotineTab leagueId={leagueId} sport={sport} leagueName={selectedLeague.name} />
       }
-      return oneLeagueWeek(<MatchupTabContainer league={matchupLeague} />)
+      return oneLeagueWeek(<MatchupTabContainer league={calendarLeague} />)
     case 'schedule':
       if (isNflRedraftCoreDashboardFromUserLeague(selectedLeague)) {
         return <CanonicalRedraftScheduleTab leagueId={leagueId} isCommissioner={isCommissioner} platform={selectedLeague.platform} />

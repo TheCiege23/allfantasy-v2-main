@@ -15,7 +15,7 @@ import {
   type TimelinePhase,
 } from './seasonTimeline'
 import { resolveCurrentWeekForLeague } from './currentWeek'
-import { storedFantraxPeriod } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
+import { storedFantraxPeriod, storedFantraxSportWeek } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
 import { leagueContextFor, type LeagueContext } from './leagueContext'
 import { resolvePairedHalf, type PairedHalf } from './leaguePairing'
 import { getLeagueActivity } from './leagueActivity'
@@ -586,7 +586,7 @@ export async function getLeagueHomeData(
     limit: 8,
   }).catch(() => null))
   const settingsWeek = leagueWeekFromSettings(league.settings)
-  const currentWeekRead: Promise<number | null> =
+  const savedWeekRead: Promise<number | null> =
     settingsWeek != null
       ? Promise.resolve(settingsWeek)
       : league.platformLeagueId
@@ -597,7 +597,7 @@ export async function getLeagueHomeData(
   const seasonFinished = ['complete', 'completed'].includes(String(seasonStatus ?? '').toLowerCase())
   const powerBoardRead =
     league.season != null
-      ? timer.time('powerBoard', currentWeekRead.then((cw) => getAllPlayBoard({
+      ? timer.time('powerBoard', savedWeekRead.then((cw) => getAllPlayBoard({
           leagueId: league.id,
           platformLeagueId: league.platformLeagueId,
           seasonYear: league.season as number,
@@ -638,12 +638,7 @@ export async function getLeagueHomeData(
     },
     orderBy: [{ currentRank: 'asc' }, { wins: 'desc' }, { pointsFor: 'desc' }],
   }))
-  /*
-   * The matchup card must name the week the rest of this page is on. `getMatchupData` opens a Fantrax league on
-   * its own period dates; this page's board, picker and recap still follow the saved week, so ask for that one.
-   */
-  const fantraxDated = league.season != null && storedFantraxPeriod(league, league.season) != null
-  const matchupRead = timer.time('matchup', preSeason ? Promise.resolve(null) : getMatchupData(league.id, userId, fantraxDated ? settingsWeek : null, lc).catch(() => null))
+  const matchupRead = timer.time('matchup', preSeason ? Promise.resolve(null) : getMatchupData(league.id, userId, null, lc).catch(() => null))
   const rivalRead = timer.time('rivals', preSeason ? Promise.resolve(null) : getRivalRecords(userId, [league.id]).catch(() => null))
   const pairingRead = timer.time('pairing', resolvePairedHalf(league.id, userId).catch(() => null))
   /*
@@ -686,7 +681,15 @@ export async function getLeagueHomeData(
       }
     })
 
-  const currentWeek = await currentWeekRead
+  /*
+   * ⚠ TWO QUESTIONS. Which week is it: a Fantrax league's stored period dates, since its saved week stops when its
+   * sync does. Which weeks are finished: only those before the saved week. It was still being played at the last
+   * sync, so its scores are partial until the next one, whatever the calendar says. One week for everyone else.
+   */
+  const savedWeek = await savedWeekRead
+  const fantraxPeriod = league.season != null ? storedFantraxPeriod(league, league.season) : null
+  const currentWeek = fantraxPeriod ?? savedWeek
+  const finalBefore = fantraxPeriod != null && savedWeek != null ? Math.min(savedWeek, fantraxPeriod) : currentWeek
   const powerBoard = await powerBoardRead
   const recentTrades = await recentTradesRead
 
@@ -937,6 +940,7 @@ export async function getLeagueHomeData(
           platformLeagueId: league.platformLeagueId,
           seasonYear: league.season as number,
           week: viewWeek,
+          sportWeek: storedFantraxSportWeek(league, league.season as number, viewWeek),
           yourRosterId: yours?.externalId ?? null,
           scoringSettings: extractScoringSettings(league.settings),
           projectionWeek,
@@ -960,7 +964,9 @@ export async function getLeagueHomeData(
     guillotineMode: league.guillotineMode,
     settings: league.settings,
   })
-  const recapWeek = currentWeek != null && currentWeek > 1 ? currentWeek - 1 : null
+  const lastWeek = currentWeek != null && currentWeek > 1 ? currentWeek - 1 : null
+  // "Last week's recap" waits for last week's scores to be final rather than recapping half of it.
+  const recapWeek = lastWeek != null && finalBefore != null && lastWeek < finalBefore ? lastWeek : null
   const recapBoard = async () =>
     getLeagueScoreboard({
       afIntelligence: await viewerHasAfIntelligence(userId),
@@ -993,6 +999,7 @@ export async function getLeagueHomeData(
         identity: redraftIdentity,
         settings: league.settings,
         currentWeek,
+        finalBefore,
         stage,
         preSeason,
         standings: standings.available ? standings.data : null,
