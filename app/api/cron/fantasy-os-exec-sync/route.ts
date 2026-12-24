@@ -12,6 +12,7 @@ import {
 } from '@/lib/import-os/collector'
 import { materializeSleeperDraftSessions } from '@/lib/sleeper/sync/materializeSleeperDraftSessions'
 import { refreshRedraftRosterPlayersAfterSync } from '@/lib/import-os/collector/refreshRedraftRosterPlayersAfterSync'
+import { alignFantraxSeasonCalendars } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
 import { recordSyncJobRun, withSyncJobRun } from '@/lib/production-health/syncJobRunTelemetry'
 import { syncFailureWarnings } from '@/lib/import-os/collector/syncFailureWarnings'
 import { fullLaneSliceSize } from '@/lib/import-os/collector/enumerate'
@@ -239,6 +240,17 @@ export async function GET(req: NextRequest) {
           }
         }
 
+        // Imported Fantrax NBA, NHL and MLB seasons follow the period calendar the import stored. One read
+        // from Postgres, no Fantrax call, and no write once a season agrees. Swallowed like the passes around it.
+        let fantraxCalendars: unknown = null
+        try {
+          fantraxCalendars = await alignFantraxSeasonCalendars()
+        } catch (calendarErr) {
+          fantraxCalendars = {
+            error: calendarErr instanceof Error ? calendarErr.message.slice(0, 160) : 'fantrax season calendar pass failed',
+          }
+        }
+
         // Psychological profiles were refreshed here after each sync until 2026-11-19, when the profile engine
         // was retired (re-score build item 10): its scores were labels about people, and every reader is gone.
 
@@ -366,6 +378,7 @@ export async function GET(req: NextRequest) {
           summary,
           capacity,
           redraftRosterPlayers,
+          fantraxCalendars,
           tradeStarts: await tradeStartsPromise,
           fantasyPros: await fantasyProsPromise,
           draftSessions,
@@ -405,6 +418,7 @@ export async function GET(req: NextRequest) {
            * that changed ~40 leagues and dropped nothing could not say whether the pass ran at all.
            */
           redraftRosterPlayers: r.redraftRosterPlayers,
+          fantraxCalendars: r.fantraxCalendars,
         },
       }),
     )
