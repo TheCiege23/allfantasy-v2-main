@@ -11,6 +11,7 @@ import { sleeperAvatarUrl } from "@/lib/sleeper-avatar";
 import { onMatchupCommentary } from "@/lib/commentary-engine";
 import { normalizeToSupportedSport } from "@/lib/sport-scope";
 import { getLeagueMatchups, getLeagueRosters, getLeagueUsers } from "@/lib/sleeper-client";
+import { sleeperSaysCommissioner } from "@/lib/league-import/sleeper/sleeperCommissioner";
 
 const weekImportLimit = pLimit(4);
 const CACHE_TTL_MS = 1000 * 60 * 60 * 24;
@@ -19,14 +20,12 @@ export type SleeperLeague = {
   league_id?: string | number;
   name?: string;
   avatar?: string | null;
-  commissioner_id?: string | null;
   total_rosters?: number | null;
   status?: string | null;
   scoring_settings?: {
     rec?: number | null;
   } | null;
   metadata?: {
-    co_commissioners?: string[] | null;
     [key: string]: unknown;
   } | null;
   settings?: {
@@ -518,6 +517,15 @@ export async function processLeague(
         skippedEmpty: 1,
       },
     };
+  }
+
+  // A renewed season arrives without a Sleeper id (followRenewedLeagues.ts), so read it off the account.
+  const importerSleeperId =
+    sleeperUserId ??
+    (await prisma.userProfile.findUnique({ where: { userId }, select: { sleeperUserId: true } }))?.sleeperUserId;
+  const importerIsCommissioner = sleeperSaysCommissioner(users, importerSleeperId);
+  if (importerIsCommissioner !== undefined && importerIsCommissioner !== league.isCommissioner) {
+    await prisma.league.update({ where: { id: league.id }, data: { isCommissioner: importerIsCommissioner } });
   }
 
   const userMap = new Map<string, SleeperUser>();

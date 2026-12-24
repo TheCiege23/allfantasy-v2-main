@@ -367,3 +367,17 @@ no spoofed headers or bypass retry was attempted. It is not a runtime source.
     `withTeamDefenseIds`), not ESPN ids: the ledger records the CANONICAL Sleeper id, and ESPN 12483
     (Matthew Stafford) is Sleeper 12483 (Jack Bech) — see `sleeperLookupId` — so an ESPN-keyed row could
     grade the wrong player. Not probed.
+
+## League manager (commissioner) flag, 2026-12-24 — recorded without probing
+
+- `LM-01` OPEN: no response we request says who the league manager is, so an ESPN import cannot tell that the
+  importer is the commissioner. `buildEspnMemberDirectory` (`EspnLeagueFetchService.ts`) looks for
+  `isLeagueManager` / `isManager` / `memberType` on `members[]`; those names are guesses, not a capture.
+  - Measured read-only in production the same day: 14 ESPN leagues, 13 of them owned by an account with saved
+    ESPN cookies, and not one team marked as a commissioner's in any of them.
+  - In the committed fixtures `members[]` carries only `id` and `notificationSettings` (NFL) or names (MLB).
+    Both are trimmed, public-league captures, so they do not show whether a signed-in request, or a view we do
+    not ask for, carries the flag.
+  - **Needed:** the owner's approval for ONE signed-in capture of `members[]` from a league he manages, through
+    `scripts/probe.sh`, names and SWIDs redacted, committed with the parser change. Until then an ESPN league
+    stays unflagged: do not infer the manager from team order or from who imported it.
