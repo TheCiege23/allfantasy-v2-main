@@ -16,6 +16,7 @@ import { normalizeToSupportedSport } from '@/lib/sport-scope'
 import { reconcileRosterRedraftLinks } from '@/lib/league-runtime/reconcileRosterRedraftLinks'
 import { materializeRedraftRosterPlayersForLeague, type MaterializeResult } from '@/lib/league-runtime/materializeRedraftRosterPlayers'
 import { newSeasonRosterFields, seasonRosterOwnerKeys } from '@/lib/league-runtime/seasonRosterPlan'
+import { alignFantraxSeasonCalendars, fantraxDailySeasonCalendar } from './fantrax/fantraxSeasonCalendar'
 import { DAILY_SPORT_SEASON_SHAPE, playoffStartWeekFor, type DailySeasonSport } from '@/lib/sportConfig/dailySportSeasonShape'
 import { SOCCER_CONFIG } from '@/lib/sportConfig/configs/soccer'
 import { NCAAB_CONFIG } from '@/lib/sportConfig/configs/ncaab'
@@ -104,6 +105,15 @@ export async function materializeRedraftSeasonForImportedLeague(
     })
   }
   if (existing && !fantraxPeriodSeason) {
+    // A re-import may have just stored Fantrax's periods, or changed ones: the season follows them.
+    if (league.platform?.toLowerCase() === 'fantrax') {
+      await alignFantraxSeasonCalendars(leagueId).catch((e) => {
+        console.warn(
+          '[import] Fantrax season calendar could not be aligned; the scheduled sync retries it',
+          JSON.stringify({ leagueId, error: e instanceof Error ? e.message : String(e) }),
+        )
+      })
+    }
     const rosterCount = await prisma.redraftRoster.count({ where: { seasonId: existing.id } })
     /*
      * 🛑 THE ALREADY-MATERIALISED PATH NEEDS THE PLAYERS TOO, AND THIS IS WHERE A FORWARD-ONLY FIX
@@ -157,8 +167,21 @@ export async function materializeRedraftSeasonForImportedLeague(
   // The provider's playoff week when it states one. Otherwise football keeps its week 15, and a daily
   // sport takes its own season shape (what a native league of that sport plays): week 15 would end an
   // NBA, NHL or MLB season after 14 weeks, months before the real one does.
-  const playoffStartWeek = league.playoffStartWeek ?? (isDailySeasonSport(sport) ? playoffStartWeekFor(sport) : 15)
-  const totalWeeks = Math.max(playoffStartWeek - 1, 1)
+  // Fantrax names one only in its period calendar, never in this column, so an NBA, NHL or MLB league
+  // there reads its stored periods first (`fantraxSeasonCalendar.ts`).
+  const fantraxPeriods = (league.settings as { fantrax_settings?: Record<string, unknown> | null } | null)?.fantrax_settings
+  const fantraxCalendar = league.platform?.toLowerCase() === 'fantrax'
+    ? fantraxDailySeasonCalendar({
+        sport,
+        lastPeriod: fantraxPeriods?.lastPeriod,
+        firstPlayoffPeriod: fantraxPeriods?.firstPlayoffPeriod,
+        leaguePlayoffStartWeek: league.playoffStartWeek,
+      })
+    : null
+  const playoffStartWeek = fantraxCalendar?.playoffStartWeek
+    ?? league.playoffStartWeek
+    ?? (isDailySeasonSport(sport) ? playoffStartWeekFor(sport) : 15)
+  const totalWeeks = fantraxCalendar?.totalWeeks ?? Math.max(playoffStartWeek - 1, 1)
 
   const defaultWeeks = sport === 'NCAAB' ? NCAAB_CONFIG.defaultSeasonWeeks : SOCCER_CONFIG.defaultSeasonWeeks
   const seasonFields = fantraxPeriodSeason ? fantraxSeasonFields(league, defaultWeeks) : {
