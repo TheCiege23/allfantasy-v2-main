@@ -3,7 +3,7 @@ import 'server-only'
 import { afSideTotal } from '@/lib/matchup-center/afProjections'
 import { computeMatchupWinProbability } from '@/lib/matchup-center/winProbability'
 import { managerArtUrl } from '@/lib/core-app/leagueArt'
-import type { NativeGameStatus } from '@/lib/matchup-center/nativeMatchupModel'
+import type { CrownBonus, NativeGameStatus } from '@/lib/matchup-center/nativeMatchupModel'
 import { loadNativeMatchupSeason, loadNativeScoreboard, loadWeekProjectedStarters, viewerSeasonRosterId } from './nativeMatchupCenter'
 
 /**
@@ -29,6 +29,8 @@ export type LeagueWeekCardTeam = {
   /** AF projection for the week's starters; null when none of them is priced. */
   projected: number | null
   isYou: boolean
+  /** King of the Hill: the crown's bonus, already in `points` and `projected`. The King's side only. */
+  crown?: CrownBonus | null
 }
 
 export type LeagueWeekCard = {
@@ -72,16 +74,18 @@ export async function loadNativeLeagueWeekCards(params: { league: LeagueArg; vie
   const projectedOf = (rosterId: string): number | null =>
     afSideTotal((startersByRoster.get(rosterId) ?? []).map((id) => ({ afProjectedPoints: afByPlayer.get(id) ?? null }))).total
 
-  const team = (side: { rosterId: string; teamName: string; totalPoints: number | null }, status: NativeGameStatus): LeagueWeekCardTeam => {
+  const team = (side: { rosterId: string; teamName: string; totalPoints: number | null; crown?: CrownBonus | null }, status: NativeGameStatus): LeagueWeekCardTeam => {
     const r = rosterById.get(side.rosterId)
+    const projected = projectedOf(side.rosterId)
     return {
       rosterId: side.rosterId,
       name: side.teamName,
       avatarUrl: r ? managerArtUrl({ avatarUrl: r.avatarUrl, platform: league.platform }) : null,
       record: r ? recordOf(r) : null,
       points: status === 'upcoming' ? null : side.totalPoints,
-      projected: projectedOf(side.rosterId),
+      projected: projected == null || !side.crown ? projected : Math.round((projected + side.crown.perWeek) * 100) / 100,
       isYou: viewerRosterId != null && side.rosterId === viewerRosterId,
+      ...(side.crown ? { crown: side.crown } : {}),
     }
   }
 
@@ -110,8 +114,10 @@ export async function loadNativeLeagueWeekCards(params: { league: LeagueArg; vie
         ? 'final'
         : games.some((x) => x.status === 'final') ? 'live' : 'upcoming'
     const sideOf = (rosterId: string) => (x: (typeof games)[number]) => (x.home.rosterId === rosterId ? x.home : x.away)
-    const homeSide = { ...g.home, totalPoints: sumPoints(games.map((x) => (x.status === 'upcoming' ? null : sideOf(g.home.rosterId)(x)?.totalPoints ?? null))) }
-    const awaySide = g.away ? { ...g.away, totalPoints: sumPoints(games.map((x) => (x.status === 'upcoming' ? null : sideOf(g.away!.rosterId)(x)?.totalPoints ?? null))) } : null
+    // The King's bonus sits on one of his games; a pairing that plays several shows it once.
+    const crownOf = (rosterId: string) => games.map((x) => sideOf(rosterId)(x)?.crown).find(Boolean) ?? null
+    const homeSide = { ...g.home, crown: crownOf(g.home.rosterId), totalPoints: sumPoints(games.map((x) => (x.status === 'upcoming' ? null : sideOf(g.home.rosterId)(x)?.totalPoints ?? null))) }
+    const awaySide = g.away ? { ...g.away, crown: crownOf(g.away.rosterId), totalPoints: sumPoints(games.map((x) => (x.status === 'upcoming' ? null : sideOf(g.away!.rosterId)(x)?.totalPoints ?? null))) } : null
     const home = team(homeSide, status)
     const away = awaySide ? team(awaySide, status) : null
     const homeWinProbability =

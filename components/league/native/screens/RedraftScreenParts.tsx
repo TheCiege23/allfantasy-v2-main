@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
+import { CrownBonusNote } from './CrownBonusNote'
 import type { UserLeague } from '@/app/dashboard/types'
 import { resolveRedraftIdentity, type RedraftIdentity } from '@/lib/league-media/redraftIdentity'
 import {
@@ -75,6 +76,8 @@ export function RedraftScoreBug({ payload, week }: { payload: MatchupCenterPaylo
     const line = countsLine(s.starters)
     return (
       <div className="nls-rd-bug-side" data-side={which}>
+        {/* Over the name, so the two totals still sit on one line. */}
+        <CrownBonusNote crown={s.crown} />
         <div className="nls-rd-bug-name">
           <span className="nls-avatar" aria-hidden>{initialsOf(s.teamName)}</span>
           <strong title={s.teamName}>{s.teamName}</strong>

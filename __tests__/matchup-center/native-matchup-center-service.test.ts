@@ -19,7 +19,8 @@ const db = vi.hoisted(() => ({
   injuries: [] as any[],
   meetings: [] as any[],
   playoffMeetings: [] as any[],
-  calls: { scores: 0, rounds: 0, seasons: 0 },
+  crownRecord: null as any,
+  calls: { scores: 0, rounds: 0, seasons: 0, crown: 0 },
 }))
 const engine = vi.hoisted(() => ({ scoreRosterForWeek: vi.fn() }))
 
@@ -34,6 +35,7 @@ vi.mock('@/lib/prisma', () => ({
     redraftRosterPlayer: { findMany: vi.fn(async ({ where }: any) => db.players.filter((p) => where.rosterId.in.includes(p.rosterId))) },
     roster: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => ({ id: 'legacy-A' })) },
     sportsInjury: { findMany: vi.fn(async () => db.injuries) },
+    specialtyPhaseState: { findUnique: vi.fn(async () => { db.calls.crown += 1; return db.crownRecord ? { metadata: db.crownRecord } : null }) },
     afRosterLineupAssignment: { findMany: vi.fn(async () => []) },
     leaguePlayerWeeklyScore: {
       findMany: vi.fn(async ({ where }: any) => {
@@ -93,7 +95,8 @@ beforeEach(() => {
     { week: 1, rosterId: nativeRosterSeat('rA'), playerId: 'a-bn', points: 90, isStarter: false },
     { week: 1, rosterId: nativeRosterSeat('rB'), playerId: 'b-pg', points: 718, isStarter: true },
   ]
-  db.calls = { scores: 0, rounds: 0, seasons: 0 }
+  db.crownRecord = null
+  db.calls = { scores: 0, rounds: 0, seasons: 0, crown: 0 }
   engine.scoreRosterForWeek.mockReset()
 })
 
@@ -316,14 +319,93 @@ describe('playoff weeks come from the bracket', () => {
     expect(board?.games.map((g) => [g.id, g.kind, g.label, g.status])).toEqual([
       ['p1', 'playoff', 'Semifinal', 'live'],
       ['c1', 'consolation', 'Consolation', 'final'],
+      // A top seed's week off is a bye, last on the list.
+      ['p2', 'playoff', 'Semifinal', 'upcoming'],
     ])
+    expect(board?.games[2]).toMatchObject({ home: { teamName: 'Cubs', totalPoints: null }, away: null })
     // The final is week 16: nothing of it is drawn in week 15.
     const next = await loadNativeScoreboard({ league: LEAGUE, viewerUserId: 'me', week: 16 })
     expect(next?.games).toEqual([])
   })
+  it('🛑 a top seed resting in round one is told it has a bye, not that it has no game', async () => {
+    db.rounds[0].matchups[1].homeRosterId = 'rA'
+    db.rounds[0].matchups[0].awayRosterId = 'rC'
+    const p = ok(await buildNativeMatchupCenterPayload({ league: LEAGUE, viewerUserId: 'me' }))
+    expect(p.native).toMatchObject({ bye: true, gameCount: 0 })
+  })
   it('a regular-season week never reads the bracket', async () => {
     await loadNativeScoreboard({ league: LEAGUE, viewerUserId: 'me', week: 1 })
     expect(db.calls.rounds).toBe(0)
+  })
+})
+
+/*
+ * King of the Hill, played on a real database 2026-12-24: the King's +10 is in the stored score before kickoff,
+ * so his game read LIVE at 0.0 - 10.0, and his total was 10 more than his players with nothing saying why.
+ */
+describe('the King of the Hill’s bonus', () => {
+  const bonus = (matchupId: string, rosterId: string, points = 10, source: string | undefined = 'koth_crown') => ({
+    id: `${matchupId}-${rosterId}`, matchupId, rosterId, week: 2, points, reason: 'King of the Hill crown bonus',
+    byUserId: 'system:king-of-the-hill', at: '2026-10-01T00:00:00.000Z', source,
+  })
+  const kingLeague = (...list: unknown[]) => ({ ...LEAGUE, leagueVariant: 'king_of_the_hill', settings: { commissioner_score_adjustments: list } })
+  const score = (homeScore: number, awayScore: number, status = 'active') => Object.assign(db.matchups[2], { homeScore, awayScore, status })
+
+  it('🛑 is not a kickoff: 0 - 10 with nobody having played is still upcoming', async () => {
+    score(0, 10)
+    const league = kingLeague(bonus('m3', 'rA'))
+    const p = ok(await buildNativeMatchupCenterPayload({ league, viewerUserId: 'me' }))
+    expect(p.matchupStatus).toBe('upcoming')
+    const board = await loadNativeScoreboard({ league, viewerUserId: 'me' })
+    expect(board?.games[0]).toMatchObject({ id: 'm3', status: 'upcoming', away: { totalPoints: null, crown: { points: 10, perWeek: 10 } } })
+    // The first real point is.
+    score(0, 14.5)
+    expect(ok(await buildNativeMatchupCenterPayload({ league, viewerUserId: 'me' })).matchupStatus).toBe('live')
+  })
+
+  it('nor is a commissioner’s adjustment, which is not called a crown', async () => {
+    score(-5, 0)
+    const p = ok(await buildNativeMatchupCenterPayload({ league: kingLeague(bonus('m3', 'rC', -5, undefined)), viewerUserId: 'me' }))
+    expect(p.matchupStatus).toBe('upcoming')
+    expect([p.left.crown, p.right.crown]).toEqual([undefined, undefined])
+  })
+
+  it('is on the King’s side only, inside his total and both projections', async () => {
+    score(50, 44.8)
+    const plain = ok(await buildNativeMatchupCenterPayload({ league: LEAGUE, viewerUserId: 'me' }))
+    const p = ok(await buildNativeMatchupCenterPayload({ league: kingLeague(bonus('m3', 'rA')), viewerUserId: 'me' }))
+    expect(p.left).toMatchObject({ totalPoints: 44.8, crown: { points: 10, perWeek: 10 } })
+    expect(p.left.projectedTotal).toBe(plain.left.projectedTotal + 10)
+    expect(p.right.crown).toBeUndefined()
+    expect(p.right.projectedTotal).toBe(plain.right.projectedTotal)
+  })
+
+  it('names the format in words', async () => {
+    expect(ok(await buildNativeMatchupCenterPayload({ league: kingLeague(), viewerUserId: 'me' })).conceptOverlay).toBe('Format: King of the Hill')
+  })
+
+  it('a playoff game: from the crown’s record before it is scored, then from the game itself', async () => {
+    db.seasons[0].currentWeek = 15
+    const semifinal = { id: 'p1', homeRosterId: 'rB', awayRosterId: 'rA', homeScore: null, awayScore: null, status: 'scheduled', metadata: {} as Record<string, unknown> }
+    db.rounds = [{ roundNumber: 1, roundName: 'Semifinal', matchups: [semifinal] }, { roundNumber: 2, roundName: 'Final', matchups: [] }]
+    db.crownRecord = { kingOfTheHill: { version: 1, seasonId: 'S', season: 2026, king: 'rA', kingSince: 9, lastDecidedWeek: 14, entries: [
+      { week: 14, phase: 'regular', outcome: 'kept', kingBefore: 'rA', kingAfter: 'rA', drops: [], bonus: { rosterId: 'rA', points: 10, weeks: [15], round: 1 } },
+    ] } }
+    engine.scoreRosterForWeek.mockResolvedValue({ playerPoints: [] })
+    const before = ok(await buildNativeMatchupCenterPayload({ league: kingLeague(), viewerUserId: 'me' }))
+    expect(before).toMatchObject({ matchupStatus: 'upcoming', left: { totalPoints: 0, crown: { points: 0, perWeek: 10 } } })
+
+    semifinal.metadata = { live: { homeScore: 70, awayScore: 65 }, crownBonus: { rosterId: 'rA', pointsPerWeek: 10, weeks: [15, 16] } }
+    const live = ok(await buildNativeMatchupCenterPayload({ league: kingLeague(), viewerUserId: 'me' }))
+    expect(live).toMatchObject({ matchupStatus: 'live', left: { totalPoints: 65, crown: { points: 20, perWeek: 10 } } })
+    expect(live.right.crown).toBeUndefined()
+  })
+
+  it('no other league reads the crown’s record', async () => {
+    db.seasons[0].currentWeek = 15
+    db.rounds = [{ roundNumber: 1, roundName: 'Final', matchups: [] }]
+    await loadNativeScoreboard({ league: LEAGUE, viewerUserId: 'me', week: 15 })
+    expect(db.calls.crown).toBe(0)
   })
 })
 
