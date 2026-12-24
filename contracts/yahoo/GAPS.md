@@ -48,8 +48,13 @@ person. Read it through `realYahooValue` / `yahooManagerKey`, never raw. See `Y-
   the list), and `[yahoo-import] the signed-in account's team could not be identified` carries
   counts only, including how each form of the list answered.
 
-- `Y-05` OPEN: basketball, baseball and hockey. No Yahoo league in these sports has been read, so the
-  importer follows the published clients and our own registry. It is open to the preview list only
+- `Y-05` BASKETBALL SETTLED 2026-12-24, baseball and hockey OPEN. The owner imported a real 10-team NBA
+  points league the day it was drafted. Read back from what we stored: `season` is `2026` for 2026-27, the
+  year it begins (item 2); all 30 clubs mapped one to one and all 130 players matched (item 3); the lineup
+  slots agree with Yahoo's screen (item 1). Basketball is open to everyone. Not settled for basketball: a
+  categories league, a two-club trade in progress, and the page addresses in item 5.
+  For baseball and hockey no Yahoo league has been read, so the importer follows the published clients
+  and our own registry. They are open to the preview list only
   (`previewSports` in `lib/league-import/provider-ui-config.ts`). **Needed:** one real import per sport,
   or the owner's captures, to confirm:
   1. what `is_starting` means on a daily roster. The lineup slot decides who starts; the flag is used

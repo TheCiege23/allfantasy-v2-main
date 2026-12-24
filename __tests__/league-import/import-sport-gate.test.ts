@@ -74,7 +74,7 @@ const ALL: ImportSupportedSport[] = ['NFL', 'NCAAF', 'MLB', 'NBA', 'NHL']
 const EXPECTED: Record<ImportProvider, ImportSupportedSport[]> = {
   sleeper: ['NFL'],
   espn: ['NFL', 'MLB'],
-  yahoo: ['NFL'],
+  yahoo: ['NFL', 'NBA'],
   fantrax: ['NFL', 'NCAAF', 'MLB', 'NBA', 'NHL', 'NCAAB', 'SOCCER'],
   mfl: ['NFL'],
   fleaflicker: ['NFL'],
@@ -90,10 +90,15 @@ beforeEach(() => {
   sportBox.sleeperRaw = undefined
 })
 
-describe('Yahoo basketball, baseball and hockey: the preview list only', () => {
+describe('Yahoo baseball and hockey: the preview list only', () => {
   afterEach(() => vi.unstubAllEnvs())
 
-  it.each(['NBA', 'MLB', 'NHL'])('imports %s for an account on the list, and for nobody else', async (sport) => {
+  it('imports basketball with no preview list at all', async () => {
+    vi.stubEnv('YAHOO_PREVIEW_USER_IDS', '')
+    expect((await runFor('yahoo', 'NBA')).success).toBe(true)
+  })
+
+  it.each(['MLB', 'NHL'])('imports %s for an account on the list, and for nobody else', async (sport) => {
     vi.stubEnv('YAHOO_PREVIEW_USER_IDS', 'someone-else, u1')
     expect((await runFor('yahoo', sport)).success).toBe(true)
     vi.stubEnv('YAHOO_PREVIEW_USER_IDS', 'someone-else')
@@ -202,7 +207,7 @@ describe('checkImportSportSupported', () => {
     expect(out).toEqual({
       ok: false,
       reason: 'unsupported',
-      message: 'Yahoo imports support NFL leagues right now — this league is NHL, so it was not imported. Nothing was saved.',
+      message: 'Yahoo imports support NFL, NBA leagues right now — this league is NHL, so it was not imported. Nothing was saved.',
     })
   })
 

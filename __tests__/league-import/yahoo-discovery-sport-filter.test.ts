@@ -48,6 +48,7 @@ beforeEach(() => {
   listYahooLeaguesForAccountMock.mockResolvedValue([
     { leagueKey: '461.l.1', season: 2026, sport: 'NFL', name: 'Football', numTeams: 12 },
     { leagueKey: '466.l.2', season: 2026, sport: 'NBA', name: 'Hoops', numTeams: 10 },
+    { leagueKey: '465.l.4', season: 2026, sport: 'NHL', name: 'Pucks', numTeams: 10 },
     { leagueKey: '999.l.3', season: 2026, sport: null, name: 'Unknown', numTeams: 8 },
   ])
 })
@@ -68,18 +69,18 @@ describe('POST /api/leagues/import/discover — Yahoo sport filter', () => {
       expect(res.status).toBe(200)
       return ((await res.json()) as { leagues: Array<{ sourceId: string }> }).leagues.map((l) => l.sourceId)
     }
-    expect(await listed()).toEqual(['461.l.1'])
-    vi.stubEnv('YAHOO_PREVIEW_USER_IDS', 'u1')
     expect((await listed()).sort()).toEqual(['461.l.1', '466.l.2'])
+    vi.stubEnv('YAHOO_PREVIEW_USER_IDS', 'u1')
+    expect((await listed()).sort()).toEqual(['461.l.1', '465.l.4', '466.l.2'])
     vi.unstubAllEnvs()
   })
 
   it('refuses a request for a sport Yahoo import does not support, before calling Yahoo', async () => {
     const { POST } = await import('@/app/api/leagues/import/discover/route')
-    const res = await POST(discover({ provider: 'yahoo', sport: 'nba' }) as never)
+    const res = await POST(discover({ provider: 'yahoo', sport: 'nhl' }) as never)
     expect(res.status).toBe(400)
     const data = (await res.json()) as { error: string }
-    expect(data.error).toContain('Yahoo imports support NFL leagues right now')
+    expect(data.error).toContain('Yahoo imports support NFL, NBA leagues right now')
     expect(listYahooLeaguesForAccountMock).not.toHaveBeenCalled()
   })
 })

@@ -5345,7 +5345,7 @@ export const translationsEn: Record<string, string> = {
   "import.provider.sleeper.detail": "Any league member with a linked Sleeper account can import.",
   "import.provider.espn.detail":
     "Any league member with a linked ESPN account can import. Private leagues require your ESPN cookies saved in Settings.",
-  "import.provider.yahoo.detail": "Sign in with Yahoo and approve read-only access, then pick your NFL leagues.",
+  "import.provider.yahoo.detail": "Sign in with Yahoo and approve read-only access, then pick your NFL or NBA leagues.",
   "import.provider.fantrax.detail": "Any league member can import with the Fantrax league ID.",
   "import.provider.mfl.detail":
     "Any league member can import with the MFL league ID and their MFL API key, saved in Settings.",
