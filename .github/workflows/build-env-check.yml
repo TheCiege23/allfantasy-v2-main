@@ -39,11 +39,11 @@ jobs:
           test "$(git rev-parse HEAD^)" = '7e97b2a17a2e024a5ea447d5709282b8df07fd57'
           test "$(git rev-parse HEAD^^)" = '90faf752f0fc33a035bb5b6a5b8d4b9c49ec2fd4'
           test "$(git rev-parse HEAD^{tree})" = 'd2e374b5f651a15a391105ab892f3e750bbc03b6'
-          test "$BASE" = 'fbed246ba74f5cdb23ce4d38148e4f903cb0280c'
+          test "$BASE" = '8df1644efeeec1608f98551596ac8ac5ebb0c79c'
           git diff --check HEAD^^ HEAD
           git diff --binary HEAD^^ HEAD > "$RUNNER_TEMP/core.patch"
           git fetch --no-tags --depth=1 https://github.com/TheCiege23/allfantasy-v2-main.git "$BASE"
-          test "$(git rev-parse FETCH_HEAD^{tree})" = 'a901950bc2d98a0f4e94c68cfc91e39ae99d16e7'
+          test "$(git rev-parse FETCH_HEAD^{tree})" = 'c24aeb8e351b34db15f6b110f6a7e4d725a51f05'
           git diff --quiet HEAD^^ "$BASE" -- package.json package-lock.json .nvmrc scripts/railway-clean-next-build.cjs scripts/railway-tailwind-prebuild.cjs scripts/railway-loader-cache-purge.cjs scripts/railway-postbuild-css-audit.cjs scripts/lib/layout-css-gate.cjs scripts/ts-error-ratchet.mjs
           git switch --detach "$BASE"
           git apply --3way --index "$RUNNER_TEMP/core.patch"
@@ -65,6 +65,7 @@ jobs:
           70d4025cd3bce45738f7c5ab690aaf0bef5178db lib/core-app/messages/homePanels.ts
           FILES
           tree=$(git write-tree)
+          test "$tree" = 'e8f76a9b4ee38f6b82a78907d1fe07d1f992efbd'
           echo "Verified baseline=$BASE integrated tree=$tree"
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
@@ -83,7 +84,7 @@ jobs:
           case "$code" in 0|1|2) ;; *) tail -25 "$log"; exit "$code";; esac
           node scripts/ts-error-ratchet.mjs --from "$log"
           node scripts/ts-error-ratchet.mjs --scope redraft --from "$log"
-      - name: Core route, role, roster and access regressions
+      - name: Core timeout, scoreboard, Playoff Push and access regressions
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           node node_modules/vitest/vitest.mjs run --maxWorkers 1 --reporter=verbose \
@@ -96,7 +97,19 @@ jobs:
             __tests__/core-app/home-access.test.tsx \
             __tests__/core-commissioner-overview.test.tsx \
             __tests__/core-rail-default-open.test.tsx \
-            __tests__/pirate/pirateDeckPreview.test.tsx
+            __tests__/pirate/pirateDeckPreview.test.tsx \
+            __tests__/core-app/fantrax-current-week-boards.test.ts \
+            __tests__/core-app/fantrax-current-week.test.ts \
+            __tests__/core-app/live-league-games.test.tsx \
+            __tests__/core-app/seasonOutlookLoader.test.ts \
+            __tests__/core-app/seasonOutlookSummary.test.ts \
+            __tests__/decision-os/playoff-push-alerts.test.ts \
+            __tests__/decision-os/playoff-push-coverage.test.ts \
+            __tests__/decision-os/playoff-push-evidence.test.ts \
+            __tests__/decision-os/playoff-push-view.test.tsx \
+            __tests__/decision-os/playoff-push.test.ts \
+            __tests__/honest-settings/notifications-panel.test.tsx \
+            __tests__/notifications/league-moment-alerts.test.ts
       - run: node scripts/check-css-syntax.cjs
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
   build:
@@ -142,11 +155,11 @@ jobs:
           test "$(git rev-parse HEAD^)" = '7e97b2a17a2e024a5ea447d5709282b8df07fd57'
           test "$(git rev-parse HEAD^^)" = '90faf752f0fc33a035bb5b6a5b8d4b9c49ec2fd4'
           test "$(git rev-parse HEAD^{tree})" = 'd2e374b5f651a15a391105ab892f3e750bbc03b6'
-          test "$BASE" = 'fbed246ba74f5cdb23ce4d38148e4f903cb0280c'
+          test "$BASE" = '8df1644efeeec1608f98551596ac8ac5ebb0c79c'
           git diff --check HEAD^^ HEAD
           git diff --binary HEAD^^ HEAD > "$RUNNER_TEMP/core.patch"
           git fetch --no-tags --depth=1 https://github.com/TheCiege23/allfantasy-v2-main.git "$BASE"
-          test "$(git rev-parse FETCH_HEAD^{tree})" = 'a901950bc2d98a0f4e94c68cfc91e39ae99d16e7'
+          test "$(git rev-parse FETCH_HEAD^{tree})" = 'c24aeb8e351b34db15f6b110f6a7e4d725a51f05'
           git diff --quiet HEAD^^ "$BASE" -- package.json package-lock.json .nvmrc scripts/railway-clean-next-build.cjs scripts/railway-tailwind-prebuild.cjs scripts/railway-loader-cache-purge.cjs scripts/railway-postbuild-css-audit.cjs scripts/lib/layout-css-gate.cjs scripts/ts-error-ratchet.mjs
           git switch --detach "$BASE"
           git apply --3way --index "$RUNNER_TEMP/core.patch"
@@ -168,6 +181,7 @@ jobs:
           70d4025cd3bce45738f7c5ab690aaf0bef5178db lib/core-app/messages/homePanels.ts
           FILES
           tree=$(git write-tree)
+          test "$tree" = 'e8f76a9b4ee38f6b82a78907d1fe07d1f992efbd'
           echo "Verified baseline=$BASE integrated tree=$tree"
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
           test "$tree" = "${{ needs.checks.outputs.tree }}"
