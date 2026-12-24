@@ -131,3 +131,44 @@
 .af-trp-why b { color: var(--text); font-weight: 700; }
 .af-trp-why h4 { margin: 0 0 6px; color: var(--text); font-size: 13px; font-weight: 800; }
 .af-trp-why ul { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-left: 18px; list-style: disc; color: var(--text2); font-size: 13px; line-height: 1.45; }
+
+.af-trp-ask .af-btn { min-height: 44px; }
+
+/* ── Three ideas to send back ───────────────────────────────────────────── */
+.af-trp-ideas { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; min-width: 0; text-align: left; }
+.af-trp-ideas h3 { margin: 0; color: var(--text); font-size: 16px; font-weight: 800; line-height: 1.3; }
+.af-trp-ideas > ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 10px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.af-trp-idea {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.af-trp-idea h4 { margin: 0; color: var(--text); font-size: 15px; font-weight: 800; line-height: 1.35; overflow-wrap: anywhere; }
+.af-trp-idea-open {
+  min-height: 44px;
+  margin-top: auto;
+  padding: 8px 14px;
+  border: 1px solid var(--accent-line, var(--accent));
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.af-trp-idea-open:hover { background: var(--accent-soft, var(--surface2)); }
+.af-trp-idea-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.af-trp-ideas-more { margin-top: 12px; }
+.af-trp-ideas-more > summary { padding: 12px 0; color: var(--text); font-size: 14px; font-weight: 700; cursor: pointer; }

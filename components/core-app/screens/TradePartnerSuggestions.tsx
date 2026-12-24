@@ -1,4 +1,5 @@
 'use client'
+import type { TradeCounterAsset, TradeCounterIdea } from '@/lib/decision-os/trade/tradeAdvice'
 import { useTradeVisualCopy } from "./useTradeVisualCopy"
 import { TradeTranslationStatus } from './TradeTranslationStatus'
 import { TopicTip } from '@/components/core-app/TopicTip'
@@ -80,6 +81,39 @@ export function suggestionToPickedAssets(
     return c ? [c] : []
   })
   return { give, get, dropped }
+}
+
+/**
+ * A suggested counter (`lib/decision-os/trade/loadCounterPlan.ts`) back into the builder's vocabulary, by the same
+ * rules. A pick is found by its saved id, or by season, round and first owner when the offer carried no id; two picks
+ * that still look the same are DROPPED and named, never guessed between.
+ */
+export function counterIdeaToPickedAssets(
+  idea: Pick<TradeCounterIdea, 'give' | 'get'>,
+  myRoster: LeagueRoster | null,
+  partnerRoster: LeagueRoster | null,
+): { give: PickedAsset[]; get: PickedAsset[]; dropped: string[] } {
+  const dropped: string[] = []
+  const convert = (assets: TradeCounterAsset[], roster: LeagueRoster | null): PickedAsset[] => assets.flatMap((asset): PickedAsset[] => {
+    if (asset.kind === 'faab') return [{ kind: 'faab', amount: asset.amount }]
+    let id: string | null = asset.kind === 'player' ? asset.id : null
+    if (asset.kind === 'pick') {
+      const picks = roster?.picks ?? []
+      const same = picks.filter((pick) => pick.season === asset.season && pick.round === asset.round)
+      const exact = asset.id ? picks.filter((pick) => pick.pickId === asset.id || pick.pickId.endsWith(`:${asset.id}`)) : []
+      const owned = asset.originalRosterId ? same.filter((pick) => pick.pickId.endsWith(`:${asset.originalRosterId}`)) : []
+      const match = [exact, owned, same].find((found) => found.length === 1)
+      id = match?.[0]?.pickId ?? null
+    }
+    if (!id) {
+      dropped.push(asset.name)
+      return []
+    }
+    const one = suggestionToPickedAssets({ give: [{ kind: asset.kind, id, name: asset.name, value: 0 }], get: [], percentApart: 0 } as never, roster, null)
+    dropped.push(...one.dropped)
+    return one.give
+  })
+  return { give: convert(idea.give, myRoster), get: convert(idea.get, partnerRoster), dropped }
 }
 
 function money(n: number): string {

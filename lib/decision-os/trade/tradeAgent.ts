@@ -216,7 +216,7 @@ export async function tradeAgentLeagueIds(): Promise<string[]> {
 }
 
 /** Survivor managers still in the game, grouped by who they may trade with (see `survivorTradeGroups`). */
-async function readSurvivorTradeGroups(leagueId: string): Promise<Map<string, string>> {
+export async function readSurvivorTradeGroups(leagueId: string): Promise<Map<string, string>> {
   const [seats, game] = await Promise.all([
     prisma.survivorPlayer.findMany({ where: { leagueId }, select: { userId: true, playerState: true, tribeId: true } }),
     prisma.survivorGameState.findUnique({ where: { leagueId }, select: { mergeTriggeredAt: true } }),

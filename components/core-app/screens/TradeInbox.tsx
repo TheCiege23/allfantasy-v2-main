@@ -18,6 +18,7 @@ import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { tradeUiCopy } from '@/lib/core-app/tradeUiCopy'
 import { ImpactNowReview, type ImpactNowRef } from './ImpactNowReview'
 import { TradeOfferAdvice } from '@/components/trades/TradeOfferAdvice'
+import type { TradeCounterIdea, TradeCounterPlan } from '@/lib/decision-os/trade/tradeAdvice'
 import { TradeCategorySnapshot } from '@/components/trades/TradeCategorySnapshot'
 import type { TradeOption } from '@/components/trades/TradeOptionsPanel'
 import { TradeSettlementReview } from '@/components/trades/TradeSettlementReview'
@@ -419,6 +420,11 @@ export function TradeInbox(props: {
   onEnterByHand?: () => void
   onDraftAlternative?: (option: TradeOption) => void
   /**
+   * Opens a suggested counter in the builder. `answering` is the AllFantasy offer it answers; absent for an offer on
+   * another platform, which the manager answers there.
+   */
+  onCounterIdea?: (plan: TradeCounterPlan, idea: TradeCounterIdea, answering: { tradeId: string; label: string } | null) => void
+  /**
    * Reads a screenshot of the offer as Sleeper shows it into the builder (TradeCenter
    * `readOfferScreenshot`). Absent: no builder, so no upload control.
    */
@@ -726,7 +732,7 @@ export function TradeInbox(props: {
             ) : null}
 
             {leagueId && o.direction === 'incoming' ? <TradeOfferAdvice leagueId={leagueId}
-              onDraft={props.onDraftAlternative} trade={{ kind: 'provider', provider: o.provider ?? 'sleeper', providerTradeId: o.transactionId }} /> : null}
+              onDraft={props.onDraftAlternative} onCounter={props.onCounterIdea ? (plan, idea) => props.onCounterIdea!(plan, idea, null) : undefined} trade={{ kind: 'provider', provider: o.provider ?? 'sleeper', providerTradeId: o.transactionId }} /> : null}
             <div className="af-tc-offer-actions">
               <button type="button" className="af-btn af-btn--ghost" onClick={() => loadOffer(o)}>
                 {copy('Load into builder')}
@@ -873,7 +879,9 @@ export function TradeInbox(props: {
               >
                 {copy(countering?.id === t.id && countering.state === 'loading' ? 'Loading…' : 'Counter')}
               </button>
-              {leagueId && t.impactRef && t.impactRef.kind !== 'archive' ? <TradeOfferAdvice leagueId={leagueId} trade={t.impactRef} onDraft={props.onDraftAlternative} /> : null}
+              {leagueId && t.impactRef && t.impactRef.kind !== 'archive' ? <TradeOfferAdvice leagueId={leagueId} trade={t.impactRef} onDraft={props.onDraftAlternative}
+                onCounter={props.onCounterIdea ? (plan, idea) => props.onCounterIdea!(plan, idea,
+                  { tradeId: t.id, label: t.partnerName ? `${t.partnerName}’s offer` : copy('their offer') }) : undefined} /> : null}
               {countering?.id === t.id && countering.state === 'failed' ? (
                 <span className="af-tc-nosignal">{copy('Could not load that offer to counter it.')}</span>
               ) : null}
