@@ -31,7 +31,7 @@ export const kothHomeMessages = defineMessages({
     youBeat: (opponent: string | null, playoffs: boolean) => `You wear the crown. Beat ${opponent ?? 'your opponent'} ${playoffs ? 'this round' : 'this week'} to keep it.`,
     youTopRound: 'You wear the crown. Win your game and post the round’s top score to keep it.',
     youTopWeek: 'You wear the crown. Post the week’s top score to keep it.',
-    playsKing: (playoffs: boolean) => playoffs
+    playsKing: (playoffs: boolean): string => playoffs
       ? 'You’re playing the King this round. Win, and the crown goes to the round’s top-scoring winner.'
       : 'You’re playing the King this week. Win, and the crown goes to the week’s top scorer.',
 
@@ -79,7 +79,7 @@ export const kothHomeMessages = defineMessages({
     youBeat: (opponent: string | null, playoffs: boolean) => `Llevas la corona. Gánale a ${opponent ?? 'tu rival'} ${playoffs ? 'esta ronda' : 'esta semana'} para conservarla.`,
     youTopRound: 'Llevas la corona. Gana tu partido y logra el mejor puntaje de la ronda para conservarla.',
     youTopWeek: 'Llevas la corona. Logra el mejor puntaje de la semana para conservarla.',
-    playsKing: (playoffs: boolean) => playoffs
+    playsKing: (playoffs: boolean): string => playoffs
       ? 'Juegas contra el Rey esta ronda. Si ganas, la corona pasa al ganador con más puntos de la ronda.'
       : 'Juegas contra el Rey esta semana. Si ganas, la corona pasa al equipo con más puntos de la semana.',
 

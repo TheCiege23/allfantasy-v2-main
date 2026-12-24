@@ -158,12 +158,15 @@ function promoteRights(
     }
 
     const event = { leagueId: right.leagueId, rosterId: right.rosterId, devyPlayerId: right.devyPlayerId, proPlayerId: proId }
+    // One press can write two records. Times keep milliseconds, so stamped separately they could tie and swap.
+    const at = Date.now()
     await appendDevyLifecycleEvent({
       ...event,
       eventType: 'promotion',
       payload: { rightsId: right.id, from: right.state, to: DEVY_LIFECYCLE_STATE.PROMOTED_TO_PRO },
+      createdAt: new Date(at),
     }, tx)
-    if (args.byCommissioner) await appendDevyLifecycleEvent({ ...event, eventType: 'force_promote' }, tx)
+    if (args.byCommissioner) await appendDevyLifecycleEvent({ ...event, eventType: 'force_promote', createdAt: new Date(at + 1) }, tx)
   })
 }
 
