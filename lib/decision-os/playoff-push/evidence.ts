@@ -1,12 +1,12 @@
 import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { rosterIdOf, storedBracketGames } from '@/lib/league-import/sleeper/bracketPlacements'
-import { titlePath, type PushEvidence } from './postseason'
+import { importedPath, titlePath, type PushEvidence } from './postseason'
 
 // Only called for the authenticated viewer's selected Outlook league.
 // Never return owner IDs, waiver details, last-login times or private activity.
 export async function readPushEvidence(leagueId: string, season: number, platform: string,
-  native: boolean, id: string, period: number | undefined, ids: string[]): Promise<PushEvidence> {
+  native: boolean, id: string, period: number | undefined, ids: string[], postseasonUserId?: string): Promise<PushEvidence> {
   const data: PushEvidence = { seed: null, rounds: [], recent: [] }
   if (period && period > 0) {
     const window = { gte: Math.max(1, period - 2), lte: period }
@@ -24,6 +24,11 @@ export async function readPushEvidence(leagueId: string, season: number, platfor
       }).catch(() => [])
       data.recent = facts.flatMap(f => f.rosterId ? [f.rosterId] : [])
     }
+  }
+  if (!native && postseasonUserId) {
+    const board = await import('../../core-app/playoffBoard').then(m=>m.getPlayoffBoard(leagueId,postseasonUserId)).catch(()=>null)
+    const path = importedPath(board,season,id)
+    if (path) return { ...data, ...path }
   }
   if (native) {
     const row = await prisma.redraftSeason.findFirst({

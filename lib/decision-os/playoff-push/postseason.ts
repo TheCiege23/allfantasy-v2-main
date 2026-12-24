@@ -1,3 +1,4 @@
+import type { PlayoffBoard } from '../../core-app/playoffBoardModel'
 export type Round = {
   round: number
   opponent: string
@@ -47,4 +48,30 @@ export type PushEvidence = {
   seed: number | null
   rounds: Round[]
   recent: string[]
+  bracket?: {
+    source: 'published' | 'pairings'
+    estimatedSeed: number | null
+    winsToTitle: number | null
+    nextOpponents: string[]
+  }
+}
+
+// Verify season and viewer identity before attaching any provider results.
+// Never treat a projected field, a placement game or the lower bracket as a playoff win.
+export function importedPath(board: PlayoffBoard | null, season: number, id: string) {
+  if (!board || board.season !== season || board.state === 'projected' || board.you?.in !== 'championship') return null
+  const rounds = board.championship.rounds
+  const mine = rounds.flatMap(r => [...r.byes, ...r.games.flatMap(g=>[g.a.team,g.b.team])]).filter(t=>t?.isYou)
+  if (!mine.length || mine.some(t=>t?.id !== id)) return null
+  const games = rounds.flatMap(r => r.games.filter(g=>g.isYours && (g.place == null || g.place===1)).map(g=>({
+    round: r.round, a:g.a.team?.id ?? null, b:g.b.team?.id ?? null,
+    winner:g.state==='final' ? g.winnerId : null, scoreA:g.a.score, scoreB:g.b.score,
+  })))
+  const bracket: NonNullable<PushEvidence['bracket']> = {
+    source: board.published ? 'published' : 'pairings',
+    estimatedSeed: board.you.seed,
+    winsToTitle: board.you.winsToTitle,
+    nextOpponents: board.you.afterNext?.opponents.map(t=>t.name) ?? [],
+  }
+  return { bracket, rounds:titlePath(games,id) }
 }

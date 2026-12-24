@@ -124,6 +124,13 @@ export function PlayoffPush({league:l}: { league: OutlookLeague }) {
       </div>
       {you.modelled && l.weeksRemaining > 0 && <Gauge value={you.playoffPct}/>}
     </div>
+    {evidence?.bracket && <article>
+      <small>{evidence.bracket.source==='published' ? (es?'Cuadro publicado':'Published bracket') :
+        (es?'Según los cruces publicados':'Reconstructed from published matchups')}</small>
+      {evidence.bracket.estimatedSeed != null && <p>{es?'Posición estimada':'Estimated seed'} #{evidence.bracket.estimatedSeed}</p>}
+      {evidence.bracket.winsToTitle != null && <h3>{es?'Victorias para el título':'Wins to title'} · {evidence.bracket.winsToTitle}</h3>}
+      {evidence.bracket.nextOpponents.length>0 && <p>{es?'Posibles rivales después':'Possible opponents after this round'} · {evidence.bracket.nextOpponents.join(' / ')}</p>}
+    </article>}
     {rounds.length > 0 ? <div className="af-push-grid">{rounds.map(r=>{
       const stats = recap(r,l.push?.regularMean ?? null)
       return <article key={r.round}>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { difficulty, race, winBounds } from '../../lib/decision-os/playoff-push/race'
-import { titlePath, recap } from '../../lib/decision-os/playoff-push/postseason'
+import type { PlayoffBoard } from '../../lib/core-app/playoffBoardModel'
+import { importedPath, titlePath, recap } from '../../lib/decision-os/playoff-push/postseason'
 import { weeklyScopeKey, weeklyFormat, canCertifyWeeklyPlayoffStatus } from '../../lib/core-app/weeklyCapabilities'
 import type { SimInput } from '../../lib/core-app/outlookSim'
 
@@ -57,4 +58,18 @@ describe('Playoff Push', () => {
     expect(recap(titlePath([{...game,winner:null}],'me')[0],14)).toBeNull()
     expect(titlePath([{...game,b:null}],'me')).toEqual([])
   })
+})
+
+it('checks season, claimed team, actual bracket state and placement before attaching an imported path',()=>{
+  const slot = (id:string,score:number)=>({team:{id,isYou:id==='1'},score})
+  const game = {a:slot('1',95),b:slot('2',90),winnerId:'1',isYours:true,state:'final'}
+  const board = {season:2026,state:'live',published:false,you:{in:'championship',seed:4,winsToTitle:1},
+    championship:{rounds:[{round:1,byes:[],games:[game,{...game,place:3}]}]}} as unknown as PlayoffBoard
+  expect(importedPath(board,2026,'1')).toEqual({
+    bracket:{source:'pairings',estimatedSeed:4,winsToTitle:1,nextOpponents:[]},
+    rounds:[{round:1,opponent:'2',result:'W',scored:95,allowed:90}],
+  })
+  expect(importedPath(board,2025,'1')).toBeNull()
+  expect(importedPath(board,2026,'2')).toBeNull()
+  expect(importedPath({...board,state:'projected'},2026,'1')).toBeNull()
 })

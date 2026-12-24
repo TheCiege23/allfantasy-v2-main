@@ -1,4 +1,5 @@
 import 'server-only'
+import { isPointsOnlySeeding, resolveConfiguredPlayoffSeedingRule } from '@/lib/playoff-defaults/seedingRule'
 
 import { prisma } from '@/lib/prisma'
 import { historicalScoringSpread } from './historicalScoringSpread'
@@ -462,7 +463,7 @@ export type OutlookInputs = {
 export async function loadOutlookInputs(userId: string, leagues: LeagueInput[], identityLeagues: LeagueInput[] = leagues): Promise<OutlookInputs | null> {
   const [history, sports] = await Promise.all([
     readWeeklyHistory(userId, leagues, identityLeagues),
-    prisma.league.findMany({ where: { id: { in: leagues.map(l => l.id) } }, select: { id: true, sport: true, season: true, settings: true, status: true, leagueType: true, platform: true, playoffTeams: true, guillotineMode: true } }),
+    prisma.league.findMany({ where: { id: { in: leagues.map(l => l.id) } }, select: { id: true, sport: true, season: true, settings: true, status: true, leagueType: true, platform: true, playoffTeams: true, playoffSeedingRule: true, guillotineMode: true } }),
   ])
   if (!history) return null
   const rows = history.rows
@@ -520,6 +521,12 @@ export async function loadOutlookInputs(userId: string, leagues: LeagueInput[], 
       continue
     }
     const formatMode = weeklyFormat({ ...league, leagueType, settings: leagueSettings })
+    if (isPointsOnlySeeding(resolveConfiguredPlayoffSeedingRule({
+      settings: leagueSettings, playoffSeedingRule: storedLeague?.playoffSeedingRule,
+    }))) {
+      withheld.push({ ...statusRow, kind: 'unavailable', reason: 'This league seeds by points only. Matchup wins cannot determine its playoff path.' })
+      continue
+    }
     if (formatMode !== 'head-to-head') {
       withheld.push({ ...statusRow, kind: 'unavailable', reason: 'This format needs a category, season-table or survival model; head-to-head points playoff odds are unavailable.' })
       continue
@@ -1133,7 +1140,7 @@ export async function getSeasonOutlook(
       const me = league.you
       const evidence = me ? import('../decision-os/playoff-push/evidence').then(({ readPushEvidence }) =>
         readPushEvidence(league.leagueId, league.season, league.platform, nativeWeeklyLeague(p.league),
-          me.rosterId, p.period, league.teams.map(t => t.rosterId))).catch(() => null) : null
+          me.rosterId, p.period, league.teams.map(t => t.rosterId), p.weeksRemaining ? undefined : userId)).catch(() => null) : null
       const loaded = await loadScenarioModel({
         leagueId: league.leagueId,
         userId,
