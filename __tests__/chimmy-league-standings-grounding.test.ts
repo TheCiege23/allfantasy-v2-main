@@ -134,6 +134,19 @@ describe('buildLeagueStandingsContext', () => {
     expect(out).toContain('Toughest schedule so far: Scorer')
   })
 
+  it('claims nothing about points against when the platform reports none', async () => {
+    mocks.rosterCount.mockResolvedValue(2)
+    mocks.rosterFindMany.mockResolvedValue([
+      roster({ ownerId: 'a', teamName: 'Leader', wins: 5, losses: 1, pointsFor: 679, playoffSeed: 1 }),
+      roster({ ownerId: 'b', teamName: 'Scorer', wins: 3, losses: 3, pointsFor: 791, playoffSeed: 2 }),
+    ])
+    const out = await buildLeagueStandingsContext('lg1', 'a')
+    expect(out).toContain('PF 679.0 (#2)')
+    expect(out).toContain('Points against is not known for this league')
+    expect(out).toContain('Most points scored: Scorer')
+    expect(out).not.toMatch(/PA \d|PA #|Toughest schedule/)
+  })
+
   it('gives no ranks or key facts on a truncated list, where a rank would be a guess', async () => {
     mocks.rosterCount.mockResolvedValue(50)
     mocks.rosterFindMany.mockResolvedValue([
