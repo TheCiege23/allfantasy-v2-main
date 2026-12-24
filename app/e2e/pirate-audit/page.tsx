@@ -11,6 +11,7 @@ import PirateAuditPreviewClient from './PirateAuditPreviewClient'
  *         rules      state: keeper | best_ball | redraft      League Setup's Pirate Rules card
  *         standings                                           the finished bracket and the Champion row
  *         crown                                               the Pirate home card's champion line
+ *         missed     state: commissioner | manager | reopened  the Pirate Deck's missed steals
  *         grades     state: loading | failed | graded | none  the post-draft Team Grades card
  */
 export default async function PirateAuditPreviewPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {

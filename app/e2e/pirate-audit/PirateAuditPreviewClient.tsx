@@ -7,6 +7,7 @@ import { LeagueSettingsHubView, type HubViewData } from '@/components/league-set
 import { NativeLeagueWorkspace } from '@/components/league/native/NativeLeagueWorkspace'
 import { NativeStandingsScreen } from '@/components/league/native/screens/NativeStandingsScreen'
 import { PirateActionLauncher } from '@/components/pirate/PirateActionLauncher'
+import { PirateHome } from '@/components/pirate/PirateHome'
 import { PostDraftView } from '@/components/app/draft-room/PostDraftView'
 import {
   buildDraftGroups, buildGeneralGroups, buildNotificationGroups, buildPirateRuleGroups, buildTypeRuleGroups, buildWaiverGroups,
@@ -14,6 +15,7 @@ import {
 } from '@/lib/league-settings-hub/hubModel'
 import { readPirateRules } from '@/lib/pirate/rules'
 import { pirateState } from '@/lib/pirate/demo'
+import { MISSED_PICK_NOTE } from '@/lib/pirate/missedSteal'
 import '@/components/core-app/af-core.css'
 
 /** Harness only (app/e2e is 404 in production). Real components; every number and name below is sample data. */
@@ -111,6 +113,19 @@ function recapSections(graded: boolean) {
   }
 }
 
+// ── Missed steals: the commissioner's list, the manager's line, and the same steal after it is reopened. ──
+let reopened = false
+function missedDeck(state: string) {
+  const deck = pirateState('winner')
+  const [open] = deck.claims
+  const [mine, rival, other] = deck.rosters.map((roster) => roster.id)
+  const missed = { ...open, status: 'passed', selectionDeadlineAt: null, resolutionNote: MISSED_PICK_NOTE, missedSteal: true }
+  const claims = state === 'manager' ? [missed]
+    : [{ ...missed, winnerRosterId: other, loserRosterId: rival }, { ...missed, id: 'c0', week: 4, winnerRosterId: rival, loserRosterId: mine }]
+  if (reopened || state === 'reopened') claims[0] = { ...claims[0], status: 'awaiting_selection', selectionDeadlineAt: open.selectionDeadlineAt, missedSteal: false }
+  return { ...deck, lineupPreviews: {}, claims }
+}
+
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 /** Answer the part's own API reads from the sample data; every other same-origin API call is a 404. */
@@ -140,6 +155,13 @@ function installFetch(part: string, state: string) {
       }
       const s = pirateState('quiet')
       return json(url.searchParams.get('view') === 'rules' ? { rules: s.rules } : s)
+    }
+    if (part === 'missed') {
+      if (path.endsWith('/commissioner')) {
+        reopened = true
+        return json({ message: 'Steal reopened. We’re letting both managers know.' })
+      }
+      if (path.endsWith('/pirate')) return json(missedDeck(state))
     }
     if (part === 'grades' && path.endsWith('/draft/recap')) {
       if (state === 'loading') return new Promise<Response>(() => undefined)
@@ -183,6 +205,7 @@ export default function PirateAuditPreviewClient({ part, state }: { part: string
         </NativeLeagueWorkspace>
       )
     : part === 'crown' ? <PirateActionLauncher leagueId="pirate-audit" primary="steal" live home onSelectTab={noop} />
+    : part === 'missed' ? <PirateHome leagueId="pirate-audit" isCommissioner={state !== 'manager'} />
     : part === 'grades' ? (
         <div className="af-draft-dark">
           <PostDraftView leagueId="pirate-audit" leagueName="Plunder Bay" sport="NFL" session={session as never} currentUserRosterId="r1" slotOrder={slotOrder as never} />
