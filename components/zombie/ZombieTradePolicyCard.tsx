@@ -60,7 +60,7 @@ export function ZombieTradePolicyCard({ leagueId }: { leagueId: string }) {
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-[12px] font-bold text-[#c8ffc0]">Zombie item trades</p>
-          <p className="mt-1 text-[11px] leading-relaxed text-white/45">
+          <p className="mt-1 text-[11px] leading-relaxed text-white/60">
             When on, Serums and Weapons can&apos;t be traded between two teams once both teams&apos; starters have kicked off
             for the week. Trading opens again when the week resolves. The trade center enforces it.
           </p>
@@ -76,7 +76,7 @@ export function ZombieTradePolicyCard({ leagueId }: { leagueId: string }) {
             Do not allow trading Serums and Weapons after games have been completed
           </label>
           {!commissioner ? (
-            <p className="mt-2 text-[11px] text-white/35">Only the commissioner can change this policy.</p>
+            <p className="mt-2 text-[11px] text-white/60">Only the commissioner can change this policy.</p>
           ) : null}
         </div>
       </div>

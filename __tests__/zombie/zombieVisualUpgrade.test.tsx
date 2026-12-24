@@ -63,6 +63,11 @@ describe('light mode: the Zombie scene stays dark', () => {
     expect(inks.length).toBe(10)
     for (const rule of inks) expect(rule).toContain(':where(:not(.af-draft-dark *))')
   })
+  it('never prints Zombie labels fainter than 4.5:1 on the dark scene (white at 45% measured 4.47, at 40% 3.71)', () => {
+    for (const name of ['ZombieHome', 'ZombieArmory', 'ZombieBashingCard', 'ZombieCommandHero', 'ZombieDangerMeter', 'ZombieTradePolicyCard']) {
+      expect(read(`components/zombie/${name}.tsx`), name).not.toMatch(/(?<![:\w-])text-white\/(?:[1-3]\d|4[0-5])\b/)
+    }
+  })
   it('gives the in-season screens room inside the frame, on a phone too', () => {
     const css = strip('components/league/native/zombie-workspace.css')
     const pads = [...css.matchAll(/\.nl-tab-content \.nls \{\s*padding:(\d+)px (\d+)px/g)].map((m) => [Number(m[1]), Number(m[2])])
