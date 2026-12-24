@@ -63,6 +63,14 @@ module.exports=async function chain({league,db,managers,login,play}){
     log('ledger',capYear,baseCap,book.length)
   }
   log('joined',ids.length,method)
+  const pool=await resolveDraftPoolCacheContext(leagueId)
+  const veterans=Array.from({length:room.rounds*size+20},(_,n)=>({
+    playerId:'test-'+leagueId+'-vet-'+n,name:'Veteran '+n,position:pos,team:'FA',isRookie:false,adp:n+1
+  }))
+  const cache={leagueId,cacheKey:pool.standardCacheKey,sourceFingerprint:pool.rosterFp,
+    entryCount:veterans.length,sport,poolType:'pro',expiresAt:new Date(Date.now()+3600000),
+    payload:{entries:veterans,sport,count:veterans.length}}
+  await db.draftPoolCache.upsert({where:{cacheKey:cache.cacheKey},create:cache,update:cache})
   await post(0,draft+'controls',{action:'start'})
   const opened=await findRoom(room.id)
   assert.equal(opened.status,'in_progress')
@@ -71,7 +79,7 @@ module.exports=async function chain({league,db,managers,login,play}){
   const order=opened.slotOrder.map(s=>s.rosterId)
   const total=size*opened.rounds
   for(let n=0;n<total;n++){
-    const vet={playerId:'test-'+leagueId+'-vet-'+n,playerName:'Veteran '+n,position:pos,team:'FA'}
+    const vet={playerId:veterans[n].playerId,playerName:veterans[n].name,position:pos,team:'FA'}
     const current=await db.draftSession.findUniqueOrThrow({where:{id:room.id},select:{auctionState:true}})
     const nominator=order[current.auctionState.nominationOrderIndex%size]
     const winner=order[(n+1)%size]
@@ -87,6 +95,7 @@ module.exports=async function chain({league,db,managers,login,play}){
     const award=await auction.resolveAuctionWin(leagueId)
     assert.ok(award.sold,award.error||'unsold lot '+n)
     assert.equal(award.winnerRosterId,winner)
+    if((n+1)%(size*5)===0)log('sales',n+1,total)
   }
   const sold=await findRoom(room.id)
   assert.equal(sold.status,'completed')
@@ -127,7 +136,7 @@ module.exports=async function chain({league,db,managers,login,play}){
   }))
   if(sport==='NFL'){
     const current=await db.league.findUniqueOrThrow({where:{id:leagueId}})
-    await db.league.update({where:{id:leagueId},data:{settings:{...current.settings,
+    await db.league.update({where:{id:leagueId},data:{settings:{...current.settings,isTestLeague:true,
       simulatedNflRookieClass:entries.map(p=>({...p,id:p.playerId,year:next.season,yearsExp:0}))}}})
   }
   const {rosterFp,standardCacheKey}=await require('../lib/draft-room/ensureDraftPoolReady').resolveDraftPoolCacheContext(leagueId)
