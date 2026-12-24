@@ -490,7 +490,7 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
             : {
                 rowsWritten: r.marked.marked + r.drafted + r.linked + r.promoted,
                 warnings: [...(r.errors.length ? [`${r.errors.length} errors: ${r.errors[0]}`] : []), ...(r.complete ? [] : ['stopped at the time limit'])],
-                metadata: { marked: r.marked, leagues: r.leagues, drafted: r.drafted, linked: r.linked, promoted: r.promoted, blocked: r.blocked, waiting: r.waiting },
+                metadata: { marked: r.marked, leagues: r.leagues, drafted: r.drafted, linked: r.linked, promoted: r.promoted, blocked: r.blocked, notified: r.notified, waiting: r.waiting },
               },
       ).catch((err: unknown) => ({
         error: err instanceof Error ? err.message.slice(0, 160) : 'nba devy graduation failed',
