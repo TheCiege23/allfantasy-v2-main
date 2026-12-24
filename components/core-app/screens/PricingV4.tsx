@@ -220,15 +220,14 @@ function CardStatus({ status, supremeName }: { status: 'yours' | 'included' | nu
   return null
 }
 
-/** The board's dark account banner: which plan you are on, when it renews, your tokens, and billing. */
+/** The board's dark account banner: which plan you are on, when it renews or ends, your tokens, and billing. */
 function AccountBanner({ account, nativeApp, onManageNative }: { account: PricingAccount; nativeApp: boolean; onManageNative: () => void }) {
   const m = useMessages(plansScreenMessages)
   const locale = getAppIntlLocale()
-  const renews = account.planName && account.renewsAt && !Number.isNaN(Date.parse(account.renewsAt))
-    ? new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(account.renewsAt))
-    : null
+  const end = account.planEnd
+  const endWords = end?.renews === true ? m.renews : end?.renews === false ? m.ends : m.periodEnds
   const detail = [
-    renews ? m.renews(renews) : null,
+    end ? endWords(new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(end.date))) : null,
     account.tokenBalance != null ? m.tokens(account.tokenBalance.toLocaleString(locale)) : null,
   ].filter(Boolean).join(' · ')
   return (
