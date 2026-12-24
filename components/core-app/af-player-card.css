@@ -989,6 +989,11 @@ a.af-pc-news-t:hover {
   border-bottom: 1px solid var(--line);
   color: #fff;
 }
+/* The band fades into the page surface. The hero's text is white in every mode, so a white surface
+   washed out the labels and the Drop button. */
+html[data-mode='light'] .af-pc-hero {
+  background: linear-gradient(180deg, var(--af-pc-band, #1f2a44), color-mix(in srgb, var(--af-pc-band, #1f2a44) 55%, #12131c));
+}
 .af-pc-hero-mark {
   position: absolute;
   left: -40px;

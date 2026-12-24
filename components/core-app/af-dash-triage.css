@@ -416,6 +416,7 @@
   color: var(--bad);
   background: color-mix(in srgb, var(--bad) 16%, transparent);
 }
+html[data-mode='light'] .af-triage-league-platform:not([data-platform]) { color: var(--muted); }
 .af-depth-main {
   min-width: 0;
   flex: 1;

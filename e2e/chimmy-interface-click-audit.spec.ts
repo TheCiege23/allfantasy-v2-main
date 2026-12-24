@@ -244,7 +244,7 @@ test.describe('@chimmy chimmy interface click audit', () => {
 
     await ensureHarnessReady(page)
 
-    await expect(page.getByTestId('chimmy-harness-entry-primary-link')).toHaveAttribute('href', /\/messages\?tab=ai/)
+    await expect(page.getByTestId('chimmy-harness-entry-primary-link')).toHaveAttribute('href', /\/chimmy\/chat/)
     await expect(page.getByTestId('chimmy-harness-entry-prompted-link')).toHaveAttribute('href', /prompt=/)
     await expect(page.getByTestId('chimmy-harness-entry-matchup-link')).toHaveAttribute('href', /insightType=matchup/)
     await expect(page.getByTestId('chimmy-harness-entry-playoff-link')).toHaveAttribute('href', /insightType=playoff/)

@@ -16,7 +16,7 @@ describe("ai product layer integration", () => {
       sport: "SOCCER",
     })
 
-    expect(entry.href.startsWith("/messages?tab=ai")).toBe(true)
+    expect(entry.href.startsWith("/chimmy/chat?")).toBe(true)
     expect(entry.href).toContain("source=tool_hub")
     expect(entry.href).toContain("leagueId=league-123")
     expect(entry.href).toContain("sport=SOCCER")
@@ -58,7 +58,7 @@ describe("ai product layer integration", () => {
     expect(
       AIProductLayer.resolveProductRoute("chimmy_chat", {
         source: "ai_hub",
-      }).startsWith("/messages?tab=ai")
+      }).startsWith("/chimmy/chat?")
     ).toBe(true)
   })
 

@@ -55,7 +55,7 @@
 .pr-home-art::before {
   content:""; position:absolute; inset:0; pointer-events:none; z-index:-1;
   background:linear-gradient(90deg,#091625 0%,#091625 34%,rgba(9,22,37,.84) 52%,rgba(9,22,37,.08) 90%),
-    url('/league-art/pirate-hero.webp') right 48% / max(50%, 245px) auto no-repeat;
+    url('/league-art/hero/pirate-hero.webp') right 48% / max(50%, 245px) auto no-repeat;
 }
 .pr-home-art .pr-home-kicker { color:#ffcf70; font-weight:750; font-size:11px; letter-spacing:.09em; text-transform:uppercase; display:flex; align-items:center; gap:7px; }
 .pr-home-art .pr-home-kicker svg { flex:none; }
@@ -95,7 +95,7 @@
 .pr-practice-player .nls-pavatar { width:42px; height:42px; }
 .pr-practice-player strong { margin-inline-start:auto; }
 @container (max-width:520px) {
-  .pr-home-art::before { background-image:linear-gradient(90deg,#091625 0%,rgba(9,22,37,.91) 43%,rgba(9,22,37,.45)),url('/league-art/pirate-hero.webp'); background-position:center,right top; }
+  .pr-home-art::before { background-image:linear-gradient(90deg,#091625 0%,rgba(9,22,37,.91) 43%,rgba(9,22,37,.45)),url('/league-art/hero/pirate-hero.webp'); background-position:center,right top; }
   .pr-home-art p { max-width:90%; }
   /* Two across on a phone, so the week's own decision below the card stays on screen. */
   .pr-home-art .af-pirate-actions { gap:8px; margin-top:12px; }

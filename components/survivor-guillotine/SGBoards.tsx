@@ -7,7 +7,7 @@
 
 import { useState } from 'react'
 import { SpecialtyCard, SpecialtyTag, usePrefersReducedMotion } from '@/components/league/specialty/SpecialtyShell'
-import { SG_ART } from '@/lib/survivor-guillotine/visual-model'
+import { SG_ART, sgNameInk } from '@/lib/survivor-guillotine/visual-model'
 import type {
   SGBladeMeter, SGChopCard, SGMultiRow, SGReleasedPlayer, buildReversals, buildTribeDraw, buildTribeSetupView,
 } from '@/lib/survivor-guillotine/visual-boards'
@@ -73,7 +73,7 @@ export function SGMultiRaceBoard({ rows }: { rows: SGMultiRow[] }) {
             <b className={s.mono}>#{r.rank}</b>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={r.buffSrc} alt="" aria-hidden />
-            <span className={s.cinzel} style={{ color: r.color }}>{r.name}</span>
+            <span className={s.cinzel} style={{ color: sgNameInk(r.color) }}>{r.name}</span>
             <span className={s.mono}>{r.value == null ? '—' : r.label === 'Matchup wins' ? r.value : r.value.toFixed(1)}</span>
             <SpecialtyTag tone={r.status === 'immune' ? 'safe' : r.status === 'chop_field' ? 'danger' : 'muted'}>
               {r.status === 'immune' ? 'Immune' : r.status === 'chop_field' ? 'In the chop field' : r.status === 'tied' ? 'Tied for first' : 'Waiting'}
@@ -98,7 +98,7 @@ export function SGTribeDrawCard({ draw, choppedInPeriod = null }: { draw: Return
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={draw.tribe.buffSrc} alt="" aria-hidden style={{ width: 64, height: 'auto' }} className={reduced ? undefined : s.pop} />
           <div>
-            <h3 className={s.cinzel} style={{ margin: 0, color: draw.tribe.color }}>{draw.tribe.name}{draw.captain && !out ? ' · captain' : ''}</h3>
+            <h3 className={s.cinzel} style={{ margin: 0, color: sgNameInk(draw.tribe.color) }}>{draw.tribe.name}{draw.captain && !out ? ' · captain' : ''}</h3>
             <p style={{ margin: '2px 0 0', fontSize: 13, color: 'var(--sp-t2, #b9c0d0)' }}>{out ? `Your torch went out${choppedInPeriod ? ` in period ${choppedInPeriod}` : ''}.` : draw.tribemates.length ? `With ${draw.tribemates.join(', ')}` : 'Tribemates appear here.'}</p>
           </div>
         </div>

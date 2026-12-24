@@ -55,3 +55,37 @@
     [data-testid=draft-mobile-layout] [data-testid=draft-board] .snap-x { padding-block:2px }
   }
 }
+
+/* Phone header, first row (2026-12-22). A wrapping flex row instead of the grid the classes set.
+   The grid gave the controls their full width first and the league name what was left: 12px on a
+   280px cover screen (one letter per line, the name running under the buttons) and 7px on a 360px
+   phone once the viewer count showed. Here the name block keeps a floor of 8rem (the 44px back
+   button, its 8px gap and 76px of name: two lines of about ten letters); when that and the
+   controls cannot share the row, the controls take the next line. 8rem, not more: at 9rem a
+   344px cover screen wrapped its four controls and the header grew from 103px to 151px.
+   Below 768px only: the phone query above also covers landscape phones up to 1023px wide, and
+   those lay the header out with the md classes. */
+@media (max-width: 767px){
+  .draft-touch-room>header>[data-room-row]{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;row-gap:4px}
+  .draft-touch-room>header>[data-room-row]>.draft-room-identity{flex:1 1 8rem;min-width:0}
+  .draft-touch-room>header>[data-room-row]>.draft-room-actions{flex:0 1 auto;margin-left:auto}
+  .draft-touch-room>header>[data-room-row]>[data-testid=draft-topbar-center-slot]{flex:0 0 100%}
+  .draft-touch-room>header>[data-room-row]>[role=status]{flex:0 0 100%}
+  /* A custom league logo sits beside the name, so the floor grows by its width. */
+  .draft-touch-room>header>[data-room-row]:not([data-room-compact])>.draft-room-identity:has([data-testid=draft-topbar-league-logo]){flex-basis:10.25rem}
+  /* Before an unscheduled draft starts: the name on its own line, Start beside the controls. */
+  .draft-touch-room>header>[data-room-row][data-room-compact]>.draft-room-identity{flex-basis:100%}
+  .draft-touch-room>header>[data-room-row][data-room-compact]>[data-testid=draft-topbar-center-slot]{flex:1 1 auto;width:auto;order:1;justify-content:flex-start}
+  .draft-touch-room>header>[data-room-row][data-room-compact]>.draft-room-actions{order:2}
+}
+/* The AllFantasy shield is decoration. Under 400px its 40px goes to the league name. */
+@media (max-width: 399px){
+  .draft-touch-room>header [data-testid=draft-topbar-brand-plate]{display:none}
+}
+/* From 400px the shield shows, so the name block's floor grows by its 40px: without this a
+   430px phone with five controls kept one row and left the name 48px.
+   Never the not-yet-started row: there the name block is a full line, and this rule, later and
+   as heavy as that one, took it back to 10.5rem (measured at 402px and 440px). */
+@media (min-width: 400px) and (max-width: 767px){
+  .draft-touch-room>header>[data-room-row]:not([data-room-compact])>.draft-room-identity:has([data-testid=draft-topbar-brand-plate]){flex-basis:10.5rem}
+}

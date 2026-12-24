@@ -59,7 +59,7 @@ html[data-mode='light'] .gl{
   --gl-text:var(--text,#0b1020);--gl-text2:var(--text2,#333c5c);--gl-muted:var(--muted,#484f69);
   --gl-surface:var(--surface,#ffffff);--gl-surface2:var(--surface2,#eef1f9);
   --gl-line:var(--line,rgba(11,16,32,.09));--gl-line2:var(--line2,rgba(11,16,32,.16));
-  --gl-good:var(--good,#097352);--gl-warn:var(--warn,#8d5905);--gl-bad:var(--bad,#ba2c4b);
+  --gl-good:var(--good,#086447);--gl-warn:var(--warn,#7b4d04);--gl-bad:var(--bad,#a22641);
   --gl-good-soft:var(--good-soft,rgba(9,115,82,.1));--gl-warn-soft:var(--warn-soft,rgba(141,89,5,.1));--gl-bad-soft:var(--bad-soft,rgba(186,44,75,.1));
 }
 

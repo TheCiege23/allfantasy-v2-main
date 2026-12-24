@@ -98,7 +98,7 @@ export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => con
 
   return (
     <div
-      className="af-action-card rounded-2xl border border-cyan-400/30 p-4 text-sm"
+      className="af-draft-dark af-action-card rounded-2xl border border-cyan-400/30 p-4 text-sm"
       data-testid="chimmy-action-card"
       data-action-kind={card.kind}
     >

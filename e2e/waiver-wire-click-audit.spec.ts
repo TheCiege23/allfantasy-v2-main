@@ -157,7 +157,7 @@ test.describe('@waiver waiver wire click audit', () => {
 
     await page.getByTestId('waiver-tab-available').click()
     await expect(page.getByTestId('waiver-player-detail-link-player-1')).toHaveAttribute('href', /\/player-comparison-lab\?playerA=/)
-    await expect(page.getByTestId('waiver-ai-help-link')).toHaveAttribute('href', /\/messages\?tab=ai/)
+    await expect(page.getByTestId('waiver-ai-help-link')).toHaveAttribute('href', /\/chimmy\/chat/)
     await expect(page.getByTestId('waiver-ai-help-link')).toHaveAttribute('href', /insightType=waiver/)
     const analyzeButton = page.getByTestId('waiver-ai-engine-analyze')
     await analyzeButton.click()

@@ -52,6 +52,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { confirmTokenSpend } from '@/lib/tokens/client-confirm'
 import '@/components/core-app/af-comms.css'
 import { ImportVerifyGate } from '@/components/core-app/import/ImportVerifyGate'
+import type { ChimmyLinkContext } from '@/lib/chimmy/chatPage'
 import type { CoreSurfaceKey } from '@/lib/core-app/coreSurface'
 import ChimmyActionCard from '@/components/chimmy/ChimmyActionCard'
 import ChimmyMusicCard from '@/components/chimmy/ChimmyMusicCard'
@@ -568,6 +569,7 @@ export function ChimmyPanel({
   userId,
   planAllowance = null,
   sport = null,
+  linkContext = null,
   source = null,
 }: {
   leagues: CommsLeague[]
@@ -595,6 +597,11 @@ export function ChimmyPanel({
    * has since picked. The drawer never sets it.
    */
   sport?: string | null
+  /**
+   * What an "Ask Chimmy" button said its question is about, on the full page only. The page stops
+   * passing it once the user moves to another league (`linkContextApplies`). The drawer never sets it.
+   */
+  linkContext?: ChimmyLinkContext | null
   /**
    * Which surface asked, in the question row's own vocabulary (`questionEntry`) — so a thumbs-down
    * joins the question it is about. The drawer names its /core screen through `pageSurface` and
@@ -772,7 +779,7 @@ export function ChimmyPanel({
       const unlocking = options?.unlock
       /* Captured once: the retry after a consent prompt must send the same file. */
       const attached = screenshot
-      const requestKey = JSON.stringify([question,scopeId,selectedMode,funMode,publicMode,source,sport])
+      const requestKey = JSON.stringify([question,scopeId,selectedMode,funMode,publicMode,source,sport,linkContext])
       const retained = retryRequestRef.current
       const retryForm = unlocking?.form ?? (retained?.key === requestKey && retained.file === attached ? retained.form : null)
       const requestId = String(retryForm?.get('requestId') ?? crypto.randomUUID())
@@ -825,6 +832,9 @@ export function ChimmyPanel({
           /* Page-only context (see the props). Neither is ever set by the drawer. */
           if (source) form.append('source', source)
           if (sport && !scopeId) form.append('sport', sport)
+          for (const [key, value] of Object.entries(linkContext ?? {})) {
+            if (value !== null) form.append(key, String(value))
+          }
           form.append('assistantMode', selectedMode)
           if (funMode) form.append('tone', FUN_MODE_TONE)
           form.append(
@@ -1127,7 +1137,7 @@ export function ChimmyPanel({
         setBusy(false)
       }
     },
-    [answerMode, funMode, busy, connectedMembers.length, homeSignals, includedLeagueIds, leagues, pageSurface, planStatus, publicMode, scope, scopeId, turns, screenshot, setDraft, setTurns, source, sport],
+    [answerMode, funMode, busy, connectedMembers.length, homeSignals, includedLeagueIds, leagues, pageSurface, planStatus, publicMode, scope, scopeId, turns, screenshot, setDraft, setTurns, source, sport, linkContext],
   )
 
   useEffect(() => {

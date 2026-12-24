@@ -765,6 +765,8 @@
 
 /* Filled position badges (Sleeper): the tone colour as the fill, dark ink on top. */
 .nls-pos[data-tone=qb], .nls-pos[data-tone=rb], .nls-pos[data-tone=wr], .nls-pos[data-tone=te], .nls-pos[data-tone=k] { border-color: transparent; color: #0b1020; font-weight: 800; }
+/* Light mode deepens those tones, so its ink flips: dark on them was 2.6:1. */
+html[data-mode='light'] .nls-pos:is([data-tone=qb], [data-tone=rb], [data-tone=wr], [data-tone=te], [data-tone=k]) { color: #fff; }
 .nls-pos[data-tone=qb] { background: var(--nl-pos-qb); }
 .nls-pos[data-tone=rb] { background: var(--nl-pos-rb); }
 .nls-pos[data-tone=wr] { background: var(--nl-pos-wr); }

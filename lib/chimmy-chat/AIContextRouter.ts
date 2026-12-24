@@ -5,7 +5,7 @@ type SearchParamReader = {
   get: (name: string) => string | null
 }
 
-const MESSAGES_AI_PATH = "/messages"
+export const CHIMMY_CHAT_PATH = "/chimmy/chat"
 
 type MessageTab = "dm" | "groups" | "ai"
 
@@ -66,30 +66,23 @@ export function readAIContextFromSearchParams(
 }
 
 /**
- * Canonical private AI chat route in the messaging center.
+ * Every "Ask Chimmy" link: the full-page Chimmy, which is the chat drawer's Chimmy tab.
+ *
+ * Only what that page reads goes in the address (see `app/chimmy/chat/page.tsx`). It pointed at the old
+ * inbox (`/messages?tab=ai`) until 2026-12-24; addresses saved before then are translated by
+ * `currentChatHref` and redirected in next.config.js.
  */
 export function buildAIChatHref(context?: AIChatContext): string {
-  try {
-    const url = new URL(MESSAGES_AI_PATH, "https://allfantasy.com")
-    url.searchParams.set("tab", "ai")
-
-    if (context?.prompt?.trim()) url.searchParams.set("prompt", context.prompt.trim().slice(0, 500))
-    if (context?.leagueId) url.searchParams.set("leagueId", context.leagueId)
-    if (context?.leagueName) url.searchParams.set("leagueName", context.leagueName)
-    if (context?.sleeperUsername) url.searchParams.set("sleeperUsername", context.sleeperUsername)
-    if (context?.insightType) url.searchParams.set("insightType", context.insightType)
-    if (context?.teamId) url.searchParams.set("teamId", context.teamId)
-    if (context?.sport) url.searchParams.set("sport", context.sport)
-    if (typeof context?.season === "number") url.searchParams.set("season", String(context.season))
-    if (typeof context?.week === "number") url.searchParams.set("week", String(context.week))
-    if (context?.conversationId) url.searchParams.set("conversationId", context.conversationId)
-    if (context?.privateMode) url.searchParams.set("privateMode", "1")
-    if (context?.targetUsername) url.searchParams.set("targetUsername", context.targetUsername)
-    if (context?.strategyMode) url.searchParams.set("strategyMode", context.strategyMode)
-    if (context?.source) url.searchParams.set("source", context.source)
-
-    return `${url.pathname}${url.search}`
-  } catch {
-    return "/messages?tab=ai"
-  }
+  const params = new URLSearchParams()
+  const prompt = context?.prompt?.trim()
+  if (prompt) params.set("prompt", prompt.slice(0, 500))
+  if (context?.leagueId) params.set("leagueId", context.leagueId)
+  if (context?.insightType) params.set("insightType", context.insightType)
+  if (context?.teamId) params.set("teamId", context.teamId)
+  if (context?.sport) params.set("sport", context.sport)
+  if (typeof context?.season === "number") params.set("season", String(context.season))
+  if (typeof context?.week === "number") params.set("week", String(context.week))
+  if (context?.source) params.set("source", context.source)
+  const query = params.toString()
+  return query ? `${CHIMMY_CHAT_PATH}?${query}` : CHIMMY_CHAT_PATH
 }

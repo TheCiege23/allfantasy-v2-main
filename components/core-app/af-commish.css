@@ -919,6 +919,7 @@
   background: var(--warn);
   color: #1a1204;
 }
+html[data-mode='light'] .af-core .af-btn.af-cm-btn-warn { color: #fff; }
 
 /* ── Integrity settings rail (11c) ───────────────────────────────────── */
 

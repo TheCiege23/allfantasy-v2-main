@@ -82,18 +82,18 @@ const cardOf = (name: string) => screen.getByRole('heading', { name: new RegExp(
 
 describe('the rules', () => {
   it('headline: a paid viewer is told their plan; everyone else the rule and the cheapest monthly price', () => {
-    expect(pricingHeadline({ planIds: ['supreme'], planName: 'AF Supreme', renewsAt: null, tokenBalance: null }, PLANS)).toEqual({
+    expect(pricingHeadline({ planIds: ['supreme'], planName: 'AF Supreme', planEnd: null, tokenBalance: null }, PLANS)).toEqual({
       kind: 'plan',
       planName: 'AF Supreme',
       supreme: true,
     })
-    expect(pricingHeadline({ planIds: ['pro'], planName: 'AF Pro', renewsAt: null, tokenBalance: null }, PLANS)).toEqual({
+    expect(pricingHeadline({ planIds: ['pro'], planName: 'AF Pro', planEnd: null, tokenBalance: null }, PLANS)).toEqual({
       kind: 'plan',
       planName: 'AF Pro',
       supreme: false,
     })
     expect(pricingHeadline(null, PLANS)).toEqual({ kind: 'free', fromMonthly: 9.99 })
-    expect(pricingHeadline({ planIds: [], planName: null, renewsAt: null, tokenBalance: 3 }, PLANS)).toEqual({ kind: 'free', fromMonthly: 9.99 })
+    expect(pricingHeadline({ planIds: [], planName: null, planEnd: null, tokenBalance: 3 }, PLANS)).toEqual({ kind: 'free', fromMonthly: 9.99 })
     expect(pricingHeadline(null, [])).toEqual({ kind: 'free', fromMonthly: null })
   })
 
@@ -132,7 +132,7 @@ describe('the page', () => {
   })
 
   it('a Supreme member is told what they have', () => {
-    render(<PricingV4 plans={PLANS} packs={[]} signedIn account={{ planIds: ['supreme'], planName: 'AF Supreme', renewsAt: null, tokenBalance: null }} />)
+    render(<PricingV4 plans={PLANS} packs={[]} signedIn account={{ planIds: ['supreme'], planName: 'AF Supreme', planEnd: null, tokenBalance: null }} />)
     expect(screen.getByTestId('pricing-headline').textContent).toBe('You’re on AF Supreme')
     expect(screen.getByTestId('pricing-intro').textContent).toMatch(/^Every paid tool is included/)
   })

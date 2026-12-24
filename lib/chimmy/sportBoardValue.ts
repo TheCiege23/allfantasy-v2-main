@@ -1,5 +1,6 @@
 import 'server-only'
 
+import { leftOutRulesNote } from '@/lib/core-app/leftOutRulesNote'
 import { priceBoardPlayer } from '@/lib/decision-os/trade/sportPointsValue'
 import { isDynastyGradedSport, playerDynastyValue } from '@/lib/decision-os/trade/sportDynastyValue'
 import { BOARD_VALUE_SPORTS, boardGamesText, boardSample, boardSampleText, boardUnit, loadLeagueValueBoard, type LeagueValueBoardDeps } from '@/lib/sport-values/leagueValueBoard'
@@ -72,6 +73,8 @@ export async function buildSportBoardValueContext(
     `- ${fmt(player.perGame)} ${unit} per game against ${fmt(replacementPerGame)} for ${comparison} (${replacementName}): ${fmt(Math.max(0, player.perGame - replacementPerGame))} over replacement per game.`,
     `- Rest of season: ${fmt(value)} ${unit} over replacement (per-game edge × ${ctx.window.gamesRemaining} games${ctx.window.scheduleKnown === false ? ', a full season — the schedule is not posted yet' : ' left'}).`,
   ]
+  const leftOut = leftOutRulesNote(ctx.rulesLeftOut)
+  if (leftOut) lines.push(`- ${leftOut} Say so if the user asks how the number was made.`)
   const sample = boardSample(player)
   if (sample) {
     const from = ctx.window.baselineSeasonLabel ? ` from the ${ctx.window.baselineSeasonLabel} season (this season has too few games yet)` : ''

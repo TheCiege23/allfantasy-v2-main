@@ -33,6 +33,7 @@
  */
 import { prisma } from '@/lib/prisma'
 import { NATIVE_PLATFORM_VALUES } from '@/lib/dashboard/platform-label'
+import { refreshSeasonRosterRecords, type SeasonRosterRecordRefresh } from '@/lib/league-runtime/refreshSeasonRosterRecords'
 import type { MaterializeResult } from '@/lib/league-runtime/materializeRedraftRosterPlayers'
 
 interface LeagueNeedingWork {
@@ -66,6 +67,9 @@ interface RefreshAfterSyncResult {
   seasonRostersAdded: number
   /** Season rosters that were keyed or labelled as another team, given back to their own. */
   seasonRostersCorrected: number
+  /** Season rosters whose record was brought in line with their team's, or null when that step failed. */
+  seasonRecords: SeasonRosterRecordRefresh | null
+  seasonRecordsError: string | null
   discoveryMs: number
   /** Set when discovery failed and the pass fell back to the changed leagues, in collector order. */
   discoveryError: string | null
@@ -85,6 +89,8 @@ interface RefreshAfterSyncInput {
   >
   /** Injectable for tests. Default = {@link findLeaguesNeedingWork}. */
   findLeaguesNeedingWork?: () => Promise<LeagueNeedingWork[]>
+  /** Injectable for tests. Default = {@link refreshSeasonRosterRecords}. */
+  refreshRecords?: () => Promise<SeasonRosterRecordRefresh>
   /** Injectable for tests. */
   now?: () => number
 }
@@ -228,12 +234,24 @@ export async function refreshRedraftRosterPlayersAfterSync(
     playersRepaired: 0,
     seasonRostersAdded: 0,
     seasonRostersCorrected: 0,
+    seasonRecords: null,
+    seasonRecordsError: null,
     discoveryMs: 0,
     discoveryError: null,
     errors: [],
   }
 
   const deadline = now() + Math.max(0, input.budgetMs)
+
+  /*
+   * Records first: one short statement for every league, so it cannot be starved by the league cap or by a
+   * materialization that eats the budget. A roster linked further down gets its record on the next run.
+   */
+  try {
+    out.seasonRecords = await (input.refreshRecords ?? refreshSeasonRosterRecords)()
+  } catch (err) {
+    out.seasonRecordsError = err instanceof Error ? err.message.slice(0, 160) : 'record refresh failed'
+  }
 
   let queue: string[]
   const discoveryStarted = now()

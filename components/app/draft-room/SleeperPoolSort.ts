@@ -15,6 +15,7 @@ import {
   type DraftStatPlayerSource,
 } from '@/lib/draft-room/draftSportStatColumns'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
+import { collegeClassSortValue } from '@/lib/draft-room/collegeProspectFacts'
 
 /** Minimal player shape this module needs. PlayerPanel.PlayerEntry is a superset. */
 export interface PoolSortPlayer {
@@ -24,6 +25,8 @@ export interface PoolSortPlayer {
   afAdp?: number | null
   /** A college prospect's national recruiting rank (1 is best). Set only on a devy league's college board. */
   recruitingRank?: number | null
+  draftOutlookPct?: number | null
+  classYearLabel?: string | null
   byeWeek?: number | null
   /** Pool row display (same shape as **`PlayerPanel.PlayerEntry`**). */
   display?: PlayerDisplayModel | null
@@ -46,6 +49,8 @@ function num(v: number | null | undefined): number | null {
 
 export function defaultSortDirectionForKey(key: PoolSortKey): PoolSortDirection {
   if (key === 'adp' || key === 'aiAdp' || key === 'afAdp' || key === 'name' || key === 'bye') return 'asc'
+  // A recruiting rank is best at 1, and a class reads freshman to senior.
+  if (key === 'recruitRank' || key === 'classYear') return 'asc'
   return 'desc'
 }
 
@@ -67,6 +72,13 @@ export function sortValueForKey(
       return num(p.afAdp)
     case 'bye':
       return num(p.byeWeek)
+    // A prospect board's own columns (lib/draft-room/sleeperPoolTableLayout.ts PROSPECT_COLUMNS).
+    case 'draftChance':
+      return num(p.draftOutlookPct)
+    case 'recruitRank':
+      return num(p.recruitingRank)
+    case 'classYear':
+      return collegeClassSortValue(p.classYearLabel)
     case 'projected':
       return (
         num(p.display?.stats?.fantasyPointsPerGame ?? null) ??
@@ -137,7 +149,12 @@ export function applyPoolSort<T extends PoolSortPlayer>(
     // No ADP on either side: higher projected points per game first, matching the server's pool order
     // and autopick (lib/draft-room/adp-ordering.ts) instead of falling to the alphabet.
     if (tieA == null && tieB == null) {
-      // A devy board: the better recruit first, a ranked recruit before an unranked one (same rule as the server).
+      // A devy board: the likelier draftee first, then the better recruit, a ranked recruit before an unranked
+      // one (same rule as the server, lib/draft-room/adp-ordering.ts).
+      const outlookA = num(a.draftOutlookPct)
+      const outlookB = num(b.draftOutlookPct)
+      const outlookCmp = comparePoolSort(outlookA != null && outlookA > 0 ? outlookA : null, outlookB != null && outlookB > 0 ? outlookB : null, 'desc')
+      if (outlookCmp !== 0) return outlookCmp
       const rankA = num(a.recruitingRank)
       const rankB = num(b.recruitingRank)
       const rankCmp = comparePoolSort(rankA != null && rankA > 0 ? rankA : null, rankB != null && rankB > 0 ? rankB : null, 'asc')

@@ -285,6 +285,15 @@ html[data-mode='light'] .sv-island {
   color-scheme: light;
 }
 /* The scene banner stays night-time art; its text keeps the light ink it was drawn for. */
+/* Light sand under brown ink needs more of it than the night panels do: the label step was 3.79:1. */
+html[data-mode='light'] .sv-island .text-white\/45,
+html[data-mode='light'] .sv-island .text-white\/40,
+html[data-mode='light'] .sv-island .text-white\/35,
+html[data-mode='light'] .sv-island .text-white\/30,
+html[data-mode='light'] .sv-island .text-white\/25 {
+  color: rgb(var(--sv-ink-rgb) / 0.72);
+}
+html[data-mode='light'] .sv-island .text-\[\#f08a72\] { color: var(--survivor-tribal); }
 html[data-mode='light'] .sv-island .sv-banner {
   --sv-ink-rgb: 241 236 228;
   --sv-line-rgb: 255 236 214;

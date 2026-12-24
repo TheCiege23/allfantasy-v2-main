@@ -204,6 +204,11 @@ export function PostDraftView({
     () => new Map((session.picks ?? []).map((p) => [p.overall, p.playerImageUrl ?? null] as const)),
     [session.picks],
   )
+  // A drafted college prospect's school crest rides on the session's pick too (see DraftPickSnapshot).
+  const crestByOverall = useMemo(
+    () => new Map((session.picks ?? []).map((p) => [p.overall, p.teamLogoUrl ?? null] as const)),
+    [session.picks],
+  )
   const [tab, setTab] = useState<PostDraftTab>('summary')
   const [recap, setRecap] = useState<string | null>(null)
   const [recapLoading, setRecapLoading] = useState(false)
@@ -562,7 +567,7 @@ export function PostDraftView({
                   type="button"
                   data-testid="post-draft-summary-open-ai-recap"
                   onClick={() => setTab('recap')}
-                  className="rounded border border-violet-300/30 bg-violet-500/10 px-2.5 py-1.5 text-xs text-violet-100 hover:bg-violet-500/20"
+                  className="rounded border border-violet-300/30 bg-violet-500/10 px-2.5 py-1.5 text-xs d31-chimmy hover:bg-violet-500/20"
                 >
                   Chimmy recap
                 </button>
@@ -677,6 +682,7 @@ export function PostDraftView({
                   slot={entry.slot}
                   sport={sport}
                   photoByOverall={photoByOverall}
+                  crestByOverall={crestByOverall}
                 />
               )
             })}
@@ -696,7 +702,7 @@ export function PostDraftView({
                     className="flex items-center justify-between rounded-lg border d31-border d31-surface px-3 py-2"
                   >
                     <span className="flex min-w-0 items-center gap-2 font-medium d31-text">
-                      <DraftPlayerFace name={p.playerName} headshotUrl={photoByOverall.get(p.overall)} team={p.team} position={p.position} sport={sport} size={28} testIdBase="post-draft-my-face" />
+                      <DraftPlayerFace name={p.playerName} headshotUrl={photoByOverall.get(p.overall)} teamLogoUrl={crestByOverall.get(p.overall)} team={p.team} position={p.position} sport={sport} size={28} testIdBase="post-draft-my-face" />
                       {p.playerName}
                       {c2cCollegeRounds.length > 0 && c2cCollegeRounds.includes(p.round) ? (
                         <span className="ml-1 rounded bg-violet-500/20 px-1 py-0.5 text-[11px] font-medium text-violet-100">College</span>
@@ -806,7 +812,7 @@ export function PostDraftView({
                   data-testid={`post-draft-replay-item-${idx}`}
                 >
                   <span className="tabular-nums d31-muted w-8">#{p.overall}</span>
-                  <DraftPlayerFace name={p.playerName} headshotUrl={photoByOverall.get(p.overall)} team={p.team} position={p.position} sport={sport} size={24} testIdBase="post-draft-replay-face" />
+                  <DraftPlayerFace name={p.playerName} headshotUrl={photoByOverall.get(p.overall)} teamLogoUrl={crestByOverall.get(p.overall)} team={p.team} position={p.position} sport={sport} size={24} testIdBase="post-draft-replay-face" />
                   <span className="flex-1 font-medium d31-text truncate">{p.playerName}</span>
                   <span className="text-xs d31-muted shrink-0">{p.position}</span>
                   <span className="text-xs d31-muted max-w-[80px] truncate">{p.displayName ?? ''}</span>
@@ -1006,12 +1012,14 @@ function TeamResultsCard({
   picks,
   sport,
   photoByOverall,
+  crestByOverall,
 }: {
   displayName: string
   slot: number
   picks: PickLogEntry[]
   sport?: string
   photoByOverall?: ReadonlyMap<number, string | null>
+  crestByOverall?: ReadonlyMap<number, string | null>
 }) {
   const [open, setOpen] = useState(false)
   return (
@@ -1032,7 +1040,7 @@ function TeamResultsCard({
           {picks.map((p) => (
             <li key={p.id} className="flex items-center gap-2 text-sm">
               <span className="tabular-nums d31-muted w-6">#{p.overall}</span>
-              <DraftPlayerFace name={p.playerName} headshotUrl={photoByOverall?.get(p.overall)} team={p.team} position={p.position} sport={sport} size={24} testIdBase="post-draft-team-face" />
+              <DraftPlayerFace name={p.playerName} headshotUrl={photoByOverall?.get(p.overall)} teamLogoUrl={crestByOverall?.get(p.overall)} team={p.team} position={p.position} sport={sport} size={24} testIdBase="post-draft-team-face" />
               <span className="d31-text">{p.playerName}</span>
               <span className="text-xs d31-muted">{p.position}</span>
             </li>

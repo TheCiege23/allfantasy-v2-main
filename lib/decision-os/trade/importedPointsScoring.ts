@@ -54,6 +54,40 @@ function yahooKey(sport: string, raw: Record<string, unknown>) {
   return yahooKeys[sport]?.[label] ?? yahooKeys[sport]?.[short]
 }
 
+/**
+ * Sleeper's basketball rules (2026-12-24), each as the box-score stats it counts. A missed shot is a two or a three;
+ * a three attempted is one made or missed. Rules that share a stat add up, so `reb` with `oreb` pays both, as Sleeper does.
+ */
+const sleeperNbaKeys: Record<string, readonly string[]> = {
+  pts: ['pts'], reb: ['reb'], oreb: ['oreb'], dreb: ['dreb'], ast: ['ast'], stl: ['stl'], blk: ['blk'], to: ['to'], pf: ['pf'],
+  fgm: ['fgm'], fga: ['fga'], fgmi: ['fg2_miss', 'fg3_miss'], ftm: ['ftm'], fta: ['fta'], ftmi: ['ft_miss'],
+  tpm: ['threes'], tpa: ['threes', 'fg3_miss'], tpmi: ['fg3_miss'], dd: ['dbl_dbl'], td: ['trpl_dbl'],
+  bonus_pt_40p: ['pts_40'], bonus_pt_50p: ['pts_50'], bonus_ast_15p: ['ast_15'], bonus_reb_20p: ['reb_20'],
+}
+/** Rules our game lines cannot count: few or none of them carry these stats (measured 2026-12-24). */
+const sleeperNbaUncounted: Record<string, string> = { tf: 'technical fouls', ff: 'flagrant fouls', plus_minus: 'plus/minus' }
+
+/**
+ * Unlike the other hosts, a rule we cannot count is named in `leftOut` rather than refusing the league: every Sleeper NBA
+ * league on file weighs technical and flagrant fouls, so refusing would price none of them.
+ */
+function readSleeperNbaWeights(settings: Record<string, unknown>): ImportedPointsWeights {
+  const weights: Record<string, number> = {}
+  const leftOut: string[] = []
+  for (const [rule, points] of Object.entries(categoryRecord(settings.scoring_settings))) {
+    const weight = typeof points === 'string' && points.trim() ? Number(points) : points
+    if (weight === 0 || weight == null) continue
+    const stats = Object.hasOwn(sleeperNbaKeys, rule) ? sleeperNbaKeys[rule] : undefined
+    if (!stats || typeof weight !== 'number' || !Number.isFinite(weight)) {
+      leftOut.push(sleeperNbaUncounted[rule] ?? rule)
+      continue
+    }
+    for (const stat of stats) weights[stat] = (weights[stat] ?? 0) + weight
+  }
+  for (const stat of Object.keys(weights)) if (weights[stat] === 0) delete weights[stat]
+  return Object.keys(weights).length ? { weights, leftOut } : { missing: leftOut }
+}
+
 const fantraxCanonical: Record<string, string> = {
   goals: 'g', assists: 'a', shots_on_goal: 'sog', power_play_points: 'ppp', short_handed_goals: 'shg',
   blocked_shots: 'blks', penalty_minutes: 'pim', goalie_wins: 'g_win', saves: 'g_sv', goals_against: 'g_ga', shutouts: 'g_so',
@@ -87,12 +121,14 @@ function readFantraxNhlTimeOnIceTier(scoringSystem: Record<string, unknown>) {
 
 type Rule = { key: string | undefined; points: unknown; label: string }
 type ImportedPointsWeights =
-  | { missing: string[]; weights?: never; nhlTimeOnIceTier?: never }
-  | { weights: Record<string, number>; missing?: never; nhlTimeOnIceTier?: NhlTimeOnIceTier }
+  | { missing: string[]; weights?: never; nhlTimeOnIceTier?: never; leftOut?: never }
+  /** `leftOut`: rules the league scores that these weights cannot count. Sleeper NBA only; other hosts refuse instead. */
+  | { weights: Record<string, number>; missing?: never; nhlTimeOnIceTier?: NhlTimeOnIceTier; leftOut?: string[] }
 
 export function readImportedPointsWeights(league: { sport: string; platform: string; settings: unknown }): ImportedPointsWeights {
   const { sport, platform } = league
   const settings = categoryRecord(league.settings)
+  if (platform === 'sleeper') return sport === 'NBA' ? readSleeperNbaWeights(settings) : { missing: [] }
   const rows: Rule[] = []
   let nhlTimeOnIceTier: NhlTimeOnIceTier | undefined
   const missing = new Set<string>()

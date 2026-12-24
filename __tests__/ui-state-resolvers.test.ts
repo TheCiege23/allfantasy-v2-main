@@ -26,7 +26,7 @@ describe("ui-state resolvers", () => {
     expect(dashboardActions.map((action) => action.href)).toEqual([
       "/create-league",
       "/import",
-      "/messages?tab=ai&sport=NFL&source=fallback",
+      "/chimmy/chat?sport=NFL&source=fallback",
     ])
 
     const notificationsActions = resolveRecoveryActions("notifications")

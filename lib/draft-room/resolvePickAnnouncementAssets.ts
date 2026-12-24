@@ -62,6 +62,8 @@ export function resolvePickAnnouncementAssets(
     match?.display?.assets?.headshotFallbackUrl ??
     null
   const teamLogoUrl =
+    // A drafted college prospect: the server put his school's stored crest on the pick itself.
+    (pick.teamLogoUrl?.trim() || null) ??
     match?.display?.team?.logoUrl ??
     match?.display?.assets?.teamLogoUrl ??
     match?.display?.assets?.teamLogoFallbackUrl ??
