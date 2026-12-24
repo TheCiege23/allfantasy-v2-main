@@ -14,6 +14,8 @@ const hm = vi.hoisted(() => ({
   draftSessionFindUnique: vi.fn(),
   playerAnalyticsFindMany: vi.fn(),
   devyPlayerFindMany: vi.fn(),
+  devyRightsFindMany: vi.fn(),
+  playerIdentityFindMany: vi.fn(),
   getLiveADP: vi.fn(),
   getPlayerPoolForLeague: vi.fn(),
   loadRollingInsightsSeasonByDraftPoolKey: vi.fn(),
@@ -38,6 +40,8 @@ vi.mock('@/lib/prisma', () => ({
     draftSession: { findUnique: hm.draftSessionFindUnique, findFirst: hm.draftSessionFindUnique },
     playerAnalyticsSnapshot: { findMany: hm.playerAnalyticsFindMany },
     devyPlayer: { findMany: hm.devyPlayerFindMany },
+    devyRights: { findMany: (...args: unknown[]) => hm.devyRightsFindMany(...args) },
+    playerIdentityMap: { findMany: (...args: unknown[]) => hm.playerIdentityFindMany(...args) },
     injuryReportRecord: { findMany: vi.fn().mockResolvedValue([]) },
     sportsPlayer: { findMany: hm.sportsPlayerFindMany },
     sportsPlayerRecord: { findMany: vi.fn().mockResolvedValue([]) },
@@ -192,6 +196,8 @@ describe('getResolvedDraftPoolForLeague', () => {
     })
     hm.playerAnalyticsFindMany.mockResolvedValue([])
     hm.devyPlayerFindMany.mockResolvedValue([])
+    hm.devyRightsFindMany.mockResolvedValue([])
+    hm.playerIdentityFindMany.mockResolvedValue([])
     hm.isDevyLeague.mockResolvedValue(false)
     hm.loadDevySchoolConferences.mockResolvedValue(new Map())
     hm.loadRollingInsightsSeasonByDraftPoolKey.mockResolvedValue({
@@ -767,6 +773,40 @@ describe('getResolvedDraftPoolForLeague', () => {
     expect(res.rookieFilterState).toBe('applied')
     expect(res.strictRookieBoard).toBe(true)
     expect(res.entries.map((e) => e.name)).toEqual([])
+  })
+
+  describe('an NBA rookie whose college rights a team holds', () => {
+    const rookie = (full_name: string, external_source_id: string) => ({
+      full_name, external_source_id, position: 'PG', team_abbreviation: 'BOS', sleeper_id: null, metadata: { source: 'rolling_insights' },
+      injury_status: null, secondary_positions: [], image_url: null, player_id: null, status: null, age: 20, experience: 0,
+    })
+    const board = async (league: Record<string, unknown>) => {
+      const getResolvedDraftPoolForLeague = await loadPool()
+      hm.leagueFindUnique.mockResolvedValue({ sport: 'NBA', leagueVariant: null, settings: {}, starters: [{ slot: 'PG' }], season: 2026, leagueSettings: { draftType: 'snake' }, ...league })
+      hm.draftSessionFindUnique.mockResolvedValue({ devyConfig: null, c2cConfig: null, keeperSelections: null, draftType: 'linear', playerPool: 'rookies_only', draftModeLabel: 'rookie' })
+      hm.getLiveADP.mockResolvedValue([])
+      hm.getPlayerPoolForLeague.mockResolvedValue([rookie('Held Rookie', '6001'), rookie('Free Rookie', '6002')])
+      hm.devyRightsFindMany.mockResolvedValue([{ rosterId: 'r1', devyPlayerId: 'espn:ncaab:77', promotedProPlayerId: null }])
+      hm.devyPlayerFindMany.mockResolvedValue([{ id: 'espn:ncaab:77', name: 'Held Rookie' }])
+      hm.playerIdentityFindMany.mockResolvedValue([{ espnId: '77', rollingInsightsId: '6001', canonicalName: 'Held Rookie' }])
+      const res = await getResolvedDraftPoolForLeague('league-unit', {
+        effectiveLeagueTemplate: {
+          sport: 'NBA', formatType: 'DYNASTY', leagueVariant: null, idpEnabled: false,
+          template: { templateId: 'nba-unit', sportType: 'NBA', name: 'NBA unit', formatType: 'DYNASTY', slots: [slot('PG', ['PG'], 1, 0, 1)] },
+          allowedPositions: new Set(['PG']), starterEligiblePositions: new Set(['PG']), flexSlotNames: [], superflexSlotNames: [], hasPersistedRosterSchema: true,
+        } as EffectiveLeagueRosterTemplate,
+        limit: 50,
+      })
+      return res.entries.map((e) => e.name).sort()
+    }
+
+    it('is not offered to the rest of the league in its rookie draft', async () => {
+      expect(await board({ isDynasty: true, leagueType: 'devy' })).toEqual(['Free Rookie'])
+    })
+    it('CONTROL: a league with no devy spots is never asked, and both are offered', async () => {
+      expect(await board({ isDynasty: false, leagueType: 'keeper' })).toEqual(['Free Rookie', 'Held Rookie'])
+      expect(hm.devyRightsFindMany).not.toHaveBeenCalled()
+    })
   })
 
   it('attaches NFL projection splits using empty model when no projection data (no fake zeros)', async () => {

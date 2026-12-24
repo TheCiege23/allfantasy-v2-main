@@ -137,6 +137,7 @@ import { loadMlbFantraxProspects } from '@/lib/player-identity/mlbFantraxProspec
 import { mlbProspectRawRows, shouldOfferMlbFantraxProspects } from '@/lib/draft-room/mlbProspectPoolRows'
 import { linkedProIdsForRosteredProspects } from '@/lib/devy/prospectCallUps'
 import { heldNbaRookies } from '@/lib/devy/nbaProLink'
+import { formatCountsTaxiAndDevy } from '@/lib/draft/draftSettingsPolicy'
 import { loadSoccerYouthProspects } from '@/lib/player-identity/soccerYouthProspects'
 import { shouldOfferSoccerYouthProspects, soccerYouthRawRows } from '@/lib/draft-room/soccerYouthPoolRows'
 import { shouldVerifyCurrentNbaRoster, loadNbaSurvivorRosterEligibility, nbaSurvivorPlayerIdMatches, nbaSurvivorPlayerIsEligible, type NbaRosterEligibility } from '@/lib/draft-room/nbaSurvivorRosterEligibility'
@@ -3211,7 +3212,9 @@ async function buildResolvedDraftPoolForLeague(
           .catch(() => [] as Array<{ playerId: string; playerName: string }>)
       : []
     // NBA devy: a rookie a team already holds the college rights to is not on a roster yet, and is not up for grabs.
-    const heldRookies = sport === 'NBA' ? [...(await heldNbaRookies(prisma, leagueId)).keys()] : []
+    // Asked only of a format with devy spots, the same rule waivers use (lib/waiver-wire/transaction-eligibility.ts).
+    const canHoldRights = sport === 'NBA' && formatCountsTaxiAndDevy([league?.leagueVariant, league?.leagueType], league?.isDynasty)
+    const heldRookies = canHoldRights ? [...(await heldNbaRookies(prisma, leagueId)).keys()] : []
     // A rostered prospect (`fantrax:` / `apifootball:`) since linked to a pro is that pro: keep his pro self off this board
     // too, by id, because his stored name can differ from the pool's ("JP" vs "Jean-Pierre"). A failed read adds nothing.
     const linkedPros = await linkedProIdsForRosteredProspects(prisma as never, sport, rostered.map((r) => r.playerId)).catch(() => new Set<string>())
