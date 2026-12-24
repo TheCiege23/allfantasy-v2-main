@@ -12,7 +12,7 @@ type Row = { cacheKey: string; data: unknown; expiresAt: Date }
 const h = vi.hoisted(() => ({
   rows: new Map<string, { cacheKey: string; data: unknown; expiresAt: Date }>(),
   teams: [] as Array<{ leagueId: string; claimedByUserId: string | null; platformUserId: string | null }>,
-  profiles: [] as Array<{ userId: string; preferredLanguage: string | null }>,
+  profiles: [] as Array<{ userId: string; preferredLanguage: string | null; timezone?: string | null }>,
   due: [] as Array<{ leagueId: string; platformLeagueId: string }>,
   fail: { findMany: false, stateRead: false, create: false },
   queryRaw: vi.fn(),
@@ -272,6 +272,60 @@ describe('telling the story', () => {
     ledger([due, ...older])
     await runTradeLookbackTick(NOW)
     expect(h.dispatch.mock.calls[0][0].body).not.toMatch(/first season/)
+  })
+})
+
+describe('stories wait for daytime where the manager lives', () => {
+  const at = (iso: string) => new Date(`2026-12-23T${iso}:00.000Z`)
+  const waiting = () => [...h.rows.keys()].filter((k) => k.startsWith('trade-lookback:sent:') || k.startsWith('trade-lookback:week:'))
+  beforeEach(() => {
+    queue([{ ...LEAGUE, tries: 1 }, { leagueId: 'af-2', platformLeagueId: 'S2', tries: 0 }])
+    ledger([trade('S1:1', DUE_1Y)], at('06:00'))
+  })
+
+  it('sends nothing at 2 AM, writes nothing down, and keeps the league in line for the morning', async () => {
+    expect(await runTradeLookbackTick(at('07:00'))).toMatchObject({ status: 'waiting', sent: 0, skipped: 0, queued: 2 })
+    expect(h.dispatch).not.toHaveBeenCalled()
+    expect(waiting()).toEqual([])
+    expect(queued().map((l) => [l.leagueId, l.tries])).toEqual([['af-2', 0], ['af-1', 1]])
+
+    queue([{ ...LEAGUE, tries: 1 }])
+    expect(await runTradeLookbackTick(at('15:00'))).toMatchObject({ status: 'sent', sent: 1, queued: 0 })
+  })
+
+  // Eastern is five hours behind UTC in December, Pacific eight.
+  it.each([
+    ['9:59 AM Eastern', null, '14:59', 0],
+    ['10:00 AM Eastern', null, '15:00', 1],
+    ['9:59 AM Pacific', 'America/Los_Angeles', '17:59', 0],
+    ['10:00 AM Pacific', 'America/Los_Angeles', '18:00', 1],
+    ['7:59 PM in Madrid', 'Europe/Madrid', '18:59', 1],
+    ['8:00 PM in Madrid', 'Europe/Madrid', '19:00', 0],
+  ])('at %s', async (_, timezone, utc, sent) => {
+    h.profiles = [{ userId: 'u-me', preferredLanguage: 'en', timezone }]
+    expect(await runTradeLookbackTick(at(utc))).toMatchObject({ sent })
+    expect(h.dispatch).toHaveBeenCalledTimes(sent)
+  })
+
+  it('tells the manager who is awake now and the other one later, each once', async () => {
+    h.teams = [
+      { leagueId: 'af-1', claimedByUserId: 'u-me', platformUserId: 'me' },
+      { leagueId: 'af-1', claimedByUserId: 'u-them', platformUserId: 'them' },
+    ]
+    h.profiles = [
+      { userId: 'u-me', preferredLanguage: 'en', timezone: 'America/New_York' },
+      { userId: 'u-them', preferredLanguage: 'en', timezone: 'America/Los_Angeles' },
+    ]
+    queue([{ ...LEAGUE, tries: 0 }])
+    expect(await runTradeLookbackTick(at('15:30'))).toMatchObject({ status: 'sent', sent: 1, queued: 1 })
+    expect(await runTradeLookbackTick(at('18:30'))).toMatchObject({ status: 'sent', sent: 1, queued: 0 })
+    expect(h.dispatch.mock.calls.map(([p]) => p.userIds[0])).toEqual(['u-me', 'u-them'])
+  })
+
+  it('does not keep a league in line for a manager who already had this week’s story', async () => {
+    h.rows.set('trade-lookback:week:u-me', { cacheKey: 'trade-lookback:week:u-me', data: {}, expiresAt: FAR })
+    expect(await runTradeLookbackTick(at('07:00'))).toMatchObject({ status: 'nothing', sent: 0, queued: 1 })
+    expect(queued().map((l) => l.leagueId)).toEqual(['af-2'])
   })
 })
 
