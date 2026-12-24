@@ -52,12 +52,12 @@ describe('createLoopWatch', () => {
     expect(watch.takeWindow()).toEqual({ busyPct: 10, longestFreezeMs: 0 })
   })
 
-  it('calls it a freeze after ten busy seconds, and not before', () => {
+  it('calls it a freeze once most of the last ten seconds was busy, and not before', () => {
     const { run } = fakeThread()
     run(20_000, 0)
     const after = run(30_000, 1)
-    expect(after).toBeGreaterThanOrEqual(9_000)
-    expect(after).toBeLessThanOrEqual(11_000)
+    expect(after).toBeGreaterThanOrEqual(8_000)
+    expect(after).toBeLessThanOrEqual(10_000)
   })
 
   it('leaves a short burst and a merely busy thread alone', () => {
@@ -65,7 +65,13 @@ describe('createLoopWatch', () => {
     run(20_000, 0)
     expect(run(5_000, 1)).toBeNull()
     expect(run(20_000, 0)).toBeNull()
-    expect(run(60_000, 0.8)).toBeNull()
+    expect(run(60_000, 0.7)).toBeNull()
+  })
+
+  it('catches the slowdown of 2026-12-24 15:50 UTC: 87% busy for 14.5 s, never flat out', () => {
+    const { run } = fakeThread()
+    run(20_000, 0.3)
+    expect(run(14_500, 0.87)).not.toBeNull()
   })
 
   it('measures one long block, but does not call for a recording once it is over', () => {
@@ -204,21 +210,37 @@ async function freezeUntil(done: () => boolean, limitMs = 60_000): Promise<void>
 
 const FAST = { reportMs: 60_000, sustainedMs: 1_000, recordMs: 800 }
 
-/** Starts the recorder and waits until its second thread is running, which can take seconds on a loaded machine. */
-async function startAndWaitForWatcher(): Promise<void> {
+/** Starts the recorder, waits until its second thread is running (seconds, on a loaded machine), returns its settings. */
+async function startAndWaitForWatcher(options?: Parameters<typeof startFreezeRecorder>[0]): Promise<{ maxHeapMb: number }> {
   const real = process.getBuiltinModule('node:worker_threads')
   let online: Promise<unknown> | undefined
+  let settings: { maxHeapMb: number } | undefined
   class Watched extends real.Worker {
     constructor(...args: ConstructorParameters<typeof real.Worker>) {
       super(...args)
       online = new Promise((resolve) => this.once('online', resolve))
+      settings = args[1]?.workerData
     }
   }
   const spy = vi.spyOn(process, 'getBuiltinModule').mockImplementation((() => ({ ...real, Worker: Watched })) as never)
-  startFreezeRecorder(FAST)
+  startFreezeRecorder(options)
   spy.mockRestore()
   expect(online).toBeDefined()
   await online
+  return settings!
+}
+
+/** Collects garbage now, so that dropping a large object is visible in the heap size straight away. */
+function collectGarbage(): void {
+  process.getBuiltinModule('node:v8').setFlagsFromString('--expose-gc')
+  process.getBuiltinModule('node:vm').runInNewContext('gc')()
+}
+const heapMb = () => Math.round(process.memoryUsage().heapUsed / 1024 / 1024)
+
+/** Filled from its own function: an async test's saved frame would go on holding the array after it is dropped. */
+const ballast: { strings: string[] } = { strings: [] }
+function fillBallast(): void {
+  ballast.strings = Array.from({ length: 3_000_000 }, (_, i) => `ballast ${i}`)
 }
 
 describe('startFreezeRecorder', () => {
@@ -237,7 +259,7 @@ describe('startFreezeRecorder', () => {
 
   it('records one unbroken block while it is still running, when no timer on this thread can fire', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    await startAndWaitForWatcher()
+    await startAndWaitForWatcher(FAST)
     renderOnePage(8_000)
     await vi.waitFor(() => expect(linesOf(log, '[loop-profile]')).toHaveLength(1), { timeout: 20_000 })
     const line = linesOf(log, '[loop-profile]')[0]
@@ -252,6 +274,32 @@ describe('startFreezeRecorder', () => {
     startFreezeRecorder({ ...FAST, maxHeapMb: 1 })
     await freezeUntil(() => linesOf(log, '[loop-profile]').length > 0)
     expect(linesOf(log, '[loop-profile]')[0]).toContain('skipped: heap is')
+  }, 90_000)
+
+  it('records again soon after a skip, because nothing was recorded', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    collectGarbage()
+    const limit = heapMb() + 100
+    fillBallast()
+    expect(heapMb()).toBeGreaterThan(limit)
+
+    startFreezeRecorder({ ...FAST, maxHeapMb: limit, skipRetryMs: 1_000 })
+    await freezeUntil(() => linesOf(log, '[loop-profile]').length > 0)
+    expect(linesOf(log, '[loop-profile]')[0]).toContain('skipped: heap is')
+
+    ballast.strings = []
+    collectGarbage()
+    expect(heapMb()).toBeLessThan(limit)
+    const recorded = () => linesOf(log, '[loop-profile] {').length
+    await freezeUntil(() => recorded() > 0, 30_000)
+    expect(recorded()).toBe(1)
+  }, 120_000)
+
+  it('allows the heap sizes production reaches in a slowdown', async () => {
+    // 2,030 and 2,049 MB on 2026-12-24, at 06:20 and 15:51 UTC. The ceiling is 5,120 (scripts/railway-next-start.cjs).
+    const { maxHeapMb } = await startAndWaitForWatcher()
+    expect(maxHeapMb).toBeGreaterThan(2_049 * 1.2)
+    expect(maxHeapMb).toBeLessThan(5_120)
   }, 90_000)
 
   it('never records on the cron worker, which still reports how busy it is', async () => {
