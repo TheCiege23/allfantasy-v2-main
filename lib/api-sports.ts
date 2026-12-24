@@ -197,6 +197,17 @@ export function isApiSportsDailyLimitError(error: unknown): boolean {
 
 let minuteRateLimitResetAt = 0;
 
+/**
+ * Refuses instead of waiting while the per-minute pause is on. For lookups that have another source: the NFL photo job
+ * spent 186 of its 240 seconds waiting here on 2026-12-18, 19, 22 and 23, and finished no player on those nights.
+ */
+function refuseDuringMinutePause(): void {
+  const waitMs = minuteRateLimitResetAt - Date.now();
+  if (waitMs > 0) {
+    throw new Error(`API-Sports per-minute limit reached: skipped, not waiting ${Math.ceil(waitMs / 1000)}s`);
+  }
+}
+
 let requestQueue: Promise<unknown> = Promise.resolve();
 
 function enqueueRequest<T>(fn: () => Promise<T>): Promise<T> {
@@ -273,7 +284,13 @@ export function getApiSportsKey(): string | null {
   );
 }
 
-async function apiSportsFetchInternal<T>(endpoint: string, params?: Record<string, string>, opts?: { bypassRateGuard?: boolean }): Promise<T> {
+interface ApiSportsFetchOptions {
+  bypassRateGuard?: boolean;
+  /** Fail at once during the per-minute pause instead of waiting it out. */
+  skipDuringMinutePause?: boolean;
+}
+
+async function apiSportsFetchInternal<T>(endpoint: string, params?: Record<string, string>, opts?: ApiSportsFetchOptions): Promise<T> {
   const apiKey = getApiSportsKey();
   if (!apiKey) {
     throw new Error('APISPORTS_API_KEY not configured (accepted aliases: APISPORTS_KEY, API_SPORTS_KEY, SPORTS_API_KEY)');
@@ -299,6 +316,8 @@ async function apiSportsFetchInternal<T>(endpoint: string, params?: Record<strin
     throw new Error('API-Sports IP blocked — skipping until cooldown expires');
   }
 
+  // Again here: the pause may have begun while this request was in line.
+  if (opts?.skipDuringMinutePause) refuseDuringMinutePause();
   if (Date.now() < minuteRateLimitResetAt) {
     const waitMs = minuteRateLimitResetAt - Date.now();
     console.log(`[API-Sports] Rate limit active, waiting ${Math.ceil(waitMs / 1000)}s`);
@@ -436,7 +455,9 @@ async function apiSportsFetchInternal<T>(endpoint: string, params?: Record<strin
   }
 }
 
-async function apiSportsFetch<T>(endpoint: string, params?: Record<string, string>, opts?: { bypassRateGuard?: boolean }): Promise<T> {
+async function apiSportsFetch<T>(endpoint: string, params?: Record<string, string>, opts?: ApiSportsFetchOptions): Promise<T> {
+  // Before joining the line, or it would wait behind a request that is sitting the pause out.
+  if (opts?.skipDuringMinutePause) refuseDuringMinutePause();
   return enqueueRequest(() => apiSportsFetchInternal<T>(endpoint, params, opts));
 }
 
@@ -616,7 +637,7 @@ export async function fetchAPISportsPlayerBySearch(
   const data = await apiSportsFetch<APISportsPlayer[]>(
     'players',
     { search: sanitized },
-    { bypassRateGuard: true },
+    { bypassRateGuard: true, skipDuringMinutePause: true },
   );
   const rows = data || []
   if (rows.length === 0) return []

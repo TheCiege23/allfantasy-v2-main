@@ -118,6 +118,54 @@ describe('the odds sync', () => {
   })
 })
 
+/**
+ * The vendor allows a few requests a minute, and this client then holds every request for 62 seconds. The NFL photo job
+ * sat through three of those holds a night (2026-12-18, 19, 22, 23): 186 of its 240 seconds, 17 to 24 players tried and
+ * none finished, while Sleeper could have answered.
+ */
+describe('the per-minute pause', () => {
+  const lastOfTheMinute = () => ({ ...answer({ response: [], errors: {} }), headers: new Headers({ 'X-RateLimit-Remaining': '1' }) })
+  /** 'waiting' when the call has not settled after a moment; the pause itself lasts 62 seconds. */
+  const settled = (call: Promise<unknown>) => Promise.race([
+    call.then(() => 'answered', (e: Error) => e.message),
+    new Promise<string>((resolve) => setTimeout(() => resolve('waiting'), 250)),
+  ])
+  beforeEach(() => { fetchSpy.mockImplementation(async () => lastOfTheMinute()) })
+
+  it('a player search steps aside at once, so the photo can come from another source', async () => {
+    await api.fetchAPISportsPlayerBySearch('Josh Allen')
+    expect(await settled(api.fetchAPISportsPlayerBySearch('Bijan Robinson'))).toContain('per-minute limit')
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('so does a search that was already in line when the pause began', async () => {
+    const first = api.fetchAPISportsPlayerBySearch('Josh Allen')
+    const second = settled(api.fetchAPISportsPlayerBySearch('Bijan Robinson'))
+    await first
+    expect(await second).toContain('per-minute limit')
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not wait behind a request that is sitting the pause out', async () => {
+    await api.fetchAPISportsPlayerBySearch('Josh Allen')
+    void api.fetchAPISportsOdds('1').catch(() => {})
+    expect(await settled(api.fetchAPISportsPlayerBySearch('Bijan Robinson'))).toContain('per-minute limit')
+  })
+
+  it('searches again once the minute is over', async () => {
+    await api.fetchAPISportsPlayerBySearch('Josh Allen')
+    vi.setSystemTime(new Date(NOW.getTime() + 63_000))
+    expect(await settled(api.fetchAPISportsPlayerBySearch('Bijan Robinson'))).toBe('answered')
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it('CONTROL: game odds have no other source, so they still wait', async () => {
+    await api.fetchAPISportsPlayerBySearch('Josh Allen')
+    expect(await settled(api.fetchAPISportsOdds('1'))).toBe('waiting')
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('a spent daily allowance', () => {
   it('sends nothing more until midnight UTC, then asks again', async () => {
     fetchSpy.mockImplementation(async () => refused())
