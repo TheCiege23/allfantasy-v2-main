@@ -2,6 +2,7 @@ import 'server-only'
 
 import { prisma } from '@/lib/prisma'
 import { dispatchNotification } from '@/lib/notifications/NotificationDispatcher'
+import { hourInZone } from '@/lib/notifications/quietHours'
 import { getTradeGrades, TRADE_GRADES_CACHE_PREFIX, type TradeGradesPayload } from '@/lib/trade-intel/sleeperTradeGradeService'
 import { lookbackStory, pickLookbacks, tradingTrend, tradingTrendLine, type LookbackLanguage } from '@/lib/trades/lookbackStory'
 
@@ -34,6 +35,10 @@ import { lookbackStory, pickLookbacks, tradingTrend, tradingTrendLine, type Look
  * held open that long is what stalls the other crons on the worker. The rebuild is started, the league goes to
  * the back of the line, and a later run finds the fresh ledger. Three tries, then it waits for the next sweep.
  *
+ * STORIES GO OUT IN THE MANAGER'S OWN DAYTIME. This runs around the clock, and quiet hours only cover managers
+ * who set them: on the first night five were emailed between midnight and 2:25 AM Eastern. A league with a
+ * manager still asleep goes to the back of the line, so the story is late by hours and never lost.
+ *
  * `TRADE_LOOKBACK_STORIES=off` turns the whole thing off. Never throws: it runs beside other maintenance.
  */
 
@@ -53,12 +58,16 @@ export const MAX_TRIES = 3
 /** A trade is due for seven days, so its sent-record only has to outlive that. */
 const SENT_KEPT_MS = 30 * DAY_MS
 const WEEK_MS = 7 * DAY_MS
+/** The manager's local hours a story may arrive in: from the first, up to but not including the second. */
+export const DAYTIME = { from: 10, until: 20 } as const
+/** The same default the profile column carries. */
+const DEFAULT_ZONE = 'America/New_York'
 
 type QueuedLeague = { leagueId: string; platformLeagueId: string; tries: number }
 type QueueState = { builtAt: string; leagues: QueuedLeague[] }
 
 export type LookbackTick = {
-  status: 'off' | 'idle' | 'refreshing' | 'sent' | 'nothing' | 'dropped' | 'error'
+  status: 'off' | 'idle' | 'refreshing' | 'sent' | 'nothing' | 'waiting' | 'dropped' | 'error'
   /** Leagues still waiting after this run. */
   queued: number
   sent: number
@@ -144,6 +153,11 @@ async function dueLeagues(now: Date): Promise<Array<{ leagueId: string; platform
     LIMIT 500`
 }
 
+const isDaytime = (now: Date, timezone: string | null | undefined): boolean => {
+  const hour = hourInZone(now, timezone || DEFAULT_ZONE)
+  return hour >= DAYTIME.from && hour < DAYTIME.until
+}
+
 const languageOf = (preferred: string | null | undefined): LookbackLanguage => (preferred?.toLowerCase().startsWith('es') ? 'es' : 'en')
 
 /** One run: sweep when it is time, then tell at most one league's stories. */
@@ -199,27 +213,39 @@ export async function runTradeLookbackTick(now: Date = new Date()): Promise<Look
       return tick('refreshing', { queued: rest.length + 1, swept })
     }
 
-    // Off the line before anything is sent: a run that dies mid-send must not start over on this league.
-    await save(rest)
     const due = pickLookbacks(payload.trades, managers, now)
-    if (due.length === 0) return tick('nothing', { queued: rest.length, swept })
+    if (due.length === 0) {
+      await save(rest)
+      return tick('nothing', { queued: rest.length, swept })
+    }
 
     const userIds = [...new Set(due.map((d) => d.userId))]
     // Read first so a manager who already had this week's story does not use up this trade's one send.
     const held = await prisma.sportsDataCache
       .findMany({ where: { cacheKey: { in: userIds.map((u) => `${WEEK_PREFIX}${u}`) }, expiresAt: { gt: now } }, select: { cacheKey: true } })
       .catch(() => null)
-    if (!held) return tick('error', { queued: rest.length, swept, skipped: due.length, error: 'sent-story read failed' })
+    if (!held) {
+      await save(rest)
+      return tick('error', { queued: rest.length, swept, skipped: due.length, error: 'sent-story read failed' })
+    }
     const hadOneThisWeek = new Set(held.map((row) => row.cacheKey.slice(WEEK_PREFIX.length)))
 
     const profiles = await prisma.userProfile
-      .findMany({ where: { userId: { in: userIds } }, select: { userId: true, preferredLanguage: true } })
-      .catch(() => [] as Array<{ userId: string; preferredLanguage: string | null }>)
+      .findMany({ where: { userId: { in: userIds } }, select: { userId: true, preferredLanguage: true, timezone: true } })
+      .catch(() => [] as Array<{ userId: string; preferredLanguage: string | null; timezone: string | null }>)
     const language = new Map(profiles.map((p) => [p.userId, languageOf(p.preferredLanguage)]))
+    const zone = new Map(profiles.map((p) => [p.userId, p.timezone]))
+
+    const asleep = new Set(userIds.filter((u) => !hadOneThisWeek.has(u) && !isDaytime(now, zone.get(u))))
+    // Written down before anything is sent: a run that dies mid-send must not start over on this league. It keeps
+    // its place only for a manager still asleep, and everyone told below is on record by then.
+    const line = asleep.size > 0 ? [...rest, league] : rest
+    await save(line)
 
     let sent = 0
     let skipped = 0
     for (const d of due) {
+      if (asleep.has(d.userId)) continue
       const prefix = `${PREFIX}:${d.facts.tradeId}:${d.facts.years}`
       const mine =
         !hadOneThisWeek.has(d.userId) &&
@@ -248,7 +274,7 @@ export async function runTradeLookbackTick(now: Date = new Date()): Promise<Look
       })
       sent += 1
     }
-    return tick(sent > 0 ? 'sent' : 'nothing', { queued: rest.length, sent, skipped, swept })
+    return tick(sent > 0 ? 'sent' : asleep.size > 0 ? 'waiting' : 'nothing', { queued: line.length, sent, skipped, swept })
   } catch (err) {
     console.error('[trade-lookback] run failed', err)
     return tick('error', { error: err instanceof Error ? err.message.slice(0, 120) : 'run failed' })
