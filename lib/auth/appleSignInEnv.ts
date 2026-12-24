@@ -1,6 +1,7 @@
 /**
- * "Is Sign in with Apple configured?" — the ONE answer lib/auth.ts, the social
- * provider resolver, connected accounts and user settings share.
+ * "Are the Sign in with Apple variables filled in?" — for code that also runs in the browser.
+ * It cannot tell whether the key is any good. Whatever registers Apple or offers Connect Apple asks
+ * `isAppleSignInReady` in lib/auth/appleClientSecret instead, which reads the key.
  *
  * Two ways to configure it, and the first is the one to use:
  *
@@ -12,8 +13,8 @@
  *     for everyone with no deploy and no warning. Kept only so an existing
  *     setup does not break; prefer (1).
  *
- * No crypto here on purpose: SocialProviderResolver is bundled into client
- * components, and a Node `crypto` import would break the browser build.
+ * No crypto here on purpose: SocialProviderResolver and lib/user-settings are both reachable from
+ * client components, and a Node `crypto` import would follow them into the browser build.
  */
 
 type Env = Record<string, string | undefined>

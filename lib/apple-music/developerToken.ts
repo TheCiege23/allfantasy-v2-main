@@ -1,5 +1,7 @@
 import { SignJWT, importPKCS8 } from 'jose'
 
+import { normalizePrivateKey } from '@/lib/apple/privateKeyPem'
+
 /**
  * Apple Music developer token — the pass MusicKit JS needs before it will talk
  * to Apple at all.
@@ -34,28 +36,8 @@ export const DEVELOPER_TOKEN_TTL_SECONDS = 12 * 60 * 60
 /** Re-sign when less than this much life is left, so a client never gets a token about to die. */
 const REFRESH_MARGIN_SECONDS = 60 * 60
 
-const PEM_BEGIN = '-----BEGIN PRIVATE KEY-----'
-const PEM_END = '-----END PRIVATE KEY-----'
-
-/**
- * Accepts the key however it survived the trip into an env var: real newlines,
- * literal `\n`, Windows line endings, wrapping quotes, or squashed onto one line.
- */
-export function normalizePrivateKey(raw: string): string {
-  let pem = raw.trim()
-  if ((pem.startsWith('"') && pem.endsWith('"')) || (pem.startsWith("'") && pem.endsWith("'"))) {
-    pem = pem.slice(1, -1).trim()
-  }
-  pem = pem.replace(/\\n/g, '\n').replace(/\r\n?/g, '\n')
-
-  const begin = pem.indexOf(PEM_BEGIN)
-  const end = pem.indexOf(PEM_END)
-  if (begin === -1 || end === -1 || end < begin) return pem
-
-  const body = pem.slice(begin + PEM_BEGIN.length, end).replace(/\s+/g, '')
-  const lines = body.match(/.{1,64}/g) ?? []
-  return [PEM_BEGIN, ...lines, PEM_END].join('\n')
-}
+/** Re-exported: the clean-up is shared with Sign in with Apple. */
+export { normalizePrivateKey }
 
 export function readAppleMusicConfig(
   env: Record<string, string | undefined> = process.env,

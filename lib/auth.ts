@@ -3,7 +3,12 @@ import { PHASE_PRODUCTION_BUILD } from "next/constants";
 import CredentialsProvider from "next-auth/providers/credentials";
 import GoogleProvider from "next-auth/providers/google";
 import AppleProvider from "next-auth/providers/apple";
-import { appleFormPostCookies, resolveAppleClientSecret } from "@/lib/auth/appleClientSecret";
+import {
+  APPLE_KEY_UNREADABLE,
+  appleFormPostCookies,
+  isAppleSignInReady,
+  resolveAppleClientSecret,
+} from "@/lib/auth/appleClientSecret";
 import { authCookiesAreSecure } from "@/lib/auth/accountLinkTicket";
 import { finishLinkIfAsked } from "@/lib/auth/linkProviderToAccount";
 import { hasAppleSignInCredentials } from "@/lib/auth/appleSignInEnv";
@@ -470,7 +475,10 @@ const googleClientId = process.env.GOOGLE_CLIENT_ID;
 const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
 const appleClientId = process.env.APPLE_CLIENT_ID;
 // lib/auth/appleSignInEnv: the .p8 signing key (preferred) or a pasted JWT.
-const appleConfigured = hasAppleSignInCredentials();
+// ⚠ Ready, not just filled in: NextAuth reads every provider's secret on every request, so registering
+// Apple with a key we cannot read used to stop everybody signing in, not only people using Apple.
+const appleConfigured = isAppleSignInReady();
+if (!appleConfigured && hasAppleSignInCredentials()) console.error(APPLE_KEY_UNREADABLE);
 const useSecureAuthCookies = authCookiesAreSecure();
 
 if (googleClientId && googleClientSecret) {
