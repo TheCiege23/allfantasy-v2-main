@@ -373,6 +373,17 @@ export const CHIMMY_TOOL_SPECS = [
   {
     type: 'function' as const,
     function: {
+      name: 'get_season_recap',
+      description:
+        "A FINISHED season of this league, as its season recap page shows it: champion and runner-up, the season's awards (best record, most points, highest week, biggest blowout, closest game, best pickup, best and worst trade by value at the time) and the final standings. Use for 'who won our league last year', 'how did I finish', 'who had the best season'. Leave season out for the most recent finished season. Returns a sentence saying so when no finished season is stored. Never answer these from the current standings.",
+      parameters: { type: 'object', properties: {
+        season: { type: 'integer', description: 'The season year, e.g. 2025. Omit for the most recent finished season.' },
+      }, required: [] },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
       name: 'get_league_health',
       description:
         "COMMISSIONERS ONLY. The Commissioner Hub's league-health read for the league in scope: overall status and health score, inactive or abandoned teams, missed lineups, activity, fairness and churn warnings, and what to do about them. Use for 'is anyone inactive in my league', 'is my league healthy', 'who has stopped setting lineups', 'what should I fix as commissioner'. For anyone who is not this league's commissioner (or a co-commissioner) it refuses and says so; never describe league health without it.",
@@ -1404,6 +1415,14 @@ export async function executeChimmyTool(
           h2h?.text ||
           'No head-to-head history is stored for this league. Say so; do not describe a rivalry you cannot see.'
         )
+      }
+
+      // A finished season's recap (lib/chimmy/seasonRecapGrounding.ts): the same stored recap the page draws.
+      case 'get_season_recap': {
+        if (!ctx.leagueId) return NO_LEAGUE
+        const season = typeof args.season === 'number' ? Math.trunc(args.season) : Number.parseInt(String(args.season ?? ''), 10)
+        const { buildSeasonRecapGrounding } = await import('@/lib/chimmy/seasonRecapGrounding')
+        return buildSeasonRecapGrounding(ctx.leagueId, ctx.userId ?? null, Number.isFinite(season) ? season : null)
       }
 
       /*
