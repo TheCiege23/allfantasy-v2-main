@@ -65,12 +65,13 @@ export function LeagueSkinCard({
         }}
         className={`flex min-h-11 w-full items-center gap-3 rounded-xl border p-2 text-left transition-colors ${
           on ? 'border-cyan-300 bg-cyan-300/10' : 'border-white/15 bg-white/[0.03] hover:border-white/30'
-        } ${blocked ? 'cursor-not-allowed opacity-70' : ''}`}
+        } ${blocked ? 'cursor-not-allowed' : ''}`}
         data-testid={`league-skin-option-${value ?? 'standard'}`}
       >
         <span
           aria-hidden
-          className="h-12 w-16 shrink-0 rounded-lg border border-white/15 bg-cover bg-center"
+          // Only the picture fades when a skin is locked: its name and description are what sells the plan.
+          className={`h-12 w-16 shrink-0 rounded-lg border border-white/15 bg-cover bg-center${blocked ? ' opacity-60' : ''}`}
           style={leagueSkinSwatchStyle(value, art)}
         />
         <span className="min-w-0 flex-1">
