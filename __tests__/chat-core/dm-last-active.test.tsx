@@ -42,7 +42,7 @@ vi.mock('@/lib/prisma', () => ({
         return [{ userId: 'sam', _max: { lastReadAt: new Date('2026-10-10T11:58:00Z') } }]
       },
     },
-    platformChatMessage: { count: async () => 0 },
+    platformChatMessage: { groupBy: async () => [] },
   },
 }))
 

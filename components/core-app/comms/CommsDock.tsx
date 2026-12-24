@@ -24,6 +24,7 @@ import { openChatLinksInPlace } from './openChatLinksInPlace'
 import { readCommsUi, writeCommsUi } from './commsUiMemory'
 import type { CoreSurfaceKey } from '@/lib/core-app/coreSurface'
 import type { ChimmyPlanAllowanceView } from '@/lib/chimmy/planAllowanceView'
+import { readUnreadPlaces, type UnreadPlace } from '@/lib/chat-core/unreadPlace'
 
 /**
  * Mounts the communications drawer (23a/23b) and the support modal (25b) once,
@@ -76,7 +77,14 @@ export type CommsDockProps = {
    * that people clear without reading.
    */
   mentions?: number
+  /**
+   * Where `unread` is, from the same read. Handed to the drawer so the list is there the moment the
+   * bubble opens instead of after another request.
+   */
+  unreadPlaces?: UnreadPlace[]
 }
+
+const NO_PLACES: UnreadPlace[] = []
 
 /*
  * Re-exported for existing importers. The definitions moved to `commsEvents.ts`
@@ -101,6 +109,7 @@ export function CommsDock({
   supportEmail = null,
   unread = 0,
   mentions = 0,
+  unreadPlaces = NO_PLACES,
 }: CommsDockProps) {
   const { language } = useOptionalLanguage()
   const m = messagesFor(coreWidgetsMessages, language)
@@ -239,11 +248,18 @@ export function CommsDock({
    * 2026-11-06 a `useHideOnScrollDown` hook slid the bubble off a phone screen while reading down; the owner
    * wants it always there. Nothing about scrolling moves or hides the bubble now.
    */
+  /* Where the unread messages are. The page's answer first, then whichever read below came last. */
+  const [places, setPlaces] = useState(unreadPlaces)
+  useEffect(() => { setPlaces(unreadPlaces) }, [unreadPlaces])
+  const keepPlaces = useCallback((body: unknown) => {
+    const next = readUnreadPlaces(body)
+    if (next) setPlaces(next)
+  }, [])
   /* The server's count, kept current between page loads — see useChatBadge. */
-  const badge = useChatBadge(unread, mentions, open)
+  const badge = useChatBadge(unread, mentions, open, keepPlaces)
   /* The open drawer's per-tab counts, re-read on every tab switch — see useCommsTabCounts. */
   const [drawerTab, setDrawerTab] = useState<CommsTab | null>(null)
-  const tabCounts = useCommsTabCounts(open, drawerTab)
+  const tabCounts = useCommsTabCounts(open, drawerTab, keepPlaces)
 
   return (
     <>
@@ -317,6 +333,7 @@ export function CommsDock({
         leagueDraft={leagueDraft}
         openRequest={openRequest}
         tabCounts={tabCounts}
+        unreadPlaces={places}
         onTabChange={setDrawerTab}
       />}
 

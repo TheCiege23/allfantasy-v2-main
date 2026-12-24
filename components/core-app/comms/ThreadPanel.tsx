@@ -21,6 +21,7 @@ import { ChatComposer, type LeagueComposerPayload } from '@/app/dashboard/compon
 import { ChatMessageList, type ChatListMessage } from './ChatMessageList'
 import { ChatSearch } from './ChatSearch'
 import { chatFailure } from './chatFailure'
+import { readFailureText } from './readFailure'
 import { useTypingSignal } from './useTypingSignal'
 import { PeoplePicker } from './PeoplePicker'
 import { useOptimisticPollVotes } from './useOptimisticPollVotes'
@@ -123,6 +124,8 @@ function toListMessage(m: PlatformMessage): ChatListMessage {
   }
 }
 
+export type ThreadPanelShowing = { threadId: string | null; listFailed: boolean }
+
 /** What "Ask Chimmy about this chat" hands over: the thread, and its last few lines. */
 export type ThreadAskChimmy = {
   threadId: string
@@ -140,6 +143,7 @@ export function ThreadPanel({
   openThreadId = null,
   onOpenThreadHandled,
   onOpenThreadIsOtherKind,
+  onShowing,
 }: {
   kind: 'dm' | 'group'
   privacy: string
@@ -161,6 +165,11 @@ export function ThreadPanel({
   /** The id belongs to the other kind of conversation (a huddle asked for under DMs, or the reverse). */
   onOpenThreadIsOtherKind?: (kind: 'dm' | 'group') => void
   /**
+   * What is on screen here, for the drawer's unread list: the open conversation, and whether the
+   * list of conversations could be read. It never points at what the reader is already looking at.
+   */
+  onShowing?: (showing: ThreadPanelShowing) => void
+  /**
    * The league page's Messages tab offers "Ask Chimmy about this chat", seeded with the
    * conversation. Absent in the drawer, whose Chimmy tab is one tap away already.
    */
@@ -168,7 +177,9 @@ export function ThreadPanel({
 }) {
   const { data: session } = useSession()
   const viewerId = session?.user?.id ?? null
+  /** Null until the list has been read. A read that FAILED leaves it null: see `listFailed`. */
   const [threads, setThreads] = useState<PlatformThread[] | null>(null)
+  const [listFailed, setListFailed] = useState(false)
   const [openThread, setOpenThread] = useState<PlatformThread | null>(null)
   const [messages, setMessages] = useState<PlatformMessage[]>([])
   /*
@@ -222,26 +233,36 @@ export function ThreadPanel({
   const { language } = useOptionalLanguage()
   const t = (label: string) => coreUiCopy(label, language)
 
+  /*
+   * 🛑 A LIST THAT DID NOT LOAD IS NOT AN EMPTY LIST (owner report 2026-12-24: "No DMs yet." over
+   * "signal timed out", with conversations that were all still there). `threads` stays null until a read
+   * succeeds, so the panel says it could not load them and a conversation somebody tapped is still
+   * opened when they arrive. The 8-second poll keeps trying, and never while a read is running: a
+   * second request behind a slow one only makes the server slower.
+   *
+   * A failed REFRESH says nothing. The list on screen is still true, and the next poll is seconds away.
+   */
+  const listInFlight = useRef(false)
   const loadThreads = useCallback(async (quiet = false) => {
-    if (!quiet) setError(null)
+    if (quiet && listInFlight.current) return
+    if (!quiet) setListFailed(false)
+    listInFlight.current = true
     try {
       const res = await fetch('/api/shared/chat/threads', { cache: 'no-store', signal: AbortSignal.timeout(15000) })
-      const data = (await res.json().catch(() => ({}))) as {
-        threads?: PlatformThread[]
-        error?: string
-      }
-      if (!res.ok) throw new Error(data.error ?? 'Could not load conversations.')
+      const data = (await res.json().catch(() => ({}))) as { threads?: PlatformThread[] }
+      // No `threads` in the body is a failure too, whatever the status said.
+      if (!res.ok || !Array.isArray(data.threads)) throw new Error('list not read')
+      const all = data.threads
       // Times are measured against the moment the list arrived, not when the panel mounted.
       setNow(new Date())
-      setError(null)
+      setListFailed(false)
       const elsewhere = kind === 'dm' ? 'group' : 'dm'
-      otherKindIds.current = new Set((data.threads ?? []).filter((t) => belongsTo(elsewhere, t)).map((t) => t.id))
-      setThreads((data.threads ?? []).filter((t) => belongsTo(kind, t)))
-    } catch (e) {
-      // A failed REFRESH keeps the list on screen (as a failed message poll does); only a first
-      // load with nothing to show falls back to empty.
-      setThreads((prev) => prev ?? [])
-      setError(e instanceof Error ? e.message : 'Could not load conversations.')
+      otherKindIds.current = new Set(all.filter((t) => belongsTo(elsewhere, t)).map((t) => t.id))
+      setThreads(all.filter((t) => belongsTo(kind, t)))
+    } catch {
+      setListFailed(true)
+    } finally {
+      listInFlight.current = false
     }
   }, [kind])
 
@@ -295,7 +316,7 @@ export function ThreadPanel({
        * says the read failed, and the messages already shown are still true.
        */
       setReadFailed(true)
-      setError(e instanceof Error ? e.message : 'Could not load messages.')
+      setError(readFailureText(e, 'Could not load messages.'))
     }
   }, [])
 
@@ -668,7 +689,8 @@ export function ThreadPanel({
   /*
    * A tapped alert's conversation. Runs when the list arrives (and again if the alert changes):
    * found here → open it; found under the other kind → hand it to that tab; not found at all
-   * (the reader left it, or the list could not be read) → stop asking and leave the list showing.
+   * (the reader left it) → stop asking and leave the list showing. A list that could not be read
+   * keeps the request, so the conversation opens once Try again or the next poll brings it.
    */
   useEffect(() => {
     if (!openThreadId || threads === null) return
@@ -685,6 +707,15 @@ export function ThreadPanel({
     onOpenThreadHandled?.()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openThreadId, threads])
+
+  /* A list already on screen stays usable through a failed refresh, so only a first load counts. */
+  const nothingToShow = listFailed && threads === null
+  const openThreadIdNow = openThread?.id ?? null
+  const onShowingRef = useRef(onShowing)
+  onShowingRef.current = onShowing
+  useEffect(() => {
+    onShowingRef.current?.({ threadId: openThreadIdNow, listFailed: nothingToShow })
+  }, [openThreadIdNow, nothingToShow])
 
   const startedDmFor = useRef<string | null>(null)
   useEffect(() => {
@@ -1102,9 +1133,21 @@ export function ThreadPanel({
       </details>
 
       <div className="af-cm-thread">
-        {threads == null ? (
+        {nothingToShow ? (
+          <div className="af-cm-empty af-cm-empty--grow" role="alert">
+            <p className="af-cm-empty-t">
+              {t(kind === 'dm' ? "Couldn't load your messages." : "Couldn't load your huddles.")}
+            </p>
+            <p className="af-cm-empty-b">{t("Nothing is lost. We'll keep trying.")}</p>
+            <div className="af-cm-retryrow">
+              <button type="button" className="af-cm-retry" onClick={() => void loadThreads()}>
+                {t('Try again')}
+              </button>
+            </div>
+          </div>
+        ) : threads == null ? (
           <div className="af-cm-empty">
-            <p className="af-cm-empty-b">Loading…</p>
+            <p className="af-cm-empty-b" role="status">{t('Loading…')}</p>
           </div>
         ) : threads.length === 0 ? (
           <div className="af-cm-empty af-cm-empty--grow">
@@ -1135,7 +1178,6 @@ export function ThreadPanel({
         ) : (
           threads.map((t) => <ThreadListRow key={t.id} thread={t} now={now} onOpen={() => open(t)} />)
         )}
-        {error ? <p className="af-cm-error">{error}</p> : null}
       </div>
 
       {kind === 'dm' ? (

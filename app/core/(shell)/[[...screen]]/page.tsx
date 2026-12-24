@@ -1971,6 +1971,7 @@ export default async function AfCorePage({
          */
         unread: chatUnread.total,
         mentions: chatUnread.mentions,
+        unreadPlaces: chatUnread.places,
       }}
       /* The Pirate card: live actions for a league hosted here, practice for a connected one. */
       homeFeature={activeKey === 'home' && segment === '' && selectedLeagueRow && hasPirateSurface(selectedLeagueRow)

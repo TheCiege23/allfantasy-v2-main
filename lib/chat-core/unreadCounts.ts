@@ -24,6 +24,10 @@ import { prisma } from '@/lib/prisma'
  *
  * ⚠ YOUR OWN MESSAGES ARE NEVER UNREAD. Obvious, and easy to get wrong: the
  * naive "created after my last read" query counts the message you just sent.
+ *
+ * 🛑 ONLY WHAT THE DRAWER CAN SHOW YOU IS COUNTED (owner report 2026-12-24: a number on the bubble and
+ * nothing behind it). A support reply lives in /help and rings the bell; a message from somebody you
+ * blocked is hidden from the conversation. Neither belongs in a number whose only answer is "open chat".
  */
 
 export type ChatUnread = {
@@ -33,14 +37,18 @@ export type ChatUnread = {
   mentions: number
   /** Unread in threads you muted — a real state, deliberately not badged. */
   mutedUnread: number
-  /**
-   * `total` split by the thread's kind, for the chat drawer's DMs and Huddle tab badges (2026-11-05).
-   * `ai` and `league` threads are in `total` but in neither number: no tab lists them.
-   */
+  /** `total` split by the thread's kind, for the chat drawer's DMs and Huddle tab badges (2026-11-05). */
   byThreadType: { dm: number; group: number }
+  /** The conversations `total` was counted from, newest first — what the bubble opens to. */
+  threads: ThreadUnread[]
 }
 
-const EMPTY: ChatUnread = { total: 0, mentions: 0, mutedUnread: 0, byThreadType: { dm: 0, group: 0 } }
+export type ThreadUnread = { threadId: string; threadType: 'dm' | 'group'; count: number; mentions: number }
+
+const EMPTY: ChatUnread = { total: 0, mentions: 0, mutedUnread: 0, byThreadType: { dm: 0, group: 0 }, threads: [] }
+
+/** As many as the DMs and Huddle lists read (getPlatformChatThreads), in the same order. */
+const MAX_THREADS = 100
 
 /**
  * How many unread messages this person has across their DMs and huddles.
@@ -54,9 +62,10 @@ export async function getChatUnread(userId: string | null | undefined): Promise<
 
   try {
     const memberships = await prisma.platformChatThreadMember.findMany({
-      where: { userId, isBlocked: false },
+      where: { userId, isBlocked: false, thread: { threadType: { in: ['dm', 'group'] } } },
       select: { threadId: true, lastReadAt: true, isMuted: true, thread: { select: { threadType: true } } },
-      take: 200,
+      orderBy: { thread: { lastMessageAt: 'desc' } },
+      take: MAX_THREADS,
     })
 
     if (memberships.length === 0) return EMPTY
@@ -73,6 +82,10 @@ export async function getChatUnread(userId: string | null | undefined): Promise<
         ON message."threadId" = membership."threadId" AND message."createdAt" > membership."readAt"
       WHERE message."senderUserId" <> ${userId}
         AND (NOT message."isPrivate" OR message."visibleToUserId" = ${userId})
+        AND NOT EXISTS (
+          SELECT 1 FROM platform_blocked_users AS block
+          WHERE block."blockerUserId" = ${userId} AND block."blockedUserId" = message."senderUserId"
+        )
       GROUP BY membership."threadId"
     `)
     const countByThread = new Map(counts.map((count) => [count.threadId, count]))
@@ -81,6 +94,7 @@ export async function getChatUnread(userId: string | null | undefined): Promise<
     let mentions = 0
     let mutedUnread = 0
     const byThreadType = { dm: 0, group: 0 }
+    const threads: ThreadUnread[] = []
 
     for (const membership of memberships) {
       const counts = countByThread.get(membership.threadId)
@@ -91,13 +105,15 @@ export async function getChatUnread(userId: string | null | undefined): Promise<
         continue
       }
 
+      const kind = membership.thread?.threadType
+      if (kind !== 'dm' && kind !== 'group') continue
       total += count
       mentions += Number(counts.mentions)
-      const kind = membership.thread?.threadType
-      if (kind === 'dm' || kind === 'group') byThreadType[kind] += count
+      byThreadType[kind] += count
+      threads.push({ threadId: membership.threadId, threadType: kind, count, mentions: Number(counts.mentions) })
     }
 
-    return { total, mentions, mutedUnread, byThreadType }
+    return { total, mentions, mutedUnread, byThreadType, threads }
   } catch {
     return EMPTY
   }

@@ -1,29 +1,10 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { ensureMatchupThreadsForUser } from '@/lib/chat-core/matchupThreads'
+import { after, NextRequest, NextResponse } from 'next/server'
+import { refreshMatchupRooms } from '@/lib/chat-core/matchupThreads'
 import { resolvePlatformUser } from '@/lib/platform/current-user'
 import { createPlatformThread, getPlatformChatThreads } from '@/lib/platform/chat-service'
 import { hasBlockBetween, resolveConversationSafetyForUser } from '@/lib/moderation'
 import { prisma } from '@/lib/prisma'
 import { chatRateLimitResponse } from '@/lib/chat-core/chatRateLimits'
-
-/**
- * The season and week matchup rooms should be created for.
- *
- * Returns null rather than guessing: creating rooms for the wrong week would
- * put two people in a conversation about a game they are not playing.
- */
-async function getNflStateForMatchupRooms(): Promise<{ season: number; week: number } | null> {
-  try {
-    const { getNflState } = await import('@/lib/sleeper-client')
-    const state = await getNflState()
-    const season = Number(state?.season)
-    const week = Number(state?.week)
-    if (!Number.isFinite(season) || !Number.isFinite(week) || week < 1) return null
-    return { season, week }
-  } catch {
-    return null
-  }
-}
 
 /** One neutral answer for every block refusal: it names nobody and says nothing about direction. */
 const CONVERSATION_NOT_AVAILABLE = "You can't start a conversation with this person."
@@ -34,22 +15,25 @@ export async function GET() {
     return NextResponse.json({ status: 'ok', threads: [] })
   }
 
-  /*
-   * Make sure this week's matchup rooms exist before listing. Folded into the
-   * read the drawer already makes rather than given a cron: it is idempotent
-   * through its own index, and it never throws.
-   *
-   * The week comes from the NFL state the app already tracks; a wrong week would
-   * silently create rooms nobody is playing in.
-   */
-  const state = await getNflStateForMatchupRooms()
-  if (state) {
-    await ensureMatchupThreadsForUser(user.appUserId, state)
+  const appUserId = user.appUserId
+  let threads: Awaited<ReturnType<typeof getPlatformChatThreads>>
+  try {
+    threads = (await resolveConversationSafetyForUser(appUserId, await getPlatformChatThreads(appUserId))).threads
+  } catch (e) {
+    /*
+     * 🛑 SAY THE READ FAILED. An empty list here is drawn as "No DMs yet.", which tells somebody with
+     * a year of messages that they are gone. Same words as the messages read inside a thread.
+     */
+    console.error('[shared/chat/threads] list read failed', e instanceof Error ? e.name : 'unknown')
+    return NextResponse.json(
+      { error: 'Messages are temporarily unavailable. Try again in a moment.' },
+      { status: 503 },
+    )
   }
 
-  const threads = await getPlatformChatThreads(user.appUserId)
-  const resolved = await resolveConversationSafetyForUser(user.appUserId, threads)
-  return NextResponse.json({ status: 'ok', threads: resolved.threads })
+  // This week's matchup rooms, once the answer is on its way — see refreshMatchupRooms.
+  after(() => refreshMatchupRooms(appUserId))
+  return NextResponse.json({ status: 'ok', threads })
 }
 
 export async function POST(req: NextRequest) {

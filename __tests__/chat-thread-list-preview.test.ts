@@ -22,6 +22,7 @@ const db = vi.hoisted(() => ({
   blocks: [] as Row[],
   memberFindManyArgs: [] as any[],
   countCalls: 0,
+  listFails: false,
 }))
 
 function matches(row: Row | null | undefined, where: any): boolean {
@@ -109,6 +110,7 @@ vi.mock('@/lib/prisma', () => ({
     platformChatThreadMember: {
       findMany: vi.fn(async (args: any) => {
         db.memberFindManyArgs.push(args)
+        if (db.listFails) throw new Error('db down')
         return db.members
           .filter((m) => matches(m, args.where))
           .map((m) => ({ ...m, thread: buildThread(db.threads.find((t) => t.id === m.threadId)!, args.include.thread.include) }))
@@ -120,9 +122,11 @@ vi.mock('@/lib/prisma', () => ({
       }),
     },
     platformChatMessage: {
-      count: vi.fn(async (args: any) => {
+      groupBy: vi.fn(async (args: any) => {
         db.countCalls += 1
-        return db.messages.filter((m) => matches(m, args.where)).length
+        const n = new Map<string, number>()
+        for (const m of db.messages) if (matches(m, args.where)) n.set(m.threadId, (n.get(m.threadId) ?? 0) + 1)
+        return [...n].map(([threadId, all]) => ({ threadId, _count: { _all: all } }))
       }),
     },
   },
@@ -177,6 +181,7 @@ beforeEach(() => {
   db.blocks = []
   db.memberFindManyArgs = []
   db.countCalls = 0
+  db.listFails = false
 })
 
 async function listById() {
@@ -331,8 +336,30 @@ describe('what the row needs', () => {
 
   it('reads every row in ONE list query, whatever the thread count', async () => {
     db.messages = [message('dm1', 'jo', 'a', 10), message('hud', 'kai', 'b', 10)]
-    await listById()
+    const { dm1, hud } = await listById()
     expect(db.memberFindManyArgs).toHaveLength(1)
+    // It was one count per conversation, on a list read every 8 seconds.
+    expect(db.countCalls).toBe(1)
+    expect([dm1.unreadCount, hud.unreadCount]).toEqual([1, 1])
+  })
+
+  it('counts each conversation from its own last read, and nothing at all when everything is read', async () => {
+    db.messages = [message('dm1', 'jo', 'old', 10), message('dm1', 'jo', 'new', 20), message('hud', 'kai', 'b', 10)]
+    db.members.find((m) => m.id === 'a')!.lastReadAt = at(15)
+    db.members.find((m) => m.id === 'c')!.lastReadAt = null
+    let list = await listById()
+    expect([list.dm1.unreadCount, list.hud.unreadCount]).toEqual([1, 1])
+
+    db.countCalls = 0
+    for (const id of ['a', 'c']) db.members.find((m) => m.id === id)!.lastReadAt = at(59)
+    list = await listById()
+    expect([list.dm1.unreadCount, list.hud.unreadCount]).toEqual([0, 0])
+    expect(db.countCalls).toBe(0)
+  })
+
+  it('🛑 a list that could not be read is an error, never a different or an empty list', async () => {
+    db.listFails = true
+    await expect(getPlatformChatThreads('me')).rejects.toThrow()
   })
 
   it('🛑 the unread count does not count what the viewer cannot read', async () => {

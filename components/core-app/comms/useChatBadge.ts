@@ -38,10 +38,18 @@ export function readChatBadge(body: unknown): ChatBadgeCounts | null {
   return { unread, mentions }
 }
 
-export function useChatBadge(initialUnread: number, initialMentions: number, drawerOpen: boolean): ChatBadgeCounts {
+/** `onRead` gets each good answer whole: the dock keeps its `places` for the drawer's unread list. */
+export function useChatBadge(
+  initialUnread: number,
+  initialMentions: number,
+  drawerOpen: boolean,
+  onRead?: (body: unknown) => void,
+): ChatBadgeCounts {
   const [counts, setCounts] = useState<ChatBadgeCounts>({ unread: initialUnread, mentions: initialMentions })
   const stopped = useRef(false)
   const wasOpen = useRef(drawerOpen)
+  const onReadRef = useRef(onRead)
+  onReadRef.current = onRead
 
   useEffect(() => {
     setCounts({ unread: initialUnread, mentions: initialMentions })
@@ -56,8 +64,11 @@ export function useChatBadge(initialUnread: number, initialMentions: number, dra
         return
       }
       if (!res.ok) return
-      const next = readChatBadge(await res.json())
-      if (next) setCounts(next)
+      const body: unknown = await res.json()
+      const next = readChatBadge(body)
+      if (!next) return
+      setCounts(next)
+      onReadRef.current?.(body)
     } catch {
       /* keep the last number */
     }

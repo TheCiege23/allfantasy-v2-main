@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic'
  * the chat bubble count issues"). The badge was computed only when a /core page rendered, so it moved
  * on navigation or a 2-minute refresh at best.
  *
- *   GET                                   → { total, mentions, dm, league, chimmy }
+ *   GET                                   → { total, mentions, dm, league, chimmy, places }
  *   POST { scope: 'league', leagueId }    → that league's chat is read now (must be a member)
  *   POST { scope: 'chimmy' }              → Chimmy's weekly checks are seen
  */
