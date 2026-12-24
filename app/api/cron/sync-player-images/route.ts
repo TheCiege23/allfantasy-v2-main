@@ -47,6 +47,7 @@ import {
   TEAM_IMAGE_TYPE_LOGO,
   writePrimaryTeamImage,
 } from "@/lib/sport-teams/teamImageStore";
+import { PhotoSweep } from "@/lib/providers/theSportsDbSweep";
 import { recordSyncJobRun } from "@/lib/production-health/syncJobRunTelemetry";
 import { backfillCanonicalPlayers } from "@/lib/canonical/backfillCanonical";
 
@@ -137,6 +138,11 @@ const FANTASY_POSITIONS_BY_SPORT: Record<string, string[]> = {
 const TIME_BUDGET_MS = 240_000;
 /** Courtesy delay between provider lookups, matching the script this replaces. */
 const PROVIDER_DELAY_MS = 250;
+/**
+ * How long an old photo rests after no source had a newer one. Without it the refresh pass, which takes the
+ * oldest first, re-asked about the same photos every night and never reached the ones behind them.
+ */
+const KEPT_PHOTO_REST_MS = 7 * 86_400_000;
 
 /*
  * WHERE THE FILL PASS LEFT OFF, PER SPORT. Every run resumes here; until 2026-12-24 only a
@@ -177,8 +183,15 @@ interface PassSummary {
   lastAttemptedId?: string;
   considered: number;
   resolved: number;
+  /** Every player tried who ended with no usable photo: `noPhoto`, `unanswered`, and photos refused as someone else's. */
   failed: number;
   timedOut: boolean;
+  /** Every source answered and none has a photo of this player. */
+  noPhoto?: number;
+  /** A source refused, failed or was out of requests, so nobody can say whether a photo exists. */
+  unanswered?: number;
+  /** Refresh only: no source had a newer photo, so the old one stays. It used to count as `resolved`. */
+  kept?: number;
 }
 
 /** A canonical player as this route needs it. `id` is `Player.id`. */
@@ -293,26 +306,32 @@ async function resolveBatch(
   players: CanonicalPlayerRow[],
   sport: string,
   deadline: number,
+  sweep: PhotoSweep,
   opts: { skipCache: boolean },
 ): Promise<PassSummary> {
-  const summary: PassSummary = {
+  const summary = {
     considered: players.length,
     resolved: 0,
     failed: 0,
     timedOut: false,
-  };
+    noPhoto: 0,
+    unanswered: 0,
+    kept: 0,
+  } as PassSummary & { noPhoto: number; unanswered: number; kept: number };
   if (players.length === 0) return summary;
 
   const resolver = await createBatchPlayerHeadshotResolver({ sport });
 
   for (const player of players) {
-    if (Date.now() > deadline) {
+    if (Date.now() > deadline || sweep.stopped === "out_of_time") {
       summary.timedOut = true;
       break;
     }
+    if (sweep.stopped) break;
 
+    let answered = true;
     try {
-      const result = await resolver.resolve({
+      const { result, unanswered } = await sweep.lookup(() => resolver.resolve({
         name: player.name,
         sport: player.sport,
         team: player.team,
@@ -321,18 +340,33 @@ async function resolveBatch(
         // Lets the Sleeper tier bind his own thumbnail instead of matching a name.
         externalIds: { sleeperId: ownSleeperId(player) },
         skipCache: opts.skipCache,
-      });
+      }));
+      answered = !unanswered.has("thesportsdb");
+      // Cut off mid-lookup: he was not really tried, so he is not counted and the next run starts with him.
+      if (!answered && (!result.imageUrl || result.servedStale) && sweep.stopped === "out_of_time") {
+        summary.timedOut = true;
+        break;
+      }
 
-      if (result.imageUrl && await isVerifiedResolution(player, result)) {
+      const verified = Boolean(result.imageUrl) && await isVerifiedResolution(player, result);
+      if (verified) {
         await prisma.player.update({
           where: { id: player.id },
           data: { imageUrl: result.imageUrl, lastSeenAt: new Date() },
         });
-        await mirrorToLegacy(player, result.imageUrl);
+        await mirrorToLegacy(player, result.imageUrl!);
+      }
+      const oldPhotoOnly = opts.skipCache && result.servedStale === true;
+      if (verified && !oldPhotoOnly) {
         summary.resolved++;
+      } else if (oldPhotoOnly && answered) {
+        summary.kept++;
+        await restKeptPhoto(player.id);
       } else {
         // A rejected/unpersisted candidate is not photo coverage.
         summary.failed++;
+        if (unanswered.size > 0) summary.unanswered++;
+        else if (!result.imageUrl) summary.noPhoto++;
       }
     } catch (err) {
       summary.failed++;
@@ -342,11 +376,25 @@ async function resolveBatch(
       );
     }
 
-    summary.lastAttemptedId = player.id;
+    // The bookmark only passes players TheSportsDB answered for, so an outage does not cost them their turn.
+    if (answered) summary.lastAttemptedId = player.id;
     await sleep(PROVIDER_DELAY_MS);
   }
 
   return summary;
+}
+
+/** Puts a photo nobody could improve on at the back of the refresh queue. Best effort. */
+async function restKeptPhoto(playerId: string): Promise<void> {
+  const now = new Date();
+  try {
+    await prisma.playerImage.updateMany({
+      where: { playerId, imageType: PLAYER_IMAGE_TYPE_HEADSHOT, isPrimary: true, expiresAt: { lt: now } },
+      data: { expiresAt: new Date(now.getTime() + KEPT_PHOTO_REST_MS) },
+    });
+  } catch (err) {
+    console.warn("[cron/sync-player-images] kept photo not rested:", err instanceof Error ? err.message : String(err));
+  }
 }
 
 /**
@@ -511,6 +559,7 @@ async function handle(req: NextRequest) {
 
   const startedAt = Date.now();
   const deadline = startedAt + TIME_BUDGET_MS;
+  const sweep = new PhotoSweep(deadline);
 
   try {
     const doPlayers = scope === "all" || scope === "players";
@@ -529,7 +578,7 @@ async function handle(req: NextRequest) {
        * still issue its database queries and its provider calls before
        * discovering there is no time to use the results.
        */
-      if (Date.now() > deadline) break;
+      if (Date.now() > deadline || sweep.stopped) break;
       // A profile-only import populates SportsPlayer, while the image resolver requires
       // canonical Player ids. Reuse the existing deterministic backfill before resolving.
       // No provider requests or schema changes happen during this bounded DB pass.
@@ -670,16 +719,16 @@ async function handle(req: NextRequest) {
             timedOut: false,
           };
         } else {
-          const wrongFirst = await resolveBatch(wrongPlayers, sport, deadline, {
+          const wrongFirst = await resolveBatch(wrongPlayers, sport, deadline, sweep, {
             skipCache: true,
           });
-          fill = await resolveBatch(missing, sport, deadline, {
+          fill = await resolveBatch(missing, sport, deadline, sweep, {
             skipCache: false,
           });
           if (fill.lastAttemptedId) {
             await savePhotoCursor(sport, advancePhotoSweepCursor(savedCursor, priority.map(p => p.id), missing.map(p => p.id), fill.lastAttemptedId));
           }
-          const rest = await resolveBatch(stalePlayers, sport, deadline, {
+          const rest = await resolveBatch(stalePlayers, sport, deadline, sweep, {
             skipCache: true,
           });
           refresh = {
@@ -687,6 +736,9 @@ async function handle(req: NextRequest) {
             resolved: wrongFirst.resolved + rest.resolved,
             failed: wrongFirst.failed + rest.failed,
             timedOut: wrongFirst.timedOut || rest.timedOut,
+            noPhoto: (wrongFirst.noPhoto ?? 0) + (rest.noPhoto ?? 0),
+            unanswered: (wrongFirst.unanswered ?? 0) + (rest.unanswered ?? 0),
+            kept: (wrongFirst.kept ?? 0) + (rest.kept ?? 0),
           };
         }
       }
@@ -703,10 +755,15 @@ async function handle(req: NextRequest) {
         resolved:
           acc.resolved + s.players.fill.resolved + s.players.refresh.resolved,
         failed: acc.failed + s.players.fill.failed + s.players.refresh.failed,
+        noPhoto: acc.noPhoto + (s.players.fill.noPhoto ?? 0) + (s.players.refresh.noPhoto ?? 0),
+        unanswered: acc.unanswered + (s.players.fill.unanswered ?? 0) + (s.players.refresh.unanswered ?? 0),
+        kept: acc.kept + (s.players.refresh.kept ?? 0),
         teamLogos: acc.teamLogos + s.teams.resolved,
       }),
-      { resolved: 0, failed: 0, teamLogos: 0 },
+      { resolved: 0, failed: 0, noPhoto: 0, unanswered: 0, kept: 0, teamLogos: 0 },
     );
+    // "out_of_time" is already reported per pass below; these two mean the provider stopped us.
+    const providerStop = sweep.stopped === "rate_limited" || sweep.stopped === "unavailable" ? sweep.stopped : null;
 
     /*
      * Recorded whether or not any image resolved. A sweep that resolves nothing because every
@@ -725,7 +782,10 @@ async function handle(req: NextRequest) {
          * freshness probe cannot see on its own.
          */
         warnings: [
-          ...(perSport.length < sports.length
+          ...(providerStop
+            ? [`TheSportsDB ${providerStop}: photo lookups stopped after ${perSport.length}/${sports.length} sports`]
+            : []),
+          ...(perSport.length < sports.length && !providerStop
             ? [`budget stopped after ${perSport.length}/${sports.length} sports`]
             : []),
           ...perSport
@@ -739,7 +799,11 @@ async function handle(req: NextRequest) {
               return `${s.sport}: ran out of budget during ${passes.join("+")}`
             }),
         ],
-        metadata: { scope, limit, dryRun, failed: totals.failed },
+        metadata: {
+          scope, limit, dryRun,
+          failed: totals.failed, noPhoto: totals.noPhoto, unanswered: totals.unanswered, kept: totals.kept,
+          unansweredBy: sweep.unansweredBy, providerStop,
+        },
       },
       Date.now() - startedAt,
     );
@@ -754,6 +818,8 @@ async function handle(req: NextRequest) {
       scope,
       limit,
       totals,
+      unansweredBy: sweep.unansweredBy,
+      providerStop,
       bySport: perSport,
       durationMs: Date.now() - startedAt,
       timestamp: new Date().toISOString(),

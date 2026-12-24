@@ -602,10 +602,10 @@ export function buildNflRedraftProductionProviderAdapters(): NflRedraftProductio
         const { buildTheSportsDbV1Url } = await import('@/lib/providers/theSportsDbUrls')
         const { extractTheSportsDbPlayerImages } = await import('@/lib/providers/theSportsDbFieldMaps')
         const apiKey = process.env.THESPORTSDB_API_KEY || process.env.SPORTSDB_API_KEY || '123'
+        const { theSportsDbJson } = await import('@/lib/providers/theSportsDbSweep')
         const url = buildTheSportsDbV1Url('searchPlayers', { apiKey, params: { p: request.playerName } })
-        const res = await fetch(url, { cache: 'no-store' })
-        if (!res.ok) return null
-        const payload = await res.json()
+        const payload = await theSportsDbJson(url, { cache: 'no-store' })
+        if (!payload) return null
         const matched = pickNflTheSportsDbHeadshotRow(payload, request)
         if (!matched) return null
         const images = extractTheSportsDbPlayerImages(matched)
