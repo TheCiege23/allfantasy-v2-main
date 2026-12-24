@@ -132,7 +132,7 @@ describe('queue-first autopick obeys the starter guard', () => {
  * no F slot (SF/PF) — so a manager's queued guard was skipped and only centers were auto-picked.
  */
 describe("a devy league's college draft is not a lineup draft: no starter guard", () => {
-  /** The NBA devy lineup as creation writes it (SportDefaultsRegistry DEVY_DYNASTY_ROSTER_DEFAULTS.NBA). */
+  /** An NBA devy lineup with combined spots. What creation writes is NbaRosterTemplates `devy`; any lineup does here. */
   const NBA_DEVY_SLOTS = [
     { slotName: 'G', allowedPositions: ['PG', 'SG'], starterCount: 2 },
     { slotName: 'F', allowedPositions: ['SF', 'PF'], starterCount: 2 },

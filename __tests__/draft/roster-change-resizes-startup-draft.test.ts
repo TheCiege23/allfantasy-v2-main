@@ -60,6 +60,7 @@ function dynastyTemplate(bench: number) {
 
 beforeEach(() => {
   h.updates = []
+  h.league = { isDynasty: true, leagueVariant: null, leagueType: 'dynasty', settings: {} }
   h.session = { status: 'pre_draft', draftModeLabel: null, rounds: 24 }
   h.configRounds = 25
 })
@@ -83,6 +84,34 @@ describe('a roster edit before a dynasty startup draft', () => {
     h.session.rounds = 25
     expect(await syncDraftRoundsToRoster('lg', { keepManualOverride: false })).toEqual({ synced: false, reason: 'unchanged' })
     expect(h.updates).toEqual([])
+  })
+})
+
+describe("a roster edit before a Devy league's pro draft", () => {
+  const nbaDevy = (bench: number) => {
+    h.slots = [
+      { slotName: 'PG', starterCount: 1 }, { slotName: 'C', starterCount: 2 }, { slotName: 'UTIL', starterCount: 3 },
+      { slotName: 'BN', benchCount: bench }, { slotName: 'IL', reserveCount: 3 }, { slotName: 'TAXI', taxiCount: 4 }, { slotName: 'DEVY', devyCount: 5 },
+    ]
+  }
+  const startup = (format: string, status = 'pending') => ({ startupCollegeDraft: { mode: 'separate', format, collegeRounds: 5, status } })
+
+  it('resizes it to starters + bench: the devy seats belong to the college draft', async () => {
+    nbaDevy(5)
+    h.league = { ...h.league, leagueType: 'devy', settings: startup('devy') }
+    h.session = { status: 'pre_draft', draftModeLabel: 'startup_pro', rounds: 12 }
+    expect(await syncDraftRoundsToRoster('lg', { keepManualOverride: false })).toMatchObject({ synced: true, rounds: 11 })
+    expect(h.session.rounds).toBe(11)
+  })
+
+  it('leaves a C2C pro draft, and the college draft itself, at their own rounds', async () => {
+    nbaDevy(5)
+    h.league = { ...h.league, leagueType: 'c2c', settings: startup('c2c') }
+    h.session = { status: 'pre_draft', draftModeLabel: 'startup_pro', rounds: 9 }
+    expect(await syncDraftRoundsToRoster('lg', { keepManualOverride: false })).toEqual({ synced: false, reason: 'not_startup_draft' })
+    h.league = { ...h.league, leagueType: 'devy', settings: startup('devy', 'open') }
+    h.session = { status: 'pre_draft', draftModeLabel: 'college', rounds: 5 }
+    expect(await syncDraftRoundsToRoster('lg', { keepManualOverride: false })).toEqual({ synced: false, reason: 'not_startup_draft' })
   })
 })
 

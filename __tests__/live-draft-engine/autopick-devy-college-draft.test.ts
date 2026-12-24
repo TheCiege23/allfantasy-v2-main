@@ -73,7 +73,7 @@ vi.setConfig({ testTimeout: 60000 })
 
 import { submitBestAvailableAutopickForExpiredTimer } from '@/lib/live-draft-engine/autopickBestAvailableSubmit'
 
-/** The NBA devy lineup as creation writes it (SportDefaultsRegistry DEVY_DYNASTY_ROSTER_DEFAULTS.NBA). */
+/** An NBA devy lineup with combined spots. What creation writes is NbaRosterTemplates `devy`; any lineup does here. */
 const NBA_DEVY_SLOTS = [
   { slotName: 'G', allowedPositions: ['PG', 'SG'], starterCount: 2 },
   { slotName: 'F', allowedPositions: ['SF', 'PF'], starterCount: 2 },
