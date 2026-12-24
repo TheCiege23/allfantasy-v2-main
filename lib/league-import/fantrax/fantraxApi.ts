@@ -952,7 +952,7 @@ export type FantraxSeasonPosition = {
  * about.
  */
 export function resolveFantraxSeasonPosition(
-  info: FantraxLeagueInfo,
+  info: Pick<FantraxLeagueInfo, 'scoringPeriods'>,
   now: Date = new Date(),
 ): FantraxSeasonPosition | null {
   const periods = (info.scoringPeriods ?? [])
@@ -979,7 +979,10 @@ export function resolveFantraxSeasonPosition(
   const live = periods.find(
     (p) => (!Number.isFinite(p.start) || t >= p.start) && (!Number.isFinite(p.end) || t <= p.end),
   )
-  const current = live ?? last
+  // Fantrax's periods end a second before the next one starts (18:59:59, then 19:00:00). Inside that second
+  // no period is live, and the answer is the one that just ended, not the last of the season.
+  const started = periods.filter((p) => t >= p.start)
+  const current = live ?? started[started.length - 1] ?? last
   return { period: current.number, state: 'in_progress', scoredThrough: current.number }
 }
 

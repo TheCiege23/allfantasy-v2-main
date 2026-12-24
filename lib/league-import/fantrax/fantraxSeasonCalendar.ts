@@ -11,10 +11,11 @@
  * Two parts: the pure rule, and the correction for seasons that already exist. The correction reads only
  * what the import stored and never calls Fantrax, so it works while Fantrax's API refuses us.
  *
- * ⚠ THE WEEK IS NOT TOUCHED. An imported season's `currentWeek` is resolved at read time
- * (`lib/season-week/effectiveRedraftWeek.ts`), so nothing here maintains it.
+ * ⚠ THE STORED WEEK IS NOT TOUCHED. An imported season's `currentWeek` is resolved at read time
+ * (`lib/season-week/effectiveRedraftWeek.ts`, and `storedFantraxPeriod` below), so nothing here maintains it.
  */
 import { prisma } from '@/lib/prisma'
+import { resolveFantraxSeasonPosition, type FantraxLeagueInfo } from '@/lib/league-import/fantrax/fantraxApi'
 import { DAILY_SPORT_SEASON_SHAPE, playoffStartWeekFor, type DailySeasonSport } from '@/lib/sportConfig/dailySportSeasonShape'
 
 /** `League.playoffStartWeek`'s `@default` in prisma/schema.prisma. On a Fantrax import it means "nobody said". */
@@ -62,6 +63,37 @@ export function fantraxDailySeasonCalendar(input: FantraxSeasonCalendarInput): F
 
   const totalWeeks = Math.max(last ?? DAILY_SPORT_SEASON_SHAPE[sport].totalWeeks, playoffStart ?? 1)
   return { totalWeeks, playoffStartWeek: playoffStart ?? totalWeeks + 1 }
+}
+
+/**
+ * The scoring period an imported Fantrax league is in, from the period dates stored on the league.
+ *
+ * ⚠ THIS IS NOT THE SPORT'S WEEK. Sport weeks count from the sport's opening night, and a Fantrax league
+ * can start later. Measured 2026-12-24, in NBA week 10: one league was in its period 9 and another in its
+ * period 8. Show this week and compare it with the league's own playoff start; keep the sport's week for
+ * looking up player projections, which are stored by it.
+ *
+ * Null when the league is not Fantrax or is official on AllFantasy, `settings` belongs to another season, or
+ * no dates are stored. The caller keeps the sport's week.
+ */
+export function storedFantraxPeriod(
+  league: { platform: string | null; season: number | null; settings: unknown } | null | undefined,
+  season: number,
+  now: Date = new Date(),
+): number | null {
+  if (league?.platform?.toLowerCase() !== 'fantrax' || league.season !== season) return null
+  const settings = league.settings as {
+    fantrax_settings?: { scoringPeriods?: unknown } | null
+    switching?: { official?: unknown } | null
+  } | null
+  if (settings?.switching?.official != null) return null
+  const scoringPeriods = settings?.fantrax_settings?.scoringPeriods
+  if (!Array.isArray(scoringPeriods)) return null
+  // Undated periods would all read as "live" and answer 1 for the whole season.
+  const dated = (scoringPeriods as NonNullable<FantraxLeagueInfo['scoringPeriods']>).filter(
+    (p) => Number.isFinite(Date.parse(p?.startDate ?? '')) && Number.isFinite(Date.parse(p?.endDate ?? '')),
+  )
+  return resolveFantraxSeasonPosition({ scoringPeriods: dated }, now)?.period ?? null
 }
 
 interface StoredSeasonRow {
