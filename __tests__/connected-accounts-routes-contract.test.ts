@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { generateKeyPairSync } from "node:crypto"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const getServerSessionMock = vi.hoisted(() => vi.fn())
 const authAccountFindManyMock = vi.hoisted(() => vi.fn())
@@ -95,5 +96,50 @@ describe("Connected accounts route contracts", () => {
         provider: { in: ["google"] },
       },
     })
+  })
+})
+
+/** Settings must not offer Connect Apple when the server could not carry it out. */
+describe("whether Apple is offered follows the key, not just the setting being filled in", () => {
+  const goodKey = generateKeyPairSync("ec", { namedCurve: "P-256" })
+    .privateKey.export({ type: "pkcs8", format: "pem" })
+    .toString()
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    getServerSessionMock.mockResolvedValue({ user: { id: "u1" } })
+    authAccountFindManyMock.mockResolvedValue([])
+    authAccountDeleteManyMock.mockResolvedValue({ count: 1 })
+    appUserFindUniqueMock.mockResolvedValue({ passwordHash: "hash", passwordSetAt: new Date("2026-05-01") })
+    vi.stubEnv("APPLE_CLIENT_ID", "ai.allfantasy.web")
+    vi.stubEnv("APPLE_TEAM_ID", "TEAMID1234")
+    vi.stubEnv("APPLE_KEY_ID", "KEYID56789")
+    vi.stubEnv("APPLE_CLIENT_SECRET", "")
+  })
+  afterEach(() => vi.unstubAllEnvs())
+
+  const appleIn = async (res: Response) =>
+    ((await res.json()) as { providers: Array<{ id: string; configured: boolean }> }).providers.find((p) => p.id === "apple")
+      ?.configured
+
+  const list = async () => appleIn(await (await import("@/app/api/user/connected-accounts/route")).GET())
+  const disconnect = async (id: string) =>
+    appleIn(
+      await (await import("@/app/api/user/connected-accounts/[providerId]/route")).DELETE(
+        new Request(`http://localhost/api/user/connected-accounts/${id}`),
+        { params: { providerId: id } } as any
+      )
+    )
+
+  it.each([
+    ["a readable key", goodKey, true],
+    ["a key that cannot be read", "KEYID56789", false],
+  ])("%s", async (_name, key, offered) => {
+    vi.stubEnv("APPLE_PRIVATE_KEY", key)
+    expect(await list()).toBe(offered)
+    // Nothing linked, then something linked: the two answers the disconnect route can give.
+    expect(await disconnect("google")).toBe(offered)
+    authAccountFindManyMock.mockResolvedValue([{ provider: "google" }])
+    expect(await disconnect("google")).toBe(offered)
   })
 })

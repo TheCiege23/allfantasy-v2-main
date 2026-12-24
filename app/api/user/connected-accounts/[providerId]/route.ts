@@ -1,4 +1,4 @@
-import { hasAppleSignInCredentials } from "@/lib/auth/appleSignInEnv"
+import { isAppleSignInReady } from "@/lib/auth/appleClientSecret"
 import { NextResponse, type NextRequest } from "next/server"
 import { getServerSession } from "next-auth"
 import { getToken } from "next-auth/jwt"
@@ -156,7 +156,7 @@ export async function DELETE(
           : id === "spotify"
             ? !!(process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET)
           : id === "apple"
-            ? hasAppleSignInCredentials()
+            ? isAppleSignInReady()
             : false,
         linked,
         disconnectable,
@@ -200,7 +200,7 @@ export async function DELETE(
         : id === "spotify"
           ? !!(process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET)
         : id === "apple"
-          ? hasAppleSignInCredentials()
+          ? isAppleSignInReady()
           : false,
       linked,
       disconnectable,
