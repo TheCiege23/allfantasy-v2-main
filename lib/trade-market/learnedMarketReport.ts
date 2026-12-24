@@ -16,7 +16,7 @@ import {
 } from './learnedInGrades'
 import { describeHoldout, HOLDOUT_CACHE_KEY, holdoutRowsOf, learnedMarketHolds, type HoldoutVerdict } from './holdoutCheck'
 import { NEED_MARKET_CACHE_KEY, PICK_MARKET_CACHE_KEY, POSTURE_MARKET_CACHE_KEY } from './formatMarkets'
-import { nextDraftYear, type PickClassValue } from './pickMarketLearner'
+import { nextDraftYear, type PickRoundMarket } from './pickMarketLearner'
 import type { PosturePremium } from './postureMarketLearner'
 import type { NeedPremium } from './needMarketLearner'
 import type { BoardSportMarket } from './boardSportLearner'
@@ -44,7 +44,6 @@ const BOOK_LABELS: Record<string, string> = {
 export const bookLabel = (key: string) => BOOK_LABELS[key] ?? key
 
 const ORDINAL = ['', '1st', '2nd', '3rd', '4th']
-const HORIZON = ['Next draft', 'The draft after', 'Two or more out']
 
 export type SwitchState = { env: string; on: boolean; what: string }
 export type TableStatus = {
@@ -57,7 +56,7 @@ export type TableStatus = {
 }
 export type ReportRow = {
   label: string
-  /** The measured move in percent (pick: learned vs curve), or null when nothing could be measured. */
+  /** The measured move in percent (pick: over its list price), or null when nothing could be measured. */
   pct: number | null
   detail: string
   effectiveSample: number
@@ -127,27 +126,23 @@ export function summarizeLearnedMarket(raw: RawDocs, env: NodeJS.ProcessEnv, now
   }
   const draft = nextDraftYear(now)
 
-  const picks: ReportBook[] = booksIn<PickClassValue>(raw.picks, 'classes').map(({ book, rows, rest }) => {
-    const warnings: string[] = []
-    if (rest.roundsOrdered === false) warnings.push('A later round came out worth more than an earlier one in the same draft — read those rows before trusting them.')
-    if (rest.horizonsOrdered === false) warnings.push('A farther draft came out worth more than a nearer one for the same round.')
-    return {
-      book,
-      label: bookLabel(book),
-      tradesUsed: typeof rest.tradesUsed === 'number' ? rest.tradesUsed : null,
-      warnings,
-      rows: rows.map((c) => ({
-        label: `${ORDINAL[c.round] ?? `Round ${c.round}`} · ${HORIZON[c.horizon] ?? `+${c.horizon}`}`,
-        pct: c.prior > 0 && Number.isFinite(c.learned) ? round1((c.learned / c.prior - 1) * 100) : null,
-        detail: `curve ${Math.round(c.prior)} → learned ${Math.round(c.learned)}`,
-        effectiveSample: round1(c.effectiveSample),
-        trades: c.trades,
-        published: c.published,
-        note: c.note,
-        gradeSays: learnedPickAdjustment(tables, book, `${draft + c.horizon} ${ORDINAL[c.round]}`, 12, now)?.reason ?? null,
-      })),
-    }
-  })
+  // Rows stored before 2026-12-24 were measured against another price list and have no multiplier: not shown.
+  const picks: ReportBook[] = booksIn<PickRoundMarket>(raw.picks, 'classes').map(({ book, rows, rest }) => ({
+    book,
+    label: bookLabel(book),
+    tradesUsed: typeof rest.tradesUsed === 'number' ? rest.tradesUsed : null,
+    warnings: [],
+    rows: rows.filter((c) => Number.isFinite(c.multiplier)).map((c) => ({
+      label: `${ORDINAL[c.round] ?? `Round ${c.round}`}-round picks`,
+      pct: round1((c.multiplier - 1) * 100),
+      detail: `managers paid ${Math.round(c.multiplier * 100)}% of the list price`,
+      effectiveSample: round1(c.effectiveSample),
+      trades: c.trades,
+      published: c.published,
+      note: c.note,
+      gradeSays: learnedPickAdjustment(tables, book, `${draft} ${ORDINAL[c.round]}`, 12, now)?.reason ?? null,
+    })),
+  }))
 
   const posture: ReportBook[] = booksIn<PosturePremium>(raw.posture, 'premiums').map(({ book, rows, rest }) => ({
     book,

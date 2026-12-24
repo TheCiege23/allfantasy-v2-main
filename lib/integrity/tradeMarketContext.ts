@@ -13,8 +13,8 @@ import { parsePicks, type ParsedPick } from '@/lib/trade-market/pickMarketLearne
  *   HOW UNUSUAL   the share of audited trades across AllFantasy whose value gap was at least this wide.
  *   THE RECORDS   each side's record at the trade, from the context the live sync saved — a 7-2 team paying up for a
  *                 veteran is a different trade from a 2-7 team doing it, and the review should say which it was.
- *   THE PICKS     for a dynasty trade, what the AllFantasy pick market says picks like the ones sent cost, against the
- *                 curve the audit priced them on (`learnedInGrades.learnedPickAdjustment`, published entries only).
+ *   THE PICKS     for a dynasty trade, what managers paid for picks of that round over their list price, where that is
+ *                 published and has held on later trades (`learnedInGrades.learnedPickAdjustment`).
  *
  * Anything that cannot be read is left out, not guessed: a trade with no saved context has no records line, and a
  * redraft trade has no pick line. Read-only.

@@ -5,6 +5,8 @@ import {
   normalizeDeadlineWeek,
   resolveServerTradeWeek,
 } from '@/lib/trade-deadline/tradeDeadlineWindow'
+import { leagueDeadlineWeek } from '@/lib/trade-deadline/leagueDeadlineWeek'
+import { resolveLeagueTradeSettings } from '@/lib/league-trade-engine/tradeSettingsResolver'
 
 /**
  * The server's week for the trade deadline. Every collaborator is injected: the season row and the week
@@ -81,5 +83,50 @@ describe('normalizeDeadlineWeek', () => {
     expect(normalizeDeadlineWeek(10.7)).toBe(10)
     expect(normalizeDeadlineWeek(0)).toBeNull()
     expect(normalizeDeadlineWeek(null)).toBeNull()
+  })
+
+  it('🛑 99 is how the platforms store "trades never close", not a week: 187 leagues read "Week 99, 84 weeks left"', () => {
+    expect(normalizeDeadlineWeek(99)).toBeNull()
+    expect(normalizeDeadlineWeek('99')).toBeNull()
+    expect(normalizeDeadlineWeek(100)).toBeNull()
+    // An 82-game sport's late weeks are real.
+    expect(normalizeDeadlineWeek(26)).toBe(26)
+  })
+})
+
+describe('leagueDeadlineWeek: one rule for the engine and every page', () => {
+  const settings = (tradeDeadlineWeek: unknown) => ({ commissionerSettings: { tradeDeadlineWeek } })
+
+  it('an imported league follows its platform: the synced week, not the copy saved at import', () => {
+    expect(leagueDeadlineWeek({ platform: 'sleeper', settings: settings(11), tradeDeadlineWeek: 13 })).toBe(13)
+    // The platform lifted the deadline since the import.
+    expect(leagueDeadlineWeek({ platform: 'sleeper', settings: settings(11), tradeDeadlineWeek: 99 })).toBeNull()
+  })
+
+  it('a league AllFantasy runs keeps its commissioner\'s saved choice first', () => {
+    expect(leagueDeadlineWeek({ platform: 'manual', settings: settings(11), tradeDeadlineWeek: 13 })).toBe(11)
+    expect(leagueDeadlineWeek({ platform: 'manual', settings: {}, tradeDeadlineWeek: 13 })).toBe(13)
+  })
+
+  it('an import with nothing synced falls back to the saved copy; nothing at all is no deadline', () => {
+    expect(leagueDeadlineWeek({ platform: 'yahoo', settings: settings(10), tradeDeadlineWeek: null })).toBe(10)
+    expect(leagueDeadlineWeek({ platform: 'yahoo', settings: null, tradeDeadlineWeek: null })).toBeNull()
+  })
+
+  it('the trade engine closes trades on the week the pages print', () => {
+    for (const league of [
+      { platform: 'sleeper', settings: settings(11), tradeDeadlineWeek: 13 },
+      { platform: 'sleeper', settings: settings(11), tradeDeadlineWeek: 99 },
+      { platform: 'manual', settings: settings(11), tradeDeadlineWeek: 13 },
+    ]) expect(resolveLeagueTradeSettings(league as never).tradeDeadlineWeek ?? null).toBe(leagueDeadlineWeek(league))
+  })
+})
+
+/* The league page's own reader is inside a large client component; these two lines are what it used to be missing. */
+describe('the league page is told the deadline', () => {
+  it('🛑 the open league carries its week to the Trades tab, the side rail and the home vitals', async () => {
+    const source = (await import('node:fs')).readFileSync('app/league/[leagueId]/LeagueShell.tsx', 'utf8')
+    expect(source).toMatch(/^\s*tradeDeadlineWeek: extra\?\.tradeDeadlineWeek,/m)
+    expect(source).toMatch(/prismaLeagueToUserLeague\(league, \{[^}]*tradeDeadlineWeek: leagueDeadlineWeek\(league\)/)
   })
 })

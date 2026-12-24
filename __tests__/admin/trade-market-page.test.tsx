@@ -14,12 +14,19 @@ vi.mock('@/lib/prisma', () => ({
           ? {
               data: {
                 generatedAt: new Date(Date.now() - 3_600_000).toISOString(),
-                books: [{ book: 'DYNASTY:SUPERFLEX', tradesUsed: 900, roundsOrdered: true, horizonsOrdered: true, classes: [
-                  { key: '1:0', round: 1, horizon: 0, prior: 4000, learned: 4600, ratio: 1.15, effectiveSample: 61, trades: 88, published: true, value: 4600, note: 'measured' },
+                books: [{ book: 'DYNASTY:SUPERFLEX', tradesUsed: 900, classes: [
+                  { round: 1, multiplier: 1.15, effectiveSample: 61, trades: 88, published: true, note: 'measured' },
                 ] }],
               },
             }
-          : null,
+          : where.cacheKey.includes('holdout')
+            ? {
+                data: {
+                  generatedAt: new Date(Date.now() - 3_600_000).toISOString(), cutoff: '2025-09-01T00:00:00.000Z', sinceSeason: 2020,
+                  rows: [{ learner: 'picks', book: 'DYNASTY:SUPERFLEX', verdict: 'held', against: 'list_price', improvementPct: 5, trainTrades: 600, testTrades: 200, publishedRows: 1, flippedRows: 0 }],
+                },
+              }
+            : null,
     },
   },
 }))

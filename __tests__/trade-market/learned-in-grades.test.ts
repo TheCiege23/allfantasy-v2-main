@@ -32,10 +32,10 @@ const BOOK = 'DYNASTY:SUPERFLEX'
 const SF: MarketBook = { format: 'DYNASTY', qbFormat: 'SUPERFLEX' }
 
 const tables = (over: Partial<LearnedTables> = {}): LearnedTables => ({
-  // Next draft (2027) first-rounders: the curve says 4000, completed trades paid 4600.
+  // First-rounders: managers paid 115% of the list price.
   picks: new Map([[BOOK, [
-    { key: '1:0', published: true, value: 4600, prior: 4000, trades: 88 },
-    { key: '2:0', published: false, value: 2500, prior: 2000, trades: 9 },
+    { round: 1, published: true, multiplier: 1.15, trades: 88 },
+    { round: 2, published: false, multiplier: 1.25, trades: 9 },
   ] as never]]),
   need: new Map([[BOOK, [
     { position: 'TE', need: 'short', published: true, premiumPct: 11, trades: 140 },
@@ -78,7 +78,8 @@ describe('reading the stored tables', () => {
         findUnique: async ({ where }: { where: { cacheKey: string } }) => {
           asked.push(where.cacheKey)
           if (where.cacheKey === NEED_MARKET_CACHE_KEY) throw new Error('down')
-          return { data: { generatedAt: '2026-11-21T00:00:00Z', books: [{ book: BOOK, classes: [{ key: '1:0' }], premiums: [{ buyer: 'contend' }] }] } }
+          return { data: { generatedAt: '2026-11-21T00:00:00Z', books: [{ book: BOOK, classes: [{ round: 1 }], premiums: [{ buyer: 'contend' }] }],
+            rows: [{ learner: 'picks', book: BOOK, verdict: 'held', against: 'list_price' }] } }
         },
       },
     }
@@ -96,11 +97,18 @@ describe('reading the stored tables', () => {
 })
 
 describe('a learned pick value', () => {
-  it('a published class moves the pick by value ÷ curve, and says what it was measured on', () => {
+  it('a published round moves the pick by what managers paid over its list price, and says what it was measured on', () => {
     const a = learnedPickAdjustment(tables(), BOOK, '2027 1st', 12, NOW)!
     expect(a.kind).toBe('tradeMarket')
     expect(a.factor).toBeCloseTo(1.15, 6)
-    expect(a.reason).toMatch(/\+15%.*next draft.*88 completed trades/)
+    expect(a.reason).toMatch(/\+15%.*1st-round picks.*88 completed trades, against their list price/)
+    // Every season of a round alike: the chart itself prices the wait, so a farther 1st can never pass a nearer one.
+    expect(learnedPickAdjustment(tables(), BOOK, '2029 1st', 12, NOW)!.factor).toBe(a.factor)
+  })
+
+  it('🛑 a row stored before 2026-12-24 moves nothing: it was measured against another price list, and doubled real picks', () => {
+    const old = tables({ picks: new Map([[BOOK, [{ key: '2:1', round: 2, horizon: 1, published: true, value: 913, prior: 456, trades: 120 }] as never]]) })
+    expect(learnedPickAdjustment(old, BOOK, '2028 2nd', 12, NOW)).toBeNull()
   })
 
   it('nothing for an unpublished class, another book, a past draft or an unreadable label', () => {

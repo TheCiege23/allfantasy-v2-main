@@ -738,7 +738,7 @@ export function SettingsSubPanelBody({
           <Row label={t('lsPanel.gen.faabBudget')} value={waiverBudget != null ? String(waiverBudget) : '—'} />
           <Row label={t('lsPanel.playoffTeams')} value={playoffTeams != null ? String(playoffTeams) : '—'} />
           <Row label={t('lsPanel.gen.playoffStartWeek')} value={playoffStart != null ? String(playoffStart) : '—'} />
-          <Row label={t('lsPanel.gen.tradeDeadlineWeek')} value={tradeDl != null ? String(tradeDl) : '—'} />
+          <Row label={t('lsPanel.gen.tradeDeadlineWeek')} value={tradeDl == null || Number(tradeDl) >= 99 ? '—' : String(tradeDl)} />
           {sleeperSettingsHref ? (
             <SleeperLink href={sleeperSettingsHref}>{t('lsPanel.gen.openInSleeper')}</SleeperLink>
           ) : null}
