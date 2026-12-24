@@ -80,6 +80,13 @@ function dispatchAgainst(
   return new Promise((resolve, reject) => {
     let hits = 0
     const srv = http.createServer((req, res) => {
+      // The dispatcher asks which deployment is live before a job. That is not a job request; the
+      // swap behaviour it feeds is tested in cron-dispatch-worker-swap.test.ts.
+      if (req.url?.startsWith('/api/af-debug/')) {
+        res.writeHead(404)
+        res.end()
+        return
+      }
       hits += 1
       handler(req, res)
     })

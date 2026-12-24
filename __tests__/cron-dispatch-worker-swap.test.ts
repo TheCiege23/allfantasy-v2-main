@@ -1,152 +1,203 @@
+// @vitest-environment node
 import { spawn } from 'node:child_process'
+import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { firesAtMostOnceADay } from '../scripts/cron-dispatch.mjs'
-import { readCronSchedule } from '../scripts/cron-tier.mjs'
+import { GET as deployMarker } from '../app/api/af-debug/sha/route'
+// @ts-expect-error -- .mjs script, no types. Importing it fires nothing (`invokedDirectly` guard).
+import { RERUN_LOCKS, looksKilled, rerunDelayMs, rerunsAfterSwap } from '../scripts/cron-dispatch.mjs'
 
-/**
- * 2026-12-23: `/api/cron/import-player-game-stats?multiSport=1&days=2` started at 07:00:02, the worker
- * was redeployed at 07:00:51, the edge answered 502 after 50,542ms, and nothing ran the job again until
- * the next day. The 502 body below is the one that run logged.
+/*
+ * 2026-12-23: a worker deploy replaced the container 50 s into the 07:00 UTC multi-sport stats job.
+ * The dispatcher got Railway's 502, assumed the handler was still running, and nothing ran the job
+ * again until the next night. These run the REAL dispatcher against a server that plays the worker.
  */
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const DAILY_JOB = '/api/cron/import-player-game-stats?multiSport=1&days=2'
-const SIBLING = '/api/cron/import-schedules?sport=all'
-const EDGE_502 = '{"status":"error","code":502,"message":"Application failed to respond","request_id":"x"}'
 
-type Worker = { deployment: string | null; calls: string[] }
+const SCRIPT = path.resolve('scripts/cron-dispatch.mjs')
+const RAILWAY_DEAD = '{"status":"error","code":502,"message":"Application failed to respond","request_id":"x"}'
+const NIGHTLY = ['--path', '/api/cron/import-projections'] // daily, and registered once
+const MULTI_SPORT = '/api/cron/import-player-game-stats?multiSport=1&days=2'
 
-/** Runs the real dispatcher against a fake worker. `job` answers every cron request. */
+type Worker = { deployment: string; jobs: string[] }
+type OnJob = (args: { n: number; req: http.IncomingMessage; res: http.ServerResponse; worker: Worker }) => void
+
+function ok(res: http.ServerResponse) {
+  res.writeHead(200, { 'content-type': 'application/json' })
+  res.end('{"ok":true}')
+}
+function dead(res: http.ServerResponse, body = RAILWAY_DEAD) {
+  res.writeHead(502, { 'content-type': 'application/json' })
+  res.end(body)
+}
+
+/** `marker` answers the deployment question; by default the worker's current deployment. */
 function dispatch(
-  schedule: string,
-  job: (req: http.IncomingMessage, res: http.ServerResponse, worker: Worker) => void,
-  { edgeCutMs = 285_000, waitMs = 400, deployment = 'old' as string | null } = {},
-): Promise<{ calls: string[]; code: number | null; out: string }> {
+  onJob: OnJob,
+  args: string[] = NIGHTLY,
+  marker: (worker: Worker) => string | null = (w) => w.deployment,
+): Promise<{ jobs: string[]; code: number | null; out: string }> {
   return new Promise((resolve, reject) => {
-    const worker: Worker = { deployment, calls: [] }
+    const worker: Worker = { deployment: 'old', jobs: [] }
     const srv = http.createServer((req, res) => {
       if (req.url === '/api/af-debug/sha') {
-        res.end(JSON.stringify({ ok: true, deploymentId: worker.deployment }))
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, deploymentId: marker(worker) }))
         return
       }
-      worker.calls.push(req.url ?? '')
-      job(req, res, worker)
+      worker.jobs.push(req.url ?? '')
+      onJob({ n: worker.jobs.length, req, res, worker })
     })
     srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as { port: number }
-      const child = spawn(
-        process.execPath,
-        ['scripts/cron-dispatch.mjs', '--schedule', schedule, '--retry-window-ms', '100', '--swap-timing', `${edgeCutMs},${waitMs},50,50`],
-        { cwd: ROOT, env: { ...process.env, APP_URL: `http://127.0.0.1:${port}`, CRON_SECRET: 'test-secret-never-a-real-one' } },
-      )
+      const child = spawn(process.execPath, [SCRIPT, ...args, '--retry-window-ms', '100', '--rerun-settle-ms', '150'], {
+        env: {
+          ...process.env,
+          APP_URL: `http://127.0.0.1:${(srv.address() as { port: number }).port}`,
+          CRON_SECRET: 'test-secret-never-a-real-one',
+        },
+      })
       let out = ''
       child.stdout.on('data', (d) => { out += String(d) })
       child.stderr.on('data', (d) => { out += String(d) })
       child.on('error', reject)
       child.on('close', (code) => {
         srv.close()
-        resolve({ calls: worker.calls, code, out })
+        resolve({ jobs: worker.jobs, code, out })
       })
     })
   })
 }
 
-const count = (calls: string[], url: string) => calls.filter((c) => c === url).length
-const ok = (res: http.ServerResponse) => res.end('{"ok":true}')
-/** Answer after the job has been running longer than the fast-retry window. */
-const later = (fn: () => void) => setTimeout(fn, 300)
-
-describe('a daily job cut off by a worker redeploy', () => {
-  it('is run again once, and the other job on its schedule still runs once', async () => {
-    const { calls, code, out } = await dispatch('0 7 * * *', (req, res, worker) => {
-      if (req.url !== DAILY_JOB || worker.deployment === 'new') return void ok(res)
-      later(() => {
-        worker.deployment = 'new'
-        res.writeHead(502).end(EDGE_502)
-      })
+describe('a daily job killed by a worker deploy', () => {
+  it('is run again once, and the night counts as a success', async () => {
+    const { jobs, code, out } = await dispatch(({ n, res, worker }) => {
+      if (n > 1) return ok(res)
+      setTimeout(() => { worker.deployment = 'new'; dead(res) }, 300)
     })
-    expect(count(calls, DAILY_JOB)).toBe(2)
-    expect(count(calls, SIBLING)).toBe(1)
-    expect(out).toContain('the worker was redeployed under this job (old -> new)')
+    expect(jobs).toEqual([NIGHTLY[1], NIGHTLY[1]])
+    expect(code).toBe(0)
+    expect(out).toContain('A worker deploy killed')
+    expect(out).toContain('1/1 succeeded')
+  }, 30_000)
+
+  it('is run again when the connection drops instead of answering 502', async () => {
+    const { jobs, code } = await dispatch(({ n, req, res, worker }) => {
+      if (n > 1) return ok(res)
+      setTimeout(() => { worker.deployment = 'new'; req.socket.destroy() }, 300)
+    })
+    expect(jobs).toHaveLength(2)
     expect(code).toBe(0)
   }, 30_000)
 
-  it('is run again when the swap shows up as a dropped connection, and the new container answers late', async () => {
-    const { calls, code } = await dispatch('0 7 * * *', (req, res, worker) => {
-      if (req.url !== DAILY_JOB || worker.deployment === 'new') return void ok(res)
-      later(() => {
-        worker.deployment = null
-        setTimeout(() => { worker.deployment = 'new' }, 150)
-        req.socket.destroy()
-      })
-    }, { waitMs: 5_000 })
-    expect(count(calls, DAILY_JOB)).toBe(2)
+  it('is run again when an old replica still answers just after the kill', async () => {
+    let asks = 0
+    const { jobs, code } = await dispatch(
+      ({ n, res }) => (n > 1 ? ok(res) : void setTimeout(() => dead(res), 300)),
+      NIGHTLY,
+      () => ((asks += 1) > 3 ? 'new' : 'old'),
+    )
+    expect(jobs).toHaveLength(2)
     expect(code).toBe(0)
   }, 30_000)
 
-  it('is not run a third time when the rerun is cut off too', async () => {
-    let n = 0
-    const { calls, code } = await dispatch('0 7 * * *', (req, res, worker) => {
-      if (req.url !== DAILY_JOB) return void ok(res)
-      later(() => {
-        n += 1
-        worker.deployment = `new-${n}`
-        res.writeHead(502).end(EDGE_502)
-      })
+  it('is not retried at once when killed in its first seconds, only after the swap settles', async () => {
+    const at: number[] = []
+    const { jobs, code } = await dispatch(({ n, res, worker }) => {
+      at.push(Date.now())
+      if (n > 1) return ok(res)
+      worker.deployment = 'new'
+      dead(res)
+    }, [...NIGHTLY, '--retry-window-ms', '5000'])
+    expect(jobs).toHaveLength(2)
+    expect(at[1]! - at[0]!).toBeGreaterThanOrEqual(140)
+    expect(code).toBe(0)
+  }, 30_000)
+
+  it('the 2026-12-23 night: the 07:00 stats job is run again after the other 07:00 job', async () => {
+    const { jobs, code } = await dispatch(({ n, res, worker }) => {
+      if (n > 1) return ok(res)
+      setTimeout(() => { worker.deployment = 'new'; dead(res) }, 300)
+    }, ['--schedule', '0 7 * * *'])
+    expect(jobs).toEqual([MULTI_SPORT, '/api/cron/import-schedules?sport=all', MULTI_SPORT])
+    expect(code).toBe(0)
+  }, 30_000)
+
+  it('is not chased: killed a second time, it is reported as a failure', async () => {
+    const { jobs, code } = await dispatch(({ n, res, worker }) => {
+      setTimeout(() => { worker.deployment = `new-${n}`; dead(res) }, 300)
     })
-    expect(count(calls, DAILY_JOB)).toBe(2)
+    expect(jobs).toHaveLength(2)
     expect(code).toBe(1)
   }, 30_000)
 })
 
-describe('what is never run again', () => {
-  // The worker is redeployed during every one of these unless it says otherwise.
-  const cases: [string, Parameters<typeof dispatch>[1], Parameters<typeof dispatch>[2]?][] = [
-    ['a job that finished', (_q, res, w) => later(() => { w.deployment = 'new'; ok(res) })],
-    ['a job that finished and reported its own failure', (_q, res, w) =>
-      later(() => { w.deployment = 'new'; res.writeHead(503).end('{"ok":false}') })],
-    ['a job that answered 502 itself', (_q, res, w) =>
-      later(() => { w.deployment = 'new'; res.writeHead(502).end('{"ok":false,"error":"provider down"}') })],
-    ['a job cut off while the same deployment is still up: it may be running', (_q, res) =>
-      later(() => { res.writeHead(502).end(EDGE_502) })],
-    ["a job cut by the edge's 5-minute limit: it is still running", (_q, res, w) =>
-      later(() => { w.deployment = 'new'; res.writeHead(502).end(EDGE_502) }), { edgeCutMs: 200 }],
-    ['a job whose worker could not be identified beforehand', (_q, res, w) =>
-      later(() => { w.deployment = 'new'; res.writeHead(502).end(EDGE_502) }), { deployment: null }],
-  ]
-  it.each(cases)('%s', async (_name, job, opts) => {
-    const { calls } = await dispatch('0 7 * * *', (req, res, worker) => {
-      if (req.url !== DAILY_JOB) return void ok(res)
-      job(req, res, worker)
-    }, opts)
-    expect(count(calls, DAILY_JOB)).toBe(1)
+describe('a job that may still be running, or finished, is never run twice', () => {
+  it('same deployment: the 502 alone is not proof', async () => {
+    const { jobs, code, out } = await dispatch(({ res }) => void setTimeout(() => dead(res), 300))
+    expect(jobs).toHaveLength(1)
+    expect(code).toBe(1)
+    expect(out).toContain('NOT retried')
   }, 30_000)
 
-  it('an hourly job: its next firing is the retry', async () => {
-    const { calls } = await dispatch('45 * * * *', (_req, res, worker) => later(() => {
-      worker.deployment = 'new'
-      res.writeHead(502).end(EDGE_502)
-    }))
-    expect(calls).toEqual(['/api/cron/college-weekly-projections'])
+  it('the deployment cannot be read: no second run', async () => {
+    const { jobs, code } = await dispatch(({ res }) => void setTimeout(() => dead(res), 300), NIGHTLY, () => null)
+    expect(jobs).toHaveLength(1)
+    expect(code).toBe(1)
   }, 30_000)
+
+  it("the edge's own cut says `upstream error`, even across a deploy", async () => {
+    const { jobs } = await dispatch(({ res, worker }) => {
+      setTimeout(() => { worker.deployment = 'new'; dead(res, 'upstream error') }, 300)
+    })
+    expect(jobs).toHaveLength(1)
+  }, 30_000)
+
+  it('it finished, and a deploy happened anyway', async () => {
+    const { jobs, code } = await dispatch(({ res, worker }) => {
+      worker.deployment = 'new'
+      ok(res)
+    })
+    expect(jobs).toHaveLength(1)
+    expect(code).toBe(0)
+  }, 30_000)
+
+  it('an hourly job is left to its next run', async () => {
+    const { jobs } = await dispatch(({ res, worker }) => {
+      setTimeout(() => { worker.deployment = 'new'; dead(res) }, 300)
+    }, ['--path', '/api/cron/fantasycalc-warm'])
+    expect(jobs).toHaveLength(1)
+  }, 30_000)
+
+  it('a dead connection at the 5-minute cut is not a kill', () => {
+    expect(looksKilled({ ok: false, status: null, dropped: true, elapsedMs: 300_008 })).toBe(false)
+    expect(looksKilled({ ok: false, status: null, dropped: true, elapsedMs: 50_542 })).toBe(true)
+  })
 })
 
-it('says so in the log when it could not identify the worker, instead of going quiet', async () => {
-  const { out } = await dispatch('0 7 * * *', (_req, res) => void ok(res), { deployment: null })
-  expect(out).toContain('worker deployment unreadable')
-}, 30_000)
+describe('what the rerun relies on', () => {
+  afterEach(() => vi.unstubAllEnvs())
 
-describe('firesAtMostOnceADay', () => {
-  it.each(['0 7 * * *', '40 6 * * *', '0 11 * * 1', '0 4 * * 3'])('%s: yes', (s) => expect(firesAtMostOnceADay(s)).toBe(true))
-  it.each(['0 * * * *', '0 */6 * * *', '10 3,9 * * *', '0 14-19 * * 2', '*/15 * * * *', '15,45 * * * *', ''])(
-    '%s: no', (s) => expect(firesAtMostOnceADay(s)).toBe(false))
+  it('only schedules that are not hourly', () => {
+    expect(rerunsAfterSwap('0 7 * * *')).toBe(true)
+    expect(rerunsAfterSwap('0 */6 * * *')).toBe(true)
+    expect(rerunsAfterSwap('45 * * * *')).toBe(false)
+  })
 
-  it('covers the job that was lost', () => {
-    const job = readCronSchedule(ROOT).find((c: { path: string }) => c.path === DAILY_JOB)
-    expect(firesAtMostOnceADay(job.schedule)).toBe(true)
+  it('waits out the lock a killed run leaves behind, using the thresholds in the code', () => {
+    const minutes = (file: string, re: RegExp) => Number(re.exec(fs.readFileSync(file, 'utf8'))?.[1]) * 60_000
+    const nfl = minutes('lib/player-game-stats/importPlayerGameStats.ts', /const STALE_RUN_THRESHOLD_MS = (\d+) \* 60 \* 1000/)
+    const adp = minutes('app/api/cron/recompute-allfantasy-adp/route.ts', /const TRADE_MARKET_SINGLE_FLIGHT_MS = (\d+) \* 60_000/)
+    expect(RERUN_LOCKS.map((l: { holdMs: number }) => l.holdMs)).toEqual([nfl, adp])
+    expect(rerunDelayMs('/api/cron/import-player-game-stats')).toBeGreaterThan(nfl)
+    expect(rerunDelayMs('/api/cron/recompute-allfantasy-adp?sport=NFL')).toBeGreaterThan(adp)
+    // The nightly multi-sport mode takes no lock, so it does not wait for one.
+    expect(rerunDelayMs(MULTI_SPORT)).toBeLessThan(60_000)
+  })
+
+  it('the worker reports its Railway deployment id at the address the dispatcher asks', async () => {
+    vi.stubEnv('RAILWAY_DEPLOYMENT_ID', 'dep-123')
+    expect((await (await deployMarker()).json()).deploymentId).toBe('dep-123')
   })
 })

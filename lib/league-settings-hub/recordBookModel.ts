@@ -161,3 +161,47 @@ export function summarizeCorrectionWeeks(
       rescoredAt: latest.get(week)?.toISOString() ?? null,
     }))
 }
+
+/** One row of the Record Book's "Past seasons" list. */
+export type PastSeasonView = {
+  year: number
+  champion: string | null
+  /** A picture that can be loaded as it is (an http(s) or site-relative URL), else null: the row shows initials. */
+  championAvatar: string | null
+  runnerUp: string | null
+}
+
+const COMPLETE_STATUSES = new Set(['complete', 'completed'])
+const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null)
+const loadable = (value: unknown): string | null => {
+  const url = text(value)
+  return url && (/^https?:\/\//i.test(url) || (url.startsWith('/') && !url.startsWith('//'))) ? url : null
+}
+
+/**
+ * What the Record Book lists under "Past seasons", newest first, from GET /api/leagues/[id]/history.
+ *
+ * ⚠ THE SEASON BEING PLAYED IS NOT A PAST SEASON. The history read adds the current season as a live
+ * entry (status `active` or `setup`) so other screens can show it. This list used to print it as
+ * "2026 Season · Champion not recorded", which reads as a finished season somebody forgot to record.
+ * The newest season is left out when it has no champion and its status says it is still going.
+ * An OLDER season with no champion stays, whatever its status says: it was played, and "Champion not
+ * recorded" is the true thing to say about it.
+ *
+ * A champion's picture is passed on only when it is a URL the browser can load. Some imports store a
+ * bare platform id there, and a broken image is worse than initials.
+ *
+ * `undefined` = the read has no season list (still loading or failed), `[]` = no past season yet.
+ */
+export function pastSeasonsFor(rows: ReadonlyArray<Record<string, unknown>> | null | undefined): PastSeasonView[] | undefined {
+  if (!rows) return undefined
+  const seasons = rows
+    .map((s) => ({ year: Number(s.season), champion: text(s.championName), avatar: loadable(s.championAvatar), runnerUp: text(s.runnerUpName), status: text(s.status)?.toLowerCase() ?? null }))
+    // A real year only: `Number(null)` and `Number('')` are 0, which would list a season called "0".
+    .filter((s) => Number.isInteger(s.year) && s.year >= 1900)
+    .sort((a, b) => b.year - a.year)
+  const newest = seasons[0]?.year
+  return seasons
+    .filter((s) => !(s.year === newest && !s.champion && s.status !== null && !COMPLETE_STATUSES.has(s.status)))
+    .map((s) => ({ year: s.year, champion: s.champion, championAvatar: s.champion ? s.avatar : null, runnerUp: s.runnerUp }))
+}
