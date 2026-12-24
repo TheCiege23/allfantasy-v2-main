@@ -201,7 +201,8 @@ describe('Pirate League rules', () => {
     const db = {
       league: { findUnique: vi.fn().mockResolvedValue({ id: 'league', platform: 'manual', leagueType: 'pirate', leagueVariant: null, sport: 'NFL', season: 2026, settings: null }) },
       pirateClaim: {
-        findFirst: vi.fn().mockResolvedValue({ id: 'claim' }),
+        // By its own id it is this claim. Asked for ANOTHER steal holding the player (id: { not }), there is none.
+        findFirst: vi.fn(async ({ where }: { where: { id: unknown } }) => (where.id === 'claim' ? { id: 'claim' } : null)),
         findMany: vi.fn().mockResolvedValue([]),
         findUnique: vi.fn().mockResolvedValue({ id: 'claim', leagueId: 'league', seasonId: 'season', week: 8, matchupId: 'matchup', playoffMatchupId: null, loserRosterId: 'loser', winnerRosterId: 'winner', status: 'awaiting_selection' }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),

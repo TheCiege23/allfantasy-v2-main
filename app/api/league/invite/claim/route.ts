@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { getInviteClaimEligibility, resolveLinkedPlatformUserIds } from '@/lib/league-invite/claimIdentity'
+import { fantasyInviteLinksEnabled } from '@/lib/league-invite/InviteValidationResolver'
 import { assignLeagueSeat } from '@/lib/league/leagueSeats'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
@@ -75,6 +76,8 @@ export async function POST(req: NextRequest) {
         select: {
           id: true,
           platform: true,
+          disableInviteLinks: true,
+          settings: true,
         },
       },
     },
@@ -141,6 +144,19 @@ export async function POST(req: NextRequest) {
   })
   if (heldRoster) {
     return NextResponse.json({ error: 'You already have a team in this league' }, { status: 409 })
+  }
+
+  /*
+   * A link the commissioner turned off is off here too. Joining by code already refused it
+   * (validateFantasyInviteCode); this route, which the same code reaches, did not, so "Disable league invite
+   * links" still left a way in. Asked after the two checks above, so a manager already in the league who taps
+   * an old link is told they have a team rather than that the link is off.
+   */
+  if (!fantasyInviteLinksEnabled(invite.league)) {
+    return NextResponse.json(
+      { error: 'Invite links are turned off for this league. Ask the commissioner to turn them back on.', code: 'INVITE_DISABLED' },
+      { status: 403 },
+    )
   }
 
   /*

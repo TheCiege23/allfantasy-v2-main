@@ -101,7 +101,7 @@ const ctx = vi.hoisted(() => {
       sessionKind: 'live',
       cpuAutoPick: true,
       pausedRemainingSeconds: null,
-      overnightFrozenPickSeconds: null,
+      overnightFrozenPickSeconds: null as number | null,
     },
     pickIdSeq: 0,
   }
@@ -129,6 +129,7 @@ const ctx = vi.hoisted(() => {
         })),
         update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
           if (data.timerEndAt !== undefined) store.session.timerEndAt = data.timerEndAt as Date | null
+          if (data.overnightFrozenPickSeconds !== undefined) store.session.overnightFrozenPickSeconds = data.overnightFrozenPickSeconds as number | null
           if (data.status !== undefined) store.session.status = data.status as string
           if (
             data.version &&
@@ -230,6 +231,7 @@ const ctx = vi.hoisted(() => {
     store.session.status = 'in_progress'
     store.session.timerSeconds = 90
     store.session.timerEndAt = null
+    store.session.overnightFrozenPickSeconds = null
     store.session.version = 5
     store.session.rounds = 4
     store.session.teamCount = 2
@@ -473,6 +475,40 @@ describe('expired autopick — submitPick with source auto (same path as queue/B
     })
     expect(ctx.store.session.timerEndAt!.getTime()).toBe(t0.getTime() + 90_000)
     vi.useRealTimers()
+  })
+
+  /*
+   * The night pause freezes the clock and still lets managers pick. The pick armed the next manager's
+   * clock but kept `overnightFrozenPickSeconds`, the seconds the PREVIOUS manager had left, and the
+   * morning restored that leftover to the wrong team (the reconciler half is in
+   * overnight-clock-reconcile.test.ts).
+   */
+  it.each(['user', 'auto'] as const)('a %s pick made while the night pause holds the clock drops the last manager’s frozen seconds', async (source) => {
+    const { submitPick } = await import('@/lib/live-draft-engine/PickSubmissionService')
+    ctx.store.session.timerSeconds = 90
+    // 11 PM: Team A's clock was frozen with 37 seconds left, and nothing is counting down.
+    ctx.store.session.timerEndAt = null
+    ctx.store.session.overnightFrozenPickSeconds = 37
+    const t0 = new Date('2026-06-02T03:00:00.000Z')
+    vi.useFakeTimers()
+    vi.setSystemTime(t0)
+    try {
+      const result = await submitPick({
+        leagueId: 'league-1',
+        playerName: 'Night Owl',
+        position: 'RB',
+        rosterId: 'roster-a',
+        playerId: 'no',
+        source,
+        expectedOverall: 1,
+      })
+      expect(result).toMatchObject({ success: true })
+      // Team B is on the clock now. The 37 seconds were Team A's and must not come back in the morning.
+      expect(ctx.store.session.overnightFrozenPickSeconds).toBeNull()
+      expect(ctx.store.session.timerEndAt!.getTime()).toBe(t0.getTime() + 90_000)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('consecutive auto picks advance roster A then B', async () => {

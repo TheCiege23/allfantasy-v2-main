@@ -65,8 +65,9 @@ export function SwapNow({
   const open = phase.kind === 'card' || phase.kind === 'saving' || phase.kind === 'unanswered'
   // No deploy reload while a confirm is on screen or in flight (lib/core-app/unsavedWork).
   useHoldUnsavedWork(open)
-  // The button is replaced by the card, so focus follows it there, and back again on Cancel. In the same step as the
-  // swap on screen: a plain effect runs later, and until then focus is nowhere.
+  // The button is replaced by the card, so focus follows it there, and back again on Cancel. A layout
+  // effect, so it moves with the swap itself: in a plain effect the card could be on screen first, with
+  // focus on nothing.
   useLayoutEffect(() => {
     if (open) cardRef.current?.focus()
     else if (cancelled.current) {

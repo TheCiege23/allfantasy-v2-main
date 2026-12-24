@@ -385,6 +385,52 @@ describe('renewRedraftLeague', () => {
     expect(m.txLeagueSettingsUpdateMany).toHaveBeenCalledWith({ where: { leagueId: 'L1' }, data: { draftOrderMethod: 'worst_to_first' } })
   })
 
+  /*
+   * The clock by round ("10 minutes from round 5") is saved on the league and copied onto each draft. The renewal
+   * built next season's draft without it, so the settings screen kept showing the rule and the new draft ran
+   * every pick on the base clock.
+   */
+  describe('the clock by round carries into next season\'s draft', () => {
+    const created = () => m.txDraftSessionCreate.mock.calls[0]![0].data.timerRules
+    const saved = [{ fromRound: 5, seconds: 600 }]
+
+    it('the league\'s saved rules are on the new draft', async () => {
+      m.leagueFindUnique.mockResolvedValue(league({ settings: { draft_timer_rules: saved } }))
+      expect(await renewRedraftLeague('L1', 'commish', { draftOrder: 'standings' })).toMatchObject({ ok: true })
+      expect(created()).toEqual(saved)
+    })
+
+    it('with none saved on the league, the last draft\'s rules carry over', async () => {
+      m.draftSessionFindFirst.mockResolvedValue({ ...completedDraft, timerRules: [{ fromRound: 3, seconds: 300 }] })
+      await renewRedraftLeague('L1', 'commish', { draftOrder: 'standings' })
+      expect(created()).toEqual([{ fromRound: 3, seconds: 300 }])
+    })
+
+    it('the league\'s list wins over the last draft\'s, and a round past the end of the draft is dropped', async () => {
+      m.leagueFindUnique.mockResolvedValue(league({ settings: { draft_timer_rules: [...saved, { fromRound: 16, seconds: 60 }] } }))
+      m.draftSessionFindFirst.mockResolvedValue({ ...completedDraft, timerRules: [{ fromRound: 3, seconds: 300 }] })
+      await renewRedraftLeague('L1', 'commish', { draftOrder: 'standings' })
+      expect(created()).toEqual(saved)
+    })
+
+    it('[control] a league with no rules gets none', async () => {
+      await renewRedraftLeague('L1', 'commish', { draftOrder: 'standings' })
+      expect(created()).toEqual([])
+    })
+
+    // A Pirate Redraft league is stored as type `pirate`, Pirate Best Ball as `best_ball`: both renew here, in every sport.
+    it.each(
+      ['NFL', 'NBA', 'MLB', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER'].flatMap((sport) => [[sport, 'pirate'], [sport, 'best_ball']]),
+    )('%s Pirate League stored as `%s`: resets, drafts again, keeps the round clocks', async (sport, leagueType) => {
+      m.leagueFindUnique.mockResolvedValue(league({ sport, leagueType, leagueVariant: 'pirate', bestBallMode: leagueType === 'best_ball', settings: { draft_timer_rules: saved } }))
+      m.draftSessionFindFirst.mockResolvedValue({ ...completedDraft, sportType: sport })
+      const r = await renewRedraftLeague('L1', 'commish', { draftOrder: 'standings' })
+      expect(r).toMatchObject({ ok: true, sessionId: 'draft-2', season: 2027 })
+      expect(m.txRosterUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { leagueId: 'L1' }, data: expect.objectContaining({ playerData: {} }) }))
+      expect(m.txDraftSessionCreate.mock.calls[0]![0].data).toMatchObject({ sportType: sport, status: 'pre_draft', rounds: 15, timerSeconds: 90, timerRules: saved })
+    })
+  })
+
   it("FAAB 'carry_over' (lib/waiver-wire/faab-rollover.ts): balances are kept; only a team with none gets the budget", async () => {
     m.leagueFindUnique.mockResolvedValue(league({ waiverBudget: 250, waiverSettings: { waiverEngineConfig: { faab_rollover_rule: 'carry_over' } } }))
     const r = await renewRedraftLeague('L1', 'commish', { draftOrder: 'standings' })

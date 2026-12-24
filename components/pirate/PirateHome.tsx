@@ -40,6 +40,8 @@ type Claim = {
   playerId: string | null; offeredPlayerId: string | null; counterPlayerId: string | null; settledReturnPlayerId?: string | null
   status: string; deadlineAt: string | null; selectionDeadlineAt: string | null; overflowGraceUntil: string | null
   transferredAt: string | null; resolutionNote: string | null; scoreCorrectionNeedsReversal: boolean
+  /** The winner ran out of time to pick, and the commissioner can still reopen it. */
+  missedSteal?: boolean
 }
 export type PirateDashboard = Data
 type Data = {
@@ -340,6 +342,7 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
   const activeClaims = data?.claims.filter((claim) => LIVE.includes(claim.status)) ?? []
   const settledClaims = data?.claims.filter((claim) => claim.status === 'transferred') ?? []
   const voidedClaims = data?.claims.filter((claim) => ['void', 'score_corrected', 'reversed'].includes(claim.status)) ?? []
+  const missedSteals = data?.claims.filter((claim) => claim.missedSteal && (isCommissioner || claim.winnerRosterId === data.myRosterId)) ?? []
   const rosterOverflow = Math.max(0, (myRoster?.players.length ?? 0) - (data?.league.rosterLimit ?? 0))
   const overflowGraceUntil = data?.claims.filter((claim) => claim.winnerRosterId === data.myRosterId && claim.status === 'transferred' && claim.overflowGraceUntil)
     .map((claim) => claim.overflowGraceUntil!).sort()[0] ?? null
@@ -510,6 +513,24 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
   ) : null
 
   const visibleClaims = focus === 'steal' ? activeClaims.filter(claim => claim.winnerRosterId === data?.myRosterId || claim.loserRosterId === data?.myRosterId) : activeClaims
+  // Same line as the review list draws (reviewReasonFor), so every "Missed pick" there has an open row to land on.
+  const newMisses = missedSteals.filter((claim) => claim.week >= (data?.week ?? 0) - 1)
+  const oldMisses = missedSteals.filter((claim) => !newMisses.includes(claim))
+  const missedRow = (claim: Claim) => {
+    if (!data) return null
+    const line = `Week ${claim.week}: ${claim.winnerRosterId === data.myRosterId ? 'You' : nameOf(byId.get(claim.winnerRosterId))} didn’t pick a player from ${claim.loserRosterId === data.myRosterId ? 'you' : nameOf(byId.get(claim.loserRosterId))} in time.`
+    if (!isCommissioner) return <p key={claim.id} className="pr-text2 mt-2 text-sm leading-6">{line} Your commissioner can reopen it.</p>
+    return (
+      <details key={claim.id} id={`pw-review-${claim.id}`} data-testid={`pirate-missed-${claim.id}`} className="pr-well mt-2 rounded-xl px-3">
+        <summary className="pr-text2 min-h-[44px] cursor-pointer py-3 text-sm font-semibold leading-5">{line}</summary>
+        <div className="pw-recovery grid min-w-0 gap-2 pb-3">
+          <p className="pr-muted text-xs leading-5">Reopening gives the winner up to {data.rules.selectionHours} more {data.rules.selectionHours === 1 ? 'hour' : 'hours'} to pick. They can take anyone who was unlocked that week and is still on the team.</p>
+          <input aria-label={`Reason for reopening the Week ${claim.week} steal`} maxLength={500} placeholder="Reason both managers will see" value={reviewReason[claim.id] ?? ''} onChange={(e) => setReviewReason({ ...reviewReason, [claim.id]: e.target.value })} className="pr-field min-h-[44px] w-full min-w-0 rounded-lg px-3 text-sm" />
+          <button type="button" disabled={busy || (reviewReason[claim.id] ?? '').trim().length < 5} onClick={() => mutate(commissionerUrl(claim.id), { action: 'restore', reason: reviewReason[claim.id] })} className="pr-btn-gold min-h-[44px] w-full rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-45">Reopen this steal</button>
+        </div>
+      </details>
+    )
+  }
   const claimBoard = data ? (
     <section id="pw-claims" key="claims" data-testid="pirate-claim-board" className="pr-card rounded-[20px] p-5 sm:p-6">
       {!focus ? <><h3 className="pr-text text-xl font-black">Claims</h3>
@@ -694,6 +715,18 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
         })}
         {!visibleClaims.length && <p className="pr-muted rounded-xl px-4 py-6 text-center text-sm" style={{ border: '1px dashed var(--pr-line2)' }}>{advanceRoster && focus === 'steal' ? 'If you win, the highest eligible player on your list becomes your claim.' : 'No claim is ready. When you win and the matchup is final, eligible players appear here if steals are enabled.'}</p>}
       </div>
+      {!focus && missedSteals.length > 0 && (
+        <div data-testid="pirate-missed-steals" className="mt-4 pt-4" style={{ borderTop: '1px solid var(--pr-line)' }}>
+          <p className="pr-muted text-xs font-bold">Missed steals</p>
+          {newMisses.map(missedRow)}
+          {oldMisses.length > 0 && (
+            <details data-testid="pirate-missed-earlier" className="mt-1">
+              <summary className="pr-text2 min-h-[44px] cursor-pointer py-3 text-sm font-semibold">Earlier weeks ({oldMisses.length})</summary>
+              {oldMisses.map(missedRow)}
+            </details>
+          )}
+        </div>
+      )}
       {voidedClaims.length > 0 && (
         <div data-testid="pirate-cancelled-claims" className="mt-4 pt-4" style={{ borderTop: '1px solid var(--pr-line)' }}>
           <p className="pr-muted text-xs font-bold">Cancelled claims</p>
@@ -795,7 +828,8 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
                 {data.rules.selectionHours} hours to pick · {data.rules.claimHours} hours to answer · steals {data.rules.playoffClaims ? 'continue' : 'stop'} in the playoffs.
               </p>
               {/* The one editor is Settings → Pirate rules (it had a second, differently-labelled copy here). */}
-              <Link href={`/league/${encodeURIComponent(leagueId)}?tab=settings`} className="pr-link mt-3 inline-flex min-h-[40px] items-center text-sm">Change Pirate rules in League settings</Link>
+              {/* Opens the editor itself: the bare Settings tab left the commissioner to find a card that was not there. */}
+              <Link href={`/league/${encodeURIComponent(leagueId)}?view=settings&settingsPanel=pirate-rules`} className="pr-link mt-3 inline-flex min-h-[44px] items-center text-sm" data-testid="pirate-rules-link">Change Pirate rules in League settings</Link>
             </section>
           )}
         </>

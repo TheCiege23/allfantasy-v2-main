@@ -80,6 +80,8 @@ export type HubViewData = {
   leagueId: string
   kind: HubKind
   pirateVariant?: boolean
+  /** A Pirate Keeper or Pirate Best Ball league's Pirate rules (lib/league-settings-hub buildPirateRuleGroups). */
+  pirateRules?: HubGroup[]
   /** A Redraft or Keeper league with the King of the Hill crown on top (lib/king-of-the-hill). */
   kingOfTheHill?: boolean
   leagueName: string
@@ -1971,6 +1973,14 @@ function SetupTab({ data, cb, busyField }: { data: HubViewData; cb: HubCallbacks
       {data.typeRules === undefined || data.typeRules.length ? (
         <Card id="rules" fold="closed" title={meta.rulesTitle} sub={meta.blurb} action={<EditButton show={edit} onClick={() => cb.onOpenEditor(rulesEditorFor(data.kind))} />}>
           {data.typeRules === undefined ? <Loading /> : <GroupGrid groups={data.typeRules} canEdit={edit} />}
+        </Card>
+      ) : null}
+
+      {/* Pirate Keeper and Pirate Best Ball are stored under their base type, so the card above is the keeper
+          rules (or absent). Their Pirate rules get a card of their own; Pirate Redraft's is the card above. */}
+      {data.pirateVariant && data.kind !== 'pirate' && !data.importedFrom && data.pirateRules?.length ? (
+        <Card id="piraterules" fold="closed" title={HUB_KIND_META.pirate.rulesTitle} sub={HUB_KIND_META.pirate.blurb} action={<EditButton show={edit} onClick={() => cb.onOpenEditor('pirate-rules')} />}>
+          <GroupGrid groups={data.pirateRules} canEdit={edit} />
         </Card>
       ) : null}
 

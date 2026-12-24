@@ -76,20 +76,16 @@ describe('SwapNow', () => {
     expect(sent(mock, 1)).toEqual({ url: '/api/chimmy/actions/confirm', body: { token: 'signed-token' } })
   })
 
-  // Focus used to follow in a later step: the card was on screen with focus still at the top of the page, and the
-  // test above failed whenever a busy machine looked in between (2026-12-24).
-  it('has focus from the moment the card is on the page', async () => {
+  it('the card has focus the moment it is on screen, not a beat later', async () => {
     server({ ok: true, card: CARD, cautions: [] })
-    render(<SwapNow {...props} onSaved={vi.fn()} />)
-    const focusedAsItAppeared: boolean[] = []
-    const watch = new MutationObserver(() => {
-      const card = document.querySelector('.af-swapnow-card')
-      if (card && focusedAsItAppeared.length === 0) focusedAsItAppeared.push(document.activeElement === card)
-    })
-    watch.observe(document.body, { childList: true, subtree: true })
+    const { container } = render(<SwapNow {...props} onSaved={vi.fn()} />)
+    const focusedOnArrival: boolean[] = []
+    new MutationObserver(() => {
+      const card = container.querySelector('.af-swapnow-card')
+      if (card && focusedOnArrival.length === 0) focusedOnArrival.push(document.activeElement === card)
+    }).observe(container, { childList: true, subtree: true })
     await openCard()
-    watch.disconnect()
-    expect(focusedAsItAppeared).toEqual([true])
+    expect(focusedOnArrival).toEqual([true])
   })
 
   it('Cancel drops the card, sends nothing more, and puts focus back on the button', async () => {

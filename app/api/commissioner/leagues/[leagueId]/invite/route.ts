@@ -215,6 +215,19 @@ export async function POST(req: NextRequest, props: { params: Promise<{ leagueId
     bypassRankGate: false,
   })
 
+  /*
+   * A replaced link stops working everywhere. Joining by code already forgot the old code (it reads
+   * `settings.inviteCode`), but the old code's invite row stayed active, and POST /api/league/invite/claim
+   * still took a seat with it. Only ever switched off here, and only the code this save replaced.
+   */
+  const previousInviteCode = typeof settings.inviteCode === 'string' ? settings.inviteCode.trim() : ''
+  if (previousInviteCode && previousInviteCode !== persistedInviteCode) {
+    await prisma.leagueInvite.updateMany({
+      where: { leagueId: params.leagueId, token: previousInviteCode, isActive: true },
+      data: { isActive: false },
+    })
+  }
+
   return NextResponse.json({
     status: 'ok',
     inviteCode: s.inviteCode,

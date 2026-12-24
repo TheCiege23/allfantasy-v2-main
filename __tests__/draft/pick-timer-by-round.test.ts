@@ -10,6 +10,7 @@ import {
   normalizePickTimerRules,
   pickClockSecondsForOverall,
   pickClockSecondsForRound,
+  pickTimerRulesForNewDraft,
 } from '@/lib/draft-order/pickTimer'
 
 const THIRTY_MIN = 1800
@@ -65,6 +66,33 @@ describe('the stored rules', () => {
   it(`at most ${MAX_PICK_TIMER_RULES} rules`, () => {
     const many = Array.from({ length: 9 }, (_, i) => ({ fromRound: i + 2, seconds: 60 }))
     expect(normalizePickTimerRules(many)).toHaveLength(MAX_PICK_TIMER_RULES)
+  })
+})
+
+describe('the rules a league\'s next draft starts with', () => {
+  const saved = [{ fromRound: 5, seconds: TEN_MIN }]
+  const lastDraft = [{ fromRound: 3, seconds: 300 }]
+  it('the list saved on the league wins over the last draft\'s: an edit after that draft finished reaches only the league', () => {
+    expect(pickTimerRulesForNewDraft({ draft_timer_rules: saved }, lastDraft, 15)).toEqual(saved)
+  })
+  it('a league that cleared its list starts the next draft with none, whatever the last draft ran under', () => {
+    expect(pickTimerRulesForNewDraft({ draft_timer_rules: [] }, lastDraft, 15)).toEqual([])
+  })
+  it('the older nested key is read when the top-level one is absent', () => {
+    expect(pickTimerRulesForNewDraft({ draftSettings: { timerRules: saved } }, lastDraft, 15)).toEqual(saved)
+    expect(pickTimerRulesForNewDraft({ draft_timer_rules: null, draftSettings: { timerRules: saved } }, null, 15)).toEqual(saved)
+  })
+  it('with nothing saved on the league, the last draft\'s rules carry over', () => {
+    expect(pickTimerRulesForNewDraft({}, lastDraft, 15)).toEqual(lastDraft)
+    expect(pickTimerRulesForNewDraft(null, lastDraft, 15)).toEqual(lastDraft)
+    expect(pickTimerRulesForNewDraft('garbage', lastDraft)).toEqual(lastDraft)
+  })
+  it('a rule for a round the new draft does not have is dropped', () => {
+    expect(pickTimerRulesForNewDraft({ draft_timer_rules: [{ fromRound: 5, seconds: TEN_MIN }, { fromRound: 12, seconds: 60 }] }, null, 10)).toEqual(saved)
+  })
+  it('no rules anywhere = none: the base clock every round', () => {
+    expect(pickTimerRulesForNewDraft({}, null, 15)).toEqual([])
+    expect(pickTimerRulesForNewDraft(undefined, undefined)).toEqual([])
   })
 })
 

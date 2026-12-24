@@ -605,6 +605,38 @@ describe('PickSubmissionService.submitPick (mocked Prisma transaction)', () => {
     })
   })
 
+  /*
+   * "No timer" is a choice in the commissioner's draft controls. The draft started with no clock, and the first
+   * pick then armed a 90-second one for the next team (the fallback for a session with no saved seconds), so from
+   * the second pick on every team was on a clock and was auto-picked when it ran out.
+   */
+  describe('a draft set to "No timer"', () => {
+    const noTimer = async (sessionSeconds: number | null) => {
+      const { getDraftUISettingsForLeague } = await import('@/lib/draft-defaults/DraftUISettingsResolver')
+      vi.mocked(getDraftUISettingsForLeague).mockResolvedValueOnce({ tradedPickOwnerNameRedEnabled: false, tradedPickColorModeEnabled: false, timerMode: 'none' } as never)
+      ctx.store.session.timerSeconds = sessionSeconds as never
+    }
+    const pick = () => submitPick({ leagueId: 'league-1', playerName: 'Josh Allen', position: 'QB', playerId: 'player-1', rosterId: 'roster-a', expectedOverall: 1 })
+
+    it('🛑 a pick starts no clock for the next team', async () => {
+      await noTimer(null)
+      expect((await pick()).success).toBe(true)
+      expect(ctx.store.picks).toHaveLength(1)
+      expect(ctx.store.session.timerEndAt).toBeNull()
+    })
+
+    it('stays untimed when the session still holds seconds from before the timer was turned off', async () => {
+      await noTimer(90)
+      expect((await pick()).success).toBe(true)
+      expect(ctx.store.session.timerEndAt).toBeNull()
+    })
+
+    it('[control] the same pick in a timed draft starts the next clock', async () => {
+      expect((await pick()).success).toBe(true)
+      expect(ctx.store.session.timerEndAt).toBeInstanceOf(Date)
+    })
+  })
+
   it('traded pick: on-clock owner is new roster; wrong roster rejected', async () => {
     ctx.store.session.tradedPicks = [
       {

@@ -424,3 +424,30 @@ describePirateSeason('Pirate League full season — NFL, 13 teams (odd: extra ma
   medianGame: false,
   extraMatchup: { enabled: true, opponent: 'top_scorer', scoring: 'leftover_only' },
 })
+
+/*
+ * The same season on the league types a Pirate League is really stored under. Every run above plays
+ * `leagueType: 'redraft'` with the variant `pirate`, which no real league has: creation stores Pirate Redraft as
+ * `pirate` and Pirate Keeper as `keeper` (createCanonicalLeagueInTransaction.ts). Rules that name league types read
+ * that column, so a rule that forgot `pirate` passed every run above. The extra matchup was one: it could be saved
+ * for a Pirate League and was then skipped as "format not supported" each week.
+ *
+ * The keeper run plays the season only. Its rollover here is the redraft reset; carrying keepers into the next
+ * season is covered by the keeper suites (__tests__/keeper) and the renewal route tests.
+ */
+describePirateSeason('Pirate Redraft as stored (league type pirate) — NFL, 13 teams, extra matchup instead of the bye', {
+  sport: 'NFL',
+  teamCount: 13,
+  leagueType: 'pirate',
+  medianGame: false,
+  extraMatchup: { enabled: true, opponent: 'top_scorer', scoring: 'leftover_only' },
+})
+describePirateSeason('Pirate Redraft as stored (league type pirate) — NHL, 14 teams', { sport: 'NHL', teamCount: 14, leagueType: 'pirate' })
+describePirateSeason('Pirate Keeper as stored (league type keeper) — NBA, 14 teams', { sport: 'NBA', teamCount: 14, leagueType: 'keeper' })
+// The leftover team's week with nothing riding on it: league median off and no extra matchup.
+describePirateSeason('Pirate Redraft as stored (league type pirate) — NFL, 13 teams, a plain bye (no league median, no extra matchup)', {
+  sport: 'NFL',
+  teamCount: 13,
+  leagueType: 'pirate',
+  medianGame: false,
+})

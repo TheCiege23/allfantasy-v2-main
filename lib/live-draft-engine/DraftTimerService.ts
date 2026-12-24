@@ -111,6 +111,36 @@ export function computeOvernightResumeAtUtc(now: Date, window: PauseWindowConfig
 }
 
 /**
+ * What the overnight reconciler writes for a running session, or null when nothing changes. Pure.
+ *
+ * Inside the window a running clock is frozen: its remaining seconds are stored and `timerEndAt`
+ * cleared. Outside the window, or once the league has no window, a frozen clock is put back and
+ * counts down from `now`.
+ *
+ * 🛑 A CLOCK FROZEN AT ZERO CAME BACK WITH NO DEADLINE (2026-12-23). A clock that ran out in the minute
+ * before the window opened was frozen with 0 seconds left, and the resume wrote `timerEndAt: null`
+ * for it. A session with no `timerEndAt` reads as untimed, so nothing ever auto-picked for that team
+ * and the draft waited on a manager who had already used all their time. Zero now comes back as a
+ * deadline of `now`: the clock reads expired and the same tick makes the pick.
+ */
+export function resolveOvernightClockWrite(input: {
+  insideWindow: boolean
+  frozenSeconds: number | null | undefined
+  timerEndAt: Date | null
+  now: Date
+}): { event: 'pause' | 'resume'; overnightFrozenPickSeconds: number | null; timerEndAt: Date | null } | null {
+  const frozen = input.frozenSeconds ?? null
+  if (!input.insideWindow) {
+    if (frozen == null) return null
+    const seconds = Math.max(0, frozen)
+    return { event: 'resume', overnightFrozenPickSeconds: null, timerEndAt: new Date(input.now.getTime() + seconds * 1000) }
+  }
+  if (frozen != null || !input.timerEndAt) return null
+  const remaining = Math.max(0, Math.ceil((input.timerEndAt.getTime() - input.now.getTime()) / 1000))
+  return { event: 'pause', overnightFrozenPickSeconds: remaining, timerEndAt: null }
+}
+
+/**
  * Compute current timer state from session (no overnight overlay).
  */
 export function computeTimerState(input: TimerInput, now: Date = new Date()): TimerState {

@@ -57,6 +57,22 @@ export async function openKeeperSelectionPhase(
   return session
 }
 
+export const KEEPER_SELECTIONS_CLOSED = 'Keeper selections are closed'
+
+/**
+ * A manager can no longer change keepers: the window is locked, or its deadline has passed (the hourly
+ * job that locks it may not have run yet). A season with no window at all is not closed.
+ * Every manager write asks this — saving a set and removing one keeper alike.
+ */
+export function keeperSelectionsClosed(
+  session: { status: string; deadline: Date | string | null } | null | undefined,
+  now: number = Date.now(),
+): boolean {
+  if (!session) return false
+  if (session.status !== 'open') return true
+  return session.deadline != null && new Date(session.deadline).getTime() <= now
+}
+
 export async function submitKeeperSelections(
   rosterId: string,
   leagueId: string,
@@ -75,8 +91,8 @@ async function submitKeeperSelectionsLocked(
   playerIds: string[],
 ): Promise<SubmitKeeperResult> {
   const session = await db.keeperSelectionSession.findFirst({ where: { leagueId, seasonId } })
-  if (session && (session.status !== 'open' || session.deadline && new Date(session.deadline).getTime() <= Date.now())) {
-    throw new Error('Keeper selections are closed')
+  if (keeperSelectionsClosed(session)) {
+    throw new Error(KEEPER_SELECTIONS_CLOSED)
   }
   const league = await db.league.findFirst({ where: { id: leagueId } })
   if (!league) throw new Error('League not found')

@@ -10,6 +10,7 @@ import { planRookieAuction } from '@/lib/live-draft-engine/auction/rookieAuction
 import { readPickTermsRecords, parseFuturePickRef } from '@/lib/league-trade-engine/pickTerms'
 import { isWeightedRookieLottery } from '@/lib/draft-lottery/rookieOrderMethod'
 import { seasonSetupBlocked } from '@/lib/tournament/seasonNativeContract'
+import { pickTimerRulesForNewDraft } from '@/lib/draft-order/pickTimer'
 import { SEASON_DRAFT_MUTATION_BLOCKED } from '@/lib/tournament/seasonDraftMutationGate'
 /**
  * Create a league's NEXT draft once its current one is complete and its season is over.
@@ -575,7 +576,9 @@ export async function createNextLeagueDraft(leagueId: string, actorUserId: strin
           thirdRoundReversal,
           reversalRound,
           timerSeconds: previous.timerSeconds,
-          timerRules: previous.timerRules != null ? (previous.timerRules as Prisma.InputJsonValue) : undefined,
+          // The league's saved round clocks, else the last draft's (pickTimerRulesForNewDraft): an edit made
+          // after the last draft finished reaches only the league's list, and this copied the stale one.
+          timerRules: pickTimerRulesForNewDraft(league.settings, previous.timerRules, rounds) as unknown as Prisma.InputJsonValue,
           aiAutoPick: previous.aiAutoPick,
           cpuAutoPick: previous.cpuAutoPick,
           alphabeticalSort: previous.alphabeticalSort,
