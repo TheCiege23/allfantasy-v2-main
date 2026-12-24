@@ -13,6 +13,9 @@
  *                      + `settings.dynasty_best_ball: true` (lib/dynasty/dynastyBestBall.ts). Like Guilly,
  *                      `bestBallMode` is false on purpose: it stays a dynasty league (rookie drafts, taxi,
  *                      future picks, trades) and only its lineups change.
+ *   King of the Hill + Best Ball  a Redraft or Keeper league with a crown + `settings.best_ball: true` + `bestBall`
+ *                      in its King of the Hill rules (lib/king-of-the-hill/bestBall.ts). `bestBallMode` is false on
+ *                      purpose here too: the crown, waivers and trades stay, and only its lineups change.
  *
  * Both run the same optimizer, and a lineup save is refused in both (`lineupSetsItself`). But a reader that
  * asked `bestBallMode` alone answered "manual lineup" for Guilly + Best Ball: it sent that manager start/sit
@@ -41,6 +44,7 @@
 
 import { isBestBallLeague } from '@/lib/autocoach/bestBallShared'
 import { isBestBallDynasty } from '@/lib/dynasty/dynastyBestBall'
+import { isBestBallKingOfTheHill } from '@/lib/king-of-the-hill/bestBall'
 import { isBestBallGuillotine, lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { resolveBestBallScoringPeriod, storedBestBallSettings, type BestBallScoringPeriodValue } from './scoringPeriod'
@@ -61,8 +65,8 @@ type BestBallLeagueStateInput = {
   bbTradesEnabled?: boolean | null
 }
 
-/** Which saved shape the league is: Classic Best Ball, Guilly + Best Ball, or neither. */
-type BestBallLeagueShape = 'classic' | 'guillotine' | 'dynasty' | null
+/** Which saved shape the league is: Classic Best Ball, another format with best ball lineups, or neither. */
+type BestBallLeagueShape = 'classic' | 'guillotine' | 'dynasty' | 'king_of_the_hill' | null
 
 type BestBallTransactionPolicy = {
   /** Waiver claims. null = best ball imposes nothing; the league's other rules decide. */
@@ -122,6 +126,14 @@ export function resolveBestBallLeagueState(league: BestBallLeagueStateInput | nu
     // each half of the week for the team that held him. The row-moving path refuses every non-redraft
     // league (lib/trade-runtime/resolveNflRedraftTradeRuntime.ts).
     return { shape: 'dynasty', lineupSetsItself: setsItself, scoringPeriod: 'weekly', transactions: NO_POLICY, competition: 'head_to_head' }
+  }
+  if (isBestBallKingOfTheHill(league) && !isClassicShape(league)) {
+    // Weekly and head-to-head, like the Redraft or Keeper league under the crown. No best ball limit on moves: a
+    // dethroned King's players go to waivers for the league to bid on, and it trades by its own rules. Both trade
+    // paths a King of the Hill league can use close the sender's roster row and open the receiver's
+    // (lib/league-runtime/redraftRosterMoveSync.ts, lib/redraft/tradeSettlement.ts, and the undo in
+    // lib/redraft/tradeReversal.ts), so a traded player's week goes to the team that held him at his first game.
+    return { shape: 'king_of_the_hill', lineupSetsItself: setsItself, scoringPeriod: 'weekly', transactions: NO_POLICY, competition: 'head_to_head' }
   }
   if (isClassicShape(league)) {
     const native = resolveWriteAuthority(league) === 'NATIVE'

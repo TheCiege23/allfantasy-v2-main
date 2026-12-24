@@ -69,6 +69,8 @@ export type KingOfTheHillRules = {
   playoffBonus: boolean
   /** A King dethroned in the playoffs loses players too. Off unless the commissioner turns it on. */
   playoffDrops: boolean
+  /** Nobody sets a lineup: every team is scored on its best one. Fixed once the draft starts (./bestBall.ts). */
+  bestBall: boolean
 }
 
 export const KOTH_DEFAULT_RULES: KingOfTheHillRules = {
@@ -78,6 +80,7 @@ export const KOTH_DEFAULT_RULES: KingOfTheHillRules = {
   dropCount: KOTH_DEFAULT_DROP_COUNT,
   playoffBonus: true,
   playoffDrops: false,
+  bestBall: false,
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -118,6 +121,7 @@ export function normalizeKingOfTheHillRules(raw: unknown): KingOfTheHillRules {
     dropCount: readDropCount(r.dropCount),
     playoffBonus: r.playoffBonus !== false,
     playoffDrops: r.playoffDrops === true,
+    bestBall: r.bestBall === true,
   }
 }
 
@@ -188,6 +192,7 @@ export function kingOfTheHillRuleLines(rules: KingOfTheHillRules = KOTH_DEFAULT_
     rules.baseFormat === 'keeper'
       ? 'A Keeper league with a crown: managers keep players between seasons, and one team wears the crown each week.'
       : 'A Redraft league with a crown: a fresh draft every season, and one team wears the crown each week.',
+    rules.bestBall ? 'Best ball lineups: nobody sets a lineup. Each week every team is scored on its best possible one.' : '',
     'The highest-scoring team of the league’s first week is the first King of the Hill.',
     bonus > 0
       ? `The King scores +${bonus} ${plural(bonus, 'point', 'points')} every week they hold the crown.`

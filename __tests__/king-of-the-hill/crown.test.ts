@@ -239,7 +239,7 @@ describe('King of the Hill: the players a dethroned King loses', () => {
 describe('King of the Hill: the rules a league plays by', () => {
   it('defaults to +10, the 1v1 matchup, three drops, and no drops in the playoffs', () => {
     expect(readKingOfTheHillRules(null)).toEqual(KOTH_DEFAULT_RULES)
-    expect(KOTH_DEFAULT_RULES).toMatchObject({ crownBonus: 10, crownMode: 'matchup', dropCount: 3, playoffDrops: false, playoffBonus: true, baseFormat: 'redraft' })
+    expect(KOTH_DEFAULT_RULES).toMatchObject({ crownBonus: 10, crownMode: 'matchup', dropCount: 3, playoffDrops: false, playoffBonus: true, baseFormat: 'redraft', bestBall: false })
   })
 
   it('reads creation’s copy with the commissioner’s edits on top', () => {
@@ -248,7 +248,7 @@ describe('King of the Hill: the rules a league plays by', () => {
       conceptRules: { extensions: { kingOfTheHill: { crownBonus: 7.5, crownMode: 'top_score', playoffDrops: true, dropCount: 2 } } },
     }
     expect(readKingOfTheHillRules(settings)).toEqual({
-      baseFormat: 'keeper', crownBonus: 7.5, crownMode: 'top_score', dropCount: 2, playoffBonus: true, playoffDrops: true,
+      baseFormat: 'keeper', crownBonus: 7.5, crownMode: 'top_score', dropCount: 2, playoffBonus: true, playoffDrops: true, bestBall: false,
     })
   })
 

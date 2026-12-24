@@ -2,6 +2,7 @@ import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { guillotineTradesAllowed } from '@/lib/league-contract/types'
 import { resolveLeagueStage, type LeagueStageInput } from '@/lib/league-stage/leagueStage'
 import { isBestBallLeagueRow, type BestBallLeagueFields } from '@/lib/core-app/leagueBestBall'
+import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
 import { DEFAULT_IN_SEASON_IDLE_DAYS, readManagerFollowUpPolicy } from './followUpPolicy'
 import { weeklyFormat } from '@/lib/core-app/weeklyCapabilities'
 
@@ -25,7 +26,8 @@ export function commissionerActivityRules(league: ActivityLeague) {
   const guillotine = league.guillotineMode === true || /guillotine/i.test(`${league.leagueType ?? ''} ${league.leagueVariant ?? ''}`)
   const rosterIsAutomatic = isBestBallLeagueRow(league)
   const dynasty = league.isDynasty === true || [league.leagueType, league.leagueVariant].some((value) => /dynasty/i.test(value ?? ""))
-  const classicBestBall = rosterIsAutomatic && !guillotine && !dynasty && native
+  // King of the Hill with best ball lineups keeps its waivers and trades (lib/king-of-the-hill/bestBall.ts).
+  const classicBestBall = rosterIsAutomatic && !guillotine && !dynasty && !isKingOfTheHillLeague(league) && native
   const tradesDisabled = league.lockAllMoves === true || classicBestBall
     || (native && !guillotineTradesAllowed({ ...league, guillotineMode: league.guillotineMode || league.leagueType === "guillotine" }))
   const waiversDisabled = league.lockAllMoves === true

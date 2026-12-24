@@ -1,6 +1,7 @@
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { normalizeConceptToFormat } from '@/lib/league-creation/canonical/normalizeConcept'
 import { GUILLOTINE_MODE_KEY, readGuillotineMode } from '@/lib/guillotine/wipeout'
+import { isBestBallKingOfTheHill, kothBestBallSettings } from '@/lib/king-of-the-hill/bestBall'
 import { isKingOfTheHillName } from '@/lib/king-of-the-hill/rules'
 
 /**
@@ -20,6 +21,9 @@ import { isKingOfTheHillName } from '@/lib/king-of-the-hill/rules'
  * its own base keeps the variant: confirming "Redraft" on a King of the Hill Redraft league used to write `redraft`
  * over it. A real change to another format still writes that format, and it also takes King of the Hill off the
  * league's alias tags, so a league that became Dynasty does not keep a crown nobody can see.
+ *
+ * 2026-12-24: best ball lineups go with the crown (lib/king-of-the-hill/bestBall.ts). Without the format, scoring reads the
+ * saved lineup again, so the `best_ball` flag is switched off too, or every screen would still say lineups set themselves.
  */
 export function nativeFormatPatch(
   type: string,
@@ -42,11 +46,13 @@ export function nativeFormatPatch(
   const aliasTags = leavesCrown && Array.isArray(concept.aliasTags)
     ? { aliasTags: concept.aliasTags.filter((tag) => !isKingOfTheHillName(tag)) }
     : {}
+  const leavesBestBall = leavesCrown && !flags.bestBallMode && isBestBallKingOfTheHill({ leagueVariant: storedVariant, settings: prev })
   return {
     ...flags,
     leagueVariant: keepsIdpVariant || keepsCrown ? storedVariant : format,
     settings: { ...prev, league_type: format, leagueType: format, ...flags,
       [GUILLOTINE_MODE_KEY]: keepsWipeout ? 'wipeout' : flags.guillotineMode, best_ball_mode: flags.bestBallMode,
+      ...(leavesBestBall ? kothBestBallSettings(false) : {}),
       conceptRules: { ...concept, concept: format, ...aliasTags },
     },
   }

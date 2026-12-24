@@ -151,7 +151,27 @@ describe.skipIf(!enabled)('King of the Hill, created against a real database', (
     expect(result, JSON.stringify(result)).toMatchObject({ ok: true })
     const league = await prisma.league.findUniqueOrThrow({ where: { id: (result as { leagueId?: string }).leagueId! } })
     expect(league.leagueType).toBe('keeper')
-    expect(rules.readKingOfTheHillRules(league.settings)).toEqual({ baseFormat: 'keeper', ...chosen })
+    expect(rules.readKingOfTheHillRules(league.settings)).toEqual({ baseFormat: 'keeper', ...chosen, bestBall: false })
+    expect((league.settings as Record<string, unknown>).best_ball).toBeUndefined()
+  })
+
+  it.each(PAIRS)('%s on a %s base with best ball lineups: the same league, and only its lineups set themselves', async (sport, base) => {
+    await signIn()
+    const state = wizardState(sport, base)
+    const result = await submit({ ...state, kingOfTheHill: { ...state.kingOfTheHill!, bestBall: true } })
+    expect(result, JSON.stringify(result)).toMatchObject({ ok: true })
+    const league = await prisma.league.findUniqueOrThrow({ where: { id: (result as { leagueId?: string }).leagueId! } })
+    // Not a Best Ball league: its own type, its crown, its waivers for the players a dethroned King loses, its trades.
+    expect(league).toMatchObject({ leagueType: base, leagueVariant: 'king_of_the_hill', bestBallMode: false, waiverType: 'faab' })
+    const { resolveBestBallLeagueState } = await import('@/lib/bestball/bestBallLeagueState')
+    expect(resolveBestBallLeagueState(league)).toEqual({
+      shape: 'king_of_the_hill', lineupSetsItself: true, scoringPeriod: 'weekly', competition: 'head_to_head',
+      transactions: { waivers: null, freeAgency: null, trades: null },
+    })
+    const { leagueIsBestBall } = await import('@/lib/redraft/scoringEngine')
+    expect(leagueIsBestBall(league)).toBe(true)
+    const { resolveLeagueTradeSettings } = await import('@/lib/league-trade-engine/tradeSettingsResolver')
+    expect(resolveLeagueTradeSettings(league).tradesAllowed).toBe(true)
   })
 
   it('fills in every rule a request left out, and keeps the rest of the setup it was sent', async () => {
@@ -296,13 +316,13 @@ describe.skipIf(!enabled)('King of the Hill, created against a real database', (
       const saved = await route.PATCH(request(leagueId, edits) as never, ctx(leagueId))
       const body = await saved.json()
       expect(saved.status, JSON.stringify(body)).toBe(200)
-      expect(body.rules).toEqual({ baseFormat: 'redraft', ...edits })
-      expect(body.lines).toEqual(rules.kingOfTheHillRuleLines({ baseFormat: 'redraft', ...edits } as never))
+      expect(body.rules).toEqual({ baseFormat: 'redraft', ...edits, bestBall: false })
+      expect(body.lines).toEqual(rules.kingOfTheHillRuleLines({ baseFormat: 'redraft', ...edits, bestBall: false } as never))
 
       const after = await prisma.league.findUniqueOrThrow({ where: { id: leagueId } })
       // What the weekly crown run reads from the row is what was saved.
-      expect(rules.readKingOfTheHillRules(after.settings)).toEqual({ baseFormat: 'redraft', ...edits })
-      expect((await service.readKingOfTheHillStatus(leagueId))!.rules).toEqual({ baseFormat: 'redraft', ...edits })
+      expect(rules.readKingOfTheHillRules(after.settings)).toEqual({ baseFormat: 'redraft', ...edits, bestBall: false })
+      expect((await service.readKingOfTheHillStatus(leagueId))!.rules).toEqual({ baseFormat: 'redraft', ...edits, bestBall: false })
       // The edit sits beside the creation record, which is untouched, and nothing else on the league moved.
       const settingsBefore = before.settings as Record<string, any>
       const settingsAfter = after.settings as Record<string, any>

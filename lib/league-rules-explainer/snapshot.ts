@@ -37,6 +37,7 @@ import { readGuillotineBestBall } from '@/lib/guillotine/guillotineBestBall'
 import { readPeriodWeeks } from '@/lib/guillotine/eliminationPeriods'
 import { isBlindAuctionLeague } from '@/lib/guillotine/blindWaiverCutoff'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { isBestBallKingOfTheHill } from '@/lib/king-of-the-hill/bestBall'
 import { readKingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
 import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/dynastyFamily'
 import { isDraftPickTradingAllowed } from '@/lib/league-trade-engine/tradeSettingsResolver'
@@ -298,6 +299,8 @@ export function ruleSnapshotFromLeague(row: RulesLeagueRow): RuleSnapshot {
       crownMode: koth.crownMode, crownBonus: koth.crownBonus, dropCount: koth.dropCount,
       playoffDrops: koth.playoffDrops, playoffBonus: koth.playoffBonus,
     }
+    // Scoring's own test, so the page says lineups set themselves only where they do.
+    snapshot.bestBallLineups = isBestBallKingOfTheHill(row)
   }
 
   if (format === 'keeper') {

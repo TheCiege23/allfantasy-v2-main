@@ -179,9 +179,20 @@ describe.each(PAIRS)('the wizard on King of the Hill: %s on a %s base', (sport, 
     const chosen = { crownMode: 'top_score', crownBonus: 7.5, dropCount: 2, playoffDrops: true, playoffBonus: false } as const
     const request = await requestFor(wizardState(sport, base, { kingOfTheHill: chosen }))
     expect(request.concept).toBe('king_of_the_hill')
-    expect((request.conceptSetup as Record<string, unknown>).kingOfTheHill).toEqual({ baseFormat: base, ...chosen })
+    expect((request.conceptSetup as Record<string, unknown>).kingOfTheHill).toEqual({ baseFormat: base, ...chosen, bestBall: false })
     const validated = validateCreatePayload(request)
     expect(validated).toMatchObject({ ok: true })
+  })
+
+  it('sends best ball lineups when they are chosen, as the same King of the Hill league', async () => {
+    const plain = await requestFor(wizardState(sport, base))
+    const state = wizardState(sport, base)
+    const request = await requestFor({ ...state, kingOfTheHill: { ...state.kingOfTheHill!, bestBall: true } })
+    // One rule differs. Not a Best Ball league: same concept, scoring, draft and size.
+    expect((request.conceptSetup as { kingOfTheHill: object }).kingOfTheHill).toEqual({ ...(plain.conceptSetup as { kingOfTheHill: object }).kingOfTheHill, bestBall: true })
+    const rest = ({ conceptSetup: _setup, ...body }: Record<string, unknown>) => body
+    expect(rest(request)).toEqual(rest(plain))
+    expect(validateCreatePayload(request)).toMatchObject({ ok: true })
   })
 })
 
@@ -202,6 +213,7 @@ describe('what the King of the Hill wizard cannot build, the server refuses', ()
     ['a negative bonus', { crownBonus: -1 }, 'conceptSetup.kingOfTheHill.crownBonus'],
     ['more than three players lost', { dropCount: 4 }, 'conceptSetup.kingOfTheHill.dropCount'],
     ['a playoff switch that is not on or off', { playoffDrops: 'yes' }, 'conceptSetup.kingOfTheHill.playoffDrops'],
+    ['best ball lineups that are not on or off', { bestBall: 'yes' }, 'conceptSetup.kingOfTheHill.bestBall'],
   ])('%s', (_label, rules, path) => {
     const result = validateCreatePayload(body({}, rules))
     expect(result.ok).toBe(false)
@@ -242,7 +254,7 @@ describe('moving around the wizard', () => {
   })
 
   it('keeps the crown and the chosen rules when the sport or the base changes', () => {
-    const chosen = { crownMode: 'top_score', crownBonus: 15, dropCount: 1, playoffDrops: true, playoffBonus: true } as const
+    const chosen = { crownMode: 'top_score', crownBonus: 15, dropCount: 1, playoffDrops: true, playoffBonus: true, bestBall: true } as const
     let state = wizardState('NFL', 'redraft', { kingOfTheHill: chosen })
     state = { ...state, ...nextStateForKingOfTheHill(state, 'keeper') }
     expect(state.leagueType).toBe('keeper')

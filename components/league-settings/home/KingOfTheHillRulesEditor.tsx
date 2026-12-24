@@ -12,6 +12,7 @@ import {
   kingOfTheHillRuleLines,
   type KingOfTheHillRules,
 } from '@/lib/king-of-the-hill/rules'
+import type { KothBestBallSwitch } from '@/lib/king-of-the-hill/bestBall'
 import { useSaveScopeParticipant } from './SettingsSaveScope'
 
 /**
@@ -20,13 +21,15 @@ import { useSaveScopeParticipant } from './SettingsSaveScope'
  *
  * Under the controls is the whole season in plain words, rewritten as the controls move
  * (`kingOfTheHillRuleLines`), so the commissioner reads what the league will play before saving it.
- * Redraft or Keeper is shown, not edited: it is chosen when the league is created.
+ * Redraft or Keeper is shown, not edited: it is chosen when the league is created. Best ball lineups can be
+ * switched until the draft starts; after that the switch shows what the league plays, and why it is locked.
  */
 export function KingOfTheHillRulesEditor({ leagueId, onSaved }: { leagueId: string; onSaved?: (rules: KingOfTheHillRules) => void }) {
   const [rules, setRules] = useState<KingOfTheHillRules | null>(null)
   const [bonusText, setBonusText] = useState('')
   const [bonusHint, setBonusHint] = useState('')
   const [baseline, setBaseline] = useState('')
+  const [bestBallSwitch, setBestBallSwitch] = useState<KothBestBallSwitch>('not_offered')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -48,6 +51,7 @@ export function KingOfTheHillRulesEditor({ leagueId, onSaved }: { leagueId: stri
         setRules(loaded)
         setBonusText(String(loaded.crownBonus))
         setBonusHint(typeof body.bonusHint === 'string' ? body.bonusHint : '')
+        setBestBallSwitch(body.bestBallSwitch === 'open' || body.bestBallSwitch === 'locked' ? body.bestBallSwitch : 'not_offered')
         setBaseline(JSON.stringify(loaded))
       })
       .catch((cause) => {
@@ -62,6 +66,7 @@ export function KingOfTheHillRulesEditor({ leagueId, onSaved }: { leagueId: stri
   const draft: KingOfTheHillRules | null = rules ? { ...rules, crownBonus: bonusValid ? bonusValue : rules.crownBonus } : null
   const dirty = Boolean(draft && baseline && (JSON.stringify(draft) !== baseline || !bonusValid))
   const valid = Boolean(draft && bonusValid)
+  const savedBestBall = baseline ? (JSON.parse(baseline) as KingOfTheHillRules).bestBall === true : false
 
   async function save(): Promise<boolean> {
     if (!draft || !valid || saving) return false
@@ -75,6 +80,8 @@ export function KingOfTheHillRulesEditor({ leagueId, onSaved }: { leagueId: stri
         body: JSON.stringify({
           crownMode: draft.crownMode, crownBonus: draft.crownBonus, dropCount: draft.dropCount,
           playoffDrops: draft.playoffDrops, playoffBonus: draft.playoffBonus,
+          // Sent only when it moved, so a page left open past the draft can still save the other rules.
+          ...(draft.bestBall !== savedBestBall ? { bestBall: draft.bestBall } : {}),
         }),
       })
       const body = await response.json()
@@ -98,7 +105,8 @@ export function KingOfTheHillRulesEditor({ leagueId, onSaved }: { leagueId: stri
   const inSaveScope = useSaveScopeParticipant(dirty && valid, save)
   const set = (patch: Partial<KingOfTheHillRules>) => { setSaved(false); setRules((current) => (current ? { ...current, ...patch } : current)) }
   const label = 'text-xs font-black uppercase tracking-wide opacity-70'
-  const field = 'min-h-[46px] w-full rounded-xl border border-white/20 bg-transparent px-3 text-[15px]'
+  // `text-inherit`: globals.css colours every <select> for a dark menu, which is white on white in light mode here.
+  const field = 'min-h-[46px] w-full rounded-xl border border-white/20 bg-transparent px-3 text-[15px] text-inherit'
 
   return (
     <section className="mx-auto max-w-2xl space-y-5 p-1" data-testid="koth-rules-editor">
@@ -173,6 +181,18 @@ export function KingOfTheHillRulesEditor({ leagueId, onSaved }: { leagueId: stri
               <span>The King’s bonus counts in playoff games</span>
             </label>
           </div>
+
+          {bestBallSwitch !== 'not_offered' ? (
+            <label className={`flex min-h-12 items-start gap-3 rounded-xl border p-3 text-sm ${rules.bestBall ? 'border-violet-400 bg-violet-500/15' : 'border-white/20'} ${bestBallSwitch === 'open' ? 'cursor-pointer' : ''}`}>
+              <input type="checkbox" className="mt-1" checked={rules.bestBall} disabled={bestBallSwitch !== 'open'}
+                onChange={(event) => set({ bestBall: event.target.checked })} data-testid="koth-rules-best-ball" />
+              <span className="min-w-0">
+                <span className="block font-bold">Best ball lineups</span>
+                <span className="mt-1 block text-xs leading-5 opacity-75">Nobody sets a lineup. Each week every team is scored on its best possible lineup from its players’ points. The crown, waivers and trades work the same.</span>
+                <span className="mt-1 block text-xs opacity-75" data-testid="koth-rules-best-ball-when">{bestBallSwitch === 'open' ? 'You can change this until the draft starts.' : 'Locked once the draft starts.'}</span>
+              </span>
+            </label>
+          ) : null}
 
           <div className="rounded-xl border border-violet-400/30 bg-violet-500/10 p-4" data-testid="koth-rules-season">
             <p className="text-sm font-black">How the season plays with these rules</p>

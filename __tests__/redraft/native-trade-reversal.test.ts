@@ -26,7 +26,7 @@ const db = {
       where.id.in.map((id) => ({ id, faabBalance: ({ r1: 100, r2: 50 } as Record<string, number>)[id] ?? null }))),
   },
   roster: { updateMany: vi.fn(async () => ({ count: 1 })) },
-  redraftRosterPlayer: { findMany: vi.fn(), updateMany: vi.fn() },
+  redraftRosterPlayer: { findMany: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
   survivorIdol: { findMany: vi.fn(async () => []) },
   iDPCapTransaction: { findMany: vi.fn(), create: vi.fn() },
   iDPSalaryRecord: { findFirst: vi.fn(), findFirstOrThrow: vi.fn(), update: vi.fn() },
@@ -226,6 +226,29 @@ describe('reverseNativeTrade', () => {
     })
     // `a` never moved and must not be touched.
     expect(calls.some((c) => c.where.playerId === 'a')).toBe(false)
+  })
+
+  it('🛑 with best ball lineups, undoing a trade keeps both teams’ weeks: each stay is closed and a new one opened', async () => {
+    // Best ball re-scores a week from who held a player then. Moving the row back whole would erase the team that had him.
+    db.league.findUnique.mockResolvedValue({
+      sport: 'NFL', survivorMode: false, leagueType: 'redraft', leagueVariant: 'king_of_the_hill', bestBallMode: false, guillotineMode: false,
+      settings: { best_ball: true, conceptSetup: { kingOfTheHill: { bestBall: true } }, conceptRules: { concept: 'redraft', aliasTags: ['king_of_the_hill'] } },
+    })
+    db.redraftRosterPlayer.findFirst.mockImplementation(async ({ where }: { where: { rosterId: string; playerId: string } }) => ({
+      id: `row-${where.rosterId}-${where.playerId}`, playerId: where.playerId, playerName: where.playerId.toUpperCase(), position: 'WR',
+      team: 'KC', sport: 'NFL', injuryStatus: null, byeWeek: 7, isKept: false,
+    }))
+    const { reverseNativeTrade } = await load()
+    expect((await reverseNativeTrade(INPUT)).ok).toBe(true)
+    // The rows the trade opened are ended, never re-pointed at the other team.
+    const closed = db.redraftRosterPlayer.updateMany.mock.calls.map((c) => c[0])
+    expect(closed.map((c) => c.where.id).sort()).toEqual(['row-r1-c', 'row-r2-b'])
+    for (const call of closed) expect(Object.keys(call.data)).toEqual(['droppedAt'])
+    // Back on their old teams, in their old slots, from now on. `trade`: a `drafted` row would count from the season's start.
+    const opened = db.redraftRosterPlayer.create.mock.calls.map((c) => c[0].data)
+    expect(opened).toContainEqual(expect.objectContaining({ rosterId: 'r2', playerId: 'c', slotType: 'STARTER', acquisitionType: 'trade' }))
+    expect(opened).toContainEqual(expect.objectContaining({ rosterId: 'r1', playerId: 'b', slotType: 'FLEX', acquisitionType: 'trade' }))
+    expect(opened).toHaveLength(2)
   })
 
   it('restores FAAB to the before-state balances', async () => {

@@ -137,6 +137,43 @@ describe('the commissioner’s King of the Hill editor', () => {
     expect((screen.getByTestId('koth-rules-save') as HTMLButtonElement).disabled).toBe(false)
   })
 
+  it('best ball lineups: switched before the draft, and the season says so as it moves', async () => {
+    fetchMock.mockResolvedValueOnce(json({ rules: DEFAULTS, lines: kingOfTheHillRuleLines(DEFAULTS), canEdit: true, bestBallSwitch: 'open' }))
+    render(<KingOfTheHillRulesEditor leagueId="L1" />)
+    const box = (await screen.findByTestId('koth-rules-best-ball')) as HTMLInputElement
+    expect(box.checked).toBe(false)
+    expect(screen.getByTestId('koth-rules-best-ball-when').textContent).toBe('You can change this until the draft starts.')
+    expect(seasonText()).not.toContain('Best ball')
+    fireEvent.click(box)
+    expect(seasonText()).toContain('Best ball lineups: nobody sets a lineup. Each week every team is scored on its best possible one.')
+    const stored = { ...DEFAULTS, bestBall: true }
+    fetchMock.mockResolvedValueOnce(json({ rules: stored, lines: kingOfTheHillRuleLines(stored), changed: ['bestBall'] }))
+    fireEvent.click(screen.getByTestId('koth-rules-save'))
+    await screen.findByTestId('koth-rules-saved')
+    expect(calls()[1]!.body).toMatchObject({ bestBall: true })
+  })
+
+  it('best ball lineups after the draft: shown as they are, locked, and never sent', async () => {
+    const rules = { ...DEFAULTS, bestBall: true }
+    fetchMock.mockResolvedValueOnce(json({ rules, lines: kingOfTheHillRuleLines(rules), canEdit: true, bestBallSwitch: 'locked' }))
+    render(<KingOfTheHillRulesEditor leagueId="L1" />)
+    const box = (await screen.findByTestId('koth-rules-best-ball')) as HTMLInputElement
+    expect([box.checked, box.disabled]).toEqual([true, true])
+    expect(screen.getByTestId('koth-rules-best-ball-when').textContent).toBe('Locked once the draft starts.')
+    fireEvent.change(screen.getByTestId('koth-rules-drops'), { target: { value: '2' } })
+    fetchMock.mockResolvedValueOnce(json({ rules: { ...rules, dropCount: 2 }, lines: [], changed: ['dropCount'] }))
+    fireEvent.click(screen.getByTestId('koth-rules-save'))
+    await screen.findByTestId('koth-rules-saved')
+    expect(calls()[1]!.body).not.toHaveProperty('bestBall')
+  })
+
+  it('an imported league is not offered best ball lineups: its own platform runs them', async () => {
+    fetchMock.mockResolvedValueOnce(json({ rules: DEFAULTS, lines: [], canEdit: true, bestBallSwitch: 'not_offered' }))
+    render(<KingOfTheHillRulesEditor leagueId="L1" />)
+    await screen.findByTestId('koth-rules-season')
+    expect(screen.queryByTestId('koth-rules-best-ball')).toBeNull()
+  })
+
   it.each(['130', '-1', '', '10.123'])('🛑 a bonus of "%s" is refused on screen and cannot be saved', async (value) => {
     load()
     render(<KingOfTheHillRulesEditor leagueId="L1" />)
@@ -257,6 +294,7 @@ describe('the King of the Hill card', () => {
       'League type': 'Keeper', 'King’s weekly bonus': 'No bonus', 'A dethroned King loses': 'No players',
       'Dethroned in the playoffs': 'No players lost', 'King’s bonus in the playoffs': 'No bonus',
     })
+    expect(rows({ bestBall: true })).toMatchObject({ Lineups: 'Best ball: they set themselves' })
     expect(rows({ dropCount: 1, playoffDrops: true, playoffBonus: false })).toMatchObject({
       'A dethroned King loses': 'Their top scorer', 'Dethroned in the playoffs': 'Loses players too', 'King’s bonus in the playoffs': 'Does not count',
     })

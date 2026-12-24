@@ -6,6 +6,7 @@ import { resolveLeagueMembership } from '@/lib/league-access'
 import { assertLeagueCommissioner } from '@/lib/league/league-access'
 import { formatRulesLockedResponse, logFormatRulesChange } from '@/lib/league/formatRulesGuard'
 import { prisma } from '@/lib/prisma'
+import { kothBestBallSwitch } from '@/lib/king-of-the-hill/bestBall'
 import { kothBonusHint } from '@/lib/king-of-the-hill/creation'
 import { isKingOfTheHillLeague, kingOfTheHillRuleLines, readKingOfTheHillRules } from '@/lib/king-of-the-hill/rules'
 import { planKothRulesPatch, withKothRulesEdits } from '@/lib/king-of-the-hill/rulesPatch'
@@ -20,7 +21,8 @@ export const dynamic = 'force-dynamic'
  *          season's crown history, past champions, and the rules in force, with the season in plain words
  *          (`lines`), the same lines the create screen showed.
  *   PATCH  commissioner: the crown rule, the King's weekly bonus, how many players a dethroned King loses,
- *          and the two playoff switches. The base (Redraft or Keeper) is fixed at creation.
+ *          and the two playoff switches. Best ball lineups too, but only before the draft (`bestBallSwitch`
+ *          in the GET says whether). The base (Redraft or Keeper) is fixed at creation.
  *
  * A change is played from the next crown decision on: the bonus already riding on this week's matchup was
  * written when the King was last decided, and it stays as it was announced.
@@ -41,7 +43,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ leagueId: 
     const status = await readKingOfTheHillHome(leagueId, actor)
     if (!status) return NextResponse.json({ error: 'This is not a King of the Hill league.' }, { status: 404 })
     const gate = await assertLeagueCommissioner(leagueId, actor, 'league')
-    return NextResponse.json({ ...status, lines: kingOfTheHillRuleLines(status.rules), canEdit: gate.ok, ...(gate.ok ? { bonusHint: kothBonusHint(gate.league.sport) } : {}) })
+    return NextResponse.json({ ...status, lines: kingOfTheHillRuleLines(status.rules), canEdit: gate.ok, ...(gate.ok ? { bonusHint: kothBonusHint(gate.league.sport), bestBallSwitch: kothBestBallSwitch(gate.league) } : {}) })
   } catch (error) {
     console.error('[king-of-the-hill] status failed', { leagueId, error: error instanceof Error ? error.message : String(error) })
     return NextResponse.json({ error: 'King of the Hill is unavailable right now. Try again in a moment.' }, { status: 500 })
@@ -60,7 +62,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ leagueId:
 
   const body = await req.json().catch(() => null)
   const current = readKingOfTheHillRules(gate.league.settings)
-  const plan = planKothRulesPatch(current, body)
+  const plan = planKothRulesPatch(current, body, kothBestBallSwitch(gate.league))
   if (!plan.ok) return NextResponse.json({ error: plan.error, field: plan.field }, { status: 400 })
   if (plan.changed.length === 0) {
     return NextResponse.json({ rules: current, lines: kingOfTheHillRuleLines(current), changed: [] })
