@@ -20,6 +20,8 @@ import { DynastyPostseason } from '@/components/core-app/screens/DynastyPostseas
 import { isDynastyLeague } from '@/lib/league/isDynastyLeague'
 import { DynastyLotteryCard } from '@/components/dynasty/DynastyLotteryCard'
 import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { isPirateLeague } from '@/lib/pirate/rules'
 
 /**
  * Standings & playoffs — handoff §3, `Standings.png` / `MobileStandings.png`.
@@ -69,11 +71,17 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
   // Redraft (lib/league-media/redraftIdentity.ts): the playoff runtime's bracket and its clinched /
   // eliminated split — read only, and only claimed once the bracket is generated (playoffRaceStatus).
   const rd = useRedraftScreen(league)
+  /*
+   * A Pirate League (Redraft, Keeper or Best Ball) plays its bracket on the same season engine, but it is not
+   * a redraft identity: it has its own deck and look. So it never read the playoff runtime, its Playoffs view
+   * stayed on the PROJECTED bracket after the title game, and no row ever read "Champion" (2026-12-23).
+   */
+  const playsBracket = rd != null || (isNativePlatform(league.platform) && isPirateLeague(league))
   const [runtime, setRuntime] = useState<RedraftPlayoffRuntimeClient | null>(null)
   // Who to message for each team row (no button on your own team or one with no AllFantasy manager).
   const contactFor = useLeagueManagerContacts(league.id)
   useEffect(() => {
-    if (!rd) return
+    if (!playsBracket) return
     let cancelled = false
     fetchRedraftPlayoffRuntime({ leagueId: league.id })
       .then((r) => {
@@ -85,7 +93,7 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
     return () => {
       cancelled = true
     }
-  }, [rd, league.id])
+  }, [playsBracket, league.id])
 
   useEffect(() => {
     const ac = new AbortController()
@@ -162,14 +170,17 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
    * viewer's game (seen on a 36-team league, 2026-11-19). Each row carries its season id for this.
    */
   const seasonIdOf = (r: Row) => r.seasonRosterId ?? r.rosterId
-  const race = (r: Row) => (rd ? playoffRaceStatus(runtime, seasonIdOf(r)) : null)
+  const race = (r: Row) => (playsBracket ? playoffRaceStatus(runtime, seasonIdOf(r)) : null)
+  // The same answer the "Champion" label in the table gives, so the crown and the label cannot disagree.
+  const champion = rd ? undefined : (data?.standings ?? []).find((r) => race(r) === 'champion')
+  const pirateChampionId = champion ? seasonIdOf(champion) : null
   const bracket = useMemo(() => {
-    if (!rd || !runtime?.bracket?.generated || !runtime.bracket.rounds?.length) return []
+    if (!playsBracket || !runtime?.bracket?.generated || !runtime.bracket.rounds?.length) return []
     const table = data?.standings ?? []
     const names = new Map([...table.map((r) => [r.seasonRosterId ?? r.rosterId, r.teamName] as const), ...(runtime.seeds ?? []).map((sd) => [sd.rosterId, sd.displayName] as const)])
     const viewerRow = table.find((r) => r.rosterId === data?.viewerRosterId)
     return bracketColumns(runtime.bracket.rounds, (id) => names.get(id) ?? null, viewerRow ? viewerRow.seasonRosterId ?? viewerRow.rosterId : data?.viewerRosterId ?? null)
-  }, [rd, runtime, data])
+  }, [playsBracket, runtime, data])
 
   const projectedBracket = useMemo(() => {
     if (!data?.scoredWeeks) return projectedBracketColumns(format, [], null)
@@ -373,7 +384,7 @@ function HeadToHeadStandingsScreen({ league, isCommissioner, onSelectTab, teams 
               </>
             ) : view === 'playoffs' && bracket.length ? (
               <>
-                <RedraftBracket columns={bracket} />
+                <RedraftBracket columns={bracket} championRosterId={rd ? null : pirateChampionId} />
                 <p className="nls-table-note">Bracket as generated for this league; scores update as each round is played.</p>
               </>
             ) : view === 'playoffs' ? (

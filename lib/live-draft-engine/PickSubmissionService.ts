@@ -482,7 +482,14 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
    * them all — found on staging, where an expired clock auto-drafted a real manager.
    */
   const offlineDraft = seasonContext ? seasonMode === 'offline' : uiSettings.executionMode === 'offline'
-  const untimed = offlineDraft || seasonMode === 'auto'
+  /*
+   * "No timer" is a choice in the commissioner's draft controls. The draft starts with no clock
+   * (computeEffectivePickTimerSeconds returns null), but this write then armed one for the next team: with no
+   * saved seconds the base below falls back to 90. So an untimed draft put every team on a 90-second clock from
+   * its second pick on, and auto-picked for them when it ran out. A tournament season draft keeps its own mode.
+   */
+  const noTimerDraft = !seasonContext && uiSettings.timerMode === 'none'
+  const untimed = offlineDraft || seasonMode === 'auto' || noTimerDraft
   if (offlineDraft && input.source === 'auto') {
     return { success: false, error: 'This is an offline draft: the commissioner enters every pick.', code: DRAFT_PICK_OFFLINE_DRAFT }
   }
@@ -668,6 +675,17 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
             }
           : {
               timerEndAt: untimed ? null : absentSeconds != null ? computeTimerEndAt(absentSeconds) : nextTimerEndAt,
+              /*
+               * 🛑 A PICK MADE DURING THE NIGHT PAUSE LEFT THE LAST MANAGER'S FROZEN CLOCK BEHIND (2026-12-23).
+               * Managers may pick while the overnight window holds the clock. This write armed the next
+               * manager's clock and kept `overnightFrozenPickSeconds`, the seconds the PREVIOUS manager had
+               * left. The reconciler leaves a frozen session alone, so the room showed that leftover all
+               * night and restored it in the morning: the next manager got 40 seconds instead of their
+               * 8 hours. Clearing it here is what resetTimer, undoPick and setTimerSeconds already do; the
+               * reconciler (reconcileOvernightDraftTimerForLeague) then freezes the fresh clock on its
+               * next pass, and the morning restores that one.
+               */
+              overnightFrozenPickSeconds: null,
               pausedRemainingSeconds: null,
               status: 'in_progress',
               version: { increment: 1 },

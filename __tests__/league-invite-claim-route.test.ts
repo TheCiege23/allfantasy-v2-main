@@ -202,6 +202,51 @@ describe('POST /api/league/invite/claim', () => {
     expect(inviteAdvisory.mock.invocationCallOrder[0]).toBeGreaterThan(leagueManagerClaimCreateMock.mock.invocationCallOrder[0]!)
   })
 
+  /*
+   * "Disable league invite links" refused a join by code and left this route open: the same code reaches it, and
+   * it never read the setting. Either place the setting is stored closes it now.
+   */
+  describe('a link the commissioner turned off', () => {
+    const inviteFor = (league: Record<string, unknown>) =>
+      leagueInviteFindFirstMock.mockResolvedValue({
+        id: 'invite-1', leagueId: 'league-1', useCount: 0, maxUses: 50, expiresAt: null,
+        league: { id: 'league-1', platform: 'manual', ...league },
+      })
+
+    it.each([
+      ['the settings window switch', { disableInviteLinks: true, settings: {} }],
+      ['the privacy setting', { disableInviteLinks: false, settings: { league_allow_invite_link: false } }],
+    ])('🛑 %s closes this door too: no seat is taken and nothing is written', async (_label, league) => {
+      inviteFor(league)
+      openNativeTeam()
+      const response = await claim({ token: 'token-1', teamExternalId: 'roster-3' })
+      expect(response.status).toBe(403)
+      expect(await response.json()).toMatchObject({ code: 'INVITE_DISABLED' })
+      expect(assignLeagueSeatMock).not.toHaveBeenCalled()
+      expect(transactionMock).not.toHaveBeenCalled()
+      expect(leagueManagerClaimCreateMock).not.toHaveBeenCalled()
+    })
+
+    it('a manager already in the league is told they have a team, not that the link is off', async () => {
+      inviteFor({ disableInviteLinks: true, settings: {} })
+      openNativeTeam()
+      leagueManagerClaimFindFirstMock.mockResolvedValue({ id: 'claim-0' })
+      const response = await claim({ token: 'token-1', teamExternalId: 'roster-3' })
+      expect(response.status).toBe(409)
+      expect(await response.json()).toMatchObject({ error: 'You already have a team in this league' })
+    })
+
+    it('[control] with links on, the same claim takes the seat', async () => {
+      inviteFor({ disableInviteLinks: false, settings: { league_allow_invite_link: true } })
+      openNativeTeam()
+      leagueFindUniqueMock.mockResolvedValue({ userId: 'owner', settings: { creatorRankLevel: 10, league_privacy_visibility: 'public', inviteCode: 'CODE1' } })
+      assignLeagueSeatMock.mockResolvedValue({ ok: true, rosterId: 'roster-3', teamNumber: 3, alreadyHeld: false })
+      const response = await claim({ token: 'token-1', teamExternalId: 'roster-3' })
+      expect(response.status).toBe(200)
+      expect(assignLeagueSeatMock).toHaveBeenCalledOnce()
+    })
+  })
+
   /**
    * The use limit, against an invite row that behaves as Postgres does: a conditional update is judged on the row
    * as it is now. Both claims read the row first, so each sees a use left; only one may take it.

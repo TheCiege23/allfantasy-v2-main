@@ -165,18 +165,12 @@ function buildFallbackRecapSections(params: {
     .slice(0, 4)
     .map(([position, count]) => `${position} (${count})`)
     .join(', ')
-  const topTeams: TeamGradeExplanationEntry[] = params.teamResults
-    .slice()
-    .sort((a, b) => b.pickCount - a.pickCount)
-    .slice(0, 6)
-    .map((entry, index) => ({
-      rank: index + 1,
-      rosterId: entry.rosterId,
-      displayName: entry.displayName,
-      grade: index < 2 ? 'A-' : index < 4 ? 'B' : 'B-',
-      score: Math.max(68, 90 - index * 4),
-      explanation: `${entry.displayName} closed with ${entry.pickCount} selections and a balanced draft board footprint. Deterministic grade details are available in Draft Grades.`,
-    }))
+  /*
+   * No grades here. This is what the Recap tab shows until the graded recap arrives, and for good when that
+   * request fails. It used to hand the first six teams in the list an A-, A-, B, B, B-, B- and a score of
+   * 90 down to 70 by their place in the list: letters nobody had worked out, shown as the draft's grades.
+   */
+  const topTeams: TeamGradeExplanationEntry[] = []
   const valueLead = params.valueReach[0]
   const valueTail = params.valueReach[params.valueReach.length - 1]
   return {
@@ -185,7 +179,7 @@ function buildFallbackRecapSections(params: {
     bestWorstValueExplanation:
       valueLead && valueTail
         ? `Earliest positional pressure started at ${valueLead.position} (overall #${valueLead.earliestOverall}). Late positional patience was strongest at ${valueTail.position} (first selected at #${valueTail.earliestOverall}).`
-        : 'Value/reach highlights are available from deterministic draft-grade scoring.',
+        : 'Steals and reaches show here once the draft is graded.',
     chimmyDraftDebrief: `Chimmy debrief: the board is finalized for all ${params.teamCount} teams. Next step is to review your roster and waiver contingencies before opening-week lock.`,
     teamGradeExplanations: topTeams,
   }
@@ -396,7 +390,7 @@ export function PostDraftView({
             'Failed to load recap',
         )
       } else {
-        setRecapSectionsError(data.error ?? 'Deterministic recap unavailable')
+        setRecapSectionsError(data.error ?? 'The recap could not be loaded.')
       }
     } catch {
       if (includeAiExplanation) {
@@ -412,9 +406,11 @@ export function PostDraftView({
 
   useEffect(() => {
     if (tab !== 'recap') return
-    if (recapSections || recapSectionsLoading) return
+    // A failed request stops here. Without the error in this check, every failure started the next request the
+    // moment it landed, for as long as the tab stayed open. "Try again" on the grades card is the retry.
+    if (recapSections || recapSectionsLoading || recapSectionsError) return
     void fetchRecap({ includeAiExplanation: false })
-  }, [fetchRecap, recapSections, recapSectionsLoading, tab])
+  }, [fetchRecap, recapSections, recapSectionsLoading, recapSectionsError, tab])
 
   const copyLink = useCallback(() => {
     setShareError(null)
@@ -820,7 +816,7 @@ export function PostDraftView({
           <section className="space-y-3" data-testid="post-draft-ai-recap-panel">
             <h2 className="text-xs font-semibold uppercase tracking-wider d31-muted">Chimmy recap</h2>
             {recapSectionsLoading && (
-              <p className="d31-muted text-xs">Building deterministic recap cards…</p>
+              <p className="d31-muted text-xs">Building your recap…</p>
             )}
             {recapSectionsError && (
               <p className="d31-bad text-xs">{recapSectionsError}</p>
@@ -847,9 +843,11 @@ export function PostDraftView({
             <div data-testid="post-draft-recap-card-team-grades" className="rounded-2xl border d31-border d31-surface p-4">
               <div className="mb-3 flex items-baseline justify-between">
                 <p className="text-[11px] font-bold uppercase tracking-[0.18em] d31-muted">Team Grades</p>
-                <p className="text-[11px] uppercase tracking-wider d31-muted">
-                  {activeRecapSections.teamGradeExplanations.length} {activeRecapSections.teamGradeExplanations.length === 1 ? 'team' : 'teams'}
-                </p>
+                {activeRecapSections.teamGradeExplanations.length > 0 ? (
+                  <p className="text-[11px] uppercase tracking-wider d31-muted">
+                    {activeRecapSections.teamGradeExplanations.length} {activeRecapSections.teamGradeExplanations.length === 1 ? 'team' : 'teams'}
+                  </p>
+                ) : null}
               </div>
               {activeRecapSections.teamGradeExplanations.length > 0 ? (
                 <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
@@ -884,9 +882,28 @@ export function PostDraftView({
                   })}
                 </div>
               ) : (
-                <p className="rounded-xl border d31-border d31-surface px-3 py-4 text-center text-xs d31-muted">
-                  Deterministic team-grade explanations are syncing.
-                </p>
+                <div
+                  data-testid="post-draft-team-grades-empty"
+                  className="rounded-xl border d31-border d31-surface px-3 py-4 text-center text-xs d31-muted"
+                >
+                  {recapSectionsLoading ? (
+                    <p>Working out each team&apos;s grade…</p>
+                  ) : recapSectionsError ? (
+                    <>
+                      <p>Team grades could not be loaded.</p>
+                      <button
+                        type="button"
+                        data-testid="post-draft-team-grades-retry"
+                        onClick={() => void fetchRecap({ includeAiExplanation: false })}
+                        className="mt-2 inline-flex min-h-[44px] items-center justify-center rounded-xl border d31-border px-4 text-sm font-semibold d31-text"
+                      >
+                        Try again
+                      </button>
+                    </>
+                  ) : (
+                    <p>No team grades for this draft yet.</p>
+                  )}
+                </div>
               )}
             </div>
             {!recap && !recapLoading && !recapError && (

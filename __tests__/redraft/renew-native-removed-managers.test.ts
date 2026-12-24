@@ -48,6 +48,33 @@ beforeEach(() => {
   h.archive.mockResolvedValue({ ok: true })
 })
 
+describe('NBA renewal: the clock by round carries into the new draft', () => {
+  const newDraft = () => mem.tables.draftSession.find((d) => d.status === 'pre_draft')!
+
+  it('the league\'s saved rules are on next season\'s draft', async () => {
+    const seed = nbaLeagueAfterSeason()
+    seed.league[0]!.settings = { draft_timer_rules: [{ fromRound: 5, seconds: 600 }, { fromRound: 20, seconds: 60 }] } as never
+    mem = makeMemoryDb(seed); h.db = mem.db
+    await expect(renew()).resolves.toMatchObject({ ok: true, nextSeason: 2027 })
+    // 13 rounds: the round-20 rule has no round to apply to.
+    expect(newDraft()).toMatchObject({ rounds: 13, timerSeconds: 90, timerRules: [{ fromRound: 5, seconds: 600 }] })
+  })
+
+  it('with none saved on the league, the last draft\'s rules carry over', async () => {
+    const seed = nbaLeagueAfterSeason()
+    ;(seed.draftSession[0] as Record<string, unknown>).timerRules = [{ fromRound: 3, seconds: 300 }]
+    mem = makeMemoryDb(seed); h.db = mem.db
+    await renew()
+    expect(newDraft().timerRules).toEqual([{ fromRound: 3, seconds: 300 }])
+  })
+
+  it('[control] a league with no rules gets none', async () => {
+    mem = makeMemoryDb(nbaLeagueAfterSeason()); h.db = mem.db
+    await renew()
+    expect(newDraft().timerRules).toEqual([])
+  })
+})
+
 describe('NBA renewal: a removed manager leaves the league', () => {
   it('[control] renewing with nobody removed keeps every manager in', async () => {
     mem = makeMemoryDb(nbaLeagueAfterSeason()); h.db = mem.db

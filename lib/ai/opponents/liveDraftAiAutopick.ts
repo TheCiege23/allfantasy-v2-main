@@ -39,6 +39,7 @@ import { logAction } from "@/lib/orphan-ai-manager/OrphanAIManagerService"
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { chimmyDraftPersonalityFor } from '@/lib/inactive-manager/chimmyDraftPersonality'
 import { MANAGER_PERSONALITY_OPTIONS } from '@/lib/inactive-manager/managerProfile'
+import { guardCandidates, loadStarterGuard } from '@/lib/live-draft-engine/autopickStarterGuard'
 
 function mapDraftType(dt: string): DraftFormatHint {
   const u = String(dt || "").toLowerCase()
@@ -65,6 +66,23 @@ function poolToOptions(
     tier: null,
     sport: leagueSport,
   }))
+}
+
+/**
+ * The scorer reads a player's worth off his ADP and gives every player without one the same flat value. In a sport
+ * with no ADP feed that is the whole pool, so the pick came down to the personality's random nudge. There, a player
+ * takes his place in this league's projected-points order as his rank: the order the ordinary auto-pick already uses
+ * (autopickBestAvailableSubmit.ts). A pool that carries any ADP is returned exactly as it came, so the NFL is untouched.
+ */
+export function rankByProjectionWhenNoAdp<T extends { adp: number | null; projectedPointsPerGame?: number | null }>(pool: readonly T[]): T[] {
+  if (pool.some((e) => e.adp != null && e.adp > 0)) return [...pool]
+  const projected = pool
+    .filter((e) => typeof e.projectedPointsPerGame === 'number' && Number.isFinite(e.projectedPointsPerGame) && e.projectedPointsPerGame > 0)
+    .sort((a, b) => (b.projectedPointsPerGame as number) - (a.projectedPointsPerGame as number))
+  if (projected.length === 0) return [...pool]
+  const rank = new Map<T, number>(projected.map((e, i): [T, number] => [e, i + 1]))
+  // A player with no projection ranks after every player who has one.
+  return pool.map((e) => ({ ...e, adp: rank.get(e) ?? projected.length + 1 }))
 }
 
 function quickHashLeagueRoster(leagueId: string, rosterId: string): number {
@@ -335,7 +353,18 @@ export async function tryAiOpponentAutopickForExpiredTimer(
   }
 
   const sportUpper = String(ctx.sport || "NFL").toUpperCase()
-  const available = poolToOptions(ctx.fallbackPool, sportUpper)
+  /*
+   * Two things the ordinary auto-pick does that this drafter did not, so a seat Chimmy runs drafted poorly
+   * outside football (its need logic knows QB, RB, WR and TE only):
+   *  - the starter guard: once this team's remaining picks only just cover its open starting spots, only players
+   *    who can start there are offered, so the seat cannot finish with no goalie, pitcher or quarterback;
+   *  - projections, where the sport has no ADP (see `rankByProjectionWhenNoAdp`).
+   * The guard fails open: a league whose template cannot be read is drafted exactly as before.
+   */
+  const ownPositions = ctx.draftSession.picks.filter((p) => p.rosterId === onClockRosterId).map((p) => p.position)
+  const guard = await loadStarterGuard(leagueId, ownPositions, ctx.draftSession.rounds).catch(() => null)
+  const board = guard ? guardCandidates(guard, ctx.fallbackPool, (entry) => entry.position) : ctx.fallbackPool
+  const available = poolToOptions(rankByProjectionWhenNoAdp(board), sportUpper)
   const settingsJson = (leagueRow?.settings as Record<string, unknown>) ?? {}
   const isSuperflex =
     settingsJson.is_superflex === true ||

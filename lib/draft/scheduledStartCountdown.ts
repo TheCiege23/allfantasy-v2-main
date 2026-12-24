@@ -5,7 +5,9 @@
  * anchored to the scheduled ISO time; this module only decides what the top bar says about them.
  */
 
-import { startsAtScheduledTimeRegardlessOfAutostart, type ScheduledStartLeague } from '@/lib/draft/redraftScheduledStart'
+import {
+  startsAtScheduledTimeRegardlessOfAutostart, startsAtScheduledTimeWhenAutostartOn, type ScheduledStartLeague,
+} from '@/lib/draft/redraftScheduledStart'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
 
 /**
@@ -37,9 +39,10 @@ export function formatScheduledStartRemaining(totalSeconds: number): string {
 
 /**
  * True when the server starts this league's draft at its scheduled time, so "Starting…" is honest
- * once the time has passed. Mirrors the three starters on the minute draft tick:
- *  - `startScheduledRedraftDrafts`: native redraft / Classic Best Ball in its sports, whatever the toggle says;
+ * once the time has passed. Mirrors the four starters on the minute draft tick:
+ *  - `startScheduledRedraftDrafts`: native redraft / Classic Best Ball / Pirate Redraft in its sports, whatever the toggle says;
  *  - `startScheduledDynastyDrafts`: native dynasty, devy and C2C leagues with Autostart on;
+ *  - `startScheduledKeeperDrafts`: native keeper leagues (Pirate Keeper included) with Autostart on;
  *  - `startScheduledSurvivorDrafts`: native Survivor and Guillotine leagues with Autostart on.
  * Anything else (an imported league, a redraft sport outside the list) reads false: the
  * commissioner presses Start, and the room must not promise otherwise.
@@ -52,6 +55,7 @@ export function scheduledDraftAutoStarts(
   if (!autostartEnabled || !league) return false
   if (resolveWriteAuthority(league) !== 'NATIVE') return false
   if (league.survivorMode === true || league.guillotineMode === true || league.leagueVariant === 'guillotine') return true
+  if (startsAtScheduledTimeWhenAutostartOn(league)) return true
   const type = String(league.leagueType ?? '').toLowerCase()
   return league.isDynasty === true || type === 'dynasty' || type === 'devy' || type === 'c2c'
 }

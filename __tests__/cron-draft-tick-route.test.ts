@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   startScheduledSurvivorDrafts: vi.fn(),
   startScheduledRedraftDrafts: vi.fn(),
   startScheduledDynastyDrafts: vi.fn(),
+  startScheduledKeeperDrafts: vi.fn(),
   fillAutoDraftBoards: vi.fn(),
   processExpiredDispersalPicks: vi.fn(),
 }))
@@ -41,6 +42,7 @@ vi.mock('@/lib/survivor/startScheduledSurvivorDrafts', () => ({
 vi.mock('@/lib/draft/startScheduledRedraftDrafts', () => ({
   startScheduledRedraftDrafts: mocks.startScheduledRedraftDrafts,
   startScheduledDynastyDrafts: mocks.startScheduledDynastyDrafts,
+  startScheduledKeeperDrafts: mocks.startScheduledKeeperDrafts,
 }))
 // Public chopped leagues get their draft times on this tick; isolated here like the other starters.
 vi.mock('@/lib/public-quick-join/publicQuickJoinService', () => ({
@@ -79,6 +81,7 @@ describe('GET /api/cron/draft-tick', () => {
     mocks.startScheduledSurvivorDrafts.mockResolvedValue({ scanned: 0, started: 0, skipped: 0, errors: [] })
     mocks.startScheduledRedraftDrafts.mockResolvedValue({ scanned: 1, started: 1, skipped: 0, skips: [], errors: [] })
     mocks.startScheduledDynastyDrafts.mockResolvedValue({ scanned: 1, started: 1, skipped: 0, skips: [], errors: [] })
+    mocks.startScheduledKeeperDrafts.mockResolvedValue({ scanned: 1, started: 1, skipped: 0, skips: [], errors: [] })
     mocks.fillAutoDraftBoards.mockResolvedValue({ scanned: 2, filled: 1, picks: 7, completed: 0, outcomes: [], errors: [] })
     mocks.processExpiredDispersalPicks.mockResolvedValue({ scanned: 1, advanced: 1, errors: [] })
     process.env.CRON_SECRET = CRON_SECRET
@@ -208,6 +211,19 @@ describe('GET /api/cron/draft-tick', () => {
     const again = await GET(request(CRON_SECRET))
     expect(again.status).toBe(200)
     await expect(again.json()).resolves.toMatchObject({ ok: true, dynastyStarts: { errors: [{ error: 'dynasty scan failed' }] } })
+  })
+
+  it('starts scheduled keeper drafts every tick, and keeps ticking when that starter throws', async () => {
+    const { GET } = await import('@/app/api/cron/draft-tick/route')
+    const res = await GET(request(CRON_SECRET))
+    await expect(res.json()).resolves.toMatchObject({ disabled: true, keeperStarts: { started: 1 } })
+    expect(mocks.startScheduledKeeperDrafts).toHaveBeenCalledTimes(1)
+
+    process.env.DRAFT_TICK_CRON_ENABLED = 'true'
+    mocks.startScheduledKeeperDrafts.mockRejectedValue(new Error('keeper scan failed'))
+    const again = await GET(request(CRON_SECRET))
+    expect(again.status).toBe(200)
+    await expect(again.json()).resolves.toMatchObject({ ok: true, keeperStarts: { errors: [{ error: 'keeper scan failed' }] } })
   })
 
   it('runs a dispersal draft’s clock every tick, even while autopick is disabled: its commissioner turned auto-pick on', async () => {

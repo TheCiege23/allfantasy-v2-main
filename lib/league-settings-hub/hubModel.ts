@@ -16,6 +16,7 @@ import { ODD_TEAM_MEDIAN_LEAGUE_TYPES, isOddTeamCount } from '@/lib/league/oddTe
 import { readExtraMatchupSettings } from '@/lib/redraft/oddTeamExtraMatchupRules'
 import { copyLeagueAvailable, readCopyLeague } from '@/lib/league/copyLeague'
 import { keeperCostOption, resolveKeeperRules } from '@/lib/keeper/keeperRules'
+import { readPirateRules } from '@/lib/pirate/rules'
 import { describeByePlan, isNaturalByePlan, naturalByePlan, parseStoredByePlan } from '@/lib/playoff-brackets/byePlan'
 import { maxPlayoffStartWeekForSport } from '@/lib/redraft/regularSeasonCap'
 import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings, type DailyWaiverSchedule } from '@/lib/waivers/dailyWaiverSchedule'
@@ -735,12 +736,41 @@ export function buildTypeRuleGroups(p: HubSettingsPayload, kind: HubKind): HubGr
   }
   const setup = conceptSetupRows(p.settingsSnapshot)
   if (setup.length) groups.push({ key: 'concept', label: 'Format Setup', rows: setup })
+  // A Pirate League always gets its rules card, like Guilly below. Its setup is saved as one object
+  // (`conceptSetup.pirate`), which `conceptSetupRows` skips, so the card was never drawn and League Setup had
+  // no way to the Pirate rules at all (2026-12-23).
+  if (kind === 'pirate') groups.push(...buildPirateRuleGroups(p))
   // A Guilly league always gets its rules card. It showed only when the league carried a concept snapshot, which
   // creation never writes for Guilly, so League Setup had no way to the chop rules at all.
   if (kind === 'guillotine' && !groups.length) {
     groups.push({ key: 'chop', label: 'The Chop', rows: [{ key: 'chopRules', label: 'Chop timing, tiebreak, released rosters and FAAB', value: 'Tap Edit' }] })
   }
   return groups
+}
+
+const PIRATE_TRADING_LABEL = {
+  protected_only: 'Locked players only during games',
+  open: 'Normal trading',
+  disabled: 'No trading',
+} as const
+
+/**
+ * A Pirate League's own rules, read the way the season engine reads them (lib/pirate/rules.ts), in the
+ * Pirate rules editor's words. Shown on League Setup for every Pirate variant: Pirate Redraft in its rules
+ * card, Pirate Keeper and Pirate Best Ball in a card of their own, because their league type is the base
+ * (`keeper`, `best_ball`) and the rules card above belongs to that base.
+ */
+export function buildPirateRuleGroups(p: HubSettingsPayload, opts: { keeper?: boolean } = {}): HubGroup[] {
+  const rules = readPirateRules(p.settingsSnapshot ?? {})
+  const rows: HubRow[] = [
+    { key: 'pirateLocks', label: 'Locks per team', value: plural(rules.protectionLimit, 'player') },
+    { key: 'pirateSelection', label: 'Time to pick a player', value: plural(rules.selectionHours, 'hour') },
+    { key: 'pirateClaim', label: 'Time to answer a claim', value: plural(rules.claimHours, 'hour') },
+    { key: 'piratePlayoffs', label: 'Steals in playoffs', value: yesNo(rules.playoffClaims) },
+    { key: 'pirateTrading', label: 'Voluntary trading', value: PIRATE_TRADING_LABEL[rules.tradePolicy] },
+  ]
+  if (opts.keeper) rows.push({ key: 'pirateKeepStolen', label: 'Stolen players can be kept', value: yesNo(rules.stolenPlayersCanBeKept) })
+  return [{ key: 'pirate', label: 'Steals', rows }]
 }
 
 function conceptSetupRows(snapshot: Record<string, unknown> | null | undefined): HubRow[] {

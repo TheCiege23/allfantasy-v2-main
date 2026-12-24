@@ -5,7 +5,10 @@ import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSessio
 import { getDraftPoolReadiness, triggerDraftPoolPrewarmBackground } from '@/lib/draft-room/ensureDraftPoolReady'
 import { withControlLock } from '@/lib/draft/draftLock'
 import { buildSlotOrderForLeague, startDraftSession } from '@/lib/live-draft-engine/DraftSessionService'
-import { SCHEDULED_REDRAFT_SPORTS, SCHEDULED_SEASONAL_LEAGUE_TYPES, startsAtScheduledTimeRegardlessOfAutostart } from '@/lib/draft/redraftScheduledStart'
+import {
+  SCHEDULED_REDRAFT_SPORTS, SCHEDULED_SEASONAL_LEAGUE_TYPES, SCHEDULED_TOGGLE_LEAGUE_TYPES,
+  startsAtScheduledTimeRegardlessOfAutostart, startsAtScheduledTimeWhenAutostartOn,
+} from '@/lib/draft/redraftScheduledStart'
 import { logStructured } from '@/lib/logging/structured'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
 
@@ -145,8 +148,8 @@ export async function startWaitingDraftNow(
 }
 
 /**
- * Called by the minute draft tick (`/api/cron/draft-tick`). Starts native redraft and Classic Best Ball
- * drafts (every sport in SCHEDULED_REDRAFT_SPORTS) whose `LeagueSettings.draftDateUtc` has passed, through the same `startDraftSession` the
+ * Called by the minute draft tick (`/api/cron/draft-tick`). Starts native redraft, Classic Best Ball and
+ * Pirate Redraft drafts (every sport in SCHEDULED_REDRAFT_SPORTS) whose `LeagueSettings.draftDateUtc` has passed, through the same `startDraftSession` the
  * commissioner's Start button calls. A scheduled redraft draft starts at its time whether or not
  * "Autostart Draft" is on (owner's decision, 2026-10-20): the draft time is the commitment.
  *
@@ -234,6 +237,55 @@ export async function startScheduledDynastyDrafts(now: Date = new Date()): Promi
       continue
     }
     await startDueDraft(leagueId, draftDateUtc, now, summary, { event: 'scheduled_dynasty_start', sport: league.sport ?? null })
+  }
+  return summary
+}
+
+/**
+ * Called by the minute draft tick, after the dynasty starter. Starts a native keeper league's draft
+ * (Pirate Keeper is stored as one) at `LeagueSettings.draftDateUtc` when the commissioner switched
+ * "Autostart Draft" on (2026-12-23).
+ *
+ * 🛑 THE SAME GAP THE DYNASTY STARTER CLOSED, ONE LEAGUE TYPE OVER. The redraft starter takes redraft,
+ * best ball and Pirate Redraft, the dynasty one dynasty, devy and C2C, the Survivor one specialty
+ * formats. `leagueType: 'keeper'` was in none, so the switch was saved, the room counted down, and the
+ * draft waited for the Start button.
+ *
+ * The keeper deadline and the draft time are separate settings and both are kept: while the keeper
+ * window is open `startDraftSession` refuses with KEEPERS_STILL_OPEN, the league is listed in `skips`
+ * with that reason, and the next tick tries again, so the draft starts on the first tick after keepers
+ * lock. A date that belonged to a draft since finished is refused, as for dynasty.
+ */
+export async function startScheduledKeeperDrafts(now: Date = new Date()): Promise<ScheduledRedraftDraftSummary> {
+  const rows = await prisma.leagueSettings.findMany({
+    where: {
+      autostart: true,
+      draftDateUtc: { lte: now, gte: new Date(now.getTime() - LOOKBACK_MS) },
+      league: { is: { OR: SCHEDULED_TOGGLE_LEAGUE_TYPES.map((t) => ({ leagueType: { equals: t, mode: 'insensitive' as const } })) } },
+    },
+    select: {
+      leagueId: true,
+      draftDateUtc: true,
+      league: {
+        select: {
+          platform: true, settings: true, sport: true, leagueType: true, isDynasty: true,
+          survivorMode: true, guillotineMode: true, leagueVariant: true,
+        },
+      },
+    },
+    orderBy: { draftDateUtc: 'asc' },
+    take: 100,
+  })
+  // The predicate the draft room shares. Dynasty, specialty and imported leagues are filtered here
+  // rather than in SQL, for the reason given in `startScheduledRedraftDrafts`.
+  const due = rows.filter(({ league }) => startsAtScheduledTimeWhenAutostartOn(league))
+  const summary: ScheduledRedraftDraftSummary = { scanned: due.length, started: 0, skipped: 0, skips: [], errors: [] }
+  for (const { leagueId, draftDateUtc, league } of due) {
+    if (draftDateUtc && (await dateBelongsToFinishedDraft(leagueId, draftDateUtc))) {
+      summary.skipped++
+      continue
+    }
+    await startDueDraft(leagueId, draftDateUtc, now, summary, { event: 'scheduled_keeper_start', sport: league.sport ?? null })
   }
   return summary
 }

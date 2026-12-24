@@ -5,7 +5,7 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { assertLeagueMember } from '@/lib/league/league-access'
 import { requireCommissionerRole } from '@/lib/league/permissions'
-import { submitKeeperSelections } from '@/lib/keeper/selectionEngine'
+import { KEEPER_SELECTIONS_CLOSED, keeperSelectionsClosed, submitKeeperSelections } from '@/lib/keeper/selectionEngine'
 
 export const dynamic = 'force-dynamic'
 
@@ -77,8 +77,16 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
   }
 
+  // Both ids, as strings: Prisma reads an undefined filter as "no filter", so a body without them
+  // matched the first keeper record in the table.
+  const keeperRecordId = typeof body.keeperRecordId === 'string' ? body.keeperRecordId.trim() : ''
+  const rosterId = typeof body.rosterId === 'string' ? body.rosterId.trim() : ''
+  if (!keeperRecordId || !rosterId) {
+    return NextResponse.json({ error: 'keeperRecordId and rosterId required' }, { status: 400 })
+  }
+
   const rec = await prisma.keeperRecord.findFirst({
-    where: { id: body.keeperRecordId, rosterId: body.rosterId },
+    where: { id: keeperRecordId, rosterId },
   })
   if (!rec) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
@@ -89,6 +97,23 @@ export async function DELETE(req: NextRequest) {
   const isComm = (await canCommissionerAct(rec.leagueId, userId, 'rosters'))
   if (!roster || (roster.ownerId !== userId && !isComm)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  }
+
+  /*
+   * 🛑 THE KEEPER DEADLINE DID NOT APPLY TO REMOVING A KEEPER (2026-12-23). Saving a set refuses once the
+   * window is locked or its deadline has passed (submitKeeperSelections); this delete checked nothing,
+   * so a manager could drop a keeper after the deadline, and after the lock that built the draft board
+   * from these records. A manager is now held to the same window. The commissioner still can: a
+   * commissioner correction after the deadline is the point of the override.
+   */
+  if (!isComm) {
+    const window = await prisma.keeperSelectionSession.findFirst({
+      where: { leagueId: rec.leagueId, seasonId: rec.seasonId },
+      select: { status: true, deadline: true },
+    })
+    if (rec.status === 'locked' || keeperSelectionsClosed(window)) {
+      return NextResponse.json({ error: KEEPER_SELECTIONS_CLOSED }, { status: 409 })
+    }
   }
 
   await prisma.keeperRecord.delete({ where: { id: rec.id } })
@@ -124,8 +149,21 @@ export async function PATCH(req: NextRequest) {
     throw err
   }
 
+  /*
+   * 🛑 THE RECORD MUST BE IN THE LEAGUE THE CALLER COMMISSIONS (2026-12-23). The check above is on the
+   * `leagueId` the request names; the update below was by record id alone. A commissioner of any
+   * league could confirm, reject or re-cost a keeper in any other league by naming their own league
+   * and that record's id.
+   */
+  const keeperRecordId = String(body.keeperRecordId).trim()
+  const owned = await prisma.keeperRecord.findFirst({ where: { id: keeperRecordId, leagueId }, select: { id: true } })
+  if (!owned) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (body.newCostRound != null && (!Number.isInteger(body.newCostRound) || body.newCostRound < 1 || body.newCostRound > 50)) {
+    return NextResponse.json({ error: 'newCostRound must be a draft round from 1 to 50' }, { status: 400 })
+  }
+
   const rec = await prisma.keeperRecord.update({
-    where: { id: body.keeperRecordId },
+    where: { id: owned.id },
     data: {
       status: body.action === 'reject' ? 'rejected' : 'confirmed',
       ...(body.newCostRound != null ? { costRound: body.newCostRound } : {}),

@@ -143,7 +143,8 @@ describe('One rules editor (6)', () => {
   it('sends the commissioner to Settings instead of a second editor on the deck', async () => {
     await deck(data([]))
     expect(screen.queryByRole('button', { name: 'Save Pirate rules' })).toBeNull()
-    expect(screen.getByRole('link', { name: /Change Pirate rules/ }).getAttribute('href')).toBe('/league/L?tab=settings')
+    // Straight to the Pirate rules editor. The bare Settings tab had no Pirate rules card to find (2026-12-23).
+    expect(screen.getByRole('link', { name: /Change Pirate rules/ }).getAttribute('href')).toBe('/league/L?view=settings&settingsPanel=pirate-rules')
   })
 })
 

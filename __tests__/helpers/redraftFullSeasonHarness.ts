@@ -94,6 +94,12 @@ export type FullSeasonSimInput = {
   tiePlayoffs?: boolean
   /** A dynasty league: same season, but it rolls over by carrying every roster, not by a redraft. */
   dynasty?: boolean
+  /**
+   * The type the league row is STORED under, when it is not plain `redraft` (or `dynasty`). A Pirate League is
+   * stored as `pirate` (Pirate Redraft) or `keeper` (Pirate Keeper) with the variant `pirate`, and code that
+   * names league types reads this column: playing one as `redraft` proves nothing about those branches.
+   */
+  leagueType?: string
   /** A league variant on top of redraft (`pirate`), and settings merged over the creation defaults. */
   leagueVariant?: string | null
   extraSettings?: Record<string, unknown> | null
@@ -135,7 +141,7 @@ export type SimWeekSnapshot = {
 }
 
 export type FullSeasonSimResult = {
-  input: Required<Omit<FullSeasonSimInput, 'extraMatchup' | 'tieWeeks' | 'tiePlayoffs' | 'dynasty' | 'leagueVariant' | 'extraSettings' | 'footballKickoff' | 'beforeSeason' | 'afterRegularWeek' | 'noPlayoffs' | 'seasonWeeks'>> & {
+  input: Required<Omit<FullSeasonSimInput, 'extraMatchup' | 'tieWeeks' | 'tiePlayoffs' | 'dynasty' | 'leagueType' | 'leagueVariant' | 'extraSettings' | 'footballKickoff' | 'beforeSeason' | 'afterRegularWeek' | 'noPlayoffs' | 'seasonWeeks'>> & {
     dynasty: boolean
     extraMatchup: ExtraMatchupSettings | null
     tieWeeks: number[]
@@ -458,11 +464,12 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
   const tieWeeks = input.tieWeeks ?? []
   const tiePlayoffs = input.tiePlayoffs ?? false
   const dynasty = input.dynasty ?? false
+  const storedLeagueType = input.leagueType ?? (dynasty ? 'dynasty' : 'redraft')
   const daily = isDailySport(sport)
   // The first season each daily sport's opener is recorded for (dailySportSeasonStarts.ts).
   const seasonYear = sport === 'MLB' ? 2027 : 2026
   const leagueVariant = input.leagueVariant ?? null
-  const leagueId = `sim-${sport.toLowerCase()}-${teamCount}${medianGame ? '-median' : ''}${extraMatchup?.enabled ? '-extra' : ''}${dynasty ? '-dynasty' : ''}${leagueVariant ? `-${leagueVariant}` : ''}`
+  const leagueId = `sim-${sport.toLowerCase()}-${teamCount}${medianGame ? '-median' : ''}${extraMatchup?.enabled ? '-extra' : ''}${dynasty ? '-dynasty' : ''}${leagueVariant ? `-${leagueVariant}` : ''}${input.leagueType ? `-as-${input.leagueType}` : ''}`
   const commissionerId = 'user-1'
 
   // ─── League, created with the sport's real defaults. ───
@@ -510,7 +517,7 @@ export async function runRedraftFullSeasonSimulation(db: InMemoryPrisma, input: 
       userId: commissionerId,
       sport,
       season: seasonYear,
-      leagueType: dynasty ? 'dynasty' : 'redraft',
+      leagueType: storedLeagueType,
       isDynasty: dynasty,
       ...(leagueVariant ? { leagueVariant } : {}),
       leagueSize: teamCount,

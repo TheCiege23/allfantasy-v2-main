@@ -409,6 +409,20 @@ describe('createNextLeagueDraft', () => {
     expect(data).toMatchObject({ draftType: 'snake', thirdRoundReversal: false, reversalRound: 4, timerSeconds: 90, timerRules })
   })
 
+  it('keeper: round clocks edited after the last draft finished are the ones the next draft gets', async () => {
+    // The edit reaches only the league's list: a finished draft keeps the record it was drafted under.
+    const edited = [{ fromRound: 4, seconds: 900 }]
+    m.draftSessionFindFirst.mockResolvedValue({ ...completedDraft, timerRules: [{ fromRound: 5, seconds: 600 }] })
+    m.leagueFindUnique.mockResolvedValue(league({ leagueType: 'keeper', isDynasty: false, keeperCount: 2, settings: { draft_timer_rules: edited } }))
+    m.seasonFindMany.mockResolvedValue([
+      { id: 'season-2', season: 2027, status: 'setup' },
+      { id: 'season-1', season: 2026, status: 'complete' },
+    ])
+    const r = await createNextLeagueDraft('L1', 'commish')
+    expect(r).toMatchObject({ ok: true, kind: 'standard' })
+    expect(m.draftSessionCreate.mock.calls[0]![0].data.timerRules).toEqual(edited)
+  })
+
   it('a rookie draft keeps the timer changes but never inherits the startup draft\'s reversal', async () => {
     m.draftSessionFindFirst.mockResolvedValue({ ...completedDraft, reversalRound: 4, thirdRoundReversal: true, timerRules: [{ fromRound: 3, seconds: 300 }] })
     m.leagueFindUnique.mockResolvedValue(league(AUTO_ON()))

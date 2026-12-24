@@ -32,6 +32,7 @@
  * `complete` and a new shell is created.
  */
 import { nativeLeagueStatusPatch } from '@/lib/league/nativeLeagueStatus'
+import { pickTimerRulesForNewDraft } from '@/lib/draft-order/pickTimer'
 import type { Prisma } from '@prisma/client'
 import { randomInt } from 'crypto'
 import { prisma } from '@/lib/prisma'
@@ -437,6 +438,8 @@ export async function renewRedraftLeague(
             teamCount: slotOrder.length,
             thirdRoundReversal: previous.thirdRoundReversal, reversalRound: previous?.reversalRound ?? null,
             timerSeconds: previous.timerSeconds,
+            // The clock by round carries into the new draft (pickTimerRulesForNewDraft); it was dropped here.
+            timerRules: pickTimerRulesForNewDraft(league.settings, previous.timerRules, previous.rounds) as unknown as Prisma.InputJsonValue,
             aiAutoPick: previous.aiAutoPick,
             cpuAutoPick: previous.cpuAutoPick,
             alphabeticalSort: previous.alphabeticalSort,

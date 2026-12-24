@@ -88,6 +88,54 @@ export function resolveCurrentRenewalFormat(league: {
   return resolveLeagueVariantKey(variant, settings)
 }
 
+/**
+ * A Pirate League renews as the format it already is. Null for every other league.
+ *
+ * Its base is stored in `leagueType` (`pirate` = Pirate Redraft, `keeper` = Pirate Keeper, `best_ball` =
+ * Pirate Best Ball) with `pirate` in `leagueVariant`, and it can change only before the first draft
+ * (PATCH /api/leagues/[leagueId]/pirate, "Pirate format can change before the first draft starts").
+ *
+ * 🛑 THE RENEW SCREEN OFFERED REDRAFT / KEEPER / DYNASTY TO A PIRATE LEAGUE, AND TAKING ONE BROKE IT
+ * (2026-12-23). The step that applies a type switch writes the chosen type into `leagueVariant`. For
+ * Pirate Keeper switched to Redraft that erased `pirate`, left `leagueType: 'keeper'`, and reset every
+ * roster: no longer a Pirate League, and a keeper league by type with nothing to keep. For Pirate
+ * Redraft switched to Keeper it left `leagueType: 'pirate'` with `leagueVariant: 'keeper'`: no keeper
+ * settings, no keeper window, and the redraft rules still attached. So the format is locked here, the
+ * way Classic Best Ball and Salary Cap already are.
+ *
+ * `label` follows the same format the renewal itself runs as (`resolveCurrentRenewalFormat`), so the
+ * screen can never name one thing while the renewal does another.
+ */
+export function pirateRenewalLock(league: {
+  leagueVariant?: string | null
+  leagueType?: string | null
+  bestBallMode?: boolean | null
+  settings?: unknown
+  isDynasty?: boolean | null
+}): { kind: 'redraft_reset' | 'keeper_carry'; label: 'Pirate Redraft' | 'Pirate Keeper' | 'Pirate Best Ball' } | null {
+  const type = league.leagueType?.trim().toLowerCase()
+  const variant = league.leagueVariant?.trim().toLowerCase()
+  if (type !== 'pirate' && variant !== 'pirate') return null
+  const current = normalizeRenewalModalType(resolveCurrentRenewalFormat(league))
+  // Pirate is never created as dynasty. A row that says so is left to the general rules rather than
+  // locked into a roster reset it may not want.
+  if (current === 'dynasty') return null
+  if (current === 'keeper') return { kind: 'keeper_carry', label: 'Pirate Keeper' }
+  const bestBall = type === 'best_ball' || type === 'bestball' || league.bestBallMode === true
+  return { kind: 'redraft_reset', label: bestBall ? 'Pirate Best Ball' : 'Pirate Redraft' }
+}
+
+/** True when `requested` names the format a Pirate League already renews as (or nothing at all). */
+export function isSamePirateRenewalFormat(
+  lock: { kind: 'redraft_reset' | 'keeper_carry' },
+  requested: string | null | undefined,
+): boolean {
+  const key = requested?.trim().toLowerCase()
+  if (!key || key === 'pirate') return true
+  if (lock.kind === 'keeper_carry') return key === 'keeper'
+  return key === 'redraft' || key === 'best_ball'
+}
+
 export function renewalKindFromSelection(args: {
   leagueVariant: string | null | undefined
   settings?: Record<string, unknown> | null

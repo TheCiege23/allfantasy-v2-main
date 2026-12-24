@@ -4348,6 +4348,8 @@ export const translationsEsParity: Record<string, string> = {
     "Estás pasando esta liga a una nueva temporada en la pretemporada (mismo flujo que Sleeper: renovar y luego draft o mantener plantillas según el formato).",
   "renew.step2Title": "Formato y miembros",
   "renew.bestBallKeepsFormat": "Best Ball conserva el formato y el historial de la liga. Los equipos eligen nuevas plantillas en el draft de la próxima temporada.",
+  "renew.pirateRedraftKeepsFormat": "conserva su formato, sus reglas Pirata y el historial de la liga. Los equipos eligen nuevas plantillas en el draft de la próxima temporada.",
+  "renew.pirateKeeperKeepsFormat": "conserva su formato, sus reglas Pirata y el historial de la liga. Las plantillas siguen con sus equipos hasta que se cierren los keepers; después se elige al resto en el draft.",
   "renew.step3Title": "Confirmar",
   "renew.next": "Siguiente",
   "renew.back": "Atrás",

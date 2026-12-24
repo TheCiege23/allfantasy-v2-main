@@ -5,7 +5,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
-import { isOddTeamCount } from '@/lib/league/oddTeamLeagues'
+import { isOddTeamCount, ODD_TEAM_MEDIAN_LEAGUE_TYPES } from '@/lib/league/oddTeamLeagues'
 import {
   completedWeekScores,
   extraMatchupForRoster,
@@ -25,7 +25,13 @@ export type AssignExtraMatchupOutcome =
   | { status: 'already_assigned'; record: ExtraMatchupRecord; matchupId: string }
   | { status: 'skipped'; reason: string }
 
-const EXTRA_MATCHUP_LEAGUE_TYPES = new Set(['redraft', 'keeper'])
+/*
+ * The same list the settings save checks (execute-league-settings-patch.ts). This file kept its own copy,
+ * `redraft` and `keeper`, and it was not updated when Pirate joined the shared one: a Pirate Redraft league
+ * (stored as `pirate`) could save the extra matchup, an AF Commissioner setting, and every week then skipped
+ * it as "format not supported". One list, so the save and the engine cannot disagree again.
+ */
+const EXTRA_MATCHUP_LEAGUE_TYPES = ODD_TEAM_MEDIAN_LEAGUE_TYPES
 
 /**
  * Fix the leftover team's extra opponent for `week`. Idempotent: a bye row that already carries a pick

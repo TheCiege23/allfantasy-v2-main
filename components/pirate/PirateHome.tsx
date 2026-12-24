@@ -795,7 +795,8 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
                 {data.rules.selectionHours} hours to pick · {data.rules.claimHours} hours to answer · steals {data.rules.playoffClaims ? 'continue' : 'stop'} in the playoffs.
               </p>
               {/* The one editor is Settings → Pirate rules (it had a second, differently-labelled copy here). */}
-              <Link href={`/league/${encodeURIComponent(leagueId)}?tab=settings`} className="pr-link mt-3 inline-flex min-h-[40px] items-center text-sm">Change Pirate rules in League settings</Link>
+              {/* Opens the editor itself: the bare Settings tab left the commissioner to find a card that was not there. */}
+              <Link href={`/league/${encodeURIComponent(leagueId)}?view=settings&settingsPanel=pirate-rules`} className="pr-link mt-3 inline-flex min-h-[44px] items-center text-sm" data-testid="pirate-rules-link">Change Pirate rules in League settings</Link>
             </section>
           )}
         </>
