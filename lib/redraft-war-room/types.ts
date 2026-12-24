@@ -88,7 +88,7 @@ export interface RedraftPlayerFact {
   isStarterSlot: boolean
   injuryStatus: string | null
   byeWeek: number | null
-  /** Provider projection for `currentWeek` when available, else null. */
+  /** Provider projection for the sport's current week when available, else null. */
   weekProjection: number | null
   /** AllFantasy rest-of-season projection from current week through season end, else null. */
   restOfSeasonProjection?: number | null
@@ -152,6 +152,7 @@ export interface RedraftWarRoomContext {
   leagueType: 'redraft'
   sport: string
   season: number
+  /** The league's own week, on the same count as `totalWeeks` and `playoffStartWeek`. */
   currentWeek: number
   totalWeeks: number
   playoffStartWeek: number
