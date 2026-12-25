@@ -179,7 +179,7 @@ export async function runWaiverCheck(
           eligibleNflRosterPlayer(directory, add.playerId) && kickoffs.has(current)
       }) : []
       const picks = selectWaiverPicks(eligibleRows, week.week)
-      const message = renderWaiverCheck(picks, { baseUrl: deps.baseUrl() })
+      const message = renderWaiverCheck(picks, { baseUrl: deps.baseUrl(), language: settings.language })
       if (!message) {
         tally('no_picks')
         continue
@@ -203,7 +203,7 @@ export async function runWaiverCheck(
         title: message.title,
         body: message.body,
         actionHref: message.actionHref,
-        actionLabel: 'Review pickup',
+        actionLabel: message.actionLabel,
         leagueId: picks.length === 1 ? picks[0]!.leagueId : null,
         severity: 'medium',
         meta: {

@@ -3,6 +3,7 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { CHIMMY_DISPLAY_NAME, isChimmyAuthored } from '@/lib/league-chat/chimmyIdentity'
 import { leaguePostText } from '@/lib/league-chat/leaguePostText'
+import { messageLabelEs } from './messageLabel'
 import { toMessagePreview, viewerVisibleMessageWhere } from '@/lib/platform/chat-service'
 import type { ThreadUnread } from './unreadCounts'
 import type { LeagueUnreadTally } from './leagueUnreadTally'
@@ -29,16 +30,6 @@ const firstLine = (text: string | null): string | null => text?.split('\n')[0]?.
 
 const said = (from: string | null, text: string | null): string | null => (text && from ? `${from}: ${text}` : text)
 
-/** The lines the app writes in place of a message. GIF, Meme and Video read the same in Spanish. */
-const LABEL_ES: Record<string, string> = {
-  'Message deleted': 'Mensaje eliminado',
-  Photo: 'Foto',
-  Poll: 'Encuesta',
-  'Pinned a message': 'Fijó un mensaje',
-  'Commissioner announcement': 'Anuncio del comisionado',
-  'Weekly outbreak report': 'Reporte semanal del brote',
-}
-
 type Line = { en: string | null; es: string | null }
 
 /**
@@ -50,7 +41,7 @@ type Line = { en: string | null; es: string | null }
  */
 function lineOf(type: string | null, body: string | null, meta: unknown, bodyEs: string | null = body): Line {
   const label = toMessagePreview(type, null, meta)
-  if (label) return { en: label, es: LABEL_ES[label] ?? null }
+  if (label) return { en: label, es: messageLabelEs(label) }
   // The app's own notes mark their title in bold, and this line is plain text.
   const bold = (meta as Record<string, unknown> | null)?.isSystemMessage === true
   const line = (text: string | null) => {
@@ -93,7 +84,7 @@ export async function leagueUnreadPlaces(tally: LeagueUnreadTally): Promise<Unre
         : null
     const line: Line = meta?.zombieWeeklyUpdate === true
       // Its body can carry money lines a free league's reader never sees (outbreakReport.ts).
-      ? { en: 'Weekly outbreak report', es: LABEL_ES['Weekly outbreak report'] }
+      ? { en: 'Weekly outbreak report', es: messageLabelEs('Weekly outbreak report') }
       : lineOf(row.type, row.message, meta, row.message && leaguePostText(row.message, meta, 'es'))
     return [{
       kind: 'league',

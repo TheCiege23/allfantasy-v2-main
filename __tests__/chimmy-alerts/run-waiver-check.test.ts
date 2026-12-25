@@ -142,6 +142,16 @@ describe('runWaiverCheck', () => {
     expect(await runWaiverCheck({}, deps)).toMatchObject({ ran: false, reason: 'no_projection_week' })
   })
 
+  it('writes in the language they read AllFantasy in', async () => {
+    const settings = deps.loadSettings
+    deps.loadSettings = vi.fn(async (userId: string) => ({ ...(await settings(userId))!, language: 'es' }))
+    await runWaiverCheck({}, deps)
+    expect(deps.dispatch).toHaveBeenCalledWith(expect.objectContaining({
+      title: expect.stringMatching(/^Chimmy recomienda a |^Agentes libres de Chimmy: /),
+      actionLabel: 'Revisar recomendación',
+    }))
+  })
+
   it('sends once, under the weekly-checks category, opening Chimmy on the move — never twice in a week', async () => {
     const first = await runWaiverCheck({}, deps)
     expect(first).toMatchObject({ ran: true, outcomes: { sent: 1 }, notReached: 0, picks: 1 })

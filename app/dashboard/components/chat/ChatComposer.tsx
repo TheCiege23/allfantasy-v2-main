@@ -6,6 +6,8 @@ import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
+import { chatThreadMessages } from '@/lib/core-app/messages/chatThreads'
+import { messagesFor } from '@/lib/i18n/messages'
 import { AttachmentPreview, type PendingGif, type PollDraft, type UploadedAttachment } from './AttachmentPreview'
 import { EmojiPicker } from './EmojiPicker'
 import { GifPicker } from './GifPicker'
@@ -205,7 +207,7 @@ export function ChatComposer({
   reviewedDraft,
   leagueId,
   onSend,
-  placeholder = 'Message league...',
+  placeholder,
   onAskChimmy,
   initialDraftText = null,
   bigBrotherAutocompleteLeagueId = null,
@@ -848,7 +850,7 @@ export function ChatComposer({
           void handleSend()
         }
       }}
-      placeholder={placeholder}
+      placeholder={placeholder ?? messagesFor(chatThreadMessages, language).messageLeague}
       rows={1}
       className="w-full resize-none bg-transparent px-3 pb-1 pt-2.5 text-[13px] leading-[1.4] text-white outline-none placeholder:text-white/30 min-h-[36px] max-h-[120px] overflow-y-auto"
       data-testid={testIds?.input ?? 'league-chat-textarea'}

@@ -4,9 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bell, BellOff, Lock, MoreHorizontal, Search, Users } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
+import { chatThreadMessages } from '@/lib/core-app/messages/chatThreads'
+import { messagesFor } from '@/lib/i18n/messages'
 import type { ReportReason } from '@/lib/moderation/shared'
 import { TypingNote } from './TypingNote'
-import { ThreadListRow, formatLastActive, type ThreadRowContext } from './ThreadListRow'
+import { ThreadListRow, formatLastActive, isActiveNow, type ThreadRowContext } from './ThreadListRow'
 import { splitThreadsByRecency } from './threadSections'
 import { HuddleMembersSheet, HuddleOptionsSheet, type HuddleMember } from './HuddleSheets'
 import RichMessage from './RichMessage'
@@ -232,6 +234,7 @@ export function ThreadPanel({
 
   const { language } = useOptionalLanguage()
   const t = (label: string) => coreUiCopy(label, language)
+  const words = messagesFor(chatThreadMessages, language)
 
   /*
    * 🛑 A LIST THAT DID NOT LOAD IS NOT AN EMPTY LIST (owner report 2026-12-24: "No DMs yet." over
@@ -852,6 +855,7 @@ export function ThreadPanel({
   }, [openThread, loadThreads])
 
   if (openThread) {
+    const lastActive = kind === 'dm' ? formatLastActive(openThread.context?.otherLastActiveAt, now, language) : null
     return (
       <div className="af-cm-panel af-cm-convo" ref={panelRef}>
         {/*
@@ -879,16 +883,18 @@ export function ThreadPanel({
             ‹ {t(kind === 'dm' ? 'All DMs' : 'All Huddles')}
           </button>
           <div className="af-cm-threadtitle">
-            {openThread.title || `${openThread.memberCount} people`}
-            {kind === 'dm' && formatLastActive(openThread.context?.otherLastActiveAt, now) ? (
-              <span
-                className="af-cm-threadactive"
-                data-now={formatLastActive(openThread.context?.otherLastActiveAt, now) === 'Active now' || undefined}
-                title="When they last had a conversation open on AllFantasy"
-              >
-                {formatLastActive(openThread.context?.otherLastActiveAt, now)}
-              </span>
-            ) : null}
+            <span className="af-cm-threadwho">
+              <span className="af-cm-threadname">{openThread.title || words.people(openThread.memberCount)}</span>
+              {lastActive ? (
+                <span
+                  className="af-cm-threadactive"
+                  data-now={isActiveNow(openThread.context?.otherLastActiveAt, now) || undefined}
+                  title={words.activeHelp}
+                >
+                  {lastActive}
+                </span>
+              ) : null}
+            </span>
             <button
               type="button"
               className="af-cm-mute"
@@ -1013,8 +1019,8 @@ export function ThreadPanel({
               </div>
             ) : (
               <div className="af-cm-empty">
-                <p className="af-cm-empty-t">No messages yet.</p>
-                <p className="af-cm-empty-b">Nobody outside this thread can read what you send here.</p>
+                <p className="af-cm-empty-t">{words.noMessagesTitle}</p>
+                <p className="af-cm-empty-b">{words.noMessagesBody}</p>
               </div>
             )
           }
@@ -1061,13 +1067,13 @@ export function ThreadPanel({
 
         {replyTo ? (
           <div className="af-cm-replybar">
-            <span className="af-cm-replybar-label">Replying to {replyTo.senderName}</span>
+            <span className="af-cm-replybar-label">{words.replyingTo(replyTo.senderName)}</span>
             <span className="af-cm-replybar-text">{censorProfanity(replyTo.body)}</span>
             <button
               type="button"
               className="af-cm-replybar-x"
               onClick={() => setReplyTo(null)}
-              aria-label="Cancel reply"
+              aria-label={words.cancelReply}
             >
               ×
             </button>
@@ -1083,7 +1089,7 @@ export function ThreadPanel({
           threadId={openThread.id}
           currentUserId={viewerId ?? undefined}
           chatType={kind === 'dm' ? 'dm' : 'huddle'}
-          placeholder={t('Message') + ' ' + (openThread.title || t(kind === 'dm' ? 'this person' : 'this group')) + '…'}
+          placeholder={words.messageTo(openThread.title || (kind === 'dm' ? words.thisPerson : words.thisGroup))}
           onSend={sendPayload}
           dropZoneRef={panelRef}
           onTypingChange={signalTyping}

@@ -11,7 +11,8 @@ import BroadcastModal from "@/components/commish/BroadcastModal"
 import { ChimmyChatShell } from "@/components/chimmy"
 import { LeagueConversation } from "@/components/core-app/comms/LeagueConversation"
 import ThreadPanel, { type ThreadAskChimmy } from "@/components/core-app/comms/ThreadPanel"
-import { DM_PRIVACY, HUDDLE_PRIVACY } from "@/components/core-app/comms/privacyCopy"
+import { chatPrivacyMessages } from "@/components/core-app/comms/privacyCopy"
+import { messagesFor } from "@/lib/i18n/messages"
 import { readAIContextFromSearchParams } from "@/lib/chimmy-chat"
 import type { AIChatContext } from "@/lib/chimmy-chat"
 import { buildChimmyToolDisplayContext } from "@/lib/chimmy-interface"
@@ -142,7 +143,7 @@ export default function LeagueChatPanel({
   pinnedMatchup = null,
 }: Props) {
   const { data: session } = useSession()
-  const { t } = useOptionalLanguage()
+  const { t, language } = useOptionalLanguage()
   const { enabled: aiAssistantEnabled, loading: aiAvailabilityLoading } = useAIAssistantAvailability()
   const currentUserId = (session?.user as { id?: string } | undefined)?.id ?? null
   const searchParams = useSearchParams()
@@ -409,7 +410,7 @@ export default function LeagueChatPanel({
           <ThreadPanel
             key={threadKind}
             kind={threadKind}
-            privacy={threadKind === "dm" ? DM_PRIVACY : HUDDLE_PRIVACY}
+            privacy={messagesFor(chatPrivacyMessages, language)[threadKind === "dm" ? "dm" : "huddle"]}
             onAskChimmy={aiAssistantEnabled || aiAvailabilityLoading ? askChimmyAboutThread : undefined}
           />
         </div>

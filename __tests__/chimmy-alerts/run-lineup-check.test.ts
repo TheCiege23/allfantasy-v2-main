@@ -113,6 +113,16 @@ beforeEach(() => {
 })
 
 describe('runLineupCheck', () => {
+  it('writes to each person in the language they read AllFantasy in', async () => {
+    deps.loadAudience = vi.fn(async () => new Map([['u1', [league('L1')]], ['u2', [league('L1')]]]))
+    deps.loadSettings = vi.fn(async (userId: string) => ({ notifications: prefsWith(), chimmy: null, language: userId === 'u1' ? 'es' : 'en' }))
+    await runLineupCheck({}, deps)
+    const [spanish, english] = vi.mocked(deps.dispatch).mock.calls.map(([sent]) => sent)
+    expect(spanish).toMatchObject({ userIds: ['u1'], title: 'Chimmy revisó tu alineación: 1 cambio en League L1', actionLabel: 'Revisar alineación' })
+    expect(spanish!.emailOverride?.subject).toBe(spanish!.title)
+    expect(english).toMatchObject({ userIds: ['u2'], title: "Chimmy's lineup check: 1 fix for League L1", actionLabel: 'Review lineup' })
+  })
+
   it('keeps verified league advice when another league has a high-scoring teamless candidate', async () => {
     deps.loadAudience = vi.fn(async () => new Map([['u1', [league('L1'), league('L2')]]]))
     deps.optimize = vi.fn(async (leagueId) => leagueId === 'L1'

@@ -155,7 +155,7 @@ export function platformListText(names: string[], language: string): string {
  * two here are the ones whose `coreUiCopy` key already means something else: `Inactive` there is a
  * plural column heading ("Inactivos"), and a single player's chip is singular.
  */
-const DESIGNATION_ES: Record<string, string> = { Active: 'Activo', Inactive: 'Inactivo' }
+const DESIGNATION_ES: Record<string, string> = { Active: 'Activo', Inactive: 'Inactivo', Suspension: 'Suspendido' }
 
 export function designationText(label: string, language: string): string {
   if (language !== 'es') return label

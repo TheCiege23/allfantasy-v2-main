@@ -1,11 +1,13 @@
 import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import type { WaiverBoardRow, WaiverPlayer } from '@/lib/core-app/waiversBoard'
+import { messagesFor } from '@/lib/i18n/messages'
 import { renderNotificationEmail } from '@/lib/notifications/designedNotificationEmail'
 import { nflNotificationImage, notificationImageUrl } from '@/lib/notifications/notificationImages'
 import { preferenceMuteReason, type ChimmyAlertPreferenceMuteReason } from './ChimmyAlertSuppressionEngine'
 import type { ScheduledGame } from './lineupCheck'
 import { chimmyChatHref, pushSetupEmailAction, type ProactiveFrom } from './proactiveLinks'
 import type { ChimmyAlertUserPreferences } from './types'
+import { weeklyCheckMessages } from './weeklyCheckMessages'
 
 /**
  * CHIMMY'S WAIVER CHECK — the second weekly message (owner's call 2026-09-24: "start on 1 and 2").
@@ -141,12 +143,12 @@ export function waiverCheckDedupeKey(season: string | number, week: number): str
 }
 
 /** The exact move, asked of Chimmy — which prices it against the lineup after re-reading the league. */
-export function waiverCheckPrompt(pick: Pick<WaiverPick, 'add' | 'drop'>): string {
-  return `Should I pick up ${pick.add.name} and drop ${pick.drop.name}?`
+export function waiverCheckPrompt(pick: Pick<WaiverPick, 'add' | 'drop'>, language?: string): string {
+  return messagesFor(weeklyCheckMessages, language).pickupPrompt(pick.add.name, pick.drop.name)
 }
 
-export function waiverCheckHref(pick: WaiverPick, from: ProactiveFrom = 'waiver_check'): string {
-  return chimmyChatHref({ prompt: waiverCheckPrompt(pick), leagueId: pick.leagueId, from })
+export function waiverCheckHref(pick: WaiverPick, from: ProactiveFrom = 'waiver_check', language?: string): string {
+  return chimmyChatHref({ prompt: waiverCheckPrompt(pick, language), leagueId: pick.leagueId, from })
 }
 
 /** The Waivers board, opened on that league — the full wire, not just Chimmy's pick. */
@@ -163,21 +165,23 @@ function who(p: WaiverPlayer): string {
   return bits ? `${p.name} (${bits})` : p.name
 }
 
-function shortName(name: string): string {
-  const t = name.trim() || 'your league'
+function shortName(name: string, yourLeague: string): string {
+  const t = name.trim() || yourLeague
   return t.length > 32 ? `${t.slice(0, 31)}…` : t
 }
 
 /** "add X (RB, PIT), drop Y — +4.3 projected pts in week 4 · $57 FAAB left." */
-export function describePick(p: WaiverPick): string {
-  const faab = p.faabRemaining != null ? ` · ${formatFaab(p.faabRemaining)} FAAB left` : ''
-  return `add ${who(p.add)}, drop ${p.drop.name} — +${fmt(p.netGain)} projected pts in week ${p.week}${faab}.`
+export function describePick(p: WaiverPick, language?: string): string {
+  const m = messagesFor(weeklyCheckMessages, language)
+  const faab = p.faabRemaining != null ? m.faabLeft(formatFaab(p.faabRemaining)) : ''
+  return m.pick(who(p.add), p.drop.name, fmt(p.netGain), p.week, faab)
 }
 
 type WaiverCheckMessage = {
   title: string
   body: string
   actionHref: string
+  actionLabel: string
   imageUrl: string | null
   email: { subject: string; html: string }
 }
@@ -186,42 +190,44 @@ const BODY_MAX = 300
 
 export function renderWaiverCheck(
   picks: readonly WaiverPick[],
-  opts: { baseUrl?: string | null } = {},
+  opts: { baseUrl?: string | null; language?: string } = {},
 ): WaiverCheckMessage | null {
   if (picks.length === 0) return null
+  const m = messagesFor(weeklyCheckMessages, opts.language)
   const top = picks[0]!
   const week = top.week
 
   const title =
     picks.length === 1
-      ? `Chimmy's waiver pick for ${shortName(top.leagueName)}: ${top.add.name} (+${fmt(top.netGain)} pts)`
-      : `Chimmy's waiver picks: ${picks.length} upgrades across your leagues`
+      ? m.pickTitle(shortName(top.leagueName, m.yourLeague), top.add.name, fmt(top.netGain))
+      : m.pickTitleMany(picks.length)
 
-  let body = picks.map((p) => `${shortName(p.leagueName)}: ${describePick(p)}`).join('\n')
+  let body = picks.map((p) => `${shortName(p.leagueName, m.yourLeague)}: ${describePick(p, opts.language)}`).join('\n')
   if (body.length > BODY_MAX) body = `${body.slice(0, BODY_MAX - 1).trimEnd()}…`
 
   const base = opts.baseUrl ?? ''
   const photo = (p: WaiverPick) => notificationImageUrl(p.add.imageUrl) ?? nflNotificationImage(p.add.playerId)
   const sections = picks.map((p) => ({
-    title: p.leagueName.trim() || 'Your league',
+    title: p.leagueName.trim() || m.yourLeagueHeading,
     items: [{
-      title: `Add ${who(p.add)}`,
-      detail: `Drop ${p.drop.name} · +${fmt(p.netGain)} projected pts${p.faabRemaining == null ? '' : ` · ${formatFaab(p.faabRemaining)} FAAB left`}`,
+      title: m.add(who(p.add)),
+      detail: `${m.drop(p.drop.name)} · ${m.projectedPts(fmt(p.netGain))}${p.faabRemaining == null ? '' : m.faabLeft(formatFaab(p.faabRemaining))}`,
       imageUrls: [photo(p)],
     }],
     actions: [
-      { label: 'Review pickup', href: `${base}${waiverCheckHref(p, 'waiver_check_email')}` },
-      { label: 'View waivers', href: `${base}${waiverBoardHref(p.leagueId)}` },
+      { label: m.reviewPickup, href: `${base}${waiverCheckHref(p, 'waiver_check_email', opts.language)}` },
+      { label: m.viewWaivers, href: `${base}${waiverBoardHref(p.leagueId)}` },
     ],
   }))
   const html = renderNotificationEmail({
-    category: `Week ${week} · Waivers`,
-    title: picks.length === 1 ? 'One pickup to review' : `${picks.length} pickups to review`,
-    summary: 'Confirm each player is available before placing a claim.',
+    category: m.waiverEmailCategory(week),
+    title: m.waiverEmailTitle(picks.length),
+    summary: m.waiverEmailSummary,
     sections,
-    footerAction: pushSetupEmailAction(base),
+    footerAction: pushSetupEmailAction(base, m.turnOnAlerts),
     baseUrl: opts.baseUrl,
+    language: opts.language,
   })
 
-  return { title, body, actionHref: waiverCheckHref(top), imageUrl: photo(top), email: { subject: title, html } }
+  return { title, body, actionHref: waiverCheckHref(top, 'waiver_check', opts.language), actionLabel: m.reviewPickup, imageUrl: photo(top), email: { subject: title, html } }
 }
