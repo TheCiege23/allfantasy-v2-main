@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, Check, ChevronDown, ShieldCheck, Sparkles, Scale } from 'lucide-react'
 import { isStartingSlot, balanceWatch, myTask, protectionAdvice, reviewReasonFor, samePicks, stealImpact, teamLabel } from '@/lib/pirate/weeklyGuide'
+import { piratePlayoffStart } from '@/lib/pirate/rules'
 import type { PirateDashboard as Data } from './PirateHome'
 import './pirate-weekly.css'
 
@@ -57,6 +58,7 @@ export function WeeklyDeck({ data, commissioner, selected, ranking }: {
   const saved = data.protections.find(p => p.week === data.week && p.rosterId === mine?.id)
   const ids = saved?.status === 'active' ? saved.playerIds : []
   const active = data.protectionsEnabled !== false
+  const resumes = active ? null : piratePlayoffStart(data.rules, data.season.season)?.week
   const open = data.canEditProtections && saved?.status !== 'void' && Boolean(data.lockAt)
   const limit = data.protectionLimitForViewer ?? data.rules.protectionLimit
   const pending = data.claims.flatMap(c => {
@@ -81,7 +83,7 @@ export function WeeklyDeck({ data, commissioner, selected, ranking }: {
     <div className="pw-line"><small>Week {data.week} · {data.league.sport}</small>
       {mine && <span className="pw-score">{opponent ? <>vs {teamLabel(opponent)} {data.matchup?.mine != null && data.matchup.theirs != null && <b>{data.matchup.mine} – {data.matchup.theirs}</b>}</> : 'No head-to-head matchup listed'}</span>}</div>
     <div className="pw-line">
-      <h2 role="status">{task ? task.label + ('week' in task && task.week !== data.week ? ' · Week ' + task.week : '') : ready ? 'You’re ready for Week ' + data.week : !active ? 'Steals paused' : saved?.status === 'void' ? 'Locks dropped' : 'No action due'}</h2>
+      <h2 role="status">{task ? task.label + ('week' in task && task.week !== data.week ? ' · Week ' + task.week : '') : ready ? 'You’re ready for Week ' + data.week : !active ? resumes && resumes > data.week ? 'Steals start in Week ' + resumes : 'Steals paused' : saved?.status === 'void' ? 'Locks dropped' : 'No action due'}</h2>
       {task && <button type="button" className="pw-go" onClick={() => jump(task.id)}>{task.due ? 'Review by ' + time(task.due) : 'Review'} <ArrowRight size={16}/></button>}
     </div>
     {mine && <div className="pw-steps grid-cols-2" data-testid="pirate-stats">

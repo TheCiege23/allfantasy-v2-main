@@ -171,7 +171,7 @@ describe('scoreActivePlayoffRound', () => {
     // The column is CHECK-constrained (scheduled/in_progress/final/bye/cancelled); a live round
     // must not write the runtime's 'active', and writes no status at all.
     expect(m1.data.status).toBeUndefined()
-    expect(m1.data.metadata.live).toMatchObject({ homeScore: 88.4, awayScore: 91.2, weeks: [15] })
+    expect(m1.data.metadata.live).toMatchObject({ homeScore: 88.4, awayScore: 91.2, weeks: [15], sealedWeeks: [] })
     expect(m1.data.metadata.bracketType).toBe('championship')
   })
 
@@ -227,6 +227,8 @@ describe('scoreActivePlayoffRound', () => {
     )
     expect(afterWeekOne.outcome).toBe('live')
     expect(first.updates[0].data.homeScore).toBeUndefined()
+    // Pirate locks for the second week open once the first is sealed (`lib/pirate/playoffRounds.ts`).
+    expect(first.updates[0].data.metadata.live.sealedWeeks).toEqual([15])
 
     const second = makeDb({ weeksPerRound: 2, rounds })
     const afterWeekTwo = await scoreActivePlayoffRound(

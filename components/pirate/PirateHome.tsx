@@ -20,7 +20,7 @@ import Link from 'next/link'
 import { Anchor, LockKeyhole, Shield, Skull, Sparkles, X } from 'lucide-react'
 import { PlayerAvatar } from '@/components/league/native/screens/PlayerAvatar'
 import type { PiratePlayerPresentation } from '@/lib/pirate/playerPresentation'
-import { pirateHouseRuleLines, type PirateRules } from '@/lib/pirate/rules'
+import { pirateHouseRuleLines, piratePlayoffStart, piratePlayoffStartNote, type PirateRules } from '@/lib/pirate/rules'
 import './pirate-identity.css'
 import { WeeklyDeck, WeekGuide, ProtectionCoach, StealPreview } from './PirateWeekly'
 import { reviewReasonFor } from '@/lib/pirate/weeklyGuide'
@@ -268,7 +268,9 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
     return () => { cancelled = true }
   }, [refresh])
 
-  const houseRules = pirateHouseRuleLines(data?.rules ?? {})
+  const playoffStart = piratePlayoffStart(data?.rules ?? {}, data?.season.season)
+  const playoffNote = piratePlayoffStartNote(data?.rules ?? {}, data?.season.season)
+  const houseRules = [...pirateHouseRuleLines(data?.rules ?? {}), ...(playoffNote ? [playoffNote] : [])]
   const byId = useMemo(() => new Map((data?.rosters ?? []).map((roster) => [roster.id, roster])), [data?.rosters])
   const rosters = data?.rosters ?? []
   const myRoster = data?.myRosterId ? byId.get(data.myRosterId) : undefined
@@ -825,7 +827,9 @@ export function PirateHome({ leagueId, isCommissioner, focus, preview = false, o
             <section className="pr-card mt-6 rounded-[20px] p-5 sm:p-6">
               <h3 className="pr-text text-lg font-black">Commissioner</h3>
               <p className="pr-muted mt-1 text-sm">
-                {data.rules.selectionHours} hours to pick · {data.rules.claimHours} hours to answer · steals {data.rules.playoffClaims ? 'continue' : 'stop'} in the playoffs.
+                {data.rules.selectionHours} hours to pick · {data.rules.claimHours} hours to answer · {playoffStart
+                  ? playoffStart.week == null ? 'playoff steals begin next season' : `playoff steals count from Week ${playoffStart.week} on`
+                  : `steals ${data.rules.playoffClaims ? 'continue' : 'stop'} in the playoffs`}.
               </p>
               {/* The one editor is Settings → Pirate rules (it had a second, differently-labelled copy here). */}
               {/* Opens the editor itself: the bare Settings tab left the commissioner to find a card that was not there. */}

@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/prisma'
-import { isPirateLeague, isProtectionLocked, pirateClaimsEnabled, protectedIds, readPirateRules } from './rules'
+import { isPirateLeague, isProtectionLocked, pirateClaimsEnabled, pirateStealsResumeWeek, protectedIds, readPirateRules } from './rules'
 import { pirateScoringPeriod } from './period'
 
 export type PirateShield = {
@@ -33,8 +33,11 @@ export async function readHostedPirateShield(leagueId: string, rosterRowId: stri
   })
   if (!season) return { protectedIds: null, limit, basis: null }
   const { week, lockAt } = await pirateScoringPeriod(league, season, prisma)
-  if (!pirateClaimsEnabled(week, season.playoffStartWeek, rules)) {
-    return { protectedIds: null, limit, basis: 'Steals are over for this season, so nobody on this roster can be taken.' }
+  if (!pirateClaimsEnabled(week, season, rules)) {
+    const back = pirateStealsResumeWeek(week, season, rules)
+    return { protectedIds: null, limit, basis: back
+      ? `Steals are paused until Week ${back}, so nobody on this roster can be taken before then.`
+      : 'Steals are over for this season, so nobody on this roster can be taken.' }
   }
   const exposed = 'every player on this roster can be taken by the team that beats you.'
   const set = await prisma.pirateProtectionSet.findUnique({

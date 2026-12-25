@@ -27,7 +27,7 @@ function db(rows: Row[]) {
     } as never,
   }
 }
-const season = { id: 's1', currentWeek: 4, totalWeeks: 17, season: 2026 }
+const season = { id: 's1', currentWeek: 4, playoffStartWeek: 18, totalWeeks: 17, season: 2026 }
 const weekFor = async (rows: Row[], over: Partial<typeof season> = {}) =>
   (await pirateScoringPeriod({ sport: 'NFL' }, { ...season, ...over }, db(rows).client)).week
 

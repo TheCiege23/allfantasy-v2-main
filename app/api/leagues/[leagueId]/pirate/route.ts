@@ -11,7 +11,7 @@ import { resolveLeagueMembership } from '@/lib/league-access'
 import { assertLeagueCommissioner } from '@/lib/league/league-access'
 import { prisma } from '@/lib/prisma'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
-import { getPirateDashboard, readPirateWeekAction, readPirateRosterProtections, seedPirateClaims } from '@/lib/pirate/service'
+import { getPirateDashboard, piratePlayoffStealsStart, readPiratePlayoffNote, readPirateWeekAction, readPirateRosterProtections, seedPirateClaims } from '@/lib/pirate/service'
 import { isPirateClaimTiming, isPirateLeague, isPirateProtectionLimit, isPirateTradePolicy, PIRATE_COOLDOWN_CEILING, PIRATE_MAX_STEALS_CEILING, readPirateRules } from '@/lib/pirate/rules'
 import { formatRulesLockedResponse, logFormatRulesChange } from '@/lib/league/formatRulesGuard'
 
@@ -76,8 +76,10 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ leagueId: s
         select: { leagueType: true, leagueVariant: true, settings: true, lifecycleState: true },
       })
       if (!league || !isPirateLeague(league)) return NextResponse.json({ error: 'Pirate League not found.' }, { status: 404 })
+      const rules = readPirateRules(league.settings)
       return NextResponse.json({
-        rules: readPirateRules(league.settings),
+        rules,
+        playoffStealsNote: rules.playoffClaimsFrom ? await readPiratePlayoffNote(leagueId, rules) : null,
         ...(league.lifecycleState ? {
           baseFormat: isPirateNativeBaseFormat(league.leagueType) ? league.leagueType : 'redraft',
           canChangeBase: league.lifecycleState === 'setup',
@@ -137,10 +139,15 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ leagueId:
     ? settings.conceptRules as Record<string, unknown> : {}
   const extensions = conceptRules.extensions && typeof conceptRules.extensions === 'object' && !Array.isArray(conceptRules.extensions)
     ? conceptRules.extensions as Record<string, unknown> : {}
+  // While playoff steals are off, locks are closed. Switched on mid-playoffs, they start with the next round nobody
+  // has begun, so every team can set locks first. The server decides where that is; a request cannot name it.
+  const playoffClaims = typeof body.playoffClaims === 'boolean' ? body.playoffClaims : current.playoffClaims
+  const switchedOn = playoffClaims && !current.playoffClaims
   const pirate = {
     protectionLimit, claimHours, selectionHours, overflowGraceHours, maxStealsPerSeason, stealCooldownWeeks,
     exchangeRequiresConsent: typeof body.exchangeRequiresConsent === 'boolean' ? body.exchangeRequiresConsent : current.exchangeRequiresConsent,
-    playoffClaims: typeof body.playoffClaims === 'boolean' ? body.playoffClaims : current.playoffClaims,
+    playoffClaims,
+    playoffClaimsFrom: switchedOn ? await piratePlayoffStealsStart(leagueId) : playoffClaims ? current.playoffClaimsFrom : null,
     tradePolicy: isPirateTradePolicy(body.tradePolicy) ? body.tradePolicy : current.tradePolicy,
     claimTiming: isPirateClaimTiming(body.claimTiming) ? body.claimTiming : current.claimTiming,
     recoveryProtection: typeof body.recoveryProtection === 'boolean' ? body.recoveryProtection : current.recoveryProtection,
@@ -193,6 +200,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ leagueId:
   } else {
     await prisma.league.update({ where: { id: leagueId }, data: { settings: revised as Prisma.InputJsonValue } })
   }
-  await logFormatRulesChange({ leagueId, userId: actor, format: 'pirate', fields: Object.keys(body).filter((k) => k in pirate || k === 'baseFormat') })
-  return NextResponse.json({ rules: pirate, baseFormat, canChangeBase: gate.league.lifecycleState === 'setup' })
+  await logFormatRulesChange({ leagueId, userId: actor, format: 'pirate', fields: Object.keys(body).filter((k) => (k in pirate && k !== 'playoffClaimsFrom') || k === 'baseFormat') })
+  return NextResponse.json({ rules: pirate, baseFormat, canChangeBase: gate.league.lifecycleState === 'setup',
+    playoffStealsNote: pirate.playoffClaimsFrom ? await readPiratePlayoffNote(leagueId, pirate) : null })
 }
