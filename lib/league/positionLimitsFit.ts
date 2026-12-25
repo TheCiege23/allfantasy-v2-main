@@ -3,10 +3,10 @@
  * that a limit could make impossible: a league that starts two quarterbacks and allows one could never fill its
  * lineup, and limits adding up to fewer players than a team has spots would leave its draft unable to finish.
  */
-import { hasPositionLimits, leaguePositionLimits, positionLimitGroup, positionLimitGroups, type PositionLimits } from '@/lib/league/positionLimits'
+import { MAX_POSITION_LIMIT, hasPositionLimits, leaguePositionLimits, positionLimitGroup, positionLimitGroups, type PositionLimits } from '@/lib/league/positionLimits'
 import { allowedPositionsForSlot, normalizeToken } from '@/lib/redraft/lineupValidation'
 import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
-import { startingSlotFill } from '@/lib/waiver-wire/lineup-fill-warning'
+import { startingSlotFill } from '@/lib/waiver-wire/startingSlotFill'
 
 export type PositionLimitsProblem =
   /** Starting spots nobody would be left to fill. */
@@ -55,6 +55,32 @@ export function positionLimitChoices(sport: string, settings: unknown): { choice
   }
 }
 
+/**
+ * The numbers worth offering: from the starters only this position can fill, up to every spot a team has. A deep roster
+ * (MLB dynasty has 41) stops at the highest limit that can be saved.
+ */
+export function positionLimitOptions(choice: PositionLimitChoice, spots: number, current?: number): number[] {
+  const lowest = Math.max(1, choice.starters)
+  const options = Array.from({ length: Math.max(0, Math.min(spots, MAX_POSITION_LIMIT) - lowest + 1) }, (_, i) => lowest + i)
+  return current != null && !options.includes(current) ? [current, ...options] : options
+}
+
+/**
+ * Which of a league's drafts a limit reaches (lib/live-draft-engine/draftPositionLimits.ts): never a rookie or
+ * college one, and no draft at all once college rounds are part of the startup.
+ */
+export type PositionLimitDrafts = 'all' | 'startup' | 'none'
+
+export function positionLimitDrafts(leagueType: string | null | undefined, conceptSetup?: unknown): PositionLimitDrafts {
+  const type = String(leagueType ?? '').trim().toLowerCase()
+  if (type === 'devy' || type === 'c2c') return 'none'
+  if (type !== 'dynasty') return 'all'
+  return (conceptSetup as { devyRoundsEnabled?: unknown } | null | undefined)?.devyRoundsEnabled === true ? 'none' : 'startup'
+}
+
+/** Football's flex spots as the roster names them; the lineup's own tokens are shorter. */
+const FLEX_NAMES: Readonly<Record<string, string>> = { FLX: 'FLEX', SF: 'SUPERFLEX' }
+
 export function positionLimitsProblem(sport: string, settings: unknown, limits: PositionLimits): PositionLimitsProblem | null {
   const { capacities, tokens, benchSlots } = readSlots(sport, settings)
   const starters = [...capacities.values()].reduce((sum, count) => sum + count, 0)
@@ -64,7 +90,7 @@ export function positionLimitsProblem(sport: string, settings: unknown, limits: 
     Array.from({ length: Math.min(limits[group] ?? starters, starters) }, (_, i) => ({ id: `${group}-${i}`, positions: [...positions] })),
   )
   const fill = startingSlotFill({ sport, starterCapacities: capacities, players })
-  if (fill.filled < fill.slots) return { code: 'starters', slots: [...new Set(fill.unfilledSlots)] }
+  if (fill.filled < fill.slots) return { code: 'starters', slots: [...new Set(fill.unfilledSlots)].map((slot) => FLEX_NAMES[slot] ?? slot) }
 
   const spots = starters + benchSlots
   const groups = [...tokens.keys()]
@@ -73,6 +99,11 @@ export function positionLimitsProblem(sport: string, settings: unknown, limits: 
     if (allowed < spots) return { code: 'total', allowed, spots }
   }
   return null
+}
+
+/** For limits that name a position this sport does not have, or a number that is not one. */
+export function positionLimitsInvalidMessage(): string {
+  return `Position limits must be whole numbers from 1 to ${MAX_POSITION_LIMIT} for this sport's positions.`
 }
 
 export function positionLimitsProblemMessage(problem: PositionLimitsProblem): string {

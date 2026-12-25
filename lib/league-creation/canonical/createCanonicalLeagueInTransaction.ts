@@ -55,6 +55,8 @@ import { bestBallSettingsHaveNoPlayoffs } from '@/lib/bestball/noPlayoffSeason'
 import { GUILLOTINE_BEST_BALL_KEY } from '@/lib/guillotine/guillotineBestBall'
 import { dynastyBestBallSettings } from '@/lib/dynasty/dynastyBestBall'
 import { LEAGUE_CUSTOM_SKIN_SETTINGS_KEY, isLeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
+import { POSITION_LIMITS_SETTINGS_KEY, hasPositionLimits, parsePositionLimits } from '@/lib/league/positionLimits'
+import { newLeagueStoredType } from '@/lib/league-creation/newLeagueRoster'
 import { getLeagueDefaults as getFoundationLeagueDefaults } from '@/lib/league-defaults/getLeagueDefaults'
 import { ncaafPlayoffWindow } from '@/lib/league-defaults/ncaafPlayoffWindow'
 import { applyPlayoffShapeToSettings, redraftPlayoffShapeFor } from '@/lib/league-defaults/redraftPlayoffFit'
@@ -234,7 +236,7 @@ export async function createCanonicalLeagueInTransaction(
   const resolution = engine.formatResolution
   const formatId = engine.leagueFormatId as LeagueFormatId
   const pirateBase = formatId === 'pirate' ? pirateBaseFromSetup(body.conceptSetup?.pirate) : null
-  const storedLeagueType = pirateBase && pirateBase !== 'redraft' ? pirateBase : formatId
+  const storedLeagueType = newLeagueStoredType(formatId, body.conceptSetup)
   if (pirateBase) {
     if (!PIRATE_TEAM_COUNT_OPTIONS[sport].includes(body.teamCount)) throw new Error('This team count is outside the Pirate range for the selected sport.')
     const selected = body.conceptSetup?.pirate
@@ -731,6 +733,9 @@ export async function createCanonicalLeagueInTransaction(
   if (kingOfTheHillRules?.bestBall) Object.assign(mergedSettings, kothBestBallSettings(true))
   // League skin picked in the wizard. The plan check is in createLeagueHandler; an unknown value is dropped.
   if (isLeagueCustomSkin(body.conceptSetup?.leagueSkin)) mergedSettings[LEAGUE_CUSTOM_SKIN_SETTINGS_KEY] = body.conceptSetup.leagueSkin
+  // Position limits set on the form, already checked against this league's roster (validateCreateLeague.ts).
+  const positionLimits = parsePositionLimits(sport, body.conceptSetup?.positionLimits)
+  if (positionLimits && hasPositionLimits(positionLimits)) mergedSettings[POSITION_LIMITS_SETTINGS_KEY] = positionLimits
   // Guilly: two-week elimination periods (lib/guillotine/eliminationPeriods.ts), any sport. Anything else is
   // refused by validateCreateLeague; the default (no key) is one week.
   // MLB (lib/guillotine/sportCreationDefaults.ts): two-week periods and roto chops unless the creator chose

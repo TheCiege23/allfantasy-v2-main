@@ -38,6 +38,7 @@ export type CreateWizardField =
   | 'bestBall'
   | 'kingOfTheHill'
   | 'faabBudget'
+  | 'positionLimits'
   | 'survivor'
   | 'tePremium'
 
@@ -57,6 +58,7 @@ const CODE_PLACEMENT: Array<[RegExp, CreateWizardStep, CreateWizardField | null]
   [/^tournament_pool/, 'basics', 'teamCount'],
   [/^koth_rules_invalid$/, 'basics', 'kingOfTheHill'],
   [/^faab_budget_invalid$/, 'basics', 'faabBudget'],
+  [/^position_limits_invalid$/, 'basics', 'positionLimits'],
   [/^best_ball_integrity$/, 'basics', 'bestBall'],
   // The Survivor season check is owned by whatever caused it (form-completion.ts survivorSeasonIssue):
   // a draft date that leaves too little season is fixed on Draft, a cast too big for today on Basics.
@@ -176,6 +178,7 @@ export function fieldsTouchedByPatch(patch: Partial<CreateLeagueV2State>): Creat
     keeper: 'keeper',
     dynasty: 'dynasty',
     faabBudgetText: 'faabBudget',
+    positionLimits: 'positionLimits',
     bestBall: 'bestBall',
     survivorTribeCount: 'survivor',
     survivorDuesUsd: 'survivor',

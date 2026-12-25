@@ -104,7 +104,7 @@ describe('limits a team could never be built inside', () => {
 
   it('counts a flex: one running back, one receiver and one tight end cannot also fill it', () => {
     const settings = { roster: { config: { sections: [{ slots: { QB: 1, RB: 1, WR: 1, TE: 1, FLEX: 1, BN: 4 } }] } } }
-    expect(positionLimitsProblem('NFL', settings, { RB: 1, WR: 1, TE: 1 })).toEqual({ code: 'starters', slots: ['FLX'] })
+    expect(positionLimitsProblem('NFL', settings, { RB: 1, WR: 1, TE: 1 })).toEqual({ code: 'starters', slots: ['FLEX'] })
     expect(positionLimitsProblem('NFL', settings, { RB: 1, WR: 1, TE: 2 })).toBeNull()
   })
 
@@ -171,7 +171,7 @@ describe('the words', () => {
     positionLimitMessage({ position: 'QB', limit: 2, count: 3 }, 'Los Tigres (2)'),
     positionLimitMessage({ position: 'DEF', limit: 1, count: 2 }, 'The other team'),
     positionLimitMessage({ position: '1B', limit: 1, count: 2 }, 'One team'),
-    positionLimitsProblemMessage({ code: 'starters', slots: ['RB', 'FLX'] }),
+    positionLimitsProblemMessage({ code: 'starters', slots: ['RB', 'FLEX'] }),
     positionLimitsProblemMessage({ code: 'total', allowed: 10, spots: 15 }),
     rosterChangeRefusedByLimits({ sport: 'NFL', platform: 'allfantasy', settings: { position_limits: { QB: 1 } } }, { QB: 2, RB: 2, BN: 3 })!,
     rosterChangeRefusedByLimits({ sport: 'NFL', platform: 'allfantasy', settings: { position_limits: { QB: 1, RB: 1 } } }, { QB: 1, RB: 1, BN: 3 })!,
