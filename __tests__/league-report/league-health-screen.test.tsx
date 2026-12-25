@@ -186,7 +186,7 @@ describe('/league-health', () => {
 
   it('reads in Spanish from start to finish, and keeps the language in the address', async () => {
     open('/league-health?lang=es', { lang: 'es' })
-    const es = leagueReportMessages.es
+    const es = leagueReportMessages.es!
     fireEvent.change(screen.getByLabelText(es.usernameLabel!), { target: { value: 'Guap' } })
     fireEvent.click(screen.getByRole('button', { name: es.submit! }))
     fireEvent.click(await screen.findByRole('button', { name: /Dynasty Dragons/ }))
