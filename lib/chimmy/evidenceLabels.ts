@@ -54,6 +54,6 @@ function label(slug: string, map: Record<string, string>, m: EvidenceMessages): 
 
 /** A source the answer read, or a signal its confidence came from, by the name a person would use. */
 export function evidenceLabel(slug: string, kind: 'source' | 'signal', language: string | null | undefined): string {
-  const map = messagesFor(kind === 'source' ? chimmySourceMessages : chimmySignalMessages, language)
-  return label(slug, map as Record<string, string>, messagesFor(chimmyEvidenceMessages, language))
+  const map: Record<string, string> = kind === 'source' ? messagesFor(chimmySourceMessages, language) : messagesFor(chimmySignalMessages, language)
+  return label(slug, map, messagesFor(chimmyEvidenceMessages, language))
 }
