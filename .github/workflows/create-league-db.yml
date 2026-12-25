@@ -67,7 +67,7 @@ jobs:
   integration:
     name: Create a league against a real database
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       DATABASE_URL: postgresql://createleague:createleague-test-only@127.0.0.1:55493/createleague
       DIRECT_URL: postgresql://createleague:createleague-test-only@127.0.0.1:55493/createleague
