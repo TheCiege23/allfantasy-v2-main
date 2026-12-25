@@ -83,6 +83,22 @@ describe('ConnectLeagueCard', () => {
     expect(screen.getByRole('link', { name: 'Connect a league' }).getAttribute('href')).toBe('/import')
   })
 
+  it('offers a leagueless account the sample league, after the main action and only to them', async () => {
+    const { container } = await show({ claimedTeams: 0, leagueCount: 0, verified: true, sleeperLinked: false })
+    const sample = screen.getByRole('link', { name: 'See a sample league first' })
+    expect(sample.getAttribute('href')).toBe('/demo')
+    // One main action: connecting comes first and keeps the button, the sample is the quiet one.
+    const main = container.querySelector('a.af-connect-go')!
+    expect(main.compareDocumentPosition(sample) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(sample.className).not.toContain('af-connect-go')
+    expect(container.querySelectorAll('a.af-connect-go')).toHaveLength(1)
+  })
+
+  it('does not send someone who already has leagues to a sample one', async () => {
+    await show({ claimedTeams: 0, leagueCount: 3, verified: true, sleeperLinked: false })
+    expect(screen.queryByRole('link', { name: /sample league/ })).toBeNull()
+  })
+
   it('uses the linked Sleeper account when there is one, and speaks to a team it cannot find', async () => {
     await show({ claimedTeams: 0, leagueCount: 3, verified: true, sleeperLinked: true })
     expect(screen.getByRole('heading', { name: /doesn't know which team is yours/ })).toBeTruthy()
