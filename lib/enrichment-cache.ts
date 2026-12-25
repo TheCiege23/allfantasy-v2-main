@@ -144,6 +144,8 @@ export const PURGEABLE_KEY_PREFIXES: readonly string[] = [
   'rail-board:v1:',
   // lib/core-app/recentTradeGradeCache.ts: the read filters `expiresAt > now`; rows live 24h, the longest any entry is served.
   'core-trade-grades:v1:',
+  // lib/core-app/seasonOutlookSwing.ts readSwingRuns, the only reader: `expiresAt > now`, else the run is redone.
+  'core-outlook:swing:v1:',
   // lib/core-app/careerProfile.ts readStored(): null past expiry.
   'core-career:profile:v',
   // lib/core-app/portfolioInsightsSummary.ts: reads at most 36 days back; rows live 400 days.

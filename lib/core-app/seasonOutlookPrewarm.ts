@@ -178,7 +178,7 @@ async function refreshLeagueOutlook(
     await writeOddsSnapshot(snapshotFromRun(p, current))
     return 'unchanged'
   }
-  const result = computeLeagueSim(p.sim, p.seed, ITERATIONS, now)
+  const result = await computeLeagueSim(p.sim, p.seed, ITERATIONS, now)
   await writeLeagueSims([[p.pid, { ...result, checkedAt }]], now)
   if (p.pid !== leagueId) await writeLeagueSimCheck(leagueId, now)
   await writeOddsSnapshot(snapshotFromRun(p, result))
