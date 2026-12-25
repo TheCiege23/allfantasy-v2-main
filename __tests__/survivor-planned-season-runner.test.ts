@@ -154,6 +154,8 @@ describe.each(['NBA', 'NHL', 'NFL', 'NCAAF'] as const)('%s Survivor planned seas
       ...Array.from({ length: eliminatedIn.get(where.week) ?? 0 }, () => ({ action: 'player_eliminated' })),
       ...(skippedWeeks.has(where.week) ? [{ action: 'planned_elimination_skipped_final_three' }] : []),
     ])
+    db.survivorTribalCouncil.findFirst.mockImplementation(async ({ where }) =>
+      openedIn.get(where.week) ? { isRevealed: true } : null)
     db.survivorTribalCouncil.findMany.mockImplementation(async ({ where }) => Array.from({ length: openedIn.get(where.week) ?? 0 }, () => ({ attendingTribeId: null })))
     db.survivorAuditEntry.findFirst.mockImplementation(async ({ where }) => where.action === 'scheduled_exile_return_resolved'
       ? returnResolved ? { id: 'return' } : null
@@ -265,6 +267,13 @@ describe.each(['NBA', 'NHL', 'NFL', 'NCAAF'] as const)('%s Survivor planned seas
     expect(await runPlannedSurvivorLeague('league-1', later)).toBe('awaiting_reveal')
     expect(generateAndPostWeeklyRecap).not.toHaveBeenCalled()
     expect(engine.advanceWeek).not.toHaveBeenCalled()
+    expect(engine.triggerTribalOpen).not.toHaveBeenCalled()
+    const scheduled = plan.eliminationWeeks.filter(w => w === state.game.currentWeek).length
+    if (scheduled === 2) {
+      db.survivorTribalCouncil.findFirst.mockResolvedValue({ isRevealed: true })
+      expect(await runPlannedSurvivorLeague('league-1', later)).toBe('second_council_opened')
+      expect(engine.triggerTribalOpen).toHaveBeenCalledOnce()
+    }
   })
 
   it('keeps progression pending when an Exile roster has no finalized result', async () => {

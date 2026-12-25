@@ -175,10 +175,13 @@ export async function runPlannedSurvivorLeague(leagueId: string, now = new Date(
     // first has been revealed and its manager sent home.
     const progress = await loadWeekCouncilProgress(leagueId, week, plan.eliminationWeeks)
     if (!progress.done) {
-      if (!progress.canOpenNext) {
+      if (progress.opened > 0) {
+        // An elimination can be logged before a manual reveal. Opening the next
+        // ballot would disclose who left, even if the weekly recap is still held.
         const latest = await prisma.survivorTribalCouncil.findFirst({ where: { leagueId, week }, orderBy: { councilNumber: 'desc' }, select: { isRevealed: true } })
-        return latest && !latest.isRevealed ? 'awaiting_reveal' : 'awaiting_elimination'
+        if (!latest?.isRevealed) return 'awaiting_reveal'
       }
+      if (!progress.canOpenNext) return 'awaiting_elimination'
       // The plan reserves one extra elimination for an Exile return. When
       // nobody qualifies, the finalists can arrive a period early. Never vote
       // out a finalist just to satisfy the static schedule.
