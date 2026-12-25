@@ -49,3 +49,17 @@ export function uniqueSleeperLinks(pairs: Array<[string, string]>) {
   for (const key of conflicts) byKey.delete(key)
   return { links: byKey, conflicts }
 }
+
+// A seasonal or filtered pool need not contain both generations.
+export function harrisonIdCollision(rows: ReadonlyArray<{ name: string; playerId: string | null }>) {
+  const junior = new Set<string>()
+  const senior = new Set<string>()
+  for (const { name, playerId } of rows) {
+    const id = playerId?.trim()
+    if (!id) continue
+    const key = canonicalName(name)
+    if (key === 'marvin harrison jr') junior.add(id)
+    if (key === 'marvin harrison' || key === 'marvin harrison sr') senior.add(id)
+  }
+  return [...junior].some(id => senior.has(id))
+}

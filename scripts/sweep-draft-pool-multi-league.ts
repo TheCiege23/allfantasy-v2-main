@@ -24,7 +24,7 @@ import { PrismaClient } from '@prisma/client'
 import { canonicalName, canonicalPosition, canonicalTeam } from '../lib/draft-room/player-canonical-identity'
 import { defaultNflPlayerStatsSeason } from '../lib/draft/analytics/nfl-rolling-insights-draft-analytics'
 
-import { checkPoolPin, duplicateSleeperTargets, projectionGaps, uniqueSleeperLinks } from '../lib/draft-room/draftPoolIntegrity'
+import { harrisonIdCollision, checkPoolPin, duplicateSleeperTargets, projectionGaps, uniqueSleeperLinks } from '../lib/draft-room/draftPoolIntegrity'
 import { loadDraftPoolCacheBody, loadLatestDraftPoolCacheHeaders, splitDeletedLeagues } from '../lib/draft-room/draftPoolSweepLoader'
 import { leagueSweepStatus, sweepVerdict, type SweepStatus } from '../lib/draft-room/draftPoolSweepVerdict'
 
@@ -245,25 +245,12 @@ async function evaluateLeague(
   }
 
   // Marvin Harrison Jr / non-Jr distinct
-  const jrRows = matchRows(rows, 'Marvin Harrison Jr.')
-  const nonJrRows = matchRows(rows, 'Marvin Harrison')
-  if (jrRows.length === 0 || nonJrRows.length === 0) {
+  if (harrisonIdCollision(rows)) {
     failures.push({
-      check: 'marvin_jr_non_jr_distinct',
-      severity: 'warning',
-      classification: 'needs_cache_rebuild',
-      detail: `Jr rows=${jrRows.length} non-Jr rows=${nonJrRows.length}`,
+      check: 'marvin_jr_non_jr_id_collision',
+      severity: 'error',
+      classification: 'needs_code_fix',
     })
-  } else {
-    const jrIds = new Set(uniqueNonNull(jrRows.map((r) => r.playerId)))
-    const nonJrIds = new Set(uniqueNonNull(nonJrRows.map((r) => r.playerId)))
-    if ([...jrIds].some((id) => nonJrIds.has(id))) {
-      failures.push({
-        check: 'marvin_jr_non_jr_id_collision',
-        severity: 'error',
-        classification: 'needs_code_fix',
-      })
-    }
   }
 
   // Russell Wilson sleeperId pin
