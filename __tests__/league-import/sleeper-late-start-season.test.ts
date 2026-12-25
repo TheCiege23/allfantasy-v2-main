@@ -24,7 +24,7 @@ vi.mock('@/lib/league-import/sleeper/SleeperHistoricalLeagueChain', () => chain)
 vi.mock('@/lib/dynasty-import/normalize-historical', () => persistSeason)
 
 import { lateStartWeek } from '@/lib/league-import/sleeper/SleeperSeasonEvidence'
-import { buildWeeklyArchive, persistWeeklyArchive } from '@/lib/league-import/sleeper/SleeperWeeklyArchive'
+import { buildWeeklyArchive, isSourceGap, persistWeeklyArchive } from '@/lib/league-import/sleeper/SleeperWeeklyArchive'
 import { syncSleeperHistoricalMatchupsAfterImport } from '@/lib/league-import/sleeper/SleeperHistoricalMatchupSyncService'
 
 const league = (settings: Record<string, unknown> = {}) => ({ league_id: 's', sport: 'nfl', season: '2026', status: 'in_season',
@@ -99,4 +99,78 @@ describe('a league that drafted late', () => {
     const facts = db.matchupFact.createMany.mock.calls[0]![0].data as Array<{ weekOrPeriod: number }>
     expect(Math.min(...facts.map(f => f.weekOrPeriod))).toBe(11)
   })
+})
+
+/**
+ * What Sleeper itself does not have (2026-12-25). Production: about twenty leagues failed every refresh over
+ * lineups or weeks Sleeper answers for with nothing, because the season was never saved with its gap named.
+ */
+describe('a season Sleeper has gaps in', () => {
+  const sync = async (schedule: ReturnType<typeof weeks>) => {
+    db.league.findUnique.mockResolvedValue({ id: 'L', platform: 'sleeper', platformLeagueId: 's', sport: 'NFL' })
+    db.roster.findMany.mockResolvedValue([1, 2].map(n => ({ platformUserId: 'u' + n, playerData: { source_team_id: String(n), source_manager_id: 'u' + n } })))
+    db.leagueTeam.findMany.mockResolvedValue([])
+    db.leagueDynastySeason.findUnique.mockResolvedValue({ metadata: { kept: 'yes' } })
+    chain.getSleeperHistoricalLeagueChain.mockResolvedValue([{ externalLeagueId: 's', season: 2026, league: league() }])
+    sleeper.getLeagueRosters.mockResolvedValue(rosters(13))
+    sleeper.getLeagueMatchups.mockImplementation(async (_id: string, week: number) => schedule[week - 1]!.matchups)
+    return syncSleeperHistoricalMatchupsAfterImport({ leagueId: 'L', archiveWeekly: true, loadMoves: async () => null })
+  }
+  const savedStamp = () => (persistSeason.persistDynastySeason.mock.calls[0]?.[4] as { kept?: string; sleeperWeeksV1?: { complete: boolean; issues: string[] } })
+
+  it('saves the season with its gap named when a team has scores and no lineup', async () => {
+    const schedule = weeks(1)
+    schedule[4]!.matchups[1] = { ...schedule[4]!.matchups[1]!, players: [], starters: [] }
+    const summary = await sync(schedule)
+    expect(summary).toMatchObject({ error: '2026: missing roster 2 in week 5', sourceGapSeasons: [2026] })
+    expect(savedStamp()).toMatchObject({ kept: 'yes', sleeperWeeksV1: { complete: false, issues: ['missing roster 2 in week 5'] } })
+    // Matchups already on file are left alone.
+    expect(db.matchupFact.deleteMany).not.toHaveBeenCalled()
+  })
+
+  it('does the same for a week with no scores at all', async () => {
+    const summary = await sync(weeks(1, 6))
+    expect(summary).toMatchObject({ error: '2026: missing week 6', sourceGapSeasons: [2026] })
+    expect(savedStamp().sleeperWeeksV1).toMatchObject({ complete: false, issues: ['missing week 6'] })
+  })
+
+  it('does not call a short team list a gap in the source', async () => {
+    const schedule = weeks(1)
+    schedule[4]!.matchups.pop()
+    const summary = await sync(schedule)
+    expect(summary.error).toBe('2026: incomplete team list in week 5')
+    expect(summary.sourceGapSeasons).toBeUndefined()
+    expect(persistSeason.persistDynastySeason).not.toHaveBeenCalled()
+    expect(['missing roster 1 in week 2', 'missing week 1', 'no scored weeks', 'incomplete team list in week 5'].map(isSourceGap))
+      .toEqual([true, true, true, false])
+  })
+})
+
+describe('a score the commissioner set by hand', () => {
+  const statements = () => db.$executeRaw.mock.calls.map(c => (c[0] as string[]).join('?'))
+
+  it('writes a 0-0 over the stored score only when it was set by hand', async () => {
+    const schedule = weeks(1)
+    schedule[2]!.matchups = schedule[2]!.matchups.map(m => ({ ...m, custom_points: 0 }))
+    // Week 3 needs one real score, or it reads as a week nobody played.
+    schedule[2]!.matchups.push({ ...row(3, 50), matchup_id: 2 })
+    await persist(league({}), schedule, rosters(13))
+    const at = statements().findIndex(s => s.includes('UPDATE "WeeklyMatchup" m SET'))
+    expect(at).toBeGreaterThan(-1)
+    const rows = JSON.parse(db.$executeRaw.mock.calls[at]![1] as string) as Array<{ week: number; rosterId: string }>
+    expect(rows.map(r => r.week + ':' + r.rosterId)).toEqual(['3:1', '3:2'])
+  })
+
+  it('leaves a 0-0 nobody set alone, since Sleeper can answer with one by mistake', async () => {
+    const schedule = weeks(1)
+    schedule[2]!.matchups = [...schedule[2]!.matchups.map(m => ({ ...m, points: 0 })), { ...row(3, 50), matchup_id: 2 }]
+    await persist(league(), schedule, rosters(13))
+    expect(statements().some(s => s.includes('UPDATE "WeeklyMatchup" m SET'))).toBe(false)
+  })
+})
+
+it('records the first week that counts, so scores from before it are not compared', async () => {
+  const stamp = await persist(league({ start_week: 11 }), weeks(10), rosters(3))
+  expect(stamp).toMatchObject({ issues: [], from: 11, games: 8 })
+  expect(await persist(league(), weeks(11), rosters(3))).toMatchObject({ openedAt: 11, from: 11 })
 })

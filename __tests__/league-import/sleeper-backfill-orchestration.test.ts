@@ -166,3 +166,46 @@ it.each([0, 4])('keeps verified scopes when a draft is empty and %i trades are u
     eliminatedSlots: 19, unavailableDraftSeasons: [2025] })
   expect(result.backfill?.success).toBe(false)
 })
+
+describe('what the refresh reports as a gap and not a failure', () => {
+  const setup = (sport: string, over: { drafts?: object; matchups?: object; row?: object } = {}) => {
+    mocks.drafts.mockResolvedValue({ seasonsConsidered: 1, ...over.drafts })
+    mocks.seasonState.mockResolvedValue({ seasonsProcessed: 1 })
+    mocks.matchups.mockResolvedValue({ seasonsProcessed: 1, ...over.matchups })
+    mocks.transactions.mockImplementation(async ({ archive }) => {
+      archive.set('old', { season: 2025, sport, status: 'complete' })
+      return { attempted: true }
+    })
+    mocks.backfill.mockResolvedValue({ success: true, seasonsImported: 0, seasonsSkipped: 0, seasonsDiscovered: 1 })
+    proof.read.mockResolvedValue([{ ext: 'old', season: 2025, players: 90, trades: 10, teams: 12, standings: 12,
+      hs: 's', hp: 'p', hl: 'l', ht: 't', ha: 'a', standingHash: 'st', managerHash: 'm',
+      weeks: { id: 'old', hs: 's', hp: 'p', hl: 'l', eliminatedSlots: 0, issues: ['missing week 6'] },
+      proof: { id: 'old', teams: 12, standingHash: 'st', managerHash: 'm', ht: 't', ha: 'a', unresolved: 0 }, ...over.row }])
+    return syncSleeperHistoricalBackfillAfterImport({ leagueId: 'lg', isDynasty: true })
+  }
+  const lostWeek = { seasonsProcessed: 0, error: '2025: missing week 6', sourceGapSeasons: [2025] }
+
+  it('a week Sleeper has no scores for, once everything it does have is proved saved', async () => {
+    const result = await setup('nfl', { matchups: lostWeek })
+    expect(result).toMatchObject({ providerGap: 'history', historyStatus: 'partial', backfill: { success: false } })
+  })
+
+  it('still fails when what is saved is not what Sleeper sent', async () => {
+    const result = await setup('nfl', { matchups: lostWeek, row: { hs: 'other scores' } })
+    expect(result.providerGap).toBeUndefined()
+    expect(result.backfill?.failureMessage).toContain('2025: history verification incomplete')
+  })
+
+  const noSelections = { unavailableSeasons: [2025], error: 'Sleeper selections unavailable for 2025' }
+
+  it('a basketball league whose finished draft has no selections', async () => {
+    const result = await setup('nba', { drafts: noSelections })
+    expect(result).toMatchObject({ providerGap: 'history', historyStatus: 'source_unavailable', backfill: { success: false } })
+  })
+
+  it('still fails a basketball league when another step did', async () => {
+    const result = await setup('nba', { drafts: noSelections, matchups: { error: 'timeout' } })
+    expect(result.providerGap).toBeUndefined()
+    expect(result.backfill?.failureMessage).toContain('timeout')
+  })
+})

@@ -8,15 +8,18 @@ import type { SleeperImportPayload } from './types'
  * bracket). Those used to share one group keyed "null", so the first two were paired as if they had
  * played each other and the rest were dropped. Each is now its own entry with no second roster: its
  * points are kept and no game is invented.
+ *
+ * A score the commissioner set by hand (`custom_points`) replaces the one the players earned, as it
+ * does in Sleeper's own standings.
  */
-function pairMatchups(matchups: { roster_id: number; matchup_id: number | null; points: number }[]) {
+function pairMatchups(matchups: { roster_id: number; matchup_id: number | null; points: number; custom_points?: number | null }[]) {
   const byMatchup = new Map<string, { roster_id: number; points: number }[]>()
   let unpaired = 0
   matchups.forEach((m) => {
     const id = Number(m.matchup_id)
     const key = m.matchup_id != null && Number.isFinite(id) && id > 0 ? `m:${id}` : `bye:${(unpaired += 1)}`
     if (!byMatchup.has(key)) byMatchup.set(key, [])
-    byMatchup.get(key)!.push({ roster_id: m.roster_id, points: m.points })
+    byMatchup.get(key)!.push({ roster_id: m.roster_id, points: m.custom_points ?? m.points })
   })
   return [...byMatchup.values()].map((pair) => {
     const [a, b] = pair
@@ -39,8 +42,8 @@ function pairMatchups(matchups: { roster_id: number; matchup_id: number | null; 
  * own data: a week where NO roster has a point is unplayed. A played NFL week never has every team on
  * 0. The pairings are kept; the points arrive on the sync after the week is played.
  */
-function weekIsUnplayed(matchups: { points: number | null | undefined }[]): boolean {
-  return matchups.length > 0 && matchups.every((m) => !m.points)
+function weekIsUnplayed(matchups: { points: number | null | undefined; custom_points?: number | null }[]): boolean {
+  return matchups.length > 0 && matchups.every((m) => !m.points && !m.custom_points)
 }
 
 export const SleeperScheduleMapper: IExternalScheduleMapper<SleeperImportPayload> = {
