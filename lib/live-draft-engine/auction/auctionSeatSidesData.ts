@@ -10,8 +10,10 @@ import { draftRoundSide, STARTUP_COLLEGE_DRAFT_LABEL, STARTUP_PRO_DRAFT_LABEL } 
 import { collegeDraftPlayerQuery } from '@/lib/draft-room/collegeDraftPlayers'
 import { draftPoolRowMatchesEligiblePositions } from '@/lib/draft-room/draft-pool-eligible-positions'
 import { devyPoolSportForDraftSport } from '@/lib/draft-room/nonNflRookieFields'
+import { suffixlessCanonicalName } from '@/lib/draft-room/player-canonical-identity'
 import { getEffectiveLeagueRosterTemplate } from '@/lib/league/getEffectiveLeagueRosterTemplate'
 import type { AuctionNomination } from '@/lib/live-draft-engine/types'
+import { ourIdOrSleeperIdWhere, playerRowKeys } from '@/lib/player-identity/externalIdNamespace'
 import { auctionSideLimits, auctionSideOf, type AuctionSeatSides } from './auctionSeatSides'
 
 type SidedSession = { rounds: number; draftModeLabel?: string | null; devyConfig?: unknown; c2cConfig?: unknown }
@@ -54,22 +56,21 @@ export async function withAuctionSides<T extends AuctionNomination>(sides: Aucti
   const collegeIds = new Set(rows.map((row) => row.id))
   const namesakes = (player: T) => rows.filter((row) => key(row.name) === key(player.playerName) || row.normalizedName === key(player.playerName))
   const byName = players.filter((player) => !collegeIds.has(idOf(player)) && namesakes(player).length > 0)
+  // By name, or by our own or Sleeper's id. Never by another provider's number, which can be a different man's
+  // (lib/player-identity/externalIdNamespace.ts); an id counts only when the name it finds is his, give or take a Jr.
   const pros = byName.length === 0 ? [] : await prisma.sportsPlayer.findMany({
-    where: {
-      sport: sides.sport,
-      OR: [{ name: { in: byName.map((player) => player.playerName.trim()) } }, { id: { in: ids } }, { externalId: { in: ids } }, { sleeperId: { in: ids } }],
-    },
-    select: { id: true, externalId: true, sleeperId: true, name: true },
+    where: { sport: sides.sport, OR: [{ name: { in: byName.map((player) => player.playerName.trim()) } }, ...ourIdOrSleeperIdWhere(byName.map(idOf)).OR] },
+    select: { id: true, sleeperId: true, name: true },
   })
-  const proIds = new Set(pros.flatMap((pro) => [pro.id, pro.externalId, pro.sleeperId]))
-  const proNames = new Set(pros.map((pro) => key(pro.name)))
+  const isPro = (player: T) => pros.some((pro) => key(pro.name) === key(player.playerName)
+    || (playerRowKeys(pro).includes(idOf(player)) && suffixlessCanonicalName(pro.name) === suffixlessCanonicalName(player.playerName)))
 
   const collegeIdOf = (player: T): string | null => {
     const id = idOf(player)
     if (collegeIds.has(id)) return id
     // A basketball id says which side he is on. One of a college player the table no longer lists is refused, not a pro.
     if (sport === 'NCAAB' && id) return id.startsWith(ESPN_NCAAB_DEVY_ID_PREFIX) ? id : null
-    if ((id && proIds.has(id)) || proNames.has(key(player.playerName))) return null
+    if (isPro(player)) return null
     const found = namesakes(player)
     return (found.find((row) => key(row.position) === key(player.position)) ?? found[0])?.id ?? null
   }

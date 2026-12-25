@@ -122,6 +122,26 @@ describe('which side a player is on', () => {
     const out = await withAuctionSides(sides(22, 6), [player('Josh Allen', '4984'), player('Josh Allen', null)])
     expect(out.map((p) => p.assetType)).toEqual(['player', 'player'])
   })
+  it("🛑 football: a stranger's number never makes a college player a pro", async () => {
+    db.devyPlayer.findMany.mockResolvedValue([row('devy-1', 'Cam Prospect')])
+    // Two providers number their players, so 9228 is one man to Sleeper and another to Rolling Insights.
+    for (const stranger of [
+      { id: 'p1', source: 'rolling_insights', externalId: '9228', sleeperId: null, name: 'Mike Tackle' },
+      { id: 'p2', source: 'sleeper', externalId: 'sleeper:9228', sleeperId: '9228', name: 'Bryce Quarterback' },
+    ]) {
+      db.sportsPlayer.findMany.mockResolvedValue([stranger])
+      const [out] = await withAuctionSides(sides(22, 6), [player('Cam Prospect', '9228')])
+      expect([stranger.source, out!.playerId, out!.assetType]).toEqual([stranger.source, 'devy-1', 'devy_pick'])
+    }
+    // Nor is a provider's bare number asked for: only our own row id and Sleeper's.
+    expect(JSON.stringify(db.sportsPlayer.findMany.mock.calls)).not.toContain('"externalId":{"in":["9228"]}')
+  })
+  it('football: his Sleeper id finds a pro our table spells with a Jr.', async () => {
+    db.devyPlayer.findMany.mockResolvedValue([row('devy-1', 'Marvin Harrison', 'WR')])
+    db.sportsPlayer.findMany.mockResolvedValue([{ id: 'p1', source: 'sleeper', externalId: 'sleeper:11628', sleeperId: '11628', name: 'Marvin Harrison Jr.' }])
+    const [out] = await withAuctionSides(sides(22, 6), [player('Marvin Harrison', '11628', 'WR')])
+    expect([out!.playerId, out!.assetType]).toEqual(['11628', 'player'])
+  })
   it('basketball: his id decides, even when the college table no longer lists him', async () => {
     db.devyPlayer.findMany.mockResolvedValue([row('espn:ncaab:1', 'Guard One', 'G')])
     const out = await withAuctionSides(sides(13, 9, 'NBA'), [player('Guard One', 'espn:ncaab:1', 'G'), player('Gone Guard', 'espn:ncaab:2', 'G'), player('Guard One', '1234', 'PG')])
