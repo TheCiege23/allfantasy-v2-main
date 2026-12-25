@@ -39,11 +39,11 @@ jobs:
           test "$(git rev-parse HEAD^)" = '7e97b2a17a2e024a5ea447d5709282b8df07fd57'
           test "$(git rev-parse HEAD^^)" = '90faf752f0fc33a035bb5b6a5b8d4b9c49ec2fd4'
           test "$(git rev-parse HEAD^{tree})" = 'd2e374b5f651a15a391105ab892f3e750bbc03b6'
-          test "$BASE" = '8df1644efeeec1608f98551596ac8ac5ebb0c79c'
+          test "$BASE" = 'a2468b498dfaa5e28d683045fe1924c896db675d'
           git diff --check HEAD^^ HEAD
           git diff --binary HEAD^^ HEAD > "$RUNNER_TEMP/core.patch"
           git fetch --no-tags --depth=1 https://github.com/TheCiege23/allfantasy-v2-main.git "$BASE"
-          test "$(git rev-parse FETCH_HEAD^{tree})" = 'c24aeb8e351b34db15f6b110f6a7e4d725a51f05'
+          test "$(git rev-parse FETCH_HEAD^{tree})" = '6e7085203e73edb39e15eeb7c30a59ceed39f73b'
           git diff --quiet HEAD^^ "$BASE" -- package.json package-lock.json .nvmrc scripts/railway-clean-next-build.cjs scripts/railway-tailwind-prebuild.cjs scripts/railway-loader-cache-purge.cjs scripts/railway-postbuild-css-audit.cjs scripts/lib/layout-css-gate.cjs scripts/ts-error-ratchet.mjs
           git switch --detach "$BASE"
           git apply --3way --index "$RUNNER_TEMP/core.patch"
@@ -56,16 +56,16 @@ jobs:
             test "$(git ls-files -s -- ":(literal)$file" | cut -d' ' -f1)" = 100644
           done <<'FILES'
           5afdd66356d2cb8abe63e4418cca92a0a2b40cc0 __tests__/core-app/dash34-read-overlap.test.ts
-          82f0d891c2d088828d4679b99372baff7f749933 __tests__/core-home-cards-stream.test.tsx
-          98555a1d64f49a5a60d37e404a97941f9dcd6d35 __tests__/core-page-shell-first.test.tsx
-          710f8109099fd2bf8ce892bc7753a5ad3a14e5bb app/core/(shell)/[[...screen]]/page.tsx
+          126490e2e86bb1b1e2ca814a8d58427575f76a70 __tests__/core-home-cards-stream.test.tsx
+          ab7fc45e7257fd77d90acd2aebe05f9f8afaceee __tests__/core-page-shell-first.test.tsx
+          80325984c8cbd5abef181408a392c0de4f66d8b4 app/core/(shell)/[[...screen]]/page.tsx
           4477486c7870f0eb54de7fdfcd9184136398251c components/core-app/home/HomePanels.tsx
           e68c9e2654e3539b13e542d4005c19300775a060 lib/core-app/dash34.ts
           89a993a667d3b678a0573d5d68127f934e7b942d lib/core-app/homeReadBudget.ts
           70d4025cd3bce45738f7c5ab690aaf0bef5178db lib/core-app/messages/homePanels.ts
           FILES
           tree=$(git write-tree)
-          test "$tree" = 'e8f76a9b4ee38f6b82a78907d1fe07d1f992efbd'
+          test "$tree" = '2e72cce583946b92ae522ee7aa238ff85c035d4a'
           echo "Verified baseline=$BASE integrated tree=$tree"
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
@@ -89,6 +89,11 @@ jobs:
         run: |
           node node_modules/vitest/vitest.mjs run --maxWorkers 1 --reporter=verbose \
             __tests__/core-app/dash34-read-overlap.test.ts \
+            __tests__/core-app/home-week-board.test.ts \
+            __tests__/core-app/home-prefetch.test.tsx \
+            __tests__/core-app/week-board-periods-errors.test.ts \
+            __tests__/core-app/week-board-settle.test.ts \
+            __tests__/core-app/summary-read-errors.test.ts \
             __tests__/core-page-shell-first.test.tsx \
             __tests__/core-home-cards-stream.test.tsx \
             __tests__/model-admin-authorization-policy.test.ts \
@@ -155,11 +160,11 @@ jobs:
           test "$(git rev-parse HEAD^)" = '7e97b2a17a2e024a5ea447d5709282b8df07fd57'
           test "$(git rev-parse HEAD^^)" = '90faf752f0fc33a035bb5b6a5b8d4b9c49ec2fd4'
           test "$(git rev-parse HEAD^{tree})" = 'd2e374b5f651a15a391105ab892f3e750bbc03b6'
-          test "$BASE" = '8df1644efeeec1608f98551596ac8ac5ebb0c79c'
+          test "$BASE" = 'a2468b498dfaa5e28d683045fe1924c896db675d'
           git diff --check HEAD^^ HEAD
           git diff --binary HEAD^^ HEAD > "$RUNNER_TEMP/core.patch"
           git fetch --no-tags --depth=1 https://github.com/TheCiege23/allfantasy-v2-main.git "$BASE"
-          test "$(git rev-parse FETCH_HEAD^{tree})" = 'c24aeb8e351b34db15f6b110f6a7e4d725a51f05'
+          test "$(git rev-parse FETCH_HEAD^{tree})" = '6e7085203e73edb39e15eeb7c30a59ceed39f73b'
           git diff --quiet HEAD^^ "$BASE" -- package.json package-lock.json .nvmrc scripts/railway-clean-next-build.cjs scripts/railway-tailwind-prebuild.cjs scripts/railway-loader-cache-purge.cjs scripts/railway-postbuild-css-audit.cjs scripts/lib/layout-css-gate.cjs scripts/ts-error-ratchet.mjs
           git switch --detach "$BASE"
           git apply --3way --index "$RUNNER_TEMP/core.patch"
@@ -172,16 +177,16 @@ jobs:
             test "$(git ls-files -s -- ":(literal)$file" | cut -d' ' -f1)" = 100644
           done <<'FILES'
           5afdd66356d2cb8abe63e4418cca92a0a2b40cc0 __tests__/core-app/dash34-read-overlap.test.ts
-          82f0d891c2d088828d4679b99372baff7f749933 __tests__/core-home-cards-stream.test.tsx
-          98555a1d64f49a5a60d37e404a97941f9dcd6d35 __tests__/core-page-shell-first.test.tsx
-          710f8109099fd2bf8ce892bc7753a5ad3a14e5bb app/core/(shell)/[[...screen]]/page.tsx
+          126490e2e86bb1b1e2ca814a8d58427575f76a70 __tests__/core-home-cards-stream.test.tsx
+          ab7fc45e7257fd77d90acd2aebe05f9f8afaceee __tests__/core-page-shell-first.test.tsx
+          80325984c8cbd5abef181408a392c0de4f66d8b4 app/core/(shell)/[[...screen]]/page.tsx
           4477486c7870f0eb54de7fdfcd9184136398251c components/core-app/home/HomePanels.tsx
           e68c9e2654e3539b13e542d4005c19300775a060 lib/core-app/dash34.ts
           89a993a667d3b678a0573d5d68127f934e7b942d lib/core-app/homeReadBudget.ts
           70d4025cd3bce45738f7c5ab690aaf0bef5178db lib/core-app/messages/homePanels.ts
           FILES
           tree=$(git write-tree)
-          test "$tree" = 'e8f76a9b4ee38f6b82a78907d1fe07d1f992efbd'
+          test "$tree" = '2e72cce583946b92ae522ee7aa238ff85c035d4a'
           echo "Verified baseline=$BASE integrated tree=$tree"
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
           test "$tree" = "${{ needs.checks.outputs.tree }}"
