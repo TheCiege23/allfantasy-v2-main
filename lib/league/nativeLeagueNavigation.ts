@@ -8,18 +8,37 @@ type WorkspaceNavItem = WorkspaceTab & { icon: string }
 
 const PRE_DRAFT_STATUSES = new Set(['setup', 'pre_draft', 'predraft', 'drafting', 'draft'])
 const HOSTED_PLATFORMS = new Set(['', 'allfantasy', 'manual', 'native', 'af'])
+/** `post_season` is Sleeper's word for a league whose playoffs are being played. */
+const PLAYOFF_STATUSES = new Set(['post_season', 'playoffs'])
+const FINISHED_STATUSES = new Set(['completed', 'complete', 'offseason', 'archived', 'renewal_pending'])
 
-export function nativeLeaguePhase(league: LeagueStageInput & { platform?: string | null }) {
+/**
+ * True when an imported league has reached the playoff week its host sent. Yahoo reports `in_season` all the way
+ * through its playoffs, and sends the week they start instead.
+ *
+ * Reads only `settings.playoff_start_week`, which the import copies from the host. The `playoffStartWeek` column is NOT
+ * used: it defaults to 14, so every ESPN and Fantrax league holds a 14 that nobody chose.
+ */
+function reachedHostPlayoffs(settings: unknown): boolean {
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return false
+  const { playoff_start_week: start, current_week: week } = settings as Record<string, unknown>
+  return Number(start) > 0 && Number(week) >= Number(start)
+}
+
+export function nativeLeaguePhase(league: LeagueStageInput & { platform?: string | null; settings?: unknown }) {
   /*
    * An imported league never writes `lifecycleState`, so it sits at the column default `in_season` from the
    * day it is imported. Read first, that made a Sleeper league that has not drafted a "Regular season" league:
-   * no Draft tab, and it opened on an empty Matchup. For an import, a status that says the draft is not done wins.
+   * no Draft tab, and it opened on an empty Matchup. It also held 1,048 Sleeper leagues at "Regular season" during
+   * their playoffs (2026-12-25). For an import, the host's own status wins whenever it names another stage.
    */
-  const status = String(league.status || '').toLowerCase()
+  const status = String(league.status || '').trim().toLowerCase()
   const imported = league.platform != null && !HOSTED_PLATFORMS.has(String(league.platform).trim().toLowerCase())
-  const phase = imported && PRE_DRAFT_STATUSES.has(status) ? status : String(league.lifecycleState || league.status || 'setup').toLowerCase()
-  if (['completed', 'complete', 'offseason', 'archived', 'renewal_pending'].includes(phase)) return 'Offseason'
-  if (phase === 'playoffs') return 'Playoffs'
+  const hostNamesStage = PRE_DRAFT_STATUSES.has(status) || PLAYOFF_STATUSES.has(status) || FINISHED_STATUSES.has(status)
+  const phase = imported && hostNamesStage ? status : String(league.lifecycleState || league.status || 'setup').toLowerCase()
+  if (FINISHED_STATUSES.has(phase)) return 'Offseason'
+  if (PLAYOFF_STATUSES.has(phase)) return 'Playoffs'
+  if (imported && status === 'in_season' && reachedHostPlayoffs(league.settings)) return 'Playoffs'
   if (['in_season', 'in season', 'post_draft', 'active'].includes(phase)) return 'Regular season'
   if (['drafting', 'in_progress', 'draft'].includes(phase)) return 'Draft'
   return 'Setup'
