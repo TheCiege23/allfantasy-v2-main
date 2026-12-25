@@ -124,9 +124,9 @@ describe('autopick-expired route — lockout + fallback chain', () => {
     )
   })
 
-  it('then keeps only the players the round takes, and picks the first of those', () => {
+  it('then keeps only the players the round takes, and picks the first of those inside the position limits', () => {
     expect(src).toMatch(/queueForRound = await filterCandidatesForRound\(\{ session: draftSession, round: current\.round, .*\}, eligibleInQueue,/)
-    expect(src).toMatch(/firstAvailable = queueForRound\[0\]/)
+    expect(src).toMatch(/firstAvailable = queueForRound\.find\(\(e\) => !positionRule \|\| positionRule\.allows\(drafted, e\.position\)\)/)
   })
 
   it('falls back through skip → AI → BPA when no queue candidate is eligible', () => {

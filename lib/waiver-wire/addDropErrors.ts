@@ -11,6 +11,8 @@ export type AddDropErrorCode =
   | 'PLAYER_ALREADY_ROSTERED'
   | 'ROSTER_FULL'
   | 'DROP_REQUIRED'
+  /** The commissioner's cap on one position (lib/league/positionLimits.ts). */
+  | 'POSITION_LIMIT'
   | 'INVALID_DROP'
   | 'PLAYER_LOCKED'
   | 'ROSTER_LOCKED'
@@ -25,6 +27,7 @@ export function mapAddDropErrorCode(message: string, opts: { hasDrop: boolean })
   const m = message.toLowerCase()
 
   if (m.includes('waivers are processing')) return 'WAIVERS_PROCESSING'
+  if (m.startsWith('position limit:')) return 'POSITION_LIMIT'
 
   if (m.includes('unauthorized') || m.includes('not authorized') || m.includes('roster not found')) return 'UNAUTHORIZED'
   if (m.includes('season is complete') || m.includes('all roster moves are locked') || m.includes('league is not active') || m.includes('not active')) {
@@ -78,6 +81,7 @@ export const ADD_DROP_ERROR_COPY: Record<AddDropErrorCode, string> = {
   PLAYER_ALREADY_ROSTERED: 'That player is already on your roster.',
   ROSTER_FULL: 'Your roster is full. Choose a player to drop.',
   DROP_REQUIRED: 'Your roster is full — select a player to drop to complete this add.',
+  POSITION_LIMIT: 'Your team already holds the most players this league allows at that position. Drop one of them in the same move.',
   INVALID_DROP: 'That drop is not allowed.',
   PLAYER_LOCKED: 'That player is locked right now and cannot be moved.',
   ROSTER_LOCKED: 'The commissioner has locked this roster. Ask them to unlock it before making a move.',

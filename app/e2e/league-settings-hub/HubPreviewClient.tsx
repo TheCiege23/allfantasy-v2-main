@@ -245,6 +245,7 @@ export function HubPreviewClient({
       notifications: { groups, on, leagueEnabled: leagueOn },
       general: buildGeneralGroups(p, kind), waivers: buildWaiverGroups(p, kind), typeRules: buildTypeRuleGroups(p, kind),
       commissionerNote: note ?? (p.settingsSnapshot?.commissioner_notes as string) ?? null,
+      positionLimits: importedFrom ? null : { QB: 3, K: 1 },
       roster: sf ? buildRosterItems({ rosterConfig: { sections: [{ key: 'pro', label: 'Roster', slots: sf.slots }] } }, sf.defs, sport) : buildRosterItems(fixtureRoster(kind), [], sport),
       scoring: { preset: sf ? 'AllFantasy Default' : kind === 'best_ball' ? 'Half PPR' : 'PPR', categories: groupScoringRules(p.scoringConfig?.rules, sport) },
       draft: buildDraftGroups(p),

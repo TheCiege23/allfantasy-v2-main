@@ -13,6 +13,7 @@ import { quoteSettlementAssets } from '@/lib/decision-os/trade/settlementTradeCo
 import { prisma } from '@/lib/prisma'
 import { assertLifecycleActionAllowed } from '@/server/services/leagueLifecycleService'
 import { isElevatedCommissioner } from '@/server/services/permissionService'
+import { tradePositionLimitRefusal } from '@/lib/league-trade-engine/tradePositionLimits'
 import { tradeRosterLimitCheck, validateTradeAssets } from '@/lib/league-trade-engine/tradeValidationService'
 import {
   TRADE_DROPS_KEY,
@@ -682,6 +683,14 @@ export async function prepareTradeOffer(input: CreateLeagueTradeInput, mode: 'se
   }
   // The code rides on the error so the route can return it (e.g. `future_picks_not_allowed_in_redraft`).
   if (!v.ok && !(mode === 'review' && v.code === 'ROSTER_ILLEGAL')) throw new CodedTradeError(v.code, v.message)
+  // The commissioner's cap on one position, for the proposer; the other teams are checked when they accept.
+  if (mode === 'send') {
+    const overPosition = await tradePositionLimitRefusal({
+      leagueId: input.leagueId, league, rosters: participants, items: input.assets, drops: { [proposer.id]: proposerDrops },
+      actingRosterId: proposer.id, skip: new Set(participantRosterIds.filter((id) => id !== proposer.id)),
+    })
+    if (overPosition) throw new CodedTradeError('POSITION_LIMIT', overPosition)
+  }
   if (isPirateLeague(league)) await assertPirateTradeAllowed(input.leagueId, input.assets.map((asset) => ({
     fromRosterId: asset.fromRosterId,
     assetType: asset.itemType,
@@ -1090,6 +1099,10 @@ export async function acceptAfLeagueTrade(input: {
   // still to accept in a multi-team trade names its own drops when it does.
   const stillToAccept = new Set(participantRosterIds.filter((id) => id !== trade.proposerRosterId && id !== acceptingRoster.id && !alreadyAccepted.has(id)))
   assertTradeFitsRosters(league, participants, trade.items, acceptingRoster.id, drops, stillToAccept)
+  const overPosition = await tradePositionLimitRefusal({
+    leagueId: trade.leagueId, league, rosters: participants, items: trade.items, drops, actingRosterId: acceptingRoster.id, skip: stillToAccept,
+  })
+  if (overPosition) throw new CodedTradeError('POSITION_LIMIT', overPosition)
 
   const metadata: Record<string, unknown> = { ...storedMetadata }
   if (Object.keys(drops).length) metadata[TRADE_DROPS_KEY] = drops
@@ -1383,13 +1396,10 @@ export async function finalizeAfLeagueTradeProcessing(input: {
   // rosters may have changed since. Refused before anything moves; the trade keeps its status, so it goes through
   // once the team has made room (a scheduled one is retried by its sweep, which records each refusal).
   const tradeDrops = readTradeDrops(trade.metadata)
-  assertTradeFitsRosters(
-    league,
-    await prisma.roster.findMany({ where: { id: { in: participantRosterIds }, leagueId: trade.leagueId }, select: { id: true, playerData: true } }),
-    trade.items,
-    undefined,
-    tradeDrops,
-  )
+  const rostersNow = await prisma.roster.findMany({ where: { id: { in: participantRosterIds }, leagueId: trade.leagueId }, select: { id: true, playerData: true } })
+  assertTradeFitsRosters(league, rostersNow, trade.items, undefined, tradeDrops)
+  const overPosition = await tradePositionLimitRefusal({ leagueId: trade.leagueId, league, rosters: rostersNow, items: trade.items, drops: tradeDrops })
+  if (overPosition) throw new CodedTradeError('POSITION_LIMIT', overPosition)
 
   // An unlinked team (a league drafted before draft finalization linked every team) would skip the
   // season-roster move inside the transaction below — the traded player kept scoring for his old team.

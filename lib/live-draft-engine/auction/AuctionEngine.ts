@@ -1,5 +1,5 @@
 import { hasPlayerCopy } from '../draftInventory'
-import { applyKeeperBudgetDeductions, auctionKeeperSpotsByRoster, readAuctionKeepers } from '@/lib/keeper/auctionKeeperCost'
+import { applyKeeperBudgetDeductions, auctionKeeperPositionsByRoster, auctionKeeperSpotsByRoster, readAuctionKeepers } from '@/lib/keeper/auctionKeeperCost'
 import { enqueueFinalization } from '../finalizationJob'
 import { loadRookieAuctionAvailability } from './rookieAuctionAvailability'
 import { syncDraftProgressPointer } from '@/lib/live-draft-engine/draftProgressPointer'
@@ -35,6 +35,7 @@ import { contractYearChoices } from '@/lib/salary-cap/contractTerms'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { recordArchiveEvent, updateSessionWithArchive, json } from '@/lib/draft-archive/events'
 import { isEligibleForPlayerPool, isRookieRestrictedPlayerPool, resolveServerRookieStatus } from '@/lib/live-draft-engine/serverRookieStatus'
+import { loadDraftPositionRule } from '@/lib/live-draft-engine/draftPositionLimits'
 import { recordAuctionBid } from '@/lib/live-draft-engine/auction/auctionBidLog'
 import { resolveStoredPickHeadshot } from '@/lib/draft-room/storedPickHeadshot'
 import { loadLeagueRosteredPlayers, rosteredHolder } from '@/lib/live-draft-engine/rosteredPlayerGuard'
@@ -269,9 +270,10 @@ async function _nominatePlayerCore(
    * Nominating a player is the nominator's opening bid at the league minimum ($1 by default), so a
    * player nobody else bids on goes to the manager who put them up. A published tournament keeps its
    * frozen rule: only its automatic nomination opens at the minimum. A nominator who cannot afford
-   * the minimum (or has no roster spot left) still nominates, at no bid.
+   * the minimum (or has no roster spot left) still nominates, at no bid. So does one already at the
+   * league's position limit: they may put the player up, and only someone else can win them.
    */
-  const nominatorCanOpen = canPlaceAuctionBid({ budget: getBudgetsFromSession(session)[nominatorRosterId] ?? 0, bid: config.minBid, rosterSlotsRemaining: auctionRosterSpotsRemaining(session, nominatorRosterId, session.picks.filter(p => p.rosterId === nominatorRosterId && p.playerName.trim()).length), minimumBid: config.minBid })
+  const nominatorCanOpen = !(await auctionPositionRefusal(leagueId, session, nominatorRosterId, nomination.position)) && canPlaceAuctionBid({ budget: getBudgetsFromSession(session)[nominatorRosterId] ?? 0, bid: config.minBid, rosterSlotsRemaining: auctionRosterSpotsRemaining(session, nominatorRosterId, session.picks.filter(p => p.rosterId === nominatorRosterId && p.playerName.trim()).length), minimumBid: config.minBid })
   if (season && options?.autoMinimumBid && !nominatorCanOpen) return { success: false, error: 'The automatic nomination cannot reserve a minimum bid.' }
   const openingBid = (season ? Boolean(options?.autoMinimumBid) : nominatorCanOpen) ? config.minBid : 0
   const minNextBid = openingBid ? openingBid + config.minBidIncrement : config.minBid
@@ -326,6 +328,25 @@ async function _nominatePlayerCore(
 }
 
 /**
+ * Why this team may not win a player at `position` under the league's position limits, or null. Counts its auction
+ * wins and keepers. Always null in a published tournament, whose rules are frozen (draftPositionLimits.ts).
+ */
+async function auctionPositionRefusal(
+  leagueId: string,
+  session: { picks: ReadonlyArray<{ rosterId: string; position: string }>; keeperConfig?: unknown },
+  rosterId: string,
+  position: string | null | undefined,
+): Promise<string | null> {
+  const rule = await loadDraftPositionRule(leagueId).catch(() => null)
+  if (!rule) return null
+  const held = [
+    ...session.picks.filter((pick) => pick.rosterId === rosterId).map((pick) => pick.position),
+    ...(auctionKeeperPositionsByRoster(session)[rosterId] ?? []),
+  ]
+  return rule.refusal(held, position)
+}
+
+/**
  * Bid core — runs under withAuctionLock; not exported directly.
  */
 async function _placeBidCore(
@@ -376,6 +397,9 @@ async function _placeBidCore(
   if (rosterSlotsRemaining <= 0) {
     return { success: false, error: 'Roster is full' }
   }
+
+  const overPosition = await auctionPositionRefusal(leagueId, session, rosterId, state.currentNomination.position)
+  if (overPosition) return { success: false, error: overPosition }
 
   const minNext = getMinNextBid(state, config.minBidIncrement)
   if (amount < minNext) {
@@ -547,7 +571,7 @@ async function _resolveAuctionWinCore(
         rosterSlotsRemaining: auctionRosterSpotsRemaining(session, nominator.rosterId, session.picks.filter((pick) => pick.rosterId === nominator.rosterId).length),
         minimumBid: config.minBid,
       })
-      if (affordable) {
+      if (affordable && !(await auctionPositionRefusal(leagueId, session, nominator.rosterId, state.currentNomination.position))) {
         winnerRosterId = nominator.rosterId
         amount = config.minBid
       }

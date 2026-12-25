@@ -7,6 +7,7 @@ import { assertPirateAcquisitionCapacity } from '@/lib/pirate/rosterCapacity'
 import { isPirateLeague } from '@/lib/pirate/rules'
 import { assertPirateDropAllowed } from '@/lib/pirate/claimReservation'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
+import { hasPositionLimits, leaguePositionLimits } from '@/lib/league/positionLimits'
 import { resolveCanonicalLeagueRules } from '@/lib/league-runtime'
 import type { CanonicalLeagueRuntimeEvent } from '@/lib/league-runtime/leagueRuntimeEvents'
 import { resolveRedraftRosterConfig } from '@/lib/redraft/rosterConfigResolver'
@@ -413,6 +414,8 @@ export async function resolveNflRedraftWaiverRuntime(input: {
   if (league && isPirateLeague(league)) {
     state.pirateRosterLimit = league.rosterSize && league.rosterSize > 0 ? league.rosterSize : rosterConfig.maxRosterSize
   }
+  const positionLimits = leaguePositionLimits(league && { ...league, sport: season.sport })
+  if (hasPositionLimits(positionLimits)) state.positionLimits = positionLimits
   return {
     ok: true,
     state,

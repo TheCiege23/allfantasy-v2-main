@@ -21,6 +21,7 @@ import { alignSlotsToSport, buildRosterGroups, isFootballSport } from './roster/
 import type { RosterConfig, SlotDef, UnifiedRosterSection } from './roster/types'
 import { emitLeagueDraftRoomRevalidate } from '@/lib/draft-room/emitLeagueDraftRoomRevalidate'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
+import { positionLimitText } from '@/lib/core-app/messages/positionLimits'
 import { RosterLabel } from '@/components/league-labels/RosterLabel'
 import { matchRosterLabel } from '@/lib/league-labels/liveValues'
 import { useMidSeasonConfirm } from '@/components/league-settings/useMidSeasonConfirm'
@@ -107,7 +108,7 @@ function sportLabel(sport: string | null | undefined): string {
 }
 
 export function RosterSettingsEditor({ leagueId, sport: leagueSport }: { leagueId: string; sport?: string | null }) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const { confirmFetch, dialog: midSeasonDialog } = useMidSeasonConfirm()
   const [slotDefs, setSlotDefs] = useState<SlotDef[]>([])
   const [config, setConfig] = useState<RosterConfig | null>(null)
@@ -386,7 +387,7 @@ export function RosterSettingsEditor({ leagueId, sport: leagueSport }: { leagueI
       {canEdit && (
         <SettingsSaveRow className="space-y-2" active={hasChanges || saving || success || Boolean(error)}>
           {error && (
-            <div role="alert" className="rounded-xl border border-red-500/20 bg-red-950/20 px-3 py-2 text-xs text-red-300">{error}</div>
+            <div role="alert" className="rounded-xl border border-red-500/20 bg-red-950/20 px-3 py-2 text-xs text-red-300">{positionLimitText(language, error)}</div>
           )}
           {success && (
             <div className="rounded-xl border border-emerald-500/20 bg-emerald-950/20 px-3 py-2 text-xs text-emerald-300" data-testid="roster-settings-saved">

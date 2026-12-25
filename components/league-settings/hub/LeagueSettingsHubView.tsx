@@ -26,6 +26,7 @@ import { CommissionerLineupPolicy } from './MyLeaguePreferences'
 import { LeagueOpsEditor } from './LeagueOpsEditor'
 import { CommissionerSnapshot } from '@/components/core-app/commissioner/CommissionerSnapshot'
 import { CommissionerAgenda } from '@/components/core-app/commissioner/CommissionerAgenda'
+import { positionLimitsSummary } from '@/lib/core-app/messages/positionLimits'
 import type { CalendarEvent } from '@/lib/core-app/commissioner/calendar'
 import { CommissionerChimmy } from '@/components/core-app/commissioner/CommissionerChimmy'
 import { HubFoldOpener } from '@/components/core-app/commissioner/HubFoldOpener'
@@ -112,6 +113,8 @@ export type HubViewData = {
   typeRules: HubGroup[] | undefined
   commissionerNote: string | null | undefined
   roster: HubRosterItem[] | null | undefined
+  /** The most players a team may hold per position; null where the rule does not apply (imported leagues). */
+  positionLimits?: Readonly<Record<string, number>> | null
   scoring: { preset: string | null; categories: HubScoringCategory[] } | null | undefined
   draft: HubGroup[] | undefined
   draftOrder: Array<{ slot: number; name: string }> | null | undefined
@@ -2051,7 +2054,7 @@ function LeagueSkinSection({ data, cb, picker }: { data: HubViewData; cb: HubCal
 }
 
 function SetupTab({ data, cb, busyField, skinPicker }: { data: HubViewData; cb: HubCallbacks; busyField: string | null; skinPicker?: ReactNode }) {
-  const { t } = useT()
+  const { t, lang } = useT()
   const inlineLayout = useContext(HubSleeperLayout)
   const inline = useContext(HubInline)
   const meta = HUB_KIND_META[data.kind]
@@ -2123,6 +2126,13 @@ function SetupTab({ data, cb, busyField, skinPicker }: { data: HubViewData; cb: 
           ) : (
             <RosterList items={data.roster} onSetSlot={edit ? cb.onSetRosterSlot : undefined} />
           )}
+          {data.positionLimits ? (
+            <div className="af-lsh-row" style={{ borderTop: '1px solid var(--lsh-rule)' }} data-testid="hub-position-limits">
+              <div className="af-lsh-row-copy"><span>{t('Position limits')}</span></div>
+              <span className="af-lsh-value">{positionLimitsSummary(lang, data.positionLimits)}</span>
+              <EditButton show={edit} onClick={() => cb.onOpenEditor('roster')} />
+            </div>
+          ) : null}
         </Card>
 
         <Card id="scoring" fold="closed" title="Scoring Settings" action={<EditButton show={edit} onClick={() => cb.onOpenEditor('scoring')} />}>
