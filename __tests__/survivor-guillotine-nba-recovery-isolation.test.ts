@@ -82,6 +82,42 @@ describe('one unmatched player in the official NBA fallback', () => {
     expect(deps.health).toHaveBeenCalledWith('NBA', 2026, expect.objectContaining({ status: 'failed' }))
   })
 
+  describe('when the primary box cannot match a player either (production, 2026-12-22)', () => {
+    const player = { providerId: '9', name: blocked.name, gameId: id(cle), date: '2026-12-22' }
+    const primary = (more = {}) => deps.primary.mockResolvedValue({ games: 2, lines: 0, written: 0, unresolved: 1, errors: [], unresolvedPlayers: [player],
+      gameResults: rows.map(row => ({ gameId: row.externalId, committed: true, boxCertified: false, unresolved: row.externalId === id(cle) ? 1 : 0, written: 20, lines: 21 })), ...more })
+
+    it('waits inside the grace, says who it waits for, and still recovers the other game', async () => {
+      vi.setSystemTime(lastTip + 3 * HOUR)
+      primary()
+      const result = await ingestSGProviderData({ sport: 'NBA', season: 2026 })
+      expect(result).toMatchObject({ ok: true, waitingForGames: [id(cle)], officialRecoveries: [{ gameId: id(mia) }],
+        waitingForPlayers: [{ gameId: id(cle), providerId: '9', name: blocked.name }] })
+      expect(deps.health).toHaveBeenCalledWith('NBA', 2026, expect.objectContaining({ status: 'healthy' }))
+    })
+
+    it('does not fail a game that is still being played', async () => {
+      vi.setSystemTime(lastTip + HOUR)
+      deps.schedule.mockResolvedValue({ games: rows.length, rows: rows.map(row => ({ ...row, status: 'live' })) })
+      primary()
+      expect(await ingestSGProviderData({ sport: 'NBA', season: 2026 })).toMatchObject({ ok: true, waitingForPlayers: [{ name: blocked.name }] })
+    })
+
+    it('fails after the grace', async () => {
+      vi.setSystemTime(lastTip + 6 * HOUR)
+      primary()
+      const result = await ingestSGProviderData({ sport: 'NBA', season: 2026 })
+      expect(result).toMatchObject({ ok: false, error: expect.stringContaining('1 unresolved players, 1 missing complete boxes') })
+      expect(deps.health).toHaveBeenCalledWith('NBA', 2026, expect.objectContaining({ status: 'failed' }))
+    })
+
+    it('fails at once for a game that is not on the schedule: no grace can be worked out for it', async () => {
+      vi.setSystemTime(lastTip + 3 * HOUR)
+      primary({ gameResults: [{ gameId: 'unknown', committed: true, boxCertified: false, unresolved: 1, written: 0, lines: 1 }] })
+      expect(await ingestSGProviderData({ sport: 'NBA', season: 2026 })).toMatchObject({ ok: false })
+    })
+  })
+
   it('recovers both games when the primary box says which duplicate is playing', async () => {
     vi.setSystemTime(lastTip + 6 * HOUR)
     const real = identities.find(i => i.canonicalName === blocked.name)!

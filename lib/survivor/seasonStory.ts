@@ -231,14 +231,17 @@ export function buildSeasonTimeline(input: SeasonStoryInput): SeasonTimelineNode
 
   const lastEventWeek = Math.max(0, ...byWeek.keys())
   const firstWeek = Math.max(1, Math.min(input.firstWeek, ...byWeek.keys()))
-  const lastWeek = Math.max(input.lastWeek, lastEventWeek)
+  // The draft session and plan belong to the current season. Archives have only
+  // the revealed events for their own year and should never show future weeks.
+  const lastWeek = isCurrent ? Math.max(input.lastWeek, lastEventWeek) : lastEventWeek
+  const draftComplete = isCurrent && input.draftComplete
   const nodes: SeasonTimelineNode[] = [{
     key: 'draft',
     week: 0,
     kind: 'draft',
-    label: input.draftComplete ? 'Idols hidden' : 'Draft',
+    label: draftComplete ? 'Idols hidden' : 'Draft',
     icon: ICON.draft,
-    card: input.draftComplete
+    card: draftComplete
       ? { kicker: 'The draft', headline: 'The idols are hidden', sub: 'Rosters are set, tribes are drawn and the idols are out there somewhere.', chips: ['Draft complete'], heroPath: '/survivor/idols/immunity.svg', mood: 'day' }
       : null,
   }]

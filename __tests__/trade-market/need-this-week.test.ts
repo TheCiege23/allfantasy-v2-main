@@ -130,8 +130,8 @@ describe('short this week', () => {
   })
   const chart = new Map([['qbx', 3000], ['tex', 3000]])
   const meta = new Map([['qbx', { position: 'QB' }], ['tex', { position: 'TE' }]])
-  const read = (row: ReturnType<typeof tradeRow>, byes: Parameters<typeof needObservationsFor>[6] = null) => {
-    const r = needObservationsFor(row as never, chart, meta, null, { faabBudget: 100 }, 1, byes)
+  const read = (row: ReturnType<typeof tradeRow>, byes: Parameters<typeof needObservationsFor>[7] = null) => {
+    const r = needObservationsFor(row as never, chart, meta, null, { faabBudget: 100 }, 1, () => null, byes)
     if (!Array.isArray(r)) throw new Error(r)
     return r.find((o) => o.position === 'TE')!.need
   }

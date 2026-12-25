@@ -19,8 +19,41 @@ export function isPirateProtectionLimit(value: number, previous?: number): boole
     (value >= PIRATE_PROTECTION_MIN && value <= PIRATE_PROTECTION_MAX))
 }
 
-export function pirateClaimsEnabled(week: number, playoffStartWeek: number, rules: Pick<PirateRules, 'playoffClaims'>): boolean {
-  return week < playoffStartWeek || rules.playoffClaims
+/**
+ * Where steals begin when playoff steals are switched on with the playoffs already under way: the first week of the
+ * next round nobody has started, so every team can set locks first (owner decision, 2026-12-24). A null week means
+ * no round was left. It holds for the season it was saved in; a renewed league plays its whole next postseason on.
+ */
+export type PiratePlayoffStart = { season: number; week: number | null }
+
+type PlayoffStealRules = Pick<PirateRules, 'playoffClaims' | 'playoffClaimsFrom'>
+type StealSeason = { season: number; playoffStartWeek: number }
+
+/** This season's start point, or null when the whole postseason counts (or none of it does). */
+export function piratePlayoffStart(rules: Partial<PlayoffStealRules>, season: number | null | undefined): PiratePlayoffStart | null {
+  const from = rules.playoffClaims ? rules.playoffClaimsFrom : null
+  return from && from.season === season ? from : null
+}
+
+export function pirateClaimsEnabled(week: number, season: StealSeason, rules: PlayoffStealRules): boolean {
+  if (week < season.playoffStartWeek) return true
+  if (!rules.playoffClaims) return false
+  const from = piratePlayoffStart(rules, season.season)
+  return !from || (from.week != null && week >= from.week)
+}
+
+/** The later playoff week steals come back in, while they are paused. Null when they are on, or over for the season. */
+export function pirateStealsResumeWeek(week: number, season: StealSeason, rules: PlayoffStealRules): number | null {
+  return pirateClaimsEnabled(week, season, rules) ? null : piratePlayoffStart(rules, season.season)?.week ?? null
+}
+
+/** Which playoff weeks count, when it is not the whole postseason. Null when there is nothing to explain. */
+export function piratePlayoffStartNote(rules: Partial<PlayoffStealRules>, season: number | null | undefined): string | null {
+  const from = piratePlayoffStart(rules, season)
+  if (!from) return null
+  return from.week == null
+    ? 'Every playoff round has already started, so playoff steals begin next season.'
+    : `Playoff steals count from Week ${from.week} on, so every team can set locks first.`
 }
 
 /** Ceilings for the optional balance rules. 0 turns either one off. */
@@ -34,6 +67,8 @@ export type PirateRules = {
   overflowGraceHours: number
   exchangeRequiresConsent?: boolean
   playoffClaims: boolean
+  /** Set by the server, never by a request: see PiratePlayoffStart. Null is every playoff round. */
+  playoffClaimsFrom: PiratePlayoffStart | null
   tradePolicy: PirateTradePolicy
   claimTiming: PirateClaimTiming
   recoveryProtection: boolean
@@ -69,6 +104,15 @@ function boundedInteger(value: unknown, fallback: number, min: number, max: numb
   return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.floor(n))) : fallback
 }
 
+function readPlayoffStart(value: unknown): PiratePlayoffStart | null {
+  const { season, week } = record(value)
+  if (typeof season !== 'number' || !Number.isInteger(season)) return null
+  return { season, week: typeof week === 'number' && Number.isInteger(week) ? week : null }
+}
+
+/** Picks trade in the draft room (lib/draft-defaults/DraftUISettingsResolver.ts), never in a league trade. */
+export const PIRATE_PICKS_DRAFT_ROOM_ONLY = 'In Pirate leagues, draft picks can only be traded in the draft room.'
+
 export function isPirateLeague(league: { leagueType?: string | null; leagueVariant?: string | null }): boolean {
   return league.leagueType?.toLowerCase() === 'pirate' || league.leagueVariant?.toLowerCase() === 'pirate'
 }
@@ -92,6 +136,7 @@ export function readPirateRules(settings: unknown): PirateRules {
     selectionHours: boundedInteger(merged.selectionHours, 24, 1, 72),
     overflowGraceHours: boundedInteger(merged.overflowGraceHours, 24, 0, 72),
     playoffClaims: merged.playoffClaims === true,
+    playoffClaimsFrom: merged.playoffClaims === true ? readPlayoffStart(merged.playoffClaimsFrom) : null,
     tradePolicy: isPirateTradePolicy(merged.tradePolicy) ? merged.tradePolicy : 'protected_only',
     claimTiming: isPirateClaimTiming(merged.claimTiming) ? merged.claimTiming : 'after_matchup',
     recoveryProtection: merged.recoveryProtection === true,
@@ -126,6 +171,7 @@ export function newPirateLeagueRuleSettings(input: { conceptSetup: unknown; conc
     ...readPirateRules({ pirate: NEW_PIRATE_LEAGUE_DEFAULTS, conceptSetup: input.conceptSetup }),
     baseFormat: input.baseFormat,
     weeklyCommissionerSummary: false,
+    playoffClaimsFrom: null,
     ...PIRATE_PLAN_RULES_OFF,
   }
   const conceptRules = record(input.conceptRules)

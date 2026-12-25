@@ -3,6 +3,8 @@
 import { useState } from 'react'
 import type { PinnedRef } from '@/lib/chat-core/pinnedMessages'
 import { censorProfanity } from '@/lib/chat-core/censorProfanity'
+import { useMessages } from '@/components/i18n/useMessages'
+import { chatListMessages } from '@/lib/core-app/messages/chatList'
 import { MessageTime } from './MessageTime'
 
 /**
@@ -24,6 +26,7 @@ export function PinnedBoard({
   onUnpin?: (pinId: string) => void
   busy?: boolean
 }) {
+  const words = useMessages(chatListMessages)
   const [open, setOpen] = useState(false)
 
   if (pins.length === 0) return null
@@ -36,7 +39,7 @@ export function PinnedBoard({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
       >
-        📌 {pins.length} pinned
+        📌 {words.pinned(pins.length)}
       </button>
 
       {open ? (
@@ -47,7 +50,7 @@ export function PinnedBoard({
                 type="button"
                 className="af-cm-pin-jump"
                 onClick={() => onJump(p.messageId)}
-                title={`Pinned by ${p.pinnedBy}`}
+                title={words.pinnedBy(p.pinnedBy)}
               >
                 {censorProfanity(p.snippet)}
               </button>
@@ -58,7 +61,7 @@ export function PinnedBoard({
                   className="af-cm-pin-x"
                   disabled={busy}
                   onClick={() => onUnpin(p.pinId)}
-                  aria-label="Unpin this message"
+                  aria-label={words.unpin}
                 >
                   ×
                 </button>

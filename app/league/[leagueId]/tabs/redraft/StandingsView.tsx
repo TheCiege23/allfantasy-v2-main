@@ -48,6 +48,8 @@ export function StandingsView({
   const [runtime, setRuntime] = useState<RedraftPlayoffRuntimeClient | null>(null)
   const [runtimeLoading, setRuntimeLoading] = useState(false)
   const [runtimeError, setRuntimeError] = useState<string | null>(null)
+  /** The format ends without playoffs (zombie, guillotine): an answer, not a failed load. */
+  const [noBracket, setNoBracket] = useState(false)
 
   const refreshRuntime = useCallback(async () => {
     if (!seasonId) {
@@ -56,10 +58,12 @@ export function StandingsView({
     }
     setRuntimeLoading(true)
     setRuntimeError(null)
+    setNoBracket(false)
     try {
       setRuntime(await fetchRedraftPlayoffRuntime({ seasonId }))
-    } catch {
-      setRuntimeError('Playoff status is temporarily unavailable. Refresh and try again.')
+    } catch (cause) {
+      if (cause instanceof Error && cause.message === 'not_nfl_redraft') setNoBracket(true)
+      else setRuntimeError('Playoff status is temporarily unavailable. Refresh and try again.')
     } finally {
       setRuntimeLoading(false)
     }
@@ -153,8 +157,8 @@ export function StandingsView({
 
   return (
     <div className="af-core af-league-overview min-w-0 space-y-4">
-      <h2 className="af-overview-title">Standings &amp; playoffs</h2>
-      {isCommissioner ? (
+      <h2 className="af-overview-title">{noBracket ? 'Standings' : <>Standings &amp; playoffs</>}</h2>
+      {isCommissioner && !noBracket ? (
         <div
           data-testid="redraft-playoff-commissioner-controls"
           className="flex flex-wrap items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] p-3"
@@ -233,7 +237,7 @@ export function StandingsView({
       <PlayoffRuntimePanel runtime={runtime} loading={runtimeLoading} error={runtimeError} />
 
       <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] px-3 py-2 text-[11px] leading-5 text-white/50">
-        Rankings and playoff seeds come from the league standings service. Points and records reflect the latest completed recalculation; pending stat corrections may change the order.
+        {noBracket ? 'Rankings come' : 'Rankings and playoff seeds come'} from the league standings service. Points and records reflect the latest completed recalculation; pending stat corrections may change the order.
       </div>
 
       <p id={scrollHintId} className="af-standings-scroll-hint">Scroll the table horizontally to see all statistics.</p>

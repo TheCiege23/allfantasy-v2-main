@@ -14,7 +14,7 @@ import { materializeSleeperDraftSessions } from '@/lib/sleeper/sync/materializeS
 import { refreshRedraftRosterPlayersAfterSync } from '@/lib/import-os/collector/refreshRedraftRosterPlayersAfterSync'
 import { alignFantraxSeasonCalendars } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
 import { recordSyncJobRun, withSyncJobRun } from '@/lib/production-health/syncJobRunTelemetry'
-import { syncFailureWarnings } from '@/lib/import-os/collector/syncFailureWarnings'
+import { syncFailureOutcome } from '@/lib/import-os/collector/syncFailureWarnings'
 import { fullLaneSliceSize } from '@/lib/import-os/collector/enumerate'
 
 /**
@@ -401,10 +401,10 @@ export async function GET(req: NextRequest) {
         /*
          * `partial` when any league failed. The heartbeat itself succeeded — it
          * ran and reported — but recording that as plain success would hide a
-         * provider outage affecting a subset of leagues behind a green row.
+         * provider outage affecting a subset of leagues behind a green row. Fantrax refusing the
+         * integration is the one exception: a known gap, recorded as such (owner, 2026-12-24).
          */
-        status: r.summary.failed > 0 || r.summary.errored > 0 ? ('partial' as const) : ('success' as const),
-        warnings: syncFailureWarnings(r.summary),
+        ...syncFailureOutcome(r.summary),
         metadata: {
           enabled: true,
           seasonState,

@@ -20,7 +20,8 @@ import { resolveSportsWeek } from './sportsWeek'
 import { getByeWeeks } from './byeWeeks'
 import { canFillSlot, startingSeats } from './slotEligibility'
 import { normalizePosition } from './positionNormalization'
-import { pctOf, simulateSeason, type SimAdjustment, type SimInput } from './outlookSim'
+import { pctOf, simulateSeasonSteps, type SimAdjustment, type SimInput } from './outlookSim'
+import { inTurns } from './simTurns'
 import {
   bestLineup,
   scenarioEffect,
@@ -409,22 +410,24 @@ export type FocusInput = {
   injuryFeedNote: string | null
 }
 
-export function buildFocusInsights(input: FocusInput): Omit<OutlookFocus, 'scenario'> {
+export async function buildFocusInsights(input: FocusInput): Promise<Omit<OutlookFocus, 'scenario'>> {
   const { sim, seed, youRosterId: you, model } = input
   const notes: string[] = []
   const me = sim.teams.find((t) => t.rosterId === you)
-  const run = (opts: { adjustments?: SimAdjustment[]; neutral?: boolean; teams?: SimInput['teams'] }) => {
-    const t = simulateSeason(opts.teams ? { ...sim, teams: opts.teams } : sim, {
-      iterations: BRANCH_ITERATIONS,
-      seed,
-      adjustments: opts.adjustments,
-      neutralScheduleFor: opts.neutral ? you : null,
-    })
+  const run = async (opts: { adjustments?: SimAdjustment[]; neutral?: boolean; teams?: SimInput['teams'] }) => {
+    const t = await inTurns(
+      simulateSeasonSteps(opts.teams ? { ...sim, teams: opts.teams } : sim, {
+        iterations: BRANCH_ITERATIONS,
+        seed,
+        adjustments: opts.adjustments,
+        neutralScheduleFor: opts.neutral ? you : null,
+      }),
+    )
     const c = t.counts[you] ?? { playoff: 0, bye: 0, title: 0 }
     return { playoff: pctOf(c.playoff, t.iterations), title: pctOf(c.title, t.iterations) }
   }
 
-  const baseline = run({})
+  const baseline = await run({})
   const drivers: OutlookDriver[] = []
   const moves: OutlookMove[] = []
 
@@ -432,7 +435,7 @@ export function buildFocusInsights(input: FocusInput): Omit<OutlookFocus, 'scena
     /* Strength: you, at the league's average. */
     if (input.leagueMu != null) {
       const gap = me.profile.mu - input.leagueMu
-      const flat = run({ adjustments: [{ rosterId: you, points: -gap }] })
+      const flat = await run({ adjustments: [{ rosterId: you, points: -gap }] })
       drivers.push({
         key: 'strength',
         label: 'Your scoring',
@@ -443,7 +446,7 @@ export function buildFocusInsights(input: FocusInput): Omit<OutlookFocus, 'scena
     }
 
     /* Schedule: the same games against a league-average opponent. */
-    const neutral = run({ neutral: true })
+    const neutral = await run({ neutral: true })
     drivers.push({
       key: 'schedule',
       label: 'Remaining schedule',
@@ -462,7 +465,7 @@ export function buildFocusInsights(input: FocusInput): Omit<OutlookFocus, 'scena
       const teams = sim.teams.map((t) =>
         t.rosterId === you ? { ...t, wins: fair, losses: Math.max(0, games - fair) } : t,
       )
-      const even = run({ teams })
+      const even = await run({ teams })
       const diff = me.wins - input.expectedWins
       drivers.push({
         key: 'luck',
@@ -498,7 +501,7 @@ export function buildFocusInsights(input: FocusInput): Omit<OutlookFocus, 'scena
       const healthy = players.map((p) => (p.injury?.kind === 'out' ? { ...p, injury: null } : p))
       const lost = bestLineup(healthy, model.slots, firstWeek).points - bestLineup(players, model.slots, firstWeek).points
       if (lost >= 0.05) {
-        const outRun = run({ adjustments: [{ rosterId: you, fromWeek: firstWeek, toWeek: firstWeek, points: -lost }] })
+        const outRun = await run({ adjustments: [{ rosterId: you, fromWeek: firstWeek, toWeek: firstWeek, points: -lost }] })
         drivers.push({
           key: 'injuries',
           label: 'Injuries',
@@ -539,7 +542,7 @@ export function buildFocusInsights(input: FocusInput): Omit<OutlookFocus, 'scena
       }
     }
     if (priced && byeAdjust.length > 0) {
-      const byeRun = run({ adjustments: byeAdjust })
+      const byeRun = await run({ adjustments: byeAdjust })
       const worst = [...byeRows].sort((a, b) => (b.pointsLost ?? 0) - (a.pointsLost ?? 0))[0]
       drivers.push({
         key: 'byes',
@@ -559,7 +562,7 @@ export function buildFocusInsights(input: FocusInput): Omit<OutlookFocus, 'scena
       const best = bestLineup(players, model.slots, basisWeek)
       if (set != null && best.unknown.length === 0 && best.points - set >= MIN_WEEKLY_GAIN) {
         const gain = best.points - set
-        const r = run({ adjustments: [{ rosterId: you, fromWeek: basisWeek, toWeek: basisWeek, points: gain }] })
+        const r = await run({ adjustments: [{ rosterId: you, fromWeek: basisWeek, toWeek: basisWeek, points: gain }] })
         const ins = best.starterIds.filter((id) => !players.find((p) => p.id === id && p.slot === 'S'))
         const outs = players.filter((p) => p.slot === 'S' && !best.starterIds.includes(p.id))
         moves.push({
@@ -599,7 +602,7 @@ export function buildFocusInsights(input: FocusInput): Omit<OutlookFocus, 'scena
       if (c.drop && seenDrops.has(c.drop.id)) continue
       if (c.drop) seenDrops.add(c.drop.id)
       const effect = scenarioEffect(model, { ...EMPTY_SCENARIO, waivers: [{ addId: c.add.id, dropId: c.drop?.id ?? null }] })
-      const r = run({ adjustments: effect.adjustments })
+      const r = await run({ adjustments: effect.adjustments })
       moves.push({
         key: `waiver-${c.add.id}`,
         kind: 'waiver',

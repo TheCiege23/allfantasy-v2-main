@@ -50,6 +50,8 @@ import {
   carryAfOwnedLeagueSettings,
 } from '@/lib/league/afOwnedLeagueSettings'
 import { syncLeague } from '@/lib/league-sync-core'
+import { LEAGUE_CUSTOM_SKIN_SETTINGS_KEY } from '@/lib/league/leagueCustomSkin'
+import { TEMPLATE_SETTINGS_BLACKLIST } from '@/lib/league-templates/buildTemplatePayloadFromLeague'
 
 /** Stops the run right after the league row would have been written. */
 const STOP = 'STOP_AFTER_LEAGUE_WRITE'
@@ -128,6 +130,8 @@ const EXISTING_SETTINGS = {
   publicStandings: true,
   dues_tracker: DUES,
   inviteCode: 'JOIN-ABC',
+  // The skin the commissioner picked. No platform has one, so a re-import must not take it off.
+  [LEAGUE_CUSTOM_SKIN_SETTINGS_KEY]: 'cyberpunk',
   leagueTypeConfirmation: { type: 'dynasty', confirmedByUserId: 'commish', confirmedAt: '2026-08-01T00:00:00.000Z' },
   conceptRules: { extensions: { commissionerTemplate: { id: 'efl', version: '1.0.0' }, aliasTags: ['old'] } },
 }
@@ -162,6 +166,7 @@ describe('a forced re-import keeps what AllFantasy stored', () => {
     expect(settings.publicStandings).toBe(true)
     expect(settings.dues_tracker).toEqual(DUES)
     expect(settings.inviteCode).toBe('JOIN-ABC')
+    expect(settings[LEAGUE_CUSTOM_SKIN_SETTINGS_KEY]).toBe('cyberpunk')
     expect(settings.leagueTypeConfirmation).toEqual(EXISTING_SETTINGS.leagueTypeConfirmation)
     // The platform's current value, not the stale one.
     expect(settings.playoff_start_week).toBe(15)
@@ -240,6 +245,7 @@ describe('syncLeague keeps what AllFantasy stored', () => {
     const update = writtenSettings(leagueUpsert, 'update')
     expect(update.publicStandings).toBe(true)
     expect(update.dues_tracker).toEqual(DUES)
+    expect(update[LEAGUE_CUSTOM_SKIN_SETTINGS_KEY]).toBe('cyberpunk')
     expect(update.playoff_week_start).toBe(15)
     expect(update).not.toHaveProperty('a_rule_sleeper_removed')
 
@@ -250,6 +256,16 @@ describe('syncLeague keeps what AllFantasy stored', () => {
 })
 
 describe('carryAfOwnedLeagueSettings', () => {
+  /* A skin is paid for by one commissioner, so copying a league's rules must not hand it to another. */
+  it('never lets a league skin ride into a rules template', () => {
+    expect(TEMPLATE_SETTINGS_BLACKLIST.has(LEAGUE_CUSTOM_SKIN_SETTINGS_KEY)).toBe(true)
+  })
+
+  it('keeps the weekly health scores, so a refresh does not take the badge off My Leagues', () => {
+    const health_history = [{ at: '2026-12-20T08:40:00.000Z', score: 71, rules: 2 }]
+    expect(carryAfOwnedLeagueSettings({ health_history, playoff_teams: 4 }, { playoff_teams: 6 })).toEqual({ health_history, playoff_teams: 6 })
+  })
+
   it('never mutates its inputs', () => {
     const current = structuredClone(EXISTING_SETTINGS)
     const fresh = { conceptRules: { extensions: { aliasTags: ['x'] } } }
@@ -336,6 +352,7 @@ describe('the Sleeper import upsert keeps what AllFantasy stored', () => {
     const update = writtenSettings(leagueUpsert, 'update')
     expect(update.publicStandings).toBe(true)
     expect(update.dues_tracker).toEqual(DUES)
+    expect(update[LEAGUE_CUSTOM_SKIN_SETTINGS_KEY]).toBe('cyberpunk')
     expect(update.playoff_week_start).toBe(15)
     expect(update).not.toHaveProperty('a_rule_sleeper_removed')
   })

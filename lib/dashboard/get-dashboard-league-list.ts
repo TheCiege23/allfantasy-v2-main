@@ -2,6 +2,7 @@
  * Shared league list for `/api/league/list` and dashboard SSR so My Leagues hydrates
  * immediately without waiting for a client-side fetch.
  */
+import { leagueDeadlineWeek } from '@/lib/trade-deadline/leagueDeadlineWeek'
 import { prisma } from '@/lib/prisma'
 import { acceptedCoOwnerRosterId, coOwnerTableMissing } from '@/lib/team-coowners/access'
 import { DEFAULT_SPORT } from '@/lib/sport-scope'
@@ -878,7 +879,7 @@ export async function getDashboardLeagueListForUser(
       isPaid,
       entryFee: entryFee ?? null,
       lifecycleState: lgCore.lifecycleState ?? null,
-      tradeDeadlineWeek: lgCore.tradeDeadlineWeek ?? null,
+      tradeDeadlineWeek: leagueDeadlineWeek(lgCore),
       playoffStartWeek: lgCore.playoffStartWeek ?? null,
       playoffLowerBracket: lgCore.playoffLowerBracket ?? null,
       draftDate: viewerLeagueSettings?.draftDateUtc ? viewerLeagueSettings.draftDateUtc.toISOString() : null,

@@ -87,8 +87,8 @@ function run(m = model()) {
 }
 
 describe('buildFocusInsights', () => {
-  it('ranks drivers by size and keeps the swing as a spread', () => {
-    const out = run()
+  it('ranks drivers by size and keeps the swing as a spread', async () => {
+    const out = await run()
     const sizes = out.drivers.map((d) => Math.abs(d.impact))
     expect(sizes).toEqual([...sizes].sort((a, b) => b - a))
     const swing = out.drivers.find((d) => d.key === 'swing')!
@@ -98,19 +98,19 @@ describe('buildFocusInsights', () => {
     expect(out.drivers.find((d) => d.key === 'luck')!.impact).toBeGreaterThan(0)
   })
 
-  it('prices the ruled-out starter as a cost — for a team on the bubble, where a week matters', () => {
+  it('prices the ruled-out starter as a cost — for a team on the bubble, where a week matters', async () => {
     // A 3–0 favourite loses under a point of odds to one missing starter, and that is filtered as
     // noise. On the bubble the same absence is a real driver.
     const m = model()
     m.sim.teams = m.sim.teams.map((t) => (t.rosterId === '1' ? { ...t, wins: 1, losses: 2, profile: { mu: 106, sigma: 20, n: 30 } } : t))
-    const inj = run(m).drivers.find((d) => d.key === 'injuries')
+    const inj = (await run(m)).drivers.find((d) => d.key === 'injuries')
     expect(inj).toBeDefined()
     expect(inj!.impact).toBeLessThan(0)
     expect(inj!.detail).toMatch(/Prb is ruled out/)
   })
 
-  it('suggests setting the best lineup and the best waiver add, each with its effect on the odds', () => {
-    const out = run()
+  it('suggests setting the best lineup and the best waiver add, each with its effect on the odds', async () => {
+    const out = await run()
     const lineup = out.moves.find((m) => m.kind === 'lineup')!
     // As set: QB 22 + RB 0 (out) + WR 14 + FLEX 6 = 42. Best: QB 22 + RB 6 + WR 14 + FLEX (bench WR) 11 = 53.
     expect(lineup.pointsPerWeek).toBe(11)
@@ -125,8 +125,8 @@ describe('buildFocusInsights', () => {
     }
   })
 
-  it('reports durability: age, depth, injuries, byes and concentration', () => {
-    const d = run().durability!
+  it('reports durability: age, depth, injuries, byes and concentration', async () => {
+    const d = (await run()).durability!
     expect(d.age.older.map((o) => o.name)).toEqual(expect.arrayContaining(['Pqb', 'Pflex']))
     expect(d.injuries[0]).toMatchObject({ name: 'Prb', kind: 'out', starting: true })
     expect(d.byes.find((b) => b.week === 6)?.players).toContain('Pwr')
@@ -134,8 +134,8 @@ describe('buildFocusInsights', () => {
     expect(d.flags.join(' ')).toMatch(/ruled out/)
   })
 
-  it('refuses roster-based parts by name when the league cannot be priced', () => {
-    const out = run(model({ refusal: 'Roster changes cannot be priced here: no rulebook.' }))
+  it('refuses roster-based parts by name when the league cannot be priced', async () => {
+    const out = await run(model({ refusal: 'Roster changes cannot be priced here: no rulebook.' }))
     expect(out.moves).toEqual([])
     expect(out.durability).toBeNull()
     expect(out.notes[0]).toMatch(/no rulebook/)
@@ -143,8 +143,8 @@ describe('buildFocusInsights', () => {
     expect(out.drivers.some((d) => d.key === 'swing')).toBe(true)
   })
 
-  it('does not suggest a lineup move for a projection week that is not left to play', () => {
-    const out = run(model({ basisWeek: { season: '2026', week: 2 } }))
+  it('does not suggest a lineup move for a projection week that is not left to play', async () => {
+    const out = await run(model({ basisWeek: { season: '2026', week: 2 } }))
     expect(out.moves.some((m) => m.kind === 'lineup')).toBe(false)
     expect(out.notes.join(' ')).toMatch(/week 2/)
   })

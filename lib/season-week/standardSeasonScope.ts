@@ -41,3 +41,30 @@ export function runsStandardWeeklySeason(sport: string | null | undefined, forma
   const f = String(format ?? 'redraft').trim().toLowerCase() || 'redraft'
   return canRunSeasonForSport(seasonSportToLeagueSport(sport), season) && STANDARD_WEEKLY_SEASON_FORMATS.has(f)
 }
+
+/**
+ * Variants whose own engine pairs the teams and writes the season's week, however `League.leagueType` was saved:
+ * zombie (`weeklyResolutionEngine`), guillotine (`nativeGuillotineWeek`), Survivor Guilly
+ * (`survivor-guillotine/live`) and season tournaments (`tournament/seasonScoring`).
+ *
+ * 🛑 `survivor`, `big_brother` and `tournament_mode` are left out on purpose. None of them has an engine that writes
+ * the season's week, so a league saved as redraft with one of them would sit on one week without the standard roller.
+ */
+const OWN_WEEK_VARIANTS: ReadonlySet<string> = new Set(['zombie', 'guillotine', 'survivor_guillotine', 'season_tournament'])
+
+/**
+ * The format that decides who runs a league's weeks: pass this, not the saved type alone, to
+ * `runsStandardWeeklySeason`.
+ *
+ * An imported league taken over as Zombie stays `leagueType: 'redraft'`, and every Survivor Guilly and season
+ * tournament league is created that way. The type alone made all three look like redraft here: their commissioner was
+ * offered "Advance to week N" and "Regenerate schedule" over matchups their own engine had made, and the hourly
+ * roller could move a taken-over Zombie league's week before that week had been resolved.
+ *
+ * It is a rule about WEEKS only. `rules.general.format` stays the saved type, because scoring, trades, waivers and
+ * rosters read `=== 'redraft'` from it and a taken-over Zombie league needs all four.
+ */
+export function weeklySeasonFormat(league: { format?: string | null; variant?: string | null }): string {
+  const variant = String(league.variant ?? '').trim().toLowerCase()
+  return OWN_WEEK_VARIANTS.has(variant) ? variant : String(league.format ?? '')
+}

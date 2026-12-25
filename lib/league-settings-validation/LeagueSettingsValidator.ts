@@ -106,6 +106,9 @@ export function validateLeagueSettings(input: LeagueSettingsInput): LeagueSettin
     }
   }
 
+  // A two-draft startup's pro draft lists no college round: its college players have a draft of their own, after it.
+  const collegeDraftedSeparately = input.college_draft_separate === true
+
   // --- Devy: league_type === 'devy' or devyConfig.enabled requires non-empty devy rounds/slots ---
   const devyConfig = input.devyConfig ?? input.devy_config
   const devyConfigObj =
@@ -132,7 +135,7 @@ export function validateLeagueSettings(input: LeagueSettingsInput): LeagueSettin
     Boolean(devyConfigObj?.enabled)
   if (isDevyLeague) {
     const rounds = Array.isArray(devyRounds) ? devyRounds : []
-    if (rounds.length === 0) {
+    if (rounds.length === 0 && !collegeDraftedSeparately) {
       errors.push('Devy league requires at least one devy round (devyRounds / devy_rounds or devyConfig.devyRounds).')
     }
     if (devySlots == null || devySlots <= 0) {
@@ -182,7 +185,7 @@ export function validateLeagueSettings(input: LeagueSettingsInput): LeagueSettin
     Boolean(c2cConfigObj?.enabled)
   if (isC2CLeague) {
     const rounds = Array.isArray(collegeRounds) ? collegeRounds : []
-    if (rounds.length === 0) {
+    if (rounds.length === 0 && !collegeDraftedSeparately) {
       errors.push('C2C league requires at least one college round (collegeRounds / c2cCollegeRounds or c2cConfig.collegeRounds).')
     }
     if (collegePoolSize == null || collegePoolSize <= 0) {

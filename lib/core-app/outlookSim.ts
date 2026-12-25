@@ -414,7 +414,28 @@ type RunSink = {
   title: Float64Array
 }
 
-function runSeasons(
+/**
+ * Work that can be paused: each `yield` is a stopping point. The browser and small callers run it
+ * straight through (`finishSteps`); a server page hands it to `simTurns.ts`, which answers other
+ * visitors in between.
+ *
+ * 🛑 PAUSING CANNOT MOVE A NUMBER. Every season draws from its own seed and nothing here reads a clock,
+ * so a run played in two hundred pieces gives the same tally, digit for digit, as one played at once.
+ */
+export type SimSteps<T> = Generator<void, T, void>
+
+/** Run paused work to its end without stopping. */
+export function finishSteps<T>(steps: SimSteps<T>): T {
+  for (;;) {
+    const next = steps.next()
+    if (next.done) return next.value
+  }
+}
+
+/** Simulated games between two stopping points: about a millisecond of work. */
+const GAMES_PER_STEP = 5_000
+
+function* runSeasons(
   p: Prepared,
   iterations: number,
   seed: number,
@@ -430,9 +451,10 @@ function runSeasons(
     finishPoints?: Float64Array
     onRun?: (run: SimRunView) => void
   },
-): void {
+): SimSteps<void> {
   const size = p.ids.length
   const phantom = size
+  const seasonsPerStep = Math.max(1, Math.floor(GAMES_PER_STEP / Math.max(1, p.ga.length)))
   const wins = new Float64Array(size)
   const points = new Float64Array(size)
   const order = new Array<number>(size)
@@ -561,6 +583,8 @@ function runSeasons(
 
     const champ = playBracket(field, p.byeTeams, rng, mu, p.sigma, p.has, p.playoffAdj)
     if (champ != null && champ < size) sink.title[champ] += 1
+
+    if ((it + 1) % seasonsPerStep === 0) yield
   }
 }
 
@@ -573,6 +597,11 @@ function dense(hist: number[], length: number): number[] {
  * This is the headline number.
  */
 export function simulateSeason(input: SimInput, opts: SimOptions): SimTally {
+  return finishSteps(simulateSeasonSteps(input, opts))
+}
+
+/** `simulateSeason`, with stopping points. */
+export function* simulateSeasonSteps(input: SimInput, opts: SimOptions): SimSteps<SimTally> {
   const p = prepare(input, opts)
   const size = p.ids.length
   const sink: RunSink = {
@@ -588,7 +617,7 @@ export function simulateSeason(input: SimInput, opts: SimOptions): SimTally {
   const finishIn = new Float64Array(size * histLength)
   const finishPoints = new Float64Array(size * iterations)
 
-  runSeasons(p, iterations, opts.seed, p.mu, sink, {
+  yield* runSeasons(p, iterations, opts.seed, p.mu, sink, {
     cutWins,
     cutPoints,
     finishWins,
@@ -605,14 +634,16 @@ export function simulateSeason(input: SimInput, opts: SimOptions): SimTally {
   cutPoints.sort((a, b) => a - b)
 
   const finishes: Record<string, TeamFinish> = {}
-  p.ids.forEach((id, i) => {
+  for (const [i, id] of p.ids.entries()) {
+    /* Sorting one total per season for every team is real work too: about a millisecond a team. */
+    yield
     const pts = finishPoints.slice(i * iterations, (i + 1) * iterations).sort()
     finishes[id] = {
       winsHist: Array.from(finishWins.subarray(i * histLength, (i + 1) * histLength)),
       inByWins: Array.from(finishIn.subarray(i * histLength, (i + 1) * histLength)),
       pointsP50: quantile(pts, 0.5),
     }
-  })
+  }
 
   return {
     iterations,
@@ -645,10 +676,14 @@ const MIN_BATCH_RUNS = 100
  * thin and it also carries the simulation's own sampling noise. It is NOT a confidence interval on
  * the league's future; it is how much the number would move if we had fitted the teams differently.
  */
-export function simulateOddsBands(
-  input: SimInput,
-  opts: Pick<SimOptions, 'seed' | 'adjustments' | 'forced'> & { iterations: number; batches?: number },
-): Record<string, TeamBands> {
+export function simulateOddsBands(input: SimInput, opts: BandOptions): Record<string, TeamBands> {
+  return finishSteps(simulateOddsBandsSteps(input, opts))
+}
+
+type BandOptions = Pick<SimOptions, 'seed' | 'adjustments' | 'forced'> & { iterations: number; batches?: number }
+
+/** `simulateOddsBands`, with stopping points. */
+export function* simulateOddsBandsSteps(input: SimInput, opts: BandOptions): SimSteps<Record<string, TeamBands>> {
   const p = prepare(input, opts)
   const size = p.ids.length
   const batches = Math.max(2, Math.floor(opts.batches ?? PARAM_BATCHES))
@@ -673,7 +708,7 @@ export function simulateOddsBands(
       bye: new Float64Array(size),
       title: new Float64Array(size),
     }
-    runSeasons(p, perBatch, opts.seed + 1_000_003 * (b + 1), drawn, sink)
+    yield* runSeasons(p, perBatch, opts.seed + 1_000_003 * (b + 1), drawn, sink)
     for (let i = 0; i < size; i += 1) {
       results.playoff[i][b] = (sink.playoff[i] / perBatch) * 100
       results.bye[i][b] = (sink.bye[i] / perBatch) * 100
@@ -910,15 +945,19 @@ const MIN_ROOTING_GAP = 3
  * one side thin, and sampling noise alone can open a gap of two or three points between outcomes
  * that do not affect you at all. Below either floor the game is left out rather than shown.
  */
-export function rootingGuide(
-  input: SimInput,
-  opts: { iterations: number; seed: number; youId: string; week: number; limit?: number },
-): RootingGame[] {
+export function rootingGuide(input: SimInput, opts: RootingOptions): RootingGame[] {
+  return finishSteps(rootingGuideSteps(input, opts))
+}
+
+type RootingOptions = { iterations: number; seed: number; youId: string; week: number; limit?: number }
+
+/** `rootingGuide`, with stopping points. */
+export function* rootingGuideSteps(input: SimInput, opts: RootingOptions): SimSteps<RootingGame[]> {
   const games = input.remaining.filter((g) => g.week === opts.week && g.a !== opts.youId && g.b !== opts.youId)
   if (games.length === 0) return []
   const tallies = games.map(() => ({ aRuns: 0, aIn: 0, bRuns: 0, bIn: 0 }))
 
-  simulateSeason(input, {
+  yield* simulateSeasonSteps(input, {
     iterations: opts.iterations,
     seed: opts.seed,
     onRun: (run) => {

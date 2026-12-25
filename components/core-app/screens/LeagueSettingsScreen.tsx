@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import type { readScoringPreview } from '@/lib/core-app/commissioner/readScoringPreview'
 import { ScoringPreview } from './ScoringPreview'
@@ -40,6 +41,15 @@ export function LeagueSettingsScreen({
   const native = isNativePlatform(String(league.platform ?? '').trim().toLowerCase() || 'manual')
   const commissioner = native && Boolean(league.isCommissioner)
   const id = encodeURIComponent(league.id)
+
+  // A saved setting can change the page around this screen (the league's skin), so read the page again.
+  useEffect(() => {
+    const saved = (event: Event) => {
+      if ((event as CustomEvent<{ leagueId?: string }>).detail?.leagueId === league.id) router.refresh()
+    }
+    window.addEventListener('af:league-settings-saved', saved)
+    return () => window.removeEventListener('af:league-settings-saved', saved)
+  }, [league.id, router])
 
   return (
     <div className="af-core-league-settings" data-testid="core-league-settings" data-native={native ? 'true' : 'false'}>

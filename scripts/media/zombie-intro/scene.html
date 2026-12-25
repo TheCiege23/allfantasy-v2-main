@@ -1,0 +1,278 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Zombie League intro</title>
+<style>
+  /* Fonts and pictures come from public/, clip frames from render.mjs. */
+  @font-face { font-family: Anton; src: url(/fonts/landing/anton-latin-400-normal.woff2); }
+  @font-face { font-family: Archivo; font-weight: 700; src: url(/fonts/landing/archivo-latin-700-normal.woff2); }
+  body { margin: 0; background: #000; }
+</style>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+/*
+ * The Zombie League intro, drawn one frame at a time: draw(t) paints second t, and the same t always paints
+ * the same picture. render.mjs turns the frames into the shipped files.
+ *
+ * WHAT THE WORDS MAY SAY. One film plays for every Zombie League, in every sport and in both Simple and
+ * Enhanced, so each line has to be true for all of them:
+ *   - a loss to the Whisperer turns you; a loss to a Zombie does too unless the league switches that off, so
+ *     that line says "by default" (ZombieLeagueConfig.infectionLossToZombie);
+ *   - one serum revives in Simple and two in Enhanced, so no number is named (zombieExperience.ts);
+ *   - weapons and ambushes are off in Simple, so neither is mentioned;
+ *   - nobody is eliminated and there are no playoffs (zombieSeasonSchedule.ts).
+ *
+ * KEEP THE TOP LEFT CLEAR. The player's "Tap for sound" button sits there, and on a phone it covers the
+ * first 800 x 300 of this 1920 x 1080 picture. So the words live low, and nothing that matters goes there.
+ */
+const W = 1920, H = 1080, TAU = Math.PI * 2
+const canvas = document.getElementById('c'), g = canvas.getContext('2d')
+g.imageSmoothingQuality = 'high'
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
+const lerp = (a, b, k) => a + (b - a) * k
+const span = (t, a, b) => clamp((t - a) / (b - a))
+const outCubic = (k) => 1 - (1 - k) ** 3
+const inOut = (k) => (k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2)
+const rng = (seed) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
+
+/** Scene starts, in seconds. render.mjs hands the same list to sound.py, so picture and sound cannot drift apart. */
+const CUT = { outbreak: 0, whisperer: 2.7, turn: 5.3, serum: 8.9, season: 11.6, human: 13.6, bite: 1.22, cure: 0.92, end: 16 }
+
+function sprite(w, h, paint) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h
+  const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; paint(x, w, h); return c
+}
+const stops = (gradient, list, color) => { for (const [k, a] of list) gradient.addColorStop(k, `rgba(${color},${a})`); return gradient }
+const GLOW = Object.fromEntries(Object.entries({ green: '120,255,70', red: '255,40,40', gold: '255,170,70' }).map(([name, color]) => [name, sprite(512, 512, (x) => {
+  x.fillStyle = stops(x.createRadialGradient(256, 256, 0, 256, 256, 256), [[0, 1], [0.25, 0.45], [0.6, 0.1], [1, 0]], color); x.fillRect(0, 0, 512, 512)
+})]))
+function glow(x, y, r, a = 1, kind = 'green') {
+  if (a <= 0) return
+  g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha *= clamp(a); g.drawImage(GLOW[kind], x - r, y - r, r * 2, r * 2); g.restore()
+}
+
+// ── Fog and spores. Closed form, so any frame can be drawn on its own. ──
+const FOG = sprite(1600, 520, (x, w, h) => {
+  const r = rng(41)
+  for (let i = 0; i < 90; i++) {
+    const cx = r() * w, cy = h * (0.35 + r() * 0.5), rw = 130 + r() * 260, rh = 40 + r() * 90, a = 0.05 + r() * 0.1
+    for (const off of [-w, 0, w]) { // wraps, so the drift never shows an edge
+      x.save(); x.translate(cx + off, cy); x.scale(rw, rh)
+      x.fillStyle = stops(x.createRadialGradient(0, 0, 0, 0, 0, 1), [[0, a], [1, 0]], '255,255,255'); x.beginPath(); x.arc(0, 0, 1, 0, TAU); x.fill(); x.restore()
+    }
+  }
+})
+const tinted = (color) => sprite(FOG.width, FOG.height, (x, w, h) => { x.drawImage(FOG, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = color; x.fillRect(0, 0, w, h) })
+const FOGS = { green: tinted('#7fae7a'), red: tinted('#7d3034'), gold: tinted('#a3836a') }
+function fog(t, y, a, kind = 'green') {
+  g.save(); g.globalAlpha *= a
+  for (const [speed, scale, dy] of [[46, 1.5, 0], [-30, 2.1, 60]]) {
+    const w = 1600 * scale, x = (((t * speed) % w) + w) % w
+    for (const off of [-w, 0]) g.drawImage(FOGS[kind], x + off, y + dy - 260 * scale, w, 520 * scale)
+  }
+  g.restore()
+}
+const SPORES = (() => { const r = rng(31); return Array.from({ length: 110 }, () => ({ x: r(), y: r(), v: 0.05 + r() * 0.13, s: 1.2 + r() * 3, p: r() * TAU, d: 20 + r() * 80 })) })()
+function spores(t, a, color) {
+  g.save(); g.globalCompositeOperation = 'lighter'; g.fillStyle = color
+  for (const e of SPORES) { const k = (e.y + t * e.v) % 1; g.globalAlpha = a * Math.sin(k * Math.PI) * 0.75; g.beginPath(); g.arc(e.x * W + Math.sin(k * 8 + e.p) * e.d, H * (1.06 - k * 1.15), e.s, 0, TAU); g.fill() }
+  g.restore()
+}
+function burst(x, y, dt, n, speed, seed, color) {
+  if (dt <= 0 || dt > 1.3) return
+  const r = rng(seed); g.save(); g.globalCompositeOperation = 'lighter'; g.fillStyle = color
+  for (let i = 0; i < n; i++) {
+    const a = r() * TAU, v = speed * (0.3 + r()), k = 1 - Math.exp(-3 * dt)
+    g.globalAlpha = clamp(1 - dt / (0.5 + r() * 0.8)); g.beginPath(); g.arc(x + Math.cos(a) * v * k, y + Math.sin(a) * v * k * 0.8 + 240 * dt * dt, 1.5 + r() * 4.5, 0, TAU); g.fill()
+  }
+  g.restore()
+}
+
+// ── Pictures. The art is tall and the film is wide, so each one melts at its sides into the dead stadium behind it. ──
+const soft = sprite(64, 36, () => {}), layer = sprite(W, H, () => {})
+/**
+ * img at centre x, its top at y, h tall. crop is the part of the picture used, as fractions [top, bottom];
+ * edge is how much of each side melts away. Behind it is the stadium, or, with back set, a blurred copy of img that bright.
+ */
+function portrait(img, x, y, h, { crop = [0, 1], edge = 0.26, back = 0 } = {}) {
+  const iw = img.width, sy = img.height * crop[0], sh = img.height * (crop[1] - crop[0]), w = (h * iw) / sh
+  if (back) {
+    soft.getContext('2d').drawImage(img, 0, sy + sh * 0.04, iw, sh * 0.9, 0, 0, 64, 36)
+    g.save(); g.filter = 'blur(26px)'; g.drawImage(soft, -80, -60, W + 160, H + 120); g.filter = 'none'; g.fillStyle = `rgba(3,5,6,${1 - back})`; g.fillRect(-60, -60, W + 120, H + 120); g.restore()
+  } else g.drawImage(ART.stadium, -60, -60, W + 120, H + 120)
+  const p = layer.getContext('2d'); p.globalCompositeOperation = 'source-over'; p.clearRect(0, 0, W, H); p.drawImage(img, 0, sy, iw, sh, x - w / 2, y, w, h)
+  p.globalCompositeOperation = 'destination-in'
+  p.fillStyle = stops(p.createLinearGradient(x - w / 2, 0, x + w / 2, 0), [[0, 0], [edge * 0.45, 0.3], [edge, 1], [1 - edge, 1], [1 - edge * 0.45, 0.3], [1, 0]], '0,0,0'); p.fillRect(0, 0, W, H)
+  g.drawImage(layer, 0, 0)
+}
+const mixed = sprite(464, 688, () => {})
+/** Frame n of a clip. n may fall between two frames; they are mixed, so a changed speed still runs smooth. */
+function clip(frames, n) {
+  const at = clamp(n, 0, frames.length - 1), i = Math.floor(at), x = mixed.getContext('2d')
+  x.globalAlpha = 1; x.drawImage(frames[i], 0, 0)
+  if (at > i) { x.globalAlpha = at - i; x.drawImage(frames[i + 1], 0, 0) }
+  return mixed
+}
+
+// ── Words ──
+const INK = { green: ['#fbffe9', '#c9f56a', '#6fc51f', '#a9e84c'], red: ['#ffe9e4', '#ff6a55', '#c3151a', '#ff5a48'], gold: ['#fffbe2', '#ffd65c', '#f0a51f', '#ffdf83'] }
+const inkRows = new Map()
+/** Is there a letter's foot at dx? One row of pixels just above the baseline answers for the whole word. */
+function inked(text, size, dx) {
+  const key = `${text}|${size}`
+  if (!inkRows.has(key)) inkRows.set(key, sprite(1800, 12, (p) => { p.font = `${size}px Anton`; p.fillText(text, 0, 14) }).getContext('2d').getImageData(0, 4, 1800, 1).data)
+  const row = inkRows.get(key), on = (px) => row[clamp(Math.round(px), 0, 1799) * 4 + 3] > 200
+  return on(dx - size * 0.035) && on(dx) && on(dx + size * 0.035)
+}
+/** A headline that lands with weight and then bleeds: the drips grow out of the letters for as long as it is up. */
+function headline(text, x, y, size, t, { at = 0, ink = 'green', seed = 3 } = {}) {
+  const k = span(t, at, at + 0.2); if (k <= 0) return
+  const z = lerp(1.22, 1, outCubic(k)), c = INK[ink]
+  g.save(); g.globalAlpha *= clamp(k * 2.5); g.font = `${size}px Anton`; g.textAlign = 'left'; g.textBaseline = 'alphabetic'
+  const w = g.measureText(text).width, r = rng(seed * 7919)
+  g.translate(x + w / 2, y - size * 0.4); g.scale(z, z); g.translate(-w / 2, size * 0.4)
+  // A drip only hangs where there is ink above it, so each one starts under a letter, never in a gap.
+  const drips = Array.from({ length: Math.round(w / (size * 0.24)) }, () => [w * (0.03 + 0.94 * r()), size * (0.016 + 0.02 * r()), size * (0.06 + 0.24 * r() * r()), r() * 0.5])
+    .filter(([dx]) => inked(text, size, dx)).map(([dx, dw, len, wait]) => [dx, dw, len * outCubic(span(t, at + 0.25 + wait, at + 2.4 + wait))])
+  const bleed = (grow) => { for (const [dx, dw, len] of drips) if (len > 2) { g.beginPath(); g.roundRect(dx - dw - grow, -size * 0.05, (dw + grow) * 2, len + size * 0.05 + grow, dw + grow); g.fill() } }
+  g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = size * 0.22; g.shadowOffsetY = size * 0.05
+  g.lineJoin = 'round'; g.strokeStyle = 'rgba(4,8,4,.94)'; g.lineWidth = size * 0.13; g.strokeText(text, 0, 0); g.shadowColor = 'transparent'; g.fillStyle = 'rgba(4,8,4,.94)'; bleed(size * 0.03)
+  const f = g.createLinearGradient(0, -size * 0.92, 0, size * 0.06); c.forEach((col, i) => f.addColorStop([0, 0.42, 0.66, 1][i], col))
+  g.fillStyle = c[3]; bleed(0); g.fillStyle = f; g.fillText(text, 0, 0); g.restore()
+}
+function line(text, x, y, t, { at = 0, out = 99, size = 72 } = {}) {
+  const k = outCubic(span(t, at, at + 0.32)), a = Math.min(k, 1 - span(t, out - 0.16, out)); if (a <= 0) return
+  g.save(); g.globalAlpha *= a; g.font = `700 ${size}px Archivo`; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round'
+  const yy = y + (1 - k) * 30
+  g.strokeStyle = 'rgba(4,8,6,.92)'; g.lineWidth = size * 0.2; g.shadowColor = 'rgba(0,0,0,.85)'; g.shadowBlur = 24; g.strokeText(text, x, yy); g.shadowColor = 'transparent'; g.fillStyle = '#fff'; g.fillText(text, x, yy); g.restore()
+}
+/** Darkness behind the words, from the left and from below. */
+function shade(left = 0.86, low = 0.6) {
+  g.fillStyle = stops(g.createLinearGradient(0, 0, 1240, 0), [[0, left], [0.55, left * 0.72], [1, 0]], '3,6,6'); g.fillRect(0, 0, W, H)
+  g.fillStyle = stops(g.createLinearGradient(0, 560, 0, H), [[0, 0], [1, low]], '3,6,6'); g.fillRect(0, 0, W, H)
+}
+function vignette() { g.fillStyle = stops(g.createRadialGradient(W / 2, H / 2, 560, W / 2, H / 2, 1180), [[0, 0], [1, 0.62]], '2,4,4'); g.fillRect(0, 0, W, H) }
+/** Everything paint() draws, knocked by a hit that landed dt seconds ago. */
+function shaken(t, dt, size, paint) {
+  const s = dt > 0 ? Math.exp(-dt * 7) * size : 0
+  g.save(); g.translate(W / 2 + Math.sin(t * 92) * s, H / 2 + Math.cos(t * 79) * s); g.scale(1 + s / 500, 1 + s / 500); g.translate(-W / 2, -H / 2); paint(); g.restore()
+}
+const X = 92, HERO = 1395, SEAM = 1380 // where every line of words starts, where the figure stands, and his middle
+let ART
+
+// ── 1. The outbreak ──
+function sceneOutbreak(t) {
+  const k = inOut(span(t, 0, 2.5))
+  shaken(t, t - 0.5, 12, () => { portrait(ART.robot, HERO, lerp(-150, -96, k), lerp(1560, 1200, k)); glow(HERO, 380, 620, 0.12 + 0.06 * Math.sin(t * 5), 'gold') })
+  fog(t, 980, 0.5); spores(t, 0.9, '#9dff5a'); shade(); vignette()
+  headline('THE OUTBREAK', X, 640, 190, t, { at: 0.5, seed: 4 }); headline('STARTS NOW', X, 852, 190, t, { at: 0.78, seed: 9 })
+  line('Welcome to your Zombie League', X, 984, t, { at: 1.15 })
+}
+
+// ── 2. The Whisperer ──
+function sceneWhisperer(t) {
+  const k = span(t, 0, 2.6)
+  shaken(t, t - 0.16, 16, () => {
+    portrait(ART.whisperer, HERO, lerp(-150, -240, outCubic(k)), lerp(1400, 1480, k), { crop: [0.03, 0.7], edge: 0.16, back: 0.55 })
+    glow(HERO, 330, 420, 0.22 + 0.1 * Math.sin(t * 6), 'red')
+  })
+  fog(t + 4, 1000, 0.5, 'red'); spores(t + 2, 0.9, '#ff5a4a'); shade(0.88, 0.66); vignette()
+  headline('BEWARE THE', X, 620, 180, t, { at: 0.16, ink: 'red', seed: 5 }); headline('WHISPERER', X, 844, 216, t, { at: 0.4, ink: 'red', seed: 12 })
+  line('Every other team starts', X, 960, t, { at: 0.85 }); line('as a Survivor', X, 1038, t, { at: 0.85 })
+}
+
+// ── 3. The turn ──
+function sceneTurn(t) {
+  // Healthy, then bitten on the beat, then gone: two speeds, so the bite lands where the sound does.
+  const hit = t - CUT.bite, n = hit < 0 ? lerp(44, 72, t / CUT.bite) : lerp(72, 144, clamp(hit / 1.75))
+  shaken(t, hit, 22, () => { portrait(clip(ART.infect, n), HERO, -54, lerp(1150, 1210, span(t, 0, 3.6))); glow(HERO, 470, 900, hit > 0 ? 0.1 + 0.45 * Math.exp(-hit * 3) : 0) })
+  burst(HERO, 470, hit, 110, 900, 17, '#a8ff5e'); fog(t + 9, 1000, 0.5 + 0.15 * span(hit, 0, 1)); spores(t + 5, 0.5 + 0.5 * span(hit, 0, 0.5), '#9dff5a'); shade(); vignette()
+  headline('LOSE AND', X, 620, 190, t, { at: 0.08, seed: 6 }); headline('YOU TURN', X, 844, 216, t, { at: CUT.bite - 0.04, seed: 15 })
+  line('Lose to the Whisperer', X, 960, t, { at: 0.35, out: 2.1 }); line('and you join the Horde', X, 1038, t, { at: 0.35, out: 2.1 })
+  line('By default, a loss to a', X, 960, t, { at: 2.1 }); line('Zombie turns you too', X, 1038, t, { at: 2.1 })
+}
+
+// ── 4. The way back ──
+function sceneSerum(t) {
+  const hit = t - CUT.cure, n = hit < 0 ? lerp(62, 92, t / CUT.cure) : lerp(92, 144, clamp(hit / 1.65))
+  shaken(t, hit, 14, () => { portrait(clip(ART.cure, n), HERO, -40, lerp(1190, 1130, span(t, 0, 2.7))); glow(HERO, 470, 900, hit > 0 ? 0.12 + 0.45 * Math.exp(-hit * 3) : 0, 'gold') })
+  burst(HERO, 470, hit, 110, 900, 23, '#ffc46a'); fog(t + 14, 1010, 0.42, hit > 0 ? 'gold' : 'green'); spores(t + 8, 0.85, hit > 0 ? '#ffc46a' : '#9dff5a'); shade(); vignette()
+  headline('SERUMS BRING', X, 620, 180, t, { at: 0.08, ink: 'gold', seed: 7 }); headline('YOU BACK', X, 844, 216, t, { at: 0.32, ink: 'gold', seed: 16 })
+  line('Zombies keep playing. Collect', X, 960, t, { at: 0.7 }); line('enough to be a Survivor again', X, 1038, t, { at: 0.7 })
+}
+
+// ── 5. The long season ──
+/** The turned robot cut out of his clip, once per row: the farther back, the darker. */
+let HORDE
+const ROWS = [ // height, where the badges sit, first x, gap
+  [230, 560, 800, 128], [350, 640, 900, 196], [560, 790, 1130, 330],
+]
+const OUTLINE = [[110, 165], [70, 180], [60, 215], [60, 250], [36, 335], [36, 376], [64, 380], [88, 300], [95, 330], [82, 446], [210, 446], [200, 330], [212, 300], [234, 380], [260, 376], [256, 335], [234, 250], [232, 215], [222, 180], [182, 165]]
+function cutouts(frame) {
+  return [0.42, 0.68, 1].map((light) => sprite(464, 688, (x, w, h) => {
+    x.filter = 'blur(5px)'; x.scale(w / 300, w / 300); x.beginPath(); OUTLINE.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py))); x.fill(); x.beginPath(); x.ellipse(146, 121, 40, 52, 0, 0, TAU); x.fill()
+    x.filter = `brightness(${light})`; x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-in'; x.drawImage(frame, 0, 0)
+  }))
+}
+function sceneSeason(t) {
+  const z = lerp(1.04, 1.12, span(t, 0, 2)), r = rng(77)
+  g.save(); g.translate(W * 0.7, H * 0.5); g.scale(z, z); g.translate(-W * 0.7, -H * 0.5); g.drawImage(ART.stadium, 0, 0, W, H); g.restore(); glow(1420, 620, 800, 0.16)
+  g.save()
+  ROWS.forEach(([size, badge, first, gap], row) => {
+    const near = row / 2, h = size * (1 + t * lerp(0.03, 0.08, near)), w = (h * 464) / 688
+    for (let x = first; x < W + size * 0.35; x += gap) { // each one sways to his own beat
+      const p = r() * TAU, dx = x + (r() - 0.5) * gap * 0.4 + Math.sin(t * 2.6 + p) * lerp(3, 12, near), dy = badge + (r() - 0.5) * size * 0.08 - Math.abs(Math.sin(t * 3.4 + p)) * lerp(3, 10, near)
+      g.globalAlpha = span(t, row * 0.12, 0.35 + row * 0.12); g.save(); g.translate(dx, dy); g.rotate(Math.sin(t * 2.6 + p + 1) * 0.035); g.drawImage(HORDE[row], -w / 2, -h * 0.52, w, h); g.restore()
+    }
+    g.globalAlpha = 1; fog(t * (1 + near) + row * 7, badge + size * 0.5, 0.5)
+  })
+  g.restore(); fog(t + 20, 960, 0.75); spores(t + 11, 0.9, '#9dff5a'); shade(0.7, 0.7); vignette()
+  headline('NO PLAYOFFS', X, 800, 232, t, { at: 0.08, seed: 8 }); line('Every week counts, right to the end', X, 936, t, { at: 0.5, size: 76 })
+}
+
+// ── 6. Which one are you? ──
+function sceneHuman(t) {
+  // Both halves are the same clip, seconds apart. The badge sits at (.4845, .4437) of each, and the turned half
+  // stands 1.2 times closer, so the healthy half is drawn that much bigger to give him one face.
+  const h = lerp(1350, 1420, span(t, 0, 2.4)), p = layer.getContext('2d'), place = (tall) => [SEAM + 0.0155 * tall * 464 / 688, 560 - 0.4437 * tall]
+  shaken(t, t - 0.12, 12, () => {
+    portrait(ART.infect[2], ...place(h * 1.2), h * 1.2)
+    const f = ART.infect[103], w = (h * f.width) / f.height, [x, y] = place(h)
+    p.globalCompositeOperation = 'source-over'; p.clearRect(0, 0, W, H); p.drawImage(f, x - w / 2, y, w, h)
+    p.globalCompositeOperation = 'destination-in'; p.fillStyle = stops(p.createLinearGradient(SEAM - 4, 0, x + w / 2, 0), [[0, 0], [0.02, 1], [0.5, 1], [1, 0]], '0,0,0'); p.fillRect(0, 0, W, H)
+    g.drawImage(layer, 0, 0); crack(SEAM, t)
+  })
+  fog(t + 26, 1000, 0.5); spores(t + 15, 1, '#9dff5a'); shade(); vignette()
+  headline('STAY', X, 600, 236, t, { at: 0.12, seed: 11 }); headline('HUMAN', X, 846, 236, t, { at: 0.36, seed: 18 })
+  const k = span(t, 0.8, 1.1)
+  if (k > 0) { g.save(); g.globalAlpha = k; g.drawImage(ART.crest, X, 914, 112, 112); g.font = '72px Anton'; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; g.shadowColor = '#000'; g.shadowBlur = 16; g.fillText('ALLFANTASY', X + 138, 998); g.restore() }
+}
+function crack(x, t) {
+  const r = rng(63), pts = []; for (let y = 60; y <= 1080; y += 46) pts.push([x + (r() - 0.5) * 26, y])
+  g.save(); g.globalCompositeOperation = 'lighter'; g.lineJoin = 'round'
+  for (const [w, a, c] of [[34, 0.12, '#6dff3a'], [13, 0.35, '#8dff4e'], [4, 0.95, '#f2ffd9']]) { g.globalAlpha = a * (0.88 + 0.12 * Math.sin(t * 9)); g.lineWidth = w; g.strokeStyle = c; g.beginPath(); pts.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py))); g.stroke() }
+  g.restore()
+}
+
+const SCENES = [['outbreak', sceneOutbreak], ['whisperer', sceneWhisperer], ['turn', sceneTurn], ['serum', sceneSerum], ['season', sceneSeason], ['human', sceneHuman]]
+function draw(t) {
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.fillStyle = '#000'; g.fillRect(0, 0, W, H)
+  let i = SCENES.length - 1; while (i > 0 && t < CUT[SCENES[i][0]]) i--
+  const start = CUT[SCENES[i][0]], last = i + 1 === SCENES.length, next = last ? CUT.end : CUT[SCENES[i + 1][0]]
+  SCENES[i][1](t - start)
+  // Cuts dip through black. No white flashes: a film that plays by itself has to be safe for everyone.
+  const dark = Math.max(1 - span(t, start, start + (i ? 0.16 : 0.45)), last ? span(t, next - 0.4, next) : span(t, next - 0.1, next))
+  if (dark > 0) { g.fillStyle = `rgba(0,0,0,${dark})`; g.fillRect(0, 0, W, H) }
+}
+
+const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(`picture did not load: ${src}`)); i.src = src })
+const frames = (name) => Promise.all(Array.from({ length: 145 }, (_, i) => load(`/clip/${name}/${String(i + 1).padStart(4, '0')}.jpg`)))
+window.ready = (async () => {
+  await Promise.all([document.fonts.load('100px Anton'), document.fonts.load('700 72px Archivo')])
+  if (!document.fonts.check('100px Anton') || !document.fonts.check('700 72px Archivo')) throw new Error('fonts did not load')
+  const [robot, stadium, crest, whisperer, infect, cure] = await Promise.all([load('/league-type-zombie.png'), load('/zombie/universe-outbreak.webp'), load('/af-crest-transparent.png'), load('/clip/whisperer.jpg'), frames('infect'), frames('cure')])
+  ART = { robot, stadium, crest, whisperer, infect, cure }
+  HORDE = cutouts(infect[134])
+  return CUT
+})()
+window.frame = (t, type = 'image/jpeg', q = 0.95) => { draw(t); return canvas.toDataURL(type, q).split(',')[1] }
+</script>

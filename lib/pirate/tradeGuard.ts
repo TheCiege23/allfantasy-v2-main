@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { isPirateLeague, isProtectionLocked, pirateClaimsEnabled, protectedIds, readPirateRules } from './rules'
+import { isPirateLeague, isProtectionLocked, PIRATE_PICKS_DRAFT_ROOM_ONLY, pirateClaimsEnabled, protectedIds, readPirateRules } from './rules'
 import { pirateScoringPeriod } from './period'
 import { assertNotOpenToPirateSelection, assertNotReservedByPirateClaim } from './claimReservation'
 
@@ -23,7 +23,7 @@ export async function assertPirateTradeAllowed(
   })
   if (!league || !isPirateLeague(league)) return
   if (assets.some(({ assetType }) => assetType === 'pick' || assetType.endsWith('_pick'))) {
-    throw new Error('Draft picks cannot be traded in Pirate leagues.')
+    throw new Error(PIRATE_PICKS_DRAFT_ROOM_ONLY)
   }
   const rules = readPirateRules(league.settings)
   if (rules.tradePolicy === 'disabled') throw new Error('Voluntary trades are disabled in this Pirate League.')
@@ -56,7 +56,7 @@ export async function assertPirateTradeAllowed(
   })
   if (!season) throw new Error('Pirate trade cannot be verified without a league season.')
   const { week, lockAt } = await pirateScoringPeriod(league, season, db)
-  if (!pirateClaimsEnabled(week, season.playoffStartWeek, rules) || !isProtectionLocked(lockAt, now)) return
+  if (!pirateClaimsEnabled(week, season, rules) || !isProtectionLocked(lockAt, now)) return
 
   const fromIds = [...new Set(players.map((asset) => asset.rosterId))]
   if (fromIds.length !== 2 || players.filter((asset) => asset.rosterId === fromIds[0]).length !== players.length / 2) {

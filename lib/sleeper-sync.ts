@@ -5,6 +5,8 @@ import type {
 } from '@/lib/league-import/adapters/sleeper/types';
 import { normalizeToSupportedSport } from '@/lib/sport-scope';
 import { sleeperKeeperWindowSnapshot } from '@/lib/league/sleeperKeeperFlow';
+import { carryAfOwnedLeagueSettings } from '@/lib/league/afOwnedLeagueSettings';
+import { withLastSeasonsSkin } from '@/lib/league/leagueSkinNextSeason';
 import { rosterSourceTeamId } from '@/lib/league-import/importedRosterIdentity';
 import {
   isLeagueTombstoned,
@@ -340,6 +342,8 @@ export async function syncSleeperLeague(
     select: {
       id: true,
       leagueVariant: true,
+      // Read so the write below can keep what AllFantasy stored (the picked skin, dues, the invite code).
+      settings: true,
     },
   });
 
@@ -379,15 +383,26 @@ export async function syncSleeperLeague(
         : leagueVariant,
   };
 
+  const settingsToStore = await withLastSeasonsSkin(
+    carryAfOwnedLeagueSettings(existingUnifiedLeague?.settings, unifiedLeaguePayload.settings),
+    {
+      existing: existingUnifiedLeague, userId, platform: 'sleeper', platformLeagueId: sleeperLeagueId, sport, season: seasonNumber,
+      previousIds: [String(leagueRecord.previous_league_id ?? '')],
+    },
+  );
   const unifiedLeague = existingUnifiedLeague
     ? await (prisma as any).league.update({
         where: { id: existingUnifiedLeague.id },
-        data: unifiedLeaguePayload,
+        data: {
+          ...unifiedLeaguePayload,
+          settings: settingsToStore,
+        },
       })
     : await (prisma as any).league.create({
         data: {
           userId,
           ...unifiedLeaguePayload,
+          settings: settingsToStore,
         },
       });
 

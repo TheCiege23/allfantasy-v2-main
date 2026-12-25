@@ -1,8 +1,9 @@
 import { prisma } from '@/lib/prisma'
-import { readHealthHistory } from '@/lib/league-health/healthMeter'
+import { comparableHealthHistory } from '@/lib/league-health/healthMeter'
 import { healthTone } from '@/lib/league-media/redraftDeck'
 import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { nativeSeasonStages } from '@/lib/commissioner/weeklyChecklistService'
+import { importedScoreGate } from '@/lib/league-health/importedScoreGate'
 
 /**
  * League health on My Leagues (2026-12-02): a commissioner sees each league's health at a glance, without opening it.
@@ -14,6 +15,10 @@ import { nativeSeasonStages } from '@/lib/commissioner/weeklyChecklistService'
  *
  * And it shows exactly when the hub does (2026-12-05): an AllFantasy league that is not in its season gets no score on
  * its hub ("Not scored yet"), so it gets no chip here either. Same season test (`nativeSeasonStages`), not a second one.
+ * An imported league follows its hub too (`importedScoreGate`): none outside its season or once its sync has stopped.
+ *
+ * The points come from the daily job for every league (lib/league-health/healthAlerts for AllFantasy leagues,
+ * importedHealthPoints beside it for imported ones), so a commissioner never has to open the hub to get one.
  */
 export type LeagueHealthChip = { score: number; tone: 'good' | 'warn' | 'bad'; change: number | null }
 
@@ -21,8 +26,8 @@ const DAY_MS = 86_400_000
 /** Older than this, the score is not "how the league is"; the meter saves a point at least weekly while it is read. */
 const STALE_AFTER_MS = 14 * DAY_MS
 
-export function leagueHealthChip(settings: unknown, now: Date): LeagueHealthChip | null {
-  const history = readHealthHistory(settings)
+export function leagueHealthChip(settings: unknown, now: Date, imported = false): LeagueHealthChip | null {
+  const history = comparableHealthHistory(settings, imported)
   const last = history[history.length - 1]
   if (!last || now.getTime() - Date.parse(last.at) > STALE_AFTER_MS) return null
   const prev = history[history.length - 2]
@@ -37,23 +42,25 @@ export async function attachLeagueHealth(
   for (const l of leagues) l.health = null
   const mine = leagues.filter((l) => l.isCommissioner)
   if (mine.length === 0) return
-  let rows: Array<{ id: string; platform: string | null; settings: unknown }>
+  let rows: Array<{ id: string; platform: string | null; settings: unknown; status: string | null; lifecycleState: string | null; lastSyncedAt: Date | null }>
   try {
     rows = await prisma.league.findMany({
       where: { id: { in: mine.map((l) => l.id) } },
-      select: { id: true, platform: true, settings: true },
+      select: { id: true, platform: true, settings: true, status: true, lifecycleState: true, lastSyncedAt: true },
     })
   } catch {
     return
   }
   const nativeIds = rows.filter((r) => resolveWriteAuthority(r) === 'NATIVE').map((r) => r.id)
+  const native = new Set(nativeIds)
   // A failed season read keeps the chips, as the hub keeps its score when its own season read fails.
   const stages = nativeIds.length ? await nativeSeasonStages(nativeIds).catch(() => null) : null
   const byId = new Map(
     rows.map((r) => {
-      const stage = stages?.get(r.id)
-      const offSeason = stages != null && nativeIds.includes(r.id) && stage !== 'in_season'
-      return [r.id, offSeason ? null : leagueHealthChip(r.settings, now)]
+      const unscored = native.has(r.id)
+        ? stages != null && stages.get(r.id) !== 'in_season'
+        : importedScoreGate(r, now) !== 'ok'
+      return [r.id, unscored ? null : leagueHealthChip(r.settings, now, !native.has(r.id))]
     }),
   )
   for (const l of mine) l.health = byId.get(l.id) ?? null

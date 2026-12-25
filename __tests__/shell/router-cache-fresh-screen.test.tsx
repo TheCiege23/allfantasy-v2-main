@@ -1,3 +1,4 @@
+import React from 'react'
 import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -47,6 +48,31 @@ function mount() {
     act(() => rerender(<RouterCacheFreshness />))
   }
 }
+
+describe('the watch is on before any page can ask for a screen', () => {
+  /*
+   * 🛑 The iOS app opens on /app-start, whose effect asks the router for /core before the shell's own effects run. With
+   * the watch switched on in an effect, that request was missed: the home counted as finished 3-5 s into a 20 s load.
+   */
+  it('counts the home the launch screen asks for', async () => {
+    vi.resetModules()
+    let body!: ReadableStreamDefaultController<Uint8Array>
+    reply = () => new Response(new ReadableStream<Uint8Array>({ start: (c) => { body = c } }))
+    const shell = await import('@/components/shell/RouterCacheFreshness')
+    const { whenScreensLoaded } = await import('@/lib/core-app/screenLoads')
+    function LaunchScreen() {
+      React.useEffect(() => { void window.fetch('/core?from=app-start&_rsc=a1', { headers: { rsc: '1' } }) }, [])
+      return null
+    }
+    await act(async () => { render(<><LaunchScreen /><shell.RouterCacheFreshness /></>) })
+    const afterwards = vi.fn()
+    whenScreensLoaded(afterwards)
+    expect(afterwards).not.toHaveBeenCalled()
+    await act(async () => { body.close() })
+    await vi.waitFor(() => expect(afterwards).toHaveBeenCalledTimes(1))
+    shell.__resetRouterCacheFreshnessForTests()
+  })
+})
 
 describe('a screen fetched after the change is not fetched again', () => {
   it('opening the app after a change loads the home once', async () => {

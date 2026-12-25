@@ -4,6 +4,7 @@ import { applyRivalryWeek, previewRivalryWeek } from '@/lib/schedule-runtime/riv
 import { keepWeekAsCustom, randomizeSchedule, setCustomWeek } from '@/lib/schedule-runtime/scheduleToolsService'
 import { readCustomWeeks, type CustomPair } from '@/lib/schedule-runtime/customWeeks'
 import { scheduleRefusalMessage } from '@/lib/schedule-runtime/ownWeekSchedule'
+import { OWN_WEEKS_EDIT_REFUSAL, leagueScheduleIsEditable } from '@/lib/schedule-runtime/scheduleEditGate'
 import { applyRealSchedule, previewRealSchedule } from '@/lib/league/copyLeagueScheduleService'
 import { copyLeagueHasRealSchedule, readCopyLeague } from '@/lib/league/copyLeague'
 import { getServerSession } from 'next-auth'
@@ -82,7 +83,7 @@ export async function GET(req: NextRequest) {
   const { loadRules, drainOutcomes } = createLeagueOsLoaders()
   // `readOnly=1` is the Schedule tab: it only looks, so a format that sets its own weeks (zombie, tournament)
   // answers with its stored matchups. The commissioner's cards read without it ON PURPOSE: they take an answer to
-  // mean "this schedule can be edited", and their saves do not check the format.
+  // mean "this schedule can be edited". Their saves are refused below for the same leagues.
   const includeOwnWeekFormats = req.nextUrl.searchParams?.get('readOnly') === '1'
   const resolved = await resolveNflRedraftScheduleRuntime(
     { seasonId: gate.season.id, ...(includeOwnWeekFormats ? { includeOwnWeekFormats } : {}) },
@@ -148,6 +149,12 @@ export async function POST(req: NextRequest) {
   const commissionerGate = await assertLeagueCommissioner(gate.season.leagueId, userId, 'league')
   if (!commissionerGate.ok) {
     return NextResponse.json({ error: 'Forbidden' }, { status: commissionerGate.status })
+  }
+
+  // Every action but the standings recount changes matchups or moves the week, and a format that sets its own weeks
+  // (zombie, guillotine, survivor, tournament) allows neither from here (lib/schedule-runtime/scheduleEditGate.ts).
+  if (action !== 'recalculate_standings' && !(await leagueScheduleIsEditable(gate.season))) {
+    return NextResponse.json({ error: OWN_WEEKS_EDIT_REFUSAL, code: 'not_nfl_redraft' }, { status: 409 })
   }
 
   if (action === 'generate' || action === 'regenerate') {

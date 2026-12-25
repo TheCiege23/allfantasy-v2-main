@@ -3,13 +3,15 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { automaticLineup } from '@/lib/core-app/teamWorkspace'
+import { C2CPromotionPanel } from '@/components/merged-devy-c2c/C2CPromotionPanel'
 import MyTeam, { type MyTeamProps } from './MyTeam'
 import { PracticeLineup } from './PracticeLineup'
 import '@/components/core-app/af-core.css'
 
 type Board = Pick<MyTeamProps, 'data' | 'collegeRoster'> & { leagueId: string }
 
-export function DynastyTeam({ leagueId, pirate, manager }: { leagueId: string; pirate: boolean; manager: ReactNode }) {
+/** `campusToCanton`: a C2C league hosted here, whose college players are promoted from this screen. */
+export function DynastyTeam({ leagueId, pirate, campusToCanton = false, manager }: { leagueId: string; pirate: boolean; campusToCanton?: boolean; manager: ReactNode }) {
   const [board, setBoard] = useState<Board>()
   const [editing, setEditing] = useState(false)
   const [revision, reload] = useState(0)
@@ -45,6 +47,7 @@ export function DynastyTeam({ leagueId, pirate, manager }: { leagueId: string; p
             setEditing(!editing)
           }}>{editing ? 'Back to My Team' : practice ? 'Roster details' : 'Manage roster'}</button>
         </div>}
+        {campusToCanton && !editing && <C2CPromotionPanel leagueId={leagueId} onPromoted={() => reload(n => n + 1)} />}
         {data && !editing && <MyTeam data={data} pirate={pirate} collegeRoster={board?.collegeRoster}
           onLineupSaved={() => reload(n => n + 1)} />}
       </div>

@@ -123,6 +123,16 @@
   padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
   background: var(--bg);
   border-top: 1px solid var(--line);
+  /* The page's own bottom padding holds the row 20-24px above the edge: this carries its ground down over that strip. */
+  box-shadow: 0 24px 0 var(--bg);
+}
+/* Nothing to save: an ordinary row at the end of the editor, the same size and place as when it sticks. */
+.af-core .lsh-footer[data-idle='true'] { position: static; box-shadow: none; }
+/* The chat bubble (.af-cm-launch) sits over the bottom-right corner on phones and never moves: keep buttons clear of it.
+   An editor in a settings card is already set further in from the edge. */
+@media (max-width: 720px) {
+  .af-core .lsh-footer { padding-right: 54px; }
+  .af-lsh .af-core .lsh-footer { padding-right: 38px; }
 }
 
 .af-core .lsh-primary {
@@ -152,7 +162,21 @@
 .af-core .lsh-savebar-status { flex: 1 1 140px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .af-core .lsh-savebar-actions { display: flex; gap: 8px; flex: 1 1 220px; }
 .af-core .lsh-savebar-actions .lsh-primary,
-.af-core .lsh-savebar-actions .lsh-secondary { flex: 1; width: auto; height: 44px; }
+.af-core .lsh-savebar-actions .lsh-secondary { flex: 1; width: auto; height: 44px; white-space: nowrap; }
+@media (max-width: 720px) {
+  .af-core .lsh-savebar-actions .lsh-secondary { flex: 0 0 auto; }
+  .af-core .lsh-footer .af-lsh-btn { white-space: normal; }
+}
+/* Folded phones: Save takes a line of its own, with the status and Discard (or Reset) sharing the other. */
+@media (max-width: 343px) {
+  .af-core .lsh-footer { padding-left: 10px; }
+  .af-core .lsh-savebar { gap: 8px; }
+  .af-core .lsh-savebar-status { flex: 1 1 0; }
+  .af-core .lsh-savebar-actions { display: contents; }
+  .af-core .lsh-savebar-actions .lsh-primary { flex: 1 1 100%; }
+  .af-core .lsh-footer > .flex { flex-wrap: wrap; }
+  .af-core .lsh-footer > .flex > :first-child { flex-basis: 100%; }
+}
 
 /* First chop week editor */
 .af-core .lsh-field-card {

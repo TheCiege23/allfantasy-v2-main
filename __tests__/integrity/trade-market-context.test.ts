@@ -18,7 +18,7 @@ const NOW = new Date('2026-11-22T12:00:00Z')
 const row = { sideAName: 'Gridiron', sideBName: 'Waivers', gapPct: 47 }
 const dist = gapDistribution([{ bucket: 0, count: 600 }, { bucket: 2, count: 300 }, { bucket: 9, count: 60 }, { bucket: 12, count: 40 }])
 const tables: LearnedTables = {
-  picks: new Map([['DYNASTY:SUPERFLEX', [{ key: '1:0', published: true, value: 4600, prior: 4000, trades: 88 }] as never]]),
+  picks: new Map([['DYNASTY:SUPERFLEX', [{ round: 1, published: true, multiplier: 1.15, trades: 88 }] as never]]),
   need: new Map(),
   posture: new Map(),
 }

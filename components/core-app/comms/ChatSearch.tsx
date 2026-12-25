@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { messagesFor } from '@/lib/i18n/messages'
+import { chatSearchMessages } from '@/lib/core-app/messages/chatActivity'
 import { leaguePostText } from '@/lib/league-chat/leaguePostText'
 import { censorProfanity } from '@/lib/chat-core/censorProfanity'
 import { formatChatMessageTimestamp } from '@/lib/chat-core/chat-timestamps'
@@ -40,7 +42,7 @@ function readHits(data: unknown): Hit[] {
       id,
       body,
       senderName:
-        typeof r.senderName === 'string' ? r.senderName : typeof r.authorName === 'string' ? r.authorName : 'Someone',
+        typeof r.senderName === 'string' ? r.senderName : typeof r.authorName === 'string' ? r.authorName : '',
       createdAt: typeof r.createdAt === 'string' ? r.createdAt : '',
       metadata: meta,
     })
@@ -61,10 +63,11 @@ export function ChatSearch({
   onJump: (messageId: string) => boolean
 }) {
   const { language } = useOptionalLanguage()
+  const m = messagesFor(chatSearchMessages, language)
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<Hit[] | null>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<'forbidden' | 'unavailable' | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
 
@@ -86,18 +89,15 @@ export function ChatSearch({
         cache: 'no-store',
       })
         .then(async (r) => {
-          if (!r.ok) throw new Error(r.status === 403 ? 'You cannot search this chat.' : 'Search is unavailable right now.')
-          return r.json()
-        })
-        .then((d) => {
+          const d: unknown = r.ok ? await r.json() : null
           if (cancelled) return
           setHits(readHits(d))
-          setError(null)
+          setError(r.ok ? null : r.status === 403 ? 'forbidden' : 'unavailable')
         })
-        .catch((e: unknown) => {
+        .catch(() => {
           if (cancelled) return
           setHits([])
-          setError(e instanceof Error ? e.message : 'Search is unavailable right now.')
+          setError('unavailable')
         })
         .finally(() => {
           if (!cancelled) setBusy(false)
@@ -124,20 +124,20 @@ export function ChatSearch({
               onClose()
             }
           }}
-          placeholder="Search this chat"
-          aria-label="Search this chat"
+          placeholder={m.search}
+          aria-label={m.search}
           className="af-cm-search-input"
         />
-        <button type="button" className="af-cm-search-x" onClick={onClose} aria-label="Close search">
+        <button type="button" className="af-cm-search-x" onClick={onClose} aria-label={m.close}>
           <X size={14} aria-hidden />
         </button>
       </div>
       {q.trim().length >= 2 ? (
         <div className="af-cm-search-results" aria-live="polite">
-          {busy && !hits ? <p className="af-cm-search-note">Searching…</p> : null}
-          {error ? <p className="af-cm-search-note">{error}</p> : null}
+          {busy && !hits ? <p className="af-cm-search-note">{m.searching}</p> : null}
+          {error ? <p className="af-cm-search-note">{m[error]}</p> : null}
           {hits && hits.length === 0 && !error ? (
-            <p className="af-cm-search-note">Nothing matches &ldquo;{q.trim()}&rdquo;.</p>
+            <p className="af-cm-search-note">{m.nothing(q.trim())}</p>
           ) : null}
           {hits?.map((h) => (
             <button
@@ -150,12 +150,12 @@ export function ChatSearch({
               }}
             >
               <span className="af-cm-search-who">
-                {h.senderName}
+                {h.senderName || m.someone}
                 {h.createdAt ? <span> · {formatChatMessageTimestamp(h.createdAt)}</span> : null}
               </span>
               <span className="af-cm-search-text">{censorProfanity(leaguePostText(h.body, h.metadata, language))}</span>
               {expanded === h.id ? (
-                <span className="af-cm-search-note">Older than what&apos;s loaded here — shown in full above.</span>
+                <span className="af-cm-search-note">{m.older}</span>
               ) : null}
             </button>
           ))}

@@ -73,6 +73,7 @@ export const AF_OWNED_LEAGUE_SETTINGS_KEYS = [
   'collegeProTeamMap', // lib/league/collegePro/headToHead.ts — Sleeper roster id -> Fantrax team id, confirmed by the commissioner
   'collegeProPair', // lib/league/collegePro/leaguePair.ts — this league's other half, so every member sees one league
   'collegeProSheetPublication', // Opt-in, destination-bound standings sync
+  'af_league_skin', // lib/league/leagueCustomSkin.ts — the skin the commissioner picked (AF Commissioner); no platform has one
   'commissionerSharedWorkbook', // Commissioner Operations workbook connection
   'commissionerWorkbookLayout', // Workbook tab and columns selected by the owner
   'collegeProDraftChecklist', // lib/league/collegePro/draftChecklist.ts — the commissioner's ticked offseason steps, per draft year
@@ -92,6 +93,7 @@ export const AF_OWNED_LEAGUE_SETTINGS_KEYS = [
   'constitution_amendments', // ditto — every amendment, its vote and its status
 
   // ── AllFantasy commissioner tools and their state ─────────────────────────
+  'health_history', // lib/league-health/healthMeter.ts — the weekly health scores behind the trend line and the My Leagues badge
   'commissioner_ratings', // /api/leagues/[id]/commissioner-rating
   'last_rating_prompt_season', // lib/commissioner/CommissionerRatingTrigger.ts
   'commissionerLastResetAt', // /api/commissioner/leagues/[id]/reset

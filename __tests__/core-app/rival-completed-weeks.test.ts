@@ -4,6 +4,8 @@ import { expect, it, vi } from 'vitest'
 vi.mock('@/lib/core-app/leagueWeekMetadata', () => ({
   readLeagueWeekMetadata: vi.fn(async () => [{ id: 'L', season: 2026, status: 'in_season', settings: { leg: 3 } }]),
 }))
+vi.mock('@/lib/core-app/weeklyResultRows', async () =>
+  (await import('@/__tests__/helpers/weeklyResultRowsMock')).weeklyResultRowsFromPrisma())
 vi.mock('@/lib/prisma', () => ({ prisma: {
   league: { findMany: vi.fn(async () => [{ id: 'L', platformLeagueId: 'P' }]) },
   leagueTeam: { findMany: vi.fn(async () => [

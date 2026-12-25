@@ -4,6 +4,7 @@
  */
 
 import { readStartupRookieDraft, STARTUP_VETERAN_DRAFT_LABEL } from '@/lib/draft-defaults/startupRookieDraft'
+import { supportsSeparateStartupDrafts } from '@/lib/draft-defaults/startupCollegeDraft'
 import { createZombieUniverseInTransaction } from './createZombieUniverseInTransaction'
 import { zombieCreationLeagueCount } from '@/lib/zombie/creationPolicy'
 import type { PresetEngineOutput } from './types'
@@ -266,10 +267,23 @@ async function finishCreatedLeague(
     console.warn(`${LOG_PREFIX} integrity_defaults_non_fatal`, e)
   }
 
+  /*
+   * Devy and C2C take the same step a commissioner's roster edit takes: both sides of the startup, and the roster and
+   * college-seat limits, read from the roster the bootstrap just saved (lib/draft/syncDraftRoundsToRoster.ts). The
+   * transaction already planned them from the same template, so this normally writes nothing but the roster size.
+   */
+  const followsSavedRoster = supportsSeparateStartupDrafts(engine.leagueFormatId, String(body.sport)) ||
+    (engine.leagueFormatId === 'devy' && body.sport === 'NCAAF')
+  if (!args.sourceLeagueId && followsSavedRoster) {
+    const { applyRosterTemplateChange } = await import('@/lib/draft/syncDraftRoundsToRoster')
+    const fitted = await applyRosterTemplateChange(createdLeagueId, { keepManualOverride: false, logTag: 'create-league' })
+    if (fitted?.synced) log('draft_rounds_fit_roster', { leagueId: createdLeagueId, requestedRounds: fitted.previousRounds, rounds: fitted.rounds })
+  }
+
   // Post-create roster bootstrap can install a sport/format roster smaller than the generic
   // draft preset (NHL guillotine was 18 rounds for a 14-slot roster). Reconcile the actual
   // draft gate's template before returning a league whose first draft cannot finish.
-  if (!args.sourceLeagueId) {
+  if (!args.sourceLeagueId && !followsSavedRoster) {
     try {
       const template = await getLeagueDraftTemplatePayload(createdLeagueId)
       // Dynasty-family startups: only the spots a drafted player is placed in (starters + bench + devy).

@@ -361,8 +361,12 @@ export async function tryAiOpponentAutopickForExpiredTimer(
    *  - projections, where the sport has no ADP (see `rankByProjectionWhenNoAdp`).
    * The guard fails open: a league whose template cannot be read is drafted exactly as before.
    */
-  const ownPositions = ctx.draftSession.picks.filter((p) => p.rosterId === onClockRosterId).map((p) => p.position)
-  const guard = await loadStarterGuard(leagueId, ownPositions, ctx.draftSession.rounds).catch(() => null)
+  const ownPicks = ctx.draftSession.picks.filter((p) => p.rosterId === onClockRosterId)
+  // The session and the turn, so a Devy or C2C college round is not guarded by the pro lineup.
+  const guard = await loadStarterGuard(leagueId, ownPicks.map((p) => p.position), ctx.draftSession.rounds, ctx.draftSession, {
+    round: ctx.current.round,
+    ownRounds: ownPicks.map((p) => p.round ?? 0),
+  }).catch(() => null)
   const board = guard ? guardCandidates(guard, ctx.fallbackPool, (entry) => entry.position) : ctx.fallbackPool
   const available = poolToOptions(rankByProjectionWhenNoAdp(board), sportUpper)
   const settingsJson = (leagueRow?.settings as Record<string, unknown>) ?? {}

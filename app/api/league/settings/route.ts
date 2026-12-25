@@ -12,6 +12,9 @@ import { executeLeagueSettingsPatch } from '@/lib/league/execute-league-settings
 import { getLeagueScoringConfig } from '@/lib/scoring-defaults/LeagueScoringConfigResolver'
 import { hasAfCommissionerPlan } from '@/lib/entitlements/afCommissionerPlan'
 import { bestBallLineupSetsItself } from '@/lib/bestball/bestBallLeagueState'
+import { readPickTradeEnabled } from '@/lib/draft-defaults/DraftUISettingsResolver'
+import { isPirateLeague } from '@/lib/pirate/rules'
+import { getPickedLeagueSkin } from '@/lib/league/leagueCustomSkinStore'
 
 export const dynamic = 'force-dynamic'
 
@@ -81,6 +84,8 @@ export async function GET(req: NextRequest) {
     // The entitlement alone: OR-ing the profile flag kept a lapsed plan's access (livePlanFlags.ts).
     hasAfCommissionerSub: Boolean(commissionerEntitlement.hasAccess),
     canEdit,
+    /** The league skin, from the commissioner's copy when this is another importer's. No query for an AllFantasy league. */
+    pickedLeagueSkin: await getPickedLeagueSkin(league),
     /** Raw `League.settings` JSON for commissioner merges (description, schedule prefs, etc.). */
     settingsSnapshot:
       rawLeagueSettings && typeof rawLeagueSettings === 'object' ? clientLeagueSettings(rawLeagueSettings) : {},
@@ -125,6 +130,8 @@ export async function GET(req: NextRequest) {
         isCoCommissioner: t.isCoCommissioner,
       })),
       ...comm,
+      // A Pirate League trades picks in the draft room only, so the hub shows and saves that switch for it.
+      ...(isPirateLeague(league) ? { draftRoomPickTrading: readPickTradeEnabled(league) } : {}),
       /*
        * What a native league actually enforces for bench drops after lock is the waiver engine's
        * `can_drop_bench_after_lock` (lib/waiver-wire/transaction-eligibility.ts), which blocks them unless it is

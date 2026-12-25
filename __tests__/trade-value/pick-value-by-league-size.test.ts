@@ -34,6 +34,18 @@ describe('a pick is worth its overall spot', () => {
     }
   })
 
+  it('🛑 reads a chart once however many picks are priced from it, because that work holds the only thread of the server', () => {
+    let reads = 0
+    const counted = CHART.map((r) => ({ value: (r as { value: number }).value, get player() { reads++; return (r as { player: object }).player } })) as never[]
+    const prices = (chart: never[]) => [10, 14, 32].flatMap((teams) =>
+      [1, 2, 3, 4, 5].flatMap((round) => [null, 'early' as const].map((tier) => leaguePickValue(chart, 2027, round, tier, teams))))
+    expect(prices(counted)).toEqual(prices(CHART))
+    expect(reads).toBeLessThanOrEqual(3 * CHART.length)
+    // A new chart is read again: nothing is carried over from the one before.
+    const dearer = CHART.map((r) => ({ ...(r as object), value: (r as { value: number }).value * 2 })) as never[]
+    expect(leaguePickValue(dearer, 2027, 1, null, 32)).toBeGreaterThan(leaguePickValue(CHART, 2027, 1, null, 32)! * 1.9)
+  })
+
   it('🛑 a 32-team 4th is a 9th-to-11th-round pick, not a 4th', () => {
     expect(at(32, 4)).toBeLessThan(200)
     expect(at(32, 4)).toBeGreaterThan(0)

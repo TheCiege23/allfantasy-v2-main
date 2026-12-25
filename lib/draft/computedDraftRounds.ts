@@ -10,14 +10,41 @@ import { prisma } from '@/lib/prisma'
 import { getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-template-payload'
 import {
   computeDraftRoundsFromSlots,
-  computeStartupDraftCapacity,
   formatCountsTaxiAndDevy,
+  startupDraftSeats,
   startupTaxiSlotCount,
   type DraftRoundsBreakdown,
+  type RosterSlotCounts,
+  type StartupDraftSeats,
 } from '@/lib/draft/draftSettingsPolicy'
 import { startupTaxiExtraRounds } from '@/lib/taxi/startupTaxiRounds'
+import { readStartupCollegeDraft, supportsSeparateStartupDrafts } from '@/lib/draft-defaults/startupCollegeDraft'
 
 export type ComputedDraftRounds = DraftRoundsBreakdown & { countsTaxiAndDevy: boolean }
+
+/** The pro and college seats a startup draft fills, from the league's saved roster. Null when it cannot be read. */
+export async function loadStartupDraftSeats(leagueId: string): Promise<StartupDraftSeats | null> {
+  const payload = await getLeagueDraftTemplatePayload(leagueId).catch(() => null)
+  const seats = startupDraftSeats(payload?.template?.slots ?? [])
+  return seats.pro > 0 ? seats : null
+}
+
+/**
+ * How many players the league's startup draft hands a team.
+ *
+ * Two drafts (Devy, C2C): the pro draft fills the pro spots, and the college draft that opens after it the college ones.
+ *
+ * A Devy league in a COLLEGE sport runs one draft, and it fills the active roster only. Its board holds this season's
+ * college players; the DEVY seats are for future prospects, who come from the yearly devy draft
+ * (`ncaaf_future_college_prospects`, lib/league-concepts/devyDefaults.ts).
+ */
+function startupCapacity(league: { leagueType: string | null; settings: unknown }, sport: string, slots: ReadonlyArray<RosterSlotCounts>): number {
+  const seats = startupDraftSeats(slots)
+  const plan = readStartupCollegeDraft(league.settings)
+  if (plan?.mode === 'separate') return plan.status === 'pending' ? seats.pro : seats.college
+  if (String(league.leagueType ?? '').toLowerCase() === 'devy' && !supportsSeparateStartupDrafts('devy', sport)) return seats.pro
+  return seats.pro + seats.college
+}
 
 /** Null when the league has no usable roster template (then the saved rounds stand). */
 export async function getComputedDraftRounds(leagueId: string): Promise<ComputedDraftRounds | null> {
@@ -55,8 +82,9 @@ export async function getComputedDraftRounds(leagueId: string): Promise<Computed
   const taxiRounds = countsTaxiAndDevy
     ? startupTaxiExtraRounds({ settings: league.settings, leagueType: league.leagueType, isDynasty: league.isDynasty, taxiSlots: startupTaxiSlotCount(payload.template.slots) })
     : 0
+  const capacity = startupCapacity(league, String(payload.sport ?? ''), payload.template.slots)
   const rounds = countsTaxiAndDevy
-    ? Math.max(1, Math.min(breakdown.rounds, computeStartupDraftCapacity(payload.template.slots) + taxiRounds))
+    ? Math.max(1, Math.min(breakdown.rounds, capacity + taxiRounds))
     : breakdown.rounds
   return { ...breakdown, rounds, countsTaxiAndDevy }
 }

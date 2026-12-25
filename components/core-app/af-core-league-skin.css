@@ -1,0 +1,103 @@
+/* A league's skin on /core?league=<id>: the page an imported league opens on (CoreLeagueSkin.tsx).
+ *
+ * league-custom-skin.css already works out each skin's world as `--lcs-*` on the stamped wrapper, and its
+ * rules for the ground, the chat and the hero reach /core as they are. This file only hands the rest to
+ * the /core shell's own pieces (top bar, menu, tab bar, cards, lettering), so a skin added to the kit works
+ * here with no new rules. Everything is scoped to `[data-core-league-skin]`, which is on the wrapper only
+ * while a skin is showing.
+ *
+ * Owner's rule holds: the league keeps its own art. The shell's own backdrops (the redraft sport field, the
+ * dynasty crest, the Survivor island) are painted on `.af-shell` and are left alone; the only picture taken
+ * off is AllFantasy's pitch, which is on `.af-content` and belongs to no league.
+ *
+ * SPECIFICITY: the palette is on 'body .af-core' at (0,3,2) and the redraft identity at (0,4,0), hence the
+ * doubled classes. Dark and AF modes take the ground; light keeps its own and takes the lettering, the
+ * shapes and the banner, as on every other page. */
+
+/* Cyberpunk sets fewer variables than the kit: it has rules of its own for the /league page (see hub-skin.css). */
+[data-core-league-skin][data-league-custom-skin='cyberpunk'] {
+  --lcs-pattern:
+    linear-gradient(var(--lcs-grid) 1px, transparent 1px) 0 0 / 34px 34px,
+    linear-gradient(90deg, var(--lcs-grid) 1px, transparent 1px) 0 0 / 34px 34px;
+  --lcs-title-case: uppercase;
+  --lcs-title-space: 0.02em;
+  --lcs-title-shadow: 1.5px 0 0 rgba(0, 240, 255, 0.7), -1.5px 0 0 rgba(255, 43, 214, 0.7);
+  --lcs-header-border: 2px solid var(--lcs-magenta);
+}
+/* The /league titles are twice this size; these two shadows smear at a page title's size. */
+[data-core-league-skin][data-league-custom-skin='retro-arcade'] { --lcs-title-shadow: 2px 2px 0 rgba(var(--lsk-rgb), 0.5); }
+[data-core-league-skin][data-league-custom-skin='comic-book'] { --lcs-title-shadow: 2px 2px 0 #e8304a; }
+
+/* Made for a dark ground, where they vanish. On the light one they are a grey smear over the tabs under the banner. */
+html[data-mode='light'] [data-core-league-skin]:is([data-league-custom-skin='noir'], [data-league-custom-skin='wild-west'], [data-league-custom-skin='gridiron-classic']) {
+  --lcs-hero-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+/* ── Colours: the ground comes from the kit; the accent is the league type's ───────────────────── */
+html:not([data-mode='light']) [data-core-league-skin] .af-core.af-core.af-core {
+  --accent: var(--lsk-accent);
+  --accent-ink: var(--lsk-accent-ink);
+  --accent-soft: var(--lsk-soft);
+  --accent-line: var(--lsk-accent-line);
+}
+html:not([data-mode='light']) [data-core-league-skin] .af-core.af-shell { background-color: var(--bg); }
+/* On the overview app/homepage-journeys.css paints AllFantasy's own blue glow over whatever the shell had. */
+html:not([data-mode='light']) [data-core-league-skin] .af-core.af-shell[data-home-view] { background: var(--bg); }
+html:not([data-mode='light']) [data-core-league-skin] .af-core.af-shell .af-content { background: var(--lcs-pattern); }
+
+/* ── Chrome ────────────────────────────────────────────────────────────────────────────────────── */
+html:not([data-mode='light']) [data-core-league-skin] .af-core.af-shell .af-topbar { border-bottom: var(--lcs-header-border); }
+html:not([data-mode='light']) [data-core-league-skin] .af-core.af-shell .af-nav { border-right-color: var(--lcs-chat-edge); }
+html:not([data-mode='light']) [data-core-league-skin] .af-core.af-shell .af-tabbar { border-top-color: var(--lcs-chat-edge); }
+
+/* ── Lettering, in every mode ──────────────────────────────────────────────────────────────────── */
+[data-core-league-skin][data-league-custom-skin] .af-core.af-shell.af-shell :is(h1, h2, .af-pg-title, .af-hg-title, .af-lho-title):not(.af-label) {
+  font-family: var(--lcs-font);
+  font-synthesis: none;
+  letter-spacing: var(--lcs-title-space);
+  text-transform: var(--lcs-title-case);
+  overflow-wrap: anywhere;
+}
+html:not([data-mode='light']) [data-core-league-skin][data-league-custom-skin] .af-core.af-shell :is(h1, .af-lho-title) { text-shadow: var(--lcs-title-shadow); }
+
+/* A heading set as a small label stays a label: the kit's letterforms are for titles and blur at 12px. */
+[data-core-league-skin][data-league-custom-skin] .af-core.af-shell.af-shell :is(h1, h2, h3).af-label {
+  font-family: var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+
+/* ── Cards ───────────────────────────────────────────────────────────────────────────────────────
+   The same shape and edge the skin gives a card on /league. */
+[data-core-league-skin] .af-core.af-shell :is(.af-card, .af-lh-week-summary-grid > a, .af-lh-week-summary-moves, .af-lh-rd-hero, .af-lh-rd-bug, .af-lh-rd-race, .af-lh-rd-recap, .af-lh-dy-hero, .af-lh-dy-card) {
+  border-radius: var(--lcs-chat-radius);
+}
+html:not([data-mode='light']) [data-core-league-skin] .af-core.af-shell .af-card {
+  border-color: var(--lcs-chat-edge);
+  box-shadow: var(--lcs-chat-shadow);
+}
+
+/* ── The league's own art, over its overview ─────────────────────────────────────────────────────
+   The kit's hero at a page header's height: /core's answer comes right under it, so it must not push that
+   answer off a phone. */
+[data-core-league-skin][data-league-custom-skin] .af-core-skin-banner.af-core-skin-banner {
+  min-height: 148px;
+  margin: 0 0 16px;
+  padding: 18px clamp(16px, 3vw, 28px);
+  align-items: flex-end;
+}
+[data-core-league-skin] .af-core-skin-banner .af-lsk-hero-copy { flex: 1 1 0; }
+[data-core-league-skin][data-league-custom-skin] .af-core-skin-banner .af-lsk-hero-title {
+  font-family: var(--lcs-font);
+  font-synthesis: none;
+  font-size: clamp(22px, 3vw, 34px);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  /* A shorter band than the /league hero, so the ship's lit deck is lifted into it. */
+  [data-core-league-skin][data-league-custom-skin][data-league-skin='pirate'] { --lcs-art-top: -42vw; }
+  [data-core-league-skin][data-league-custom-skin] .af-core-skin-banner.af-core-skin-banner {
+    min-height: 0;
+    margin-bottom: 12px;
+    padding: 88px 14px 12px;
+  }
+}

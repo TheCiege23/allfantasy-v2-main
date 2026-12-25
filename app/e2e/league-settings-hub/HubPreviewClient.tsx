@@ -1,8 +1,9 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import type { SubPanelContext } from '@/app/league/[leagueId]/components/LeagueSettingsSubPanels'
 import { InlineSettingsEditor, inlineSubPageFor } from '@/components/league-settings/hub/InlineSettingsEditor'
+import { hubTabForSubPage } from '@/components/league-settings/hub/hubEditorRouting'
 import { MyDraftMusicPanel, MyLineupHelpPanel } from '@/components/league-settings/hub/MyLeaguePreferences'
 import type { HubInlineEditor } from '@/components/league-settings/hub/LeagueSettingsHubView'
 import { buildAfOptions,
@@ -27,9 +28,14 @@ import { leagueConceptArtUrl, readLeagueCustomSkin } from '@/lib/league/leagueCu
 import type { LeagueDocsView } from '@/lib/league-docs/leagueDocs'
 import { previewLeagueH2H } from './h2hPreviewFixture'
 import { pastSeasonsFor } from '@/lib/league-settings-hub/recordBookModel'
+import { HubTabFrame } from '@/components/league-settings/hub/HubTabFrame'
+import { NativeLeagueWorkspace } from '@/components/league/native/NativeLeagueWorkspace'
+import type { UserLeague } from '@/app/dashboard/types'
+import '@/components/core-app/af-comms.css'
 import { HubSetupDecisions } from '@/components/league-settings/home/HubSetupDecisions'
 import { CommissionerOsRow, ImportedHostCard, ImportedLeagueHealth, ImportedSwitchSlot, NativeLeagueHealth } from '@/components/league-settings/hub/CommissionerHubExtras'
 import { WeeklyJobs } from '@/components/league-settings/hub/WeeklyJobs'
+import { ImportedLeagueSkin } from '@/components/league-settings/ImportedLeagueSkin'
 import { getAfDefaultMlbScoring } from '@/lib/mlb-scoring/MlbScoringPresets'
 import { getAfDefaultNbaScoring } from '@/lib/nba-scoring/NbaScoringPresets'
 import { getAfDefaultNhlScoring } from '@/lib/nhl-scoring/NhlScoringPresets'
@@ -135,6 +141,31 @@ function fixtureRoster(kind: HubKind) {
   return { rosterConfig: { sections } }
 }
 
+const FRAME_TABS = [
+  { id: 'native_home', label: 'League home' }, { id: 'matchups', label: 'Matchups' }, { id: 'roster', label: 'My Team' },
+  { id: 'standings', label: 'Standings' }, { id: 'settings', label: 'League settings' },
+]
+
+/** The league page around its Settings tab, as LeagueShell draws it: the workspace, the hub's own frame, the chat bubble. */
+function LeagueFrame({ kind, sport, skin, children }: { kind: HubKind; sport: string; skin: string | null; children: ReactNode }) {
+  const variant = ['zombie', 'pirate', 'guillotine', 'survivor'].includes(kind) ? kind : null
+  const league = {
+    id: 'kn-2026', name: 'Kingdom North', platform: 'allfantasy', sport, season: 2026, currentWeek: 10, teamCount: 12, scoring: 'PPR',
+    format: variant ?? 'redraft', leagueType: variant ?? 'redraft', leagueVariant: variant, isDynasty: false, isCommissioner: true,
+    lifecycleState: 'in_season', settings: skin ? { af_league_skin: skin } : {},
+  } as unknown as UserLeague
+  return (
+    <div className="af-core">
+      <NativeLeagueWorkspace native league={league} leagues={[league]} tabs={FRAME_TABS} activeTab="settings" isCommissioner
+        onSelectTab={() => {}} onOpenSettings={() => {}} leftPanel={null} rightPanel={null}
+        seasonFacts={{ totalWeeks: 17, playoffStartWeek: 15, draftComplete: true }}>
+        <HubTabFrame>{children}</HubTabFrame>
+      </NativeLeagueWorkspace>
+      <button type="button" className="af-cm-launch" aria-label="Open chat" />
+    </div>
+  )
+}
+
 /**
  * `importedFrom` previews an imported league's read-only mirror; `embedded` drops the page chrome and the
  * kind switcher, for /e2e/league-settings-guide, which draws the hub inside the real /core shell.
@@ -150,7 +181,13 @@ export function HubPreviewClient({
   inline = false,
   setup = false,
   skin = null,
+  frame = false,
+  panel = null,
 }: {
+  /** `?panel=roster`: opens that editor at the top of its tab, as a link into Settings does. Needs `inline`. */
+  panel?: string | null
+  /** `?frame=1`: inside the league page's own frame, where a sticky bar has to work, with the chat bubble. */
+  frame?: boolean
   /** `?skin=cyberpunk`: the league's picked skin. */
   skin?: string | null
   /** `?inline=1`: edit in place, as a redraft league's Settings tab does, with the real editors. */
@@ -175,16 +212,20 @@ export function HubPreviewClient({
   // The real editors, fed a fixture league. Their reads and saves go to the dev server (stubbed by the e2e spec).
   const editorCtx = useMemo(() => {
     const fixture = fixturePayload('redraft', native).league as Record<string, unknown>
-    const league = { ...fixture, id: 'kn-2026', name: 'Kingdom North', sport, platform: 'allfantasy', platformLeagueId: 'kn-2026', leagueSize: 12, userId: 'u-commish', settings: skin ? { af_league_skin: skin } : {}, teams: [] }
+    const league = { ...fixture, id: 'kn-2026', name: 'Kingdom North', sport, platform: 'allfantasy', platformLeagueId: 'kn-2026', leagueSize: 12, userId: 'u-commish', bestBallMode: kind === 'best_ball', settings: skin ? { af_league_skin: skin } : {}, teams: [] }
     return {
       league, displayLeague: league, userId: 'u-commish', userTeam: null, sleeperLeagueId: null, platformLeagueId: 'kn-2026',
       isCommissioner: commish, isHeadCommissioner: commish, sleeperMemberMap: {}, onGoToDraftTab: () => {}, commissionerToolsView: null,
     } as unknown as SubPanelContext
-  }, [native, sport, commish, skin])
+  }, [native, sport, commish, skin, kind])
   const inlineEditor = useMemo<HubInlineEditor | undefined>(() => {
     if (!inline) return undefined
     return { canInline: (panel) => inlineSubPageFor(panel) != null, render: (panel) => <InlineSettingsEditor ctx={editorCtx} panel={panel} /> }
   }, [inline, editorCtx])
+  const directEditor = useMemo(() => {
+    const id = panel ? inlineSubPageFor(panel) : null
+    return panel && id ? { panel, title: panel, tab: hubTabForSubPage(id), nonce: 1 } : null
+  }, [panel])
   // `&setup=1`: the pre-draft "5 decisions" card at the top of the Commissioner Hub, as the league page shows it.
   const setupDecisions = setup && commish ? <HubSetupDecisions ctx={editorCtx} /> : undefined
 
@@ -204,6 +245,7 @@ export function HubPreviewClient({
       notifications: { groups, on, leagueEnabled: leagueOn },
       general: buildGeneralGroups(p, kind), waivers: buildWaiverGroups(p, kind), typeRules: buildTypeRuleGroups(p, kind),
       commissionerNote: note ?? (p.settingsSnapshot?.commissioner_notes as string) ?? null,
+      positionLimits: importedFrom ? null : { QB: 3, K: 1 },
       roster: sf ? buildRosterItems({ rosterConfig: { sections: [{ key: 'pro', label: 'Roster', slots: sf.slots }] } }, sf.defs, sport) : buildRosterItems(fixtureRoster(kind), [], sport),
       scoring: { preset: sf ? 'AllFantasy Default' : kind === 'best_ball' ? 'Half PPR' : 'PPR', categories: groupScoringRules(p.scoringConfig?.rules, sport) },
       draft: buildDraftGroups(p),
@@ -297,14 +339,22 @@ export function HubPreviewClient({
     }
   }, [kind, commish, muted, leagueOn, co, note, native, sport, sf, importedFrom, skin])
 
+  // As LeagueSettingsHub mounts it for an imported league.
+  const importedSkinPicker = (
+    <div className="af-core af-lsh-core-host af-league-admin min-w-0">
+      <ImportedLeagueSkin leagueId="kn-2026" league={{ leagueType: kind, settings: { af_league_skin: skin } }} canEdit hasAfCommissionerSub headingHidden />
+    </div>
+  )
+
   const hub = (
     <LeagueSettingsHubView
       key={kind + String(commish)}
       data={data}
       initialTab={(['my', 'setup', 'members', 'hub', 'record'].includes(tab) ? tab : 'setup') as HubTabId}
       inlineEditor={inlineEditor}
+      directEditor={directEditor}
       sleeperLayout={kind === 'redraft'}
-      slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, leagueDocs: <LeagueDocs key={String(commish)} leagueId="kn-2026" preload={previewDocs(commish)} />, leagueRecords: <LeagueRecords leagueId="kn-2026" preload={H2H_PREVIEW} />, rivalries: <LeagueRivalries leagueId="kn-2026" preload={H2H_PREVIEW} />, setupDecisions, ...(!importedFrom && commish ? { joinRequests: <JoinRequestsSlot leagueId="kn-2026" />, weeklyJobs: <WeeklyJobs leagueId="kn-2026" currentWeek={9} />, leagueHealth: <NativeLeagueHealth leagueId="kn-2026" onOpenTab={() => {}} onOpenSettings={() => {}} />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(importedFrom && commish ? { importedCommish: <ImportedSwitchSlot leagueId="kn-2026" />, importedHost: <ImportedHostCard sport="NFL" leagueName="Kingdom North" platform={importedFrom.toLowerCase()} sourceLeagueId="1180000000000000000" season={2026} />, leagueHealth: <ImportedLeagueHealth leagueId="kn-2026" />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
+      slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, leagueDocs: <LeagueDocs key={String(commish)} leagueId="kn-2026" preload={previewDocs(commish)} />, leagueRecords: <LeagueRecords leagueId="kn-2026" preload={H2H_PREVIEW} />, rivalries: <LeagueRivalries leagueId="kn-2026" preload={H2H_PREVIEW} />, setupDecisions, ...(!importedFrom && commish ? { joinRequests: <JoinRequestsSlot leagueId="kn-2026" />, weeklyJobs: <WeeklyJobs leagueId="kn-2026" currentWeek={9} />, leagueHealth: <NativeLeagueHealth leagueId="kn-2026" onOpenTab={() => {}} onOpenSettings={() => {}} />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(importedFrom && commish ? { importedCommish: <ImportedSwitchSlot leagueId="kn-2026" />, leagueSkin: importedSkinPicker, importedHost: <ImportedHostCard sport="NFL" leagueName="Kingdom North" platform={importedFrom.toLowerCase()} sourceLeagueId="1180000000000000000" season={2026} />, leagueHealth: <ImportedLeagueHealth leagueId="kn-2026" />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
       cb={{
         onToggleSetting: () => {},
         onSetSetting: async () => null,
@@ -324,6 +374,7 @@ export function HubPreviewClient({
     />
   )
   if (embedded) return hub
+  if (frame) return <LeagueFrame kind={kind} sport={sport} skin={skin}>{hub}</LeagueFrame>
 
   return (
     <div className="af-lsh-preview-page" style={{ minHeight: '100vh', fontFamily: 'Inter, "Segoe UI", system-ui, sans-serif' }}>
@@ -342,7 +393,7 @@ export function HubPreviewClient({
           initialTab={(['my', 'setup', 'members', 'hub', 'record'].includes(tab) ? tab : 'setup') as HubTabId}
               inlineEditor={inlineEditor}
       sleeperLayout={kind === 'redraft'}
-          slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, leagueDocs: <LeagueDocs key={String(commish)} leagueId="kn-2026" preload={previewDocs(commish)} />, leagueRecords: <LeagueRecords leagueId="kn-2026" preload={H2H_PREVIEW} />, rivalries: <LeagueRivalries leagueId="kn-2026" preload={H2H_PREVIEW} />, setupDecisions, ...(!importedFrom && commish ? { joinRequests: <JoinRequestsSlot leagueId="kn-2026" />, weeklyJobs: <WeeklyJobs leagueId="kn-2026" currentWeek={9} />, leagueHealth: <NativeLeagueHealth leagueId="kn-2026" onOpenTab={() => {}} onOpenSettings={() => {}} />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(importedFrom && commish ? { importedCommish: <ImportedSwitchSlot leagueId="kn-2026" />, importedHost: <ImportedHostCard sport="NFL" leagueName="Kingdom North" platform={importedFrom.toLowerCase()} sourceLeagueId="1180000000000000000" season={2026} />, leagueHealth: <ImportedLeagueHealth leagueId="kn-2026" />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
+          slots={{ exportCsv: <HubCsvDownload leagueId="kn-2026" />, leagueDocs: <LeagueDocs key={String(commish)} leagueId="kn-2026" preload={previewDocs(commish)} />, leagueRecords: <LeagueRecords leagueId="kn-2026" preload={H2H_PREVIEW} />, rivalries: <LeagueRivalries leagueId="kn-2026" preload={H2H_PREVIEW} />, setupDecisions, ...(!importedFrom && commish ? { joinRequests: <JoinRequestsSlot leagueId="kn-2026" />, weeklyJobs: <WeeklyJobs leagueId="kn-2026" currentWeek={9} />, leagueHealth: <NativeLeagueHealth leagueId="kn-2026" onOpenTab={() => {}} onOpenSettings={() => {}} />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(importedFrom && commish ? { importedCommish: <ImportedSwitchSlot leagueId="kn-2026" />, leagueSkin: importedSkinPicker, importedHost: <ImportedHostCard sport="NFL" leagueName="Kingdom North" platform={importedFrom.toLowerCase()} sourceLeagueId="1180000000000000000" season={2026} />, leagueHealth: <ImportedLeagueHealth leagueId="kn-2026" />, commissionerOs: <CommissionerOsRow leagueId="kn-2026" /> } : {}), ...(inline ? { myDraftMusic: <MyDraftMusicPanel leagueId="kn-2026" />, myLineupHelp: <MyLineupHelpPanel leagueId="kn-2026" /> } : {}) }}
           cb={{
             onToggleSetting: () => {},
             onSaveTeamName: async () => null,

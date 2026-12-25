@@ -86,22 +86,27 @@ export async function ingestSGProviderData(args: SGIngestRequest) {
       const replacement = officialById.get(game.gameId)
       return replacement ? {...game,...replacement,written:replacement.lines,unresolved:0} : game
     })
-    const unresolved = gameResults.reduce((sum,game)=>sum+game.unresolved,0)
     diagnostics = { incompleteGameIds: missing.map(game => game.externalId), gameResults, officialFailures }
     /*
      * A game still being played, or one that went final minutes ago, has no certified box YET. Counting it as
      * missing failed this job every 5 minutes through every NBA slate (381 of 2,037 runs in the 7 days to
      * 2026-12-12, almost all '1 missing complete boxes'). It is waiting, not failed, inside a grace window;
      * past the window a box that never certified still fails. The official fallback gets the same window: a
-     * player it could not match failed 447 runs between 2026-12-01 and 2026-12-24.
+     * player it could not match failed 447 runs between 2026-12-01 and 2026-12-24. So does a player the
+     * primary box could not match (41 runs, the nights of 2026-12-11 and 12-22): everyone else in the game is
+     * written, and a game with an unmatched player is never certified, so no week can be finalized on it.
      */
-    const waitingForGames = missing.filter(game => sgNbaBoxStillExpected(game, now)).map(game => game.externalId)
-    const overdue = missing.filter(game => !waitingForGames.includes(game.externalId))
+    const inGrace = new Set(schedule.rows.filter(game => sgNbaBoxStillExpected(game, now)).map(game => game.externalId))
+    const waitingForGames = missing.filter(game => inGrace.has(game.externalId)).map(game => game.externalId)
+    const overdue = missing.filter(game => !inGrace.has(game.externalId))
+    const unresolved = gameResults.filter(game => !inGrace.has(game.gameId)).reduce((sum,game)=>sum+game.unresolved,0)
+    const waitingForPlayers = (result.unresolvedPlayers ?? []).filter(player => inGrace.has(player.gameId) && !recovered.has(player.gameId))
+      .map(player => ({ gameId: player.gameId, providerId: player.providerId, name: player.name }))
     const why = officialFailures.find(failure => overdue.some(game => game.externalId === failure.gameId))
     if ((result.errors.length && !official.length) || unresolved || overdue.length) throw Error(`NBA snapshot incomplete: ${result.errors.length} errors, ${unresolved} unresolved players, ${overdue.length} missing complete boxes${why ? `; ${why.gameId}: ${why.error}` : ''}`)
     await saveSGProviderHealth(args.sport, season, { checkedAt: new Date().toISOString(), status: 'healthy' })
     return { ok: true, sport: args.sport, season, catalog, scheduledGames: schedule.games, dates, games: result.games, lines: result.lines,
-      written: result.written + official.reduce((sum,game)=>sum+game.lines,0), expectedGames: expected.length, gameResults, officialRecoveries: official, officialFailures, primaryErrors: result.errors, waitingForDates, waitingForGames }
+      written: result.written + official.reduce((sum,game)=>sum+game.lines,0), expectedGames: expected.length, gameResults, officialRecoveries: official, officialFailures, primaryErrors: result.errors, waitingForDates, waitingForGames, waitingForPlayers }
   } catch (error) {
     const message = ownedMessage(error)
     await saveSGProviderHealth(args.sport, season, { checkedAt: new Date().toISOString(), status: 'failed', message }).catch(() => {})

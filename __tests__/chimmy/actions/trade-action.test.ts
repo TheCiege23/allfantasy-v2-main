@@ -46,6 +46,7 @@ vi.mock('@/lib/sports-evidence/tradeIntegration', () => ({
 
 import { executeTradeAction, proposeTrade } from '@/lib/chimmy/actions/tradeAction'
 import { verifyChimmyActionToken } from '@/lib/chimmy/actions/actionToken'
+import { cardInSpanish, resultInSpanish } from '../../helpers/cardInSpanish'
 
 const NOW = new Date('2026-09-25T15:00:00Z')
 const pd = (rows: Array<[string, string, string]>) => ({
@@ -96,6 +97,9 @@ describe('proposeTrade', () => {
       reviewNote: expect.stringMatching(/commissioner reviews/),
     })
     expect(out.card.warnings.join(' ')).toMatch(/has to accept/)
+    const es = cardInSpanish(out.card, ['Jordan’s Juggernauts'])
+    expect(es[0]).toBe('Oferta de intercambio para Jordan’s Juggernauts')
+    expect(es).toContain('Si aceptan, tu comisionado lo revisa antes de procesarse.')
     expect(out.text).toMatch(/NOTHING HAS BEEN SENT/)
     const v = verifyChimmyActionToken(out.card.token, NOW)
     expect(v.ok && v.payload.spec).toEqual({
@@ -172,6 +176,7 @@ describe('executeTradeAction', () => {
     const p = await payload()
     const r = await executeTradeAction(p, 'u1')
     expect(r).toEqual({ ok: true, tradeId: 'T1', message: expect.any(String) })
+    resultInSpanish(r)
     expect(h.create).toHaveBeenCalledWith({
       leagueId: 'L1',
       proposedByUserId: 'u1',
@@ -188,7 +193,9 @@ describe('executeTradeAction', () => {
   it("relays the service's refusal and says nothing was sent", async () => {
     const p = await payload()
     h.create.mockRejectedValueOnce(new Error('Trade deadline has passed.'))
-    expect(await executeTradeAction(p, 'u1')).toEqual({ ok: false, message: 'Nothing was sent: Trade deadline has passed.' })
+    const r = await executeTradeAction(p, 'u1')
+    expect(r).toEqual({ ok: false, message: 'Nothing was sent: Trade deadline has passed.' })
+    expect(resultInSpanish(r)).toBe('No se envió nada: la fecha límite de intercambios ya pasó.')
   })
 
   it('refuses when the card is not for this user’s team', async () => {
@@ -196,7 +203,9 @@ describe('executeTradeAction', () => {
     h.rosterFindFirst.mockImplementation(async ({ where }: { where: { id?: string; platformUserId?: string } }) =>
       where.platformUserId === 'u2' || where.id === THEIRS.id ? THEIRS : null,
     )
-    expect(await executeTradeAction(p, 'u2')).toMatchObject({ ok: false })
+    const r = await executeTradeAction(p, 'u2')
+    expect(r).toMatchObject({ ok: false })
+    resultInSpanish(r)
     expect(h.create).not.toHaveBeenCalled()
   })
 })

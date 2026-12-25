@@ -28,6 +28,7 @@ import {
 } from '@/lib/soccer-scoring/SoccerScoringCategories'
 import type { SoccerScoringPresetKey } from '@/lib/soccer-scoring/SoccerScoringPresets'
 import { useMidSeasonConfirm } from '@/components/league-settings/useMidSeasonConfirm'
+import { SettingsSaveRow } from '@/components/league-settings/home/SettingsSaveRow'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -466,7 +467,7 @@ export function SoccerScoringSettingsPanel({
 
       {/* ===== Save controls (commissioner only) ===== */}
       {isCommissioner && (
-        <div className="space-y-2 border-t border-white/10 pt-3">
+        <SettingsSaveRow className="space-y-2" active={hasChanges || saving || success || Boolean(error)}>
           {error && (
             <div className="rounded-lg border border-red-500/20 bg-red-950/20 px-3 py-2 text-xs text-red-300">
               {error}
@@ -496,7 +497,7 @@ export function SoccerScoringSettingsPanel({
               <RotateCcw className="h-4 w-4" />
             </button>
           </div>
-        </div>
+        </SettingsSaveRow>
       )}
 
       {/* Premium gate modal */}

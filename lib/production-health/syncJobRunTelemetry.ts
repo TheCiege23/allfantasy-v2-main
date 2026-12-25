@@ -39,6 +39,11 @@ export type SyncJobOutcome = {
   rowsSkipped?: number
   warnings?: string[]
   errors?: string[]
+  /**
+   * What this run could not do because of a standing condition the owner has accepted, such as Fantrax
+   * refusing the integration. Kept in `metadata.knownGaps` so it stays findable. Never changes the status.
+   */
+  knownGaps?: string[]
   retryCount?: number
   /** Force a status; otherwise inferred from errors/warnings. */
   status?: SyncJobStatus
@@ -124,6 +129,7 @@ export function buildSyncJobRunPayload(
     rowsUpdated: num(outcome?.rowsUpdated),
     warnings: warnings.slice(0, 25),
     errors: errors.slice(0, 25).map(sanitize),
+    ...(outcome?.knownGaps?.length ? { knownGaps: outcome.knownGaps.slice(0, 25).map(sanitize) } : {}),
     retryCount: num(outcome?.retryCount),
     ...(outcome?.metadata ?? {}),
   }

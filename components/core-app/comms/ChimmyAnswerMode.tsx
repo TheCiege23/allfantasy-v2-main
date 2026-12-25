@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
+import { chimmyTabMessages } from '@/lib/core-app/messages/chimmyTab'
+import { messagesFor } from '@/lib/i18n/messages'
 import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 
 /**
@@ -117,7 +119,8 @@ export function answeredMode(meta: { mode?: unknown } | undefined | null): CoreA
   return isCoreAnswerMode(mode) ? mode : null
 }
 
-export function answeredModeLabel(mode: CoreAnswerMode | null | undefined): string | null {
+export function answeredModeLabel(mode: CoreAnswerMode | null | undefined, language?: string | null): string | null {
   if (!mode) return null
-  return mode === 'deep_analysis' ? 'Deep answer' : 'Summary'
+  const m = messagesFor(chimmyTabMessages, language)
+  return mode === 'deep_analysis' ? m.modeDeep : m.modeSummary
 }

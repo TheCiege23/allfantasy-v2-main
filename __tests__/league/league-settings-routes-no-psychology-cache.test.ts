@@ -135,6 +135,16 @@ describe('member-facing reads', () => {
   })
 })
 
+describe('the league skin an imported league wears', () => {
+  it('GET /api/league/settings reports the commissioner’s pick to a manager who opened their own copy', async () => {
+    db.answers['league.findFirst'] = () => ({ ...leagueRow, platform: 'sleeper', platformLeagueId: 's1', season: 2026 })
+    db.answers['league.findMany'] = () => [{ userId: 'commish', settings: { af_league_skin: 'noir' }, teams: [{ claimedByUserId: 'commish' }] }]
+    const out = await body(await leagueSettings(req('http://localhost/api/league/settings?leagueId=L1')))
+    expect(out.pickedLeagueSkin).toBe('noir')
+    expect(out.settingsSnapshot.af_league_skin).toBeUndefined()
+  })
+})
+
 describe('commissioner writes that echo settings back', () => {
   it('POST /api/commissioner/leagues/[id]/operations', async () => {
     const res = await operations(

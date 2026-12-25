@@ -11,7 +11,7 @@ vi.mock('@/lib/prisma', () => ({
   prisma: { league: { findUnique: (...a: unknown[]) => leagueFindUnique(...a) }, draftSession: { findFirst: (...a: unknown[]) => findFirst(...a) }, leagueSettings: { updateMany: (...a: unknown[]) => updateMany(...a) } },
 }))
 vi.mock('@/lib/draft-room/currentDraftSession', () => ({ CURRENT_DRAFT_SESSION_ORDER: [] }))
-vi.mock('@/lib/draft/computedDraftRounds', () => ({ getComputedDraftRounds: (...a: unknown[]) => getComputedDraftRounds(...a) }))
+vi.mock('@/lib/draft/computedDraftRounds', () => ({ getComputedDraftRounds: (...a: unknown[]) => getComputedDraftRounds(...a), loadStartupDraftSeats: vi.fn(async () => null) }))
 vi.mock('@/lib/draft-defaults/DraftRoomConfigResolver', () => ({ getDraftConfigForLeague: (...a: unknown[]) => getDraftConfigForLeague(...a) }))
 vi.mock('@/lib/draft-defaults/DraftVariantSettingsHub', () => ({ updateDraftVariantSettings: (...a: unknown[]) => updateDraftVariantSettings(...a) }))
 

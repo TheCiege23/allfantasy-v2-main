@@ -30,6 +30,8 @@ vi.mock('@/lib/core-app/leagueWeekMetadata', () => ({
   // No metadata → no "is this week final" filter; every row below is a completed week.
   readLeagueWeekMetadata: vi.fn(async () => []),
 }))
+vi.mock('@/lib/core-app/weeklyResultRows', async () =>
+  (await import('@/__tests__/helpers/weeklyResultRowsMock')).weeklyResultRowsFromPrisma())
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     league: { findMany: vi.fn(async () => [{ id: 'L', platformLeagueId: 'P' }]) },

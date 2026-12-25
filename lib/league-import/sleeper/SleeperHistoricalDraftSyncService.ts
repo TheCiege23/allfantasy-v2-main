@@ -5,7 +5,7 @@ import { sleeperDraftArchiveMetadata } from './draftArchiveMetadata'
 import { normalizeSportForWarehouse } from '@/lib/data-warehouse/types'
 import { runWithConcurrency } from '@/lib/async-utils'
 import { prisma } from '@/lib/prisma'
-import { getSleeperDraftDetail, getDraftPicks, getLeagueDrafts, getLeagueRosters } from '@/lib/sleeper-client'
+import { getSleeperDraftDetail, getDraftPicks, getLeagueDrafts, getLeagueMatchups, getLeagueRosters } from '@/lib/sleeper-client'
 import {
   SLEEPER_DRAFT_FETCH_CONCURRENCY,
   withSleeperHistoricalRequestLimit,
@@ -20,6 +20,7 @@ import {
 import { getSleeperHistoricalLeagueChain } from './SleeperHistoricalLeagueChain'
 import { shouldSkipImportedSeason } from '../seasonCompletion'
 import { normalizePickNumber, sleeperOwnerByRosterId, sleeperPickOwnerId } from './sleeperDraftPickIdentity'
+import { draftMayBeReseated, holdersOfDraftedPlayers, restoreDraftTeams, storedDraftNeedsTeams } from './draftTeams'
 
 interface PendingSleeperDraftFact {
   sourceDraftId: string
@@ -57,7 +58,7 @@ export interface SleeperHistoricalDraftSyncSummary {
   providerCallsAvoided?: number
   /** Stored picks moved to another team because who holds which slot changed (no provider call). */
   picksRemapped?: number
-  /** Seasons whose rosters could not be read: their picks are left as stored rather than written unattributed. */
+  /** Seasons whose rosters, or the week 1 that says who drafted whom, could not be read: their picks are left as stored. */
   seasonsSkippedNoRosters?: number
 }
 
@@ -175,27 +176,40 @@ async function collectSleeperDraftFacts(args: {
      */
     const isCurrentSeason = seasonLeague.externalLeagueId === args.startingLeagueId
     const retry = args.retryDrafts?.includes(seasonLeague.season)
+    /** Set when a finished season is read again only to put its picks on the right teams: never fewer than this many. */
+    let storedPicks = 0
     if (!retry && shouldSkipImportedSeason({ force: args.force, league: seasonLeague.league })) {
       const existing = await prisma.draftFact.findFirst({
         where: { leagueId: args.internalLeagueId, season: seasonLeague.season },
         select: { draftId: true, metadata: true },
       })
       const expected = (existing?.metadata as { seasonPickCount?: number } | null)?.seasonPickCount
-      if (existing && (!args.verify || (expected && expected === await prisma.draftFact.count({
+      const imported = existing && (!args.verify || (expected && expected === await prisma.draftFact.count({
         where: { leagueId: args.internalLeagueId, season: seasonLeague.season },
-      })))) {
+      })))
+      const stored = imported
+        ? await prisma.draftFact.findMany({
+            where: {
+              leagueId: args.internalLeagueId, season: seasonLeague.season,
+              // The current season's roster ids ARE its teams, so only its draft snapshots are looked at.
+              ...(isCurrentSeason ? { metadata: { path: ['archiveDraft', 'status'], equals: 'complete' } } : {}),
+            },
+            select: { draftId: true, managerId: true, metadata: true },
+          })
+        : []
+      /* ⚠ SAVED BEFORE 2026-12-24, a draft whose managers left holds the teams Sleeper dealt out again (./draftTeams.ts).
+         Read once more, which marks it as checked; a read that fails leaves it exactly as stored. */
+      if (imported && stored.some((row) => storedDraftNeedsTeams(row.metadata))) {
+        storedPicks = await prisma.draftFact.count({ where: { leagueId: args.internalLeagueId, season: seasonLeague.season } })
+      } else if (imported) {
         seasonsSkippedAlreadyComplete += 1
         providerCallsAvoided += 1
         /*
          * Finished picks never change, but which team they belong to does — a manager leaves and
          * someone else takes the slot. Re-derived here from the owner on each pick: a database
-         * read, a write only where a pick moved. The current season's roster ids ARE its teams.
+         * read, a write only where a pick moved.
          */
         if (!isCurrentSeason) {
-          const stored = await prisma.draftFact.findMany({
-            where: { leagueId: args.internalLeagueId, season: seasonLeague.season },
-            select: { draftId: true, managerId: true, metadata: true },
-          })
           const updates = planDraftTeamRemap(stored, currentSlotByOwner)
           if (updates.length > 0) {
             await applyDraftTeamRemap(updates)
@@ -232,6 +246,7 @@ async function collectSleeperDraftFacts(args: {
      * submitted a historical pick on behalf of an unnamed owner.
      */
     const canonicalManagerId = (pick: any): string | undefined => {
+      if (pick?.provider_roster_id !== undefined && pick.roster_id == null) return undefined // no evidence of its team
       const rosterId = pick?.roster_id != null ? String(pick.roster_id) : ''
       if (rosterId) {
         return (
@@ -250,7 +265,13 @@ async function collectSleeperDraftFacts(args: {
      */
     const rostersUnreadable = !seasonRosters || seasonRosters.length === 0
 
-    const drafts = await getLeagueDrafts(seasonLeague.externalLeagueId, { strict: true })
+    /** A failed second look at a finished season costs that look, never the rest of the league's sync. */
+    const orKeepStored = (error: unknown): null => {
+      if (storedPicks > 0) return null
+      throw error
+    }
+    const drafts = await getLeagueDrafts(seasonLeague.externalLeagueId, { strict: true }).catch(orKeepStored)
+    if (storedPicks > 0 && !drafts) continue
     if (!Array.isArray(drafts)) throw new Error('Sleeper draft history returned an invalid payload')
     const sourceDraftIds = Array.from(
       new Set(
@@ -261,7 +282,7 @@ async function collectSleeperDraftFacts(args: {
           .filter(Boolean),
       ),
     )
-    const loadedDrafts = await runWithConcurrency(
+    const loadedDrafts: Array<{ sourceDraftId: string; picks: any[]; tradedPicks: any[] | null } | null> = await runWithConcurrency(
       sourceDraftIds,
       SLEEPER_DRAFT_FETCH_CONCURRENCY,
       async (sourceDraftId) => {
@@ -292,7 +313,9 @@ async function collectSleeperDraftFacts(args: {
           : null
         return { sourceDraftId, picks, tradedPicks }
       },
-    )
+    ).catch((error) => [orKeepStored(error)])
+    const picksRead = loadedDrafts.reduce((n, d) => n + (d?.picks.length ?? 0), 0)
+    if (storedPicks > 0 && (rostersUnreadable || loadedDrafts.includes(null) || picksRead < storedPicks)) continue
 
     // A shortened draft list is not proof the previously missing draft returned.
     const prior = args.retryOrders?.filter(o => o.season === seasonLeague.season) ?? []
@@ -309,12 +332,38 @@ async function collectSleeperDraftFacts(args: {
       continue
     }
 
-    for (const { sourceDraftId, picks, tradedPicks } of validDrafts) {
-      if (!Array.isArray(picks) || picks.length === 0) {
+    /*
+     * 🛑 A FINISHED DRAFT'S `roster_id` IS NOT WHO DRAFTED once managers have left: Sleeper deals their slots out again
+     * among the teams left over. Week 1's rosters say whose they were (./draftTeams.ts). ⚠ NO WEEK 1, NO WRITE: the rows
+     * stored may already be right, and writing Sleeper's answer over them would put every such pick back on a wrong team.
+     */
+    const seasonDraft = (sourceDraftId: string) => drafts.find((draft) => draft?.draft_id === sourceDraftId)
+    const reseated = new Set(validDrafts.filter(({ sourceDraftId, picks }) => picks.length > 0 &&
+      seasonDraft(sourceDraftId)?.status === 'complete' &&
+      draftMayBeReseated(seasonDraft(sourceDraftId)?.draft_order, seasonRosters ?? [])))
+    let heldBy: Map<string, string> = new Map()
+    if (reseated.size > 0) {
+      const startWeek = Number((seasonLeague.league as { settings?: { start_week?: unknown } | null }).settings?.start_week)
+      const firstWeek = await withSleeperHistoricalRequestLimit(() =>
+        getLeagueMatchups(seasonLeague.externalLeagueId, startWeek >= 1 ? startWeek : 1, { strict: true })).catch(() => null)
+      if (!firstWeek || [...reseated].some((d) => !d.tradedPicks)) {
+        if (storedPicks === 0) seasonsSkippedNoRosters += 1
+        continue
+      }
+      heldBy = holdersOfDraftedPlayers(firstWeek, seasonRosters ?? [])
+    }
+
+    for (const loaded of validDrafts) {
+      const { sourceDraftId, tradedPicks } = loaded
+      if (!Array.isArray(loaded.picks) || loaded.picks.length === 0) {
         continue
       }
 
-      const sourceDraft = (drafts ?? []).find((draft) => draft?.draft_id === sourceDraftId)
+      const sourceDraft = seasonDraft(sourceDraftId)
+      const teamsRestored = reseated.has(loaded)
+      const picks = teamsRestored
+        ? restoreDraftTeams({ draftOrder: sourceDraft?.draft_order, rosters: seasonRosters ?? [], picks: loaded.picks, tradedPicks: tradedPicks ?? [], heldBy })
+        : loaded.picks
       let draftProducedRows = false
       for (const [index, pick] of picks.entries()) {
         const playerId = typeof pick?.player_id === 'string' ? pick.player_id.trim() : ''
@@ -335,7 +384,7 @@ async function collectSleeperDraftFacts(args: {
           ...sleeperDraftArchiveMetadata({ sourceDraftId,
             sourceLeagueId: seasonLeague.externalLeagueId, season: seasonLeague.season,
             draft: sourceDraft, league: seasonLeague.league, pick, tradedPicks, rosters: seasonRosters,
-            includeDraftSnapshot: !draftProducedRows }),
+            includeDraftSnapshot: !draftProducedRows, teamsRestored }),
           ...(ownerSleeperId ? { ownerSleeperId } : {}),
           ...(ownerSleeperId && coOwnerSleeperIds ? { coOwnerSleeperIds } : {}),
           ...(isKeeper ? { isKeeper: true as const } : {}),

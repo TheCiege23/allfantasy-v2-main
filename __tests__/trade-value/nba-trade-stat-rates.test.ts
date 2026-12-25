@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const db = vi.hoisted(() => ({
   playerGameStat: { findMany: vi.fn() },
@@ -8,6 +8,7 @@ const db = vi.hoisted(() => ({
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/prisma', () => ({ prisma: db }))
 
+import { setSharedReadCacheForTests } from '@/lib/af-projections/sharedReadCache'
 import { loadObservedNbaTradeRates, readNbaAppearanceWin } from '@/lib/decision-os/trade/nbaTradeStatRates'
 
 const appearance = {
@@ -50,5 +51,39 @@ describe('NBA trade team-result scoring', () => {
       where: expect.objectContaining({ source: 'rolling_insights', seasonType: 'regular',
         status: { in: ['final', 'completed'] } }),
     }))
+  })
+})
+
+describe('one read for every league with the same rules', () => {
+  const box = { points: 11, total_rebounds: 12, assists: 3, steals: 1, blocks: 0, minutes: '30:00' }
+  const load = (ids: string[], keys: string[], now = '2026-12-08T20:00:00Z') =>
+    loadObservedNbaTradeRates(ids, 2026, new Date(now), keys.map((key) => ({ key })), 1)
+
+  afterEach(() => setSharedReadCacheForTests(false))
+
+  it('shares the box scores between leagues, whatever order they list players and rules in', async () => {
+    setSharedReadCacheForTests(true)
+    db.playerGameStat.findMany.mockReset().mockResolvedValue([{ ...appearance, statPayload: box }])
+    const first = await load(['nba-player', 'other'], ['dbl_dbl', 'trpl_dbl'])
+    expect(first.get('nba-player')).toEqual({ dbl_dbl: 1, trpl_dbl: 0 })
+    expect(await load(['other', 'nba-player'], ['trpl_dbl', 'dbl_dbl'], '2026-12-08T23:00:00Z')).toEqual(first)
+    expect(db.playerGameStat.findMany).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads again for other rules, other players or the next day', async () => {
+    setSharedReadCacheForTests(true)
+    db.playerGameStat.findMany.mockReset().mockResolvedValue([{ ...appearance, statPayload: box }])
+    await load(['nba-player'], ['dbl_dbl'])
+    await load(['nba-player'], ['trpl_dbl'])
+    await load(['other'], ['dbl_dbl'])
+    await load(['nba-player'], ['dbl_dbl'], '2026-12-09T20:00:00Z')
+    expect(db.playerGameStat.findMany).toHaveBeenCalledTimes(4)
+  })
+
+  it('answers nothing when the read fails, and tries again on the next call', async () => {
+    setSharedReadCacheForTests(true)
+    db.playerGameStat.findMany.mockReset().mockRejectedValueOnce(new Error('down')).mockResolvedValue([{ ...appearance, statPayload: box }])
+    expect((await load(['nba-player'], ['dbl_dbl'])).size).toBe(0)
+    expect((await load(['nba-player'], ['dbl_dbl'])).get('nba-player')).toEqual({ dbl_dbl: 1 })
   })
 })

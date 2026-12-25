@@ -118,6 +118,8 @@ import { resolveLeagueScope } from '@/lib/core-app/finderLeaguePicks'
 import { getFinderLeaguePicks } from '@/lib/core-app/finderLeaguePicksStore'
 import { getLeaguePreferences } from '@/lib/core-app/leaguePreferencesStore'
 import { getViewerPersonalSkin } from '@/lib/league/personalSkinStore'
+import { getPickedLeagueSkin } from '@/lib/league/leagueCustomSkinStore'
+import { coreShellLeagueLook } from '@/lib/core-app/coreShellLeagueLook'
 import { hasSmsConsent } from '@/lib/sms/smsConsent'
 import { shouldShowTeamFollowPrompt } from '@/lib/follows/teamFollows'
 import { followKeyFor, isFollowingPlayer } from '@/lib/follows/playerFollows'
@@ -227,7 +229,7 @@ import { getWeekAll, scoredMatchupLeagueIds } from '@/lib/core-app/weekAll'
 import { buildWeeklyRoutine, getRoutineFacts } from '@/lib/core-app/weeklyRoutine'
 import { WeekHistoryNotice } from '@/components/core-app/WeekHistoryNotice'
 import WeekBoard from '@/components/core-app/boards/WeekBoard'
-import { getWeekBoard, getRivalryRadar } from '@/lib/core-app/weekBoard'
+import { getHomeWeekBoard, getWeekBoard, getRivalryRadar } from '@/lib/core-app/weekBoard'
 import { getSeasonOutlook } from '@/lib/core-app/seasonOutlook'
 import { readOddsHistory } from '@/lib/core-app/seasonOutlookOddsHistory'
 import { buildWeeklyBlueprint } from '@/lib/core-app/weeklyBlueprint'
@@ -1201,6 +1203,8 @@ export default async function AfCorePage({
   const selectedLeagueRead = leagueCtx ? leagueCtx.league().catch(() => null) : Promise.resolve(null)
   /* Keep an early rejection from surfacing before its await, like the other shell reads. */
   selectedLeagueRead.catch(() => undefined)
+  /* The skin its commissioner picked, on whichever copy of the league holds it. Never throws; a pick on this copy costs no query. */
+  const pickedSkinRead = selectedLeagueRead.then((league) => getPickedLeagueSkin(league))
 
   /*
    * ── THE SHELL'S READS, TOGETHER ───────────────────────────────────────────
@@ -1482,6 +1486,8 @@ export default async function AfCorePage({
   const selectedLeaguePlatform = selectedLeagueRecord?.platform ?? selectedLeagueRow?.platform ?? null
   /* Dynasty Era identity for a dynasty ?league=, native or imported (lib/core-app/coreShellDynasty.ts). */
   const dynastyEra = coreShellDynasty(selectedLeagueRow, selectedLeagueRecord)
+  /* The league's skin, as /league/[id] shows it (lib/core-app/coreShellLeagueLook.ts). */
+  const leagueLook = coreShellLeagueLook(selectedLeagueRecord ?? selectedLeagueRow, await pickedSkinRead)
 
   // The Updates menu's "Fix lineup in <platform> ↗" for an imported league (lib/core-app/shellLineupHandoff.ts).
   const lineupHandoff =
@@ -1872,6 +1878,7 @@ export default async function AfCorePage({
       journeyViewerId={userId}
       viewerId={userId}
       personalSkin={viewerPersonalSkin}
+      leagueLook={leagueLook}
       welcomeUsername={shellUser?.username}
       nativeLeague={!!selectedLeagueId && !!selectedLeaguePlatform && !isImportedPlatform(selectedLeaguePlatform)}
       /* Redraft identity for a native or positively-redraft imported ?league= (lib/core-app/coreShellRedraftIdentity.ts); null = default look. */
@@ -2302,6 +2309,9 @@ async function CoreScreenBody({ ctx }: { ctx: CoreScreenContext }) {
   try {
     const weekLineups = screenNeedsLineups(ctx.activeKey, ctx.selectedLeagueId) ? await ctx.weekLineupsRead : null
     return await CoreScreenBodyRender({ ctx: { ...ctx, weekLineups } })
+  } catch (error) {
+    ctx.releaseRailAfter(Promise.resolve()) // No cards are coming, so the rail has nothing to wait for.
+    throw error
   } finally {
     timer.done({ screen: ctx.activeKey, segment: ctx.segment, league: Boolean(ctx.selectedLeagueId) })
   }
@@ -4390,7 +4400,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
          * on this branch and 'week' on the other caller above, so the two are
          * mutually exclusive and nothing is fetched twice.
          */
-        const schedule = traceCard('schedule', () => getWeekBoard(userId, homeWeekLeagues)).catch(() => null)
+        const schedule = traceCard('schedule', () => getHomeWeekBoard(userId, homeWeekLeagues)).catch(() => null)
 
         /*
          * Trades that landed in the last fortnight. Reads the cache the
@@ -4852,16 +4862,11 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
       })()
 
   /*
-   * The rail's matchup read waits for these on the cross-league home (lib/core-app/railAfterCards.ts): the heavy
-   * cards the owner reads first — the summary behind Top decisions and the tab badges, Top decisions itself, the
-   * trades card and Since your last visit. Settled is enough; a failed card must not hold the rail back. Anywhere
-   * else the gate is already open and this does nothing.
+   * The rail's matchup read waits for EVERY card on the cross-league home (lib/core-app/railAfterCards.ts). It waited
+   * for four of them until 2026-12-25; the rest then shared the server with up to 178 boards being built. Settled is
+   * enough; a failed card must not hold the rail back. Anywhere else the gate is already open and this does nothing.
    */
-  ctx.releaseRailAfter(
-    homeLoads
-      ? Promise.allSettled([homeLoads.dash34, homeLoads.userOs, homeLoads.trades, homeLoads.brief])
-      : Promise.resolve(),
-  )
+  ctx.releaseRailAfter(homeLoads ? Promise.allSettled(Object.values(homeLoads)) : Promise.resolve())
 
   /*
    * ⚠ THE CROSS-LEAGUE DRAFT HQ BOARD reads the same aggregate the home's drafts band does —

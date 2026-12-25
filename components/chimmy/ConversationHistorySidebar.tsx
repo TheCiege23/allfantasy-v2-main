@@ -1,8 +1,13 @@
 'use client'
 
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { ChevronRight, Loader2, Trash2, MessageSquare } from 'lucide-react'
 import { toast } from 'sonner'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { chimmyShellText } from '@/lib/chimmy/chimmyShellText'
+import { chimmyShellMessages } from '@/lib/core-app/messages/chimmyShell'
+import { messagesFor } from '@/lib/i18n/messages'
+import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import {
   listChimmyConversations,
   deleteChimmyConversation,
@@ -24,6 +29,11 @@ export default function ConversationHistorySidebar({
   onSelectConversation,
   currentConversationId,
 }: ConversationHistorySidebarProps) {
+  const { language } = useOptionalLanguage()
+  const m = messagesFor(chimmyShellMessages, language)
+  /** In a ref, so changing language does not reload the list. */
+  const say = useRef((english: string) => chimmyShellText(english, language))
+  say.current = (english) => chimmyShellText(english, language)
   const [conversations, setConversations] = useState<ChimmyConversation[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [hasMore, setHasMore] = useState(false)
@@ -45,7 +55,7 @@ export default function ConversationHistorySidebar({
       setHasMore(result.offset + result.conversations.length < result.total)
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to load conversations'
-      toast.error(msg)
+      toast.error(say.current(msg))
     } finally {
       setIsLoading(false)
     }
@@ -61,16 +71,16 @@ export default function ConversationHistorySidebar({
 
   const handleDelete = async (e: React.MouseEvent, id: string) => {
     e.stopPropagation()
-    if (!window.confirm('Delete this conversation? This cannot be undone.')) return
+    if (!window.confirm(m.deleteConfirm)) return
 
     setDeletingId(id)
     try {
       await deleteChimmyConversation(id)
       setConversations((prev) => prev.filter((c) => c.id !== id))
-      toast.success('Conversation deleted')
+      toast.success(m.deleted)
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to delete conversation'
-      toast.error(msg)
+      toast.error(say.current(msg))
     } finally {
       setDeletingId(null)
     }
@@ -89,11 +99,11 @@ export default function ConversationHistorySidebar({
     const diffHours = Math.floor(diffMs / 3_600_000)
     const diffDays = Math.floor(diffMs / 86_400_000)
 
-    if (diffMins < 1) return 'Just now'
-    if (diffMins < 60) return `${diffMins}m ago`
-    if (diffHours < 24) return `${diffHours}h ago`
-    if (diffDays < 7) return `${diffDays}d ago`
-    return date.toLocaleDateString()
+    if (diffMins < 1) return m.justNow
+    if (diffMins < 60) return m.minutesAgo(diffMins)
+    if (diffHours < 24) return m.hoursAgo(diffHours)
+    if (diffDays < 7) return m.daysAgo(diffDays)
+    return date.toLocaleDateString(getAppIntlLocale())
   }
 
   if (!isOpen) return null
@@ -113,12 +123,12 @@ export default function ConversationHistorySidebar({
         <div className="flex items-center justify-between p-4 border-b border-white/10">
           <h2 className="text-lg font-semibold text-white flex items-center gap-2">
             <MessageSquare className="w-5 h-5" />
-            Conversations
+            {m.conversations}
           </h2>
           <button
             onClick={onClose}
             className="lg:hidden p-1 hover:bg-white/10 rounded transition-colors"
-            aria-label="Close sidebar"
+            aria-label={m.closeSidebar}
           >
             <ChevronRight className="w-5 h-5 text-white/70" />
           </button>
@@ -132,7 +142,7 @@ export default function ConversationHistorySidebar({
             </div>
           ) : conversations.length === 0 ? (
             <div className="p-4 text-center text-white/50 text-sm">
-              No conversations yet. Save one to get started!
+              {m.noConversations}
             </div>
           ) : (
             <div className="space-y-1 p-2">
@@ -148,19 +158,19 @@ export default function ConversationHistorySidebar({
                 >
                   <div className="flex items-start justify-between gap-2 min-w-0 mb-1">
                     <p className="text-sm font-medium text-white truncate flex-1">
-                      {conv.title || 'Untitled'}
+                      {conv.title || m.untitled}
                     </p>
                     <button
                       onClick={(e) => handleDelete(e, conv.id)}
                       disabled={deletingId === conv.id}
                       className="p-1 hover:bg-red-600/20 rounded opacity-0 group-hover:opacity-100 transition-all disabled:opacity-50"
-                      aria-label="Delete"
+                      aria-label={m.delete}
                     >
                       <Trash2 className="w-4 h-4 text-red-400" />
                     </button>
                   </div>
                   <p className="text-xs text-white/50">
-                    {conv.messageCount} messages · {formatDate(conv.lastMessageAt)}
+                    {m.messages(conv.messageCount)} · {formatDate(conv.lastMessageAt)}
                   </p>
                 </button>
               ))}
@@ -179,7 +189,7 @@ export default function ConversationHistorySidebar({
               {isLoading ? (
                 <Loader2 className="w-4 h-4 animate-spin mx-auto" />
               ) : (
-                'Load More'
+                m.loadMore
               )}
             </button>
           </div>

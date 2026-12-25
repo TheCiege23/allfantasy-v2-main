@@ -2,6 +2,8 @@ import 'server-only'
 
 import { prisma } from '@/lib/prisma'
 import { CHIMMY_DISPLAY_NAME, isChimmyAuthored } from '@/lib/league-chat/chimmyIdentity'
+import { leaguePostText } from '@/lib/league-chat/leaguePostText'
+import { messageLabelEs } from './messageLabel'
 import { toMessagePreview, viewerVisibleMessageWhere } from '@/lib/platform/chat-service'
 import type { ThreadUnread } from './unreadCounts'
 import type { LeagueUnreadTally } from './leagueUnreadTally'
@@ -27,6 +29,32 @@ const nameOf = (person: Person): string => person?.displayName || person?.userna
 const firstLine = (text: string | null): string | null => text?.split('\n')[0]?.trim() || null
 
 const said = (from: string | null, text: string | null): string | null => (text && from ? `${from}: ${text}` : text)
+
+type Line = { en: string | null; es: string | null }
+
+/**
+ * One line of a message, and the same line in Spanish when the app wrote it (`es` is null when it did
+ * not). Both go to the phone, so the list follows the language switch without another read.
+ *
+ * ⚠ THE SPANISH IS MADE FROM THE WHOLE POST AND CUT AFTERWARDS. `leaguePostText` recognises a post by
+ * all of its words, and `toMessagePreview` keeps 90 characters.
+ */
+function lineOf(type: string | null, body: string | null, meta: unknown, bodyEs: string | null = body): Line {
+  const label = toMessagePreview(type, null, meta)
+  if (label) return { en: label, es: messageLabelEs(label) }
+  // The app's own notes mark their title in bold, and this line is plain text.
+  const bold = (meta as Record<string, unknown> | null)?.isSystemMessage === true
+  const line = (text: string | null) => {
+    const first = firstLine(toMessagePreview(type, text, meta))
+    return bold && first ? first.replaceAll('**', '') : first
+  }
+  return { en: line(body), es: bodyEs === body ? null : line(bodyEs) }
+}
+
+const previews = (from: string | null, line: Line): Pick<UnreadPlace, 'preview' | 'previewEs'> => {
+  const es = said(from, line.es)
+  return { preview: said(from, line.en), ...(es ? { previewEs: es } : {}) }
+}
 
 export async function leagueUnreadPlaces(tally: LeagueUnreadTally): Promise<UnreadPlace[]> {
   const leagues = Object.entries(tally.latestByLeague)
@@ -54,17 +82,17 @@ export async function leagueUnreadPlaces(tally: LeagueUnreadTally): Promise<Unre
       : row.type === 'text' || row.type === 'gif' || row.type === 'poll'
         ? typeof meta?.discordAuthorName === 'string' ? meta.discordAuthorName : nameOf(row.user)
         : null
-    const text = meta?.zombieWeeklyUpdate === true
+    const line: Line = meta?.zombieWeeklyUpdate === true
       // Its body can carry money lines a free league's reader never sees (outbreakReport.ts).
-      ? 'Weekly outbreak report'
-      : firstLine(toMessagePreview(row.type, row.message, meta))
+      ? { en: 'Weekly outbreak report', es: messageLabelEs('Weekly outbreak report') }
+      : lineOf(row.type, row.message, meta, row.message && leaguePostText(row.message, meta, 'es'))
     return [{
       kind: 'league',
       id: leagueId,
       name: row.league?.name || 'League chat',
       count: tally.byLeague[leagueId] ?? 0,
       mentions: tally.mentionsByLeague[leagueId] ?? 0,
-      preview: said(from, text),
+      ...previews(from, line),
       at: latest.createdAt.toISOString(),
     }]
   })
@@ -104,7 +132,7 @@ export async function threadUnreadPlaces(userId: string, unread: readonly Thread
     if (!thread) return []
     const latest = thread.messages[0]
     const hidden = (latest?.metadata as Record<string, unknown> | null | undefined)?.hiddenByMod === true
-    const text = latest && !hidden ? firstLine(toMessagePreview(latest.messageType, latest.body, latest.metadata)) : null
+    const line = latest && !hidden ? lineOf(latest.messageType, latest.body, latest.metadata) : { en: null, es: null }
     const people = thread.members.map((m) => nameOf(m.user))
     return [{
       kind: u.threadType,
@@ -113,7 +141,7 @@ export async function threadUnreadPlaces(userId: string, unread: readonly Thread
       count: u.count,
       mentions: u.mentions,
       // In a DM the row's name already says who wrote it.
-      preview: said(u.threadType === 'group' && latest?.sender ? nameOf(latest.sender) : null, text),
+      ...previews(u.threadType === 'group' && latest?.sender ? nameOf(latest.sender) : null, line),
       at: (latest?.createdAt ?? thread.lastMessageAt).toISOString(),
     }]
   })

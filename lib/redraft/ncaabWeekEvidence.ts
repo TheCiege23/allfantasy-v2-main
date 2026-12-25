@@ -13,6 +13,23 @@ const numeric = (s?: string | null) => !!s && /^\d+$/.test(s)
 const record = (v: unknown) => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {}
 const validCount = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0
 
+const SUFFIX = /\s+(JR|SR|II|III|IV|V)\.?$/
+/**
+ * The same person written two ways, for a player already matched on the provider's own id and school.
+ * Our registry drops a "Jr." or keeps a nickname ("Mark Mitchell" for Mark Mitchell Jr., "Will Berg" for
+ * William Berg), and those spellings held a league's week for good. The surname and first initial must
+ * still agree, and two DIFFERENT suffixes are two people.
+ */
+export function sameCollegeName(a?: string | null, b?: string | null) {
+  const x = key(a), y = key(b)
+  if (!x || !y) return false
+  if (x === y) return true
+  const [sx, sy] = [x, y].map(n => n.match(SUFFIX)?.[1])
+  if (sx && sy && sx !== sy) return false
+  const [px, py] = [x, y].map(n => n.replace(SUFFIX, '').split(/\s+/))
+  return px.length > 1 && py.length > 1 && px[0][0] === py[0][0] && px.slice(1).join(' ') === py.slice(1).join(' ')
+}
+
 /** How long after a week ends the provider gets to correct its rounded minutes. */
 export const COLLEGE_MINUTES_SETTLE_MS = 7 * dayMs
 /**
@@ -35,6 +52,11 @@ export const COLLEGE_MINUTES_TOLERANCE = 4
 // league's week for good. Once the provider has had COLLEGE_MINUTES_SETTLE_MS, minutes that are nearly
 // a whole game are accepted, and a player listed with no minutes counts as none. The points must still
 // match the final score exactly.
+//
+// They may match either as listed or as counted from made shots, one way for the whole team. The feed
+// sometimes lists a player's points wrong beside the right shots (2026-12-19: an Arizona player with one
+// made two and 1 point, 80 listed against a final of 81). In the week of 2026-12-13 ten boxes missed the
+// final as listed and counting shots gave it exactly; the boxes really missing somebody still miss.
 export function completeCollegeBox(game: Result, rows: Line[], team: 'home' | 'away', settled = false) {
   if (normalizeGameStatus(game.status) !== 'final' || !game.homeTeam || !game.awayTeam ||
       game.homeTeam === game.awayTeam || !validCount(game.homeScore) || !validCount(game.awayScore) ||
@@ -44,6 +66,7 @@ export function completeCollegeBox(game: Result, rows: Line[], team: 'home' | 'a
   const own = team === 'home' ? 0 : 1
   const minutes = [0, 0]
   let points = 0, participants = 0
+  let shots: number | null = 0
   for (const row of rows) {
     const side = sides.indexOf(row.team ?? '')
     const id = row.providerPlayerId
@@ -58,13 +81,16 @@ export function completeCollegeBox(game: Result, rows: Line[], team: 'home' | 'a
     const played = settled && stats.minutes == null ? 0 : stats.minutes
     if (!validCount(stats.points) || !validCount(played)) return false
     points += stats.points
+    const made = [stats.two_points_made, stats.three_points_made, stats.free_throws_made]
+    shots = shots != null && made.every(validCount) ? shots + 2 * made[0] + 3 * made[1] + made[2] : null
     minutes[side] += played
     if (played > 0) participants++
   }
   const exact = (minutes[own] - 200) / 25
   const nearest = Math.round(exact)
   const overtimes = settled && Math.abs(exact - nearest) * 25 <= COLLEGE_MINUTES_TOLERANCE ? nearest : exact
-  return points === (own ? game.awayScore : game.homeScore) && participants >= 5 &&
+  const final = own ? game.awayScore : game.homeScore
+  return (points === final || shots === final) && participants >= 5 &&
     Number.isInteger(overtimes) && overtimes >= 0 && Math.round((minutes[1 - own] - 200) / 25) === overtimes
 }
 
@@ -128,6 +154,20 @@ export async function classifyCollegeWeek(db: Db, season: number, window: { star
       select: { externalId: true, status: true, homeTeam: true, awayTeam: true, homeScore: true, awayScore: true },
     }),
   ])
+  // The provider reissues a fixture under a new id when it moves or swaps home and away (125 this
+  // season), and waiting for the old copy to prove itself held a week for good. The old copy is set aside
+  // only when the chain ends at a loaded, current fixture between the same schools; otherwise it stands.
+  const currentCopy = (g: ScheduleGame): ScheduleGame => {
+    const walked = new Set<string>()
+    let at: ScheduleGame | undefined = g
+    while (at?.replacedBy && !walked.has(at.gameId)) {
+      walked.add(at.gameId)
+      const next: string = at.replacedBy
+      at = fixtures.find(f => f.gameId === next)
+    }
+    return at && !at.replacedBy &&
+      [at.homeTeamId, at.awayTeamId].sort().join() === [g.homeTeamId, g.awayTeamId].sort().join() ? at : g
+  }
   const inWeek = fixtures.filter(g => week.includes(g.day))
   const teamIds = new Set(catalog.map(p => p.teamId))
   const relevant = inWeek.filter(g => teamIds.has(g.homeTeamId ?? null) || teamIds.has(g.awayTeamId ?? null))
@@ -141,12 +181,17 @@ export async function classifyCollegeWeek(db: Db, season: number, window: { star
   const complete = new Set<string>()
   const settled = now.getTime() >= end.getTime() + COLLEGE_MINUTES_SETTLE_MS
   for (const g of relevant) {
-    const result = results.find(r => r.externalId === g.gameId)
-    if (!result || normalizeGameStatus(g.status) !== 'final' || g.replacedBy) continue
-    const box = lines.filter(row => row.gameId === g.gameId && row.source === 'rolling_insights_live' &&
-      row.gameDate && isoDay(row.gameDate) === g.day)
-    if (completeCollegeBox(result, box, 'home', settled)) complete.add(g.gameId + ':' + g.homeTeamId)
-    if (completeCollegeBox(result, box, 'away', settled)) complete.add(g.gameId + ':' + g.awayTeamId)
+    if (normalizeGameStatus(g.status) !== 'final' || g.replacedBy) continue
+    // One game, whichever copy its score and box were saved under: Butler at Georgia Tech, 2026-12-19,
+    // kept its final score under the replaced id only. Each copy is judged whole, on its own.
+    for (const copy of relevant.filter(c => c.day === g.day && currentCopy(c) === g)) {
+      const result = results.find(r => r.externalId === copy.gameId)
+      if (!result) continue
+      const box = lines.filter(row => row.gameId === copy.gameId && row.source === 'rolling_insights_live' &&
+        row.gameDate && isoDay(row.gameDate) === copy.day)
+      if (completeCollegeBox(result, box, 'home', settled)) complete.add(g.gameId + ':' + copy.homeTeamId)
+      if (completeCollegeBox(result, box, 'away', settled)) complete.add(g.gameId + ':' + copy.awayTeamId)
+    }
   }
   for (const p of missing) {
     const id = p.playerId
@@ -155,7 +200,7 @@ export async function classifyCollegeWeek(db: Db, season: number, window: { star
     const club = key(p.team), name = key(p.playerName)
     if (p.sport !== 'NCAAB' || !player?.teamId || !numeric(player.teamId) || !name || !club ||
         registry.length !== 1 || registry[0].rollingInsightsId !== id ||
-        key(registry[0].canonicalName) !== name || key(player.name) !== name ||
+        !sameCollegeName(registry[0].canonicalName, name) || !sameCollegeName(player.name, name) ||
         key(player.team) !== club || key(registry[0].currentTeam) !== club ||
         lines.some(l => l.playerId === id || l.providerPlayerId === id || l.playerId === registry[0].id)) continue
     const tid = player.teamId
@@ -167,13 +212,16 @@ export async function classifyCollegeWeek(db: Db, season: number, window: { star
     // A result absent from the cached schedule is a contradiction, even on a supposed bye.
     if (results.some(r => r.externalId.split('-').slice(1).includes(tid) &&
         !slate.some(g => g.gameId === r.externalId))) continue
-    if (!slate.length) {
+    const current = slate.filter(g => currentCopy(g) === g)
+    if (!current.length) {
+      // A game that moved out of this week cannot also have been played in it.
+      if (results.some(r => normalizeGameStatus(r.status) === 'final' && slate.some(g => g.gameId === r.externalId))) continue
       const anchored = games.filter(g => !g.replacedBy && ['scheduled', 'final'].includes(normalizeGameStatus(g.status)))
       if (!anchored.some(g => g.day < week[0]) || !anchored.some(g => g.day > week[6])) continue
       verdicts.set(p.sport + '::' + id, 'no_game')
       counts.offWeek++
     } else {
-      if (!slate.every(g => complete.has(g.gameId + ':' + tid))) continue
+      if (!current.every(g => complete.has(g.gameId + ':' + tid))) continue
       verdicts.set(p.sport + '::' + id, 'did_not_play')
       counts.noAppearance++
     }

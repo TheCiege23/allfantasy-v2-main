@@ -69,6 +69,15 @@ beforeEach(() => {
 })
 
 describe('runBestBallDepthCheck', () => {
+  it('writes to somebody who reads Spanish in Spanish', async () => {
+    deps.loadSettings = vi.fn(async () => ({ notifications: getDefaultNotificationPreferences(), chimmy: null, language: 'es' }))
+    await runBestBallDepthCheck({}, deps)
+    expect(vi.mocked(deps.dispatch).mock.calls[0]![0]).toMatchObject({
+      title: 'Best ball: no te queda ningún QB sano en Dynasty BestBall League!',
+      actionLabel: 'Buscar un reemplazo',
+    })
+  })
+
   it('sends one push for a red position, linking to that league’s waivers, and never twice a week', async () => {
     const run = await runBestBallDepthCheck({}, deps)
     expect(run).toMatchObject({ ran: true, outcomes: { sent: 1 } })

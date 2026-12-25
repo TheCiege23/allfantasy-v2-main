@@ -55,6 +55,7 @@ import { resolveEffectiveRedraftWeek } from '@/lib/season-week/effectiveRedraftW
 import { REDRAFT_SEASON_STATUS } from '@/lib/redraft/seasonStatus'
 import { deadlinePassed, deadlinePassedMessage, readDeadlineAt } from './tradeDeadlineTime'
 import { resolveLeagueTradeSettings } from '@/lib/league-trade-engine/tradeSettingsResolver'
+import { normalizeDeadlineWeek } from './leagueDeadlineWeek'
 import { tradeDeadlineCountdown, type TradeDeadlineCountdown } from './tradeDeadlineCountdown'
 import { isPicksOnlyTrade, pickTradeDeadlineFor, pickTradeDeadlinePassed, pickTradeDeadlinePassedMessage, type PickTradeDeadline, type PickTradeDeadlineView } from './pickTradeDeadline'
 
@@ -131,13 +132,7 @@ export async function resolveServerTradeWeek(
   return { inSeason: true, week, seasonId: season.id }
 }
 
-/** A configured deadline week, or null when none is set. Zero and negatives mean "no deadline". */
-export function normalizeDeadlineWeek(value: unknown): number | null {
-  const n = typeof value === 'string' && value.trim() ? Number(value) : value
-  if (typeof n !== 'number' || !Number.isFinite(n)) return null
-  const week = Math.floor(n)
-  return week > 0 ? week : null
-}
+export { normalizeDeadlineWeek }
 
 export type TradeDeadlineVerdict = {
   passed: boolean

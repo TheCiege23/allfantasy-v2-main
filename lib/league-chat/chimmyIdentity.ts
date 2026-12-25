@@ -76,6 +76,18 @@ const CHIMMY_MOMENT_LABELS: Record<ChimmyMomentKind, string> = {
   commissioner_alerts: 'Commissioner notice',
 }
 
+const CHIMMY_MOMENT_LABELS_ES: Record<ChimmyMomentKind, string> = {
+  weekly_awards: 'Premios de la semana',
+  season_recap: 'Resumen de la temporada',
+  playoff_story: 'Historia de los playoffs',
+  trade: 'Opinión del intercambio',
+  close_finish: 'Final apretado',
+  upset: 'Sorpresa',
+  starter_injury: 'Lesión',
+  commissioner_notice: 'Aviso del comisionado',
+  commissioner_alerts: 'Aviso del comisionado',
+}
+
 export function isChimmyMomentKind(value: unknown): value is ChimmyMomentKind {
   return typeof value === 'string' && (CHIMMY_MOMENT_KINDS as readonly string[]).includes(value)
 }
@@ -94,16 +106,16 @@ export function isChimmyAuthored(metadata: unknown): boolean {
 }
 
 /** The moment a Chimmy post was for, when it was one (awards, trade …). */
-function chimmyMomentKindOf(metadata: unknown): ChimmyMomentKind | null {
+export function chimmyMomentKindOf(metadata: unknown): ChimmyMomentKind | null {
   const meta = record(metadata)
   if (!meta || !isChimmyAuthored(meta)) return null
   const kind = record(meta.chimmyMoment)?.kind
   return isChimmyMomentKind(kind) ? kind : null
 }
 
-export function chimmyMomentLabelOf(metadata: unknown): string | null {
+export function chimmyMomentLabelOf(metadata: unknown, language?: string | null): string | null {
   const kind = chimmyMomentKindOf(metadata)
-  return kind ? CHIMMY_MOMENT_LABELS[kind] : null
+  return kind ? (language === 'es' ? CHIMMY_MOMENT_LABELS_ES : CHIMMY_MOMENT_LABELS)[kind] : null
 }
 
 // ─── The per-league switch ──────────────────────────────────────────────────────────────────────

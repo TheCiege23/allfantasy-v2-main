@@ -3,15 +3,15 @@
  *
  * An imported Guilly league is chopped by its provider (./importedLeagueGuard.ts); we only mirror its
  * sync. Nothing records a chop for it — no chop row, no eliminated flag — so everything the app shows
- * about who is out is INFERRED: from the week's scores (a team at 0 while the field scored is out; the
- * single lowest scorer of a completed week is chopped after it — `choppedBefore` in
- * lib/core-app/railMatchups.ts, whose rule this mirrors week by week) and from rosters the provider
- * has emptied. When that inference and the provider disagree, the app is quietly wrong. This says so.
+ * about who is out is INFERRED: from the week's scores (./importedChopTimeline.ts, the one rule every
+ * screen reads) and from rosters the provider has emptied. When that inference and the provider
+ * disagree, the app is quietly wrong. This says so.
  *
  * Pure. The loader is lib/core-app/leagueSync.ts; the card is the league's Sync screen.
  */
 
 import { resolveLeagueStage, type LeagueStageInput } from '@/lib/league-stage/leagueStage'
+import { chopTimeline } from './importedChopTimeline'
 
 export type ImportedGuillyRow = { week: number; rosterId: string; pointsFor: number; matchupId: number | null }
 
@@ -105,47 +105,6 @@ export function importedGuillyWeek(
   return Number(s.current_week) > scored || league.status === 'complete' ? scored + 1 : scored
 }
 
-/**
- * Chops week by week, by the rule the rail uses (railMatchups.ts `choppedBefore`), but keeping the week
- * each team went. A tie at the bottom chops nobody: the provider's tiebreak is not on file.
- */
-export function chopTimeline(rows: ReadonlyArray<ImportedGuillyRow>, currentWeek: number): {
-  chops: Array<{ week: number; rosterIds: string[] }>
-  out: Map<string, number>
-  ties: Array<{ week: number; rosterIds: string[] }>
-} {
-  const out = new Map<string, number>()
-  const chops: Array<{ week: number; rosterIds: string[] }> = []
-  const ties: Array<{ week: number; rosterIds: string[] }> = []
-  const weeks = [...new Set(rows.map((r) => r.week))].filter((w) => w < currentWeek).sort((a, b) => a - b)
-  for (const week of weeks) {
-    const live = rows.filter((r) => r.week === week && !out.has(r.rosterId))
-    const scored = live.filter((r) => r.pointsFor > 0)
-    if (scored.length === 0) continue
-    const goneThisWeek: string[] = []
-    // A team at 0 while the field scored was already out: it went at the end of the week before.
-    for (const r of live) if (r.pointsFor <= 0) { out.set(r.rosterId, week - 1); goneThisWeek.push(r.rosterId) }
-    if (goneThisWeek.length) {
-      const prior = chops.find((c) => c.week === week - 1)
-      if (prior) prior.rosterIds.push(...goneThisWeek.filter((id) => !prior.rosterIds.includes(id)))
-      else chops.push({ week: week - 1, rosterIds: goneThisWeek })
-    }
-    const low = Math.min(...scored.map((r) => r.pointsFor))
-    const lowest = scored.filter((r) => r.pointsFor === low)
-    if (lowest.length === 1) {
-      out.set(lowest[0]!.rosterId, week)
-      const existing = chops.find((c) => c.week === week)
-      if (existing) existing.rosterIds.push(lowest[0]!.rosterId)
-      else chops.push({ week, rosterIds: [lowest[0]!.rosterId] })
-    } else {
-      ties.push({ week, rosterIds: lowest.map((r) => r.rosterId).sort() })
-    }
-  }
-  chops.sort((a, b) => a.week - b.week)
-  for (const c of chops) c.rosterIds.sort()
-  return { chops, out, ties }
-}
-
 function hours(ms: number): string {
   const h = Math.round(ms / 3_600_000)
   return h >= 48 ? `${Math.round(h / 24)} days` : `${h} hours`
@@ -202,16 +161,21 @@ export function assessImportedGuilly(input: ImportedGuillyInput): ImportedGuilly
     findings.push({ code: 'no_scores', severity: 'attention', text: 'No weekly scores are on file, so we cannot tell who has been chopped.' })
   }
 
-  // A team the scores say is out, scoring again later: the provider kept it, so our "out" is wrong.
-  const revived = [...timeline.out.entries()]
-    .filter(([rosterId, week]) => input.rows.some((r) => r.rosterId === rosterId && r.week > week && r.pointsFor > 0))
-    .map(([rosterId]) => rosterId)
-    .sort()
+  // Teams we read as out are scoring in the newest week, while the league is still being decided: the provider may
+  // have brought them back. (Once a season is won, Sleeper scores everyone again, and that is no sign of anything.)
+  const newestWeek = Math.max(0, ...input.rows.filter((r) => r.pointsFor > 0).map((r) => r.week))
+  const undecided = new Set(input.rows.map((r) => r.rosterId)).size - timeline.out.size > 1
+  const revived = input.inSeason && undecided
+    ? [...timeline.out.entries()]
+        .filter(([rosterId, week]) => newestWeek > week && input.rows.some((r) => r.rosterId === rosterId && r.week === newestWeek && r.pointsFor > 0))
+        .map(([rosterId]) => rosterId)
+        .sort()
+    : []
   if (revived.length > 0) {
     findings.push({
       code: 'scored_after_chop',
       severity: 'attention',
-      text: `${revived.length === 1 ? 'A team' : `${revived.length} teams`} we read as chopped scored again in a later week. Our chop view is wrong for ${revived.length === 1 ? 'it' : 'them'}.`,
+      text: `${revived.length === 1 ? 'A team' : `${revived.length} teams`} we read as chopped scored again in week ${newestWeek}. Our chop view may be wrong for ${revived.length === 1 ? 'it' : 'them'}.`,
       rosterIds: revived,
     })
   }

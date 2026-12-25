@@ -5,6 +5,9 @@ import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { X } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
+import { chatErrorText } from '@/lib/chat-core/chatErrorText'
+import { chatListMessages } from '@/lib/core-app/messages/chatList'
+import { messagesFor } from '@/lib/i18n/messages'
 import { initialsFor, safeAvatarUrl } from './chatLayout'
 
 /**
@@ -56,9 +59,9 @@ function toPerson(raw: unknown): PickerPerson | null {
   }
 }
 
-function leagueLine(leagues: string[]): string {
+function leagueLine(leagues: string[], more: (first: string, more: number) => string): string {
   if (leagues.length === 0) return ''
-  return leagues.length === 1 ? leagues[0]! : `${leagues[0]} +${leagues.length - 1} more`
+  return leagues.length === 1 ? leagues[0]! : more(leagues[0]!, leagues.length - 1)
 }
 
 function Face({ name, url }: { name: string; url: string | null }) {
@@ -98,6 +101,7 @@ export function PeoplePicker({
   const isDm = kind === 'dm'
   const { language } = useOptionalLanguage()
   const t = (label: string) => coreUiCopy(label, language)
+  const words = messagesFor(chatListMessages, language)
   const uid = useHydrationSafeId()
   const listId = idPart(uid, 'list')
   const labelId = idPart(uid, 'label')
@@ -301,7 +305,7 @@ export function PeoplePicker({
 
   let note: string | null = null
   if (open && load === 'error') {
-    note = "Couldn't load your league-mates. You can still type a username."
+    note = chatErrorText("Couldn't load your league-mates. You can still type a username.", language)
   } else if (open && load === 'loading' && visible.length === 0) {
     note = t('Finding your league-mates…')
   } else if (open && load === 'ready' && visible.length === 0) {
@@ -337,7 +341,7 @@ export function PeoplePicker({
               <button
                 type="button"
                 className="af-cm-pick-chip-x"
-                aria-label={`Remove ${p.label}`}
+                aria-label={words.removePerson(p.label)}
                 onClick={() => removePick(p.key)}
                 disabled={busy}
               >
@@ -383,7 +387,7 @@ export function PeoplePicker({
 
       {error ? (
         <p className="af-cm-error af-cm-pick-error" role="alert">
-          {error}
+          {chatErrorText(error, language)}
         </p>
       ) : null}
 
@@ -403,7 +407,7 @@ export function PeoplePicker({
               >
                 {visible.map((p, i) => {
                   const picked = pickedNames.has(p.username.toLowerCase())
-                  const leagues = leagueLine(p.sharedLeagues)
+                  const leagues = leagueLine(p.sharedLeagues, words.moreLeagues)
                   return (
                     <li
                       key={p.id}

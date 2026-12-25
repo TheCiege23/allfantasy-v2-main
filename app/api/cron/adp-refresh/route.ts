@@ -41,6 +41,7 @@ import type { ApiChainSport } from "@/lib/workers/api-config"
 import { redactAndCap } from "@/lib/security/redactSecrets"
 import { recordSyncJobRun } from "@/lib/production-health/syncJobRunTelemetry"
 import { ffcHeartbeatFindings } from "@/lib/adp/ffcHeartbeat"
+import { isFantraxAccessRefusal } from "@/lib/league-import/fantrax/accessMessage"
 
 /*
  * 🛑 THIS JOB SUCCEEDS WITHOUT WRITING A ROW ON MOST DAYS, SO ITS OUTPUT TABLE CANNOT BE ITS PULSE.
@@ -66,6 +67,10 @@ async function recordAdpHeartbeat(
 ): Promise<boolean> {
   if (sports) return false
   const ffc = ffcHeartbeatFindings(result.ffcByFormat)
+  const fantraxFailures = Object.entries(result.fantraxBySport ?? {}).flatMap(([sport, stats]) =>
+    stats.ok ? [] : [{ sport, reason: stats.reason }],
+  )
+  const fantraxRefused = fantraxFailures.filter((f) => isFantraxAccessRefusal(f.reason))
   await recordSyncJobRun(
     { jobName: ADP_REFRESH_JOB, trigger: "cron" },
     {
@@ -91,10 +96,11 @@ async function recordAdpHeartbeat(
         // A failed Fantrax feed must be visible here: the rest of the run still writes NFL rows, so the
         // row counts alone would read healthy while those boards quietly went back to name order.
         // Same for MLB and NHL, which read the same Fantrax board.
-        ...Object.entries(result.fantraxBySport ?? {}).flatMap(([sport, stats]) =>
-          stats.ok ? [] : [`Fantrax ${sport} ADP: ${stats.reason}`],
-        ),
+        ...fantraxFailures
+          .filter((f) => !fantraxRefused.includes(f))
+          .map((f) => `Fantrax ${f.sport} ADP: ${f.reason}`),
       ],
+      knownGaps: fantraxRefused.map((f) => `Fantrax ${f.sport} ADP: Fantrax requires API access`),
       metadata: {
         week: result.week,
         season: result.season,

@@ -6,6 +6,7 @@ import { namesAgree } from '@/lib/player-data/getPlayerDataForSurface'
 import { EspnBlockedError } from './espnNcaabFetch'
 import { ESPN_PRO_HEADSHOT_SPORTS, isEspnProHeadshot, type EspnProSport } from './espnProHeadshots'
 import { fetchEspnProRoster, fetchEspnProTeams, type EspnProAthlete, type EspnProTeam } from './espnProRosterFetch'
+import { espnProRosterKey } from './proRosterSnapshot'
 
 /**
  * ESPN current-team headshots for NBA, NHL and MLB players (owner decision 2026-11-27, contracts/espn GAPS E-08).
@@ -23,26 +24,33 @@ import { fetchEspnProRoster, fetchEspnProTeams, type EspnProAthlete, type EspnPr
 const RI_SOURCE = 'rolling_insights'
 const TEAMS_KEY = (sport: EspnProSport) => `espn:pro:teams:${sport}`
 const CURSOR_KEY = (sport: EspnProSport) => `espn:pro:roster-cursor:${sport}`
-const SNAPSHOT_KEY = (sport: EspnProSport, teamId: string) => `espn:pro:roster:${sport}:${teamId}`
 const TEAMS_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const SNAPSHOT_TTL_MS = 30 * 24 * 60 * 60 * 1000
 /** Stop starting a team this close to the deadline: one roster plus its writes. */
 const TEAM_TAIL_MS = 6_000
 
 export type ProRow = { id: string; externalId: string; name: string; number: number | null; status: string | null; imageUrl: string | null }
-export type ProLink = { rowId: string; externalId: string; athleteId: string; headshotUrl: string; currentImageUrl: string | null }
+export type ProLink = { rowId: string; externalId: string; athleteId: string; headshotUrl: string | null; currentImageUrl: string | null }
 
 /**
  * Pure. Athletes with a headshot → the one RI row each is. Ambiguity is refused: a name shared by several rows
  * narrows to active rows, then to the matching jersey; anything still not exactly one is no link. A row claimed
  * by two athletes is refused for both.
+ *
+ * `withoutPhoto` links an athlete ESPN has no photo of too, for his id alone, and only when his jersey number agrees as
+ * well. NBA only: a college prospect finds his NBA player by that id (lib/devy/nbaProLink.ts), and a new undrafted
+ * signing is the one most likely to have no photo yet.
  */
-export function matchProAthletes(athletes: readonly EspnProAthlete[], rows: readonly ProRow[]): { links: ProLink[]; refused: number; noCandidate: number } {
+export function matchProAthletes(
+  athletes: readonly EspnProAthlete[],
+  rows: readonly ProRow[],
+  opts: { withoutPhoto?: boolean } = {},
+): { links: ProLink[]; refused: number; noCandidate: number } {
   const byRow = new Map<string, ProLink[]>()
   let refused = 0
   let noCandidate = 0
   for (const a of athletes) {
-    if (!a.headshotUrl) continue
+    if (!a.headshotUrl && !opts.withoutPhoto) continue
     let cands = rows.filter((r) => namesAgree(r.name, a.fullName))
     if (cands.length === 0) {
       noCandidate++
@@ -52,7 +60,7 @@ export function matchProAthletes(athletes: readonly EspnProAthlete[], rows: read
       const active = cands.filter((r) => String(r.status ?? '').toUpperCase() === 'ACT')
       if (active.length > 0) cands = active
     }
-    if (cands.length > 1 && a.jersey) cands = cands.filter((r) => r.number != null && String(r.number) === a.jersey)
+    if ((cands.length > 1 && a.jersey) || !a.headshotUrl) cands = cands.filter((r) => r.number != null && String(r.number) === a.jersey)
     if (cands.length !== 1) {
       refused++
       continue
@@ -144,7 +152,7 @@ export async function syncEspnProHeadshots(opts: { deadlineAt: number; teamsPerS
         athletes = roster.athletes
         const data = toPrismaJsonInput({ sport, teamId: team.id, team: team.abbreviation, seasonYear: roster.seasonYear, observedAt: now.toISOString(), athletes })
         const expiresAt = new Date(now.getTime() + SNAPSHOT_TTL_MS)
-        const cacheKey = SNAPSHOT_KEY(sport, team.id)
+        const cacheKey = espnProRosterKey(sport, team.id)
         await prisma.sportsDataCache.upsert({ where: { cacheKey }, create: { cacheKey, data, expiresAt }, update: { data, expiresAt } })
       } catch (err) {
         if (err instanceof EspnBlockedError) {
@@ -157,13 +165,13 @@ export async function syncEspnProHeadshots(opts: { deadlineAt: number; teamsPerS
       }
       tally.teamsFetched++
       tally.athletes += athletes.length
-      const { links, refused, noCandidate } = matchProAthletes(athletes, rows)
+      const { links, refused, noCandidate } = matchProAthletes(athletes, rows, { withoutPhoto: sport === 'NBA' })
       tally.linked += links.length
       tally.refused += refused
       tally.noCandidate += noCandidate
       for (const link of links) {
         try {
-          if (link.currentImageUrl !== link.headshotUrl && replaceableRowPhoto(link.currentImageUrl)) {
+          if (link.headshotUrl && link.currentImageUrl !== link.headshotUrl && replaceableRowPhoto(link.currentImageUrl)) {
             await prisma.sportsPlayer.update({ where: { id: link.rowId }, data: { imageUrl: link.headshotUrl } })
             tally.photosWritten++
           }

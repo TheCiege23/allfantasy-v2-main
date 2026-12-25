@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, type ReactNode } from 'react'
+import { afterPageLoad } from '@/lib/core-app/afterPageLoad'
 import { CARD_USE_COOKIE, parseCardUsage, recordCardUse, serializeCardUsage } from '@/lib/core-app/homeCardOrder'
 
 /**
@@ -138,12 +139,13 @@ export function HomeActivity({ children }: { children: ReactNode }) {
 
 /**
  * Warms the destinations the server predicted (the most urgent league, the screen its top decision
- * points at, notifications when some are unread…), one at a time, after the page has finished
- * loading and the browser is idle.
+ * points at, notifications when some are unread…), one at a time, once nothing is still loading.
  *
- * ⚠ AFTER `load`, NOT ON MOUNT. The home's own cards are still streaming when this mounts; a
- * prefetch then competes with them on the same server and makes the page the reader is looking at
- * slower, to speed up one they may never open.
+ * ⚠ ONE AT A TIME, AND NEVER BESIDE A SCREEN THE READER IS WAITING FOR. Each target is a whole page
+ * rendered by the same server thread. They used to start 800 ms apart, and at once when the home was
+ * opened from inside the app, because a document that is already complete has no `load` event to wait
+ * for: two or three pages nobody had asked for, rendering beside the home itself. `afterPageLoad`
+ * watches the router's own requests, a prefetch included, so each waits for the one before it.
  *
  * ⚠ DOES NOTHING IN `next dev` — Next disables prefetching there entirely, so a dev-server probe
  * shows zero requests whether this works or not. Verify the decisions in a unit test, not a network
@@ -155,38 +157,23 @@ export function HomePrefetch({ targets }: { targets: string[] }) {
 
   useEffect(() => {
     const list = key ? key.split('|').filter(isCoreHref) : []
-    if (list.length === 0) return
-    let cancelled = false
-    const timers: number[] = []
-
-    const run = () => {
-      if (cancelled || !connectionAllowsPrefetch()) return
-      list.forEach((href, index) => {
-        timers.push(
-          window.setTimeout(() => {
-            if (cancelled || document.visibilityState !== 'visible') return
-            try {
-              router.prefetch(href)
-            } catch {
-              // optimisation only
-            }
-          }, index * 800),
-        )
+    let cancel = () => {}
+    const warm = (index: number) => {
+      if (index >= list.length) return
+      cancel = afterPageLoad(() => {
+        if (!connectionAllowsPrefetch()) return
+        if (document.visibilityState === 'visible') {
+          try {
+            router.prefetch(list[index])
+          } catch {
+            // optimisation only
+          }
+        }
+        warm(index + 1)
       })
     }
-    const idle = () => {
-      const w = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }
-      if (w.requestIdleCallback) w.requestIdleCallback(run, { timeout: 4000 })
-      else timers.push(window.setTimeout(run, 1500))
-    }
-
-    if (document.readyState === 'complete') idle()
-    else window.addEventListener('load', idle, { once: true })
-    return () => {
-      cancelled = true
-      window.removeEventListener('load', idle)
-      for (const t of timers) window.clearTimeout(t)
-    }
+    warm(0)
+    return () => cancel()
   }, [key, router])
 
   return null

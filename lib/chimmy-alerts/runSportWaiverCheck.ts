@@ -306,7 +306,7 @@ export async function runSportWaiverCheck(
       }
       const recent = await deps.recentlyNamed(recentSportWaiverClaimKeys(day, userId))
       const picks = combineSportPicks(bySport, recent)
-      const message = renderSportWaiverCheck(picks, { baseUrl: deps.baseUrl() })
+      const message = renderSportWaiverCheck(picks, { baseUrl: deps.baseUrl(), language: settings.language })
       if (!message) {
         tally('repeat_only')
         continue
@@ -330,7 +330,7 @@ export async function runSportWaiverCheck(
         title: message.title,
         body: message.body,
         actionHref: message.actionHref,
-        actionLabel: 'Review pickup',
+        actionLabel: message.actionLabel,
         leagueId: picks.length === 1 ? picks[0]!.leagueId : null,
         severity: 'medium',
         meta: {

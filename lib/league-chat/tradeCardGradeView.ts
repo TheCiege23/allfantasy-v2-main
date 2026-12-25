@@ -9,7 +9,10 @@
  * whenever the one grade can be read, the card carries both teams' letters and the message is worded
  * FROM them. The market take remains only for a trade that has no grade at all to read.
  */
+import { tradeCardMessages } from '@/lib/core-app/messages/chatActivity'
+import { gradeReasonCopy } from '@/lib/core-app/gradeReasonCopy'
 import { gradeMoment, type GradeMomentInput } from '@/lib/decision-os/trade/gradeMoment'
+import { messagesFor } from '@/lib/i18n/messages'
 
 export type TradeCardGrade =
   | {
@@ -80,15 +83,23 @@ function rank(letter: string): number {
 /** When the card's letters were taken, in the `gradeMoment` words every completed-trade surface uses. */
 export function tradeCardGradeBasisLabel(
   grade: { basis: 'today' | 'at-proposal' | 'first-graded' } & GradeMomentInput,
+  language?: string | null,
 ): string {
-  if (grade.basis === 'at-proposal') return 'graded when it was proposed'
-  return `on this league's values ${gradeMoment(grade.basis === 'first-graded' ? grade : null)}`
+  const m = messagesFor(tradeCardMessages, language)
+  if (grade.basis === 'at-proposal') return m.basisProposed
+  return m.basisValues(gradeMoment(grade.basis === 'first-graded' ? grade : null, language))
 }
 
 /** "Casey D · Jordan B" — both letters, the card's first side first. */
-export function tradeCardGradeLine(manager: string, partner: string | null | undefined, grade: TradeCardGrade): string {
-  if (!grade.graded) return `Not graded: ${grade.reason}`
-  return `${manager} ${grade.letter} · ${partner || 'their trade partner'} ${grade.partnerLetter}`
+export function tradeCardGradeLine(
+  manager: string,
+  partner: string | null | undefined,
+  grade: TradeCardGrade,
+  language?: string | null,
+): string {
+  const m = messagesFor(tradeCardMessages, language)
+  if (!grade.graded) return m.notGraded(gradeReasonCopy(grade.reason, language))
+  return `${manager} ${grade.letter} · ${partner || m.theirPartner} ${grade.partnerLetter}`
 }
 
 /**

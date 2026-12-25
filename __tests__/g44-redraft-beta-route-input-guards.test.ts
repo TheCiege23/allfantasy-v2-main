@@ -25,6 +25,9 @@ const prismaMock = {
   redraftRoster: {
     findFirst: vi.fn(),
   },
+  league: {
+    findUnique: vi.fn(async () => ({ sport: 'NFL', leagueType: 'redraft', leagueVariant: null, isDynasty: false })),
+  },
 }
 
 vi.mock('next-auth', () => ({

@@ -11,6 +11,7 @@ import {
   rosterContainsPlayer,
 } from './roster-utils'
 import { countTowardRosterLimit, importedIrOverflow, leagueRosterLimit } from '@/lib/league/rosterLimit'
+import { positionLimitRefusal } from '@/lib/league/positionLimitsServer'
 import { onWaiverRunComplete } from './run-hooks'
 import { getSpecialtySpecByVariant } from '@/lib/specialty-league/registry'
 import { isWaiverFrozenForRoster } from '@/lib/survivor/SurvivorEffectEngine'
@@ -99,6 +100,7 @@ function outcomeFromFailureMessage(msg: string): WaiverClaimOutcomeCode {
   if (m.includes('insufficient faab')) return 'insufficient_faab'
   if (m.includes('no longer available')) return 'player_no_longer_available'
   if (m.includes('frozen')) return 'blocked_by_lineup_lock'
+  if (m.startsWith('position limit:')) return 'blocked_by_position_limit'
   if (m.includes('roster full') || m.includes('drop player not on roster')) return 'invalid_due_to_roster'
   return 'failed'
 }
@@ -767,6 +769,12 @@ async function processWaiverClaimsForLeagueLocked(
 
     let newPlayerData = addPlayerToRosterData(roster.playerData, addId)
     if (dropId) newPlayerData = removePlayerFromRosterData(newPlayerData, dropId)
+    // The position limit again, now: an earlier claim in this run, or a trade since, may have filled the spot.
+    const overPosition = await positionLimitRefusal(league, roster.playerData, newPlayerData)
+    if (overPosition) {
+      await pushFail(overPosition)
+      continue
+    }
     const priorityBefore = roster.waiverPriority ?? null
     /** Rolling: winner moves to the back of the line (max priority + 1). Standard: order is fixed for the period. */
     const isRolling = waiverType === 'rolling'

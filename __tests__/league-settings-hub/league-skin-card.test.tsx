@@ -109,10 +109,30 @@ describe('the League skin card on League Setup', () => {
     expect(window.localStorage.getItem(LEAGUE_SKINS_HIDDEN_STORAGE_KEY)).toBeNull()
   })
 
-  it('an imported league has no card, and neither does one whose look could not be read', () => {
-    const imported = render(<LeagueSettingsHubView data={makeData(true, CYBERPUNK, 'Sleeper')} cb={cb()} />)
-    expect(card(imported.container)).toBeNull()
-    imported.unmount()
+  it('🛑 an imported league has the same card, and its picker opens there: it has no editor to open', () => {
+    const c = cb()
+    const { container } = render(
+      <LeagueSettingsHubView data={makeData(true, CYBERPUNK, 'Sleeper')} cb={c} slots={{ leagueSkin: <div data-testid="fake-picker" /> }} />,
+    )
+    expect(container.querySelector('#af-lsh-panel section.af-lsh-card')?.id).toBe('af-lsh-skin')
+    expect(screen.getByTestId('league-settings-skin-now').textContent).toBe('CyberpunkEveryone in the league sees this look.')
+    expect(screen.queryByTestId('fake-picker')).toBeNull()
+    fireEvent.click(within(card(container)).getByRole('button', { name: 'Change skin' }))
+    expect(within(card(container)).getByTestId('fake-picker')).toBeTruthy()
+    expect(screen.queryByTestId('league-settings-skin-now')).toBeNull()
+    expect(c.onOpenEditor).not.toHaveBeenCalled()
+    fireEvent.click(within(card(container)).getByRole('button', { name: 'Done' }))
+    expect(screen.getByTestId('league-settings-skin-now')).toBeTruthy()
+  })
+
+  it('a member of an imported league cannot change it, and can turn skins off for themselves', () => {
+    const { container } = render(<LeagueSettingsHubView data={makeData(false, CYBERPUNK, 'Sleeper')} cb={cb()} />)
+    expect(within(card(container)).queryByRole('button', { name: 'Change skin' })).toBeNull()
+    fireEvent.click(within(card(container)).getByRole('switch', { name: 'Show league skins' }))
+    expect(window.localStorage.getItem(LEAGUE_SKINS_HIDDEN_STORAGE_KEY)).toBe('1')
+  })
+
+  it('a league whose look could not be read has no card', () => {
     const unknown = render(<LeagueSettingsHubView data={makeData(true, null)} cb={cb()} />)
     expect(card(unknown.container)).toBeNull()
   })
@@ -214,15 +234,17 @@ describe('the picker page', () => {
 
 describe('the live settings page', () => {
   let skin: string | undefined
+  let picked: string | null
   const league = { id: 'L1', name: 'Kingdom North', platform: 'allfantasy', sport: 'NFL', season: 2026, leagueSize: 12, leagueType: 'redraft', settings: { af_league_skin: 'noir' } }
   const show = (extra: Record<string, unknown> = {}) =>
     render(<LeagueSettingsHub league={{ ...league, ...extra } as never} userId="u1" isHeadCommissioner initialTab="setup" onOpenEditor={() => {}} inlineEditor={editor()} />)
 
   beforeEach(() => {
     skin = 'cyberpunk'
+    picked = null
     vi.stubGlobal('fetch', vi.fn(async (input: string) =>
       String(input).startsWith('/api/league/settings?')
-        ? new Response(JSON.stringify({ canEdit: true, settingsSnapshot: skin ? { af_league_skin: skin } : {}, league: { id: 'L1', name: 'Kingdom North', sport: 'NFL', season: 2026, teamCount: 12, teams: [] }, settings: {} }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+        ? new Response(JSON.stringify({ canEdit: true, pickedLeagueSkin: picked, settingsSnapshot: skin ? { af_league_skin: skin } : {}, league: { id: 'L1', name: 'Kingdom North', sport: 'NFL', season: 2026, teamCount: 12, teams: [] }, settings: {} }), { status: 200, headers: { 'Content-Type': 'application/json' } })
         : new Response('{}', { status: 404 })))
   })
 
@@ -235,9 +257,10 @@ describe('the live settings page', () => {
     await waitFor(() => expect(screen.getByTestId('league-settings-skin-now').textContent).toContain('Synthwave sunset'))
   })
 
-  it('an imported league keeps its look out of settings: a sync from its host would erase it', async () => {
-    const { container } = show({ platform: 'sleeper' })
-    await waitFor(() => expect(container.querySelector('#af-lsh-general')).toBeTruthy())
-    expect(card(container)).toBeNull()
+  it('🛑 an imported league shows the skin it wears, even one picked on the commissioner’s own copy of it', async () => {
+    skin = undefined
+    picked = 'deep-space'
+    show({ platform: 'sleeper', settings: {} })
+    await waitFor(() => expect(screen.getByTestId('league-settings-skin-now').textContent).toContain('Deep space'))
   })
 })

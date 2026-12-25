@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { isTournamentCoCommissioner } from '@/lib/league/tournamentCoCommissioners'
 import { assertLeagueMember } from '@/lib/league/league-access'
+import { isDraftPickTradingAllowed } from '@/lib/league-trade-engine/tradeSettingsResolver'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,6 +32,8 @@ export async function GET(req: NextRequest) {
         tradeReviewHours: true,
         tradeDeadlineWeek: true,
         draftPickTrading: true,
+        leagueType: true,
+        leagueVariant: true,
         userId: true,
         settings: true,
         teams: { where: { claimedByUserId: userId }, select: { isCommissioner: true, isCoCommissioner: true } },
@@ -57,7 +60,8 @@ export async function GET(req: NextRequest) {
     settings: {
       tradeReviewHours: league?.tradeReviewHours ?? 48,
       tradeDeadlineWeek: league?.tradeDeadlineWeek ?? null,
-      draftPickTrading: league?.draftPickTrading ?? false,
+      // What a trade here may hold. A Pirate League trades picks in the draft room only.
+      draftPickTrading: Boolean(league?.draftPickTrading && isDraftPickTradingAllowed(league)),
       commissionerTradeReviewType: extended?.commissionerTradeReviewType ?? 'commissioner',
     },
     faabByRosterId,

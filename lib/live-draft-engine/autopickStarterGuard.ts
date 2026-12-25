@@ -14,7 +14,8 @@
  * exactly as before.
  */
 import { getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-template-payload'
-import { c2cStartupDraftSide, isDevyCollegeDraft } from '@/lib/draft-defaults/startupCollegeDraft'
+import { loadDraftPositionRule } from '@/lib/live-draft-engine/draftPositionLimits'
+import { c2cStartupDraftSide, draftRoundSide, isDevyCollegeDraft, isDevyCollegeRound } from '@/lib/draft-defaults/startupCollegeDraft'
 import {
   fitsOpenStarterSlot,
   mustFillStarter,
@@ -27,11 +28,13 @@ type StarterGuard = {
   /** True when this pick must fill an open starting spot. */
   mustFill: boolean
   open: StarterSlotNeed[]
-  /** Whether a player at `position` may be taken for this pick. Always true when not forced. */
+  /** Whether a player at `position` may be taken for this pick: it fits a forced spot, and the league's position limits. */
   allows: (position: string | null | undefined) => boolean
+  /** The position-limit half on its own (./draftPositionLimits.ts). Always true in a league with none. */
+  withinLimits: (position: string | null | undefined) => boolean
 }
 
-const OPEN_GUARD: StarterGuard = { mustFill: false, open: [], allows: () => true }
+const OPEN_GUARD: StarterGuard = { mustFill: false, open: [], allows: () => true, withinLimits: () => true }
 
 /** A draft session, as far as the guard reads it. */
 export type StarterGuardSession = { draftModeLabel?: string | null; devyConfig?: unknown; c2cConfig?: unknown }
@@ -47,10 +50,16 @@ const isCampusSlot = (slot: { slotName?: string | null }) => String(slot.slotNam
  * pro draft allowed nine of them where the pro lineup takes four, and with eight campus spots always "open"
  * the last pick was never forced to be the missing starter. A college center, likewise, was seated at the
  * pro C before the campus one. Measured on the templates creation writes (2026-12-22). The pro draft now reads
- * the pro slots and the college draft the campus slots. Every other draft reads the template as it is.
+ * the pro slots and the college draft the campus slots. One merged C2C draft fills each lineup from its own rounds, so
+ * it reads the slots of the `round` on the clock. Every other draft reads the template as it is.
  */
-export function templateSlotsForDraft<T extends { slotName?: string | null }>(slots: readonly T[], session?: StarterGuardSession | null): readonly T[] {
-  const side = c2cStartupDraftSide(session)
+export function templateSlotsForDraft<T extends { slotName?: string | null }>(
+  slots: readonly T[],
+  session?: StarterGuardSession | null,
+  round?: number,
+): readonly T[] {
+  const mergedC2C = round != null && (session?.c2cConfig as { enabled?: unknown } | null | undefined)?.enabled === true
+  const side = c2cStartupDraftSide(session) ?? (mergedC2C ? draftRoundSide(session, round) : null)
   if (!side) return slots
   return slots.filter((slot) => isCampusSlot(slot) === (side === 'college'))
 }
@@ -60,12 +69,13 @@ export function starterGuardFor(
   templateSlots: Parameters<typeof starterSlotsFromTemplate>[0] | null | undefined,
   ownPositions: readonly string[],
   rounds: number,
+  withinLimits: StarterGuard['withinLimits'] = OPEN_GUARD.withinLimits,
 ): StarterGuard {
-  if (!templateSlots || !Number.isFinite(rounds) || rounds <= 0) return OPEN_GUARD
+  if (!templateSlots || !Number.isFinite(rounds) || rounds <= 0) return { ...OPEN_GUARD, allows: withinLimits, withinLimits }
   const open = openStarterSlots(starterSlotsFromTemplate(templateSlots), ownPositions)
   const mustFill = mustFillStarter(open, rounds - ownPositions.length)
-  if (!mustFill) return { mustFill: false, open, allows: () => true }
-  return { mustFill: true, open, allows: (position) => fitsOpenStarterSlot(String(position ?? ''), open) }
+  if (!mustFill) return { mustFill: false, open, allows: withinLimits, withinLimits }
+  return { mustFill: true, open, allows: (position) => fitsOpenStarterSlot(String(position ?? ''), open) && withinLimits(position), withinLimits }
 }
 
 /**
@@ -76,24 +86,42 @@ export function starterGuardFor(
  * spots made it bite from the first pick, and a college "G" fits no G slot (PG/SG) and a college "F" no
  * F slot (SF/PF). Only centers were allowed, so auto-pick took every center by name and a manager's
  * queued guard was skipped. That draft gets no guard.
+ *
+ * 🛑 AND PASS THE TURN FOR A MERGED DRAFT. Its last rounds are college-only, so counting them as picks left for the pro
+ * lineup meant the guard never bit until the pro rounds were over: a team could leave a merged draft with no quarterback.
+ * With the turn, each side is guarded by its own rounds, its own picks and its own spots.
  */
 export async function loadStarterGuard(
   leagueId: string,
   ownPositions: readonly string[],
   rounds: number,
   session?: StarterGuardSession | null,
+  /** The round on the clock, and the round each of `ownPositions` was drafted in. */
+  turn?: { round: number; ownRounds: readonly number[] },
 ): Promise<StarterGuard> {
-  if (isDevyCollegeDraft(session)) return OPEN_GUARD
-  const template = (await getLeagueDraftTemplatePayload(leagueId).catch(() => null))?.template
-  return starterGuardFor(template?.slots ? templateSlotsForDraft(template.slots, session) : template?.slots, ownPositions, rounds)
+  if (isDevyCollegeDraft(session) || (turn && isDevyCollegeRound(session, turn.round))) return OPEN_GUARD
+  const [payload, positionRule] = await Promise.all([
+    getLeagueDraftTemplatePayload(leagueId).catch(() => null),
+    loadDraftPositionRule(leagueId).catch(() => null),
+  ])
+  const template = payload?.template
+  const slots = template?.slots ? templateSlotsForDraft(template.slots, session, turn?.round) : template?.slots
+  // Null in every draft with college rounds (./draftPositionLimits.ts), so no college pick is ever counted here.
+  const withinLimits = positionRule ? (position: string | null | undefined) => positionRule.allows(ownPositions, position) : undefined
+  const side = turn ? draftRoundSide(session, turn.round) : null
+  if (!turn || !side) return starterGuardFor(slots, ownPositions, rounds, withinLimits)
+  const sideRounds = Array.from({ length: Math.max(0, Math.floor(rounds) || 0) }, (_, i) => i + 1).filter((r) => draftRoundSide(session, r) === side)
+  return starterGuardFor(slots, ownPositions.filter((_, i) => draftRoundSide(session, turn.ownRounds[i] ?? 0) === side), sideRounds.length, withinLimits)
 }
 
 /**
- * Keep only the candidates the guard allows — unless none would remain, in which case keep them all:
- * a forced pick with no eligible player left must still be a pick, never a stalled draft.
+ * Keep only the candidates the guard allows. When none would remain, keep those inside the position limits,
+ * and when that leaves nobody either, keep them all: a pick with no eligible player left must still be a pick,
+ * never a stalled draft.
  */
 export function guardCandidates<T>(guard: StarterGuard, candidates: readonly T[], positionOf: (c: T) => string | null | undefined): T[] {
-  if (!guard.mustFill) return [...candidates]
   const allowed = candidates.filter((c) => guard.allows(positionOf(c)))
-  return allowed.length > 0 ? allowed : [...candidates]
+  if (allowed.length > 0) return allowed
+  const withinLimits = candidates.filter((c) => guard.withinLimits(positionOf(c)))
+  return withinLimits.length > 0 ? withinLimits : [...candidates]
 }

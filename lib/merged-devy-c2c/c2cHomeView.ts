@@ -3,6 +3,7 @@
  * The summary route reads `DevyRights`, `DevyPlayer`, `C2CScoringLog` and the C2C standings; this
  * file only arranges those rows. No scoring rule lives here.
  */
+import { turnedProLabel } from '@/lib/devy/types'
 
 type C2CRightRow = {
   id: string
@@ -18,6 +19,7 @@ type C2CPlayerRow = {
   school: string
   classYear?: number | null
   draftEligibleYear?: number | null
+  draftStatus?: string | null
 }
 
 type C2CScoreRow = { devyPlayerId: string; season: number; week: number; points: number }
@@ -108,7 +110,8 @@ export function graduatingRights(rights: C2CRightRow[], players: C2CPlayerRow[],
     const p = byId.get(r.devyPlayerId)
     if (!p) continue
     if (LEAVING[r.state]) {
-      out.push({ rightsId: r.id, name: p.name, position: p.position, status: LEAVING[r.state], order: 0 })
+      const status = r.state === 'DRAFTED_RIGHTS_HELD' ? turnedProLabel(p.draftStatus) : LEAVING[r.state]
+      out.push({ rightsId: r.id, name: p.name, position: p.position, status, order: 0 })
     } else if (r.state !== 'PROMOTED_TO_PRO' && r.state !== 'RIGHTS_EXPIRED' && p.draftEligibleYear != null && p.draftEligibleYear <= seasonYear + 1) {
       out.push({ rightsId: r.id, name: p.name, position: p.position, status: `Draft-eligible ${p.draftEligibleYear}`, order: 1 })
     }

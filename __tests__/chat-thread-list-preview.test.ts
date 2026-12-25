@@ -316,7 +316,13 @@ describe('what the row needs', () => {
       db.messages = [message('dm1', 'jo', 'x', 10, over)]
       const { dm1 } = await listById()
       expect(dm1.context?.lastMessagePreview, JSON.stringify(over)).toBe(label)
+      expect(dm1.context?.lastMessagePreviewEs ?? null, JSON.stringify(over)).toBe(label === 'Photo' ? 'Foto' : null)
     }
+  })
+
+  it('sends no Spanish for what a person wrote, even the word "Photo"', async () => {
+    db.messages = [message('dm1', 'jo', 'Photo', 10)]
+    expect((await listById()).dm1.context).toMatchObject({ lastMessagePreview: 'Photo', lastMessagePreviewEs: null })
   })
 
   it('carries up to three OTHER members with display name, then username, then "Manager" — and never email', async () => {

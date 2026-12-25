@@ -2,6 +2,9 @@
 
 import { useRef, useState } from 'react'
 import { Share2 } from 'lucide-react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
+import { recapCardMessages } from '@/lib/core-app/messages/chatActivity'
 import { buildRecapShareText, tagRecapInviteLink } from '@/lib/league-chat/recapShare'
 import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
 import { RECAP_SHARE } from '@/lib/analytics/eventNames'
@@ -27,9 +30,12 @@ export function RecapShareButton({
 }: {
   leagueId: string
   leagueName?: string | null
+  /** The stored recap, in English: its closing line is taken off before anything is translated. */
   recap: string
   className?: string
 }) {
+  const m = useMessages(recapCardMessages)
+  const { language } = useOptionalLanguage()
   const [state, setState] = useState<'idle' | 'busy' | 'copied' | 'shared' | 'failed'>('idle')
   const link = useRef<string | null | undefined>(undefined)
 
@@ -50,7 +56,7 @@ export function RecapShareButton({
     setState('busy')
     sendProductAnalyticsBeacon(RECAP_SHARE.TAP, { leagueId })
     const invite = await inviteLink()
-    const text = buildRecapShareText(recap, invite)
+    const text = buildRecapShareText(recap, invite, language)
     /* How the tap ended — the share sheet itself reports nothing back, so this is all we will know. */
     const done = (outcome: 'shared' | 'copied' | 'cancelled' | 'failed') => {
       sendProductAnalyticsBeacon(RECAP_SHARE.DONE, { leagueId, outcome, hasLink: Boolean(invite) })
@@ -59,7 +65,7 @@ export function RecapShareButton({
     const nav = typeof navigator !== 'undefined' ? navigator : null
     if (nav && typeof nav.share === 'function') {
       try {
-        await nav.share({ title: leagueName ? `${leagueName} recap` : 'Weekly recap', text })
+        await nav.share({ title: leagueName ? m.recapTitle(leagueName) : m.recapTitleBare, text })
         done('shared')
         return
       } catch (err) {
@@ -82,14 +88,14 @@ export function RecapShareButton({
 
   const label =
     state === 'busy'
-      ? 'Getting your invite link…'
+      ? m.gettingLink
       : state === 'copied'
-        ? 'Copied — paste it in your league’s group chat'
+        ? m.copied
         : state === 'shared'
-          ? 'Shared'
+          ? m.shared
           : state === 'failed'
-            ? 'Could not share — try again'
-            : 'Share with your league'
+            ? m.failed
+            : m.share
 
   return (
     <button

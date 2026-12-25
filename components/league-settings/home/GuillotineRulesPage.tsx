@@ -24,6 +24,7 @@ import { RULES_PRESETS, applyRulesPreset, type PresetResult, type RulesPresetId 
 import { NFL_BYE_HEAVY_WEEKS, applyChaosWeek, applyDoubleChopWeeks, isCollegeSport, suggestDoubleChopWeeks, type ChaosWeekMode } from '@/lib/guillotine/doubleChopSuggestions'
 import { DEFAULT_REDEMPTION, REDEMPTION_LOOKBACK_CHOICES, REDEMPTION_RETURNING_CHOICES, REENTRY_PICK_SECONDS_CHOICES, describeRedemption, firstRedemptionWeek } from '@/lib/guillotine/redemption'
 import { CHOP_AUCTION_DELAY_CHOICES, CHOP_AUCTION_MINUTES_CHOICES, DEFAULT_CHOP_AUCTION, describeChopAuction } from '@/lib/guillotine/chopAuction'
+import { SettingsSaveRow } from '@/components/league-settings/home/SettingsSaveRow'
 import {
   MAX_ROSTER_CHANGES,
   MAX_SPOTS_PER_CHANGE,
@@ -119,11 +120,6 @@ function WipeoutPreview({ calendar }: { calendar: CalendarFitInput }) {
       <p className="text-[12px] text-white/60">All {calendar.teamCount} teams play to week {calendar.endWeek}. The most points over the season wins.</p>
     </div>
   )
-}
-
-/** Sticky footer for the Save button (it lived in the old settings list's file, removed 2026-12-02). */
-function SettingsSubPageFooter({ children }: { children: ReactNode }) {
-  return <div className="lsh-footer">{children}</div>
 }
 
 export function GuillotineRulesPage({
@@ -1395,13 +1391,13 @@ export function GuillotineRulesPage({
         </div>
       </Group>
 
-      {error && <p role="alert" className="text-[12px] text-red-300" data-testid="guillotine-rules-error">{t(error)}</p>}
-      {ok && <p role="status" className="text-[12px] text-emerald-300" data-testid="guillotine-rules-saved">{t('✓ Saved. These rules apply from the next chop.')}</p>}
-      <SettingsSubPageFooter>
+      <SettingsSaveRow className="space-y-2" active={dirty || saving || Boolean(error) || Boolean(ok)}>
+        {error && <p role="alert" className="text-[12px] text-red-300" data-testid="guillotine-rules-error">{t(error)}</p>}
+        {ok && <p role="status" className="text-[12px] text-emerald-300" data-testid="guillotine-rules-saved">{t('✓ Saved. These rules apply from the next chop.')}</p>}
         <button type="button" className="lsh-primary" disabled={!dirty || saving || !firstWeekValid || Boolean(rosterBlocked)} onClick={() => void submit()} data-testid="lsh-save">
           {saving ? 'Saving…' : t('Save Guilly rules')}
         </button>
-      </SettingsSubPageFooter>
+      </SettingsSaveRow>
     </div>
   )
 }

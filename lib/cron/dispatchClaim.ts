@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/prisma'
 
 /**
- * The record of which daily cron jobs have been sent, kept for `scripts/cron-dispatch.mjs`.
+ * The record of which daily and every-few-hours cron jobs have been sent, kept for `scripts/cron-dispatch.mjs`.
  *
  * WHY THE WORKER KEEPS IT. `allfantasy-cron` redeploys on most cron changes and forgets everything it
  * knew: jobs still waiting on a schedule were never sent, and a daily one lost the day. A restarted
@@ -14,8 +14,11 @@ import { prisma } from '@/lib/prisma'
  * other "sent once" records, and its expired rows are purged by `reap-sync-runs`.
  */
 const PREFIX = 'cron-dispatch:v1:'
-/** When claims started being kept. `createdAt` is the fact; the row is refreshed so it never expires. */
-const SINCE_KEY = `${PREFIX}since`
+/**
+ * When claims started being kept, per kind of job. `createdAt` is the fact; the row is refreshed so it never
+ * expires. Intraday jobs were added later: judged by the daily date, the ones already sent would look unsent.
+ */
+const SINCE_KEY = { daily: `${PREFIX}since`, intraday: `${PREFIX}intraday:since` } as const
 const DAY_MS = 86_400_000
 const CLAIM_TTL_MS = 3 * DAY_MS
 const SINCE_TTL_MS = 90 * DAY_MS
@@ -29,21 +32,26 @@ export type DispatchClaimInput = {
   owner: string
   /** A restarted scheduler asking about a firing it did not see. */
   catchup: boolean
+  kind: DispatchKind
 }
 
-export type DispatchClaimResult = { claimed: boolean; reason?: 'already-sent' | 'no-record' }
+export type DispatchKind = keyof typeof SINCE_KEY
+
+/** `kind` is sent back so the dispatcher can tell this worker judged the firing by the right date. */
+export type DispatchClaimResult = { claimed: boolean; kind: DispatchKind; reason?: 'already-sent' | 'no-record' }
 
 /** Throws when the database cannot answer: the dispatcher must never read "cannot tell" as either answer. */
 export async function claimDispatch(input: DispatchClaimInput, now = new Date()): Promise<DispatchClaimResult> {
+  const { kind } = input
   if (input.catchup) {
     // A firing from before claims were kept is unclaimed whether or not it was sent. Leave it alone.
-    const since = await prisma.sportsDataCache.findUnique({ where: { cacheKey: SINCE_KEY }, select: { createdAt: true } })
-    if (!since || since.createdAt > input.slot) return { claimed: false, reason: 'no-record' }
+    const since = await prisma.sportsDataCache.findUnique({ where: { cacheKey: SINCE_KEY[kind] }, select: { createdAt: true } })
+    if (!since || since.createdAt > input.slot) return { claimed: false, kind, reason: 'no-record' }
   } else {
     const expiresAt = new Date(now.getTime() + SINCE_TTL_MS)
     await prisma.sportsDataCache.upsert({
-      where: { cacheKey: SINCE_KEY },
-      create: { cacheKey: SINCE_KEY, data: {}, expiresAt },
+      where: { cacheKey: SINCE_KEY[kind] },
+      create: { cacheKey: SINCE_KEY[kind], data: {}, expiresAt },
       update: { expiresAt },
     })
   }
@@ -53,9 +61,9 @@ export async function claimDispatch(input: DispatchClaimInput, now = new Date())
     data: [{ cacheKey, data: { owner: input.owner, catchup: input.catchup }, expiresAt: new Date(now.getTime() + CLAIM_TTL_MS) }],
     skipDuplicates: true,
   })
-  if (count === 1) return { claimed: true }
+  if (count === 1) return { claimed: true, kind }
 
   const held = await prisma.sportsDataCache.findUnique({ where: { cacheKey }, select: { data: true } })
   const owner = (held?.data as { owner?: unknown } | null | undefined)?.owner
-  return owner === input.owner ? { claimed: true } : { claimed: false, reason: 'already-sent' }
+  return owner === input.owner ? { claimed: true, kind } : { claimed: false, kind, reason: 'already-sent' }
 }

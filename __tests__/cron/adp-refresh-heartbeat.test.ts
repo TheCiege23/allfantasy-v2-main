@@ -33,6 +33,7 @@ vi.mock('@/lib/player-valuation-sync', () => ({
 }))
 
 import { GET } from '@/app/api/cron/adp-refresh/route'
+import { FANTRAX_ACCESS_REQUIRED } from '@/lib/league-import/fantrax/accessMessage'
 import { PROBES } from '../../scripts/cron-freshness-check.mjs'
 
 const call = (query = '') => GET(new NextRequest(`https://af.test/api/cron/adp-refresh${query}`))
@@ -152,6 +153,22 @@ describe('adp-refresh heartbeat', () => {
     await call()
     const [, outcome] = h.recordSyncJobRun.mock.calls[0]!
     expect(outcome.errors).toEqual(['FFC standard feed did not answer'])
+    expect(outcome.warnings).toEqual([])
+  })
+
+  it('records Fantrax refusing the integration as a known gap, and still FAILS on any other Fantrax failure', async () => {
+    h.runAdpImporter.mockResolvedValue({
+      ...importResult(3795, 0),
+      fantraxBySport: {
+        NBA: { ok: false, reason: FANTRAX_ACCESS_REQUIRED },
+        NHL: { ok: false, reason: 'Fantrax is having trouble answering (HTTP 503).' },
+        MLB: { ok: true },
+      },
+    })
+    await call()
+    const [, outcome] = h.recordSyncJobRun.mock.calls[0]!
+    expect(outcome.knownGaps).toEqual(['Fantrax NBA ADP: Fantrax requires API access'])
+    expect(outcome.errors).toEqual(['Fantrax NHL ADP: Fantrax is having trouble answering (HTTP 503).'])
     expect(outcome.warnings).toEqual([])
   })
 

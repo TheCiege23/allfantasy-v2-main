@@ -18,12 +18,28 @@ const h = vi.hoisted(() => ({
   livePoints: new Map<string, number>(),
   /** Roster ids `getLeagueEliminations` reports as out; null for a league that eliminates nobody. */
   eliminated: null as string[] | null,
+  /** One entry per whole-season simulation started: what was fixed, and how many seasons. */
+  simulated: [] as string[],
 }))
+
+vi.mock('@/lib/core-app/outlookSim', async (orig) => {
+  const real = await orig<typeof import('@/lib/core-app/outlookSim')>()
+  return {
+    ...real,
+    simulateSeasonSteps: (...args: Parameters<typeof real.simulateSeasonSteps>) => {
+      const forced = args[1].forced?.map((f) => `week ${f.week} to ${f.winner}`).join()
+      h.simulated.push(`${args[1].iterations} seasons, ${forced ?? 'nothing fixed'}`)
+      return real.simulateSeasonSteps(...args)
+    },
+  }
+})
 
 vi.mock('@/lib/core-app/scout', () => ({
   getLeagueEliminations: vi.fn(async () => (h.eliminated ? { eliminated: h.eliminated } : null)),
 }))
 
+vi.mock('@/lib/core-app/weeklyResultRows', async () =>
+  (await import('@/__tests__/helpers/weeklyResultRowsMock')).weeklyResultRowsFromPrisma())
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     $queryRaw: vi.fn(async () => h.leagueMetadata.season != null ? [{ id: 'L1', platformLeagueId: 'sl-1', sport: 'NFL', ...h.leagueMetadata }] : []),
@@ -61,6 +77,8 @@ vi.mock('@/lib/core-app/seasonOutlookFocus', () => ({
 
 const { getSeasonOutlook } = await import('@/lib/core-app/seasonOutlook')
 const { leagueSimCacheKey } = await import('@/lib/core-app/seasonOutlookSims')
+const { swingRunCacheKey } = await import('@/lib/core-app/seasonOutlookSwing')
+const { __resetSimShareForTests } = await import('@/lib/core-app/simShare')
 
 const PID = 'sl-1'
 const IDS = ['1', '2', '3', '4', '5', '6', '7', '8']
@@ -122,6 +140,8 @@ beforeEach(() => {
   h.shares = new Map()
   h.livePoints = new Map()
   h.eliminated = null
+  h.simulated = []
+  __resetSimShareForTests()
   h.upsert.mockImplementation(async (args: { create: { cacheKey: string; data: unknown } }) => {
     h.cache.set(args.create.cacheKey, args.create.data)
     return {}
@@ -272,6 +292,140 @@ describe('getSeasonOutlook', () => {
     const after = await getSeasonOutlook('me', [LEAGUE])
     expect(after.runs).toEqual({ reused: 0, computed: 1 })
     expect(after.leagues[0].weeksRemaining).toBe(2)
+  })
+
+  it('🛑 stores the "week that matters" runs too, and reuses them while the league is unchanged', async () => {
+    const key = swingRunCacheKey(`sleeper:${PID}`, '5')
+    const first = await getSeasonOutlook('me', [LEAGUE], 'L1')
+    const card = first.swingByLeague['L1']
+    expect(card).toMatchObject({ week: 4, opponentName: 'Team 4' })
+    expect(card.ifWin).toBeGreaterThan(card.ifLose)
+
+    h.upsert.mockClear()
+    const second = await getSeasonOutlook('me', [LEAGUE], 'L1')
+    expect(second.swingByLeague).toEqual(first.swingByLeague)
+    expect(second.weekThatMatters).toEqual(first.weekThatMatters)
+    /* Nothing was run, so nothing was written. */
+    expect(h.upsert).not.toHaveBeenCalled()
+    /* And the card really is read from the row: a different row shows. */
+    const held = h.cache.get(key) as { winIn: number }
+    h.cache.set(key, { ...held, winIn: 0 })
+    expect((await getSeasonOutlook('me', [LEAGUE], 'L1')).swingByLeague['L1'].ifWin).toBe(0)
+  })
+
+  it('🛑 redoes them once a score moves, a week is played or the opponent changes', async () => {
+    const key = swingRunCacheKey(`sleeper:${PID}`, '5')
+    const hashOf = () => (h.cache.get(key) as { hash: string }).hash
+    await getSeasonOutlook('me', [LEAGUE], 'L1')
+    const before = hashOf()
+    for (const r of h.matchups) if (r.week === 1 && r.rosterId === '5') r.pointsFor = Number(r.pointsFor) + 1
+    await getSeasonOutlook('me', [LEAGUE], 'L1')
+    expect(hashOf()).not.toBe(before)
+
+    for (const r of h.matchups) if (r.week === 5 && r.rosterId === '3') r.matchupId = 4
+    for (const r of h.matchups) if (r.week === 5 && r.rosterId === '4') r.matchupId = 3
+    for (const r of h.matchups) if (r.week === 4) { r.pointsFor = 100 + Number(r.rosterId); r.pointsAgainst = 90; r.win = Number(r.rosterId) % 2 }
+    const after = await getSeasonOutlook('me', [LEAGUE], 'L1')
+    expect(after.swingByLeague['L1']).toMatchObject({ week: 5, opponentName: 'Team 3' })
+    expect(h.cache.get(key)).toMatchObject({ week: 5, opponent: '3' })
+  })
+
+  it('🛑 keeps serving other visitors while it simulates', async () => {
+    /*
+     * Count the event loop's passes from the first reading of the clock, when a simulation starts, to the last. The
+     * clock moves 1 ms each time it is read, so a turn holds the same work on any machine; with the real one this
+     * was a test of how fast the machine is, and a quick one failed it.
+     */
+    let passes = 0
+    let running = true
+    const visitors = (async () => {
+      while (running) {
+        await new Promise<void>((resolve) => setImmediate(resolve))
+        passes += 1
+      }
+    })()
+    const readings: number[] = []
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => readings.push(passes))
+    await getSeasonOutlook('me', [LEAGUE], 'L1').finally(() => clock.mockRestore())
+    running = false
+    await visitors
+    /* Turns are about 10 ms. A pass at least every 20 ms, not one long block. */
+    expect(readings.at(-1)! - readings[0]!).toBeGreaterThan(readings.length / 20)
+  })
+
+  /** The league itself, then the "week that matters" card's win and loss. */
+  const ONE_PAGE = ['10000 seasons, nothing fixed', '400 seasons, week 4 to 5', '400 seasons, week 4 to 4']
+  /** Everything on the page except when it was built. */
+  const shown = (o: Awaited<ReturnType<typeof getSeasonOutlook>>) =>
+    JSON.parse(JSON.stringify(o, (k, v) => (k === 'generatedAt' || k === 'computedAt' ? undefined : v)))
+
+  it('🛑 the page with a league and the page without one, opened together, simulate once', async () => {
+    const [withLeague, without] = await Promise.all([
+      getSeasonOutlook('me', [LEAGUE], 'L1'),
+      getSeasonOutlook('me', [LEAGUE], null),
+    ])
+    expect(h.simulated).toEqual(ONE_PAGE)
+
+    /* And each says exactly what it says when opened on its own. */
+    for (const [together, focus] of [[withLeague, 'L1'], [without, null]] as const) {
+      h.cache.clear()
+      h.simulated = []
+      __resetSimShareForTests()
+      expect(shown(together)).toEqual(shown(await getSeasonOutlook('me', [LEAGUE], focus)))
+      expect(h.simulated).toEqual(ONE_PAGE)
+    }
+  })
+
+  /** Hold every page at its first save, league worked out and nothing stored, until the returned function is called. */
+  const holdSaves = () => {
+    let save!: () => void
+    const saving = new Promise<void>((resolve) => (save = resolve))
+    h.upsert.mockImplementation(async (args: { create: { cacheKey: string; data: unknown } }) => {
+      await saving
+      h.cache.set(args.create.cacheKey, args.create.data)
+      return {}
+    })
+    return save
+  }
+
+  it('🛑 a page a few seconds behind uses what the first has worked out but not yet saved', async () => {
+    const save = holdSaves()
+    const first = getSeasonOutlook('me', [LEAGUE], 'L1')
+    await vi.waitFor(() => expect(h.upsert).toHaveBeenCalled())
+    /* The league is done and nothing is saved: this is the moment the second page used to start over. */
+    expect(h.simulated).toEqual(ONE_PAGE.slice(0, 1))
+    expect(h.cache.size).toBe(0)
+    const second = getSeasonOutlook('me', [LEAGUE], null)
+    await vi.waitFor(() => expect(h.upsert).toHaveBeenCalledTimes(2))
+    save()
+    await Promise.all([first, second])
+    expect(h.simulated).toEqual(ONE_PAGE)
+  })
+
+  it('🛑 two pages topping up the same short run do it once', async () => {
+    await getSeasonOutlook('me', [LEAGUE], 'L1')
+    const key = leagueSimCacheKey(`sleeper:${PID}`)
+    h.cache.set(key, { ...(h.cache.get(key) as object), iterations: 2_000 })
+    h.simulated = []
+    __resetSimShareForTests()
+    const pages = await Promise.all([getSeasonOutlook('me', [LEAGUE], 'L1'), getSeasonOutlook('me', [LEAGUE], null)])
+    expect(h.simulated).toEqual(ONE_PAGE.slice(0, 1))
+    for (const page of pages) expect(page.leagues[0].assumptions.iterations).toBe(10_000)
+  })
+
+  it('🛑 a page opened after a score moves never gets the run from before it', async () => {
+    /* The score moves while the first page is held at its save. Watching for its first run to start missed it on a quick machine. */
+    const save = holdSaves()
+    const before = getSeasonOutlook('me', [LEAGUE], null)
+    await vi.waitFor(() => expect(h.upsert).toHaveBeenCalled())
+    expect(h.simulated).toEqual(ONE_PAGE.slice(0, 1))
+    h.matchups = h.matchups.map((r) => (r.week === 1 && r.rosterId === '5' ? { ...r, pointsFor: Number(r.pointsFor) + 40, win: 1 } : r))
+    const after = getSeasonOutlook('me', [LEAGUE], null)
+    await vi.waitFor(() => expect(h.upsert).toHaveBeenCalledTimes(2))
+    save()
+    const [a, b] = await Promise.all([before, after])
+    expect(h.simulated.filter((s) => s === ONE_PAGE[0])).toHaveLength(2)
+    expect(b.leagues[0].you!.playoffPct).toBeGreaterThan(a.leagues[0].you!.playoffPct)
   })
 
   it('only builds the roster focus for the league on screen', async () => {

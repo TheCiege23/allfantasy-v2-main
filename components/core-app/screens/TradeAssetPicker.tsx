@@ -85,6 +85,8 @@ export type PickedAsset =
        * its picks on its own platform, so an offer cannot carry it. `pickId` is null for those.
        */
       proposable?: boolean
+      /** Whose pick it is, from the roster it was picked from. Absent on a pick typed by hand. */
+      originalRosterId?: string
     }
   | { kind: 'faab'; amount: number }
 
@@ -121,7 +123,8 @@ export function rosterPlayerAsset(player: RosterPlayer, sport?: string | null): 
  */
 export function rosterPickAsset(p: RosterPick, leagueId: string | null | undefined, book: TradePickPreviewBook | null | undefined): Extract<PickedAsset, { kind: 'pick' }> {
   const value = leagueId
-    ? (p.round == null ? null : readPickPreviewValue({ leagueId, book, year: p.season ?? new Date().getFullYear(), round: p.round }))
+    ? (p.round == null ? null : readPickPreviewValue({ leagueId, book, year: p.season ?? new Date().getFullYear(), round: p.round,
+        originalRosterId: p.originalRosterId }))
     : p.value
   const reason = value == null ? p.unpricedReason ?? pricedOnAnalysisReason() : null
   return {
@@ -135,6 +138,7 @@ export function rosterPickAsset(p: RosterPick, leagueId: string | null | undefin
     value,
     unpricedReason: reason,
     proposable: p.proposable !== false,
+    ...(p.originalRosterId ? { originalRosterId: p.originalRosterId } : {}),
   }
 }
 

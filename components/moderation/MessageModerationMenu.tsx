@@ -15,7 +15,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { MoreHorizontal } from 'lucide-react'
-import { REPORT_REASONS, REPORT_REASON_LABELS, type ReportReason } from '@/lib/moderation/shared'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { chatErrorText } from '@/lib/chat-core/chatErrorText'
+import { messagesFor } from '@/lib/i18n/messages'
+import { moderationMessages } from '@/lib/moderation/moderationMessages'
+import { REPORT_REASONS, type ReportReason } from '@/lib/moderation/shared'
 import { chatFailure } from '@/components/core-app/comms/chatFailure'
 
 export type MessageModerationMenuProps = {
@@ -39,6 +43,8 @@ export function MessageModerationMenu({
   viewerId,
   onBlocked,
 }: MessageModerationMenuProps) {
+  const { language } = useOptionalLanguage()
+  const words = messagesFor(moderationMessages, language)
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState<Step>('menu')
   const [reason, setReason] = useState<ReportReason>('harassment')
@@ -65,7 +71,7 @@ export function MessageModerationMenu({
   }, [open, close])
 
   if (!authorId || !viewerId || authorId === viewerId) return null
-  const name = authorName?.trim() || 'this person'
+  const name = authorName?.trim() || words.thisPerson
 
   const sendReport = async () => {
     setBusy(true)
@@ -111,7 +117,7 @@ export function MessageModerationMenu({
       <button
         ref={triggerRef}
         type="button"
-        aria-label={`Message options for ${name}`}
+        aria-label={words.optionsFor(name)}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
@@ -121,7 +127,7 @@ export function MessageModerationMenu({
       </button>
       {open ? (
         <>
-          <button type="button" aria-label="Close" className="fixed inset-0 z-40 cursor-default" onClick={close} tabIndex={-1} />
+          <button type="button" aria-label={words.close} className="fixed inset-0 z-40 cursor-default" onClick={close} tabIndex={-1} />
           <div
             role="dialog"
             aria-modal="true"
@@ -129,54 +135,54 @@ export function MessageModerationMenu({
             className="absolute right-0 top-7 z-50 w-64 rounded-xl border border-white/15 bg-[#0d1117] p-1.5 text-white shadow-2xl"
           >
             <p id={titleId} className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-white/45">
-              {step === 'report' ? 'Why report this?' : step === 'block' ? `Block ${name}?` : 'Message'}
+              {step === 'report' ? words.why : step === 'block' ? words.blockAsk(name) : words.message}
             </p>
             {step === 'menu' ? (
               <>
                 <button type="button" className={btn} onClick={() => setStep('report')}>
-                  Report message
+                  {words.report}
                 </button>
                 <button type="button" className={btn} onClick={() => setStep('block')}>
-                  Block {name}
+                  {words.block(name)}
                 </button>
               </>
             ) : null}
             {step === 'report' ? (
               <div className="space-y-1 px-1 pb-1">
                 <fieldset>
-                  <legend className="sr-only">Reason</legend>
+                  <legend className="sr-only">{words.reason}</legend>
                   {REPORT_REASONS.map((r) => (
                     <label key={r} className="flex min-h-[36px] cursor-pointer items-center gap-2 rounded-lg px-2 text-xs text-white/80 hover:bg-white/5">
                       <input type="radio" name={`reason-${messageId}`} checked={reason === r} onChange={() => setReason(r)} />
-                      {REPORT_REASON_LABELS[r]}
+                      {words.reasonLabel(r)}
                     </label>
                   ))}
                 </fieldset>
                 <button type="button" className={`${btn} text-center text-rose-200`} disabled={busy} onClick={() => void sendReport()}>
-                  Send report
+                  {words.sendReport}
                 </button>
               </div>
             ) : null}
             {step === 'block' ? (
               <div className="space-y-1 px-1 pb-1">
-                <p className="px-2 text-[11px] leading-4 text-white/55">You won&apos;t see their messages. They aren&apos;t told.</p>
+                <p className="px-2 text-[11px] leading-4 text-white/55">{words.blockBody}</p>
                 <button type="button" className={`${btn} text-center text-rose-200`} disabled={busy} onClick={() => void sendBlock()}>
-                  Block
+                  {words.blockConfirm}
                 </button>
               </div>
             ) : null}
             {step === 'reported' ? (
               <p className="px-3 pb-2 text-[11px] leading-4 text-white/70" role="status">
-                Reported. We review reports within 24 hours.
+                {words.reported}
               </p>
             ) : null}
             {error ? (
               <p className="px-3 pb-2 text-[11px] leading-4 text-rose-300" role="alert">
-                {error}
+                {chatErrorText(error, language)}
               </p>
             ) : null}
             <button type="button" className={`${btn} text-center text-white/55`} onClick={close}>
-              {step === 'reported' ? 'Done' : 'Cancel'}
+              {step === 'reported' ? words.done : words.cancel}
             </button>
           </div>
         </>

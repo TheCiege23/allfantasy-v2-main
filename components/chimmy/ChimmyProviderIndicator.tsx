@@ -3,6 +3,8 @@
 import React from 'react'
 import { useProviderStatus } from '@/hooks/useProviderStatus'
 import { GitCompare } from 'lucide-react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { chimmyShellMessages } from '@/lib/core-app/messages/chimmyShell'
 
 export interface ChimmyProviderIndicatorProps {
   /** Override from last response meta (e.g. { openai: 'ok', grok: 'error' }) */
@@ -24,6 +26,7 @@ export default function ChimmyProviderIndicator({
   canCompare = false,
   className = '',
 }: ChimmyProviderIndicatorProps) {
+  const m = useMessages(chimmyShellMessages)
   const { status, loading } = useProviderStatus()
 
   const display = lastMeta
@@ -43,13 +46,13 @@ export default function ChimmyProviderIndicator({
   return (
     <div className={`flex items-center gap-2 ${className}`}>
       {loading ? (
-        <span className="text-[11px] text-white/40">Checking…</span>
+        <span className="text-[11px] text-white/40">{m.checking}</span>
       ) : (
         display.map(({ name, ok }) => (
           <span
             key={name}
             className={`inline-block w-2 h-2 rounded-full ${ok ? 'bg-emerald-500/80' : 'bg-white/20'}`}
-            title={`${name}: ${ok ? 'available' : 'unavailable'}`}
+            title={`${name}: ${ok ? m.available : m.unavailable}`}
             aria-hidden
           />
         ))
@@ -60,10 +63,10 @@ export default function ChimmyProviderIndicator({
           onClick={onOpenCompare}
           data-testid="chimmy-open-provider-compare-button"
           className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/5 px-2.5 py-1.5 text-[11px] font-medium text-white/70 hover:bg-white/10 hover:text-white/90 min-h-[36px]"
-          aria-label="Open provider comparison"
+          aria-label={m.compareLabel}
         >
           <GitCompare className="h-3.5 w-3.5" />
-          Compare
+          {m.compare}
         </button>
       )}
     </div>

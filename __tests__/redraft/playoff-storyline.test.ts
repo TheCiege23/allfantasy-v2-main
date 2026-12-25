@@ -255,7 +255,7 @@ describe('a playoff round story', () => {
     expect(s.title).toBe('Semifinal: 4-seed Cold Feet knocks out top seed Bench Mob')
     expect(s.summary).toContain('The top seed is out. Bench Mob went 10-4 in the regular season and lost to 4-seed Cold Feet.')
     expect(s.metadata.angles).toContain('cinderella_run')
-    expect(s.summary).toContain('Cold Feet came in as the 4 seed out of 4 and is back in the final after beating the 1 seed.')
+    expect(s.summary).toContain('Cold Feet came in as the 4 seed out of 4 and is in the final after beating the 1 seed.')
     const cinderella = buildPlayoffStory(semis({
       round: { roundNumber: 1, roundName: 'Semifinal', games: [game('a', 'd', 140, 120), game('b', 'c', 100, 110)] },
       next: { roundName: 'Championship', isFinal: true, pairings: [['a', 'c']] },
@@ -276,7 +276,7 @@ describe('a playoff round story', () => {
     expect(unknown.metadata.angles).not.toContain('first_playoff_win')
     const climb = buildPlayoffStory(semis({ teams: field({ b: { lowPoint: { rank: 10, teams: 10, week: 5, wins: 1, losses: 4 } } }) }))!
     expect(climb.metadata.angle).toBe('climb_alive')
-    expect(climb.summary).toContain('Steady Eddies sat in last place after Week 5 at 1-4 and is back in the final.')
+    expect(climb.summary).toContain('Steady Eddies sat in last place after Week 5 at 1-4 and is in the final.')
     const denied = buildPlayoffStory(semis({ teams: field({ c: { history: [fin(2025, { runnerUp: true })] } }) }))!
     expect(denied.metadata.angle).toBe('redemption_denied')
     expect(denied.title).toBe('Semifinal: Steady Eddies ends the redemption run of Rally Caps')

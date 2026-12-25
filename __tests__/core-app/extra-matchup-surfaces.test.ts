@@ -12,6 +12,8 @@ const h = vi.hoisted(() => ({
   rows: vi.fn(), teams: vi.fn(), facts: vi.fn(), metadata: vi.fn(), seasons: vi.fn(), seasonFirst: vi.fn(),
   rosters: vi.fn(), rosterFirst: vi.fn(), games: vi.fn(), leagues: vi.fn(), cache: vi.fn(), upsert: vi.fn(),
 }))
+vi.mock('@/lib/core-app/weeklyResultRows', async () =>
+  (await import('@/__tests__/helpers/weeklyResultRowsMock')).weeklyResultRowsFromPrisma())
 vi.mock('@/lib/prisma', () => ({ prisma: {
   weeklyMatchup: { findMany: h.rows, groupBy: vi.fn(async () => []) }, leagueTeam: { findMany: h.teams }, matchupFact: { findMany: h.facts },
   league: { findMany: h.leagues },

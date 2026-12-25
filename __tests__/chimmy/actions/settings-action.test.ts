@@ -31,6 +31,7 @@ vi.mock('@/lib/league/execute-league-settings-patch', () => ({ executeLeagueSett
 
 import { executeSettingsAction, proposeSettingsChange } from '@/lib/chimmy/actions/settingsAction'
 import { verifyChimmyActionToken } from '@/lib/chimmy/actions/actionToken'
+import { cardInSpanish, resultInSpanish } from '../../helpers/cardInSpanish'
 
 const NOW = new Date('2026-08-01T15:00:00Z')
 const prevSecret = process.env.NEXTAUTH_SECRET
@@ -74,8 +75,11 @@ const payloadOf = (token: string) => {
 async function card(changes: Record<string, unknown>) {
   const r = await proposeSettingsChange({ leagueId: 'L1', userId: 'u1', changes, now: NOW })
   if (!r.ok) throw new Error(r.text)
+  cardInSpanish(r.card, NAMES)
   return r
 }
+
+const NAMES = [LEAGUE.name]
 
 describe('proposeSettingsChange', () => {
   it('builds a card showing each setting before → after, and saves nothing', async () => {
@@ -135,7 +139,9 @@ describe('proposeSettingsChange', () => {
 
   it('reads "no deadline" and a week number for the trade deadline', async () => {
     expect((await card({ tradeDeadlineWeek: 0 })).card.settings!.changes[0]).toEqual({ label: 'Trade deadline', from: 'Week 11', to: 'no deadline' })
-    expect((await card({ tradeDeadlineWeek: 12 })).card.settings!.changes[0]!.to).toBe('Week 12')
+    const twelve = (await card({ tradeDeadlineWeek: 12 })).card
+    expect(twelve.settings!.changes[0]!.to).toBe('Week 12')
+    expect(cardInSpanish(twelve, NAMES)).toEqual(['Cambiar la fecha límite de intercambios', 'Fecha límite de intercambios', 'Semana 11', 'Semana 12'])
   })
 
   it('mid-season: the card warns and is marked for a second tap', async () => {
@@ -146,6 +152,7 @@ describe('proposeSettingsChange', () => {
     expect(r.text).toMatch(/needs a SECOND tap/)
     expect(r.text).not.toMatch(/ONE tap saves it/)
     expect(r.card.warnings.join(' ')).toMatch(/season has started/)
+    expect(cardInSpanish(r.card, NAMES)[0]).toBe('Cambiar el periodo de revisión de intercambios')
     expect(payloadOf(r.card.token).spec).toMatchObject({ midSeason: true, section: 'trades' })
   })
 
@@ -163,6 +170,8 @@ describe('executeSettingsAction (only after the tap)', () => {
     const res = await executeSettingsAction(payloadOf(r.card.token), 'u1')
     expect(res).toMatchObject({ ok: true, message: 'Saved — FAAB budget is now $200.', before: { waiverBudget: 100 }, after: { waiverBudget: 200 } })
     expect(r.card.title).toBe('Change the FAAB budget')
+    expect(cardInSpanish(r.card, NAMES)).toEqual(['Cambiar el presupuesto FAAB', 'Presupuesto FAAB', '$100', '$200'])
+    expect(resultInSpanish(res, NAMES)).toBe('Guardado. Presupuesto FAAB: ahora es $200.')
     expect(h.patch).toHaveBeenCalledWith('u1', { leagueId: 'L1', waiverBudget: 200 }, { section: 'waivers' })
   })
 
@@ -171,6 +180,7 @@ describe('executeSettingsAction (only after the tap)', () => {
     h.league.mockResolvedValue({ ...LEAGUE, waiverBudget: 150 })
     const res = await executeSettingsAction(payloadOf(r.card.token), 'u1')
     expect(res).toEqual({ ok: false, message: expect.stringMatching(/changed since this card was made/) })
+    resultInSpanish(res, NAMES)
     expect(h.patch).not.toHaveBeenCalled()
   })
 
@@ -180,6 +190,7 @@ describe('executeSettingsAction (only after the tap)', () => {
     const res = await executeSettingsAction(payloadOf(r.card.token), 'u1')
     expect(res.ok).toBe(false)
     expect(res.message).toMatch(/season has started since this card was made/)
+    resultInSpanish(res, NAMES)
     expect(h.patch).not.toHaveBeenCalled()
   })
 

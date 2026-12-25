@@ -182,6 +182,16 @@ describe('runSportWaiverCheck', () => {
     expect(deps.sections).toHaveBeenCalledTimes(1)
   })
 
+  it('writes in the language they read AllFantasy in', async () => {
+    const settings = deps.loadSettings
+    deps.loadSettings = vi.fn(async (userId: string) => ({ ...(await settings(userId))!, language: 'es' }))
+    await runSportWaiverCheck({}, deps)
+    expect(deps.dispatch).toHaveBeenCalledWith(expect.objectContaining({
+      title: expect.stringMatching(/^Chimmy recomienda a |^Agentes libres de Chimmy: /),
+      actionLabel: 'Revisar recomendación',
+    }))
+  })
+
   it('🛑 several sports on one day are ONE message, not one each', async () => {
     deps.loadAudience = vi.fn(async () => new Map([['u1', [league('N1', 'NBA'), league('C1', 'NCAAB'), league('F1', 'NCAAF')]]]))
     deps.sections = vi.fn(async () => [

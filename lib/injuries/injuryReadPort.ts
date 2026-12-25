@@ -308,6 +308,38 @@ function preferred(a: InjuryRow, b: InjuryRow): InjuryRow {
   return a
 }
 
+/** One index per list of rows, so callers sharing a read share this too. The rows are all of one sport. */
+const indexByRows = new WeakMap<readonly InjuryRow[], ReturnType<typeof buildInjuryIndex>>()
+
+function injuryIndex(rows: readonly InjuryRow[], sport: string): ReturnType<typeof buildInjuryIndex> {
+  let index = indexByRows.get(rows)
+  if (!index) indexByRows.set(rows, (index = buildInjuryIndex(rows, sport)))
+  return index
+}
+
+function buildInjuryIndex(rows: readonly InjuryRow[], sport: string) {
+  // Collapse to one row per player BEFORE name-matching, so a duplicate across
+  // providers never presents as an ambiguous collision.
+  const bestByExact = new Map<string, InjuryRow>()
+  for (const r of rows) {
+    const key = `${normalizeMatchName(r.playerName)}|${foldInjuryTeam(r.team, sport) ?? ''}`
+    const existing = bestByExact.get(key)
+    bestByExact.set(key, existing ? preferred(existing, r) : r)
+  }
+
+  return buildNameIndex(
+    [...bestByExact.values()].map((r) => ({
+      name: r.playerName,
+      position: r.position,
+      // Folded to a code, as is the lookup below: the feeds write "Minnesota Vikings", rosters
+      // say "MIN", and the matcher compares verbatim — so without it team narrowing never fires
+      // and a shared name (WR vs LB Justin Jefferson) is refused even when the caller knew.
+      team: foldInjuryTeam(r.team, sport),
+      row: r,
+    })),
+  )
+}
+
 /**
  * Resolve injuries for a specific set of players.
  *
@@ -365,9 +397,10 @@ export async function resolveInjuryFacts(args: {
       take: 5000,
     })) as InjuryRow[]
   try {
-    // A caller with its own clock gets its own read; everyone else shares one per sport
-    // for INJURY_ROWS_TTL_MS. The rows are only read below, never mutated.
-    rows = args.now
+    // Everyone asking about the present shares one read per sport for INJURY_ROWS_TTL_MS. Only a caller whose clock is
+    // set to another time gets its own. (Until 2026-12-25 any `now` did, and three busy callers pass the current time.)
+    // The rows are only read below, never mutated.
+    rows = args.now && Math.abs(Date.now() - args.now.getTime()) > INJURY_ROWS_TTL_MS
       ? await readRows()
       : await sharedRead('injury-facts-rows', `${sport}:${args.includeExpired ? 'all' : 'live'}`, INJURY_ROWS_TTL_MS, readRows)
   } catch {
@@ -382,26 +415,7 @@ export async function resolveInjuryFacts(args: {
   )
   const feedAgeHours = newestFetchedAt ? (now.getTime() - newestFetchedAt.getTime()) / 3_600_000 : Infinity
 
-  // Collapse to one row per player BEFORE name-matching, so a duplicate across
-  // providers never presents as an ambiguous collision.
-  const bestByExact = new Map<string, InjuryRow>()
-  for (const r of rows) {
-    const key = `${normalizeMatchName(r.playerName)}|${foldInjuryTeam(r.team, sport) ?? ''}`
-    const existing = bestByExact.get(key)
-    bestByExact.set(key, existing ? preferred(existing, r) : r)
-  }
-
-  const index = buildNameIndex(
-    [...bestByExact.values()].map((r) => ({
-      name: r.playerName,
-      position: r.position,
-      // Folded to a code, as is the lookup below: the feeds write "Minnesota Vikings", rosters
-      // say "MIN", and the matcher compares verbatim — so without it team narrowing never fires
-      // and a shared name (WR vs LB Justin Jefferson) is refused even when the caller knew.
-      team: foldInjuryTeam(r.team, sport),
-      row: r,
-    })),
-  )
+  const index = injuryIndex(rows, sport)
 
   const byPlayer = new Map<string, InjuryFact>()
   const ambiguous: string[] = []

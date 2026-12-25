@@ -282,10 +282,34 @@ const tradeVisualSpanish: Record<string,string> = {
   "The regular season is over, so FAAB buys nothing more this year.":"La temporada regular terminó, así que el FAAB ya no compra nada este año.",
   "Campus and Canton have their own standings.":"Campus y Canton tienen clasificaciones separadas.",
   "Each division uses its own scale. The grade counts both.":"Cada división usa su propia escala. La nota cuenta las dos.",
+  // Why a trade has no grade, or an offer could not be read — also shown in chat (2026-12-25).
+  "only two-team trades are graded — one value gap cannot give three teams a letter each":"solo se califican los intercambios entre dos equipos: una sola diferencia de valor no alcanza para calificar a tres",
+  "the trade has no sides on record":"el intercambio no tiene equipos registrados",
+  "one side received nothing on record — not graded as a trade":"uno de los lados no recibió nada según el registro, así que no se califica como intercambio",
+  "the trade could not be graded just now":"el intercambio no se pudo calificar en este momento",
+  "The league trade grade did not answer in time.":"La calificación del intercambio no llegó a tiempo.",
+  "This Guilly league’s values could not be loaded just now.":"Los valores de esta liga Guilly no se pudieron cargar en este momento.",
+  "This league keeps separate Campus and Canton standings.":"Esta liga lleva clasificaciones separadas de Campus y Canton.",
+  "This team gets nothing back in this deal, so there is no gap to grade.":"Este equipo no recibe nada en este intercambio, así que no hay diferencia que calificar.",
+  "This team sends nothing in this deal, so there is no gap to grade.":"Este equipo no envía nada en este intercambio, así que no hay diferencia que calificar.",
+  "This team’s side could not be graded just now.":"El lado de este equipo no se pudo calificar en este momento.",
+  "claim your team, or link the account you play on, so we know whose offers to read":"reclama tu equipo o vincula la cuenta con la que juegas para saber qué ofertas leer",
+  "claim your team in this league so we know whose offers to read":"reclama tu equipo en esta liga para saber qué ofertas leer",
+  "ESPN offers could not be read just now":"las ofertas de ESPN no se pudieron leer en este momento",
+  "the ESPN offer sweep has not read this league yet":"todavía no se han leído las ofertas de ESPN de esta liga",
+  "Sleeper could not be reached":"no se pudo conectar con Sleeper",
+  "we do not know which Sleeper account is yours in this league":"no sabemos qué cuenta de Sleeper es la tuya en esta liga",
+  "Sleeper returned no rosters for this league":"Sleeper no devolvió plantillas para esta liga",
+  "no roster in this Sleeper league is owned by your linked account":"ninguna plantilla de esta liga de Sleeper es de tu cuenta vinculada",
+  "Sleeper did not answer for this league":"Sleeper no respondió para esta liga",
+  "this league no longer exists on Sleeper":"esta liga ya no existe en Sleeper",
+  "this league has no Yahoo league key on file":"esta liga no tiene registrada su clave de Yahoo",
 }
 
 /** Templates use {n} slots. Captured player/team names are preserved, never machine-translated. */
 const templates: Array<[string,string]> = [
+  ["A trade can include up to {0} teams. Remove a team to see the grade.","Un intercambio puede incluir hasta {0} equipos. Quita uno para ver la nota."],
+  ["pending offers are only readable on Sleeper — open {0} to see anything waiting","las ofertas pendientes solo se pueden leer en Sleeper; abre {0} para ver si tienes alguna"],
   // A manager's whole trade record (lib/competitive-edge/tradeEdge.ts buildTradeRecord, 2026-11-16). The
   // "none" forms come first: the general form below would match them too and translate "none" as a count.
   ["{0} took on a {1} in {2} of their {3} trades and sent one away in none.","{0} adquirió un {1} en {2} de sus {3} intercambios y no cedió ninguno."],
@@ -412,6 +436,9 @@ export function tradeVisualCopy(value:string,language:string,depth=0):string {
   // "Cost to keep: Ana Uno, round 9; Beto Dos, $25." is a list, so it is read item by item.
   const costs=/^Cost to keep: (.+)\.$/.exec(trimmed)
   if (costs && !/[.!?]\s/.test(costs[1]!.replace(/\b(Jr|Sr|St)\./g,'$1'))) return value.replace(trimmed,()=>`Costo de conservar: ${costs[1]!.replace(/, round (\d+)(?=;|$)/g,', ronda $1').replace(/, free(?=;|$)/g,', gratis').replace(/, can’t be kept(?=;|$)/g,', no se puede conservar')}.`)
+  // Named assets with no price: "Ana Uno and Beto Dos have no value …". The counted form ("2 assets have …") is a template.
+  const unpriced=/^(.+) ha(?:s|ve) no value on this league's chart, and a missing asset is not graded as worthless\.$/.exec(trimmed)
+  if (unpriced && !/^\d+ assets?$/.test(unpriced[1]!)) return value.replace(trimmed,()=>`Sin valor en la tabla de esta liga: ${unpriced[1]!.replace(/ and (\d+) more$/,' y $1 más').replace(/ and (?=[^,]+$)/,' y ')}. Un activo sin precio no se califica como si no valiera nada.`)
   const spots=/^Picks are priced by their overall spot: with (\d+) teams, ((?:round \d+ is picks \d+–\d+(?:; )?)+)\.$/.exec(trimmed)
   if (spots) return value.replace(trimmed,()=>`Las selecciones valen según su puesto global: con ${spots[1]} equipos, ${spots[2]!.replace(/round (\d+) is picks (\d+–\d+)/g,'la ronda $1 son las selecciones $2')}.`)
   const sentences=trimmed.split(/(?<=[.!?])(\s+)/)

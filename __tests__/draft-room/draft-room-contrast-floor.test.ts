@@ -74,9 +74,9 @@ describe('white labels on the room surfaces', () => {
     { name: 'intel "Needs"', file: 'components/app/draft-room/DraftIntelPanel.tsx', re: /tracking-wide text-white\/(\d+)">Needs/, surfaces: ['#141b2b', '#0f1624'] },
     { name: 'intel ADP', file: 'components/app/draft-room/DraftIntelPanel.tsx', re: /text-\[11px\] text-white\/(\d+)">ADP/, surfaces: ['#141b2b', '#0f1624'] },
     { name: 'board legend', file: 'components/app/draft-room/DraftBoard.tsx', re: /tracking-\[0\.12em\] text-white\/(\d+) max-md:hidden"\s*data-testid="draft-board-legend"/, surfaces: ['#051323'] },
-    { name: 'Chimmy voice status', file: 'components/chimmy/ChimmyVoiceBar.tsx', re: /text-white\/(\d+)">Voice \(unavailable\)/, surfaces: ['#0b0f17'] },
-    { name: 'Chimmy "Assistant mode"', file: 'components/chimmy/ChimmyAssistantModeSelector.tsx', re: /text-white\/(\d+)">Assistant mode/, surfaces: ['#091126'] },
-    { name: 'Chimmy "Sport"', file: 'components/chimmy/ChimmyChatShell.tsx', re: /text-white\/(\d+)">Sport</, surfaces: ['#091126'] },
+    { name: 'Chimmy voice status', file: 'components/chimmy/ChimmyVoiceBar.tsx', re: /text-white\/(\d+)">\{m\.voiceUnavailableTag\}/, surfaces: ['#0b0f17'] },
+    { name: 'Chimmy "Assistant mode"', file: 'components/chimmy/ChimmyAssistantModeSelector.tsx', re: /text-white\/(\d+)">\{m\.mode\}/, surfaces: ['#091126'] },
+    { name: 'Chimmy "Sport"', file: 'components/chimmy/ChimmyChatShell.tsx', re: /text-white\/(\d+)">\{m\.sport\}</, surfaces: ['#091126'] },
   ]
 
   it.each(cases)('$name holds 4.5:1', ({ file, re, surfaces }) => {
@@ -85,7 +85,7 @@ describe('white labels on the room surfaces', () => {
   })
 
   it('Chimmy mode descriptions hold 4.5:1 (white/55 inside an opacity step)', () => {
-    const op = capture('components/chimmy/ChimmyAssistantModeSelector.tsx', /leading-tight opacity-(\d+)">\{cfg\.description\}/)
+    const op = capture('components/chimmy/ChimmyAssistantModeSelector.tsx', /leading-tight opacity-(\d+)">\{m\[`\$\{mode\}Note`\]\}/)
     expect(whiteAt(55 * (op / 100), '#131b2e')).toBeGreaterThanOrEqual(4.5)
   })
 })

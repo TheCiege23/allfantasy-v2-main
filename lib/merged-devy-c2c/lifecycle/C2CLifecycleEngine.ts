@@ -38,51 +38,6 @@ export function canTransitionC2C(from: string, to: string): boolean {
   return Array.isArray(allowed) && allowed.includes(to)
 }
 
-export interface TransitionC2CRightsInput {
-  rightsId: string
-  newState: string
-  promotedProPlayerId?: string
-  sourceConfidence?: number
-}
-
-export async function transitionC2CRights(args: TransitionC2CRightsInput): Promise<{ ok: boolean; error?: string }> {
-  const right = await prisma.devyRights.findUnique({ where: { id: args.rightsId } })
-  if (!right) return { ok: false, error: 'Rights not found' }
-
-  if (!canTransitionC2C(right.state, args.newState)) {
-    return { ok: false, error: `Invalid C2C transition from ${right.state} to ${args.newState}` }
-  }
-
-  const update: Record<string, unknown> = { state: args.newState }
-  if (args.newState === C2C_LIFECYCLE_STATE.PROMOTED_TO_PRO || args.newState === DEVY_LIFECYCLE_STATE.PROMOTED_TO_PRO) {
-    update.promotedProPlayerId = args.promotedProPlayerId ?? null
-    update.promotedAt = new Date()
-    update.managerPromotedAt = new Date()
-  }
-  if (args.newState === C2C_LIFECYCLE_STATE.RETURNED_TO_SCHOOL || args.newState === DEVY_LIFECYCLE_STATE.RETURNED_TO_SCHOOL) {
-    update.returnedToSchoolAt = new Date()
-    update.promotedProPlayerId = null
-    update.promotedAt = null
-  }
-  if (args.sourceConfidence != null) update.sourceConfidence = args.sourceConfidence
-
-  await prisma.devyRights.update({
-    where: { id: args.rightsId },
-    data: update as any,
-  })
-
-  await appendC2CLifecycleEvent({
-    leagueId: right.leagueId,
-    eventType: 'pool_assignment',
-    rosterId: right.rosterId,
-    devyPlayerId: right.devyPlayerId,
-    proPlayerId: args.promotedProPlayerId ?? undefined,
-    payload: { from: right.state, to: args.newState },
-  })
-
-  return { ok: true }
-}
-
 /**
  * When a college player is detected as declared/drafted; mark rights accordingly. Owned → DRAFTED_RIGHTS_HELD or PROMOTION_ELIGIBLE; unowned → ROOKIE_POOL_ELIGIBLE.
  */

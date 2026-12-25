@@ -59,6 +59,8 @@ export type ProactiveAudienceLeague = {
 export type ProactiveUserSettings = {
   notifications: NotificationPreferences
   chimmy: ChimmyAlertUserPreferences | null
+  /** The language they read AllFantasy in (`UserProfile.preferredLanguage`). Absent is English. */
+  language?: string
 }
 
 export interface ProactiveDeliveryDeps {
@@ -134,6 +136,7 @@ export const proactiveDeliveryDeps: ProactiveDeliveryDeps = {
     return {
       notifications: resolveNotificationPreferences(profile.notificationPreferences as NotificationPreferences | null),
       chimmy,
+      language: profile.preferredLanguage ?? undefined,
     }
   },
   alreadySent: async (key) =>

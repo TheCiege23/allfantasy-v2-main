@@ -6,6 +6,7 @@ import { isPirateLeague, readPirateRules } from '@/lib/pirate/rules'
 import type { League } from '@prisma/client'
 import { parseSettingsSnapshot } from '@/lib/league-contract/types'
 import type { TradeReviewType } from '@/lib/league-trade-engine/types'
+import { leagueDeadlineWeek } from '@/lib/trade-deadline/leagueDeadlineWeek'
 import { deadlinePassed, readDeadlineAt } from '@/lib/trade-deadline/tradeDeadlineTime'
 import { tradeReviewMode as chosenTradeReviewMode } from '@/lib/league-rules-explainer/snapshot'
 import { readVetoRule, type VetoRule } from './vetoRule'
@@ -65,10 +66,7 @@ export function resolveLeagueTradeSettings(league: LeagueTradeRuleSettings): Res
   else if (rawMode === 'league_vote') tradeReviewMode = 'league_vote'
   else if (rawMode === 'commissioner') tradeReviewMode = 'commissioner'
 
-  const tradeDeadlineWeek =
-    typeof comm.tradeDeadlineWeek === 'number'
-      ? comm.tradeDeadlineWeek
-      : league.tradeDeadlineWeek ?? null
+  const tradeDeadlineWeek = leagueDeadlineWeek(league)
 
   const tradeReviewHours = num(comm.tradeReviewHours ?? league.tradeReviewHours, 48)
 

@@ -115,8 +115,14 @@ describe('CareerWidgetSync', () => {
     vi.stubGlobal('fetch', fetchMock)
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
 
+    // Not while the page is still arriving: the widget is on the phone's home screen, not in front of the reader.
+    const ready = vi.spyOn(document, 'readyState', 'get').mockReturnValue('interactive')
     await act(async () => { render(<CareerWidgetSync />) })
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await new Promise((r) => setTimeout(r, 300))
+    expect(fetchMock).not.toHaveBeenCalled()
+    ready.mockRestore()
+    await act(async () => { window.dispatchEvent(new Event('load')) })
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
 
     vi.setSystemTime(NOW.getTime() + 60_000)
     await act(async () => { resume() })

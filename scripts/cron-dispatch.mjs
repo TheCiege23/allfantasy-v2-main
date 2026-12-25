@@ -8,8 +8,8 @@
  *   node scripts/cron-dispatch.mjs --path /api/cron/import-injuries
  *   node scripts/cron-dispatch.mjs --all --dry-run
  *
- * cron-scheduler.mjs adds `--slot <ISO minute>`, the firing this is, so a daily job is recorded as
- * sent, and `--catchup` when it is asking about a firing from before it started. See cron-ledger.mjs.
+ * cron-scheduler.mjs adds `--slot <ISO minute>`, the firing this is, so a daily or six-hourly job is
+ * recorded as sent, and `--catchup` when it is asking about a firing from before it started. See cron-ledger.mjs.
  *
  * ENV
  *   APP_URL       base URL of the deployed app, e.g. https://example.up.railway.app
@@ -30,7 +30,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
-import { claimJob, isDailyOrRarer, RECORD_UNREADABLE } from './cron-ledger.mjs'
+import { catchupKind, claimJob, RECORD_UNREADABLE } from './cron-ledger.mjs'
 import { readVercelCrons, classifyCrons, slowTierJobsForSchedule } from './cron-tier.mjs'
 
 /**
@@ -378,7 +378,7 @@ function slotClaims(baseUrl, secret, { slot, catchup }) {
     if (holdUntil !== Infinity) setTimeout(() => process.exit(143), Math.max(0, holdUntil - Date.now()))
   }
   process.on('SIGTERM', stop)
-  const ask = (job) => claimJob(baseUrl, secret, { path: job.path, slot, owner, catchup })
+  const ask = (job) => claimJob(baseUrl, secret, { path: job.path, slot, owner, catchup, kind: catchupKind(job.schedule) })
 
   return {
     async take(job) {
@@ -449,7 +449,7 @@ async function main() {
   for (const job of jobs) {
     const before = rerunsAfterSwap(job.schedule) ? await currentDeployment(baseUrl) : null
     // Claimed last, so nothing slow sits between a claim and its request.
-    const claim = claims && isDailyOrRarer(job.schedule) ? await claims.take(job) : null
+    const claim = claims && catchupKind(job.schedule) ? await claims.take(job) : null
     if (claim?.action === 'wait') {
       console.log(`${job.path} -- cannot tell whether it was sent for ${args.slot}; not sending it.`)
       // Not a return: a job already sent and killed by a worker deploy still needs its second run.

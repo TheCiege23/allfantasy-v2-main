@@ -153,13 +153,31 @@ export function buildProjectionSchedule(args: {
 /** Fixtures change when a schedule import lands, a few times a day at most. */
 const FIXTURES_TTL_MS = 5 * 60 * 1000
 
-export async function loadProjectionSchedule(args: {
+/** `now` only splits the games into played and still to come, so a minute is close enough to share. */
+const SCHEDULE_TTL_MS = 60 * 1000
+
+type ScheduleRequest = {
   sport: string
   season: number
   week: number | null
   day?: string | null
   now: Date
-}): Promise<Map<string, TeamProjectionSchedule>> {
+}
+
+/**
+ * Each team's games in the week, the day and the season.
+ *
+ * 🛑 WORKED OUT ONCE FOR EVERY LEAGUE OF THE SPORT (2026-12-25). The fixtures below were shared already, but counting
+ * about 1,800 of them again for each of one person's 100 leagues was the second largest job in a recorded slowdown of
+ * the web server. It does not depend on the league. The map is shared, so it is read-only.
+ */
+export function loadProjectionSchedule(args: ScheduleRequest): Promise<ReadonlyMap<string, TeamProjectionSchedule>> {
+  const { sport, season, week, day, now } = args
+  const key = [sport, season, week, day ?? '', Math.floor(now.getTime() / SCHEDULE_TTL_MS)].join(':')
+  return sharedRead('projection-schedule', key, SCHEDULE_TTL_MS, () => readProjectionSchedule(args))
+}
+
+async function readProjectionSchedule(args: ScheduleRequest): Promise<Map<string, TeamProjectionSchedule>> {
   const { sport, season, now } = args
   const daily = DAILY_SPORTS.has(sport)
   const [fixtures, teamRows, college, cachedGames] = await Promise.all([

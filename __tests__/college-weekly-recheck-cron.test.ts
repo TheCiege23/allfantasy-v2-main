@@ -57,9 +57,9 @@ describe('hourly AF projection rechecks', () => {
     expect((await GET(req)).status).toBe(503)
     expect(m.release).toHaveBeenCalledExactlyOnceWith({ where: { cacheKey: expect.stringMatching(/^af:college-weekly-recheck:hour:/) } })
   })
-  it('reports a source that refuses us without making the run retryable', async () => {
+  it('records a source that refuses us as a known gap: not a warning, not retryable', async () => {
     m.check.mockResolvedValue([{ sport: 'NCAAF', checked: 10, warnings: [], blocked: ['NCAAF: player directory blocked'] }])
-    let outcome: { warnings?: string[] } = {}
+    let outcome: { warnings?: string[]; knownGaps?: string[] } = {}
     m.telemetry.mockImplementation(async ({ jobName }, check, extract) => {
       const runs = await check()
       if (jobName === 'cron-college-weekly-projections') outcome = extract(runs)
@@ -68,10 +68,11 @@ describe('hourly AF projection rechecks', () => {
     const response = await GET(req)
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({ ok: true, runs: [{ sport: 'NCAAF', warnings: 0, blocked: 1 }, { sport: 'NBA' }] })
-    expect(outcome.warnings).toEqual(['NCAAF: player directory blocked'])
+    expect(outcome.warnings).toEqual([])
+    expect(outcome.knownGaps).toEqual(['NCAAF: player directory blocked'])
     expect(m.release).not.toHaveBeenCalled()
   })
-  it('still retries when a blocked source comes with a real warning, and names the real one first', async () => {
+  it('still retries and warns when a real warning comes with a refused source', async () => {
     m.check.mockResolvedValue([{ sport: 'NCAAF', warnings: [], blocked: ['blocked'] }, { sport: 'NCAAB', warnings: ['feed unavailable'], blocked: ['blocked'] }])
     let outcome: { warnings?: string[] } = {}
     m.telemetry.mockImplementation(async ({ jobName }, check, extract) => {
@@ -80,7 +81,7 @@ describe('hourly AF projection rechecks', () => {
       return runs
     })
     expect((await GET(req)).status).toBe(503)
-    expect(outcome.warnings?.[0]).toBe('feed unavailable')
+    expect(outcome.warnings).toEqual(['feed unavailable'])
   })
   it('retries a failed college check without repeating a successful NBA recheck', async () => {
     const claimed = new Set<string>()

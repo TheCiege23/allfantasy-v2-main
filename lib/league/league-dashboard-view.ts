@@ -2,6 +2,7 @@ import 'server-only'
 
 import type { League } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { leagueDeadlineWeek } from '@/lib/trade-deadline/leagueDeadlineWeek'
 import { listDivisionsByLeague } from '@/lib/promotion-relegation/DivisionResolver'
 import { getLiveDangerTiers } from '@/lib/guillotine/chopWatchLoad'
 import { getRosterTeamMap } from '@/lib/zombie/rosterTeamMap'
@@ -138,11 +139,11 @@ export function buildLeagueSettingsRows(league: League): LeagueSettingsRow[] {
     })
   }
 
-  const td = league.tradeDeadlineWeek
+  const td = leagueDeadlineWeek(league)
   rows.push({
     label: 'Trade Deadline',
     value:
-      td != null && td > 0
+      td != null
         ? `Week ${td} — trades are not allowed after week ${td}`
         : 'No deadline set',
   })

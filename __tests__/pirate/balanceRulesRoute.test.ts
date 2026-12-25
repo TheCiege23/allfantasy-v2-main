@@ -11,7 +11,7 @@ vi.mock('@/lib/league/league-access', () => ({
   assertLeagueCommissioner: async () => ({ ok: true, league: { id: 'lg', settings: m.settings, leagueType: 'pirate', leagueVariant: 'pirate' } }),
 }))
 vi.mock('@/lib/league-access', () => ({ resolveLeagueMembership: async () => ({ ok: true }) }))
-vi.mock('@/lib/pirate/service', () => ({ getPirateDashboard: vi.fn(), seedPirateClaims: vi.fn() }))
+vi.mock('@/lib/pirate/service', () => ({ getPirateDashboard: vi.fn(), seedPirateClaims: vi.fn(), readPiratePlayoffNote: async () => null }))
 vi.mock('@/lib/pirate/commissionerReport', () => ({ pirateCommissionerPlan: async () => m.plan, readPirateCommissionerReport: vi.fn() }))
 vi.mock('@/lib/league/formatRulesGuard', () => ({ formatRulesLockedResponse: async () => null, logFormatRulesChange: async () => undefined }))
 vi.mock('@/lib/prisma', () => ({ prisma: { league: { update: async (args: never) => { m.updates.push(args); return {} } } } }))

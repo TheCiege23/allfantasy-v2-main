@@ -6,6 +6,12 @@
  * without a React JSX transform plugin.
  */
 import React from 'react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { evidenceLabel } from '@/lib/chimmy/evidenceLabels'
+import { rubricPhrase, rubricRationale } from '@/lib/chimmy/rubricText'
+import { chimmyShellMessages } from '@/lib/core-app/messages/chimmyShell'
+import { getAppIntlLocale } from '@/lib/i18n/appLocale'
+import { messagesFor } from '@/lib/i18n/messages'
 import type { ChimmyConfidenceBlock } from '@/lib/chimmy-chat/response-contract'
 import type { ChimmyMessageMeta } from '@/lib/chimmy-chat/types'
 
@@ -33,7 +39,7 @@ const FRESHNESS_CLASSES: Record<string, string> = {
 function formatIsoTime(iso: string | null | undefined): string | null {
   if (!iso) return null
   try {
-    return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    return new Date(iso).toLocaleTimeString(getAppIntlLocale(), { hour: '2-digit', minute: '2-digit' })
   } catch {
     return null
   }
@@ -46,6 +52,10 @@ export default function ChimmyTrustPanel({
   syncFreshness,
   sourceLinks,
 }: ChimmyTrustPanelProps) {
+  const { language } = useOptionalLanguage()
+  const m = messagesFor(chimmyShellMessages, language)
+  /** English has always shown the source's own key here; Spanish shows its name. */
+  const named = (key: string, kind: 'source' | 'signal') => (language === 'es' ? evidenceLabel(key, kind, language) : key)
   const [expanded, setExpanded] = React.useState(false)
 
   const level = confidenceBlock?.level ?? null
@@ -58,7 +68,7 @@ export default function ChimmyTrustPanel({
 
   if (!hasAnyData) return null
 
-  const levelLabel = level ? level.charAt(0).toUpperCase() + level.slice(1) : null
+  const levelLabel = level ? m[level] : null
   const levelClasses = level ? (LEVEL_CLASSES[level] ?? LEVEL_CLASSES.medium) : null
 
   const basedOn = confidenceBlock?.basedOn ?? []
@@ -114,7 +124,7 @@ export default function ChimmyTrustPanel({
               'data-testid': 'chimmy-trust-panel-sources-summary',
               className: 'text-[11px] text-white/40',
             },
-            `Sources: ${(dataSources ?? []).slice(0, 2).join(', ')}`,
+            m.sourcesAre((dataSources ?? []).slice(0, 2).map((s) => named(s, 'source')).join(', ')),
           )
         : null,
       // freshness pill (collapsed)
@@ -125,7 +135,7 @@ export default function ChimmyTrustPanel({
               'data-testid': 'chimmy-trust-panel-freshness',
               className: `text-[11px] ${freshnessClass}`,
             },
-            freshness.charAt(0).toUpperCase() + freshness.slice(1),
+            m[freshness],
           )
         : null,
       // expand / collapse button
@@ -141,7 +151,7 @@ export default function ChimmyTrustPanel({
               'aria-expanded': expanded,
               'aria-controls': 'chimmy-trust-panel-details',
             },
-            expanded ? 'Hide signals' : 'Why?',
+            expanded ? m.hideSignals : m.why,
           )
         : null,
     ),
@@ -162,7 +172,7 @@ export default function ChimmyTrustPanel({
                   'data-testid': 'chimmy-trust-panel-rationale',
                   className: 'text-[11px] text-white/60 leading-relaxed',
                 },
-                rationale,
+                rubricRationale(rationale, language),
               )
             : null,
           // league context row
@@ -173,7 +183,7 @@ export default function ChimmyTrustPanel({
                 React.createElement(
                   'span',
                   { className: 'text-[11px] text-white/35 uppercase tracking-wider' },
-                  'League context:',
+                  m.leagueContext,
                 ),
                 React.createElement(
                   'span',
@@ -187,7 +197,7 @@ export default function ChimmyTrustPanel({
                           : 'text-white/40'
                     }`,
                   },
-                  leagueContext.charAt(0).toUpperCase() + leagueContext.slice(1),
+                  leagueContext === 'available' ? m.contextAvailable : leagueContext === 'partial' ? m.contextPartial : m.contextMissing,
                 ),
               )
             : null,
@@ -199,7 +209,7 @@ export default function ChimmyTrustPanel({
                 React.createElement(
                   'p',
                   { className: 'mb-1 text-[11px] text-white/35 uppercase tracking-wider' },
-                  'Contributing signals',
+                  m.signals,
                 ),
                 React.createElement(
                   'div',
@@ -212,7 +222,7 @@ export default function ChimmyTrustPanel({
                         className:
                           'rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-300/80',
                       },
-                      sig,
+                      named(sig, 'signal'),
                     ),
                   ),
                 ),
@@ -226,7 +236,7 @@ export default function ChimmyTrustPanel({
                 React.createElement(
                   'p',
                   { className: 'mb-1 text-[11px] text-white/35 uppercase tracking-wider' },
-                  'Would improve with',
+                  m.wouldImprove,
                 ),
                 React.createElement(
                   'div',
@@ -239,7 +249,7 @@ export default function ChimmyTrustPanel({
                         className:
                           'rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] text-white/50',
                       },
-                      sig,
+                      rubricPhrase(sig, language),
                     ),
                   ),
                 ),
@@ -257,14 +267,14 @@ export default function ChimmyTrustPanel({
                         'data-testid': 'chimmy-trust-panel-freshness',
                         className: `text-[11px] ${freshnessClass}`,
                       },
-                      `Data: ${freshness.charAt(0).toUpperCase() + freshness.slice(1)}`,
+                      m.data(m[freshness]),
                     )
                   : null,
                 syncedLabel
                   ? React.createElement(
                       'span',
                       { className: 'text-[11px] text-white/35' },
-                      `Last sync: ${syncedLabel}${syncFreshness?.referenceTimezone ? ` (${syncFreshness.referenceTimezone})` : ''}`,
+                      m.lastSync(`${syncedLabel}${syncFreshness?.referenceTimezone ? ` (${syncFreshness.referenceTimezone})` : ''}`),
                     )
                   : null,
                 topSources.length > 0
@@ -272,7 +282,7 @@ export default function ChimmyTrustPanel({
                       'span',
                       { className: 'text-[11px] text-white/30' },
                       topSources
-                        .map(([k, v]) => `${k.replace(/_/g, ' ')}: ${formatIsoTime(v) ?? 'unknown'}`)
+                        .map(([k, v]) => `${named(k, 'source').replace(/_/g, ' ')}: ${formatIsoTime(v) ?? m.unknownTime}`)
                         .join(' • '),
                     )
                   : null,
@@ -289,7 +299,7 @@ export default function ChimmyTrustPanel({
                 React.createElement(
                   'span',
                   { className: 'w-full text-[11px] text-white/35 uppercase tracking-wider' },
-                  'Sources',
+                  m.sources,
                 ),
                 ...(sourceLinks ?? []).map((link, i) =>
                   React.createElement(

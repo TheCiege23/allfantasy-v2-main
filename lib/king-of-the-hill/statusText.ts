@@ -7,6 +7,8 @@
  *
  * Pure.
  */
+import { messagesFor } from '@/lib/i18n/messages'
+import { kothHomeMessages, kothRoundName } from './homeMessages'
 import { say, type Translate } from './rules'
 import type { KothHomeView, KothStatusView } from './service'
 
@@ -14,9 +16,8 @@ type HistoryEntry = Pick<KothStatusView['history'][number], 'week' | 'phase' | '
   drops: ReadonlyArray<{ playerName: string; position: string; status: string }>
 }
 
-export const KOTH_FIRST_CROWN_LINE = 'The highest-scoring team of the league’s first week takes the first crown.'
-
-const points = (n: number) => `+${n} ${n === 1 ? 'point' : 'points'}`
+/** The reader's language, as `useOptionalLanguage()` gives it. */
+type Reader = string | null | undefined
 
 /** Who wears the crown, in one sentence, as the League Settings card opens. The reader's language with `t`. */
 export function kothCrownSentence(status: Pick<KothStatusView, 'season'> & {
@@ -24,7 +25,7 @@ export function kothCrownSentence(status: Pick<KothStatusView, 'season'> & {
   champion: { teamName: string } | null
 }, t?: Translate): string {
   if (status.champion) return say({ key: 'status.champion', en: '{{team}} is the {{season}} King of the Hill champion.', vars: { season: status.season, team: status.champion.teamName } }, t)
-  if (!status.king) return say({ key: 'status.none', en: `No King yet. ${KOTH_FIRST_CROWN_LINE}` }, t)
+  if (!status.king) return say({ key: 'status.none', en: 'No King yet. The highest-scoring team of the league’s first week takes the first crown.' }, t)
   const { teamName: team, sinceWeek: week } = status.king
   return week
     ? say({ key: 'status.king.since', en: '{{team}} wears the crown, since week {{week}}.', vars: { week, team } }, t)
@@ -69,83 +70,78 @@ export type KothHomeText = {
   lines: Array<{ label: string; value: string }>
 }
 
-function youLine(status: KothHomeView): KothHomeText['you'] {
+function youLine(status: KothHomeView, language: Reader): KothHomeText['you'] {
   const { viewer, next, champion } = status
   if (!viewer) return null
-  if (champion) return viewer.isChampion ? { text: 'That’s you. Long live the King.', tone: 'good' } : null
+  const m = messagesFor(kothHomeMessages, language)
+  if (champion) return viewer.isChampion ? { text: m.youChampion, tone: 'good' } : null
   const outscore = status.rules.crownMode === 'top_score'
-  const span = next?.phase === 'playoffs' ? 'this round' : 'this week'
+  const playoffs = next?.phase === 'playoffs'
 
   if (viewer.isKing) {
-    if (!next) return { text: 'You wear the crown.', tone: 'good' }
-    if (next.situation === 'unset') return { text: 'You wear the crown into the playoffs.', tone: 'good' }
-    if (next.situation === 'out') return { text: 'You wear the crown, but you’re not in the title bracket, so it goes to one of this round’s winners.', tone: 'neutral' }
+    if (!next) return { text: m.you, tone: 'good' }
+    if (next.situation === 'unset') return { text: m.youIntoPlayoffs, tone: 'good' }
+    if (next.situation === 'out') return { text: m.youOut, tone: 'neutral' }
     // A bye is safe under the matchup rule, and in a playoff round nobody can take the crown from a resting King.
-    if (next.situation === 'bye' && (!outscore || next.phase === 'playoffs')) return { text: `You wear the crown, and you have no opponent ${span}, so it stays with you.`, tone: 'good' }
-    if (!outscore) return { text: `You wear the crown. Beat ${next.opponent?.teamName ?? 'your opponent'} ${span} to keep it.`, tone: 'good' }
-    return next.phase === 'playoffs'
-      ? { text: `You wear the crown. Win your game and post the round’s top score to keep it.`, tone: 'good' }
-      : { text: 'You wear the crown. Post the week’s top score to keep it.', tone: 'good' }
+    if (next.situation === 'bye' && (!outscore || playoffs)) return { text: m.youBye(playoffs), tone: 'good' }
+    if (!outscore) return { text: m.youBeat(next.opponent?.teamName ?? null, playoffs), tone: 'good' }
+    return { text: playoffs ? m.youTopRound : m.youTopWeek, tone: 'good' }
   }
-  if (viewer.playsKing) {
-    return { text: `You’re playing the King ${span}. Win, and the crown goes to ${next?.phase === 'playoffs' ? 'the round’s top-scoring winner' : 'the week’s top scorer'}.`, tone: 'neutral' }
-  }
-  return null
+  return viewer.playsKing ? { text: m.playsKing(playoffs), tone: 'neutral' } : null
 }
 
-function nextLine(status: KothHomeView): KothHomeText['lines'] {
+function nextLine(status: KothHomeView, language: Reader): KothHomeText['lines'] {
   const { next } = status
   if (!next) return []
-  const label = next.phase === 'playoffs' ? next.roundName ?? 'Playoffs' : `Week ${next.week}`
-  const bonus = next.bonus > 0 ? points(next.bonus) : null
-  if (next.situation === 'unset') return [{ label, value: 'The next games are not set yet' }]
-  if (next.situation === 'out') return [{ label, value: 'The King is out, so the crown is open' }]
-  if (next.situation === 'bye') return [{ label, value: `The King has no opponent${bonus ? `, but still scores ${bonus}` : ''}` }]
-  return [{ label, value: `King vs ${next.opponent?.teamName ?? 'an opponent'}${bonus ? ` with ${bonus}` : ''}` }]
+  const m = messagesFor(kothHomeMessages, language)
+  const label = next.phase !== 'playoffs' ? m.week(next.week ?? 0) : next.roundName ? kothRoundName(next.roundName, language) : m.playoffs
+  const bonus = next.bonus > 0 ? m.points(next.bonus) : null
+  if (next.situation === 'unset') return [{ label, value: m.unset }]
+  if (next.situation === 'out') return [{ label, value: m.out }]
+  if (next.situation === 'bye') return [{ label, value: m.bye(bonus) }]
+  return [{ label, value: m.game(next.opponent?.teamName ?? null, bonus) }]
 }
 
-function ruleLines(status: KothHomeView): KothHomeText['lines'] {
+function ruleLines(status: KothHomeView, language: Reader): KothHomeText['lines'] {
   const { rules, next } = status
+  const m = messagesFor(kothHomeMessages, language)
   const playoffs = next?.phase === 'playoffs'
   const lines: KothHomeText['lines'] = []
   // With a King and no game left, or a King out of the bracket, there is nothing left to defend.
   if ((status.king && !next) || next?.situation === 'out') return lines
   // Once the King's next game is known its line carries the bonus; until then the rule does.
   if ((!next || (next.situation === 'unset' && rules.playoffBonus)) && rules.crownBonus > 0) {
-    lines.push({ label: 'King’s bonus', value: `${points(rules.crownBonus)} a week` })
+    lines.push({ label: m.bonusLabel, value: m.bonus(m.points(rules.crownBonus)) })
   }
   lines.push({
-    label: 'Keeps the crown by',
+    label: m.keepsLabel,
     value: rules.crownMode === 'top_score'
-      ? playoffs ? 'Winning with the round’s top score' : 'Outscoring the whole league'
-      : playoffs ? 'Winning the playoff game' : 'Winning the weekly matchup',
+      ? playoffs ? m.keepsTopRound : m.keepsTopWeek
+      : playoffs ? m.keepsPlayoffs : m.keepsMatchup,
   })
-  const drops = playoffs && !rules.playoffDrops ? 0 : rules.dropCount
-  lines.push({
-    label: 'If the King falls',
-    value: drops === 0 ? 'No players lost' : drops === 1 ? 'Their top scorer goes to waivers' : `Their top ${drops} scorers go to waivers, one per position`,
-  })
+  lines.push({ label: m.fallsLabel, value: m.falls(playoffs && !rules.playoffDrops ? 0 : rules.dropCount) })
   return lines
 }
 
-/** Everything league home says about the crown. */
-export function kothHomeText(status: KothHomeView): KothHomeText {
+/** Everything league home says about the crown, in the reader's language. */
+export function kothHomeText(status: KothHomeView, language?: Reader): KothHomeText {
+  const m = messagesFor(kothHomeMessages, language)
   const past = status.pastKings[status.pastKings.length - 1]
   if (status.champion) {
-    return { title: `${status.champion.teamName} is the ${status.season} King of the Hill`, detail: 'Champion of the league, and King for the season.', you: youLine(status), lines: [] }
+    return { title: m.champion(status.champion.teamName, status.season), detail: m.championDetail, you: youLine(status, language), lines: [] }
   }
   if (status.king) {
     return {
-      title: `${status.king.teamName} wears the crown`,
-      detail: status.king.sinceWeek ? `King since week ${status.king.sinceWeek}` : null,
-      you: youLine(status),
-      lines: [...nextLine(status), ...ruleLines(status)],
+      title: m.king(status.king.teamName),
+      detail: status.king.sinceWeek ? m.kingSince(status.king.sinceWeek) : null,
+      you: youLine(status, language),
+      lines: [...nextLine(status, language), ...ruleLines(status, language)],
     }
   }
   return {
-    title: 'The crown is up for grabs',
-    detail: KOTH_FIRST_CROWN_LINE,
+    title: m.open,
+    detail: m.firstCrown,
     you: null,
-    lines: [...(past ? [{ label: `${past.season} King`, value: past.teamName }] : []), ...ruleLines(status)],
+    lines: [...(past ? [{ label: m.pastKing(past.season), value: past.teamName }] : []), ...ruleLines(status, language)],
   }
 }

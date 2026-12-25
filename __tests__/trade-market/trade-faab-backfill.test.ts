@@ -79,8 +79,9 @@ describe('the learners read it', () => {
         return ids.map((id) => ({ sleeperId: id, value: 3000 }))
       },
       playerValueSnapshot: {
-        findMany: async (a: { where: { sleeperId: { in: string[] }; capturedAt: { gte: Date } } }) =>
-          a.where.capturedAt.gte.getTime() === tradeDay ? a.where.sleeperId.in.map((id) => ({ sleeperId: id, value: 1300 })) : [],
+        // The pick's own list price that day; every other read is for the players.
+        findMany: async (a: { where: { position?: string; sleeperId: { in: string[] }; capturedAt: { gte: Date } } }) =>
+          a.where.position === 'PICK' ? [{ name: '2027 1st', value: 2900, capturedAt: new Date(tradeDay) }] : a.where.capturedAt.gte.getTime() === tradeDay ? a.where.sleeperId.in.map((id) => ({ sleeperId: id, value: 1300 })) : [],
       },
       sportsPlayer: { findMany: async () => [] },
     }
@@ -89,6 +90,7 @@ describe('the learners read it', () => {
     expect(obs).toHaveLength(1)
     // The pick had to make up the player (1300) minus the $50 this side also paid.
     expect(obs[0]!.y).toBeLessThan(1300)
+    expect(obs[0]!.net).toEqual({ 1: 2900 })
     expect(g.skipped.faab_priced).toBe(1)
   })
 })

@@ -5,6 +5,7 @@ import { isSeasonTournamentDraft, SEASON_DRAFT_MUTATION_BLOCKED } from '@/lib/to
 
 import { prisma } from '@/lib/prisma'
 import type { TradedPickRecord } from './types'
+import { KEEPER_PICK_REFUSAL, keeperPickCheck } from './draftPickTradeInventory'
 import type { Prisma } from '@prisma/client'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { updateSessionWithArchive } from '@/lib/draft-archive/events'
@@ -45,19 +46,8 @@ export async function appendDraftPickTrades(
   if (session.draftType === 'auction' && session.draftModeLabel === 'rookie') return { success: false, error: 'Rookie pick rights are fixed when the auction is created and cannot be traded during the auction.' }
   if (opts?.sessionId && session.id !== opts.sessionId) return { success: false, error: 'This offer belongs to an earlier draft.' }
   const current = (session.tradedPicks as TradedPickRecord[] | null) ?? []
-  /*
-   * A pick that holds a keeper does not trade. The keeper follows whoever owns the pick, so trading it sent the
-   * kept player to the other team's pick: that team's pick was burned on a player who stays on the first team's
-   * roster, and the first team paid nothing for him.
-   */
-  const keepers = Array.isArray(session.keeperSelections) ? (session.keeperSelections as unknown as Array<{ rosterId?: string; roundCost?: number; pickSlot?: number | null }>) : []
-  if (keepers.length) {
-    const slots = (session.slotOrder as DraftPickTradeSessionView['slotOrder'] | null) ?? []
-    const columnOf = (k: { rosterId?: string; pickSlot?: number | null }) =>
-      k.pickSlot != null ? slots.find((e) => e.slot === k.pickSlot)?.rosterId ?? k.rosterId : k.rosterId
-    const holdsKeeper = newTrades.some((t) => keepers.some((k) => Number(k.roundCost) === Number(t.round) && columnOf(k) === t.originalRosterId))
-    if (holdsKeeper) return { success: false, error: 'That pick holds a keeper, so it cannot be traded.' }
-  }
+  const holdsKeeper = keeperPickCheck(session.keeperSelections, (session.slotOrder as DraftPickTradeSessionView['slotOrder'] | null) ?? [])
+  if (newTrades.some((trade) => holdsKeeper(trade.round, trade.originalRosterId))) return { success: false, error: KEEPER_PICK_REFUSAL }
   if (opts?.validate) {
     const picks = ((session as { picks?: { overall: number }[] }).picks ?? [])
     const problem = opts.validate({

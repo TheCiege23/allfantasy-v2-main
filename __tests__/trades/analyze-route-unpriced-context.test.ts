@@ -37,13 +37,14 @@ vi.mock('@/lib/trade-intel/tradeContextNotes', () => ({
 }))
 
 import { POST } from '@/app/api/trade-value/analyze/route'
+import { runTradeConsoleAnalysis } from '@/lib/trade-value-console/runTradeConsoleAnalysis'
 
 const line = (name: string, marketValue: number, extra: Record<string, unknown> = {}) => ({
   name, playerId: null, sport: 'NFL', position: 'WR', team: 'SF', headshotUrl: null, logoUrl: null,
   injuryStatus: null, dataSource: 'x', composite: 1, marketValue, pricedSource: 'fantasycalc', ...extra,
 })
 
-function request() {
+function request(extraGive: unknown[] = []) {
   return new Request('http://localhost/api/trade-value/analyze', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -52,7 +53,7 @@ function request() {
       leagueId: 'l1',
       strategy: 'neutral',
       teamContext: 'my_team',
-      sideGive: [{ kind: 'player', name: 'Philadelphia Eagles' }, { kind: 'player', name: 'Brock Purdy' }],
+      sideGive: [{ kind: 'player', name: 'Philadelphia Eagles' }, { kind: 'player', name: 'Brock Purdy' }, ...extraGive],
       sideGet: [{ kind: 'player', name: 'DK Metcalf' }],
     }),
   })
@@ -106,5 +107,17 @@ describe('the context notes see an unpriced player as unpriced', () => {
     const body = (await res.json()) as { players: { give: Array<{ unpriced?: boolean; marketValue: number }> } }
     expect(body.players.give[0]!.unpriced).toBe(true)
     expect(body.players.give[0]!.marketValue).toBe(0)
+  })
+})
+
+/* 2026-12-24: the route dropped the id, so the analysis could neither confirm who holds a pick nor place it in the draft. */
+describe('a pick reaches the analysis with its original team', () => {
+  it('🛑 the id is passed through, not stripped', async () => {
+    const pick = { kind: 'pick', year: 2028, round: 2, originalRosterId: 't-r1' }
+    vi.mocked(runTradeConsoleAnalysis).mockClear()
+    const res = await (POST as unknown as (r: Request) => Promise<Response>)(request([pick, { kind: 'pick', year: 2029, round: 3 }]))
+    expect(res.status).toBe(200)
+    const { sideGive } = vi.mocked(runTradeConsoleAnalysis).mock.calls[0]![0] as unknown as { sideGive: unknown[] }
+    expect(sideGive.slice(2)).toEqual([pick, { kind: 'pick', year: 2029, round: 3 }])
   })
 })

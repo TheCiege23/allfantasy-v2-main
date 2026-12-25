@@ -34,6 +34,7 @@ import { buildAfOptions,
   buildRosterItems,
   buildTypeRuleGroups,
   buildPirateRuleGroups,
+  DRAFT_ROOM_PICK_TRADING_FIELD,
   buildWaiverGroups,
   DAILY_WAIVER_DAY_FIELD_PREFIX,
   DAILY_WAIVER_HOUR_FIELD,
@@ -51,6 +52,8 @@ import { followGlobal, muteLeague, toggleCategory } from '@/lib/notification-set
 import type { NotificationCategoryId, NotificationPreferences } from '@/lib/notification-settings/types'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { positionLimitText } from '@/lib/core-app/messages/positionLimits'
+import { leaguePositionLimits } from '@/lib/league/positionLimits'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
 import { pastSeasonsFor, weeklyHighScores, type CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
 import { MyDraftMusicPanel, MyLineupHelpPanel } from './MyLeaguePreferences'
@@ -58,7 +61,7 @@ import { usePaidTeamIds } from '@/components/league/dues/PaidBadge'
 import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings } from '@/lib/waivers/dailyWaiverSchedule'
 import type { CalendarEvent } from '@/lib/core-app/commissioner/calendar'
 import type { CommissionerSnapshotData } from '@/lib/core-app/commissioner/snapshotData'
-import { LeagueSettingsHubView, type HubDirectEditor, type HubInlineEditor, type HubSlots, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
+import { LeagueSettingsHubView, Loading, type HubDirectEditor, type HubInlineEditor, type HubSlots, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
 import { isLeagueEligibleForDispersalDraft } from '@/lib/league/dispersal-draft-eligibility'
 import type { ReactNode } from 'react'
 import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
@@ -89,6 +92,7 @@ type Loadable<T> = T | null | undefined
 const RivalryWeekCard = dynamic(() => import('@/components/league-settings/RivalryWeekCard').then((m) => m.RivalryWeekCard), { ssr: false })
 const StorylineStudio = dynamic(() => import('@/components/core-app/commissioner/StorylineStudio').then((m) => m.StorylineStudio), { ssr: false })
 const JoinRequestsSlot = dynamic(() => import('./JoinRequestsSlot').then((m) => m.JoinRequestsSlot), { ssr: false })
+const ImportedLeagueSkin = dynamic(() => import('@/components/league-settings/ImportedLeagueSkin').then((m) => m.ImportedLeagueSkin), { ssr: false, loading: () => <Loading /> })
 const HubCsvDownload = dynamic(() => import('./HubCsvDownload').then((m) => m.HubCsvDownload), { ssr: false })
 const LeagueRecords = dynamic(() => import('./LeagueRecordsRivalries').then((m) => m.LeagueRecords), { ssr: false })
 const LeagueDocs = dynamic(() => import('./LeagueDocs').then((m) => m.LeagueDocs), { ssr: false })
@@ -356,7 +360,9 @@ export function LeagueSettingsHub({
       const stored = readDailyWaiverScheduleFromSettings(fresh?.settingsSnapshot ?? null)
       body = { leagueId, dailyWaiverSchedule: { ...(stored ?? defaultDailyWaiverSchedule()), enabled: next } }
     }
-    const r = await sendJson('/api/league/settings', 'PATCH', body)
+    const r = field === DRAFT_ROOM_PICK_TRADING_FIELD
+      ? await sendJson(`/api/leagues/${encodeURIComponent(leagueId)}/draft/settings`, 'PATCH', { pickTradeEnabled: next })
+      : await sendJson('/api/league/settings', 'PATCH', body)
     setBusyField(null)
     if (!r.ok) { toast.error(tx(r.error ?? 'Save failed')); return }
     toast.success(tx('League setting saved'))
@@ -453,7 +459,7 @@ export function LeagueSettingsHub({
       templateKey: 'custom',
       ...(confirmMidSeason ? { [MID_SEASON_CONFIRM_FLAG]: true } : {}),
     })
-    if (!r.ok) return { error: tx(r.error ?? 'Save failed'), needsConfirm: r.json?.code === MID_SEASON_CONFIRMATION_CODE }
+    if (!r.ok) return { error: positionLimitText(language, tx(r.error ?? 'Save failed')), needsConfirm: r.json?.code === MID_SEASON_CONFIRMATION_CODE }
     const fixes = Number(r.json?.lineupsNeedingFixes ?? 0)
     toast.success(fixes > 0 ? tx(`Saved. ${fixes} lineup${fixes === 1 ? '' : 's'} now need a move; those managers were told.`) : tx('Saved'))
     const warnings = Array.isArray(r.json?.bestBallPoolWarnings) ? (r.json!.bestBallPoolWarnings as unknown[]).filter((w): w is string => typeof w === 'string') : []
@@ -462,7 +468,7 @@ export function LeagueSettingsHub({
     setRoster({ unifiedConfig: r.json?.unifiedConfig ?? current.unifiedConfig, slotDefs: current.slotDefs })
     await loadSettings()
     return { error: null }
-  }, [leagueId, loadSettings])
+  }, [language, leagueId, loadSettings])
 
   const onSaveNote = useCallback(async (text: string): Promise<string | null> => {
     const r = await sendJson('/api/league/settings', 'PATCH', { leagueId, settingsMerge: { [COMMISSIONER_NOTES_KEY]: text.slice(0, 2000) } })
@@ -559,8 +565,9 @@ export function LeagueSettingsHub({
         leagueVariant: (league.leagueVariant ?? p?.league?.leagueVariant ?? null) as string | null,
         settings: league.settings ?? p?.league?.settings ?? null,
       }),
-      leagueSkin: !native || (p === null && !skinSettings) ? null : !skinSettings ? undefined : {
-        current: readLeagueCustomSkin(skinSettings),
+      leagueSkin: p === null && !skinSettings ? null : !skinSettings ? undefined : {
+        // An imported league is one row per importer: the pick can sit on the commissioner's.
+        current: readLeagueCustomSkin(skinSettings) ?? readLeagueCustomSkin({ af_league_skin: p?.pickedLeagueSkin }),
         art: leagueConceptArtUrl({
           leagueType: (league.leagueType ?? pl.leagueType ?? null) as string | null,
           leagueVariant: (league.leagueVariant ?? pl.leagueVariant ?? null) as string | null,
@@ -587,6 +594,8 @@ export function LeagueSettingsHub({
       typeRules: p ? buildTypeRuleGroups(p, kind) : p === null ? [] : undefined,
       pirateRules: p ? buildPirateRuleGroups(p, { keeper: kind === 'keeper' }) : undefined,
       commissionerNote: p === undefined ? undefined : typeof noteRaw === 'string' ? noteRaw : null,
+      // The commissioner's cap on each position; an imported league's belong to its own site.
+      positionLimits: native && p ? leaguePositionLimits({ sport, platform: 'manual', settings: snap }) : null,
       roster: roster === undefined ? undefined : roster ? buildRosterItems(roster.unifiedConfig as Parameters<typeof buildRosterItems>[0], roster.slotDefs, sport) : null,
       scoring: p === undefined ? undefined : p?.scoringConfig?.rules?.length ? { preset: preset ? String(preset).replace(/_/g, ' ') : null, categories: groupScoringRules(p.scoringConfig.rules, sport) } : null,
       // A draft past setup keeps its format: the draft pickers stand down (buildDraftGroups).
@@ -640,6 +649,22 @@ export function LeagueSettingsHub({
       ...(canUseCommissionerHub && extraSlots?.commissionerOs ? { commissionerOs: extraSlots.commissionerOs } : {}),
       // Who is waiting on the commissioner for a seat (native leagues: joins happen here, not on a host).
       ...(canUseCommissionerHub && native ? { joinRequests: <JoinRequestsSlot leagueId={leagueId} /> } : {}),
+      // An imported league's rules are the host's; its skin is AllFantasy's, so its commissioner picks one here.
+      ...(!native && canEdit && payload
+        ? {
+            leagueSkin: (
+              <div className="af-core af-lsh-core-host af-league-admin min-w-0">
+                <ImportedLeagueSkin
+                  leagueId={leagueId}
+                  league={{ ...payload.league, settings: payload.settingsSnapshot }}
+                  canEdit={canEdit}
+                  hasAfCommissionerSub={Boolean(payload.hasAfCommissionerSub)}
+                  headingHidden
+                />
+              </div>
+            ),
+          }
+        : {}),
       // Any member, native or imported (the export reads the league's pool either way).
       exportCsv: <HubCsvDownload leagueId={leagueId} />,
       // Any member, any platform: the league's all-time marks and head-to-head records. A guillotine league has
@@ -657,7 +682,7 @@ export function LeagueSettingsHub({
           }
         : {}),
     }),
-    [canUseCommissionerHub, native, leagueId, myTeam, kind, setupDecisions, extraSlots],
+    [canUseCommissionerHub, canEdit, native, leagueId, payload, myTeam, kind, setupDecisions, extraSlots],
   )
 
   return (

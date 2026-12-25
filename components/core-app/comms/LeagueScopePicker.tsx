@@ -3,6 +3,8 @@
 import { useLeagueResults } from '@/components/core-app/LeagueProgress'
 import { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { chatWindowMessages } from '@/lib/core-app/messages/chatActivity'
 import type { CommsLeague } from './CommsDrawer'
 import { distinctLeagueLabels } from '@/lib/core-app/leagueNameCollision'
 
@@ -16,6 +18,7 @@ export const SEARCH_FROM_LEAGUES = 9
 export function LeagueScopePicker({ leagues, value, onChange, allowGlobal = false }: {
   leagues: CommsLeague[]; value: string | null; onChange: (id: string | null) => void; allowGlobal?: boolean
 }) {
+  const m = useMessages(chatWindowMessages)
   const [query, setQuery] = useState('')
   const results = useLeagueResults(leagues.map(l => l.id))
   const showSearch = leagues.length >= SEARCH_FROM_LEAGUES
@@ -29,9 +32,9 @@ export function LeagueScopePicker({ leagues, value, onChange, allowGlobal = fals
   const labelOf = (l: CommsLeague) => labels.get(l.id) ?? l.name
   const visible = leagues.filter(l => l.id === value || `${labelOf(l)} ${l.platform}`.toLowerCase().includes(query.toLowerCase()))
   return <div className="af-cm-league-picker" data-search={showSearch}>
-    {showSearch ? <label className="af-cm-league-search"><Search size={16} aria-hidden /><input type="search" aria-label="Filter leagues" placeholder="Search" value={query} onChange={e => setQuery(e.target.value)} /></label> : null}
-    <select aria-label="League scope" value={value ?? ''} onChange={e => onChange(e.target.value || null)}>
-      <option value="">{allowGlobal ? 'All leagues' : 'Select a league'}</option>
+    {showSearch ? <label className="af-cm-league-search"><Search size={16} aria-hidden /><input type="search" aria-label={m.filterLeagues} placeholder={m.searchLeagues} value={query} onChange={e => setQuery(e.target.value)} /></label> : null}
+    <select aria-label={m.leagueScope} value={value ?? ''} onChange={e => onChange(e.target.value || null)}>
+      <option value="">{allowGlobal ? m.allLeagues : m.selectLeague}</option>
       {/*
         No "(sleeper)" tail (2026-11-05: it read as "Dynasty Bros '26 (sleeper)" at the top of every chat).
         Same-named leagues are already told apart by `labels`; the filter still matches the platform.

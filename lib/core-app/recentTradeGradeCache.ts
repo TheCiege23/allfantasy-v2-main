@@ -25,9 +25,12 @@ import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
  * ⚠ WHAT IT TRADES AWAY, said rather than hidden: the league's values. Today's letter beside a stored original, and a
  * "no value on this league's chart" reason, are read off the league's chart, and a cached entry may be up to
  * `STALE_MS` old. Up to `FRESH_MS` it is served as-is (the trade history page reuses its grades for the same time).
- * Between the two it is served and then re-graded in the background, so the NEXT open has today's values. The same
- * window the matchup rail's boards use (`ROSTER_WEEK_BOARD_SERVE_STALE_MS`). The stored ORIGINAL is unaffected: it
- * lives in `trade_analysis_snapshots` and never changes.
+ * Between the two it is served and then re-graded once the page has been sent, so the NEXT open has today's values. The
+ * stored ORIGINAL is unaffected: it lives in `trade_analysis_snapshots` and never changes.
+ *
+ * ⚠ A DAY, NOT THREE HOURS (2026-12-25). People open the app hours apart, so three hours missed most opens: measured, a
+ * card with 20 trades spent 8.6 s of a 41 s page grading trades whose original grade was already on record. Player
+ * values move a little day to day, so what a day-old entry can show late is a small change in the letter "now".
  *
  * Failure-contained both ways: a read that fails is a miss, a write that fails is dropped.
  */
@@ -35,8 +38,8 @@ import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
 const KEY_PREFIX = 'core-trade-grades:v1:'
 /** Served as-is for this long. Same as the trade history page's own grade reuse. */
 export const CORE_TRADE_GRADE_FRESH_MS = 10 * 60_000
-/** Served, then re-graded in the background, up to this age. Same window as the matchup rail's boards. */
-export const CORE_TRADE_GRADE_STALE_MS = 3 * 60 * 60_000
+/** Served, then re-graded after the page has been sent, up to this age. */
+export const CORE_TRADE_GRADE_STALE_MS = 24 * 60 * 60_000
 
 export type CachedCoreTradeGrade = { fp: string; at: string; grade: TradeGradeView }
 

@@ -3,6 +3,7 @@
 import AfCoreShell from '@/components/core-app/AfCoreShell'
 import type { LeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 import Dashboard3A from '@/components/core-app/screens/Dashboard3A'
+import { ConnectLeagueCardView } from '@/components/core-app/home/ConnectLeagueCardView'
 
 /**
  * Harness only (app/e2e is 404 in production). The real AfCoreShell with Home active and no league
@@ -20,7 +21,7 @@ function Placeholder({ label, height }: { label: string; height: number }) {
   )
 }
 
-export default function HomeLayoutHarnessClient({ main, side, personal = null }: { main: boolean; side: boolean; personal?: LeagueCustomSkin | null }) {
+export default function HomeLayoutHarnessClient({ main, side, connect = null, personal = null }: { main: boolean; side: boolean; connect?: 'verified' | 'unverified' | null; personal?: LeagueCustomSkin | null }) {
   const mainKeys = main ? (['routine', 'matchups'] as const) : ([] as const)
   const sideKeys = side ? (['chimmy', 'career', 'rivals'] as const) : ([] as const)
   return (
@@ -33,6 +34,7 @@ export default function HomeLayoutHarnessClient({ main, side, personal = null }:
       syncEligibleCount={0}
       comms={{ leagues: [], chimmyTokenCost: null, dockable: false, supportEmail: null }}
     >
+      {connect ? <ConnectLeagueCardView facts={{ claimedTeams: 0, leagueCount: 0, verified: connect === 'verified', sleeperLinked: false }} /> : null}
       <Dashboard3A
         nowLabel="just now"
         order={{ main: [...mainKeys], side: [...sideKeys], stack: [] }}

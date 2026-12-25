@@ -333,7 +333,6 @@ export function ZombieLeagueHomeClient({ leagueId, userId }: { leagueId: string;
         leagueId={leagueId}
         userId={userId ?? ''}
         leagueName={data?.league?.name ?? 'Zombie League'}
-        backgroundTheme={data?.league?.backgroundTheme}
         enabled={showIntroVideo}
         onClose={() => setShowIntroVideo(false)}
       />

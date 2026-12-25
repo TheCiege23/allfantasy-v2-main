@@ -15,17 +15,19 @@ import dynamic from 'next/dynamic'
  */
 const MusicPanel = dynamic(() => import('@/components/app-music/MusicPanel'), { ssr: false })
 import { LeagueConversation } from './LeagueConversation'
-import { DM_PRIVACY, HUDDLE_PRIVACY } from './privacyCopy'
+import { chatPrivacyMessages } from './privacyCopy'
 import { useCommsKeyboardInset } from './useCommsKeyboardInset'
 import { tabBadgeText, type CommsTabCounts } from './useCommsTabCounts'
 import { readCommsUi, writeCommsUi } from './commsUiMemory'
 import LeagueActivityFeed from './LeagueActivityFeed'
-import { ChimmyPanel, PUBLIC_ANSWER_NOTICE, type CommsLeague } from './ChimmyPanel'
+import { ChimmyPanel, type CommsLeague } from './ChimmyPanel'
 import type { ChimmyPlanAllowanceView } from '@/lib/chimmy/planAllowanceView'
 import Link from 'next/link'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type TouchEvent as ReactTouchEvent } from 'react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { messagesFor } from '@/lib/i18n/messages'
+import { useMessages } from '@/components/i18n/useMessages'
+import { chatWindowMessages } from '@/lib/core-app/messages/chatActivity'
 import { coreWidgetsMessages } from '@/lib/core-app/messages/coreWidgets'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { useOverlayContainment } from '../useOverlayContainment'
@@ -58,12 +60,12 @@ export type { CommsLeague } from './ChimmyPanel'
  * ⚠ THE COPY CONTRACTS, AND WHERE EACH LIVES. Every one is a trust disclosure,
  * not decoration, and none of them is conditional:
  *
- *   1. A LEAGUE-TAB ANSWER SAYS WHO SEES IT — `PUBLIC_ANSWER_NOTICE`, rendered
+ *   1. A LEAGUE-TAB ANSWER SAYS WHO SEES IT — `chatWindowMessages.onlyYou`, rendered
  *      on every @chimmy answer in the league tab. It used to say "everyone in the
  *      league" while nothing posted it; it now says only the asker sees it.
- *   2. HUDDLE SAYS IT CANNOT SEE ROSTERS — `HUDDLE_PRIVACY`, rendered on the
+ *   2. HUDDLE SAYS IT CANNOT SEE ROSTERS — `chatPrivacyMessages.huddle`, rendered on the
  *      panel every time it opens, not once on first visit.
- *   3. DMs SAY THEY ARE ALLFANTASY-ONLY — `DM_PRIVACY`. We do not read or mirror
+ *   3. DMs SAY THEY ARE ALLFANTASY-ONLY — `chatPrivacyMessages.dm`. We do not read or mirror
  *      Sleeper or ESPN messages, and saying so is the commitment.
  *   4. CHIMMY ALWAYS SHOWS ITS CURRENT SCOPE — the chip in the header. A user must
  *      never have to guess what an answer was grounded in.
@@ -161,9 +163,8 @@ export type CommsDrawerProps = {
   onTabChange?: (tab: CommsTab) => void
 }
 
-/* PUBLIC_ANSWER_NOTICE lives in ./ChimmyPanel beside the answers that carry it; LeaguePanel below uses it too. */
 
-/* HUDDLE_PRIVACY and DM_PRIVACY live in ./privacyCopy — the league page shows the same two. */
+/* The Huddle and DM disclosures live in ./privacyCopy — the league page shows the same two. */
 
 /*
  * 2026-09-14 (user's call): the fuller notice. The earlier text said only what
@@ -206,6 +207,7 @@ function LeagueList({
   counts?: Record<string, number>
   onPick: (id: string | null) => void
 }) {
+  const m = useMessages(chatWindowMessages)
   const labels = useMemo(() => distinctLeagueLabels(leagues), [leagues])
   const row = (id: string | null, label: string, n: number | undefined) => {
     const badge = tabBadgeText(n)
@@ -216,7 +218,7 @@ function LeagueList({
         className="af-cm-leaguerow"
         data-on={value === id || undefined}
         aria-current={value === id ? 'true' : undefined}
-        aria-label={badge ? `${label}, ${badge} unread` : label}
+        aria-label={badge ? m.unread(label, badge) : label}
         onClick={() => onPick(id)}
       >
         <span className="af-cm-leaguerow-av" aria-hidden="true">
@@ -228,8 +230,8 @@ function LeagueList({
     )
   }
   return (
-    <nav className="af-cm-leaguelist" aria-label="Your leagues">
-      {row(null, 'All leagues', undefined)}
+    <nav className="af-cm-leaguelist" aria-label={m.yourLeagues}>
+      {row(null, m.allLeagues, undefined)}
       {leagues.map((l) => row(l.id, labels.get(l.id) ?? l.name, counts?.[l.id]))}
     </nav>
   )
@@ -281,6 +283,7 @@ function LeaguePanel({
 }) {
   const { language } = useOptionalLanguage()
   const t = (label: string) => coreUiCopy(label, language)
+  const m = messagesFor(chatWindowMessages, language)
   const [askChimmy, setAskChimmy] = useState(false)
   useEffect(() => { if (leagueDraft) setAskChimmy(false) }, [leagueDraft?.id])
 
@@ -290,7 +293,7 @@ function LeaguePanel({
     return (
       <div className="af-cm-panel">
         <div className="af-cm-scope">
-          <span className="af-cm-scope-label">League</span>
+          <span className="af-cm-scope-label">{m.league}</span>
           <LeagueScopePicker leagues={leagues} value={scopeId} onChange={onScope} />
           <p className="af-cm-scope-note">
             {t('Choose a league to chat.')}
@@ -323,10 +326,10 @@ function LeaguePanel({
     return (
       <div className="af-cm-panel">
         <div className="af-cm-publicbar">
-          <b>@chimmy in {scope?.name}</b>
-          <span>{PUBLIC_ANSWER_NOTICE}</span>
+          <b>{m.chimmyIn(scope?.name ?? m.league)}</b>
+          <span>{m.onlyYou}</span>
           <button type="button" className="af-cm-linkbtn" onClick={() => setAskChimmy(false)}>
-            Back to chat
+            {m.backToChat}
           </button>
         </div>
         {/*
@@ -569,6 +572,7 @@ export function CommsDrawer({
     return added.length > 0 ? [...pageLeagues, ...added] : pageLeagues
   }, [pageLeagues, openedLeagues])
   const m = messagesFor(coreWidgetsMessages, language)
+  const privacy = messagesFor(chatPrivacyMessages, language)
   const [tab, setTab] = useState<CommsTab>(initialTab)
   const toolsRef = useRef<HTMLDetailsElement>(null)
   const [scopeId, setScopeId] = useState<string | null>(pageLeagueId)
@@ -1040,7 +1044,7 @@ export function CommsDrawer({
           <ThreadPanel
             key="huddle"
             kind="group"
-            privacy={HUDDLE_PRIVACY}
+            privacy={privacy.huddle}
             openThreadId={pendingThread}
             onOpenThreadHandled={clearPendingThread}
             onOpenThreadIsOtherKind={openPendingThreadIn}
@@ -1050,7 +1054,7 @@ export function CommsDrawer({
           <ThreadPanel
             key="dms"
             kind="dm"
-            privacy={DM_PRIVACY}
+            privacy={privacy.dm}
             startDmWith={pendingDm}
             onStartDmHandled={() => setPendingDm(null)}
             openThreadId={pendingThread}
@@ -1074,7 +1078,7 @@ export function CommsDrawer({
           {/* The support inbox (lib/support): a person answers, in /help and by email. A footLINK, not a
               footnote: footnotes are hidden on a phone, and this is the one line that must show there. */}
           <a href="/help" className="af-cm-footlink" data-testid="comms-get-help">{coreUiCopy('Need help? Message us', language)}</a>
-          <span className="af-cm-footnote">AllFantasy never changes your league on {availableImportPlatformsPhrase()}.</span>
+          <span className="af-cm-footnote">{messagesFor(chatWindowMessages, language).neverChanges(availableImportPlatformsPhrase())}</span>
         </footer>
       </aside>
     </>

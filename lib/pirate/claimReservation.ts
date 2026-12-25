@@ -83,7 +83,7 @@ export async function assertPirateDropAllowed(db: Prisma.TransactionClient, rost
 
   // During games the default rules also keep this week's unprotected pool in place.
   const period = await pirateScoringPeriod(season.league, season, db)
-  if (!pirateClaimsEnabled(period.week, season.playoffStartWeek, rules) || !isProtectionLocked(period.lockAt, now)) return
+  if (!pirateClaimsEnabled(period.week, season, rules) || !isProtectionLocked(period.lockAt, now)) return
   const [player, lock] = await Promise.all([
     db.redraftRosterPlayer.findFirst({ where: { rosterId, playerId, droppedAt: null }, select: { addedAt: true } }),
     db.pirateProtectionSet.findFirst({

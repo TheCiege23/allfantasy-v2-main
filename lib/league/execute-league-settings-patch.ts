@@ -80,6 +80,8 @@ import {
 } from '@/lib/waivers/dailyWaiverSchedule'
 import { upsertLeagueWaiverSettings } from '@/lib/waiver-wire/settings-service'
 import { LEAGUE_CUSTOM_SKIN_SETTINGS_KEY, isLeagueCustomSkin, readLeagueCustomSkin, type LeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
+import { POSITION_LIMITS_SETTINGS_KEY, parsePositionLimits } from '@/lib/league/positionLimits'
+import { positionLimitsInvalidMessage, positionLimitsProblem, positionLimitsProblemMessage } from '@/lib/league/positionLimitsFit'
 import { WAIVER_EXTRAS_SETTINGS_KEY, anyWaiverExtraOn, parseWaiverExtras, readWaiverExtras, type WaiverExtras } from '@/lib/waivers/waiverExtras'
 import { syncTaxiSlotsToDynastyConfig } from '@/lib/taxi/taxiSlotsSync'
 import { syncTaxiEligibilityToDynastyConfig } from '@/lib/taxi/taxiEligibilitySync'
@@ -1038,6 +1040,18 @@ export async function executeLeagueSettingsPatch(
     if (!parsed.ok) return jsonError(parsed.error, 400)
     if (parsed.value.enabled && !hasSub) return jsonError('IR auto-move is part of the AF Commissioner plan.', 403)
     ;(merge as Record<string, unknown>)[IR_AUTO_MOVE_KEY] = parsed.value
+  }
+
+  // Position limits (lib/league/positionLimits.ts): free, for a league AllFantasy runs. Stored only as clean limits
+  // a team can still be built inside. Checked against the league's roster as it is now.
+  if (merge && typeof merge === 'object' && !Array.isArray(merge) && POSITION_LIMITS_SETTINGS_KEY in merge) {
+    if (!isNativePlatform(league.platform)) return jsonError('Position limits for this league are set on the site that hosts it.', 400)
+    const sport = String(league.sport ?? 'NFL')
+    const limits = parsePositionLimits(sport, (merge as Record<string, unknown>)[POSITION_LIMITS_SETTINGS_KEY])
+    if (!limits) return jsonError(positionLimitsInvalidMessage(), 400)
+    const problem = positionLimitsProblem(sport, league.settings, limits)
+    if (problem) return jsonError(positionLimitsProblemMessage(problem), 400)
+    ;(merge as Record<string, unknown>)[POSITION_LIMITS_SETTINGS_KEY] = limits
   }
 
   // Fill an empty starting spot before lock (lib/lineup-automation/fillEmptyStarters.ts) — free, on by

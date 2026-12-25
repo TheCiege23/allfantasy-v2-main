@@ -19,11 +19,11 @@ vi.mock('@/lib/league/collegePro/draftNotices', () => ({ notifyNewDraftPicks: h.
 
 import {
   inNbaDraftWindow,
-  latestNbaDraftYear,
   linkCbbdPicks,
   refreshCbbdDraftPicks,
   schoolsToRead,
 } from '@/lib/devy/cbbdDraftPicksStore'
+import { latestNbaDraftYear } from '@/lib/devy/nbaDraftCalendar'
 import type { CbbdDraftPick, CbbdRosterTeam } from '@/lib/cbbd/cbbdFetch'
 
 const fixture = (name: string) =>

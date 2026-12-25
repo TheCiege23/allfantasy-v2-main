@@ -17,7 +17,7 @@ import { ODD_TEAM_MEDIAN_LEAGUE_TYPES, isOddTeamCount } from '@/lib/league/oddTe
 import { readExtraMatchupSettings } from '@/lib/redraft/oddTeamExtraMatchupRules'
 import { copyLeagueAvailable, readCopyLeague } from '@/lib/league/copyLeague'
 import { keeperCostOption, resolveKeeperRules } from '@/lib/keeper/keeperRules'
-import { readPirateRules } from '@/lib/pirate/rules'
+import { piratePlayoffStart, readPirateRules } from '@/lib/pirate/rules'
 import { describeByePlan, isNaturalByePlan, naturalByePlan, parseStoredByePlan } from '@/lib/playoff-brackets/byePlan'
 import { maxPlayoffStartWeekForSport } from '@/lib/redraft/regularSeasonCap'
 import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings, type DailyWaiverSchedule } from '@/lib/waivers/dailyWaiverSchedule'
@@ -261,6 +261,9 @@ export type HubGroup = { key: string; label: string; rows: HubRow[] }
 export type HubSettingsPayload = {
   userRole?: string | null
   canEdit?: boolean
+  hasAfCommissionerSub?: boolean
+  /** The skin the league wears, whichever importer's copy it was picked on (lib/league/leagueCustomSkinStore.ts). */
+  pickedLeagueSkin?: string | null
   settingsSnapshot?: Record<string, unknown> | null
   league?: Record<string, unknown> & {
     id?: string
@@ -436,6 +439,9 @@ export function readWaiverSchedule(raw: unknown): HubScheduleDay[] {
 
 /* --------------------------------------------------------- league setup */
 
+/** The Pirate pick-trading switch. It saves to the draft settings, not to a league column (LeagueSettingsHub). */
+export const DRAFT_ROOM_PICK_TRADING_FIELD = 'draftRoomPickTrading'
+
 export function buildGeneralGroups(p: HubSettingsPayload, kind: HubKind): HubGroup[] {
   const l = p.league ?? {}
   const snap = p.settingsSnapshot ?? {}
@@ -484,7 +490,11 @@ export function buildGeneralGroups(p: HubSettingsPayload, kind: HubKind): HubGro
       edit: { field: 'tradeReviewType', current: tradeReviewChoice(snap), choices: TRADE_REVIEW_CHOICES },
     },
     { key: 'reviewTime', label: 'Time to Review Pending Trades', value: hoursText(reviewHours), edit: hoursEdit('tradeReviewHours', reviewHours) },
-    { key: 'pickTrading', label: 'Allow Draft Pick Trading', value: yesNo(l.draftPickTrading), toggle: bool(l.draftPickTrading) == null ? undefined : { field: 'draftPickTrading', on: l.draftPickTrading === true } },
+    // Only a Pirate League sends `draftRoomPickTrading`. Its league trades never take a pick, so the `draftPickTrading`
+    // column did nothing there: this switch is the draft room's own (LeagueSettingsHub saves it to the draft settings).
+    bool(l.draftRoomPickTrading) != null
+      ? { key: 'pickTrading', label: 'Pick Trading in the Draft Room', description: 'Managers can trade picks with each other during the draft', value: yesNo(l.draftRoomPickTrading), toggle: { field: DRAFT_ROOM_PICK_TRADING_FIELD, on: l.draftRoomPickTrading === true } }
+      : { key: 'pickTrading', label: 'Allow Draft Pick Trading', value: yesNo(l.draftPickTrading), toggle: bool(l.draftPickTrading) == null ? undefined : { field: 'draftPickTrading', on: l.draftPickTrading === true } },
     { key: 'benchDrops', label: 'Prevent Bench Players From Being Dropped After Game Starts', value: yesNo(l.preventBenchDrops), toggle: bool(l.preventBenchDrops) == null ? undefined : { field: 'preventBenchDrops', on: l.preventBenchDrops === true } },
   ]
   if (kind === 'survivor') trade.push({ key: 'idols', label: 'Idols in Trades', description: 'An idol is never traded on its own', value: 'Only with their player' })
@@ -775,11 +785,12 @@ const PIRATE_TRADING_LABEL = {
  */
 export function buildPirateRuleGroups(p: HubSettingsPayload, opts: { keeper?: boolean } = {}): HubGroup[] {
   const rules = readPirateRules(p.settingsSnapshot ?? {})
+  const playoffStart = piratePlayoffStart(rules, p.league?.season)
   const rows: HubRow[] = [
     { key: 'pirateLocks', label: 'Locks per team', value: plural(rules.protectionLimit, 'player') },
     { key: 'pirateSelection', label: 'Time to pick a player', value: plural(rules.selectionHours, 'hour') },
     { key: 'pirateClaim', label: 'Time to answer a claim', value: plural(rules.claimHours, 'hour') },
-    { key: 'piratePlayoffs', label: 'Steals in playoffs', value: yesNo(rules.playoffClaims) },
+    { key: 'piratePlayoffs', label: 'Steals in playoffs', value: !playoffStart ? yesNo(rules.playoffClaims) : playoffStart.week == null ? 'From next season' : `From Week ${playoffStart.week}` },
     { key: 'pirateTrading', label: 'Voluntary trading', value: PIRATE_TRADING_LABEL[rules.tradePolicy] },
   ]
   if (opts.keeper) rows.push({ key: 'pirateKeepStolen', label: 'Stolen players can be kept', value: yesNo(rules.stolenPlayersCanBeKept) })

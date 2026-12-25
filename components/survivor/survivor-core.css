@@ -145,6 +145,11 @@
 .svt-msg{display:flex;gap:12px;padding:16px 18px;font-size:14px;color:#d6d9e6}
 .svt-msg[data-tone='error']{border-color:rgba(255,120,100,.45);color:#ffb4a6}
 .svt-msg img{width:28px;height:28px;flex:none}
+/* Save in the league's Settings card: the island keeps its own dark ground there in light mode too. */
+.af-lsh .af-core.af-lsh-core-host .svk .svt-saverow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:var(--svk-card);box-shadow:0 24px 0 var(--svk-card)}
+.af-lsh .af-core.af-lsh-core-host .svk .svt-saverow[data-idle='true']{box-shadow:none}
+.svt-saverow-msg{flex:1 1 100%;font-size:14px;color:#8fd694}
+.svt-saverow-msg[data-tone='error']{color:#ffb4a6}
 .svt-sub-panel{margin-top:12px;padding:12px;border-radius:12px;border:1px solid rgba(255,255,255,.08);background:#07080d}
 
 /* MomentPage */

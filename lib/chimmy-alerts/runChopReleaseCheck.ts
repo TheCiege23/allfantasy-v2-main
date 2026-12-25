@@ -249,6 +249,7 @@ export async function runChopReleaseCheck(
           eligibleReleasedIds,
           plan,
           baseUrl: deps.baseUrl(),
+          language: settings.language,
         })
         if (!message) {
           tally('no_plan')
@@ -272,7 +273,7 @@ export async function runChopReleaseCheck(
           title: message.title,
           body: message.body,
           actionHref: message.actionHref,
-          actionLabel: 'Ask Chimmy',
+          actionLabel: message.actionLabel,
           leagueId: league.id,
           severity: 'medium',
           meta: {

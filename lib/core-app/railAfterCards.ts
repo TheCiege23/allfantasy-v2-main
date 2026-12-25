@@ -14,8 +14,11 @@
  * ⚠ THE GATE ALWAYS OPENS. `release` is called by the home once its heavy cards settle — success or failure. If it
  * is never called (the screen threw before it got there, the visitor left), the gate opens on its own after
  * `RAIL_AFTER_CARDS_MAX_WAIT_MS`, so the rail is never left without scores.
+ *
+ * ⚠ THE LIMIT IS FOR A HOME THAT BROKE, NOT FOR A SLOW ONE (2026-12-25). At 20 s it opened in the middle of a large
+ * account's page: the cards needed 29 s, and 178 boards were built beside the last of them.
  */
-export const RAIL_AFTER_CARDS_MAX_WAIT_MS = 20_000
+export const RAIL_AFTER_CARDS_MAX_WAIT_MS = 60_000
 
 export type RailGate = {
   /** Resolves when the rail may start: the cards have settled, or the wait ran out. Never rejects. */

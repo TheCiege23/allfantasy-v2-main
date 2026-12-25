@@ -1,4 +1,9 @@
+'use client'
+
 import { Crown } from 'lucide-react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { messagesFor } from '@/lib/i18n/messages'
+import { kothHomeMessages } from '@/lib/king-of-the-hill/homeMessages'
 import type { CrownBonus } from '@/lib/matchup-center/nativeMatchupModel'
 
 /**
@@ -8,14 +13,16 @@ import type { CrownBonus } from '@/lib/matchup-center/nativeMatchupModel'
  * Before any points are in the score it names what the crown will pay for the week.
  */
 export function CrownBonusNote({ crown, testId = 'crown-bonus' }: { crown: CrownBonus | null | undefined; testId?: string }) {
+  const { language } = useOptionalLanguage()
   if (!crown) return null
   const points = crown.points > 0 ? crown.points : crown.perWeek
   if (!(points > 0)) return null
+  const m = messagesFor(kothHomeMessages, language)
   return (
     <span className="nls-crown" data-testid={testId}>
       <Crown size={12} aria-hidden />
-      King +{Number.isInteger(points) ? points : points.toFixed(1)}
-      <span className="nls-sr">{crown.points > 0 ? ' bonus points, included in the score' : ' bonus points this week'}</span>
+      {m.kingBonus(Number.isInteger(points) ? String(points) : points.toFixed(1))}
+      <span className="nls-sr">{` ${crown.points > 0 ? m.kingBonusScored : m.kingBonusDue}`}</span>
     </span>
   )
 }

@@ -6,6 +6,7 @@
  */
 import { prisma } from '@/lib/prisma'
 import type { PlatformChatMessage, PlatformChatThread } from '@/types/platform-shared'
+import { messageLabelEs } from '@/lib/chat-core/messageLabel'
 import { applyPollVote, redactPollForViewer } from '@/lib/chat-core/messagePolls'
 import { takeMessageTurn, type MessageTx } from '@/lib/chat-core/messageTurn'
 
@@ -288,6 +289,10 @@ function normalizeThread(
       lastReadAt: memberRow?.lastReadAt ? toIso(memberRow.lastReadAt) : null,
       lastMessagePreview: previewMessage
         ? toMessagePreview(previewMessage.messageType, previewMessage.body, previewMessage.metadata)
+        : null,
+      /** The same line in Spanish when it is one the app wrote ("Photo", "Poll"); null when a person did. */
+      lastMessagePreviewEs: previewMessage
+        ? messageLabelEs(toMessagePreview(previewMessage.messageType, null, previewMessage.metadata))
         : null,
       lastMessageType: previewMessage?.messageType || null,
       lastMessageMine,

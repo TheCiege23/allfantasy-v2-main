@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { dailySportWeekForInstant, resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
 import { isSurvivorPlanSport, planRegularSeasonLastDay, planSeasonOpener, planWeekForInstant, planWeekWindow } from '@/lib/survivor/survivorPlanCalendar'
-import { buildSurvivorFullSeasonPlan, readSurvivorFullSeasonPlan } from '@/lib/survivor/survivorFullSeasonPlan'
+import { buildSurvivorFullSeasonPlan, readSurvivorFullSeasonPlan, survivorSeasonDatesOnFile } from '@/lib/survivor/survivorFullSeasonPlan'
 import { doubleEliminationWeeks } from '@/lib/survivor/survivorEliminationSchedule'
 
 /** [week, first kickoff, last kickoff], production SportsGame, measured 2026-10-22. */
@@ -20,6 +20,21 @@ const MEASURED_NFL_2026: Array<[number, string, string]> = [
   [15, '2026-12-18T01:15:00Z', '2026-12-22T01:15:00Z'], [16, '2026-12-25T01:15:00Z', '2026-12-29T01:15:00Z'],
   [17, '2027-01-01T01:15:00Z', '2027-01-05T01:15:00Z'], [18, '2027-01-10T00:00:00Z', '2027-01-11T02:00:00Z'],
 ]
+
+describe.each(['NFL', 'NCAAF'] as const)('%s calendar readiness', sport => {
+  it('only admits seasons with a verified opener and usable scoring windows', () => {
+    expect(survivorSeasonDatesOnFile(sport, 2026)).toBe(true)
+    const now = new Date('2026-08-10T00:00:00Z')
+    const plan = buildSurvivorFullSeasonPlan({ sport, season: 2026, castSize: 16, now })
+    for (let week = plan.startWeek; week <= plan.endWeek; week++) {
+      const window = planWeekWindow(sport, 2026, week)!
+      expect(planWeekForInstant(sport, 2026, window.start)).toBe(week)
+      expect(planWeekForInstant(sport, 2026, new Date(+window.end - 1))).toBe(week)
+    }
+    expect(survivorSeasonDatesOnFile(sport, 2099)).toBe(false)
+    expect(() => buildSurvivorFullSeasonPlan({ sport, season: 2099, castSize: 16, now })).toThrow(/schedule/)
+  })
+})
 
 describe('NFL plan calendar', () => {
   it('puts every measured 2026 kickoff in its own week, and the window agrees', () => {

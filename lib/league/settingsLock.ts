@@ -143,6 +143,7 @@ const KEY_RULES: Array<[RegExp, LockGroup | null]> = [
   // pick terms are a trade rule; the third-place game and the standings tiebreakers decide the playoffs; the games
   // limit and the sport config's games-count rules decide what scores.
   [/^pick_terms_rule$/, 'trades'],
+  [/^position_limits$/, 'rosters'],
   [/^thirdPlaceGameEnabled$|^tiebreaker_order$|^tiebreakerOrder$/, 'playoffs'],
   [/^gamesLimits$|^games_limits$|^sportConfig$/, 'scoring'],
   [/playoff|consolation|toilet|championship|seeding|bye/i, 'playoffs'],

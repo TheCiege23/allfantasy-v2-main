@@ -163,6 +163,7 @@ const ES: Record<string, string> = {
   'Waiver Settings': 'Ajustes de reclamos',
   'Roster Settings': 'Ajustes de plantilla',
   'Starting positions and roster spots': 'Posiciones titulares y plazas de plantilla',
+  'Position limits': 'Límites por posición',
   'Roster positions aren’t available for this league yet.': 'Las posiciones de la plantilla aún no están disponibles para esta liga.',
   'Scoring Settings': 'Ajustes de puntuación',
   'Scoring rules aren’t available for this league yet.': 'Las reglas de puntuación aún no están disponibles para esta liga.',
@@ -434,6 +435,8 @@ const ES: Record<string, string> = {
   'Trade Review': 'Revisión de traspasos',
   'Time to Review Pending Trades': 'Tiempo para revisar traspasos pendientes',
   'Allow Draft Pick Trading': 'Permitir traspasar selecciones del draft',
+  'Pick Trading in the Draft Room': 'Traspaso de selecciones en la sala de draft',
+  'Managers can trade picks with each other during the draft': 'Los mánagers pueden traspasar selecciones entre sí durante el draft',
   'Prevent Bench Players From Being Dropped After Game Starts': 'Impedir soltar suplentes después de que empiece su partido',
   'Idols in Trades': 'Ídolos en traspasos',
   'An idol is never traded on its own': 'Un ídolo nunca se traspasa por sí solo',
@@ -1383,6 +1386,10 @@ const ES: Record<string, string> = {
   'Invite managers': 'Invitar a mánagers',
   'Nudged 1 manager. They got a notification.': 'Avisaste a 1 mánager. Recibió una notificación.',
   'Needs attention': 'Necesita atención',
+  // Who may switch an imported league to AllFantasy (components/league-home/HostCommissionerOnly.tsx, "What's next?").
+  'Switch to AllFantasy': 'Cambiar a AllFantasy',
+  'The import didn’t say who is, so we keep a record of your answer.': 'La importación no decía quién lo es, así que guardamos tu respuesta.',
+  or: 'o',
 }
 
 /** A word that means something different in one sport. Checked before the shared table. */
@@ -1441,6 +1448,9 @@ const PATTERNS: Array<[RegExp, (m: RegExpExecArray, tr: Tr) => string]> = [
   [/^Time shown in (.+)$/, (m) => `Hora mostrada en ${m[1]}`],
   [/^1 point every (\d+) yards$/, (m) => `1 punto cada ${m[1]} yardas`],
   [/^Imported from (.+)$/, (m) => `Importada de ${m[1]}`],
+  [/^Only the commissioner on (.+) can switch this league to AllFantasy\.$/, (m) => `Solo el comisionado en ${m[1]} puede pasar esta liga a AllFantasy.`],
+  [/^Only (.+) can switch this league to AllFantasy, because they run it on (.+)\.$/, (m) => `Solo quien dirige la liga en ${m[2]} puede pasarla a AllFantasy: ${m[1]}.`],
+  [/^I'm the commissioner of this league on (.+)\.$/, (m) => `Soy el comisionado de esta liga en ${m[1]}.`],
   [/^These rules mirror your host league\. Change them on (.+) and they sync here\.$/, (m) => `Estas reglas copian tu liga de origen. Cámbialas en ${m[1]} y se sincronizan aquí.`],
   [/^Co-owners are managed on (.+)\.$/, (m) => `Los copropietarios se gestionan en ${m[1]}.`],
   [/^Change your team name and avatar on (.+)\.$/, (m) => `Cambia el nombre y el avatar de tu equipo en ${m[1]}.`],

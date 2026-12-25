@@ -1,7 +1,7 @@
 import React from 'react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   IMPORTED_TOOL_LINKS,
@@ -79,6 +79,41 @@ describe('an imported league gets a Commissioner Hub tab when the league page br
     expect(onOpenTab).toHaveBeenCalledWith('trades')
     // No native editors: nothing on the host's rules opens here.
     expect(screen.queryByTestId('hub-edit-lineups')).toBeNull()
+  })
+
+  it('has the League skin row a native league has, and it goes to the card that holds the picker', async () => {
+    const scrolled: Element[] = []
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) { scrolled.push(this) }
+    const c = cb()
+    const onTabChange = vi.fn()
+    const slots = { importedCommish: <div />, leagueSkin: <div data-testid="skin-picker" /> }
+    render(<LeagueSettingsHubView data={{ ...makeData('Sleeper'), leagueSkin: { current: 'noir', art: '/a.webp' } }} cb={c} initialTab="hub" slots={slots} onTabChange={onTabChange} />)
+    const row = screen.getByTestId('hub-league-skin')
+    expect(row.textContent).toBe('League skinPick the look everyone in the league sees.')
+    fireEvent.click(row)
+    expect(onTabChange).toHaveBeenCalledWith('setup')
+    await waitFor(() => {
+      const card = document.getElementById('af-lsh-skin')!
+      expect(scrolled).toContain(card)
+      expect(document.activeElement).toBe(card.querySelector('h2'))
+    })
+    // The editor the native row opens would be blank here.
+    expect(c.onOpenEditor).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Change skin' }))
+    expect(screen.getByTestId('skin-picker')).toBeTruthy()
+  })
+
+  it('no League skin row until there is a picker for it to go to', () => {
+    render(<LeagueSettingsHubView data={makeData('Sleeper')} cb={cb()} initialTab="hub" slots={{ importedCommish: <div />, commissionerOs: <div data-testid="os" /> }} />)
+    expect(screen.getByTestId('os')).toBeTruthy()
+    expect(screen.queryByTestId('hub-league-skin')).toBeNull()
+  })
+
+  it('a native league’s row still opens its editor', () => {
+    const c = cb()
+    render(<LeagueSettingsHubView data={makeData(null)} cb={c} initialTab="hub" />)
+    fireEvent.click(screen.getByTestId('hub-league-skin'))
+    expect(c.onOpenEditor).toHaveBeenCalledWith('skin')
   })
 
   it('without a tab switcher the rows are plain links to the same tabs', () => {

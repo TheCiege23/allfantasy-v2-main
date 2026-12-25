@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({ rows: vi.fn(), teams: vi.fn(), facts: vi.fn(), metadata: vi.fn(), seasons: vi.fn(), rosters: vi.fn(), games: vi.fn(), leagues: vi.fn(), cache: vi.fn(), upsert: vi.fn() }))
+vi.mock('@/lib/core-app/weeklyResultRows', async () =>
+  (await import('@/__tests__/helpers/weeklyResultRowsMock')).weeklyResultRowsFromPrisma())
 vi.mock('@/lib/prisma', () => ({ prisma: {
   weeklyMatchup: { findMany: h.rows }, leagueTeam: { findMany: h.teams }, matchupFact: { findMany: h.facts }, league: { findMany: h.leagues },
   redraftSeason: { findMany: h.seasons }, redraftRoster: { findMany: h.rosters }, redraftMatchup: { findMany: h.games }, sportsDataCache: { findMany: h.cache, upsert: h.upsert },

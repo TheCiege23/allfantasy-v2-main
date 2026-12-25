@@ -1,7 +1,9 @@
 'use client'
 
 import React, { useMemo } from 'react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import ChimmyQuickPrompts from './ChimmyQuickPrompts'
+import { chimmyLabelText } from '@/lib/chimmy/chimmyShellText'
 import { getChimmyIntentChips } from '@/lib/chimmy-chat/intent-chips'
 import type { ChimmyAIAnalyticsIngressEvent } from '@/lib/chimmy-chat/analytics-events'
 import type { ChimmyAssistantMode } from '@/lib/chimmy-chat/assistant-mode'
@@ -31,14 +33,18 @@ export default function ChimmyIntentChips({
   onSendPrompt,
   onTrackEvent,
 }: ChimmyIntentChipsProps) {
-  const chips = useMemo(() => getChimmyIntentChips({ leagueName, source }), [leagueName, source])
+  const { language } = useOptionalLanguage()
+  const chips = useMemo(() => getChimmyIntentChips({ leagueName, source, language }), [leagueName, source, language])
 
   if (!enabled || hasUserMessage || chips.length === 0) return null
 
   return React.createElement(ChimmyQuickPrompts, {
-    chips,
+    chips: chips.map((chip) => ({ ...chip, label: chimmyLabelText(chip.label, language) })),
     maxVisible,
-    onSelect: (chip) => {
+    onSelect: (shown) => {
+      /* The chip itself, so what is counted keeps one name in every language. */
+      const chip = chips.find((c) => c.id === shown.id)
+      if (!chip) return
       void onSendPrompt(chip.prompt)
 
       if (!onTrackEvent) return
