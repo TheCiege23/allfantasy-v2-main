@@ -82,6 +82,29 @@ describe('a new Devy / C2C league gets a pro draft, then a college draft (owner 
     expect(plan!.collegeRounds).toBeGreaterThan(0)
   })
 
+  it('NBA Devy: the pro draft has one round per active spot, the college draft one per devy seat', async () => {
+    const { session, plan, settings } = await create('devy', 'NBA')
+    expect(session).toMatchObject({ rounds: 17, draftModeLabel: 'startup_pro', devyConfig: { enabled: true, devyRounds: [] } })
+    expect(plan).toMatchObject({ mode: 'separate', format: 'devy', status: 'pending', collegeRounds: 5 })
+    // The settings hold the shape the league plays on (NbaRosterTemplates `devy`).
+    expect(settings!.foundation_defaults.roster).toMatchObject({ devySlots: 5, rosterSize: 29, starterSlots: { PG: 1, SG: 1, G: 1, SF: 1, PF: 1, F: 1, C: 2, UTIL: 3 } })
+  })
+
+  it('NBA Devy, merged on: the same pro rounds, then one college-only round per devy seat, in one draft', async () => {
+    const { session, plan, settings } = await create('devy', 'NBA', { mergedCollegeDraft: true })
+    expect(session.draftModeLabel).toBeUndefined()
+    expect(session).toMatchObject({ rounds: 22, devyConfig: { enabled: true, devyRounds: [18, 19, 20, 21, 22] } })
+    expect(plan).toMatchObject({ mode: 'merged', mergedCollegeRounds: 5 })
+    expect(settings).toMatchObject({ draft_rounds: 22 })
+  })
+
+  it('NFL Devy, merged on: one draft exactly as before, with no round of its own for college players', async () => {
+    const two = await create('devy', 'NFL')
+    const one = await create('devy', 'NFL', { mergedCollegeDraft: true })
+    expect(one.session.rounds).toBe(two.session.rounds)
+    expect(one.plan).toMatchObject({ mode: 'merged', mergedCollegeRounds: 0 })
+  })
+
   it('NFL C2C: the college rounds leave the first draft, and the C2C settings say two drafts', async () => {
     const { session, plan, c2cRow } = await create('c2c', 'NFL')
     expect(session).toMatchObject({ draftModeLabel: 'startup_pro', c2cConfig: { enabled: true, collegeRounds: [] } })

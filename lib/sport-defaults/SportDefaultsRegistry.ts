@@ -17,6 +17,7 @@ import { getTeamMetadataForSport } from '@/lib/sport-teams/SportTeamMetadataRegi
 import { supportsIdpLeagueSport } from '@/lib/sport-scope'
 import { DAILY_SPORT_SEASON_SHAPE } from '@/lib/sportConfig/dailySportSeasonShape'
 import { getCanonicalRedraftStarterSlots, redraftTeamDefenseEnabled } from '@/lib/league-concepts/redraftDefaults'
+import { NBA_SLOT_MAP, resolveNbaRosterTemplate } from '@/lib/nba-roster/NbaRosterTemplates'
 import {
   DAILY_REDRAFT_ROSTER_LAYOUTS,
   DAILY_REDRAFT_WAIVER_PROCESSING_DAYS,
@@ -185,6 +186,27 @@ const ROSTER_DEFAULTS: Record<SportType, RosterDefaults> = {
   },
 }
 
+/**
+ * NBA Devy, read from the template a new league SAVES (`<sport>_roster_config`), which its draft room, lineups,
+ * waivers and roster limit all use. This file listed its own shape until 2026-12-24 (7 starters, 10 bench, 5 devy
+ * against a saved 11, 6 and 8), so a league was drafted on one shape and played on the other.
+ */
+function nbaDevyRosterDefaults(): RosterDefaults {
+  const slots = resolveNbaRosterTemplate('devy').slots
+  const starters = Object.entries(slots).filter(([key, count]) => count > 0 && ['offense', 'flex'].includes(NBA_SLOT_MAP.get(key)?.category ?? ''))
+  return {
+    sport_type: 'NBA',
+    starter_slots: Object.fromEntries(starters),
+    bench_slots: slots.BN ?? 0,
+    IR_slots: slots.IL ?? 0,
+    taxi_slots: slots.TAXI ?? 0,
+    devy_slots: slots.DEVY ?? 0,
+    flex_definitions: starters
+      .filter(([key]) => NBA_SLOT_MAP.get(key)?.category === 'flex')
+      .map(([slotName]) => ({ slotName, allowedPositions: [...NBA_SLOT_MAP.get(slotName)!.eligiblePositions] })),
+  }
+}
+
 /** Devy Dynasty roster defaults by sport (PROMPT 2/6). Football devy uses NCAAF prospect pools. */
 const DEVY_DYNASTY_ROSTER_DEFAULTS: Record<'NFL' | 'NCAAF' | 'NBA', RosterDefaults> = {
   NFL: {
@@ -210,19 +232,7 @@ const DEVY_DYNASTY_ROSTER_DEFAULTS: Record<'NFL' | 'NCAAF' | 'NBA', RosterDefaul
       { slotName: 'FLEX', allowedPositions: ['RB', 'WR', 'TE'] },
     ],
   },
-  NBA: {
-    sport_type: 'NBA',
-    starter_slots: { G: 2, F: 2, C: 1, FLEX: 2 },
-    bench_slots: 10,
-    IR_slots: 3,
-    taxi_slots: 4,
-    devy_slots: 5,
-    flex_definitions: [
-      { slotName: 'G', allowedPositions: ['PG', 'SG'] },
-      { slotName: 'F', allowedPositions: ['SF', 'PF'] },
-      { slotName: 'FLEX', allowedPositions: ['PG', 'SG', 'SF', 'PF', 'C'] },
-    ],
-  },
+  NBA: nbaDevyRosterDefaults(),
 }
 
 const SCORING_DEFAULTS: Record<SportType, ScoringDefaults> = {
@@ -710,7 +720,8 @@ export function getScoringDefaults(
 /**
  * Get draft defaults for a sport. When formatType is IDP (or DYNASTY_IDP) for supported football sports,
  * returns base sport defaults with IDP-specific rounds. When formatType is 'devy_dynasty',
- * returns rounds sufficient for startup vet (active + bench + taxi); rookie/devy rounds come from DevyLeagueConfig.
+ * returns rounds sufficient for startup vet (active + bench + taxi; NBA: active + bench, see below); rookie/devy rounds
+ * come from DevyLeagueConfig.
  */
 export function getDraftDefaults(sportType: SportType, formatType?: string | null): DraftDefaults {
   const base = DRAFT_DEFAULTS[sportType] ?? DRAFT_DEFAULTS.NFL
@@ -749,8 +760,10 @@ export function getDraftDefaults(sportType: SportType, formatType?: string | nul
 
   if (variantLower === 'devy_dynasty' && (sportType === 'NFL' || sportType === 'NCAAF' || sportType === 'NBA')) {
     const roster = DEVY_DYNASTY_ROSTER_DEFAULTS[sportType]
-    const totalProSlots =
-      Object.values(roster.starter_slots).reduce((a, b) => a + b, 0) + roster.bench_slots + roster.taxi_slots
+    // NBA leaves taxi out: a drafted player goes to the lineup or the bench, never to taxi, so four taxi rounds left
+    // every team four over its limit. A real football league does not read this: devyDefaults.ts sets its rounds (21).
+    const taxiRounds = sportType === 'NBA' ? 0 : roster.taxi_slots
+    const totalProSlots = Object.values(roster.starter_slots).reduce((a, b) => a + b, 0) + roster.bench_slots + taxiRounds
     return {
       ...base,
       rounds_default: totalProSlots,
