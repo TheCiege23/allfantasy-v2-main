@@ -553,7 +553,7 @@ export function ChatMessageList({
           const tag = tagFor ? tagFor(m) : null
           const shown = deleted
             ? null
-            : visibleBody({ body: displayBodyFor ? displayBodyFor(asRead(m)) : asRead(m).body, metadata: m.metadata, messageType: m.messageType, hasRich: rich })
+            : visibleBody({ body: asRead(displayBodyFor ? { ...m, body: displayBodyFor(m) } : m).body, metadata: m.metadata, messageType: m.messageType, hasRich: rich })
           const parent = m.parentMessageId ? byId.get(m.parentMessageId) : undefined
           const reactions = deleted ? [] : reactionsFor(m)
           const ids = deleted ? {} : reactorIds(m.metadata)
