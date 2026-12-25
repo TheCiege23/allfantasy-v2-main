@@ -6,7 +6,8 @@ const h = vi.hoisted(() => ({ findMany: vi.fn(), upsert: vi.fn() }))
 vi.mock('@/lib/prisma', () => ({ prisma: { sportsDataCache: { findMany: h.findMany, upsert: h.upsert } } }))
 
 import { finishSteps, rootingGuide, simulateSeason, type SimInput } from '@/lib/core-app/outlookSim'
-import { readSwingRuns, swingRunCacheKey, swingRunMatches, swingRunSteps, writeSwingRuns } from '@/lib/core-app/seasonOutlookSwing'
+import { __resetSimShareForTests } from '@/lib/core-app/simShare'
+import { readSwingRuns, sharedSwingRun, swingRunCacheKey, swingRunMatches, swingRunSteps, writeSwingRuns } from '@/lib/core-app/seasonOutlookSwing'
 import { PURGEABLE_KEY_PREFIXES } from '@/lib/enrichment-cache'
 
 const IDS = ['1', '2', '3', '4', '5', '6']
@@ -25,7 +26,10 @@ const SIM: SimInput = {
 const GAME = { week: 7, you: '1', opponent: '4' }
 const ARGS = { sim: SIM, seed: 5, hash: 'h1', iterations: 600, game: GAME }
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  __resetSimShareForTests()
+})
 
 describe('swingRunSteps', () => {
   it('is the win run, the lose run and the rooting guide of the same league', () => {
@@ -40,6 +44,24 @@ describe('swingRunSteps', () => {
     for (const id of IDS.slice(1)) expect(run.rivals[id][0]).toBe(600 - lose.counts[id].playoff)
     expect(run.rivals['1']).toBeUndefined()
     for (const [missed, withYouIn] of Object.values(run.rivals)) expect(withYouIn).toBeLessThanOrEqual(missed)
+  })
+})
+
+describe('sharedSwingRun', () => {
+  it('🛑 shares only between pages asking exactly the same question', async () => {
+    const asks = [
+      ARGS,
+      { ...ARGS, hash: 'h2' },
+      { ...ARGS, iterations: 800 },
+      { ...ARGS, game: { ...GAME, week: 8 } },
+      { ...ARGS, game: { ...GAME, you: '2' } },
+      { ...ARGS, game: { ...GAME, opponent: '5' } },
+    ]
+    const runs = await Promise.all(asks.map((ask) => sharedSwingRun(ask)))
+    expect(new Set(runs).size).toBe(asks.length)
+    runs.forEach((run, i) => expect(run).toEqual(finishSteps(swingRunSteps(asks[i]))))
+    /* The same question again is the same run, not an equal one. */
+    expect(await sharedSwingRun({ ...ARGS, game: { ...GAME } })).toBe(runs[0])
   })
 })
 

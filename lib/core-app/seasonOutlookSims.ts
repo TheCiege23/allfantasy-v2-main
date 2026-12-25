@@ -11,6 +11,7 @@ import {
   type SimTally,
   type TeamBands,
 } from './outlookSim'
+import { sharedRun } from './simShare'
 import { inTurns } from './simTurns'
 
 /**
@@ -135,6 +136,11 @@ export async function computeLeagueSim(
     finishes: tally.finishes,
     computedAt: now.toISOString(),
   }
+}
+
+/** `computeLeagueSim`, run once when several pages want the same league at the same moment (`simShare.ts`). */
+export function sharedLeagueSim(sim: SimInput, seed: number, iterations: number, now = new Date()): Promise<LeagueSimResult> {
+  return sharedRun(`league:${leagueSimHash(sim, seed)}:${iterations}`, () => computeLeagueSim(sim, seed, iterations, now))
 }
 
 function isResult(value: unknown): value is LeagueSimResult {
