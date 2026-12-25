@@ -1177,6 +1177,8 @@ export function IMPORTED_TOOL_LINKS(leagueId: string, kind?: HubKind): HubLink[]
 }
 
 const LEAGUE_SKIN_LINK: HubLink = { label: 'League skin', description: 'Pick the look everyone in the league sees.', panel: 'skin', testid: 'hub-league-skin' }
+/** An imported league has no skin editor: its picker is in the League skin card, so the row goes there. */
+const IMPORTED_SKIN_LINK: HubLink = { ...LEAGUE_SKIN_LINK, hubCard: { tab: 'setup', card: 'skin' }, href: '#af-lsh-skin' }
 const LEAGUE_CHIMMY_LINK: HubLink = { label: 'Chimmy helpers', description: 'Chimmy’s helpers for managers, and what Chimmy watches for you.', panel: 'ai', testid: 'hub-league-chimmy' }
 
 /** A link the AllFantasy option rows already open (same editor) is not listed twice. */
@@ -1750,9 +1752,10 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
             </Card>
           ) : null}
           {imported ? (
-            slots?.commissionerOs ? (
+            slots?.leagueSkin || slots?.commissionerOs ? (
               <Card id="afcommish" title="AllFantasy Commissioner" sub="Tools only AllFantasy has.">
-                {slots.commissionerOs}
+                {slots.leagueSkin ? <HubLinks links={[IMPORTED_SKIN_LINK]} cb={cb} /> : null}
+                {slots.commissionerOs ?? null}
               </Card>
             ) : null
           ) : (
