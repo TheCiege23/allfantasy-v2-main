@@ -9,9 +9,9 @@ import { ACQUISITION } from "@/lib/analytics/eventNames"
 import { encodeTouch, parseAttributionTouch } from "@/lib/analytics/attribution"
 import { ANON_ID_COOKIE, FIRST_TOUCH_COOKIE, LATEST_TOUCH_COOKIE } from "@/lib/analytics/attributionCookies"
 
-const mocks = vi.hoisted(() => ({ create: vi.fn() }))
+const mocks = vi.hoisted(() => ({ create: vi.fn(), findMany: vi.fn() }))
 
-vi.mock("@/lib/prisma", () => ({ prisma: { analyticsEvent: { create: mocks.create } } }))
+vi.mock("@/lib/prisma", () => ({ prisma: { analyticsEvent: { create: mocks.create, findMany: mocks.findMany } } }))
 
 const NOW = new Date("2026-07-23T12:00:00.000Z")
 
@@ -87,6 +87,9 @@ describe("recordFunnelEvent", () => {
   it("keeps every funnel stage on one canonical name set", () => {
     expect(Object.values(ACQUISITION)).toEqual([
       "acquisition.landing_viewed",
+      "acquisition.username_submitted",
+      "acquisition.report_viewed",
+      "acquisition.report_shared",
       "acquisition.signup_started",
       "acquisition.signup_completed",
       "acquisition.email_verified",
@@ -141,3 +144,43 @@ describe("recordFunnelEvent records the browser, for the growth page's device sp
   })
 })
 
+describe("the source reaches the payment (2026-12-24)", () => {
+  const paid = { event: "monetization.paid_conversion_confirmed", userAgent: null, meta: { sku: "af_commissioner_monthly" } }
+
+  beforeEach(() => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    mocks.create.mockResolvedValue({})
+    mocks.findMany.mockResolvedValue([])
+  })
+
+  it("Stripe has no cookies, so the account's first real source is used", async () => {
+    mocks.findMany.mockResolvedValue([
+      { meta: { first_platform: "other", first_referrer_host: "accounts.google.com" } }, // only a sign-in page
+      { meta: { first_platform: "reddit", first_source: "reddit", first_medium: "cpc", latest_platform: "email", auth_method: "oauth:google" } },
+      { meta: { first_platform: "youtube", first_source: "youtube" } },
+    ])
+    await emit(paid)
+    const { meta } = mocks.create.mock.calls[0][0].data
+    expect(meta).toEqual({
+      sku: "af_commissioner_monthly",
+      first_platform: "reddit", first_source: "reddit", first_medium: "cpc", latest_platform: "email",
+      attribution_from: "account",
+      has_attribution: true,
+    })
+    expect(mocks.findMany.mock.calls[0][0]).toMatchObject({ where: { userId: "user-1" }, orderBy: { createdAt: "asc" }, take: 20 })
+  })
+
+  it("the browser's own cookies win, and nothing extra is read", async () => {
+    await emit({ jar: { [FIRST_TOUCH_COOKIE]: touchFor("https://allfantasy.ai/?utm_source=tiktok") } })
+    expect(mocks.findMany).not.toHaveBeenCalled()
+    expect(mocks.create.mock.calls[0][0].data.meta).toMatchObject({ first_platform: "tiktok" })
+  })
+
+  it("an account with no source stays unknown, and a failed read still records the payment", async () => {
+    await emit(paid)
+    mocks.findMany.mockRejectedValue(new Error("db busy"))
+    expect(await emit(paid)).toBe(true)
+    for (const [{ data }] of mocks.create.mock.calls) expect(data.meta).toEqual({ sku: "af_commissioner_monthly", has_attribution: false })
+  })
+})

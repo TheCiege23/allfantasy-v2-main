@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client'
 
 import { prisma } from '@/lib/prisma'
 import { APP_OPEN_EVENT } from '@/lib/analytics/appOpen'
+import { NOT_A_BOT_SQL } from '@/lib/analytics/realPeople'
 import {
   buildPlatformRows,
   NEW_USER_LOOKBACK_DAYS,
@@ -31,7 +32,7 @@ const NOW = Prisma.raw(`(now() AT TIME ZONE 'UTC')`)
 
 export function appPlatformQueries(days: number) {
   const d = normalizeWindow(days)
-  const opens = Prisma.sql`event = ${APP_OPEN_EVENT} AND ${PERSON} IS NOT NULL`
+  const opens = Prisma.sql`event = ${APP_OPEN_EVENT} AND ${PERSON} IS NOT NULL AND ${NOT_A_BOT_SQL}`
   const since = (n: number) => Prisma.sql`"createdAt" >= ${NOW} - make_interval(days => ${n}::int)`
   return {
     total: Prisma.sql`SELECT count(DISTINCT ${PERSON})::int AS n FROM "AnalyticsEvent" WHERE ${opens} AND ${since(d)}`,

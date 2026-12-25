@@ -33,6 +33,15 @@ export const ACQUISITION = {
    */
   LANDING_VIEWED: 'acquisition.landing_viewed',
   /**
+   * Someone typed a Sleeper username into a public form, no account needed (2026-12-24). `surface` meta says
+   * which form. The username itself is never stored.
+   */
+  USERNAME_SUBMITTED: 'acquisition.username_submitted',
+  /** The public League Health report was shown. The report itself arrives with Phase 3 of the growth plan. */
+  REPORT_VIEWED: 'acquisition.report_viewed',
+  /** That report was shared with a league. Arrives with Phase 4. */
+  REPORT_SHARED: 'acquisition.report_shared',
+  /**
    * The sign-up screen was shown to a real browser (2026-12-03). Client beacon, server-gated exactly like
    * LANDING_VIEWED — the af_anon_id cookie is required and one counts per visitor per 30 minutes — so it is
    * a floor, not a census. Landing -> this -> SIGNUP_COMPLETED is the front-door funnel Phase 1 is judged on.
