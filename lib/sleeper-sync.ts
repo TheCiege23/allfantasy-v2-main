@@ -386,7 +386,7 @@ export async function syncSleeperLeague(
   const settingsToStore = await withLastSeasonsSkin(
     carryAfOwnedLeagueSettings(existingUnifiedLeague?.settings, unifiedLeaguePayload.settings),
     {
-      existing: existingUnifiedLeague, userId, platform: 'sleeper', platformLeagueId: sleeperLeagueId, season: seasonNumber,
+      existing: existingUnifiedLeague, userId, platform: 'sleeper', platformLeagueId: sleeperLeagueId, sport, season: seasonNumber,
       previousIds: [String(leagueRecord.previous_league_id ?? '')],
     },
   );

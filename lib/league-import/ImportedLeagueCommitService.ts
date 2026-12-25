@@ -1,7 +1,7 @@
 import { IMPORTED_POINTS_AGAINST_KEY, importedPointsAgainstSnapshot } from './importedPointsAgainst'
 import { clearPlayoffFieldForGuillotine } from './guillotineNoPlayoffs'
 import { randomUUID } from 'crypto'
-import { Prisma } from '@prisma/client'
+import { Prisma, type LeagueSport } from '@prisma/client'
 import { waitUntil } from '@vercel/functions'
 import { prisma } from '@/lib/prisma'
 import { calculateAndSaveRank } from '@/lib/rank/calculateRank'
@@ -180,7 +180,7 @@ export interface PersistImportedLeagueResult {
   incompleteSteps: ImportWarningRecord[]
 }
 
-function resolveImportedLeagueSport(normalized: NormalizedImportResult): string {
+function resolveImportedLeagueSport(normalized: NormalizedImportResult): LeagueSport {
   return normalizeToSupportedSport(normalized.league.sport)
 }
 
@@ -1395,7 +1395,7 @@ export async function persistImportedLeagueFromNormalization(
     starters: (normalized.league as Record<string, unknown>).roster_positions ?? undefined,
     avatarUrl: normalized.league_branding?.avatar_url ?? undefined,
     settings: await withLastSeasonsSkin(settingsJson, {
-      existing, userId, platform: provider, platformLeagueId, season: seasonYear,
+      existing, userId, platform: provider, platformLeagueId, sport: resolvedSport, season: seasonYear,
       previousIds: (normalized.previous_seasons ?? []).map((s) => s.source_league_id),
     }),
     /*

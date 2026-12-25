@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client'
+import type { LeagueSport, Prisma } from '@prisma/client'
 
 import { prisma } from '@/lib/prisma'
 import { followsRenewalAutomatically } from '@/lib/league-import/sleeper/followRenewedLeagues'
@@ -49,6 +49,8 @@ export type NewSeasonRow = {
   userId: string
   platform: string
   platformLeagueId: string
+  /** ESPN numbers each sport's leagues separately, so the id alone can name two. */
+  sport: LeagueSport
   season: number
   /** The ids the platform gave this league in earlier seasons, when it says. */
   previousIds?: ReadonlyArray<string | null | undefined>
@@ -67,6 +69,7 @@ export async function withLastSeasonsSkin(settings: Record<string, unknown>, row
     const earlier = {
       platform: { equals: platform, mode: 'insensitive' },
       platformLeagueId: { in: ids },
+      sport: row.sport,
       season: { lt: row.season },
     } satisfies Prisma.LeagueWhereInput
     const last = await prisma.league.findFirst({ where: earlier, orderBy: { season: 'desc' }, select: { season: true } })

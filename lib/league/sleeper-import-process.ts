@@ -394,7 +394,7 @@ function buildLeagueUpdateData(leagueData: SleeperLeague, season: number, sportL
 async function withAfOwnedSettings<T extends { settings?: unknown }>(
   key: { userId: string; platformLeagueId: string; season: number },
   payload: T,
-  renews?: { previousId: string | number | null | undefined },
+  renews?: { previousId: string | number | null | undefined; sport: LeagueSport },
 ): Promise<T> {
   if (payload.settings === undefined) return payload;
   const current = await Promise.resolve()
@@ -410,7 +410,7 @@ async function withAfOwnedSettings<T extends { settings?: unknown }>(
   return {
     ...payload,
     settings: (renews && current !== undefined
-      ? await withLastSeasonsSkin(settings, { ...key, platform: "sleeper", existing: current, previousIds: [String(renews.previousId ?? "")] })
+      ? await withLastSeasonsSkin(settings, { ...key, platform: "sleeper", sport: renews.sport, existing: current, previousIds: [String(renews.previousId ?? "")] })
       : settings) as Prisma.InputJsonValue,
   };
 }
@@ -465,7 +465,7 @@ export async function processLeague(
     ...(await withAfOwnedSettings(
       { userId, platformLeagueId, season },
       buildLeagueUpdateData(leagueData, season, sportLabel),
-      { previousId: leagueData.previous_league_id },
+      { previousId: leagueData.previous_league_id, sport: sportLabel },
     )),
     /** Full Sleeper hub sync supersedes ranking-only snapshot rows (`legacy_summary` / `ranking_only`). */
     leagueVariant: null,

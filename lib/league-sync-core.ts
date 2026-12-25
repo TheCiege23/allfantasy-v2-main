@@ -589,7 +589,8 @@ export async function syncLeague(
       leagueSize: leaguePayload.leagueSize,
       scoring: leaguePayload.scoring,
       isDynasty: leaguePayload.isDynasty,
-      settings: current === undefined ? leaguePayload.settings : await withLastSeasonsSkin(leaguePayload.settings, { ...leagueKey, existing: current }),
+      // This path stores no sport, so the row it creates is the schema's default.
+      settings: current === undefined ? leaguePayload.settings : await withLastSeasonsSkin(leaguePayload.settings, { ...leagueKey, sport: 'NFL', existing: current }),
       lastSyncedAt: new Date(),
       syncStatus: 'success',
     },

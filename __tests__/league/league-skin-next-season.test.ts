@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Team = { isCommissioner: boolean; claimedByUserId: string | null; platformUserId?: string | null }
 type Row = {
-  id: string; userId: string; platform: string; platformLeagueId: string; season: number; createdAt: number
+  id: string; userId: string; platform: string; platformLeagueId: string; sport: string; season: number; createdAt: number
   leagueVariant: string | null; settings: Record<string, unknown> | null; teams: Team[]; sleeperUserId: string | null
 }
 
@@ -72,11 +72,11 @@ import { processLeague } from '@/lib/league/sleeper-import-process'
 
 let n = 0
 const row = (over: Partial<Row> = {}): Row => ({
-  id: `L${(n += 1)}`, userId: 'boss', platform: 'espn', platformLeagueId: '77', season: 2026, createdAt: n, leagueVariant: null,
+  id: `L${(n += 1)}`, userId: 'boss', platform: 'espn', platformLeagueId: '77', sport: 'NFL', season: 2026, createdAt: n, leagueVariant: null,
   settings: { [KEY]: 'cyberpunk' }, teams: [{ isCommissioner: true, claimedByUserId: 'boss' }], sleeperUserId: null, ...over,
 })
 const start = (over: Partial<Parameters<typeof withLastSeasonsSkin>[1]> = {}) =>
-  withLastSeasonsSkin({ rules: 1 }, { existing: null, userId: 'boss', platform: 'espn', platformLeagueId: '77', season: 2027, previousIds: [], ...over })
+  withLastSeasonsSkin({ rules: 1 }, { existing: null, userId: 'boss', platform: 'espn', platformLeagueId: '77', sport: 'NFL', season: 2027, previousIds: [], ...over })
 const skinOf = (settings: Record<string, unknown>) => settings[KEY] ?? null
 
 beforeEach(() => {
@@ -111,6 +111,12 @@ describe('the first write of a new season', () => {
     db.rows = [row({ platform: 'yahoo', platformLeagueId: 'nfl.l.5' })]
     expect(skinOf(await start({ platform: 'yahoo', platformLeagueId: 'nfl.l.5' }))).toBeNull()
     expect(skinOf(await start({ platform: 'yahoo', platformLeagueId: '470.l.9', previousIds: ['nfl.l.5'] }))).toBe('cyberpunk')
+  })
+
+  it('never crosses sports: ESPN numbers each sport’s leagues separately', async () => {
+    db.rows = [row({ sport: 'NBA' })]
+    expect(skinOf(await start())).toBeNull()
+    expect(skinOf(await start({ sport: 'NBA' }))).toBe('cyberpunk')
   })
 
   it('a database error costs the skin, never the import', async () => {
