@@ -9,7 +9,7 @@ import { getTokenSpendRuleMatrixEntry } from '@/lib/tokens/pricing-matrix'
 import { queueEntryFromPlayer } from '@/lib/draft-queue-engine/queueEntryFromPlayer'
 import { tradeDraftStateFingerprint as buildTradeDraftStateFingerprint } from '@/components/app/draft-room/tradeDraftStateFingerprint'
 import { ActiveTeamSwitcher } from '@/components/league/ActiveTeamSwitcher'
-import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
+import { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo } from 'react'
 import {
   isAllFantasyAdpEnabled,
   resolveAllFantasyAdpDraftMode,
@@ -350,7 +350,7 @@ export function DraftRoomPageClient({
   const [chatSyncActive, setChatSyncActive] = useState(false)
   const [loading, setLoading] = useState(initialSnapshot ? false : true)
   /** Set when GET draft/session returns 401/403 so we don't show the misleading "no draft session" copy. */
-  const [draftSessionAccess, setDraftSessionAccess] = useState<"ok" | "unauthorized" | "forbidden" | null>(null)
+  const [draftSessionAccess, setDraftSessionAccess] = useState<"ok" | "unauthorized" | "forbidden" | null>(initialSnapshot ? "ok" : null)
   /** True only after repeated failed draft session polls — not routine background sync (avoids top-bar flicker). */
   const [connectionDegraded, setConnectionDegraded] = useState(false)
   /**
@@ -2295,23 +2295,25 @@ export function DraftRoomPageClient({
     })
   }, [isAiRecommendationPlayerAvailable])
 
+  // Issue the authoritative read at commit, before passive effects can
+  // block on cookie or audio APIs. No extra GET on ancillary callback changes.
+  // A seeded room can still be stale after in-app navigation.
+  useLayoutEffect(() => {
+    if (!leagueId) return
+    if (initialSnapshot) {
+      setDraftSessionAccess('ok')
+      void fetchSession()
+    }
+  }, [leagueId, initialSnapshot, fetchSession])
+
   useEffect(() => {
     if (!leagueId) return
     let cancelled = false
 
     const bootstrapDraftRoom = async () => {
       if (initialSnapshot) {
-        // Server pre-seeded the session snapshot — skip the blocking session GET
-        // and mark access as ok so the board renders immediately on first paint.
-        setDraftSessionAccess('ok')
-        /*
-         * ⚠ BUT RECONCILE AT ONCE, WITHOUT BLOCKING (2026-11-14). The snapshot is no longer always
-         * fresh: a room reopened within 30s by an in-app link comes from the client router cache
-         * (`staleTimes.dynamic` in next.config.js), so it can be up to 30s — several picks — old,
-         * and the live sync's first poll is 8s away. One GET now puts the right pick and the
-         * right team on the clock on screen within a request, however the room was reached.
-         */
-        void fetchSession()
+        // The layout effect is already reconciling the server snapshot.
+        setLoading(false)
       } else {
         setLoading(true)
 
