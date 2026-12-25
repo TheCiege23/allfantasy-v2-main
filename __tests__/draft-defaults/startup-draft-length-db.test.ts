@@ -163,6 +163,38 @@ describe.runIf(enabled)('Devy and C2C startup drafts are as long as the roster t
     expect(res.status, JSON.stringify(await res.clone().json())).toBe(200)
   }
 
+  /** The two screens that save these settings, each posting back what it read. */
+  const SCREENS = {
+    /** League Settings, Draft (components/league-settings/DraftSettingsCommissionerPanel.tsx, `saveSettings`). */
+    draftTab: ({ config, ...shown }: Obj): Obj => ({
+      draft_type: config.draft_type, snake_or_linear: config.draft_type, pick_order_rules: config.draft_type, timer_seconds: config.timer_seconds,
+      autopick_behavior: shown.cpuAutoPickEnabled ? 'queue-first' : 'skip', cpuAutoPick: shown.cpuAutoPickEnabled, autostart: shown.autostartEnabled,
+      slowDraftPauseEnabled: shown.slowDraftPauseEnabled, slowDraftPauseFrom: shown.slowDraftPauseFrom ?? '21:00', slowDraftPauseTo: shown.slowDraftPauseTo ?? '09:00',
+      timer_rules: config.timer_rules ?? [],
+    }),
+    /** The all-variants panel (components/app/settings/DraftSettingsPanel.tsx, `handleSave`): the session settings too, a missing round list as `[]`. */
+    variantPanel: ({ config, ...shown }: Obj): Obj => {
+      const variant = shown.variantSettings.sessionVariant as Obj
+      const settings = ['draft_type', 'rounds', 'timer_seconds', 'slow_timer_seconds', 'snake_or_linear', 'third_round_reversal', 'autopick_behavior', 'queue_size_limit', 'pre_draft_ranking_source', 'roster_fill_order', 'position_filter_behavior']
+      return {
+        ...shown.draftUISettings,
+        ...Object.fromEntries(settings.map((key) => [key, config[key]])),
+        pick_order_rules: config.pick_order_rules ?? config.snake_or_linear,
+        draft_order_mode: shown.draftOrderMode,
+        sessionVariant: { ...variant, devyConfig: { enabled: variant.devyConfig.enabled, devyRounds: variant.devyConfig.devyRounds ?? [] }, auctionBudgetPerTeam: variant.auctionBudgetPerTeam ?? 200 },
+      }
+    },
+  }
+  /** Open one of them, make a change, save. Returns what it posted. */
+  async function saveScreen(leagueId: string, screen: keyof typeof SCREENS, change: Obj = {}, devyConfig?: Obj) {
+    const get = await draftSettings.GET(new NextRequest('http://127.0.0.1/x'), params(leagueId))
+    const posted: Obj = { ...SCREENS[screen]((await get.json()) as Obj), ...change }
+    if (devyConfig) posted.sessionVariant = { ...posted.sessionVariant, devyConfig }
+    const res = await draftSettings.PATCH(new NextRequest('http://127.0.0.1/x', { method: 'PATCH', body: JSON.stringify(posted) }), params(leagueId))
+    expect(res.status, `${screen}: ${JSON.stringify(await res.clone().json())}`).toBe(200)
+    return posted
+  }
+
   describe.each(TWO_SIDED)('$sport $concept', ({ concept, sport, collegeSeat }) => {
     it.each([false, true])('merged=%s: right when created, after roster edits, and after switching both ways', async (merged) => {
       const mode = merged ? 'merged' : 'separate'
@@ -211,6 +243,44 @@ describe.runIf(enabled)('Devy and C2C startup drafts are as long as the roster t
     await check('one more bench spot')
     await saveRoster(leagueId, { ...slots, DEVY: slots.DEVY! + 1 })
     await check('a devy seat changes no round of this draft')
+  }, 900_000)
+
+  it('college football Devy: every save of the draft settings works, and none gives its draft an empty round list', async () => {
+    const leagueId = await createLeague('devy', 'NCAAF')
+    const saved = async (when: string, timerSeconds: number, enabledWith: Obj = {}) => {
+      const { draft } = await read(leagueId)
+      const { devyRounds, enabled } = draft.devyConfig as Obj
+      // No `devyRounds` takes any player in any round; `devyRounds: []` makes every round pro-only.
+      expect({ timer: draft.timerSeconds, enabled, devyRounds }, when).toEqual({ timer: timerSeconds, enabled: true, devyRounds: undefined, ...enabledWith })
+    }
+
+    await saveScreen(leagueId, 'draftTab', { timer_seconds: 60 })
+    await saved('the Draft tab', 60)
+    const posted = await saveScreen(leagueId, 'variantPanel', { timer_seconds: 120 })
+    expect(posted.sessionVariant.devyConfig, 'what the panel posts').toEqual({ enabled: true, devyRounds: [] })
+    await saved('the panel that posts the round list back', 120)
+
+    // A commissioner who names a devy round there and then clears it gets any player in any round again.
+    await saveScreen(leagueId, 'variantPanel', {}, { enabled: true, devyRounds: [3] })
+    await saved('a round named', 120, { devyRounds: [3] })
+    await saveScreen(leagueId, 'variantPanel', {}, { enabled: true, devyRounds: [] })
+    await saved('the round cleared', 120)
+
+    // Its devy switch, off with a round still named, and on again.
+    await saveScreen(leagueId, 'variantPanel', {}, { enabled: false, devyRounds: [3] })
+    await saved('switched off', 120, { enabled: false })
+    await saveScreen(leagueId, 'draftTab', { timer_seconds: 90 })
+    await saved('the Draft tab while it is off', 90, { enabled: false })
+    await saveScreen(leagueId, 'variantPanel', {}, { enabled: true, devyRounds: [] })
+    await saved('switched on again', 90)
+
+    // The draft room has the same switch, and stores an empty list with it when it is turned off.
+    const room = await import('@/app/api/leagues/[leagueId]/draft/devy/config/route')
+    const off = await room.PATCH(new NextRequest('http://127.0.0.1/x', { method: 'PATCH', body: JSON.stringify({ enabled: false, devyRounds: [] }) }), params(leagueId))
+    expect(off.status).toBe(200)
+    await saveScreen(leagueId, 'draftTab', { timer_seconds: 60 })
+    await saveScreen(leagueId, 'variantPanel', {}, { enabled: true, devyRounds: [] })
+    await saved('after the draft room switched it off', 60)
   }, 900_000)
 
   // ── Whole drafts ──────────────────────────────────────────────────────────────────────────────────────
@@ -321,6 +391,10 @@ describe.runIf(enabled)('Devy and C2C startup drafts are as long as the roster t
       expect(await pick(merged, `Pro ${tag} WR 0`, 'WR')).toMatchObject({ success: true })
 
       const ncaaf = await createLeague('devy', 'NCAAF', { teamCount: TEAMS })
+      // After both settings screens have saved: an empty round list would refuse him.
+      await saveScreen(ncaaf, 'draftTab', { timer_seconds: 60 })
+      await saveScreen(ncaaf, 'variantPanel')
+      expect((await read(ncaaf)).list, 'still no round list').toBeNull()
       expect((await startDraftSession(ncaaf)).ok).toBe(true)
       expect(await pick(ncaaf, `College ${tag} WR 0`, 'WR'), 'its board lists him').toMatchObject({ success: true })
       expect(await prisma.draftPick.findFirstOrThrow({ where: { session: { leagueId: ncaaf } } })).toMatchObject({ assetType: 'player' })

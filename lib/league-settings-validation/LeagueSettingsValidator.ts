@@ -108,6 +108,8 @@ export function validateLeagueSettings(input: LeagueSettingsInput): LeagueSettin
 
   // A two-draft startup's pro draft lists no college round: its college players have a draft of their own, after it.
   const collegeDraftedSeparately = input.college_draft_separate === true
+  // A Devy draft with no round list takes any player in any round (`devyDraftMayListNoRounds`): it has no round to name.
+  const devyAnyRound = input.devy_any_round === true
 
   // --- Devy: league_type === 'devy' or devyConfig.enabled requires non-empty devy rounds/slots ---
   const devyConfig = input.devyConfig ?? input.devy_config
@@ -135,7 +137,7 @@ export function validateLeagueSettings(input: LeagueSettingsInput): LeagueSettin
     Boolean(devyConfigObj?.enabled)
   if (isDevyLeague) {
     const rounds = Array.isArray(devyRounds) ? devyRounds : []
-    if (rounds.length === 0 && !collegeDraftedSeparately) {
+    if (rounds.length === 0 && !collegeDraftedSeparately && !devyAnyRound) {
       errors.push('Devy league requires at least one devy round (devyRounds / devy_rounds or devyConfig.devyRounds).')
     }
     if (devySlots == null || devySlots <= 0) {

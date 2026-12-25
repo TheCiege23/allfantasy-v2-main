@@ -18,6 +18,7 @@ const m = vi.hoisted(() => {
     session: null as Record<string, unknown> | null,
     leagueSettings: {} as Record<string, unknown>,
     leagueType: 'devy',
+    sport: 'NFL',
     variant: null as unknown,
   }
   return {
@@ -26,7 +27,7 @@ const m = vi.hoisted(() => {
     getVariant: vi.fn(async () => state.variant),
     prisma: {
       league: {
-        findUnique: vi.fn(async () => ({ leagueType: state.leagueType, timezone: 'UTC', leagueSize: 12, settings: structuredClone(state.leagueSettings) })),
+        findUnique: vi.fn(async () => ({ leagueType: state.leagueType, sport: state.sport, timezone: 'UTC', leagueSize: 12, settings: structuredClone(state.leagueSettings) })),
       },
       leagueSettings: { findUnique: vi.fn(async () => null), upsert: vi.fn(async () => ({ draftDateUtc: null })) },
       leagueTeam: { findMany: vi.fn(async () => []) },
@@ -99,6 +100,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   m.state.session = { id: 'S', status: 'pre_draft', rounds: 15, devyConfig: { enabled: true, devyRounds: [14, 15] }, c2cConfig: null }
   m.state.leagueType = 'devy'
+  m.state.sport = 'NFL'
   m.state.leagueSettings = { league_type: 'devy', league_variant: 'devy_dynasty', devy_slots: 6, c2c_college_roster_size: 20 }
   m.state.variant = variant()
 })
@@ -201,6 +203,43 @@ describe('PATCH /draft/settings (Settings › Draft) — real validator', () => 
       }
       m.updateVariant.mockClear()
     }
+  })
+
+  describe('🛑 a draft that lists no devy round, any player in any round, saves without gaining an empty list', () => {
+    /** The settings read shows a missing list as an empty one. */
+    const read = (devyConfig: { enabled: boolean; devyRounds?: number[] }) => {
+      m.state.session = { ...m.state.session!, devyConfig }
+      m.state.variant = { ...variant(), sessionVariant: { devyConfig: { devyRounds: [], ...devyConfig }, c2cConfig: { enabled: false, collegeRounds: [] } } }
+    }
+    const save = async (devyConfig: unknown) => {
+      m.updateVariant.mockClear()
+      const res = await settings({ sessionVariant: { devyConfig } })
+      return { status: res.status, handed: sent()?.sessionVariant?.devyConfig }
+    }
+
+    it.each(['NCAAF', 'NCAAB'])('a %s Devy league, whatever its draft holds now', async (sport) => {
+      m.state.sport = sport
+      for (const stored of [{ enabled: true }, { enabled: false }, { enabled: false, devyRounds: [] }, { enabled: true, devyRounds: [3] }]) {
+        read(stored)
+        const when = JSON.stringify(stored)
+        expect((await settings({ timer_seconds: 60 })).status, when).toBe(200)
+        expect(await save({ enabled: true, devyRounds: [] }), when).toEqual({ status: 200, handed: { enabled: true } })
+        expect(await save({ enabled: false, devyRounds: [3] }), when).toEqual({ status: 200, handed: { enabled: false } })
+        // Rounds it does name are kept, and a list of nothing but bad ones is still an error.
+        expect(await save({ enabled: true, devyRounds: [4, 3, 99] }), when).toEqual({ status: 200, handed: { enabled: true, devyRounds: [3, 4] } })
+        expect((await save({ enabled: true, devyRounds: [0, 16, 'x'] })).status, when).toBe(400)
+      }
+    })
+
+    it('an NFL Devy draft stored with no list saves the same way; one that lists its rounds still needs them', async () => {
+      read({ enabled: true })
+      expect((await settings({ timer_seconds: 60 })).status).toBe(200)
+      expect(await save({ enabled: true, devyRounds: [] })).toEqual({ status: 200, handed: { enabled: true } })
+      for (const stored of [{ enabled: true, devyRounds: [14, 15] }, { enabled: true, devyRounds: [] }]) {
+        read(stored)
+        expect(await save({ enabled: true, devyRounds: [] })).toEqual({ status: 400, handed: undefined })
+      }
+    })
   })
 
   it('🛑 a list that only LOOKS non-empty ([0], past the last round, junk) is refused, not stored as []', async () => {
