@@ -552,7 +552,7 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     const espn = (async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url.includes('/nba/teams/24/roster')) return Response.json({ season: { year: seasonYear }, athletes: [{ id: signee.playerId!.slice('espn:ncaab:'.length), fullName: signee.playerName, jersey: '30' }] })
-      return Response.json({ sports: [{ leagues: [{ teams: url.includes('/nba/') ? [{ team: { id: '24', abbreviation: 'SA', displayName: 'San Antonio Spurs' } }] : [] }] }] })
+      return Response.json({ sports: [{ leagues: [{ teams: url.includes('/nba/') ? [{ team: { id: '24', abbreviation: 'SA', location: 'San Antonio', displayName: 'San Antonio Spurs' } }] : [] }] }] })
     }) as typeof fetch
     expect(await syncEspnProHeadshots({ deadlineAt: Date.now() + 60_000, teamsPerSport: 1, now, fetchImpl: espn }))
       .toMatchObject({ errors: 0, bySport: { NBA: { athletes: 1, linked: 1, espnIdsLinked: 1, photosWritten: 0 } } })
