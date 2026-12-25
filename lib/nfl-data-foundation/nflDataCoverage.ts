@@ -141,7 +141,9 @@ export async function getCanonicalNflDataCoverage(options?: {
     countAndLatest((db as any).aFProjectionSnapshot, { sport: 'NFL', season, week: null }, 'computedAt'),
     maxField(
       countAndLatest((db as any).sportsPlayerRecord, { sport: 'NFL', dynastyValue: { not: null } }, 'lastUpdated'),
-      countAndLatest((db as any).sportsDataCache, { cacheKey: { contains: 'fantasycalc' } }, 'createdAt'),
+      // A prefix, never `contains`: that read all 4.4 million cache rows, twice per call, and the
+      // commissioner hub makes one call per NFL league. Both writers start the key with `fantasycalc:`.
+      countAndLatest((db as any).sportsDataCache, { cacheKey: { startsWith: 'fantasycalc' } }, 'createdAt'),
     ),
   ])
 
