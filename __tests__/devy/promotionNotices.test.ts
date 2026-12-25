@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   accounts: new Set<string>(),
   languages: {} as Record<string, string>,
   timing: 'manager_choice_before_rookie_draft',
+  format: 'devy',
   league: { name: 'Cream City', sport: 'NBA', season: 2026 },
   check: { canPromote: true, rosterLegal: true, underPromotionCap: true },
   dispatch: { delivered: 1, suppressed: 0, failed: 0 },
@@ -58,7 +59,7 @@ vi.mock('@/lib/team-coowners/access', () => ({
   coOwnerTableMissing: () => false,
   isAcceptedCoOwnerForRoster: vi.fn(async (_league: string, rosterId: string, userId: string) => h.stillCoOwner.has(`${rosterId}:${userId}`)),
 }))
-vi.mock('@/lib/devy/DevyLeagueConfig', () => ({ getDevyConfig: vi.fn(async () => ({ promotionTiming: h.timing })) }))
+vi.mock('@/lib/devy/promotion/promotionRules', () => ({ getPromotionRules: vi.fn(async () => ({ format: h.format, timing: h.timing, maxPerYear: null })) }))
 vi.mock('@/lib/devy/promotion/DevyPromotionService', () => ({ checkPromotionEligibility: vi.fn(async () => h.check) }))
 
 import { sendPromotionNotices } from '@/lib/devy/lifecycle/promotionNotices'
@@ -75,6 +76,7 @@ beforeEach(() => {
     rosters: { 'team-a': { platformUserId: 'ann', managerUserId: null } },
     accounts: new Set(['ann', 'bo', 'cy']),
     timing: 'manager_choice_before_rookie_draft',
+    format: 'devy',
     league: { name: 'Cream City', sport: 'NBA', season: 2026 },
     check: { canPromote: true, rosterLegal: true, underPromotionCap: true },
     dispatch: { delivered: 1, suppressed: 0, failed: 0 },
@@ -180,6 +182,30 @@ describe('telling a manager his prospect is in the pros', () => {
     expect(h.sent.map((s) => s.userIds)).toEqual([['bo']])
     // Unclaimed seats are not used up: whoever takes the team over is still told.
     expect([...h.claims]).toEqual(['devy-promotion-notice:r1:waiting'])
+  })
+
+  it('Campus to Canton: every notice opens My Team, where he is promoted, and none says "devy"', async () => {
+    h.format = 'c2c'
+    for (const check of [
+      { canPromote: true, rosterLegal: true, underPromotionCap: true },
+      { canPromote: false, rosterLegal: false, underPromotionCap: true },
+      { canPromote: false, rosterLegal: true, underPromotionCap: false },
+    ]) {
+      h.check = check
+      h.claims.clear()
+      await run()
+    }
+    h.timing = 'rollover'
+    h.rights = [right({ seasonYear: 2027 })]
+    h.claims.clear()
+    await run()
+    h.rights = [right({ state: 'PROMOTED_TO_PRO' })]
+    await run(['r1'])
+    expect(h.sent.map((s) => s.type.replace('devy_promotion_', ''))).toEqual(['ready', 'full', 'limit', 'new_year', 'joined'])
+    for (const s of h.sent) {
+      expect(s.actionHref).toBe('/league/lg?view=team')
+      expect(`${s.title} ${s.body} ${s.actionLabel}`).not.toMatch(/devy/i)
+    }
   })
 
   it('football reads NFL', async () => {

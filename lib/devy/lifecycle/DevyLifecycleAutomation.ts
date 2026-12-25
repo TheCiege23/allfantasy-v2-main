@@ -6,12 +6,17 @@
  */
 
 import { prisma } from '@/lib/prisma'
+import { canTransitionC2C } from '@/lib/merged-devy-c2c/lifecycle/C2CLifecycleEngine'
+import { C2C_LIFECYCLE_STATE } from '@/lib/merged-devy-c2c/types'
 import { getDevyConfig } from '../DevyLeagueConfig'
 import { canTransition } from './DevyLifecycleEngine'
 import { appendDevyLifecycleEvent } from './DevyAuditLog'
 import { checkPromotionEligibility, executePromotion } from '../promotion/DevyPromotionService'
 import { PROMOTION_LEAGUE_SELECT, proRosterSpace } from '../promotion/proRosterSpace'
-import { NCAAB_PROSPECT_ID_PREFIX, resolveNbaProLinks, type NbaLinkRefusal } from '../nbaProLink'
+import { getPromotionRules } from '../promotion/promotionRules'
+import { resolveNbaProLinks, type NbaLinkRefusal } from '../nbaProLink'
+import { resolveNflProLinks, type NflLinkRefusal } from '../nflProLink'
+import type { ProSport } from '../proPlayerLookup'
 import { DEVY_LIFECYCLE_STATE } from '../types'
 import type { DevyLifecycleState, PromotionTiming } from '../types'
 
@@ -34,11 +39,19 @@ export interface RosterLegalityBlocker {
   reason: string
 }
 
+export type ProLinkRefusal = NbaLinkRefusal | NflLinkRefusal
+
+/** How each sport marks a prospect the pros have taken (../ncaabDraftGraduation.ts, lib/devy-classification.ts). */
+export const GRADUATED_PROSPECT = {
+  NBA: { sport: 'NCAAB', draftStatus: 'drafted', devyEligible: false },
+  NFL: { sport: 'NCAAF', graduatedToNFL: true },
+} as const satisfies Record<ProSport, object>
+
 export interface AutomationSyncResult {
   leagueId: string
   declaredSynced: number
   draftedSynced: number
-  /** NBA: drafted players matched to their NBA player, and so ready to promote. */
+  /** Drafted players matched to their NBA or NFL player, and so ready to promote. */
   linkedToPro: number
   autoPromoted: number
   /** Automatic promotions the league's own rules held back: a full roster, the yearly limit. */
@@ -60,7 +73,7 @@ async function recordTransitions(
   return prisma.$transaction(async tx => {
     let from = right.state as DevyLifecycleState
     for (const to of steps) {
-      if (!canTransition(from, to)) throw new Error(`Invalid rights transition ${from} to ${to}`)
+      if (!canTransition(from, to) && !canTransitionC2C(from, to)) throw new Error(`Invalid rights transition ${from} to ${to}`)
       const expiration = to === DEVY_LIFECYCLE_STATE.RIGHTS_EXPIRED
       const changed = await tx.devyRights.updateMany({
         where: { id: right.id, leagueId, rosterId: right.rosterId, devyPlayerId: right.devyPlayerId,
@@ -137,7 +150,8 @@ export async function syncDraftedStatus(
   const errors: string[] = []
 
   // Rights in any pre-promotion state for this league
-  const transitionableStates: DevyLifecycleState[] = [
+  const transitionableStates: string[] = [
+    C2C_LIFECYCLE_STATE.COLLEGE_ACTIVE,
     DEVY_LIFECYCLE_STATE.NCAA_DEVY_ACTIVE,
     DEVY_LIFECYCLE_STATE.NCAA_DEVY_TAXI,
     DEVY_LIFECYCLE_STATE.DECLARED,
@@ -151,8 +165,11 @@ export async function syncDraftedStatus(
 
   const graduated = await prisma.devyPlayer.findMany({
     where: {
-      id: { in: [...new Set(rights.map(r => r.devyPlayerId))] }, draftYear: seasonYear,
-      ...(sport === 'NBA' ? { devyEligible: false, draftStatus: 'drafted', graduatedToNFL: false } : { graduatedToNFL: true }),
+      id: { in: [...new Set(rights.map(r => r.devyPlayerId))] },
+      // Football: Sleeper often lists a rookie before the draft results are read, and an undrafted one never gets a year.
+      ...(sport === 'NBA'
+        ? { draftYear: seasonYear, devyEligible: false, draftStatus: 'drafted', graduatedToNFL: false }
+        : { graduatedToNFL: true, OR: [{ draftYear: seasonYear }, { draftYear: null }] }),
     },
     select: { id: true },
   })
@@ -171,34 +188,36 @@ export async function syncDraftedStatus(
   return { count, errors }
 }
 
-// ─── College player to NBA player ─────────────────────────────────────────────
+// ─── College player to pro player ─────────────────────────────────────────────
 
 /**
- * Match this league's drafted, rights-held basketball prospects to their NBA players by ESPN id, and make each one
- * matched ready to promote. Football's pro id lives on `DevyPlayer.sleeperId` and is not read here.
+ * Match this league's drafted, rights-held prospects to their pro players, and make each one matched ready to promote:
+ * by ESPN id in the NBA (../nbaProLink), by the stored Sleeper id in the NFL (../nflProLink).
  *
  * Only `DRAFTED_RIGHTS_HELD` moves. A right already past that with no pro player is one the commissioner reversed on
  * purpose (`revokePromotion`), and matching it again would undo that decision on the next tick.
  */
 export async function linkDraftedRightsToPros(
-  leagueId: string
-): Promise<{ count: number; waiting: Partial<Record<NbaLinkRefusal, number>>; errors: string[] }> {
+  leagueId: string,
+  sport: ProSport,
+): Promise<{ count: number; waiting: Partial<Record<ProLinkRefusal, number>>; errors: string[] }> {
   const errors: string[] = []
-  const waiting: Partial<Record<NbaLinkRefusal, number>> = {}
+  const waiting: Partial<Record<ProLinkRefusal, number>> = {}
   const from = DEVY_LIFECYCLE_STATE.DRAFTED_RIGHTS_HELD
   const to = DEVY_LIFECYCLE_STATE.PROMOTION_ELIGIBLE
 
   const rights = await prisma.devyRights.findMany({
-    where: { leagueId, state: from, devyPlayerId: { startsWith: NCAAB_PROSPECT_ID_PREFIX } },
+    where: { leagueId, state: from },
     select: { id: true, rosterId: true, devyPlayerId: true },
   })
   if (!rights.length) return { count: 0, waiting, errors }
 
   const players = await prisma.devyPlayer.findMany({
-    where: { id: { in: [...new Set(rights.map((r) => r.devyPlayerId))] }, sport: 'NCAAB', draftStatus: 'drafted', devyEligible: false },
-    select: { id: true, name: true },
+    where: { id: { in: [...new Set(rights.map((r) => r.devyPlayerId))] }, ...GRADUATED_PROSPECT[sport] },
+    select: { id: true, name: true, sleeperId: true },
   })
-  const { proIdByProspect, refused } = await resolveNbaProLinks(prisma, players)
+  const { proIdByProspect, refused }: { proIdByProspect: Map<string, string>; refused: Map<string, ProLinkRefusal> } =
+    sport === 'NBA' ? await resolveNbaProLinks(prisma, players) : await resolveNflProLinks(prisma, players)
 
   let count = 0
   for (const r of rights) {
@@ -217,7 +236,7 @@ export async function linkDraftedRightsToPros(
         if (!changed.count) return 0
         await appendDevyLifecycleEvent({
           leagueId, rosterId: r.rosterId, devyPlayerId: r.devyPlayerId, proPlayerId,
-          eventType: 'graduation', payload: { from, to, matchedBy: 'espn_id' },
+          eventType: 'graduation', payload: { from, to, matchedBy: sport === 'NBA' ? 'espn_id' : 'sleeper_id' },
         }, tx)
         return 1
       })
@@ -249,10 +268,10 @@ export async function runAutoPromotionByTiming(
   opts: { rolloverSeason?: number | null } = {}
 ): Promise<{ promoted: number; promotedRightsIds: string[]; blocked: number; errors: string[] }> {
   const errors: string[] = []
-  const config = await getDevyConfig(leagueId)
-  if (!config) return { promoted: 0, promotedRightsIds: [], blocked: 0, errors: ['Not a devy league'] }
+  const rules = await getPromotionRules(leagueId)
+  if (!rules) return { promoted: 0, promotedRightsIds: [], blocked: 0, errors: ['Not a devy or C2C league'] }
 
-  const timing: PromotionTiming = (config.promotionTiming as PromotionTiming) ?? 'manager_choice_before_rookie_draft'
+  const { timing } = rules
   if (timing === 'manager_choice_before_rookie_draft') {
     return { promoted: 0, promotedRightsIds: [], blocked: 0, errors: [] }
   }
@@ -437,7 +456,7 @@ export async function getRosterLegalityBlockers(leagueId: string): Promise<Roste
 
 /**
  * Master automation entry point — called by job handler.
- * Runs declare sync → drafted sync → NBA player match → auto-promotion → expiration for a league, then tells the
+ * Runs declare sync → drafted sync → pro player match → auto-promotion → expiration for a league, then tells the
  * managers whose players are ready to promote or were just promoted.
  */
 export async function runLifecycleAutomationSync(args: {
@@ -455,7 +474,7 @@ export async function runLifecycleAutomationSync(args: {
   const draftedResult = await syncDraftedStatus(leagueId, sport, seasonYear)
   allErrors.push(...declareResult.errors, ...draftedResult.errors)
 
-  const linkResult = sport === 'NBA' ? await linkDraftedRightsToPros(leagueId) : { count: 0, errors: [] }
+  const linkResult = await linkDraftedRightsToPros(leagueId, sport)
   allErrors.push(...linkResult.errors)
 
   let autoPromoted = 0

@@ -2,7 +2,8 @@ import 'server-only'
 
 /**
  * Tells a manager that a college player he holds has reached the pros. Until 2026-12-24 nobody did: the player became
- * ready to promote, and his manager found out only by opening the Devy screen.
+ * ready to promote, and his manager found out only by opening the Devy screen. Devy and Campus to Canton both; a C2C
+ * manager promotes on My Team, where his two lineups are.
  *
  *   ready     he can be promoted now; the link opens his Promote button
  *   full      the roster has no open spot; the link opens the roster
@@ -22,10 +23,9 @@ import { rosterManagerKey } from '@/lib/league/rosterManager'
 import { dispatchNotification } from '@/lib/notifications/NotificationDispatcher'
 import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
 import { coOwnerTableMissing, isAcceptedCoOwnerForRoster } from '@/lib/team-coowners/access'
-import { getDevyConfig } from '../DevyLeagueConfig'
 import { checkPromotionEligibility } from '../promotion/DevyPromotionService'
+import { getPromotionRules } from '../promotion/promotionRules'
 import { DEVY_LIFECYCLE_STATE } from '../types'
-import type { PromotionTiming } from '../types'
 
 type Lang = 'en' | 'es'
 export type PromotionNoticeKind = 'ready' | 'full' | 'limit' | 'new_year' | 'joined'
@@ -35,11 +35,13 @@ const claimKey = (rightsId: string, kind: PromotionNoticeKind) => `devy-promotio
 
 export function promotionNoticeCopy(
   kind: PromotionNoticeKind,
-  p: { player: string; pro: 'NBA' | 'NFL'; league: string; automatic: boolean },
+  p: { player: string; pro: 'NBA' | 'NFL'; league: string; automatic: boolean; c2c?: boolean },
 ): { title: Record<Lang, string>; body: Record<Lang, string>; action: Record<Lang, string> } {
-  const { player, pro, league } = p
+  const { player, pro, league, c2c } = p
   const roster = { en: 'Open my roster', es: 'Abrir mi plantilla' }
-  const devy = { en: 'See my devy players', es: 'Ver mis jugadores devy' }
+  const devy = c2c
+    ? { en: 'See my college players', es: 'Ver mis jugadores universitarios' }
+    : { en: 'See my devy players', es: 'Ver mis jugadores devy' }
   switch (kind) {
     case 'ready':
       return {
@@ -60,8 +62,8 @@ export function promotionNoticeCopy(
       return {
         title: { en: `${player} is in the ${pro}`, es: `${player} está en la ${pro}` },
         body: {
-          en: `Your team in ${league} has used its promotions for this year, so he stays on your devy list for now.`,
-          es: `Tu equipo en ${league} ya usó sus ascensos de este año, así que por ahora sigue en tu lista devy.`,
+          en: `Your team in ${league} has used its promotions for this year, so he stays ${c2c ? 'on your college roster' : 'on your devy list'} for now.`,
+          es: `Tu equipo en ${league} ya usó sus ascensos de este año, así que por ahora sigue en tu ${c2c ? 'plantilla universitaria' : 'lista devy'}.`,
         },
         action: devy,
       }
@@ -74,7 +76,10 @@ export function promotionNoticeCopy(
     case 'joined':
       return {
         title: { en: `${player} joined your roster`, es: `${player} ya está en tu plantilla` },
-        body: { en: `${player} is in the ${pro}, so he moved from your devy spots to your roster in ${league}.`, es: `${player} está en la ${pro}, así que pasó de tus lugares devy a tu plantilla en ${league}.` },
+        body: {
+          en: `${player} is in the ${pro}, so he moved from your ${c2c ? 'college roster to your pro roster' : 'devy spots to your roster'} in ${league}.`,
+          es: `${player} está en la ${pro}, así que pasó de ${c2c ? 'tu plantilla universitaria a tu plantilla profesional' : 'tus lugares devy a tu plantilla'} en ${league}.`,
+        },
         action: roster,
       }
   }
@@ -141,14 +146,15 @@ export async function sendPromotionNotices(input: { leagueId: string; now: Date;
   const due = rights.filter((r) => !said.has(keyOf(r)))
   if (!due.length) return result
 
-  const [league, config, players] = await Promise.all([
+  const [league, rules, players] = await Promise.all([
     prisma.league.findUnique({ where: { id: leagueId }, select: { name: true, sport: true, season: true } }),
-    getDevyConfig(leagueId),
+    getPromotionRules(leagueId),
     prisma.devyPlayer.findMany({ where: { id: { in: [...new Set(due.map((r) => r.devyPlayerId))] } }, select: { id: true, name: true } }),
   ])
   if (!league) return result
   const nameOf = new Map(players.map((p) => [p.id, p.name]))
-  const timing = (config?.promotionTiming as PromotionTiming | undefined) ?? 'manager_choice_before_rookie_draft'
+  const timing = rules?.timing ?? 'manager_choice_before_rookie_draft'
+  const c2c = rules?.format === 'c2c'
   const automatic = timing !== 'manager_choice_before_rookie_draft'
 
   for (const r of due) {
@@ -169,10 +175,10 @@ export async function sendPromotionNotices(input: { leagueId: string; now: Date;
       if (!(await claim(keyOf(r)))) continue
 
       const copy = promotionNoticeCopy(kind, {
-        player, pro: String(league.sport).toUpperCase() === 'NBA' ? 'NBA' : 'NFL', league: league.name?.trim() || 'your league', automatic,
+        player, pro: String(league.sport).toUpperCase() === 'NBA' ? 'NBA' : 'NFL', league: league.name?.trim() || 'your league', automatic, c2c,
       })
       const base = `/league/${encodeURIComponent(leagueId)}`
-      const actionHref = kind === 'ready' ? `${base}?view=devy&promote=${encodeURIComponent(r.id)}` : kind === 'full' || kind === 'joined' ? `${base}?view=team` : `${base}?view=devy`
+      const actionHref = c2c || kind === 'full' || kind === 'joined' ? `${base}?view=team` : kind === 'ready' ? `${base}?view=devy&promote=${encodeURIComponent(r.id)}` : `${base}?view=devy`
       let reached = 0
       for (const userId of userIds) {
         const lang = await languageOf(userId)
