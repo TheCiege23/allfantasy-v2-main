@@ -60,7 +60,7 @@ export function SurvivorSeasonStory({ leagueId, backHref }: { leagueId: string; 
       <Link href={backHref} className="svk-btn svk-btn-icon" aria-label="Back to the island"><ChevronLeft size={18} aria-hidden /></Link>
       <div className="svk-grow">
         <h1>Season story</h1>
-        {view && <span className="sv-story-season">{view.sport} · {view.season}</span>
+        {view && <span className="sv-story-season">{view.sport} · {view.season}</span>}
         <p className="svk-head-sub">{view ? view.leagueName : 'Every week of the season, plus the league’s history'}</p>
       </div>
       {view && view.seasons.length > 1 && <div className="svs-years" role="group" aria-label="Season">
