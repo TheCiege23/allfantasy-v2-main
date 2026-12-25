@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { PollDraft } from './AttachmentPreview'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { chatComposerMessages } from '@/lib/core-app/messages/chatComposer'
+import { messagesFor } from '@/lib/i18n/messages'
 import { predictionCopy } from '@/lib/league-chat/predictionCopy'
 
 /** A poll takes 2 to 6 answers. */
@@ -46,6 +48,7 @@ export function PollComposer({
 }: PollComposerProps) {
   const { language } = useOptionalLanguage()
   const t = (english: string) => predictionCopy(english, language)
+  const words = messagesFor(chatComposerMessages, language)
   const [mode, setMode] = useState<'question' | 'prediction'>('question')
   const [resultsVisibility, setResultsVisibility] = useState<'live' | 'after_close'>(
     initial?.resultsVisibility ?? 'live',
@@ -214,7 +217,7 @@ export function PollComposer({
             onClick={onCancel}
             className="rounded-lg px-3 py-1.5 text-[11px] text-white/50 hover:bg-white/[0.06] hover:text-white"
           >
-            Cancel
+            {words.cancel}
           </button>
         </div>
       </div>
@@ -227,7 +230,7 @@ export function PollComposer({
       <input
         value={question}
         onChange={(e) => setQuestion(e.target.value)}
-        placeholder="Ask the league a question..."
+        placeholder={words.question}
         className="mb-3 w-full rounded-xl bg-white/[0.06] px-3 py-2.5 text-[13px] text-white outline-none placeholder:text-white/35"
         data-testid="poll-composer-question"
       />
@@ -242,7 +245,7 @@ export function PollComposer({
                 next[i] = e.target.value
                 setOptions(next)
               }}
-              placeholder={`Option ${i + 1}...`}
+              placeholder={words.option(i + 1)}
               className="min-w-0 flex-1 rounded-lg bg-white/[0.06] px-3 py-2 text-[12px] text-white outline-none placeholder:text-white/35"
             />
             {i >= 2 ? (
@@ -250,7 +253,7 @@ export function PollComposer({
                 type="button"
                 onClick={() => setOptions(options.filter((_, j) => j !== i))}
                 className="shrink-0 rounded-lg px-2 text-white/40 hover:bg-white/[0.06] hover:text-white"
-                aria-label="Remove option"
+                aria-label={words.removeOption}
               >
                 ×
               </button>
@@ -267,7 +270,7 @@ export function PollComposer({
           onClick={() => setOptions([...options, ''])}
           className="mt-2 text-[11px] font-semibold text-cyan-400/90 hover:text-cyan-300"
         >
-          + Add option
+          + {words.addOption}
         </button>
       ) : null}
 
@@ -279,7 +282,7 @@ export function PollComposer({
             onChange={(e) => setAllowMultiple(e.target.checked)}
             className="rounded border-white/20 bg-white/10"
           />
-          Allow multiple answers
+          {words.multiple}
         </label>
         <label className="flex cursor-pointer items-center gap-2 text-[11px] text-white/55">
           <input
@@ -288,10 +291,10 @@ export function PollComposer({
             onChange={(e) => setAnonymous(e.target.checked)}
             className="rounded border-white/20 bg-white/10"
           />
-          Hide who voted
+          {words.anonymous}
         </label>
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] text-white/35">Closes in:</span>
+          <span className="text-[11px] text-white/35">{words.closesIn}</span>
           {DURATIONS.map((d) => (
             <button
               key={d.label}
@@ -330,14 +333,14 @@ export function PollComposer({
           onClick={onCancel}
           className="rounded-lg px-3 py-1.5 text-[11px] text-white/50 hover:bg-white/[0.06] hover:text-white"
         >
-          Cancel
+          {words.cancel}
         </button>
         <button
           type="button"
           onClick={submit}
           className="rounded-lg bg-cyan-500/20 px-3 py-1.5 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/30"
         >
-          Create Poll
+          {words.createPoll}
         </button>
       </div>
     </div>

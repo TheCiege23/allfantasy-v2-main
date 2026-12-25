@@ -12,7 +12,15 @@ import { ChatComposer, type LeagueComposerPayload } from '@/app/dashboard/compon
 import { readReactions, toggleReactionLocally, type ViewerReaction } from '@/lib/chat-core/messageReactions'
 import { notifyMentions, leagueMentionRoomId } from '@/lib/chat-core/notifyMentions'
 import { censorProfanity } from '@/lib/chat-core/censorProfanity'
+import { formatChatClock } from '@/lib/chat-core/chat-timestamps'
 import { chatFailure } from '@/components/core-app/comms/chatFailure'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { chatErrorText } from '@/lib/chat-core/chatErrorText'
+import { chatThreadMessages } from '@/lib/core-app/messages/chatThreads'
+import { designationText } from '@/lib/core-app/playerFinderCopy'
+import { draftChatMessages } from '@/lib/draft-room/draftChatMessages'
+import { autoPickReasonText, draftEventText } from '@/lib/draft-room/draftChatText'
+import { messagesFor } from '@/lib/i18n/messages'
 import type { ReportReason } from '@/lib/moderation/shared'
 import { TypingNote } from '@/components/core-app/comms/TypingNote'
 import { useTypingSignal } from '@/components/core-app/comms/useTypingSignal'
@@ -107,7 +115,7 @@ function isCopilotLocal(m: DraftChatMessage): boolean {
  * the attachment / GIF keys `RichMessage` reads, which then applies its own https and GIF-host
  * checks — an arbitrary pasted host still renders as text, never as an <img>.
  */
-function toListMessage(m: DraftChatMessage): ChatListMessage {
+function toListMessage(m: DraftChatMessage, someone: string): ChatListMessage {
   const system = Boolean(m.isDraftPickEvent || m.isAiSuggestion || m.draftRoomEvent)
   const meta: Record<string, unknown> = { ...(m.metadata ?? {}) }
   const type = String(m.messageType ?? '').toLowerCase()
@@ -122,7 +130,7 @@ function toListMessage(m: DraftChatMessage): ChatListMessage {
   return {
     id: m.id,
     authorId: system ? null : m.senderUserId ?? null,
-    authorName: m.from || m.senderDisplayName || 'Someone',
+    authorName: m.from || m.senderDisplayName || someone,
     avatarUrl: m.senderAvatarUrl ?? null,
     body: m.isDraftPickEvent || m.draftRoomEvent ? '' : m.text,
     createdAt: m.at,
@@ -151,6 +159,9 @@ export function DraftChatPanel({
   leagueId = null,
   leagueName = null,
 }: DraftChatPanelProps) {
+  const { language } = useOptionalLanguage()
+  const words = messagesFor(draftChatMessages, language)
+  const threadWords = messagesFor(chatThreadMessages, language)
   const rs = presentationVariant === 'redraft_snake'
   const [view, setView] = useState<View>('draft')
   /* The pop-out and refresh buttons are gone (2026-11-19): the chat refreshes itself, and the dock
@@ -189,8 +200,8 @@ export function DraftChatPanel({
           const isPick = Boolean(m.isDraftPickEvent)
           return streamFilter === 'picks' ? isPick : !isPick && !m.isAiSuggestion && !m.draftRoomEvent
         })
-        .map(toListMessage),
-    [messages, blockedAuthors, streamFilter],
+        .map((m) => toListMessage(m, words.someone)),
+    [messages, blockedAuthors, streamFilter, words],
   )
 
   /**
@@ -452,7 +463,7 @@ export function DraftChatPanel({
             {roundStartIds.has(m.id) && meta?.round != null ? (
               <div className="flex items-center gap-2 px-1 pb-1 pt-2" data-testid="draft-chat-round-divider" role="separator">
                 <span className="h-px flex-1 bg-white/10" aria-hidden />
-                <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/45">Round {meta.round}</span>
+                <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/45">{words.round(meta.round)}</span>
                 <span className="h-px flex-1 bg-white/10" aria-hidden />
               </div>
             ) : null}
@@ -462,7 +473,7 @@ export function DraftChatPanel({
               }`}
               data-testid="draft-chat-pick-event"
               data-ai-manager={isAi ? 'true' : 'false'}
-              title={meta?.overall != null ? `#${meta.overall} overall` : undefined}
+              title={meta?.overall != null ? words.overall(meta.overall) : undefined}
             >
               {label ? (
                 <span className="w-9 shrink-0 text-[11px] font-bold tabular-nums text-emerald-200">{label}</span>
@@ -473,7 +484,7 @@ export function DraftChatPanel({
                 teamAbbr={meta?.nflTeam ?? null}
                 position={meta?.position ?? null}
                 sport={sport}
-                displayName={meta?.playerName ?? 'Player'}
+                displayName={meta?.playerName ?? words.player}
                 size={28}
                 testIdBase="draft-chat-pick-headshot"
               />
@@ -484,7 +495,7 @@ export function DraftChatPanel({
                   {meta?.nflTeam ? <span className="ml-1 font-medium text-white/40">{meta.nflTeam}</span> : null}
                 </span>
                 <span className="block truncate text-[11px] text-emerald-100/80" data-testid="draft-chat-pick-drafter">
-                  {meta?.rosterDisplayName ?? 'Team'}
+                  {meta?.rosterDisplayName ?? words.team}
                   {isAi ? (
                     <span
                       className="ml-1.5 rounded-full border border-violet-400/35 bg-violet-500/15 px-1.5 text-[11px] font-semibold text-violet-100"
@@ -500,12 +511,12 @@ export function DraftChatPanel({
                     className="mt-0.5 block whitespace-normal break-words text-[11px] leading-snug text-violet-100/85"
                     data-testid="draft-chat-pick-auto-reason"
                   >
-                    {meta.autoPickReason}
+                    {autoPickReasonText(meta.autoPickReason, language)}
                   </span>
                 ) : null}
               </span>
               <span className="shrink-0 text-[11px] tabular-nums text-white/40">
-                {when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                {formatChatClock(when)}
               </span>
             </div>
           </div>
@@ -513,6 +524,7 @@ export function DraftChatPanel({
       }
       if (m.draftRoomEvent) {
         const ev = m.draftRoomEvent
+        const said = draftEventText(ev, language)
         const trade = ev.kind === 'pick_trade'
         return (
           <div
@@ -523,10 +535,10 @@ export function DraftChatPanel({
           >
             <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1.5">
               <span className={`text-[11px] font-semibold uppercase tracking-[0.16em] ${trade ? 'text-sky-200/95' : 'text-amber-200/95'}`}>
-                {ev.title}
+                {said.title}
               </span>
               <span className="text-[11px] text-white/55 tabular-nums">
-                {new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                {formatChatClock(m.at)}
               </span>
             </div>
             <div className="mt-2 flex items-start gap-2.5">
@@ -541,7 +553,7 @@ export function DraftChatPanel({
                   testIdBase="draft-chat-event-headshot"
                 />
               ) : null}
-              <p className="min-w-0 flex-1 text-[12px] leading-snug text-white/90">{ev.detail}</p>
+              <p className="min-w-0 flex-1 text-[12px] leading-snug text-white/90">{said.detail}</p>
             </div>
           </div>
         )
@@ -561,14 +573,14 @@ export function DraftChatPanel({
               <span className="font-semibold text-cyan-100">{m.from}</span>
               <span className="rounded-full border border-cyan-400/25 bg-black/25 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-cyan-100/90">
                 {m.messageType === 'copilot_prepare'
-                  ? 'Prep'
+                  ? words.prep
                   : m.messageType === 'queue_conflict'
-                    ? 'Queue'
+                    ? words.queue
                     : m.messageType === 'copilot_on_clock'
-                      ? 'Live'
+                      ? words.live
                       : 'Chimmy'}
               </span>
-              {isCopilotLocal(m) ? <span className="text-[11px] text-white/50">Only you see this</span> : null}
+              {isCopilotLocal(m) ? <span className="text-[11px] text-white/50">{words.onlyYou}</span> : null}
             </div>
             {m.playerContext ? (
               <div className="mt-2 flex gap-2 rounded-lg border border-white/12 bg-black/30 p-2">
@@ -578,13 +590,13 @@ export function DraftChatPanel({
                   teamAbbr={m.playerContext.team ?? null}
                   position={m.playerContext.position ?? null}
                   sport={sport}
-                  displayName={m.playerContext.playerName ?? 'Player'}
+                  displayName={m.playerContext.playerName ?? words.player}
                   size={44}
                   testIdBase="draft-chat-player-context-avatar"
                 />
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <p className="truncate text-[11px] font-semibold text-white/92">
-                    {m.playerContext.playerName ?? 'Player'}
+                    {m.playerContext.playerName ?? words.player}
                     {m.playerContext.position ? (
                       <span className="ml-1 font-normal text-white/55">{m.playerContext.position}</span>
                     ) : null}
@@ -597,7 +609,7 @@ export function DraftChatPanel({
                   ) : null}
                   {(m.playerContext.injuryStatus || m.playerContext.headlineSnippet) && (
                     <p className="truncate text-[11px] leading-snug text-amber-100/80">
-                      {[m.playerContext.injuryStatus, m.playerContext.headlineSnippet].filter(Boolean).join(' · ')}
+                      {[m.playerContext.injuryStatus ? designationText(m.playerContext.injuryStatus, language) : null, m.playerContext.headlineSnippet].filter(Boolean).join(' · ')}
                     </p>
                   )}
                 </div>
@@ -611,10 +623,11 @@ export function DraftChatPanel({
             ) : null}
             {m.aiMetadata?.confidence != null && Number.isFinite(m.aiMetadata.confidence) ? (
               <p className="mt-1 text-[11px] text-cyan-100/75">
-                Confidence{' '}
-                {m.aiMetadata.confidence <= 1
-                  ? `${Math.round(m.aiMetadata.confidence * 100)}%`
-                  : `${Math.round(m.aiMetadata.confidence)}%`}
+                {words.confidence(
+                  m.aiMetadata.confidence <= 1
+                    ? `${Math.round(m.aiMetadata.confidence * 100)}%`
+                    : `${Math.round(m.aiMetadata.confidence)}%`,
+                )}
               </p>
             ) : null}
             {m.aiMetadata?.actions?.length ? (
@@ -632,7 +645,7 @@ export function DraftChatPanel({
                   data-testid="draft-chat-open-ai-helper"
                   className="min-h-[36px] rounded-lg border border-cyan-300/35 bg-cyan-500/12 px-2.5 py-1 text-[11px] font-semibold text-cyan-100 hover:bg-cyan-500/20"
                 >
-                  Open the Chimmy helper
+                  {words.openHelper}
                 </button>
               </div>
             ) : null}
@@ -641,27 +654,27 @@ export function DraftChatPanel({
       }
       return null
     },
-    [byId, rs, onAiSuggestionClick, roundStartIds],
+    [byId, rs, onAiSuggestionClick, roundStartIds, sport, words, language],
   )
 
   const tagFor = useCallback(
     (lm: ChatListMessage): string | null => {
       const m = byId.get(lm.id)
       if (!m) return null
-      if (m.isBroadcast) return 'Commissioner'
-      if (m.messageCategory === 'COMMISSIONER_SYSTEM_MESSAGE') return 'League'
+      if (m.isBroadcast) return words.tagCommissioner
+      if (m.messageCategory === 'COMMISSIONER_SYSTEM_MESSAGE') return words.tagLeague
       return null
     },
-    [byId],
+    [byId, words],
   )
 
   const error = actionError ?? sendError
 
   const subtitle = leagueChatSync
-    ? 'One conversation: what you post here lands in league chat, and pick alerts stay in the room.'
+    ? words.subtitleLinked
     : activeView === 'league'
-      ? `Posting to ${leagueName?.trim() || 'the league'}'s chat — the whole league sees it.`
-      : 'Draft room only. League chat shows it too, tagged, while the draft is live.'
+      ? words.subtitleLeague(leagueName?.trim() || null)
+      : words.subtitleDraft
 
   const iconBtn =
     'min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border px-2 py-1.5 text-[11px] touch-manipulation'
@@ -691,7 +704,7 @@ export function DraftChatPanel({
         <div className="flex min-w-0 flex-1 basis-[7rem] items-center gap-1.5">
           <MessageCircle className="h-4 w-4 shrink-0 text-cyan-400" aria-hidden />
           <span className="truncate text-sm font-semibold text-white" title={subtitle}>
-            {activeView === 'league' ? 'League chat' : 'Draft chat'}
+            {activeView === 'league' ? words.leagueChat : words.draftChat}
           </span>
           {leagueChatSync ? (
             <span
@@ -699,7 +712,7 @@ export function DraftChatPanel({
               data-testid="draft-chat-sync-badge"
               title={subtitle}
             >
-              Linked to league chat
+              {words.linked}
             </span>
           ) : null}
         </div>
@@ -708,7 +721,7 @@ export function DraftChatPanel({
             <div
               className="inline-flex rounded-lg border border-white/12 bg-black/30 p-0.5"
               role="group"
-              aria-label="Which chat"
+              aria-label={words.whichChat}
             >
               {(['draft', 'league'] as const).map((v) => (
                 <button
@@ -716,14 +729,14 @@ export function DraftChatPanel({
                   type="button"
                   onClick={() => setView(v)}
                   aria-pressed={activeView === v}
-                  aria-label={v === 'draft' ? 'Draft room chat' : 'League chat'}
-                  title={v === 'draft' ? 'Draft room chat' : `${leagueName?.trim() || 'League'} chat`}
+                  aria-label={v === 'draft' ? words.draftRoomChat : words.leagueChat}
+                  title={v === 'draft' ? words.draftRoomChat : words.chatOf(leagueName?.trim() || null)}
                   data-testid={`draft-chat-view-${v}`}
                   className={`min-h-[32px] rounded-md px-2 text-[11px] font-semibold transition ${
                     activeView === v ? 'bg-cyan-500/20 text-cyan-50' : 'text-white/60 hover:text-white'
                   }`}
                 >
-                  {v === 'draft' ? 'Draft' : 'League'}
+                  {v === 'draft' ? words.viewDraft : words.viewLeague}
                 </button>
               ))}
             </div>
@@ -734,7 +747,7 @@ export function DraftChatPanel({
               onClick={onAiSuggestionClick}
               data-testid="draft-chat-ai-handoff"
               className={`${iconBtn} gap-1 border-cyan-300/35 bg-cyan-500/10 text-cyan-100 hover:bg-cyan-500/20`}
-              aria-label="Open Chimmy"
+              aria-label={words.openChimmy}
             >
               Chimmy
             </button>
@@ -745,8 +758,8 @@ export function DraftChatPanel({
               onClick={onBroadcast}
               data-testid="draft-open-broadcast-button"
               className={`${iconBtn} border-amber-400/35 bg-amber-500/10 text-amber-100 hover:bg-amber-500/20`}
-              aria-label="Commissioner broadcast"
-              title="Commissioner broadcast"
+              aria-label={words.broadcast}
+              title={words.broadcast}
             >
               <Megaphone className="h-3.5 w-3.5" aria-hidden />
             </button>
@@ -757,7 +770,7 @@ export function DraftChatPanel({
         <div
           className={`flex items-center gap-1 border-b px-2.5 py-1 ${rs ? 'border-cyan-500/10' : 'border-white/8'}`}
           role="group"
-          aria-label="Show in chat"
+          aria-label={words.show}
           data-testid="draft-chat-filter"
         >
           {(['all', 'picks', 'messages'] as const).map((f) => (
@@ -771,7 +784,7 @@ export function DraftChatPanel({
                 streamFilter === f ? 'bg-white/15 text-white' : 'text-white/55 hover:text-white'
               }`}
             >
-              {f === 'all' ? 'All' : f === 'picks' ? 'Picks' : 'Messages'}
+              {words[f]}
             </button>
           ))}
         </div>
@@ -791,7 +804,7 @@ export function DraftChatPanel({
           className="flex items-center justify-between gap-2 border-b border-rose-400/30 bg-rose-500/12 px-3 py-2 text-[11px] text-rose-100"
           role="alert"
         >
-          <span>{error}</span>
+          <span>{chatErrorText(error, language)}</span>
           <button
             type="button"
             onClick={() => {
@@ -799,7 +812,7 @@ export function DraftChatPanel({
               onDismissSendError?.()
             }}
             className="rounded px-2 py-1 text-rose-200 hover:bg-rose-500/20"
-            aria-label="Dismiss chat error"
+            aria-label={words.dismissError}
           >
             ×
           </button>
@@ -822,7 +835,7 @@ export function DraftChatPanel({
             <ChatMessageList
               messages={listMessages}
               viewerId={currentUserId}
-              label="Draft chat messages"
+              label={words.listLabel}
               scrollTestId="draft-chat-scroll-root"
               reactionsFor={(m) => reactionOverride[m.id] ?? readReactions(m.metadata, currentUserId)}
               reactionBusyId={reactionBusy}
@@ -899,12 +912,12 @@ export function DraftChatPanel({
               }}
               empty={
                 streamFilter === 'picks' ? (
-                  <div className="af-cm-empty"><p className="af-cm-empty-t">No picks yet.</p></div>
+                  <div className="af-cm-empty"><p className="af-cm-empty-t">{words.noPicks}</p></div>
                 ) : (
                 <div className="af-cm-empty">
-                  <p className="af-cm-empty-t">Quiet in here. Start the trash talk.</p>
+                  <p className="af-cm-empty-t">{words.quietTitle}</p>
                   <p className="af-cm-empty-b">
-                    Drop a GIF, run a poll, @ a manager who&apos;s on the clock. Pick alerts show up here as they happen.
+                    {words.quietBody}
                   </p>
                 </div>
                 )
@@ -915,13 +928,13 @@ export function DraftChatPanel({
 
             {replyTo ? (
               <div className="af-cm-replybar">
-                <span className="af-cm-replybar-label">Replying to {replyTo.from}</span>
+                <span className="af-cm-replybar-label">{threadWords.replyingTo(replyTo.from)}</span>
                 <span className="af-cm-replybar-text">{censorProfanity(replyTo.text)}</span>
                 <button
                   type="button"
                   className="af-cm-replybar-x"
                   onClick={() => setReplyTo(null)}
-                  aria-label="Cancel reply"
+                  aria-label={threadWords.cancelReply}
                 >
                   ×
                 </button>
@@ -942,7 +955,7 @@ export function DraftChatPanel({
               <div className="flex min-w-0 items-end gap-1.5 sm:gap-2">
                 <div className="relative min-w-0 flex-1">
                   {disabled ? (
-                    <p className="px-2 py-2 text-[12px] text-white/55">Chat is paused right now.</p>
+                    <p className="px-2 py-2 text-[12px] text-white/55">{words.paused}</p>
                   ) : (
                     <ChatComposer
                       compactTools
@@ -950,7 +963,7 @@ export function DraftChatPanel({
                       leagueId={leagueId ?? ''}
                       currentUserId={currentUserId ?? undefined}
                       chatType="draft"
-                      placeholder="Talk your talk…"
+                      placeholder={words.placeholder}
                       onSend={sendPayload}
                       isCommissioner={isCommissioner}
                       dropZoneRef={convoRef}

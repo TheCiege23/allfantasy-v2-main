@@ -3,9 +3,11 @@ import 'server-only'
 import { latestProjectionWeek } from '@/lib/core-app/playerProjections'
 import { getDash34Data, type Dash34DepthAlert, type Dash34LeagueRow } from '@/lib/core-app/dash34'
 import { keepBestPerRealLeague } from '@/lib/core-app/realLeague'
+import { messagesFor } from '@/lib/i18n/messages'
 import { isCategoryAllowedForLeague } from '@/lib/notifications/leagueOverrides'
 import { prisma } from '@/lib/prisma'
 import { lineupCheckMutedBy, lineupCheckWindow, mainSlateKickoff, type ScheduledGame } from './lineupCheck'
+import { timedAlertMessages } from './timedAlertMessages'
 import {
   categoryOn,
   CLAIM_TTL_MS,
@@ -89,15 +91,13 @@ function shortName(name: string): string {
   return n.length > 28 ? `${n.slice(0, 27).trimEnd()}…` : n
 }
 
-/** "QB: 0 healthy of 2 (2 out)" — the room in one clause. */
-function roomLine(a: Dash34DepthAlert): string {
-  const parts = [a.out > 0 ? `${a.out} out` : null, a.questionable > 0 ? `${a.questionable} questionable` : null].filter(Boolean)
-  return `${a.position}: ${a.healthy} healthy of ${a.rostered}${parts.length ? ` (${parts.join(', ')})` : ''}`
-}
+type BestBallDepthMessage = { title: string; body: string; actionHref: string; actionLabel: string; leagueId: string | null }
 
-type BestBallDepthMessage = { title: string; body: string; actionHref: string; leagueId: string | null }
-
-export function renderBestBallDepth(alerts: readonly Dash34DepthAlert[]): BestBallDepthMessage | null {
+/** `language` is the reader's; English without one. */
+export function renderBestBallDepth(alerts: readonly Dash34DepthAlert[], language?: string): BestBallDepthMessage | null {
+  const m = messagesFor(timedAlertMessages, language)
+  /** "QB: 0 healthy of 2 (2 out)" — the room in one clause. */
+  const roomLine = (a: Dash34DepthAlert) => m.room(a.position, a.healthy, a.rostered, a.out, a.questionable)
   const red = alerts.filter((a) => a.tone === 'bad')
   if (red.length === 0) return null
   const byLeague = new Map<string, Dash34DepthAlert[]>()
@@ -105,19 +105,20 @@ export function renderBestBallDepth(alerts: readonly Dash34DepthAlert[]): BestBa
   const first = red[0]!
   const title =
     red.length === 1
-      ? `Best ball: no healthy ${first.position} left in ${shortName(first.leagueName)}`
+      ? m.depthNone(first.position, shortName(first.leagueName))
       : byLeague.size === 1
-        ? `Best ball: ${red.length} thin spots in ${shortName(first.leagueName)}`
-        : `Best ball: ${red.length} thin spots across ${byLeague.size} leagues`
+        ? m.depthIn(red.length, shortName(first.leagueName))
+        : m.depthAcross(red.length, byLeague.size)
   let body = [...byLeague.values()]
     .map((list) => `${shortName(list[0]!.leagueName)} — ${list.map(roomLine).join('; ')}`)
     .join('\n')
-  body += '\nThe auto lineup can only pick healthy players. Grab a fill-in before kickoff.'
+  body += `\n${m.depthAdvice}`
   if (body.length > BODY_MAX) body = `${body.slice(0, BODY_MAX - 1).trimEnd()}…`
   return {
     title,
     body,
     actionHref: first.waiversHref ?? first.href,
+    actionLabel: m.depthAction,
     leagueId: byLeague.size === 1 ? first.leagueId : null,
   }
 }
@@ -234,7 +235,7 @@ export async function runBestBallDepthCheck(
           (a, b) => a < b,
         ),
       )
-      const message = renderBestBallDepth(alerts.filter((a) => kept.has(a.leagueId)))
+      const message = renderBestBallDepth(alerts.filter((a) => kept.has(a.leagueId)), settings.language)
       if (!message) {
         tally('clean')
         continue
@@ -257,7 +258,7 @@ export async function runBestBallDepthCheck(
         title: message.title,
         body: message.body,
         actionHref: message.actionHref,
-        actionLabel: 'Find a fill-in',
+        actionLabel: message.actionLabel,
         leagueId: message.leagueId,
         severity: 'medium',
         meta: {

@@ -17,6 +17,8 @@
 import { readOutbreakReport } from '@/lib/zombie/outbreakReport'
 import { ZombieOutbreakReportCard } from '@/components/zombie/ZombieOutbreakReportCard'
 import { useState } from 'react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { chatListMessages } from '@/lib/core-app/messages/chatList'
 import { readViewerPoll } from '@/lib/chat-core/messagePolls'
 import { gifCredit, readGif, readSafeGif } from '@/lib/rich-message/RichMessageRenderer'
 import { getSafeMessageMediaUrl } from '@/lib/rich-message/safeMedia'
@@ -169,6 +171,7 @@ function readTradeCard(meta: RichMetadata): TradeCard | null {
  * services serve their files to anyone; a request that names a page is one they may refuse.
  */
 function GifFigure({ gif }: { gif: SafeGif }) {
+  const words = useMessages(chatListMessages)
   const sources = gif.previewUrl && gif.previewUrl !== gif.url ? [gif.url, gif.previewUrl] : [gif.url]
   const [attempt, setAttempt] = useState(0)
   const [loaded, setLoaded] = useState(false)
@@ -177,7 +180,7 @@ function GifFigure({ gif }: { gif: SafeGif }) {
   if (!src) {
     return (
       <p className="af-cm-gif-missing" role="note">
-        GIF could not be loaded
+        {words.gifMissing}
       </p>
     )
   }
@@ -227,6 +230,7 @@ export function RichMessage({
   /** A dynasty league's chat: the completed trade card wears the dynasty look (TradeCardView). */
   dynasty?: boolean
 }) {
+  const words = useMessages(chatListMessages)
   const [viewing, setViewing] = useState<string | null>(null)
   const gif = readSafeGif(metadata, messageType, body)
   const attachments = readSafeAttachments(metadata)
@@ -260,7 +264,7 @@ export function RichMessage({
               type="button"
               className="af-cm-attach-btn"
               onClick={() => setViewing(a.url)}
-              aria-label="Open image full size"
+              aria-label={words.openImage}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img className="af-cm-attach" src={a.url} alt="" loading="lazy" />

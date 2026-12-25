@@ -1,10 +1,13 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Bell, BellOff, Lock, MoreHorizontal, Search, Users } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { chatThreadMessages } from '@/lib/core-app/messages/chatThreads'
+import { chatErrorText } from '@/lib/chat-core/chatErrorText'
+import { chatListMessages } from '@/lib/core-app/messages/chatList'
+import { huddleSheetMessages } from '@/lib/core-app/messages/huddleSheets'
 import { messagesFor } from '@/lib/i18n/messages'
 import type { ReportReason } from '@/lib/moderation/shared'
 import { TypingNote } from './TypingNote'
@@ -235,6 +238,8 @@ export function ThreadPanel({
   const { language } = useOptionalLanguage()
   const t = (label: string) => coreUiCopy(label, language)
   const words = messagesFor(chatThreadMessages, language)
+  const huddleWords = messagesFor(huddleSheetMessages, language)
+  const listWords = messagesFor(chatListMessages, language)
 
   /*
    * 🛑 A LIST THAT DID NOT LOAD IS NOT AN EMPTY LIST (owner report 2026-12-24: "No DMs yet." over
@@ -716,7 +721,8 @@ export function ThreadPanel({
   const openThreadIdNow = openThread?.id ?? null
   const onShowingRef = useRef(onShowing)
   onShowingRef.current = onShowing
-  useEffect(() => {
+  // Before paint, so the drawer's unread list never lags a frame behind what this panel shows.
+  useLayoutEffect(() => {
     onShowingRef.current?.({ threadId: openThreadIdNow, listFailed: nothingToShow })
   }, [openThreadIdNow, nothingToShow])
 
@@ -950,7 +956,7 @@ export function ThreadPanel({
                 })
               }
             >
-              Ask Chimmy about this chat
+              {listWords.askAboutChat}
             </button>
           ) : null}
         </div>
@@ -970,7 +976,7 @@ export function ThreadPanel({
         <ChatMessageList
           messages={listMessages}
           viewerId={viewerId}
-          label={`Messages in ${openThread.title || 'this conversation'}`}
+          label={listWords.conversationLabel(openThread.title || null)}
           reactionsFor={(m) => reactionOverride[m.id] ?? readReactions(m.metadata, viewerId)}
           reactionBusyId={reactionBusy}
           onToggleReaction={(m, emoji) => void toggleReaction(m, emoji)}
@@ -1009,11 +1015,11 @@ export function ThreadPanel({
           empty={
             readFailed ? (
               <div className="af-cm-empty" role="alert">
-                <p className="af-cm-empty-t">Couldn&apos;t load this conversation.</p>
-                <p className="af-cm-empty-b">{error ?? 'Could not load messages.'}</p>
+                <p className="af-cm-empty-t">{listWords.couldNotLoad}</p>
+                <p className="af-cm-empty-b">{chatErrorText(error ?? 'Could not load messages.', language)}</p>
                 <div className="af-cm-retryrow">
                   <button type="button" className="af-cm-retry" onClick={() => void loadMessages(openThread)}>
-                    Try again
+                    {listWords.tryAgain}
                   </button>
                 </div>
               </div>
@@ -1029,10 +1035,10 @@ export function ThreadPanel({
               {hiddenBlocked > 0 ? (
                 /* Say it rather than leaving a silent gap in the transcript. */
                 <p className="af-cm-empty-b">
-                  {hiddenBlocked} message{hiddenBlocked === 1 ? '' : 's'} hidden from people you blocked.
+                  {listWords.hiddenBlocked(hiddenBlocked)}
                 </p>
               ) : null}
-              {error && !(readFailed && messages.length === 0) ? <p className="af-cm-error">{error}</p> : null}
+              {error && !(readFailed && messages.length === 0) ? <p className="af-cm-error">{chatErrorText(error, language)}</p> : null}
             </>
           }
         />
@@ -1100,7 +1106,7 @@ export function ThreadPanel({
 
         {kind === 'group' && huddleSheet === 'members' ? (
           <HuddleMembersSheet
-            title={openThread.title || 'this huddle'}
+            title={openThread.title || huddleWords.thisHuddle}
             members={members}
             viewerId={viewerId}
             loading={membersLoading}
@@ -1110,7 +1116,7 @@ export function ThreadPanel({
         ) : null}
         {kind === 'group' && huddleSheet === 'options' ? (
           <HuddleOptionsSheet
-            title={openThread.title || 'This huddle'}
+            title={openThread.title || huddleWords.thisHuddleTitle}
             onClose={() => setHuddleSheet(null)}
             onShowMembers={showMembers}
             onAdd={addPeople}

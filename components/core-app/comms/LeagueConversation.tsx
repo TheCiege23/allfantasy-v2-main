@@ -5,6 +5,8 @@ import { MoreHorizontal, Search } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { chatThreadMessages } from '@/lib/core-app/messages/chatThreads'
+import { chatErrorText } from '@/lib/chat-core/chatErrorText'
+import { chatListMessages } from '@/lib/core-app/messages/chatList'
 import { messagesFor } from '@/lib/i18n/messages'
 import { TypingNote } from './TypingNote'
 import { ChatMessageList, type ChatListMessage } from './ChatMessageList'
@@ -861,6 +863,7 @@ export function LeagueConversation({
   const { language } = useOptionalLanguage()
   const t = (label: string) => coreUiCopy(label, language)
   const words = messagesFor(chatThreadMessages, language)
+  const listWords = messagesFor(chatListMessages, language)
   const name = leagueName?.trim() || words.theLeague
   const draftLive = Boolean(draft?.live) && !tribe
   const showDraftBanner = draftLive && surface !== 'draft_room'
@@ -907,11 +910,11 @@ export function LeagueConversation({
         <div className="af-cm-draftlive" role="status" data-testid="league-chat-draft-live">
           <span className="af-cm-draftlive-dot" aria-hidden="true" />
           <span className="af-cm-draftlive-text">
-            <b>{draft.status === 'paused' ? 'Your draft is paused.' : 'Your draft is live.'}</b>{' '}
-            {includeDraft ? 'Draft room chatter shows here, tagged.' : 'Draft room chatter is hidden here.'}
+            <b>{draft.status === 'paused' ? listWords.draftPaused : listWords.draftLive}</b>{' '}
+            {includeDraft ? listWords.draftShown : listWords.draftHidden}
           </span>
           <a className="af-cm-draftlive-link" href={draft.href} data-testid="league-chat-open-draft-room">
-            Open the draft room
+            {listWords.openDraftRoom}
           </a>
         </div>
       ) : null}
@@ -944,17 +947,17 @@ export function LeagueConversation({
 
       {loading && !loadedOnce ? (
         <div className="af-cm-thread">
-          <p className="af-cm-loading">Loading {leagueName?.trim() || 'league'} chat…</p>
+          <p className="af-cm-loading">{listWords.loadingLeague(leagueName?.trim() || null)}</p>
         </div>
       ) : error && !loadedOnce ? (
         <div className="af-cm-thread">
-          <p className="af-cm-error">{error}</p>
+          <p className="af-cm-error">{chatErrorText(error, language)}</p>
         </div>
       ) : (
         <ChatMessageList
           messages={listMessages}
           viewerId={viewer}
-          label={`${leagueName?.trim() || 'League'} chat`}
+          label={listWords.leagueChatLabel(leagueName?.trim() || null)}
           reactionsFor={(m) => reactionOverride[m.id] ?? readReactions(m.metadata, viewer)}
           reactionBusyId={reactionBusy}
           onToggleReaction={(m, emoji) =>
@@ -1002,7 +1005,7 @@ export function LeagueConversation({
           tagFor={(m) =>
             // 'broadcast' is server-owned (sanitizeClientMessageType turns it into 'text'): only a
             // commissioner announcement or the Survivor FAQ carries it. Same label the draft room uses.
-            m.messageType === 'broadcast' ? 'Commissioner' : isDraftRoomSource(sourceById.get(m.id)) ? 'Draft room' : null
+            m.messageType === 'broadcast' ? listWords.tagCommissioner : isDraftRoomSource(sourceById.get(m.id)) ? listWords.tagDraftRoom : null
           }
           /*
            * The weekly recap's awards are drawn as cards under it (RecapAwardCards), so the bubble leaves
@@ -1072,11 +1075,11 @@ export function LeagueConversation({
           }}
           empty={
             <div className="af-cm-empty">
-              <p className="af-cm-empty-t">Nobody&apos;s said anything yet.</p>
-              <p className="af-cm-empty-b">Be the one who starts it.</p>
+              <p className="af-cm-empty-t">{listWords.emptyLeagueTitle}</p>
+              <p className="af-cm-empty-b">{listWords.emptyLeagueBody}</p>
             </div>
           }
-          footer={error ? <p className="af-cm-error">{error}</p> : null}
+          footer={error ? <p className="af-cm-error">{chatErrorText(error, language)}</p> : null}
         />
       )}
 
