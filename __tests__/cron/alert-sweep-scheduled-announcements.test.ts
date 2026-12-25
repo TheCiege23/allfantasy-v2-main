@@ -97,4 +97,23 @@ describe('alert sweep — scheduled announcements', () => {
     expect(body.ok).toBe(true)
     expect(body.scheduledAnnouncements).toEqual({ ran: false, reason: 'error', error: 'boom' })
   })
+
+  it('logs how long each part took, so a run the dispatcher cut off still says where its time went', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      h.runScheduled.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(RUN), 60)))
+      await call()
+      const line = log.mock.calls.map((c) => String(c[0])).find((l) => l.startsWith('[alert-sweep-timing] '))
+      const { totalMs, partsMs } = JSON.parse(line!.slice('[alert-sweep-timing] '.length))
+      expect(partsMs.announcements).toBeGreaterThanOrEqual(50)
+      expect(Object.keys(partsMs)).toEqual([
+        'announcements', 'commissionerJobs', 'liveStatuses', 'audience', 'teamWorkspace', 'managers', 'lineupCheck',
+        'bestBallDepth', 'slateLock', 'waiverCheck', 'sportWaiverCheck', 'chopRelease', 'deadlineAutopilot',
+        'followFreeAgent', 'waiverEngineWeekly',
+      ])
+      expect(totalMs).toBeGreaterThanOrEqual(partsMs.announcements)
+    } finally {
+      log.mockRestore()
+    }
+  })
 })
