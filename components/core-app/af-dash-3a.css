@@ -739,6 +739,12 @@
 }
 .af-connect-go:disabled { cursor: default; opacity: 0.65; }
 .af-connect-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* "See a sample league first": the quiet second choice, under the button, still a full-size tap target. */
+.af-connect-sample { display: flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 4px; color: var(--accent); font: 600 13px/1.3 'Archivo', system-ui, sans-serif; text-align: center; text-decoration: none; }
+/* Beside the text the two share one width: the longer label sets it. */
+.af-connect-actions .af-connect-go { width: 100%; }
+.af-connect-sample:hover { text-decoration: underline; }
+.af-connect-sample:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 .af-connect-note { margin: 8px 0 0; max-width: 36ch; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .af-connect-note[data-tone='bad'] { color: var(--warn, #f59e0b); }
 /* An unverified account's confirm-your-email nudge (2026-11-15): under the league, never instead of it,

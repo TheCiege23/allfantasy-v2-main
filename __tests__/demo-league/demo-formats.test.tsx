@@ -28,6 +28,8 @@ vi.mock('@/lib/prisma', () => ({
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => React.createElement('a', { href, ...rest }, children),
 }))
+// Nobody is signed in: the demo header only reads the session to choose its way out.
+vi.mock('next-auth/react', () => ({ useSession: () => ({ status: 'unauthenticated', data: null }) }))
 let pathname = '/demo/formats'
 vi.mock('next/navigation', () => ({
   usePathname: () => pathname,
