@@ -314,6 +314,27 @@ afterEach(() => {
 })
 
 describe('/core home cards stream independently', () => {
+  it.each([0, 64, 99])('bounds a stuck summary with %i managed leagues out of 99', async managed => {
+    g.account.leagues = Array.from({ length: 99 }, (_, i) => ({
+      ...LEAGUE, id: 'L' + i, platformLeagueId: 'p' + i, isCommissioner: i < managed,
+    }))
+    vi.useFakeTimers()
+    try {
+      const { cards } = await homeCards()
+      g.gate('career').open({ marker: 'ready' })
+      const headline = render(cards.get('headline')!)
+      const career = await render(cards.get('career')!) as AnyElement
+      expect(career.props.career).toEqual({ marker: 'ready' })
+      await vi.advanceTimersByTimeAsync(30_001)
+      expect((await headline as AnyElement).type).toBe(HomeReadFailure)
+      expect(called('urgency')).toBe(0)
+      g.gate('dash34').open(SUMMARY)
+      expect((await render(cards.get('issues')!) as AnyElement).type).toBe(HomeReadFailure)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('renders the simpler default layout when no personal layout is saved', { timeout: 180_000 }, async () => {
     g.account.preferences = {}
     const { cards } = await homeCards()

@@ -631,6 +631,8 @@ export type Dash34Read =
   | 'player-values'
 
 export type Dash34Options = {
+  /** Only a live Home render supplies this. Shared rebuilds must finish independently. */
+  rosterDeadline?: number
   /**
    * Told about every read that FAILED and fell back to empty.
    *
@@ -784,6 +786,11 @@ async function loadDash34Data(
        * eight at once; results keep the league order the batches gave.
        */
       const found = await mapWithConcurrency(sleeperLeagues, LIVE_SLEEPER_LEAGUE_BOUND, async (l) => {
+        // The pool bounds concurrency, not duration. Stop taking work when the Home card expires.
+        // Reject the whole read rather than describing leagues we skipped as healthy.
+        if (options.rosterDeadline != null && Date.now() >= options.rosterDeadline) {
+          throw new Error('Home roster deadline reached')
+        }
         const team = teamByLeague.get(l.id)
         const sourceId = l.platformLeagueId ?? l.sleeperLeagueId
         if (!team || !sourceId) return null

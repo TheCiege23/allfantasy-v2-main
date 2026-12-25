@@ -87,6 +87,9 @@ export function HomeReadFailure() {
       <p style={{ marginTop: 8, fontSize: 13, lineHeight: 1.5, color: 'var(--muted)' }}>
         {m.readFailure}
       </p>
+      <button type="button" style={{ minHeight: 44, paddingInline: 16 }} onClick={() => window.location.reload()}>
+        {m.retry}
+      </button>
     </div>
   )
 }
