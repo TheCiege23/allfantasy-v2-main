@@ -21,10 +21,8 @@ import {
   mathStatus,
   pctOf,
   readMilestones,
-  rootingGuide,
   scheduleStrength,
   seedFromString,
-  simulateSeason,
   type Milestones,
   type RootingGame,
   type ScheduleStrength,
@@ -45,6 +43,8 @@ import {
   writeLeagueSims,
   type LeagueSimResult,
 } from './seasonOutlookSims'
+import { readSwingRuns, swingRunCacheKey, swingRunMatches, swingRunSteps, writeSwingRuns, type SwingGame, type SwingRun } from './seasonOutlookSwing'
+import { inTurns } from './simTurns'
 import { snapshotFromRun, writeOddsSnapshot } from './seasonOutlookOddsHistory'
 import {
   BRANCH_ITERATIONS,
@@ -909,7 +909,7 @@ export async function getSeasonOutlook(
   let spent = 0
   const toWrite: Array<[string, LeagueSimResult]> = []
   for (const p of misses) {
-    const result = computeLeagueSim(p.sim, p.seed, iterations, now)
+    const result = await computeLeagueSim(p.sim, p.seed, iterations, now)
     spent += leagueSimCost(p.sim, iterations)
     results.set(p.pid, result)
     toWrite.push([p.pid, result])
@@ -917,7 +917,7 @@ export async function getSeasonOutlook(
   for (const p of shortHits) {
     const cost = leagueSimCost(p.sim, ITERATIONS)
     if (spent + cost > TOTAL_GAME_BUDGET) continue
-    const result = computeLeagueSim(p.sim, p.seed, ITERATIONS, now)
+    const result = await computeLeagueSim(p.sim, p.seed, ITERATIONS, now)
     spent += cost
     results.set(p.pid, result)
     reused.delete(p.pid)
@@ -1064,6 +1064,7 @@ export async function getSeasonOutlook(
   }
 
   const preparedById = new Map(prepared.map((p) => [p.league.id, p]))
+  const swings: Array<{ league: OutlookLeague; p: Prepared; game: SwingGame; hash: string; cacheKey: string }> = []
   for (const league of contested) {
     const p = preparedById.get(league.leagueId)
     if (!league.you || !p) continue
@@ -1084,38 +1085,30 @@ export async function getSeasonOutlook(
       (r) => r.week === nextWeek && r.matchupId === mineRow.matchupId && r.rosterId !== mineRow.rosterId,
     )
     if (!oppRow) continue
-    const game = { week: nextWeek, a: mineRow.rosterId, b: oppRow.rosterId }
-
-    const winTally = simulateSeason(p.sim, {
-      iterations: BRANCH_ITERATIONS,
-      seed: p.seed,
-      forced: [{ ...game, winner: mineRow.rosterId }],
+    swings.push({
+      league,
+      p,
+      game: { week: nextWeek, you: mineRow.rosterId, opponent: oppRow.rosterId },
+      hash: leagueSimHash(p.sim, p.seed),
+      cacheKey: swingRunCacheKey(p.pid, mineRow.rosterId),
     })
+  }
 
-    /*
-     * The lose branch is observed run-by-run so "what help do I need" is answered from the same
-     * simulation. For each rival: runs where they missed, and runs where they missed AND you made it.
-     */
-    let loseRunsMeIn = 0
-    const rivalOut = new Map<string, number>()
-    const rivalOutMeIn = new Map<string, number>()
-    const loseTally = simulateSeason(p.sim, {
-      iterations: BRANCH_ITERATIONS,
-      seed: p.seed,
-      forced: [{ ...game, winner: oppRow.rosterId }],
-      onRun: ({ field }) => {
-        const meIn = field.has(mineRow.rosterId)
-        if (meIn) loseRunsMeIn += 1
-        for (const t of league.teams) {
-          if (t.rosterId === mineRow.rosterId || field.has(t.rosterId)) continue
-          rivalOut.set(t.rosterId, (rivalOut.get(t.rosterId) ?? 0) + 1)
-          if (meIn) rivalOutMeIn.set(t.rosterId, (rivalOutMeIn.get(t.rosterId) ?? 0) + 1)
-        }
-      },
-    })
+  /* Stored runs first: a league whose inputs have not moved gives the same answer (`seasonOutlookSwing.ts`). */
+  const storedSwings = await readSwingRuns(swings.map((s) => s.cacheKey), now)
+  const newSwings: Array<[string, SwingRun]> = []
+  for (const { league, p, game, hash, cacheKey } of swings) {
+    const held = storedSwings.get(cacheKey)
+    let run: SwingRun
+    if (swingRunMatches(held, { hash, iterations: BRANCH_ITERATIONS, game })) {
+      run = held
+    } else {
+      run = await inTurns(swingRunSteps({ sim: p.sim, seed: p.seed, hash, iterations: BRANCH_ITERATIONS, game }))
+      newSwings.push([cacheKey, run])
+    }
 
-    const ifWin = pctOf(winTally.counts[mineRow.rosterId]?.playoff ?? 0, BRANCH_ITERATIONS)
-    const ifLose = pctOf(loseTally.counts[mineRow.rosterId]?.playoff ?? 0, BRANCH_ITERATIONS)
+    const ifWin = pctOf(run.winIn, BRANCH_ITERATIONS)
+    const ifLose = pctOf(run.loseIn, BRANCH_ITERATIONS)
 
     /*
      * Rivals ranked by how much their absence lifts your odds. MIN_SAMPLE keeps a ratio off a
@@ -1123,13 +1116,12 @@ export async function getSeasonOutlook(
      */
     const MIN_SAMPLE = 200
     const MIN_LIFT = 4
-    const baseline = (loseRunsMeIn / BRANCH_ITERATIONS) * 100
     const helpIfLose = league.teams
-      .filter((t) => t.rosterId !== mineRow.rosterId)
+      .filter((t) => t.rosterId !== game.you)
       .flatMap((t) => {
-        const missed = rivalOut.get(t.rosterId) ?? 0
+        const [missed, missedAndYouIn] = run.rivals[t.rosterId] ?? [0, 0]
         if (missed < MIN_SAMPLE) return []
-        const lift = ((rivalOutMeIn.get(t.rosterId) ?? 0) / missed) * 100 - baseline
+        const lift = (missedAndYouIn / missed) * 100 - ifLose
         if (lift < MIN_LIFT) return []
         return t.name ? [{ name: t.name, lift }] : []
       })
@@ -1137,12 +1129,7 @@ export async function getSeasonOutlook(
       .slice(0, 2)
       .map((r) => r.name)
 
-    const rooting = rootingGuide(p.sim, {
-      iterations: BRANCH_ITERATIONS,
-      seed: p.seed,
-      youId: mineRow.rosterId,
-      week: nextWeek,
-    }).map((g) => ({
+    const rooting = run.rooting.map((g) => ({
       ...g,
       aName: nameByRoster.get(`${p.pid}:${g.a}`) ?? null,
       bName: nameByRoster.get(`${p.pid}:${g.b}`) ?? null,
@@ -1151,18 +1138,19 @@ export async function getSeasonOutlook(
     const thisSwing: SwingMatchup = {
       leagueId: league.leagueId,
       leagueName: league.leagueName,
-      week: nextWeek,
-      opponentName: nameByRoster.get(`${p.pid}:${oppRow.rosterId}`) ?? null,
+      week: game.week,
+      opponentName: nameByRoster.get(`${p.pid}:${game.opponent}`) ?? null,
       ifWin,
       ifLose,
       swing: ifWin - ifLose,
-      clinchOnWin: p.statusCanBeCertified && mathStatus({ ...p.sim, teams: p.sim.teams.map(t => t.rosterId === league.you!.rosterId ? { ...t, wins: t.wins + 1 } : t), remaining: p.sim.remaining.filter(g => !(g.week === game.week && ((g.a === game.a && g.b === game.b) || (g.a === game.b && g.b === game.a)))) }, league.you.rosterId) === 'clinched',
+      clinchOnWin: p.statusCanBeCertified && mathStatus({ ...p.sim, teams: p.sim.teams.map(t => t.rosterId === game.you ? { ...t, wins: t.wins + 1 } : t), remaining: p.sim.remaining.filter(g => !(g.week === game.week && ((g.a === game.you && g.b === game.opponent) || (g.a === game.opponent && g.b === game.you)))) }, game.you) === 'clinched',
       helpIfLose,
       rooting,
     }
     swingByLeague[league.leagueId] = thisSwing
     if (!weekThatMatters || thisSwing.swing > weekThatMatters.swing) weekThatMatters = thisSwing
   }
+  if (newSwings.length > 0) await writeSwingRuns(newSwings, now)
 
   /* The league on screen gets its rosters, drivers, moves and scenario model. */
   if (focusLeagueId) {
@@ -1204,7 +1192,7 @@ export async function getSeasonOutlook(
       if (loaded) {
         const swing = swingByLeague[league.leagueId] ?? null
         const insights = league.you
-          ? buildFocusInsights({
+          ? await buildFocusInsights({
               leagueId: league.leagueId,
               leagueName: league.leagueName,
               sim: p.sim,
