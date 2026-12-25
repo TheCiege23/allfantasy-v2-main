@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   backfill: vi.fn(),
   graph: vi.fn(),
   hallOfFame: vi.fn(),
+  guillyChampions: vi.fn(async (): Promise<{ recorded: number }> => ({ recorded: 0 })),
 }))
 
 vi.mock('@/lib/league-import/sleeper/SleeperHistoricalDraftSyncService', () => ({
@@ -22,6 +23,7 @@ vi.mock('@/lib/league-import/sleeper/SleeperHistoricalMatchupSyncService', () =>
 vi.mock('@/lib/league-import/sleeper/SleeperHistoricalTransactionSyncService', () => ({
   syncSleeperHistoricalTransactionsAfterImport: mocks.transactions,
 }))
+vi.mock('@/lib/guillotine/recordImportedGuillyChampions', () => ({ recordImportedGuillyChampions: mocks.guillyChampions }))
 vi.mock('@/lib/dynasty-import', () => ({ runDynastyBackfill: mocks.backfill }))
 vi.mock('@/lib/league-intelligence-graph', () => ({ buildLeagueGraph: mocks.graph }))
 vi.mock('@/lib/rankings-engine/hall-of-fame', () => ({ rebuildHallOfFame: mocks.hallOfFame }))
@@ -38,9 +40,9 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
+/** Lets everything that can already run, run: a count of ticks would break with each step added to the chain. */
 async function flushPromises() {
-  await Promise.resolve()
-  await Promise.resolve()
+  await new Promise((resolve) => setTimeout(resolve, 0))
 }
 
 describe('Sleeper historical backfill orchestration', () => {
@@ -55,6 +57,8 @@ describe('Sleeper historical backfill orchestration', () => {
     const transactions = deferred<Record<string, never>>()
     const graph = deferred<{ nodeCount: number; edgeCount: number; snapshotId: string }>()
     const hallOfFame = deferred<{ count: number }>()
+    const guillyChampions = deferred<{ recorded: number }>()
+    mocks.guillyChampions.mockReturnValueOnce(guillyChampions.promise)
 
     mocks.drafts.mockReturnValue(drafts.promise)
     mocks.seasonState.mockReturnValue(seasonState.promise)
@@ -92,6 +96,11 @@ describe('Sleeper historical backfill orchestration', () => {
     matchups.resolve({})
     await flushPromises()
     expect(mocks.backfill).toHaveBeenCalledOnce()
+    // The Hall of Fame reads the winners, so a Guilly league's are on file before it is rebuilt.
+    expect(mocks.guillyChampions).toHaveBeenCalledWith('league-1')
+    expect(mocks.hallOfFame).not.toHaveBeenCalled()
+    guillyChampions.resolve({ recorded: 1 })
+    await flushPromises()
     expect(mocks.graph).toHaveBeenCalledOnce()
     expect(mocks.hallOfFame).toHaveBeenCalledOnce()
 
@@ -105,6 +114,8 @@ describe('Sleeper historical backfill orchestration', () => {
   })
 
   it('keeps one derived rebuild failure from blocking the other result', async () => {
+    // Nor does a failure to name a Guilly winner.
+    mocks.guillyChampions.mockRejectedValueOnce(new Error('scores unavailable'))
     mocks.drafts.mockResolvedValue({})
     mocks.seasonState.mockResolvedValue({})
     mocks.matchups.mockResolvedValue({})

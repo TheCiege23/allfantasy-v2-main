@@ -16,6 +16,8 @@ export interface SleeperLeagueRaw {
   metadata?: {
     co_commissioners?: string[] | null
     keeper_deadline?: string | number | null
+    /** The roster that won the league's latest finished season. Until this season ends, that is LAST season's winner. */
+    latest_league_winner_roster_id?: string | number | null
     /** `division_1`, `division_2` … — the division names, when the league has divisions. */
     [divisionName: `division_${number}`]: string | undefined
   }
@@ -82,6 +84,8 @@ interface SleeperMatchupRaw {
   roster_id: number
   matchup_id: number
   points: number
+  /** A score the commissioner set by hand. It replaces `points`, here and in Sleeper's own standings. */
+  custom_points?: number | null
 }
 
 export interface SleeperTransactionRaw {

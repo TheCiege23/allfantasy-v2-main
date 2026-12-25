@@ -610,6 +610,10 @@ describe.runIf(enabled)('Guilly season simulation: creation, draft room, every w
     ['NFL', 12],
     ['NBA', 8],
     ['MLB', 8],
+    ['NHL', 8],
+    ['NCAAF', 8],
+    ['NCAAB', 8],
+    ['SOCCER', 8],
   ] as const)('%s best ball: every chop is decided by the best possible lineup', async (sport, teamCount) => {
     const { leagueId } = await createLeague(sport, { teamCount, conceptSetup: { guillotineBestBall: true } })
     const league = await prisma.league.findUniqueOrThrow({ where: { id: leagueId } })

@@ -8,12 +8,13 @@
  * `guillotineMode`. This is what an imported league can honestly show instead: this week's scores among
  * the teams still alive with the chop line marked, who has been chopped and when, and how many are left —
  * all read from the scores the sync brings back, by the same rule as the reliability check
- * (./importedGuillyHealth.ts `chopTimeline`).
+ * (./importedChopTimeline.ts).
  *
  * Pure. The loader is ./importedGuillyHealthLoad.ts; the tab is app/league/[leagueId]/tabs/ImportedGuillyTab.tsx.
  */
 import { isGuillotineFormat } from '@/lib/guillotine/nativeGuillotineScreens'
-import { chopTimeline, importedGuillyFormat, type ImportedGuillyRow } from './importedGuillyHealth'
+import { chopTimeline } from './importedChopTimeline'
+import { importedGuillyFormat, type ImportedGuillyRow } from './importedGuillyHealth'
 import { DEFAULT_DANGER_MARGIN_POINTS } from './constants'
 
 /**
@@ -62,8 +63,9 @@ export function buildImportedGuillyView(args: {
   const { out } = inWeek == null ? { out: new Map<string, number>() } : chopTimeline(args.rows, inWeek)
 
   const alive = args.teams.filter((t) => !out.has(t.rosterId))
-  // One team left: the season is won, so the board stays on the week that decided it.
-  const week = alive.length > 1 ? inWeek : lastScored
+  // One team left: the season is won, so the board stays on the week that decided it. Sleeper scores every team again
+  // in the weeks after that.
+  const week = alive.length > 1 ? inWeek : Math.max(...out.values())
   const pointsThisWeek = new Map(args.rows.filter((r) => r.week === week).map((r) => [r.rosterId, r.pointsFor]))
   const scored = alive.filter((t) => (pointsThisWeek.get(t.rosterId) ?? 0) > 0)
   // The chop line is only meaningful once the alive field has scores to compare.

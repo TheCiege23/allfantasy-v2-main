@@ -10,6 +10,8 @@ import {
 } from "@/lib/sleeper-client";
 import type { LeagueSeasonTeamRecord } from "@/lib/league/history-aggregates";
 import { resolveBracketPlacements } from "@/lib/league-import/sleeper/bracketPlacements";
+import { sleeperEliminatedWeek } from "@/lib/league-import/adapters/sleeper/SleeperRosterMapper";
+import { lastTeamStanding } from "@/lib/guillotine/lastTeamStanding";
 
 const MAX_CHAIN = 10;
 const DELAY_MS = 500;
@@ -62,6 +64,30 @@ export function parseChampionFromBracket(
     }
   }
   return { winnerRosterId, loserRosterId };
+}
+
+/**
+ * The winner and runner-up of a finished season with no bracket winner: a Guilly league's last team left, from
+ * Sleeper's own chops, or from the season's stored scores when its commissioner chopped by hand
+ * (lib/guillotine/lastTeamStanding.ts). Null in any other league.
+ */
+async function lastStandingFor(
+  season: { platformLeagueId: string; year: number; metadata: unknown },
+  rosters: SleeperRoster[],
+): Promise<{ winnerRosterId: number; loserRosterId: number | null } | null> {
+  const teams = rosters.map((r) => ({
+    rosterId: String(r.roster_id),
+    choppedAfter: sleeperEliminatedWeek((r.settings as { eliminated?: unknown } | null)?.eliminated),
+  }));
+  const rows = teams.some((t) => t.choppedAfter != null)
+    ? []
+    : await prisma.weeklyMatchup.findMany({
+        where: { leagueId: season.platformLeagueId, seasonYear: season.year },
+        select: { week: true, rosterId: true, pointsFor: true },
+      });
+  const winner = (season.metadata as { latest_league_winner_roster_id?: unknown } | null | undefined)?.latest_league_winner_roster_id;
+  const finish = lastTeamStanding({ teams, rows, platformWinner: winner == null ? null : String(winner) });
+  return finish && { winnerRosterId: Number(finish.champion), loserRosterId: finish.runnerUp == null ? null : Number(finish.runnerUp) };
 }
 
 /**
@@ -140,9 +166,14 @@ export async function syncLeagueHistory(
      * season it describes — so an in-season row must not read it.
      */
     const seasonComplete = String(sleeperLeague.status ?? "").toLowerCase() === "complete";
-    const { winnerRosterId, loserRosterId } = seasonComplete
-      ? parseChampionFromBracket(bracket, sleeperLeague as unknown as { metadata?: unknown; winner_roster_id?: unknown })
-      : { winnerRosterId: null, loserRosterId: null };
+    const winnerFields = sleeperLeague as unknown as { metadata?: unknown; winner_roster_id?: unknown };
+    const lastStanding =
+      seasonComplete && resolveBracketPlacements(bracket).championRosterId == null
+        ? await lastStandingFor({ platformLeagueId: currentId, year: seasonYear, metadata: winnerFields.metadata }, rosters)
+        : null;
+    const { winnerRosterId, loserRosterId } =
+      lastStanding ??
+      (seasonComplete ? parseChampionFromBracket(bracket, winnerFields) : { winnerRosterId: null, loserRosterId: null });
 
     let championName: string | null = null;
     let championAvatar: string | null = null;

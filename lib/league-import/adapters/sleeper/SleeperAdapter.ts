@@ -9,6 +9,24 @@ import { mapSleeperTradedPicks } from './SleeperTradedPicksMapper'
 import { emptyableHistoryCoverage } from '../../coverageCompleteness'
 import type { SleeperImportPayload } from './types'
 import { resolveBracketPlacements } from '../../sleeper/bracketPlacements'
+import { sleeperEliminatedWeek } from './SleeperRosterMapper'
+import { seasonIsComplete } from '../../seasonPlacement'
+import { lastTeamStanding } from '@/lib/guillotine/lastTeamStanding'
+
+/**
+ * The last team standing of a finished Guilly season, which has no bracket to read a winner from. Null for a season
+ * still being played, and for one with a week of scores we could not read: a missing week looks like everybody left.
+ */
+function sleeperLastTeamStanding(raw: SleeperImportPayload) {
+  if (!seasonIsComplete(raw.league?.status) || raw.fetchWarnings?.some((w) => /^matchups week /i.test(w))) return null
+  const winner = raw.league.metadata?.latest_league_winner_roster_id
+  return lastTeamStanding({
+    teams: (raw.rosters ?? []).map((r) => ({ rosterId: String(r.roster_id), choppedAfter: sleeperEliminatedWeek(r.settings?.eliminated) })),
+    rows: (raw.matchupsByWeek ?? []).flatMap(({ week, matchups }) =>
+      matchups.map((m) => ({ week, rosterId: m.roster_id, pointsFor: m.custom_points ?? m.points ?? 0 }))),
+    platformWinner: winner == null ? null : String(winner),
+  })
+}
 
 export const SleeperAdapter: ILeagueImportAdapter<SleeperImportPayload> = {
   provider: 'sleeper',
@@ -33,6 +51,7 @@ export const SleeperAdapter: ILeagueImportAdapter<SleeperImportPayload> = {
     // pre-Block-F caller); empty array = no picks currently in a traded state.
     const tradedPicks = raw.tradedPicks !== undefined ? mapSleeperTradedPicks(raw) : undefined
     const placement = raw.winnersBracket !== undefined ? resolveBracketPlacements(raw.winnersBracket) : null
+    const survivor = placement?.championRosterId == null ? sleeperLastTeamStanding(raw) : null
     const rosterCount = rosters.length
     const rostersWithPlayers = rosters.filter((roster) => (roster.player_ids?.length ?? 0) > 0).length
     const previousSeasonCount = raw.previousSeasons?.length ?? 0
@@ -68,10 +87,12 @@ export const SleeperAdapter: ILeagueImportAdapter<SleeperImportPayload> = {
       })),
       traded_picks: tradedPicks,
       /*
-       * From the winners bracket only. `standings` below is a wins/points sort (see
-       * SleeperHistoryMapper) and says nothing about who won the playoffs.
+       * From the winners bracket, or for a Guilly league the last team left. `standings` below is a wins/points
+       * sort (see SleeperHistoryMapper) and says nothing about who won the playoffs.
        */
-      season_placement: placement
+      season_placement: survivor
+        ? { champion_source_team_id: survivor.champion, runner_up_source_team_id: survivor.runnerUp, source: 'last_team_standing' }
+        : placement
         ? {
             champion_source_team_id: placement.championRosterId != null ? String(placement.championRosterId) : null,
             runner_up_source_team_id: placement.runnerUpRosterId != null ? String(placement.runnerUpRosterId) : null,
