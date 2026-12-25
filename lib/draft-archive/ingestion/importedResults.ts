@@ -37,9 +37,12 @@ export async function captureImportedResults(leagueId: string, key: string, appl
   const selections: AnalysisSelection[] = facts.map(f=>{const meta=object(f.metadata), player=object(meta.playerSnapshot);return {playerId:f.playerId,rosterId:id(meta.selectionRosterId),playerName:typeof player.name==='string'?player.name:'Player '+f.playerId,position:typeof player.position==='string'?player.position:'Unknown',keeper:meta.isKeeper===true};});
   const identities = facts.map(f=>`${f.round}:${f.pickNumber}:${f.playerId}`), sourceIdentities = picksRaw.map((raw,i)=>{const p=object(raw);return `${p.round}:${normalizePickNumber(p,i+1)}:${p.player_id}`;});
   const completeDraft = identities.length === sourceIdentities.length && new Set(identities).size === identities.length && identities.every(i=>sourceIdentities.includes(i));
+  // A draft whose managers left is saved with the teams that really drafted, while Sleeper goes on dealing their slots out
+  // again (lib/league-import/sleeper/draftTeams.ts): there the pick and player must still match, but not the team.
+  const teamsRestored = facts.some(f=>object(object(f.metadata).archiveDraft).teamsRestored===true);
   for (const fact of facts) {
     const source = picksRaw.map(object).filter((p,i)=>Number(p.round)===fact.round && normalizePickNumber(p,i+1)===fact.pickNumber && p.player_id===fact.playerId);
-    if (source.length!==1 || id(source[0].roster_id)!==id(object(fact.metadata).selectionRosterId)) throw new Error('Recorded selection ownership differs from provider');
+    if (source.length!==1 || (!teamsRestored && id(source[0].roster_id)!==id(object(fact.metadata).selectionRosterId))) throw new Error('Recorded selection ownership differs from provider');
   }
   const rosterIds = Object.values(object(draft.slot_to_roster_id)).map(id).filter((v):v is string=>!!v);
   if (rosterIds.length < 2 || rosterIds.length > 32 || new Set(rosterIds).size !== rosterIds.length) throw new Error('Complete draft roster inventory required');

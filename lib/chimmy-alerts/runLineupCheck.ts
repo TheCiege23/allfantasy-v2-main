@@ -231,7 +231,7 @@ export async function runLineupCheck(
           (a.check.issues.length === b.check.issues.length && a.check.leagueId < b.check.leagueId),
       ).map((c) => c.check)
 
-      const message = renderLineupCheck(found, { baseUrl: deps.baseUrl() })
+      const message = renderLineupCheck(found, { baseUrl: deps.baseUrl(), language: settings.language })
       if (!message) {
         tally('clean')
         continue
@@ -254,7 +254,7 @@ export async function runLineupCheck(
         title: message.title,
         body: message.body,
         actionHref: message.actionHref,
-        actionLabel: 'Review lineup',
+        actionLabel: message.actionLabel,
         leagueId: found.length === 1 ? found[0]!.leagueId : null,
         severity: 'medium',
         meta: {

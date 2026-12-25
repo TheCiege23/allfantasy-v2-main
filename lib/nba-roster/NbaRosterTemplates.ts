@@ -6,6 +6,7 @@
 
 import type { RosterSlotDef, NflRosterTemplate as RosterTemplate } from '@/lib/nfl-roster/NflRosterTemplates'
 import { DAILY_REDRAFT_ROSTER_LAYOUTS, dailyRedraftRosterSlotMap } from '@/lib/sportConfig/dailySportRedraftRoster'
+import { DEFAULT_DEVY_SLOTS_NBA, DEFAULT_TAXI_NBA } from '@/lib/devy/constants'
 export type { RosterSlotDef }
 export type NbaRosterTemplate = RosterTemplate
 
@@ -67,7 +68,9 @@ export const NBA_ROSTER_TEMPLATES: NbaRosterTemplate[] = [
   { key: 'big_brother', label: 'Big Brother', leagueTypes: ['big_brother'], description: 'Big Brother roster.',
     slots: { PG: 1, SG: 1, G: 1, SF: 1, PF: 1, F: 1, C: 2, UTIL: 2, BN: 4 } },
   { key: 'devy', label: 'Devy Dynasty', leagueTypes: ['devy'], description: 'Devy dynasty with taxi and devy stash.',
-    slots: { PG: 1, SG: 1, G: 1, SF: 1, PF: 1, F: 1, C: 2, UTIL: 3, BN: 6, TAXI: 4, DEVY: 8, IL: 2 } },
+    // The one NBA Devy shape. The league's defaults and its draft length are read from here (SportDefaultsRegistry),
+    // and the college draft runs one round per DEVY spot, so the counts come from the league's own constants.
+    slots: { PG: 1, SG: 1, G: 1, SF: 1, PF: 1, F: 1, C: 2, UTIL: 3, BN: 6, TAXI: DEFAULT_TAXI_NBA, DEVY: DEFAULT_DEVY_SLOTS_NBA, IL: 3 } },
   { key: 'c2c', label: 'C2C Basketball', leagueTypes: ['c2c'], description: 'College-to-Canton with NBA + NCAAB sections.',
     slots: { PG: 1, SG: 1, G: 1, SF: 1, PF: 1, F: 1, C: 2, UTIL: 2, BN: 5, IL: 2,
       C2C_G: 2, C2C_F: 2, C2C_C: 1, C2C_UTIL: 3, C2C_BN: 8, CAMPUS: 8 } },

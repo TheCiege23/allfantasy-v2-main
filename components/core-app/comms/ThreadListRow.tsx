@@ -1,6 +1,9 @@
 'use client'
 
 import { useState } from 'react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { chatThreadMessages } from '@/lib/core-app/messages/chatThreads'
+import { messagesFor } from '@/lib/i18n/messages'
 import { avatarToneFor, initialsFor, safeAvatarUrl } from './chatLayout'
 
 /**
@@ -17,6 +20,8 @@ export type ThreadRowPerson = { id: string; name: string; avatarUrl: string | nu
 
 export type ThreadRowContext = {
   lastMessagePreview?: string | null
+  /** That line in Spanish, when the app wrote it ("Photo", "Poll"). Null when a person did. */
+  lastMessagePreviewEs?: string | null
   lastMessageMine?: boolean
   /** Your last message has been opened by the other person — drives ✓ (sent) vs ✓✓ (seen). */
   lastMessageSeen?: boolean
@@ -46,19 +51,19 @@ const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 
 /** "now", "5m", "3h", "Tue", "Sep 12" — and "Sep 12, 2025" once it is another year. */
-export function formatThreadTime(iso: string | null | undefined, now: Date = new Date()): string {
+export function formatThreadTime(iso: string | null | undefined, now: Date = new Date(), language = 'en'): string {
   if (!iso) return ''
+  const m = messagesFor(chatThreadMessages, language)
   const then = new Date(iso)
   const t = then.getTime()
   if (!Number.isFinite(t) || t <= 0) return ''
   const diff = now.getTime() - t
   // A clock a little ahead of ours is still "now", never "-2m".
-  if (diff < MINUTE) return 'now'
-  if (diff < HOUR) return `${Math.floor(diff / MINUTE)}m`
-  if (diff < DAY) return `${Math.floor(diff / HOUR)}h`
-  if (diff < 7 * DAY) return then.toLocaleDateString('en-US', { weekday: 'short' })
-  const sameYear = then.getFullYear() === now.getFullYear()
-  return then.toLocaleDateString('en-US', sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' })
+  if (diff < MINUTE) return m.now
+  if (diff < HOUR) return m.minutes(Math.floor(diff / MINUTE))
+  if (diff < DAY) return m.hours(Math.floor(diff / HOUR))
+  if (diff < 7 * DAY) return m.weekday(then)
+  return m.day(then, then.getFullYear() === now.getFullYear())
 }
 
 /** Within this, someone counts as here right now: an open conversation re-stamps every 4-8s. */
@@ -69,24 +74,37 @@ export const ACTIVE_NOW_MS = 5 * MINUTE
  * stale "last seen" says nothing useful. It is chat activity (an open DM or huddle), and the header
  * that shows it says so; nothing here claims the person is or is not on AllFantasy.
  */
-export function formatLastActive(iso: string | null | undefined, now: Date = new Date()): string | null {
-  if (!iso) return null
-  const t = new Date(iso).getTime()
-  if (!Number.isFinite(t) || t <= 0) return null
-  const diff = now.getTime() - t
-  if (diff < ACTIVE_NOW_MS) return 'Active now'
-  if (diff < HOUR) return `Active ${Math.floor(diff / MINUTE)}m ago`
-  if (diff < DAY) return `Active ${Math.floor(diff / HOUR)}h ago`
-  if (diff < 2 * DAY) return 'Active yesterday'
-  if (diff < 7 * DAY) return `Active ${Math.floor(diff / DAY)}d ago`
+export function formatLastActive(iso: string | null | undefined, now: Date = new Date(), language = 'en'): string | null {
+  const diff = sinceMs(iso, now)
+  if (diff == null) return null
+  const m = messagesFor(chatThreadMessages, language)
+  if (diff < ACTIVE_NOW_MS) return m.activeNow
+  if (diff < HOUR) return m.activeMinutes(Math.floor(diff / MINUTE))
+  if (diff < DAY) return m.activeHours(Math.floor(diff / HOUR))
+  if (diff < 2 * DAY) return m.activeYesterday
+  if (diff < 7 * DAY) return m.activeDays(Math.floor(diff / DAY))
   return null
 }
 
+function sinceMs(iso: string | null | undefined, now: Date): number | null {
+  if (!iso) return null
+  const t = new Date(iso).getTime()
+  return Number.isFinite(t) && t > 0 ? now.getTime() - t : null
+}
+
+/** The green dot's rule. Never read it off the words above: they are in the reader's language. */
+export function isActiveNow(iso: string | null | undefined, now: Date = new Date()): boolean {
+  const diff = sinceMs(iso, now)
+  return diff != null && diff < ACTIVE_NOW_MS
+}
+
 /** The one line under the name: "You: " on your own, the server's label for media, or a nudge. */
-export function threadRowPreview(context: ThreadRowContext | null | undefined): string {
+export function threadRowPreview(context: ThreadRowContext | null | undefined, language = 'en'): string {
+  const m = messagesFor(chatThreadMessages, language)
   const preview = typeof context?.lastMessagePreview === 'string' ? context.lastMessagePreview.trim() : ''
-  if (!preview) return 'No messages yet'
-  return context?.lastMessageMine ? `You: ${preview}` : preview
+  if (!preview) return m.noMessages
+  const line = m.preview(preview, context?.lastMessagePreviewEs)
+  return context?.lastMessageMine ? m.you(line) : line
 }
 
 /**
@@ -103,15 +121,18 @@ export function ReadTicks({
   /** False when visible text beside the ticks already says it ("Seen by Jordan"). */
   announce?: boolean
 }) {
+  const { language } = useOptionalLanguage()
+  const m = messagesFor(chatThreadMessages, language)
+  const word = seen ? m.seen : m.sent
   return (
-    <span className={className} data-seen={seen || undefined} title={seen ? 'Seen' : 'Sent'}>
+    <span className={className} data-seen={seen || undefined} title={word}>
       <svg viewBox="0 0 18 12" width="16" height="11" aria-hidden="true" focusable="false">
         <path d="M1 6.5l3.5 3.5L11 3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
         {seen ? (
           <path d="M7.5 10L14 3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
         ) : null}
       </svg>
-      {announce ? <span className="af-cm-sr">{seen ? 'Seen' : 'Sent'}</span> : null}
+      {announce ? <span className="af-cm-sr">{word}</span> : null}
     </span>
   )
 }
@@ -140,20 +161,22 @@ export function ThreadListRow({
   now: Date
   onOpen: () => void
 }) {
+  const { language } = useOptionalLanguage()
+  const m = messagesFor(chatThreadMessages, language)
   const ctx = thread.context ?? null
-  const title = thread.title || `${thread.memberCount} people`
-  const members = Array.isArray(ctx?.members) ? ctx!.members.filter((m) => m && m.id) : []
+  const title = thread.title || m.people(thread.memberCount)
+  const members = Array.isArray(ctx?.members) ? ctx!.members.filter((p) => p && p.id) : []
   // A DM is one face; a huddle stacks up to three. With nobody named, the title's initials stand in.
   const faces: ThreadRowPerson[] =
     members.length > 0
       ? members.slice(0, thread.threadType === 'dm' ? 1 : 3)
       : [{ id: `${thread.id}-title`, name: title, avatarUrl: null }]
   const unread = thread.unreadCount > 0
-  const time = formatThreadTime(ctx?.lastMessageCreatedAt || thread.lastMessageAt, now)
-  const preview = threadRowPreview(ctx)
+  const time = formatThreadTime(ctx?.lastMessageCreatedAt || thread.lastMessageAt, now, language)
+  const preview = threadRowPreview(ctx, language)
   const showTicks =
     Boolean(ctx?.lastMessageMine) && typeof ctx?.lastMessagePreview === 'string' && ctx.lastMessagePreview.trim() !== ''
-  const activeNow = thread.threadType === 'dm' && formatLastActive(ctx?.otherLastActiveAt, now) === 'Active now'
+  const activeNow = thread.threadType === 'dm' && isActiveNow(ctx?.otherLastActiveAt, now)
 
   return (
     <button
@@ -173,14 +196,14 @@ export function ThreadListRow({
         <span className="af-cm-dmrow-top">
           <span className="af-cm-threadrow-title">
             {title}
-            {activeNow ? <span className="af-cm-sr"> (active now)</span> : null}
+            {activeNow ? <span className="af-cm-sr">{m.activeNowAfterName}</span> : null}
           </span>
           {ctx?.isMuted ? (
-            <span className="af-cm-dmrow-muted" title="Muted">
+            <span className="af-cm-dmrow-muted" title={m.muted}>
               <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" focusable="false">
                 <path d="M8.7 3A6 6 0 0 1 18 8a21 21 0 0 0 .6 5M17 17H3s3-2 3-9a4.7 4.7 0 0 1 .3-1.7M10.3 21a1.9 1.9 0 0 0 3.4 0M2 2l20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-              <span className="af-cm-sr">Muted</span>
+              <span className="af-cm-sr">{m.muted}</span>
             </span>
           ) : null}
           {time ? <span className="af-cm-dmrow-time">{time}</span> : null}
@@ -191,7 +214,7 @@ export function ThreadListRow({
           {unread ? (
             <span className="af-cm-threadrow-unread">
               {thread.unreadCount > 99 ? '99+' : thread.unreadCount}
-              <span className="af-cm-sr"> unread</span>
+              <span className="af-cm-sr">{m.unread}</span>
             </span>
           ) : null}
         </span>

@@ -19,6 +19,7 @@ import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSessio
 import { getDraftConfigForLeague } from '@/lib/draft-defaults/DraftRoomConfigResolver'
 import { updateDraftVariantSettings } from '@/lib/draft-defaults/DraftVariantSettingsHub'
 import { getComputedDraftRounds } from '@/lib/draft/computedDraftRounds'
+import { readStartupCollegeDraft, STARTUP_PRO_DRAFT_LABEL } from '@/lib/draft-defaults/startupCollegeDraft'
 
 export type DraftRoundsSyncResult =
   | { synced: true; rounds: number; previousRounds: number | null }
@@ -38,6 +39,15 @@ export async function markDraftRoundsManual(leagueId: string, manual: boolean): 
   })
 }
 
+/**
+ * A Devy league's pro draft fills the active roster, so it follows a roster edit like any startup: left alone, taking
+ * one bench spot away put every team over its limit. A C2C pro draft keeps its own, shorter, count.
+ */
+async function isDevyStartup(leagueId: string): Promise<boolean> {
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
+  return readStartupCollegeDraft(league?.settings)?.format === 'devy'
+}
+
 export async function syncDraftRoundsToRoster(
   leagueId: string,
   opts: { keepManualOverride: boolean },
@@ -50,7 +60,9 @@ export async function syncDraftRoundsToRoster(
   if (session && session.status !== 'pre_draft') return { synced: false, reason: 'draft_started' }
   // A rookie (or other next-season) draft's rounds are its own setting; the roster size never set them.
   const mode = String(session?.draftModeLabel ?? '').trim().toLowerCase()
-  if (mode && mode !== 'startup') return { synced: false, reason: 'not_startup_draft' }
+  if (mode && mode !== 'startup' && !(mode === STARTUP_PRO_DRAFT_LABEL && (await isDevyStartup(leagueId)))) {
+    return { synced: false, reason: 'not_startup_draft' }
+  }
 
   const after = await getComputedDraftRounds(leagueId)
   if (!after) return { synced: false, reason: 'no_template' }

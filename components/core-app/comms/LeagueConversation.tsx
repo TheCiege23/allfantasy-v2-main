@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { MoreHorizontal, Search } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
+import { chatThreadMessages } from '@/lib/core-app/messages/chatThreads'
+import { messagesFor } from '@/lib/i18n/messages'
 import { TypingNote } from './TypingNote'
 import { ChatMessageList, type ChatListMessage } from './ChatMessageList'
 import { ChatSearch } from './ChatSearch'
@@ -858,7 +860,8 @@ export function LeagueConversation({
 
   const { language } = useOptionalLanguage()
   const t = (label: string) => coreUiCopy(label, language)
-  const name = leagueName?.trim() || 'the league'
+  const words = messagesFor(chatThreadMessages, language)
+  const name = leagueName?.trim() || words.theLeague
   const draftLive = Boolean(draft?.live) && !tribe
   const showDraftBanner = draftLive && surface !== 'draft_room'
   const canToggleDraft = !tribe && surface !== 'draft_room'
@@ -1089,9 +1092,9 @@ export function LeagueConversation({
       */}
       {replyTo ? (
         <div className="af-cm-replybar">
-          <span className="af-cm-replybar-label">Replying to {replyTo.author}</span>
+          <span className="af-cm-replybar-label">{words.replyingTo(replyTo.author)}</span>
           <span className="af-cm-replybar-text">{censorProfanity(leaguePostText(replyTo.message, replyTo.metadata, language))}</span>
-          <button type="button" className="af-cm-replybar-x" onClick={() => setReplyTo(null)} aria-label="Cancel reply">
+          <button type="button" className="af-cm-replybar-x" onClick={() => setReplyTo(null)} aria-label={words.cancelReply}>
             ×
           </button>
         </div>
@@ -1111,7 +1114,7 @@ export function LeagueConversation({
         currentUserId={viewer ?? undefined}
         autocompleteLeagues={leagues?.map((l) => ({ id: l.id, name: l.name }))}
         chatType="league"
-        placeholder={`Message ${name}…`}
+        placeholder={words.messageTo(name)}
         onSend={sendPayload}
         onAskChimmy={onAskChimmy}
         isCommissioner={isCommissioner}

@@ -8,8 +8,9 @@
  *   separate (default)  the PRO draft runs first: every round pro-only. When it completes, the COLLEGE
  *                       draft opens: every round college-only, same order, same draft type. The league's
  *                       season starts after the college draft, not between the two.
- *   merged              one draft, as before this change: a Devy draft takes any player in any round; a
- *                       C2C draft keeps its college rounds at the end.
+ *   merged              one draft, as before this change: a football Devy draft takes any player in any round; a
+ *                       C2C draft keeps its college rounds at the end. So does an NBA Devy draft, one per DEVY seat
+ *                       (2026-12-24): its pro rounds fill the active roster exactly, so nobody ends over the limit.
  *
  * HOW. The draft engine already restricts a round by `DraftSession.devyConfig.devyRounds` /
  * `c2cConfig.collegeRounds` (lib/live-draft-engine/PickValidation.ts): a listed round is college-only,
@@ -38,7 +39,7 @@ export type StartupCollegeDraftState = {
   format: 'devy' | 'c2c'
   /** Rounds in the college draft, in separate mode. */
   collegeRounds: number
-  /** C2C: the college-only rounds at the end of a MERGED draft (0 for Devy, whose merged draft has none). */
+  /** The college-only rounds at the end of a MERGED draft: C2C and NBA Devy (0 for football Devy, which has none). */
   mergedCollegeRounds: number
   /** pending → the college draft opens when the pro draft completes; open → it has been created. */
   status: 'pending' | 'open'
@@ -69,9 +70,15 @@ export function readStartupCollegeDraft(settings: unknown): StartupCollegeDraftS
     mode,
     format,
     collegeRounds: clampRounds(r.collegeRounds, 4),
-    mergedCollegeRounds: format === 'c2c' && Number.isFinite(merged) && merged >= 0 ? Math.min(merged, 30) : 0,
+    mergedCollegeRounds: Number.isFinite(merged) && merged >= 0 ? Math.min(merged, 30) : 0,
     status: r.status === 'open' ? 'open' : 'pending',
   }
+}
+
+/** True until the pro draft completes: a two-draft startup whose college draft has not opened yet. */
+export function proDraftOfTwoIsNext(settings: unknown): boolean {
+  const state = readStartupCollegeDraft(settings)
+  return state?.mode === 'separate' && state.status === 'pending'
 }
 
 export type StartupDraftPlan = {
@@ -91,12 +98,19 @@ const withoutRoundList = (config: Record<string, unknown> | null | undefined) =>
   const { devyRounds: _devyRounds, ...rest } = config
   return rest
 }
+/** A Devy draft's config with its last `count` rounds college-only, or with no round list when there are none. */
+const devyConfigWithCollegeRoundsLast = (config: Record<string, unknown> | null, rounds: number, count: number) =>
+  count > 0
+    ? { ...(config ?? {}), enabled: true, devyRounds: roundList(count).map((n) => rounds - count + n) }
+    : withoutRoundList(config)
 
 /**
  * The startup draft(s) a new Devy or C2C league gets.
  *
  * `rounds` and the configs are what the league's defaults produce for ONE draft. `collegeDraftRounds`
  * is the college draft's length in separate mode (Devy: its DEVY seats; C2C: its college draft rounds).
+ * `mergedDevyRounds` is how many college-only rounds end a merged DEVY draft (NBA: its DEVY seats); like a C2C draft's,
+ * they are already in `rounds` when `merged` is set.
  */
 export function planStartupDrafts(input: {
   format: 'devy' | 'c2c'
@@ -104,20 +118,23 @@ export function planStartupDrafts(input: {
   devyConfig: Record<string, unknown> | null | undefined
   c2cConfig: Record<string, unknown> | null | undefined
   collegeDraftRounds: number | null | undefined
+  mergedDevyRounds?: number
   merged: boolean
 }): StartupDraftPlan {
   const c2cListed = Array.isArray((input.c2cConfig as { collegeRounds?: unknown } | null)?.collegeRounds)
     ? ((input.c2cConfig as { collegeRounds: unknown[] }).collegeRounds.length)
     : 0
   const collegeRounds = clampRounds(input.collegeDraftRounds, input.format === 'c2c' ? c2cListed || 6 : 4)
-  const mergedCollegeRounds = input.format === 'c2c' ? c2cListed : 0
+  const mergedCollegeRounds = input.format === 'c2c' ? c2cListed : Math.max(0, input.mergedDevyRounds ?? 0)
   if (input.merged) {
     return {
       state: { mode: 'merged', format: input.format, collegeRounds, mergedCollegeRounds, status: 'open' },
       first: {
         rounds: input.rounds,
         draftModeLabel: null,
-        devyConfig: input.devyConfig ?? null,
+        devyConfig: input.format === 'devy' && mergedCollegeRounds > 0
+          ? devyConfigWithCollegeRoundsLast(input.devyConfig ?? null, input.rounds, mergedCollegeRounds)
+          : input.devyConfig ?? null,
         c2cConfig: input.c2cConfig ?? null,
       },
     }
@@ -133,6 +150,18 @@ export function planStartupDrafts(input: {
       c2cConfig: input.format === 'c2c' ? { ...(input.c2cConfig ?? {}), enabled: true, collegeRounds: [] } : null,
     },
   }
+}
+
+/**
+ * A merged draft's college-only rounds are its LAST ones. When its length changes (a roster edit, the Draft tab), they
+ * stay last: left where they were, one round fewer turned a college round into a missing one, and every team drafted one
+ * pro too many. Null when nothing has to move: no list, or a list the commissioner put somewhere else.
+ */
+export function collegeRoundsAfterLengthChange(list: unknown, before: number, after: number): number[] | null {
+  if (!Array.isArray(list) || list.length === 0 || list.length >= Math.min(before, after) || before === after) return null
+  const trailing = roundList(list.length).map((n) => before - list.length + n)
+  const sorted = list.map(Number).sort((a, b) => a - b)
+  return trailing.every((round, i) => round === sorted[i]) ? roundList(list.length).map((n) => after - list.length + n) : null
 }
 
 /** The college draft's round restriction: every round college-only. */
@@ -275,13 +304,13 @@ export function switchStartupDraftMode(
 ): { state: StartupCollegeDraftState; rounds: number; draftModeLabel: string | null; devyConfig: Record<string, unknown> | null; c2cConfig: Record<string, unknown> | null } | null {
   if (state.mode === to) return null
   if (to === 'merged') {
-    const added = state.format === 'c2c' ? state.mergedCollegeRounds : 0
+    const added = state.mergedCollegeRounds
     const rounds = Math.min(50, draft.rounds + added)
     return {
       state: { ...state, mode: 'merged', status: 'open' },
       rounds,
       draftModeLabel: null,
-      devyConfig: state.format === 'devy' ? withoutRoundList(draft.devyConfig) : draft.devyConfig,
+      devyConfig: state.format === 'devy' ? devyConfigWithCollegeRoundsLast(draft.devyConfig, rounds, added) : draft.devyConfig,
       c2cConfig:
         state.format === 'c2c'
           ? { ...(draft.c2cConfig ?? {}), enabled: true, collegeRounds: Array.from({ length: added }, (_, i) => rounds - added + 1 + i) }
@@ -291,9 +320,10 @@ export function switchStartupDraftMode(
   const listed = Array.isArray((draft.c2cConfig as { collegeRounds?: unknown } | null)?.collegeRounds)
     ? (draft.c2cConfig as { collegeRounds: unknown[] }).collegeRounds.length
     : 0
+  const removed = state.format === 'c2c' ? listed : state.mergedCollegeRounds
   return {
-    state: { ...state, mode: 'separate', status: 'pending', mergedCollegeRounds: state.format === 'c2c' ? listed : 0 },
-    rounds: state.format === 'c2c' ? Math.max(1, draft.rounds - listed) : draft.rounds,
+    state: { ...state, mode: 'separate', status: 'pending', mergedCollegeRounds: removed },
+    rounds: Math.max(1, draft.rounds - removed),
     draftModeLabel: STARTUP_PRO_DRAFT_LABEL,
     devyConfig: state.format === 'devy' ? { ...(draft.devyConfig ?? {}), enabled: true, devyRounds: [] } : draft.devyConfig,
     c2cConfig: state.format === 'c2c' ? { ...(draft.c2cConfig ?? {}), enabled: true, collegeRounds: [] } : draft.c2cConfig,

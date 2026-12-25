@@ -358,8 +358,11 @@ export interface NormalizedReturnedPick {
 interface NormalizedSeasonPlacement {
   champion_source_team_id: string | null
   runner_up_source_team_id: string | null
-  /** How the title game was identified — see `sleeper/bracketPlacements.ts`. */
-  source: 'placement' | 'inferred' | 'none'
+  /**
+   * How the title game was identified — see `sleeper/bracketPlacements.ts`. `last_team_standing`: a Guilly league has
+   * no title game, and the one team never chopped won (lib/guillotine/lastTeamStanding.ts).
+   */
+  source: 'placement' | 'inferred' | 'none' | 'last_team_standing'
 }
 
 /** Normalized standings entry. */

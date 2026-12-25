@@ -114,6 +114,12 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     expect(proSession.draftModeLabel).toBe('startup_pro')
     const collegePlan = (league.settings as Record<string, any>).startupCollegeDraft
     expect(collegePlan).toMatchObject({ mode: 'separate', format: 'devy', status: 'pending' })
+    // One roster shape: the template the league plays on, its devy settings and both draft lengths agree.
+    const slots = (league.settings as Record<string, any>).nba_roster_config.slots as Record<string, number>
+    const activeSpots = Object.entries(slots).filter(([key]) => !['IL', 'TAXI', 'DEVY'].includes(key)).reduce((n, [, count]) => n + count, 0)
+    expect(proSession.rounds, 'one pro round per active spot').toBe(activeSpots)
+    expect(slots).toMatchObject({ DEVY: config.devySlotCount, TAXI: config.taxiSize })
+    expect(collegePlan.collegeRounds).toBe(config.devySlotCount)
     console.info('NBA_DEVY', 'created', { teams: TEAMS, proRounds: proSession.rounds, collegeRounds: collegePlan.collegeRounds, devySlots: config.devySlotCount })
 
     // ── 2. The pro startup draft, every pick ────────────────────────────────────────────────────────────
@@ -340,6 +346,17 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     // draft completes, so it must reach back to the pro board: built from the newest draft alone it held nobody.
     // Prospects are not season players: they are held as rights and on the roster's devy section
     // (syncCompletedDraftToRedraftSeason skips `devy_pick`).
+    // Every freshly drafted roster is legal as it stands: nobody has to be dropped before the first lineup.
+    const { validateRedraftLineup } = await import('@/lib/redraft/lineupValidation')
+    const { resolveRedraftRosterConfig } = await import('@/lib/redraft/rosterConfigResolver')
+    const rosterConfig = resolveRedraftRosterConfig('NBA', (await prisma.league.findUniqueOrThrow({ where: { id: leagueId } })).settings)
+    const seasonRosters = await prisma.redraftRoster.findMany({ where: { leagueId }, include: { players: { where: { droppedAt: null } } } })
+    expect(seasonRosters).toHaveLength(TEAMS)
+    for (const roster of seasonRosters) {
+      expect(roster.players).toHaveLength(activeSpots)
+      const checked = validateRedraftLineup({ sport: 'NBA', week: 1, players: roster.players as never, rosterConfig })
+      expect(checked.issues.filter((i) => i.severity === 'error'), `lineup of ${roster.id}`).toEqual([])
+    }
     const seasonPlayers = await prisma.redraftRosterPlayer.findMany({ where: { roster: { leagueId } }, select: { slotType: true, playerId: true } })
     expect(seasonPlayers.filter((p) => p.playerId.startsWith(`nbadevy-${tag}-pro-`))).toHaveLength(pro.picks)
     expect(seasonPlayers).toHaveLength(pro.picks)
@@ -390,8 +407,8 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
       const collegeIds = (await prisma.devyRights.findMany({ where: { leagueId, rosterId, state: { not: 'PROMOTED_TO_PRO' } }, select: { devyPlayerId: true } })).map((r) => r.devyPlayerId)
       let data = await rosterOf(rosterId)
       let space = proRosterSpace(limitOf, data, collegeIds)
-      expect(space.used, 'the startup draft filled every pro spot').toBeGreaterThanOrEqual(space.limit)
-      while (space.used >= space.limit) {
+      expect(space.used, 'the startup draft filled every pro spot, and no more').toBe(space.limit)
+      if (space.used >= space.limit) {
         const gone = (data.players as string[]).find((id) => id.startsWith(`nbadevy-${tag}-pro-`))!
         data = removePlayerFromRosterData(data, gone) as Record<string, any>
         space = proRosterSpace(limitOf, data, collegeIds)

@@ -4,6 +4,7 @@
  */
 
 import { readStartupRookieDraft, STARTUP_VETERAN_DRAFT_LABEL } from '@/lib/draft-defaults/startupRookieDraft'
+import { STARTUP_PRO_DRAFT_LABEL } from '@/lib/draft-defaults/startupCollegeDraft'
 import { createZombieUniverseInTransaction } from './createZombieUniverseInTransaction'
 import { zombieCreationLeagueCount } from '@/lib/zombie/creationPolicy'
 import type { PresetEngineOutput } from './types'
@@ -19,7 +20,7 @@ import { CREATE_LEAGUE } from '@/lib/analytics/eventNames'
 import { recordProductEvent } from '@/lib/analytics/recordAnalyticsEvent'
 import { carryOverImportedLeague, ImportedLeagueCarryoverError } from '@/lib/league-creation/canonical/carryOverImportedLeague'
 import { getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-template-payload'
-import { computeStartupDraftCapacity, formatCountsTaxiAndDevy, startupTaxiSlotCount } from '@/lib/draft/draftSettingsPolicy'
+import { computeProStartupDraftCapacity, computeStartupDraftCapacity, formatCountsTaxiAndDevy, startupTaxiSlotCount } from '@/lib/draft/draftSettingsPolicy'
 import { startupTaxiExtraRounds } from '@/lib/taxi/startupTaxiRounds'
 
 import { toUtc } from '@/lib/timezone'
@@ -326,9 +327,12 @@ async function finishCreatedLeague(
           ? capacity
           : redraftActive > 0 && !devyRounds ? Math.min(template.totalRosterSlots, redraftActive) : 0
         const fitted = splitRookieRounds > 0 ? Math.max(1, capacity - splitRookieRounds) : capacity
+        // The pro half of a two-draft Devy or C2C startup: the college spots wait for the college draft.
+        const proDraftOnly = session?.draftModeLabel === STARTUP_PRO_DRAFT_LABEL
+        const seats = proDraftOnly ? computeProStartupDraftCapacity(template.template?.slots ?? []) || capacity : capacity
         const target = splitRookieRounds > 0
           ? (session && session.rounds !== fitted ? fitted : null)
-          : session && session.rounds > capacity ? capacity : session && growTo > session.rounds ? growTo : null
+          : session && session.rounds > seats ? seats : session && growTo > session.rounds ? growTo : null
         if (session && target != null) {
           await prisma.$transaction(async (tx) => {
             const league = await tx.league.findUniqueOrThrow({ where: { id: createdLeagueId }, select: { settings: true } })
@@ -339,7 +343,8 @@ async function finishCreatedLeague(
             await tx.league.update({
               where: { id: createdLeagueId },
               data: {
-                rosterSize: capacity,
+                // A pro-only draft is shorter than the roster it starts, so the league keeps its full size.
+                ...(proDraftOnly ? {} : { rosterSize: capacity }),
                 settings: {
                   ...settings,
                   draftSettings: { ...draftSettings, rounds: target },

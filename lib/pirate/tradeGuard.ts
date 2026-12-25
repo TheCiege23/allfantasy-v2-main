@@ -56,7 +56,7 @@ export async function assertPirateTradeAllowed(
   })
   if (!season) throw new Error('Pirate trade cannot be verified without a league season.')
   const { week, lockAt } = await pirateScoringPeriod(league, season, db)
-  if (!pirateClaimsEnabled(week, season.playoffStartWeek, rules) || !isProtectionLocked(lockAt, now)) return
+  if (!pirateClaimsEnabled(week, season, rules) || !isProtectionLocked(lockAt, now)) return
 
   const fromIds = [...new Set(players.map((asset) => asset.rosterId))]
   if (fromIds.length !== 2 || players.filter((asset) => asset.rosterId === fromIds[0]).length !== players.length / 2) {

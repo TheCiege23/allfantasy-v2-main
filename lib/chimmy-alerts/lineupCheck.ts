@@ -2,10 +2,12 @@ import type { LineupOptimization, OptimizerPlayer } from '@/lib/chimmy/lineupOpt
 import { isRuledOut } from '@/lib/core-app/injuryStatus'
 import { renderNotificationEmail, type NotificationEmailItem } from '@/lib/notifications/designedNotificationEmail'
 import { nflNotificationImage } from '@/lib/notifications/notificationImages'
+import { messagesFor } from '@/lib/i18n/messages'
 import { getTeamInfo, normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import { preferenceMuteReason, type ChimmyAlertPreferenceMuteReason } from './ChimmyAlertSuppressionEngine'
 import { chimmyChatHref, pushSetupEmailAction, type ProactiveFrom } from './proactiveLinks'
 import type { ChimmyAlertUserPreferences } from './types'
+import { weeklyCheckMessages } from './weeklyCheckMessages'
 
 /**
  * CHIMMY'S LINEUP CHECK — Chimmy messages you first (owner's call 2026-09-24: "start on chimmy
@@ -240,8 +242,8 @@ export function lineupCheckDedupeKey(season: string | number, week: number): str
  * with where it was opened from (bell/phone by default, the email passes its own), so an open can
  * be counted: see `proactiveLinks.ts`.
  */
-export function lineupCheckHref(leagueId: string, from: ProactiveFrom = 'lineup_check'): string {
-  return chimmyChatHref({ prompt: LINEUP_CHECK_PROMPT, leagueId, from })
+export function lineupCheckHref(leagueId: string, from: ProactiveFrom = 'lineup_check', language?: string): string {
+  return chimmyChatHref({ prompt: messagesFor(weeklyCheckMessages, language).lineupPrompt(LINEUP_CHECK_PROMPT), leagueId, from })
 }
 
 /* ── What it says ─────────────────────────────────────────────────────────────────────────────── */
@@ -253,29 +255,23 @@ function who(p: OptimizerPlayer): string {
   return bits ? `${p.name} (${bits})` : p.name
 }
 
-function names(ps: readonly OptimizerPlayer[]): string {
-  const n = ps.map((p) => p.name)
-  return n.length <= 2 ? n.join(' and ') : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`
-}
+type Words = typeof weeklyCheckMessages.en
+
+const namesOf = (ps: readonly OptimizerPlayer[]) => ps.map((p) => p.name)
 
 /** One sentence per issue, in the order a manager should fix them. */
-function describeIssue(issue: LineupIssue, week: number): string {
+function describeIssue(issue: LineupIssue, week: number, m: Words): string {
   switch (issue.kind) {
     case 'empty_slots':
-      return issue.count === 1 ? 'A starting spot is empty.' : `${issue.count} starting spots are empty.`
+      return m.emptySpots(issue.count)
     case 'no_projection':
-      return issue.reason === 'bye'
-        ? `${who(issue.player)} is starting but is on a bye in week ${week}.`
-        : `${who(issue.player)} is starting but is not on a team — released or unsigned.`
+      return issue.reason === 'bye' ? m.onBye(who(issue.player), week) : m.noTeam(who(issue.player))
     case 'ruled_out':
-      return `${who(issue.player)} is starting but listed ${issue.player.injury}.`
+      return m.ruledOut(who(issue.player), issue.player.injury)
     case 'reshuffle': {
-      const gain = issue.gain != null ? ` (+${fmt(issue.gain)} projected pts)` : ''
-      if (issue.start.length === 1 && issue.bench.length === 1) {
-        return `Start ${issue.start[0]!.name} over ${issue.bench[0]!.name}${gain}.`
-      }
-      const bench = issue.bench.length > 0 ? `, bench ${names(issue.bench)}` : ''
-      return `Start ${names(issue.start)}${bench}${gain}.`
+      const gain = issue.gain != null ? m.gain(fmt(issue.gain)) : ''
+      if (issue.start.length === 1 && issue.bench.length === 1) return m.swap(issue.start[0]!.name, issue.bench[0]!.name, gain)
+      return m.reshuffle(m.list(namesOf(issue.start)), issue.bench.length > 0 ? m.list(namesOf(issue.bench)) : null, gain)
     }
   }
 }
@@ -283,11 +279,9 @@ function describeIssue(issue: LineupIssue, week: number): string {
 const RANK: Record<LineupIssue['kind'], number> = { empty_slots: 0, no_projection: 1, ruled_out: 2, reshuffle: 3 }
 const ordered = (issues: readonly LineupIssue[]) => [...issues].sort((a, b) => RANK[a.kind] - RANK[b.kind])
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-
 /** Long league names would push the count out of a phone banner. */
-function shortName(name: string): string {
-  const t = name.trim() || 'your league'
+function shortName(name: string, m: Words): string {
+  const t = name.trim() || m.yourLeague
   return t.length > 32 ? `${t.slice(0, 31)}…` : t
 }
 
@@ -296,28 +290,29 @@ type LineupCheckMessage = {
   /** Plain text for the bell and the phone. Capped; the email carries everything. */
   body: string
   actionHref: string
+  actionLabel: string
   imageUrl: string | null
   email: { subject: string; html: string }
 }
 
-function lineupEmailItem(issue: LineupIssue, week: number): NotificationEmailItem {
+function lineupEmailItem(issue: LineupIssue, week: number, m: Words): NotificationEmailItem {
   if (issue.kind === 'reshuffle') {
     const detail = [
-      issue.bench.length ? `Bench ${names(issue.bench)}` : null,
-      issue.gain != null ? `+${fmt(issue.gain)} projected pts` : null,
+      issue.bench.length ? m.bench(m.list(namesOf(issue.bench))) : null,
+      issue.gain != null ? m.projectedPts(fmt(issue.gain)) : null,
     ].filter(Boolean).join(' · ')
     return {
-      title: `Start ${names(issue.start)}`,
+      title: m.start(m.list(namesOf(issue.start))),
       detail,
       imageUrls: issue.start.map((player) => nflNotificationImage(player.playerId)),
     }
   }
-  if (issue.kind === 'empty_slots') return { title: describeIssue(issue, week) }
+  if (issue.kind === 'empty_slots') return { title: describeIssue(issue, week, m) }
   return {
     title: who(issue.player),
     detail: issue.kind === 'ruled_out'
-      ? `Starting · Listed ${issue.player.injury}`
-      : issue.player.team ? `Starting · No Week ${week} projection` : 'Starting · Current team unverified',
+      ? m.startingListed(issue.player.injury)
+      : issue.player.team ? m.startingNoProjection(week) : m.startingTeamUnverified,
     imageUrls: [nflNotificationImage(issue.player.playerId)],
   }
 }
@@ -326,8 +321,9 @@ const BODY_MAX = 300
 
 export function renderLineupCheck(
   leagues: readonly LeagueLineupCheck[],
-  opts: { baseUrl?: string | null } = {},
+  opts: { baseUrl?: string | null; language?: string } = {},
 ): LineupCheckMessage | null {
+  const m = messagesFor(weeklyCheckMessages, opts.language)
   const withIssues = leagues.filter((l) => l.issues.length > 0)
   if (withIssues.length === 0) return null
   const fixes = countFixes(withIssues)
@@ -335,31 +331,32 @@ export function renderLineupCheck(
 
   const title =
     withIssues.length === 1
-      ? `Chimmy's lineup check: ${plural(fixes, 'fix', 'fixes')} for ${shortName(withIssues[0]!.leagueName)}`
-      : `Chimmy's lineup check: ${plural(fixes, 'fix', 'fixes')} across ${withIssues.length} leagues`
+      ? m.lineupTitle(fixes, shortName(withIssues[0]!.leagueName, m))
+      : m.lineupTitleMany(fixes, withIssues.length)
 
   const leagueLine = (l: LeagueLineupCheck) =>
-    `${shortName(l.leagueName)}: ${ordered(l.issues).map((i) => describeIssue(i, l.week)).join(' ')}`
+    `${shortName(l.leagueName, m)}: ${ordered(l.issues).map((i) => describeIssue(i, l.week, m)).join(' ')}`
   let body = withIssues.map(leagueLine).join('\n')
   if (body.length > BODY_MAX) body = `${body.slice(0, BODY_MAX - 1).trimEnd()}…`
 
-  const actionHref = lineupCheckHref(withIssues[0]!.leagueId)
+  const actionHref = lineupCheckHref(withIssues[0]!.leagueId, 'lineup_check', opts.language)
   const base = opts.baseUrl ?? ''
 
   const sections = withIssues.map((l) => ({
-    title: l.leagueName.trim() || 'Your league',
-    items: ordered(l.issues).map((issue) => lineupEmailItem(issue, l.week)),
-    actions: [{ label: 'Review lineup', href: `${base}${lineupCheckHref(l.leagueId, 'lineup_check_email')}` }],
+    title: l.leagueName.trim() || m.yourLeagueHeading,
+    items: ordered(l.issues).map((issue) => lineupEmailItem(issue, l.week, m)),
+    actions: [{ label: m.reviewLineup, href: `${base}${lineupCheckHref(l.leagueId, 'lineup_check_email', opts.language)}` }],
   }))
   const imageUrl = sections.flatMap((section) => section.items.flatMap((item) => item.imageUrls ?? [])).find(Boolean) ?? null
   const html = renderNotificationEmail({
-    category: `Week ${week} · Lineup check`,
-    title: `${plural(fixes, 'lineup change', 'lineup changes')} to review`,
-    summary: 'Check your starters before kickoff. Projections use your league’s scoring.',
+    category: m.lineupEmailCategory(week),
+    title: m.lineupEmailTitle(fixes),
+    summary: m.lineupEmailSummary,
     sections,
-    footerAction: pushSetupEmailAction(base),
+    footerAction: pushSetupEmailAction(base, m.turnOnAlerts),
     baseUrl: opts.baseUrl,
+    language: opts.language,
   })
 
-  return { title, body, actionHref, imageUrl, email: { subject: title, html } }
+  return { title, body, actionHref, actionLabel: m.reviewLineup, imageUrl, email: { subject: title, html } }
 }

@@ -3,7 +3,8 @@
  * imported league's chops, and every way that inference can be quietly wrong.
  */
 import { describe, expect, it } from 'vitest'
-import { assessImportedGuilly, chopTimeline, importedGuillyFormat, type ImportedGuillyInput, type ImportedGuillyRow } from '@/lib/guillotine/importedGuillyHealth'
+import { assessImportedGuilly, importedGuillyFormat, type ImportedGuillyInput, type ImportedGuillyRow } from '@/lib/guillotine/importedGuillyHealth'
+import { chopTimeline } from '@/lib/guillotine/importedChopTimeline'
 
 const NOW = new Date('2026-10-30T12:00:00Z')
 const row = (week: number, rosterId: string, pointsFor: number, matchupId: number | null = null): ImportedGuillyRow => ({ week, rosterId, pointsFor, matchupId })
@@ -41,14 +42,16 @@ describe('which leagues it applies to', () => {
 })
 
 describe('the chop timeline', () => {
-  it('reads each chop and the week it happened, by the rail’s rule', () => {
+  it('reads each chop and the week it happened, by the shared rule', () => {
     expect(chopTimeline(CLEAN, 3).chops).toEqual([{ week: 1, rosterIds: ['4'] }, { week: 2, rosterIds: ['3'] }])
   })
 
   it('a team that went at 0 without being the unique lowest is dated to the week before', () => {
     const rows = [row(1, '1', 100), row(1, '2', 80), row(1, '3', 80), row(2, '1', 90), row(2, '2', 70), row(2, '3', 0)]
+    // While week 2 is being played nobody can say which of the two went.
+    expect(chopTimeline(rows.slice(0, 3), 2)).toMatchObject({ chops: [], ties: [{ week: 1, rosterIds: ['2', '3'] }] })
     const t = chopTimeline(rows, 3)
-    expect(t.ties).toEqual([{ week: 1, rosterIds: ['2', '3'] }])
+    expect(t.ties).toEqual([])
     expect(t.chops).toEqual([{ week: 1, rosterIds: ['3'] }, { week: 2, rosterIds: ['2'] }])
   })
 })
@@ -86,11 +89,21 @@ describe('what it warns about', () => {
     expect(codes(assessImportedGuilly(input({ rows: [], rosters: [] })))).toContain('no_scores')
   })
 
-  it('a team read as chopped that scores again: the chop view is wrong for it', () => {
+  it('the week’s lowest team playing on was kept: it is alive, and there is nothing to warn about', () => {
     const rows = [...CLEAN.filter((r) => !(r.week === 3 && r.rosterId === '3')), row(3, '3', 60)]
     const h = assessImportedGuilly(input({ rows, rosters: [{ rosterId: '1', players: 15 }, { rosterId: '2', players: 15 }, { rosterId: '3', players: 15 }, { rosterId: '4', players: 0 }] }))
+    expect(h).toMatchObject({ status: 'ok', teamsAlive: 3, chops: [{ week: 1, rosterIds: ['4'] }] })
+  })
+
+  it('chopped teams scoring again while the league is on: the chop view may be wrong for them', () => {
+    const rows = [...CLEAN.filter((r) => r.week !== 3), row(3, '1', 50), row(3, '2', 40), row(3, '3', 30), row(3, '4', 60)]
+    const h = assessImportedGuilly(input({ rows }))
     expect(h!.status).toBe('attention')
-    expect(h!.findings.find((f) => f.code === 'scored_after_chop')).toMatchObject({ rosterIds: ['3'] })
+    expect(h!.findings.find((f) => f.code === 'scored_after_chop')).toMatchObject({ rosterIds: ['3', '4'] })
+    // Once the season is won Sleeper scores every team again. That is not a sign of anything.
+    const over = [...CLEAN.filter((r) => r.week !== 3), row(3, '1', 50), row(3, '2', 40), row(4, '1', 50), row(4, '2', 40), row(4, '3', 30), row(4, '4', 60)]
+    expect(codes(assessImportedGuilly(input({ rows: over, currentWeek: 5, inSeason: false })))).not.toContain('scored_after_chop')
+    expect(codes(assessImportedGuilly(input({ rows: over, currentWeek: 5 })))).not.toContain('scored_after_chop')
   })
 
   it('a tie at the bottom is noted, not guessed', () => {

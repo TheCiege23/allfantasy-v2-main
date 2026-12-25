@@ -48,6 +48,9 @@ const RELATIONS: Record<string, Record<string, Relation>> = {
   redraftPlayoffRound: {
     matchups: { model: 'redraftPlayoffMatchup', kind: 'many', local: 'id', foreign: 'roundId' },
   },
+  redraftPlayoffMatchup: {
+    round: { model: 'redraftPlayoffRound', kind: 'one', local: 'roundId', foreign: 'id' },
+  },
   redraftWaiverClaim: {
     roster: { model: 'redraftRoster', kind: 'one', local: 'rosterId', foreign: 'id' },
     season: { model: 'redraftSeason', kind: 'one', local: 'seasonId', foreign: 'id' },

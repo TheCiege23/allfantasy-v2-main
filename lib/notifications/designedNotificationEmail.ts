@@ -56,9 +56,12 @@ export function renderNotificationEmail(args: {
   sections: readonly Section[]
   footerAction?: Action
   baseUrl?: string | null
+  /** The reader's language, for the shell's own words. Everything else arrives already worded. */
+  language?: string
 }): string {
+  const spanish = args.language === 'es'
   const preferences = args.baseUrl
-    ? actionLink({ href: `${args.baseUrl}/settings?tab=notifications`, label: 'Manage notifications' }, false)
+    ? actionLink({ href: `${args.baseUrl}/settings?tab=notifications`, label: spanish ? 'Gestionar notificaciones' : 'Manage notifications' }, false)
     : ''
   const footerLinks = [
     args.footerAction ? actionLink(args.footerAction, false) : '',
@@ -75,7 +78,7 @@ export function renderNotificationEmail(args: {
     </table>
   </td></tr>`).join('')
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${spanish ? 'es' : 'en'}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"></head>
 <body style="margin:0;padding:0;background:${PAPER};color:${INK}">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="${PAPER}"><tr><td align="center" style="padding:24px 12px">

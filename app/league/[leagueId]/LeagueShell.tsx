@@ -401,6 +401,8 @@ export type LeagueShellProps = {
   discordConnected?: boolean
   /** The viewer's own skin (AF Pro, already plan-checked on the server). Shown only where the commissioner picked none. */
   viewerPersonalSkin?: LeagueCustomSkin | null
+  /** The commissioner's pick when it is on another importer's copy of this league (lib/league/leagueCustomSkinStore.ts). */
+  pickedLeagueSkin?: LeagueCustomSkin | null
   /** Deep-link prefill for league chat composer (`?zombieChimmy=`). */
   zombieChimmyPrefill?: string | null
   /** Active dispersal draft - show join/setup banner on league home. */
@@ -444,6 +446,7 @@ export function LeagueShell({
   currentSleeperUserId,
   discordConnected = false,
   viewerPersonalSkin = null,
+  pickedLeagueSkin = null,
   zombieChimmyPrefill = null,
   dispersalDraftInProgress = null,
   seasonSnapshot = null,
@@ -467,7 +470,7 @@ export function LeagueShell({
   const [leagueSkinsHidden] = useLeagueSkinsHidden()
   const leagueCustomSkin = resolveShownSkin({
     hidden: leagueSkinsHidden,
-    leagueSkin: readLeagueCustomSkin(league.settings),
+    leagueSkin: readLeagueCustomSkin(league.settings) ?? pickedLeagueSkin,
     personalSkin: viewerPersonalSkin,
   })
   const leagueCustomSkinFont = leagueCustomSkin ? LEAGUE_CUSTOM_SKIN_COPY[leagueCustomSkin].fontHref : null

@@ -58,7 +58,7 @@ import { usePaidTeamIds } from '@/components/league/dues/PaidBadge'
 import { defaultDailyWaiverSchedule, readDailyWaiverScheduleFromSettings } from '@/lib/waivers/dailyWaiverSchedule'
 import type { CalendarEvent } from '@/lib/core-app/commissioner/calendar'
 import type { CommissionerSnapshotData } from '@/lib/core-app/commissioner/snapshotData'
-import { LeagueSettingsHubView, type HubDirectEditor, type HubInlineEditor, type HubSlots, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
+import { LeagueSettingsHubView, Loading, type HubDirectEditor, type HubInlineEditor, type HubSlots, type HubTabId, type HubViewData } from './LeagueSettingsHubView'
 import { isLeagueEligibleForDispersalDraft } from '@/lib/league/dispersal-draft-eligibility'
 import type { ReactNode } from 'react'
 import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
@@ -89,6 +89,7 @@ type Loadable<T> = T | null | undefined
 const RivalryWeekCard = dynamic(() => import('@/components/league-settings/RivalryWeekCard').then((m) => m.RivalryWeekCard), { ssr: false })
 const StorylineStudio = dynamic(() => import('@/components/core-app/commissioner/StorylineStudio').then((m) => m.StorylineStudio), { ssr: false })
 const JoinRequestsSlot = dynamic(() => import('./JoinRequestsSlot').then((m) => m.JoinRequestsSlot), { ssr: false })
+const ImportedLeagueSkin = dynamic(() => import('@/components/league-settings/ImportedLeagueSkin').then((m) => m.ImportedLeagueSkin), { ssr: false, loading: () => <Loading /> })
 const HubCsvDownload = dynamic(() => import('./HubCsvDownload').then((m) => m.HubCsvDownload), { ssr: false })
 const LeagueRecords = dynamic(() => import('./LeagueRecordsRivalries').then((m) => m.LeagueRecords), { ssr: false })
 const LeagueDocs = dynamic(() => import('./LeagueDocs').then((m) => m.LeagueDocs), { ssr: false })
@@ -559,8 +560,9 @@ export function LeagueSettingsHub({
         leagueVariant: (league.leagueVariant ?? p?.league?.leagueVariant ?? null) as string | null,
         settings: league.settings ?? p?.league?.settings ?? null,
       }),
-      leagueSkin: !native || (p === null && !skinSettings) ? null : !skinSettings ? undefined : {
-        current: readLeagueCustomSkin(skinSettings),
+      leagueSkin: p === null && !skinSettings ? null : !skinSettings ? undefined : {
+        // An imported league is one row per importer: the pick can sit on the commissioner's.
+        current: readLeagueCustomSkin(skinSettings) ?? readLeagueCustomSkin({ af_league_skin: p?.pickedLeagueSkin }),
         art: leagueConceptArtUrl({
           leagueType: (league.leagueType ?? pl.leagueType ?? null) as string | null,
           leagueVariant: (league.leagueVariant ?? pl.leagueVariant ?? null) as string | null,
@@ -640,6 +642,22 @@ export function LeagueSettingsHub({
       ...(canUseCommissionerHub && extraSlots?.commissionerOs ? { commissionerOs: extraSlots.commissionerOs } : {}),
       // Who is waiting on the commissioner for a seat (native leagues: joins happen here, not on a host).
       ...(canUseCommissionerHub && native ? { joinRequests: <JoinRequestsSlot leagueId={leagueId} /> } : {}),
+      // An imported league's rules are the host's; its skin is AllFantasy's, so its commissioner picks one here.
+      ...(!native && canEdit && payload
+        ? {
+            leagueSkin: (
+              <div className="af-core af-lsh-core-host af-league-admin min-w-0">
+                <ImportedLeagueSkin
+                  leagueId={leagueId}
+                  league={{ ...payload.league, settings: payload.settingsSnapshot }}
+                  canEdit={canEdit}
+                  hasAfCommissionerSub={Boolean(payload.hasAfCommissionerSub)}
+                  headingHidden
+                />
+              </div>
+            ),
+          }
+        : {}),
       // Any member, native or imported (the export reads the league's pool either way).
       exportCsv: <HubCsvDownload leagueId={leagueId} />,
       // Any member, any platform: the league's all-time marks and head-to-head records. A guillotine league has
@@ -657,7 +675,7 @@ export function LeagueSettingsHub({
           }
         : {}),
     }),
-    [canUseCommissionerHub, native, leagueId, myTeam, kind, setupDecisions, extraSlots],
+    [canUseCommissionerHub, canEdit, native, leagueId, payload, myTeam, kind, setupDecisions, extraSlots],
   )
 
   return (

@@ -13,6 +13,10 @@ Pirate League is a native weekly head-to-head format for NFL, NBA, MLB, NHL, NCA
    A known next kickoff allows a bench transfer even after lock. The outgoing membership closes at the instant the new one begins. Earlier game locks stay with the original roster, including keepers. On a daily scoring day with no known game time, the original team keeps that day. If the required next schedule is missing, the agreed return is saved and score sync retries the queued transfer after 15 minutes.
 6. Claims do not run in playoffs unless the commissioner enables them. A tie does not create a claim.
 
+   Switched on before the first playoff game, they cover every round. Switched on later, they start with the next round nobody has begun. Locks are closed while playoff steals are off, so finished rounds and the round being played award nothing. The server works out that round when the rule is saved and stores it as `playoffClaimsFrom` with its season. If no round is left, steals begin next season. Switching the rule off and on again works the start out afresh. A steal already awarded stays.
+
+   In the playoffs, locks for the next round open as soon as every game in the current round is final. In a round longer than one week, the next week's locks open once the current week's scores are final. A best-of series pays the team that won the series, using locks from the week it was decided.
+
 ### Reopen a missed steal
 
 When a winner runs out of time, the claim closes and appears under **Missed steals** on the commissioner's Pirate Deck. The winner sees it there too, without the button. **Reopen this steal** needs a reason. It gives the winner a new pick window of the league's usual length. When the next scoring period is close the window is shorter, but a league's window is never cut below two hours. Both managers are notified, and the reason is written to the transaction ledger.
@@ -25,7 +29,7 @@ Reopening is refused when:
 - the final score no longer names that winner
 - the winner has since used every steal the league allows
 - nobody is left who can be taken
-- the season is complete, or steals ended with the regular season. A steal from the last regular-season week can still be reopened until three hours before the first playoff game. When the commissioner lets steals continue in the playoffs, this cutoff does not apply.
+- the season is complete, or steals ended with the regular season. A steal from the last regular-season week can still be reopened until three hours before the first playoff game. When the commissioner lets steals continue in the playoffs, this cutoff does not apply. While playoff steals wait for their first round, reopening waits too.
 
 ### Verify and recover a claim
 

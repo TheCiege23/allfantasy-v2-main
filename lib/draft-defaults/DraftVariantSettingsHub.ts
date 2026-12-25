@@ -6,6 +6,7 @@ import {
   STARTUP_COLLEGE_DRAFT_LABEL,
   STARTUP_COLLEGE_DRAFT_SETTINGS_KEY,
   STARTUP_PRO_DRAFT_LABEL,
+  collegeRoundsAfterLengthChange,
   switchStartupDraftMode,
   type StartupDraftMode,
 } from '@/lib/draft-defaults/startupCollegeDraft'
@@ -354,7 +355,14 @@ async function applyStartupDraftMode(leagueId: string, sessionId: string, to: St
     }),
     prisma.league.update({
       where: { id: leagueId },
-      data: { settings: { ...settings, [STARTUP_COLLEGE_DRAFT_SETTINGS_KEY]: next.state } as never },
+      data: {
+        settings: {
+          ...settings,
+          [STARTUP_COLLEGE_DRAFT_SETTINGS_KEY]: next.state,
+          // An NBA Devy draft changes length with the switch, and the Draft tab reads its length from here.
+          ...(state.format === 'devy' && next.rounds !== session.rounds ? { draft_rounds: next.rounds } : {}),
+        } as never,
+      },
     }),
   ])
 }
@@ -438,7 +446,7 @@ async function syncConfigToSession(leagueId: string, config: Partial<DraftRoomCo
     prisma.draftSession.findFirst({
       where: { leagueId },
       orderBy: CURRENT_DRAFT_SESSION_ORDER,
-      select: { id: true, status: true, draftModeLabel: true, rounds: true },
+      select: { id: true, status: true, draftModeLabel: true, rounds: true, devyConfig: true, c2cConfig: true },
     }),
     getDraftUISettingsForLeague(leagueId),
   ])
@@ -455,7 +463,19 @@ async function syncConfigToSession(leagueId: string, config: Partial<DraftRoomCo
   const data: Record<string, unknown> = { updatedAt: new Date() }
   const combined = session.draftModeLabel === ANNUAL_C2C_DRAFT
   if (!combined && config.draft_type !== undefined) data.draftType = config.draft_type
-  if (!combined && config.rounds !== undefined) data.rounds = Math.max(1, Math.min(50, Math.round(config.rounds)))
+  if (!combined && config.rounds !== undefined) {
+    const rounds = Math.max(1, Math.min(50, Math.round(config.rounds)))
+    data.rounds = rounds
+    // A merged draft's college rounds stay its last ones.
+    if (!session.draftModeLabel) {
+      const devy = session.devyConfig as { devyRounds?: unknown } | null
+      const c2c = session.c2cConfig as { collegeRounds?: unknown } | null
+      const devyRounds = collegeRoundsAfterLengthChange(devy?.devyRounds, session.rounds, rounds)
+      const collegeRounds = collegeRoundsAfterLengthChange(c2c?.collegeRounds, session.rounds, rounds)
+      if (devyRounds) data.devyConfig = { ...devy, devyRounds }
+      if (collegeRounds) data.c2cConfig = { ...c2c, collegeRounds }
+    }
+  }
   const prefersSlowTimer = uiSettings.timerMode === 'soft_pause' || uiSettings.timerMode === 'overnight_pause'
   if (config.timer_seconds !== undefined || config.slow_timer_seconds !== undefined) {
     const preferredTimerSeconds = prefersSlowTimer

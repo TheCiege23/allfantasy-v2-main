@@ -47,7 +47,7 @@ export async function readPirateTradePresentation(leagueId: string, league: Pira
     rules.tradePolicy === 'protected_only' ? pirateScoringPeriod(league, season, prisma) : null,
     keeper && includeKeeperCosts ? projectPirateTradeKeeperCosts(leagueId, season).catch(() => null) : null,
   ])
-  const protectedOnly = Boolean(period && pirateClaimsEnabled(period.week, season.playoffStartWeek, rules) && isProtectionLocked(period.lockAt))
+  const protectedOnly = Boolean(period && pirateClaimsEnabled(period.week, season, rules) && isProtectionLocked(period.lockAt))
   const sets = protectedOnly && period ? await prisma.pirateProtectionSet.findMany({
     where: { seasonId: season.id, week: period.week },
     select: { rosterId: true, playerIds: true, status: true },

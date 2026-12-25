@@ -73,6 +73,14 @@ export async function register(): Promise<void> {
   } catch {
     // Non-fatal; observability must not block startup.
   }
+  // How busy the thread is each minute, and which code was running when it froze (`[loop]` and
+  // `[loop-profile]` in the deploy logs). See lib/observability/freezeRecorder.ts.
+  try {
+    const { startFreezeRecorder } = await import("./lib/observability/freezeRecorder");
+    startFreezeRecorder();
+  } catch {
+    // Non-fatal; observability must not block startup.
+  }
 
   // NOTE: a Decision OS parity telemetry sink was registered here and has been REMOVED.
   // It never took effect. Next.js bundles instrumentation.ts separately from route handlers,
