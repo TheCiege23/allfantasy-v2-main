@@ -314,7 +314,11 @@ describe('getSeasonOutlook', () => {
   })
 
   it('🛑 keeps serving other visitors while it simulates', async () => {
-    /* Ask for the count of event-loop passes from when the first simulation is under way to the end. */
+    /*
+     * Count the event loop's passes from the first reading of the clock, when a simulation starts, to the last. The
+     * clock moves 1 ms each time it is read, so a turn holds the same work on any machine; with the real one this
+     * was a test of how fast the machine is, and a quick one failed it.
+     */
     let passes = 0
     let running = true
     const visitors = (async () => {
@@ -323,14 +327,13 @@ describe('getSeasonOutlook', () => {
         passes += 1
       }
     })()
-    const started = performance.now()
-    await getSeasonOutlook('me', [LEAGUE], 'L1')
-    const took = performance.now() - started
+    const readings: number[] = []
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => readings.push(passes))
+    await getSeasonOutlook('me', [LEAGUE], 'L1').finally(() => clock.mockRestore())
     running = false
     await visitors
-    /* Turns are about 10 ms. Half that many passes is a pause at least every 20 ms, not one long block. */
-    expect(took).toBeGreaterThan(40)
-    expect(passes).toBeGreaterThan(took / 20)
+    /* Turns are about 10 ms. A pass at least every 20 ms, not one long block. */
+    expect(readings.at(-1)! - readings[0]!).toBeGreaterThan(readings.length / 20)
   })
 
   it('only builds the roster focus for the league on screen', async () => {

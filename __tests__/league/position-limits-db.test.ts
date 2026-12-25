@@ -109,6 +109,9 @@ describe.skipIf(!enabled)('position limits, from the commissioner’s save to ev
   afterAll(async () => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
+    // The later tests in this job share the database, and a draft's player list is saved for five minutes: left here,
+    // these few players are all the next football draft finds.
+    await prisma?.sportsPlayer.deleteMany({ where: { sport: 'NFL', source: 'test', name: { contains: ` ${tag} ` } } })
     await prisma?.$disconnect()
   })
 
