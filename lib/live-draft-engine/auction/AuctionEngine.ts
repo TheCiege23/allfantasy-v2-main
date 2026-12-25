@@ -39,6 +39,10 @@ import { loadDraftPositionRule } from '@/lib/live-draft-engine/draftPositionLimi
 import { recordAuctionBid } from '@/lib/live-draft-engine/auction/auctionBidLog'
 import { resolveStoredPickHeadshot } from '@/lib/draft-room/storedPickHeadshot'
 import { loadLeagueRosteredPlayers, rosteredHolder } from '@/lib/live-draft-engine/rosteredPlayerGuard'
+import { createDraftCollegeRight } from '@/lib/devy/nbaDraftRights'
+import { openStartupFollowUpDraftInTransaction } from '@/lib/draft-defaults/startupFollowUpDraft'
+import { auctionBoardOf, auctionNominationRefusal, auctionSideOf, auctionSideRefusal, auctionSideRoom, type AuctionSeatSides } from './auctionSeatSides'
+import { auctionCollegePlayerHeld, auctionCollegePlayerRefusal, loadAuctionSeatSides, withAuctionSides } from './auctionSeatSidesData'
 
 const DEFAULT_BUDGET = 200
 const DEFAULT_MIN_BID = 1
@@ -184,6 +188,11 @@ export function getMinNextBid(auctionState: AuctionState | null, minIncrement: n
   return current + minIncrement
 }
 
+/** The lot with the side its player is on. A nomination saves it; one that was open before it did is looked up here. */
+async function lotWithSide(sides: AuctionSeatSides, lot: AuctionNomination): Promise<AuctionNomination> {
+  return lot.assetType ? lot : (await withAuctionSides(sides, [lot]))[0]!
+}
+
 /**
  * Nomination core — runs under withAuctionLock; not exported directly.
  */
@@ -222,6 +231,9 @@ async function _nominatePlayerCore(
   const season = await loadSeasonDraftContext(leagueId)
   if (season && seasonDraftSessionError(season, session)) return { success: false, error: 'The auction session differs from its frozen tournament rules.' }
   if (season && options?.autoMinimumBid && !timerHasExpired(session.timerEndAt, new Date())) return { success: false, error: 'The nomination clock has not expired.' }
+  // A Devy or C2C startup fills pro spots and college seats, and a team wins no more of either than it has.
+  const sides = season ? null : await loadAuctionSeatSides(leagueId, session)
+  if (sides) nomination = (await withAuctionSides(sides, [nomination]))[0]!
   const nominationOrder = getAuctionNominationOrder(slotOrder, state)
   const nominationIndex = season ? nextSeasonNominator(slotOrder, state?.nominationOrderIndex ?? 0, session.picks, session.rounds, getBudgetsFromSession(session), config.minBid) : normalizeNominationIndex(state?.nominationOrderIndex ?? 0, nominationOrder.length)
   if (nominationIndex === null) return { success: false, error: 'No eligible nominator remains. Review roster and budget readiness.' }
@@ -265,6 +277,12 @@ async function _nominatePlayerCore(
     return { success: false, error: 'Player already drafted' }
   }
 
+  if (sides) {
+    const refusal = auctionNominationRefusal(sides, auctionBoardOf(session), slotOrder.map((entry) => entry.rosterId), nominatorRosterId, auctionSideOf(nomination))
+      ?? await auctionCollegePlayerRefusal(leagueId, sides, nomination)
+    if (refusal) return { success: false, error: refusal }
+  }
+
   const bidTimerEndAt = computeTimerEndAt(config.bidTimerSeconds)
   /*
    * Nominating a player is the nominator's opening bid at the league minimum ($1 by default), so a
@@ -287,6 +305,7 @@ async function _nominatePlayerCore(
       team: nomination.team ?? null,
       playerId: nomination.playerId ?? null,
       byeWeek: nomination.byeWeek ?? null,
+      ...(sides ? { assetType: nomination.assetType } : {}),
     },
     currentBid: openingBid,
     currentBidderRosterId: openingBid ? nominatorRosterId : null,
@@ -397,6 +416,13 @@ async function _placeBidCore(
   if (rosterSlotsRemaining <= 0) {
     return { success: false, error: 'Roster is full' }
   }
+  const season = await loadSeasonDraftContext(leagueId)
+  const sides = season ? null : await loadAuctionSeatSides(leagueId, session)
+  if (sides) {
+    const side = auctionSideOf(await lotWithSide(sides, state.currentNomination))
+    const refusal = auctionSideRefusal(sides, side, auctionSideRoom(sides, auctionBoardOf(session), rosterId)[side])
+    if (refusal) return { success: false, error: refusal }
+  }
 
   const overPosition = await auctionPositionRefusal(leagueId, session, rosterId, state.currentNomination.position)
   if (overPosition) return { success: false, error: overPosition }
@@ -440,7 +466,6 @@ async function _placeBidCore(
       updatedAt: new Date(),
     },
   }
-  const season = await loadSeasonDraftContext(leagueId)
   if (season && seasonDraftSessionError(season, session)) return { success: false, error: 'The auction session differs from its frozen tournament rules.' }
   if (season) {
     const changed = await prisma.$transaction(async tx => {
@@ -534,6 +559,16 @@ async function _resolveAuctionWinCore(
   const totalPicks = season ? session.rounds * teamCount : auctionLotsToComplete(session)
   const picksCount = season ? session.picks.filter(p => p.playerName.trim() && p.position.trim()).length : session.picks.length
 
+  /*
+   * A Devy or C2C startup: nobody wins a player his side has no seat for, however the bid got there, and a college player
+   * a team came to hold while he was on the block goes to nobody.
+   */
+  const sides = season ? null : await loadAuctionSeatSides(leagueId, session)
+  const nomination = sides ? await lotWithSide(sides, state.currentNomination) : state.currentNomination
+  const side = auctionSideOf(nomination)
+  const winnable = !sides || !(await auctionCollegePlayerHeld(leagueId, nomination))
+  const hasSeat = (rosterId: string) => winnable && (!sides || auctionSideRoom(sides, auctionBoardOf(session), rosterId)[side] > 0)
+
   let winnerRosterId = state.currentBidderRosterId
   let amount = state.currentBid
   if (winnerRosterId && amount > 0) {
@@ -543,7 +578,7 @@ async function _resolveAuctionWinCore(
     const rosterSlotsRemaining = auctionRosterSpotsRemaining(session, winnerRosterId, winnerPicks)
     const seasonError = await validateSeasonDraftPlayer(leagueId, winnerRosterId, session.picks, state.currentNomination)
     if (seasonError) return { success: false, error: seasonError }
-    const stillValid = Number.isSafeInteger(amount) && canPlaceAuctionBid({
+    const stillValid = Number.isSafeInteger(amount) && hasSeat(winnerRosterId) && canPlaceAuctionBid({
       budget: winnerBudget,
       bid: amount,
       rosterSlotsRemaining,
@@ -565,7 +600,7 @@ async function _resolveAuctionWinCore(
     const nominator = order[normalizeNominationIndex(state.nominationOrderIndex, order.length)]
     if (nominator) {
       const budgets = getBudgetsFromSession(session)
-      const affordable = canPlaceAuctionBid({
+      const affordable = hasSeat(nominator.rosterId) && canPlaceAuctionBid({
         budget: budgets[nominator.rosterId] ?? 0,
         bid: config.minBid,
         rosterSlotsRemaining: auctionRosterSpotsRemaining(session, nominator.rosterId, session.picks.filter((pick) => pick.rosterId === nominator.rosterId).length),
@@ -595,7 +630,6 @@ async function _resolveAuctionWinCore(
   }
   const sold = Boolean(winnerRosterId && amount > 0)
   const shouldCompleteAfterResolution = picksCount + (sold ? 1 : 0) >= totalPicks
-  const nomination = state.currentNomination
   const playerImageUrl = sold && season ? await resolveStoredPickHeadshot({
     sport: session.sportType, leagueId, playerId: nomination.playerId ?? null,
     playerName: nomination.playerName, team: nomination.team ?? null,
@@ -621,6 +655,7 @@ async function _resolveAuctionWinCore(
     currentBidYears: undefined,
   }
 
+  let followUpDraft = false
   try { await prisma.$transaction(async (tx) => {
     const claimed = await tx.draftSession.updateMany({
       where: { id: session.id, version: session.version, status: 'in_progress', ...(!force ? { timerEndAt: { lte: now } } : {}) },
@@ -638,9 +673,14 @@ async function _resolveAuctionWinCore(
       const slot = ((overall - 1) % teamCount) + 1
 
       const archived = await recordArchiveEvent(tx, session, 'selection', { overall, nextOverall: overall + 1, winnerRosterId, amount }, now)
+      // Held as a right from the sale, in the same transaction, so undo and reset give him back with the pick.
+      const draftCollegeRightsId = sides && side === 'college' && nomination.playerId
+        ? await createDraftCollegeRight(tx, { leagueId, rosterId: winnerRosterId, playerId: nomination.playerId, assetType: sides.collegeAsset })
+        : null
       const pick = await tx.draftPick.create({
         data: {
           sessionId: session.id,
+          ...(sides ? { assetType: nomination.assetType } : {}),
           sportType: (session as any).sportType ?? null,
           overall,
           round,
@@ -656,7 +696,7 @@ async function _resolveAuctionWinCore(
           source: 'user',
           amount,
           pickedAt: now,
-          pickMetadata: json({ archive: { eventId: archived.eventId, context: archived.context, timing: archived.selected, clockAllowanceSeconds: session.timerSeconds, selectionRosterId: winnerRosterId, auctionBudgetPerTeam: session.auctionBudgetPerTeam ?? DEFAULT_BUDGET, auctionEvidence: { version: 'auction-award-v1', capturedAt: now.toISOString(), rosterId: winnerRosterId, budgetBefore: budgets[winnerRosterId], slotsRemaining: auctionRosterSpotsRemaining(session, winnerRosterId, session.picks.filter(p => p.rosterId === winnerRosterId).length), minimumBid: config.minBid } } }),
+          pickMetadata: json({ ...(draftCollegeRightsId ? { draftCollegeRightsId } : {}), archive: { eventId: archived.eventId, context: archived.context, timing: archived.selected, clockAllowanceSeconds: session.timerSeconds, selectionRosterId: winnerRosterId, auctionBudgetPerTeam: session.auctionBudgetPerTeam ?? DEFAULT_BUDGET, auctionEvidence: { version: 'auction-award-v1', capturedAt: now.toISOString(), rosterId: winnerRosterId, budgetBefore: budgets[winnerRosterId], slotsRemaining: auctionRosterSpotsRemaining(session, winnerRosterId, session.picks.filter(p => p.rosterId === winnerRosterId).length), minimumBid: config.minBid } } }),
         },
       })
 
@@ -701,7 +741,8 @@ async function _resolveAuctionWinCore(
     }
     if (shouldCompleteAfterResolution && !season) {
       await recordArchiveEvent(tx, { ...session, status: 'completed' }, 'complete', {}, now)
-      await enqueueFinalization(tx, leagueId, session.id)
+      followUpDraft = await openStartupFollowUpDraftInTransaction(tx, leagueId, session)
+      if (!followUpDraft) await enqueueFinalization(tx, leagueId, session.id)
     }
   }, config.salaryCapStartup ? { isolationLevel: 'Serializable', timeout: 20_000 } : undefined) } catch (error) {
     if (error instanceof AuctionContractRefused) return { success: false, error: error.message }
@@ -709,15 +750,22 @@ async function _resolveAuctionWinCore(
       return { success: false, error: 'Auction or salary commitments changed. Reload and retry.' }
     }
     if (error instanceof Error && error.message === 'AUCTION_STALE') return { success: false, error: 'Auction changed. Reload and retry.' }
+    // A team came to hold this college player between the check above and the sale: the next try passes him.
+    if (sides && (error as { status?: unknown } | null)?.status === 409) return { success: false, error: 'Auction changed. Reload and retry.' }
     throw error
   }
 
-
   if (!season && shouldCompleteAfterResolution) {
-    // The final sale is committed; the shared finalizer mirrors picks into the season rosters.
+    // The final sale is committed; the shared finalizer mirrors picks into the season rosters. A startup with a second
+    // draft puts this board on the rosters now, and its season waits for that draft.
     try {
-      const { runPostDraftFinalizationArtifacts } = await import('@/lib/live-draft-engine/postDraftFinalizeArtifacts')
-      await runPostDraftFinalizationArtifacts(leagueId, session.id)
+      if (followUpDraft) {
+        const { finalizeRosterAssignments } = await import('@/lib/live-draft-engine/RosterAssignmentService')
+        await finalizeRosterAssignments(leagueId, session.id)
+      } else {
+        const { runPostDraftFinalizationArtifacts } = await import('@/lib/live-draft-engine/postDraftFinalizeArtifacts')
+        await runPostDraftFinalizationArtifacts(leagueId, session.id)
+      }
     } catch (error) {
       console.error('[auction] post-draft finalization pending', { leagueId, error: String(error) })
     }
