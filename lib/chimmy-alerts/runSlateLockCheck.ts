@@ -230,7 +230,7 @@ export async function runSlateLockCheck(
       )
       const found = kept.map((c) => c.check)
 
-      const message = renderSlateLock(found, slate, now, inSlate)
+      const message = renderSlateLock(found, slate, now, inSlate, settings.language)
       if (!message) {
         tally('clean')
         continue
@@ -255,7 +255,7 @@ export async function runSlateLockCheck(
         title: message.title,
         body: message.body,
         actionHref: message.actionHref,
-        actionLabel: 'Ask Chimmy',
+        actionLabel: message.actionLabel,
         leagueId: found.length === 1 ? found[0]!.leagueId : null,
         // High: it is the last useful moment, and quiet hours let a high alert through only when the
         // user allowed critical ones — the dispatcher's rule, not this file's.
@@ -270,7 +270,7 @@ export async function runSlateLockCheck(
           leagueIds: found.map((f) => f.leagueId),
         },
         dedupePrefix,
-        smsBody: 'Your lineup has a fix to make before lock. Open AllFantasy to review it.',
+        smsBody: message.smsBody,
         skipChannels: { email: true, push: Boolean(channels?.disablePush) },
       })
       tally('sent')

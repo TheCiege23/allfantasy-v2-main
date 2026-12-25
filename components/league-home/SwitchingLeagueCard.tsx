@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { ConfirmHostCommissioner, HostCommissionerOnly, type HostCommissionerNames } from './HostCommissionerOnly'
 
 /**
  * A switching league (lib/league/switching): an imported league AllFantasy takes over mid-season.
@@ -18,6 +19,10 @@ export type SwitchingState = {
   seasonInProgress?: boolean
   platformLabel?: string | null
   isHeadCommissioner?: boolean
+  /** The platform names someone else as the commissioner: who can move this league instead of the viewer. */
+  onlyCommissioner?: HostCommissionerNames | null
+  /** The import stored no commissioner, so "Make it official" asks the viewer to say they are. */
+  confirmCommissioner?: boolean
   myTeam?: { name: string; switched: boolean } | null
   teams?: Array<{ name: string; manager: string | null; switched: boolean }> | null
   invitePath?: string | null
@@ -83,14 +88,18 @@ export function SwitchingLeagueCommissionerView({ leagueId, state, onChanged }: 
   const platform = state.platformLabel ?? 'your old platform'
   const origin = useOrigin()
   const [confirming, setConfirming] = useState(false)
+  const [isCommissioner, setIsCommissioner] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const post = async (path: string) => {
+  const post = async (path: string, answer?: { confirmCommissioner: true }) => {
     setBusy(true)
     setError(null)
     try {
-      const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/switching${path}`, { method: 'POST' })
+      const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/switching${path}`, {
+        method: 'POST',
+        ...(answer ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(answer) } : {}),
+      })
       const body = (await res.json().catch(() => ({}))) as { error?: string }
       if (!res.ok) setError(body.error ?? 'That did not work. Try again.')
       else onChanged()
@@ -101,9 +110,10 @@ export function SwitchingLeagueCommissionerView({ leagueId, state, onChanged }: 
       setConfirming(false)
     }
   }
-  const makeOfficial = () => post('')
+  const makeOfficial = () => post('', state.confirmCommissioner ? { confirmCommissioner: true } : undefined)
   const endSwitching = () => post('/end')
 
+  if (!state.official && state.onlyCommissioner) return <HostCommissionerOnly who={state.onlyCommissioner} />
   if (!state.official) {
     return (
       <section className={cardClass} data-testid="switching-league-card" data-status="not-official">
@@ -118,10 +128,13 @@ export function SwitchingLeagueCommissionerView({ leagueId, state, onChanged }: 
           <li>Teams still on {platform} set their lineups and adds there. A trade needs both teams switched.</li>
         </ul>
         {error ? <p className="mt-3 text-xs font-bold text-rose-300" role="alert">{error}</p> : null}
+        {confirming && state.confirmCommissioner ? (
+          <ConfirmHostCommissioner platformLabel={platform} checked={isCommissioner} onChange={setIsCommissioner} />
+        ) : null}
         <div className="mt-4 flex flex-wrap gap-2">
           {confirming ? (
             <>
-              <button type="button" className={buttonClass} disabled={busy} onClick={makeOfficial}>
+              <button type="button" className={buttonClass} disabled={busy || (state.confirmCommissioner === true && !isCommissioner)} onClick={makeOfficial}>
                 {busy ? 'Making it official…' : 'Yes, make it official'}
               </button>
               <button type="button" className={quietButtonClass} disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
@@ -178,7 +191,8 @@ export function SwitchingLeagueCommissionerView({ leagueId, state, onChanged }: 
           {teamList(still, 'switching-still-copying')}
           {message ? <div className="mt-3"><CopyButton text={message} label="Copy a message to send them" /></div> : null}
           {error ? <p className="mt-3 text-xs font-bold text-rose-300" role="alert">{error}</p> : null}
-          <div className="mt-4 flex flex-wrap gap-2">
+          {/* Ending the switch is for whoever may make it, so nobody is offered a button the server refuses. */}
+          {state.onlyCommissioner ? null : <div className="mt-4 flex flex-wrap gap-2">
             {confirming ? (
               <>
                 <p className="w-full text-xs leading-5 text-white/60">
@@ -194,7 +208,7 @@ export function SwitchingLeagueCommissionerView({ leagueId, state, onChanged }: 
             ) : (
               <button type="button" className={quietButtonClass} onClick={() => setConfirming(true)}>Everyone&apos;s here</button>
             )}
-          </div>
+          </div>}
         </>
       )}
     </section>

@@ -20,6 +20,7 @@ const OUTCOME_LABEL_ES: Record<string, string> = {
   player_no_longer_available: 'No concedida: jugador ya fichado',
   blocked_by_lineup_lock: 'Bloqueada: alineación cerrada',
   blocked_by_ir_taxi_devy_violation: 'Bloqueada: IR / taxi / devy',
+  blocked_by_position_limit: 'Bloqueada: límite de posición',
   failed: 'No concedida',
 }
 

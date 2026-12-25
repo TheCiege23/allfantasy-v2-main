@@ -96,6 +96,24 @@
   color: var(--dyn-gold-soft, #F3D79F);
 }
 
+/* Send, polls and the other filled controls: the league's gold, as in the main chat window. af-comms.css
+ * sets these for /core's shell, which this page is not. Four names deep to outrank its light-mode block. */
+[data-dynasty-background=true] .af-cm.af-cm-embed[data-mode] {
+  --cm-a: var(--dyn-gold-soft, #F3D79F);
+  --cm-b: var(--dyn-gold, #D4A24C);
+  --cm-on: var(--dyn-ink, #0B0F17);
+}
+/* Light mode: the room stays a dark picture, so the words that sit on it (names, times, the day) keep
+ * the light ink. The message box, the search pill and polls are white cards and keep the dark one. */
+html[data-mode='light'] [data-dynasty-background=true] [data-testid=league-chat-conversation] :is(.af-cm-msg-author, .af-cm-meta, .af-cm-seenby, .af-cm-day) {
+  --text: var(--dyn-text, #E8ECF2);
+  --text2: var(--dyn-text2, #C3CAD5);
+  --muted: var(--dyn-text2, #C3CAD5);
+  --faint: var(--dyn-faint, #9AA4B2);
+  --line2: var(--dyn-line, #2A3345);
+}
+html[data-mode='light'] [data-dynasty-background=true] [data-testid=league-chat-conversation] summary.af-cm-mute { color: var(--dyn-text2, #C3CAD5); }
+
 /* Bubbles: theirs on the rail colour, yours a teal tint, Chimmy on the vault.
  * Theirs are painted by af-comms.css from `--af-bubble-in` (a high-specificity :not()/:has() rule),
  * so the dynasty colours are set as that variable per row rather than fought with specificity. */
@@ -109,8 +127,11 @@
 }
 [data-dynasty-background=true] .af-cm-bubble { color: var(--dyn-text, #E8ECF2); }
 [data-dynasty-background=true] .af-cm-row[data-chimmy='true'] .af-cm-bubble { color: var(--dyn-text2, #C3CAD5); box-shadow: none; }
+/* The tint is mixed into the ink, not laid over the page: in light mode a DM's ground is near white,
+ * and a see-through tint there left light words on it. On the dark room it is the same colour. */
 [data-dynasty-background=true] .af-cm-row[data-mine='true'] .af-cm-bubble {
-  background: rgba(45, 212, 191, 0.16);
+  background: color-mix(in srgb, var(--dyn-teal, #2DD4BF) 16%, var(--dyn-ink, #0B0F17));
+  box-shadow: none;
   color: var(--dyn-text, #E8ECF2);
 }
 [data-dynasty-background=true] .af-cm-avatar { background: var(--dyn-line, #2A3345); box-shadow: none; }

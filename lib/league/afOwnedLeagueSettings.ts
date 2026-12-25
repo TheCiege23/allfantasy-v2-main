@@ -93,6 +93,7 @@ export const AF_OWNED_LEAGUE_SETTINGS_KEYS = [
   'constitution_amendments', // ditto — every amendment, its vote and its status
 
   // ── AllFantasy commissioner tools and their state ─────────────────────────
+  'health_history', // lib/league-health/healthMeter.ts — the weekly health scores behind the trend line and the My Leagues badge
   'commissioner_ratings', // /api/leagues/[id]/commissioner-rating
   'last_rating_prompt_season', // lib/commissioner/CommissionerRatingTrigger.ts
   'commissionerLastResetAt', // /api/commissioner/leagues/[id]/reset

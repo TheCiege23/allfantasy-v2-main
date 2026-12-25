@@ -2,6 +2,9 @@
 
 import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { ArrowLeftRight } from 'lucide-react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
+import { leagueMoveMessages } from '@/lib/core-app/messages/chatActivity'
 import { MessageTime } from './MessageTime'
 import { initialsFor, safeAvatarUrl } from './chatLayout'
 import { describeMove, moveActor, moveVerb, type LeagueMove, type LeagueMovePlayer } from '@/lib/league-chat/leagueMoves'
@@ -14,10 +17,11 @@ import { describeMove, moveActor, moveVerb, type LeagueMove, type LeagueMovePlay
  * Drawn through ChatMessageList's `renderSystem`: no bubble, and nothing to react to, reply to or pin.
  */
 export function LeagueMoveCard({ move }: { move: LeagueMove }) {
+  const { language } = useOptionalLanguage()
   const avatar = safeAvatarUrl(move.avatarUrl)
   return (
     /* A group, not an article: in this list `article` means a message you can act on (react, reply, pin). */
-    <div role="group" className="af-cm-move" data-kind={move.kind} aria-label={describeMove(move)}>
+    <div role="group" className="af-cm-move" data-kind={move.kind} aria-label={describeMove(move, language)}>
       <header className="af-cm-move-head">
         <span className="af-cm-move-av" aria-hidden>
           {move.kind === 'trade' ? (
@@ -29,7 +33,7 @@ export function LeagueMoveCard({ move }: { move: LeagueMove }) {
           )}
         </span>
         <p className="af-cm-move-title">
-          <strong>{moveActor(move)}</strong> {moveVerb(move)}
+          <strong>{moveActor(move, language)}</strong> {moveVerb(move, language)}
         </p>
         <MessageTime value={move.occurredAt} />
       </header>
@@ -57,6 +61,7 @@ function MoveBody({ move }: { move: LeagueMove }) {
  * evidence of which side a player went to.
  */
 function TradeBody({ move }: { move: LeagueMove }) {
+  const m = useMessages(leagueMoveMessages)
   const groups = new Map<string, LeagueMovePlayer[]>()
   const unplaced: LeagueMovePlayer[] = []
   for (const p of move.adds) {
@@ -70,7 +75,7 @@ function TradeBody({ move }: { move: LeagueMove }) {
     <div className="af-cm-move-trade">
       {[...groups].map(([team, players]) => (
         <section key={team} className="af-cm-move-side">
-          <p className="af-cm-move-side-name">{team} gets</p>
+          <p className="af-cm-move-side-name">{m.gets(team)}</p>
           <ul className="af-cm-move-list">
             {players.map((p) => (
               <PlayerRow key={p.id} player={p} sign="+" />
@@ -80,7 +85,7 @@ function TradeBody({ move }: { move: LeagueMove }) {
       ))}
       {unplaced.length ? (
         <section className="af-cm-move-side">
-          {groups.size ? <p className="af-cm-move-side-name">Also in this trade</p> : null}
+          {groups.size ? <p className="af-cm-move-side-name">{m.alsoInTrade}</p> : null}
           <ul className="af-cm-move-list">
             {unplaced.map((p) => (
               <PlayerRow key={p.id} player={p} sign="+" />
@@ -88,17 +93,18 @@ function TradeBody({ move }: { move: LeagueMove }) {
           </ul>
         </section>
       ) : null}
-      {move.picks.length ? <p className="af-cm-move-picks">Picks: {move.picks.join(', ')}</p> : null}
+      {move.picks.length ? <p className="af-cm-move-picks">{m.picks(move.picks.join(', '))}</p> : null}
     </div>
   )
 }
 
 function PlayerRow({ player, sign, bid }: { player: LeagueMovePlayer; sign: '+' | '−'; bid?: number | null }) {
+  const m = useMessages(leagueMoveMessages)
   const photo = safeAvatarUrl(player.imageUrl)
   const meta = [player.position, player.team].filter(Boolean).join(' · ')
   return (
     <li className="af-cm-move-row" data-sign={sign === '+' ? 'add' : 'drop'}>
-      <span className="af-cm-move-sign" aria-label={sign === '+' ? 'Added' : 'Dropped'}>
+      <span className="af-cm-move-sign" aria-label={sign === '+' ? m.added : m.dropped}>
         {sign}
       </span>
       <span className="af-cm-move-photo" aria-hidden>

@@ -32,7 +32,7 @@ const state = {
   account: { status: 'unauthenticated', source: 'none' } as { status: 'admin' | 'forbidden' | 'unauthenticated'; source: string; user?: { id?: string; email?: string } },
   role: 'commissioner',
   live: {} as Record<string, SourceSnapshot | null>,
-  league: { platform: 'sleeper', platformLeagueId: 'pid-real-123456', sport: 'NFL', season: 2026 } as { platform: string; platformLeagueId: string | null; sport: string; season: number },
+  league: { platform: 'sleeper', platformLeagueId: 'pid-real-123456', sport: 'NFL', season: 2026 } as { platform: string; platformLeagueId: string | null; sport: string; season: number; settings?: unknown },
   games: [] as GameRow[],
   scores: [] as ScoreRow[],
   liveGameIds: [] as string[],
@@ -149,8 +149,10 @@ import { buildDemoLeagueView } from '@/lib/demo-league/view'
 import {
   QUIET_FRAME_INTERVAL_MS,
   WEEK_CLOSES_AFTER_LAST_KICKOFF_MS,
+  LAST_GAME_LENGTH_MS,
   activeRecordingWeek,
   buildWeekFrame,
+  lastLeagueWeek,
   mergeFixtures,
   momentToSnapshot,
   parseRecording,
@@ -426,9 +428,36 @@ describe('which week a recording is on', () => {
     expect(activeRecordingWeek({ fromWeek: 8, toWeek: 9 }, windows, T0)).toEqual({ kind: 'unknown' })
   })
 
-  it('offers only weeks that are not over', () => {
+  it('offers only weeks with games left to play, though a running recording goes on through stat corrections', () => {
     expect(recordableWeeks(windows, T0)).toEqual([4, 5])
+    const lastKickoff4 = windows[0]!.lastKickoff.getTime()
+    // Monday night, during the last game: still worth starting.
+    expect(recordableWeeks(windows, new Date(lastKickoff4 + LAST_GAME_LENGTH_MS))).toEqual([4, 5])
+    // Tuesday: the football is over, so week 4 is no longer offered, but a recording of it still runs.
+    const tuesday = new Date(lastKickoff4 + LAST_GAME_LENGTH_MS + 1)
+    expect(recordableWeeks(windows, tuesday)).toEqual([5])
+    expect(activeRecordingWeek(rec, windows, tuesday)).toEqual({ kind: 'week', week: 4 })
     expect(recordableWeeks(windows, new Date(closes4 + 1))).toEqual([5])
+  })
+
+  it('does not offer an NFL week the fantasy league does not play', () => {
+    expect(recordableWeeks(windows, T0, 4)).toEqual([4])
+    expect(recordableWeeks(windows, T0, 5)).toEqual([4, 5])
+    // A league that does not say when it ends hides nothing.
+    expect(recordableWeeks(windows, T0, null)).toEqual([4, 5])
+  })
+
+  it('reads when a Sleeper league ends from its own playoff settings', () => {
+    const six = { playoff_start_week: 15, playoff_team_count: 6 }
+    expect(lastLeagueWeek({ ...six, playoff_round_type: 0 })).toBe(17)
+    expect(lastLeagueWeek(six)).toBe(17)
+    expect(lastLeagueWeek({ playoff_week_start: '15', playoff_teams: '4' })).toBe(16)
+    // A two-week final, and two weeks a round.
+    expect(lastLeagueWeek({ playoff_start_week: 15, playoff_teams: 6, playoff_round_type: 1 })).toBe(18)
+    expect(lastLeagueWeek({ playoff_start_week: 14, playoff_teams: 4, playoff_round_type: 2 })).toBe(17)
+    for (const silent of [null, undefined, 'x', [], {}, { playoff_start_week: 15 }, { playoff_teams: 6 }, { playoff_start_week: 0, playoff_teams: 6 }, { playoff_start_week: 15, playoff_teams: 1 }]) {
+      expect(lastLeagueWeek(silent), JSON.stringify(silent)).toBeNull()
+    }
   })
 
   it('reads an unreadable switch as off', () => {
@@ -768,6 +797,23 @@ describe('/api/admin/demo-league — recording', () => {
     expect(espn.status).toBe(409)
     expect(await errorOf(espn)).toContain('Sleeper NFL')
     expect(config.has(RECORDING_KEY)).toBe(false)
+  })
+
+  it('neither offers nor accepts a week after the league’s own season', async () => {
+    setSource()
+    const before = state.league
+    state.league = { ...before, settings: { playoff_start_week: 4, playoff_teams: 2, playoff_round_type: 0 } } // ends in week 4
+    try {
+      const { POST, GET } = await route()
+      expect(((await (await GET()).json()) as Overview).recording?.recordableWeeks).toEqual([4])
+      const refused = await POST(req('POST', { record: { fromWeek: 4, toWeek: 5 } }))
+      expect(refused.status).toBe(409)
+      expect(await errorOf(refused)).toMatch(/part of this league’s season.*Weeks that can still be recorded: 4\./)
+      expect(config.has(RECORDING_KEY)).toBe(false)
+      expect((await POST(req('POST', { record: { fromWeek: 4, toWeek: 4 } }))).status).toBe(200)
+    } finally {
+      state.league = before
+    }
   })
 
   it('stops on request and keeps what was recorded, which the screen lists as counts', async () => {

@@ -10,6 +10,7 @@ import { postUntouchedRecapDrafts } from '@/lib/recap-review/recapReviewService'
 import { withSyncJobRun } from '@/lib/production-health/syncJobRunTelemetry'
 import { runScheduledAiCommissionerAlerts } from '@/lib/ai-commissioner/scheduledAlertsBatch'
 import { runLeagueHealthAlerts } from '@/lib/league-health/healthAlerts'
+import { recordImportedHealthPoints } from '@/lib/league-health/importedHealthPoints'
 import { scanImportedLeaguesForTanking } from '@/lib/integrity/scanImportedTanking'
 import { runWeeklyCommishDigests } from '@/lib/commissioner-workspace/weeklyDigest'
 import { runSalaryCapNotificationSweep } from '@/lib/salary-cap/capNotifications'
@@ -109,6 +110,7 @@ export async function GET(request: Request) {
    * The scan runs FIRST on purpose: reports package what the scan has just refreshed, so running
    * them in the other order would generate this week's digest from last night's picture.
    */
+  const startedAt = Date.now()
   const outcome = await withSyncJobRun(
     { jobName: JOB, trigger: 'cron' },
     async () => {
@@ -188,7 +190,20 @@ export async function GET(request: Request) {
         console.error('[cron-commissioner] weekly digest failed:', toErrorMessage(e))
         return { day: true, weekKey: '', candidates: 0, sent: 0, quiet: 0, alreadySent: 0, failed: 1 }
       })
-      return { ...workspace, reports, recipes, recapDrafts, aiAlerts, importedTanking, healthAlerts, salaryCap, digest }
+      /*
+       * The weekly health score for imported leagues (lib/league-health/importedHealthPoints.ts, 2026-12-25): what the
+       * My Leagues badge shows for a Sleeper, ESPN or Yahoo league you run. Saves a number and sends nothing, so it
+       * runs after the digest and takes only the time that is left: the caller hangs up at 300 seconds, and a league
+       * not reached today is still due tomorrow.
+       */
+      const importedHealth = await recordImportedHealthPoints({
+        leagueId,
+        budgetMs: Math.min(60_000, 230_000 - (Date.now() - startedAt)),
+      }).catch((e) => {
+        console.error('[cron-commissioner] imported league health failed:', toErrorMessage(e))
+        return { due: 0, scored: 0, withheld: 0, failed: 1, ranOut: false }
+      })
+      return { ...workspace, reports, recipes, recapDrafts, aiAlerts, importedTanking, healthAlerts, salaryCap, digest, importedHealth }
     },
     (r) => ({
       rowsRead: r.discovered,
@@ -224,6 +239,11 @@ export async function GET(request: Request) {
         healthAlertsChecked: r.healthAlerts.checked,
         healthAlertsSent: r.healthAlerts.alerted,
         healthAlertsFailed: r.healthAlerts.failed,
+        importedHealthDue: r.importedHealth.due,
+        importedHealthScored: r.importedHealth.scored,
+        importedHealthWithheld: r.importedHealth.withheld,
+        importedHealthFailed: r.importedHealth.failed,
+        importedHealthRanOut: r.importedHealth.ranOut,
         salaryCapLeagues: r.salaryCap.leagues,
         salaryCapOverCap: r.salaryCap.overCap,
         salaryCapExpiring: r.salaryCap.expiring,

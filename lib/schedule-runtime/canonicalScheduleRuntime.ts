@@ -196,6 +196,8 @@ function positiveInt(value: unknown): number | null {
 }
 
 function finiteScore(value: unknown): number | null {
+  // `Number(null)` is 0, and an unplayed game has no score.
+  if (value == null) return null
   const parsed = Number(value)
   return Number.isFinite(parsed) ? parsed : null
 }

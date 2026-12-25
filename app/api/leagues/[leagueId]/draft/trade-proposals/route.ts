@@ -9,7 +9,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { canAccessLeagueDraft, getCurrentUserRosterIdForLeague } from '@/lib/live-draft-engine/auth'
 import { getDraftSessionByLeague } from '@/lib/live-draft-engine/DraftSessionService'
-import { resolveOverallForRoundSlot } from '@/lib/live-draft-engine/draftPickTradeInventory'
+import { KEEPER_PICK_REFUSAL, keeperPickCheck, resolveOverallForRoundSlot } from '@/lib/live-draft-engine/draftPickTradeInventory'
 import { resolvePickOwner } from '@/lib/live-draft-engine/PickOwnershipResolver'
 import { prisma } from '@/lib/prisma'
 import { isDraftPickTradingAllowedForLeague } from '@/lib/tournament-mode/safety'
@@ -202,6 +202,12 @@ export async function POST(
   const draftedOveralls = new Set((draftSession.picks ?? []).map((pick) => pick.overall))
   if ((giveOverall != null && draftedOveralls.has(giveOverall)) || (receiveOverall != null && draftedOveralls.has(receiveOverall))) {
     return NextResponse.json({ error: 'Cannot trade picks that are already on the board.' }, { status: 400 })
+  }
+
+  // Accepting refuses it too; said here, the offer is never sent.
+  const holdsKeeper = keeperPickCheck(draftSession.keeperSelections, slotOrder)
+  if (holdsKeeper(giveRound, giveBaseSlotEntry.rosterId) || holdsKeeper(receiveRound, receiveBaseSlotEntry.rosterId)) {
+    return NextResponse.json({ error: KEEPER_PICK_REFUSAL }, { status: 400 })
   }
 
   const aiBlob = parseCommissionerAiManagers((draftSession as { commissionerAiManagers?: unknown }).commissionerAiManagers)

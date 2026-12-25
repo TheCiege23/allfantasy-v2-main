@@ -1,13 +1,21 @@
 'use client'
 
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
+import { afterPageLoad } from '@/lib/core-app/afterPageLoad'
 import type { Progress } from '@/lib/core-app/leagueProgress'
+import { whenScreensLoaded } from '@/lib/core-app/screenLoads'
 
 type Snapshot = ReadonlyMap<string, Progress>
 const empty: Snapshot = new Map()
 const server = () => empty
 
-// A rail, switcher and page may all be mounted. Fetch each league once per account.
+/*
+ * A rail, switcher and page may all be mounted. Fetch each league once per account.
+ *
+ * ⚠ ONLY WHILE NO PAGE IS LOADING (2026-12-25). The rail mounts with the shell, seconds before the page's cards are done,
+ * and a 90-league account needs six of these requests. Measured on production: they ran back to back through the whole
+ * render of the home, 3-6 s each beside it against 0.3 s once it was done, and slowed every card.
+ */
 function createStore(userId: string) {
   let snapshot = empty
   const listeners = new Set<() => void>()
@@ -15,15 +23,19 @@ function createStore(userId: string) {
   const fetched = new Map<string, number>()
   let timer: ReturnType<typeof setTimeout> | undefined
   let running = false
+  let stopWaiting = () => {}
   function schedule(delay = 40) {
     clearTimeout(timer)
-    timer = setTimeout(refresh, delay)
+    stopWaiting()
+    timer = setTimeout(() => { stopWaiting = afterPageLoad(() => void refresh(), 0) }, delay)
   }
   async function refresh() {
     if (running || document.hidden || !refs.size) return
     running = true
     const ids = [...refs.keys()].filter(id => Date.now() - (fetched.get(id) ?? 0) >= 60000)
     while (ids.length && refs.size) {
+      // A tab opened between two batches goes first.
+      await new Promise<void>(resolve => { whenScreensLoaded(resolve) })
       const batch = ids.splice(0, 16)
       const params = new URLSearchParams()
       for (const id of batch) params.append('league', id)
@@ -73,6 +85,7 @@ function createStore(userId: string) {
         if (!refs.size) {
           document.removeEventListener('visibilitychange', wake)
           clearTimeout(timer)
+          stopWaiting()
         }
       }
     },

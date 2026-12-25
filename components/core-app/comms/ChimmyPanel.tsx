@@ -14,6 +14,10 @@ import { ArrowUpRight, ImagePlus, PencilLine, RotateCcw, Send, Smile, X } from '
 import { EmojiPicker } from '@/app/dashboard/components/chat/EmojiPicker'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
+import { messagesFor } from '@/lib/i18n/messages'
+import { chatWindowMessages } from '@/lib/core-app/messages/chatActivity'
+import { chimmyTabMessages } from '@/lib/core-app/messages/chimmyTab'
+import { chimmyFollowUpText, chimmyNoteText } from '@/lib/chimmy/chimmyNoteText'
 import { ChimmyEvidenceBlock, type ChimmyEvidence } from './ChimmyEvidence'
 import { ChimmyRichText } from './ChimmyRichText'
 import { ChimmyScreenshot } from './ChimmyScreenshot'
@@ -114,15 +118,6 @@ export type CommsLeague = {
   }
 }
 
-/*
- * 🛑 THIS SAID "Everyone in the league can see this answer." AND NOTHING EVER POSTED IT. `publicMode`
- * only changes the transcript key and this label; no code writes the answer to league chat, so the
- * asker was told the league saw something nobody else could. Until a deliberate "share to league"
- * exists, the notice says what is true. (The server still keeps home signals out of this tab, which is
- * the conservative side of the same line.)
- */
-export const PUBLIC_ANSWER_NOTICE = 'Only you see this answer. It is about this league and is not posted to its chat.'
-
 /**
  * The only phrasing allowed when Chimmy suggests a roster change.
  *
@@ -130,13 +125,14 @@ export const PUBLIC_ANSWER_NOTICE = 'Only you see this answer. It is about this 
  * lineup" would promise something the product cannot do. Centralised so the
  * pattern cannot drift per answer.
  */
-function platformHandoff(platform: string): string {
-  const p = platform.toLowerCase()
-  if (p === 'sleeper') return 'Review roster in Sleeper'
-  if (p === 'espn') return 'Review roster in ESPN'
-  if (p === 'yahoo') return 'Review roster in Yahoo'
-  return 'Review roster on your platform'
+function platformHandoff(platform: string, language: string | null | undefined): string {
+  const name = { sleeper: 'Sleeper', espn: 'ESPN', yahoo: 'Yahoo' }[platform.toLowerCase()] ?? null
+  return messagesFor(chimmyTabMessages, language).reviewIn(name)
 }
+
+/** An answer that tells you to change your roster, in either language Chimmy answers in. */
+const RECOMMENDS_ROSTER =
+  /\b(start|sit|flex|bench|lineup|claim|drop|add|alinea|alinear|alineaci[oó]n|titular|banca|reclam[ao]r?|suelta|soltar|a[ñn]ade|a[ñn]adir)\b/i
 
 /**
  * Where the hand-off actually points.
@@ -696,6 +692,8 @@ export function ChimmyPanel({
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const { language } = useOptionalLanguage()
   const t = (label: string) => coreUiCopy(label, language)
+  const m = messagesFor(chimmyTabMessages, language)
+  const onlyYou = messagesFor(chatWindowMessages, language).onlyYou
   const [answerOptionsOpen, setAnswerOptionsOpen] = useState(false)
   const [emojiOpen, setEmojiOpen] = useState(false)
   /*
@@ -905,6 +903,7 @@ export function ChimmyPanel({
               describeOutOfAnswers(readPlanAllowanceView(from.planAllowance) ?? planStatus, {
                 // Only a build that sells nothing drops the buy offer; an IAP build sells tokens.
                 inIosApp: isInIosAppWithoutIapClient(),
+                language,
               }),
             )
           }
@@ -1015,14 +1014,14 @@ export function ChimmyPanel({
           setTurns(all => all.map((turn, index) => index === all.length - 1 && turn.role === 'you' ? { ...turn, imagePreview: stored.url, imageName: stored.name } : turn))
         }
         analysisRequestRef.current = null
-        const answer = payload.response ?? 'Chimmy did not return a message.'
+        const answer = payload.response ?? m.noMessage
 
         /*
          * When the answer reads as a roster recommendation, attach the platform
          * hand-off rather than leaving the user to work out where to act. Never
          * an in-app "Set lineup" — we hold no write access.
          */
-        const recommendsRoster = /\b(start|sit|flex|bench|lineup|claim|drop|add)\b/i.test(answer)
+        const recommendsRoster = RECOMMENDS_ROSTER.test(answer)
         /*
          * Only ever under a GROUNDED answer. "Go make this change on Sleeper" is
          * the most action-shaped thing the drawer renders, and pointing someone
@@ -1033,7 +1032,7 @@ export function ChimmyPanel({
         const handoff =
           recommendsRoster && scope && grounding?.grounded === true
             ? {
-                label: platformHandoff(scope.platform),
+                label: platformHandoff(scope.platform, language),
                 href: platformHandoffHref(scope),
               }
             : null
@@ -1124,7 +1123,7 @@ export function ChimmyPanel({
             setRetryAsk(failure.retryable ? { message: failure.message, question } : null)
           }
         } else {
-          setError(`Chimmy did not answer your question in ${scope?.name ?? 'All leagues'}. ${failure.message}`)
+          setError(m.failedIn(scope?.name ?? m.allLeagues, chimmyNoteText(failure.message, language)))
         }
         posthog.capture('chimmy_request_failed', {
           status: asked?.status ?? null,
@@ -1140,7 +1139,7 @@ export function ChimmyPanel({
         setBusy(false)
       }
     },
-    [answerMode, funMode, busy, connectedMembers.length, homeSignals, includedLeagueIds, leagues, pageSurface, planStatus, publicMode, scope, scopeId, turns, screenshot, setDraft, setTurns, source, sport, linkContext],
+    [answerMode, funMode, busy, connectedMembers.length, homeSignals, includedLeagueIds, leagues, pageSurface, planStatus, publicMode, scope, scopeId, turns, screenshot, setDraft, setTurns, source, sport, linkContext, language, m],
   )
 
   useEffect(() => {
@@ -1279,20 +1278,20 @@ export function ChimmyPanel({
            * transcript they had never asked Chimmy anything. Say the read failed, and offer it again.
            */
           <div className="af-cm-empty" role="alert">
-            <p className="af-cm-empty-t">Couldn&apos;t load your Chimmy history.</p>
-            <p className="af-cm-empty-b">Try again, or ask something new below.</p>
+            <p className="af-cm-empty-t">{m.historyFailed}</p>
+            <p className="af-cm-empty-b">{m.historyFailedBody}</p>
             <div className="af-cm-retryrow">
               <button type="button" className="af-cm-retry" onClick={retryHistory}>
                 <RotateCcw size={13} aria-hidden />
-                Try again
+                {m.tryAgain}
               </button>
             </div>
           </div>
         ) : turns.length === 0 && unanswered ? (
           /* A failed or unsent first question is not "Nothing asked yet." — say it went unanswered. */
           <div className="af-cm-empty" role="alert">
-            <p className="af-cm-empty-t">Chimmy did not answer that question.</p>
-            <p className="af-cm-empty-b">Your question is back in the box below.</p>
+            <p className="af-cm-empty-t">{m.notAnswered}</p>
+            <p className="af-cm-empty-b">{m.questionBelow}</p>
           </div>
         ) : turns.length === 0 ? (
           <div className="af-cm-empty">
@@ -1322,8 +1321,8 @@ export function ChimmyPanel({
               data-superseded={t.role === 'chimmy' && newerById.has(t.id) ? 'true' : undefined}
             >
               <span className="af-cm-turn-author">
-                {t.role === 'chimmy' ? 'Chimmy' : 'You'}
-                {t.carried ? ' · earlier' : ''}
+                {t.role === 'chimmy' ? 'Chimmy' : m.you}
+                {t.carried ? m.earlier : ''}
               </span>
 
               {/* Answer polish: superseded tag, then the engine's verdict, then the bid card — above the prose. */}
@@ -1337,7 +1336,7 @@ export function ChimmyPanel({
 
               {t.role === 'chimmy' && readPortfolioEvidence(t.portfolio) ? <ChimmyPortfolioCard evidence={readPortfolioEvidence(t.portfolio)!} onEvidenceChange={portfolio => setTurns(all => all.map(x => x.id === t.id ? { ...x, portfolio } : x))} onAsk={(prompt, state) => {
                 setTurns(all => all.map(x => x.id === t.id && x.portfolio ? { ...x, portfolio: { ...x.portfolio, state } } : x))
-                setDraft(prompt)
+                setDraft(chimmyFollowUpText(prompt, language))
               }} /> : null}
               {t.role === 'chimmy' && t.scenario ? <ChimmyScenarioCard scenario={t.scenario} /> : null}
               {t.role === 'chimmy' && readDeepAnalysisPreview(t.analysisPreview) ? (
@@ -1359,7 +1358,7 @@ export function ChimmyPanel({
               )}
 
               {t.role === 'chimmy' && t.choices?.length && t.retryQuestion ? (
-                <div className="af-cm-quick af-cm-choices" role="group" aria-label="Ask in one of these leagues">
+                <div className="af-cm-quick af-cm-choices" role="group" aria-label={m.askInOne}>
                   {t.choices.map((c) => (
                     <button
                       key={c.leagueId}
@@ -1368,7 +1367,7 @@ export function ChimmyPanel({
                       disabled={busy}
                       onClick={() => askIn(c.leagueId, t.retryQuestion as string, t.id)}
                     >
-                      <span>Ask in {c.leagueName}</span>
+                      <span>{m.askIn(c.leagueName)}</span>
                       <ArrowUpRight size={13} aria-hidden />
                     </button>
                   ))}
@@ -1377,7 +1376,7 @@ export function ChimmyPanel({
 
               {/* Contract 1: a public answer says so. */}
               {t.role === 'chimmy' && t.isPublic ? (
-                <p className="af-cm-public">{PUBLIC_ANSWER_NOTICE}</p>
+                <p className="af-cm-public">{onlyYou}</p>
               ) : null}
 
               {/*
@@ -1400,16 +1399,16 @@ export function ChimmyPanel({
                   />
                 ) : (
                   <p className="af-cm-grounding" data-grounded="false">
-                    Chimmy could not read your league for this answer.
+                    {m.couldNotRead}
                   </p>
                 )
               ) : null}
               {t.role === 'chimmy' && t.connectedScope?.length ? (
                 <div className="af-cm-connected-used">
-                  <strong>Connected rosters used</strong>
+                  <strong>{m.connectedUsed}</strong>
                   <div>{t.connectedScope.map((league) => (
                     <span key={league.leagueId} data-available={league.rosterStatus === 'available' || undefined}>
-                      {league.leagueName} · {league.rosterStatus === 'available' ? `${league.playerCount} players` : 'unavailable'}
+                      {league.leagueName} · {league.rosterStatus === 'available' ? m.players(league.playerCount) : m.unavailable}
                     </span>
                   ))}</div>
                 </div>
@@ -1461,21 +1460,21 @@ export function ChimmyPanel({
               ) : null}
 
               {/* Which answer mode shaped this reply — only when the server said so. */}
-              {t.role === 'chimmy' && answeredModeLabel(t.mode) ? (
+              {t.role === 'chimmy' && answeredModeLabel(t.mode, language) ? (
                 <span className="af-cm-mode-tag" data-mode={t.mode ?? undefined}>
-                  {answeredModeLabel(t.mode)}
+                  {answeredModeLabel(t.mode, language)}
                 </span>
               ) : null}
 
               {/* Cost sits alongside the answer — never hidden until checkout. */}
               {/* 0 is only ever reported for a charge refunded because no answer was delivered. */}
               {t.role === 'chimmy' && t.cost != null ? (
-                <span className="af-cm-cost af-num">{t.cost === 0 ? 'Not charged' : `${t.cost} tokens`}</span>
+                <span className="af-cm-cost af-num">{t.cost === 0 ? m.notCharged : m.tokens(t.cost)}</span>
               ) : null}
               {/* An answer the plan covered says so — "Included with AF Pro · 37 of 100 today". */}
               {t.role === 'chimmy' && t.plan ? (
                 <span className="af-cm-cost af-cm-plan af-num" data-included={t.plan.included ? 'true' : 'false'}>
-                  {describeAnswerAllowance(t.plan)}
+                  {describeAnswerAllowance(t.plan, language)}
                 </span>
               ) : null}
 
@@ -1521,10 +1520,10 @@ export function ChimmyPanel({
                 spends nothing — sending is still the user's decision.
               */}
               {t.role === 'chimmy' && t.id === lastChimmyId && t.followUps?.length && !busy ? (
-                <div className="af-cm-quick af-cm-followups" role="group" aria-label="Ask next">
+                <div className="af-cm-quick af-cm-followups" role="group" aria-label={m.askNext}>
                   {t.followUps.map((q) => (
-                    <button key={q} type="button" className="af-cm-quickbtn" onClick={() => setDraft(q)}>
-                      <span>{q}</span>
+                    <button key={q} type="button" className="af-cm-quickbtn" onClick={() => setDraft(chimmyFollowUpText(q, language))}>
+                      <span>{chimmyFollowUpText(q, language)}</span>
                       <PencilLine size={13} aria-hidden />
                     </button>
                   ))}
@@ -1533,7 +1532,7 @@ export function ChimmyPanel({
             </div>
           ))
         )}
-        {busy ? <div className="af-cm-turn" data-role="chimmy"><p className="af-cm-turn-text af-cm-typing">{turns[turns.length - 1]?.imageName ? 'Chimmy is reading your screenshot and checking available league evidence…' : 'Chimmy is checking your question and available evidence…'}</p></div> : null}
+        {busy ? <div className="af-cm-turn" data-role="chimmy"><p className="af-cm-turn-text af-cm-typing">{turns[turns.length - 1]?.imageName ? m.readingShot : m.checking}</p></div> : null}
         {/*
           * ⚠ "Nothing was charged." USED TO BE APPENDED TO EVERY ERROR, and it is
           * not always true: route.ts:2848 returns a 500 AFTER the spend at 1883,
@@ -1555,14 +1554,14 @@ export function ChimmyPanel({
             autoResume={false}
             resuming={busy}
             onResume={() => void send(verifyAsk.question)}
-            title="Confirm your email to ask Chimmy"
-            resumeNote="your question is still in the box, so tap Continue to send it"
+            title={m.verifyTitle}
+            resumeNote={m.verifyNote}
           />
         ) : null}
-        {error ? <p className="af-cm-error">{error}</p> : null}
+        {error ? <p className="af-cm-error">{chimmyNoteText(error, language)}</p> : null}
         {error && retryAsk?.message === error ? (
           <div className="af-cm-retryrow">
-            <span>Your question is back in the box.</span>
+            <span>{m.questionBack}</span>
             <button
               type="button"
               className="af-cm-retry"
@@ -1573,7 +1572,7 @@ export function ChimmyPanel({
               }}
             >
               <RotateCcw size={13} aria-hidden />
-              Try again
+              {m.tryAgain}
             </button>
           </div>
         ) : null}
@@ -1602,12 +1601,12 @@ export function ChimmyPanel({
 
       {screenshot ? (
         <div className="af-cm-replybar">
-          <span className="af-cm-replybar-label">Screenshot</span>
-          <span className="af-cm-replybar-text">{pendingImagePreview ? <img src={pendingImagePreview} alt="Attached screenshot preview" style={{ maxWidth: 160, maxHeight: 120, objectFit: 'contain' }} /> : null}{screenshot.name}</span>
+          <span className="af-cm-replybar-label">{m.screenshot}</span>
+          <span className="af-cm-replybar-text">{pendingImagePreview ? <img src={pendingImagePreview} alt={m.shotPreview} style={{ maxWidth: 160, maxHeight: 120, objectFit: 'contain' }} /> : null}{screenshot.name}</span>
           <button
             type="button"
             className="af-cm-replybar-x"
-            aria-label="Remove screenshot"
+            aria-label={m.removeShot}
             onClick={() => {
               setScreenshot(null)
               if (screenshotRef.current) screenshotRef.current.value = ''
@@ -1618,15 +1617,15 @@ export function ChimmyPanel({
         </div>
       ) : null}
       {pendingScreenQuestion && pendingScreenQuestion.scopeKey === threadKey(scopeId) && pendingScreenQuestion.userId === userId && (
-        <aside className="af-cm-hint" role="status" aria-label="Suggested question">
-          <p>Your unsent message is preserved. This screen also supplied a question:</p>
+        <aside className="af-cm-hint" role="status" aria-label={m.suggested}>
+          <p>{m.suggestedNote}</p>
           <p>{pendingScreenQuestion.text}</p>
           <button type="button" className="af-cm-quickbtn" disabled={busy} onClick={() => {
             const question = pendingScreenQuestion.text
             setDraft(current => current.trim() ? current.trimEnd() + '\n\n' + question : question)
             setPendingScreenQuestion(null)
-          }}>Add suggested question</button>
-          <button type="button" className="af-cm-quickbtn" onClick={() => setPendingScreenQuestion(null)}>Keep current message</button>
+          }}>{m.addSuggested}</button>
+          <button type="button" className="af-cm-quickbtn" onClick={() => setPendingScreenQuestion(null)}>{m.keepMine}</button>
         </aside>
       )}
       {emojiOpen ? <EmojiPicker onSelect={insertEmoji} onClose={() => setEmojiOpen(false)} /> : null}
@@ -1657,8 +1656,8 @@ export function ChimmyPanel({
         <button
           type="button"
           className="af-cm-icon"
-          aria-label="Attach screenshot"
-          title="Attach screenshot"
+          aria-label={m.attachShot}
+          title={m.attachShot}
           disabled={busy}
           onClick={() => screenshotRef.current?.click()}
         >
@@ -1719,7 +1718,7 @@ export function ChimmyPanel({
           onPointerDown={(e) => e.preventDefault()}
           onMouseDown={(e) => e.preventDefault()}
           aria-label={t('Send to Chimmy')}
-          title="Send to Chimmy"
+          title={t('Send to Chimmy')}
           disabled={busy || (!draft.trim() && !screenshot)}
         >
           <Send size={16} aria-hidden />
@@ -1731,10 +1730,10 @@ export function ChimmyPanel({
       */}
       <p className="af-cm-costnote">
         {answerMode === 'fast_take'
-          ? 'Summaries and free lookups cost nothing. Your included detailed answers are kept for when you want more.'
+          ? m.costSummary
           : planStatus
-            ? describeAllowanceNote(planStatus, tokenCost)
-            : 'Free summaries and lookups cost nothing. Detailed answers use your daily allowance first; review the price before spending tokens.'}
+            ? describeAllowanceNote(planStatus, tokenCost, language)
+            : m.costDeep}
       </p>
     </div>
   )

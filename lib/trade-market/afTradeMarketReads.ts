@@ -86,6 +86,13 @@ function freshSince(now: Date): Date {
   return new Date(now.getTime() - AF_MARKET_MAX_AGE_DAYS * 24 * 60 * 60 * 1000)
 }
 
+/**
+ * Dynasty player prices from these rules counted a pick at about a third of its price (`pickListPrice.ts`): on later
+ * superflex trades they made the grade 8-9% worse than the chart alone. The next market run replaces them; until it does
+ * a grade uses the chart. Redraft trades carry no picks, so their rows from the same rules stand.
+ */
+const DYNASTY_RULES_WITH_OLD_PICK_PRICES = ['ct2.0', 'ct3.1-dated']
+
 function freshWhere(book: MarketBook, now: Date) {
   return {
     sport: AF_MARKET_SPORT,
@@ -93,6 +100,7 @@ function freshWhere(book: MarketBook, now: Date) {
     sourceVersion: COMPLETED_SOURCE_VERSION,
     published: true,
     generatedAt: { gte: freshSince(now) },
+    ...(book.format === 'DYNASTY' ? { calculationVersion: { notIn: DYNASTY_RULES_WITH_OLD_PICK_PRICES } } : {}),
   }
 }
 

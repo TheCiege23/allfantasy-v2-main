@@ -1,7 +1,7 @@
 import { IMPORTED_POINTS_AGAINST_KEY, importedPointsAgainstSnapshot } from './importedPointsAgainst'
 import { clearPlayoffFieldForGuillotine } from './guillotineNoPlayoffs'
 import { randomUUID } from 'crypto'
-import { Prisma } from '@prisma/client'
+import { Prisma, type LeagueSport } from '@prisma/client'
 import { waitUntil } from '@vercel/functions'
 import { prisma } from '@/lib/prisma'
 import { calculateAndSaveRank } from '@/lib/rank/calculateRank'
@@ -10,7 +10,8 @@ import { deriveImportStatsFromNormalized } from '@/lib/rank/deriveImportStatsFro
 import { SETTINGS_SNAPSHOT_VERSION } from '@/lib/league-contract/types'
 import { readBackfillOutcome, backfillSettingsPatch } from '@/lib/league-import/backfillOutcome'
 import { holdStoredConceptWhenUnconfident, isDynastyForWrite, leagueTypeForUpdate } from '@/lib/league-import/leagueTypeWrite'
-import { resolveSeasonPlacement, seasonPlacementTeamIds } from '@/lib/league-import/seasonPlacement'
+import { resolveSeasonPlacement, seasonPlacementTeamIds, seasonPlacementUpdate } from '@/lib/league-import/seasonPlacement'
+import { championTeamLink } from '@/lib/league-import/championTeamLink'
 import { completedImportSeasonFields } from '@/lib/season-recap/importedSeasonFields'
 import { IMPORT_COVERAGE_SETTINGS_KEY } from '@/lib/league-import/importCoverageSummary'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
@@ -20,11 +21,13 @@ import { espnCommitTransactionRows } from './espn/espnTransactionFacts'
 import { persistProviderTransactionFacts, type ProviderTransactionFactInput } from '@/lib/league-import/persistProviderTransactionFacts'
 import type { ImportWarningRecord } from '@/lib/league-import/types'
 import { carryAfOwnedLeagueSettings } from '@/lib/league/afOwnedLeagueSettings'
+import { withLastSeasonsSkin } from '@/lib/league/leagueSkinNextSeason'
 import { hasIdpRosterSlot } from './idpRosterSlots'
 import { IMPORT_CO_COMMISSIONERS_KEY, importCoCommissionerIds } from '@/lib/league/tournamentCoCommissioners'
 import { notifyCommissionerOfJoin, notifyLeagueMatesOfJoin } from '@/lib/league-join/notifyCommissionerOfJoin'
 import { joinExistingLeagueAsLeagueMate, otherAccountsCopy, type OtherAccountsLeague } from './joinExistingLeagueAsLeagueMate'
 import { equivalentPlatformLeagueIds } from './samePlatformLeague'
+import { trySaveIdentityMappings } from './identityMappingStore'
 import { planOtherPastedYahooCopies } from './yahoo/pastedYahooCopies'
 import { yahooAnsweredForPastedLeague } from './yahoo/pastedLeagueGoesLive'
 import { pastedPagesReadAt } from './yahoo/pastedYahooLeague'
@@ -179,7 +182,7 @@ export interface PersistImportedLeagueResult {
   incompleteSteps: ImportWarningRecord[]
 }
 
-function resolveImportedLeagueSport(normalized: NormalizedImportResult): string {
+function resolveImportedLeagueSport(normalized: NormalizedImportResult): LeagueSport {
   return normalizeToSupportedSport(normalized.league.sport)
 }
 
@@ -499,7 +502,6 @@ export function buildImportedLeagueSettings(normalized: NormalizedImportResult):
     source_tracking: {
       ...normalized.source,
     },
-    identity_mappings: normalized.identity_mappings ?? [],
     /*
      * ⚠ COMPUTED BY EVERY ADAPTER SINCE THE BEGINNING AND PERSISTED BY NOBODY.
      *
@@ -1393,7 +1395,10 @@ export async function persistImportedLeagueFromNormalization(
     rosterSize: normalized.league.rosterSize ?? undefined,
     starters: (normalized.league as Record<string, unknown>).roster_positions ?? undefined,
     avatarUrl: normalized.league_branding?.avatar_url ?? undefined,
-    settings: settingsJson,
+    settings: await withLastSeasonsSkin(settingsJson, {
+      existing, userId, platform: provider, platformLeagueId, sport: resolvedSport, season: seasonYear,
+      previousIds: (normalized.previous_seasons ?? []).map((s) => s.source_league_id),
+    }),
     /*
      * 'pending' means the background sync will read this league shortly. Nothing reads a pasted one until
      * somebody connects Yahoo, so it stayed "Syncing" for good, and with no `lastSyncedAt` it "never synced".
@@ -1459,6 +1464,9 @@ export async function persistImportedLeagueFromNormalization(
       )
     },
   )
+
+  /* Here, not only in the audit wrapper: the MFL and ESPN import routes call this function directly. */
+  await trySaveIdentityMappings(league.id, normalized.identity_mappings)
 
   /* Collected across every post-create step and returned; see `runBootstrapStep`. */
   const incompleteSteps: ImportWarningRecord[] = []
@@ -1766,7 +1774,10 @@ export async function persistImportedLeagueFromNormalization(
       championName: nameForTeamId(placementIds.championTeamId ?? undefined),
       runnerUpName: nameForTeamId(placementIds.runnerUpTeamId ?? undefined),
     })
-    const completed = completedImportSeasonFields(normalized, placementIds)
+    const completed = {
+      ...completedImportSeasonFields(normalized, placementIds),
+      ...(await championTeamLink(league.id, normalized)),
+    }
     await prisma.leagueSeason.upsert({
       where: {
         leagueId_season: { leagueId: league.id, season: seasonYearForRow },
@@ -1784,7 +1795,7 @@ export async function persistImportedLeagueFromNormalization(
       },
       update: {
         platformLeagueId: normalized.source.source_league_id,
-        ...placement,
+        ...seasonPlacementUpdate(normalized.league.status, placement),
         ...completed,
         teamCount: normalized.rosters.length || normalized.league.leagueSize,
         scoringFormat: normalized.scoring?.scoring_format ?? null,

@@ -20,12 +20,15 @@ import {
   type ScheduleRuntimeMatchupInput,
   type ScheduleRuntimeTeamInput,
 } from './canonicalScheduleRuntime'
-import { runsStandardWeeklySeason } from '@/lib/season-week/standardSeasonScope'
+import { runsStandardWeeklySeason, weeklySeasonFormat } from '@/lib/season-week/standardSeasonScope'
 import { ensureDailySportSeasonStart } from '@/lib/season-week/deriveDailySportSeasonStart'
 import { lastWeekOfPlayoffRound } from '@/lib/playoff-runtime/playoffRoundWeeks'
 import { logAction } from '@/server/services/auditService'
 import { applyCustomWeeks, inOrder, readCustomWeeks } from './customWeeks'
-import { asOwnWeekSchedule, ownWeekShape } from './ownWeekSchedule'
+import { asOwnWeekSchedule, ownWeekShape, withoutPlayoffs } from './ownWeekSchedule'
+import { loadImportedLeagueWeeks } from './importedLeagueWeeks'
+import { isImportedPlatform } from '@/lib/league/isNativeLeague'
+import { seasonHasNoPlayoffs } from '@/lib/redraft/seasonWithoutPlayoffs'
 import {
   SCHEDULE_REGEN_CONFIRMATION_CODE,
   SCHEDULE_REGEN_CONFIRMATION_MESSAGE,
@@ -70,10 +73,11 @@ export type NflRedraftScheduleRuntimeResolved =
     }
   | {
       ok: false
-      reason: 'league_not_found' | 'not_nfl_redraft' | 'season_not_found' | 'rosters_unavailable'
+      reason: 'league_not_found' | 'not_nfl_redraft' | 'season_not_found' | 'rosters_unavailable' | 'schedule_on_platform'
       /** Only with `includeOwnWeekFormats`: what was refused, so the reader can be told why. */
       format?: string
       sport?: string
+      platform?: string | null
     }
 
 export type PersistedScheduleGenerationResult =
@@ -241,7 +245,8 @@ export async function resolveNflRedraftScheduleRuntime(input: {
   now?: Date
   /**
    * For a caller that only READS (the Schedule tab): also answer for a format that sets its own weeks, from
-   * its stored matchups (./ownWeekSchedule.ts). 🛑 Never pass it from anything that writes. Advancing,
+   * its stored matchups (./ownWeekSchedule.ts), and for an imported season from the platform's weeks
+   * (./importedLeagueWeeks.ts). 🛑 Never pass it from anything that writes. Advancing,
    * generating and the hourly roller all rely on the refusal below: that format's own engine moves its week.
    */
   includeOwnWeekFormats?: boolean
@@ -252,7 +257,12 @@ export async function resolveNflRedraftScheduleRuntime(input: {
     include: {
       rosters: { orderBy: { id: 'asc' } },
       schedule: { orderBy: [{ week: 'asc' }, { id: 'asc' }] },
-      league: { select: { medianGame: true, settings: true } },
+      league: {
+        select: {
+          medianGame: true, settings: true, leagueType: true, leagueVariant: true, bbContestId: true, bestBallMode: true,
+          platform: true, platformLeagueId: true, playoffTeams: true, playoffStartWeek: true,
+        },
+      },
     },
   })
   if (!season) return { ok: false, reason: 'season_not_found' }
@@ -266,15 +276,23 @@ export async function resolveNflRedraftScheduleRuntime(input: {
   // Any season-capable sport running a standard weekly season — not only NFL redraft, which
   // left every keeper, dynasty and best-ball league (and every NHL/NCAAB one) on week 1 forever.
   // The reason code keeps its name for its consumers; it now means "format not covered".
-  const standard = runsStandardWeeklySeason(rules.general.sport, rules.general.format, season.season)
+  // The variant decides over the saved type: a league taken over as Zombie is still saved as redraft.
+  const format = weeklySeasonFormat(rules.general)
+  const standard = runsStandardWeeklySeason(rules.general.sport, format, season.season)
   if (!standard && !input.includeOwnWeekFormats) return { ok: false, reason: 'not_nfl_redraft' }
   if (standard && !season.rosters.length) return { ok: false, reason: 'rosters_unavailable' }
 
   const imported = await loadFantraxNativePresentation(season, input.now)
-  const persistedMatchups = imported ? imported.matchups : season.schedule.map(toScheduleMatchupInput)
+  const stored = imported ? imported.matchups : season.schedule.map(toScheduleMatchupInput)
+  // 🛑 The state builder makes up a round robin when it is given no games. A league that is played on another platform
+  // has a real schedule, so show the platform's or say where it is.
+  const missing = standard && Boolean(input.includeOwnWeekFormats) && !stored.length && isImportedPlatform(season.league?.platform)
+  const platformWeeks = missing ? await loadImportedLeagueWeeks(season, season.league ?? {}) : null
+  if (missing && !platformWeeks) return { ok: false, reason: 'schedule_on_platform', platform: season.league?.platform }
+  const persistedMatchups = platformWeeks?.matchups ?? stored
   // 🛑 Without stored matchups the state builder makes up a round robin, which this format does not play.
   if (!standard && !(season.rosters.length && persistedMatchups.length)) {
-    return { ok: false, reason: 'not_nfl_redraft', format: String(rules.general.format), sport: String(rules.general.sport) }
+    return { ok: false, reason: 'not_nfl_redraft', format, sport: String(rules.general.sport) }
   }
 
   const { teams, divisionRivalsTwice } = await buildTeamsForRedraftRosters(season.leagueId, season.rosters as RedraftRosterRow[])
@@ -282,7 +300,7 @@ export async function resolveNflRedraftScheduleRuntime(input: {
     rules,
     teams,
     persistedMatchups,
-    currentWeek: imported?.currentWeek ?? season.currentWeek,
+    currentWeek: platformWeeks?.currentWeek ?? imported?.currentWeek ?? season.currentWeek,
     status: season.status,
     totalWeeks: season.totalWeeks,
     playoffStartWeek: imported?.playoffStartWeek ?? season.playoffStartWeek,
@@ -297,15 +315,25 @@ export async function resolveNflRedraftScheduleRuntime(input: {
     // An imported schedule states its own shape; a native one follows the league's setting.
     gamesPerWeek: imported ? inferGamesPerWeek(imported.matchups) : Math.max(readGamesPerWeek(season.league?.settings), inferGamesPerWeek(season.schedule.map(toScheduleMatchupInput))),
     ...(standard ? {} : ownWeekShape(persistedMatchups)),
+    ...(platformWeeks
+      ? {
+          totalWeeks: platformWeeks.regularSeasonWeeks,
+          regularSeasonWeeks: platformWeeks.regularSeasonWeeks,
+          playoffStartWeek: platformWeeks.playoffStartWeek ?? platformWeeks.regularSeasonWeeks + 1,
+        }
+      : {}),
   })
-  const state = standard ? built : asOwnWeekSchedule(built)
+  const noPlayoffs = platformWeeks ? platformWeeks.playoffStartWeek == null : seasonHasNoPlayoffs(season.league ?? {})
+  const shown = !standard ? asOwnWeekSchedule(built) : noPlayoffs ? withoutPlayoffs(built) : built
+  // The platform makes and moves these weeks, so nothing here may edit them.
+  const state: CanonicalScheduleRuntimeState = platformWeeks ? { ...shown, readOnly: true, validationIssues: [] } : shown
 
   return {
     ok: true,
     rules,
     state,
     coverage: coverage(state),
-    sourceReadOnly: Boolean(imported),
+    sourceReadOnly: Boolean(imported || platformWeeks),
   }
 }
 
@@ -394,7 +422,7 @@ export async function generateNflRedraftScheduleForSeason(input: {
   if (String(rules.general.sport).toUpperCase() === 'SOCCER') {
     await ensureDailySportSeasonStart('SOCCER', season.season, { db: prisma }).catch(() => null)
   }
-  if (!runsStandardWeeklySeason(rules.general.sport, rules.general.format, season.season)) {
+  if (!runsStandardWeeklySeason(rules.general.sport, weeklySeasonFormat(rules.general), season.season)) {
     return { ok: false, code: 'NOT_NFL_REDRAFT', message: "This league's format schedules its own weeks; a head-to-head schedule can't be generated for it." }
   }
   if (season.rosters.length < 2) {

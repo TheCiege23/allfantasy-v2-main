@@ -20,6 +20,7 @@ import { mostHavePlayed } from './liveRailScores'
 import { loadBestBallField, type BestBallFieldRoster } from './bestBallField'
 import { isBestBallLeagueRow } from './leagueBestBall'
 import { viewerHasAfIntelligence } from '@/lib/core-app/afIntelligenceViewer'
+import { chopTimeline } from '@/lib/guillotine/importedChopTimeline'
 
 /**
  * This week's head-to-head for every league, for the expanded league rail.
@@ -1376,13 +1377,9 @@ export function standingIn(args: {
 }
 
 /**
- * The rosters a guillotine league has already chopped before `currentWeek`, from its own score rows.
- *
- * Two facts, applied week by week in order over the teams still alive:
- *   - a team at 0–0 in a week the rest of the field played is out (a chopped team keeps scoring 0);
- *   - the single lowest scorer of each COMPLETED week is chopped after it — the guillotine rule.
- *     Verified on production 2026-10-03 before it was written: across six leagues and three completed
- *     weeks each, every week's lowest scorer was 0–0 the following week, 18 of 18, no ties.
+ * The rosters a guillotine league has already chopped before `currentWeek`, from its own score rows: the same rule
+ * the league's Guilly tab reads (lib/guillotine/importedChopTimeline.ts). It was a second copy of that rule until
+ * 2026-12-24.
  *
  * ⚠ A TIE AT THE BOTTOM CHOPS NOBODY HERE. The provider's tiebreak is not on file, so guessing would
  * remove a live team; leaving both in costs one extra row in the field until the next week's 0–0
@@ -1394,19 +1391,7 @@ export function choppedBefore(
   rows: ReadonlyArray<{ week: number; rosterId: string | number; pointsFor: number }>,
   currentWeek: number,
 ): Set<string> {
-  const out = new Set<string>()
-  const weeks = [...new Set(rows.map((r) => r.week))].filter((w) => w < currentWeek).sort((a, b) => a - b)
-  for (const week of weeks) {
-    const live = rows.filter((r) => r.week === week && !out.has(String(r.rosterId)))
-    const scored = live.filter((r) => r.pointsFor > 0)
-    // A week nobody scored in says nothing about who is out.
-    if (scored.length === 0) continue
-    for (const r of live) if (r.pointsFor <= 0) out.add(String(r.rosterId))
-    const low = Math.min(...scored.map((r) => r.pointsFor))
-    const lowest = scored.filter((r) => r.pointsFor === low)
-    if (lowest.length === 1) out.add(String(lowest[0]!.rosterId))
-  }
-  return out
+  return new Set(chopTimeline(rows, currentWeek).out.keys())
 }
 
 /** An elimination league's weeks left, this one included: its last scheduled week minus `currentWeek`, plus one. */

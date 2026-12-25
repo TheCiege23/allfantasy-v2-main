@@ -25,14 +25,16 @@
   background: var(--accent-soft);
 }
 .af-core.af-shell[data-journey='true'] .af-tabbar.af-journey-primary {
-  grid-template-columns: repeat(5,minmax(0,1fr));
+  /* As many tabs as there are, none narrower than its longest word: their names differ in length by language. */
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(min-content, 1fr);
 }
 .af-core.af-shell .af-tabbar.af-journey-primary .af-journey-link {
-  flex: 1 1 0;
   flex-direction: column;
   justify-content: center;
   gap: 4px;
-  padding: 4px 0;
+  padding: 4px 2px;
   font-size: 12px;
   line-height: 1.2;
 }
@@ -276,10 +278,6 @@
   .af-core .af-nav-scroll .af-journey-league { padding: 4px 2px 8px; font-size: 13px; text-align: center; }
   .af-core .af-nav-scroll .af-journey-link { text-align: center; }
   .af-core .af-nav-scroll .af-journey-dot { position: absolute; top: 8px; left: calc(50% + 12px); margin: 0; }
-}
-/* The tab names differ in length by language, so a column is never narrower than its word. */
-.af-core.af-shell[data-journey='true'] .af-tabbar.af-journey-primary[data-league-tabs] {
-  grid-template-columns: repeat(5, minmax(max-content, 1fr));
 }
 /* A computer's rail already shows every tab and Chimmy; this group is the phone's overflow. */
 @media (min-width: 901px) {

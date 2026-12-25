@@ -9,6 +9,7 @@ import { generateSchedule } from '@/lib/redraft/scheduleEngine'
 import { takeoverItems, takeoverItemLabel, validateTakeoverTeamIds, type TakeoverInput } from './importedTakeoverInput'
 import { settingsObject } from '@/lib/league/competitionStatus'
 import { canMoveToAllFantasy, cannotMoveMessage } from '@/lib/league/platformMovePolicy'
+import { readNativeSwitchAccess } from '@/lib/league/nativeSwitchAccess'
 import { convertImportedLeagueInPlace, NativeConversionRefusal } from '@/lib/league/convertImportedLeagueInPlace'
 import { matchImportedRoster, readImportedSource, ImportedLeagueCarryoverError } from '@/lib/league-creation/canonical/importedIdentityPlan'
 import { importedZombieFinalWeek } from './zombieSeasonSchedule'
@@ -58,7 +59,9 @@ export async function readImportedTakeover(leagueId: string, userId: string) {
     const claimed = teams.flatMap(team => team.claimedByUserId ? [team.claimedByUserId] : [])
     let mapped: Array<{ rosterId: string; name: string }> = []
     let blocker: string | null = null
+    const access = await readNativeSwitchAccess(leagueId, userId, 'switch')
     if (!canMoveToAllFantasy(league.platform)) blocker = cannotMoveMessage(league.platform)
+    else if (access.kind === 'refused') blocker = access.error
     else if (league.zombieLeague.hordeTakeoverWeek != null) blocker = 'The Horde already took over this league.'
     else if (teams.length < 2 || new Set(claimed).size !== teams.length) blocker = 'Every imported team needs a distinct claimed AllFantasy manager.'
     else {
@@ -70,12 +73,14 @@ export async function readImportedTakeover(leagueId: string, userId: string) {
         blocker = error.message
       }
     }
-    return { converted, teams: mapped, lastSettledWeek: typeof week === 'number' ? week : null, blocker }
+    return { converted, teams: mapped, lastSettledWeek: typeof week === 'number' ? week : null, blocker,
+      /** The platform's name when the import stored no commissioner, so the form must ask. */
+      confirmCommissionerOn: access.kind === 'confirm' ? access.platformLabel : null }
   }
   const seats = await readSeats(prisma, leagueId, league.season)
   const blocker = league.zombieLeague.hordeTakeoverWeek != null ? 'The Horde already took over this league.'
     : !seats?.allClaimed || seats.teams.length < 2 ? 'Every season roster must be linked to a distinct claimed AllFantasy manager.' : null
-  return { converted: true, blocker, lastSettledWeek: typeof week === 'number' ? week : null,
+  return { converted: true, blocker, confirmCommissionerOn: null, lastSettledWeek: typeof week === 'number' ? week : null,
     teams: seats?.teams.map(({ rosterId, name }) => ({ rosterId, name })) ?? [] }
 }
 

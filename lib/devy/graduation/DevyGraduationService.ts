@@ -5,7 +5,7 @@
  */
 
 import { prisma } from '@/lib/prisma'
-import { getDevyConfig } from '../DevyLeagueConfig'
+import { getPromotionRules } from '../promotion/promotionRules'
 
 export interface PromotionCheckResult {
   canPromote: boolean
@@ -23,17 +23,17 @@ export async function checkPromotionLimit(args: {
   seasonYear: number
   promotionsThisYear?: number
 }): Promise<PromotionCheckResult> {
-  const config = await getDevyConfig(args.leagueId)
-  if (!config) return { canPromote: false, reason: 'Not a devy league' }
+  const rules = await getPromotionRules(args.leagueId)
+  if (!rules) return { canPromote: false, reason: 'This league has no college players to promote' }
 
-  const max = config.maxYearlyDevyPromotions
+  const max = rules.maxPerYear
   if (max == null) return { canPromote: true }
 
   const used = args.promotionsThisYear ?? 0
   if (used >= max) {
     return {
       canPromote: false,
-      reason: `Max yearly devy promotions (${max}) reached.`,
+      reason: `This team has used its ${max} ${max === 1 ? 'promotion' : 'promotions'} for this year.`,
       promotionsUsed: used,
       maxPromotions: max,
     }

@@ -110,6 +110,9 @@ function readPlayoffStart(value: unknown): PiratePlayoffStart | null {
   return { season, week: typeof week === 'number' && Number.isInteger(week) ? week : null }
 }
 
+/** Picks trade in the draft room (lib/draft-defaults/DraftUISettingsResolver.ts), never in a league trade. */
+export const PIRATE_PICKS_DRAFT_ROOM_ONLY = 'In Pirate leagues, draft picks can only be traded in the draft room.'
+
 export function isPirateLeague(league: { leagueType?: string | null; leagueVariant?: string | null }): boolean {
   return league.leagueType?.toLowerCase() === 'pirate' || league.leagueVariant?.toLowerCase() === 'pirate'
 }

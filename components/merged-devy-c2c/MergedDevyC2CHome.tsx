@@ -147,7 +147,7 @@ export function MergedDevyC2CHome({ leagueId, isCommissioner }: MergedDevyC2CHom
         Pro &amp; college roster
       </Link>
 
-      <C2CPromotionPanel leagueId={leagueId} isCommissioner={isCommissioner} />
+      <C2CPromotionPanel leagueId={leagueId} />
 
       {config.standingsModel !== 'unified' && (
         <Link

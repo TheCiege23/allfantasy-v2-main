@@ -86,6 +86,13 @@ describe('a hit', () => {
     expect(coreTradeGradeHit(entry(ago(CORE_TRADE_GRADE_STALE_MS + 1)), 't1', 'fp-1', NOW)).toBeNull()
   })
 
+  /* Opens are hours apart: at three hours, 20 trades were graded again on most of them (2026-12-25). */
+  it('a grade from this morning is still there tonight, and is not kept for a second day', () => {
+    const HOUR = 60 * 60_000
+    expect(coreTradeGradeHit(entry(ago(14 * HOUR)), 't1', 'fp-1', NOW)).toEqual({ grade: GRADE, stale: true })
+    expect(coreTradeGradeHit(entry(ago(30 * HOUR)), 't1', 'fp-1', NOW)).toBeNull()
+  })
+
   it('needs the same fingerprint and the same trade, and refuses an entry from the future', () => {
     expect(coreTradeGradeHit(entry(ago(1000)), 't1', 'other', NOW)).toBeNull()
     expect(coreTradeGradeHit(entry(ago(1000)), 't2', 'fp-1', NOW)).toBeNull()

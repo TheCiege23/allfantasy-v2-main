@@ -25,8 +25,9 @@
  * ⚠ ONE TOP-LEVEL @media BLOCK, AT THE END, NOT NESTED IN ANYTHING. */
 
 /* ── The accent follows the sport inside the conversation ─────────────────────────────────────── */
-/* Own bubbles (`.af-cm-row[data-mine] .af-cm-bubble` = --accent / --accent-ink), the mention and link
- * colours, the reaction chip you set, the focus ring and the flash all read these names. --accent is
+/* The mention and link colours, the reaction chip you set, the focus ring and the flash read --accent;
+ * own bubbles, send and the other filled controls read --cm-a / --cm-b with --cm-on on top (af-comms.css
+ * sets those three per theme for /core's shell, which this page is not). --accent is
  * the TEXT-safe accent; --rd-accent equals it in both modes (redraft-identity.css), so a bubble fill
  * of --accent with --accent-ink on it is the measured fill/ink pair. */
 .nl-workspace[data-format=redraft][data-sport] .rdc .af-cm {
@@ -34,6 +35,9 @@
   --accent-ink: var(--rd-accent-ink);
   --accent-soft: var(--rd-accent-soft);
   --accent-line: var(--rd-accent-line);
+  --cm-a: var(--rd-accent-text);
+  --cm-b: var(--rd-accent);
+  --cm-on: var(--rd-accent-ink);
   /* The score / recap card's tint. NOT --rd-accent-soft: at its 16% (dark) the conversation's --muted
    * fell to 3.9:1 on soccer's lime. 8% keeps every token here at >= 4.8:1 (the contrast test). Defined
    * here so it mixes with THIS palette's --surface, not /core's. */

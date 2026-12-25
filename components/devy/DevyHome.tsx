@@ -5,7 +5,7 @@
  * Fetches summary from /api/leagues/[leagueId]/devy/summary; promotion panel and commissioner tools.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { DevyPromotionPanel } from './DevyPromotionPanel'
 import { DevyCommissionerTools } from './DevyCommissionerTools'
 import { DevyDraftCenter } from './DevyDraftCenter'
@@ -51,6 +51,7 @@ export function DevyHome({ leagueId, isCommissioner, rosterId }: DevyHomeProps) 
   const [error, setError] = useState<string | null>(null)
   const [promoting, setPromoting] = useState<DevyStashItem | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
+  const linkOpened = useRef(false)
 
   useEffect(() => {
     let active = true
@@ -76,6 +77,16 @@ export function DevyHome({ leagueId, isCommissioner, rosterId }: DevyHomeProps) 
     fetchSummary()
     return () => { active = false }
   }, [leagueId, reloadKey])
+
+  // The "ready to promote" notice links here with ?promote=<rights id>: his Promote button opens, once. A player who is
+  // no longer waiting (promoted since, or traded) leaves the reader on the devy home.
+  useEffect(() => {
+    if (!summary || linkOpened.current) return
+    linkOpened.current = true
+    const rightsId = new URLSearchParams(window.location.search).get('promote')
+    const item = rightsId ? summary.my?.stash.find((s) => s.rightsId === rightsId && s.promotionEligible) : undefined
+    if (item) setPromoting(item)
+  }, [summary])
 
   if (loading) {
     return (

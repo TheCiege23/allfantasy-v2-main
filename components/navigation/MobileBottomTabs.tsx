@@ -3,20 +3,27 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { Home, Users, Swords, Sparkles, User } from "lucide-react"
+import { useMessages } from "@/components/i18n/useMessages"
+import { defineMessages } from "@/lib/i18n/messages"
 import { isNavItemActive } from "@/lib/shell"
+
+const tabMessages = defineMessages({
+  en: { menu: "Main menu", home: "Home", leagues: "Leagues", legacy: "AF Legacy", chimmy: "Chimmy", profile: "Profile" },
+  es: { menu: "Menú principal", home: "Inicio", leagues: "Ligas", legacy: "AF Legacy", chimmy: "Chimmy", profile: "Perfil" },
+})
 
 type BottomTab = {
   href: string
-  label: string
+  id: "home" | "leagues" | "legacy" | "chimmy" | "profile"
   icon: React.ComponentType<{ className?: string }>
 }
 
 const MOBILE_BOTTOM_TABS: BottomTab[] = [
-  { href: "/dashboard", label: "Home", icon: Home },
-  { href: "/discover/leagues", label: "Leagues", icon: Users },
-  { href: "/war-room", label: "AF Legacy", icon: Swords },
-  { href: "/chimmy/chat", label: "Chimmy", icon: Sparkles },
-  { href: "/profile", label: "Profile", icon: User },
+  { href: "/dashboard", id: "home", icon: Home },
+  { href: "/discover/leagues", id: "leagues", icon: Users },
+  { href: "/war-room", id: "legacy", icon: Swords },
+  { href: "/chimmy/chat", id: "chimmy", icon: Sparkles },
+  { href: "/profile", id: "profile", icon: User },
 ]
 
 const LEAGUES_ACTIVE_PREFIXES = [
@@ -41,9 +48,11 @@ const WAR_ROOM_ACTIVE_PREFIXES = [
 export default function MobileBottomTabs() {
   const pathname = usePathname()
   const currentPath = pathname ?? ""
+  const m = useMessages(tabMessages)
 
   return (
     <nav
+      aria-label={m.menu}
       className="fixed inset-x-0 bottom-0 z-40 border-t px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur lg:hidden"
       style={{
         borderColor: "var(--border)",
@@ -53,13 +62,13 @@ export default function MobileBottomTabs() {
       <div className="mx-auto grid max-w-md grid-cols-5 gap-1">
         {MOBILE_BOTTOM_TABS.map((item) => {
           const active =
-            item.label === "Leagues"
+            item.id === "leagues"
               ? isNavItemActive(currentPath, item.href) || LEAGUES_ACTIVE_PREFIXES.some((p) => currentPath.startsWith(p))
-              : item.label === "AF Legacy"
+              : item.id === "legacy"
               ? isNavItemActive(currentPath, item.href) || WAR_ROOM_ACTIVE_PREFIXES.some((p) => currentPath.startsWith(p))
               : isNavItemActive(currentPath, item.href)
           const Icon = item.icon
-          const isWarRoom = item.label === "AF Legacy"
+          const isWarRoom = item.id === "legacy"
           return (
             <Link
               key={item.href}
@@ -88,7 +97,7 @@ export default function MobileBottomTabs() {
                 aria-hidden="true"
               />
               <Icon className="mb-1 h-4 w-4" />
-              {item.label}
+              {m[item.id]}
             </Link>
           )
         })}

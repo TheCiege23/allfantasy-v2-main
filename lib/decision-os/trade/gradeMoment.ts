@@ -97,7 +97,7 @@ function afterTrade(gap: number, es: boolean): string {
   return gap === 0 ? 'the day of the trade' : `${gap} ${gap === 1 ? 'day' : 'days'} after the trade`
 }
 
-export function gradeMoment(grade: GradeMomentInput | null | undefined, language: string = 'en'): string {
+export function gradeMoment(grade: GradeMomentInput | null | undefined, language: string | null = 'en'): string {
   const es = language === 'es'
   const frozen = dayOf(grade?.frozenAt)
   if (!frozen) return es ? 'de hoy' : 'today'

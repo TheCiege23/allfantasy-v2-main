@@ -2,15 +2,11 @@
 
 import React, { useState } from 'react'
 import { ChevronDown, ChevronUp } from 'lucide-react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { chimmyLabelText } from '@/lib/chimmy/chimmyShellText'
+import { chimmyShellMessages } from '@/lib/core-app/messages/chimmyShell'
+import { messagesFor } from '@/lib/i18n/messages'
 import type { ChimmyResponseSectionTitles } from '@/lib/chimmy-chat/types'
-
-const DEFAULT_TITLES: Required<ChimmyResponseSectionTitles> = {
-  shortAnswer: 'Short answer',
-  whatItMeans: 'What it means',
-  whatDataSays: 'What the data says',
-  caveats: 'Caveats',
-  recommendedAction: 'Recommended action',
-}
 
 export interface ChimmyResponseStructureProps {
   /** Short direct answer */
@@ -30,13 +26,15 @@ export interface ChimmyResponseStructureProps {
   className?: string
 }
 
-function mergeTitles(sectionTitles?: ChimmyResponseSectionTitles): Required<ChimmyResponseSectionTitles> {
+function mergeTitles(sectionTitles: ChimmyResponseSectionTitles | undefined, language: string): Required<ChimmyResponseSectionTitles> {
+  const m = messagesFor(chimmyShellMessages, language)
+  const sent = (title: string | undefined) => chimmyLabelText(title?.trim() ?? '', language)
   return {
-    shortAnswer: sectionTitles?.shortAnswer?.trim() || DEFAULT_TITLES.shortAnswer,
-    whatItMeans: sectionTitles?.whatItMeans?.trim() || DEFAULT_TITLES.whatItMeans,
-    whatDataSays: sectionTitles?.whatDataSays?.trim() || DEFAULT_TITLES.whatDataSays,
-    caveats: sectionTitles?.caveats?.trim() || DEFAULT_TITLES.caveats,
-    recommendedAction: sectionTitles?.recommendedAction?.trim() || DEFAULT_TITLES.recommendedAction,
+    shortAnswer: sent(sectionTitles?.shortAnswer) || m.shortAnswer,
+    whatItMeans: sent(sectionTitles?.whatItMeans) || m.whatItMeans,
+    whatDataSays: sent(sectionTitles?.whatDataSays) || m.whatDataSays,
+    caveats: sent(sectionTitles?.caveats) || m.caveats,
+    recommendedAction: sent(sectionTitles?.recommendedAction) || m.recommendedAction,
   }
 }
 
@@ -54,7 +52,8 @@ export default function ChimmyResponseStructure({
   collapsible = false,
   className = '',
 }: ChimmyResponseStructureProps) {
-  const titles = mergeTitles(sectionTitles)
+  const { language } = useOptionalLanguage()
+  const titles = mergeTitles(sectionTitles, language)
   const [meaningExpanded, setMeaningExpanded] = useState(!collapsible)
   const [dataExpanded, setDataExpanded] = useState(!collapsible)
 

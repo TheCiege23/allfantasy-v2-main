@@ -1,3 +1,4 @@
+import { roundListsAfterLengthChange } from '@/lib/draft-defaults/startupCollegeDraft'
 import type { LeagueSettings } from '@prisma/client'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
@@ -131,7 +132,12 @@ export async function syncDraftSessionFromLeagueSettings(
     data.draftType = draftType
     data.thirdRoundReversal = thirdRoundReversal
   }
-  if (has('rounds')) data.rounds = Math.max(1, Math.min(50, ls.rounds))
+  if (has('rounds')) {
+    const rounds = Math.max(1, Math.min(50, ls.rounds))
+    data.rounds = rounds
+    // A Devy or C2C draft's college rounds move with its length (lib/draft-defaults/startupCollegeDraft.ts).
+    Object.assign(data, roundListsAfterLengthChange(session, rounds))
+  }
   if (has('aiAutoPick')) data.aiAutoPick = ls.aiAutoPick
   if (has('cpuAutoPick')) data.cpuAutoPick = ls.cpuAutoPick
   if (has('playerPool')) data.playerPool = ls.playerPool

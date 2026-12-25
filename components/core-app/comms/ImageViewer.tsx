@@ -2,6 +2,8 @@
 
 import { useRef } from 'react'
 import { X } from 'lucide-react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { chatWindowMessages } from '@/lib/core-app/messages/chatActivity'
 import { useOverlayContainment } from '../useOverlayContainment'
 
 /**
@@ -18,6 +20,7 @@ import { useOverlayContainment } from '../useOverlayContainment'
  * the whole drawer. As the topmost overlay, the viewer answers first and alone.
  */
 export function ImageViewer({ src, onClose }: { src: string; onClose: () => void }) {
+  const m = useMessages(chatWindowMessages)
   const rootRef = useRef<HTMLDivElement | null>(null)
   const closeRef = useRef<HTMLButtonElement | null>(null)
 
@@ -29,7 +32,7 @@ export function ImageViewer({ src, onClose }: { src: string; onClose: () => void
       className="af-cm-viewer"
       role="dialog"
       aria-modal="true"
-      aria-label="Image"
+      aria-label={m.image}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
@@ -38,9 +41,9 @@ export function ImageViewer({ src, onClose }: { src: string; onClose: () => void
       <img className="af-cm-viewer-img" src={src} alt="" />
       <div className="af-cm-viewer-bar">
         <a className="af-cm-viewer-link" href={src} target="_blank" rel="noopener noreferrer">
-          Open original
+          {m.openOriginal}
         </a>
-        <button ref={closeRef} type="button" className="af-cm-viewer-x" onClick={onClose} aria-label="Close image">
+        <button ref={closeRef} type="button" className="af-cm-viewer-x" onClick={onClose} aria-label={m.closeImage}>
           <X size={18} aria-hidden />
         </button>
       </div>

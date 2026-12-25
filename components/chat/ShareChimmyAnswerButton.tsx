@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { leagueChatPageMessages } from '@/lib/core-app/messages/leagueChatPage'
 
 /** A private @chimmy answer the server marked as shareable (never a Survivor vote or power). */
 export function isShareableChimmyAnswer(meta: Record<string, unknown> | null | undefined): boolean {
@@ -13,11 +15,12 @@ export function isShareableChimmyAnswer(meta: Record<string, unknown> | null | u
  * their tap. Used by the league conversation (ChatMessageList) and the dashboard chat panel.
  */
 export default function ShareChimmyAnswerButton({ shared, onShare }: { shared: boolean; onShare: () => Promise<boolean> }) {
+  const m = useMessages(leagueChatPageMessages)
   const [phase, setPhase] = useState<'idle' | 'busy' | 'failed'>('idle')
   if (shared) {
     return (
       <p className="mt-1 text-[11px] text-white/45" data-testid="chimmy-share-done">
-        Shared with your league
+        {m.shared}
       </p>
     )
   }
@@ -35,10 +38,10 @@ export default function ShareChimmyAnswerButton({ shared, onShare }: { shared: b
           setPhase(ok ? 'idle' : 'failed')
         }}
       >
-        {phase === 'busy' ? 'Sharing…' : 'Share with league'}
+        {phase === 'busy' ? m.sharing : m.share}
       </button>
       <span className="text-[11px] text-white/40" data-testid="chimmy-share-note">
-        {phase === 'failed' ? 'Could not share it. Try again.' : 'Only you see this until you share it.'}
+        {phase === 'failed' ? m.shareFailed : m.shareNote}
       </span>
     </div>
   )

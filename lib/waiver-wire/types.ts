@@ -74,6 +74,7 @@ export type WaiverClaimOutcomeCode =
   | "blocked_by_lineup_lock"
   | "blocked_by_roster_lock"
   | "blocked_by_ir_taxi_devy_violation"
+  | "blocked_by_position_limit"
   | "failed"
 
 export type ProcessedClaimResult = {

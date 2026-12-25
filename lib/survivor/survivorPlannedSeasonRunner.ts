@@ -11,7 +11,7 @@ import {
   triggerTribalOpen, tryAutomaticPhaseAdvance,
 } from './gameStateMachine'
 import { processReturnFromExile, scoreExileWeek } from './exileEngine'
-import { getFinaleState, settleFinaleIfDue } from './SurvivorFinaleEngine'
+import { getFinaleState, recordCrownedWinner, settleFinaleIfDue } from './SurvivorFinaleEngine'
 import { ensureJuryVotingOpen } from './juryEngine'
 import { nextTorchCeremonyDeadline } from './survivorCeremonySchedule'
 import { withSurvivorSetupTransaction } from './survivorSetupTransaction'
@@ -175,10 +175,13 @@ export async function runPlannedSurvivorLeague(leagueId: string, now = new Date(
     // first has been revealed and its manager sent home.
     const progress = await loadWeekCouncilProgress(leagueId, week, plan.eliminationWeeks)
     if (!progress.done) {
-      if (!progress.canOpenNext) {
+      if (progress.opened > 0) {
+        // An elimination can be logged before a manual reveal. Opening the next
+        // ballot would disclose who left, even if the weekly recap is still held.
         const latest = await prisma.survivorTribalCouncil.findFirst({ where: { leagueId, week }, orderBy: { councilNumber: 'desc' }, select: { isRevealed: true } })
-        return latest && !latest.isRevealed ? 'awaiting_reveal' : 'awaiting_elimination'
+        if (!latest?.isRevealed) return 'awaiting_reveal'
       }
+      if (!progress.canOpenNext) return 'awaiting_elimination'
       // The plan reserves one extra elimination for an Exile return. When
       // nobody qualifies, the finalists can arrive a period early. Never vote
       // out a finalist just to satisfy the static schedule.
@@ -283,6 +286,10 @@ export async function runPlannedSurvivorLeague(leagueId: string, now = new Date(
       finale = await settleFinaleIfDue(leagueId, week)
     }
     if (finale.closed && finale.winnerRosterId) {
+      // The audit can outlive an interrupted write. Reconcile before the terminal phase
+      // prevents another tick, including when the jury closed in a previous request.
+      const { winnerUserId } = await recordCrownedWinner(leagueId, finale, plan.season)
+      if (!winnerUserId) return 'awaiting_winner_record'
       await generateAndPostWeeklyRecap(leagueId, week)
       await advancePhase(leagueId, 'automatic', undefined, { toPhase: 'complete', notes: 'jury_winner_revealed' })
       return 'season_complete'

@@ -11,6 +11,7 @@
  * PURE and client-safe: no prisma, no fetch. The invite link is fetched by the button from the
  * existing `GET /api/leagues/join?leagueId=` (any member may read it).
  */
+import { weeklyPostInSpanish } from '@/lib/league-chat/chimmyStoryText'
 
 /** The recap's closing line inside AllFantasy — it points at a tab the reader outside cannot open. */
 const IN_APP_FOOTER = /\n*Every number here comes from your real matchups\.[^\n]*$/
@@ -31,6 +32,8 @@ export function isWeeklyRecap(metadata: Record<string, unknown> | null | undefin
  * "Join our league chat", not "claim your team": a link newcomer joins an imported league as a MEMBER
  * and lands in its chat (POST /api/leagues/join). Claiming a provider team needs proof of the Sleeper
  * account, which a shared link cannot give, so the line promises only what the link does.
+ *
+ * It goes out in the language of the person sharing it: it is their league, and their words around it.
  */
 /**
  * The invite link as it leaves in a shared recap, marked `src=recap` so its opens and joins can be
@@ -48,9 +51,12 @@ export function tagRecapInviteLink(link: string | null | undefined): string | nu
   }
 }
 
-export function buildRecapShareText(recap: string, inviteLink: string | null | undefined): string {
-  const body = recap.replace(IN_APP_FOOTER, '').trimEnd()
+export function buildRecapShareText(recap: string, inviteLink: string | null | undefined, language?: string | null): string {
+  const es = language === 'es'
+  const english = recap.replace(IN_APP_FOOTER, '').trimEnd()
+  const body = es ? weeklyPostInSpanish(english) : english
   const link = typeof inviteLink === 'string' && /^https?:\/\//i.test(inviteLink.trim()) ? inviteLink.trim() : null
-  if (!link) return `${body}\n\n— Chimmy, on AllFantasy`
+  if (!link) return `${body}\n\n— Chimmy, ${es ? 'en' : 'on'} AllFantasy`
+  if (es) return `${body}\n\n— Chimmy, en AllFantasy. Entra al chat de nuestra liga y recibe el resumen de la próxima semana: ${link}`
   return `${body}\n\n— Chimmy, on AllFantasy. Join our league chat and get next week's recap: ${link}`
 }

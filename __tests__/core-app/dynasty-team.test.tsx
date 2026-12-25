@@ -7,6 +7,9 @@ import { PracticeLineup, practiceSwap } from '@/components/core-app/screens/Prac
 import { DynastyTeam } from '@/components/core-app/screens/DynastyTeam'
 
 vi.mock('server-only', () => ({}))
+vi.mock('@/components/merged-devy-c2c/C2CPromotionPanel', () => ({
+  C2CPromotionPanel: ({ onPromoted }: { onPromoted: () => void }) => <button onClick={onPromoted}>Promotions</button>,
+}))
 vi.mock('@/components/core-app/screens/MyTeam', () => ({
   default: ({ data, onLineupSaved }: { data: MyTeamData; onLineupSaved: () => void }) =>
     <button onClick={onLineupSaved}>{data.league.name}</button>,
@@ -63,4 +66,19 @@ it('refreshes the shared native screen after save and keeps the roster manager r
   expect(screen.queryByText(/Practice lineup/)).toBeNull()
   fireEvent.click(screen.getByText('Manage roster'))
   expect(screen.getByText('Full manager')).toBeTruthy()
+})
+
+it('shows college promotions in a Campus to Canton league only, and reloads the roster after one', async () => {
+  const data = roster()
+  const fetch = vi.fn().mockImplementation(async () => Response.json({ leagueId: 'L', data }))
+  vi.stubGlobal('fetch', fetch)
+  const view = render(<DynastyTeam leagueId="L" pirate={false} manager={<div>Full manager</div>} />)
+  await screen.findByText(data.league.name)
+  expect(screen.queryByText('Promotions')).toBeNull()
+  view.unmount()
+  fetch.mockClear()
+  render(<DynastyTeam leagueId="L" pirate={false} campusToCanton manager={<div>Full manager</div>} />)
+  await screen.findByText(data.league.name)
+  fireEvent.click(screen.getByText('Promotions'))
+  expect(fetch).toHaveBeenCalledTimes(2)
 })

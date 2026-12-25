@@ -33,6 +33,13 @@ import {
  * every minute, so the result is cached for CACHE_MS. The thresholds are hours; five
  * minutes of cache cannot move a verdict. Adding indexes is a migration, and a separate
  * decision.
+ *
+ * 🛑 FOR AN INDEXED COLUMN, USE `findFirst` + `orderBy desc`, NEVER `aggregate({ _max })`. Prisma
+ * wraps the aggregate in `SELECT MAX(x) FROM (SELECT x ... OFFSET 0)`, and that OFFSET stops
+ * Postgres answering from the end of the index, so it walks every entry. Measured 2026-12-25 on
+ * sync_job_runs (1.3M rows): 32.6 s against 0.05 ms. The 5 s budget below only stops WAITING; the
+ * query keeps running and holds one of the web server's few database connections. The unindexed
+ * tables must scan either way, so they keep the aggregate.
  */
 
 export type PipelineFreshnessRow = {
@@ -82,7 +89,8 @@ export const PIPELINE_SPECS: PipelineSpec[] = [
     // Indexed on created_at. A row is written when a job STARTS, so this proves the
     // cron host is firing, not that jobs succeed — the rows below answer that.
     latest: async () =>
-      (await prisma.syncJobRun.aggregate({ _max: { createdAt: true } }))._max.createdAt ?? null,
+      (await prisma.syncJobRun.findFirst({ orderBy: { createdAt: "desc" }, select: { createdAt: true } }))
+        ?.createdAt ?? null,
   },
   {
     id: "league-sync",
@@ -135,7 +143,8 @@ export const PIPELINE_SPECS: PipelineSpec[] = [
     failAfterH: 72,
     // Indexed on computedAt.
     latest: async () =>
-      (await prisma.aiAdpSnapshot.aggregate({ _max: { computedAt: true } }))._max.computedAt ?? null,
+      (await prisma.aiAdpSnapshot.findFirst({ orderBy: { computedAt: "desc" }, select: { computedAt: true } }))
+        ?.computedAt ?? null,
   },
   {
     id: "depth-charts",

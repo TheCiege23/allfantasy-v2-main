@@ -1,4 +1,6 @@
 import { toast } from 'sonner'
+import { chimmyShellMessages } from '@/lib/core-app/messages/chimmyShell'
+import { messagesFor } from '@/lib/i18n/messages'
 
 const SESSION_KEY = 'chimmy_voice_listen_nudge_v1'
 
@@ -12,8 +14,9 @@ export function triggerChimmyVoiceListenNudge(params: {
   replyText: string
   /** True for premium gate, error, or upgrade CTA responses */
   skipForContent: boolean
+  language?: string | null
 }): void {
-  const { ttsAvailable, voiceEnabled, replyText, skipForContent } = params
+  const { ttsAvailable, voiceEnabled, replyText, skipForContent, language } = params
   if (!ttsAvailable || voiceEnabled || skipForContent) return
   const len = replyText.trim().length
   if (len < 160) return
@@ -21,8 +24,9 @@ export function triggerChimmyVoiceListenNudge(params: {
     if (typeof sessionStorage === 'undefined') return
     if (sessionStorage.getItem(SESSION_KEY) === '1') return
     sessionStorage.setItem(SESSION_KEY, '1')
-    toast.message('Want to hear that reply?', {
-      description: 'Turn on voice in the toolbar or tap Play on the message.',
+    const m = messagesFor(chimmyShellMessages, language)
+    toast.message(m.nudgeTitle, {
+      description: m.nudgeBody,
       duration: 7000,
     })
   } catch {

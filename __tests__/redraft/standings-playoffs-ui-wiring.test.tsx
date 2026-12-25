@@ -98,6 +98,27 @@ describe('StandingsView — commissioner playoff controls (contextual + gated)',
     expect(screen.queryByTestId('redraft-advance-round')).not.toBeInTheDocument()
   })
 
+  /*
+   * A taken-over Zombie league ends with its last survivors, so the bracket is refused (own-week-formats-have-no-bracket).
+   * A refusal is an answer, not an outage: no "try again", and no button that could only fail.
+   */
+  it('🛑 a league with no bracket shows its standings only: no controls and no "try again"', async () => {
+    mocked.fetchRedraftPlayoffRuntime.mockRejectedValue(Object.assign(new Error('not_nfl_redraft'), { code: null, status: 400 }))
+    render(<StandingsView rows={STANDINGS} seasonId="s1" isCommissioner />)
+    expect(await screen.findByRole('heading', { name: 'Standings' })).toBeInTheDocument()
+    expect(screen.getByText('Alpha')).toBeInTheDocument()
+    expect(screen.queryByTestId('redraft-playoff-commissioner-controls')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('redraft-playoff-runtime')).not.toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/playoff|try again/i)
+  })
+
+  it('[control] a bracket that failed to load still says so', async () => {
+    mocked.fetchRedraftPlayoffRuntime.mockRejectedValue(Object.assign(new Error('Request failed (500)'), { code: null, status: 500 }))
+    render(<StandingsView rows={STANDINGS} seasonId="s1" isCommissioner />)
+    expect(await screen.findByText(/try again/i)).toBeInTheDocument()
+    expect(screen.getByTestId('redraft-playoff-commissioner-controls')).toBeInTheDocument()
+  })
+
   it('commissioner sees an ENABLED Advance Round when the active round is resolved', async () => {
     mocked.fetchRedraftPlayoffRuntime.mockResolvedValue(activeResolved)
     render(<StandingsView rows={STANDINGS} seasonId="s1" isCommissioner />)

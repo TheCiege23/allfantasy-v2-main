@@ -1,3 +1,6 @@
+import { useMessages } from '@/components/i18n/useMessages'
+import { chimmyTabMessages } from '@/lib/core-app/messages/chimmyTab'
+
 /**
  * The GIF on a Fun-mode answer (`meta.gif`, lib/chimmy/chimmyGif.ts). The server picks it from our own
  * catalog; this re-checks the shape and the host anyway, because a turn restored from sessionStorage
@@ -33,9 +36,9 @@ export function readChimmyGif(raw: unknown): ChimmyGifView | null {
   return { url, title: typeof g.title === 'string' ? g.title.slice(0, 120) : 'GIF', width: num(g.width), height: num(g.height), provider }
 }
 
-const CREDIT: Record<ChimmyGifView['provider'], string> = { klipy: 'Powered by KLIPY', giphy: 'Powered by GIPHY', tenor: 'Via Tenor' }
-
 export function ChimmyGif({ gif }: { gif: ChimmyGifView }) {
+  const m = useMessages(chimmyTabMessages)
+  const credit = { klipy: m.poweredBy('KLIPY'), giphy: m.poweredBy('GIPHY'), tenor: m.via('Tenor') }[gif.provider]
   return (
     <figure className="af-cm-gif">
       {/* eslint-disable-next-line @next/next/no-img-element -- a remote animated GIF; next/image would freeze or re-encode it */}
@@ -47,7 +50,7 @@ export function ChimmyGif({ gif }: { gif: ChimmyGifView }) {
         width={gif.width || undefined}
         height={gif.height || undefined}
       />
-      <figcaption>{CREDIT[gif.provider]}</figcaption>
+      <figcaption>{credit}</figcaption>
     </figure>
   )
 }

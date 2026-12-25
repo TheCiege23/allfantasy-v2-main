@@ -43,6 +43,7 @@ import { slotNamesOf } from '@/lib/core-app/slotEligibility'
 import { seatInviteUrl } from '@/lib/league-join/joinLanding'
 import { checkTeamName, MAX_TEAM_NAME_LENGTH } from '@/lib/league/myTeamEdit'
 import { importedPlatformLabel } from '@/lib/dashboard/platform-label'
+import { leaguePositionLimits } from '@/lib/league/positionLimits'
 import { useRouter } from 'next/navigation'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import { chimmyHelperOffLine } from '@/lib/league/chimmyHelperSwitches'
@@ -187,6 +188,8 @@ function RosterSettingsReadonlyPanel({ ctx }: { ctx: SubPanelContext }) {
   const rosterPositions = useMemo(() => slotNamesOf(bundle.roster_positions, ctx.league.sport), [bundle, ctx.league.sport])
   const groups = useMemo(() => groupRosterSlotCounts(rosterPositions), [rosterPositions])
   const [tab, setTab] = useState<'spots' | 'limits'>('spots')
+  // A league hosted here keeps its own limits (lib/league/positionLimits.ts), one per position rather than per slot.
+  const nativeLimits = useMemo(() => Object.entries(leaguePositionLimits(ctx.league)), [ctx.league])
   const reserveSlots = bundle.reserve_slots ?? settings.reserve_slots
   const taxiSlots = bundle.taxi_slots ?? settings.taxi_slots
   const sleeperSettingsHref = ctx.sleeperLeagueId
@@ -276,7 +279,16 @@ function RosterSettingsReadonlyPanel({ ctx }: { ctx: SubPanelContext }) {
       ) : (
         <>
           <p className="text-[11px] font-bold uppercase tracking-wide text-white/45">{t('lsPanel.roster.limits')}</p>
-          {groups.length === 0 ? (
+          {nativeLimits.length > 0 ? (
+            <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.06] bg-[#0a1228]/80" data-testid="roster-native-limits">
+              {nativeLimits.map(([position, limit]) => (
+                <div key={position} className="flex items-center justify-between gap-2 px-3 py-2.5 text-[13px] text-white/90">
+                  <span className="font-medium">{position}</span>
+                  <span className="font-semibold tabular-nums">{limit}</span>
+                </div>
+              ))}
+            </div>
+          ) : groups.length === 0 ? (
             <p className="text-[12px] text-white/45">{t('lsPanel.roster.nothing')}</p>
           ) : (
             <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.06] bg-[#0a1228]/80">
@@ -738,7 +750,7 @@ export function SettingsSubPanelBody({
           <Row label={t('lsPanel.gen.faabBudget')} value={waiverBudget != null ? String(waiverBudget) : '—'} />
           <Row label={t('lsPanel.playoffTeams')} value={playoffTeams != null ? String(playoffTeams) : '—'} />
           <Row label={t('lsPanel.gen.playoffStartWeek')} value={playoffStart != null ? String(playoffStart) : '—'} />
-          <Row label={t('lsPanel.gen.tradeDeadlineWeek')} value={tradeDl != null ? String(tradeDl) : '—'} />
+          <Row label={t('lsPanel.gen.tradeDeadlineWeek')} value={tradeDl == null || Number(tradeDl) >= 99 ? '—' : String(tradeDl)} />
           {sleeperSettingsHref ? (
             <SleeperLink href={sleeperSettingsHref}>{t('lsPanel.gen.openInSleeper')}</SleeperLink>
           ) : null}

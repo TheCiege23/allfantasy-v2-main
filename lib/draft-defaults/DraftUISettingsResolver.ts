@@ -3,7 +3,7 @@
  * Stored in League.settings under draft_* keys.
  */
 
-import { isPirateLeague } from '@/lib/pirate/rules'
+import { isPirateLeague, readPirateRules } from '@/lib/pirate/rules'
 import { prisma } from '@/lib/prisma'
 import { ABSENT_MANAGER_RULE_KEY, readAbsentManagerRule, type AbsentManagerRule } from '@/lib/draft-day/absentManager'
 import { resolveBestBallLeagueState } from '@/lib/bestball/bestBallLeagueState'
@@ -138,10 +138,13 @@ const SETTINGS_KEYS: Record<keyof DraftUISettings, string> = {
  *
  * Everything else keeps on: Guilly + Best Ball and imported leagues have no best ball trade rule (null), and dynasty
  * best ball trades by its own rules. The column list a caller must select is `PICK_TRADE_DEFAULT_LEAGUE_SELECT`.
+ *
+ * A Pirate League trades picks in the draft room like any other league (owner, 2026-12-24; before that it was forced
+ * off and the commissioner's switch did nothing). With "Disable trading" in the Pirate rules it starts off instead.
  */
 export function defaultPickTradeEnabled(league: Parameters<typeof resolveBestBallLeagueState>[0]): boolean {
   if (!league) return DRAFT_UI_DEFAULTS.pickTradeEnabled
-  if (isPirateLeague(league)) return false
+  if (isPirateLeague(league) && readPirateRules(league.settings).tradePolicy === 'disabled') return false
   return resolveBestBallLeagueState(league).transactions.trades === false ? false : DRAFT_UI_DEFAULTS.pickTradeEnabled
 }
 
@@ -155,6 +158,11 @@ export const PICK_TRADE_DEFAULT_LEAGUE_SELECT = {
   leagueVariant: true,
   guillotineMode: true,
 } as const
+
+/** Whether picks can be traded in this league's draft room, for a caller that already holds the league row. */
+export function readPickTradeEnabled(league: NonNullable<Parameters<typeof defaultPickTradeEnabled>[0]>): boolean {
+  return fromStorage((league.settings as Record<string, unknown> | null) ?? {}, defaultPickTradeEnabled(league)).pickTradeEnabled
+}
 
 function fromStorage(settings: Record<string, unknown>, pickTradeDefault: boolean = DRAFT_UI_DEFAULTS.pickTradeEnabled): DraftUISettings {
   const mode = settings[SETTINGS_KEYS.orphanDrafterMode] as OrphanDrafterMode | undefined
@@ -224,8 +232,7 @@ export async function getDraftUISettingsForLeague(leagueId: string): Promise<Dra
     select: PICK_TRADE_DEFAULT_LEAGUE_SELECT,
   })
   const settings = (league?.settings as Record<string, unknown>) ?? {}
-  const resolved = fromStorage(settings, defaultPickTradeEnabled(league))
-  return league && isPirateLeague(league) ? { ...resolved, pickTradeEnabled: false } : resolved
+  return fromStorage(settings, defaultPickTradeEnabled(league))
 }
 
 /**
@@ -272,7 +279,7 @@ export async function updateDraftUISettings(
     next[SETTINGS_KEYS.allowPicksDuringOvernightPause] = patch.allowPicksDuringOvernightPause
   if (patch.draftOrderRandomizationEnabled !== undefined)
     next[SETTINGS_KEYS.draftOrderRandomizationEnabled] = patch.draftOrderRandomizationEnabled
-  if (patch.pickTradeEnabled !== undefined && !isPirateLeague(league))
+  if (patch.pickTradeEnabled !== undefined)
     next[SETTINGS_KEYS.pickTradeEnabled] = patch.pickTradeEnabled
   if (patch.auctionAutoNominationEnabled !== undefined)
     next[SETTINGS_KEYS.auctionAutoNominationEnabled] = patch.auctionAutoNominationEnabled
@@ -294,6 +301,5 @@ export async function updateDraftUISettings(
     data: { settings: next as any, updatedAt: new Date() },
   })
 
-  const resolved = fromStorage(next, defaultPickTradeEnabled({ ...league, settings: next }))
-  return isPirateLeague(league) ? { ...resolved, pickTradeEnabled: false } : resolved
+  return fromStorage(next, defaultPickTradeEnabled({ ...league, settings: next }))
 }

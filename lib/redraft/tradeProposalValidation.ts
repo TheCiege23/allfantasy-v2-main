@@ -48,6 +48,7 @@ import {
   REDRAFT_MOVES_LOCKED_MESSAGE,
   isRedraftLeagueMovesLocked,
 } from '@/lib/redraft/tradeMoveLock'
+import { redraftTradePositionLimitRefusal } from '@/lib/league-trade-engine/tradePositionLimits'
 import { checkSurvivorTradeRules } from '@/lib/survivor/survivorTradeRuleHook'
 
 export type RedraftProposalValidationSource = 'nfl_runtime' | 'league_runtime' | 'ownership_fallback' | 'league_lock'
@@ -121,6 +122,12 @@ export async function validateRedraftTradeProposalAtCreation(
   if (formatRefusal) return formatRefusal
   const base = await validateRedraftTradeProposalCore(input, db)
   if (!base.ok) return base
+  const overPosition = await redraftTradePositionLimitRefusal({
+    leagueId: input.leagueId,
+    rosterIds: [input.proposerRosterId, input.receiverRosterId, ...(input.additionalRosterIds ?? [])],
+    assets: input.assets,
+  })
+  if (overPosition) return { ok: false, code: 'POSITION_LIMIT', message: overPosition, source: base.source }
   // Survivor leagues add their own trade rules (tribe windows, played players, the weekly freeze).
   // One league read and out for every other league: lib/survivor/survivorTradeRuleHook.ts.
   const survivor = await checkSurvivorTradeRules({

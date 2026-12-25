@@ -9,11 +9,13 @@ import {
   holdoutRowOf,
   holdoutRowsOf,
   learnedMarketHolds,
+  picksHeld,
+  PICK_HOLDOUT_MIN_IMPROVEMENT_PCT,
   runHoldoutCheck,
   type HoldoutRow,
 } from '@/lib/trade-market/holdoutCheck'
-import { backtestPosture } from '@/lib/trade-market/learnedMarketBacktest'
-import { loadLearnedTables, learnedPostureAdjustment, resetLearnedTablesMemo, withoutNotHeld, type LearnedTables } from '@/lib/trade-market/learnedInGrades'
+import { backtestPicks, backtestPosture } from '@/lib/trade-market/learnedMarketBacktest'
+import { loadLearnedTables, learnedPickAdjustment, learnedPostureAdjustment, resetLearnedTablesMemo, withoutNotHeld, type LearnedTables } from '@/lib/trade-market/learnedInGrades'
 import { NEED_MARKET_CACHE_KEY, PICK_MARKET_CACHE_KEY, POSTURE_MARKET_CACHE_KEY } from '@/lib/trade-market/formatMarkets'
 import { resetTradeMarketReleaseMemo, tradeMarketPanelReleased } from '@/lib/partner-portal/tradeMarketRelease'
 
@@ -63,6 +65,32 @@ describe('the verdict', () => {
   })
 })
 
+describe('the verdict on picks', () => {
+  // Firsts listed at 2,900 that managers bought at `mult` times that, before and after the cutoff.
+  const picks = (mult: number, n = 60) => backtestPicks(BOOK, [...Array.from({ length: 200 }, (_, i) => [i, before, 'a'] as const), ...Array.from({ length: n }, (_, i) => [i, after, 'b'] as const)]
+    .map(([i, at, tag]) => ({ obs: { transactionId: `${tag}${i}`, net: { 1: 2900 }, y: 2900 * mult * wobble(i), size: 2900 * (1 + 2 * mult), weight: 1 }, tradeDate: at(i) })), CUTOFF)
+
+  it('held only when the learned price comes at least 2% closer than the LIST price, and says what it was measured against', () => {
+    expect(holdoutRowOf(picks(1.25))).toMatchObject({ learner: 'picks', verdict: 'held', against: 'list_price' })
+    const level = { ...picks(1.25), overall: { ...picks(1.25).overall, improvementPct: PICK_HOLDOUT_MIN_IMPROVEMENT_PCT - 0.1 } }
+    expect(holdoutRowOf(level).verdict).toBe('unknown')
+    expect(describeHoldout(holdoutRowOf(level))).toBe('Level with the list price on later trades (60 later trades; needs 2% closer) — grades use the list price.')
+    // Posture keeps its own rule: any improvement holds.
+    expect(holdoutRowOf({ ...real(), overall: { ...real().overall, improvementPct: 0.5 } })).toMatchObject({ verdict: 'held' })
+    expect(holdoutRowOf(real()).against).toBeUndefined()
+  })
+
+  it('managers paying the list price is never "held"', () => {
+    expect(holdoutRowOf(picks(1)).verdict).not.toBe('held')
+  })
+
+  it('names the books a pick correction may be used in', () => {
+    const p = (over: Partial<HoldoutRow>) => row({ learner: 'picks', against: 'list_price', ...over })
+    expect([...picksHeld([p({}), p({ book: 'DYNASTY:ONE_QB', verdict: 'unknown' }), row({ learner: 'need' })])]).toEqual([BOOK])
+    expect(picksHeld([p({ against: undefined })]).size).toBe(0)
+  })
+})
+
 describe('reading the stored verdicts', () => {
   it('absent, unreadable or older than 21 days = no rows, which gates nothing', () => {
     expect(holdoutRowsOf(null, NOW)).toEqual([])
@@ -84,12 +112,15 @@ describe('reading the stored verdicts', () => {
     expect(learnedMarketHolds([row({})])).toBe(true)
     expect(learnedMarketHolds([row({}), row({ verdict: 'not_held' })])).toBe(false)
     expect(learnedMarketHolds([row({}), row({}), row({ verdict: 'not_held' })])).toBe(true)
+    // An old pick verdict, measured against the retired price list, is not evidence.
+    expect(learnedMarketHolds([row({ learner: 'picks' })])).toBe(false)
+    expect(learnedMarketHolds([row({ learner: 'picks', against: 'list_price' })])).toBe(true)
   })
 })
 
 describe('the grades', () => {
   const tables = (): LearnedTables => ({
-    picks: new Map([[BOOK, []]]),
+    picks: new Map([[BOOK, [{ round: 1, published: true, multiplier: 1.1, trades: 120 }]]]),
     need: new Map([[BOOK, []]]),
     posture: new Map([
       [BOOK, [{ buyer: 'contend', bought: 'veteran', published: true, premiumPct: 8, trades: 210 }]],
@@ -101,8 +132,17 @@ describe('the grades', () => {
     const t = withoutNotHeld(tables(), doc([row({ verdict: 'not_held' })]), NOW)
     expect(learnedPostureAdjustment(t, BOOK, 'contend', 'veteran')).toBeNull()
     expect(learnedPostureAdjustment(t, 'DYNASTY:ONE_QB', 'contend', 'veteran')?.factor).toBeCloseTo(1.05)
-    expect(t.picks.has(BOOK)).toBe(true)
     expect(t.need.has(BOOK)).toBe(true)
+  })
+
+  it('🛑 picks are the other way round: a pick has a list price, so only a stored "held" against it moves one', () => {
+    const picks = (d: unknown) => learnedPickAdjustment(withoutNotHeld(tables(), d, NOW), BOOK, '2027 1st', 12, NOW)?.factor ?? null
+    const pickRow = (over: Partial<HoldoutRow>) => doc([row({ learner: 'picks', against: 'list_price', ...over })])
+    expect(picks(pickRow({}))).toBeCloseTo(1.1)
+    for (const d of [null, doc([]), pickRow({ verdict: 'unknown' }), pickRow({ verdict: 'not_held' }), pickRow({ book: 'DYNASTY:ONE_QB' }),
+      doc([row({ learner: 'picks', against: 'list_price' })], '2026-10-25T00:00:00Z')]) expect(picks(d)).toBeNull()
+    // The verdict production stored every day until 2026-12-24, "+20.4% closer": measured against a price nobody is graded on.
+    expect(picks(pickRow({ against: undefined, improvementPct: 20.4 }))).toBeNull()
   })
 
   it('held, unknown, a stale verdict or none at all change nothing', () => {

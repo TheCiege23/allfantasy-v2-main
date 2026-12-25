@@ -1,6 +1,7 @@
 import type { SleeperTradeArchive } from '@/lib/dynasty-import/sleeper-historical'
 import { runDynastyBackfill } from '@/lib/dynasty-import'
 import { refreshHistoricalDerivedData } from '@/lib/league-import/refreshHistoricalDerivedData'
+import { recordImportedGuillyChampions } from '@/lib/guillotine/recordImportedGuillyChampions'
 import {
   syncSleeperHistoricalDraftFactsAfterImport,
   type SleeperHistoricalDraftSyncSummary,
@@ -258,6 +259,11 @@ export async function syncSleeperHistoricalBackfillAfterImport(args: {
       }
       return summary
     }
+
+    // A Guilly league has no bracket, so its seasons arrive without a winner. The scores just stored name one.
+    await recordImportedGuillyChampions(args.leagueId).catch((error) => {
+      console.warn('[sleeper-backfill] Guilly champions not recorded:', getErrorMessage(error))
+    })
 
     /*
      * These derived rebuilds only read the now-complete history and write independent outputs.

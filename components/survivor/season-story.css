@@ -1,0 +1,41 @@
+/* Keep the island artwork on the story cards and the homepage field on the masthead. */
+.svk.sv-story {
+  --svk-gold: #64e6ff;
+  --svk-gold2: #64e6ff;
+  --svk-text: #f4f9fc;
+  --svk-text2: #bdd0df;
+  --svk-card: #0b2034;
+  --svk-line: #28445c;
+  background: var(--af-night, #06111e);
+  color: var(--svk-text);
+  font-family: var(--af-body-face, Archivo, system-ui, sans-serif);
+  overflow-wrap: anywhere;
+}
+.sv-story .svk-head {
+  background: var(--af-field-art, none) center / cover,
+    radial-gradient(ellipse at 15% 0%, #103550, transparent 72%), var(--af-night, #06111e);
+  padding: clamp(14px, 3vw, 30px);
+  border-color: var(--svk-line);
+}
+.sv-story .svk-head h1,
+.sv-story .svk-hero-copy h2,
+.sv-story .svs-lower h2.svk-lbl {
+  display: inline-block;
+  font: 400 clamp(30px, 4vw, 46px)/1.14 var(--af-display-face, Anton, Impact, sans-serif);
+  letter-spacing: 0;
+  text-transform: uppercase;
+  color: #f4f9fc;
+}
+.sv-story .svs-lower h2.svk-lbl { font-size: 24px; }
+.sv-story .sv-story-season {
+  display: inline-block;
+  margin-left: 12px;
+  font: 400 23px/1.2 var(--af-script-face, 'Sedgwick Ave Display', Archivo, sans-serif);
+  transform: rotate(-4deg) skewX(-3deg);
+  color: #64e6ff;
+}
+.sv-story .svs-years { flex-wrap: wrap; max-width: 100%; }
+.sv-story .svs-years button { min-width: 64px; padding-inline: 12px; font-family: inherit; }
+.sv-story .svs-years button[aria-pressed='true'] { background: #123550; color: #64e6ff; }
+.sv-story .svs-shelf { grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); }
+.sv-story :is(button, a):focus-visible { outline: 2px solid #64e6ff; outline-offset: 2px; }

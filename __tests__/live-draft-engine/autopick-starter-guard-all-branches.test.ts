@@ -132,7 +132,7 @@ describe('queue-first autopick obeys the starter guard', () => {
  * no F slot (SF/PF) — so a manager's queued guard was skipped and only centers were auto-picked.
  */
 describe("a devy league's college draft is not a lineup draft: no starter guard", () => {
-  /** The NBA devy lineup as creation writes it (SportDefaultsRegistry DEVY_DYNASTY_ROSTER_DEFAULTS.NBA). */
+  /** An NBA devy lineup with combined spots. What creation writes is NbaRosterTemplates `devy`; any lineup does here. */
   const NBA_DEVY_SLOTS = [
     { slotName: 'G', allowedPositions: ['PG', 'SG'], starterCount: 2 },
     { slotName: 'F', allowedPositions: ['SF', 'PF'], starterCount: 2 },
@@ -286,5 +286,46 @@ describe("a C2C league's two startup drafts each read their own lineup", () => {
     expect(guard.allows('QB')).toBe(false)
     expect(guard.allows('RB')).toBe(true)
     expect((await loadStarterGuard('league-1', own, COLLEGE_ROUNDS)).allows('QB')).toBe(true)
+  })
+})
+
+/**
+ * 🛑 A MERGED DRAFT'S COLLEGE ROUNDS ARE NOT PICKS LEFT FOR THE PRO LINEUP. Counted as if they were, the guard stayed
+ * open until the pro rounds were over and a team could leave the draft with no center. Each side is guarded by its own
+ * rounds, picks and spots.
+ */
+describe('one merged Devy or C2C draft guards each side by itself', () => {
+  const slot = (slotName: string, allowedPositions: string[], starterCount: number) => ({ slotName, allowedPositions, starterCount })
+  const PRO_SLOTS = [slot('PG', ['PG'], 1), slot('SF', ['SF'], 1), slot('C', ['C'], 1), slot('BN', [], 0)]
+  const CAMPUS_SLOTS = [slot('C2C_G', ['G', 'PG', 'SG'], 1), slot('C2C_C', ['C'], 1), slot('C2C_BN', [], 0)]
+  const C2C = { draftModeLabel: null, c2cConfig: { enabled: true, collegeRounds: [5, 6, 7] } }
+  const DEVY = { draftModeLabel: null, devyConfig: { enabled: true, devyRounds: [5, 6, 7] } }
+  const guard = async (slots: unknown[], session: unknown, round: number, own: Array<[string, number]>, withTurn = true) => {
+    vi.clearAllMocks()
+    hm.template.mockResolvedValue({ template: { slots } })
+    const { loadStarterGuard } = await import('@/lib/live-draft-engine/autopickStarterGuard')
+    return loadStarterGuard('league-1', own.map(([position]) => position), 7, session as never, withTurn ? { round, ownRounds: own.map(([, r]) => r) } : undefined)
+  }
+
+  it('the last pro round must take the missing center, whatever college rounds follow', async () => {
+    const own: Array<[string, number]> = [['PG', 1], ['SF', 2], ['PG', 3]]
+    for (const [slots, session] of [[[...PRO_SLOTS, ...CAMPUS_SLOTS], C2C], [[...PRO_SLOTS, slot('DEVY', [], 0)], DEVY]] as const) {
+      const last = await guard([...slots], session, 4, own)
+      expect(last.mustFill).toBe(true)
+      expect([last.allows('C'), last.allows('PG')]).toEqual([true, false])
+      // Control: with the college rounds counted, any position was allowed.
+      expect((await guard([...slots], session, 4, own, false)).allows('PG')).toBe(true)
+    }
+  })
+
+  it('a C2C college round reads the campus lineup and the college players already drafted', async () => {
+    const own: Array<[string, number]> = [['C', 1], ['C', 2], ['SF', 3], ['PG', 4], ['G', 5], ['G', 6]]
+    const last = await guard([...PRO_SLOTS, ...CAMPUS_SLOTS], C2C, 7, own)
+    // Two pro centers do not fill the campus C.
+    expect([last.mustFill, last.allows('C'), last.allows('G')]).toEqual([true, true, false])
+  })
+
+  it('a Devy college round fills a DEVY seat, so nothing is forced', async () => {
+    expect((await guard([...PRO_SLOTS, slot('DEVY', [], 0)], DEVY, 7, [['PG', 1]])).mustFill).toBe(false)
   })
 })

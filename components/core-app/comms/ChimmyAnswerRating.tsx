@@ -3,6 +3,8 @@
 import { ThumbsDown, ThumbsUp } from 'lucide-react'
 import { useState } from 'react'
 
+import { useMessages } from '@/components/i18n/useMessages'
+import { chimmyTabMessages } from '@/lib/core-app/messages/chimmyTab'
 import type { ChimmyAIAnalyticsIngressEvent } from '@/lib/chimmy-chat/analytics-events'
 import { trackChimmyAIEvent } from '@/lib/chimmy-chat/analytics-events-client'
 import type { ChimmyAssistantMode } from '@/lib/chimmy-chat/assistant-mode'
@@ -42,6 +44,7 @@ export function ChimmyAnswerRating({
   tools,
   onRated,
 }: ChimmyAnswerRatingProps) {
+  const m = useMessages(chimmyTabMessages)
   const [rating, setRating] = useState<ChimmyFeedbackValue | null>(initial)
 
   const rate = (next: ChimmyFeedbackValue) => {
@@ -63,11 +66,11 @@ export function ChimmyAnswerRating({
   }
 
   return (
-    <div className="af-cm-rate" role="group" aria-label="Was this answer useful?">
+    <div className="af-cm-rate" role="group" aria-label={m.ratingLabel}>
       <button
         type="button"
         className="af-cm-rate-btn"
-        aria-label="Useful"
+        aria-label={m.useful}
         aria-pressed={rating === 'helpful'}
         onClick={() => rate('helpful')}
       >
@@ -76,7 +79,7 @@ export function ChimmyAnswerRating({
       <button
         type="button"
         className="af-cm-rate-btn"
-        aria-label="Not useful"
+        aria-label={m.notUseful}
         aria-pressed={rating === 'unhelpful'}
         onClick={() => rate('unhelpful')}
       >
@@ -84,7 +87,7 @@ export function ChimmyAnswerRating({
       </button>
       {rating ? (
         <span className="af-cm-rate-note" role="status">
-          {rating === 'helpful' ? 'Noted, thanks.' : "Noted. Tell me what I missed and I'll take another run at it."}
+          {rating === 'helpful' ? m.ratedUp : m.ratedDown}
         </span>
       ) : null}
     </div>

@@ -162,8 +162,8 @@ function respond(url: string, method: string, body: unknown): unknown {
     return {
       items: [
         { id: 'a1', type: 'injury', userName: 'Jake Ferguson', description: 'Jake Ferguson (TE) → Questionable — on 4 of your rosters', timestamp: minsAgo(31), leagueId: null, leagueName: null, href: '/my-players' },
-        { id: 'a2', type: 'trade', userName: 'Bolt Up', description: 'Bolt Up traded George Pickens for a 2026 1st', timestamp: minsAgo(95), leagueId: 'L1', leagueName: "Dynasty Bros '26" },
-        { id: 'a3', type: 'waiver', userName: 'Gridiron Gang', description: 'Gridiron Gang claimed Samaje Perine ($1)', timestamp: minsAgo(180), leagueId: 'L1', leagueName: "Dynasty Bros '26" },
+        { id: 'a2', type: 'trade', userName: 'Bolt Up', description: 'Bolt Up gets George Pickens · Hail Mary U gets a draft pick', timestamp: minsAgo(95), leagueId: 'L1', leagueName: "Dynasty Bros '26" },
+        { id: 'a3', type: 'waiver', userName: 'Gridiron Gang', description: 'Gridiron Gang claimed Samaje Perine, dropped Tony Pollard', timestamp: minsAgo(180), leagueId: 'L1', leagueName: "Dynasty Bros '26" },
         { id: 'a4', type: 'injury', userName: 'Kendrick Bourne', description: 'Kendrick Bourne (WR) → Questionable — on 2 of your rosters', timestamp: minsAgo(200), leagueId: null, leagueName: null, href: '/my-players' },
       ],
     }

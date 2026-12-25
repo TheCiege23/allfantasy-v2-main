@@ -1,5 +1,8 @@
 'use client'
 
+import { useMessages } from '@/components/i18n/useMessages'
+import { chatListMessages } from '@/lib/core-app/messages/chatList'
+
 export type PresentViewer = {
   userId: string
   name: string
@@ -20,6 +23,7 @@ export type PresentViewer = {
  * here" would be a claim; an absent strip is silence, which is the truth.
  */
 export function PresenceStrip({ viewers }: { viewers: PresentViewer[] }) {
+  const words = useMessages(chatListMessages)
   if (!viewers || viewers.length === 0) return null
 
   const here = viewers.filter((v) => v.status !== 'offline')
@@ -29,7 +33,7 @@ export function PresenceStrip({ viewers }: { viewers: PresentViewer[] }) {
   const overflow = here.length - shown.length
 
   return (
-    <div className="af-cm-presence" aria-label="People with this chat open">
+    <div className="af-cm-presence" aria-label={words.present}>
       {shown.map((v) => (
         <span key={v.userId} className="af-cm-presence-who" data-status={v.status}>
           <span className="af-cm-presence-dot" aria-hidden="true" />

@@ -7,6 +7,7 @@ import { MAX_NATIVE_TEAMS } from '@/lib/league/teamCountLimits'
 import type { LeagueTypeId } from '@/lib/league-creation-wizard/types'
 import type { CreateLeagueV2State } from './state'
 import { MIN_CREATE_FAAB_BUDGET, createFaabBudget } from './faabBudget'
+import { createPositionLimits } from './positionLimits'
 import { faabBudgetRefusal } from '@/lib/waiver-wire/faabBudgetLimit'
 import {
   getDefaultKeeperSetup,
@@ -256,6 +257,9 @@ export function analyzeCreateLeagueCompletion(state: CreateLeagueV2State): Creat
   if (faabBudget && !faabBudget.ok) {
     issues.push({ code: 'faab_budget_invalid', message: faabBudgetRefusal(MIN_CREATE_FAAB_BUDGET) })
   }
+
+  const positionLimitsProblem = createPositionLimits(state)?.problem
+  if (positionLimitsProblem) issues.push({ code: 'position_limits_invalid', message: positionLimitsProblem })
 
   const nameLen = state.name.trim().length
   if (nameLen < 3 || nameLen > 100) {

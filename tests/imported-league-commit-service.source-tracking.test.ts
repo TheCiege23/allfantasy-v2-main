@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const leagueFindFirstMock = vi.fn()
 const leagueCreateMock = vi.fn()
 const leagueUpdateMock = vi.fn()
+const executeRawMock = vi.fn()
 const bootstrapLeagueFromImportMock = vi.fn()
 const bootstrapLeagueDraftConfigMock = vi.fn()
 const bootstrapLeagueWaiverSettingsMock = vi.fn()
@@ -29,6 +30,7 @@ vi.mock('@/lib/prisma', () => ({
       create: leagueCreateMock,
       update: leagueUpdateMock,
     },
+    $executeRaw: executeRawMock,
   },
 }))
 
@@ -69,6 +71,7 @@ describe('ImportedLeagueCommitService source tracking', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     calculateAndSaveRankMock.mockResolvedValue(null)
+    executeRawMock.mockResolvedValue(1)
     leagueFindFirstMock.mockResolvedValue(null)
     leagueCreateMock.mockResolvedValue({
       id: 'league-abc',
@@ -84,7 +87,83 @@ describe('ImportedLeagueCommitService source tracking', () => {
     syncFantraxHistoricalBackfillAfterImportMock.mockResolvedValue({ status: 'queued-fantrax' })
   })
 
-  it('stores source metadata and identity mappings on imported league', async () => {
+  const imported = {
+    source: {
+      source_provider: 'sleeper' as const,
+      source_league_id: '12345',
+      source_season_id: '2025',
+      import_batch_id: 'sleeper-12345-batch',
+      imported_at: '2026-03-20T00:00:00.000Z',
+    },
+    league: {
+      name: 'Imported League',
+      sport: 'NFL',
+      season: 2025,
+      leagueSize: 12,
+      rosterSize: 16,
+      scoring: 'ppr',
+      isDynasty: true,
+    },
+    rosters: [],
+    scoring: null,
+    schedule: [],
+    draft_picks: [],
+    transactions: [],
+    standings: [],
+    player_map: {},
+    identity_mappings: [
+      {
+        source_provider: 'sleeper' as const,
+        source_id: '12345',
+        entity_type: 'league' as const,
+        stable_key: 'sleeper:league:12345',
+      },
+    ],
+    coverage: {
+      leagueSettings: { state: 'full' as const },
+      currentRosters: { state: 'missing' as const },
+      historicalRosterSnapshots: { state: 'missing' as const },
+      scoringSettings: { state: 'partial' as const },
+      playoffSettings: { state: 'partial' as const },
+      currentStandings: { state: 'missing' as const },
+      currentSchedule: { state: 'missing' as const },
+      draftHistory: { state: 'missing' as const },
+      tradeHistory: { state: 'missing' as const },
+      previousSeasons: { state: 'missing' as const },
+      playerIdentityMap: { state: 'missing' as const },
+    },
+  }
+
+  /** Everything an import writes to `settings`. The id list is not on it: it goes to its own table. */
+  const importedSettings = {
+    ...imported.league,
+    playoff_team_count: undefined,
+    roster_positions: undefined,
+    scoring_settings: undefined,
+    sport_type: 'NFL',
+    league_variant: null,
+    imported_points_against: expect.anything(),
+    source_tracking: imported.source,
+    import_coverage: imported.coverage,
+  }
+
+  function expectMappingsSavedFor(leagueId: string) {
+    expect(executeRawMock).toHaveBeenCalledTimes(1)
+    const [sql, savedLeagueId, rows] = executeRawMock.mock.calls[0]
+    expect(sql.join('?')).toContain('INSERT INTO "external_entity_mappings"')
+    expect(savedLeagueId).toBe(leagueId)
+    expect(JSON.parse(rows)).toEqual([
+      {
+        provider: 'sleeper',
+        entityType: 'league',
+        sourceId: '12345',
+        internalId: null,
+        metadata: { stable_key: 'sleeper:league:12345' },
+      },
+    ])
+  }
+
+  it('stores source metadata in settings and the identity mappings in their table', async () => {
     const { persistImportedLeagueFromNormalization } = await import(
       '@/lib/league-import/ImportedLeagueCommitService'
     )
@@ -92,52 +171,7 @@ describe('ImportedLeagueCommitService source tracking', () => {
     const result = await persistImportedLeagueFromNormalization({
       userId: 'u1',
       provider: 'sleeper',
-      normalized: {
-        source: {
-          source_provider: 'sleeper',
-          source_league_id: '12345',
-          source_season_id: '2025',
-          import_batch_id: 'sleeper-12345-batch',
-          imported_at: '2026-03-20T00:00:00.000Z',
-        },
-        league: {
-          name: 'Imported League',
-          sport: 'NFL',
-          season: 2025,
-          leagueSize: 12,
-          rosterSize: 16,
-          scoring: 'ppr',
-          isDynasty: true,
-        },
-        rosters: [],
-        scoring: null,
-        schedule: [],
-        draft_picks: [],
-        transactions: [],
-        standings: [],
-        player_map: {},
-        identity_mappings: [
-          {
-            source_provider: 'sleeper',
-            source_id: '12345',
-            entity_type: 'league',
-            stable_key: 'sleeper:league:12345',
-          },
-        ],
-        coverage: {
-          leagueSettings: { state: 'full' },
-          currentRosters: { state: 'missing' },
-          historicalRosterSnapshots: { state: 'missing' },
-          scoringSettings: { state: 'partial' },
-          playoffSettings: { state: 'partial' },
-          currentStandings: { state: 'missing' },
-          currentSchedule: { state: 'missing' },
-          draftHistory: { state: 'missing' },
-          tradeHistory: { state: 'missing' },
-          previousSeasons: { state: 'missing' },
-          playerIdentityMap: { state: 'missing' },
-        },
-      },
+      normalized: imported,
     })
 
     expect(leagueCreateMock).toHaveBeenCalledWith({
@@ -147,28 +181,57 @@ describe('ImportedLeagueCommitService source tracking', () => {
         platformLeagueId: '12345',
         importBatchId: 'sleeper-12345-batch',
         importedAt: new Date('2026-03-20T00:00:00.000Z'),
-        settings: expect.objectContaining({
-          source_tracking: expect.objectContaining({
-            source_provider: 'sleeper',
-            source_league_id: '12345',
-            source_season_id: '2025',
-          }),
-          identity_mappings: expect.arrayContaining([
-            expect.objectContaining({
-              source_provider: 'sleeper',
-              source_id: '12345',
-              entity_type: 'league',
-            }),
-          ]),
-        }),
+        settings: importedSettings,
       }),
     })
+    expect(leagueCreateMock.mock.calls[0][0].data.settings).not.toHaveProperty('identity_mappings')
+    expectMappingsSavedFor('league-abc')
     expect(result.league).toEqual({
       id: 'league-abc',
       name: 'Imported League',
       sport: 'NFL',
     })
     expect(calculateAndSaveRankMock).toHaveBeenCalledWith('u1')
+  })
+
+  it('a re-import saves the mappings again and drops an old copy from settings, and only that', async () => {
+    leagueFindFirstMock.mockResolvedValue({
+      id: 'league-abc',
+      userId: 'u1',
+      settings: { publicStandings: true, identity_mappings: [{ source_id: 'old' }] },
+    })
+    leagueUpdateMock.mockResolvedValue({ id: 'league-abc', name: 'Imported League', sport: 'NFL' })
+    const { persistImportedLeagueFromNormalization } = await import(
+      '@/lib/league-import/ImportedLeagueCommitService'
+    )
+
+    await persistImportedLeagueFromNormalization({
+      userId: 'u1',
+      provider: 'sleeper',
+      normalized: imported,
+      allowUpdateExisting: true,
+    })
+
+    const { settings } = leagueUpdateMock.mock.calls[0][0].data
+    expect(settings).toEqual({ ...importedSettings, publicStandings: true })
+    expect(settings).not.toHaveProperty('identity_mappings')
+    expectMappingsSavedFor('league-abc')
+  })
+
+  it('an import still succeeds when the mappings cannot be saved', async () => {
+    executeRawMock.mockRejectedValue(new Error('down'))
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { persistImportedLeagueFromNormalization } = await import(
+      '@/lib/league-import/ImportedLeagueCommitService'
+    )
+    const result = await persistImportedLeagueFromNormalization({
+      userId: 'u1',
+      provider: 'sleeper',
+      normalized: imported,
+    })
+    expect(result.league.id).toBe('league-abc')
+    expect(quiet).toHaveBeenCalledWith(expect.stringContaining('could not save identity mappings'), expect.anything())
+    quiet.mockRestore()
   })
 
   it('runs fantrax historical backfill for fantrax imports', async () => {

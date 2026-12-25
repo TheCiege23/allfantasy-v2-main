@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
+import { useSession } from 'next-auth/react'
 import { demoHrefFor } from '@/lib/demo-league/demoLinks'
 
 import { AfCrest } from '@/components/core-app/AfCrest'
@@ -84,14 +85,26 @@ export function DemoCoreShell({ rail, children }: { rail: DemoRailItem[]; childr
    * pages or sign-up (lib/demo-league/demoLinks.ts) — on the attribute, so hover, copy-link and
    * open-in-new-tab all agree with where a click goes — and keep rewriting as the screens re-render.
    */
+  /*
+   * The signed-in home sends a new account here to see a sample league, so a visitor may already have an
+   * account: they get a way back and the import, never a sign-up form. Until the session is known, a visitor.
+   */
+  const signedIn = useSession()?.status === 'authenticated'
+  const joinHref = signedIn ? '/import' : '/signup'
   const contentRef = useRef<HTMLElement>(null)
   useEffect(() => {
     const root = contentRef.current
     if (!root) return
     const rewrite = () => {
       for (const a of root.querySelectorAll<HTMLAnchorElement>('a[href]')) {
-        const next = demoHrefFor(a.getAttribute('href'), leagueHome)
-        if (next && a.getAttribute('href') !== next) {
+        const now = a.getAttribute('href')
+        // The session can settle after the first rewrite. Judge a link this already rewrote by where it
+        // first pointed; if the screen has since given it another address, that one counts.
+        const from = a.dataset.demoTo === now ? a.dataset.demoFrom ?? now : now
+        const next = demoHrefFor(from, leagueHome, joinHref)
+        if (next && now !== next) {
+          a.dataset.demoFrom = from ?? ''
+          a.dataset.demoTo = next
           a.dataset.demoRewritten = '1'
           a.setAttribute('href', next)
         }
@@ -101,7 +114,7 @@ export function DemoCoreShell({ rail, children }: { rail: DemoRailItem[]; childr
     const obs = new MutationObserver(rewrite)
     obs.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['href'] })
     return () => obs.disconnect()
-  }, [leagueHome])
+  }, [leagueHome, joinHref])
   /*
    * A Next <Link> navigates with the href it was RENDERED with, not the attribute. So a click on a
    * rewritten link is caught in the capture phase — before the Link's own handler — and sent where the
@@ -199,7 +212,9 @@ export function DemoCoreShell({ rail, children }: { rail: DemoRailItem[]; childr
             <span className="af-scope-btn" aria-label={`League: ${leagueName}`}>{leagueName}</span>
           </div>
           <div className="af-topbar-right">
-            <Link href="/signup" className="af-btn af-btn--ghost">Sign up free</Link>
+            {signedIn
+              ? <Link href="/core" className="af-btn af-btn--ghost">Back to home</Link>
+              : <Link href="/signup" className="af-btn af-btn--ghost">Sign up free</Link>}
           </div>
         </header>
         <main id="af-content" className="af-content" ref={contentRef} onClickCapture={onContentClickCapture}>{children}</main>

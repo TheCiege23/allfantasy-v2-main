@@ -3,10 +3,10 @@ import type { PrismaClient } from '@prisma/client'
 import type { LeagueValueAdjustment } from '@/lib/trade-value/leagueTradeValue'
 import { parsePickLabel } from '@/lib/parsePickLabel'
 import { NEED_MARKET_CACHE_KEY, PICK_MARKET_CACHE_KEY, POSTURE_MARKET_CACHE_KEY } from './formatMarkets'
-import { equivalentRoundBucket, nextDraftYear, type PickClassKey } from './pickMarketLearner'
+import { equivalentRoundBucket, nextDraftYear, type PickRoundBucket } from './pickMarketLearner'
 import type { NeedLevel, NeedPosition } from './needMarketLearner'
 import type { AssetKind, Posture } from './postureMarketLearner'
-import { booksNotHeld, HOLDOUT_CACHE_KEY, holdoutRowsOf } from './holdoutCheck'
+import { booksNotHeld, HOLDOUT_CACHE_KEY, holdoutRowsOf, picksHeld } from './holdoutCheck'
 
 /**
  * THE LEARNED TABLES IN THE GRADES — EACH BEHIND ITS OWN SWITCH, ALL OFF (owner's call, 2026-11-22: "switching them on
@@ -16,8 +16,9 @@ import { booksNotHeld, HOLDOUT_CACHE_KEY, holdoutRowsOf } from './holdoutCheck'
  * (`postureMarketLearner.ts`) and need premiums (`needMarketLearner.ts`). This reads them and turns a PUBLISHED entry
  * into a visible per-line adjustment; nothing unpublished, stale or switched off changes a grade:
  *
- *   TRADE_LEARNED_PICKS=on    a pick line is priced at its class's learned value instead of the curve's (league-value
- *                             grade — what the pick is worth in this market, to anyone).
+ *   TRADE_LEARNED_PICKS=on    a pick line is moved by what managers paid for that round over its LIST PRICE (league-value
+ *                             grade — what the pick is worth in this market, to anyone), and only in a book where that
+ *                             has come closer than the list price on later trades (`holdoutCheck.picksHeld`).
  *   TRADE_LEARNED_NEED=on     the "for your team" premium for a position you cannot fill is the measured one for teams
  *                             short there, in place of the hand-set 6% per open slot.
  *   TRADE_LEARNED_POSTURE=on  on the "for your team" letter, what you take on is moved by what teams with your record pay
@@ -39,10 +40,11 @@ export const learnedPostureOn = (env: NodeJS.ProcessEnv = process.env) => on(env
 /** A stored table older than this is not a market (the same horizon the player market is trusted for). */
 const LEARNED_MAX_AGE_MS = 21 * 24 * 60 * 60 * 1000
 
-type PickClassRow = { key: PickClassKey; published: boolean; value: number; prior: number; trades: number }
+/** Rows stored before 2026-12-24 carry no `multiplier`: they were measured against another price list and move nothing. */
+type PickRoundRow = { round: PickRoundBucket; published: boolean; multiplier?: number; trades: number }
 type PremiumRow = { published: boolean; premiumPct: number | null; trades: number }
 export type LearnedTables = {
-  picks: Map<string, PickClassRow[]>
+  picks: Map<string, PickRoundRow[]>
   need: Map<string, Array<PremiumRow & { position: NeedPosition; need: Exclude<NeedLevel, 'normal'> }>>
   posture: Map<string, Array<PremiumRow & { buyer: Exclude<Posture, 'middle'>; bought: AssetKind }>>
 }
@@ -60,17 +62,18 @@ export function booksOf<T>(raw: unknown, field: 'classes' | 'premiums', now: Dat
 }
 
 /**
- * Drop every book whose learner did NOT hold on later trades (`holdoutCheck.ts`). Only a stored `not_held` removes
- * anything — no verdict, a stale one or `unknown` leaves the tables exactly as read. PURE.
+ * Drop every book whose learner did NOT hold on later trades (`holdoutCheck.ts`). For posture and need only a stored
+ * `not_held` removes anything — no verdict, a stale one or `unknown` leaves the tables exactly as read. A pick already
+ * has a market price, so its correction is kept only where it HELD against that price. PURE.
  */
 export function withoutNotHeld(tables: LearnedTables, holdoutRaw: unknown, now: Date): LearnedTables {
   const rows = holdoutRowsOf(holdoutRaw, now)
-  if (rows.length === 0) return tables
-  const keep = <T,>(m: Map<string, T[]>, learner: 'picks' | 'posture' | 'need') => {
+  const keep = <T,>(m: Map<string, T[]>, learner: 'posture' | 'need') => {
     const drop = booksNotHeld(rows, learner)
     return drop.size === 0 ? m : new Map([...m].filter(([book]) => !drop.has(book)))
   }
-  return { picks: keep(tables.picks, 'picks'), posture: keep(tables.posture, 'posture'), need: keep(tables.need, 'need') }
+  const held = picksHeld(rows)
+  return { picks: new Map([...tables.picks].filter(([book]) => held.has(book))), posture: keep(tables.posture, 'posture'), need: keep(tables.need, 'need') }
 }
 
 type CacheDelegate = { sportsDataCache: { findUnique: (args: { where: { cacheKey: string } }) => PromiseLike<unknown> } }
@@ -88,7 +91,7 @@ export async function loadLearnedTables(prisma: CacheDelegate, now = new Date())
   const [picks, posture, need, holdout] = await Promise.all([read(PICK_MARKET_CACHE_KEY), read(POSTURE_MARKET_CACHE_KEY), read(NEED_MARKET_CACHE_KEY), read(HOLDOUT_CACHE_KEY)])
   const tables = withoutNotHeld(
     {
-      picks: booksOf<PickClassRow>(picks, 'classes', now),
+      picks: booksOf<PickRoundRow>(picks, 'classes', now),
       posture: booksOf(posture, 'premiums', now),
       need: booksOf(need, 'premiums', now),
     },
@@ -104,11 +107,12 @@ export function resetLearnedTablesMemo(): void {
   memo = null
 }
 
+const ORDINAL_ROUND: Record<PickRoundBucket, string> = { 1: '1st', 2: '2nd', 3: '3rd', 4: '4th' }
 const pct = (p: number) => `${p > 0 ? '+' : ''}${Math.round(p * 10) / 10}%`
 
 /**
- * A pick line's learned value as a multiplier on what it was priced at, or null. PURE.
- * The pick's class: its round as the 12-team round it equals in a league this size, and how many drafts away it is.
+ * What managers paid for this round over its list price, as a multiplier on that list price, or null. PURE.
+ * The round is the 12-team round the pick equals in a league this size.
  */
 export function learnedPickAdjustment(
   tables: LearnedTables,
@@ -121,17 +125,16 @@ export function learnedPickAdjustment(
   const season = Number(parsed?.year ?? parsed?.season)
   const round = Number(parsed?.round)
   if (!Number.isFinite(season) || !Number.isFinite(round) || round < 1) return null
-  const horizon = season - nextDraftYear(now)
-  if (horizon < 0) return null
-  const key = `${equivalentRoundBucket(round, teams)}:${Math.min(2, horizon)}` as PickClassKey
-  const row = tables.picks.get(book)?.find((c) => c.key === key)
-  if (!row?.published || !(row.prior > 0) || !(row.value > 0)) return null
-  const factor = row.value / row.prior
+  if (season < nextDraftYear(now)) return null
+  const bucket = equivalentRoundBucket(round, teams)
+  const row = tables.picks.get(book)?.find((c) => c.round === bucket)
+  const factor = row?.multiplier
+  if (!row?.published || factor == null || !(factor > 0)) return null
   if (Math.abs(factor - 1) < 0.005) return null
   return {
     kind: 'tradeMarket',
     factor,
-    reason: `AllFantasy pick market ${pct((factor - 1) * 100)}: what managers paid for picks like this (${horizon === 0 ? 'next draft' : horizon === 1 ? 'the draft after' : 'two or more drafts out'}) across ${row.trades} completed trades, against the standard pick curve`,
+    reason: `AllFantasy pick market ${pct((factor - 1) * 100)}: what managers paid for ${ORDINAL_ROUND[bucket]}-round picks across ${row.trades} completed trades, against their list price`,
   }
 }
 

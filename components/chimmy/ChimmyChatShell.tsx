@@ -4,6 +4,10 @@ import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMe
 import Link from 'next/link'
 import { Send, Image as ImageIcon, Loader2, X, RefreshCw, Volume2, History, Save } from 'lucide-react'
 import { toast } from 'sonner'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { chimmyShellText } from '@/lib/chimmy/chimmyShellText'
+import { chimmyShellMessages, chimmyShellReplyMessages } from '@/lib/core-app/messages/chimmyShell'
+import { messagesFor } from '@/lib/i18n/messages'
 import { cn } from '@/lib/utils'
 import { distinctLeagueLabels } from '@/lib/core-app/leagueNameCollision'
 import { type ChimmyVoicePreset } from '@/lib/chimmy-interface'
@@ -68,9 +72,6 @@ export type ChimmyChatMessage = {
   meta?: ChimmyMessageMeta | null
 }
 
-const CHIMMY_GREETING =
-  "I'm Chimmy — your calm, evidence-based fantasy assistant. Ask about trades, waivers, drafts, or your league. I'll keep it clear and data-backed."
-
 function createMessageId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID()
@@ -82,7 +83,8 @@ function buildGreetingMessage(): ChimmyChatMessage {
   return {
     id: 'chimmy-greeting',
     role: 'assistant',
-    content: CHIMMY_GREETING,
+    /* English in the saved conversation; the bubble translates it (`chimmyShellText`). */
+    content: chimmyShellReplyMessages.en.greeting,
   }
 }
 
@@ -183,6 +185,10 @@ export default function ChimmyChatShell({
   enableSpeechInput = true,
   className = '',
 }: ChimmyChatShellProps) {
+  const { language } = useOptionalLanguage()
+  const m = messagesFor(chimmyShellMessages, language)
+  /** An error in the reader's language, for a toast raised outside the render. */
+  const say = useCallback((english: string) => chimmyShellText(english, language), [language])
   const [messages, setMessages] = useState<ChimmyChatMessage[]>([
     buildGreetingMessage(),
   ])
@@ -280,7 +286,7 @@ export default function ChimmyChatShell({
   const initialPromptApplied = useRef<string | null>(null)
   const analysisUnlock = useAnalysisUnlock((id, result) => {
     setMessages(all => all.map(message => message.id === id ? { ...message, content: result.response, meta: result.meta } : message))
-  }, message => setInlineError(message), setIsTyping)
+  }, message => setInlineError(say(message)), setIsTyping)
   const sendingRef = useRef(false)
   const sendMessageRef = useRef<((overrideText?: string) => Promise<void>) | null>(null)
 
@@ -301,17 +307,22 @@ export default function ChimmyChatShell({
       distinctLeagueLabels(
         filteredLeagues.map((l) => ({
           id: l.id,
-          name: `${(l.name || 'League').slice(0, 48)} (${normalizeToSupportedSport(l.sport)})`,
+          name: `${(l.name || m.league).slice(0, 48)} (${normalizeToSupportedSport(l.sport)})`,
         })),
       ),
-    [filteredLeagues],
+    [filteredLeagues, m.league],
   )
 
   useEffect(() => {
-    if (scopeLeagueId === 'all') return
+    /*
+     * Nothing to check against until the list has loaded. Without this the league the tab was opened
+     * from was cleared on the first render, so on a league page or in the draft room Chimmy was never
+     * told which league the question was about.
+     */
+    if (scopeLeagueId === 'all' || leagues.length === 0) return
     const ok = filteredLeagues.some((l) => l.id === scopeLeagueId)
     if (!ok) setScopeLeagueId('all')
-  }, [filteredLeagues, scopeLeagueId])
+  }, [filteredLeagues, leagues.length, scopeLeagueId])
 
   const displayLeagueName = useMemo(() => {
     if (scopeLeagueId !== 'all') {
@@ -498,14 +509,27 @@ export default function ChimmyChatShell({
     }
   }, [initialPrompt, clearUrlPromptAfterUse])
 
+  /*
+   * A league's sport is known only once the league list loads, and it is part of the key. A question
+   * already asked must not be swapped for the saved conversation when that happens: it is the same league.
+   */
+  const leagueThreadKey = requestContext.leagueId
+    ? getAIThreadStorageKey({ leagueId: requestContext.leagueId, insightType, teamId: teamId ?? undefined, conversationId: conversationId ?? undefined })
+    : null
+  const leagueThread = useRef({ key: leagueThreadKey, started: false })
+  leagueThread.current.started = hasUserMessage
+
   useEffect(() => {
+    const sameLeague = leagueThreadKey !== null && leagueThread.current.key === leagueThreadKey
+    leagueThread.current.key = leagueThreadKey
+    if (sameLeague && leagueThread.current.started) return
     const restored = loadAIThreadMessages(threadStorageKey)
     if (restored.length > 0) {
       setMessages(ensureMessageIds(restored as ChimmyChatMessage[]))
       return
     }
     setMessages([buildGreetingMessage()])
-  }, [threadStorageKey])
+  }, [leagueThreadKey, threadStorageKey])
 
   useEffect(() => {
     saveAIThreadMessages(threadStorageKey, messages)
@@ -521,7 +545,7 @@ export default function ChimmyChatShell({
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!SpeechRecognition) return
     const recognition = new SpeechRecognition()
-    recognition.lang = 'en-US'
+    recognition.lang = m.speechLanguage
     recognition.interimResults = false
     recognition.continuous = false
     recognition.onstart = () => {
@@ -531,7 +555,7 @@ export default function ChimmyChatShell({
     recognition.onend = () => setIsListening(false)
     recognition.onerror = () => {
       setIsListening(false)
-      toast.error('Voice input failed. Try again.')
+      toast.error(m.inputFailed)
     }
     recognition.onresult = (e: any) => {
       const t = e?.results?.[0]?.[0]?.transcript?.trim() || ''
@@ -550,7 +574,7 @@ export default function ChimmyChatShell({
       } catch {}
       recognitionRef.current = null
     }
-  }, [enableSpeechInput])
+  }, [enableSpeechInput, m.speechLanguage, m.inputFailed])
 
   const updateVoiceConfig = useCallback((patch: Partial<VoiceConfig>) => {
     setVoiceConfig((current) => {
@@ -568,7 +592,7 @@ export default function ChimmyChatShell({
 
   const handleVoiceToggle = useCallback(() => {
     if (ttsUnavailable) {
-      toast.warning("Voice unavailable right now.")
+      toast.warning(m.voiceUnavailableToast)
       return
     }
     const nextEnabled = !voiceConfig.enabled
@@ -576,14 +600,13 @@ export default function ChimmyChatShell({
     if (!nextEnabled) {
       handleStopVoice()
     }
-  }, [handleStopVoice, ttsUnavailable, updateVoiceConfig, voiceConfig.enabled])
+  }, [handleStopVoice, m.voiceUnavailableToast, ttsUnavailable, updateVoiceConfig, voiceConfig.enabled])
 
   const handlePlayVoice = useCallback(
     async (text: string, messageId: string) => {
       if (ttsUnavailable) {
-        const message = "Voice unavailable right now."
-        setInlineError(message)
-        toast.error(message)
+        setInlineError(m.voiceUnavailableToast)
+        toast.error(m.voiceUnavailableToast)
         return
       }
 
@@ -597,7 +620,7 @@ export default function ChimmyChatShell({
       setVoiceMessageId(messageId)
 
       await playChimmyVoice(
-        text,
+        say(text),
         voiceConfig,
         () => {
           setTtsLoading(false)
@@ -612,14 +635,14 @@ export default function ChimmyChatShell({
           setTtsLoading(false)
           setIsVoicePlaying(false)
           setVoiceMessageId(null)
-          setInlineError(message)
-          toast.error(message)
+          setInlineError(say(message))
+          toast.error(say(message))
         },
         elevenLabsVoiceId,
         true,
       )
     },
-    [elevenLabsVoiceId, handleStopVoice, isVoicePlaying, ttsUnavailable, voiceConfig, voiceMessageId]
+    [elevenLabsVoiceId, handleStopVoice, isVoicePlaying, m.voiceUnavailableToast, say, ttsUnavailable, voiceConfig, voiceMessageId]
   )
 
   const portfolioStateRef = useRef<import('@/lib/chimmy/portfolio/types').PortfolioState | undefined>(undefined)
@@ -715,12 +738,12 @@ export default function ChimmyChatShell({
   const handleSpeechInputToggle = useCallback(() => {
     if (!enableSpeechInput) return
     if (speechInputUnavailable) {
-      toast.error('Voice input is unavailable on this browser.')
+      toast.error(m.inputNotHere)
       return
     }
     const recognition = recognitionRef.current
     if (!recognition) {
-      toast.error('Voice input is unavailable on this browser.')
+      toast.error(m.inputNotHere)
       return
     }
     try {
@@ -730,9 +753,9 @@ export default function ChimmyChatShell({
         recognition.start()
       }
     } catch {
-      toast.error('Could not start voice input.')
+      toast.error(m.inputNotStarted)
     }
-  }, [enableSpeechInput, isListening, speechInputUnavailable])
+  }, [enableSpeechInput, isListening, m.inputNotHere, m.inputNotStarted, speechInputUnavailable])
 
   const runSend = useCallback(
     async (
@@ -795,8 +818,8 @@ export default function ChimmyChatShell({
       })
 
       if (!result.ok && result.error) {
-        setInlineError(result.error)
-        toast.error(result.error)
+        setInlineError(say(result.error))
+        toast.error(say(result.error))
       } else if (result.upgradeRequired) {
         setInlineError(null)
       } else {
@@ -861,6 +884,7 @@ export default function ChimmyChatShell({
           assistantMsg.meta?.variant === 'premium_gate' ||
           assistantMsg.meta?.variant === 'error' ||
           !result.ok,
+        language,
       })
       if (chimmyFeatureFlags.aiKpiEvents) {
         void trackChimmyAIEvent({
@@ -880,7 +904,7 @@ export default function ChimmyChatShell({
         }).catch(() => {})
       }
     },
-    [analyticsMode, analyticsSurface, chimmyFeatureFlags.aiKpiEvents, handlePlayVoice, requestContext, ttsUnavailable, voiceConfig]
+    [analyticsMode, analyticsSurface, chimmyFeatureFlags.aiKpiEvents, handlePlayVoice, language, requestContext, say, ttsUnavailable, voiceConfig]
   )
 
   const sendMessage = useCallback(async (overrideText?: string | unknown) => {
@@ -917,8 +941,8 @@ export default function ChimmyChatShell({
     try {
       await runSend(outgoingText, outImage, priorThread)
     } catch {
-      setInlineError(CHIMMY_GENERIC_ERROR_MESSAGE)
-      toast.error(CHIMMY_GENERIC_ERROR_MESSAGE)
+      setInlineError(say(CHIMMY_GENERIC_ERROR_MESSAGE))
+      toast.error(say(CHIMMY_GENERIC_ERROR_MESSAGE))
       setMessages((prev) => [
         ...prev,
         {
@@ -932,7 +956,7 @@ export default function ChimmyChatShell({
       setIsTyping(false)
       sendingRef.current = false
     }
-  }, [input, imageFile, imagePreview, messages, runSend, analysisUnlock.busy])
+  }, [input, imageFile, imagePreview, messages, runSend, analysisUnlock.busy, say])
 
   sendMessageRef.current = sendMessage
 
@@ -955,8 +979,8 @@ export default function ChimmyChatShell({
         replaceLastAssistant: true,
       })
     } catch {
-      setInlineError(CHIMMY_GENERIC_ERROR_MESSAGE)
-      toast.error(CHIMMY_GENERIC_ERROR_MESSAGE)
+      setInlineError(say(CHIMMY_GENERIC_ERROR_MESSAGE))
+      toast.error(say(CHIMMY_GENERIC_ERROR_MESSAGE))
       setMessages((prev) => [
         ...prev,
         {
@@ -971,13 +995,13 @@ export default function ChimmyChatShell({
       setRetryLoading(false)
       sendingRef.current = false
     }
-  }, [messages, runSend, retryLoading])
+  }, [messages, runSend, retryLoading, say])
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
     if (!file.type.startsWith('image/')) {
-      toast.error('Please upload an image.')
+      toast.error(m.notImage)
       return
     }
     setImageFile(file)
@@ -1001,40 +1025,40 @@ export default function ChimmyChatShell({
       setCurrentConversationId(conversationId)
       setInput('')
       setInlineError(null)
-      toast.success(`Loaded: ${loaded.title}`)
+      toast.success(messagesFor(chimmyShellMessages, language).loaded(loaded.title))
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to load conversation'
-      toast.error(msg)
+      toast.error(say(msg))
     } finally {
       setIsLoadingConversation(false)
     }
-  }, [])
+  }, [language, say])
 
   const handleCopyResponse = useCallback(() => {
     const last = [...messages].reverse().find((m) => m.role === 'assistant')
     const structure = last?.meta?.responseStructure
     const structuredText = structure
       ? [
-          `Short Answer: ${structure.shortAnswer}`,
-          structure.whatDataSays ? `What the Data Says: ${structure.whatDataSays}` : '',
-          structure.whatItMeans ? `What It Means: ${structure.whatItMeans}` : '',
-          structure.recommendedAction ? `Recommended Action: ${structure.recommendedAction}` : '',
-          structure.caveats && structure.caveats.length > 0 ? `Caveats: ${structure.caveats.join(' | ')}` : '',
+          `${m.copyShortAnswer}: ${structure.shortAnswer}`,
+          structure.whatDataSays ? `${m.copyDataSays}: ${structure.whatDataSays}` : '',
+          structure.whatItMeans ? `${m.copyMeans}: ${structure.whatItMeans}` : '',
+          structure.recommendedAction ? `${m.copyAction}: ${structure.recommendedAction}` : '',
+          structure.caveats && structure.caveats.length > 0 ? `${m.caveats}: ${structure.caveats.join(' | ')}` : '',
         ]
           .filter(Boolean)
           .join('\n\n')
       : ''
-    const textToCopy = structuredText || last?.content
+    const textToCopy = structuredText || (last && say(last.content))
 
     if (textToCopy && navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(textToCopy)
-      toast.success('Copied to clipboard.')
+      toast.success(m.copied)
       setInlineError(null)
       return
     }
-    setInlineError('Clipboard is unavailable in this browser.')
-    toast.error('Clipboard is unavailable.')
-  }, [messages])
+    setInlineError(m.copyBlockedHere)
+    toast.error(m.copyBlocked)
+  }, [m, messages, say])
 
   const lastIsAssistant = messages.length > 0 && messages[messages.length - 1]?.role === 'assistant'
   const showRetry = lastIsAssistant && messages.length >= 2 && !isTyping
@@ -1056,7 +1080,7 @@ export default function ChimmyChatShell({
           <div className="min-w-0">
             <h2 className="font-semibold text-white truncate">Chimmy</h2>
             <p className="text-[11px] sm:text-xs text-white/50 truncate">
-              Calm, evidence-based fantasy assistant
+              {m.subtitle}
             </p>
           </div>
           {onClose && (
@@ -1065,7 +1089,7 @@ export default function ChimmyChatShell({
               onClick={onClose}
               data-testid="chimmy-close-button"
               className="ml-auto shrink-0 rounded-lg border border-white/20 bg-white/5 p-2 text-white/70 hover:bg-white/10 min-h-[44px] min-w-[44px] flex items-center justify-center"
-              aria-label="Close panel"
+              aria-label={m.closePanel}
             >
               <X className="h-5 w-5" />
             </button>
@@ -1076,9 +1100,9 @@ export default function ChimmyChatShell({
           <button
             onClick={() => setShowSaveDialog(true)}
             disabled={messages.length <= 1 || isTyping}
-            title="Save conversation"
+            title={m.saveChat}
             className="rounded-lg border border-white/20 bg-white/5 p-2 text-white/70 hover:bg-white/10 hover:text-white/90 disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors"
-            aria-label="Save conversation"
+            aria-label={m.saveChat}
           >
             <Save className="h-5 w-5" />
           </button>
@@ -1086,13 +1110,13 @@ export default function ChimmyChatShell({
           {/* Load conversation button */}
           <button
             onClick={() => setShowHistorySidebar(!showHistorySidebar)}
-            title="Load conversation from history"
+            title={m.loadChat}
             className={`rounded-lg border ${
               showHistorySidebar
                 ? 'border-cyan-500/30 bg-cyan-600/20 text-cyan-400'
                 : 'border-white/20 bg-white/5 text-white/70 hover:bg-white/10 hover:text-white/90'
             } p-2 min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors`}
-            aria-label="Load conversation from history"
+            aria-label={m.loadChat}
           >
             <History className="h-5 w-5" />
           </button>
@@ -1127,7 +1151,7 @@ export default function ChimmyChatShell({
           onChange={handleAssistantModeChange}
         />
         <label className="flex flex-col gap-1 min-w-[120px] flex-1 sm:flex-none">
-          <span className="text-[11px] uppercase tracking-wide text-white/50">Sport</span>
+          <span className="text-[11px] uppercase tracking-wide text-white/50">{m.sport}</span>
           <select
             data-testid="chimmy-scope-sport"
             className="rounded-lg border border-white/15 bg-[#040915] px-2 py-1.5 text-xs text-white/90 focus:outline-none focus:ring-1 focus:ring-cyan-500/40"
@@ -1141,7 +1165,7 @@ export default function ChimmyChatShell({
               }
             }}
           >
-            <option value="all">All sports</option>
+            <option value="all">{m.allSports}</option>
             {SUPPORTED_SPORTS.map((s) => (
               <option key={s} value={s}>
                 {s}
@@ -1150,7 +1174,7 @@ export default function ChimmyChatShell({
           </select>
         </label>
         <label className="flex flex-col gap-1 min-w-[160px] flex-[2] sm:flex-none sm:min-w-[220px]">
-          <span className="text-[11px] uppercase tracking-wide text-white/50">League</span>
+          <span className="text-[11px] uppercase tracking-wide text-white/50">{m.league}</span>
           <select
             data-testid="chimmy-scope-league"
             className="max-w-full rounded-lg border border-white/15 bg-[#040915] px-2 py-1.5 text-xs text-white/90 focus:outline-none focus:ring-1 focus:ring-cyan-500/40"
@@ -1164,7 +1188,7 @@ export default function ChimmyChatShell({
               }
             }}
           >
-            <option value="all">All leagues</option>
+            <option value="all">{m.allLeagues}</option>
             {filteredLeagues.map((l) => (
               <option key={l.id} value={l.id}>
                 {leagueOptionLabels.get(l.id)}
@@ -1175,7 +1199,7 @@ export default function ChimmyChatShell({
       </div>
 
       <div className="flex items-center justify-between border-b border-white/10 bg-[#080f22] px-3 py-1.5 text-[11px] text-white/45">
-        <span>Auto trade eval</span>
+        <span>{m.autoEval}</span>
         <button
           type="button"
           onClick={toggleAutoTradeEval}
@@ -1184,17 +1208,17 @@ export default function ChimmyChatShell({
               ? 'border-cyan-400/30 bg-cyan-500/15 text-cyan-200'
               : 'border-white/15 bg-white/[0.03] text-white/50'
           }`}
-          aria-label="Toggle auto trade evaluation messages"
+          aria-label={m.autoEvalLabel}
           data-testid="chimmy-shell-auto-trade-eval-toggle"
           disabled={!autoTradeEvalReady}
         >
-          {autoTradeEvalEnabled ? 'On' : 'Off'}
+          {autoTradeEvalEnabled ? m.on : m.off}
         </button>
       </div>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-5">
         <InContextMonetizationCard
-          title="Chimmy message access"
+          title={m.access}
           featureId="ai_chat"
           tokenRuleCodes={['ai_chimmy_chat_message']}
           className="mb-2"
@@ -1251,7 +1275,7 @@ export default function ChimmyChatShell({
       <div className="flex-shrink-0 space-y-2 border-t border-white/10 bg-white/[0.03] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4">
         {isTyping && (
           <p className="text-[11px] text-white/55" data-testid="chimmy-loading-state">
-            Chimmy is preparing a response...
+            {m.preparing}
           </p>
         )}
         {inlineError && (
@@ -1261,7 +1285,7 @@ export default function ChimmyChatShell({
         )}
         {imagePreview && (
           <div className="flex items-center gap-2 p-2 rounded-xl bg-white/5">
-            <img src={imagePreview} alt="Message preview" className="w-14 h-14 object-cover rounded-lg" />
+            <img src={imagePreview} alt={m.imagePreview} className="w-14 h-14 object-cover rounded-lg" />
             <button
               type="button"
               onClick={() => {
@@ -1269,26 +1293,26 @@ export default function ChimmyChatShell({
                 setImageFile(null)
               }}
               className="text-xs text-red-300 hover:text-red-200"
-              aria-label="Remove image"
+              aria-label={m.removeImage}
             >
-              Remove
+              {m.remove}
             </button>
           </div>
         )}
 
         {showPlayLastReplyBar && lastAssistantMessage ? (
           <div className="flex items-center justify-between gap-2 rounded-xl border border-cyan-500/20 bg-cyan-500/10 px-3 py-2">
-            <span className="text-[11px] text-white/55">Voice off — tap to hear the latest reply</span>
+            <span className="text-[11px] text-white/55">{m.hearLast}</span>
             <button
               type="button"
               onClick={() => void handlePlayVoice(lastAssistantMessage.content, lastAssistantMessage.id)}
               disabled={ttsLoading}
               data-testid="chimmy-play-last-reply"
-              aria-label="Play last Chimmy reply"
+              aria-label={m.playLastLabel}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-cyan-400/35 bg-cyan-500/15 px-2.5 py-1.5 text-xs font-medium text-cyan-100 transition hover:bg-cyan-500/25 disabled:opacity-50 min-h-[36px]"
             >
               <Volume2 className="h-4 w-4" aria-hidden />
-              Play last reply
+              {m.playLast}
             </button>
           </div>
         ) : null}
@@ -1303,7 +1327,7 @@ export default function ChimmyChatShell({
               onChange={handleImageUpload}
               data-testid="chimmy-image-upload-input"
               className="hidden"
-              aria-label="Upload image for Chimmy message"
+              aria-label={m.uploadImage}
             />
           </label>
 
@@ -1317,10 +1341,10 @@ export default function ChimmyChatShell({
                 sendMessage()
               }
             }}
-            placeholder="Ask about trades, waivers, drafts, or your league…"
+            placeholder={m.placeholder}
             className="flex-1 min-w-0 rounded-xl border border-white/20 bg-white/5 px-4 py-3 text-sm text-white placeholder:text-white/40 focus:border-cyan-500/40 focus:outline-none disabled:opacity-50"
             disabled={isTyping}
-            aria-label="Message"
+            aria-label={m.message}
             data-testid="chimmy-message-input"
           />
 
@@ -1330,7 +1354,7 @@ export default function ChimmyChatShell({
             disabled={isTyping || (!input.trim() && !imageFile)}
             data-testid="chimmy-send-button"
             className="flex-shrink-0 w-11 h-11 rounded-xl bg-cyan-500/20 border border-cyan-400/30 flex items-center justify-center text-cyan-200 hover:bg-cyan-500/30 disabled:opacity-50 min-h-[44px]"
-            aria-label="Send message"
+            aria-label={m.send}
           >
             {isTyping ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
           </button>
@@ -1349,7 +1373,7 @@ export default function ChimmyChatShell({
                 data-testid="chimmy-start-sit-tool-link"
                 className="inline-flex items-center text-cyan-300/90 hover:text-cyan-100 underline underline-offset-2 [@media(pointer:coarse)]:min-h-[44px]"
               >
-                Start A vs B tool
+                {m.startSitTool}
               </Link>
             ) : null}
             <button
@@ -1357,9 +1381,9 @@ export default function ChimmyChatShell({
               onClick={handleCopyResponse}
               data-testid="chimmy-copy-response-button"
               className="inline-flex items-center hover:text-white/85 [@media(pointer:coarse)]:min-h-[44px]"
-              aria-label="Copy response"
+              aria-label={m.copyResponse}
             >
-              Copy response
+              {m.copyResponse}
             </button>
             {showRetry && (
               <button
@@ -1368,10 +1392,10 @@ export default function ChimmyChatShell({
                 disabled={retryLoading}
                 data-testid="chimmy-retry-button"
                 className="inline-flex items-center gap-1 hover:text-white/85 disabled:opacity-50 [@media(pointer:coarse)]:min-h-[44px] [@media(pointer:coarse)]:min-w-[44px]"
-                aria-label="Retry"
+                aria-label={m.retry}
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${retryLoading ? 'animate-spin' : ''}`} />
-                Retry
+                {m.retry}
               </button>
             )}
           </div>
@@ -1382,7 +1406,7 @@ export default function ChimmyChatShell({
               data-testid="chimmy-save-conversation-button"
               className="inline-flex items-center hover:text-white/85 [@media(pointer:coarse)]:min-h-[44px]"
             >
-              Save conversation
+              {m.saveChat}
             </button>
           )}
         </div>

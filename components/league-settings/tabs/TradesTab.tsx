@@ -79,7 +79,7 @@ export function TradesTab({ ctx, canEdit }: LeagueSettingsTabProps) {
     <div className="space-y-5">
       <p><AutosaveStatus saving={saving} savedAt={savedAt} error={lastError} /></p>
 
-      {pirate ? <p className="text-[13px] text-white/75">Draft picks cannot be traded in Pirate leagues.</p> : <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-black/20 px-3 py-3">
+      {pirate ? <p className="text-[13px] text-white/75">{t('lsHub.tr.piratePicks')}</p> : <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-black/20 px-3 py-3">
         <span className="text-[13px] text-white/85">{t('lsHub.tr.pickTrading')}</span>
         <input
           type="checkbox"

@@ -29,6 +29,7 @@ import { assertNotHeldNbaRookie } from '@/lib/devy/nbaProLink'
 import { formatCountsTaxiAndDevy } from '@/lib/draft/draftSettingsPolicy'
 import { isCommissionerRosterLocked } from '@/lib/league/commissioner-roster-lock'
 import { isImportedPlatform } from '@/lib/league/isNativeLeague'
+import { positionLimitRefusal } from '@/lib/league/positionLimitsServer'
 
 export const WAIVER_TX_RESULT_CODES = [
   'won',
@@ -42,6 +43,7 @@ export const WAIVER_TX_RESULT_CODES = [
   'blocked_by_roster_lock',
   'blocked_by_undroppable',
   'blocked_by_drop_lock',
+  'blocked_by_position_limit',
   'roster_over_limit',
 ] as const
 export type WaiverTxResultCode = (typeof WAIVER_TX_RESULT_CODES)[number]
@@ -398,6 +400,9 @@ async function checkWaiverEligibility(input: WaiverClaimEligibilityInput, projec
   if (countTowardRosterLimit(projected, rosterCounts) > rosterSizeLimit) {
     throw new Error('You cannot add this player because your roster would be over the limit.')
   }
+  // The commissioner's cap on one position (lib/league/positionLimits.ts), with this move's drop already out.
+  const overPosition = await positionLimitRefusal(league, roster.playerData, projected)
+  if (overPosition) throw new Error(overPosition)
 
   const ev = await evaluateLegalityForProjectedRoster({ id: roster.id, leagueId, playerData: roster.playerData }, projected)
   if (projection && !ev) throw new Error('Projected roster legality is unavailable.')
@@ -452,6 +457,7 @@ export function mapWaiverFailureMessageToCode(message: string): WaiverTxResultCo
   if (m.includes('locked by the commissioner')) return 'blocked_by_roster_lock'
   if (m.includes('insufficient faab')) return 'insufficient_faab'
   if (m.includes('no longer available')) return 'player_no_longer_available'
+  if (m.startsWith('position limit:')) return 'blocked_by_position_limit'
   if (m.includes('roster full')) return 'invalid_due_to_roster'
   if (m.includes('drop player not on roster')) return 'invalid_due_to_roster'
   if (m.includes('frozen')) return 'blocked_by_lineup_lock'

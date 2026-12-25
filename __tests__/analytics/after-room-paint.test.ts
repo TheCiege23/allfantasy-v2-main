@@ -58,3 +58,35 @@ it('preserves normal startup outside a draft', () => {
   expect(start).toHaveBeenCalledOnce()
   cancel()
 })
+
+it('leaves searchable rows responsive through typing then starts once after quiet', () => {
+  document.body.innerHTML = '<div data-draft-rows-ready><input data-testid="draft-player-search-input"></div>'
+  const start = vi.fn()
+  const cancel = afterRoomPaint(start)
+  vi.advanceTimersByTime(11000)
+  expect(start).not.toHaveBeenCalled()
+  document.querySelector('input')!.dispatchEvent(new Event('input'))
+  vi.advanceTimersByTime(11000)
+  expect(start).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(1100)
+  expect(start).toHaveBeenCalledOnce()
+  vi.advanceTimersByTime(60000)
+  expect(start).toHaveBeenCalledOnce()
+  cancel()
+})
+
+it('bounds continuous input and cleans up pending work on unmount', () => {
+  document.body.innerHTML = '<input data-draft-rows-ready data-testid="draft-player-search-input">'
+  const start = vi.fn()
+  const first = afterRoomPaint(start)
+  vi.advanceTimersByTime(500)
+  first()
+  const cancel = afterRoomPaint(start)
+  for (let i = 0; i < 6; i++) {
+    vi.advanceTimersByTime(10000)
+    document.querySelector('input')!.dispatchEvent(new Event('input'))
+  }
+  vi.advanceTimersByTime(20000)
+  expect(start).toHaveBeenCalledOnce()
+  cancel()
+})

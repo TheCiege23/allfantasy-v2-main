@@ -76,8 +76,8 @@ const ESPN_NCAAB_MIN_MS = 15_000
  */
 const ESPN_PRO_MAX_MS = 30_000
 const ESPN_PRO_MIN_MS = 10_000
-/** Stored rows only, and almost always nothing to do: a couple of reads. */
-const NBA_GRADUATION_MAX_MS = 20_000
+/** One sport's pass from the pro draft to a manager's roster. Stored rows only, and almost always nothing to do. */
+const GRADUATION_MAX_MS = 20_000
 const NBA_GRADUATION_MIN_MS = 4_000
 /** College basketball recruiting (CBBD). One call in a normal week; a season's first links pass takes about ten ticks. */
 const CBBD_RECRUITING_MAX_MS = 30_000
@@ -468,9 +468,9 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
       }))
 
       /*
-       * THE NBA DRAFT, ALL THE WAY TO A MANAGER'S ROSTER (lib/devy/nbaGraduationSweep.ts): drafted prospects stop
-       * being devy-eligible, their rights move on, each is matched to his NBA player, and leagues set to automatic
-       * promotion promote him. Stored rows only, no provider call.
+       * THE NBA DRAFT, ALL THE WAY TO A MANAGER'S ROSTER (lib/devy/nbaGraduationSweep.ts): prospects who were drafted,
+       * or signed with an NBA team after going undrafted, stop being devy-eligible, their rights move on, each is
+       * matched to his NBA player, and leagues set to automatic promotion promote him. Stored rows only, no provider call.
        *
        * 🛑 ON ITS OWN, NOT INSIDE THE COLLEGE ROSTER PASS ABOVE. Marking drafted players lived there, and that pass is
        * off from May to September: the NBA draft is in late June, so nobody would have graduated before October.
@@ -479,7 +479,7 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
       const nbaGraduation = await withSyncJobRun(
         { jobName: 'cron-nba-devy-graduation', jobScope: 'NBA', trigger: 'cron' },
         async () => {
-          const allowanceMs = Math.min(NBA_GRADUATION_MAX_MS, budget.remainingMs() - TRADE_FACT_MIN_RUNWAY_MS)
+          const allowanceMs = Math.min(GRADUATION_MAX_MS, budget.remainingMs() - TRADE_FACT_MIN_RUNWAY_MS)
           if (allowanceMs < NBA_GRADUATION_MIN_MS) return { skipped: 'no runway' as const, remainingMs: budget.remainingMs() }
           const { sweepNbaGraduations } = await import('@/lib/devy/nbaGraduationSweep')
           return sweepNbaGraduations({ now: new Date(), deadlineAt: Date.now() + allowanceMs })
@@ -488,9 +488,9 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
           'skipped' in r
             ? { warnings: [`skipped: ${r.skipped}`] }
             : {
-                rowsWritten: r.marked.marked + r.drafted + r.linked + r.promoted,
+                rowsWritten: r.marked.marked + r.signed.marked + r.drafted + r.linked + r.promoted,
                 warnings: [...(r.errors.length ? [`${r.errors.length} errors: ${r.errors[0]}`] : []), ...(r.complete ? [] : ['stopped at the time limit'])],
-                metadata: { marked: r.marked, leagues: r.leagues, drafted: r.drafted, linked: r.linked, promoted: r.promoted, blocked: r.blocked, waiting: r.waiting },
+                metadata: { marked: r.marked, signed: r.signed, leagues: r.leagues, drafted: r.drafted, linked: r.linked, promoted: r.promoted, blocked: r.blocked, notified: r.notified, waiting: r.waiting },
               },
       ).catch((err: unknown) => ({
         error: err instanceof Error ? err.message.slice(0, 160) : 'nba devy graduation failed',
@@ -1032,6 +1032,7 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
     let cfbdDraftPicks: unknown = { skipped: 'deferred: run budget exhausted before phase start' }
     let nflDraftDeclarations: unknown = { skipped: 'no runway' }
     let nflDraftRosterMoves: unknown = { skipped: 'no runway' }
+    let nflDevyGraduation: unknown = { skipped: 'no runway' }
     if (budget.exhausted()) {
       deferredPhases.push('cfbdDraftPicks')
     } else if (!cfbdGate.allowed) {
@@ -1062,6 +1063,28 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
         console.error('[cron/import-players] NFL draft roster moves failed:', error)
         nflDraftRosterMoves = { error: true }
       }
+    }
+    /*
+     * The same for a native football league that holds its college players itself (Devy, Campus to Canton): a drafted
+     * prospect is matched to his NFL player, made ready to promote and his manager told (lib/devy/graduationSweep.ts).
+     * The line above is only for a pro league paired with a separate college league. Stored rows only.
+     */
+    if (budget.remainingMs() >= 35_000) {
+      const { withSyncJobRun } = await import('@/lib/production-health/syncJobRunTelemetry')
+      nflDevyGraduation = await withSyncJobRun(
+        { jobName: 'cron-nfl-devy-graduation', jobScope: 'NFL', trigger: 'cron' },
+        async () => {
+          const { graduateHeldRights } = await import('@/lib/devy/graduationSweep')
+          return graduateHeldRights('NFL', { now: new Date(), deadlineAt: Date.now() + GRADUATION_MAX_MS })
+        },
+        (r) => ({
+          rowsWritten: r.drafted + r.linked + r.promoted,
+          warnings: [...(r.errors.length ? [`${r.errors.length} errors: ${r.errors[0]}`] : []), ...(r.complete ? [] : ['stopped at the time limit'])],
+          metadata: { leagues: r.leagues, drafted: r.drafted, linked: r.linked, promoted: r.promoted, blocked: r.blocked, notified: r.notified, waiting: r.waiting },
+        }),
+      ).catch((err: unknown) => ({
+        error: err instanceof Error ? err.message.slice(0, 160) : 'nfl devy graduation failed',
+      }))
     }
 
     /*
@@ -1257,6 +1280,7 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
       cfbdDraftPicks,
       nflDraftDeclarations,
       nflDraftRosterMoves,
+      nflDevyGraduation,
       sleeperRows,
       sleeperNbaRows,
       sleeperNbaIdentities,

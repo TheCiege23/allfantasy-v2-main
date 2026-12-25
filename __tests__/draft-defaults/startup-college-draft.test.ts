@@ -5,18 +5,28 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   collegeDraftRoundConfig,
+  draftRoundSide,
+  fitStartupDraftToSeats,
+  isDevyCollegeRound,
   openStartupCollegeDraftInTransaction,
   planStartupDrafts,
   poolTypeForStartupDraftLabel,
   readStartupCollegeDraft,
+  roundListsAfterLengthChange,
   supportsSeparateStartupDrafts,
   switchStartupDraftMode,
 } from '@/lib/draft-defaults/startupCollegeDraft'
 import { validateC2CEligibilityAsync, validateDevyEligibilityAsync } from '@/lib/live-draft-engine/PickValidation'
 
-// The configs the league defaults give one draft today (measured from getLeagueDefaults, 2026-11-22).
+// The configs the league defaults give one draft (measured from getLeagueDefaults, 2026-11-22).
 const NFL_DEVY = { enabled: true, adapterId: 'nfl_devy', devySlotCount: 6 }
 const NFL_C2C = { enabled: true, collegeRounds: [14, 15] }
+/** The seats of the rosters those leagues save (lib/nfl-roster/NflRosterTemplates.ts). */
+const DEVY_SEATS = { pro: 22, college: 6 }
+const C2C_SEATS = { pro: 21, college: 19 }
+const devy = (merged: boolean, seats = DEVY_SEATS) => planStartupDrafts({ format: 'devy', seats, devyConfig: NFL_DEVY, c2cConfig: null, merged })
+const c2c = (merged: boolean, seats = C2C_SEATS) => planStartupDrafts({ format: 'c2c', seats, devyConfig: null, c2cConfig: NFL_C2C, merged })
+const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
 
 describe('which leagues get two drafts', () => {
   it('NFL and NBA Devy / C2C: the pool keeps pro and college apart there', () => {
@@ -28,26 +38,86 @@ describe('which leagues get two drafts', () => {
   })
 })
 
-describe('planStartupDrafts', () => {
-  it('Devy, default: a pro-only draft of the same length, then a college draft filling the DEVY seats', () => {
-    const plan = planStartupDrafts({ format: 'devy', rounds: 21, devyConfig: NFL_DEVY, c2cConfig: null, collegeDraftRounds: 6, merged: false })
-    expect(plan.first).toMatchObject({ rounds: 21, draftModeLabel: 'startup_pro', devyConfig: { enabled: true, devyRounds: [] }, c2cConfig: null })
+describe('planStartupDrafts: one round per seat', () => {
+  it('Devy, default: a pro-only draft of the pro seats, then a college draft of the DEVY seats', () => {
+    const plan = devy(false)
+    expect(plan.first).toMatchObject({ rounds: 22, draftModeLabel: 'startup_pro', devyConfig: { enabled: true, devyRounds: [] }, c2cConfig: null })
     expect(plan.first.devyConfig).toMatchObject({ adapterId: 'nfl_devy' })
-    expect(plan.state).toEqual({ mode: 'separate', format: 'devy', collegeRounds: 6, mergedCollegeRounds: 0, status: 'pending' })
+    expect(plan.state).toEqual({ mode: 'separate', format: 'devy', collegeRounds: 6, status: 'pending' })
   })
 
-  it('C2C, default: the college rounds leave the first draft, which becomes pro-only', () => {
-    const plan = planStartupDrafts({ format: 'c2c', rounds: 15, devyConfig: null, c2cConfig: NFL_C2C, collegeDraftRounds: 6, merged: false })
-    expect(plan.first).toMatchObject({ rounds: 13, draftModeLabel: 'startup_pro', c2cConfig: { enabled: true, collegeRounds: [] } })
-    expect(plan.state).toMatchObject({ mode: 'separate', collegeRounds: 6, mergedCollegeRounds: 2, status: 'pending' })
+  it("C2C, default: the pro seats, then the whole college lineup, whatever rounds the league's defaults listed", () => {
+    const plan = c2c(false)
+    expect(plan.first).toMatchObject({ rounds: 21, draftModeLabel: 'startup_pro', c2cConfig: { enabled: true, collegeRounds: [] }, devyConfig: null })
+    expect(plan.state).toEqual({ mode: 'separate', format: 'c2c', collegeRounds: 19, status: 'pending' })
   })
 
-  it('merged: the one draft exactly as it was before', () => {
-    const devy = planStartupDrafts({ format: 'devy', rounds: 21, devyConfig: NFL_DEVY, c2cConfig: null, collegeDraftRounds: 6, merged: true })
-    expect(devy.first).toEqual({ rounds: 21, draftModeLabel: null, devyConfig: NFL_DEVY, c2cConfig: null })
-    const c2c = planStartupDrafts({ format: 'c2c', rounds: 15, devyConfig: null, c2cConfig: NFL_C2C, collegeDraftRounds: 6, merged: true })
-    expect(c2c.first).toEqual({ rounds: 15, draftModeLabel: null, devyConfig: null, c2cConfig: NFL_C2C })
-    expect(c2c.state.mode).toBe('merged')
+  it('merged: one draft of both, its last rounds college-only, one per college seat', () => {
+    expect(devy(true).first).toMatchObject({ rounds: 28, draftModeLabel: null, devyConfig: { adapterId: 'nfl_devy', enabled: true, devyRounds: range(23, 28) }, c2cConfig: null })
+    expect(c2c(true).first).toMatchObject({ rounds: 40, draftModeLabel: null, c2cConfig: { enabled: true, collegeRounds: range(22, 40) }, devyConfig: null })
+    expect(c2c(true).state).toEqual({ mode: 'merged', format: 'c2c', collegeRounds: 19, status: 'open' })
+  })
+
+  it('a roster with no college seats drafts pros only, in one draft or two', () => {
+    for (const merged of [true, false]) {
+      expect(devy(merged, { pro: 22, college: 0 })).toMatchObject({ first: { rounds: 22, devyConfig: { devyRounds: [] } }, state: { collegeRounds: 0 } })
+    }
+  })
+
+  it('past the 50-round limit a merged draft gives up college rounds, never pro ones', () => {
+    expect(c2c(true, { pro: 40, college: 19 }).first).toMatchObject({ rounds: 50, c2cConfig: { collegeRounds: range(41, 50) } })
+    // Two drafts have no such limit, and the league still knows it has 19 college seats.
+    expect(c2c(false, { pro: 40, college: 19 })).toMatchObject({ first: { rounds: 40 }, state: { collegeRounds: 19 } })
+    expect(c2c(true, { pro: 40, college: 19 }).state.collegeRounds).toBe(19)
+  })
+})
+
+describe('fitStartupDraftToSeats: a roster edit before the draft', () => {
+  it('moves both halves of a two-draft startup', () => {
+    const { state, first } = devy(false)
+    expect(fitStartupDraftToSeats(state, first, { pro: 23, college: 7 })).toMatchObject({ first: { rounds: 23, devyConfig: { devyRounds: [] } }, state: { mode: 'separate', collegeRounds: 7, status: 'pending' } })
+  })
+
+  it('keeps a merged draft\'s college rounds last, one per seat', () => {
+    const { state, first } = c2c(true)
+    expect(fitStartupDraftToSeats(state, first, { pro: 22, college: 18 }).first).toMatchObject({ rounds: 40, c2cConfig: { collegeRounds: range(23, 40) } })
+    expect(fitStartupDraftToSeats(state, first, { pro: 21, college: 20 }).first).toMatchObject({ rounds: 41, c2cConfig: { collegeRounds: range(22, 41) } })
+  })
+
+  it('leaves college rounds the commissioner placed elsewhere, while there is still one per seat', () => {
+    const { state, first } = devy(true)
+    const placed = { ...first, devyConfig: { ...first.devyConfig, devyRounds: range(1, 6) } }
+    expect(fitStartupDraftToSeats(state, placed, { pro: 23, college: 6 }).first).toMatchObject({ rounds: 29, devyConfig: { adapterId: 'nfl_devy', devyRounds: range(1, 6) } })
+    expect(fitStartupDraftToSeats(state, placed, { pro: 22, college: 7 }).first).toMatchObject({ rounds: 29, devyConfig: { devyRounds: range(23, 29) } })
+  })
+})
+
+describe('roundListsAfterLengthChange: the Draft tab changes only the length', () => {
+  it('a merged draft keeps its college rounds last, a college draft stays college-only, a pro draft lists none', () => {
+    expect(roundListsAfterLengthChange({ ...c2c(true).first }, 39)).toEqual({ c2cConfig: { enabled: true, collegeRounds: range(21, 39) } })
+    expect(roundListsAfterLengthChange({ draftModeLabel: 'college', rounds: 6, devyConfig: { enabled: true, devyRounds: range(1, 6) }, c2cConfig: null }, 8)).toEqual({ devyConfig: { enabled: true, devyRounds: range(1, 8) } })
+    expect(roundListsAfterLengthChange({ ...devy(false).first }, 23)).toEqual({})
+    expect(roundListsAfterLengthChange({ draftModeLabel: null, rounds: 15 }, 16)).toEqual({})
+  })
+})
+
+describe('draftRoundSide: which players a round takes', () => {
+  it('reads the round list, and no list as any player', () => {
+    const merged = devy(true).first
+    expect([22, 23, 28].map((r) => draftRoundSide(merged, r))).toEqual(['pro', 'college', 'college'])
+    expect([21, 22].map((r) => draftRoundSide(c2c(true).first, r))).toEqual(['pro', 'college'])
+    expect(draftRoundSide(devy(false).first, 1)).toBe('pro')
+    expect(draftRoundSide({ draftModeLabel: null, devyConfig: NFL_DEVY }, 1)).toBeNull()
+    expect(draftRoundSide({ draftModeLabel: null, devyConfig: { enabled: false, devyRounds: [1] } }, 1)).toBeNull()
+    expect(draftRoundSide({ draftModeLabel: 'merged_rookie_college', c2cConfig: { annualSeason: 2027 } }, 1)).toBeNull()
+    expect(draftRoundSide(null, 1)).toBeNull()
+  })
+
+  it('a DEVY seat is filled by a devy college round only, never a C2C one', () => {
+    expect(isDevyCollegeRound(devy(true).first, 23)).toBe(true)
+    expect(isDevyCollegeRound(devy(true).first, 22)).toBe(false)
+    expect(isDevyCollegeRound(c2c(true).first, 40)).toBe(false)
+    expect(isDevyCollegeRound({ draftModeLabel: 'college', devyConfig: NFL_DEVY }, 1)).toBe(true)
   })
 })
 
@@ -55,14 +125,13 @@ describe('the round restrictions the engine already enforces', () => {
   const db = (college: boolean) => ({ devyPlayer: { findFirst: vi.fn(async () => (college ? { graduatedToNFL: false } : null)) } })
 
   it('the pro draft refuses a college player in every round, and takes a pro', async () => {
-    const { first } = planStartupDrafts({ format: 'c2c', rounds: 15, devyConfig: null, c2cConfig: NFL_C2C, collegeDraftRounds: 6, merged: false })
+    const { first } = c2c(false)
     const c2cConfig = first.c2cConfig as { enabled: boolean; collegeRounds: number[] }
     for (const currentRound of [1, 13]) {
       expect((await validateC2CEligibilityAsync({ currentRound, playerName: 'A', c2cConfig }, db(true))).valid).toBe(false)
       expect((await validateC2CEligibilityAsync({ currentRound, playerName: 'B', c2cConfig }, db(false))).valid).toBe(true)
     }
-    const devy = planStartupDrafts({ format: 'devy', rounds: 21, devyConfig: NFL_DEVY, c2cConfig: null, collegeDraftRounds: 6, merged: false })
-    const devyConfig = devy.first.devyConfig as { enabled: boolean; devyRounds: number[] }
+    const devyConfig = devy(false).first.devyConfig as { enabled: boolean; devyRounds: number[] }
     expect((await validateDevyEligibilityAsync({ currentRound: 21, playerName: 'A', devyConfig }, db(true))).valid).toBe(false)
   })
 
@@ -97,7 +166,7 @@ describe('openStartupCollegeDraftInTransaction', () => {
     league: { findUnique: vi.fn(async () => ({ settings })), update: vi.fn(async () => ({})) },
     draftSession: { count: vi.fn(async () => existing), create: vi.fn(async () => ({ id: 's2' })) },
   })
-  const pending = { theme: 'x', startupCollegeDraft: { mode: 'separate', format: 'c2c', collegeRounds: 6, mergedCollegeRounds: 2, status: 'pending' } }
+  const pending = { theme: 'x', startupCollegeDraft: { mode: 'separate', format: 'c2c', collegeRounds: 6, status: 'pending' } }
 
   it('opens the college draft when the pro draft completes: college-only, same order, and marks it open', async () => {
     const t = tx(pending)
@@ -122,6 +191,8 @@ describe('openStartupCollegeDraftInTransaction', () => {
       [{ startupCollegeDraft: { ...pending.startupCollegeDraft, status: 'open' } }, pro, 0],
       [{}, pro, 0],
       [pending, pro, 1],
+      // The commissioner removed every college seat before the pro draft finished.
+      [{ startupCollegeDraft: { ...pending.startupCollegeDraft, collegeRounds: 0 } }, pro, 0],
     ] as const) {
       const t = tx(settings, existing)
       expect(await openStartupCollegeDraftInTransaction(t, 'L', session as never)).toBeNull()
@@ -137,35 +208,44 @@ describe('openStartupCollegeDraftInTransaction', () => {
 })
 
 describe('the commissioner switch', () => {
-  it('C2C: two drafts → one merged draft and back, with the same rounds either way', () => {
-    const separate = planStartupDrafts({ format: 'c2c', rounds: 15, devyConfig: null, c2cConfig: NFL_C2C, collegeDraftRounds: 6, merged: false })
-    const merged = switchStartupDraftMode(separate.state, { rounds: 13, devyConfig: null, c2cConfig: separate.first.c2cConfig }, 'merged')!
-    expect(merged).toMatchObject({ rounds: 15, draftModeLabel: null, c2cConfig: { enabled: true, collegeRounds: [14, 15] }, state: { mode: 'merged' } })
-    const back = switchStartupDraftMode(merged.state, { rounds: merged.rounds, devyConfig: null, c2cConfig: merged.c2cConfig }, 'separate')!
-    expect(back).toMatchObject({ rounds: 13, draftModeLabel: 'startup_pro', c2cConfig: { enabled: true, collegeRounds: [] } })
-    expect(back.state).toEqual(separate.state)
+  it('takes its lengths from the saved roster, both ways', () => {
+    for (const [plan, seats, last] of [[c2c, C2C_SEATS, range(22, 40)], [devy, DEVY_SEATS, range(23, 28)]] as const) {
+      const two = plan(false)
+      const one = switchStartupDraftMode(two.state, two.first, 'merged', seats)!
+      expect(one).toMatchObject({ state: { mode: 'merged' }, first: { rounds: seats.pro + seats.college, draftModeLabel: null } })
+      expect(one.first.devyConfig?.devyRounds ?? one.first.c2cConfig?.collegeRounds).toEqual(last)
+      expect(switchStartupDraftMode(one.state, one.first, 'separate', seats)).toEqual(two)
+    }
   })
 
-  it('Devy: merged takes any player in any round (no round list), separate is pro-only', () => {
-    const separate = planStartupDrafts({ format: 'devy', rounds: 21, devyConfig: NFL_DEVY, c2cConfig: null, collegeDraftRounds: 6, merged: false })
-    const merged = switchStartupDraftMode(separate.state, { rounds: 21, devyConfig: separate.first.devyConfig, c2cConfig: null }, 'merged')!
-    expect(merged.rounds).toBe(21)
-    expect(merged.devyConfig).toEqual({ ...NFL_DEVY, enabled: true })
-    const back = switchStartupDraftMode(merged.state, { rounds: 21, devyConfig: merged.devyConfig, c2cConfig: null }, 'separate')!
-    expect(back.devyConfig).toMatchObject({ enabled: true, devyRounds: [] })
-    expect(back.state).toEqual(separate.state)
+  it("follows the roster even when the draft had drifted from it, as every C2C draft made before 2026-12-24 did", () => {
+    const old = { rounds: 13, devyConfig: null, c2cConfig: { enabled: true, collegeRounds: [] } }
+    const stored = readStartupCollegeDraft({ startupCollegeDraft: { mode: 'separate', format: 'c2c', collegeRounds: 6, mergedCollegeRounds: 2, status: 'pending' } })!
+    expect(switchStartupDraftMode(stored, old, 'merged', C2C_SEATS)).toEqual(c2c(true))
+  })
+
+  it("keeps the commissioner's own length when there are no seats to read it from", () => {
+    const two = devy(false)
+    const one = switchStartupDraftMode(two.state, { ...two.first, rounds: 18 }, 'merged', null)!
+    expect(one.first).toMatchObject({ rounds: 24, devyConfig: { devyRounds: range(19, 24) } })
+    expect(switchStartupDraftMode(one.state, one.first, 'separate', null)).toMatchObject({ first: { rounds: 18 }, state: { collegeRounds: 6 } })
+    // A merged football Devy draft made before 2026-12-24 listed no college rounds: all 21 were its pro roster's.
+    expect(switchStartupDraftMode(one.state, { rounds: 21, devyConfig: NFL_DEVY, c2cConfig: null }, 'separate', null)).toMatchObject({ first: { rounds: 21, devyConfig: { devyRounds: [] } }, state: { collegeRounds: 6 } })
   })
 
   it('no change when the mode is already the one asked for', () => {
-    const { state } = planStartupDrafts({ format: 'devy', rounds: 21, devyConfig: NFL_DEVY, c2cConfig: null, collegeDraftRounds: 6, merged: false })
-    expect(switchStartupDraftMode(state, { rounds: 21, devyConfig: null, c2cConfig: null }, 'separate')).toBeNull()
+    const { state, first } = devy(false)
+    expect(switchStartupDraftMode(state, first, 'separate', DEVY_SEATS)).toBeNull()
   })
 })
 
 describe('readStartupCollegeDraft', () => {
   it('reads a stored plan and refuses anything else', () => {
     expect(readStartupCollegeDraft({ startupCollegeDraft: { mode: 'separate', format: 'devy', collegeRounds: 6, status: 'pending' } }))
-      .toEqual({ mode: 'separate', format: 'devy', collegeRounds: 6, mergedCollegeRounds: 0, status: 'pending' })
+      .toEqual({ mode: 'separate', format: 'devy', collegeRounds: 6, status: 'pending' })
+    // A basketball C2C league drafts 24 college players, and 0 is a roster with no college seats, not a missing count.
+    const read = (collegeRounds: unknown) => readStartupCollegeDraft({ startupCollegeDraft: { mode: 'separate', format: 'c2c', collegeRounds } })?.collegeRounds
+    expect([24, 40, 0, undefined].map(read)).toEqual([24, 40, 0, 4])
     for (const bad of [null, {}, { startupCollegeDraft: 'x' }, { startupCollegeDraft: { mode: 'both', format: 'devy' } }]) expect(readStartupCollegeDraft(bad)).toBeNull()
   })
 })

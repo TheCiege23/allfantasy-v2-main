@@ -35,6 +35,7 @@ vi.mock('@/lib/league-chat/chimmyTradeMoment', () => ({ readTradeMarketValues: h
  */
 vi.mock('@/lib/league-chat/tradeCardGrade', () => ({ gradeImportedTradeCard: h.gradeImported }))
 
+import { leaguePostText } from '@/lib/league-chat/leaguePostText'
 import { syncTradeCardsForLeague } from '@/lib/league-chat/tradeChatCards'
 
 const OLD = new Date('2026-08-01T00:00:00.000Z')
@@ -130,6 +131,9 @@ describe('trade cards', () => {
 
     expect(out).toEqual({ status: 'scanned', posted: 1 })
     expect(postedBody()).toBe("Casey traded Travis Kelce for Ja'Marr Chase")
+    expect(leaguePostText(postedBody(), { ...postedMeta(), chimmy: true, chimmyMoment: { v: 1, kind: 'trade' } }, 'es')).toBe(
+      "Casey cambió Travis Kelce por Ja'Marr Chase",
+    )
     expect(posted().messageType).toBe('trade')
   })
 

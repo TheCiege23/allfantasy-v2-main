@@ -250,14 +250,3 @@ export function tradeOfferHrefFor(card: Pick<TradeOfferCard, 'href' | 'hrefs'>, 
   if (viewerUserId && card.hrefs?.[viewerUserId]) return card.hrefs[viewerUserId]!
   return card.href
 }
-
-export const TRADE_OFFER_STATUS_LABELS: Record<TradeOfferStatus, string> = {
-  pending: 'Pending',
-  accepted: 'Accepted',
-  rejected: 'Declined',
-  countered: 'Countered',
-  cancelled: 'Withdrawn',
-  expired: 'Expired',
-  vetoed: 'Vetoed',
-  processed: 'Processed',
-}

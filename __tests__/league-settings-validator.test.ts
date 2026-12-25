@@ -63,4 +63,13 @@ describe('LeagueSettingsValidator', () => {
     expect(devy.valid).toBe(true)
     expect(c2cViaClass.valid).toBe(true)
   })
+
+  it('a two-draft startup lists no college round in its pro draft, and that is valid', () => {
+    const devy = { league_type: 'devy', roster_mode: 'dynasty', devy_slots: 6, devyConfig: { enabled: true, devyRounds: [] } }
+    const c2c = { league_type: 'c2c', roster_mode: 'dynasty', c2c_college_roster_size: 19, c2cConfig: { enabled: true, collegeRounds: [] } }
+    for (const league of [devy, c2c]) {
+      expect(validateLeagueSettings(league).valid).toBe(false)
+      expect(validateLeagueSettings({ ...league, college_draft_separate: true }).errors).toEqual([])
+    }
+  })
 })

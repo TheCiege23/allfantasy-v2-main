@@ -70,13 +70,6 @@ function offerAllowed(board: Board, proposerRosterId: string, receiverRosterId: 
 
 function availablePicks(board: Board, rosterId: string) {
   const slotOrder = slotsFor(board)
-  const keepers = Array.isArray(board.keeperSelections)
-    ? board.keeperSelections as unknown as Array<{ roundCost?: number; pickSlot?: number | null; rosterId?: string }>
-    : []
-  const keeperColumns = new Set(keepers.map((keeper) => {
-    const origin = slotOrder.find((slot) => slot.slot === keeper.pickSlot)?.rosterId ?? keeper.rosterId
-    return keeper.roundCost + ':' + origin
-  }))
   return computeUpcomingOwnedPicks({
     totalPicks: board.teamCount * board.rounds,
     pickedOverall: new Set(board.picks.map((pick) => pick.overall)),
@@ -87,8 +80,8 @@ function availablePicks(board: Board, rosterId: string) {
     slotOrder,
     tradedPicks: Array.isArray(board.tradedPicks) ? board.tradedPicks as unknown as TradedPickRecord[] : [],
     ownerRosterId: rosterId,
-  }).filter((pick) => pick.overall > board.nextOverallPick + 1 &&
-    !keeperColumns.has(pick.round + ':' + slotOrder.find((slot) => slot.slot === pick.slot)?.rosterId))
+    keeperSelections: board.keeperSelections,
+  }).filter((pick) => pick.overall > board.nextOverallPick + 1)
 }
 
 function samePick(pick: { round: number; slot: number }, other: { round: number; slot: number }) {

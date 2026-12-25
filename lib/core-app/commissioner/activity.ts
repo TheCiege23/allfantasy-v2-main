@@ -243,6 +243,21 @@ export function memberActivityFromReads(
   )
 }
 
+/**
+ * How many of an imported league's managers are active, for its health score. Null when the reads cannot say; the
+ * score then leaves that part out. One function so the Core hub and the league page score a league the same (2026-12-25).
+ */
+export function importedActivityCounts(
+  reads: MemberActivityReads,
+  teams: TeamIdentityRow[],
+  now: Date,
+  windowDays: number,
+  language = 'en',
+): { active: number; inactive: number } | null {
+  const activity = memberActivityFromReads(reads, teams, now, windowDays, language)
+  return activity.available ? { active: activity.data.active, inactive: activity.data.inactive } : null
+}
+
 /** Past this, an imported league's rows are the sync's picture, not the managers'. */
 export const ACTIVITY_STALE_AFTER_MS = 2 * DAY_MS
 

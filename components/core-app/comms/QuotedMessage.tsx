@@ -1,5 +1,8 @@
 'use client'
 
+import { useMessages } from '@/components/i18n/useMessages'
+import { chatListMessages } from '@/lib/core-app/messages/chatList'
+
 /**
  * The message a reply is answering, shown above it.
  *
@@ -19,6 +22,7 @@ export function QuotedMessage({
   /** Only offered when the parent is actually on screen to jump to. */
   onJump?: () => void
 }) {
+  const words = useMessages(chatListMessages)
   const missing = !author && !text
 
   const inner = (
@@ -26,10 +30,10 @@ export function QuotedMessage({
       <span className="af-cm-quote-bar" aria-hidden="true" />
       <span className="af-cm-quote-body">
         {missing ? (
-          <span className="af-cm-quote-missing">Replying to an earlier message</span>
+          <span className="af-cm-quote-missing">{words.earlierMessage}</span>
         ) : (
           <>
-            <span className="af-cm-quote-who">{author ?? 'Someone'}</span>
+            <span className="af-cm-quote-who">{author ?? words.someone}</span>
             {/*
               One line. A quote that can grow taller than the reply under it
               turns the thread into a hall of mirrors on a narrow drawer.

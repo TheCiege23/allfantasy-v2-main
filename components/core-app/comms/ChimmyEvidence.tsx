@@ -2,7 +2,12 @@
 
 import { useState } from 'react'
 import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { evidenceLabel } from '@/lib/chimmy/evidenceLabels'
+import { chimmyEvidenceMessages } from '@/lib/core-app/messages/chimmyEvidence'
+import { rubricPhrase, rubricRationale } from '@/lib/chimmy/rubricText'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
+import { messagesFor } from '@/lib/i18n/messages'
 
 /**
  * WHAT AN ANSWER WAS BUILT FROM, RENDERED WHERE THE ANSWER IS.
@@ -51,125 +56,7 @@ export type ChimmyEvidence = {
   staleMinutes: number | null
 }
 
-/**
- * Slug → what a person would call it.
- *
- * ⚠ THE EXISTING TRUST PANEL PRINTS THESE RAW, so a user is told their answer
- * was based on "league_sports_grounding_packet". A source list nobody can read
- * is not evidence, it is reassurance — the thing this block exists to replace.
- * Unknown slugs fall through to a de-underscored form rather than being
- * dropped: an unlabelled source is still a source, and silently hiding one
- * would understate what the answer touched.
- */
-const SOURCE_LABELS: Record<string, string> = {
-  deterministic: 'Stored data (no Chimmy call)',
-  live_web_search: 'Live web search',
-  league_sports_grounding_packet: 'Your league settings and rosters',
-  league_source_references: 'Your league pages',
-  decision_os_grounding_packet: 'Decision engine',
-  screenshot_vision: 'The screenshot you sent',
-  ai_memory: 'What Chimmy remembers about you',
-  chat_history: 'Earlier in this conversation',
-  working_memory: 'This conversation',
-  core_home_signals: 'What your home screen is showing',
-  core_surface_context: 'The screen you asked from',
-  sports_digest_db: 'Stored sports data (scores, injuries, news)',
-  trade_scenario: "This trade, run against your league's rosters",
-  waiver_scenario: 'This add/drop, run against your roster',
-  start_sit_scenario: 'This start/sit choice, run against your roster',
-  chimmy_personalization: 'Your saved preferences',
-  chimmy_orchestration: 'Answer routing',
-  stale_data_warning: 'A staleness warning',
-  simulation: 'Season simulation',
-  warehouse: 'Historical league data',
-  league_settings: 'League settings',
-  league_graph: 'Cross-league comparison',
-  global_meta: 'League-wide trends',
-  dynasty: 'Dynasty outlook',
-
-  /*
-   * The tool loop reports `dataSources: loop.toolsUsed`, so on that path this
-   * list is literally the lookups the model chose to make — the most precise
-   * sourcing anything in this drawer can show. Labelled because the raw names
-   * are function identifiers.
-   */
-  find_league_by_name: 'Found the league you named',
-  get_my_roster: 'Your roster, scoring and waiver budget',
-  get_league_trade_activity: 'Trade block, proposals and league trade history',
-  get_manager_record: "A leaguemate's trades, waivers and drafts",
-  get_league_trade_history: "Your league's completed trades, itemized",
-  get_available_players: 'Who is actually available',
-  get_player_value: 'Player trade values',
-  get_player_projection: 'Player projections',
-  explain_value: 'Why a player is valued that way',
-  get_league_standings: 'League standings',
-  get_head_to_head: 'Head-to-head record',
-  get_season_recap: 'Season recap (champion, awards, final standings)',
-  get_trade_block: 'Trade block (marked in AllFantasy)',
-  get_upcoming_games: 'Upcoming games',
-  get_stat_leaders: 'Stat leaders',
-  get_my_starters_playing: 'Which of your starters play today',
-  get_my_injuries: 'Injuries across your leagues',
-  get_player_season_stats: 'Season stats',
-  get_player_game_log: 'Game logs',
-  get_season_stat_leaders: 'Season stat leaders',
-  get_real_standings: 'Real-world standings',
-  optimize_my_lineup: "Your best lineup, scored under your league's rules",
-  compare_start_options: 'Start/sit comparison under your league\'s scoring',
-  evaluate_trade: "Trade grade and lineup impact, run against your league's rosters",
-  evaluate_waiver_move: 'Waiver add/drop, run against your roster',
-  get_playoff_outlook: 'Season simulation (playoff, bye and title odds)',
-  get_my_matchup: "This week's matchup and win probability",
-}
-
-/** Rubric signal slugs. These are a fixed, small set — see confidence-rubric.ts. */
-const SIGNAL_LABELS: Record<string, string> = {
-  league_context: 'your league was loaded',
-  data_sources: 'multiple data sources agreed',
-  source_links: 'it could cite league pages',
-  response_structure: 'the answer was fully structured',
-  model_confidence: 'the model reported high confidence',
-  base_policy: 'the default for this question type',
-  fallback_policy: 'a fallback — the answer was not fully structured',
-}
-
-/**
- * Slug FAMILIES the route builds by string concatenation.
- *
- * 🛑 THESE CANNOT BE LISTED AS LITERALS, WHICH IS WHY THEY GET THEIR OWN BRANCH.
- * `dataSources.push(`agent_prompt_${specialistAgent}`)` and
- * `dataSources.push(`decision_os_grounding_${grounding.outcome}`)` mint a new slug per
- * specialist and per outcome, so any literal map of them is stale the moment somebody adds a
- * specialist — and stale in the quiet way, where the entry simply stops matching and the
- * fallback takes over without telling anyone.
- *
- * ⚠ CHECKED AFTER THE LITERAL MAP, NEVER BEFORE IT. `decision_os_grounding_packet` is a real
- * literal meaning the packet arrived, not an outcome named "packet"; if this ran first it
- * would render "Decision engine (packet)" and quietly outrank a correct label. There is a test
- * pinning that order.
- */
-const SLUG_FAMILIES: Array<{ prefix: string; render: (suffix: string) => string }> = [
-  { prefix: 'agent_prompt_', render: (s) => `Specialist: ${s.replace(/_/g, ' ')}` },
-  { prefix: 'decision_os_grounding_', render: (s) => `Decision engine (${s.replace(/_/g, ' ')})` },
-]
-
-function label(slug: string, map: Record<string, string>): string {
-  const known = map[slug]
-  if (known) return known
-
-  for (const family of SLUG_FAMILIES) {
-    if (slug.startsWith(family.prefix) && slug.length > family.prefix.length) {
-      return family.render(slug.slice(family.prefix.length))
-    }
-  }
-
-  /*
-   * ⚠ STILL RENDERS. An unlabelled slug is de-underscored rather than dropped: hiding a source
-   * would understate what the answer touched, which is the opposite of what this block is for.
-   * The label map is a readability improvement, never a filter.
-   */
-  return slug.replace(/_/g, ' ')
-}
+type EvidenceMessages = (typeof chimmyEvidenceMessages)['en']
 
 /**
  * ⚠ INTERNAL ROUTES ONLY, RE-CHECKED AT THE RENDER.
@@ -192,18 +79,21 @@ function isInternalHref(href: string): boolean {
 function freshnessWord(
   freshness: ChimmyEvidence['freshness'],
   staleMinutes: number | null,
+  m: EvidenceMessages,
 ): string | null {
   if (!freshness || freshness === 'unknown') return null
-  if (freshness === 'fresh') return 'Fresh'
+  if (freshness === 'fresh') return m.fresh
   if (staleMinutes != null && staleMinutes > 0) {
     const hours = Math.floor(staleMinutes / 60)
-    if (hours >= 1) return `${hours}h behind`
-    return `${staleMinutes}m behind`
+    if (hours >= 1) return m.hoursBehind(hours)
+    return m.minutesBehind(staleMinutes)
   }
-  return freshness === 'partial' ? 'Partly stale' : 'Stale'
+  return freshness === 'partial' ? m.partlyStale : m.stale
 }
 
 export function ChimmyEvidenceBlock({ evidence }: { evidence: ChimmyEvidence }) {
+  const { language } = useOptionalLanguage()
+  const m = messagesFor(chimmyEvidenceMessages, language)
   const [expanded, setExpanded] = useState(false)
   const detailId = useHydrationSafeId()
 
@@ -219,7 +109,7 @@ export function ChimmyEvidenceBlock({ evidence }: { evidence: ChimmyEvidence }) 
     staleMinutes,
   } = evidence
 
-  const fresh = freshnessWord(evidence.freshness, staleMinutes)
+  const fresh = freshnessWord(evidence.freshness, staleMinutes, m)
   const links = sourceLinks.filter((l) => isInternalHref(l.href))
 
   /*
@@ -261,15 +151,14 @@ export function ChimmyEvidenceBlock({ evidence }: { evidence: ChimmyEvidence }) 
               onClick: () => setExpanded((v) => !v),
               'aria-expanded': expanded,
               'aria-controls': detailId,
-              'aria-label': `What is this based on? ${[level ? `${level} confidence` : null, fresh, dataSources.length > 0 ? `${dataSources.length} ${dataSources.length === 1 ? 'source' : 'sources'}` : null, missing.length > 0 ? `${missing.length} missing` : null].filter(Boolean).join(', ')}`,
+              'aria-label': m.whatIsThis([level ? m[level] : null, fresh, dataSources.length > 0 ? m.sources(dataSources.length) : null, missing.length > 0 ? m.missing(missing.length) : null].filter(Boolean).join(', ')),
               'data-toggle': 'true',
             }
           : {})}
       >
         {level ? (
           <span className="af-cm-ev-level af-num" data-level={level}>
-            {level} confidence
-
+            {m[level]}
           </span>
         ) : null}
 
@@ -281,7 +170,7 @@ export function ChimmyEvidenceBlock({ evidence }: { evidence: ChimmyEvidence }) 
 
         {dataSources.length > 0 ? (
           <span className="af-cm-ev-count af-num">
-            {dataSources.length} {dataSources.length === 1 ? 'source' : 'sources'}
+            {m.sources(dataSources.length)}
           </span>
         ) : null}
 
@@ -293,7 +182,7 @@ export function ChimmyEvidenceBlock({ evidence }: { evidence: ChimmyEvidence }) 
         */}
         {missing.length > 0 ? (
           <span className="af-cm-ev-missing af-num" data-testid="chimmy-evidence-missing-count">
-            {missing.length} missing
+            {m.missing(missing.length)}
           </span>
         ) : null}
 
@@ -301,14 +190,14 @@ export function ChimmyEvidenceBlock({ evidence }: { evidence: ChimmyEvidence }) 
 
       {expanded ? (
         <div className="af-cm-ev-detail" id={detailId} data-testid="chimmy-evidence-detail">
-          {rationale ? <p className="af-cm-ev-why">{rationale}</p> : null}
+          {rationale ? <p className="af-cm-ev-why">{rubricRationale(rationale, language)}</p> : null}
 
           {dataSources.length > 0 ? (
             <div className="af-cm-ev-group">
-              <span className="af-cm-ev-head">Read</span>
+              <span className="af-cm-ev-head">{m.read}</span>
               <ul className="af-cm-ev-list">
                 {dataSources.map((s) => (
-                  <li key={s}>{label(s, SOURCE_LABELS)}</li>
+                  <li key={s}>{evidenceLabel(s, 'source', language)}</li>
                 ))}
               </ul>
             </div>
@@ -316,10 +205,10 @@ export function ChimmyEvidenceBlock({ evidence }: { evidence: ChimmyEvidence }) 
 
           {missing.length > 0 ? (
             <div className="af-cm-ev-group" data-missing="true">
-              <span className="af-cm-ev-head">Could not read</span>
+              <span className="af-cm-ev-head">{m.couldNotRead}</span>
               <ul className="af-cm-ev-list">
-                {missing.map((m) => (
-                  <li key={m}>{m}</li>
+                {missing.map((input) => (
+                  <li key={input}>{rubricPhrase(input, language)}</li>
                 ))}
               </ul>
             </div>
@@ -327,19 +216,19 @@ export function ChimmyEvidenceBlock({ evidence }: { evidence: ChimmyEvidence }) 
 
           {basedOn.length > 0 ? (
             <p className="af-cm-ev-signals">
-              Confidence came from: {basedOn.map((s) => label(s, SIGNAL_LABELS)).join(', ')}.
+              {m.cameFrom} {basedOn.map((s) => evidenceLabel(s, 'signal', language)).join(', ')}.
             </p>
           ) : null}
 
           {leagueContext ? (
             <p className="af-cm-ev-signals">
-              League context: <span data-league-context={leagueContext}>{leagueContext}</span>.
+              {m.leagueContext} <span data-league-context={leagueContext}>{leagueContext === 'missing' ? m.missingContext : m[leagueContext]}</span>.
             </p>
           ) : null}
 
           {syncedAt ? (
             <p className="af-cm-ev-signals">
-              Sports data synced {new Date(syncedAt).toLocaleString(getAppIntlLocale())}.
+              {m.synced(new Date(syncedAt).toLocaleString(getAppIntlLocale()))}
             </p>
           ) : null}
 
