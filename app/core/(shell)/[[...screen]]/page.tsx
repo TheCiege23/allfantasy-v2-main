@@ -268,6 +268,7 @@ import { coreDepthLockCopy } from '@/lib/core-app/coreDepthLockCopy'
 import type { CoreDepthAccess } from '@/lib/core-app/coreDepthAccess'
 import { loadDailyStreak } from '@/lib/core-app/dailyStreakStore'
 import type { LaunchOfferView } from '@/lib/monetization/foundingMember'
+import { holidaySaleAppliesToUser } from '@/lib/monetization/foundingMemberServer'
 import { homeLaunchOfferFor } from '@/components/launch/homeLaunchOffer'
 import CommissionerOverview from '@/components/core-app/screens/CommissionerOverview'
 import { getCommissionerOverview } from '@/lib/core-app/commissionerOverview'
@@ -1592,6 +1593,8 @@ export default async function AfCorePage({
 
   /* The sale banner: only for a viewer we KNOW has no plan — a failed plan read shows nothing. */
   const homeShowsHolidaySale = access ? !access.hasPlan : false
+  /* ...and only if checkout would give it to them (the New Year sale skips founding members and past payers). */
+  const homeSaleApplies = homeShowsHolidaySale ? await holidaySaleAppliesToUser(userId, now) : false
 
   const commissionerCount = playedLeagues.filter((l) => Boolean(l.isCommissioner)).length
 
@@ -1819,6 +1822,7 @@ export default async function AfCorePage({
         plan,
         homeLaunchOffer,
         homeShowsHolidaySale,
+        homeSaleApplies,
         commissionerCount,
         now,
         errorResetKey,
@@ -2238,6 +2242,8 @@ type CoreScreenContext = {
   homeLaunchOffer: LaunchOfferView | null
   /** Show the Black Friday banner: true only for a viewer known to hold no plan. */
   homeShowsHolidaySale: boolean
+  /** This viewer would get the running sale at checkout. */
+  homeSaleApplies: boolean
   commissionerCount: number
   now: Date
   /** The URL key the error boundaries reset on — computed once, beside the screen's own. */
@@ -2347,6 +2353,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
     plan,
     homeLaunchOffer,
     homeShowsHolidaySale,
+    homeSaleApplies,
     commissionerCount,
     now,
     errorResetKey,
@@ -6284,6 +6291,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
               homeShowsHolidaySale ? (
                 <HomeUpgradeAsk
                   launchOffer={homeLaunchOffer}
+                  saleApplies={homeSaleApplies}
                   commissioner={commissionerCount > 0}
                   leagueCount={playedLeagues.length}
                   runCount={commissionerCount}

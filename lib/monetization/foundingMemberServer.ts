@@ -14,7 +14,7 @@ import {
   type LaunchOfferView,
 } from '@/lib/monetization/foundingMember'
 import { hasNeverSubscribed } from '@/lib/monetization/freeTrialEligibility'
-import { getHolidaySale, saleIsForNewSubscribers } from '@/lib/monetization/holidaySale'
+import { getHolidaySale, saleForViewer, saleIsForNewSubscribers } from '@/lib/monetization/holidaySale'
 
 type Env = Record<string, string | undefined>
 
@@ -41,6 +41,17 @@ async function readAccountCreatedAt(userId: string): Promise<Date | null> {
 export async function isFoundingMemberUser(userId: string, env: Env = process.env): Promise<boolean> {
   if (!getFoundingCouponId(env)) return false
   return isFoundingMemberAccount(await readAccountCreatedAt(userId), env)
+}
+
+/**
+ * May the /core home show the running holiday sale to this viewer? False for anyone checkout would
+ * refuse it to. Reads nothing unless a sale for new subscribers only is running.
+ */
+export async function holidaySaleAppliesToUser(userId: string, now: Date = new Date()): Promise<boolean> {
+  const sale = getHolidaySale(now)
+  if (!sale || !saleIsForNewSubscribers(sale)) return true
+  const [foundingMember, neverSubscribed] = await Promise.all([isFoundingMemberUser(userId), hasNeverSubscribed(userId)])
+  return saleForViewer(sale, { foundingMember, pastSubscriber: !neverSubscribed }) !== null
 }
 
 /**
