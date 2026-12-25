@@ -468,9 +468,9 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
       }))
 
       /*
-       * THE NBA DRAFT, ALL THE WAY TO A MANAGER'S ROSTER (lib/devy/nbaGraduationSweep.ts): drafted prospects stop
-       * being devy-eligible, their rights move on, each is matched to his NBA player, and leagues set to automatic
-       * promotion promote him. Stored rows only, no provider call.
+       * THE NBA DRAFT, ALL THE WAY TO A MANAGER'S ROSTER (lib/devy/nbaGraduationSweep.ts): prospects who were drafted,
+       * or signed with an NBA team after going undrafted, stop being devy-eligible, their rights move on, each is
+       * matched to his NBA player, and leagues set to automatic promotion promote him. Stored rows only, no provider call.
        *
        * 🛑 ON ITS OWN, NOT INSIDE THE COLLEGE ROSTER PASS ABOVE. Marking drafted players lived there, and that pass is
        * off from May to September: the NBA draft is in late June, so nobody would have graduated before October.
@@ -488,9 +488,9 @@ async function handle(req: NextRequest, signal?: AbortSignal) {
           'skipped' in r
             ? { warnings: [`skipped: ${r.skipped}`] }
             : {
-                rowsWritten: r.marked.marked + r.drafted + r.linked + r.promoted,
+                rowsWritten: r.marked.marked + r.signed.marked + r.drafted + r.linked + r.promoted,
                 warnings: [...(r.errors.length ? [`${r.errors.length} errors: ${r.errors[0]}`] : []), ...(r.complete ? [] : ['stopped at the time limit'])],
-                metadata: { marked: r.marked, leagues: r.leagues, drafted: r.drafted, linked: r.linked, promoted: r.promoted, blocked: r.blocked, notified: r.notified, waiting: r.waiting },
+                metadata: { marked: r.marked, signed: r.signed, leagues: r.leagues, drafted: r.drafted, linked: r.linked, promoted: r.promoted, blocked: r.blocked, notified: r.notified, waiting: r.waiting },
               },
       ).catch((err: unknown) => ({
         error: err instanceof Error ? err.message.slice(0, 160) : 'nba devy graduation failed',
