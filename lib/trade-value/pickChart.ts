@@ -60,8 +60,8 @@ function readChartPickName(name: string): ChartPickName | null {
  * A chart's pick rows, read out of it once, with the prices already worked out from them.
  *
  * 🛑 EVERY LOOKUP USED TO WALK THE WHOLE CHART (2026-12-25). One pick in a 32-team league is 32 spots, each scaled by
- * the 12 of its round, each read by several lookups, over about 460 rows that are nearly all players: 180 ms for one
- * pick, 0.5 ms at 12 teams. Grading a page of trades held the only thread of the web server.
+ * the 12 of its round, each read by several lookups, over about 460 rows that are nearly all players: 26 ms for one
+ * pick on a GitHub Linux machine, 0.01 ms at 12 teams. Grading a page of trades held the only thread of the web server.
  *
  * Kept for as long as the chart itself is. A chart is never edited in place: a new one is a new array.
  */
