@@ -820,7 +820,7 @@ export function DraftChatPanel({
       ) : null}
 
       {activeView === 'league' && leagueId ? (
-        <div className="af-cm af-cm-embed" data-fill="true" data-testid="draft-chat-league-view">
+        <div className="af-cm af-cm-embed" data-mode="embed" data-fill="true" data-testid="draft-chat-league-view">
           <LeagueConversation
             leagueId={leagueId}
             leagueName={leagueName}
@@ -830,7 +830,7 @@ export function DraftChatPanel({
           />
         </div>
       ) : (
-        <div className="af-cm af-cm-embed" data-fill="true">
+        <div className="af-cm af-cm-embed" data-mode="embed" data-fill="true">
           <div className="af-cm-panel af-cm-convo" ref={convoRef}>
             <ChatMessageList
               messages={listMessages}

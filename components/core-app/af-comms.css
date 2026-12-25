@@ -5423,8 +5423,8 @@ html[data-mode='light'] .af-core.af-shell[data-dynasty-background=true] .af-cm[d
 .af-cm .af-cm-poll-btn[data-won='true'] { border-color: var(--good, #3fb27f); color: var(--text); }
 .af-cm .af-cm-poll-btn:disabled { opacity: 1; }
 .af-cm .af-cm-poll[data-closed='true'] .af-cm-poll-btn:not([data-mine='true']):not([data-won='true']) { color: var(--text2); }
-.af-cm .af-cm-poll-bar { border-radius: 12px 4px 4px 12px; opacity: 0.2; }
-.af-cm .af-cm-poll-btn[data-mine='true'] .af-cm-poll-bar { opacity: 0.34; }
+.af-cm .af-cm-poll-bar { border-radius: 12px 4px 4px 12px; opacity: 0.17; }
+.af-cm .af-cm-poll-btn[data-mine='true'] .af-cm-poll-bar { opacity: 0.26; }
 .af-cm .af-cm-poll-btn[data-won='true'] .af-cm-poll-bar { background: var(--good, #3fb27f); }
 /* The choice mark: a ring, filled when the option is yours; a rounded square where you may pick several. */
 .af-cm .af-cm-poll-mark {
@@ -5444,7 +5444,9 @@ html[data-mode='light'] .af-core.af-shell[data-dynasty-background=true] .af-cm[d
 .af-cm .af-cm-poll[data-closed='true'] .af-cm-poll-btn:not([data-mine='true']) .af-cm-poll-mark { opacity: 0.4; }
 .af-cm .af-cm-poll-t { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: left; }
 .af-cm .af-cm-poll-n { position: relative; flex: none; font-size: 12.5px; font-weight: 700; color: var(--text2); }
-.af-cm .af-cm-poll-pct { font-weight: 600; color: var(--muted); }
+/* The bar can run under the count (100% of the votes), so the count takes the stronger ink. */
+.af-cm .af-cm-poll-pct { font-weight: 600; color: var(--text2); }
+.af-cm .af-cm-poll-btn[data-mine='true'] :is(.af-cm-poll-n, .af-cm-poll-pct) { color: var(--text); }
 .af-cm .af-cm-poll-tot { margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .af-cm .af-cm-poll-close {
   min-height: 36px;
@@ -5644,3 +5646,11 @@ html[data-mode='light'] .af-core.af-shell[data-dynasty-background=true] .af-cm[d
 .af-cm .af-cm-threadwho { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 1px; line-height: 1.25; }
 .af-cm .af-cm-threadname { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .af-cm .af-cm-threadwho .af-cm-threadactive { overflow: hidden; margin-left: 0; text-overflow: ellipsis; }
+
+/* ── The message box's focus ring is the rounded field's own. The site-wide outline also drew a hard square
+   around the text inside it, on every tap. The field's edge turns solid instead, so focus stays plain to see. ── */
+.af-cm .af-chat-box textarea:focus-visible { outline: none; }
+.af-cm .af-chat-box:has(textarea:focus-visible) { border-color: var(--accent) !important; }
+/* Light mode's readable-text override (`.mode-readable [class*='text-white']`) turned the draft room's send arrow
+   dark on its own fill. Named three times to outrank it. */
+.af-cm .af-chat-send.af-chat-send.af-chat-send:not(:disabled) { color: var(--cm-on) !important; }
