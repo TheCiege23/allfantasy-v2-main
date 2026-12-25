@@ -1,5 +1,5 @@
 import 'server-only'
-import { loadLeaguePlayerMetrics } from './leaguePlayerMetrics'
+import { loadLeaguePlayerMetrics, type LeaguePlayerMetric, type LeaguePlayerMetrics } from './leaguePlayerMetrics'
 import { loadUnavailableBySport } from '@/lib/core-app/unavailableStarters'
 import { createHash } from 'node:crypto'
 import { prisma } from '@/lib/prisma'
@@ -83,14 +83,22 @@ export function rosterWeekBoardKey(leagueId: string, week: number, rosterIds: re
   return `${ROSTER_WEEK_BOARD_KEY_PREFIX}${leagueId}|${week}|${ids}`
 }
 
-async function buildBoard(leagueId: string, week: number, rosterIds: string[]) {
-  const board = await loadLeaguePlayerMetrics({ leagueId, week, rosterIds, limit: rosterIds.length, includeTradeValues: false })
+/** No ranks: they would count the players on this board, not the league's. */
+type Board = Omit<LeaguePlayerMetrics, 'rows'> & {
+  rows: Array<Omit<LeaguePlayerMetric, 'rank' | 'positionRank' | 'positionCount'>>
+}
+
+/**
+ * 🛑 `rosterOnly`: A BOARD USED TO SCORE THE WHOLE NFL SEASON AND KEEP ONLY THE LINEUPS ASKED FOR (2026-12-25). About
+ * 1,900 players for, usually, two lineups, per league, on the only thread of the web server. The season is scored for
+ * its ranks, and nothing here reads one.
+ */
+async function buildBoard(leagueId: string, week: number, rosterIds: string[]): Promise<Board> {
+  const board = await loadLeaguePlayerMetrics({ leagueId, week, rosterIds, rosterOnly: true, limit: rosterIds.length, includeTradeValues: false })
   // Only a board is kept: a miss is not cached, so the next call tries again.
   if (!board) throw new Error('no board')
   return board
 }
-
-type Board = Awaited<ReturnType<typeof buildBoard>>
 
 /**
  * Memory first (`sharedRead`, three minutes, one read shared by concurrent renders), then Postgres, then a build.

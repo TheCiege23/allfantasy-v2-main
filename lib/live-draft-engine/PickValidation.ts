@@ -143,6 +143,8 @@ export async function validateDevyEligibilityAsync(
         { name: { equals: name, mode: 'insensitive' } },
       ],
     },
+    // Two players can share a name: the one still in college decides, not whichever row comes back first.
+    orderBy: { graduatedToNFL: 'asc' },
   })
   const isDevyRound = input.devyConfig.devyRounds.includes(input.currentRound)
   if (isDevyRound && String(input.source ?? '').toLowerCase() === 'promoted_devy') {

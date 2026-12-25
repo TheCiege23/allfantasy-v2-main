@@ -181,6 +181,28 @@ describe('PATCH /draft/settings (Settings › Draft) — real validator', () => 
     expect(m.updateVariant).not.toHaveBeenCalled()
   })
 
+  it('🛑 the pro draft of a two-draft startup lists no round, and every setting still saves, the switch to one draft included', async () => {
+    // What the Draft tab posts: every session setting back, the empty list among them.
+    for (const [format, key, column, variantName] of [['devy', 'devyRounds', 'devyConfig', 'devy_dynasty'], ['c2c', 'collegeRounds', 'c2cConfig', 'merged_devy_c2c']] as const) {
+      const plan = { mode: 'separate', format, collegeRounds: 19, status: 'pending' }
+      const other = format === 'devy' ? { c2cConfig: { enabled: false, collegeRounds: [] } } : { devyConfig: { enabled: false, devyRounds: [] } }
+      m.state.leagueType = format
+      // No `c2c_college_roster_size`: creation does not write one.
+      m.state.leagueSettings = { league_type: format, league_variant: variantName, startupCollegeDraft: plan }
+      m.state.variant = { ...variant(21), sessionVariant: { [column]: { enabled: true, [key]: [] }, ...other } }
+      const posted = { sessionVariant: { [column]: { enabled: true, [key]: [] }, ...other, startupDraftMode: 'merged' } }
+      const res = await settings(posted)
+      expect(res.status, JSON.stringify(await res.clone().json())).toBe(200)
+      expect(sent()?.sessionVariant).toMatchObject({ startupDraftMode: 'merged' })
+      // One merged draft, or the open college draft, needs its rounds: an empty list there is still refused.
+      for (const needsRounds of [{ ...plan, mode: 'merged' }, { ...plan, status: 'open' }]) {
+        m.state.leagueSettings = { ...m.state.leagueSettings, startupCollegeDraft: needsRounds }
+        expect((await settings(posted)).status).toBe(400)
+      }
+      m.updateVariant.mockClear()
+    }
+  })
+
   it('🛑 a list that only LOOKS non-empty ([0], past the last round, junk) is refused, not stored as []', async () => {
     const res = await settings({ sessionVariant: { devyConfig: { enabled: true, devyRounds: [0, 16, 'x'] } } })
     expect(res.status).toBe(400)

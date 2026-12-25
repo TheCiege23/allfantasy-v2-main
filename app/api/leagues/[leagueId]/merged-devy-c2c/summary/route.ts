@@ -100,7 +100,7 @@ async function buildC2CHomeBlock(leagueId: string, userId: string) {
     playerIds.length
       ? prisma.devyPlayer.findMany({
           where: { id: { in: playerIds } },
-          select: { id: true, name: true, position: true, school: true, classYear: true, draftEligibleYear: true },
+          select: { id: true, name: true, position: true, school: true, classYear: true, draftEligibleYear: true, draftStatus: true },
         })
       : [],
     roster && rights.length

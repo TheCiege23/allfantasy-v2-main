@@ -373,7 +373,7 @@ export async function GET(req: NextRequest) {
       if (rightsRows.length > 0) {
         const devyPlayers = await prisma.devyPlayer.findMany({
           where: { id: { in: [...new Set(rightsRows.map((r) => r.devyPlayerId))] } },
-          select: { id: true, name: true, position: true, school: true },
+          select: { id: true, name: true, position: true, school: true, draftStatus: true },
         })
         collegeRights = buildCollegeRightsViewModel(rightsRows, devyPlayers)
       }

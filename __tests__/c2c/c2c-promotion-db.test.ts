@@ -36,6 +36,9 @@ vi.mock('@/lib/notifications/NotificationDispatcher', () => ({
 const SPORTS = {
   NFL: {
     college: { sport: 'NCAAF', graduatedToNFL: true },
+    undrafted: { draftStatus: 'nfl_active' },
+    // A football signing in February belongs to the season that starts that year, a basketball one to the season under way.
+    signedInFebruary2027: 2027,
     prospectId: (n: string) => `cfb-${n}`,
     // Football's match is the Sleeper id the daily classification stored on the prospect.
     prospect: (pro: string) => ({ sleeperId: pro }),
@@ -44,6 +47,8 @@ const SPORTS = {
   },
   NBA: {
     college: { sport: 'NCAAB', draftStatus: 'drafted', devyEligible: false, draftYear: 2026 },
+    undrafted: { draftStatus: 'nba_active', draftYear: null },
+    signedInFebruary2027: 2026,
     prospectId: (n: string) => `espn:ncaab:${n}`,
     prospect: () => ({}),
     identity: (pro: string, n: string) => ({ rollingInsightsId: pro, espnId: n }),
@@ -76,7 +81,7 @@ describe.runIf(enabled)('Campus to Canton promotions', () => {
     const leagueId = league.id
     await prisma.c2CLeagueConfig.create({ data: { leagueId, maxPromotionsPerYear: 2 } })
 
-    // Three prospects on Ann's team: one the run can match, one it cannot, one held back by the yearly limit.
+    // Three prospects on Ann's team: one the run can match, one it cannot, and one nobody drafted, held back by the yearly limit.
     const names = ['Reggie Miles', 'Omar Vance', 'Dante Cole']
     const people = names.map((name, i) => ({ name, college: S.prospectId(num(i)), n: num(i), pro: `${num(i)}7` }))
     const [reggie, omar, dante] = people
@@ -105,7 +110,7 @@ describe.runIf(enabled)('Campus to Canton promotions', () => {
     for (const p of people) {
       await prisma.devyPlayer.create({ data: {
         id: p.college, name: p.name, normalizedName: `${p.name.toLowerCase()} ${tag}`, position: 'WR', school: `State ${tag}`,
-        ...S.college, ...(p === omar ? {} : S.prospect(p.pro)),
+        ...S.college, ...(p === omar ? { draftYear: 2025 } : S.prospect(p.pro)), ...(p === dante ? S.undrafted : {}),
       } })
       await prisma.devyRights.create({ data: { leagueId, rosterId: annRoster.id, devyPlayerId: p.college, state: 'COLLEGE_ACTIVE', seasonYear: 2025 } })
       await prisma.playerIdentityMap.create({ data: {
@@ -127,9 +132,9 @@ describe.runIf(enabled)('Campus to Canton promotions', () => {
     const seasonIds = async () => (await prisma.redraftRosterPlayer.findMany({ where: { rosterId: annRoster.redraftRosterId!, droppedAt: null } })).map((r) => r.playerId).sort()
     const rightOf = async (p: (typeof people)[number]) => prisma.devyRights.findFirstOrThrow({ where: { leagueId, devyPlayerId: p.college } })
 
-    // The scheduled run: all three were drafted, two are matched, and Ann hears about those two.
+    // The scheduled run: all three turned pro, two are matched, and Ann hears about those two.
     const now = new Date()
-    const sweep = () => graduateHeldRights(sport, { now, deadlineAt: Date.now() + 60_000 })
+    const sweep = () => graduateHeldRights(sport, { now: new Date('2027-02-10T12:00:00Z'), deadlineAt: Date.now() + 60_000 })
     h.notices.length = 0
     const first = await sweep()
     expect(first).toMatchObject({ drafted: 3, linked: 2, promoted: 0, errors: [], complete: true, waiting: { [S.noMatch]: 1 } })
@@ -141,7 +146,9 @@ describe.runIf(enabled)('Campus to Canton promotions', () => {
     expect(await sweep()).toMatchObject({ drafted: 0, linked: 0, errors: [] })
     expect(mine()).toHaveLength(2)
     expect(await rightOf(reggie)).toMatchObject({ state: 'PROMOTION_ELIGIBLE', promotedProPlayerId: reggie.pro })
-    expect(await rightOf(omar)).toMatchObject({ state: 'DRAFTED_RIGHTS_HELD', promotedProPlayerId: null })
+    // Omar was drafted the year before: Dante, whom nobody drafted, does not take Omar's year.
+    expect(await rightOf(omar)).toMatchObject({ state: 'DRAFTED_RIGHTS_HELD', promotedProPlayerId: null, seasonYear: 2025 })
+    expect(await rightOf(dante)).toMatchObject({ state: 'PROMOTION_ELIGIBLE', promotedProPlayerId: dante.pro, seasonYear: S.signedInFebruary2027 })
 
     // What each person sees.
     const annSees = await as(ann, 'GET')

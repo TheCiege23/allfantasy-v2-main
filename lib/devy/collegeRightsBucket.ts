@@ -8,6 +8,7 @@
  * testable; the query lives in app/api/league/roster/route.ts because DevyRights
  * has no Prisma relation to DevyPlayer and the join is by devyPlayerId.
  */
+import { turnedProLabel } from './types'
 
 type CollegeRightsRowInput = {
   id: string
@@ -21,6 +22,7 @@ type CollegeRightsPlayerInput = {
   name: string
   position: string
   school: string
+  draftStatus?: string | null
 }
 
 type CollegeRightsEntry = {
@@ -46,7 +48,6 @@ const STATE_LABELS: Record<string, string> = {
   NCAA_DEVY_TAXI: 'College taxi',
   NCAA_DEVY_LOCKED: 'Locked',
   DECLARED: 'Declared',
-  DRAFTED_RIGHTS_HELD: 'Drafted (rights held)',
   PROMOTION_ELIGIBLE: 'Promotion eligible',
   PROMOTED_TO_PRO: 'Promoted to pro',
   RETURNED_TO_SCHOOL: 'Returned to school',
@@ -55,7 +56,8 @@ const STATE_LABELS: Record<string, string> = {
 }
 
 /** Unknown states pass through verbatim rather than being remapped to a label that looks authoritative. */
-export function collegeRightsStateLabel(state: string): string {
+export function collegeRightsStateLabel(state: string, draftStatus?: string | null): string {
+  if (state === 'DRAFTED_RIGHTS_HELD') return `${turnedProLabel(draftStatus)} (rights held)`
   return STATE_LABELS[state] ?? state
 }
 
@@ -78,7 +80,7 @@ export function buildCollegeRightsViewModel(
           ? { name: player.name, position: player.position, school: player.school }
           : null,
         state: r.state,
-        stateLabel: collegeRightsStateLabel(r.state),
+        stateLabel: collegeRightsStateLabel(r.state, player?.draftStatus),
         seasonYear: r.seasonYear,
       }
     }),

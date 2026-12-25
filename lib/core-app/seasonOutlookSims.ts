@@ -4,13 +4,14 @@ import { createHash } from 'node:crypto'
 import { prisma } from '@/lib/prisma'
 import {
   PARAM_BATCHES,
-  simulateOddsBands,
-  simulateSeason,
+  simulateOddsBandsSteps,
+  simulateSeasonSteps,
   type OddsCounts,
   type SimInput,
   type SimTally,
   type TeamBands,
 } from './outlookSim'
+import { inTurns } from './simTurns'
 
 /**
  * Season Outlook — one stored simulation per league, reused until its inputs change.
@@ -111,11 +112,17 @@ export function leagueSimCost(sim: SimInput, iterations: number): number {
   return Math.max(1, sim.remaining.length) * iterations * 1.5
 }
 
-export function computeLeagueSim(sim: SimInput, seed: number, iterations: number, now = new Date()): LeagueSimResult {
-  const tally = simulateSeason(sim, { iterations, seed })
+/** Run one league, in turns: the thread serves other requests throughout (`simTurns.ts`). */
+export async function computeLeagueSim(
+  sim: SimInput,
+  seed: number,
+  iterations: number,
+  now = new Date(),
+): Promise<LeagueSimResult> {
+  const tally = await inTurns(simulateSeasonSteps(sim, { iterations, seed }))
   const bandIterations = Math.floor(iterations / 2)
   const bandRunsPerBatch = Math.max(100, Math.floor(bandIterations / PARAM_BATCHES))
-  const bands = simulateOddsBands(sim, { iterations: bandIterations, seed })
+  const bands = await inTurns(simulateOddsBandsSteps(sim, { iterations: bandIterations, seed }))
   return {
     model: MODEL_VERSION,
     hash: leagueSimHash(sim, seed),

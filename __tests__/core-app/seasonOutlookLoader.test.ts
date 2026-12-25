@@ -63,6 +63,7 @@ vi.mock('@/lib/core-app/seasonOutlookFocus', () => ({
 
 const { getSeasonOutlook } = await import('@/lib/core-app/seasonOutlook')
 const { leagueSimCacheKey } = await import('@/lib/core-app/seasonOutlookSims')
+const { swingRunCacheKey } = await import('@/lib/core-app/seasonOutlookSwing')
 
 const PID = 'sl-1'
 const IDS = ['1', '2', '3', '4', '5', '6', '7', '8']
@@ -274,6 +275,62 @@ describe('getSeasonOutlook', () => {
     const after = await getSeasonOutlook('me', [LEAGUE])
     expect(after.runs).toEqual({ reused: 0, computed: 1 })
     expect(after.leagues[0].weeksRemaining).toBe(2)
+  })
+
+  it('🛑 stores the "week that matters" runs too, and reuses them while the league is unchanged', async () => {
+    const key = swingRunCacheKey(`sleeper:${PID}`, '5')
+    const first = await getSeasonOutlook('me', [LEAGUE], 'L1')
+    const card = first.swingByLeague['L1']
+    expect(card).toMatchObject({ week: 4, opponentName: 'Team 4' })
+    expect(card.ifWin).toBeGreaterThan(card.ifLose)
+
+    h.upsert.mockClear()
+    const second = await getSeasonOutlook('me', [LEAGUE], 'L1')
+    expect(second.swingByLeague).toEqual(first.swingByLeague)
+    expect(second.weekThatMatters).toEqual(first.weekThatMatters)
+    /* Nothing was run, so nothing was written. */
+    expect(h.upsert).not.toHaveBeenCalled()
+    /* And the card really is read from the row: a different row shows. */
+    const held = h.cache.get(key) as { winIn: number }
+    h.cache.set(key, { ...held, winIn: 0 })
+    expect((await getSeasonOutlook('me', [LEAGUE], 'L1')).swingByLeague['L1'].ifWin).toBe(0)
+  })
+
+  it('🛑 redoes them once a score moves, a week is played or the opponent changes', async () => {
+    const key = swingRunCacheKey(`sleeper:${PID}`, '5')
+    const hashOf = () => (h.cache.get(key) as { hash: string }).hash
+    await getSeasonOutlook('me', [LEAGUE], 'L1')
+    const before = hashOf()
+    for (const r of h.matchups) if (r.week === 1 && r.rosterId === '5') r.pointsFor = Number(r.pointsFor) + 1
+    await getSeasonOutlook('me', [LEAGUE], 'L1')
+    expect(hashOf()).not.toBe(before)
+
+    for (const r of h.matchups) if (r.week === 5 && r.rosterId === '3') r.matchupId = 4
+    for (const r of h.matchups) if (r.week === 5 && r.rosterId === '4') r.matchupId = 3
+    for (const r of h.matchups) if (r.week === 4) { r.pointsFor = 100 + Number(r.rosterId); r.pointsAgainst = 90; r.win = Number(r.rosterId) % 2 }
+    const after = await getSeasonOutlook('me', [LEAGUE], 'L1')
+    expect(after.swingByLeague['L1']).toMatchObject({ week: 5, opponentName: 'Team 3' })
+    expect(h.cache.get(key)).toMatchObject({ week: 5, opponent: '3' })
+  })
+
+  it('🛑 keeps serving other visitors while it simulates', async () => {
+    /* Ask for the count of event-loop passes from when the first simulation is under way to the end. */
+    let passes = 0
+    let running = true
+    const visitors = (async () => {
+      while (running) {
+        await new Promise<void>((resolve) => setImmediate(resolve))
+        passes += 1
+      }
+    })()
+    const started = performance.now()
+    await getSeasonOutlook('me', [LEAGUE], 'L1')
+    const took = performance.now() - started
+    running = false
+    await visitors
+    /* Turns are about 10 ms. Half that many passes is a pause at least every 20 ms, not one long block. */
+    expect(took).toBeGreaterThan(40)
+    expect(passes).toBeGreaterThan(took / 20)
   })
 
   it('only builds the roster focus for the league on screen', async () => {

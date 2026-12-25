@@ -125,11 +125,14 @@ export async function POST(
   const rosterRules = await getAllowedPositionsAndRosterSize(leagueId)
   const draftEligiblePositions = rosterRules?.draftEligiblePositions
   const eligibleInQueue = filterEntriesByDraftEligiblePositions(availableInQueue, draftEligiblePositions, rosterRules?.sport)
+  // A Devy or C2C round takes pros only or college players only; one queue holds both.
+  const { filterCandidatesForRound } = await import('@/lib/live-draft-engine/draftRoundSideFilter')
+  const queueForRound = await filterCandidatesForRound({ session: draftSession, round: current.round, sport: rosterRules?.sport }, eligibleInQueue, (entry) => entry)
   // A queued player over the league's position limit is skipped: the clock moves on to the next one.
   const { loadDraftPositionRule } = await import('@/lib/live-draft-engine/draftPositionLimits')
   const positionRule = await loadDraftPositionRule(leagueId).catch(() => null)
   const drafted = draftSession.picks.filter((p) => p.rosterId === rosterId).map((p) => p.position)
-  const firstAvailable = eligibleInQueue.find((e) => !positionRule || positionRule.allows(drafted, e.position))
+  const firstAvailable = queueForRound.find((e) => !positionRule || positionRule.allows(drafted, e.position))
 
   const draftConfig = await getDraftConfigForLeague(leagueId)
   const autopickBehavior = String(draftConfig?.autopick_behavior ?? 'queue-first').toLowerCase()

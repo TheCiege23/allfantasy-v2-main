@@ -15,7 +15,7 @@
  */
 import { getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-template-payload'
 import { loadDraftPositionRule } from '@/lib/live-draft-engine/draftPositionLimits'
-import { c2cStartupDraftSide, isDevyCollegeDraft } from '@/lib/draft-defaults/startupCollegeDraft'
+import { c2cStartupDraftSide, draftRoundSide, isDevyCollegeDraft, isDevyCollegeRound } from '@/lib/draft-defaults/startupCollegeDraft'
 import {
   fitsOpenStarterSlot,
   mustFillStarter,
@@ -50,10 +50,16 @@ const isCampusSlot = (slot: { slotName?: string | null }) => String(slot.slotNam
  * pro draft allowed nine of them where the pro lineup takes four, and with eight campus spots always "open"
  * the last pick was never forced to be the missing starter. A college center, likewise, was seated at the
  * pro C before the campus one. Measured on the templates creation writes (2026-12-22). The pro draft now reads
- * the pro slots and the college draft the campus slots. Every other draft reads the template as it is.
+ * the pro slots and the college draft the campus slots. One merged C2C draft fills each lineup from its own rounds, so
+ * it reads the slots of the `round` on the clock. Every other draft reads the template as it is.
  */
-export function templateSlotsForDraft<T extends { slotName?: string | null }>(slots: readonly T[], session?: StarterGuardSession | null): readonly T[] {
-  const side = c2cStartupDraftSide(session)
+export function templateSlotsForDraft<T extends { slotName?: string | null }>(
+  slots: readonly T[],
+  session?: StarterGuardSession | null,
+  round?: number,
+): readonly T[] {
+  const mergedC2C = round != null && (session?.c2cConfig as { enabled?: unknown } | null | undefined)?.enabled === true
+  const side = c2cStartupDraftSide(session) ?? (mergedC2C ? draftRoundSide(session, round) : null)
   if (!side) return slots
   return slots.filter((slot) => isCampusSlot(slot) === (side === 'college'))
 }
@@ -80,21 +86,32 @@ export function starterGuardFor(
  * spots made it bite from the first pick, and a college "G" fits no G slot (PG/SG) and a college "F" no
  * F slot (SF/PF). Only centers were allowed, so auto-pick took every center by name and a manager's
  * queued guard was skipped. That draft gets no guard.
+ *
+ * 🛑 AND PASS THE TURN FOR A MERGED DRAFT. Its last rounds are college-only, so counting them as picks left for the pro
+ * lineup meant the guard never bit until the pro rounds were over: a team could leave a merged draft with no quarterback.
+ * With the turn, each side is guarded by its own rounds, its own picks and its own spots.
  */
 export async function loadStarterGuard(
   leagueId: string,
   ownPositions: readonly string[],
   rounds: number,
   session?: StarterGuardSession | null,
+  /** The round on the clock, and the round each of `ownPositions` was drafted in. */
+  turn?: { round: number; ownRounds: readonly number[] },
 ): Promise<StarterGuard> {
-  if (isDevyCollegeDraft(session)) return OPEN_GUARD
+  if (isDevyCollegeDraft(session) || (turn && isDevyCollegeRound(session, turn.round))) return OPEN_GUARD
   const [payload, positionRule] = await Promise.all([
     getLeagueDraftTemplatePayload(leagueId).catch(() => null),
     loadDraftPositionRule(leagueId).catch(() => null),
   ])
   const template = payload?.template
+  const slots = template?.slots ? templateSlotsForDraft(template.slots, session, turn?.round) : template?.slots
+  // Null in every draft with college rounds (./draftPositionLimits.ts), so no college pick is ever counted here.
   const withinLimits = positionRule ? (position: string | null | undefined) => positionRule.allows(ownPositions, position) : undefined
-  return starterGuardFor(template?.slots ? templateSlotsForDraft(template.slots, session) : template?.slots, ownPositions, rounds, withinLimits)
+  const side = turn ? draftRoundSide(session, turn.round) : null
+  if (!turn || !side) return starterGuardFor(slots, ownPositions, rounds, withinLimits)
+  const sideRounds = Array.from({ length: Math.max(0, Math.floor(rounds) || 0) }, (_, i) => i + 1).filter((r) => draftRoundSide(session, r) === side)
+  return starterGuardFor(slots, ownPositions.filter((_, i) => draftRoundSide(session, turn.ownRounds[i] ?? 0) === side), sideRounds.length, withinLimits)
 }
 
 /**

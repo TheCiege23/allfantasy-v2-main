@@ -111,6 +111,11 @@ describe('devy home view', () => {
     expect(stash[0].classLabel).toBe('Jr')
   })
 
+  it('says Signed, not Drafted, for a player who joined an NBA team undrafted', () => {
+    const tag = (draftStatus?: string) => devyYearTag(buildDevyStash([{ id: 'r', devyPlayerId: 'p1', state: 'DRAFTED_RIGHTS_HELD' }], [{ ...players[0]!, draftStatus }])[0]!)
+    expect([tag('nba_active'), tag('drafted'), tag()]).toEqual(['Signed', 'Drafted', 'Drafted'])
+  })
+
   it('counts the pipeline by draft year', () => {
     const stash = buildDevyStash(rights, players)
     expect(devyPipelineByYear(stash, 2026)).toEqual([
@@ -166,5 +171,11 @@ describe('c2c home view', () => {
   it('lists graduating rights, declared first', () => {
     const g = graduatingRights(rights, players, 2026)
     expect(g.map((x) => [x.name, x.status])).toEqual([['Arch Manning', 'Declared']])
+  })
+
+  it('says Signed, not Drafted, for a player who joined an NBA team undrafted', () => {
+    const held = [{ id: 'r1', devyPlayerId: 'p1', state: 'DRAFTED_RIGHTS_HELD' }]
+    const status = (draftStatus: string) => graduatingRights(held, [{ ...players[0]!, draftStatus }], 2026)[0]?.status
+    expect([status('nba_active'), status('drafted')]).toEqual(['Signed', 'Drafted'])
   })
 })
