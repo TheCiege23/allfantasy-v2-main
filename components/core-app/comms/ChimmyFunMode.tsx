@@ -1,6 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { chimmyTabMessages } from '@/lib/core-app/messages/chimmyTab'
 
 /**
  * Fun mode — Chimmy answers with personality and a few emojis (lib/chimmy/funMode.ts holds the
@@ -45,6 +47,7 @@ export function ChimmyFunModeToggle({
   onChange: (next: boolean) => void
   disabled?: boolean
 }) {
+  const m = useMessages(chimmyTabMessages)
   return (
     <button
       type="button"
@@ -52,10 +55,10 @@ export function ChimmyFunModeToggle({
       data-on={value}
       aria-pressed={value}
       disabled={disabled}
-      title={value ? 'Fun mode is on: answers come with personality and a few emojis.' : 'Turn on Fun mode for answers with personality and a few emojis.'}
+      title={value ? m.funOn : m.funOff}
       onClick={() => onChange(!value)}
     >
-      Fun 🎉
+      {m.fun}
     </button>
   )
 }

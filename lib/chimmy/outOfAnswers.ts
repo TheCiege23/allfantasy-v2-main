@@ -13,6 +13,8 @@
 
 import type { ChimmyPlanAllowanceView } from './planAllowanceView'
 import { CHIMMY_PLAN_DAILY_INCLUDED } from './planAllowanceView'
+import { chimmyAllowanceMessages } from '@/lib/core-app/messages/chimmyTab'
+import { messagesFor } from '@/lib/i18n/messages'
 import { FREE_CHIMMY_QUESTIONS_PER_DAY } from '@/lib/tokens/freeChimmyQuestions'
 
 /** The token store. `from` says where the buyer came from; the page ignores what it does not use. */
@@ -55,44 +57,34 @@ export function inIosAppAccessLine(status: { hasSubscription: boolean; tokenBala
 
 export function describeOutOfAnswers(
   plan: ChimmyPlanAllowanceView | null,
-  opts: { inIosApp?: boolean } = {},
+  opts: { inIosApp?: boolean; language?: string | null } = {},
 ): OutOfAnswers {
-  const buyTokens = (primary: boolean): OutOfAnswersAction => ({ label: 'Buy tokens', href: CHIMMY_BUY_TOKENS_HREF, primary })
+  const m = messagesFor(chimmyAllowanceMessages, opts.language)
+  const buyTokens = (primary: boolean): OutOfAnswersAction => ({ label: m.buyTokens, href: CHIMMY_BUY_TOKENS_HREF, primary })
   const free = plan?.kind === 'free' ? plan.limit : FREE_CHIMMY_QUESTIONS_PER_DAY
   const subscription = plan?.kind === 'free' ? null : plan
 
   if (opts.inIosApp) {
     return subscription
       ? {
-          title: `Today's ${subscription.limit} ${subscription.planName} answers are used`,
-          body: `This answer was not bought. Your ${subscription.planName} answers refill at midnight UTC.`,
+          title: m.planUsedTitle(subscription.limit, subscription.planName),
+          body: m.planUsedIos(subscription.planName),
           actions: [],
         }
-      : {
-          title: 'You are out of Chimmy answers',
-          body:
-            `This answer was not bought. Your ${free} free ` +
-            `${free === 1 ? 'question comes' : 'questions come'} back at midnight UTC.`,
-          actions: [],
-        }
+      : { title: m.outTitle, body: m.outIos(free), actions: [] }
   }
 
   if (subscription) {
     return {
-      title: `Today's ${subscription.limit} ${subscription.planName} answers are used`,
-      body:
-        'You are out of tokens too, so this answer was not bought. Buy tokens to keep going now — ' +
-        `your ${subscription.planName} answers refill at midnight UTC.`,
+      title: m.planUsedTitle(subscription.limit, subscription.planName),
+      body: m.planUsedBody(subscription.planName),
       actions: [buyTokens(true)],
     }
   }
 
   return {
-    title: 'You are out of Chimmy answers',
-    body:
-      `This answer was not bought — you are out of tokens. AF Pro includes ${CHIMMY_PLAN_DAILY_INCLUDED} ` +
-      `Chimmy answers a day, or buy tokens to keep going now. Your ${free} free ` +
-      `${free === 1 ? 'question comes' : 'questions come'} back at midnight UTC.`,
-    actions: [{ label: 'Get AF Pro', href: CHIMMY_AF_PRO_HREF, primary: true }, buyTokens(false)],
+    title: m.outTitle,
+    body: m.outBody(CHIMMY_PLAN_DAILY_INCLUDED, free),
+    actions: [{ label: m.getPro, href: CHIMMY_AF_PRO_HREF, primary: true }, buyTokens(false)],
   }
 }

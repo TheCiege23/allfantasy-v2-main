@@ -2,6 +2,8 @@
 
 import { Copy, Share2 } from 'lucide-react'
 import { useState } from 'react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { chimmyTabMessages } from '@/lib/core-app/messages/chimmyTab'
 import { chimmyReplyAsPlainText, chimmyReplyAsSocialPost } from '@/lib/chimmy-chat/copyText'
 
 /**
@@ -9,6 +11,7 @@ import { chimmyReplyAsPlainText, chimmyReplyAsSocialPost } from '@/lib/chimmy-ch
  * carries its own buttons, so an earlier answer can be copied too.
  */
 export function ChimmyCopyActions({ text }: { text: string }) {
+  const m = useMessages(chimmyTabMessages)
   const [copied, setCopied] = useState<'text' | 'social' | 'failed' | null>(null)
   const copy = async (kind: 'text' | 'social') => {
     const value = kind === 'text' ? chimmyReplyAsPlainText(text) : chimmyReplyAsSocialPost(text)
@@ -23,16 +26,16 @@ export function ChimmyCopyActions({ text }: { text: string }) {
   }
   if (!text.trim()) return null
   return (
-    <div className="af-cm-copy" role="group" aria-label="Copy this answer">
+    <div className="af-cm-copy" role="group" aria-label={m.copyLabel}>
       <button type="button" className="af-cm-copy-btn" onClick={() => void copy('text')}>
         <Copy size={13} aria-hidden />
-        <span>{copied === 'text' ? 'Copied' : 'Copy'}</span>
+        <span>{copied === 'text' ? m.copied : m.copy}</span>
       </button>
       <button type="button" className="af-cm-copy-btn" onClick={() => void copy('social')}>
         <Share2 size={13} aria-hidden />
-        <span>{copied === 'social' ? 'Copied' : 'Copy for socials'}</span>
+        <span>{copied === 'social' ? m.copied : m.copySocial}</span>
       </button>
-      {copied === 'failed' ? <span className="af-cm-copy-note" role="status">Copy is blocked in this browser.</span> : null}
+      {copied === 'failed' ? <span className="af-cm-copy-note" role="status">{m.copyBlocked}</span> : null}
     </div>
   )
 }

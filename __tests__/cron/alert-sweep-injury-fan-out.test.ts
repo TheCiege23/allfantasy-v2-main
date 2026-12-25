@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({
   // Today's one designed player-news email (lib/notifications/playerNewsGate claimPlayerNewsEmailToday).
   emailClaims: new Set<string>(),
   profiles: vi.fn(async () => [] as Array<{ userId: string; notificationPreferences: unknown }>),
+  language: vi.fn(async (): Promise<{ preferredLanguage: string | null } | null> => null),
   hydrate: vi.fn(),
   detect: vi.fn(),
   loadPrefs: vi.fn(),
@@ -31,7 +32,7 @@ vi.mock('@/lib/prisma', () => ({
     leagueTeam: { findMany: async () => [{ claimedByUserId: 'u1' }] },
     appUser: { count: async () => 1 },
     platformNotification: { findFirst: h.findFirst },
-    userProfile: { findMany: h.profiles },
+    userProfile: { findMany: h.profiles, findUnique: h.language },
     sportsDataCache: {
       create: async ({ data }: { data: { cacheKey: string } }) => {
         if (h.emailClaims.has(data.cacheKey)) throw Object.assign(new Error('unique'), { code: 'P2002' })
@@ -87,6 +88,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   h.emailClaims.clear()
   h.profiles.mockResolvedValue([])
+  h.language.mockResolvedValue(null)
   h.teamSweep.mockResolvedValue({nativeLeagues:0,swaps:0,alertsEvaluated:0,errors:0,budgetStopped:false,deliveryReceiptsChecked:0})
   h.hydrate.mockResolvedValue({ injuredStarters: [{}], leaguesScanned: 3, feedStale: false })
   h.loadPrefs.mockResolvedValue(null)
@@ -115,6 +117,30 @@ describe('alert sweep — injury fan-out', () => {
     expect(sent.body).toContain('Home League: no bench player can come in for him.')
     expect(sent.emailOverride.html).toContain('Fix your lineup in KBFL')
     expect(h.fanOut.mock.calls[0]![1].map((a: { leagueId: string }) => a.leagueId)).toEqual(['L1', 'L2'])
+  })
+
+  it('a manager who reads AllFantasy in Spanish gets the message, the links and the email in Spanish', async () => {
+    h.language.mockResolvedValue({ preferredLanguage: 'es-MX' })
+    h.detect.mockReturnValue([alert('L1', 'Tank Dell', 90), alert('L2', 'Tank Dell', 80)])
+    h.fanOut.mockResolvedValue([
+      { leagueId: 'L1', leagueName: 'KBFL', startName: 'Nico Collins', fixHref: 'https://sleeper.com/leagues/1/team', fixLabel: 'Open in Sleeper' },
+      { leagueId: 'L2', leagueName: 'Los Lobos', startName: null, fixHref: '/league/L2?view=team', fixLabel: 'Lineup', freeAgent: { name: 'Chris Rodriguez', projectedPoints: 9.4 }, claimHref: 'https://sleeper.com/leagues/2/players' },
+    ])
+    await call('userId=u1')
+    const sent = h.dispatch.mock.calls[0]![0]
+    expect(sent.title).toMatch(/^Tank Dell figura como «.+»: sigue de titular en 2 de tus ligas$/)
+    expect(sent.body).toContain('KBFL: alinea a Nico Collins.')
+    expect(sent.body).toContain('añade a Chris Rodriguez (9.4 pts proyectados), es agente libre.')
+    expect(sent.emailOverride.subject).toBe(sent.title)
+    for (const words of ['Alerta de lesión', 'Corregir tu alineación en KBFL', 'Añadir a Chris Rodriguez en Los Lobos']) expect(sent.emailOverride.html).toContain(words)
+    expect(`${sent.title} ${sent.body} ${sent.emailOverride.html.replace(/<style[\s\S]*?<\/style>|<[^>]+>/g, ' ')}`).not.toMatch(/still starting|bench player|Fix your lineup|Injury alert|free agent|needs? attention/i)
+  })
+
+  it('the language cannot be read: the message still goes out, in English', async () => {
+    h.language.mockRejectedValue(new Error('db'))
+    h.detect.mockReturnValue([alert('L1', 'Tank Dell', 90)])
+    await call('userId=u1')
+    expect(h.dispatch.mock.calls[0]![0].title).toBe('Tank Dell is Out and still starting')
   })
 
   it('sends the designed injury email once a day: a later sweep that day writes the bell without it', async () => {

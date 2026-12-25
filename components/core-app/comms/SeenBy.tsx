@@ -1,5 +1,7 @@
 'use client'
 
+import { useMessages } from '@/components/i18n/useMessages'
+import { chatWindowMessages } from '@/lib/core-app/messages/chatActivity'
 import { ReadTicks } from './ThreadListRow'
 
 type Receipt = {
@@ -34,11 +36,12 @@ export function SeenBy({
   /** When absent, the last message with a sender is treated as the viewer's. */
   viewerUserId?: string | null
 }) {
+  const m = useMessages(chatWindowMessages)
   if (messages.length === 0 || receipts.length === 0) return null
 
   const mine = viewerUserId
-    ? [...messages].reverse().find((m) => m.senderUserId === viewerUserId)
-    : [...messages].reverse().find((m) => m.senderUserId)
+    ? [...messages].reverse().find((msg) => msg.senderUserId === viewerUserId)
+    : [...messages].reverse().find((msg) => msg.senderUserId)
   if (!mine) return null
 
   const sentAt = new Date(mine.createdAt).getTime()
@@ -59,16 +62,13 @@ export function SeenBy({
     return (
       <p className="af-cm-seenby" data-seen="false">
         <ReadTicks seen={false} announce={false} />
-        <span>Sent</span>
+        <span>{m.sent}</span>
       </p>
     )
   }
 
-  const names = seen.map((r) => r.displayName || r.username || 'Someone')
-  const label =
-    names.length <= 2
-      ? `Seen by ${names.join(' and ')}`
-      : `Seen by ${names.slice(0, 2).join(', ')} +${names.length - 2}`
+  const names = seen.map((r) => r.displayName || r.username || m.someone)
+  const label = m.seenBy(names.slice(0, 2), names.length - 2)
 
   return (
     <p className="af-cm-seenby" data-seen="true">

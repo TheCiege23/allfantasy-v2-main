@@ -4,6 +4,9 @@ vi.mock('@/lib/chimmy/requestReceipts', async original => ({
   ...(await import('@/__tests__/helpers/quotedChimmyRequest')).receiptStorageFixture,
 }))
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { chimmyFollowUpText } from '@/lib/chimmy/chimmyNoteText'
+import { chimmyNoteMessages } from '@/lib/core-app/messages/chimmyTab'
+import { messagesFor } from '@/lib/i18n/messages'
 
 import { createMockNextRequest } from "@/__tests__/helpers/createMockNextRequest"
 const getServerSessionMock = vi.fn()
@@ -201,6 +204,8 @@ vi.setConfig({ testTimeout: 60000 })
 // compile time, not a hang: on a box busy with other type-checks, this one import has taken over 2 minutes.
 // Windows cold imports exceeded five minutes during the serial shard run.
 beforeAll(async () => { await import("@/app/api/chat/chimmy/route") }, process.platform === 'win32' ? 600_000 : 300_000)
+
+const offTopic = { en: chimmyNoteMessages.en.offTopic, es: messagesFor(chimmyNoteMessages, 'es').offTopic }
 
 describe("POST /api/chat/chimmy contract", () => {
   beforeEach(() => {
@@ -426,6 +431,41 @@ describe("POST /api/chat/chimmy contract", () => {
     expect(takeAnswerAllowanceMock).not.toHaveBeenCalled()
     expect(spendTokensForRuleMock).not.toHaveBeenCalled()
     expect(runUnifiedOrchestrationMock).not.toHaveBeenCalled()
+  })
+
+  describe('questions in Spanish', () => {
+    const ask = async (message: string, language?: string) => {
+      const form = new FormData()
+      form.set('message', message)
+      form.set('leagueId', 'league-1')
+      const req = (await buildMultipartRequest(form)) as any
+      if (language) Object.defineProperty(req, 'cookies', { value: { get: (name: string) => (name === 'af_lang' ? { value: language } : undefined) } })
+      const { POST } = await import('@/app/api/chat/chimmy/route')
+      const res = await POST(req)
+      return { status: res.status, body: await res.json() }
+    }
+
+    /* The sports filter knew English nouns only, so our own suggestions were refused once they were shown in Spanish. */
+    it.each(['Set my best lineup for this week', "Who's hurt on my teams?", 'How does my matchup look this week?', 'What about this week?'])('a suggestion tapped in Spanish is answered like its English: %s', async (english) => {
+      const spanish = chimmyFollowUpText(english, 'es')
+      expect(spanish).not.toBe(english)
+      const [en, es] = [await ask(english), await ask(spanish, 'es')]
+      expect(es.status).toBe(en.status)
+      expect(es.body.meta?.dataSources).toEqual(en.body.meta?.dataSources)
+      for (const { body } of [en, es]) expect(Object.values(offTopic)).not.toContain(body.response)
+    })
+
+    it('a sports question somebody typed in Spanish is not turned away', async () => {
+      const { body } = await ask('¿Quién está lesionado en mi liga?', 'es')
+      expect(Object.values(offTopic)).not.toContain(body.response)
+    })
+
+    it.each([['es', offTopic.es], ['en', offTopic.en], [undefined, offTopic.en]] as const)('an off-topic question is turned away in the language of the app (%s)', async (language, reply) => {
+      const { body } = await ask('¿Me escribes un poema de amor?', language)
+      expect(body.response).toBe(reply)
+      expect(body.meta.free).toBe(true)
+      expect(spendTokensForRuleMock).not.toHaveBeenCalled()
+    })
   })
 
   it('handles an explicit public trade deadline query without asking for a fantasy league', async () => {

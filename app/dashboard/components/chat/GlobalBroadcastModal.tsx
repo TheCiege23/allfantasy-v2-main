@@ -4,6 +4,9 @@ import React from 'react'
 import { useMemo, useState } from 'react'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { broadcastErrorMessages, globalBroadcastMessages } from '@/lib/core-app/messages/broadcast'
+import { messagesFor, translateKnown } from '@/lib/i18n/messages'
 import { PollComposer } from './PollComposer'
 import type { PollDraft } from './AttachmentPreview'
 
@@ -39,6 +42,8 @@ type Props = {
 type Tab = 'message' | 'event' | 'poll'
 
 export function GlobalBroadcastModal({ isOpen, onClose, commissionerLeagues, onSend }: Props) {
+  const { language } = useOptionalLanguage()
+  const m = messagesFor(globalBroadcastMessages, language)
   const [tab, setTab] = useState<Tab>('message')
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
@@ -109,7 +114,7 @@ export function GlobalBroadcastModal({ isOpen, onClose, commissionerLeagues, onS
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        toast.error(typeof data?.error === 'string' ? data.error : 'Broadcast failed')
+        toast.error(translateKnown(broadcastErrorMessages, typeof data?.error === 'string' ? data.error : 'Broadcast failed', language))
         return
       }
       /*
@@ -124,12 +129,9 @@ export function GlobalBroadcastModal({ isOpen, onClose, commissionerLeagues, onS
         const names = skipped
           .map((id) => commissionerLeagues.find((l) => l.id === id)?.name ?? id)
           .join(', ')
-        toast.error(
-          `Sent to ${sent} of ${selectedIds.length}. Not sent to ${names} — you do not own those leagues.`,
-          { duration: 8000 },
-        )
+        toast.error(m.partial(sent, selectedIds.length, names), { duration: 8000 })
       } else {
-        toast.success(`Broadcast sent to ${sent} league${sent === 1 ? '' : 's'}`)
+        toast.success(m.sent(sent))
       }
       onClose()
       await onSend(payload)
@@ -145,13 +147,13 @@ export function GlobalBroadcastModal({ isOpen, onClose, commissionerLeagues, onS
           type="button"
           onClick={onClose}
           className="absolute right-3 top-3 rounded-lg p-2 text-white/40 hover:bg-white/[0.06] hover:text-white/80"
-          aria-label="Close"
+          aria-label={m.close}
         >
           <X className="h-5 w-5" />
         </button>
         <div className="border-b border-white/[0.06] px-5 pb-3 pt-5 pr-12">
-          <h2 className="text-lg font-bold text-white">📡 Global Broadcast</h2>
-          <p className="mt-1 text-xs text-white/45">Send to multiple leagues you commission</p>
+          <h2 className="text-lg font-bold text-white">{m.title}</h2>
+          <p className="mt-1 text-xs text-white/45">{m.intro}</p>
         </div>
 
         <div className="flex border-b border-white/[0.06] px-2">
@@ -164,7 +166,7 @@ export function GlobalBroadcastModal({ isOpen, onClose, commissionerLeagues, onS
                 tab === t ? 'border-b-2 border-cyan-500 text-cyan-300' : 'text-white/40 hover:text-white/70'
               }`}
             >
-              {t}
+              {m[t]}
             </button>
           ))}
         </div>
@@ -174,7 +176,7 @@ export function GlobalBroadcastModal({ isOpen, onClose, commissionerLeagues, onS
             <textarea
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder="Your announcement..."
+              placeholder={m.placeholder}
               rows={4}
               className="w-full rounded-xl border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-sm text-white outline-none placeholder:text-white/35"
             />
@@ -183,33 +185,35 @@ export function GlobalBroadcastModal({ isOpen, onClose, commissionerLeagues, onS
           {tab === 'event' ? (
             <div className="space-y-2">
               <label className="block text-xs text-white/55">
-                Event type
+                {m.eventType}
                 <select
                   value={eventType}
                   onChange={(e) => setEventType(e.target.value as typeof eventType)}
                   className="mt-1 w-full rounded-lg border border-white/15 bg-black/40 px-2 py-1.5 text-sm text-white"
                 >
-                  <option value="draft">Draft</option>
-                  <option value="trade_deadline">Trade deadline</option>
-                  <option value="playoff">Playoff</option>
-                  <option value="custom">Custom</option>
+                  <option value="draft">{m.draft}</option>
+                  <option value="trade_deadline">{m.trade_deadline}</option>
+                  <option value="playoff">{m.playoff}</option>
+                  <option value="custom">{m.custom}</option>
                 </select>
               </label>
               <input
                 value={eventTitle}
                 onChange={(e) => setEventTitle(e.target.value)}
-                placeholder="Title"
+                placeholder={m.eventTitle}
                 className="w-full rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-sm text-white"
               />
               <div className="flex gap-2">
                 <input
                   type="date"
+                  aria-label={m.eventDate}
                   value={eventDate}
                   onChange={(e) => setEventDate(e.target.value)}
                   className="flex-1 rounded-lg border border-white/[0.08] bg-white/[0.04] px-2 py-1.5 text-sm text-white"
                 />
                 <input
                   type="time"
+                  aria-label={m.eventTime}
                   value={eventTime}
                   onChange={(e) => setEventTime(e.target.value)}
                   className="flex-1 rounded-lg border border-white/[0.08] bg-white/[0.04] px-2 py-1.5 text-sm text-white"
@@ -218,7 +222,7 @@ export function GlobalBroadcastModal({ isOpen, onClose, commissionerLeagues, onS
               <textarea
                 value={eventDesc}
                 onChange={(e) => setEventDesc(e.target.value)}
-                placeholder="Description (optional)"
+                placeholder={m.description}
                 rows={2}
                 className="w-full rounded-lg border border-white/[0.08] bg-white/[0.04] px-3 py-2 text-sm text-white"
               />
@@ -235,7 +239,7 @@ export function GlobalBroadcastModal({ isOpen, onClose, commissionerLeagues, onS
 
           <div>
             <div className="mb-2 flex items-center justify-between">
-              <p className="text-xs font-semibold uppercase tracking-wider text-white/45">Send to leagues</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-white/45">{m.sendTo}</p>
               <label className="flex items-center gap-1.5 text-[11px] text-white/55">
                 <input
                   type="checkbox"
@@ -244,12 +248,12 @@ export function GlobalBroadcastModal({ isOpen, onClose, commissionerLeagues, onS
                   }
                   onChange={(e) => toggleAll(e.target.checked)}
                 />
-                Select all
+                {m.selectAll}
               </label>
             </div>
             <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-white/[0.06] p-2">
               {commissionerLeagues.length === 0 ? (
-                <p className="text-xs text-white/40">No commissioner leagues in your list.</p>
+                <p className="text-xs text-white/40">{m.none}</p>
               ) : (
                 commissionerLeagues.map((l) => (
                   <label
@@ -262,7 +266,7 @@ export function GlobalBroadcastModal({ isOpen, onClose, commissionerLeagues, onS
                       onChange={(e) => setSelected((s) => ({ ...s, [l.id]: e.target.checked }))}
                     />
                     <span className="min-w-0 flex-1 truncate text-xs text-white/85">{l.name}</span>
-                    <span className="text-[11px] text-white/35">{l.teamCount} teams</span>
+                    <span className="text-[11px] text-white/35">{m.teams(l.teamCount)}</span>
                   </label>
                 ))
               )}
@@ -272,7 +276,7 @@ export function GlobalBroadcastModal({ isOpen, onClose, commissionerLeagues, onS
 
         <div className="flex items-center justify-between gap-2 border-t border-white/[0.06] px-5 py-3">
           <p className="text-[11px] text-white/40">
-            {text.length} chars · {selectedIds.length} leagues
+            {m.count(text.length, selectedIds.length)}
           </p>
           <div className="flex gap-2">
             <button
@@ -280,7 +284,7 @@ export function GlobalBroadcastModal({ isOpen, onClose, commissionerLeagues, onS
               onClick={onClose}
               className="rounded-lg border border-white/15 px-3 py-1.5 text-xs text-white/70 hover:bg-white/[0.06]"
             >
-              Cancel
+              {m.cancel}
             </button>
             <button
               type="button"
@@ -288,7 +292,7 @@ export function GlobalBroadcastModal({ isOpen, onClose, commissionerLeagues, onS
               onClick={() => void submit()}
               className="rounded-lg bg-gradient-to-r from-cyan-600 to-violet-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40"
             >
-              {sending ? 'Sending…' : `📡 Broadcast`}
+              {sending ? m.sending : m.send}
             </button>
           </div>
         </div>

@@ -138,6 +138,8 @@ import { injuredStarterDedupeKey, injuredStarterHref, mergeAudience } from '@/li
 import { buildFanOutLeagues } from '@/lib/chimmy-alerts/injuryFanOut'
 import { digestCopy, fanOutCopy, groupAlertsByPlayer } from '@/lib/chimmy-alerts/injuryFanOutCopy'
 import { finalCallSms, injurySmsEnabled } from '@/lib/chimmy-alerts/finalCallSms'
+import { injuryAlertMessages } from '@/lib/chimmy-alerts/injuryAlertMessages'
+import { messagesFor } from '@/lib/i18n/messages'
 import { allSportsInjuryAlertsEnabled, onGameDay } from '@/lib/chimmy-alerts/gameDayScope'
 import { liveFirstSeen, planLiveFold, sleeperIdentities } from '@/lib/chimmy-alerts/liveStatusFold'
 import { sleeperIdWhere } from '@/lib/player-identity/externalIdNamespace'
@@ -869,6 +871,8 @@ async function handle(req: NextRequest) {
          * The email rides the first row only and lists everyone; the phone gets one push.
          */
         const now = new Date()
+        const language = await alertLanguage(sub.userId)
+        const injuryText = messagesFor(injuryAlertMessages, language)
         const groups = groupAlertsByPlayer(alerts)
         const unsent: Array<{ group: (typeof alerts)[number][]; key: string }> = []
         /*
@@ -907,13 +911,13 @@ async function handle(req: NextRequest) {
         }
         if (finalCalls.length > 0) {
           const fanOutsF = await Promise.all(finalCalls.map((f) => buildFanOutLeagues(sub.userId, f.group, now).catch(() => [])))
-          const copiesF = finalCalls.map((f, i) => fanOutCopy(f.group, fanOutsF[i]!))
+          const copiesF = finalCalls.map((f, i) => fanOutCopy(f.group, fanOutsF[i]!, language))
           const hrefsF = await Promise.all(finalCalls.map(async (f) => injuredStarterHref(f.group[0]!, await alertPlayerRef(f.group[0]!).catch(() => null))))
           // One text for all of them: his own copy and card for one player, the digest for several.
           const smsBody =
             finalCalls.length === 1
-              ? finalCallSms(copiesF[0]!, `${getBaseUrl()}${hrefsF[0]!}`)
-              : finalCallSms(digestCopy(finalCalls.map((f) => f.group)), `${getBaseUrl()}/core/players`)
+              ? finalCallSms(copiesF[0]!, `${getBaseUrl()}${hrefsF[0]!}`, language)
+              : finalCallSms(digestCopy(finalCalls.map((f) => f.group), language), `${getBaseUrl()}/core/players`, language)
           for (let i = 0; i < finalCalls.length; i++) {
             const f = finalCalls[i]!
             await dispatchNotification({
@@ -921,10 +925,10 @@ async function handle(req: NextRequest) {
               category: 'injury_alerts',
               productType: 'app',
               type: 'chimmy_alert',
-              title: `Final call: ${copiesF[i]!.title}`,
+              title: injuryText.finalCall(copiesF[i]!.title),
               body: copiesF[i]!.body,
               actionHref: hrefsF[i]!,
-              actionLabel: 'Open his card',
+              actionLabel: injuryText.openCard,
               leagueId: f.group[0]!.leagueId ?? null,
               severity: 'high',
               meta: { chimmyAlert: true, finalCall: true, class: f.group[0]!.class, alertType: f.group[0]!.type, ...(f.group[0]!.metadata ?? {}) },
@@ -944,7 +948,7 @@ async function handle(req: NextRequest) {
         }
         // The backup to start in each league (the finder's league-scored picker) and where to fix it, per player.
         const fanOuts = await Promise.all(unsent.map((u) => buildFanOutLeagues(sub.userId, u.group, now).catch(() => [])))
-        const copies = unsent.map((u, i) => fanOutCopy(u.group, fanOuts[i]!))
+        const copies = unsent.map((u, i) => fanOutCopy(u.group, fanOuts[i]!, language))
         const hrefs = await Promise.all(unsent.map(async (u) => injuredStarterHref(u.group[0]!, await alertPlayerRef(u.group[0]!))))
         const severityOf = (u: (typeof unsent)[number]): 'high' | 'medium' => (u.group[0]!.urgencySignal >= 78 ? 'high' : 'medium')
 
@@ -966,15 +970,16 @@ async function handle(req: NextRequest) {
                 fixLinks: fanOuts[i]!.flatMap((l) => [
                   ...(l.fixHref ? [{ leagueName: l.leagueName, href: l.fixHref }] : []),
                   ...(l.claimHref
-                    ? [{ leagueName: l.leagueName, href: l.claimHref, label: l.freeAgent ? `Add ${l.freeAgent.name} in ${l.leagueName}` : `Free agents in ${l.leagueName}` }]
+                    ? [{ leagueName: l.leagueName, href: l.claimHref, label: l.freeAgent ? injuryText.addIn(l.freeAgent.name, l.leagueName) : injuryText.freeAgentsIn(l.leagueName) }]
                     : []),
                 ]),
               }
             }
-            const other = fanOutCopy(g, [])
+            const other = fanOutCopy(g, [], language)
             return { title: other.title, message: other.body, imageUrl: notificationImageFromMeta(g[0]!.metadata), leagueId: g[0]!.leagueId ?? null }
           }),
           baseUrl: getBaseUrl(),
+          language,
         })
 
         /*
@@ -997,8 +1002,8 @@ async function handle(req: NextRequest) {
           textNow.length === 0
             ? null
             : textNow.length === 1
-              ? finalCallSms(copies[textNow[0]!]!, `${getBaseUrl()}${hrefs[textNow[0]!]!}`)
-              : finalCallSms(digestCopy(textNow.map((i) => unsent[i]!.group)), `${getBaseUrl()}/core/players`)
+              ? finalCallSms(copies[textNow[0]!]!, `${getBaseUrl()}${hrefs[textNow[0]!]!}`, language)
+              : finalCallSms(digestCopy(textNow.map((i) => unsent[i]!.group), language), `${getBaseUrl()}/core/players`, language)
         for (let i = 0; i < unsent.length; i++) {
           const u = unsent[i]!
           const top = u.group[0]!
@@ -1016,7 +1021,7 @@ async function handle(req: NextRequest) {
             body: copies[i]!.body,
             // The Player Finder card: it leads with the game-day banner and the verified lineup buttons.
             actionHref: hrefs[i]!,
-            actionLabel: 'Open his card',
+            actionLabel: injuryText.openCard,
             leagueId: top.leagueId ?? null,
             severity: severityOf(u),
             // `texted` tells a later sweep the near-lock text for this player already went out.
@@ -1067,7 +1072,7 @@ async function handle(req: NextRequest) {
         // One player: his own fan-out copy and card. Several: the digest, landing on the finder's
         // game-day list ("Game day · your flagged starters"), which shows every one with its lock.
         const single = pushable.length === 1 ? pushable[0]! : null
-        const pushCopy = single ? copies[single.i]! : digestCopy(pushable.map(({ u }) => u.group))
+        const pushCopy = single ? copies[single.i]! : digestCopy(pushable.map(({ u }) => u.group), language)
         const sent = await sendPushToUser(sub.userId, {
           title: pushCopy.title,
           body: pushCopy.body,
@@ -1261,4 +1266,14 @@ async function alertPlayerRef(top: { metadata?: Record<string, unknown> | null }
   const { resolvePublicPlayer } = await import('@/lib/core-app/playerFinder')
   const resolved = await resolvePublicPlayer(sport, sleeperId).catch(() => null)
   return resolved?.playerReference ?? null
+}
+
+/** The language the manager reads AllFantasy in; English when it is not on file or cannot be read. */
+async function alertLanguage(userId: string): Promise<'en' | 'es'> {
+  try {
+    const profile = await prisma.userProfile.findUnique({ where: { userId }, select: { preferredLanguage: true } })
+    return profile?.preferredLanguage?.toLowerCase().startsWith('es') ? 'es' : 'en'
+  } catch {
+    return 'en'
+  }
 }

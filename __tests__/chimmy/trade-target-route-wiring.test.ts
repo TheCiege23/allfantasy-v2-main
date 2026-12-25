@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { chimmyQuestionInEnglish } from '@/lib/chimmy/chimmyNoteText'
 
 /**
  * Where the trade-target verdict sits in `/api/chat/chimmy`, asserted against the route source —
@@ -15,7 +16,7 @@ const idx = (needle: string) => {
   return at
 }
 
-const DETERMINISTIC_AT = idx('const deterministic = portfolioReport || (!publicSportsEvent && chimmyDecisionKind(message))')
+const DETERMINISTIC_AT = idx('const deterministic = portfolioReport || (!publicSportsEvent && chimmyDecisionKind(asked))')
 const VERDICT_AT = idx('await buildTradeTargetVerdict(')
 const UNRESOLVED_RETURN_AT = idx("if (tradeTargetResult?.status === 'unresolved')")
 const MAIN_SPEND_PREVIEW_AT = idx("tokenPreview = await spendService.previewSpend(userId, 'ai_chimmy_chat_message', userEmail)")
@@ -39,7 +40,16 @@ describe('the trade-target verdict in the chat route', () => {
   })
 
   it('only parses the question for a proven league that allows trades, on a single-decision message', () => {
-    expect(ROUTE).toMatch(/const tradeTargetQuestion = leagueSnapshot && !leagueForbidsTrades\(leagueSnapshot\) && !compoundDecision\(message\)\s*\?\s*parseTradeTargetQuestion\(message\)\s*:\s*null/)
+    expect(ROUTE).toMatch(/const tradeTargetQuestion = leagueSnapshot && !leagueForbidsTrades\(leagueSnapshot\) && !compoundDecision\(asked\)\s*\?\s*parseTradeTargetQuestion\(asked\)\s*:\s*null/)
+  })
+
+  /* `asked` is the person's own message, except for one of our suggestions tapped in Spanish. */
+  it('reads the question that was asked, not text from anywhere else', () => {
+    expect(ROUTE).toMatch(/\blet asked = chimmyQuestionInEnglish\(message\)/)
+    expect(ROUTE.match(/^\s*asked = .*$/gm)?.map((line) => line.trim())).toEqual(['asked = portfolioTurn.question'])
+    for (const typed of ['Should I trade for Bijan Robinson?', '¿Debería intercambiar por Bijan Robinson?']) {
+      expect(chimmyQuestionInEnglish(typed)).toBe(typed)
+    }
   })
 
   /* It reads the whole message; a compound one is split by the shared service, never read whole. */

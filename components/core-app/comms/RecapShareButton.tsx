@@ -2,6 +2,8 @@
 
 import { useRef, useState } from 'react'
 import { Share2 } from 'lucide-react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { recapCardMessages } from '@/lib/core-app/messages/chatActivity'
 import { buildRecapShareText, tagRecapInviteLink } from '@/lib/league-chat/recapShare'
 import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
 import { RECAP_SHARE } from '@/lib/analytics/eventNames'
@@ -30,6 +32,7 @@ export function RecapShareButton({
   recap: string
   className?: string
 }) {
+  const m = useMessages(recapCardMessages)
   const [state, setState] = useState<'idle' | 'busy' | 'copied' | 'shared' | 'failed'>('idle')
   const link = useRef<string | null | undefined>(undefined)
 
@@ -59,7 +62,7 @@ export function RecapShareButton({
     const nav = typeof navigator !== 'undefined' ? navigator : null
     if (nav && typeof nav.share === 'function') {
       try {
-        await nav.share({ title: leagueName ? `${leagueName} recap` : 'Weekly recap', text })
+        await nav.share({ title: leagueName ? m.recapTitle(leagueName) : m.recapTitleBare, text })
         done('shared')
         return
       } catch (err) {
@@ -82,14 +85,14 @@ export function RecapShareButton({
 
   const label =
     state === 'busy'
-      ? 'Getting your invite link…'
+      ? m.gettingLink
       : state === 'copied'
-        ? 'Copied — paste it in your league’s group chat'
+        ? m.copied
         : state === 'shared'
-          ? 'Shared'
+          ? m.shared
           : state === 'failed'
-            ? 'Could not share — try again'
-            : 'Share with your league'
+            ? m.failed
+            : m.share
 
   return (
     <button

@@ -1,7 +1,6 @@
 'use client'
 
 import {
-  TRADE_OFFER_STATUS_LABELS,
   readTradeOffer,
   readTradeOfferStatus,
   tradeOfferHrefFor,
@@ -14,7 +13,11 @@ import {
   tradeCardGradeLine,
   type TradeCardGrade,
 } from '@/lib/league-chat/tradeCardGradeView'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
+import { tradeCardMessages } from '@/lib/core-app/messages/chatActivity'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
+import { messagesFor } from '@/lib/i18n/messages'
 import { DynastyPickChip, DynastyTradeEyebrow } from '@/components/chat/DynastyChatParts'
 
 type TradeAsset = { id: string; name: string | null; position?: string | null; team?: string | null }
@@ -101,15 +104,17 @@ export function TradeCardView({
 const fmtValue = (n: number) => Math.round(n).toLocaleString(getAppIntlLocale())
 
 function CompletedTradeView({ card, dynasty = false }: { card: TradeCard; dynasty?: boolean }) {
+  const { language } = useOptionalLanguage()
+  const m = messagesFor(tradeCardMessages, language)
   const side = (assets: TradeAsset[], picks: number, extras: string[] = []) => {
     const parts: string[] = assets.map((a) => {
       const meta = [a.position, a.team].filter(Boolean).join(' · ')
-      return meta ? `${a.name ?? 'Unknown player'} (${meta})` : (a.name ?? 'Unknown player')
+      return meta ? `${a.name ?? m.unknownPlayer} (${meta})` : (a.name ?? m.unknownPlayer)
     })
     /* A dynasty card draws its picks as chips under the list instead. */
-    if (picks > 0 && !dynasty) parts.push(`${picks} pick${picks === 1 ? '' : 's'}`)
+    if (picks > 0 && !dynasty) parts.push(m.picks(picks))
     parts.push(...extras)
-    return parts.length > 0 || (dynasty && picks > 0) ? parts : ['nothing']
+    return parts.length > 0 || (dynasty && picks > 0) ? parts : [m.nothing]
   }
   /*
    * ⚠ A COUNT, NOT A LIST. The card stores how many picks moved, never which — so each chip is a
@@ -127,7 +132,7 @@ function CompletedTradeView({ card, dynasty = false }: { card: TradeCard; dynast
 
   const when = [
     card.season != null ? `${card.season}` : null,
-    card.week != null ? `Week ${card.week}` : null,
+    card.week != null ? m.week(card.week) : null,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -139,7 +144,7 @@ function CompletedTradeView({ card, dynasty = false }: { card: TradeCard; dynast
         <span className="af-cm-trade-icon" aria-hidden="true">
           ⇄
         </span>
-        {card.partner ? `${card.manager} traded with ${card.partner}` : `${card.manager} made a trade`}
+        {card.partner ? m.tradedWith(card.manager, card.partner) : m.madeTrade(card.manager)}
         {when ? <span className="af-cm-trade-when"> · {when}</span> : null}
       </p>
 
@@ -150,7 +155,7 @@ function CompletedTradeView({ card, dynasty = false }: { card: TradeCard; dynast
       <div className="af-cm-trade-sides">
         <div className="af-cm-trade-side">
           <span className="af-cm-trade-label">
-            {card.manager} got
+            {m.got(card.manager)}
             {valued ? <span className="af-cm-trade-value" data-testid="trade-value-got"> · {fmtValue(card.valueGot!)}</span> : null}
           </span>
           <ul className="af-cm-trade-list">
@@ -162,7 +167,7 @@ function CompletedTradeView({ card, dynasty = false }: { card: TradeCard; dynast
         </div>
         <div className="af-cm-trade-side">
           <span className="af-cm-trade-label">
-            {card.partner ? `${card.partner} got` : 'The other side got'}
+            {card.partner ? m.got(card.partner) : m.otherGot}
             {valued ? <span className="af-cm-trade-value" data-testid="trade-value-gave"> · {fmtValue(card.valueGave!)}</span> : null}
           </span>
           <ul className="af-cm-trade-list">
@@ -179,16 +184,16 @@ function CompletedTradeView({ card, dynasty = false }: { card: TradeCard; dynast
           className="af-cm-trade-label af-cm-trade-grade"
           data-testid={card.grade.graded ? 'trade-card-grade' : 'trade-card-grade-withheld'}
         >
-          {card.grade.graded ? 'Grade: ' : ''}
-          {tradeCardGradeLine(card.manager, card.partner, card.grade)}
+          {card.grade.graded ? m.grade : ''}
+          {tradeCardGradeLine(card.manager, card.partner, card.grade, language)}
           {card.grade.graded ? (
-            <span className="af-cm-trade-when"> · {tradeCardGradeBasisLabel(card.grade)}</span>
+            <span className="af-cm-trade-when"> · {tradeCardGradeBasisLabel(card.grade, language)}</span>
           ) : null}
         </p>
       ) : null}
       {valued ? (
         <p className="af-cm-trade-when af-cm-trade-valuenote">
-          {card.valueBasis === 'league' ? "League value, on this league's chart." : 'Market value, from FantasyCalc.'}
+          {card.valueBasis === 'league' ? m.leagueValue : m.marketValue}
         </p>
       ) : null}
       {card.note ? <p className="af-cm-trade-when af-cm-trade-note">{card.note}</p> : null}
@@ -198,8 +203,8 @@ function CompletedTradeView({ card, dynasty = false }: { card: TradeCard; dynast
 
 const PROVIDER_LABEL = { sleeper: 'Sleeper', yahoo: 'Yahoo', espn: 'ESPN' } as const
 
-function assetLines(assets: TradeOfferAsset[]): string[] {
-  if (assets.length === 0) return ['nothing']
+function assetLines(assets: TradeOfferAsset[], nothing: string): string[] {
+  if (assets.length === 0) return [nothing]
   return assets.map((a) => (a.detail ? `${a.label} (${a.detail})` : a.label))
 }
 
@@ -208,10 +213,11 @@ function sideTitle(side: TradeOfferCard['proposer']): string {
 }
 
 function TradeOfferView({ offer, viewerUserId }: { offer: TradeOfferCard; viewerUserId: string | null }) {
+  const m = useMessages(tradeCardMessages)
   const href = tradeOfferHrefFor(offer, viewerUserId)
-  const statusLabel = TRADE_OFFER_STATUS_LABELS[offer.status]
+  const statusLabel = m[offer.status]
   const provider = offer.answerOn ? PROVIDER_LABEL[offer.answerOn] : null
-  const giveLabel = offer.directionKnown ? 'gives' : 'sends'
+  const givesLine = offer.directionKnown ? m.gives : m.sends
 
   return (
     <div className="af-cm-trade" data-trade-variant="offer" data-trade-status={offer.status}>
@@ -220,8 +226,8 @@ function TradeOfferView({ offer, viewerUserId }: { offer: TradeOfferCard; viewer
           ⇄
         </span>
         {offer.directionKnown
-          ? `Trade offer from ${offer.proposer.manager}`
-          : `Trade offer between ${offer.proposer.manager} and ${offer.receiver.manager}`}
+          ? m.offerFrom(offer.proposer.manager)
+          : m.offerBetween(offer.proposer.manager, offer.receiver.manager)}
         {offer.leagueName ? <span className="af-cm-trade-when"> · {offer.leagueName}</span> : null}
       </p>
 
@@ -229,10 +235,10 @@ function TradeOfferView({ offer, viewerUserId }: { offer: TradeOfferCard; viewer
         {[offer.proposer, offer.receiver].map((side, i) => (
           <div className="af-cm-trade-side" key={i === 0 ? 'proposer' : 'receiver'}>
             <span className="af-cm-trade-label">
-              {sideTitle(side)} {giveLabel}
+              {givesLine(sideTitle(side))}
             </span>
             <ul className="af-cm-trade-list">
-              {assetLines(side.gives).map((t, j) => (
+              {assetLines(side.gives, m.nothing).map((t, j) => (
                 <li key={`${i}-${j}`}>{t}</li>
               ))}
             </ul>
@@ -249,11 +255,11 @@ function TradeOfferView({ offer, viewerUserId }: { offer: TradeOfferCard; viewer
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 12px' }}>
         <span className="af-cm-trade-label" data-testid="trade-offer-status">
           {statusLabel}
-          {provider && offer.status === 'pending' ? ` · answer on ${provider}` : ''}
+          {provider && offer.status === 'pending' ? m.answerOn(provider) : ''}
         </span>
         {href ? (
           <a className="af-cm-linkbtn" href={href}>
-            Open trade
+            {m.openTrade}
           </a>
         ) : null}
       </div>
@@ -262,6 +268,7 @@ function TradeOfferView({ offer, viewerUserId }: { offer: TradeOfferCard; viewer
 }
 
 function TradeOfferStatusView({ note }: { note: TradeOfferStatusNote }) {
+  const m = useMessages(tradeCardMessages)
   return (
     <div
       style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 10px' }}
@@ -272,11 +279,11 @@ function TradeOfferStatusView({ note }: { note: TradeOfferStatusNote }) {
         <span className="af-cm-trade-icon" aria-hidden="true">
           ⇄{' '}
         </span>
-        Trade {TRADE_OFFER_STATUS_LABELS[note.status].toLowerCase()}
+        {m.tradeStatus(m[note.status])}
       </span>
       {note.href ? (
         <a className="af-cm-linkbtn" href={note.href}>
-          Open trade
+          {m.openTrade}
         </a>
       ) : null}
     </div>
