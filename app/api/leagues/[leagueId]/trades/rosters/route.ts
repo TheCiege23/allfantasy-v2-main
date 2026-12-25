@@ -49,7 +49,7 @@ import {
 import { loadImportedFuturePicks, type RosterFuturePick } from '@/lib/league-trade-engine/importedFuturePicks'
 import { inventoryPickId, roundOrdinal, type InventoryPick } from '@/lib/league-trade-engine/futurePickInventory'
 import { isNativeFuturePickLeague, loadNativeFuturePicks } from '@/lib/league-trade-engine/nativeFuturePicks'
-import { isPirateLeague, readPirateRules } from '@/lib/pirate/rules'
+import { isPirateLeague, PIRATE_PICKS_DRAFT_ROOM_ONLY, readPirateRules } from '@/lib/pirate/rules'
 import { hasPirateSurface } from '@/lib/pirate/surface'
 import { readPirateTradePresentation } from '@/lib/pirate/tradePresentation'
 import type { PirateTradePlayer } from '@/lib/pirate/tradeViewTypes'
@@ -1223,7 +1223,7 @@ export async function GET(
      * are hidden and the hand-entry year is pinned, with the reason said on screen.
      */
     pickPolicy: pirate
-      ? { mode: 'redraft_current_draft' as const, season: currentSeason, futurePicksAllowed: false, futurePicksReason: null, draftClosedReason: 'Draft picks cannot be traded in Pirate leagues.' }
+      ? { mode: 'redraft_current_draft' as const, season: currentSeason, futurePicksAllowed: false, futurePicksReason: null, draftClosedReason: PIRATE_PICKS_DRAFT_ROOM_ONLY }
       : redraftLeague
       ? {
           mode: 'redraft_current_draft' as const,

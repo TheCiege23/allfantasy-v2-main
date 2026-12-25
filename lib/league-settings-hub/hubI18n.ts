@@ -434,6 +434,8 @@ const ES: Record<string, string> = {
   'Trade Review': 'Revisión de traspasos',
   'Time to Review Pending Trades': 'Tiempo para revisar traspasos pendientes',
   'Allow Draft Pick Trading': 'Permitir traspasar selecciones del draft',
+  'Pick Trading in the Draft Room': 'Traspaso de selecciones en la sala de draft',
+  'Managers can trade picks with each other during the draft': 'Los mánagers pueden traspasar selecciones entre sí durante el draft',
   'Prevent Bench Players From Being Dropped After Game Starts': 'Impedir soltar suplentes después de que empiece su partido',
   'Idols in Trades': 'Ídolos en traspasos',
   'An idol is never traded on its own': 'Un ídolo nunca se traspasa por sí solo',

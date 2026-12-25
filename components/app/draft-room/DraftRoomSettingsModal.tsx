@@ -213,7 +213,8 @@ export function DraftRoomSettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 px-3 py-6 backdrop-blur-sm"
+      // Always dark, like the room it opens over: it is rendered outside DraftRoomShell's `af-draft-dark`.
+      className="af-draft-dark fixed inset-0 z-[100] flex items-center justify-center bg-black/70 px-3 py-6 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="draft-room-settings-title"

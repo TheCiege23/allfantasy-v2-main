@@ -50,7 +50,7 @@ describe('Pirate League rules', () => {
     const db = tradeDb(new Date('2026-10-28T18:00:00.000Z'))
     db.league.findUnique.mockResolvedValue({ leagueType: 'keeper', leagueVariant: 'pirate', sport: 'NFL', settings: { pirate: { tradePolicy: 'open' } } })
     expect(isDraftPickTradingAllowed({ leagueType: 'keeper', leagueVariant: 'pirate', draftPickTrading: true })).toBe(false)
-    await expect(assertPirateTradeAllowed('league', [{ fromRosterId: 'winner', assetType }], db as never, now)).rejects.toThrow('Draft picks cannot be traded')
+    await expect(assertPirateTradeAllowed('league', [{ fromRosterId: 'winner', assetType }], db as never, now)).rejects.toThrow('draft picks can only be traded in the draft room')
     expect(db.pirateClaim.findFirst).not.toHaveBeenCalled()
   })
 

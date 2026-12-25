@@ -88,7 +88,7 @@ The Pirate Deck shows player headshots and club crests beside protections, ranke
 | NCAA Basketball | 10–16 | 14 |
 | Soccer | 8–14 | 12 |
 
-Pirate Redraft, Best Ball, and Keeper support Snake and Auction drafts, plus Offline and Auto modes. Commissioners can switch the Pirate variant before the first draft starts. Pirate Keeper can disallow keeping players the current team acquired by stealing.
+Pirate Redraft, Best Ball, and Keeper support Snake and Auction drafts, plus Offline and Auto modes. Managers can trade picks with each other in the draft room, one pick for one pick, while the draft is running. It is on in a new Pirate Redraft or Pirate Keeper league. It starts off in Pirate Best Ball, like every Best Ball draft, and in a league with voluntary trading disabled. The commissioner switches it under **Trade Rules** in League Settings or in the draft room's settings. A pick that holds a keeper cannot be traded. Trades on the Trades screen never include picks. Commissioners can switch the Pirate variant before the first draft starts. Pirate Keeper can disallow keeping players the current team acquired by stealing.
 
 ## Competitive balance and commissioner tools
 

@@ -6010,8 +6010,10 @@ export function DraftRoomPageClient({
       </div>
     )}
     {showTradePanel && session && (
+      // `af-draft-dark`: this opens beside DraftRoomShell, not inside it, and light mode recoloured the text of an
+      // always-dark window.
       <div
-        className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-3 backdrop-blur-md sm:p-4"
+        className="af-draft-dark fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-3 backdrop-blur-md sm:p-4"
         role="dialog"
         aria-label="Draft pick trades"
         data-testid="draft-trade-panel-overlay"
