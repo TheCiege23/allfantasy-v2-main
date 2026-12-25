@@ -195,12 +195,13 @@ async function loadFootballRates(league: {
   season: number
   platform: string | null
   settings: unknown
-}): Promise<LeaguePlayerMetricRate[]> {
+}, only?: ReadonlyMap<string, unknown>): Promise<LeaguePlayerMetricRate[]> {
   const { sport, season } = league
   const scoring = sport === 'NCAAF' ? ncaafTradeScoringRules(league) : extractScoringSettings(league.settings)
   if (!scoring) return []
   const rows = await loadFootballSeasonRows(sport, season)
   return rows.flatMap((row) => {
+    if (only && !only.has(row.playerId)) return []
     const scored = sport === 'NCAAF' ? scoreNcaafProjection(row.rates, scoring, row.position) : computeLeagueProjectedPoints(row.rates, scoring)
     if (!scored || !Number.isFinite(scored.points)) return []
     return [{ playerId: row.playerId, playerName: row.playerName, position: row.position, perGame: scored.points }]
@@ -245,6 +246,11 @@ export async function loadLeaguePlayerMetrics(args: {
   searchName?: string
   playerIds?: readonly string[]
   rosterIds?: readonly string[]
+  /**
+   * For a caller that shows no ranking: score the `rosterIds` players only, not the whole season (NFL; ignored for
+   * other sports). Their numbers are the same, but `rank`, `positionRank` and `positionCount` then count this roster.
+   */
+  rosterOnly?: boolean
   limit?: number
   now?: Date
   valueBoard?: Promise<LeagueValueBoard>
@@ -272,9 +278,10 @@ export async function loadLeaguePlayerMetrics(args: {
     if (supplied?.kind === 'ok' && supplied.projectionOnly) return supplied
     return loadLeagueValueBoard(leagueId, {}, { projectionOnly: true })
   }
+  const rosterOnly = Boolean(args.rosterOnly && args.rosterIds && sport === 'NFL')
   const [board, footballRates, resolution] = await Promise.all([
     isPointsGradedSport(sport) ? boardForLeague() : Promise.resolve(null),
-    sport === 'NFL' || sport === 'NCAAF'
+    (sport === 'NFL' && !rosterOnly) || sport === 'NCAAF'
       ? loadFootballRates({ ...league, season })
       : Promise.resolve([]),
     args.week == null ? resolveSportWeek(sport, season, { now }).catch(() => null) : Promise.resolve(null),
@@ -285,7 +292,7 @@ export async function loadLeaguePlayerMetrics(args: {
     : null
   const week = args.week ?? inferredWeek
   const unit = activeBoard ? boardUnit(activeBoard.ctx) : 'fantasy points'
-  const rates = activeBoard
+  let rates = activeBoard
     ? activeBoard.ctx.board.flatMap((player) => Number.isFinite(player.perGame) ? [{
       playerId: player.id, playerName: player.name, position: player.position, perGame: player.perGame,
     }] : [])
@@ -301,6 +308,7 @@ export async function loadLeaguePlayerMetrics(args: {
       if (key) rosterKeys.set(key, id)
     }
   }
+  if (rosterOnly) rates = await loadFootballRates({ ...league, season }, rosterKeys)
   const wantedIds = args.playerIds ? new Set(args.playerIds) : null
   const wantedName = args.playerName ? normalizePlayerName(args.playerName) : null
   // A transfer can have two projected school records. Resolve the imported name or
