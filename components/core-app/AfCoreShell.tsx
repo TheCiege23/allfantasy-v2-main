@@ -3624,7 +3624,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   <CoreNavIcon navKey={item.key} size={20} />
                   {item.badge ? <span className="af-tabbar-dot" data-tone={item.badge.tone} /> : null}
                 </span>
-                <span className="af-tabbar-label">{copy(tabbarLabel(item))}</span>
+                <span className="af-tabbar-label">{item.key === 'matchup' && item.label === CORE_NAV_LABELS.matchup.label ? journeyMsg.matchupShort : copy(tabbarLabel(item))}</span>
               </Link>
             </Fragment>
           ))}

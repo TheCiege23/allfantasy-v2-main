@@ -69,21 +69,6 @@
 .af-core .af-core-league-settings .af-lsh-chips a { min-height: 44px; }
 .af-core .af-core-league-settings .af-lsh-tab { border-radius: 10px; }
 
-/* Give longer names first claim on spare width without shrinking any tap target. */
-@media (max-width: 375px) {
-  .af-core.af-shell:not([data-league-first='true']) .af-tabbar {
-    grid-template-columns: repeat(6, minmax(44px, auto));
-    gap: 0;
-    padding-inline: max(3px, env(safe-area-inset-left)) max(3px, env(safe-area-inset-right));
-  }
-  .af-core.af-shell:not([data-league-first='true']) .af-tabbar-item {
-    padding-inline: 1px;
-  }
-  .af-core.af-shell:not([data-league-first='true']) .af-tabbar-label {
-    letter-spacing: -.02em;
-    overflow-wrap: normal;
-  }
-}
 
 /* Soften the clipped edge of a tab only where more destinations are available. */
 .af-core .af-scroll-tabs:has(.af-strip-after:enabled) > .af-subtabs {

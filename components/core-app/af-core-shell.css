@@ -1104,8 +1104,6 @@
     letter-spacing: -0.01em;
     line-height: 1.1;
     text-align: center;
-    /* Keep all six destinations readable even on a 320px phone. */
-    overflow-wrap: anywhere;
     white-space: normal;
     max-width: 100%;
   }
@@ -2959,9 +2957,6 @@ html[data-mode='light'] .af-core {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .af-core.af-shell[data-league-first='true'] .af-tabbar {
-    grid-template-columns: repeat(5, 1fr);
-  }
   .af-core.af-shell[data-league-first='true'] .af-tabbar-chimmy .af-tabbar-glyph {
     color: var(--accent);
   }
@@ -3725,7 +3720,6 @@ html[data-mode='light'] .af-core {
 @media(max-width:720px) {
  .af-core.af-shell .af-nav { display:none; }
  .af-core.af-shell { grid-template-rows:minmax(0,1fr); }
- .af-core .af-tabbar { grid-template-columns:repeat(6,minmax(0,1fr)); }
  .af-core .af-tabbar-item { min-width:0; min-height:48px; }
 }
 @media(min-width:721px) and (max-width:1080px) {
@@ -3972,13 +3966,25 @@ html[data-mode='light'] .af-core {
   .af-core .af-topbar .af-topbar-right { overflow: visible; flex: 0 0 auto; margin-left: auto; }
   .af-core .af-topbar .af-plan, .af-core .af-topbar .af-week, .af-core .af-admin-shortcut { display: none; }
   .af-core .af-data-menu > summary span { display: none; }
-  .af-core .af-tabbar { display: flex; padding: 5px 4px calc(5px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border-top: 1px solid var(--line2); }
-  .af-core .af-tabbar-item { flex: 1 1 0; min-width: 0; min-height: 52px; gap: 4px; border-radius: 12px; }
+  /*
+   * Each tab takes the width of its name and the spare room is shared, so no name is cut in two or touches the next
+   * (2026-12-25). With six equal tabs the longer Spanish names did both: "Intercamb/ios" at 393px.
+   */
+  .af-core.af-shell .af-tabbar {
+    display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(min-content, auto); gap: 0;
+    padding: 5px 4px calc(5px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border-top: 1px solid var(--line2);
+  }
+  .af-core .af-tabbar-item { min-width: 44px; min-height: 52px; gap: 4px; padding-inline: 2px; border-radius: 12px; }
   .af-core .af-tabbar-label { font: 600 12px/1.2 Archivo, system-ui, sans-serif; letter-spacing: 0; }
   .af-core .af-tabbar-item[aria-current='page'] { background: var(--accent-soft); color: var(--accent); }
   .af-core.af-shell[data-rail-open='true'] .af-rail-row-name { font-size: 15px; }
   .af-core.af-shell[data-rail-open='true'] .af-rail-scroll .af-rail-tile { padding: 12px; }
   .af-core input, .af-core textarea, .af-core select { font-size: 16px; }
+}
+/* Six tabs on the narrowest phones: tighter letters, so each keeps its 44px and a two-word name its one line. */
+@media (max-width: 375px) {
+  .af-core.af-shell .af-tabbar { padding-inline: 3px; }
+  .af-core .af-tabbar-label { letter-spacing: -.02em; }
 }
 
 /* A visible bracket entry on the Core home; the bracket hub owns sport availability. */
