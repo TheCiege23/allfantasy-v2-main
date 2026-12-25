@@ -7,9 +7,12 @@ const db = vi.hoisted(() => ({
   survivorChatChannel: { findFirst: vi.fn() },
   survivorChatMessage: { create: vi.fn() },
   league: { findUnique: vi.fn() },
-  leagueChampionship: { upsert: vi.fn() },
+  leagueChampionship: { findUnique: vi.fn(), upsert: vi.fn() },
   aIBadge: { findFirst: vi.fn(), create: vi.fn() },
   guillotinePeriodScore: { findMany: vi.fn() },
+}))
+vi.mock('@/lib/survivor/survivorSetupTransaction', () => ({
+  withSurvivorSetupTransaction: (_leagueId: string, work: (client: typeof db) => unknown) => work(db),
 }))
 vi.mock('@/lib/prisma', () => ({ prisma: db }))
 vi.mock('@/lib/survivor/SurvivorVoteEngine', () => ({ getSeasonPointsFromRosterPerformance: vi.fn(async () => 1412.6) }))
@@ -29,6 +32,7 @@ beforeEach(() => {
   db.survivorChatChannel.findFirst.mockResolvedValue({ id: 'league-chat' })
   db.league.findUnique.mockResolvedValue({ season: 2026, name: 'Blah Survivor', userId: 'commish' })
   db.aIBadge.findFirst.mockResolvedValue(null)
+  db.leagueChampionship.findUnique.mockResolvedValue(null)
 })
 
 describe('crowning the season champion', () => {
@@ -55,6 +59,27 @@ describe('crowning the season champion', () => {
     db.aIBadge.findFirst.mockResolvedValue({ id: 'existing' })
     await recordCrownedWinner('league', crowned as never)
     expect(db.aIBadge.create).toHaveBeenCalledOnce()
+  })
+
+  it('repairs missing history after the jury recorded the winner without another announcement', async () => {
+    db.jurySession.findUnique.mockResolvedValue({ winnerId: 'u-r2', winnerName: 'Jordan' })
+    db.aIBadge.findFirst.mockResolvedValue({ id: 'existing' })
+    db.leagueChampionship.upsert.mockRejectedValueOnce(new Error('database offline'))
+    await expect(recordCrownedWinner('league', crowned as never)).rejects.toThrow('database offline')
+    await recordCrownedWinner('league', crowned as never)
+    db.leagueChampionship.findUnique.mockResolvedValue({ championUserId: 'u-r2' })
+    await recordCrownedWinner('league', crowned as never)
+    expect(db.leagueChampionship.upsert).toHaveBeenCalledTimes(2)
+    expect(db.aIBadge.create).not.toHaveBeenCalled()
+    expect(db.survivorChatMessage.create).not.toHaveBeenCalled()
+  })
+
+  it('preserves a recorded champion on conflict and refuses a rollover race', async () => {
+    db.leagueChampionship.findUnique.mockResolvedValue({ championUserId: 'u-r1' })
+    await expect(recordCrownedWinner('league', crowned as never, 2026)).rejects.toThrow(/conflicts/)
+    expect(await recordCrownedWinner('league', crowned as never, 2027)).toEqual({ winnerUserId: null })
+    expect(db.leagueChampionship.upsert).not.toHaveBeenCalled()
+    expect(db.jurySession.upsert).not.toHaveBeenCalled()
   })
 
   it('does nothing before the jury has finished', async () => {

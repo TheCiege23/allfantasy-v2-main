@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - 'lib/keeper/**'
+      - 'lib/survivor/SurvivorFinaleEngine.ts'
+      - 'lib/survivor/survivorPlannedSeasonRunner.ts'
+      - 'lib/survivor/seasonStoryServer.ts'
+      - '__tests__/survivor/crowned-history-db.test.ts'
       - 'lib/season-rollover/**'
       - 'lib/redraft/offseason/**'
       - 'lib/live-draft-engine/createNextLeagueDraft.ts'
@@ -21,7 +25,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   integration:
-    name: Keeper and dynasty on disposable PostgreSQL
+    name: Keeper, dynasty and Survivor on disposable PostgreSQL
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -44,3 +48,4 @@ jobs:
           npx vitest run --maxWorkers=1 --testTimeout=300000 --hookTimeout=300000
           __tests__/keeper/keeper-season-end-rehearsal.integration.test.ts
           __tests__/redraft/dynasty-next-season-db.test.ts
+          __tests__/survivor/crowned-history-db.test.ts

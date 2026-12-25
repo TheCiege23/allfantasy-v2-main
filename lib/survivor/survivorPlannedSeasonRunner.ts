@@ -11,7 +11,7 @@ import {
   triggerTribalOpen, tryAutomaticPhaseAdvance,
 } from './gameStateMachine'
 import { processReturnFromExile, scoreExileWeek } from './exileEngine'
-import { getFinaleState, settleFinaleIfDue } from './SurvivorFinaleEngine'
+import { getFinaleState, recordCrownedWinner, settleFinaleIfDue } from './SurvivorFinaleEngine'
 import { ensureJuryVotingOpen } from './juryEngine'
 import { nextTorchCeremonyDeadline } from './survivorCeremonySchedule'
 import { withSurvivorSetupTransaction } from './survivorSetupTransaction'
@@ -283,6 +283,10 @@ export async function runPlannedSurvivorLeague(leagueId: string, now = new Date(
       finale = await settleFinaleIfDue(leagueId, week)
     }
     if (finale.closed && finale.winnerRosterId) {
+      // The audit can outlive an interrupted write. Reconcile before the terminal phase
+      // prevents another tick, including when the jury closed in a previous request.
+      const { winnerUserId } = await recordCrownedWinner(leagueId, finale, plan.season)
+      if (!winnerUserId) return 'awaiting_winner_record'
       await generateAndPostWeeklyRecap(leagueId, week)
       await advancePhase(leagueId, 'automatic', undefined, { toPhase: 'complete', notes: 'jury_winner_revealed' })
       return 'season_complete'

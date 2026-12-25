@@ -34,7 +34,13 @@ function seasonLabel(sport: SurvivorPlanSport, season: number): string {
  * published schedule, so next season is usually missing until the league releases it.
  */
 export function survivorSeasonDatesOnFile(sport: SurvivorPlanSport, season: number): boolean {
-  return planSeasonOpener(sport, season) != null && planRegularSeasonLastDay(sport, season) != null
+  const lastDay = planRegularSeasonLastDay(sport, season)
+  if (!planSeasonOpener(sport, season) || !lastDay) return false
+  // A date label alone can't open a football league. The week anchors must also
+  // cover the full season or the runner could never schedule its last council.
+  if (sport !== 'NFL' && sport !== 'NCAAF') return true
+  const lastWeek = planWeekForInstant(sport, season, new Date(lastDay + 'T12:00:00Z'))
+  return lastWeek != null && planWeekWindow(sport, season, 1) != null && planWeekWindow(sport, season, lastWeek) != null
 }
 
 /**
@@ -52,7 +58,7 @@ export function buildSurvivorFullSeasonPlan(input: {
   if (!isSurvivorPlanSport(sport)) throw new Error('Choose a sport with a supported Survivor season calendar.')
   const opener = planSeasonOpener(sport, input.season)
   const lastDay = planRegularSeasonLastDay(sport, input.season)
-  if (!opener || !lastDay) throw new Error(survivorScheduleMissingMessage(sport, input.season))
+  if (!opener || !lastDay || !survivorSeasonDatesOnFile(sport, input.season)) throw new Error(survivorScheduleMissingMessage(sport, input.season))
   if (!Number.isInteger(input.castSize) || input.castSize < SURVIVOR_CAST_SIZE_MIN || input.castSize > SURVIVOR_CAST_SIZE_MAX) throw new Error(`Survivor requires ${SURVIVOR_CAST_SIZE_MIN}–${SURVIVOR_CAST_SIZE_MAX} managers.`)
   const lastWeek = planWeekForInstant(sport, input.season, new Date(`${lastDay}T12:00:00Z`))!
   const endWeek = input.endWeek ?? lastWeek

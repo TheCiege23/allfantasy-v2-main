@@ -13,6 +13,20 @@ const view = { leagueName: 'Blah Survivor', sport: 'NFL', season: 2026, seasons:
 describe('SurvivorSeasonStory', () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
+  it('ignores a late archive response after a manager switches back', async () => {
+    let finish!: (r: Response) => void
+    const delayed = new Promise<Response>(resolve => { finish = resolve })
+    const reply = (year: number) => new Response(JSON.stringify({ ...view, season: year }))
+    const request = vi.fn().mockResolvedValueOnce(reply(2026)).mockReturnValueOnce(delayed).mockResolvedValueOnce(reply(2026))
+    vi.stubGlobal('fetch', request)
+    render(<SurvivorSeasonStory leagueId="L1" backHref="/league/L1" />)
+    fireEvent.click(await screen.findByRole('button', { name: '2025' }))
+    fireEvent.click(screen.getByRole('button', { name: '2026' }))
+    expect(request.mock.calls[1][1].signal.aborted).toBe(true)
+    finish(reply(2025))
+    await waitFor(() => expect(screen.getByText('NFL · 2026')).toBeTruthy())
+  })
+
   it('opens on the latest revealed week, switches cards, shows the trophy case and season tabs', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(view), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)

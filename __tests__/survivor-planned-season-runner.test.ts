@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildSurvivorFullSeasonPlan } from '@/lib/survivor/survivorFullSeasonPlan'
 import { finalizeExileRosterResults } from '@/lib/survivor/exileRosterService'
 import { processReturnFromExile } from '@/lib/survivor/exileEngine'
-import { getFinaleState, settleFinaleIfDue } from '@/lib/survivor/SurvivorFinaleEngine'
+import { getFinaleState, recordCrownedWinner, settleFinaleIfDue } from '@/lib/survivor/SurvivorFinaleEngine'
 import { ensureJuryVotingOpen } from '@/lib/survivor/juryEngine'
 import { generateAndPostWeeklyRecap } from '@/lib/survivor/weeklyRecapGenerator'
 
@@ -25,7 +25,7 @@ vi.mock('@/lib/prisma', () => ({ prisma: db }))
 vi.mock('@/lib/survivor/gameStateMachine', () => engine)
 vi.mock('@/lib/survivor/exileEngine', () => ({ processReturnFromExile: vi.fn(), scoreExileWeek: vi.fn() }))
 vi.mock('@/lib/survivor/exileRosterService', () => ({ closeExpiredExileRosters: vi.fn(), finalizeExileRosterResults: vi.fn() }))
-vi.mock('@/lib/survivor/SurvivorFinaleEngine', () => ({ getFinaleState: vi.fn(), settleFinaleIfDue: vi.fn() }))
+vi.mock('@/lib/survivor/SurvivorFinaleEngine', () => ({ getFinaleState: vi.fn(), recordCrownedWinner: vi.fn(), settleFinaleIfDue: vi.fn() }))
 vi.mock('@/lib/survivor/juryEngine', () => ({ ensureJuryVotingOpen: vi.fn() }))
 vi.mock('@/lib/survivor/survivorSetupTransaction', () => ({ withSurvivorSetupTransaction: (_id: string, fn: (tx: typeof db) => unknown) => fn(db) }))
 vi.mock('@/lib/survivor/survivorVerifiedSlateChallenges', () => ({ ensureVerifiedSlateChallenges: vi.fn(), settleVerifiedSlateChallenges: vi.fn() }))
@@ -49,7 +49,7 @@ vi.mock('@/lib/survivor/survivorAutomationReporting', () => ({ reportSurvivorAut
 const start = new Date('2026-09-01T12:00:00Z')
 const later = new Date('2027-03-01T12:00:00Z')
 
-async function setup(sport: 'NBA' | 'NHL' | 'NFL', week: number, options: { exile?: boolean; finalized?: boolean; castSize?: number; now?: Date; exileReturnWeek?: number; finalistCount?: 2 | 3 } = {}) {
+async function setup(sport: 'NBA' | 'NHL' | 'NFL' | 'NCAAF', week: number, options: { exile?: boolean; finalized?: boolean; castSize?: number; now?: Date; exileReturnWeek?: number; finalistCount?: 2 | 3 } = {}) {
   const plan = buildSurvivorFullSeasonPlan({ sport, season: 2026, castSize: options.castSize ?? 20, now: options.now ?? start, exileEnabled: options.exile, exileReturnWeek: options.exileReturnWeek ?? 10, finalistCount: options.finalistCount })
   db.league.findUnique.mockResolvedValue({ sport, season: 2026, survivorMode: true, platform: 'allfantasy', settings: { survivor_full_season_plan: plan } })
   state.game = { phase: 'pre_merge', currentWeek: week, weekScoringFinalAt: options.finalized ? later : null, activeCouncilId: null }
@@ -67,6 +67,7 @@ async function setup(sport: 'NBA' | 'NHL' | 'NFL', week: number, options: { exil
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(recordCrownedWinner).mockResolvedValue({ winnerUserId: 'winner' })
   state.resolved = false
   state.active = 20
   sitOut.settle.mockReset().mockResolvedValue('not_nba')
@@ -95,7 +96,7 @@ describe('NBA sit-out block', () => {
   })
 })
 
-describe.each(['NBA', 'NHL', 'NFL'] as const)('%s Survivor planned season tick', sport => {
+describe.each(['NBA', 'NHL', 'NFL', 'NCAAF'] as const)('%s Survivor planned season tick', sport => {
   it('draws the surprise two-tribe week at the top of an elimination-week tick once the rule is on', async () => {
     const { runPlannedSurvivorLeague } = await import('@/lib/survivor/survivorPlannedSeasonRunner')
     const plan = await setup(sport, 1, { finalized: true })
@@ -122,7 +123,9 @@ describe.each(['NBA', 'NHL', 'NFL'] as const)('%s Survivor planned season tick',
   ])('replays saved weekly state through a crowned Final 3 (Exile qualifies: $qualifies, late draft: $late)', async ({ qualifies, late }) => {
     const { runPlannedSurvivorLeague } = await import('@/lib/survivor/survivorPlannedSeasonRunner')
     // NFL's late case is a 16-player cast created in week 7; the daily sports' is 24 in January.
-    const lateOptions = sport === 'NFL'
+    const lateOptions = sport === 'NCAAF'
+      ? { exile: true, castSize: 14, now: new Date('2026-09-17T12:00:00Z'), exileReturnWeek: 8 }
+      : sport === 'NFL'
       ? { exile: true, castSize: 16, now: new Date('2026-10-22T12:00:00Z'), exileReturnWeek: 12 }
       : { exile: true, castSize: 24, now: new Date('2027-01-10T12:00:00Z'), exileReturnWeek: 20 }
     const plan = await setup(sport, 1, late ? lateOptions : { exile: true })
@@ -272,6 +275,19 @@ describe.each(['NBA', 'NHL', 'NFL'] as const)('%s Survivor planned season tick',
     vi.mocked(finalizeExileRosterResults).mockResolvedValue(false)
     expect(await runPlannedSurvivorLeague('league-1', later)).toBe('awaiting_exile_results')
     expect(engine.advanceWeek).not.toHaveBeenCalled()
+  })
+
+  it('retries a missing winner mapping before advancing to complete', async () => {
+    const { runPlannedSurvivorLeague } = await import('@/lib/survivor/survivorPlannedSeasonRunner')
+    const plan = await setup(sport, 1, { finalized: true })
+    state.game.currentWeek = plan.finaleWeek
+    vi.mocked(getFinaleState).mockResolvedValue({ closed: true, winnerRosterId: 'winner' } as never)
+    vi.mocked(recordCrownedWinner).mockResolvedValueOnce({ winnerUserId: null })
+    const tick = () => runPlannedSurvivorLeague('league-1', new Date('2027-04-15T12:00:00Z'))
+    expect(await tick()).toBe('awaiting_winner_record')
+    expect(engine.advancePhase).not.toHaveBeenCalled()
+    expect(await tick()).toBe('season_complete')
+    expect(engine.advancePhase).toHaveBeenCalledTimes(1)
   })
 
   it('completes only after a real crowned jury winner exists', async () => {
