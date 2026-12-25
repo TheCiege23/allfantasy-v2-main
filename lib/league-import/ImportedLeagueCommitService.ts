@@ -10,7 +10,8 @@ import { deriveImportStatsFromNormalized } from '@/lib/rank/deriveImportStatsFro
 import { SETTINGS_SNAPSHOT_VERSION } from '@/lib/league-contract/types'
 import { readBackfillOutcome, backfillSettingsPatch } from '@/lib/league-import/backfillOutcome'
 import { holdStoredConceptWhenUnconfident, isDynastyForWrite, leagueTypeForUpdate } from '@/lib/league-import/leagueTypeWrite'
-import { resolveSeasonPlacement, seasonPlacementTeamIds } from '@/lib/league-import/seasonPlacement'
+import { resolveSeasonPlacement, seasonPlacementTeamIds, seasonPlacementUpdate } from '@/lib/league-import/seasonPlacement'
+import { championTeamLink } from '@/lib/league-import/championTeamLink'
 import { completedImportSeasonFields } from '@/lib/season-recap/importedSeasonFields'
 import { IMPORT_COVERAGE_SETTINGS_KEY } from '@/lib/league-import/importCoverageSummary'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
@@ -1766,7 +1767,10 @@ export async function persistImportedLeagueFromNormalization(
       championName: nameForTeamId(placementIds.championTeamId ?? undefined),
       runnerUpName: nameForTeamId(placementIds.runnerUpTeamId ?? undefined),
     })
-    const completed = completedImportSeasonFields(normalized, placementIds)
+    const completed = {
+      ...completedImportSeasonFields(normalized, placementIds),
+      ...(await championTeamLink(league.id, normalized)),
+    }
     await prisma.leagueSeason.upsert({
       where: {
         leagueId_season: { leagueId: league.id, season: seasonYearForRow },
@@ -1784,7 +1788,7 @@ export async function persistImportedLeagueFromNormalization(
       },
       update: {
         platformLeagueId: normalized.source.source_league_id,
-        ...placement,
+        ...seasonPlacementUpdate(normalized.league.status, placement),
         ...completed,
         teamCount: normalized.rosters.length || normalized.league.leagueSize,
         scoringFormat: normalized.scoring?.scoring_format ?? null,

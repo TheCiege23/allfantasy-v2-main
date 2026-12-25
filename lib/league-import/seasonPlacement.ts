@@ -41,7 +41,7 @@
  * `standings[].rank` by sorting wins then points, so "rank 1 of a completed season"
  * was the regular-season leader and "rank 2" was second — measured as the source of
  * every Sleeper runner-up these writers stored. For Sleeper the answer comes from the
- * winners bracket (`normalized.season_placement`) or not at all.
+ * winners bracket, or a Guilly league's last team left (`normalized.season_placement`), or not at all.
  *
  * Other providers keep the standings fallback they had: their `rank` is the
  * provider's own field, and whether it is a final placement is a per-provider
@@ -111,4 +111,16 @@ export function resolveSeasonPlacement(input: SeasonPlacementInput): SeasonPlace
     }
   }
   return { championName: null, runnerUpName: null }
+}
+
+/**
+ * The placement fields for the UPDATE branch of a season row.
+ *
+ * A finished season whose winner this read cannot name says nothing about the winner on file, which another reader of
+ * the same season may have found (`syncLeagueHistory` has a fallback this path does not, and a bracket fetch can
+ * fail). So nothing is written then. An unfinished season still writes its nulls: that is what clears a winner
+ * invented mid-season.
+ */
+export function seasonPlacementUpdate(leagueStatus: string | null | undefined, placement: SeasonPlacement): Partial<SeasonPlacement> {
+  return seasonIsComplete(leagueStatus) && placement.championName == null ? {} : placement
 }
