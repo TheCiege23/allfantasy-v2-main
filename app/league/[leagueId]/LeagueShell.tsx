@@ -262,6 +262,7 @@ import { ShadowLeagueBanner } from '@/components/league/ShadowLeagueBanner'
 import { PostCreateSetupGuideBanner } from '@/components/league/PostCreateSetupGuideBanner'
 import { CommissionerSetupChecklist } from '@/components/league/CommissionerSetupChecklist'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { campusSport } from '@/lib/c2c/campusLineup'
 import { LeagueConceptIntroGate } from '@/components/league/LeagueConceptIntroGate'
 import {
   chooseWelcomeIntro,
@@ -3218,7 +3219,8 @@ function LeagueTabRouter({
         and any failure to read the two halves, keeps the standard roster view above.
       */
       if (isDynastyLeague(selectedLeague)) {
-        return <DynastyTeam key={leagueId} leagueId={leagueId} pirate={hasPirateSurface(selectedLeague)} manager={standardRoster} />
+        return <DynastyTeam key={leagueId} leagueId={leagueId} pirate={hasPirateSurface(selectedLeague)} manager={standardRoster}
+          campusToCanton={isNativePlatform(selectedLeague.platform) && campusSport(selectedLeague) !== null} />
       }
       // Sleeper is the pro half; Fantrax is the college half, which builds the same page from its pro league.
       if ((selectedLeague.platform !== 'sleeper' && selectedLeague.platform !== 'fantrax') || !isCollegeProLeague(selectedLeague)) {

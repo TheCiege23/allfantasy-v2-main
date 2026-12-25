@@ -1,5 +1,6 @@
 /**
  * PROMPT 3: Promotion flow — roster legality, max yearly promotions, commissioner timing, rookie draft exclusion.
+ * Devy and Campus to Canton leagues both promote here.
  */
 
 import type { Prisma } from '@prisma/client'
@@ -7,11 +8,11 @@ import { prisma } from '@/lib/prisma'
 import { applyRedraftRosterMoves } from '@/lib/league-runtime/redraftRosterMoveSync'
 import { withCollegePlayerPromoted, withCollegePlayerRestored } from '@/lib/league/collegePro/collegeRosterData'
 import { rosterContainsPlayer } from '@/lib/waiver-wire/roster-utils'
-import { getDevyConfig } from '../DevyLeagueConfig'
 import { checkPromotionLimit } from '../graduation/DevyGraduationService'
 import { appendDevyLifecycleEvent } from '../lifecycle/DevyAuditLog'
 import { DEVY_LIFECYCLE_STATE } from '../types'
 import { PROMOTION_LEAGUE_SELECT, proRosterSpace } from './proRosterSpace'
+import { getPromotionRules } from './promotionRules'
 
 export interface PromotionEligibilityResult {
   canPromote: boolean
@@ -31,8 +32,8 @@ export async function checkPromotionEligibility(args: {
   seasonYear: number
 }): Promise<PromotionEligibilityResult> {
   const { leagueId, rosterId, rightsId, seasonYear } = args
-  const [config, rights, roster, league, held] = await Promise.all([
-    getDevyConfig(leagueId),
+  const [rules, rights, roster, league, held] = await Promise.all([
+    getPromotionRules(leagueId),
     prisma.devyRights.findUnique({ where: { id: rightsId } }),
     prisma.roster.findUnique({ where: { id: rosterId }, select: { playerData: true } }),
     prisma.league.findUnique({ where: { id: leagueId }, select: PROMOTION_LEAGUE_SELECT }),
@@ -42,7 +43,7 @@ export async function checkPromotionEligibility(args: {
     }),
   ])
 
-  if (!config) return { canPromote: false, reason: 'Not a devy league', rosterLegal: false, underPromotionCap: false }
+  if (!rules) return { canPromote: false, reason: 'This league has no college players to promote', rosterLegal: false, underPromotionCap: false }
   if (!rights || rights.leagueId !== leagueId || rights.rosterId !== rosterId) {
     return { canPromote: false, reason: 'Rights not found or wrong roster', rosterLegal: false, underPromotionCap: false }
   }
@@ -126,6 +127,9 @@ async function saveRoster(tx: Prisma.TransactionClient, row: { id: string; updat
  *
  * His college row leaves the roster as his pro self arrives. Before 2026-12-23 both stayed, so he held two spots, and
  * the season roster never heard of him: he could be started and would have scored nothing.
+ *
+ * It leaves the season roster too, where Campus to Canton keeps its college players: next season's carry-over
+ * (lib/redraft/offseason/carryDynastyRosters.ts) copies every open row, so he would have stayed on the team for good.
  */
 function promoteRights(
   right: RightsRow,
@@ -152,7 +156,10 @@ function promoteRights(
       await applyRedraftRosterMoves(tx, {
         leagueId: right.leagueId,
         acquisitionType: 'college_promotion',
-        moves: [{ playerId: proId, fromRosterId: null, toRosterId: own.id }],
+        moves: [
+          { playerId: right.devyPlayerId, fromRosterId: own.id, toRosterId: null },
+          { playerId: proId, fromRosterId: null, toRosterId: own.id },
+        ],
         playerDataByRoster: new Map([[own.id, playerData]]),
       })
     }
@@ -182,6 +189,42 @@ export async function executePromotion(args: {
     return { ok: false, error: `Invalid state for promotion: ${right.state}` }
   }
   return promoteRights(right, args)
+}
+
+/**
+ * Commissioner: say which pro player a drafted prospect became. Stored on the rights, so his manager can promote him.
+ * The daily match never touches rights that already have one.
+ */
+export async function setProMatch(args: { leagueId: string; rightsId: string; proPlayerId: string }): Promise<Outcome> {
+  const right = await prisma.devyRights.findUnique({ where: { id: args.rightsId } })
+  if (!right || right.leagueId !== args.leagueId) return { ok: false, error: 'Rights not found' }
+  const open: string[] = [DEVY_LIFECYCLE_STATE.PROMOTION_ELIGIBLE, DEVY_LIFECYCLE_STATE.DRAFTED_RIGHTS_HELD]
+  if (!open.includes(right.state)) return { ok: false, error: 'He is not waiting to be promoted' }
+
+  return inLeague(args.leagueId, async (tx) => {
+    const other = await tx.devyRights.findFirst({
+      where: { leagueId: args.leagueId, id: { not: right.id }, promotedProPlayerId: args.proPlayerId },
+      select: { id: true },
+    })
+    if (other) throw new PromotionRefused('Another prospect in this league is already matched to that player.')
+    const rosters = await leagueRosters(tx, args.leagueId)
+    if (rosters.some((r) => rosterContainsPlayer(r.playerData, args.proPlayerId))) {
+      throw new PromotionRefused('That player is already on a team in this league.')
+    }
+    const saved = await tx.devyRights.updateMany({
+      where: { id: right.id, leagueId: args.leagueId, rosterId: right.rosterId, state: right.state },
+      data: { state: DEVY_LIFECYCLE_STATE.PROMOTION_ELIGIBLE, promotedProPlayerId: args.proPlayerId },
+    })
+    if (!saved.count) throw new PromotionRefused('These rights just changed. Try again.')
+    await appendDevyLifecycleEvent({
+      leagueId: args.leagueId,
+      eventType: 'commissioner_override',
+      rosterId: right.rosterId,
+      devyPlayerId: right.devyPlayerId,
+      proPlayerId: args.proPlayerId,
+      payload: { action: 'pro_match', rightsId: right.id, from: right.state, replaced: right.promotedProPlayerId },
+    }, tx)
+  })
 }
 
 /**
@@ -242,16 +285,29 @@ export async function revokePromotion(args: { leagueId: string; rightsId: string
           where: { id: right.devyPlayerId },
           select: { name: true, position: true, school: true },
         })
-        await saveRoster(tx, own, withCollegePlayerRestored(own.playerData, proId, {
+        const playerData = withCollegePlayerRestored(own.playerData, proId, {
           id: right.devyPlayerId,
           name: college?.name ?? null,
           position: college?.position ?? null,
           team: college?.school ?? null,
-        }))
+        })
+        await saveRoster(tx, own, playerData)
+        // Back on the season roster only in a league that had him there: a Devy league keeps no college rows.
+        const hadRow = await tx.redraftRosterPlayer.findFirst({
+          where: { playerId: right.devyPlayerId, roster: { leagueId: args.leagueId } },
+          select: { id: true },
+        })
         await applyRedraftRosterMoves(tx, {
           leagueId: args.leagueId,
           acquisitionType: 'college_promotion',
-          moves: [{ playerId: proId, fromRosterId: own.id, toRosterId: null }],
+          moves: [
+            { playerId: proId, fromRosterId: own.id, toRosterId: null },
+            ...(hadRow ? [{ playerId: right.devyPlayerId, fromRosterId: null, toRosterId: own.id }] : []),
+          ],
+          playerDataByRoster: new Map([[own.id, playerData]]),
+          playerMeta: new Map([[right.devyPlayerId, {
+            playerName: college?.name ?? right.devyPlayerId, position: college?.position ?? 'UNK', team: college?.school ?? null,
+          }]]),
         })
       }
     }

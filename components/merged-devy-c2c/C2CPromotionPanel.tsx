@@ -1,170 +1,207 @@
 'use client'
 
 /**
- * PROMPT 3: C2C promotion center. Lists promotion-eligible rights; manager can promote with pro player id.
- * Shows banner when roster is illegal (full).
+ * My Team, Campus to Canton: the college players who reached the pros, each with the pro player he was matched to and
+ * one Promote button. Nothing is shown when nobody is waiting.
+ *
+ * A manager never picks the player: the match is made by id every day (lib/devy/graduationSweep.ts). A commissioner can
+ * correct it here by searching a name, and the correction is saved, so the manager sees it too.
  */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { C2C_PROMOTION_COPY } from '@/lib/i18n/c2c-promotion-copy'
 
-interface EligibleItem {
+type Pro = { id: string; name: string; position: string | null; team: string | null }
+export type C2CPromotionRow = {
   rightsId: string
-  rosterId: string
-  platformUserId: string
-  devyPlayerId: string
-  devyPlayer: { name: string; position: string; school: string; draftEligibleYear: number | null } | null
-  promotedProPlayerId: string | null
-  seasonYear: number | null
+  teamName: string | null
+  mine: boolean
+  college: { name: string; position: string; school: string } | null
+  pro: Pro | null
+  blocked: 'full' | 'limit' | null
 }
+export type C2CPromotionData = { sport: 'NBA' | 'NFL'; commissioner: boolean; eligible: C2CPromotionRow[] }
 
-interface PromotionResponse {
-  eligible: EligibleItem[]
-  seasonYear: number
-  config: { promotionTiming: string; maxPromotionsPerYear: number | null } | null
-}
+const describe = (p: Pro) => [p.name, p.position, p.team].filter(Boolean).join(' · ')
+const SMALL_BUTTON = 'min-h-[44px] rounded-lg border border-[var(--line)] px-3 text-sm font-semibold text-[var(--text)] disabled:opacity-50'
 
-interface Props {
-  leagueId: string
-  rosterId?: string
-  isCommissioner?: boolean
-}
+export function C2CPromotionPanel({ leagueId, onPromoted }: { leagueId: string; onPromoted?: () => void }) {
+  const m = useMessages(C2C_PROMOTION_COPY)
+  const api = `/api/leagues/${encodeURIComponent(leagueId)}/merged-devy-c2c/promotion`
+  const [data, setData] = useState<C2CPromotionData | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [choosing, setChoosing] = useState<string | null>(null)
+  const [note, setNote] = useState<{ bad: boolean; text: string } | null>(null)
 
-export function C2CPromotionPanel({ leagueId, rosterId }: Props) {
-  const [data, setData] = useState<PromotionResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [promoting, setPromoting] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const load = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const res = await fetch(api, { cache: 'no-store', signal })
+      if (!res.ok) throw new Error()
+      const json = (await res.json()) as C2CPromotionData
+      if (signal?.aborted) return
+      setData(json)
+      setFailed(false)
+    } catch {
+      if (!signal?.aborted) setFailed(true)
+    }
+  }, [api])
 
   useEffect(() => {
-    let active = true
-    async function fetchEligible() {
+    const controller = new AbortController()
+    void load(controller.signal)
+    return () => controller.abort()
+  }, [load])
+
+  const send = async (method: 'POST' | 'PATCH', body: object) => {
+    const res = await fetch(api, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
+    const json = (await res?.json().catch(() => null)) as { code?: string } | null
+    return { ok: Boolean(res?.ok), code: json?.code }
+  }
+
+  const promote = async (row: C2CPromotionRow) => {
+    if (!row.pro || busy) return
+    setBusy(row.rightsId)
+    setNote(null)
+    const { ok, code } = await send('POST', { rightsId: row.rightsId, promotedProPlayerId: row.pro.id })
+    setNote({
+      bad: !ok,
+      text: ok ? m.promoted(row.pro.name) : code === 'full' ? m.full : code === 'limit' ? m.limit : code === 'not_matched' ? m.notMatched : m.notPromoted,
+    })
+    // Read again either way: one promotion can fill the last spot, and a refusal means this list was out of date.
+    await load()
+    setBusy(null)
+    if (ok) onPromoted?.()
+  }
+
+  const match = async (row: C2CPromotionRow, pro: Pro) => {
+    setBusy(row.rightsId)
+    setNote(null)
+    const { ok } = await send('PATCH', { rightsId: row.rightsId, proPlayerId: pro.id })
+    setNote({ bad: !ok, text: ok ? m.matchSaved(pro.name) : m.matchNotSaved })
+    if (ok) {
+      setChoosing(null)
+      await load()
+    }
+    setBusy(null)
+  }
+
+  if (!data) {
+    return failed ? (
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4 text-sm text-[var(--text2)]" role="alert">
+        {m.notLoaded}
+        <button type="button" className={SMALL_BUTTON} onClick={() => void load()}>{m.retry}</button>
+      </div>
+    ) : null
+  }
+  if (!data.eligible.length && !note) return null
+
+  const { sport, commissioner } = data
+  const mine = data.eligible.filter((r) => r.mine)
+  const others = data.eligible.filter((r) => !r.mine)
+
+  const renderRow = (row: C2CPromotionRow) => {
+    const name = row.college?.name ?? row.pro?.name ?? m.collegePlayer
+    return (
+      <li key={row.rightsId} className="border-t border-[var(--line)] px-3 py-3 first:border-t-0">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div className="min-w-0 flex-1 basis-[180px]">
+            <p className="break-words text-[15px] font-semibold text-[var(--text)]">{name}</p>
+            <p className="break-words text-xs text-[var(--muted)]">
+              {[row.college?.position, row.college?.school, row.mine ? null : row.teamName].filter(Boolean).join(' · ')}
+            </p>
+            <p className="mt-1 break-words text-sm text-[var(--text2)]">{row.pro ? m.matched(sport, describe(row.pro)) : m.unmatched(sport)}</p>
+            {row.blocked ? <p className="mt-1 text-sm text-[var(--warn)]">{row.blocked === 'full' ? m.full : m.limit}</p> : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {commissioner ? (
+              <button type="button" disabled={Boolean(busy)} aria-expanded={choosing === row.rightsId} className={SMALL_BUTTON}
+                onClick={() => setChoosing(choosing === row.rightsId ? null : row.rightsId)}>
+                {choosing === row.rightsId ? m.cancel : row.pro ? m.change : m.choose}
+              </button>
+            ) : null}
+            {row.pro && !row.blocked ? (
+              <button type="button" disabled={Boolean(busy)} aria-label={m.promoteName(name)}
+                className="min-h-[44px] rounded-lg bg-[var(--good)] px-5 text-sm font-bold text-[var(--accent-ink)] disabled:opacity-50"
+                onClick={() => void promote(row)}>
+                {busy === row.rightsId && choosing !== row.rightsId ? m.promoting : m.promote}
+              </button>
+            ) : null}
+          </div>
+        </div>
+        {choosing === row.rightsId ? <MatchPicker api={api} label={m.chooseFor(name, sport)} disabled={Boolean(busy)} onPick={(pro) => void match(row, pro)} /> : null}
+      </li>
+    )
+  }
+
+  const LIST = 'rounded-lg border border-[var(--line)] bg-[var(--surface2)]'
+  return (
+    <section className="mb-3 space-y-3 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3 sm:p-4" data-testid="c2c-promotion-panel" aria-labelledby="c2c-promotion-title">
+      <div>
+        <h3 id="c2c-promotion-title" className="text-[15px] font-bold text-[var(--text)]">{m.title}</h3>
+        {data.eligible.length ? <p className="mt-0.5 text-sm text-[var(--text2)]">{m.intro(sport)}</p> : null}
+      </div>
+      <p role="status" aria-live="polite" className={note ? `text-sm ${note.bad ? 'text-[var(--bad)]' : 'text-[var(--good)]'}` : 'sr-only'}>{note?.text ?? ''}</p>
+      {mine.length ? <ul className={LIST}>{mine.map(renderRow)}</ul> : null}
+      {others.length ? (
+        <>
+          <p className="text-xs font-semibold text-[var(--muted)]">{m.otherTeams}</p>
+          <ul className={LIST}>{others.map(renderRow)}</ul>
+        </>
+      ) : null}
+    </section>
+  )
+}
+
+/** A commissioner types a name and taps the player. */
+function MatchPicker({ api, label, disabled, onPick }: { api: string; label: string; disabled: boolean; onPick: (pro: Pro) => void }) {
+  const m = useMessages(C2C_PROMOTION_COPY)
+  const [query, setQuery] = useState('')
+  const [found, setFound] = useState<Pro[] | null>(null)
+  const [failed, setFailed] = useState(false)
+  const q = query.trim()
+
+  useEffect(() => {
+    setFound(null)
+    setFailed(false)
+    if (q.length < 2) return
+    const controller = new AbortController()
+    const timer = setTimeout(async () => {
       try {
-        const url = new URL(`/api/leagues/${encodeURIComponent(leagueId)}/merged-devy-c2c/promotion`, window.location.origin)
-        if (rosterId) url.searchParams.set('rosterId', rosterId)
-        const res = await fetch(url.toString(), { cache: 'no-store' })
-        if (!active) return
-        if (!res.ok) {
-          setError(res.status === 404 ? 'Not found' : 'Failed to load')
-          setLoading(false)
-          return
-        }
-        const json = await res.json()
-        setData(json)
+        const res = await fetch(`${api}?search=${encodeURIComponent(q)}`, { cache: 'no-store', signal: controller.signal })
+        if (!res.ok) throw new Error()
+        const json = (await res.json()) as { players: Pro[] }
+        if (!controller.signal.aborted) setFound(json.players)
       } catch {
-        if (active) setError('Failed to load')
-      } finally {
-        if (active) setLoading(false)
+        if (!controller.signal.aborted) setFailed(true)
       }
-    }
-    fetchEligible()
-    return () => { active = false }
-  }, [leagueId, rosterId])
-
-  const handlePromote = async (rightsId: string, promotedProPlayerId: string) => {
-    setPromoting(rightsId)
-    setError(null)
-    try {
-      const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/merged-devy-c2c/promotion`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rightsId, promotedProPlayerId, addToRoster: true }),
-      })
-      const json = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        setError((json as { error?: string }).error ?? 'Promotion failed')
-        return
-      }
-      setData((prev) =>
-        prev
-          ? { ...prev, eligible: prev.eligible.filter((e) => e.rightsId !== rightsId) }
-          : null
-      )
-    } finally {
-      setPromoting(null)
-    }
-  }
-
-  if (loading) {
-    return (
-      <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-        <h3 className="text-sm font-medium text-white">Promotion center</h3>
-        <p className="mt-1 text-xs text-white/50">Loading…</p>
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-        <h3 className="text-sm font-medium text-white">Promotion center</h3>
-        <p className="mt-1 text-sm text-amber-400">{error}</p>
-      </div>
-    )
-  }
-
-  if (!data || data.eligible.length === 0) {
-    return (
-      <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-        <h3 className="text-sm font-medium text-white">Promotion center</h3>
-        <p className="mt-1 text-xs text-white/50">No promotion-eligible college assets. When your college players are drafted, they will appear here.</p>
-        <a
-          href={`/api/leagues/${encodeURIComponent(leagueId)}/merged-devy-c2c/audit?limit=20`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-2 inline-block text-xs text-cyan-300 hover:underline"
-        >
-          Audit timeline →
-        </a>
-      </div>
-    )
-  }
+    }, 250)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [api, q])
 
   return (
-    <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-      <h3 className="text-sm font-medium text-white">Promotion center</h3>
-      <p className="text-xs text-amber-200/90 mt-1">If your pro roster is full, create space before promoting. Illegal roster blocks promotion.</p>
-      <p className="mt-1 text-xs text-white/50">
-        Season {data.seasonYear}. {data.config?.maxPromotionsPerYear != null ? `Max ${data.config.maxPromotionsPerYear} promotions per year.` : 'No promotion cap.'}
+    <div className="mt-3">
+      <label className="block text-sm font-semibold text-[var(--text)]">
+        {label}
+        {/* 16px, so a phone does not zoom in when the box is tapped. */}
+        <input type="search" autoFocus autoComplete="off" value={query} onChange={(e) => setQuery(e.target.value)}
+          className="mt-1 block min-h-[44px] w-full rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 text-base font-normal text-[var(--text)]" />
+      </label>
+      <p role="status" className="mt-1 text-xs text-[var(--muted)]">
+        {q.length < 2 ? m.typeName : failed ? m.searchFailed : !found ? m.searching : found.length ? '' : m.noneFound}
       </p>
-      {error && <p className="mt-2 text-xs text-amber-400">{error}</p>}
-      <ul className="mt-3 space-y-2">
-        {data.eligible.map((e) => (
-          <li key={e.rightsId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/5 p-2 text-sm">
-            <span className="text-white">
-              {e.devyPlayer?.name ?? e.devyPlayerId} ({e.devyPlayer?.position ?? '—'})
-              {e.devyPlayer?.school && ` · ${e.devyPlayer.school}`}
-            </span>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                placeholder="Pro player ID"
-                className="w-32 rounded border border-white/20 bg-black/20 px-2 py-1 text-white placeholder:text-white/40"
-                id={`pro-${e.rightsId}`}
-              />
-              <button
-                type="button"
-                disabled={!!promoting}
-                className="rounded bg-emerald-600 px-2 py-1 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
-                onClick={() => {
-                  const input = document.getElementById(`pro-${e.rightsId}`) as HTMLInputElement
-                  const id = input?.value?.trim()
-                  if (id) handlePromote(e.rightsId, id)
-                }}
-              >
-                {promoting === e.rightsId ? 'Promoting…' : 'Promote'}
+      {found?.length ? (
+        <ul className="mt-1 max-h-[264px] overflow-y-auto rounded-lg border border-[var(--line)] bg-[var(--surface)]">
+          {found.map((pro) => (
+            <li key={pro.id} className="border-t border-[var(--line)] first:border-t-0">
+              <button type="button" disabled={disabled} onClick={() => onPick(pro)} className="min-h-[44px] w-full break-words px-3 py-2 text-left text-sm text-[var(--text)] disabled:opacity-50">
+                {describe(pro)}
               </button>
-            </div>
-          </li>
-        ))}
-      </ul>
-      <a
-        href={`/api/leagues/${encodeURIComponent(leagueId)}/merged-devy-c2c/audit?limit=30`}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="mt-3 inline-block text-xs text-cyan-300 hover:underline"
-      >
-        Audit timeline →
-      </a>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   )
 }

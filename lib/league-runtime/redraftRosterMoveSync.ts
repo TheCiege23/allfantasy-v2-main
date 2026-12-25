@@ -50,6 +50,8 @@ export interface PlanRedraftRosterMoveInput {
   acquisitionType: string
   /** The rosters' `playerData` AFTER the move, keyed by generic `Roster.id`, for the slot rule. */
   playerDataByRoster?: ReadonlyMap<string, unknown>
+  /** Who a joining player is, when the caller knows and our player rows cannot say: a college player by his devy id. */
+  playerMeta?: ReadonlyMap<string, PlayerMeta>
 }
 
 type PlayerMeta = { playerName: string; position: string; team: string | null }
@@ -248,7 +250,7 @@ export async function planRedraftRosterMoveWrites(
       continue
     }
 
-    const meta = await resolvePlayerMeta(db, sport, move.playerId)
+    const meta = input.playerMeta?.get(move.playerId) ?? await resolvePlayerMeta(db, sport, move.playerId)
     writes.push(db.redraftRosterPlayer.create({
       data: {
         rosterId: toRedraft,
