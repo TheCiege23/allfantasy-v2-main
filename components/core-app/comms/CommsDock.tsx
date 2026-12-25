@@ -8,11 +8,16 @@ import { messagesFor } from '@/lib/i18n/messages'
 import { coreWidgetsMessages } from '@/lib/core-app/messages/coreWidgets'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import dynamic from 'next/dynamic'
+import { useMessages } from '@/components/i18n/useMessages'
+import { chatWindowMessages } from '@/lib/core-app/messages/chatActivity'
 import type { CommsLeague, CommsTab } from './CommsDrawer'
 import '@/components/core-app/af-comms.css'
+function OpeningChat() {
+  return <div className="af-cm-loading" role="status">{useMessages(chatWindowMessages).openingChat}</div>
+}
 const CommsDrawer = dynamic(() => import('./CommsDrawer'), {
   ssr: false,
-  loading: () => <div className="af-cm-loading" role="status">Opening chat…</div>,
+  loading: OpeningChat,
 })
 const SupportModal = dynamic(() => import('@/components/core-app/support/SupportModal'), { ssr: false })
 import { useDraggableLauncher } from './useDraggableLauncher'
@@ -283,7 +288,7 @@ export function CommsDock({
               ? m.commsDockMentions(badge.mentions, badge.unread)
               : badge.unread > 0
                 ? m.commsDockUnread(badge.unread)
-                : coreUiCopy('Open communications', language)
+                : messagesFor(chatWindowMessages, language).openCommunications
           }
         >
           {/*

@@ -10,7 +10,11 @@ import {
 } from '@/lib/chimmy/tradeScenarioTypes'
 import { tradePickBasis } from '@/lib/chimmy/sharedTradeReviewText'
 import { tradeDecisionRecommendation } from '@/lib/chimmy/tradeDecisionRecommendation'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { chimmyScenarioMessages } from '@/lib/core-app/messages/chimmyScenario'
+import { tradeReasonText } from '@/lib/chimmy/tradeReasonText'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
+import { messagesFor } from '@/lib/i18n/messages'
 
 /**
  * A scenario's before/after, rendered under the answer that discussed it — a trade, a waiver
@@ -40,15 +44,22 @@ function fmt(n: number | null | undefined, digits: number): string {
   return n == null ? '—' : n.toLocaleString(getAppIntlLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits })
 }
 
-const unitLabel = (unit: string | undefined, week?: number) =>
+type ScenarioMessages = (typeof chimmyScenarioMessages)['en']
+
+function useScenarioMessages(): { m: ScenarioMessages; language: string } {
+  const { language } = useOptionalLanguage()
+  return { m: messagesFor(chimmyScenarioMessages, language), language }
+}
+
+const unitLabel = (m: ScenarioMessages, unit: string | undefined, week?: number) =>
   !unit
     ? null
     : unit === 'projected_points_per_game'
-      ? 'pts / game'
+      ? m.ptsPerGame
       : unit === LEAGUE_WEEK_UNIT
         ? week != null
-          ? `league pts, wk ${week}`
-          : 'league pts, this week'
+          ? m.leaguePtsWk(week)
+          : m.leaguePtsThisWeek
         : unit.replace(/_/g, ' ')
 
 function Delta({ value, digits }: { value: number | null; digits: number }) {
@@ -63,21 +74,22 @@ function Delta({ value, digits }: { value: number | null; digits: number }) {
 }
 
 function UnfilledNote({ slots }: { slots: string[] }) {
+  const { m } = useScenarioMessages()
   if (slots.length === 0) return null
   return (
     <p className="af-cm-scn-note" data-testid="chimmy-scenario-unfilled">
-      Totals leave out {slots.join(', ')}: nobody who can fill {slots.length === 1 ? 'that slot' : 'those slots'} has a
-      projection under your league’s scoring.
+      {m.unfilled(slots.join(', '), slots.length)}
     </p>
   )
 }
 
-function PlayoffRow({ reason, what }: { reason: string; what: string }) {
+function PlayoffRow({ reason, what }: { reason: string; what: 'notComputedTrade' | 'notComputedMove' | 'notComputedLineup' }) {
+  const { m } = useScenarioMessages()
   return (
     <tr data-row="playoff">
-      <th scope="row">Playoff odds</th>
+      <th scope="row">{m.playoffOdds}</th>
       <td colSpan={3} className="af-cm-scn-na" title={reason}>
-        Not computed for a hypothetical {what}
+        {m[what]}
       </td>
     </tr>
   )
@@ -90,7 +102,8 @@ export function ChimmyScenarioCard({ scenario }: { scenario: ReadyChimmyScenario
 }
 
 function TradeScenarioCard({ scenario }: { scenario: ReadyTradeScenario }) {
-  const unit = unitLabel(scenario.lineup?.unit, scenario.lineupWeek ?? undefined)
+  const { m, language } = useScenarioMessages()
+  const unit = unitLabel(m, scenario.lineup?.unit, scenario.lineupWeek ?? undefined)
   const season = scenario.leagueAdvice?.you?.season
   const playoff = season?.currentPlayoffPct != null
     ? { before: season.currentPlayoffPct, after: season.offerPlayoffPct ?? null }
@@ -102,17 +115,17 @@ function TradeScenarioCard({ scenario }: { scenario: ReadyTradeScenario }) {
   return (
     <div className="af-cm-scn" data-testid="chimmy-scenario" data-kind="trade">
       <div className="af-cm-verdict" data-verdict={verdict}>
-        <span className="af-cm-verdict-label">Chimmy’s recommendation</span>
-        <strong>{verdict}</strong>
-        <p>{reason}</p>
+        <span className="af-cm-verdict-label">{m.recommendation}</span>
+        <strong>{m[verdict]}</strong>
+        <p>{tradeReasonText(reason, language)}</p>
       </div>
-      <div className="af-cm-scn-title">Trade scenario · with {scenario.partnerTeamName}</div>
+      <div className="af-cm-scn-title">{m.withPartner(scenario.partnerTeamName)}</div>
       <div className="af-cm-scn-sides">
-        {[{ title: 'You give', players: scenario.give }, { title: 'You receive', players: scenario.get }].map(side => (
+        {[{ title: m.give, players: scenario.give }, { title: m.receive, players: scenario.get }].map(side => (
           <section className="af-cm-scn-side" key={side.title} aria-label={side.title}>
             <h3 className="af-cm-scn-label">{side.title}</h3>
             <ul className="af-cm-trade-assets">{side.players.map(p => <li key={p.playerId}>
-              <span className="af-cm-asset-icon" aria-hidden>{p.playerId.startsWith('pick:') ? 'PICK' : p.position ?? '•'}</span>
+              <span className="af-cm-asset-icon" aria-hidden>{p.playerId.startsWith('pick:') ? m.pick : p.position ?? '•'}</span>
               <span><strong>{p.name}</strong>{p.position ? <small>{p.position}</small> : null}</span>
             </li>)}</ul>
           </section>
@@ -123,15 +136,15 @@ function TradeScenarioCard({ scenario }: { scenario: ReadyTradeScenario }) {
         <thead>
           <tr>
             <th scope="col" />
-            <th scope="col">Before</th>
-            <th scope="col">After</th>
-            <th scope="col">Change</th>
+            <th scope="col">{m.before}</th>
+            <th scope="col">{m.after}</th>
+            <th scope="col">{m.change}</th>
           </tr>
         </thead>
         <tbody>
           <tr data-row="value">
             <th scope="row">
-              Value{scenario.value.grade ? <span className="af-cm-scn-grade"> · {scenario.value.grade}</span> : null}
+              {m.value}{scenario.value.grade ? <span className="af-cm-scn-grade"> · {scenario.value.grade}</span> : null}
             </th>
             {/* "Before" is what you hold (and send); "after" is what you would hold instead. */}
             <td className="af-num">{fmt(scenario.value.given, 0)}</td>
@@ -142,25 +155,24 @@ function TradeScenarioCard({ scenario }: { scenario: ReadyTradeScenario }) {
           </tr>
           <LineupRow lineup={scenario.lineup} unavailable={scenario.lineupUnavailable} unit={unit} />
           {playoff ? <tr data-row="playoff">
-            <th scope="row">Playoff estimate</th><td>{fmt(playoff.before, 1)}%</td>
-            {playoff.after == null ? <td colSpan={2} className="af-cm-scn-na">Offer estimate unavailable</td>
+            <th scope="row">{m.playoffEstimate}</th><td>{fmt(playoff.before, 1)}%</td>
+            {playoff.after == null ? <td colSpan={2} className="af-cm-scn-na">{m.offerUnavailable}</td>
               : <><td>{fmt(playoff.after, 1)}%</td><td><Delta value={playoff.after - playoff.before} digits={1} /> pp</td></>}
-          </tr> : <PlayoffRow reason={playoffBasis ?? 'No eligible playoff scenario was computed.'} what="trade" />}
-          {scenario.depthChanges?.map(d => <tr key={d.position}><th scope="row">{d.position} depth</th><td>{d.before}</td><td>{d.after}</td><td><Delta value={d.after - d.before} digits={0} /></td></tr>)}
+          </tr> : <PlayoffRow reason={playoffBasis ?? m.noPlayoffScenario} what="notComputedTrade" />}
+          {scenario.depthChanges?.map(d => <tr key={d.position}><th scope="row">{m.depth(d.position)}</th><td>{d.before}</td><td>{d.after}</td><td><Delta value={d.after - d.before} digits={0} /></td></tr>)}
         </tbody>
       </table>
       <details className="af-cm-scn-assumptions">
-        <summary>Scoring basis and limitations</summary>
-        <p>{scenario.value.basis ?? 'Your league value chart'}</p>
+        <summary>{m.basis}</summary>
+        <p>{scenario.value.basis ?? m.yourChart}</p>
         {playoffBasis && <p>{playoffBasis}</p>}
         {scenario.value.pickEvidence?.map((note, i) => <p key={i}>{note}</p>)}
-        {tradePickBasis(scenario) === 'round' && <p>Pick values use round averages when a more specific draft slot is unavailable.</p>}
+        {tradePickBasis(scenario) === 'round' && <p>{m.roundAverages}</p>}
       </details>
 
       {scenario.value.coverageStatus !== 'complete' ? (
         <p className="af-cm-scn-note" data-testid="chimmy-scenario-coverage">
-          Value is {scenario.value.coverageStatus}: only {Math.round(scenario.value.coveragePct)}% of the assets could be
-          priced.
+          {(scenario.value.coverageStatus === 'partial' ? m.coveragePartial : m.coverageBlocked)(Math.round(scenario.value.coveragePct))}
         </p>
       ) : null}
     </div>
@@ -176,9 +188,10 @@ function LineupRow({
   unavailable: string | null
   unit: string | null
 }) {
+  const { m } = useScenarioMessages()
   return (
     <tr data-row="lineup">
-      <th scope="row">Starting lineup{unit ? <span className="af-cm-scn-unit"> ({unit})</span> : null}</th>
+      <th scope="row">{m.lineup}{unit ? <span className="af-cm-scn-unit"> ({unit})</span> : null}</th>
       {lineup ? (
         <>
           <td className="af-num">{fmt(lineup.before, 1)}</td>
@@ -189,7 +202,7 @@ function LineupRow({
         </>
       ) : (
         <td colSpan={3} className="af-cm-scn-na" title={unavailable ?? undefined}>
-          Not computed{unavailable ? ` — ${unavailable}` : ''}
+          {m.notComputed(unavailable)}
         </td>
       )}
     </tr>
@@ -197,28 +210,29 @@ function LineupRow({
 }
 
 function WaiverScenarioCard({ scenario }: { scenario: ReadyWaiverScenario }) {
+  const { m } = useScenarioMessages()
   const wk = scenario.week.week
-  const unit = unitLabel(LEAGUE_WEEK_UNIT, wk)
-  const pts = (p: { points: number | null }) => (p.points == null ? `no wk ${wk} projection` : `${fmt(p.points, 1)} wk ${wk}`)
+  const unit = unitLabel(m, LEAGUE_WEEK_UNIT, wk)
+  const pts = (p: { points: number | null }) => (p.points == null ? m.noProjection(wk) : m.ptsWk(fmt(p.points, 1), wk))
   return (
     <div className="af-cm-scn" data-testid="chimmy-scenario" data-kind="waiver">
       <div className="af-cm-scn-title">
-        Waiver scenario{scenario.source === 'engine_top_claim' ? ' · the waiver engine’s top claim' : ''}
+        {m.waiverTitle}{scenario.source === 'engine_top_claim' ? m.waiverTopClaim : ''}
       </div>
       <div className="af-cm-scn-sides">
         <span className="af-cm-scn-side">
-          <span className="af-cm-scn-label">Add</span> {label(scenario.add)}
+          <span className="af-cm-scn-label">{m.add}</span> {label(scenario.add)}
           <span className="af-cm-scn-unit af-num"> · {pts(scenario.add)}</span>
         </span>
         <span className="af-cm-scn-side">
-          <span className="af-cm-scn-label">Drop</span>{' '}
+          <span className="af-cm-scn-label">{m.drop}</span>{' '}
           {scenario.drop ? (
             <>
               {label(scenario.drop)}
               <span className="af-cm-scn-unit af-num"> · {pts(scenario.drop)}</span>
             </>
           ) : (
-            'nobody named'
+            m.nobody
           )}
         </span>
       </div>
@@ -227,32 +241,29 @@ function WaiverScenarioCard({ scenario }: { scenario: ReadyWaiverScenario }) {
         <thead>
           <tr>
             <th scope="col" />
-            <th scope="col">Before</th>
-            <th scope="col">After</th>
-            <th scope="col">Change</th>
+            <th scope="col">{m.before}</th>
+            <th scope="col">{m.after}</th>
+            <th scope="col">{m.change}</th>
           </tr>
         </thead>
         <tbody>
           <LineupRow lineup={scenario.lineup} unavailable={scenario.lineupUnavailable} unit={unit} />
-          <PlayoffRow reason={scenario.playoffOdds.reason} what="move" />
+          <PlayoffRow reason={scenario.playoffOdds.reason} what="notComputedMove" />
         </tbody>
       </table>
 
       <p className="af-cm-scn-note" data-testid="chimmy-scenario-one-week">
-        Week {wk} only, under your league’s scoring — the weeks after it are not in these numbers.
+        {m.oneWeek(wk)}
       </p>
       <UnfilledNote slots={scenario.unfilledSlots} />
       {scenario.engine && (scenario.engine.compositeScore != null || scenario.engine.faabBid != null) ? (
         <p className="af-cm-scn-note" data-testid="chimmy-scenario-engine">
-          Engine
-          {scenario.engine.compositeScore != null ? ` score ${Math.round(scenario.engine.compositeScore)}/100` : ''}
-          {scenario.engine.faabBid != null ? ` · suggested bid $${scenario.engine.faabBid}` : ''}. Whether the claim
-          succeeds is not modelled.
+          {m.engine(scenario.engine.compositeScore != null ? Math.round(scenario.engine.compositeScore) : null, scenario.engine.faabBid ?? null)}
         </p>
       ) : null}
       {scenario.rosterRoomUnchecked ? (
         <p className="af-cm-scn-note" data-testid="chimmy-scenario-room">
-          No drop named, so whether your roster has room was not checked.
+          {m.noDrop}
         </p>
       ) : null}
     </div>
@@ -260,25 +271,26 @@ function WaiverScenarioCard({ scenario }: { scenario: ReadyWaiverScenario }) {
 }
 
 function StartSitScenarioCard({ scenario }: { scenario: ReadyStartSitScenario }) {
+  const { m } = useScenarioMessages()
   const wk = scenario.week.week
-  const unit = unitLabel(scenario.unit, wk)
+  const unit = unitLabel(m, scenario.unit, wk)
   const [a, b] = scenario.options
   const pick = scenario.options.find((o) => o.playerId === scenario.startPlayerId) ?? null
   const verdict = scenario.contested
-    ? `Start ${pick?.name}`
+    ? m.start(pick?.name ?? '')
     : a.inBestLineup && b.inBestLineup
-      ? 'Both are in your best lineup — start both'
-      : 'Neither is in your best lineup'
+      ? m.startBoth
+      : m.startNeither
   return (
     <div className="af-cm-scn" data-testid="chimmy-scenario" data-kind="start_sit">
-      <div className="af-cm-scn-title">Start / sit · {verdict}</div>
+      <div className="af-cm-scn-title">{m.startSit(verdict)}</div>
       <table className="af-cm-scn-table">
         <thead>
           <tr>
             <th scope="col" />
-            <th scope="col">Wk {wk} pts</th>
-            <th scope="col">Best lineup</th>
-            <th scope="col">Lineup if started{unit ? ` (${unit})` : ''}</th>
+            <th scope="col">{m.wkPts(wk)}</th>
+            <th scope="col">{m.bestLineup}</th>
+            <th scope="col">{m.ifStarted(unit)}</th>
           </tr>
         </thead>
         <tbody>
@@ -286,31 +298,29 @@ function StartSitScenarioCard({ scenario }: { scenario: ReadyStartSitScenario })
             <tr key={o.playerId} data-row="option" data-pick={o.playerId === scenario.startPlayerId ? 'true' : undefined}>
               <th scope="row">{label(o)}</th>
               <td className="af-num">{fmt(o.points, 1)}</td>
-              <td>{o.inBestLineup ? 'In' : 'Out'}</td>
+              <td>{o.inBestLineup ? m.in : m.out}</td>
               <td className="af-num">{fmt(o.lineupIfStarted, 1)}</td>
             </tr>
           ))}
           {scenario.contested ? (
             <tr data-row="difference">
-              <th scope="row">Difference</th>
+              <th scope="row">{m.difference}</th>
               <td colSpan={2} />
               <td>
                 <Delta value={scenario.delta} digits={1} />
               </td>
             </tr>
           ) : null}
-          <PlayoffRow reason={scenario.playoffOdds.reason} what="lineup" />
+          <PlayoffRow reason={scenario.playoffOdds.reason} what="notComputedLineup" />
         </tbody>
       </table>
       <p className="af-cm-scn-note" data-testid="chimmy-scenario-not-modelled">
-        Week {wk} projections under your league’s scoring — weather, late injury news and game locks are not
-        modelled.
+        {m.notModelled(wk)}
       </p>
       <UnfilledNote slots={scenario.unfilledSlots} />
       {scenario.unpricedExcluded > 0 ? (
         <p className="af-cm-scn-note">
-          {scenario.unpricedExcluded} active player{scenario.unpricedExcluded === 1 ? '' : 's'} with no week {wk}
-          projection left out.
+          {m.leftOut(scenario.unpricedExcluded, wk)}
         </p>
       ) : null}
     </div>

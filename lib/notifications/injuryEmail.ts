@@ -1,5 +1,7 @@
 import 'server-only'
 
+import { injuryAlertMessages } from '@/lib/chimmy-alerts/injuryAlertMessages'
+import { messagesFor } from '@/lib/i18n/messages'
 import { renderNotificationEmail } from '@/lib/notifications/designedNotificationEmail'
 
 /**
@@ -46,33 +48,37 @@ function absolute(href: string, baseUrl: string | null | undefined): string {
 export function renderInjuryEmail(params: {
   alerts: InjuryEmailAlert[]
   baseUrl?: string | null
+  /** The manager's language, for the email's own words; the alerts arrive already worded. */
+  language?: string | null
 }): { subject: string; html: string } | null {
+  const m = messagesFor(injuryAlertMessages, params.language)
   const alerts = params.alerts.filter((a) => a.title?.trim())
   if (alerts.length === 0) return null
 
   const subject =
     alerts.length === 1
       ? alerts[0].title
-      : `${alerts.length} starters need a look before kickoff`
+      : m.emailSubjectMany(alerts.length)
 
   const sections = alerts.map((alert) => ({
     title: alert.leagueName ?? undefined,
     items: [{ title: alert.title, detail: alert.message, imageUrls: [alert.imageUrl] }],
     actions: alert.fixLinks?.map((link) => ({
-      label: link.label ?? `Fix your lineup in ${link.leagueName}`,
+      label: link.label ?? m.fixLineup(link.leagueName),
       href: absolute(link.href, params.baseUrl),
     })),
   }))
   if (sections.every((section) => !section.actions?.length)) {
-    sections[0]!.actions = [{ label: 'Open your lineups', href: `${params.baseUrl ?? ''}/core` }]
+    sections[0]!.actions = [{ label: m.openLineups, href: `${params.baseUrl ?? ''}/core` }]
   }
 
   const html = renderNotificationEmail({
-    category: 'Injury alert',
-    title: alerts.length === 1 ? 'A starter needs attention' : `${alerts.length} starters need attention`,
-    summary: 'From the injury feed and your current lineups.',
+    category: m.emailCategory,
+    title: m.emailTitle(alerts.length),
+    summary: m.emailSummary,
     sections,
     baseUrl: params.baseUrl,
+    language: params.language ?? undefined,
   })
 
   return { subject, html }

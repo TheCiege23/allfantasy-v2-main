@@ -3,6 +3,8 @@
 import { useState, useEffect } from "react"
 import { MessageCircle } from "lucide-react"
 import LeagueChatPanel from "@/components/chat/LeagueChatPanel"
+import { useMessages } from "@/components/i18n/useMessages"
+import { leagueChatPageMessages } from "@/lib/core-app/messages/leagueChatPage"
 
 type Props = {
   leagueId: string
@@ -21,6 +23,7 @@ export default function LeagueChatDock({
   isCommissioner,
   dynastyBackground = false,
 }: Props) {
+  const m = useMessages(leagueChatPageMessages)
   const [open, setOpen] = useState(false)
   const [name, setName] = useState(leagueName ?? "League")
 
@@ -40,17 +43,17 @@ export default function LeagueChatDock({
             background: "var(--panel)",
             color: "var(--text)",
           }}
-          aria-label="Open league chat"
+          aria-label={m.openChat}
         >
           <MessageCircle className="h-4 w-4" style={{ color: "var(--accent-cyan-strong)" }} />
-          <span className="hidden sm:inline">League Chat</span>
+          <span className="hidden sm:inline">{m.launcher}</span>
         </button>
       )}
       {open && (
         <div
           className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-40 w-[min(100vw-2rem,400px)] md:bottom-6 md:right-6 md:max-h-[calc(100vh-8rem)]"
           role="dialog"
-          aria-label="League chat"
+          aria-label={m.chat}
         >
           <LeagueChatPanel
             leagueId={leagueId}

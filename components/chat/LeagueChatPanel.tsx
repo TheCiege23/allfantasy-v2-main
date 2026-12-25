@@ -28,6 +28,8 @@ import { RedraftChatEventCard, RedraftChatPinnedScore } from "./RedraftChatEvent
 import type { DynastySeasonClock } from "@/lib/league-chat/dynastyChatSkin"
 import { useOptionalLanguage } from "@/components/i18n/LanguageProviderClient"
 import { DynastySeasonClockLine } from "./DynastyChatParts"
+import { useMessages } from "@/components/i18n/useMessages"
+import { leagueChatPageMessages } from "@/lib/core-app/messages/leagueChatPage"
 
 /**
  * The league page's chat: League chat · Messages · Chimmy.
@@ -80,12 +82,23 @@ type Props = {
   pinnedMatchup?: PinnedMatchupInput | null
 }
 
+type PageMessages = (typeof leagueChatPageMessages)["en"]
+
+/** The hover text for a room in the channel strip. */
+const ABOUT = {
+  general: "aboutGeneral",
+  "trash-talk": "aboutTrash-talk",
+  trades: "aboutTrades",
+  waivers: "aboutWaivers",
+  graveyard: "aboutGraveyard",
+} as const satisfies Record<LeagueChatChannelId, keyof PageMessages>
+
 /** Redraft league events (lib/league-chat/redraftChatEvents.ts): authorless notices → cards, Chimmy's → framed bubbles. */
 function renderRedraftEvent(m: ChatListMessage) {
   const event = readRedraftChatEvent(m)
   return event && event.presentation === "card" ? <RedraftChatEventCard event={event} createdAt={m.createdAt} /> : null
 }
-function renderTournamentReport(m: ChatListMessage) {
+function renderTournamentReport(m: ChatListMessage, words: PageMessages) {
   if (m.messageType !== 'scoring_notice' || typeof m.metadata?.reportId !== 'string' || typeof m.metadata.tournamentId !== 'string' ||
     !Array.isArray(m.metadata.managerHighlights)) return null
   const card = renderRedraftEvent(m)
@@ -101,7 +114,7 @@ function renderTournamentReport(m: ChatListMessage) {
   const href = typeof stage === 'number' && Number.isInteger(stage) && stage >= 1 && stage <= 3 &&
     typeof period === 'number' && Number.isInteger(period) && period > 0 && period <= 999999
     ? seasonWeeklyStandingsPath(tournamentId, stage, period) : null
-  return <div>{card}{href && <Link href={href} className="inline-flex min-h-11 items-center px-3 text-sm underline">View weekly standings</Link>}{highlights.length > 0 && <ul className="flex flex-wrap gap-2 px-3 py-1 text-xs" aria-label="Weekly scoring leaders">
+  return <div>{card}{href && <Link href={href} className="inline-flex min-h-11 items-center px-3 text-sm underline">{words.weeklyStandings}</Link>}{highlights.length > 0 && <ul className="flex flex-wrap gap-2 px-3 py-1 text-xs" aria-label={words.weeklyLeaders}>
     {highlights.map(({ name, avatarUrl }, index) => <li key={index} className="flex items-center gap-1">
       <img src={avatarUrl} alt="" width={20} height={20} loading="lazy" referrerPolicy="no-referrer" className="h-5 w-5 rounded-full object-cover" />
       {name}
@@ -114,18 +127,18 @@ function redraftEventKind(m: ChatListMessage): string | null {
   return event && event.presentation === "bubble" ? event.kind : null
 }
 
-function buildDmChimmyPrompt(ask: ThreadAskChimmy): string {
+function buildDmChimmyPrompt(ask: ThreadAskChimmy, words: PageMessages): string {
   const lines = ask.recent.map((m) => `${m.name}: ${m.body}`).filter((line) => line.trim().length > 0)
   if (lines.length === 0) {
-    return "Help me with trade, waiver, and draft strategy based on this direct conversation."
+    return words.dmPrompt
   }
   return [
-    "Use this direct conversation as context and help with the best next fantasy move.",
+    words.dmPromptIntro,
     "",
-    "Recent messages:",
+    words.dmPromptRecent,
     ...lines,
     "",
-    "Give one clear recommendation and a backup option.",
+    words.dmPromptAsk,
   ].join("\n")
 }
 
@@ -144,6 +157,7 @@ export default function LeagueChatPanel({
 }: Props) {
   const { data: session } = useSession()
   const { t, language } = useOptionalLanguage()
+  const m = useMessages(leagueChatPageMessages)
   const { enabled: aiAssistantEnabled, loading: aiAvailabilityLoading } = useAIAssistantAvailability()
   const currentUserId = (session?.user as { id?: string } | undefined)?.id ?? null
   const searchParams = useSearchParams()
@@ -206,15 +220,15 @@ export default function LeagueChatPanel({
       source: "messages_dm_ai",
       conversationId: ask.threadId,
       privateMode: ask.threadType === "dm",
-      prompt: buildDmChimmyPrompt(ask),
+      prompt: buildDmChimmyPrompt(ask, m),
       strategyMode: "dm_chat_review",
     })
     setActiveTab("ai")
-  }, [])
+  }, [m])
 
   const tabs: { id: ChatTabId; label: string; icon: React.ReactNode }[] = [
-    { id: "league", label: "League Chat", icon: <Hash className="h-3.5 w-3.5" /> },
-    { id: "dm", label: "Messages", icon: <User2 className="h-3.5 w-3.5" /> },
+    { id: "league", label: m.tabLeague, icon: <Hash className="h-3.5 w-3.5" /> },
+    { id: "dm", label: m.tabMessages, icon: <User2 className="h-3.5 w-3.5" /> },
     { id: "ai", label: "Chimmy", icon: <Sparkles className="h-3.5 w-3.5" /> },
   ]
 
@@ -231,7 +245,7 @@ export default function LeagueChatPanel({
             }
           : { borderColor: "var(--border)", background: "var(--panel)" }
       }
-      aria-label="League chat"
+      aria-label={m.chat}
       data-testid="league-chat-panel"
       data-dynasty-background={dynastyBackground ? "true" : undefined}
     >
@@ -250,7 +264,7 @@ export default function LeagueChatPanel({
                 <DynastySeasonClockLine clock={dynastyClock} />
               ) : (
                 <p className="text-[11px]" style={{ color: "var(--dyn-faint,#9AA4B2)" }}>
-                  League chat · Messages · Chimmy
+                  {m.subtitle}
                 </p>
               )}
             </div>
@@ -260,7 +274,7 @@ export default function LeagueChatPanel({
               {leagueName}
             </p>
             <p className="text-[11px]" style={{ color: "var(--muted2)" }}>
-              {tribeSource ? `${tribeIcon ? `${tribeIcon.name} tribe chat` : "Tribe chat"} · Messages · Chimmy` : "League chat · Messages · Chimmy"}
+              {tribeSource ? m.tribeSubtitle(tribeIcon?.name ?? null) : m.subtitle}
             </p>
           </div>
           )}
@@ -276,8 +290,8 @@ export default function LeagueChatPanel({
               onClick={() => setBroadcastOpen(true)}
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold"
               style={{ borderColor: "var(--border)", color: "var(--accent-amber-strong)" }}
-              title="Send to @everyone"
-              aria-label="Send to @everyone"
+              title={m.sendEveryone}
+              aria-label={m.sendEveryone}
               data-testid="composer-broadcast-open"
             >
               <Megaphone className="h-4 w-4" />
@@ -290,7 +304,7 @@ export default function LeagueChatPanel({
               onClick={onClose}
               className="shrink-0 rounded-lg border p-1.5"
               style={{ borderColor: "var(--border)", background: "var(--panel2)", color: "var(--muted)" }}
-              aria-label="Close chat"
+              aria-label={m.closeChat}
             >
               <X className="h-4 w-4" />
             </button>
@@ -326,14 +340,14 @@ export default function LeagueChatPanel({
       </div>
 
       {channels && !tribeSource && (activeTab === "league" || activeTab === "ai") ? (
-        <nav className="lcc-strip" aria-label="Chat channels" data-testid="league-chat-channels">
+        <nav className="lcc-strip" aria-label={m.channels} data-testid="league-chat-channels">
           {leagueChatChannelsFor({ guillotine }).map((c) => (
             <button
               key={c.id}
               type="button"
               className="lcc-chip"
               aria-pressed={activeTab === "league" && channel === c.id}
-              title={c.description}
+              title={m[ABOUT[c.id]]}
               onClick={() => {
                 setChannel(c.id)
                 setActiveTab("league")
@@ -344,7 +358,7 @@ export default function LeagueChatPanel({
                 t(`dynastyChat.channel.${c.id}`)
               ) : (
                 <>
-                  <span aria-hidden>#</span> {c.id}
+                  <span aria-hidden>#</span> {m[c.id]}
                 </>
               )}
             </button>
@@ -353,7 +367,7 @@ export default function LeagueChatPanel({
             type="button"
             className="lcc-chip lcc-chimmy"
             aria-pressed={activeTab === "ai"}
-            title="Chimmy, the AF assistant — private to you"
+            title={m.aboutChimmy}
             onClick={() => setActiveTab("ai")}
             data-testid="league-chat-channel-chimmy"
           >
@@ -363,7 +377,7 @@ export default function LeagueChatPanel({
       ) : null}
       {channels && guillotine && !tribeSource && activeTab === "league" && channel === "graveyard" ? (
         <p className="px-3 pt-1 text-[12px]" style={{ color: "var(--muted2)" }} data-testid="league-chat-graveyard-note">
-          The chopped managers&rsquo; room. Everyone can read it; only a manager whose team has been chopped can post.
+          {m.graveyardNote}
         </p>
       ) : null}
 
@@ -378,7 +392,7 @@ export default function LeagueChatPanel({
             surface="page"
             source={tribeSource}
             channel={channels && !tribeSource ? channel : null}
-            renderEvent={message => renderTournamentReport(message) ?? (redraftSport && !tribeSource ? renderRedraftEvent(message) : null)}
+            renderEvent={message => renderTournamentReport(message, m) ?? (redraftSport && !tribeSource ? renderRedraftEvent(message) : null)}
             eventKindFor={redraftSport && !tribeSource ? redraftEventKind : undefined}
             dynasty={dynastyBackground}
           />
@@ -387,7 +401,7 @@ export default function LeagueChatPanel({
 
       {activeTab === "dm" ? (
         <div className="af-cm af-cm-embed" data-mode="embed" data-testid="league-chat-messages">
-          <div className="af-cm-kindswitch" role="group" aria-label="Conversations">
+          <div className="af-cm-kindswitch" role="group" aria-label={m.conversations}>
             <button
               type="button"
               className="af-cm-draft-toggle"
@@ -395,7 +409,7 @@ export default function LeagueChatPanel({
               aria-pressed={threadKind === "dm"}
               onClick={() => setThreadKind("dm")}
             >
-              DMs
+              {m.dms}
             </button>
             <button
               type="button"
@@ -404,7 +418,7 @@ export default function LeagueChatPanel({
               aria-pressed={threadKind === "group"}
               onClick={() => setThreadKind("group")}
             >
-              Huddles
+              {m.huddles}
             </button>
           </div>
           <ThreadPanel
@@ -445,10 +459,10 @@ export default function LeagueChatPanel({
               style={{ borderColor: "var(--border)", background: "var(--panel2)" }}
             >
               <h3 className="text-sm font-semibold" style={{ color: "var(--text)" }}>
-                Chimmy&apos;s taking a breather
+                {m.chimmyOff}
               </h3>
               <p className="mt-2 text-xs" style={{ color: "var(--muted2)" }}>
-                League chat and your DMs still work. The waiver planner and trade finder don&apos;t need Chimmy — go get your edge.
+                {m.chimmyOffBody}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <Link
@@ -456,14 +470,14 @@ export default function LeagueChatPanel({
                   className="rounded-md border px-2 py-1 text-xs"
                   style={{ borderColor: "var(--border)", color: "var(--text)" }}
                 >
-                  Open waiver planner
+                  {m.openWaiverPlanner}
                 </Link>
                 <Link
                   href={`/core/trades?league=${encodeURIComponent(leagueId)}#trade-finder`}
                   className="rounded-md border px-2 py-1 text-xs"
                   style={{ borderColor: "var(--border)", color: "var(--text)" }}
                 >
-                  Open trade finder
+                  {m.openTradeFinder}
                 </Link>
               </div>
             </div>

@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Flag, X } from 'lucide-react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { broadcastErrorMessages, everyoneMessages } from '@/lib/core-app/messages/broadcast'
+import { messagesFor, translateKnown } from '@/lib/i18n/messages'
 import LeaguePickerRow, { type PickerLeague } from '@/components/commish/LeaguePickerRow'
 
 /**
@@ -37,6 +40,8 @@ export default function BroadcastModal({
   defaultLeagueId?: string
   defaultMessage?: string
 }) {
+  const { language } = useOptionalLanguage()
+  const m = messagesFor(everyoneMessages, language)
   const [leagues, setLeagues] = useState<PickerLeague[]>([])
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [message, setMessage] = useState('')
@@ -142,7 +147,7 @@ export default function BroadcastModal({
       className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Send to everyone"
+      aria-label={m.dialog}
       data-testid="broadcast-modal"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose()
@@ -155,16 +160,15 @@ export default function BroadcastModal({
             <Flag className="h-5 w-5" />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 className="text-2xl font-black tracking-[-0.02em] text-white">Send to @everyone</h2>
+            <h2 className="text-2xl font-black tracking-[-0.02em] text-white">{m.title}</h2>
             <p className="mt-1 text-sm text-white/60">
-              Every member of the leagues you pick gets a notification. You commission{' '}
-              {nativeCount} AllFantasy-hosted {nativeCount === 1 ? 'league' : 'leagues'}.
+              {m.intro(nativeCount)}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={m.close}
             className="shrink-0 rounded-lg p-1.5 text-white/50 hover:bg-white/10 hover:text-white"
           >
             <X className="h-5 w-5" />
@@ -173,13 +177,13 @@ export default function BroadcastModal({
 
         {/* Send to */}
         <h3 className="mt-6 font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-white/45">
-          Send to
+          {m.sendTo}
         </h3>
         <div className="mt-2 space-y-2">
-          {loading ? <p className="py-6 text-center text-sm text-white/50">Loading your leagues…</p> : null}
+          {loading ? <p className="py-6 text-center text-sm text-white/50">{m.loading}</p> : null}
           {!loading && leagues.length === 0 ? (
             <p className="py-6 text-center text-sm text-white/50">
-              You don&apos;t commission any leagues yet.
+              {m.none}
             </p>
           ) : null}
           {leagues.map((l) => (
@@ -194,16 +198,16 @@ export default function BroadcastModal({
 
         {/* Announcement */}
         <h3 className="mt-6 font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-white/45">
-          Announcement
+          {m.announcement}
         </h3>
         <textarea
           value={message}
           onChange={(e) => setMessage(e.target.value.slice(0, MESSAGE_LIMIT))}
           rows={4}
           maxLength={MESSAGE_LIMIT}
-          aria-label="Announcement"
+          aria-label={m.announcement}
           data-testid="broadcast-message"
-          placeholder="What does everyone need to know?"
+          placeholder={m.placeholder}
           className="mt-2 w-full resize-y rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white placeholder:text-white/35 focus:border-cyan-400/60 focus:outline-none focus:ring-[3px] focus:ring-cyan-400/15"
         />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
@@ -212,28 +216,25 @@ export default function BroadcastModal({
             {message.length} / {MESSAGE_LIMIT}
           </span>
           <span className="text-xs text-white/45">
-            Posts in each league&apos;s chat as a commissioner notice.
+            {m.posts}
           </span>
         </div>
 
         {error ? (
           <p className="mt-3 rounded-lg border border-red-400/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">
-            {error}
+            {translateKnown(broadcastErrorMessages, error, language)}
           </p>
         ) : null}
         {failed.length > 0 ? (
           <p className="mt-3 rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
-            Sent to {(results?.length ?? 0) - failed.length} of {results?.length}. Refused for{' '}
-            {failed.length} {failed.length === 1 ? 'league' : 'leagues'} — you may no longer
-            commission {failed.length === 1 ? 'it' : 'them'}.
+            {m.partial((results?.length ?? 0) - failed.length, results?.length, failed.length)}
           </p>
         ) : null}
 
         {/* Footer */}
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <span className="text-sm font-bold text-white/70" data-testid="broadcast-recipients">
-            {recipients} {recipients === 1 ? 'person' : 'people'} will be notified across{' '}
-            {selected.size} {selected.size === 1 ? 'league' : 'leagues'}.
+            {m.recipients(recipients, selected.size)}
           </span>
           <span className="flex items-center gap-2">
             <button
@@ -241,7 +242,7 @@ export default function BroadcastModal({
               onClick={onClose}
               className="rounded-xl border border-white/15 px-4 py-2.5 text-sm font-bold text-white/80 hover:bg-white/5"
             >
-              Cancel
+              {m.cancel}
             </button>
             {/*
              * The only strongly-coloured control in the modal (handoff rule 3). Broadcast is
@@ -254,7 +255,7 @@ export default function BroadcastModal({
               data-testid="broadcast-send"
               className="rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-black text-[#231a02] transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {sending ? 'Sending…' : 'Send @everyone'}
+              {sending ? m.sending : m.send}
             </button>
           </span>
         </div>

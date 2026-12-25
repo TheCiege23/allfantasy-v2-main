@@ -3,6 +3,10 @@
 import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { useState } from 'react'
 import { formatChatMessageTimestamp, formatChatMessageTimestampFull, toDateTimeAttr } from '@/lib/chat-core/chat-timestamps'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
+import { leagueChatPageMessages, leagueEventLabelMessages } from '@/lib/core-app/messages/leagueChatPage'
+import { messagesFor, translateKnown } from '@/lib/i18n/messages'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import {
   readPinnedScore,
@@ -18,20 +22,28 @@ import {
 
 const fmtScore = (n: number) => n.toLocaleString(getAppIntlLocale(), { maximumFractionDigits: 2 })
 
+/** "Trade accepted", "Week 8 recap" — read off the message in English (redraftChatEvents), shown in the reader's language. */
+function eventLabel(english: string, language: string): string {
+  const week = /^Week (\d+) recap$/.exec(english)?.[1]
+  return week ? messagesFor(leagueChatPageMessages, language).weekRecap(Number(week)) : translateKnown(leagueEventLabelMessages, english, language)
+}
+
 /**
  * An authorless league notice — a trade, a waiver claim, a score — drawn across the conversation as
  * a system row (ChatMessageList `renderSystem`). No bubble and no actions: nobody said it.
  */
 export function RedraftChatEventCard({ event, createdAt }: { event: RedraftChatEvent; createdAt: string }) {
+  const { language } = useOptionalLanguage()
+  const label = eventLabel(event.label, language)
   const time = formatChatMessageTimestamp(createdAt)
   const s = event.score
   const named = s && s.homeName && s.awayName ? s : null
   const faab = event.faab != null ? ` · ${formatFaab(event.faab)} FAAB` : ''
   return (
-    <article className="rdc-event" data-rd-event={event.kind} aria-label={`${event.label}${faab}${time ? `, ${time}` : ''}`}>
+    <article className="rdc-event" data-rd-event={event.kind} aria-label={`${label}${faab}${time ? `, ${time}` : ''}`}>
       <p className="rdc-event-head">
         <span className="rdc-event-label">
-          {event.label}
+          {label}
           {faab ? <span className="rdc-event-faab">{faab}</span> : null}
         </span>
         {time ? (
@@ -67,11 +79,12 @@ export function RedraftChatEventCard({ event, createdAt }: { event: RedraftChatE
  * live-cache row younger than the rail's own 15-minute window, otherwise the week.
  */
 export function RedraftChatPinnedScore({ matchup }: { matchup: PinnedMatchupInput | null | undefined }) {
+  const m = useMessages(leagueChatPageMessages)
   const [now] = useState(() => Date.now())
   const p = readPinnedScore(matchup, now)
   if (!p) return null
   const score = (v: number | null) => (v == null ? '–' : fmtScore(v))
-  const tag = p.live ? 'Live' : p.week ? `Week ${p.week}` : 'This week'
+  const tag = p.live ? m.live : p.week ? m.week(p.week) : m.thisWeek
   return (
     <div
       className="rdc-score"

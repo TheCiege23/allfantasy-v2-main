@@ -1,5 +1,7 @@
 'use client'
 
+import { useMessages } from '@/components/i18n/useMessages'
+import { everyoneMessages } from '@/lib/core-app/messages/broadcast'
 import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 
 /**
@@ -40,6 +42,7 @@ export default function LeaguePickerRow({
   checked: boolean
   onToggle: (id: string) => void
 }) {
+  const m = useMessages(everyoneMessages)
   const disabled = !league.isNative
 
   if (disabled) {
@@ -56,11 +59,11 @@ export default function LeaguePickerRow({
         <span className="min-w-0 flex-1">
           <span className="block truncate font-bold text-white/70">{league.name}</span><LeagueProgress id={league.id} />
           <span className="block truncate text-xs text-white/45">
-            {league.subtitle} — chat lives there
+            {m.livesThere(league.subtitle)}
           </span>
         </span>
         <span className="shrink-0 rounded-md border border-white/15 px-2 py-1 font-mono text-[11px] font-bold uppercase tracking-[0.1em] text-white/45">
-          Read-only
+          {m.readOnly}
         </span>
       </div>
     )
@@ -96,13 +99,12 @@ export default function LeaguePickerRow({
       <span className="min-w-0 flex-1">
         <span className="block truncate font-bold text-white">{league.name}</span><LeagueProgress id={league.id} />
         <span className="block truncate text-xs text-white/50">
-          {league.subtitle} · {league.memberCount}{' '}
-          {league.memberCount === 1 ? 'member' : 'members'}
+          {league.subtitle} · {m.members(league.memberCount)}
         </span>
       </span>
       {checked ? (
         <span className="shrink-0 font-mono text-[11px] font-bold uppercase tracking-[0.1em] text-cyan-300">
-          {league.memberCount} notified
+          {m.notified(league.memberCount)}
         </span>
       ) : null}
     </button>

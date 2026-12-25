@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Check, ImageDown, RotateCcw } from 'lucide-react'
 import { shareCardImage } from '@/components/decide/shareCard'
 import { useMessages } from '@/components/i18n/useMessages'
+import { recapCardMessages } from '@/lib/core-app/messages/chatActivity'
 import { shareMomentMessages } from '@/lib/core-app/messages/shareMoment'
 import { ordinal, type RecapAward } from '@/lib/league-chat/recapAwards'
 import './recap-award-cards.css'
@@ -31,16 +32,17 @@ export function RecapAwardCards({
   awards: RecapAward[]
   week: number | null
 }) {
+  const w = useMessages(recapCardMessages)
   if (awards.length === 0) return null
   return (
-    <ul className="af-cm-recap-awards" aria-label={week ? `Week ${week} awards` : 'Weekly awards'}>
+    <ul className="af-cm-recap-awards" aria-label={week ? w.weekAwards(week) : w.weeklyAwards}>
       {awards.map((a) => (
         <li key={a.kind}>
           <AwardCard
             award={a}
             url={`/api/share/rivalry-card?kind=recap_award&leagueId=${encodeURIComponent(leagueId)}&messageId=${encodeURIComponent(messageId)}&award=${a.kind}`}
             filename={`${a.kind}-week-${week ?? 'recap'}.png`}
-            title={week ? `${a.label} — week ${week}` : a.label}
+            title={week ? w.titled(w[a.kind], week) : w[a.kind]}
           />
         </li>
       ))}
@@ -50,19 +52,20 @@ export function RecapAwardCards({
 
 function AwardCard({ award: a, url, filename, title }: { award: RecapAward; url: string; filename: string; title: string }) {
   const m = useMessages(shareMomentMessages)
+  const w = useMessages(recapCardMessages)
   const [state, setState] = useState<'idle' | 'working' | 'shared' | 'downloaded' | 'failed'>('idle')
   // While a share is in flight or just finished, the card's top line says so; it is the award's name otherwise.
   const status = state === 'working' ? m.building : state === 'downloaded' ? m.saved : state === 'shared' ? m.shared : state === 'failed' ? m.retry : null
   // Said in full for a screen reader: the card's own lines are short for the eye ("168.1 pts", "won by 0.4").
   // A move award: "up 3 places" / "down 1 place", then where the team finished.
-  const moved = a.unit === 'places' ? `${a.kind === 'slide' ? 'down' : 'up'} ${a.value} ${a.value === 1 ? 'place' : 'places'}` : null
-  const finished = a.unit === 'places' && a.toRank ? `to ${ordinal(a.toRank)}` : null
-  const spoken = `${a.label}, ${a.name}, ${
+  const moved = a.unit === 'places' ? `${a.kind === 'slide' ? w.down : w.up} ${a.value} ${w.places(a.value)}` : null
+  const finished = a.unit === 'places' && a.toRank ? w.toRank(a.toRank, ordinal(a.toRank)) : null
+  const spoken = `${w[a.kind]}, ${a.name}, ${
     a.unit === 'pts'
-      ? `${a.value.toFixed(1)} points`
+      ? w.spokenPoints(a.value.toFixed(1))
       : a.unit === 'places'
         ? [moved, finished].filter(Boolean).join(' ')
-        : `won by ${a.value.toFixed(1)}${a.opponent ? ` over ${a.opponent}` : ''}`
+        : `${w.wonBy} ${a.value.toFixed(1)}${a.opponent ? ` ${w.over(a.opponent)}` : ''}`
   }`
   const Icon = state === 'failed' ? RotateCcw : state === 'shared' || state === 'downloaded' ? Check : ImageDown
   return (
@@ -83,7 +86,7 @@ function AwardCard({ award: a, url, filename, title }: { award: RecapAward; url:
         <span className="af-cm-recap-award-label" aria-live="polite">
           {status ?? (
             <>
-              <span aria-hidden="true">{a.emoji}</span> {a.label}
+              <span aria-hidden="true">{a.emoji}</span> {w[a.kind]}
             </>
           )}
         </span>
@@ -91,19 +94,19 @@ function AwardCard({ award: a, url, filename, title }: { award: RecapAward; url:
         <span className="af-cm-recap-award-value">
           {a.unit === 'pts' ? (
             <>
-              <b>{a.value.toFixed(1)}</b> pts
+              <b>{a.value.toFixed(1)}</b> {w.pts}
             </>
           ) : a.unit === 'places' ? (
             <>
-              {a.kind === 'slide' ? 'down' : 'up'} <b>{a.value}</b> {a.value === 1 ? 'place' : 'places'}
+              {a.kind === 'slide' ? w.down : w.up} <b>{a.value}</b> {w.places(a.value)}
             </>
           ) : (
             <>
-              won by <b>{a.value.toFixed(1)}</b>
+              {w.wonBy} <b>{a.value.toFixed(1)}</b>
             </>
           )}
         </span>
-        {a.opponent ? <span className="af-cm-recap-award-vs">over {a.opponent}</span> : null}
+        {a.opponent ? <span className="af-cm-recap-award-vs">{w.over(a.opponent)}</span> : null}
         {finished ? <span className="af-cm-recap-award-vs">{finished}</span> : null}
       </span>
       <span className="af-cm-recap-award-icon" aria-hidden="true">

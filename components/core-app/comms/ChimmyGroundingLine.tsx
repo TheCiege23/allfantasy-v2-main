@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from 'react'
 
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { chimmyTabMessages } from '@/lib/core-app/messages/chimmyTab'
+import { messagesFor } from '@/lib/i18n/messages'
 import { groundingFreshness } from '@/lib/chimmy/groundingFreshness'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 
@@ -35,7 +38,9 @@ export function ChimmyGroundingLine(props: {
   }, [])
   const [state, setState] = useState<RefreshState>('idle')
 
-  const fresh = groundingFreshness(props.lastSyncedAt, now)
+  const { language } = useOptionalLanguage()
+  const m = messagesFor(chimmyTabMessages, language)
+  const fresh = groundingFreshness(props.lastSyncedAt, now, language)
   const canRefresh = props.offerRefresh && fresh.stale && !!props.leagueId
 
   async function refresh() {
@@ -58,7 +63,7 @@ export function ChimmyGroundingLine(props: {
 
   return (
     <p className="af-cm-grounding" data-grounded="true" data-stale={fresh.stale && state !== 'done' ? 'true' : undefined}>
-      Read from {props.leagueName ?? 'your league'} · {fresh.label}
+      {m.readFrom(props.leagueName)} · {fresh.label}
       {props.lastSyncedAt ? (
         <span className="af-cm-grounding-exact"> ({new Date(props.lastSyncedAt).toLocaleString(getAppIntlLocale())})</span>
       ) : null}
@@ -66,19 +71,19 @@ export function ChimmyGroundingLine(props: {
         <>
           {' · '}
           <button type="button" className="af-cm-grounding-refresh" onClick={refresh}>
-            Refresh league data
+            {m.refreshData}
           </button>
         </>
       ) : null}
-      {state === 'refreshing' ? <span className="af-cm-grounding-note" role="status"> · refreshing…</span> : null}
+      {state === 'refreshing' ? <span className="af-cm-grounding-note" role="status">{m.refreshing}</span> : null}
       {state === 'done' ? (
-        <span className="af-cm-grounding-note" role="status"> · refreshed — ask again to use the new data</span>
+        <span className="af-cm-grounding-note" role="status">{m.refreshed}</span>
       ) : null}
       {state === 'busy' ? (
-        <span className="af-cm-grounding-note" role="status"> · a refresh is already running — try again in a minute</span>
+        <span className="af-cm-grounding-note" role="status">{m.refreshBusy}</span>
       ) : null}
       {state === 'failed' ? (
-        <span className="af-cm-grounding-note" role="status"> · couldn&apos;t refresh this league right now</span>
+        <span className="af-cm-grounding-note" role="status">{m.refreshFailed}</span>
       ) : null}
     </p>
   )
