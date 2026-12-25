@@ -520,7 +520,7 @@ export function LeagueChatInPanel({
   /* Blocked from this panel, hidden at once — /api/league/chat already drops them from the next read. */
   const visibleMessages = channelMessages
     .filter((m) => !m.authorId || !blockedAuthors.has(m.authorId))
-    .map((m) => ({ ...m, text: leaguePostText(m.text, m.metadata, language) }))
+    .map((m) => ({ ...m, stored: m.text, text: leaguePostText(m.text, m.metadata, language) }))
   const selectedChannelMeta = bbChannels.find((channel) => channel.key === selectedBbChannel) ?? null
 
   return (
@@ -574,7 +574,7 @@ export function LeagueChatInPanel({
                * own "only you" bubble below.
                */
               const isChimmyBubble = isChimmyAuthored(meta) && !chimmyPrivateReply
-              const chimmyMomentLabel = isChimmyBubble ? chimmyMomentLabelOf(meta) : null
+              const chimmyMomentLabel = isChimmyBubble ? chimmyMomentLabelOf(meta, language) : null
               const isVoteProgress = meta?.bbVoteProgress === true
               const urgency = meta?.urgency === true
               const displayName =
@@ -699,7 +699,7 @@ export function LeagueChatInPanel({
                       </div>
                       <div className="mt-1 max-w-[92%] whitespace-pre-wrap rounded-[18px] rounded-tl-md bg-[#0f1a2e] px-3 py-2 text-[15px] leading-[1.42] text-white ring-1 ring-inset ring-cyan-400/25">
                         {/* A weekly recap's awards are drawn as cards under it, so the bubble leaves those lines out: each award is said once. */}
-                        {isWeeklyRecap(meta) ? recapTextWithoutAwards(message.text) : message.text}
+                        {isWeeklyRecap(meta) ? leaguePostText(recapTextWithoutAwards(message.stored), meta, language) : message.text}
                       </div>
                       {isWeeklyRecap(meta) ? (
                         <>
@@ -707,13 +707,13 @@ export function LeagueChatInPanel({
                           <RecapAwardCards
                             leagueId={selectedLeague.id}
                             messageId={message.id}
-                            awards={parseRecapAwards(message.text)}
+                            awards={parseRecapAwards(message.stored)}
                             week={recapWeekOf(meta)}
                           />
                           <RecapShareButton
                             leagueId={selectedLeague.id}
                             leagueName={selectedLeague.name}
-                            recap={message.text}
+                            recap={message.stored}
                             className="mt-1.5 inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#22d3ee] px-3.5 text-[13px] font-semibold text-[#04050c] transition hover:brightness-110 disabled:opacity-60"
                           />
                         </>

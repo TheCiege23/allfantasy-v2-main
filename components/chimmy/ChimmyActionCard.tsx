@@ -7,15 +7,11 @@ import {
   type ChimmyActionCard as Card,
   type ChimmyActionConfirmResult,
 } from '@/lib/chimmy-chat/actionCards'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
+import { actionCardInLanguage, actionResultText } from '@/lib/chimmy/actions/cardText'
+import { chimmyActionMessages } from '@/lib/core-app/messages/chimmyInlineCards'
 import { emitDraftQueueChanged } from '@/lib/draft-room/draftQueueChangedEvent'
-
-const CONFIRM_LABEL: Record<Card['kind'], string> = {
-  trade: 'Confirm — send offer',
-  automation: 'Confirm — save settings',
-  lineup: 'Confirm — set lineup',
-  queue: 'Confirm — save queue',
-  settings: 'Confirm — change settings',
-}
 
 /**
  * A move Chimmy PREPARED — shown with exactly what will change, where, and every warning — that
@@ -50,7 +46,11 @@ interface ChimmyActionCardProps {
   now?: () => number
 }
 
-export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => confirmChimmyActionCard(c), now = Date.now }: ChimmyActionCardProps) {
+export default function ChimmyActionCard({ card: sent, onDismiss, confirm = (c) => confirmChimmyActionCard(c), now = Date.now }: ChimmyActionCardProps) {
+  const m = useMessages(chimmyActionMessages)
+  const { language } = useOptionalLanguage()
+  /** The card in the reader's language. What Confirm sends is the token on it, which is never touched. */
+  const card = actionCardInLanguage(sent, language)
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
   const expiresAt = Date.parse(card.expiresAt)
   const [expired, setExpired] = useState(() => Number.isFinite(expiresAt) && expiresAt <= now())
@@ -94,7 +94,7 @@ export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => con
     setPhase({ kind: 'failed', result, final: result.retryable !== true })
   }
 
-  const leagueLine = [card.league.name, card.league.sport, card.week ? `Week ${card.week}` : null].filter(Boolean).join(' · ')
+  const leagueLine = [card.league.name, card.league.sport, card.week ? m.week(card.week) : null].filter(Boolean).join(' · ')
 
   return (
     <div
@@ -104,7 +104,7 @@ export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => con
     >
       <div className="mb-3 flex items-start justify-between gap-3">
         <div>
-          <p className="af-script">Chimmy is ready — your call</p>
+          <p className="af-script">{m.ready}</p>
           <h3 className="af-display-title">{card.title}</h3>
           {leagueLine ? <p className="text-xs text-white/60">{leagueLine}</p> : null}
         </div>
@@ -113,7 +113,7 @@ export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => con
             type="button"
             onClick={() => onDismiss(card.actionId)}
             className="rounded-full p-1 text-white/50 hover:bg-white/10 hover:text-white/80"
-            aria-label="Dismiss"
+            aria-label={m.dismiss}
           >
             <X className="h-4 w-4" />
           </button>
@@ -126,8 +126,8 @@ export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => con
             <div key={`in-${p.name}`} className="flex items-center gap-2">
               <ArrowUpFromLine className="h-4 w-4 shrink-0 text-emerald-300" aria-hidden />
               <span>
-                Start <strong className="af-action-in">{who(p)}</strong>
-                {p.slot ? <span className="text-white/60"> in {p.slot}</span> : null}
+                {m.start} <strong className="af-action-in">{who(p)}</strong>
+                {p.slot ? <span className="text-white/60">{m.inSlot(p.slot)}</span> : null}
               </span>
             </div>
           ))}
@@ -135,7 +135,7 @@ export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => con
             <div key={`out-${p.name}`} className="flex items-center gap-2">
               <ArrowDownToLine className="h-4 w-4 shrink-0 text-amber-300" aria-hidden />
               <span>
-                Bench <strong>{who(p)}</strong>
+                {m.bench} <strong>{who(p)}</strong>
               </span>
             </div>
           ))}
@@ -145,14 +145,14 @@ export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => con
       {card.trade ? (
         <div className="grid gap-3 sm:grid-cols-2" data-testid="chimmy-action-trade">
           <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-            <p className="mb-1 text-xs uppercase tracking-wide text-white/50">You send</p>
+            <p className="mb-1 text-xs uppercase tracking-wide text-white/50">{m.youSend}</p>
             {card.trade.youGive.map((p) => (
               <p key={`give-${p.name}`}>{who(p)}</p>
             ))}
           </div>
           <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
             <p className="mb-1 flex items-center gap-1 text-xs uppercase tracking-wide text-white/50">
-              <ArrowLeftRight className="h-3 w-3" aria-hidden /> You get from {card.trade.partnerTeamName}
+              <ArrowLeftRight className="h-3 w-3" aria-hidden /> {m.youGetFrom(card.trade.partnerTeamName)}
             </p>
             {card.trade.youGet.map((p) => (
               <p key={`get-${p.name}`}>{who(p)}</p>
@@ -179,7 +179,7 @@ export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => con
             <div key={`add-${p.name}`} className="flex items-center gap-2">
               <ListPlus className="h-4 w-4 shrink-0 text-emerald-300" aria-hidden />
               <span>
-                {card.queue!.addAt === 'top' ? 'Queue first' : 'Queue'} <strong>{who(p)}</strong>
+                {card.queue!.addAt === 'top' ? m.queueFirst : m.queueAdd} <strong>{who(p)}</strong>
               </span>
             </div>
           ))}
@@ -187,13 +187,13 @@ export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => con
             <div key={`rm-${p.name}`} className="flex items-center gap-2">
               <ListMinus className="h-4 w-4 shrink-0 text-amber-300" aria-hidden />
               <span>
-                Take off <strong>{who(p)}</strong>
+                {m.takeOff} <strong>{who(p)}</strong>
               </span>
             </div>
           ))}
           {card.queue.resultingTop.length > 0 ? (
             <p className="text-xs text-white/60">
-              Your queue will start: {card.queue.resultingTop.map((n, i) => `${i + 1}. ${n}`).join(' · ')}
+              {m.queueStart(card.queue.resultingTop.map((n, i) => `${i + 1}. ${n}`).join(' · '))}
             </p>
           ) : null}
         </div>
@@ -226,7 +226,7 @@ export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => con
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {phase.kind === 'done' ? (
           <p className="flex items-center gap-2 text-emerald-200" role="status">
-            <CheckCircle2 className="h-4 w-4" aria-hidden /> {phase.result.message}
+            <CheckCircle2 className="h-4 w-4" aria-hidden /> {actionResultText(phase.result, language)}
           </p>
         ) : (
           <>
@@ -238,23 +238,23 @@ export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => con
               className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {phase.kind === 'sending' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
-              {needsSecondTap && armed ? 'Yes — change it mid-season' : CONFIRM_LABEL[card.kind]}
+              {needsSecondTap && armed ? m.midSeason : m[card.kind]}
             </button>
             {expired && !settled && phase.kind !== 'sending' ? (
-              <span className="text-xs text-white/60">This card expired. Ask Chimmy again for a fresh one.</span>
+              <span className="text-xs text-white/60">{m.expired}</span>
             ) : needsSecondTap && armed && phase.kind === 'idle' ? (
               <span className="text-xs text-amber-100/90" data-testid="chimmy-action-second-tap">
-                The season has started. Tap again to change it for every team now.
+                {m.tapAgain}
               </span>
             ) : (
-              <span className="text-xs text-white/50">Nothing changes until you tap Confirm.</span>
+              <span className="text-xs text-white/50">{m.nothingYet}</span>
             )}
           </>
         )}
       </div>
       {phase.kind === 'failed' ? (
         <p className="mt-2 text-xs text-rose-200" role="alert">
-          {phase.result.message}
+          {actionResultText(phase.result, language)}
         </p>
       ) : null}
     </div>

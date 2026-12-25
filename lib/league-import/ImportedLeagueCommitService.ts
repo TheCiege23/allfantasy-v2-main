@@ -1,7 +1,7 @@
 import { IMPORTED_POINTS_AGAINST_KEY, importedPointsAgainstSnapshot } from './importedPointsAgainst'
 import { clearPlayoffFieldForGuillotine } from './guillotineNoPlayoffs'
 import { randomUUID } from 'crypto'
-import { Prisma } from '@prisma/client'
+import { Prisma, type LeagueSport } from '@prisma/client'
 import { waitUntil } from '@vercel/functions'
 import { prisma } from '@/lib/prisma'
 import { calculateAndSaveRank } from '@/lib/rank/calculateRank'
@@ -21,6 +21,7 @@ import { espnCommitTransactionRows } from './espn/espnTransactionFacts'
 import { persistProviderTransactionFacts, type ProviderTransactionFactInput } from '@/lib/league-import/persistProviderTransactionFacts'
 import type { ImportWarningRecord } from '@/lib/league-import/types'
 import { carryAfOwnedLeagueSettings } from '@/lib/league/afOwnedLeagueSettings'
+import { withLastSeasonsSkin } from '@/lib/league/leagueSkinNextSeason'
 import { hasIdpRosterSlot } from './idpRosterSlots'
 import { IMPORT_CO_COMMISSIONERS_KEY, importCoCommissionerIds } from '@/lib/league/tournamentCoCommissioners'
 import { notifyCommissionerOfJoin, notifyLeagueMatesOfJoin } from '@/lib/league-join/notifyCommissionerOfJoin'
@@ -180,7 +181,7 @@ export interface PersistImportedLeagueResult {
   incompleteSteps: ImportWarningRecord[]
 }
 
-function resolveImportedLeagueSport(normalized: NormalizedImportResult): string {
+function resolveImportedLeagueSport(normalized: NormalizedImportResult): LeagueSport {
   return normalizeToSupportedSport(normalized.league.sport)
 }
 
@@ -1394,7 +1395,10 @@ export async function persistImportedLeagueFromNormalization(
     rosterSize: normalized.league.rosterSize ?? undefined,
     starters: (normalized.league as Record<string, unknown>).roster_positions ?? undefined,
     avatarUrl: normalized.league_branding?.avatar_url ?? undefined,
-    settings: settingsJson,
+    settings: await withLastSeasonsSkin(settingsJson, {
+      existing, userId, platform: provider, platformLeagueId, sport: resolvedSport, season: seasonYear,
+      previousIds: (normalized.previous_seasons ?? []).map((s) => s.source_league_id),
+    }),
     /*
      * 'pending' means the background sync will read this league shortly. Nothing reads a pasted one until
      * somebody connects Yahoo, so it stayed "Syncing" for good, and with no `lastSyncedAt` it "never synced".

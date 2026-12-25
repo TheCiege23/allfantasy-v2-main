@@ -11,7 +11,7 @@
  * "Right after the pro draft" promotes at once. "At the league new year" waits until the league's own season has
  * reached his draft year.
  *
- * Something else decides who was drafted: ./ncaabDraftGraduation for basketball, lib/devy-classification.ts for football.
+ * Something else decides who turned pro: ./ncaabDraftGraduation for basketball, lib/devy-classification.ts for football.
  * This calls no provider: every fact comes from stored rows. A league that fails is reported and the rest go on.
  */
 import { prisma } from '@/lib/prisma'
@@ -21,6 +21,7 @@ import {
   GRADUATED_PROSPECT, linkDraftedRightsToPros, runAutoPromotionByTiming, syncDraftedStatus, type ProLinkRefusal,
 } from './lifecycle/DevyLifecycleAutomation'
 import { sendPromotionNotices } from './lifecycle/promotionNotices'
+import { latestNbaDraftYear } from './nbaDraftCalendar'
 import type { ProSport } from './proPlayerLookup'
 import { getPromotionRules } from './promotion/promotionRules'
 import { DEVY_LIFECYCLE_STATE } from './types'
@@ -64,8 +65,10 @@ export async function graduateHeldRights(sport: ProSport, input: { now: Date; de
     where: { id: { in: [...new Set(rights.map((r) => r.devyPlayerId))] }, ...GRADUATED_PROSPECT[sport] },
     select: { id: true, draftYear: true },
   })
-  // Football: a player Sleeper lists before the draft results are read, or who went undrafted, has no draft year.
-  const yearOf = new Map(players.map((p) => [p.id, p.draftYear ?? input.now.getFullYear()]))
+  // No draft year: he went undrafted, or (football) Sleeper listed him before the draft results were read. His rights
+  // take the pro season under way. An NBA season runs into the next calendar year, so a February signing is last year's.
+  const thisYear = sport === 'NBA' ? latestNbaDraftYear(input.now) : input.now.getFullYear()
+  const yearOf = new Map(players.map((p) => [p.id, p.draftYear ?? thisYear]))
   const yearsByLeague = new Map<string, Set<number>>()
   for (const r of rights) {
     const year = yearOf.get(r.devyPlayerId)
@@ -87,7 +90,7 @@ export async function graduateHeldRights(sport: ProSport, input: { now: Date; de
       result.leagues++
       // Each prospect's own draft year, not today's: a league whose tick was missed still catches up.
       for (const year of [...yearsByLeague.get(league.id)!].sort()) {
-        const synced = await syncDraftedStatus(league.id, sport, year)
+        const synced = await syncDraftedStatus(league.id, sport, year, { undrafted: year === thisYear })
         result.drafted += synced.count
         result.errors.push(...synced.errors)
       }

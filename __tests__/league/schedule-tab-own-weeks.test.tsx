@@ -10,6 +10,7 @@ import React from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CanonicalRedraftScheduleTab } from '@/app/league/[leagueId]/tabs/redraft/CanonicalRedraftScheduleTab'
+import { ScheduleView } from '@/app/league/[leagueId]/tabs/redraft/ScheduleView'
 import { getLeagueTabsForViewer } from '@/app/league/[leagueId]/LeagueTabs'
 import { buildNativeLeagueNavigation } from '@/lib/league/nativeLeagueNavigation'
 import { leagueWithoutOpponentsTab, withoutScheduleTab, withZombieScheduleTab } from '@/lib/league/scheduleTabAvailability'
@@ -76,6 +77,35 @@ describe('a league whose format sets its own weeks', () => {
     fireEvent.click(await screen.findByTestId('redraft-schedule-cal-week-14'))
     expect(screen.getByRole('heading', { name: 'Week 14 matchups' })).toBeTruthy()
     expect(screen.getByText('101.2–88.0')).toBeTruthy()
+  })
+
+  it('🛑 keeps a week tapped the instant the calendar appears', async () => {
+    // The view used to set the current week again just after it appeared, which undid a tap made in that gap. The
+    // observer runs between the two, so this is that tap every time (it was a rare failure of the test above).
+    serve({ status: 200, body: { schedule: zombieSchedule } })
+    const tapped = new Promise<void>((resolve) => {
+      const seen = new MutationObserver(() => {
+        const cell = document.querySelector<HTMLElement>('[data-testid="redraft-schedule-cal-week-14"]')
+        if (!cell) return
+        seen.disconnect()
+        cell.click()
+        resolve()
+      })
+      seen.observe(document.body, { childList: true, subtree: true })
+    })
+    mount()
+    await tapped
+    expect(await screen.findByRole('heading', { name: 'Week 14 matchups' })).toBeTruthy()
+  })
+
+  it('goes to the new current week when the season moves on, whatever was open', () => {
+    const at = (currentWeek: number) => <ScheduleView schedule={{ ...zombieSchedule, currentWeek } as never} />
+    const { rerender } = render(at(16))
+    fireEvent.click(screen.getByTestId('redraft-schedule-cal-week-14'))
+    rerender(at(16))
+    expect(screen.getByRole('heading', { name: 'Week 14 matchups' })).toBeTruthy()
+    rerender(at(17))
+    expect(screen.getByRole('heading', { name: 'Week 17 matchups' })).toBeTruthy()
   })
 
   it('🛑 is read-only even for the commissioner: no week controls and no regenerate', async () => {

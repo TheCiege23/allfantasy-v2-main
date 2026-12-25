@@ -51,6 +51,17 @@ export function messagesFor<M extends Messages>(catalog: Catalog<M>, language: s
   return out
 }
 
+/**
+ * A sentence the server sent in English, in the reader's language: the catalog's own text for it when
+ * the catalog holds that exact English, otherwise the sentence as it came.
+ */
+export function translateKnown<M extends Messages>(catalog: Catalog<M>, english: string, language: string | null | undefined): string {
+  const words = messagesFor(catalog, language)
+  if (words === catalog.en) return english
+  for (const key of Object.keys(catalog.en) as Array<keyof M>) if (catalog.en[key] === english) return words[key] as string
+  return english
+}
+
 /** Keys of `en` that a language does not define (falls back to English). For completeness tests. */
 export function missingMessages<M extends Messages>(catalog: Catalog<M>, language: LanguageCode): string[] {
   const overlay = (catalog as Record<string, Partial<M> | undefined>)[language] ?? {}

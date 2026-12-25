@@ -46,13 +46,15 @@ export function JourneyPrimary({ active, sections, tabs, leagueName, mobile, mor
   const nav = mobile ? 'af-tabbar af-journey-primary' : 'af-journey-primary'
 
   if (tabs?.length) {
+    /** Tabs whose full name in some language is too long for a phone's bar. */
+    const short: Record<string, string> = { matchup: m.matchupShort, keepers: m.keepersShort }
     const shown = mobile ? tabs.slice(0, PHONE_LEAGUE_TABS) : tabs
     return (
       <nav className={nav} aria-label={m.areas} data-league-tabs="">
         {!mobile && leagueName ? <p className="af-journey-league" title={leagueName}>{leagueName}</p> : null}
         {shown.map((tab) => (
           <Link key={tab.id} className={cls(tab.current && !moreOpen)} data-core-nav="" data-league-tab={tab.id} prefetch={false}
-            aria-current={tab.current ? 'page' : undefined} href={tab.href}>{face(tab.icon, mobile && tab.id === 'matchup' ? m.matchupShort : tab.label, tab.flagged)}</Link>
+            aria-current={tab.current ? 'page' : undefined} href={tab.href}>{face(tab.icon, (mobile && short[tab.id]) || tab.label, tab.flagged)}</Link>
         ))}
         {mobile ? null : chimmy}
         {more(moreOpen || !shown.some((tab) => tab.current))}

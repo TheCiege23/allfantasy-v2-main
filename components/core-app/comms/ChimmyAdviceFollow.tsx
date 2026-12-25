@@ -1,6 +1,8 @@
 'use client'
 
 import { useState } from 'react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { chimmyTabMessages } from '@/lib/core-app/messages/chimmyTab'
 
 /**
  * "Did it / Not doing it" under advice Chimmy put on file (brief item 10, user decision 2026-09-16:
@@ -30,6 +32,7 @@ export function ChimmyAdviceFollow({
   advice: ChimmyAdviceRef
   onVoted?: (vote: ChimmyAdviceVote) => void
 }) {
+  const m = useMessages(chimmyTabMessages)
   const [vote, setVote] = useState<ChimmyAdviceVote | null>(advice.vote ?? null)
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -58,7 +61,7 @@ export function ChimmyAdviceFollow({
     }
   }
 
-  const question = `Add ${advice.playerName}?`
+  const question = m.addPlayer(advice.playerName)
   return (
     <div className="af-cm-follow" role="group" aria-label={question}>
       <span className="af-cm-follow-q">{question}</span>
@@ -69,7 +72,7 @@ export function ChimmyAdviceFollow({
         disabled={saving}
         onClick={() => void send('did')}
       >
-        Did it
+        {m.didIt}
       </button>
       <button
         type="button"
@@ -78,16 +81,16 @@ export function ChimmyAdviceFollow({
         disabled={saving}
         onClick={() => void send('not')}
       >
-        Not doing it
+        {m.notDoingIt}
       </button>
       {vote && !failed ? (
         <span className="af-cm-follow-note" role="status">
-          Noted. Chimmy learns from what you actually do.
+          {m.noted}
         </span>
       ) : null}
       {failed ? (
         <span className="af-cm-follow-note" data-tone="bad" role="status">
-          That did not save. Try again.
+          {m.notSaved}
         </span>
       ) : null}
     </div>

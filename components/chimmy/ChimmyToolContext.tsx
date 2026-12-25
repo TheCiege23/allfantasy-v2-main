@@ -2,6 +2,10 @@
 
 import React from 'react'
 import { FileText } from 'lucide-react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { chimmyLabelText } from '@/lib/chimmy/chimmyShellText'
+import { chimmyShellMessages } from '@/lib/core-app/messages/chimmyShell'
+import { messagesFor } from '@/lib/i18n/messages'
 
 export interface ChimmyToolContextProps {
   /** Tool name (e.g. "Trade Analyzer", "Waiver AI") */
@@ -24,6 +28,8 @@ export default function ChimmyToolContext({
   sport,
   className = '',
 }: ChimmyToolContextProps) {
+  const { language } = useOptionalLanguage()
+  const m = messagesFor(chimmyShellMessages, language)
   if (!toolName && !summary && !leagueName && !sport) return null
 
   return (
@@ -37,7 +43,7 @@ export default function ChimmyToolContext({
         <div className="min-w-0">
           {toolName && (
             <p className="font-medium text-white/80">
-              Context from {toolName}
+              {m.contextFrom(chimmyLabelText(toolName, language))}
               {(leagueName || sport) && (
                 <span className="text-white/50 font-normal">
                   {[leagueName, sport].filter(Boolean).join(' · ')}

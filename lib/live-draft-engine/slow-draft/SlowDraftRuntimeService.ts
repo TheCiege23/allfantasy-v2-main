@@ -3,6 +3,7 @@ import { draftQueueKeyForRoster } from '@/lib/league/teamScopedKey'
 import { rosterManagerKey } from '@/lib/league/rosterManager'
 import { isSeasonTournamentDraft } from '@/lib/tournament/seasonDraftMutationGate'
 import { loadStarterGuard } from '@/lib/live-draft-engine/autopickStarterGuard'
+import { filterCandidatesForRound } from '@/lib/live-draft-engine/draftRoundSideFilter'
 import { loadSeasonDraftContext } from '@/lib/tournament/seasonDraftRuntime'
 import { prisma } from '@/lib/prisma'
 import { instantAutopickReason, shouldPickNow } from '@/lib/live-draft-engine/instantAutopick'
@@ -157,8 +158,22 @@ export async function tryQueueAutoPick(
    * open starting spots, a queued player who cannot start in one is skipped. If the queue holds nobody
    * who can, the queue yields no pick and best available — which applies the same guard — makes it.
    */
-  const ownPositions = draftSession.picks.filter((p) => p.rosterId === rosterId).map((p) => p.position)
-  const guard = await loadStarterGuard(leagueId, ownPositions, draftSession.rounds, draftSession)
+  const ownPicks = draftSession.picks.filter((p) => p.rosterId === rosterId)
+  const round = resolveCurrentOnTheClock({
+    totalPicks: draftSession.rounds * draftSession.teamCount,
+    picks: draftSession.picks,
+    teamCount: draftSession.teamCount,
+    draftType: draftSession.draftType as 'snake' | 'linear' | 'auction',
+    thirdRoundReversal: draftSession.thirdRoundReversal,
+    reversalRound: draftSession.reversalRound ?? null,
+    slotOrder: (draftSession.slotOrder as Array<{ slot: number; rosterId: string; displayName: string }> | null) ?? [],
+  })?.round
+  const turn = round == null ? undefined : { round, ownRounds: ownPicks.map((p) => p.round) }
+  // One queue holds a manager's pros and college players: this round takes only one kind (Devy and C2C drafts).
+  if (round != null) {
+    eligibleQueueCandidates = await filterCandidatesForRound({ session: draftSession, round, sport: rosterRules?.sport }, eligibleQueueCandidates, (entry) => entry)
+  }
+  const guard = await loadStarterGuard(leagueId, ownPicks.map((p) => p.position), draftSession.rounds, draftSession, turn)
   if (guard.mustFill) {
     eligibleQueueCandidates = eligibleQueueCandidates.filter((entry) => guard.allows(String(entry.position ?? '')))
   }

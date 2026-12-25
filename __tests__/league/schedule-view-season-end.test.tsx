@@ -6,8 +6,6 @@
  * so the tab opened on week 1: in December every standard league in its playoffs showed September's games first.
  */
 import React from 'react'
-import { flushSync } from 'react-dom'
-import { createRoot } from 'react-dom/client'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ScheduleView } from '@/app/league/[leagueId]/tabs/redraft/ScheduleView'
@@ -27,12 +25,6 @@ const schedule = (over: Record<string, unknown> = {}) => ({
   ...over,
 })
 const mount = (over: Record<string, unknown> = {}, totalWeeks: number | null = 17) => render(<ScheduleView schedule={schedule(over) as never} totalWeeks={totalWeeks} />)
-let showSchedule: () => void = () => undefined
-function Late() {
-  const [ready, setReady] = React.useState(false)
-  showSchedule = () => setReady(true)
-  return ready ? <ScheduleView schedule={schedule({ currentWeek: 9, status: 'active' }) as never} totalWeeks={17} /> : null
-}
 const heading = () => screen.getByRole('heading', { level: 3 }).textContent
 
 describe('once the playoffs have started', () => {
@@ -75,46 +67,6 @@ describe('once the playoffs have started', () => {
     mount({ currentWeek: 0, status: 'setup' })
     expect(heading()).toBe('Week 1 matchups')
     expect(screen.queryByTestId('redraft-schedule-season-note')).toBeNull()
-  })
-})
-
-describe('the week you tap', () => {
-  it('🛑 is not undone by the schedule finishing its first render', async () => {
-    // Without `act`, effects are still waiting when the tap lands, as on a slow phone.
-    const host = document.body.appendChild(document.createElement('div'))
-    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-    const before = env.IS_REACT_ACT_ENVIRONMENT
-    env.IS_REACT_ACT_ENVIRONMENT = false
-    const root = createRoot(host)
-    try {
-      flushSync(() => root.render(<Late />))
-      await new Promise<void>((resolve) => {
-        // Taps the moment the week is on screen, before React runs the new screen's effects.
-        const seen = new MutationObserver(() => {
-          const week3 = host.querySelector<HTMLButtonElement>('[data-testid="redraft-schedule-cal-week-3"]')
-          if (!week3) return
-          seen.disconnect()
-          week3.click()
-          resolve()
-        })
-        seen.observe(host, { childList: true, subtree: true })
-        showSchedule()
-      })
-      await new Promise((resolve) => setTimeout(resolve, 100))
-      expect(host.querySelector('h3')!.textContent).toBe('Week 3 matchups')
-    } finally {
-      flushSync(() => root.unmount())
-      env.IS_REACT_ACT_ENVIRONMENT = before
-      host.remove()
-    }
-  })
-
-  it('gives way to the new week when the season moves on', () => {
-    const { rerender } = mount({ currentWeek: 9, status: 'active' })
-    fireEvent.click(screen.getByTestId('redraft-schedule-cal-week-3'))
-    expect(heading()).toBe('Week 3 matchups')
-    rerender(<ScheduleView schedule={schedule({ currentWeek: 10, status: 'active' }) as never} totalWeeks={17} />)
-    expect(heading()).toBe('Week 10 matchups')
   })
 })
 

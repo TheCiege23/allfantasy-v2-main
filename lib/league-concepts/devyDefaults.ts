@@ -144,7 +144,8 @@ export const DEVY_CREATE_DRAFT_TYPE_IDS: readonly DevyCreateDraftType[] = [
   'auto',
 ] as const
 
-const NFL_STARTERS = { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 2, SUPER_FLEX: 1 } as const
+/** The lineup a new league saves (NflRosterTemplates `devy`): two WRs here meant a 21-round draft for 22 pro spots. */
+const NFL_STARTERS = { QB: 1, RB: 2, WR: 3, TE: 1, FLEX: 2, SUPER_FLEX: 1 } as const
 const NCAAF_STARTERS = { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DEF: 1 } as const
 
 function isRecord(value: unknown): value is Record<string, unknown> {

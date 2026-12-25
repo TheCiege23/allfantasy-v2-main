@@ -85,6 +85,27 @@ describe('matchProAthletes', () => {
   })
 })
 
+describe('matchProAthletes, for NBA players with no ESPN photo yet', () => {
+  const link = (jersey: string | null, rows: ProRow[]) => matchProAthletes([athlete('4684443', 'Rafael Castro', jersey, false)], rows, { withoutPhoto: true })
+
+  it('links him for his id alone when his name and number agree', () => {
+    expect(link('30', [row('a', 'Rafael Castro', { number: 30, imageUrl: 'kept.png' })]).links)
+      .toEqual([{ rowId: 'a', externalId: 'ri-a', athleteId: '4684443', headshotUrl: null, currentImageUrl: 'kept.png' }])
+  })
+
+  it.each([
+    ['another number', '30', 12],
+    ['no number on our side', '30', null],
+    ['no number on theirs', null, 30],
+  ])('refuses him with %s', (_why, jersey, number) => {
+    expect(link(jersey, [row('a', 'Rafael Castro', { number })])).toMatchObject({ links: [], refused: 1 })
+  })
+
+  it('is asked for in the NBA only', () => {
+    expect(readFileSync(join(process.cwd(), 'lib/espn/proEspnHeadshotIngest.ts'), 'utf8')).toMatch(/^\s*const \{ links.*matchProAthletes\(athletes, rows, \{ withoutPhoto: sport === 'NBA' \}\)/m)
+  })
+})
+
 describe('replaceableRowPhoto', () => {
   it('replaces an empty, TheSportsDB, api-sports or older ESPN photo; keeps any other', () => {
     expect(replaceableRowPhoto(null)).toBe(true)

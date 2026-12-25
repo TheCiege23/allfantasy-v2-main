@@ -112,6 +112,7 @@ async function buildDevyHomeBlock(leagueId: string, userId: string) {
           draftEligibleYear: true,
           draftProjectionScore: true,
           devyValue: true,
+          draftStatus: true,
         },
       })
     : []

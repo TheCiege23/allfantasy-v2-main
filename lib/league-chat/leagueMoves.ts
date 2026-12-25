@@ -14,6 +14,8 @@
  *
  * Pure: shared by the route, the conversation and the tests.
  */
+import { leagueMoveMessages } from '@/lib/core-app/messages/chatActivity'
+import { messagesFor } from '@/lib/i18n/messages'
 import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 
 type LeagueMoveKind = 'trade' | 'waiver' | 'roster_move'
@@ -108,24 +110,27 @@ export function readLeagueMoves(value: unknown): LeagueMove[] {
 }
 
 /** Who made the move, in the words the card leads with. */
-export function moveActor(move: LeagueMove): string {
-  if (move.kind === 'trade' && move.involvedTeams.length >= 2) return move.involvedTeams.join(' and ')
-  return move.teamName ?? move.managerName ?? 'A manager'
+export function moveActor(move: LeagueMove, language?: string | null): string {
+  const m = messagesFor(leagueMoveMessages, language)
+  if (move.kind === 'trade' && move.involvedTeams.length >= 2) return move.involvedTeams.join(m.and)
+  return move.teamName ?? move.managerName ?? m.aManager
 }
 
-export function moveVerb(move: LeagueMove): string {
-  if (move.kind === 'trade') return 'made a trade'
-  if (move.kind === 'waiver') return 'made a waiver claim'
-  return 'made a free agent move'
+export function moveVerb(move: LeagueMove, language?: string | null): string {
+  const m = messagesFor(leagueMoveMessages, language)
+  if (move.kind === 'trade') return m.madeTrade(move.involvedTeams.length >= 2)
+  if (move.kind === 'waiver') return m.madeClaim
+  return m.madeMove
 }
 
 /** One plain sentence for the card's accessible name and for anything that reads text, not cards. */
-export function describeMove(move: LeagueMove): string {
+export function describeMove(move: LeagueMove, language?: string | null): string {
+  const m = messagesFor(leagueMoveMessages, language)
   const names = (ps: LeagueMovePlayer[]) => ps.map((p) => p.name).join(', ')
-  const parts = [`${moveActor(move)} ${moveVerb(move)}.`]
-  if (move.adds.length) parts.push(`Added ${names(move.adds)}${move.bid != null ? ` for ${formatFaab(move.bid)}` : ''}.`)
-  if (move.drops.length) parts.push(`Dropped ${names(move.drops)}.`)
-  if (move.picks.length) parts.push(`Picks: ${move.picks.join(', ')}.`)
+  const parts = [`${moveActor(move, language)} ${moveVerb(move, language)}.`]
+  if (move.adds.length) parts.push(m.addedNames(names(move.adds), move.bid != null ? formatFaab(move.bid) : null))
+  if (move.drops.length) parts.push(m.droppedNames(names(move.drops)))
+  if (move.picks.length) parts.push(`${m.picks(move.picks.join(', '))}.`)
   return parts.join(' ')
 }
 

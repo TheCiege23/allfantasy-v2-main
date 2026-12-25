@@ -142,3 +142,15 @@ export function classifySpanishIntent(raw: string, current: string = raw): Spani
   }
   return null
 }
+
+const SPANISH_SPORTS_NOUN =
+  /\b(ligas?|equipos?|jugador(?:es|as?)?|partidos?|temporadas?|jornadas?|semanas?|puntos|puntuaci(?:on|ones)|plantillas?|marcador(?:es)?|clasificaci(?:on|ones)|goles?|anotaci(?:on|ones)|campeon(?:es|ato|atos)?)\b/
+
+/**
+ * Whether a Spanish question is about sports at all. The route's own list is English nouns, so
+ * "¿quién está lesionado en mis equipos?" was turned away as off topic. Generous on purpose, like that
+ * list: a false yes costs one model call, a false no tells somebody the assistant is broken.
+ */
+export function isSpanishSportsQuestion(text: string): boolean {
+  return classifySpanishIntent(text) !== null || (looksSpanish(text) && SPANISH_SPORTS_NOUN.test(foldSpanish(text)))
+}

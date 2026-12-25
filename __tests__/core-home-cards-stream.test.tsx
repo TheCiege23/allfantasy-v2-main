@@ -208,6 +208,10 @@ vi.mock('@/lib/core-app/homePortfolioSummary', () => ({
   readHomeExposure: held('exposureSummary'),
   readHomeRivals: held('rivalsSummary'),
 }))
+vi.mock('@/lib/http/speculativeRequest', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/http/speculativeRequest')>()
+  return { ...real, isSpeculativeRequestHeaders: vi.fn(real.isSpeculativeRequestHeaders) }
+})
 vi.mock('@/lib/analytics/recordDashboardActivation', () => ({ recordDashboardActivation: vi.fn(async () => undefined) }))
 // The league home — its loader failing is case 6.
 vi.mock('@/lib/core-app/leagueHome', () => ({ getLeagueHomeData: vi.fn(async () => g.leagueHome.data) }))
@@ -456,6 +460,39 @@ describe('/core home cards stream independently', () => {
     const published = (await within(render(signals))) as AnyElement
     expect(published, 'the shell signals settled').not.toBe('pending')
     expect(published.props.weekLabel).toBeNull()
+  })
+
+  /*
+   * The league list's scores can mean building a board per league (178 on one account, 20 s of the server). They waited
+   * for four cards and a 20 s limit, so they were built beside the slower ones (2026-12-25).
+   */
+  it('starts the league list scores only once every card has landed', { timeout: 180_000 }, async () => {
+    const { getRailMatchups } = await import('@/lib/core-app/railMatchups')
+    const rail = vi.mocked(getRailMatchups).mockClear()
+    await homeCards()
+    // Reads that wait for another start as it lands, so keep opening until nothing new appears.
+    const landAllBut = async (held: string | null) => {
+      for (let i = 0; i < 20; i += 1) {
+        for (const [name, gate] of g.gates) if (name !== held) gate.open(name === 'dash34' ? SUMMARY : null)
+        await tick()
+      }
+    }
+    await landAllBut('following')
+    for (const name of ['dash34', 'trades', 'brief', 'userOs']) expect(called(name), `${name} has run`).toBe(1)
+    expect(rail, 'one card is still loading').not.toHaveBeenCalled()
+    await landAllBut(null)
+    expect(rail).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not hold the league list back when the home itself fails to render', { timeout: 180_000 }, async () => {
+    const { getRailMatchups } = await import('@/lib/core-app/railMatchups')
+    const rail = vi.mocked(getRailMatchups).mockClear()
+    const body = await homeBody()
+    const { isSpeculativeRequestHeaders } = await import('@/lib/http/speculativeRequest')
+    vi.mocked(isSpeculativeRequestHeaders).mockImplementationOnce(() => { throw new Error('home broke') })
+    await expect(render(body)).rejects.toThrow('home broke')
+    await tick()
+    expect(rail).toHaveBeenCalledTimes(1)
   })
 
   it('streams home badges after the summary while the trade scan and offers write remain pending', { timeout: 180_000 }, async () => {

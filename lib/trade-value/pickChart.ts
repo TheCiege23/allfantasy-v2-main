@@ -57,6 +57,39 @@ function readChartPickName(name: string): ChartPickName | null {
 }
 
 /**
+ * A chart's pick rows, read out of it once, with the prices already worked out from them.
+ *
+ * 🛑 EVERY LOOKUP USED TO WALK THE WHOLE CHART (2026-12-25). One pick in a 32-team league is 32 spots, each scaled by
+ * the 12 of its round, each read by several lookups, over about 460 rows that are nearly all players: 26 ms for one
+ * pick on a GitHub Linux machine, 0.01 ms at 12 teams. Grading a page of trades held the only thread of the web server.
+ *
+ * Kept for as long as the chart itself is. A chart is never edited in place: a new one is a new array.
+ */
+type ChartPicks = { rows: Array<ChartPickName & { value: number | null }>; prices: Map<string, number | null> }
+const picksByChart = new WeakMap<PickRows, ChartPicks>()
+
+function chartPicks(fcPlayers: PickRows): ChartPicks {
+  const known = picksByChart.get(fcPlayers)
+  if (known) return known
+  const rows: ChartPicks['rows'] = []
+  for (const r of fcPlayers) {
+    if (r.player?.position?.toUpperCase() !== 'PICK') continue
+    const parsed = parseChartPickName(r.player.name ?? '')
+    if (parsed) rows.push({ ...parsed, value: typeof r.value === 'number' ? r.value : null })
+  }
+  const picks = { rows, prices: new Map() }
+  picksByChart.set(fcPlayers, picks)
+  return picks
+}
+
+function remembered(fcPlayers: PickRows, key: string, work: () => number | null): number | null {
+  const { prices } = chartPicks(fcPlayers)
+  let price = prices.get(key)
+  if (price === undefined) prices.set(key, (price = work()))
+  return price
+}
+
+/**
  * The live chart's price for a pick — the chart's own row, or, for a round PAST the last one the
  * chart prices, a decay from that last round. Null when the chart carries nothing for the season.
  *
@@ -74,9 +107,8 @@ export function livePickValue(
   round: number,
   tier: 'early' | 'mid' | 'late' | null,
 ): number | null {
-  const exact = chartRoundValue(fcPlayers, year, round, tier)
-  if (exact != null) return exact
-  return extrapolatedLateRound(fcPlayers, year, round, tier)
+  return remembered(fcPlayers, `${year}|${round}|${tier}`, () =>
+    chartRoundValue(fcPlayers, year, round, tier) ?? extrapolatedLateRound(fcPlayers, year, round, tier))
 }
 
 /*
@@ -110,6 +142,10 @@ function overallPickValue(fcPlayers: PickRows, year: number, overall: number, ti
 /** This league's price for a pick, off the 12-team board: its round, or the third of it when that is known. */
 export function leaguePickValue(fcPlayers: PickRows, year: number, round: number, tier: PickTier | null, teams: number): number | null {
   if (teams === REFERENCE_TEAMS || !Number.isInteger(teams) || teams < 2) return livePickValue(fcPlayers, year, round, tier)
+  return remembered(fcPlayers, `${year}|${round}|${tier}|${teams}`, () => averageOfSpots(fcPlayers, year, round, tier, teams))
+}
+
+function averageOfSpots(fcPlayers: PickRows, year: number, round: number, tier: PickTier | null, teams: number): number | null {
   let sum = 0
   let spots = 0
   for (let slot = 1; slot <= teams; slot++) {
@@ -139,11 +175,7 @@ export function leagueSizePickNote(teams: number, rounds: readonly number[]): st
 /** The rounds the chart prices for one season, highest first. */
 export function chartRounds(fcPlayers: PickRows, year: number): number[] {
   const rounds = new Set<number>()
-  for (const r of fcPlayers) {
-    if (r.player?.position?.toUpperCase() !== 'PICK' || typeof r.value !== 'number') continue
-    const parsed = parseChartPickName(r.player.name ?? '')
-    if (parsed && parsed.season === year) rounds.add(parsed.round)
-  }
+  for (const r of chartPicks(fcPlayers).rows) if (r.value != null && r.season === year) rounds.add(r.round)
   return [...rounds].sort((a, b) => b - a)
 }
 
@@ -158,11 +190,7 @@ const LATE_ROUND_RATIO_CEILING = 0.85
 /** The per-round shrink of the earliest season on the chart, when that is before `year` and it shows one. */
 function nearestSeasonRatio(fcPlayers: PickRows, year: number): number | null {
   let nearest = year
-  for (const r of fcPlayers) {
-    if (r.player?.position?.toUpperCase() !== 'PICK') continue
-    const parsed = parseChartPickName(r.player.name ?? '')
-    if (parsed && parsed.season < nearest) nearest = parsed.season
-  }
+  for (const r of chartPicks(fcPlayers).rows) if (r.season < nearest) nearest = r.season
   if (nearest === year) return null
   const [last, prev] = chartRounds(fcPlayers, nearest)
   const a = prev != null ? chartRoundValue(fcPlayers, nearest, prev, null) : null
@@ -206,17 +234,15 @@ export function chartRoundValue(
   const all: number[] = []
   const bySlot: Array<{ slot: number; value: number }> = []
   const byTier: Record<'early' | 'mid' | 'late', number[]> = { early: [], mid: [], late: [] }
-  for (const r of fcPlayers) {
-    if (r.player?.position?.toUpperCase() !== 'PICK' || typeof r.value !== 'number') continue
-    const parsed = parseChartPickName(r.player.name ?? '')
-    if (!parsed || parsed.season !== year || parsed.round !== round) continue
+  for (const r of chartPicks(fcPlayers).rows) {
+    if (r.value == null || r.season !== year || r.round !== round) continue
     // A tier row prices that tier only; an untiered pick keeps the chart's own generic row.
-    if (parsed.tier) {
-      byTier[parsed.tier].push(r.value)
+    if (r.tier) {
+      byTier[r.tier].push(r.value)
       continue
     }
     all.push(r.value)
-    if (parsed.slot != null) bySlot.push({ slot: parsed.slot, value: r.value })
+    if (r.slot != null) bySlot.push({ slot: r.slot, value: r.value })
   }
   const mean = (xs: number[]) => Math.round(xs.reduce((s, v) => s + v, 0) / xs.length)
   if (tier && byTier[tier].length > 0) return mean(byTier[tier])
@@ -242,10 +268,5 @@ export function chartSlotValue(
   round: number,
   slot: number,
 ): number | null {
-  for (const r of fcPlayers) {
-    if (r.player?.position?.toUpperCase() !== 'PICK' || typeof r.value !== 'number') continue
-    const parsed = parseChartPickName(r.player.name ?? '')
-    if (parsed && parsed.season === year && parsed.round === round && parsed.slot === slot) return r.value
-  }
-  return null
+  return chartPicks(fcPlayers).rows.find((r) => r.value != null && r.season === year && r.round === round && r.slot === slot)?.value ?? null
 }

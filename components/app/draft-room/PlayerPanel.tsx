@@ -573,17 +573,22 @@ function PlayerPanelInner({
       if (!k) continue
       draftedByPos[k] = (draftedByPos[k] ?? 0) + 1
     }
-    // The drafted check once for the whole pool, not once per pill.
-    const undrafted = players.filter((p) => !isPlayerDraftedEntry(p, draftedNames, draftedPlayerIds))
+    // The matcher only sees a position, sport and format. Resolve aliases
+    // once per distinct position instead of once per player for every pill.
+    const frequencies = new Map<PlayerEntry['position'], number>()
+    let total = 0
+    for (const player of players) {
+      if (isPlayerDraftedEntry(player, draftedNames, draftedPlayerIds)) continue
+      frequencies.set(player.position, (frequencies.get(player.position) ?? 0) + 1)
+      total++
+    }
     const available = (filterValue: string): number => {
-      const v = filterValue.trim().toUpperCase()
-      if (v === 'ALL') return undrafted.length
-      return undrafted.filter((p) => {
-        return poolPlayerMatchesPositionPill(p.position, filterValue, {
-          sport,
-          formatType,
-        })
-      }).length
+      if (filterValue.trim().toUpperCase() === 'ALL') return total
+      let count = 0
+      frequencies.forEach((frequency, position) => {
+        if (poolPlayerMatchesPositionPill(position, filterValue, { sport, formatType })) count += frequency
+      })
+      return count
     }
     return positionOptions.map((opt) => {
       const k = String(opt.value).trim().toUpperCase()
@@ -637,7 +642,7 @@ function PlayerPanelInner({
   )
 
   useEffect(() => {
-    if (players.length === 0) return
+    if (process.env.NODE_ENV === 'production' || players.length === 0) return
     const undrafted = players.filter((p) => !isPlayerDraftedEntry(p, draftedNames, draftedPlayerIds))
     const counts = getDraftRoomPositionGroupCounts(undrafted, { sport, formatType })
     logDraftPoolPositionDiagnosticsIfNeeded({
@@ -778,13 +783,7 @@ function PlayerPanelInner({
     // The default view already excluded drafted players by ID and normalized name.
     // Avoid rebuilding the same pool as DTOs, identity strings and a Set on mount.
     if (searchQuery.trim() || (positionFilter && positionFilter !== 'All')) {
-      const asDraftPlayers = list.map((p) => ({
-        name: p.name,
-        position: p.position,
-        team: p.team,
-        adp: p.adp ?? undefined,
-      }))
-      const filteredDraft = applyDraftFilters(asDraftPlayers, {
+      const filteredDraft = applyDraftFilters(list, {
         searchQuery,
         positionFilter,
         draftedNames,

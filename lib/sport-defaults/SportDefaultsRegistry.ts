@@ -211,7 +211,7 @@ function nbaDevyRosterDefaults(): RosterDefaults {
 const DEVY_DYNASTY_ROSTER_DEFAULTS: Record<'NFL' | 'NCAAF' | 'NBA', RosterDefaults> = {
   NFL: {
     sport_type: 'NFL',
-    starter_slots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 2, SUPER_FLEX: 1 },
+    starter_slots: { QB: 1, RB: 2, WR: 3, TE: 1, FLEX: 2, SUPER_FLEX: 1 },
     bench_slots: 12,
     IR_slots: 3,
     taxi_slots: 6,
@@ -761,7 +761,8 @@ export function getDraftDefaults(sportType: SportType, formatType?: string | nul
   if (variantLower === 'devy_dynasty' && (sportType === 'NFL' || sportType === 'NCAAF' || sportType === 'NBA')) {
     const roster = DEVY_DYNASTY_ROSTER_DEFAULTS[sportType]
     // NBA leaves taxi out: a drafted player goes to the lineup or the bench, never to taxi, so four taxi rounds left
-    // every team four over its limit. A real football league does not read this: devyDefaults.ts sets its rounds (21).
+    // every team four over its limit. A real football league does not read this: its rounds come from the roster it
+    // saves (startupDraftSeats, lib/draft/draftSettingsPolicy.ts).
     const taxiRounds = sportType === 'NBA' ? 0 : roster.taxi_slots
     const totalProSlots = Object.values(roster.starter_slots).reduce((a, b) => a + b, 0) + roster.bench_slots + taxiRounds
     return {

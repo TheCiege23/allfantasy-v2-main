@@ -26,6 +26,7 @@ on:
       - '__tests__/c2c/c2c-promotion-db.test.ts'
       - 'lib/merged-devy-c2c/**'
       - 'app/api/leagues/**/merged-devy-c2c/promotion/**'
+      - '__tests__/draft-defaults/startup-draft-length-db.test.ts'
       - '__tests__/king-of-the-hill/koth-create-db.test.ts'
       - '__tests__/king-of-the-hill/koth-season-db.test.ts'
       - '__tests__/waiver-wire/faab-budget-db.test.ts'
@@ -33,11 +34,23 @@ on:
       - 'lib/waiver-wire/faabBudget*.ts'
       - 'lib/waiver-wire/settings-service.ts'
       - 'lib/king-of-the-hill/**'
+      - 'lib/league-health/**'
+      - 'lib/core-app/attachLeagueHealth.ts'
+      - 'lib/commissioner-hub/activityRules.ts'
+      - 'lib/core-app/commissioner/memberActivityReads.ts'
+      - '__tests__/league-health/imported-health-points-db.test.ts'
       - 'app/api/leagues/**/king-of-the-hill/**'
       - 'lib/redraft/offseason/**'
       - 'lib/devy/**'
       - 'lib/live-draft-engine/**'
       - 'lib/draft-defaults/**'
+      - 'lib/draft/**'
+      - 'lib/nfl-roster/NflRosterTemplates.ts'
+      - 'lib/nba-roster/NbaRosterTemplates.ts'
+      - 'lib/ncaaf-roster/NcaafRosterTemplates.ts'
+      - 'lib/league-settings-validation/**'
+      - 'app/api/leagues/**/draft/settings/route.ts'
+      - 'app/api/commissioner/leagues/**/roster-settings/route.ts'
       - 'lib/draft-room/getResolvedDraftPoolForLeague.ts'
       - 'lib/draft-room/adp-ordering.ts'
       - 'lib/redraft/finalizeDraftToRedraftSeason.ts'
@@ -81,6 +94,8 @@ jobs:
         run: npx vitest run --hookTimeout=180000 --testTimeout=60000 __tests__/create-league-v2/create-every-format-db.test.ts
       - name: A typed FAAB budget up to $1,000,000 in every format that bids, saved at create and in settings
         run: npx vitest run --hookTimeout=180000 --testTimeout=60000 __tests__/waiver-wire/faab-budget-db.test.ts
+      - name: The weekly health score of an imported league, from its synced moves to the My Leagues badge
+        run: npx vitest run --hookTimeout=180000 --testTimeout=180000 __tests__/league-health/imported-health-points-db.test.ts
       - name: King of the Hill in every sport on both bases, and the commissioner's settings on it
         run: npx vitest run --hookTimeout=180000 --testTimeout=120000 __tests__/king-of-the-hill/koth-create-db.test.ts
       - name: King of the Hill seasons from the draft to the champion and into next season
@@ -93,6 +108,10 @@ jobs:
         run: npx vitest run --hookTimeout=180000 --testTimeout=120000 __tests__/c2c/c2c-promotion-db.test.ts
         env:
           RUN_C2C_PROMOTION_DB: '1'
+      - name: Every Devy and C2C startup draft is as long as the roster it fills, and drafts it exactly full
+        run: npx vitest run --hookTimeout=300000 --testTimeout=1800000 __tests__/draft-defaults/startup-draft-length-db.test.ts
+        env:
+          RUN_STARTUP_DRAFT_LENGTH_DB: '1'
   # A database must be buildable from prisma/migrations alone. Production ran migrations whose files were never
   # committed, and one committed migration could not run on a fresh database; nothing noticed for two months.
   history:

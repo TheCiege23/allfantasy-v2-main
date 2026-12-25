@@ -2,12 +2,14 @@
 
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 
+import { useMessages } from '@/components/i18n/useMessages'
+import { chimmyFaabMessages, chimmyVerdictMessages } from '@/lib/core-app/messages/chimmyScenario'
+import { chimmyTabMessages } from '@/lib/core-app/messages/chimmyTab'
 import { CoreDepthLockCta } from '@/components/core-app/CoreDepthLockCta'
 import {
   CHIMMY_PRO_TOOL_UPGRADE_PATH,
   VERDICT_LABEL,
   chimmyLockSource,
-  VERDICT_SOURCE_LABEL,
   proUpsellCta,
   proUpsellLine,
   type ChimmyFaabCard,
@@ -20,9 +22,10 @@ import {
  * (`recall_past_chats`, AF Pro). Shown so a "last week you asked…" reads as remembered, not invented.
  */
 export function ChimmyPastChatsChip() {
+  const m = useMessages(chimmyTabMessages)
   return (
-    <span className="af-cm-pastchats" data-testid="chimmy-past-chats" title="Chimmy searched your earlier conversations for this answer">
-      From your past chats
+    <span className="af-cm-pastchats" data-testid="chimmy-past-chats" title={m.pastChatsHelp}>
+      {m.pastChats}
     </span>
   )
 }
@@ -69,15 +72,16 @@ export function ChimmyProUpsell({ tools }: { tools: readonly ChimmyProOnlyTool[]
  */
 
 export function ChimmyVerdictChip({ verdict }: { verdict: ChimmyVerdict }) {
-  const { label, tone } = VERDICT_LABEL[verdict.key]
+  const m = useMessages(chimmyVerdictMessages)
+  const { tone } = VERDICT_LABEL[verdict.key]
   return (
     <span
       className="af-cm-verdict"
       data-tone={tone}
       data-testid="chimmy-verdict"
-      title={VERDICT_SOURCE_LABEL[verdict.source]}
+      title={m[verdict.source]}
     >
-      <span className="af-cm-verdict-label">{label}</span>
+      <span className="af-cm-verdict-label">{m[verdict.key]}</span>
       {verdict.detail ? <span className="af-cm-verdict-detail">{verdict.detail}</span> : null}
     </span>
   )
@@ -86,26 +90,27 @@ export function ChimmyVerdictChip({ verdict }: { verdict: ChimmyVerdict }) {
 const money = (n: number) => `$${Math.round(n)}`
 
 export function ChimmyFaabBidCard({ card }: { card: ChimmyFaabCard }) {
-  const budget =
-    card.remaining != null
-      ? `${money(card.remaining)} left${card.seasonBudget != null ? ` of ${money(card.seasonBudget)}` : ''}`
-      : 'Remaining FAAB not on file'
+  const m = useMessages(chimmyFaabMessages)
+  const budget = card.remaining != null ? m.left(money(card.remaining), card.seasonBudget != null ? money(card.seasonBudget) : null) : m.notOnFile
+  // The server names a league it could not name "your league", and its link "Open waivers on <platform>".
+  const league = card.leagueName === chimmyFaabMessages.en.yourLeague ? m.yourLeague : card.leagueName
+  const platform = card.waiverLink ? /^Open waivers on (.+)$/.exec(card.waiverLink.label)?.[1] : null
 
   return (
-    <section className="af-cm-faab" data-testid="chimmy-faab-card" data-outcome={card.outcome} aria-label="FAAB bid plan">
+    <section className="af-cm-faab" data-testid="chimmy-faab-card" data-outcome={card.outcome} aria-label={m.label}>
       <div className="af-cm-faab-head">
-        <span className="af-cm-scn-title">FAAB bid plan · {card.leagueName}</span>
+        <span className="af-cm-scn-title">{m.title(league)}</span>
         <span className="af-cm-faab-budget af-num">{budget}</span>
       </div>
 
       {card.outcome === 'save' ? (
         <p className="af-cm-faab-save">
-          Hold your FAAB: none of the {card.pricedCount} valued unrostered players would improve your starting lineup.
+          {m.hold(card.pricedCount)}
         </p>
       ) : (
         <>
           {card.outcome === 'rank' ? (
-            <p className="af-cm-faab-note">Not an elimination league, so these are ranked with no dollar amounts.</p>
+            <p className="af-cm-faab-note">{m.ranked}</p>
           ) : null}
           <ol className="af-cm-faab-list">
             {card.bids.map((b, i) => (
@@ -116,39 +121,39 @@ export function ChimmyFaabBidCard({ card }: { card: ChimmyFaabCard }) {
                 </span>
                 {card.outcome === 'bid' ? (
                   <span className="af-cm-faab-bid af-num">
-                    {b.ceiling != null ? `bid up to ${money(b.ceiling)}` : `${b.sharePct}% of this week's share`}
+                    {b.ceiling != null ? m.bidUpTo(money(b.ceiling)) : m.share(b.sharePct)}
                   </span>
                 ) : null}
                 <span className="af-cm-faab-effect">
                   {card.lineupAssumed
-                    ? 'upgrade over your weakest starter at his spot'
+                    ? m.upgrade
                     : b.displacedName
-                      ? `benches ${b.displacedName}`
-                      : 'fills an empty starting seat'}
-                  {` · ${b.sharePct}% of the upgrade value`}
+                      ? m.benches(b.displacedName)
+                      : m.fills}
+                  {m.ofUpgrade(b.sharePct)}
                 </span>
               </li>
             ))}
           </ol>
           {card.moreCount > 0 ? (
-            <p className="af-cm-faab-note">{card.moreCount} smaller upgrades not listed.</p>
+            <p className="af-cm-faab-note">{m.more(card.moreCount)}</p>
           ) : null}
         </>
       )}
 
       {card.outcome !== 'save' && card.nonUpgrades > 0 ? (
-        <p className="af-cm-faab-note">{card.nonUpgrades} other valued players would not improve your lineup: bid nothing on them.</p>
+        <p className="af-cm-faab-note">{m.others(card.nonUpgrades)}</p>
       ) : null}
       {card.lineupAssumed ? (
-        <p className="af-cm-scn-note">Your league&apos;s starting slots are not on file, so a standard lineup was assumed.</p>
+        <p className="af-cm-scn-note">{m.assumed}</p>
       ) : null}
       <p className="af-cm-faab-note">
-        Unrostered is not the same as claimable — confirm waiver periods and pending claims on your platform.
-        {card.valuesAsOf ? ` Values as of ${card.valuesAsOf}.` : ''}
+        {m.claimable}
+        {card.valuesAsOf ? m.asOf(card.valuesAsOf) : ''}
       </p>
       {card.waiverLink ? (
         <a className="af-cm-handoff" href={card.waiverLink.href} target="_blank" rel="noopener noreferrer">
-          {card.waiverLink.label} ↗
+          {platform ? m.openWaivers(platform) : card.waiverLink.label} ↗
         </a>
       ) : null}
     </section>
@@ -156,9 +161,10 @@ export function ChimmyFaabBidCard({ card }: { card: ChimmyFaabCard }) {
 }
 
 export function ChimmyNewerAnswerTag({ onJump }: { onJump: () => void }) {
+  const m = useMessages(chimmyTabMessages)
   return (
     <button type="button" className="af-cm-newer" data-testid="chimmy-newer-answer" onClick={onJump}>
-      Newer answer below ↓
+      {m.newer}
     </button>
   )
 }

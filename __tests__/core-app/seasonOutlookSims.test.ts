@@ -48,7 +48,7 @@ describe('leagueSimHash', () => {
 
 describe('stored runs', () => {
   it('stores one row per league, and reads back only the current model version', async () => {
-    const run = computeLeagueSim(SIM, 1, 300)
+    const run = await computeLeagueSim(SIM, 1, 300)
     expect(run.model).toBe(MODEL_VERSION)
     await writeLeagueSims([['p1', run]])
     expect(h.upsert.mock.calls[0][0].where.cacheKey).toBe(leagueSimCacheKey('p1'))
@@ -68,7 +68,7 @@ describe('stored runs', () => {
     expect(marker).toMatchObject({ model: MODEL_VERSION, marker: 'unsimulated' })
     h.rows = [
       { cacheKey: leagueSimCacheKey('p9'), data: marker },
-      { cacheKey: leagueSimCacheKey('p1'), data: computeLeagueSim(SIM, 1, 100) },
+      { cacheKey: leagueSimCacheKey('p1'), data: await computeLeagueSim(SIM, 1, 100) },
     ]
     expect([...(await readLeagueSims(['p9', 'p1'])).keys()]).toEqual(['p1'])
     const stamps = await readLeagueSimStamps(['p9', 'p1'])
@@ -79,6 +79,30 @@ describe('stored runs', () => {
 
   it('never throws on a failed write', async () => {
     h.upsert.mockRejectedValue(new Error('db down'))
-    await expect(writeLeagueSims([['p1', computeLeagueSim(SIM, 1, 100)]])).resolves.toBe(0)
+    await expect(writeLeagueSims([['p1', await computeLeagueSim(SIM, 1, 100)]])).resolves.toBe(0)
+  })
+})
+
+describe('running a league', () => {
+  it('🛑 gives the thread back all the way through, not only between its two halves', async () => {
+    /* A long schedule and few seasons, so that playing games is nearly all of the work. */
+    const long: SimInput = { ...SIM, remaining: Array.from({ length: Math.ceil(500 / SIM.remaining.length) }, () => SIM.remaining).flat() }
+    let longest = 0
+    let running = true
+    const visitors = (async () => {
+      while (running) {
+        const asked = performance.now()
+        await new Promise<void>((resolve) => setImmediate(resolve))
+        longest = Math.max(longest, performance.now() - asked)
+      }
+    })()
+    const started = performance.now()
+    await computeLeagueSim(long, 1, 3_000)
+    const took = performance.now() - started
+    running = false
+    await visitors
+    /* The headline run is two thirds of the work and the ranges one third. Neither may be one block. */
+    expect(took).toBeGreaterThan(60)
+    expect(longest).toBeLessThan(took / 6)
   })
 })

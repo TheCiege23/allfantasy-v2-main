@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
-import { classifyCollegeWeek, completeCollegeBox } from '@/lib/redraft/ncaabWeekEvidence'
+import { classifyCollegeWeek, completeCollegeBox, sameCollegeName } from '@/lib/redraft/ncaabWeekEvidence'
 import { finalizeRedraftWeek } from '@/lib/redraft/weekFinalizer'
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 
@@ -157,6 +157,90 @@ describe('college basketball week evidence', () => {
     expect(box(rows => { rows.slice(0, 5).forEach(row => { row.normalizedStatMap.stats.minutes = 45 }) })).toEqual([false, false])
     // No opponent box at all: the length of the game is unknown.
     expect(box(rows => { rows.splice(0, 5) })).toEqual([false, false])
+  })
+
+  it('counts points from made shots when the listed points are wrong, never a mix of the two', () => {
+    // Production 2026-12-19: Arizona's box listed 80 for a final of 81, one made two carrying 1 point.
+    const rows = (shots = true) => lines().map(row => {
+      const { points } = row.normalizedStatMap.stats
+      return { ...row, normalizedStatMap: { stats: { ...row.normalizedStatMap.stats,
+        ...(shots ? { two_points_made: (points - points % 2) / 2 - 1, three_points_made: 0, free_throws_made: points % 2 + 2 } : {}) } } }
+    })
+    const wrong = rows()
+    wrong[5].normalizedStatMap.stats.points--
+    expect(completeCollegeBox(result, wrong, 'away')).toBe(true)
+    // Without shots to count, or with shots that miss the final too, the box is still not whole.
+    const blind = rows(false)
+    blind[5].normalizedStatMap.stats.points--
+    expect(completeCollegeBox(result, blind, 'away')).toBe(false)
+    const oneBlind = rows()
+    oneBlind[5].normalizedStatMap.stats.points--
+    delete (oneBlind[6].normalizedStatMap.stats as Record<string, unknown>).free_throws_made
+    expect(completeCollegeBox(result, oneBlind, 'away')).toBe(false)
+    const short = rows()
+    short[5].normalizedStatMap.stats.points--
+    ;(short[5].normalizedStatMap.stats as Record<string, unknown>).two_points_made = 0
+    expect(completeCollegeBox(result, short, 'away')).toBe(false)
+    // Right points never excuse missing minutes.
+    const thin = rows()
+    thin[5].normalizedStatMap.stats.points--
+    thin[5].normalizedStatMap.stats.minutes = 20
+    expect(completeCollegeBox(result, thin, 'away', true)).toBe(false)
+  })
+
+  it('judges the current copy of a reissued fixture, not the one it replaced', async () => {
+    const reissued = (change: Record<string, unknown> = {}) => {
+      const f = fixture(true)
+      // Production 2026-12-18: Missouri State at Iowa State was first filed with the sides swapped.
+      const old = { ...game('2026-12-06', true), gameId: '20261206-11-10', homeTeam: 'School', homeTeamId: '10',
+        awayTeam: 'Other', awayTeamId: '11', status: 'replaced', replacedBy: '20261206-10-11', ...change }
+      f.cache[1].data.games.push(old)
+      return f
+    }
+    expect((await reissued().run()).counts).toEqual({ offWeek: 0, noAppearance: 1, held: 0 })
+    // The old copy may only be set aside for a current fixture we can see, between the same schools.
+    expect((await reissued({ replacedBy: '20270301-10-11' }).run()).counts.held).toBe(1)
+    expect((await reissued({ replacedBy: '20261207-12-11' }).run()).counts.held).toBe(1)
+    const circular = reissued()
+    Object.assign(circular.games[1], { replacedBy: '20261206-11-10' })
+    expect((await circular.run()).counts.held).toBe(1)
+    // Production 2026-12-19: Butler at Georgia Tech kept its final score under the replaced id only.
+    const filed = reissued()
+    filed.db.sportsGame.findMany.mockResolvedValue([{ ...result, externalId: '20261206-11-10',
+      homeTeam: 'SCH', awayTeam: 'OTH', homeScore: 60, awayScore: 65 }])
+    expect((await filed.run()).counts.held).toBe(1)
+    filed.db.playerGameStat.findMany.mockResolvedValue(lines().map(l => ({ ...l, gameId: '20261206-11-10' })))
+    expect((await filed.run()).counts).toEqual({ offWeek: 0, noAppearance: 1, held: 0 })
+    // A game still has to be proved by one copy or the other.
+    const partial = reissued()
+    partial.db.playerGameStat.findMany.mockResolvedValue(lines().slice(0, 9))
+    expect((await partial.run()).counts.held).toBe(1)
+  })
+
+  it('treats a game moved out of the week as no game, unless it was played there', async () => {
+    const moved = () => {
+      const f = fixture()
+      f.cache[1].data.games.push({ ...game('2026-12-06', true), status: 'replaced', replacedBy: '20261214-10-11' } as never)
+      return f
+    }
+    expect((await moved().run()).counts).toEqual({ offWeek: 1, noAppearance: 0, held: 0 })
+    const played = moved()
+    played.db.sportsGame.findMany.mockResolvedValue([result])
+    expect((await played.run()).counts.held).toBe(1)
+  })
+
+  it('knows one player under two spellings, but not two players', async () => {
+    for (const [a, b] of [['Mark Mitchell Jr.', 'MARK MITCHELL'], ['William Berg', 'Will Berg'],
+      ["Amal L'Etang", "Amael L'Etang"], ['Sam Guard', 'sam guard']]) expect(sameCollegeName(a, b)).toBe(true)
+    for (const [a, b] of [['Mark Mitchell Jr.', 'Mark Mitchell Sr.'], ['Sam Guard II', 'Sam Guard III'],
+      ['Sam Guard', 'Tom Guard'], ['Sam Guard', 'Sam Gard'], ['Sam Guard', null], ['', ''], ['Guard', 'Gordon']]) {
+      expect(sameCollegeName(a, b)).toBe(false)
+    }
+    const { run, registry } = fixture()
+    registry.canonicalName = 'Samuel Guard Jr.'
+    expect((await run()).counts.offWeek).toBe(1)
+    registry.canonicalName = 'Tom Guard'
+    expect((await run()).counts.held).toBe(1)
   })
 
   it('holds incomplete boxes even beyond the usual cap and seals proven off weeks only', async () => {

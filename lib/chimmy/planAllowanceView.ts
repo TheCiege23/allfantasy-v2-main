@@ -6,6 +6,9 @@
  * so the answer footer and the composer note cannot describe the same allowance two ways.
  */
 
+import { chimmyAllowanceMessages } from '@/lib/core-app/messages/chimmyTab'
+import { messagesFor } from '@/lib/i18n/messages'
+
 /**
  * How many Chimmy answers a day a plan with `ai_chat` includes (AF Pro; owner's decision 2026-09-24).
  *
@@ -51,30 +54,26 @@ export function readPlanAllowanceView(value: unknown): ChimmyPlanAllowanceView |
 }
 
 /** Under an answer: what this one did to the allowance. */
-export function describeAnswerAllowance(view: ChimmyPlanAllowanceView): string {
+export function describeAnswerAllowance(view: ChimmyPlanAllowanceView, language?: string | null): string {
+  const m = messagesFor(chimmyAllowanceMessages, language)
   if (view.kind === 'free') {
-    if (view.released) return `Not counted · ${view.used} of ${view.limit} free answers used today`
-    if (view.included) return `Free daily answer · ${view.used} of ${view.limit} today`
-    return `Today's ${view.limit} free answers are used · this answer used tokens`
+    if (view.released) return m.freeReleased(view.used, view.limit)
+    if (view.included) return m.freeIncluded(view.used, view.limit)
+    return m.freeSpent(view.limit)
   }
-  if (view.released) return `Not counted — ${view.used} of ${view.limit} ${view.planName} answers used today`
-  if (view.included) return `Included with ${view.planName} · ${view.used} of ${view.limit} today`
-  return `${view.planName}'s ${view.limit} daily answers are used — this one used tokens`
+  if (view.released) return m.planReleased(view.used, view.limit, view.planName)
+  if (view.included) return m.planIncluded(view.used, view.limit, view.planName)
+  return m.planSpent(view.limit, view.planName)
 }
 
 /** In the composer, before anything is sent. */
-export function describeAllowanceNote(view: ChimmyPlanAllowanceView, tokenCost: number | null): string {
+export function describeAllowanceNote(view: ChimmyPlanAllowanceView, tokenCost: number | null, language?: string | null): string {
+  const m = messagesFor(chimmyAllowanceMessages, language)
   const left = Math.max(0, view.limit - view.used)
   if (view.kind === 'free') {
-    const status = left > 0
-      ? `${left} of ${view.limit} free Chimmy answers left today.`
-      : `Today's ${view.limit} free Chimmy answers are used. They refill at midnight UTC.`
-    return status + (tokenCost != null ? ` Extra answers cost ${tokenCost} tokens, or use AF Pro.` : '')
+    const status = left > 0 ? m.noteFreeLeft(left, view.limit) : m.noteFreeNone(view.limit)
+    return status + (tokenCost != null ? m.noteFreeExtra(tokenCost) : '')
   }
-  if (left > 0) {
-    return `Included with ${view.planName}: ${left} of ${view.limit} Chimmy answers left today.` +
-      (tokenCost != null ? ` After that, answers cost ${tokenCost} tokens.` : '')
-  }
-  return `Today's ${view.limit} ${view.planName} answers are used — they refill at midnight UTC.` +
-    (tokenCost != null ? ` Until then, answers cost ${tokenCost} tokens.` : '')
+  if (left > 0) return m.notePlanLeft(left, view.limit, view.planName) + (tokenCost != null ? m.notePlanAfter(tokenCost) : '')
+  return m.notePlanNone(view.limit, view.planName) + (tokenCost != null ? m.notePlanUntil(tokenCost) : '')
 }

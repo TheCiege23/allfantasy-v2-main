@@ -59,6 +59,7 @@ import { ESPN_NCAAB_DEVY_ID_PREFIX } from '@/lib/devy/ncaabRosterEvidence'
 import { verifyNcaabCollegeDraftPick } from '@/lib/devy/verifyNcaabDraftPick'
 import { createDraftCollegeRight } from '@/lib/devy/nbaDraftRights'
 import { isDevyLeague } from '@/lib/devy/DevyLeagueConfig'
+import { draftRoundSide } from '@/lib/draft-defaults/startupCollegeDraft'
 import { isC2CLeague } from '@/lib/merged-devy-c2c/C2CLeagueConfig'
 
 /** `pickMetadata.autopick.reason`, when an automatic pick recorded why it chose this player. */
@@ -329,9 +330,11 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       ? { enabled: true, collegeRounds: Array.isArray((rawC2cConfig as any).collegeRounds) ? (rawC2cConfig as any).collegeRounds : [] }
       : null
   const rawDevyConfig = session.devyConfig ?? (session as any).devyConfig
+  // No round list means any player in any round (`draftRoundSide`). Read as an empty list, which means pro-only, it
+  // refused every known college player in a college football Devy league's draft.
   const devyConfig =
-    rawDevyConfig && typeof rawDevyConfig === 'object' && (rawDevyConfig as any).enabled
-      ? { enabled: true, devyRounds: Array.isArray((rawDevyConfig as any).devyRounds) ? (rawDevyConfig as any).devyRounds : [] }
+    rawDevyConfig && typeof rawDevyConfig === 'object' && (rawDevyConfig as any).enabled && Array.isArray((rawDevyConfig as any).devyRounds)
+      ? { enabled: true, devyRounds: (rawDevyConfig as any).devyRounds }
       : null
 
   // NBA college picks must be identified by provider ID, not an unscoped name lookup.
@@ -352,18 +355,19 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
     return { success: false, error: 'Select a verified current college player.' }
   }
   const nbaCollegeRound = c2cConfig?.collegeRounds.includes(roundForEligibility) ?? devyConfig?.devyRounds.includes(roundForEligibility) ?? false
-  if (!annualCombined && nba && (c2cConfig || devyConfig)) {
+  // A skipped pick names no player, so no round restriction applies to it.
+  if (!annualCombined && nba && !skip && (c2cConfig || devyConfig)) {
     if (nbaCollegeRound && !verifiedNbaCollege) return { success: false, error: 'This round is college-only. Select a verified college player.' }
     if (!nbaCollegeRound && verifiedNbaCollege) return { success: false, error: 'This round is pro-only. Select a pro player.' }
   }
 
-  if (!annualCombined && !nba && c2cConfig?.enabled) {
+  if (!annualCombined && !nba && !skip && c2cConfig?.enabled) {
     const c2cValidation = await validateC2CEligibilityAsync(
       { currentRound: roundForEligibility, playerName: input.playerName, c2cConfig },
       prisma
     )
     if (!c2cValidation.valid) return { success: false, error: c2cValidation.error }
-  } else if (!annualCombined && !nba && devyConfig?.enabled) {
+  } else if (!annualCombined && !nba && !skip && devyConfig?.enabled) {
     const devyValidation = await validateDevyEligibilityAsync(
       {
         currentRound: roundForEligibility,
@@ -384,7 +388,16 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
   const draftCollegeAsset = annualAsset === 'c2c_college' ? annualAsset : verifiedNbaCollege
   let assetType: string = annualCombined ? annualAsset ?? 'player' : verifiedNbaCollege ?? input.assetType ?? 'player'
   if (!annualCombined && !input.assetType && !verifiedNbaCollege) {
-    if (input.source === 'devy' || input.source === 'promoted_devy') assetType = 'devy_pick'
+    /*
+     * In a draft with college rounds the ROUND says what was drafted, not who sent the pick: an auto-pick arrives as
+     * `auto`, so every football college player it took was filed as a pro on the season roster, over the active limit,
+     * and his devy or campus seat stayed empty. (Basketball college players are verified by id above.)
+     */
+    const side = nba || skip ? null : draftRoundSide({ draftModeLabel: session.draftModeLabel, devyConfig: rawDevyConfig, c2cConfig: rawC2cConfig }, roundForEligibility)
+    if (side === 'college') assetType = c2cConfig ? 'c2c_college' : 'devy_pick'
+    else if (input.source === 'promoted_devy') assetType = 'devy_pick'
+    else if (side === 'pro') assetType = 'player'
+    else if (input.source === 'devy') assetType = 'devy_pick'
     else if (input.source === 'college') assetType = 'c2c_college'
     else assetType = 'player'
   }

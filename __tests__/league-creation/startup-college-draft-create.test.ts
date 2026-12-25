@@ -17,6 +17,8 @@ vi.mock('@/lib/survivor/SurvivorAuditLog', () => ({ appendSurvivorAudit: vi.fn()
 
 import { createCanonicalLeagueInTransaction } from '@/lib/league-creation/canonical/createCanonicalLeagueInTransaction'
 import { runPresetEngine } from '@/lib/league-creation/preset-engine/runPresetEngine'
+import { newLeagueRosterSlots } from '@/lib/bestball/poolCapacity'
+import { startupDraftSeatsFromSlotMap } from '@/lib/draft/draftSettingsPolicy'
 
 type Obj = Record<string, any>
 
@@ -73,6 +75,40 @@ async function create(concept: string, sport: string, conceptSetup: Obj = {}) {
   return { settings, session, plan: planWrite ? (planWrite[0].data.settings.startupCollegeDraft as Obj) : null, c2cRow }
 }
 
+const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
+
+/** Every Devy and C2C setup with a pro and a college side, and the seats of the roster it saves. */
+const SETUPS = [
+  { concept: 'devy', sport: 'NFL', pro: 22, college: 6 },
+  { concept: 'devy', sport: 'NBA', pro: 17, college: 5 },
+  { concept: 'c2c', sport: 'NFL', pro: 21, college: 19 },
+  { concept: 'c2c', sport: 'NBA', pro: 15, college: 24 },
+] as const
+
+describe('the startup drafts have one round per saved roster seat', () => {
+  it.each(SETUPS)('$sport $concept: these are the seats of the roster the league saves', ({ concept, sport, pro, college }) => {
+    expect(startupDraftSeatsFromSlotMap(newLeagueRosterSlots(sport, concept)!)).toEqual({ pro, college })
+  })
+
+  it.each(SETUPS)('$sport $concept, two drafts', async ({ concept, sport, pro, college }) => {
+    const { session, plan, settings, c2cRow } = await create(concept, sport)
+    expect(session).toMatchObject({ rounds: pro, draftModeLabel: 'startup_pro' })
+    expect(session.devyConfig?.devyRounds ?? session.c2cConfig?.collegeRounds).toEqual([])
+    expect(plan).toEqual({ mode: 'separate', format: concept, status: 'pending', collegeRounds: college })
+    expect(settings).toMatchObject({ draft_rounds: pro })
+    if (c2cRow) expect(c2cRow).toMatchObject({ collegeRosterSize: college })
+  })
+
+  it.each(SETUPS)('$sport $concept, one merged draft: college rounds last', async ({ concept, sport, pro, college }) => {
+    const { session, plan, settings } = await create(concept, sport, { mergedCollegeDraft: true })
+    expect(session.draftModeLabel).toBeUndefined()
+    expect(session.rounds).toBe(pro + college)
+    expect(session.devyConfig?.devyRounds ?? session.c2cConfig?.collegeRounds).toEqual(range(pro + 1, pro + college))
+    expect(plan).toMatchObject({ mode: 'merged', collegeRounds: college })
+    expect(settings).toMatchObject({ draft_rounds: pro + college })
+  })
+})
+
 describe('a new Devy / C2C league gets a pro draft, then a college draft (owner rule, 2026-11-22)', () => {
   it('NFL Devy: the first draft is pro-only and the college draft is queued', async () => {
     const { session, plan } = await create('devy', 'NFL')
@@ -94,30 +130,15 @@ describe('a new Devy / C2C league gets a pro draft, then a college draft (owner 
     const { session, plan, settings } = await create('devy', 'NBA', { mergedCollegeDraft: true })
     expect(session.draftModeLabel).toBeUndefined()
     expect(session).toMatchObject({ rounds: 22, devyConfig: { enabled: true, devyRounds: [18, 19, 20, 21, 22] } })
-    expect(plan).toMatchObject({ mode: 'merged', mergedCollegeRounds: 5 })
+    expect(plan).toMatchObject({ mode: 'merged', collegeRounds: 5 })
     expect(settings).toMatchObject({ draft_rounds: 22 })
   })
 
-  it('NFL Devy, merged on: one draft exactly as before, with no round of its own for college players', async () => {
-    const two = await create('devy', 'NFL')
-    const one = await create('devy', 'NFL', { mergedCollegeDraft: true })
-    expect(one.session.rounds).toBe(two.session.rounds)
-    expect(one.plan).toMatchObject({ mode: 'merged', mergedCollegeRounds: 0 })
-  })
-
-  it('NFL C2C: the college rounds leave the first draft, and the C2C settings say two drafts', async () => {
-    const { session, plan, c2cRow } = await create('c2c', 'NFL')
-    expect(session).toMatchObject({ draftModeLabel: 'startup_pro', c2cConfig: { enabled: true, collegeRounds: [] } })
-    expect(plan).toMatchObject({ mode: 'separate', format: 'c2c', status: 'pending', mergedCollegeRounds: 2 })
-    expect(c2cRow).toMatchObject({ startupFormat: 'separate', mergedStartupDraft: false, separateStartupCollegeDraft: true })
-  })
-
-  it('merged on: one draft exactly as before, recorded as merged', async () => {
-    const { session, plan, c2cRow } = await create('c2c', 'NFL', { mergedCollegeDraft: true })
-    expect(session.draftModeLabel).toBeUndefined()
-    expect(session.c2cConfig).toMatchObject({ enabled: true, collegeRounds: [session.rounds - 1, session.rounds] })
-    expect(plan).toMatchObject({ mode: 'merged' })
-    expect(c2cRow).toMatchObject({ startupFormat: 'merged', mergedStartupDraft: true })
+  it('C2C: the settings row says which startup the league runs', async () => {
+    const two = await create('c2c', 'NFL')
+    expect(two.c2cRow).toMatchObject({ startupFormat: 'separate', mergedStartupDraft: false, separateStartupCollegeDraft: true })
+    const one = await create('c2c', 'NFL', { mergedCollegeDraft: true })
+    expect(one.c2cRow).toMatchObject({ startupFormat: 'merged', mergedStartupDraft: true })
   })
 
   it('a college-sport C2C league keeps its one draft: its pool does not separate the two', async () => {

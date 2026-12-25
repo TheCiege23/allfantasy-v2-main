@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { withSurvivorSetupTransaction } from './survivorSetupTransaction'
 import { appendSurvivorAudit } from './SurvivorAuditLog'
 import { getActiveEffectsForRoster } from './SurvivorEffectEngine'
 import { getJuryMembers } from './SurvivorJuryEngine'
@@ -348,62 +349,68 @@ export async function settleFinaleIfDue(leagueId: string, week: number): Promise
  * This engine is the only place a winner is decided. Mirror the result onto the jury session and
  * cast that the season pages, snapshots and phase machine read, and announce it once.
  */
-export async function recordCrownedWinner(leagueId: string, state: SurvivorFinaleState): Promise<{ winnerUserId: string | null }> {
-  if (!state.closed || !state.winnerRosterId) return { winnerUserId: null }
-  const rosters = await prisma.roster.findMany({
-    where: { leagueId, id: { in: [...state.finalists, ...state.juryRosterIds] } },
-    select: { id: true, platformUserId: true },
+export async function recordCrownedWinner(leagueId: string, state: SurvivorFinaleState, expectedSeason?: number): Promise<{ winnerUserId: string | null }> {
+  const winnerRosterId = state.winnerRosterId
+  if (!state.closed || !winnerRosterId) return { winnerUserId: null }
+  // Scoring reads use their own connection. Finish them before acquiring the league lock.
+  const pointsFor = await getSeasonPointsFromRosterPerformance(leagueId, winnerRosterId, 99).catch(() => null)
+  const result = await withSurvivorSetupTransaction(leagueId, async tx => {
+    const league = await tx.league.findUnique({ where: { id: leagueId }, select: { season: true, name: true, userId: true } })
+    if (!league || league.season == null || (expectedSeason != null && league.season !== expectedSeason)) return null
+    const season = league.season
+    const rosters = await tx.roster.findMany({
+      where: { leagueId, id: { in: [...state.finalists, ...state.juryRosterIds, winnerRosterId] } },
+      select: { id: true, platformUserId: true },
+    })
+    const userFor = new Map(rosters.map(row => [row.id, row.platformUserId]))
+    const winnerUserId = userFor.get(winnerRosterId)
+    if (!winnerUserId) return null
+    const existing = await tx.jurySession.findUnique({ where: { leagueId }, select: { winnerId: true, winnerName: true } })
+    const history = await tx.leagueChampionship.findUnique({ where: { leagueId_season: { leagueId, season } }, select: { championUserId: true } })
+    // A retry may fill a gap, but it must never overwrite a different recorded champion.
+    if ((existing?.winnerId && existing.winnerId !== winnerUserId) || (history && history.championUserId !== winnerUserId)) {
+      throw new Error('Survivor winner conflicts with the recorded champion.')
+    }
+    const winner = await tx.survivorPlayer.findUnique({ where: { leagueId_userId: { leagueId, userId: winnerUserId } }, select: { displayName: true } })
+    const winnerName = existing?.winnerName ?? winner?.displayName ?? 'The winner'
+    const revealedAt = state.crownedAt ? new Date(state.crownedAt) : new Date()
+    const announce = !existing?.winnerId
+    if (announce) {
+      const session = {
+        status: 'winner_revealed',
+        finalistUserIds: state.finalists.map(id => userFor.get(id)).filter((id): id is string => Boolean(id)),
+        jurorUserIds: state.juryRosterIds.map(id => userFor.get(id)).filter((id): id is string => Boolean(id)),
+        winnerId: winnerUserId, winnerName, revealedAt,
+      }
+      await tx.jurySession.upsert({ where: { leagueId }, create: { leagueId, ...session }, update: session })
+    }
+    await tx.survivorPlayer.updateMany({ where: { leagueId, userId: winnerUserId }, data: { playerState: 'survivor_winner' } })
+    if (!history) {
+      await tx.leagueChampionship.upsert({
+        where: { leagueId_season: { leagueId, season } },
+        create: { leagueId, season, championUserId: winnerUserId, teamName: winnerName.slice(0, 128), pointsFor, playoffRecord: 'Jury vote', recordedBy: league.userId },
+        update: {},
+      })
+    }
+    const badge = await tx.aIBadge.findFirst({ where: { userId: winnerUserId, badgeType: 'survivor_champion', data: { path: ['leagueId'], equals: leagueId } }, select: { id: true } })
+    if (!badge) {
+      await tx.aIBadge.create({ data: { userId: winnerUserId, badgeType: 'survivor_champion', badgeName: 'Survivor champion',
+        description: `Last one standing in ${league.name ?? 'a Survivor league'} (${season}).`, tier: 'gold', xpReward: 250,
+        data: { leagueId, season, icon: '/survivor/late/champion-icon.svg', voteCount: state.voteCount, crownedAt: revealedAt.toISOString() } } })
+    }
+    if (announce) {
+      const channel = await tx.survivorChatChannel.findFirst({ where: { leagueId, channelType: 'league', isArchived: false }, select: { id: true } })
+      if (channel) await createSurvivorChatMessage(tx, { data: { leagueId, channelId: channel.id, channelType: 'league', senderUserId: 'survivor-host-chimmy', senderName: 'Chimmy', senderIsHost: true, isSystemMessage: true,
+        contentType: 'host_announcement', content: `The jury has spoken. ${winnerName} is the last one standing.` } })
+    }
+    return { winnerUserId, winnerName, announce }
   })
-  const userFor = new Map(rosters.map(row => [row.id, row.platformUserId]))
-  const winnerUserId = userFor.get(state.winnerRosterId) ?? null
-  if (!winnerUserId) return { winnerUserId: null }
-  const existing = await prisma.jurySession.findUnique({ where: { leagueId }, select: { winnerId: true } })
-  if (existing?.winnerId === winnerUserId) return { winnerUserId }
-  const winner = await prisma.survivorPlayer.findUnique({ where: { leagueId_userId: { leagueId, userId: winnerUserId } }, select: { displayName: true } })
-  const winnerName = winner?.displayName ?? 'The winner'
-  const session = {
-    status: 'winner_revealed',
-    finalistUserIds: state.finalists.map(id => userFor.get(id)).filter((id): id is string => Boolean(id)),
-    jurorUserIds: state.juryRosterIds.map(id => userFor.get(id)).filter((id): id is string => Boolean(id)),
-    winnerId: winnerUserId,
-    winnerName,
-    revealedAt: state.crownedAt ? new Date(state.crownedAt) : new Date(),
+  if (!result) return { winnerUserId: null }
+  if (result.announce) {
+    afterWinnerCrowned(leagueId)
+    await import('./survivorReunion').then(({ openReunionChatOnce }) => openReunionChatOnce(leagueId, result.winnerName)).catch((error) => {
+      console.warn('[survivor-finale] reunion chat did not open', error instanceof Error ? error.message : error)
+    })
   }
-  await prisma.jurySession.upsert({ where: { leagueId }, create: { leagueId, ...session }, update: session })
-  await prisma.survivorPlayer.updateMany({ where: { leagueId, userId: winnerUserId }, data: { playerState: 'survivor_winner' } })
-  const channel = await prisma.survivorChatChannel.findFirst({ where: { leagueId, channelType: 'league', isArchived: false }, select: { id: true } })
-  if (channel) await createSurvivorChatMessage(prisma, { data: { leagueId, channelId: channel.id, channelType: 'league', senderUserId: 'survivor-host-chimmy', senderName: 'Chimmy', senderIsHost: true, isSystemMessage: true,
-    contentType: 'host_announcement', content: `The jury has spoken. ${winnerName} is the last one standing.` } })
-  await writeChampionToHistory(leagueId, { winnerUserId, winnerName, winnerRosterId: state.winnerRosterId, voteCount: state.voteCount, crownedAt: session.revealedAt }).catch(error => {
-    console.error('[survivor-finale] champion history write failed', { leagueId, error: error instanceof Error ? error.message : String(error) })
-  })
-  // Share cards: the champion card, offered to the winner and to the league as a recap.
-  afterWinnerCrowned(leagueId)
-  // The reunion: Island Chat reopens to everyone (commissioner toggle). Never holds up the crown.
-  await import('./survivorReunion').then(({ openReunionChatOnce }) => openReunionChatOnce(leagueId, winnerName)).catch((error) => {
-    console.warn('[survivor-finale] reunion chat did not open', error instanceof Error ? error.message : error)
-  })
-  return { winnerUserId }
-}
-
-/**
- * League history + profile badge for the champion. LeagueChampionship is the league-history table
- * the guillotine and playoff finishers write; AIBadge is the profile badge store (lib/badge-engine).
- * Both are upserts / existence-checked so a re-crown or retry never duplicates them.
- */
-async function writeChampionToHistory(leagueId: string, input: { winnerUserId: string; winnerName: string; winnerRosterId: string; voteCount: Record<string, number>; crownedAt: Date }) {
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { season: true, name: true, userId: true } })
-  if (!league) return
-  const season = Number(league.season)
-  const seasonPoints = await getSeasonPointsFromRosterPerformance(leagueId, input.winnerRosterId, 99).catch(() => null)
-  const record = { championUserId: input.winnerUserId, teamName: input.winnerName.slice(0, 128), pointsFor: seasonPoints, playoffRecord: 'Jury vote', recordedBy: league.userId }
-  if (Number.isInteger(season)) {
-    await prisma.leagueChampionship.upsert({ where: { leagueId_season: { leagueId, season } }, create: { leagueId, season, ...record }, update: record })
-  }
-  const existing = await prisma.aIBadge.findFirst({ where: { userId: input.winnerUserId, badgeType: 'survivor_champion', data: { path: ['leagueId'], equals: leagueId } }, select: { id: true } })
-  if (!existing) {
-    await prisma.aIBadge.create({ data: { userId: input.winnerUserId, badgeType: 'survivor_champion', badgeName: 'Survivor champion',
-      description: `Last one standing in ${league.name ?? 'a Survivor league'} (${league.season}).`, tier: 'gold', xpReward: 250,
-      data: { leagueId, season: league.season, icon: '/survivor/late/champion-icon.svg', voteCount: input.voteCount, crownedAt: input.crownedAt.toISOString() } } })
-  }
+  return { winnerUserId: result.winnerUserId }
 }

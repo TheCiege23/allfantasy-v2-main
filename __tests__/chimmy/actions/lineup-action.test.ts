@@ -53,6 +53,7 @@ vi.mock('@/lib/league-notifications/realtimeHint', () => ({ publishLeagueRealtim
 
 import { executeLineupAction, proposeLineupChange, proposeLineupSwap } from '@/lib/chimmy/actions/lineupAction'
 import { verifyChimmyActionToken } from '@/lib/chimmy/actions/actionToken'
+import { cardInSpanish, resultInSpanish } from '../../helpers/cardInSpanish'
 
 const NOW = new Date('2026-09-25T15:00:00Z') // a Friday
 
@@ -123,6 +124,9 @@ describe('proposeLineupChange', () => {
       lineup: { moveIn: [{ name: 'Kyren Williams', slot: 'RB2' }], moveOut: [{ name: 'Tony Pollard' }] },
     })
     expect(out.card.warnings.join(' ')).toMatch(/Kyren Williams is listed Questionable/)
+    const es = cardInSpanish(out.card)
+    expect(es[0]).toBe('Cambio de alineación: semana 4')
+    expect(es.join(' ')).toMatch(/Kyren Williams.*dudoso/i)
     expect(out.text).toMatch(/NOTHING HAS CHANGED YET/)
     expect(out.text).toMatch(/ONLY if the user taps Confirm/)
 
@@ -273,6 +277,7 @@ describe('executeLineupAction', () => {
     const payload = await token()
     const r = await executeLineupAction(payload, 'u1', NOW)
     expect(r).toMatchObject({ ok: true, message: expect.stringMatching(/started Kyren Williams and benched Tony Pollard for week 4/) })
+    expect(resultInSpanish(r)).toBe('Listo. Titular: Kyren Williams. A la banca: Tony Pollard (semana 4).')
     expect(h.persist).toHaveBeenCalledTimes(1)
     const call = h.persist.mock.calls[0]![0] as Record<string, unknown>
     expect(call).toMatchObject({ leagueId: 'L1', rosterId: 'r1', actorUserId: 'u1', week: 4, season: 2026, source: 'user_save', skipLockCheck: false })
@@ -285,6 +290,7 @@ describe('executeLineupAction', () => {
     currentPd.lineup_sections.bench.reverse()
     const r = await executeLineupAction(payload, 'u1', NOW)
     expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/lineup changed after Chimmy made this card/) })
+    resultInSpanish(r)
     expect(h.persist).not.toHaveBeenCalled()
   })
 
@@ -294,6 +300,7 @@ describe('executeLineupAction', () => {
     /* The row change moves the fingerprint only if order/ids change — it does not, so the lock check is what refuses. */
     const r = await executeLineupAction(payload, 'u1', NOW)
     expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/Kyren Williams's game has already started/) })
+    expect(resultInSpanish(r)).toContain('Kyren Williams')
     expect(h.persist).not.toHaveBeenCalled()
   })
 
@@ -317,6 +324,8 @@ describe('executeLineupAction', () => {
   it("relays the engine's own refusal and claims nothing was changed", async () => {
     const payload = await token()
     h.persist.mockResolvedValue({ ok: false, error: 'Lineup is locked.', status: 403 })
-    expect(await executeLineupAction(payload, 'u1', NOW)).toEqual({ ok: false, code: 'not_saved', message: 'Nothing was changed: Lineup is locked.' })
+    const r = await executeLineupAction(payload, 'u1', NOW)
+    expect(r).toEqual({ ok: false, code: 'not_saved', message: 'Nothing was changed: Lineup is locked.' })
+    resultInSpanish(r)
   })
 })

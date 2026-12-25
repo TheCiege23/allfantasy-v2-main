@@ -49,8 +49,8 @@ export function ScheduleView({
   reason?: string | null
 }) {
   const currentWeek = schedule?.currentWeek || 1
-  // The week tapped, and the season's week at the time: once the season moves on, the new week shows. Worked out here
-  // and not reset in an effect, which could run just after a tap and undo it.
+  // The week the reader picked, until the season moves on. Not an effect that sets the current week after the view
+  // appears: that undid a tap made in between.
   const [picked, setPicked] = useState<{ week: number; during: number } | null>(null)
   const selectedWeek = picked?.during === currentWeek ? picked.week : currentWeek
 

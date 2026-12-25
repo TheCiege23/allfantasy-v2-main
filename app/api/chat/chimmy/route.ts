@@ -16,6 +16,10 @@ import { portfolioEnvelope, persistPortfolioAnswer } from '@/lib/chimmy/portfoli
 import { renderPortfolioAnswer } from '@/lib/chimmy/portfolio/render'
 import { leagueForbidsTrades } from '@/lib/chimmy/decisionFormatGate'
 import { compoundDecision } from '@/lib/chimmy/decisionClauses'
+import { chimmyActionQuestion, chimmyQuestionInEnglish } from '@/lib/chimmy/chimmyNoteText'
+import { isSpanishSportsQuestion } from '@/lib/chimmy-orchestration/intent-classifier-es'
+import { chimmyNoteMessages } from '@/lib/core-app/messages/chimmyTab'
+import { messagesFor } from '@/lib/i18n/messages'
 import { chimmyDecisionKind, decisionAnswerMeta, decisionAnswer as createDecisionAnswer } from '@/lib/chimmy/decisionAnswerContract'
 import { z } from 'zod'
 import { getServerSession } from 'next-auth'
@@ -494,7 +498,7 @@ const SPORTS_KEYWORDS = [
 function hasSportsContent(text: string, hasImage: boolean): boolean {
   if (hasImage) return true
   const lower = text.toLowerCase()
-  return SPORTS_KEYWORDS.some((keyword) => lower.includes(keyword)) || isLikelySportsResultQuestion(text) || hasNflPrimetimeName(text)
+  return SPORTS_KEYWORDS.some((keyword) => lower.includes(keyword)) || isLikelySportsResultQuestion(text) || hasNflPrimetimeName(text) || isSpanishSportsQuestion(text)
 }
 
 function parseConversationPayload(raw: FormDataEntryValue | null): unknown {
@@ -1430,18 +1434,27 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
   // References from the client are re-authorized against current memberships on every turn.
   const priorPickupQuestion = [...conversation].reverse().find(turn => turn.role === 'user' && isPostWinPickupQuestion(turn.content))?.content
   const postWinPickup = postWinPickupRequest(message, priorPickupQuestion)
-  const portfolioTurn = !postWinPickup && !hasImage ? await preparePortfolioTurn({ userId, question: message,
+  /*
+   * The question for the English-only checks below. A suggestion tapped in Spanish is turned back into the
+   * English it was written from; anything a person typed is itself. The model is always given `message`.
+   */
+  let asked = chimmyQuestionInEnglish(message)
+  const portfolioTurn = !postWinPickup && !hasImage ? await preparePortfolioTurn({ userId, question: asked,
     selectedLeagueId: leagueId, previous: readPortfolioState(formData.get('portfolioState')),
     refresh: formData.get('portfolioRefresh') === 'true' }) : null
   const portfolioReport = portfolioTurn?.kind === 'report' ? portfolioTurn.evidence : null
-  if (portfolioTurn?.kind === 'action') { leagueId = portfolioTurn.leagueId; message = portfolioTurn.question }
+  if (portfolioTurn?.kind === 'action') {
+    leagueId = portfolioTurn.leagueId
+    message = chimmyActionQuestion(message, portfolioTurn.question)
+    asked = portfolioTurn.question
+  }
 
   const publicSportsEvent = !postWinPickup && !hasImage && !portfolioTurn && !teamId && !insightType && !/trade|waiver|lineup/.test(source?.toLowerCase() ?? '')
     ? getPublicSportsEvent(message)
     : null
-  const initialIntent = classifyPecrIntent(message)
+  const initialIntent = classifyPecrIntent(asked)
   const leagueGroundingRequired = !portfolioReport && (postWinPickup || requiresLeagueGrounding({
-    message,
+    message: asked,
     intent: initialIntent,
     source,
     teamId: teamId ?? undefined,
@@ -1730,7 +1743,8 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
     intent: initialIntent,
   })
 
-  const domainInput = [message, ...conversation.map((turn) => turn.content)].join(' ')
+  const requestLocale = resolveLanguage(req.cookies.get('af_lang')?.value)
+  const domainInput = [message, asked, ...conversation.map((turn) => turn.content)].join(' ')
   /*
    * ⚠ A QUESTION ASKED FROM INSIDE A MOCK DRAFT ROOM IS A FANTASY QUESTION. With a mock board in hand
    * (a /mock-draft room or a league mock room), "Put Bijan Robinson at the top of my queue" was turned
@@ -1750,7 +1764,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
      */
     return NextResponse.json({
       response:
-        "That didn't look like a fantasy sports question to me, so I didn't run it — no tokens were spent. Try naming a player, team, league or week and I'll take another go.",
+        messagesFor(chimmyNoteMessages, requestLocale).offTopic,
       sessionId,
       meta: {
         /*
@@ -1777,7 +1791,6 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
     })
   }
 
-  const requestLocale = resolveLanguage(req.cookies.get('af_lang')?.value)
   /*
    * ⚠ `leagueId` IS PASSED (BUG-1). It is resolved at line ~1159 above and was previously withheld
    * from this call, so the FantasyCalc value path derived dynasty/superflex by regexing the user's
@@ -1803,7 +1816,7 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
    * fallback sentence TRUE for a caller who named a league they may not read — it says a league was
    * requested without saying which, so `not_member` and `not_found` stay indistinguishable here too.
    */
-  const deterministic = portfolioReport || (!publicSportsEvent && chimmyDecisionKind(message))
+  const deterministic = portfolioReport || (!publicSportsEvent && chimmyDecisionKind(asked))
     ? null
     : shorthand.definition
       ? { kind: 'answer' as const, text: renderChimmyShorthandDefinition(shorthand.definition, requestLocale) }
@@ -2480,9 +2493,9 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
    * done by ~2.7s and leaves the injury lookup and kickoff check room to finish — so a big account
    * gets a partial report that names the leagues it did not reach, rather than no report at all.
    */
-  const rosterReviewLeagueId = leagueSnapshot && isScopedRosterReviewQuestion(message, true) ? leagueSnapshot.id : null
+  const rosterReviewLeagueId = leagueSnapshot && isScopedRosterReviewQuestion(asked, true) ? leagueSnapshot.id : null
   const myRosterInjuriesTask: Promise<string | null> =
-    userId && (isOwnRosterInjuryQuestion(message) || rosterReviewLeagueId)
+    userId && (isOwnRosterInjuryQuestion(asked) || rosterReviewLeagueId)
       ? Promise.race([
           buildMyRosterInjuriesContext({
             userId,
@@ -2997,8 +3010,8 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
    * ⚠ NOR ON A MESSAGE HOLDING SEVERAL DECISIONS. It reads the whole message, and the shared service
    * answers a compound question clause by clause (`lib/chimmy/decisionClauses.ts`).
    */
-  const tradeTargetQuestion = leagueSnapshot && !leagueForbidsTrades(leagueSnapshot) && !compoundDecision(message)
-    ? parseTradeTargetQuestion(message)
+  const tradeTargetQuestion = leagueSnapshot && !leagueForbidsTrades(leagueSnapshot) && !compoundDecision(asked)
+    ? parseTradeTargetQuestion(asked)
     : null
   const tradeTargetRead: TradeTargetResult | null =
     tradeTargetQuestion && leagueSnapshot && !hasImage
@@ -3058,10 +3071,10 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
   const decisionAnswer = portfolioReport ? null : tradeTargetResult?.status === 'decided'
     ? null
     : hasImage && (!screenshotSummary || screenshotSummary.startsWith('Image uploaded;'))
-      ? createDecisionAnswer({ kind: chimmyDecisionKind(message) ?? 'trade', status: 'needs_data', leagueId: leagueSnapshot?.id ?? null,
+      ? createDecisionAnswer({ kind: chimmyDecisionKind(asked) ?? 'trade', status: 'needs_data', leagueId: leagueSnapshot?.id ?? null,
           answer: 'Your screenshot was attached, but the image-reading service is unavailable. This is a service issue, not a request for a clearer image. No decision was computed and this partial answer is not charged. Retry shortly, or name the assets on both sides.',
           sources: [], gap: { code: 'screenshot_extraction_failed', remedy: 'Retry the image-reading service or name both sides.' } })
-      : await prepareChimmyDecisionAnswer({ question: message, leagueId: leagueSnapshot?.id, userId, screenshotEvidence: screenshotSummary })
+      : await prepareChimmyDecisionAnswer({ question: asked, leagueId: leagueSnapshot?.id, userId, screenshotEvidence: screenshotSummary })
   if (decisionAnswer?.status === 'needs_data') {
     const screenshotAttachment = userId && imageFile ? await storeChimmyScreenshot(userId, imageFile) : null
     if (userId) await Promise.allSettled([
@@ -3742,7 +3755,9 @@ async function handleChimmyPost(req: NextRequest, question: ChimmyQuestionTeleme
       },
       {
         feature: 'chimmy',
-        plan: async (planInput) => {
+        plan: async (pecrInput) => {
+          // Everything in this step only picks which facts to load, with English-only readers.
+          const planInput = { ...pecrInput, message: asked }
           const intent = classifyPecrIntent(planInput.message)
           pecrIntent = intent
 

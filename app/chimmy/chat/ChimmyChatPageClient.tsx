@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation'
 import { ChevronLeft, Eye, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { ChimmyPanel, type CommsLeague } from '@/components/core-app/comms/ChimmyPanel'
+import { useMessages } from '@/components/i18n/useMessages'
+import { chatWindowMessages } from '@/lib/core-app/messages/chatActivity'
 import type { ChimmyPlanAllowanceView } from '@/lib/chimmy/planAllowanceView'
 import { trackChimmyAIEvent } from '@/lib/chimmy-chat/analytics-events-client'
 import { getChimmyFeatureFlags } from '@/lib/chimmy-chat/feature-flags'
@@ -90,6 +92,7 @@ export function ChimmyChatPageClient(props: ChimmyChatPageClientProps) {
    * the composer, which ends the column, sits right above the keys. `null` means "use the
    * stylesheet": with no keyboard, or no `visualViewport`, nothing inline is written.
    */
+  const m = useMessages(chatWindowMessages)
   const mainRef = useRef<HTMLElement | null>(null)
   const visibleHeight = useVisibleViewportHeight(mainRef)
 
@@ -137,7 +140,7 @@ export function ChimmyChatPageClient(props: ChimmyChatPageClientProps) {
               data-testid="chimmy-chat-back-link"
             >
               <ChevronLeft size={18} aria-hidden />
-              <span>Back</span>
+              <span>{m.back}</span>
             </Link>
             {/* The drawer's header: its mark, the title, and who can read this under the title. */}
             <span className="af-cm-brandmark" aria-hidden="true">
@@ -147,12 +150,12 @@ export function ChimmyChatPageClient(props: ChimmyChatPageClientProps) {
               <h1 className="af-cm-title">Chimmy</h1>
               <p className="af-cm-audience">
                 <Eye size={12} aria-hidden />
-                <span>Who sees this: Just you</span>
+                <span>{m.whoSeesJustYou}</span>
               </p>
             </span>
             {/* Same contract as the drawer's header: the current scope is always on screen. */}
             <span className="af-cm-scopechip" data-global={scopeId == null}>
-              {scopeName ?? 'GLOBAL'}
+              {scopeName ?? m.global}
             </span>
           </div>
         </header>
