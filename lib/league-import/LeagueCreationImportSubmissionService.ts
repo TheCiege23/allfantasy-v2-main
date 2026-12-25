@@ -64,6 +64,8 @@ interface SubmitImportResult {
   code?: string;
   /** The account has not verified its email or phone yet; see `isVerificationRequiredBody`. */
   verificationRequired?: boolean;
+  /** The account has no confirmed date of birth; `/verify?error=AGE_REQUIRED` asks for it. */
+  ageRequired?: boolean;
   /**
    * True when the commit was an idempotent replay — the league was already
    * imported and nothing was written. Distinct from `ok: false, status: 409`,
@@ -86,6 +88,8 @@ interface DiscoverProviderLeaguesResult {
   status?: number;
   /** The account has not verified its email or phone yet; see `isVerificationRequiredBody`. */
   verificationRequired?: boolean;
+  /** The account has no confirmed date of birth; `/verify?error=AGE_REQUIRED` asks for it. */
+  ageRequired?: boolean;
 }
 
 /**
@@ -100,6 +104,8 @@ interface DiscoverProviderLeaguesResult {
 function isVerificationRequiredBody(data: Record<string, unknown> | null): boolean {
   return (data as { error?: unknown } | null)?.error === 'VERIFICATION_REQUIRED';
 }
+
+const isAgeRequiredBody = (data: Record<string, unknown> | null): boolean => data?.error === 'AGE_REQUIRED';
 
 function getImportApiErrorMessage(
   data: { error?: string } | null | undefined,
@@ -374,6 +380,7 @@ export async function submitImportCreation(
         requiresAttestation: Boolean((data as { requiresAttestation?: boolean } | null)?.requiresAttestation),
         code: (data as { code?: string } | null)?.code,
         verificationRequired: isVerificationRequiredBody(data),
+        ageRequired: isAgeRequiredBody(data),
       };
     }
     if (!data) return { ok: false, error: IMPORT_SERVER_FAILURE_MESSAGE, status: res.status };
@@ -440,6 +447,7 @@ export async function discoverProviderLeagues(
         error: failedResponseMessage(data, res.status, 'Failed to discover leagues'),
         status: res.status,
         verificationRequired: isVerificationRequiredBody(data),
+        ageRequired: isAgeRequiredBody(data),
       };
     }
     if (!data) return { ok: false, error: IMPORT_SERVER_FAILURE_MESSAGE, status: res.status };

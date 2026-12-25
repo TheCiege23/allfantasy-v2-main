@@ -1,6 +1,7 @@
 /**
  * A signed-out visitor can try AllFantasy before signing up. Since the 2026-12-03 simplification
- * (docs/simplify/PLAN.md, Phase 1) the hero's own try-it is the guest player check, and the live,
+ * (docs/simplify/PLAN.md, Phase 1) there is a guest player check, since 2026-12-25 the hero's own try-it
+ * is the League Health report with the check one section below, and the live,
  * anonymized demo league is a nav link — in the desktop bar AND the phone menu, so no width loses
  * it. Both must render in every landing language and point at the public demo route.
  */
@@ -35,8 +36,9 @@ describe('landing: try before you sign up', () => {
     }
   })
 
-  it.each(LANDING_LANGS)('%s: the hero offers the player check before any account', (lang) => {
+  it.each(LANDING_LANGS)('%s: the League Health report and the player check are both open before any account', (lang) => {
     const doc = page(lang)
-    expect(doc.querySelector('.af-lp-hero [data-testid="landing-player-check-input"]')).not.toBeNull()
+    expect(doc.querySelector('.af-lp-hero [data-testid="landing-report-username"]')).not.toBeNull()
+    expect(doc.querySelector('#tonight [data-testid="landing-player-check-input"]')).not.toBeNull()
   })
 })
