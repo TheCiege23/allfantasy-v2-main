@@ -5,7 +5,9 @@ const commissionerAccessResponse = vi.fn()
 const checkNativeReadiness = vi.fn()
 vi.mock('next-auth', () => ({ getServerSession: (...a: unknown[]) => getServerSession(...a) }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
-vi.mock('@/lib/prisma', () => ({ prisma: { marker: 'prisma' } }))
+// The caller runs the league on Sleeper; other answers are in __tests__/league/native-switch-access.test.ts.
+const hostLeague = { platform: 'sleeper', settings: {}, teams: [{ claimedByUserId: 'u', isCommissioner: true, role: 'commissioner', ownerName: 'U', teamName: 'U' }] }
+vi.mock('@/lib/prisma', () => ({ prisma: { marker: 'prisma', league: { findUnique: async () => hostLeague } } }))
 vi.mock('@/lib/league/commissionerAccess', () => ({ commissionerAccessResponse: (...a: unknown[]) => commissionerAccessResponse(...a) }))
 vi.mock('@/lib/league/nativeReadiness', () => ({ checkNativeReadiness: (...a: unknown[]) => checkNativeReadiness(...a) }))
 

@@ -54,6 +54,12 @@ export function SwitchingLeagueHarnessClient() {
           <Frame title="Commissioner tab — in season, not official">
             <SwitchingLeagueCommissionerView leagueId="sample" state={base} onChanged={noop} />
           </Frame>
+          <Frame title="Commissioner tab — in season, imported by someone who doesn't run it">
+            <SwitchingLeagueCommissionerView leagueId="sample" state={{ ...base, onlyCommissioner: { names: ['Marcus Holloway', 'Dana Whitfield'], platformLabel: 'Sleeper' } }} onChanged={noop} />
+          </Frame>
+          <Frame title="Commissioner tab — in season, the import didn't say who runs it">
+            <SwitchingLeagueCommissionerView leagueId="sample" state={{ ...base, platformLabel: 'ESPN', confirmCommissioner: true }} onChanged={noop} />
+          </Frame>
           <Frame title="Commissioner tab — official">
             <SwitchingLeagueCommissionerView leagueId="sample" state={official} onChanged={noop} />
           </Frame>

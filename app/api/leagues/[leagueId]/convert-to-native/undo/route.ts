@@ -3,13 +3,15 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { commissionerAccessResponse } from '@/lib/league/commissionerAccess'
+import { nativeSwitchRefusal, readNativeSwitchAccess } from '@/lib/league/nativeSwitchAccess'
 import { NativeUndoRefusal, previewNativeUndo, undoNativeConversion } from '@/lib/league/undoNativeConversion'
 
 export const dynamic = 'force-dynamic'
 
 /**
  * Undo a switch to AllFantasy (docs/league-import/IN_PLACE_NATIVE_CONVERSION_PLAN.md §8, step 6;
- * lib/league/undoNativeConversion.ts). The league's head commissioner only, like the switch itself.
+ * lib/league/undoNativeConversion.ts). Like the switch itself: the league's head commissioner only, and the person who
+ * ran it on its old platform when it switched (lib/league/nativeSwitchAccess.ts).
  *
  * GET  — what undo would do now: `{ status: 'none' | 'closed' | 'open', … }`, with the list it throws away and a token.
  * POST — `{ "token": "<from GET>" }`. 409 when undo is closed, or when the league changed since the GET (the body
@@ -23,6 +25,8 @@ async function authorize(ctx: { params: Promise<{ leagueId: string }> }) {
   if (!userId) return { response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
   const refused = await commissionerAccessResponse(leagueId, userId, 'head')
   if (refused) return { response: refused }
+  const notHost = nativeSwitchRefusal(await readNativeSwitchAccess(leagueId, userId, 'undo'))
+  if (notHost) return { response: notHost }
   return { leagueId, userId }
 }
 

@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { commissionerAccessResponse } from '@/lib/league/commissionerAccess'
+import { nativeSwitchRefusal, readNativeSwitchAccess, recordConfirmedCommissioner } from '@/lib/league/nativeSwitchAccess'
 import { convertImportedLeagueInPlace, NativeConversionRefusal } from '@/lib/league/convertImportedLeagueInPlace'
 
 export const dynamic = 'force-dynamic'
@@ -13,7 +14,10 @@ export const dynamic = 'force-dynamic'
  *
  * Body: `{ "acceptWeeklyLineups": true }` is required for a baseball league (native scoring is one lineup a week).
  *
- * The league's head commissioner only (the one commissioner rule, 'head'). This was also AllFantasy-admin-only while
+ * `{ "confirmCommissioner": true }` is required when the import stored no commissioner (409 `confirm_commissioner`).
+ *
+ * The league's head commissioner only (the one commissioner rule, 'head'), and the person the league's own platform
+ * says runs it (lib/league/nativeSwitchAccess.ts): importing the league is not enough. This was also AllFantasy-admin-only while
  * the switch was incomplete; that gate came off in step 4b-3, once native settings (4b-1), the past-week copy (4b-2)
  * and per-seat invite links (4b-3) were all in. Called by the "Switch to AllFantasy" card in the Commissioner tab
  * (components/league-home/NativeReadinessCard.tsx, step 7); undo is the card that replaces it (step 6).
@@ -30,9 +34,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ leagueId: stri
   const refused = await commissionerAccessResponse(leagueId, userId, 'head')
   if (refused) return refused
 
-  const body = (await req.json().catch(() => ({}))) as { acceptWeeklyLineups?: unknown }
+  const body = ((await req.json().catch(() => null)) ?? {}) as { acceptWeeklyLineups?: unknown; confirmCommissioner?: unknown }
+  const access = await readNativeSwitchAccess(leagueId, userId, 'switch')
+  const notHost = nativeSwitchRefusal(access, { confirmed: body.confirmCommissioner === true })
+  if (notHost) return notHost
   try {
     const result = await convertImportedLeagueInPlace(prisma, { leagueId, userId, acceptWeeklyLineups: body.acceptWeeklyLineups === true })
+    await recordConfirmedCommissioner(leagueId, userId, access)
     return NextResponse.json(result, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     if (error instanceof NativeConversionRefusal) {

@@ -137,6 +137,7 @@ import { KingOfTheHillHomeCard } from '@/components/league/native/KingOfTheHillH
 import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
 import { WhatsNextPanel } from '@/components/league/whats-next/WhatsNextPanel'
 import type { ImportedLeagueLike } from '@/lib/league/whats-next/adapters'
+import { switchOnlyByFor } from '@/lib/league/hostCommissioner'
 import { NativeMatchupScreen } from '@/components/league/native/screens/NativeMatchupScreen'
 import { NativeLineupScreen } from '@/components/league/native/screens/NativeLineupScreen'
 import { DraftRecapCard } from '@/components/league/native/DraftRecapCard'
@@ -262,7 +263,7 @@ import { RenewLeagueBanner } from '@/components/league/RenewLeagueBanner'
 import { ShadowLeagueBanner } from '@/components/league/ShadowLeagueBanner'
 import { PostCreateSetupGuideBanner } from '@/components/league/PostCreateSetupGuideBanner'
 import { CommissionerSetupChecklist } from '@/components/league/CommissionerSetupChecklist'
-import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { importedPlatformLabel, isNativePlatform } from '@/lib/dashboard/platform-label'
 import { campusSport } from '@/lib/c2c/campusLineup'
 import { LeagueConceptIntroGate } from '@/components/league/LeagueConceptIntroGate'
 import {
@@ -1538,6 +1539,10 @@ export function LeagueShell({
         name: league.name ?? null,
         status: selectedLeague.status ?? null,
       }
+  /** Set when the viewer could not switch this import to AllFantasy, so "What's next?" says who can instead. */
+  const switchOnlyBy = importedWhatsNext
+    ? switchOnlyByFor({ teams: league.teams, settings: league.settings, userId, isHeadCommissioner, platformLabel: importedPlatformLabel(league.platform) })
+    : null
   /*
    * Dynasty Era chat header clock. Read from the raw row, not `selectedLeague`: the season there
    * falls back to the calendar year, and the first-season fallback needs `createdAt`.
@@ -2245,6 +2250,7 @@ export function LeagueShell({
                   availableTabIds={tabDefs.map((item) => item.id)}
                   onSelectTab={selectScreenTab}
                   imported={importedWhatsNext}
+                  switchOnlyBy={switchOnlyBy}
                 />
               </div>
             ) : null}
@@ -2301,6 +2307,7 @@ export function LeagueShell({
               tabDefs={tabDefs}
               importedLeagueCount={leagueList.filter((l) => !isAfHostedPlatform(l.platform)).length}
               importedWhatsNext={importedWhatsNext}
+              switchOnlyBy={switchOnlyBy}
               nativeScreens={workspaceShell}
               leagueRail={leagueRail}
               leagueId={league.id}
@@ -2666,6 +2673,7 @@ function LeagueTabRouter({
   hasActiveRedraftSeason,
   importedLeagueCount,
   importedWhatsNext = null,
+  switchOnlyBy = null,
   nativeScreens = false,
   leagueRail,
   viewerUserId,
@@ -2722,6 +2730,8 @@ function LeagueTabRouter({
   importedLeagueCount: number
   /** Imported leagues: where the league is hosted, for League home's "What's next?". Null for a native league. */
   importedWhatsNext?: ImportedLeagueLike | null
+  /** Imported leagues: who can switch it to AllFantasy, when that is not the viewer. */
+  switchOnlyBy?: { names: string[]; platformLabel: string } | null
   /** The league is shown in the workspace (always for native; for an import, unless embedded): use the native screens. */
   nativeScreens?: boolean
   /** The rail's saved matchup summaries — the chat's pinned score card reads this league's entry. */
@@ -2953,6 +2963,7 @@ function LeagueTabRouter({
           onSelectTab={onSelectTab}
           autoOpenWalkthrough={autoOpenFormatWalkthrough}
           imported={importedWhatsNext}
+          switchOnlyBy={switchOnlyBy}
         />
       )
       /*
