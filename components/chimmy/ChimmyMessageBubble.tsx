@@ -1,6 +1,11 @@
 'use client'
 
 import React from 'react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { chimmyFollowUpText } from '@/lib/chimmy/chimmyNoteText'
+import { chimmyLabelText, chimmyShellText } from '@/lib/chimmy/chimmyShellText'
+import { chimmyShellMessages } from '@/lib/core-app/messages/chimmyShell'
+import { messagesFor } from '@/lib/i18n/messages'
 import { ChimmyAnalysisPreview } from './ChimmyAnalysisPreview'
 import { readDeepAnalysisPreview } from '@/lib/chimmy/deepAnalysisPreview'
 import { Volume2, Square, Loader2, ThumbsUp, ThumbsDown } from 'lucide-react'
@@ -79,7 +84,7 @@ export default function ChimmyMessageBubble({
   onAnalysisUnlock,
   analysisBusy,
   role,
-  content,
+  content: written,
   imageUrl,
   meta,
   onFollowUpClick,
@@ -90,14 +95,20 @@ export default function ChimmyMessageBubble({
   voiceEnabled = true,
   voiceLoading = false,
   voicePlaying = false,
-  voiceDisplayName = 'Voice',
+  voiceDisplayName,
   isLastAssistantMessage = false,
   onFeedbackSubmit,
   feedbackSelection = null,
   showTrustPanel = true,
   enableFollowUps = true,
 }: ChimmyMessageBubbleProps) {
+  const { language } = useOptionalLanguage()
+  const m = messagesFor(chimmyShellMessages, language)
   const isUser = role === 'user'
+  /** Chimmy's own answer is untouched; a line the app wrote for it (a greeting, an error) is translated. */
+  const content = isUser ? written : chimmyShellText(written, language)
+  const voiceName = voiceDisplayName ?? m.voice
+  const voiceLabel = voicePlaying ? m.stopVoice(voiceName) : m.playVoice(voiceName)
   const responseStructure = !isUser ? meta?.responseStructure : undefined
   const hasResponseStructure = Boolean(responseStructure?.shortAnswer?.trim())
   const isLongResponse = !isUser && isLongChimmyResponse(content)
@@ -146,7 +157,7 @@ export default function ChimmyMessageBubble({
             onClick={onVoiceToggle}
             disabled={voiceLoading}
             data-testid="chimmy-voice-badge"
-            aria-label={voicePlaying ? `Stop ${voiceDisplayName} voice` : `Play ${voiceDisplayName} voice`}
+            aria-label={voiceLabel}
             className={`absolute right-2.5 top-2.5 flex h-6 w-6 items-center justify-center rounded-full border transition ${
               voicePlaying
                 ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-300 shadow-[0_0_8px_rgba(34,211,238,0.35)]'
@@ -167,7 +178,7 @@ export default function ChimmyMessageBubble({
         {imageUrl && (
           <img
             src={imageUrl}
-            alt="Uploaded"
+            alt={m.uploaded}
             className="max-w-full max-h-48 rounded-lg mb-2 object-cover"
           />
         )}
@@ -199,7 +210,7 @@ export default function ChimmyMessageBubble({
               data-testid="chimmy-toggle-full-analysis-button"
               className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/5 px-2.5 py-1.5 text-xs text-white/70 hover:bg-white/10"
             >
-              {showFullAnalysis ? 'Hide full analysis' : 'Show full analysis'}
+              {showFullAnalysis ? m.hideFull : m.showFull}
             </button>
           </div>
         )}
@@ -210,7 +221,7 @@ export default function ChimmyMessageBubble({
               data-testid="chimmy-upgrade-cta"
               className="inline-flex min-h-[36px] items-center justify-center rounded-lg border border-cyan-400/30 bg-cyan-500/15 px-3 py-2 text-xs font-medium text-cyan-100 hover:bg-cyan-500/25"
             >
-              {meta.ctaLabel}
+              {chimmyShellText(meta.ctaLabel, language)}
             </a>
           </div>
         )}
@@ -233,36 +244,36 @@ export default function ChimmyMessageBubble({
         )}
 
         {!isUser && isLastAssistantMessage && onFeedbackSubmit && messageId && (
-          <div className="mt-3 flex items-center gap-2 border-t border-white/10 pt-3">
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3">
             <button
               type="button"
               data-testid="chimmy-feedback-helpful"
               data-selected={feedbackSelection === 'helpful' ? 'true' : 'false'}
               onClick={() => onFeedbackSubmit({ messageId, feedback: 'helpful' })}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition ${
+              className={`inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs transition ${
                 feedbackSelection === 'helpful'
                   ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-100'
                   : 'border-white/20 bg-white/5 text-white/70 hover:bg-white/10'
               }`}
-              aria-label="Mark response as helpful"
+              aria-label={m.markHelpful}
             >
               <ThumbsUp className="h-3.5 w-3.5" />
-              Helpful
+              {m.helpful}
             </button>
             <button
               type="button"
               data-testid="chimmy-feedback-unhelpful"
               data-selected={feedbackSelection === 'unhelpful' ? 'true' : 'false'}
               onClick={() => onFeedbackSubmit({ messageId, feedback: 'unhelpful' })}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition ${
+              className={`inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs transition ${
                 feedbackSelection === 'unhelpful'
                   ? 'border-amber-300/40 bg-amber-500/15 text-amber-100'
                   : 'border-white/20 bg-white/5 text-white/70 hover:bg-white/10'
               }`}
-              aria-label="Mark response as unhelpful"
+              aria-label={m.markUnhelpful}
             >
               <ThumbsDown className="h-3.5 w-3.5" />
-              Unhelpful
+              {m.unhelpful}
             </button>
           </div>
         )}
@@ -274,24 +285,22 @@ export default function ChimmyMessageBubble({
               onClick={onVoiceToggle}
               disabled={voiceLoading}
               data-testid="chimmy-play-voice-button"
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition ${
+              className={`inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs transition ${
                 voicePlaying
                   ? 'border-cyan-400/30 bg-cyan-500/15 text-cyan-100'
                   : 'border-white/20 bg-white/5 text-white/70 hover:bg-white/10'
               } disabled:opacity-50`}
-              aria-label={
-                voicePlaying ? `Stop ${voiceDisplayName} voice` : `Play ${voiceDisplayName} voice`
-              }
+              aria-label={voiceLabel}
             >
               {voiceLoading ? (
                 <>
                   <span className="inline-block h-2 w-2 rounded-full bg-cyan-400 animate-pulse" />
-                  Loading…
+                  {m.loading}
                 </>
               ) : voicePlaying ? (
-                <>Stop</>
+                <>{m.stop}</>
               ) : (
-                <>{voiceDisplayName}</>
+                <>{voiceName}</>
               )}
             </button>
             {onVoiceEnabledToggle && (
@@ -300,9 +309,9 @@ export default function ChimmyMessageBubble({
                 onClick={onVoiceEnabledToggle}
                 data-testid="chimmy-message-voice-toggle-button"
                 className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/20 bg-white/5 px-2.5 py-1.5 text-[11px] text-white/60 hover:bg-white/10"
-                aria-label={voiceEnabled ? 'Disable Chimmy voice playback' : 'Enable Chimmy voice playback'}
+                aria-label={voiceEnabled ? m.disableVoice : m.enableVoice}
               >
-                {voiceEnabled ? 'Voice on' : 'Voice off'}
+                {voiceEnabled ? m.voiceOn : m.voiceOff}
               </button>
             )}
           </div>
@@ -314,11 +323,12 @@ export default function ChimmyMessageBubble({
               <button
                 key={chip.prompt}
                 type="button"
-                onClick={() => onFollowUpClick(chip)}
+                /* The question is asked in the language it is read in; the server knows ours in both. */
+                onClick={() => onFollowUpClick({ ...chip, prompt: chimmyFollowUpText(chip.prompt, language) })}
                 data-testid={`chimmy-follow-up-chip-${chip.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
                 className="rounded-lg border border-white/20 bg-white/5 px-2.5 py-1.5 text-xs text-white/80 hover:bg-white/10 transition min-h-[36px]"
               >
-                {chip.label}
+                {chimmyLabelText(chip.label, language)}
               </button>
             ))}
           </div>

@@ -18,6 +18,7 @@ import { useMessages } from '@/components/i18n/useMessages'
 import { tradeCardMessages } from '@/lib/core-app/messages/chatActivity'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import { messagesFor } from '@/lib/i18n/messages'
+import { tradeCardNoteText, tradeExtraText, tradePartyName } from '@/lib/league-chat/tradePostText'
 import { DynastyPickChip, DynastyTradeEyebrow } from '@/components/chat/DynastyChatParts'
 
 type TradeAsset = { id: string; name: string | null; position?: string | null; team?: string | null }
@@ -103,8 +104,9 @@ export function TradeCardView({
 
 const fmtValue = (n: number) => Math.round(n).toLocaleString(getAppIntlLocale())
 
-function CompletedTradeView({ card, dynasty = false }: { card: TradeCard; dynasty?: boolean }) {
+function CompletedTradeView({ card: stored, dynasty = false }: { card: TradeCard; dynasty?: boolean }) {
   const { language } = useOptionalLanguage()
+  const card = { ...stored, manager: tradePartyName(stored.manager, language), partner: stored.partner && tradePartyName(stored.partner, language) }
   const m = messagesFor(tradeCardMessages, language)
   const side = (assets: TradeAsset[], picks: number, extras: string[] = []) => {
     const parts: string[] = assets.map((a) => {
@@ -113,7 +115,7 @@ function CompletedTradeView({ card, dynasty = false }: { card: TradeCard; dynast
     })
     /* A dynasty card draws its picks as chips under the list instead. */
     if (picks > 0 && !dynasty) parts.push(m.picks(picks))
-    parts.push(...extras)
+    parts.push(...extras.map((label) => tradeExtraText(label, language)))
     return parts.length > 0 || (dynasty && picks > 0) ? parts : [m.nothing]
   }
   /*
@@ -196,7 +198,7 @@ function CompletedTradeView({ card, dynasty = false }: { card: TradeCard; dynast
           {card.valueBasis === 'league' ? m.leagueValue : m.marketValue}
         </p>
       ) : null}
-      {card.note ? <p className="af-cm-trade-when af-cm-trade-note">{card.note}</p> : null}
+      {card.note ? <p className="af-cm-trade-when af-cm-trade-note">{tradeCardNoteText(card.note, language)}</p> : null}
     </div>
   )
 }

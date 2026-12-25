@@ -1,6 +1,8 @@
 'use client'
 
 import { BarChart3, Crown, Shield, TrendingUp, Zap } from 'lucide-react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { chimmyShellMessages } from '@/lib/core-app/messages/chimmyShell'
 import {
   CHIMMY_ASSISTANT_MODE_VALUES,
   type ChimmyAssistantMode,
@@ -12,35 +14,13 @@ type ChimmyAssistantModeSelectorProps = {
   onChange: (nextMode: ChimmyAssistantMode) => void
 }
 
-const MODE_CONFIG: Record<
-  ChimmyAssistantMode,
-  { icon: React.ComponentType<{ className?: string }>; label: string; description: string }
-> = {
-  fast_take: {
-    icon: Zap,
-    label: 'Free summary',
-    description: 'Keeps included answers',
-  },
-  deep_analysis: {
-    icon: BarChart3,
-    label: 'Deep Analysis',
-    description: 'Full breakdown',
-  },
-  commissioner_view: {
-    icon: Shield,
-    label: 'Commissioner',
-    description: 'League ops lens',
-  },
-  dynasty_lens: {
-    icon: Crown,
-    label: 'Dynasty',
-    description: 'Long-term view',
-  },
-  dfs_upside: {
-    icon: TrendingUp,
-    label: 'DFS/Upside',
-    description: 'Ceiling plays',
-  },
+/** The names are in the catalog, keyed by mode: `m[mode]` and `m[`${mode}Note`]`. */
+const MODE_ICON: Record<ChimmyAssistantMode, React.ComponentType<{ className?: string }>> = {
+  fast_take: Zap,
+  deep_analysis: BarChart3,
+  commissioner_view: Shield,
+  dynasty_lens: Crown,
+  dfs_upside: TrendingUp,
 }
 
 export default function ChimmyAssistantModeSelector({
@@ -48,6 +28,7 @@ export default function ChimmyAssistantModeSelector({
   value,
   onChange,
 }: ChimmyAssistantModeSelectorProps) {
+  const m = useMessages(chimmyShellMessages)
   if (!enabled) return null
 
   return (
@@ -55,11 +36,10 @@ export default function ChimmyAssistantModeSelector({
       className="flex flex-col gap-1.5"
       data-testid="chimmy-assistant-mode-wrap"
     >
-      <span className="text-[11px] uppercase tracking-wide text-white/50">Assistant mode</span>
+      <span className="text-[11px] uppercase tracking-wide text-white/50">{m.mode}</span>
       <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-5">
         {CHIMMY_ASSISTANT_MODE_VALUES.map((mode) => {
-          const cfg = MODE_CONFIG[mode]
-          const Icon = cfg.icon
+          const Icon = MODE_ICON[mode]
           const isActive = mode === value
           return (
             <button
@@ -75,8 +55,8 @@ export default function ChimmyAssistantModeSelector({
               ].join(' ')}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" />
-              <span className="text-[11px] font-semibold leading-tight">{cfg.label}</span>
-              <span className="text-[11px] leading-tight opacity-85">{cfg.description}</span>
+              <span className="text-[11px] font-semibold leading-tight">{m[mode]}</span>
+              <span className="text-[11px] leading-tight opacity-85">{m[`${mode}Note`]}</span>
             </button>
           )
         })}

@@ -2,6 +2,8 @@
 
 import React from 'react'
 import { Volume2, VolumeX, Square, Loader2, Mic, MicOff } from 'lucide-react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { chimmyShellMessages } from '@/lib/core-app/messages/chimmyShell'
 import type { ChimmyTtsVoice } from '@/lib/chimmy-interface'
 
 export interface ChimmyVoiceBarProps {
@@ -56,6 +58,8 @@ export default function ChimmyVoiceBar({
   onVolumeChange,
   className = '',
 }: ChimmyVoiceBarProps) {
+  const m = useMessages(chimmyShellMessages)
+  const speechInput = speechInputUnavailable ? m.inputUnavailable : isListening ? m.stopInput : m.startInput
   return (
     <div className={`flex items-center gap-2 ${className}`}>
       <button
@@ -66,13 +70,13 @@ export default function ChimmyVoiceBar({
         className="rounded-lg border border-white/20 bg-white/5 p-2 text-white/70 hover:bg-white/10 hover:text-white/90 disabled:cursor-not-allowed disabled:opacity-40 min-h-[44px] min-w-[44px] flex items-center justify-center"
         title={
           ttsUnavailable
-            ? "Voice unavailable right now"
+            ? m.voiceUnavailableNow
             : voiceEnabled
-              ? 'Voice on'
-              : 'Voice off'
+              ? m.voiceOn
+              : m.voiceOff
         }
         aria-label={
-          ttsUnavailable ? 'Voice unavailable' : voiceEnabled ? 'Turn voice off' : 'Turn voice on'
+          ttsUnavailable ? m.voiceUnavailable : voiceEnabled ? m.turnVoiceOff : m.turnVoiceOn
         }
       >
         {voiceEnabled ? (
@@ -86,9 +90,9 @@ export default function ChimmyVoiceBar({
         <div
           className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] p-1 text-[11px] text-white/60"
           data-testid="chimmy-voice-choice-group"
-          aria-label="Select Chimmy voice"
+          aria-label={m.chooseVoice}
         >
-          <span className="px-1 uppercase tracking-wider">Voice</span>
+          <span className="px-1 uppercase tracking-wider">{m.voice}</span>
           {(['rachel', 'adam'] as ChimmyTtsVoice[]).map((voice) => {
             const active = selectedVoice === voice
             const label = voice === 'rachel' ? 'Rachel' : 'Adam'
@@ -121,7 +125,7 @@ export default function ChimmyVoiceBar({
           className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-200 flex items-center gap-1.5 min-h-[44px]"
         >
           <Square className="h-3.5 w-3.5" />
-          Stop
+          {m.stop}
         </button>
       )}
 
@@ -136,8 +140,8 @@ export default function ChimmyVoiceBar({
               ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-200'
               : 'border-white/20 bg-white/5 hover:bg-white/10'
           } disabled:opacity-50 disabled:cursor-not-allowed`}
-          title={speechInputUnavailable ? 'Voice input unavailable' : isListening ? 'Stop voice input' : 'Start voice input'}
-          aria-label={speechInputUnavailable ? 'Voice input unavailable' : isListening ? 'Stop voice input' : 'Start voice input'}
+          title={speechInput}
+          aria-label={speechInput}
         >
           {isListening ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
         </button>
@@ -148,7 +152,7 @@ export default function ChimmyVoiceBar({
           className="flex items-center gap-1.5 rounded-lg border border-cyan-500/20 bg-cyan-500/[0.07] px-2 py-1"
           data-testid="chimmy-autoplay-volume-nudge"
         >
-          <span className="text-[11px] uppercase tracking-wider text-cyan-300/70">Auto</span>
+          <span className="text-[11px] uppercase tracking-wider text-cyan-300/70">{m.auto}</span>
           <input
             type="range"
             min={0}
@@ -156,7 +160,7 @@ export default function ChimmyVoiceBar({
             value={Math.round(volume * 100)}
             onChange={(e) => onVolumeChange?.(Number(e.target.value) / 100)}
             className="h-1 w-16 cursor-pointer accent-cyan-400"
-            aria-label="Auto-play volume"
+            aria-label={m.autoVolume}
             data-testid="chimmy-autoplay-volume-slider"
           />
           <span className="min-w-[2.5ch] text-[11px] tabular-nums text-white/55">
@@ -168,15 +172,15 @@ export default function ChimmyVoiceBar({
       {ttsLoading && (
         <span className="flex items-center gap-1.5 text-xs text-white/50">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          Preparing audio…
+          {m.preparingAudio}
         </span>
       )}
 
       {ttsUnavailable && (
-        <span className="text-[11px] text-white/50">Voice (unavailable)</span>
+        <span className="text-[11px] text-white/50">{m.voiceUnavailableTag}</span>
       )}
       {speechInputUnavailable && onSpeechInputToggle && (
-        <span className="text-[11px] text-white/50">Mic unavailable</span>
+        <span className="text-[11px] text-white/50">{m.micUnavailable}</span>
       )}
 
       {transcriptRef && <div ref={transcriptRef} className="sr-only" aria-hidden />}

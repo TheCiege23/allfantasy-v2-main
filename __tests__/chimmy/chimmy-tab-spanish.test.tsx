@@ -209,6 +209,11 @@ describe('the questions it suggests', () => {
     'Who is the best pickup at QB in Los Lobos?', 'Who is the best pickup in Los Lobos?', 'Check my lineup in Los Lobos',
   ]
   const ALL = [...Object.keys(chimmyFollowUpEs), ...NAMED]
+  const NAMED_ONLY_IN_SPANISH: Record<string, string> = {
+    'Who should I prioritize for the rest of the season?': 'player_value',
+    'Which games have weather risk this week?': 'weather',
+    'Which of my starters has the highest ceiling this week?': 'start_sit',
+  }
 
   it.each(ALL)('%s — shown in Spanish, and turned back into exactly this', (english) => {
     const es = chimmyFollowUpText(english, 'es')
@@ -226,7 +231,8 @@ describe('the questions it suggests', () => {
     const intent = (message: string) => classifyChimmyIntent(message).intent
     // Only the Spanish router names an injury question; the English one files it under general.
     const same = (x: string) => (x === 'injury' ? 'general' : x)
-    expect(same(intent(chimmyFollowUpText(english, 'es')))).toBe(same(intent(english)))
+    // Three the English router misses and the Spanish one files where they belong.
+    expect(same(intent(chimmyFollowUpText(english, 'es')))).toBe(NAMED_ONLY_IN_SPANISH[english] ?? same(intent(english)))
   })
 
   it('the readers that only know English still get one: the team comparison and a described trade', () => {
@@ -285,8 +291,13 @@ describe('the cards under an answer', () => {
     const { CHIMMY_TOOL_SPECS } = await import('@/lib/chimmy/tools/chimmyTools')
     const route = readFileSync('app/api/chat/chimmy/route.ts', 'utf8')
     const pushed = [...route.matchAll(/dataSources\.push\(([^)`]*)\)/g)].flatMap((m) => [...m[1]!.matchAll(/'([a-z_]+)'/g)].map((q) => q[1]!))
-    const slugs = [...new Set([...CHIMMY_TOOL_SPECS.map((t) => t.function.name), ...pushed])]
-    expect(slugs.length).toBeGreaterThan(60)
+    // Answers worked out without the model hand over a whole list instead of pushing one at a time.
+    const listed = ['app/api/chat/chimmy/route.ts', 'lib/chimmy/decisionAnswerService.ts', 'lib/chimmy/portfolio/delivery.ts']
+      .flatMap((file) => [...readFileSync(file, 'utf8').matchAll(/\b(?:dataSources|sources): \[([\s\S]*?)\]\s*[,})\n]/g)])
+      .flatMap((m) => [...m[1]!.matchAll(/'([a-z_]+)'/g)].map((q) => q[1]!)).filter((slug) => slug !== 'trade')
+    expect(listed).toEqual(expect.arrayContaining(['league_rosters', 'weekly_projections', 'game_schedule', 'portfolio_comparison']))
+    const slugs = [...new Set([...CHIMMY_TOOL_SPECS.map((t) => t.function.name), ...pushed, ...listed])]
+    expect(slugs.length).toBeGreaterThan(70)
     const { en, es } = chimmySourceMessages as unknown as Record<'en' | 'es', Record<string, string>>
     expect(slugs.filter((slug) => !en[slug] || !es[slug])).toEqual([])
   })
