@@ -142,7 +142,7 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
       title: 'Zombie',
       subtitle: 'Infection-style survival',
       introVideoUrl: '/league-type-zombie-intro.mp4',
-      introPosterUrl: '/league-type-zombie.png',
+      introPosterUrl: '/media/league-intros/zombie-poster.jpg',
     },
     {
       id: 'survivor',
