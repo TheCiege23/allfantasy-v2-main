@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Bell, BellOff, Lock, MoreHorizontal, Search, Users } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
@@ -721,7 +721,8 @@ export function ThreadPanel({
   const openThreadIdNow = openThread?.id ?? null
   const onShowingRef = useRef(onShowing)
   onShowingRef.current = onShowing
-  useEffect(() => {
+  // Before paint, so the drawer's unread list never lags a frame behind what this panel shows.
+  useLayoutEffect(() => {
     onShowingRef.current?.({ threadId: openThreadIdNow, listFailed: nothingToShow })
   }, [openThreadIdNow, nothingToShow])
 
