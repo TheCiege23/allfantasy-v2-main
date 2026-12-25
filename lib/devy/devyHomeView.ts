@@ -4,7 +4,7 @@
  *
  * Lifecycle states come from `DEVY_LIFECYCLE_STATE`; nothing here invents a state or a value.
  */
-import { DEVY_LIFECYCLE_STATE } from '@/lib/devy/types'
+import { DEVY_LIFECYCLE_STATE, turnedProLabel } from '@/lib/devy/types'
 
 type DevyStashRightRow = {
   id: string
@@ -23,6 +23,7 @@ type DevyStashPlayerRow = {
   draftEligibleYear?: number | null
   draftProjectionScore?: number | null
   devyValue?: number | null
+  draftStatus?: string | null
 }
 
 export type DevyStashItem = {
@@ -35,6 +36,7 @@ export type DevyStashItem = {
   classLabel: string | null
   draftEligibleYear: number | null
   state: string
+  draftStatus: string | null
   /** Declared, drafted or promotion-eligible: the player is leaving school. */
   declared: boolean
   /** 0–100, the AF production/projection bar. Null when the player has no score. */
@@ -106,6 +108,7 @@ export function buildDevyStash(rights: DevyStashRightRow[], players: DevyStashPl
       classLabel: devyClassLabel(p.classYear),
       draftEligibleYear: p.draftEligibleYear ?? null,
       state: r.state,
+      draftStatus: p.draftStatus ?? null,
       declared: LEAVING_STATES.has(r.state),
       production: scores.get(p.id) ?? null,
       promotionEligible: r.state === DEVY_LIFECYCLE_STATE.PROMOTION_ELIGIBLE,
@@ -136,11 +139,11 @@ export function devyPipelineByYear(stash: DevyStashItem[], seasonYear: number): 
 /** The year tag the stash row shows: "Declared", or the draft-eligible year. */
 /**
  * The stash row's tag. A leaving player says where he is (2026-11-23): 'Declared' only while declared, 'Drafted' once
- * drafted with rights held, 'Ready to promote' once he can be promoted. All three used to read 'Declared'.
+ * drafted with rights held ('Signed' if he joined an NBA team undrafted), 'Ready to promote' once he can be promoted. All three used to read 'Declared'.
  */
-export function devyYearTag(item: Pick<DevyStashItem, 'declared' | 'draftEligibleYear'> & { state?: string }): string {
+export function devyYearTag(item: Pick<DevyStashItem, 'declared' | 'draftEligibleYear'> & { state?: string; draftStatus?: string | null }): string {
   if (item.state === DEVY_LIFECYCLE_STATE.PROMOTION_ELIGIBLE) return 'Ready to promote'
-  if (item.state === DEVY_LIFECYCLE_STATE.DRAFTED_RIGHTS_HELD) return 'Drafted'
+  if (item.state === DEVY_LIFECYCLE_STATE.DRAFTED_RIGHTS_HELD) return turnedProLabel(item.draftStatus)
   if (item.declared) return 'Declared'
   return item.draftEligibleYear != null ? String(item.draftEligibleYear) : 'TBD'
 }

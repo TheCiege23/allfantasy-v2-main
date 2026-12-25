@@ -19,9 +19,11 @@
 import type { PrismaClient } from '@prisma/client'
 import { playerNamesAgree } from '@/lib/player-identity/externalIdNamespace'
 import { C2C_LIFECYCLE_STATE } from '@/lib/merged-devy-c2c/types'
-import { DEVY_LIFECYCLE_STATE } from './types'
+import { DEVY_LIFECYCLE_STATE, NBA_SIGNED_STATUS } from './types'
 
 export const NCAAB_PROSPECT_ID_PREFIX = 'espn:ncaab:'
+/** A college prospect the NBA has taken: drafted, or signed after going undrafted. */
+export const TURNED_PRO_NBA = { sport: 'NCAAB', draftStatus: { in: ['drafted', NBA_SIGNED_STATUS] as string[] }, devyEligible: false }
 const PROSPECT_ID = /^espn:ncaab:(\d+)$/
 
 export type NbaLinkRefusal =
@@ -82,7 +84,7 @@ type HeldRookieDb = Pick<PrismaClient, 'playerIdentityMap' | 'devyPlayer' | 'dev
  * NBA rookies this league's teams already hold the rights to, keyed by NBA player id. He is somebody's player, so a
  * rookie draft must not offer him and nobody may claim him while his manager decides.
  *
- * Only a DRAFTED prospect counts. An undrafted one who signed with an NBA team has no path to a pro roster through
+ * Drafted, or signed after going undrafted. A prospect neither has happened to yet has no path to a pro roster through
  * his rights, so holding him back would lock him away from everyone.
  */
 export async function heldNbaRookies(db: HeldRookieDb, leagueId: string): Promise<Map<string, HeldNbaRookie>> {
@@ -92,13 +94,13 @@ export async function heldNbaRookies(db: HeldRookieDb, leagueId: string): Promis
     select: { rosterId: true, devyPlayerId: true, promotedProPlayerId: true },
   })
   if (!rights.length) return held
-  const drafted = await db.devyPlayer.findMany({
-    where: { id: { in: [...new Set(rights.map((r) => r.devyPlayerId))] }, sport: 'NCAAB', draftStatus: 'drafted', devyEligible: false },
+  const pros = await db.devyPlayer.findMany({
+    where: { id: { in: [...new Set(rights.map((r) => r.devyPlayerId))] }, ...TURNED_PRO_NBA },
     select: { id: true, name: true },
   })
-  if (!drafted.length) return held
-  const links = await resolveNbaProLinks(db, drafted)
-  const nameOf = new Map(drafted.map((p) => [p.id, p.name]))
+  if (!pros.length) return held
+  const links = await resolveNbaProLinks(db, pros)
+  const nameOf = new Map(pros.map((p) => [p.id, p.name]))
   for (const r of rights) {
     const name = nameOf.get(r.devyPlayerId)
     if (!name) continue

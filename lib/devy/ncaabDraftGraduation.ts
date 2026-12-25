@@ -1,5 +1,5 @@
 /**
- * NBA draft graduation for college basketball prospects.
+ * College basketball prospects who turned pro: drafted by an NBA team, or signed by one after going undrafted.
  *
  * Football's classifier (`classifyDraftStatus`) marks a college player the day the NFL drafts him, and the rights
  * lifecycle (`syncDraftedStatus`) then moves a manager's rights to "drafted, rights held". Basketball had the
@@ -17,6 +17,12 @@
  * play college basketball afterwards. One of the 54 college picks of 2026 is on a 2026-27 roster. He is still a
  * college prospect, so he stays one.
  *
+ * AN UNDRAFTED PLAYER IS MARKED WHEN HE IS ON AN NBA ROSTER (`markNcaabUndraftedSignings`, 2026-12-25). No draft row
+ * will ever name him, so until then he stayed a college prospect for good. The evidence is ESPN's own NBA team rosters
+ * as we last stored them (lib/espn/proRosterSnapshot.ts), by the id he had in college. His status is `nba_active`, with
+ * no draft year: it says he is in the NBA, not that anyone drafted him. Measured on production 2026-12-25: 20 or so of
+ * the class of 2026 went undrafted and were on NBA rosters that week.
+ *
  * It calls no provider and writes only rows the ESPN roster source owns. It never unmarks a row.
  *
  * What it does NOT do: put the NBA player on a manager's pro roster. `lib/devy/nbaGraduationSweep.ts` runs this first
@@ -24,12 +30,17 @@
  * (`lib/devy/nbaProLink.ts`). Until 2026-12-24 this comment said ESPN numbers the two separately. It does not.
  */
 import type { PrismaClient } from '@prisma/client'
+import { proRosterAthletes } from '@/lib/espn/proRosterSnapshot'
 import { parseStoredDraftPicks } from '@/lib/league/collegePro/pipeline'
+import { playerNamesAgree } from '@/lib/player-identity/externalIdNamespace'
+import { NCAAB_PROSPECT_ID_PREFIX } from './nbaProLink'
+import { NBA_SIGNED_STATUS } from './types'
 
 /** Same key `lib/devy/cbbdDraftPicksStore.ts` writes. Repeated here so this module does not import the ingestion writer. */
 const DRAFT_PICKS_KEY_PREFIX = 'cbbd:draft-picks:v1:'
 const SOURCE = 'espn_ncaab_roster'
 export const NCAAB_DRAFT_STATUS_SOURCE = 'cbbd_draft_picks'
+const NBA_SIGNED_SOURCE = 'espn_nba_roster'
 
 type Db = Pick<PrismaClient, 'sportsDataCache' | 'devyPlayer'>
 
@@ -90,6 +101,63 @@ export async function markNcaabDraftedProspects(
         draftStatus: 'drafted', draftYear: pick.year, devyEligible: false, league: 'NBA',
         nflDraftRound: pick.round, nflDraftPick: pick.pick, nflTeam: pick.team,
         statusSource: NCAAB_DRAFT_STATUS_SOURCE, statusConfidence: 95, statusUpdatedAt: input.now,
+      },
+    })
+    result.marked += written.count
+  }
+  return result
+}
+
+export type NcaabUndraftedSigningResult = {
+  /** Players on the NBA rosters we have stored. */
+  onRosters: number
+  /** Of those, players who are still college prospects here. */
+  inPool: number
+  /** Of those, players whose last college season has had no NBA draft since: left as college prospects. */
+  stillInCollege: number
+  /** The id is on a player with another name. Left alone. */
+  nameDiffers: number
+  marked: number
+  complete: boolean
+}
+
+/**
+ * Mark the prospects who went undrafted and are on an NBA roster. Run after `markNcaabDraftedProspects`: whoever is
+ * still a prospect then was in no stored draft.
+ *
+ * The draft that followed his last college season must be on file. Before it, nobody has gone undrafted, and a player
+ * back in college for another season is a prospect whatever roster he was once on.
+ */
+export async function markNcaabUndraftedSignings(
+  db: Db,
+  input: { now: Date; deadlineAt?: number; dryRun?: boolean },
+): Promise<NcaabUndraftedSigningResult> {
+  const result: NcaabUndraftedSigningResult = { onRosters: 0, inPool: 0, stillInCollege: 0, nameDiffers: 0, marked: 0, complete: true }
+  const stored = await db.sportsDataCache.findMany({ where: { cacheKey: { startsWith: DRAFT_PICKS_KEY_PREFIX } }, select: { data: true } })
+  const latestDraft = Math.max(0, ...stored.map((r) => parseStoredDraftPicks(r.data)).flatMap((d) => (d?.picks.length ? [d.year] : [])))
+  if (!latestDraft) return result
+
+  const onRosters = await proRosterAthletes(db, 'NBA', input.now)
+  result.onRosters = onRosters.size
+  if (!onRosters.size) return result
+
+  const rows = await db.devyPlayer.findMany({
+    where: { id: { in: [...onRosters.keys()].map((id) => `${NCAAB_PROSPECT_ID_PREFIX}${id}`) }, sport: 'NCAAB', source: SOURCE, devyEligible: true },
+    select: { id: true, name: true, lastRosterYear: true },
+  })
+  result.inPool = rows.length
+
+  for (const row of rows) {
+    const seen = onRosters.get(row.id.slice(NCAAB_PROSPECT_ID_PREFIX.length))!
+    if (row.lastRosterYear == null || row.lastRosterYear > latestDraft) { result.stillInCollege++; continue }
+    if (!playerNamesAgree(row.name, seen.name)) { result.nameDiffers++; continue }
+    if (input.dryRun) { result.marked++; continue }
+    if (input.deadlineAt != null && Date.now() >= input.deadlineAt) { result.complete = false; break }
+    const written = await db.devyPlayer.updateMany({
+      where: { id: row.id, sport: 'NCAAB', source: SOURCE, devyEligible: true },
+      data: {
+        draftStatus: NBA_SIGNED_STATUS, draftYear: null, devyEligible: false, league: 'NBA', nflTeam: seen.team,
+        statusSource: NBA_SIGNED_SOURCE, statusConfidence: 95, statusUpdatedAt: input.now,
       },
     })
     result.marked += written.count

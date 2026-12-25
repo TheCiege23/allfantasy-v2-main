@@ -14,10 +14,10 @@ import { appendDevyLifecycleEvent } from './DevyAuditLog'
 import { checkPromotionEligibility, executePromotion } from '../promotion/DevyPromotionService'
 import { PROMOTION_LEAGUE_SELECT, proRosterSpace } from '../promotion/proRosterSpace'
 import { getPromotionRules } from '../promotion/promotionRules'
-import { resolveNbaProLinks, type NbaLinkRefusal } from '../nbaProLink'
+import { resolveNbaProLinks, TURNED_PRO_NBA, type NbaLinkRefusal } from '../nbaProLink'
 import { resolveNflProLinks, type NflLinkRefusal } from '../nflProLink'
 import type { ProSport } from '../proPlayerLookup'
-import { DEVY_LIFECYCLE_STATE } from '../types'
+import { DEVY_LIFECYCLE_STATE, NBA_SIGNED_STATUS } from '../types'
 import type { DevyLifecycleState, PromotionTiming } from '../types'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -43,9 +43,9 @@ export type ProLinkRefusal = NbaLinkRefusal | NflLinkRefusal
 
 /** How each sport marks a prospect the pros have taken (../ncaabDraftGraduation.ts, lib/devy-classification.ts). */
 export const GRADUATED_PROSPECT = {
-  NBA: { sport: 'NCAAB', draftStatus: 'drafted', devyEligible: false },
+  NBA: TURNED_PRO_NBA,
   NFL: { sport: 'NCAAF', graduatedToNFL: true },
-} as const satisfies Record<ProSport, object>
+} satisfies Record<ProSport, object>
 
 export interface AutomationSyncResult {
   leagueId: string
@@ -141,13 +141,20 @@ export async function syncDeclaredStatus(
 
 // ─── Drafted (graduated) status sync ─────────────────────────────────────────
 
-/** Recover verified graduations through DRAFTED_RIGHTS_HELD. Pro mapping is a separate step. */
+/**
+ * Recover verified graduations through DRAFTED_RIGHTS_HELD. Pro mapping is a separate step.
+ *
+ * A prospect who turned pro without being drafted has no draft year, so his rights take `seasonYear`. A caller that
+ * runs several draft years passes `undrafted: false` for all but the current one, or the oldest would claim him.
+ */
 export async function syncDraftedStatus(
   leagueId: string,
   sport: 'NFL' | 'NBA',
-  seasonYear: number
+  seasonYear: number,
+  opts: { undrafted?: boolean } = {},
 ): Promise<{ count: number; errors: string[] }> {
   const errors: string[] = []
+  const undrafted = opts.undrafted ?? true
 
   // Rights in any pre-promotion state for this league
   const transitionableStates: string[] = [
@@ -168,8 +175,11 @@ export async function syncDraftedStatus(
       id: { in: [...new Set(rights.map(r => r.devyPlayerId))] },
       // Football: Sleeper often lists a rookie before the draft results are read, and an undrafted one never gets a year.
       ...(sport === 'NBA'
-        ? { draftYear: seasonYear, devyEligible: false, draftStatus: 'drafted', graduatedToNFL: false }
-        : { graduatedToNFL: true, OR: [{ draftYear: seasonYear }, { draftYear: null }] }),
+        ? {
+            devyEligible: false, graduatedToNFL: false,
+            OR: [{ draftStatus: 'drafted', draftYear: seasonYear }, ...(undrafted ? [{ draftStatus: NBA_SIGNED_STATUS }] : [])],
+          }
+        : { graduatedToNFL: true, OR: [{ draftYear: seasonYear }, ...(undrafted ? [{ draftYear: null }] : [])] }),
     },
     select: { id: true },
   })
@@ -191,7 +201,7 @@ export async function syncDraftedStatus(
 // ─── College player to pro player ─────────────────────────────────────────────
 
 /**
- * Match this league's drafted, rights-held prospects to their pro players, and make each one matched ready to promote:
+ * Match this league's rights-held prospects who turned pro to their pro players, and make each one matched ready to promote:
  * by ESPN id in the NBA (../nbaProLink), by the stored Sleeper id in the NFL (../nflProLink).
  *
  * Only `DRAFTED_RIGHTS_HELD` moves. A right already past that with no pro player is one the commissioner reversed on

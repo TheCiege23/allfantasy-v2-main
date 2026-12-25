@@ -2,7 +2,8 @@
 /**
  * One NBA Devy league, end to end, in PostgreSQL: created by the wizard's own code, its pro startup draft
  * drafted to completion, the college (devy) draft that opens after it drafted to completion from the real
- * prospect pool, and one drafted prospect graduated when the NBA drafts him.
+ * prospect pool, one drafted prospect graduated when the NBA drafts him, and one graduated when an NBA team signs him
+ * after nobody does.
  *
  * Nothing here is mocked except who is signed in and the outbound notifications. The league, both draft
  * sessions, every pick, the devy rights and the graduation all go through the services production runs.
@@ -85,7 +86,7 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     // A re-run starts from no prospects: this database is disposable and the guard above pins it to localhost.
     await prisma.devyRights.deleteMany({})
     await prisma.devyPlayer.deleteMany({ where: { sport: 'NCAAB' } })
-    await prisma.sportsDataCache.deleteMany({ where: { OR: [{ cacheKey: { startsWith: 'espn:ncaab:roster:' } }, { cacheKey: { startsWith: 'cbbd:' } }, { cacheKey: { startsWith: 'devy:ncaab:' } }] } })
+    await prisma.sportsDataCache.deleteMany({ where: { OR: [{ cacheKey: { startsWith: 'espn:ncaab:roster:' } }, { cacheKey: { startsWith: 'cbbd:' } }, { cacheKey: { startsWith: 'devy:ncaab:' } }, { cacheKey: { startsWith: 'espn:pro:' } }] } })
 
     // ── 1. Create the league the way the wizard does ────────────────────────────────────────────────────
     await prisma.tenant.upsert({ where: { id: 'allfantasy' }, create: { id: 'allfantasy', slug: 'allfantasy', name: 'NBA devy draft test' }, update: {} })
@@ -532,5 +533,44 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     expect((await rosterOf(third.rosterId)).players).toContain(thirdPro)
     expect(told(third.rosterId)).toEqual(['devy_promotion_new_year', 'devy_promotion_joined'])
     console.info('NBA_DEVY', 'automatic promotion', { immediate: secondPro, rollover: thirdPro })
+
+    // ── 10. A held prospect nobody drafts signs with an NBA team ────────────────────────────────────────
+    const { syncEspnProHeadshots } = await import('@/lib/espn/proEspnHeadshotIngest')
+    const { latestNbaDraftYear } = await import('@/lib/devy/nbaDraftCalendar')
+    const signee = others.find((p) => ![second.rosterId, third.rosterId].includes(p.rosterId))!
+    const signeePro = String(base + 50_004)
+    await giveManager(signee.rosterId)
+    await openOneProSpot(signee.rosterId)
+    await prisma.devyLeagueConfig.update({ where: { leagueId }, data: { promotionTiming: 'manager_choice_before_rookie_draft' } })
+    // His NBA player exists, but nothing ties the two together yet.
+    await prisma.playerIdentityMap.create({ data: { sport: 'NBA', status: 'devy-e2e', canonicalName: signee.playerName, normalizedName: `${signee.playerName} 4`.toLowerCase(), rollingInsightsId: signeePro } })
+    await prisma.sportsPlayer.create({ data: { externalId: signeePro, name: signee.playerName, position: signee.position, number: 30, status: 'ACT', sport: 'NBA', team: 'SAS', source: 'rolling_insights', expiresAt: new Date(now.getTime() + 86_400_000) } })
+    expect(await sweep()).toMatchObject({ signed: { onRosters: 0, marked: 0 }, drafted: 0, linked: 0, errors: [] })
+    expect((await rightOf(signee.playerId!)).state).toBe('NCAA_DEVY_ACTIVE')
+
+    // The daily roster read, answered by a stand-in for ESPN: his number, and no photo yet.
+    const espn = (async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/nba/teams/24/roster')) return Response.json({ season: { year: seasonYear }, athletes: [{ id: signee.playerId!.slice('espn:ncaab:'.length), fullName: signee.playerName, jersey: '30' }] })
+      return Response.json({ sports: [{ leagues: [{ teams: url.includes('/nba/') ? [{ team: { id: '24', abbreviation: 'SA', displayName: 'San Antonio Spurs' } }] : [] }] }] })
+    }) as typeof fetch
+    expect(await syncEspnProHeadshots({ deadlineAt: Date.now() + 60_000, teamsPerSport: 1, now, fetchImpl: espn }))
+      .toMatchObject({ errors: 0, bySport: { NBA: { athletes: 1, linked: 1, espnIdsLinked: 1, photosWritten: 0 } } })
+
+    // The next run does the rest, in one pass, and the choice is his manager's.
+    expect(await sweep()).toMatchObject({ marked: { marked: 0 }, signed: { onRosters: 1, inPool: 1, marked: 1 }, drafted: 1, linked: 1, promoted: 0, notified: 1, errors: [], complete: true })
+    expect(await prisma.devyPlayer.findUniqueOrThrow({ where: { id: signee.playerId! } })).toMatchObject({ draftStatus: 'nba_active', draftYear: null, devyEligible: false, league: 'NBA', nflTeam: 'SA' })
+    const signeeRight = await rightOf(signee.playerId!)
+    expect(signeeRight).toMatchObject({ state: 'PROMOTION_ELIGIBLE', promotedProPlayerId: signeePro, seasonYear: latestNbaDraftYear(now) })
+    expect(told(signee.rosterId)).toEqual(['devy_promotion_ready'])
+    await expect(assertNotHeldNbaRookie(prisma, { leagueId, sport: 'NBA', rosterId: heldRight.rosterId, playerId: signeePro })).rejects.toThrow(/holds the devy rights/)
+    expect(await sweep()).toMatchObject({ signed: { marked: 0 }, drafted: 0, linked: 0, notified: 0, errors: [] })
+
+    expect(await executePromotion({ rightsId: signeeRight.id, promotedProPlayerId: signeePro, addToRoster: true })).toMatchObject({ ok: true })
+    const signedData = await rosterOf(signee.rosterId)
+    expect(signedData.players).toContain(signeePro)
+    expect(signedData.players).not.toContain(signee.playerId!)
+    expect(await seasonRow(signeePro)).toMatchObject([{ playerName: signee.playerName, acquisitionType: 'college_promotion' }])
+    console.info('NBA_DEVY', 'undrafted signing promoted', { prospect: signee.playerName, pro: signeePro })
   }, 2_400_000)
 })

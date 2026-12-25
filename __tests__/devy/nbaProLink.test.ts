@@ -27,7 +27,7 @@ function fakeDb(input: { identities?: Identity[]; rights?: Right[]; players?: Pl
     },
     devyPlayer: {
       findMany: async ({ where }: any) => (input.players ?? []).filter((p) =>
-        where.id.in.includes(p.id) && p.sport === where.sport && p.draftStatus === where.draftStatus && p.devyEligible === where.devyEligible),
+        where.id.in.includes(p.id) && p.sport === where.sport && where.draftStatus.in.includes(p.draftStatus) && p.devyEligible === where.devyEligible),
     },
   } as never
 }
@@ -110,11 +110,17 @@ describe('a rookie whose college rights a team holds', () => {
     expect([...(await heldNbaRookies(world({ state: 'PROMOTION_ELIGIBLE', promotedProPlayerId: 'by-hand' }), 'L')).keys()].sort()).toEqual(['by-hand', 'ri-501'])
   })
 
+  it('is held the same way when he signed after nobody drafted him', async () => {
+    const signed = world({}, { draftStatus: 'nba_active' })
+    await expect(claim(signed, 'rival')).rejects.toThrow('Another team holds the devy rights to Sam Rivers.')
+    await expect(claim(signed, 'mine')).rejects.toThrow(/Promote him/)
+  })
+
   it.each([
     ['his rights expired', { state: 'RIGHTS_EXPIRED' }, {}],
     ['he was promoted: the roster itself holds him now', { state: 'PROMOTED_TO_PRO', promotedProPlayerId: 'ri-501' }, {}],
     ['the rights are in another league', { leagueId: 'other' }, {}],
-    ['no NBA team drafted him: his rights lead to no pro roster', {}, { draftStatus: null, devyEligible: true }],
+    ['no NBA team has drafted or signed him: his rights lead to no pro roster', {}, { draftStatus: null, devyEligible: true }],
   ])('is free when %s', async (_why, r, p) => {
     await expect(claim(world(r, p), 'rival')).resolves.toBeUndefined()
   })
