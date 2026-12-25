@@ -240,19 +240,21 @@ export async function linkDraftedRightsToPros(
  *
  * Automatic is not exempt from the league's rules: a full roster or the yearly limit holds a player back, counted in
  * `blocked`, and his manager still sees Promote. Until 2026-12-23 it promoted straight past both.
+ *
+ * `promotedRightsIds` are the ones this run promoted: their managers did not do it, so they are told (./promotionNotices).
  */
 export async function runAutoPromotionByTiming(
   leagueId: string,
   seasonYear: number,
   opts: { rolloverSeason?: number | null } = {}
-): Promise<{ promoted: number; blocked: number; errors: string[] }> {
+): Promise<{ promoted: number; promotedRightsIds: string[]; blocked: number; errors: string[] }> {
   const errors: string[] = []
   const config = await getDevyConfig(leagueId)
-  if (!config) return { promoted: 0, blocked: 0, errors: ['Not a devy league'] }
+  if (!config) return { promoted: 0, promotedRightsIds: [], blocked: 0, errors: ['Not a devy league'] }
 
   const timing: PromotionTiming = (config.promotionTiming as PromotionTiming) ?? 'manager_choice_before_rookie_draft'
   if (timing === 'manager_choice_before_rookie_draft') {
-    return { promoted: 0, blocked: 0, errors: [] }
+    return { promoted: 0, promotedRightsIds: [], blocked: 0, errors: [] }
   }
 
   // Both 'immediate_after_pro_draft' and 'rollover' auto-promote all PROMOTION_ELIGIBLE rights
@@ -268,7 +270,7 @@ export async function runAutoPromotionByTiming(
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   })
 
-  let promoted = 0
+  const promotedRightsIds: string[] = []
   let blocked = 0
   for (const r of eligible) {
     if (!r.promotedProPlayerId) continue
@@ -284,7 +286,7 @@ export async function runAutoPromotionByTiming(
         addToRoster: true,
       })
       if (result.ok) {
-        promoted++
+        promotedRightsIds.push(r.id)
       } else {
         errors.push(`Rights ${r.id}: ${result.error}`)
       }
@@ -293,6 +295,7 @@ export async function runAutoPromotionByTiming(
     }
   }
 
+  const promoted = promotedRightsIds.length
   if (promoted > 0) {
     await appendDevyLifecycleEvent({
       leagueId,
@@ -306,7 +309,7 @@ export async function runAutoPromotionByTiming(
       },
     })
   }
-  return { promoted, blocked, errors }
+  return { promoted, promotedRightsIds, blocked, errors }
 }
 
 // ─── Rights expiration ────────────────────────────────────────────────────────
@@ -434,7 +437,8 @@ export async function getRosterLegalityBlockers(leagueId: string): Promise<Roste
 
 /**
  * Master automation entry point — called by job handler.
- * Runs declare sync → drafted sync → NBA player match → auto-promotion → expiration for a league.
+ * Runs declare sync → drafted sync → NBA player match → auto-promotion → expiration for a league, then tells the
+ * managers whose players are ready to promote or were just promoted.
  */
 export async function runLifecycleAutomationSync(args: {
   leagueId: string
@@ -456,9 +460,11 @@ export async function runLifecycleAutomationSync(args: {
 
   let autoPromoted = 0
   let autoPromotionBlocked = 0
+  let justPromoted: string[] = []
   if (enableAutoPromotion) {
     const promResult = await runAutoPromotionByTiming(leagueId, seasonYear)
     autoPromoted = promResult.promoted
+    justPromoted = promResult.promotedRightsIds
     autoPromotionBlocked = promResult.blocked
     allErrors.push(...promResult.errors)
   }
@@ -468,6 +474,16 @@ export async function runLifecycleAutomationSync(args: {
     const expResult = await runRightsExpiration(leagueId, seasonYear)
     expired = expResult.expired
     allErrors.push(...expResult.errors)
+  }
+
+  // Loaded here, not at the top: draft rooms read this file's exports and never send anything. A notice that fails is
+  // logged, not an error of the sync, which would make its job run the whole league again.
+  try {
+    const { sendPromotionNotices } = await import('./promotionNotices')
+    const notices = await sendPromotionNotices({ leagueId, now: new Date(), justPromoted })
+    if (notices.errors.length) console.warn('[devy] promotion notices', { leagueId, errors: notices.errors })
+  } catch (error) {
+    console.warn('[devy] promotion notices failed', { leagueId, error: error instanceof Error ? error.message.slice(0, 160) : 'failed' })
   }
 
   return {
