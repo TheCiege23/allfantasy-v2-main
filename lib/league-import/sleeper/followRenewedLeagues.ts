@@ -29,6 +29,7 @@ import { prisma } from '@/lib/prisma'
  * ⚠ IN SEASON THIS COSTS NOTHING: no row is `complete`, so there are no candidates and no calls.
  * ⚠ AllFantasy-only state (league chat, AF settings) starts fresh on the new row, as with a manual
  *   re-import. That was the choice; rolling the row forward in place was the alternative not taken.
+ *   The league's skin is the exception (owner, 2026-12-24): lib/league/leagueSkinNextSeason.ts.
  */
 
 /** True for a platform whose renewed season this job finds on its own — today, Sleeper only. */
