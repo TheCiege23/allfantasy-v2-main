@@ -4,7 +4,7 @@
  * shown as it came: Chimmy's own answers go through here too, and must come out untouched.
  */
 import { chimmyNoteText } from '@/lib/chimmy/chimmyNoteText'
-import { chimmyLabelEs } from '@/lib/core-app/messages/chimmyShellLabels'
+import { chimmyLabelEs } from '@/lib/chimmy/chimmyShellLabels'
 import { chimmyShellReplyMessages } from '@/lib/core-app/messages/chimmyShell'
 import { gradeReasonCopy } from '@/lib/core-app/gradeReasonCopy'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
