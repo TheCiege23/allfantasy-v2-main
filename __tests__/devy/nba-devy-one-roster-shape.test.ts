@@ -11,11 +11,10 @@ import { DEFAULT_DEVY_SLOTS_NBA, DEFAULT_TAXI_NBA } from '@/lib/devy/constants'
 import {
   collegeRoundsAfterLengthChange,
   planStartupDrafts,
-  proDraftOfTwoIsNext,
   readStartupCollegeDraft,
   switchStartupDraftMode,
 } from '@/lib/draft-defaults/startupCollegeDraft'
-import { computeProStartupDraftCapacity, computeStartupDraftCapacity } from '@/lib/draft/draftSettingsPolicy'
+import { computeProStartupDraftCapacity, computeStartupDraftCapacity, startupDraftSeats } from '@/lib/draft/draftSettingsPolicy'
 import { resolveFormatRosterDefaults } from '@/lib/league/roster-defaults'
 import { resolveNbaRosterTemplate } from '@/lib/nba-roster/NbaRosterTemplates'
 import { validateRedraftLineup } from '@/lib/redraft/lineupValidation'
@@ -84,22 +83,21 @@ describe('the pro draft', () => {
 })
 
 describe('one merged draft', () => {
-  const plan = (merged: boolean, rounds: number) =>
-    planStartupDrafts({ format: 'devy', rounds, devyConfig: { enabled: true, devyRounds: [16, 17] }, c2cConfig: null, collegeDraftRounds: 5, mergedDevyRounds: 5, merged })
+  const seats = startupDraftSeats(asDraftSlots(template))
+  const plan = (merged: boolean) => planStartupDrafts({ format: 'devy', seats, devyConfig: { enabled: true, devyRounds: [16, 17] }, c2cConfig: null, merged })
 
   it('ends with one college-only round per devy seat', () => {
-    expect(plan(true, 22).first).toMatchObject({ rounds: 22, draftModeLabel: null, devyConfig: { enabled: true, devyRounds: [18, 19, 20, 21, 22] } })
+    expect(plan(true).first).toMatchObject({ rounds: 22, draftModeLabel: null, devyConfig: { enabled: true, devyRounds: [18, 19, 20, 21, 22] } })
   })
 
   it('switching to it and back keeps both halves whole', () => {
-    const two = plan(false, 17)
+    const two = plan(false)
     expect(two.first).toMatchObject({ rounds: 17, devyConfig: { devyRounds: [] } })
-    const one = switchStartupDraftMode(two.state, { rounds: 17, devyConfig: two.first.devyConfig, c2cConfig: null }, 'merged')!
-    expect(one).toMatchObject({ rounds: 22, draftModeLabel: null, devyConfig: { devyRounds: [18, 19, 20, 21, 22] } })
+    const one = switchStartupDraftMode(two.state, two.first, 'merged', seats)!
+    expect(one.first).toMatchObject({ rounds: 22, draftModeLabel: null, devyConfig: { devyRounds: [18, 19, 20, 21, 22] } })
     // Read back from the league's settings, as the switch does.
     const stored = readStartupCollegeDraft({ startupCollegeDraft: one.state })!
-    const back = switchStartupDraftMode(stored, { rounds: 22, devyConfig: one.devyConfig, c2cConfig: null }, 'separate')!
-    expect(back).toMatchObject({ rounds: 17, draftModeLabel: 'startup_pro', devyConfig: { devyRounds: [] }, state: two.state })
+    expect(switchStartupDraftMode(stored, one.first, 'separate', seats)).toEqual(two)
   })
 
   it('keeps its college rounds last when its length changes', () => {
@@ -111,15 +109,5 @@ describe('one merged draft', () => {
     expect(collegeRoundsAfterLengthChange([21, 22], 22, 22)).toBeNull()
     expect(collegeRoundsAfterLengthChange([3, 4], 22, 21)).toBeNull()
     expect(collegeRoundsAfterLengthChange([1, 2, 3], 3, 4)).toBeNull()
-  })
-})
-
-describe('which draft a league is on', () => {
-  it('is the pro one only until the college draft opens', () => {
-    const plan = { mode: 'separate', format: 'devy', collegeRounds: 5, status: 'pending' }
-    expect(proDraftOfTwoIsNext({ startupCollegeDraft: plan })).toBe(true)
-    expect(proDraftOfTwoIsNext({ startupCollegeDraft: { ...plan, status: 'open' } })).toBe(false)
-    expect(proDraftOfTwoIsNext({ startupCollegeDraft: { ...plan, mode: 'merged' } })).toBe(false)
-    expect(proDraftOfTwoIsNext({})).toBe(false)
   })
 })

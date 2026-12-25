@@ -38,19 +38,19 @@ describe('NFL/NCAAF devy creation defaults', () => {
       irSlots: 3,
       taxiSlots: 6,
       devySlots: 6,
-      startupDraftRounds: 21,
+      startupDraftRounds: 22,
     })
     expect(contract?.rosterTemplate.starterSlots).toEqual({
       QB: 1,
       RB: 2,
-      WR: 2,
+      WR: 3,
       TE: 1,
       FLEX: 2,
       SUPER_FLEX: 1,
     })
     expect(contract?.draftSettings).toMatchObject({
       engineCore: 'snake',
-      rounds: 21,
+      rounds: 22,
       timerSeconds: 90,
       queueSizeLimit: 80,
     })

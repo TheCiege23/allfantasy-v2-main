@@ -4,7 +4,7 @@
  */
 
 import { readStartupRookieDraft, STARTUP_VETERAN_DRAFT_LABEL } from '@/lib/draft-defaults/startupRookieDraft'
-import { STARTUP_PRO_DRAFT_LABEL } from '@/lib/draft-defaults/startupCollegeDraft'
+import { supportsSeparateStartupDrafts } from '@/lib/draft-defaults/startupCollegeDraft'
 import { createZombieUniverseInTransaction } from './createZombieUniverseInTransaction'
 import { zombieCreationLeagueCount } from '@/lib/zombie/creationPolicy'
 import type { PresetEngineOutput } from './types'
@@ -20,7 +20,7 @@ import { CREATE_LEAGUE } from '@/lib/analytics/eventNames'
 import { recordProductEvent } from '@/lib/analytics/recordAnalyticsEvent'
 import { carryOverImportedLeague, ImportedLeagueCarryoverError } from '@/lib/league-creation/canonical/carryOverImportedLeague'
 import { getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-template-payload'
-import { computeProStartupDraftCapacity, computeStartupDraftCapacity, formatCountsTaxiAndDevy, startupTaxiSlotCount } from '@/lib/draft/draftSettingsPolicy'
+import { computeStartupDraftCapacity, formatCountsTaxiAndDevy, startupTaxiSlotCount } from '@/lib/draft/draftSettingsPolicy'
 import { startupTaxiExtraRounds } from '@/lib/taxi/startupTaxiRounds'
 
 import { toUtc } from '@/lib/timezone'
@@ -267,10 +267,23 @@ async function finishCreatedLeague(
     console.warn(`${LOG_PREFIX} integrity_defaults_non_fatal`, e)
   }
 
+  /*
+   * Devy and C2C take the same step a commissioner's roster edit takes: both sides of the startup, and the roster and
+   * college-seat limits, read from the roster the bootstrap just saved (lib/draft/syncDraftRoundsToRoster.ts). The
+   * transaction already planned them from the same template, so this normally writes nothing but the roster size.
+   */
+  const followsSavedRoster = supportsSeparateStartupDrafts(engine.leagueFormatId, String(body.sport)) ||
+    (engine.leagueFormatId === 'devy' && body.sport === 'NCAAF')
+  if (!args.sourceLeagueId && followsSavedRoster) {
+    const { applyRosterTemplateChange } = await import('@/lib/draft/syncDraftRoundsToRoster')
+    const fitted = await applyRosterTemplateChange(createdLeagueId, { keepManualOverride: false, logTag: 'create-league' })
+    if (fitted?.synced) log('draft_rounds_fit_roster', { leagueId: createdLeagueId, requestedRounds: fitted.previousRounds, rounds: fitted.rounds })
+  }
+
   // Post-create roster bootstrap can install a sport/format roster smaller than the generic
   // draft preset (NHL guillotine was 18 rounds for a 14-slot roster). Reconcile the actual
   // draft gate's template before returning a league whose first draft cannot finish.
-  if (!args.sourceLeagueId) {
+  if (!args.sourceLeagueId && !followsSavedRoster) {
     try {
       const template = await getLeagueDraftTemplatePayload(createdLeagueId)
       // Dynasty-family startups: only the spots a drafted player is placed in (starters + bench + devy).
@@ -327,12 +340,9 @@ async function finishCreatedLeague(
           ? capacity
           : redraftActive > 0 && !devyRounds ? Math.min(template.totalRosterSlots, redraftActive) : 0
         const fitted = splitRookieRounds > 0 ? Math.max(1, capacity - splitRookieRounds) : capacity
-        // The pro half of a two-draft Devy or C2C startup: the college spots wait for the college draft.
-        const proDraftOnly = session?.draftModeLabel === STARTUP_PRO_DRAFT_LABEL
-        const seats = proDraftOnly ? computeProStartupDraftCapacity(template.template?.slots ?? []) || capacity : capacity
         const target = splitRookieRounds > 0
           ? (session && session.rounds !== fitted ? fitted : null)
-          : session && session.rounds > seats ? seats : session && growTo > session.rounds ? growTo : null
+          : session && session.rounds > capacity ? capacity : session && growTo > session.rounds ? growTo : null
         if (session && target != null) {
           await prisma.$transaction(async (tx) => {
             const league = await tx.league.findUniqueOrThrow({ where: { id: createdLeagueId }, select: { settings: true } })
@@ -343,8 +353,7 @@ async function finishCreatedLeague(
             await tx.league.update({
               where: { id: createdLeagueId },
               data: {
-                // A pro-only draft is shorter than the roster it starts, so the league keeps its full size.
-                ...(proDraftOnly ? {} : { rosterSize: capacity }),
+                rosterSize: capacity,
                 settings: {
                   ...settings,
                   draftSettings: { ...draftSettings, rounds: target },

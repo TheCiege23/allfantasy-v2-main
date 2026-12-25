@@ -39,7 +39,7 @@ import {
   loadSoccerClubNames,
 } from '@/lib/draft-room/draftPoolTeamLogos'
 import { getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-template-payload'
-import { poolTypeForStartupDraftLabel } from '@/lib/draft-defaults/startupCollegeDraft'
+import { draftRoundSide, poolTypeForStartupDraftLabel } from '@/lib/draft-defaults/startupCollegeDraft'
 import { isDevyLeague } from '@/lib/devy'
 import { readCollegeConferenceScope } from '@/lib/college/conferenceScope'
 import { describeCollegeTransfer, portalYearFor } from '@/lib/devy/portalMoves'
@@ -144,6 +144,18 @@ import { shouldVerifyCurrentNbaRoster, loadNbaSurvivorRosterEligibility, nbaSurv
 
 const DEFAULT_LIMIT = 300
 const DEVY_POOL_LIMIT = 200
+/** College players left on the board when a draft's last college round ends. */
+const DEVY_POOL_SPARE = 100
+
+/**
+ * How many college players the board reads: enough for every college round of the draft, with some to spare. A 12-team C2C
+ * league drafts 228 (football) or 288 (basketball), past the fixed 200, so its last college rounds had nobody to pick.
+ */
+export function collegePoolSize(session: { rounds?: number | null; teamCount?: number | null; draftModeLabel?: string | null; devyConfig?: unknown; c2cConfig?: unknown } | null | undefined): number {
+  const rounds = Math.max(0, Number(session?.rounds) || 0)
+  const collegeRounds = Array.from({ length: rounds }, (_, i) => i + 1).filter((round) => draftRoundSide(session, round) === 'college').length
+  return Math.max(DEVY_POOL_LIMIT, collegeRounds * (Number(session?.teamCount) || 0) + DEVY_POOL_SPARE)
+}
 
 /**
  * Which college players fill the pool, best first. Football has a real devy ADP (Fantrax). Basketball has none:
@@ -1687,7 +1699,7 @@ async function buildResolvedDraftPoolForLeague(
     const devyPlayers = await (prisma as any).devyPlayer
       .findMany({
         where: { devyEligible: true, graduatedToNFL: false, ...devySchoolWhere, ...(devySport ? { sport: devySport } : {}), ...(devySport === 'NCAAB' ? { id: { in: await currentNcaabIds() }, source: 'espn_ncaab_roster' } : {}) },
-        take: DEVY_POOL_LIMIT,
+        take: collegePoolSize(draftSession),
         orderBy: devyPoolOrderBy(devySport),
       })
       .catch(() => [] as any[])
@@ -1901,7 +1913,7 @@ async function buildResolvedDraftPoolForLeague(
     const devyPlayers = await (prisma as any).devyPlayer
       .findMany({
         where: { devyEligible: true, graduatedToNFL: false, ...devySchoolWhere, ...(mergeDevySport ? { sport: mergeDevySport } : {}), ...(mergeDevySport === 'NCAAB' ? { id: { in: await currentNcaabIds() }, source: 'espn_ncaab_roster' } : {}) },
-        take: DEVY_POOL_LIMIT,
+        take: collegePoolSize(draftSession),
         orderBy: devyPoolOrderBy(mergeDevySport),
       })
       .catch(() => [] as any[])
