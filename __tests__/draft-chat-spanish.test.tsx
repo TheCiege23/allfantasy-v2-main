@@ -130,6 +130,18 @@ describe('the draft room', () => {
     expect(document.querySelector('time')?.textContent?.startsWith(weekday.slice(0, 3))).toBe(true)
   })
 
+  it('pick and trade cards tell the time the way the messages around them do', () => {
+    const early = new Date()
+    early.setHours(0, 33, 0, 0)
+    const [pick, trade] = [MESSAGES.find((m) => m.id === 'p1')!, MESSAGES.find((m) => m.id === 'e1')!]
+    panel({ messages: [wire({ id: 'near', at: early.toISOString() }), { ...pick, draftPickMeta: { ...pick.draftPickMeta!, pickedAt: early.toISOString() } } as DraftChatMessage, { ...trade, at: early.toISOString() }] })
+    const clock = document.querySelector('[data-message-id="near"] time')!.textContent!
+    expect(clock).toMatch(/^12:33\s?a\.\s?m\.$/)
+    expect(screen.getByTestId('draft-chat-trade-event').textContent).toContain(clock)
+    expect(document.querySelector('[data-message-id="p1"], [data-testid="draft-chat-pick-card"]')?.textContent ?? document.body.textContent).toContain(clock)
+    expect(document.body.textContent).not.toMatch(/(^|\D)0:33/)
+  })
+
   it('an empty room, one with no picks, and one that is paused', () => {
     const { rerender } = panel({ messages: [] })
     expect(screen.getByText('Qué silencio. Lanza la primera provocación.')).toBeTruthy()

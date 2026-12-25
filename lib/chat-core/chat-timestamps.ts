@@ -37,6 +37,16 @@ function timeOf(d: Date): string {
 }
 
 /**
+ * The time alone, for a card that is always from today. English keeps the device's own clock, as
+ * these cards always have; any other language matches the "12:26 a. m." on the messages around it.
+ */
+export function formatChatClock(value: number | string | Date): string {
+  const d = toDate(value)
+  if (!d) return ''
+  return readerLocale() ? timeOf(d) : d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+}
+
+/**
  * Today → "9:41 PM"; this week → "Mon 9:41 PM"; older → "Mar 4, 9:41 PM";
  * another year → "Mar 4, 2025".
  *

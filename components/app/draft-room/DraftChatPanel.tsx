@@ -12,7 +12,7 @@ import { ChatComposer, type LeagueComposerPayload } from '@/app/dashboard/compon
 import { readReactions, toggleReactionLocally, type ViewerReaction } from '@/lib/chat-core/messageReactions'
 import { notifyMentions, leagueMentionRoomId } from '@/lib/chat-core/notifyMentions'
 import { censorProfanity } from '@/lib/chat-core/censorProfanity'
-import { readerLocale } from '@/lib/chat-core/chat-timestamps'
+import { formatChatClock } from '@/lib/chat-core/chat-timestamps'
 import { chatFailure } from '@/components/core-app/comms/chatFailure'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { chatErrorText } from '@/lib/chat-core/chatErrorText'
@@ -516,7 +516,7 @@ export function DraftChatPanel({
                 ) : null}
               </span>
               <span className="shrink-0 text-[11px] tabular-nums text-white/40">
-                {when.toLocaleTimeString(readerLocale(), { hour: 'numeric', minute: '2-digit' })}
+                {formatChatClock(when)}
               </span>
             </div>
           </div>
@@ -538,7 +538,7 @@ export function DraftChatPanel({
                 {said.title}
               </span>
               <span className="text-[11px] text-white/55 tabular-nums">
-                {new Date(m.at).toLocaleTimeString(readerLocale(), { hour: 'numeric', minute: '2-digit' })}
+                {formatChatClock(m.at)}
               </span>
             </div>
             <div className="mt-2 flex items-start gap-2.5">
