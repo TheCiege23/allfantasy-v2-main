@@ -24,6 +24,7 @@ import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import { RosterLabel } from '@/components/league-labels/RosterLabel'
 import { matchRosterLabel } from '@/lib/league-labels/liveValues'
 import { useMidSeasonConfirm } from '@/components/league-settings/useMidSeasonConfirm'
+import { SettingsSaveRow } from '@/components/league-settings/home/SettingsSaveRow'
 
 interface RosterTemplateOption {
   key: string
@@ -308,7 +309,8 @@ export function RosterSettingsEditor({ leagueId, sport: leagueSport }: { leagueI
     <>
       {midSeasonDialog}
     <RosterSettingsModalShell title={t('lsEd.ro.title')} subtitle={t('lsEd.ro.subtitle')} badge={badge}>
-      <RosterValidationBanner warnings={warnings} errors={error ? [error] : []} />
+      {/* A commissioner reads a refused save beside the Save button, which stays on screen. */}
+      <RosterValidationBanner warnings={warnings} errors={error && !canEdit ? [error] : []} />
 
       {foreignRoster && (
         <div className="break-words rounded-xl border border-amber-500/25 bg-amber-950/20 px-3 py-2 text-xs text-amber-200" data-testid="roster-sport-mismatch">
@@ -382,7 +384,10 @@ export function RosterSettingsEditor({ leagueId, sport: leagueSport }: { leagueI
       />
 
       {canEdit && (
-        <div className="space-y-2 border-t border-white/10 pt-3">
+        <SettingsSaveRow className="space-y-2" active={hasChanges || saving || success || Boolean(error)}>
+          {error && (
+            <div role="alert" className="rounded-xl border border-red-500/20 bg-red-950/20 px-3 py-2 text-xs text-red-300">{error}</div>
+          )}
           {success && (
             <div className="rounded-xl border border-emerald-500/20 bg-emerald-950/20 px-3 py-2 text-xs text-emerald-300" data-testid="roster-settings-saved">
               {t('lsEd.ro.saved')}
@@ -397,6 +402,9 @@ export function RosterSettingsEditor({ leagueId, sport: leagueSport }: { leagueI
           >
             {saving ? t('lsEd.saving') : t('lsEd.save')}
           </button>
+        </SettingsSaveRow>
+      )}
+      {canEdit && (
           <div className="flex min-w-0 flex-wrap gap-2">
             <button
               type="button"
@@ -410,7 +418,6 @@ export function RosterSettingsEditor({ leagueId, sport: leagueSport }: { leagueI
               <ResetToDefaultButton onClick={resetToSaved} disabled={saving} />
             )}
           </div>
-        </div>
       )}
     </RosterSettingsModalShell>
     </>

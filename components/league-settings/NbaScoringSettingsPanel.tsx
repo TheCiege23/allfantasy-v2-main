@@ -35,6 +35,7 @@ import {
 } from '@/lib/nba-scoring/NbaScoringCategories'
 import { useMidSeasonConfirm } from '@/components/league-settings/useMidSeasonConfirm'
 import { ScoringTypeEditor } from '@/components/league-settings/ScoringTypeEditor'
+import { SettingsSaveRow } from '@/components/league-settings/home/SettingsSaveRow'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -416,7 +417,7 @@ export function NbaScoringSettingsPanel({ leagueId, isCommissioner = false }: Pr
 
       {/* ===== Save controls (commissioner only) ===== */}
       {isCommissioner && (
-        <div className="space-y-2 border-t border-white/10 pt-3">
+        <SettingsSaveRow className="space-y-2" active={hasChanges || saving || success || Boolean(error)}>
           {error && (
             <div className="rounded-lg border border-red-500/20 bg-red-950/20 px-3 py-2 text-xs text-red-300">
               {error}
@@ -447,7 +448,7 @@ export function NbaScoringSettingsPanel({ leagueId, isCommissioner = false }: Pr
               </button>
             )}
           </div>
-        </div>
+        </SettingsSaveRow>
       )}
 
       <SubscriptionGateModal

@@ -10,6 +10,8 @@
   overflow: hidden;
   background: linear-gradient(180deg,rgba(4,15,13,.85),rgba(4,10,15,.96) 520px), var(--z-scene) center top / 100% auto no-repeat, #070e10;
 }
+/* With a settings editor open, the page's own scroll must reach its Save bar, which `hidden` would stop. */
+.nl-workspace[data-format=zombie] .nl-tab-content:has(.af-lsh-core-host) { overflow: clip; }
 .nl-workspace[data-format=zombie] .nl-tab-content[data-view=draft] { --z-scene:url('/zombie/workspace/draft-stadium.webp'); --z-glow:rgba(208,142,53,.2) }
 .nl-workspace[data-format=zombie] .nl-tab-content[data-view=league_chat] { --z-scene:url('/zombie/workspace/chat-city.webp'); --z-glow:rgba(56,180,153,.18) }
 .nl-workspace[data-format=zombie] .nl-tab-content[data-view=settings] { --z-scene:url('/zombie/workspace/commissioner-bunker.webp'); --z-glow:rgba(89,173,133,.18) }

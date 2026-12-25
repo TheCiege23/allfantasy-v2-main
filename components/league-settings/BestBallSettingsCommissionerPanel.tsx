@@ -24,6 +24,7 @@ import {
 } from '@/lib/bestball/rules'
 import type { BestBallCreateSettings, BestBallModeId } from '@/lib/bestball/rules'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { SettingsSaveRow } from '@/components/league-settings/home/SettingsSaveRow'
 
 interface Props {
   leagueId: string
@@ -559,7 +560,7 @@ export function BestBallSettingsCommissionerPanel({ leagueId, sport, canEdit }: 
       </div>
 
       {canEdit ? (
-        <div className="flex justify-end">
+        <SettingsSaveRow className="flex justify-end">
           <button
             type="button"
             onClick={() => void save()}
@@ -568,7 +569,7 @@ export function BestBallSettingsCommissionerPanel({ leagueId, sport, canEdit }: 
           >
             {saving ? t('lsRules.bb.saving') : t('lsRules.bb.save')}
           </button>
-        </div>
+        </SettingsSaveRow>
       ) : null}
     </div>
   )

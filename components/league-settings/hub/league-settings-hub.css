@@ -694,8 +694,9 @@ html[data-mode="light"] .af-lsh-pos { color: color-mix(in srgb, var(--lsh-pos) 4
 /*
  * Editing in place (owner, 2026-11-28): the editor opens inside the card whose Edit was pressed, instead of
  * replacing the Settings page. Its own head keeps a visible Done so nobody hunts for the way back.
+ * `clip`, not `hidden`: both round the corners, but a hidden box also traps the Save bar at the editor's end.
  */
-.af-lsh-editor { margin: 4px 14px 16px; border: 1px solid var(--lsh-editor-border); border-radius: 14px; background: var(--lsh-editor-bg); overflow: hidden; }
+.af-lsh-editor { margin: 4px 14px 16px; border: 1px solid var(--lsh-editor-border); border-radius: 14px; background: var(--lsh-editor-bg); overflow: hidden; overflow: clip; }
 .af-lsh-editor-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--lsh-line); font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--lsh-editor-head); }
 .af-lsh-editor-body { padding: 14px; min-width: 0; }
 @media (max-width: 560px) {
@@ -769,7 +770,8 @@ html[data-mode="light"] .af-lsh-pos { color: color-mix(in srgb, var(--lsh-pos) 4
 .af-lsh-setup-stack { display: flex; flex-direction: column; gap: 10px; }
 .af-lsh-setup-stack > .af-lsh-editor { margin: 0; }
 /* The Save bar sticks to the screen bottom over the editor, so it needs an opaque ground (the bridge makes --bg transparent). */
-.af-lsh .af-core.af-lsh-core-host .lsh-footer { background: var(--lsh-card); }
+.af-lsh .af-core.af-lsh-core-host .lsh-footer { background: var(--lsh-card); box-shadow: 0 24px 0 var(--lsh-card); }
+.af-lsh .af-core.af-lsh-core-host .lsh-footer[data-idle='true'] { box-shadow: none; }
 /* An imported league's Commissioner Hub extras (hub/CommissionerHubExtras): its cards join the stack's gap; a card that
    chose to show nothing (the switch card outside its window) leaves no empty slot. */
 .af-lsh-extras { display: contents; }
