@@ -39,6 +39,18 @@ describe('the rail waits for the home cards', () => {
     expect(await settledYet(gate.opened)).toBe(true)
   })
 
+  /*
+   * 2026-12-25: the cards of a 178-board account were still loading after 20 s, so the old limit opened the gate and
+   * twenty seconds of board building ran beside them.
+   */
+  it('does not open while a slow page is still working through its cards', async () => {
+    vi.useFakeTimers()
+    const gate = createRailGate()
+    gate.releaseAfter(new Promise<void>(() => {}))
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(await settledYet(gate.opened)).toBe(false)
+  })
+
   it('an open gate is open from the start, and releasing it does nothing', async () => {
     const gate = openRailGate()
     gate.releaseAfter(Promise.resolve())

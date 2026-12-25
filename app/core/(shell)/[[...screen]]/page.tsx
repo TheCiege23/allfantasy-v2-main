@@ -2309,6 +2309,9 @@ async function CoreScreenBody({ ctx }: { ctx: CoreScreenContext }) {
   try {
     const weekLineups = screenNeedsLineups(ctx.activeKey, ctx.selectedLeagueId) ? await ctx.weekLineupsRead : null
     return await CoreScreenBodyRender({ ctx: { ...ctx, weekLineups } })
+  } catch (error) {
+    ctx.releaseRailAfter(Promise.resolve()) // No cards are coming, so the rail has nothing to wait for.
+    throw error
   } finally {
     timer.done({ screen: ctx.activeKey, segment: ctx.segment, league: Boolean(ctx.selectedLeagueId) })
   }
@@ -4859,16 +4862,11 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
       })()
 
   /*
-   * The rail's matchup read waits for these on the cross-league home (lib/core-app/railAfterCards.ts): the heavy
-   * cards the owner reads first — the summary behind Top decisions and the tab badges, Top decisions itself, the
-   * trades card and Since your last visit. Settled is enough; a failed card must not hold the rail back. Anywhere
-   * else the gate is already open and this does nothing.
+   * The rail's matchup read waits for EVERY card on the cross-league home (lib/core-app/railAfterCards.ts). It waited
+   * for four of them until 2026-12-25; the rest then shared the server with up to 178 boards being built. Settled is
+   * enough; a failed card must not hold the rail back. Anywhere else the gate is already open and this does nothing.
    */
-  ctx.releaseRailAfter(
-    homeLoads
-      ? Promise.allSettled([homeLoads.dash34, homeLoads.userOs, homeLoads.trades, homeLoads.brief])
-      : Promise.resolve(),
-  )
+  ctx.releaseRailAfter(homeLoads ? Promise.allSettled(Object.values(homeLoads)) : Promise.resolve())
 
   /*
    * ⚠ THE CROSS-LEAGUE DRAFT HQ BOARD reads the same aggregate the home's drafts band does —
