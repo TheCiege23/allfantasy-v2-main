@@ -14,7 +14,7 @@
  *
  * Pure. The league and its players are read in ./auctionSeatSidesData.ts.
  */
-import { isCollegeOnlySlot, type RosterSlotCounts, type StartupDraftSeats } from '@/lib/draft/draftSettingsPolicy'
+import { startupDraftSeats, type RosterSlotCounts, type StartupDraftSeats } from '@/lib/draft/draftSettingsPolicy'
 import { auctionKeeperSpotsByRoster } from '@/lib/keeper/auctionKeeperCost'
 import { auctionRosterSlots, type AuctionRosterSlot } from './chimmyAuctionBidding'
 
@@ -136,9 +136,11 @@ export function auctionMarketOrder<T extends { assetType?: string | null }>(side
 
 /** The roster seats a won player can take, by side. A devy seat, or a campus row that lists no positions, takes anyone. */
 export function auctionSlotsBySide(slots: ReadonlyArray<RosterSlotCounts & { allowedPositions?: readonly string[] | null }>): Record<AuctionSide, AuctionRosterSlot[]> {
-  const college = slots.filter((slot) => isCollegeOnlySlot(slot.slotName))
+  // By the count each team is held to, so the seats a side is priced for are the seats it has.
+  const isCollege = (slot: RosterSlotCounts) => startupDraftSeats([slot]).college > 0
+  const college = slots.filter(isCollege)
   return {
-    pro: auctionRosterSlots(slots.filter((slot) => !isCollegeOnlySlot(slot.slotName))),
+    pro: auctionRosterSlots(slots.filter((slot) => !isCollege(slot))),
     college: college.flatMap((slot) => {
       const lineup = slot.allowedPositions?.length ? auctionRosterSlots([slot]) : []
       if (lineup.length > 0) return lineup

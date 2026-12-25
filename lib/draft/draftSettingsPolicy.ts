@@ -259,17 +259,13 @@ export function computeStartupDraftCapacity(slots: ReadonlyArray<RosterSlotCount
 /** A spot only a college player fills: devy seats, campus rights, and a C2C league's whole college lineup. */
 const COLLEGE_ONLY_SLOT_RE = /^(DEVY|COLLEGE|CAMPUS|C2C_.+)$/i
 
-export function isCollegeOnlySlot(slotName: string | null | undefined): boolean {
-  return COLLEGE_ONLY_SLOT_RE.test(String(slotName ?? '').trim())
-}
-
 /**
  * The same capacity for the PRO draft of a two-draft startup (lib/draft-defaults/startupCollegeDraft.ts). Its college
  * spots are filled by the college draft that follows, so they are no room for a pro: counting them hid an NBA Devy
  * startup that ran 21 rounds into 17 spots.
  */
 export function computeProStartupDraftCapacity(slots: ReadonlyArray<RosterSlotCounts>): number {
-  return computeStartupDraftCapacity(slots.filter((s) => !isCollegeOnlySlot(s.slotName)))
+  return computeStartupDraftCapacity(slots.filter((s) => !COLLEGE_ONLY_SLOT_RE.test(String(s.slotName ?? '').trim())))
 }
 
 /** How many players a Devy or C2C startup drafts on each side of its roster. */
