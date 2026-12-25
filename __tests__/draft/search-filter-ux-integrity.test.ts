@@ -150,3 +150,15 @@ describe('Slice 4 — interaction integrity contracts', () => {
     expect(playerPanelSrc.includes('setCurrentPick(')).toBe(false)
   })
 })
+
+it('preserves row identity and refreshes canonical search after a player rename', () => {
+  const player = { name: 'A.J. Brown', position: 'WR', team: null, adp: null, playerId: 'p1' }
+  const search = (searchQuery: string) => applyDraftFilters([player], {
+    searchQuery, positionFilter: 'All', draftedNames: new Set<string>(),
+  })
+  expect(search('AJ Brown')[0]).toBe(player)
+  expect(search('AJ Bro')[0]).toBe(player)
+  player.name = 'J.J. Smith'
+  expect(search('AJ Brown')).toEqual([])
+  expect(search('JJ Smith')[0]).toBe(player)
+})

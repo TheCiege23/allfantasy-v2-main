@@ -13,8 +13,25 @@ export function afterRoomPaint(start: () => void, win: Window = window): () => v
   let fallback: number | undefined
   let cancelIdle: (() => void) | undefined
   let scheduled = false
+  let quietTimer: number | undefined
+  // The SDK probes cookie domains synchronously. Keep that work away from
+  // the first search and reset the quiet window while the manager types.
+  function waitForSearch() {
+    if (quietTimer !== undefined) win.clearTimeout(quietTimer)
+    quietTimer = win.setTimeout(schedule, 12000)
+  }
+  function painted() {
+    if (!win.document.querySelector('[data-testid="draft-player-search-input"]')) {
+      schedule()
+      return
+    }
+    win.addEventListener('input', waitForSearch, true)
+    waitForSearch()
+  }
   function detach() {
     win.removeEventListener(DRAFT_ROWS_READY, ready)
+    win.removeEventListener('input', waitForSearch, true)
+    if (quietTimer !== undefined) win.clearTimeout(quietTimer)
     win.removeEventListener('popstate', schedule)
     if (frame !== undefined) win.cancelAnimationFrame(frame)
     if (fallback !== undefined) win.clearTimeout(fallback)
@@ -28,7 +45,7 @@ export function afterRoomPaint(start: () => void, win: Window = window): () => v
   function ready() {
     if (frame !== undefined) return
     frame = win.requestAnimationFrame(() => {
-      frame = win.requestAnimationFrame(schedule)
+      frame = win.requestAnimationFrame(painted)
     })
   }
   win.addEventListener(DRAFT_ROWS_READY, ready)

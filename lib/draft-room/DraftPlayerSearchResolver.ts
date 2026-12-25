@@ -11,6 +11,19 @@ export type DraftPlayer = {
   adp?: number
 }
 
+type SearchRow = Pick<DraftPlayer, 'name' | 'team' | 'position'>
+
+// Normalize lazily on the first miss. Weak keys let discarded leagues and
+// old pool versions be collected, and a rename invalidates the cached text.
+const normalized = new WeakMap<SearchRow, { name: string; value: string }>()
+function normalizedName(row: SearchRow): string {
+  const cached = normalized.get(row)
+  if (cached && cached.name === row.name) return cached.value
+  const value = canonicalName(row.name)
+  normalized.set(row, { name: row.name, value })
+  return value
+}
+
 /**
  * Filter players by search query.
  *
@@ -26,10 +39,10 @@ export type DraftPlayer = {
  * "Marvin Harrison" without the suffix matches BOTH father and son (intentional —
  * the user can disambiguate by clicking).
  */
-export function filterBySearch(
-  players: DraftPlayer[],
+export function filterBySearch<T extends SearchRow>(
+  players: T[],
   searchQuery: string
-): DraftPlayer[] {
+): T[] {
   const q = searchQuery.trim().toLowerCase()
   if (!q) return players
   const canonQ = canonicalName(searchQuery)
@@ -38,7 +51,7 @@ export function filterBySearch(
     if (lowerName.includes(q)) return true
     if (p.team && p.team.toLowerCase().includes(q)) return true
     if (p.position.toLowerCase().includes(q)) return true
-    if (canonQ && canonicalName(p.name).includes(canonQ)) return true
+    if (canonQ && normalizedName(p).includes(canonQ)) return true
     return false
   })
 }
@@ -63,10 +76,10 @@ const DEFENSE_POSITIONS = new Set(['DEF', 'DST', 'D/ST'])
  * Filter players by position. Use 'All' for no filter; 'FLEX' for RB/WR/TE.
  * IDP: Offense (QB,RB,WR,TE,K), DL (DE,DT), LB, DB (CB,S), DE, DT, CB, S, IDP_FLEX (any IDP).
  */
-export function filterByPosition(
-  players: DraftPlayer[],
+export function filterByPosition<T extends SearchRow>(
+  players: T[],
   positionFilter: string
-): DraftPlayer[] {
+): T[] {
   if (!positionFilter || positionFilter === 'All') return players
   if (positionFilter === 'GK') {
     return players.filter((p) => ['GK', 'GKP'].includes((p.position ?? '').toUpperCase()))
@@ -101,25 +114,25 @@ export function filterByPosition(
 /**
  * Exclude drafted players.
  */
-export function excludeDrafted(
-  players: DraftPlayer[],
+export function excludeDrafted<T extends SearchRow>(
+  players: T[],
   draftedNames: Set<string>
-): DraftPlayer[] {
+): T[] {
   return players.filter((p) => !draftedNames.has(p.name))
 }
 
 /**
  * Apply search + position + drafted filters.
  */
-export function applyDraftFilters(
-  players: DraftPlayer[],
+export function applyDraftFilters<T extends SearchRow>(
+  players: T[],
   options: {
     searchQuery: string
     positionFilter: string
     draftedNames: Set<string>
     showDrafted?: boolean
   }
-): DraftPlayer[] {
+): T[] {
   let result = players
   if (!options.showDrafted) {
     result = excludeDrafted(result, options.draftedNames)
