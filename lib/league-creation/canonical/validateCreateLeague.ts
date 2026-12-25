@@ -35,6 +35,9 @@ import { isAllowedIdpDraftType, normalizeToSupportedSport, supportsIdpLeagueSpor
 import { normalizeConceptToFormat } from '@/lib/league-creation/canonical/normalizeConcept'
 import { KOTH_POINTS_ONLY_MESSAGE, KOTH_TEAM_COUNTS, checkKothCreateSetup, isKothScoringPreset } from '@/lib/king-of-the-hill/creation'
 import { checkRetiredConcept } from '@/lib/league-creation/retiredConcepts'
+import { newLeagueRosterSettings } from '@/lib/league-creation/newLeagueRoster'
+import { parsePositionLimits } from '@/lib/league/positionLimits'
+import { positionLimitsInvalidMessage, positionLimitsProblem, positionLimitsProblemMessage } from '@/lib/league/positionLimitsFit'
 import { MAX_FAAB_BUDGET, faabBudgetRefusal } from '@/lib/waiver-wire/faabBudgetLimit'
 import {
   isSurvivorCreationSportAvailable,
@@ -235,6 +238,14 @@ export function validateCreatePayload(
   if (faabBudget != null && !(typeof faabBudget === 'number' && Number.isInteger(faabBudget) && faabBudget >= 0 && faabBudget <= MAX_FAAB_BUDGET)) {
     const message = faabBudgetRefusal()
     return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.faabBudget', message }] }
+  }
+  // Position limits (lib/league/positionLimits.ts): the checks League Settings makes, against the roster this league will save.
+  if (data.conceptSetup?.positionLimits != null) {
+    const limits = parsePositionLimits(sport, data.conceptSetup.positionLimits)
+    const roster = newLeagueRosterSettings({ sport, formatId, conceptSetup: data.conceptSetup, scoringPreset: data.scoringPreset })
+    const problem = limits && roster ? positionLimitsProblem(sport, roster, limits) : null
+    const message = !limits ? positionLimitsInvalidMessage() : problem ? positionLimitsProblemMessage(problem) : null
+    if (message) return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.positionLimits', message }] }
   }
   // King of the Hill: a Redraft or Keeper league with a crown (lib/king-of-the-hill/). Its own rules are
   // checked here; everything else below is the base format's, which is what `formatId` now names.

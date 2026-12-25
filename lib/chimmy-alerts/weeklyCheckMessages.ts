@@ -1,6 +1,6 @@
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
-import { designationText } from '@/lib/core-app/playerFinderCopy'
 import { defineMessages } from '@/lib/i18n/messages'
+import { injuryEs } from './injuryWords'
 
 /**
  * What Chimmy's weekly lineup and waiver checks say, in each manager's own language
@@ -17,13 +17,6 @@ import { defineMessages } from '@/lib/i18n/messages'
 const list = (and: string) => (names: readonly string[]): string =>
   names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} ${and} ${names[names.length - 1]}`
 
-/** The feed writes "Out", "OUT" and "Suspension"; the Spanish is Player Finder's word for each. An abbreviation (IR, PUP) stays. */
-function injuryEs(status: string): string {
-  const title = status.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase())
-  const word = designationText(title, 'es')
-  return word === title ? status : word
-}
-
 const SPORT_ES: Record<string, string> = {
   'College football': 'Fútbol americano universitario',
   'College basketball': 'Baloncesto universitario',
@@ -36,6 +29,7 @@ export const weeklyCheckMessages = defineMessages({
     yourLeague: 'your league',
     yourLeagueHeading: 'Your league',
     turnOnAlerts: 'Turn on alerts',
+    wantOnPhone: 'Want these on your phone before kickoff?',
 
     /* ── The lineup check ── */
     lineupPrompt: (prompt: string): string => prompt,
@@ -90,6 +84,7 @@ export const weeklyCheckMessages = defineMessages({
     yourLeague: 'tu liga',
     yourLeagueHeading: 'Tu liga',
     turnOnAlerts: 'Activar alertas',
+    wantOnPhone: '¿Las quieres en tu teléfono antes de que empiecen los partidos?',
 
     lineupPrompt: (prompt) => coreUiCopy(prompt, 'es'),
     lineupTitle: (fixes, league) => `Chimmy revisó tu alineación: ${fixes} ${fixes === 1 ? 'cambio' : 'cambios'} en ${league}`,

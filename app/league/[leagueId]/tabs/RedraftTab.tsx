@@ -29,6 +29,7 @@ import {
   fetchRedraftStandings,
   type RedraftLiveScoringClient,
   type RedraftMatchupClient,
+  type RedraftRequestError,
   type RedraftRosterClient,
   type RedraftRosterRow,
   type RedraftScheduleClient,
@@ -41,6 +42,7 @@ export function RedraftTab({ leagueId, idpLeagueUi = false }: { leagueId: string
   const [matchups, setMatchups] = useState<RedraftMatchupClient[]>([])
   const [liveScoring, setLiveScoring] = useState<RedraftLiveScoringClient | null>(null)
   const [schedule, setSchedule] = useState<RedraftScheduleClient | null>(null)
+  const [scheduleReason, setScheduleReason] = useState<string | null>(null)
   const [selectedRosterId, setSelectedRosterId] = useState<string | null>(null)
   const [selectedRoster, setSelectedRoster] = useState<RedraftRosterClient | null>(null)
   const [loading, setLoading] = useState(true)
@@ -133,12 +135,17 @@ export function RedraftTab({ leagueId, idpLeagueUi = false }: { leagueId: string
       return
     }
     let cancelled = false
+    setScheduleReason(null)
     ;(async () => {
       try {
-        const nextSchedule = await fetchRedraftSchedule(leagueId, seasonId)
+        // Shown here, never edited: the same answer the Schedule tab gets (weeks a format or a platform sets itself).
+        const nextSchedule = await fetchRedraftSchedule(leagueId, seasonId, { readOnly: true })
         if (!cancelled) setSchedule(nextSchedule)
-      } catch {
-        if (!cancelled) setSchedule(null)
+      } catch (cause) {
+        if (cancelled) return
+        setSchedule(null)
+        const { status, code } = cause as Partial<RedraftRequestError>
+        if (status === 409 && code) setScheduleReason((cause as Error).message)
       }
     })()
     return () => {
@@ -330,7 +337,7 @@ export function RedraftTab({ leagueId, idpLeagueUi = false }: { leagueId: string
             compact
           />
 
-          <ScheduleView schedule={schedule} />
+          <ScheduleView schedule={schedule} reason={scheduleReason} />
 
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="space-y-3">

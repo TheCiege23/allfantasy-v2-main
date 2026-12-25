@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
  * League health on My Leagues (2026-12-02): the meter's latest weekly score on each league you run, read from the points
  * the meter already saves — never recomputed, never shown once it has gone stale.
  */
-const rows: Array<{ id: string; platform?: string | null; settings: unknown }> = []
+const rows: Array<{ id: string; platform?: string | null; settings: unknown; status?: string | null; lifecycleState?: string | null; lastSyncedAt?: Date | null }> = []
 const findMany = vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => rows.filter((r) => where.id.in.includes(r.id)))
 vi.mock('@/lib/prisma', () => ({ prisma: { league: { findMany: (a: { where: { id: { in: string[] } } }) => findMany(a) } } }))
 // Where each AllFantasy league is in its year; a league missing here reads as in season.
@@ -35,7 +35,7 @@ describe('leagueHealthChip', () => {
 describe('attachLeagueHealth', () => {
   it('fills only the leagues you commission, in one query', async () => {
     rows.length = 0
-    rows.push({ id: 'a', settings: { health_history: [{ at: daysAgo(1), score: 88 }] } }, { id: 'b', settings: { health_history: [{ at: daysAgo(1), score: 30 }] } })
+    rows.push({ id: 'a', platform: 'allfantasy', settings: { health_history: [{ at: daysAgo(1), score: 88 }] } }, { id: 'b', platform: 'allfantasy', settings: { health_history: [{ at: daysAgo(1), score: 30 }] } })
     findMany.mockClear()
     const leagues: Array<{ id: string; isCommissioner: boolean; health?: unknown }> = [
       { id: 'a', isCommissioner: true },
@@ -64,7 +64,7 @@ describe('attachLeagueHealth', () => {
       { id: 'live', platform: 'allfantasy', settings: fresh },
       { id: 'offseason', platform: 'allfantasy', settings: fresh },
       { id: 'new', platform: 'allfantasy', settings: fresh },
-      { id: 'sleeper', platform: 'sleeper', settings: fresh },
+      { id: 'sleeper', platform: 'sleeper', status: 'in_season', lastSyncedAt: new Date(daysAgo(0.1)), settings: { health_history: [{ at: daysAgo(1), score: 64, rules: 2 }] } },
     )
     stageOf.clear()
     stageOf.set('offseason', 'between_seasons').set('new', 'before_first_season')
@@ -85,5 +85,27 @@ describe('attachLeagueHealth', () => {
     const leagues: Array<{ id: string; isCommissioner: boolean; health?: { score: number } | null }> = [{ id: 'a', isCommissioner: true }]
     await attachLeagueHealth(leagues, NOW)
     expect(leagues[0].health?.score).toBe(70)
+  })
+
+  it('an imported league shows it only in season, on a sync that is still running, and scored with its managers counted', async () => {
+    const point = { health_history: [{ at: daysAgo(8), score: 60, rules: 2 }, { at: daysAgo(1), score: 71, rules: 2 }] }
+    const base = { platform: 'sleeper', status: 'in_season', lifecycleState: 'in_season', lastSyncedAt: new Date(daysAgo(0.5)), settings: point }
+    rows.length = 0
+    rows.push(
+      { ...base, id: 'on' },
+      { ...base, id: 'no-status', status: null },
+      { ...base, id: 'over', status: 'complete' },
+      { ...base, id: 'undrafted', status: 'pre_draft' },
+      { ...base, id: 'stopped', lastSyncedAt: new Date(daysAgo(3)) },
+      { ...base, id: 'never', lastSyncedAt: null },
+      // A 74 from before managers were counted is not shown, nor compared with today's 42.
+      { ...base, id: 'old-rules', settings: { health_history: [{ at: daysAgo(1), score: 74 }] } },
+      { ...base, id: 'mixed', settings: { health_history: [{ at: daysAgo(8), score: 74 }, { at: daysAgo(1), score: 42, rules: 2 }] } },
+    )
+    const leagues: Array<{ id: string; isCommissioner: boolean; health?: { score: number; change: number | null } | null }> = rows.map((r) => ({ id: r.id, isCommissioner: true }))
+    await attachLeagueHealth(leagues, NOW)
+    expect(Object.fromEntries(leagues.map((l) => [l.id, l.health ? [l.health.score, l.health.change] : null]))).toEqual({
+      on: [71, 11], 'no-status': [71, 11], over: null, undrafted: null, stopped: null, never: null, 'old-rules': null, mixed: [42, null],
+    })
   })
 })

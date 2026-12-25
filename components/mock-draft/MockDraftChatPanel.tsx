@@ -3,6 +3,10 @@
 import { useState, useEffect, useRef } from 'react'
 import { MessageCircle, Send } from 'lucide-react'
 import { MessageModerationMenu } from '@/components/moderation/MessageModerationMenu'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { chatErrorText } from '@/lib/chat-core/chatErrorText'
+import { draftChatMessages } from '@/lib/draft-room/draftChatMessages'
+import { messagesFor } from '@/lib/i18n/messages'
 import { mockDraftReportThreadId } from '@/lib/moderation/reportRooms'
 
 interface MockDraftChatPanelProps {
@@ -20,6 +24,8 @@ type ChatMessage = {
 }
 
 export function MockDraftChatPanel({ draftId, pollIntervalMs = 5000, aiSuggestion = null }: MockDraftChatPanelProps) {
+  const { language } = useOptionalLanguage()
+  const words = messagesFor(draftChatMessages, language)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
@@ -86,7 +92,7 @@ export function MockDraftChatPanel({ draftId, pollIntervalMs = 5000, aiSuggestio
     <section className="flex flex-col rounded-2xl border border-white/12 bg-black/25 text-xs" data-testid="mock-draft-chat-panel">
       <header className="flex items-center gap-2 border-b border-white/10 px-3 py-2">
         <MessageCircle className="h-4 w-4 text-cyan-400" />
-        <span className="font-medium text-white">Mock chat (isolated)</span>
+        <span className="font-medium text-white">{words.mockTitle}</span>
       </header>
       <div className="flex min-h-[120px] max-h-[220px] flex-1 flex-col overflow-y-auto p-2">
         {aiSuggestion && (
@@ -96,18 +102,18 @@ export function MockDraftChatPanel({ draftId, pollIntervalMs = 5000, aiSuggestio
         )}
         {error && (
           <p className="mb-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-200">
-            {error}
+            {chatErrorText(error, language)}
           </p>
         )}
         {messages.length === 0 ? (
-          <p className="py-4 text-center text-white/50">No messages yet. Mock chat does not sync with league chat.</p>
+          <p className="py-4 text-center text-white/50">{words.mockEmpty}</p>
         ) : (
           messages
             .filter((m) => !m.userId || !blockedAuthors.has(m.userId))
             .map((m) => (
               <div key={m.id} className="mb-2 flex items-start gap-1 rounded-lg border border-white/5 bg-black/30 px-2 py-1.5">
                 <span className="min-w-0 flex-1">
-                  <span className="font-medium text-cyan-300">{m.displayName || 'User'}:</span>{' '}
+                  <span className="font-medium text-cyan-300">{m.displayName || words.mockUser}:</span>{' '}
                   <span className="text-white/90">{m.content}</span>
                 </span>
                 <MessageModerationMenu
@@ -129,7 +135,7 @@ export function MockDraftChatPanel({ draftId, pollIntervalMs = 5000, aiSuggestio
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && send()}
-          placeholder="Message..."
+          placeholder={words.mockPlaceholder}
           data-testid="mock-draft-chat-input"
           className="flex-1 rounded-lg border border-white/15 bg-black/40 px-2.5 py-1.5 text-white placeholder:text-white/40"
         />

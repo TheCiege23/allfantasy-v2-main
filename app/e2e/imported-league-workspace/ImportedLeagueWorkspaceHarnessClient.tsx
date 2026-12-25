@@ -69,7 +69,7 @@ const TEAMS: UserLeagueTeam[] = [
 ]
 
 /** Harness only (app/e2e is 404 in production): the real workspace and League home for an imported league, no database. */
-export default function ImportedLeagueWorkspaceHarnessClient({ member = false, extras = false, lastSyncedAt = null, bar = false }: { member?: boolean; extras?: boolean; lastSyncedAt?: string | null; bar?: boolean }) {
+export default function ImportedLeagueWorkspaceHarnessClient({ member = false, extras = false, lastSyncedAt = null, bar = false, switchByOthers = false }: { member?: boolean; extras?: boolean; lastSyncedAt?: string | null; bar?: boolean; switchByOthers?: boolean }) {
   const [activeTab, setActiveTab] = useState('native_home')
   const [picked, setPicked] = useState<string | null>(null)
   const [idpView, setIdpView] = useState<IdpViewMode>('full')
@@ -119,7 +119,8 @@ export default function ImportedLeagueWorkspaceHarnessClient({ member = false, e
             draftDateIso={null}
             availableTabIds={tabIds}
             onSelectTab={setActiveTab}
-            imported={{ platform: 'fantrax', sport: IMPORTED.sport ?? null, sourceLeagueId: 'e2e-fantrax-league', season: 2026, name: IMPORTED.name, status: 'in_season' }}
+            switchOnlyBy={switchByOthers ? { names: ['Marcus Holloway', 'Dana Whitfield'], platformLabel: 'Sleeper' } : null}
+            imported={{ platform: switchByOthers ? 'sleeper' : 'fantrax', sport: IMPORTED.sport ?? null, sourceLeagueId: 'e2e-fantrax-league', season: 2026, name: IMPORTED.name, status: 'in_season' }}
           />
           <NativeLeagueHome
             league={IMPORTED}

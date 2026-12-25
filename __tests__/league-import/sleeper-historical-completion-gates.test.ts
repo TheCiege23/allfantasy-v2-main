@@ -5,6 +5,7 @@ const draftFactDeleteMany = vi.fn()
 const draftFactCreateMany = vi.fn()
 const draftFactFindMany = vi.fn(async () => [] as unknown[])
 const draftFactUpdateMany = vi.fn()
+const draftFactCount = vi.fn(async () => 0)
 const leagueTeamFindMany = vi.fn(async () => [] as unknown[])
 const rosterSnapshotFindFirst = vi.fn()
 const rosterSnapshotCreate = vi.fn()
@@ -35,6 +36,7 @@ vi.mock('@/lib/prisma', () => ({
       createMany: (...args: unknown[]) => draftFactCreateMany(...args),
       findMany: (...args: unknown[]) => draftFactFindMany(...args),
       updateMany: (...args: unknown[]) => draftFactUpdateMany(...args),
+      count: (...args: unknown[]) => draftFactCount(...(args as [])),
     },
     /*
      * ⚠ ADDED WHEN THE SEASON-STATE SYNC STARTED READING THE STORED ROW — it needs the stored
@@ -57,6 +59,7 @@ vi.mock('@/lib/sleeper-client', () => ({
   getDraftPicks: vi.fn(async () => []),
   getLeagueUsers: vi.fn(async () => []),
   getLeagueRosters: vi.fn(async () => []),
+  getLeagueMatchups: vi.fn(async () => []),
 }))
 
 vi.mock('@/lib/league-import/sleeper/SleeperHistoricalLeagueChain', () => ({
@@ -68,7 +71,7 @@ vi.mock('@/lib/dynasty-import/normalize-historical', () => ({
 }))
 
 import { getSleeperHistoricalLeagueChain } from '@/lib/league-import/sleeper/SleeperHistoricalLeagueChain'
-import { getDraftPicks, getLeagueDrafts, getLeagueUsers, getLeagueRosters } from '@/lib/sleeper-client'
+import { getDraftPicks, getLeagueDrafts, getLeagueMatchups, getLeagueUsers, getLeagueRosters } from '@/lib/sleeper-client'
 import { planDraftTeamRemap, syncSleeperHistoricalDraftFactsAfterImport } from '@/lib/league-import/sleeper/SleeperHistoricalDraftSyncService'
 import { syncSleeperHistoricalSeasonStateAfterImport } from '@/lib/league-import/sleeper/SleeperHistoricalSeasonStateSyncService'
 import { persistDynastySeason } from '@/lib/dynasty-import/normalize-historical'
@@ -436,7 +439,8 @@ describe('🛑 Sleeper historical draft sync — each pick records who owned the
     chainMock.mockResolvedValue([{ season: 2025, externalLeagueId: 'lg-current', league: { season: '2025', status: 'complete' } }] as never)
     draftFactFindFirst.mockResolvedValue({ draftId: 'existing' })
     await syncSleeperHistoricalDraftFactsAfterImport({ leagueId: 'league-1' })
-    expect(draftFactFindMany).not.toHaveBeenCalled()
+    // Only its draft snapshots are read, to see whether its picks were ever put on the right teams.
+    expect(draftFactFindMany.mock.calls.map((c) => (c as unknown as [{ where: { metadata?: unknown } }])[0].where.metadata)).toEqual([{ path: ['archiveDraft', 'status'], equals: 'complete' }])
     expect(draftFactUpdateMany).not.toHaveBeenCalled()
   })
 
@@ -445,6 +449,106 @@ describe('🛑 Sleeper historical draft sync — each pick records who owned the
     const result = await syncSleeperHistoricalDraftFactsAfterImport({ leagueId: 'league-1' })
     expect(result).toMatchObject({ skipped: true, attempted: false })
     expect(chainMock).not.toHaveBeenCalled()
+  })
+})
+
+/*
+ * 🛑 A LEAGUE WHOSE MANAGERS LEFT (2026-12-24). Teams 2 and 3 were drafted by people who are gone, so Sleeper has dealt
+ * their slots to each other: it says team 3 drafted slot 2's players and team 2 drafted slot 3's. Week 1 says otherwise.
+ */
+describe('the teams of a draft whose managers have left', () => {
+  const rosters = [
+    { roster_id: 1, owner_id: 'sl-a' },
+    { roster_id: 2, owner_id: null },
+    { roster_id: 3, owner_id: null },
+  ]
+  const draft = { draft_id: 'd-1', status: 'complete', draft_order: { 'sl-a': 1, 'sl-gone': 2, 'sl-left': 3 } }
+  const picks = [
+    { player_id: 'p1', round: 1, pick_no: 1, draft_slot: 1, roster_id: 1 },
+    { player_id: 'p2', round: 1, pick_no: 2, draft_slot: 2, roster_id: 3 },
+    { player_id: 'p3', round: 1, pick_no: 3, draft_slot: 3, roster_id: 2 },
+  ]
+  const week1 = [{ roster_id: 1, players: ['p1'] }, { roster_id: 2, players: ['p2'] }, { roster_id: 3, players: ['p3'] }]
+  const chain = (status: string) => [{ season: 2025, externalLeagueId: 'lg-current', league: { season: '2025', status } }] as never
+  const written = () => (draftFactCreateMany.mock.calls[0]?.[0] as { data: Array<{ playerId: string; managerId?: string; metadata: Record<string, any> }> } | undefined)?.data
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    leagueFindUnique.mockResolvedValue({ id: 'league-1', platform: 'sleeper', platformLeagueId: 'lg-current', sport: 'nfl' })
+    rosterFindMany.mockResolvedValue([{ platformUserId: 'u1', playerData: { source_team_id: '1', source_manager_id: 'sl-a' } }])
+    chainMock.mockResolvedValue(chain('in_season'))
+    vi.mocked(getLeagueRosters).mockResolvedValue(rosters as never)
+    vi.mocked(getLeagueDrafts).mockResolvedValue([draft] as never)
+    vi.mocked(getDraftPicks).mockResolvedValue(picks as never)
+    vi.mocked(getLeagueMatchups).mockResolvedValue(week1 as never)
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200 })))
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    rosterFindMany.mockResolvedValue([])
+    draftFactFindFirst.mockReset()
+    draftFactFindMany.mockReset().mockResolvedValue([])
+    for (const read of [getLeagueRosters, getLeagueDrafts, getDraftPicks, getLeagueMatchups]) vi.mocked(read).mockReset().mockResolvedValue([])
+  })
+
+  it('stores the team that held the players in week 1, and keeps what Sleeper said beside it', async () => {
+    await syncSleeperHistoricalDraftFactsAfterImport({ leagueId: 'league-1' })
+    expect(written()!.map((r) => [r.playerId, r.managerId, r.metadata.selectionRosterId, r.metadata.providerRosterId])).toEqual([
+      ['p1', '1', '1', undefined], ['p2', '2', '2', '3'], ['p3', '3', '3', '2'],
+    ])
+    expect(written()![0]!.metadata.archiveDraft).toMatchObject({ teamsRestored: true })
+  })
+
+  it('⚠ leaves the stored picks alone when week 1, or the traded picks, cannot be read', async () => {
+    vi.mocked(getLeagueMatchups).mockRejectedValueOnce(new Error('down'))
+    expect(await syncSleeperHistoricalDraftFactsAfterImport({ leagueId: 'league-1' })).toMatchObject({ refreshed: false, seasonsSkippedNoRosters: 1 })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 500 })))
+    expect(await syncSleeperHistoricalDraftFactsAfterImport({ leagueId: 'league-1' })).toMatchObject({ refreshed: false, seasonsSkippedNoRosters: 1 })
+    expect(draftFactDeleteMany).not.toHaveBeenCalled()
+  })
+
+  it('reads week 1 only for a finished draft that managers have left', async () => {
+    vi.mocked(getLeagueDrafts).mockResolvedValueOnce([{ ...draft, status: 'drafting' }] as never)
+    await syncSleeperHistoricalDraftFactsAfterImport({ leagueId: 'league-1' })
+    vi.mocked(getLeagueRosters).mockResolvedValueOnce([rosters[0], { roster_id: 2, owner_id: 'sl-gone' }, rosters[2]] as never)
+    await syncSleeperHistoricalDraftFactsAfterImport({ leagueId: 'league-1' })
+    expect(getLeagueMatchups).not.toHaveBeenCalled()
+    expect(written()!.map((r) => r.managerId)).toEqual(['1', '3', '2'])
+  })
+
+  describe('a finished season saved before the teams were checked', () => {
+    const snapshot = (extra = {}) => ({ archiveDraft: { status: 'complete', draftOrder: draft.draft_order, observedSeasonRosters: rosters, ...extra } })
+    beforeEach(() => {
+      chainMock.mockResolvedValue(chain('complete'))
+      draftFactFindFirst.mockResolvedValue({ draftId: 'x' })
+      draftFactFindMany.mockResolvedValue([{ draftId: 'x', managerId: '1', metadata: snapshot() }])
+      draftFactCount.mockResolvedValue(3)
+    })
+
+    it('is read once more and corrected', async () => {
+      expect(await syncSleeperHistoricalDraftFactsAfterImport({ leagueId: 'league-1' })).toMatchObject({ refreshed: true })
+      expect(written()!.map((r) => r.managerId)).toEqual(['1', '2', '3'])
+    })
+
+    it('is never read again once checked', async () => {
+      draftFactFindMany.mockResolvedValue([{ draftId: 'x', managerId: '1', metadata: snapshot({ teamsRestored: true }) }])
+      expect(await syncSleeperHistoricalDraftFactsAfterImport({ leagueId: 'league-1' })).toMatchObject({ refreshed: false, seasonsSkippedAlreadyComplete: 1 })
+      expect(getLeagueRosters).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['the drafts', () => vi.mocked(getLeagueDrafts).mockRejectedValue(new Error('down'))],
+      ['the picks', () => vi.mocked(getDraftPicks).mockRejectedValue(new Error('down'))],
+      ['the rosters', () => vi.mocked(getLeagueRosters).mockResolvedValue([] as never)],
+      ['week 1', () => vi.mocked(getLeagueMatchups).mockRejectedValue(new Error('down'))],
+      ['every pick', () => vi.mocked(getDraftPicks).mockResolvedValue(picks.slice(0, 2) as never)],
+    ])('⚠ stays exactly as stored, with no gap reported, when Sleeper cannot give %s', async (_what, fail) => {
+      fail()
+      const result = await syncSleeperHistoricalDraftFactsAfterImport({ leagueId: 'league-1' })
+      expect(result).toMatchObject({ refreshed: false, seasonsSkippedNoRosters: 0 })
+      expect(result.error).toBeUndefined()
+      expect(draftFactDeleteMany).not.toHaveBeenCalled()
+    })
   })
 })
 

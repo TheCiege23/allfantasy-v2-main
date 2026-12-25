@@ -25,10 +25,11 @@ const WIZARD_KEY_FOR_PATH: Readonly<Record<string, string>> = {
   'conceptSetup.draftTimezone': 'timezone',
   'conceptSetup.tePremiumPoints': 'tePremium',
   'conceptSetup.faabBudget': 'faabBudget',
+  'conceptSetup.positionLimits': 'positionLimits',
 }
 
 /** The keys each step renders beside a field (components/create-league-v2/CreateLeagueWizard.tsx). */
-const BASICS_KEYS: ReadonlySet<string> = new Set(['leagueType', 'leagueName', 'teamCount', 'faabBudget'])
+const BASICS_KEYS: ReadonlySet<string> = new Set(['leagueType', 'leagueName', 'teamCount', 'faabBudget', 'positionLimits'])
 const DRAFT_KEYS: ReadonlySet<string> = new Set([
   'scoringPreset',
   'tePremium',

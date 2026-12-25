@@ -180,11 +180,11 @@ describe('D.6.3 — DraftChatPanel renders the rich pick card', () => {
     // the import + usage rather than reproducing the fallback markup here.
     expect(src).toMatch(/import \{ PlayerAvatar \} from '\.\/PlayerAvatar'/)
     expect(src).toMatch(/headshotUrl=\{headshot\}/)
-    expect(src).toMatch(/displayName=\{meta\?\.playerName \?\? 'Player'\}/)
+    expect(src).toMatch(/displayName=\{meta\?\.playerName \?\? words\.player\}/)
   })
 
   it('preserves drafter name (rosterDisplayName) — D.6.3 must not lose it', () => {
-    expect(src).toMatch(/meta\?\.rosterDisplayName \?\? 'Team'/)
+    expect(src).toMatch(/meta\?\.rosterDisplayName \?\? words\.team/)
   })
 
   it('shows player position + NFL team next to the name', () => {

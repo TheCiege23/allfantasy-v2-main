@@ -10,7 +10,10 @@ import React from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CanonicalRedraftScheduleTab } from '@/app/league/[leagueId]/tabs/redraft/CanonicalRedraftScheduleTab'
-import { leagueWithoutOpponentsTab, withoutScheduleTab } from '@/lib/league/scheduleTabAvailability'
+import { ScheduleView } from '@/app/league/[leagueId]/tabs/redraft/ScheduleView'
+import { getLeagueTabsForViewer } from '@/app/league/[leagueId]/LeagueTabs'
+import { buildNativeLeagueNavigation } from '@/lib/league/nativeLeagueNavigation'
+import { leagueWithoutOpponentsTab, withoutScheduleTab, withZombieScheduleTab } from '@/lib/league/scheduleTabAvailability'
 
 vi.mock('@/app/league/[leagueId]/tabs/redraft/WeekControlPanel', () => ({ WeekControlPanel: () => <div data-testid="week-controls" /> }))
 vi.mock('@/app/league/[leagueId]/tabs/redraft/ScheduleRegeneratePanel', () => ({ ScheduleRegeneratePanel: () => <div data-testid="regenerate" /> }))
@@ -74,6 +77,35 @@ describe('a league whose format sets its own weeks', () => {
     fireEvent.click(await screen.findByTestId('redraft-schedule-cal-week-14'))
     expect(screen.getByRole('heading', { name: 'Week 14 matchups' })).toBeTruthy()
     expect(screen.getByText('101.2–88.0')).toBeTruthy()
+  })
+
+  it('🛑 keeps a week tapped the instant the calendar appears', async () => {
+    // The view used to set the current week again just after it appeared, which undid a tap made in that gap. The
+    // observer runs between the two, so this is that tap every time (it was a rare failure of the test above).
+    serve({ status: 200, body: { schedule: zombieSchedule } })
+    const tapped = new Promise<void>((resolve) => {
+      const seen = new MutationObserver(() => {
+        const cell = document.querySelector<HTMLElement>('[data-testid="redraft-schedule-cal-week-14"]')
+        if (!cell) return
+        seen.disconnect()
+        cell.click()
+        resolve()
+      })
+      seen.observe(document.body, { childList: true, subtree: true })
+    })
+    mount()
+    await tapped
+    expect(await screen.findByRole('heading', { name: 'Week 14 matchups' })).toBeTruthy()
+  })
+
+  it('goes to the new current week when the season moves on, whatever was open', () => {
+    const at = (currentWeek: number) => <ScheduleView schedule={{ ...zombieSchedule, currentWeek } as never} />
+    const { rerender } = render(at(16))
+    fireEvent.click(screen.getByTestId('redraft-schedule-cal-week-14'))
+    rerender(at(16))
+    expect(screen.getByRole('heading', { name: 'Week 14 matchups' })).toBeTruthy()
+    rerender(at(17))
+    expect(screen.getByRole('heading', { name: 'Week 17 matchups' })).toBeTruthy()
   })
 
   it('🛑 is read-only even for the commissioner: no week controls and no regenerate', async () => {
@@ -189,5 +221,47 @@ describe('the tab is hidden where nobody has an opponent', () => {
     expect(shell).toMatch(/^ *const noOpponentsTab = leagueWithoutOpponentsTab\(league, nativeWorkspace\)/m)
     expect(shell).toMatch(/^ *const tabs = \[\.\.\.withoutScheduleTab\(.*noOpponentsTab\)\]/m)
     expect(shell).toMatch(/^ *if \(target === 'schedule' && noOpponentsTab\) target = noOpponentsTab/m)
+  })
+})
+
+/*
+ * A Zombie league in another sport had its weeks stored and its opponents on the Matchup tab, and no Schedule tab:
+ * only football's tab list carries one. Checked on a live NBA Zombie league: 25 stored weeks, nowhere to see them.
+ */
+describe('a Zombie league has the Schedule tab in every sport', () => {
+  const OTHER_SPORTS = ['NBA', 'MLB', 'NHL', 'NCAAB', 'SOCCER']
+  const ids = (tabs: Array<{ id: string }>) => tabs.map((tab) => tab.id)
+
+  it.each(OTHER_SPORTS)('%s: it sits right after the matchup tab, once, and nothing else moves', (sport) => {
+    const before = getLeagueTabsForViewer(sport, false)
+    const after = ids(withZombieScheduleTab(before))
+    expect(after.filter((id) => id === 'schedule')).toHaveLength(1)
+    expect(['matchups', 'fixtures']).toContain(after[after.indexOf('schedule') - 1])
+    expect(after.filter((id) => id !== 'schedule')).toEqual(ids(before))
+  })
+
+  it.each(['NFL', 'NCAAF'])('%s already has it and keeps its list as it is', (sport) => {
+    const before = getLeagueTabsForViewer(sport, false)
+    expect(withZombieScheduleTab(before)).toBe(before)
+  })
+
+  it.each(OTHER_SPORTS)('%s: the menu shows it under Matchup, and not until the draft has made the schedule', (sport) => {
+    const tabs = [{ id: 'native_home', label: 'League home' }, ...withZombieScheduleTab(getLeagueTabsForViewer(sport, false)), { id: 'zombie', label: 'Zombie' }]
+    const under = (scheduleMade: boolean) => buildNativeLeagueNavigation(tabs, false, false, undefined, { draftDone: scheduleMade, scheduleMade })
+      .flatMap((group) => group.items).flatMap((entry) => entry.children.map((child) => [entry.label, child.id]))
+    expect(under(true)).toContainEqual(['Matchup', 'schedule'])
+    expect(under(false).map(([, id]) => id)).not.toContain('schedule')
+  })
+
+  it.each(OTHER_SPORTS)('[control] a standard %s league gains no Schedule tab', (sport) => {
+    expect(ids(getLeagueTabsForViewer(sport, true))).not.toContain('schedule')
+  })
+
+  it('the league page adds it for Zombie leagues only', () => {
+    const shell = readFileSync('app/league/[leagueId]/LeagueShell.tsx', 'utf8').replace(/\r\n/g, '\n')
+    const uses = shell.match(/^ *base = withZombieScheduleTab\(base\)$/gm) ?? []
+    expect(uses).toHaveLength(1)
+    const block = shell.slice(shell.indexOf('    if (zombieLeague) {\n      const idx'))
+    expect(block.slice(0, block.indexOf('\n    }\n'))).toContain('base = withZombieScheduleTab(base)')
   })
 })

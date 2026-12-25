@@ -4,6 +4,7 @@ import { getCbbdDraftPicks, getCbbdTeamRoster, type CbbdDraftPick, type CbbdRost
 import { describeCfbdFailure } from '@/lib/cfbd-fetch'
 import type { StoredDraftPick } from '@/lib/devy/cfbdDraftPicksStore'
 import { DRAFT_HISTORY_EXPIRES_AT, toDraftHistoryRow, writeDraftHistoryRow } from '@/lib/devy/cbbdDraftHistoryIngest'
+import { latestNbaDraftYear } from '@/lib/devy/nbaDraftCalendar'
 
 /**
  * The NBA draft, keyed by the drafted player's ESPN athlete id — basketball's half of the C2C / Devy
@@ -62,12 +63,6 @@ export function inNbaDraftWindow(now: Date): boolean {
 /** The end of a year's draft window: a row fetched after this is final. */
 export function nbaDraftWindowEnd(year: number): Date {
   return new Date(Date.UTC(year, 6, 11))
-}
-
-/** The most recent NBA draft: this year's from June 20 on, last year's before. */
-export function latestNbaDraftYear(now: Date): number {
-  const m = now.getUTCMonth()
-  return m > 5 || (m === 5 && now.getUTCDate() >= 20) ? now.getUTCFullYear() : now.getUTCFullYear() - 1
 }
 
 /** The schools whose draft-year rosters the link needs: college picks that carry an athlete id. */

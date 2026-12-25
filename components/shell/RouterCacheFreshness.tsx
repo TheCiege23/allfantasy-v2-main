@@ -92,6 +92,13 @@ function installFetchWatch() {
   window.fetch = patchedFetch
 }
 
+/*
+ * 🛑 AS THIS FILE LOADS, NOT IN AN EFFECT (2026-12-25). The iOS app opens on /app-start, whose own effect asks the router
+ * for /core — before any effect here had run, so that request was never counted. The home then looked finished while it
+ * was still streaming: work meant to wait for it started 3-5 s in, and a lineup it moved loaded the page a second time.
+ */
+installFetchWatch()
+
 /** Test seam. */
 export function __resetRouterCacheFreshnessForTests() {
   if (typeof window !== "undefined" && patchedFetch && window.fetch === patchedFetch && originalFetch) {
@@ -109,6 +116,7 @@ export function RouterCacheFreshness() {
   const [, startTransition] = useTransition()
   const from = useRef("")
 
+  // Already on in the app (above). This is for a watch that was taken off, which only tests do.
   useEffect(() => {
     installFetchWatch()
   }, [])

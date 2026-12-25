@@ -439,6 +439,9 @@ export function readWaiverSchedule(raw: unknown): HubScheduleDay[] {
 
 /* --------------------------------------------------------- league setup */
 
+/** The Pirate pick-trading switch. It saves to the draft settings, not to a league column (LeagueSettingsHub). */
+export const DRAFT_ROOM_PICK_TRADING_FIELD = 'draftRoomPickTrading'
+
 export function buildGeneralGroups(p: HubSettingsPayload, kind: HubKind): HubGroup[] {
   const l = p.league ?? {}
   const snap = p.settingsSnapshot ?? {}
@@ -487,7 +490,11 @@ export function buildGeneralGroups(p: HubSettingsPayload, kind: HubKind): HubGro
       edit: { field: 'tradeReviewType', current: tradeReviewChoice(snap), choices: TRADE_REVIEW_CHOICES },
     },
     { key: 'reviewTime', label: 'Time to Review Pending Trades', value: hoursText(reviewHours), edit: hoursEdit('tradeReviewHours', reviewHours) },
-    { key: 'pickTrading', label: 'Allow Draft Pick Trading', value: yesNo(l.draftPickTrading), toggle: bool(l.draftPickTrading) == null ? undefined : { field: 'draftPickTrading', on: l.draftPickTrading === true } },
+    // Only a Pirate League sends `draftRoomPickTrading`. Its league trades never take a pick, so the `draftPickTrading`
+    // column did nothing there: this switch is the draft room's own (LeagueSettingsHub saves it to the draft settings).
+    bool(l.draftRoomPickTrading) != null
+      ? { key: 'pickTrading', label: 'Pick Trading in the Draft Room', description: 'Managers can trade picks with each other during the draft', value: yesNo(l.draftRoomPickTrading), toggle: { field: DRAFT_ROOM_PICK_TRADING_FIELD, on: l.draftRoomPickTrading === true } }
+      : { key: 'pickTrading', label: 'Allow Draft Pick Trading', value: yesNo(l.draftPickTrading), toggle: bool(l.draftPickTrading) == null ? undefined : { field: 'draftPickTrading', on: l.draftPickTrading === true } },
     { key: 'benchDrops', label: 'Prevent Bench Players From Being Dropped After Game Starts', value: yesNo(l.preventBenchDrops), toggle: bool(l.preventBenchDrops) == null ? undefined : { field: 'preventBenchDrops', on: l.preventBenchDrops === true } },
   ]
   if (kind === 'survivor') trade.push({ key: 'idols', label: 'Idols in Trades', description: 'An idol is never traded on its own', value: 'Only with their player' })

@@ -747,7 +747,7 @@ function EditorScreen({
           <InlineSettingsEditor ctx={ctx} panel={panel} />
         </SettingsSaveScope>
       </div>
-      <button type="button" className="nl-button mt-5 w-full" onClick={() => leave(onDone)} data-testid="fine-tune-editor-done">
+      <button type="button" className="nl-button mt-6 w-full" onClick={() => leave(onDone)} data-testid="fine-tune-editor-done">
         Back to fine-tune
       </button>
     </>

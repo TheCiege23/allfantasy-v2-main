@@ -50,6 +50,9 @@ export const CONFIRM_EMAIL_NUDGE = {
   cta: 'Send the link again',
 } as const
 
+/** Under the main action for someone with no league yet: the public demo, a real week with made-up names. */
+export const SAMPLE_LEAGUE_LINK = { href: '/demo', label: 'See a sample league first' } as const
+
 /**
  * The season a "current team" belongs to. Fantasy football's 2026 season runs into February 2027,
  * so January and February still belong to the year before.

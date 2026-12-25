@@ -2,6 +2,8 @@
 
 import React, { useEffect, useRef } from 'react'
 import ChimmyMessageBubble, { type ChimmyMessageMeta } from './ChimmyMessageBubble'
+import { useMessages } from '@/components/i18n/useMessages'
+import { chimmyShellMessages } from '@/lib/core-app/messages/chimmyShell'
 import type { ChimmyFollowUpChip } from '@/lib/chimmy-chat/smart-followups'
 
 export type ChimmyConversationMessage = {
@@ -59,11 +61,12 @@ export default function ChimmyConversationThread({
   voiceEnabled = true,
   voiceLoadingId = null,
   voicePlayingId = null,
-  voiceDisplayName = 'Voice',
+  voiceDisplayName,
   showTrustPanel = true,
   enableFollowUps = true,
   className = '',
 }: ChimmyConversationThreadProps) {
+  const m = useMessages(chimmyShellMessages)
   const endRef = useRef<HTMLDivElement>(null)
   const mountedRef = useRef(false)
 
@@ -148,7 +151,7 @@ export default function ChimmyConversationThread({
                 className="inline-block w-2 h-2 rounded-full bg-cyan-400 animate-bounce"
                 style={{ animationDelay: '0.3s' }}
               />
-              <span className="ml-1">Thinking…</span>
+              <span className="ml-1">{m.thinking}</span>
             </div>
           </div>
         </div>

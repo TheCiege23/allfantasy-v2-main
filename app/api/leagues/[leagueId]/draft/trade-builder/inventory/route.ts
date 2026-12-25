@@ -55,8 +55,10 @@ export async function GET(
     teamCount,
     draftType,
     thirdRoundReversal,
+    reversalRound: draftSession.reversalRound ?? null,
     slotOrder,
     tradedPicks,
+    keeperSelections: draftSession.keeperSelections,
   }
 
   const byRosterId: Record<string, ReturnType<typeof computeUpcomingOwnedPicks>> = {}

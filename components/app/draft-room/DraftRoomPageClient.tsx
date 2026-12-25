@@ -9,7 +9,7 @@ import { getTokenSpendRuleMatrixEntry } from '@/lib/tokens/pricing-matrix'
 import { queueEntryFromPlayer } from '@/lib/draft-queue-engine/queueEntryFromPlayer'
 import { tradeDraftStateFingerprint as buildTradeDraftStateFingerprint } from '@/components/app/draft-room/tradeDraftStateFingerprint'
 import { ActiveTeamSwitcher } from '@/components/league/ActiveTeamSwitcher'
-import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
+import { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo } from 'react'
 import {
   isAllFantasyAdpEnabled,
   resolveAllFantasyAdpDraftMode,
@@ -144,6 +144,7 @@ import { YoureUpAlert } from '@/components/app/draft-room/YoureUpAlert'
 import { DispersalChoices } from './DraftInventorySettings'
 import { DraftPreparation } from './DraftPreparation'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { positionLimitText } from '@/lib/core-app/messages/positionLimits'
 import {
   formatDynastyDraftKindLabel,
   formatRookieAuctionPolicyNote,
@@ -159,6 +160,9 @@ import {
   getAssistantFeedForPlayer,
 } from '@/lib/draft-room/assistantFeedLookup'
 import { buildDraftChatPlayerContextFromDisplay } from '@/lib/draft-room/draft-chat-player-context'
+import { draftChatMessages } from '@/lib/draft-room/draftChatMessages'
+import { draftTipText, recommendationReasonText } from '@/lib/draft-room/draftChatText'
+import { messagesFor } from '@/lib/i18n/messages'
 import { leagueAccentFor } from '@/lib/draft-room/leagueAccent'
 import type { DraftAssistantRoomContext } from '@/components/app/draft-room/PlayerDetailModal'
 const PlayerDetailModal = dynamic(() => import('@/components/app/draft-room/PlayerDetailModal').then(m => m.PlayerDetailModal), { ssr: false })
@@ -347,7 +351,7 @@ export function DraftRoomPageClient({
   const [chatSyncActive, setChatSyncActive] = useState(false)
   const [loading, setLoading] = useState(initialSnapshot ? false : true)
   /** Set when GET draft/session returns 401/403 so we don't show the misleading "no draft session" copy. */
-  const [draftSessionAccess, setDraftSessionAccess] = useState<"ok" | "unauthorized" | "forbidden" | null>(null)
+  const [draftSessionAccess, setDraftSessionAccess] = useState<"ok" | "unauthorized" | "forbidden" | null>(initialSnapshot ? "ok" : null)
   /** True only after repeated failed draft session polls — not routine background sync (avoids top-bar flicker). */
   const [connectionDegraded, setConnectionDegraded] = useState(false)
   /**
@@ -2292,23 +2296,25 @@ export function DraftRoomPageClient({
     })
   }, [isAiRecommendationPlayerAvailable])
 
+  // Issue the authoritative read at commit, before passive effects can
+  // block on cookie or audio APIs. No extra GET on ancillary callback changes.
+  // A seeded room can still be stale after in-app navigation.
+  useLayoutEffect(() => {
+    if (!leagueId) return
+    if (initialSnapshot) {
+      setDraftSessionAccess('ok')
+      void fetchSession()
+    }
+  }, [leagueId, initialSnapshot, fetchSession])
+
   useEffect(() => {
     if (!leagueId) return
     let cancelled = false
 
     const bootstrapDraftRoom = async () => {
       if (initialSnapshot) {
-        // Server pre-seeded the session snapshot — skip the blocking session GET
-        // and mark access as ok so the board renders immediately on first paint.
-        setDraftSessionAccess('ok')
-        /*
-         * ⚠ BUT RECONCILE AT ONCE, WITHOUT BLOCKING (2026-11-14). The snapshot is no longer always
-         * fresh: a room reopened within 30s by an in-app link comes from the client router cache
-         * (`staleTimes.dynamic` in next.config.js), so it can be up to 30s — several picks — old,
-         * and the live sync's first poll is 8s away. One GET now puts the right pick and the
-         * right team on the clock on screen within a request, however the room was reached.
-         */
-        void fetchSession()
+        // The layout effect is already reconciling the server snapshot.
+        setLoading(false)
       } else {
         setLoading(true)
 
@@ -3621,14 +3627,15 @@ export function DraftRoomPageClient({
       syncToLeagueChat: false as const,
     }
     const rs = presentationVariant === 'redraft_snake'
+    const words = messagesFor(draftChatMessages, roomLanguage)
 
     const onClockId = `ai-copilot-onclock-${currentPick?.overall ?? 'na'}-${recommendationResult?.recommendation?.player.name ?? 'na'}`
     if (isCurrentUserOnClock && recommendationResult?.recommendation) {
       const rec = recommendationResult.recommendation
-      const extra =
-        recommendationResult.scarcityInsight?.trim()
-          ? ` ${recommendationResult.scarcityInsight.trim()}`
-          : ''
+      // The engine writes these in English: a reader in another language gets their translation, or not at all.
+      const why = recommendationReasonText(rec.reason, roomLanguage)
+      const scarcity = recommendationResult.scarcityInsight?.trim()
+      const extra = scarcity ? draftTipText(scarcity, roomLanguage) : null
       if (!base.some((m) => m.id === onClockId)) {
         const poolRow = players.find(
           (p) =>
@@ -3644,8 +3651,12 @@ export function DraftRoomPageClient({
         injected.push({
           ...aiCopilotWire,
           id: onClockId,
-          from: 'Draft copilot',
-          text: `On the clock: ${rec.player.name} (${rec.player.position}${rec.player.team ? `, ${rec.player.team}` : ''}). ${rec.reason}.${extra}`,
+          from: words.copilot,
+          text: words.onTheClock(
+            `${rec.player.name} (${rec.player.position}${rec.player.team ? `, ${rec.player.team}` : ''})`,
+            why ? ` ${why}.` : '',
+            extra ? ` ${extra}` : '',
+          ),
           at: new Date().toISOString(),
           isAiSuggestion: true,
           messageType: 'copilot_on_clock',
@@ -3664,10 +3675,8 @@ export function DraftRoomPageClient({
       ribbonPicksUntilUser <= 4
     ) {
       const w = warRoomData.bestPick
-      const tip =
-        warRoomData.strategyTip?.trim() ||
-        warRoomData.reasoning?.[0]?.trim() ||
-        'Open the helper panel for full AF Legacy context.'
+      const written = warRoomData.strategyTip?.trim() || warRoomData.reasoning?.[0]?.trim()
+      const tip = (written && draftTipText(written, roomLanguage)) || words.prepareTip
       if (!base.some((m) => m.id === prepId) && !injected.some((m) => m.id === prepId)) {
         const poolRow = players.find(
           (p) =>
@@ -3683,8 +3692,8 @@ export function DraftRoomPageClient({
         injected.push({
           ...aiCopilotWire,
           id: prepId,
-          from: 'Draft copilot',
-          text: `Your pick approaches in ~${ribbonPicksUntilUser} selection(s). Prep idea: ${w.name} (${w.position}) — ${tip}`,
+          from: words.copilot,
+          text: words.prepare(ribbonPicksUntilUser, `${w.name} (${w.position})`, tip),
           at: new Date().toISOString(),
           isAiSuggestion: true,
           messageType: 'copilot_prepare',
@@ -3711,8 +3720,8 @@ export function DraftRoomPageClient({
           injected.push({
             ...aiCopilotWire,
             id: qid,
-            from: 'Draft copilot',
-            text: `Queue alert: ${top.playerName} is already off the board. Reorder your queue or refresh the helper.`,
+            from: words.copilot,
+            text: words.queueTaken(top.playerName),
             at: new Date().toISOString(),
             isAiSuggestion: true,
             messageType: 'queue_conflict',
@@ -3736,6 +3745,7 @@ export function DraftRoomPageClient({
     draftedNames,
     assistantFeedByName,
     players,
+    roomLanguage,
   ])
   const currentRoster = EMPTY_CURRENT_ROSTER
   const nextQueuedAvailable = queueFiltered.length > 0 && canDraft ? queueFiltered[0] : null
@@ -5433,7 +5443,7 @@ export function DraftRoomPageClient({
         <>
           {pickError && (
           <div className="flex items-center justify-between gap-2 border-b border-red-400/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-100">
-              <span>{pickError}</span>
+              <span>{positionLimitText(roomLanguage, pickError)}</span>
               <button type="button" onClick={() => setPickError(null)} className="rounded px-2 py-1 text-red-200 hover:bg-red-500/20" aria-label="Dismiss">×</button>
             </div>
           )}
@@ -6010,8 +6020,10 @@ export function DraftRoomPageClient({
       </div>
     )}
     {showTradePanel && session && (
+      // `af-draft-dark`: this opens beside DraftRoomShell, not inside it, and light mode recoloured the text of an
+      // always-dark window.
       <div
-        className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-3 backdrop-blur-md sm:p-4"
+        className="af-draft-dark fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-3 backdrop-blur-md sm:p-4"
         role="dialog"
         aria-label="Draft pick trades"
         data-testid="draft-trade-panel-overlay"

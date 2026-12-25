@@ -136,3 +136,10 @@ export const DEVY_ASSET_TYPE = {
 } as const
 
 export type DevyAssetType = (typeof DEVY_ASSET_TYPE)[keyof typeof DEVY_ASSET_TYPE]
+
+/** On an NBA roster without being drafted (./ncaabDraftGraduation.ts). Football's word for the same thing is `nfl_active`. */
+export const NBA_SIGNED_STATUS = 'nba_active'
+
+/** What to call a player in DRAFTED_RIGHTS_HELD: nobody drafted an undrafted NBA signing. */
+export const turnedProLabel = (draftStatus: string | null | undefined): 'Signed' | 'Drafted' =>
+  draftStatus === NBA_SIGNED_STATUS ? 'Signed' : 'Drafted'

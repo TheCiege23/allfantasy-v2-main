@@ -18,11 +18,20 @@ type ActivityLeague = LeagueStageInput & BestBallLeagueFields & {
   bbFaEnabled?: boolean | null
 }
 
+/** The stage words (League.status, else lifecycleState; lower case, `_` for spaces) that mean games are being played. */
+export const IN_SEASON_STAGES: readonly string[] = ['in_season', 'inseason', 'active', 'playoffs', 'postseason', 'post_season']
+
+/** Is this league playing its season now? One test for the activity rules, the health score and its My Leagues badge. */
+export function leagueInSeason(league: LeagueStageInput & { platform?: string | null }): boolean {
+  const stage = resolveLeagueStage(league)?.replace(/[- ]/g, '_')
+  const awaitingSeason = isNativePlatform(league.platform ?? null) && stage === 'active' && String(league.lifecycleState).toLowerCase() === 'post_draft'
+  return !awaitingSeason && stage != null && IN_SEASON_STAGES.includes(stage)
+}
+
 export function commissionerActivityRules(league: ActivityLeague) {
   const stage = resolveLeagueStage(league)?.replace(/[- ]/g, '_')
   const native = isNativePlatform(league.platform ?? null)
-  const awaitingSeason = native && stage === 'active' && String(league.lifecycleState).toLowerCase() === 'post_draft'
-  const inSeason = !awaitingSeason && stage != null && ['in_season', 'inseason', 'active', 'playoffs', 'postseason', 'post_season'].includes(stage)
+  const inSeason = leagueInSeason(league)
   const guillotine = league.guillotineMode === true || /guillotine/i.test(`${league.leagueType ?? ''} ${league.leagueVariant ?? ''}`)
   const rosterIsAutomatic = isBestBallLeagueRow(league)
   const dynasty = league.isDynasty === true || [league.leagueType, league.leagueVariant].some((value) => /dynasty/i.test(value ?? ""))

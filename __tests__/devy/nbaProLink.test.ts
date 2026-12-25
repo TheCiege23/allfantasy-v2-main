@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { assertNotHeldNbaRookie, heldNbaRookies, resolveNbaProLinks } from '@/lib/devy/nbaProLink'
+import { resolveNflProLinks } from '@/lib/devy/nflProLink'
 import { proRosterSpace } from '@/lib/devy/promotion/proRosterSpace'
 import { withCollegePlayerPromoted, withCollegePlayerRestored, withoutCollegePlayer } from '@/lib/league/collegePro/collegeRosterData'
 
@@ -26,7 +27,7 @@ function fakeDb(input: { identities?: Identity[]; rights?: Right[]; players?: Pl
     },
     devyPlayer: {
       findMany: async ({ where }: any) => (input.players ?? []).filter((p) =>
-        where.id.in.includes(p.id) && p.sport === where.sport && p.draftStatus === where.draftStatus && p.devyEligible === where.devyEligible),
+        where.id.in.includes(p.id) && p.sport === where.sport && where.draftStatus.in.includes(p.draftStatus) && p.devyEligible === where.devyEligible),
     },
   } as never
 }
@@ -64,6 +65,33 @@ describe('resolveNbaProLinks', () => {
   })
 })
 
+describe('resolveNflProLinks', () => {
+  type Nfl = { sport: string; sleeperId: string; canonicalName: string }
+  const known = (rows: Nfl[]) => ({
+    playerIdentityMap: { findMany: async ({ where }: any) => rows.filter((r) => r.sport === where.sport && where.sleeperId.in.includes(r.sleeperId)) },
+  }) as never
+  const nfl = (sleeperId: string, canonicalName: string, sport = 'NFL') => ({ sport, sleeperId, canonicalName })
+  const college = (id: string, name: string, sleeperId: string | null) => ({ id, name, sleeperId })
+
+  it('takes the Sleeper id the daily classification stored on him, checked against the NFL player it names', async () => {
+    const r = await resolveNflProLinks(known([nfl('9001', 'Reggie Miles Jr.')]), [college('cfb-1', 'Reggie Miles', '9001')])
+    expect([...r.proIdByProspect]).toEqual([['cfb-1', '9001']])
+    expect(r.refused.size).toBe(0)
+  })
+
+  it.each([
+    ['no Sleeper id is stored', [nfl('9001', 'Reggie Miles')], [college('a', 'Reggie Miles', null)], 'no_nfl_player'],
+    ['we know no player by that id', [], [college('a', 'Reggie Miles', '9001')], 'no_nfl_player'],
+    ['the id is another sport’s', [nfl('9001', 'Reggie Miles', 'NBA')], [college('a', 'Reggie Miles', '9001')], 'no_nfl_player'],
+    ['the id is on a man with another name', [nfl('9001', 'Tyler Brooks')], [college('a', 'Reggie Miles', '9001')], 'name_differs'],
+    ['two prospects claim him', [nfl('9001', 'Reggie Miles')], [college('a', 'Reggie Miles', '9001'), college('b', 'Reggie Miles', '9001')], 'more_than_one'],
+  ] as const)('refuses when %s', async (_why, rows, prospects, reason) => {
+    const r = await resolveNflProLinks(known([...rows]), [...prospects])
+    expect(r.proIdByProspect.size).toBe(0)
+    expect(r.refused.get('a')).toBe(reason)
+  })
+})
+
 describe('a rookie whose college rights a team holds', () => {
   const right = (over: Partial<Right> = {}): Right => ({ leagueId: 'L', rosterId: 'mine', devyPlayerId: 'espn:ncaab:501', state: 'DRAFTED_RIGHTS_HELD', promotedProPlayerId: null, ...over })
   const drafted = (over: Partial<Player> = {}): Player => ({ id: 'espn:ncaab:501', name: 'Sam Rivers', sport: 'NCAAB', draftStatus: 'drafted', devyEligible: false, ...over })
@@ -77,14 +105,22 @@ describe('a rookie whose college rights a team holds', () => {
 
   it('is held from the day he is drafted, before any match is stored, and under a match the commissioner set', async () => {
     expect((await heldNbaRookies(world({ state: 'NCAA_DEVY_ACTIVE' }), 'L')).has('ri-501')).toBe(true)
+    // Campus to Canton rights start here.
+    expect((await heldNbaRookies(world({ state: 'COLLEGE_ACTIVE' }), 'L')).has('ri-501')).toBe(true)
     expect([...(await heldNbaRookies(world({ state: 'PROMOTION_ELIGIBLE', promotedProPlayerId: 'by-hand' }), 'L')).keys()].sort()).toEqual(['by-hand', 'ri-501'])
+  })
+
+  it('is held the same way when he signed after nobody drafted him', async () => {
+    const signed = world({}, { draftStatus: 'nba_active' })
+    await expect(claim(signed, 'rival')).rejects.toThrow('Another team holds the devy rights to Sam Rivers.')
+    await expect(claim(signed, 'mine')).rejects.toThrow(/Promote him/)
   })
 
   it.each([
     ['his rights expired', { state: 'RIGHTS_EXPIRED' }, {}],
     ['he was promoted: the roster itself holds him now', { state: 'PROMOTED_TO_PRO', promotedProPlayerId: 'ri-501' }, {}],
     ['the rights are in another league', { leagueId: 'other' }, {}],
-    ['no NBA team drafted him: his rights lead to no pro roster', {}, { draftStatus: null, devyEligible: true }],
+    ['no NBA team has drafted or signed him: his rights lead to no pro roster', {}, { draftStatus: null, devyEligible: true }],
   ])('is free when %s', async (_why, r, p) => {
     await expect(claim(world(r, p), 'rival')).resolves.toBeUndefined()
   })
@@ -147,5 +183,10 @@ describe('the scheduled run', () => {
     const own = code.slice(code.indexOf("jobName: 'cron-nba-devy-graduation'"))
     expect(own.indexOf('sweepNbaGraduations(')).toBeGreaterThan(0)
     expect(own.slice(0, own.indexOf('sweepNbaGraduations('))).not.toContain('isNcaabRosterSeason')
+  })
+
+  it('runs for football too, after the pass that finds who was drafted', () => {
+    const code = readFileSync('app/api/cron/import-players/route.ts', 'utf8')
+    expect(code.indexOf("graduateHeldRights('NFL'")).toBeGreaterThan(code.indexOf('refreshCfbdDraftPicks()'))
   })
 })

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import {
+  comparableHealthHistory,
   HEALTH_HISTORY_KEY,
   HEALTH_HISTORY_MAX,
   healthBarFacts,
@@ -63,6 +64,18 @@ describe('why: each bar names the facts it was scored from', () => {
     expect(why.sustainability).toBeUndefined()
     expect(why.activity).toHaveLength(4)
   })
+
+  it('managers nobody could read are not called idle, or active', () => {
+    const inputs = { waiverType: 'FAAB', tradeReviewProcess: 'none', abandonedTeams: 0, disputeCount: 0, unresolvedDisputes: 0, departureSignals: 0 }
+    const metrics = { ...snap().metrics, activeManagers: 0, inactiveTeams: 0 }
+    const unread = healthBarFacts(snap({ metrics, scoreInputs: { ...inputs, managersMeasured: 0 } }))
+    expect(unread.activity![0]).toEqual({ text: 'Who is active could not be read yet, so it is not part of this score.', tone: 'info' })
+    expect(unread.sustainability!.some((f) => /active in the last 14 days/.test(f.text))).toBe(false)
+    // Read, and nobody moved: that is a finding.
+    const idle = healthBarFacts(snap({ metrics: { ...metrics, inactiveTeams: 12 }, scoreInputs: { ...inputs, managersMeasured: 12 } }))
+    expect(idle.activity![0]).toEqual({ text: '0 of 12 managers active.', tone: 'bad' })
+    expect(idle.sustainability![0]).toEqual({ text: '12 teams have been quiet for over 14 days.', tone: 'bad' })
+  })
 })
 
 describe('weekly history', () => {
@@ -74,6 +87,17 @@ describe('weekly history', () => {
     expect(readHealthHistory(next).map((p) => p.score)).toEqual([60, 70])
     const full = { [HEALTH_HISTORY_KEY]: Array.from({ length: HEALTH_HISTORY_MAX }, (_, i) => ({ at: daysAgo(400 - i * 7), score: i })) }
     expect(readHealthHistory(withHealthPoint(full, 99, NOW))).toHaveLength(HEALTH_HISTORY_MAX)
+  })
+
+  it('an imported league starts over from the first score that counted its managers', () => {
+    const before = { [HEALTH_HISTORY_KEY]: [{ at: daysAgo(9), score: 70 }, { at: daysAgo(1), score: 74 }] }
+    expect(comparableHealthHistory(before, true)).toEqual([])
+    expect(comparableHealthHistory(before, false)).toHaveLength(2)
+    // Yesterday's 74 left the managers out, so today's 42 is saved at once and stands alone.
+    const next = withHealthPoint(before, 42, NOW, true)!
+    expect(next[HEALTH_HISTORY_KEY]).toEqual([{ at: NOW.toISOString(), score: 42, rules: 2 }])
+    expect(withHealthPoint(next, 45, new Date(NOW.getTime() + 86_400_000), true)).toBeNull()
+    expect(withHealthPoint(before, 42, NOW)).toBeNull()
   })
 
   it('malformed entries are dropped, and the list is sorted', () => {

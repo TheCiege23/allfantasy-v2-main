@@ -9,6 +9,9 @@
  * Pure: imported by the renderers (server), the page (server) and tests.
  */
 
+import { messagesFor } from '@/lib/i18n/messages'
+import { weeklyCheckMessages } from './weeklyCheckMessages'
+
 const PROACTIVE_FROM = [
   /** In the bell or on the phone. */
   'lineup_check',
@@ -63,7 +66,8 @@ export function pushSetupEmailAction(base: string, label = 'Turn on alerts'): { 
 }
 
 /** The line under both weekly emails. Escaping is the caller's — `base` is a trusted origin. */
-export function pushSetupEmailLine(base: string): string {
-  const { href, label } = pushSetupEmailAction(base)
-  return `<div style="margin:18px 0 0 0;padding-top:12px;border-top:1px solid #27272a;color:#a1a1aa;font-size:13px">Want these on your phone before kickoff? <a href="${href}" style="color:#ffffff;font-weight:700;text-decoration:underline">${label}</a></div>`
+export function pushSetupEmailLine(base: string, language?: string): string {
+  const m = messagesFor(weeklyCheckMessages, language)
+  const { href, label } = pushSetupEmailAction(base, m.turnOnAlerts)
+  return `<div style="margin:18px 0 0 0;padding-top:12px;border-top:1px solid #27272a;color:#a1a1aa;font-size:13px">${m.wantOnPhone} <a href="${href}" style="color:#ffffff;font-weight:700;text-decoration:underline">${label}</a></div>`
 }

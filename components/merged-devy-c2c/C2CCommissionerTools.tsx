@@ -100,7 +100,7 @@ export function C2CCommissionerTools({ leagueId }: Props) {
       </div>
 
       <p className="text-xs text-white/50">
-        Force promote / revoke: use Promotion center with pro player ID, or call admin/force-promote and admin/revoke-promotion with rightsId.
+        To promote a college player, or change the pro player he is matched to, open My Team and look under Ready to promote.
       </p>
       <Link
         href={`/api/leagues/${leagueId}/merged-devy-c2c/audit?limit=50`}

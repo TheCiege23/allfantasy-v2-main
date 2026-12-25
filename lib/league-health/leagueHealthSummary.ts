@@ -6,6 +6,10 @@ import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { getCommissionerHubHealthForUser } from '@/lib/commissioner-hub/commissionerHubHealth'
 import { getLeagueManagerHealth } from '@/lib/commissioner-hub/managerHealth'
 import { resolveHubHealthScore } from '@/lib/core-app/commissioner/healthScore'
+import { importedActivityCounts } from '@/lib/core-app/commissioner/activity'
+import { readMemberActivityInputs } from '@/lib/core-app/commissioner/memberActivityReads'
+import { importedScoreGate } from '@/lib/league-health/importedScoreGate'
+import { MANAGER_INACTIVE_AFTER_DAYS } from '@/lib/decision-os/behavioral/manager-intelligence'
 import { checklistFormat, nativeSeasonStages, type SeasonStage } from '@/lib/commissioner/weeklyChecklistService'
 import { lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 import { guillotineHealthAlerts, loadGuillotineHealthSignals } from '@/lib/guillotine/guillotineHealthSignals'
@@ -18,13 +22,17 @@ import {
   WARN_MAX_CHARS,
   healthBarFacts,
   healthChange,
-  readHealthHistory,
+  comparableHealthHistory,
   readNudges,
   readWarns,
   recentlyNudged,
   recentlyWarned,
   withHealthPoint,
 } from '@/lib/league-health/healthMeter'
+
+/** Why an imported league has no score outside its season. */
+export const IMPORTED_OUT_OF_SEASON =
+  'This league is not playing right now, so there is no activity to score. The score comes back when its season starts.'
 
 /**
  * THE league-health read (2026-12-02): one function behind every place a commissioner sees a league's health —
@@ -45,12 +53,16 @@ import {
  *     above all): no lineups, no moves expected, so the activity reading is meaningless and every manager would
  *     read as inactive. The score is withheld with that reason, quiet managers are not flagged, and what to get
  *     ready is shown instead: teams still without a manager (`openTeams`).
+ *   - IMPORTED (2026-12-25): managers move on the host, so who is active is read from the synced moves, exactly as
+ *     /core's hub reads it. Before this the league page left that out: a league with 8 of 12 managers gone quiet
+ *     scored 74 here and 42 there. No score when the host says the season is not on (every league came out at the
+ *     same 65), or when the last sync is too old to judge anyone by.
  */
 export async function buildLeagueHealthSummary(leagueId: string, viewerUserId: string): Promise<CommishHealthSummary | null> {
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
     select: {
-      id: true, name: true, platform: true, settings: true, sport: true, season: true, status: true, lastSyncedAt: true,
+      id: true, name: true, platform: true, settings: true, sport: true, season: true, status: true, lifecycleState: true, lastSyncedAt: true,
       leagueType: true, leagueVariant: true, isDynasty: true, bestBallMode: true, guillotineMode: true,
     },
   })
@@ -91,8 +103,22 @@ export async function buildLeagueHealthSummary(leagueId: string, viewerUserId: s
 
   // A Guilly league's own problems (2026-12-02): a tie to decide, a stuck chop, unpaid FAAB, chopped teams still holding players.
   const guillotine = native && (league.leagueType === 'guillotine' || league.guillotineMode === true)
+  const now = new Date()
+  const gate = native ? 'ok' : importedScoreGate(league, now)
+  const staleDays = league.lastSyncedAt ? Math.floor((now.getTime() - league.lastSyncedAt.getTime()) / 86_400_000) : 0
+  const teamsRead = prisma.leagueTeam
+    .findMany({
+      where: { leagueId },
+      select: { id: true, externalId: true, teamName: true, ownerName: true, platformUserId: true, claimedByUserId: true, isOrphan: true },
+    })
+    .catch(() => [])
+  const importedActivity = native || gate !== 'ok'
+    ? undefined
+    : Promise.all([teamsRead, readMemberActivityInputs(leagueId, false)])
+        .then(([rows, reads]) => importedActivityCounts(reads, rows, now, MANAGER_INACTIVE_AFTER_DAYS))
+        .catch(() => null)
   const [snapshots, managerHealth, teams, guillotineSignals] = await Promise.all([
-    getCommissionerHubHealthForUser(viewerUserId, [
+    gate !== 'ok' ? [] : getCommissionerHubHealthForUser(viewerUserId, [
       {
         id: league.id,
         name: league.name,
@@ -103,21 +129,20 @@ export async function buildLeagueHealthSummary(leagueId: string, viewerUserId: s
         status: league.status,
         lastSyncedAt: league.lastSyncedAt,
       } as unknown as UserLeague,
-    ]).catch(() => []),
+    ], { importedActivity }).catch(() => []),
     getLeagueManagerHealth(leagueId).catch(() => null),
-    prisma.leagueTeam
-      .findMany({ where: { leagueId }, select: { teamName: true, ownerName: true, claimedByUserId: true } })
-      .catch(() => [] as Array<{ teamName: string | null; ownerName: string | null; claimedByUserId: string | null }>),
+    teamsRead,
     guillotine ? loadGuillotineHealthSignals(leagueId) : Promise.resolve(null),
   ])
   const alerts = guillotineSignals ? guillotineHealthAlerts(leagueId, guillotineSignals) : []
 
   const snapshot = snapshots.find((s) => s.leagueId === leagueId) ?? null
-  const resolved = resolveHubHealthScore({ snapshot, unread: false, activityStale: false, staleDays: 0 })
-  const now = new Date()
-  const history = readHealthHistory(league.settings)
+  const resolved = gate === 'out_of_season'
+    ? { available: false as const, reason: IMPORTED_OUT_OF_SEASON }
+    : resolveHubHealthScore({ snapshot, unread: gate === 'unread', activityStale: gate === 'stale', staleDays })
+  const history = comparableHealthHistory(league.settings, !native)
   // Save this week's point (at most one every 6 days), under the league row lock like every settings writer.
-  if (resolved.available) await saveHealthPoint(leagueId, resolved.data.score, now).catch(() => undefined)
+  if (resolved.available) await saveHealthPoint(leagueId, resolved.data.score, now, !native).catch(() => undefined)
 
   // An unclaimed team is an empty seat, not a quiet manager; the viewer is never told to message themselves.
   const excludeNames = teams
@@ -178,8 +203,8 @@ export async function updateSettingsLocked(leagueId: string, mutate: (settings: 
 }
 
 /** Append this week's score when the last stored point is at least 6 days old; otherwise write nothing. */
-export async function saveHealthPoint(leagueId: string, score: number, now: Date): Promise<boolean> {
-  return updateSettingsLocked(leagueId, (settings) => withHealthPoint(settings, score, now))
+export async function saveHealthPoint(leagueId: string, score: number, now: Date, imported = false): Promise<boolean> {
+  return updateSettingsLocked(leagueId, (settings) => withHealthPoint(settings, score, now, imported))
 }
 
 /* ── Nudges ─────────────────────────────────────────────────────────────────────────────────────── */

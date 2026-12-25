@@ -11,6 +11,7 @@ import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
 import { LeagueMark } from '@/components/core-app/LeagueMark'
 import { CommissionerBadge } from '@/components/core-app/CommissionerBadge'
+import { LeagueHealthBadge } from '@/components/core-app/LeagueHealthBadge'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { formatLabelText } from '@/lib/core-app/dashboard3aCopy'
 import { leagueDot, type LeagueDot } from '@/lib/core-app/leagueDot'
@@ -130,12 +131,7 @@ export function MyLeaguesRow({ league, exile = false }: { league: MyLeaguesLeagu
                 It was its own link to the hub on the old card; the row is now one link, so it is a status
                 pill like the others and the row opens the league.
               */}
-              {league.health ? (
-                <span className="af-hgl-reason" data-tone={league.health.tone === 'bad' ? undefined : league.health.tone} data-testid="ml-league-health">
-                  {coreUiCopy('League health', language)} {league.health.score}
-                  {league.health.change ? ` ${league.health.change > 0 ? `↑${league.health.change}` : `↓${-league.health.change}`}` : null}
-                </span>
-              ) : null}
+              {league.health ? <LeagueHealthBadge health={league.health} /> : null}
             </span>
           ) : null}
           {note ? <small className="af-mlr-note af-ml-note">{note}</small> : null}

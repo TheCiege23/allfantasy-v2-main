@@ -8,8 +8,12 @@
  * leagues heard about ONE league and never the other two — the key said "sent". The fan-out keeps
  * that key and makes the one message cover every league it stands for.
  *
- * Pure, client-safe. The per-league facts (backup, fix link) come from injuryFanOut.ts.
+ * Pure, client-safe. The per-league facts (backup, fix link) come from injuryFanOut.ts; the words come
+ * from injuryAlertMessages.ts, in the manager's own language (English when none is given).
  */
+
+import { messagesFor } from '@/lib/i18n/messages'
+import { injuryAlertMessages } from './injuryAlertMessages'
 
 export type FanOutAlert = {
   title: string
@@ -70,41 +74,42 @@ export function groupAlertsByPlayer<T extends FanOutAlert>(alerts: readonly T[])
  * ⚠ THE DESIGNATION IS STATED, NEVER UPGRADED. A Doubtful player is "listed Doubtful" — the words
  * are the feed's, not "ruled out" — and the swap is phrased as the move to make, not as a fact.
  */
-export function fanOutCopy(group: readonly FanOutAlert[], leagues: readonly FanOutLeague[]): { title: string; body: string } {
+export function fanOutCopy(
+  group: readonly FanOutAlert[],
+  leagues: readonly FanOutLeague[],
+  language?: string | null,
+): { title: string; body: string } {
+  const m = messagesFor(injuryAlertMessages, language)
   const top = group[0]!
-  const name = str(top.metadata?.playerName) ?? top.title.split(' is ')[0] ?? 'Your starter'
-  const designation = str(top.metadata?.designation) ?? 'flagged'
+  const name = str(top.metadata?.playerName) ?? top.title.split(' is ')[0] ?? m.yourStarter
+  const designation = str(top.metadata?.designation)
   const inactive = top.metadata?.inactive === true
+  /** Null when he was declared inactive, which the catalog words on its own. */
+  const status = inactive ? null : designation ? m.status(designation) : m.flagged
   const minsList = group.map((a) => a.metadata?.minutesToLock).filter((m): m is number => typeof m === 'number')
   const mins = minsList.length ? Math.min(...minsList) : null
   const stale = group.some((a) => a.metadata?.stale === true)
   const n = group.length
 
-  const title =
-    n === 1
-      ? top.title
-      : `${name} is ${inactive ? 'inactive' : designation} — still starting in ${n} of your leagues`
+  // The detector writes English only: in Spanish its title and message are rebuilt from the same facts.
+  const spanish = language === 'es'
+  const title = n > 1 ? m.titleMany(name, status, n) : spanish ? m.title(name, status) : top.title
+  const lead = m.lead(name, status, mins)
+  const caveat = stale ? m.stale : ''
 
   // No per-league facts (the lookup failed or timed out): say what the detector said, no more.
   if (leagues.length === 0) {
-    const more = n > 1 ? ` He also starts for you in ${n - 1} other league${n - 1 === 1 ? '' : 's'}.` : ''
-    return { title, body: `${top.message}${more}` }
+    const message = spanish ? `${lead}${m.inLineup(str(top.metadata?.leagueName) ?? m.yourLeague)}${caveat}` : top.message
+    return { title, body: `${message}${n > 1 ? m.alsoStarts(n - 1) : ''}` }
   }
 
-  const lead =
-    (inactive ? `${name} was declared inactive` : `${name} is listed ${designation}`) +
-    (mins != null ? `, ${mins} minutes to lock.` : '.')
   const lines = leagues.map((l) => {
-    if (l.startName) return `${l.leagueName}: start ${l.startName}.`
+    if (l.startName) return m.startHere(l.leagueName, l.startName)
     // 2026-10-09: the dead end the first live digest hit — say who to add, or at least where.
-    if (l.freeAgent) {
-      const proj = l.freeAgent.projectedPoints != null ? ` (${l.freeAgent.projectedPoints.toFixed(1)} proj)` : ''
-      return `${l.leagueName}: no bench player can come in — add ${l.freeAgent.name}${proj}, he's a free agent.`
-    }
-    if (l.claimHref) return `${l.leagueName}: no bench player can come in — check free agents.`
-    return `${l.leagueName}: no bench player can come in for him.`
+    if (l.freeAgent) return m.addFreeAgent(l.leagueName, l.freeAgent.name, l.freeAgent.projectedPoints?.toFixed(1) ?? null)
+    if (l.claimHref) return m.checkFreeAgents(l.leagueName)
+    return m.nobody(l.leagueName)
   })
-  const caveat = stale ? ' This designation has not updated recently — check before acting.' : ''
   return { title, body: `${lead} ${lines.join(' ')}${caveat}` }
 }
 
@@ -121,20 +126,20 @@ export function fanOutCopy(group: readonly FanOutAlert[], leagues: readonly FanO
 const MAX_LEAGUES_PER_LINE = 3
 export const DIGEST_BODY_MAX = 240
 
-export function digestCopy(groups: ReadonlyArray<readonly FanOutAlert[]>): { title: string; body: string } {
+export function digestCopy(groups: ReadonlyArray<readonly FanOutAlert[]>, language?: string | null): { title: string; body: string } {
+  const m = messagesFor(injuryAlertMessages, language)
   const lines = groups.map((g) => {
     const top = g[0]!
-    const name = str(top.metadata?.playerName) ?? top.title.split(' is ')[0] ?? 'Your starter'
-    const tag = top.metadata?.inactive === true ? 'inactive' : (str(top.metadata?.designation) ?? 'flagged')
+    const name = str(top.metadata?.playerName) ?? top.title.split(' is ')[0] ?? m.yourStarter
+    const designation = str(top.metadata?.designation)
+    const status = top.metadata?.inactive === true ? null : designation ? m.status(designation) : m.flagged
     const leagues = [...new Set(g.map((a) => str(a.metadata?.leagueName) ?? a.leagueId ?? '').filter(Boolean))]
     const shown = leagues.slice(0, MAX_LEAGUES_PER_LINE).join(', ')
-    const more = leagues.length > MAX_LEAGUES_PER_LINE ? ` +${leagues.length - MAX_LEAGUES_PER_LINE} more` : ''
-    return `${name} (${tag}): ${shown}${more}.`
+    return m.digestLine(name, status, shown, Math.max(0, leagues.length - MAX_LEAGUES_PER_LINE))
   })
   const leagueCount = new Set(groups.flatMap((g) => g.map((a) => a.leagueId ?? str(a.metadata?.leagueName) ?? ''))).size
   const allOut = groups.every((g) => g[0]!.metadata?.inactive === true || /^out$/i.test(str(g[0]!.metadata?.designation) ?? ''))
-  const n = groups.length
-  const title = `${n} of your starters ${allOut ? 'are out' : 'are flagged'} — fix ${leagueCount} lineup${leagueCount === 1 ? '' : 's'}`
+  const title = m.digestTitle(groups.length, allOut, leagueCount)
   let body = ''
   for (const line of lines) {
     const next = body ? `${body} ${line}` : line

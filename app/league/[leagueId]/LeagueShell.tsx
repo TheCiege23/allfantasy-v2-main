@@ -137,6 +137,7 @@ import { KingOfTheHillHomeCard } from '@/components/league/native/KingOfTheHillH
 import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
 import { WhatsNextPanel } from '@/components/league/whats-next/WhatsNextPanel'
 import type { ImportedLeagueLike } from '@/lib/league/whats-next/adapters'
+import { switchOnlyByFor } from '@/lib/league/hostCommissioner'
 import { NativeMatchupScreen } from '@/components/league/native/screens/NativeMatchupScreen'
 import { NativeLineupScreen } from '@/components/league/native/screens/NativeLineupScreen'
 import { DraftRecapCard } from '@/components/league/native/DraftRecapCard'
@@ -168,6 +169,7 @@ import { DecideHome } from '@/components/decide/DecideHome'
 import { TradeIdeasScreen } from '@/components/league/native/screens/TradeIdeasScreen'
 import { LeagueRecordScreen } from '@/components/league/native/screens/LeagueRecordScreen'
 import { LeagueInfoRail } from '@/components/decide/LeagueInfoRail'
+import { leagueDeadlineWeek } from '@/lib/trade-deadline/leagueDeadlineWeek'
 import { bestBallTradesClosed, withoutClosedTradeTabs } from '@/lib/bestball/bestBallTradeTabs'
 import { ChimmyBubble } from '@/components/decide/ChimmyBubble'
 import { buildLeagueTabGroups, groupForLeagueTab } from '@/components/decide/leagueTabGroups'
@@ -232,7 +234,7 @@ import { BestBallTab } from './tabs/BestBallTab'
 import { GuillotineTab } from './tabs/GuillotineTab'
 import { ImportedGuillyTab } from './tabs/ImportedGuillyTab'
 import { guillyTabKind } from '@/lib/guillotine/importedGuillyView'
-import { leagueWithoutOpponentsTab, withoutScheduleTab } from '@/lib/league/scheduleTabAvailability'
+import { leagueWithoutOpponentsTab, withoutScheduleTab, withZombieScheduleTab } from '@/lib/league/scheduleTabAvailability'
 import { ImportedGuillyChopCard } from '@/components/league/ImportedGuillyChopCard'
 import { DynastyHome } from './tabs/DynastyHome'
 import { SurvivorHome } from '@/components/survivor/SurvivorHome'
@@ -261,7 +263,8 @@ import { RenewLeagueBanner } from '@/components/league/RenewLeagueBanner'
 import { ShadowLeagueBanner } from '@/components/league/ShadowLeagueBanner'
 import { PostCreateSetupGuideBanner } from '@/components/league/PostCreateSetupGuideBanner'
 import { CommissionerSetupChecklist } from '@/components/league/CommissionerSetupChecklist'
-import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { importedPlatformLabel, isNativePlatform } from '@/lib/dashboard/platform-label'
+import { campusSport } from '@/lib/c2c/campusLineup'
 import { LeagueConceptIntroGate } from '@/components/league/LeagueConceptIntroGate'
 import {
   chooseWelcomeIntro,
@@ -329,7 +332,7 @@ function weekFromLeagueSettings(settings: unknown): number | null {
 
 function prismaLeagueToUserLeague(
   l: SidebarLeague<League>,
-  extra?: { draftDate?: string | null; redraftCurrentWeek?: number | null },
+  extra?: { draftDate?: string | null; redraftCurrentWeek?: number | null; tradeDeadlineWeek?: number | null },
 ): UserLeague {
   const sport = normalizeToSupportedSport(String(l.sport)) ?? DEFAULT_SPORT
   const settings = (l.settings as Record<string, unknown> | undefined) ?? undefined
@@ -362,6 +365,8 @@ function prismaLeagueToUserLeague(
     keeperPhaseActive: l.keeperPhaseActive ?? undefined,
     // The lower bracket the bracket is built from; the standings "Playoff format" card reads it.
     playoffLowerBracket: l.playoffLowerBracket ?? null,
+    // The open league only: the sidebar's slim rows do not carry it. Left out, every deadline on the page read "none".
+    tradeDeadlineWeek: extra?.tradeDeadlineWeek,
     isCommissioner: Boolean(l.isCommissioner),
   }
 }
@@ -629,7 +634,7 @@ export function LeagueShell({
     () => ({
       totalWeeks: redraftSeason?.totalWeeks ?? null,
       playoffStartWeek: redraftSeason?.playoffStartWeek ?? readChosenPlayoffStartWeek(league),
-      tradeDeadlineWeek: league.tradeDeadlineWeek ?? null,
+      tradeDeadlineWeek: leagueDeadlineWeek(league),
       // A RedraftSeason row is only created once the draft finalizes (see the note above).
       ...(redraftSeason ? { draftComplete: true } : {}),
     }),
@@ -737,6 +742,8 @@ export function LeagueShell({
       const idx = base.findIndex((t) => t.id === 'redraft')
       const z = { id: 'zombie', label: 'Zombie' }
       base = idx >= 0 ? [...base.slice(0, idx + 1), z, ...base.slice(idx + 1)] : [z, ...base]
+      // Only football's list has a Schedule tab; a Zombie league has opponents to list in every sport.
+      base = withZombieScheduleTab(base)
     }
     if (league.leagueVariant === 'big_brother') {
       const idx = base.findIndex((t) => t.id === 'redraft')
@@ -1466,7 +1473,7 @@ export function LeagueShell({
   }, [devyConfig, league.id, userId])
 
   const selectedLeague = useMemo(
-    () => prismaLeagueToUserLeague(league, { draftDate: draftDateIso, redraftCurrentWeek }),
+    () => prismaLeagueToUserLeague(league, { draftDate: draftDateIso, redraftCurrentWeek, tradeDeadlineWeek: leagueDeadlineWeek(league) }),
     [league, draftDateIso, redraftCurrentWeek],
   )
   /** The header names the calendar's week, as the tabs under it do (`calendarWeek`); the saved one can be behind. */
@@ -1534,6 +1541,10 @@ export function LeagueShell({
         name: league.name ?? null,
         status: selectedLeague.status ?? null,
       }
+  /** Set when the viewer could not switch this import to AllFantasy, so "What's next?" says who can instead. */
+  const switchOnlyBy = importedWhatsNext
+    ? switchOnlyByFor({ teams: league.teams, settings: league.settings, userId, isHeadCommissioner, platformLabel: importedPlatformLabel(league.platform) })
+    : null
   /*
    * Dynasty Era chat header clock. Read from the raw row, not `selectedLeague`: the season there
    * falls back to the calendar year, and the first-season fallback needs `createdAt`.
@@ -2241,6 +2252,7 @@ export function LeagueShell({
                   availableTabIds={tabDefs.map((item) => item.id)}
                   onSelectTab={selectScreenTab}
                   imported={importedWhatsNext}
+                  switchOnlyBy={switchOnlyBy}
                 />
               </div>
             ) : null}
@@ -2297,6 +2309,7 @@ export function LeagueShell({
               tabDefs={tabDefs}
               importedLeagueCount={leagueList.filter((l) => !isAfHostedPlatform(l.platform)).length}
               importedWhatsNext={importedWhatsNext}
+              switchOnlyBy={switchOnlyBy}
               nativeScreens={workspaceShell}
               leagueRail={leagueRail}
               leagueId={league.id}
@@ -2662,6 +2675,7 @@ function LeagueTabRouter({
   hasActiveRedraftSeason,
   importedLeagueCount,
   importedWhatsNext = null,
+  switchOnlyBy = null,
   nativeScreens = false,
   leagueRail,
   viewerUserId,
@@ -2718,6 +2732,8 @@ function LeagueTabRouter({
   importedLeagueCount: number
   /** Imported leagues: where the league is hosted, for League home's "What's next?". Null for a native league. */
   importedWhatsNext?: ImportedLeagueLike | null
+  /** Imported leagues: who can switch it to AllFantasy, when that is not the viewer. */
+  switchOnlyBy?: { names: string[]; platformLabel: string } | null
   /** The league is shown in the workspace (always for native; for an import, unless embedded): use the native screens. */
   nativeScreens?: boolean
   /** The rail's saved matchup summaries — the chat's pinned score card reads this league's entry. */
@@ -2949,6 +2965,7 @@ function LeagueTabRouter({
           onSelectTab={onSelectTab}
           autoOpenWalkthrough={autoOpenFormatWalkthrough}
           imported={importedWhatsNext}
+          switchOnlyBy={switchOnlyBy}
         />
       )
       /*
@@ -3019,7 +3036,8 @@ function LeagueTabRouter({
     case 'draft':
       if (fineTuneOpen && canFineTune && settingsInlineCtx) {
         return oneLeagueDraft(
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5 lg:px-6">
+          // Not a scroll box: the page around it scrolls, and one here would hold an editor's Save bar at its end.
+          <div className="flex min-w-0 flex-col px-4 py-5 lg:px-6">
             <FineTuneLeague ctx={settingsInlineCtx} onClose={() => onFineTune?.(false)} />
           </div>,
         )
@@ -3221,7 +3239,8 @@ function LeagueTabRouter({
         and any failure to read the two halves, keeps the standard roster view above.
       */
       if (isDynastyLeague(selectedLeague)) {
-        return <DynastyTeam key={leagueId} leagueId={leagueId} pirate={hasPirateSurface(selectedLeague)} manager={standardRoster} />
+        return <DynastyTeam key={leagueId} leagueId={leagueId} pirate={hasPirateSurface(selectedLeague)} manager={standardRoster}
+          campusToCanton={isNativePlatform(selectedLeague.platform) && campusSport(selectedLeague) !== null} />
       }
       // Sleeper is the pro half; Fantrax is the college half, which builds the same page from its pro league.
       if ((selectedLeague.platform !== 'sleeper' && selectedLeague.platform !== 'fantrax') || !isCollegeProLeague(selectedLeague)) {

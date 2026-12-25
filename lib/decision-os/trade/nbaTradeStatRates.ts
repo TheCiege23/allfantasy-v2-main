@@ -1,5 +1,7 @@
 import 'server-only'
 
+import { createHash } from 'node:crypto'
+import { sharedRead } from '@/lib/af-projections/sharedReadCache'
 import { prisma } from '@/lib/prisma'
 import { normalizeNbaGameStats } from '@/lib/scoring-runtime/dailySportStatNormalization'
 import { easternCalendarDay } from '@/lib/sports-data/easternGameDay'
@@ -47,6 +49,14 @@ function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
 }
 
+/** One box score answers every scoring rule asked of it, so it is normalized once. Read-only. */
+const normalizedBoxes = new WeakMap<object, Record<string, number>>()
+function boxStats(payload: Record<string, unknown>): Record<string, number> {
+  let stats = normalizedBoxes.get(payload)
+  if (!stats) normalizedBoxes.set(payload, (stats = normalizeNbaGameStats(payload).stats))
+  return stats
+}
+
 export function readNbaTradeGameStat(payload: unknown, key: string, official: boolean): number | undefined {
   const raw = record(payload)
   if (key.startsWith('nba_')) {
@@ -54,7 +64,7 @@ export function readNbaTradeGameStat(payload: unknown, key: string, official: bo
     const value = raw[key]
     return official && typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
   }
-  const { stats } = normalizeNbaGameStats(raw)
+  const stats = boxStats(raw)
   // A complete participation line proves the difference between a zero and an unreported bonus.
   if (!['pts', 'reb', 'ast', 'stl', 'blk'].every((stat) => Number.isSafeInteger(stats[stat]) && stats[stat] >= 0)) return undefined
   return stats[key] ?? 0
@@ -97,19 +107,41 @@ export function readNbaAppearanceWin(appearance: Appearance, final: FinalScore |
   const away = appearance.team === final.awayTeam && appearance.opponent === final.homeTeam
   if (home === away) return undefined
   // A team result cannot be credited to a DNP or a row with unknown participation.
-  const minutes = normalizeNbaGameStats(appearance.statPayload).stats.min
+  const minutes = boxStats(record(appearance.statPayload)).min
   if (minutes === undefined || minutes <= 0) return undefined
   return Number(home ? final.homeScore > final.awayScore : final.awayScore > final.homeScore)
 }
 
+/** These games are over before today, so they change once a night. The league board over them is kept three minutes. */
+const OBSERVED_RATES_TTL_MS = 5 * 60_000
+
+/**
+ * 🛑 ONE READ FOR EVERY LEAGUE WITH THE SAME RULES (2026-12-25). The read is about 11,500 box scores, and each imported
+ * NBA league that scores a rule in `labels` made its own, on the thread serving every other request. It depends on the
+ * players, the day and the rules, never on the league. A failed read is not kept: the next caller tries again.
+ */
 export async function loadObservedNbaTradeRates(
   ids: string[],
   season: number,
   now: Date,
   rules: { key: string }[],
   minGames: number,
-): Promise<Map<string, Record<string, number>>> {
+): Promise<ReadonlyMap<string, Record<string, number>>> {
   if (!ids.length || !rules.length) return new Map()
+  const players = createHash('sha1').update([...ids].sort().join(',')).digest('hex')
+  const day = (easternCalendarDay(now) ?? now).toISOString()
+  const key = [season, day, minGames, rules.map((rule) => rule.key).sort().join(','), players].join('|')
+  return sharedRead('nba-observed-trade-rates', key, OBSERVED_RATES_TTL_MS, () => readObservedNbaTradeRates(ids, season, now, rules, minGames))
+    .catch(() => new Map())
+}
+
+async function readObservedNbaTradeRates(
+  ids: string[],
+  season: number,
+  now: Date,
+  rules: { key: string }[],
+  minGames: number,
+): Promise<Map<string, Record<string, number>>> {
   const games = await prisma.playerGameStat.findMany({
     where: {
       sportType: 'NBA', playerId: { in: ids }, season: { in: [season, season - 1] },
@@ -121,7 +153,7 @@ export async function loadObservedNbaTradeRates(
       playerId: true, season: true, gameId: true, gameDate: true, source: true, team: true, opponent: true, statPayload: true,
     },
     orderBy: [{ gameDate: 'desc' }, { gameId: 'asc' }],
-  }).catch(() => [])
+  })
   const needsResults = rules.some(({ key }) => teamResultKeys.has(key))
   const finals = needsResults && games.length ? await prisma.sportsGame.findMany({
     where: {
@@ -132,7 +164,7 @@ export async function loadObservedNbaTradeRates(
     select: {
       externalId: true, startTime: true, season: true, homeTeam: true, awayTeam: true, homeScore: true, awayScore: true,
     },
-  }).catch(() => []) : []
+  }) : []
   const scoreById = new Map(finals.map((final) => [final.externalId, final]))
   const byPlayer = new Map<string, Map<number, Array<typeof games[number]>>>()
   for (const game of games) {

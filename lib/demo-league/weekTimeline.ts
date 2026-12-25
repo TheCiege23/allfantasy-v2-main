@@ -19,12 +19,15 @@
  * nothing here may be sent to a visitor: `getDemoContextForSnapshot` in service.ts is the one exit.
  */
 import { rosterIdsMatch } from '@/lib/core-app/rosterIdMatch'
+import { playoffFinalWeek } from '@/lib/playoff-runtime/playoffFit'
 import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import { normaliseStatus } from '@/lib/live/rollingInsightsAdapter'
 import type { SourcePlayer, SourceSnapshot } from './source'
 
 /** A week stops being recorded this long after its last kickoff: the game, then ~12h of stat corrections. */
 export const WEEK_CLOSES_AFTER_LAST_KICKOFF_MS = 36 * 60 * 60 * 1000
+/** The last game of a week is over about this long after it kicks off: past it there is nothing left to record. */
+export const LAST_GAME_LENGTH_MS = 4 * 60 * 60 * 1000
 /** While games are on (or within their correction window) a moment is looked at every tick of the live job. */
 export const LIVE_FRAME_INTERVAL_MS = 120_000
 /** Otherwise every half hour: enough to see a lineup change or a waiver pickup before kickoff. */
@@ -97,9 +100,40 @@ export function activeRecordingWeek(
   return open ? { kind: 'week', week: open.week } : { kind: 'finished' }
 }
 
-/** The weeks an admin may still start recording: known to the schedule, and not closed yet. */
-export function recordableWeeks(windows: readonly WeekWindow[], now: Date): number[] {
-  return windows.filter((w) => !weekIsClosed(w, now)).map((w) => w.week).sort((a, b) => a - b)
+/**
+ * The weeks an admin may still start recording: football left to play in them, and part of the
+ * fantasy league's own season (`lastWeek`, null when the league does not say).
+ *
+ * Stricter than `weekIsClosed` on purpose. That one keeps a RUNNING recording going through stat
+ * corrections; starting one after the last game would record a finished score and call it a week. And
+ * the NFL plays a week 18 most fantasy leagues do not: recording it would store a week with no matchups.
+ */
+export function recordableWeeks(windows: readonly WeekWindow[], now: Date, lastWeek: number | null = null): number[] {
+  return windows
+    .filter((w) => now.getTime() <= w.lastKickoff.getTime() + LAST_GAME_LENGTH_MS && (lastWeek == null || w.week <= lastWeek))
+    .map((w) => w.week)
+    .sort((a, b) => a - b)
+}
+
+/**
+ * The week a Sleeper league's final ends, from its stored settings, or null when they do not say.
+ * `playoff_round_type`: 0 one week a round, 1 a two-week final, 2 two weeks a round.
+ */
+export function lastLeagueWeek(settings: unknown): number | null {
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return null
+  const s = settings as Record<string, unknown>
+  const num = (...values: unknown[]) => {
+    for (const v of values) {
+      const n = typeof v === 'string' && v.trim() ? Number(v) : v
+      if (typeof n === 'number' && Number.isInteger(n) && n > 0) return n
+    }
+    return null
+  }
+  const playoffStartWeek = num(s.playoff_week_start, s.playoff_start_week)
+  const teams = num(s.playoff_teams, s.playoff_team_count)
+  if (playoffStartWeek == null || teams == null) return null
+  const type = num(s.playoff_round_type) ?? 0
+  return playoffFinalWeek({ playoffStartWeek, teams, weeksPerRound: type === 2 ? 2 : 1, championshipLength: type === 1 ? 2 : null })
 }
 
 // ── a frame ─────────────────────────────────────────────────────────────────────────────────

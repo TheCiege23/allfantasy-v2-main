@@ -25,7 +25,8 @@ import {
   type DatedBookComparison,
   type DatedGather,
 } from './datedMarketLearner'
-import { computePickMarket, parsePicks, pickObservationFor, type PickMarket, type PickObservation } from './pickMarketLearner'
+import { computePickMarket, parsePicks, pickObservationFor, type ParsedPick, type PickMarket, type PickObservation } from './pickMarketLearner'
+import { loadPickListPricer, pickColumnWorth, type PickListPrice } from './pickListPrice'
 import {
   ageAtTrade,
   computePostureMarket,
@@ -47,7 +48,6 @@ import {
   type NeedMarket,
   type NeedObservation,
 } from './needMarketLearner'
-import { FIRST_ROUND_IN_MARKET_UNITS, pickRoundShare } from '@/lib/pick-curve'
 import { normalizePlayerName } from '@/lib/player-identity/playerIdentityResolution'
 import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import { isRuledOut } from '@/lib/core-app/injuryStatus'
@@ -102,7 +102,8 @@ export function bookKey(b: MarketBook): string {
   return `${b.format}:${b.qbFormat}`
 }
 
-const FORMAT_CALCULATION_VERSION = 'ct2.0'
+/** 2.1 (2026-12-24): picks in a trade are priced on the chart (`pickListPrice.ts`), not the old curve. */
+export const FORMAT_CALCULATION_VERSION = 'ct2.1'
 
 type ResolvedTradeLeague = {
   /** Our `League.id` — the unit "distinct leagues" is counted in. */
@@ -584,6 +585,18 @@ export async function gatherFormatObservations(
     }
   }
 
+  /*
+   * What the chart priced each pick at, per dynasty book. A book whose pick rows cannot be read uses no trade with a pick
+   * in it: the old curve they used to fall back to is a third of the real price (`pickListPrice.ts`).
+   */
+  const now = opts.now ?? new Date()
+  const pickPrices = new Map<string, PickListPrice>()
+  for (const b of MARKET_BOOKS) {
+    if (b.format !== 'DYNASTY') continue
+    const price = await loadPickListPricer(prisma, b.qbFormat, now).catch(() => null)
+    if (price) pickPrices.set(bookKey(b), price)
+  }
+
   const byBook = new Map<string, CompletedTradeGather>()
   for (const b of MARKET_BOOKS) byBook.set(bookKey(b), { byPlayer: new Map(), skipped: {}, tradesConsidered: 0, tradesUsed: 0 })
   const lineupObservations: LineupObservation[] = []
@@ -611,6 +624,8 @@ export async function gatherFormatObservations(
     else if (faabMoved.given > 0 || faabMoved.received > 0) bump('faab_priced')
     const attributed = attributeTrade(t, chart, {
       allowPicks: league.book.format === 'DYNASTY',
+      // Today's list, like the players beside it.
+      pickWorth: (column) => pickColumnWorth(column, pickPriceFor(pickPrices.get(key), t.tradeDate, league.teams, now)),
       extraGiven: faabMoved ? normalizedFaabValue(faabMoved.given, league.faabBudget) : 0,
       extraReceived: faabMoved ? normalizedFaabValue(faabMoved.received, league.faabBudget) : 0,
     })
@@ -661,7 +676,7 @@ export async function gatherFormatObservations(
     const byes = await loadByeLookup(prisma, [...new Set([...unique.values()].map((t) => t.season))]).catch(() => null)
     await gatherDatedObservations(prisma, {
       unique, leagues, faab, meta, charts, byBookDated, byBookPicks, byBookPosture, byBookNeed, byes,
-      historyOn: historyChartOn(opts.env), history: historyByBook, now: opts.now ?? new Date(),
+      historyOn: historyChartOn(opts.env), history: historyByBook, now, pickPrices,
     })
   } catch {
     for (const g of byBookDated.values()) g.skipped.dated_unavailable = (g.skipped.dated_unavailable ?? 0) + 1
@@ -674,6 +689,11 @@ export async function gatherFormatObservations(
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
+
+/** One trade's pick prices off the chart of `on`. Prices nothing when the trade has no date or the book no pick rows. PURE. */
+function pickPriceFor(price: PickListPrice | undefined, tradeDate: Date | null, teams: number | null, on: Date): (pick: ParsedPick) => number | null {
+  return (pick) => (price && tradeDate ? price(pick, tradeDate, teams, on) : null)
+}
 
 /**
  * Each trade measured on the capture nearest before its date (within two weeks), as a ratio of what the other side paid
@@ -699,6 +719,8 @@ async function gatherDatedObservations(
     /** Filled per dynasty book: the scale measured and the trades the series priced. */
     history?: Map<string, HistoryUse>
     now: Date
+    /** What the chart priced each pick at, per dynasty book (`pickListPrice.ts`). */
+    pickPrices: ReadonlyMap<string, PickListPrice>
   },
 ): Promise<void> {
   const bump = (g: DatedGather, k: string) => (g.skipped[k] = (g.skipped[k] ?? 0) + 1)
@@ -811,6 +833,7 @@ async function gatherDatedObservations(
     const structural = structuralWeight(t.tradeDate, ctx.now)
     let pricedOnHistory = false
     const faabMoved = faabOfTradeRow(t, ctx.faab.get(t.transactionId))
+    const pickPrice = pickPriceFor(ctx.pickPrices.get(key), t.tradeDate, league.teams, t.tradeDate ?? ctx.now)
     const pickGather = ctx.byBookPicks?.get(key)
     if (pickGather && t.tradeDate) {
       // The same trade, read for what its picks were worth: its players on the same day's chart, FAAB the same way.
@@ -824,6 +847,7 @@ async function gatherDatedObservations(
             teams: league.teams,
             picksGiven: t.picksGiven,
             picksReceived: t.picksReceived,
+            pickPrice,
             playersGivenValue: given.reduce((n, id) => n + (chartOfDay.get(id) ?? 0), 0),
             playersReceivedValue: received.reduce((n, id) => n + (chartOfDay.get(id) ?? 0), 0),
             faabGivenValue: faabMoved ? normalizedFaabValue(faabMoved.given, league.faabBudget) : 0,
@@ -839,7 +863,7 @@ async function gatherDatedObservations(
     }
     const postureGather = ctx.byBookPosture?.get(key)
     if (postureGather && t.tradeDate) {
-      const read = postureObservationsFor(t, chart, ctx.meta, faabMoved, league, structural, ctx.now)
+      const read = postureObservationsFor(t, chart, ctx.meta, faabMoved, league, structural, ctx.now, pickPrice)
       if (Array.isArray(read)) {
         postureGather.observations.push(...read)
         pricedOnHistory = true
@@ -848,7 +872,7 @@ async function gatherDatedObservations(
     }
     const needGather = ctx.byBookNeed?.get(key)
     if (needGather && t.tradeDate) {
-      const read = needObservationsFor(t, chart, ctx.meta, faabMoved, league, structural, ctx.byes ?? null)
+      const read = needObservationsFor(t, chart, ctx.meta, faabMoved, league, structural, pickPrice, ctx.byes ?? null)
       if (Array.isArray(read)) {
         needGather.observations.push(...read)
         pricedOnHistory = true
@@ -857,6 +881,7 @@ async function gatherDatedObservations(
     }
     const attributed = attributeTrade(t, chart, {
       allowPicks: league.book.format === 'DYNASTY',
+      pickWorth: (column) => pickColumnWorth(column, pickPrice),
       extraGiven: faabMoved ? normalizedFaabValue(faabMoved.given, league.faabBudget) : 0,
       extraReceived: faabMoved ? normalizedFaabValue(faabMoved.received, league.faabBudget) : 0,
     })
@@ -1052,8 +1077,9 @@ function computeBookValues(gather: CompletedTradeGather): { values: CompletedTra
 /**
  * The dated market's rows carry their own version, so a row's model is recoverable from the row.
  * 3.1 (2026-12-23): believed by evidence, limit ±40%, centred on the published players. 3.0 was shadow only and never written.
+ * 3.2 (2026-12-24): picks in a trade are priced on the chart of its day (`pickListPrice.ts`), not the old curve.
  */
-const DATED_CALCULATION_VERSION = 'ct3.1-dated'
+export const DATED_CALCULATION_VERSION = 'ct3.2-dated'
 
 /**
  * WHEN THE RULE CHANGES, THE OTHER RULE'S PRICES STOP COUNTING AT ONCE.
@@ -1319,7 +1345,7 @@ function contextSidesOf(t: Pick<TradeRow, 'partnerRosterId' | 'contextSnapshot'>
 
 /**
  * Both sides of one trade, read for posture: each side's record from the saved context, what it bought, and what it
- * paid on the trade day's chart (players on that chart, picks on the curve, FAAB on the league's budget). PURE.
+ * paid on the trade day's chart (players and picks on that chart, FAAB on the league's budget). PURE.
  * The row is one side; its partner's roster id names the other side in the context, so the row's own side is the
  * context side that is NOT the partner.
  */
@@ -1331,6 +1357,7 @@ export function postureObservationsFor(
   league: Pick<ResolvedTradeLeague, 'faabBudget'>,
   weight: number,
   now: Date,
+  pickPrice: (pick: ParsedPick) => number | null,
 ): PostureObservation[] | 'no_context' | 'no_posture' | 'unpriced_player' | 'mixed_package' {
   const ctxSides = contextSidesOf(t)
   if (!ctxSides || !t.tradeDate) return 'no_context'
@@ -1354,7 +1381,11 @@ export function postureObservationsFor(
       const kind = age == null ? 'other' : age >= VETERAN_MIN_AGE ? 'veteran' : age <= YOUTH_MAX_AGE ? 'youth' : 'other'
       return { kind, value: chart.get(id) ?? 0 }
     })
-    for (const p of picks) parts.push({ kind: 'picks', value: FIRST_ROUND_IN_MARKET_UNITS * pickRoundShare(p.round) })
+    for (const p of picks) {
+      const value = pickPrice(p)
+      if (value == null) return null
+      parts.push({ kind: 'picks', value })
+    }
     if (faab > 0) parts.push({ kind: 'other', value: normalizedFaabValue(faab, league.faabBudget) })
     return parts
   }
@@ -1412,6 +1443,7 @@ export function needObservationsFor(
   faabMoved: { given: number; received: number } | null,
   league: Pick<ResolvedTradeLeague, 'faabBudget'>,
   weight: number,
+  pickPrice: (pick: ParsedPick) => number | null,
   byes: ByeLookup | null = null,
 ): NeedObservation[] | 'no_context' | 'no_slots' | 'unpriced_player' | 'not_one_position' {
   const ctxSides = contextSidesOf(t)
@@ -1421,11 +1453,13 @@ export function needObservationsFor(
   const given = asIds(t.playersGiven)
   const received = asIds(t.playersReceived)
   if (![...given, ...received].every((id) => chart.has(id))) return 'unpriced_player'
-  const picks = (raw: unknown) => (parsePicks(raw) ?? []).reduce((n, p) => n + FIRST_ROUND_IN_MARKET_UNITS * pickRoundShare(p.round), 0)
-  const value = (ids: string[], picksRaw: unknown, faab: number) =>
-    ids.reduce((n, id) => n + (chart.get(id) ?? 0), 0) + picks(picksRaw) + (faab > 0 ? normalizedFaabValue(faab, league.faabBudget) : 0)
-  const gave = value(given, t.picksGiven, faabMoved?.given ?? 0)
-  const got = value(received, t.picksReceived, faabMoved?.received ?? 0)
+  const picksGiven = pickColumnWorth(t.picksGiven, pickPrice)
+  const picksReceived = pickColumnWorth(t.picksReceived, pickPrice)
+  if (picksGiven == null || picksReceived == null) return 'unpriced_player'
+  const value = (ids: string[], picks: number, faab: number) =>
+    ids.reduce((n, id) => n + (chart.get(id) ?? 0), 0) + picks + (faab > 0 ? normalizedFaabValue(faab, league.faabBudget) : 0)
+  const gave = value(given, picksGiven, faabMoved?.given ?? 0)
+  const got = value(received, picksReceived, faabMoved?.received ?? 0)
   if (!(gave > 0) || !(got > 0)) return 'unpriced_player'
   // A package is one position only if its PLAYERS make up most of it — picks and FAAB count against that.
   const partsOf = (ids: string[], total: number) => [
@@ -1478,7 +1512,7 @@ export function pickLearnerOn(env: NodeJS.ProcessEnv = process.env): boolean {
 
 export const PICK_MARKET_CACHE_KEY = 'af-trade-market:pick-values:NFL'
 
-/** Store the learned pick values, per dynasty book, for 21 days. Shadow: nothing reads this key yet. */
+/** Store what managers paid over the list price per round, per dynasty book, for 21 days. `learnedInGrades.ts` reads it. */
 export async function writePickMarketTable(prisma: PrismaClient, markets: readonly PickBookResult[], generatedAt: Date): Promise<void> {
   const expiresAt = new Date(generatedAt.getTime() + 21 * 24 * 60 * 60 * 1000)
   const data = { generatedAt: generatedAt.toISOString(), books: markets.map((m) => ({ ...m, book: bookKey(m.book) })) }

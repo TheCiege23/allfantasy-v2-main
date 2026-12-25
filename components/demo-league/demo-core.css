@@ -86,3 +86,6 @@
 @media (max-width: 480px) {
   .af-demo-replay-clock { margin-left: 0; flex-basis: 100%; }
 }
+
+/* The way out of the demo, in the top bar: a full touch target, not the 36px of an ordinary ghost button. */
+.af-core.af-shell[data-demo-league] .af-topbar-right > .af-btn { min-height: 44px; }

@@ -14,6 +14,10 @@ import PirateAuditPreviewClient from './PirateAuditPreviewClient'
  *         missed     state: commissioner | manager | reopened  the Pirate Deck's missed steals
  *         playoffs   state: before | saved | none-left        the rules screen's playoff steals
  *                    state: deck | deck-manager | deck-open   the Deck waiting for its first round, then open
+ *         picks      state: hub | hub-off | hub-keeper        Trade Rules' switch for picks traded in the draft room
+ *                    state: room | room-off                   the same switch in the draft room's settings
+ *                    state: trade | trade-off                 the draft room's trade window, on and turned off
+ *                    state: trades-tab                        League Settings → Trades, where picks are explained
  *         grades     state: loading | failed | graded | none  the post-draft Team Grades card
  */
 export default async function PirateAuditPreviewPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {

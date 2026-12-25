@@ -11,6 +11,7 @@ const LABELS: Record<string, string> = {
   player_no_longer_available: 'Not awarded — player taken',
   blocked_by_lineup_lock: 'Blocked — lineup lock',
   blocked_by_ir_taxi_devy_violation: 'Blocked — IR / taxi / devy',
+  blocked_by_position_limit: 'Blocked — position limit',
   failed: 'Not awarded',
 }
 

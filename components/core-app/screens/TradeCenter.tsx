@@ -745,7 +745,8 @@ function toInput(a: PickedAsset) {
     }
   }
   if (a.kind === 'pick') {
-    return { kind: 'pick' as const, year: a.year, round: a.round, label: a.label }
+    return { kind: 'pick' as const, year: a.year, round: a.round, label: a.label,
+      ...(a.originalRosterId ? { originalRosterId: a.originalRosterId } : {}) }
   }
   return { kind: 'faab' as const, amount: a.amount }
 }
@@ -1094,7 +1095,7 @@ export function TradeCenter(props: {
           marketValue:
             props.league?.id
               ? (valuedByVerdict(a) ? readPickPreviewValue({ leagueId: props.league.id,
-                  book: rosterData?.pickPreviewBook, year: a.year, round: a.round }) : null)
+                  book: rosterData?.pickPreviewBook, year: a.year, round: a.round, originalRosterId: a.originalRosterId }) : null)
               : a.value ??
             (!a.unpricedReason && Number.isFinite(a.round) && a.round >= 1
               ? pickValueByOverall({
@@ -2710,113 +2711,19 @@ export function TradeCenter(props: {
           </div>
 
           {/*
-            What the grade is priced in, always, so a letter never appears without its rules.
-            The shared trade-value letter uses this league's chart and scoring. Personal roster
-            utility is shown separately, so completion cannot remove a factor from the headline grade.
+            THE ANSWER COMES FIRST (2026-12-25). The letters used to sit under the advice, the charts
+            and the evidence, about 2,400px below the top of this card. One set of boxes: the text row
+            that repeated them lower down is gone.
           */}
-          {result.valueBasis ? (
-            <p className="af-tc-basis">
-              <b>{copy(rotoAdvice ? 'Player value reference' : result.valueBasis.graded === 'league' ? 'Graded on league value' : 'Graded on market value')}</b>
-              <span>{copy(result.valueBasis.label)}</span>
-            </p>
-          ) : null}
-          <details className="af-tc-grade-method">
-            <summary>{copy(rotoAdvice ? 'How player values were calculated' : 'How this was graded')}</summary>
-            <p>{copy(result.grade?.basis ?? result.valueBasis?.label ?? 'Current available market values.')}</p>
-            <p>{copy(serverGrade?.graded && serverGrade.letterBasis === 'your_team'
-              ? 'Your grade compares value, adjusted for your roster and your place in the standings. It doesn’t predict whether they’ll accept or how players will score.'
-              : 'The grade compares value only. Roster fit, whether they’ll accept, and how players score are separate.')}</p>
-            {analyzedAt ? <p>{copy('Evaluated')} {new Date(analyzedAt).toLocaleString(tradeIntlLocale(language))}{copy(".")}</p> : null}
-            {serverGrade?.graded ? <ul>{serverGrade.lines.map((line, index) => <li key={`${line.side}-${line.name}-${index}`}>{copy(line.side === 'give' ? 'You send' : 'You receive')} {line.name}{copy(": ")}{line.leagueValue == null ? copy('unpriced') : money(line.leagueValue)}</li>)}
-              {/* The roster-spot credit is already inside the totals (`rosterSpotCharge.ts`); shown so they add up. */}
-              {serverGrade.rosterSpot ? <li data-testid="trade-roster-spot">{copy(serverGrade.rosterSpot.side === 'give'
-                ? 'Roster spot you give up — you receive more players, so a full roster drops one'
-                : 'Roster spot you gain — you receive fewer players, so you can add one')}{serverGrade.rosterSpot.spots > 1 ? ` ×${serverGrade.rosterSpot.spots}` : ''}{copy(": ")}{money(serverGrade.rosterSpot.value)}</li> : null}</ul> : null}
-          </details>
-          {/*
-            Which league type that chart is for, and whether anyone confirmed it. The league-type
-            control sits in this page's header (CoreLeagueContextBar, `#league-type`).
-          */}
-          {result.tradeAdvice ? <TradeAdvicePanel advice={result.tradeAdvice} onDraft={rosterData ? loadTradeOption : undefined}
-            onCounter={rosterData ? (plan, idea) => loadCounterIdea(plan, idea, countering) : undefined} /> : null}
-          {serverGrade ? <TradeDecisionSummary grade={serverGrade} evaluatedAt={analyzedAt} gaps={result.dataGaps} visual={result.visualImpact} /> : null}
-          {serverGrade?.graded && !depthLocked ? <TradeEvidencePanel grade={serverGrade} evaluatedAt={analyzedAt} gaps={result.dataGaps} /> : null}
-          {serverGrade && !depthLocked ? <TradeValueChart grade={serverGrade} /> : null}
-          {result.visualImpact ? <><LineupImpactChart impact={result.visualImpact.impact} /><p className="af-tc-row-sub">{copy(result.visualImpact.reason??'')} {result.visualImpact.rostersStale ? copy('Roster data may be stale; sync before acting.') : ''} {copy('Picks and FAAB are outside the weekly lineup simulation.')}</p></> : null}
-          <TradeReactionSettings />
-          <TradePackageCost cost={result.visualImpact?.packageCost} />
-          {serverGrade?.graded ? (
-            <div className="af-tc-grade-row" data-testid="trade-grade-row">
-              <span>{copy(serverGrade.letterBasis === 'your_team' ? 'Your grade, for your team' : 'Your grade')} {serverGrade.letter} <TradeReaction letter={serverGrade.letter} /></span>
-              {serverGrade.letterBasis === 'your_team' && serverGrade.market ? (
-                <span data-testid="trade-grade-market">{copy('Market')} {serverGrade.market.letter}</span>
-              ) : null}
-              <span>{copy(serverGrade.partnerLetterBasis === 'their_team' ? 'Their grade, for their team' : serverGrade.letterBasis === 'your_team' ? 'Their grade, on the market' : 'Their grade')} {serverGrade.partnerLetter} <TradeReaction letter={serverGrade.partnerLetter} /></span>
-            </div>
-          ) : null}
-          {/* A letter the standings moved always says so, for both teams, with or without the paid detail. */}
-          {serverGrade?.graded && (serverGrade.standingNotes?.you || serverGrade.standingNotes?.partner) ? (
-            <div data-testid="trade-standing-notes">
-              {serverGrade.standingNotes.you ? <p className="af-tc-row-sub"><b>{copy('You')}</b>{copy(": ")}{copy(serverGrade.standingNotes.you)}</p> : null}
-              {serverGrade.standingNotes.partner ? <p className="af-tc-row-sub"><b>{theirLabel}</b>{copy(": ")}{copy(serverGrade.standingNotes.partner)}</p> : null}
-            </div>
-          ) : null}
-          {/* Why the values moved, measured from completed trades — verbatim from the grade, as Chimmy cites it. */}
-          {!depthLocked ? <TradeMarketEvidence grade={serverGrade} copy={copy} /> : null}
-          <LeagueTypeGradeNote basis={result.grade?.leagueType} confirmHref="#league-type" />
-          {serverGrade?.graded ? (
-            <p className="af-tc-row-sub" data-testid="trade-value-grade-basis">
-              {copy(serverGrade.letterBasis === 'your_team'
-                ? 'Your grade is for your team: league value, adjusted for your roster and whether you’re playing for this season. A player who fills an empty starting spot counts for more; extra depth counts for less. The market grade is the same trade on league value alone — that’s what trade history shows. Values change over time, so a later grade can differ.'
-                : 'This grade uses the same rules as your trade history and emails. Values change over time, so a later grade can differ.')}
-              {serverGrade.partnerLetterBasis === 'their_team' ? <>{' '}{copy('The other team is graded the same way, on its own roster and standing, so both teams can win a trade.')}</> : null}
-            </p>
-          ) : null}
-          {result?.evaluationReceipt?.status === 'saved' ? <p><Link href={result.evaluationReceipt.href}>{copy('Open this saved grade')}</Link>{copy(" · ")}{copy('Values saved')} {new Date(result.evaluationReceipt.evaluatedAt).toLocaleString(tradeIntlLocale(language))}{copy(".")}</p>
-            : result?.evaluationReceipt?.status === 'unavailable' ? <p role="status">{copy('We couldn’t save this grade. Take a screenshot if you want to keep it.')}</p> : null}
-          {serverGrade?.graded && serverGrade.rosterFit && !depthLocked ? (
-            <div className="af-tc-cap-check" data-testid="trade-roster-fit">
-              <div className="af-label">{copy(serverGrade.letterBasis === 'your_team' ? 'How it fits your roster · used for your grade' : 'How it fits your roster')} <TopicTip topic="tradeRosterFit" /></div>
-              <p>{copy('Value to your team:')} {money(Math.round(serverGrade.rosterFit.giveValue))} {copy('sent,')} {money(Math.round(serverGrade.rosterFit.getValue))} {copy('received.')}
-                {' '}{copy('This shows how the trade fits your roster. It doesn’t predict who wins the trade.')}</p>
-              {serverGrade.rosterFit.moves.map((move, index) => (
-                <p key={`${move.side}:${move.name}:${index}`}>
-                  {move.name}{copy(": ")}{money(Math.round(move.base))} {copy('market →')} {money(Math.round(move.leagueValue))} {copy('for your team.')} {asSentence(move.reasons.map(reason=>copy(reason)).join('; '))}{copy(". ")}</p>
-              ))}
-            </div>
-          ) : null}
-
-          {result.salaryCap && result.salaryCap.status !== 'not_applicable' ? (
-            <div className="af-tc-cap-check" role="status">
-              <div className="af-label">{copy("Salary-cap affordability")}</div>
-              {result.salaryCap.status === 'unavailable' ? (
-                <p>{copy(result.salaryCap.reason)}{copy(" The value grade does not establish cap legality.")}</p>
-              ) : (
-                <>
-                  <p>{copy(result.salaryCap.legal ? 'Both teams satisfy configured cap and floor rules across recorded commitment years.' : 'This package fails configured cap or floor rules. Review the years below before proposing it.')}</p>
-                  <ul>
-                    {result.salaryCap.contracts.map((c, i) => <li key={`${c.side}-${c.name}-${i}`}>{c.side === 'give' ? 'You send' : 'You receive'} {c.name}{copy(": salary ")}{money(c.salary)}{copy(" through ")}{c.expires}</li>)}
-                  </ul>
-                  <ul>
-                    {result.salaryCap.impact.years?.map(y => <li key={y.capYear}>
-                      <strong>{y.capYear}</strong>{copy(" · Your post-trade cap room ")}{money(y.fromCap - y.fromCapHit)}{copy(" · ")}{theirLabel} {money(y.toCap - y.toCapHit)}
-                      <span className="af-tc-row-sub">{copy("Your commitments ")}{money(y.fromCapHit)}{copy(" / cap ")}{money(y.fromCap)}{copy(" · Their commitments ")}{money(y.toCapHit)}{copy(" / cap ")}{money(y.toCap)}{copy(" · ")}{copy(y.fromLegal && y.toLegal ? 'Passes configured rules' : 'Fails cap or floor rules')}</span>
-                    </li>)}
-                  </ul>
-                  <p className="af-tc-row-sub">{copy("Includes current contracts and dead money, but not unsigned rookies or future moves. It’s checked again when the trade is accepted.")}</p>
-                </>
-              )}
-            </div>
-          ) : null}
           <div className="af-tc-verdict-row">
             {yourGrade || theirGrade ? (
-              <div className="af-tc-grade-row">
+              <div className="af-tc-grade-row" data-testid="trade-grade-row">
                 {[
                   // A your-team letter is labelled as one, and the league-value letter sits beside it (2026-10-10).
                   ...(serverGrade?.graded && serverGrade.letterBasis === 'your_team' && serverGrade.market
                     ? [
                         { label: copy('You, for your team'), letter: yourGrade },
-                        { label: copy('Market'), letter: serverGrade.market.letter },
+                        { label: copy('Market'), letter: serverGrade.market.letter, market: true },
                         { label: `${theirLabel}${copy(serverGrade.partnerLetterBasis === 'their_team' ? ', for their team' : ', on the market')}`, letter: theirGrade },
                       ]
                     : [
@@ -2825,9 +2732,9 @@ export function TradeCenter(props: {
                       ]),
                 ].map((g) =>
                   g.letter ? (
-                    <div key={g.label} className="af-tc-grade" data-letter={g.letter}>
+                    <div key={g.label} className="af-tc-grade" data-letter={g.letter} data-testid={'market' in g ? 'trade-grade-market' : undefined}>
                       <span className="af-tc-grade-letter">{g.letter}</span>
-                      <span className="af-tc-grade-for">{g.label}</span>
+                      <span className="af-tc-grade-for">{g.label}{'market' in g ? null : <TradeReaction letter={g.letter} />}</span>
                     </div>
                   ) : null,
                 )}
@@ -2892,6 +2799,97 @@ export function TradeCenter(props: {
                 {copy('We could not price enough of this deal to stand behind a verdict.')}
               </p>
             )
+          ) : null}
+          {/* A letter the standings moved always says so, for both teams, with or without the paid detail. */}
+          {serverGrade?.graded && (serverGrade.standingNotes?.you || serverGrade.standingNotes?.partner) ? (
+            <div data-testid="trade-standing-notes">
+              {serverGrade.standingNotes.you ? <p className="af-tc-row-sub"><b>{copy('You')}</b>{copy(": ")}{copy(serverGrade.standingNotes.you)}</p> : null}
+              {serverGrade.standingNotes.partner ? <p className="af-tc-row-sub"><b>{theirLabel}</b>{copy(": ")}{copy(serverGrade.standingNotes.partner)}</p> : null}
+            </div>
+          ) : null}
+
+          {/*
+            What the grade is priced in, always, so a letter never appears without its rules.
+            The shared trade-value letter uses this league's chart and scoring. Personal roster
+            utility is shown separately, so completion cannot remove a factor from the headline grade.
+          */}
+          {result.valueBasis ? (
+            <p className="af-tc-basis">
+              <b>{copy(rotoAdvice ? 'Player value reference' : result.valueBasis.graded === 'league' ? 'Graded on league value' : 'Graded on market value')}</b>
+              <span>{copy(result.valueBasis.label)}</span>
+            </p>
+          ) : null}
+          {/*
+            Which league type that chart is for, and whether anyone confirmed it. The league-type
+            control sits in this page's header (CoreLeagueContextBar, `#league-type`).
+          */}
+          <LeagueTypeGradeNote basis={result.grade?.leagueType} confirmHref="#league-type" />
+          <details className="af-tc-grade-method">
+            <summary>{copy(rotoAdvice ? 'How player values were calculated' : 'How this was graded')}</summary>
+            <p>{copy(result.grade?.basis ?? result.valueBasis?.label ?? 'Current available market values.')}</p>
+            <p>{copy(serverGrade?.graded && serverGrade.letterBasis === 'your_team'
+              ? 'Your grade compares value, adjusted for your roster and your place in the standings. It doesn’t predict whether they’ll accept or how players will score.'
+              : 'The grade compares value only. Roster fit, whether they’ll accept, and how players score are separate.')}</p>
+            {analyzedAt ? <p>{copy('Evaluated')} {new Date(analyzedAt).toLocaleString(tradeIntlLocale(language))}{copy(".")}</p> : null}
+            {serverGrade?.graded ? <ul>{serverGrade.lines.map((line, index) => <li key={`${line.side}-${line.name}-${index}`}>{copy(line.side === 'give' ? 'You send' : 'You receive')} {line.name}{copy(": ")}{line.leagueValue == null ? copy('unpriced') : money(line.leagueValue)}</li>)}
+              {/* The roster-spot credit is already inside the totals (`rosterSpotCharge.ts`); shown so they add up. */}
+              {serverGrade.rosterSpot ? <li data-testid="trade-roster-spot">{copy(serverGrade.rosterSpot.side === 'give'
+                ? 'Roster spot you give up — you receive more players, so a full roster drops one'
+                : 'Roster spot you gain — you receive fewer players, so you can add one')}{serverGrade.rosterSpot.spots > 1 ? ` ×${serverGrade.rosterSpot.spots}` : ''}{copy(": ")}{money(serverGrade.rosterSpot.value)}</li> : null}</ul> : null}
+            {serverGrade?.graded ? (
+              <p className="af-tc-row-sub" data-testid="trade-value-grade-basis">
+                {copy(serverGrade.letterBasis === 'your_team'
+                  ? 'Your grade is for your team: league value, adjusted for your roster and whether you’re playing for this season. A player who fills an empty starting spot counts for more; extra depth counts for less. The market grade is the same trade on league value alone — that’s what trade history shows. Values change over time, so a later grade can differ.'
+                  : 'This grade uses the same rules as your trade history and emails. Values change over time, so a later grade can differ.')}
+                {serverGrade.partnerLetterBasis === 'their_team' ? <>{' '}{copy('The other team is graded the same way, on its own roster and standing, so both teams can win a trade.')}</> : null}
+              </p>
+            ) : null}
+            {serverGrade?.graded ? <TradeReactionSettings /> : null}
+          </details>
+          {result.tradeAdvice ? <TradeAdvicePanel advice={result.tradeAdvice} onDraft={rosterData ? loadTradeOption : undefined}
+            onCounter={rosterData ? (plan, idea) => loadCounterIdea(plan, idea, countering) : undefined} /> : null}
+          {serverGrade ? <TradeDecisionSummary grade={serverGrade} evaluatedAt={analyzedAt} gaps={result.dataGaps} visual={result.visualImpact} /> : null}
+          {serverGrade?.graded && !depthLocked ? <TradeEvidencePanel grade={serverGrade} evaluatedAt={analyzedAt} gaps={result.dataGaps} /> : null}
+          {serverGrade && !depthLocked ? <TradeValueChart grade={serverGrade} /> : null}
+          {result.visualImpact ? <><LineupImpactChart impact={result.visualImpact.impact} /><p className="af-tc-row-sub">{copy(result.visualImpact.reason??'')} {result.visualImpact.rostersStale ? copy('Roster data may be stale; sync before acting.') : ''} {copy('Picks and FAAB are outside the weekly lineup simulation.')}</p></> : null}
+          <TradePackageCost cost={result.visualImpact?.packageCost} />
+          {/* Why the values moved, measured from completed trades — verbatim from the grade, as Chimmy cites it. */}
+          {!depthLocked ? <TradeMarketEvidence grade={serverGrade} copy={copy} /> : null}
+          {result?.evaluationReceipt?.status === 'saved' ? <p><Link href={result.evaluationReceipt.href}>{copy('Open this saved grade')}</Link>{copy(" · ")}{copy('Values saved')} {new Date(result.evaluationReceipt.evaluatedAt).toLocaleString(tradeIntlLocale(language))}{copy(".")}</p>
+            : result?.evaluationReceipt?.status === 'unavailable' ? <p role="status">{copy('We couldn’t save this grade. Take a screenshot if you want to keep it.')}</p> : null}
+          {serverGrade?.graded && serverGrade.rosterFit && !depthLocked ? (
+            <div className="af-tc-cap-check" data-testid="trade-roster-fit">
+              <div className="af-label">{copy(serverGrade.letterBasis === 'your_team' ? 'How it fits your roster · used for your grade' : 'How it fits your roster')} <TopicTip topic="tradeRosterFit" /></div>
+              <p>{copy('Value to your team:')} {money(Math.round(serverGrade.rosterFit.giveValue))} {copy('sent,')} {money(Math.round(serverGrade.rosterFit.getValue))} {copy('received.')}
+                {' '}{copy('This shows how the trade fits your roster. It doesn’t predict who wins the trade.')}</p>
+              {serverGrade.rosterFit.moves.map((move, index) => (
+                <p key={`${move.side}:${move.name}:${index}`}>
+                  {move.name}{copy(": ")}{money(Math.round(move.base))} {copy('market →')} {money(Math.round(move.leagueValue))} {copy('for your team.')} {asSentence(move.reasons.map(reason=>copy(reason)).join('; '))}{copy(". ")}</p>
+              ))}
+            </div>
+          ) : null}
+
+          {result.salaryCap && result.salaryCap.status !== 'not_applicable' ? (
+            <div className="af-tc-cap-check" role="status">
+              <div className="af-label">{copy("Salary-cap affordability")}</div>
+              {result.salaryCap.status === 'unavailable' ? (
+                <p>{copy(result.salaryCap.reason)}{copy(" The value grade does not establish cap legality.")}</p>
+              ) : (
+                <>
+                  <p>{copy(result.salaryCap.legal ? 'Both teams satisfy configured cap and floor rules across recorded commitment years.' : 'This package fails configured cap or floor rules. Review the years below before proposing it.')}</p>
+                  <ul>
+                    {result.salaryCap.contracts.map((c, i) => <li key={`${c.side}-${c.name}-${i}`}>{c.side === 'give' ? 'You send' : 'You receive'} {c.name}{copy(": salary ")}{money(c.salary)}{copy(" through ")}{c.expires}</li>)}
+                  </ul>
+                  <ul>
+                    {result.salaryCap.impact.years?.map(y => <li key={y.capYear}>
+                      <strong>{y.capYear}</strong>{copy(" · Your post-trade cap room ")}{money(y.fromCap - y.fromCapHit)}{copy(" · ")}{theirLabel} {money(y.toCap - y.toCapHit)}
+                      <span className="af-tc-row-sub">{copy("Your commitments ")}{money(y.fromCapHit)}{copy(" / cap ")}{money(y.fromCap)}{copy(" · Their commitments ")}{money(y.toCapHit)}{copy(" / cap ")}{money(y.toCap)}{copy(" · ")}{copy(y.fromLegal && y.toLegal ? 'Passes configured rules' : 'Fails cap or floor rules')}</span>
+                    </li>)}
+                  </ul>
+                  <p className="af-tc-row-sub">{copy("Includes current contracts and dead money, but not unsigned rookies or future moves. It’s checked again when the trade is accepted.")}</p>
+                </>
+              )}
+            </div>
           ) : null}
 
           {props.sourceLink ? <div className="af-tc-handoff af-tc-handoff--verdict">

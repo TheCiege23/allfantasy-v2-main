@@ -16,8 +16,9 @@ const RAIL = demoRailItems()
 
 /**
  * Every /demo page renders inside this layout, so the "Demo league — live sample data"
- * label cannot be forgotten on a new page (DemoCoreShell renders DemoBanner). No session is read
- * anywhere under /demo: the demo is the same for every visitor, signed in or not.
+ * label cannot be forgotten on a new page (DemoCoreShell renders DemoBanner). What a page
+ * shows never depends on who is looking: no demo page or loader reads a session. The frame alone does, in
+ * the browser, to choose its way out: sign-up for a visitor, home and the import for someone signed in.
  */
 export default function DemoLayout({ children }: { children: ReactNode }) {
   return <DemoCoreShell rail={RAIL}>{children}</DemoCoreShell>

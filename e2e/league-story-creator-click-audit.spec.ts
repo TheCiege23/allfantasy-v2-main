@@ -162,6 +162,13 @@ test.describe("@story story creator click audit", () => {
     await waitForHydrated(modal.getByTestId("league-story-style-announcer-button").last())
     await clickAny("league-story-type-weekly_recap-button")
     await clickAny("league-story-style-announcer-button")
+    /*
+     * Generate only once the style shows as chosen, as a person would. In the trace of nightly run
+     * 51523227535 the style click landed, Generate was clicked 77ms later, and React drew the new
+     * style only after that: the request still carried "recap". The hydration wait above had already
+     * passed by then, so it does not cover this.
+     */
+    await expect(modal.getByTestId("league-story-style-announcer-button").last()).toHaveClass(/bg-cyan-400/)
     const generateLocator = modal.getByTestId("league-story-generate-button")
     for (let index = (await generateLocator.count()) - 1; index >= 0; index -= 1) {
       await generateLocator.nth(index).click({ timeout: 3_000 })

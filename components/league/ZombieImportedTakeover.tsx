@@ -28,6 +28,7 @@ export function ZombieImportedTakeover({ leagueId, season, review, onComplete }:
         body: JSON.stringify({
           action: 'takeover', season, reason: form.get('reason'), lastSettledWeek: Number(form.get('lastSettledWeek')),
           confirmed: form.get('confirmed') === 'on', confirmSchedule: form.get('confirmSchedule') === 'on',
+          ...(form.get('confirmCommissioner') === 'on' ? { confirmCommissioner: true } : {}),
           teams: review.teams.map(({ rosterId }) => ({
             rosterId, role: form.get(rosterId + '-role'), ambushes: Number(form.get(rosterId + '-ambushes')),
             revealed: form.get(rosterId + '-revealed') === 'on',
@@ -79,6 +80,7 @@ export function ZombieImportedTakeover({ leagueId, season, review, onComplete }:
           <label className="grid gap-1">Verification note<textarea className={field} name="reason" minLength={8} maxLength={500} required /></label>
           <label className="flex min-h-11 items-center gap-2"><input name="confirmSchedule" type="checkbox" /> Use round-robin matchups for any missing regular-season weeks.</label>
           <label className="flex min-h-11 items-center gap-2"><input name="confirmed" type="checkbox" required /> I verified every team and approve the handoff at the next week’s kickoff.</label>
+          {review.confirmCommissionerOn ? <label className="flex min-h-11 items-center gap-2"><input name="confirmCommissioner" type="checkbox" required /> I’m the commissioner of this league on {review.confirmCommissionerOn}.</label> : null}
           {error && <p role="alert" className="text-rose-200">{error}</p>}
           <button className={button} disabled={busy}>{busy ? 'Saving…' : 'Confirm Zombie takeover'}</button>
         </form>

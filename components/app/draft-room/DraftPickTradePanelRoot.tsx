@@ -309,7 +309,7 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
                 </div>
                 <div>
                   <h2 className="text-xl font-bold tracking-tight text-white sm:text-[1.35rem]">Draft pick trades</h2>
-                  <p className="mt-1 max-w-xl text-[13px] leading-relaxed text-white/55">
+                  <p className="mt-1 hidden max-w-xl text-[13px] leading-relaxed text-white/55 sm:block">
                     Create or review pick trade offers during the draft. Swaps use live board ownership — offers your league
                     can actually process.
                   </p>
@@ -378,7 +378,7 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
           </div>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-6 sm:px-6">
           {!currentUserRosterId ? (
             <div className="rounded-3xl border border-white/10 bg-white/[0.04] px-6 py-14 text-center">
               <p className="text-base font-medium text-white/75">No roster in this draft</p>
@@ -415,7 +415,7 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
                 <>
                   {offerHeader}
                   <section
-                    className={`rounded-3xl border p-6 sm:p-8 ${
+                    className={`rounded-3xl border p-4 sm:p-8 ${
                       rs ? 'border-white/[0.1] bg-black/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]' : 'border-white/[0.08] bg-black/32'
                     }`}
                   >
@@ -447,9 +447,9 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
                       </div>
                     </div>
 
-                    <div className="grid items-stretch gap-6 xl:grid-cols-[1fr_auto_1fr] xl:gap-4">
+                    <div className="grid grid-cols-1 items-stretch gap-6 xl:grid-cols-[1fr_auto_1fr] xl:gap-4">
                       {/* Your side */}
-                      <div className="flex flex-col gap-5 rounded-3xl border border-emerald-400/20 bg-[linear-gradient(160deg,rgba(16,185,129,0.08),rgba(0,0,0,0.2))] p-5 sm:p-6">
+                      <div className="flex flex-col gap-5 rounded-3xl border border-emerald-400/20 bg-[linear-gradient(160deg,rgba(16,185,129,0.08),rgba(0,0,0,0.2))] p-4 sm:p-6">
                         <div className="flex items-center gap-2">
                           <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_14px_rgba(52,211,153,0.45)]" />
                           <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-200/85">
@@ -501,7 +501,7 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
                       </div>
 
                       {/* Their side */}
-                      <div className="flex flex-col gap-5 rounded-3xl border border-violet-400/22 bg-[linear-gradient(160deg,rgba(139,92,246,0.1),rgba(0,0,0,0.2))] p-5 sm:p-6">
+                      <div className="flex flex-col gap-5 rounded-3xl border border-violet-400/22 bg-[linear-gradient(160deg,rgba(139,92,246,0.1),rgba(0,0,0,0.2))] p-4 sm:p-6">
                         <div className="flex items-center gap-2">
                           <span className="h-2 w-2 rounded-full bg-violet-400 shadow-[0_0_14px_rgba(167,139,250,0.45)]" />
                           <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-violet-200/85">

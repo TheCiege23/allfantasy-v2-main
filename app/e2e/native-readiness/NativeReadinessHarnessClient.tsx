@@ -3,7 +3,8 @@
 import '@/components/core-app/af-core.css'
 import '@/components/league/league-admin.css'
 import { useState } from 'react'
-import { NativeReadinessView, type SwitchState } from '@/components/league-home/NativeReadinessCard'
+import { HostCommissionerOnly } from '@/components/league-home/HostCommissionerOnly'
+import { NativeReadinessView, type SwitchReport, type SwitchState } from '@/components/league-home/NativeReadinessCard'
 import type { NativeReadinessReport } from '@/lib/league/nativeReadiness'
 
 const CHECKED_AT = '2027-02-01T12:00:00.000Z'
@@ -26,7 +27,9 @@ const READY: NativeReadinessReport = {
 
 const BASEBALL: NativeReadinessReport = { ...READY, leagueId: 'e2e-espn-baseball', platformLabel: 'ESPN', sport: 'MLB', items: [] }
 
-export default function NativeReadinessHarnessClient({ state }: { state: 'blocked' | 'ready' | 'mlb' | 'error' }) {
+const NO_COMMISSIONER: SwitchReport = { ...READY, leagueId: 'e2e-espn-football', platformLabel: 'ESPN', items: [], confirmCommissioner: true }
+
+export default function NativeReadinessHarnessClient({ state }: { state: 'blocked' | 'ready' | 'mlb' | 'error' | 'other' | 'confirm' }) {
   // The switch itself never runs here: "Switch now" only shows its busy state.
   const [switchState, setSwitchState] = useState<SwitchState>({ confirming: false })
   return (
@@ -38,9 +41,11 @@ export default function NativeReadinessHarnessClient({ state }: { state: 'blocke
             We couldn&apos;t check whether this league can switch to AllFantasy.{' '}
             <button type="button" className="font-extrabold underline">Try again</button>
           </section>
+        ) : state === 'other' ? (
+          <HostCommissionerOnly who={{ names: ['Marcus Holloway', 'Dana Whitfield'], platformLabel: 'Sleeper' }} />
         ) : (
           <NativeReadinessView
-            report={state === 'ready' ? READY : state === 'mlb' ? BASEBALL : BLOCKED}
+            report={state === 'ready' ? READY : state === 'mlb' ? BASEBALL : state === 'confirm' ? NO_COMMISSIONER : BLOCKED}
             onRecheck={() => {}}
             now={NOW}
             switchState={switchState}
@@ -48,6 +53,7 @@ export default function NativeReadinessHarnessClient({ state }: { state: 'blocke
             onCancelSwitch={() => setSwitchState({ confirming: false })}
             onConfirmSwitch={() => setSwitchState((s) => ({ ...s, busy: true }))}
             onWeeklyLineups={(weeklyLineups) => setSwitchState((s) => ({ ...s, weeklyLineups }))}
+            onIsCommissioner={(isCommissioner) => setSwitchState((s) => ({ ...s, isCommissioner }))}
           />
         )}
       </div>

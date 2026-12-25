@@ -1,12 +1,13 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ChevronLeft } from 'lucide-react'
 import { survivorBackgroundSrc } from '@/lib/survivor/survivorMood'
 import type { LeagueRecord, SeasonTimelineNode, TrophyRecord } from '@/lib/survivor/seasonStory'
 import { SvkEmpty, SvkSkeleton } from './core/SurvivorKit'
 import './survivor-core.css'
+import './season-story.css'
 
 type View = {
   leagueName: string
@@ -25,35 +26,45 @@ export function SurvivorSeasonStory({ leagueId, backHref }: { leagueId: string; 
   const [error, setError] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
 
+  const pending = useRef<AbortController | null>(null)
+
   const load = useCallback(async (year: number | null) => {
+    pending.current?.abort()
+    const controller = new AbortController()
+    pending.current = controller
     setError(false)
     try {
       const qs = year ? `?season=${year}` : ''
-      const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/survivor/season-story${qs}`, { cache: 'no-store' })
+      const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/survivor/season-story${qs}`, { cache: 'no-store', signal: controller.signal })
       if (!res.ok) throw new Error(String(res.status))
       const next = (await res.json()) as View
+      if (controller.signal.aborted) return
       setView(next)
       // Open on the latest week that has a story to tell.
       const withCard = next.nodes.filter(node => node.card)
       setSelected(withCard.length ? withCard[withCard.length - 1].key : null)
     } catch {
-      setError(true)
+      if (!controller.signal.aborted) setError(true)
     }
   }, [leagueId])
 
-  useEffect(() => { void load(season) }, [load, season])
+  useEffect(() => {
+    void load(season)
+    return () => pending.current?.abort()
+  }, [load, season])
 
   const node = useMemo(() => view?.nodes.find(n => n.key === selected) ?? null, [view, selected])
 
-  return <div className="svk" data-testid="survivor-season-story">
+  return <div className="svk sv-story af-draft-dark" data-testid="survivor-season-story">
     <header className="svk-head">
       <Link href={backHref} className="svk-btn svk-btn-icon" aria-label="Back to the island"><ChevronLeft size={18} aria-hidden /></Link>
       <div className="svk-grow">
         <h1>Season story</h1>
-        <p className="svk-head-sub">{view ? `${view.leagueName} · every week of the ${view.season} season, plus the league's history` : 'Every week of the season, plus the league’s history'}</p>
+        {view && <span className="sv-story-season">{view.sport} · {view.season}</span>}
+        <p className="svk-head-sub">{view ? view.leagueName : 'Every week of the season, plus the league’s history'}</p>
       </div>
       {view && view.seasons.length > 1 && <div className="svs-years" role="group" aria-label="Season">
-        {view.seasons.map(year => <button key={year} type="button" aria-pressed={year === view.season} onClick={() => setSeason(year)}>{year}</button>)}
+        {view.seasons.map(year => <button key={year} type="button" aria-pressed={year === view.season} onClick={() => year === season ? void load(year) : setSeason(year)}>{year}</button>)}
       </div>}
     </header>
 
@@ -96,7 +107,8 @@ export function SurvivorSeasonStory({ leagueId, backHref }: { leagueId: string; 
             </div>
           </section>
           : <div className="svk-card" style={{ marginTop: 20 }}>
-            <SvkEmpty icon="/survivor/weekly/torch-lit-icon.svg" title="The story starts at the draft" body="Each week's biggest moment lands here once it has been revealed to the league." />
+            <SvkEmpty icon="/survivor/weekly/torch-lit-icon.svg" title={view.season === view.seasons[0] ? 'The story starts at the draft' : 'No archived moments'}
+              body={view.season === view.seasons[0] ? "Each week's biggest moment lands here once it has been revealed to the league." : 'Check the trophy case below for recorded champions.'} />
           </div>}
 
         <div className="svs-lower">

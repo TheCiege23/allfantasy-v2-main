@@ -79,8 +79,16 @@ export function AdminLiveRefresh({ generatedAt }: { generatedAt: string }) {
     if (generatedAt !== firstGenerated.current) emitAdminRefresh()
   }, [generatedAt])
 
+  /*
+   * 🛑 MARK THE REFRESH AS STARTED HERE, NOT ON THE NEXT RENDER. Returning to a tab fires
+   * `visibilitychange` AND `focus` together, and both wait on the same deploy check, so both
+   * arrive here before React has rendered `pending`. Each one used to rebuild the whole page:
+   * on 2026-12-25 up to seven rebuilds ran at once and the slowest took 39 s. The render above
+   * keeps the ref in step with `pending` afterwards, so it clears when the refresh lands.
+   */
   const refresh = useCallback(() => {
     if (pendingRef.current) return
+    pendingRef.current = true
     startTransition(() => router.refresh())
   }, [router])
 

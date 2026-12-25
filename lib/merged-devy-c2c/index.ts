@@ -58,12 +58,10 @@ export {
 } from './lifecycle/C2CAuditLog'
 export {
   canTransitionC2C,
-  transitionC2CRights,
   markC2CDeclaredAndDrafted,
   c2CReturnToSchool,
   c2CRestoreCollegeState,
   C2C_COLLEGE_ACTIVE_STATES,
-  type TransitionC2CRightsInput,
 } from './lifecycle/C2CLifecycleEngine'
 export {
   checkC2CPromotionEligibility,

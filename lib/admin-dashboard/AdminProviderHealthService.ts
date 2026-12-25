@@ -441,11 +441,15 @@ async function standingsCountForSport(sport: string): Promise<number | null> {
        * output reads as live forever unless the expiry is consulted.
        */
       expiresAt: { gt: new Date(Date.now() - STANDINGS_STALE_AFTER_EXPIRY_MS) },
+      /*
+       * 🛑 `startsWith`, NEVER `contains`. This table has about 4.4 million rows. A prefix is
+       * read from the key's own index (0.9 ms on 2026-12-25); a `contains` reads the table, once
+       * per sport, and averaged 10 s per sport on one /admin load. Every writer puts the sport
+       * first (`NFL:standings:2026:KC`), and no stored key has anything in front of it.
+       */
       OR: [
-        { cacheKey: { contains: `${sport}:standings:` } },
-        { cacheKey: { contains: `${lower}:standings:` } },
-        { cacheKey: { contains: `${sport}:standings` } },
-        { cacheKey: { contains: `${lower}:standings` } },
+        { cacheKey: { startsWith: `${sport}:standings` } },
+        { cacheKey: { startsWith: `${lower}:standings` } },
       ],
     },
   })
@@ -700,12 +704,15 @@ export async function getAdminPerSportDataReliabilityRows(): Promise<AdminSportD
   return rows
 }
 
+/**
+ * Cached rows per provider. Prefixes only, for the reason in `standingsCountForSport`, and only
+ * the providers a row below reads: this used to count the whole table too (7.6 s on its own,
+ * measured 2026-12-25) and nothing used the figure.
+ */
 async function getCacheCounts() {
   try {
     const [
-      total,
       apiSports,
-      apiFootball,
       clearSports,
       theSportsDb,
       rollingInsights,
@@ -713,20 +720,16 @@ async function getCacheCounts() {
       espn,
       sleeper,
     ] = await Promise.all([
-      prisma.sportsDataCache.count(),
       prisma.sportsDataCache.count({ where: { cacheKey: { startsWith: "api_sports:" } } }),
-      prisma.sportsDataCache.count({ where: { cacheKey: { startsWith: "api_football:" } } }),
       prisma.sportsDataCache.count({ where: { cacheKey: { startsWith: "clearsports:" } } }),
-      prisma.sportsDataCache.count({ where: { cacheKey: { contains: "thesportsdb" } } }),
+      prisma.sportsDataCache.count({ where: { cacheKey: { startsWith: "thesportsdb" } } }),
       prisma.sportsDataCache.count({ where: { cacheKey: { startsWith: "rolling_insights:" } } }),
       prisma.sportsDataCache.count({ where: { cacheKey: { startsWith: "cfbd:" } } }),
       prisma.sportsDataCache.count({ where: { cacheKey: { startsWith: "espn:" } } }),
       prisma.sportsDataCache.count({ where: { cacheKey: { startsWith: "sleeper:" } } }),
     ])
     return {
-      total,
       api_sports: apiSports,
-      api_football: apiFootball,
       clear_sports: clearSports,
       thesportsdb: theSportsDb,
       rolling_insights: rollingInsights,
@@ -736,9 +739,7 @@ async function getCacheCounts() {
     }
   } catch {
     return {
-      total: 0,
       api_sports: 0,
-      api_football: 0,
       clear_sports: 0,
       thesportsdb: 0,
       rolling_insights: 0,

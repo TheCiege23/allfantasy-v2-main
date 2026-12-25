@@ -8,7 +8,6 @@
  * - Duplicate advancement prevention.
  */
 
-import { isPirateLeague } from '@/lib/pirate/rules'
 import { prisma } from '@/lib/prisma'
 import { isTournamentLeague } from './TournamentConfigService'
 
@@ -20,11 +19,9 @@ export async function areTradesAllowedForLeague(leagueId: string): Promise<boole
   return !isTournament
 }
 
-/** Tournament and Pirate leagues prohibit trading draft picks. */
+/** Draft-room pick trades: refused in tournament leagues. Every other league follows its own draft room switch. */
 export async function isDraftPickTradingAllowedForLeague(leagueId: string): Promise<boolean> {
-  if (!await areTradesAllowedForLeague(leagueId)) return false
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { leagueType: true, leagueVariant: true } })
-  return !league || !isPirateLeague(league)
+  return areTradesAllowedForLeague(leagueId)
 }
 
 /** Returns a reason string if the league disallows trades. */

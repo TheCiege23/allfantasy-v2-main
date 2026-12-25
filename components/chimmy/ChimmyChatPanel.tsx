@@ -1,6 +1,8 @@
 'use client'
 
 import React, { useEffect } from 'react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { chimmyShellMessages } from '@/lib/core-app/messages/chimmyShell'
 import ChimmyChatShell from './ChimmyChatShell'
 import type { ChimmyChatShellProps } from './ChimmyChatShell'
 
@@ -28,6 +30,7 @@ export default function ChimmyChatPanel({
   compact: compactProp,
   ...shellProps
 }: ChimmyChatPanelProps) {
+  const m = useMessages(chimmyShellMessages)
   useEffect(() => {
     if (variant === 'drawer' && open && typeof document !== 'undefined') {
       document.body.style.overflow = 'hidden'
@@ -53,7 +56,7 @@ export default function ChimmyChatPanel({
       <div
         className="fixed inset-0 z-50 flex flex-col bg-black/60 backdrop-blur-sm md:hidden"
         role="dialog"
-        aria-label="Chimmy chat"
+        aria-label={m.chat}
       >
         <div className="flex-1 overflow-hidden flex flex-col min-h-0">
           <ChimmyChatShell
@@ -72,7 +75,7 @@ export default function ChimmyChatPanel({
     return (
       <aside
         className="hidden md:flex md:flex-col w-full max-w-md border-l border-white/10 bg-black/20 shrink-0"
-        aria-label="Chimmy chat panel"
+        aria-label={m.chatPanel}
       >
         <ChimmyChatShell
           {...shellProps}

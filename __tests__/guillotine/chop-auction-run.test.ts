@@ -99,6 +99,11 @@ vi.mock('@/lib/league/faabMirror', () => ({ copyGenericFaabToRedraft: async (_tx
 vi.mock('@/lib/league/rosterLimit', () => ({
   leagueRosterLimit: () => ({ limit: 3, counts: {} }),
   countTowardRosterLimit: (playerData: { players?: string[] }) => playerData?.players?.length ?? 0,
+  reservePlayerIds: () => new Set<string>(),
+}))
+// Everyone on a roster and on the block is a running back, but for b1 and b2.
+vi.mock('@/lib/waiver-wire/dropped-player-waivers', () => ({
+  loadDroppedPlayerPositions: async (ids: string[]) => new Map(ids.map((id) => [id, id === 'b1' || id === 'b2' ? 'WR' : 'RB'])),
 }))
 vi.mock('@/lib/orphan-ai-manager/orphanRosterResolver', () => ({ isOrphanPlatformUserId: () => false }))
 vi.mock('@/lib/guillotine/choppedReleases', () => ({
@@ -202,6 +207,33 @@ describe('bidding', () => {
     const out = await placeChopAuctionBid({ leagueId: 'L1', userId: 'u2', playerId: 'p3', amount: 4, dropPlayerId: 'b3', now: at(5) })
     expect(out.ok).toBe(true)
     expect(state().lots[0]!.bids[0]!.dropPlayerId).toBe('b3')
+  })
+})
+
+describe('position limits', () => {
+  const limitRunningBacks = () => {
+    db.settings = { ...db.settings, position_limits: { RB: 1 } }
+  }
+
+  it('refuses a bid that would put a team over, unless its drop makes the room', async () => {
+    limitRunningBacks()
+    await openChopAuctionForSeason({ seasonId: 'S1', now: NOW })
+    const bid = { leagueId: 'L1', playerId: 'p3', amount: 4, now: at(5) }
+    expect(await placeChopAuctionBid({ ...bid, userId: 'u1' })).toMatchObject({
+      ok: false, code: 'position_limit', error: 'Position limit: You would have 2 at RB, and this league allows 1.',
+    })
+    expect(await placeChopAuctionBid({ ...bid, userId: 'u2', dropPlayerId: 'b1' })).toMatchObject({ ok: false, code: 'position_limit' })
+    expect(await placeChopAuctionBid({ ...bid, userId: 'u2', dropPlayerId: 'b3' })).toMatchObject({ ok: true })
+  })
+
+  it('falls to the next bid when the winner is over a limit by the time the clock runs out', async () => {
+    await openChopAuctionForSeason({ seasonId: 'S1', now: NOW })
+    await placeChopAuctionBid({ leagueId: 'L1', userId: 'u2', playerId: 'p3', amount: 4, dropPlayerId: 'b3', now: at(5) })
+    await placeChopAuctionBid({ leagueId: 'L1', userId: 'u1', playerId: 'p3', amount: 9, now: at(10) })
+    limitRunningBacks()
+    await advanceChopAuction('L1', at(61))
+    expect(state().lots[0]).toMatchObject({ status: 'sold', winner: { rosterId: 'r2', amount: 4, dropPlayerId: 'b3' } })
+    expect(db.rosters.find((r) => r.id === 'r1')).toMatchObject({ playerData: { players: ['a1'] }, faabRemaining: 50 })
   })
 })
 

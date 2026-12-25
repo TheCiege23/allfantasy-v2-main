@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { readPhotoSweepCursor, readPhotoSweepPage, advancePhotoSweepCursor } from '@/lib/player-assets/photoSweepProgress';
+import { loadCurrentPlayerIds } from '@/lib/player-assets/photoSweepEligibility';
 /**
  * GET/POST /api/cron/sync-player-images
  *
@@ -15,6 +16,9 @@ import { readPhotoSweepCursor, readPhotoSweepPage, advancePhotoSweepCursor } fro
  *   B. **refresh** — players whose cached image is past its TTL (team changes, new photos), or
  *      was written by the pre-2026-10-11 resolver (unstamped). Unstamped images that are
  *      detectably another person's run first, BEFORE pass A.
+ *
+ * Both passes skip FORMER players (`lib/player-assets/photoSweepEligibility.ts`), except that a photo of
+ * the wrong person is always replaced. `?backfill=1` still covers everyone.
  *
  * Resolution goes through `resolvePlayerHeadshot`, which is the same code path a live
  * request uses, so the cron and the request path cannot drift. That call persists into
@@ -143,6 +147,8 @@ const PROVIDER_DELAY_MS = 250;
  * oldest first, re-asked about the same photos every night and never reached the ones behind them.
  */
 const KEPT_PHOTO_REST_MS = 7 * 86_400_000;
+/** Rows read at a time while looking for current players. College football, the largest sport, takes at most about 40. */
+const CURRENT_SCAN_ROWS = 1_000;
 
 /*
  * WHERE THE FILL PASS LEFT OFF, PER SPORT. Every run resumes here; until 2026-12-24 only a
@@ -650,11 +656,25 @@ async function handle(req: NextRequest) {
         const priorityPositions = FANTASY_POSITIONS_BY_SPORT[sport];
 
         const savedCursor = await readPhotoCursor(sport);
+        // Null = could not tell, so nobody is skipped. A hand-run backfill covers everyone on purpose.
+        const current = initializeIdentities ? null : await loadCurrentPlayerIds(sport);
         const page = (where: Prisma.PlayerWhereInput, cursor: string | null, take: number, excluded: string[] = []) =>
-          readPhotoSweepPage(cursor, take, (range, pageTake) => prisma.player.findMany({
-            where: { ...where, id: { ...range, ...(excluded.length ? { notIn: excluded } : {}) } },
-            take: pageTake, orderBy: { id: 'asc' }, select: canonicalSelect,
-          }));
+          readPhotoSweepPage(cursor, take, async (range, pageTake) => {
+            const read = (idRange: { gt?: string; lte?: string }, rowTake: number) => prisma.player.findMany({
+              where: { ...where, id: { ...idRange, ...(excluded.length ? { notIn: excluded } : {}) } },
+              take: rowTake, orderBy: { id: 'asc' }, select: canonicalSelect,
+            });
+            if (!current) return read(range, pageTake);
+            // Keep reading past the former players until the page is full or the range ends.
+            const found: Awaited<ReturnType<typeof read>> = [];
+            for (let gt = range.gt; found.length < pageTake; ) {
+              const rows = await read({ ...range, ...(gt ? { gt } : {}) }, CURRENT_SCAN_ROWS);
+              found.push(...rows.filter((row) => current.has(row.id)));
+              if (rows.length < CURRENT_SCAN_ROWS) break;
+              gt = rows[rows.length - 1]!.id;
+            }
+            return found.slice(0, pageTake);
+          });
         const priorityWhere = { sport, imageUrl: null, active: true, team: { not: null }, position: { in: priorityPositions ?? [] } };
         const priority = priorityPositions ? await page(priorityWhere, savedCursor.priority, limit) : [];
         const backfillRoom = limit - priority.length;
@@ -683,13 +703,15 @@ async function handle(req: NextRequest) {
             OR: [{ expiresAt: { lt: new Date() } }, UNSTAMPED_RESOLVER_IMAGE_WHERE],
             ...(wrongIds.length ? { playerId: { notIn: wrongIds } } : {}),
           },
-          take: Math.max(limit - wrongIds.length, 0),
+          // Former players hold most of the oldest photos, so they are dropped before the cut, not after it.
+          ...(current ? {} : { take: Math.max(limit - wrongIds.length, 0) }),
           orderBy: { expiresAt: "asc" },
           select: { playerId: true },
         });
         const staleIds = stale
           .map((row) => row.playerId)
-          .filter((id): id is string => Boolean(id));
+          .filter((id): id is string => Boolean(id) && (!current || current.has(id!)))
+          .slice(0, Math.max(limit - wrongIds.length, 0));
         const refreshIds = [...wrongIds, ...staleIds];
         const refreshOrder = new Map(refreshIds.map((id, index) => [id, index]));
         // `findMany({ id: { in } })` returns table order, so restore wrong-first explicitly.

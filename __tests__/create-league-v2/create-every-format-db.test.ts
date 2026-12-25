@@ -17,6 +17,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 // The roster registry loads each sport with a CommonJS require vitest cannot resolve; the same registry over ESM imports.
 vi.mock('@/lib/roster-engine/RosterEngineRegistry', async () => (await import('../dynasty-sim/rosterRegistryEsm')).buildEsmRosterRegistryModule())
 import { resolveHubKind } from '@/lib/league-settings-hub/hubModel'
+import { createPositionLimits } from '@/lib/create-league-v2/positionLimits'
+import { positionLimitChoices } from '@/lib/league/positionLimitsFit'
 import { randomUUID } from 'node:crypto'
 import { LEAGUE_CREATE_OPTIONS_CATALOG_V1 as CATALOG } from '@/lib/league-creation/options-catalog-seed-data'
 
@@ -111,6 +113,10 @@ describe.skipIf(!enabled)('every format and sport the wizard offers', () => {
     expect(result, JSON.stringify(result)).toMatchObject({ ok: true })
     const leagueId = (result as { leagueId?: string }).leagueId!
     const league = await prisma.league.findUniqueOrThrow({ where: { id: leagueId }, include: { _count: { select: { teams: true, rosters: true } } } })
+    // The create form offers position limits from the roster it expects; this is the roster the league really saved.
+    const offered = createPositionLimits(state)!
+    expect({ choices: offered.choices, spots: offered.spots }).toEqual(positionLimitChoices(sport, league.settings))
+    expect(league.settings).not.toHaveProperty('position_limits')
     expect(league.userId).toBe(user.id)
     expect(league.sport).toBe(sport)
     // IDP, Survivor Guilly and King of the Hill are stored as a variant of redraft; the rest under their own type.

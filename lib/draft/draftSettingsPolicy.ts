@@ -256,6 +256,37 @@ export function computeStartupDraftCapacity(slots: ReadonlyArray<RosterSlotCount
   return spots
 }
 
+/** A spot only a college player fills: devy seats, campus rights, and a C2C league's whole college lineup. */
+const COLLEGE_ONLY_SLOT_RE = /^(DEVY|COLLEGE|CAMPUS|C2C_.+)$/i
+
+/**
+ * The same capacity for the PRO draft of a two-draft startup (lib/draft-defaults/startupCollegeDraft.ts). Its college
+ * spots are filled by the college draft that follows, so they are no room for a pro: counting them hid an NBA Devy
+ * startup that ran 21 rounds into 17 spots.
+ */
+export function computeProStartupDraftCapacity(slots: ReadonlyArray<RosterSlotCounts>): number {
+  return computeStartupDraftCapacity(slots.filter((s) => !COLLEGE_ONLY_SLOT_RE.test(String(s.slotName ?? '').trim())))
+}
+
+/** How many players a Devy or C2C startup drafts on each side of its roster. */
+export type StartupDraftSeats = { pro: number; college: number }
+
+/**
+ * 🛑 THE SAVED ROSTER IS THE ONLY SOURCE OF A DEVY OR C2C STARTUP'S LENGTH. Football Devy ran 21 pro rounds into 22
+ * spots, and a football C2C league drafted 13 pros and 6 college players into 21 and 19 (measured 2026-12-24): each
+ * length came from a preset that did not know the roster the league saves. The two counts always add up to
+ * `computeStartupDraftCapacity`.
+ */
+export function startupDraftSeats(slots: ReadonlyArray<RosterSlotCounts>): StartupDraftSeats {
+  const pro = computeProStartupDraftCapacity(slots)
+  return { pro, college: computeStartupDraftCapacity(slots) - pro }
+}
+
+/** The same, from a roster template's slot map (`{ QB: 1, BN: 12, DEVY: 6 }`), as league creation holds it. */
+export function startupDraftSeatsFromSlotMap(slots: Record<string, number>): StartupDraftSeats {
+  return startupDraftSeats(Object.entries(slots).map(([slotName, count]) => ({ slotName, starterCount: count })))
+}
+
 /**
  * The template's taxi spots: a TAXI row read at its LARGEST count, as above. The startup counts them as draft rounds
  * only when the commissioner turned on "taxi spots count as startup draft rounds" (lib/taxi/startupTaxiRounds.ts);

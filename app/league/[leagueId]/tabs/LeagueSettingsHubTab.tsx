@@ -4,6 +4,7 @@ import { useMemo, type ReactNode } from 'react'
 import type { SubPanelContext } from '@/app/league/[leagueId]/components/LeagueSettingsSubPanels'
 import type { HubDirectEditor, HubInlineEditor, HubSlots, HubTabId } from '@/components/league-settings/hub/LeagueSettingsHubView'
 import { InlineSettingsEditor, inlineSubPageFor } from '@/components/league-settings/hub/InlineSettingsEditor'
+import { HubTabFrame } from '@/components/league-settings/hub/HubTabFrame'
 import type { UserLeague } from '@/app/dashboard/types'
 import { LeagueSettingsHub } from '@/components/league-settings/hub/LeagueSettingsHub'
 
@@ -66,7 +67,7 @@ export function LeagueSettingsHubTab({
   )
 
   return (
-    <div className="h-full overflow-y-auto px-3 py-4 sm:px-5">
+    <HubTabFrame>
       <LeagueSettingsHub
         key={league.id}
         league={{
@@ -100,6 +101,6 @@ export function LeagueSettingsHubTab({
         onOpenTab={onOpenTab}
         advanced={allSettings ? { label: 'All settings', description: 'Discord, dues, the commissioner note, Chimmy and the rest AllFantasy keeps for this league.', onOpen: allSettings.onOpen } : undefined}
       />
-    </div>
+    </HubTabFrame>
   )
 }

@@ -6,6 +6,8 @@ export function sleeperDraftArchiveMetadata(args: {
   draft: unknown; league: unknown; pick: unknown; tradedPicks: unknown[] | null;
   rosters?: unknown[] | null;
   includeDraftSnapshot: boolean;
+  /** Its picks went through `restoreDraftTeams` (./draftTeams.ts), so the season is not read again for them. */
+  teamsRestored?: boolean;
 }): Prisma.InputJsonObject {
   const record = (value: unknown): Record<string, unknown> =>
     value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -24,6 +26,8 @@ export function sleeperDraftArchiveMetadata(args: {
     archiveVersion: 1, provider: 'sleeper', sourceDraftId: args.sourceDraftId,
     sourceLeagueId: args.sourceLeagueId, season: args.season,
     selectionRosterId: id(pick.roster_id), providerPickedBy: id(pick.picked_by),
+    // Sleeper's own answer, kept only where ./draftTeams.ts replaced it.
+    ...(pick.provider_roster_id !== undefined ? { providerRosterId: id(pick.provider_roster_id) } : {}),
     originalDraftSlot: typeof pick.draft_slot === 'number' ? pick.draft_slot : null,
     auctionAmount: typeof player.amount === 'number' && Number.isFinite(player.amount) ? player.amount : typeof player.amount === 'string' && /^\d+(\.\d+)?$/.test(player.amount) ? Number(player.amount) : null,
     ...(pick.is_keeper === true ? { isKeeper: true } : {}),
@@ -45,6 +49,7 @@ export function sleeperDraftArchiveMetadata(args: {
     observedSeasonRosterPositions: json(league.roster_positions),
     tradedPicks: json(args.tradedPicks),
     observedSeasonRosters: json(args.rosters),
+    ...(args.teamsRestored ? { teamsRestored: true } : {}),
     tradeCoverage: args.tradedPicks === null ? 'unavailable' : 'provider_ownership_snapshot',
   }
   return metadata

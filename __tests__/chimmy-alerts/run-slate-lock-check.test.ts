@@ -286,3 +286,14 @@ describe('runSlateLockCheck', () => {
     expect(deps.claim).not.toHaveBeenCalled()
   })
 })
+
+it('writes to each person in the language they read AllFantasy in, the text message too', async () => {
+  deps.loadAudience = vi.fn(async () => new Map([['u1', [league('L1')]], ['u2', [league('L1')]]]))
+  deps.loadSettings = vi.fn(async (userId: string) => ({ notifications: getDefaultNotificationPreferences(), chimmy: null, language: userId === 'u1' ? 'es' : 'en' }))
+  await runSlateLockCheck({}, deps)
+  const to = (userId: string) => vi.mocked(deps.dispatch).mock.calls.map(([sent]) => sent).find((sent) => sent.userIds[0] === userId)!
+  const [spanish, english] = [to('u1'), to('u2')]
+  expect(spanish).toMatchObject({ userIds: ['u1'], title: 'Las alineaciones cierran en 60 min (8:15 PM ET): 1 cambio en League L1', actionLabel: 'Preguntar a Chimmy' })
+  expect(JSON.stringify(spanish)).not.toMatch(/Lineups lock|Start Jayden/)
+  expect(english).toMatchObject({ userIds: ['u2'], title: 'Lineups lock in 60 min (8:15 PM ET): 1 fix in League L1', actionLabel: 'Ask Chimmy' })
+})

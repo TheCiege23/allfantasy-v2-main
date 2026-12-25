@@ -12,7 +12,10 @@ import {
   type ReactNode,
 } from 'react'
 import { ArrowDown, Ban, Copy, CornerUpLeft, Flag, MoreHorizontal, Pencil, Pin, SmilePlus, Sparkles, Trash2 } from 'lucide-react'
-import { REPORT_REASONS, REPORT_REASON_LABELS, type ReportReason } from '@/lib/moderation/shared'
+import { REPORT_REASONS, type ReportReason } from '@/lib/moderation/shared'
+import { moderationMessages } from '@/lib/moderation/moderationMessages'
+import { chatErrorText } from '@/lib/chat-core/chatErrorText'
+import { chatListMessages } from '@/lib/core-app/messages/chatList'
 import { QUICK_REACTIONS, type ViewerReaction } from '@/lib/chat-core/messageReactions'
 import { censorProfanity } from '@/lib/chat-core/censorProfanity'
 import { isNearBottom } from '@/lib/chat-core/useChatPolling'
@@ -306,6 +309,7 @@ export function ChatMessageList({
   onShareChimmyAnswer,
 }: ChatMessageListProps) {
   const { language, tInterpolate } = useOptionalLanguage()
+  const words = useMessages(chatListMessages)
   /** The message as this reader sees it: the app's own posts follow their language. Edit keeps the stored words. */
   const asRead = (m: ChatListMessage): ChatListMessage => {
     const body = leaguePostText(m.body, m.metadata, language)
@@ -328,7 +332,7 @@ export function ChatMessageList({
     return map
   }, [messages])
 
-  const items = useMemo(() => layoutMessages(messages, viewerId), [messages, viewerId])
+  const items = useMemo(() => layoutMessages(messages, viewerId, new Date(), words), [messages, viewerId, words])
 
   const richOf = useCallback(
     (m: ChatListMessage) => (hasRichFor ? hasRichFor(m) : hasRichContent(m.metadata, m.messageType, m.body)),
@@ -549,7 +553,7 @@ export function ChatMessageList({
           const tag = tagFor ? tagFor(m) : null
           const shown = deleted
             ? null
-            : visibleBody({ body: displayBodyFor ? displayBodyFor(asRead(m)) : asRead(m).body, metadata: m.metadata, messageType: m.messageType, hasRich: rich })
+            : visibleBody({ body: asRead(displayBodyFor ? { ...m, body: displayBodyFor(m) } : m).body, metadata: m.metadata, messageType: m.messageType, hasRich: rich })
           const parent = m.parentMessageId ? byId.get(m.parentMessageId) : undefined
           const reactions = deleted ? [] : reactionsFor(m)
           const ids = deleted ? {} : reactorIds(m.metadata)
@@ -594,7 +598,7 @@ export function ChatMessageList({
                   svHost ? (
                     <SurvivorHostByline card={svHost} />
                   ) : chimmy ? (
-                    <ChimmyByline label={chimmyMomentLabelOf(m.metadata)} />
+                    <ChimmyByline label={chimmyMomentLabelOf(m.metadata, language)} />
                   ) : (
                     <span className="af-cm-msg-author">{m.authorName}</span>
                   )
@@ -606,7 +610,7 @@ export function ChatMessageList({
                   data-deleted={deleted || undefined}
                   tabIndex={0}
                   role="article"
-                  aria-label={`${mine ? 'You' : chimmy ? speaker : m.authorName}${time ? `, ${time}` : ''}${deleted ? ', deleted' : ''}. Press Enter for actions.`}
+                  aria-label={words.row(mine ? words.you : chimmy ? speaker : m.authorName, time, deleted)}
                   title={formatChatMessageTimestampFull(m.createdAt) || undefined}
                   onClick={(e) => {
                     if (swallowClickFor.current === m.id) {
@@ -660,7 +664,7 @@ export function ChatMessageList({
                   onPointerCancel={cancelPress}
                 >
                   {deleted ? (
-                    <p className="af-cm-bubble-text af-cm-bubble-deleted">Message deleted</p>
+                    <p className="af-cm-bubble-text af-cm-bubble-deleted">{words.messageDeleted}</p>
                   ) : isEditing && editing ? (
                     <form
                       className="af-cm-edit"
@@ -694,7 +698,7 @@ export function ChatMessageList({
                         value={editing.text}
                         autoFocus
                         maxLength={2000}
-                        aria-label="Edit your message"
+                        aria-label={words.editYours}
                         onChange={(e) => setEditing({ ...editing, text: e.target.value })}
                         onKeyDown={(e) => {
                           if (e.key === 'Escape') {
@@ -704,10 +708,10 @@ export function ChatMessageList({
                           }
                         }}
                       />
-                      {editing.error ? <p className="af-cm-edit-error">{editing.error}</p> : null}
+                      {editing.error ? <p className="af-cm-edit-error">{chatErrorText(editing.error, language)}</p> : null}
                       <span className="af-cm-edit-actions">
                         <button type="button" className="af-cm-edit-btn" onClick={() => setEditing(null)}>
-                          Cancel
+                          {words.cancel}
                         </button>
                         <button
                           type="submit"
@@ -715,7 +719,7 @@ export function ChatMessageList({
                           data-primary="true"
                           disabled={editing.busy || !editing.text.trim()}
                         >
-                          {editing.busy ? 'Saving…' : 'Save'}
+                          {editing.busy ? words.saving : words.save}
                         </button>
                       </span>
                     </form>
@@ -771,23 +775,23 @@ export function ChatMessageList({
                     showAdd={false}
                     disabled={reactionBusyId === m.id}
                     onToggle={(emoji) => onToggleReaction(m, emoji)}
-                    describe={(emoji) => describeReactors(ids[emoji] ?? [], viewerId, nameForUserId).text}
+                    describe={(emoji) => describeReactors(ids[emoji] ?? [], viewerId, nameForUserId, words).text}
                     onShowWho={() => openMenu(m.id)}
                   />
                 ) : null}
 
                 {m.pending ? (
-                  <span className="af-cm-meta af-cm-sending">Sending…</span>
+                  <span className="af-cm-meta af-cm-sending">{words.sending}</span>
                 ) : showTime && time ? (
                   <span className="af-cm-meta">
                     <time dateTime={toDateTimeAttr(m.createdAt)} title={formatChatMessageTimestampFull(m.createdAt)}>
                       {time}
                     </time>
-                    {isEditedMessage(m.metadata) && !deleted ? <span className="af-cm-edited"> · edited</span> : null}
+                    {isEditedMessage(m.metadata) && !deleted ? <span className="af-cm-edited"> · {words.edited}</span> : null}
                   </span>
                 ) : isEditedMessage(m.metadata) && !deleted ? (
                   /* Mid-run there is no time line, and "edited" used to vanish with it. */
-                  <span className="af-cm-meta af-cm-edited">edited</span>
+                  <span className="af-cm-meta af-cm-edited">{words.edited}</span>
                 ) : null}
               </div>
 
@@ -806,7 +810,7 @@ export function ChatMessageList({
                       className="af-cm-hoverbtn"
                       disabled={reactionBusyId === m.id}
                       onClick={() => onToggleReaction(m, emoji)}
-                      title={`React ${emoji}`}
+                      title={words.react(emoji)}
                     >
                       {emoji}
                     </button>
@@ -816,7 +820,7 @@ export function ChatMessageList({
                     tabIndex={-1}
                     className="af-cm-hoverbtn"
                     onClick={() => onReply(m)}
-                    title="Reply"
+                    title={words.reply}
                   >
                     <CornerUpLeft size={14} aria-hidden />
                   </button>
@@ -825,7 +829,7 @@ export function ChatMessageList({
                     tabIndex={-1}
                     className="af-cm-hoverbtn"
                     onClick={() => openMenu(m.id)}
-                    title="More — react, copy, pin"
+                    title={words.more}
                   >
                     <MoreHorizontal size={14} aria-hidden />
                   </button>
@@ -843,10 +847,10 @@ export function ChatMessageList({
           className="af-cm-jump"
           data-new={unseen > 0 || undefined}
           onClick={() => scrollToEnd(true)}
-          aria-label={unseen > 0 ? `Jump to latest, ${unseen} new` : 'Jump to latest'}
+          aria-label={words.jump(unseen)}
         >
           <ArrowDown size={14} aria-hidden />
-          <span>{unseen > 0 ? `${unseen} new` : 'Latest'}</span>
+          <span>{unseen > 0 ? words.newCount(unseen) : words.latest}</span>
         </button>
       ) : null}
 
@@ -881,10 +885,10 @@ export function ChatMessageList({
             const text = copyableText(asRead(menuMessage), mine, rich)
             setMenuFor(null)
             if (!text) {
-              say('Nothing to copy')
+              say(words.nothingToCopy)
               return
             }
-            say((await copyText(text)) ? 'Copied' : 'Could not copy — select the text instead')
+            say((await copyText(text)) ? words.copied : words.couldNotCopy)
           }}
           onPin={
             onPin
@@ -914,9 +918,9 @@ export function ChatMessageList({
                   setMenuFor(null)
                   try {
                     await onDelete(target)
-                    say('Deleted')
+                    say(words.deleted)
                   } catch (err) {
-                    say(err instanceof Error ? err.message : 'Could not delete that')
+                    say(chatErrorText(err instanceof Error ? err.message : 'Could not delete that', language))
                   }
                 }
               : undefined
@@ -935,7 +939,7 @@ export function ChatMessageList({
               ? async (reason) => {
                   await onReport(menuMessage, reason)
                   setMenuFor(null)
-                  say('Thanks — we’ll take a look.', 2600)
+                  say(words.reported, 2600)
                 }
               : undefined
           }
@@ -945,7 +949,7 @@ export function ChatMessageList({
                   const name = menuMessage.authorName
                   await onBlock(menuMessage)
                   setMenuFor(null)
-                  say(`${name} is blocked.`, 2600)
+                  say(words.blocked(name), 2600)
                 }
               : undefined
           }
@@ -992,6 +996,9 @@ function MessageActionSheet({
   onReport?: (reason: ReportReason) => Promise<void>
   onBlock?: () => Promise<void>
 }) {
+  const { language } = useOptionalLanguage()
+  const words = useMessages(chatListMessages)
+  const reasonWords = useMessages(moderationMessages)
   const sheetRef = useRef<HTMLDivElement | null>(null)
   const firstRef = useRef<HTMLButtonElement | null>(null)
   const [fullPicker, setFullPicker] = useState(false)
@@ -1019,7 +1026,7 @@ function MessageActionSheet({
 
   const preview = censorProfanity(message.body || '').slice(0, 120)
   const who = reactions
-    .map((r) => ({ emoji: r.emoji, text: describeReactors(reactorIdsByEmoji[r.emoji] ?? [], viewerId, nameForUserId).text }))
+    .map((r) => ({ emoji: r.emoji, text: describeReactors(reactorIdsByEmoji[r.emoji] ?? [], viewerId, nameForUserId, words).text }))
     .filter((r) => r.text)
 
   return (
@@ -1029,15 +1036,15 @@ function MessageActionSheet({
         className="af-cm-sheet"
         role="dialog"
         aria-modal="true"
-        aria-label={`Actions for ${mine ? 'your message' : `${message.authorName}'s message`}`}
+        aria-label={mine ? words.actionsForYours : words.actionsFor(message.authorName)}
         onClick={(e) => e.stopPropagation()}
       >
         <p className="af-cm-sheet-preview">
-          <b>{mine ? 'You' : message.authorName}</b>
-          <span>{preview || 'Photo, GIF or poll'}</span>
+          <b>{mine ? words.you : message.authorName}</b>
+          <span>{preview || words.noWords}</span>
         </p>
 
-        <div className="af-cm-sheet-react" role="group" aria-label="React">
+        <div className="af-cm-sheet-react" role="group" aria-label={words.reactGroup}>
           {QUICK_REACTIONS.map((emoji, i) => {
             const on = reactions.some((r) => r.emoji === emoji && r.mine)
             return (
@@ -1048,7 +1055,7 @@ function MessageActionSheet({
                 className="af-cm-sheet-emoji"
                 data-on={on || undefined}
                 aria-pressed={on}
-                aria-label={on ? `Remove your ${emoji}` : `React ${emoji}`}
+                aria-label={on ? words.unreact(emoji) : words.react(emoji)}
                 disabled={busy}
                 onClick={() => onReact(emoji)}
               >
@@ -1059,7 +1066,7 @@ function MessageActionSheet({
           <button
             type="button"
             className="af-cm-sheet-emoji"
-            aria-label="More emoji"
+            aria-label={words.moreEmoji}
             aria-expanded={fullPicker}
             onClick={() => setFullPicker((v) => !v)}
           >
@@ -1075,7 +1082,7 @@ function MessageActionSheet({
 
         {who.length > 0 ? (
           <div className="af-cm-sheet-who">
-            <p className="af-cm-sheet-label">Reactions</p>
+            <p className="af-cm-sheet-label">{words.reactions}</p>
             <ul>
               {who.map((r) => (
                 <li key={r.emoji}>
@@ -1088,35 +1095,35 @@ function MessageActionSheet({
 
         <div className="af-cm-sheet-actions">
           <button type="button" className="af-cm-sheet-btn" onClick={onReply}>
-            <CornerUpLeft size={16} aria-hidden /> Reply
+            <CornerUpLeft size={16} aria-hidden /> {words.reply}
           </button>
           <button type="button" className="af-cm-sheet-btn" onClick={onCopy}>
-            <Copy size={16} aria-hidden /> {mine ? 'Copy your message' : 'Copy text'}
+            <Copy size={16} aria-hidden /> {mine ? words.copyYours : words.copyText}
           </button>
           {onPin ? (
             <button type="button" className="af-cm-sheet-btn" onClick={onPin} disabled={pinBusy}>
-              <Pin size={16} aria-hidden /> Pin for the league
+              <Pin size={16} aria-hidden /> {words.pin}
             </button>
           ) : null}
           {onEdit ? (
             <button type="button" className="af-cm-sheet-btn" onClick={onEdit}>
-              <Pencil size={16} aria-hidden /> Edit
+              <Pencil size={16} aria-hidden /> {words.edit}
             </button>
           ) : null}
           {onDelete ? (
             confirmDelete ? (
               <span className="af-cm-sheet-confirm">
-                <span>Delete for everyone?</span>
+                <span>{words.deleteAsk}</span>
                 <button type="button" className="af-cm-sheet-btn" data-danger="true" onClick={onDelete}>
-                  Delete
+                  {words.delete}
                 </button>
                 <button type="button" className="af-cm-sheet-btn" onClick={() => setConfirmDelete(false)}>
-                  Keep
+                  {words.keep}
                 </button>
               </span>
             ) : (
               <button type="button" className="af-cm-sheet-btn" data-danger="true" onClick={() => setConfirmDelete(true)}>
-                <Trash2 size={16} aria-hidden /> Delete
+                <Trash2 size={16} aria-hidden /> {words.delete}
               </button>
             )
           ) : null}
@@ -1129,21 +1136,21 @@ function MessageActionSheet({
                 setSafetyError(null)
               }}
             >
-              <Flag size={16} aria-hidden /> Report message
+              <Flag size={16} aria-hidden /> {words.report}
             </button>
           ) : null}
           {onReport && safety === 'report' ? (
             <form
               className="af-cm-sheet-safety"
-              aria-label="Report this message"
+              aria-label={words.reportThis}
               onSubmit={(e) => {
                 e.preventDefault()
                 void runSafety(() => onReport(reason), 'Could not send that report. Try again.')
               }}
             >
-              <p className="af-cm-sheet-safety-t">Report {message.authorName}’s message?</p>
+              <p className="af-cm-sheet-safety-t">{words.reportAsk(message.authorName)}</p>
               <label className="af-cm-sheet-safety-l">
-                <span>Reason (optional)</span>
+                <span>{words.reason}</span>
                 <select
                   className="af-cm-sheet-select"
                   value={reason}
@@ -1152,22 +1159,22 @@ function MessageActionSheet({
                 >
                   {REPORT_REASONS.map((r) => (
                     <option key={r} value={r}>
-                      {REPORT_REASON_LABELS[r]}
+                      {reasonWords.reasonLabel(r)}
                     </option>
                   ))}
                 </select>
               </label>
               {safetyError ? (
                 <p className="af-cm-sheet-safety-err" role="alert">
-                  {safetyError}
+                  {chatErrorText(safetyError, language)}
                 </p>
               ) : null}
               <span className="af-cm-sheet-confirm">
                 <button type="submit" className="af-cm-sheet-btn" data-danger="true" disabled={safetyBusy}>
-                  {safetyBusy ? 'Sending…' : 'Send report'}
+                  {safetyBusy ? words.sending : words.sendReport}
                 </button>
                 <button type="button" className="af-cm-sheet-btn" onClick={() => setSafety(null)} disabled={safetyBusy}>
-                  Cancel
+                  {words.cancel}
                 </button>
               </span>
             </form>
@@ -1182,16 +1189,16 @@ function MessageActionSheet({
                 setSafetyError(null)
               }}
             >
-              <Ban size={16} aria-hidden /> Block {message.authorName}
+              <Ban size={16} aria-hidden /> {words.block(message.authorName)}
             </button>
           ) : null}
           {onBlock && safety === 'block' ? (
-            <div className="af-cm-sheet-safety" role="group" aria-label={`Block ${message.authorName}`}>
-              <p className="af-cm-sheet-safety-t">Block {message.authorName}?</p>
-              <p className="af-cm-sheet-safety-b">You won’t see their messages, and they can’t DM you.</p>
+            <div className="af-cm-sheet-safety" role="group" aria-label={words.block(message.authorName)}>
+              <p className="af-cm-sheet-safety-t">{words.blockAsk(message.authorName)}</p>
+              <p className="af-cm-sheet-safety-b">{words.blockBody}</p>
               {safetyError ? (
                 <p className="af-cm-sheet-safety-err" role="alert">
-                  {safetyError}
+                  {chatErrorText(safetyError, language)}
                 </p>
               ) : null}
               <span className="af-cm-sheet-confirm">
@@ -1202,10 +1209,10 @@ function MessageActionSheet({
                   disabled={safetyBusy}
                   onClick={() => void runSafety(onBlock, 'Could not block them. Try again.')}
                 >
-                  {safetyBusy ? 'Blocking…' : 'Block'}
+                  {safetyBusy ? words.blocking : words.blockConfirm}
                 </button>
                 <button type="button" className="af-cm-sheet-btn" onClick={() => setSafety(null)} disabled={safetyBusy}>
-                  Cancel
+                  {words.cancel}
                 </button>
               </span>
             </div>
@@ -1213,7 +1220,7 @@ function MessageActionSheet({
         </div>
 
         <button type="button" className="af-cm-sheet-close" onClick={onClose}>
-          Close
+          {words.close}
         </button>
       </div>
     </div>

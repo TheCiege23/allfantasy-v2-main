@@ -32,7 +32,8 @@ import { filterCandidatesForPlayerPool } from '@/lib/live-draft-engine/serverRoo
 import { guardCandidates, loadStarterGuard } from '@/lib/live-draft-engine/autopickStarterGuard'
 import { loadLeagueRosteredPlayers, rosteredHolder } from '@/lib/live-draft-engine/rosteredPlayerGuard'
 import { playerPoolForRound, startupTaxiRoundsForDraft } from '@/lib/taxi/startupTaxiRounds'
-import { isDevyCollegeDraft } from '@/lib/draft-defaults/startupCollegeDraft'
+import { isDevyCollegeRound } from '@/lib/draft-defaults/startupCollegeDraft'
+import { filterCandidatesForRound } from '@/lib/live-draft-engine/draftRoundSideFilter'
 
 /** A devy / C2C config that is switched on: its college rounds, not taxi rounds, own the end of the draft. */
 function collegeRoundsOn(config: unknown): boolean {
@@ -71,6 +72,7 @@ export type AutopickDraftContext = {
       playerName: string
       position: string
       team?: string | null
+      round?: number
     }>
     slotOrder: unknown
     tradedPicks: unknown
@@ -349,7 +351,7 @@ export async function loadAutopickDraftContextForOnClock(
     rounds: draftSession.rounds,
     collegeRoundsEnabled: collegeRoundsOn(draftSession.devyConfig) || collegeRoundsOn(draftSession.c2cConfig),
   })
-  const fallbackPool = await filterCandidatesForPlayerPool(
+  const poolForRound = await filterCandidatesForPlayerPool(
     leagueId,
     annualCombined ? 'all' : playerPoolForRound(draftSession.playerPool, current.round, taxiRounds),
     fallbackPoolRaw.filter((entry) => {
@@ -365,6 +367,8 @@ export async function loadAutopickDraftContextForOnClock(
     // would then be refused — a refused autopick retries the same player and stalls the clock.
     (entry) => ({ playerId: entry.playerId, playerName: entry.playerName }),
   )
+  // A Devy or C2C round takes pros only or college players only, and a merged draft's board holds both.
+  const fallbackPool = await filterCandidatesForRound({ session: draftSession, round: current.round, sport }, poolForRound, (entry) => entry)
 
   if (fallbackPool.length === 0) return null
 
@@ -397,6 +401,7 @@ export async function loadAutopickDraftContextForOnClock(
         playerName: p.playerName,
         position: p.position,
         team: p.team ?? null,
+        round: p.round,
       })),
       slotOrder: draftSession.slotOrder,
       tradedPicks: draftSession.tradedPicks,
@@ -458,8 +463,9 @@ export async function resolveBestAvailableAutopickCandidate(
     autopickBehavior,
     draftEligiblePositions,
   } = ctx
-  // A devy league's college draft: every pick is a DEVY seat, so the lineup rules below have nothing to read.
-  const devyCollegeDraft = isDevyCollegeDraft(draftSession)
+  // A devy league's college draft, or a merged draft's college round: the pick is a DEVY seat, so the lineup rules
+  // below have nothing to read.
+  const devyCollegeDraft = isDevyCollegeRound(draftSession, current.round)
 
   let selected: BestAvailableAutopickResolved | null = null
   /** Set when draft as me was on but had too little history: said in front of the fallback's reason. */
@@ -470,8 +476,12 @@ export async function resolveBestAvailableAutopickCandidate(
    * only once this team's remaining picks just cover its open starting spots; until then `board` is the
    * whole pool and every branch behaves exactly as before.
    */
-  const ownPositions = draftSession.picks.filter((pick) => pick.rosterId === rid).map((pick) => pick.position)
-  const guard = await loadStarterGuard(leagueId, ownPositions, draftSession.rounds, draftSession)
+  const ownPicks = draftSession.picks.filter((pick) => pick.rosterId === rid)
+  const ownPositions = ownPicks.map((pick) => pick.position)
+  const guard = await loadStarterGuard(leagueId, ownPositions, draftSession.rounds, draftSession, {
+    round: current.round,
+    ownRounds: ownPicks.map((pick) => pick.round ?? 0),
+  })
   const board = guardCandidates(guard, fallbackPool, (entry) => entry.position)
 
   // Draft as me (AF Commissioner league-wide, or the manager's own AF Pro "Draft like me"): a live

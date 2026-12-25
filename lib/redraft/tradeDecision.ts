@@ -12,6 +12,7 @@
  */
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { redraftTradePositionLimitRefusal } from '@/lib/league-trade-engine/tradePositionLimits'
 import { checkSurvivorTradeRules, type SurvivorTradeRuleCheck } from '@/lib/survivor/survivorTradeRuleHook'
 import { holdRedraftProposalForCommissioner, survivorLeagueLanguage } from '@/lib/survivor/survivorTradeCheckHold'
 import { governanceCopy } from '@/lib/survivor/survivorGovernanceCopy'
@@ -202,6 +203,14 @@ export async function acceptRedraftTrade(input: TradeDecisionInput): Promise<Tra
     ]))
     .catch(() => null)
   if (rosterLocked) return json({ error: rosterLocked, code: 'ROSTER_LOCKED' }, { status: 409 })
+
+  // The commissioner's cap on one position: either team may have added a player since the offer was sent.
+  const overPosition = await redraftTradePositionLimitRefusal({
+    leagueId: proposal.leagueId,
+    rosterIds: [proposal.proposerRosterId, proposal.receiverRosterId, ...(proposal.additionalRosterIds ?? [])],
+    assets: proposal.assets ?? [],
+  })
+  if (overPosition) return json({ error: overPosition, code: 'POSITION_LIMIT' }, { status: 409 })
 
   // Post-draft roster lock: an offer made before the draft ended cannot settle during it.
   // After the existing refusals (already accepted, deadline) so their behaviour is unchanged.

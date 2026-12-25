@@ -46,6 +46,13 @@ describe('collegeRightsStateLabel', () => {
     expect(collegeRightsStateLabel('RETURNED_TO_SCHOOL')).toBe('Returned to school')
   })
 
+  it('does not call an undrafted NBA signing drafted', () => {
+    const held = [{ id: 'r1', devyPlayerId: 'p1', state: 'DRAFTED_RIGHTS_HELD', seasonYear: 2026 }]
+    const label = (draftStatus: string) => buildCollegeRightsViewModel(held, [{ ...players[0]!, draftStatus }])?.entries[0]?.stateLabel
+    expect(label('nba_active')).toBe('Signed (rights held)')
+    expect(label('drafted')).toBe('Drafted (rights held)')
+  })
+
   it('passes unknown states through verbatim', () => {
     expect(collegeRightsStateLabel('WHO_KNOWS')).toBe('WHO_KNOWS')
   })

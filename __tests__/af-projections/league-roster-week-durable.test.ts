@@ -6,7 +6,18 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/lib/prisma', () => ({ prisma: {} }))
+const lastRun = vi.fn()
+vi.mock('@/lib/prisma', () => ({ prisma: { aFProjectionSnapshot: { findFirst: (...a: unknown[]) => lastRun(...a) } } }))
+/** Jobs handed to Next's `after()`: they run when the test says the response has been sent. */
+const afterJobs: Array<() => unknown> = []
+const afterMode = { inRequest: false }
+vi.mock('next/server', () => ({
+  after: (job: () => unknown) => {
+    if (!afterMode.inRequest) throw new Error('`after` was called outside a request scope.')
+    afterJobs.push(job)
+  },
+}))
+const responseSent = () => { for (const job of afterJobs.splice(0)) void job() }
 const metrics = vi.fn()
 vi.mock('@/lib/af-projections/leaguePlayerMetrics', () => ({ loadLeaguePlayerMetrics: (...a: unknown[]) => metrics(...a) }))
 const unavailable = vi.fn()
@@ -24,6 +35,7 @@ import { setSharedReadCacheForTests } from '@/lib/af-projections/sharedReadCache
 import {
   loadLeagueRosterWeeks,
   rosterWeekBoardKey,
+  ROSTER_WEEK_BOARD_KEEP_MS,
   ROSTER_WEEK_BOARD_SERVE_STALE_MS,
   ROSTER_WEEK_BOARD_TTL_MS,
 } from '@/lib/af-projections/leagueRosterWeek'
@@ -43,6 +55,9 @@ beforeEach(() => {
   tier.read.mockClear(); tier.write.mockClear()
   metrics.mockReset().mockResolvedValue(board(20))
   unavailable.mockReset().mockResolvedValue(new Map())
+  lastRun.mockReset().mockResolvedValue(null)
+  afterJobs.length = 0
+  afterMode.inRequest = false
 })
 afterEach(() => setSharedReadCacheForTests(false))
 
@@ -196,5 +211,93 @@ describe('the stale window is three hours (owner\'s OK, 2026-11-22)', () => {
   it('still rebuilds first past three hours and three minutes', async () => {
     stored(12.5, 3 * 60 * 60_000 + ROSTER_WEEK_BOARD_TTL_MS + 60_000)
     expect((await loadLeagueRosterWeeks(request)).get('L1')?.get('s1')?.points).toBe(20)
+  })
+})
+
+/*
+ * 2026-12-25: a visitor who came back four hours later waited 28 s while 65 boards were rebuilt, although nothing they
+ * are built from had been recomputed in between. AF projections are recomputed once a day.
+ */
+describe('a board is kept for the day while its projections are still the current ones', () => {
+  const HOUR = 60 * 60_000
+  const runAgo = (ms: number) => lastRun.mockResolvedValue({ computedAt: new Date(Date.now() - ms) })
+  const points = async () => (await loadLeagueRosterWeeks(request)).get('L1')?.get('s1')?.points
+
+  it('serves a ten-hour-old board at once when no projection run has happened since, and rebuilds it behind the view', async () => {
+    stored(12.5, 10 * HOUR)
+    runAgo(12 * HOUR)
+    expect(await points()).toBe(12.5)
+    await vi.waitFor(() => expect(tier.write).toHaveBeenCalledTimes(1))
+    expect(lastRun.mock.calls[0]![0]).toMatchObject({ where: { sport: 'NFL', season: 2026, week: null }, orderBy: { computedAt: 'desc' } })
+  })
+
+  it('rebuilds first when projections were recomputed after it was built', async () => {
+    stored(12.5, 10 * HOUR)
+    runAgo(5 * HOUR)
+    expect(await points()).toBe(20)
+  })
+
+  it('does not trust a board built while the run was still writing', async () => {
+    stored(12.5, 10 * HOUR)
+    runAgo(10 * HOUR + 5 * 60_000)
+    expect(await points()).toBe(20)
+  })
+
+  it('rebuilds first past the longest it is kept, and when the last run cannot be read', async () => {
+    stored(12.5, ROSTER_WEEK_BOARD_KEEP_MS + 60_000)
+    runAgo(48 * HOUR)
+    expect(await points()).toBe(20)
+    for (const unknown of [() => lastRun.mockRejectedValue(new Error('db down')), () => lastRun.mockResolvedValue(null)]) {
+      setSharedReadCacheForTests(true)
+      stored(12.5, 10 * HOUR)
+      unknown()
+      expect(await points()).toBe(20)
+    }
+  })
+
+  it('asks for the last run once for a whole account, and not at all for recent boards', async () => {
+    const many = Array.from({ length: 8 }, (_, i) => ({ leagueId: `K${i}`, season: 2026, week: 11, ids: ['s1'] }))
+    const put = (ageMs: number) => {
+      for (const r of many) table.set(rosterWeekBoardKey(r.leagueId, 11, ['s1']), { data: { ...board(12.5), leagueId: r.leagueId }, fetchedAt: Date.now() - ageMs, source: 'live', staleAfterMs: null })
+    }
+    runAgo(12 * HOUR)
+    put(2 * HOUR)
+    await loadLeagueRosterWeeks(many)
+    expect(lastRun).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(tier.write).toHaveBeenCalledTimes(8))
+    setSharedReadCacheForTests(true)
+    put(10 * HOUR)
+    await loadLeagueRosterWeeks(many)
+    expect(lastRun).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(tier.write).toHaveBeenCalledTimes(16)) // Leave no rebuild running into the next test.
+  })
+})
+
+describe('no board is rebuilt behind a page that is still being sent (2026-12-25)', () => {
+  it('waits for the response, then rebuilds', async () => {
+    afterMode.inRequest = true
+    stored(12.5, ROSTER_WEEK_BOARD_TTL_MS + 60_000)
+    expect((await loadLeagueRosterWeeks(request)).get('L1')?.get('s1')?.points).toBe(12.5)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(metrics).not.toHaveBeenCalled()
+    responseSent()
+    await vi.waitFor(() => expect(tier.write).toHaveBeenCalledTimes(1))
+  })
+
+  it('one page finishing does not start the rebuilds another page is waiting to queue', async () => {
+    afterMode.inRequest = true
+    const at = (leagueId: string) => {
+      table.set(rosterWeekBoardKey(leagueId, 11, ['s1']), { data: { ...board(12.5), leagueId }, fetchedAt: Date.now() - ROSTER_WEEK_BOARD_TTL_MS - 60_000, source: 'live', staleAfterMs: null })
+      return loadLeagueRosterWeeks([{ leagueId, season: 2026, week: 11, ids: ['s1'] }])
+    }
+    await at('A')
+    const pageA = afterJobs.splice(0)
+    await at('B')
+    for (const job of pageA) void job()
+    await vi.waitFor(() => expect(tier.write).toHaveBeenCalledTimes(1))
+    await new Promise((r) => setTimeout(r, 30))
+    expect(metrics.mock.calls.map(([a]) => (a as { leagueId: string }).leagueId)).toEqual(['A'])
+    responseSent()
+    await vi.waitFor(() => expect(tier.write).toHaveBeenCalledTimes(2))
   })
 })

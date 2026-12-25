@@ -188,9 +188,26 @@ describe('a league you run shows its health score on its row', () => {
     ])
     const pills = container.querySelectorAll('[data-testid="ml-league-health"]')
     expect(pills).toHaveLength(1)
-    expect(pills[0].textContent).toBe('League health 72 ↓4')
+    expect(pills[0].querySelector('.af-lhb-seen')?.textContent).toBe('League health 72↓4Worth watching')
     expect(pills[0].getAttribute('data-tone')).toBe('warn')
     expect(pills[0].closest('a')?.getAttribute('data-league-id')).toBe('run')
+  })
+
+  it('says it in words, so colour and an arrow are never the only signal', () => {
+    const spoken = (health: { score: number; tone: string; change: number | null }) => {
+      const { container, unmount } = renderList([league('run', { isCommissioner: true, health } as Partial<MyLeaguesLeague>)])
+      const pill = container.querySelector('[data-testid="ml-league-health"]')!
+      const out = pill.querySelector('.af-lhb-spoken')!.textContent
+      // What is drawn is hidden from a screen reader, which hears the sentence once.
+      expect(pill.querySelector('.af-lhb-seen')!.getAttribute('aria-hidden')).toBe('true')
+      expect(pill.getAttribute('title')).toBe(out)
+      unmount()
+      return out
+    }
+    expect(spoken({ score: 84, tone: 'good', change: 4 })).toBe('League health 84 out of 100, Healthy, up 4 since the last score')
+    expect(spoken({ score: 58, tone: 'warn', change: -7 })).toBe('League health 58 out of 100, Worth watching, down 7 since the last score')
+    expect(spoken({ score: 38, tone: 'bad', change: null })).toBe('League health 38 out of 100, Needs attention')
+    expect(spoken({ score: 38, tone: 'bad', change: 0 })).toBe('League health 38 out of 100, Needs attention')
   })
 })
 

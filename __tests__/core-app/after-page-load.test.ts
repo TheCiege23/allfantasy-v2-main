@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { AFTER_NAVIGATION_MS, afterPageLoad, inTurn } from '@/lib/core-app/afterPageLoad'
 import { SCREEN_WAIT_LIMIT_MS, resetScreenLoads, screenRequest, trackScreen } from '@/lib/core-app/screenLoads'
 
@@ -55,6 +55,28 @@ describe('afterPageLoad', () => {
       expect(run).toHaveBeenCalledTimes(1)
     },
   )
+
+  /* The iOS app: /app-start finishes loading at once, while the /core it asked the router for streams for seconds. */
+  it.each([
+    ['a browser that can say when it is idle', (run: () => void) => window.setTimeout(run, 1)],
+    ['Safari, which cannot', undefined],
+  ])('after `load`, still waits for a screen the launch page has already asked for (%s)', async (_name, idle) => {
+    vi.stubGlobal('requestIdleCallback', idle)
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    readyState('interactive')
+    let body!: ReadableStreamDefaultController<Uint8Array>
+    trackScreen(screenRequest('/core?from=app-start&_rsc=a1', { headers: { rsc: '1' } }))(
+      new Response(new ReadableStream<Uint8Array>({ start: (c) => { body = c } })),
+    )
+    const run = vi.fn()
+    afterPageLoad(run)
+    window.dispatchEvent(new Event('load'))
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(run).not.toHaveBeenCalled()
+    body.close()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(run).toHaveBeenCalledTimes(1)
+  })
 
   it('with no settling time asked for, runs at once when nothing is loading', () => {
     readyState('complete')

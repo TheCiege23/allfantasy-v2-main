@@ -30,7 +30,9 @@ import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import type { LeagueRoster, RosterPick, RosterPlayer } from '@/components/core-app/screens/useLeagueRosters'
 import { FallbackImg } from '@/components/core-app/FallbackImg'
 import { usePhoneViewport } from '@/components/core-app/screens/TradeAssetSheet'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
+import { positionLimitText } from '@/lib/core-app/messages/positionLimits'
 import { proposeTradeFlowMessages } from '@/lib/core-app/messages/proposeTradeFlow'
 import { DealGrade, RosterGroupHead, TradeSentence, useRosterGroups } from '@/components/trades/TradeParts'
 import { useDealPreviewGrades, type PreviewMove } from '@/components/trades/useDealPreviewGrades'
@@ -227,6 +229,7 @@ export function ProposeTradeFlow(props: {
   signals?: boolean
 }) {
   const m = useMessages(proposeTradeFlowMessages)
+  const { language } = useOptionalLanguage()
   const { leagueId, viewerRosterId, onClose, onSent } = props
   const isPhone = usePhoneViewport()
   const titleId = useHydrationSafeId()
@@ -358,7 +361,7 @@ export function ProposeTradeFlow(props: {
       const needed = r.status === 409 ? readTradeDropsNeeded(j) : null
       if (needed) { setDropsNeeded(needed); return }
       setDropsNeeded(null)
-      if (!r.ok || !j.ok) { setOutcome({ ok: false, text: j.error ?? m.refused }); return }
+      if (!r.ok || !j.ok) { setOutcome({ ok: false, text: j.error ? positionLimitText(language, j.error) : m.refused }); return }
       setOutcome({ ok: true, text: m.sent })
       onSent?.()
       onClose()

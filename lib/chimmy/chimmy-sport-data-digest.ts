@@ -214,14 +214,24 @@ export async function buildChimmySportDataDigest(args: {
           })
         : Promise.resolve([]),
       wantsGames
-        ? prisma.sportsDataCache.findMany({
+        ? /*
+           * 🛑 `startsWith`, NEVER `contains`. This table has about 4.4 million rows. A prefix is read
+           * from the key's own index; a `contains` read every unexpired row, once per sport, inside a
+           * chat request (1.1 s on average and 10.2 s at worst, 2026-12-02 to 12-25). Every writer
+           * puts the sport first (`NFL:standings:2026:KC`).
+           *
+           * The order is what Prisma already added on its own for a `take` with none. It is written
+           * out because it decides which 40 are kept: college has more teams than that.
+           */
+          prisma.sportsDataCache.findMany({
             where: {
               OR: [
-                { cacheKey: { contains: `${sp}:standings:` } },
-                { cacheKey: { contains: `${sp.toLowerCase()}:standings:` } },
+                { cacheKey: { startsWith: `${sp}:standings:` } },
+                { cacheKey: { startsWith: `${sp.toLowerCase()}:standings:` } },
               ],
               expiresAt: { gte: now },
             },
+            orderBy: { cacheKey: 'asc' },
             take: 40,
           })
         : Promise.resolve([]),

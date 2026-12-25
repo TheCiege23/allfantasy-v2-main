@@ -3,6 +3,8 @@
 import { useState, useSyncExternalStore } from 'react'
 import { Music2, Square, Loader2 } from 'lucide-react'
 import { musicBus } from '@/components/app-music/musicBus'
+import { useMessages } from '@/components/i18n/useMessages'
+import { chimmyMusicMessages } from '@/lib/core-app/messages/chimmyInlineCards'
 import { findStation, type MusicCard } from '@/lib/chimmy/musicCards'
 
 /**
@@ -16,49 +18,50 @@ import { findStation, type MusicCard } from '@/lib/chimmy/musicCards'
 type YtHit = { videoId: string; title: string; channel: string; thumb: string | null }
 type Phase = { kind: 'idle' } | { kind: 'busy' } | { kind: 'done'; note: string } | { kind: 'failed'; note: string }
 
-async function topYouTubeHit(term: string): Promise<{ hit: YtHit | null; note: string | null }> {
+async function topYouTubeHit(term: string, m: (typeof chimmyMusicMessages)['en']): Promise<{ hit: YtHit | null; note: string | null }> {
   try {
     const res = await fetch(`/api/music/youtube-search?q=${encodeURIComponent(term)}`, { cache: 'no-store' })
-    if (res.status === 401) return { hit: null, note: 'Sign in to search for music.' }
+    if (res.status === 401) return { hit: null, note: m.signIn }
     const body = (await res.json()) as { status: string; results?: YtHit[]; scope?: string }
-    if (body.status === 'ok') return body.results?.[0] ? { hit: body.results[0], note: null } : { hit: null, note: `Nothing found for "${term}".` }
-    if (body.status === 'limit') return { hit: null, note: body.scope === 'user' ? "You've used today's music searches. Stations still work." : 'Music search is resting for today. Stations still work.' }
+    if (body.status === 'ok') return body.results?.[0] ? { hit: body.results[0], note: null } : { hit: null, note: m.nothingFound(term) }
+    if (body.status === 'limit') return { hit: null, note: body.scope === 'user' ? m.usedUp : m.resting }
   } catch {
     /* fall through */
   }
-  return { hit: null, note: 'Music search is unavailable right now. Stations still work.' }
+  return { hit: null, note: m.searchDown }
 }
 
 export default function ChimmyMusicCard({ card }: { card: MusicCard }) {
   const snap = useSyncExternalStore(musicBus.subscribe, musicBus.getSnapshot, musicBus.getServerSnapshot)
+  const m = useMessages(chimmyMusicMessages)
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
   const act = musicBus.actions()
   const available = Boolean(snap.ready && act)
 
-  const title = card.kind === 'station' ? card.label : card.kind === 'search' ? `"${card.term}"` : 'Stop the music'
-  const sub = card.kind === 'station' ? 'AllFantasy station' : card.kind === 'search' ? 'Top result on YouTube' : 'Whatever is playing now'
-  const buttonLabel = card.kind === 'stop' ? 'Stop' : 'Play'
+  const title = card.kind === 'station' ? card.label : card.kind === 'search' ? `"${card.term}"` : m.stopMusic
+  const sub = card.kind === 'station' ? m.station : card.kind === 'search' ? m.topResult : m.whatever
+  const buttonLabel = card.kind === 'stop' ? m.stop : m.play
 
   async function onTap() {
     const a = musicBus.actions()
     if (!a || phase.kind === 'busy') return
     if (card.kind === 'stop') {
       a.stop()
-      setPhase({ kind: 'done', note: 'Stopped.' })
+      setPhase({ kind: 'done', note: m.stopped })
       return
     }
     if (card.kind === 'station') {
       const station = findStation(card.stationId)
-      if (!station) return setPhase({ kind: 'failed', note: 'That station is no longer available.' })
+      if (!station) return setPhase({ kind: 'failed', note: m.stationGone })
       a.playYouTube({ key: station.id, label: station.label, source: station.source })
-      setPhase({ kind: 'done', note: 'Playing in the music player.' })
+      setPhase({ kind: 'done', note: m.playingInPlayer })
       return
     }
     setPhase({ kind: 'busy' })
-    const { hit, note } = await topYouTubeHit(card.term)
-    if (!hit) return setPhase({ kind: 'failed', note: note ?? 'Nothing to play.' })
+    const { hit, note } = await topYouTubeHit(card.term, m)
+    if (!hit) return setPhase({ kind: 'failed', note: note ?? m.nothingToPlay })
     a.playYouTube({ key: `search:${hit.videoId}`, label: hit.title, source: { kind: 'video', videoId: hit.videoId } })
-    setPhase({ kind: 'done', note: `Playing ${hit.title}.` })
+    setPhase({ kind: 'done', note: m.playing(hit.title) })
   }
 
   return (
@@ -69,7 +72,7 @@ export default function ChimmyMusicCard({ card }: { card: MusicCard }) {
       <div className="min-w-0 flex-1">
         <p className="truncate font-semibold text-white">{title}</p>
         <p className="truncate text-xs text-white/55" data-testid="chimmy-music-note">
-          {!available ? 'Music is not available on this page.' : phase.kind === 'done' || phase.kind === 'failed' ? phase.note : sub}
+          {!available ? m.notHere : phase.kind === 'done' || phase.kind === 'failed' ? phase.note : sub}
         </p>
       </div>
       <button

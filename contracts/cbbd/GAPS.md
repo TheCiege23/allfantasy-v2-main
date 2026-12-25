@@ -473,8 +473,23 @@ Four defects the same work found and fixed:
   another player is the commissioner's. (C2C's promotion screen still asks the manager to type an id. Not changed here.)
 - **A drafted prospect's NBA self was free to claim** on waivers and in the rookie draft while his manager decided.
 
-**Not covered:** a prospect who goes undrafted and signs with an NBA team (nothing marks him drafted), and C2C
-leagues: the sweep runs for leagues with a Devy setup only.
+C2C leagues are covered by the same run since 2026-12-24.
+
+**Undrafted signings — BUILT 2026-12-25.** No draft row ever names a player nobody picked, so he stayed a college
+prospect for good and his rights led nowhere. The run now also marks a prospect who is on one of ESPN's NBA team rosters
+as we last stored them (`lib/espn/proRosterSnapshot.ts`), by the same ESPN id he had in college:
+
+- only once the draft that followed his last college season is on file, so nobody still in college is ever marked;
+- only when the names agree; the id finds him and the name can only veto;
+- as `nba_active` with no draft year, never as drafted. Screens say "Signed". A pick linked to him later makes him drafted.
+
+Measured on production 2026-12-25, read only: about 20 undrafted players of the class of 2026 were on NBA rosters that
+week, and the 8 of them found in the committed ESPN college captures all kept their college id. No prospect in the pool
+qualifies yet: all 5,553 are on a 2026-27 college roster. The first real use follows the June 2027 draft.
+
+**Still open:** a team roster is re-read about every day and a quarter, so a signing can take a day or two to show. For
+that long his NBA player can be claimed by another team, as a drafted player's can between the draft and his match.
+Leagues that pair a college league with a pro league on another platform list drafted players only.
 
 ## B-14 — Recruiting ranks keep themselves current — **BUILT 2026-12-24**
 

@@ -1,8 +1,11 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import type { ActivityTradeGrade } from '@/lib/activity/types'
 import { TRADE_LETTER_COLOR, tradeGradeLabel } from '@/lib/activity/tradeGradeLabel'
+import { leagueActivityMessages } from '@/lib/core-app/messages/chatActivity'
+import { messagesFor } from '@/lib/i18n/messages'
 
 /**
  * What has happened across ALL of this user's leagues, each item naming the
@@ -41,11 +44,12 @@ type ActivityItem = {
 
 /** Each team's letter and when it was graded; a withheld grade's reason; or nothing. */
 function TradeGrade({ grade }: { grade: ActivityTradeGrade | null | undefined }) {
-  const label = tradeGradeLabel(grade)
+  const { language } = useOptionalLanguage()
+  const label = tradeGradeLabel(grade, language)
   if (!label) return null
   if (label.kind === 'withheld') return <span className="af-cm-act-grade">{label.line}</span>
   return (
-    <span className="af-cm-act-grade" aria-label="Trade grade for each team">
+    <span className="af-cm-act-grade" aria-label={messagesFor(leagueActivityMessages, language).gradeLabel}>
       {label.chips.map((c) => (
         <span key={c.name} className="af-cm-act-grade-chip">
           {c.name} <b style={{ color: TRADE_LETTER_COLOR[c.letter] }}>{c.letter}</b>
@@ -59,34 +63,44 @@ function TradeGrade({ grade }: { grade: ActivityTradeGrade | null | undefined })
 /** Enough to be useful in a drawer without becoming a page. */
 const LIMIT = 25
 
-const TYPE_LABEL: Record<string, string> = {
-  trade: 'Trade',
-  waiver: 'Waiver',
-  lineup: 'Lineup',
-  message: 'Message',
-  announcement: 'Announcement',
-  injury: 'Injury',
-  standings: 'Standings',
+const TYPES = ['trade', 'waiver', 'lineup', 'message', 'announcement', 'injury', 'standings'] as const
+
+type Words = (typeof leagueActivityMessages)['en']
+
+function typeLabel(type: string, m: Words): string {
+  const known = TYPES.find((t) => t === type)
+  return known ? m[known] : type
 }
 
-function whenLabel(iso: string): string {
+/**
+ * The row's line. The server writes it in English; its own sentences (an injured player across your
+ * rosters, a trade, a roster move) are said in the reader's language, and anybody's words are left alone.
+ */
+function describe(item: ActivityItem, m: Words): string {
+  const injury = item.type === 'injury' ? /^(.+) → (.+) — on (\d+) of your rosters$/.exec(item.description) : null
+  return injury ? m.injuryLine(injury[1]!, injury[2]!, Number(injury[3])) : m.line(item.type, item.description)
+}
+
+function whenLabel(iso: string, m: Words): string {
   const t = Date.parse(iso)
   if (!Number.isFinite(t)) return ''
   const mins = Math.round((Date.now() - t) / 60000)
-  if (mins < 1) return 'just now'
-  if (mins < 60) return `${mins}m ago`
+  if (mins < 1) return m.justNow
+  if (mins < 60) return m.minutes(mins)
   const hours = Math.round(mins / 60)
-  if (hours < 24) return `${hours}h ago`
-  return `${Math.round(hours / 24)}d ago`
+  if (hours < 24) return m.hours(hours)
+  return m.days(Math.round(hours / 24))
 }
 
 function LeagueActivityFeed({ onOpenLeague }: { onOpenLeague?: (leagueId: string) => void }) {
+  const { language } = useOptionalLanguage()
+  const m = messagesFor(leagueActivityMessages, language)
   const [items, setItems] = useState<ActivityItem[] | null>(null)
   const [throttled, setThrottled] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
 
   const load = useCallback(async () => {
-    setError(null)
+    setFailed(false)
     try {
       // No leagueId: this is the cross-league view.
       const res = await fetch(`/api/shared/activity?limit=${LIMIT}`)
@@ -103,7 +117,7 @@ function LeagueActivityFeed({ onOpenLeague }: { onOpenLeague?: (leagueId: string
       setItems(Array.isArray(data.items) ? data.items : [])
     } catch {
       setItems([])
-      setError('Could not load league activity.')
+      setFailed(true)
     }
   }, [])
 
@@ -112,17 +126,14 @@ function LeagueActivityFeed({ onOpenLeague }: { onOpenLeague?: (leagueId: string
   }, [load])
 
   if (items == null) {
-    return <p className="af-cm-loading">Loading league activity…</p>
+    return <p className="af-cm-loading">{m.loading}</p>
   }
 
   if (throttled) {
     return (
       <div className="af-cm-empty">
-        <p className="af-cm-empty-t">Activity is catching up.</p>
-        <p className="af-cm-empty-b">
-          The feed was throttled just now — this is not &ldquo;nothing happened&rdquo;. Try again in
-          a moment.
-        </p>
+        <p className="af-cm-empty-t">{m.throttledTitle}</p>
+        <p className="af-cm-empty-b">{m.throttledBody}</p>
       </div>
     )
   }
@@ -130,11 +141,9 @@ function LeagueActivityFeed({ onOpenLeague }: { onOpenLeague?: (leagueId: string
   if (items.length === 0) {
     return (
       <div className="af-cm-empty">
-        <p className="af-cm-empty-t">No recent activity.</p>
-        <p className="af-cm-empty-b">
-          Trades, waivers and roster moves show up here as they happen in any of your leagues.
-        </p>
-        {error ? <p className="af-cm-error">{error}</p> : null}
+        <p className="af-cm-empty-t">{m.emptyTitle}</p>
+        <p className="af-cm-empty-b">{m.emptyBody}</p>
+        {failed ? <p className="af-cm-error">{m.failed}</p> : null}
       </div>
     )
   }
@@ -146,7 +155,7 @@ function LeagueActivityFeed({ onOpenLeague }: { onOpenLeague?: (leagueId: string
           <>
             <span className="af-cm-act-top">
               <span className="af-cm-act-type" data-type={item.type}>
-                {TYPE_LABEL[item.type] ?? item.type}
+                {typeLabel(item.type, m)}
               </span>
               {/*
                 Named, or explicitly not. Never blank — a nameless row reads as
@@ -158,11 +167,11 @@ function LeagueActivityFeed({ onOpenLeague }: { onOpenLeague?: (leagueId: string
                 (owner screenshot, 2026-11-01); "Your rosters" is what the row is about.
               */}
               <span className="af-cm-act-league">
-                {item.leagueName ?? (item.type === 'injury' ? 'Your rosters' : 'League not identified')}
+                {item.leagueName ?? (item.type === 'injury' ? m.yourRosters : m.noLeague)}
               </span>
-              <span className="af-cm-act-when">{whenLabel(item.timestamp)}</span>
+              <span className="af-cm-act-when">{whenLabel(item.timestamp, m)}</span>
             </span>
-            <span className="af-cm-act-desc">{item.description}</span>
+            <span className="af-cm-act-desc">{describe(item, m)}</span>
             {item.type === 'trade' ? <TradeGrade grade={item.tradeGrade} /> : null}
           </>
         )
@@ -179,7 +188,7 @@ function LeagueActivityFeed({ onOpenLeague }: { onOpenLeague?: (leagueId: string
               <span className="af-cm-act-go" aria-hidden>
                 ›
               </span>
-              <span className="af-cm-sr">Open</span>
+              <span className="af-cm-sr">{m.open}</span>
             </a>
           )
         }
@@ -196,7 +205,7 @@ function LeagueActivityFeed({ onOpenLeague }: { onOpenLeague?: (leagueId: string
               <span className="af-cm-act-go" aria-hidden>
                 ›
               </span>
-              <span className="af-cm-sr">Open league</span>
+              <span className="af-cm-sr">{m.openLeague}</span>
             </button>
           )
         }

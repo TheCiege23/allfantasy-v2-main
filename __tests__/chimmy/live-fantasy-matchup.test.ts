@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
 const h = vi.hoisted(() => ({
@@ -35,7 +35,31 @@ vi.mock('@/lib/core-app/weeklyCapabilities', async (importOriginal) => ({
   nativeWeeklyLeague: (league: { platform: string }) => league.platform === 'allfantasy',
 }))
 
-import { buildLiveFantasyMatchupContext } from '@/lib/chimmy/liveFantasyMatchupGrounding'
+import { liveMatchupText } from '@/lib/chimmy/chimmyShellText'
+import { buildLiveFantasyMatchupContext as build } from '@/lib/chimmy/liveFantasyMatchupGrounding'
+import { hasEnglish } from '../helpers/englishLeft'
+
+/*
+ * The older Chimmy tab shows these lines to a Spanish reader (`liveMatchupText`), so every answer built below is
+ * also read in Spanish: a line added or reworded in the builder without its Spanish fails the test that made it.
+ */
+const built: string[] = []
+async function buildLiveFantasyMatchupContext(args: Parameters<typeof build>[0]) {
+  const out = await build(args)
+  built.push(out)
+  return out
+}
+const WRITTEN_BY_PEOPLE = ['Home Star', 'Away Star', 'Rival', 'Home', 'Mine', 'Other', 'MFL League']
+afterEach(() => {
+  expect(built.length).toBeGreaterThan(0)
+  for (const line of built.splice(0).flatMap((out) => out.split('\n'))) {
+    const spanish = liveMatchupText(line, 'es')
+    // "2. Rival." is a place and a name: the same in both.
+    if (!/^\d+\. [^(—]+\.$/.test(line)) expect(spanish, line).not.toBe(line)
+    expect(hasEnglish(spanish, WRITTEN_BY_PEOPLE), `${line}\n→ ${spanish}`).toBe(false)
+    expect(liveMatchupText(line, 'en')).toBe(line)
+  }
+})
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -312,5 +336,41 @@ describe('selected league live fantasy matchup', () => {
     const out = await buildLiveFantasyMatchupContext({ leagueId: 'L1', userId: 'u1' })
     expect(out).toMatch(/No finalized rotisserie category period/)
     expect(h.standings).not.toHaveBeenCalled()
+  })
+
+  // Every way a category or rotisserie league can have nothing to show (the Spanish check above reads each one).
+  it.each([
+    ['a category league here with no team of yours', { platform: 'allfantasy', settings: { scoring_mode: 'h2h_category' } }, () => h.roster.mockResolvedValue(null), /category matchup data cannot be shown/],
+    ['a category league here with no week yet', { platform: 'allfantasy', settings: { scoring_mode: 'h2h_category' } }, () => h.season.mockResolvedValue(null), /No current scoring week/],
+    ['a category league here with no snapshot', { platform: 'allfantasy', settings: { scoring_mode: 'h2h_category' } }, () => undefined, /No current category matchup snapshot/],
+    ['MFL, which sends team points only', { platform: 'mfl', leagueType: 'categories' }, () => undefined, /MFL schedule/],
+    ['Fleaflicker, which sends no category totals', { platform: 'fleaflicker', leagueType: 'categories' }, () => undefined, /Fleaflicker weekly scoreboard/],
+    ['no pairing this week', { platform: 'yahoo', leagueType: 'categories' }, () => h.board.mockResolvedValue({ leagueBoard: null, eliminationWeeks: [] }), /No current YAHOO category pairing/],
+    ['no stored totals', { platform: 'yahoo', leagueType: 'categories' }, () => undefined, /no 0–0 result is inferred/],
+    ['totals stored without your pairing or a time', { platform: 'espn', leagueType: 'categories' }, () => h.importedCategories.mockResolvedValue({ data: { provider: 'espn', leagueId: 'P1', season: 2026, week: 2, pairs: [] } }), /current pairing in/],
+    ['a rotisserie league here with no team of yours', { platform: 'allfantasy', settings: { scoring_mode: 'roto' } }, () => h.roster.mockResolvedValue(null), /rotisserie rank cannot be attributed safely/],
+    ['a rotisserie league here with no rank of yours', { platform: 'allfantasy', settings: { scoring_mode: 'roto' } }, () => h.rotoPeriod.mockResolvedValue({ week: 3, categoryBreakdown: { teamStats: { pts: 180 } } }), /No verified season-to-date rotisserie rank/],
+    ['an imported rotisserie league with no team of yours', { platform: 'yahoo', settings: { scoring_mode: 'roto' } }, () => undefined, /not uniquely claimed/],
+    ['an imported rotisserie league before any week', { platform: 'yahoo', settings: { scoring_mode: 'roto' } }, () => h.importedTeams.mockResolvedValue([{ claimedByUserId: 'u1', currentRank: 1, pointsFor: 0, wins: 0, losses: 0, ties: 0 }]), /No played provider standings/],
+    ['an imported rotisserie league that ranks everyone but you', { platform: 'yahoo', settings: { scoring_mode: 'roto' } }, () => h.importedTeams.mockResolvedValue([{ claimedByUserId: 'u1', currentRank: null }, { currentRank: 1, pointsFor: 9 }, { currentRank: 2, pointsFor: 8 }]), /rank is not stored/],
+  ] as Array<[string, Record<string, unknown>, () => unknown, RegExp]>)('says so for %s', async (_name, league, arrange, said) => {
+    h.league.mockResolvedValue({ id: 'L1', name: 'Hoops', sport: 'NBA', season: 2026, platformLeagueId: 'P1', leagueType: 'redraft', settings: {}, ...league })
+    arrange()
+    expect(await buildLiveFantasyMatchupContext({ leagueId: 'L1', userId: 'u1' })).toMatch(said)
+  })
+
+  it('the lines only some leagues get: a failed provider read, a missing time, a team with no name', () => {
+    const lines = [
+      ['Current Fleaflicker roto category values could not be verified from the provider.', 'No pudimos confirmar con Fleaflicker los valores por categoría.'],
+      ['No provider refresh time is recorded.', 'No sabemos cuándo se actualizaron estos totales.'],
+      ['No standings refresh time is recorded.', 'No sabemos cuándo se actualizó esta clasificación.'],
+      ['3. Unnamed team — 41.50 category rank points (you).', '3. Equipo sin nombre — 41.50 puntos por categorías (tú).'],
+      ['ERA: you unqualified, opponent 3.20.', 'ERA: tú sin el mínimo, rival 3.20.'],
+      ['Yahoo stat 12: you 1.00, opponent 2.00.', 'Estadística 12 de Yahoo: tú 1.00, rival 2.00.'],
+    ]
+    for (const [english, spanish] of lines) {
+      built.push(english!)
+      expect(liveMatchupText(english!, 'es')).toBe(spanish)
+    }
   })
 })

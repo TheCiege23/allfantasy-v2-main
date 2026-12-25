@@ -33,6 +33,8 @@ import { useState } from 'react'
 import { MessageSquare, Shield, Sparkles } from 'lucide-react'
 
 import LeagueChatPanel from '@/components/chat/LeagueChatPanel'
+import { useMessages } from '@/components/i18n/useMessages'
+import { leagueChatPageMessages } from '@/lib/core-app/messages/leagueChatPage'
 import type { RedraftSportTheme } from '@/lib/league-media/redraftIdentity'
 import type { PinnedMatchupInput } from '@/lib/league-chat/redraftChatEvents'
 import './redraft-chat.css'
@@ -129,6 +131,7 @@ export default function LeagueChatSurface({
   matchup = null,
   guillotine = false,
 }: LeagueChatSurfaceProps) {
+  const m = useMessages(leagueChatPageMessages)
   const [showHostedHelp, setShowHostedHelp] = useState(false)
   const afHosted = isAfHostedPlatform(platform)
 
@@ -153,16 +156,14 @@ export default function LeagueChatSurface({
           <div className="flex items-center gap-2">
             <MessageSquare className="h-5 w-5 text-white/40" aria-hidden />
             <h2 className="text-xl font-black text-white">
-              {label ? `Chat lives on ${label}` : 'Chat lives on your source platform'}
+              {m.livesOn(label)}
             </h2>
           </div>
           <p className="mt-2 text-sm leading-6 text-white/55">
-            {leagueName} was imported, so AllFantasy mirrors it read-only. Your league already chats on{' '}
-            {label ?? 'its own platform'} and messages sent here would never reach them.
+            {m.importedBody(leagueName, label)}
           </p>
           <p className="mt-3 text-sm leading-6 text-white/40">
-            AllFantasy hosts chat for leagues created here. Commissioner broadcasts still reach every AF-hosted league
-            you run.
+            {m.importedNote}
           </p>
         </section>
       </div>
@@ -176,7 +177,7 @@ export default function LeagueChatSurface({
       data-rd-chat={redraftSport ?? undefined}
     >
       <header className="mb-4 flex flex-wrap items-center gap-3">
-        <h2 className={redraftSport ? 'rdc-title text-xl font-black' : 'text-xl font-black text-white'}>League chat</h2>
+        <h2 className={redraftSport ? 'rdc-title text-xl font-black' : 'text-xl font-black text-white'}>{m.chat}</h2>
         <span className="relative inline-flex items-center gap-1.5">
           <span
             className={
@@ -185,27 +186,26 @@ export default function LeagueChatSurface({
                 : 'rounded-md border border-[#ff3d81]/30 bg-[#ff3d81]/10 px-2 py-1 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[#ffb8d1]'
             }
           >
-            AF-hosted
+            {m.hosted}
           </span>
           <button
             type="button"
             onClick={() => setShowHostedHelp((v) => !v)}
             aria-expanded={showHostedHelp}
-            aria-label="What AF-hosted means"
+            aria-label={m.whatHosted}
             className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-white/15 bg-white/5 text-[11px] font-bold text-white/50"
           >
             ?
           </button>
           {showHostedHelp ? (
             <span className="absolute left-0 top-8 z-20 w-72 rounded-xl border border-white/10 bg-[#0a0c1a] p-3 text-xs leading-5 text-white/65 shadow-xl">
-              AllFantasy created and runs this league, so chat, polls and commissioner broadcasts live here. Imported
-              leagues stay read-only and keep chatting on their source platform.
+              {m.hostedHelp}
             </span>
           ) : null}
         </span>
         {teamCount != null && teamCount > 0 ? (
           // Real membership. No online/offline split — see the header note.
-          <span className={redraftSport ? 'rdc-members font-mono text-xs' : 'font-mono text-xs text-white/40'}>{teamCount} members</span>
+          <span className={redraftSport ? 'rdc-members font-mono text-xs' : 'font-mono text-xs text-white/40'}>{m.members(teamCount)}</span>
         ) : null}
       </header>
 
@@ -238,9 +238,9 @@ export default function LeagueChatSurface({
         {/* Below the chat on narrow columns, beside it on very wide ones. */}
         <aside className="flex min-w-0 flex-col gap-3">
           {isCommissioner ? (
-            <Card title="Commissioner" icon={<Shield className="h-3.5 w-3.5 text-[#ffb8d1]" aria-hidden />}>
+            <Card title={m.commissioner} icon={<Shield className="h-3.5 w-3.5 text-[#ffb8d1]" aria-hidden />}>
               <p className="text-[13px] leading-5 text-white/60">
-                Send one announcement to every league you run.
+                {m.commissionerBody}
               </p>
               {/*
                 An entry point into the existing broadcast flow, never a second
@@ -253,7 +253,7 @@ export default function LeagueChatSurface({
                   onClick={onSendEveryone}
                   className="mt-3 w-full rounded-xl border border-[#ff3d81]/30 bg-[#ff3d81]/15 px-3 py-2 text-[13px] font-bold text-[#ffb8d1] transition hover:bg-[#ff3d81]/25"
                 >
-                  Send @everyone
+                  {m.sendEveryoneButton}
                 </button>
               ) : null}
             </Card>
@@ -267,16 +267,14 @@ export default function LeagueChatSurface({
               That disclosure has to sit next to the composer, not in a help doc.
             */}
             <p className="text-[13px] leading-5 text-white/60">
-              Start a line with <span className="font-mono text-cyan-300">@chimmy</span> to ask about a trade or lineup.
-              Only you see the reply.
+              {m.askBefore} <span className="font-mono text-cyan-300">@chimmy</span> {m.askAfter}
             </p>
           </Card>
 
           {importedLeagueCount > 0 ? (
-            <Card title="Chat is AF-only">
+            <Card title={m.afOnly}>
               <p className="text-[13px] leading-5 text-white/50">
-                Your {importedLeagueCount} imported {importedLeagueCount === 1 ? 'league chats' : 'leagues chat'} on
-                their own platform. AllFantasy hosts chat for leagues created here.
+                {m.afOnlyBody(importedLeagueCount)}
               </p>
             </Card>
           ) : null}

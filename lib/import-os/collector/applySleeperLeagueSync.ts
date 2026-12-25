@@ -18,7 +18,8 @@
  * to an AF account) — the raw Sleeper manager id always remains in `Roster.playerData.source_manager_id`.
  */
 import type { Prisma } from '@prisma/client'
-import { resolveSeasonPlacement, seasonPlacementTeamIds } from '@/lib/league-import/seasonPlacement'
+import { resolveSeasonPlacement, seasonPlacementTeamIds, seasonPlacementUpdate } from '@/lib/league-import/seasonPlacement'
+import { championTeamLink } from '@/lib/league-import/championTeamLink'
 import { completedImportSeasonFields } from '@/lib/season-recap/importedSeasonFields'
 import { prisma } from '@/lib/prisma'
 import { syncFantraxRedraftLineups } from './syncFantraxRedraftLineups'
@@ -38,6 +39,7 @@ import {
 import { buildCanonicalImportBundle } from '@/lib/league-import/canonicalImportNormalizer'
 import { guillotinePlayoffColumnPatch } from '@/lib/league-import/guillotineNoPlayoffs'
 import { isDynastyForWrite } from '@/lib/league-import/leagueTypeWrite'
+import { trySaveIdentityMappings } from '@/lib/league-import/identityMappingStore'
 import type { ApplyScopeResult, SleeperSyncScope } from './types'
 import { persistLiveTrades } from './persistLiveTrades'
 import { planImportedChops } from './importedChops'
@@ -266,6 +268,10 @@ async function applyLeagueState(
     })
   }
   await prisma.league.update({ where: { id: leagueId }, data })
+  // Players added since the import. This used to refresh only the copy in `settings`, so the table fell behind.
+  if (!(await trySaveIdentityMappings(leagueId, normalized.identity_mappings))) {
+    out.notes.push('league_state: identity mappings not saved; the next refresh sends them again')
+  }
   const after = await prisma.league.findUnique({
     where: { id: leagueId },
     select: {
@@ -304,7 +310,10 @@ async function applyLeagueState(
       championName: nameForTeamId(placementIds.championTeamId ?? undefined),
       runnerUpName: nameForTeamId(placementIds.runnerUpTeamId ?? undefined),
     })
-    const completed = completedImportSeasonFields(normalized, placementIds)
+    const completed = {
+      ...completedImportSeasonFields(normalized, placementIds),
+      ...(await championTeamLink(leagueId, normalized)),
+    }
     await prisma.leagueSeason.upsert({
       where: { leagueId_season: { leagueId, season: seasonYear } } as never,
       create: {
@@ -319,7 +328,7 @@ async function applyLeagueState(
       },
       update: {
         platformLeagueId: normalized.source.source_league_id,
-        ...placement,
+        ...seasonPlacementUpdate(normalized.league.status, placement),
         ...completed,
         teamCount: normalized.rosters.length || normalized.league.leagueSize,
         scoringFormat: normalized.scoring?.scoring_format ?? null,
