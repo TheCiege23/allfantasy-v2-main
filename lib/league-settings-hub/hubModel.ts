@@ -261,6 +261,9 @@ export type HubGroup = { key: string; label: string; rows: HubRow[] }
 export type HubSettingsPayload = {
   userRole?: string | null
   canEdit?: boolean
+  hasAfCommissionerSub?: boolean
+  /** The skin the league wears, whichever importer's copy it was picked on (lib/league/leagueCustomSkinStore.ts). */
+  pickedLeagueSkin?: string | null
   settingsSnapshot?: Record<string, unknown> | null
   league?: Record<string, unknown> & {
     id?: string

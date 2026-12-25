@@ -160,3 +160,27 @@ describe('the legacy Sleeper sync finds a team by its team id', () => {
     expect(h.rosterCreate.mock.calls[0][0].data.playerData).toMatchObject({ source_team_id: '7' })
   })
 })
+
+describe('the legacy Sleeper sync keeps what AllFantasy stored on the league', () => {
+  it('carries the picked skin and the dues tracker through a re-sync, and drops stale platform keys', async () => {
+    h.leagueFindFirst.mockResolvedValue({
+      id: 'L1',
+      leagueVariant: null,
+      settings: { af_league_skin: 'deep-space', dues_tracker: { amount: 100 }, a_rule_sleeper_removed: true },
+    })
+
+    await syncSleeperLeague('999', 'u1')
+
+    // The row is only as good as what was read: without `settings` in the select there is nothing to carry.
+    expect(h.leagueFindFirst.mock.calls[0][0].select.settings).toBe(true)
+    const written = h.leagueUpdate.mock.calls[0][0].data.settings
+    expect(written.af_league_skin).toBe('deep-space')
+    expect(written.dues_tracker).toEqual({ amount: 100 })
+    expect(written).not.toHaveProperty('a_rule_sleeper_removed')
+  })
+
+  it('a first sync writes no skin', async () => {
+    await syncSleeperLeague('999', 'u1')
+    expect(h.leagueCreate.mock.calls[0][0].data.settings).not.toHaveProperty('af_league_skin')
+  })
+})

@@ -39,6 +39,7 @@ import { readUrgencyLeagueIds } from '@/lib/core-app/urgencyBadges'
 import { getLeaguePreferences } from '@/lib/core-app/leaguePreferencesStore'
 import { resolveViewerPersonalSkin } from '@/lib/league/personalSkinStore'
 import { storedFantraxPeriod } from '@/lib/league-import/fantrax/fantraxSeasonCalendar'
+import { getPickedLeagueSkin } from '@/lib/league/leagueCustomSkinStore'
 import { fantraxSourceLeagueIds, linkableSourceLeagueId } from '@/lib/league-links/resolveSourceLinkForLeague'
 import { imageOf, type Dash34LeagueRow } from '@/lib/core-app/dash34'
 import { getLeagueTypeMedia, resolveLeagueCardTypeKey } from '@/lib/league-media/leagueTypeMedia'
@@ -529,7 +530,11 @@ export default async function LeaguePage(
           : null,
       ])
       // The viewer's own skin (AF Pro). The plan is checked only when a skin is saved, so most loads add no query.
-      const viewerPersonalSkin = await resolveViewerPersonalSkin(userId, userProfile?.corePreferences)
+      // The commissioner's pick comes with it: an imported league has one copy per importer, and the pick is on theirs.
+      const [viewerPersonalSkin, pickedLeagueSkin] = await Promise.all([
+        resolveViewerPersonalSkin(userId, userProfile?.corePreferences),
+        getPickedLeagueSkin(league),
+      ])
       const keeperSelection = keeperSeason?.keeperSelectionSession
       // The deadline can pass before the keeper lock job clears the league's active flag.
       const keeperSelectionOpen = keeperSelection?.status === 'open' && !isKeeperDeadlinePassed(keeperSelection.deadline)
@@ -603,6 +608,7 @@ export default async function LeaguePage(
             currentSleeperUserId={currentSleeperUserId}
             discordConnected={Boolean(userProfile?.discordUserId)}
             viewerPersonalSkin={viewerPersonalSkin}
+            pickedLeagueSkin={pickedLeagueSkin}
             zombieChimmyPrefill={zombieChimmyPrefill}
             dispersalDraftInProgress={dispersalDraftInProgress}
             seasonSnapshot={seasonSnapshot}

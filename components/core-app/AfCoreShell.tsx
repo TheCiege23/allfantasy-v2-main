@@ -131,7 +131,9 @@ import '@/components/core-app/af-core-redraft.css'
 import '@/components/core-app/af-core-dynasty.css'
 import '@/components/core-app/af-core-personal-skin.css'
 import { LEAGUE_CUSTOM_SKIN_COPY, type LeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
-import { resolveHomeSkin } from '@/lib/league/personalSkin'
+import { resolveHomeSkin, resolveShownSkin } from '@/lib/league/personalSkin'
+import type { CoreShellLeagueLook } from '@/lib/core-app/coreShellLeagueLook'
+import { CoreLeagueSkinBanner, CoreLeagueSkinFrame } from './CoreLeagueSkin'
 import { useLeagueSkinsHidden } from '@/hooks/useLeagueSkinsHidden'
 import '@/components/core-app/af-survivor-theme.css'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
@@ -422,8 +424,15 @@ type AfCoreShellProps = {
    * The viewer's own skin (AF Pro, already plan-checked on the server; lib/league/personalSkin.ts).
    * Stamped on the root as `data-personal-skin` on a home view only, which is all
    * components/core-app/af-core-personal-skin.css needs. Null or absent keeps the default look.
+   * With a league open it is that league's skin instead, unless the commissioner picked one (`leagueLook`).
    */
   personalSkin?: LeagueCustomSkin | null
+  /**
+   * The open `?league=`'s type look, art and commissioner-picked skin (lib/core-app/coreShellLeagueLook.ts).
+   * Shown as on /league/[id]: the pick, then the viewer's own skin, and neither while "Show league skins" is
+   * off on this device. Absent on every page with no league open.
+   */
+  leagueLook?: CoreShellLeagueLook | null
   /**
    * Where the open imported league's lineup is changed (lib/core-app/shellLineupHandoff.ts): the
    * platform's verified lineup screen, else its league page, else null. The Updates menu turns its
@@ -2347,10 +2356,15 @@ function AfCoreShell(incoming: AfCoreShellProps) {
     hidden: skinsHidden,
     personalSkin: props.personalSkin,
     active,
-    hasLeagueLook: Boolean(props.leagueTheme || props.redraftSport || props.dynastyEra),
+    hasLeagueLook: Boolean(props.leagueLook || props.leagueTheme || props.redraftSport || props.dynastyEra),
   })
+  /* The open league's skin: one rule for every page a league opens on (lib/league/personalSkin.ts). */
+  const leagueSkin = props.leagueLook
+    ? resolveShownSkin({ hidden: skinsHidden, leagueSkin: props.leagueLook.picked, personalSkin: props.personalSkin })
+    : null
 
   return (
+    <CoreLeagueSkinFrame look={props.leagueLook} skin={leagueSkin}>
     <div
       className="af-core af-shell"
       data-home-view={!props.leagueTheme && ['home', 'my-leagues', 'portfolio', 'players', 'notifications', 'commissioner'].includes(active) ? active : undefined}
@@ -3363,6 +3377,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
             one remembering.
           */}
           <GeoRestrictionNotice />
+          {/* The league's own art, wearing the skin. Only on the league's overview and only while a skin shows. */}
+          {leagueSkin && props.leagueLook && active === 'home' ? <CoreLeagueSkinBanner look={props.leagueLook} /> : null}
           {props.leagueActions}
           {/*
             Game-day nudge, in the shell for the same reason the notice above is: every
@@ -3863,6 +3879,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
         />
       ) : null}
     </div>
+    </CoreLeagueSkinFrame>
   )
 }
 
