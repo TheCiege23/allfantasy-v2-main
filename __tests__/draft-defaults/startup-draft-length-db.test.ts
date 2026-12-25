@@ -269,7 +269,12 @@ describe.runIf(enabled)('Devy and C2C startup drafts are as long as the roster t
       expect(snapshot, `school ${s}`).not.toBeNull()
       await storeEspnNcaabRosterSnapshot(prisma, snapshot!)
     }
-    expect((await materializeNcaabRosterPool(prisma, { now, deadlineAt: Date.now() + 60_000 })).created).toBe(SCHOOLS * PER_SCHOOL)
+    // The import adds at most 100 players a run and carries on from there the next time, so run it until all are in.
+    let created = 0
+    for (let run = 0; run < 5 && created < SCHOOLS * PER_SCHOOL; run++) {
+      created += (await materializeNcaabRosterPool(prisma, { now, deadlineAt: Date.now() + 60_000 })).created
+    }
+    expect(created).toBe(SCHOOLS * PER_SCHOOL)
   }
 
   /** Every pick by the clock's own auto-pick. A refused pick stops the draft, as it would in the room. */
