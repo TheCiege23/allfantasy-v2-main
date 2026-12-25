@@ -57,6 +57,10 @@ export const myLeaguesGuideMessages = defineMessages({
     predraftBlurb: 'Nothing to do until the draft. Draft HQ has the date and your pick.',
     quietTitle: 'Everything else',
     quietBlurb: 'Season over, or no roster yet.',
+    // League health on a league you run: the words the hub uses for the same bands (lib/league-health/healthAlerts).
+    healthGood: 'Healthy', healthWarn: 'Worth watching', healthBad: 'Needs attention',
+    healthOutOf: 'out of 100',
+    healthUp: (n: number) => `up ${n} since the last score`, healthDown: (n: number) => `down ${n} since the last score`,
     // Card reasons
     startersOut: (n: number) => `${n} ${plural(n, 'starter', 'starters')} out`,
     startersQuestionable: (n: number) => `${n} ${plural(n, 'starter', 'starters')} questionable`,
@@ -124,6 +128,9 @@ export const myLeaguesGuideMessages = defineMessages({
     predraftBlurb: 'Nada que hacer hasta el draft. Draft HQ tiene la fecha y tu turno.',
     quietTitle: 'Todo lo demás',
     quietBlurb: 'Temporada terminada o sin plantilla todavía.',
+    healthGood: 'Buena', healthWarn: 'Para vigilar', healthBad: 'Necesita atención',
+    healthOutOf: 'de 100',
+    healthUp: (n: number) => `sube ${n} desde la última puntuación`, healthDown: (n: number) => `baja ${n} desde la última puntuación`,
     startersOut: (n: number) => `${n} ${pluralEs(n, 'titular baja', 'titulares baja')}`,
     startersQuestionable: (n: number) => `${n} ${pluralEs(n, 'titular en duda', 'titulares en duda')}`,
     playersHurt: (n: number) => `${n} ${pluralEs(n, 'jugador lesionado', 'jugadores lesionados')}`,

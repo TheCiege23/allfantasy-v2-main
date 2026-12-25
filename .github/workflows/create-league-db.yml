@@ -33,6 +33,11 @@ on:
       - 'lib/waiver-wire/faabBudget*.ts'
       - 'lib/waiver-wire/settings-service.ts'
       - 'lib/king-of-the-hill/**'
+      - 'lib/league-health/**'
+      - 'lib/core-app/attachLeagueHealth.ts'
+      - 'lib/commissioner-hub/activityRules.ts'
+      - 'lib/core-app/commissioner/memberActivityReads.ts'
+      - '__tests__/league-health/imported-health-points-db.test.ts'
       - 'app/api/leagues/**/king-of-the-hill/**'
       - 'lib/redraft/offseason/**'
       - 'lib/devy/**'
@@ -81,6 +86,8 @@ jobs:
         run: npx vitest run --hookTimeout=180000 --testTimeout=60000 __tests__/create-league-v2/create-every-format-db.test.ts
       - name: A typed FAAB budget up to $1,000,000 in every format that bids, saved at create and in settings
         run: npx vitest run --hookTimeout=180000 --testTimeout=60000 __tests__/waiver-wire/faab-budget-db.test.ts
+      - name: The weekly health score of an imported league, from its synced moves to the My Leagues badge
+        run: npx vitest run --hookTimeout=180000 --testTimeout=180000 __tests__/league-health/imported-health-points-db.test.ts
       - name: King of the Hill in every sport on both bases, and the commissioner's settings on it
         run: npx vitest run --hookTimeout=180000 --testTimeout=120000 __tests__/king-of-the-hill/koth-create-db.test.ts
       - name: King of the Hill seasons from the draft to the champion and into next season

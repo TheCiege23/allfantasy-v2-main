@@ -53,6 +53,7 @@ import { balanceChart, engagementChart, scoringChart, type HubChart } from './co
 import { RECIPES, RECIPES_SEND_TOGGLE, readRecipeSettings, recipeCatalogEntry, type RecipeKey } from './commissioner/recipes'
 import { readChimmySpeaksUp } from '@/lib/league-chat/chimmyIdentity'
 import {
+  importedActivityCounts,
   memberActivityFromReads,
   quietManagerNames,
   staleActivityReason,
@@ -665,10 +666,8 @@ export async function getCommissionerHub(input: {
     })
     .catch(() => [])
   const activityReadsPromise = readMemberActivityInputs(leagueId, native)
-  const importedActivity = native ? undefined : Promise.all([teamsRead, activityReadsPromise]).then(([teams, reads]) => {
-    const activity = memberActivityFromReads(reads, teams, now, MANAGER_INACTIVE_AFTER_DAYS, language)
-    return activity.available ? { active: activity.data.active, inactive: activity.data.inactive } : null
-  })
+  const importedActivity = native ? undefined : Promise.all([teamsRead, activityReadsPromise]).then(([teams, reads]) =>
+    importedActivityCounts(reads, teams, now, MANAGER_INACTIVE_AFTER_DAYS, language))
 
   const [
     teams,

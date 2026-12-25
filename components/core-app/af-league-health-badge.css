@@ -1,0 +1,42 @@
+/*
+ * League health badge (LeagueHealthBadge.tsx, 2026-12-25). Tokens only: the light-mode clamp rewrites bare colours.
+ * `--lhb` is the tone; everything else is drawn from it, so light and dark need no second set.
+ */
+.af-lhb {
+  --lhb: var(--good);
+  --lhb-soft: var(--good-soft, rgba(34, 197, 94, 0.14));
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  padding: 3px 10px 3px 6px;
+  border: 1px solid color-mix(in srgb, var(--lhb) 42%, transparent);
+  border-radius: 999px;
+  background: var(--lhb-soft);
+  color: var(--lhb);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.af-lhb[data-tone='warn'] { --lhb: var(--warn); --lhb-soft: var(--warn-soft, rgba(251, 191, 36, 0.14)); }
+.af-lhb[data-tone='bad'] { --lhb: var(--bad); --lhb-soft: var(--bad-soft, rgba(239, 68, 68, 0.14)); }
+.af-lhb-seen { display: inline-flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.af-lhb-num { font-weight: 800; font-variant-numeric: tabular-nums; }
+.af-lhb-ring { flex: none; }
+.af-lhb-track { stroke: color-mix(in srgb, var(--lhb) 26%, transparent); }
+.af-lhb-fill { stroke: var(--lhb); }
+.af-lhb-change { font-variant-numeric: tabular-nums; }
+.af-lhb-word { display: none; font-weight: 600; }
+.af-lhb-word::before { content: '· '; }
+/* Heard, not seen: the same facts as one sentence. */
+.af-lhb-spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (min-width: 720px) {
+  .af-lhb-word { display: inline; }
+}

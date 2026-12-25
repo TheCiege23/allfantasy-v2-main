@@ -129,6 +129,8 @@ export type CommissionerLeagueHealthSnapshot = {
     disputeCount: number
     unresolvedDisputes: number
     departureSignals: number
+    /** Teams whose manager's activity was read. 0 = nobody's was, so "0 active" is not a finding. */
+    managersMeasured?: number
   }
   /**
    * PARTICIPATION — how many managers are still playing, and how deeply (6.1 step A).
@@ -815,6 +817,7 @@ export function buildCommissionerHealthSnapshot(
       disputeCount: healthInput.disputeCount,
       unresolvedDisputes: healthInput.unresolvedDisputes,
       departureSignals: healthInput.departureSignals ?? 0,
+      managersMeasured: healthInput.managerActivityTeamCount,
     },
     fairnessScore: health.fairnessScore,
     sustainabilityScore: health.sustainabilityScore,

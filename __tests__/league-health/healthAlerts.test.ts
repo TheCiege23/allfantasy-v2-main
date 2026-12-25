@@ -194,4 +194,11 @@ describe('wiring', () => {
     expect(src).toMatch(/const healthAlerts = await runLeagueHealthAlerts\(\{ leagueId \}\)\.catch\(/)
     expect(src).toMatch(/healthAlertsSent: r\.healthAlerts\.alerted/)
   })
+
+  it('then scores imported leagues, last, in the time that is left, and a failure there never takes the job down', () => {
+    const src = readFileSync(resolve(process.cwd(), 'app/api/cron/commissioner-workspace-refresh/route.ts'), 'utf8')
+    expect(src).toMatch(/const importedHealth = await recordImportedHealthPoints\(\{\s*leagueId,\s*budgetMs: Math\.min\(60_000, 230_000 - \(Date\.now\(\) - startedAt\)\),\s*\}\)\.catch\(/)
+    expect(src.indexOf('await recordImportedHealthPoints(')).toBeGreaterThan(src.indexOf('await runWeeklyCommishDigests('))
+    expect(src).toMatch(/importedHealthScored: r\.importedHealth\.scored/)
+  })
 })

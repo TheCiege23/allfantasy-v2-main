@@ -261,6 +261,11 @@ describe('carryAfOwnedLeagueSettings', () => {
     expect(TEMPLATE_SETTINGS_BLACKLIST.has(LEAGUE_CUSTOM_SKIN_SETTINGS_KEY)).toBe(true)
   })
 
+  it('keeps the weekly health scores, so a refresh does not take the badge off My Leagues', () => {
+    const health_history = [{ at: '2026-12-20T08:40:00.000Z', score: 71, rules: 2 }]
+    expect(carryAfOwnedLeagueSettings({ health_history, playoff_teams: 4 }, { playoff_teams: 6 })).toEqual({ health_history, playoff_teams: 6 })
+  })
+
   it('never mutates its inputs', () => {
     const current = structuredClone(EXISTING_SETTINGS)
     const fresh = { conceptRules: { extensions: { aliasTags: ['x'] } } }

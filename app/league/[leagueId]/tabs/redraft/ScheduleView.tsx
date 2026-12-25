@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { RedraftScheduleClient } from '@/lib/redraft/client'
 import { buildScheduleCalendar, type CalendarCell } from '@/lib/league-media/redraftScheduleCalendar'
 import '../redraft-tailwind-tabs.css'
@@ -43,11 +43,11 @@ export function ScheduleView({
   totalWeeks?: number | null
   tradeDeadlineWeek?: number | null
 }) {
-  const [selectedWeek, setSelectedWeek] = useState<number>(schedule?.currentWeek || 1)
-
-  useEffect(() => {
-    setSelectedWeek(schedule?.currentWeek || 1)
-  }, [schedule?.currentWeek])
+  const currentWeek = schedule?.currentWeek || 1
+  // The week the reader picked, until the season moves on. Not an effect that sets the current week after the view
+  // appears: that undid a tap made in between.
+  const [picked, setPicked] = useState<{ week: number; during: number } | null>(null)
+  const selectedWeek = picked?.during === currentWeek ? picked.week : currentWeek
 
   const visibleWeek = useMemo(() => {
     if (!schedule?.weeks.length) return null
@@ -127,7 +127,7 @@ export function ScheduleView({
               data-championship={cell.championship ? 'true' : undefined}
               data-testid={`redraft-schedule-cal-week-${cell.week}`}
               disabled={!cell.selectable}
-              onClick={() => setSelectedWeek(cell.week)}
+              onClick={() => setPicked({ week: cell.week, during: currentWeek })}
               aria-pressed={cell.selectable ? cell.week === visibleWeek?.week : undefined}
               aria-label={`W${cell.week}${tag ? `, ${tag.spoken}` : ''}`}
             >
