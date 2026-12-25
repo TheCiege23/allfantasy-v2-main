@@ -76,7 +76,8 @@
   color: var(--text2, #cfc6ea); font: inherit; font-size: 13px; font-weight: 800; line-height: 1.2; cursor: pointer; text-decoration: none;
 }
 .wn-btn:hover { background: var(--chip, rgba(167, 139, 250, 0.1)); }
-.wn-btn--primary { background: var(--accent, #a78bfa); border-color: var(--accent, #a78bfa); color: var(--accent-ink, #0d0819); }
+/* Two classes on purpose: `.nl-workspace a { color: inherit }` outranks one, and put near-white text on the accent. */
+.wn-btn.wn-btn--primary { background: var(--accent, #a78bfa); border-color: var(--accent, #a78bfa); color: var(--accent-ink, #0d0819); }
 .wn-btn--primary:hover { background: color-mix(in srgb, var(--accent, #a78bfa) 88%, white); }
 .wn-btn:focus-visible, .wn-icon-btn:focus-visible, .wn-link-btn:focus-visible { outline: 2px solid var(--accent, #a78bfa); outline-offset: 3px; }
 .wn-icon-btn {

@@ -504,7 +504,7 @@ const IDP = lifecycleGuide('idp', 'IDP', {
  * so every action button opens the HOST, never a tab here, and every line says so.
  *
  * ⚠ PHASES ARE THE PROVIDER'S OWN STATUS, AND ONLY WHEN IT SENT ONE. Sleeper reports
- * pre_draft / drafting / in_season / complete; several providers report nothing, which must not read
+ * pre_draft / drafting / in_season / post_season / complete; several providers report nothing, which must not read
  * as "getting ready" in the middle of a season — that is the `unknown` phase. No week number either:
  * an imported season's current week defaults to 1 (canonicalSeasonMaterialization).
  */
@@ -550,6 +550,14 @@ const IMPORTED: FormatGuide = {
       actorMessage: 'Set your lineup on {platform} before your players lock. AllFantasy picks it up on the next sync.',
       commissionerMessage: 'The season is running on {platform}. League Health here flags anything that needs you.',
       memberMessage: 'Set your lineup on {platform} before your players lock.',
+      action: { href: '{hostLineupUrl}', external: true, label: 'Set my lineup on {platform}' },
+    },
+    playoffs: {
+      title: 'The playoffs are on',
+      actor: 'everyone',
+      actorMessage: 'If you made the playoffs, set your lineup on {platform} before your players lock.',
+      commissionerMessage: 'The playoffs are running on {platform}. AllFantasy picks up the results on the next sync.',
+      memberMessage: 'If you made the playoffs, set your lineup on {platform} before your players lock.',
       action: { href: '{hostLineupUrl}', external: true, label: 'Set my lineup on {platform}' },
     },
     complete: {

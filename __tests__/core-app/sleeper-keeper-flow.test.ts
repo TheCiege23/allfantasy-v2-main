@@ -43,6 +43,8 @@ describe('Sleeper keeper league landing', () => {
     const league = { ...base, status: 'in_season', lifecycleState: 'pre_draft', settings: settings('2027-08-17T18:00:00Z') }
     expect(resolveSleeperKeeperFlow(league, now)?.landing).toBe('matchup')
     expect(resolveSleeperKeeperFlow({ ...league, status: 'complete' }, now)?.landing).toBe('matchup')
+    // Sleeper's word for the playoffs. It used to read as Setup, so 41 keeper leagues opened on Draft HQ or Keepers.
+    expect(resolveSleeperKeeperFlow({ ...league, status: 'post_season' }, now)?.landing).toBe('matchup')
   })
 
   it('supports the raw settings already on file for older imports', () => {
