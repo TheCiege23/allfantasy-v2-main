@@ -13,6 +13,8 @@ import {
   resolveFoundingOfferView,
   type LaunchOfferView,
 } from '@/lib/monetization/foundingMember'
+import { hasNeverSubscribed } from '@/lib/monetization/freeTrialEligibility'
+import { getHolidaySale, saleIsForNewSubscribers } from '@/lib/monetization/holidaySale'
 
 type Env = Record<string, string | undefined>
 
@@ -53,9 +55,15 @@ export async function resolveLaunchOfferForViewer(
   const now = opts.now ?? new Date()
   const signedIn = typeof userId === 'string' && userId.trim() !== ''
   const accountCreatedAt = signedIn && getFoundingCouponId(env) ? await readAccountCreatedAt(userId) : null
-  return buildLaunchOfferView({
+  const view = buildLaunchOfferView({
     now,
     env,
     founding: resolveFoundingOfferView({ signedIn, accountCreatedAt, now, env }),
   })
+  // The New Year sale is for accounts that never subscribed; anyone else must not be shown its price.
+  const sale = signedIn ? getHolidaySale(now) : null
+  if (sale && saleIsForNewSubscribers(sale) && !(await hasNeverSubscribed(userId as string))) {
+    return { ...view, pastSubscriber: true }
+  }
+  return view
 }

@@ -14,7 +14,7 @@ import {
   type StripeCheckoutPurchaseType,
 } from "@/lib/monetization/StripeCheckoutLinkRegistry"
 import { getFoundingCouponId } from "@/lib/monetization/foundingMember"
-import { getHolidaySale, holidaySaleCouponSpec, type HolidaySaleView } from "@/lib/monetization/holidaySale"
+import { getHolidaySale, holidaySaleCouponSpec, saleCovers, saleForViewer, type HolidaySaleView } from "@/lib/monetization/holidaySale"
 
 export type StripeCheckoutSessionResult = {
   url: string
@@ -22,7 +22,7 @@ export type StripeCheckoutSessionResult = {
   purchaseType: StripeCheckoutPurchaseType
   /** The founding-member coupon rode this session (see lib/monetization/foundingMember.ts). */
   foundingDiscountApplied: boolean
-  /** The Black Friday / Cyber Monday coupon rode this session (lib/monetization/holidaySale.ts). */
+  /** A holiday-sale coupon (Black Friday or New Year) rode this session (lib/monetization/holidaySale.ts). */
   holidaySaleApplied: boolean
 }
 
@@ -74,6 +74,8 @@ export async function buildStripeCheckoutSessionForSku(input: {
    * decides eligibility; this builder decides whether the coupon may ride THIS session.
    */
   foundingMember?: boolean | null
+  /** The buyer has, or once had, a subscription: no New Year sale (new subscribers only). */
+  pastSubscriber?: boolean | null
   /** Which surface sent the buyer (upgradeEntrySource.ts) — rides the session's metadata to the webhook. */
   entrySource?: string | null
   /**
@@ -192,9 +194,23 @@ export async function buildStripeCheckoutSessionForSku(input: {
    * NOT a typed sponsor code worth more — the buyer always gets the bigger one. A Partner Code buyer
    * keeps their `partnerCodeId` metadata, so the commissioner is still credited.
    */
-  const sale: HolidaySaleView | null =
-    item.type === "subscription" && mode === "subscription" && (item.interval === "month" || item.interval === "year")
-      ? getHolidaySale(input.now ?? new Date())
+  const runningSale: HolidaySaleView | null =
+    item.type === "subscription" && mode === "subscription" 
+      ? saleForViewer(getHolidaySale(input.now ?? new Date()), {
+          foundingMember: Boolean(foundingCouponId),
+          pastSubscriber: input.pastSubscriber === true,
+        })
+      : null
+  /*
+   * The New Year sale (25% off 2 monthly payments) covers monthly plans only, for accounts that never
+   * subscribed, and gives way to founding pricing, which is worth more over the year (saleForViewer).
+   * Black Friday covered both intervals and every buyer.
+   */
+  const sale =
+    runningSale &&
+    (item.interval === "month" || item.interval === "year") &&
+    saleCovers(runningSale, item.interval)
+      ? runningSale
       : null
   const saleBeatsSponsor = sale && !(couponCode && percentOff > sale.percentOff)
   let holidaySaleApplied = false
@@ -213,7 +229,7 @@ export async function buildStripeCheckoutSessionForSku(input: {
   if (saleCouponId) {
     params.discounts = [{ coupon: saleCouponId }]
     holidaySaleApplied = true
-    metadata.holidaySale = "bf2026"
+    metadata.holidaySale = sale!.id
     if (params.subscription_data) params.subscription_data.metadata = { ...metadata }
   } else if (couponCode && percentOff > 0) {
     const couponId = await ensureStripeSponsorCoupon(stripe, couponCode, percentOff)
@@ -284,7 +300,7 @@ export async function ensureHolidaySaleCoupon(
   try {
     const created = await stripe.coupons.create({
       ...spec,
-      metadata: { af_holiday_sale: "bf2026" },
+      metadata: { af_holiday_sale: sale.id },
     })
     return created.id
   } catch (error: any) {

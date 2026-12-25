@@ -91,7 +91,7 @@ export function HomeUpgradeAsk({
   price: string | null
 }) {
   const m = useMessages(homeGlanceMessages)
-  const sale = useHolidaySale()
+  const sale = useHolidaySale(launchOffer)
   /*
    * Read once mounted: whether this is the Android app (a Trusted Web Activity) — the sale strip hides
    * itself there, so the sale must not win and leave a lone "Not now" — and, through it, whether the
