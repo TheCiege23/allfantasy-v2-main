@@ -10,12 +10,14 @@ import { prisma } from '@/lib/prisma'
 import { getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-template-payload'
 import {
   computeDraftRoundsFromSlots,
+  computeProStartupDraftCapacity,
   computeStartupDraftCapacity,
   formatCountsTaxiAndDevy,
   startupTaxiSlotCount,
   type DraftRoundsBreakdown,
 } from '@/lib/draft/draftSettingsPolicy'
 import { startupTaxiExtraRounds } from '@/lib/taxi/startupTaxiRounds'
+import { proDraftOfTwoIsNext } from '@/lib/draft-defaults/startupCollegeDraft'
 
 export type ComputedDraftRounds = DraftRoundsBreakdown & { countsTaxiAndDevy: boolean }
 
@@ -55,8 +57,12 @@ export async function getComputedDraftRounds(leagueId: string): Promise<Computed
   const taxiRounds = countsTaxiAndDevy
     ? startupTaxiExtraRounds({ settings: league.settings, leagueType: league.leagueType, isDynasty: league.isDynasty, taxiSlots: startupTaxiSlotCount(payload.template.slots) })
     : 0
+  // The pro half of a two-draft Devy or C2C startup leaves the college spots to the college draft.
+  const capacity = proDraftOfTwoIsNext(league.settings)
+    ? computeProStartupDraftCapacity(payload.template.slots)
+    : computeStartupDraftCapacity(payload.template.slots)
   const rounds = countsTaxiAndDevy
-    ? Math.max(1, Math.min(breakdown.rounds, computeStartupDraftCapacity(payload.template.slots) + taxiRounds))
+    ? Math.max(1, Math.min(breakdown.rounds, capacity + taxiRounds))
     : breakdown.rounds
   return { ...breakdown, rounds, countsTaxiAndDevy }
 }

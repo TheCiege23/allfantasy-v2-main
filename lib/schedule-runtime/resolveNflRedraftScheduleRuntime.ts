@@ -20,7 +20,7 @@ import {
   type ScheduleRuntimeMatchupInput,
   type ScheduleRuntimeTeamInput,
 } from './canonicalScheduleRuntime'
-import { runsStandardWeeklySeason } from '@/lib/season-week/standardSeasonScope'
+import { runsStandardWeeklySeason, weeklySeasonFormat } from '@/lib/season-week/standardSeasonScope'
 import { ensureDailySportSeasonStart } from '@/lib/season-week/deriveDailySportSeasonStart'
 import { lastWeekOfPlayoffRound } from '@/lib/playoff-runtime/playoffRoundWeeks'
 import { logAction } from '@/server/services/auditService'
@@ -266,7 +266,9 @@ export async function resolveNflRedraftScheduleRuntime(input: {
   // Any season-capable sport running a standard weekly season — not only NFL redraft, which
   // left every keeper, dynasty and best-ball league (and every NHL/NCAAB one) on week 1 forever.
   // The reason code keeps its name for its consumers; it now means "format not covered".
-  const standard = runsStandardWeeklySeason(rules.general.sport, rules.general.format, season.season)
+  // The variant decides over the saved type: a league taken over as Zombie is still saved as redraft.
+  const format = weeklySeasonFormat(rules.general)
+  const standard = runsStandardWeeklySeason(rules.general.sport, format, season.season)
   if (!standard && !input.includeOwnWeekFormats) return { ok: false, reason: 'not_nfl_redraft' }
   if (standard && !season.rosters.length) return { ok: false, reason: 'rosters_unavailable' }
 
@@ -274,7 +276,7 @@ export async function resolveNflRedraftScheduleRuntime(input: {
   const persistedMatchups = imported ? imported.matchups : season.schedule.map(toScheduleMatchupInput)
   // 🛑 Without stored matchups the state builder makes up a round robin, which this format does not play.
   if (!standard && !(season.rosters.length && persistedMatchups.length)) {
-    return { ok: false, reason: 'not_nfl_redraft', format: String(rules.general.format), sport: String(rules.general.sport) }
+    return { ok: false, reason: 'not_nfl_redraft', format, sport: String(rules.general.sport) }
   }
 
   const { teams, divisionRivalsTwice } = await buildTeamsForRedraftRosters(season.leagueId, season.rosters as RedraftRosterRow[])
@@ -394,7 +396,7 @@ export async function generateNflRedraftScheduleForSeason(input: {
   if (String(rules.general.sport).toUpperCase() === 'SOCCER') {
     await ensureDailySportSeasonStart('SOCCER', season.season, { db: prisma }).catch(() => null)
   }
-  if (!runsStandardWeeklySeason(rules.general.sport, rules.general.format, season.season)) {
+  if (!runsStandardWeeklySeason(rules.general.sport, weeklySeasonFormat(rules.general), season.season)) {
     return { ok: false, code: 'NOT_NFL_REDRAFT', message: "This league's format schedules its own weeks; a head-to-head schedule can't be generated for it." }
   }
   if (season.rosters.length < 2) {

@@ -17,6 +17,7 @@
 
 import { readOutbreakReport } from '@/lib/zombie/outbreakReport'
 import { CHAT_THREAD_GROUP_MS } from '@/lib/chat-core/chat-timestamps'
+import { chatListMessages } from '@/lib/core-app/messages/chatList'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 
 type ChatLayoutMessage = {
@@ -55,13 +56,13 @@ function sameCalendarDay(a: Date, b: Date): boolean {
  * ⚠ A bare weekday past six days names no particular day — the same trap
  * `chat-timestamps.ts` records — so older days always carry the date.
  */
-export function dayLabel(value: string, now: Date = new Date()): string {
+export function dayLabel(value: string, now: Date = new Date(), words: { today: string; yesterday: string } = chatListMessages.en): string {
   const d = toDate(value)
   if (!d) return ''
-  if (sameCalendarDay(d, now)) return 'Today'
+  if (sameCalendarDay(d, now)) return words.today
   const yesterday = new Date(now)
   yesterday.setDate(now.getDate() - 1)
-  if (sameCalendarDay(d, yesterday)) return 'Yesterday'
+  if (sameCalendarDay(d, yesterday)) return words.yesterday
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const days = Math.round((startOfToday - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / 86_400_000)
   if (days > 0 && days < 7) return d.toLocaleDateString(getAppIntlLocale(), { weekday: 'long' })
@@ -99,6 +100,7 @@ export function layoutMessages<M extends ChatLayoutMessage>(
   messages: M[],
   viewerId: string | null | undefined,
   now: Date = new Date(),
+  words: { today: string; yesterday: string } = chatListMessages.en,
 ): Array<ChatLayoutItem<M>> {
   const out: Array<ChatLayoutItem<M>> = []
   let lastDay: string | null = null
@@ -108,7 +110,7 @@ export function layoutMessages<M extends ChatLayoutMessage>(
     if (d) {
       const key = dayKey(d)
       if (key !== lastDay) {
-        out.push({ kind: 'day', key: `day-${key}`, label: dayLabel(m.createdAt, now) })
+        out.push({ kind: 'day', key: `day-${key}`, label: dayLabel(m.createdAt, now, words) })
         lastDay = key
       }
     }
@@ -240,6 +242,7 @@ export function describeReactors(
   ids: string[],
   viewerId: string | null | undefined,
   nameFor: (userId: string) => string | null,
+  words: Pick<typeof chatListMessages.en, 'you' | 'and' | 'others'> = chatListMessages.en,
 ): { names: string[]; others: number; text: string } {
   const names: string[] = []
   let others = 0
@@ -248,7 +251,7 @@ export function describeReactors(
     if (seen.has(id)) continue
     seen.add(id)
     if (viewerId && id === viewerId) {
-      names.unshift('You')
+      names.unshift(words.you)
       continue
     }
     const n = nameFor(id)
@@ -256,12 +259,12 @@ export function describeReactors(
     else others += 1
   }
   const parts = [...names]
-  if (others > 0) parts.push(`${others} ${others === 1 ? 'other' : 'others'}`)
+  if (others > 0) parts.push(words.others(others))
   const text =
     parts.length === 0
       ? ''
       : parts.length === 1
         ? parts[0]!
-        : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+        : `${parts.slice(0, -1).join(', ')} ${words.and} ${parts[parts.length - 1]}`
   return { names, others, text }
 }

@@ -10,7 +10,6 @@ import {
   splitAt,
   summarizeErrors,
 } from '@/lib/trade-market/learnedMarketBacktest'
-import { priorPickValue } from '@/lib/trade-market/pickMarketLearner'
 
 /**
  * The trade-learning backtest (owner's call, 2026-11-22): fit on the earlier trades, then ask which grade predicts what
@@ -84,17 +83,17 @@ describe('need', () => {
 })
 
 describe('picks', () => {
-  // Next-draft firsts really sell at 1.25× the curve, before and after the cutoff.
-  const prior = priorPickValue('1:0')
+  // Firsts with a list price of 2,900 really sell at 1.25× it, before and after the cutoff.
+  const list = 2900
   const trade = (i: number, at: (i: number) => Date, tag: string, mult: number) => ({
-    obs: { transactionId: `${tag}${i}`, net: { '1:0': 1 }, y: prior * mult * wobble(i), size: prior * mult * 2 + prior, weight: 1 },
+    obs: { transactionId: `${tag}${i}`, net: { 1: list }, y: list * mult * wobble(i), size: list * mult * 2 + list, weight: 1 },
     tradeDate: at(i),
   })
 
   it('a real pick premium makes the learned grade closer on later trades', () => {
     const all = [...Array.from({ length: 80 }, (_, i) => trade(i, before, 'a', 1.25)), ...Array.from({ length: 30 }, (_, i) => trade(i, after, 'b', 1.25))]
     const r = backtestPicks('DYNASTY:SUPERFLEX', all, CUTOFF)
-    const row = r.rows.find((x) => x.row === '1:0')!
+    const row = r.rows.find((x) => x.row === 'round 1')!
     expect(row.trainPct!).toBeGreaterThan(10)
     expect(row.testTrades).toBe(30)
     expect(row.learned.meanError!).toBeLessThan(row.plain.meanError!)
@@ -105,5 +104,13 @@ describe('picks', () => {
     const all = [...Array.from({ length: 80 }, (_, i) => trade(i, before, 'a', 1.3)), ...Array.from({ length: 30 }, (_, i) => trade(i, after, 'b', 0.75))]
     const r = backtestPicks('DYNASTY:SUPERFLEX', all, CUTOFF)
     expect(r.overall.improvementPct!).toBeLessThan(0)
+  })
+
+  it('🛑 "plain" is the list price the grade uses: when managers pay the list, the learned grade cannot look better than it', () => {
+    const all = [...Array.from({ length: 80 }, (_, i) => trade(i, before, 'a', 1)), ...Array.from({ length: 40 }, (_, i) => trade(i, after, 'b', 1))]
+    const r = backtestPicks('DYNASTY:SUPERFLEX', all, CUTOFF)
+    // Against the retired curve (950) this same market scored the learned price about three times closer.
+    expect(r.overall.plain.meanError!).toBeLessThan(0.01)
+    expect(Math.abs(r.overall.plain.meanError! - r.overall.learned.meanError!)).toBeLessThan(0.002)
   })
 })

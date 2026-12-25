@@ -7,7 +7,7 @@
  * settings link is gone. The commissioner's devy tools stay.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { DevyHome } from '@/components/devy/DevyHome'
 
 vi.mock('next/link', () => ({ default: ({ children, ...props }: any) => <a {...props}>{children}</a> }))
@@ -36,7 +36,7 @@ beforeEach(() => {
     json: async () => (String(url).includes('/devy/summary') ? current : { eligible: [], seasonYear: 2026, config: null, overrides: [] }),
   })))
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.history.replaceState(null, '', '/') })
 
 describe('Devy home, lower half', () => {
   it('one draft section: phase and status in the Draft Center, one "Go to Draft"', async () => {
@@ -69,5 +69,31 @@ describe('Devy home, lower half', () => {
     })))
     render(<DevyHome leagueId="l" />)
     expect(await screen.findByText('Ready to promote')).toBeTruthy()
+  })
+  // The "ready to promote" notice links to ?promote=<rights id> (lib/devy/lifecycle/promotionNotices.ts).
+  const stashed = (state: string) => ({
+    rightsId: 'r1', devyPlayerId: 'd1', name: 'Cooper Flagg', position: 'F', school: 'Duke', classLabel: null, draftEligibleYear: 2026,
+    state, declared: true, production: null, promotionEligible: state === 'PROMOTION_ELIGIBLE', promotedProPlayerId: 'p1',
+  })
+  const withStash = (state: string) => ({ ...summary(1), my: { rosterId: 'r', proRosterCount: 24, stash: [stashed(state)], pipeline: [] } }) as never
+  it('the notice link opens his Promote button, and Back leaves the reader on the devy home', async () => {
+    current = withStash('PROMOTION_ELIGIBLE')
+    window.history.replaceState(null, '', '/league/l?view=devy&promote=r1')
+    render(<DevyHome leagueId="l" />)
+    expect(await screen.findByRole('heading', { name: 'Promote Cooper Flagg?' })).toBeTruthy()
+    expect((screen.getByRole('button', { name: /^Promote/ }) as HTMLButtonElement).disabled).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the devy home' }))
+    expect(await screen.findByRole('heading', { name: 'Draft Center' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Promote Cooper Flagg?' })).toBeNull()
+  })
+  it('an old link, for a player already promoted or no longer his, just opens the devy home', async () => {
+    for (const [state, id] of [['PROMOTED_TO_PRO', 'r1'], ['PROMOTION_ELIGIBLE', 'someone-else']] as const) {
+      current = withStash(state)
+      window.history.replaceState(null, '', `/league/l?view=devy&promote=${id}`)
+      render(<DevyHome leagueId="l" />)
+      expect(await screen.findByRole('heading', { name: 'Draft Center' })).toBeTruthy()
+      expect(screen.queryByTestId('devy-promotion-moment')).toBeNull()
+      cleanup()
+    }
   })
 })

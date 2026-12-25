@@ -329,7 +329,18 @@ export async function createCanonicalLeagueInTransaction(
   const managerCount = foundationDefaults.managerCount
   const draftSettings = foundationDefaults.draftSettings
   const dynastySetup = formatId === 'dynasty' ? body.conceptSetup ?? {} : {}
-  const draftRounds = readNumber(dynastySetup, 'startupRosterDepth', readNumber(draftSettings, 'rounds', draftDefaults.rounds_default))
+  /*
+   * One merged startup draft instead of a pro draft then a college draft. NBA Devy's merged draft is its pro rounds
+   * plus one college-only round per DEVY seat, so both fill exactly; counted here, before anything stores a round count.
+   */
+  const devySeats = readNumber((foundationDefaults.devyConfig ?? {}) as Record<string, unknown>, 'devySlotCount', sport === 'NBA' ? DEFAULT_DEVY_SLOTS_NBA : 4)
+  const mergedDevyRounds = formatId === 'devy' && sport === 'NBA' ? devySeats : 0
+  const startupSetup = (body.conceptSetup ?? {}) as Record<string, unknown>
+  const mergedStartup = startupSetup.mergedCollegeDraft === true || startupSetup.startupFormat === 'merged'
+  const draftRounds =
+    readNumber(dynastySetup, 'startupRosterDepth', readNumber(draftSettings, 'rounds', draftDefaults.rounds_default)) +
+    (mergedStartup ? mergedDevyRounds : 0)
+  if (mergedStartup && mergedDevyRounds > 0) foundationDefaults.draftSettings.rounds = draftRounds
   if (formatId === 'dynasty') {
     const roster = resolveDynastyCreationRoster(sport, dynastySetup, body.scoringPreset)
     Object.assign(foundationDefaults.rosterSettings, {
@@ -468,6 +479,7 @@ export async function createCanonicalLeagueInTransaction(
     draft_third_round_reversal: thirdRoundReversal,
     draft_reversal_round: reversalRound,
     draftSettings: { ...engine.settingsSnapshot.draftSettings, rounds: draftRounds, thirdRoundReversal },
+    ...(mergedStartup && mergedDevyRounds > 0 ? { draft_rounds: draftRounds } : {}),
     // Owner's decision, 2026-11-24: a new NFL devy league's college lineup scores, as its own college season
     // (lib/c2c/collegeLineupLeague.ts). A league made before this stays stash-only until its commissioner opts in.
     ...(formatId === 'devy' && sport === 'NFL' ? { [DEVY_COLLEGE_SCORING_KEY]: separateCollege } : {}),
@@ -1538,15 +1550,14 @@ export async function createCanonicalLeagueInTransaction(
           c2cConfig: (draftSettings.c2cConfig as Record<string, unknown> | null | undefined) ?? null,
           collegeDraftRounds:
             formatId === 'devy'
-              ? readNumber((foundationDefaults.devyConfig ?? {}) as Record<string, unknown>, 'devySlotCount', sport === 'NBA' ? DEFAULT_DEVY_SLOTS_NBA : 4)
+              ? devySeats
               : readNumber(
                   ((foundationDefaults as unknown as Record<string, unknown>).c2cSettings ?? {}) as Record<string, unknown>,
                   'collegeDraftRounds',
                   6,
                 ),
-          merged:
-            ((body.conceptSetup ?? {}) as Record<string, unknown>).mergedCollegeDraft === true ||
-            ((body.conceptSetup ?? {}) as Record<string, unknown>).startupFormat === 'merged',
+          mergedDevyRounds,
+          merged: mergedStartup,
         })
       : null
   if (startupPlan) {

@@ -2,6 +2,8 @@
 
 import React from 'react'
 
+import { useMessages } from '@/components/i18n/useMessages'
+import { chatComposerMessages } from '@/lib/core-app/messages/chatComposer'
 import type { MentionSuggestion } from '@/lib/chat-core/useMentionAutocomplete'
 
 type Props = {
@@ -11,13 +13,14 @@ type Props = {
 }
 
 export function MentionAutocomplete({ suggestions, onSelect, onDismiss }: Props) {
+  const words = useMessages(chatComposerMessages)
   if (!suggestions.length) return null
 
   return (
     <div
       className="max-h-48 overflow-y-auto border-b border-white/[0.06] px-2 py-1.5"
       role="listbox"
-      aria-label="Mention suggestions"
+      aria-label={words.mentions}
     >
       {suggestions.map((s) => (
         <button
@@ -35,13 +38,13 @@ export function MentionAutocomplete({ suggestions, onSelect, onDismiss }: Props)
           <div>
             <span className="text-[12px] font-semibold text-white/90">{s.label}</span>
             {s.description ? (
-              <span className="ml-1.5 text-[11px] text-white/45">{s.description}</span>
+              <span className="ml-1.5 text-[11px] text-white/45">{s.type === '@username' ? s.description : words.mentionNote(s.description)}</span>
             ) : null}
           </div>
         </button>
       ))}
       <button type="button" className="sr-only" onClick={onDismiss}>
-        dismiss
+        {words.dismiss}
       </button>
     </div>
   )

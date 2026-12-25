@@ -1,6 +1,9 @@
 import type { OptimizerPlayer } from '@/lib/chimmy/lineupOptimizerGrounding'
+import { messagesFor } from '@/lib/i18n/messages'
 import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import { lineupCheckHref, type LeagueLineupCheck, type LineupIssue, type ScheduledGame } from './lineupCheck'
+import { timedAlertMessages } from './timedAlertMessages'
+import { weeklyCheckMessages } from './weeklyCheckMessages'
 
 /**
  * CHIMMY'S SLATE LOCK CHECK — a lineup check before EVERY slate locks, not just Sunday's (2026-10-08).
@@ -82,7 +85,7 @@ function slateClock(slate: Date): string {
   return `${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }).format(slate)} ET`
 }
 
-type SlateLockMessage = { title: string; body: string; actionHref: string }
+type SlateLockMessage = { title: string; body: string; actionHref: string; actionLabel: string; smsBody: string }
 
 const BODY_MAX = 280
 
@@ -94,11 +97,6 @@ function shortName(name: string): string {
 function who(p: OptimizerPlayer): string {
   const bits = [p.position, p.team].filter(Boolean).join(', ')
   return bits ? `${p.name} (${bits})` : p.name
-}
-
-function names(ps: readonly OptimizerPlayer[]): string {
-  const list = ps.map(who)
-  return list.length <= 1 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`
 }
 
 /**
@@ -118,30 +116,24 @@ function names(ps: readonly OptimizerPlayer[]): string {
  */
 type SlateIssueLine = { text: string; partial: boolean }
 
-export function slateIssueLine(issue: LineupIssue, inSlate: (p: OptimizerPlayer) => boolean): SlateIssueLine | null {
+export function slateIssueLine(issue: LineupIssue, inSlate: (p: OptimizerPlayer) => boolean, language?: string): SlateIssueLine | null {
+  const m = messagesFor(timedAlertMessages, language)
+  const weekly = messagesFor(weeklyCheckMessages, language)
   if (issue.kind === 'empty_slots') {
-    return { text: issue.count === 1 ? 'A starting spot is empty.' : `${issue.count} starting spots are empty.`, partial: false }
+    return { text: weekly.emptySpots(issue.count), partial: false }
   }
   if (issue.kind === 'no_projection') {
-    return {
-      text:
-        issue.reason === 'bye'
-          ? `${who(issue.player)} is starting but is on a bye.`
-          : `${who(issue.player)} is starting but is not on a team — released or unsigned.`,
-      partial: false,
-    }
+    return { text: issue.reason === 'bye' ? m.onBye(who(issue.player)) : weekly.noTeam(who(issue.player)), partial: false }
   }
   if (issue.kind === 'ruled_out') return null
   const start = issue.start.filter(inSlate)
   const bench = issue.bench.filter(inSlate)
   if (start.length === 0 && bench.length === 0) return null
   const rest = issue.start.length + issue.bench.length - start.length - bench.length
-  const moves = [start.length ? `start ${names(start)}` : null, bench.length ? `bench ${names(bench)}` : null]
-    .filter(Boolean)
-    .join(' and ')
-  const said = `${moves.charAt(0).toUpperCase()}${moves.slice(1)}`
+  const names = (ps: readonly OptimizerPlayer[]) => (ps.length ? weekly.list(ps.map(who)) : null)
+  const said = m.moves(names(start), names(bench))
   if (rest > 0) return { text: `${said}.`, partial: true }
-  return { text: issue.gain != null ? `${said} (+${issue.gain.toFixed(1)} projected pts).` : `${said}.`, partial: false }
+  return { text: issue.gain != null ? `${said}${weekly.gain(issue.gain.toFixed(1))}.` : `${said}.`, partial: false }
 }
 
 /**
@@ -153,16 +145,16 @@ export function slateIssueLine(issue: LineupIssue, inSlate: (p: OptimizerPlayer)
  * mid-name. The note has reserved room so it is never the part that gets cut, and it is said only
  * when a league actually SHOWN has a partial swap.
  */
-function slateLockBody(lines: ReadonlyArray<{ leagueName: string; said: SlateIssueLine[] }>): string {
+function slateLockBody(lines: ReadonlyArray<{ leagueName: string; said: SlateIssueLine[] }>, m: typeof timedAlertMessages.en): string {
   const rendered = lines.map((l) => ({
     text: `${shortName(l.leagueName)}: ${l.said.map((s) => s.text).join(' ')}`,
     partial: l.said.some((s) => s.partial),
   }))
   const tailFor = (kept: typeof rendered): string | null => {
     const n = kept.filter((r) => r.partial).length
-    return n === 0 ? null : n === 1 ? 'The rest of that swap can wait for later games.' : 'The rest of those swaps can wait for later games.'
+    return n === 0 ? null : n === 1 ? m.laterOne : m.laterMany
   }
-  const more = (k: number): string | null => (k === 0 ? null : `+${k} more ${k === 1 ? 'league' : 'leagues'}.`)
+  const more = (k: number): string | null => (k === 0 ? null : m.moreLeagues(k))
   const assemble = (parts: Array<string | null>): string => parts.filter((p): p is string => Boolean(p)).join('\n')
 
   for (let k = rendered.length; k >= 1; k--) {
@@ -183,10 +175,13 @@ export function renderSlateLock(
   slate: Date,
   now: Date,
   inSlate: (p: OptimizerPlayer) => boolean,
+  /** The reader's language; English without one. */
+  language?: string,
 ): SlateLockMessage | null {
+  const m = messagesFor(timedAlertMessages, language)
   const lines: Array<{ leagueId: string; leagueName: string; said: SlateIssueLine[]; fixes: number }> = []
   for (const l of found) {
-    const said = l.issues.map((i) => slateIssueLine(i, inSlate)).filter((t): t is SlateIssueLine => Boolean(t))
+    const said = l.issues.map((i) => slateIssueLine(i, inSlate, language)).filter((t): t is SlateIssueLine => Boolean(t))
     if (said.length === 0) continue
     const fixes = l.issues.reduce((n, i) => n + (i.kind === 'empty_slots' ? i.count : i.kind === 'ruled_out' ? 0 : 1), 0)
     lines.push({ leagueId: l.leagueId, leagueName: l.leagueName, said, fixes })
@@ -194,11 +189,12 @@ export function renderSlateLock(
   if (lines.length === 0) return null
   const fixes = lines.reduce((n, l) => n + l.fixes, 0)
   const mins = Math.max(1, Math.round((slate.getTime() - now.getTime()) / 60_000))
-  const what = `${fixes} ${fixes === 1 ? 'fix' : 'fixes'}`
-  const where = lines.length === 1 ? `in ${shortName(lines[0]!.leagueName)}` : `across ${lines.length} leagues`
+  const where = lines.length === 1 ? m.lockIn(shortName(lines[0]!.leagueName)) : m.lockAcross(lines.length)
   return {
-    title: `Lineups lock in ${mins} min (${slateClock(slate)}): ${what} ${where}`,
-    body: slateLockBody(lines),
-    actionHref: lineupCheckHref(lines[0]!.leagueId),
+    title: m.lockTitle(mins, slateClock(slate), fixes, where),
+    body: slateLockBody(lines, m),
+    actionHref: lineupCheckHref(lines[0]!.leagueId, 'lineup_check', language),
+    actionLabel: m.askChimmy,
+    smsBody: m.lockSms,
   }
 }

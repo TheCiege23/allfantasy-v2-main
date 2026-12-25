@@ -138,8 +138,13 @@ describe('the unread list', () => {
 
     listOk = false
     render(drawer({ initialTab: 'dms', unreadPlaces: [DM, RECAP] }))
-    await screen.findByText("Couldn't load your messages.")
-    expect(rows()).toEqual(['Sam, DM, 1 unread, You up?', 'Work League, League, 1 unread, Week 15 recap'])
+    // Read at the very moment the panel says so: the list may not be a step behind it.
+    let atOnce: Array<string | null> = []
+    await waitFor(() => {
+      screen.getByText("Couldn't load your messages.")
+      if (atOnce.length === 0) atOnce = rows()
+    })
+    expect(atOnce).toEqual(['Sam, DM, 1 unread, You up?', 'Work League, League, 1 unread, Week 15 recap'])
   })
 
   it('shows three and offers the rest; after one is opened, one row and the rest', () => {

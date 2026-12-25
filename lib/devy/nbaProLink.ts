@@ -18,6 +18,7 @@
  */
 import type { PrismaClient } from '@prisma/client'
 import { playerNamesAgree } from '@/lib/player-identity/externalIdNamespace'
+import { C2C_LIFECYCLE_STATE } from '@/lib/merged-devy-c2c/types'
 import { DEVY_LIFECYCLE_STATE } from './types'
 
 export const NCAAB_PROSPECT_ID_PREFIX = 'espn:ncaab:'
@@ -65,6 +66,7 @@ export async function resolveNbaProLinks(
 
 /** Rights a team still holds over a player who is not on its pro roster yet. */
 const HELD_STATES: string[] = [
+  C2C_LIFECYCLE_STATE.COLLEGE_ACTIVE,
   DEVY_LIFECYCLE_STATE.NCAA_DEVY_ACTIVE,
   DEVY_LIFECYCLE_STATE.NCAA_DEVY_TAXI,
   DEVY_LIFECYCLE_STATE.NCAA_DEVY_LOCKED,

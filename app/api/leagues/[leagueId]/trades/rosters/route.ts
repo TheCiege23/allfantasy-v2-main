@@ -23,7 +23,7 @@ import { getFantasyCalcValuesDbFirst, readFantasyCalcValuesFromDb } from '@/lib/
 import { baseChartLookup } from '@/lib/trade-value/leagueBaseChart'
 import { fantasyCalcSettingsForChart, LARGE_LEAGUE_PICK_THRESHOLD } from '@/lib/fantasycalc-profile-capture'
 import { marketContextFor } from '@/lib/trade-intel/marketContext'
-import { priceLeagueTradePick } from '@/lib/trade-value-console/leagueTradePricing'
+import { loadPickSlotProjection, priceLeagueTradePick } from '@/lib/trade-value-console/leagueTradePricing'
 import { pickPreviewKey, type TradePickPreviewBook } from '@/lib/trade-value-console/pickPreview'
 import { loadLeaguePlayerMetrics } from '@/lib/af-projections/leaguePlayerMetrics'
 import { loadWaiverPoolEnrichment } from '@/lib/waiver-wire/waiverPoolEnrichment'
@@ -198,6 +198,11 @@ export type TradeableRosterPick = {
   proposable?: boolean
   /** The team the pick originally belonged to, when that is not this roster. */
   fromTeam?: string | null
+  /**
+   * Whose pick it is, own picks included: the id the grade's draft order, its ownership check and its counters all use.
+   * Absent for a pick this league's inventory does not track by team.
+   */
+  originalRosterId?: string
 }
 export type TradeableRoster = {
   rosterId: string
@@ -352,6 +357,8 @@ export async function GET(
           select: {
             name: true,
             season: true,
+            // The provider's league status dates the next draft (`loadPickSlotProjection`).
+            status: true,
             platformLeagueId: true,
             sport: true,
             platform: true,
@@ -723,6 +730,7 @@ export async function GET(
               unpricedReason: null,
               proposable: false,
               fromTeam: p.fromTeamName,
+              originalRosterId: p.originalTeamId,
             }),
           ),
           ...(nativePicksByRoster.get(r.id) ?? []).map((p): TradeableRosterPick => {
@@ -738,6 +746,7 @@ export async function GET(
               unpricedReason: null,
               proposable: true,
               fromTeam,
+              originalRosterId: p.originalTeamId,
             }
           }),
           ...(redraftPicksByRoster.get(r.id) ?? []).map((p): TradeableRosterPick => {
@@ -818,7 +827,7 @@ export async function GET(
 
   const rosterIds = [...new Set(result.flatMap((r) => r.players.map((p) => p.id)).filter(Boolean))]
   const stockIds = league?.sport === 'NFL' && platform === 'sleeper' ? rosterIds.filter(id => resolvedForLeague.has(id)) : []
-  const [stock, form, metrics, loadedMarketRows] = await Promise.all([
+  const [stock, form, metrics, loadedMarketRows, pickSlots] = await Promise.all([
     stockIds.length ? resolvePlayerStock(stockIds, { format: valueBook.format, qbFormat: valueBook.qbFormat }).catch(() => new Map()) : new Map(),
     // Outside the NFL the arrow is recent FORM under this league's scoring (no market history exists there).
     league?.sport !== 'NFL' && rosterIds.length
@@ -828,6 +837,10 @@ export async function GET(
     league?.sport === 'NFL' ? (largeLeagueRookiePicks
       ? readFantasyCalcValuesFromDb(chartSettings, { allowStale: false }).then(row => row.players)
       : getFantasyCalcValuesDbFirst(chartSettings, { maxStaleMs: 1000 * 60 * 60 * 2 })).catch(() => null) : null,
+    // Where each team's next-draft picks are projected to land: the read the grade itself makes.
+    league?.sport === 'NFL' && chartIsDynasty && league.season
+      ? (async () => loadPickSlotProjection({ leagueId, settings: league.settings, season: league.season, status: league.status }))().catch(() => null)
+      : null,
   ])
   const projectionWeek = metrics?.week != null ? { week: metrics.week, season: metrics.season } : null
   const metricByRosterId = new Map(metrics?.rows.map(row => [row.rosterPlayerId, row]))
@@ -835,10 +848,10 @@ export async function GET(
   // A player AllFantasy has too few recent trades for shows the chart price his grade will use.
   const chartPrice = baseChartLookup(marketRows)
   const pickPreviewBook: TradePickPreviewBook = { leagueId, values: {} }
-  const requestedPicks = new Map<string, { year: number; round: number }>()
-  const rememberPick = (year: number, round: number) => {
+  const requestedPicks = new Map<string, { year: number; round: number; originalRosterId?: string }>()
+  const rememberPick = (year: number, round: number, originalRosterId?: string) => {
     if (Number.isInteger(year) && Number.isInteger(round) && round > 0) {
-      requestedPicks.set(pickPreviewKey(year, round), { year, round })
+      requestedPicks.set(pickPreviewKey(year, round, originalRosterId), { year, round, ...(originalRosterId ? { originalRosterId } : {}) })
     }
   }
   const calendarYear = new Date().getFullYear()
@@ -848,7 +861,10 @@ export async function GET(
   }
   for (const roster of result) {
     for (const pick of roster.picks) {
-      if (pick.round != null) rememberPick(pick.season ?? calendarYear, pick.round)
+      if (pick.round == null) continue
+      rememberPick(pick.season ?? calendarYear, pick.round)
+      // The next draft's picks follow their team's projected finish, in this list as in the grade.
+      if (pick.originalRosterId && pick.season === pickSlots?.draftYear) rememberPick(pick.season, pick.round, pick.originalRosterId)
     }
   }
   const pickPricing = {
@@ -856,6 +872,7 @@ export async function GET(
     nflCtx: { asOfDate: new Date().toISOString().slice(0, 10),
       isSuperFlex: chartSettings.numQbs === 2, numTeams: chartTeams, fantasyCalcPlayers: marketRows,
       largeLeagueRookiePicks },
+    pickSlots,
   }
   // The pricer's own reason for a pick it refuses (no market in this format), so the preview does not
   // call a pick with no market "could not be loaded".
@@ -878,7 +895,8 @@ export async function GET(
   }))
   for (const roster of result) {
     for (const pick of roster.picks) {
-      const key = pickPreviewKey(pick.season ?? calendarYear, pick.round ?? 0)
+      const teamKey = pickPreviewKey(pick.season ?? calendarYear, pick.round ?? 0, pick.originalRosterId)
+      const key = teamKey in pickPreviewBook.values ? teamKey : pickPreviewKey(pick.season ?? calendarYear, pick.round ?? 0)
       pick.value = pick.round != null ? pickPreviewBook.values[key] ?? null : null
       if (pick.value == null && !pick.unpricedReason) {
         pick.unpricedReason = (pick.round != null ? pickRefusals.get(key) : undefined)

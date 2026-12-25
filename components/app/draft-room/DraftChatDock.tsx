@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronUp, ChevronDown } from 'lucide-react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { draftChatMessages } from '@/lib/draft-room/draftChatMessages'
 import { cn } from '@/lib/utils'
 import { DraftChatPanel, type DraftChatPanelProps } from '@/components/app/draft-room/DraftChatPanel'
 
@@ -17,6 +19,7 @@ interface DraftChatDockProps extends DraftChatPanelProps {
 const CHAT_EXPANDED_KEY = 'af:draft-chat-expanded'
 
 export function DraftChatDock({ unreadCount = 0, collapsible = true, ...chatProps }: DraftChatDockProps) {
+  const words = useMessages(draftChatMessages)
   const [expanded, setExpanded] = useState(true)
   const [mounted, setMounted] = useState(false)
 
@@ -78,7 +81,7 @@ export function DraftChatDock({ unreadCount = 0, collapsible = true, ...chatProp
         type="button"
         onClick={toggleExpanded}
         aria-expanded={expanded}
-        aria-label={expanded ? 'Collapse chat' : 'Expand chat'}
+        aria-label={expanded ? words.collapse : words.expand}
         data-testid="draft-chat-dock-toggle"
         className={cn(
           'flex items-center justify-between',
@@ -92,7 +95,7 @@ export function DraftChatDock({ unreadCount = 0, collapsible = true, ...chatProp
         )}
       >
         <div className="flex items-center gap-2">
-          <span>CHAT</span>
+          <span>{words.dock}</span>
           {unreadCount > 0 && !expanded && (
             <span className="ml-2 px-2 py-0.5 bg-red-500/20 text-red-300 text-xs rounded-full border border-red-500/30">
               {unreadCount}

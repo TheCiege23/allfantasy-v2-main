@@ -68,9 +68,12 @@ const row = {
 const chart = new Map([['wr-x', 3300], ['qb-x', 3000]])
 const meta = new Map([['wr-x', { position: 'WR' }], ['qb-x', { position: 'QB' }]])
 
+/** The chart's list price for each pick on the day, as `pickListPrice.ts` reads it. */
+const listPrice = () => 950
+
 describe('reading one trade', () => {
   it('each buyer\'s need at what it bought, from its own roster before the trade', () => {
-    const obs = needObservationsFor(row as never, chart, meta, null, { faabBudget: 100 }, 0.7)
+    const obs = needObservationsFor(row as never, chart, meta, null, { faabBudget: 100 }, 0.7, listPrice)
     if (!Array.isArray(obs)) throw new Error(obs)
     // Roster 3 (two QBs in superflex) bought a quarterback, paying 3300 for 3000.
     expect(obs[0]).toMatchObject({ position: 'QB', need: 'short', weight: 0.7 })
@@ -82,16 +85,18 @@ describe('reading one trade', () => {
 
   it('slots from the league\'s roster positions when the context has none; says why when it cannot read one', () => {
     const noSlots = { ...snapshot, starterSlots: null, league: { roster_positions: ['QB', 'SUPER_FLEX', 'WR', 'WR', 'WR', 'BN'] } }
-    const obs = needObservationsFor({ ...row, contextSnapshot: noSlots } as never, chart, meta, null, { faabBudget: 100 }, 1)
+    const obs = needObservationsFor({ ...row, contextSnapshot: noSlots } as never, chart, meta, null, { faabBudget: 100 }, 1, listPrice)
     if (!Array.isArray(obs)) throw new Error(obs)
     expect(obs[0]).toMatchObject({ position: 'QB', need: 'short' })
-    const r = (over: Record<string, unknown>) => needObservationsFor({ ...row, ...over } as never, chart, meta, null, { faabBudget: 100 }, 1)
+    const r = (over: Record<string, unknown>) => needObservationsFor({ ...row, ...over } as never, chart, meta, null, { faabBudget: 100 }, 1, listPrice)
     expect(r({ contextSnapshot: { ...snapshot, starterSlots: null } })).toBe('no_slots')
     expect(r({ contextSnapshot: null })).toBe('no_context')
     expect(r({ playersReceived: ['nobody'] })).toBe('unpriced_player')
     // Four firsts riding along on BOTH sides: neither package is mostly one position.
     const firsts = [{ season: 2027, round: 1 }, { season: 2027, round: 1 }, { season: 2028, round: 1 }, { season: 2028, round: 1 }]
     expect(r({ picksReceived: firsts, picksGiven: firsts })).toBe('not_one_position')
+    // A pick the chart does not price: the trade is not used, whatever else is in it.
+    expect(needObservationsFor({ ...row, picksReceived: firsts } as never, chart, meta, null, { faabBudget: 100 }, 1, () => null)).toBe('unpriced_player')
   })
 })
 

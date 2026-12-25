@@ -55,10 +55,12 @@ const row = {
 }
 const chart = new Map([['young', 1000], ['vet', 2500]])
 const meta = new Map([['young', { age: 23 }], ['vet', { age: 29 }]])
+/** The chart's list price for each pick on the day, as `pickListPrice.ts` reads it. */
+const listPrice = (p: { season: number }) => (p.season === 2027 ? 950 : 800)
 
 describe('reading one trade', () => {
   it('each side: who bought, what they bought, what they paid on that day\'s chart', () => {
-    const obs = postureObservationsFor(row as never, chart, meta, null, { faabBudget: 100 }, 0.8, NOW)
+    const obs = postureObservationsFor(row as never, chart, meta, null, { faabBudget: 100 }, 0.8, NOW, listPrice)
     if (!Array.isArray(obs)) throw new Error(obs)
     // Roster 3 bought a veteran for 1000 + a 950 first: paid 1950 for 2500.
     expect(obs[0]).toMatchObject({ buyer: 'contend', bought: 'veteran', weight: 0.8 })
@@ -69,14 +71,24 @@ describe('reading one trade', () => {
 
   it('the rebuilder\'s side counts when its package is one kind', () => {
     const picksOnly = { ...row, playersGiven: [], picksGiven: [{ season: 2027, round: 1 }, { season: 2028, round: 1 }] }
-    const obs = postureObservationsFor(picksOnly as never, chart, meta, null, { faabBudget: 100 }, 1, NOW)
+    const obs = postureObservationsFor(picksOnly as never, chart, meta, null, { faabBudget: 100 }, 1, NOW, listPrice)
     if (!Array.isArray(obs)) throw new Error(obs)
     expect(obs.map((o) => [o.buyer, o.bought])).toEqual([['contend', 'veteran'], ['rebuild', 'picks']])
-    expect(obs[1]!.ratio).toBeCloseTo(2500 / 1900, 6)
+    expect(obs[1]!.ratio).toBeCloseTo(2500 / 1750, 6)
+  })
+
+  it('🛑 picks are bought at their list price, and a pick with none is a trade not used', () => {
+    const at = (price: number | null) => postureObservationsFor(row as never, chart, meta, null, { faabBudget: 100 }, 1, NOW, () => price)
+    // A 1st at the chart's 2,900: the contender paid 3,900 for 2,500, and the rebuilder's package is now mostly the pick.
+    const obs = at(2900)
+    if (!Array.isArray(obs)) throw new Error(obs)
+    expect(obs.map((o) => [o.buyer, o.bought])).toEqual([['contend', 'veteran'], ['rebuild', 'picks']])
+    expect(obs[0]!.ratio).toBeCloseTo(3900 / 2500, 6)
+    expect(at(null)).toBe('unpriced_player')
   })
 
   it('says why when it cannot read one: no context, an unavailable marker, too early in the season, an unpriced player', () => {
-    const r = (over: Record<string, unknown>) => postureObservationsFor({ ...row, ...over } as never, chart, meta, null, { faabBudget: 100 }, 1, NOW)
+    const r = (over: Record<string, unknown>) => postureObservationsFor({ ...row, ...over } as never, chart, meta, null, { faabBudget: 100 }, 1, NOW, listPrice)
     expect(r({ contextSnapshot: null })).toBe('no_context')
     expect(r({ contextSnapshot: { unavailable: 'no_trade_week' } })).toBe('no_context')
     expect(r({ week: 2 })).toBe('no_posture')
@@ -85,7 +97,7 @@ describe('reading one trade', () => {
 
   it('an unknown age is not read as young (or old): that package has no kind, and the side is not used', () => {
     const noAges = new Map<string, { age?: number | null }>([['young', { age: 23 }], ['vet', { age: null }]])
-    expect(postureObservationsFor(row as never, chart, noAges, null, { faabBudget: 100 }, 1, NOW)).toBe('mixed_package')
+    expect(postureObservationsFor(row as never, chart, noAges, null, { faabBudget: 100 }, 1, NOW, listPrice)).toBe('mixed_package')
   })
 })
 

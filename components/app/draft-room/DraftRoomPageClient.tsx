@@ -159,6 +159,9 @@ import {
   getAssistantFeedForPlayer,
 } from '@/lib/draft-room/assistantFeedLookup'
 import { buildDraftChatPlayerContextFromDisplay } from '@/lib/draft-room/draft-chat-player-context'
+import { draftChatMessages } from '@/lib/draft-room/draftChatMessages'
+import { draftTipText, recommendationReasonText } from '@/lib/draft-room/draftChatText'
+import { messagesFor } from '@/lib/i18n/messages'
 import { leagueAccentFor } from '@/lib/draft-room/leagueAccent'
 import type { DraftAssistantRoomContext } from '@/components/app/draft-room/PlayerDetailModal'
 const PlayerDetailModal = dynamic(() => import('@/components/app/draft-room/PlayerDetailModal').then(m => m.PlayerDetailModal), { ssr: false })
@@ -3621,14 +3624,15 @@ export function DraftRoomPageClient({
       syncToLeagueChat: false as const,
     }
     const rs = presentationVariant === 'redraft_snake'
+    const words = messagesFor(draftChatMessages, roomLanguage)
 
     const onClockId = `ai-copilot-onclock-${currentPick?.overall ?? 'na'}-${recommendationResult?.recommendation?.player.name ?? 'na'}`
     if (isCurrentUserOnClock && recommendationResult?.recommendation) {
       const rec = recommendationResult.recommendation
-      const extra =
-        recommendationResult.scarcityInsight?.trim()
-          ? ` ${recommendationResult.scarcityInsight.trim()}`
-          : ''
+      // The engine writes these in English: a reader in another language gets their translation, or not at all.
+      const why = recommendationReasonText(rec.reason, roomLanguage)
+      const scarcity = recommendationResult.scarcityInsight?.trim()
+      const extra = scarcity ? draftTipText(scarcity, roomLanguage) : null
       if (!base.some((m) => m.id === onClockId)) {
         const poolRow = players.find(
           (p) =>
@@ -3644,8 +3648,12 @@ export function DraftRoomPageClient({
         injected.push({
           ...aiCopilotWire,
           id: onClockId,
-          from: 'Draft copilot',
-          text: `On the clock: ${rec.player.name} (${rec.player.position}${rec.player.team ? `, ${rec.player.team}` : ''}). ${rec.reason}.${extra}`,
+          from: words.copilot,
+          text: words.onTheClock(
+            `${rec.player.name} (${rec.player.position}${rec.player.team ? `, ${rec.player.team}` : ''})`,
+            why ? ` ${why}.` : '',
+            extra ? ` ${extra}` : '',
+          ),
           at: new Date().toISOString(),
           isAiSuggestion: true,
           messageType: 'copilot_on_clock',
@@ -3664,10 +3672,8 @@ export function DraftRoomPageClient({
       ribbonPicksUntilUser <= 4
     ) {
       const w = warRoomData.bestPick
-      const tip =
-        warRoomData.strategyTip?.trim() ||
-        warRoomData.reasoning?.[0]?.trim() ||
-        'Open the helper panel for full AF Legacy context.'
+      const written = warRoomData.strategyTip?.trim() || warRoomData.reasoning?.[0]?.trim()
+      const tip = (written && draftTipText(written, roomLanguage)) || words.prepareTip
       if (!base.some((m) => m.id === prepId) && !injected.some((m) => m.id === prepId)) {
         const poolRow = players.find(
           (p) =>
@@ -3683,8 +3689,8 @@ export function DraftRoomPageClient({
         injected.push({
           ...aiCopilotWire,
           id: prepId,
-          from: 'Draft copilot',
-          text: `Your pick approaches in ~${ribbonPicksUntilUser} selection(s). Prep idea: ${w.name} (${w.position}) — ${tip}`,
+          from: words.copilot,
+          text: words.prepare(ribbonPicksUntilUser, `${w.name} (${w.position})`, tip),
           at: new Date().toISOString(),
           isAiSuggestion: true,
           messageType: 'copilot_prepare',
@@ -3711,8 +3717,8 @@ export function DraftRoomPageClient({
           injected.push({
             ...aiCopilotWire,
             id: qid,
-            from: 'Draft copilot',
-            text: `Queue alert: ${top.playerName} is already off the board. Reorder your queue or refresh the helper.`,
+            from: words.copilot,
+            text: words.queueTaken(top.playerName),
             at: new Date().toISOString(),
             isAiSuggestion: true,
             messageType: 'queue_conflict',
@@ -3736,6 +3742,7 @@ export function DraftRoomPageClient({
     draftedNames,
     assistantFeedByName,
     players,
+    roomLanguage,
   ])
   const currentRoster = EMPTY_CURRENT_ROSTER
   const nextQueuedAvailable = queueFiltered.length > 0 && canDraft ? queueFiltered[0] : null

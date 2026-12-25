@@ -24,12 +24,6 @@ const neededOf = (note: string): number | undefined => {
   return m ? Number(m[1]) : undefined
 }
 
-function pickLabel(label: string): string {
-  // "1st · Next draft" → "Next draft, 1st round"
-  const [round, horizon] = label.split(' · ')
-  return horizon ? `${horizon}, ${round} round` : label
-}
-
 function needLabel(label: string): string | null {
   // "TE · short (an open slot)" → "Teams with an open TE slot"; other need levels are measured, not applied — left out.
   const m = /^([A-Z]+) · short \(an open slot\)$/.exec(label)
@@ -76,7 +70,7 @@ export function realTradeMarketRows(report: LearnedMarketReport | null | undefin
     if (section.status.missing || section.status.stale) continue
     const book = bestBook(section.books)
     if (!book) continue
-    if (section.key === 'picks') add('Draft picks', book.rows.map((r) => ({ label: pickLabel(r.label), r })))
+    if (section.key === 'picks') add('Draft picks', book.rows.map((r) => ({ label: r.label, r })))
     if (section.key === 'posture') add('Team situation', book.rows.map((r) => ({ label: postureLabel(r.label), r })))
     if (section.key === 'need') add('Roster need', book.rows.flatMap((r) => { const l = needLabel(r.label); return l ? [{ label: l, r }] : [] }))
   }

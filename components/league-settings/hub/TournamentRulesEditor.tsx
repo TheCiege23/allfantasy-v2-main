@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
+import { SettingsSaveRow } from '@/components/league-settings/home/SettingsSaveRow'
 
 /**
  * A tournament's rules, edited on the shared Settings page (2026-12-02): the Commissioner Hub's Tournament card opens
@@ -157,12 +158,12 @@ export function TournamentRulesEditor({ leagueId }: { leagueId: string }) {
       ) : null}
       {/* Said before saving: a new cut redraws the line; it does not move anyone already advanced or eliminated. */}
       <p className="af-lsh-note" style={{ margin: 0 }}>{t('Changing these redraws the line. It does not move anyone who has already been advanced or eliminated.')}</p>
-      <div className="af-lsh-row" style={{ justifyContent: 'flex-start', gap: 12 }}>
+      <SettingsSaveRow active={!read.frozen}>
         <button type="button" className="af-lsh-btn" data-variant="primary" disabled={busy || read.frozen} onClick={() => void save()} data-testid="tournament-rules-save">
           {busy ? t('Saving…') : t('Save tournament rules')}
         </button>
-      </div>
-      {note ? <p className="af-lsh-note" data-tone={note.tone === 'error' ? 'error' : undefined} role={note.tone === 'error' ? 'alert' : 'status'}>{t(note.text)}</p> : null}
+        {note ? <p className="af-lsh-note" data-tone={note.tone === 'error' ? 'error' : undefined} role={note.tone === 'error' ? 'alert' : 'status'}>{t(note.text)}</p> : null}
+      </SettingsSaveRow>
     </div>
   )
 }
@@ -265,12 +266,12 @@ function LegacyTournamentRules({
           <small className="af-lsh-note" style={{ margin: 0 }}>{t('Every redraft from here on uses it.')}</small>
         </label>
       </div>
-      <div className="af-lsh-row" style={{ justifyContent: 'flex-start', gap: 12 }}>
+      <SettingsSaveRow>
         <button type="button" className="af-lsh-btn" data-variant="primary" disabled={busy} onClick={() => void save()} data-testid="tournament-rules-save">
           {busy ? t('Saving…') : t('Save tournament rules')}
         </button>
-      </div>
-      {note ? <p className="af-lsh-note" data-tone={note.tone === 'error' ? 'error' : undefined} role={note.tone === 'error' ? 'alert' : 'status'}>{t(note.text)}</p> : null}
+        {note ? <p className="af-lsh-note" data-tone={note.tone === 'error' ? 'error' : undefined} role={note.tone === 'error' ? 'alert' : 'status'}>{t(note.text)}</p> : null}
+      </SettingsSaveRow>
     </div>
   )
 }

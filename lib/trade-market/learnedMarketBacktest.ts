@@ -1,5 +1,5 @@
 import { computeNeedMarket, type NeedObservation } from './needMarketLearner'
-import { computePickMarket, priorPickValue, type PickClassKey, type PickObservation } from './pickMarketLearner'
+import { computePickMarket, pickMiss, type PickObservation, type PickRoundBucket } from './pickMarketLearner'
 import { computePostureMarket, type PostureObservation } from './postureMarketLearner'
 
 /**
@@ -9,7 +9,7 @@ import { computePostureMarket, type PostureObservation } from './postureMarketLe
  * those trades by construction — an in-sample check proves nothing. This splits the trades by DATE: fit on everything
  * before the cutoff, then ask, for every trade after it, which grade predicts what that trade actually cost:
  *
- *   PLAIN    the grade as it is with the switch off (picks on the standard curve; no posture or need premium —
+ *   PLAIN    the grade as it is with the switch off (picks at their list price; no posture or need premium —
  *            the chart says a fair trade is 1 : 1).
  *   LEARNED  the grade with the switch on, using ONLY what was published from the earlier trades — exactly the
  *            rule the grades follow (`learnedInGrades.ts`): an unpublished row changes nothing.
@@ -17,6 +17,10 @@ import { computePostureMarket, type PostureObservation } from './postureMarketLe
  * Error per trade, smaller is better:
  *   picks           |what the picks had to make up − what the grade says they are worth| ÷ the trade's size
  *   posture / need  |log(what the buyer actually paid ÷ chart) − log(what the grade expects them to pay)|
+ *
+ * 🛑 "PLAIN" MUST BE THE PRICE THE GRADE REALLY USES. Until 2026-12-24 it priced picks on `lib/pick-curve.ts`, which the
+ *   grade had left behind, so this check compared the learned picks with a list nobody was graded on and passed them
+ *   every day while they were doubling real prices.
  *
  * ⚠ WHAT THIS DOES NOT ANSWER. "Does the price match" is not "did the trade work out". A contender who pays up for a
  *   veteran is meant to lose dynasty value and win games; value-later is the wrong outcome for that, and wins need
@@ -94,20 +98,16 @@ const sameDir = (a: number | null, b: number | null) => (a == null || b == null 
 export function backtestPicks(book: string, all: ReadonlyArray<DatedObservation<PickObservation>>, cutoff: Date): LearnerBacktest {
   const { train, test } = splitAt(all, cutoff)
   const fit = computePickMarket(train, cutoff)
-  const used = new Map(fit.classes.filter((c) => c.published).map((c) => [c.key, c.learned]))
+  const used = new Map(fit.classes.filter((c) => c.published).map((c) => [c.round, c.multiplier]))
   const later = computePickMarket(test, cutoff)
-  const valueOf = (k: PickClassKey, learned: boolean) => (learned ? used.get(k) ?? priorPickValue(k) : priorPickValue(k))
-  const errorOf = (o: PickObservation, learned: boolean) => {
-    const pred = (Object.entries(o.net) as Array<[PickClassKey, number]>).reduce((s, [k, n]) => s + n * valueOf(k, learned), 0)
-    return Math.abs(o.y - pred) / o.size
-  }
+  const errorOf = (o: PickObservation, learned: boolean) => pickMiss(o, (round: PickRoundBucket) => (learned ? used.get(round) ?? 1 : 1))
+  const pctOf = (c: { published: boolean; multiplier: number } | undefined) => (c?.published ? Math.round((c.multiplier - 1) * 1000) / 10 : null)
   const rows: RowResult[] = fit.classes.map((c) => {
-    const touching = test.filter((o) => (o.net[c.key] ?? 0) !== 0)
-    const testRow = later.classes.find((x) => x.key === c.key)
-    const trainPct = c.published && c.prior > 0 ? Math.round((c.learned / c.prior - 1) * 1000) / 10 : null
-    const testPct = testRow?.published && testRow.prior > 0 ? Math.round((testRow.learned / testRow.prior - 1) * 1000) / 10 : null
+    const touching = test.filter((o) => (o.net[c.round] ?? 0) !== 0)
+    const trainPct = pctOf(c)
+    const testPct = pctOf(later.classes.find((x) => x.round === c.round))
     return {
-      row: c.key,
+      row: `round ${c.round}`,
       trainPct,
       trainTrades: c.trades,
       testPct,

@@ -168,6 +168,7 @@ import { DecideHome } from '@/components/decide/DecideHome'
 import { TradeIdeasScreen } from '@/components/league/native/screens/TradeIdeasScreen'
 import { LeagueRecordScreen } from '@/components/league/native/screens/LeagueRecordScreen'
 import { LeagueInfoRail } from '@/components/decide/LeagueInfoRail'
+import { leagueDeadlineWeek } from '@/lib/trade-deadline/leagueDeadlineWeek'
 import { bestBallTradesClosed, withoutClosedTradeTabs } from '@/lib/bestball/bestBallTradeTabs'
 import { ChimmyBubble } from '@/components/decide/ChimmyBubble'
 import { buildLeagueTabGroups, groupForLeagueTab } from '@/components/decide/leagueTabGroups'
@@ -262,6 +263,7 @@ import { ShadowLeagueBanner } from '@/components/league/ShadowLeagueBanner'
 import { PostCreateSetupGuideBanner } from '@/components/league/PostCreateSetupGuideBanner'
 import { CommissionerSetupChecklist } from '@/components/league/CommissionerSetupChecklist'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
+import { campusSport } from '@/lib/c2c/campusLineup'
 import { LeagueConceptIntroGate } from '@/components/league/LeagueConceptIntroGate'
 import {
   chooseWelcomeIntro,
@@ -329,7 +331,7 @@ function weekFromLeagueSettings(settings: unknown): number | null {
 
 function prismaLeagueToUserLeague(
   l: SidebarLeague<League>,
-  extra?: { draftDate?: string | null; redraftCurrentWeek?: number | null },
+  extra?: { draftDate?: string | null; redraftCurrentWeek?: number | null; tradeDeadlineWeek?: number | null },
 ): UserLeague {
   const sport = normalizeToSupportedSport(String(l.sport)) ?? DEFAULT_SPORT
   const settings = (l.settings as Record<string, unknown> | undefined) ?? undefined
@@ -362,6 +364,8 @@ function prismaLeagueToUserLeague(
     keeperPhaseActive: l.keeperPhaseActive ?? undefined,
     // The lower bracket the bracket is built from; the standings "Playoff format" card reads it.
     playoffLowerBracket: l.playoffLowerBracket ?? null,
+    // The open league only: the sidebar's slim rows do not carry it. Left out, every deadline on the page read "none".
+    tradeDeadlineWeek: extra?.tradeDeadlineWeek,
     isCommissioner: Boolean(l.isCommissioner),
   }
 }
@@ -629,7 +633,7 @@ export function LeagueShell({
     () => ({
       totalWeeks: redraftSeason?.totalWeeks ?? null,
       playoffStartWeek: redraftSeason?.playoffStartWeek ?? readChosenPlayoffStartWeek(league),
-      tradeDeadlineWeek: league.tradeDeadlineWeek ?? null,
+      tradeDeadlineWeek: leagueDeadlineWeek(league),
       // A RedraftSeason row is only created once the draft finalizes (see the note above).
       ...(redraftSeason ? { draftComplete: true } : {}),
     }),
@@ -1466,7 +1470,7 @@ export function LeagueShell({
   }, [devyConfig, league.id, userId])
 
   const selectedLeague = useMemo(
-    () => prismaLeagueToUserLeague(league, { draftDate: draftDateIso, redraftCurrentWeek }),
+    () => prismaLeagueToUserLeague(league, { draftDate: draftDateIso, redraftCurrentWeek, tradeDeadlineWeek: leagueDeadlineWeek(league) }),
     [league, draftDateIso, redraftCurrentWeek],
   )
   /** The header names the calendar's week, as the tabs under it do (`calendarWeek`); the saved one can be behind. */
@@ -3019,7 +3023,8 @@ function LeagueTabRouter({
     case 'draft':
       if (fineTuneOpen && canFineTune && settingsInlineCtx) {
         return oneLeagueDraft(
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5 lg:px-6">
+          // Not a scroll box: the page around it scrolls, and one here would hold an editor's Save bar at its end.
+          <div className="flex min-w-0 flex-col px-4 py-5 lg:px-6">
             <FineTuneLeague ctx={settingsInlineCtx} onClose={() => onFineTune?.(false)} />
           </div>,
         )
@@ -3221,7 +3226,8 @@ function LeagueTabRouter({
         and any failure to read the two halves, keeps the standard roster view above.
       */
       if (isDynastyLeague(selectedLeague)) {
-        return <DynastyTeam key={leagueId} leagueId={leagueId} pirate={hasPirateSurface(selectedLeague)} manager={standardRoster} />
+        return <DynastyTeam key={leagueId} leagueId={leagueId} pirate={hasPirateSurface(selectedLeague)} manager={standardRoster}
+          campusToCanton={isNativePlatform(selectedLeague.platform) && campusSport(selectedLeague) !== null} />
       }
       // Sleeper is the pro half; Fantrax is the college half, which builds the same page from its pro league.
       if ((selectedLeague.platform !== 'sleeper' && selectedLeague.platform !== 'fantrax') || !isCollegeProLeague(selectedLeague)) {

@@ -2,12 +2,9 @@ import 'server-only'
 
 import { prisma } from '@/lib/prisma'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
-import {
-  LEAGUE_CUSTOM_SKIN_SETTINGS_KEY,
-  LEAGUE_CUSTOM_SKINS,
-  readLeagueCustomSkin,
-  type LeagueCustomSkin,
-} from '@/lib/league/leagueCustomSkin'
+import { equivalentPlatformLeagueIds } from '@/lib/league-import/samePlatformLeague'
+import { readLeagueCustomSkin, type LeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
+import { isCommissionersCopy, LEAGUE_COPY_SELECT, WEARS_A_SKIN } from '@/lib/league/leagueSkinNextSeason'
 
 /**
  * The skin the commissioner picked for a league, whichever copy of the league the viewer opened.
@@ -20,10 +17,11 @@ import {
  *   1. A pick on the copy that is open wins, and costs no query.
  *   2. An AllFantasy league has one row, so it stops there.
  *   3. Otherwise: the pick on another copy of the same league and season, but only a copy whose importer
- *      IS that league's commissioner (they hold a team marked commissioner in it). Any importer may dress
- *      their own copy; that must never reach the rest of the league.
+ *      IS that league's commissioner (`isCommissionersCopy`). Any importer may dress their own copy; that
+ *      must never reach the rest of the league.
  *
- * Nothing is copied between rows, so taking the skin off takes it off everywhere at once.
+ * Within a season nothing is copied between rows, so taking the skin off takes it off everywhere at once.
+ * A new season starts with last season's (leagueSkinNextSeason.ts).
  * Never throws: a skin that cannot be read is no skin.
  */
 export type SkinnedLeagueRow = {
@@ -48,20 +46,17 @@ export async function getPickedLeagueSkin(league: SkinnedLeagueRow | null | unde
       where: {
         id: { not: league.id },
         platform: { equals: platform, mode: 'insensitive' },
-        platformLeagueId,
+        // Two people's Fantrax imports of one league are stored under different ids.
+        platformLeagueId: { in: await equivalentPlatformLeagueIds(platform.toLowerCase(), platformLeagueId) },
         season: league.season,
-        OR: LEAGUE_CUSTOM_SKINS.map((skin) => ({ settings: { path: [LEAGUE_CUSTOM_SKIN_SETTINGS_KEY], equals: skin } })),
+        ...WEARS_A_SKIN,
       },
-      select: {
-        userId: true,
-        settings: true,
-        teams: { where: { isCommissioner: true }, select: { claimedByUserId: true } },
-      },
+      select: LEAGUE_COPY_SELECT,
       // Two commissioners with two picks: the league's first import decides, so the look never flips between loads.
       orderBy: { createdAt: 'asc' },
       take: 10,
     })
-    const fromCommissioner = copies.find((copy) => copy.teams.some((team) => team.claimedByUserId === copy.userId))
+    const fromCommissioner = copies.find(isCommissionersCopy)
     return fromCommissioner ? readLeagueCustomSkin(fromCommissioner.settings) : null
   } catch {
     return null

@@ -447,4 +447,62 @@ describe("AdminProviderHealthService", () => {
     expect(byId("soccer")?.counts.playerStats).toBe(800)
     expect(byId("nfl")?.counts.projections).toBe(4200)
   })
+
+  /*
+   * 🛑 SportsDataCache HOLDS MILLIONS OF ROWS. A `contains` filter, or a count with no filter,
+   * reads all of it. On 2026-12-25 one /admin load made nine such reads and took 26 seconds.
+   */
+  describe("sports cache counts", () => {
+    type KeyFilter = { startsWith?: string; contains?: string }
+    type CacheWhere = { cacheKey?: KeyFilter; OR?: Array<{ cacheKey: KeyFilter }> }
+    const filtersOf = (where?: CacheWhere): KeyFilter[] =>
+      where?.OR ? where.OR.map((o) => o.cacheKey) : where?.cacheKey ? [where.cacheKey] : []
+
+    async function loadBoth() {
+      const service = await import("@/lib/admin-dashboard/AdminProviderHealthService")
+      return {
+        sports: await service.getAdminPerSportDataReliabilityRows(),
+        providers: await service.getAdminProviderHealthRows(),
+      }
+    }
+
+    it("looks keys up by prefix and never reads the whole table", async () => {
+      await loadBoth()
+      const wheres = prismaMock.sportsDataCache.count.mock.calls.map(([args]) => (args as { where?: CacheWhere } | undefined)?.where)
+
+      expect(wheres.length).toBeGreaterThanOrEqual(14) // seven sports and seven providers
+      for (const where of wheres) {
+        const filters = filtersOf(where)
+        expect(filters.length, "a count with no key filter reads every row").toBeGreaterThan(0)
+        for (const filter of filters) {
+          expect(filter).toEqual({ startsWith: expect.stringMatching(/^[A-Za-z_]+(:|$)/) })
+        }
+      }
+    })
+
+    it("still counts the keys the writers store", async () => {
+      const keys = [
+        "NFL:standings:2026:KC",
+        "NFL:standings:2026:BUF",
+        "NCAAF:standings:2026:UGA",
+        "soccer:standings:2026:39:42",
+        "thesportsdb:epl:1",
+        "thesportsdb:epl:2",
+        "thesportsdb:epl:3",
+        "espn:scoreboard:nfl",
+        "unrelated:key",
+      ]
+      prismaMock.sportsDataCache.count.mockImplementation(async (args?: { where?: CacheWhere }) => {
+        const filters = filtersOf(args?.where)
+        const hit = (key: string, f: KeyFilter) =>
+          f.startsWith !== undefined ? key.startsWith(f.startsWith) : key.includes(f.contains ?? "")
+        return keys.filter((key) => filters.length === 0 || filters.some((f) => hit(key, f))).length
+      })
+
+      const { sports, providers } = await loadBoth()
+      const standings = Object.fromEntries(sports.map((row) => [row.id, row.counts.standings]))
+      expect(standings).toMatchObject({ nfl: 2, ncaaf: 1, soccer: 1, mlb: 0, nba: 0, nhl: 0, ncaab: 0 })
+      expect(providers.find((row) => row.id === "thesportsdb")?.importedRows).toBe(3)
+    })
+  })
 })

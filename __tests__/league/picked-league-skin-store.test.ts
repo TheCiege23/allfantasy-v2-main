@@ -19,7 +19,7 @@ function query({ where, select, orderBy, take }: any) {
   return (h.rows as Row[])
     .filter((r) => r.id !== where.id.not)
     .filter((r) => (where.platform.mode === 'insensitive' ? r.platform.toLowerCase() === where.platform.equals.toLowerCase() : r.platform === where.platform.equals))
-    .filter((r) => r.platformLeagueId === where.platformLeagueId && r.season === where.season)
+    .filter((r) => where.platformLeagueId.in.includes(r.platformLeagueId) && r.season === where.season)
     .filter((r) => where.OR.some((o: any) => r.settings?.[o.settings.path[0]] === o.settings.equals))
     .sort((a, b) => a.createdAt - b.createdAt)
     .slice(0, take)

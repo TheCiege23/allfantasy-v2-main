@@ -70,6 +70,7 @@ export function suggestionToPickedAssets(
       itemType: pick.itemType,
       value: pick.value,
       proposable: pick.proposable !== false,
+      ...(pick.originalRosterId ? { originalRosterId: pick.originalRosterId } : {}),
     }
   }
   const give = suggestion.give.flatMap((a) => {

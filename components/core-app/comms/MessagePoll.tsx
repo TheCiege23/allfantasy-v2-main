@@ -4,6 +4,8 @@ import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import { isPollClosed, pollShare, type ViewerPoll } from '@/lib/chat-core/messagePolls'
 import { formatChatMessageTimestamp } from '@/lib/chat-core/chat-timestamps'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { chatPollMessages } from '@/lib/core-app/messages/chatPoll'
+import { messagesFor } from '@/lib/i18n/messages'
 import { predictionCopy } from '@/lib/league-chat/predictionCopy'
 
 /**
@@ -29,6 +31,7 @@ export function MessagePoll({
 }) {
   const { language } = useOptionalLanguage()
   const t = (english: string) => predictionCopy(english, language)
+  const words = messagesFor(chatPollMessages, language)
   const closed = isPollClosed(poll)
   const locked = closed || disabled
   /*
@@ -66,8 +69,8 @@ export function MessagePoll({
             aria-pressed={o.mine}
             aria-label={
               hidden
-                ? `${label}${o.mine ? ', your vote' : ''}`
-                : `${label}, ${o.count} vote${o.count === 1 ? '' : 's'}${o.mine ? ', your vote' : ''}${won ? ', correct pick' : ''}`
+                ? `${label}${o.mine ? words.yourVote : ''}`
+                : `${label}, ${words.votes(o.count)}${o.mine ? words.yourVote : ''}${won ? words.correctPick : ''}`
             }
           >
             {!hidden && poll.totalVotes > 0 ? (
@@ -96,31 +99,31 @@ export function MessagePoll({
         {hidden
           ? t('Results show when the poll closes')
           : poll.totalVotes === 0
-            ? 'No votes yet'
-            : `${poll.totalVotes} vote${poll.totalVotes === 1 ? '' : 's'}`}
+            ? words.noVotes
+            : words.votes(poll.totalVotes)}
         {prediction?.tie ? ` · ${t('Ended in a tie — no points')}` : null}
-        {poll.allowMultiple ? ' · pick as many as you like' : null}
+        {poll.allowMultiple ? words.pickMany : null}
         {/*
           Said BEFORE anyone votes, not after. "Your name will not be attached"
           changes whether somebody answers honestly, and learning it afterwards
           is no use to them.
         */}
-        {poll.anonymous ? ' · votes are anonymous' : null}
+        {poll.anonymous ? words.anonymous : null}
         {/*
           The deadline the composer has always collected and nothing ever showed.
           Said plainly either way: a poll that has quietly stopped accepting
           votes while still looking tappable is worse than one marked closed.
         */}
         {closed ? (
-          <span className="af-cm-poll-closed"> · Closed</span>
+          <span className="af-cm-poll-closed">{words.closed}</span>
         ) : poll.closesAt ? (
-          <span> · closes {formatChatMessageTimestamp(poll.closesAt)}</span>
+          <span>{words.closes(formatChatMessageTimestamp(poll.closesAt))}</span>
         ) : null}
       </p>
 
       {onClose && !closed ? (
         <button type="button" className="af-cm-poll-close" disabled={disabled} onClick={onClose}>
-          Close the poll
+          {words.close}
         </button>
       ) : null}
     </div>
