@@ -130,9 +130,7 @@ describe('every on/off switch in the draft room settings window reaches the save
   })
 
   it.each(switches)('%s is written, or refused out loud, never dropped in silence', async (key) => {
-    // A plain redraft league: a Pirate League's pick-trading switch is refused by design
-    // (lib/draft-defaults/DraftUISettingsResolver.ts forces it off; its own tests cover that).
-    given('pre_draft', { leagueType: 'redraft', leagueVariant: null })
+    given()
     const res = await patch({ [key]: true })
     const saved = written()
     const silentlyDropped = res.status === 200 && (!saved || !(key in saved))

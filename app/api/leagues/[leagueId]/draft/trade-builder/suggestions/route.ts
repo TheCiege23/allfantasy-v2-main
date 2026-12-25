@@ -219,8 +219,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
     teamCount,
     draftType,
     thirdRoundReversal,
+    reversalRound: draftSession.reversalRound ?? null,
     slotOrder,
     tradedPicks,
+    keeperSelections: draftSession.keeperSelections,
   }
 
   const mine = computeUpcomingOwnedPicks({ ...baseParams, ownerRosterId: myRosterId })
@@ -245,6 +247,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ leagueId: 
     teamCount,
     draftType,
     thirdRoundReversal,
+    reversalRound: draftSession.reversalRound ?? null,
   }
 
   let candidatePairs: ScoredPair[] = []

@@ -34,6 +34,7 @@ import { buildAfOptions,
   buildRosterItems,
   buildTypeRuleGroups,
   buildPirateRuleGroups,
+  DRAFT_ROOM_PICK_TRADING_FIELD,
   buildWaiverGroups,
   DAILY_WAIVER_DAY_FIELD_PREFIX,
   DAILY_WAIVER_HOUR_FIELD,
@@ -359,7 +360,9 @@ export function LeagueSettingsHub({
       const stored = readDailyWaiverScheduleFromSettings(fresh?.settingsSnapshot ?? null)
       body = { leagueId, dailyWaiverSchedule: { ...(stored ?? defaultDailyWaiverSchedule()), enabled: next } }
     }
-    const r = await sendJson('/api/league/settings', 'PATCH', body)
+    const r = field === DRAFT_ROOM_PICK_TRADING_FIELD
+      ? await sendJson(`/api/leagues/${encodeURIComponent(leagueId)}/draft/settings`, 'PATCH', { pickTradeEnabled: next })
+      : await sendJson('/api/league/settings', 'PATCH', body)
     setBusyField(null)
     if (!r.ok) { toast.error(tx(r.error ?? 'Save failed')); return }
     toast.success(tx('League setting saved'))

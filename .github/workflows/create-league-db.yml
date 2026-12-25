@@ -23,6 +23,7 @@ on:
       - '__tests__/create-league-v2/create-league-db.test.ts'
       - '__tests__/create-league-v2/create-every-format-db.test.ts'
       - '__tests__/devy/nba-devy-draft-db.test.ts'
+      - '__tests__/pirate/pirate-draft-pick-trade-db.test.ts'
       - '__tests__/c2c/c2c-promotion-db.test.ts'
       - 'lib/merged-devy-c2c/**'
       - 'app/api/leagues/**/merged-devy-c2c/promotion/**'
@@ -110,6 +111,8 @@ jobs:
         run: npx vitest run --hookTimeout=180000 --testTimeout=120000 __tests__/king-of-the-hill/koth-create-db.test.ts
       - name: King of the Hill seasons from the draft to the champion and into next season
         run: npx vitest run --hookTimeout=180000 --testTimeout=600000 __tests__/king-of-the-hill/koth-season-db.test.ts
+      - name: Pirate drafts with pick trades in every sport, finalized and graded, and a keeper's pick that cannot be traded
+        run: npx vitest run --hookTimeout=180000 --testTimeout=600000 __tests__/pirate/pirate-draft-pick-trade-db.test.ts
       - name: An NBA Devy league from Create through both startup drafts to a graduated prospect
         run: npx vitest run --hookTimeout=180000 --testTimeout=2400000 __tests__/devy/nba-devy-draft-db.test.ts
         env:
