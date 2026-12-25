@@ -6,6 +6,8 @@ import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
+import { chatComposerMessages } from '@/lib/core-app/messages/chatComposer'
+import { chatErrorText } from '@/lib/core-app/messages/chatErrors'
 import { chatThreadMessages } from '@/lib/core-app/messages/chatThreads'
 import { messagesFor } from '@/lib/i18n/messages'
 import { AttachmentPreview, type PendingGif, type PollDraft, type UploadedAttachment } from './AttachmentPreview'
@@ -231,6 +233,7 @@ export function ChatComposer({
 }: ChatComposerProps) {
   const { language } = useOptionalLanguage()
   const t = (label: string) => coreUiCopy(label, language)
+  const words = messagesFor(chatComposerMessages, language)
   const [text, setText] = useState('')
   /** Photos on their way up. Shown as chips so a slow upload never looks like nothing happened. */
   const [uploading, setUploading] = useState(0)
@@ -458,12 +461,12 @@ export function ChatComposer({
       const res = await fetch('/api/chat/upload', { method: 'POST', body: fd })
       const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string; mimeType?: string }
       if (!res.ok || !data.url) {
-        toast.error(data.error || 'Upload failed')
+        toast.error(chatErrorText(data.error || 'Upload failed', language))
         return null
       }
       return { url: data.url, mimeType: data.mimeType ?? file.type }
     },
-    [leagueId, threadId]
+    [leagueId, threadId, language]
   )
 
   /*
@@ -585,12 +588,12 @@ export function ChatComposer({
         video.onerror = () => rej(new Error('bad'))
       })
       if (video.duration > 120) {
-        toast.error('Video must be under 2 minutes')
+        toast.error(words.videoTooLong)
         URL.revokeObjectURL(url)
         return
       }
     } catch {
-      toast.error('Could not read video')
+      toast.error(words.videoUnreadable)
       URL.revokeObjectURL(url)
       return
     }
@@ -683,7 +686,7 @@ export function ChatComposer({
     } catch (err) {
       if (currentScopeRef.current !== composerScope) {
         // A late failure belongs to the old conversation, never the newly opened one.
-        toast.error('Message not sent in the previous conversation. Reopen it and re-enter your message; reselect any media.')
+        toast.error(words.notSentElsewhere)
         return
       }
       /*
@@ -707,13 +710,13 @@ export function ChatComposer({
       const offline = typeof navigator !== 'undefined' && navigator.onLine === false
       toast.error(
         offline
-          ? "You're offline — message not sent. It's back in the box, try again when you reconnect."
-          : `Message not sent${err instanceof Error && err.message ? ` (${err.message})` : ''}. It's back in the box.`,
+          ? words.offline
+          : words.notSent(err instanceof Error && err.message ? chatErrorText(err.message, language) : null),
       )
     } finally {
       setSending(false)
     }
-  }, [attachments, autoResize, canSend, composerScope, onSend, onTypingChange, pendingGif, pollDraft, sending, text])
+  }, [attachments, autoResize, canSend, composerScope, onSend, onTypingChange, pendingGif, pollDraft, sending, text, words, language])
 
   /*
    * `auto` placement: measure BEFORE paint (a layout effect), so the picker never flashes
@@ -1138,7 +1141,7 @@ export function ChatComposer({
                   onClick={() => imageInputRef.current?.click()}
                   aria-label={t('Photo')}
                   data-testid={testIds?.photo}
-                  title="Add photos — or drop / paste them into the chat"
+                  title={words.photoHint}
                 >
                   <ImagePlus size={17} strokeWidth={2} aria-hidden />
                 </button>

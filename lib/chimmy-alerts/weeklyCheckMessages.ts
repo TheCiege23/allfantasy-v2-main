@@ -36,6 +36,7 @@ export const weeklyCheckMessages = defineMessages({
     yourLeague: 'your league',
     yourLeagueHeading: 'Your league',
     turnOnAlerts: 'Turn on alerts',
+    wantOnPhone: 'Want these on your phone before kickoff?',
 
     /* ── The lineup check ── */
     lineupPrompt: (prompt: string): string => prompt,
@@ -90,6 +91,7 @@ export const weeklyCheckMessages = defineMessages({
     yourLeague: 'tu liga',
     yourLeagueHeading: 'Tu liga',
     turnOnAlerts: 'Activar alertas',
+    wantOnPhone: '¿Las quieres en tu teléfono antes de que empiecen los partidos?',
 
     lineupPrompt: (prompt) => coreUiCopy(prompt, 'es'),
     lineupTitle: (fixes, league) => `Chimmy revisó tu alineación: ${fixes} ${fixes === 1 ? 'cambio' : 'cambios'} en ${league}`,

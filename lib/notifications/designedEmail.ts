@@ -29,8 +29,11 @@ export function renderDigestEmail(params: {
   cta?: { href: string; label: string } | null
   /** Absolute origin for the footer preferences link. Omit and the link is left out. */
   baseUrl?: string | null
+  /** The reader's language, for the footer link and the page's own `lang`. Everything else arrives written. */
+  language?: string | null
 }): string {
   const { eyebrow, title, sub, bodyHtml, cta, baseUrl } = params
+  const spanish = params.language === 'es'
   const ctaRow = cta
     ? `
     <tr>
@@ -40,10 +43,10 @@ export function renderDigestEmail(params: {
     </tr>`
     : ''
   const prefsLink = baseUrl
-    ? ` · <a href="${escapeHtml(`${baseUrl}/settings?tab=notifications`)}" style="color:${MUTED};text-decoration:underline">Change preferences</a>`
+    ? ` · <a href="${escapeHtml(`${baseUrl}/settings?tab=notifications`)}" style="color:${MUTED};text-decoration:underline">${spanish ? 'Cambiar preferencias' : 'Change preferences'}</a>`
     : ''
   return `<!DOCTYPE html>
-<html>
+<html${spanish ? ' lang="es"' : ''}>
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="margin:0;padding:0;background:${BG}">
 <div style="background:${BG};padding:24px 12px;font-family:${FONT};color:${TEXT}">

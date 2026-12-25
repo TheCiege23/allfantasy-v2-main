@@ -2,6 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { chatComposerMessages } from '@/lib/core-app/messages/chatComposer'
+import { chatErrorText } from '@/lib/core-app/messages/chatErrors'
+import { messagesFor } from '@/lib/i18n/messages'
 
 const MAX_MS = 5 * 60 * 1000
 const WARN_MS = 4 * 60 * 1000 + 50 * 1000
@@ -20,6 +24,13 @@ type VoiceRecorderProps = {
 
 export function VoiceRecorder({ leagueId, threadId, onComplete, onCancel }: VoiceRecorderProps) {
   const [seconds, setSeconds] = useState(0)
+  const { language } = useOptionalLanguage()
+  const words = messagesFor(chatComposerMessages, language)
+  // Read inside the recording effect, which must not start over because the language changed.
+  const wordsRef = useRef(words)
+  const languageRef = useRef(language)
+  wordsRef.current = words
+  languageRef.current = language
   const [bars, setBars] = useState<number[]>([0, 0, 0, 0, 0, 0, 0])
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const chunksRef = useRef<Blob[]>([])
@@ -92,7 +103,7 @@ export function VoiceRecorder({ leagueId, threadId, onComplete, onCancel }: Voic
           setSeconds(Math.floor(elapsed / 1000))
           if (!warnedRef.current && elapsed >= WARN_MS) {
             warnedRef.current = true
-            toast.message('Recording stops in ~10s (5 min max)')
+            toast.message(wordsRef.current.recordingEnds)
           }
           if (elapsed >= MAX_MS) {
             rec.stop()
@@ -123,7 +134,7 @@ export function VoiceRecorder({ leagueId, threadId, onComplete, onCancel }: Voic
             const res = await fetch('/api/chat/upload', { method: 'POST', body: fd })
             const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string }
             if (!res.ok || !data.url) {
-              toast.error(data.error || 'Upload failed')
+              toast.error(chatErrorText(data.error || 'Upload failed', languageRef.current))
               onCancel()
               return
             }
@@ -138,7 +149,7 @@ export function VoiceRecorder({ leagueId, threadId, onComplete, onCancel }: Voic
 
         rec.start(200)
       } catch {
-        toast.error('Microphone permission needed')
+        toast.error(wordsRef.current.microphone)
         onCancel()
       }
     })()
@@ -175,7 +186,7 @@ export function VoiceRecorder({ leagueId, threadId, onComplete, onCancel }: Voic
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-500 opacity-60" />
           <span className="relative inline-flex h-2 w-2 rounded-full bg-rose-500" />
         </span>
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-rose-300">Recording</span>
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-rose-300">{words.recording}</span>
         <span className="font-mono text-[11px] text-white/80">
           {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
         </span>
@@ -195,14 +206,14 @@ export function VoiceRecorder({ leagueId, threadId, onComplete, onCancel }: Voic
           onClick={stop}
           className="rounded-lg bg-rose-500/20 px-2 py-1 text-[11px] font-semibold text-rose-200"
         >
-          ■ Stop
+          ■ {words.stop}
         </button>
         <button
           type="button"
           onClick={cancel}
           className="rounded-lg px-2 py-1 text-[11px] text-white/50 hover:bg-white/[0.06] hover:text-white"
         >
-          × Cancel
+          × {words.cancel}
         </button>
       </div>
     </div>

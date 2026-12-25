@@ -1,6 +1,8 @@
 'use client'
 
 import { useRef, useState } from 'react'
+import { useMessages } from '@/components/i18n/useMessages'
+import { chatListMessages } from '@/lib/core-app/messages/chatList'
 import { QUICK_REACTIONS, type ViewerReaction } from '@/lib/chat-core/messageReactions'
 
 /**
@@ -34,6 +36,7 @@ export function MessageReactions({
   onShowWho?: (emoji: string) => void
   showAdd?: boolean
 }) {
+  const words = useMessages(chatListMessages)
   const [picking, setPicking] = useState(false)
   const pressTimer = useRef<number | null>(null)
   const longPressed = useRef(false)
@@ -89,7 +92,7 @@ export function MessageReactions({
             onPointerLeave={onShowWho ? clearPress : undefined}
             onPointerCancel={onShowWho ? clearPress : undefined}
             aria-pressed={r.mine}
-            aria-label={`${r.emoji} ${r.count}${r.mine ? ', including you' : ''}`}
+            aria-label={words.reactionCount(r.emoji, r.count, r.mine)}
           >
             <span aria-hidden="true">{r.emoji}</span>
             <span className="af-cm-rx-n">{r.count}</span>
@@ -104,14 +107,14 @@ export function MessageReactions({
           disabled={disabled}
           onClick={() => setPicking((v) => !v)}
           aria-expanded={picking}
-          aria-label="Add a reaction"
+          aria-label={words.addReaction}
         >
           ☺+
         </button>
       ) : null}
 
       {showAdd && picking ? (
-        <span className="af-cm-rx-pick" role="group" aria-label="Pick a reaction">
+        <span className="af-cm-rx-pick" role="group" aria-label={words.pickReaction}>
           {QUICK_REACTIONS.map((emoji) => (
             <button
               key={emoji}

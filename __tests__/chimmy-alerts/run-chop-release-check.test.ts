@@ -111,6 +111,16 @@ async function seedThenChop() {
 }
 
 describe('runChopReleaseCheck', () => {
+  it('writes to each survivor in the language they read AllFantasy in', async () => {
+    await seedThenChop()
+    deps.loadSettings = vi.fn(async (userId: string) => ({ notifications: prefsWith(), chimmy: null, language: userId === 'u-b' ? 'es' : 'en' }))
+    await runChopReleaseCheck({}, deps)
+    const to = (userId: string) => vi.mocked(deps.dispatch).mock.calls.map(([sent]) => sent).find((sent) => sent.userIds[0] === userId)!
+    expect(to('u-b').title).toMatch(/^Eliminación en /)
+    expect(to('u-b').emailOverride?.html).toContain('<html lang="es">')
+    expect(vi.mocked(deps.dispatch).mock.calls.map(([sent]) => sent.title).filter((t) => /^Eliminación/.test(t))).toHaveLength(1)
+  })
+
   it('does not name a released player whose NFL team is missing', async () => {
     await seedThenChop()
     deps.loadNflRoster = vi.fn(async () => ({ p2: { team: null, active: true } }))

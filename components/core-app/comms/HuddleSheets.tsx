@@ -2,6 +2,10 @@
 
 import { useRef, useState, type ReactNode } from 'react'
 import { LogOut, Pencil, UserPlus, Users } from 'lucide-react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
+import { chatErrorText } from '@/lib/core-app/messages/chatErrors'
+import { huddleSheetMessages } from '@/lib/core-app/messages/huddleSheets'
 import { useOverlayContainment } from '../useOverlayContainment'
 import { initialsFor, safeAvatarUrl } from './chatLayout'
 
@@ -35,6 +39,7 @@ function MemberAvatar({ name, url }: { name: string; url: string | null | undefi
 function Sheet({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
   const sheetRef = useRef<HTMLDivElement | null>(null)
   const closeRef = useRef<HTMLButtonElement | null>(null)
+  const words = useMessages(huddleSheetMessages)
   useOverlayContainment({ active: true, containerRef: sheetRef, initialFocusRef: closeRef, onClose })
   return (
     <div className="af-cm-sheet-scrim" onClick={onClose}>
@@ -48,7 +53,7 @@ function Sheet({ label, onClose, children }: { label: string; onClose: () => voi
       >
         {children}
         <button ref={closeRef} type="button" className="af-cm-sheet-close" onClick={onClose}>
-          Close
+          {words.close}
         </button>
       </div>
     </div>
@@ -70,27 +75,29 @@ export function HuddleMembersSheet({
   error: string | null
   onClose: () => void
 }) {
+  const { language } = useOptionalLanguage()
+  const words = useMessages(huddleSheetMessages)
   return (
-    <Sheet label={`Members of ${title}`} onClose={onClose}>
+    <Sheet label={words.membersOf(title)} onClose={onClose}>
       <p className="af-cm-sheet-label">
-        {members ? `${members.length} ${members.length === 1 ? 'member' : 'members'}` : 'Members'}
+        {members ? words.memberCount(members.length) : words.members}
       </p>
-      {loading && !members ? <p className="af-cm-empty-b">Loading…</p> : null}
+      {loading && !members ? <p className="af-cm-empty-b">{words.loading}</p> : null}
       {error ? (
         <p className="af-cm-sheet-safety-err" role="alert">
-          {error}
+          {chatErrorText(error, language)}
         </p>
       ) : null}
       {members ? (
         <ul className="af-cm-members">
           {members.map((m) => {
-            const name = m.displayName || m.username || 'Manager'
+            const name = m.displayName || m.username || words.manager
             return (
               <li key={m.id} className="af-cm-member">
                 <MemberAvatar name={name} url={m.avatarUrl} />
                 <span className="af-cm-member-name">
                   {name}
-                  {m.id === viewerId ? <span className="af-cm-member-you"> (you)</span> : null}
+                  {m.id === viewerId ? <span className="af-cm-member-you">{words.you}</span> : null}
                 </span>
                 {m.displayName && m.username ? <span className="af-cm-member-handle">@{m.username}</span> : null}
               </li>
@@ -119,6 +126,8 @@ export function HuddleOptionsSheet({
   onRename: (title: string) => Promise<void>
   onLeave: () => Promise<void>
 }) {
+  const { language } = useOptionalLanguage()
+  const words = useMessages(huddleSheetMessages)
   const [view, setView] = useState<OptionsView>('menu')
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -143,23 +152,23 @@ export function HuddleOptionsSheet({
   }
 
   return (
-    <Sheet label={`${title} options`} onClose={onClose}>
+    <Sheet label={words.options(title)} onClose={onClose}>
       <p className="af-cm-sheet-preview">
         <b>{title}</b>
       </p>
       {view === 'menu' ? (
         <div className="af-cm-sheet-actions">
           <button type="button" className="af-cm-sheet-btn" onClick={onShowMembers}>
-            <Users size={16} aria-hidden /> Members
+            <Users size={16} aria-hidden /> {words.members}
           </button>
           <button type="button" className="af-cm-sheet-btn" onClick={() => go('add')}>
-            <UserPlus size={16} aria-hidden /> Add people
+            <UserPlus size={16} aria-hidden /> {words.addPeople}
           </button>
           <button type="button" className="af-cm-sheet-btn" onClick={() => go('rename', title)}>
-            <Pencil size={16} aria-hidden /> Rename huddle
+            <Pencil size={16} aria-hidden /> {words.rename}
           </button>
           <button type="button" className="af-cm-sheet-btn" data-danger="true" onClick={() => go('leave')}>
-            <LogOut size={16} aria-hidden /> Leave huddle
+            <LogOut size={16} aria-hidden /> {words.leave}
           </button>
         </div>
       ) : null}
@@ -167,7 +176,7 @@ export function HuddleOptionsSheet({
       {view === 'add' || view === 'rename' ? (
         <form
           className="af-cm-sheet-safety"
-          aria-label={view === 'add' ? 'Add people' : 'Rename huddle'}
+          aria-label={view === 'add' ? words.addPeople : words.rename}
           onSubmit={(e) => {
             e.preventDefault()
             if (view === 'add') {
@@ -185,7 +194,7 @@ export function HuddleOptionsSheet({
           }}
         >
           <label className="af-cm-sheet-safety-l">
-            <span>{view === 'add' ? 'AllFantasy usernames, comma separated' : 'Huddle name'}</span>
+            <span>{view === 'add' ? words.usernames : words.name}</span>
             <input
               className="af-cm-input af-cm-sheet-input"
               value={text}
@@ -193,32 +202,32 @@ export function HuddleOptionsSheet({
               maxLength={view === 'rename' ? 100 : 400}
               onChange={(e) => setText(e.target.value)}
               disabled={busy}
-              placeholder={view === 'add' ? 'sam, jo_allen' : 'Waiver wire war room'}
+              placeholder={view === 'add' ? 'sam, jo_allen' : words.nameExample}
             />
           </label>
           {error ? (
             <p className="af-cm-sheet-safety-err" role="alert">
-              {error}
+              {chatErrorText(error, language)}
             </p>
           ) : null}
           <span className="af-cm-sheet-confirm">
             <button type="submit" className="af-cm-sheet-btn" data-primary="true" disabled={busy || !text.trim()}>
-              {busy ? 'Saving…' : view === 'add' ? 'Add' : 'Save name'}
+              {busy ? words.saving : view === 'add' ? words.add : words.saveName}
             </button>
             <button type="button" className="af-cm-sheet-btn" onClick={() => go('menu')} disabled={busy}>
-              Back
+              {words.back}
             </button>
           </span>
         </form>
       ) : null}
 
       {view === 'leave' ? (
-        <div className="af-cm-sheet-safety" role="group" aria-label="Leave huddle">
-          <p className="af-cm-sheet-safety-t">Leave {title}?</p>
-          <p className="af-cm-sheet-safety-b">You’ll stop getting its messages. Someone in it can add you back.</p>
+        <div className="af-cm-sheet-safety" role="group" aria-label={words.leave}>
+          <p className="af-cm-sheet-safety-t">{words.leaveAsk(title)}</p>
+          <p className="af-cm-sheet-safety-b">{words.leaveBody}</p>
           {error ? (
             <p className="af-cm-sheet-safety-err" role="alert">
-              {error}
+              {chatErrorText(error, language)}
             </p>
           ) : null}
           <span className="af-cm-sheet-confirm">
@@ -229,10 +238,10 @@ export function HuddleOptionsSheet({
               disabled={busy}
               onClick={() => void run(onLeave, 'Could not leave the huddle. Try again.')}
             >
-              {busy ? 'Leaving…' : 'Leave'}
+              {busy ? words.leaving : words.leaveConfirm}
             </button>
             <button type="button" className="af-cm-sheet-btn" onClick={() => go('menu')} disabled={busy}>
-              Stay
+              {words.stay}
             </button>
           </span>
         </div>

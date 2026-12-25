@@ -1,8 +1,10 @@
 import type { FaabBidPlan, FaabPlanBid } from '@/lib/chimmy/tools/faabBidTool'
+import { messagesFor } from '@/lib/i18n/messages'
 import { renderDigestEmail } from '@/lib/notifications/designedEmail'
 import { escapeHtml } from '@/lib/trade-intel/tradeGradeEmail'
 import { preferenceMuteReason, type ChimmyAlertPreferenceMuteReason } from './ChimmyAlertSuppressionEngine'
 import { chimmyChatHref, pushSetupEmailLine, type ProactiveFrom } from './proactiveLinks'
+import { timedAlertMessages } from './timedAlertMessages'
 import type { ChimmyAlertUserPreferences } from './types'
 
 /**
@@ -182,30 +184,14 @@ export function chopReleaseMutedBy(
 const money = (n: number) => `$${Math.round(n)}`
 
 function shortName(name: string, max = 32): string {
-  const t = name.trim() || 'your league'
-  return t.length > max ? `${t.slice(0, max - 1)}…` : t
-}
-
-function teamsPhrase(names: readonly string[]): string {
-  const n = names.map((x) => x.trim() || 'A team')
-  if (n.length <= 1) return `${n[0] ?? 'A team'} was chopped`
-  return `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]} were chopped`
-}
-
-function benches(b: FaabPlanBid): string {
-  return b.displacedName ? ` (benches ${b.displacedName})` : ''
-}
-
-const CHOP_RELEASE_PROMPT = 'A team was just chopped in this league. What should I bid on waivers?'
-
-function chopReleaseHref(leagueId: string, from: ProactiveFrom = 'chop_release'): string {
-  return chimmyChatHref({ prompt: CHOP_RELEASE_PROMPT, leagueId, from })
+  return name.length > max ? `${name.slice(0, max - 1)}…` : name
 }
 
 type ChopReleaseMessage = {
   title: string
   body: string
   actionHref: string
+  actionLabel: string
   /** What the message told the user to do — for the notification's meta and the run's report. */
   kind: 'bid' | 'name_only' | 'save' | 'nothing_released'
   /** The released upgrades named (ids), best first. */
@@ -225,73 +211,80 @@ export function renderChopRelease(args: {
   eligibleReleasedIds?: ReadonlySet<string>
   plan: FaabBidPlan
   baseUrl?: string | null
+  /** The reader's language; English without one. */
+  language?: string
 }): ChopReleaseMessage | null {
-  const { plan } = args
+  const { plan, language } = args
+  const m = messagesFor(timedAlertMessages, language)
   if (plan.status !== 'ok') return null
   if (plan.outcome !== 'bid' && plan.outcome !== 'save') return null
 
   const released = new Set(args.releasedIds)
   const n = released.size
-  const lead = `${teamsPhrase(args.choppedTeamNames)} — ${n} player${n === 1 ? '' : 's'} hit waivers.`
-  const league = shortName(args.leagueName)
-  const hold = plan.remaining != null ? `hold your ${money(plan.remaining)}` : 'hold your FAAB'
+  const teams = m.chopped(args.choppedTeamNames.length ? args.choppedTeamNames.map((x) => x.trim() || m.aTeam) : [m.aTeam])
+  const lead = m.released(teams, n)
+  const leagueName = args.leagueName.trim() || m.yourLeague
+  const league = shortName(leagueName)
+  const benches = (b: FaabPlanBid) => (b.displacedName ? m.benches(b.displacedName) : '')
+  const href = (from: ProactiveFrom) => chimmyChatHref({ prompt: m.chopPrompt, leagueId: args.leagueId, from })
 
   const named = plan.outcome === 'bid'
     ? plan.upgrades.filter((b) => released.has(b.id) && (args.eligibleReleasedIds?.has(b.id) ?? true))
     : []
   const shown = named.slice(0, CHOP_RELEASE_MAX_BIDS)
   const more = named.length - shown.length
-  const moreLine = more > 0 ? ` (+${more} more in your plan.)` : ''
+  const moreLine = more > 0 ? m.moreInPlan(more) : ''
 
   let kind: ChopReleaseMessage['kind']
   let title: string
   let action: string
   if (plan.outcome === 'save') {
     kind = 'save'
-    title = `Chop in ${league}: nothing to chase`
-    action = `Nothing released improves your lineup — ${hold}.`
+    title = m.chopNothingTitle(league)
+    action = m.chopNothing(m.hold(plan.remaining != null ? money(plan.remaining) : null))
   } else if (shown.length === 0) {
     // The plan wants bids, just not on anyone this roster released: say that, and no figure.
     kind = 'nothing_released'
-    title = `Chop in ${league}: nothing to chase`
+    title = m.chopNothingTitle(league)
     action = args.eligibleReleasedIds
-      ? 'Chimmy found no verified starter upgrades in this release.'
-      : 'Nothing released improves your lineup. Your full bid plan is a tap away.'
+      ? m.chopNoVerified
+      : m.chopNothingPlan
   } else if (shown.every((b) => b.ceiling != null)) {
     kind = 'bid'
-    title = `Chop in ${league}: Chimmy's bid plan`
+    title = m.chopBidTitle(league)
     const [first, ...rest] = shown
     const parts = [
-      `bid up to ${money(first!.ceiling!)} on ${first!.name}${benches(first!)}`,
-      ...rest.map((b) => `${money(b.ceiling!)} on ${b.name}${benches(b)}`),
+      `${m.bidFirst(money(first!.ceiling!), first!.name)}${benches(first!)}`,
+      ...rest.map((b) => `${m.bidNext(money(b.ceiling!), b.name)}${benches(b)}`),
     ]
-    action = `Your plan: ${parts.join(', ')}.${moreLine}`
+    action = `${m.chopPlan(parts.join(', '))}${moreLine}`
   } else {
     // No ceiling means the plan had no remaining FAAB on file — name them, state no dollar figure.
     kind = 'name_only'
-    title = `Chop in ${league}: upgrades on the wire`
-    action = `Upgrades for you: ${shown.map((b) => `${b.name}${benches(b)}`).join(', ')}.${moreLine} Your remaining FAAB isn't on file, so no bid amounts.`
+    title = m.chopNamesTitle(league)
+    action = `${m.chopNames(shown.map((b) => `${b.name}${benches(b)}`).join(', '))}${moreLine}${m.chopNoAmounts}`
   }
 
   const body = `${lead} ${action}`
   const base = args.baseUrl ?? ''
   const html = renderDigestEmail({
-    eyebrow: `Chimmy · Chop in ${args.leagueName.trim() || 'your league'}`,
-    title: teamsPhrase(args.choppedTeamNames),
-    sub:
-      "Every released player was priced under this league's scoring against your best legal lineup. Rosters as of the last sync, and unrostered isn't always claimable — confirm on Sleeper before you bid.",
+    eyebrow: m.chopEyebrow(leagueName),
+    title: teams,
+    sub: m.chopEmailNote,
     bodyHtml:
       `<div style="margin:0 0 12px 0;color:#d4d4d8">${escapeHtml(lead)}</div>` +
       `<div style="margin:0 0 12px 0;color:#ffffff;font-weight:700">${escapeHtml(action)}</div>` +
-      pushSetupEmailLine(escapeHtml(base)),
-    cta: { href: `${base}${chopReleaseHref(args.leagueId, 'chop_release_email')}`, label: 'Ask Chimmy for the full plan' },
+      pushSetupEmailLine(escapeHtml(base), language),
+    cta: { href: `${base}${href('chop_release_email')}`, label: m.chopEmailAction },
     baseUrl: args.baseUrl ?? null,
+    language,
   })
 
   return {
     title,
     body,
-    actionHref: chopReleaseHref(args.leagueId),
+    actionHref: href('chop_release'),
+    actionLabel: m.askChimmy,
     kind,
     namedIds: shown.map((b) => b.id),
     email: { subject: title, html },

@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
+import { chatComposerMessages } from '@/lib/core-app/messages/chatComposer'
+import { messagesFor } from '@/lib/i18n/messages'
 import './chat-pickers.css'
 
 function GiphyAttributionFooter() {
@@ -96,6 +98,7 @@ function useDebounced<T>(value: T, ms: number) {
 export function GifPicker({ onSelect, onClose }: GifPickerProps) {
   const { language } = useOptionalLanguage()
   const t = (label: string) => coreUiCopy(label, language)
+  const composerWords = messagesFor(chatComposerMessages, language)
   const [search, setSearch] = useState('')
   const query = useDebounced(search.trim(), 300)
   const [category, setCategory] = useState<string | null>(null)
@@ -257,7 +260,7 @@ export function GifPicker({ onSelect, onClose }: GifPickerProps) {
             {t('Load more')}
           </button>
         ) : null}
-        {loading && page > 0 && !isSearching ? <p className="af-picker-note">Loading…</p> : null}
+        {loading && page > 0 && !isSearching ? <p className="af-picker-note">{composerWords.loading}</p> : null}
       </div>
 
       {provider === 'klipy' || provider === 'giphy' ? (

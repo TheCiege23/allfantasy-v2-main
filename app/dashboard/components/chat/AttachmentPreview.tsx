@@ -2,6 +2,8 @@
 
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
+import { chatComposerMessages } from '@/lib/core-app/messages/chatComposer'
+import { messagesFor } from '@/lib/i18n/messages'
 
 export type PendingGif = {
   id?: string
@@ -51,6 +53,7 @@ export function AttachmentPreview({
   onEditPoll,
 }: AttachmentPreviewProps) {
   const { language } = useOptionalLanguage()
+  const words = messagesFor(chatComposerMessages, language)
   if (!gif && attachments.length === 0 && !poll) return null
 
   return (
@@ -90,10 +93,10 @@ export function AttachmentPreview({
             </div>
           ) : null}
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[11px] text-white/70">{a.name || a.type}</p>
+            <p className="truncate text-[11px] text-white/70">{a.name || words.kind(a.type)}</p>
             {a.duration != null ? (
               <p className="text-[11px] text-white/35">
-                {a.type === 'voice' ? `Voice · ${Math.round(a.duration)}s` : `${Math.round(a.duration)}s`}
+                {a.type === 'voice' ? words.voice(Math.round(a.duration)) : `${Math.round(a.duration)}s`}
               </p>
             ) : null}
           </div>
@@ -101,7 +104,7 @@ export function AttachmentPreview({
             type="button"
             onClick={() => onRemoveAttachment(i)}
             className="shrink-0 rounded p-1 text-white/40 hover:bg-white/[0.08] hover:text-white"
-            aria-label="Remove attachment"
+            aria-label={words.removeAttachment}
           >
             ×
           </button>
@@ -115,7 +118,7 @@ export function AttachmentPreview({
           className="flex max-w-full items-center gap-2 rounded-xl border border-cyan-500/20 bg-cyan-500/10 px-3 py-2 text-left"
         >
           <span className="text-[12px]">📊</span>
-          <span className="min-w-0 flex-1 truncate text-[11px] text-cyan-200/90">Poll: {poll.question}</span>
+          <span className="min-w-0 flex-1 truncate text-[11px] text-cyan-200/90">{words.pollPreview(poll.question)}</span>
           <span
             role="button"
             tabIndex={0}
@@ -131,7 +134,7 @@ export function AttachmentPreview({
               }
             }}
             className="shrink-0 rounded p-1 text-white/40 hover:text-white"
-            aria-label="Remove poll"
+            aria-label={words.removePoll}
           >
             ×
           </span>
