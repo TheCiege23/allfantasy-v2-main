@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
+import { afterPageLoad } from '@/lib/core-app/afterPageLoad'
 import { isInIosAppClient } from '@/lib/platform/iosApp'
 import { refreshCareerWidget } from '@/lib/platform/careerWidgetBridge'
 
@@ -11,6 +12,9 @@ export const WIDGET_REFRESH_GAP_MS = 10 * 60 * 1000
  * Keeps the iOS "Your career" widget current: refreshes it when the app opens and each time it comes
  * back to the foreground, from any screen. Before this the widget only moved when someone opened the
  * Career tab, so it sat on day-old figures for anyone who used the app without going there.
+ *
+ * On open it waits for the page: the widget is on the phone's home screen, not in front of the reader, and its read
+ * took 1-3 s on the server while that was still rendering the page (2026-12-25).
  *
  * Renders nothing, and does nothing outside the iOS app. The widget itself never fetches; a widget
  * refresh while the app is closed needs native code and a new build.
@@ -32,9 +36,12 @@ export function CareerWidgetSync() {
       })
     }
 
-    run()
+    const cancel = afterPageLoad(run)
     document.addEventListener('visibilitychange', run)
-    return () => document.removeEventListener('visibilitychange', run)
+    return () => {
+      cancel()
+      document.removeEventListener('visibilitychange', run)
+    }
   }, [])
 
   return null

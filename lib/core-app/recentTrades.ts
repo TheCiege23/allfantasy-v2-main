@@ -18,6 +18,7 @@ import type { TradeGradeView } from '@/lib/decision-os/trade/tradeGrade'
 import { scanPendingSleeperTrades } from '@/lib/provider-trades/scanPendingSleeperTrades'
 import { PUBLIC_RECEIPT_SELECT, publicTradeDecisionReceipt } from '@/lib/league-trade-engine/tradeDecisionReceipt'
 import { mapWithConcurrency } from '@/lib/concurrency/mapWithConcurrency'
+import { afterResponse } from '@/lib/core-app/afterResponse'
 import { loadFrozenCompletedGrades, saveFrozenCompletedGrades, sleeperTradeKey, type FrozenCompletedGrade } from '@/lib/decision-os/trade/frozenCompletedGrade'
 import { ungradedBucket, type TradeGradeOutcome } from '@/lib/observability/recentTradesTiming'
 import {
@@ -1019,11 +1020,12 @@ async function loadRecentTrades(
   })
 
   /*
-   * After the card: store what was graded now, and re-grade what was served stale so the NEXT open has today's values.
-   * Neither is awaited, so neither costs this card time; both are failure-contained.
+   * After the card: store what was graded now. After the whole page: re-grade what was served stale, so the NEXT open
+   * has today's values. Re-grading rebuilds a grader per league, so it must not run beside the cards still rendering.
+   * Neither is awaited, and both are failure-contained.
    */
   for (const [leagueId, fresh] of computed) void writeCoreTradeGrades(leagueId, reuse.get(leagueId), fresh)
-  if (toRefresh.length > 0) void refreshStaleCoreTradeGrades(toRefresh, reuse, currentSeason)
+  if (toRefresh.length > 0) afterResponse(() => refreshStaleCoreTradeGrades(toRefresh, reuse, currentSeason))
 
   return visible
 }

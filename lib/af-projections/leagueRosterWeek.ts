@@ -2,6 +2,8 @@ import 'server-only'
 import { loadLeaguePlayerMetrics } from './leaguePlayerMetrics'
 import { loadUnavailableBySport } from '@/lib/core-app/unavailableStarters'
 import { createHash } from 'node:crypto'
+import { prisma } from '@/lib/prisma'
+import { afterResponse } from '@/lib/core-app/afterResponse'
 import { sharedRead, sharedReadCacheActive } from './sharedReadCache'
 import { mapWithConcurrency } from '@/lib/concurrency/mapWithConcurrency'
 import type { DurableCacheTier } from '@/lib/sports-os/layeredCache'
@@ -38,6 +40,41 @@ export const ROSTER_WEEK_BOARD_TTL_MS = 3 * 60_000
  */
 export const ROSTER_WEEK_BOARD_SERVE_STALE_MS = 3 * 60 * 60_000
 
+/**
+ * How long a board may be served while the projections it was built from are still the current ones (2026-12-25). It is
+ * rebuilt behind the view like any other stale board. A day is also how long its row is kept (`sportsDataCacheTier`).
+ *
+ * ⚠ WHY PAST THREE HOURS. Measured on a 91-league account: back after four hours, 65 boards were rebuilt in 28 s, and
+ * nothing had been recomputed in between. AF projections run once a day (college football hourly, so its boards keep the
+ * three-hour rule in practice). A board from before the latest run is never served past three hours.
+ */
+export const ROSTER_WEEK_BOARD_KEEP_MS = 24 * 60 * 60_000
+/**
+ * A run stamps every row with the time it STARTED and writes them over minutes, and a board can read rows cached for five
+ * more. So a board counts as built from a run only when it is this much younger than the run.
+ */
+const PROJECTION_RUN_SETTLE_MS = 30 * 60_000
+
+/** When this sport's season was last projected, read once per sport-season for a whole account. Null: unknown. */
+async function lastProjectionRunMs(sport: string, season: number): Promise<number | null> {
+  return sharedRead('last-projection-run', `${sport}:${season}`, ROSTER_WEEK_BOARD_TTL_MS, async () => {
+    const newest = await prisma.aFProjectionSnapshot.findFirst({
+      where: { sport, season, week: null },
+      orderBy: { computedAt: 'desc' },
+      select: { computedAt: true },
+    })
+    return newest?.computedAt.getTime() ?? null
+  }).catch(() => null)
+}
+
+/** Whether a stored board may be shown now: recent, or from today with no projection run since it was built. */
+async function mayServe(board: Board, fetchedAt: number, age: number): Promise<boolean> {
+  if (age < ROSTER_WEEK_BOARD_TTL_MS + ROSTER_WEEK_BOARD_SERVE_STALE_MS) return true
+  if (age >= ROSTER_WEEK_BOARD_KEEP_MS || !board?.sport || !board.season) return false
+  const lastRun = await lastProjectionRunMs(board.sport, board.season)
+  return lastRun !== null && fetchedAt >= lastRun + PROJECTION_RUN_SETTLE_MS
+}
+
 /** `SportsDataCache` key family for these boards — listed in `PURGEABLE_KEY_PREFIXES` (lib/enrichment-cache.ts). */
 export const ROSTER_WEEK_BOARD_KEY_PREFIX = 'rail-board:v1:'
 
@@ -66,7 +103,7 @@ type Board = Awaited<ReturnType<typeof buildBoard>>
  * kept in Postgres, a stored read took longer than the old 5 ms "cached" cutoff and was counted as a rebuild.
  *   memory  this process already held it (or shared a read another render had in flight)
  *   stored  read from Postgres, under three minutes old
- *   stale   read from Postgres, 3 minutes to 3 hours old, served while a rebuild runs behind it
+ *   stale   read from Postgres, past three minutes old and still servable (`mayServe`), rebuilt after the response
  *   built   no usable board anywhere: this view waited for a build
  */
 export type BoardSource = 'memory' | 'stored' | 'stale' | 'built'
@@ -92,9 +129,9 @@ async function storedOrBuiltBoard(
   const stored = durable ? await durable.read(key).catch(() => null) : null
   const age = stored ? Date.now() - stored.fetchedAt : Number.POSITIVE_INFINITY
   if (stored && age >= 0 && age < ROSTER_WEEK_BOARD_TTL_MS) return { board: stored.data as Board, source: 'stored' }
-  if (stored && age >= 0 && age < ROSTER_WEEK_BOARD_TTL_MS + ROSTER_WEEK_BOARD_SERVE_STALE_MS) {
+  if (stored && age >= 0 && await mayServe(stored.data as Board, stored.fetchedAt, age)) {
     // Served now; the next view gets the rebuilt one. A failed rebuild leaves the stored board as it was.
-    rebuildBehindTheView(key, leagueId, week, rosterIds)
+    afterResponse(() => rebuildBehindTheView(key, leagueId, week, rosterIds))
     return { board: stored.data as Board, source: 'stale' }
   }
   return { board: await rebuildBoard(key, leagueId, week, rosterIds), source: 'built' }
@@ -125,7 +162,8 @@ function rebuildBoard(key: string, leagueId: string, week: number, rosterIds: st
  *
  * ⚠ THEY USED TO START TOGETHER. The pool below bounds the boards a view WAITS for; a stale one was handed back at
  * once, so its rebuild left the pool and ran beside all the others. Nearly every return visit to /core finds 42-66
- * stale boards, and each rebuild scores a full season of players — all on the thread rendering that page.
+ * stale boards, and each rebuild scores a full season of players — all on the thread rendering that page. Since
+ * 2026-12-25 they also join this queue only once that page has been sent (`afterResponse`).
  */
 const waiting = new Map<string, () => Promise<unknown>>()
 let working = false

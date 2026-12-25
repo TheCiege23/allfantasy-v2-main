@@ -22,6 +22,14 @@ const { scanPendingSleeperTrades } = vi.hoisted(() => ({
   scanPendingSleeperTrades: vi.fn(),
 }))
 
+/** What `getRecentTrades` leaves for after the response; outside a request `after()` throws, as in Next. */
+const response = vi.hoisted(() => ({ inRequest: false, jobs: [] as Array<() => unknown> }))
+vi.mock('next/server', () => ({
+  after: (job: () => unknown) => {
+    if (!response.inRequest) throw new Error('`after` was called outside a request scope.')
+    response.jobs.push(job)
+  },
+}))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     sportsDataCache: { findMany: cacheFindMany },
@@ -974,6 +982,24 @@ describe('visible trade grades: reused from an earlier open (2026-11-23)', () =>
     expect(leagueId).toBe('af-1')
     expect(previous).toHaveProperty('tr-1')
     expect([...fresh.keys()]).toEqual(['tr-1'])
+  })
+
+  /* 2026-12-25: "after the card" was still beside every other card on the page, on the same thread. */
+  it('does not re-grade a stale entry until the page it is on has been sent', async () => {
+    response.inRequest = true
+    try {
+      readCoreTradeGrades.mockResolvedValue(cached(CORE_TRADE_GRADE_FRESH_MS + 60_000))
+      oneGradeForCompletedTrade.mockResolvedValue(grade(1000, 1000))
+      await getRecentTrades(LEAGUES, NOW, 3)
+      await new Promise((r) => setTimeout(r, 30))
+      expect(oneGradeForCompletedTrade).not.toHaveBeenCalled()
+      expect(response.jobs).toHaveLength(1)
+      await response.jobs[0]!()
+      expect(writeCoreTradeGrades).toHaveBeenCalledTimes(1)
+    } finally {
+      response.inRequest = false
+      response.jobs.length = 0
+    }
   })
 
   it('a different trade shape is a miss: the trade is graded and its new grade stored', async () => {
