@@ -20,6 +20,8 @@ const h = vi.hoisted(() => ({
   eliminated: null as string[] | null,
   /** One entry per whole-season simulation started: what was fixed, and how many seasons. */
   simulated: [] as string[],
+  /** Called as each simulation starts. */
+  onSimulate: null as (() => void) | null,
 }))
 
 vi.mock('@/lib/core-app/outlookSim', async (orig) => {
@@ -29,6 +31,7 @@ vi.mock('@/lib/core-app/outlookSim', async (orig) => {
     simulateSeasonSteps: (...args: Parameters<typeof real.simulateSeasonSteps>) => {
       const forced = args[1].forced?.map((f) => `week ${f.week} to ${f.winner}`).join()
       h.simulated.push(`${args[1].iterations} seasons, ${forced ?? 'nothing fixed'}`)
+      h.onSimulate?.()
       return real.simulateSeasonSteps(...args)
     },
   }
@@ -141,6 +144,7 @@ beforeEach(() => {
   h.livePoints = new Map()
   h.eliminated = null
   h.simulated = []
+  h.onSimulate = null
   __resetSimShareForTests()
   h.upsert.mockImplementation(async (args: { create: { cacheKey: string; data: unknown } }) => {
     h.cache.set(args.create.cacheKey, args.create.data)
@@ -408,8 +412,11 @@ describe('getSeasonOutlook', () => {
   })
 
   it('🛑 a page opened after a score moves never gets the run from before it', async () => {
+    /* Told, not polled: `waitFor` looks every 50 ms, and on a quick machine all three runs have started by then. */
+    const started = new Promise<void>((resolve) => (h.onSimulate = resolve))
     const before = getSeasonOutlook('me', [LEAGUE], null)
-    await vi.waitFor(() => expect(h.simulated).toHaveLength(1))
+    await started
+    expect(h.simulated).toEqual(ONE_PAGE.slice(0, 1))
     h.matchups = h.matchups.map((r) => (r.week === 1 && r.rosterId === '5' ? { ...r, pointsFor: Number(r.pointsFor) + 40, win: 1 } : r))
     const after = getSeasonOutlook('me', [LEAGUE], null)
     const [a, b] = await Promise.all([before, after])
