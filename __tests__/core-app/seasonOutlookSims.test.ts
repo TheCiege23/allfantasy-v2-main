@@ -10,6 +10,7 @@ vi.mock('@/lib/prisma', () => ({
 
 import {
   computeLeagueSim,
+  sharedLeagueSim,
   leagueSimCacheKey,
   leagueSimHash,
   MODEL_VERSION,
@@ -84,6 +85,16 @@ describe('stored runs', () => {
 })
 
 describe('running a league', () => {
+  it('🛑 shares a run only between pages asking for the same league, seed and number of seasons', async () => {
+    const moved = { ...SIM, teams: SIM.teams.map((t, i) => (i === 0 ? { ...t, wins: t.wins + 1 } : t)) }
+    const asks = [[SIM, 1, 300], [moved, 1, 300], [SIM, 2, 300], [SIM, 1, 200]] as const
+    const at = new Date('2026-12-25T18:00:00Z')
+    const runs = await Promise.all(asks.map((ask) => sharedLeagueSim(...ask, at)))
+    expect(new Set(runs).size).toBe(asks.length)
+    for (const [i, ask] of asks.entries()) expect(runs[i]).toEqual(await computeLeagueSim(...ask, at))
+    expect(await sharedLeagueSim(SIM, 1, 300)).toBe(runs[0])
+  })
+
   it('🛑 gives the thread back all the way through, not only between its two halves', async () => {
     /* A long schedule and few seasons, so that playing games is nearly all of the work. */
     const long: SimInput = { ...SIM, remaining: Array.from({ length: Math.ceil(500 / SIM.remaining.length) }, () => SIM.remaining).flat() }
