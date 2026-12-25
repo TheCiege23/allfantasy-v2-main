@@ -124,7 +124,12 @@ export async function POST(
   const { getAllowedPositionsAndRosterSize } = await import('@/lib/live-draft-engine/RosterFitValidation')
   const rosterRules = await getAllowedPositionsAndRosterSize(leagueId)
   const draftEligiblePositions = rosterRules?.draftEligiblePositions
-  const eligibleInQueue = filterEntriesByDraftEligiblePositions(availableInQueue, draftEligiblePositions, rosterRules?.sport)
+  const { filterCandidatesForRound } = await import('@/lib/live-draft-engine/draftRoundSideFilter')
+  const eligibleInQueue = await filterCandidatesForRound(
+    { session: draftSession, round: current.round, sport: rosterRules?.sport },
+    filterEntriesByDraftEligiblePositions(availableInQueue, draftEligiblePositions, rosterRules?.sport),
+    (entry) => entry,
+  )
   const firstAvailable = eligibleInQueue[0]
 
   const draftConfig = await getDraftConfigForLeague(leagueId)

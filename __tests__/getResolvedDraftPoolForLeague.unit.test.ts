@@ -7,7 +7,7 @@ import {
   type EffectiveLeagueRosterTemplate,
 } from '@/lib/league/getEffectiveLeagueRosterTemplate'
 import { emptyNflDraftProjectionSplits } from '@/lib/draft/analytics/nfl-draft-pool-projection-splits'
-import { normalizeDraftPoolNameForDedupe } from '@/lib/draft-room/getResolvedDraftPoolForLeague'
+import { collegePoolSize, normalizeDraftPoolNameForDedupe } from '@/lib/draft-room/getResolvedDraftPoolForLeague'
 
 const hm = vi.hoisted(() => ({
   leagueFindUnique: vi.fn(),
@@ -849,5 +849,23 @@ describe('getResolvedDraftPoolForLeague', () => {
     }
     walk(s)
     expect(numericLeaves.length).toBe(0)
+  })
+})
+
+describe('collegePoolSize: the board holds a college player for every college round', () => {
+  const rounds = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
+
+  it('a 12-team C2C draft, in one draft or two, asks for more than the usual 200', () => {
+    const merged = { rounds: 40, teamCount: 12, draftModeLabel: null, c2cConfig: { enabled: true, collegeRounds: rounds(22, 40) } }
+    const college = { rounds: 24, teamCount: 12, draftModeLabel: 'college', c2cConfig: { enabled: true, collegeRounds: rounds(1, 24) } }
+    expect(collegePoolSize(merged)).toBe(19 * 12 + 100)
+    expect(collegePoolSize(college)).toBe(24 * 12 + 100)
+  })
+
+  it('every other draft reads the usual 200', () => {
+    expect(collegePoolSize({ rounds: 6, teamCount: 12, draftModeLabel: 'college', devyConfig: { enabled: true, devyRounds: rounds(1, 6) } })).toBe(200)
+    expect(collegePoolSize({ rounds: 22, teamCount: 12, draftModeLabel: 'startup_pro', devyConfig: { enabled: true, devyRounds: [] } })).toBe(200)
+    expect(collegePoolSize({ rounds: 15, teamCount: 12, draftModeLabel: null })).toBe(200)
+    expect(collegePoolSize(null)).toBe(200)
   })
 })

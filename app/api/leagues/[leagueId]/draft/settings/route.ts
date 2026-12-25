@@ -16,6 +16,7 @@ import { prisma } from '@/lib/prisma'
 import { validateDraftRoundsFitRoster } from '@/lib/live-draft-engine/RosterFitValidation'
 import { getDraftVariantSettings, updateDraftVariantSettings } from '@/lib/draft-defaults/DraftVariantSettingsHub'
 import { sanitizeRoundList } from '@/lib/draft-defaults/draftRoundList'
+import { readStartupCollegeDraft } from '@/lib/draft-defaults/startupCollegeDraft'
 import { draftFormatKeyForLeague, getSettingsTabDraftTypesForFormat, isAutoAuction, isDraftExecutionMode, isDraftTypeAllowedOnSettingsTab, leagueSettingsDraftTypeFor, type DraftExecutionMode } from '@/lib/draft-types/draftTypeRegistry'
 import { CURRENT_TEAMS } from '@/lib/leagues/leagueTeamLifecycle'
 import { validateLeagueSettings } from '@/lib/league-settings-validation'
@@ -733,6 +734,10 @@ export async function PATCH(
     const c = sessionVariantPatch.c2cConfig as { enabled?: unknown; collegeRounds?: unknown }
     sessionVariantPatch.c2cConfig = { enabled: Boolean(c.enabled), collegeRounds: sanitizeRoundList(c.collegeRounds, draftRoundCount) }
   }
+  // A Devy or C2C startup's college seats come from its roster, which its plan records. Without this every save of this
+  // screen, the switch between one draft and two included, was refused in a two-draft league (its pro draft lists no
+  // college round) and in every C2C league (creation writes no `c2c_college_roster_size`).
+  const startupPlan = readStartupCollegeDraft(leagueSettings)
   const effectiveForValidation: Record<string, unknown> = {
     league_type: leagueSettings.league_type,
     league_variant: leagueSettings.league_variant ?? null,
@@ -741,10 +746,12 @@ export async function PATCH(
     auction_budget_per_team: sessionVariantPatch.auctionBudgetPerTeam ?? current.sessionVariant?.auctionBudgetPerTeam ?? leagueSettings.auction_budget_per_team,
     devyConfig: sessionVariantPatch.devyConfig ?? current.sessionVariant?.devyConfig ?? leagueSettings.devyConfig,
     c2cConfig: sessionVariantPatch.c2cConfig ?? current.sessionVariant?.c2cConfig ?? leagueSettings.c2cConfig,
-    devy_slots: leagueSettings.devy_slots ?? leagueSettings.devySlots ?? null,
+    college_draft_separate: startupPlan?.mode === 'separate' && startupPlan.status === 'pending',
+    devy_slots: leagueSettings.devy_slots ?? leagueSettings.devySlots ?? startupPlan?.collegeRounds ?? null,
     c2c_college_roster_size:
       leagueSettings.c2c_college_roster_size ??
       leagueSettings.c2cCollegeRosterSize ??
+      startupPlan?.collegeRounds ??
       null,
   }
   const validation = validateLeagueSettings(effectiveForValidation)

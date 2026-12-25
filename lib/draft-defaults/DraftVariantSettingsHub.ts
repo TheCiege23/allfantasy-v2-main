@@ -6,7 +6,7 @@ import {
   STARTUP_COLLEGE_DRAFT_LABEL,
   STARTUP_COLLEGE_DRAFT_SETTINGS_KEY,
   STARTUP_PRO_DRAFT_LABEL,
-  collegeRoundsAfterLengthChange,
+  roundListsAfterLengthChange,
   switchStartupDraftMode,
   type StartupDraftMode,
 } from '@/lib/draft-defaults/startupCollegeDraft'
@@ -24,6 +24,7 @@ import { getDraftUISettingsForLeague, updateDraftUISettings } from './DraftUISet
 import type { DraftUISettings } from './DraftUISettingsResolver'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { CUSTOM_TIMER_MAX_SECONDS } from '@/lib/draft/draftSettingsPolicy'
+import { loadStartupDraftSeats } from '@/lib/draft/computedDraftRounds'
 import { sanitizeRoundList } from './draftRoundList'
 
 /** Keeper rules (from session when present). */
@@ -317,7 +318,8 @@ function startupDraftModeFor(settings: unknown, session: { status: string; draft
 
 /**
  * Switch a Devy / C2C startup between two drafts and one merged draft. Only while the startup draft is
- * pre_draft with no pick on its board.
+ * pre_draft with no pick on its board. The lengths come from the saved roster, unless the commissioner set one by hand
+ * (`draft_rounds_manual`, lib/draft/syncDraftRoundsToRoster.ts).
  */
 async function applyStartupDraftMode(leagueId: string, sessionId: string, to: StartupDraftMode): Promise<void> {
   const [league, session, picks] = await Promise.all([
@@ -331,6 +333,7 @@ async function applyStartupDraftMode(leagueId: string, sessionId: string, to: St
   if (!league || !session || picks > 0) return
   const state = readStartupCollegeDraft(league.settings)
   if (!state || startupDraftModeFor(league.settings, session) == null) return
+  const settings = league.settings && typeof league.settings === 'object' ? (league.settings as Record<string, unknown>) : {}
   const next = switchStartupDraftMode(
     state,
     {
@@ -339,17 +342,18 @@ async function applyStartupDraftMode(leagueId: string, sessionId: string, to: St
       c2cConfig: (session.c2cConfig as Record<string, unknown> | null) ?? null,
     },
     to,
+    settings.draft_rounds_manual === true ? null : await loadStartupDraftSeats(leagueId),
   )
   if (!next) return
-  const settings = league.settings && typeof league.settings === 'object' ? (league.settings as Record<string, unknown>) : {}
+  const { first } = next
   await prisma.$transaction([
     prisma.draftSession.update({
       where: { id: sessionId },
       data: {
-        rounds: next.rounds,
-        draftModeLabel: next.draftModeLabel,
-        devyConfig: (next.devyConfig ?? undefined) as never,
-        c2cConfig: (next.c2cConfig ?? undefined) as never,
+        rounds: first.rounds,
+        draftModeLabel: first.draftModeLabel,
+        devyConfig: (first.devyConfig ?? undefined) as never,
+        c2cConfig: (first.c2cConfig ?? undefined) as never,
         version: { increment: 1 },
       },
     }),
@@ -359,11 +363,12 @@ async function applyStartupDraftMode(leagueId: string, sessionId: string, to: St
         settings: {
           ...settings,
           [STARTUP_COLLEGE_DRAFT_SETTINGS_KEY]: next.state,
-          // An NBA Devy draft changes length with the switch, and the Draft tab reads its length from here.
-          ...(state.format === 'devy' && next.rounds !== session.rounds ? { draft_rounds: next.rounds } : {}),
+          // The draft changes length with the switch, and the Draft tab reads its length from here.
+          draft_rounds: first.rounds,
         } as never,
       },
     }),
+    prisma.leagueSettings.updateMany({ where: { leagueId }, data: { rounds: first.rounds } }),
   ])
 }
 
@@ -466,15 +471,7 @@ async function syncConfigToSession(leagueId: string, config: Partial<DraftRoomCo
   if (!combined && config.rounds !== undefined) {
     const rounds = Math.max(1, Math.min(50, Math.round(config.rounds)))
     data.rounds = rounds
-    // A merged draft's college rounds stay its last ones.
-    if (!session.draftModeLabel) {
-      const devy = session.devyConfig as { devyRounds?: unknown } | null
-      const c2c = session.c2cConfig as { collegeRounds?: unknown } | null
-      const devyRounds = collegeRoundsAfterLengthChange(devy?.devyRounds, session.rounds, rounds)
-      const collegeRounds = collegeRoundsAfterLengthChange(c2c?.collegeRounds, session.rounds, rounds)
-      if (devyRounds) data.devyConfig = { ...devy, devyRounds }
-      if (collegeRounds) data.c2cConfig = { ...c2c, collegeRounds }
-    }
+    Object.assign(data, roundListsAfterLengthChange(session, rounds))
   }
   const prefersSlowTimer = uiSettings.timerMode === 'soft_pause' || uiSettings.timerMode === 'overnight_pause'
   if (config.timer_seconds !== undefined || config.slow_timer_seconds !== undefined) {
@@ -496,6 +493,24 @@ async function syncConfigToSession(leagueId: string, config: Partial<DraftRoomCo
 }
 
 /**
+ * The Draft tab posts every setting back, so a save that only changes the length carries the college rounds of the OLD
+ * length. `syncConfigToSession` moves those rounds with the length; writing the old list over them left the last rounds
+ * of a merged draft pro-only. A list the commissioner retyped is kept.
+ */
+function withoutMovedRoundLists(
+  patch: Partial<SessionVariantSettings>,
+  session: { draftModeLabel: string | null; rounds: number; devyConfig: unknown; c2cConfig: unknown },
+  rounds: number,
+): Partial<SessionVariantSettings> {
+  const moved = roundListsAfterLengthChange(session, rounds)
+  const next = { ...patch }
+  const same = (posted: unknown, stored: unknown) => JSON.stringify(sanitizeRoundList(posted, rounds)) === JSON.stringify(sanitizeRoundList(stored, rounds))
+  if (moved.devyConfig && patch.devyConfig?.enabled && same(patch.devyConfig.devyRounds, (session.devyConfig as { devyRounds?: unknown } | null)?.devyRounds)) delete next.devyConfig
+  if (moved.c2cConfig && patch.c2cConfig?.enabled && same(patch.c2cConfig.collegeRounds, (session.c2cConfig as { collegeRounds?: unknown } | null)?.collegeRounds)) delete next.c2cConfig
+  return next
+}
+
+/**
  * Update full draft variant settings (config + UI + session variant + Slice 1 typed flags).
  * Commissioner-only enforced by caller.
  *
@@ -511,8 +526,10 @@ export async function updateDraftVariantSettings(
     sessionFlags?: Partial<DraftSessionFlags>
   }
  ): Promise<DraftVariantSettings> {
+  let sessionVariant = patch.sessionVariant
   if (patch.config?.draft_type !== undefined || patch.config?.rounds !== undefined || patch.sessionVariant?.auctionBudgetPerTeam !== undefined) {
-    const session = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER, select: { draftModeLabel: true, draftType: true, rounds: true, auctionBudgetPerTeam: true } })
+    const session = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER, select: { draftModeLabel: true, draftType: true, rounds: true, auctionBudgetPerTeam: true, devyConfig: true, c2cConfig: true } })
+    if (session && sessionVariant && patch.config?.rounds !== undefined) sessionVariant = withoutMovedRoundLists(sessionVariant, session, patch.config.rounds)
     const problem = rookieAuctionStructureChangeError(session, { draftType: patch.config?.draft_type, rounds: patch.config?.rounds, auctionBudgetPerTeam: patch.sessionVariant?.auctionBudgetPerTeam })
     if (problem) throw Object.assign(new Error(problem), { code: 'ROOKIE_AUCTION_STRUCTURE_LOCKED' })
   }
@@ -548,8 +565,8 @@ export async function updateDraftVariantSettings(
   if (patch.draftUISettings && Object.keys(patch.draftUISettings).length > 0) {
     await updateDraftUISettings(leagueId, patch.draftUISettings)
   }
-  if (patch.sessionVariant && Object.keys(patch.sessionVariant).length > 0) {
-    await updateSessionVariant(leagueId, patch.sessionVariant)
+  if (sessionVariant && Object.keys(sessionVariant).length > 0) {
+    await updateSessionVariant(leagueId, sessionVariant)
   }
   return getDraftVariantSettings(leagueId)
 }
