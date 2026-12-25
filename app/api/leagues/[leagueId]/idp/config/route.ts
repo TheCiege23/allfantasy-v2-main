@@ -12,7 +12,9 @@ import { validateRosterSetup, validateScoringOutliers } from '@/lib/idp/IdpValid
 import { writeIdpSettingsAudit } from '@/lib/idp/IdpSettingsAudit'
 import { getIdpPresetScoring } from '@/lib/idp/IDPScoringPresets'
 import { mergeScoringForValidation } from '@/lib/idp/IdpValidationService'
-import type { IdpScoringOverrides } from '@/lib/idp/types'
+import type { IdpPositionMode, IdpRosterPreset, IdpScoringOverrides, IdpSlotOverrides } from '@/lib/idp/types'
+import { matchesIdpPreset, savedIdpLineup, withIdpPreset } from '@/lib/idp/idpLineup'
+import { saveCommissionerRoster } from '@/lib/roster-engine/saveCommissionerRoster'
 import { prisma } from '@/lib/prisma'
 import { formatRulesLockedResponse, logFormatRulesChange } from '@/lib/league/formatRulesGuard'
 
@@ -39,6 +41,12 @@ export async function GET(
           starterSlots: rosterDefaults.starter_slots,
           benchSlots: rosterDefaults.bench_slots ?? config.benchSlots,
           irSlots: rosterDefaults.IR_slots ?? config.irSlots,
+          // False once the spots were changed somewhere else (the roster editor), so the page does not name a preset the league does not play.
+          matchesPreset: matchesIdpPreset(rosterDefaults.starter_slots, {
+            preset: config.rosterPreset,
+            positionMode: config.positionMode,
+            overrides: config.slotOverrides,
+          }),
         }
       : null
 
@@ -87,7 +95,7 @@ export async function PATCH(
   if (!current?.configId) return NextResponse.json({ error: 'IDP config not found' }, { status: 404 })
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { sport: true },
+    select: { sport: true, settings: true },
   })
 
   if (current.settingsLockedAt) {
@@ -139,6 +147,28 @@ export async function PATCH(
       (positionMode ?? current.positionMode) as any
     )
     if (!check.valid) return NextResponse.json({ error: check.error }, { status: 400 })
+    /*
+     * The lineup first, then the preset. It goes through the roster editor's own save, so its locks, its mid-season question and
+     * the draft length all apply, and a refusal leaves both as they were. A league with no saved lineup (an import) plays its
+     * host's, so only the preset is stored.
+     */
+    const lineup = league ? savedIdpLineup(league.sport, league.settings) : null
+    const choice = {
+      preset: (rosterPreset ?? current.rosterPreset) as IdpRosterPreset,
+      positionMode: (positionMode ?? current.positionMode) as IdpPositionMode,
+      overrides: (slotOverrides ?? current.slotOverrides) as IdpSlotOverrides | null,
+    }
+    if (lineup && !matchesIdpPreset(lineup.slots, choice)) {
+      const saved = await saveCommissionerRoster({
+        leagueId,
+        userId: session.user.id,
+        body,
+        templateKey: 'custom',
+        slots: withIdpPreset(lineup.slots, choice),
+        source: 'idp-settings',
+      })
+      if ('refused' in saved) return saved.refused
+    }
   }
 
   const scoringOverrides =

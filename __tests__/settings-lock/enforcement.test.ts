@@ -88,7 +88,7 @@ describe('every route that writes one area checks that area', () => {
     readFileSync(path, 'utf8').split('\n').filter((l) => /settings(Patch)?LockedResponse\(/.test(l) && !/^\s*(\*|\/\/|import)/.test(l))
   it.each([
     ['scoring/route.ts', 'scoring'], ['idp/apply-scoring-preset/route.ts', 'scoring'],
-    ['idp/scoring-overrides/route.ts', 'scoring'], ['roster-settings/route.ts', 'rosters'], ['roster-settings/import/route.ts', 'rosters'],
+    ['idp/scoring-overrides/route.ts', 'scoring'], ['roster-settings/import/route.ts', 'rosters'],
     ['roster-settings/reset-default/route.ts', 'rosters'], ['playoff-settings/route.ts', 'playoffs'], ['playoffs/route.ts', 'playoffs'],
   ])('%s → %s', (file, group) => {
     const found = calls(base + file)
@@ -106,6 +106,17 @@ describe('every route that writes one area checks that area', () => {
     const found = calls('lib/league/applySportScoring.ts')
     expect(found).toHaveLength(1)
     expect(found[0]).toContain(`'scoring'`)
+  })
+  // The roster editor and the IDP settings page save a lineup through one function, which makes the roster lock check once.
+  it.each([[`${base}roster-settings/route.ts`], ['app/api/leagues/[leagueId]/idp/config/route.ts']])('%s saves a lineup through the shared roster save', (path) => {
+    const src = readFileSync(path, 'utf8')
+    expect(src).toMatch(/^\s*const \w+ = await saveCommissionerRoster\(\{/m)
+    expect(src).not.toMatch(/^\s*await (update|write)LeagueRosterConfig\(/m)
+  })
+  it('the shared roster save checks the roster lock', () => {
+    const found = calls('lib/roster-engine/saveCommissionerRoster.ts')
+    expect(found).toHaveLength(1)
+    expect(found[0]).toContain(`'rosters'`)
   })
   it.each([['route.ts'], ['settings/route.ts']])('the %s settings PATCH checks the patch by value', (file) => {
     expect(calls(base + file).some((l) => l.includes('settingsPatchLockedResponse('))).toBe(true)

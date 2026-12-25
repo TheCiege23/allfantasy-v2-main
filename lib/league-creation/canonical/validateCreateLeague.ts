@@ -242,7 +242,9 @@ export function validateCreatePayload(
   // Position limits (lib/league/positionLimits.ts): the checks League Settings makes, against the roster this league will save.
   if (data.conceptSetup?.positionLimits != null) {
     const limits = parsePositionLimits(sport, data.conceptSetup.positionLimits)
-    const roster = newLeagueRosterSettings({ sport, formatId, conceptSetup: data.conceptSetup, scoringPreset: data.scoringPreset })
+    const roster = newLeagueRosterSettings({
+      sport, formatId, idp: normalized.aliasTags.includes('idp'), conceptSetup: data.conceptSetup, scoringPreset: data.scoringPreset,
+    })
     const problem = limits && roster ? positionLimitsProblem(sport, roster, limits) : null
     const message = !limits ? positionLimitsInvalidMessage() : problem ? positionLimitsProblemMessage(problem) : null
     if (message) return { ok: false, status: 400, error: message, errors: [{ path: 'conceptSetup.positionLimits', message }] }

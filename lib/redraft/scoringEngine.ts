@@ -55,6 +55,7 @@ import { resolveBestBallScoringPeriod } from '@/lib/bestball/scoringPeriod'
 import { computeDailyBestBall, type DailyBestBallCandidate, type DailyBestBallCounted, type DailyBestBallDay } from '@/lib/bestball/dailyBestBall'
 import { writeNativePlayerWeeklyScores, type NativePlayerPoints } from './nativePlayerWeeklyScores'
 import { guillotineByeDayKey } from '@/lib/guillotine/byeDayLoad'
+import { withoutDefenderStatsForOffense } from '@/lib/idp/defenderScoring'
 import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
 import { kickoffsWithoutDay, subtractDayLine } from '@/lib/guillotine/byeDay'
 import {
@@ -205,8 +206,10 @@ export function buildLeagueStatScorer(league: Parameters<typeof resolveLeagueSco
   // A position premium (NHL D, NBA/NCAAB C, MLB C, soccer DEF/GK — owner 2026-11-30) scales its stats first.
   const premium = rules.positionPremium ?? null
   const sport = String((league as { sport?: unknown }).sport ?? '')
-  return (rawStats, position) =>
-    scoreStatsWithCategories(resolved, applyTePremiumStat(resolved, applyPositionPremium(sport, premium, rawStats, position), position), overrides)
+  return (rawStats, position) => {
+    const line = withoutDefenderStatsForOffense(resolved, rawStats, position)
+    return scoreStatsWithCategories(resolved, applyTePremiumStat(resolved, applyPositionPremium(sport, premium, line, position), position), overrides)
+  }
 }
 
 /**

@@ -41,6 +41,7 @@ import {
   isC2cSettingsTab,
 } from './settings/SettingsNav'
 import { IDPRosterPanel } from '@/app/idp/components/settings/IDPRosterPanel'
+import { leagueStartsDefenders } from '@/lib/idp/defenderScoring'
 import { IDPAIPanel } from '@/app/idp/components/settings/IDPAIPanel'
 import { IDPCapPanel } from '@/app/idp/components/settings/IDPCapPanel'
 import { KeeperCommissionerDashboard } from './KeeperCommissionerDashboard'
@@ -361,11 +362,13 @@ export function CommissionerSettingsModal({
   // 2026-11-28 — the same `af_intelligence` the server checks. League tools stay on hasSub.
   const hasPlayerAi = hasSub || canUse('af_intelligence')
   const initialData = payload?.league as CommissionerSettingsFormData | undefined
-  // IDP defensive scoring and survivor-guillotine capped scoring still read the override rows.
-  const usesOverrideScoring =
-    idpLeague || (payload?.scoringConfig as { leagueVariant?: string | null } | null | undefined)?.leagueVariant === 'survivor_guillotine'
   /** The raw league row from /api/league/settings, for the fields the form data does not type. */
   const leagueRow: Record<string, unknown> = payload?.league ?? {}
+  // Survivor-guillotine capped scoring still reads the override rows, and so do the IDP pages of a league whose lineup is not
+  // AllFantasy's. A league that starts defenders here scores them by the editor above, on its IDP tab (2026-12-25).
+  const usesOverrideScoring =
+    (idpLeague && !leagueStartsDefenders(String(leagueRow.sport ?? ''), leagueRow.settings)) ||
+    (payload?.scoringConfig as { leagueVariant?: string | null } | null | undefined)?.leagueVariant === 'survivor_guillotine'
 
   const showKeeperSessionStrip = showKeeperSelectionInCommissionerSettings({
     leagueType: initialData?.leagueType ?? null,

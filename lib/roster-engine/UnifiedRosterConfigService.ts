@@ -8,6 +8,7 @@ import {
   detectReadOnlyRosterView,
 } from './RosterPermissionsService'
 import { mapImportedRosterToAF } from './RosterImportMapper'
+import { rosterTemplateTypeOf } from '@/lib/idp/idpLineup'
 import { stripProspectStashSlots } from '@/lib/league-creation/prospectStashPolicy'
 import { applyDynastyCreationChoices } from '@/lib/league-creation/canonical/dynastyCreationRoster'
 import { TAXI_DEFAULT_CORE_DYNASTY } from '@/lib/taxi/constants'
@@ -76,7 +77,7 @@ export async function getLeagueRosterConfig(
 ): Promise<UnifiedRosterConfig> {
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { sport: true, leagueType: true, settings: true },
+    select: { sport: true, leagueType: true, leagueVariant: true, settings: true },
   })
   if (!league) throw new Error('League not found')
 
@@ -84,7 +85,7 @@ export async function getLeagueRosterConfig(
   const leagueType = league.leagueType ?? 'redraft'
   const service = getRosterEngineRegistry().getService(sport)
   const config = await service.getConfig(leagueId)
-  const template = service.resolveDefaultTemplate(leagueType)
+  const template = service.resolveDefaultTemplate(rosterTemplateTypeOf(league))
   const validation = validateRosterConfig(sport, leagueType, config.slots, service.getSlots())
   const compare = compareRosterToTemplate(config.slots, template)
 
@@ -117,7 +118,7 @@ export async function updateLeagueRosterConfig(
 ): Promise<UnifiedRosterConfig> {
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { sport: true, leagueType: true, settings: true },
+    select: { sport: true, leagueType: true, leagueVariant: true, settings: true },
   })
   if (!league) throw new Error('League not found')
 
@@ -139,7 +140,7 @@ export async function writeLeagueRosterConfig(
 ): Promise<UnifiedRosterConfig> {
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { sport: true, leagueType: true, settings: true },
+    select: { sport: true, leagueType: true, leagueVariant: true, settings: true },
   })
   if (!league) throw new Error('League not found')
   return writeRosterConfig(leagueId, league, config, actor)
@@ -147,7 +148,7 @@ export async function writeLeagueRosterConfig(
 
 async function writeRosterConfig(
   leagueId: string,
-  league: { sport: string; leagueType: string | null; settings: unknown },
+  league: { sport: string; leagueType: string | null; leagueVariant: string | null; settings: unknown },
   config: { templateKey: string; slots: Record<string, number> },
   actor: { userId: string | null; auditAction: RosterAuditEntry['action'] },
 ): Promise<UnifiedRosterConfig> {
@@ -169,7 +170,7 @@ async function writeRosterConfig(
   })
 
   const latest = await service.getConfig(leagueId)
-  const template = service.resolveDefaultTemplate(leagueType)
+  const template = service.resolveDefaultTemplate(rosterTemplateTypeOf(league))
   const compare = compareRosterToTemplate(latest.slots, template)
 
   /*
@@ -232,7 +233,10 @@ export async function createDefaultLeagueRosterConfig(
   leagueType: string,
 ): Promise<void> {
   const service = getRosterEngineRegistry().getService(sport)
-  await service.applyDefaultOnCreate(leagueId, leagueType)
+  // An IDP league is stored as Redraft: its variant is what gives it spots for defenders (lib/idp/idpLineup.ts).
+  const stored = await prisma.league.findUnique({ where: { id: leagueId }, select: { leagueVariant: true } })
+  const templateType = rosterTemplateTypeOf({ leagueType, leagueVariant: stored?.leagueVariant })
+  await service.applyDefaultOnCreate(leagueId, templateType)
 
   const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true, scoringPresetId: true } })
   const settings = (league?.settings as Record<string, unknown>) ?? {}
@@ -259,7 +263,7 @@ export async function createDefaultLeagueRosterConfig(
   // saveConfig updates the sport-specific slots in League.settings. Reload before writing metadata.
   const latestLeague = await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
   const latestSettings = (latestLeague?.settings as Record<string, unknown>) ?? settings
-  const template = service.resolveDefaultTemplate(leagueType)
+  const template = service.resolveDefaultTemplate(templateType)
   const compare = compareRosterToTemplate(config.slots, template)
   const auditEntry: RosterAuditEntry = {
     timestamp: new Date().toISOString(),
@@ -305,13 +309,13 @@ export async function getAvailableRosterSlots(
 export async function compareLeagueRosterToTemplate(
   leagueId: string,
 ): Promise<{ matchesTemplate: boolean; diff: RosterDiffResult; templateKey: string }> {
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, leagueType: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, leagueType: true, leagueVariant: true } })
   if (!league) throw new Error('League not found')
 
   const sport = league.sport as SupportedRosterSport
   const service = getRosterEngineRegistry().getService(sport)
   const config = await service.getConfig(leagueId)
-  const template = service.resolveDefaultTemplate(league.leagueType ?? 'redraft')
+  const template = service.resolveDefaultTemplate(rosterTemplateTypeOf(league))
   const compare = compareRosterToTemplate(config.slots, template)
 
   return { ...compare, templateKey: template.key }
@@ -342,13 +346,12 @@ export async function resetLeagueRosterToDefault(
 ): Promise<UnifiedRosterConfig> {
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { sport: true, leagueType: true },
+    select: { sport: true, leagueType: true, leagueVariant: true },
   })
   if (!league) throw new Error('League not found')
 
   const sport = league.sport as SupportedRosterSport
-  const leagueType = league.leagueType ?? 'redraft'
-  const template = await resolveDefaultRosterTemplate(sport, leagueType)
+  const template = await resolveDefaultRosterTemplate(sport, rosterTemplateTypeOf(league))
 
   return updateLeagueRosterConfig(
     leagueId,
