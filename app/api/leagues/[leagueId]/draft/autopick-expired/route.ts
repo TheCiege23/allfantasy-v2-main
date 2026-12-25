@@ -124,13 +124,11 @@ export async function POST(
   const { getAllowedPositionsAndRosterSize } = await import('@/lib/live-draft-engine/RosterFitValidation')
   const rosterRules = await getAllowedPositionsAndRosterSize(leagueId)
   const draftEligiblePositions = rosterRules?.draftEligiblePositions
+  const eligibleInQueue = filterEntriesByDraftEligiblePositions(availableInQueue, draftEligiblePositions, rosterRules?.sport)
+  // A Devy or C2C round takes pros only or college players only; one queue holds both.
   const { filterCandidatesForRound } = await import('@/lib/live-draft-engine/draftRoundSideFilter')
-  const eligibleInQueue = await filterCandidatesForRound(
-    { session: draftSession, round: current.round, sport: rosterRules?.sport },
-    filterEntriesByDraftEligiblePositions(availableInQueue, draftEligiblePositions, rosterRules?.sport),
-    (entry) => entry,
-  )
-  const firstAvailable = eligibleInQueue[0]
+  const queueForRound = await filterCandidatesForRound({ session: draftSession, round: current.round, sport: rosterRules?.sport }, eligibleInQueue, (entry) => entry)
+  const firstAvailable = queueForRound[0]
 
   const draftConfig = await getDraftConfigForLeague(leagueId)
   const autopickBehavior = String(draftConfig?.autopick_behavior ?? 'queue-first').toLowerCase()
