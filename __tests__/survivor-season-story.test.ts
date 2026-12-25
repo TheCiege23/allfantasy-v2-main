@@ -87,6 +87,9 @@ describe('buildSeasonTimeline', () => {
 
   it('keeps another season’s moments, swaps and jurors out of this season', () => {
     const nodes = buildSeasonTimeline(input({ season: 2025, moments: [moment({ week: 2, season: 2026 }), moment({ week: 3, season: 2025 })], swaps: [{ week: 4, revealedAt: '2026-01-01T00:00:00Z' }], jurors: [{ votedOutWeek: 5, displayName: 'J' }] }))
+    expect(nodes[0]).toMatchObject({ kind: 'draft', card: null })
+    expect(nodes.some(n => n.kind === 'upcoming')).toBe(false)
+    expect(nodes.at(-1)?.week).toBe(3)
     expect(nodes.find(n => n.week === 2)?.kind).not.toBe('voted_out')
     expect(nodes.find(n => n.week === 3)?.kind).toBe('voted_out')
     expect(nodes.find(n => n.week === 4)?.kind).not.toBe('swap')
