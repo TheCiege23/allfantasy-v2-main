@@ -36,6 +36,15 @@ import { SavedLeagueViews } from '@/components/core-app/SavedLeagueViews'
 import { useLeagueView } from '@/components/core-app/useLeagueView'
 import { LeagueScopeChips, leagueScope, LeagueViewToggle } from '@/components/core-app/LeagueScopeChips'
 import { PlayoffFilterSelect } from '@/components/core-app/PlayoffFilterSelect'
+import { ConnectedLeagueRailGroup } from '@/components/core-app/ConnectedLeagueNavigation'
+import { LeagueOrderSelect, sectionIsHeaded } from '@/components/core-app/LeagueRankParts'
+import { RailSectionHeading } from '@/components/core-app/RailRowBody'
+import { groupLeagueHubs } from '@/lib/core-app/leagueHubGroups'
+import { leagueListHref, NO_LEAGUE_RANKS } from '@/lib/core-app/leagueListRank'
+import { distinctLeagueLabels } from '@/lib/core-app/leagueNameCollision'
+import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
+import { railAutoPrefetchEnabled } from '@/components/core-app/railPrefetch'
+import { pairedExileIds, pairExileUnderSurvivor } from '@/lib/core-app/survivorExileRail'
 import { clearLeagueFilters } from '@/lib/core-app/leagueView'
 import { matchesPlayoffFilter, playoffCounts } from '@/lib/core-app/playoffFilter'
 import { railRowMessages } from '@/lib/core-app/messages/railRow'
@@ -43,9 +52,7 @@ import { useOptionalLanguage as useNativeLeagueLanguage } from '@/components/i18
 import { useGuillyT } from '@/components/guillotine/useGuillyT'
 import { tOr } from '@/lib/i18n/tInterpolate'
 import { applyLeagueOrder } from '@/lib/core-app/leaguePreferences'
-import { leagueSportIcon, leagueSportLabel } from '@/lib/core-app/leagueSports'
 import {
-  FAVORITES_SECTION,
   RAIL_FILTERS,
   RAIL_FILTER_MIN_LEAGUES,
   moveInOrder,
@@ -59,6 +66,7 @@ import {
   type RailRowFacts,
 } from '@/lib/core-app/railArrange'
 import '@/components/core-app/af-core-shell.css'
+import '@/components/core-app/af-core-dynasty.css'
 import './native-league.css'
 import './zombie-workspace.css'
 import './pirate-workspace.css'
@@ -176,8 +184,6 @@ function useLeagueUnread(enabled: boolean, refreshKey: unknown) {
   }, [enabled, refreshKey])
   return byLeague
 }
-
-const SWITCHER_GROUP_ORDER = ['needs', 'live', 'other'] as const
 
 /** The Guilly line under the league name ("Chop week 12 · 9 alive"), in the reader's language. */
 function GuillyBannerLine({ line }: { line: string }) {
@@ -341,12 +347,26 @@ export function NativeLeagueWorkspace({ viewerId, native, sourceLeagueId = null,
   const hiddenCount = leagues.length - shownLeagues.length
   const orderedLeagues = useMemo(() => applyLeagueOrder(shownLeagues, savedOrder), [shownLeagues, savedOrder])
   /* Every league that needs you heads the list in a "Needs you" block, as on /core (2026-12-03). */
-  const needsKey = orderedLeagues.filter(row => railView(row).attention?.length).map(row => row.id).join('|')
-  const sections = useMemo(
-    () => railSections(orderedLeagues, favoriteSet, new Set(needsKey ? needsKey.split('|') : [])),
-    [orderedLeagues, favoriteSet, needsKey],
-  )
+  const needsKey = orderedLeagues.filter(row => { const view = railView(row); return Boolean(view.attention?.length || view.dot) }).map(row => row.id).join('|')
+  const needsSet = useMemo(() => new Set(needsKey ? needsKey.split('|') : []), [needsKey])
   const railFilter = prefs.rail
+  /*
+   * The list /core draws, row for row (owner, 2026-12-24): connected leagues in one card, each Exile Island under
+   * its Survivor league, and once a sport's playoffs start the playoff order (railArrange.ts). A search and the
+   * Commissioner filter look at single leagues, so there a connected group is taken apart, as on /core.
+   */
+  const ranks = rail?.ranks ?? NO_LEAGUE_RANKS
+  const rankOrder = prefs.order === 'mine' ? NO_LEAGUE_RANKS : ranks
+  const inPlayoffOrder = rankOrder.started.length > 0
+  const listRows = useMemo(
+    () => orderedLeagues.map(row => ({ ...row, hub: rail?.hubs?.[row.id], exileOf: rail?.exile?.[row.id]?.of })),
+    [orderedLeagues, rail?.hubs, rail?.exile],
+  )
+  const singleRows = useMemo(() => pairExileUnderSurvivor(listRows.map(row => ({ ...row, hub: undefined }))), [listRows])
+  const groupedRows = useMemo(() => pairExileUnderSurvivor(groupLeagueHubs(listRows)), [listRows])
+  const singleSections = useMemo(() => railSections(singleRows, favoriteSet, needsSet, rankOrder), [singleRows, favoriteSet, needsSet, rankOrder])
+  const groupedSections = useMemo(() => railSections(groupedRows, favoriteSet, needsSet, rankOrder), [groupedRows, favoriteSet, needsSet, rankOrder])
+  const rowLabels = useMemo(() => distinctLeagueLabels(orderedLeagues), [orderedLeagues])
   const [foldedSports, setFoldedSports] = useState<string[]>([])
   useEffect(() => {
     try {
@@ -428,30 +448,46 @@ export function NativeLeagueWorkspace({ viewerId, native, sourceLeagueId = null,
   // Opens on All every time (owner, 2026-11-28: "it should show all leagues so the user can choose"): a filter left on
   // "On AF" last time hid every synced league the next time the switcher opened.
   const openSwitcher = () => { setQuery(''); setSwitcherOpen(true) }
-  const leagueTile = (row: UserLeague, expanded = false, onClick?: () => void, view: LeagueRailRowView = railView(row), section?: string) => <LeagueRailRow key={row.id}
-    compact={orderedLeagues.length > 10 && !prefs.full && !matchesPlayoffFilter('active', null, rail?.brackets?.[row.id])} view={view} href={leagueSectionHref(row, activeTab)} active={row.id === league.id} expanded={expanded} isCommissioner={row.isCommissioner} onClick={onClick} unread={unread[row.id] ?? 0} favorite={favoriteSet.has(row.id)} hold={section && !drag.reorderMode ? hold : undefined} drag={section ? drag : undefined} section={section} />
-  const railFacts = new Map<string, RailRowFacts>(orderedLeagues.map(row => [row.id, { live: railView(row).isLive, commissioner: Boolean(row.isCommissioner), needs: Boolean(railView(row).attention?.length) }]))
-  const railCounts = railFilterCounts([...railFacts.values()])
+  const views = new Map<string, LeagueRailRowView>(orderedLeagues.map(row => [row.id, railView(row)]))
+  const viewOf = (row: UserLeague) => views.get(row.id) ?? railView(row)
+  const prefetch = railAutoPrefetchEnabled(orderedLeagues.length) ? undefined : false
+  const leagueTile = (row: UserLeague, expanded = false, onClick?: () => void, section?: string, island = false) => <LeagueRailRow key={row.id} prefetch={prefetch}
+    compact={groupedRows.length > 10 && !prefs.full && !matchesPlayoffFilter('active', null, rail?.brackets?.[row.id])} view={viewOf(row)} label={island ? coreUiCopy('Exile Island', hostLanguage) : rowLabels.get(row.id)} href={leagueListHref(row.id, ranks) ?? leagueSectionHref(row, activeTab)} active={row.id === league.id} expanded={expanded} isCommissioner={row.isCommissioner} onClick={onClick} unread={unread[row.id] ?? 0} favorite={favoriteSet.has(row.id)} hold={section && !drag.reorderMode ? hold : undefined} drag={section && !inPlayoffOrder ? drag : undefined} section={section} />
+  const railFacts = new Map<string, RailRowFacts>(orderedLeagues.map(row => [row.id, { live: viewOf(row).isLive, commissioner: Boolean(row.isCommissioner), needs: needsSet.has(row.id) }]))
+  /* Live and Needs count the rows drawn on their own; All and Commissioner count leagues, in a group or not. */
+  const railCounts = {
+    ...railFilterCounts(groupedRows.flatMap(row => (row.hub ? [] : railFacts.get(row.id) ?? []))),
+    all: orderedLeagues.length,
+    commissioner: orderedLeagues.filter(row => row.isCommissioner).length,
+  }
+  const delayedCount = orderedLeagues.filter(row => viewOf(row).delayed && !viewOf(row).syncPaused).length
   const commissionerCount = railCounts.commissioner
   const scope = leagueScope(prefs, favoriteSet)
   const activeRailFilter: RailFilter = railFilter === 'needs' || railCounts[railFilter] > 0 ? railFilter : 'all'
   const setRailFilter = (value: RailFilter) => update(value === 'all' ? clearLeagueFilters : { rail: value, chip: null })
-  const scoped = orderedLeagues.filter(row =>
-    passesRailFilter(activeRailFilter, railFacts.get(row.id) ?? null) && scope.matches(row))
+  const single = activeRailFilter === 'commissioner'
+  const scoped = (single ? singleRows : groupedRows).filter(row =>
+    passesRailFilter(activeRailFilter, row.hub ? null : railFacts.get(row.id) ?? null) && scope.matches(row))
   const counts = playoffCounts(scoped.map(row => ({ position: rail?.positions?.[row.id], bracket: rail?.brackets?.[row.id] })))
   const filtered = scoped.filter(row => matchesPlayoffFilter(prefs.playoffs, rail?.positions?.[row.id], rail?.brackets?.[row.id]))
   const ids = new Set(filtered.map(row => row.id))
-  const visibleLeagues = filtered.filter(row => row.name.toLowerCase().includes(query.trim().toLowerCase()))
+  const search = query.trim().toLowerCase()
+  /* A search reaches the leagues inside a connected group by their own names. */
+  const found = !search ? null : new Set(singleRows.filter(row => row.name.toLowerCase().includes(search) &&
+    passesRailFilter(activeRailFilter, railFacts.get(row.id) ?? null) && scope.matches(row) &&
+    matchesPlayoffFilter(prefs.playoffs, rail?.positions?.[row.id], rail?.brackets?.[row.id])).map(row => row.id))
   const narrowed = scope.active || prefs.playoffs !== 'all' || prefs.source !== 'all' || activeRailFilter !== 'all'
   const showRailFilters = railExpanded && (narrowed || leagues.length >= RAIL_FILTER_MIN_LEAGUES || Object.values(counts).some(Boolean))
   const savedMenu = viewerId && orderedLeagues.length > 0 && <SavedLeagueViews key={viewerId} view={prefs} update={update}
     apply={filters => { setQuery(''); update(filters) }}
     commissioner={commissionerCount} needs={railCounts.needs}
     contenders={orderedLeagues.filter(row => matchesPlayoffFilter('active', null, rail?.brackets?.[row.id])).length} />
+  const orderSelect = ranks.started.length > 0 && orderedLeagues.length > 1 ? <LeagueOrderSelect order={prefs.order} update={update} /> : null
   const sharedControls = <>
     {orderedLeagues.length > 10 && <LeagueViewToggle full={prefs.full} chooseView={chooseView} />}
     <LeagueScopeChips view={{ ...prefs, source: 'all' }} favorites={favoriteSet} update={update} />
     <PlayoffFilterSelect value={prefs.playoffs} counts={counts} onChange={playoffs => update({ playoffs })} />
+    {orderSelect}
   </>
   const sourceLabel = (value: string) => tOr(tNl, `nativeLeague.switcher.filter.${SWITCHER_FILTER_KEYS[value]}`, value)
   const pinLeague = (id: string) => {
@@ -459,6 +495,7 @@ export function NativeLeagueWorkspace({ viewerId, native, sourceLeagueId = null,
     setFavoriteOverride(next)
     saveLeaguePreference('favorites', next)
   }
+  const sections = single ? singleSections : groupedSections
   const menuSection = menuLeagueId ? sections.find(sec => sec.rows.some(r => r.id === menuLeagueId)) : null
   const menuIds = menuSection ? menuSection.rows.map(r => r.id) : []
   const moveLeague = (id: string, direction: -1 | 1) => {
@@ -472,10 +509,35 @@ export function NativeLeagueWorkspace({ viewerId, native, sourceLeagueId = null,
     hideLeagueForAccount(id)
   }
   const menuLeague = menuLeagueId ? orderedLeagues.find(l => l.id === menuLeagueId) ?? null : null
-  /* The open list: chips, then each section under a heading that folds. The 42px list: crests only, in the same order. */
+  /**
+   * The sections of the list, drawn once for both places it opens: the rail on the left (`rail`) and the
+   * switcher a phone opens from the league name. `keep` is which rows the filters or the search left in.
+   */
+  const drawSections = (list: typeof sections, { keep, expanded, folds, onNavigate, inRail }: {
+    keep: ReadonlySet<string> | null; expanded: boolean; folds: boolean; onNavigate?: () => void; inRail: boolean
+  }) => list.map(section => {
+    const key = section.key ?? 'other'
+    const rows = keep ? section.rows.filter(row => keep.has(row.id)) : section.rows
+    if (rows.length === 0) return null
+    const folded = folds && section.key !== NEEDS_SECTION && foldedSports.includes(key)
+    // Islands joined to their Survivor league in THIS section: favorites or a filter can part a pair.
+    const islands = pairedExileIds(rows)
+    return [
+      sectionIsHeaded(section.key, list.length) ? <RailSectionHeading key={`sport-${key}`} section={section.key} count={rows.length} folded={folded} open={expanded} onToggle={() => toggleFold(key)} /> : null,
+      ...(folded ? [] : rows).map(row => {
+        if (row.hub) return <ConnectedLeagueRailGroup key={row.hub.id} hub={row.hub} selectedLeagueId={league.id} expanded={expanded} onNavigate={() => onNavigate?.()} />
+        const tile = leagueTile(row, expanded, onNavigate, inRail && expanded ? key : undefined, islands.has(row.id))
+        if (!islands.has(row.id)) return tile
+        return [<div key={`exile-link-${row.id}`} className="af-rail-exile-link" title={`${coreUiCopy('Exile Island for', hostLanguage)} ${(row.exileOf && rowLabels.get(row.exileOf)) ?? ''}`} aria-hidden>↕</div>, tile]
+      }),
+    ]
+  })
+  const delayedNote = delayedCount > 0 ? <p className="af-rail-delayed af-rail-delayed-note" role="status">{railMsg.delayedNote(delayedCount)}</p> : null
+  /* The open list: chips, then each section under a heading that folds. The 42px list: crests under the same headings. */
   const railList = railExpanded ? <>
-    {savedMenu}
     {drag.reorderMode ? <div className="af-rail-reorder-bar" role="status"><span>{railMsg.reorderHint}</span><button type="button" className="af-rail-reorder-done" onClick={() => drag.setReorderMode(false)}>{railMsg.menuDone}</button></div> : null}
+    {savedMenu}
+    {!showRailFilters && orderSelect ? <div className="af-rail-order">{orderSelect}</div> : null}
     {showRailFilters && <div className="af-rail-filters" role="group" aria-label={railMsg.filterGroupAria}>
       {RAIL_FILTERS.filter(f => f === 'all' || railCounts[f] > 0).map(f =>
         <button key={f} type="button" className="af-rail-filter" aria-pressed={f === 'all' ? !narrowed : activeRailFilter === f}
@@ -487,28 +549,11 @@ export function NativeLeagueWorkspace({ viewerId, native, sourceLeagueId = null,
       {sharedControls}
     </div>}
     {narrowed && !filtered.length && <p role="status">{tNl('nativeLeague.switcher.noMatch')}</p>}
-    {sections.map(section => {
-      const key = section.key ?? 'other'
-      const favorites = section.key === FAVORITES_SECTION
-      const needsBlock = section.key === NEEDS_SECTION
-      const folded = !narrowed && foldedSports.includes(key)
-      const rows = section.rows.filter(r => ids.has(r.id))
-      if (rows.length === 0) return null
-      const headed = sections.length > 1 || favorites || needsBlock
-      const label = needsBlock ? railMsg.needsHeading : favorites ? railMsg.favoritesHeading : leagueSportLabel(section.key)
-      return [
-        headed ? <button key={`sport-${key}`} type="button" className="af-rail-sport nl-rail-sport" data-section={key} aria-expanded={!folded} aria-label={railMsg.sectionToggleAria(label, rows.length, folded)} title={label} onClick={() => toggleFold(key)}>
-          {needsBlock ? <span className="af-rail-sport-icon af-rail-needs-icon" aria-hidden /> : favorites ? <span className="af-rail-sport-icon" aria-hidden>★</span> : leagueSportIcon(section.key) ? <span className="af-rail-sport-icon" aria-hidden>{leagueSportIcon(section.key)}</span> : null}
-          <span className="af-rail-sport-label">{needsBlock ? railMsg.needsShort : favorites ? railMsg.favoritesShort : leagueSportLabel(section.key, { short: true })}</span>
-          <span className="af-rail-sport-count af-num" aria-hidden>{rows.length}</span>
-          <span className="af-rail-sport-chevron" aria-hidden>{folded ? '▸' : '▾'}</span>
-        </button> : null,
-        ...(folded ? [] : rows).map(row => leagueTile(row, true, undefined, railView(row), key)),
-      ]
-    })}
-    {leagues.length > 1 && !drag.reorderMode ? <p className="af-rail-hint">{railMsg.holdHint}</p> : null}
+    {delayedNote}
+    {drawSections(sections, { keep: ids, expanded: true, folds: !narrowed, inRail: true })}
+    {leagues.length > 1 && !drag.reorderMode ? <p className="af-rail-hint">{inPlayoffOrder ? railMsg.holdHintRanked : railMsg.holdHint}</p> : null}
     {hiddenCount > 0 ? <Link className="af-rail-hint nl-rail-hidden" href={`/settings?tab=preferences&returnTo=${encodeURIComponent(`/league/${league.id}`)}#your-leagues`} aria-label={railMsg.hiddenCountAria(hiddenCount)}>{railMsg.hiddenCount(hiddenCount)}</Link> : null}
-  </> : sections.flatMap(section => section.rows).map(row => leagueTile(row, false))
+  </> : drawSections(groupedSections, { keep: null, expanded: false, folds: true, inRail: true })
   const chatBadge = unreadBadgeText(activeTab === 'league_chat' ? 0 : unread[league.id])
   const zombieBanner = isZombieLeagueLike(league)
   const iconFor = (entry: { id: string; icon: string }) => (zombieBanner && entry.id === 'zombie' ? Skull : zombieBanner && entry.id === 'schedule' ? CalendarDays : zombieBanner && entry.id === 'players' ? Users : zombieBanner && entry.id === 'commissioner' ? Settings : zombieBanner && entry.id === 'legacy' ? BookOpen : zombieBanner && entry.id === 'draft_intel' ? Radio : icons[entry.icon as keyof typeof icons]) ?? CircleHelp
@@ -533,8 +578,7 @@ export function NativeLeagueWorkspace({ viewerId, native, sourceLeagueId = null,
     return <Link key={item.id} href={item.href}><Icon size={16} aria-hidden /><span>{item.label}</span></Link>
   })}</section>
   const currentView = railView(league)
-  const switcherRows = visibleLeagues.map(row => ({ row, view: railView(row) }))
-  const liveWeek = switcherRows.find(item => item.view.status.group === 'live')?.view.weekLabel
+  const switcherIds = found ?? ids
   /*
    * Redraft: the full header (season race included) is League home's. Every other tab gets one line —
    * name, meta, this week, settings — so the tab's own content starts near the top instead of under
@@ -546,12 +590,11 @@ export function NativeLeagueWorkspace({ viewerId, native, sourceLeagueId = null,
   // banner above them steps back: a slim bar on a computer, gone on a phone, where the top bar names the league.
   const guillyHero = Boolean(guillotineBanner) && (activeTab === 'guillotine' || activeTab === 'matchup')
   const rdWeekLabel = compactHeading && rdFacts ? buildRedraftSeasonTrack(rdFacts).weekLabel ?? phaseLabel(shownPhase) : null
-  const groupTitle = { needs: tNl('nativeLeague.switcher.needsYou'), live: liveWeek ? tNlVars('nativeLeague.switcher.liveNowWeek', { week: liveWeek }) : tNl('nativeLeague.switcher.liveNow'), other: tNl('nativeLeague.switcher.otherLeagues') } as const
 
   return <div className={`af-core nl-workspace ${shell.embedCenterOnly ? 'nl-embedded' : ''}`} data-testid="native-league-workspace" data-dynasty-background={dynastyEra ? "true" : undefined} data-rail-collapsed={railCollapse.collapsed ? 'true' : undefined} data-format={guillotineBanner ? 'guillotine' : zombieBanner ? 'zombie' : redraft ? 'redraft' : undefined} data-view={activeTab} data-pirate={pirate ? 'true' : undefined} data-sport={redraft?.sport} data-guillotine-mood={guillotineBanner?.mood}>
     {!shell.embedCenterOnly && <>
       <aside className="nl-rail" aria-label={tNl('nativeLeague.rail.yourLeagues')} data-expanded={railExpanded ? 'true' : undefined}>
-        <div className="nl-rail-head"><Link className="nl-brand" href={ALL_LEAGUES_DASHBOARD_HREF} aria-label={tNl('nativeLeague.rail.dashboardAria')}>AF</Link><button type="button" className="af-rail-toggle nl-rail-toggle" aria-expanded={railExpanded} aria-controls="nl-rail-leagues" onClick={railCollapse.toggle} title={railCollapse.collapsed ? tNl('nativeLeague.rail.expand') : tNl('nativeLeague.rail.collapse')}><span className="af-rail-toggle-icon" aria-hidden>{railCollapse.collapsed ? '»' : '«'}</span><span className="nl-rail-toggle-text">{tNlVars(leagues.length === 1 ? 'nativeLeague.rail.leagueCountOne' : 'nativeLeague.rail.leagueCountMany', { count: leagues.length })}</span></button></div>
+        <div className="nl-rail-head"><Link className="nl-brand" href={ALL_LEAGUES_DASHBOARD_HREF} aria-label={tNl('nativeLeague.rail.dashboardAria')}>AF</Link><button type="button" className="af-rail-toggle nl-rail-toggle" aria-expanded={railExpanded} aria-controls="nl-rail-leagues" onClick={railCollapse.toggle} title={railCollapse.collapsed ? tNl('nativeLeague.rail.expand') : tNl('nativeLeague.rail.collapse')}><span className="af-rail-toggle-icon" aria-hidden>{railCollapse.collapsed ? '»' : '«'}</span><span className="nl-rail-toggle-text">{tNlVars(leagues.length === 1 ? 'nativeLeague.rail.leagueCountOne' : 'nativeLeague.rail.leagueCountMany', { count: leagues.length })}{rail?.weekLabel ? ` · ${railMsg.weekLabel(rail.weekLabel)}` : ''}</span></button></div>
         {/* Create and import lead the list (owner, 2026-11-28: "ppl may not be able to find it at the bottom"). */}
         <div className="nl-rail-adds" data-testid="nl-rail-adds">
           <Link className="nl-add" href="/create-league" aria-label={tNl('nativeLeague.rail.createLeague')}><Plus aria-hidden /><span className="nl-rail-toggle-text">{tNl('nativeLeague.rail.createLeague')}</span></Link>
@@ -559,7 +602,7 @@ export function NativeLeagueWorkspace({ viewerId, native, sourceLeagueId = null,
         </div>
         <div className="nl-rail-leagues" id="nl-rail-leagues" data-reorder={drag.reorderMode ? 'true' : undefined}>{railList}</div>
       </aside>
-      {menuLeague ? <RailLeagueMenu name={menuLeague.name} pinned={favoriteSet.has(menuLeague.id)} canMoveUp={menuIds.indexOf(menuLeague.id) > 0} canMoveDown={menuIds.indexOf(menuLeague.id) < menuIds.length - 1} onPin={() => pinLeague(menuLeague.id)} onMove={direction => moveLeague(menuLeague.id, direction)} onHide={() => hideLeague(menuLeague.id)} onReorder={() => drag.setReorderMode(true)} onClose={() => setMenuLeagueId(null)} /> : null}
+      {menuLeague ? <RailLeagueMenu name={menuLeague.name} pinned={favoriteSet.has(menuLeague.id)} canMoveUp={menuIds.indexOf(menuLeague.id) > 0} canMoveDown={menuIds.indexOf(menuLeague.id) < menuIds.length - 1} movable={!inPlayoffOrder} onPin={() => pinLeague(menuLeague.id)} onMove={direction => moveLeague(menuLeague.id, direction)} onHide={() => hideLeague(menuLeague.id)} onReorder={() => { if (inPlayoffOrder) update({ order: 'mine' }); drag.setReorderMode(true) }} onClose={() => setMenuLeagueId(null)} /> : null}
       {/* Phone top bar, league page step 3 (simplify plan, owner 2026-12-05): back to your leagues, the league name that
           opens the switcher, and league settings. The ‹ › league steps and the menu drawer went: the switcher and the
           section tabs below reach the same places. */}
@@ -684,11 +727,12 @@ export function NativeLeagueWorkspace({ viewerId, native, sourceLeagueId = null,
           </button>)}
         {sharedControls}
       </div>
-      <div className="nl-switcher-list">{switcherRows.length ? SWITCHER_GROUP_ORDER.map(group => {
-        const rows = switcherRows.filter(item => item.view.status.group === group)
-        if (!rows.length) return null
-        return <section key={group} className="nl-switcher-group" data-group={group} aria-label={groupTitle[group]}><h3>{groupTitle[group]}</h3>{rows.map(({ row, view }) => leagueTile(row, true, () => setSwitcherOpen(false), view))}</section>
-      }) : <p role="status">{tNl('nativeLeague.switcher.noMatch')}</p>}</div>
+      <div className="nl-switcher-list">
+        {delayedNote}
+        {switcherIds.size
+          ? drawSections(found ? singleSections : sections, { keep: switcherIds, expanded: true, folds: !narrowed && !found, onNavigate: () => setSwitcherOpen(false), inRail: false })
+          : <p role="status">{tNl('nativeLeague.switcher.noMatch')}</p>}
+      </div>
     </dialog>
   </div>
 }

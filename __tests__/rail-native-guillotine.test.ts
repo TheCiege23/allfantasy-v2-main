@@ -19,6 +19,7 @@ const db = vi.hoisted(() => ({
   players: [] as unknown[],
   stats: [] as unknown[],
   projections: [] as unknown[],
+  standard: [] as unknown[],
   h2h: [] as unknown[],
   calls: [] as string[],
 }))
@@ -46,10 +47,10 @@ vi.mock('@/lib/prisma', () => {
       },
       redraftSeason: { findMany: track('redraftSeason', () => db.seasons) },
       roster: { findMany: track('roster', () => db.links) },
+      fantasyProjection: { findMany: track('fantasyProjection', () => db.standard) },
       guillotineRosterState: { findMany: track('guillotineRosterState', () => db.chops) },
       redraftRosterPlayer: { findMany: track('redraftRosterPlayer', () => db.players) },
       playerWeeklyScore: { findMany: track('playerWeeklyScore', () => db.stats) },
-      fantasyProjection: { findMany: track('fantasyProjection', () => db.projections) },
       redraftMatchup: { findMany: track('redraftMatchup', () => db.h2h) },
       // The imported half of `getRailMatchups`: nothing on file, as for every native league.
       weeklyMatchup: { groupBy: async () => [], findMany: async () => [] },
@@ -142,6 +143,7 @@ describe('getNativeRailMatchups — DB-first loader', () => {
 
   beforeEach(() => {
     db.calls = []
+    db.standard = []
     db.leagues = [
       { id: G, sport: 'NBA', platform: 'allfantasy', leagueVariant: 'guillotine', leagueType: 'redraft', guillotineMode: false, bestBallMode: false, guillotineConfig: { eliminationStartWeek: 2, teamsPerChop: 1 }, leagueSettings: null },
       { id: H, sport: 'NFL', platform: 'allfantasy', leagueVariant: null, leagueType: 'redraft', guillotineMode: false, bestBallMode: false, guillotineConfig: null, leagueSettings: null },
@@ -220,11 +222,28 @@ describe('getNativeRailMatchups — DB-first loader', () => {
     expect(byLeague[H]!.guillotine).toBeUndefined()
   })
 
-  it('reads set-based: one query per table however many leagues, and nothing for a stranger', async () => {
+  it('a hosted NFL game the board has no numbers for shows the standard projection, not a dash', async () => {
+    db.players = [
+      ...db.players,
+      { rosterId: 'x', playerId: 'n1', slotType: 'QB', position: 'QB', sport: 'NFL' },
+      { rosterId: 'y', playerId: 'n2', slotType: 'QB', position: 'QB', sport: 'NFL' },
+    ]
+    db.standard = [
+      { playerId: 'n1', projectedPoints: 22.4, stats: {}, source: 'sleeper' },
+      { playerId: 'n2', projectedPoints: 17, stats: {}, source: 'sleeper' },
+    ]
+    const { byLeague } = await getNativeRailMatchups('me', [H])
+    // `afEngine` is AllFantasy's own number, so a standard one never carries it.
+    expect(byLeague[H]!.yourProjection).toEqual({ projected: 22.4, afProjected: null, pricedFrom: 1, starterCount: 1 })
+    expect(byLeague[H]!.opponentProjection).toMatchObject({ projected: 17 })
+  })
+
+  it('reads set-based: a fixed number of queries however many leagues, and nothing for a stranger', async () => {
     await getNativeRailMatchups('me', [G, H])
     const counts = db.calls.reduce<Record<string, number>>((acc, c) => ({ ...acc, [c]: (acc[c] ?? 0) + 1 }), {})
-    // `league` twice: the classification read and the guillotine leagues' settings.
-    expect(counts).toEqual({ league: 2, redraftSeason: 1, roster: 1, guillotineRosterState: 1, redraftRosterPlayer: 1, playerWeeklyScore: 1, afBoards: 1, redraftMatchup: 1 })
+    // `league` twice: the classification read and the guillotine leagues' settings. Players and boards twice:
+    // the guillotine field, then both sides of the head-to-head games, whose projections the row shows.
+    expect(counts).toEqual({ league: 2, redraftSeason: 1, roster: 1, guillotineRosterState: 1, redraftRosterPlayer: 2, playerWeeklyScore: 1, afBoards: 2, redraftMatchup: 1 })
     expect((await getNativeRailMatchups('stranger', [G, H])).byLeague).toEqual({})
   })
 

@@ -14,6 +14,8 @@ export type LeagueFilters = {
   result: 'all' | 'playing' | 'bye' | 'out' | 'advanced' | 'won'
   history: boolean
   source: 'all' | 'hosted' | 'synced'
+  /** `playoffs`: once a sport's playoffs start, the leagues you can win come first. `mine`: your own order. */
+  order: 'playoffs' | 'mine'
 }
 export type NamedLeagueView = { name: string; filters: LeagueFilters }
 export type LeagueView = LeagueFilters & { savedViews: NamedLeagueView[] }
@@ -23,7 +25,7 @@ export const maxViewName = 36
 export const defaultLeagueView: LeagueView = {
   savedViews: [],
   sort: 'default', full: false, rail: 'all', playoffs: 'all', sport: null, platform: null, favorites: false,
-  chip: null, result: 'all', history: false, source: 'all',
+  chip: null, result: 'all', history: false, source: 'all', order: 'playoffs',
 }
 
 const choices = {
@@ -33,6 +35,7 @@ const choices = {
   chip: [null, 'needs', 'playing', 'drafting', 'dynasty', 'quiet'],
   result: ['all', 'playing', 'bye', 'out', 'advanced', 'won'],
   source: ['all', 'hosted', 'synced'],
+  order: ['playoffs', 'mine'],
 }
 
 // Only store display choices. Never store searches, roles, league IDs or counts.

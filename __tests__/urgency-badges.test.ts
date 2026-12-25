@@ -235,7 +235,7 @@ describe('readUrgencyLeagueIds — the badge facts per league, read only', () =>
       lineup: { at: ago(2 * MIN), leagueIds: ['L2'] },
       offers: { L1: { at: ago(MIN), waiting: 2 }, L3: { at: ago(MIN), waiting: 0 }, L2: { at: ago(URGENCY_TTL_MS + MIN), waiting: 1 } },
     })
-    expect(await readUrgencyLeagueIds('u1', NOW)).toEqual({ lineupLeagueIds: ['L2'], offerLeagueIds: ['L1'] })
+    expect(await readUrgencyLeagueIds('u1', NOW)).toEqual({ lineupLeagueIds: ['L2'], offerLeagueIds: ['L1'], leagueMarks: null })
     expect(h.cacheUpsert).not.toHaveBeenCalled()
   })
 

@@ -22,14 +22,10 @@
 .nl-workspace .nl-rail-toggle{flex:1;min-width:0;min-height:42px}
 .nl-rail-toggle-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nl-rail-leagues{display:flex;flex-direction:column;gap:4px;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
-/* One row = /core's open-rail tile (af-core-shell.css `.af-shell[data-rail-open='true'] .af-rail-tile`). */
+/* The collapsed strip's tile. An open list's row is /core's, from app/league-field.css. */
 .nl-rail-tile{position:relative;display:flex;align-items:center;gap:10px;flex:none;min-height:44px;padding:7px 8px;border:1px solid transparent;border-radius:10px;color:var(--text)}
 .nl-rail-tile:hover{background:var(--chip)}
 .nl-rail-tile[data-active=true]{background:var(--accent-soft);border-color:var(--accent-line)}
-.nl-workspace .nl-rail-tile .af-rail-row{display:flex;flex:1}
-.nl-workspace .nl-rail-tile .af-rail-row-headline{flex-wrap:wrap;row-gap:4px}
-.nl-workspace .nl-rail-tile .af-rail-row-headline .af-rail-row-name{flex:1 1 100%}
-.nl-workspace .nl-rail-tile .af-rail-live-state{margin-left:0}
 .nl-rail-art{align-self:flex-start;font-weight:900;font-size:15px;background:var(--chip);color:var(--muted)}
 .nl-rail-live-dot{position:absolute;top:3px;right:3px;width:9px;height:9px;border-radius:999px;background:var(--good);box-shadow:0 0 0 2px var(--rail)}
 .nl-add{display:flex;align-items:center;justify-content:center;gap:8px;flex:none;min-height:44px;border:1px dashed var(--line2);border-radius:10px;color:var(--muted);font-size:12px;font-weight:700}
@@ -41,8 +37,6 @@
 .nl-rail:not([data-expanded=true]) .nl-rail-leagues{align-items:center;width:100%}
 .nl-rail:not([data-expanded=true]) .nl-rail-tile{padding:4px}
 .nl-rail:not([data-expanded=true]) .nl-add{width:42px}
-.nl-switcher-list .nl-rail-tile{border-top-color:var(--line);border-radius:0;padding:12px 4px;min-height:64px}
-.nl-switcher-list .nl-rail-tile[data-active=true]{border-radius:10px}
 /* /core's `.af-label`: mono, 700, 11px, .12em. */
 .nl-eyebrow,.nl-nav-group h2,.nl-card-label{color:var(--faint);font-family:var(--font-jetbrains-mono,'JetBrains Mono',ui-monospace,monospace);font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
 .nl-nav-group{margin-top:20px}
@@ -357,14 +351,9 @@
 .nl-mobile-crest[data-ring=needs]{outline-color:var(--warn)}
 .nl-mobile-name{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:left}
 .nl-workspace .nl-mobile-tag{position:static}
-/* Switcher sheet groups: Needs you / Live now · Wk N (handoff MobileSwitcher). */
 .nl-switcher-brand{display:grid;place-items:center;flex:none;width:40px;height:40px;margin-right:12px;border-radius:10px;background:var(--accent);color:var(--accent-ink);font-weight:700}
 .nl-switcher-title{justify-content:flex-start}
 .nl-switcher-title button{margin-left:auto}
-.nl-switcher-group{margin-top:14px}
-.nl-switcher-group h3{margin:0 0 6px;color:var(--faint);font:700 12px/1 var(--font-jetbrains-mono,'JetBrains Mono',ui-monospace,monospace);letter-spacing:.12em;text-transform:uppercase}
-.nl-switcher-group[data-group=needs] h3{color:var(--warn)}
-.nl-switcher-group[data-group=live] h3{color:var(--good)}
 /* Guillotine league (2026-10-18): the ember atmosphere (globals.css `.af-atmo-guillotine`) shows
  * through the content column, and the header becomes the guillotine banner. The banner is always
  * dark, like the format hub heroes, so it re-scopes /core's text tokens to the dark cut locally —

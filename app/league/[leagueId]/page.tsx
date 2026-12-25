@@ -1,9 +1,8 @@
 import { acceptedCoOwnerRosterId } from '@/lib/team-coowners/access'
-import type { Prisma } from '@prisma/client'
+import type { League } from '@prisma/client'
 import { isImportViewer } from '@/lib/league/importViewers'
 import { isTournamentCoCommissioner } from '@/lib/league/tournamentCoCommissioners'
 import { readSourceTeamId } from '@/lib/leagues/rosterTeamIdentity'
-import { leagueMemberWhere } from '@/lib/league/leagueMemberWhere'
 import { LeagueDisplayPreferences } from '@/components/league/LeagueDisplayPreferences'
 import { readHiddenLeagueSections } from '@/lib/league/leagueSections'
 import { getServerSession } from 'next-auth'
@@ -30,7 +29,9 @@ import { resolveBracketPoolRedirectUrl } from '@/lib/league/bracketPoolGuard'
 import { competitionStatus, competitionStatusSelect } from '@/lib/league/competitionStatus'
 import { LeagueShellClient } from './LeagueShellClient'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
-import { getRailMatchups } from '@/lib/core-app/railMatchups'
+import { Suspense } from 'react'
+import { getRailMatchups, type RailMatchups } from '@/lib/core-app/railMatchups'
+import { PublishNoRailScores, PublishRailScores } from '@/components/core-app/railScores'
 import { playoffPosition } from '@/lib/core-app/playoffPosition'
 import type { RailRecord } from '@/lib/core-app/railRecordRank'
 import { getRailPlayoffBrackets } from '@/lib/core-app/railPlayoffBrackets'
@@ -44,8 +45,19 @@ import { fantraxSourceLeagueIds, linkableSourceLeagueId } from '@/lib/league-lin
 import { imageOf, type Dash34LeagueRow } from '@/lib/core-app/dash34'
 import { getLeagueTypeMedia, resolveLeagueCardTypeKey } from '@/lib/league-media/leagueTypeMedia'
 import { getLeagueCrestUrl } from '@/lib/league-media/leagueCrest'
-import { collapseLeagueSeasons, defaultLeagueRowTieBreak, loadLeagueSeriesMap, readListSettings, sidebarViewerIsCommissioner } from '@/lib/dashboard/get-dashboard-league-list'
-import { SIDEBAR_LEAGUE_FIELDS, toSidebarLeague } from '@/lib/league/clientLeagueSettings'
+import { getDashboardLeagueListForUser } from '@/lib/dashboard/get-dashboard-league-list'
+import { toSidebarLeague, type SidebarLeague } from '@/lib/league/clientLeagueSettings'
+import { playedLeaguesWithOpen } from '@/lib/core-app/playedLeagues'
+import { withArchivedHidden } from '@/lib/core-app/archivedLeagues'
+import { NO_LEAGUE_RANKS } from '@/lib/core-app/leagueListRank'
+import { getLeagueListRanks } from '@/lib/core-app/leagueListOrder'
+import { attachLeagueHubs } from '@/lib/core-app/attachLeagueHubs'
+import { attachSurvivorExileLinks } from '@/lib/core-app/attachSurvivorExileLinks'
+import type { LeagueHub } from '@/lib/core-app/leagueHubGroups'
+import type { ExileRailStatus } from '@/lib/core-app/survivorExileStatus'
+import { coreShellDynasty } from '@/lib/core-app/coreShellDynasty'
+import { selectResyncCandidates } from '@/lib/core-app/resyncableLeagues'
+import { getPausedSyncKeys } from '@/lib/core-app/syncPreferences'
 import { afIntelligenceFor } from '@/lib/core-app/afIntelligenceWithhold'
 import { resolveCoreDepth } from '@/lib/core-app/corePaywall'
 import { DispersalDraftEngine } from '@/lib/dispersal-draft/DispersalDraftEngine'
@@ -62,19 +74,8 @@ export const dynamic = 'force-dynamic'
  * mobile (most users hit the league dashboard from a phone). Kept lean: one
  * indexed-safe title + description, no private data beyond the league name.
  */
-/**
- * The league-list columns this page reads on the server (season collapse, rail crest and type) plus every
- * column the sidebar gets (`SIDEBAR_LEAGUE_FIELDS`). `settings` is deliberately absent — see the list read.
- */
-const LIST_LEAGUE_SELECT = {
-  id: true, name: true, platform: true, platformLeagueId: true, sport: true, leagueVariant: true, leagueType: true,
-  isDynasty: true, scoring: true, leagueSize: true, season: true, status: true, lifecycleState: true,
-  avatarUrl: true, logoUrl: true, bestBallMode: true, guillotineMode: true, keeperPhaseActive: true,
-  playoffLowerBracket: true, isCommissioner: true, userId: true, updatedAt: true, createdAt: true,
-} satisfies Prisma.LeagueSelect
-// Fails to compile if the sidebar gains a column this select does not read.
-const LIST_SELECT_COVERS_SIDEBAR: Record<(typeof SIDEBAR_LEAGUE_FIELDS)[number], true> = LIST_LEAGUE_SELECT
-void LIST_SELECT_COVERS_SIDEBAR
+/** One league of the viewer's list: /core's own row (`getDashboardLeagueListForUser`), as far as this page reads it. */
+type ListLeague = SidebarLeague<League>
 
 export async function generateMetadata(
   props: {
@@ -135,6 +136,17 @@ function logLeaguePageFailure(details: {
   } else {
     console.error(JSON.stringify({ level: 'error', ...safeDetails }))
   }
+}
+
+/** The list's scores and projections, handed to the shell once every league's week has been read. */
+async function LeagueRailScores({ read, access }: {
+  read: Promise<RailMatchups | null>
+  /** AF Intelligence: the rail's AF projection only for AF Pro, AF Commissioner and AF Supreme. */
+  access: Awaited<ReturnType<typeof resolveCoreDepth>> | null
+}) {
+  const rail = await read
+  if (!rail) return <PublishNoRailScores />
+  return <PublishRailScores byLeague={afIntelligenceFor(rail.byLeague, access)} weekLabel={rail.week != null ? `Week ${rail.week}` : null} />
 }
 
 export default async function LeaguePage(
@@ -355,37 +367,21 @@ export default async function LeaguePage(
 
       const seasonYear = league.season ?? new Date().getFullYear()
 
-      const [role, rawAllLeagues, dbUser, userProfile, leagueSeasonRow, leagueDashboard] =
+      const [role, leagueListPayload, dbUser, userProfile, leagueSeasonRow, leagueDashboard, pausedSyncKeys] =
               await Promise.all([
                         getLeagueRole(leagueId, userId).catch((err) => {
                                     console.error('[league page] getLeagueRole failed', { leagueId, userId, err })
                                     return isOwner ? 'commissioner' : 'member'
                         }),
                         /*
-                         * 🛑 NOT `settings` — READ BELOW BY `readListSettings`, WITHOUT `identity_mappings`.
-                         * The full rows were 3.9 MB of JSON for the owner's 50 leagues (3.7 MB of it
-                         * settings, mostly the importer's id table), read and parsed on every league
-                         * page load (measured 2026-11-23). /core's list fixed the same cost the same way.
+                         * /core's own list, read the way /core reads it. This page used to read its own: the 50 leagues
+                         * updated last, newest update first. So a league you own could be missing here, and the rest came
+                         * in an order /core never shows (owner, 2026-12-24). A failure leaves the open league alone.
                          */
-                        prisma.league
-                          .findMany({
-                                        where: {
-                                                        OR: leagueMemberWhere(userId),
-                                        },
-                                        orderBy: { updatedAt: 'desc' },
-                                        take: 50,
-                                        select: {
-                                          ...LIST_LEAGUE_SELECT,
-                                          teams: {
-                                            where: { claimedByUserId: userId },
-                                            select: { isCommissioner: true, isCoCommissioner: true },
-                                          },
-                                          redraftMembers: { where: { userId }, select: { role: true } },
-                                        },
-                          })
+                        getDashboardLeagueListForUser(userId, { rosterDetail: 'count', requireCoreLeagues: true })
                           .catch((err) => {
-                                        console.error('[league page] allLeagues query failed', { userId, err })
-                                        return []
+                                        console.error('[league page] league list failed', { userId, err })
+                                        return null
                           }),
                         prisma.appUser
                           .findUnique({
@@ -418,27 +414,17 @@ export default async function LeaguePage(
                                     console.error('[league page] buildLeagueDashboardView failed', { leagueId, err })
                                     return defaultLeagueDashboardView
                         }),
+                        getPausedSyncKeys(userId).catch(() => null),
                       ])
 
-      // The league page powers the mobile switcher and the right rail. Use the same
-      // provider/season identity as /core so an older import is not shown as another league.
-      // Never group by name: separate AF leagues and separate Fantrax teams can share one.
-      const listIds = rawAllLeagues.map((l) => l.id)
-      const [seriesMap, listSettings] = await Promise.all([loadLeagueSeriesMap(listIds), readListSettings(listIds)])
-      const listRows = rawAllLeagues.map(row => {
-        const settings = (listSettings.get(row.id) ?? null) as Prisma.JsonValue
-        const { teams: _teams, redraftMembers: _members, ...league } = row
-        return {
-          ...league, settings,
-          isCommissioner: sidebarViewerIsCommissioner(row, userId, settings),
-        }
-      })
-      const allLeagues = collapseLeagueSeasons(listRows, seriesMap, (a, b) => {
-        const own = Number(b.userId === userId) - Number(a.userId === userId)
-        return own !== 0 ? own : defaultLeagueRowTieBreak(a, b)
-      }).sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
-
       const isCommissioner = role === 'commissioner' || role === 'co_commissioner'
+      const leagueRows = (leagueListPayload?.leagues ?? []) as unknown as ListLeague[]
+      const allLeagues = playedLeaguesWithOpen<ListLeague>(leagueRows, { ...league, isCommissioner })
+      const pausedSyncIds = new Set(pausedSyncKeys
+        ? selectResyncCandidates(leagueRows).flatMap(({ key, row }) => pausedSyncKeys.has(key) ? [row.navigationLeagueId || row.id || ''] : []).filter(Boolean)
+        : [])
+      const listGroups: Array<{ id: string; name: string; platform: string; hub?: LeagueHub; exileOf?: string; exileStatus?: ExileRailStatus }> =
+        allLeagues.map(l => ({ id: l.id, name: l.name ?? 'League', platform: String(l.platform ?? 'manual').toLowerCase() }))
         const isHeadCommissioner = role === 'commissioner'
         /*
          * Account chrome only — the "you" avatar in the top nav, not any manager shown on
@@ -463,8 +449,9 @@ export default async function LeaguePage(
       /*
        * The league rail's per-league week: your team v opponent, scores, SLPR/AF projections. The SAME
        * DB-first loader /core's rail uses (lib/core-app/railMatchups.ts — set-based reads, no provider
-       * call), read beside the draft session rather than in front of it. A failure is null and the
-       * rail draws names and crests only, exactly as /core's does.
+       * call). Started here and NOT awaited (2026-12-24): it reads every league in the list, and the page
+       * waited for all of it. As on /core, the list draws names, crests and records first and its scores
+       * arrive when this lands (`LeagueRailScores` below). A failure leaves names and crests.
        */
       const railTypeKeys = new Map(
         allLeagues.map((l) => [
@@ -484,30 +471,30 @@ export default async function LeaguePage(
        * league id (null for a CSV-era row: the homepage, as before). Every other platform: unchanged.
        * DB read only (no query at all for a non-Fantrax league), never throws.
        */
-      const [draftSetupSession, railMatchups, railRecords, playoffBrackets, railPrefs, railNeeds, fantraxIds, intelligenceDepth, keeperSeason] = await Promise.all([
+      const railMatchupsRead = getRailMatchups(
+        userId,
+        allLeagues.map((l) => ({
+          id: l.id,
+          platformLeagueId: l.platformLeagueId ?? null,
+          elimination: railTypeKeys.get(l.id) === 'guillotine',
+        })),
+      ).catch((err) => {
+        console.error('[league page] rail matchups failed', { userId, err })
+        return null
+      })
+      const [draftSetupSession, railRecords, playoffBrackets, railPrefs, railNeeds, fantraxIds, intelligenceDepth, keeperSeason, leagueRanks] = await Promise.all([
         prisma.draftSession.findFirst({
           where: { leagueId },
           orderBy: CURRENT_DRAFT_SESSION_ORDER,
           select: { rounds: true, timerSeconds: true, draftType: true },
         }).catch(() => null),
-        getRailMatchups(
-          userId,
-          allLeagues.map((l) => ({
-            id: l.id,
-            platformLeagueId: l.platformLeagueId ?? null,
-            elimination: railTypeKeys.get(l.id) === 'guillotine',
-          })),
-        ).catch((err) => {
-          console.error('[league page] rail matchups failed', { userId, err })
-          return null
-        }),
         /*
          * The rail's "6-3 · 2nd" line and the account's favorites and order — the same reads /core's
          * rail makes (railRecords.ts, leaguePreferencesStore.ts). Each degrades to nothing: no line,
          * no pinned section, the list in its own order.
          */
         getRailRecords(userId, allLeagues.map((l) => l.id)).catch(() => ({})),
-        getRailPlayoffBrackets(userId, allLeagues.map(l => l.id)).catch(() => null),
+        getRailPlayoffBrackets(userId, allLeagues.filter(l => !pausedSyncIds.has(l.id)).map(l => l.id)).catch(() => null),
         getLeaguePreferences(userId).catch(() => null),
         /*
          * What needs you per league — the /core tab badges' own cached facts (urgencyBadges.ts), read
@@ -528,6 +515,14 @@ export default async function LeaguePage(
               },
             }).catch(() => null)
           : null,
+        /*
+         * Where each league stands: the playoff order of the list, from the reader /core uses. Asked for the
+         * same leagues, so coming here from /core reuses the answer it just worked out.
+         */
+        getLeagueListRanks(userId, allLeagues.map((l) => l.id)).catch(() => NO_LEAGUE_RANKS),
+        // Connected leagues drawn as one card, and each Exile Island under its Survivor league, as on /core.
+        attachLeagueHubs(userId, listGroups).catch(() => undefined),
+        attachSurvivorExileLinks(listGroups, userId).catch(() => undefined),
       ])
       // The viewer's own skin (AF Pro). The plan is checked only when a skin is saved, so most loads add no query.
       // The commissioner's pick comes with it: an imported league has one copy per importer, and the pick is on theirs.
@@ -544,19 +539,25 @@ export default async function LeaguePage(
         : league
       const sourceLinkLeagueId = linkableSourceLeagueId(league, fantraxIds)
       const leagueRail = {
-        // AF Intelligence: the rail's AF projection only for AF Pro, AF Commissioner and AF Supreme.
-        matchups: afIntelligenceFor(railMatchups?.byLeague ?? {}, intelligenceDepth),
         records: railRecords,
         brackets: playoffBrackets ?? {},
-        positions: Object.fromEntries(allLeagues.map(l => [l.id, playoffPosition({
+        positions: Object.fromEntries(allLeagues.filter(l => !pausedSyncIds.has(l.id)).map(l => [l.id, playoffPosition({
           settings: (l.settings as Record<string, unknown> | null) ?? undefined,
           status: l.status ?? undefined, lifecycleState: l.lifecycleState, teamCount: l.leagueSize ?? 0,
         }, railTypeKeys.get(l.id) ?? '', (railRecords as Record<string, RailRecord>)[l.id])])),
         favoriteIds: railPrefs?.favorites ?? [],
         order: railPrefs?.order ?? [],
-        hiddenIds: railPrefs?.hidden ?? [],
+        // Archived leagues leave the list too, as on /core; the open league always stays.
+        hiddenIds: withArchivedHidden(railPrefs?.hidden ?? [], allLeagues),
         lineupLeagueIds: railNeeds?.lineupLeagueIds ?? [],
         offerLeagueIds: railNeeds?.offerLeagueIds ?? [],
+        leagueMarks: railNeeds?.leagueMarks ?? null,
+        ranks: leagueRanks,
+        pausedIds: [...pausedSyncIds],
+        // The gold crown: /core's own dynasty rule.
+        dynastyIds: allLeagues.filter(l => coreShellDynasty(l)).map(l => l.id),
+        hubs: Object.fromEntries(listGroups.flatMap(g => g.hub ? [[g.id, g.hub]] : [])),
+        exile: Object.fromEntries(listGroups.flatMap(g => g.exileOf ? [[g.id, { of: g.exileOf, status: g.exileStatus ?? null }]] : [])),
         // /core's crest rule: commissioner logo, else Sleeper avatar, else the league type's own artwork.
         imageUrls: Object.fromEntries(
           allLeagues.map((l) => [
@@ -595,6 +596,7 @@ export default async function LeaguePage(
             isHeadCommissioner={isHeadCommissioner}
             allLeagues={allLeagues.map(toSidebarLeague)}
             leagueRail={leagueRail}
+            railScores={<Suspense key="rail-scores" fallback={null}><LeagueRailScores read={railMatchupsRead} access={intelligenceDepth} /></Suspense>}
             sourceLinkLeagueId={sourceLinkLeagueId}
             calendarWeek={league.season != null ? storedFantraxPeriod(league, league.season) : null}
             userId={userId}

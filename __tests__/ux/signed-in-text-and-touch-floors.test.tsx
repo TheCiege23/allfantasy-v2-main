@@ -52,7 +52,7 @@ const TEXT_FLOOR: Record<string, string[]> = {
   'components/core-app/primitives/af-primitives.css': ['af-pg-eyebrow'],
   'components/league/native/native-league.css': [
     'nl-eyebrow', 'nl-nav-group', 'nl-search', 'nl-chip', 'nl-sport-week', 'nl-bottom-nav',
-    'nl-rail-tag', 'nl-rail-mini', 'nl-switcher-group',
+    'nl-rail-tag', 'nl-rail-mini',
   ],
   'components/league/native/screens/redraft-native-screens.css': ['nls-rd-bug-top', 'nls-rd-bug-vs'],
 }
