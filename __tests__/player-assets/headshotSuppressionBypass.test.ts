@@ -35,6 +35,8 @@ const resolverResult = vi.hoisted(() => ({ value: {} as Record<string, unknown> 
 
 vi.mock('@/lib/prisma', () => ({ prisma: prismaMock }))
 vi.mock('@/app/api/cron/_auth', () => ({ requireCronAuth: () => true }))
+// This suite's $queryRaw answers the shared-photo query, so the sweep's own query is stubbed: nobody is skipped.
+vi.mock('@/lib/player-assets/photoSweepEligibility', () => ({ loadCurrentPlayerIds: async () => null }))
 vi.mock('@/lib/production-health/syncJobRunTelemetry', () => ({ recordSyncJobRun: vi.fn(async () => undefined) }))
 vi.mock('@/lib/sport-teams/teamImageStore', () => ({ TEAM_IMAGE_TYPE_LOGO: 'logo', writePrimaryTeamImage: vi.fn() }))
 vi.mock('@/lib/player-assets/resolvePlayerHeadshot', () => ({
