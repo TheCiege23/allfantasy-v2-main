@@ -7,6 +7,7 @@ import { LeagueSport } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { carryAfOwnedLeagueSettings } from "@/lib/league/afOwnedLeagueSettings";
+import { withLastSeasonsSkin } from "@/lib/league/leagueSkinNextSeason";
 import { sleeperAvatarUrl } from "@/lib/sleeper-avatar";
 import { onMatchupCommentary } from "@/lib/commentary-engine";
 import { normalizeToSupportedSport } from "@/lib/sport-scope";
@@ -17,6 +18,8 @@ const CACHE_TTL_MS = 1000 * 60 * 60 * 24;
 
 export type SleeperLeague = {
   league_id?: string | number;
+  /** The league this one renews. */
+  previous_league_id?: string | number | null;
   name?: string;
   avatar?: string | null;
   commissioner_id?: string | null;
@@ -385,26 +388,30 @@ function buildLeagueUpdateData(leagueData: SleeperLeague, season: number, sportL
  * publish-standings choice, the dues tracker, the invite code. See
  * lib/league/afOwnedLeagueSettings.ts. No settings in the payload means the column
  * is not written at all, so there is nothing to carry.
+ *
+ * `renews`: this may be the first write of a new season, which keeps the skin of the one before.
  */
 async function withAfOwnedSettings<T extends { settings?: unknown }>(
   key: { userId: string; platformLeagueId: string; season: number },
   payload: T,
+  renews?: { previousId: string | number | null | undefined },
 ): Promise<T> {
   if (payload.settings === undefined) return payload;
   const current = await Promise.resolve()
     .then(() =>
       prisma.league.findUnique({
         where: { userId_platform_platformLeagueId_season: { ...key, platform: "sleeper" } },
-        select: { settings: true },
+        select: { settings: true, leagueVariant: true },
       }),
     )
-    .catch(() => null);
+    // Unread is not absent: a row that may exist must not be treated as a new season.
+    .catch(() => undefined);
+  const settings = carryAfOwnedLeagueSettings(current?.settings, payload.settings as Record<string, unknown>);
   return {
     ...payload,
-    settings: carryAfOwnedLeagueSettings(
-      current?.settings,
-      payload.settings as Record<string, unknown>,
-    ) as Prisma.InputJsonValue,
+    settings: (renews && current !== undefined
+      ? await withLastSeasonsSkin(settings, { ...key, platform: "sleeper", existing: current, previousIds: [String(renews.previousId ?? "")] })
+      : settings) as Prisma.InputJsonValue,
   };
 }
 
@@ -458,6 +465,7 @@ export async function processLeague(
     ...(await withAfOwnedSettings(
       { userId, platformLeagueId, season },
       buildLeagueUpdateData(leagueData, season, sportLabel),
+      { previousId: leagueData.previous_league_id },
     )),
     /** Full Sleeper hub sync supersedes ranking-only snapshot rows (`legacy_summary` / `ranking_only`). */
     leagueVariant: null,

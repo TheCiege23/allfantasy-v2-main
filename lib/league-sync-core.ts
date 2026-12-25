@@ -13,6 +13,7 @@ import {
 } from '@/lib/league-delete/leagueTombstones';
 import { ConvertedLeagueError, findConvertedLeague } from '@/lib/league/nativeConversionLookup';
 import { carryAfOwnedLeagueSettings } from '@/lib/league/afOwnedLeagueSettings';
+import { withLastSeasonsSkin } from '@/lib/league/leagueSkinNextSeason';
 import { rosterSourceTeamId } from '@/lib/league-import/importedRosterIdentity';
 import { XMLParser } from 'fast-xml-parser';
 import {
@@ -557,10 +558,11 @@ export async function syncLeague(
     .then(() =>
       (prisma as any).league.findUnique({
         where: { userId_platform_platformLeagueId_season: leagueKey },
-        select: { settings: true },
+        select: { settings: true, leagueVariant: true },
       }),
     )
-    .catch(() => null);
+    // Unread is not absent: a row that may exist must not be treated as a new season.
+    .catch(() => undefined);
 
   const league = await (prisma as any).league.upsert({
     where: {
@@ -587,7 +589,7 @@ export async function syncLeague(
       leagueSize: leaguePayload.leagueSize,
       scoring: leaguePayload.scoring,
       isDynasty: leaguePayload.isDynasty,
-      settings: leaguePayload.settings,
+      settings: current === undefined ? leaguePayload.settings : await withLastSeasonsSkin(leaguePayload.settings, { ...leagueKey, existing: current }),
       lastSyncedAt: new Date(),
       syncStatus: 'success',
     },

@@ -6,6 +6,7 @@ import type {
 import { normalizeToSupportedSport } from '@/lib/sport-scope';
 import { sleeperKeeperWindowSnapshot } from '@/lib/league/sleeperKeeperFlow';
 import { carryAfOwnedLeagueSettings } from '@/lib/league/afOwnedLeagueSettings';
+import { withLastSeasonsSkin } from '@/lib/league/leagueSkinNextSeason';
 import { rosterSourceTeamId } from '@/lib/league-import/importedRosterIdentity';
 import {
   isLeagueTombstoned,
@@ -382,18 +383,26 @@ export async function syncSleeperLeague(
         : leagueVariant,
   };
 
+  const settingsToStore = await withLastSeasonsSkin(
+    carryAfOwnedLeagueSettings(existingUnifiedLeague?.settings, unifiedLeaguePayload.settings),
+    {
+      existing: existingUnifiedLeague, userId, platform: 'sleeper', platformLeagueId: sleeperLeagueId, season: seasonNumber,
+      previousIds: [String(leagueRecord.previous_league_id ?? '')],
+    },
+  );
   const unifiedLeague = existingUnifiedLeague
     ? await (prisma as any).league.update({
         where: { id: existingUnifiedLeague.id },
         data: {
           ...unifiedLeaguePayload,
-          settings: carryAfOwnedLeagueSettings(existingUnifiedLeague.settings, unifiedLeaguePayload.settings),
+          settings: settingsToStore,
         },
       })
     : await (prisma as any).league.create({
         data: {
           userId,
           ...unifiedLeaguePayload,
+          settings: settingsToStore,
         },
       });
 

@@ -20,6 +20,7 @@ import { espnCommitTransactionRows } from './espn/espnTransactionFacts'
 import { persistProviderTransactionFacts, type ProviderTransactionFactInput } from '@/lib/league-import/persistProviderTransactionFacts'
 import type { ImportWarningRecord } from '@/lib/league-import/types'
 import { carryAfOwnedLeagueSettings } from '@/lib/league/afOwnedLeagueSettings'
+import { withLastSeasonsSkin } from '@/lib/league/leagueSkinNextSeason'
 import { hasIdpRosterSlot } from './idpRosterSlots'
 import { IMPORT_CO_COMMISSIONERS_KEY, importCoCommissionerIds } from '@/lib/league/tournamentCoCommissioners'
 import { notifyCommissionerOfJoin, notifyLeagueMatesOfJoin } from '@/lib/league-join/notifyCommissionerOfJoin'
@@ -1393,7 +1394,10 @@ export async function persistImportedLeagueFromNormalization(
     rosterSize: normalized.league.rosterSize ?? undefined,
     starters: (normalized.league as Record<string, unknown>).roster_positions ?? undefined,
     avatarUrl: normalized.league_branding?.avatar_url ?? undefined,
-    settings: settingsJson,
+    settings: await withLastSeasonsSkin(settingsJson, {
+      existing, userId, platform: provider, platformLeagueId, season: seasonYear,
+      previousIds: (normalized.previous_seasons ?? []).map((s) => s.source_league_id),
+    }),
     /*
      * 'pending' means the background sync will read this league shortly. Nothing reads a pasted one until
      * somebody connects Yahoo, so it stayed "Syncing" for good, and with no `lastSyncedAt` it "never synced".
