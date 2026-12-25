@@ -14,7 +14,7 @@ import {
   type NflRedraftPlayoffTeamInput,
   type NflRedraftRegularSeasonMatchupInput,
 } from './canonicalNflRedraftPlayoffRuntime'
-import { runsStandardWeeklySeason } from '@/lib/season-week/standardSeasonScope'
+import { runsStandardWeeklySeason, weeklySeasonFormat } from '@/lib/season-week/standardSeasonScope'
 import { ensureDailySportSeasonStart } from '@/lib/season-week/deriveDailySportSeasonStart'
 import { CONSOLATION_ROUND_OFFSET } from './playoffRoundWeeks'
 import { decidedTitleWinnerRosterId } from './titleWinner'
@@ -354,7 +354,10 @@ export async function resolveNflRedraftPlayoffRuntime(input: {
   const rules = (await loadRules(season.leagueId)) ?? fallbackRulesForSeason(season)
   const general = rules.general ?? {}
   const sport = String(general.sport ?? season.sport ?? 'NFL').toUpperCase()
-  const format = 'format' in general ? String((general as { format?: unknown }).format ?? 'redraft') : 'redraft'
+  const saved = general as { format?: string | null; variant?: string | null }
+  // The variant decides over the saved type: a league taken over as Zombie is still saved as redraft, and it ends with
+  // its last survivors. 🛑 A bracket that already exists is left to play out, never taken away mid-playoffs.
+  const format = season.playoffBracket ? saved.format ?? 'redraft' : weeklySeasonFormat({ format: saved.format ?? 'redraft', variant: saved.variant })
   if (sport === 'SOCCER') await ensureDailySportSeasonStart('SOCCER', season.season, { db: prisma }).catch(() => null)
   // Same coverage as the schedule runtime: a season the roller can advance must be able to
   // reach its bracket and champion.

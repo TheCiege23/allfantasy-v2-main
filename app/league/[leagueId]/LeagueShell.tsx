@@ -233,7 +233,7 @@ import { BestBallTab } from './tabs/BestBallTab'
 import { GuillotineTab } from './tabs/GuillotineTab'
 import { ImportedGuillyTab } from './tabs/ImportedGuillyTab'
 import { guillyTabKind } from '@/lib/guillotine/importedGuillyView'
-import { leagueWithoutOpponentsTab, withoutScheduleTab } from '@/lib/league/scheduleTabAvailability'
+import { leagueWithoutOpponentsTab, withoutScheduleTab, withZombieScheduleTab } from '@/lib/league/scheduleTabAvailability'
 import { ImportedGuillyChopCard } from '@/components/league/ImportedGuillyChopCard'
 import { DynastyHome } from './tabs/DynastyHome'
 import { SurvivorHome } from '@/components/survivor/SurvivorHome'
@@ -741,6 +741,8 @@ export function LeagueShell({
       const idx = base.findIndex((t) => t.id === 'redraft')
       const z = { id: 'zombie', label: 'Zombie' }
       base = idx >= 0 ? [...base.slice(0, idx + 1), z, ...base.slice(idx + 1)] : [z, ...base]
+      // Only football's list has a Schedule tab; a Zombie league has opponents to list in every sport.
+      base = withZombieScheduleTab(base)
     }
     if (league.leagueVariant === 'big_brother') {
       const idx = base.findIndex((t) => t.id === 'redraft')
