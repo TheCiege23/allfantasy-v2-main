@@ -598,7 +598,7 @@ export function ChatMessageList({
                   svHost ? (
                     <SurvivorHostByline card={svHost} />
                   ) : chimmy ? (
-                    <ChimmyByline label={chimmyMomentLabelOf(m.metadata)} />
+                    <ChimmyByline label={chimmyMomentLabelOf(m.metadata, language)} />
                   ) : (
                     <span className="af-cm-msg-author">{m.authorName}</span>
                   )

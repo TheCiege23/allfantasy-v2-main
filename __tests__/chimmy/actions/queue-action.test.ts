@@ -30,6 +30,7 @@ import { applyQueueOps, matchByName, queueFingerprint, queueNameKey } from '@/li
 import { executeQueueAction, proposeDraftQueueChange } from '@/lib/chimmy/actions/queueAction'
 import { verifyChimmyActionToken } from '@/lib/chimmy/actions/actionToken'
 import { readActionCards } from '@/lib/chimmy-chat/actionCards'
+import { cardInSpanish, resultInSpanish } from '../../helpers/cardInSpanish'
 
 const POOL = [
   { name: 'Jaylen Waddle', position: 'WR', team: 'MIA', playerId: 'p-waddle' },
@@ -103,6 +104,9 @@ describe('proposeDraftQueueChange', () => {
     expect(out.card.warnings.join(' ')).toContain('"Josh Allen" matches more than one player')
     expect(out.card.warnings.join(' ')).toContain('"Nobody Here" is not in this draft\'s player pool.')
     expect(out.card.warnings).toContain('Your queue only: this never makes a pick.')
+    const es = cardInSpanish(out.card, ['Jaylen Waddle', 'Bijan Robinson', 'Josh Allen', 'Nobody Here'])
+    expect(es[0]).toBe('Poner a Jaylen Waddle al principio de tu cola')
+    expect(es).toEqual(expect.arrayContaining(['Bijan Robinson ya fue elegido.', '«Nobody Here» no está en la lista de jugadores de este draft.', 'Solo tu cola: esto nunca elige por ti.']))
 
     const v = verifyChimmyActionToken(out.card.token)
     expect(v.ok).toBe(true)
@@ -124,6 +128,7 @@ describe('proposeDraftQueueChange', () => {
     const out = await proposeDraftQueueChange({ leagueId: 'lg', userId: 'u1', remove: ['Kelce', 'Someone Else'] })
     expect(out.ok && out.card.queue?.remove).toEqual([{ name: 'Travis Kelce', position: 'TE', team: 'KC' }])
     expect(out.ok && out.card.warnings.join(' ')).toContain('"Someone Else" is not in their queue.')
+    if (out.ok) expect(cardInSpanish(out.card, ['Someone Else'])[0]).toBe('Quitar a Travis Kelce de tu cola')
   })
 
   it('refuses rather than starting a cold pool build mid-chat', async () => {
@@ -167,6 +172,7 @@ describe('executeQueueAction', () => {
     const payload = await card()
     const r = await executeQueueAction(payload, 'u1')
     expect(r).toEqual({ ok: true, message: 'Queue saved — Jaylen Waddle at the top.' })
+    expect(resultInSpanish(r)).toBe('Cola guardada: Jaylen Waddle al principio.')
     expect(h.persist).toHaveBeenCalledTimes(1)
     const [userId, prepared] = h.persist.mock.calls[0] as unknown as [string, { queue: Array<{ playerName: string }> }]
     expect(userId).toBe('u1')
@@ -176,16 +182,22 @@ describe('executeQueueAction', () => {
   it('🛑 refuses when the queue changed since the card was made — a card never applies to a queue the user did not see', async () => {
     const payload = await card()
     h.queueRow.mockResolvedValue({ order: [...QUEUE].reverse() })
-    expect(await executeQueueAction(payload, 'u1')).toMatchObject({ ok: false, message: expect.stringMatching(/queue changed since this card was made/) })
+    const r = await executeQueueAction(payload, 'u1')
+    expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/queue changed since this card was made/) })
+    resultInSpanish(r)
     expect(h.persist).not.toHaveBeenCalled()
   })
 
   it('refuses when another draft is current, or the draft has ended', async () => {
     const payload = await card()
     h.session.mockResolvedValueOnce({ id: 'sess-2', status: 'in_progress' })
-    expect((await executeQueueAction(payload, 'u1')).message).toMatch(/different draft is current/)
+    const other = await executeQueueAction(payload, 'u1')
+    expect(other.message).toMatch(/different draft is current/)
+    resultInSpanish(other)
     h.session.mockResolvedValueOnce({ id: 'sess-1', status: 'completed' })
-    expect((await executeQueueAction(payload, 'u1')).message).toMatch(/draft is over/)
+    const over = await executeQueueAction(payload, 'u1')
+    expect(over.message).toMatch(/draft is over/)
+    resultInSpanish(over)
     expect(h.persist).not.toHaveBeenCalled()
   })
 })

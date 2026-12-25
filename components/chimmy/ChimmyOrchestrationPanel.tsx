@@ -3,6 +3,10 @@
 import Link from 'next/link'
 import { ExternalLink, Sparkles } from 'lucide-react'
 import type { ChimmyOrchestrationMeta } from '@/lib/chimmy-orchestration/types'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { chimmyLabelText, chimmyMemoryText } from '@/lib/chimmy/chimmyShellText'
+import { chimmyShellMessages } from '@/lib/core-app/messages/chimmyShell'
+import { messagesFor } from '@/lib/i18n/messages'
 import { cn } from '@/lib/utils'
 
 export function ChimmyOrchestrationPanel({
@@ -12,6 +16,9 @@ export function ChimmyOrchestrationPanel({
   orchestration: ChimmyOrchestrationMeta
   className?: string
 }) {
+  const { language } = useOptionalLanguage()
+  const m = messagesFor(chimmyShellMessages, language)
+  const say = (english: string) => chimmyLabelText(english, language)
   const { intentLabel, primaryLaunch, secondaryLaunches, confidence, memorySummary } = orchestration
 
   return (
@@ -24,14 +31,14 @@ export function ChimmyOrchestrationPanel({
     >
       <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-cyan-200/90">
         <Sparkles className="h-3.5 w-3.5" aria-hidden />
-        Routed intent · {intentLabel}
+        {m.routed(say(intentLabel))}
       </div>
       <p className="mt-1 text-[11px] text-white/50">
-        Routing confidence ~{(confidence * 100).toFixed(0)}% · deeper analysis available in-tool
+        {m.routedConfidence((confidence * 100).toFixed(0))}
       </p>
       {memorySummary ? (
         <p className="mt-2 rounded-lg border border-white/10 bg-black/25 px-2 py-1.5 text-[11px] text-white/65">
-          {memorySummary}
+          {chimmyMemoryText(memorySummary, language)}
         </p>
       ) : null}
 
@@ -43,9 +50,9 @@ export function ChimmyOrchestrationPanel({
             data-testid="chimmy-orchestration-primary-tool"
           >
             <span className="min-w-0">
-              <span className="block truncate">{primaryLaunch.label}</span>
+              <span className="block truncate">{say(primaryLaunch.label)}</span>
               <span className="block truncate text-[11px] font-normal text-cyan-200/70">
-                {primaryLaunch.description}
+                {say(primaryLaunch.description)}
               </span>
             </span>
             <ExternalLink className="h-4 w-4 shrink-0 text-cyan-300/80" aria-hidden />
@@ -60,7 +67,7 @@ export function ChimmyOrchestrationPanel({
                 className="rounded-md border border-white/12 bg-white/5 px-2.5 py-1 text-[11px] text-white/75 hover:bg-white/10"
                 data-testid={`chimmy-orchestration-secondary-${launch.id}`}
               >
-                {launch.label}
+                {say(launch.label)}
               </Link>
             ))}
           </div>

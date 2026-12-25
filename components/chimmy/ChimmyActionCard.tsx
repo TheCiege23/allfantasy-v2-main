@@ -7,7 +7,9 @@ import {
   type ChimmyActionCard as Card,
   type ChimmyActionConfirmResult,
 } from '@/lib/chimmy-chat/actionCards'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
+import { actionCardInLanguage, actionResultText } from '@/lib/chimmy/actions/cardText'
 import { chimmyActionMessages } from '@/lib/core-app/messages/chimmyInlineCards'
 import { emitDraftQueueChanged } from '@/lib/draft-room/draftQueueChangedEvent'
 
@@ -44,8 +46,11 @@ interface ChimmyActionCardProps {
   now?: () => number
 }
 
-export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => confirmChimmyActionCard(c), now = Date.now }: ChimmyActionCardProps) {
+export default function ChimmyActionCard({ card: sent, onDismiss, confirm = (c) => confirmChimmyActionCard(c), now = Date.now }: ChimmyActionCardProps) {
   const m = useMessages(chimmyActionMessages)
+  const { language } = useOptionalLanguage()
+  /** The card in the reader's language. What Confirm sends is the token on it, which is never touched. */
+  const card = actionCardInLanguage(sent, language)
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
   const expiresAt = Date.parse(card.expiresAt)
   const [expired, setExpired] = useState(() => Number.isFinite(expiresAt) && expiresAt <= now())
@@ -221,7 +226,7 @@ export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => con
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {phase.kind === 'done' ? (
           <p className="flex items-center gap-2 text-emerald-200" role="status">
-            <CheckCircle2 className="h-4 w-4" aria-hidden /> {phase.result.message}
+            <CheckCircle2 className="h-4 w-4" aria-hidden /> {actionResultText(phase.result, language)}
           </p>
         ) : (
           <>
@@ -249,7 +254,7 @@ export default function ChimmyActionCard({ card, onDismiss, confirm = (c) => con
       </div>
       {phase.kind === 'failed' ? (
         <p className="mt-2 text-xs text-rose-200" role="alert">
-          {phase.result.message}
+          {actionResultText(phase.result, language)}
         </p>
       ) : null}
     </div>

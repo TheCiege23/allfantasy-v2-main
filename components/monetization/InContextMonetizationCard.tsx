@@ -3,6 +3,9 @@
 import { useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { Coins, Crown, Lock, Sparkles } from 'lucide-react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { planCardMessages, planLockText } from '@/lib/core-app/messages/planCard'
+import { messagesFor } from '@/lib/i18n/messages'
 import type { SubscriptionFeatureId } from '@/lib/subscription/types'
 import { useMonetizationContext } from '@/hooks/useMonetizationContext'
 import { useLockUpgradeHref } from '@/hooks/useLockUpgradeHref'
@@ -26,12 +29,12 @@ function planLabel(plan: string): string {
   return plan || 'Free'
 }
 
-function resolveCurrentPlan(plans: string[]): string {
+function resolveCurrentPlan(plans: string[], free: string): string {
   if (plans.includes('supreme')) return 'AF Supreme'
   if (plans.includes('commissioner')) return 'AF Commissioner'
   if (plans.includes('war_room')) return 'AF Legacy'
   if (plans.includes('pro')) return 'AF Pro'
-  return 'Free'
+  return free
 }
 
 export function InContextMonetizationCard({
@@ -47,6 +50,8 @@ export function InContextMonetizationCard({
   className?: string
   testIdPrefix?: string
 }) {
+  const { language } = useOptionalLanguage()
+  const m = messagesFor(planCardMessages, language)
   const purchasableRuleCodes = tokenRuleCodes.filter(isTokenPurchasableRule)
   const { loading, error, entitlement, feature, tokenBalance, previewsByRuleCode, refetch } = useMonetizationContext({
     featureId,
@@ -67,10 +72,10 @@ export function InContextMonetizationCard({
   const showSupremeUpsellCta = Boolean(
     showUpgradeCta && feature?.requiredPlan !== 'AF Supreme'
   )
-  const currentPlanLabel = resolveCurrentPlan(entitlement?.plans ?? [])
+  const currentPlanLabel = resolveCurrentPlan(entitlement?.plans ?? [], m.free)
   // The AF Pro free trial on the upgrade button, for a viewer the server calls eligible
   // (lib/monetization/lockTrialOffer.ts). Asked only once the card knows the feature is locked.
-  const trial = useLockTrialOffer(feature?.requiredPlan ?? null, 'en', showUpgradeCta)
+  const trial = useLockTrialOffer(feature?.requiredPlan ?? null, language, showUpgradeCta)
   const didTrackPrompt = useRef(false)
   const didTrackInsufficient = useRef(false)
 
@@ -111,7 +116,7 @@ export function InContextMonetizationCard({
         className={`rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-white/55 ${className}`}
         data-testid={`${testIdPrefix}-loading`}
       >
-        Loading monetization details...
+        {m.loading}
       </div>
     )
   }
@@ -137,7 +142,7 @@ export function InContextMonetizationCard({
             className="rounded-full border border-white/20 bg-black/20 px-2 py-0.5 text-[11px] text-white/70 hover:bg-white/10"
             data-testid={`${testIdPrefix}-refresh`}
           >
-            Refresh
+            {m.refresh}
           </button>
         </div>
       </div>
@@ -145,7 +150,7 @@ export function InContextMonetizationCard({
       <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-white/65">
         <span className="inline-flex items-center gap-1" data-testid={`${testIdPrefix}-token-balance`}>
           <Coins className="h-3.5 w-3.5 text-amber-300" />
-          {loading ? '...' : error || !tokenBalance ? '— tokens (unavailable)' : `${tokenBalance.balance} tokens`}
+          {loading ? '...' : error || !tokenBalance ? m.noBalance : m.balance(tokenBalance.balance)}
         </span>
         {feature ? (
           <span
@@ -157,9 +162,9 @@ export function InContextMonetizationCard({
             <Lock className="h-3 w-3" />
             {feature.hasAccess
               ? isSupremeUser
-                ? 'Included with AF Supreme bundle inheritance'
-                : 'Included with your plan'
-              : `${feature.requiredPlan ?? 'Premium'} required`}
+                ? m.withSupreme
+                : m.withPlan
+              : m.required(feature.requiredPlan ?? null)}
           </span>
         ) : null}
         {primaryPreview && !includedWithPlan ? (
@@ -167,14 +172,14 @@ export function InContextMonetizationCard({
             className="inline-flex items-center gap-1 text-cyan-200/85"
             data-testid={`${testIdPrefix}-token-cost`}
           >
-            Cost before run: {primaryPreview.tokenCost} token{primaryPreview.tokenCost === 1 ? '' : 's'}
+            {m.cost(primaryPreview.tokenCost)}
           </span>
         ) : null}
       </div>
 
       {error ? (
         <p className="mt-2 text-[11px] text-amber-200/85" data-testid={`${testIdPrefix}-error`}>
-          {error}
+          {planLockText(error, language)}
         </p>
       ) : null}
 
@@ -196,7 +201,7 @@ export function InContextMonetizationCard({
       ) : null}
       {includedWithPlan && primaryPreview ? (
         <p className="mt-2 text-[11px] text-white/65" data-testid={`${testIdPrefix}-token-clarity-note`}>
-          This feature is included with your subscription. Tokens only apply to token-metered actions where policy requires.
+          {m.included}
         </p>
       ) : null}
 
@@ -222,7 +227,7 @@ export function InContextMonetizationCard({
               className="rounded-lg border border-cyan-400/35 bg-cyan-500/10 px-2.5 py-1 text-[11px] text-cyan-100 hover:bg-cyan-500/20"
               data-testid={`${testIdPrefix}-upgrade-cta`}
             >
-              {trial ? trial.cta : feature?.requiredPlan ? `Unlock with ${feature.requiredPlan}` : 'See upgrade options'}
+              {trial ? trial.cta : feature?.requiredPlan ? m.unlock(feature.requiredPlan) : m.seeOptions}
             </Link>
           ) : null}
           {showUpgradeCta && trial?.then ? (
@@ -256,7 +261,7 @@ export function InContextMonetizationCard({
               className="rounded-lg border border-amber-400/35 bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-100 hover:bg-amber-500/20"
               data-testid={`${testIdPrefix}-buy-tokens-cta`}
             >
-              Buy tokens
+              {m.buyTokens}
             </Link>
           ) : null}
           {showSupremeUpsellCta ? (
@@ -279,7 +284,7 @@ export function InContextMonetizationCard({
               className="rounded-lg border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-1 text-[11px] text-emerald-100 hover:bg-emerald-500/20"
               data-testid={`${testIdPrefix}-supreme-cta`}
             >
-              Get AF Supreme
+              {m.getSupreme}
             </Link>
           ) : null}
         </div>
@@ -287,7 +292,7 @@ export function InContextMonetizationCard({
 
       {feature && !feature.hasAccess ? (
         <p className="mt-2 text-[11px] text-white/60" data-testid={`${testIdPrefix}-locked-copy`}>
-          {feature.message || `${planLabel(feature.requiredPlan ?? '')} is required for this action.`}
+          {feature.message ? planLockText(feature.message, language) : m.requiredHere(planLabel(feature.requiredPlan ?? ''))}
         </p>
       ) : null}
     </div>

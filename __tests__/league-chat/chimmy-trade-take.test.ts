@@ -55,8 +55,11 @@ vi.mock('@/lib/prisma', () => ({
 import { buildChimmyTradeTake, priceTradeSides } from '@/lib/league-chat/chimmyTradeTake'
 import { getPickValue } from '@/lib/fantasycalc'
 import { MAX_VALUE_AGE_MS, postNativeTradeMoment } from '@/lib/league-chat/chimmyTradeMoment'
+import { leaguePostText } from '@/lib/league-chat/leaguePostText'
 
 const NOW = new Date('2026-09-25T18:00:00.000Z')
+/** The post as a Spanish reader sees it, from exactly what was handed to `postChimmyMoment`. */
+const inSpanish = (p: Record<string, any>) => leaguePostText(p.text, { ...p.card, chimmy: true, chimmyMoment: { v: 1, kind: p.kind } }, 'es')
 
 function fc(sleeperId: string, name: string, position: string, value: number): FantasyCalcPlayer {
   return {
@@ -274,6 +277,7 @@ describe('an accepted AllFantasy trade becomes one Chimmy trade card with the ta
     const input = h.post.mock.calls[0][0] as Record<string, any>
     expect(input).toMatchObject({ leagueId: 'L1', kind: 'trade', dedupeKey: 'native:t1', messageType: 'trade' })
     expect(input.text).toMatch(/^On paper, Casey wins this one, and it isn't close: 8,800 of market value coming in, 3,560 going out \(\+5,240\)/)
+    expect(inSpanish(input)).toMatch(/^En el papel, Casey gana este intercambio, y por mucho: recibe 8,800 de valor de mercado y entrega 3,560 \(\+5,240\)\. jordan/)
     expect(input.card.tradeCard).toMatchObject({
       manager: 'Casey',
       partner: 'jordan',
@@ -318,6 +322,7 @@ describe('an accepted AllFantasy trade becomes one Chimmy trade card with the ta
     const input = h.post.mock.calls[0][0] as Record<string, any>
     // The market would crown Casey (8,800 in, 3,560 out). The receipt graded Casey a D.
     expect(input.text).toMatch(/^League grade: Casey D, jordan B — jordan comes out ahead, graded when it was proposed\. /)
+    expect(inSpanish(input)).toMatch(/^Calificación de la liga: Casey D, jordan B\. jordan sale ganando, calificado cuando se propuso\. Casey/)
     expect(h.readValues).not.toHaveBeenCalled()
     expect(input.card.tradeCard).toMatchObject({
       grade: { graded: true, letter: 'D', partnerLetter: 'B', basis: 'at-proposal', valueGave: 6100, valueGot: 5200 },
@@ -337,6 +342,7 @@ describe('an accepted AllFantasy trade becomes one Chimmy trade card with the ta
     await postNativeTradeMoment({ tradeId: 't1', now: NOW })
     const input = h.post.mock.calls[0][0] as Record<string, any>
     expect(input.text).toBe("Casey traded Travis Kelce to jordan for Ja'Marr Chase.")
+    expect(inSpanish(input)).toBe("Casey cambió Travis Kelce con jordan por Ja'Marr Chase.")
     expect(input.card.tradeCard.valueGave).toBeNull()
     expect(h.vendorFetch).not.toHaveBeenCalled()
   })
@@ -351,6 +357,7 @@ describe('an accepted AllFantasy trade becomes one Chimmy trade card with the ta
     await postNativeTradeMoment({ tradeId: 't1', now: NOW })
     const input = h.post.mock.calls[0][0] as Record<string, any>
     expect(input.text).toBe('Casey traded Travis Kelce to jordan for $12 FAAB.')
+    expect(inSpanish(input)).toBe('Casey cambió Travis Kelce con jordan por $12 FAAB.')
     expect(input.card.tradeCard.extrasGot).toEqual(['$12 FAAB'])
   })
 

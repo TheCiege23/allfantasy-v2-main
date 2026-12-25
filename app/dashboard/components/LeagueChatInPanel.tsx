@@ -574,7 +574,7 @@ export function LeagueChatInPanel({
                * own "only you" bubble below.
                */
               const isChimmyBubble = isChimmyAuthored(meta) && !chimmyPrivateReply
-              const chimmyMomentLabel = isChimmyBubble ? chimmyMomentLabelOf(meta) : null
+              const chimmyMomentLabel = isChimmyBubble ? chimmyMomentLabelOf(meta, language) : null
               const isVoteProgress = meta?.bbVoteProgress === true
               const urgency = meta?.urgency === true
               const displayName =
