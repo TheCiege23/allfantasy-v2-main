@@ -26,6 +26,7 @@ import { decideSettingsEdit, recordMidSeasonSettingsChange } from '@/lib/league/
 import { applyRosterTemplateChange } from '@/lib/draft/syncDraftRoundsToRoster'
 import { hasAfCommissionerPlan } from '@/lib/entitlements/afCommissionerPlan'
 import { bestBallPoolRefusalBody, checkLeagueBestBallPool } from '@/lib/bestball/leaguePoolCheck'
+import { rosterChangeRefusedByLimits } from '@/lib/league/positionLimitsFit'
 import {
   PROSPECT_STASH_UNAVAILABLE_CODE,
   PROSPECT_STASH_UNAVAILABLE_MESSAGE,
@@ -118,7 +119,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ leag
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
     select: {
-      userId: true, sport: true, leagueType: true, leagueVariant: true, isDynasty: true,
+      userId: true, sport: true, platform: true, leagueType: true, leagueVariant: true, isDynasty: true,
       // The best ball pool check below: is this a best ball league, and how many teams does it seat.
       settings: true, bestBallMode: true, guillotineMode: true, leagueSize: true,
     },
@@ -166,6 +167,9 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ leag
     ? checkLeagueBestBallPool(league, { teamCount: league.leagueSize, rosterSlots: slots })
     : null
   if (poolCheck && poolCheck.refusals.length > 0) return NextResponse.json(bestBallPoolRefusalBody(poolCheck), { status: 400 })
+  // A roster the league's own position limits could never fill is refused too (lib/league/positionLimitsFit.ts).
+  const limitsRefusal = rosterChangeRefusedByLimits(league, slots)
+  if (limitsRefusal) return NextResponse.json({ error: limitsRefusal, code: 'POSITION_LIMITS' }, { status: 400 })
   await updateLeagueRosterConfig(leagueId, { templateKey, slots }, session.user.id)
   // `League.irSlots` is what trade context, league summaries and the AI read for IR; the slot map is what lineups
   // are checked against. Keep the column on the count just saved so the two never disagree (2026-11-15).

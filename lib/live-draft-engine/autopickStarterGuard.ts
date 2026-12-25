@@ -14,6 +14,7 @@
  * exactly as before.
  */
 import { getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-template-payload'
+import { loadDraftPositionRule } from '@/lib/live-draft-engine/draftPositionLimits'
 import { c2cStartupDraftSide, isDevyCollegeDraft } from '@/lib/draft-defaults/startupCollegeDraft'
 import {
   fitsOpenStarterSlot,
@@ -27,11 +28,13 @@ type StarterGuard = {
   /** True when this pick must fill an open starting spot. */
   mustFill: boolean
   open: StarterSlotNeed[]
-  /** Whether a player at `position` may be taken for this pick. Always true when not forced. */
+  /** Whether a player at `position` may be taken for this pick: it fits a forced spot, and the league's position limits. */
   allows: (position: string | null | undefined) => boolean
+  /** The position-limit half on its own (./draftPositionLimits.ts). Always true in a league with none. */
+  withinLimits: (position: string | null | undefined) => boolean
 }
 
-const OPEN_GUARD: StarterGuard = { mustFill: false, open: [], allows: () => true }
+const OPEN_GUARD: StarterGuard = { mustFill: false, open: [], allows: () => true, withinLimits: () => true }
 
 /** A draft session, as far as the guard reads it. */
 export type StarterGuardSession = { draftModeLabel?: string | null; devyConfig?: unknown; c2cConfig?: unknown }
@@ -60,12 +63,13 @@ export function starterGuardFor(
   templateSlots: Parameters<typeof starterSlotsFromTemplate>[0] | null | undefined,
   ownPositions: readonly string[],
   rounds: number,
+  withinLimits: StarterGuard['withinLimits'] = OPEN_GUARD.withinLimits,
 ): StarterGuard {
-  if (!templateSlots || !Number.isFinite(rounds) || rounds <= 0) return OPEN_GUARD
+  if (!templateSlots || !Number.isFinite(rounds) || rounds <= 0) return { ...OPEN_GUARD, allows: withinLimits, withinLimits }
   const open = openStarterSlots(starterSlotsFromTemplate(templateSlots), ownPositions)
   const mustFill = mustFillStarter(open, rounds - ownPositions.length)
-  if (!mustFill) return { mustFill: false, open, allows: () => true }
-  return { mustFill: true, open, allows: (position) => fitsOpenStarterSlot(String(position ?? ''), open) }
+  if (!mustFill) return { mustFill: false, open, allows: withinLimits, withinLimits }
+  return { mustFill: true, open, allows: (position) => fitsOpenStarterSlot(String(position ?? ''), open) && withinLimits(position), withinLimits }
 }
 
 /**
@@ -84,16 +88,23 @@ export async function loadStarterGuard(
   session?: StarterGuardSession | null,
 ): Promise<StarterGuard> {
   if (isDevyCollegeDraft(session)) return OPEN_GUARD
-  const template = (await getLeagueDraftTemplatePayload(leagueId).catch(() => null))?.template
-  return starterGuardFor(template?.slots ? templateSlotsForDraft(template.slots, session) : template?.slots, ownPositions, rounds)
+  const [payload, positionRule] = await Promise.all([
+    getLeagueDraftTemplatePayload(leagueId).catch(() => null),
+    loadDraftPositionRule(leagueId).catch(() => null),
+  ])
+  const template = payload?.template
+  const withinLimits = positionRule ? (position: string | null | undefined) => positionRule.allows(ownPositions, position) : undefined
+  return starterGuardFor(template?.slots ? templateSlotsForDraft(template.slots, session) : template?.slots, ownPositions, rounds, withinLimits)
 }
 
 /**
- * Keep only the candidates the guard allows — unless none would remain, in which case keep them all:
- * a forced pick with no eligible player left must still be a pick, never a stalled draft.
+ * Keep only the candidates the guard allows. When none would remain, keep those inside the position limits,
+ * and when that leaves nobody either, keep them all: a pick with no eligible player left must still be a pick,
+ * never a stalled draft.
  */
 export function guardCandidates<T>(guard: StarterGuard, candidates: readonly T[], positionOf: (c: T) => string | null | undefined): T[] {
-  if (!guard.mustFill) return [...candidates]
   const allowed = candidates.filter((c) => guard.allows(positionOf(c)))
-  return allowed.length > 0 ? allowed : [...candidates]
+  if (allowed.length > 0) return allowed
+  const withinLimits = candidates.filter((c) => guard.withinLimits(positionOf(c)))
+  return withinLimits.length > 0 ? withinLimits : [...candidates]
 }

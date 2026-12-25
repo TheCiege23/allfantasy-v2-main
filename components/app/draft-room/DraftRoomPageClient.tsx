@@ -144,6 +144,7 @@ import { YoureUpAlert } from '@/components/app/draft-room/YoureUpAlert'
 import { DispersalChoices } from './DraftInventorySettings'
 import { DraftPreparation } from './DraftPreparation'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { positionLimitText } from '@/lib/core-app/messages/positionLimits'
 import {
   formatDynastyDraftKindLabel,
   formatRookieAuctionPolicyNote,
@@ -5442,7 +5443,7 @@ export function DraftRoomPageClient({
         <>
           {pickError && (
           <div className="flex items-center justify-between gap-2 border-b border-red-400/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-100">
-              <span>{pickError}</span>
+              <span>{positionLimitText(roomLanguage, pickError)}</span>
               <button type="button" onClick={() => setPickError(null)} className="rounded px-2 py-1 text-red-200 hover:bg-red-500/20" aria-label="Dismiss">×</button>
             </div>
           )}

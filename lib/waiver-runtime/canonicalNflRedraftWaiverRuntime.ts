@@ -4,6 +4,8 @@ import type {
   CanonicalLeagueRuntimeEventType,
 } from '@/lib/league-runtime/leagueRuntimeEvents'
 import { toCanonicalLeagueRuntimeEvent } from '@/lib/league-runtime/leagueRuntimeEvents'
+import { positionLimitBreach, positionLimitMessage, type PositionLimits } from '@/lib/league/positionLimits'
+import { isReserveRosterSlot } from '@/lib/redraft/rosterConfigResolver'
 
 export type NflRedraftWaiverMode = 'faab' | 'rolling' | 'reverse_standings' | 'standard' | 'fcfs'
 export type NflRedraftWaiverClaimStatus = 'pending' | 'approved' | 'denied' | 'cancelled'
@@ -154,6 +156,7 @@ export type NflRedraftWaiverValidationResult =
         | 'MOVE_LOCKED'
         | 'PLAYER_ALREADY_ROSTERED'
         | 'PLAYER_UNAVAILABLE'
+        | 'POSITION_LIMIT'
         | 'ROSTER_FULL'
         | 'ROSTER_NOT_FOUND'
       message: string
@@ -208,6 +211,8 @@ export type NflRedraftFreeAgentAddResult =
 export type NflRedraftWaiverRuntimeState = {
   /** A successful Pirate steal may temporarily exceed this roster cap. */
   pirateRosterLimit?: number
+  /** The commissioner's cap on each position (lib/league/positionLimits.ts). Absent: none set. */
+  positionLimits?: PositionLimits
   leagueId: string
   seasonId: string
   season: number
@@ -576,6 +581,19 @@ export function validateNflRedraftWaiverClaim(input: {
   }
   if (team.activeRosterCount >= team.activeRosterLimit && !dropPlayerId) {
     return { ok: false, code: 'ROSTER_FULL', message: 'Roster is full; a drop is required.' }
+  }
+  if (input.state.positionLimits) {
+    const counted = team.players.filter((player) => !isReserveRosterSlot(player.slotType))
+    const breach = positionLimitBreach({
+      sport: 'NFL',
+      limits: input.state.positionLimits,
+      before: counted.map((player) => player.position),
+      after: [
+        ...counted.filter((player) => player.playerId !== dropPlayerId).map((player) => player.position),
+        input.claim.addPlayerPosition ?? freeAgentMap(input.state.freeAgents).get(input.claim.addPlayerId)?.position,
+      ],
+    })
+    if (breach) return { ok: false, code: 'POSITION_LIMIT', message: positionLimitMessage(breach) }
   }
 
   const bid = finiteNumber(input.claim.bidAmount, 0)

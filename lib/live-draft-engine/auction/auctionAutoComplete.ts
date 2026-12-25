@@ -29,7 +29,7 @@ import {
   marketTier,
   maxLegalBid,
   planChimmyBidRound,
-  rosterRoomFor,
+  teamRoomFor,
   type AuctionRosterSlot,
   type ChimmyAuctionProfile,
   type ChimmyAuctionTeam,
@@ -66,6 +66,8 @@ export type AuctionAutoCompleteDeps = {
   marketPool: () => Promise<readonly AuctionNomination[]>
   /** The same availability and pool checks a nomination passes (rostered, rookies-only, ...). */
   eligible: (player: AuctionNomination) => boolean
+  /** The league's position limits, for a team already holding `held`. Absent: none set. */
+  withinLimits?: (held: readonly string[], position: string) => boolean
   /** The team's saved draft queue, in its order. */
   queueFor: (rosterId: string) => Promise<readonly AuctionNomination[]>
   /** The identity the team plays as: its Chimmy identity, or a neutral one. */
@@ -118,15 +120,22 @@ function openSpots(room: AutoCompleteRoom, rosterId: string): number {
   return Math.max(0, room.rounds - picks - (room.keeperSpots[rosterId] ?? 0))
 }
 
-function teamOf(room: AutoCompleteRoom, rosterId: string, profile: ChimmyAuctionProfile): ChimmyAuctionTeam {
+function teamOf(
+  room: AutoCompleteRoom,
+  rosterId: string,
+  profile: ChimmyAuctionProfile,
+  withinLimits: AuctionAutoCompleteDeps['withinLimits'],
+): ChimmyAuctionTeam {
+  const ownPositions = [
+    ...room.picks.filter((p) => p.rosterId === rosterId && p.playerName.trim()).map((p) => p.position),
+    ...(room.keeperPositions[rosterId] ?? []),
+  ]
   return {
     rosterId,
     budget: Number(room.budgets[rosterId] ?? 0),
     openSpots: openSpots(room, rosterId),
-    ownPositions: [
-      ...room.picks.filter((p) => p.rosterId === rosterId && p.playerName.trim()).map((p) => p.position),
-      ...(room.keeperPositions[rosterId] ?? []),
-    ],
+    ownPositions,
+    ...(withinLimits ? { withinLimits: (position: string) => withinLimits(ownPositions, position) } : {}),
     profile,
     enabled: true,
   }
@@ -206,13 +215,13 @@ export async function runAuctionToCompletion(
       const forRosterId = canOpen
         ? nominator
         : [...buyers].sort((a, b) => openSpots(room, b) - openSpots(room, a) || ids.indexOf(a) - ids.indexOf(b))[0]!
-      const team = teamOf(room, forRosterId, deps.profileFor(forRosterId))
+      const team = teamOf(room, forRosterId, deps.profileFor(forRosterId), deps.withinLimits)
       let choice: AuctionNomination | null = null
       if (canOpen) {
         const queue = await deps.queueFor(nominator)
         choice =
           queue.find(
-            (q) => !drafted.has(norm(q.playerName)) && !refused.has(norm(q.playerName)) && deps.eligible(q) && rosterRoomFor(q.position, slots, team.ownPositions) !== 'none',
+            (q) => !drafted.has(norm(q.playerName)) && !refused.has(norm(q.playerName)) && deps.eligible(q) && teamRoomFor(team, q.position, slots) !== 'none',
           ) ?? null
       }
       if (!choice) {
@@ -255,7 +264,7 @@ export async function runAuctionToCompletion(
         const plan = planChimmyBidRound({
           teams: uniqueRosterIds(r)
             .filter((id) => id !== r.currentBidderRosterId)
-            .map((id) => teamOf(r, id, deps.profileFor(id))),
+            .map((id) => teamOf(r, id, deps.profileFor(id), deps.withinLimits)),
           lot: {
             playerName: r.lot!.playerName,
             position: r.lot!.position,

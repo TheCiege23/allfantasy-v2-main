@@ -319,6 +319,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       .filter(p => !annualCombined || p.assetType !== 'c2c_college')
       .map(p => ({ rosterId: p.rosterId, position: p.position })),
     newPickPosition: input.position,
+    skipPositionLimits: (input.source === 'auto' && !input.madeByUserId) || input.source === 'keeper' || input.source === 'promoted_devy',
   })
   if (!rosterFit.valid) return { success: false, error: rosterFit.error }
 

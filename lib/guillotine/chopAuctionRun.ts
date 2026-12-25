@@ -24,6 +24,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { copyGenericFaabToRedraft } from '@/lib/league/faabMirror'
 import { countTowardRosterLimit, leagueRosterLimit } from '@/lib/league/rosterLimit'
+import { positionLimitRefusal } from '@/lib/league/positionLimitsServer'
 import { applyRedraftRosterMoves } from '@/lib/league-runtime/redraftRosterMoveSync'
 import { ensureSeasonRosterLinksBeforeMove } from '@/lib/league-runtime/reconcileRosterRedraftLinks'
 import { addPlayerToRosterData, getRosterPlayerIds, removePlayerFromRosterData, rosterContainsPlayer } from '@/lib/waiver-wire/roster-utils'
@@ -226,6 +227,12 @@ async function loadAwardContext(leagueId: string): Promise<AwardContext> {
   }
 }
 
+/** The team's roster if this bid wins: the player in, the named drop out. */
+function rosterAfterBid(playerData: unknown, playerId: string, dropPlayerId: string | null): unknown {
+  const withPlayer = addPlayerToRosterData(playerData, playerId)
+  return dropPlayerId ? removePlayerFromRosterData(withPlayer, dropPlayerId) : withPlayer
+}
+
 /** Is this generic roster still in the league (not chopped)? */
 async function rosterIsAlive(db: Db, leagueId: string, rosterId: string): Promise<boolean> {
   const [chopped, roster] = await Promise.all([
@@ -287,13 +294,14 @@ export async function awardLot(
     if (await redraftHolderOtherThan(tx, { leagueId: ctx.leagueId, genericRosterId: bid.rosterId, playerId: lot.playerId })) {
       return { winner: null, note: 'Already on a roster' }
     }
-    const refusal = await bidRefusalAtAward(tx, ctx, bid, roster)
+    const refusal =
+      (await bidRefusalAtAward(tx, ctx, bid, roster)) ??
+      (await positionLimitRefusal(ctx.league, roster.playerData, rosterAfterBid(roster.playerData, lot.playerId, bid.dropPlayerId)))
     if (refusal) {
       passed.push(`a $${bid.amount} bid (${refusal})`)
       continue
     }
-    let playerData = addPlayerToRosterData(roster.playerData, lot.playerId)
-    if (bid.dropPlayerId) playerData = removePlayerFromRosterData(playerData, bid.dropPlayerId)
+    const playerData = rosterAfterBid(roster.playerData, lot.playerId, bid.dropPlayerId)
     const faabAfter = Math.max(0, (roster.faabRemaining ?? 0) - bid.amount)
     await tx.roster.update({ where: { id: bid.rosterId }, data: { playerData: playerData as Prisma.InputJsonValue, faabRemaining: faabAfter } })
     // Native scoring reads RedraftRosterPlayer (lib/league-runtime/redraftRosterMoveSync.ts), as a waiver award does.
@@ -444,6 +452,8 @@ export async function placeChopAuctionBid(args: {
     const refusal = await waiverRunDropRefusal({ leagueId, rosterId, dropPlayerId, playerData: roster.playerData, league: ctx.league, engineConfig: ctx.engineConfig, maxDropsPerWeek: ctx.maxDropsPerWeek }).catch(() => null)
     if (refusal) return { ok: false, status: 400, error: refusal, code: 'bad_drop' }
   }
+  const overPosition = await positionLimitRefusal(ctx.league, roster.playerData, rosterAfterBid(roster.playerData, playerId, dropPlayerId))
+  if (overPosition) return { ok: false, status: 400, error: overPosition, code: 'position_limit' }
   const eff = await getEffectiveLeagueWaiverSettings(leagueId)
   const openingMin = openingMinimum(eff as { faabMinBid?: number | null; allowZeroFaabBid?: boolean | null })
 

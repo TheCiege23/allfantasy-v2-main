@@ -163,6 +163,7 @@ const ES: Record<string, string> = {
   'Waiver Settings': 'Ajustes de reclamos',
   'Roster Settings': 'Ajustes de plantilla',
   'Starting positions and roster spots': 'Posiciones titulares y plazas de plantilla',
+  'Position limits': 'Límites por posición',
   'Roster positions aren’t available for this league yet.': 'Las posiciones de la plantilla aún no están disponibles para esta liga.',
   'Scoring Settings': 'Ajustes de puntuación',
   'Scoring rules aren’t available for this league yet.': 'Las reglas de puntuación aún no están disponibles para esta liga.',

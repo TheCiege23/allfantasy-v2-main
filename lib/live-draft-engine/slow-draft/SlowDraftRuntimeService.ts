@@ -156,12 +156,11 @@ export async function tryQueueAutoPick(
    * The starter guard (autopickStarterGuard.ts): once this team's remaining picks only just cover its
    * open starting spots, a queued player who cannot start in one is skipped. If the queue holds nobody
    * who can, the queue yields no pick and best available — which applies the same guard — makes it.
+   * The same guard skips a queued player over the league's position limit.
    */
   const ownPositions = draftSession.picks.filter((p) => p.rosterId === rosterId).map((p) => p.position)
   const guard = await loadStarterGuard(leagueId, ownPositions, draftSession.rounds, draftSession)
-  if (guard.mustFill) {
-    eligibleQueueCandidates = eligibleQueueCandidates.filter((entry) => guard.allows(String(entry.position ?? '')))
-  }
+  eligibleQueueCandidates = eligibleQueueCandidates.filter((entry) => guard.allows(String(entry.position ?? '')))
 
   // Commit Q — pass `expectedOverall` to each submitPick attempt so the
   // Commit-M stale-overall guard short-circuits the candidate loop the

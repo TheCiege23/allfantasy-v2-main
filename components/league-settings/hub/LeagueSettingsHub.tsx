@@ -51,6 +51,8 @@ import { followGlobal, muteLeague, toggleCategory } from '@/lib/notification-set
 import type { NotificationCategoryId, NotificationPreferences } from '@/lib/notification-settings/types'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { positionLimitText } from '@/lib/core-app/messages/positionLimits'
+import { leaguePositionLimits } from '@/lib/league/positionLimits'
 import { hubText } from '@/lib/league-settings-hub/hubI18n'
 import { pastSeasonsFor, weeklyHighScores, type CorrectionWeek } from '@/lib/league-settings-hub/recordBookModel'
 import { MyDraftMusicPanel, MyLineupHelpPanel } from './MyLeaguePreferences'
@@ -454,7 +456,7 @@ export function LeagueSettingsHub({
       templateKey: 'custom',
       ...(confirmMidSeason ? { [MID_SEASON_CONFIRM_FLAG]: true } : {}),
     })
-    if (!r.ok) return { error: tx(r.error ?? 'Save failed'), needsConfirm: r.json?.code === MID_SEASON_CONFIRMATION_CODE }
+    if (!r.ok) return { error: positionLimitText(language, tx(r.error ?? 'Save failed')), needsConfirm: r.json?.code === MID_SEASON_CONFIRMATION_CODE }
     const fixes = Number(r.json?.lineupsNeedingFixes ?? 0)
     toast.success(fixes > 0 ? tx(`Saved. ${fixes} lineup${fixes === 1 ? '' : 's'} now need a move; those managers were told.`) : tx('Saved'))
     const warnings = Array.isArray(r.json?.bestBallPoolWarnings) ? (r.json!.bestBallPoolWarnings as unknown[]).filter((w): w is string => typeof w === 'string') : []
@@ -463,7 +465,7 @@ export function LeagueSettingsHub({
     setRoster({ unifiedConfig: r.json?.unifiedConfig ?? current.unifiedConfig, slotDefs: current.slotDefs })
     await loadSettings()
     return { error: null }
-  }, [leagueId, loadSettings])
+  }, [language, leagueId, loadSettings])
 
   const onSaveNote = useCallback(async (text: string): Promise<string | null> => {
     const r = await sendJson('/api/league/settings', 'PATCH', { leagueId, settingsMerge: { [COMMISSIONER_NOTES_KEY]: text.slice(0, 2000) } })
@@ -589,6 +591,8 @@ export function LeagueSettingsHub({
       typeRules: p ? buildTypeRuleGroups(p, kind) : p === null ? [] : undefined,
       pirateRules: p ? buildPirateRuleGroups(p, { keeper: kind === 'keeper' }) : undefined,
       commissionerNote: p === undefined ? undefined : typeof noteRaw === 'string' ? noteRaw : null,
+      // The commissioner's cap on each position; an imported league's belong to its own site.
+      positionLimits: native && p ? leaguePositionLimits({ sport, platform: 'manual', settings: snap }) : null,
       roster: roster === undefined ? undefined : roster ? buildRosterItems(roster.unifiedConfig as Parameters<typeof buildRosterItems>[0], roster.slotDefs, sport) : null,
       scoring: p === undefined ? undefined : p?.scoringConfig?.rules?.length ? { preset: preset ? String(preset).replace(/_/g, ' ') : null, categories: groupScoringRules(p.scoringConfig.rules, sport) } : null,
       // A draft past setup keeps its format: the draft pickers stand down (buildDraftGroups).

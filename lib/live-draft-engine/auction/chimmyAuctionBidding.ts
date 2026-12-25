@@ -200,9 +200,17 @@ export type ChimmyAuctionTeam = {
   openSpots: number
   /** Positions of every player already on the team's board, keepers included. */
   ownPositions: readonly string[]
+  /** Whether the league's position limits leave this team room for one more there. Absent: no limits. */
+  withinLimits?: (position: string) => boolean
   profile: ChimmyAuctionProfile
   /** False when Chimmy is switched off for the team, or the team has a manager of its own. */
   enabled: boolean
+}
+
+/** Where a player would sit on this team, or `none` when the league's position limits leave no room for him. */
+export function teamRoomFor(team: Pick<ChimmyAuctionTeam, 'ownPositions' | 'withinLimits'>, position: string, slots: readonly AuctionRosterSlot[]): RosterRoom {
+  if (team.withinLimits && !team.withinLimits(position)) return 'none'
+  return rosterRoomFor(position, slots, team.ownPositions)
 }
 
 export type AuctionLot = {
@@ -241,7 +249,7 @@ export function bidCeiling(args: { team: ChimmyAuctionTeam; lot: AuctionLot; slo
   const { team, lot } = args
   const minBid = dollars(args.minBid)
   if (!team.enabled || lot.unavailable || team.openSpots <= 0) return 0
-  const room = rosterRoomFor(lot.position, args.slots, team.ownPositions)
+  const room = teamRoomFor(team, lot.position, args.slots)
   if (room === 'none') return 0
   const legal = maxLegalBid(team.budget, team.openSpots, minBid)
   if (legal < minBid) return 0
@@ -278,7 +286,7 @@ export function decideChimmyBid(args: {
   if (lot.unavailable) return pass('unavailable')
   if (args.currentBidderRosterId === team.rosterId) return pass('holds_high_bid')
   if (team.openSpots <= 0) return pass('roster_full')
-  if (rosterRoomFor(lot.position, args.slots, team.ownPositions) === 'none') return pass('position_full')
+  if (teamRoomFor(team, lot.position, args.slots) === 'none') return pass('position_full')
   const minBid = dollars(args.minBid)
   const next = Math.max(minBid, Math.ceil(args.minNextBid))
   if (maxLegalBid(team.budget, team.openSpots, minBid) < next) return pass('no_budget')
@@ -362,7 +370,7 @@ export function chooseChimmyNomination<T>(args: {
     return { player: [...candidates].sort((a, b) => b.value - a.value)[0]!.player, style: 'drain' }
   }
   const rows = candidates.map((c, index) => {
-    const room = rosterRoomFor(c.position, args.slots, team.ownPositions)
+    const room = teamRoomFor(team, c.position, args.slots)
     const price = room === 'none' ? 0 : c.value * priceFactor({ temperament, profile: team.profile, lot: c, room })
     return { c, index, room, price }
   })
