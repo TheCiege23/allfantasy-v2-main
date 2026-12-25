@@ -1513,7 +1513,9 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
   const recipes = data.opsData?.recipes ?? null
   const automationsLocked = Boolean(data.opsData?.depth && !data.opsData.depth.unlocked)
   const liveTools = Boolean(cb.onRefreshCommissionerQueue)
-  const connectedTools = liveTools ? <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="connected" onUpdated={cb.onRefreshCommissionerQueue} /> : null
+  /** A block starts fresh when the league changes. Named, because two neighbours with one key leave copies on the page. */
+  const fresh = (block: string) => `${block}:${data.leagueId}`
+  const connectedTools = liveTools ? <HubOperations key={fresh('connected')} leagueId={data.leagueId} panel="connected" onUpdated={cb.onRefreshCommissionerQueue} /> : null
 
   useEffect(() => {
     if (!hasHealth) return
@@ -1655,7 +1657,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
           </div>
         )}
         {slots?.weeklyJobs ?? null}
-        {liveTools && <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="parity" onUpdated={cb.onRefreshCommissionerQueue} />}
+        {liveTools && <HubOperations key={fresh('parity')} leagueId={data.leagueId} panel="parity" onUpdated={cb.onRefreshCommissionerQueue} />}
       </Card>
       {data.commissionerAgenda && <CommissionerAgenda events={data.commissionerAgenda} language={lang} />}
       {data.connected ? (
@@ -1675,9 +1677,9 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       {slots?.joinRequests ?? null}
       {slots?.setupDecisions ?? null}
       {liveTools && <HubFoldOpener />}
-      {data.commissionerSnapshot && <CommissionerSnapshot key={data.leagueId} leagueId={data.leagueId} leagueTab {...data.commissionerSnapshot} />}
+      {data.commissionerSnapshot && <CommissionerSnapshot key={fresh('snapshot')} leagueId={data.leagueId} leagueTab {...data.commissionerSnapshot} />}
 
-      <LeagueFinder mode="tools" key={data.leagueId} onDoor={id => openDoor(id as HubDoorId)} />
+      <LeagueFinder mode="tools" key={fresh('finder')} onDoor={id => openDoor(id as HubDoorId)} />
       {recipes || liveTools || piratePolicy ? (
         <HubDoor
           id="automations"
@@ -1685,19 +1687,19 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
           open={doors.has('automations')}
           onToggle={(o) => setDoor('automations', o)}
         >
-          {piratePolicy && doors.has('automations') && <CommissionerLineupPolicy key={data.leagueId} leagueId={data.leagueId} />}
+          {piratePolicy && doors.has('automations') && <CommissionerLineupPolicy key={fresh('policy')} leagueId={data.leagueId} />}
           {recipes && <Card id="automations" title="What runs each week" sub="Things AllFantasy does for you each week. Turn any of them off.">
             <div className="af-lsh-card-body">
               <LeagueOpsEditor leagueId={data.leagueId} view="automations" native={!imported} data={data.opsData ?? null} plain onOnCount={setAutomationsOn} />
             </div>
           </Card>}
-          {liveTools && <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="automationStatus" />}
+          {liveTools && <HubOperations key={fresh('automationStatus')} leagueId={data.leagueId} panel="automationStatus" />}
         </HubDoor>
       ) : null}
 
       <HubDoor id="managers" title={t('Managers and who can run the league')} open={doors.has('managers')} onToggle={(o) => setDoor('managers', o)}>
         {slots?.leagueHealth ?? null}
-        {liveTools && <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="activity" onUpdated={cb.onRefreshCommissionerQueue} />}
+        {liveTools && <HubOperations key={fresh('activity')} leagueId={data.leagueId} panel="activity" onUpdated={cb.onRefreshCommissionerQueue} />}
         {imported ? null : (
           <Card id="members" title="Member Settings" sub="Pick a team: lock its roster, edit its lineup and record, add or drop players.">
             <CommissionerMemberTools leagueId={data.leagueId} onOpenEditor={cb.onOpenEditor} />
@@ -1740,7 +1742,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
               </Card>
             </>
           )}
-          {liveTools && <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="integrity" onUpdated={cb.onRefreshCommissionerQueue} />}
+          {liveTools && <HubOperations key={fresh('integrity')} leagueId={data.leagueId} panel="integrity" onUpdated={cb.onRefreshCommissionerQueue} />}
           {!data.connected && connectedTools}
           {survivorCard}
           {zombieCard}
