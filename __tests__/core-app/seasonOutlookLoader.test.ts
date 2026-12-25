@@ -376,7 +376,8 @@ describe('getSeasonOutlook', () => {
     }
   })
 
-  it('🛑 a page a few seconds behind uses what the first has worked out but not yet saved', async () => {
+  /** Hold every page at its first save, league worked out and nothing stored, until the returned function is called. */
+  const holdSaves = () => {
     let save!: () => void
     const saving = new Promise<void>((resolve) => (save = resolve))
     h.upsert.mockImplementation(async (args: { create: { cacheKey: string; data: unknown } }) => {
@@ -384,6 +385,11 @@ describe('getSeasonOutlook', () => {
       h.cache.set(args.create.cacheKey, args.create.data)
       return {}
     })
+    return save
+  }
+
+  it('🛑 a page a few seconds behind uses what the first has worked out but not yet saved', async () => {
+    const save = holdSaves()
     const first = getSeasonOutlook('me', [LEAGUE], 'L1')
     await vi.waitFor(() => expect(h.upsert).toHaveBeenCalled())
     /* The league is done and nothing is saved: this is the moment the second page used to start over. */
@@ -408,10 +414,15 @@ describe('getSeasonOutlook', () => {
   })
 
   it('🛑 a page opened after a score moves never gets the run from before it', async () => {
+    /* The score moves while the first page is held at its save. Watching for its first run to start missed it on a quick machine. */
+    const save = holdSaves()
     const before = getSeasonOutlook('me', [LEAGUE], null)
-    await vi.waitFor(() => expect(h.simulated).toHaveLength(1))
+    await vi.waitFor(() => expect(h.upsert).toHaveBeenCalled())
+    expect(h.simulated).toEqual(ONE_PAGE.slice(0, 1))
     h.matchups = h.matchups.map((r) => (r.week === 1 && r.rosterId === '5' ? { ...r, pointsFor: Number(r.pointsFor) + 40, win: 1 } : r))
     const after = getSeasonOutlook('me', [LEAGUE], null)
+    await vi.waitFor(() => expect(h.upsert).toHaveBeenCalledTimes(2))
+    save()
     const [a, b] = await Promise.all([before, after])
     expect(h.simulated.filter((s) => s === ONE_PAGE[0])).toHaveLength(2)
     expect(b.leagues[0].you!.playoffPct).toBeGreaterThan(a.leagues[0].you!.playoffPct)
