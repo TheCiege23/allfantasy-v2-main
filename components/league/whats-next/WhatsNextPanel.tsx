@@ -25,6 +25,9 @@ import {
 import type { WhatsNextFacts } from '@/lib/league/whats-next/types'
 import { canMoveToAllFantasy } from '@/lib/league/platformMovePolicy'
 import { MAKE_NATIVE_LABEL, makeNativeLeagueHref } from '@/lib/league/makeNativeLeague'
+import { onlyHostCommissionerText } from '@/lib/league/hostCommissioner'
+import { hubText } from '@/lib/league-settings-hub/hubI18n'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { FormatWalkthrough } from './FormatWalkthrough'
 import './whats-next.css'
 
@@ -82,6 +85,7 @@ export function WhatsNextPanel({
   onSelectTab,
   autoOpenWalkthrough = false,
   imported = null,
+  switchOnlyBy = null,
 }: {
   league: WhatsNextLeagueLike & LifecycleLeague
   userId: string | null
@@ -97,7 +101,13 @@ export function WhatsNextPanel({
    * every action opens the host, since AllFantasy is read-only for imported leagues.
    */
   imported?: ImportedLeagueLike | null
+  /**
+   * An imported league the viewer heads here but does not run on its platform: who can switch it to AllFantasy, said
+   * in place of a link the server would refuse (lib/league/hostCommissioner.ts).
+   */
+  switchOnlyBy?: { names: string[]; platformLabel: string } | null
 }) {
+  const { language } = useOptionalLanguage()
   const format = imported ? 'imported' : whatsNextFormatFor(league)
   const engine = isEngineFormat(format) ? format : null
   const [payload, setPayload] = useState<{ ok: true; data: unknown } | { ok: false } | null>(null)
@@ -158,7 +168,8 @@ export function WhatsNextPanel({
   const actionAvailable = action ? (action.href ? true : !availableTabIds || (action.tab != null && availableTabIds.includes(action.tab))) : false
   const statusLabel = view.status === 'act' ? (view.shared ? 'To do' : 'Your turn') : view.status === 'done' ? 'Done' : 'Waiting'
   // An imported league's commissioner can move it onto AllFantasy, in place, from the Commissioner tab's switch card.
-  const makeNativeHref = imported && isCommissioner && canMoveToAllFantasy(imported.platform) ? makeNativeLeagueHref(league.id) : null
+  const mayOfferSwitch = Boolean(imported && isCommissioner && canMoveToAllFantasy(imported.platform))
+  const makeNativeHref = mayOfferSwitch && !switchOnlyBy ? makeNativeLeagueHref(league.id) : null
 
   return (
     <section
@@ -260,6 +271,11 @@ export function WhatsNextPanel({
             </Link>
           ) : null}
         </div>
+      ) : null}
+      {mayOfferSwitch && switchOnlyBy ? (
+        <p className="wn-note" data-testid="whats-next-switch-only-by">
+          {onlyHostCommissionerText(switchOnlyBy, (text) => hubText(language, text))}
+        </p>
       ) : null}
       {makeNativeHref ? (
         <p className="wn-note" data-testid="whats-next-make-native-note">

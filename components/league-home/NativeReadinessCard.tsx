@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { NativeReadinessItem, NativeReadinessReport } from '@/lib/league/nativeReadiness'
 import { NATIVE_SWITCH_ANCHOR } from '@/lib/league/makeNativeLeague'
+import { ConfirmHostCommissioner, HostCommissionerOnly, type HostCommissionerNames } from './HostCommissionerOnly'
 
 /**
  * "Switch to AllFantasy" for the head commissioner of an imported league: what would stop the in-place switch today
@@ -13,6 +14,10 @@ import { NATIVE_SWITCH_ANCHOR } from '@/lib/league/makeNativeLeague'
  * Two steps on purpose: the button opens a short "what happens" list, and only "Switch now" writes. A baseball league
  * must also accept one lineup a week (native baseball scores weekly), which the switch route refuses without.
  *
+ * Someone who imported the league but does not run it on its platform sees one sentence naming who can switch it
+ * (lib/league/nativeSwitchAccess.ts). When the import stored no commissioner, "Switch now" waits for them to say they
+ * are the commissioner.
+ *
  * Renders nothing for a native league, for a platform whose leagues may not move here (platformMovePolicy.ts), or for anyone the route refuses (a co-commissioner — the switch is the head
  * commissioner's call).
  */
@@ -21,7 +26,11 @@ type Load =
   | { kind: 'loading' }
   | { kind: 'hidden' }
   | { kind: 'error' }
-  | { kind: 'ok'; report: NativeReadinessReport }
+  | { kind: 'other_commissioner'; who: HostCommissionerNames }
+  | { kind: 'ok'; report: SwitchReport }
+
+/** The readiness report, plus whether the switch must ask "are you the commissioner?" first. */
+export type SwitchReport = NativeReadinessReport & { confirmCommissioner?: boolean }
 
 function ago(iso: string, now: number): string {
   const minutes = Math.max(0, Math.round((now - Date.parse(iso)) / 60000))
@@ -50,10 +59,10 @@ function ItemRow({ item, index }: { item: NativeReadinessItem; index?: number })
   )
 }
 
-export type SwitchState = { confirming: boolean; busy?: boolean; weeklyLineups?: boolean; error?: string | null }
+export type SwitchState = { confirming: boolean; busy?: boolean; weeklyLineups?: boolean; isCommissioner?: boolean; error?: string | null }
 
-export function NativeReadinessView({ report, onRecheck, rechecking = false, now = Date.now(), switchState, onStartSwitch, onCancelSwitch, onConfirmSwitch, onWeeklyLineups }: {
-  report: NativeReadinessReport
+export function NativeReadinessView({ report, onRecheck, rechecking = false, now = Date.now(), switchState, onStartSwitch, onCancelSwitch, onConfirmSwitch, onWeeklyLineups, onIsCommissioner }: {
+  report: SwitchReport
   onRecheck?: () => void
   rechecking?: boolean
   now?: number
@@ -62,6 +71,7 @@ export function NativeReadinessView({ report, onRecheck, rechecking = false, now
   onCancelSwitch?: () => void
   onConfirmSwitch?: () => void
   onWeeklyLineups?: (accepted: boolean) => void
+  onIsCommissioner?: (confirmed: boolean) => void
 }) {
   if (report.status === 'native') return null
   const blockers = report.items.filter((item) => item.severity === 'blocker')
@@ -122,12 +132,15 @@ export function NativeReadinessView({ report, onRecheck, rechecking = false, now
               <span>Set lineups once a week. AllFantasy baseball scores one lineup per week; your daily lineups from {source} stay in the league&apos;s history.</span>
             </label>
           ) : null}
+          {report.confirmCommissioner ? (
+            <ConfirmHostCommissioner platformLabel={source} checked={switchState?.isCommissioner === true} onChange={(checked) => onIsCommissioner?.(checked)} />
+          ) : null}
           {switchState?.error ? <p className="mt-2 text-xs font-bold text-amber-200" role="alert" data-testid="native-switch-error">{switchState.error}</p> : null}
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={onConfirmSwitch}
-              disabled={busy || (baseball && switchState?.weeklyLineups !== true)}
+              disabled={busy || (baseball && switchState?.weeklyLineups !== true) || (report.confirmCommissioner === true && switchState?.isCommissioner !== true)}
               className="af-readiness-primary min-h-[44px] rounded-lg px-4 text-xs font-extrabold disabled:opacity-55"
               data-testid="native-switch-confirm-button"
             >
@@ -180,9 +193,16 @@ export function NativeReadinessCard({ leagueId }: { leagueId: string }) {
 
   const fetchReport = useCallback(async () => {
     const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/native-readiness`, { cache: 'no-store' })
-    if (res.status === 401 || res.status === 403 || res.status === 404) return { kind: 'hidden' } as const
+    if (res.status === 403) {
+      const body = (await res.json().catch(() => ({}))) as { code?: string; names?: string[]; platformLabel?: string }
+      if (body.code === 'not_host_commissioner' && body.platformLabel) {
+        return { kind: 'other_commissioner', who: { names: body.names ?? [], platformLabel: body.platformLabel } } as const
+      }
+      return { kind: 'hidden' } as const
+    }
+    if (res.status === 401 || res.status === 404) return { kind: 'hidden' } as const
     if (!res.ok) return { kind: 'error' } as const
-    const report = (await res.json()) as NativeReadinessReport
+    const report = (await res.json()) as SwitchReport
     // A platform whose leagues may not move here: there is no switch to offer and nothing to fix.
     if (report.items.some((item) => item.code === 'platform_not_allowed')) return { kind: 'hidden' } as const
     return { kind: 'ok', report } as const
@@ -196,7 +216,7 @@ export function NativeReadinessCard({ leagueId }: { leagueId: string }) {
 
   // "Switch to AllFantasy" links land on `#native-switch`; the card arrives after its fetch, so scroll once it is here.
   useEffect(() => {
-    if (load.kind !== 'ok' || scrolled.current || typeof window === 'undefined') return
+    if ((load.kind !== 'ok' && load.kind !== 'other_commissioner') || scrolled.current || typeof window === 'undefined') return
     if (window.location.hash !== `#${NATIVE_SWITCH_ANCHOR}`) return
     scrolled.current = true
     document.getElementById(NATIVE_SWITCH_ANCHOR)?.scrollIntoView({ block: 'start' })
@@ -213,7 +233,7 @@ export function NativeReadinessCard({ leagueId }: { leagueId: string }) {
       const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/convert-to-native`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ acceptWeeklyLineups: switchState.weeklyLineups === true }),
+        body: JSON.stringify({ acceptWeeklyLineups: switchState.weeklyLineups === true, ...(switchState.isCommissioner ? { confirmCommissioner: true } : {}) }),
       })
       const body = (await res.json().catch(() => ({}))) as { error?: string; blockers?: NativeReadinessItem[] }
       if (res.ok) {
@@ -231,9 +251,10 @@ export function NativeReadinessCard({ leagueId }: { leagueId: string }) {
     } catch {
       setSwitchState((s) => ({ ...s, busy: false, error: 'The switch did not complete, and nothing was changed. Try again.' }))
     }
-  }, [leagueId, load, switchState.weeklyLineups])
+  }, [leagueId, load, switchState.weeklyLineups, switchState.isCommissioner])
 
   if (load.kind === 'hidden') return null
+  if (load.kind === 'other_commissioner') return <HostCommissionerOnly who={load.who} />
   if (load.kind === 'loading') {
     return <section id={NATIVE_SWITCH_ANCHOR} className="af-readiness rounded-2xl border border-white/[0.08] p-4 text-xs text-white/50" data-testid="native-readiness-card" data-status="loading">Checking whether this league can switch to AllFantasy…</section>
   }
@@ -255,6 +276,7 @@ export function NativeReadinessCard({ leagueId }: { leagueId: string }) {
       onCancelSwitch={() => setSwitchState({ confirming: false })}
       onConfirmSwitch={confirmSwitch}
       onWeeklyLineups={(accepted) => setSwitchState((s) => ({ ...s, weeklyLineups: accepted, error: null }))}
+      onIsCommissioner={(confirmed) => setSwitchState((s) => ({ ...s, isCommissioner: confirmed, error: null }))}
     />
   )
 }

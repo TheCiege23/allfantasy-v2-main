@@ -11,7 +11,11 @@ const { NativeConversionRefusal } = vi.hoisted(() => ({
 }))
 vi.mock('next-auth', () => ({ getServerSession: (...a: unknown[]) => getServerSession(...a) }))
 vi.mock('@/lib/auth', () => ({ authOptions: {} }))
-vi.mock('@/lib/prisma', () => ({ prisma: { marker: 'prisma' } }))
+// The league the narrow "who runs it on its platform" check reads: the caller, by Sleeper's own word. Everyone else's
+// answer is covered in __tests__/league/native-switch-access.test.ts.
+const hostLeague = { platform: 'sleeper', settings: {}, teams: [{ claimedByUserId: 'u', isCommissioner: true, role: 'commissioner', ownerName: 'U', teamName: 'U' }] }
+vi.mock('@/lib/prisma', () => ({ prisma: { marker: 'prisma', league: { findUnique: async () => hostLeague } } }))
+const thePrisma = expect.objectContaining({ marker: 'prisma' })
 vi.mock('@/lib/adminAuth', () => ({ requireAdmin: () => requireAdmin() }))
 vi.mock('@/lib/league/commissionerAccess', () => ({ commissionerAccessResponse: (...a: unknown[]) => commissionerAccessResponse(...a) }))
 vi.mock('@/lib/league/convertImportedLeagueInPlace', () => ({ convertImportedLeagueInPlace: (...a: unknown[]) => convert(...a), NativeConversionRefusal }))
@@ -54,9 +58,9 @@ describe('POST /api/leagues/[leagueId]/convert-to-native', () => {
     signedInHead()
     convert.mockResolvedValue({ kind: 'converted', conversionId: 'c' })
     expect((await call({ acceptWeeklyLineups: 'yes' })).status).toBe(200)
-    expect(convert).toHaveBeenLastCalledWith({ marker: 'prisma' }, { leagueId: 'L', userId: 'u', acceptWeeklyLineups: false })
+    expect(convert).toHaveBeenLastCalledWith(thePrisma, { leagueId: 'L', userId: 'u', acceptWeeklyLineups: false })
     await call({ acceptWeeklyLineups: true })
-    expect(convert).toHaveBeenLastCalledWith({ marker: 'prisma' }, { leagueId: 'L', userId: 'u', acceptWeeklyLineups: true })
+    expect(convert).toHaveBeenLastCalledWith(thePrisma, { leagueId: 'L', userId: 'u', acceptWeeklyLineups: true })
   })
 
   it('409s a refusal with its blockers', async () => {
