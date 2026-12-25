@@ -165,3 +165,15 @@ it('stores no win for a roster that has no opponent, paired or not', async () =>
   expect(win('5')).toBe(0)
   expect(win('6')).toBe(0)
 })
+
+it('stores the score the commissioner set by hand, for the team and its opponent', async () => {
+  db.fetch.mockResolvedValueOnce([
+    { roster_id: 1, matchup_id: 1, points: 30, custom_points: 0 },
+    { roster_id: 2, matchup_id: 1, points: 20, custom_points: null },
+  ])
+  await ensureMatchupsCached('P', 1, 2026)
+  expect(db.create.mock.calls[0][0].data).toEqual([
+    expect.objectContaining({ rosterId: '1', pointsFor: 0, pointsAgainst: 20, win: 0 }),
+    expect.objectContaining({ rosterId: '2', pointsFor: 20, pointsAgainst: 0, win: 1 }),
+  ])
+})
