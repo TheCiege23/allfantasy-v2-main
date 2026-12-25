@@ -104,7 +104,7 @@ export interface ScheduleContextResult {
 }
 
 export interface ScheduleContextPort {
-  loadRows: (sport: string, season: number, teams?: string[]) => Promise<RawScheduleGameRow[]>
+  loadRows: (sport: string, season: number, teams?: string[]) => Promise<readonly RawScheduleGameRow[]>
 }
 
 export interface ScheduleEnrichedWorldDeps {
@@ -229,7 +229,7 @@ function emptyTeamScheduleContext(team: string | null, currentWeek: number | nul
  * Deterministic, no IO, no mutation.
  */
 export function projectScheduleContext(
-  rows: RawScheduleGameRow[],
+  rows: readonly RawScheduleGameRow[],
   input: {
     currentWeek: number | null
     teams: string[]
