@@ -345,6 +345,14 @@ export async function fetchNormalizedForConnection(
   })
 
   /*
+   * 🛑 EVERY READ HERE REFRESHES A LEAGUE WE ALREADY HOLD, SO `refreshOfImportedLeague` IS SET ON BOTH PATHS.
+   * The sport gate decides what may be IMPORTED. Without the flag it ran on every scheduled sync: on 2026-12-24
+   * the first Yahoo basketball league had 43 of its 56 syncs refused ("Yahoo imports support NFL leagues right
+   * now") by a worker whose sport list was older than the website's. `assertScopeOrThrow` still refuses a
+   * payload whose sport or season is not this league's.
+   */
+
+  /*
    * An UNOWNED provider takes the no-user path directly. Resolving candidates for it would be a
    * wasted query, and — worse — such a league whose only importing user was deleted would then
    * skip for want of a credential it never needed.
@@ -354,6 +362,7 @@ export async function fetchNormalizedForConnection(
       provider: connection.provider,
       sourceId: scopedSourceId,
       currentStateOnly: true,
+      refreshOfImportedLeague: true,
       transactionWeeks: weekWindow,
       maxMatchupWeeks: matchupCap,
     })
@@ -384,6 +393,7 @@ export async function fetchNormalizedForConnection(
       sourceId: scopedSourceId,
       userId,
       currentStateOnly: true,
+      refreshOfImportedLeague: true,
       transactionWeeks: weekWindow,
       maxMatchupWeeks: matchupCap,
     })

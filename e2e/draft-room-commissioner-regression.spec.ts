@@ -137,9 +137,14 @@ test.describe('@draft-room commissioner and queue regressions', () => {
       .getByRole('checkbox', { name: 'Auto-pick enabled', exact: true })
     const orphanAiToggle = page.getByTestId('commissioner-draft-ai-manager-toggle')
 
-    await aiQueueReorderToggle.check()
-    await autoPickToggle.check()
-    await orphanAiToggle.check()
+    // Click, then wait for the box to read checked; never `.check()`. The next test says why. Reproduced here
+    // 2026-12-24: `.check()` failed on 7 of 9 loads, and the box was ticked within a second on every one.
+    for (const toggle of [aiQueueReorderToggle, autoPickToggle, orphanAiToggle]) {
+      await waitForHydrated(toggle)
+      await expect(toggle).not.toBeChecked()
+      await toggle.click()
+      await expect(toggle).toBeChecked()
+    }
 
     await page.getByRole('button', { name: /save draft variant settings/i }).click()
 

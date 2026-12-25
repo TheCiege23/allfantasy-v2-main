@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { Sparkles } from 'lucide-react'
 import { censorProfanity } from '@/lib/chat-core/censorProfanity'
-import { unreadPlaceKey, type UnreadPlace } from '@/lib/chat-core/unreadPlace'
+import { unreadPlaceKey, unreadPreview, type UnreadPlace } from '@/lib/chat-core/unreadPlace'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { avatarToneFor, initialsFor } from './chatLayout'
 import { tabBadgeText } from './useCommsTabCounts'
@@ -58,7 +58,8 @@ export function UnreadPlaces({
       <ul className="af-cm-unread-list">
         {shown.map((place) => {
           const badge = place.mentions > 0 ? `@${tabBadgeText(place.mentions)}` : place.count > 1 ? tabBadgeText(place.count) : null
-          const preview = place.preview ? censorProfanity(place.preview) : null
+          const line = unreadPreview(place, language)
+          const preview = line ? censorProfanity(line) : null
           const label = [
             `${place.name}, ${t(KIND_LABEL[place.kind])}`,
             `${place.count} ${t('unread')}`,

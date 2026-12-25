@@ -97,18 +97,37 @@ const WINDOW_LABEL: Record<GrowthGranularity, string> = {
   month: "Last 12 months",
 }
 
+/*
+ * 🛑 ONE FORMATTER PER TIMEZONE, NEVER ONE PER ROW. Each `Intl.DateTimeFormat` holds about
+ * 25 KB of native memory that V8 does not count, so nothing prompts a collection, and it is
+ * not handed back while a synchronous loop is running. This used to build one per call, which
+ * was six per activity row: on 2026-12-22, at about 42,000 rows, one /admin load took the web
+ * server from 0.3 GB to 6.1 GB against an 8 GB cap. All 13 times the server was killed that
+ * month were during or just after an /admin load.
+ */
+const civilFormatters = new Map<string, Intl.DateTimeFormat>()
+
+function civilFormatter(tz: string): Intl.DateTimeFormat {
+  let formatter = civilFormatters.get(tz)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    })
+    civilFormatters.set(tz, formatter)
+  }
+  return formatter
+}
+
 /**
  * The civil (wall-clock) date in `tz`, as {y, m, d}. `en-CA` formats as
  * YYYY-MM-DD, which is the one locale that gives sortable output for free.
  * Going through Intl is what makes this DST-correct: no offset arithmetic.
  */
 export function civilDateIn(date: Date, tz: string = REPORTING_TZ): { y: number; m: number; d: number } {
-  const iso = new Intl.DateTimeFormat("en-CA", {
-    timeZone: tz,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date)
+  const iso = civilFormatter(tz).format(date)
   const [y, m, d] = iso.split("-").map(Number)
   return { y, m, d }
 }
@@ -197,6 +216,28 @@ export function bucketize(
     if (counts.has(key)) counts.set(key, (counts.get(key) ?? 0) + 1)
   }
   return keys.map((key) => ({ key, label: labelFor(key, granularity), value: counts.get(key) ?? 0 }))
+}
+
+/**
+ * Keep one row per user per civil day, dropping anonymous rows.
+ *
+ * Every distinct-user figure below is unchanged by this, because the day, week and month
+ * keys are all derived from the civil day. It is here for cost: the timezone lookup runs
+ * once per activity row instead of six times (three granularities, bucket and total), and
+ * the loop it runs in blocks every other request on the server.
+ */
+export function onePerUserDay<T extends { createdAt: Date; userId: string | null }>(
+  rows: T[],
+  tz: string = REPORTING_TZ,
+): T[] {
+  const seen = new Set<string>()
+  return rows.filter((row) => {
+    if (!row.userId) return false
+    const key = `${bucketKeyFor(row.createdAt, "day", tz)}|${row.userId}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
 }
 
 /**
@@ -324,6 +365,7 @@ export async function getAdminGrowthSeries(now: Date = new Date()): Promise<Admi
   ])
 
   const at = (rows: Array<{ createdAt: Date }>) => rows.map((r) => r.createdAt)
+  const activeDays = onePerUserDay(events)
   // A subscription started and a bracket paid for are both "someone converted".
   const conversions = [...at(subs), ...at(payments)]
 
@@ -364,8 +406,8 @@ export async function getAdminGrowthSeries(now: Date = new Date()): Promise<Admi
           "activeUsers",
           "Active users",
           "Distinct signed-in users with recorded activity",
-          bucketizeDistinct(events, granularity, keys),
-          { total: distinctWithin(events, granularity, keys) },
+          bucketizeDistinct(activeDays, granularity, keys),
+          { total: distinctWithin(activeDays, granularity, keys) },
         ),
         /*
          * ⚠ THIS ONE CAN BE HONESTLY EMPTY. Completed payments currently read
