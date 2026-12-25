@@ -35,6 +35,8 @@ export type HealthSnapshotFacts = {
     disputeCount: number
     unresolvedDisputes: number
     departureSignals: number
+    /** Teams whose manager's activity was read; 0 = unread, which is not "nobody is active". */
+    managersMeasured?: number
   }
 }
 
@@ -45,9 +47,13 @@ export function healthBarFacts(snap: HealthSnapshotFacts, opts: { lineupsSetThem
   const teams = snap.teamCount
   const rate = m.lineupSubmissionRate == null ? null : Math.round(Math.max(0, Math.min(1, m.lineupSubmissionRate)) * 100)
   const why: HealthWhy = {}
+  /** Nobody's activity was read: the score left it out, so the facts must not call anyone active or idle. */
+  const unread = snap.scoreInputs?.managersMeasured === 0
 
   why.activity = [
-    { text: `${m.activeManagers} of ${teams} managers active.`, tone: m.activeManagers >= teams ? 'good' : m.activeManagers >= teams * 0.75 ? 'info' : 'bad' },
+    unread
+      ? { text: 'Who is active could not be read yet, so it is not part of this score.', tone: 'info' }
+      : { text: `${m.activeManagers} of ${teams} managers active.`, tone: m.activeManagers >= teams ? 'good' : m.activeManagers >= teams * 0.75 ? 'info' : 'bad' },
     ...(opts.lineupsSetThemselves || rate == null ? [] : [{ text: `Lineups set by ${rate}% of teams.`, tone: rate >= 90 ? 'good' : 'bad' } as HealthFact]),
     {
       text: `${plural(m.tradeActivity, 'trade')} and ${plural(m.waiverActivity, 'waiver claim')} in the last 7 days.`,
@@ -84,9 +90,9 @@ export function healthBarFacts(snap: HealthSnapshotFacts, opts: { lineupsSetThem
         : { text: `${plural(i.disputeCount, 'dispute')} filed.`, tone: 'bad' },
     ]
     why.sustainability = [
-      m.inactiveTeams === 0
-        ? { text: 'Every team has been active in the last 14 days.', tone: 'good' }
-        : { text: `${plural(m.inactiveTeams, 'team has', 'teams have')} been quiet for over 14 days.`, tone: 'bad' },
+      ...(m.inactiveTeams === 0
+        ? unread ? [] : [{ text: 'Every team has been active in the last 14 days.', tone: 'good' } as HealthFact]
+        : [{ text: `${plural(m.inactiveTeams, 'team has', 'teams have')} been quiet for over 14 days.`, tone: 'bad' } as HealthFact]),
       ...(opts.lineupsSetThemselves || rate == null
         ? []
         : [{ text: rate >= 90 ? 'At least 90% of lineups are set.' : `Only ${rate}% of lineups are set.`, tone: rate >= 90 ? 'good' : 'bad' } as HealthFact]),
@@ -109,7 +115,15 @@ const DAY_MS = 86_400_000
 /** A new point at most every 6 days: one a week, with slack for when the commissioner looks. */
 const POINT_EVERY_MS = 6 * DAY_MS
 
-export type HealthPoint = { at: string; score: number }
+export type HealthPoint = { at: string; score: number; rules?: number }
+
+/**
+ * How a saved score was made. 2 (2026-12-25) = an imported league's managers are counted from their synced moves.
+ * Scores saved for imported leagues before that left them out, so a league with 8 of 12 managers gone quiet has a 74
+ * on file and scores 42 today: comparing the two would report a fall that never happened. AllFantasy leagues were
+ * always counted, so every point of theirs still compares.
+ */
+export const HEALTH_SCORE_RULES = 2
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
@@ -122,16 +136,26 @@ export function readHealthHistory(settings: unknown): HealthPoint[] {
   return raw
     .map((p) => record(p))
     .filter((p) => typeof p.at === 'string' && Number.isFinite(Date.parse(p.at as string)) && typeof p.score === 'number' && Number.isFinite(p.score))
-    .map((p) => ({ at: p.at as string, score: Math.round(p.score as number) }))
+    .map((p) => ({ at: p.at as string, score: Math.round(p.score as number), ...(typeof p.rules === 'number' ? { rules: p.rules } : {}) }))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
 }
 
-/** Settings with today's score appended, or null when the last point is under 6 days old (nothing to write). */
-export function withHealthPoint(settings: unknown, score: number, now: Date): Record<string, unknown> | null {
+/** The points today's score may be compared with: all of them, or for an imported league those scored the same way. */
+export function comparableHealthHistory(settings: unknown, imported: boolean): HealthPoint[] {
   const history = readHealthHistory(settings)
+  return imported ? history.filter((p) => p.rules === HEALTH_SCORE_RULES) : history
+}
+
+/** When a league's next weekly score is due: now, or once its newest comparable point is 6 days old. */
+export const HEALTH_POINT_EVERY_MS = POINT_EVERY_MS
+
+/** Settings with today's score appended, or null when the last point is under 6 days old (nothing to write). */
+export function withHealthPoint(settings: unknown, score: number, now: Date, imported = false): Record<string, unknown> | null {
+  const history = comparableHealthHistory(settings, imported)
   const last = history[history.length - 1]
   if (last && now.getTime() - Date.parse(last.at) < POINT_EVERY_MS) return null
-  const next = [...history, { at: now.toISOString(), score: Math.round(score) }].slice(-HEALTH_HISTORY_MAX)
+  const point: HealthPoint = { at: now.toISOString(), score: Math.round(score), ...(imported ? { rules: HEALTH_SCORE_RULES } : {}) }
+  const next = [...history, point].slice(-HEALTH_HISTORY_MAX)
   return { ...record(settings), [HEALTH_HISTORY_KEY]: next }
 }
 

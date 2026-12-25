@@ -22,6 +22,8 @@ const m = vi.hoisted(() => ({
   rosters: vi.fn(async () => [] as unknown[]),
   users: vi.fn(async () => [] as unknown[]),
   dispatch: vi.fn(async () => undefined),
+  // An imported league's managers and their synced moves.
+  moves: vi.fn(async () => ({ native: false, managers: null, window: null }) as unknown),
 }))
 
 vi.mock('server-only', () => ({}))
@@ -51,6 +53,7 @@ vi.mock('@/lib/commissioner/weeklyChecklistService', async () => {
 vi.mock('@/lib/commissioner-hub/commissionerHubHealth', () => ({ getCommissionerHubHealthForUser: m.hub }))
 vi.mock('@/lib/commissioner-hub/managerHealth', () => ({ getLeagueManagerHealth: m.managers }))
 vi.mock('@/lib/commissioner-workspace/rosterReads', () => ({ readOrphanTeamCounts: m.orphans }))
+vi.mock('@/lib/core-app/commissioner/memberActivityReads', () => ({ readMemberActivityInputs: m.moves }))
 
 import { buildLeagueHealthSummary, nudgeManagers, warnManager } from '@/lib/league-health/leagueHealthSummary'
 
@@ -103,11 +106,61 @@ describe('in season', () => {
   })
 
   it('an imported league: scored from its sync, never asked for a season phase', async () => {
-    const syncedAt = new Date('2026-12-02T09:00:00Z')
+    const syncedAt = new Date(Date.now() - 3_600_000)
     m.league.mockResolvedValue({ ...NATIVE, platform: 'espn', lastSyncedAt: syncedAt })
     const out = await buildLeagueHealthSummary('L', 'viewer')
     expect(out).toMatchObject({ source: { kind: 'imported', platform: 'espn', syncedAt: syncedAt.toISOString() }, format: null, phase: 'in_season' })
     expect(m.phase).not.toHaveBeenCalled()
+  })
+})
+
+/*
+ * 2026-12-25: this read left an imported league's managers out of its score, so one with 8 of 12 gone quiet scored 74
+ * here and 42 on /core's hub, and the "why" said "0 of 12 managers active" for every imported league.
+ */
+describe('an imported league', () => {
+  const IMPORTED = { ...NATIVE, platform: 'sleeper', status: 'in_season', lastSyncedAt: new Date(Date.now() - 3_600_000) }
+  const passed = async () => (m.hub.mock.calls[0]![2] as { importedActivity?: Promise<unknown> }).importedActivity
+
+  it('is scored with its managers counted from the synced moves', async () => {
+    m.league.mockResolvedValue(IMPORTED)
+    m.teams.mockResolvedValue(['One', 'Two', 'Three'].map((teamName, i) => ({ id: `t${i}`, externalId: String(i + 1), teamName, ownerName: teamName, platformUserId: `u${i}`, claimedByUserId: null, isOrphan: false })))
+    m.moves.mockResolvedValue({
+      native: false, inactivityExpected: true, eliminated: null, windowDays: 14,
+      managers: [{ managerName: 'One', currentCount: 3, priorCount: 0, lastActionAt: new Date() }],
+      window: { lastActivityAt: new Date(), eventCount: 3 },
+    })
+    await buildLeagueHealthSummary('L', 'viewer')
+    expect(await passed()).toEqual({ active: 1, inactive: 2 })
+    // Its weekly score is marked as made this way, so an older one is never compared with it.
+    expect((m.stored.settings.health_history as unknown[])[0]).toMatchObject({ score: 76, rules: 2 })
+  })
+
+  it('an AllFantasy league is untouched: no imported reads, and its scores carry no mark', async () => {
+    await buildLeagueHealthSummary('L', 'viewer')
+    expect(m.moves).not.toHaveBeenCalled()
+    expect(await passed()).toBeUndefined()
+    expect((m.stored.settings.health_history as unknown[])[0]).toEqual({ at: expect.any(String), score: 76 })
+  })
+
+  it('unreadable moves leave that part out rather than calling everyone idle', async () => {
+    m.league.mockResolvedValue(IMPORTED)
+    m.moves.mockRejectedValue(new Error('db down'))
+    expect((await buildLeagueHealthSummary('L', 'viewer'))!.score.available).toBe(true)
+    expect(await passed()).toBeNull()
+  })
+
+  it.each([
+    ['its season is over', { status: 'complete' }, /not playing right now/],
+    ['it has not drafted', { status: 'pre_draft' }, /not playing right now/],
+    ['its sync stopped 5 days ago', { lastSyncedAt: new Date(Date.now() - 5 * 86_400_000) }, /last read this league 5 days ago/],
+    ['it never synced', { lastSyncedAt: null }, /never synced/],
+  ])('no score when %s, and none is saved', async (_why, over, reason) => {
+    m.league.mockResolvedValue({ ...IMPORTED, ...over })
+    const out = await buildLeagueHealthSummary('L', 'viewer')
+    expect(out!.score).toEqual({ available: false, reason: expect.stringMatching(reason) })
+    expect(m.hub).not.toHaveBeenCalled()
+    expect(m.stored.settings.health_history).toBeUndefined()
   })
 })
 
