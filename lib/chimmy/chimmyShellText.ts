@@ -81,10 +81,73 @@ const when = (iso: string) => {
   return Number.isNaN(at.getTime()) ? iso : at.toLocaleString(getAppIntlLocale(), { dateStyle: 'medium', timeStyle: 'short' })
 }
 
+/** A value in a category line; "unqualified" is a rate stat below the league's minimum. */
+const VALUE = String.raw`(-?[\d.]+|unqualified)`
+const valueText = (v: string) => (v === 'unqualified' ? 'sin el mínimo' : v)
+/** "Yahoo stat 12": a category the provider only numbers. A named one is the league's own word for it. */
+const categoryName = (label: string) => label.replace(/^(Yahoo|ESPN|Fantrax) stat (.+)$/, 'Estadística $2 de $1')
+
+/** A head-to-head category league. */
+const CATEGORY_LINES: Rule[] = [
+  [/^CATEGORY FANTASY MATCHUP — (.+) \(([A-Z]+)\), season (\d+), week (\d+)\.$/, (league, sport, season, week) =>
+    `ENFRENTAMIENTO POR CATEGORÍAS — ${league} (${sport}), temporada ${season}, semana ${week}.`],
+  [/^(YAHOO|ESPN|FANTRAX) CATEGORY MATCHUP — (.+) \(([A-Z]+)\), season (\d+), week (\d+)\.$/, (provider, league, sport, season, week) =>
+    `ENFRENTAMIENTO POR CATEGORÍAS EN ${provider} — ${league} (${sport}), temporada ${season}, semana ${week}.`],
+  [/^Stored (\S+) category snapshot computed (\S+)\.$/, (status, iso) => `${status === 'final' ? 'Resultado final, calculado' : 'Categorías actualizadas'}: ${when(iso)}.`],
+  [/^Stored \S+ category snapshot\. Its refresh time is not recorded; .+$/, () => 'No sabemos cuándo se actualizaron estas categorías, así que pueden no estar al día.'],
+  [/^This category snapshot has not refreshed in over 15 minutes\. .+$/, () => 'Estas categorías llevan más de 15 minutos sin actualizarse: pueden no estar al día.'],
+  [new RegExp(`^(.+): you ${VALUE}, opponent ${VALUE}\\.$`), (label, you, them) => `${categoryName(label)}: tú ${valueText(you)}, rival ${valueText(them)}.`],
+  [/^Provider totals last fetched (\S+)\.$/, (iso) => `Totales actualizados: ${when(iso)}.`],
+  [/^No provider refresh time is recorded\.$/, () => 'No sabemos cuándo se actualizaron estos totales.'],
+  [/^These category totals may be stale; they are not a real-time update\.$/, () => 'Estos totales pueden no estar al día.'],
+  [/^Source: .*?(Yahoo|ESPN|Fantrax) .+\. Stat (?:keys|IDs) are .+$/, (provider) =>
+    `Fuente: ${provider}. Son los totales de cada categoría: no dicen quién va ganando cada una y no son puntos fantasy.`],
+  [/^Source: native redraft category matchup snapshot\. .+$/, () =>
+    'Fuente: el enfrentamiento por categorías guardado en AllFantasy. Cada categoría se gana según las reglas de tu liga; estos números no son puntos fantasy.'],
+  [/^No current category matchup snapshot is stored for your team in (.+)\. Do not infer .+$/, (league) => `Todavía no hay categorías guardadas para tu equipo en ${league}.`],
+  [/^No claimed native roster is on file for you in (.+); category matchup data cannot be shown\.$/, (league) => `No tienes un equipo en ${league}, así que no hay categorías que mostrar.`],
+  [/^No current scoring week is recorded for (.+); no category matchup is asserted\.$/, (league) => `Todavía no hay una semana en curso en ${league}.`],
+  [/^(.+) uses category scoring, but the connected MFL .+$/, (league) =>
+    `${league} puntúa por categorías, pero MFL solo nos da los puntos de cada equipo, no los totales por categoría, así que no podemos mostrar el resultado.`],
+  [/^(.+) uses category scoring, but the connected Fleaflicker .+$/, (league) =>
+    `${league} puntúa por categorías, pero el marcador semanal de Fleaflicker no trae los totales por categoría de cada enfrentamiento.`],
+  [/^(.+) uses category scoring\. Verified provider category totals .+$/, (league) =>
+    `${league} puntúa por categorías, y esta conexión no nos da los totales de cada una, así que no mostramos un resultado.`],
+  [/^No current (\S+) category pairing is verified for your roster in (.+)\.$/, (provider, league) => `No encontramos en ${provider} tu enfrentamiento de esta semana en ${league}.`],
+  [/^No verified (\S+) category totals are stored for your current (?:matchup in (.+); no 0–0 result is inferred|pairing in (.+))\.$/, (provider, a, b) =>
+    `Todavía no tenemos de ${provider} los totales por categoría de tu enfrentamiento en ${a ?? b}.`],
+]
+
+/** A rotisserie league has a table, not a matchup. */
+const ROTO_LINES: Rule[] = [
+  [/^(?:IMPORTED )?ROTISSERIE STANDINGS — (.+) \(([A-Z]+)\), season (\d+)\.$/, (league, sport, season) => `CLASIFICACIÓN ROTISSERIE — ${league} (${sport}), temporada ${season}.`],
+  [/^Your stored rank: (\d+); (\d+) teams have stored standings; (-?[\d.]+) category rank points\.$/, (rank, teams, pts) => `Tu puesto: ${rank} de ${teams} equipos, con ${pts} puntos por categorías.`],
+  [/^Your stored rank: (\d+) of (\d+) ranked teams\.$/, (rank, teams) => `Tu puesto: ${rank} de ${teams} equipos.`],
+  [/^(?:League standings|Standings) last updated (\S+)\.$/, (iso) => `Clasificación actualizada: ${when(iso)}.`],
+  [/^No (?:standings )?refresh time is recorded\.$/, () => 'No sabemos cuándo se actualizó esta clasificación.'],
+  [/^These standings may be stale; they are not a live category update\.$/, () => 'Esta clasificación puede no estar al día.'],
+  [/^(\d+)\. (.+?)(?: — (-?[\d.]+) category rank points)?( \(you\))?\.$/, (rank, team, pts, you) =>
+    `${rank}. ${team === 'Unnamed team' ? 'Equipo sin nombre' : team}${pts ? ` — ${pts} puntos por categorías` : ''}${you ? ' (tú)' : ''}.`],
+  [/^Fleaflicker season category values fetched (\S+): (.+)\.$/, (iso, values) =>
+    `Valores de la temporada en Fleaflicker (${when(iso)}): ${values.replace(/ \(rank (\d+)\)(?=;|$)/g, ' (puesto $1)')}.`],
+  [/^These are season-to-date rotisserie stat values, not weekly matchup totals\.$/, () => 'Son valores de toda la temporada, no de esta semana.'],
+  [/^Current Fleaflicker roto category values could not be verified from the provider\.$/, () => 'No pudimos confirmar con Fleaflicker los valores por categoría.'],
+  [/^Source: stored native fantasy standings\. .+$/, () =>
+    'Fuente: la clasificación guardada en AllFantasy. Los puntos suman tu puesto en cada categoría, y solo cuentan las semanas ya cerradas.'],
+  [/^Source: stored (.+) imported league standings\. .+$/, (provider) =>
+    `Fuente: la clasificación importada de ${provider === 'PROVIDER' ? 'tu liga' : provider}. Aquí solo está el puesto, no los totales por categoría.`],
+  [/^No claimed native roster is on file for you in (.+); rotisserie rank cannot be attributed safely\.$/, (league) => `No tienes un equipo en ${league}, así que no hay un puesto que mostrar.`],
+  [/^No finalized rotisserie category period is stored for (.+); .+$/, (league) => `Todavía no hay semanas cerradas en la clasificación de ${league}.`],
+  [/^No verified season-to-date rotisserie rank is stored for your roster in (.+)\. Do not infer .+$/, (league) => `Todavía no tenemos tu puesto en ${league}.`],
+  [/^Your team is not uniquely claimed in (.+); a rotisserie rank cannot be attributed\.$/, (league) => `No sabemos cuál es tu equipo en ${league}, así que no podemos mostrar tu puesto.`],
+  [/^No played provider standings with verified ranks are stored for (.+); .+$/, (league) => `Todavía no hay una clasificación con semanas jugadas en ${league}.`],
+  [/^Your provider standings rank is not stored for (.+)\.$/, (league) => `Todavía no tenemos tu puesto en ${league}.`],
+]
+
 /**
- * The live matchup's lines for a points league (`buildLiveFantasyMatchupContext`). The server writes them
+ * The live matchup's lines (`buildLiveFantasyMatchupContext`): points, elimination, category and rotisserie. The server writes them
  * for the model as well, so some of the English gives orders ("do not call this real-time"); a reader is
- * told what it means instead. A category or rotisserie league's lines are not here and stay as sent.
+ * told what it means instead.
  */
 const MATCHUP_LINES: Rule[] = [
   [/^FANTASY MATCHUP SCOREBOARD — (.+) \(([A-Z]+)\), season (\d+), week (\d+)\.$/, (league, sport, season, week) => `MARCADOR — ${league} (${sport}), temporada ${season}, semana ${week}.`],
@@ -102,7 +165,11 @@ const MATCHUP_LINES: Rule[] = [
   [/^Player contribution rows last updated (\S+); they may lag the provider team score\.$/, (iso) => `Puntos por jugador actualizados: ${when(iso)}; pueden ir por detrás del marcador.`],
   [/^Player contributions are omitted because roster identities collided; team scores remain on file\.$/, () => 'No mostramos los puntos por jugador porque no pudimos asignar bien las plantillas; el marcador sí vale.'],
   [/^(\d+) reported player lines could not be identified safely; they are omitted, not scored as zero\.$/, (n) => (n === '1' ? 'Falta 1 jugador que no pudimos identificar; no cuenta como cero.' : `Faltan ${n} jugadores que no pudimos identificar; no cuentan como cero.`)],
-  [/^Source: (.+?)( and .+ per-player fantasy scores)?\.$/, (source, players) => `Fuente: ${source === 'AllFantasy week board' ? 'el marcador semanal de AllFantasy' : source}${players ? ', con los puntos de cada jugador' : ''}.`],
+  ...CATEGORY_LINES,
+  ...ROTO_LINES,
+  // After the two above, whose own source lines this one would take.
+  [/^Source: (.+?)( and .+ per-player fantasy scores)?\.$/, (source, players) =>
+    `Fuente: ${source === 'AllFantasy week board' ? 'el marcador semanal de AllFantasy' : source.replace(/^(\S+) authorized current-week scoreboard$/, 'el marcador de esta semana en $1')}${players ? ', con los puntos de cada jugador' : ''}.`],
   [/^These are points already reported under this league's scoring, .+$/, () => 'Son puntos ya anotados con la puntuación de tu liga, no una proyección. Pueden cambiar con las jugadas y las correcciones de estadísticas.'],
   [/^No current matchup is on file for (.+)\. Do not infer a score from the schedule\.$/, (league) => `No hay un enfrentamiento actual en ${league}.`],
   [/^The selected league could not be read\. .+$/, () => 'No pudimos leer esta liga.'],

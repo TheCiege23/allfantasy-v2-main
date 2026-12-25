@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react'
 import { Share2 } from 'lucide-react'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
 import { recapCardMessages } from '@/lib/core-app/messages/chatActivity'
 import { buildRecapShareText, tagRecapInviteLink } from '@/lib/league-chat/recapShare'
@@ -29,10 +30,12 @@ export function RecapShareButton({
 }: {
   leagueId: string
   leagueName?: string | null
+  /** The stored recap, in English: its closing line is taken off before anything is translated. */
   recap: string
   className?: string
 }) {
   const m = useMessages(recapCardMessages)
+  const { language } = useOptionalLanguage()
   const [state, setState] = useState<'idle' | 'busy' | 'copied' | 'shared' | 'failed'>('idle')
   const link = useRef<string | null | undefined>(undefined)
 
@@ -53,7 +56,7 @@ export function RecapShareButton({
     setState('busy')
     sendProductAnalyticsBeacon(RECAP_SHARE.TAP, { leagueId })
     const invite = await inviteLink()
-    const text = buildRecapShareText(recap, invite)
+    const text = buildRecapShareText(recap, invite, language)
     /* How the tap ended — the share sheet itself reports nothing back, so this is all we will know. */
     const done = (outcome: 'shared' | 'copied' | 'cancelled' | 'failed') => {
       sendProductAnalyticsBeacon(RECAP_SHARE.DONE, { leagueId, outcome, hasLink: Boolean(invite) })

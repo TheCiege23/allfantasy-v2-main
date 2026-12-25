@@ -397,7 +397,8 @@ export function buildPlayoffStory(input: PlayoffStoryInput): PlayoffStory | null
   const candidates: Candidate[] = []
   // "the Championship" reads better as "the final".
   const nextName = input.next ? (nextIsFinal ? 'final' : lower(input.next.roundName)) : null
-  const onward = nextIsFinal ? 'is back in the final' : 'is still alive'
+  // Not "back in": these lines are about where a team started, and most of them never played a final.
+  const onward = nextIsFinal ? 'is in the final' : 'is still alive'
   // The first round a team plays is where "made the playoffs" is the story, win or lose.
   const firstGame = (t: TeamView) =>
     !(input.earlierRounds ?? []).some((r) => r.games.some((g) => g.homeId === t.id || g.awayId === t.id))
