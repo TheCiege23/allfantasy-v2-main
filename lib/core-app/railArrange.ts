@@ -1,3 +1,4 @@
+import { NO_LEAGUE_RANKS, type LeagueListGroup, type LeagueListRank, type LeagueListRanks } from './leagueListRank'
 import { leagueSportSections, type LeagueSportSection } from './leagueSports'
 
 /**
@@ -20,6 +21,13 @@ export const FAVORITES_SECTION = 'favorites'
  */
 export const NEEDS_SECTION = 'needs'
 
+/**
+ * The blocks of the playoff order (`leagueListRank.ts`). Lower case, so none can be read as a sport key.
+ * Leagues of a sport whose playoffs have not started stay under their sport.
+ */
+export const RANK_SECTIONS = { hunt: 'hunt', place: 'place', picks: 'picks', keeper: 'keepers', redraft: 'redraft' } as const
+export type RankSection = (typeof RANK_SECTIONS)[keyof typeof RANK_SECTIONS]
+
 export type RailFilter = 'all' | 'live' | 'commissioner' | 'needs'
 /*
  * The chips drawn. No "Needs action" chip since 2026-12-03 (owner): the "Needs you" block heads the
@@ -38,12 +46,16 @@ export type RailRowFacts = { live: boolean; commissioner: boolean; needs: boolea
  * A league sits in exactly one section: one that needs you leaves its favorites or sport block while
  * it does, and goes back on its own once it is fixed. A hub (a connected group drawn as one card) is
  * never pulled out on its own and stays in its sport.
+ *
+ * Once a sport's playoffs have started (`ranks`), the list is in playoff order instead — see `playoffSections`.
  */
-export function railSections<T extends { id: string; sport?: string | null; hub?: unknown }>(
+export function railSections<T extends SectionRow>(
   rows: readonly T[],
   favoriteIds: ReadonlySet<string>,
   needsIds: ReadonlySet<string> = new Set(),
+  ranks: LeagueListRanks = NO_LEAGUE_RANKS,
 ): Array<LeagueSportSection<T>> {
+  if (ranks.started.length > 0) return playoffSections(rows, favoriteIds, needsIds, ranks)
   const needs = rows.filter((r) => !r.hub && needsIds.has(r.id))
   const afterNeeds = needs.length ? rows.filter((r) => r.hub || !needsIds.has(r.id)) : [...rows]
   const favorites = afterNeeds.filter((r) => !r.hub && favoriteIds.has(r.id))
@@ -53,6 +65,59 @@ export function railSections<T extends { id: string; sport?: string | null; hub?
     ...(needs.length ? [{ key: NEEDS_SECTION, rows: needs }] : []),
     ...(favorites.length ? [{ key: FAVORITES_SECTION, rows: favorites }] : []),
     ...sports,
+  ]
+}
+
+type SectionRow = { id: string; sport?: string | null; hub?: unknown; exileOf?: string }
+
+const GROUP_ORDER: readonly LeagueListGroup[] = ['hunt', 'season', 'place', 'picks', 'keeper', 'redraft']
+
+/**
+ * The playoff order (owner, 2026-12-24): leagues you can still win first, best chance on top, so those
+ * lineups are the first ones you see. Then what needs you and your favorites among the rest, the sports
+ * still in season, and the leagues that are over for you by what is left in them.
+ *
+ * ⚠ THE HUNT COMES BEFORE "NEEDS YOU", AND A LEAGUE IN IT STAYS IN IT. Its row still carries its own
+ * "Fix lineup" flag; pulling it out would split the title race across two blocks.
+ *
+ * A connected group takes the place of its best league, and an Exile Island stays under its Survivor league.
+ */
+function playoffSections<T extends SectionRow>(
+  rows: readonly T[],
+  favoriteIds: ReadonlySet<string>,
+  needsIds: ReadonlySet<string>,
+  ranks: LeagueListRanks,
+): Array<LeagueSportSection<T>> {
+  const before = (a: LeagueListRank, b: LeagueListRank) =>
+    GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group) || b.score - a.score
+  const unranked: LeagueListRank = { group: 'season', score: -Infinity, fact: null }
+  const rankOf = (row: T): LeagueListRank => {
+    const members = (row.hub as { members?: ReadonlyArray<{ id: string }> } | undefined)?.members ?? [row]
+    return members.flatMap((m) => ranks.byLeague[m.id] ?? []).sort(before)[0] ?? unranked
+  }
+  const present = new Set(rows.map((r) => r.id))
+  const isIsland = (r: T) => r.exileOf != null && r.exileOf !== r.id && present.has(r.exileOf)
+  const sorted = rows
+    .filter((r) => !isIsland(r))
+    .map((row) => ({ row, rank: rankOf(row) }))
+    .sort((a, b) => before(a.rank, b.rank) || 0)
+
+  const blocks = new Map<string, T[]>()
+  const inSeason: T[] = []
+  const put = (key: string, units: T[]) => { blocks.set(key, [...(blocks.get(key) ?? []), ...units]) }
+  for (const { row, rank } of sorted) {
+    const unit = [row, ...rows.filter((r) => isIsland(r) && r.exileOf === row.id)]
+    if (rank.group === 'hunt') put(RANK_SECTIONS.hunt, unit)
+    else if (!row.hub && needsIds.has(row.id)) put(NEEDS_SECTION, unit)
+    else if (!row.hub && favoriteIds.has(row.id)) put(FAVORITES_SECTION, unit)
+    else if (rank.group === 'season') inSeason.push(...unit)
+    else put(RANK_SECTIONS[rank.group], unit)
+  }
+  const block = (key: string) => (blocks.has(key) ? [{ key, rows: blocks.get(key)! }] : [])
+  return [
+    ...block(RANK_SECTIONS.hunt), ...block(NEEDS_SECTION), ...block(FAVORITES_SECTION),
+    ...leagueSportSections(inSeason),
+    ...block(RANK_SECTIONS.place), ...block(RANK_SECTIONS.picks), ...block(RANK_SECTIONS.keeper), ...block(RANK_SECTIONS.redraft),
   ]
 }
 

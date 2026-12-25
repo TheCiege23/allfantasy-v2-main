@@ -80,23 +80,24 @@ const sides = (c: HTMLElement) => [...c.querySelectorAll('.af-rail-row-side')].m
 const tile = (c: HTMLElement, id: string) => c.querySelector(`.af-rail-tile.af-platform[href*="${id}"]`)!
 
 describe('the league rail', () => {
-  it('the AF projection tooltip and unavailable state are translated', () => {
+  it('both projection tooltips are translated: priced by AllFantasy, and the plain one', () => {
     const [mine, theirs] = sides(renderShell('es'))
     expect(mine).toBe(
       'Proyección base semanal de AllFantasy con 8 de 9 titulares según la puntuación de esta liga · el marcador en vivo se muestra aparte',
     )
-    expect(theirs).toBe('Proyección base semanal no disponible · el marcador en vivo se muestra aparte')
-    for (const en of ['Weekly', 'starters', 're-scored', 'shown separately']) expect(mine + theirs).not.toContain(en)
+    expect(theirs).toBe('Proyección con 7 de 9 titulares esta semana · el marcador en vivo se muestra aparte')
+    for (const en of ['Weekly', 'Projection', 'starters', 're-scored', 'shown separately']) expect(mine + theirs).not.toContain(en)
   })
 
-  it('shows the AF total and its own coverage even when legacy provider figures exist', () => {
+  // A side AllFantasy has not priced shows the plain projection, never a dash: a league without a number was unreadable.
+  it('shows the AF total where there is one, and the plain projection where there is not', () => {
     const shell = renderShell('en')
     const [mine, theirs] = sides(shell)
-    expect([...shell.querySelectorAll('.af-rail-row-projected')].map(el => el.textContent)).toEqual(['proj49.0', 'proj—'])
+    expect([...shell.querySelectorAll('.af-rail-row-projected')].map(el => el.textContent)).toEqual(['proj49.0', 'proj40.1'])
     expect(mine).toBe(
       'Weekly baseline projection from AllFantasy for 8 of 9 starters under this league’s scoring · live score is shown separately',
     )
-    expect(theirs).toBe('Weekly baseline projection unavailable · live score is shown separately')
+    expect(theirs).toBe('Projection for 7 of 9 starters this week · live score is shown separately')
   })
 
   it('each league’s label and tooltip, with the career line translated where it shows', () => {

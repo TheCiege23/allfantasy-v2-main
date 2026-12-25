@@ -97,7 +97,7 @@ export const LEAGUE_RAIL_OMITTED_SECTIONS: ReadonlySet<string> = new Set(['all',
 export const LEAGUE_TABS: ReadonlyArray<{ id: string; label: string; keys: readonly string[] }> = [
   { id: 'matchup', label: 'Matchup', keys: ['matchup', 'live', 'schedule', 'war-room'] },
   { id: 'team', label: 'Team', keys: ['my-team', 'waivers', 'players', 'defense-hub', 'devy-league'] },
-  { id: 'league', label: 'League', keys: ['home', 'standings', 'draft-hq'] },
+  { id: 'league', label: 'League', keys: ['home', 'standings', 'keepers', 'draft-hq'] },
   { id: 'trade', label: 'Trade', keys: ['trades', 'season-outlook'] },
   // "League settings", not Sleeper's "Settings": the account's own Settings lives in the account menu, and a league
   // tab with the same bare name read as that (__tests__/core-app/league-rail-settings.test.tsx).
@@ -114,9 +114,10 @@ export const LEAGUE_SCOPED_SECTIONS: ReadonlySet<string> = new Set(['top', 'now'
 export function groupLeagueTabs<T extends { key: string }>(
   sections: ReadonlyArray<{ id: string; items: readonly T[] }>,
   sleeperKeeperLanding?: SleeperKeeperLanding | null,
+  keeperLeague = false,
 ): Array<{ id: string; label: string; children: T[] }> {
   const scoped = sections.filter((s) => LEAGUE_SCOPED_SECTIONS.has(s.id)).flatMap((s) => s.items)
-    .filter((item) => !leagueDestinationHidden(item.key, { sleeperKeeperLanding }))
+    .filter((item) => !leagueDestinationHidden(item.key, { sleeperKeeperLanding, keeperLeague }))
   const byKey = new Map(scoped.map((item) => [item.key, item]))
   const placed = new Set<string>()
   const draftTabs = sleeperKeeperLanding && sleeperKeeperLanding !== 'matchup'
@@ -150,10 +151,12 @@ type LeagueCapabilities = {
   trades?: boolean
   draft?: boolean
   sleeperKeeperLanding?: SleeperKeeperLanding | null
+  /** A keeper league, on any platform: the Keepers screen names the players to keep all season. */
+  keeperLeague?: boolean
 }
 
 /** Which capability a destination needs. A destination absent from this map has no gate here. */
-export const LEAGUE_DESTINATION_GATES: Readonly<Record<string, keyof LeagueCapabilities>> = {
+export const LEAGUE_DESTINATION_GATES: Readonly<Record<string, 'hasScoredWeek' | 'trades' | 'draft'>> = {
   matchup: 'hasScoredWeek',
   week: 'hasScoredWeek',
   standings: 'hasScoredWeek',
@@ -164,7 +167,8 @@ export const LEAGUE_DESTINATION_GATES: Readonly<Record<string, keyof LeagueCapab
 
 /** True when this league's measured capabilities rule the destination out. */
 export function leagueDestinationHidden(key: string, caps: LeagueCapabilities | null | undefined): boolean {
-  if (key === 'keepers') return caps?.sleeperKeeperLanding !== 'keepers'
+  // Once a Sleeper league's keeper deadline has passed, next year's keepers wait for the new season.
+  if (key === 'keepers') return caps?.sleeperKeeperLanding !== 'keepers' && !(caps?.keeperLeague && caps.sleeperKeeperLanding !== 'draft-hq')
   if (caps?.sleeperKeeperLanding) {
     if (key === 'draft-hq') return caps.sleeperKeeperLanding === 'matchup'
     if (key === 'matchup') return caps.sleeperKeeperLanding !== 'matchup'

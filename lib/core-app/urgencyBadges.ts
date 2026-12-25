@@ -182,7 +182,7 @@ export async function recordPendingOffers(
 export async function readUrgencyLeagueIds(
   userId: string,
   now: Date = new Date(),
-): Promise<{ lineupLeagueIds: string[] | null; offerLeagueIds: string[] }> {
+): Promise<{ lineupLeagueIds: string[] | null; offerLeagueIds: string[]; leagueMarks: Record<string, LeagueMark> | null }> {
   const [cache, lineupCache] = await Promise.all([readCache(userId), readCache(userId, LINEUP_URGENCY_KEY_PREFIX)])
   const lineup = lineupCache.lineup && isFresh(lineupCache.lineup.at, now)
     ? lineupCache.lineup
@@ -192,7 +192,8 @@ export async function readUrgencyLeagueIds(
   const offerLeagueIds = Object.entries(cache.offers)
     .filter(([, entry]) => entry.waiting > 0 && isFresh(entry.at, now))
     .map(([id]) => id)
-  return { lineupLeagueIds: lineup ? lineup.leagueIds : null, offerLeagueIds }
+  const marks = lineup?.marks
+  return { lineupLeagueIds: lineup ? lineup.leagueIds : null, offerLeagueIds, leagueMarks: marks && typeof marks === 'object' ? marks : null }
 }
 
 export async function getUrgencyBadges(input: {
