@@ -16,13 +16,23 @@ const latest = vi.hoisted(() => ({
   depthChart: vi.fn(),
 }))
 
+/** How each table was read, e.g. "syncJobRun.findFirst(createdAt desc)". */
+const reads = vi.hoisted(() => [] as string[])
+
 vi.mock("@/lib/prisma", () => {
   const prisma: Record<string, unknown> = {}
   for (const [delegate, fn] of Object.entries(latest)) {
     prisma[delegate] = {
       aggregate: async (args: { _max: Record<string, true> }) => {
         const field = Object.keys(args._max)[0]
+        reads.push(`${delegate}.aggregate(${field})`)
         return { _max: { [field]: await (fn as () => Promise<Date | null>)() } }
+      },
+      findFirst: async (args: { orderBy: Record<string, string>; select: Record<string, true> }) => {
+        const [field, direction] = Object.entries(args.orderBy)[0]
+        reads.push(`${delegate}.findFirst(${field} ${direction})`)
+        const value = await (fn as () => Promise<Date | null>)()
+        return value && args.select[field] ? { [field]: value } : null
       },
     }
   }
@@ -68,6 +78,7 @@ describe("buildPipelineRow", () => {
 describe("getAdminPipelineFreshness", () => {
   beforeEach(() => {
     resetPipelineFreshnessCache()
+    reads.length = 0
     for (const fn of Object.values(latest)) fn.mockReset().mockResolvedValue(hoursAgo(0.05))
   })
   afterEach(() => vi.useRealTimers())
@@ -77,6 +88,22 @@ describe("getAdminPipelineFreshness", () => {
     expect(result.rows.map((r) => r.id)).toEqual(PIPELINE_SPECS.map((s) => s.id))
     expect(result.overall).toBe("healthy")
     for (const fn of Object.values(latest)) expect(fn).toHaveBeenCalledTimes(1)
+  })
+
+  it("reads the newest row of an indexed table from its index, never by scanning the table", async () => {
+    // `aggregate({ _max })` on sync_job_runs walked 1.3M entries: 32.6 s, on a budget of 5 s.
+    await getAdminPipelineFreshness({ now: NOW })
+    expect(reads).toContain("syncJobRun.findFirst(createdAt desc)")
+    expect(reads).toContain("aiAdpSnapshot.findFirst(computedAt desc)")
+    expect(reads.filter((r) => /^(syncJobRun|aiAdpSnapshot)\.aggregate/.test(r))).toEqual([])
+  })
+
+  it("reports an empty indexed table as never written, not as a failed read", async () => {
+    latest.syncJobRun.mockResolvedValue(null)
+    const row = (await getAdminPipelineFreshness({ now: NOW })).rows.find((r) => r.id === "scheduler")
+    expect(row?.lastWriteAt).toBeNull()
+    expect(row?.status).not.toBe("query_failed")
+    expect(row?.trafficLight).not.toBe("healthy")
   })
 
   it("rolls a single stalled pipeline up to the overall verdict", async () => {
