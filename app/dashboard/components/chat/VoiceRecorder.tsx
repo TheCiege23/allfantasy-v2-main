@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { chatComposerMessages } from '@/lib/core-app/messages/chatComposer'
-import { chatErrorText } from '@/lib/core-app/messages/chatErrors'
+import { chatErrorText } from '@/lib/chat-core/chatErrorText'
 import { messagesFor } from '@/lib/i18n/messages'
 
 const MAX_MS = 5 * 60 * 1000

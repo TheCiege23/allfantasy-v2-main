@@ -14,7 +14,7 @@ import {
 import { ArrowDown, Ban, Copy, CornerUpLeft, Flag, MoreHorizontal, Pencil, Pin, SmilePlus, Sparkles, Trash2 } from 'lucide-react'
 import { REPORT_REASONS, type ReportReason } from '@/lib/moderation/shared'
 import { moderationMessages } from '@/lib/moderation/moderationMessages'
-import { chatErrorText } from '@/lib/core-app/messages/chatErrors'
+import { chatErrorText } from '@/lib/chat-core/chatErrorText'
 import { chatListMessages } from '@/lib/core-app/messages/chatList'
 import { QUICK_REACTIONS, type ViewerReaction } from '@/lib/chat-core/messageReactions'
 import { censorProfanity } from '@/lib/chat-core/censorProfanity'

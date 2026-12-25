@@ -5,7 +5,7 @@ import { Bell, BellOff, Lock, MoreHorizontal, Search, Users } from 'lucide-react
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { chatThreadMessages } from '@/lib/core-app/messages/chatThreads'
-import { chatErrorText } from '@/lib/core-app/messages/chatErrors'
+import { chatErrorText } from '@/lib/chat-core/chatErrorText'
 import { chatListMessages } from '@/lib/core-app/messages/chatList'
 import { huddleSheetMessages } from '@/lib/core-app/messages/huddleSheets'
 import { messagesFor } from '@/lib/i18n/messages'
