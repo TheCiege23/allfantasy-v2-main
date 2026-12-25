@@ -368,7 +368,7 @@ export default function LeagueChatPanel({
       ) : null}
 
       {activeTab === "league" ? (
-        <div className="af-cm af-cm-embed" data-testid="league-chat-conversation">
+        <div className="af-cm af-cm-embed" data-mode="embed" data-testid="league-chat-conversation">
           <LeagueConversation
             key={`${leagueId}:${tribeSource ?? ""}:${channels ? channel : ""}:${conversationEpoch}`}
             leagueId={leagueId}
@@ -386,7 +386,7 @@ export default function LeagueChatPanel({
       ) : null}
 
       {activeTab === "dm" ? (
-        <div className="af-cm af-cm-embed" data-testid="league-chat-messages">
+        <div className="af-cm af-cm-embed" data-mode="embed" data-testid="league-chat-messages">
           <div className="af-cm-kindswitch" role="group" aria-label="Conversations">
             <button
               type="button"
