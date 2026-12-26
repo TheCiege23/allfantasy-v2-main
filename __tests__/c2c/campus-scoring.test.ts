@@ -243,8 +243,8 @@ describe('campusPointsForMatchup', () => {
       db: {
         roster: {
           findMany: vi.fn(async () => [
-            { redraftRosterId: 'H', playerData: { lineup_sections: { campus: opts.campusHome } } },
-            { redraftRosterId: 'A', playerData: { lineup_sections: { campus: opts.campusAway ?? [] } } },
+            { redraftRosterId: 'H', playerData: { lineup_sections: { devy: [{ id: '111' }, { id: '222' }], campus: opts.campusHome } } },
+            { redraftRosterId: 'A', playerData: { lineup_sections: { devy: [{ id: '333' }], campus: opts.campusAway ?? [] } } },
           ]),
         },
         redraftRosterPlayer: { findMany: vi.fn(async () => rows) },
