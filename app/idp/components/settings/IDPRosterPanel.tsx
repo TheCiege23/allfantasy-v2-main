@@ -14,19 +14,22 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { SettingsSection, SettingsRow } from '@/app/league/[leagueId]/components/settings/ui'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMidSeasonConfirm } from '@/components/league-settings/useMidSeasonConfirm'
+import { idpRosterMessages, idpRosterRefusal, idpSpotsLine } from '@/lib/core-app/messages/idpRoster'
+import { messagesFor } from '@/lib/i18n/messages'
 import { idpStarterSlotsOf } from '@/lib/idp/idpLineup'
 
-const POSITION_MODES: Array<{ id: string; label: string }> = [
-  { id: 'standard', label: 'Standard (DL, LB, DB)' },
-  { id: 'advanced', label: 'Advanced (DE, DT, LB, CB, S)' },
-  { id: 'hybrid', label: 'Hybrid (grouped + split)' },
-]
-const ROSTER_PRESETS: Array<{ id: string; label: string }> = [
-  { id: 'beginner', label: 'Beginner IDP' },
-  { id: 'standard', label: 'Standard IDP' },
-  { id: 'advanced', label: 'Advanced IDP' },
-]
+const POSITION_MODES = [
+  { id: 'standard', label: 'modeStandard' },
+  { id: 'advanced', label: 'modeAdvanced' },
+  { id: 'hybrid', label: 'modeHybrid' },
+] as const
+const ROSTER_PRESETS = [
+  { id: 'beginner', label: 'presetBeginner' },
+  { id: 'standard', label: 'presetStandard' },
+  { id: 'advanced', label: 'presetAdvanced' },
+] as const
 
 /** One choice: thumb-sized, and readable when it is not the chosen one. */
 const choiceClass = (chosen: boolean) =>
@@ -43,7 +46,10 @@ type Loaded = {
 }
 
 export function IDPRosterPanel({ leagueId, canEdit }: { leagueId: string; canEdit: boolean }) {
+  const { language } = useOptionalLanguage()
+  const m = messagesFor(idpRosterMessages, language)
   const [state, setState] = useState<Loaded | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const { confirmFetch, dialog } = useMidSeasonConfirm()
@@ -54,12 +60,12 @@ export function IDPRosterPanel({ leagueId, canEdit }: { leagueId: string; canEdi
       const data = (await res.json().catch(() => ({}))) as {
         config?: { positionMode?: string; rosterPreset?: string; settingsLockedAt?: string | null } | null
         rosterPreview?: { starterSlots?: Record<string, number>; matchesPreset?: boolean } | null
-        error?: string
       }
       if (!res.ok || !data.config) {
-        setError(data.error ?? 'Could not load the IDP roster.')
+        setLoadFailed(true)
         return
       }
+      setLoadFailed(false)
       setState({
         positionMode: data.config.positionMode ?? 'standard',
         rosterPreset: data.config.rosterPreset ?? 'standard',
@@ -68,7 +74,7 @@ export function IDPRosterPanel({ leagueId, canEdit }: { leagueId: string; canEdi
         matchesPreset: data.rosterPreview?.matchesPreset !== false,
       })
     } catch {
-      setError('Could not load the IDP roster.')
+      setLoadFailed(true)
     }
   }, [leagueId])
 
@@ -85,14 +91,13 @@ export function IDPRosterPanel({ leagueId, canEdit }: { leagueId: string; canEdi
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
       })
-      const data = (await res.json().catch(() => ({}))) as { error?: string }
       if (!res.ok) {
-        setError(data.error ?? 'Could not save the IDP roster.')
+        setError(idpRosterRefusal(language, res.status, await res.json().catch(() => ({}))))
         return
       }
       await load()
     } catch {
-      setError('Could not save the IDP roster.')
+      setError(m.saveFailed)
     } finally {
       setSaving(false)
     }
@@ -101,7 +106,7 @@ export function IDPRosterPanel({ leagueId, canEdit }: { leagueId: string; canEdi
   if (!state) {
     return (
       <div className="space-y-6" data-testid="idp-roster-panel">
-        <p className="text-xs text-white/55">{error ?? 'Loading…'}</p>
+        <p className="text-xs text-white/55">{loadFailed ? m.loadFailed : m.loading}</p>
       </div>
     )
   }
@@ -115,34 +120,34 @@ export function IDPRosterPanel({ leagueId, canEdit }: { leagueId: string; canEdi
 
   return (
     <div className="space-y-6" data-testid="idp-roster-panel">
-      <SettingsSection title="Defensive slots" description="Sets the defensive starters every lineup in this league uses.">
+      <SettingsSection title={m.slots} description={m.slotsNote}>
         {locked ? (
           <p className="text-[11px] text-amber-300/80" data-testid="idp-roster-locked">
-            IDP positions are locked for the season, so the defensive layout can no longer change.
+            {m.locked}
           </p>
         ) : null}
         {state.starterSlots && !hasDefenders ? (
           <p className="text-xs text-amber-200" data-testid="idp-roster-none">
-            This league has no defensive spots yet, so nobody can start a defender. Pick a roster preset to add them.
+            {m.none}
           </p>
         ) : null}
-        <SettingsRow label="Position mode">
+        <SettingsRow label={m.positionMode}>
           <div className="flex flex-wrap gap-2">
-            {POSITION_MODES.map((m) => (
+            {POSITION_MODES.map((mode) => (
               <button
-                key={m.id}
+                key={mode.id}
                 type="button"
                 disabled={disabled}
-                aria-pressed={state.positionMode === m.id}
-                onClick={() => state.positionMode !== m.id && void saveField({ positionMode: m.id })}
-                className={choiceClass(state.positionMode === m.id)}
+                aria-pressed={state.positionMode === mode.id}
+                onClick={() => state.positionMode !== mode.id && void saveField({ positionMode: mode.id })}
+                className={choiceClass(state.positionMode === mode.id)}
               >
-                {m.label}
+                {m[mode.label]}
               </button>
             ))}
           </div>
         </SettingsRow>
-        <SettingsRow label="Roster preset">
+        <SettingsRow label={m.rosterPreset}>
           <div className="flex flex-wrap gap-2">
             {ROSTER_PRESETS.map((p) => (
               <button
@@ -153,25 +158,22 @@ export function IDPRosterPanel({ leagueId, canEdit }: { leagueId: string; canEdi
                 onClick={() => preset !== p.id && void saveField({ rosterPreset: p.id })}
                 className={choiceClass(preset === p.id)}
               >
-                {p.label}
+                {m[p.label]}
               </button>
             ))}
-            {presetIsCustom ? <span className="self-center text-[11px] text-white/45">Custom layout in use</span> : null}
+            {presetIsCustom ? <span className="self-center text-[11px] text-white/45">{m.custom}</span> : null}
           </div>
         </SettingsRow>
         {state.starterSlots ? (
-          <SettingsRow label="Starters now">
+          <SettingsRow label={m.startersNow}>
             <p className="text-xs text-white/70" data-testid="idp-roster-preview">
-              {Object.entries(state.starterSlots)
-                .filter(([, n]) => Number(n) > 0)
-                .map(([slot, n]) => `${slot === 'IDP_FLEX' ? 'IDP flex' : slot} ${n}`)
-                .join(' · ')}
+              {idpSpotsLine(language, state.starterSlots)}
             </p>
           </SettingsRow>
         ) : null}
-        {error ? (
+        {error || loadFailed ? (
           <p className="text-[11px] text-red-300" role="alert">
-            {error}
+            {error ?? m.loadFailed}
           </p>
         ) : null}
       </SettingsSection>

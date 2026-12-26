@@ -576,7 +576,7 @@ export const translationsEn: Record<string, string> = {
   "lsModal.card.aiTrash": "Chimmy Trash Talk",
   "lsModal.card.aiTrashDesc": "Generate trash talk for league chat",
   "lsModal.card.idpRoster": "IDP Roster",
-  "lsModal.card.idpRosterDesc": "Defensive slot layout and bench (preview)",
+  "lsModal.card.idpRosterDesc": "Defensive starters in every lineup",
   "lsModal.card.idpScoring": "IDP Scoring",
   "lsModal.card.idpScoringDesc": "Tackles, sacks, turnovers, and bonuses",
   "lsModal.card.idpDisplay": "IDP Display",

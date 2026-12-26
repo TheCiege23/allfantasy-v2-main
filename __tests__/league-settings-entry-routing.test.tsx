@@ -77,7 +77,11 @@ describe('resolveLegacySettingsPanel: old settings entries → the League Settin
     expect(resolveLegacySettingsPanel('invite')).toBe('invite')
   })
 
-  it.each(['notifications', 'co-owners', 'commish-note', 'draft-results', 'audit-log', 'ai-trade', 'idp_roster', 'discord-sync'])(
+  it('the older window\'s IDP Roster id opens the page on League Settings', () => {
+    expect(resolveLegacySettingsPanel('idp_roster')).toBe('idp-roster')
+  })
+
+  it.each(['notifications', 'co-owners', 'commish-note', 'draft-results', 'audit-log', 'ai-trade', 'idp_ai', 'discord-sync'])(
     '%s is not a league setting: undefined keeps the old panel',
     (panel) => {
       expect(resolveLegacySettingsPanel(panel)).toBeUndefined()

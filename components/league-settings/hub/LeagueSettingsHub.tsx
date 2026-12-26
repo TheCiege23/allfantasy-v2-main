@@ -65,6 +65,7 @@ import { LeagueSettingsHubView, Loading, type HubDirectEditor, type HubInlineEdi
 import { isLeagueEligibleForDispersalDraft } from '@/lib/league/dispersal-draft-eligibility'
 import type { ReactNode } from 'react'
 import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
+import { isIdpLeagueVariant } from '@/lib/core-app/idpLeagueVariant'
 import { leagueConceptArtUrl, readLeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 
 const COMMISSIONER_NOTES_KEY = 'commissioner_notes'
@@ -565,6 +566,8 @@ export function LeagueSettingsHub({
         leagueVariant: (league.leagueVariant ?? p?.league?.leagueVariant ?? null) as string | null,
         settings: league.settings ?? p?.league?.settings ?? null,
       }),
+      // Its defensive starters are the roster saved here; an imported league's lineup is its own site's.
+      idpRoster: native && isIdpLeagueVariant((league.leagueVariant ?? p?.league?.leagueVariant ?? null) as string | null),
       leagueSkin: p === null && !skinSettings ? null : !skinSettings ? undefined : {
         // An imported league is one row per importer: the pick can sit on the commissioner's.
         current: readLeagueCustomSkin(skinSettings) ?? readLeagueCustomSkin({ af_league_skin: p?.pickedLeagueSkin }),
