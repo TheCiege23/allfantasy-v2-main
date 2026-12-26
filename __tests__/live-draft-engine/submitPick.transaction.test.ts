@@ -194,6 +194,7 @@ const ctx = vi.hoisted(() => {
     store.pickIdSeq = 0
     store.session.playerPool = 'all'
     store.session.status = 'in_progress'
+    store.session.draftType = 'linear'
     store.session.timerSeconds = 90
     store.session.timerEndAt = null
     store.session.version = 5
@@ -602,6 +603,42 @@ describe('PickSubmissionService.submitPick (mocked Prisma transaction)', () => {
       const r = await submitPick({ leagueId: 'league-1', playerName: 'Josh Allen', position: 'QB', playerId: 'player-1', rosterId: 'roster-a', source: 'auto', expectedOverall: 1 })
       expect(r.success).toBe(true)
       expect(ctx.store.session.timerEndAt).toBeInstanceOf(Date)
+    })
+  })
+
+  /*
+   * A player is won in an auction by bidding. The nominator is "on the clock" there, so an ordinary pick passed every
+   * check this service makes and took the player for nothing: no bid, nothing off the budget, no chance for the other
+   * teams. The room sent them too, from the queue, the insights panel and an expired clock.
+   */
+  describe('auction draft', () => {
+    const pick = (extra: Record<string, unknown>) =>
+      submitPick({ leagueId: 'league-1', playerName: 'Josh Allen', position: 'QB', playerId: 'player-1', rosterId: 'roster-a', expectedOverall: 1, ...extra } as Parameters<typeof submitPick>[0])
+    beforeEach(() => {
+      ctx.store.session.draftType = 'auction' as never
+    })
+
+    it.each(['user', 'auto', 'devy', 'college', 'promoted_devy', undefined])('🛑 refuses a pick sent as %s and writes nothing', async (source) => {
+      const before = { version: ctx.store.session.version, timerEndAt: ctx.store.session.timerEndAt }
+      expect(await pick({ source })).toMatchObject({ success: false, code: 'DRAFT_PICK_AUCTION_DRAFT', error: expect.stringMatching(/bidding/) })
+      expect(ctx.store.picks).toHaveLength(0)
+      expect(ctx.store.session).toMatchObject(before)
+    })
+
+    it('refuses a skip nobody with the right to skip asked for', async () => {
+      expect(await pick({ source: 'user', playerName: '(Skipped)', position: 'SKIP', playerId: null })).toMatchObject({ success: false, code: 'DRAFT_PICK_AUCTION_DRAFT' })
+      expect(ctx.store.picks).toHaveLength(0)
+    })
+
+    it('still takes what the commissioner enters: an offline auction has no other way to record a sale', async () => {
+      expect(await pick({ source: 'commissioner', commissionerOverride: true })).toMatchObject({ success: true })
+      expect(ctx.store.picks).toHaveLength(1)
+    })
+
+    it.each(['snake', 'linear'])('CONTROL: the same pick is taken in a %s draft', async (draftType) => {
+      ctx.store.session.draftType = draftType as never
+      expect(await pick({ source: 'user' })).toMatchObject({ success: true })
+      expect(ctx.store.picks).toHaveLength(1)
     })
   })
 

@@ -38,6 +38,7 @@ import type { KeeperConfig, KeeperSelection } from './keeper/types'
 import { signRookieContractForPick } from '@/lib/salary-cap/RookieContractService'
 import { isDraftBoardFull, isDraftPickRowEmpty, resolveNextOpenPickOverall } from './draftPickEmpty'
 import {
+  DRAFT_PICK_AUCTION_DRAFT,
   DRAFT_PICK_DUPLICATE_PLAYER,
   DRAFT_PICK_NOT_LIVE,
   DRAFT_PICK_OFFLINE_DRAFT,
@@ -61,6 +62,7 @@ import { createDraftCollegeRight } from '@/lib/devy/nbaDraftRights'
 import { isDevyLeague } from '@/lib/devy/DevyLeagueConfig'
 import { draftRoundSide } from '@/lib/draft-defaults/startupCollegeDraft'
 import { auctionBoardOf, auctionSideOf, auctionSideRefusal, auctionSideRoom } from '@/lib/live-draft-engine/auction/auctionSeatSides'
+import { AUCTION_PICK_ERROR, refusesPickInAuction } from '@/lib/live-draft-engine/auction/auctionPickRule'
 import { loadAuctionSeatSides, withAuctionSides } from '@/lib/live-draft-engine/auction/auctionSeatSidesData'
 import { isC2CLeague } from '@/lib/merged-devy-c2c/C2CLeagueConfig'
 
@@ -161,6 +163,9 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
       (seasonMode === 'auto' && (input.source !== 'auto' || input.madeByUserId))) {
       return { success: false, error: 'This tournament pick requires its frozen draft flow.' }
     }
+  }
+  if (refusesPickInAuction(session.draftType, input.source)) {
+    return { success: false, error: AUCTION_PICK_ERROR, code: DRAFT_PICK_AUCTION_DRAFT }
   }
 
   logEngineInvariantOptional(

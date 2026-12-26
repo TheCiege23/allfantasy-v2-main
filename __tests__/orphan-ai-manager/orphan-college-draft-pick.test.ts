@@ -88,6 +88,18 @@ describe('a team with no manager in a startup college draft', () => {
     expect(hm.submitPick).not.toHaveBeenCalled()
   })
 
+  it('an auction: no pick at all, the team bids like the others', async () => {
+    hm.snapshot.mockResolvedValue({ status: 'in_progress', draftType: 'auction', rounds: 5, teamCount: 8, picks: [], currentPick: { overall: 4, round: 1, slot: 4, rosterId: 'orphan-roster' } })
+    hm.draftSessionFindFirst.mockResolvedValue(session({ draftModeLabel: 'college', devyConfig: { enabled: true, devyRounds: [1, 2, 3, 4, 5] } }))
+
+    const result = await executeDraftPickForOrphan({ leagueId: 'L1', triggeredByUserId: 'u1', expectedOverall: 4 })
+
+    expect(result).toMatchObject({ success: false, code: 'DRAFT_PICK_AUCTION_DRAFT' })
+    expect(hm.bestAvailable).not.toHaveBeenCalled()
+    expect(hm.proPool).not.toHaveBeenCalled()
+    expect(hm.submitPick).not.toHaveBeenCalled()
+  })
+
   it('control: the pro draft of the same league still builds its pick from the pro pool', async () => {
     hm.draftSessionFindFirst.mockResolvedValue(session({ draftModeLabel: 'startup_pro', devyConfig: { enabled: true, devyRounds: [] } }))
 

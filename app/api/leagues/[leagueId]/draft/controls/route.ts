@@ -29,7 +29,8 @@ import { runAuctionAutomationTick } from '@/lib/live-draft-engine/auction'
 import { runKeeperAutomationTick } from '@/lib/live-draft-engine/keeper'
 import { runSlowDraftAutomationTick } from '@/lib/live-draft-engine/slow-draft/SlowDraftRuntimeService'
 import { submitPick } from '@/lib/live-draft-engine/PickSubmissionService'
-import { httpStatusForPickAuthorityCode, type PickAuthorityCode } from '@/lib/live-draft-engine/pickAuthorityCodes'
+import { DRAFT_PICK_AUCTION_DRAFT, httpStatusForPickAuthorityCode, type PickAuthorityCode } from '@/lib/live-draft-engine/pickAuthorityCodes'
+import { AUCTION_FORCE_AUTOPICK_ERROR } from '@/lib/live-draft-engine/auction/auctionPickRule'
 import { resolveCurrentOnTheClock } from '@/lib/live-draft-engine/CurrentOnTheClockResolver'
 import { isDraftPickRowEmpty } from '@/lib/live-draft-engine/draftPickEmpty'
 import { resolvePickOwner } from '@/lib/live-draft-engine/PickOwnershipResolver'
@@ -488,6 +489,13 @@ async function handleDraftControl(
       })
       if (!draftSession || draftSession.status !== 'in_progress') {
         return NextResponse.json({ error: 'Draft not in progress' }, { status: 400 })
+      }
+      // With a player named this is the commissioner entering a pick, which an auction still takes.
+      if (draftSession.draftType === 'auction' && !(requestedPlayerName && requestedPosition)) {
+        return NextResponse.json(
+          { error: AUCTION_FORCE_AUTOPICK_ERROR, code: DRAFT_PICK_AUCTION_DRAFT },
+          { status: httpStatusForSubmitPickFailure(DRAFT_PICK_AUCTION_DRAFT) },
+        )
       }
 
       const slotOrder = (draftSession.slotOrder as { slot: number; rosterId: string; displayName: string }[]) ?? []
