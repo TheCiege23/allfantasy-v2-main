@@ -27,7 +27,7 @@ describe('the IDP Roster tab', () => {
   it('shows the league\'s defensive layout and saves a new preset to the IDP config', async () => {
     fetchMock.mockResolvedValueOnce(loaded()).mockResolvedValueOnce(reply(200, { config: {} })).mockResolvedValueOnce(loaded({ rosterPreset: 'advanced' }))
     render(<IDPRosterPanel leagueId="L1" canEdit />)
-    expect((await screen.findByTestId('idp-roster-preview')).textContent).toBe('QB 1 · DL 2 · LB 2 · DB 2 · IDP flex 1')
+    expect((await screen.findByTestId('idp-roster-preview')).textContent?.replace(/\u00a0/g, ' ')).toBe('QB 1 · DL 2 · LB 2 · DB 2 · IDP flex 1')
     fireEvent.click(screen.getByText('Advanced IDP'))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
     const [url, init] = fetchMock.mock.calls[1]!

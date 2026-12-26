@@ -351,6 +351,8 @@ const ES: Record<string, string> = {
   'Zombie Rules': 'Reglas de Zombi',
   'Tournament Rules': 'Reglas del torneo',
   'IDP Rules': 'Reglas de IDP',
+  'IDP Roster': 'Plantilla IDP',
+  'Defensive starters in every lineup': 'Titulares defensivos de cada alineación',
   'Pirate Rules': 'Reglas piratas',
   // The Pirate rules card on League Setup (hubModel buildPirateRuleGroups, 2026-12-23).
   'Locks per team': 'Bloqueos por equipo',
