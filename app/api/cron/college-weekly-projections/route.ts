@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { requireCronAuth } from '@/app/api/cron/_auth'
 import { prisma } from '@/lib/prisma'
 import { withSyncJobRun } from '@/lib/production-health/syncJobRunTelemetry'
+import { redactAndCap } from '@/lib/security/redactSecrets'
 import { runCollegeProjectionRecheck } from '@/lib/af-projections/collegeRosterRecheck.cjs'
 import { runNbaFantraxProjectionRecheck } from '@/lib/af-projections/nbaFantraxRecheck'
 
@@ -20,6 +21,12 @@ type RunSummary = {
 }
 
 type RecheckResult = { ok: boolean; runs: RunSummary[] }
+
+/** The response says only that a part failed, so the reason goes to the worker's log. */
+function failedRecheck(cohort: string, sport: string, error: unknown) {
+  console.error(`[college-weekly-projections] ${cohort} failed: ${redactAndCap(error, 500)}`)
+  return { ok: false, skipped: false, runs: [{ sport, failed: true }] as RunSummary[] }
+}
 
 /** Separate claims let the dispatcher retry one failed cohort without repeating a successful cohort. */
 async function recheckOnce(now: Date, cohort: string, run: () => Promise<RecheckResult>) {
@@ -91,8 +98,8 @@ export async function GET(req: NextRequest) {
 
   const now = new Date()
   const [college, nba] = await Promise.all([
-    recheckOnce(now, 'college', checkCollege).catch(() => ({ ok: false, skipped: false, runs: [{ sport: 'college', failed: true }] })),
-    recheckOnce(now, 'nba-fantrax', () => checkNba(now)).catch(() => ({ ok: false, skipped: false, runs: [{ sport: 'NBA', failed: true }] })),
+    recheckOnce(now, 'college', checkCollege).catch(error => failedRecheck('college', 'college', error)),
+    recheckOnce(now, 'nba-fantrax', () => checkNba(now)).catch(error => failedRecheck('nba-fantrax', 'NBA', error)),
   ])
   if (college.skipped && nba.skipped) return NextResponse.json({ skipped: 'hour-already-claimed' })
   const ok = college.ok && nba.ok
