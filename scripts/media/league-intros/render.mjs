@@ -6,6 +6,8 @@
  *   soccer     public/media/league-intros/sports/Soccer.mp4
  *   basketball public/media/create-league/sports/videos/Basketball.mp4
  *   basketball-tile   public/Basketball.mp4: the same film with no words, for the create page's tile, which has its own
+ *   baseball   public/media/league-intros/sports/Baseball.mp4
+ *   baseball-tile     public/media/create-league/sports/videos/Baseball.mp4 and public/Baseball.mp4, no words again
  *   survivor   public/survivor/Survivor League Intro.mp4 and public/league-type-survivor-intro.mp4 (one film, two addresses)
  *   dynasty    public/league-type-dynasty-intro.mp4
  *
@@ -31,6 +33,8 @@ const FILMS = {
   soccer: { out: ['media/league-intros/sports/Soccer.mp4'], posterAt: 2.6 },
   basketball: { out: ['media/create-league/sports/videos/Basketball.mp4'], posterAt: 2.6 },
   'basketball-tile': { page: 'basketball', out: ['Basketball.mp4'], poster: false },
+  baseball: { out: ['media/league-intros/sports/Baseball.mp4'], posterAt: 2.6 },
+  'baseball-tile': { page: 'baseball', out: ['media/create-league/sports/videos/Baseball.mp4', 'Baseball.mp4'], poster: false },
   survivor: { clip: 'Survivor.mp4', out: ['survivor/Survivor League Intro.mp4', 'league-type-survivor-intro.mp4'], posterAt: 14.4 },
   dynasty: { clip: 'Dynasty.mp4', out: ['league-type-dynasty-intro.mp4'], posterAt: 13.4 },
 }

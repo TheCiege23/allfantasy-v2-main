@@ -81,7 +81,7 @@ def clunk():
 
 
 def organ(chord, seconds):
-    """The rink organ."""
+    """The organ of a rink or a ballpark."""
     t = t_(seconds)
     x = sum(np.sin(2 * np.pi * hz(n) * k * t) * a for n in chord for k, a in ((1, 1), (2, 0.6), (3, 0.35), (4, 0.25), (6, 0.12)))
     return x / len(chord) * np.minimum(1, t / 0.012) * np.minimum(1, (seconds - t) / 0.06) * (1 + 0.04 * np.sin(2 * np.pi * 6.4 * t))
@@ -92,12 +92,27 @@ def goal_horn(seconds):
     return np.tanh(saws([hz("A2") * 0.995, hz("C#3"), hz("E3") * 1.004], seconds, 0.05, 0.5, 1700) * 3.2) * (1 + 0.05 * np.sin(2 * np.pi * 5 * t))
 
 
+def crack():
+    """A bat meeting a ball: a hard edge, then the ring of the wood."""
+    t = t_(0.3)
+    return highpass(rng.standard_normal(len(t)), 1700) * np.exp(-t * 210) * 1.1 + sum(np.sin(2 * np.pi * f * t) * np.exp(-t * d) * a for f, d, a in ((410, 34, 0.55), (930, 46, 0.7), (1730, 70, 0.45), (2900, 110, 0.25)))
+
+
+def firework(seconds=1.1):
+    """A shell over the park: the thump, then the crackle coming down."""
+    t = t_(seconds)
+    noise = rng.standard_normal(len(t))
+    crackle = highpass(noise, 3200) * (rng.random(len(t)) > 0.996).astype(float)
+    return lowpass(noise, 190) * np.exp(-t * 6) * 3.2 + highpass(lowpass(crackle, 9000), 2400) * 2.2 * np.clip((t - 0.1) / 0.1, 0, 1) * np.exp(-np.maximum(0, t - 0.1) * 3.4)
+
+
 def drums(kind, start, end, step, gain):
     """Each sport has its own beat. Sixteenths: k is the low drum, c the hands, s a shaker, l a log."""
     beat = {
         "hockey": "k.s.c.s.k.k.c.s.",
         "soccer": "k.sl.lk.l.sk.ls.",
         "basketball": "k.ssc.sk.sk.c.sk",
+        "baseball": "k..sc.skk..sc.ss",
     }[kind]
     for i in range(int((end - start) / step)):
         at, hit = start + i * step, beat[i % 16]
@@ -127,6 +142,11 @@ SPORTS = {
         "chords": (["E2", "B2", "E3", "G3"], ["C2", "G2", "C3", "E3"], ["A1", "E2", "A2", "C3"], ["E2", "B2", "E3", "G#3", "B3"]),
         "hits": (["E3", "B3", "E4", "G4"], ["B2", "F#3", "B3", "D#4"], ["E3", "B3", "E4", "G#4", "B4"]),
         "climb": ["E5", "G5", "A5", "B5", "D6", "E6"], "step": 0.15,
+    },
+    "baseball": {
+        "chords": (["C2", "G2", "C3", "E3"], ["A1", "E2", "A2", "C3"], ["F1", "C2", "F2", "A2"], ["C2", "G2", "C3", "E3", "G3"]),
+        "hits": (["C3", "G3", "C4", "E4"], ["G2", "D3", "G3", "B3"], ["C3", "G3", "C4", "E4", "G4"]),
+        "climb": ["C5", "D5", "E5", "G5", "A5", "C6"], "step": 0.124,
     },
 }
 
@@ -165,6 +185,12 @@ if sport in SPORTS:
             m.add(hit + 0.62 + i * 0.224, organ(chord, 0.19 if i < 3 else 0.7), 0.24, 0.3, 0.6)
     elif sport == "soccer":
         m.add(hit, highpass(rng.standard_normal(int(0.4 * SR)), 1800) * np.exp(-t_(0.4) * 12), 0.4, 0.3, 0.4)
+    elif sport == "baseball":
+        m.add(shot, crack(), 1.0, 0, 0.5)
+        for wait, side in ((0.12, -0.4), (0.42, 0.6), (0.8, 0.1)):
+            m.add(hit + wait, firework(), 0.4, side, 0.4)
+        for i, chord in enumerate((["C4", "E4"], ["F4", "A4"], ["E4", "G4"], ["G4", "C5"])):
+            m.add(hit + 0.66 + i * 0.248, organ(chord, 0.2 if i < 3 else 0.62), 0.24, 0.3, 0.6)
     else:
         m.add(hit + 0.02, highpass(lowpass(rng.standard_normal(int(0.34 * SR)), 7500), 2200) * np.sin(np.pi * t_(0.34) / 0.34) ** 1.4, 0.7, 0, 0.35)
     m.add(hit, drum(1.25), 0.95, 0, 0.45)

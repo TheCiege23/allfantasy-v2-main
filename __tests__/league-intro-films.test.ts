@@ -32,9 +32,9 @@ describe('each address plays the film it is named after', () => {
     expect(print(url)).not.toBe(print(GUILLOTINE))
   })
 
-  it('a baseball league plays baseball, not basketball', () => {
+  it('a baseball league plays baseball, not basketball, and not the create page cut without the words', () => {
     const film = resolveSportLeagueIntro({ sport: 'MLB', conceptKey: 'redraft' })!.video
-    expect(print(film)).toBe(print('/media/create-league/sports/videos/Baseball.mp4'))
+    expect(print(film)).not.toBe(print('/media/create-league/sports/videos/Baseball.mp4'))
     expect(print(film)).not.toBe(print('/media/create-league/sports/videos/Basketball.mp4'))
   })
 

@@ -1,6 +1,6 @@
 /*
- * What the sport intro films share (hockey.html, soccer.html, basketball.html): the arena, the robot, the draft
- * board, the shot and the cup. Each page brings its colours, its shot and its words, and calls sportFilm().
+ * What the sport intro films share (hockey, soccer, basketball and baseball.html): the arena, the robot, the
+ * draft board, the shot and the cup. Each page brings its colours, its shot and its words, and calls sportFilm().
  *
  * EVERYTHING IN THE PICTURE IS OURS. The films these replaced carried league shields, sponsor boards and real
  * players' names beside invented stats. So the arena is drawn here, its boards say ALLFANTASY and nothing else, the
@@ -59,6 +59,25 @@ const FLOORS = {
     x.strokeStyle = 'rgba(50,24,6,.4)'; x.lineWidth = 1.2; lanes(x, 60, 17, (i, at) => { x.beginPath(); x.moveTo(at(FLOOR), FLOOR); x.lineTo(at(H), H); x.stroke() })
     board(x, FLOOR - 62, 62, 0.95)
   },
+  /** A ballpark, from behind the plate. on() lays a point of the field, feet across and feet out, on the picture. */
+  diamond(x) {
+    const on = (across, out) => { const far = out + 75; return [HERO + (1500 * across) / far, 560 + 33600 / far] }
+    const area = (points, color) => { x.fillStyle = color; x.beginPath(); points.forEach((p, i) => (i ? x.lineTo(...on(...p)) : x.moveTo(...on(...p)))); x.closePath(); x.fill() }
+    const strip = (a0, a1, o0, o1, color) => area([[a0, o0], [a1, o0], [a1, o1], [a0, o1]], color)
+    const disc = (a, o, r, color) => area(Array.from({ length: 60 }, (_, i) => [a + r * Math.cos((i / 60) * TAU), Math.max(-20, o + r * Math.sin((i / 60) * TAU))]), color)
+    const f = x.createLinearGradient(0, FLOOR, 0, H), dirt = '#a9683c', chalk = 'rgba(255,255,255,.88)'; f.addColorStop(0, '#1d6330'); f.addColorStop(0.4, '#2f8a3f'); f.addColorStop(1, '#246f33'); x.fillStyle = f; x.fillRect(0, FLOOR, W, H)
+    for (let a = -900; a < 900; a += 60) strip(a, a + 30, -20, 345, 'rgba(200,255,170,.1)') // mown both ways
+    for (let o = 100; o < 330; o += 50) strip(-900, 900, o, o + 25, 'rgba(8,44,18,.16)')
+    strip(-1200, 1200, 312, 345, '#8f5a35'); disc(0, 60, 95, dirt); strip(-150, 150, -20, 4, dirt); disc(0, 0, 20, dirt)
+    area([[0, 13], [55, 66], [0, 119], [-55, 66]], '#2f8a3f'); disc(0, 60, 9, '#b87546')
+    const r = rng(7); for (let i = 0; i < 2600; i++) { const k = r(), y = FLOOR + 8 + k ** 1.4 * 430; x.fillStyle = r() < 0.5 ? 'rgba(20,20,10,.2)' : 'rgba(255,240,200,.12)'; x.fillRect(r() * W, y, 2, 1 + k * 4) }
+    for (const s of [-1, 1]) {
+      area([[0, 0], [s * 345, 345], [s * 349, 345], [s * 1.2, 0]], chalk); disc(s * 63.6, 63.6, 1.7, '#fff')
+      for (const a of [2.6, 6.6]) strip(s * a, s * (a + 0.4), -4, 5, chalk); for (const o of [-4, 4.4]) strip(s * 2.6, s * 7, o, o + 0.6, chalk)
+    }
+    disc(0, 127, 1.7, '#fff'); strip(-1, 1, 60, 60.8, '#fff'); area([[-1.1, 1.6], [1.1, 1.6], [1.1, 0.6], [0, -0.6], [-1.1, 0.6]], '#fff')
+    x.fillStyle = '#0c3324'; x.fillRect(0, FLOOR - 84, W, 84); board(x, FLOOR - 72, 54, 0.95, '#0a2a1e'); x.fillStyle = '#f0c544'; x.fillRect(0, FLOOR - 88, W, 8) // the wall, and the yellow line on top of it
+  },
 }
 const LAMPS = [270, 720, 1200, 1650]
 /** What one bank of lamps throws: a soft cone, leaning to the middle of the floor. Painted once, at a quarter size. */
@@ -113,6 +132,7 @@ const KITS = [['#1d4fb8', '#ffcf4a'], ['#b3202c', '#ffffff'], ['#0f7a5a', '#d9fb
 const CUTS = {
   long: [[-0.13, -0.42], [-0.29, -0.36], [-0.49, 0.2], [-0.35, 0.26], [-0.25, -0.02], [-0.27, 0.44]],
   short: [[-0.12, -0.43], [-0.28, -0.37], [-0.47, -0.1], [-0.35, 0], [-0.25, -0.1], [-0.25, 0.44]],
+  button: [[-0.11, -0.43], [-0.28, -0.37], [-0.47, -0.08], [-0.35, 0.02], [-0.25, -0.1], [-0.25, 0.44]],
   tank: [[-0.13, -0.44], [-0.22, -0.44], [-0.19, -0.24], [-0.21, -0.12], [-0.27, -0.06], [-0.27, 0.44]],
 }
 /** A shirt with nobody's name on it, s tall, its middle at (0, 0). */
@@ -124,9 +144,11 @@ function shirt(s, [cloth, trim]) {
   if (LOOK.shirt === 'long') { g.fillRect(-s, 0.27 * s, s * 2, 0.05 * s); g.fillRect(-s, 0.35 * s, s * 2, 0.03 * s); for (const side of [-1, 1]) { g.save(); g.scale(side, 1); g.translate(-0.42 * s, 0.09 * s); g.rotate(0.38); g.fillRect(-0.12 * s, 0, 0.26 * s, 0.05 * s); g.fillRect(-0.12 * s, 0.08 * s, 0.26 * s, 0.025 * s); g.restore() } }
   else if (tank) for (const side of [-1, 1]) g.fillRect(side * 0.245 * s - 0.03 * s, -0.1 * s, 0.06 * s, s)
   else for (const side of [-1, 1]) { g.save(); g.scale(side, 1); g.translate(-0.43 * s, -0.09 * s); g.rotate(0.68); g.fillRect(-0.05 * s, -0.02 * s, 0.24 * s, 0.045 * s); g.restore() }
+  if (LOOK.shirt === 'button') { for (const x of [-0.045, 0.03]) g.fillRect(x * s, -0.4 * s, 0.015 * s, s); for (let i = 0; i < 6; i++) { g.beginPath(); g.arc(0, (-0.2 + i * 0.115) * s, 0.011 * s, 0, TAU); g.fill() } }
   const fold = g.createLinearGradient(-0.3 * s, 0, 0.3 * s, 0); stops(fold, [[0, 0.34], [0.3, 0], [0.62, 0], [1, 0.4]], '0,0,0'); g.fillStyle = fold; g.fillRect(-s, -s, s * 2, s * 2)
   const shine = g.createLinearGradient(0, -0.4 * s, 0, 0.4 * s); stops(shine, [[0, 0.22], [0.5, 0]], '255,255,255'); g.fillStyle = shine; g.fillRect(-s, -s, s * 2, s * 2)
-  g.fillStyle = trim; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, d = (i % 2 ? 0.042 : 0.1) * s; g.lineTo(Math.cos(a) * d, 0.1 * s + Math.sin(a) * d) } g.fill()
+  const [sx, sy, big] = LOOK.shirt === 'button' ? [0.135, -0.09, 0.62] : [0, 0.1, 1] // the star, beside the buttons or in the middle
+  g.fillStyle = trim; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, d = (i % 2 ? 0.042 : 0.1) * s * big; g.lineTo(sx * s + Math.cos(a) * d, sy * s + Math.sin(a) * d) } g.fill()
   g.restore(); outline(); g.strokeStyle = trim; g.lineWidth = s * 0.018; g.stroke()
 }
 function card(x, y, h, turn, kit, { alpha = 1, shine = 0 } = {}) {
@@ -136,7 +158,7 @@ function card(x, y, h, turn, kit, { alpha = 1, shine = 0 } = {}) {
   const f = g.createLinearGradient(0, -h / 2, 0, h / 2); f.addColorStop(0, '#f6f8fc'); f.addColorStop(0.7, '#c3cddd'); f.addColorStop(1, '#8794ab'); g.fillStyle = f; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, h * 0.06); g.fill(); g.shadowColor = 'transparent'
   g.fillStyle = '#0c1630'; g.beginPath(); g.roundRect(-w / 2 + h * 0.035, -h / 2 + h * 0.035, w - h * 0.07, h * 0.8, h * 0.04); g.fill()
   g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha *= 0.5; g.drawImage(GLOW[LOOK.glow], -w * 0.6, -h * 0.55, w * 1.2, h * 0.95); g.restore()
-  g.save(); g.translate(0, -h * 0.055); shirt(h * { long: 0.61, short: 0.65, tank: 0.76 }[LOOK.shirt], kit); g.restore()
+  g.save(); g.translate(0, -h * 0.055); shirt(h * { long: 0.61, short: 0.65, button: 0.65, tank: 0.76 }[LOOK.shirt], kit); g.restore()
   g.fillStyle = '#33415f'; g.beginPath(); g.roundRect(-w * 0.32, h * 0.385, w * 0.64, h * 0.045, h * 0.02); g.fill()
   g.lineWidth = h * 0.018; g.strokeStyle = shine > 0 ? `rgba(255,215,106,${clamp(shine)})` : LOOK.accent; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, h * 0.06); g.stroke(); g.restore()
 }
@@ -162,7 +184,17 @@ const PANELS = (() => {
   for (const a of signs) for (const b of signs) { five.push([0, a, b * PHI], [a, b * PHI, 0], [b * PHI, 0, a]); six.push([0, a / PHI, b * PHI], [a / PHI, b * PHI, 0], [b * PHI, 0, a / PHI]); for (const c of signs) six.push([a, b, c]) }
   return [...five.map((v) => [...unit(v).map((c) => c / 2.3274), 1]), ...six.map((v) => [...unit(v).map((c) => c / 2.2673), 0])]
 })()
+/** The one seam of a baseball, as points on it, each with how far along it is. */
+const SEAM = Array.from({ length: 216 }, (_, i) => { const a = (i / 216) * TAU; return [...unit([0.72 * Math.cos(a) + 0.28 * Math.cos(3 * a), 0.72 * Math.sin(a) - 0.28 * Math.sin(3 * a), 2 * Math.sqrt(0.72 * 0.28) * Math.sin(2 * a)]), i] })
 const SKINS = {
+  baseball(x, y, z) {
+    let best = -9, near = SEAM[0]
+    for (const p of SEAM) { const d = x * p[0] + y * p[1] + z * p[2]; if (d > best) { best = d; near = p } }
+    // The seam, and stitches that lean the same way on both sides of it, so each pair makes a V.
+    const off = Math.acos(Math.min(1, best)), next = SEAM[(near[3] + 1) % 216], way = unit([next[0] - near[0], next[1] - near[1], next[2] - near[2]])
+    const at = near[3] + (x * way[0] + y * way[1] + z * way[2]) * 34.4 - off * 26, stitch = off > 0.03 && off < 0.15 && ((at % 6) + 6) % 6 < 2.1 ? 1 : 0, red = Math.max(stitch, clamp((0.018 - off) / 0.01) * 0.55)
+    return [lerp(243, 206, red), lerp(239, 38, red), lerp(228, 40, red)]
+  },
   soccer(x, y, z) {
     let best = -9, next = -9, dark = 0
     for (const p of PANELS) { const d = x * p[0] + y * p[1] + z * p[2]; if (d > best) { next = best; best = d; dark = p[3] } else if (d > next) next = d }
