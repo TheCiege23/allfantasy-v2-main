@@ -42,7 +42,8 @@ export interface KeeperVariantSettings {
 /** Devy rules (from session when present). */
 export interface DevyVariantSettings {
   enabled: boolean
-  devyRounds: number[]
+  /** The college-only rounds. A save that leaves it out stores no list: any player in any round (`draftRoundSide`). */
+  devyRounds?: number[]
 }
 
 /** C2C rules (from session when present). */
@@ -413,16 +414,16 @@ export async function updateSessionVariant(
       : { maxKeepers: 0 }
   }
   if (patch.devyConfig !== undefined) {
-    const devyRounds = patch.devyConfig?.enabled ? sanitizeRoundList(patch.devyConfig.devyRounds, session.rounds) : []
+    const enabled = Boolean(patch.devyConfig?.enabled)
+    const devyRounds = enabled ? sanitizeRoundList(patch.devyConfig?.devyRounds, session.rounds) : []
     // A Devy draft with NO round list takes any player in any round; an EMPTY list makes every round
     // pro-only. The settings screen reads the first as the second, so saving any draft setting used to
-    // turn a merged Devy draft pro-only. An empty list keeps the stored shape.
-    const storedHasList = Array.isArray((session.devyConfig as { devyRounds?: unknown } | null)?.devyRounds)
-    updatePayload.devyConfig = patch.devyConfig && patch.devyConfig.enabled
-      ? devyRounds.length === 0 && !storedHasList
-        ? { ...((session.devyConfig as Record<string, unknown> | null) ?? {}), enabled: true }
-        : { enabled: true, devyRounds }
-      : { enabled: false, devyRounds: [] }
+    // turn a merged Devy draft pro-only. No list is stored when the save leaves it out (the route does, where
+    // a draft may have none), and an empty one keeps the stored shape.
+    const { devyRounds: storedList, ...stored } = (session.devyConfig as Record<string, unknown> | null) ?? {}
+    const noList = (patch.devyConfig != null && patch.devyConfig.devyRounds === undefined)
+      || (enabled && devyRounds.length === 0 && !Array.isArray(storedList))
+    updatePayload.devyConfig = noList ? { ...stored, enabled } : { enabled, devyRounds }
   }
   if (patch.c2cConfig !== undefined && session.draftModeLabel !== ANNUAL_C2C_DRAFT) {
     updatePayload.c2cConfig = patch.c2cConfig && patch.c2cConfig.enabled
