@@ -18,6 +18,20 @@ import { parseActiveLeagueDivisions, resolveRosterDivisions, type LeagueTeamIden
 import { loadNativeSeasonStandings } from '@/server/services/nativeStandings'
 import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
 import { readStandingsKing } from '@/lib/king-of-the-hill/standingsKing'
+import { seasonHasNoPlayoffs, type SeasonPlayoffShapeLeague } from '@/lib/redraft/seasonWithoutPlayoffs'
+
+/**
+ * This season has no playoffs, so the Standings screen offers no bracket. A bracket that already exists wins over the
+ * rule, and a failed read answers false: the page stays as it was.
+ */
+async function hasNoPlayoffs(league: SeasonPlayoffShapeLeague, leagueId: string, season: number): Promise<boolean> {
+  if (!seasonHasNoPlayoffs(league)) return false
+  try {
+    return !(await prisma.redraftPlayoffBracket.findFirst({ where: { season: { leagueId, season } }, select: { id: true } }))
+  } catch {
+    return false
+  }
+}
 
 export async function GET(req: NextRequest, props: { params: Promise<{ leagueId: string }> }) {
   const params = await props.params
@@ -36,6 +50,7 @@ export async function GET(req: NextRequest, props: { params: Promise<{ leagueId:
       bbMatchupFormat: true,
       leagueType: true,
       leagueVariant: true,
+      bbContestId: true,
     },
   })
   if (!league) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -190,5 +205,7 @@ export async function GET(req: NextRequest, props: { params: Promise<{ leagueId:
     }
   }
 
-  return NextResponse.json({ season, standings, scoringMode, viewerRosterId, playoffCut, ...(king ? { king } : {}), divisions, divisionPlayoffRule: divisions ? activeDivisions?.playoffRule ?? null : null, source: 'native', sourcePlatform: 'AllFantasy', scoredWeeks, cumulative: league.bestBallMode && league.bbMatchupFormat === 'cumulative' }, { headers: { 'Cache-Control': 'private, no-store' } })
+  const noPlayoffs = await hasNoPlayoffs(league, leagueId, season)
+
+  return NextResponse.json({ season, standings, scoringMode, viewerRosterId, playoffCut, noPlayoffs, ...(king ? { king } : {}), divisions, divisionPlayoffRule: divisions ? activeDivisions?.playoffRule ?? null : null, source: 'native', sourcePlatform: 'AllFantasy', scoredWeeks, cumulative: league.bestBallMode && league.bbMatchupFormat === 'cumulative' }, { headers: { 'Cache-Control': 'private, no-store' } })
 }
