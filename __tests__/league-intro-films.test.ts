@@ -3,6 +3,7 @@ import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { LEAGUE_TYPE_MEDIA } from '@/lib/create-league-v2/theme'
+import { resolveDraftIntroPosterUrl, resolveDraftIntroVideoUrl, resolveDraftSelectionVideoUrl } from '@/lib/draft/draft-intro-video'
 import { getConceptIntroVideoUrl } from '@/lib/league-creation/concept-intro-videos'
 import { LEAGUE_CREATE_OPTIONS_CATALOG_V1 } from '@/lib/league-creation/options-catalog-seed-data'
 import { getLeagueTypeMedia } from '@/lib/league-media/leagueTypeMedia'
@@ -14,7 +15,7 @@ const publicFile = (url: string) => root(`public${decodeURIComponent(url)}`)
 const print = (url: string) => createHash('sha256').update(readFileSync(publicFile(url))).digest('hex')
 
 /** Every word on screen goes through headline(), line() or label(). */
-function wordsOf(film: 'survivor' | 'dynasty'): string {
+function wordsOf(film: 'survivor' | 'survivor-guilly' | 'dynasty' | 'draft'): string {
   const page = readFileSync(root(`scripts/media/league-intros/${film}.html`), 'utf8')
   return [...page.matchAll(/\b(?:headline|line|label)\('([^']+)'/g)].map((m) => m[1]).join(' | ')
 }
@@ -44,10 +45,12 @@ describe('each address plays the film it is named after', () => {
 })
 
 describe.each([
-  ['survivor', '/league-type-survivor-intro.mp4'],
-  ['dynasty', '/league-type-dynasty-intro.mp4'],
-] as const)('the %s film', (concept, film) => {
-  const poster = `/media/league-intros/${concept}-poster.jpg`
+  ['survivor', 'survivor'],
+  ['dynasty', 'dynasty'],
+  ['survivor_guillotine', 'survivor-guilly'],
+] as const)('the %s film', (concept, page) => {
+  const film = `/league-type-${page}-intro.mp4`
+  const poster = `/media/league-intros/${page}-poster.jpg`
 
   it('is the clip every register names, with its own still', () => {
     const seed = LEAGUE_CREATE_OPTIONS_CATALOG_V1.concepts.find((c) => c.id === concept)
@@ -67,7 +70,7 @@ describe.each([
   })
 
   it('names no sport, no web address and no "AI": one film plays for every league', () => {
-    const words = wordsOf(concept)
+    const words = wordsOf(page)
     expect(words.split(' | ').length).toBeGreaterThanOrEqual(14)
     expect(words).not.toMatch(/football|basketball|baseball|hockey|soccer|\bNFL\b|\bQB\b|touchdown/i)
     expect(words).not.toMatch(/\.(com|net|ai)\b|\bAI\b/i)
@@ -99,5 +102,49 @@ describe('the Dynasty film tells the real rules', () => {
   it('stops the robot clip before its misspelled banners appear, at frame 80', () => {
     const [, start, speed, seconds] = page.match(/king\(t, (46) \+ t \* ([\d.]+), [^)]*?([\d.]+)\); glow\(HERO, 300/)!
     expect(Number(start) + Number(speed) * Number(seconds)).toBeLessThan(79)
+  })
+})
+
+describe('the Survivor Guilly film', () => {
+  const words = wordsOf('survivor-guilly')
+
+  it('tells the real rules: the winning tribe is immune, and the lowest scorer on a losing one is chopped', () => {
+    expect(words).toContain('NO VOTE. | JUST THE CHOP.')
+    expect(words).toContain('The winning tribe | is immune')
+    expect(words).toContain('The lowest scorer on | a losing tribe is out')
+  })
+
+  it('leaves out what a season can do without, and never counts its finalists', () => {
+    expect(words).not.toMatch(/gauntlet|swap|final (two|three)|finalist|\bweek/i)
+  })
+
+  it('previews its own wordless loop on the create page, not the Guilly clip', () => {
+    const tile = LEAGUE_TYPE_MEDIA.survivor_guillotine!
+    expect(print(tile.video!)).not.toBe(print(LEAGUE_TYPE_MEDIA.guillotine!.video!))
+    expect(statSync(publicFile(tile.poster!)).size).toBeGreaterThan(10_000)
+    const loop = readFileSync(root('scripts/media/league-intros/survivor-guilly.html'), 'utf8').match(/function sceneTile[\s\S]*?\n}/)![0]
+    expect(loop).not.toMatch(/headline\(|line\(/)
+  })
+})
+
+describe('the draft films', () => {
+  it.each(['snake', 'linear', 'auto', 'offline'])('%s has its own film and still', (type) => {
+    const others = ['snake', 'linear', 'auto', 'offline'].filter((other) => other !== type)
+    const film = resolveDraftIntroVideoUrl(type)!
+    for (const other of others) expect(print(film)).not.toBe(print(resolveDraftIntroVideoUrl(other)!))
+    expect(statSync(publicFile(film)).size).toBeLessThan(2_000_000)
+    expect(statSync(publicFile(resolveDraftIntroPosterUrl(type)!)).size).toBeGreaterThan(20_000)
+  })
+
+  it('snake plays one film at both of its addresses', () => {
+    expect(resolveDraftIntroVideoUrl('snake')).not.toBe(resolveDraftSelectionVideoUrl('snake'))
+    expect(print(resolveDraftIntroVideoUrl('snake')!)).toBe(print(resolveDraftSelectionVideoUrl('snake')))
+  })
+
+  it('names no sport: a draft film plays for all seven', () => {
+    const page = readFileSync(root('scripts/media/league-intros/draft.html'), 'utf8')
+    const code = page.slice(page.indexOf('<script>'))
+    expect(code).toContain('The computer drafts for every team')
+    expect(code.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')).not.toMatch(/football|basketball|baseball|hockey|soccer|\bAI\b/i)
   })
 })

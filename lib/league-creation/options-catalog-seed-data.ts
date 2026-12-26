@@ -125,8 +125,8 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
       id: 'survivor_guillotine',
       title: 'Survivor Guilly',
       subtitle: 'Tribes, idols and weekly chops',
-      introVideoUrl: '/league-type-guillotine-intro.mp4',
-      introPosterUrl: '/league-type-guillotine.png',
+      introVideoUrl: '/league-type-survivor-guilly-intro.mp4',
+      introPosterUrl: '/media/league-intros/survivor-guilly-poster.jpg',
     },
     {
       // A Redraft or Keeper league with a crown: the King scores a weekly bonus until he is dethroned,
