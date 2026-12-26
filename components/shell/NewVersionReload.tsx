@@ -2,7 +2,14 @@
 
 import { useEffect, useRef } from "react"
 import { usePathname } from "next/navigation"
-import { checkForNewVersionNow, isNewVersionReady, primeDeployBaseline, subscribeNewVersionReady } from "@/lib/core-app/deployGuard"
+import {
+  checkForNewVersionNow,
+  holdRefreshesDuring,
+  isNewVersionReady,
+  markPageReloading,
+  primeDeployBaseline,
+  subscribeNewVersionReady,
+} from "@/lib/core-app/deployGuard"
 import { showUpdateBanner } from "@/lib/core-app/chunkLoadRecovery"
 import { musicBus } from "@/components/app-music/musicBus"
 import { hasUnsavedWork } from "@/lib/core-app/unsavedWork"
@@ -113,6 +120,7 @@ export function NewVersionReload() {
       for (const el of typed) if (!el.isConnected) typed.delete(el)
       if (wouldLoseTyping(typed)) return
       reloading = true
+      markPageReloading()
       window.location.reload()
     }
 
@@ -152,6 +160,7 @@ export function NewVersionReload() {
         return
       }
       reloading = true
+      markPageReloading()
       window.location.reload()
     }
 
@@ -163,11 +172,12 @@ export function NewVersionReload() {
       }
       const awayFor = hiddenAt === null ? 0 : Date.now() - hiddenAt
       hiddenAt = null
-      if (awayFor >= RESUME_AFTER_MS) void checkOnResume()
+      // The page's own poller refreshes on this same event: it waits for the answer (deployGuard).
+      if (awayFor >= RESUME_AFTER_MS) holdRefreshesDuring(checkOnResume())
     }
 
     const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) void checkOnResume()
+      if (event.persisted) holdRefreshesDuring(checkOnResume())
     }
 
     document.addEventListener("input", onInput, true)
