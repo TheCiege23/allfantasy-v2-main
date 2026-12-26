@@ -14,6 +14,7 @@ import {
   normalizeTeamCode,
   type TeamCodeNormalization,
 } from '@/lib/team-abbrev'
+import { tidyPlayerName } from '@/lib/player-match/displayNameCasing'
 import { apiChain } from '@/lib/workers/api-chain'
 import {
   collapseSeedsByIdentity,
@@ -988,7 +989,7 @@ export async function runSportsDataImporter(options?: {
         return [{
           id: seed.id,
           sport,
-          name: seed.name.slice(0, 128),
+          name: tidyPlayerName(seed.name, sport).slice(0, 128),
           team: assertTeamCodeFits(seed.team) ?? 'FA',
           position: (seed.position || 'FLEX').slice(0, 32),
           stats: asRecord(stats) ?? {},

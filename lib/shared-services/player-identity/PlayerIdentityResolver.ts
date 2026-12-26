@@ -3,6 +3,7 @@ import { declaredRollingInsightsIds } from '@/lib/player-identity/declaredRollin
 import { identitySleeperColumn } from '@/lib/player-identity/identityMapSleeperColumn'
 import { prisma } from '@/lib/prisma'
 import { getTeamInfo, normalizePlayerName, normalizePositionForSport } from '@/lib/team-abbrev'
+import { tidyPlayerName } from '@/lib/player-match/displayNameCasing'
 import { relatedFirstNames } from '@/lib/player-identity/nflFantraxIdentityPlan'
 import { getProviderCapability } from './ProviderAdapters'
 import { defaultResolutionCache, type InMemoryResolutionCache } from './ResolutionCache'
@@ -77,7 +78,7 @@ export function normalizePlayerNameForResolution(name: string | null | undefined
 function toCanonicalPlayer(row: PlayerIdentityMapRow): CanonicalPlayer {
   return {
     canonicalPlayerId: row.id,
-    canonicalName: row.canonicalName,
+    canonicalName: tidyPlayerName(row.canonicalName, row.sport),
     normalizedName: row.normalizedName,
     position: row.position,
     team: row.currentTeam,

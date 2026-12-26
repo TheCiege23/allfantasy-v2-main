@@ -1,6 +1,7 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { tidyPlayerName } from '@/lib/player-match/displayNameCasing'
 import { resolveSleeperRosterPlayers } from './resolveSleeperRosterPlayers'
 import { crosswalkToSleeperIds } from '@/lib/core-app/rosterIdCrosswalk'
 import { lookupProviderIdentityNames } from '@/lib/core-app/providerIdentityNames'
@@ -110,16 +111,13 @@ const EMPTY: RosterPlayerIdentity = {
  * A registry name as a reader expects to see it.
  *
  * The registry stores some names title-cased word by word, so production showed "Jaxon Smith-njigba" and
- * "James Cook Iii" (2026-11-20). Only two things are changed, both unambiguous: the letter after a hyphen is
- * capitalised, and a trailing generational numeral (II to V) is upper-cased. Nothing else is touched - a name
- * that is already right comes back unchanged, and no spelling is guessed.
+ * "James Cook Iii" (2026-11-20). The letter after a hyphen is capitalised, and `tidyPlayerName` repairs the
+ * rest. A name that is already right comes back unchanged.
  */
 export function tidyRegistryName(raw: string | null | undefined): string | null {
   const name = String(raw ?? '').trim()
   if (!name) return null
-  return name
-    .replace(/-(\p{Ll})/gu, (_, letter: string) => `-${letter.toUpperCase()}`)
-    .replace(/ (Ii|Iii|Iv|V)$/u, (_, numeral: string) => ` ${numeral.toUpperCase()}`)
+  return tidyPlayerName(name).replace(/-(\p{Ll})/gu, (_, letter: string) => `-${letter.toUpperCase()}`)
 }
 
 function cleanIds(rawIds: readonly unknown[]): string[] {
