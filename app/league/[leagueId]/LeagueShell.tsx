@@ -234,6 +234,7 @@ import { BestBallTab } from './tabs/BestBallTab'
 import { GuillotineTab } from './tabs/GuillotineTab'
 import { ImportedGuillyTab } from './tabs/ImportedGuillyTab'
 import { guillyTabKind } from '@/lib/guillotine/importedGuillyView'
+import { isBestBallLeagueRow } from '@/lib/core-app/leagueBestBall'
 import { leagueWithoutOpponentsTab, withoutScheduleTab, withZombieScheduleTab } from '@/lib/league/scheduleTabAvailability'
 import { ImportedGuillyChopCard } from '@/components/league/ImportedGuillyChopCard'
 import { DynastyHome } from './tabs/DynastyHome'
@@ -1541,6 +1542,8 @@ export function LeagueShell({
         name: league.name ?? null,
         status: selectedLeague.status ?? null,
         settings: league.settings,
+        bestBall: isBestBallLeagueRow(league),
+        guillotine: guillyTab != null,
       }
   /** Set when the viewer could not switch this import to AllFantasy, so "What's next?" says who can instead. */
   const switchOnlyBy = importedWhatsNext

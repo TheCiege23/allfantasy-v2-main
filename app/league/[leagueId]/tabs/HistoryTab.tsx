@@ -321,10 +321,12 @@ export function HistoryTab({ league }: HistoryTabProps) {
             const sorted = [...(recs as { rank?: number; wins?: number; pointsFor?: number; managerName?: string }[])].sort(
               (a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || (b.wins ?? 0) - (a.wins ?? 0),
             )
-            const mostPts = sorted.reduce(
+            const topScorer = sorted.reduce(
               (best, cur) => ((cur.pointsFor ?? 0) > (best?.pointsFor ?? 0) ? cur : best),
               sorted[0],
             )
+            // No points on record is not a scoring title: a season being played read "Most points: … (0.0 pts)".
+            const mostPts = (topScorer?.pointsFor ?? 0) > 0 ? topScorer : null
             const accent = getSeasonAccent(index)
             const showRecap = seasonIsComplete(s.status) || (Number(league.season) === s.season && seasonIsComplete(league.status))
               || recapParam === s.season

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { draftMayBeReseated, holdersOfDraftedPlayers, restoreDraftTeams, settledDraftSlots, storedDraftNeedsTeams } from '@/lib/league-import/sleeper/draftTeams'
+import { DRAFT_TEAMS_RULE, draftMayBeReseated, holdersOfDraftedPlayers, restoreDraftTeams, settledDraftSlots, storedDraftNeedsTeams } from '@/lib/league-import/sleeper/draftTeams'
 
 /**
  * Six teams, five rounds. Teams 4, 5 and 6 were drafted by people who are gone, and Sleeper has dealt their slots round:
@@ -60,6 +60,28 @@ describe('restoreDraftTeams', () => {
     expect(teamsOfSlot(restore({ heldBy }), 4)).toEqual(['4'])
   })
 
+  /*
+   * The commissioner drafted slot 3 for team 3 and now runs team 5, whose own drafter is gone. Sleeper moved slot 3 with
+   * him. Real: a best ball Guilly league's 2024 draft put his 15 picks on team 2 and left team 2's 15 with no team.
+   */
+  const moved = rosters.map((r) => ({ ...r, owner_id: ({ 1: 'a', 2: 'b', 5: 'c' } as Record<number, string>)[r.roster_id] ?? null }))
+  const followed = picks.map((p) => ({ ...p, roster_id: ({ 1: 1, 2: 2, 3: 5, 4: 3, 5: 4, 6: 6 } as Record<number, number>)[p.draft_slot]! }))
+
+  it('🛑 lets week 1 overrule a drafter who now runs another team', () => {
+    expect(settledDraftSlots(order, moved).get(3)).toBe('5')
+    const out = restore({ rosters: moved, picks: followed })
+    for (const slot of [1, 2, 3, 4, 5, 6]) expect(teamsOfSlot(out, slot).map(String), `slot ${slot}`).toEqual([String(slot)])
+    expect(out.find((p) => p.player_id === 's3r1')).toMatchObject({ roster_id: '3', provider_roster_id: 5 })
+  })
+
+  it('⚠ and needs nearly all of the slot\'s players on that one team to do it', () => {
+    // Three of five on another team is a couple of trades, and two known players are not enough to say anything.
+    const traded = new Map(holdersOfDraftedPlayers(week1, rosters)).set('s1r1', '4').set('s1r2', '4').set('s1r3', '4')
+    expect(teamsOfSlot(restore({ heldBy: traded }), 1)).toEqual([1])
+    const barely = new Map([...holdersOfDraftedPlayers(week1, moved)].filter(([player]) => !player.startsWith('s3') || player === 's3r1' || player === 's3r2'))
+    expect(teamsOfSlot(restore({ rosters: moved, picks: followed, heldBy: barely }), 3)).toEqual([5])
+  })
+
   it('gives the last slot to the last team when nothing says otherwise', () => {
     const heldBy = new Map([...holdersOfDraftedPlayers(week1, rosters)].filter(([player]) => !player.startsWith('s6')))
     expect(teamsOfSlot(restore({ heldBy }), 6)).toEqual(['6'])
@@ -87,7 +109,9 @@ describe('storedDraftNeedsTeams', () => {
   const archiveDraft = { status: 'complete', draftOrder: order, observedSeasonRosters: rosters }
   it('is a finished draft with teams its drafters left, not checked yet', () => {
     expect(storedDraftNeedsTeams({ archiveDraft })).toBe(true)
-    expect(storedDraftNeedsTeams({ archiveDraft: { ...archiveDraft, teamsRestored: true } })).toBe(false)
+    expect(storedDraftNeedsTeams({ archiveDraft: { ...archiveDraft, teamsRestored: DRAFT_TEAMS_RULE } })).toBe(false)
+    // Checked by the first version of the rules, which trusted every drafter who still ran a team: read once more.
+    expect(storedDraftNeedsTeams({ archiveDraft: { ...archiveDraft, teamsRestored: true } })).toBe(true)
     expect(storedDraftNeedsTeams({ archiveDraft: { ...archiveDraft, status: 'drafting' } })).toBe(false)
     expect(storedDraftNeedsTeams({ selectionRosterId: '4' })).toBe(false)
     expect(storedDraftNeedsTeams(null)).toBe(false)

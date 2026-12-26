@@ -98,10 +98,13 @@ export async function materializeRedraftSeasonForImportedLeague(
   const existing = await prisma.redraftSeason.findUnique({
     where: { leagueId_season: { leagueId, season: seasonYear } },
   })
-  // Re-imports skip creation. Fill empty portraits without replacing a manager's custom image.
+  // Re-imports skip creation. Fill empty portraits and "Unknown" names without replacing what a manager set.
   if (existing) {
     await fillMissingRosterAvatars(leagueId, existing.id).catch((error) => {
       console.warn('[import] Could not fill missing roster images', leagueId, error)
+    })
+    await nameUnknownSeasonRosters(leagueId, existing.id).catch((error) => {
+      console.warn('[import] Could not name every season roster', leagueId, error)
     })
   }
   if (existing && !fantraxPeriodSeason) {
@@ -280,6 +283,52 @@ export async function materializeRedraftSeasonForImportedLeague(
   return { seasonId: season.id, created: !existing, rosterCount: rosters.length, ...(players ? { players } : {}) }
 }
 
+/** Season roster owner key → that team's value. Null for a key two teams share. */
+function byOwnerKey<T extends { id: string; platformUserId: string | null; claimedByUserId: string | null }, V>(
+  teams: readonly T[],
+  value: (team: T) => V | null,
+): Map<string, V | null> {
+  const out = new Map<string, V | null>()
+  for (const team of teams) {
+    // A claimed roster may still be keyed by its original source manager, or by the team's own row.
+    for (const id of new Set([team.claimedByUserId, team.platformUserId, team.id])) {
+      if (id) out.set(id, out.has(id) ? null : value(team))
+    }
+  }
+  return out
+}
+
+/** What an importer calls a team its provider sent without an owner. */
+const UNKNOWN_NAME = 'Unknown'
+
+/**
+ * A season roster still called "Unknown" takes its team's name once the team has one.
+ *
+ * WHY. The season rows are named once, when the season is created. A manager who had already left was "Unknown" then, and
+ * the sync that later names the team (sleeper/departedGuillyManagers.ts) writes the team row only: a real best ball
+ * Guilly league had 18 named teams and 9 season rosters still reading "Unknown" (2026-12-25).
+ */
+async function nameUnknownSeasonRosters(leagueId: string, seasonId: string) {
+  const nameless = await prisma.redraftRoster.findMany({
+    where: { leagueId, seasonId, teamName: UNKNOWN_NAME },
+    select: { id: true, ownerId: true },
+  })
+  if (!nameless.length) return
+  const teams = await prisma.leagueTeam.findMany({
+    where: { leagueId },
+    select: { id: true, platformUserId: true, claimedByUserId: true, teamName: true, ownerName: true },
+  })
+  const names = byOwnerKey(teams, (team) => {
+    const teamName = team.teamName?.trim()
+    return teamName && teamName !== UNKNOWN_NAME ? { teamName, ownerName: team.ownerName?.trim() || teamName } : null
+  })
+  for (const { id, ownerId } of nameless) {
+    const name = names.get(ownerId)
+    // `teamName` again in the filter: a name somebody set in the meantime is never replaced.
+    if (name) await prisma.redraftRoster.updateMany({ where: { id, leagueId, seasonId, teamName: UNKNOWN_NAME }, data: name })
+  }
+}
+
 async function fillMissingRosterAvatars(leagueId: string, seasonId: string) {
   const missing = await prisma.redraftRoster.findMany({
     where: { leagueId, seasonId, OR: [{ avatarUrl: null }, { avatarUrl: '' }] },
@@ -290,13 +339,7 @@ async function fillMissingRosterAvatars(leagueId: string, seasonId: string) {
     where: { leagueId },
     select: { id: true, platformUserId: true, claimedByUserId: true, avatarUrl: true },
   })
-  const images = new Map<string, string | null>()
-  for (const team of teams) {
-    // A claimed roster may still be keyed by its original source manager, or by the team's own row.
-    for (const id of new Set([team.claimedByUserId, team.platformUserId, team.id])) {
-      if (id) images.set(id, images.has(id) ? null : team.avatarUrl?.trim() || null)
-    }
-  }
+  const images = byOwnerKey(teams, (team) => team.avatarUrl?.trim() || null)
   for (const { id, ownerId } of missing) {
     const avatarUrl = images.get(ownerId)
     if (!avatarUrl) continue

@@ -217,7 +217,7 @@
 .gsb-queue-spot { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 10px 6px 12px; border-radius: 14px; text-align: center; }
 .gsb-queue-face { width: clamp(48px, 13cqi, 84px); height: auto; margin-bottom: 6px; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, .35)); }
 .gsb-queue-spot strong { display: -webkit-box; overflow: hidden; width: 100%; color: var(--gsb-text); font: 700 14px/1.25 var(--gsb-mono); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.gsb-queue-spot em { padding: 1px 8px; border-radius: 99px; background: var(--gsb-accent); color: #1a0703; font: 700 12px/1.4 var(--gsb-mono); }
+.gsb-queue-spot em { padding: 1px 8px; border-radius: 99px; background: var(--gsb-accent); color: var(--accent-ink, #1a0703); font: 700 12px/1.4 var(--gsb-mono); }
 .gsb-queue-spot b { color: var(--gsb-text); font: 400 clamp(19px, 4cqi, 28px)/1.15 var(--gsb-display); font-variant-numeric: tabular-nums; }
 .gsb-queue-spot small { color: var(--gsb-muted); font: 600 12px/1.3 var(--gsb-mono); }
 .gsb-queue-spot[data-blade] { background: linear-gradient(180deg, color-mix(in srgb, var(--gsb-bad) 8%, transparent), color-mix(in srgb, var(--gsb-bad) 24%, transparent)); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--gsb-bad) 70%, transparent); }

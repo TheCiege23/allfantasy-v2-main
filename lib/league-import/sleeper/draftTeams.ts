@@ -14,6 +14,11 @@
  * leftover team that held most of its players, after the draft's own pick trades. Same leagues: 150 of 157 against the
  * moves, and when a known slot was hidden and matched this way, 2,064 of 2,148 right, 7 wrong, the rest left open.
  *
+ * 🛑 A DRAFTER WHO STILL RUNS A TEAM MAY NOT RUN THE ONE HE DRAFTED. A commissioner drafted team 5 and later took over
+ * team 2; Sleeper moved his slot with him, so his 15 picks were saved under team 2 and team 2's own 15 under nobody (a
+ * real best ball Guilly league, 2024, found 2026-12-25). So week 1 also overrules a slot its drafter seems to settle, when
+ * nearly all of its players were on one other team (`overruledSlots`).
+ *
  * ⚠ A SLOT NOTHING SETTLES GETS NO TEAM. A blank is honest; the re-dealt team is wrong about nine times in ten.
  *
  * Pure. The week 1 read is the caller's (./SleeperHistoricalDraftSyncService.ts).
@@ -56,10 +61,17 @@ export function draftMayBeReseated(draftOrder: unknown, rosters: readonly unknow
   return Object.keys(record(draftOrder)).length > 0 && rosters.length - settledDraftSlots(draftOrder, rosters).size >= 2
 }
 
-/** A stored pick carrying its draft's snapshot (./draftArchiveMetadata.ts), from a finished draft never checked for this. */
+/**
+ * Which version of these rules a board was checked with, stored as `archiveDraft.teamsRestored`. Raise it when a change
+ * here can put a pick on a different team: boards checked by an older version are then read once more. (Version 1 was
+ * stored as `true`; it trusted every drafter who still ran a team.)
+ */
+export const DRAFT_TEAMS_RULE = 2
+
+/** A stored pick carrying its draft's snapshot (./draftArchiveMetadata.ts), from a finished draft these rules never checked. */
 export function storedDraftNeedsTeams(metadata: unknown): boolean {
   const draft = record(record(metadata).archiveDraft)
-  return draft.status === 'complete' && draft.teamsRestored !== true && Array.isArray(draft.observedSeasonRosters)
+  return draft.status === 'complete' && draft.teamsRestored !== DRAFT_TEAMS_RULE && Array.isArray(draft.observedSeasonRosters)
     && draftMayBeReseated(draft.draftOrder, draft.observedSeasonRosters)
 }
 
@@ -79,10 +91,13 @@ export function holdersOfDraftedPlayers(firstWeek: readonly unknown[], rosters: 
 
 /** A contradiction needs this many players: three rookies traded before week 1 prove nothing. */
 const CONTRADICTION_FLOOR = 5
+/** ...and nearly all of the slot's players on one other team, to overrule a slot whose drafter still runs a team. */
+const OVERRULE_SHARE = 0.8
 
 /**
  * The picks with the team that really made them. A pick whose team changes keeps Sleeper's answer as `provider_roster_id`,
- * and one no evidence settles has `roster_id: null` beside it. Picks of settled slots come back untouched.
+ * and one no evidence settles has `roster_id: null` beside it. Picks of settled slots come back untouched, unless week 1
+ * overrules the slot.
  */
 export function restoreDraftTeams<P>(args: {
   draftOrder: unknown
@@ -91,15 +106,11 @@ export function restoreDraftTeams<P>(args: {
   tradedPicks: readonly unknown[]
   heldBy: ReadonlyMap<string, string>
 }): P[] {
-  const settled = settledDraftSlots(args.draftOrder, args.rosters)
-  const taken = new Set(settled.values())
-  const teams = args.rosters.flatMap((r) => text(record(r).roster_id) ?? []).filter((team) => !taken.has(team))
-
   const drafted = new Map<number, Array<{ round: number; player: string }>>()
   for (const raw of args.picks) {
     const pick = record(raw)
     const slot = Number(pick.draft_slot)
-    if (!Number.isInteger(slot) || slot < 1 || settled.has(slot)) continue
+    if (!Number.isInteger(slot) || slot < 1) continue
     drafted.set(slot, [...(drafted.get(slot) ?? []), { round: Number(pick.round), player: String(pick.player_id ?? '') }])
   }
 
@@ -119,7 +130,22 @@ export function restoreDraftTeams<P>(args: {
     return { share: known.length ? found / known.length : 0, known: known.length }
   }
 
-  const slots = [...drafted.keys()]
+  const everyTeam = args.rosters.flatMap((r) => text(record(r).roster_id) ?? [])
+  const settled = settledDraftSlots(args.draftOrder, args.rosters)
+  // `overruledSlots`: the drafter runs another team now, so his slot and that team go back with the rest.
+  for (const [slot, team] of [...settled]) {
+    if (!drafted.has(slot)) continue
+    const overruled = everyTeam.some((other) => {
+      if (other === team) return false
+      const { share, known } = fit(slot, other)
+      return share >= OVERRULE_SHARE && known >= CONTRADICTION_FLOOR
+    })
+    if (overruled) settled.delete(slot)
+  }
+  const taken = new Set(settled.values())
+  const teams = everyTeam.filter((team) => !taken.has(team))
+
+  const slots = [...drafted.keys()].filter((slot) => !settled.has(slot))
   const shares = new Map(slots.map((slot) => [slot, new Map(teams.map((team) => [team, fit(slot, team).share]))]))
   const teamOf = new Map<number, string>()
   for (const slot of slots) {
@@ -139,7 +165,7 @@ export function restoreDraftTeams<P>(args: {
   return args.picks.map((raw) => {
     const pick = record(raw)
     const slot = Number(pick.draft_slot)
-    if (!drafted.has(slot)) return raw
+    if (!drafted.has(slot) || settled.has(slot)) return raw
     const team = teamOf.get(slot)
     const roster = team ? picker(team, Number(pick.round)) : null
     return roster === text(pick.roster_id) ? raw : ({ ...pick, roster_id: roster, provider_roster_id: pick.roster_id ?? null } as P)
