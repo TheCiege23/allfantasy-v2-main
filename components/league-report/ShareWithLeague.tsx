@@ -1,7 +1,8 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useState } from 'react'
 
+import { useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { ACQUISITION } from '@/lib/analytics/eventNames'
 import { messagesFor } from '@/lib/i18n/messages'
 import { sharedReportMessages } from '@/lib/i18n/shared-report-copy'
@@ -30,7 +31,7 @@ export function ShareWithLeague({ leagueId, leagueName, lang }: { leagueId: stri
   const m = messagesFor(sharedReportMessages, lang)
   const [url, setUrl] = useState<string | null>(null)
   const [copy, setCopy] = useState<'idle' | 'done' | 'failed'>('idle')
-  const fieldId = useId()
+  const fieldId = useHydrationSafeId()
   const path = sharedReportPath(leagueId, lang)
   const text = m.shareText(leagueName)
 
