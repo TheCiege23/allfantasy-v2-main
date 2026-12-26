@@ -14,7 +14,7 @@ import { authOptions } from '@/lib/auth'
 import { canAccessLeagueDraft } from '@/lib/live-draft-engine/auth'
 import { prisma } from '@/lib/prisma'
 import { validateDraftRoundsFitRoster } from '@/lib/live-draft-engine/RosterFitValidation'
-import { getDraftVariantSettings, updateDraftVariantSettings } from '@/lib/draft-defaults/DraftVariantSettingsHub'
+import { getDraftVariantSettings, loadStartupDraftChoice, updateDraftVariantSettings } from '@/lib/draft-defaults/DraftVariantSettingsHub'
 import { sanitizeRoundList } from '@/lib/draft-defaults/draftRoundList'
 import { devyDraftMayListNoRounds, readStartupCollegeDraft } from '@/lib/draft-defaults/startupCollegeDraft'
 import { draftFormatKeyForLeague, getSettingsTabDraftTypesForFormat, isAutoAuction, isDraftExecutionMode, isDraftTypeAllowedOnSettingsTab, leagueSettingsDraftTypeFor, type DraftExecutionMode } from '@/lib/draft-types/draftTypeRegistry'
@@ -154,7 +154,7 @@ export async function GET(
     const lotteryRestriction = await legacyDraftLotteryRestriction(leagueId)
     const providerStatus = getProviderStatus()
 
-    const [lsRow, leagueMeta, draftSessionStatus, computedRounds, viewerHasSub, draftPlaylist] = await Promise.all([
+    const [lsRow, leagueMeta, draftSessionStatus, computedRounds, viewerHasSub, draftPlaylist, startupDrafts] = await Promise.all([
       prisma.leagueSettings.findUnique({
         where: { leagueId },
         select: {
@@ -169,6 +169,8 @@ export async function GET(
       // The commissioner's draft playlist rides on this poll so a change reaches every member's room (2026-11-17).
       // undefined on a failed read: the key is left out and the room keeps what it has.
       readLeagueDraftPlaylist(leagueId).catch(() => undefined),
+      // Devy / C2C before the startup draft: two drafts or one, and how long each choice is. No other league reads anything here.
+      variant.sessionVariant?.startupDraftMode ? loadStartupDraftChoice(leagueId).catch(() => null) : null,
     ])
     const teams = await loadDraftOrderTeams(leagueId, lsRow?.draftOrderSlots ?? null, leagueMeta?.leagueSize ?? null).catch(() => [])
 
@@ -271,6 +273,7 @@ export async function GET(
       cpuAutoPickEnabled: lsRow?.cpuAutoPick ?? (variant.config?.autopick_behavior !== 'skip'),
       draftOrderLocked: lsRow?.draftOrderLocked ?? false,
       computedRounds,
+      startupDrafts,
       hasAfCommissionerSub: viewerHasSub,
     })
     res.headers.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=60')

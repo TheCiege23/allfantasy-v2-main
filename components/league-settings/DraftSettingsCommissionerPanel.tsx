@@ -41,6 +41,7 @@ import { startsAtScheduledTimeRegardlessOfAutostart } from '@/lib/draft/redraftS
 import { MAX_PICK_TIMER_RULES, normalizePickTimerRules, type PickTimerRule } from '@/lib/draft-order/pickTimer'
 import { YOUTUBE_STATIONS } from '@/lib/draft-music/youtube'
 import { isAutoAuction, isDraftExecutionMode, type DraftExecutionMode } from '@/lib/draft-types/draftTypeRegistry'
+import type { StartupDraftChoice } from '@/lib/draft-defaults/startupCollegeDraft'
 import { SettingsSaveRow } from '@/components/league-settings/home/SettingsSaveRow'
 
 // ---------------------------------------------------------------------------
@@ -59,8 +60,9 @@ interface DraftTeamSlot {
 
 interface ComputedRounds {
   rounds: number
-  rosterSpots: number
-  countsTaxiAndDevy: boolean
+  /** The roster spots this draft fills, not every spot the roster has. */
+  spots: number
+  taxi: 'drafted' | 'not_drafted' | null
 }
 
 type T = (key: string) => string
@@ -150,6 +152,13 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
    */
   const savedRounds = useRef<number | null>(null)
   const [timerRules, setTimerRules] = useState<PickTimerRule[]>([])
+  /*
+   * Devy and C2C, before the startup draft: two drafts (pro, then college) or one merged draft. Null for every other
+   * league and once the draft has a pick. The server resizes the draft when the choice changes, so that save sends no
+   * round count of its own.
+   */
+  const [startupDrafts, setStartupDrafts] = useState<StartupDraftChoice | null>(null)
+  const [mergeDrafts, setMergeDrafts] = useState(false)
 
   // Custom timer editor (AF Commissioner)
   const [customOpen, setCustomOpen] = useState(false)
@@ -202,6 +211,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
     autostart: useHydrationSafeId(), slowPause: useHydrationSafeId(), cpu: useHydrationSafeId(), rookieAuto: useHydrationSafeId(), timer: useHydrationSafeId(),
     draftType: useHydrationSafeId(), rounds: useHydrationSafeId(), fillInfo: useHydrationSafeId(), customAmount: useHydrationSafeId(), customUnit: useHydrationSafeId(),
     randomizeCount: useHydrationSafeId(), chosenBy: useHydrationSafeId(), shuffleLog: useHydrationSafeId(), mode: useHydrationSafeId(),
+    mergeDrafts: useHydrationSafeId(),
   }
 
   const flash = useCallback((msg: string) => {
@@ -239,11 +249,17 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
     if (Array.isArray(data.teams)) setTeams(data.teams)
     setOrderLocked(Boolean(data.draftOrderLocked))
     const cr = data.computedRounds
-    setComputedRounds(cr && typeof cr.rounds === 'number' ? { rounds: cr.rounds, rosterSpots: cr.rosterSpots, countsTaxiAndDevy: Boolean(cr.countsTaxiAndDevy) } : null)
+    setComputedRounds(cr && typeof cr.rounds === 'number' ? { rounds: cr.rounds, spots: cr.draftedSpots ?? cr.rosterSpots, taxi: cr.taxi ?? null } : null)
+    // A roster with no college spots has one draft whichever way the switch points, so there is no choice to show.
+    const choice: StartupDraftChoice | null = data.startupDrafts?.separate?.college > 0 ? data.startupDrafts : null
+    setStartupDrafts(choice)
+    setMergeDrafts(choice?.mode === 'merged')
   }, [])
 
   const loadSettings = useCallback(async () => {
     const r = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/draft/settings`, { cache: 'no-store' })
+    // A failed refresh must not blank the settings already on screen.
+    if (r.ok === false) throw new Error('draft settings did not load')
     const data = await r.json()
     applySettings(data ?? {})
   }, [leagueId, applySettings])
@@ -323,6 +339,16 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
   const pauseAllowed = slowDraftPauseAllowed(timerSeconds)
   // The draft's own count. Without AF Commissioner the only other count is the roster's, and only on purpose.
   const effectiveRounds = rounds
+  const switchingDrafts = startupDrafts != null && mergeDrafts !== (startupDrafts.mode === 'merged')
+  const chosenStartup = startupDrafts && (mergeDrafts ? startupDrafts.merged : startupDrafts.separate)
+  const roundsAfterSave = switchingDrafts && chosenStartup ? chosenStartup.rounds : rounds
+  // A clock change or a reversal needs a round that exists before the save and after it.
+  const lastRuleRound = Math.min(rounds, roundsAfterSave)
+  const onMergeDrafts = (on: boolean) => {
+    setMergeDrafts(on)
+    // The switch decides the length: a round count picked but not saved yet goes back to the draft's own.
+    if (savedRounds.current != null) setRounds(savedRounds.current)
+  }
 
   // Save all settings
   const saveSettings = useCallback(async () => {
@@ -340,12 +366,14 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
         slowDraftPauseFrom,
         slowDraftPauseTo,
         // Rules past the last round can never apply; an auction has a bid timer, not a pick clock.
-        timer_rules: draftType === 'auction' ? [] : timerRules.filter((r) => r.fromRound <= effectiveRounds),
+        timer_rules: draftType === 'auction' ? [] : timerRules.filter((r) => r.fromRound <= lastRuleRound),
       }
       if (effectiveRounds !== savedRounds.current) payload.rounds = effectiveRounds
-      const wantReversal = draftType === 'snake' && reversalRound != null && reversalRound <= effectiveRounds ? reversalRound : null
+      const wantReversal = draftType === 'snake' && reversalRound != null && reversalRound <= lastRuleRound ? reversalRound : null
       if (draftStatus === 'pre_draft' && wantReversal !== savedReversal.current) payload.reversal_round = wantReversal
       if (draftStatus === 'pre_draft' && executionMode !== savedMode.current) payload.executionMode = executionMode
+      const wantStartup = switchingDrafts ? (mergeDrafts ? 'merged' : 'separate') : null
+      if (wantStartup) payload.sessionVariant = { startupDraftMode: wantStartup }
       if (draftDate) {
         const instant = wallClockToUtc(draftDate, draftTime || '19:30', leagueTimezone)
         if (instant) payload.draftDate = instant.toISOString()
@@ -361,12 +389,21 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
       if (typeof d?.config?.rounds === 'number') { setRounds(d.config.rounds); savedRounds.current = d.config.rounds }
       else if ('rounds' in payload) savedRounds.current = effectiveRounds
       if ('reversal_round' in payload) savedReversal.current = wantReversal
-      flash(t('lsEd.dr.saved'))
       if ('executionMode' in payload) savedMode.current = executionMode
+      if (wantStartup) {
+        const mode = d?.variantSettings?.sessionVariant?.startupDraftMode ?? null
+        setStartupDrafts((cur) => (cur && mode ? { ...cur, mode } : null))
+        // The draft has a new length, and what is measured against it (the roster's own count) moved with it.
+        await loadSettings().catch(() => {})
+        // The first pick can land while this screen is open; the server then leaves the draft as it is.
+        if (mode !== wantStartup) { setError(t('lsEd.dr.v2.mergeDraftsTooLate')); return }
+      }
+      flash(t('lsEd.dr.saved'))
     } catch { setError(t('lsEd.requestFailed')) }
     finally { setSaving(false) }
   }, [leagueId, draftType, effectiveRounds, timerSeconds, cpuAutoPickEnabled, autostartEnabled, slowDraftPauseEnabled, pauseAllowed,
-    slowDraftPauseFrom, slowDraftPauseTo, draftDate, draftTime, leagueTimezone, flash, t, timerRules, reversalRound, draftStatus, executionMode])
+    slowDraftPauseFrom, slowDraftPauseTo, draftDate, draftTime, leagueTimezone, flash, t, timerRules, reversalRound, draftStatus, executionMode,
+    lastRuleRound, switchingDrafts, mergeDrafts, loadSettings])
 
   // Randomize draft order — once for everyone, 1–100 times for AF Commissioner (posted to chat).
   // The server shuffles and saves; the panel then shows every pass it made, then the final order.
@@ -611,7 +648,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
 
         {draftType !== 'auction' && (
           <RoundRulesFields
-            t={t} ro={ro} hasSub={hasSub} rounds={effectiveRounds} snake={draftType === 'snake'} baseSeconds={timerSeconds}
+            t={t} ro={ro} hasSub={hasSub} rounds={lastRuleRound} snake={draftType === 'snake'} baseSeconds={timerSeconds}
             reversalRound={reversalRound} onReversalRound={setReversalRound} reversalLocked={draftStatus !== 'pre_draft'}
             rules={timerRules} onRules={setTimerRules}
           />
@@ -645,7 +682,20 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
           <p className="af-ls-eyebrow">{t('lsEd.dr.v2.rounds')}</p>
           {hasSub && <span className="rounded-full border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-bold text-amber-300">{t('lsEd.dr.v2.afBadge')}</span>}
         </div>
-        {hasSub && !ro ? (
+        {chosenStartup && (
+          <div data-testid="draft-merge-drafts">
+            <ToggleRow
+              id={ids.mergeDrafts} label={t('lsEd.dr.v2.mergeDrafts')}
+              description={fill(t(mergeDrafts ? 'lsEd.dr.v2.mergeDraftsOn' : 'lsEd.dr.v2.mergeDraftsOff'), { n: chosenStartup.college })}
+              enabled={mergeDrafts} onChange={onMergeDrafts} disabled={ro || saving}
+            />
+          </div>
+        )}
+        {switchingDrafts ? (
+          <p className="text-[15px] font-semibold text-white" aria-live="polite" data-testid="draft-rounds-after-save">
+            {fill(t('lsEd.dr.v2.roundsAfterSave'), { rounds: roundsAfterSave })}
+          </p>
+        ) : hasSub && !ro ? (
           <>
             <SelectRow
               id={ids.rounds}
@@ -656,7 +706,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
             {computedRounds && (
               <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                 <p className="min-w-0 text-[12px] text-white/50">
-                  {fill(t('lsEd.dr.v2.roundsComputed'), { rounds: computedRounds.rounds, spots: computedRounds.rosterSpots })}
+                  {fill(t('lsEd.dr.v2.roundsComputed'), { rounds: computedRounds.rounds, spots: computedRounds.spots })}
                 </p>
                 {rounds !== computedRounds.rounds && (
                   <button type="button" onClick={() => setRounds(computedRounds.rounds)}
@@ -666,16 +716,16 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
                 )}
               </div>
             )}
-            <p className="text-[11px] text-white/40">{t('lsEd.dr.v2.roundsOverride')}</p>
+            <p className="text-[12px] text-white/40">{t('lsEd.dr.v2.roundsOverride')}</p>
           </>
         ) : (
           <>
             {/* The draft's own count. When the roster no longer matches it, both numbers, and one button to match. */}
             <p className="text-[15px] font-semibold text-white" data-testid="draft-rounds-readonly">
               {computedRounds && rounds === computedRounds.rounds
-                ? fill(t('lsEd.dr.v2.roundsComputed'), { rounds: computedRounds.rounds, spots: computedRounds.rosterSpots })
+                ? fill(t('lsEd.dr.v2.roundsComputed'), { rounds: computedRounds.rounds, spots: computedRounds.spots })
                 : computedRounds
-                  ? fill(t('lsEd.dr.v2.roundsMismatch'), { rounds, spots: computedRounds.rosterSpots })
+                  ? fill(t('lsEd.dr.v2.roundsMismatch'), { rounds, spots: computedRounds.spots })
                   : fill(t('lsEd.dr.v2.roundsSavedOnly'), { rounds })}
             </p>
             {computedRounds && rounds !== computedRounds.rounds && !ro ? (
@@ -685,8 +735,8 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
               </button>
             ) : null}
             {computedRounds && (
-              <p className="text-[11px] text-white/40">
-                {computedRounds.countsTaxiAndDevy ? t('lsEd.dr.v2.roundsNoteTaxi') : t('lsEd.dr.v2.roundsNote')}
+              <p className="text-[12px] text-white/40">
+                {t(computedRounds.taxi === 'drafted' ? 'lsEd.dr.v2.roundsNoteTaxi' : computedRounds.taxi ? 'lsEd.dr.v2.roundsNoteNoTaxi' : 'lsEd.dr.v2.roundsNote')}
               </p>
             )}
           </>
@@ -698,24 +748,29 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
         <p className="af-ls-eyebrow">{t('draft.draftOrder')}</p>
         {isCommissioner && (
           <div className="space-y-2">
-            <div className="flex min-w-0 flex-wrap gap-2">
-              <div className="flex min-w-[9rem] flex-1 items-stretch gap-1">
-                <button type="button" onClick={fillEmptySlotsWithCi} disabled={saving}
+            {/*
+              * Each control asks for its room with a flex basis, not a min-width: the page's touch rule sets every button's
+              * min-width to 44px, which let Randomize shrink beside Fill on a phone until both labels were cut. Now they
+              * take a row each when both do not fit, and a label wraps before it is ever cut.
+              */}
+            <div className="flex min-w-0 flex-wrap gap-2" data-testid="draft-order-actions">
+              <div className="flex min-w-0 flex-1 basis-52 items-stretch gap-1">
+                <button type="button" onClick={fillEmptySlotsWithCi} disabled={saving} style={{ minHeight: 44 }}
                   className="flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg bg-violet-600/80 px-3 py-2 text-[13px] font-semibold text-white hover:bg-violet-600 disabled:opacity-50 transition"
                   title={t('lsEd.dr.v2.fillCiTitle')}>
                   <Sparkles className="h-4 w-4 shrink-0" aria-hidden />
-                  <span className="truncate">{t('lsEd.dr.v2.fillCi')}</span>
+                  <span className="min-w-0 leading-tight">{t('lsEd.dr.v2.fillCi')}</span>
                 </button>
                 <button type="button" onClick={() => setFillInfoOpen((o) => !o)}
                   aria-expanded={fillInfoOpen} aria-controls={ids.fillInfo} aria-label={t('lsEd.dr.v2.fillCiInfoLabel')}
-                  className="flex shrink-0 items-center justify-center rounded-lg border border-white/15 text-white/60 hover:text-white transition">
+                  className="flex w-11 shrink-0 items-center justify-center rounded-lg border border-white/15 text-white/60 hover:text-white transition">
                   <Info className="h-4 w-4" aria-hidden />
                 </button>
               </div>
-              <button type="button" onClick={onRandomizeClick} disabled={saving || orderLocked}
-                className="flex min-w-[9rem] flex-1 items-center justify-center gap-1.5 rounded-lg bg-cyan-600/80 px-3 py-2 text-[13px] font-semibold text-white hover:bg-cyan-600 disabled:opacity-50 transition">
+              <button type="button" onClick={onRandomizeClick} disabled={saving || orderLocked} style={{ minHeight: 44 }}
+                className="flex min-w-0 flex-1 basis-40 items-center justify-center gap-1.5 rounded-lg bg-cyan-600/80 px-3 py-2 text-[13px] font-semibold text-white hover:bg-cyan-600 disabled:opacity-50 transition">
                 <Shuffle className="h-4 w-4 shrink-0" aria-hidden />
-                <span className="truncate">
+                <span className="min-w-0 leading-tight">
                   {hasSub && Number(randomizeCount) > 1 ? fill(t('lsEd.dr.v2.randomizeNButton'), { n: randomizeCount }) : t('draft.randomize')}
                 </span>
               </button>
@@ -1154,7 +1209,7 @@ function ToggleRow({ id, label, description, enabled, onChange, disabled }: {
     <div className="flex min-w-0 items-center justify-between gap-3 py-1">
       <div className="min-w-0 flex-1">
         <p id={idPart(id, 'label')} className="text-[13px] font-semibold text-white/90">{label}</p>
-        <p id={idPart(id, 'desc')} className="mt-0.5 text-[11px] leading-snug text-white/40">{description}</p>
+        <p id={idPart(id, 'desc')} className="mt-0.5 text-[12px] leading-snug text-white/40">{description}</p>
       </div>
       <SettingsSwitch checked={enabled} onChange={onChange} disabled={disabled} labelledBy={idPart(id, 'label')} describedBy={idPart(id, 'desc')} />
     </div>

@@ -20,7 +20,13 @@ import {
 import { startupTaxiExtraRounds } from '@/lib/taxi/startupTaxiRounds'
 import { readStartupCollegeDraft, supportsSeparateStartupDrafts } from '@/lib/draft-defaults/startupCollegeDraft'
 
-export type ComputedDraftRounds = DraftRoundsBreakdown & { countsTaxiAndDevy: boolean }
+export type ComputedDraftRounds = DraftRoundsBreakdown & {
+  countsTaxiAndDevy: boolean
+  /** The roster spots this draft fills. `rosterSpots` also counts what it does not: taxi, and the other draft's side of a two-draft startup. */
+  draftedSpots: number
+  /** Whether the roster's taxi spots are among `draftedSpots`. Null when it has none. */
+  taxi: 'drafted' | 'not_drafted' | null
+}
 
 /** The pro and college seats a startup draft fills, from the league's saved roster. Null when it cannot be read. */
 export async function loadStartupDraftSeats(leagueId: string): Promise<StartupDraftSeats | null> {
@@ -79,12 +85,19 @@ export async function getComputedDraftRounds(leagueId: string): Promise<Computed
    * (dynasty simulation, 2026-11-08). Same cap here, so both paths agree.
    */
   // Plus one round per taxi spot when the commissioner counts taxi spots as startup rounds (lib/taxi/startupTaxiRounds.ts).
+  const taxiSlots = startupTaxiSlotCount(payload.template.slots)
   const taxiRounds = countsTaxiAndDevy
-    ? startupTaxiExtraRounds({ settings: league.settings, leagueType: league.leagueType, isDynasty: league.isDynasty, taxiSlots: startupTaxiSlotCount(payload.template.slots) })
+    ? startupTaxiExtraRounds({ settings: league.settings, leagueType: league.leagueType, isDynasty: league.isDynasty, taxiSlots })
     : 0
   const capacity = startupCapacity(league, String(payload.sport ?? ''), payload.template.slots)
   const rounds = countsTaxiAndDevy
     ? Math.max(1, Math.min(breakdown.rounds, capacity + taxiRounds))
     : breakdown.rounds
-  return { ...breakdown, rounds, countsTaxiAndDevy }
+  return {
+    ...breakdown,
+    rounds,
+    countsTaxiAndDevy,
+    draftedSpots: countsTaxiAndDevy ? Math.min(breakdown.rosterSpots, capacity + taxiRounds) : breakdown.rosterSpots,
+    taxi: taxiSlots < 1 ? null : taxiRounds > 0 ? 'drafted' : 'not_drafted',
+  }
 }
