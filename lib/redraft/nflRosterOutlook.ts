@@ -34,30 +34,59 @@ export type NflRosterOutlookArgs = {
 
 const RANKS_TTL_MS = 30 * 60_000
 const OFF_SEASON_TYPES = ['pre', 'preseason', 'post', 'postseason']
-const ranksCache = new Map<string, { at: number; ranks: Map<string, OpponentRank> }>()
+const ranksCache = new Map<string, { at: number; ranks: Promise<Map<string, OpponentRank>> }>()
 
-/** Every defense's rank against every position, from the season's games before `week`. Cached 30 min. */
-export async function loadDefenseVsPositionRanks(db: Pick<Db, '$queryRaw'>, season: number, week: number, now = Date.now()): Promise<Map<string, OpponentRank>> {
+/**
+ * Every defense's rank against every position, from the season's games before `week`. Cached 30 min.
+ *
+ * 🛑 THE READ IS SHARED WHILE IT RUNS, NOT ONLY ONCE IT HAS FINISHED (2026-12-26). The home page prices four matchups
+ * at once, and with only finished answers kept, all four ran this query together: 2.4 s each on average in production
+ * and 7.5 s at worst, on the first visit after a restart or a quiet half hour. A failed read is dropped at once.
+ */
+export function loadDefenseVsPositionRanks(db: Pick<Db, '$queryRaw'>, season: number, week: number, now = Date.now()): Promise<Map<string, OpponentRank>> {
   const key = `${season}:${week}`
   const hit = ranksCache.get(key)
   if (hit && now - hit.at < RANKS_TTL_MS) return hit.ranks
+  const ranks = readDefenseVsPositionRanks(db, season, week).catch((error: unknown) => {
+    if (ranksCache.get(key)?.ranks === ranks) ranksCache.delete(key)
+    throw error
+  })
+  ranksCache.set(key, { at: now, ranks })
+  return ranks
+}
+
+/**
+ * ⚠ ONE WEEK AT A TIME, SO THE INDEX IS USED — the same reason as `nflSpecialistRates.ts`: asked for the season in one
+ * go, Postgres reads the whole 1 GB table (111,000 pages from disk) for these 33,000 rows.
+ */
+export function pointsAllowedSql(season: number, week: number): Prisma.Sql {
   // A stored player row is keyed "NFL:<id>"; a game line carries the bare id.
-  const rows = await db.$queryRaw<Array<{ defense: string | null; position: string | null; week: number; points: number | null }>>(Prisma.sql`
+  return Prisma.sql`
     select upper(g.opponent) as defense, upper(p.position) as position, g."weekOrRound" as week, sum(g."fantasyPoints")::float8 as points
-    from player_game_stats g
+    from generate_series(
+      (select min("weekOrRound") from player_game_stats where "sportType" = 'NFL' and season = ${season}),
+      ${week - 1}::int
+    ) as season_week(week)
+    cross join lateral (
+      select "playerId", opponent, "weekOrRound", "fantasyPoints"
+      from player_game_stats
+      where "sportType" = 'NFL' and season = ${season} and "weekOrRound" = season_week.week and opponent is not null
+      offset 0
+    ) g
     join sports_players p on p.id = 'NFL:' || g."playerId" and p.sport = 'NFL'
-    where g."sportType" = 'NFL' and g.season = ${season} and g."weekOrRound" < ${week}
-      and g.opponent is not null and upper(p.position) in ('QB', 'RB', 'WR', 'TE', 'K')
-    group by 1, 2, 3`)
+    where upper(p.position) in ('QB', 'RB', 'WR', 'TE', 'K')
+    group by 1, 2, 3`
+}
+
+async function readDefenseVsPositionRanks(db: Pick<Db, '$queryRaw'>, season: number, week: number): Promise<Map<string, OpponentRank>> {
+  const rows = await db.$queryRaw<Array<{ defense: string | null; position: string | null; week: number; points: number | null }>>(pointsAllowedSql(season, week))
   const allowed: AllowedRow[] = []
   for (const r of rows) {
     const defense = normalizeTeamAbbrev(r.defense)
     if (!defense || !getTeamInfo(defense) || !r.position || r.points == null) continue
     allowed.push({ defense, position: r.position, week: Number(r.week), points: Number(r.points) })
   }
-  const ranks = rankDefensesVsPosition(allowed)
-  ranksCache.set(key, { at: now, ranks })
-  return ranks
+  return rankDefensesVsPosition(allowed)
 }
 
 const byeCache = new Map<number, { at: number; byes: Map<string, number> }>()
