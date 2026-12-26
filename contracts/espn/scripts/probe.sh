@@ -23,6 +23,7 @@
 #   ./probe.sh summary NCAAB <espn_event_id>
 #   ./probe.sh scoreboard NCAAB <YYYYMMDD>
 #   ./probe.sh scoreboard <NBA|NFL> <YYYYMMDD[-YYYYMMDD]>
+#   ./probe.sh standings NCAAF
 #
 # Examples:
 #   ./probe.sh teams  NCAAB
@@ -60,6 +61,11 @@ case "$SPORT" in
     SPORT_PATH="hockey/nhl"
     ;;
   NCAAB) SPORT_PATH="basketball/mens-college-basketball" ;;
+  NCAAF)
+    # standings: the W-L record behind lib/standings/espnStandings.ts (GAPS ST-01, 2026-12-26).
+    case "$ENDPOINT" in standings) ;; *) echo "NCAAF currently supports standings capture only" >&2; exit 2 ;; esac
+    SPORT_PATH="football/college-football"
+    ;;
   NFL)
     # scoreboard: the postseason rounds behind NFL playoff bracket pools (lib/playoffs/nflPlayoffs.ts).
     # fantasy-league / fantasy-communication: the ESPN fantasy football import (2026-11-08).
@@ -142,6 +148,15 @@ case "$ENDPOINT" in
     QS="event=${TEAM_ID}"
     NAME="summary.${SPORT}.event${TEAM_ID}"
     ;;
+  standings)
+    # 🛑 Under /apis/v2, NOT the /apis/site/v2 every other call here uses. No params: this is
+    # byte-for-byte the request lib/standings/espnStandings.ts makes for football every four hours.
+    if [[ "$SPORT" != "NCAAF" ]]; then echo "usage: probe.sh standings NCAAF" >&2; exit 2; fi
+    BASE_URL="https://site.web.api.espn.com/apis/v2/sports"
+    PATH_SEG="/${SPORT_PATH}/standings"
+    QS=""
+    NAME="standings.${SPORT}"
+    ;;
   teams)
     # `limit` is required in practice: the default page is short. The value is recorded
     # in ENDPOINTS.yaml with the count it actually returned.
@@ -160,7 +175,7 @@ case "$ENDPOINT" in
     NAME="roster.${SPORT}.team${TEAM_ID}"
     ;;
   *)
-    echo "ERROR: unknown endpoint '${ENDPOINT}'. Known: teams, roster, fantasy-league, fantasy-matchup, fantasy-communication, summary, scoreboard. See ENDPOINTS.yaml." >&2
+    echo "ERROR: unknown endpoint '${ENDPOINT}'. Known: teams, roster, fantasy-league, fantasy-matchup, fantasy-communication, summary, scoreboard, standings. See ENDPOINTS.yaml." >&2
     exit 1
     ;;
 esac
