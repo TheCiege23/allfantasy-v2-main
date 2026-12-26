@@ -25,6 +25,11 @@ describe('buildRedraftSeasonTrack', () => {
     expect(t.markers.find(m => m.id === 'championship')!.state).toBe('upcoming')
   })
 
+  it('a deadline and playoffs already behind us are listed before "now"', () => {
+    const t = buildRedraftSeasonTrack({ currentWeek: 16, playoffStartWeek: 15, tradeDeadlineWeek: 12, draftComplete: true })
+    expect(t.markers.map(m => m.label)).toEqual(['Draft ✓', 'Trade deadline · Wk 12', 'Playoffs · Wk 15', 'Week 16 · now'])
+  })
+
   it('no season length: no "of N", no fill, no championship, and nothing positioned', () => {
     const t = buildRedraftSeasonTrack({ currentWeek: 4, playoffStartWeek: 19, tradeDeadlineWeek: 16, draftComplete: true })
     expect(t.weekLabel).toBe('Week 4')

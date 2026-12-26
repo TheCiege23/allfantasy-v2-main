@@ -47,6 +47,7 @@
 import 'server-only'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { tidyPlayerName } from '@/lib/player-match/displayNameCasing'
 import { normalizePlayerName } from '@/lib/team-abbrev'
 
 export type NcaafIdentityWidenResult = {
@@ -167,7 +168,7 @@ export function planWidening(
     const key = identityKey(normalized, team)
     if (!byKey.has(key)) {
       byKey.set(key, {
-        canonicalName: row.name.trim(),
+        canonicalName: tidyPlayerName(row.name.trim(), 'NCAAF'),
         normalizedName: normalized,
         team,
         position: row.position?.trim() || null,
