@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react"
 import type { AdminEmailAudience, AdminEmailStatus } from "@/lib/admin-dashboard/AdminEmailCenterService"
 import { parseManualRecipientInput } from "@/lib/admin-dashboard/parseManualRecipients"
+import { MARKETING_REPLY_TO } from "@/lib/email/marketingLayout"
+import { WIN_BACK_DRAFT } from "@/lib/email/winBackDraft"
 
 /**
  * 29a — the email segments panel.
@@ -204,6 +206,20 @@ export function EmailSegmentsPanel({ status }: { status: AdminEmailStatus }) {
           </label>
         ) : null}
 
+        {audience === "never_imported" ? (
+          <button
+            type="button"
+            onClick={() => {
+              setSubject(WIN_BACK_DRAFT.subject)
+              setBody(WIN_BACK_DRAFT.body)
+              setResult(null)
+            }}
+            className="mt-3 min-h-[44px] w-full rounded-xl border border-white/15 px-3 py-2 text-xs font-black text-white/90 hover:bg-white/10 sm:w-auto"
+          >
+            Fill in the win-back email
+          </button>
+        ) : null}
+
         <label className="mt-3 block">
           <span className="mb-1 block text-[11px] text-white/50">Subject</span>
           <input
@@ -226,6 +242,10 @@ export function EmailSegmentsPanel({ status }: { status: AdminEmailStatus }) {
             placeholder="Plain text. Kept under 8,000 characters."
             className="w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-sm text-white placeholder:text-white/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           />
+          <span className="mt-1 block text-[11px] text-white/60">
+            For a button, put [Button text](https://link) on its own line. The unsubscribe link and mailing address are
+            added for you, and replies go to {MARKETING_REPLY_TO}.
+          </span>
         </label>
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
