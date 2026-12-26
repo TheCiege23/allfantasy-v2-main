@@ -13,6 +13,7 @@ import { getPlanPresentations, getMonthlyPriceRange } from '@/lib/monetization/p
 import { LandingStoreBadges } from '@/components/core-app/screens/LandingStoreBadges'
 import { LandingAlertCard } from '@/components/core-app/screens/LandingAlertCard'
 import { LandingPlayerCheck } from '@/components/core-app/screens/LandingPlayerCheck'
+import { LandingReportExample, LandingReportForm } from '@/components/league-report/LandingReportHero'
 import { LaunchBanner } from '@/components/launch/LaunchBanner'
 import { HolidaySaleStrip } from '@/components/launch/HolidaySaleStrip'
 import { injuryCoverageFor } from '@/lib/injuries/injuryReadPort'
@@ -156,7 +157,7 @@ export function LandingV4({
     : { href: '/signup', label: c.nav.getStarted }
 
   /*
-   * The hero's "Get lineup alerts": a stranger signs up tagged `from=alerts` (the signup page
+   * The player check's "Get lineup alerts": a stranger signs up tagged `from=alerts` (the signup page
    * matches its headline to it) and lands on the player finder, where their leagues appear.
    */
   /*
@@ -164,7 +165,7 @@ export function LandingV4({
    * instead of the player finder this link promises (UX audit, 2026-12-04).
    */
   const alertsSignupHref = '/signup?from=alerts&callbackUrl=%2Fcore%2Fplayers'
-  const heroCta = signedIn
+  const alertsCta = signedIn
     ? { href: '/core/players', label: c.hero.check.gateCtaSignedIn }
     : { href: alertsSignupHref, label: c.hero.ctaPrimary }
 
@@ -269,7 +270,7 @@ export function LandingV4({
         </div>
       </nav>
 
-      {/* ── Hero: one question, answered before signup ─────────────── */}
+      {/* ── Hero: one question and one action, answered before signup (2026-12-25) ── */}
       <header className="af-lp-hero af-lp-hero--check">
         <HeroCrest text={text} />
         <div className="af-lp-hero-text">
@@ -279,8 +280,34 @@ export function LandingV4({
           */}
           <span className="aft-kicker">{c.commish.label}</span>
           <h1 className="af-lp-h1" data-testid="landing-hero-headline">
-            {text.headline} <em>{text.tonight}</em>
+            {text.survive} <em>{text.offseason}</em>
           </h1>
+          <p className="af-lp-sub">{text.reportLead}</p>
+          <LandingReportForm lang={lang} />
+        </div>
+        <LandingReportExample lang={lang} />
+      </header>
+
+      {/*
+        ── Launch banner ──────────────────────────────────────────────
+        ⚠ BELOW THE HERO, NOT ABOVE IT — moved 2026-09-29. On a 390px phone it filled the top half
+        of the first screen with a pricing note about a product nobody had described yet.
+      */}
+      {/* Holiday sales only (lib/monetization/holidaySale.ts); renders nothing otherwise. */}
+      <div className="af-lp-sale-wrap">
+        <HolidaySaleStrip surface="landing" />
+      </div>
+
+      {launch ? (
+        <LaunchBanner startsAt={launch.startsAt} lang={lang} signedIn={signedIn} founding={launch.founding} />
+      ) : null}
+
+      {/* ── Who's starting tonight? The hero until 2026-12-25; the same check, one section down. ── */}
+      <section className="af-lp-tonight" id="tonight" aria-labelledby="af-lp-tonight-h2">
+        <div className="af-lp-hero-text">
+          <h2 className="af-lp-commish-h2" id="af-lp-tonight-h2">
+            {text.headline} <em>{text.tonight}</em>
+          </h2>
           <p className="af-lp-sub"><strong>{text.heroLead}</strong> {c.hero.sub}</p>
           <LandingPlayerCheck
             copy={c.hero.check}
@@ -293,8 +320,8 @@ export function LandingV4({
           />
           <div className="af-lp-hero-cta-line">
             {signedIn ? null : <span className="af-lp-hero-free">{c.hero.freeNote}</span>}
-            <Link href={heroCta.href} className="af-lp-hero-link" data-testid="landing-hero-primary">
-              {heroCta.label} →
+            <Link href={alertsCta.href} className="af-lp-hero-link" data-testid="landing-alerts-primary">
+              {alertsCta.label} →
             </Link>
           </div>
           <LandingStoreBadges page="landing" copy={c.hero.stores} lang={lang} />
@@ -307,21 +334,7 @@ export function LandingV4({
           statusOut={c.hero.statusOut}
           statusQuestionable={c.hero.statusQuestionable}
         />
-      </header>
-
-      {/*
-        ── Launch banner ──────────────────────────────────────────────
-        ⚠ BELOW THE HERO, NOT ABOVE IT — moved 2026-09-29. On a 390px phone it filled the top half
-        of the first screen with a pricing note about a product nobody had described yet.
-      */}
-      {/* Black Friday → Cyber Monday only (lib/monetization/holidaySale.ts); renders nothing otherwise. */}
-      <div className="af-lp-sale-wrap">
-        <HolidaySaleStrip surface="landing" />
-      </div>
-
-      {launch ? (
-        <LaunchBanner startsAt={launch.startsAt} lang={lang} signedIn={signedIn} founding={launch.founding} />
-      ) : null}
+      </section>
 
       <HomeTour key={lang} text={text} platforms={getLandingLivePlatformNames()} />
       {/* ── For commissioners ───────────────────────────────────────── */}

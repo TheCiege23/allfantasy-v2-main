@@ -65,7 +65,7 @@ describe('the Commissioner Update note', () => {
 const L = 'app/api/commissioner/leagues/[leagueId]'
 const WRITERS = [
   'app/api/c2c/settings/route.ts', 'app/api/devy/route.ts', `${L}/division-settings/route.ts`, `${L}/dues/route.ts`, `${L}/renew/route.ts`,
-  `${L}/rookie-draft-order/live/route.ts`, `${L}/rookie-draft-order/route.ts`, `${L}/roster-settings/route.ts`,
+  `${L}/rookie-draft-order/live/route.ts`, `${L}/rookie-draft-order/route.ts`, 'lib/roster-engine/saveCommissionerRoster.ts',
 ]
 
 describe('every note has its Spanish words', () => {

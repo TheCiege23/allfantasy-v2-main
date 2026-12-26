@@ -4,6 +4,7 @@
  * College football defaults: K in redraft (team defense optional and off — none exists to draft), 2 WR, Superflex optional, IDP optional.
  */
 
+import { newIdpLeagueSlots } from '@/lib/idp/idpLineup'
 import { FOOTBALL_FIXED_IDP_SLOTS, type RosterSlotDef } from '@/lib/nfl-roster/NflRosterTemplates'
 export type { RosterSlotDef }
 export type NcaafRosterTemplate = { key: string; label: string; leagueTypes: string[]; slots: Record<string, number>; description: string }
@@ -67,8 +68,9 @@ export const NCAAF_ROSTER_TEMPLATES: NcaafRosterTemplate[] = [
     slots: { QB: 1, RB: 2, WR: 3, FLEX: 2, BN: 8 } },
   { key: 'superflex', label: 'Superflex', leagueTypes: ['redraft', 'dynasty'], description: 'Superflex variant.',
     slots: { QB: 1, RB: 2, WR: 3, TE: 1, FLEX: 1, SUPERFLEX: 1, BN: 8 } },
-  { key: 'idp', label: 'IDP', leagueTypes: ['redraft', 'dynasty'], description: 'College IDP roster.',
-    slots: { QB: 1, RB: 2, WR: 3, TE: 1, FLEX: 1, DL: 2, LB: 2, DB: 2, IDP_FLEX: 1, BN: 8 } },
+  // What a new college IDP league saves (lib/idp/idpLineup.ts).
+  { key: 'idp', label: 'IDP', leagueTypes: ['idp'], description: 'College IDP roster.',
+    slots: newIdpLeagueSlots('NCAAF', { bench: 8, ir: 1 }) },
   { key: 'guillotine', label: 'Guilly', leagueTypes: ['guillotine'], description: 'Lean guillotine.',
     slots: { QB: 1, RB: 2, WR: 3, TE: 1, FLEX: 1, BN: 5 } },
   { key: 'survivor', label: 'Survivor', leagueTypes: ['survivor'], description: 'Survivor roster.',

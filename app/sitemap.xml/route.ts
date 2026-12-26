@@ -61,6 +61,7 @@ export async function GET() {
      *   mock-draft  serves the sign-in page with a canonical of /login; the public
      *               mock draft lander is /tools/mock-draft-simulator, listed below
      */
+    { path: 'league-health', priority: '0.9', changefreq: 'weekly' },
     { path: 'brackets', priority: '0.9', changefreq: 'weekly' },
     // `world-cup` left 2026-12-17: the page invites people into a tournament that ended in July.
     { path: 'discover/leagues', priority: '0.8', changefreq: 'daily' },

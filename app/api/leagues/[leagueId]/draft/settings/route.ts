@@ -16,7 +16,7 @@ import { prisma } from '@/lib/prisma'
 import { validateDraftRoundsFitRoster } from '@/lib/live-draft-engine/RosterFitValidation'
 import { getDraftVariantSettings, loadStartupDraftChoice, updateDraftVariantSettings } from '@/lib/draft-defaults/DraftVariantSettingsHub'
 import { sanitizeRoundList } from '@/lib/draft-defaults/draftRoundList'
-import { readStartupCollegeDraft } from '@/lib/draft-defaults/startupCollegeDraft'
+import { devyDraftMayListNoRounds, readStartupCollegeDraft } from '@/lib/draft-defaults/startupCollegeDraft'
 import { draftFormatKeyForLeague, getSettingsTabDraftTypesForFormat, isAutoAuction, isDraftExecutionMode, isDraftTypeAllowedOnSettingsTab, leagueSettingsDraftTypeFor, type DraftExecutionMode } from '@/lib/draft-types/draftTypeRegistry'
 import { CURRENT_TEAMS } from '@/lib/leagues/leagueTeamLifecycle'
 import { validateLeagueSettings } from '@/lib/league-settings-validation'
@@ -315,7 +315,7 @@ export async function PATCH(
   // the same way they are on the dedicated settings/draft endpoint.
   const leagueForFormat = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { leagueType: true, leagueVariant: true, timezone: true, leagueSize: true },
+    select: { leagueType: true, leagueVariant: true, sport: true, timezone: true, leagueSize: true },
   })
 
   // AF Commissioner gates: custom pick timers, a manual round count. Resolved once, lazily.
@@ -678,7 +678,7 @@ export async function PATCH(
   const draftSessionRow = await prisma.draftSession.findFirst({
     where: { leagueId },
     orderBy: CURRENT_DRAFT_SESSION_ORDER,
-    select: { id: true, status: true, draftModeLabel: true, draftType: true, rounds: true, auctionBudgetPerTeam: true },
+    select: { id: true, status: true, draftModeLabel: true, draftType: true, rounds: true, auctionBudgetPerTeam: true, devyConfig: true },
   })
   const rookieAuctionProblem = rookieAuctionStructureChangeError(draftSessionRow, { draftType: configPatch.draft_type, rounds: configPatch.rounds, auctionBudgetPerTeam: sessionVariantPatch.auctionBudgetPerTeam })
   if (rookieAuctionProblem) return NextResponse.json({ error: rookieAuctionProblem, code: 'ROOKIE_AUCTION_STRUCTURE_LOCKED' }, { status: 409 })
@@ -729,9 +729,18 @@ export async function PATCH(
   // not the raw body (`[0]` or `["x"]` is non-empty and stores as `[]`). Same normaliser as the draft
   // room's devy / C2C config PATCHes: lib/draft-defaults/draftRoundList.ts.
   const draftRoundCount = typeof configPatch.rounds === 'number' ? configPatch.rounds : current.config?.rounds
+  // 🛑 No `devyRounds` takes any player in any round; an EMPTY list makes every round pro-only. The screens post both as
+  // `[]`, so a draft that may list none is saved with no list unless the save names a round.
+  let devyAnyRound = devyDraftMayListNoRounds(
+    { format: draftFormatKeyForLeague(leagueForFormat), sport: leagueForFormat?.sport },
+    draftSessionRow?.devyConfig,
+  )
   if (sessionVariantPatch.devyConfig && typeof sessionVariantPatch.devyConfig === 'object') {
     const d = sessionVariantPatch.devyConfig as { enabled?: unknown; devyRounds?: unknown }
-    sessionVariantPatch.devyConfig = { enabled: Boolean(d.enabled), devyRounds: sanitizeRoundList(d.devyRounds, draftRoundCount) }
+    const enabled = Boolean(d.enabled)
+    const namesRounds = enabled && Array.isArray(d.devyRounds) && d.devyRounds.length > 0
+    devyAnyRound = devyAnyRound && !namesRounds
+    sessionVariantPatch.devyConfig = devyAnyRound ? { enabled } : { enabled, devyRounds: sanitizeRoundList(d.devyRounds, draftRoundCount) }
   }
   if (sessionVariantPatch.c2cConfig && typeof sessionVariantPatch.c2cConfig === 'object') {
     const c = sessionVariantPatch.c2cConfig as { enabled?: unknown; collegeRounds?: unknown }
@@ -750,6 +759,7 @@ export async function PATCH(
     devyConfig: sessionVariantPatch.devyConfig ?? current.sessionVariant?.devyConfig ?? leagueSettings.devyConfig,
     c2cConfig: sessionVariantPatch.c2cConfig ?? current.sessionVariant?.c2cConfig ?? leagueSettings.c2cConfig,
     college_draft_separate: startupPlan?.mode === 'separate' && startupPlan.status === 'pending',
+    devy_any_round: devyAnyRound,
     devy_slots: leagueSettings.devy_slots ?? leagueSettings.devySlots ?? startupPlan?.collegeRounds ?? null,
     c2c_college_roster_size:
       leagueSettings.c2c_college_roster_size ??

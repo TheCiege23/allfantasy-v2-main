@@ -13,6 +13,7 @@ import { SpecialtyShell } from '@/components/league/specialty/SpecialtyShell'
 import { DevySpecialtyHome, type DevyHomeBlock } from '@/components/league/specialty/devy/DevySpecialtyHome'
 import { DevyPromotionMoment } from '@/components/league/specialty/devy/DevyPromotionMoment'
 import type { DevyStashItem } from '@/lib/devy/devyHomeView'
+import { devyProLeague } from '@/lib/devy/types'
 
 interface DevySummary {
   leagueId: string
@@ -148,6 +149,7 @@ export function DevyHome({ leagueId, isCommissioner, rosterId }: DevyHomeProps) 
 
       <DevyDraftCenter
         leagueId={leagueId}
+        sport={devyProLeague(sport)}
         startupRounds={summary.config.startupVetRounds ?? undefined}
         rookieRounds={summary.config.rookieDraftRounds}
         devyRounds={summary.config.devyDraftRounds}

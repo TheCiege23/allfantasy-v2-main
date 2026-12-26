@@ -33,7 +33,37 @@ export const HOLIDAY_SALE_DEFAULT_STARTS_AT = '2026-11-27T05:00:00.000Z'
 /** Tue 2026-12-01 00:00 America/New_York — i.e. the end of Monday Nov 30, Eastern. */
 export const HOLIDAY_SALE_DEFAULT_ENDS_AT = '2026-12-01T05:00:00.000Z'
 
+/*
+ * The New Year sale: 25% off the first 2 monthly payments. Owner's decision, 2026-12-25, promised by
+ * email to every account that day ("starting Sunday morning, December 27").
+ *
+ *   window   — Sun Dec 27 12:00 AM ET → Sun Jan 3 11:59 PM ET
+ *   plans    — MONTHLY only; yearly plans and token packs keep their regular price
+ *   discount — Stripe coupon, duration "repeating", 2 months, then the regular price
+ *   founding — a founding member keeps their founding coupon instead (saleYieldsToFounding): 20% off
+ *              a year is worth more than 25% off two months, and Checkout takes one discount
+ *
+ *   who      — accounts that have NEVER had a subscription (hasNeverSubscribed: any status, any
+ *              store, a free trial included). Current and past payers pay the regular price.
+ *
+ * Same web-only rule as above. Kill switch: NEXT_PUBLIC_NEW_YEAR_SALE_DISABLED=1. The
+ * NEXT_PUBLIC_HOLIDAY_SALE_* variables belong to Black Friday and do not touch it.
+ */
+export const NEW_YEAR_SALE_PERCENT_OFF = 25
+export const NEW_YEAR_SALE_MONTHS = 2
+/** Sun 2026-12-27 00:00 America/New_York (EST, UTC−5). */
+export const NEW_YEAR_SALE_STARTS_AT = '2026-12-27T05:00:00.000Z'
+/** Mon 2027-01-04 00:00 America/New_York — i.e. the end of Sunday Jan 3, Eastern. */
+export const NEW_YEAR_SALE_ENDS_AT = '2027-01-04T05:00:00.000Z'
+
+export type HolidaySaleId = 'bf2026' | 'ny2027'
+
 export type HolidaySaleView = {
+  id: HolidaySaleId
+  /** Billing intervals the sale covers. Any other plan sells at its regular price. */
+  intervals: readonly ('month' | 'year')[]
+  /** How many monthly payments are discounted. */
+  monthlyMonths: number
   /** ISO instant the sale started. */
   startsAt: string
   /** ISO instant the sale ends — what the countdown counts to. */
@@ -50,6 +80,7 @@ function defaultEnv(): Env {
     NEXT_PUBLIC_HOLIDAY_SALE_DISABLED: process.env.NEXT_PUBLIC_HOLIDAY_SALE_DISABLED,
     NEXT_PUBLIC_HOLIDAY_SALE_STARTS_AT: process.env.NEXT_PUBLIC_HOLIDAY_SALE_STARTS_AT,
     NEXT_PUBLIC_HOLIDAY_SALE_ENDS_AT: process.env.NEXT_PUBLIC_HOLIDAY_SALE_ENDS_AT,
+    NEXT_PUBLIC_NEW_YEAR_SALE_DISABLED: process.env.NEXT_PUBLIC_NEW_YEAR_SALE_DISABLED,
     VITEST: process.env.VITEST,
     HOLIDAY_SALE_IN_TESTS: process.env.HOLIDAY_SALE_IN_TESTS,
   }
@@ -60,17 +91,37 @@ function instant(raw: string | undefined, fallback: string): number {
   return Number.isFinite(t) ? t : Date.parse(fallback)
 }
 
-/** The sale's window, whether or not it is running now. Null when switched off. */
+function switchedOff(raw: string | undefined): boolean {
+  const off = raw?.trim().toLowerCase()
+  return off === '1' || off === 'true' || off === 'yes'
+}
+
+/** The Black Friday window, whether or not it is running now. Null when switched off. */
 export function holidaySaleWindow(env: Env = defaultEnv()): HolidaySaleView | null {
-  const off = env.NEXT_PUBLIC_HOLIDAY_SALE_DISABLED?.trim().toLowerCase()
-  if (off === '1' || off === 'true' || off === 'yes') return null
+  if (switchedOff(env.NEXT_PUBLIC_HOLIDAY_SALE_DISABLED)) return null
   const start = instant(env.NEXT_PUBLIC_HOLIDAY_SALE_STARTS_AT, HOLIDAY_SALE_DEFAULT_STARTS_AT)
   const end = instant(env.NEXT_PUBLIC_HOLIDAY_SALE_ENDS_AT, HOLIDAY_SALE_DEFAULT_ENDS_AT)
   if (!(end > start)) return null
   return {
+    id: 'bf2026',
+    intervals: ['month', 'year'],
+    monthlyMonths: 12,
     startsAt: new Date(start).toISOString(),
     endsAt: new Date(end).toISOString(),
     percentOff: HOLIDAY_SALE_PERCENT_OFF,
+  }
+}
+
+/** The New Year window, whether or not it is running now. Null when switched off. */
+export function newYearSaleWindow(env: Env = defaultEnv()): HolidaySaleView | null {
+  if (switchedOff(env.NEXT_PUBLIC_NEW_YEAR_SALE_DISABLED)) return null
+  return {
+    id: 'ny2027',
+    intervals: ['month'],
+    monthlyMonths: NEW_YEAR_SALE_MONTHS,
+    startsAt: NEW_YEAR_SALE_STARTS_AT,
+    endsAt: NEW_YEAR_SALE_ENDS_AT,
+    percentOff: NEW_YEAR_SALE_PERCENT_OFF,
   }
 }
 
@@ -84,10 +135,54 @@ export function holidaySaleWindow(env: Env = defaultEnv()): HolidaySaleView | nu
 export function getHolidaySale(now: Date | number = Date.now(), env?: Env): HolidaySaleView | null {
   const e = env ?? defaultEnv()
   if (!env && e.VITEST && e.HOLIDAY_SALE_IN_TESTS !== '1') return null
-  const window = holidaySaleWindow(e)
-  if (!window) return null
   const t = typeof now === 'number' ? now : now.getTime()
-  return t >= Date.parse(window.startsAt) && t < Date.parse(window.endsAt) ? window : null
+  for (const window of [holidaySaleWindow(e), newYearSaleWindow(e)]) {
+    if (window && t >= Date.parse(window.startsAt) && t < Date.parse(window.endsAt)) return window
+  }
+  return null
+}
+
+/** Does the sale change the price of a plan billed on `interval`? */
+export function saleCovers(sale: HolidaySaleView | null, interval: 'month' | 'year'): boolean {
+  return sale !== null && sale.intervals.includes(interval)
+}
+
+/**
+ * True when a founding member's own discount beats this sale, so checkout charges the founding price
+ * and no surface may show them the sale's. Black Friday's 50% beat it; the New Year sale does not.
+ */
+export function saleYieldsToFounding(sale: HolidaySaleView): boolean {
+  return sale.id === 'ny2027'
+}
+
+/** True when only an account that has never subscribed may have this sale. */
+export function saleIsForNewSubscribers(sale: HolidaySaleView): boolean {
+  return sale.id === 'ny2027'
+}
+
+/** What this viewer may be shown: null when checkout would not give them the sale. */
+export function saleForViewer(
+  sale: HolidaySaleView | null,
+  viewer: { foundingMember?: boolean; pastSubscriber?: boolean },
+): HolidaySaleView | null {
+  if (!sale) return null
+  if (viewer.foundingMember && saleYieldsToFounding(sale)) return null
+  if (viewer.pastSubscriber && saleIsForNewSubscribers(sale)) return null
+  return sale
+}
+
+/** The sentence every banner leads with. */
+export function holidaySaleHeadline(sale: HolidaySaleView): string {
+  return sale.id === 'ny2027'
+    ? `${sale.percentOff}% off your first ${sale.monthlyMonths} months`
+    : `${sale.percentOff}% off your first year`
+}
+
+/** Which plans, how it is applied, and when it ends. */
+export function holidaySaleTerms(sale: HolidaySaleView): string {
+  return sale.id === 'ny2027'
+    ? 'Monthly plans, then the regular price. Applied at checkout. Ends Sunday, January 3 at midnight ET.'
+    : 'Any plan, monthly or yearly. Applied at checkout. Ends Monday at midnight ET.'
 }
 
 /**
@@ -124,6 +219,17 @@ export function holidaySaleCouponSpec(
   redeem_by: number
 } {
   const redeemBy = Math.floor(Date.parse(sale.endsAt) / 1000)
+  if (sale.id === 'ny2027') {
+    // Monthly only: a yearly plan never reaches here (saleCovers).
+    return {
+      id: `af_ny2027_${sale.percentOff}pct_monthly${sale.monthlyMonths}`,
+      name: `New Year ${sale.percentOff}% off ${sale.monthlyMonths} months`,
+      percent_off: sale.percentOff,
+      duration: 'repeating',
+      duration_in_months: sale.monthlyMonths,
+      redeem_by: redeemBy,
+    }
+  }
   const base = `af_bf2026_${sale.percentOff}pct`
   return interval === 'year'
     ? {
@@ -143,9 +249,10 @@ export function holidaySaleCouponSpec(
       }
 }
 
-/** "Black Friday" until Saturday, then "Cyber Monday" — the name the banner leads with. */
+/** "Black Friday" until Saturday, then "Cyber Monday", then "New Year Sale" — the banner's tag. */
 export function holidaySaleName(now: Date | number = Date.now()): string {
   const t = typeof now === 'number' ? now : now.getTime()
+  if (t >= Date.parse(NEW_YEAR_SALE_STARTS_AT)) return 'New Year Sale'
   // Sun 2026-11-29 00:00 ET onward reads as the Cyber Monday leg.
   return t >= Date.parse('2026-11-29T05:00:00.000Z') ? 'Cyber Monday' : 'Black Friday'
 }

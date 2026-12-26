@@ -24,6 +24,8 @@ html[data-mode='light'] .af-league-admin :is(input, select, textarea) { color-sc
 .af-league-admin :is([class*='bg-[#0a1228]'], [class*='bg-[#1a1f3a]']) { background-color: var(--surface); }
 .af-league-admin [class*='text-cyan-'] { color: var(--accent); }
 .af-league-admin [class*='text-[#ff'] { color: var(--accent); }
+/* Not the plain white of a violet button's label (LeagueInviteShare): that rule read it as one of the pinks. */
+.af-league-admin [class~='text-[#ffffff]'] { color: #fff; }
 .af-league-admin [class*='border-[#ff3d81]'] { border-color: var(--line2); }
 .af-league-admin [class*='bg-[#ff3d81]'] { background-color: var(--accent-soft); }
 .af-league-admin button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); box-shadow: none; }
@@ -126,7 +128,8 @@ html[data-mode='light'] .af-league-admin.af-settings-dialog .af-ls-mode-tabs .af
 @media (max-width: 767px) {
   .af-league-admin.af-settings-dialog .af-settings-mobile-nav {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    /* Four to a row at most, and fewer where four would cut a label ("Intercambios", "Comisionado"). */
+    grid-template-columns: repeat(auto-fit, minmax(max(81px, (100% - 18px) / 4), 1fr));
     gap: 6px;
     overflow: visible;
     padding: 4px 0 12px;
@@ -151,9 +154,6 @@ html[data-mode='light'] .af-league-admin.af-settings-dialog .af-ls-mode-tabs .af
     color: var(--accent);
     border-color: var(--accent);
   }
-}
-@media (max-width: 359px) {
-  .af-league-admin.af-settings-dialog .af-settings-mobile-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 /* ─── Settings content: nothing may push the dialog sideways at 360–390px ─────────── */
@@ -250,3 +250,53 @@ html[data-mode='light'] .af-league-admin.af-settings-dialog .af-ls-mode-tabs .af
 .af-league-admin :is([class^='bg-[#0d1526]'], [class*=' bg-[#0d1526]']) { background-color: var(--surface); }
 .af-league-admin :is([class^='bg-[#0a1228]'], [class*=' bg-[#0a1228]'], [class^='bg-[#0d1526]'], [class*=' bg-[#0d1526]']):is([class^='rounded-xl'], [class*=' rounded-xl'], [class^='rounded-2xl'], [class*=' rounded-2xl']) { border-radius: 14px; border-color: var(--line); }
 
+/* ─── Light mode: the dark-panel colours the maps above miss (2026-12-25) ──────────
+   Settings has had a light look since 2026-12-05, but it still carries `af-draft-dark`, so the site's own light-mode
+   repairs (app/globals.css) skip it and this sheet is the only one that fixes an old colour here. The maps above turned
+   white text to ink and left some of the dark buttons and panels under it: "Choose leagues" was ink on navy (1.15:1),
+   the picked scoring group pale blue on pale blue (1.14:1). Light mode only; dark is unchanged. The text colours are the
+   ones globals.css gives the same classes. The islands below keep their dark ground, so these rules skip them. */
+:where(html[data-mode='light']) .af-league-admin :is([class^='bg-[#1a2744]'], [class*=' bg-[#1a2744]'], [class^='bg-[#0a1220]'], [class*=' bg-[#0a1220]'], [class^='bg-[#0d1117]'], [class*=' bg-[#0d1117]'], [class^='bg-[#0d1628]'], [class*=' bg-[#0d1628]'], [class^='bg-[#0f1521]'], [class*=' bg-[#0f1521]'], [class^='bg-[#141a24]'], [class*=' bg-[#141a24]'], [class^='bg-[#141c27]'], [class*=' bg-[#141c27]'], [class^='bg-[#0c121b]'], [class*=' bg-[#0c121b]'], [class^='bg-[#050a18]'], [class*=' bg-[#050a18]'], [class^='bg-[#060c18]'], [class*=' bg-[#060c18]'], [class^='bg-[#080a12]'], [class*=' bg-[#080a12]'], [class^='bg-[#0d0f1c]'], [class*=' bg-[#0d0f1c]'], [class^='bg-[#080c14]'], [class*=' bg-[#080c14]'], [class^='bg-[#070a10]'], [class*=' bg-[#070a10]'], [class^='bg-[#060910]'], [class*=' bg-[#060910]'], [class^='bg-[#060a12]'], [class*=' bg-[#060a12]'], [class^='bg-slate-900'], [class*=' bg-slate-900'], [class^='bg-slate-950'], [class*=' bg-slate-950'], [class^='bg-zinc-900'], [class*=' bg-zinc-900'], [class^='bg-neutral-900'], [class*=' bg-neutral-900'], [class^='bg-neutral-950'], [class*=' bg-neutral-950'], [class~='bg-black/15'], [class~='bg-black/35']):not([aria-pressed='true']):not(.fixed):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { background-color: var(--surface2); }
+:where(html[data-mode='light']) .af-league-admin button:is([class^='bg-[#1a2744]'], [class*=' bg-[#1a2744]']):enabled:hover:where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { border-color: var(--accent); }
+:where(html[data-mode='light']) .af-league-admin :is([class^='from-[#0a1628]'], [class*=' from-[#0a1628]'], [class^='from-[#0c1828]'], [class*=' from-[#0c1828]'], [class^='from-emerald-950'], [class*=' from-emerald-950'], [class^='to-[#090c18]'], [class*=' to-[#090c18]']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { background-color: var(--surface2); background-image: none; }
+:where(html[data-mode='light']) .af-league-admin :is([class^='bg-[#2a1d06]'], [class*=' bg-[#2a1d06]']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { background-color: var(--warn-soft); }
+:where(html[data-mode='light']) .af-league-admin :is([class^='bg-[#120a10]'], [class*=' bg-[#120a10]']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { background-color: var(--bad-soft); }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-orange-'], [class*=' text-orange-']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: #9a3412; }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-pink-'], [class*=' text-pink-']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: #9d174d; }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-fuchsia-'], [class*=' text-fuchsia-']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: #86198f; }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-purple-'], [class*=' text-purple-']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: #6b21a8; }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-violet-'], [class*=' text-violet-']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: #5b21b6; }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-indigo-'], [class*=' text-indigo-']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: #3730a3; }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-blue-'], [class*=' text-blue-']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: #1e40af; }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-sky-'], [class*=' text-sky-']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: #075985; }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-teal-'], [class*=' text-teal-']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: #115e59; }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-lime-'], [class*=' text-lime-']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: #3f6212; }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-slate-50'], [class*=' text-slate-50'], [class^='text-slate-100'], [class*=' text-slate-100'], [class^='text-[#e6edf3]'], [class*=' text-[#e6edf3]']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: var(--text); }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-slate-200'], [class*=' text-slate-200'], [class^='text-[#c9cfe0]'], [class*=' text-[#c9cfe0]'], [class~='text-white/95']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: var(--text2); }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-slate-300'], [class*=' text-slate-300'], [class^='text-slate-400'], [class*=' text-slate-400'], [class^='text-[#94a3b8]'], [class*=' text-[#94a3b8]'], [class^='text-[#9fb4c7]'], [class*=' text-[#9fb4c7]'], [class^='text-[#a3b2c2]'], [class*=' text-[#a3b2c2]'], [class^='text-[#74869a]'], [class*=' text-[#74869a]'], [class~='text-white/38']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: var(--muted); }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-[#3fd0e8]'], [class*=' text-[#3fd0e8]']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: var(--accent); }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-[#9fe89a]'], [class*=' text-[#9fe89a]'], [class^='text-[#56d98a]'], [class*=' text-[#56d98a]']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: var(--good); }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-[#fde68a]'], [class*=' text-[#fde68a]']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: var(--warn); }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-[#fda4af]'], [class*=' text-[#fda4af]'], [class^='text-[#f58a85]'], [class*=' text-[#f58a85]']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: var(--bad); }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-[#bae6fd]'], [class*=' text-[#bae6fd]']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: #075985; }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-[#93a7ff]'], [class*=' text-[#93a7ff]'], [class^='text-[#5865F2]'], [class*=' text-[#5865F2]']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: #3730a3; }
+:where(html[data-mode='light']) .af-league-admin :is([class^='text-[#FFB394]'], [class*=' text-[#FFB394]'], [class^='text-[#FFD3C2]'], [class*=' text-[#FFD3C2]']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: #9a3412; }
+:where(html[data-mode='light']) .af-league-admin p[class~='opacity-70']:where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { opacity: .85; }
+/* White stays white on a strong fill; the see-through violet is made solid so it holds the white. */
+:where(html[data-mode='light']) .af-league-admin [class~='text-white']:is(.bg-violet-600, .bg-violet-700, .bg-purple-600, .bg-purple-700, .bg-indigo-600, .bg-indigo-700, .bg-blue-600, .bg-blue-700, .bg-pink-600, .bg-fuchsia-600, .bg-red-600, .bg-red-700, .bg-rose-600, .bg-rose-700, .bg-emerald-700, .bg-emerald-800, .bg-green-700, .bg-teal-700, .bg-teal-800, .bg-sky-700, .bg-cyan-700, .bg-amber-700, .bg-amber-800, .bg-orange-700, [class~='bg-violet-600/80']):where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { color: #fff; }
+:where(html[data-mode='light']) .af-league-admin [class~='bg-violet-600/80']:where(:not(.svk, .svk *, .zombie-renewal-shell, .zombie-renewal-shell *)) { background-color: #7c3aed; }
+
+/* Two panels keep their own dark ground in light mode: the Survivor island and the Zombie renewal screen. The maps at
+   the top of this sheet paint headings in --text and picked options in --accent, and the page hands down light-mode
+   values for both, so the island's headings read 1.1:1 and its picked options 2.2:1. They carry the dark values
+   themselves: af-core.css's, and the hub's, as they already get in dark mode. */
+html[data-mode='light'] .af-league-admin :is(.svk, .zombie-renewal-shell) {
+  color-scheme: dark;
+  --surface: #0b2034; --surface2: #122b41; --line: #28445c; --line2: rgba(255,255,255,.16);
+  --text: #f4f9fc; --text2: #c3cfe4; --muted: #adc2d8; --faint: #98b0ca;
+  --accent: var(--lsh-accent, #22d3ee); --accent-ink: #04202a;
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent); --accent-line: color-mix(in srgb, var(--accent) 38%, transparent);
+  --good: #34d399; --warn: #fbbf24; --bad: #fb5b78;
+  --good-soft: rgba(52,211,153,.12); --warn-soft: rgba(251,191,36,.12); --bad-soft: rgba(251,91,120,.12);
+}
+html[data-mode='light'] .af-league-admin :is(.svk, .zombie-renewal-shell) :is(input, select, textarea) { color-scheme: dark; }

@@ -8,6 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   games: [] as Array<Record<string, unknown>>,
   board: null as null | { season: number; unit: string; rows: Array<{ rosterPlayerId: string; team: string | null; weekly: number | null }> },
+  scores: [] as Array<{ week: number; playerId: string; points: number }>,
+  bestBallRows: [] as Array<Record<string, unknown>>,
 }))
 
 vi.mock('server-only', () => ({}))
@@ -30,8 +32,10 @@ vi.mock('@/lib/prisma', () => ({
         { rosterId: 'rr2', playerId: 'p3', team: 'LAL', slotType: 'starter', position: 'SF' },
       ]),
     },
+    leaguePlayerWeeklyScore: { findMany: vi.fn(async () => h.scores) },
   },
 }))
+vi.mock('@/lib/redraft/bestBallWeekRoster', () => ({ loadBestBallWeekRosterRows: vi.fn(async () => h.bestBallRows) }))
 vi.mock('@/lib/redraft/weekGames', () => ({ readWeekGames: vi.fn(async () => h.games) }))
 vi.mock('@/lib/redraft/weekLineupSlots', () => ({ loadWeekLineups: vi.fn(async () => new Map()), weekSlotType: (p: { slotType: string }) => p.slotType }))
 vi.mock('@/lib/scoring-runtime/canonicalNflRedraftScoringRuntime', () => ({ isNflRedraftScoringStarterSlot: (s: string) => s === 'starter' }))
@@ -51,6 +55,8 @@ beforeEach(() => {
     { rosterPlayerId: 'p2', team: 'LAL', weekly: 40 },
     { rosterPlayerId: 'p3', team: 'LAL', weekly: 30 },
   ] }
+  h.scores = []
+  h.bestBallRows = []
 })
 
 describe('imported', () => {
@@ -71,6 +77,71 @@ describe('imported', () => {
   it('no week, no teams: no outlook', async () => {
     expect(await loadImportedSurvivalOutlook('L', null, ['1'])).toBeNull()
     expect(await loadImportedSurvivalOutlook('L', 6, [])).toBeNull()
+  })
+})
+
+/** Week 16 of a football league: SF has played, BUF and IND have not. */
+const football = () => {
+  h.games = [game('SF', 'CHI', 'final'), game('BUF', 'NE', 'scheduled'), game('IND', 'JAX', 'scheduled')]
+  h.board = { season: 2026, unit: 'fantasy points', rows: [
+    { rosterPlayerId: 'allen', team: 'BUF', weekly: 24 },
+    { rosterPlayerId: 'taylor', team: 'IND', weekly: 16 },
+    { rosterPlayerId: 'kittle', team: 'SF', weekly: 14 },
+    { rosterPlayerId: 'hurt', team: 'BUF', weekly: 30 },
+  ] }
+}
+
+describe('an imported best ball league', () => {
+  const BEST_BALL = { sport: 'NFL', season: 2026, platformLeagueId: 'SLEEPER-1', bestBallMode: true, settings: { roster_positions: ['FLEX', 'SUPER_FLEX', 'BN', 'BN'] } }
+  const playerData = {
+    starters: ['0', '0'], // Sleeper fills these in only as games finish.
+    players: ['allen', 'taylor', 'kittle', 'hurt'],
+    reserve: ['hurt'],
+    player_metadata: { allen: { position: 'QB', team: 'BUF' }, taylor: { position: 'RB', team: 'IND' }, kittle: { position: 'TE', team: 'SF' }, hurt: { position: 'WR', team: 'BUF' } },
+  }
+  const load = async (current?: number) => {
+    const { prisma } = await import('@/lib/prisma')
+    vi.mocked(prisma.league.findUnique).mockResolvedValueOnce(BEST_BALL as never)
+    vi.mocked(prisma.roster.findMany).mockResolvedValueOnce([{ id: 'R1', platformUserId: 'u1', playerData }] as never)
+    return loadImportedSurvivalOutlook('L', 16, ['1'], new Date(), current == null ? {} : { current: new Map([['1', current]]) })
+  }
+
+  it('🛑 empty starter slots are not "done for the week": the whole roster is what is left to play', async () => {
+    football()
+    h.scores = [{ week: 16, playerId: 'kittle', points: 8 }]
+    const o = await load(8)
+    // Finish: Allen 24 + Taylor 16 = 40, with 8 on the board. The player on IR never counts.
+    expect(o?.['1']).toEqual({ playersLeft: 2, starters: 3, gamesLeft: 2, remainingProjection: 32, partial: false })
+    const { prisma } = await import('@/lib/prisma')
+    // Imported scores are stored under the provider's league id.
+    expect(vi.mocked(prisma.leaguePlayerWeeklyScore.findMany).mock.calls.at(-1)?.[0]).toMatchObject({ where: { leagueId: 'SLEEPER-1', seasonYear: 2026, week: { in: [16] } } })
+  })
+
+  it('points on the board with nobody recorded as scoring them: the remainder is unknown, not a guess', async () => {
+    football()
+    expect((await load(41))?.['1']?.remainingProjection).toBeNull()
+  })
+
+  it('a league that stores no lineup slots has no odds', async () => {
+    football()
+    const { prisma } = await import('@/lib/prisma')
+    vi.mocked(prisma.league.findUnique).mockResolvedValueOnce({ ...BEST_BALL, settings: {} } as never)
+    expect(await loadImportedSurvivalOutlook('L', 16, ['1'])).toBeNull()
+  })
+})
+
+describe('a native best ball league', () => {
+  it('🛑 reads every player who can count, not the slots the draft left behind', async () => {
+    football()
+    h.bestBallRows = [
+      { rosterId: 'rr1', playerId: 'allen', team: 'BUF', slotType: 'bench', position: 'QB' },
+      { rosterId: 'rr1', playerId: 'taylor', team: 'IND', slotType: 'bench', position: 'RB' },
+      { rosterId: 'rr1', playerId: 'hurt', team: 'BUF', slotType: 'ir', position: 'WR' },
+    ]
+    const { prisma } = await import('@/lib/prisma')
+    vi.mocked(prisma.league.findUnique).mockResolvedValueOnce({ sport: 'NFL', season: 2026, settings: {}, platform: 'allfantasy', bestBallMode: true, guillotineMode: true } as never)
+    const o = await loadSurvivalOutlook('L', 16)
+    expect(o?.R1).toEqual({ playersLeft: 2, starters: 2, gamesLeft: 2, remainingProjection: 40, partial: false })
   })
 })
 

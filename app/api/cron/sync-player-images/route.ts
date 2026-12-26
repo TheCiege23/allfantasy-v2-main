@@ -524,6 +524,15 @@ const ALL_SPORTS = [
   "NCAAB",
 ] as const;
 
+/**
+ * Sports whose players have a nightly run of their own (cron-schedule.json). `?sport=all` still copies their
+ * logos, then moves on, so on their two nights a week the sport after them gets the time.
+ */
+const OWN_PLAYER_RUN: ReadonlySet<string> = new Set(["NFL", "NCAAF"]);
+
+/** Whether `sport` asks for every sport. A missing one means NFL (`resolveSportList`). */
+const asksForEverySport = (raw: string | null) => raw !== null && ["", "ALL"].includes(raw.trim().toUpperCase());
+
 function rotatedSports(now: Date): string[] {
   const dayOfYear = Math.floor(
     (now.getTime() - Date.UTC(now.getUTCFullYear(), 0, 0)) / 86_400_000,
@@ -548,6 +557,7 @@ export function resolveSportList(
 async function handle(req: NextRequest) {
   const url = new URL(req.url);
   const sports = resolveSportList(url.searchParams.get("sport"));
+  const everySport = asksForEverySport(url.searchParams.get("sport"));
   const scope = (url.searchParams.get("scope") ?? "all").trim().toLowerCase();
   const dryRun = url.searchParams.get("dryRun") === "true";
   const limit = Math.min(
@@ -612,7 +622,13 @@ async function handle(req: NextRequest) {
         timedOut: false,
       };
 
-      if (doPlayers) {
+      // Logos first: they are copied from rows we already hold and take seconds. After the players, who use all
+      // the time there is, they never ran: by 2026-12-25 no NHL, MLB or NCAAF logo had been saved since September.
+      if (doTeams) {
+        teams = await syncTeamLogos(sport, dryRun, deadline);
+      }
+
+      if (doPlayers && !(everySport && OWN_PLAYER_RUN.has(sport))) {
         const canonicalSelect = {
           id: true,
           name: true,
@@ -765,10 +781,6 @@ async function handle(req: NextRequest) {
         }
       }
 
-      if (doTeams) {
-        teams = await syncTeamLogos(sport, dryRun, deadline);
-      }
-
       perSport.push({ sport, players: { fill, refresh }, teams });
     }
 
@@ -788,6 +800,18 @@ async function handle(req: NextRequest) {
     const providerStop = sweep.stopped === "rate_limited" || sweep.stopped === "unavailable" ? sweep.stopped : null;
 
     /*
+     * Running out of time is the design: the bookmark resumes tomorrow and `?sport=all` rotates which sport
+     * leads. It was recorded as `partial` every night, so the alert said nothing. It stays in the warnings;
+     * `partial` now means a source stopped us, or the time went by without a single answer (NFL, 240 seconds
+     * and no photo on four nights of the week to 2026-12-23).
+     */
+    const gotNowhere =
+      (perSport.some((s) => s.players.fill.timedOut || s.players.refresh.timedOut) &&
+        totals.resolved + totals.kept + totals.noPhoto === 0) ||
+      (perSport.some((s) => s.teams.timedOut) && totals.teamLogos === 0);
+    const status = providerStop || gotNowhere ? "partial" as const : "success" as const;
+
+    /*
      * Recorded whether or not any image resolved. A sweep that resolves nothing because every
      * player already has a headshot is a HEALTHY run, so counting it as a non-event would make
      * the probe red exactly when the backfill is complete.
@@ -795,6 +819,7 @@ async function handle(req: NextRequest) {
     await recordSyncJobRun(
       { jobName, jobScope: perSport.map((s) => s.sport).join(",") || undefined, trigger: "cron" },
       {
+        status,
         rowsWritten: totals.resolved + totals.teamLogos,
         rowsSkipped: Math.max(0, sports.length - perSport.length),
         /*

@@ -1,5 +1,6 @@
 'use client'
 
+import { newIdpLeagueSlots } from '@/lib/idp/idpLineup'
 import { useMemo, useState, type ReactNode } from 'react'
 import type { SubPanelContext } from '@/app/league/[leagueId]/components/LeagueSettingsSubPanels'
 import { InlineSettingsEditor, inlineSubPageFor } from '@/components/league-settings/hub/InlineSettingsEditor'
@@ -129,6 +130,7 @@ function fixturePayload(kind: HubKind, native = false): HubSettingsPayload {
 }
 
 function fixtureRoster(kind: HubKind) {
+  if (kind === 'idp') return { rosterConfig: { sections: [{ key: 'pro', label: 'Pro roster', slots: newIdpLeagueSlots('NFL', { bench: 6, ir: 2 }) }] } }
   const pro: Record<string, number> = { QB: 1, RB: 2, WR: kind === 'dynasty' || kind === 'best_ball' ? 3 : 2, TE: 1, FLEX: kind === 'guillotine' ? 2 : 1 }
   if (HUB_KIND_META[kind].carriesOver) pro.SUPER_FLEX = 1
   if (!HUB_KIND_META[kind].carriesOver && kind !== 'best_ball') { pro.K = 1; pro.DEF = 1 }
@@ -246,6 +248,7 @@ export function HubPreviewClient({
       general: buildGeneralGroups(p, kind), waivers: buildWaiverGroups(p, kind), typeRules: buildTypeRuleGroups(p, kind),
       commissionerNote: note ?? (p.settingsSnapshot?.commissioner_notes as string) ?? null,
       positionLimits: importedFrom ? null : { QB: 3, K: 1 },
+      idpRoster: kind === 'idp' && !importedFrom,
       roster: sf ? buildRosterItems({ rosterConfig: { sections: [{ key: 'pro', label: 'Roster', slots: sf.slots }] } }, sf.defs, sport) : buildRosterItems(fixtureRoster(kind), [], sport),
       scoring: { preset: sf ? 'AllFantasy Default' : kind === 'best_ball' ? 'Half PPR' : 'PPR', categories: groupScoringRules(p.scoringConfig?.rules, sport) },
       draft: buildDraftGroups(p),

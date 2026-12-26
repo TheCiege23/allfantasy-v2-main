@@ -69,15 +69,13 @@ describe('toSidebarLeague', () => {
     expect(src).not.toMatch(/^\s*allLeagues=\{allLeagues\}/m)
   })
 
-  it('the server reads the list without settings, then settings without identity_mappings', () => {
+  it('the server reads /core’s own list, so both lists have the same leagues in the same order', () => {
+    // That loader reads settings without the identity mappings: __tests__/dashboard/league-list-slim-settings.test.ts.
     const src = readFileSync(join(process.cwd(), 'app/league/[leagueId]/page.tsx'), 'utf8')
-    const select = src.slice(src.indexOf('const LIST_LEAGUE_SELECT = {'), src.indexOf('} satisfies Prisma.LeagueSelect'))
-    expect(select.length).toBeGreaterThan(50)
-    expect(select).not.toMatch(/\bsettings\b/)
-    expect(src).toMatch(/take: 50,\s*select: \{\s*\.\.\.LIST_LEAGUE_SELECT,/)
-    expect(src).toMatch(/teams: \{\s*where: \{ claimedByUserId: userId \}/)
-    expect(src).toContain('redraftMembers: { where: { userId }, select: { role: true } }')
-    expect(src).toContain('isCommissioner: sidebarViewerIsCommissioner(row, userId, settings)')
-    expect(src).toMatch(/Promise\.all\(\[loadLeagueSeriesMap\(listIds\), readListSettings\(listIds\)\]\)/)
+    expect(src).toMatch(/getDashboardLeagueListForUser\(userId, \{[^}]*rosterDetail: 'count'[^}]*\}/)
+    expect(src).toMatch(/playedLeaguesWithOpen(<\w+>)?\(/)
+    // The page's own list stopped at the 50 leagues updated last and put them in that order.
+    expect(src).not.toMatch(/take: 50\b/)
+    expect(src).not.toContain('LIST_LEAGUE_SELECT')
   })
 })

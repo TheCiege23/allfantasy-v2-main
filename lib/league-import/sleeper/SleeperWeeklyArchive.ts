@@ -10,11 +10,22 @@ type Player = { id: string; bucket: 'starter' | 'bench'; rosterId: string }
 type Game = {
   week: number; rosterId: string; matchupId: number | null
   pointsFor: number; pointsAgainst: number; win: number
+  /** The commissioner set a score in this game by hand, so a 0 is its result and not a missing one. */
+  official: boolean
 }
 type Snapshot = { week: number; rosterId: string; players: Player[]; starters: Player[]; bench: Player[] }
 
 export function sleeperScore(row: SleeperMatchup) {
   return row.custom_points ?? row.points ?? 0
+}
+
+/**
+ * Sleeper answered for every week, and its answer has no lineup or no scores (2026-12-25).
+ * Nothing on our side can fill these, so the season is saved with its gaps named instead of failing
+ * on every refresh. It stays partial and is still retried. A short team list is not one of them.
+ */
+export function isSourceGap(issue: string) {
+  return issue.startsWith('missing roster ') || issue.startsWith('missing week ') || issue === 'no scored weeks'
 }
 
 export function hasWeeklyArchive(metadata: unknown, externalId: string) {
@@ -90,7 +101,8 @@ export function buildWeeklyArchive(league: SleeperLeague, weeks: Week[], vacanci
       const pointsFor = sleeperScore(m)
       const pointsAgainst = opponent ? sleeperScore(opponent) : 0
       games.push({ week, rosterId, matchupId: opponent ? m.matchup_id : null,
-        pointsFor, pointsAgainst, win: opponent && pointsFor > pointsAgainst ? 1 : 0 })
+        pointsFor, pointsAgainst, win: opponent && pointsFor > pointsAgainst ? 1 : 0,
+        official: m.custom_points != null || opponent?.custom_points != null })
 
       // Never project today's squad onto unplayed future games or infer IR/taxi status.
       if (!Array.isArray(m.players) || !m.players.some(id => id && id !== '0') || !Array.isArray(m.starters)) {
@@ -110,7 +122,7 @@ export function buildWeeklyArchive(league: SleeperLeague, weeks: Week[], vacanci
         bench: players.filter(p => p.bucket === 'bench') })
     }
   }
-  return { games, snapshots, issues, eliminatedSlots }
+  return { games, snapshots, issues, eliminatedSlots, from: first }
 }
 
 // WeeklyMatchup is shared by external league ID. Warehouse snapshots belong
@@ -139,7 +151,7 @@ export async function persistWeeklyArchive(leagueId: string, source: SleeperLeag
       }))
     if (vacancies.length) archive = buildWeeklyArchive(source, weeks, vacancies, openedAt)
   }
-  const { games, snapshots, issues, eliminatedSlots } = archive
+  const { games, snapshots, issues, eliminatedSlots, from } = archive
   const season = Number(source.season)
   const externalId = source.league_id
   if (!Number.isInteger(season) || season < 2000 || !externalId) throw new Error('Invalid Sleeper season')
@@ -156,6 +168,14 @@ export async function persistWeeklyArchive(leagueId: string, source: SleeperLeag
     WHERE EXCLUDED."pointsFor" <> 0 OR EXCLUDED."pointsAgainst" <> 0
        OR ("WeeklyMatchup"."pointsFor" = 0 AND "WeeklyMatchup"."pointsAgainst" = 0)
   `)
+  // The upsert above never lets a 0-0 replace a real score. One the commissioner set to 0 has to.
+  const zeroed = games.filter(g => g.official && !g.pointsFor && !g.pointsAgainst)
+  if (zeroed.length) writes.push(prisma.$executeRaw`
+    UPDATE "WeeklyMatchup" m SET "matchupId"=w."matchupId", "pointsFor"=0, "pointsAgainst"=0, "win"=0, "updatedAt"=NOW()
+    FROM jsonb_to_recordset(${JSON.stringify(zeroed)}::jsonb) AS w(week int, "rosterId" text, "matchupId" int)
+    WHERE m."leagueId"=${externalId} AND m."seasonYear"=${season}::int AND m.game=1
+      AND m.week=w.week AND m."rosterId"=w."rosterId" AND (m."pointsFor" <> 0 OR m."pointsAgainst" <> 0)
+  `)
   if (snapshots.length) writes.push(prisma.$executeRaw`
     INSERT INTO "dw_roster_snapshots" ("snapshotId","leagueId","teamId","sport","weekOrPeriod","season","roster_players","lineup_players","bench_players")
     SELECT concat('sl:', ${leagueId}::text, ':', ${season}::int, ':', w.week, ':', w."rosterId"),
@@ -166,7 +186,7 @@ export async function persistWeeklyArchive(leagueId: string, source: SleeperLeag
       "lineup_players"=EXCLUDED."lineup_players", "bench_players"=EXCLUDED."bench_players"
   `)
   if (writes.length) await prisma.$transaction(writes)
-  return { ...extra, id: externalId, complete: source.status === 'complete' && issues.length === 0,
+  return { ...extra, id: externalId, from, complete: source.status === 'complete' && issues.length === 0,
     hs: historyDigest(games.map(g => g.week + ':' + g.rosterId + ':' + Math.round(g.pointsFor * 100))),
     hp: historyDigest(snapshots.map(s => s.week + ':' + s.rosterId + ':' + s.players.map(p => p.id).sort().join(','))),
     hl: historyDigest(snapshots.map(s => s.week + ':' + s.rosterId + ':' + s.starters.map(p => p.id).sort().join(','))),

@@ -45,9 +45,10 @@
  * | `getCrossLeagueExposure(userId, leagueIds, 12)` | the league ID LIST | ❌ |
  * | `getCrossLeagueValueActions(userId, leagueRows, 12)` | league ROWS | ❌ |
  *
- * `ScreenSummaryDefinition.build` takes `(scope: SummaryScope)` and nothing else, and a `SummaryScope`
- * is a handful of short scalars by design — `scopeKey` drops any value over 64 characters. A league
- * list cannot go in it, so the two panels cannot be rebuilt on a miss.
+ * `ScreenSummaryDefinition.build` is keyed on a `SummaryScope`, a handful of short scalars by design —
+ * `scopeKey` drops any value over 64 characters. A league list cannot go in it, so the two panels cannot
+ * be rebuilt from the scope on a miss. (`build` can also be handed what its caller had already loaded, since
+ * 2026-12-25, but only to save a read: it has to give the same answer without it.)
  *
  * ⚠ AND THE OBVIOUS WORKAROUND IS THE BUG. Having `build` re-derive the league list itself would
  * compile, pass every test, and be wrong: the fingerprint in the KEY is computed from the page's

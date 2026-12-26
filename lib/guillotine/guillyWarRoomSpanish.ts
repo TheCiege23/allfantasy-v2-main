@@ -26,7 +26,7 @@ export const GUILLY_WARROOM_ES: Record<string, string> = {
   'Lineup safety': 'Alineación segura',
   'FAAB plan': 'Plan de FAAB',
   'Chopped teams’ players': 'Jugadores de equipos eliminados',
-  'Trade analyzer': 'Analizador de cambios',
+  'Trade analyzer': 'Analizador de intercambios',
   'Safest lineup': 'Alineación más segura',
   floor: 'piso',
   'ceiling needed': 'hace falta techo',
@@ -123,12 +123,12 @@ export const GUILLY_WARROOM_ES: Record<string, string> = {
     'A salvo: no te muevas salvo que aparezca una mejora clara de piso; guarda FAAB.',
 
   // Trades.
-  'No players resolved for this trade.': 'No se encontraron los jugadores de este cambio.',
+  'No players resolved for this trade.': 'No se encontraron los jugadores de este intercambio.',
   // The trade grade line (WarRoomTradeGradeLine) and the three reasons the War Room grader itself gives.
   'Not graded:': 'Sin nota:',
-  'This trade could not be graded just now.': 'Este cambio no se pudo calificar por ahora.',
-  'Add something to both sides to grade this trade.': 'Agrega algo a ambos lados para calificar este cambio.',
-  'Trades are disabled in this league.': 'Los cambios están desactivados en esta liga.',
+  'This trade could not be graded just now.': 'Este intercambio no se pudo calificar por ahora.',
+  'Add something to both sides to grade this trade.': 'Agrega algo a ambos lados para calificar este intercambio.',
+  'Trades are disabled in this league.': 'Los intercambios están desactivados en esta liga.',
 
   // Weekly plan.
   'Your team has been chopped.': 'Tu equipo fue eliminado.',
@@ -159,7 +159,7 @@ export const GUILLY_WARROOM_ES: Record<string, string> = {
     'No hay presupuesto de FAAB disponible: el plan no incluye montos.',
   'No eliminated-team dropped-player pool — specific add targets cannot be listed (target positions still apply).':
     'Aún no hay jugadores de equipos eliminados: no se pueden nombrar fichajes concretos (las posiciones objetivo siguen valiendo).',
-  'No value signal for the involved players.': 'No hay datos de valor para los jugadores de este cambio.',
+  'No value signal for the involved players.': 'No hay datos de valor para los jugadores de este intercambio.',
   'Guilly config not found — elimination cadence unknown.': 'No se encontró la configuración de Guilly: no se sabe cada cuánto hay eliminación.',
   'No projected/period scores yet — the elimination line and survival margin cannot be computed (limited).':
     'Aún no hay proyecciones ni puntos del periodo: no se pueden calcular la línea de corte ni tu margen.',
@@ -215,7 +215,7 @@ const GUILLY_WARROOM_ES_RULES: readonly Rule[] = [
   // Trades.
   [/^League grade: You ([A-F]) · Them ([A-F])$/, 'Nota de la liga: tú $1 · ellos $2'],
   [/^You get ([\d,]+) for ([\d,]+) in league value$/, 'Recibes $1 por $2 en valor de liga'],
-  [/^Trading (.+) worsens an elimination-risk (\S+) weakness\.$/, 'Cambiar a $1 agrava una debilidad en $2 que te acerca a la eliminación.'],
+  [/^Trading (.+) worsens an elimination-risk (\S+) weakness\.$/, 'Intercambiar a $1 agrava una debilidad en $2 que te acerca a la eliminación.'],
   // Weekly plan.
   [/^You are at survival risk — start a high-floor core but consider a ceiling swing(?: \(e\.g\. (.+)\))?\.$/, (_m, who) =>
     `Estás en riesgo: alinea una base de piso alto, pero considera una apuesta de techo${who ? ` (p. ej., ${who})` : ''}.`],

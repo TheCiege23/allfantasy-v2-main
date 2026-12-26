@@ -10,6 +10,7 @@ import {
   type TradeGradesPayload,
   type TradeSideGrade,
 } from '@/lib/trade-intel/sleeperTradeGradeService'
+import { readTradeGradesSlice } from '@/lib/trade-intel/tradeGradesSlice'
 import { computeWeeklyMaxPf, type WeeklyRosterPlayer } from '@/lib/commissioner-os/efl/maxPfEngine'
 import { listAdviceForUser, type ChimmyAdvice } from '@/lib/chimmy-advice/adviceStore'
 import { AF_TIP_SURFACE, isChimmyAdvice } from '@/lib/chimmy-advice/adviceSurfaces'
@@ -29,7 +30,7 @@ import { lineupSeatsFromSettings } from './slotEligibility'
  * start/sit calls and the waiver claims its chat grounded on.
  *
  * TRADES read the grade cache the fifteen-minute grade cron already fills (`trade-grades:v2:*`),
- * the same one `recentTrades` reads — one `in` query, no provider call, nothing recomputed.
+ * the same one `recentTrades` reads — one query for your own trades, no provider call, nothing recomputed.
  *
  * ⚠ A RECEIPT IS NET POINTS, NEVER THE SWEEP'S LETTER. The letter's C band spans −40..40
  * per season, so a trade that has produced nothing grades C and reads as "average trade"
@@ -292,10 +293,8 @@ export async function getTradeReceipts(args: {
   if (sleeper.length === 0) return null
 
   const byPlatformId = new Map(sleeper.map((l) => [l.platformLeagueId as string, l]))
-  const rows = await prisma.sportsDataCache.findMany({
-    where: { cacheKey: { in: [...byPlatformId.keys()].map((id) => `${TRADE_GRADES_CACHE_PREFIX}${id}`) } },
-    select: { cacheKey: true, data: true },
-  })
+  // Your trades only, picked out in the database: whole leagues were 12.7 MB on a 97-league home (`tradeGradesSlice.ts`).
+  const rows = await readTradeGradesSlice(byPlatformId.keys(), { ownerId: args.ownerSleeperId })
 
   const receipts: TradeReceipt[] = []
   let early = 0

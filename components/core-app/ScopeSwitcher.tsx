@@ -25,7 +25,9 @@ import {
 } from '@/lib/core-app/homeScope'
 import { leagueSportIcon, leagueSportKey, leagueSportLabel } from '@/lib/core-app/leagueSports'
 import { applyLeagueOrder } from '@/lib/core-app/leaguePreferences'
-import { FAVORITES_SECTION, moveInOrder, railSections, reorderWithinSection } from '@/lib/core-app/railArrange'
+import { moveInOrder, railSections, reorderWithinSection } from '@/lib/core-app/railArrange'
+import { leagueListHref, NO_LEAGUE_RANKS, type LeagueListRanks } from '@/lib/core-app/leagueListRank'
+import { LeagueFactLabel, LeagueOrderSelect, leagueSectionHeading, sectionIsHeaded } from './LeagueRankParts'
 import { hideLeagueForAccount, saveLeaguePreference, unhideLeagueForAccount, useRailDrag } from '@/components/core-app/RailLeagueMenu'
 import { distinctLeagueLabels } from '@/lib/core-app/leagueNameCollision'
 import { pairExileUnderSurvivor, pairedExileIds } from '@/lib/core-app/survivorExileRail'
@@ -109,6 +111,8 @@ export type ScopeSwitcherLeague = {
    * you stand in EVERY league, not only the head-to-head ones.
    */
   field?: ScopeSwitcherField | null
+  /** This week's projected points, yours then your opponent's (null with no opponent). */
+  projection?: [number | null, number | null] | null
 }
 
 export type ScopeSwitcherField =
@@ -141,6 +145,8 @@ type Props = {
    * `hiddenIds`. The open league always shows.
    */
   archivedIds?: string[]
+  /** The playoff order the rail is in (lib/core-app/leagueListRank.ts), so the two lists read the same. */
+  ranks?: LeagueListRanks
 }
 
 function writeCookie(name: string, value: string | null, maxAgeSeconds: number | null) {
@@ -202,7 +208,7 @@ function platformTone(platform: string): string {
 
 const SETTINGS_LEAGUES_HREF = '/settings?tab=preferences&returnTo=%2Fcore#your-leagues'
 
-export function ScopeSwitcher({ viewerId, leagues, scopeValue, label, selectedLeagueId, favoriteIds, leagueScreen, hiddenIds = [], archivedIds = [] }: Props) {
+export function ScopeSwitcher({ viewerId, leagues, scopeValue, label, selectedLeagueId, favoriteIds, leagueScreen, hiddenIds = [], archivedIds = [], ranks = NO_LEAGUE_RANKS }: Props) {
   const router = useRouter()
   const pathname = usePathname() ?? '/core'
   /*
@@ -334,17 +340,23 @@ export function ScopeSwitcher({ viewerId, leagues, scopeValue, label, selectedLe
    * ball and count — the rail's own `railSections`, so the two lists group identically. A list of one
    * sport draws no heading; it would only repeat what every row says. Each Exile Island still sits
    * directly under its Survivor league, within its section.
+   *
+   * In playoff order it is the rail's list exactly, "Needs you" included. Customize shows your own order:
+   * it is the order those arrows and grips change.
    */
-  const sections = useMemo(
-    () => railSections(shownLeagues, filter.fav ? new Set<string>() : favorites).map((section) => ({ ...section, rows: pairExileUnderSurvivor(section.rows) })),
-    [shownLeagues, favorites, filter.fav],
-  )
-  const headed = sections.length > 1
+  const rankOrder = editing || view.order === 'mine' ? NO_LEAGUE_RANKS : ranks
+  const sections = useMemo(() => {
+    const needs = new Set(rankOrder.started.length > 0 ? shownLeagues.filter((l) => l.needs).map((l) => l.id) : [])
+    return railSections(shownLeagues, filter.fav ? new Set<string>() : favorites, needs, rankOrder)
+      .map((section) => ({ ...section, rows: pairExileUnderSurvivor(section.rows) }))
+  }, [shownLeagues, favorites, filter.fav, rankOrder])
 
   const filterHref = (value: string | null) =>
     value == null ? `/core?view=all&${HOME_SCOPE_PARAM}=all` : `/core?view=all&${HOME_SCOPE_PARAM}=${encodeURIComponent(value)}`
 
   const leagueHref = (id: string) => {
+    const place = leagueListHref(id, ranks)
+    if (place) return place
     const league = leagues.find(row => row.id === id)
     return league && isNativePlatform(league.platform)
       ? leagueEntryHref(league)
@@ -386,10 +398,13 @@ export function ScopeSwitcher({ viewerId, leagues, scopeValue, label, selectedLe
    * Customize — the same two saved lists the rail's press-and-hold menu writes (leaguePreferences.ts),
    * so an order or a hide set here is the order and the hide everywhere: rail, Home, My Leagues.
    */
+  // An order you set by hand is the one you want to see: leave the playoff order, or it would hide the change.
+  const keepMine = () => { if (ranks.started.length > 0 && view.order !== 'mine') update({ order: 'mine' }) }
   const moveLeague = (id: string, direction: -1 | 1, sectionIds: string[]) => {
     const fullOrder = orderOverride ?? leagues.map((l) => l.id)
     const next = moveInOrder(fullOrder, sectionIds, id, direction)
     if (!next) return
+    keepMine()
     setOrderOverride(next)
     saveLeaguePreference('order', next, () => router.refresh())
   }
@@ -403,6 +418,7 @@ export function ScopeSwitcher({ viewerId, leagues, scopeValue, label, selectedLe
     const fullOrder = orderOverride ?? leagues.map((l) => l.id)
     const next = reorderWithinSection(fullOrder, sectionIds, id, toIndex)
     if (!next) return
+    keepMine()
     setOrderOverride(next)
     saveLeaguePreference('order', next, () => router.refresh())
   })
@@ -449,6 +465,9 @@ export function ScopeSwitcher({ viewerId, leagues, scopeValue, label, selectedLe
     const at = sectionIds.indexOf(league.id)
     const sportKey = leagueSportKey(league.sport)
     const tone = platformTone(league.platform)
+    const fact = isExile ? null : ranks.byLeague[league.id]?.fact ?? null
+    const [yours, theirs] = league.projection ?? [null, null]
+    const projected = yours != null ? railMsg.projectedScore(yours.toFixed(1), theirs?.toFixed(1) ?? null) : null
     return (
       <li
         key={league.id}
@@ -519,6 +538,12 @@ export function ScopeSwitcher({ viewerId, leagues, scopeValue, label, selectedLe
             ) : null}
             {isHidden ? <span className="af-scope-league-hidden">{m.hiddenTag}</span> : null}
           </span>
+          {fact || projected ? (
+            <span className="af-scope-league-fact">
+              {fact ? <LeagueFactLabel fact={fact} /> : null}
+              {projected ? <span className="af-scope-league-proj af-num" data-testid="scope-league-projection">{projected}</span> : null}
+            </span>
+          ) : null}
         </Link>
         {editing ? (
           <span className="af-scope-edit">
@@ -632,6 +657,7 @@ export function ScopeSwitcher({ viewerId, leagues, scopeValue, label, selectedLe
                   {commissionerCount > 0 && chip('commissioner', running, commissionerCount,
                     () => update({ rail: running ? 'all' : 'commissioner' }), railMsg.filterLabel('commissioner'))}
                   <PlayoffFilterSelect value={playoffs} counts={countsByPlayoff} onChange={setPlayoffs} />
+                  {!editing && ranks.started.length > 0 && leagues.length > 1 ? <LeagueOrderSelect order={view.order} update={update} /> : null}
                   {hiddenCount > 0 && !editing ? (
                     <button
                       type="button"
@@ -751,12 +777,11 @@ export function ScopeSwitcher({ viewerId, leagues, scopeValue, label, selectedLe
                 sections.map((section) => {
                   const exileRows = pairedExileIds(section.rows)
                   const sectionIds = section.rows.map((l) => l.id)
-                  const isFav = section.key === FAVORITES_SECTION
+                  const { label: sectionLabel, icon } = leagueSectionHeading(section.key, railMsg)
                   // A league with no sport files under "Other" — the shared label is English-only, so the heading uses ours.
-                  const title = isFav ? m.favorites : section.key == null ? m.otherSport : leagueSportLabel(section.key, { short: true })
-                  const icon = isFav ? '★' : leagueSportIcon(section.key)
+                  const title = section.key == null ? m.otherSport : sectionLabel
                   return [
-                    headed ? (
+                    sectionIsHeaded(section.key, sections.length) ? (
                       <li
                         key={`section-${section.key ?? 'other'}`}
                         className="af-scope-section"

@@ -50,7 +50,7 @@ export const profileScreenMessages = defineMessages({
     pickAvatarReplaces: 'Si eliges uno, sustituirá tu foto al guardar.',
     aboutTitle: 'Sobre ti',
     aboutDesc: 'Tu nombre, una biografía corta y los deportes que juegas.',
-    displayNameHint: 'Lo que ven los demás mánagers en el chat, la clasificación y los traspasos.',
+    displayNameHint: 'Lo que ven los demás mánagers en el chat, la clasificación y los intercambios.',
     previewTitle: 'Cómo te ven los demás',
     previewDesc: 'Se actualiza mientras escribes. Nadie más ve un cambio hasta que guardas.',
     previewNoBio: 'Aún sin biografía.',

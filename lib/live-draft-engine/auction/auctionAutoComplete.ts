@@ -35,6 +35,7 @@ import {
   type ChimmyAuctionTeam,
 } from './chimmyAuctionBidding'
 import { settleChimmyBidding } from './chimmyBidSettle'
+import { auctionMarketOrder, auctionPlayersToOffer, auctionSideOf, auctionSideRoom, auctionSidesToNominate, type AuctionSeatSides, type AuctionSide } from './auctionSeatSides'
 
 export type AutoCompleteRoom = {
   status: string
@@ -50,7 +51,7 @@ export type AutoCompleteRoom = {
   /** Epoch ms; null when the lot has no running clock. */
   timerEndAt: number | null
   budgets: Readonly<Record<string, number>>
-  picks: ReadonlyArray<{ rosterId: string; playerName: string; position: string }>
+  picks: ReadonlyArray<{ rosterId: string; playerName: string; position: string; assetType?: string | null }>
   /** Roster spots each team's auction keepers fill, and their positions. */
   keeperSpots: Readonly<Record<string, number>>
   keeperPositions: Readonly<Record<string, readonly string[]>>
@@ -62,6 +63,8 @@ export type AuctionAutoCompleteDeps = {
   readRoom: () => Promise<AutoCompleteRoom | null>
   /** The league's draftable roster seats; null when the roster template cannot be read. */
   slots: readonly AuctionRosterSlot[] | null
+  /** A Devy or C2C startup: each team's pro spots and college seats, and the roster seats of each side. */
+  sides?: (AuctionSeatSides & { slots: Record<AuctionSide, readonly AuctionRosterSlot[]> }) | null
   /** The draft's player pool in market (ADP) order. Drafted players are removed here. */
   marketPool: () => Promise<readonly AuctionNomination[]>
   /** The same availability and pool checks a nomination passes (rostered, rookies-only, ...). */
@@ -120,15 +123,17 @@ function openSpots(room: AutoCompleteRoom, rosterId: string): number {
   return Math.max(0, room.rounds - picks - (room.keeperSpots[rosterId] ?? 0))
 }
 
+/** `side`: only the players the team already has there, in a Devy or C2C startup. */
 function teamOf(
   room: AutoCompleteRoom,
   rosterId: string,
   profile: ChimmyAuctionProfile,
   withinLimits: AuctionAutoCompleteDeps['withinLimits'],
+  side: AuctionSide | null,
 ): ChimmyAuctionTeam {
   const ownPositions = [
-    ...room.picks.filter((p) => p.rosterId === rosterId && p.playerName.trim()).map((p) => p.position),
-    ...(room.keeperPositions[rosterId] ?? []),
+    ...room.picks.filter((p) => p.rosterId === rosterId && p.playerName.trim() && (!side || auctionSideOf(p) === side)).map((p) => p.position),
+    ...(side === 'college' ? [] : room.keeperPositions[rosterId] ?? []),
   ]
   return {
     rosterId,
@@ -185,6 +190,9 @@ export async function runAuctionToCompletion(
 
   const slots = deps.slots
   if (!slots || slots.length === 0) return done('no_roster_slots')
+  const sides = deps.sides ?? null
+  const sideOf = (player: AuctionNomination) => (sides ? auctionSideOf(player) : null)
+  const slotsFor = (player: AuctionNomination) => sides?.slots[auctionSideOf(player)] ?? slots
 
   for (;;) {
     const room = await deps.readRoom()
@@ -203,32 +211,35 @@ export async function runAuctionToCompletion(
 
     const drafted = new Set(room.picks.map((p) => norm(p.playerName)))
     const pool = (await deps.marketPool()).filter((p) => !drafted.has(norm(p.playerName)) && deps.eligible(p))
-    const market = priceRoom(room, pool)
+    const market = priceRoom(room, sides ? auctionMarketOrder(sides, room, ids, pool) : pool)
 
     if (!room.lot) {
       const nominator = room.nominatorRosterId
       if (!nominator) return done('not_running', 'no_nominator')
-      const open = pool.filter((p) => !refused.has(norm(p.playerName)))
+      const mayOffer = sides ? auctionSidesToNominate(sides, room, ids, nominator) : null
+      const notRefused = pool.filter((p) => !refused.has(norm(p.playerName)))
+      const open = mayOffer ? auctionPlayersToOffer(mayOffer, notRefused) : notRefused
       if (open.length === 0) return done('no_players')
       // A nominator who can still buy names its own player; one who cannot names one for the neediest buyer.
       const canOpen = buyers.includes(nominator)
       const forRosterId = canOpen
         ? nominator
         : [...buyers].sort((a, b) => openSpots(room, b) - openSpots(room, a) || ids.indexOf(a) - ids.indexOf(b))[0]!
-      const team = teamOf(room, forRosterId, deps.profileFor(forRosterId), deps.withinLimits)
+      const teamFor = (player: AuctionNomination) => teamOf(room, forRosterId, deps.profileFor(forRosterId), deps.withinLimits, sideOf(player))
       let choice: AuctionNomination | null = null
       if (canOpen) {
         const queue = await deps.queueFor(nominator)
         choice =
           queue.find(
-            (q) => !drafted.has(norm(q.playerName)) && !refused.has(norm(q.playerName)) && deps.eligible(q) && teamRoomFor(team, q.position, slots) !== 'none',
+            (q) => !drafted.has(norm(q.playerName)) && !refused.has(norm(q.playerName)) && deps.eligible(q) &&
+              (!mayOffer || mayOffer.includes(auctionSideOf(q))) && teamRoomFor(teamFor(q), q.position, slotsFor(q)) !== 'none',
           ) ?? null
       }
       if (!choice) {
         choice =
           chooseChimmyNomination({
-            team,
-            slots,
+            team: teamFor(open[0]!),
+            slots: slotsFor(open[0]!),
             minBid,
             candidates: open.slice(0, NOMINATION_LOOKAHEAD).map((player) => ({
               player,
@@ -261,10 +272,11 @@ export async function runAuctionToCompletion(
       },
       round: async ({ room: r }) => {
         if (`${norm(r.lot!.playerName)}|${r.turn}` !== lotKey) return 0
+        const side = sideOf(r.lot!)
         const plan = planChimmyBidRound({
           teams: uniqueRosterIds(r)
-            .filter((id) => id !== r.currentBidderRosterId)
-            .map((id) => teamOf(r, id, deps.profileFor(id), deps.withinLimits)),
+            .filter((id) => id !== r.currentBidderRosterId && (!sides || !side || auctionSideRoom(sides, r, id)[side] > 0))
+            .map((id) => teamOf(r, id, deps.profileFor(id), deps.withinLimits, side)),
           lot: {
             playerName: r.lot!.playerName,
             position: r.lot!.position,
@@ -272,7 +284,7 @@ export async function runAuctionToCompletion(
             tier: market.tier(r.lot!.playerName),
             unavailable: drafted.has(norm(r.lot!.playerName)),
           },
-          slots,
+          slots: slotsFor(r.lot!),
           currentBid: r.currentBid,
           currentBidderRosterId: r.currentBidderRosterId,
           minBid,

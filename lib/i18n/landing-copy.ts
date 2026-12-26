@@ -12,6 +12,10 @@
  * The language therefore lives in the URL (`/?lang=es`), which also makes it a
  * real, shareable, indexable address rather than a per-browser preference.
  *
+ * 2026-12-25: the hero asks "Will your league survive the offseason?" and its one action is the League
+ * Health report (`/league-health`). "Who’s starting tonight?" and its player check moved to their own
+ * section right below; everything the note below says about that check still holds there.
+ *
  * 2026-12-03 SIMPLIFICATION (docs/simplify/PLAN.md, Phase 1 — approved mockup
  * artifacts/simplify-phase1). Seven sections became three: the hero sells ONE thing,
  * "Who’s playing tonight?", with a player check a guest can use; then "Run a league? It
@@ -206,8 +210,8 @@ const EN = (prices: MonthlyPriceRange | null): LandingCopy => {
     meta: {
       title: 'Fantasy Sports, Lineup Alerts & Commissioner Tools | AllFantasy',
       description: `Import leagues from ${platforms}. Get fantasy lineup alerts, compare trades and explore Commissioner Hub.`,
-      ogTitle: 'One lineup alert across your fantasy leagues | AllFantasy',
-      ogDescription: 'See who’s out, which leagues need a lineup change, and who to start. Explore commissioner tools and Chimmy Intelligence.',
+      ogTitle: 'Will your league survive the offseason? | AllFantasy',
+      ogDescription: 'Type your Sleeper username, pick a fantasy league and see its League Health report. Free, no account needed.',
     },
     nav: {
       demo: 'Demo',
@@ -407,9 +411,9 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
     ogLocale: 'es_US',
     meta: {
       title: 'Alertas de alineación y herramientas de fantasy | AllFantasy',
-      description: `Importa ligas de ${platforms}. Recibe alertas de fantasy, evalúa cambios y usa el panel del comisionado.`,
-      ogTitle: 'Una alerta de alineación para tus ligas de fantasy | AllFantasy',
-      ogDescription: 'Descubre quién no juega, en qué ligas debes cambiar tu alineación y a quién poner. Conoce Chimmy Intelligence.',
+      description: `Importa ligas de ${platforms}. Recibe alertas de fantasy, evalúa intercambios y usa el panel del comisionado.`,
+      ogTitle: '¿Sobrevivirá tu liga a la pretemporada? | AllFantasy',
+      ogDescription: 'Escribe tu usuario de Sleeper, elige una liga de fantasy y mira su informe de Salud de la Liga. Gratis, sin crear cuenta.',
     },
     nav: {
       demo: 'Demo',
@@ -616,6 +620,9 @@ export function getLandingCopy(
 const homeEn = {
   "nav": "Main",
   "home": "/",
+  "survive": "Will your league survive",
+  "offseason": "the offseason?",
+  "reportLead": "Type your Sleeper username and pick a fantasy league. You’ll see quiet teams, missed lineups and trades, and what to fix before next season.",
   "heroLead": "One player ruled out. Two lineups to fix.",
   "commishLead": "From one commissioner to another",
   "importLeague": "Import a league",
@@ -702,6 +709,9 @@ export const homeMessages: Record<LandingLang, HomeMessages> = {
   es: {
     "nav": "Principal",
     "home": "/?lang=es",
+    "survive": "¿Sobrevivirá tu liga",
+    "offseason": "a la pretemporada?",
+    "reportLead": "Escribe tu usuario de Sleeper y elige una liga de fantasy. Verás equipos inactivos, alineaciones incompletas e intercambios, y qué arreglar antes de la próxima temporada.",
     "heroLead": "Un titular descartado. Dos ligas en juego.",
     "commishLead": "Entre comisionados",
     "importLeague": "Importar una liga",
@@ -716,7 +726,7 @@ export const homeMessages: Record<LandingLang, HomeMessages> = {
         "Chimmy avisa al mánager si deja un puesto vacío o un titular descartado. Recibes un aviso si se repite."
       ],
       [
-        "Evaluación de cambios",
+        "Evaluación de intercambios",
         "Revisa la oferta según las reglas de tu liga y comparte los motivos de la calificación."
       ],
       [
@@ -744,8 +754,8 @@ export const homeMessages: Record<LandingLang, HomeMessages> = {
     "imports": "Importaciones",
     "sample": "Prueba la demo · Datos de ejemplo",
     "skip": "Saltar recorrido",
-    "offer": "¿Aceptarías este cambio?",
-    "tradeBody": "¿Cambiar a Rivers por Cole? Ambos caben en FLEX. Se proyectan seis recepciones para Cole. Prueba medio punto extra por recepción para alas cerradas.",
+    "offer": "¿Aceptarías este intercambio?",
+    "tradeBody": "¿Intercambiar a Rivers por Cole? Ambos caben en FLEX. Se proyectan seis recepciones para Cole. Prueba medio punto extra por recepción para alas cerradas.",
     "points": "puntos esta semana",
     "gradeLimit": "Ejemplo de puntuación, sin calificar toda la oferta.",
     "waiver": "¿Cuánto pagarías por cuatro puntos?",
@@ -756,11 +766,11 @@ export const homeMessages: Record<LandingLang, HomeMessages> = {
     "scheduleBody": "Mantén tus puntos semanales y cambia de rivales con los Foxes.",
     "swap": "Cambiar calendario",
     "same": "Diez semanas con los mismos puntos anotados.",
-    "grade": "¿Cómo se evalúa un cambio?",
+    "grade": "¿Cómo se evalúa un intercambio?",
     "gradeBody": "Decision OS considera la puntuación, las necesidades del equipo y el valor de jugadores y selecciones. Superflex permite un segundo quarterback. Una selección futura puede valer más en reconstrucción. Consulta a Chimmy y revisa los cambios al acabar la temporada.",
     "fullDemo": "Abrir la liga de demostración",
     "steps": [
-      "Cambios",
+      "Intercambios",
       "Waivers",
       "Récord"
     ],

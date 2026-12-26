@@ -82,7 +82,7 @@ import {
 } from '@/lib/core-app/homePortfolioSummary'
 import { getChatBadge } from '@/lib/chat-core/chatBadge'
 import { getLeagueHomeData } from '@/lib/core-app/leagueHome'
-import { createRenderTimer } from '@/lib/core-app/renderTiming'
+import { createRenderTimer, type RenderTimer } from '@/lib/core-app/renderTiming'
 import { loadYourGamesLeft } from '@/lib/core-app/remainingScheduleLoader'
 import {
   LeagueDataCoverage,
@@ -92,7 +92,8 @@ import {
 import { getLeagueDataCoverage, type LeagueDataCoverageRecord } from '@/lib/core-app/leagueDataCoverage'
 import { leagueEntryHref } from '@/lib/league/leagueEntryHref'
 import { resolveSleeperKeeperFlow } from '@/lib/league/sleeperKeeperFlow'
-import { SleeperKeepers } from '@/components/core-app/screens/SleeperKeepers'
+import { Keepers } from '@/components/core-app/screens/Keepers'
+import { loadKeeperAdvice } from '@/lib/keeper/keeperAdviceLoader'
 import { isImportedPlatform, isNativePlatform } from '@/lib/league/isNativeLeague'
 import { hasPirateSurface } from '@/lib/pirate/surface'
 import { PirateActionLauncher } from '@/components/pirate/PirateActionLauncher'
@@ -127,6 +128,8 @@ import { loadWeeklyMvp } from '@/lib/core-app/weeklyMvp'
 import { loadTrendingFreeIn } from '@/lib/core-app/trendingFree'
 import { teamFollowPromptSport } from '@/lib/follows/teamFollowPromptSport'
 import { applyLeagueOrder } from '@/lib/core-app/leaguePreferences'
+import { NO_LEAGUE_RANKS } from '@/lib/core-app/leagueListRank'
+import { getLeagueListRanks } from '@/lib/core-app/leagueListOrder'
 import { listRecentPlayerSearches, recordRecentPlayerSearch } from '@/lib/core-app/recentPlayerSearches'
 import { loadTrendingAdds } from '@/lib/core-app/trendingAdds'
 import ScreenLoadError from '@/components/core-app/ScreenLoadError'
@@ -268,6 +271,7 @@ import { coreDepthLockCopy } from '@/lib/core-app/coreDepthLockCopy'
 import type { CoreDepthAccess } from '@/lib/core-app/coreDepthAccess'
 import { loadDailyStreak } from '@/lib/core-app/dailyStreakStore'
 import type { LaunchOfferView } from '@/lib/monetization/foundingMember'
+import { holidaySaleAppliesToUser } from '@/lib/monetization/foundingMemberServer'
 import { homeLaunchOfferFor } from '@/components/launch/homeLaunchOffer'
 import CommissionerOverview from '@/components/core-app/screens/CommissionerOverview'
 import { getCommissionerOverview } from '@/lib/core-app/commissionerOverview'
@@ -282,7 +286,8 @@ import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
 import { getStandingsLineups } from '@/lib/core-app/standingsLineups'
 import { readLeagueStandingsSummary } from '@/lib/core-app/leagueStandingsSummary'
 import { readWeekAllSummary } from '@/lib/core-app/weekAllSummary'
-import { readSeasonOutlookSummary, seasonOutlookFingerprint } from '@/lib/core-app/seasonOutlookSummary'
+import { outlookLeagueInputs, readSeasonOutlookSummary } from '@/lib/core-app/seasonOutlookSummary'
+import { seasonOutlookFingerprint } from '@/lib/core-app/seasonOutlookFingerprint'
 import { getCareerScreen, parseCareerView } from '@/lib/core-app/careerScreen'
 import { getCareerWire } from '@/lib/core-app/careerWire'
 import { getWeeklyStory } from '@/lib/core-app/weeklyStory'
@@ -314,7 +319,7 @@ import { getLiveLeagueGames } from '@/lib/core-app/liveLeagueScoreboard'
 import { CoreScreenArea } from '@/components/core-app/coreNavPending'
 import CoreScreenErrorBoundary from '@/components/core-app/CoreScreenErrorBoundary'
 import { PublishShellSignals, type ShellUrgencyBadges } from '@/components/core-app/shellSignals'
-import { PublishRailScores } from '@/components/core-app/railScores'
+import { PublishNoRailScores, PublishRailScores } from '@/components/core-app/railScores'
 import { createRailGate, openRailGate, screenNeedsLineups } from '@/lib/core-app/railAfterCards'
 import { recordCompletedSpan, recordRootDuration, recordRootNumber } from '@/lib/observability/rootTiming'
 import { loopBusyPctSince, markLoop } from '@/lib/observability/loopBusy'
@@ -944,13 +949,21 @@ export default async function AfCorePage({
   const sleeperKeeperFlow = selectedLeagueRow ? resolveSleeperKeeperFlow(selectedLeagueRow) : null
   const sleeperKeeperLanding = sleeperKeeperFlow?.landing ?? null
   const defaultLeagueEntry = segment === '' && sp.view == null
-  const closedKeeperLink = segment === 'keepers' && sleeperKeeperLanding !== 'keepers'
+  // Every keeper league has the Keepers screen (who to keep next year), except a Sleeper league past its deadline.
+  const keeperLeague = Boolean(selectedLeagueRow) && sleeperKeeperLanding !== 'draft-hq' &&
+    (sleeperKeeperFlow != null || resolveLeagueCardTypeKey({
+      leagueType: selectedLeagueRow?.leagueType,
+      leagueVariant: selectedLeagueRow?.leagueVariant,
+      settings: selectedLeagueRow?.settings ?? undefined,
+      isDynasty: selectedLeagueRow?.isDynasty,
+    }) === 'keeper')
+  const closedKeeperLink = segment === 'keepers' && !keeperLeague
   if (selectedLeagueId && sleeperKeeperLanding && (defaultLeagueEntry || closedKeeperLink)) {
     const query = new URLSearchParams()
     for (const [key, value] of Object.entries(sp)) if (typeof value === 'string') query.set(key, value)
     redirect(`/core/${sleeperKeeperLanding}?${query}`)
   }
-  if (segment === 'keepers' && !sleeperKeeperFlow) {
+  if (segment === 'keepers' && !keeperLeague) {
     redirect(selectedLeagueId ? `/core?league=${encodeURIComponent(selectedLeagueId)}&view=overview` : '/core')
   }
 
@@ -1386,6 +1399,11 @@ export default async function AfCorePage({
      */
     timeShell('railPlayoffBrackets', getRailPlayoffBrackets(userId, playedLeagues.filter(l => !pausedSyncLeagueIds?.has(l.id)).map(l => l.id)).catch(() => ({}))),
     timeShell('railRecords', getRailRecords(userId, playedLeagues.map((l) => l.id)).catch(() => ({}))),
+    /*
+     * Where each league stands, for the list's playoff order (leagueListOrder.ts). The league page reads the
+     * same thing for the same leagues, so both lists come out in one order. A failure leaves the usual order.
+     */
+    timeShell('leagueRanks', getLeagueListRanks(userId, playedLeagues.map((l) => l.id), now).catch(() => NO_LEAGUE_RANKS)),
   ])
   // Awaited below the admin gate. Every read above degrades rather than throws, but should one
   // ever reject while the gate is still being read, this keeps it from surfacing as unhandled;
@@ -1437,6 +1455,7 @@ export default async function AfCorePage({
     access,
     railPlayoffBrackets,
     railRecords,
+    leagueRanks,
   ] = await shellReads
   await railHubsRead
   await railExileRead
@@ -1592,6 +1611,8 @@ export default async function AfCorePage({
 
   /* The sale banner: only for a viewer we KNOW has no plan — a failed plan read shows nothing. */
   const homeShowsHolidaySale = access ? !access.hasPlan : false
+  /* ...and only if checkout would give it to them (the New Year sale skips founding members and past payers). */
+  const homeSaleApplies = homeShowsHolidaySale ? await holidaySaleAppliesToUser(userId, now) : false
 
   const commissionerCount = playedLeagues.filter((l) => Boolean(l.isCommissioner)).length
 
@@ -1778,12 +1799,16 @@ export default async function AfCorePage({
     segment !== 'dashboard-v2' &&
     Boolean(selectedLeagueId && selectedLeagueName && selectedLeagueRow && isCoreSurfaceKey(activeKey))
 
-  const body = activeKey === 'keepers' && sleeperKeeperFlow && selectedLeagueId ? (
-    <SleeperKeepers
-      leagueId={selectedLeagueId}
-      sourceLeagueId={selectedLeagueRecord?.platformLeagueId ?? null}
-      deadlineAt={sleeperKeeperFlow.deadlineAt}
+  const body = activeKey === 'keepers' && selectedLeagueId ? (
+    <Keepers
+      league={{ id: selectedLeagueId, platform: selectedLeagueRow?.platform ?? null, sourceLeagueId: selectedLeagueRecord?.platformLeagueId ?? null }}
+      open={sleeperKeeperLanding === 'keepers'}
+      deadlineAt={sleeperKeeperFlow?.deadlineAt ?? null}
       language={resolveLanguage(cookieJar.get(LANG_COOKIE_KEY)?.value)}
+      advice={loadKeeperAdvice(selectedLeagueId, userId).catch((error: unknown) => {
+        console.error('[core/keepers] keeper advice failed', error)
+        return null
+      })}
     />
   ) : (
     <CoreScreenBody
@@ -1819,6 +1844,7 @@ export default async function AfCorePage({
         plan,
         homeLaunchOffer,
         homeShowsHolidaySale,
+        homeSaleApplies,
         commissionerCount,
         now,
         errorResetKey,
@@ -1896,6 +1922,7 @@ export default async function AfCorePage({
       leagueHasScoredWeek={leagueHasScoredWeek}
       selectedLeagueId={selectedLeagueId}
       sleeperKeeperLanding={sleeperKeeperLanding}
+      keeperLeague={keeperLeague}
       leagueTheme={leagueTheme}
       lineupHandoff={lineupHandoff}
       scope={shellScope}
@@ -1917,6 +1944,7 @@ export default async function AfCorePage({
           l, resolveLeagueCardTypeKey(l), (railRecords as Record<string, RailRecord>)[l.id],
         ),
       ]))}
+      leagueRanks={leagueRanks}
       railUnread={chatUnread?.byLeague ?? null}
       railWeekLabel={null}
       plan={plan}
@@ -2019,6 +2047,7 @@ export default async function AfCorePage({
           tradeSupported={importCoverageSummary.capabilities.trades !== false}
           draftSupported={importCoverageSummary.capabilities.draft !== false}
           sleeperKeeperLanding={sleeperKeeperLanding}
+          keeperLeague={keeperLeague}
           /*
            * ⚠ `platformLabel`, NOT `String(platform)`. It is the same resolver
            * the "Open in <platform>" buttons use, so the sentence explaining
@@ -2125,7 +2154,7 @@ async function RailScoresSlot({
 }) {
   const [rawRail, access] = await Promise.all([read, afAccess])
   const railMatchups = afIntelligenceFor(rawRail, access)
-  if (!railMatchups) return null
+  if (!railMatchups) return <PublishNoRailScores />
   return (
     <PublishRailScores
       byLeague={railMatchups.byLeague}
@@ -2238,6 +2267,8 @@ type CoreScreenContext = {
   homeLaunchOffer: LaunchOfferView | null
   /** Show the Black Friday banner: true only for a viewer known to hold no plan. */
   homeShowsHolidaySale: boolean
+  /** This viewer would get the running sale at checkout. */
+  homeSaleApplies: boolean
   commissionerCount: number
   now: Date
   /** The URL key the error boundaries reset on — computed once, beside the screen's own. */
@@ -2308,7 +2339,7 @@ async function CoreScreenBody({ ctx }: { ctx: CoreScreenContext }) {
   const timer = createRenderTimer('core-screen')
   try {
     const weekLineups = screenNeedsLineups(ctx.activeKey, ctx.selectedLeagueId) ? await ctx.weekLineupsRead : null
-    return await CoreScreenBodyRender({ ctx: { ...ctx, weekLineups } })
+    return await CoreScreenBodyRender({ ctx: { ...ctx, weekLineups }, timer })
   } catch (error) {
     ctx.releaseRailAfter(Promise.resolve()) // No cards are coming, so the rail has nothing to wait for.
     throw error
@@ -2317,7 +2348,7 @@ async function CoreScreenBody({ ctx }: { ctx: CoreScreenContext }) {
   }
 }
 
-async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
+async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; timer: RenderTimer }) {
   const {
     chimmyMovesRead,
     toolsViewerPlan,
@@ -2347,6 +2378,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
     plan,
     homeLaunchOffer,
     homeShowsHolidaySale,
+    homeSaleApplies,
     commissionerCount,
     now,
     errorResetKey,
@@ -3692,15 +3724,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
   const outlookOnSummary = standingsOnSummary
 
   /* Every played league, in the shape Season Outlook reads. Pure; the standings odds and the outlook share it. */
-  const outlookLeagues = playedLeagues.map((l) => ({
-    id: l.id,
-    name: l.name,
-    sport: String(l.sport ?? ''),
-    leagueType: (l as { leagueType?: string | null }).leagueType ?? null,
-    platform: String(l.platform ?? ''),
-    platformLeagueId: (l as { platformLeagueId?: string | null }).platformLeagueId ?? null,
-    settings: (l as { settings?: unknown }).settings ?? null,
-  }))
+  const outlookLeagues = outlookLeagueInputs(playedLeagues)
 
   /*
    * The War Room's per-league strategy (warRoomLeagueLoader.ts): how this league is won and the
@@ -3954,22 +3978,25 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
    */
 
   /*
-   * ⚠ THE FINGERPRINT IS PART OF THE SUMMARY KEY. A scored week, an import, a roster move, an
-   * injury-feed run or a new projection week changes it, so the next read is a cold build rather
-   * than the previous board served until a TTL runs out — see `seasonOutlookSummary.ts`. The roster
-   * stamps are only read for the league on screen, which is the only board that uses rosters.
+   * ⚠ THE FINGERPRINT IS PART OF THE SUMMARY KEY. A new score, a trade, an injury or a new projection
+   * week changes it, so the next read is a cold build; a sync that rewrites the same rows does not, so
+   * the saved board is served — see `seasonOutlookFingerprint.ts`. Rosters, injuries and projections are
+   * only read for the league on screen, which is the only board that uses them.
    */
   const outlookFingerprint =
     wantsOutlook && outlookOnSummary
-      ? await seasonOutlookFingerprint(
-          outlookLeagues,
-          activeKey === 'season-outlook' ? selectedLeagueId : null,
-        ).catch(() => null)
+      ? await timer.time(
+          'outlookCheck',
+          seasonOutlookFingerprint(outlookLeagues, activeKey === 'season-outlook' ? selectedLeagueId : null).catch(() => null),
+        )
       : null
 
   const outlookFresh =
     wantsOutlook && outlookOnSummary
-      ? await readSeasonOutlookSummary(userId, selectedLeagueId, outlookFingerprint).catch(() => null)
+      ? await timer.time(
+          'outlook',
+          readSeasonOutlookSummary(userId, selectedLeagueId, outlookFingerprint, outlookLeagues).catch(() => null),
+        )
       : null
 
   const outlook = wantsOutlook
@@ -4080,15 +4107,18 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
    * Display only: the simulation above reads the provider's lines and never AF. A failed read costs
    * the section and nothing else.
    */
-  const outlookLineups =
+  const outlookLineupsRead =
     activeKey === 'season-outlook' &&
     selectedLeagueId &&
     leagueCtx &&
     outlook?.leagues.some((l) => l.leagueId === selectedLeagueId)
-      ? await leagueCtx
-          .league()
-          .then((league) => (league ? getStandingsLineups({ league, userId }) : null))
-          .catch(() => null)
+      ? timer.time(
+          'outlookLineups',
+          leagueCtx
+            .league()
+            .then((league) => (league ? getStandingsLineups({ league, userId }) : null))
+            .catch(() => null),
+        )
       : null
 
   /*
@@ -4101,10 +4131,14 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
       ? outlook?.leagues.find((l) => l.leagueId === selectedLeagueId) ?? null
       : null
   const outlookHistoryInput = outlookHistoryLeague ? outlookLeagues.find((l) => l.id === selectedLeagueId) ?? null : null
-  const outlookHistory =
+  const outlookHistoryRead =
     outlookHistoryLeague?.you && outlookHistoryInput
-      ? await readOddsHistory(outlookHistoryInput, outlookHistoryLeague.season, outlookHistoryLeague.you.rosterId).catch(() => null)
+      ? timer.time(
+          'outlookHistory',
+          readOddsHistory(outlookHistoryInput, outlookHistoryLeague.season, outlookHistoryLeague.you.rosterId).catch(() => null),
+        )
       : null
+  const [outlookLineups, outlookHistory] = await Promise.all([outlookLineupsRead, outlookHistoryRead])
 
   /* The board's age, for the same chip Standings shows. Null off-cohort, as there. */
   const outlookFreshness = outlookFresh
@@ -6284,6 +6318,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
               homeShowsHolidaySale ? (
                 <HomeUpgradeAsk
                   launchOffer={homeLaunchOffer}
+                  saleApplies={homeSaleApplies}
                   commissioner={commissionerCount > 0}
                   leagueCount={playedLeagues.length}
                   runCount={commissionerCount}

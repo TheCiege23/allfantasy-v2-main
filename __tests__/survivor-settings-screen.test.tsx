@@ -394,7 +394,7 @@ describe('weekly prizes, house rules and the newly exposed settings', () => {
     render(<SurvivorSettingsScreen leagueId="L1" backHref="/league/L1" />)
     await waitFor(() => expect(screen.getByTestId('survivor-settings-screen')).toBeTruthy())
     for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Increase swap week' }))
-    expect(screen.getByTestId('survivor-settings-errors').textContent).toContain('El intercambio debe ser antes de la fusión.')
+    expect(screen.getByTestId('survivor-settings-errors').textContent).toContain('El cambio de tribus debe ser antes de la fusión.')
     expect(screen.getByTestId('survivor-settings-errors').textContent).not.toContain('The swap must come before the merge.')
     vi.unstubAllGlobals()
   })

@@ -218,6 +218,9 @@ export async function syncSleeperHistoricalBackfillAfterImport(args: {
         providerOnly = false
         gaps.push('Unverified Sleeper archive')
       }
+    } else {
+      // The proof above reads football weeks only. In any other sport every step reports for itself.
+      providerOnly = archive.size > 0 && backfill.success && !gaps.length
     }
     const onlyDraftGap = unavailableDraftSeasons.length > 0 && !gaps.length && backfill.success
     if (unavailableDraftSeasons.length) gaps.push(drafts.error ?? 'Sleeper selections unavailable')

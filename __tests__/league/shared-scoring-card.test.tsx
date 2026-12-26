@@ -29,6 +29,13 @@ beforeEach(() => {
 })
 
 describe('the shared scoring card', () => {
+  it('on a phone the button goes under the text, not beside it', () => {
+    render(<SharedScoringCard leagueId="SRC" />)
+    const row = screen.getByTestId('shared-scoring-toggle').parentElement!
+    expect(row.contains(screen.getByText('sharedScoring.help'))).toBe(true)
+    expect([...row.classList]).toEqual(expect.arrayContaining(['flex-col', 'sm:flex-row']))
+  })
+
   it('lists leagues with their status; only ready and in-season ones can be picked', async () => {
     fetchMock.mockResolvedValueOnce(reply(200, view))
     render(<SharedScoringCard leagueId="SRC" />)

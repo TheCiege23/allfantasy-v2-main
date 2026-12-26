@@ -25,6 +25,11 @@ export function getDevyAdapterForSport(sport: LeagueSport | string): DevySportAd
   return null
 }
 
+/** The pro league this devy league's prospects are drafted into, for screen text ("after the NBA draft"). */
+export function devyProLeague(sport: LeagueSport | string | null | undefined): 'NFL' | 'NBA' {
+  return getDevyAdapterForSport(sport ?? '') === 'nba_devy' ? 'NBA' : 'NFL'
+}
+
 /** Format capability flags (stored in config; all true for devy_dynasty). */
 export interface DevyFormatCapabilities {
   dynastyOnly: boolean

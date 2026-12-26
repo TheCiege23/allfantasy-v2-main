@@ -62,6 +62,11 @@ describe('a healthy league', () => {
     expect(h).toMatchObject({ format: 'confirmed', status: 'ok', teamsAlive: 2, chops: [{ week: 1, rosterIds: ['4'] }, { week: 2, rosterIds: ['3'] }] })
     expect(h!.findings).toEqual([])
   })
+
+  it('🛑 a team whose owner we do not know still counts as alive', () => {
+    const h = assessImportedGuilly(input({ rosters: [{ rosterId: '1', players: 15 }, { rosterId: '3', players: 0 }, { rosterId: '4', players: 0 }] }))
+    expect(h).toMatchObject({ teamsAlive: 2 })
+  })
 })
 
 describe('what it warns about', () => {
@@ -73,10 +78,12 @@ describe('what it warns about', () => {
 
   it('teams paired head-to-head: probably not a Guilly league at all', () => {
     const rows = [row(1, '1', 110, 1), row(1, '2', 100, 1), row(1, '3', 90, 2), row(1, '4', 80, 2)]
-    expect(codes(assessImportedGuilly(input({ rows, currentWeek: 2 })))).toContain('plays_head_to_head')
+    expect(codes(assessImportedGuilly(input({ rows, currentWeek: 2, settings: {} })))).toContain('plays_head_to_head')
+    // 🛑 The commissioner said it is Guilly: Sleeper pairs those teams up anyway, and that is nothing to warn about.
+    expect(codes(assessImportedGuilly(input({ rows, currentWeek: 2 })))).not.toContain('plays_head_to_head')
     // A Guilly provider that numbers every team's row on its own is not pairing anyone.
     const solo = [row(1, '1', 110, 1), row(1, '2', 100, 2), row(1, '3', 90, 3), row(1, '4', 80, 4)]
-    expect(codes(assessImportedGuilly(input({ rows: solo, currentWeek: 2, rosters: [] })))).not.toContain('plays_head_to_head')
+    expect(codes(assessImportedGuilly(input({ rows: solo, currentWeek: 2, rosters: [], settings: {} })))).not.toContain('plays_head_to_head')
   })
 
   it('a stale read in season, and a league never read; out of season it does not matter', () => {

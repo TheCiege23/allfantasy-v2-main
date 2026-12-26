@@ -55,6 +55,9 @@ export function GlobalModeToggle() {
    *  2026-10-02). Same call as /core and /chimmy/chat above. */
   if (pathname === "/settings" || pathname.startsWith("/settings/")) return null
 
+  /** /league-health is always dark too (af-league-report.css), and is one form and one button. */
+  if (pathname === "/league-health" || pathname.startsWith("/league-health/")) return null
+
   /** 2026-12-04: create-league is signed-in only, and signed-in people have the real switch in the /core
    *  top bar and Settings › Preferences — the same call as /core, /settings and /chimmy/chat above. Pinned
    *  top-right here it sat on the quick-create screens' progress dots and their Close button, which is

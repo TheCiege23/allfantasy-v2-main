@@ -28,6 +28,7 @@ on:
       - 'lib/merged-devy-c2c/**'
       - 'app/api/leagues/**/merged-devy-c2c/promotion/**'
       - '__tests__/draft-defaults/startup-draft-length-db.test.ts'
+      - '__tests__/draft-defaults/startup-auction-seats-db.test.ts'
       - '__tests__/king-of-the-hill/koth-create-db.test.ts'
       - '__tests__/king-of-the-hill/koth-season-db.test.ts'
       - '__tests__/waiver-wire/faab-budget-db.test.ts'
@@ -43,6 +44,8 @@ on:
       - '__tests__/league-health/imported-health-points-db.test.ts'
       - 'app/api/leagues/**/king-of-the-hill/**'
       - 'lib/redraft/offseason/**'
+      - 'lib/redraft/rosterConfigResolver.ts'
+      - 'lib/post-draft/**'
       - 'lib/devy/**'
       - 'lib/live-draft-engine/**'
       - 'lib/draft-defaults/**'
@@ -54,6 +57,7 @@ on:
       - 'app/api/leagues/**/draft/settings/route.ts'
       - 'app/api/commissioner/leagues/**/roster-settings/route.ts'
       - 'lib/draft-room/getResolvedDraftPoolForLeague.ts'
+      - 'lib/draft-room/collegeDraftPlayers.ts'
       - 'lib/draft-room/adp-ordering.ts'
       - 'lib/redraft/finalizeDraftToRedraftSeason.ts'
       - 'lib/league/positionLimits*.ts'
@@ -65,6 +69,13 @@ on:
       - 'app/api/commissioner/leagues/**/roster-settings/**'
       - '__tests__/league/position-limits-db.test.ts'
       - '__tests__/create-league-v2/position-limits-create-db.test.ts'
+      - '__tests__/idp/idp-league-db.test.ts'
+      - 'app/api/leagues/**/idp/config/**'
+      - 'lib/idp/idpLineup.ts'
+      - 'lib/idp/defenderScoring.ts'
+      - 'lib/idp/IDPRosterPresets.ts'
+      - 'lib/roster-engine/**'
+      - 'lib/redraft/leagueScoringRules.ts'
       - '.github/workflows/create-league-db.yml'
   workflow_dispatch:
 permissions:
@@ -76,7 +87,7 @@ jobs:
   integration:
     name: Create a league against a real database
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       DATABASE_URL: postgresql://createleague:createleague-test-only@127.0.0.1:55493/createleague
       DIRECT_URL: postgresql://createleague:createleague-test-only@127.0.0.1:55493/createleague
@@ -111,6 +122,8 @@ jobs:
         run: npx vitest run --hookTimeout=180000 --testTimeout=180000 __tests__/league/position-limits-db.test.ts
       - name: Position limits set on the create form, saved on the league and applied to its first draft
         run: npx vitest run --hookTimeout=180000 --testTimeout=60000 __tests__/create-league-v2/position-limits-create-db.test.ts
+      - name: Create, draft and score IDP leagues
+        run: npx vitest run --hookTimeout=300000 --testTimeout=900000 __tests__/idp/idp-league-db.test.ts
       - name: King of the Hill in every sport on both bases, and the commissioner's settings on it
         run: npx vitest run --hookTimeout=180000 --testTimeout=120000 __tests__/king-of-the-hill/koth-create-db.test.ts
       - name: King of the Hill seasons from the draft to the champion and into next season
@@ -129,6 +142,28 @@ jobs:
         run: npx vitest run --hookTimeout=300000 --testTimeout=1800000 __tests__/draft-defaults/startup-draft-length-db.test.ts
         env:
           RUN_STARTUP_DRAFT_LENGTH_DB: '1'
+  # Its own job: it sells whole auctions lot by lot, and the job above already runs close to its time limit.
+  startup-auctions:
+    name: Devy and C2C startup auctions against a real database
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      DATABASE_URL: postgresql://createleague:createleague-test-only@127.0.0.1:55495/createleague
+      DIRECT_URL: postgresql://createleague:createleague-test-only@127.0.0.1:55495/createleague
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/ci/start-postgres.sh 18 "$DATABASE_URL"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Create isolated test schema
+        run: node scripts/prisma-cli-guard.cjs db push --skip-generate
+      - name: No team leaves a Devy or C2C startup auction over its pro spots or its college seats
+        run: npx vitest run --hookTimeout=300000 --testTimeout=600000 __tests__/draft-defaults/startup-auction-seats-db.test.ts
+        env:
+          RUN_STARTUP_AUCTION_SEATS_DB: '1'
   # A database must be buildable from prisma/migrations alone. Production ran migrations whose files were never
   # committed, and one committed migration could not run on a fresh database; nothing noticed for two months.
   history:

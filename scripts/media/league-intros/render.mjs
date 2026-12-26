@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+/**
+ * Renders a league intro film from its page here, kit.js and score.py:
+ *
+ *   survivor   public/survivor/Survivor League Intro.mp4 and public/league-type-survivor-intro.mp4 (one film, two addresses)
+ *   dynasty    public/league-type-dynasty-intro.mp4
+ *
+ * and each one's still, public/media/league-intros/<film>-poster.jpg, which is all a viewer with reduced motion sees.
+ * The films keep their old addresses on purpose: a league stores its intro's address when it is created, so a new
+ * name would leave every league that already exists on the old film.
+ *
+ * Needs Chromium through Playwright (or CHROMIUM_PATH), ffmpeg, and python with numpy (or PYTHON). From the repo root:
+ *   node scripts/media/league-intros/render.mjs survivor                        the film and its still
+ *   node scripts/media/league-intros/render.mjs survivor --stills <dir> 1.8 4.6   single frames, to look at
+ */
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const FILMS = {
+  survivor: { clip: 'Survivor.mp4', out: ['survivor/Survivor League Intro.mp4', 'league-type-survivor-intro.mp4'], posterAt: 14.4 },
+  dynasty: { clip: 'Dynasty.mp4', out: ['league-type-dynasty-intro.mp4'], posterAt: 13.4 },
+}
+const [name, ...rest] = process.argv.slice(2), film = FILMS[name]
+if (!film) { console.error(`Which film? ${Object.keys(FILMS).join(' or ')}`); process.exit(2) }
+
+const { chromium } = createRequire(import.meta.url)('playwright')
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const PUBLIC = path.resolve(HERE, '../../../public')
+const FPS = 30
+const WORKERS = Number(process.env.WORKERS) || 3
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
+const ffmpeg = (...args) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...args], { stdio: 'inherit' })
+
+const work = mkdtempSync(path.join(tmpdir(), `${name}-intro-`))
+let browser, server
+try {
+  // The robot is cut from the create page's own clip, as single frames, so any second of the film can be drawn alone.
+  mkdirSync(path.join(work, 'clip'))
+  ffmpeg('-i', path.join(PUBLIC, 'media/create-league/concept/videos', film.clip), '-map', '0:v:0', '-q:v', '2', path.join(work, 'clip/%04d.jpg'))
+
+  server = createServer((req, res) => {
+    const url = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+    const file = url === '/' ? path.join(HERE, `${name}.html`) : url === '/kit.js' ? path.join(HERE, 'kit.js') : path.join(url.startsWith('/clip/') ? work : PUBLIC, path.normalize(url))
+    if (!existsSync(file)) return res.writeHead(404).end()
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' })
+    createReadStream(file).pipe(res)
+  })
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  const open = async () => {
+    const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } })
+    page.on('pageerror', (e) => { throw e })
+    await page.goto(`http://127.0.0.1:${server.address().port}/`)
+    return { page, cuts: await page.evaluate(() => window.ready) }
+  }
+  const shot = async (page, file, t) => writeFileSync(file, Buffer.from(await page.evaluate((s) => window.frame(s), t), 'base64'))
+
+  if (rest[0] === '--stills') {
+    const [, dir, ...times] = rest
+    mkdirSync(dir, { recursive: true })
+    const { page } = await open()
+    for (const t of times) await shot(page, path.join(dir, `${name}-${t}.jpg`), Number(t))
+  } else {
+    const pages = await Promise.all(Array.from({ length: WORKERS }, open))
+    const { cuts } = pages[0]
+    mkdirSync(path.join(work, 'intro'))
+    await Promise.all(pages.map(async ({ page }, w) => {
+      for (let i = w; i < Math.round(cuts.end * FPS); i += WORKERS) await shot(page, path.join(work, 'intro', `${String(i).padStart(4, '0')}.jpg`), i / FPS)
+    }))
+    execFileSync(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), [path.join(HERE, 'score.py'), name, work, JSON.stringify(cuts)], { stdio: 'inherit' })
+    const [first, ...copies] = film.out.map((file) => path.join(PUBLIC, file))
+    ffmpeg('-framerate', `${FPS}`, '-i', path.join(work, 'intro/%04d.jpg'), '-i', path.join(work, 'intro.wav'), '-vf', 'scale=1280:720:flags=lanczos:out_range=tv',
+      '-c:v', 'libx264', '-preset', 'slow', '-crf', '22', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-movflags', '+faststart', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-map_metadata', '-1', first)
+    for (const copy of copies) copyFileSync(first, copy)
+    await shot(pages[0].page, path.join(work, 'poster.jpg'), film.posterAt)
+    ffmpeg('-i', path.join(work, 'poster.jpg'), '-vf', 'scale=1280:720', '-q:v', '4', path.join(PUBLIC, `media/league-intros/${name}-poster.jpg`))
+  }
+} finally {
+  await browser?.close(); server?.close(); rmSync(work, { recursive: true, force: true })
+}

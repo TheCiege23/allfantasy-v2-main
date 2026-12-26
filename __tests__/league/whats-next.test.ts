@@ -289,11 +289,50 @@ describe('imported leagues', () => {
     expect(view.title).not.toMatch(/Week/) // an imported season's week defaults to 1
   })
 
+  it('🛑 never asks a best ball manager to set a lineup', () => {
+    for (const isCommissioner of [true, false]) {
+      const view = resolveWhatsNext(importedFacts({ ...sleeper('in_season'), bestBall: true }, null, NOW), { isCommissioner })!
+      expect(view.status).toBe('wait')
+      expect(`${view.message} ${view.action?.label}`).not.toMatch(/set (my|your) lineup/i)
+      expect(view.action).toMatchObject({ external: true, label: 'Open on Sleeper' })
+    }
+    const member = resolveWhatsNext(importedFacts({ ...sleeper('in_season'), bestBall: true }, null, NOW), { isCommissioner: false })!
+    expect(member.message).toBe('This is a best ball league, so Sleeper picks your best lineup each week. There is nothing to set.')
+    // Sleeper calls the bracket weeks `post_season`, and picks the lineups then too.
+    expect(importedFacts({ ...sleeper('post_season'), bestBall: true }, null, NOW).phase).toBe('in_season_best_ball')
+    // Only the season is different: a best ball league drafts like any other.
+    expect(importedFacts({ ...sleeper('drafting'), bestBall: true }, null, NOW).phase).toBe('drafting')
+  })
+
   it('says the playoffs are on when Sleeper reports post_season, instead of the no-status message', () => {
     const view = resolveWhatsNext(importedFacts(sleeper('post_season'), null, NOW), { isCommissioner: false })!
     expect(view.title).toBe('The playoffs are on')
     expect(view.message).toBe('If you made the playoffs, set your lineup on Sleeper before your players lock.')
     expect(view.action).toMatchObject({ external: true, href: 'https://sleeper.com/leagues/1180000000000000000/team', label: 'Set my lineup on Sleeper' })
+  })
+
+  it('🛑 never names playoffs in a Guilly league, which ends with the last team standing', () => {
+    for (const bestBall of [true, false]) for (const isCommissioner of [true, false]) {
+      const view = resolveWhatsNext(importedFacts({ ...sleeper('post_season'), guillotine: true, bestBall }, null, NOW), { isCommissioner })!
+      expect(view.title).toBe('The season is on')
+      expect(JSON.stringify(view)).not.toMatch(/playoff/i)
+    }
+    // ESPN and Yahoo keep `in_season` and send the week instead, which reads as playoffs from there on.
+    const espn = { platform: 'espn', sourceLeagueId: '555', sport: 'NFL', season: 2026, status: 'in_season', settings: { current_week: 16, regular_season_length: 14, playoff_team_count: 6 } }
+    expect(importedFacts(espn, null, NOW).phase).toBe('playoffs')
+    expect(importedFacts({ ...espn, guillotine: true }, null, NOW).phase).toBe('in_season')
+    expect(importedFacts({ ...espn, bestBall: true }, null, NOW).phase).toBe('in_season_best_ball')
+  })
+
+  it('says the playoffs are on for a host that only sends the week, matching the season steps', () => {
+    const espn = (current_week: number) => ({
+      platform: 'espn', sourceLeagueId: '555', sport: 'NFL', season: 2026, status: 'in_season',
+      settings: { current_week, regular_season_length: 14, playoff_team_count: 6 },
+    })
+    expect(resolveWhatsNext(importedFacts(espn(14), null, NOW), { isCommissioner: false })!.title).toBe('The season is on')
+    expect(resolveWhatsNext(importedFacts(espn(15), null, NOW), { isCommissioner: false })!.title).toBe('The playoffs are on')
+    const finished = { ...espn(17), status: 'complete' }
+    expect(resolveWhatsNext(importedFacts(finished, null, NOW), { isCommissioner: false })!.title).toBe('The season is over')
   })
 
   it('does not call a league with no reported status "getting ready"', () => {

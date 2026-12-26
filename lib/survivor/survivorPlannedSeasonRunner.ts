@@ -27,6 +27,7 @@ import { dissolveSurpriseTribes, ensureSurpriseTribeWeek } from './survivorSurpr
 import { loadWeekCouncilProgress } from './survivorWeekCouncilProgress'
 import { normalizeSurvivorFoundationSettings } from './normalizeSurvivorSettings'
 import { reportSurvivorAutomationError } from './survivorAutomationReporting'
+import { followSurvivorGameWeek } from './survivorSeasonWeek'
 
 export type PlannedWeekKind = 'opening' | 'elimination' | 'rest' | 'finale' | 'outside'
 
@@ -64,6 +65,10 @@ export async function runPlannedSurvivorLeague(leagueId: string, now = new Date(
     })
   }
   if (week > plan.endWeek || week > calendarWeek) return 'awaiting_calendar'
+  // Catches up a season left on an older week: until 2026-12-25 `advanceWeek` moved only the game's week,
+  // so every league past its first week needs this once. After that it changes nothing. Below the pause and
+  // calendar checks on purpose, and above every step that can wait.
+  await followSurvivorGameWeek(prisma, { leagueId, season: plan.season, week })
   const kind = plannedWeekKind(plan, week)
   if (kind === 'outside') return 'outside_plan'
   // Surprise two-tribe weeks after the merge: sealed on the first post-merge call, drawn at the top

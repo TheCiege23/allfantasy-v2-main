@@ -32,7 +32,8 @@ vi.mock('next/server', () => ({
 }))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
-    sportsDataCache: { findMany: cacheFindMany },
+    // The graded ledger, cut down in the database (`lib/trade-intel/tradeGradesSlice.ts`).
+    $queryRaw: cacheFindMany,
     playerValueSnapshot: { findMany: valueFindMany },
     afLeagueTrade: { findMany: nativeFindMany },
     roster: { findMany: rosterFindMany },
@@ -181,6 +182,15 @@ describe('getRecentTrades', () => {
     const [chxnk, hustead] = out[0].sides
     expect(chxnk.received.map((a) => a.name)).toEqual(['Darren Waller'])
     expect(hustead.received.map((a) => a.name)).toEqual(['2027 4th'])
+  })
+
+  it('🛑 asks the database for the last 14 days, not for every trade each league ever made', async () => {
+    await getRecentTrades([...LEAGUES, { id: 'af-2', name: 'Two', platformLeagueId: '55' }], NOW)
+    expect(cacheFindMany).toHaveBeenCalledTimes(1)
+    expect(cacheFindMany.mock.calls[0]![0].values).toEqual([
+      ['trade-grades:v2:99887766', 'trade-grades:v2:55'],
+      '2026-08-10T20:00:00.000Z',
+    ])
   })
 
   it('names a pick as a pick, never as the player it later became', async () => {

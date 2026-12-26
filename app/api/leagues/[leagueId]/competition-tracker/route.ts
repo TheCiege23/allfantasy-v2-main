@@ -10,6 +10,7 @@ import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { competitionStatus, competitionStatusSelect, settingsObject } from '@/lib/league/competitionStatus'
 import { NativeConversionRefusal } from '@/lib/league/convertImportedLeagueInPlace'
+import { nativeSwitchRefusal, readNativeSwitchAccess, recordConfirmedCommissioner } from '@/lib/league/nativeSwitchAccess'
 import { takeOverImportedZombieLeague } from '@/lib/zombie/importedTakeover'
 import { takeoverInput } from '@/lib/zombie/importedTakeoverInput'
 import { readCompetitionTracker } from '@/lib/league/competitionTracker'
@@ -47,7 +48,13 @@ export async function POST(req: Request, context: Context) {
 
   try {
     if (change.action === 'takeover') {
+      // The takeover switches the league onto AllFantasy, so it asks what the switch asks. Every other action here only
+      // tracks the league, and stays open to whoever imported it.
+      const access = await readNativeSwitchAccess(leagueId, viewer, 'switch')
+      const notHost = nativeSwitchRefusal(access, { confirmed: change.confirmCommissioner === true })
+      if (notHost) return notHost
       const result = await takeOverImportedZombieLeague(leagueId, viewer, change)
+      await recordConfirmedCommissioner(leagueId, viewer, access)
       return NextResponse.json({ ok: true, ...result })
     }
     return await prisma.$transaction(async tx => {

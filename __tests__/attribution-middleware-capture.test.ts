@@ -188,3 +188,44 @@ describe("applyAttributionCapture recognises its own origin", () => {
     expect(setCookieValue(res, FIRST_TOUCH_COOKIE)).toBeTruthy()
   })
 })
+
+describe("coming back from a sign-in or payment page (2026-12-24)", () => {
+  const known = { [ANON_ID_COOKIE]: "anon-1" }
+  const written = (res: NextResponse) => res.cookies.getAll().map((c) => c.name)
+
+  it.each([
+    "https://accounts.google.com/",
+    "https://accounts.youtube.com/",
+    "https://appleid.apple.com/",
+    "https://accounts.spotify.com/",
+    "https://login.yahoo.com/",
+    "https://checkout.stripe.com/",
+    "android-app://ai.allfantasy.app/",
+    "https://allfantasy-v2-main-production-5897.up.railway.app/",
+  ])("%s is never someone's source", (referrer) => {
+    expect(written(applyAttributionCapture(request("https://www.allfantasy.ai/import", known, referrer), NextResponse.next(), NOW))).toEqual([])
+  })
+
+  it("🛑 Apple's return, which arrives without our cookies, writes none over the real ones", () => {
+    const res = applyAttributionCapture(
+      request("https://www.allfantasy.ai/api/auth/callback/apple", {}, "https://appleid.apple.com/"),
+      NextResponse.next(),
+      NOW,
+    )
+    expect(written(res)).toEqual([])
+  })
+
+  it("Discord is a source for a stranger, but not for someone returning from its sign-in page", () => {
+    const from = (cookies: Record<string, string>, href = "https://www.allfantasy.ai/") =>
+      written(applyAttributionCapture(request(href, cookies, "https://discord.com/"), NextResponse.next(), NOW))
+    expect(from({})).toContain(FIRST_TOUCH_COOKIE)
+    expect(from(known)).toEqual([])
+    // A link we tagged always counts.
+    expect(from(known, "https://www.allfantasy.ai/?utm_source=discord")).toContain(FIRST_TOUCH_COOKIE)
+  })
+
+  it("a link opened inside an Android app keeps the app it came from", () => {
+    const res = applyAttributionCapture(request("https://www.allfantasy.ai/", {}, "android-app://com.reddit.frontpage/"), NextResponse.next(), NOW)
+    expect(decodeURIComponent(setCookieValue(res, FIRST_TOUCH_COOKIE)!)).toContain('"p":"reddit"')
+  })
+})

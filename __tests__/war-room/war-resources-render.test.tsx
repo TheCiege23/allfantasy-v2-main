@@ -133,7 +133,7 @@ describe('The trade map in the trade ideas', () => {
   it('Spanish', () => {
     lang.language = 'es'
     const t = text(renderToStaticMarkup(<WarTradeIdeas view={tradesView} access={null} />))
-    expect(t).toContain('Mapa de cambios')
+    expect(t).toContain('Mapa de intercambios')
     expect(t).toContain('Tiene a Their WR4 (WR, 14.0) en la banca')
     expect(t).not.toMatch(/\b(Trade map|on the bench|under the league|more teams fit)\b/)
     lang.language = 'en'

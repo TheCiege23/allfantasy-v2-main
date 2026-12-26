@@ -15,6 +15,7 @@
 
 import { extraMatchupForRoster } from '@/lib/redraft/oddTeamExtraMatchupRules'
 import { prisma } from '@/lib/prisma'
+import { leagueStartsDefenders } from '@/lib/idp/defenderScoring'
 import { getEffectiveLeagueRosterTemplate } from '@/lib/league/getEffectiveLeagueRosterTemplate'
 import { resolveLeagueAccess } from '@/lib/league-access'
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
@@ -75,7 +76,7 @@ function resolveScoring(sport: string, settings: Record<string, unknown> | null 
     pointsPerReception: ppr,
     superflex: sc.enableSuperflex === true,
     tePremium: sc.enableTEPremium === true,
-    idp: sc.enableIDP === true,
+    idp: sc.enableIDP === true || leagueStartsDefenders(sport, settings),
   }
 }
 

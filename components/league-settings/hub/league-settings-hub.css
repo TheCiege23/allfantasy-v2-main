@@ -90,6 +90,9 @@
   --lsh-bad-bg: #2b0f14;
   --lsh-bad-soft: #2a0f12;
   --lsh-health-bad: #f87171;
+  --lsh-tag-bad: #ef4444;
+  --lsh-tag-warn: #f59e0b;
+  --lsh-tag-info: #3b82f6;
   --lsh-bad-edge: rgba(239, 68, 68, .4);
   --lsh-error-border: rgba(239, 68, 68, .45);
   --lsh-error-bg: rgba(239, 68, 68, .1);
@@ -183,6 +186,9 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
   --lsh-bad-bg: #fee2e2;
   --lsh-bad-soft: #fee2e2;
   --lsh-health-bad: #b91c1c;
+  --lsh-tag-bad: #b91c1c;
+  --lsh-tag-warn: #92400e;
+  --lsh-tag-info: #1d4ed8;
   --lsh-bad-edge: rgba(185, 28, 28, .4);
   --lsh-error-border: rgba(185, 28, 28, .35);
   --lsh-error-bg: #fef2f2;

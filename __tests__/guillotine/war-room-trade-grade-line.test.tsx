@@ -26,12 +26,12 @@ describe('the trade grade line', () => {
 
   it('a trade that was not graded says why, in Spanish', () => {
     render(<WarRoomTradeGradeLine grade={{ graded: false, reason: 'Add something to both sides to grade this trade.' }} testId="g" t={es} themed />)
-    expect(screen.getByTestId('g-withheld').textContent).toBe('Sin nota: Agrega algo a ambos lados para calificar este cambio.')
+    expect(screen.getByTestId('g-withheld').textContent).toBe('Sin nota: Agrega algo a ambos lados para calificar este intercambio.')
   })
 
   it('no grade at all still says so', () => {
     render(<WarRoomTradeGradeLine grade={null} testId="g" t={es} themed />)
-    expect(screen.getByTestId('g-withheld').textContent).toBe('Sin nota: Este cambio no se pudo calificar por ahora.')
+    expect(screen.getByTestId('g-withheld').textContent).toBe('Sin nota: Este intercambio no se pudo calificar por ahora.')
   })
 
   it('redraft, keeper and best ball take the colour of their own panel instead of fixed white', () => {

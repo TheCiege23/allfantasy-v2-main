@@ -2,6 +2,7 @@ import 'server-only'
 
 import { prisma } from '@/lib/prisma'
 import { ACQUISITION, MONETIZATION } from '@/lib/analytics/eventNames'
+import { loadInternalUserIds, NOT_A_BOT_SQL } from '@/lib/analytics/realPeople'
 import { estimateMrr, type MrrEstimate } from '@/lib/monetization/mrrEstimate'
 import { loadRetentionStats } from '@/lib/billing/retentionStats'
 import type { RetentionStats } from '@/lib/billing/retention'
@@ -64,7 +65,7 @@ export async function getGrowthRevenueReport(opts: { days?: number; now?: Date; 
   }
 
   const userStages = Object.values(NAMES).filter((e) => e !== NAMES.landing)
-  const [events, visitors, subs, retention, proWeek] = await Promise.allSettled([
+  const [events, visitors, subs, retention, proWeek, internal] = await Promise.allSettled([
     db.analyticsEvent.findMany({
       where: { event: { in: userStages }, createdAt: { gte: prevFrom, lt: now } },
       select: { event: true, userId: true, sessionId: true, userAgent: true, createdAt: true, meta: true },
@@ -79,15 +80,20 @@ export async function getGrowthRevenueReport(opts: { days?: number; now?: Date; 
         COUNT(DISTINCT "sessionId") FILTER (WHERE "createdAt" >= ${from}) AS now,
         COUNT(DISTINCT "sessionId") FILTER (WHERE "createdAt" < ${from}) AS before
       FROM "AnalyticsEvent"
-      WHERE event = ${NAMES.landing} AND "createdAt" >= ${prevFrom} AND "createdAt" < ${now} AND "sessionId" IS NOT NULL`,
+      WHERE event = ${NAMES.landing} AND "createdAt" >= ${prevFrom} AND "createdAt" < ${now} AND "sessionId" IS NOT NULL AND ${NOT_A_BOT_SQL}`,
     db.userSubscription.findMany({ where: EXCLUDE_STORE_TEST_SUBSCRIPTIONS, select: { status: true, source: true, sku: true, plan: { select: { code: true } } } }),
     loadRetentionStats(db as never, now, days),
     loadProWeekStats(db as never, now),
+    loadInternalUserIds(db),
   ])
 
+  if (internal.status === 'rejected') errors.push('Could not leave out our own and test accounts')
+  const ours = new Set(internal.status === 'fulfilled' ? internal.value : [])
+  const people = events.status === 'fulfilled' ? (events.value as unknown as DeviceEvent[]).filter((e) => !e.userId || !ours.has(e.userId)) : []
+
   if (events.status === 'fulfilled') {
-    const rows = events.value as unknown as GrowthEvent[]
-    report.truncated = rows.length >= MAX_EVENTS
+    const rows: GrowthEvent[] = people
+    report.truncated = events.value.length >= MAX_EVENTS
     const growth = summarizeGrowth(rows, NAMES, { from, to: now, prevFrom, days })
     if (visitors.status === 'fulfilled') {
       const v = visitors.value[0]
@@ -106,7 +112,7 @@ export async function getGrowthRevenueReport(opts: { days?: number; now?: Date; 
 
   if (events.status === 'fulfilled') {
     try {
-      report.byDevice = await readDeviceSplit(db, events.value as unknown as DeviceEvent[], { from, now })
+      report.byDevice = await readDeviceSplit(db, people, { from, now })
     } catch (err) {
       console.warn('[admin/growth] device split failed', err)
       errors.push('Could not split the path by device')

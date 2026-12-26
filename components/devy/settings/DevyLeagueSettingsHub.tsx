@@ -28,6 +28,7 @@ import {
   parseDevyLeagueConfig,
   type DevyLeagueSetupState,
 } from '@/lib/devy/devy-league-config'
+import { devyProLeague } from '@/lib/devy/types'
 import { DevyLeagueSetupSection } from '@/components/league-creation-wizard/DevyLeagueSetupSection'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 
@@ -214,11 +215,18 @@ export function DevyLeagueSettingsHub({ ctx }: { ctx: SubPanelContext }) {
               {t('lsRules.dv.trading.body')}
             </p>
           </GlassCard>
-          <DevyExchangeRateCard
-            value={config.devyMarketUnitsPerDevyPoint ?? null}
-            disabled={!ctx.isCommissioner}
-            onChange={(v) => setConfig((c) => ({ ...c, devyMarketUnitsPerDevyPoint: v }))}
-          />
+          {/*
+            Football only. The rate converts college football prospects to the NFL value board
+            (lib/devy/devyTradeVerdict.ts looks up NCAAF players and nothing else). NBA prospects are already
+            priced on the league's own NBA scale (lib/decision-os/trade/sportDynastyValue.ts).
+          */}
+          {devyProLeague(sport) === 'NFL' ? (
+            <DevyExchangeRateCard
+              value={config.devyMarketUnitsPerDevyPoint ?? null}
+              disabled={!ctx.isCommissioner}
+              onChange={(v) => setConfig((c) => ({ ...c, devyMarketUnitsPerDevyPoint: v }))}
+            />
+          ) : null}
         </div>
       ) : null}
 

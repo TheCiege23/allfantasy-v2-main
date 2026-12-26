@@ -65,7 +65,7 @@ describe('League Settings hub light theme', () => {
   it('draws the hub views from hub tokens, not literal colours', () => {
     for (const f of ['LeagueSettingsHubView.tsx', 'CommissionerMemberTools.tsx', 'JoinRequestsSlot.tsx', 'LeagueHealthCard.tsx']) {
       // A colour in a view is a quoted string ('#fca5a5', 'rgba(…)'); a bare "#4497" in a comment is a PR number.
-      const offenders = hub(f).split('\n').filter((line) => /['"`]#[0-9a-fA-F]{3,8}['"`]|rgba?\(|hsla?\(/.test(line) && !line.includes('TASK_DOT'))
+      const offenders = hub(f).split('\n').filter((line) => /['"`]#[0-9a-fA-F]{3,8}['"`]|rgba?\(|hsla?\(/.test(line))
       expect(offenders, f).toEqual([])
     }
   })

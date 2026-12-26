@@ -3,13 +3,18 @@
  * Football IDP scoring (NFL + NCAAF). Pure math + optional Prisma load via `getIdpLeagueConfig`.
  *
  * Commissioner edits persist to `LeagueScoringOverride` and merge in `getLeagueScoringRules`.
- * `getMergedScoringRulesForLeague` overlays those effective `idp_*` rules so IDP surfaces
- * (scores API, Chimmy) stay aligned with the main weekly scoring pipeline.
+ * `getMergedScoringRulesForLeague` overlays those effective `idp_*` rules.
+ *
+ * ⚠ That store and the preset are NOT what a league AllFantasy scores uses: its weekly scores read the scoring page's own values
+ * (`resolveLeagueScoringRules`). The two disagree out of the box (a sack is 4 here and 3 there), so for such a league this
+ * returns the scoring page's (2026-12-25).
  */
 
 import type { LeagueSport } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { getIdpLeagueConfig } from '@/lib/idp/IDPLeagueConfig'
+import { defenderPointsByStatLine, leagueStartsDefenders } from '@/lib/idp/defenderScoring'
+import { resolveLeagueScoringRules } from '@/lib/redraft/leagueScoringRules'
 import { getIdpPresetScoring } from '@/lib/idp/IDPScoringPresets'
 import type { IdpScoringOverrides } from '@/lib/idp/types'
 import type { IdpWeeklyStatLine } from '@/lib/idp/statIngestionEngine'
@@ -39,16 +44,20 @@ export function mergeIdpScoringRules(
 }
 
 /**
- * Load `IdpLeagueConfig` scoring preset + legacy JSON overrides, then overlay commissioner
- * template rules from `LeagueScoringOverride` for every `idp_*` stat key.
+ * What each defensive play is worth in a league: its own scoring when AllFantasy scores its defenders. Otherwise the
+ * `IdpLeagueConfig` preset + legacy JSON overrides, with `LeagueScoringOverride` rules on top for every `idp_*` stat key.
  */
 export async function getMergedScoringRulesForLeague(leagueId: string): Promise<Record<string, number>> {
-  const cfg = await getIdpLeagueConfig(leagueId)
-  const preset = cfg?.scoringPreset ?? 'balanced'
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { sport: true },
+    select: { sport: true, settings: true },
   })
+  if (league && leagueStartsDefenders(league.sport, league.settings)) {
+    const own = resolveLeagueScoringRules({ sport: league.sport, settings: league.settings })
+    if (own) return defenderPointsByStatLine(own)
+  }
+  const cfg = await getIdpLeagueConfig(leagueId)
+  const preset = cfg?.scoringPreset ?? 'balanced'
   const base = getIdpPresetScoring(preset, league?.sport)
   const merged = mergeOverrides(base, cfg?.scoringOverrides ?? null)
   if (!league?.sport) return merged

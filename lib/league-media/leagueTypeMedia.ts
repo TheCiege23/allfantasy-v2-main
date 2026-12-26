@@ -14,7 +14,6 @@ type LeagueTypeMedia = {
 const FALLBACK_THUMBNAIL = '/af-crest.svg'
 
 const LEAGUE_TYPE_MEDIA_MAP: Record<string, Omit<LeagueTypeMedia, 'key'>> = {
-  // The legacy redraft-league-intro.mp4 contains Guillotine artwork; use the packaged Redraft clip.
   redraft: {
     label: 'Redraft',
     thumbnail: '/images/league-types/redraft.png',

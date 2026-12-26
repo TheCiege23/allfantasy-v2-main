@@ -87,6 +87,16 @@ describe('the settings hub writes and reads through it', () => {
     expect(m.session!.devyConfig).toEqual({ enabled: false, devyRounds: [] })
   })
 
+  it('🛑 a save that names no list leaves none, on or off: an empty one would make every round pro-only', async () => {
+    for (const stored of [{ enabled: true }, { enabled: true, devyRounds: [3] }, { enabled: false, devyRounds: [] }]) {
+      for (const enabled of [true, false]) {
+        m.session = { ...m.session!, devyConfig: { ...stored, note: 'kept' } }
+        await updateDraftVariantSettings('L', { sessionVariant: { devyConfig: { enabled } } })
+        expect(m.session!.devyConfig, JSON.stringify({ stored, enabled })).toEqual({ enabled, note: 'kept' })
+      }
+    }
+  })
+
   it('the read shows only the rounds the pick check can reach', async () => {
     m.session = { ...m.session!, rounds: 12, devyConfig: { enabled: true, devyRounds: [12, 11, 14, 2.5] } }
     const v = await getDraftVariantSettings('L')
