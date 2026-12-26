@@ -13,6 +13,8 @@ import { tryGetSportConfig } from '@/lib/sportConfig'
 import { parseOptionalRedraftPositiveInteger } from '@/lib/redraft/betaRouteInput'
 import { resolveEffectiveRedraftWeek } from '@/lib/season-week'
 import { regularSeasonCapApplies, regularSeasonLengthCapRefusal } from '@/lib/redraft/regularSeasonCap'
+import { resolveRedraftRosterLookupReadOnly } from '@/lib/redraft/redraftRosterIdentity'
+import { isImportedPlatform } from '@/lib/league/isNativeLeague'
 
 export const dynamic = 'force-dynamic'
 
@@ -52,15 +54,23 @@ export async function GET(req: NextRequest) {
   const gate = await assertLeagueMember(season.leagueId, userId)
   if (!gate.ok) return NextResponse.json({ error: 'Forbidden' }, { status: gate.status })
 
+  const { id, leagueId: ownLeagueId } = season
+  /** `viewer=1`: which roster is the reader's, in a league from another platform. Looked up, never repaired. */
+  const viewer = async (platform: string | null | undefined) => {
+    if (req.nextUrl.searchParams?.get('viewer') !== '1' || !isImportedPlatform(platform)) return {}
+    const found = await resolveRedraftRosterLookupReadOnly({ userId, seasonId: id, leagueId: ownLeagueId }).catch(() => null)
+    return { viewerRosterId: found?.roster?.id ?? null }
+  }
+
   const imported = await loadFantraxNativePresentation(season)
   if (imported) {
-    return NextResponse.json({ season: { ...season, currentWeek: imported.currentWeek ?? season.currentWeek, source: imported.source, playoffStartWeek: imported.playoffStartWeek ?? season.playoffStartWeek } })
+    return NextResponse.json({ season: { ...season, currentWeek: imported.currentWeek ?? season.currentWeek, source: imported.source, playoffStartWeek: imported.playoffStartWeek ?? season.playoffStartWeek, ...(await viewer('fantrax')) } })
   }
   // Every client consumer (RedraftTab's roster, matchup and live-scoring requests) takes its week
   // from here, so an imported season's never-advanced `currentWeek` is resolved once, at the source.
   const league = await prisma.league.findUnique({ where: { id: season.leagueId }, select: { platform: true } })
   const currentWeek = await resolveEffectiveRedraftWeek(season, league?.platform)
-  return NextResponse.json({ season: { ...season, currentWeek } })
+  return NextResponse.json({ season: { ...season, currentWeek, ...(await viewer(league?.platform)) } })
 }
 
 export async function POST(req: NextRequest) {

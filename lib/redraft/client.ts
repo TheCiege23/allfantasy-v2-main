@@ -31,6 +31,8 @@ export type RedraftSeasonClient = {
   playoffStartWeek?: number
   status: string
   rosters: RedraftRosterRow[]
+  /** The signed-in manager's roster. Sent only for a league from another platform, when asked with `viewer`. */
+  viewerRosterId?: string | null
 }
 
 export type RedraftWeeklyScore = {
@@ -394,8 +396,8 @@ async function parseJson<T>(res: Response): Promise<T> {
   return (body ?? {}) as T
 }
 
-export async function fetchRedraftSeason(leagueId: string): Promise<RedraftSeasonClient | null> {
-  const res = await fetch(`/api/redraft/season?leagueId=${encodeURIComponent(leagueId)}`, {
+export async function fetchRedraftSeason(leagueId: string, options: { viewer?: boolean } = {}): Promise<RedraftSeasonClient | null> {
+  const res = await fetch(`/api/redraft/season?leagueId=${encodeURIComponent(leagueId)}${options.viewer ? '&viewer=1' : ''}`, {
     credentials: 'include',
   })
   const body = await parseJson<{ season?: RedraftSeasonClient }>(res)

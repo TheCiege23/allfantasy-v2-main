@@ -3065,7 +3065,7 @@ function LeagueTabRouter({
         </>,
       )
     case 'redraft':
-      return <RedraftTab leagueId={leagueId} idpLeagueUi={idpLeagueActive} />
+      return <RedraftTab leagueId={leagueId} idpLeagueUi={idpLeagueActive} platform={selectedLeague.platform} />
     case 'bestball':
       return <BestBallTab leagueId={leagueId} sport={sport} onPlayerClick={onPlayerClick} />
     case 'guillotine':
