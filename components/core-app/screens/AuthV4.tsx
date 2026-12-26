@@ -904,7 +904,9 @@ const signupHeadingMessages = defineMessages({
 
 export function signupVariant(from: string | null | undefined, callbackUrl: string, language: 'en' | 'es' = 'en'): SignupVariant {
   const copy = messagesFor(signupHeadingMessages, language)
-  if (callbackUrl.startsWith('/join/') || callbackUrl.startsWith('/invite/accept') || signupSeatReturnPath(callbackUrl)) {
+  // `then=team` is a leaguemate claiming their team from a shared League Health report.
+  const claimsTeam = callbackUrl.startsWith('/league-health/save') && /[?&]then=team(?:&|$)/.test(callbackUrl)
+  if (claimsTeam || callbackUrl.startsWith('/join/') || callbackUrl.startsWith('/invite/accept') || signupSeatReturnPath(callbackUrl)) {
     return { key: 'join', title: copy.joinTitle, sub: copy.joinSubtitle, strip: null }
   }
   if (callbackUrl.startsWith('/league-health/save')) {
