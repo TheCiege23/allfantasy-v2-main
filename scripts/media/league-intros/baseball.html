@@ -1,0 +1,83 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Baseball league intro</title>
+<style>
+  @font-face { font-family: Anton; src: url(/fonts/landing/anton-latin-400-normal.woff2); }
+  @font-face { font-family: Archivo; font-weight: 700; src: url(/fonts/landing/archivo-latin-700-normal.woff2); }
+  body { margin: 0; background: #000; }
+</style>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script src="/kit.js"></script>
+<script src="/sports.js"></script>
+<script>
+/*
+ * The baseball league intro. The pictures are in sports.js. The create page's baseball tile plays it too, as the
+ * wordless cut render.mjs makes, because a tile lays its own title and description over the film.
+ *
+ * WHAT THE WORDS MAY SAY. One film plays for every baseball league, whatever its concept and rules, so it only says
+ * what is always true: it is a baseball league, you draft real players, their games decide your season and there is a
+ * title to win. Nothing about weeks, matchups, lineups or playoffs, which some leagues do not have.
+ */
+const INKED = { ink: 'red' }
+const MOUND = [HERO, 800], PLATE = [1318, 742], SEATS = [1608, 474]
+/** The bat, its handle out of sight below, swung so that it meets the ball at PLATE. */
+const HANDS = [1800, 1160], REACH = 760, MEET = Math.atan2(PLATE[1] - HANDS[1], PLATE[0] - HANDS[0])
+function bat(turn, alpha) {
+  const wood = g.createLinearGradient(0, -46, 0, 46); [[0, '#fbe3ba'], [0.28, '#e2ae6c'], [0.7, '#b0702f'], [1, '#5c3310']].forEach(([k, c]) => wood.addColorStop(k, c))
+  g.save(); g.globalAlpha *= alpha; g.translate(...HANDS); g.rotate(turn); g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 30; g.shadowOffsetY = 14; g.fillStyle = wood
+  g.beginPath(); g.moveTo(0, -17); g.bezierCurveTo(REACH * 0.4, -18, REACH * 0.5, -44, REACH * 0.72, -46); g.lineTo(REACH - 22, -46); g.quadraticCurveTo(REACH + 12, -44, REACH + 12, 0); g.quadraticCurveTo(REACH + 12, 44, REACH - 22, 46); g.lineTo(REACH * 0.72, 46); g.bezierCurveTo(REACH * 0.5, 44, REACH * 0.4, 18, 0, 17); g.closePath(); g.fill()
+  g.shadowColor = 'transparent'; g.clip(); g.strokeStyle = 'rgba(96,52,14,.3)'; g.lineWidth = 2.5; for (const y of [-27, -9, 8, 24]) { g.beginPath(); g.moveTo(REACH * 0.4, y * 0.5); g.bezierCurveTo(REACH * 0.6, y * 1.1, REACH * 0.8, y * 0.86, REACH + 12, y); g.stroke() }
+  g.restore()
+}
+const swing = (t, shot) => { const k = (t - shot) / 0.2; return MEET + (k < 0 ? 1.75 * Math.min(1, -k) ** 1.5 : -1.3 * Math.min(1, k) ** 0.9) }
+/** In from the mound, off the bat, up over the wall and into the seats. */
+function homeRun(t, { shot, hit }) {
+  const crack = t - shot, since = t - hit
+  const pitch = (q) => { const z = lerp(8, 1, q), k = (1 - 1 / z) * 8 / 7; return { x: lerp(PLATE[0], MOUND[0], k), y: lerp(PLATE[1], MOUND[1], k) - 26 * Math.sin(q * Math.PI), r: 104 / z } }
+  const fly = (p) => ({ x: lerp(PLATE[0], SEATS[0], p ** 0.8), y: lerp(PLATE[1], SEATS[1], p) - 2150 * p * (1 - p) * (1 - 0.42 * p), r: 104 / lerp(1, 6, p ** 0.85) })
+  shaken(t, since > 0 ? since : crack, since > 0 ? 7 : 12, () => {
+    // The seats it lands in light up. They swell and fade; they never flash.
+    const lit = since > 0 ? Math.min(1, since / 0.14) * Math.exp(-since * 0.7) : 0
+    glow(...SEATS, 420, 0.75 * lit, 'gold'); glow(HERO, 210, 900, 0.32 * lit, 'red')
+    if (crack < 0 && t > shot - 0.42) { const o = pitch(span(t, shot - 0.42, shot)); ball('baseball', o.x, o.y, o.r, t * 16, 0.6) }
+    if (crack >= 0 && since <= 0) {
+      const p = span(t, shot, hit), o = fly(p)
+      for (let i = 13; i > 0; i--) { const q = p - i * 0.022; if (q > 0) { const was = fly(q); glow(was.x, was.y, was.r * 1.5 + 9, 0.34 * (1 - i / 14), 'gold') } }
+      ball('baseball', o.x, o.y, o.r, -t * 13, 0.6)
+    }
+    // The faint bats are where it just was, which is what a fast swing looks like.
+    if (crack > -0.2 && crack < 0.24) for (let i = 6; i >= 0; i--) bat(swing(t - i * 0.011, shot), i ? 0.13 : 1)
+  })
+  burst(...PLATE, crack, 60, 760, 91, '#ffe9c4'); burst(...PLATE, crack, 26, 420, 23, GOLD); burst(...SEATS, since, 60, 560, 47, LOOK.spark)
+  // Fireworks over the park.
+  for (const [x, y, wait, seed, color] of [[1180, 250, 0.12, 5, GOLD], [1690, 215, 0.42, 8, '#ff9c8c'], [1430, 190, 0.8, 13, '#a9d4ff']]) firework(x, y, since - wait, seed, color)
+}
+/** One shell, dt seconds after it opens: rays with bright heads that slow, droop and go out. */
+function firework(x, y, dt, seed, color) {
+  if (dt <= 0) return
+  const r = rng(seed), out = (d) => 1 - Math.exp(-3.4 * d)
+  g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round'; g.lineWidth = 3.4
+  for (let i = 0; i < 90; i++) {
+    const a = (i / 90) * TAU * 2 + r() * 0.12, v = (i % 2 ? 268 : 160) * (0.84 + r() * 0.3), life = clamp(1.3 - dt / (0.75 + r() * 0.5))
+    const at = (d) => [x + Math.cos(a) * v * out(d), y + Math.sin(a) * v * out(d) + 62 * d * d]
+    const head = at(dt), tail = at(Math.max(0, dt - 0.2)), ray = g.createLinearGradient(...tail, ...head); ray.addColorStop(0, 'rgba(0,0,0,0)'); ray.addColorStop(1, color)
+    if (life <= 0) continue
+    g.globalAlpha = life; g.strokeStyle = ray; g.beginPath(); g.moveTo(...tail); g.lineTo(...head); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(...head, 2.2, 0, TAU); g.fill()
+  }
+  g.restore(); glow(x, y, 330, 0.42 * Math.min(1, dt / 0.1) * Math.exp(-dt * 2.6), 'gold')
+}
+sportFilm({
+  cut: { welcome: 0, draft: 3.0, play: 6.3, title: 9.5, end: 12.6, lights: [0.12, 0.26, 0.4, 0.54], wake: 0.72, card: 0.55, each: 0.26, shot: 0.52, hit: 1.42 },
+  look: {
+    robot: '/art/baseball.webp', eyes: [[181, 97], [224, 94.5]], x: 1424,
+    accent: '#ff7663', spark: '#ffd8cf', beam: '255,240,226', glow: 'red', floor: 'diamond', shirt: 'button',
+  },
+  shoot: homeRun,
+  say: {
+    welcome(t) { line('Welcome to your', X, 520, t, { at: 0.85 }); headline('BASEBALL', X, 742, 206, t, { at: 1.0, ...INKED }); headline('LEAGUE', X, 966, 206, t, { at: 1.24, ...INKED }) },
+    draft(t) { headline('DRAFT', X, 620, 200, t, { at: 0.1, ...INKED }); headline('YOUR TEAM', X, 836, 194, t, { at: 0.36, ...INKED }); line('Real players, your roster', X, 960, t, { at: 0.85, size: 68 }) },
+    play(t) { headline('THEY SCORE', X, 620, 190, t, { at: 0.1, ...INKED }); headline('YOU SCORE', X, 836, 190, t, { at: 1.42, ...INKED }); line('Real games decide', X, 948, t, { at: 1.82 }); line('your season', X, 1026, t, { at: 1.82 }) },
+    title(t) { headline('CHASE', X, 606, 214, t, { at: 0.12, ...INKED }); headline('THE TITLE', X, 838, 214, t, { at: 0.36, ...INKED }) },
+  },
+})
+</script>

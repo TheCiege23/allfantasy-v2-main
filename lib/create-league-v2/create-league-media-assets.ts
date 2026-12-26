@@ -5,12 +5,16 @@
 
 import type { SupportedSport } from '@/lib/create-league-v2/state'
 
-/** Preferred sport clips (newer packaged assets first, then legacy root loops). */
+/**
+ * Preferred sport clips (newer packaged assets first, then legacy root loops). Basketball is the other way round: its
+ * packaged clip is also the league intro, with big words on it, and the root one is the same film without them. A tile
+ * lays its own title and description over the clip, so it plays the one with no words.
+ */
 export const SPORT_VIDEO_PRIMARY: Record<SupportedSport, string> = {
   NFL: '/media/create-league/sports/videos/Football.mp4',
   NCAAF: '/media/create-league/sports/videos/Football.mp4',
-  NBA: '/media/create-league/sports/videos/Basketball.mp4',
-  NCAAB: '/media/create-league/sports/videos/Basketball.mp4',
+  NBA: '/Basketball.mp4',
+  NCAAB: '/Basketball.mp4',
   MLB: '/media/create-league/sports/videos/Baseball.mp4',
   NHL: '/media/create-league/sports/videos/Hockey.mp4',
   SOCCER: '/media/create-league/sports/videos/Soccer.mp4',
@@ -19,8 +23,8 @@ export const SPORT_VIDEO_PRIMARY: Record<SupportedSport, string> = {
 export const SPORT_VIDEO_FALLBACK: Record<SupportedSport, string> = {
   NFL: '/Football.mp4',
   NCAAF: '/Football.mp4',
-  NBA: '/Basketball.mp4',
-  NCAAB: '/Basketball.mp4',
+  NBA: '/media/create-league/sports/videos/Basketball.mp4',
+  NCAAB: '/media/create-league/sports/videos/Basketball.mp4',
   MLB: '/Baseball.mp4',
   NHL: '/Hockey.mp4',
   SOCCER: '/Soccer.mp4',

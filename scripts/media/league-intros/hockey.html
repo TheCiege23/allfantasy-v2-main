@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Hockey league intro</title>
+<style>
+  @font-face { font-family: Anton; src: url(/fonts/landing/anton-latin-400-normal.woff2); }
+  @font-face { font-family: Archivo; font-weight: 700; src: url(/fonts/landing/archivo-latin-700-normal.woff2); }
+  body { margin: 0; background: #000; }
+</style>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script src="/kit.js"></script>
+<script src="/sports.js"></script>
+<script>
+/*
+ * The hockey league intro. The pictures are in sports.js.
+ *
+ * WHAT THE WORDS MAY SAY. One film plays for every hockey league, whatever its concept and rules, so it only says
+ * what is always true: it is a hockey league, you draft real players, their games decide your season and there is a
+ * title to win. Nothing about weeks, matchups, lineups or playoffs, which some leagues do not have.
+ */
+const INKED = { ink: 'ice' }
+sportFilm({
+  cut: { welcome: 0, draft: 3.0, play: 6.3, title: 9.5, end: 12.6, lights: [0.12, 0.26, 0.4, 0.54], wake: 0.72, card: 0.55, each: 0.26, shot: 0.5, hit: 1.3 },
+  look: {
+    robot: '/art/hockey.webp', eyes: [[141.5, 80], [177, 77.5]], x: 1420,
+    accent: '#6cc4f5', spark: '#d6f1ff', beam: '196,228,255', glow: 'cool', floor: 'ice', shirt: 'long',
+  },
+  shoot(t, cut) {
+    shotOnGoal(t, cut, {
+      from: [1690, 1030], into: [1268, 452], size: 168, curl: 0, lift: 30, trail: 'cool',
+      frame: { x0: 1090, x1: 1700, y0: 330, y1: 778, deep: 84, tube: 24, round: 60, color: '#e2323a', shade: '#6d0d14' },
+      draw: (x, y, r, spin, p) => puck(x, y, r, 0.16 + 0.5 * p, 0.3 * Math.sin(spin)),
+      behind(since) {
+        // The crease, and the lamp behind the goal. It swells and fades; it never flashes.
+        g.save(); g.beginPath(); g.ellipse(HERO, 786, 330, 74, 0, 0, Math.PI); g.fillStyle = 'rgba(96,168,226,.5)'; g.fill(); g.strokeStyle = '#c0323b'; g.lineWidth = 7; g.stroke(); g.restore()
+        const on = since > 0 ? Math.min(1, since / 0.12) * (0.82 + 0.18 * Math.cos(since * 9)) : 0
+        g.fillStyle = '#1a2233'; g.fillRect(HERO - 46, 262, 92, 60); g.fillStyle = on ? '#ff4636' : '#5c1a1c'; g.beginPath(); g.ellipse(HERO, 264, 34, 44, 0, Math.PI, 0); g.fill()
+        glow(HERO, 244, 520, on * 0.85, 'red'); glow(HERO, 244, 130, on, 'red')
+      },
+    })
+  },
+  say: {
+    welcome(t) { line('Welcome to your', X, 520, t, { at: 0.85 }); headline('HOCKEY', X, 742, 206, t, { at: 1.0, ...INKED }); headline('LEAGUE', X, 966, 206, t, { at: 1.24, ...INKED }) },
+    draft(t) { headline('DRAFT', X, 620, 200, t, { at: 0.1, ...INKED }); headline('YOUR TEAM', X, 836, 194, t, { at: 0.36, ...INKED }); line('Real players, your roster', X, 960, t, { at: 0.85, size: 68 }) },
+    play(t) { headline('THEY SCORE', X, 620, 190, t, { at: 0.1, ...INKED }); headline('YOU SCORE', X, 836, 190, t, { at: 1.3, ...INKED }); line('Real games decide', X, 948, t, { at: 1.7 }); line('your season', X, 1026, t, { at: 1.7 }) },
+    title(t) { headline('CHASE', X, 606, 214, t, { at: 0.12, ...INKED }); headline('THE TITLE', X, 838, 214, t, { at: 0.36, ...INKED }) },
+  },
+})
+</script>

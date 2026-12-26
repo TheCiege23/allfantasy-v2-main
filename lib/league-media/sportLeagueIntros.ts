@@ -12,10 +12,7 @@
 
 import type { SupportedSport } from '@/lib/create-league-v2/state'
 
-/**
- * Shipped under /public/media/league-intros/sports/. NBA reuses the packaged create-league basketball clip, and
- * Baseball.mp4 is a copy of the packaged baseball one: the film first shipped at that address was basketball.
- */
+/** Shipped under /public/media/league-intros/sports/. NBA reuses the packaged create-league basketball clip. */
 const SPORT_INTRO_VIDEO: Partial<Record<SupportedSport, string>> = {
   NBA: '/media/create-league/sports/videos/Basketball.mp4',
   NFL: '/media/league-intros/sports/Football.mp4',
@@ -25,14 +22,17 @@ const SPORT_INTRO_VIDEO: Partial<Record<SupportedSport, string>> = {
   SOCCER: '/media/league-intros/sports/Soccer.mp4',
 }
 
-/** Poster reuses the packaged create-league sport thumbnails (folder name is `thumbnail`). */
+/**
+ * Shown until the film loads, and instead of it for a viewer with reduced motion. Football still
+ * reuses its packaged create-league thumbnail (folder name is `thumbnail`); the rest have a still of their own film.
+ */
 const SPORT_INTRO_POSTER: Partial<Record<SupportedSport, string>> = {
-  NBA: '/media/create-league/sports/thumbnail/Basketball.png',
+  NBA: '/media/league-intros/basketball-poster.jpg',
   NFL: '/media/create-league/sports/thumbnail/Football.png',
   NCAAF: '/media/create-league/sports/thumbnail/Football.png',
-  MLB: '/media/create-league/sports/thumbnail/Baseball.png',
-  NHL: '/media/create-league/sports/thumbnail/Hockey.png',
-  SOCCER: '/media/create-league/sports/thumbnail/Soccer.png',
+  MLB: '/media/league-intros/baseball-poster.jpg',
+  NHL: '/media/league-intros/hockey-poster.jpg',
+  SOCCER: '/media/league-intros/soccer-poster.jpg',
 }
 
 const SPORT_INTRO_LABEL: Partial<Record<SupportedSport, string>> = {

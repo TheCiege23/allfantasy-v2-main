@@ -2,6 +2,12 @@
 /**
  * Renders a league intro film from its page here, kit.js and score.py:
  *
+ *   hockey     public/media/league-intros/sports/Hockey.mp4
+ *   soccer     public/media/league-intros/sports/Soccer.mp4
+ *   basketball public/media/create-league/sports/videos/Basketball.mp4
+ *   basketball-tile   public/Basketball.mp4: the same film with no words, for the create page's tile, which has its own
+ *   baseball   public/media/league-intros/sports/Baseball.mp4
+ *   baseball-tile     public/media/create-league/sports/videos/Baseball.mp4 and public/Baseball.mp4, no words again
  *   survivor   public/survivor/Survivor League Intro.mp4 and public/league-type-survivor-intro.mp4 (one film, two addresses)
  *   dynasty    public/league-type-dynasty-intro.mp4
  *
@@ -22,6 +28,13 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const FILMS = {
+  // The sport films use no clip: sports.js draws them, round the robots in art/.
+  hockey: { out: ['media/league-intros/sports/Hockey.mp4'], posterAt: 2.6 },
+  soccer: { out: ['media/league-intros/sports/Soccer.mp4'], posterAt: 2.6 },
+  basketball: { out: ['media/create-league/sports/videos/Basketball.mp4'], posterAt: 2.6 },
+  'basketball-tile': { page: 'basketball', out: ['Basketball.mp4'], poster: false },
+  baseball: { out: ['media/league-intros/sports/Baseball.mp4'], posterAt: 2.6 },
+  'baseball-tile': { page: 'baseball', out: ['media/create-league/sports/videos/Baseball.mp4', 'Baseball.mp4'], poster: false },
   survivor: { clip: 'Survivor.mp4', out: ['survivor/Survivor League Intro.mp4', 'league-type-survivor-intro.mp4'], posterAt: 14.4 },
   dynasty: { clip: 'Dynasty.mp4', out: ['league-type-dynasty-intro.mp4'], posterAt: 13.4 },
 }
@@ -33,19 +46,19 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PUBLIC = path.resolve(HERE, '../../../public')
 const FPS = 30
 const WORKERS = Number(process.env.WORKERS) || 3
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.woff2': 'font/woff2' }
 const ffmpeg = (...args) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...args], { stdio: 'inherit' })
 
 const work = mkdtempSync(path.join(tmpdir(), `${name}-intro-`))
 let browser, server
 try {
   // The robot is cut from the create page's own clip, as single frames, so any second of the film can be drawn alone.
-  mkdirSync(path.join(work, 'clip'))
-  ffmpeg('-i', path.join(PUBLIC, 'media/create-league/concept/videos', film.clip), '-map', '0:v:0', '-q:v', '2', path.join(work, 'clip/%04d.jpg'))
+  if (film.clip) mkdirSync(path.join(work, 'clip'))
+  if (film.clip) ffmpeg('-i', path.join(PUBLIC, 'media/create-league/concept/videos', film.clip), '-map', '0:v:0', '-q:v', '2', path.join(work, 'clip/%04d.jpg'))
 
   server = createServer((req, res) => {
     const url = decodeURIComponent(new URL(req.url, 'http://x').pathname)
-    const file = url === '/' ? path.join(HERE, `${name}.html`) : url === '/kit.js' ? path.join(HERE, 'kit.js') : path.join(url.startsWith('/clip/') ? work : PUBLIC, path.normalize(url))
+    const file = path.join(url === '/' ? HERE : /^\/(kit|sports)\.js$/.test(url) || url.startsWith('/art/') ? HERE : url.startsWith('/clip/') ? work : PUBLIC, url === '/' ? `${film.page ?? name}.html` : path.normalize(url))
     if (!existsSync(file)) return res.writeHead(404).end()
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' })
     createReadStream(file).pipe(res)
@@ -55,7 +68,7 @@ try {
   const open = async () => {
     const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } })
     page.on('pageerror', (e) => { throw e })
-    await page.goto(`http://127.0.0.1:${server.address().port}/`)
+    await page.goto(`http://127.0.0.1:${server.address().port}/?film=${name}`)
     return { page, cuts: await page.evaluate(() => window.ready) }
   }
   const shot = async (page, file, t) => writeFileSync(file, Buffer.from(await page.evaluate((s) => window.frame(s), t), 'base64'))
@@ -77,8 +90,10 @@ try {
     ffmpeg('-framerate', `${FPS}`, '-i', path.join(work, 'intro/%04d.jpg'), '-i', path.join(work, 'intro.wav'), '-vf', 'scale=1280:720:flags=lanczos:out_range=tv',
       '-c:v', 'libx264', '-preset', 'slow', '-crf', '22', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-movflags', '+faststart', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-map_metadata', '-1', first)
     for (const copy of copies) copyFileSync(first, copy)
-    await shot(pages[0].page, path.join(work, 'poster.jpg'), film.posterAt)
-    ffmpeg('-i', path.join(work, 'poster.jpg'), '-vf', 'scale=1280:720', '-q:v', '4', path.join(PUBLIC, `media/league-intros/${name}-poster.jpg`))
+    if (film.poster !== false) {
+      await shot(pages[0].page, path.join(work, 'poster.jpg'), film.posterAt)
+      ffmpeg('-i', path.join(work, 'poster.jpg'), '-vf', 'scale=1280:720', '-q:v', '4', path.join(PUBLIC, `media/league-intros/${name}-poster.jpg`))
+    }
   }
 } finally {
   await browser?.close(); server?.close(); rmSync(work, { recursive: true, force: true })
