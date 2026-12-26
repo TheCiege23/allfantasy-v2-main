@@ -1,6 +1,7 @@
 import "server-only"
 
 import crypto from "crypto"
+import { MARKETING_REPLY_TO, renderMarketingEmail } from "@/lib/email/marketingLayout"
 import { getBaseUrl } from "@/lib/get-base-url"
 import { getResendClient } from "@/lib/resend-client"
 
@@ -50,24 +51,6 @@ export function verifyEmailUnsubscribeToken(token: string): { email: string } | 
   }
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;")
-}
-
-function textToHtml(value: string): string {
-  return value
-    .split(/\n{2,}/)
-    .map((paragraph) => paragraph.trim())
-    .filter(Boolean)
-    .map((paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, "<br />")}</p>`)
-    .join("\n")
-}
-
 export async function sendMarketingEmail(params: {
   to: string
   subject: string
@@ -80,26 +63,20 @@ export async function sendMarketingEmail(params: {
     const unsubscribeUrl = `${getBaseUrl()}/api/email/unsubscribe?token=${encodeURIComponent(
       createEmailUnsubscribeToken(params.to)
     )}`
-    const html = `<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"></head>
-<body>
-  <main style="font-family:Arial,sans-serif;line-height:1.55;color:#0f172a;">
-    ${textToHtml(params.bodyText)}
-    <hr style="border:none;border-top:1px solid #e2e8f0;margin:24px 0;" />
-    <p style="font-size:12px;color:#64748b;">
-      You are receiving this because you signed up for AllFantasy.ai product updates.
-      <a href="${escapeHtml(unsubscribeUrl)}">Unsubscribe from marketing emails</a>.
-    </p>
-  </main>
-</body>
-</html>`
+    const { html, text } = renderMarketingEmail({ bodyText: params.bodyText, unsubscribeUrl })
 
     const result = await client.emails.send({
       from: fromEmail,
       to: params.to,
+      replyTo: MARKETING_REPLY_TO,
       subject: params.subject,
       html,
+      text,
+      // Gmail and Yahoo show their own one-click unsubscribe button from these (RFC 8058).
+      headers: {
+        "List-Unsubscribe": `<${unsubscribeUrl}>`,
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      },
       ...(params.scheduledAt ? { scheduledAt: params.scheduledAt } : {}),
     })
     if ("error" in result && result.error) {

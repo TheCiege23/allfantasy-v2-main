@@ -7,7 +7,9 @@ import {
   STARTUP_COLLEGE_DRAFT_SETTINGS_KEY,
   STARTUP_PRO_DRAFT_LABEL,
   roundListsAfterLengthChange,
+  startupDraftChoice,
   switchStartupDraftMode,
+  type StartupDraftChoice,
   type StartupDraftMode,
 } from '@/lib/draft-defaults/startupCollegeDraft'
 import { rookieAuctionStructureChangeError } from '@/lib/live-draft-engine/auction/rookieAuctionSettings'
@@ -318,11 +320,11 @@ function startupDraftModeFor(settings: unknown, session: { status: string; draft
 }
 
 /**
- * Switch a Devy / C2C startup between two drafts and one merged draft. Only while the startup draft is
- * pre_draft with no pick on its board. The lengths come from the saved roster, unless the commissioner set one by hand
- * (`draft_rounds_manual`, lib/draft/syncDraftRoundsToRoster.ts).
+ * The startup draft as the switch between two drafts and one merged draft finds it, or null when there is nothing to
+ * switch: only while it is pre_draft with no pick on its board. The lengths come from the saved roster, unless the
+ * commissioner set one by hand (`draft_rounds_manual`, lib/draft/syncDraftRoundsToRoster.ts): then `seats` is null.
  */
-async function applyStartupDraftMode(leagueId: string, sessionId: string, to: StartupDraftMode): Promise<void> {
+async function loadStartupDraftSwitch(leagueId: string, sessionId: string) {
   const [league, session, picks] = await Promise.all([
     prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } }),
     prisma.draftSession.findUnique({
@@ -331,21 +333,34 @@ async function applyStartupDraftMode(leagueId: string, sessionId: string, to: St
     }),
     prisma.draftPick.count({ where: { sessionId } }),
   ])
-  if (!league || !session || picks > 0) return
+  if (!league || !session || picks > 0) return null
   const state = readStartupCollegeDraft(league.settings)
-  if (!state || startupDraftModeFor(league.settings, session) == null) return
+  if (!state || startupDraftModeFor(league.settings, session) == null) return null
   const settings = league.settings && typeof league.settings === 'object' ? (league.settings as Record<string, unknown>) : {}
-  const next = switchStartupDraftMode(
+  return {
+    settings,
     state,
-    {
+    draft: {
       rounds: session.rounds,
       devyConfig: (session.devyConfig as Record<string, unknown> | null) ?? null,
       c2cConfig: (session.c2cConfig as Record<string, unknown> | null) ?? null,
     },
-    to,
-    settings.draft_rounds_manual === true ? null : await loadStartupDraftSeats(leagueId),
-  )
-  if (!next) return
+    seats: settings.draft_rounds_manual === true ? null : await loadStartupDraftSeats(leagueId),
+  }
+}
+
+/** The league's startup draft mode and how long each choice is, or null when the commissioner has no choice to make. */
+export async function loadStartupDraftChoice(leagueId: string): Promise<StartupDraftChoice | null> {
+  const session = await prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER, select: { id: true } })
+  const now = session ? await loadStartupDraftSwitch(leagueId, session.id) : null
+  return now ? startupDraftChoice(now.state, now.draft, now.seats) : null
+}
+
+/** Switch a Devy / C2C startup between two drafts and one merged draft. */
+async function applyStartupDraftMode(leagueId: string, sessionId: string, to: StartupDraftMode): Promise<void> {
+  const now = await loadStartupDraftSwitch(leagueId, sessionId)
+  const next = now && switchStartupDraftMode(now.state, now.draft, to, now.seats)
+  if (!now || !next) return
   const { first } = next
   await prisma.$transaction([
     prisma.draftSession.update({
@@ -362,7 +377,7 @@ async function applyStartupDraftMode(leagueId: string, sessionId: string, to: St
       where: { id: leagueId },
       data: {
         settings: {
-          ...settings,
+          ...now.settings,
           [STARTUP_COLLEGE_DRAFT_SETTINGS_KEY]: next.state,
           // The draft changes length with the switch, and the Draft tab reads its length from here.
           draft_rounds: first.rounds,

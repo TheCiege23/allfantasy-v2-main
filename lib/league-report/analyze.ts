@@ -47,6 +47,8 @@ export type MissingReason =
   | 'first_season'
   /** An elimination league run by hand: cut teams have no manager left to compare. */
   | 'cut_teams'
+  /** The commissioner has trading turned off, so no trades says nothing about the league. */
+  | 'trades_off'
 
 export type MissingCheck = { key: Exclude<FindingKey, 'open_teams'>; reason: MissingReason }
 
@@ -283,7 +285,7 @@ function missedLineups({ league, rosters, weeks, matchups }: AnalyzeInput): Find
   }
 }
 
-function tradeActivity({ rosters, weeks, transactions }: AnalyzeInput): Finding | MissingCheck {
+function tradeActivity({ league, rosters, weeks, transactions }: AnalyzeInput): Finding | MissingCheck {
   const teams = rows(rosters).length
   const trading = new Set<number>()
   let trades = 0
@@ -300,6 +302,7 @@ function tradeActivity({ rosters, weeks, transactions }: AnalyzeInput): Finding 
       }
     }
   }
+  if (trades === 0 && int(settingsOf(league).disable_trades) === 1) return { key: 'trades', reason: 'trades_off' }
   return {
     key: 'trades',
     // Never 'bad': plenty of healthy leagues trade little. It is a sign to weigh, not a problem on its own.

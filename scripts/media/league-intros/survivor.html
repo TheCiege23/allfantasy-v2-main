@@ -1,0 +1,106 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Survivor League intro</title>
+<style>
+  @font-face { font-family: Anton; src: url(/fonts/landing/anton-latin-400-normal.woff2); }
+  @font-face { font-family: Archivo; font-weight: 700; src: url(/fonts/landing/archivo-latin-700-normal.woff2); }
+  body { margin: 0; background: #000; }
+</style>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script src="/kit.js"></script>
+<script>
+/*
+ * The Survivor League intro.
+ *
+ * WHAT THE WORDS MAY SAY. One film plays for every Survivor League, in every sport, so each line has to be true
+ * whatever the commissioner chose (lib/survivor/survivorRulesAnswers.ts is where the app says the same things):
+ *   - before the merge the top-scoring tribe is safe and the lowest-scoring one goes to Tribal Council;
+ *   - the tribes always merge, and from then on everyone plays for themselves;
+ *   - idols, Exile Island and the jury can each be switched off, so none of them is promised here;
+ *   - it is a vote that sends a manager home, not a low score, so "last team standing" is not the rule either.
+ */
+const CUT = { island: 0, tribe: 2.8, council: 6.1, merge: 9.7, survive: 12.3, out: 2.0, join: 0.85, end: 15.4 }
+const TRIBES = ['koa', 'vela', 'honoa', 'kaniva']
+let ART
+
+/** A torch that burns: the drawing, plus light that moves. */
+function torch(x, y, h, t, lit = 1) {
+  prop(ART.torchOut, x, y, h, { alpha: 1 - lit }); prop(ART.torch, x, y, h, { alpha: lit })
+  glow(x, y - h * 0.28, h * (0.62 + 0.04 * Math.sin(t * 11) + 0.03 * Math.sin(t * 23)), 0.5 * lit)
+}
+
+// ── 1. The island ──
+function sceneIsland(t) {
+  shaken(t, t - 0.5, 10, () => { backdrop(ART.beach, lerp(1.02, 1.1, inOut(span(t, 0, 2.8))), 0.72, 0.62); torch(1180, 720, 620, t); torch(1720, 760, 720, t + 2) })
+  embers(t, 0.8, '#ffb35a'); shade(0.8); headline('WELCOME TO', X, 640, 190, t, { at: 0.5 }); headline('THE ISLAND', X, 852, 200, t, { at: 0.78 })
+  line('Every manager joins a tribe', X, 984, t, { at: 1.15 })
+}
+
+// ── 2. Your tribe ──
+const SCORES = [412, 655, 498, 331] // what each tribe scores, in the order of TRIBES; only the heights are drawn
+function sceneTribe(t) {
+  const grow = outCubic(span(t, 0.35, 1.7)), won = t - 1.75, best = Math.max(...SCORES)
+  backdrop(ART.jungle, lerp(1.04, 1.12, span(t, 0, 3.3)), 0.74, 0.62); glow(HERO, 560, 900, 0.12, 'gold'); embers(t + 3, 0.5, '#d9ff9a'); shade(0.84, 0.45)
+  TRIBES.forEach((name, i) => {
+    const x = 1075 + i * 212, k = outBack(span(t, 0.05 + i * 0.08, 0.5 + i * 0.08)), h = 560 * (SCORES[i] / best) * grow, top = 950 - h, safe = SCORES[i] === best
+    g.save(); g.globalAlpha = clamp(k); if (!safe) g.filter = `brightness(${lerp(1, 0.55, span(won, 0, 0.3))})`
+    const c = { koa: ['#2f8f9d', '#0d3e48'], vela: ['#7a63d6', '#2c1f6b'], honoa: ['#3b9c56', '#12431f'], kaniva: ['#e2583e', '#6d1c10'] }[name], f = g.createLinearGradient(0, top, 0, 950)
+    f.addColorStop(0, c[0]); f.addColorStop(1, c[1]); g.fillStyle = f; g.beginPath(); g.roundRect(x - 78, top, 156, h + 4, [16, 16, 0, 0]); g.fill()
+    if (safe) { glow(x, top - 40, 330, 0.55 * span(won, 0, 0.25), 'gold') }
+    prop(ART.buffs[name], x, top - 62, 178 * k); g.restore()
+    if (safe && won > 0) prop(ART.necklace, x, top + 150, lerp(330, 250, outCubic(span(won, 0, 0.22))), { alpha: span(won, 0, 0.12) })
+  })
+  burst(1075 + 212, 390, won, 70, 700, 11, '#ffd67a')
+  headline('SCORE FOR', X, 620, 186, t, { at: 0.1, ink: 'gold' }); headline('YOUR TRIBE', X, 836, 192, t, { at: 0.36, ink: 'gold' })
+  line('The top tribe each week', X, 948, t, { at: 1.75 }); line('is safe', X, 1026, t, { at: 1.75 })
+}
+
+// ── 3. Tribal Council. A torch goes out on the beat. ──
+function sceneCouncil(t) {
+  const hit = t - CUT.out, lit = 1 - span(hit, 0, 0.1)
+  shaken(t, hit, 14, () => {
+    backdrop(ART.tribal, lerp(1.06, 1.18, inOut(span(t, 0, 3.6))), 0.66, 0.66); glow(HERO, 900, 620, 0.2 + 0.05 * Math.sin(t * 9))
+    // The votes go in, one by one.
+    for (let i = 0; i < 4; i++) { const k = span(t, 0.25 + i * 0.36, 0.72 + i * 0.36); if (k > 0 && k < 1) { const a = i * 1.7; g.save(); g.translate(1310 + Math.sin(a) * 120 * (1 - k), lerp(330, 640, k * k)); g.rotate(Math.sin(a) * 0.5 * (1 - k)); g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 20; g.fillStyle = '#ecd9ae'; g.fillRect(-52, -32, 104, 64); g.fillStyle = '#7b5230'; g.fillRect(-34, -8, 68, 7); g.fillRect(-34, 8, 44, 7); g.restore() } }
+    prop(ART.urn, 1310, 810, 430); torch(1690, 680, 820, t, lit)
+    g.fillStyle = `rgba(4,3,8,${0.42 * span(hit, 0, 0.25)})`; g.fillRect(-60, -60, W + 120, H + 120)
+    for (let i = 0; i < 5; i++) { const k = span(hit, i * 0.12, 1.5 + i * 0.12); if (k > 0) { g.save(); g.globalAlpha = 0.28 * Math.sin(k * Math.PI); g.fillStyle = '#c9d2dd'; g.beginPath(); g.arc(1690 + Math.sin(k * 5 + i) * 34, 400 - k * 330, 26 + k * 60, 0, TAU); g.filter = 'blur(16px)'; g.fill(); g.restore() } }
+  })
+  embers(t + 6, 0.8 * (0.35 + 0.65 * lit), '#ff9a4a'); shade(0.86, 0.6)
+  headline('TRIBAL', X, 610, 214, t, { at: 0.1, ink: 'red' }); headline('COUNCIL', X, 846, 214, t, { at: 0.34, ink: 'red' })
+  line('The lowest-scoring tribe', X, 960, t, { at: 0.8 }); line('votes someone out', X, 1038, t, { at: CUT.out - 0.1 })
+}
+
+// ── 4. The merge ──
+function sceneMerge(t) {
+  const hit = t - CUT.join, k = inOut(span(t, 0.05, CUT.join))
+  shaken(t, hit, 14, () => {
+    backdrop(ART.merge, lerp(1.04, 1.12, span(t, 0, 2.6)), 0.7, 0.6)
+    TRIBES.forEach((name, i) => { const a = i * (TAU / 4) + 0.6; prop(ART.buffs[name], HERO + Math.cos(a) * 520 * (1 - k), 500 + Math.sin(a) * 360 * (1 - k), 250, { alpha: 1 - span(hit, 0, 0.1), turn: (1 - k) * (i - 1.5) * 0.5 }) })
+    glow(HERO, 500, 620, 0.85 * Math.exp(-Math.max(0, hit) * 1.6) * span(hit, -0.05, 0.05) + 0.25 * span(hit, 0, 0.4), 'gold')
+    prop(ART.banner, HERO, 520, lerp(860, 760, outCubic(span(hit, 0, 0.25))), { alpha: span(hit, 0, 0.1) })
+  })
+  burst(HERO, 500, hit, 110, 900, 23, '#ffd67a'); embers(t + 9, 0.7, '#ffc58a'); shade(0.84)
+  headline('THE TRIBES', X, 620, 184, t, { at: 0.1, ink: 'gold' }); headline('MERGE', X, 846, 226, t, { at: CUT.join - 0.04, ink: 'gold' })
+  line('Now everyone plays', X, 960, t, { at: 1.15 }); line('for themselves', X, 1038, t, { at: 1.15 })
+}
+
+// ── 5. Who is left? ──
+function sceneSurvive(t) {
+  shaken(t, t - 0.12, 12, () => { portrait(clip(ART.throne, 52 + t * 29), HERO, lerp(-52, -74, span(t, 0, 3.1)), lerp(1130, 1172, span(t, 0, 3.1)), { edge: 0.2, back: 0.34 }); glow(HERO, 460, 900, 0.1 + 0.03 * Math.sin(t * 8)) })
+  embers(t + 13, 1, '#ffb04a'); shade(0.86, 0.12); headline('WHO WILL', X, 606, 206, t, { at: 0.12 }); headline('SURVIVE?', X, 838, 214, t, { at: 0.36 }); signature(ART.crest, span(t, 0.85, 1.15))
+}
+
+film({
+  cut: CUT,
+  scenes: [['island', sceneIsland], ['tribe', sceneTribe], ['council', sceneCouncil], ['merge', sceneMerge], ['survive', sceneSurvive]],
+  async art() {
+    const at = (path, h) => drawn(`/survivor/${path}.svg`, h)
+    const [throne, crest, beach, jungle, tribal, merge, torchLit, torchOut, urn, necklace, banner, ...buffs] = await Promise.all([
+      frames(145), load('/af-crest-transparent.png'), ...['beach', 'jungle', 'tribal', 'merge'].map((s) => at(`scenes/${s}`, 1300)),
+      at('weekly/torch-lit', 900), at('weekly/torch-out', 900), at('weekly/urn', 520), at('weekly/immunity-necklace', 420), at('late/merge-banner', 900), ...TRIBES.map((n) => at(`late/buff-${n}`, 320)),
+    ])
+    ART = { throne, crest, beach, jungle, tribal, merge, torch: torchLit, torchOut, urn, necklace, banner, buffs: Object.fromEntries(TRIBES.map((n, i) => [n, buffs[i]])) }
+  },
+})
+</script>

@@ -126,8 +126,12 @@ export function assessImportedGuilly(input: ImportedGuillyInput): ImportedGuilly
   /*
    * A Guilly week has no opponent. Two rows sharing a matchup id are a head-to-head game, and a league
    * where most teams are paired is not chopping anyone, whatever its name says.
+   *
+   * ⚠ NOT ONCE THE COMMISSIONER HAS SAID IT IS GUILLY. Sleeper pairs teams up in a league it does not know is chopped
+   * (its best ball Guilly leagues are chopped by hand), so a confirmed league was told it "may not be a Guilly league"
+   * (a real one, 2026-12-25).
    */
-  const pairedWeeks = [...new Set(input.rows.map((r) => r.week))].filter((week) => {
+  const pairedWeeks = format === 'confirmed' ? [] : [...new Set(input.rows.map((r) => r.week))].filter((week) => {
     const ids = input.rows.filter((r) => r.week === week && r.matchupId != null).map((r) => r.matchupId!)
     const counts = new Map<number, number>()
     for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1)
@@ -212,7 +216,9 @@ export function assessImportedGuilly(input: ImportedGuillyInput): ImportedGuilly
     })
   }
 
-  const teamsAlive = input.rosters.length > 0 ? input.rosters.filter((r) => !timeline.out.has(r.rosterId)).length : null
+  // Every team with a roster OR a score: a team whose owner we do not know still counts.
+  const teams = new Set([...input.rosters.map((r) => r.rosterId), ...input.rows.map((r) => r.rosterId)])
+  const teamsAlive = input.rosters.length > 0 ? [...teams].filter((rosterId) => !timeline.out.has(rosterId)).length : null
   return {
     format,
     status: findings.some((f) => f.severity === 'attention') ? 'attention' : 'ok',

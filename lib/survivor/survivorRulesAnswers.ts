@@ -250,20 +250,20 @@ function governanceAnswer(topic: 'trades' | 'strikes' | 'alliances' | 'swaps', c
   if (topic === 'trades') {
     if (!g.tradeRulesEnabled) {
       return es
-        ? lines('Cambios', ['Esta liga usa las reglas normales de cambios: no hay reglas especiales de Survivor.'])
+        ? lines('Intercambios', ['Esta liga usa las reglas normales de intercambios: no hay reglas especiales de Survivor.'])
         : lines('Trades', ['This league uses its normal trade rules: there are no extra Survivor trade rules.'])
     }
     return es
-      ? lines('Cambios', [
-        g.crossTribeTrades === 'banned' ? 'Antes de la fusión no se permiten cambios entre tribus.'
-          : g.crossTribeTrades === 'window' && multiWindow ? `Los cambios entre tribus abren cada semana ${windowsText}; fuera de esas ventanas están cerrados.`
-          : g.crossTribeTrades === 'window' ? `Los cambios entre tribus abren después del Consejo Tribal (${tribal} ET) y cierran ${close} ET cada semana.`
-            : 'Los cambios entre tribus se permiten en cualquier momento.',
-        g.withinTribeUnplayedOnly && 'Dentro de tu tribu puedes cambiar en cualquier momento a jugadores que todavía no han jugado esta semana.',
-        g.playedLockUntilTribal && 'Un jugador que ya jugó esta semana no se puede cambiar hasta después del Consejo Tribal.',
+      ? lines('Intercambios', [
+        g.crossTribeTrades === 'banned' ? 'Antes de la fusión no se permiten intercambios entre tribus.'
+          : g.crossTribeTrades === 'window' && multiWindow ? `Los intercambios entre tribus abren cada semana ${windowsText}; fuera de esas ventanas están cerrados.`
+          : g.crossTribeTrades === 'window' ? `Los intercambios entre tribus abren después del Consejo Tribal (${tribal} ET) y cierran ${close} ET cada semana.`
+            : 'Los intercambios entre tribus se permiten en cualquier momento.',
+        g.withinTribeUnplayedOnly && 'Dentro de tu tribu puedes intercambiar en cualquier momento a jugadores que todavía no han jugado esta semana.',
+        g.playedLockUntilTribal && 'Un jugador que ya jugó esta semana no se puede intercambiar hasta después del Consejo Tribal.',
         (g.playedLockUntilTribal || g.withinTribeUnplayedOnly) && 'En una semana sin Consejo Tribal, ese bloqueo se levanta cuando termina el último partido de la semana (o cuando avanza la semana, si no se puede leer el resultado final).',
-        g.tradeCheckFailureMode === 'hold' && 'Si la revisión de reglas no puede hacerse, el cambio queda retenido hasta que el comisionado lo apruebe o lo vete.',
-        g.weeklyTradeFreezeEnabled && `Los cambios se congelan ${freeze} ET y vuelven después del Consejo Tribal.`,
+        g.tradeCheckFailureMode === 'hold' && 'Si la revisión de reglas no puede hacerse, el intercambio queda retenido hasta que el comisionado lo apruebe o lo vete.',
+        g.weeklyTradeFreezeEnabled && `Los intercambios se congelan ${freeze} ET y vuelven después del Consejo Tribal.`,
         'Después de la fusión todos son una tribu, así que solo aplican las reglas de jugadores que ya jugaron y la congelación.',
       ])
       : lines('Trades', [

@@ -90,6 +90,8 @@ export type LeagueReportDeps = {
   transactions: (leagueId: string, week: number) => Promise<Row[]>
   matchups: (leagueId: string, week: number) => Promise<Row[]>
   readSaved: (leagueId: string) => Promise<LeagueReport | null>
+  /** The last report on file, however old. Only a shared link falls back to it. */
+  readLast: (leagueId: string) => Promise<LeagueReport | null>
   save: (report: LeagueReport, ttlMs: number) => Promise<void>
   takeRoleRead: () => boolean
   takeReport: () => boolean
@@ -102,6 +104,9 @@ const takeShared = (action: string, maxRequests: number) =>
   consumeRateLimit({ scope: 'league_report', action, sleeperUsername: null, ip: null, maxRequests, windowMs: 60_000 })
     .success
 
+const readRow = (leagueId: string) =>
+  prisma.sportsDataCache.findUnique({ where: { cacheKey: savedKey(leagueId) }, select: { data: true, expiresAt: true } })
+
 export const defaultLeagueReportDeps: LeagueReportDeps = {
   now: () => new Date(),
   state: async () => (await getSleeperState('nfl')) as Row | null,
@@ -113,13 +118,11 @@ export const defaultLeagueReportDeps: LeagueReportDeps = {
   transactions: (leagueId, week) => getLeagueTransactions(leagueId, week),
   matchups: getLeagueMatchups,
   readSaved: async (leagueId) => {
-    const row = await prisma.sportsDataCache.findUnique({
-      where: { cacheKey: savedKey(leagueId) },
-      select: { data: true, expiresAt: true },
-    })
+    const row = await readRow(leagueId)
     if (!row || row.expiresAt.getTime() <= Date.now()) return null
     return row.data as unknown as LeagueReport
   },
+  readLast: async (leagueId) => ((await readRow(leagueId))?.data ?? null) as LeagueReport | null,
   save: async (report, ttlMs) => {
     const cacheKey = savedKey(report.leagueId)
     const data = report as unknown as object
@@ -317,6 +320,54 @@ export async function buildLeagueReport(
   const partial = analysis.missing.some((m) => m.reason === 'not_loaded')
   await deps.save(report, partial ? PARTIAL_REPORT_TTL_MS : REPORT_TTL_MS).catch(() => {})
   return { status: 'ok', report }
+}
+
+/**
+ * The report behind a shared link.
+ *
+ * 🛑 A LINK PREVIEW NEVER STARTS A REPORT. Chat apps fetch a link the moment it is sent, and robots follow it
+ * for as long as it is posted, while a cold report is about 25 Sleeper reads out of ten a minute for everyone.
+ * So a robot, or a connection past its limit, gets the last report on file. So does a person when Sleeper is
+ * down: a report from this morning, with its date on it, is better than none.
+ */
+export async function loadSharedReport(
+  leagueId: string,
+  mayBuild: boolean,
+  deps: LeagueReportDeps = defaultLeagueReportDeps,
+): Promise<LeagueReportResult> {
+  const result: LeagueReportResult = mayBuild ? await buildLeagueReport(leagueId, deps) : { status: 'busy' }
+  if (result.status !== 'busy' && result.status !== 'unavailable') return result
+  const last = await deps.readLast(leagueId).catch(() => null)
+  return last ? { status: 'ok', report: last } : result
+}
+
+export type LeagueMemberResult =
+  | { status: 'ok'; username: string }
+  | { status: 'not_found' }
+  | { status: 'not_in_league' }
+  | { status: 'unavailable' }
+
+/**
+ * Is this username in this league? Asked before sending somebody to sign up to claim a team, because the
+ * import would only refuse them afterwards. Sleeper's own member list, which also holds co-owners and
+ * managers whose team was cut.
+ */
+export async function findLeagueMember(
+  leagueId: string,
+  username: string,
+  deps: LeagueReportDeps = defaultLeagueReportDeps,
+): Promise<LeagueMemberResult> {
+  const user = await findUser(username, deps)
+  if (user === 'unavailable') return { status: 'unavailable' }
+  if (!user) return { status: 'not_found' }
+  let members: Row[]
+  try {
+    members = await deps.leagueUsers(leagueId)
+  } catch (error) {
+    return { status: isNotFound(error) ? 'not_in_league' : 'unavailable' }
+  }
+  const isMember = Array.isArray(members) && members.some((u) => String(u?.user_id) === String(user.user_id))
+  return isMember ? { status: 'ok', username: text(user.username) || username } : { status: 'not_in_league' }
 }
 
 /** Who has a team now, and who had one the season before. */

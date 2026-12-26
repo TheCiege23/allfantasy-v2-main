@@ -69,7 +69,7 @@ function spanish({ couponForever, baseUrl }: FoundingOfferEmailInput) {
       `Esto es exactamente lo que cambia. Tres cosas que hoy están abiertas para todos pasan a AF Pro: ${PRO_DEPTH_ES}. Eso es todo: esa es la lista.`,
       [
         'Y esto es lo que no cambia, porque prefiero decírtelo antes de que lo descubras:',
-        '• Trade Center te sigue dando el veredicto de cualquier cambio, gratis. Pro es el porqué detallado detrás de él.',
+        '• El centro de intercambios te sigue dando el veredicto de cualquier intercambio, gratis. Pro es el porqué detallado detrás de él.',
         '• Las zonas horarias siguen siendo gratis. Nunca iban a ser de pago.',
         '• Chimmy sigue respondiendo dos preguntas al día sin costo, igual que hoy.',
         '• Si ya pagas por algo, nada de eso cambia.',

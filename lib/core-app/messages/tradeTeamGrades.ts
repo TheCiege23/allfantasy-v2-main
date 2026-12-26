@@ -19,8 +19,8 @@ export const tradeTeamGradesMessages = defineMessages({
     nothingOnRecord: 'Nothing on record for this side: FAAB only, or not captured.',
   },
   es: {
-    won: (team: string): string => (team === 'You' ? 'Ganaste este cambio' : `${team} ganó este cambio`),
-    fair: 'Cambio justo: los dos lados recibieron más o menos lo mismo',
+    won: (team: string): string => (team === 'You' ? 'Ganaste este intercambio' : `${team} ganó este intercambio`),
+    fair: 'Intercambio justo: los dos lados recibieron más o menos lo mismo',
     got: (team: string): string => (team === 'You' ? 'Recibiste' : `${team} recibió`),
     grade: 'Nota',
     gradeFor: (team: string, letter: string): string => `${team}: nota ${letter}`,

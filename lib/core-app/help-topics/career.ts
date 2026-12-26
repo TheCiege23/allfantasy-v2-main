@@ -104,8 +104,8 @@ export const CAREER_TOPICS = {
       body: 'Fantasy points your trades in this league actually produced: what you received scored while it stayed on your roster, minus what you sent scored on its new team, including picks once they are drafted. That net is averaged over the seasons graded — A is +100 or more a season, B +40, C between −40 and +40, D down to −100, F below. It is points scored, not trade-chart value.',
     },
     es: {
-      title: 'Nota de traspasos de carrera',
-      body: 'Puntos de fantasy que tus traspasos en esta liga produjeron de verdad: lo que recibiste anotó mientras siguió en tu plantilla, menos lo que enviaste anotó en su nuevo equipo, incluidas las selecciones una vez elegidas. Ese neto se promedia entre las temporadas evaluadas: A es +100 o más por temporada, B +40, C entre −40 y +40, D hasta −100, F por debajo. Son puntos anotados, no valor de una tabla de traspasos.',
+      title: 'Nota de intercambios de carrera',
+      body: 'Puntos de fantasy que tus intercambios en esta liga produjeron de verdad: lo que recibiste anotó mientras siguió en tu plantilla, menos lo que enviaste anotó en su nuevo equipo, incluidas las selecciones una vez elegidas. Ese neto se promedia entre las temporadas evaluadas: A es +100 o más por temporada, B +40, C entre −40 y +40, D hasta −100, F por debajo. Son puntos anotados, no valor de una tabla de intercambios.',
     },
   },
   tradeJourney: {
@@ -114,8 +114,8 @@ export const CAREER_TOPICS = {
       body: 'Each step adds one of your trades in this league, in date order, to a running total of fantasy points: what you got scored while on your roster, minus what you gave up scored on its new team. Best and toughest trade are your highest and lowest single results.',
     },
     es: {
-      title: 'Trayectoria de traspasos',
-      body: 'Cada paso suma uno de tus traspasos en esta liga, por orden de fecha, a un total acumulado de puntos de fantasy: lo que recibiste anotó mientras estuvo en tu plantilla, menos lo que cediste anotó en su nuevo equipo. El mejor y el más duro son tus resultados individuales más alto y más bajo.',
+      title: 'Trayectoria de intercambios',
+      body: 'Cada paso suma uno de tus intercambios en esta liga, por orden de fecha, a un total acumulado de puntos de fantasy: lo que recibiste anotó mientras estuvo en tu plantilla, menos lo que cediste anotó en su nuevo equipo. El mejor y el más duro son tus resultados individuales más alto y más bajo.',
     },
   },
   wrappedRecap: {
@@ -125,7 +125,7 @@ export const CAREER_TOPICS = {
     },
     es: {
       title: 'Resumen de la temporada',
-      body: 'Se construye con el historial guardado de esta liga para su temporada actual. El récord y la posición salen de la clasificación guardada. En la edición de mánager, «Trades» y «Drafted» son solo tuyos en esa temporada (la edición de comisionado cuenta toda la liga, cada traspaso completado una vez): cada traspaso completado en el que participaste cuenta una vez, y «Drafted» son las selecciones que hizo tu equipo, keepers incluidos. El mejor traspaso medido es el de tu historial guardado que más te favorece. La perspectiva lee tu posición: el primer cuarto es candidato, el 60% superior está en la pelea, y por debajo toca reconstruir en dinastía o reiniciar en los demás formatos.',
+      body: 'Se construye con el historial guardado de esta liga para su temporada actual. El récord y la posición salen de la clasificación guardada. En la edición de mánager, «Intercambios» y «Elegidos» son solo tuyos en esa temporada (la edición de comisionado cuenta toda la liga, cada intercambio completado una vez): cada intercambio completado en el que participaste cuenta una vez, y «Elegidos» son las selecciones que hizo tu equipo, keepers incluidos. El mejor intercambio medido es el de tu historial guardado que más te favorece. La perspectiva lee tu posición: el primer cuarto es candidato, el 60% superior está en la pelea, y por debajo toca reconstruir en dinastía o reiniciar en los demás formatos.',
     },
   },
   devy: {
@@ -145,7 +145,7 @@ export const CAREER_TOPICS = {
     },
     es: {
       title: 'Nota devy',
-      body: 'Una puntuación de proyección de draft de 0 a 100 hecha con datos universitarios. La producción y el reclutamiento pesan más, luego la ronda de draft proyectada, la edad de explosión, el perfil atlético, PPA, wEPA y el contexto del equipo; solo se ponderan las señales que el jugador tiene de verdad, y necesita una calificación de reclutamiento o producción universitaria para tener nota. Un traspaso registrado la baja, y un guion significa sin nota.',
+      body: 'Una puntuación de proyección de draft de 0 a 100 hecha con datos universitarios. La producción y el reclutamiento pesan más, luego la ronda de draft proyectada, la edad de explosión, el perfil atlético, PPA, wEPA y el contexto del equipo; solo se ponderan las señales que el jugador tiene de verdad, y necesita una calificación de reclutamiento o producción universitaria para tener nota. Un intercambio registrado la baja, y un guion significa sin nota.',
     },
   },
   devyExposure: {
@@ -205,7 +205,7 @@ export const CAREER_TOPICS = {
     },
     es: {
       title: 'Competitive Edge',
-      body: 'La tarjeta de cada rival cuenta sus traspasos completados y los reclamos que ganó esta temporada, más el FAAB que le queda si la liga lo usa. Son recuentos que puedes comprobar —sin etiquetas ni predicciones— y solo se leen en ligas de Sleeper. Tu propia tarjeta no los muestra.',
+      body: 'La tarjeta de cada rival cuenta sus intercambios completados y los reclamos que ganó esta temporada, más el FAAB que le queda si la liga lo usa. Son recuentos que puedes comprobar —sin etiquetas ni predicciones— y solo se leen en ligas de Sleeper. Tu propia tarjeta no los muestra.',
     },
   },
   scoutEliminationStanding: {
@@ -226,7 +226,7 @@ export const CAREER_TOPICS = {
     es: {
       title: 'Columnas de la tabla de ligas',
       // The column names are the table's Spanish headers (lib/core-app/playerFinderCopy.ts): Puesto, Proy., AF, Valor.
-      body: 'Puesto es dónde está en la plantilla de esa liga. En tus propios equipos, Proy. son las estadísticas proyectadas del proveedor puntuadas con las reglas de esa liga, y AF es la proyección propia de AllFantasy llevada a la misma puntuación; solo aparece donde hay Proy. Valor es su valor de mercado de traspasos para el formato de esa liga; * significa que la puntuación de la liga lo movió.',
+      body: 'Puesto es dónde está en la plantilla de esa liga. En tus propios equipos, Proy. son las estadísticas proyectadas del proveedor puntuadas con las reglas de esa liga, y AF es la proyección propia de AllFantasy llevada a la misma puntuación; solo aparece donde hay Proy. Valor es su valor de mercado de intercambios para el formato de esa liga; * significa que la puntuación de la liga lo movió.',
     },
   },
   leagueStripLegend: {

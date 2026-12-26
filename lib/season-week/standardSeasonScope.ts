@@ -48,7 +48,8 @@ export function runsStandardWeeklySeason(sport: string | null | undefined, forma
  * (`survivor-guillotine/live`) and season tournaments (`tournament/seasonScoring`).
  *
  * 🛑 `survivor`, `big_brother` and `tournament_mode` are left out on purpose. None of them has an engine that writes
- * the season's week, so a league saved as redraft with one of them would sit on one week without the standard roller.
+ * the season's week for a league saved as redraft, so it would sit on one week without the standard roller. (A Survivor
+ * league created with a season plan is saved as `survivor`; its game moves the week, lib/survivor/survivorSeasonWeek.ts.)
  */
 const OWN_WEEK_VARIANTS: ReadonlySet<string> = new Set(['zombie', 'guillotine', 'survivor_guillotine', 'season_tournament'])
 

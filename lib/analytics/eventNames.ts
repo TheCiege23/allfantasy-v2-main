@@ -37,10 +37,12 @@ export const ACQUISITION = {
    * which form. The username itself is never stored.
    */
   USERNAME_SUBMITTED: 'acquisition.username_submitted',
-  /** The public League Health report was shown. The report itself arrives with Phase 3 of the growth plan. */
+  /** The public League Health report was shown. */
   REPORT_VIEWED: 'acquisition.report_viewed',
-  /** That report was shared with a league. Arrives with Phase 4. */
+  /** That report was sent to a league: the share sheet finished, the link was copied, or a text or WhatsApp was opened. */
   REPORT_SHARED: 'acquisition.report_shared',
+  /** Somebody else opened a link shared that way. Client beacon, server-gated like LANDING_VIEWED. */
+  SHARED_REPORT_OPENED: 'acquisition.shared_report_opened',
   /**
    * The sign-up screen was shown to a real browser (2026-12-03). Client beacon, server-gated exactly like
    * LANDING_VIEWED — the af_anon_id cookie is required and one counts per visitor per 30 minutes — so it is

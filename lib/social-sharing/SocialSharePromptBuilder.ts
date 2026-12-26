@@ -5,6 +5,7 @@
 
 import { normalizeToSupportedSport } from '@/lib/sport-scope';
 import type { AchievementShareContext } from './types';
+import { seasonRecapPrompt } from './seasonRecap';
 
 const SHARE_TYPE_LABELS: Record<string, string> = {
   winning_matchup: 'winning a matchup',
@@ -18,6 +19,7 @@ const SHARE_TYPE_LABELS: Record<string, string> = {
   great_trade: 'great trade',
   major_upset: 'major upset',
   top_rank_legacy: 'top rank / legacy milestone',
+  season_recap: 'a season recap',
 };
 
 export function buildShareCopySystemPrompt(
@@ -26,6 +28,7 @@ export function buildShareCopySystemPrompt(
   sport: string
 ): string {
   const normalizedSport = normalizeToSupportedSport(sport ?? context.sport);
+  if (shareType === 'season_recap') return seasonRecapPrompt(context, normalizedSport);
   const label = SHARE_TYPE_LABELS[shareType] ?? shareType;
   const league = context.leagueName ?? 'My League';
   const team = context.teamName ?? 'My team';

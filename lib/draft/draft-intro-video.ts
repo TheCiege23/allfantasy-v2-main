@@ -28,9 +28,9 @@ export const DRAFT_SELECTION_VIDEO_BY_STEM: Record<string, readonly string[]> = 
  * Long-form intro cut, played once when a draft starts. Only these two stems ship one;
  * every other format falls back to its selection loop via {@link resolveDraftIntroVideoUrl}.
  *
- * ⚠ `/media/draft-intros/snake-draft-intro.mp4` is NOT snake's intro — it is byte-identical to
- * `/media/league-intros/redraft-league-intro.mp4` (verified with `cmp`, against a control that
- * differs). It sat in snake's fallback chain and is deliberately not referenced here.
+ * ⚠ `/media/draft-intros/snake-draft-intro.mp4` is NOT snake's intro — it is the Guillotine film, the
+ * same one that used to sit at `/media/league-intros/redraft-league-intro.mp4`. It was in snake's
+ * fallback chain and is deliberately not referenced here.
  */
 const DRAFT_INTRO_VIDEO_BY_STEM: Record<string, string> = {
   snake: '/media/create-league/drafts/videos/Snake Draft Intro.mp4',

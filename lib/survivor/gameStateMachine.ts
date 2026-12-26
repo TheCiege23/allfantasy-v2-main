@@ -36,6 +36,7 @@ import { loadWeekCouncilProgress } from './survivorWeekCouncilProgress'
 import { getActiveSurpriseTribeWeek } from './survivorSurpriseTribes'
 import { postImmunityWinLine } from './leagueChatPoster'
 import { survivorWeekOneExclusion, survivorWeekOneStartDay } from './survivorWeekOneScoring'
+import { followSurvivorGameWeek } from './survivorSeasonWeek'
 
 /** SurvivorPlayer.redraftRosterId is the legacy Roster id; resolve its actual season roster. */
 export async function sumRedraftStartersFantasy(
@@ -258,6 +259,8 @@ export async function advanceWeek(leagueId: string): Promise<void> {
       },
     })
     if (!result.count) return result
+    // The season's week moves with the game's, or neither does (survivorSeasonWeek.ts).
+    if (plan) await followSurvivorGameWeek(tx, { leagueId, season: plan.season, week: next })
     // A raided team's boost ends with the week. A team that used a claim has
     // already moved to the back of the waiver order, so its priority stays put.
     const boosts = await tx.survivorAuditEntry.findMany({

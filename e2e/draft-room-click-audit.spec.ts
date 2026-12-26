@@ -1642,10 +1642,11 @@ test.describe('@draft-room click audit', () => {
 
     await page.getByTestId('draft-trade-review-tp-2').click()
     await page.getByTestId('draft-trade-counter-tp-2').click()
-    await page.getByTestId('draft-trade-review-tp-3').click()
+    // Accept and Reject sit on the offer itself: no Details first.
     await page.getByTestId('draft-trade-reject-tp-3').click()
-    await page.getByTestId('draft-trade-review-tp-1').click()
+    await expect(page.getByTestId('draft-trade-answer-note')).toContainText('You rejected the offer')
     await page.getByTestId('draft-trade-accept-tp-1').click()
+    await expect(page.getByTestId('draft-trade-answer-note')).toContainText('Accepted.')
     /*
      * Close with the panel's own button, once. The loop this replaces also pressed Escape (the panel
      * has no Escape handler) and then clicked draft-open-trades-button, which only ever OPENS it — so

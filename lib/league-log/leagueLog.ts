@@ -95,7 +95,7 @@ const SECTION_LABELS: Record<string, Line> = {
   roster: { en: 'roster', es: 'plantilla' },
   draft: { en: 'draft', es: 'draft' },
   waivers: { en: 'waiver', es: 'reclamos' },
-  trades: { en: 'trade', es: 'traspasos' },
+  trades: { en: 'trade', es: 'intercambios' },
   playoffs: { en: 'playoff', es: 'playoffs' },
   commissioner: { en: 'commissioner', es: 'comisionado' },
   conceptRules: { en: 'format', es: 'formato' },

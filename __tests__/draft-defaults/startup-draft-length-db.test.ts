@@ -231,6 +231,48 @@ describe.runIf(enabled)('Devy and C2C startup drafts are as long as the roster t
       const { draft } = await expectDraftFillsRoster(leagueId, merged ? 'merged' : 'separate', 'created')
       expect(draft.draftType).toBe('auction')
     }, 900_000)
+
+    // League Settings, Draft (components/league-settings/DraftSettingsCommissionerPanel.tsx): the switch posts the mode alone,
+    // beside everything else that tab saves, and the lengths it showed before the save are the ones the draft gets.
+    it('the Draft tab: its switch gives the draft the length it showed, and the round count is only the spots this draft fills', async () => {
+      const leagueId = await createLeague(concept, sport)
+      const seats = seatsOf((await read(leagueId)).slots)
+      const both = { separate: { rounds: seats.pro, college: seats.college }, merged: { rounds: seats.pro + seats.college, college: seats.college } }
+      const shown = async () => (await (await draftSettings.GET(new NextRequest('http://127.0.0.1/x'), params(leagueId))).json()) as Obj
+      const expectShown = async (mode: 'separate' | 'merged', when: string) => {
+        const now = await shown()
+        expect(now.startupDrafts, when).toEqual({ mode, ...both })
+        expect({ rounds: now.computedRounds.rounds, spots: now.computedRounds.draftedSpots, saved: now.config.rounds }, when)
+          .toEqual({ rounds: both[mode].rounds, spots: both[mode].rounds, saved: both[mode].rounds })
+        return now
+      }
+      const save = async (mode: 'separate' | 'merged') => {
+        const { config, ...now } = await shown()
+        const body = {
+          draft_type: config.draft_type, snake_or_linear: config.draft_type, pick_order_rules: config.draft_type, timer_seconds: config.timer_seconds,
+          autopick_behavior: 'queue-first', cpuAutoPick: true, autostart: now.autostartEnabled, slowDraftPauseEnabled: false,
+          slowDraftPauseFrom: '21:00', slowDraftPauseTo: '09:00', timer_rules: [], sessionVariant: { startupDraftMode: mode },
+        }
+        const res = await draftSettings.PATCH(new NextRequest('http://127.0.0.1/x', { method: 'PATCH', body: JSON.stringify(body) }), params(leagueId))
+        const answer = (await res.json()) as Obj
+        expect(res.status, JSON.stringify(answer)).toBe(200)
+        // What the screen reads from the answer: the new length, and that the switch took.
+        expect({ rounds: answer.config.rounds, mode: answer.variantSettings.sessionVariant.startupDraftMode }).toEqual({ rounds: both[mode].rounds, mode })
+      }
+
+      await expectShown('separate', 'created')
+      await save('merged')
+      await expectShown('merged', 'merged')
+      await expectDraftFillsRoster(leagueId, 'merged', 'merged from the Draft tab')
+      await save('separate')
+      await expectShown('separate', 'split again')
+      await expectDraftFillsRoster(leagueId, 'separate', 'split from the Draft tab')
+
+      // Once the draft has started there is nothing left to choose.
+      const { draft } = await read(leagueId)
+      await prisma.draftSession.update({ where: { id: draft.id }, data: { status: 'in_progress' } })
+      expect((await shown()).startupDrafts, 'started').toBeNull()
+    }, 900_000)
   })
 
   it('college football Devy: its one draft fills the active roster, and the DEVY seats wait for the yearly devy draft', async () => {

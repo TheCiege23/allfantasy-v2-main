@@ -126,8 +126,8 @@ export function LeagueSettingsControlCenter({
 
   return (
     <div className="af-core af-league-admin flex min-h-[380px] flex-1 flex-col gap-0 md:min-h-[520px] md:flex-row">
-      {/* Mobile tabs */}
-      <nav aria-label={t('lsHub.sections')} className="af-settings-mobile-nav grid grid-cols-4 gap-1.5 border-b border-white/[0.06] pb-3 md:hidden">
+      {/* Mobile tabs: four to a row, three where four would cut "Intercambios" or "Comisionado" short. */}
+      <nav aria-label={t('lsHub.sections')} className="af-settings-mobile-nav grid grid-cols-[repeat(auto-fit,minmax(80px,1fr))] gap-1.5 border-b border-white/[0.06] pb-3 sm:grid-cols-4 md:hidden">
         {TABS.map((tb) => (
           <button
             key={tb.id}
@@ -136,7 +136,7 @@ export function LeagueSettingsControlCenter({
             aria-current={tab === tb.id ? 'page' : undefined}
             data-testid={`league-settings-hub-tab-${tb.id}`}
             title={t(tb.labelKey)}
-            className={`min-w-0 truncate rounded-lg px-1 py-1.5 text-center text-[11px] font-semibold ${
+            className={`min-w-0 truncate rounded-lg px-0.5 py-1.5 text-center text-[11px] font-semibold ${
               tab === tb.id ? 'bg-cyan-500/15 text-cyan-200' : 'text-white/60'
             }`}
           >

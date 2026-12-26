@@ -143,7 +143,7 @@ describe('warPlanPrompt — what the War Room computed, as a brief', () => {
     const t = warPlanPrompt(input(), es.m, es.b, 'es')
     expect(t).toContain('Plan de guerra para KBFL.')
     expect(t).toContain('Situación: en la burbuja de playoffs.')
-    expect(t).toContain('Mejor cambio encontrado: enviar a Rachaad White, recibir a Jakobi Meyers de Gridiron Goblins (+6.3 prob. de playoffs).')
+    expect(t).toContain('Mejor intercambio encontrado: enviar a Rachaad White, recibir a Jakobi Meyers de Gridiron Goblins (+6.3 prob. de playoffs).')
     expect(t).toContain('Escribe mi plan de guerra')
     expect(t).not.toContain('Situation:')
   })

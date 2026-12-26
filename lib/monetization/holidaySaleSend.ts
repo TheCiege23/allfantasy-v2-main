@@ -43,7 +43,7 @@ export function holidaySendBlockers(args: {
   const out: string[] = []
   if (Number.isNaN(sendAt.getTime())) out.push('the send time is not a date')
   else {
-    if (!getHolidaySale(sendAt, env)) out.push(`the sale is not running at ${sendAt.toISOString()} — the email would promise a price checkout will not apply`)
+    if (getHolidaySale(sendAt, env)?.id !== 'bf2026') out.push(`the sale is not running at ${sendAt.toISOString()} — the email would promise a price checkout will not apply`)
     if (sendAt.getTime() < now.getTime() - 60_000) out.push('the send time is in the past')
     if (sendAt.getTime() > now.getTime() + 30 * 24 * 3600 * 1000) out.push('the send time is more than 30 days out (Resend will not schedule it)')
     // "Ends tonight" must be said on the last day, Eastern: Monday Nov 30 ET = 05:00Z Nov 30 → 05:00Z Dec 1.

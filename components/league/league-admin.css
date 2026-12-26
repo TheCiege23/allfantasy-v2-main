@@ -134,7 +134,8 @@ html[data-mode='light'] .af-league-admin.af-settings-dialog .af-ls-mode-tabs .af
 @media (max-width: 767px) {
   .af-league-admin.af-settings-dialog .af-settings-mobile-nav {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    /* Four to a row at most, and fewer where four would cut a label ("Intercambios", "Comisionado"). */
+    grid-template-columns: repeat(auto-fit, minmax(max(81px, (100% - 18px) / 4), 1fr));
     gap: 6px;
     overflow: visible;
     padding: 4px 0 12px;
@@ -159,9 +160,6 @@ html[data-mode='light'] .af-league-admin.af-settings-dialog .af-ls-mode-tabs .af
     color: var(--accent);
     border-color: var(--accent);
   }
-}
-@media (max-width: 359px) {
-  .af-league-admin.af-settings-dialog .af-settings-mobile-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 /* ─── Settings content: nothing may push the dialog sideways at 360–390px ─────────── */

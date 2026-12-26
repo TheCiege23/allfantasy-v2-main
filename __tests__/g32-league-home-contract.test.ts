@@ -96,7 +96,9 @@ describe('G32 NFL redraft league home contracts', () => {
     expect(gate).toContain('intro-seen')
     expect(gate).toContain('af:replay-league-intro')
     expect(overlay).toContain("window.matchMedia('(prefers-reduced-motion: reduce)')")
-    expect(overlay).toContain('concept-intro-reduced-motion')
+    // The draft room and tournaments share this player, so its test ids are built from a prefix.
+    expect(overlay).toContain("testId = 'concept-intro'")
+    expect(overlay).toContain('${testId}-reduced-motion')
     expect(dashboard).toContain('data-testid="g32-replay-intro"')
   })
 })

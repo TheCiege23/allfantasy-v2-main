@@ -28,6 +28,15 @@ on:
       - 'lib/merged-devy-c2c/**'
       - 'app/api/leagues/**/merged-devy-c2c/promotion/**'
       - '__tests__/draft-defaults/startup-draft-length-db.test.ts'
+      - '__tests__/draft-defaults/startup-auction-seats-db.test.ts'
+      - '__tests__/c2c/campus-lineup-after-draft-db.test.ts'
+      - 'lib/c2c/**'
+      - 'lib/league/collegePro/**'
+      - 'lib/league-runtime/redraftRosterMoveSync.ts'
+      - 'lib/redraft/ncaafGameLogIdBridge.ts'
+      - 'lib/roster-lineup-engine/lineupService.ts'
+      - 'app/api/league/roster/route.ts'
+      - 'app/api/leagues/roster/save/route.ts'
       - '__tests__/king-of-the-hill/koth-create-db.test.ts'
       - '__tests__/king-of-the-hill/koth-season-db.test.ts'
       - '__tests__/waiver-wire/faab-budget-db.test.ts'
@@ -56,6 +65,7 @@ on:
       - 'app/api/leagues/**/draft/settings/route.ts'
       - 'app/api/commissioner/leagues/**/roster-settings/route.ts'
       - 'lib/draft-room/getResolvedDraftPoolForLeague.ts'
+      - 'lib/draft-room/collegeDraftPlayers.ts'
       - 'lib/draft-room/adp-ordering.ts'
       - 'lib/redraft/finalizeDraftToRedraftSeason.ts'
       - 'lib/league/positionLimits*.ts'
@@ -140,6 +150,56 @@ jobs:
         run: npx vitest run --hookTimeout=300000 --testTimeout=1800000 __tests__/draft-defaults/startup-draft-length-db.test.ts
         env:
           RUN_STARTUP_DRAFT_LENGTH_DB: '1'
+  # Its own job: it sells whole auctions lot by lot, and the job above already runs close to its time limit.
+  startup-auctions:
+    name: Devy and C2C startup auctions against a real database
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      DATABASE_URL: postgresql://createleague:createleague-test-only@127.0.0.1:55495/createleague
+      DIRECT_URL: postgresql://createleague:createleague-test-only@127.0.0.1:55495/createleague
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/ci/start-postgres.sh 18 "$DATABASE_URL"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Create isolated test schema
+        run: node scripts/prisma-cli-guard.cjs db push --skip-generate
+      - name: No team leaves a Devy or C2C startup auction over its pro spots or its college seats
+        run: npx vitest run --hookTimeout=300000 --testTimeout=600000 __tests__/draft-defaults/startup-auction-seats-db.test.ts
+        env:
+          RUN_STARTUP_AUCTION_SEATS_DB: '1'
+  # Its own job for the same reason. The triggers are the ones the first job adds: a lineup save writes that history.
+  campus-lineup:
+    name: Drafted college players on the campus lineup against a real database
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: postgresql://createleague:createleague-test-only@127.0.0.1:55496/createleague
+      DIRECT_URL: postgresql://createleague:createleague-test-only@127.0.0.1:55496/createleague
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/ci/start-postgres.sh 18 "$DATABASE_URL"
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Create isolated test schema
+        run: node scripts/prisma-cli-guard.cjs db push --skip-generate
+      - name: Add the lineup-history tables and triggers production has
+        run: |
+          echo 'DROP TABLE redraft_player_state_events, redraft_lineup_history_epochs;' | npx prisma db execute --stdin --schema prisma/schema.prisma
+          for m in 20261018010000_redraft_lineup_history 20261018020000_redraft_history_integrity; do
+            npx prisma db execute --file "prisma/migrations/$m/migration.sql" --schema prisma/schema.prisma
+          done
+      - name: College players drafted here start on campus and score, football and basketball, and move with a trade
+        run: npx vitest run --testTimeout=900000 __tests__/c2c/campus-lineup-after-draft-db.test.ts
+        env:
+          RUN_CAMPUS_LINEUP_DB: '1'
   # A database must be buildable from prisma/migrations alone. Production ran migrations whose files were never
   # committed, and one committed migration could not run on a fresh database; nothing noticed for two months.
   history:

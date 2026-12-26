@@ -5,7 +5,8 @@
 
 import OpenAI from 'openai';
 import { buildShareCopySystemPrompt, buildShareCopyUserPrompt } from './SocialSharePromptBuilder';
-import type { AchievementShareType, AchievementShareContext } from './types';
+import type { AchievementShareContext, ShareCopyType } from './types';
+import { seasonRecapCta } from './seasonRecap';
 import { getShareContent } from './AchievementShareGenerator';
 import { isAiSpendEnabled } from '@/lib/ai/aiSpendGuard';
 
@@ -42,7 +43,7 @@ export function isGrokShareConfigured(): boolean {
 }
 
 export async function generateShareCopy(
-  shareType: AchievementShareType,
+  shareType: ShareCopyType,
   context: AchievementShareContext,
   sport: string
 ): Promise<GrokShareCopyOutput | null> {
@@ -71,6 +72,8 @@ export async function generateShareCopy(
 
     const parsed = parseJsonContent(content);
     if (!parsed) return null;
+    // The generic stand-in below is English and says nothing about the season; the recap's own template does.
+    if (shareType === 'season_recap' && !(typeof parsed.caption === 'string' && parsed.caption.trim())) return null;
 
     return normalizeShareCopyOutput(parsed);
   } catch (err) {
@@ -83,7 +86,7 @@ export async function generateShareCopy(
  * Fallback to template content when Grok is unavailable.
  */
 export function getTemplateShareCopy(
-  shareType: AchievementShareType,
+  shareType: ShareCopyType,
   context: AchievementShareContext
 ): GrokShareCopyOutput {
   const content = getShareContent(shareType, context);
@@ -91,7 +94,7 @@ export function getTemplateShareCopy(
   return {
     caption: content.text,
     headline: content.title,
-    cta: 'Join the action on AllFantasy',
+    cta: shareType === 'season_recap' ? seasonRecapCta(context) : 'Join the action on AllFantasy',
     hashtags,
     platformVariants: {
       x: { caption: content.text.slice(0, 260), hashtags },

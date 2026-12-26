@@ -2,12 +2,11 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { ImportVerifyGate } from '@/components/core-app/import/ImportVerifyGate'
 import { markOnce, track } from '@/lib/analytics/dataLayer'
-import { leagueReportMessages } from '@/lib/i18n/league-report-copy'
-import { messagesFor } from '@/lib/i18n/messages'
+import { saveMessages } from '@/lib/i18n/league-report-copy'
 import { discoverProviderLeagues, submitImportCreation } from '@/lib/league-import/LeagueCreationImportSubmissionService'
 import {
   forgetSavePress,
@@ -17,6 +16,7 @@ import {
   savePressRemembered,
   type SaveIntent,
 } from '@/lib/league-report/saveLink'
+import { sharedReportPath } from '@/lib/league-report/sharedLink'
 import { ReportShell } from './ReportShell'
 
 type Step =
@@ -41,7 +41,7 @@ type Step =
  * email or phone, 18+), and each one is answered here instead of on another screen.
  */
 export function SaveLeagueReport({ intent, lang, email }: { intent: SaveIntent; lang: 'en' | 'es'; email: string | null }) {
-  const m = messagesFor(leagueReportMessages, lang)
+  const m = useMemo(() => saveMessages(intent.then, lang), [intent.then, lang])
   const router = useRouter()
   const [step, setStep] = useState<Step>({ k: 'starting' })
   const running = useRef(false)
@@ -84,8 +84,10 @@ export function SaveLeagueReport({ intent, lang, email }: { intent: SaveIntent; 
   }
 
   const here = savePath(intent, lang)
+  // Somebody claiming a team goes back to the link they were sent, not to the commissioner's report.
+  const cameFrom = intent.then === 'team' ? sharedReportPath(leagueId, lang) : reportPath(intent, lang)
   const backToReport = (
-    <Link className="af-btn af-btn--ghost af-lr-secondary" href={reportPath(intent, lang)}>
+    <Link className="af-btn af-btn--ghost af-lr-secondary" href={cameFrom}>
       {m.backToReport}
     </Link>
   )
@@ -153,7 +155,10 @@ export function SaveLeagueReport({ intent, lang, email }: { intent: SaveIntent; 
             <p className="af-lr-lead" role="alert">
               {m.handleTaken(username)}
             </p>
-            <Link className="af-btn af-lr-primary" href={lang === 'es' ? '/league-health?lang=es' : '/league-health'}>
+            <Link
+              className="af-btn af-lr-primary"
+              href={intent.then === 'team' ? cameFrom : lang === 'es' ? '/league-health?lang=es' : '/league-health'}
+            >
               {m.tryAnother}
             </Link>
           </>

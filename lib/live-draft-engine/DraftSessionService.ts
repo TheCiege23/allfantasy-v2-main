@@ -1548,17 +1548,9 @@ export async function completeDraftSession(leagueId: string, expectedId?: string
     }
 
     await recordArchiveEvent(tx, {...session, status:'completed'}, 'complete', {}, completedAt)
-    // A Devy / C2C league's pro draft opens its college draft (lib/draft-defaults/startupCollegeDraft.ts);
-    // the season waits for the college draft, so the league's lifecycle does not move yet.
-    const { openStartupCollegeDraftInTransaction } = await import('@/lib/draft-defaults/startupCollegeDraft')
-    const collegeDraftId = await openStartupCollegeDraftInTransaction(tx as never, leagueId, session as never)
-    // A split dynasty startup's veteran draft opens its rookie draft (lib/draft-defaults/startupRookieDraft.ts);
-    // the season waits for the rookie draft.
-    const { openStartupRookieDraftInTransaction } = await import('@/lib/draft-defaults/startupRookieDraft')
-    const rookieDraftId = collegeDraftId ? null : await openStartupRookieDraftInTransaction(tx as never, leagueId, session as never)
-    if (collegeDraftId || rookieDraftId) {
-      // The second board owns season activation. Keep the first board out of recovery.
-      await tx.draftFinalization.deleteMany({ where: { sessionId: session.id } })
+    // The first of a startup's two drafts opens the second; the season waits for it, so the lifecycle does not move yet.
+    const { openStartupFollowUpDraftInTransaction } = await import('@/lib/draft-defaults/startupFollowUpDraft')
+    if (await openStartupFollowUpDraftInTransaction(tx, leagueId, session)) {
       return { ok: true as const, transitioned: true as const, sessionId: session.id, followUp: true }
     }
     await enqueueFinalization(tx, leagueId, session.id)

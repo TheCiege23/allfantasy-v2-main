@@ -42,6 +42,21 @@ function funnel(over: Partial<WeeklyFunnelInput>, filter?: WeeklyFunnelFilter) {
 const step = (f: ReturnType<typeof funnel>, key: string) => f.steps.find((s) => s.key === key)!
 const source = (f: ReturnType<typeof funnel>, key: string) => f.sources.find((s) => s.key === key)?.counts
 
+describe('a report shared with a league', () => {
+  it('counts the open, and keeps "Shared report" as the source through sign-up, whatever chat it was in', () => {
+    const f = funnel({
+      rows: [visit('s1', '2026-12-16'), { step: 'opened', sessionId: 's1', userId: null, at: day('2026-12-16') }],
+      touches: [{ sessionId: 's1', userId: null, touch: touch({ source: 'league_share', referrerHost: 'discord.com' }) }],
+      links: [{ sessionId: 's1', userId: 'pat' }],
+      accounts: [account('pat', { createdAt: day('2026-12-16') })],
+      recordedSince: { landing: day('2026-07-24'), opened: day('2026-12-08') },
+    })
+    expect(step(f, 'opened')).toMatchObject({ label: 'Opened a shared report', total: 1 })
+    expect(f.sources.map((s) => s.label)).toEqual(['Shared report'])
+    expect(source(f, 'league_share')).toMatchObject({ landing: 1, opened: 1, signup: 1 })
+  })
+})
+
 describe('counting people', () => {
   it('counts a person once per step, in the week they first took it', () => {
     const f = funnel({ rows: [visit('s1', '2026-12-08'), visit('s1', '2026-12-22'), visit('s2', '2026-12-16')] })

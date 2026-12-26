@@ -293,7 +293,7 @@ export function LandingV4({
         ⚠ BELOW THE HERO, NOT ABOVE IT — moved 2026-09-29. On a 390px phone it filled the top half
         of the first screen with a pricing note about a product nobody had described yet.
       */}
-      {/* Black Friday → Cyber Monday only (lib/monetization/holidaySale.ts); renders nothing otherwise. */}
+      {/* Holiday sales only (lib/monetization/holidaySale.ts); renders nothing otherwise. */}
       <div className="af-lp-sale-wrap">
         <HolidaySaleStrip surface="landing" />
       </div>
