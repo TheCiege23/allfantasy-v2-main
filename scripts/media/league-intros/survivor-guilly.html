@@ -1,0 +1,119 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Survivor Guilly intro</title>
+<style>
+  @font-face { font-family: Anton; src: url(/fonts/landing/anton-latin-400-normal.woff2); }
+  @font-face { font-family: Archivo; font-weight: 700; src: url(/fonts/landing/archivo-latin-700-normal.woff2); }
+  body { margin: 0; background: #000; }
+</style>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script src="/kit.js"></script>
+<script>
+/*
+ * The Survivor Guilly intro.
+ *
+ * WHAT THE WORDS MAY SAY. One film plays for every Survivor Guilly league, in every sport, so each line has to be
+ * true whatever the commissioner chose (lib/survivor-guillotine/config.ts and competition.ts hold the rules):
+ *   - while there are tribes the winning one is immune, and the lowest scorer on a losing one is chopped. Nobody votes;
+ *   - personal immunity can never be taken out of the powers, so an idol can always save its owner;
+ *   - the season does NOT always end with a final three. A league made since the elimination calendar plays down to one
+ *     manager, so no number of finalists is given here;
+ *   - the Gauntlet, tribe swaps, reward challenges and roster growth are options, so none of them is promised.
+ */
+const CUT = { island: 0, tribe: 2.7, chop: 6.0, idol: 9.7, survive: 12.4, won: 1.7, fall: 1.75, save: 0.75, end: 15.5 }
+let ART
+
+// ── 1. The island, and what waits on it ──
+function sceneIsland(t) {
+  shaken(t, t - 0.5, 10, () => {
+    backdrop(ART.beach, lerp(1.06, 1.16, inOut(span(t, 0, 2.7))), 0.7125, 0.66)
+    glow(HERO, 560, 620, 0.22 + 0.04 * Math.sin(t * 9))
+  })
+  embers(t, 0.8, '#ffb35a'); shade(0.8); headline('SURVIVOR', X, 640, 214, t, { at: 0.5 }); headline('GUILLY', X, 866, 214, t, { at: 0.78 })
+  line('Every manager joins a tribe', X, 990, t, { at: 1.15 })
+}
+
+// ── 2. Two tribes, one immune ──
+function sceneTribe(t) {
+  const grow = outCubic(span(t, 0.35, 1.6)), won = t - CUT.won
+  backdrop(ART.jungle, lerp(1.04, 1.12, span(t, 0, 3.3)), 0.6, 0.7); glow(HERO, 600, 900, 0.12, 'gold'); embers(t + 3, 0.5, '#d9ff9a'); shade(0.84, 0.45)
+  ;[['koa', 1195, 0.94, ['#2f8f9d', '#0d3e48']], ['vela', 1595, 0.66, ['#7a63d6', '#2c1f6b']]].forEach(([name, x, score, color], i) => {
+    const k = outBack(span(t, 0.05 + i * 0.1, 0.5 + i * 0.1)), h = 560 * score * grow, top = 960 - h, safe = i === 0
+    g.save(); g.globalAlpha = clamp(k); if (!safe) g.filter = `brightness(${lerp(1, 0.6, span(won, 0, 0.3))})`
+    const f = g.createLinearGradient(0, top, 0, 960); f.addColorStop(0, color[0]); f.addColorStop(1, color[1]); g.fillStyle = f; g.beginPath(); g.roundRect(x - 130, top, 260, h + 4, [20, 20, 0, 0]); g.fill()
+    if (safe) glow(x, top - 60, 460, 0.55 * span(won, 0, 0.25), 'gold')
+    prop(ART[name], x, top - 40, 300 * k); g.restore()
+    if (won > 0) prop(safe ? ART.safe : ART.zone, x, top + 235, lerp(330, 220, outCubic(span(won, 0, 0.22))), { alpha: span(won, 0, 0.12) })
+  })
+  burst(1195, 420, won, 80, 760, 11, '#ffd67a')
+  headline('WIN AS', X, 620, 206, t, { at: 0.1, ink: 'gold' }); headline('A TRIBE', X, 842, 206, t, { at: 0.36, ink: 'gold' })
+  line('The winning tribe', X, 954, t, { at: CUT.won }); line('is immune', X, 1032, t, { at: CUT.won })
+}
+
+// ── 3. The chop. The blade falls on the beat. ──
+/** The stage, `s` times its drawn size with the guillotine at x = `at`. The blade is its own picture, laid over it in the same place, so it can drop. */
+function stage(t, hit, s, at, back = 0) {
+  shaken(t, hit, 22, () => {
+    const x = clamp(at - 1140 * s, W - 1600 * s, 0), y = H - 600 * s, drop = 190 * (hit > -0.13 ? clamp((hit + 0.13) / 0.13) ** 2 : 0) * (1 - back)
+    g.drawImage(ART.stage, x, y, 1600 * s, 600 * s); g.drawImage(ART.blade, x, y + drop * s - (hit < 0 ? 5 * span(hit, -0.55, -0.2) * s : 0), 1600 * s, 600 * s)
+    for (const side of [-1, 1]) glow(at + side * 157 * s, y + 325 * s, 290 + 16 * Math.sin(t * 11 + side), 0.55)
+    g.fillStyle = `rgba(120,10,6,${0.3 * Math.exp(-Math.max(0, hit) * 2.2) * span(hit, 0, 0.05)})`; g.fillRect(-60, -60, W + 120, H + 120)
+  })
+}
+function sceneChop(t) {
+  const hit = t - CUT.fall
+  stage(t, hit, 1.8 * lerp(1.14, 1.24, inOut(span(t, 0, 3.7))), HERO)
+  burst(HERO, 850, hit, 130, 900, 17, '#ffc27a'); embers(t + 6, 0.8, '#ff9a4a'); shade(0.86, 0.5)
+  headline('NO VOTE.', X, 610, 206, t, { at: 0.12, ink: 'red' }); headline('JUST THE CHOP.', X, 816, 152, t, { at: CUT.fall, ink: 'red' })
+  line('The lowest scorer on', X, 936, t, { at: 0.8, size: 68 }); line('a losing tribe is out', X, 1014, t, { at: 0.8, size: 68 })
+}
+
+// ── 4. The idol ──
+function sceneIdol(t) {
+  const hit = t - CUT.save, k = outBack(span(t, 0.05, 0.45))
+  shaken(t, hit, 14, () => {
+    backdrop(ART.jungle, lerp(1.24, 1.34, span(t, 0, 2.7)), 0.8, 0.62); glow(HERO, 560, 700, 0.18 + 0.4 * Math.exp(-Math.max(0, hit) * 2) * span(hit, 0, 0.05), 'cool')
+    prop(ART.idol, HERO, lerp(760, 590, clamp(k)), 1010 * k)
+  })
+  burst(HERO, 330, hit, 110, 820, 29, '#a8ffe2'); embers(t + 9, 0.6, '#a8ffe2'); shade(0.84)
+  headline('AN IDOL CAN', X, 620, 188, t, { at: 0.12, ink: 'gold' }); headline('SAVE YOU', X, 836, 210, t, { at: CUT.save, ink: 'gold' })
+  line('Play it before the chop', X, 958, t, { at: 1.15 })
+}
+
+// ── 5. Who is left? The clip is held high, so its own title stays below the picture. ──
+function sceneSurvive(t) {
+  shaken(t, t - 0.12, 12, () => { portrait(clip(ART.throne, 24 + t * 26), HERO, lerp(-70, -92, span(t, 0, 3.1)), lerp(1650, 1700, span(t, 0, 3.1)), { edge: 0.2, back: 0.3 }); glow(HERO, 420, 900, 0.08 + 0.03 * Math.sin(t * 8)) })
+  embers(t + 13, 1, '#ffb04a'); shade(0.88, 0.2); headline('WHO SURVIVES', X, 610, 178, t, { at: 0.12 }); headline('THE CHOP?', X, 832, 206, t, { at: 0.36 }); signature(ART.crest, span(t, 0.85, 1.15))
+}
+
+// ── The create page's tile: the same chop with no words, because the tile prints its own over it. The blade is wound back up, so it loops. ──
+const TILE = new URLSearchParams(location.search).get('film') === 'survivor-guilly-tile'
+const TILE_CUT = { loop: 0, fall: 1.7, wind: 3.6, end: 6 }
+function sceneTile(t) {
+  const hit = t - TILE_CUT.fall
+  stage(t, hit, 2.2, W / 2, inOut(span(t, TILE_CUT.wind, 5.4))); burst(W / 2, 800, hit, 130, 900, 17, '#ffc27a'); embers(t, 1, '#ff9a4a')
+}
+
+film({
+  cut: TILE ? TILE_CUT : CUT,
+  scenes: TILE ? [['loop', sceneTile]] : [['island', sceneIsland], ['tribe', sceneTribe], ['chop', sceneChop], ['idol', sceneIdol], ['survive', sceneSurvive]],
+  async art() {
+    /** A drawing, with some of it taken out: `less` is a pattern for what to leave behind. It has to be there. */
+    const at = async (path, h, less) => {
+      let text = await (await fetch(`/specialty/survguil/${path}.svg`)).text()
+      if (less && !less.test(text)) throw new Error(`${path}.svg changed: the part to take out was not found`)
+      if (less) text = text.replace(less, '')
+      return drawn(URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' })), h)
+    }
+    const BLADE = /<path d="M-56,-280[^>]*\/>\s*<path d="M-50,-206[^>]*\/>/, SHADOW = /<ellipse[^>]*fill="#000"[^>]*\/>/, PALMS = /<g transform="translate\((?:760|1500|1560),\d+\)[^>]*>.*?<\/g>/gs
+    const blade = (await (await fetch('/specialty/survguil/bg/chop-stage.svg')).text()).match(BLADE)[0]
+    const bladeAlone = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 600" width="1600" height="600"><g transform="translate(1140,500) scale(1.05)">${blade}</g></svg>`
+    const [throne, crest, beach, jungle, stage, bladeOnly, koa, vela, idol, safe, zone] = await Promise.all([
+      frames(145), load('/af-crest-transparent.png'), at('bg/beach-dusk', 1400, PALMS), at('bg/jungle-camp', 1400), at('bg/chop-stage', 1400, BLADE),
+      drawn(URL.createObjectURL(new Blob([bladeAlone], { type: 'image/svg+xml' })), 1400),
+      at('buff-koa', 500, SHADOW), at('buff-vela', 500, SHADOW), at('idol-block', 1100), at('icon-safe', 420), at('icon-zone', 420),
+    ])
+    ART = { throne, crest, beach, jungle, stage, blade: bladeOnly, koa, vela, idol, safe, zone }
+  },
+})
+</script>

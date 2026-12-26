@@ -39,7 +39,7 @@ const DRAFT_INTRO_VIDEO_BY_STEM: Record<string, string> = {
 
 /** Poster / card / board imagery keyed by format STEM, so `devy_snake` and `c2c_linear` resolve too. */
 const DRAFT_TYPE_IMAGE_BY_STEM: Record<string, string> = {
-  snake: '/images/draft-types/snake-draft.png',
+  snake: '/media/create-league/drafts/thumbnails/Snake Draft.png',
   linear: '/media/create-league/drafts/thumbnails/Linear Draft.png',
   auction: '/media/create-league/drafts/thumbnails/Auction Draft.png',
   auto: '/media/create-league/drafts/thumbnails/Auto Draft.png',

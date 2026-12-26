@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LeagueConceptIntroGate } from '@/components/league/LeagueConceptIntroGate'
 import { KOTH_CREATE_SPORTS } from '@/lib/king-of-the-hill/creation'
 import { KOTH_BASE_FORMATS } from '@/lib/king-of-the-hill/rules'
+import { SG_CREATE_SPORTS } from '@/lib/survivor-guillotine/createFit'
 
 describe('LeagueConceptIntroGate', () => {
   beforeEach(() => {
@@ -203,6 +204,38 @@ describe('LeagueConceptIntroGate', () => {
         render(<LeagueConceptIntroGate leagueId="koth" shouldPlayIntro={false} leagueType="redraft" leagueVariant="king_of_the_hill" sport="NFL" settings={setup('redraft')} />)
         fireEvent(window, new CustomEvent('af:replay-league-intro', { detail: { leagueId: 'koth' } }))
         expect(await videoSrc()).toBe(FILM)
+      })
+    })
+
+    /** The type column says "redraft" here too, so these leagues played the sport or Redraft clip until 2026-12-26. */
+    describe('Survivor Guilly', () => {
+      const FILM = '/league-type-survivor-guilly-intro.mp4'
+      const created = { league_type: 'redraft', conceptRules: { concept: 'redraft', aliasTags: ['survivor_guillotine'] } }
+
+      it.each([...SG_CREATE_SPORTS])('a %s league plays its own intro', async (sport) => {
+        mockUnseen()
+        render(<LeagueConceptIntroGate leagueId="sg" shouldPlayIntro leagueType="redraft" leagueVariant="survivor_guillotine" sport={sport} settings={created} />)
+        expect(await videoSrc()).toBe(FILM)
+        expect(screen.getByTestId('concept-intro-video')).toHaveAttribute('poster', '/media/league-intros/survivor-guilly-poster.jpg')
+        expect(screen.getByText('Welcome to Survivor Guilly')).toBeInTheDocument()
+      })
+
+      it('replays from League Home', async () => {
+        render(<LeagueConceptIntroGate leagueId="sg" shouldPlayIntro={false} leagueType="redraft" leagueVariant="survivor_guillotine" sport="NFL" settings={created} />)
+        fireEvent(window, new CustomEvent('af:replay-league-intro', { detail: { leagueId: 'sg' } }))
+        expect(await videoSrc()).toBe(FILM)
+      })
+
+      it('plays for an imported league whose commissioner confirmed the format', async () => {
+        mockUnseen()
+        render(<LeagueConceptIntroGate leagueId="sg" shouldPlayIntro leagueType="guillotine" guillotineMode sport="NFL" settings={{ leagueTypeConfirmation: { type: 'survivor_guillotine' } }} />)
+        expect(await videoSrc()).toBe(FILM)
+      })
+
+      it('stops once the league changes format, though the old tag stays in its settings', async () => {
+        mockUnseen()
+        render(<LeagueConceptIntroGate leagueId="sg" shouldPlayIntro leagueType="guillotine" leagueVariant="guillotine" guillotineMode sport="NFL" settings={{ conceptRules: { concept: 'guillotine', aliasTags: ['survivor_guillotine'] } }} />)
+        expect(await videoSrc()).toBe('/league-type-guillotine-intro.mp4')
       })
     })
 

@@ -176,8 +176,8 @@ describe('canonical concept / draft media resolution', () => {
     expect(resolveDraftIntroVideoUrl('snake')).toBe(
       '/media/create-league/drafts/videos/Snake Draft Intro.mp4',
     )
-    expect(resolveDraftIntroPosterUrl('snake')).toBe('/images/draft-types/snake-draft.png')
-    expect(resolveDraftBoardImageUrl('snake')).toBe('/images/draft-types/snake-draft.png')
+    expect(resolveDraftIntroPosterUrl('snake')).toBe('/media/create-league/drafts/thumbnails/Snake Draft.png')
+    expect(resolveDraftBoardImageUrl('snake')).toBe('/media/create-league/drafts/thumbnails/Snake Draft.png')
   })
 
   it('never serves the mislabeled snake-draft-intro.mp4 (it is the redraft league intro)', () => {

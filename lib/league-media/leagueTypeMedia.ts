@@ -88,6 +88,15 @@ const LEAGUE_TYPE_MEDIA_MAP: Record<string, Omit<LeagueTypeMedia, 'key'>> = {
     introVideo: '/league-type-survivor-intro.mp4',
     thumbnailFallback: FALLBACK_THUMBNAIL,
   },
+  // Like King of the Hill, the type column holds a base format: ask `isSurvivorGuillyLeague` (lib/survivor-guillotine/).
+  survivor_guillotine: {
+    label: 'Survivor Guilly',
+    thumbnail: '/media/league-intros/survivor-guilly-poster.jpg',
+    defaultLeagueImageUrl: '/league-art/af-robot-king.webp',
+    selectionVideo: '/media/create-league/concept/videos/Survivor Guilly.mp4',
+    introVideo: '/league-type-survivor-guilly-intro.mp4',
+    thumbnailFallback: FALLBACK_THUMBNAIL,
+  },
   tournament: {
     label: 'Tournament',
     thumbnail: '/league-type-tournament.png',

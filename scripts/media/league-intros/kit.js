@@ -6,8 +6,8 @@
  * KEEP THE TOP LEFT CLEAR. The player's "Tap for sound" button sits there, and on a phone it covers the first
  * 800 x 300 of this 1920 x 1080 picture. So the words live low, and nothing that matters goes there.
  */
-const W = 1920, H = 1080, TAU = Math.PI * 2
 const canvas = document.getElementById('c'), g = canvas.getContext('2d')
+const W = canvas.width, H = canvas.height, TAU = Math.PI * 2 // 1920 x 1080 for a league, 832 x 1248 for a draft
 g.imageSmoothingQuality = 'high'
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
 const lerp = (a, b, k) => a + (b - a) * k

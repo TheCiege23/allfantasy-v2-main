@@ -1,0 +1,159 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Draft intro</title>
+<style>
+  @font-face { font-family: Anton; src: url(/fonts/landing/anton-latin-400-normal.woff2); }
+  @font-face { font-family: Archivo; font-weight: 700; src: url(/fonts/landing/archivo-latin-700-normal.woff2); }
+  body { margin: 0; background: #000; }
+</style>
+<canvas id="c" width="832" height="1248"></canvas>
+<script src="/kit.js"></script>
+<script>
+/*
+ * The snake, linear, auto and offline draft films. One page, four boards: ?film=draft-snake and so on.
+ * Each plays in two places: behind its tile on the create page, and full size when that draft starts.
+ *
+ * WHAT THE WORDS MAY SAY. One film plays in every sport and for every league, so nothing here belongs to one sport,
+ * and each line says what the create page's own help says (createLeague.g30.help.draftType):
+ *   - a snake draft with third-round reversal plays the snake film too, and its third round does NOT turn back again.
+ *     So the board stops at round 2, where the order turns in both;
+ *   - an auto or offline draft can run in either order, so their boards fill without showing one.
+ *
+ * The pictures in art/ are the old create-page art with its soccer lettering, windows and screens taken out: the hall
+ * on its own, and the robot cut out to stand in front of it.
+ */
+const FILM = new URLSearchParams(location.search).get('film').replace('draft-', '')
+const { title, rule, rows, color, tint, eyes, eye } = {
+  snake: { title: 'SNAKE DRAFT', rule: ['Last pick in round 1,', 'first pick in round 2'], rows: 2, color: '255,205,110', tint: 'gold', eyes: [[387, 415], [422, 415]], eye: 'cool' },
+  linear: { title: 'LINEAR DRAFT', rule: ['Same order, every round'], rows: 3, color: '90,240,150', tint: 'gold', eyes: [[390, 415], [422, 415]], eye: 'cool' },
+  auto: { title: 'AUTO DRAFT', rule: ['The computer drafts for every team'], rows: 3, color: '255,150,70', tint: 'fire', eyes: [[395, 410], [430, 410]], eye: 'fire' },
+  offline: { title: 'OFFLINE DRAFT', rule: ['Draft in person'], rows: 3, color: '110,200,255', tint: 'gold', eyes: [[390, 413], [423, 413]], eye: 'cool' },
+}[FILM]
+const COLS = 6, TEAMS = ['#e2583e', '#e79a2f', '#3fa65c', '#2f9db0', '#4f78e0', '#8a5fd6']
+const PANEL = { x: 30, y: 806, w: 772, h: 414 }, ordered = FILM === 'snake' || FILM === 'linear'
+
+/** Which cell each pick fills, in the order the picks are made. */
+const ORDER = Array.from({ length: rows * COLS }, (_, i) => { const r = Math.floor(i / COLS), k = i % COLS; return [r, FILM === 'snake' && r % 2 ? COLS - 1 - k : k] })
+const START = 1.25, STEP = { snake: 0.24, linear: 0.165, auto: 0.05, offline: 0.13 }[FILM], TURN = ordered ? 0.22 : 0
+/** When each pick lands. Auto and offline fill in no order that a viewer could take for the rule. */
+const PICKS = ORDER.map(([r, c], i) => START + (ordered ? i * STEP + r * TURN : FILM === 'auto' ? (r + c) * 0.17 + ((r * 5 + c * 3) % 4) * STEP : ((i * 7) % (rows * COLS)) * STEP))
+/** Offline: when the commissioner starts entering the picks. */
+const ENTER = 4.0
+const typedAt = (r, c) => ENTER + 0.25 + (r * COLS + c) * 0.085
+const CUT = { draft: 0, hit: 0.4, enter: ENTER, picks: [...PICKS].sort((a, b) => a - b), column: ORDER.map(([, c], i) => [PICKS[i], c]).sort((a, b) => a[0] - b[0]).map(([, c]) => c), rounds: Array.from({ length: rows }, (_, r) => PICKS[r * COLS]), typed: FILM === 'offline' ? Array.from({ length: rows * COLS }, (_, i) => typedAt(Math.floor(i / COLS), i % COLS)) : [], end: FILM === 'offline' ? 7.4 : 6.6 }
+let ART
+
+/** Lines of words, centred, at one size that fits the board. They leave at `until`. */
+function words(lines, y, t, at, until = 99) {
+  const gone = span(t, until - 0.2, until)
+  if (gone >= 1) return
+  const wide = (size) => { g.font = `700 ${size}px Archivo`; return Math.max(...lines.map((text) => g.measureText(text).width)) }
+  const size = Math.min(46, Math.floor((46 * 700) / wide(46)))
+  g.save(); g.globalAlpha = 1 - gone
+  lines.forEach((text, i) => { g.font = `700 ${size}px Archivo`; line(text, (W - g.measureText(text).width) / 2, y + i * 52, t, { at, size }) })
+  g.restore()
+}
+
+// ── The board ──
+const CW = 112, GX = 12, RH = rows === 2 ? 98 : 78, TRACK = rows === 2 ? 30 : 24
+const LEFT = (W - COLS * CW - (COLS - 1) * GX) / 2, TOP = PANEL.y + (rows === 2 ? 142 : 88)
+const box = (x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r) }
+
+/** A drafted player: the team's colour, the pick's number where the order is the point, and someone standing in it. Nobody's name, and no sport. */
+function card(x, y, team, label, k) {
+  if (k <= 0) return
+  const z = lerp(1.35, 1, outCubic(k))
+  g.save(); g.globalAlpha *= clamp(k * 2); g.translate(x + CW / 2, y + RH / 2); g.scale(z, z); g.translate(-CW / 2, -RH / 2)
+  const f = g.createLinearGradient(0, 0, 0, RH); f.addColorStop(0, team); f.addColorStop(1, '#10131c'); g.fillStyle = f; box(0, 0, CW, RH, 12); g.fill(); g.clip()
+  const who = label ? CW - 30 : CW / 2
+  g.fillStyle = 'rgba(255,255,255,.88)'
+  g.beginPath(); g.arc(who, RH * 0.42, 13, 0, TAU); g.fill(); g.beginPath(); g.ellipse(who, RH + 4, 25, RH * 0.34, 0, 0, TAU); g.fill()
+  g.fillStyle = '#fff'; g.font = '30px Anton'; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.shadowColor = 'rgba(0,0,0,.7)'; g.shadowBlur = 6; g.fillText(label, 10, 36)
+  g.restore()
+}
+
+/** A pick written on paper, for the draft that happens in a room. */
+function slip(x, y, n, k) {
+  if (k <= 0) return
+  g.save(); g.globalAlpha *= clamp(k * 3); g.translate(x + CW / 2, y + RH / 2); g.rotate((((n * 37) % 7) - 3) * 0.012); g.translate(-CW / 2, -RH / 2)
+  g.fillStyle = '#efe3c4'; g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 8; box(0, 0, CW, RH, 6); g.fill(); g.shadowColor = 'transparent'
+  g.strokeStyle = '#2a3a78'; g.lineWidth = 3.4; g.lineCap = 'round'; g.lineJoin = 'round'
+  for (let row = 0; row < 2; row++) {
+    const w = (row ? 44 : 78) - ((n * 13 + row * 9) % 18), ink = clamp(k * 2.2 - row * 0.9)
+    if (ink <= 0) continue
+    g.beginPath()
+    for (let i = 0; i <= 26 * ink; i++) { const p = i / 26; g[i ? 'lineTo' : 'moveTo'](14 + p * w, 28 + row * 26 + Math.sin(i * 1.25 + n) * (5 + 3 * Math.sin(i * 0.7 + n * 2))) }
+    g.stroke()
+  }
+  g.restore()
+}
+
+/** The order the picks are made in, drawn as a road under each round. The snake's turns and comes back. */
+function road(t) {
+  const at = (r) => TOP + r * (RH + TRACK) + RH + TRACK / 2, a = LEFT + 8, b = W - LEFT - 10
+  g.save(); g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = `rgb(${color})`; g.shadowColor = `rgba(${color},.9)`; g.shadowBlur = 16; g.lineWidth = 8
+  for (let r = 0; r < rows; r++) {
+    const back = FILM === 'snake' && r % 2 === 1, [x1, x2] = back ? [b, a] : [a, b], y = at(r), way = back ? -1 : 1
+    const from = PICKS[r * COLS], to = PICKS[r * COLS + COLS - 1] + 0.12, k = span(t, from, to)
+    if (k <= 0) break
+    const x = lerp(x1, x2, k), turns = FILM === 'snake' && r + 1 < rows, turn = turns ? inOut(span(t, to, PICKS[(r + 1) * COLS])) : 0
+    g.beginPath(); g.moveTo(x1, y); g.lineTo(x, y); g.stroke()
+    if (!turn) { g.beginPath(); g.moveTo(x - way * 12, y - 8); g.lineTo(x + way * 2, y); g.lineTo(x - way * 12, y + 8); g.stroke() }
+    else { const below = at(r + 1); g.beginPath(); g.ellipse(b, (y + below) / 2, 18, (below - y) / 2, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * turn); g.stroke() }
+  }
+  g.restore()
+}
+
+function board(t) {
+  const k = outCubic(span(t, 0.4, 0.9))
+  if (k <= 0) return
+  g.save(); g.globalAlpha = k; g.translate(0, (1 - k) * 90)
+  g.shadowColor = `rgba(${color},.55)`; g.shadowBlur = 34; g.fillStyle = 'rgba(7,10,18,.93)'; box(PANEL.x, PANEL.y, PANEL.w, PANEL.h, 26); g.fill(); g.shadowColor = 'transparent'
+  g.strokeStyle = `rgba(${color},.75)`; g.lineWidth = 3; g.stroke()
+  ORDER.forEach(([r, c]) => { g.fillStyle = 'rgba(255,255,255,.07)'; box(LEFT + c * (CW + GX), TOP + r * (RH + TRACK), CW, RH, 12); g.fill() })
+  if (ordered) road(t)
+  ORDER.forEach(([r, c], i) => {
+    const x = LEFT + c * (CW + GX), y = TOP + r * (RH + TRACK), label = ordered ? `${r + 1}.0${FILM === 'snake' && r % 2 ? COLS - c : c + 1}` : ''
+    let due = PICKS[i]
+    if (FILM === 'offline') { slip(x, y, i, span(t, due, due + 0.5) * (1 - span(t, typedAt(r, c), typedAt(r, c) + 0.06))); due = typedAt(r, c) }
+    else if (ordered && t >= due - STEP && t < due) { g.strokeStyle = `rgb(${color})`; g.lineWidth = 4; box(x, y, CW, RH, 12); g.stroke() } // on the clock
+    card(x, y, TEAMS[c], label, span(t, due, due + 0.2))
+    if (t > due && t < due + 0.45) glow(x + CW / 2, y + RH / 2, 130, 0.42 * (1 - span(t, due, due + 0.45)), { auto: 'fire', offline: 'cool' }[FILM] ?? 'gold')
+  })
+  g.restore()
+}
+
+function scene(t) {
+  const push = inOut(span(t, 0, CUT.end)), rise = outCubic(span(t, 0, 0.8)), z = lerp(1.02, 1.1, push), dy = (1 - rise) * 40 + Math.sin(t * 1.7) * 3
+  /** Everything grows from the robot's belt, the robot a little faster than the hall behind it. */
+  const placed = (img, scale, x, y, w, h, down = 0) => { g.save(); g.translate(416, 640 + down); g.scale(scale, scale); g.drawImage(img, x - 416, y - 640, w, h); g.restore() }
+  shaken(t, t - CUT.hit, 9, () => {
+    placed(ART.hall, lerp(1.03, 1.07, push), 0, 0, W, H)
+    g.save(); g.globalCompositeOperation = 'lighter'
+    for (let i = 0; i < 3; i++) { // light falling through the hall, slowly turning
+      g.save(); g.translate(416, -60); g.rotate((i - 1) * 0.34 + Math.sin(t * 0.5 + i * 2) * 0.05); g.fillStyle = stops(g.createLinearGradient(0, 0, 0, 1000), [[0, 0.2], [1, 0]], color)
+      g.beginPath(); g.moveTo(-16, 0); g.lineTo(16, 0); g.lineTo(120, 1000); g.lineTo(-120, 1000); g.fill(); g.restore()
+    }
+    g.restore(); glow(416, 600, 560, 0.2, { auto: 'fire', offline: 'cool' }[FILM] ?? 'gold')
+    placed(ART.robot, z, 190, 320, 480, 585, dy)
+    for (const [x, y] of eyes) glow(416 + (x - 416) * z, 640 + dy + (y - 640) * z, 30, 0.3 + 0.16 * Math.sin(t * 4), eye)
+  })
+  embers(t + 4, 0.55, `rgb(${color})`)
+  g.fillStyle = stops(g.createLinearGradient(0, 0, 0, 380), [[0, 0.72], [0.7, 0.4], [1, 0]], '5,5,9'); g.fillRect(0, 0, W, 380)
+  g.fillStyle = stops(g.createLinearGradient(0, 700, 0, H), [[0, 0], [0.3, 0.55], [1, 0.9]], '5,5,9'); g.fillRect(0, 700, W, H - 700)
+  g.save(); g.globalAlpha = span(t, 0.1, 0.45); g.shadowColor = 'rgba(0,0,0,.7)'; g.shadowBlur = 20; g.drawImage(ART.crest, 350, 34, 132, 132); g.restore()
+  g.font = '128px Anton'; headline(title, (W - g.measureText(title).width) / 2, 308, 128, t, { at: CUT.hit, ink: tint })
+  board(t)
+  words(rule, PANEL.y + 60, t, 0.95, FILM === 'offline' ? ENTER : 99)
+  if (FILM === 'offline') words(['The commissioner enters the picks'], PANEL.y + 60, t, ENTER)
+}
+
+film({
+  cut: CUT,
+  scenes: [['draft', scene]],
+  async art() {
+    const [hall, robot, crest] = await Promise.all([load(`/art/draft-${FILM}-hall.jpg`), load(`/art/draft-${FILM}-robot.webp`), load('/af-crest-transparent.png')])
+    ART = { hall, robot, crest }
+  },
+})
+</script>
