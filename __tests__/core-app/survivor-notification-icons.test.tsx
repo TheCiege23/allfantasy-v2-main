@@ -31,6 +31,7 @@ describe('survivorNotificationIcon', () => {
   it('maps every kind Survivor emits to its icon', () => {
     expect(survivorNotificationIcon('votes_close_soon')).toBe('ballot')
     expect(survivorNotificationIcon('vote_reminder')).toBe('ballot')
+    expect(survivorNotificationIcon('council_moved_up')).toBe('ballot')
     expect(survivorNotificationIcon('council_read')).toBe('torch')
     expect(survivorNotificationIcon('elimination')).toBe('skull')
     expect(survivorNotificationIcon('torch_out')).toBe('skull')

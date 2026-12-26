@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildSurvivorFullSeasonPlan } from '@/lib/survivor/survivorFullSeasonPlan'
+import { planWeekWindow } from '@/lib/survivor/survivorPlanCalendar'
 import { finalizeExileRosterResults } from '@/lib/survivor/exileRosterService'
 import { processReturnFromExile } from '@/lib/survivor/exileEngine'
 import { getFinaleState, recordCrownedWinner, settleFinaleIfDue } from '@/lib/survivor/SurvivorFinaleEngine'
@@ -44,6 +45,8 @@ const sitOut = vi.hoisted(() => ({ settle: vi.fn() }))
 vi.mock('@/lib/survivor/SurvivorSitOutEngine', () => ({ settleNbaTribeSitOutDeadline: sitOut.settle }))
 const surprise = vi.hoisted(() => ({ ensure: vi.fn(), dissolve: vi.fn() }))
 vi.mock('@/lib/survivor/survivorSurpriseTribes', () => ({ ensureSurpriseTribeWeek: surprise.ensure, dissolveSurpriseTribes: surprise.dissolve }))
+const swap = vi.hoisted(() => ({ reveal: vi.fn(async (_leagueId: string, _opts: Record<string, unknown>) => ({ revealed: false })), seal: vi.fn() }))
+vi.mock('@/lib/survivor/tribeSwapService', () => ({ revealDueTribeSwap: swap.reveal, sealTribeSwap: swap.seal }))
 const reported = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/survivor/survivorAutomationReporting', () => ({ reportSurvivorAutomationError: reported }))
 
@@ -393,6 +396,27 @@ describe.each(['NBA', 'NHL', 'NFL', 'NCAAF'] as const)('%s Survivor planned seas
     expect(await runPlannedSurvivorLeague('league-1', later)).toBe('final_three_preserved')
     expect(db.survivorAuditEntry.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: 'planned_elimination_skipped_final_three' }) }))
     expect(engine.triggerTribalOpen).not.toHaveBeenCalled()
+  })
+})
+
+describe('a sealed tribe swap in a season catching up', () => {
+  it('opens between councils once the season is more than a week behind, and otherwise waits for its lock', async () => {
+    const { runPlannedSurvivorLeague } = await import('@/lib/survivor/survivorPlannedSeasonRunner')
+    const plan = await setup('NBA', 1)
+    const week = plan.eliminationWeeks[1]!
+    const during = (offset: number) => new Date(planWeekWindow('NBA', 2026, week + offset)!.start.getTime() + 2 * 86_400_000)
+    const optsFor = async (now: Date, game: Record<string, unknown> = {}) => {
+      state.game = { phase: 'pre_merge', currentWeek: week, weekScoringFinalAt: null, activeCouncilId: null, ...game }
+      swap.reveal.mockClear()
+      await runPlannedSurvivorLeague('league-1', now)
+      return swap.reveal.mock.calls[0]![1]
+    }
+    expect(await optsFor(during(0))).not.toHaveProperty('drawnBeforeWeek')
+    expect(await optsFor(during(1))).not.toHaveProperty('drawnBeforeWeek')
+    expect(await optsFor(during(3))).toMatchObject({ drawnBeforeWeek: week })
+    // A tribe never changes while its vote is open, or once its week's scores have picked who attends.
+    expect(await optsFor(during(3), { activeCouncilId: 'c1', tribalDeadline: later })).not.toHaveProperty('drawnBeforeWeek')
+    expect(await optsFor(during(3), { weekScoringFinalAt: start })).not.toHaveProperty('drawnBeforeWeek')
   })
 })
 

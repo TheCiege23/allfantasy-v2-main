@@ -187,6 +187,21 @@ export async function clearExpiredTribeImmunity(leagueId: string, now: Date = ne
   }
 }
 
+/**
+ * A necklace counts at its own week's council only. A season catching up votes several times between two
+ * lineup locks, so last week's would still show as worn at this week's vote: it comes off as this week's
+ * is handed out.
+ */
+async function clearEarlierTribeImmunity(table: NonNullable<ReturnType<typeof immunityTable>>, leagueId: string, week: number, now: Date): Promise<void> {
+  const worn = (await table.findMany({ where: { leagueId, clearedAt: null, week: { lt: week } } })).filter(row => row.week < week)
+  if (!worn.length) return
+  await table.updateMany({ where: { id: { in: worn.map(row => row.id) } }, data: { clearedAt: now } })
+  await prisma.survivorPlayer.updateMany({
+    where: { leagueId, userId: { in: worn.map(row => row.immunityWinnerUserId) }, immunitySource: 'tribe_top_score' },
+    data: { hasImmunityThisWeek: false, immunitySource: null },
+  })
+}
+
 export interface AwardTribeImmunityResult {
   winners: ImmunityWinner[]
   /** Rows announced in chat by this call (first award only). */
@@ -237,6 +252,7 @@ export async function awardTribeImmunity(leagueId: string, week: number, opts: {
   try {
     const before = await table.findMany({ where: { leagueId, week } })
     const previousByTribe = new Map(before.map(row => [row.tribeId, row]))
+    await clearEarlierTribeImmunity(table, leagueId, week, now)
     for (const winner of winners) {
       const previous = previousByTribe.get(winner.tribeId)
       const changedWinner = previous && previous.immunityWinnerUserId !== winner.userId

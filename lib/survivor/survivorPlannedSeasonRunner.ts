@@ -60,7 +60,10 @@ export async function runPlannedSurvivorLeague(leagueId: string, now = new Date(
   // week's scores land on the new tribes. No-op when nothing is sealed or it is not yet due.
   {
     const { revealDueTribeSwap } = await import('./tribeSwapService')
-    await revealDueTribeSwap(leagueId, { now }).catch(error => {
+    // More than a week behind, the lock that would have opened the swap is long past and several votes
+    // could run before the next one. Between councils, a swap drawn in an earlier week opens now.
+    const behind = calendarWeek > week + 1 && !game.activeCouncilId && !game.weekScoringFinalAt
+    await revealDueTribeSwap(leagueId, { now, ...(behind ? { drawnBeforeWeek: week } : {}) }).catch(error => {
       console.warn('[survivor] tribe swap reveal failed', error instanceof Error ? error.message : error)
     })
   }
