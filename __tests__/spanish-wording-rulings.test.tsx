@@ -1077,9 +1077,8 @@ describe('a trade is «intercambio», app-wide', () => {
     'components/core-app/commissioner/CommissionerProductivityMessages.ts': /^Traspasos (?:a nuevos dueños|automáticos)$/,
     'lib/commissioner/weeklyChecklistService.ts': /traspaso automático/,
     'lib/guillotine/guillyRulesSpanish.ts': /traspaso del FAAB/,
-    // Fantrax's own menu names, and two labels a share card prints in English.
+    // Fantrax's own menu names.
     'lib/core-app/commissionerHubCopy.ts': /Fantrax/,
-    'lib/core-app/help-topics/career.ts': /«Trades» y «Drafted»/,
     // Vietnamese and English lines the word count reads as Spanish.
     'components/landing/journey/copy.ts': /Chimmy là tùy chọn/,
     'app/api/share/career-card/route.tsx': /TRADE RÉSUMÉ/,

@@ -2,7 +2,8 @@
  * Generates share content for achievement types (Prompt 121).
  */
 
-import type { AchievementShareType, AchievementShareContext, ShareContent } from './types';
+import type { AchievementShareContext, ShareContent, ShareCopyType } from './types';
+import { seasonRecapContent } from './seasonRecap';
 import { normalizeToSupportedSport } from '@/lib/sport-scope';
 
 const SPORT_HASHTAG_MAP: Record<string, string[]> = {
@@ -16,7 +17,7 @@ const SPORT_HASHTAG_MAP: Record<string, string[]> = {
 };
 
 export function getShareContent(
-  type: AchievementShareType,
+  type: ShareCopyType,
   context: AchievementShareContext = {}
 ): ShareContent {
   const league = context.leagueName ?? 'My League';
@@ -25,6 +26,8 @@ export function getShareContent(
   const DEFAULT_HASHTAGS = SPORT_HASHTAG_MAP[sport] ?? SPORT_HASHTAG_MAP.NFL;
 
   switch (type) {
+    case 'season_recap':
+      return seasonRecapContent(context, [...DEFAULT_HASHTAGS, 'SeasonRecap']);
     case 'winning_matchup': {
       const opponent = context.opponentName ?? 'my opponent';
       const week = context.week != null ? ` in Week ${context.week}` : '';
