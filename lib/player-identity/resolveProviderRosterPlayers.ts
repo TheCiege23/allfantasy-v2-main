@@ -3,6 +3,7 @@ import 'server-only'
 
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { tidyPlayerName } from '@/lib/player-match/displayNameCasing'
 import type { ImportProvider } from '@/lib/league-import/types'
 import { getProviderCapability } from '@/lib/shared-services/player-identity/ProviderAdapters'
 import { declaredRollingInsightsIds } from './declaredRollingInsightsId'
@@ -126,7 +127,7 @@ export async function resolveProviderRosterPlayers(
     matches.set(key, (matches.get(key) ?? 0) + 1)
     const portrait = row.sleeperId ? portraitBySleeperId.get(row.sleeperId) : undefined
     out.set(key, {
-      name: row.canonicalName,
+      name: tidyPlayerName(row.canonicalName, row.sport),
       position: row.position ?? portrait?.position ?? null,
       team: row.currentTeam ?? portrait?.team ?? null,
       imageUrl: toImageUrl(portrait?.imageUrl),

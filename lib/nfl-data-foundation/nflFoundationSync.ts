@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { canonicalName, canonicalPosition } from '@/lib/draft-room/player-canonical-identity'
+import { tidyPlayerName } from '@/lib/player-match/displayNameCasing'
 import { normalizePlayerName, normalizePositionForSport, normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import {
   fetchNFLPlayerStats,
@@ -733,7 +734,7 @@ export async function backfillNflRollingInsightsIdentities(options?: {
           where: { id: match.id },
           data: {
             rollingInsightsId: player.externalId,
-            canonicalName: match.canonicalName || player.name,
+            canonicalName: tidyPlayerName(match.canonicalName || player.name, 'NFL'),
             normalizedName,
             position: match.position ?? position,
             currentTeam: match.currentTeam ?? currentTeam,
@@ -766,7 +767,7 @@ export async function backfillNflRollingInsightsIdentities(options?: {
       await (db as any).playerIdentityMap.create({
         data: {
           sport: 'NFL',
-          canonicalName: player.name,
+          canonicalName: tidyPlayerName(player.name, 'NFL'),
           normalizedName,
           position,
           currentTeam,

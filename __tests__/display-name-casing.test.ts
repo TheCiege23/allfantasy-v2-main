@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { betterCasedName, displayPlayName, repairHyphenCasing } from '@/lib/player-match/displayNameCasing'
+import { betterCasedName, displayPlayName, repairHyphenCasing, tidyPlayerName } from '@/lib/player-match/displayNameCasing'
 import { composePlayerIdentities } from '@/lib/core-app/playerIdentityCompose'
 
 describe('repairHyphenCasing', () => {
@@ -10,6 +10,28 @@ describe('repairHyphenCasing', () => {
   it('control: leaves correct names and lowercase particles after a SPACE alone', () => {
     expect(repairHyphenCasing('Jaxon Smith-Njigba')).toBe('Jaxon Smith-Njigba')
     expect(repairHyphenCasing('Kenneth van Lier')).toBe('Kenneth van Lier')
+  })
+})
+
+describe('tidyPlayerName', () => {
+  it('repairs the word-by-word casing one vendor sends', () => {
+    expect(tidyPlayerName('James Cook Iii', 'NFL')).toBe('James Cook III')
+    expect(tidyPlayerName('Ahmad Henderson ii', 'NCAAB')).toBe('Ahmad Henderson II')
+    expect(tidyPlayerName('Dj Turner Ii', 'NFL')).toBe('DJ Turner II')
+    expect(tidyPlayerName('Ej Horton Jr.', 'NFL')).toBe('EJ Horton Jr.')
+    expect(tidyPlayerName('Will Mcdonald Iv', 'NFL')).toBe('Will McDonald IV')
+    expect(tidyPlayerName("Ja'Shonte Wright-Mcleish", 'NCAAB')).toBe("Ja'Shonte Wright-McLeish")
+    expect(tidyPlayerName('Stantley Thomas-oliver Iii', 'NFL')).toBe('Stantley Thomas-Oliver III')
+  })
+  it('control: leaves names that are already right alone', () => {
+    for (const name of ['James Cook III', 'DJ Moore', 'Al Horford', 'Bo Nix', 'Ty Johnson', 'Pita Vi', 'Mckinley Jackson', 'Patrick Mahomes II', 'Archie Roseman V', 'Christian McCaffrey', 'Amon-Ra St. Brown']) {
+      expect(tidyPlayerName(name, 'NFL')).toBe(name)
+    }
+  })
+  it('leaves a hyphen alone outside football and college basketball, where a lowercase second half can be right', () => {
+    expect(tidyPlayerName('Lee Hyun-jung', 'NBA')).toBe('Lee Hyun-jung')
+    expect(tidyPlayerName('Lee Kang-in', 'SOCCER')).toBe('Lee Kang-in')
+    expect(tidyPlayerName('Lee Kang-in')).toBe('Lee Kang-in')
   })
 })
 
@@ -36,6 +58,7 @@ describe('composePlayerIdentities — name no longer first-row-wins', () => {
     expect(composePlayerIdentities([row('Jaxon Smith-Njigba'), row('Jaxon Smith-njigba')]).get('9493')!.name).toBe('Jaxon Smith-Njigba')
   })
   it('a lone mis-cased row is repaired too', () => {
+    expect(composePlayerIdentities([row('James Cook Iii')]).get('9493')!.name).toBe('James Cook III')
     expect(composePlayerIdentities([row('Jaxon Smith-njigba')]).get('9493')!.name).toBe('Jaxon Smith-Njigba')
   })
 })

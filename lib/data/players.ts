@@ -8,6 +8,7 @@ import { runSportsDataImporter } from '@/lib/workers/sports-data-importer'
 import { requestPlayerImportRefresh } from '@/lib/workers/sports-data-import-coordinator'
 import { COLLEGE_PAGED_SPORTS, SPORTS_PLAYER_TTL_MS } from '@/lib/workers/sports-player-record-freshness'
 import { collapseSamePersonRows, labelPlayerRows } from '@/lib/data/samePersonRows'
+import { tidyPlayerName } from '@/lib/player-match/displayNameCasing'
 
 /**
  * One player record by id.
@@ -71,7 +72,7 @@ export async function getPlayer(playerId: string, opts: { sport?: string | null 
    * 21,668 NFL records were inside the 6 h window, so once bare ids started resolving, every Trade
    * Center analysis would have traded one throttled import for an unthrottled one.
    */
-  return row
+  return { ...row, name: tidyPlayerName(row.name, row.sport) }
 }
 
 export async function searchPlayers(query: string, sport: string) {
