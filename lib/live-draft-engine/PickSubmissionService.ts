@@ -60,6 +60,8 @@ import { verifyNcaabCollegeDraftPick } from '@/lib/devy/verifyNcaabDraftPick'
 import { createDraftCollegeRight } from '@/lib/devy/nbaDraftRights'
 import { isDevyLeague } from '@/lib/devy/DevyLeagueConfig'
 import { draftRoundSide } from '@/lib/draft-defaults/startupCollegeDraft'
+import { auctionBoardOf, auctionSideOf, auctionSideRefusal, auctionSideRoom } from '@/lib/live-draft-engine/auction/auctionSeatSides'
+import { loadAuctionSeatSides, withAuctionSides } from '@/lib/live-draft-engine/auction/auctionSeatSidesData'
 import { isC2CLeague } from '@/lib/merged-devy-c2c/C2CLeagueConfig'
 
 /** `pickMetadata.autopick.reason`, when an automatic pick recorded why it chose this player. */
@@ -401,6 +403,16 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
     else if (input.source === 'devy') assetType = 'devy_pick'
     else if (input.source === 'college') assetType = 'c2c_college'
     else assetType = 'player'
+  }
+
+  // A pick entered straight onto a Devy or C2C auction's board answers to the same two counts as a win there. Its round
+  // says nothing: the board fills in the order the lots sold.
+  const auctionSides = session.draftType === 'auction' && !seasonContext && !skip ? await loadAuctionSeatSides(input.leagueId, session) : null
+  if (auctionSides) {
+    const [player] = await withAuctionSides(auctionSides, [{ playerName: input.playerName, position: input.position, team: input.team ?? null, playerId: input.playerId ?? null }])
+    const side = auctionSideOf(player!)
+    const refusal = auctionSideRefusal(auctionSides, side, auctionSideRoom(auctionSides, auctionBoardOf(session), effectiveRosterId)[side])
+    if (refusal) return { success: false, error: refusal }
   }
 
   // Manager picks and autopicks. Autopick filters its candidates with the same resolver
