@@ -19,6 +19,10 @@ test.describe("@coach fantasy coach mode click audit", () => {
 
     await expect(page.getByTestId("strategy-explanation-panel")).toHaveCount(0)
     await page.getByTestId("coach-advice-type-waiver").click()
+    // Ask only once the choice shows as made, as a person would. In the trace of nightly run 51736562145
+    // the button was pressed about 60ms after the choice, before React drew it, so the request still
+    // carried the default "Lineup optimization".
+    await expect(page.getByTestId("coach-advice-type-waiver")).toHaveClass(/bg-cyan-400/)
     await page.getByTestId("coach-mode-button").click()
 
     const strategyPanel = page.getByTestId("strategy-explanation-panel")
