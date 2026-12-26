@@ -20,6 +20,9 @@ import { CommissionerMemberTools, ResetDraftAction } from './CommissionerMemberT
 import { ScheduleToolsCard } from '@/components/league-settings/ScheduleToolsCard'
 import { LeagueOpsList } from './LeagueOpsList'
 import { KingOfTheHillSummary } from './KingOfTheHillCard'
+import { idpRosterMessages, idpSpotsLine } from '@/lib/core-app/messages/idpRoster'
+import { messagesFor } from '@/lib/i18n/messages'
+import { idpStarterSlotsOf } from '@/lib/idp/idpLineup'
 import { useLeagueSkinsHidden } from '@/hooks/useLeagueSkinsHidden'
 import { LEAGUE_CUSTOM_SKIN_COPY, leagueSkinSwatchStyle, type LeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 import { CommissionerLineupPolicy } from './MyLeaguePreferences'
@@ -90,6 +93,8 @@ export type HubViewData = {
   pirateRules?: HubGroup[]
   /** A Redraft or Keeper league with the King of the Hill crown on top (lib/king-of-the-hill). */
   kingOfTheHill?: boolean
+  /** An IDP league hosted here, of any base type: its defensive starters get a card of their own. */
+  idpRoster?: boolean
   /** The skin the commissioner picked (`current: null` is the standard look), over the league type's own art. */
   leagueSkin?: HubLeagueSkin | null
   leagueName: string
@@ -670,6 +675,7 @@ export function rulesEditorFor(kind: HubKind): string {
   if (kind === 'keeper') return 'af-options'
   if (kind === 'dynasty' || kind === 'devy' || kind === 'c2c') return 'roster'
   if (kind === 'zombie') return 'zombie-rules'
+  if (kind === 'idp') return 'idp-roster'
   return 'format'
 }
 
@@ -2102,6 +2108,12 @@ function SetupTab({ data, cb, busyField, skinPicker }: { data: HubViewData; cb: 
         </Card>
       ) : null}
 
+      {data.idpRoster ? (
+        <Card id="idproster" fold="open" title="IDP Roster" sub="Defensive starters in every lineup" action={<EditButton show={edit} onClick={() => cb.onOpenEditor('idp-roster')} />}>
+          {data.roster === undefined ? <Loading lines={1} /> : data.roster?.length ? <IdpRosterRow items={data.roster} /> : <p className="af-lsh-empty">{t('Roster positions aren’t available for this league yet.')}</p>}
+        </Card>
+      ) : null}
+
       {data.typeRules === undefined || data.typeRules.length ? (
         <Card id="rules" fold="closed" title={meta.rulesTitle} sub={meta.blurb} action={<EditButton show={edit} onClick={() => cb.onOpenEditor(rulesEditorFor(data.kind))} />}>
           {data.typeRules === undefined ? <Loading /> : <GroupGrid groups={data.typeRules} canEdit={edit} />}
@@ -2390,6 +2402,20 @@ function NotesCard({ note, edit, onSave }: { note: string | null | undefined; ed
 }
 
 type OnSetRosterSlot = NonNullable<HubCallbacks['onSetRosterSlot']>
+
+/** The defenders every lineup starts, from the same roster the Roster card lists, or that the league has no spot for one. */
+function IdpRosterRow({ items }: { items: HubRosterItem[] }) {
+  const { lang } = useT()
+  const m = messagesFor(idpRosterMessages, lang)
+  const spots = idpStarterSlotsOf(Object.fromEntries(items.flatMap((item) => (item.slotKey ? [[item.slotKey, item.count]] : []))))
+  if (Object.keys(spots).length === 0) return <p className="af-lsh-empty" data-testid="hub-idp-roster-none">{m.cardNone}</p>
+  return (
+    <div className="af-lsh-row" data-testid="hub-idp-roster">
+      <div className="af-lsh-row-copy"><span>{m.cardDefenders}</span></div>
+      <span className="af-lsh-value">{idpSpotsLine(lang, spots)}</span>
+    </div>
+  )
+}
 
 function RosterList({ items, onSetSlot }: { items: HubRosterItem[]; onSetSlot?: OnSetRosterSlot }) {
   const { t } = useT()

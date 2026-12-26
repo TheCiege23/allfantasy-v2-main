@@ -116,7 +116,8 @@ export function SharedScoringCard({ leagueId }: { leagueId: string }) {
   const button = 'rounded-lg px-4 py-2.5 text-[12px] font-bold uppercase tracking-wide border border-white/10 disabled:opacity-50'
   return (
     <div className="space-y-3 rounded-xl border border-white/10 bg-white/[0.02] p-3" data-testid="shared-scoring-card">
-      <div className="flex items-start justify-between gap-3">
+      {/* The button does not shrink, so side by side on a phone it left the text a column of two or three words. */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <p className="text-[12px] font-semibold text-white">{t('sharedScoring.title')}</p>
           <p className="text-[11px] text-white/50">{t('sharedScoring.help')}</p>

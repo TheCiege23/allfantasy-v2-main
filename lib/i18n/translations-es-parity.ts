@@ -2957,7 +2957,7 @@ export const translationsEsParity: Record<string, string> = {
   "lsModal.card.aiTrash": "Trash talk con Chimmy",
   "lsModal.card.aiTrashDesc": "Genera trash talk para el chat de la liga",
   "lsModal.card.idpRoster": "Plantilla IDP",
-  "lsModal.card.idpRosterDesc": "Distribución de puestos defensivos y banca (vista previa)",
+  "lsModal.card.idpRosterDesc": "Titulares defensivos de cada alineación",
   "lsModal.card.idpScoring": "Puntuación IDP",
   "lsModal.card.idpScoringDesc": "Tackles, sacks, pérdidas de balón y bonos",
   "lsModal.card.idpDisplay": "Visualización IDP",

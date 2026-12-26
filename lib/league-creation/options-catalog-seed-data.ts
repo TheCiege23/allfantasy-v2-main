@@ -69,7 +69,7 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
       title: 'Dynasty',
       subtitle: 'Keep your core forever',
       introVideoUrl: '/league-type-dynasty-intro.mp4',
-      introPosterUrl: '/league-type-dynasty.png',
+      introPosterUrl: '/media/league-intros/dynasty-poster.jpg',
     },
     {
       id: 'keeper',
@@ -149,7 +149,7 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
       title: 'Survivor',
       subtitle: 'Vote players off',
       introVideoUrl: '/league-type-survivor-intro.mp4',
-      introPosterUrl: '/league-type-survivor.png',
+      introPosterUrl: '/media/league-intros/survivor-poster.jpg',
     },
     // Tournament Mode has no card here: a tournament is several leagues feeding one bracket, and it
     // is created on its own screen (/tournament-hub/new), not through this single-league form. It was

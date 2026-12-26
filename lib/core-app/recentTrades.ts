@@ -6,6 +6,7 @@ import { persistedRecentTrades } from './persistedRecentTrades'
 
 import { prisma } from '@/lib/prisma'
 import type { TradeGradesPayload, GradedTrade } from '@/lib/trade-intel/sleeperTradeGradeService'
+import { readTradeGradesSlice } from '@/lib/trade-intel/tradeGradesSlice'
 import { getReconciledTradeGrades } from '@/lib/core-app/sleeperTradeHistory'
 import { loadTradeExpectation } from '@/lib/trade-intel/tradeExpectationLoader'
 import { hasNoSignal } from '@/lib/trade-intel/tradeGradeEmail'
@@ -648,20 +649,21 @@ async function loadRecentTrades(
     persistedRecentTrades(leagues, new Date(cutoff)).catch(() => { reportIncomplete(live, 'league-scan-unanswered'); return [] }),
   ]))
 
-  const keys = [...byPlatformId.keys()].map((id) => `${CACHE_PREFIX}${id}`)
   /*
+   * Only the trades inside the window, picked out in the database: a league's row holds every trade it ever made, and
+   * reading them whole was 12.7 MB on a 97-league home to show 15 KB of them (`tradeGradesSlice.ts`).
+   *
    * ⚠ THIS FALLBACK IS THE READ'S LARGEST BLIND SPOT, NOT A CORNER CASE — it is the PRIMARY
    * source, and the live scan below only tops it up for Sleeper. Failing to `[]` keeps the
    * card up, which is right; letting the caller believe that `[]` meant "nothing traded" is
    * not. A pool timeout here is exactly how /core would close the visit window over every
    * graded trade it holds, so the failure is reported rather than swallowed.
    */
-  let rows = keys.length > 0
-    ? await timing.read('grade-cache', () => prisma.sportsDataCache
-      .findMany({ where: { cacheKey: { in: keys } }, select: { cacheKey: true, data: true } })
+  let rows: { cacheKey: string; data: unknown }[] = byPlatformId.size > 0
+    ? await timing.read('grade-cache', () => readTradeGradesSlice(byPlatformId.keys(), { since: new Date(cutoff) })
       .catch(() => {
         reportIncomplete(live, 'grade-cache-unreadable')
-        return [] as { cacheKey: string; data: unknown }[]
+        return []
       }))
     : []
 

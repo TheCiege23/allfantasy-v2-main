@@ -157,14 +157,14 @@ describe('GET /api/cron/reap-sync-runs', () => {
     draftMaintenancePass.mockReset().mockResolvedValue({inventory:0,selected:0,examined:0,ready:0,partial:0,unavailable:0,failed:0,elapsedMs:0})
   })
 
-  it('runs bounded draft maintenance after the earlier passes and returns aggregate coverage', async () => {
+  it('runs bounded draft maintenance before the relationship refresh, which would use up its head start', async () => {
     mocks.reapAllAbandonedRuns.mockResolvedValueOnce({available:true,reaped:0,cutoff:'2026-09-05T11:30:00.000Z'})
     const order:string[]=[]
     relationshipPass.mockImplementationOnce(async()=>{order.push('relationships');return {ran:false,reason:'outside the nightly window'}})
     draftMaintenancePass.mockImplementationOnce(async()=>{order.push('drafts');return {inventory:1538,selected:2,examined:2,ready:1,partial:0,unavailable:0,failed:1,elapsedMs:50}})
     const {GET}=await import('@/app/api/cron/reap-sync-runs/route')
     const response=await GET(request(CRON_SECRET))
-    expect(order).toEqual(['relationships','drafts'])
+    expect(order).toEqual(['drafts','relationships'])
     expect(draftMaintenancePass.mock.calls[0][0]).toBeLessThanOrEqual(180000)
     expect(await response.json()).toMatchObject({ok:true,draftMaintenance:{examined:2,failed:1}})
   })

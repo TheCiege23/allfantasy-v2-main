@@ -24,7 +24,8 @@ vi.mock('@/lib/prisma', () => ({
     transactionFact: { findMany: h.factFind },
     leaguePlayerWeeklyScore: { findMany: h.scoreFind },
     sportsPlayer: { findMany: h.playerFind },
-    sportsDataCache: { findMany: h.cacheFind },
+    // Your graded trades (`lib/trade-intel/tradeGradesSlice.ts`).
+    $queryRaw: h.cacheFind,
   },
 }))
 vi.mock('@/lib/trade-intel/sleeperTradeGradeService', () => ({ TRADE_GRADES_CACHE_PREFIX: 'trade-grades:v2:' }))

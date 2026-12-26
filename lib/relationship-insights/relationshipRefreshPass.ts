@@ -20,8 +20,8 @@ import { normalizeToSupportedSport } from '@/lib/sport-scope'
  * a table nothing refreshes looks correct and fails silently (CLAUDE.md, the ingestCFBDStats lesson).
  *
  * NO CRON SLOT OF ITS OWN. `cron-schedule.json` is at its ceiling; like the trade agent this rides the
- * hourly `/api/cron/reap-sync-runs` with whatever budget the passes before it left, inside the same
- * 03:00–10:59 UTC window, so it never competes with game-time traffic.
+ * hourly `/api/cron/reap-sync-runs` with whatever budget the passes before it left, and stops before
+ * the afternoon games. The window runs past the trade agent's on purpose; see WINDOW_END_HOUR_UTC.
  *
  * CHANGE-DRIVEN, NOT A FULL SWEEP. A league is processed only when its `dw_matchup_facts` have moved
  * since it was last refreshed, so an idle night costs one grouped read. The per-league watermark lives
@@ -44,9 +44,14 @@ const WATERMARK_PREFIX = 'relationship-refresh:v1:'
  * sportsDataCache rows every hour, so an ordinary TTL would delete it and re-run every league.
  */
 const WATERMARK_TTL_MS = 5 * 365 * 24 * 60 * 60 * 1000
-/** Same nightly window as the trade agent this rides beside (03:00–10:59 UTC). */
 const WINDOW_START_HOUR_UTC = 3
-const WINDOW_END_HOUR_UTC = 11
+/**
+ * 🛑 PAST 11:00 UTC, WHERE THE TRADE AGENT'S WINDOW ENDS, OR THIS NEVER RUNS. The agent goes first in the
+ * same request and, since 2026-12-09, takes all the time there is on every one of its eight nightly passes.
+ * With the same window this pass got none: one league refreshed in the 17 days to 2026-12-25, while 1,150
+ * waited. Six more hourly runs (6 AM to noon Eastern) are its own.
+ */
+const WINDOW_END_HOUR_UTC = 17
 
 export function inRelationshipRefreshWindow(now: Date): boolean {
   const h = now.getUTCHours()
@@ -171,7 +176,7 @@ export async function runRelationshipRefreshPass(opts: {
   force?: boolean
 }): Promise<RelationshipRefreshPassResult> {
   const now = opts.now ?? new Date()
-  if (!opts.force && !inRelationshipRefreshWindow(now)) return { ran: false, reason: 'outside the nightly window' }
+  if (!opts.force && !inRelationshipRefreshWindow(now)) return { ran: false, reason: 'outside the refresh window' }
   if (opts.budgetMs <= 5_000) return { ran: false, reason: 'no time left in this run' }
 
   const startedAt = Date.now()
@@ -217,7 +222,10 @@ export async function runRelationshipRefreshPass(opts: {
       rowsWritten: rivalriesCreated + dramaCreated,
       rowsUpdated: rivalriesUpdated + dramaUpdated,
       errors,
-      ...(stoppedEarly || failed > 0 ? { status: 'partial' as const } : {}),
+      // Running out of time with leagues left is the design: the next hour takes the rest. It is a named
+      // note, as in the trade agent. A run is partial when a league threw, or when it reached none at all.
+      status: failed > 0 || (stoppedEarly && visited === 0) ? ('partial' as const) : ('success' as const),
+      warnings: stoppedEarly ? [`time budget reached: ${stale.length - visited} of ${stale.length} leagues left for the next run`] : [],
       metadata: { withFacts, stale: stale.length, refreshed, skippedUnsupportedSport, failed },
     },
     Date.now() - startedAt,

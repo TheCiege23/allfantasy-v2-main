@@ -603,7 +603,7 @@ export async function importFantraxLeague(args: {
       scoringSystem: info.data.scoringSystem ?? null,
       rosterInfo: info.data.rosterInfo,
       ...fantraxTeamDivisions(info.data),
-      ...(retainPeriodCalendar ? fantraxPeriodCalendar(info.data, categoryRules?.lineupMode) : {}),
+      ...(retainPeriodCalendar ? fantraxPeriodCalendar(info.data, categoryRules?.lineupMode) : fantraxPlayoffStart(info.data)),
       ...(categoryRules ? { categoryRulesSummary: categoryRules } : {}),
     },
     seasonState: schedule.position?.state ?? (retainPeriodCalendar ? fantraxSeasonDateState(info.data) : null),
@@ -635,6 +635,17 @@ function fantraxSeasonDateState(info: FantraxLeagueInfo, now = new Date()) {
   return Number.isFinite(start) || Number.isFinite(end) ? 'in_progress' : null
 }
 
+/** When the league's own playoffs start. Kept for every sport, football included; the period calendar below is not. */
+export function fantraxPlayoffStart(info: Pick<FantraxLeagueInfo, 'playoffs'>) {
+  const firstPlayoffPeriod = info.playoffs?.used === true ? info.playoffs.firstPlayoffPeriod : null
+  return {
+    playoffs: info.playoffs ?? null,
+    ...(typeof firstPlayoffPeriod === 'number' && Number.isSafeInteger(firstPlayoffPeriod) && firstPlayoffPeriod > 0
+      ? { firstPlayoffPeriod }
+      : {}),
+  }
+}
+
 function fantraxPeriodCalendar(info: FantraxLeagueInfo, lineupMode?: 'daily' | 'weekly' | null) {
   let calendar = info.scoringPeriods ?? []
   // Season-long roto can publish only lineup periods. Preserve weekly locks and group contiguous daily periods for projections.
@@ -655,14 +666,10 @@ function fantraxPeriodCalendar(info: FantraxLeagueInfo, lineupMode?: 'daily' | '
     ...calendar.map((period) => period.number),
     ...(info.matchups ?? []).map((period) => period.period),
   ].filter((period) => Number.isSafeInteger(period) && period > 0)
-  const firstPlayoffPeriod = info.playoffs?.used === true ? info.playoffs.firstPlayoffPeriod : null
   return {
     ...(periods.length > 0 ? { lastPeriod: Math.max(...periods) } : {}),
     scoringPeriods: calendar,
-    playoffs: info.playoffs ?? null,
-    ...(typeof firstPlayoffPeriod === 'number' && Number.isSafeInteger(firstPlayoffPeriod) && firstPlayoffPeriod > 0
-      ? { firstPlayoffPeriod }
-      : {}),
+    ...fantraxPlayoffStart(info),
   }
 }
 

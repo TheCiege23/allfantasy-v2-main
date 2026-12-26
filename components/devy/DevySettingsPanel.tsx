@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useState } from 'react'
+import { devyProLeague } from '@/lib/devy/types'
 
 interface DevyConfig {
   devySlotCount: number
@@ -100,7 +101,8 @@ export function DevySettingsPanel({ leagueId, isCommissioner, onSaved }: Props) 
   if (error && !config) return <div className="text-sm text-red-300">{error}</div>
   if (!config) return null
 
-  const devyPositions = (config.sport ?? 'NFL') === 'NBA' ? 'G, F, C (PG/SG→G, SF/PF→F)' : 'QB, RB, WR, TE'
+  const isBasketball = devyProLeague(config.sport) === 'NBA'
+  const devyPositions = isBasketball ? 'G, F, C (PG/SG→G, SF/PF→F)' : 'QB, RB, WR, TE'
 
   return (
     <div className="space-y-4">
@@ -186,16 +188,19 @@ export function DevySettingsPanel({ leagueId, isCommissioner, onSaved }: Props) 
         />
         <span className="text-sm text-white/80">Taxi pro rookies count in best ball</span>
       </label>
-      <label className="flex items-center gap-2">
-        <input
-          type="checkbox"
-          checked={config.bestBallSuperflex ?? false}
-          onChange={(e) => update({ bestBallSuperflex: e.target.checked })}
-          disabled={!isCommissioner}
-          className="rounded border-white/20"
-        />
-        <span className="text-sm text-white/80">Best ball Superflex (NFL)</span>
-      </label>
+      {/* Football only: a basketball lineup has no Superflex spot (lib/devy/roster/DevyRosterRules.ts). */}
+      {isBasketball ? null : (
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={config.bestBallSuperflex ?? false}
+            onChange={(e) => update({ bestBallSuperflex: e.target.checked })}
+            disabled={!isCommissioner}
+            className="rounded border-white/20"
+          />
+          <span className="text-sm text-white/80">Best ball Superflex (NFL)</span>
+        </label>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <label className="block">

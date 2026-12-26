@@ -4,6 +4,7 @@
 
 import { prisma } from '@/lib/prisma'
 import { isDevyLeague } from '@/lib/devy/DevyLeagueConfig'
+import { devyProLeague } from '@/lib/devy/types'
 import { isCommissioner } from '@/lib/commissioner/permissions'
 import {
   evaluateDevyProspect,
@@ -43,6 +44,12 @@ async function hasDevyEngine(leagueId: string): Promise<boolean> {
   const row = await prisma.devyLeague.findUnique({ where: { leagueId }, select: { id: true } })
   if (row) return true
   return isDevyLeague(leagueId)
+}
+
+/** The pro league to name in a reply, from the league's own sport. */
+async function proLeagueName(leagueId: string): Promise<'NFL' | 'NBA'> {
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true } })
+  return devyProLeague(league?.sport)
 }
 
 async function getUserRedraftRosterId(leagueId: string, userId: string): Promise<string | null> {
@@ -85,7 +92,7 @@ export async function processDevyLeagueChatInput(
     if (low.trim() === 'help' || low.includes('help') && !low.includes('evaluate')) {
       return {
         outcome: 'post_user_and_chimmy',
-        chimmyMessages: [{ text: getDevyChimmyHelpText(), metadata: chimmyMeta({ devyCard: 'help' }) }],
+        chimmyMessages: [{ text: getDevyChimmyHelpText(await proLeagueName(leagueId)), metadata: chimmyMeta({ devyCard: 'help' }) }],
       }
     }
 
@@ -108,7 +115,7 @@ export async function processDevyLeagueChatInput(
         `• Auto-promote devy → rookie: **${cfg.devyAutoPromoteToRookie ? 'on' : 'off'}**`,
         `• Declaration visibility: **${cfg.devyDeclarationVisibility ? 'on' : 'off'}**`,
         `• Devy pick trading: **${cfg.devyPickTradingEnabled ? 'allowed' : 'off'}**`,
-        `• On NFL grad: **${cfg.devyGradBehavior}**`,
+        `• On ${await proLeagueName(leagueId)} grad: **${cfg.devyGradBehavior}**`,
       ].join('\n')
       return { outcome: 'post_user_and_chimmy', chimmyMessages: [{ text, metadata: chimmyMeta({ devyCard: 'rules' }) }] }
     }
@@ -255,6 +262,7 @@ export async function processDevyLeagueChatInput(
       const position = posMatch?.[1] && posMatch[1].toLowerCase() !== 'devy' ? posMatch[1] : undefined
       try {
         const list = await getDevyRankings(leagueId, position)
+        const ball = (await proLeagueName(leagueId)) === 'NBA' ? '🏀' : '🏈'
         const lines = list.entries
           .slice(0, 12)
           .map((e) => `${e.rank}. ${e.name} (${e.school ?? '—'}) — ${e.grade}: ${e.note}`)
@@ -263,7 +271,7 @@ export async function processDevyLeagueChatInput(
           outcome: 'post_user_and_chimmy',
           chimmyMessages: [
             {
-              text: `🏈 Devy rankings${position ? ` (${position})` : ''}:\n${lines}`,
+              text: `${ball} Devy rankings${position ? ` (${position})` : ''}:\n${lines}`,
               metadata: chimmyMeta({ devyAction: 'rankings' }),
             },
           ],

@@ -317,6 +317,22 @@ describe('imported leagues', () => {
       expect(view.title).toBe('The season is on')
       expect(JSON.stringify(view)).not.toMatch(/playoff/i)
     }
+    // ESPN and Yahoo keep `in_season` and send the week instead, which reads as playoffs from there on.
+    const espn = { platform: 'espn', sourceLeagueId: '555', sport: 'NFL', season: 2026, status: 'in_season', settings: { current_week: 16, regular_season_length: 14, playoff_team_count: 6 } }
+    expect(importedFacts(espn, null, NOW).phase).toBe('playoffs')
+    expect(importedFacts({ ...espn, guillotine: true }, null, NOW).phase).toBe('in_season')
+    expect(importedFacts({ ...espn, bestBall: true }, null, NOW).phase).toBe('in_season_best_ball')
+  })
+
+  it('says the playoffs are on for a host that only sends the week, matching the season steps', () => {
+    const espn = (current_week: number) => ({
+      platform: 'espn', sourceLeagueId: '555', sport: 'NFL', season: 2026, status: 'in_season',
+      settings: { current_week, regular_season_length: 14, playoff_team_count: 6 },
+    })
+    expect(resolveWhatsNext(importedFacts(espn(14), null, NOW), { isCommissioner: false })!.title).toBe('The season is on')
+    expect(resolveWhatsNext(importedFacts(espn(15), null, NOW), { isCommissioner: false })!.title).toBe('The playoffs are on')
+    const finished = { ...espn(17), status: 'complete' }
+    expect(resolveWhatsNext(importedFacts(finished, null, NOW), { isCommissioner: false })!.title).toBe('The season is over')
   })
 
   it('does not call a league with no reported status "getting ready"', () => {

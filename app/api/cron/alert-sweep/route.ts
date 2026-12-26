@@ -687,6 +687,14 @@ async function handle(req: NextRequest) {
   const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.floor(limitParam) : 200
 
   const startedAt = Date.now()
+  /** Milliseconds each part of the run took. Logged on every run, so a slow one says where its time went. */
+  const partsMs: Record<string, number> = {}
+  let lapAt = startedAt
+  const lap = (part: string) => {
+    const now = Date.now()
+    partsMs[part] = now - lapAt
+    lapAt = now
+  }
   // Either transport is enough: sendPushToUser routes iPhones to APNs and browsers to web-push,
   // each on its own keys. Gating on VAPID alone skipped every iPhone-only user whenever web
   // push was unset, and reported the run as "push not configured" while APNs was live.
@@ -704,6 +712,7 @@ async function handle(req: NextRequest) {
           singleUser,
           sweepStartedAt: startedAt,
         })
+    lap('announcements')
 
     // The Storyline Studio auto-post, right after: also a commissioner's chosen time.
     const storylineAutoPost = singleUser
@@ -735,6 +744,7 @@ async function handle(req: NextRequest) {
       : await import('@/lib/season-recap/seasonRecapSweep')
           .then(({ publishRecentSeasonRecaps }) => publishRecentSeasonRecaps(new Date(), 5000))
           .catch(() => 0)
+    lap('commissionerJobs')
     // Game-window fold refreshes the feed before this sweep evaluates against the fresh
     // statuses. Error-swallowed and time-boxed: Sleeper being slow or down must
     // never stop the sweep itself (the race leaves a late fold to finish in the
@@ -748,6 +758,7 @@ async function handle(req: NextRequest) {
       }),
       new Promise<void>((resolve) => setTimeout(resolve, LIVE_FOLD_TIMEOUT_MS)),
     ])
+    lap('liveStatuses')
 
     // Push subscribers first (both channels), then everyone with a claimed team this season —
     // email is the channel that exists (see the header). The dispatcher gates each of them.
@@ -783,8 +794,10 @@ async function handle(req: NextRequest) {
     const usersWithEmail = await prisma.appUser
       .count({ where: { id: { in: subscribers.map((s) => s.userId) }, email: { not: '' } } })
       .catch(() => null)
+    lap('audience')
 
     const teamWorkspace = dryRun ? { dryRun: true } : await (await import('@/lib/core-app/teamWorkspaceSweep')).runTeamWorkspaceSweep(subscribers.map(s => s.userId), Math.min(Date.now() + 30_000, startedAt + SWEEP_CEILING_MS)).catch(() => ({ errors: 1 }))
+    lap('teamWorkspace')
 
     const results: SweepUserResult[] = []
     let totalPushed = 0
@@ -1092,6 +1105,7 @@ async function handle(req: NextRequest) {
       }
       results.push(result)
     }
+    lap('managers')
 
     const withErrors = results.filter((r) => r.errors.length > 0)
 
@@ -1101,36 +1115,42 @@ async function handle(req: NextRequest) {
       singleUser,
       sweepStartedAt: startedAt,
     })
+    lap('lineupCheck')
     const bestBallDepth = await bestBallDepthPhase({
       mode: (url.searchParams.get('bestBallDepth') ?? '').trim().toLowerCase(),
       dryRun,
       singleUser,
       sweepStartedAt: startedAt,
     })
+    lap('bestBallDepth')
     const slateLock = await slateLockPhase({
       mode: (url.searchParams.get('slateLock') ?? '').trim().toLowerCase(),
       dryRun,
       singleUser,
       sweepStartedAt: startedAt,
     })
+    lap('slateLock')
     const waiverCheck = await waiverCheckPhase({
       mode: (url.searchParams.get('waiverCheck') ?? '').trim().toLowerCase(),
       dryRun,
       singleUser,
       sweepStartedAt: startedAt,
     })
+    lap('waiverCheck')
     const sportWaiverCheck = await sportWaiverCheckPhase({
       mode: (url.searchParams.get('sportWaiverCheck') ?? '').trim().toLowerCase(),
       dryRun,
       singleUser,
       sweepStartedAt: startedAt,
     })
+    lap('sportWaiverCheck')
     const chopRelease = await chopReleasePhase({
       mode: (url.searchParams.get('chopRelease') ?? '').trim().toLowerCase(),
       dryRun,
       singleUser,
       sweepStartedAt: startedAt,
     })
+    lap('chopRelease')
     const deadlineAutopilot = singleUser
       ? ({ ran: false, reason: 'disabled' } as const)
       : await deadlineAutopilotPhase({
@@ -1139,12 +1159,14 @@ async function handle(req: NextRequest) {
           singleUser,
           sweepStartedAt: startedAt,
         })
+    lap('deadlineAutopilot')
     const followFreeAgent = await followFreeAgentPhase({
       mode: (url.searchParams.get('followFree') ?? '').trim().toLowerCase(),
       dryRun,
       singleUser,
       sweepStartedAt: startedAt,
     })
+    lap('followFreeAgent')
     // Last: it sends nothing, so every user-facing phase above gets the run's time first.
     const waiverEngineWeekly = await waiverEngineWeeklyPhase({
       mode: (url.searchParams.get('waiverEngine') ?? '').trim().toLowerCase(),
@@ -1152,6 +1174,7 @@ async function handle(req: NextRequest) {
       singleUser,
       sweepStartedAt: startedAt,
     })
+    lap('waiverEngineWeekly')
 
     return {
       // Zero alerts is a legitimate outcome (off-season, healthy rosters) and must not fail.
@@ -1237,6 +1260,9 @@ async function handle(req: NextRequest) {
       { ok: false, error: message.slice(0, 240), durationMs: Date.now() - startedAt },
       { status: 500 },
     )
+  } finally {
+    // The dispatcher hangs up at 300 s and never sees the reply; the log line is written either way.
+    console.log(`[alert-sweep-timing] ${JSON.stringify({ totalMs: Date.now() - startedAt, partsMs })}`)
   }
 }
 

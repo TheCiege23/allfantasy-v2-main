@@ -17,13 +17,15 @@ const h = vi.hoisted(() => ({
   pathname: '/core/leagues',
   deployment: 'deploy-A',
   markerOk: true,
+  refresh: vi.fn(),
 }))
 
 vi.mock('@/components/app-music/musicBus', () => ({ musicBus: { getSnapshot: () => h.music } }))
-vi.mock('next/navigation', () => ({ usePathname: () => h.pathname }))
+vi.mock('next/navigation', () => ({ usePathname: () => h.pathname, useRouter: () => ({ refresh: h.refresh }) }))
 
 import { NewVersionReload, RESUME_AFTER_MS } from '@/components/shell/NewVersionReload'
 import { ChunkErrorRecovery } from '@/components/shell/ChunkErrorRecovery'
+import { AdminLiveRefresh } from '@/components/admin/AdminLiveRefresh'
 import { __resetDeployGuardForTests, checkForNewVersionNow } from '@/lib/core-app/deployGuard'
 import { __resetChunkRecoveryForTests } from '@/lib/core-app/chunkLoadRecovery'
 
@@ -45,6 +47,7 @@ beforeEach(() => {
   __resetChunkRecoveryForTests()
   window.sessionStorage.clear()
   reload.mockClear()
+  h.refresh.mockClear()
   h.music = { yt: null, appleNow: null }
   h.pathname = '/core/leagues'
   h.deployment = 'deploy-A'
@@ -130,6 +133,62 @@ describe('reopening the app after a deploy', () => {
     await flush()
     expect(reload).not.toHaveBeenCalled()
     expect(screen.getByTestId('af-update-banner').textContent).toContain('AllFantasy updated.')
+  })
+})
+
+/**
+ * /admin refreshes itself on the same "tab is back" event that reloads it onto a new deployment. Both
+ * used to go ahead, so the server built the page twice at once (2026-12-25: 12.6 s instead of 3-8 s).
+ */
+describe('reopening a page that also refreshes itself', () => {
+  async function bootAdmin() {
+    // Mounted first, as on the real page: the reloader arrives in its own chunk.
+    render(<AdminLiveRefresh generatedAt={new Date(now).toISOString()} />)
+    await bootOnDeployA()
+  }
+
+  async function comeBackAfter(ms: number) {
+    now += ms
+    // A returning tab gets both events.
+    setVisibility('visible')
+    window.dispatchEvent(new Event('focus'))
+    await flush()
+  }
+
+  it('🛑 reloads onto the new deployment WITHOUT refreshing the old page as well', async () => {
+    await bootAdmin()
+    setVisibility('hidden')
+    h.deployment = 'deploy-B'
+    await comeBackAfter(18 * 60 * 1000)
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(h.refresh).not.toHaveBeenCalled()
+  })
+
+  it('refreshes once when nothing was deployed', async () => {
+    await bootAdmin()
+    setVisibility('hidden')
+    await comeBackAfter(18 * 60 * 1000)
+    expect(reload).not.toHaveBeenCalled()
+    expect(h.refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('still refreshes when the reload is held back for music', async () => {
+    h.music = { yt: { id: 'x' }, appleNow: null }
+    await bootAdmin()
+    setVisibility('hidden')
+    h.deployment = 'deploy-B'
+    await comeBackAfter(18 * 60 * 1000)
+    expect(reload).not.toHaveBeenCalled()
+    expect(h.refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('still refreshes after a short trip away, when no reload is considered', async () => {
+    await bootAdmin()
+    setVisibility('hidden')
+    h.deployment = 'deploy-B'
+    await comeBackAfter(RESUME_AFTER_MS - 1000)
+    expect(reload).not.toHaveBeenCalled()
+    expect(h.refresh).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -289,22 +289,6 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  /*
-   * The rivalry + drama writer rides here last (2026-10-01). It is the ONLY scheduled writer of
-   * rivalry_records and drama_events, which the commissioner storyline/rivalry feeds read — both were
-   * empty in production because nothing ran it. Change-driven (only leagues whose matchup facts moved),
-   * window-gated like the trade agent, and it records its own telemetry row (`cron-relationship-refresh`).
-   * Gets only the budget left after everything above, so it can never delay the reap.
-   */
-  const relationshipBudgetMs = ROUTE_BUDGET_MS - (Date.now() - startedAt)
-  const relationshipRefresh: RelationshipRefreshPassResult =
-    relationshipBudgetMs < RELATIONSHIP_MIN_BUDGET_MS
-      ? { ran: false as const, reason: `only ${Math.round(relationshipBudgetMs / 1000)}s of budget left` }
-      : await runRelationshipRefreshPass({ budgetMs: relationshipBudgetMs }).catch((error) => ({
-          ran: false as const,
-          reason: error instanceof Error ? error.message.slice(0, 160) : 'the pass failed',
-        }))
-
   // Draft archive refresh rides the existing hourly pass after all earlier work.
   // Reserve response/telemetry time and do not start a source with insufficient headroom.
   const draftStartedAt = Date.now()
@@ -328,6 +312,24 @@ export async function GET(request: NextRequest) {
   } catch {
     // Draft telemetry cannot fail the completed reap.
   }
+
+  /*
+   * The rivalry + drama writer rides here last (2026-10-01). It is the ONLY scheduled writer of
+   * rivalry_records and drama_events, which the commissioner storyline/rivalry feeds read — both were
+   * empty in production because nothing ran it. Change-driven (only leagues whose matchup facts moved),
+   * window-gated, and it records its own telemetry row (`cron-relationship-refresh`).
+   * Gets only the budget left after everything above, so it can never delay the reap. After the draft
+   * upkeep, not before it: that one will not start with under 140s left and takes about 50s, while this
+   * one uses every second it is given.
+   */
+  const relationshipBudgetMs = ROUTE_BUDGET_MS - (Date.now() - startedAt)
+  const relationshipRefresh: RelationshipRefreshPassResult =
+    relationshipBudgetMs < RELATIONSHIP_MIN_BUDGET_MS
+      ? { ran: false as const, reason: `only ${Math.round(relationshipBudgetMs / 1000)}s of budget left` }
+      : await runRelationshipRefreshPass({ budgetMs: relationshipBudgetMs }).catch((error) => ({
+          ran: false as const,
+          reason: error instanceof Error ? error.message.slice(0, 160) : 'the pass failed',
+        }))
 
   return NextResponse.json({
     ok: true,

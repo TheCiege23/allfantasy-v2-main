@@ -1541,6 +1541,7 @@ export function LeagueShell({
         sport: String(league.sport ?? ''),
         name: league.name ?? null,
         status: selectedLeague.status ?? null,
+        settings: league.settings,
         bestBall: isBestBallLeagueRow(league),
         guillotine: guillyTab != null,
       }

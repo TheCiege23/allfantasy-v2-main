@@ -2,6 +2,7 @@ import type { UserLeague } from '@/app/dashboard/types'
 import type { LeagueStageInput } from '@/lib/league-stage/leagueStage'
 import { resolveLeagueHomeHrefFromListRow } from '@/lib/dashboard/league-list-destination'
 import { leagueSwitchHref } from '@/lib/league/leagueSwitchHref'
+import { isOfficialOnAllFantasy } from '@/lib/league/switching/switchingLeague'
 
 export type WorkspaceTab = { id: string; label: string }
 type WorkspaceNavItem = WorkspaceTab & { icon: string }
@@ -12,33 +13,61 @@ const HOSTED_PLATFORMS = new Set(['', 'allfantasy', 'manual', 'native', 'af'])
 const PLAYOFF_STATUSES = new Set(['post_season', 'playoffs'])
 const FINISHED_STATUSES = new Set(['completed', 'complete', 'offseason', 'archived', 'renewal_pending'])
 
+const record = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+
+/** Fantrax writes `2027-03-22T19:00:00.0-0400`. Safari does not read an offset without its colon. */
+const fantraxTime = (value: unknown): number =>
+  typeof value === 'string' ? Date.parse(value.replace(/\.\d+(?=[+-])/, '').replace(/([+-]\d{2})(\d{2})$/, '$1:$2')) : Number.NaN
+
 /**
- * True when an imported league has reached the playoff week its host sent. Yahoo reports `in_season` all the way
- * through its playoffs, and sends the week they start instead.
+ * True when an imported league has reached its playoffs. Yahoo, ESPN and Fantrax all report `in_season` until the
+ * season ends, so this reads what each one does send, from the settings the import copies:
  *
- * Reads only `settings.playoff_start_week`, which the import copies from the host. The `playoffStartWeek` column is NOT
- * used: it defaults to 14, so every ESPN and Fantrax league holds a 14 that nobody chose.
+ *   Yahoo    the week the playoffs start. 0 means none.
+ *   ESPN     how many weeks its regular season has; the playoffs start the week after. 0 playoff teams means none.
+ *   Fantrax  the period the playoffs start, by that period's own date when it is stored. The stored current week stops
+ *            moving whenever Fantrax refuses our reads, as it did for every league from 2026-12-15.
+ *
+ * The `playoffStartWeek` column is NOT used: it defaults to 14, so every ESPN and Fantrax league holds a 14 that nobody
+ * chose.
  */
-function reachedHostPlayoffs(settings: unknown): boolean {
-  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return false
-  const { playoff_start_week: start, current_week: week } = settings as Record<string, unknown>
-  return Number(start) > 0 && Number(week) >= Number(start)
+function reachedHostPlayoffs(platform: string, rawSettings: unknown, now: number): boolean {
+  const settings = record(rawSettings)
+  const week = Number(settings.current_week)
+  if (platform === 'fantrax') {
+    const { firstPlayoffPeriod, scoringPeriods } = record(settings.fantrax_settings)
+    const first = Number(firstPlayoffPeriod)
+    if (!(first > 0)) return false
+    const period = Array.isArray(scoringPeriods) ? scoringPeriods.map(record).find((row) => Number(row.number) === first) : undefined
+    const opens = fantraxTime(period?.startDate)
+    return Number.isFinite(opens) ? now >= opens : week >= first
+  }
+  if (platform === 'espn') {
+    const regularSeason = Number(settings.regular_season_length)
+    return Number(settings.playoff_team_count) > 0 && regularSeason > 0 && week > regularSeason
+  }
+  const start = Number(settings.playoff_start_week)
+  return start > 0 && week >= start
 }
 
-export function nativeLeaguePhase(league: LeagueStageInput & { platform?: string | null; settings?: unknown }) {
+export function nativeLeaguePhase(league: LeagueStageInput & { platform?: string | null; settings?: unknown }, now: number = Date.now()) {
   /*
    * An imported league never writes `lifecycleState`, so it sits at the column default `in_season` from the
    * day it is imported. Read first, that made a Sleeper league that has not drafted a "Regular season" league:
    * no Draft tab, and it opened on an empty Matchup. It also held 1,048 Sleeper leagues at "Regular season" during
    * their playoffs (2026-12-25). For an import, the host's own status wins whenever it names another stage.
+   *
+   * An imported league made official on AllFantasy is played here, so it follows its own season like a native one.
    */
   const status = String(league.status || '').trim().toLowerCase()
-  const imported = league.platform != null && !HOSTED_PLATFORMS.has(String(league.platform).trim().toLowerCase())
+  const platform = String(league.platform ?? '').trim().toLowerCase()
+  const imported = !HOSTED_PLATFORMS.has(platform) && !isOfficialOnAllFantasy(league.settings)
   const hostNamesStage = PRE_DRAFT_STATUSES.has(status) || PLAYOFF_STATUSES.has(status) || FINISHED_STATUSES.has(status)
   const phase = imported && hostNamesStage ? status : String(league.lifecycleState || league.status || 'setup').toLowerCase()
   if (FINISHED_STATUSES.has(phase)) return 'Offseason'
   if (PLAYOFF_STATUSES.has(phase)) return 'Playoffs'
-  if (imported && status === 'in_season' && reachedHostPlayoffs(league.settings)) return 'Playoffs'
+  if (imported && status === 'in_season' && reachedHostPlayoffs(platform, league.settings, now)) return 'Playoffs'
   if (['in_season', 'in season', 'post_draft', 'active'].includes(phase)) return 'Regular season'
   if (['drafting', 'in_progress', 'draft'].includes(phase)) return 'Draft'
   return 'Setup'
