@@ -419,7 +419,8 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
 .af-lsh-members { grid-template-columns: minmax(0, 1fr) auto; }
 @container (min-width: 700px) { .af-lsh-members { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; } }
 .af-lsh-members .team { display: none; }
-.af-lsh-members .who-team { white-space: normal; overflow-wrap: anywhere; }
+.af-lsh-members :is(strong, .who-team) { white-space: normal; overflow-wrap: anywhere; }
+@container (max-width: 260px) { .af-lsh-members[data-head=true] { letter-spacing: 0; text-transform: none; } }
 @container (min-width: 700px) { .af-lsh-members .team { display: block; color: var(--lsh-muted); } .af-lsh-members .who-team { display: none; } }
 .af-lsh-records { grid-template-columns: 24px minmax(0, 1fr) 84px; }
 

@@ -15,6 +15,9 @@
    the Survivor sheets, which other screens share, so they are raised here and not at their source. */
 :is(.af-lsh, .af-league-admin) :is([class~='text-[11px]'], [class~='sm:text-[11px]']) { font-size: 12px; }
 .af-league-admin :is(.svk-lbl, .svs-lbl, .svi-tag, .svt-wk b) { font-size: 12px; }
+/* The idol setup is a full-page layout in a column that can be 160px wide here, so it stacks. */
+.af-league-admin :is(.svs, .svs-choose, .svs-values) { grid-template-columns: minmax(0, 1fr); }
+.af-league-admin .svs-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); }
 .af-league-admin :is(button, select, input:not([type='checkbox']):not([type='radio'])) { min-height: 44px; }
 .af-league-admin :is(input, select, textarea) { max-width: 100%; color-scheme: dark; }
 html[data-mode='light'] .af-league-admin :is(input, select, textarea) { color-scheme: light; }
