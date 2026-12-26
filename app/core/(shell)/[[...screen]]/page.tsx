@@ -82,7 +82,7 @@ import {
 } from '@/lib/core-app/homePortfolioSummary'
 import { getChatBadge } from '@/lib/chat-core/chatBadge'
 import { getLeagueHomeData } from '@/lib/core-app/leagueHome'
-import { createRenderTimer } from '@/lib/core-app/renderTiming'
+import { createRenderTimer, type RenderTimer } from '@/lib/core-app/renderTiming'
 import { loadYourGamesLeft } from '@/lib/core-app/remainingScheduleLoader'
 import {
   LeagueDataCoverage,
@@ -282,7 +282,8 @@ import { usesDynastyBackground } from '@/lib/league-media/dynastyBackground'
 import { getStandingsLineups } from '@/lib/core-app/standingsLineups'
 import { readLeagueStandingsSummary } from '@/lib/core-app/leagueStandingsSummary'
 import { readWeekAllSummary } from '@/lib/core-app/weekAllSummary'
-import { readSeasonOutlookSummary, seasonOutlookFingerprint } from '@/lib/core-app/seasonOutlookSummary'
+import { outlookLeagueInputs, readSeasonOutlookSummary } from '@/lib/core-app/seasonOutlookSummary'
+import { seasonOutlookFingerprint } from '@/lib/core-app/seasonOutlookFingerprint'
 import { getCareerScreen, parseCareerView } from '@/lib/core-app/careerScreen'
 import { getCareerWire } from '@/lib/core-app/careerWire'
 import { getWeeklyStory } from '@/lib/core-app/weeklyStory'
@@ -2308,7 +2309,7 @@ async function CoreScreenBody({ ctx }: { ctx: CoreScreenContext }) {
   const timer = createRenderTimer('core-screen')
   try {
     const weekLineups = screenNeedsLineups(ctx.activeKey, ctx.selectedLeagueId) ? await ctx.weekLineupsRead : null
-    return await CoreScreenBodyRender({ ctx: { ...ctx, weekLineups } })
+    return await CoreScreenBodyRender({ ctx: { ...ctx, weekLineups }, timer })
   } catch (error) {
     ctx.releaseRailAfter(Promise.resolve()) // No cards are coming, so the rail has nothing to wait for.
     throw error
@@ -2317,7 +2318,7 @@ async function CoreScreenBody({ ctx }: { ctx: CoreScreenContext }) {
   }
 }
 
-async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
+async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; timer: RenderTimer }) {
   const {
     chimmyMovesRead,
     toolsViewerPlan,
@@ -3692,15 +3693,7 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
   const outlookOnSummary = standingsOnSummary
 
   /* Every played league, in the shape Season Outlook reads. Pure; the standings odds and the outlook share it. */
-  const outlookLeagues = playedLeagues.map((l) => ({
-    id: l.id,
-    name: l.name,
-    sport: String(l.sport ?? ''),
-    leagueType: (l as { leagueType?: string | null }).leagueType ?? null,
-    platform: String(l.platform ?? ''),
-    platformLeagueId: (l as { platformLeagueId?: string | null }).platformLeagueId ?? null,
-    settings: (l as { settings?: unknown }).settings ?? null,
-  }))
+  const outlookLeagues = outlookLeagueInputs(playedLeagues)
 
   /*
    * The War Room's per-league strategy (warRoomLeagueLoader.ts): how this league is won and the
@@ -3954,22 +3947,25 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
    */
 
   /*
-   * ⚠ THE FINGERPRINT IS PART OF THE SUMMARY KEY. A scored week, an import, a roster move, an
-   * injury-feed run or a new projection week changes it, so the next read is a cold build rather
-   * than the previous board served until a TTL runs out — see `seasonOutlookSummary.ts`. The roster
-   * stamps are only read for the league on screen, which is the only board that uses rosters.
+   * ⚠ THE FINGERPRINT IS PART OF THE SUMMARY KEY. A new score, a trade, an injury or a new projection
+   * week changes it, so the next read is a cold build; a sync that rewrites the same rows does not, so
+   * the saved board is served — see `seasonOutlookFingerprint.ts`. Rosters, injuries and projections are
+   * only read for the league on screen, which is the only board that uses them.
    */
   const outlookFingerprint =
     wantsOutlook && outlookOnSummary
-      ? await seasonOutlookFingerprint(
-          outlookLeagues,
-          activeKey === 'season-outlook' ? selectedLeagueId : null,
-        ).catch(() => null)
+      ? await timer.time(
+          'outlookCheck',
+          seasonOutlookFingerprint(outlookLeagues, activeKey === 'season-outlook' ? selectedLeagueId : null).catch(() => null),
+        )
       : null
 
   const outlookFresh =
     wantsOutlook && outlookOnSummary
-      ? await readSeasonOutlookSummary(userId, selectedLeagueId, outlookFingerprint).catch(() => null)
+      ? await timer.time(
+          'outlook',
+          readSeasonOutlookSummary(userId, selectedLeagueId, outlookFingerprint, outlookLeagues).catch(() => null),
+        )
       : null
 
   const outlook = wantsOutlook
@@ -4080,15 +4076,18 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
    * Display only: the simulation above reads the provider's lines and never AF. A failed read costs
    * the section and nothing else.
    */
-  const outlookLineups =
+  const outlookLineupsRead =
     activeKey === 'season-outlook' &&
     selectedLeagueId &&
     leagueCtx &&
     outlook?.leagues.some((l) => l.leagueId === selectedLeagueId)
-      ? await leagueCtx
-          .league()
-          .then((league) => (league ? getStandingsLineups({ league, userId }) : null))
-          .catch(() => null)
+      ? timer.time(
+          'outlookLineups',
+          leagueCtx
+            .league()
+            .then((league) => (league ? getStandingsLineups({ league, userId }) : null))
+            .catch(() => null),
+        )
       : null
 
   /*
@@ -4101,10 +4100,14 @@ async function CoreScreenBodyRender({ ctx }: { ctx: CoreScreenContext }) {
       ? outlook?.leagues.find((l) => l.leagueId === selectedLeagueId) ?? null
       : null
   const outlookHistoryInput = outlookHistoryLeague ? outlookLeagues.find((l) => l.id === selectedLeagueId) ?? null : null
-  const outlookHistory =
+  const outlookHistoryRead =
     outlookHistoryLeague?.you && outlookHistoryInput
-      ? await readOddsHistory(outlookHistoryInput, outlookHistoryLeague.season, outlookHistoryLeague.you.rosterId).catch(() => null)
+      ? timer.time(
+          'outlookHistory',
+          readOddsHistory(outlookHistoryInput, outlookHistoryLeague.season, outlookHistoryLeague.you.rosterId).catch(() => null),
+        )
       : null
+  const [outlookLineups, outlookHistory] = await Promise.all([outlookLineupsRead, outlookHistoryRead])
 
   /* The board's age, for the same chip Standings shows. Null off-cohort, as there. */
   const outlookFreshness = outlookFresh
