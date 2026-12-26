@@ -372,6 +372,12 @@ export async function assembleCrossLeaguePlayerPortfolio(args: {
    * read every sport but only the leagues being played now (lib/chimmy-alerts/gameDayScope.ts).
    */
   leagueFilter?: (league: { sport: string; season: number; platform: string; lastSyncedAt: Date | null }) => boolean
+  /**
+   * Players, injuries, schedule and projections only. Every `recommendation` is null and
+   * `waiverWorldByLeague` is empty. For the alert sweep, which reads neither: building them costs a
+   * full recommendation pass per league, one league at a time, for every manager on every run.
+   */
+  skipLeagueAdvice?: boolean
   requestTime?: Date
 }): Promise<CrossLeaguePlayerPortfolioResult> {
   const emptyInjuryPort = { ambiguousPlayers: [], feedStale: true, newestFetchedAt: null }
@@ -557,7 +563,7 @@ export async function assembleCrossLeaguePlayerPortfolio(args: {
   // the real User OS coordinator per league (never a second recommendation engine), then filters each
   // league's bundle down to entries whose `playerIds` include this player.
   const recommendationsByLeagueId = new Map<string, LeagueRecommendation[]>()
-  for (const leagueId of rosterLeagueIds) {
+  for (const leagueId of args.skipLeagueAdvice ? [] : rosterLeagueIds) {
     const result = await assembleUserOsRecommendations({ appUserId: args.appUserId, canonicalLeagueId: leagueId }).catch(() => null)
     if (!result || result.accessDenied) continue
     const all = [
@@ -582,11 +588,13 @@ export async function assembleCrossLeaguePlayerPortfolio(args: {
       })
     }
   }
-  const waiverWorld = await resolveLeagueWaiverWorldStates({
-    leagueIds: Array.from(userRosterByLeague.keys()),
-    userRosterByLeague,
-    now: requestNow,
-  }).catch(() => new Map<string, LeagueWaiverWorldState>())
+  const waiverWorld = args.skipLeagueAdvice
+    ? new Map<string, LeagueWaiverWorldState>()
+    : await resolveLeagueWaiverWorldStates({
+        leagueIds: Array.from(userRosterByLeague.keys()),
+        userRosterByLeague,
+        now: requestNow,
+      }).catch(() => new Map<string, LeagueWaiverWorldState>())
 
   // Slice 4 — latest real weekly projections (FantasyProjection), batched by
   // sport + the seasons actually present in the user's leagues. Best-effort.
