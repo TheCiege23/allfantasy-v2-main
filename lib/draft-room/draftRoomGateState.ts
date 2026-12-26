@@ -2,6 +2,7 @@
  * Single derived gate state for the live draft room so panels stay consistent with roster policy + session.
  */
 
+import { refusesPickInAuction } from '@/lib/live-draft-engine/auction/auctionPickRule'
 import type { DraftSessionSnapshot } from '@/lib/live-draft-engine/types'
 
 export type DraftRoomTimerMode = 'live' | 'paused' | 'blocked'
@@ -28,6 +29,8 @@ export function deriveDraftRoomGateState(args: {
   rosterConfigurationMessage?: string | null
   /** Snake/linear: on-clock and UI rules satisfied */
   snakeCanDraft: boolean
+  /** An offline draft, seen by its commissioner, who enters every team's player. */
+  commissionerEntersPicks?: boolean
   /** Auction: user may nominate */
   auctionCanNominate: boolean
   /** Auction: user may bid on current nomination */
@@ -54,7 +57,11 @@ export function deriveDraftRoomGateState(args: {
   return {
     rosterConfigurationIncomplete: blocked,
     rosterConfigurationMessage: msg,
-    canDraft: !blocked && args.snakeCanDraft,
+    // An auction's nominator is on the clock, but wins players by bidding: no Draft button, no expired-clock pick.
+    canDraft:
+      !blocked &&
+      args.snakeCanDraft &&
+      !refusesPickInAuction(args.session?.draftType, args.commissionerEntersPicks ? 'commissioner' : 'user'),
     canNominate: !blocked && args.auctionCanNominate,
     canBid: !blocked && args.auctionCanBid,
     timerMode,

@@ -76,6 +76,17 @@ describe('commissioner center sections', () => {
     expect(screen.queryByTestId('draft-commissioner-toggle-survivor-auto-heygen')).toBeNull()
   })
 
+  it('an auction has no pick to force: that button is gone and the auction ones are there', () => {
+    const draftUISettings = { timerMode: 'per_pick', commissionerForceAutoPickEnabled: true } as never
+    renderModal({ draftType: 'auction', draftUISettings })
+    expect(screen.queryByTestId('draft-commissioner-force-autopick-now')).toBeNull()
+    expect(screen.getByTestId('draft-commissioner-resolve-auction')).toBeTruthy()
+    expect(screen.getByTestId('draft-commissioner-auction-tick')).toBeTruthy()
+    cleanup()
+    renderModal({ draftUISettings })
+    expect((screen.getByTestId('draft-commissioner-force-autopick-now') as HTMLButtonElement).disabled).toBe(false)
+  })
+
   it('opens the pick editor on the chosen pick (Fix a pick)', () => {
     const { onOpenPickEditor } = renderModal()
     fireEvent.change(screen.getByTestId('draft-commissioner-fix-round'), { target: { value: '3' } })

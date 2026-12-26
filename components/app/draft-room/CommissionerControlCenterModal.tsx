@@ -801,21 +801,24 @@ export function CommissionerControlCenterModal({
                       : 'Skip pick requires league auto-pick behavior set to skip'
                   }
                 />
-                <ActionButton
-                  testId="draft-commissioner-force-autopick-now"
-                  icon={FastForward}
-                  tone="cyan"
-                  label="Force auto-pick now"
-                  caption="Picks for the team on the clock right now (their queue first)."
-                  reason={forceAutoPickOn ? undefined : 'Turn on “Commissioner force auto-pick” under Rules first.'}
-                  onClick={() => run('force_autopick', () => onAction('force_autopick'))}
-                  disabled={busy || !forceAutoPickOn}
-                  title={
-                    forceAutoPickOn
-                      ? 'Force deterministic auto-pick for the current on-clock roster'
-                      : 'Enable "Commissioner force auto-pick" in Draft settings first'
-                  }
-                />
+                {/* An auction has no pick to force: its two buttons are below. */}
+                {!isAuctionDraft && (
+                  <ActionButton
+                    testId="draft-commissioner-force-autopick-now"
+                    icon={FastForward}
+                    tone="cyan"
+                    label="Force auto-pick now"
+                    caption="Picks for the team on the clock right now (their queue first)."
+                    reason={forceAutoPickOn ? undefined : 'Turn on “Commissioner force auto-pick” under Rules first.'}
+                    onClick={() => run('force_autopick', () => onAction('force_autopick'))}
+                    disabled={busy || !forceAutoPickOn}
+                    title={
+                      forceAutoPickOn
+                        ? 'Force deterministic auto-pick for the current on-clock roster'
+                        : 'Enable "Commissioner force auto-pick" in Draft settings first'
+                    }
+                  />
+                )}
                 {isAuctionDraft && (
                   <>
                     <ActionButton
