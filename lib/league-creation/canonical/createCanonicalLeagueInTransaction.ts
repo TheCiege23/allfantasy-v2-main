@@ -57,6 +57,7 @@ import { dynastyBestBallSettings } from '@/lib/dynasty/dynastyBestBall'
 import { LEAGUE_CUSTOM_SKIN_SETTINGS_KEY, isLeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 import { POSITION_LIMITS_SETTINGS_KEY, hasPositionLimits, parsePositionLimits } from '@/lib/league/positionLimits'
 import { newLeagueStoredType } from '@/lib/league-creation/newLeagueRoster'
+import { syncSavedLayoutCopies } from '@/lib/roster-engine/syncSavedLayoutCopies'
 import { getLeagueDefaults as getFoundationLeagueDefaults } from '@/lib/league-defaults/getLeagueDefaults'
 import { ncaafPlayoffWindow } from '@/lib/league-defaults/ncaafPlayoffWindow'
 import { applyPlayoffShapeToSettings, redraftPlayoffShapeFor } from '@/lib/league-defaults/redraftPlayoffFit'
@@ -341,7 +342,9 @@ export async function createCanonicalLeagueInTransaction(
    * (`startupCapacity`, lib/draft/computedDraftRounds.ts).
    */
   const twoSided = supportsSeparateStartupDrafts(formatId, sport)
-  const savedSlots = twoSided || (formatId === 'devy' && sport === 'NCAAF') ? newLeagueRosterSlots(sport, formatId) : null
+  // An IDP league drafts its defenders too, so its first draft is as long as the lineup it will save (lib/idp/idpLineup.ts).
+  const idpSlots = resolution.modifiers.includes('idp') && supportsIdpLeagueSport(sport) ? newLeagueRosterSlots(sport, 'idp') : null
+  const savedSlots = idpSlots ?? (twoSided || (formatId === 'devy' && sport === 'NCAAF') ? newLeagueRosterSlots(sport, formatId) : null)
   const startupSeats = savedSlots ? startupDraftSeatsFromSlotMap(savedSlots) : null
   const startupSetup = (body.conceptSetup ?? {}) as Record<string, unknown>
   const mergedStartup = startupSetup.mergedCollegeDraft === true || startupSetup.startupFormat === 'merged'
@@ -358,6 +361,10 @@ export async function createCanonicalLeagueInTransaction(
     readNumber(dynastySetup, 'startupRosterDepth', readNumber(draftSettings, 'rounds', draftDefaults.rounds_default))
   if (startupSeats) foundationDefaults.draftSettings.rounds = draftRounds
   if (startupPlan) Object.assign(foundationDefaults.draftSettings, { devyConfig: startupPlan.first.devyConfig, c2cConfig: startupPlan.first.c2cConfig })
+  if (idpSlots) {
+    const roster = foundationDefaults.rosterSettings
+    foundationDefaults.rosterSettings = syncSavedLayoutCopies(sport, { rosterSettings: roster }, idpSlots).rosterSettings as typeof roster
+  }
   if (formatId === 'dynasty') {
     const roster = resolveDynastyCreationRoster(sport, dynastySetup, body.scoringPreset)
     Object.assign(foundationDefaults.rosterSettings, {
@@ -554,6 +561,12 @@ export async function createCanonicalLeagueInTransaction(
       minRankLevel,
       maxRankLevel,
     },
+  }
+
+  // Every copy of the lineup the preset wrote says the plain Redraft one; the Team screen reads these first.
+  if (idpSlots) {
+    const seats = Object.entries(idpSlots).reduce((sum, [slot, count]) => (slot === 'IR' ? sum : sum + count), 0)
+    Object.assign(mergedSettings, syncSavedLayoutCopies(sport, mergedSettings, idpSlots), { roster_size: seats, rosterSize: seats })
   }
 
   if (bestBallNoPlayoffs) {

@@ -4,6 +4,8 @@
  * bench, IR, taxi, devy, and optional IDP/superflex/C2C sections.
  */
 
+import { newIdpLeagueSlots } from '@/lib/idp/idpLineup'
+
 export interface RosterSlotDef {
   key: string
   label: string
@@ -29,7 +31,7 @@ export const FOOTBALL_FIXED_IDP_SLOTS: RosterSlotDef[] = [
   { key: 'DE', label: 'Defensive End', shortLabel: 'DE', color: '#22d3ee', category: 'idp', eligiblePositions: ['DE'], defaultCount: 0, minCount: 0, maxCount: 4 },
   { key: 'DT', label: 'Defensive Tackle', shortLabel: 'DT', color: '#22d3ee', category: 'idp', eligiblePositions: ['DT'], defaultCount: 0, minCount: 0, maxCount: 4 },
   { key: 'CB', label: 'Cornerback', shortLabel: 'CB', color: '#818cf8', category: 'idp', eligiblePositions: ['CB'], defaultCount: 0, minCount: 0, maxCount: 4 },
-  { key: 'S', label: 'Safety', shortLabel: 'S', color: '#818cf8', category: 'idp', eligiblePositions: ['S'], defaultCount: 0, minCount: 0, maxCount: 4 },
+  { key: 'S', label: 'Safety', shortLabel: 'S', color: '#818cf8', category: 'idp', eligiblePositions: ['S', 'SS', 'FS'], defaultCount: 0, minCount: 0, maxCount: 4 },
 ]
 
 /**
@@ -91,8 +93,9 @@ export const NFL_ROSTER_TEMPLATES: NflRosterTemplate[] = [
     slots: { QB: 1, RB: 2, WR: 3, TE: 1, FLEX: 2, K: 0, DEF: 0, BN: 9 } },
   { key: 'superflex', label: 'Superflex', leagueTypes: ['redraft', 'dynasty'], description: 'Superflex variant.',
     slots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, SUPERFLEX: 1, K: 1, DEF: 1, BN: 8 } },
-  { key: 'idp', label: 'IDP', leagueTypes: ['redraft', 'dynasty'], description: 'Individual Defensive Player roster.',
-    slots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, DL: 2, LB: 2, DB: 2, IDP_FLEX: 1, K: 0, DEF: 0, BN: 8, IR: 2 } },
+  // What a new IDP league saves, so the lineup, this template and the IDP settings page agree (lib/idp/idpLineup.ts).
+  { key: 'idp', label: 'IDP', leagueTypes: ['idp'], description: 'Individual Defensive Player roster.',
+    slots: { ...newIdpLeagueSlots('NFL', { bench: 6, ir: 1 }), DEF: 0 } },
   { key: 'guillotine', label: 'Guilly', leagueTypes: ['guillotine'], description: 'Lean Guilly roster.',
     slots: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DEF: 1, BN: 4 } },
   { key: 'survivor', label: 'Survivor', leagueTypes: ['survivor'], description: 'Standard survivor roster.',

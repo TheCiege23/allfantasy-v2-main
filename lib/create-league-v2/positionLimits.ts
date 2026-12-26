@@ -32,7 +32,7 @@ export function createPositionLimits(state: CreateLeagueV2State): CreatePosition
   const { benchCount, irCount, taxiSlotCount: taxiSlots, devyRoundsEnabled } = state.dynasty ?? {}
   // The same choices submit.ts sends; only a dynasty roster reads them.
   const conceptSetup = { benchCount, irCount, taxiSlots, pirate: { baseFormat: state.pirateBaseFormat ?? 'redraft' } }
-  const settings = newLeagueRosterSettings({ sport: state.sport, formatId, conceptSetup, scoringPreset: state.scoringPresetId })
+  const settings = newLeagueRosterSettings({ sport: state.sport, formatId, idp: state.idpSelected, conceptSetup, scoringPreset: state.scoringPresetId })
   if (!settings) return null
   const { choices, spots } = positionLimitChoices(state.sport, settings)
   const offered = new Set(choices.map((choice) => choice.position))

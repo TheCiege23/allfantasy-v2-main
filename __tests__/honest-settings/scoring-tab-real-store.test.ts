@@ -29,7 +29,7 @@ describe("the settings window's Scoring tab", () => {
     expect(override).toBeGreaterThan(-1)
     expect(gate).toBeGreaterThan(-1)
     expect(gate).toBeLessThan(override)
-    expect(src).toMatch(/^\s*idpLeague \|\| .*leagueVariant === 'survivor_guillotine'/m)
+    expect(src).toMatch(/^\s*\(idpLeague && !leagueStartsDefenders\(.*\)\) \|\|\n.*leagueVariant === 'survivor_guillotine'/m)
   })
 })
 
