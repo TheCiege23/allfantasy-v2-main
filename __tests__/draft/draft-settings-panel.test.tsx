@@ -52,7 +52,7 @@ describe('DraftSettingsCommissionerPanel', () => {
     const calls = stub({ ...BASE, hasAfCommissionerSub: false })
     const r = render(<DraftSettingsCommissionerPanel leagueId="l1" />)
     // The draft's own 15 rounds, and the roster's 14 beside it: not the roster's count passed off as the draft's.
-    await r.findByText('15 rounds · your roster has 14 spots')
+    await r.findByText('15 rounds · your roster has 14 spots to draft')
     expect(r.queryByText('Custom…')).toBeNull()
     expect(r.container.querySelector('[data-pace="fast"]')?.textContent).toBe('Live draft')
     // Every toggle is a real switch, named by its label.
@@ -91,7 +91,7 @@ describe('DraftSettingsCommissionerPanel', () => {
   it('non-subscriber: matching the roster is one deliberate tap, and only then does a save send the new count', async () => {
     const calls = stub({ ...BASE, hasAfCommissionerSub: false })
     const r = render(<DraftSettingsCommissionerPanel leagueId="l1" />)
-    await r.findByText('15 rounds · your roster has 14 spots')
+    await r.findByText('15 rounds · your roster has 14 spots to draft')
     fireEvent.click(r.getByTestId('draft-rounds-match'))
     expect(r.getByTestId('draft-rounds-readonly').textContent).toBe('14 rounds · from 14 roster spots')
     expect(r.queryByTestId('draft-rounds-match')).toBeNull()
@@ -261,7 +261,7 @@ describe('DraftSettingsCommissionerPanel', () => {
     it('is hidden for a native redraft league, whose draft starts at its time anyway, with a note in its place', async () => {
       stub({ ...BASE, autostartEnabled: false, scheduledStartLeague: REDRAFT })
       const r = render(<DraftSettingsCommissionerPanel leagueId="l1" />)
-      await r.findByText('15 rounds · your roster has 14 spots')
+      await r.findByText('15 rounds · your roster has 14 spots to draft')
       expect(r.queryByRole('switch', { name: 'Autostart Draft' })).toBeNull()
       expect(r.getByText('Drafts start automatically at the scheduled time.')).toBeTruthy()
     })
@@ -269,7 +269,7 @@ describe('DraftSettingsCommissionerPanel', () => {
     it('is shown for a survivor league, which still honours it', async () => {
       stub({ ...BASE, autostartEnabled: true, scheduledStartLeague: { ...REDRAFT, survivorMode: true } })
       const r = render(<DraftSettingsCommissionerPanel leagueId="l1" />)
-      await r.findByText('15 rounds · your roster has 14 spots')
+      await r.findByText('15 rounds · your roster has 14 spots to draft')
       expect(r.getByRole('switch', { name: 'Autostart Draft' }).getAttribute('aria-checked')).toBe('true')
       expect(r.queryByText('Drafts start automatically at the scheduled time.')).toBeNull()
     })
