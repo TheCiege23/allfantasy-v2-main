@@ -16,7 +16,8 @@ const h = vi.hoisted(() => ({
   sentAt: [] as number[],
   searched: [] as string[],
   reply: (_name: string, _n: number): { status: number; body?: unknown } => ({ status: 200, body: { player: null } }),
-  runs: [] as Array<{ warnings: string[]; metadata: Record<string, unknown> }>,
+  runs: [] as Array<{ status?: string; warnings: string[]; metadata: Record<string, unknown> }>,
+  logos: [] as string[],
 }))
 const row = (id: string) => ({ id, name: id, team: null, sport: 'NHL', position: 'C', providerIds: {} })
 
@@ -49,6 +50,8 @@ vi.mock('@/lib/prisma', () => {
     player,
     playerImage,
     sportsPlayer: { findMany: async () => [], updateMany: async () => ({}) },
+    sportsTeam: { findMany: async ({ where }: { where: { sport: string } }) => [{ logo: `${where.sport}.png`, source: 's', externalId: where.sport }] },
+    teamProviderIdentity: { findMany: async ({ where }: { where: { sportKey: string } }) => [{ teamId: where.sportKey, provider: 's', providerTeamId: where.sportKey }] },
     sportsDataCache: {
       findUnique: async () => h.bookmark,
       upsert: async ({ create }: { create: never }) => { h.bookmark = create },
@@ -61,7 +64,7 @@ vi.mock('@/app/api/cron/_auth', () => ({ requireCronAuth: () => true }))
 vi.mock('@/lib/production-health/syncJobRunTelemetry', () => ({
   recordSyncJobRun: vi.fn(async (_job: unknown, run: never) => { h.runs.push(run) }),
 }))
-vi.mock('@/lib/sport-teams/teamImageStore', () => ({ TEAM_IMAGE_TYPE_LOGO: 'logo', writePrimaryTeamImage: vi.fn() }))
+vi.mock('@/lib/sport-teams/teamImageStore', () => ({ TEAM_IMAGE_TYPE_LOGO: 'logo', writePrimaryTeamImage: async ({ teamId }: { teamId: string }) => { h.logos.push(teamId); return { written: true } } }))
 vi.mock('@/lib/player-assets/playerImageStore', async (original) => ({
   ...(await original<typeof import('@/lib/player-assets/playerImageStore')>()),
   listDetectablyWrongPlayerImageIds: async () => [],
@@ -76,10 +79,10 @@ const photoOf = (name: string) => ({
   body: { player: [{ idPlayer: '1', strPlayer: name, strSport: 'Ice Hockey', strCutout: `https://r2.thesportsdb.com/images/media/player/cutout/${name.replace(/ /g, '')}.png` }] },
 })
 
-async function night(limit = 5) {
+async function night(limit = 5, query = 'sport=NHL&scope=players') {
   h.sentAt = []
   h.searched = []
-  const done = GET(new Request(`https://worker.invalid/api/cron/sync-player-images?sport=NHL&scope=players&limit=${limit}`) as never)
+  const done = GET(new Request(`https://worker.invalid/api/cron/sync-player-images?${query}&limit=${limit}`) as never)
   await vi.runAllTimersAsync()
   const res = await done
   expect(res.status).toBe(200)
@@ -87,7 +90,7 @@ async function night(limit = 5) {
     totals: Record<string, number>
     unansweredBy: Record<string, number>
     providerStop: string | null
-    bySport: Array<{ players: { fill: { timedOut: boolean } } }>
+    bySport: Array<{ sport: string; players: { fill: { considered: number; timedOut: boolean } } }>
     durationMs: number
   }
 }
@@ -95,7 +98,7 @@ async function night(limit = 5) {
 beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(START)
-  Object.assign(h, { missing: [], photos: new Map(), bookmark: null, runs: [], sentAt: [], searched: [], reply: () => ({ status: 200, body: { player: null } }) })
+  Object.assign(h, { missing: [], photos: new Map(), bookmark: null, runs: [], logos: [], sentAt: [], searched: [], reply: () => ({ status: 200, body: { player: null } }) })
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
     const name = new URL(input).searchParams.get('p') ?? ''
     h.sentAt.push(Date.now())
@@ -177,6 +180,47 @@ describe('nightly photo job: TheSportsDB limits', () => {
     expect((await night()).totals).toMatchObject({ kept: 0, unanswered: 1 })
     await night()
     expect(h.searched).toEqual(['Old Photo'])
+  })
+
+  it('calls a night that ran out of time a success that says so', async () => {
+    h.missing = Array.from({ length: 500 }, (_, i) => `P${String(i).padStart(3, '0')} Player`)
+    await night(500)
+    expect(h.runs[0]).toMatchObject({ status: 'success', warnings: ['NHL: ran out of budget during fill'] })
+  })
+
+  it('still reports a night that ran out of time without one answer', async () => {
+    h.missing = Array.from({ length: 30 }, (_, i) => `P${String(i).padStart(3, '0')} Player`)
+    // A source that takes 100 seconds to refuse: too slow to reach the five refusals that stop the run.
+    const slow = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      await new Promise((resolve) => setTimeout(resolve, 100_000))
+      return slow(input)
+    }))
+    h.reply = () => ({ status: 503 })
+    await night(30)
+    expect(h.runs[0]).toMatchObject({ status: 'partial', metadata: { providerStop: null } })
+  })
+
+  it('reports a night the source cut short', async () => {
+    h.missing = Array.from({ length: 30 }, (_, i) => `P${String(i).padStart(3, '0')} Player`)
+    h.reply = () => ({ status: 503 })
+    await night(30)
+    expect(h.runs[0]).toMatchObject({ status: 'partial', metadata: { providerStop: 'unavailable' } })
+  })
+
+  it('saves the logos even when the players use up the night', async () => {
+    h.missing = Array.from({ length: 500 }, (_, i) => `P${String(i).padStart(3, '0')} Player`)
+    const result = await night(500, 'sport=NHL')
+    expect(result.bySport[0]!.players.fill.timedOut).toBe(true)
+    expect(h.logos).toEqual(['NHL'])
+  })
+
+  it('spends the every-sport night on sports without a run of their own', async () => {
+    vi.setSystemTime(Date.UTC(2026, 11, 20, 5, 10)) // the night the rotation starts with the NFL
+    h.missing = Array.from({ length: 500 }, (_, i) => `P${String(i).padStart(3, '0')} Player`)
+    const result = await night(500, 'sport=all')
+    expect(result.bySport.map((s) => [s.sport, s.players.fill.considered > 0])).toEqual([['NFL', false], ['NCAAF', false], ['NCAAB', true]])
+    expect(h.logos).toEqual(['NFL', 'NCAAF', 'NCAAB'])
   })
 
   it('leaves live page lookups unpaced', async () => {

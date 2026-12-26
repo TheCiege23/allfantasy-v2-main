@@ -38,39 +38,16 @@ function pairKey(managerAId: string, managerBId: string): string {
   return managerAId <= managerBId ? `${managerAId}|${managerBId}` : `${managerBId}|${managerAId}`
 }
 
-async function ensureRivalryEvent(
-  rivalryId: string,
-  event: {
-    eventType: RivalryEventType
-    season?: number | null
-    matchupId?: string | null
-    tradeId?: string | null
-    description?: string | null
-  }
-) {
-  const existing = await prisma.rivalryEvent.findFirst({
-    where: {
-      rivalryId,
-      eventType: event.eventType,
-      season: event.season ?? null,
-      matchupId: event.matchupId ?? null,
-      tradeId: event.tradeId ?? null,
-      description: event.description ?? null,
-    },
-    select: { id: true },
-  })
-  if (existing) return
-  await prisma.rivalryEvent.create({
-    data: {
-      rivalryId,
-      eventType: event.eventType,
-      season: event.season ?? null,
-      matchupId: event.matchupId ?? null,
-      tradeId: event.tradeId ?? null,
-      description: event.description ?? null,
-    },
-  })
+interface StoredEvent {
+  rivalryId: string
+  eventType: string
+  season: number | null
+  description: string | null
 }
+
+const eventKey = (e: StoredEvent) => JSON.stringify([e.rivalryId, e.eventType, e.season, e.description])
+/** Rows per insert. The largest league has 4,320 pairs and up to ten events each. */
+const EVENT_INSERT_ROWS = 1_000
 
 /**
  * Run the rivalry engine for a league/sport/season(s): aggregate H2H, compute score, resolve tier,
@@ -105,6 +82,37 @@ export async function runRivalryEngine(input: RivalryEngineInput): Promise<Rival
   let updated = 0
   const rivalryIds: string[] = []
 
+  /*
+   * What is stored, read once for the league. Until 2026-12-25 every pair looked up its own record and
+   * every event looked up itself: about a dozen queries a pair, 3 to 12 seconds a league, on a scheduled
+   * refresh with 1,150 leagues waiting.
+   */
+  const latestSeason = Math.max(...input.seasons)
+  const storedRecords = await prisma.rivalryRecord.findMany({
+    where: { leagueId: input.leagueId },
+    select: { id: true, managerAId: true, managerBId: true },
+  })
+  // Keyed as stored, not by `pairKey`: the unique index is on (managerAId, managerBId) in that order.
+  const recordIds = new Map(storedRecords.map((r) => [`${r.managerAId}|${r.managerBId}`, r.id]))
+  const storedEvents = storedRecords.length
+    ? await prisma.rivalryEvent.findMany({
+        where: { rivalry: { leagueId: input.leagueId }, season: latestSeason, matchupId: null, tradeId: null },
+        select: { rivalryId: true, eventType: true, season: true, description: true },
+      })
+    : []
+  const knownEvents = new Set(storedEvents.map(eventKey))
+  const newEvents: StoredEvent[] = []
+  const ensureRivalryEvent = (
+    rivalryId: string,
+    event: { eventType: RivalryEventType; season: number; description: string },
+  ) => {
+    const row: StoredEvent = { rivalryId, ...event }
+    const key = eventKey(row)
+    if (knownEvents.has(key)) return
+    knownEvents.add(key)
+    newEvents.push(row)
+  }
+
   for (const [, summary] of summariesByPair) {
     const key = pairKey(summary.managerAId, summary.managerBId)
     const scoreInput: RivalryScoreInput = {
@@ -122,21 +130,13 @@ export async function runRivalryEngine(input: RivalryEngineInput): Promise<Rival
     const score = calculateRivalryScore(scoreInput)
     const tier = resolveRivalryTier(score)
 
-    const existing = await prisma.rivalryRecord.findUnique({
-      where: {
-        leagueId_managerAId_managerBId: {
-          leagueId: input.leagueId,
-          managerAId: summary.managerAId,
-          managerBId: summary.managerBId,
-        },
-      }
-    })
+    const existingId = recordIds.get(`${summary.managerAId}|${summary.managerBId}`)
 
     let rivalryId: string
-    if (existing) {
-      rivalryId = existing.id
+    if (existingId) {
+      rivalryId = existingId
       await prisma.rivalryRecord.update({
-        where: { id: existing.id },
+        where: { id: existingId },
         data: {
           rivalryScore: score,
           rivalryTier: tier,
@@ -162,7 +162,6 @@ export async function runRivalryEngine(input: RivalryEngineInput): Promise<Rival
     rivalryIds.push(rivalryId)
 
     // Timeline events are maintained on each run; duplicates are prevented by lookup.
-    const latestSeason = Math.max(...input.seasons)
     const tradeCount = input.tradeCountByPair?.get(key) ?? 0
     const playoffMeetings = input.playoffMeetingsByPair?.get(key) ?? 0
     const eliminationEvents = input.eliminationEventsByPair?.get(key) ?? 0
@@ -171,56 +170,56 @@ export async function runRivalryEngine(input: RivalryEngineInput): Promise<Rival
     const contentionOverlap = input.contentionOverlapByPair?.get(key) ?? 0
 
     if (summary.totalMatchups > 0) {
-      await ensureRivalryEvent(rivalryId, {
+      ensureRivalryEvent(rivalryId, {
         eventType: 'h2h_matchup',
         season: latestSeason,
         description: `${summary.totalMatchups} total head-to-head matchups`,
       })
     }
     if (summary.closeGameCount > 0) {
-      await ensureRivalryEvent(rivalryId, {
+      ensureRivalryEvent(rivalryId, {
         eventType: 'close_game',
         season: latestSeason,
         description: `${summary.closeGameCount} close contests`,
       })
     }
     if (summary.upsetWins > 0) {
-      await ensureRivalryEvent(rivalryId, {
+      ensureRivalryEvent(rivalryId, {
         eventType: 'upset_win',
         season: latestSeason,
         description: `${summary.upsetWins} upset wins`,
       })
     }
     if (playoffMeetings > 0) {
-      await ensureRivalryEvent(rivalryId, {
+      ensureRivalryEvent(rivalryId, {
         eventType: 'playoff_matchup',
         season: latestSeason,
         description: `${playoffMeetings} playoff meetings`,
       })
     }
     if (eliminationEvents > 0) {
-      await ensureRivalryEvent(rivalryId, {
+      ensureRivalryEvent(rivalryId, {
         eventType: 'elimination',
         season: latestSeason,
         description: `${eliminationEvents} elimination events`,
       })
     }
     if (championshipMeetings > 0) {
-      await ensureRivalryEvent(rivalryId, {
+      ensureRivalryEvent(rivalryId, {
         eventType: 'championship_clash',
         season: latestSeason,
         description: `${championshipMeetings} championship clashes`,
       })
     }
     if (tradeCount > 0) {
-      await ensureRivalryEvent(rivalryId, {
+      ensureRivalryEvent(rivalryId, {
         eventType: 'trade',
         season: latestSeason,
         description: `${tradeCount} trade interactions`,
       })
     }
     if (dramaEvents > 0) {
-      await ensureRivalryEvent(rivalryId, {
+      ensureRivalryEvent(rivalryId, {
         eventType: 'drama',
         season: latestSeason,
         description: `${dramaEvents} drama event flags`,
@@ -228,19 +227,23 @@ export async function runRivalryEngine(input: RivalryEngineInput): Promise<Rival
     }
     if (Math.abs(summary.winsA - summary.winsB) >= 3) {
       const streakSide = summary.winsA > summary.winsB ? summary.managerAId : summary.managerBId
-      await ensureRivalryEvent(rivalryId, {
+      ensureRivalryEvent(rivalryId, {
         eventType: 'streak',
         season: latestSeason,
         description: `${streakSide} holds an H2H win advantage (${summary.winsA}-${summary.winsB})`,
       })
     }
     if (contentionOverlap > 0) {
-      await ensureRivalryEvent(rivalryId, {
+      ensureRivalryEvent(rivalryId, {
         eventType: 'drama',
         season: latestSeason,
         description: `Contention overlap score ${Math.round(contentionOverlap)}`,
       })
     }
+  }
+
+  for (let i = 0; i < newEvents.length; i += EVENT_INSERT_ROWS) {
+    await prisma.rivalryEvent.createMany({ data: newEvents.slice(i, i + EVENT_INSERT_ROWS) })
   }
 
   return {
