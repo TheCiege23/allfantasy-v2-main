@@ -132,7 +132,7 @@ export type EspnStandingsSyncResult = {
   errors: string[]
 }
 
-type EspnStatEntry = { name?: unknown; value?: unknown; displayValue?: unknown }
+type EspnStatEntry = { name?: unknown; value?: unknown; displayValue?: unknown; summary?: unknown }
 
 /**
  * ESPN reports each figure as a `{name, value}` entry rather than a field, and the set present
@@ -146,6 +146,19 @@ function stat(stats: EspnStatEntry[], ...names: string[]): number | null {
     if (hit && typeof hit.value === 'number' && Number.isFinite(hit.value)) return hit.value
   }
   return null
+}
+
+/**
+ * Losses out of the overall record, which ESPN sends as TEXT: `{name: 'overall', summary: '1-11'}`.
+ *
+ * 🛑 COLLEGE FOOTBALL IS WHY. Its entries carry `wins` and NO `losses` figure (all 138 teams,
+ * contracts/espn/fixtures/standings.NCAAF.json), so `lost` was stored null and Chimmy read a 1-11
+ * team as "1-0". `divisionLosses` is not a substitute: it counts games inside a division only.
+ */
+function overallLosses(stats: EspnStatEntry[]): number | null {
+  const overall = stats.find((s) => String(s?.name ?? '').toLowerCase() === 'overall')
+  const record = /^\d+-(\d+)(?:-\d+)?$/.exec(String(overall?.summary ?? '').trim())
+  return record ? Number(record[1]) : null
 }
 
 /**
@@ -305,7 +318,7 @@ export async function syncEspnStandingsToDb(opts: {
       logo: row.team?.logos?.[0]?.href ?? null,
       position: stat(row.stats, 'playoffSeed', 'rank'),
       won: stat(row.stats, 'wins'),
-      lost: stat(row.stats, 'losses'),
+      lost: stat(row.stats, 'losses') ?? overallLosses(row.stats),
       tied: stat(row.stats, 'ties'),
       // NHL's third column. Null for every other sport, so no existing reader sees a change.
       otLost: stat(row.stats, 'otLosses', 'OTLosses'),

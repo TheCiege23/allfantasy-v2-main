@@ -3,7 +3,7 @@
 # NORMATIVE for the endpoint x sport combinations below, each backed by a
 # committed fixture captured through scripts/probe.sh (2026-10-01; NFL summary 2026-10-25). Nothing else
 # ESPN serves is described here yet; the many existing ESPN call sites
-# (injuries, standings, scores, news — see README "Existing call sites") predate
+# (injuries, standings for every sport but NCAAF, scores, news — see README) predate
 # this contract and are NOT covered by it.
 # ============================================================================
 
@@ -64,6 +64,9 @@ support_matrix:
     scoreboard: { status: probed_full_day, fixture: fixtures/scoreboard.NCAAB.20260221.json, captured: 2026-11-03 }
     # Owner authorized one recapture with full arrays retained for semantic verification.
     # A historic scoreboard response alone does not certify future-day or postseason completeness.
+  NCAAF:
+    sport_path: football/college-football
+    standings: { status: probed, fixture: fixtures/standings.NCAAF.json, captured: 2026-12-26, see: standings.measured_2026_12_26 }
   NFL:
     sport_path: football/nfl
     summary: { status: probed, fixture: fixtures/summary.NFL.event401873011.json, captured: 2026-10-25 }
@@ -235,6 +238,29 @@ endpoints:
       drives.previous[].plays[].text: { type: string, note: "🛑 a play wiped out by a penalty keeps its ORIGINAL text — 'field goal is GOOD, NULLIFIED by Penalty … - No Play' — under type 'Penalty' with scoringPlay false. Match NULLIFIED / No Play before reading the text as a score." }
       drives.previous[].plays[].homeScore / awayScore: { type: integer, note: "the score AFTER the play" }
       scoringPlays[].id: { type: string, note: "equals the play id inside drives — the six alerts and the six scoringPlays line up 1:1" }
+
+  standings:
+    method: GET
+    path: /{sport_path}/standings
+    base_url: https://site.web.api.espn.com/apis/v2/sports   # 🛑 /apis/v2, NOT the /apis/site/v2 in meta.base_url
+    query_params: { note: "none for football; the season is season.year in the body" }
+    writer: lib/standings/espnStandings.ts syncEspnStandingsToDb
+    sports_captured: [NCAAF]   # the other five are read by the same writer but have no fixture
+    measured_2026_12_26:
+      http_status: 200
+      full_body_bytes: 5001788   # committed fixture is a key-union trim with every stat entry kept
+      season: { year: 2026, note: "2026 season, bowls in progress" }
+      teams: 138
+      groups: 11 (10 conferences and the FBS Independents); only the Sun Belt nests divisions, one level deeper
+      stat_entries_per_team: 91
+    envelope: "{ season: {year}, children: [{ name, standings: { entries: [{ team, stats: [...] }] }, children? }] }"
+    fields:
+      stats[].name: { type: string, note: "🛑 NOT unique. Each section (home, away, vs division, vs conf, vs ranked) repeats wins, pointsFor, playoffSeed … with a prefixed `type` (homerecord_wins). The overall figures come FIRST and their `type` has no prefix, on all 138 teams." }
+      "stats[name=wins].value": { type: integer }
+      "stats[name=losses]": { present: false, note: "🛑 ABSENT for college football, on all 138 teams. Losses exist only inside the `overall` text." }
+      "stats[name=overall]": { summary: "W-L text, e.g. 1-11", value: absent, note: "All 138 are two numbers, and the first always equals `wins`. displayValue is the same string." }
+      "stats[name=divisionLosses].value": { type: integer, note: "Games inside a division only: nonzero for 13 teams, all Sun Belt. Never the season losses." }
+      "stats[name=playoffSeed].value": { type: integer, note: "Place inside the team's own conference, not a national rank or a CFP seed." }
 
 # ============================================================================
 headshot_cdn:

@@ -381,3 +381,15 @@ no spoofed headers or bypass retry was attempted. It is not a runtime source.
   - **Needed:** the owner's approval for ONE signed-in capture of `members[]` from a league he manages, through
     `scripts/probe.sh`, names and SWIDs redacted, committed with the parser change. Until then an ESPN league
     stays unflagged: do not infer the manager from team order or from who imported it.
+
+## College football standings, 2026-12-26
+
+- `ST-01` RESOLVED, do not re-probe for shape: `/apis/v2/sports/football/college-football/standings` sends NO
+  `losses` figure. The record is text, in `stats[name=overall].summary` ("1-11"). Evidence:
+  `fixtures/standings.NCAAF.json`, trimmed; the full body had 138 teams and its first number matched `wins` on
+  every one.
+  - Measured in production the day before: 138 of 138 NCAAF rows had `lost: null`, against 0 of 489 current rows
+    in the other five sports. Chimmy's standings tool read the null as 0 and called every team undefeated.
+  - `lib/standings/espnStandings.ts` now reads the overall text when `losses` is absent.
+- `ST-02` UNVERIFIED: how an `overall` record looks before a team's first game (`0-0`, `-` or absent). The writer
+  stores null for anything that is not `N-N`, and readers show it as unknown, so no answer is needed to be safe.
