@@ -5,6 +5,8 @@ import { useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { careerHref, isUnfiltered, type CareerData, type CareerFilter } from '@/lib/core-app/careerModel'
 import { platformLabel } from '@/lib/core-app/rankingsEngine'
+import { careerPartMessages } from '@/lib/core-app/messages/careerParts'
+import { useMessages } from '@/components/i18n/useMessages'
 
 /**
  * The career screen's navigation: the tab row and the filter bar (brief item 3).
@@ -19,20 +21,21 @@ import { platformLabel } from '@/lib/core-app/rankingsEngine'
  * height, and the current tab is scrolled into view on load.
  */
 
-const CAREER_TABS: Array<{ key: string; label: string }> = [
-  { key: 'overview', label: 'Overview' },
-  { key: 'timeline', label: 'Timeline' },
-  { key: 'seasons', label: 'Seasons' },
-  { key: 'progress', label: 'Progress' },
-  { key: 'peers', label: 'Peers' },
-  { key: 'compare', label: 'Compare' },
-  { key: 'records', label: 'Records' },
-  { key: 'awards', label: 'Awards' },
-  { key: 'hall', label: 'Hall of Fame' },
-  { key: 'coverage', label: 'Coverage' },
-]
+const CAREER_TABS = [
+  'overview',
+  'timeline',
+  'seasons',
+  'progress',
+  'peers',
+  'compare',
+  'records',
+  'awards',
+  'hall',
+  'coverage',
+] as const
 
 export function CareerTabs({ view, filter }: { view: string; filter: CareerFilter }) {
+  const m = useMessages(careerPartMessages)
   const strip = useRef<HTMLElement | null>(null)
   useEffect(() => {
     /*
@@ -51,15 +54,15 @@ export function CareerTabs({ view, filter }: { view: string; filter: CareerFilte
     }
   }, [view])
   return (
-    <nav className="af-crx-tabs" aria-label="Career views" ref={strip}>
+    <nav className="af-crx-tabs" aria-label={m.tabsLabel} ref={strip}>
       {CAREER_TABS.map((t) =>
-        t.key === view ? (
-          <span key={t.key} className="af-cr-tab" aria-current="page">
-            {t.label}
+        t === view ? (
+          <span key={t} className="af-cr-tab" aria-current="page">
+            {m[`tab_${t}`]}
           </span>
         ) : (
-          <Link key={t.key} className="af-cr-tab" href={careerHref(filter, { view: t.key === 'overview' ? null : t.key })}>
-            {t.label}
+          <Link key={t} className="af-cr-tab" href={careerHref(filter, { view: t === 'overview' ? null : t })}>
+            {m[`tab_${t}`]}
           </Link>
         ),
       )}
@@ -78,6 +81,7 @@ export function CareerTabs({ view, filter }: { view: string; filter: CareerFilte
  * a narrowed board never hides the fact that it is narrowed.
  */
 export function CareerFilterBar({ data, view }: { data: CareerData; view: string }) {
+  const m = useMessages(careerPartMessages)
   const router = useRouter()
   const f = data.filter
   const opts = data.filterOptions
@@ -89,8 +93,8 @@ export function CareerFilterBar({ data, view }: { data: CareerData; view: string
   const eraPresets =
     seasons.length > 1 && newest != null
       ? [
-          { label: 'All time', from: null, to: null },
-          { label: 'Last 3 seasons', from: newest - 2, to: newest },
+          { label: m.allTime, from: null, to: null },
+          { label: m.lastThree, from: newest - 2, to: newest },
           { label: `${newest}`, from: newest, to: newest },
         ]
       : []
@@ -98,29 +102,29 @@ export function CareerFilterBar({ data, view }: { data: CareerData; view: string
   const filtered = !isUnfiltered(f)
   const leagueName = f.league ? opts.leagues.find((l) => l.key === f.league)?.name ?? f.league : null
   const summary = [
-    leagueName ?? 'All leagues',
-    f.platform ? platformLabel(f.platform) : 'all platforms',
-    f.sport ? f.sport : opts.sports.length > 1 ? 'all sports' : null,
+    leagueName ?? m.allLeagues,
+    f.platform ? platformLabel(f.platform) : m.allPlatformsLower,
+    f.sport ? f.sport : opts.sports.length > 1 ? m.allSportsLower : null,
     f.fromSeason != null || f.toSeason != null
       ? f.fromSeason === f.toSeason
         ? String(f.fromSeason)
-        : `${f.fromSeason ?? 'start'}–${f.toSeason ?? 'now'}`
-      : 'all seasons',
+        : `${f.fromSeason ?? m.start}–${f.toSeason ?? m.now}`
+      : m.allSeasonsLower,
   ]
     .filter(Boolean)
     .join(' · ')
 
   return (
-    <details className="af-crx-filter" open={filtered} aria-label="Filter your career">
+    <details className="af-crx-filter" open={filtered} aria-label={m.filterLabel}>
       <summary className="af-crx-filter-sum">
-        <span className="af-crx-filter-k">Filter</span>
+        <span className="af-crx-filter-k">{m.filter}</span>
         <span className="af-crx-filter-v">{summary}</span>
       </summary>
       <div className="af-crx-filter-row">
         {opts.platforms.length > 1 ? (
-          <div className="af-cr-filter" role="group" aria-label="Platform">
+          <div className="af-cr-filter" role="group" aria-label={m.platform}>
             <Link className="af-cr-filter-opt" aria-current={f.platform == null ? 'true' : undefined} href={careerHref({ ...f, platform: null }, { view: viewParam })}>
-              All platforms
+              {m.allPlatforms}
             </Link>
             {opts.platforms.map((p) => (
               <Link
@@ -135,9 +139,9 @@ export function CareerFilterBar({ data, view }: { data: CareerData; view: string
           </div>
         ) : null}
         {opts.sports.length > 1 ? (
-          <div className="af-cr-filter" role="group" aria-label="Sport">
+          <div className="af-cr-filter" role="group" aria-label={m.sport}>
             <Link className="af-cr-filter-opt" aria-current={f.sport == null ? 'true' : undefined} href={careerHref({ ...f, sport: null }, { view: viewParam })}>
-              All sports
+              {m.allSports}
             </Link>
             {opts.sports.map((s) => (
               <Link
@@ -159,9 +163,9 @@ export function CareerFilterBar({ data, view }: { data: CareerData; view: string
         {f.platform ? <input type="hidden" name="platform" value={f.platform} /> : null}
         {f.sport ? <input type="hidden" name="sport" value={f.sport} /> : null}
         <label className="af-crx-select">
-          <span>League</span>
+          <span>{m.league}</span>
           <select name="lg" defaultValue={f.league ?? ''} onChange={(e) => go({ league: e.target.value || null })}>
-            <option value="">All leagues ({opts.leagues.length})</option>
+            <option value="">{m.allLeaguesCount(opts.leagues.length)}</option>
             {opts.leagues.map((l) => (
               <option key={l.key} value={l.key}>
                 {l.name} · {l.firstSeason === l.lastSeason ? l.firstSeason : `${l.firstSeason}–${l.lastSeason}`}
@@ -172,13 +176,13 @@ export function CareerFilterBar({ data, view }: { data: CareerData; view: string
         {seasons.length > 1 ? (
           <>
             <label className="af-crx-select">
-              <span>From</span>
+              <span>{m.from}</span>
               <select
                 name="from"
                 defaultValue={f.fromSeason != null ? String(f.fromSeason) : ''}
                 onChange={(e) => go({ fromSeason: e.target.value ? Number(e.target.value) : null })}
               >
-                <option value="">First season</option>
+                <option value="">{m.firstSeason}</option>
                 {seasons.map((s) => (
                   <option key={s} value={s}>
                     {s}
@@ -187,13 +191,13 @@ export function CareerFilterBar({ data, view }: { data: CareerData; view: string
               </select>
             </label>
             <label className="af-crx-select">
-              <span>To</span>
+              <span>{m.to}</span>
               <select
                 name="to"
                 defaultValue={f.toSeason != null ? String(f.toSeason) : ''}
                 onChange={(e) => go({ toSeason: e.target.value ? Number(e.target.value) : null })}
               >
-                <option value="">Latest season</option>
+                <option value="">{m.latestSeason}</option>
                 {seasons.map((s) => (
                   <option key={s} value={s}>
                     {s}
@@ -204,12 +208,12 @@ export function CareerFilterBar({ data, view }: { data: CareerData; view: string
           </>
         ) : null}
         <button type="submit" className="af-crx-apply">
-          Apply
+          {m.apply}
         </button>
       </form>
 
       {eraPresets.length > 0 ? (
-        <div className="af-cr-filter" role="group" aria-label="Era">
+        <div className="af-cr-filter" role="group" aria-label={m.era}>
           {eraPresets.map((p) => (
             <Link
               key={p.label}
@@ -225,16 +229,16 @@ export function CareerFilterBar({ data, view }: { data: CareerData; view: string
 
       {filtered ? (
         <p className="af-crx-filter-state" role="status">
-          Showing{' '}
+          {m.showing}{' '}
           <b>
             {[
-              leagueName ?? 'every league',
-              f.platform ? `on ${platformLabel(f.platform)}` : null,
-              f.sport ? `in ${f.sport}` : null,
+              leagueName ?? m.everyLeague,
+              f.platform ? m.onPlatform(platformLabel(f.platform)) : null,
+              f.sport ? m.inSport(f.sport) : null,
               f.fromSeason != null || f.toSeason != null
                 ? f.fromSeason === f.toSeason
-                  ? `in ${f.fromSeason}`
-                  : `from ${f.fromSeason ?? 'the start'} to ${f.toSeason ?? 'now'}`
+                  ? m.inSeason(f.fromSeason)
+                  : m.fromTo(f.fromSeason, f.toSeason)
                 : null,
             ]
               .filter(Boolean)
@@ -242,7 +246,7 @@ export function CareerFilterBar({ data, view }: { data: CareerData; view: string
           </b>
           .{' '}
           <Link href={careerHref({ platform: null, sport: null, league: null, fromSeason: null, toSeason: null }, { view: viewParam })}>
-            Clear filters
+            {m.clearFilters}
           </Link>
         </p>
       ) : null}

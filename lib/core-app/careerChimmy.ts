@@ -1,7 +1,9 @@
 import type { CareerAward } from './careerAwards'
+import { messagesFor } from '@/lib/i18n/messages'
 import { TIER_LABEL } from './careerAwards'
 import { isUnfiltered, type CareerData } from './careerModel'
 import type { LeagueCareerData, LeagueWeeklyCareerData } from './leagueCareer'
+import { careerAskMessages } from './messages/careerAsks'
 
 /**
  * Career ↔ Chimmy, both directions.
@@ -35,18 +37,19 @@ function pct(rate: number): string {
   return `${Math.round(rate * 100)}%`
 }
 
-export function careerChimmyPrompts(data: CareerData): CareerChimmyPrompt[] {
+export function careerChimmyPrompts(data: CareerData, language = 'en'): CareerChimmyPrompt[] {
+  const m = messagesFor(careerAskMessages, language)
   if (data.accountIsEmpty) {
     return [
       {
         key: 'import',
-        label: 'Backfill my history',
-        ask: 'Which of my past leagues can I import from Sleeper, ESPN, Yahoo, Fantrax, MFL or Fleaflicker to build my career?',
+        label: m.importLabel,
+        ask: m.importAsk,
       },
       {
         key: 'first-season',
-        label: 'Plan my first season',
-        ask: 'This is my first season on AllFantasy. What should I focus on to win my league?',
+        label: m.firstSeasonLabel,
+        ask: m.firstSeasonAsk,
       },
     ]
   }
@@ -60,8 +63,8 @@ export function careerChimmyPrompts(data: CareerData): CareerChimmyPrompt[] {
   if (data.activeLeagues.length > 0) {
     out.push({
       key: 'best-shot',
-      label: 'Best title shot this year',
-      ask: 'Which of my live leagues gives me the best shot at a title this season, and what should I do in it this week?',
+      label: m.bestShotLabel,
+      ask: m.bestShotAsk,
     })
   }
 
@@ -69,10 +72,8 @@ export function careerChimmyPrompts(data: CareerData): CareerChimmyPrompt[] {
   if (whole && acc.playoffAppearances >= 3 && data.championships < acc.playoffAppearances / 3) {
     out.push({
       key: 'convert',
-      label: 'Turn playoffs into titles',
-      ask: `I've made the playoffs ${acc.playoffAppearances} times but won ${data.championships} ${
-        data.championships === 1 ? 'title' : 'titles'
-      }. What should I change to convert more playoff runs into championships?`,
+      label: m.convertLabel,
+      ask: m.convertAsk(acc.playoffAppearances, data.championships),
     })
   }
 
@@ -80,8 +81,8 @@ export function careerChimmyPrompts(data: CareerData): CareerChimmyPrompt[] {
   if (best) {
     out.push({
       key: 'best-season',
-      label: `Repeat my ${best.season}`,
-      ask: `What made my ${best.season} ${best.leagueName} season (${best.record}) work, and how do I repeat it?`,
+      label: m.repeatLabel(best.season),
+      ask: m.repeatAsk(best.season, best.leagueName, best.record),
     })
   }
 
@@ -90,29 +91,28 @@ export function careerChimmyPrompts(data: CareerData): CareerChimmyPrompt[] {
     const [a, b] = platforms
     out.push({
       key: 'platforms',
-      label: 'Where am I strongest?',
-      ask: `Compare my results on ${a.platform} and ${b.platform}${
-        platforms.length > 2 ? ' and my other platforms' : ''
-      }. Where am I strongest, and why?`,
+      label: m.platformsLabel,
+      ask: m.platformsAsk(a.platform, b.platform, platforms.length > 2),
     })
   }
 
   out.push({
     key: 'weakness',
-    label: 'My biggest weakness',
-    ask: 'Looking at my whole fantasy career, what is my biggest weakness as a manager?',
+    label: m.weaknessLabel,
+    ask: m.weaknessAsk,
   })
 
   return out.slice(0, MAX_PROMPTS)
 }
 
-export function leagueCareerChimmyPrompts(data: LeagueCareerData): CareerChimmyPrompt[] {
+export function leagueCareerChimmyPrompts(data: LeagueCareerData, language = 'en'): CareerChimmyPrompt[] {
+  const m = messagesFor(careerAskMessages, language)
   const name = data.league.name
   const out: CareerChimmyPrompt[] = [
     {
       key: 'win-here',
-      label: `How do I win ${name}?`,
-      ask: `Based on my history in ${name}, what do I need to do differently to win it?`,
+      label: m.winHereLabel(name),
+      ask: m.winHereAsk(name),
     },
   ]
 
@@ -120,18 +120,16 @@ export function leagueCareerChimmyPrompts(data: LeagueCareerData): CareerChimmyP
   if (rival) {
     out.push({
       key: 'rival',
-      label: `Beat ${rival.name}`,
-      ask: `${rival.name} has beaten me ${rival.losses} ${rival.losses === 1 ? 'time' : 'times'} in ${
-        rival.meetings
-      } meetings in ${name}. How do I beat them next time?`,
+      label: m.rivalLabel(rival.name),
+      ask: m.rivalAsk(rival.name, rival.losses, rival.meetings, name),
     })
   }
 
   if (data.tradeGrade.available) {
     out.push({
       key: 'trade-grade',
-      label: `Why a ${data.tradeGrade.data.letter} trade grade?`,
-      ask: `My career trade grade in ${name} is ${data.tradeGrade.data.letter} (${data.tradeGrade.data.sample}). What is dragging it down, and how do I trade better here?`,
+      label: m.gradeLabel(data.tradeGrade.data.letter),
+      ask: m.gradeAsk(name, data.tradeGrade.data.letter, data.tradeGrade.data.sample),
     })
   }
 
@@ -142,8 +140,8 @@ export function leagueCareerChimmyPrompts(data: LeagueCareerData): CareerChimmyP
   if (best && data.seasons.length >= 2) {
     out.push({
       key: 'best-season',
-      label: `Repeat my ${best.season}`,
-      ask: `My best season in ${name} was ${best.season} (${best.wins}-${best.losses}). What worked that year?`,
+      label: m.repeatLabel(best.season),
+      ask: m.leagueRepeatAsk(name, best.season, best.wins, best.losses),
     })
   }
 
@@ -154,40 +152,40 @@ export function leagueCareerChimmyPrompts(data: LeagueCareerData): CareerChimmyP
  * Prompts for a league with no head-to-head history (`leagueWeeklyCareer.ts`). Every number quoted
  * is one the screen shows — a finish against the field, never a win-loss record the league never had.
  */
-export function leagueWeeklyCareerChimmyPrompts(data: LeagueWeeklyCareerData): CareerChimmyPrompt[] {
+export function leagueWeeklyCareerChimmyPrompts(data: LeagueWeeklyCareerData, language = 'en'): CareerChimmyPrompt[] {
+  const m = messagesFor(careerAskMessages, language)
   const name = data.league.name
   const { weekly } = data
   const current = weekly.seasons[weekly.seasons.length - 1]
-  const weeks = (n: number) => `${n} ${n === 1 ? 'week' : 'weeks'}`
   const out: CareerChimmyPrompt[] = []
 
   if (weekly.format === 'elimination' && current && current.choppedAfterWeek == null) {
     out.push({
       key: 'survive',
-      label: 'How do I avoid the chop?',
-      ask: `In ${name} (a Guilly league) I have survived ${weeks(current.weeks)} this season, finishing ${current.averageFinish.toFixed(1)} of ${current.fieldSize} on average. How do I stay out of the bottom spot this week?`,
+      label: m.surviveLabel,
+      ask: m.surviveAsk(name, current.weeks, current.averageFinish.toFixed(1), current.fieldSize),
     })
   } else {
     out.push({
       key: 'win-here',
-      label: `How do I win ${name}?`,
-      ask: `Based on my weekly scores in ${name}, what do I need to do differently to finish at the top?`,
+      label: m.winHereLabel(name),
+      ask: m.winScoresAsk(name),
     })
   }
 
   if (current) {
     out.push({
       key: 'finish',
-      label: 'Why am I finishing here?',
-      ask: `In ${name} my average weekly finish is ${current.averageFinish.toFixed(1)} of ${current.fieldSize} across ${weeks(current.weeks)}, with ${current.topScores} top ${current.topScores === 1 ? 'score' : 'scores'}. What is holding my weekly score back?`,
+      label: m.finishLabel,
+      ask: m.finishAsk(name, current.averageFinish.toFixed(1), current.fieldSize, current.weeks, current.topScores),
     })
   }
 
   if (data.tradeGrade.available) {
     out.push({
       key: 'trade-grade',
-      label: `Why a ${data.tradeGrade.data.letter} trade grade?`,
-      ask: `My career trade grade in ${name} is ${data.tradeGrade.data.letter} (${data.tradeGrade.data.sample}). What is dragging it down, and how do I trade better here?`,
+      label: m.gradeLabel(data.tradeGrade.data.letter),
+      ask: m.gradeAsk(name, data.tradeGrade.data.letter, data.tradeGrade.data.sample),
     })
   }
 

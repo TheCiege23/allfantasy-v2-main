@@ -1,4 +1,10 @@
+'use client'
+
 import type { CareerData } from '@/lib/core-app/careerModel'
+import { careerSettingsText } from '@/lib/core-app/careerSettingsText'
+import { careerOverviewMessages } from '@/lib/core-app/messages/careerOverview'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
 import { SectionHead } from '@/components/core-app/boards/BoardKit'
 import '@/components/core-app/af-core-boards.css'
 
@@ -26,6 +32,8 @@ import '@/components/core-app/af-core-boards.css'
  * whose entire value is that it is not.
  */
 export function CareerHallView({ data }: { data: CareerData }) {
+  const m = useMessages(careerOverviewMessages)
+  const { language } = useOptionalLanguage()
   const titles = [...data.titles].sort(
     (a, b) => b.season - a.season || a.leagueName.localeCompare(b.leagueName),
   )
@@ -34,11 +42,8 @@ export function CareerHallView({ data }: { data: CareerData }) {
     return (
       <div className="af-bd">
         <p className="af-bd-note">
-          No championship on file yet. This case is built from finished seasons where a league
-          recorded you as its champion —{' '}
-          {data.leagueCounts.active > 0
-            ? `you have ${data.leagueCounts.active} still running.`
-            : 'import past seasons to backfill it.'}
+          {m.listEmpty}
+          {data.leagueCounts.active > 0 ? m.listEmptyLive(data.leagueCounts.active) : m.listEmptyImport}
         </p>
       </div>
     )
@@ -51,8 +56,8 @@ export function CareerHallView({ data }: { data: CareerData }) {
       <section className="af-bd-sec" aria-labelledby="af-hof-head">
         <SectionHead
           id="af-hof-head"
-          label="Championships · most recent first"
-          count={`${titles.length} across ${leagues} ${leagues === 1 ? 'league' : 'leagues'}`}
+          label={m.listHead}
+          count={m.listCount(titles.length, leagues)}
         />
         <ul className="af-bd-rows">
           {titles.map((t, i) => (
@@ -79,7 +84,7 @@ export function CareerHallView({ data }: { data: CareerData }) {
                 <span className="af-bd-mid">
                   {t.settingsLabel ? (
                     <span className="af-bd-tag" data-sev="info">
-                      {t.settingsLabel}
+                      {careerSettingsText(t.settingsLabel, language)}
                     </span>
                   ) : null}
                 </span>
@@ -98,8 +103,7 @@ export function CareerHallView({ data }: { data: CareerData }) {
       </section>
 
       <p className="af-bd-note">
-        The record beside each ring is that season&apos;s regular season. We hold no championship
-        box score, so no final is shown rather than a score nobody played.
+        {m.listFoot}
       </p>
     </div>
   )

@@ -54,7 +54,7 @@ const TIER_ORDER: Record<AwardTier, number> = { platinum: 4, gold: 3, silver: 2,
 
 const norm = (s: string) => s.trim().toLowerCase()
 
-export function buildTrophyWall(data: CareerData, awards: CareerAward[]): TrophyWallData {
+export function buildTrophyWall(data: CareerData, awards: CareerAward[], language = 'en'): TrophyWallData {
   const titles = [...data.titles].sort((a, b) => b.season - a.season || a.leagueName.localeCompare(b.leagueName))
   const won = new Set(titles.map((t) => `${norm(t.leagueName)}|${t.season}`))
   const newest = titles.at(0)?.season ?? null
@@ -74,7 +74,7 @@ export function buildTrophyWall(data: CareerData, awards: CareerAward[]): Trophy
     }
   })
 
-  const stake = buildLegacyStakes(data, awards).stakes.at(0) ?? null
+  const stake = buildLegacyStakes(data, awards, language).stakes.at(0) ?? null
   const openSlot: OpenPlaque | null = stake
     ? { title: stake.title, ringNumber: stake.ringNumber, record: stake.record, platform: stake.platform }
     : null

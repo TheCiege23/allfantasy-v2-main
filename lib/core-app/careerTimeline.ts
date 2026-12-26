@@ -1,7 +1,10 @@
+import { careerSettingsText } from './careerSettingsText'
 import { rankBestSeasons, recordLine, type CareerRow } from './careerModel'
-import { TIER_LABEL, type CareerAward } from './careerAwards'
+import { messagesFor } from '@/lib/i18n/messages'
+import { tierLabel, type CareerAward } from './careerAwards'
 import type { CareerRival } from './careerRecordBook'
 import type { CareerTradeEvent } from './careerTrades'
+import { careerTimelineMessages } from './messages/careerTimeline'
 
 /**
  * The career timeline (brief item 2): drafts, trades, awards, championships,
@@ -18,16 +21,20 @@ import type { CareerTradeEvent } from './careerTrades'
  */
 
 export const TIMELINE_KINDS = ['title', 'milestone', 'award', 'draft', 'trade', 'rival', 'league'] as const
-type TimelineKind = (typeof TIMELINE_KINDS)[number]
+export type TimelineKind = (typeof TIMELINE_KINDS)[number]
 
-export const TIMELINE_KIND_LABEL: Record<TimelineKind, string> = {
-  title: 'Championships',
-  milestone: 'Milestones',
-  award: 'Awards',
-  draft: 'Drafts',
-  trade: 'Trades',
-  rival: 'Rivals',
-  league: 'Leagues',
+export function timelineKindLabel(kind: TimelineKind, language = 'en'): string {
+  const m = messagesFor(careerTimelineMessages, language)
+  const label: Record<TimelineKind, string> = {
+    title: m.kindTitle,
+    milestone: m.kindMilestone,
+    award: m.kindAward,
+    draft: m.kindDraft,
+    trade: m.kindTrade,
+    rival: m.kindRival,
+    league: m.kindLeague,
+  }
+  return label[kind]
 }
 
 type TimelineEvent = {
@@ -89,7 +96,8 @@ export function buildCareerTimeline(input: {
   }>
   rivals: CareerRival[]
   kind: TimelineKind | null
-}): CareerTimeline {
+}, language = 'en'): CareerTimeline {
+  const m = messagesFor(careerTimelineMessages, language)
   const events: TimelineEvent[] = []
   const counted = input.rows.filter((r) => r.counted)
 
@@ -100,8 +108,8 @@ export function buildCareerTimeline(input: {
       kind: 'title',
       season: r.season,
       date: null,
-      title: `Champion — ${r.leagueName}`,
-      detail: [recordLine(r.wins, r.losses, r.ties), r.settingsLabel].filter(Boolean).join(' · ') || null,
+      title: m.champion(r.leagueName),
+      detail: [recordLine(r.wins, r.losses, r.ties), r.settingsLabel && careerSettingsText(r.settingsLabel, language)].filter(Boolean).join(' · ') || null,
       tone: 'warn',
     })
   }
@@ -116,8 +124,8 @@ export function buildCareerTimeline(input: {
       kind: 'milestone',
       season: first,
       date: null,
-      title: 'Career on record begins',
-      detail: `${firstRows.length} ${firstRows.length === 1 ? 'league' : 'leagues'} finished in ${first}`,
+      title: m.begins,
+      detail: m.beginsDetail(firstRows.length, first),
       tone: 'accent',
     })
     const firstTitle = [...counted].filter((r) => r.isChampion).sort((a, b) => a.season - b.season)[0]
@@ -127,7 +135,7 @@ export function buildCareerTimeline(input: {
         kind: 'milestone',
         season: firstTitle.season,
         date: null,
-        title: 'First championship',
+        title: m.firstTitle,
         detail: firstTitle.leagueName,
         tone: 'warn',
       })
@@ -142,8 +150,8 @@ export function buildCareerTimeline(input: {
           kind: 'milestone',
           season: s,
           date: null,
-          title: `Win number ${WIN_MILESTONES[next].toLocaleString('en-US')}`,
-          detail: `${wins.toLocaleString('en-US')} career wins by the end of ${s}`,
+          title: m.winNumber(WIN_MILESTONES[next]),
+          detail: m.winNumberDetail(wins, s),
           tone: 'good',
         })
         next += 1
@@ -156,8 +164,8 @@ export function buildCareerTimeline(input: {
         kind: 'milestone',
         season: best.season,
         date: null,
-        title: 'Best league-season on record',
-        detail: `${best.leagueName} · ${best.record}${best.champion ? ' · champion' : best.madePlayoffs ? ' · playoffs' : ''}`,
+        title: m.bestSeason,
+        detail: `${best.leagueName} · ${best.record}${best.champion ? ` · ${m.wasChampion}` : best.madePlayoffs ? ` · ${m.madePlayoffs}` : ''}`,
         tone: 'good',
       })
     }
@@ -170,7 +178,7 @@ export function buildCareerTimeline(input: {
       kind: 'award',
       season: a.earnedSeason,
       date: null,
-      title: `${a.name} · ${TIER_LABEL[a.tier]}`,
+      title: `${a.name} · ${tierLabel(a.tier, language)}`,
       detail: a.evidence,
       tone: 'warn',
     })
@@ -199,8 +207,8 @@ export function buildCareerTimeline(input: {
       kind: 'league',
       season,
       date: null,
-      title: `Joined ${names.length} ${names.length === 1 ? 'league' : 'leagues'}`,
-      detail: 'First season on record for each',
+      title: m.joined(names.length),
+      detail: m.joinedDetail,
       tone: 'info',
       ...list,
     })
@@ -212,8 +220,8 @@ export function buildCareerTimeline(input: {
       kind: 'league',
       season,
       date: null,
-      title: `Last season in ${names.length} ${names.length === 1 ? 'league' : 'leagues'}`,
-      detail: `Not on record after ${season}`,
+      title: m.left(names.length),
+      detail: m.leftDetail(season),
       tone: 'info',
       ...list,
     })
@@ -227,7 +235,7 @@ export function buildCareerTimeline(input: {
     const graded = list.filter((d) => d.grade)
     const lines = sorted.map(
       (d) =>
-        `${d.leagueName} — ${d.firstPick ? `opened with ${d.firstPick.player} (round ${d.firstPick.round}, pick ${d.firstPick.pickNumber})` : `${d.picks} picks`}${d.grade ? ` · grade ${d.grade}` : ''}`,
+        `${d.firstPick ? m.draftOpened(d.leagueName, d.firstPick.player, d.firstPick.round, d.firstPick.pickNumber) : m.draftPicks(d.leagueName, d.picks)}${d.grade ? m.draftGrade(d.grade) : ''}`,
     )
     const shown = input.kind === 'draft' ? { items: lines, more: 0 } : capped(lines)
     events.push({
@@ -235,14 +243,22 @@ export function buildCareerTimeline(input: {
       kind: 'draft',
       season,
       date: null,
-      title: `Drafted in ${list.length} ${list.length === 1 ? 'league' : 'leagues'}`,
-      detail: `${list.reduce((n, d) => n + d.picks, 0)} picks${graded.length ? ` · ${graded.length} graded` : ''}`,
+      title: m.drafted(list.length),
+      detail: m.draftedDetail(
+        list.reduce((n, d) => n + d.picks, 0),
+        graded.length,
+      ),
       tone: 'accent',
       ...shown,
     })
   }
 
   /* trades */
+  /* `describeSide` (careerTrades.ts) has already joined unresolved players on as "2 more players". */
+  const side = (assets: string[]): string =>
+    assets.length
+      ? assets.join(', ').replace(/(\d+) more players?$/, (_whole, n: string) => m.morePlayers(Number(n)))
+      : m.nothingListed
   const tradesBySeason = new Map<number, CareerTradeEvent[]>()
   for (const t of input.trades) tradesBySeason.set(t.season, [...(tradesBySeason.get(t.season) ?? []), t])
   for (const [season, list] of tradesBySeason) {
@@ -253,19 +269,19 @@ export function buildCareerTimeline(input: {
             .sort((a, b) => Math.abs(b.net ?? 0) - Math.abs(a.net ?? 0) || b.assets - a.assets)
             .slice(0, TRADES_PER_SEASON)
     for (const t of ranked) {
-      const got = t.got.length ? t.got.join(', ') : 'nothing listed'
-      const gave = t.gave.length ? t.gave.join(', ') : 'nothing listed'
+      const got = side(t.got)
+      const gave = side(t.gave)
       events.push({
         key: `trade:${t.id}`,
         kind: 'trade',
         season,
         date: t.date,
-        title: `Traded ${gave} for ${got}`,
+        title: m.traded(gave, got),
         detail: [
           t.leagueName,
-          t.partner ? `with ${t.partner}` : null,
-          t.net != null ? `${t.net >= 0 ? '+' : ''}${Math.round(t.net)} pts while held` : null,
-          t.grade && t.net != null ? `now ${t.grade}` : null,
+          t.partner ? m.withPartner(t.partner) : null,
+          t.net != null ? m.pointsHeld(`${t.net >= 0 ? '+' : ''}${Math.round(t.net)}`) : null,
+          t.grade && t.net != null ? m.nowGrade(t.grade) : null,
         ]
           .filter(Boolean)
           .join(' · ') || null,
@@ -278,8 +294,8 @@ export function buildCareerTimeline(input: {
         kind: 'trade',
         season,
         date: null,
-        title: `${list.length - ranked.length} more ${list.length - ranked.length === 1 ? 'trade' : 'trades'} in ${season}`,
-        detail: 'Filter the timeline to trades to see every one.',
+        title: m.moreTrades(list.length - ranked.length, season),
+        detail: m.moreTradesDetail,
         tone: 'info',
       })
     }
@@ -292,8 +308,8 @@ export function buildCareerTimeline(input: {
       kind: 'rival',
       season: r.lastSeason,
       date: null,
-      title: `Rivalry: ${r.name}`,
-      detail: `${r.wins}-${r.losses}${r.ties ? `-${r.ties}` : ''} in ${r.meetings} meetings · ${r.leagues.slice(0, 2).join(', ')}${r.leagues.length > 2 ? ` +${r.leagues.length - 2}` : ''} · ${r.seasons[0]}${r.seasons.length > 1 ? `–${r.seasons[r.seasons.length - 1]}` : ''}`,
+      title: m.rivalry(r.name),
+      detail: `${m.inMeetings(`${r.wins}-${r.losses}${r.ties ? `-${r.ties}` : ''}`, r.meetings)} · ${r.leagues.slice(0, 2).join(', ')}${r.leagues.length > 2 ? ` +${r.leagues.length - 2}` : ''} · ${r.seasons[0]}${r.seasons.length > 1 ? `–${r.seasons[r.seasons.length - 1]}` : ''}`,
       tone: r.wins >= r.losses ? 'good' : 'bad',
     })
   }
@@ -325,13 +341,13 @@ export function buildCareerTimeline(input: {
 
   const notes: string[] = []
   if (input.tradesOmitted > 0) {
-    notes.push(`${input.tradesOmitted} older trades are on file but not listed — the timeline stops at 400.`)
+    notes.push(m.noteTradesOmitted(input.tradesOmitted))
   }
   if (input.drafts.length === 0) {
-    notes.push('No draft picks of yours are on file. Drafts appear once a league’s history has been backfilled.')
+    notes.push(m.noteNoDrafts)
   }
   if (input.rivals.length === 0) {
-    notes.push('No head-to-head games are on file for your claimed teams, so no rivalries can be named yet.')
+    notes.push(m.noteNoRivals)
   }
 
   return { seasons: out, counts, kind: input.kind, notes }

@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og'
 import { shareFontOptions } from '@/lib/fonts/shareFontOptions'
-import { NextResponse } from 'next/server'
+import { NextResponse, type NextRequest } from 'next/server'
+import { LANG_COOKIE_KEY, resolveLanguage } from '@/lib/i18n/constants'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { getCareerCard } from '@/lib/dashboard-intel/careerCardService'
@@ -43,12 +44,14 @@ function gradeLine(grades: Record<string, number>): string {
     .join('  ')
 }
 
-export async function GET(req: Request) {
+export async function GET(req: NextRequest) {
   const session = (await getServerSession(authOptions as never)) as { user?: { id?: string } } | null
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const params = new URL(req.url).searchParams
+  // The award and career posters come out in the language of the person opening them.
+  const language = resolveLanguage(params.get('lang') ?? req.cookies?.get(LANG_COOKIE_KEY)?.value)
 
   if (params.get('design') === 'rank') {
     const card = await getRankCardData(userId, Object.fromEntries(params.entries())).catch(() => null)
@@ -67,7 +70,7 @@ export async function GET(req: Request) {
 
   const design = params.get('design')
   if (design === 'award' || design === 'awards') {
-    const cards = await getCareerAwardCards(userId).catch(() => null)
+    const cards = await getCareerAwardCards(userId, language).catch(() => null)
     if (!cards || cards.awards.length === 0) {
       return NextResponse.json(
         { error: 'No career award earned yet — awards come from finished seasons.' },
@@ -75,7 +78,7 @@ export async function GET(req: Request) {
       )
     }
     if (design === 'awards') {
-      return new ImageResponse(<AwardCabinetCard data={cards} />, {
+      return new ImageResponse(<AwardCabinetCard data={cards} language={language} />, {
         ...await shareFontOptions(),
         width: AWARD_CARD_SIZE.width,
         height: AWARD_CARD_SIZE.height,
@@ -85,7 +88,7 @@ export async function GET(req: Request) {
     if (!award) {
       return NextResponse.json({ error: 'You have not earned that award.' }, { status: 404 })
     }
-    return new ImageResponse(<AwardShareCard data={{ handle: cards.handle, award }} />, {
+    return new ImageResponse(<AwardShareCard data={{ handle: cards.handle, award }} language={language} />, {
       ...await shareFontOptions(),
       width: AWARD_CARD_SIZE.width,
       height: AWARD_CARD_SIZE.height,
@@ -93,14 +96,14 @@ export async function GET(req: Request) {
   }
 
   if (params.get('design') === '13b') {
-    const share = await getShareCardData(userId)
+    const share = await getShareCardData(userId, language)
     if (!share) {
       return NextResponse.json(
         { error: 'No completed seasons yet — import past seasons to build a career card.' },
         { status: 404 },
       )
     }
-    return new ImageResponse(<ShareCard data={share} />, {
+    return new ImageResponse(<ShareCard data={share} language={language} />, {
       ...await shareFontOptions(),
       width: SHARE_CARD_SIZE.width,
       height: SHARE_CARD_SIZE.height,

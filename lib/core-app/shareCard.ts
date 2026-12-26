@@ -1,3 +1,5 @@
+import { messagesFor } from '@/lib/i18n/messages'
+import { careerShareCardMessages } from '@/lib/core-app/messages/careerShareCard'
 import 'server-only'
 
 import { getCareerData, type CareerData, type CareerTitle } from '@/lib/core-app/career'
@@ -63,7 +65,7 @@ export type ShareCardData = {
  * to fall back to — "great season!" is not a fact, and a card that always finds
  * something remarkable is a card whose remarks mean nothing.
  */
-function buildCallout(data: CareerData): string | null {
+function buildCallout(data: CareerData, m: typeof careerShareCardMessages.en): string | null {
   const titles = [...data.titles].sort((a, b) => b.season - a.season)
   if (titles.length === 0) return null
 
@@ -84,13 +86,13 @@ function buildCallout(data: CareerData): string | null {
   }
 
   if (bestRun >= 2 && sports.size >= 2) {
-    return `${runLabel(bestRun)} through ${runEnd}, and titles in ${sports.size} different sports.`
+    return m.runInSports(bestRun, runEnd, sports.size)
   }
   if (bestRun >= 2) {
-    return `${runLabel(bestRun)} through ${runEnd}.`
+    return m.run(bestRun, runEnd)
   }
   if (sports.size >= 2) {
-    return `Championships in ${sports.size} different sports — ${[...sports].join(' and ')}.`
+    return m.inSports(sports.size, [...sports])
   }
 
   // Repeat winner in one league.
@@ -103,29 +105,24 @@ function buildCallout(data: CareerData): string | null {
   const repeat = [...byLeague.entries()].sort((a, b) => b[1].length - a[1].length)[0]
   if (repeat && repeat[1].length >= 2) {
     const seasons = repeat[1].map((t) => t.season).sort((a, b) => a - b)
-    return `${repeat[1].length} titles in ${repeat[0]} — ${seasons.join(', ')}.`
+    return m.inOneLeague(repeat[1].length, repeat[0], seasons.join(', '))
   }
 
   // A title in the first season on record.
   if (data.firstSeason != null && titles.some((t) => t.season === data.firstSeason)) {
-    return `Won a championship in ${data.firstSeason}, the first season on record.`
+    return m.firstSeason(data.firstSeason)
   }
 
   // Falls back to the plainest true statement there is: the count and its
   // denominator. Still a fact, still carries its own evidence.
   if (data.leaguesPlayed > 0) {
-    return `${titles.length} ${titles.length === 1 ? 'championship' : 'championships'} across ${data.leaguesPlayed.toLocaleString()} completed league-seasons.`
+    return m.across(titles.length, data.leaguesPlayed)
   }
   return null
 }
 
-function runLabel(n: number): string {
-  if (n === 2) return 'Back-to-back champion'
-  if (n === 3) return 'Three-peat champion'
-  return `${n} straight championship seasons`
-}
-
-export function toShareCard(data: CareerData): ShareCardData | null {
+export function toShareCard(data: CareerData, language = 'en'): ShareCardData | null {
+  const m = messagesFor(careerShareCardMessages, language)
   if (data.isEmpty) return null
 
   const rings = [...data.titles]
@@ -136,36 +133,36 @@ export function toShareCard(data: CareerData): ShareCardData | null {
   const era =
     data.firstSeason && data.lastSeason
       ? data.firstSeason === data.lastSeason
-        ? `ALLFANTASY CAREER · ${data.firstSeason}`
-        : `ALLFANTASY CAREER · ${data.firstSeason}—${data.lastSeason}`
-      : 'ALLFANTASY CAREER'
+        ? `${m.era} · ${data.firstSeason}`
+        : `${m.era} · ${data.firstSeason}—${data.lastSeason}`
+      : m.era
 
   const bits: string[] = []
   if (data.level != null) {
-    bits.push(`LVL ${data.level}${data.levelName ? ` ${data.levelName.toUpperCase()}` : ''}`)
+    bits.push(m.level(data.level, data.levelName))
   }
   if (data.leagueCounts.active > 0) {
-    bits.push(`${data.leagueCounts.active} LIVE ${data.leagueCounts.active === 1 ? 'LEAGUE' : 'LEAGUES'}`)
+    bits.push(m.liveLeagues(data.leagueCounts.active))
   }
   if (data.sports.length > 0) {
-    bits.push(`${data.sports.length} ${data.sports.length === 1 ? 'SPORT' : 'SPORTS'}`)
+    bits.push(m.sports(data.sports.length))
   }
 
   return {
     era,
-    handle: data.handle ? `@${data.handle}` : 'Your career',
+    handle: data.handle ? `@${data.handle}` : m.yourCareer,
     subtitle: bits.join(' · '),
     // The crest glyph is keyed on tier group, same as 14a's ladder.
     tierGroup: tierGroupForLevel(data.level),
     prestige: data.prestige?.total ?? null,
     legacy: data.legacy?.total ?? null,
     titles: data.championships,
-    record: data.games > 0 ? `${data.wins.toLocaleString()}–${data.losses.toLocaleString()}` : null,
+    record: data.games > 0 ? `${m.number(data.wins)}–${m.number(data.losses)}` : null,
     winRate: data.winRate != null ? (Math.round(data.winRate * 1000) / 10).toFixed(1) : null,
     xp: data.xp?.total ?? null,
     rings,
     ringsOverflow: Math.max(0, data.championships - rings.length),
-    callout: buildCallout(data),
+    callout: buildCallout(data, m),
   }
 }
 
@@ -181,8 +178,8 @@ function tierGroupForLevel(level: number | null): number {
   return 1
 }
 
-export async function getShareCardData(userId: string | null): Promise<ShareCardData | null> {
+export async function getShareCardData(userId: string | null, language = 'en'): Promise<ShareCardData | null> {
   if (!userId) return null
   const data = await getCareerData(userId, null)
-  return toShareCard(data)
+  return toShareCard(data, language)
 }

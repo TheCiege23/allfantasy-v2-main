@@ -1,3 +1,4 @@
+import { careerWireMessages } from '@/lib/core-app/messages/careerWire'
 import { SEVERITY_RANK, type AttentionSignalSeverity, type DecisionOsAttentionSignal } from './attentionSignals'
 import type { LegacyStake } from '@/lib/core-app/careerMilestones'
 import type { WireLeague } from '@/lib/core-app/careerWireModel'
@@ -24,15 +25,15 @@ const SYNC_SEVERITY: Partial<Record<WireLeague['status'], AttentionSignalSeverit
 }
 
 const SYNC_TITLE: Partial<Record<WireLeague['status'], string>> = {
-  attention: 'League data is out of date',
-  never: 'League has never been synced',
-  gone: 'League no longer exists on its platform',
+  attention: careerWireMessages.en.syncAttention,
+  never: careerWireMessages.en.syncNever,
+  gone: careerWireMessages.en.syncGone,
 }
 
 function syncExplanation(l: WireLeague): string {
-  if (l.status === 'gone') return 'The platform reports this league no longer exists, so nothing new will arrive for it.'
-  if (l.status === 'never') return 'AllFantasy has not completed a read of this league yet, so advice for it has nothing current to work from.'
-  return 'The last read is older than the freshness window, or recent reads have failed. Lineup, waiver and trade advice for this league may be working from old rosters.'
+  if (l.status === 'gone') return careerWireMessages.en.syncGoneWhy
+  if (l.status === 'never') return careerWireMessages.en.syncNeverWhy
+  return careerWireMessages.en.syncAttentionWhy
 }
 
 export function leagueSyncAttentionSignals(leagues: readonly WireLeague[], now: Date): DecisionOsAttentionSignal[] {

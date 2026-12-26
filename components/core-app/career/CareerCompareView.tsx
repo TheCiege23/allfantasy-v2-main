@@ -3,6 +3,8 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { compareHref, type CareerCompare, type CompareOption } from '@/lib/core-app/careerCompare'
+import { careerPartMessages } from '@/lib/core-app/messages/careerParts'
+import { useMessages } from '@/components/i18n/useMessages'
 import { askChimmyAboutCareer } from './CareerAskChimmy'
 
 /**
@@ -14,6 +16,12 @@ import { askChimmyAboutCareer } from './CareerAskChimmy'
  */
 
 const GROUPS: CompareOption['group'][] = ['Career', 'Platforms', 'Leagues', 'Seasons', 'Sports']
+
+type PartWords = typeof careerPartMessages.en
+
+/** Every other option is a name or a year; only "the whole career" is a phrase. */
+const sideLabel = (side: { spec: string; label: string }, m: PartWords): string =>
+  side.spec === 'all' ? m.wholeCareer : side.label
 
 function SidePicker({
   id,
@@ -28,6 +36,7 @@ function SidePicker({
   options: CompareOption[]
   onPick: (spec: string) => void
 }) {
+  const m = useMessages(careerPartMessages)
   return (
     <label className="af-crc-pick" htmlFor={id}>
       <span className="af-crc-picklabel">{label}</span>
@@ -36,10 +45,10 @@ function SidePicker({
           const opts = options.filter((o) => o.group === g)
           if (opts.length === 0) return null
           return (
-            <optgroup key={g} label={g}>
+            <optgroup key={g} label={m[`group_${g}`]}>
               {opts.map((o) => (
                 <option key={o.spec} value={o.spec}>
-                  {o.label}
+                  {sideLabel(o, m)}
                 </option>
               ))}
             </optgroup>
@@ -52,51 +61,53 @@ function SidePicker({
 
 export function CareerCompareView({ compare }: { compare: CareerCompare | null }) {
   const router = useRouter()
+  const m = useMessages(careerPartMessages)
   if (!compare) {
     return (
       <div className="af-cr-empty">
-        <p className="af-cr-empty-t">We could not build this comparison just now.</p>
-        <p className="af-cr-empty-b">This is a read failure on our side, not a career with nothing to compare.</p>
+        <p className="af-cr-empty-t">{m.compareFailed}</p>
+        <p className="af-cr-empty-b">{m.compareFailedWhy}</p>
       </div>
     )
   }
   const { a, b, rows, options } = compare
   const same = a.spec === b.spec
-  const ask = `Compare my ${a.label} results with my ${b.label} results. What explains the difference, and what should I carry over?`
+  const nameA = sideLabel(a, m)
+  const nameB = sideLabel(b, m)
+  const ask = m.compareAsk(nameA, nameB)
 
   return (
     <div className="af-crx-stack af-crc">
       <p className="af-crx-lede">
-        Pick any two slices of your career: a platform, a league, a season or a sport. Every number comes from finished
-        seasons only, the same figures the overview shows for that filter.
+        {m.compareLede}
       </p>
 
       <div className="af-crc-pickers">
-        <SidePicker id="af-crc-a" label="Compare" value={a.spec} options={options} onPick={(s) => router.push(compareHref(s, b.spec))} />
-        <Link className="af-crc-swap" href={compareHref(b.spec, a.spec)} aria-label="Swap sides">
+        <SidePicker id="af-crc-a" label={m.compare} value={a.spec} options={options} onPick={(s) => router.push(compareHref(s, b.spec))} />
+        <Link className="af-crc-swap" href={compareHref(b.spec, a.spec)} aria-label={m.swapSides}>
           ⇄
         </Link>
-        <SidePicker id="af-crc-b" label="with" value={b.spec} options={options} onPick={(s) => router.push(compareHref(a.spec, s))} />
+        <SidePicker id="af-crc-b" label={m.compareWith} value={b.spec} options={options} onPick={(s) => router.push(compareHref(a.spec, s))} />
       </div>
 
-      {same ? <p className="af-crl-foot">Both sides are the same — pick something different to compare.</p> : null}
+      {same ? <p className="af-crl-foot">{m.sameSides}</p> : null}
 
       <div className="af-crx-tablewrap">
         <table className="af-crx-table af-crc-table">
           <caption className="af-crc-cap">
-            {a.label} compared with {b.label}
+            {m.comparedWith(nameA, nameB)}
           </caption>
           <thead>
             <tr>
-              <th scope="col">Measure</th>
-              <th scope="col">{a.label}</th>
-              <th scope="col">{b.label}</th>
+              <th scope="col">{m.colMeasure}</th>
+              <th scope="col">{nameA}</th>
+              <th scope="col">{nameB}</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.key}>
-                <th scope="row">{r.label}</th>
+                <th scope="row">{m[`row_${r.key}`]}</th>
                 <td data-better={r.better === 'a' ? '' : undefined}>{r.a}</td>
                 <td data-better={r.better === 'b' ? '' : undefined}>{r.b}</td>
               </tr>
@@ -107,10 +118,10 @@ export function CareerCompareView({ compare }: { compare: CareerCompare | null }
 
       <div className="af-crc-foot">
         <p className="af-crl-foot">
-          Highlighted cells lead on that measure. Points per game is only ranked when both sides are the same sport.
+          {m.compareFoot}
         </p>
         <button type="button" className="af-crl-chip" onClick={() => askChimmyAboutCareer(ask)}>
-          ✦ Ask Chimmy what explains the gap
+          ✦ {m.askGap}
         </button>
       </div>
     </div>

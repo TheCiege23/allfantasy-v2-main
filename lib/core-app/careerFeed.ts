@@ -1,4 +1,6 @@
 import { leagueSyncAttentionSignals } from '@/lib/decision-os/careerSignals'
+import { messagesFor, translateKnown } from '@/lib/i18n/messages'
+import { careerWireMessages } from './messages/careerWire'
 import { platformLabel, type CareerWireData, type WireChange } from './careerWireModel'
 
 /**
@@ -63,18 +65,20 @@ function rankMove(c: WireChange): number {
   return c.rank != null && c.previousRank != null ? c.previousRank - c.rank : 0
 }
 
-function resultItem(c: WireChange): CareerFeedItem | null {
+function resultItem(c: WireChange, m: typeof careerWireMessages.en): CareerFeedItem | null {
   const played = c.won + c.lost + c.tied > 0
   const move = rankMove(c)
   if (!played && move === 0) return null
 
   // The standings move is the headline when there is one: a loss that still climbed is good news.
   const bad = move < 0 || (move === 0 && c.lost > c.won)
+  const since = recordText(c.won, c.lost, c.tied)
   const parts: string[] = []
-  if (played) parts.push(`Went ${recordText(c.won, c.lost, c.tied)}`)
-  parts.push(`now ${recordText(c.wins, c.losses, c.ties)}`)
-  if (move !== 0) parts.push(`${move > 0 ? 'up' : 'down'} to #${c.rank} (was #${c.previousRank})`)
-  else if (c.rank != null) parts.push(`#${c.rank}`)
+  if (played) parts.push(m.went(since))
+  parts.push(m.nowRecord(recordText(c.wins, c.losses, c.ties)))
+  if (move !== 0 && c.rank != null && c.previousRank != null) {
+    parts.push(move > 0 ? m.upTo(c.rank, c.previousRank) : m.downTo(c.rank, c.previousRank))
+  } else if (c.rank != null) parts.push(m.atRank(c.rank))
 
   return {
     key: `result:${c.leagueId}`,
@@ -84,24 +88,25 @@ function resultItem(c: WireChange): CareerFeedItem | null {
     leagueName: c.leagueName,
     platform: platformLabel(c.platform),
     title:
-      move < 0
-        ? `Slipped to #${c.rank}`
-        : move > 0
-          ? `Climbed to #${c.rank}`
+      move < 0 && c.rank != null
+        ? m.slipped(c.rank)
+        : move > 0 && c.rank != null
+          ? m.climbed(c.rank)
           : c.won > c.lost
-            ? `Won ${recordText(c.won, c.lost, c.tied)}`
+            ? m.wonRecord(since)
             : c.lost > c.won
-              ? `Dropped ${recordText(c.won, c.lost, c.tied)}`
-              : `Went ${recordText(c.won, c.lost, c.tied)}`,
+              ? m.droppedRecord(since)
+              : m.went(since),
     detail: parts.join(', '),
     action: bad
-      ? { label: 'Set lineup', href: feedHref.myTeam(c.leagueId) }
-      : { label: 'Next matchup', href: feedHref.matchup(c.leagueId) },
+      ? { label: m.setLineup, href: feedHref.myTeam(c.leagueId) }
+      : { label: m.nextMatchup, href: feedHref.matchup(c.leagueId) },
     ask: c.ask,
   }
 }
 
-export function buildCareerFeed(input: { wire: CareerWireData; now: Date }): CareerFeedItem[] {
+export function buildCareerFeed(input: { wire: CareerWireData; now: Date }, language = 'en'): CareerFeedItem[] {
+  const m = messagesFor(careerWireMessages, language)
   const { wire, now } = input
   const byId = new Map(wire.leagues.map((l) => [l.leagueId, l]))
   const items: CareerFeedItem[] = []
@@ -116,15 +121,15 @@ export function buildCareerFeed(input: { wire: CareerWireData; now: Date }): Car
       leagueId: s.leagueId,
       leagueName: l.leagueName,
       platform: platformLabel(l.platform),
-      title: s.title,
-      detail: s.explanation,
-      action: { label: l.status === 'gone' ? 'Open Sync' : 'Re-sync', href: feedHref.sync(s.leagueId) },
+      title: translateKnown(careerWireMessages, s.title, language),
+      detail: translateKnown(careerWireMessages, s.explanation, language),
+      action: { label: l.status === 'gone' ? m.openSync : m.resync, href: feedHref.sync(s.leagueId) },
       ask: null,
     })
   }
 
   for (const c of wire.changes) {
-    const item = resultItem(c)
+    const item = resultItem(c, m)
     if (item) items.push(item)
   }
 

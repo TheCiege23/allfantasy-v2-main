@@ -1,6 +1,8 @@
 'use client'
 
 import type { CareerChimmyPrompt } from '@/lib/core-app/careerChimmy'
+import { careerAskMessages } from '@/lib/core-app/messages/careerAsks'
+import { useMessages } from '@/components/i18n/useMessages'
 import { COMMS_OPEN_EVENT, type CommsOpenDetail } from '@/components/core-app/comms/commsEvents'
 import { haptic } from '@/lib/platform/haptics'
 
@@ -21,20 +23,22 @@ export function askChimmyAboutCareer(ask: string, leagueId?: string) {
 export function CareerAskChimmy({
   prompts,
   leagueId,
-  title = 'Ask Chimmy about your career',
+  title,
 }: {
   prompts: CareerChimmyPrompt[]
   leagueId?: string
   title?: string
 }) {
+  const m = useMessages(careerAskMessages)
   if (prompts.length === 0) return null
+  const heading = title ?? m.title
   return (
-    <section className="af-crl-ask" aria-label={title}>
+    <section className="af-crl-ask" aria-label={heading}>
       <p className="af-crl-head">
         <span className="af-crl-mark" aria-hidden>
           ✦
         </span>
-        {title}
+        {heading}
       </p>
       <div className="af-crl-chips">
         {prompts.map((p) => (

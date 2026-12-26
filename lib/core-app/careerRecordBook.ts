@@ -1,4 +1,7 @@
+import { getIntlLocale } from '@/lib/i18n/constants'
+import { messagesFor, translateKnown } from '@/lib/i18n/messages'
 import { recordLine, type CareerRow } from './careerModel'
+import { careerRecordBookMessages } from './messages/careerRecordBook'
 
 /**
  * The career record book — the pure half.
@@ -19,14 +22,19 @@ import { recordLine, type CareerRow } from './careerModel'
 
 type CareerRecordSection = 'scoring' | 'streaks' | 'seasons' | 'trades' | 'drafts' | 'rivalries'
 
-export const RECORD_SECTIONS: Array<{ key: CareerRecordSection; label: string }> = [
-  { key: 'scoring', label: 'Scoring' },
-  { key: 'streaks', label: 'Streaks' },
-  { key: 'seasons', label: 'Seasons' },
-  { key: 'trades', label: 'Trades' },
-  { key: 'drafts', label: 'Drafts' },
-  { key: 'rivalries', label: 'Rivalries' },
-]
+const en = careerRecordBookMessages.en
+
+export function recordSections(language = 'en'): Array<{ key: CareerRecordSection; label: string }> {
+  const m = messagesFor(careerRecordBookMessages, language)
+  return [
+    { key: 'scoring', label: m.sectionScoring },
+    { key: 'streaks', label: m.sectionStreaks },
+    { key: 'seasons', label: m.sectionSeasons },
+    { key: 'trades', label: m.sectionTrades },
+    { key: 'drafts', label: m.sectionDrafts },
+    { key: 'rivalries', label: m.sectionRivalries },
+  ]
+}
 
 export type CareerRecord = {
   key: string
@@ -111,27 +119,27 @@ function rivalRecord(r: Pick<CareerRival, 'wins' | 'losses' | 'ties'>): string {
 export function weeklyRecords(games: CareerGame[]): { records: CareerRecord[]; rivals: CareerRival[] } {
   const records: CareerRecord[] = []
   if (games.length === 0) return { records, rivals: [] }
-  const where = (g: CareerGame) => `${g.leagueName} · week ${g.week}, ${g.season}`
+  const where = (g: CareerGame) => en.weekOf(g.leagueName, g.week, g.season)
 
   const high = games.reduce((a, b) => (b.myScore > a.myScore ? b : a))
   const low = games.reduce((a, b) => (b.myScore < a.myScore ? b : a))
-  records.push({ key: 'high-week', section: 'scoring', label: 'Highest single week', value: fmt(high.myScore), context: where(high), tone: 'accent' })
-  records.push({ key: 'low-week', section: 'scoring', label: 'Lowest single week', value: fmt(low.myScore), context: where(low), tone: 'bad' })
+  records.push({ key: 'high-week', section: 'scoring', label: en['high-week'], value: fmt(high.myScore), context: where(high), tone: 'accent' })
+  records.push({ key: 'low-week', section: 'scoring', label: en['low-week'], value: fmt(low.myScore), context: where(low), tone: 'bad' })
 
   const wins = games.filter((g) => g.result === 'W')
   if (wins.length > 0) {
     const margin = (g: CareerGame) => g.myScore - g.oppScore
     const blowout = wins.reduce((a, b) => (margin(b) > margin(a) ? b : a))
     const closest = wins.reduce((a, b) => (margin(b) < margin(a) ? b : a))
-    records.push({ key: 'blowout', section: 'scoring', label: 'Biggest blowout', value: `+${fmt(margin(blowout))}`, context: where(blowout), tone: 'good' })
-    records.push({ key: 'closest', section: 'scoring', label: 'Closest win', value: `+${fmt(Math.max(0, margin(closest)))}`, context: where(closest), tone: 'good' })
+    records.push({ key: 'blowout', section: 'scoring', label: en.blowout, value: `+${fmt(margin(blowout))}`, context: where(blowout), tone: 'good' })
+    records.push({ key: 'closest', section: 'scoring', label: en.closest, value: `+${fmt(Math.max(0, margin(closest)))}`, context: where(closest), tone: 'good' })
   }
 
   const losses = games.filter((g) => g.result === 'L')
   if (losses.length > 0) {
     const deficit = (g: CareerGame) => g.oppScore - g.myScore
     const worst = losses.reduce((a, b) => (deficit(b) > deficit(a) ? b : a))
-    records.push({ key: 'worst-loss', section: 'scoring', label: 'Heaviest defeat', value: `−${fmt(Math.max(0, deficit(worst)))}`, context: where(worst), tone: 'bad' })
+    records.push({ key: 'worst-loss', section: 'scoring', label: en['worst-loss'], value: `−${fmt(Math.max(0, deficit(worst)))}`, context: where(worst), tone: 'bad' })
   }
 
   const bySeries = new Map<string, CareerGame[]>()
@@ -172,10 +180,10 @@ export function weeklyRecords(games: CareerGame[]): { records: CareerRecord[]; r
    * same question, and the page showed both side by side.
    */
   if (bestWin.len > 0) {
-    records.push({ key: 'win-streak', section: 'streaks', label: 'Longest win streak', value: `${bestWin.len} gms`, context: `${bestWin.name} · ${bestWin.season}`, tone: 'good' })
+    records.push({ key: 'win-streak', section: 'streaks', label: en['win-streak'], value: en.gamesValue(bestWin.len), context: `${bestWin.name} · ${bestWin.season}`, tone: 'good' })
   }
   if (bestLoss.len > 0) {
-    records.push({ key: 'loss-streak', section: 'streaks', label: 'Longest losing streak', value: `${bestLoss.len} gms`, context: `${bestLoss.name} · ${bestLoss.season}`, tone: 'bad' })
+    records.push({ key: 'loss-streak', section: 'streaks', label: en['loss-streak'], value: en.gamesValue(bestLoss.len), context: `${bestLoss.name} · ${bestLoss.season}`, tone: 'bad' })
   }
 
   const rivals = buildRivals(games)
@@ -200,7 +208,7 @@ export function buildRivals(games: CareerGame[]): CareerRival[] {
     if (!r) {
       r = {
         key: g.oppKey,
-        name: g.oppName ?? 'Unnamed manager',
+        name: g.oppName ?? en.unnamedManager,
         meetings: 0,
         wins: 0,
         losses: 0,
@@ -247,8 +255,8 @@ function rivalryRecords(rivals: CareerRival[]): CareerRecord[] {
   out.push({
     key: 'rival-most',
     section: 'rivalries',
-    label: 'Most-played opponent',
-    value: `${most.meetings} gms`,
+    label: en['rival-most'],
+    value: en.gamesValue(most.meetings),
     context: `${most.name} · ${rivalRecord(most)} · ${most.leagues.slice(0, 2).join(', ')}${most.leagues.length > 2 ? ` +${most.leagues.length - 2}` : ''}`,
     tone: 'accent',
   })
@@ -260,28 +268,69 @@ function rivalryRecords(rivals: CareerRival[]): CareerRecord[] {
   out.push({
     key: 'rival-best',
     section: 'rivalries',
-    label: 'Best record vs one opponent',
+    label: en['rival-best'],
     value: rivalRecord(best),
-    context: `${best.name} · ${best.meetings} meetings`,
+    context: en.meetings(best.name, best.meetings),
     tone: 'good',
   })
   if (worst.key !== best.key && pct(worst) < pct(best)) {
     out.push({
       key: 'rival-worst',
       section: 'rivalries',
-      label: 'Toughest opponent',
+      label: en['rival-worst'],
       value: rivalRecord(worst),
-      context: `${worst.name} · ${worst.meetings} meetings`,
+      context: en.meetings(worst.name, worst.meetings),
       tone: 'bad',
     })
   }
   return out
 }
 
+/**
+ * The stored weekly half of the record book in the reader's language.
+ *
+ * ⚠ REBUILT FROM EACH RECORD'S `key`, NOT TRANSLATED AS PROSE. `careerRecordsSummary` keeps the
+ * finished English lines, so only the parts this file wrote are swapped: league and manager names
+ * pass through. A line that does not have the expected shape is shown as stored.
+ */
+export function weeklyRecordsIn(data: CareerRecordsData, language: string): CareerRecordsData {
+  const m = messagesFor(careerRecordBookMessages, language)
+  if (m === en) return data
+  const manager = (name: string) => (name === en.unnamedManager ? m.unnamedManager : name)
+  const context = (r: CareerRecord): string => {
+    const week = /^([\s\S]*) · week (\d+), (\d{4})$/.exec(r.context)
+    if (week) return m.weekOf(week[1], Number(week[2]), Number(week[3]))
+    const met = /^([\s\S]*) · (\d+) meetings$/.exec(r.context)
+    if (met) return m.meetings(manager(met[1]), Number(met[2]))
+    return r.key === 'rival-most' && r.context.startsWith(`${en.unnamedManager} · `)
+      ? `${m.unnamedManager}${r.context.slice(en.unnamedManager.length)}`
+      : r.context
+  }
+  const label = (r: CareerRecord): string => translateKnown(careerRecordBookMessages, r.label, language)
+  return {
+    ...data,
+    records: data.records.map((r) => {
+      const played = /^(\d+) gms$/.exec(r.value)
+      return { ...r, label: label(r), value: played ? m.gamesValue(Number(played[1])) : r.value, context: context(r) }
+    }),
+    rivals: data.rivals.map((r) => ({ ...r, name: manager(r.name) })),
+    missing: missingRecordsIn(data.missing, language),
+  }
+}
+
+export function missingRecordsIn(missing: CareerRecordsData['missing'], language: string): CareerRecordsData['missing'] {
+  return missing.map((x) => ({
+    ...x,
+    label: translateKnown(careerRecordBookMessages, x.label, language),
+    reason: translateKnown(careerRecordBookMessages, x.reason, language),
+  }))
+}
+
 /* ─────────────────────────── season records ─────────────────────────── */
 
 /** Records from the league-season rows — the only source that reaches back to 2019. */
-export function seasonRecords(rows: CareerRow[]): CareerRecord[] {
+export function seasonRecords(rows: CareerRow[], language = 'en'): CareerRecord[] {
+  const m = messagesFor(careerRecordBookMessages, language)
   const out: CareerRecord[] = []
   const counted = rows.filter((r) => r.counted && r.wins + r.losses + r.ties > 0)
   if (counted.length === 0) return out
@@ -295,9 +344,9 @@ export function seasonRecords(rows: CareerRow[]): CareerRecord[] {
     out.push({
       key: 'best-record',
       section: 'seasons',
-      label: 'Best regular season',
+      label: m['best-record'],
       value: recordLine(best.wins, best.losses, best.ties) ?? '—',
-      context: `${label(best)}${best.isChampion ? ' · champion' : ''}`,
+      context: `${label(best)}${best.isChampion ? ` · ${m.champion}` : ''}`,
       tone: 'good',
     })
   }
@@ -308,9 +357,9 @@ export function seasonRecords(rows: CareerRow[]): CareerRecord[] {
     out.push({
       key: 'most-points-season',
       section: 'seasons',
-      label: 'Most points in a season',
-      value: (most.pointsFor as number).toLocaleString('en-US', { maximumFractionDigits: 1 }),
-      context: `${label(most)} · ${games(most)} games`,
+      label: m['most-points-season'],
+      value: (most.pointsFor as number).toLocaleString(getIntlLocale(language), { maximumFractionDigits: 1 }),
+      context: `${label(most)} · ${m.games(games(most))}`,
       tone: 'accent',
     })
     const ppgEligible = withPoints.filter((r) => games(r) >= 6)
@@ -320,7 +369,7 @@ export function seasonRecords(rows: CareerRow[]): CareerRecord[] {
       out.push({
         key: 'best-ppg',
         section: 'seasons',
-        label: 'Best points per game',
+        label: m['best-ppg'],
         value: fmt(ppg(top)),
         context: label(top),
         tone: 'accent',
@@ -360,7 +409,7 @@ export function seasonRecords(rows: CareerRow[]): CareerRecord[] {
     out.push({
       key: 'league-titles',
       section: 'seasons',
-      label: 'Most titles in one league',
+      label: m['league-titles'],
       value: String(mostTitles.titles),
       context: `${mostTitles.name} · ${mostTitles.seasons.join(', ')}`,
       tone: 'warn',
@@ -370,8 +419,8 @@ export function seasonRecords(rows: CareerRow[]): CareerRecord[] {
     out.push({
       key: 'title-streak',
       section: 'streaks',
-      label: 'Consecutive titles',
-      value: `${titleRun.len} in a row`,
+      label: m['title-streak'],
+      value: m.inARow(titleRun.len),
       context: `${titleRun.name} · ${titleRun.end - titleRun.len + 1}–${titleRun.end}`,
       tone: 'warn',
     })
@@ -380,8 +429,8 @@ export function seasonRecords(rows: CareerRow[]): CareerRecord[] {
     out.push({
       key: 'playoff-streak',
       section: 'streaks',
-      label: 'Consecutive playoff berths',
-      value: `${playoffRun.len} seasons`,
+      label: m['playoff-streak'],
+      value: m.seasons(playoffRun.len),
       context: `${playoffRun.name} · ${playoffRun.end - playoffRun.len + 1}–${playoffRun.end}`,
       tone: 'good',
     })
@@ -394,7 +443,7 @@ export function seasonRecords(rows: CareerRow[]): CareerRecord[] {
     out.push({
       key: 'busiest-year',
       section: 'seasons',
-      label: 'Most leagues finished in a year',
+      label: m['busiest-year'],
       value: String(busiest[1]),
       context: `${busiest[0]}`,
       tone: 'accent',
@@ -421,7 +470,8 @@ export type GradedTradeFact = {
 
 type TradeCountFact = { season: number; leagueKey: string | null; count: number; maxAssets: number }
 
-export function tradeRecords(counts: TradeCountFact[], graded: GradedTradeFact[]): CareerRecord[] {
+export function tradeRecords(counts: TradeCountFact[], graded: GradedTradeFact[], language = 'en'): CareerRecord[] {
+  const m = messagesFor(careerRecordBookMessages, language)
   const out: CareerRecord[] = []
   if (counts.length > 0) {
     const bySeason = new Map<number, number>()
@@ -430,9 +480,9 @@ export function tradeRecords(counts: TradeCountFact[], graded: GradedTradeFact[]
     out.push({
       key: 'trades-season',
       section: 'trades',
-      label: 'Most trades in a season',
+      label: m['trades-season'],
       value: String(top[1]),
-      context: `${top[0]} · across your leagues`,
+      context: m.acrossLeagues(top[0]),
       tone: 'warn',
     })
     const biggest = counts.reduce((a, b) => (b.maxAssets > a.maxAssets ? b : a))
@@ -440,9 +490,9 @@ export function tradeRecords(counts: TradeCountFact[], graded: GradedTradeFact[]
       out.push({
         key: 'trade-size',
         section: 'trades',
-        label: 'Biggest trade by pieces moved',
-        value: `${biggest.maxAssets} assets`,
-        context: `${biggest.season}${biggest.leagueKey ? '' : ' · league not on file'}`,
+        label: m['trade-size'],
+        value: m.assets(biggest.maxAssets),
+        context: `${biggest.season}${biggest.leagueKey ? '' : ` · ${m.leagueNotOnFile}`}`,
         tone: 'accent',
       })
     }
@@ -453,18 +503,18 @@ export function tradeRecords(counts: TradeCountFact[], graded: GradedTradeFact[]
     out.push({
       key: 'trade-best',
       section: 'trades',
-      label: 'Best trade',
-      value: `${best.net >= 0 ? '+' : ''}${Math.round(best.net)} pts`,
-      context: `${best.leagueName} · ${best.season} · got ${best.received.slice(0, 2).join(', ') || 'picks'} · now ${best.currentGrade}`,
+      label: m['trade-best'],
+      value: m.points(`${best.net >= 0 ? '+' : ''}${Math.round(best.net)}`),
+      context: `${best.leagueName} · ${best.season} · ${m.got(best.received.slice(0, 2).join(', ') || m.picksWord)} · ${m.nowGrade(best.currentGrade)}`,
       tone: 'good',
     })
     if (worst.id !== best.id && worst.net < 0) {
       out.push({
         key: 'trade-worst',
         section: 'trades',
-        label: 'Trade that hurt most',
-        value: `${Math.round(worst.net)} pts`,
-        context: `${worst.leagueName} · ${worst.season} · gave ${worst.sent.slice(0, 2).join(', ') || 'picks'} · now ${worst.currentGrade}`,
+        label: m['trade-worst'],
+        value: m.points(String(Math.round(worst.net))),
+        context: `${worst.leagueName} · ${worst.season} · ${m.gave(worst.sent.slice(0, 2).join(', ') || m.picksWord)} · ${m.nowGrade(worst.currentGrade)}`,
         tone: 'bad',
       })
     }
@@ -492,16 +542,22 @@ export type DraftStealFact = {
   valueOver: number
 }
 
-export function draftRecords(cards: DraftCardFact[], steals: DraftStealFact[], picksOnFile: number): CareerRecord[] {
+export function draftRecords(
+  cards: DraftCardFact[],
+  steals: DraftStealFact[],
+  picksOnFile: number,
+  language = 'en',
+): CareerRecord[] {
+  const m = messagesFor(careerRecordBookMessages, language)
   const out: CareerRecord[] = []
   if (cards.length > 0) {
     const best = cards.reduce((a, b) => (b.score > a.score ? b : a))
     out.push({
       key: 'draft-best',
       section: 'drafts',
-      label: 'Best draft',
+      label: m['draft-best'],
       value: best.grade,
-      context: `${best.leagueName} · ${best.season} · ${best.picks} picks graded`,
+      context: `${best.leagueName} · ${best.season} · ${m.picksGraded(best.picks)}`,
       tone: 'good',
     })
     const worst = cards.reduce((a, b) => (b.score < a.score ? b : a))
@@ -509,7 +565,7 @@ export function draftRecords(cards: DraftCardFact[], steals: DraftStealFact[], p
       out.push({
         key: 'draft-worst',
         section: 'drafts',
-        label: 'Toughest draft',
+        label: m['draft-worst'],
         value: worst.grade,
         context: `${worst.leagueName} · ${worst.season}`,
         tone: 'bad',
@@ -521,9 +577,9 @@ export function draftRecords(cards: DraftCardFact[], steals: DraftStealFact[], p
     out.push({
       key: 'draft-steal',
       section: 'drafts',
-      label: 'Best value pick',
+      label: m['draft-steal'],
       value: `+${Math.round(steal.valueOver)}`,
-      context: `${steal.playerName} · round ${steal.round}, pick ${steal.pickNo} · ${steal.leagueName} ${steal.season}`,
+      context: `${steal.playerName} · ${m.roundPick(steal.round, steal.pickNo)} · ${steal.leagueName} ${steal.season}`,
       tone: 'good',
     })
   }
@@ -531,9 +587,9 @@ export function draftRecords(cards: DraftCardFact[], steals: DraftStealFact[], p
     out.push({
       key: 'draft-picks',
       section: 'drafts',
-      label: 'Draft picks on file',
-      value: picksOnFile.toLocaleString('en-US'),
-      context: 'every pick your teams made in drafts we have imported',
+      label: m['draft-picks'],
+      value: m.picksOnFile(picksOnFile),
+      context: m.picksOnFileNote,
       tone: 'accent',
     })
   }
