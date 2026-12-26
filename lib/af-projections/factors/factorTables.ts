@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@prisma/client'
+import type { PlayerGameStat, PrismaClient } from '@prisma/client'
 
 import { applyLearnedFactors, type FactorLevels, type LearnedFactorLevel } from './factorLearner'
 import { situationOf, usageOf, type GameLine } from './factorObservations'
@@ -72,6 +72,11 @@ export function factorReason(l: LearnedFactorLevel): string {
 
 export type FactorAdjustment = { multiplier: number; reasons: string[]; levels: FactorLevels }
 
+/** What the adjustments read off one stored game line. */
+export type FactorGameLineRow = Pick<PlayerGameStat, 'playerId' | 'gameId' | 'providerGameId' | 'gameDate' | 'season' | 'weekOrRound' | 'team' | 'fantasyPoints'> & {
+  normalizedStatMap: unknown
+}
+
 /**
  * Each player's adjustment for his next game, from his recent stored lines. `next.drop` removes factors the caller
  * cannot know for this period (rest and opponent when a week holds several games). Players with too few recent games
@@ -84,6 +89,8 @@ export async function liveFactorAdjustments(
     table: StoredFactorTable | null
     players: ReadonlyArray<{ key: string; gameLogId: string; next: { atMs: number; opponent?: string | null; drop?: ReadonlyArray<keyof FactorLevels>; context?: GameContextLevels } }>
     now?: Date
+    /** A caller's own, lighter read of the same lines (`nflFactorGameLines.ts`); the whole rows are read without one. */
+    readLines?: (gameLogIds: readonly string[], now: Date) => Promise<FactorGameLineRow[]>
   },
 ): Promise<Map<string, FactorAdjustment>> {
   const out = new Map<string, FactorAdjustment>()
@@ -92,12 +99,12 @@ export async function liveFactorAdjustments(
   const sport = args.sport.toUpperCase()
   const now = args.now ?? new Date()
   const ids = [...new Set(args.players.map((p) => p.gameLogId))]
-  const rows = await db.playerGameStat
+  const wholeRows = (): Promise<FactorGameLineRow[]> => db.playerGameStat
     .findMany({
       where: { playerId: { in: ids }, sportType: { in: [sport, sport.toLowerCase()] }, OR: [{ gameDate: { gte: new Date(now.getTime() - 120 * 86_400_000) } }, { gameDate: null, season: { gte: now.getUTCFullYear() - 1 } }] },
       select: { playerId: true, gameId: true, providerGameId: true, gameDate: true, season: true, weekOrRound: true, team: true, fantasyPoints: true, normalizedStatMap: true },
     })
-    .catch(() => [])
+  const rows = await (args.readLines ? args.readLines(ids, now) : wholeRows()).catch(() => [])
   const byPlayer = new Map<string, GameLine[]>()
   for (const r of rows) {
     const map = r.normalizedStatMap as { scored?: unknown } | null

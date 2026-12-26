@@ -270,6 +270,13 @@ export async function loadLeaguePlayerMetrics(args: {
   if (!league || !isSupportedSport(league.sport) || !league.season) return null
   const { id: leagueId, sport, season } = league
   const now = args.now ?? new Date()
+  /*
+   * The NFL week is one shared read every league waits for, and it needs only the season and the week. Started here,
+   * beside this league's own reads, instead of after the last of them (2026-12-26). A failure is still thrown below,
+   * where it is awaited.
+   */
+  const nflWeekRead = sport === 'NFL' && args.week != null ? loadAfNflWeek({ season: String(season), week: args.week }) : null
+  nflWeekRead?.catch(() => undefined)
   const projectionOnly = isFantraxCampusProjectionLeague(sport, league)
   const includePlayerPool = Boolean(args.includePlayerPool && sport === 'NBA' && projectionOnly)
   const boardForLeague = async () => {
@@ -380,7 +387,7 @@ export async function loadLeaguePlayerMetrics(args: {
   const replacements = college
     ? await college.replacementFor([...new Set(selected.map((row) => row.position))])
     : null
-  const nflWeek = sport === 'NFL' && week != null ? await loadAfNflWeek({ season: String(season), week }) : null
+  const nflWeek = sport === 'NFL' && week != null ? await (nflWeekRead ?? loadAfNflWeek({ season: String(season), week })) : null
   const nflScoring = sport === 'NFL' ? extractScoringSettings(league.settings) : null
   const idColumn = leagueIdColumn(league.platform, sport)
   const classYears = college && isDynastyLeagueType(league.leagueType)
