@@ -130,7 +130,54 @@ SPORTS = {
     },
 }
 
-if film == "survivor":
+sport = film.removesuffix("-tile")  # a tile plays its film without the words, to the same sound
+if sport in SPORTS:
+    song = SPORTS[sport]
+    beds([(scene, chord, bright) for scene, chord, bright in zip(("welcome", "draft", "play", "title"), song["chords"], (1000, 1100, 1200, 1700))], 0.34)
+    welcome, draft, play, title, step = cut["welcome"], cut["draft"], cut["play"], cut["title"], song["step"]
+    # 1. The lights go on, one bank at a time, and there he is.
+    m.add(0, crowd(draft + 0.3, cut["wake"]), 0.32, 0, 0.3)
+    for i, at in enumerate(cut["lights"]):
+        m.add(at, clunk(), 0.62, -0.6 + 0.4 * i, 0.5)
+    m.add(cut["wake"], drum(1.25), 0.95, 0, 0.4)
+    m.add(cut["wake"], brass(song["hits"][0], 1.5), 0.78, 0, 0.45)
+    m.add(1.24, drum(), 0.7, 0, 0.4)
+    drums(sport, 1.24, draft - 0.1, step, 0.4)
+    # 2. Six picks, one step higher each time.
+    last = draft + cut["card"] + 5 * cut["each"]
+    drums(sport, draft + 0.06, last - 0.05, step, 0.3)
+    for i, note in enumerate(song["climb"]):
+        at = draft + cut["card"] + i * cut["each"]
+        m.add(at, drum(0.7), 0.55, 0, 0.3)
+        m.add(at, clap(0.8), 0.32, -0.4 + 0.4 * (i % 3), 0.3)
+        m.add(at, bell(note), 0.16, -0.4 + 0.4 * (i % 3), 0.6)
+    m.add(last + 0.12, brass(song["hits"][1], 1.2), 0.66, 0, 0.45)
+    chord_run(m, last + 0.16, song["climb"][2:], 0.11, 0.06)
+    # 3. The shot. The music holds its breath until it lands.
+    shot, hit = play + cut["shot"], play + cut["hit"]
+    m.add(play, crowd(title - play + 0.3, cut["hit"] + 0.05), 0.62, 0, 0.3)
+    m.add(shot, log_drum(118, 1.3), 0.8, 0, 0.3)
+    m.add(shot, clap(1.2), 0.45, 0, 0.3)
+    m.add(shot + 0.05, sweep(hit - shot - 0.05), 0.3, 0.2, 0.3)
+    if sport == "hockey":
+        m.add(hit, goal_horn(1.7), 0.42, 0, 0.5)
+        for i, chord in enumerate((["D4", "F#4"], ["D4", "F#4"], ["G4", "B4"], ["A4", "D5"])):
+            m.add(hit + 0.62 + i * 0.224, organ(chord, 0.19 if i < 3 else 0.7), 0.24, 0.3, 0.6)
+    elif sport == "soccer":
+        m.add(hit, highpass(rng.standard_normal(int(0.4 * SR)), 1800) * np.exp(-t_(0.4) * 12), 0.4, 0.3, 0.4)
+    else:
+        m.add(hit + 0.02, highpass(lowpass(rng.standard_normal(int(0.34 * SR)), 7500), 2200) * np.sin(np.pi * t_(0.34) / 0.34) ** 1.4, 0.7, 0, 0.35)
+    m.add(hit, drum(1.25), 0.95, 0, 0.45)
+    m.add(hit, brass(song["hits"][0], 1.3), 0.7, 0, 0.45)
+    drums(sport, hit + 4 * step, title - 0.1, step, 0.38)
+    # 4. The cup.
+    m.add(title, crowd(cut["end"] - title, 0.3), 0.42, 0, 0.3)
+    m.add(title + 0.12, drum(1.3), 0.95, 0, 0.5)
+    m.add(title + 0.12, brass(song["hits"][2], 2.5), 0.95, 0, 0.5)
+    m.add(title + 0.36, drum(), 0.75, 0, 0.4)
+    chord_run(m, title + 0.5, song["climb"], 0.12, 0.09)
+    drums(sport, title + 0.36 + 4 * step, cut["end"] - 0.7, step, 0.32)
+elif film == "survivor":
     beds([
         ("island", ["D2", "A2", "D3", "F3"], 900), ("tribe", ["D2", "A2", "D3", "E3"], 1100), ("council", ["C#2", "G2", "C#3", "E3"], 700),
         ("merge", ["A#1", "F2", "A#2", "D3"], 1300), ("survive", ["D2", "A2", "D3", "F3", "A3"], 1500),
@@ -171,7 +218,7 @@ if film == "survivor":
     m.add(e + 0.12, brass(["D3", "A3", "D4", "F4", "A4"], 2.3), 0.9, 0, 0.5)
     m.add(e + 0.36, drum(), 0.75, 0, 0.4)
     groove(e + 0.75, cut["end"] - 0.55, 0.155, 0.36)
-elif film == "dynasty":
+else:
     beds([
         ("welcome", ["D2", "A2", "D3", "F#3"], 1100), ("keep", ["B1", "F#2", "B2", "D3"], 1000), ("rookies", ["G1", "D2", "G2", "B2"], 1300),
         ("trade", ["A1", "E2", "A2", "C#3"], 1200), ("build", ["D2", "A2", "D3", "F#3", "A3"], 1700),
@@ -207,52 +254,6 @@ elif film == "dynasty":
     m.add(b + 0.36, drum(), 0.75, 0, 0.4)
     chord_run(m, b + 0.5, ["D5", "F#5", "A5", "D6", "F#6"], 0.13, 0.1)
     m.add(b + 1.5, drum(0.9), 0.6, 0, 0.5)
-else:
-    song = SPORTS[film]
-    beds([(scene, chord, bright) for scene, chord, bright in zip(("welcome", "draft", "play", "title"), song["chords"], (1000, 1100, 1200, 1700))], 0.34)
-    welcome, draft, play, title, step = cut["welcome"], cut["draft"], cut["play"], cut["title"], song["step"]
-    # 1. The lights go on, one bank at a time, and there he is.
-    m.add(0, crowd(draft + 0.3, cut["wake"]), 0.32, 0, 0.3)
-    for i, at in enumerate(cut["lights"]):
-        m.add(at, clunk(), 0.62, -0.6 + 0.4 * i, 0.5)
-    m.add(cut["wake"], drum(1.25), 0.95, 0, 0.4)
-    m.add(cut["wake"], brass(song["hits"][0], 1.5), 0.78, 0, 0.45)
-    m.add(1.24, drum(), 0.7, 0, 0.4)
-    drums(film, 1.24, draft - 0.1, step, 0.4)
-    # 2. Six picks, one step higher each time.
-    last = draft + cut["card"] + 5 * cut["each"]
-    drums(film, draft + 0.06, last - 0.05, step, 0.3)
-    for i, note in enumerate(song["climb"]):
-        at = draft + cut["card"] + i * cut["each"]
-        m.add(at, drum(0.7), 0.55, 0, 0.3)
-        m.add(at, clap(0.8), 0.32, -0.4 + 0.4 * (i % 3), 0.3)
-        m.add(at, bell(note), 0.16, -0.4 + 0.4 * (i % 3), 0.6)
-    m.add(last + 0.12, brass(song["hits"][1], 1.2), 0.66, 0, 0.45)
-    chord_run(m, last + 0.16, song["climb"][2:], 0.11, 0.06)
-    # 3. The shot. The music holds its breath until it lands.
-    shot, hit = play + cut["shot"], play + cut["hit"]
-    m.add(play, crowd(title - play + 0.3, cut["hit"] + 0.05), 0.62, 0, 0.3)
-    m.add(shot, log_drum(118, 1.3), 0.8, 0, 0.3)
-    m.add(shot, clap(1.2), 0.45, 0, 0.3)
-    m.add(shot + 0.05, sweep(hit - shot - 0.05), 0.3, 0.2, 0.3)
-    if film == "hockey":
-        m.add(hit, goal_horn(1.7), 0.42, 0, 0.5)
-        for i, chord in enumerate((["D4", "F#4"], ["D4", "F#4"], ["G4", "B4"], ["A4", "D5"])):
-            m.add(hit + 0.62 + i * 0.224, organ(chord, 0.19 if i < 3 else 0.7), 0.24, 0.3, 0.6)
-    elif film == "soccer":
-        m.add(hit, highpass(rng.standard_normal(int(0.4 * SR)), 1800) * np.exp(-t_(0.4) * 12), 0.4, 0.3, 0.4)
-    else:
-        m.add(hit + 0.02, highpass(lowpass(rng.standard_normal(int(0.34 * SR)), 7500), 2200) * np.sin(np.pi * t_(0.34) / 0.34) ** 1.4, 0.7, 0, 0.35)
-    m.add(hit, drum(1.25), 0.95, 0, 0.45)
-    m.add(hit, brass(song["hits"][0], 1.3), 0.7, 0, 0.45)
-    drums(film, hit + 4 * step, title - 0.1, step, 0.38)
-    # 4. The cup.
-    m.add(title, crowd(cut["end"] - title, 0.3), 0.42, 0, 0.3)
-    m.add(title + 0.12, drum(1.3), 0.95, 0, 0.5)
-    m.add(title + 0.12, brass(song["hits"][2], 2.5), 0.95, 0, 0.5)
-    m.add(title + 0.36, drum(), 0.75, 0, 0.4)
-    chord_run(m, title + 0.5, song["climb"], 0.12, 0.09)
-    drums(film, title + 0.36 + 4 * step, cut["end"] - 0.7, step, 0.32)
 
 x = m.render()
 fade = int(0.5 * SR)

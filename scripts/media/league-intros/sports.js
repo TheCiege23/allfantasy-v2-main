@@ -267,11 +267,11 @@ function confetti(t, k) {
 /**
  * The film itself. look: the sport's colours and pieces. say: the words of each scene, as (t) => { ... }. shoot(t, cut)
  * paints the shot. cut.card and cut.each time the picks, cut.shot and cut.hit the shot, all from their scene's start.
- * Opened as /?wordless it leaves the words and the signature out, for a place that puts words of its own on top.
+ * A film named -tile leaves the words and the signature out: the create page's tile puts words of its own on top.
  */
 function sportFilm({ cut, look, say, shoot }) {
   LOOK = look
-  const wordless = location.search === '?wordless', sign = wordless ? () => {} : signature
+  const wordless = new URLSearchParams(location.search).get('film')?.endsWith('-tile'), sign = wordless ? () => {} : signature
   if (wordless) say = { welcome() {}, draft() {}, play() {}, title() {} }
   const lights = cut.lights
   film({
