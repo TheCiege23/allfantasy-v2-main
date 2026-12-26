@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   upsertWaiverSettings: vi.fn(),
   refreshNextRun: vi.fn(),
   derivedSync: vi.fn(),
+  publish: vi.fn(),
   hasAccess: true,
 }))
 
@@ -26,7 +27,7 @@ vi.mock('@/lib/league/commissioner-settings-derived-sync', () => ({ syncCommissi
 vi.mock('@/server/services/commissionerService', () => ({ assertSettingsEditAllowed: vi.fn() }))
 vi.mock('@/server/services/auditService', () => ({ logAction: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('@/lib/analytics/recordAnalyticsEvent', () => ({ recordProductEvent: vi.fn() }))
-vi.mock('@/lib/league-events/publisher', () => ({ publishLeagueFanoutEvent: vi.fn() }))
+vi.mock('@/lib/league-events/publisher', () => ({ publishLeagueFanoutEvent: m.publish }))
 vi.mock('@/lib/league/structuralSettingsLock', () => ({ structuralPatchRefusal: vi.fn().mockResolvedValue(null) }))
 vi.mock('@/lib/waiver-wire/settings-service', () => ({ upsertLeagueWaiverSettings: m.upsertWaiverSettings }))
 vi.mock('@/lib/waiver-wire/waiver-state-service', () => ({ refreshLeagueWaiverNextRunAt: m.refreshNextRun }))
@@ -51,7 +52,7 @@ beforeEach(() => {
   platform = 'manual'
   settingsInDb = { af_waiver_extras: { kept: true } }
   const leagueRow = {
-    id: 'L', get platform() { return platform }, leagueSize: 12, timezone: 'UTC', teams: [], leagueSettings: null,
+    id: 'L', name: 'Kingdom North', get platform() { return platform }, leagueSize: 12, timezone: 'UTC', teams: [], leagueSettings: null,
     get settings() { return settingsInDb },
   }
   m.prisma.league.findFirst.mockImplementation(async () => leagueRow)
@@ -117,5 +118,37 @@ describe('the league skin through executeLeagueSettingsPatch', () => {
     const res = await executeLeagueSettingsPatch('u', { leagueId: 'L', settingsMerge: { [KEY]: 'cyberpunk' } }, { section: 'general' })
     expect(res.status).toBe(400)
     expect(m.prisma.league.update).not.toHaveBeenCalled()
+  })
+})
+
+/** What one save told the league: the event it published, once its publisher has loaded. */
+async function announced(save: Promise<Response>) {
+  m.publish.mockClear()
+  expect((await save).status).toBe(200)
+  await vi.waitFor(() => expect(m.publish).toHaveBeenCalledTimes(1))
+  return m.publish.mock.calls[0]![0] as { eventType: string; visibility: string; skipNotifications?: boolean; meta: { updatedFields: string[] } }
+}
+
+describe('who hears about a league skin', () => {
+  // The picker saves on every tap, so an alert each time reached every member's inbox, phone and email per skin tried.
+  it.each(['allfantasy', 'sleeper', 'yahoo'])('picking one, and going back to Standard, alerts nobody (%s league)', async (from) => {
+    platform = from
+    for (const skin of ['deep-space', 'noir', 'standard']) {
+      const event = await announced(save(skin))
+      expect(event.skipNotifications).toBe(true)
+      // Still recorded for the league: the activity feed row and the live refresh for anyone who has the page open.
+      expect(event).toMatchObject({ eventType: 'settings_changed', visibility: 'all_members', meta: { updatedFields: [KEY] } })
+    }
+  })
+
+  it('a real setting still alerts the league, alone or saved together with a skin', async () => {
+    const alone = await announced(executeLeagueSettingsPatch('u', { leagueId: 'L', name: 'Queendom South' }, { section: 'general' }))
+    expect(alone.skipNotifications ?? false).toBe(false)
+
+    const together = await announced(
+      executeLeagueSettingsPatch('u', { leagueId: 'L', name: 'Queendom South', leagueSkin: 'noir' }, { section: 'general' }),
+    )
+    expect(together.meta.updatedFields).toEqual(expect.arrayContaining(['name', KEY]))
+    expect(together.skipNotifications ?? false).toBe(false)
   })
 })
