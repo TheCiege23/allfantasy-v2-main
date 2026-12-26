@@ -233,8 +233,12 @@ describe('draft-pick trades — every answer posts under the offer card', () => 
     expect(h.status).toHaveBeenCalledWith({ source: 'draft_pick', tradeId: 'dp-1', status: 'cancelled', actorUserId: 'u-proposer' })
   })
 
-  it('a counter posts nothing: the draft room stores it as a flag, with no new offer to point "below" at', async () => {
-    expect((await respond('counter')).status).toBe(200)
+  it('the old "counter" answer, still sent by a page opened before the change, closes nothing', async () => {
+    // A counter is a new offer now: __tests__/draft/draft-pick-counter-offer.test.ts.
+    const res = await respond('counter')
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toMatch(/still open\. Refresh the page/)
+    expect(h.updateDraftProposal).not.toHaveBeenCalled()
     expect(h.status).not.toHaveBeenCalled()
   })
 

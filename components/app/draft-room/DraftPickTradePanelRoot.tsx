@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DraftPickTradeGradeLine } from './DraftPickTradeGradeLine'
+import { DraftPickCounterForm } from './DraftPickCounterForm'
+import { formatPickLabel } from './formatPickLabel'
 import {
   ArrowLeftRight,
   ArrowDown,
@@ -33,10 +35,6 @@ type ManagerEntry = { slot: number; rosterId: string; displayName: string }
 const FIELD_SELECT =
   'mt-2 w-full min-h-[48px] rounded-xl border border-white/[0.14] bg-[linear-gradient(180deg,rgba(0,0,0,0.55),rgba(0,0,0,0.35))] px-4 py-3 text-[15px] font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] outline-none transition ' +
   'placeholder:text-white/35 focus:border-cyan-400/45 focus:ring-2 focus:ring-cyan-400/25 disabled:cursor-not-allowed disabled:opacity-40'
-
-export function formatPickLabel(round: number, slot: number): string {
-  return `${round}.${String(slot).padStart(2, '0')}`
-}
 
 function formatOfferAge(iso: string): string {
   const t = new Date(iso).getTime()
@@ -128,7 +126,12 @@ type DraftPickTradePanelRootProps = {
   answerNote: TradeAnswerNote | null
   cancelLoading: string | null
   handleAiReview: (proposalId: string) => void
-  handleRespond: (offer: ProposalSummary, action: TradeAnswer) => void
+  handleRespond: (offer: ProposalSummary, action: 'accept' | 'reject') => void
+  /** The offer whose counter form is open. */
+  counterId: string | null
+  openCounter: (id: string | null) => void
+  handleCounter: (offer: ProposalSummary, give: InventoryPick, get: InventoryPick) => void
+  reloadPicks: () => void
   handleCancelProposal: (proposalId: string) => void
   rounds: number
   teamCount: number
@@ -198,6 +201,10 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
     cancelLoading,
     handleAiReview,
     handleRespond,
+    counterId,
+    openCounter,
+    handleCounter,
+    reloadPicks,
     handleCancelProposal,
     rounds,
     teamCount,
@@ -965,6 +972,12 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
               cancelLoading={cancelLoading}
               handleAiReview={handleAiReview}
               handleRespond={handleRespond}
+              counterId={counterId}
+              openCounter={openCounter}
+              handleCounter={handleCounter}
+              reloadPicks={reloadPicks}
+              inventory={inventory}
+              inventoryLoading={inventoryLoading}
               handleCancelProposal={handleCancelProposal}
             />
           )}
@@ -990,7 +1003,13 @@ function OffersTab(props: {
   answerNote: TradeAnswerNote | null
   cancelLoading: string | null
   handleAiReview: (proposalId: string) => void
-  handleRespond: (offer: ProposalSummary, action: TradeAnswer) => void
+  handleRespond: (offer: ProposalSummary, action: 'accept' | 'reject') => void
+  counterId: string | null
+  openCounter: (id: string | null) => void
+  handleCounter: (offer: ProposalSummary, give: InventoryPick, get: InventoryPick) => void
+  reloadPicks: () => void
+  inventory: DraftPickTradePanelRootProps['inventory']
+  inventoryLoading: boolean
   handleCancelProposal: (proposalId: string) => void
 }) {
   const {
@@ -1009,6 +1028,12 @@ function OffersTab(props: {
     cancelLoading,
     handleAiReview,
     handleRespond,
+    counterId,
+    openCounter,
+    handleCounter,
+    reloadPicks,
+    inventory,
+    inventoryLoading,
     handleCancelProposal,
   } = props
 
@@ -1028,7 +1053,7 @@ function OffersTab(props: {
             noteAbove.ok ? 'border-emerald-400/40 bg-[#0c2f2c] text-emerald-50' : 'border-rose-400/45 bg-[#3a1626] text-rose-50'
           }`}
         >
-          {noteAbove.text}
+          {noteAbove.gone && !noteAbove.ok ? noteAbove.gone : noteAbove.text}
         </p>
       ) : null}
       {loading ? (
@@ -1075,6 +1100,23 @@ function OffersTab(props: {
                 error={noteOnCard?.id === p.id ? noteOnCard.text : null}
                 onAiReview={() => void handleAiReview(p.id)}
                 onRespond={(action) => void handleRespond(p, action)}
+                countering={counterId === p.id}
+                onCounter={(open) => openCounter(open ? p.id : null)}
+                counterForm={
+                  <DraftPickCounterForm
+                    offer={p}
+                    from={p.proposerName ?? 'Manager'}
+                    mine={inventory?.mine ?? null}
+                    theirs={inventory ? inventory.byRosterId[p.proposerRosterId] ?? [] : null}
+                    loading={inventoryLoading}
+                    sending={respondLoading?.id === p.id && respondLoading.action === 'counter'}
+                    off={respondLoading != null || tradesLocked}
+                    error={noteOnCard?.id === p.id ? noteOnCard.text : null}
+                    onSend={(give, get) => void handleCounter(p, give, get)}
+                    onCancel={() => openCounter(null)}
+                    onReload={reloadPicks}
+                  />
+                }
               />
             ))}
           </div>
@@ -1186,13 +1228,26 @@ function OfferCard(props: {
   tradesLocked: boolean
   error: string | null
   onAiReview: () => void
-  onRespond: (action: TradeAnswer) => void
+  onRespond: (action: 'accept' | 'reject') => void
+  /** The counter form is open on this card, in place of the three answers. */
+  countering: boolean
+  onCounter: (open: boolean) => void
+  counterForm: ReactNode
 }) {
   const {
     rs, proposal: p, reviewId, setReviewId, aiReview, setAiReview, aiLoading, answering, answersOff, tradesLocked, error, onAiReview,
-    onRespond,
+    onRespond, countering, onCounter, counterForm,
   } = props
   const from = p.proposerName ?? 'Manager'
+  const answersYours = Boolean(p.responsePayload?.counterFor) || p.responsePayload?.chimmyDraftOffer === 'counter'
+
+  // Cancelling the counter puts a keyboard or screen-reader user back on the button they came from.
+  const counterButton = useRef<HTMLButtonElement>(null)
+  const wasCountering = useRef(false)
+  useEffect(() => {
+    if (wasCountering.current && !countering) counterButton.current?.focus()
+    wasCountering.current = countering
+  }, [countering])
 
   return (
     <div
@@ -1207,6 +1262,7 @@ function OfferCard(props: {
           <p className="text-lg font-bold text-white">
             From <span className="break-words text-emerald-100/95">{from}</span>
           </p>
+          {answersYours ? <p className="mt-1 text-[13px] font-semibold text-amber-200">Counter to your offer</p> : null}
           <div className="mt-4 flex flex-wrap items-center gap-2 sm:gap-3">
             <PickFlowChip label="They give" value={formatPickLabel(p.giveRound, p.giveSlot)} variant="give" />
             <ArrowLeftRight className="h-4 w-4 text-white/25" />
@@ -1218,7 +1274,8 @@ function OfferCard(props: {
         </div>
       </div>
 
-      <div className="mt-5 grid grid-cols-2 gap-3 sm:max-w-md">
+      {countering ? counterForm : (
+      <div className="mt-5 grid grid-cols-2 gap-3 min-[360px]:grid-cols-3 min-[360px]:gap-2 sm:max-w-md sm:gap-3">
         <button
           type="button"
           onClick={() => onRespond('accept')}
@@ -1239,8 +1296,20 @@ function OfferCard(props: {
         >
           {answering === 'reject' ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : 'Reject'}
         </button>
+        <button
+          ref={counterButton}
+          type="button"
+          onClick={() => onCounter(true)}
+          disabled={answersOff || tradesLocked}
+          aria-label={`Counter the offer from ${from}`}
+          data-testid={`draft-trade-counter-${p.id}`}
+          className="col-span-2 inline-flex min-h-[48px] items-center justify-center rounded-2xl border border-amber-400/55 px-2 text-[15px] font-bold text-amber-100 transition hover:bg-amber-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-45 min-[360px]:col-span-1"
+        >
+          Counter
+        </button>
       </div>
-      {error ? (
+      )}
+      {error && !countering ? (
         <p
           role="alert"
           data-testid={`draft-trade-answer-error-${p.id}`}
@@ -1332,17 +1401,6 @@ function OfferCard(props: {
           ) : (
             !aiLoading && <p className="mt-3 text-sm text-white/45">Run Chimmy analyze for a structured verdict.</p>
           )}
-
-          {/* Counter stays here, not beside Accept: it closes the offer, and the new one is built under Compose. */}
-          <button
-            type="button"
-            onClick={() => onRespond('counter')}
-            disabled={answersOff}
-            data-testid={`draft-trade-counter-${p.id}`}
-            className="mt-6 inline-flex min-h-[48px] items-center justify-center rounded-2xl border border-amber-400/45 px-6 text-sm font-bold text-amber-100 transition hover:bg-amber-500/15 disabled:opacity-45"
-          >
-            {answering === 'counter' ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : 'Counter'}
-          </button>
         </div>
       ) : null}
     </div>
