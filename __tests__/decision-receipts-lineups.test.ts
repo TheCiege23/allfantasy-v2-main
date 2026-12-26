@@ -24,7 +24,8 @@ vi.mock('@/lib/prisma', () => ({
     leaguePlayerWeeklyScore: { findMany: h.scoreFind },
     roster: { findMany: h.rosterFind },
     sportsPlayer: { findMany: h.playerFind },
-    sportsDataCache: { findMany: h.cacheFind },
+    // Your graded trades (`lib/trade-intel/tradeGradesSlice.ts`).
+    $queryRaw: h.cacheFind,
     transactionFact: { findMany: h.factFind },
   },
 }))
