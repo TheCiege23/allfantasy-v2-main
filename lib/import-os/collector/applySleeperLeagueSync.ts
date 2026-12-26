@@ -39,6 +39,7 @@ import {
 import { buildCanonicalImportBundle } from '@/lib/league-import/canonicalImportNormalizer'
 import { guillotinePlayoffColumnPatch } from '@/lib/league-import/guillotineNoPlayoffs'
 import { isDynastyForWrite } from '@/lib/league-import/leagueTypeWrite'
+import { trySaveIdentityMappings } from '@/lib/league-import/identityMappingStore'
 import type { ApplyScopeResult, SleeperSyncScope } from './types'
 import { persistLiveTrades } from './persistLiveTrades'
 import { planImportedChops } from './importedChops'
@@ -267,6 +268,10 @@ async function applyLeagueState(
     })
   }
   await prisma.league.update({ where: { id: leagueId }, data })
+  // Players added since the import. This used to refresh only the copy in `settings`, so the table fell behind.
+  if (!(await trySaveIdentityMappings(leagueId, normalized.identity_mappings))) {
+    out.notes.push('league_state: identity mappings not saved; the next refresh sends them again')
+  }
   const after = await prisma.league.findUnique({
     where: { id: leagueId },
     select: {

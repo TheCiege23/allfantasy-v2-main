@@ -40,7 +40,9 @@ import type { TradeRecord } from '@/lib/core-app/trades'
 import type { PickedAsset } from '@/components/core-app/screens/TradeAssetPicker'
 import { fetchTradesPanel } from '@/components/core-app/screens/tradesPanelFetch'
 import { TradeInbox, nativeItemsToAssets, toPickedAssets, type NativeTradeItem } from '@/components/core-app/screens/TradeInbox'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
+import { positionLimitText } from '@/lib/core-app/messages/positionLimits'
 import { tradeCenterPanelMessages } from '@/lib/core-app/messages/tradeCenterPanel'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
 import { adviceRecordMessages } from '@/lib/core-app/messages/adviceRecord'
@@ -190,6 +192,7 @@ export function TradeCenterPanel(props: {
 }) {
   const m = useMessages(tradeCenterPanelMessages)
   const rm = useMessages(adviceRecordMessages)
+  const { language } = useOptionalLanguage()
   const { copy } = useTradeVisualCopy()
   // Every sport: the NFL redraft record and the other sports' and league types' records come in one view.
   const adviceRecord = useAdviceRecord(true)
@@ -267,7 +270,7 @@ export function TradeCenterPanel(props: {
       if (action === 'accept') setDropsFor(null)
       if (!r.ok) {
         // The engine's own refusal (deadline, lifecycle, veto window) is the message worth reading.
-        setActionError({ tradeId, message: j.error || m.actionFailed })
+        setActionError({ tradeId, message: j.error ? positionLimitText(language, j.error) : m.actionFailed })
         return
       }
       // A trade the manager accepted went through: a good moment for the App Store rating ask

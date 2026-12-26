@@ -1,0 +1,544 @@
+/*
+ * /league-health and its example on the homepage.
+ *
+ * Scoped under `.af-core`, using its tokens. The page is navy and purple in every theme, like the
+ * homepage it is reached from, so `.af-lr` states the dark values itself instead of following the mode.
+ * `html[data-mode]` is in its selector because `html[data-mode='light'] .af-core` outranks two classes:
+ * without it, anyone who had chosen light mode got pale text on a pale page.
+ *
+ * ⚠ THE @media BLOCKS ARE AT THE END AND NOTHING IS NESTED IN THEM. A query inserted inside another
+ * closes the outer one early and silently moves every rule below it (CLAUDE.md, af-matchup.css).
+ */
+
+html[data-mode] .af-core.af-lr {
+  --bg: #06111e;
+  --surface: #0a1d30;
+  --surface2: #0f2740;
+  --line: #28445c;
+  --line2: #4a6b85;
+  --text: #f4f9fc;
+  --text2: #c9d9ea;
+  --muted: #adc2d8;
+  /* What a light-mode rule in globals.css paints every input's hint text with. */
+  --muted2: #adc2d8;
+  --accent: #65e4fa;
+  --accent-ink: #031427;
+  --good: #34d399;
+  --warn: #fbbf24;
+  --bad: #ff8098;
+  color-scheme: dark;
+  min-height: 100vh;
+  min-height: 100svh;
+  max-width: none;
+  border-radius: 0;
+  overflow-x: clip;
+  color: var(--text);
+  background:
+    radial-gradient(ellipse 70% 480px at 85% 0, rgba(124, 58, 237, 0.34), transparent 72%),
+    radial-gradient(ellipse 60% 420px at 10% 60px, rgba(22, 130, 189, 0.22), transparent 70%),
+    var(--bg);
+}
+
+.af-lr-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 12px max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left));
+}
+.af-lr-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  color: var(--text);
+  font-size: 19px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+.af-lr-signin {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  color: var(--text2);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.af-lr-main {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px max(16px, env(safe-area-inset-right)) max(56px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.af-lr-main > section {
+  max-width: 660px;
+  margin: 0 auto;
+}
+
+/* ── Words ─────────────────────────────────────────────────────────── */
+
+.af-lr-kicker {
+  margin: 0;
+  color: #cdb8ff;
+  font-size: 14px;
+  font-weight: 650;
+}
+.af-core .af-lr-title {
+  margin: 12px 0 16px;
+  font-size: clamp(36px, 10vw, 66px);
+  line-height: 1.1;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.af-core .af-lr-title--step {
+  margin: 10px 0 8px;
+  font-size: clamp(30px, 7.4vw, 46px);
+  line-height: 1.14;
+}
+.af-lr-title:focus {
+  outline: none;
+}
+.af-lr-lead {
+  margin: 0;
+  max-width: 54ch;
+  color: var(--text2);
+  font-size: 17px;
+  line-height: 1.5;
+}
+.af-lr-note {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.af-lr-meta {
+  margin: 0;
+  color: var(--text2);
+  font-size: 15px;
+}
+.af-lr-group {
+  margin: 28px 0 10px;
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 750;
+}
+
+/* ── Username ──────────────────────────────────────────────────────── */
+
+.af-lr-form {
+  display: grid;
+  gap: 10px;
+  margin-top: 24px;
+}
+.af-lr-form-label {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+}
+.af-lr-input {
+  width: 100%;
+  min-height: 52px;
+  box-sizing: border-box;
+  padding: 0 16px;
+  border: 1px solid var(--line2);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 17px; /* over 16px, so iOS does not zoom the page on focus */
+}
+.af-lr-input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.af-lr-input[aria-invalid] {
+  border-color: var(--bad);
+}
+.af-lr-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+/* `.af-btn` is in the selector because `.af-core .af-btn` sets a 36px height and can load after this file. */
+.af-core .af-btn.af-lr-primary,
+.af-core .af-btn.af-lr-secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 52px;
+  box-sizing: border-box;
+  padding: 8px 14px;
+  border-radius: 12px;
+  font-size: 17px;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+  white-space: normal;
+}
+.af-core .af-btn.af-lr-primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.af-core .af-btn.af-lr-secondary {
+  margin-top: 10px;
+  border: 1px solid var(--line2);
+  color: var(--text);
+}
+.af-lr-problem {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-left: 3px solid var(--bad);
+  border-radius: 0 10px 10px 0;
+  background: rgba(251, 91, 120, 0.12);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.af-lr-problem p {
+  margin: 0;
+}
+.af-core .af-lr-problem + .af-btn.af-lr-primary {
+  margin-top: 14px;
+}
+
+.af-lr-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0 0 6px -8px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+/* ── Pick a league ─────────────────────────────────────────────────── */
+
+.af-lr-leagues {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.af-lr-league {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.af-lr-league > span:first-child {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.af-lr-league strong {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.af-lr-league small {
+  color: var(--muted);
+  font-size: 14px;
+}
+.af-lr-chevron {
+  color: var(--accent);
+  font-size: 24px;
+  line-height: 1;
+}
+
+/* ── The report ────────────────────────────────────────────────────── */
+
+.af-lr-mark {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+[data-level='good'] {
+  --af-lr-tone: var(--good);
+}
+[data-level='watch'] {
+  --af-lr-tone: var(--warn);
+}
+[data-level='bad'] {
+  --af-lr-tone: var(--bad);
+}
+.af-lr-mark,
+.af-lr-level {
+  color: var(--af-lr-tone, var(--muted));
+}
+
+.af-lr-verdict {
+  display: flex;
+  gap: 14px;
+  margin-top: 20px;
+  padding: 18px;
+  border: 1px solid var(--af-lr-tone, var(--line2));
+  border-radius: 14px;
+  background: var(--surface2);
+}
+.af-lr-verdict .af-lr-mark {
+  width: 30px;
+  height: 30px;
+}
+.af-lr-verdict p {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+.af-lr-verdict strong {
+  font-size: 22px;
+  line-height: 1.25;
+}
+.af-lr-verdict span {
+  color: var(--text2);
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+.af-lr-findings {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.af-lr-lead + .af-lr-findings {
+  margin-top: 20px;
+}
+.af-lr-finding {
+  display: flex;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line, #28445c);
+  border-radius: 14px;
+  background: var(--surface, #0a1d30);
+}
+.af-lr-finding > div {
+  min-width: 0;
+}
+.af-lr-level {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+}
+.af-lr-finding-title {
+  margin: 3px 0 0;
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 750;
+  line-height: 1.3;
+}
+.af-lr-finding-detail,
+.af-lr-finding-next {
+  margin: 5px 0 0;
+  color: var(--text2);
+  font-size: 15px;
+  line-height: 1.45;
+}
+.af-lr-finding-next {
+  color: var(--text);
+  font-weight: 650;
+}
+.af-lr-findings[data-compact] {
+  gap: 0;
+}
+.af-lr-findings[data-compact] .af-lr-finding {
+  padding: 12px 0;
+  border-width: 1px 0 0;
+  border-radius: 0;
+  background: none;
+}
+.af-lr-findings[data-compact] .af-lr-finding-title {
+  font-size: 16px;
+}
+.af-lr-skeleton {
+  min-height: 76px;
+  animation: af-lr-wait 1.4s ease-in-out infinite;
+}
+@keyframes af-lr-wait {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.af-lr-missing {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  color: var(--text2);
+  font-size: 15px;
+  line-height: 1.5;
+  list-style: none;
+}
+.af-lr-missing strong {
+  color: var(--text);
+}
+
+.af-lr-save {
+  margin-top: 28px;
+  padding: 20px;
+  border: 1px solid rgba(167, 139, 250, 0.5);
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgba(124, 58, 237, 0.28), rgba(10, 29, 48, 0.9));
+}
+.af-lr-save h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 780;
+}
+.af-lr-save p {
+  margin: 8px 0 16px;
+  color: var(--text2);
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* ── The homepage: the same form, and an example of the answer ───────── */
+
+.af-lp-hero-text > .af-lr-form,
+.af-lp-hero-text > .af-lr-note {
+  max-width: 600px;
+}
+.af-core.af-field .af-lr-example {
+  justify-self: center;
+  align-self: center;
+  width: 100%;
+  max-width: 460px;
+  box-sizing: border-box;
+  padding: 18px;
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  border-radius: 18px;
+  background: linear-gradient(165deg, rgba(76, 40, 150, 0.55), rgba(8, 24, 41, 0.94) 55%);
+}
+.af-lr-example-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 750;
+}
+.af-lr-example-tag {
+  padding: 4px 10px;
+  border: 1px solid #a78bfa;
+  border-radius: 99px;
+  color: #e4d9ff;
+  font-size: 13px;
+  font-weight: 700;
+}
+.af-lr-example .af-lr-verdict {
+  margin: 0 0 6px;
+  padding: 14px;
+}
+
+/* ── Saving ────────────────────────────────────────────────────────── */
+
+.af-lr-saving {
+  padding-top: 32px;
+}
+.af-lr-saving .af-lr-lead {
+  margin-bottom: 24px;
+}
+.af-lr-progress {
+  position: relative;
+  height: 6px;
+  border-radius: 6px;
+  background: var(--surface2);
+  overflow: hidden;
+}
+.af-lr-progress::after {
+  content: '';
+  position: absolute;
+  inset: 0 60% 0 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #8b5cf6, var(--accent));
+  animation: af-lr-slide 1.5s ease-in-out infinite alternate;
+}
+@keyframes af-lr-slide {
+  to {
+    transform: translateX(150%);
+  }
+}
+
+.af-core :is(.af-lr-input, .af-lr-league, .af-lr-back, .af-lr-signin, .af-lr-brand, .af-lr-primary, .af-lr-secondary):focus-visible {
+  outline: 3px solid #70ebff;
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .af-lr-league:hover {
+    border-color: var(--accent);
+    background: var(--surface2);
+  }
+}
+
+@media (min-width: 600px) {
+  .af-lr-form {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .af-lr-form-label {
+    grid-column: 1 / -1;
+  }
+  .af-core .af-lr-form .af-btn.af-lr-primary {
+    width: auto;
+    padding: 0 26px;
+  }
+}
+
+@media (min-width: 900px) {
+  .af-lr-main {
+    padding-top: 48px;
+  }
+  .af-lr-report {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 330px;
+    gap: 48px;
+    align-items: start;
+  }
+  .af-lr-save {
+    position: sticky;
+    top: 24px;
+    margin-top: 50px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .af-lr-skeleton,
+  .af-lr-progress::after {
+    animation: none;
+  }
+}

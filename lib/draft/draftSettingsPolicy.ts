@@ -260,6 +260,19 @@ export function computeStartupDraftCapacity(slots: ReadonlyArray<RosterSlotCount
 const COLLEGE_ONLY_SLOT_RE = /^(DEVY|COLLEGE|CAMPUS|C2C_.+)$/i
 
 /**
+ * Whether only a college player sits in this spot, in a league of `sport`: no pro may be seated, counted or shown in it.
+ *
+ * 🛑 `C2C_*` NAMES A LEAGUE'S OTHER SIDE, SO WHOSE SPOT IT IS TURNS ON THE SPORT. In an NFL or NBA league, the only ones
+ * Campus to Canton is offered in since 2026-11-24, it is the college lineup. The college football, college basketball and
+ * soccer templates use the same names for their PRO spots (lib/league-creation/playerSupply.ts), so there it is not one.
+ */
+export function isCollegeOnlySlot(slotName: string | null | undefined, sport: string | null | undefined): boolean {
+  const name = String(slotName ?? '').trim()
+  if (/^C2C_/i.test(name) && !/^(NFL|NBA)$/i.test(String(sport ?? '').trim())) return false
+  return COLLEGE_ONLY_SLOT_RE.test(name)
+}
+
+/**
  * The same capacity for the PRO draft of a two-draft startup (lib/draft-defaults/startupCollegeDraft.ts). Its college
  * spots are filled by the college draft that follows, so they are no room for a pro: counting them hid an NBA Devy
  * startup that ran 21 rounds into 17 spots.

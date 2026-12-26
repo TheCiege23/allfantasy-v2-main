@@ -1,6 +1,8 @@
 import 'server-only'
 
 import { prisma } from '@/lib/prisma'
+import { sharedRun } from './simShare'
+import { inTurns } from './simTurns'
 import { rootingGuideSteps, simulateSeasonSteps, type RootingGame, type SimInput, type SimSteps } from './outlookSim'
 
 /**
@@ -71,6 +73,12 @@ export function* swingRunSteps(args: {
 
   const rooting = yield* rootingGuideSteps(sim, { iterations, seed, youId: game.you, week: game.week })
   return { ...game, hash, iterations, winIn: win.counts[game.you]?.playoff ?? 0, loseIn, rivals, rooting }
+}
+
+/** The same, in turns, and run once when several pages want the same card at the same moment (`simShare.ts`). */
+export function sharedSwingRun(args: Parameters<typeof swingRunSteps>[0]): Promise<SwingRun> {
+  const { hash, iterations, game } = args
+  return sharedRun(`swing:${hash}:${iterations}:${game.week}:${game.you}:${game.opponent}`, () => inTurns(swingRunSteps(args)))
 }
 
 export function swingRunCacheKey(platformLeagueId: string, rosterId: string): string {

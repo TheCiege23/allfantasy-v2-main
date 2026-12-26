@@ -8,6 +8,7 @@ import { authoritativeRowsBySleeperId, positionGroupsAgree } from '@/lib/player-
 import { normalizeTeamAbbrev } from '@/lib/team-abbrev'
 import { getNewsApiEverythingDbFirst } from '@/lib/news/newsapi-cache'
 import { SUPPORTED_SPORTS, type SupportedSport } from '@/lib/sport-scope'
+import { isCollegeScopeSport } from '@/lib/college/conferenceScope'
 
 const NL = String.fromCharCode(10)
 
@@ -34,6 +35,24 @@ export function soleNamesakeForStatRows<N extends NamesakeRow>(
     owner = fits[0]!
   }
   return owner
+}
+
+type StandingLine = {
+  teamName: string
+  rank: number | null
+  points: number | null
+  won: number | null
+  lost: number | null
+  diff: number
+}
+
+/**
+ * Better record first: win percentage, then wins, then point differential. College football is stored
+ * with no losses (all 138 teams, 2026-12-25), so its percentages all tie and the wins decide.
+ */
+function byRecord(a: StandingLine, b: StandingLine): number {
+  const pct = (t: StandingLine) => (t.won ?? 0) / Math.max(1, (t.won ?? 0) + (t.lost ?? 0))
+  return pct(b) - pct(a) || (b.won ?? 0) - (a.won ?? 0) || b.diff - a.diff
 }
 
 const SPORT_NEWS_QUERY: Record<SupportedSport, string> = {
@@ -214,15 +233,25 @@ export async function buildChimmySportDataDigest(args: {
           })
         : Promise.resolve([]),
       wantsGames
-        ? prisma.sportsDataCache.findMany({
+        ? /*
+           * 🛑 `startsWith`, NEVER `contains`. This table has about 4.4 million rows. A prefix is read
+           * from the key's own index; a `contains` read every unexpired row, once per sport, inside a
+           * chat request (about 1 s on average and 10.2 s at worst, 2026-12-24 to 12-25). Every writer
+           * puts the sport first (`NFL:standings:2026:KC`).
+           *
+           * No `take`: the best teams are picked below, so every team has to be read. It was 40, which
+           * left out most of college (138 football teams, 365 basketball). The prefix is the limit: one
+           * row per team, about 128 KB for the largest sport.
+           */
+          prisma.sportsDataCache.findMany({
             where: {
               OR: [
-                { cacheKey: { contains: `${sp}:standings:` } },
-                { cacheKey: { contains: `${sp.toLowerCase()}:standings:` } },
+                { cacheKey: { startsWith: `${sp}:standings:` } },
+                { cacheKey: { startsWith: `${sp.toLowerCase()}:standings:` } },
               ],
               expiresAt: { gte: now },
             },
-            take: 40,
+            orderBy: { cacheKey: 'asc' },
           })
         : Promise.resolve([]),
       wantsTransactions
@@ -261,19 +290,28 @@ ${gameRows
 
     if (standingsRows.length) {
       sportReady.hasStandings = true
+      /*
+       * A stored rank is the team's place in its own CONFERENCE. The pro leagues have two, so every
+       * leader fits and equal ranks stay in key order. College has 11 leaders in football and 32 in
+       * basketball, more than there are lines: the better records go first, and the heading says what
+       * the number means.
+       */
+      const isCollege = isCollegeScopeSport(sp)
       const parsed = standingsRows
-        .map((row) => {
+        .map((row): StandingLine | null => {
           const data = row.data as Record<string, unknown>
           const teamName = String(data.teamName ?? data.team ?? '')
           const rank = typeof data.position === 'number' ? data.position : null
           const points = typeof data.points === 'number' ? data.points : null
           const won = typeof data.won === 'number' ? data.won : null
           const lost = typeof data.lost === 'number' ? data.lost : null
+          const pointsFor = typeof data.pointsFor === 'number' ? data.pointsFor : 0
+          const pointsAgainst = typeof data.pointsAgainst === 'number' ? data.pointsAgainst : 0
           if (!teamName) return null
-          return { teamName, rank, points, won, lost }
+          return { teamName, rank, points, won, lost, diff: pointsFor - pointsAgainst }
         })
-        .filter((r): r is { teamName: string; rank: number | null; points: number | null; won: number | null; lost: number | null } => Boolean(r))
-        .sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999))
+        .filter((r): r is StandingLine => Boolean(r))
+        .sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999) || (isCollege ? byRecord(a, b) : 0))
         .slice(0, args.sport === 'all' ? 4 : 8)
 
       if (parsed.length) {
@@ -287,7 +325,7 @@ ${gameRows
           })
         )
         chunks.push(
-          `### ${sp} — Standings snapshot (DB)
+          `### ${sp} — Standings snapshot (DB)${isCollege ? ' (# = place in own conference, not national rank)' : ''}
 ${parsed
   .map(
     (row) =>

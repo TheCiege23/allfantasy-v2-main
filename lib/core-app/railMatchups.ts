@@ -772,8 +772,7 @@ async function getImportedRailMatchups(userId: string, leagues: RailLeagueInput[
     return { byLeague: {}, season: latest.seasonYear, week: sharedWeek, projectionWeek: null }
   }
 
-  const projections = await loadRailProjections({
-    sharedAf: true,
+  const projections = await loadListProjections({
     afIntelligence: await viewerHasAfIntelligence(userId),
     fixtures: fixtures.map((f) => ({
       dbLeagueId: f.you.leagueId,
@@ -975,6 +974,41 @@ async function loadBestBallFields(
     if (field?.available) out.set(league.id, { finals: field.finals, provisional: field.provisional })
   }
   return out
+}
+
+/**
+ * The league list's projections: AllFantasy's own week board, and the standard weekly projection for any league
+ * the board has nothing for (not built, or built for another week). A row without a number was the complaint.
+ *
+ * ⚠ THE SAME WEEK OR NOTHING. The standard reader falls back to the newest week on file; here that would put next
+ * week's number on this week's game, in a row that has no space to say so. Category, roto and non-NFL leagues
+ * stay unpriced: `loadRailProjections` withholds them.
+ */
+export async function loadListProjections(args: Omit<Parameters<typeof loadRailProjections>[0], 'sharedAf'>): Promise<RailProjections> {
+  const shared = await loadRailProjections({ ...args, sharedAf: true })
+  const priced = (sides: Map<string, RailSideProjection> | undefined) => [...(sides?.values() ?? [])].some((s) => s.pricedFrom > 0)
+  const weekOf = (f: (typeof args.fixtures)[number]) => ({ season: f.season ?? args.season, week: f.week ?? args.week })
+  // Players are priced on the sport's week, which a league that keeps its own calendar can number differently.
+  const pricedOn = (f: (typeof args.fixtures)[number]) => ({ ...weekOf(f), week: f.sportWeek ?? weekOf(f).week })
+  const missing = new Map<string, typeof args.fixtures>()
+  for (const f of args.fixtures) {
+    if (priced(shared.byLeague.get(f.dbLeagueId)?.sides)) continue
+    const { season, week } = pricedOn(f)
+    const key = `${season}:${week}`
+    missing.set(key, [...(missing.get(key) ?? []), f])
+  }
+  if (missing.size === 0) return shared
+
+  const byLeague = new Map(shared.byLeague)
+  await Promise.all([...missing.values()].map(async (fixtures) => {
+    const at = pricedOn(fixtures[0]!)
+    const standard = await loadRailProjections({ ...args, fixtures, ...at }).catch(() => NO_PROJECTIONS)
+    if (standard.projectionWeek?.week !== at.week || standard.projectionWeek.season !== String(at.season)) return
+    for (const [id, league] of standard.byLeague) if (priced(league.sides)) byLeague.set(id, league)
+  }))
+  const weeks = new Map(args.fixtures.filter((f) => byLeague.has(f.dbLeagueId)).map((f) => [`${weekOf(f).season}:${weekOf(f).week}`, weekOf(f)]))
+  const only = weeks.size === 1 ? [...weeks.values()][0]! : null
+  return { byLeague, projectionWeek: only ? { season: String(only.season), week: only.week } : null }
 }
 
 export async function loadRailProjections(args: {

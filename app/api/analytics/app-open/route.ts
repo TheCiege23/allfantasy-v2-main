@@ -5,6 +5,7 @@ import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { readAttributionFromCookieHeader } from "@/lib/analytics/attributionCookies"
 import { recordAppOpen, resolveAppPlatform } from "@/lib/analytics/appOpen"
+import { classifyDevice } from "@/lib/observability/requestContext"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -21,7 +22,8 @@ export async function POST(req: Request) {
     const body = (await req.json().catch(() => null)) as { platform?: unknown; iosIapBuild?: unknown; path?: unknown } | null
     const userAgent = req.headers.get("user-agent")?.slice(0, 500) ?? null
     const platform = resolveAppPlatform(body?.platform, userAgent)
-    if (!platform) return NextResponse.json({ ok: true, dropped: true })
+    // Crawlers run this ping too. In the month to 2026-12-24 they sent four of every five from the web.
+    if (!platform || classifyDevice(userAgent) === "bot") return NextResponse.json({ ok: true, dropped: true })
 
     const session = (await getServerSession(authOptions as never).catch(() => null)) as { user?: { id?: string } } | null
     const { anonId } = readAttributionFromCookieHeader(req.headers.get("cookie"))

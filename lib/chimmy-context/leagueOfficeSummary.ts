@@ -43,6 +43,8 @@ export type LeagueOfficeInput = {
   } | null
   /** IR auto-move (lib/ir-activation) is running in this league. */
   irAutoMove?: boolean
+  /** The commissioner's cap per position (lib/league/positionLimits.ts), e.g. { QB: 3 }. */
+  positionLimits?: Readonly<Record<string, number>>
   /** Dynasty leagues between seasons: the rollover, already worded for this viewer (lib/season-rollover). */
   offseason?: readonly string[] | null
 }
@@ -144,6 +146,11 @@ export function buildLeagueOfficeSummary(input: LeagueOfficeInput): string | nul
   if (input.eliminatedLineupRule) lines.push(input.eliminatedLineupRule)
   if (input.irAutoMove)
     lines.push('IR auto-move is on: once a player on IR is activated, AllFantasy moves them to the bench within the hour, or tells the manager to make room when the bench or roster is full.')
+  const limits = Object.entries(input.positionLimits ?? {})
+  if (limits.length)
+    lines.push(
+      `Position limits: a team may hold at most ${limits.map(([position, limit]) => `${limit} ${position}`).join(', ')}. IR and taxi players do not count. A pickup, claim, trade or draft pick that would go over is refused, so do not suggest one without a matching drop.`,
+    )
   if (input.rookieOrderRounds) lines.push(input.rookieOrderRounds)
   if (input.orphanAuction) lines.push(input.orphanAuction)
 

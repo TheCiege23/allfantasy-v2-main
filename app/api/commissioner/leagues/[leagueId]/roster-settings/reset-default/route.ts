@@ -7,6 +7,7 @@ import {
   getRosterEngineRegistry,
   resetLeagueRosterToDefault,
 } from '@/lib/roster-engine'
+import { rosterTemplateTypeOf } from '@/lib/idp/idpLineup'
 import { prisma } from '@/lib/prisma'
 import { invalidateLeagueDraftCaches } from '@/lib/league/invalidateLeagueDraftCaches'
 import { settingsLockedResponse } from '@/lib/league/settingsLockGuard'
@@ -16,6 +17,8 @@ import { normalizeRosterSlots } from '@/lib/league-rules-explainer/snapshot'
 import { diffRuleSnapshots } from '@/lib/league-rules-explainer/changeKeys'
 import { publishRuleChangesEvent } from '@/lib/league-rules-explainer/publishRuleChanges'
 import { bestBallPoolRefusalBody, checkLeagueBestBallPool } from '@/lib/bestball/leaguePoolCheck'
+import { hasPositionLimits, leaguePositionLimits } from '@/lib/league/positionLimits'
+import { rosterChangeRefusedByLimits } from '@/lib/league/positionLimitsFit'
 import { lineupSetsItself } from '@/lib/guillotine/guillotineBestBall'
 import { syncLeagueIrSlotsColumn } from '@/lib/roster-engine/irSlotsColumn'
 import { alertManagersToFixLineups, findLineupsNeedingFixes } from '@/lib/roster-legality/recheckLeagueLineups'
@@ -33,7 +36,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
     select: {
-      sport: true,
+      sport: true, platform: true,
       // The best ball pool check below, exactly as the roster-settings PUT reads it.
       leagueType: true, leagueVariant: true, settings: true, bestBallMode: true, guillotineMode: true, leagueSize: true,
     },
@@ -64,10 +67,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
   const poolCheck = league.leagueSize && lineupSetsItself(league)
     ? checkLeagueBestBallPool(league, {
         teamCount: league.leagueSize,
-        rosterSlots: service.resolveDefaultTemplate(league.leagueType ?? 'redraft').slots,
+        rosterSlots: service.resolveDefaultTemplate(rosterTemplateTypeOf(league)).slots,
       })
     : null
   if (poolCheck && poolCheck.refusals.length > 0) return NextResponse.json(bestBallPoolRefusalBody(poolCheck), { status: 400 })
+  const limitsRefusal = hasPositionLimits(leaguePositionLimits(league))
+    ? rosterChangeRefusedByLimits(league, service.resolveDefaultTemplate(rosterTemplateTypeOf(league)).slots)
+    : null
+  if (limitsRefusal) return NextResponse.json({ error: limitsRefusal, code: 'POSITION_LIMITS' }, { status: 400 })
   await resetLeagueRosterToDefault(leagueId, session.user.id)
   invalidateLeagueDraftCaches(leagueId)
   // A reset to the sport default is a request for the default shape, rounds included.

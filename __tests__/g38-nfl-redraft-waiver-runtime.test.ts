@@ -170,6 +170,28 @@ describe('G38 canonical NFL redraft waiver runtime', () => {
     ])
   })
 
+  it('holds a team to the commissioner’s position limits: filing, the weekly run and a free agent pickup', () => {
+    const over = 'Position limit: You would have 2 at RB, and this league allows 1.'
+    const s = state({ claims: [
+      claim({ rosterId: 'alpha', addPlayerId: 'target-b', addPlayerPosition: 'RB', dropPlayerId: 'alpha-bn', bidAmount: 12 }),
+      claim({ rosterId: 'beta', addPlayerId: 'target-b', addPlayerPosition: 'RB', dropPlayerId: 'beta-rb', bidAmount: 5 }),
+    ] })
+    s.positionLimits = { RB: 1 }
+    const noClaims = { ...state({}), positionLimits: { RB: 1 } }
+    const add = { rosterId: 'alpha', addPlayerId: 'target-b', dropPlayerId: 'alpha-bn' }
+    expect(validateNflRedraftFreeAgentAdd({ state: noClaims, add })).toMatchObject({ ok: false, code: 'POSITION_LIMIT', message: over })
+    // The top bid would leave its team with two running backs, so the next one, which drops its own, is honoured.
+    expect(processNflRedraftWaiverClaims({ state: s }).results).toMatchObject([
+      { rosterId: 'alpha', success: false, reason: over },
+      { rosterId: 'beta', success: true },
+    ])
+    // A running back on IR does not count, and other positions have no limit.
+    const onIr = state({ rosterRows: [{ ...rosters[0]!, players: rosters[0]!.players.map((p) => (p.playerId === 'alpha-rb' ? { ...p, slotType: 'IR' } : p)) }] })
+    onIr.positionLimits = { RB: 1 }
+    expect(validateNflRedraftFreeAgentAdd({ state: onIr, add })).toMatchObject({ ok: true })
+    expect(validateNflRedraftFreeAgentAdd({ state: noClaims, add: { ...add, addPlayerId: 'target-c' } })).toMatchObject({ ok: true })
+  })
+
   it('validates roster capacity, duplicate claims, locked drops, and FAAB bids', () => {
     const s = state({ claims: [claim({ claimId: 'existing', addPlayerId: 'target-a' })] })
 

@@ -151,6 +151,12 @@ describe('NFL data foundation', () => {
     expect(coverage.hasPlayers).toBe(true)
     expect(coverage.staleFields).toContain('players')
     expect(coverage.missingFields).toEqual(expect.arrayContaining(['depth charts', 'season stats', 'injuries', 'weekly projections', 'ROS projections']))
+
+    // SportsDataCache holds millions of rows, and only a key prefix can use its index. `contains` read
+    // all of them, twice per call, and the commissioner hub makes one call per NFL league.
+    const byPrefix = expect.objectContaining({ where: { cacheKey: { startsWith: 'fantasycalc' } } })
+    expect(fakeDb.sportsDataCache.count.mock.calls).toEqual([[byPrefix]])
+    expect(fakeDb.sportsDataCache.findFirst.mock.calls).toEqual([[byPrefix]])
   })
 
   it('waiver identity matching excludes rostered players without relying on raw provider rows', () => {

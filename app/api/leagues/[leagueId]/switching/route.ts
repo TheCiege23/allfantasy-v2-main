@@ -7,6 +7,7 @@ import { canCommissionerAct, commissionerAccessResponse } from '@/lib/league/com
 import { isNativePlatform } from '@/lib/dashboard/platform-label'
 import { isGuillotineFormat } from '@/lib/guillotine/nativeGuillotineScreens'
 import { canMoveToAllFantasy } from '@/lib/league/platformMovePolicy'
+import { nativeSwitchRefusal, readNativeSwitchAccess, recordConfirmedCommissioner } from '@/lib/league/nativeSwitchAccess'
 import { resolveViewingRoster } from '@/lib/league/viewerTeams'
 import { sourcePlatformLabel } from '@/lib/league/write-authority'
 import { hasTeamSwitched, isOfficialOnAllFantasy, readSwitchingState } from '@/lib/league/switching/switchingLeague'
@@ -19,7 +20,9 @@ export const dynamic = 'force-dynamic'
  *
  * GET  — what the switching card shows: whether the league is official, the viewer's own team and whether it has
  *        switched, and for the head commissioner every team's state and the league's invite link.
- * POST — "Make it official", head commissioner only, in season only (lib/league/switching/makeLeagueOfficial.ts).
+ * POST — "Make it official", head commissioner only, in season only (lib/league/switching/makeLeagueOfficial.ts), and only
+ *        the person the platform says runs the league (lib/league/nativeSwitchAccess.ts). `{ "confirmCommissioner": true }`
+ *        is required when the import stored no commissioner.
  *        409 = refused with a reason; nothing was written.
  */
 type Session = { user?: { id?: string } } | null
@@ -51,6 +54,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ leagueId: stri
   const externalOfRoster = new Map(rosters.map((r) => [r.id, String(record(r.playerData).source_team_id ?? '')]))
   const myExternal = viewing ? externalOfRoster.get(viewing.rosterId) : undefined
   const mine = myExternal ? teams.find((t) => t.externalId === myExternal) : undefined
+  // Who may move the league is narrower than who heads it here, so the card is told before it offers a button.
+  const switchAccess = isHead ? await readNativeSwitchAccess(leagueId, userId, official ? 'finish' : 'switch') : null
   const invite = isHead && official
     ? await prisma.leagueInvite.findFirst({ where: { leagueId, isActive: true }, select: { token: true } })
     : null
@@ -65,6 +70,10 @@ export async function GET(_req: Request, ctx: { params: Promise<{ leagueId: stri
     seasonInProgress: isSeasonInProgress(league) && !isGuillotineFormat(league),
     platformLabel: sourcePlatformLabel(league.platform),
     isHeadCommissioner: isHead,
+    /** Set when the platform names someone else as the commissioner: who can move this league instead. */
+    onlyCommissioner: switchAccess?.kind === 'refused' ? { names: switchAccess.names, platformLabel: switchAccess.platformLabel } : null,
+    /** The import stored no commissioner, so the head commissioner must say they run it. */
+    confirmCommissioner: switchAccess?.kind === 'confirm',
     myTeam: mine ? { name: mine.teamName?.trim() || 'Your team', switched: hasTeamSwitched(league.settings, mine.id) } : null,
     teams: isHead
       ? teams.map((t) => ({ name: t.teamName?.trim() || 'A team', manager: t.ownerName?.trim() || null, switched: hasTeamSwitched(league.settings, t.id) }))
@@ -75,7 +84,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ leagueId: stri
   }, noStore)
 }
 
-export async function POST(_req: Request, ctx: { params: Promise<{ leagueId: string }> }) {
+export async function POST(req: Request, ctx: { params: Promise<{ leagueId: string }> }) {
   const { leagueId } = await ctx.params
   const session = (await getServerSession(authOptions as never)) as Session
   const userId = session?.user?.id
@@ -83,7 +92,13 @@ export async function POST(_req: Request, ctx: { params: Promise<{ leagueId: str
   const refused = await commissionerAccessResponse(leagueId, userId, 'head')
   if (refused) return refused
 
+  const body = (await req.json().catch(() => null)) as { confirmCommissioner?: unknown } | null
+  const access = await readNativeSwitchAccess(leagueId, userId, 'switch')
+  const notHost = nativeSwitchRefusal(access, { confirmed: body?.confirmCommissioner === true })
+  if (notHost) return notHost
+
   const result = await makeLeagueOfficial({ leagueId, userId })
   if (!result.ok) return NextResponse.json({ error: result.reason }, { status: 409 })
+  if (!result.alreadyOfficial) await recordConfirmedCommissioner(leagueId, userId, access)
   return NextResponse.json(result, { headers: { 'Cache-Control': 'no-store' } })
 }

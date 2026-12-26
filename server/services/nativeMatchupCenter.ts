@@ -687,7 +687,9 @@ export async function buildNativeMatchupCenterPayload(params: {
     })
     return { ir: list(false), taxi: list(true) }
   }
-  const { irSlots, taxiSlots } = resolveRedraftRosterConfig(String(league.sport), league.settings)
+  // The taxi list below holds taxi players only, so its spots leave out the college ones counted inside `taxiSlots`.
+  const { irSlots, taxiSlots: taxiAndCollege, devySlots = 0 } = resolveRedraftRosterConfig(String(league.sport), league.settings)
+  const taxiSlots = taxiAndCollege - devySlots
   const base = applyMatchupCommandCenterMeta({
     reserves: oppRosterId ? reserveSlots({ irSlots, taxiSlots }, parkedSide(myRosterId), parkedSide(oppRosterId)) : undefined,
     headToHead: history ? {

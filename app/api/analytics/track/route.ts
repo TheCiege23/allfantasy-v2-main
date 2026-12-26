@@ -7,6 +7,7 @@ import type { Prisma } from "@prisma/client";
 import { readAttributionFromCookieHeader } from "@/lib/analytics/attributionCookies";
 import { touchToMeta } from "@/lib/analytics/attribution";
 import { ACQUISITION } from "@/lib/analytics/eventNames";
+import { classifyDevice } from "@/lib/observability/requestContext";
 import {
   LANDING_VIEW_DEDUPE_COOKIE,
   LANDING_VIEW_DEDUPE_WINDOW_SECONDS,
@@ -98,6 +99,8 @@ export const POST = withApiUsage({ endpoint: "/api/analytics/track", tool: "Anal
     // client error or leaks the dedup mechanism to a caller probing the endpoint.
     const gate = Object.prototype.hasOwnProperty.call(GATED_VIEWS, event) ? GATED_VIEWS[event] : null;
     if (gate) {
+      // Crawlers run our JavaScript too: ad checks, link previews and page-speed tests all fire this beacon.
+      if (classifyDevice(userAgent) === "bot") return NextResponse.json({ ok: true, dropped: true });
       const decision = decideLandingView({
         anonId: attribution.anonId,
         dedupeCookie: readCookieValue(req.headers.get("cookie"), gate.cookie),

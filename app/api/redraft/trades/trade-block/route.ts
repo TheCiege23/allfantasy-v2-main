@@ -12,7 +12,7 @@ import {
 import { recordRedraftTradeSignalEvent } from '@/lib/trade-market/redraftTradeMarketEvents'
 import { assembleDiscoveryLeague } from '@/lib/trade-discovery/assembleRosters'
 import { createLeagueTradeGrader, gradeDeal } from '@/lib/decision-os/trade/leagueTradeGrader'
-import { isPirateLeague } from '@/lib/pirate/rules'
+import { isPirateLeague, PIRATE_PICKS_DRAFT_ROOM_ONLY } from '@/lib/pirate/rules'
 import { readPirateTradePresentation } from '@/lib/pirate/tradePresentation'
 import { loadWaiverPoolEnrichment } from '@/lib/waiver-wire/waiverPoolEnrichment'
 import { formatStoredPlayerSeasonStats } from '@/lib/player-data/adapters/waiverPlayerAdapter'
@@ -140,7 +140,7 @@ export async function POST(req: NextRequest) {
 
   const pirate = isPirateLeague(gate.league)
   if (pirate && body.wantsDraftPicks === true) {
-    return NextResponse.json({ error: 'Draft picks cannot be traded in Pirate leagues.', code: 'pirate_pick_trading_disabled' }, { status: 422 })
+    return NextResponse.json({ error: PIRATE_PICKS_DRAFT_ROOM_ONLY, code: 'pirate_pick_trading_disabled' }, { status: 422 })
   }
   if (pirate && body.note != null && (typeof body.note !== 'string' || body.note.length > 240)) {
     return NextResponse.json({ error: 'Use 240 characters or fewer for the listing note.', code: 'block_note_too_long' }, { status: 422 })

@@ -20,7 +20,7 @@ import {
   resolveBracketPlacements,
 } from './bracketPlacements'
 import { shouldSkipImportedSeason } from '../seasonCompletion'
-import { hasWeeklyArchive, persistWeeklyArchive, sleeperScore } from './SleeperWeeklyArchive'
+import { hasWeeklyArchive, isSourceGap, persistWeeklyArchive, sleeperScore } from './SleeperWeeklyArchive'
 import { withSleeperHistoricalRequestLimit } from './SleeperFetchConcurrency'
 import { mergeSeasonMetadata } from './seasonMetadata'
 import {
@@ -47,7 +47,7 @@ interface PersistedMatchupFactRow {
 }
 
 export interface SleeperHistoricalMatchupSyncSummary {
-  /** Strict weekly reads succeeded but Sleeper omitted lineup data. */
+  /** Strict weekly reads succeeded but Sleeper has no lineup or no scores for some weeks (`isSourceGap`). */
   sourceGapSeasons?: number[]
   attempted: boolean
   refreshed: boolean
@@ -596,12 +596,12 @@ export async function syncSleeperHistoricalMatchupsAfterImport(args: {
         weeklyRows += stamp.games
         weeklyRosters += stamp.snapshots
         if (stamp.issues.length) {
-          if (stamp.issues.every(issue => issue.startsWith('missing roster '))) {
-            sourceGapSeasons.push(seasonState.season)
-          }
+          const sourceGap = stamp.issues.every(isSourceGap)
+          if (sourceGap) sourceGapSeasons.push(seasonState.season)
           gaps.push(seasonState.season + ': ' + stamp.issues[0])
-          // Keep the supporting events even if the elimination week itself is missing.
-          if (stamp.vacancies?.length) {
+          // Keep the supporting events even if the elimination week itself is missing, and keep the
+          // checksums of a source gap: they are what proves that everything Sleeper has is saved.
+          if (sourceGap || stamp.vacancies?.length) {
             await persistDynastySeason(league.id, seasonState.season, seasonState.externalLeagueId,
               'sleeper', mergeSeasonMetadata(metadata, { sleeperWeeksV1: stamp }))
           }

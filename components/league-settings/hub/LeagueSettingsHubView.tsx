@@ -26,6 +26,7 @@ import { CommissionerLineupPolicy } from './MyLeaguePreferences'
 import { LeagueOpsEditor } from './LeagueOpsEditor'
 import { CommissionerSnapshot } from '@/components/core-app/commissioner/CommissionerSnapshot'
 import { CommissionerAgenda } from '@/components/core-app/commissioner/CommissionerAgenda'
+import { positionLimitsSummary } from '@/lib/core-app/messages/positionLimits'
 import type { CalendarEvent } from '@/lib/core-app/commissioner/calendar'
 import { CommissionerChimmy } from '@/components/core-app/commissioner/CommissionerChimmy'
 import { HubFoldOpener } from '@/components/core-app/commissioner/HubFoldOpener'
@@ -112,6 +113,8 @@ export type HubViewData = {
   typeRules: HubGroup[] | undefined
   commissionerNote: string | null | undefined
   roster: HubRosterItem[] | null | undefined
+  /** The most players a team may hold per position; null where the rule does not apply (imported leagues). */
+  positionLimits?: Readonly<Record<string, number>> | null
   scoring: { preset: string | null; categories: HubScoringCategory[] } | null | undefined
   draft: HubGroup[] | undefined
   draftOrder: Array<{ slot: number; name: string }> | null | undefined
@@ -526,8 +529,8 @@ export function LeagueSettingsHubView({
     <HubInline.Provider value={inlineState}>
     <HubSleeperLayout.Provider value={sleeper}>
     <div
-      // Dark in every page mode. `af-draft-dark` is the app's always-dark opt-out (the draft room, the Survivor island,
-      // Salary Cap use it too): it keeps the light-mode colour remap in app/globals.css off the editors in the cards.
+      // `af-draft-dark` keeps the light-mode colour remap in app/globals.css off the editors in the cards. The hub follows
+      // the theme with its own tokens (2026-12-05), and league-admin.css maps the editors' old colours onto them.
       className="af-lsh af-league-surface af-draft-dark"
       data-league-art={data.leagueArt ?? undefined}
       data-testid="league-settings-hub"
@@ -1188,7 +1191,7 @@ export function withoutAfDuplicates(links: HubLink[], options: HubAfOption[] | u
   return links.filter((l) => !taken.has((l.panel ?? l.href) as string))
 }
 
-const TASK_DOT: Record<TaskCard['severity'], string> = { bad: '#ef4444', warn: '#f59e0b', info: '#3b82f6' }
+const TASK_DOT: Record<TaskCard['severity'], string> = { bad: 'var(--lsh-tag-bad)', warn: 'var(--lsh-tag-warn)', info: 'var(--lsh-tag-info)' }
 
 /**
  * AllFantasy options as rows: the value, what it means, and the editor that changes it. `canOpen` hides
@@ -1513,7 +1516,9 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
   const recipes = data.opsData?.recipes ?? null
   const automationsLocked = Boolean(data.opsData?.depth && !data.opsData.depth.unlocked)
   const liveTools = Boolean(cb.onRefreshCommissionerQueue)
-  const connectedTools = liveTools ? <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="connected" onUpdated={cb.onRefreshCommissionerQueue} /> : null
+  /** A block starts fresh when the league changes. Named, because two neighbours with one key leave copies on the page. */
+  const fresh = (block: string) => `${block}:${data.leagueId}`
+  const connectedTools = liveTools ? <HubOperations key={fresh('connected')} leagueId={data.leagueId} panel="connected" onUpdated={cb.onRefreshCommissionerQueue} /> : null
 
   useEffect(() => {
     if (!hasHealth) return
@@ -1655,7 +1660,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
           </div>
         )}
         {slots?.weeklyJobs ?? null}
-        {liveTools && <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="parity" onUpdated={cb.onRefreshCommissionerQueue} />}
+        {liveTools && <HubOperations key={fresh('parity')} leagueId={data.leagueId} panel="parity" onUpdated={cb.onRefreshCommissionerQueue} />}
       </Card>
       {data.commissionerAgenda && <CommissionerAgenda events={data.commissionerAgenda} language={lang} />}
       {data.connected ? (
@@ -1663,7 +1668,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
           id="connected"
           title="Connected leagues"
           sub={GROUP_KIND_TEXT[data.connected.kind].banner}
-          action={<button type="button" className="af-lsh-btn" data-variant="primary" data-size="sm" onClick={() => setGroupOpen(true)} data-testid="connected-open">{t('Open connected leagues')}</button>}
+          action={<button type="button" className="af-lsh-btn" data-variant="primary" data-size="sm" onClick={() => setGroupOpen(true)} aria-label={t('Open connected leagues')} data-testid="connected-open">{t('Open')}</button>}
         >
           <p className="af-lsh-empty" style={{ paddingTop: 0 }}>{data.connected.name} · {t(data.connected.leagues.length === 1 ? '1 league' : `${data.connected.leagues.length} leagues`)}</p>
           {connectedTools}
@@ -1675,9 +1680,9 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       {slots?.joinRequests ?? null}
       {slots?.setupDecisions ?? null}
       {liveTools && <HubFoldOpener />}
-      {data.commissionerSnapshot && <CommissionerSnapshot key={data.leagueId} leagueId={data.leagueId} leagueTab {...data.commissionerSnapshot} />}
+      {data.commissionerSnapshot && <CommissionerSnapshot key={fresh('snapshot')} leagueId={data.leagueId} leagueTab {...data.commissionerSnapshot} />}
 
-      <LeagueFinder mode="tools" key={data.leagueId} onDoor={id => openDoor(id as HubDoorId)} />
+      <LeagueFinder mode="tools" key={fresh('finder')} onDoor={id => openDoor(id as HubDoorId)} />
       {recipes || liveTools || piratePolicy ? (
         <HubDoor
           id="automations"
@@ -1685,19 +1690,19 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
           open={doors.has('automations')}
           onToggle={(o) => setDoor('automations', o)}
         >
-          {piratePolicy && doors.has('automations') && <CommissionerLineupPolicy key={data.leagueId} leagueId={data.leagueId} />}
+          {piratePolicy && doors.has('automations') && <CommissionerLineupPolicy key={fresh('policy')} leagueId={data.leagueId} />}
           {recipes && <Card id="automations" title="What runs each week" sub="Things AllFantasy does for you each week. Turn any of them off.">
             <div className="af-lsh-card-body">
               <LeagueOpsEditor leagueId={data.leagueId} view="automations" native={!imported} data={data.opsData ?? null} plain onOnCount={setAutomationsOn} />
             </div>
           </Card>}
-          {liveTools && <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="automationStatus" />}
+          {liveTools && <HubOperations key={fresh('automationStatus')} leagueId={data.leagueId} panel="automationStatus" />}
         </HubDoor>
       ) : null}
 
       <HubDoor id="managers" title={t('Managers and who can run the league')} open={doors.has('managers')} onToggle={(o) => setDoor('managers', o)}>
         {slots?.leagueHealth ?? null}
-        {liveTools && <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="activity" onUpdated={cb.onRefreshCommissionerQueue} />}
+        {liveTools && <HubOperations key={fresh('activity')} leagueId={data.leagueId} panel="activity" onUpdated={cb.onRefreshCommissionerQueue} />}
         {imported ? null : (
           <Card id="members" title="Member Settings" sub="Pick a team: lock its roster, edit its lineup and record, add or drop players.">
             <CommissionerMemberTools leagueId={data.leagueId} onOpenEditor={cb.onOpenEditor} />
@@ -1732,7 +1737,10 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
               ) : null}
               <Card id="waiverrun" title="Waivers" sub="Run the waiver pass now instead of waiting for the next scheduled run, or pause claims.">
                 <div className="af-lsh-card-body" data-testid="hub-waiver-run">
-                  <CommissionerWaiverControls leagueId={data.leagueId} />
+                  {/* Its pale amber is drawn for a dark page: the editors' own colour bridge makes it follow the theme. */}
+                  <div className="af-core af-lsh-core-host af-league-admin min-w-0">
+                    <CommissionerWaiverControls leagueId={data.leagueId} />
+                  </div>
                 </div>
               </Card>
               <Card id="draftreset" title="Draft">
@@ -1740,7 +1748,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
               </Card>
             </>
           )}
-          {liveTools && <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="integrity" onUpdated={cb.onRefreshCommissionerQueue} />}
+          {liveTools && <HubOperations key={fresh('integrity')} leagueId={data.leagueId} panel="integrity" onUpdated={cb.onRefreshCommissionerQueue} />}
           {!data.connected && connectedTools}
           {survivorCard}
           {zombieCard}
@@ -2051,7 +2059,7 @@ function LeagueSkinSection({ data, cb, picker }: { data: HubViewData; cb: HubCal
 }
 
 function SetupTab({ data, cb, busyField, skinPicker }: { data: HubViewData; cb: HubCallbacks; busyField: string | null; skinPicker?: ReactNode }) {
-  const { t } = useT()
+  const { t, lang } = useT()
   const inlineLayout = useContext(HubSleeperLayout)
   const inline = useContext(HubInline)
   const meta = HUB_KIND_META[data.kind]
@@ -2123,6 +2131,13 @@ function SetupTab({ data, cb, busyField, skinPicker }: { data: HubViewData; cb: 
           ) : (
             <RosterList items={data.roster} onSetSlot={edit ? cb.onSetRosterSlot : undefined} />
           )}
+          {data.positionLimits ? (
+            <div className="af-lsh-row" style={{ borderTop: '1px solid var(--lsh-rule)' }} data-testid="hub-position-limits">
+              <div className="af-lsh-row-copy"><span>{t('Position limits')}</span></div>
+              <span className="af-lsh-value">{positionLimitsSummary(lang, data.positionLimits)}</span>
+              <EditButton show={edit} onClick={() => cb.onOpenEditor('roster')} />
+            </div>
+          ) : null}
         </Card>
 
         <Card id="scoring" fold="closed" title="Scoring Settings" action={<EditButton show={edit} onClick={() => cb.onOpenEditor('scoring')} />}>

@@ -36,16 +36,16 @@ import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { liveWeeks, withLiveScores } from './outlookLiveShare'
 import { lineupShareKey, loadLineupBoards, type LineupShareTarget } from './outlookLiveWeekLoader'
 import {
-  computeLeagueSim,
   leagueSimCost,
   leagueSimHash,
   readLeagueSims,
+  sharedLeagueSim,
   writeLeagueSims,
   type LeagueSimResult,
 } from './seasonOutlookSims'
-import { readSwingRuns, swingRunCacheKey, swingRunMatches, swingRunSteps, writeSwingRuns, type SwingGame, type SwingRun } from './seasonOutlookSwing'
-import { inTurns } from './simTurns'
+import { readSwingRuns, sharedSwingRun, swingRunCacheKey, swingRunMatches, writeSwingRuns, type SwingGame, type SwingRun } from './seasonOutlookSwing'
 import { snapshotFromRun, writeOddsSnapshot } from './seasonOutlookOddsHistory'
+import { createRenderTimer } from './renderTiming'
 import {
   BRANCH_ITERATIONS,
   buildFocusInsights,
@@ -861,6 +861,8 @@ export async function getSeasonOutlook(
         `the full count would not finish inside one page load; they are topped up on a later visit.`
       : '')
 
+  /* One log line when this is slow, split by step: loading, running and the open league are separate problems. */
+  const timer = createRenderTimer('season-outlook')
   const firstKickoffAt = await getFirstStatedKickoff()
 
   const empty: SeasonOutlook = {
@@ -881,6 +883,7 @@ export async function getSeasonOutlook(
   const { prepared, withheld, nameByRoster, myRosters, sportOf } = inputs
   /* Elimination leagues: are you still alive? Runs beside the simulations, never blocks the board. */
   const survivalRead = attachSurvival(userId, withheld).catch(() => undefined)
+  timer.lap('inputs')
 
   /*
    * ── Runs: reuse what is stored, compute what is not ───────────────────────
@@ -904,12 +907,14 @@ export async function getSeasonOutlook(
     }
   }
 
+  timer.lap('savedRuns')
+
   const missCost = misses.reduce((acc, p) => acc + leagueSimCost(p.sim, 1), 0)
   const iterations = chooseIterations(missCost)
   let spent = 0
   const toWrite: Array<[string, LeagueSimResult]> = []
   for (const p of misses) {
-    const result = await computeLeagueSim(p.sim, p.seed, iterations, now)
+    const result = await sharedLeagueSim(p.sim, p.seed, iterations, now)
     spent += leagueSimCost(p.sim, iterations)
     results.set(p.pid, result)
     toWrite.push([p.pid, result])
@@ -917,13 +922,14 @@ export async function getSeasonOutlook(
   for (const p of shortHits) {
     const cost = leagueSimCost(p.sim, ITERATIONS)
     if (spent + cost > TOTAL_GAME_BUDGET) continue
-    const result = await computeLeagueSim(p.sim, p.seed, ITERATIONS, now)
+    const result = await sharedLeagueSim(p.sim, p.seed, ITERATIONS, now)
     spent += cost
     results.set(p.pid, result)
     reused.delete(p.pid)
     toWrite.push([p.pid, result])
   }
   if (toWrite.length > 0) await writeLeagueSims(toWrite, now)
+  timer.lap('runs')
   /*
    * Odds history, opportunistically: each run computed here is also this week's row in
    * `league_odds_snapshots`. Not awaited — the render never waits on it — and `writeOddsSnapshot`
@@ -1051,6 +1057,7 @@ export async function getSeasonOutlook(
    * the league on screen, always. A league you are 99% to make cannot have a result that swings
    * your odds.
    */
+  timer.lap('board')
   let weekThatMatters: SwingMatchup | null = null
   const swingByLeague: Record<string, SwingMatchup> = {}
   const SWING_CANDIDATES = 8
@@ -1103,7 +1110,7 @@ export async function getSeasonOutlook(
     if (swingRunMatches(held, { hash, iterations: BRANCH_ITERATIONS, game })) {
       run = held
     } else {
-      run = await inTurns(swingRunSteps({ sim: p.sim, seed: p.seed, hash, iterations: BRANCH_ITERATIONS, game }))
+      run = await sharedSwingRun({ sim: p.sim, seed: p.seed, hash, iterations: BRANCH_ITERATIONS, game })
       newSwings.push([cacheKey, run])
     }
 
@@ -1151,6 +1158,7 @@ export async function getSeasonOutlook(
     if (!weekThatMatters || thisSwing.swing > weekThatMatters.swing) weekThatMatters = thisSwing
   }
   if (newSwings.length > 0) await writeSwingRuns(newSwings, now)
+  timer.lap('cards')
 
   /* The league on screen gets its rosters, drivers, moves and scenario model. */
   if (focusLeagueId) {
@@ -1245,7 +1253,10 @@ export async function getSeasonOutlook(
     .slice(0, 3)
     .map(({ leagueName, reason, href }) => ({ leagueName, reason, href }))
 
+  timer.lap('openLeague')
   await survivalRead
+  timer.lap('survival')
+  timer.done({ leagues: prepared.length, reused: reused.size, openLeague: Boolean(focusLeagueId) })
   const used = out.map((l) => l.assumptions.iterations)
   return {
     leagues: out,

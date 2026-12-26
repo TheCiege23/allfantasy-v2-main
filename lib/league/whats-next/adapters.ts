@@ -415,6 +415,7 @@ const IMPORTED_STATUS: Record<string, string> = {
   pre_draft: 'pre_draft',
   drafting: 'drafting',
   in_season: 'in_season',
+  post_season: 'playoffs',
   complete: 'complete',
 }
 

@@ -8,6 +8,13 @@ import type { Prisma } from '@prisma/client'
 import { buildPlatformRows, cameBackRate, normalizeWindow, parseDaily } from '@/lib/admin-dashboard/appPlatformStats'
 import { appPlatformQueries, getAppPlatformReport } from '@/lib/admin-dashboard/AppPlatformStatsService'
 import { APP_OPEN_EVENT, recordAppOpen, resolveAppPlatform } from '@/lib/analytics/appOpen'
+import { BOT_USER_AGENT_PATTERN } from '@/lib/observability/requestContext'
+
+vi.mock('server-only', () => ({}))
+const stored = vi.hoisted(() => vi.fn(async () => ({})))
+vi.mock('@/lib/prisma', () => ({ prisma: { analyticsEvent: { findMany: async () => [], create: stored } } }))
+vi.mock('@/lib/auth', () => ({ authOptions: {} }))
+vi.mock('next-auth', () => ({ getServerSession: async () => null }))
 
 describe('appPlatformStats', () => {
   it('only accepts the offered windows', () => {
@@ -59,6 +66,11 @@ describe('AppPlatformStatsService', () => {
       expect(query.sql).toContain('"AnalyticsEvent"')
       expect(query.sql).not.toContain('app_open')
     }
+  })
+
+  it('counts people, not the crawlers that sent most of the web pings', () => {
+    const { countingSince: _when, ...people } = appPlatformQueries(7)
+    for (const query of Object.values(people)) expect(query.values).toContain(BOT_USER_AGENT_PATTERN)
   })
 
   it('reports a failed query and leaves only that section empty', async () => {
@@ -120,6 +132,19 @@ describe('app_open recording', () => {
     expect(await recordAppOpen(db as never, at('2026-11-22T00:05:00Z'))).toBe('recorded')
     expect(db.rows).toHaveLength(3)
     expect(db.rows[0]!.meta).toEqual({ app_platform: 'android_app' })
+  })
+
+  it('the route stores a person and drops a crawler', async () => {
+    const { POST } = await import('@/app/api/analytics/app-open/route')
+    const ping = async (userAgent: string) =>
+      (await POST(new Request('https://allfantasy.ai/api/analytics/app-open', {
+        method: 'POST', body: JSON.stringify({ platform: 'web' }), headers: { 'user-agent': userAgent, cookie: 'af_anon_id=anon-1' },
+      }))).json()
+    const chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36'
+    expect(await ping(`${chrome} (compatible; meta-webindexer/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler))`)).toEqual({ ok: true, dropped: true })
+    expect(stored).not.toHaveBeenCalled()
+    expect(await ping(chrome)).toEqual({ ok: true, outcome: 'recorded' })
+    expect(stored).toHaveBeenCalledTimes(1)
   })
 
   it('needs a device or a user to count anyone', async () => {

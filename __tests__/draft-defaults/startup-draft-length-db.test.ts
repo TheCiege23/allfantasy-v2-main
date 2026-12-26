@@ -2,7 +2,8 @@
 /**
  * Every Devy and Campus to Canton setup the wizard offers, against PostgreSQL: its startup drafts have one round per
  * saved roster seat they fill, at creation, after a roster edit, and after the commissioner switches between one draft
- * and two. Then whole drafts, picked by the clock's own auto-pick, end with every roster exactly full.
+ * and two. Then whole drafts, picked by the clock's own auto-pick, end with every roster exactly full and every team's
+ * first lineup legal: a C2C draft used to start pros in the college lineup's spots too.
  *
  * The rule is checked against the roster the league SAVED (`<sport>_roster_config`), counted here by hand, so a new
  * template or a new preset cannot move both sides of the comparison together.
@@ -65,6 +66,9 @@ function seatsOf(slots: Slots) {
   }
   return { pro, college }
 }
+/** The pro lineup's starting spots, counted by hand too. */
+const proStarterSpots = (slots: Slots) =>
+  Object.entries(slots).reduce((n, [slot, count]) => (/^(BN|IR|IL|TAXI|DEVY|CAMPUS|COLLEGE|C2C_.+)$/.test(slot) ? n : n + count), 0)
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
 
 describe.runIf(enabled)('Devy and C2C startup drafts are as long as the roster they fill', () => {
@@ -292,6 +296,12 @@ describe.runIf(enabled)('Devy and C2C startup drafts are as long as the roster t
   const proId = (position: string, i: number) => `len-${tag}-${position.toLowerCase()}-${i}`
 
   /**
+   * The board keeps a sport's player list for five minutes. A list read before these players were added, by an earlier
+   * case or test file, would leave them off it.
+   */
+  const forgetStoredPlayerLists = () => prisma.sportsDataCache.deleteMany({ where: { cacheKey: { startsWith: 'api:' } } })
+
+  /**
    * NFL players, and college football players the way the import job stores them. No ADP on purpose: the board then lists
    * every quarterback first, so only the auto-pick's starter guard gives a team its other starters.
    */
@@ -300,12 +310,49 @@ describe.runIf(enabled)('Devy and C2C startup drafts are as long as the roster t
     const later = new Date('2030-01-01T00:00:00Z')
     await prisma.devyPlayer.deleteMany({ where: { sport: 'NCAAF' } })
     await prisma.sportsPlayer.createMany({ data: pros.map((p) => ({ id: p.id, sport: 'NFL', externalId: p.id, sleeperId: p.id, name: p.name, position: p.position, team: 'KC', source: 'simulation', status: 'ACTIVE', fetchedAt: new Date(), expiresAt: later })) as never })
+    await forgetStoredPlayerLists()
     await prisma.devyPlayer.createMany({
       data: Object.entries(COLLEGE).flatMap(([position, count]) => Array.from({ length: count }, (_, i) => {
         const name = `College ${tag} ${position} ${i}`
         return { name, normalizedName: name.toLowerCase(), position, school: 'Alabama', sport: 'NCAAF', devyValue: 500 - i }
       })),
     })
+  }
+
+  /** NBA players, and college basketball players through the import job's own writers: ESPN rosters, read into the pool. */
+  async function seedBasketballPlayers() {
+    const { currentNcaabSeasonYear, makeEspnNcaabRosterSnapshot, storeEspnNcaabRosterSnapshot } = await import('@/lib/espn/ncaabRosterSnapshot')
+    const { materializeNcaabRosterPool } = await import('@/lib/devy/ncaabRosterPool')
+    // Another test's prospects would be drafted here as players of neither side.
+    await prisma.devyRights.deleteMany({ where: { league: { sport: 'NBA' } } })
+    await prisma.devyPlayer.deleteMany({ where: { sport: 'NCAAB' } })
+    await prisma.sportsDataCache.deleteMany({ where: { OR: ['espn:ncaab:roster:', 'cbbd:', 'devy:ncaab:', 'espn:pro:'].map((key) => ({ cacheKey: { startsWith: key } })) } })
+
+    const later = new Date('2030-01-01T00:00:00Z')
+    const pros = ['PG', 'SG', 'SF', 'PF', 'C'].flatMap((position) => Array.from({ length: 40 }, (_, i) => ({ id: proId(`nba-${position}`, i), name: `Pro ${tag} ${position} ${i}`, position })))
+    await prisma.sportsPlayer.createMany({ data: pros.map((p) => ({ id: p.id, sport: 'NBA', externalId: p.id, name: p.name, position: p.position, team: 'BOS', source: 'simulation', status: 'ACTIVE', fetchedAt: new Date(), expiresAt: later })) as never })
+    await forgetStoredPlayerLists()
+
+    const now = new Date()
+    const firstId = Number(BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 9)}`))
+    const SCHOOLS = 16
+    const PER_SCHOOL = 15
+    for (let s = 0; s < SCHOOLS; s++) {
+      const snapshot = makeEspnNcaabRosterSnapshot({
+        seasonYear: currentNcaabSeasonYear(now), teamId: String(firstId + 9000 + s), school: `School ${tag} ${s}`, now,
+        athletes: Array.from({ length: PER_SCHOOL }, (_, i) => ({
+          id: String(firstId + s * 100 + i), fullName: `College ${tag} ${s}-${i}`, jersey: String(i), position: ['G', 'F', 'C'][i % 3]!, classYear: (i % 4) + 1, headshotUrl: null,
+        })),
+      })
+      expect(snapshot, `school ${s}`).not.toBeNull()
+      await storeEspnNcaabRosterSnapshot(prisma, snapshot!)
+    }
+    // The import adds at most 100 players a run and carries on from there the next time, so run it until all are in.
+    let created = 0
+    for (let run = 0; run < 5 && created < SCHOOLS * PER_SCHOOL; run++) {
+      created += (await materializeNcaabRosterPool(prisma, { now, deadlineAt: Date.now() + 60_000 })).created
+    }
+    expect(created).toBe(SCHOOLS * PER_SCHOOL)
   }
 
   /** Every pick by the clock's own auto-pick. A refused pick stops the draft, as it would in the room. */
@@ -329,7 +376,7 @@ describe.runIf(enabled)('Devy and C2C startup drafts are as long as the roster t
   const isCollege = (playerName: string) => playerName.startsWith(`College ${tag} `)
 
   /** Every team has a full pro side and a full college side, and nobody holds a player on the wrong one. */
-  async function expectFullRosters(leagueId: string, concept: Concept, seats: { pro: number; college: number }) {
+  async function expectFullRosters(leagueId: string, concept: Concept, seats: { pro: number; college: number }, sport: 'NFL' | 'NBA' = 'NFL') {
     const collegeTag = concept === 'devy' ? 'devy_pick' : 'c2c_college'
     const picks = await prisma.draftPick.findMany({ where: { session: { leagueId } } })
     expect(picks.filter((p) => isCollege(p.playerName) !== (p.assetType === collegeTag)).map((p) => [p.playerName, p.assetType]), 'picks filed on the wrong side').toEqual([])
@@ -345,19 +392,35 @@ describe.runIf(enabled)('Devy and C2C startup drafts are as long as the roster t
       .toEqual(Array(TEAMS).fill([concept === 'devy' ? 'NCAA_DEVY_ACTIVE' : 'COLLEGE_ACTIVE', seats.college]))
     const { validateRedraftLineup } = await import('@/lib/redraft/lineupValidation')
     const { resolveRedraftRosterConfig } = await import('@/lib/redraft/rosterConfigResolver')
-    const { settings } = await read(leagueId)
+    const { settings, slots: saved } = await read(leagueId)
     const rosters = await prisma.redraftRoster.findMany({ where: { leagueId }, include: { players: { where: { droppedAt: null } } } })
     expect(rosters).toHaveLength(TEAMS)
     for (const roster of rosters) {
       expect(roster.players.length, 'season roster').toBe(seats.pro)
-      // Auto-pick left nobody without a quarterback: each side is guarded by its own rounds.
-      expect(roster.players.some((p) => p.position === 'QB'), 'a pro quarterback').toBe(true)
-      // A C2C season's first lineup also seats pros in the campus spots, whatever the draft's length: a separate problem.
-      if (concept === 'c2c') continue
-      const checked = validateRedraftLineup({ sport: 'NFL', week: 1, players: roster.players as never, rosterConfig: resolveRedraftRosterConfig('NFL', settings) })
+      // Auto-pick left nobody without a quarterback (or a center): each side is guarded by its own rounds.
+      const needed = sport === 'NFL' ? 'QB' : 'C'
+      expect(roster.players.some((p) => p.position === needed), `a pro ${needed}`).toBe(true)
+      // Every pro spot has a starter, and nobody starts anywhere else: in C2C, not in the college lineup's spots either.
+      const config = resolveRedraftRosterConfig(sport, settings)
+      const starters = roster.players.filter((p) => p.slotType.toLowerCase() !== 'bench')
+      expect(starters.length, `starters of ${roster.id}`).toBe(proStarterSpots(saved))
+      const checked = validateRedraftLineup({ sport, week: 1, players: roster.players as never, rosterConfig: config })
       expect(checked.issues.filter((i) => i.severity === 'error'), `lineup of ${roster.id}`).toEqual([])
+      expect(checked.issues.filter((i) => /^(C2C_|CAMPUS)/.test(i.slotType ?? '')), 'nothing asked of the college spots').toEqual([])
     }
   }
+
+  describe('basketball Campus to Canton drafts picked by the clock, start to finish', () => {
+    beforeAll(seedBasketballPlayers, 900_000)
+
+    it.each([true, false])('merged=%s: every roster ends exactly full, with a legal first lineup', async (merged) => {
+      const leagueId = await createLeague('c2c', 'NBA', { merged, teamCount: TEAMS })
+      const { seats } = await expectDraftFillsRoster(leagueId, merged ? 'merged' : 'separate', 'created')
+      await autoDraft(leagueId)
+      if (!merged) await autoDraft(leagueId)
+      await expectFullRosters(leagueId, 'c2c', seats, 'NBA')
+    }, 1_800_000)
+  })
 
   describe('football drafts picked by the clock, start to finish', () => {
     beforeAll(seedFootballPlayers, 900_000)

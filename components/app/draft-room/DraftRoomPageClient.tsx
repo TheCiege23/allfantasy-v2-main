@@ -144,6 +144,7 @@ import { YoureUpAlert } from '@/components/app/draft-room/YoureUpAlert'
 import { DispersalChoices } from './DraftInventorySettings'
 import { DraftPreparation } from './DraftPreparation'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { positionLimitText } from '@/lib/core-app/messages/positionLimits'
 import {
   formatDynastyDraftKindLabel,
   formatRookieAuctionPolicyNote,
@@ -5442,7 +5443,7 @@ export function DraftRoomPageClient({
         <>
           {pickError && (
           <div className="flex items-center justify-between gap-2 border-b border-red-400/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-100">
-              <span>{pickError}</span>
+              <span>{positionLimitText(roomLanguage, pickError)}</span>
               <button type="button" onClick={() => setPickError(null)} className="rounded px-2 py-1 text-red-200 hover:bg-red-500/20" aria-label="Dismiss">×</button>
             </div>
           )}
@@ -6019,8 +6020,10 @@ export function DraftRoomPageClient({
       </div>
     )}
     {showTradePanel && session && (
+      // `af-draft-dark`: this opens beside DraftRoomShell, not inside it, and light mode recoloured the text of an
+      // always-dark window.
       <div
-        className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-3 backdrop-blur-md sm:p-4"
+        className="af-draft-dark fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-3 backdrop-blur-md sm:p-4"
         role="dialog"
         aria-label="Draft pick trades"
         data-testid="draft-trade-panel-overlay"

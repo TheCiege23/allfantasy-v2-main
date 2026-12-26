@@ -17,6 +17,7 @@
  * Client-safe: type imports only from the server modules, no Prisma.
  */
 import type { ReviewCheck, ReviewTextPart, TradeReview } from '@/lib/decision-os/trade/tradeReview'
+import { positionLimitText } from '@/lib/core-app/messages/positionLimits'
 import { tradeVisualCopy } from '@/lib/core-app/tradeVisualCopy'
 import { interpolateTemplate } from './interpolate'
 
@@ -127,6 +128,9 @@ export function serverErrorText(
   const code = typeof error?.code === 'string' ? error.code : null
   const coded = code ? copy(t, `${prefix}.${code}`) : null
   if (coded) return coded
+  // The position-limit refusal carries the team, the position and both numbers.
+  const limited = positionLimitText(language, english)
+  if (limited !== english) return limited
   // `parseJson`'s own message when the server sent no error at all.
   const status = /^Request failed \((\d{3})\)$/.exec(english)?.[1]
   const generic = status ? copy(t, 'tradeCenter.serverError.requestFailed') : null

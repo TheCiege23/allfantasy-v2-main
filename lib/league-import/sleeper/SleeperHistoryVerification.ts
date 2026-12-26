@@ -42,9 +42,11 @@ snap as (SELECT s.id,s.season,count(*) filter(where r."weekOrPeriod"=0)::int as 
     FROM jsonb_array_elements(case when jsonb_typeof(r.lineup_players)='array' then r.lineup_players else '[]' end) j),''),'|' order by r."weekOrPeriod"::text||':' collate "C",r."teamId"||':' collate "C") filter(where r."weekOrPeriod">0),'')) hl
     FROM season s join dw_roster_snapshots r on r."leagueId"=s.id and r.season=s.season group by 1,2),
 played as (SELECT w."leagueId",w.week,w."seasonYear"
-    FROM "WeeklyMatchup" w
-    WHERE w."leagueId" in (SELECT ext
-    FROM season) and w."pointsFor"<>0 group by 1,2,3),
+    FROM "WeeklyMatchup" w join season d on d.ext=w."leagueId" and d.season=w."seasonYear"
+    WHERE w."pointsFor"<>0
+      -- Sleeper also scores weeks before a league's first one. They are stored, and are not its season.
+      and w.week>=coalesce(case when d.metadata->'sleeperWeeksV1'->>'id'=d.ext
+        then (d.metadata->'sleeperWeeksV1'->>'from')::int end,1) group by 1,2,3),
 games as (SELECT w."leagueId" ext,count(*)::int scores,
     md5(string_agg(w.week::text||':'||w."rosterId"||':'||round(w."pointsFor"*100)::bigint,'|' order by w.week::text||':' collate "C",w."rosterId"||':' collate "C")) hs
     FROM "WeeklyMatchup" w join played using("leagueId",week,"seasonYear") join (SELECT distinct ext,season
@@ -100,7 +102,16 @@ export async function saveDraftOrders(leagueId: string, orders: import('./Sleepe
           )
         )
     `
-    if (!written) return false
+    if (written) continue
+    // Sleeper blanks the account of a manager who leaves, even in a finished draft. The copy saved
+    // first is the better evidence, so keeping it is not a failure. Having none is.
+    const kept = await prisma.$queryRaw<Array<{ ok: number }>>`
+      SELECT 1 AS ok FROM league_dynasty_seasons
+      WHERE "leagueId"=${leagueId} AND provider='sleeper' AND "platformLeagueId"=${order.leagueId}
+        AND season=${order.season}::int
+        AND jsonb_array_length(coalesce(metadata->'sleeperDraftOrdersV1'->(${order.draftId}::text)->'slots','[]'::jsonb)) > 0
+    `
+    if (!kept.length) return false
   }
   return true
 }

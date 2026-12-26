@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { loadLeagueRosterWeeks, type RosterWeekPlayer } from '@/lib/af-projections/leagueRosterWeek'
+import { loadLeagueRosterWeeks, type RosterWeekPlayer, type RosterWeekRequest } from '@/lib/af-projections/leagueRosterWeek'
 
 import { prisma } from '@/lib/prisma'
 import { NATIVE_PLATFORM_VALUES } from '@/lib/dashboard/platform-label'
@@ -11,8 +11,10 @@ import { loadWeekLineups, weekSlotType, type WeekLineups } from '@/lib/redraft/w
 import { managerArtUrl } from './leagueArt'
 import { realManagerName } from './managerName'
 import { guillotineLine, type GuillotineTeamInput } from './railGuillotineLine'
-import type { RailMatchup } from './railMatchups'
+import type { RailMatchup, RailSideProjection } from './railMatchups'
+import { CONSOLATION_ROUND_OFFSET } from '@/lib/playoff-runtime/playoffRoundWeeks'
 import { viewerHasAfIntelligence } from '@/lib/core-app/afIntelligenceViewer'
+import { lookupProjections } from '@/lib/core-app/playerProjections'
 
 /**
  * The rail rows of NATIVE leagues — the ones hosted here, which `getRailMatchups`' `WeeklyMatchup`
@@ -20,7 +22,8 @@ import { viewerHasAfIntelligence } from '@/lib/core-app/afIntelligenceViewer'
  *
  *   - a native GUILLOTINE league gets a guillotine score line (`railGuillotineLine.ts`);
  *   - any other native league with a regular-season schedule gets its head-to-head from
- *     `RedraftMatchup`, the row the score sync already keeps current.
+ *     `RedraftMatchup`, the row the score sync already keeps current, and in the playoffs from
+ *     `RedraftPlayoffMatchup`, with both sides' starters priced under the league's own rules.
  *
  * ── DB-first, and set-based ───────────────────────────────────────────────────────────────
  * Every read below is one query over ALL the native leagues asked about, never one per league:
@@ -60,6 +63,7 @@ type SeasonRow = {
   season: number
   status: string
   currentWeek: number
+  playoffStartWeek: number
   sport: string
   rosters: Array<{
     id: string
@@ -133,6 +137,7 @@ export async function getNativeRailMatchups(userId: string, leagueIds: readonly 
           season: true,
           status: true,
           currentWeek: true,
+          playoffStartWeek: true,
           sport: true,
           rosters: { select: { id: true, ownerId: true, ownerName: true, teamName: true, avatarUrl: true, isEliminated: true } },
         },
@@ -225,7 +230,7 @@ export async function getNativeRailMatchups(userId: string, leagueIds: readonly 
     const playerIds = [...new Set(starters.filter((p) => g.rosterIds.includes(p.rosterId)).map((p) => p.playerId))]
     return playerIds.length ? [{ season: g.season, week: g.week, playerIds, sport: g.sport }] : []
   })
-  const [statRows, boards]: [StatRow[], Map<string, Map<string, RosterWeekPlayer>>] = statOr.length
+  const [statRows, { boards, standard }]: [StatRow[], PricedWeek] = statOr.length
     ? await Promise.all([
         prisma.playerWeeklyScore
           .findMany({
@@ -233,11 +238,11 @@ export async function getNativeRailMatchups(userId: string, leagueIds: readonly 
             select: { playerId: true, sport: true, season: true, week: true, stats: true, updatedAt: true },
           })
           .catch((): StatRow[] => []),
-        viewerHasAfIntelligence(userId).then((afIntelligence) => loadLeagueRosterWeeks(live.map(l => ({ leagueId: l.leagueId, season: l.season, week: l.week,
+        loadPricedWeeks(userId, live.map(l => ({ leagueId: l.leagueId, season: l.season, week: l.week, sport: l.sport,
           ids: starters.filter(p => l.aliveIds.includes(p.rosterId)).map(p => p.playerId),
-        })), { afIntelligence })),
+        }))),
       ])
-    : [[], new Map()]
+    : [[], { boards: new Map(), standard: new Set() }]
   const statByKey = new Map(statRows.map((r) => [`${r.playerId}|${String(r.sport).toUpperCase()}|${r.season}|${r.week}`, r]))
 
   for (const l of live) {
@@ -306,7 +311,7 @@ export async function getNativeRailMatchups(userId: string, leagueIds: readonly 
       yourScore: eliminated ? 0 : (mine.points ?? 0),
       yourProjection:
         !eliminated && mine.projected != null
-          ? { projected: mine.projected, afProjected: mine.projected, afEngine: mine.projected, afEngineFrom: mine.pricedFrom ?? 0, pricedFrom: mine.pricedFrom ?? 0, starterCount: mine.starterCount ?? 0 }
+          ? sideTotal(mine.projected, mine.pricedFrom ?? 0, mine.starterCount ?? 0, standard.has(l.leagueId))
           : null,
       opponentTeam: null,
       opponentAvatarUrl: null,
@@ -392,6 +397,10 @@ export async function getNativeRailMatchups(userId: string, leagueIds: readonly 
         })
         .catch((): H2HRow[] => [])
     : []
+  const scheduled = new Set(h2hRows.map((r) => r.seasonId))
+  h2hRows.push(...(await readPlayoffGames(h2hSeasons.filter((s) => !scheduled.has(s.id) && s.currentWeek >= s.playoffStartWeek), myRosterIds)))
+  /** Both teams of each game drawn, for the projections below. */
+  const pairs = new Map<string, { season: SeasonRow; me: string; them: string | null }>()
   for (const row of h2hRows) {
     const season = h2hSeasons.find((s) => s.id === row.seasonId)
     const league = leagues.find((l) => l.id === row.leagueId)
@@ -400,6 +409,7 @@ export async function getNativeRailMatchups(userId: string, leagueIds: readonly 
     const me = season.rosters.find((r) => r.id === (mineHome ? row.homeRosterId : row.awayRosterId))
     const them = season.rosters.find((r) => r.id === (mineHome ? row.awayRosterId : row.homeRosterId)) ?? null
     if (!me) continue
+    pairs.set(row.leagueId, { season, me: me.id, them: them?.id ?? null })
     const yourScore = mineHome ? row.homeScore : row.awayScore
     const opponentScore = mineHome ? row.awayScore : row.homeScore
     byLeague[row.leagueId] = {
@@ -407,8 +417,7 @@ export async function getNativeRailMatchups(userId: string, leagueIds: readonly 
       yourTeam: nameOf(me),
       yourAvatarUrl: managerArtUrl({ avatarUrl: me.avatarUrl, platform: league.platform }),
       yourScore,
-      /* `RedraftMatchup.homeProjected` is rarely written and carries no starter count; the rail's
-         projection columns stay a dash rather than mislabel it. */
+      /* Filled below. `RedraftMatchup.homeProjected` is rarely written and carries no starter count. */
       yourProjection: null,
       opponentTeam: them ? nameOf(them) : null,
       opponentAvatarUrl: them ? managerArtUrl({ avatarUrl: them.avatarUrl, platform: league.platform }) : null,
@@ -443,6 +452,7 @@ export async function getNativeRailMatchups(userId: string, leagueIds: readonly 
       const them = season.rosters.find((r) => r.id === extra.otherRosterId) ?? null
       const league = leagues.find((l) => l.id === season.leagueId)
       row.unpaired = false
+      pairs.set(season.leagueId, { season, me: me.id, them: them?.id ?? null })
       row.opponentTeam = extra.teamName
       row.opponentAvatarUrl = them && league ? managerArtUrl({ avatarUrl: them.avatarUrl, platform: league.platform }) : null
       row.yourScore = extra.yourScore ?? 0
@@ -451,5 +461,130 @@ export async function getNativeRailMatchups(userId: string, leagueIds: readonly 
     }
   }
 
+  const projections = await projectStarters(userId, [...pairs.values()])
+  for (const [leagueId, pair] of pairs) {
+    const row = byLeague[leagueId]
+    if (!row) continue
+    row.yourProjection = projections.get(pair.me) ?? null
+    row.opponentProjection = (pair.them && projections.get(pair.them)) || null
+  }
+
   return { byLeague }
+}
+
+type PlayoffGame = { seasonId: string; leagueId: string; week: number; homeRosterId: string; awayRosterId: string | null; homeScore: number; awayScore: number; status: string }
+
+/**
+ * Your game in each league's playoffs. The bracket is not in `RedraftMatchup`, so in the very weeks that decide
+ * the title a league hosted here drew no game at all (owner's report, 2026-12-24).
+ *
+ * ⚠ THE RUNNING SCORE IS IN `metadata.live`; the score columns stay empty until the round is final
+ * (playoffRoundScoring.ts). Your latest round is the one being played, and a consolation round `100 + n` is played
+ * in championship round n's weeks. A decided game is left out: the row's pill already says how it ended, and by
+ * then the numbers here would be last week's.
+ */
+async function readPlayoffGames(seasons: SeasonRow[], myRosterIds: string[]): Promise<PlayoffGame[]> {
+  if (seasons.length === 0) return []
+  const rows = await prisma.redraftPlayoffMatchup
+    .findMany({
+      where: {
+        seasonId: { in: seasons.map((s) => s.id) },
+        status: { not: 'cancelled' },
+        OR: [{ homeRosterId: { in: myRosterIds } }, { awayRosterId: { in: myRosterIds } }],
+      },
+      select: { seasonId: true, homeRosterId: true, awayRosterId: true, homeScore: true, awayScore: true, status: true, metadata: true, round: { select: { roundNumber: true } } },
+    })
+    .catch(() => [])
+  return seasons.flatMap((s): PlayoffGame[] => {
+    const game = rows
+      .filter((r) => r.seasonId === s.id)
+      .sort((a, b) => (b.round.roundNumber % CONSOLATION_ROUND_OFFSET) - (a.round.roundNumber % CONSOLATION_ROUND_OFFSET))[0]
+    // Home is always filled here, so a bye (one team, either side) reads as a game with no opponent.
+    const home = game?.homeRosterId ?? game?.awayRosterId
+    if (!game || !home || game.status === 'final') return []
+    const away = game.homeRosterId ? game.awayRosterId : null
+    const live = ((game.metadata as { live?: { homeScore?: unknown; awayScore?: unknown } } | null)?.live ?? {}) as { homeScore?: unknown; awayScore?: unknown }
+    const homeScore = game.homeScore ?? (Number(live.homeScore) || 0)
+    const awayScore = game.awayScore ?? (Number(live.awayScore) || 0)
+    return [{ seasonId: s.id, leagueId: s.leagueId, week: s.currentWeek, homeRosterId: home, awayRosterId: away, homeScore, awayScore, status: 'scheduled' }]
+  })
+}
+
+type PricedWeek = {
+  boards: Map<string, Map<string, Pick<RosterWeekPlayer, 'points'>>>
+  /** Leagues priced from the standard projection because AllFantasy's board had nothing for them. */
+  standard: Set<string>
+}
+
+/**
+ * The week's boards, and the standard weekly projection for an NFL league whose board priced nobody, so its row
+ * shows a number instead of a dash. The same week only: next week's number on this week's game would be wrong.
+ */
+async function loadPricedWeeks(userId: string, asks: ReadonlyArray<RosterWeekRequest & { sport: string | null }>): Promise<PricedWeek> {
+  const boards: PricedWeek['boards'] = new Map(
+    await viewerHasAfIntelligence(userId).then((afIntelligence) => loadLeagueRosterWeeks(asks.map(({ sport: _sport, ...ask }) => ask), { afIntelligence })),
+  )
+  const standard = new Set<string>()
+  const bare = asks.filter((a) => a.ids.length > 0 && String(a.sport ?? '').toUpperCase() === 'NFL' && ![...(boards.get(a.leagueId)?.values() ?? [])].some((p) => p.points != null))
+  const weeks = [...new Map(bare.map((a) => [`${a.season}:${a.week}`, { season: a.season, week: a.week }])).values()]
+  await Promise.all(weeks.map(async ({ season, week }) => {
+    const here = bare.filter((a) => a.season === season && a.week === week)
+    const found = await lookupProjections([...new Set(here.flatMap((a) => a.ids))], { season: String(season), week }, null, 'NFL').catch(() => null)
+    if (!found?.size) return
+    for (const a of here) {
+      const points = new Map(a.ids.flatMap((id) => { const p = found.get(id); return p && Number.isFinite(p.projectedPoints) ? [[id, { points: p.projectedPoints }] as const] : [] }))
+      if (points.size) { boards.set(a.leagueId, points); standard.add(a.leagueId) }
+    }
+  }))
+  return { boards, standard }
+}
+
+/** A side's total as the row reads it. A standard projection is never passed off as AllFantasy's own. */
+function sideTotal(total: number, priced: number, starterCount: number, standard: boolean): RailSideProjection {
+  return standard
+    ? { projected: total, afProjected: null, pricedFrom: priced, starterCount }
+    : { projected: total, afProjected: total, afEngine: total, afEngineFrom: priced, pricedFrom: priced, starterCount }
+}
+
+/**
+ * What each side's starters are projected to score this week, by roster id: the lineup saved for the week, priced
+ * from the same boards the chop line above reads. A team none of whose starters are priced is left out, so its
+ * column is a dash rather than a zero. A category league is not played for points and has no board.
+ */
+async function projectStarters(
+  userId: string,
+  pairs: ReadonlyArray<{ season: SeasonRow; me: string; them: string | null }>,
+): Promise<Map<string, RailSideProjection>> {
+  const out = new Map<string, RailSideProjection>()
+  if (pairs.length === 0) return out
+  const asks = pairs.map((p) => ({ season: p.season, rosterIds: p.them ? [p.me, p.them] : [p.me] }))
+  const players = await prisma.redraftRosterPlayer
+    .findMany({ where: { rosterId: { in: asks.flatMap((a) => a.rosterIds) }, droppedAt: null }, select: { rosterId: true, playerId: true, slotType: true } })
+    .catch(() => [])
+  if (players.length === 0) return out
+  const weeks = new Map<string, Promise<WeekLineups>>()
+  const lineupsFor = (season: number, week: number) => {
+    const key = `${season}:${week}`
+    const rosterIds = asks.filter((a) => a.season.season === season && a.season.currentWeek === week).flatMap((a) => a.rosterIds)
+    if (!weeks.has(key)) weeks.set(key, loadWeekLineups(prisma, { redraftRosterIds: rosterIds, season, week }).catch((): WeekLineups => new Map()))
+    return weeks.get(key)!
+  }
+  const lineups = await Promise.all(asks.map(async (a) => {
+    const saved = await lineupsFor(a.season.season, a.season.currentWeek)
+    return { ...a, starters: players.filter((p) => a.rosterIds.includes(p.rosterId) && isScoringStarterSlot(weekSlotType(p, saved))) }
+  }))
+  const { boards, standard } = await loadPricedWeeks(
+    userId,
+    lineups.map((l) => ({ leagueId: l.season.leagueId, season: l.season.season, week: l.season.currentWeek, sport: l.season.sport, ids: l.starters.map((p) => p.playerId) })),
+  ).catch((): PricedWeek => ({ boards: new Map(), standard: new Set() }))
+  for (const l of lineups) {
+    for (const rosterId of l.rosterIds) {
+      const starters = l.starters.filter((p) => p.rosterId === rosterId)
+      const priced = starters.flatMap((p) => boards.get(l.season.leagueId)?.get(p.playerId)?.points ?? [])
+      if (priced.length === 0) continue
+      const total = round2(priced.reduce((sum, n) => sum + n, 0))
+      out.set(rosterId, sideTotal(total, priced.length, starters.length, standard.has(l.season.leagueId)))
+    }
+  }
+  return out
 }

@@ -5,6 +5,7 @@
 
 import { prisma } from '@/lib/prisma'
 import { supportsIdpLeagueSport } from '@/lib/sport-scope'
+import { savedIdpLineup } from './idpLineup'
 import type {
   IdpLeagueConfigLoaded,
   IdpPositionMode,
@@ -174,19 +175,21 @@ export async function upsertIdpLeagueConfig(
 }
 
 /**
- * Get RosterDefaults for an IDP league (from config or fallback). Returns null if league is not IDP.
- * Used by RosterTemplateService and roster resolution to build slots from commissioner presets.
+ * Get RosterDefaults for an IDP league. Returns null if league is not IDP.
+ *
+ * The lineup the league saved is the answer whenever it has one: the preset only says what its commissioner last picked, and the
+ * roster editor can change the spots without it. A league with no saved lineup (an import) still gets the preset's.
  */
 export async function getRosterDefaultsForIdpLeague(leagueId: string): Promise<import('@/lib/sport-defaults/types').RosterDefaults | null> {
   const config = await getIdpLeagueConfig(leagueId)
   if (!config) return null
   const league = await prisma.league.findUnique({
     where: { id: leagueId },
-    select: { sport: true },
+    select: { sport: true, settings: true },
   })
   if (!league || !supportsIdpLeagueSport(league.sport)) return null
   const { getFullRosterDefaultsForIdp } = await import('./IDPRosterPresets')
-  return getFullRosterDefaultsForIdp(
+  const preset = getFullRosterDefaultsForIdp(
     config.rosterPreset,
     config.slotOverrides,
     config.positionMode,
@@ -194,4 +197,6 @@ export async function getRosterDefaultsForIdpLeague(leagueId: string): Promise<i
     config.irSlots,
     league.sport
   )
+  const saved = savedIdpLineup(league.sport, league.settings)
+  return saved ? { ...preset, starter_slots: saved.starters, bench_slots: saved.bench, IR_slots: saved.ir } : preset
 }

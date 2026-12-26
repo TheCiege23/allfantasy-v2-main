@@ -27,6 +27,7 @@
  */
 import type { ChimmyContextProvider, ChimmyContextRequest, LeagueOfficeContextSlice, ProviderResult } from '@/lib/chimmy-context/types'
 import { buildLeagueOfficeSummary, type LeagueOfficeInput } from '@/lib/chimmy-context/leagueOfficeSummary'
+import { leaguePositionLimits } from '@/lib/league/positionLimits'
 import { joinTeamNames, tradeParticipantRosterIds } from '@/lib/redraft/tradeParticipants'
 
 const isoMinute = (d: Date) => `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC`
@@ -51,7 +52,7 @@ export class LeagueOfficeContextProvider implements ChimmyContextProvider<League
       ])
       const league = await prisma.league.findUnique({
         where: { id: leagueId },
-        select: { platform: true, settings: true, leagueVariant: true, isDynasty: true },
+        select: { sport: true, platform: true, settings: true, leagueVariant: true, isDynasty: true },
       })
       if (!league || resolveWriteAuthority(league) !== 'NATIVE') return done(null)
       const role = await getLeagueRole(leagueId, request.userId)
@@ -161,6 +162,7 @@ export class LeagueOfficeContextProvider implements ChimmyContextProvider<League
         payouts,
         offseason,
         irAutoMove,
+        positionLimits: leaguePositionLimits(league),
         orphanAuction,
       })
       return done(summary ? { leagueId, viewerRole: commissioner ? 'commissioner' : 'member', summary } : null)

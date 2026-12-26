@@ -138,10 +138,11 @@ export async function ensureMatchupsCached(
       if (m.matchup_id) {
         const group = matchupMap.get(m.matchup_id) || []
         const opp = group.length === 2 ? group.find(x => x.roster_id !== m.roster_id) : undefined
-        oppPoints = opp?.points || 0
+        oppPoints = opp?.custom_points ?? opp?.points ?? 0
         hasOpponent = opp != null
       }
-      const pts = m.points || 0
+      // A score the commissioner set by hand replaces the one the players earned, as Sleeper's standings do.
+      const pts = m.custom_points ?? m.points ?? 0
       return {
         leagueId,
         seasonYear,

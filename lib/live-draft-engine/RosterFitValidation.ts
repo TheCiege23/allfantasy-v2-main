@@ -4,6 +4,7 @@
  */
 
 import { draftPoolRowMatchesEligiblePositions } from '@/lib/draft-room/draft-pool-eligible-positions'
+import { loadDraftPositionRule } from '@/lib/live-draft-engine/draftPositionLimits'
 import { getDraftEligiblePositionsFromPayload, getLeagueDraftTemplatePayload } from '@/lib/league/league-draft-template-payload'
 
 export interface RosterFitValidationInput {
@@ -11,6 +12,11 @@ export interface RosterFitValidationInput {
   rosterId: string
   existingPicks: { rosterId: string; position: string }[]
   newPickPosition: string
+  /**
+   * True for a pick no manager is choosing right now: one the clock makes, a keeper, a promoted devy player.
+   * Those are never refused over a position limit (./draftPositionLimits.ts).
+   */
+  skipPositionLimits?: boolean
 }
 
 export interface RosterFitValidationResult {
@@ -51,6 +57,12 @@ export async function validateRosterFitForDraftPick(input: RosterFitValidationIn
       valid: false,
       error: `Roster would exceed maximum size (${totalSlots} slots).`,
     }
+  }
+  if (!input.skipPositionLimits) {
+    const rule = await loadDraftPositionRule(input.leagueId).catch(() => null)
+    const held = input.existingPicks.filter((p) => p.rosterId === input.rosterId).map((p) => p.position)
+    const refusal = rule?.refusal(held, input.newPickPosition)
+    if (refusal) return { valid: false, error: refusal }
   }
   return { valid: true }
 }

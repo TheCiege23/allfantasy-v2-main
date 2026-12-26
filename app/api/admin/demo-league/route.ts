@@ -228,7 +228,7 @@ async function recordWeeks(leagueId: string, userId: string, record: unknown) {
     const error =
       result.reason === 'source_missing' ? 'The demo source league could not be read.'
       : result.reason === 'unsupported_league' ? 'Only a Sleeper NFL league can be recorded: it is the only kind whose player points update during games.'
-      : `Those weeks cannot be recorded: a week must be on the NFL schedule and not over yet.${open}`
+      : `Those weeks cannot be recorded: a week must be part of this league’s season and have games left to play.${open}`
     return NextResponse.json({ error }, { status: result.reason === 'source_missing' ? 404 : 409 })
   }
   console.info('[admin/demo-league] week recording started', { by: userId, fromWeek, toWeek })

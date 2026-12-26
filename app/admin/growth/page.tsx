@@ -46,6 +46,9 @@ export default async function GrowthRevenuePage(props: { searchParams?: Promise<
             <Link href="/admin" className="text-xs text-cyan-300/80">← Admin</Link>
             <h1 className="mt-1 text-2xl font-black">Growth &amp; revenue</h1>
             <p className="text-sm text-white/60">Where people come from, where they drop off, what makes them pay, and whether they stay.</p>
+            <Link href="/admin/growth/funnel" className="inline-flex min-h-11 items-center text-sm font-semibold text-cyan-300" data-testid="weekly-funnel-link">
+              Weekly funnel, by source and commissioner →
+            </Link>
           </div>
           <nav className="flex gap-2 text-sm" aria-label="Window">
             {GROWTH_WINDOWS.map((w) => (

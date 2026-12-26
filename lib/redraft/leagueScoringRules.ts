@@ -26,6 +26,7 @@ import { importedNcaafScoring } from './importedNcaafScoring'
 import { hostProScoring, importedProScoring, isHostScoredProLeague } from './importedProScoring'
 import { parseFantraxSoccerScoring, type FantraxSoccerScoring } from '@/lib/league-import/fantrax/fantraxScoring'
 import { storeSavedByPerson, bridgeSportUiScoringStore } from '@/lib/redraft/uiScoringStoreBridge'
+import { leagueStartsDefenders } from '@/lib/idp/defenderScoring'
 
 export function applyScoringPresetToRecPoints(
   categories: ScoringCategory[],
@@ -62,9 +63,9 @@ function bridgeLegacyNflScoringConfig(league: { settings: unknown }): Record<str
   return bridgeUiRulesToEngineCategoryPoints(rules)
 }
 
-function togglesFromSportConfig(sc: SportConfigBlob): string[] {
+function togglesFromSportConfig(sc: SportConfigBlob, startsDefenders: boolean): string[] {
   const t: string[] = []
-  if (sc.enableIDP === true) t.push('IDP')
+  if (sc.enableIDP === true || startsDefenders) t.push('IDP')
   if (sc.enableSuperflex === true) t.push('SUPERFLEX')
   if (sc.enableTEPremium === true) t.push('TE_PREMIUM')
   return t
@@ -109,7 +110,7 @@ export function resolveLeagueScoringRules(league: {
   if (isHostScoredProLeague(league)) return hostProScoring(league, cfg.scoringCategories)
 
   const sc = readSportConfig(league)
-  const toggles = togglesFromSportConfig(sc)
+  const toggles = togglesFromSportConfig(sc, leagueStartsDefenders(cfg.sport, league.settings))
   const expanded = expandSportConfigToggles(toggles)
   let categories = getScoringCategories(cfg.sport, expanded)
   const preset = String(sc.scoringPreset ?? 'PPR')

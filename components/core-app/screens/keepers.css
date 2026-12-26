@@ -1,0 +1,11 @@
+/* The Keepers screen (components/core-app/screens/Keepers.tsx). */
+.af-core .af-keepers { display: grid; justify-items: start; gap: 12px; padding: 20px; }
+.af-core .af-keepers :is(h1, h2, p) { margin: 0; }
+.af-core .af-keepers h2 { margin-top: 8px; font-size: 16px; }
+.af-core .af-keepers p { max-width: 62ch; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.af-core .af-keepers-list { display: grid; width: 100%; margin: 0; padding: 0; list-style: none; }
+.af-core .af-keepers-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+.af-core .af-keepers-list strong { color: var(--text); font-size: 16px; overflow-wrap: anywhere; }
+.af-core .af-keepers-pos { color: var(--muted); font-size: 13px; font-weight: 700; }
+.af-core .af-keepers-why { flex-basis: 100%; color: var(--muted); font-size: 14px; }
+.af-core .af-keepers .af-keepers-note { font-size: 13px; }

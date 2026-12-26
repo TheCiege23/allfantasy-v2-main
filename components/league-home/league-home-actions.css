@@ -44,6 +44,9 @@
     background: var(--bg, #091727);
   }
   .nl-content > .league-home-actions { top: 0; }
+  /* Settings: the row scrolls away with the page. Pinned, it sat on an open editor's Done button and on the heading of
+     whatever card a link jumped to, and Settings has the Commissioner Hub as one of its own tabs. */
+  .nl-content:has(> .nl-tab-content[data-view='settings']) > .league-home-actions { position: static; }
   .league-home-actions > button[aria-haspopup="dialog"] {
     flex: 1 1 0;
     min-width: 0;

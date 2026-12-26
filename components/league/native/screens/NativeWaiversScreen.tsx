@@ -17,6 +17,7 @@ import { FallbackImg } from '@/components/core-app/FallbackImg'
 import { adaptWaiverWirePlayer } from '@/lib/player-data/adapters/waiverPlayerAdapter'
 import { waiverPositionMatches } from '@/lib/waiver-wire/SportWaiverResolver'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { positionLimitText } from '@/lib/core-app/messages/positionLimits'
 import { useNhlProspectSearch } from '@/components/waiver-wire/useNhlProspectSearch'
 import {
   isNhlProspectWireRow,
@@ -517,6 +518,13 @@ export function NativeWaiversScreen({ league, useClaimRoster = false }: { league
         toast.message('Your roster is full — choose a player to drop.')
         return
       }
+      // Over the league's limit at his position (lib/league/positionLimits.ts): the sheet opens to choose who to drop.
+      if (j?.code === 'POSITION_LIMIT') {
+        const text = positionLimitText(language, String(j?.error ?? ''))
+        if (!dropPlayerId) setDrawer({ player, immediate: true, notice: text })
+        toast.error(text)
+        return
+      }
       /*
        * A game has started (the add's drop, usually): no add tonight, but a claim settles at the next run,
        * after the game. Offer that claim, with its bid and its run time, instead of a dead end
@@ -552,7 +560,7 @@ export function NativeWaiversScreen({ league, useClaimRoster = false }: { league
         j = await res.json().catch(() => ({}))
       }
       if (!res.ok) {
-        toast.error(j?.error ?? 'Failed to submit waiver claim')
+        toast.error(positionLimitText(language, j?.error ?? 'Failed to submit waiver claim'))
         return
       }
       toast.success(j?.writeAuthority?.copy?.title ?? 'Claim submitted', { description: j?.writeAuthority?.copy?.detail || undefined })

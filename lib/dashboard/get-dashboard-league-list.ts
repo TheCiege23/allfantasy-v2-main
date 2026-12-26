@@ -821,19 +821,15 @@ export async function getDashboardLeagueListForUser(
           : 0
     const entryFee = extractEntryFeeUsd(lgCore.settings)
     const isPaid = entryFee != null && entryFee > 0
-    const memberRow = Array.isArray(viewerRedraftMembers) ? viewerRedraftMembers[0] : undefined
     const myTeam = Array.isArray(viewerTeams) ? viewerTeams[0] : undefined
-    const membershipRole =
-      typeof memberRow?.role === 'string' ? (memberRow.role as string) : null
-    const isCommissioner = resolveViewerLeagueCommissioner({
+    /* Any of the viewer's teams or memberships can carry the role, not only the first one read. */
+    const isCommissioner = sidebarViewerIsCommissioner({
       platform: String(lgCore.platform ?? ''),
-      leagueRowOwnerId: String(leagueRowOwnerId ?? ''),
-      viewerUserId: userId,
-      leagueIsCommissionerFlag: Boolean(lgCore.isCommissioner),
-      membershipRole,
-      team: myTeam ?? null,
-      settings: lgCore.settings,
-    })
+      userId: String(leagueRowOwnerId ?? ''),
+      isCommissioner: Boolean(lgCore.isCommissioner),
+      teams: Array.isArray(viewerTeams) ? viewerTeams : [],
+      redraftMembers: Array.isArray(viewerRedraftMembers) ? viewerRedraftMembers : [],
+    }, userId, lgCore.settings)
     const userRole = computeUserRole(lgCore.platform, isCommissioner)
 
     const seasonDisplay = resolveLeagueListSeasonYear({

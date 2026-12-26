@@ -19,6 +19,8 @@ export const takeoverInput = z.object({
   lastSettledWeek: z.number().int().min(0).max(51),
   confirmed: z.literal(true),
   confirmSchedule: z.boolean(),
+  /** "I'm the commissioner", needed only when the import stored none (lib/league/nativeSwitchAccess.ts). */
+  confirmCommissioner: z.boolean().optional(),
   reason: z.string().trim().min(8).max(500),
   teams: z.array(takeoverTeamInput).min(2).max(50),
 })

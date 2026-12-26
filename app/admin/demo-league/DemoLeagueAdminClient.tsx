@@ -114,7 +114,10 @@ export default function DemoLeagueAdminClient() {
 
   const frozen = state?.configured ? state.frozen ?? null : null
   const finishedWeeks = state?.configured ? state.finishedWeeks ?? [] : []
+  // A failed read is not "this league cannot be recorded": the panel says which one it is.
+  const recUnread = Boolean(state?.configured && state.recording == null)
   const rec = state?.configured ? state.recording ?? NO_RECORDING : NO_RECORDING
+  const canStart = rec.supported && rec.recordableWeeks.length > 0
   const lastWeekChoices = rec.recordableWeeks.filter((w) => !recordFrom || w >= Number(recordFrom))
 
   return (
@@ -227,9 +230,17 @@ export default function DemoLeagueAdminClient() {
           <p className="mt-2 text-sm leading-6 text-white/70">
             {rec.recording
               ? `Recording ${weeksLabel(rec.recording.fromWeek, rec.recording.toWeek)} since ${new Date(rec.recording.startedAt).toLocaleString()}. It stops by itself when Week ${rec.recording.toWeek} is over.`
-              : 'Off. Turn it on to save how a week plays out, score by score, for a replay later.'}
+              : recUnread
+                ? 'Could not check the recording. Reload this page to try again.'
+                : canStart
+                  ? 'Off. Turn it on to save how a week plays out, score by score, for a replay later.'
+                  : rec.supported
+                    ? 'Off. No weeks left to record this season.'
+                    : 'Not available for this league. Only a Sleeper NFL league can be recorded.'}
           </p>
-          <p className="mt-1 text-sm leading-6 text-white/50">Visitors see nothing new yet. /demo does not change.</p>
+          {rec.recording || canStart ? (
+            <p className="mt-1 text-sm leading-6 text-white/50">Visitors see nothing new until you freeze the demo on a recorded week. That turns its replay on.</p>
+          ) : null}
           {rec.recording ? (
             <button
               type="button"
@@ -239,11 +250,7 @@ export default function DemoLeagueAdminClient() {
             >
               Stop recording
             </button>
-          ) : !rec.supported ? (
-            <p className="mt-3 text-sm text-white/60">Only a Sleeper NFL league can be recorded.</p>
-          ) : rec.recordableWeeks.length === 0 ? (
-            <p className="mt-3 text-sm text-white/60">No weeks left to record this season.</p>
-          ) : (
+          ) : !canStart ? null : (
             <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
               <div className="flex-1">
                 <label className="block text-xs font-semibold text-white/70" htmlFor="demo-record-from">First week</label>
