@@ -125,7 +125,7 @@ export const CAREER_TOPICS = {
     },
     es: {
       title: 'Resumen de la temporada',
-      body: 'Se construye con el historial guardado de esta liga para su temporada actual. El récord y la posición salen de la clasificación guardada. En la edición de mánager, «Trades» y «Drafted» son solo tuyos en esa temporada (la edición de comisionado cuenta toda la liga, cada intercambio completado una vez): cada intercambio completado en el que participaste cuenta una vez, y «Drafted» son las selecciones que hizo tu equipo, keepers incluidos. El mejor intercambio medido es el de tu historial guardado que más te favorece. La perspectiva lee tu posición: el primer cuarto es candidato, el 60% superior está en la pelea, y por debajo toca reconstruir en dinastía o reiniciar en los demás formatos.',
+      body: 'Se construye con el historial guardado de esta liga para su temporada actual. El récord y la posición salen de la clasificación guardada. En la edición de mánager, «Intercambios» y «Elegidos» son solo tuyos en esa temporada (la edición de comisionado cuenta toda la liga, cada intercambio completado una vez): cada intercambio completado en el que participaste cuenta una vez, y «Elegidos» son las selecciones que hizo tu equipo, keepers incluidos. El mejor intercambio medido es el de tu historial guardado que más te favorece. La perspectiva lee tu posición: el primer cuarto es candidato, el 60% superior está en la pelea, y por debajo toca reconstruir en dinastía o reiniciar en los demás formatos.',
     },
   },
   devy: {

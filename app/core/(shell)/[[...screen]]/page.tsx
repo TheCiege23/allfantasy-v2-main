@@ -6077,6 +6077,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
               id: l.id,
               name: l.name,
               platform: String(l.platform ?? 'manual').toLowerCase(),
+              sport: (l as { sport?: string | null }).sport ?? null,
               /*
                * Resolved here rather than in the component: `avatarUrl` on a
                * Sleeper league is an avatar ID, not a link, so the raw column
