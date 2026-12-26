@@ -4,9 +4,12 @@ import { COMPONENT_RULE_KEYS, type IdpComponent } from './idpScoring'
 import { prisma } from '@/lib/prisma'
 import { liveFactorAdjustments, loadFactorTable } from './factors/factorTables'
 import { contextKey, loadNflGameContext } from './factors/gameContext'
-import { loadInjurySnapshots, nflPeriod, snapshotLevelFor } from './factors/injurySnapshots'
+import { loadInjurySnapshots, nflPeriod, snapshotLevelFor, type InjurySnapshot } from './factors/injurySnapshots'
+import type { StoredFactorTable } from './factors/factorLearning'
 import type { PlayerProjection } from '@/lib/core-app/playerProjections'
+import { createRenderTimer } from '@/lib/core-app/renderTiming'
 import { projectionTeamKey, loadProjectionSchedule } from './leagueProjectionSchedule'
+import { readNflFactorLines } from './nflFactorGameLines'
 import { loadNflSpecialistRates } from './nflSpecialistRates'
 import { teamDefenseWeekLine, type SpecialistRate } from './nflSpecialistRatesModel'
 
@@ -38,17 +41,27 @@ export function nflComponentRates(factors: Record<string, unknown>, games = 1): 
   return components
 }
 
+/**
+ * Everybody waits for this one read when the week is not held yet — after a restart, and every five minutes — so a
+ * slow build says which part of it was slow: `[render-timing] {"scope":"af-nfl-week",…}`, only past a second.
+ */
+const SLOW_WEEK_MS = 1000
+
 async function readWeek(season: number, week: number): Promise<Map<string, NflWeekLine>> {
+  const timer = createRenderTimer('af-nfl-week', SLOW_WEEK_MS)
+  // What the learned factors need besides the players themselves. Read beside the rates, not after them (2026-12-26).
+  const factorInputs = timer.time('factorInputs', loadNflFactorInputs({ season, week }).catch(() => null))
   const [rows, schedule, specialists] = await Promise.all([
-    prisma.aFProjectionSnapshot.findMany({
+    timer.time('snapshots', prisma.aFProjectionSnapshot.findMany({
       where: { sport: 'NFL', season, week: null, eventId: null },
       select: { playerId: true, playerName: true, position: true, afProjection: true, adjustmentFactors: true },
-    }),
-    loadProjectionSchedule({ sport: 'NFL', season, week, now: new Date() }),
+    })),
+    timer.time('schedule', loadProjectionSchedule({ sport: 'NFL', season, week, now: new Date() })),
     // A failed read leaves kickers as they were (no distance buckets) and never fails the week.
-    loadNflSpecialistRates(season).catch(() => new Map<string, SpecialistRate>()),
+    timer.time('specialists', loadNflSpecialistRates(season).catch(() => new Map<string, SpecialistRate>())),
   ])
   const ids = rows.map((row) => row.playerId)
+  timer.lap('rates')
   const [links, statTeams] = await Promise.all([
     prisma.playerIdentityMap.findMany({ where: { sport: 'NFL', id: { in: ids } }, select: { id: true, sleeperId: true, currentTeam: true } }),
     prisma.fantasyStatLine.findMany({ where: { sport: 'NFL', season: String(season), week: 0, playerId: { in: ids }, team: { not: null } },
@@ -74,8 +87,33 @@ async function readWeek(season: number, week: number): Promise<Map<string, NflWe
     result.set(linked.sleeperId, { key: row.playerId, playerId: linked.sleeperId, name: row.playerName, position: row.position, team: team ?? null,
       weekGames: games, componentStats: components, projectedPoints: row.afProjection * games, source: 'allfantasy' })
   }
-  await applyNflFactors(result, { season, week }).catch(() => undefined)
+  timer.lap('players')
+  await applyNflFactors(result, { season, week }, await factorInputs).catch(() => undefined)
+  timer.lap('factors')
+  timer.done({ season, week, players: result.size })
   return result
+}
+
+type NflFactorInputs = {
+  table: StoredFactorTable
+  context: Awaited<ReturnType<typeof loadNflGameContext>>
+  injuries: InjurySnapshot | undefined
+}
+
+/** The learned table, and the week's game context and designations where the table uses them. Null with no table. */
+async function loadNflFactorInputs(at: { season: number; week: number }): Promise<NflFactorInputs | null> {
+  const table = await loadFactorTable(prisma, 'NFL')
+  if (!table) return null
+  // This week's game context — Vegas, weather, coaching — only when the table has published one of those levels.
+  const wantsContext = table.levels.some((l) => l.published && (l.factor === 'vegas' || l.factor === 'weather' || l.factor === 'coaching'))
+  // This week's designations, from the same snapshot the learner reads — so a player is matched the same way both times.
+  const wantsInjury = table.levels.some((l) => l.published && l.factor === 'injury')
+  const period = nflPeriod(at.season, at.week)
+  const [context, injuries] = await Promise.all([
+    wantsContext ? loadNflGameContext(prisma, [at]).catch(() => new Map()) : new Map(),
+    wantsInjury ? loadInjurySnapshots(prisma, 'NFL', [period]).catch(() => new Map<string, InjurySnapshot>()) : new Map<string, InjurySnapshot>(),
+  ])
+  return { table, context, injuries: injuries.get(period) }
 }
 
 /**
@@ -83,19 +121,14 @@ async function readWeek(season: number, week: number): Promise<Map<string, NflWe
  * player himself, which his recent game lines carry. Rest and opponent are left out here (this schedule carries no
  * kickoff time or opponent). Component stats scale with the points, so league scoring prices the same move.
  */
-async function applyNflFactors(result: Map<string, NflWeekLine>, at: { season: number; week: number }): Promise<void> {
-  const table = await loadFactorTable(prisma, 'NFL')
-  if (!table) return
+async function applyNflFactors(result: Map<string, NflWeekLine>, at: { season: number; week: number }, inputs: NflFactorInputs | null): Promise<void> {
+  if (!inputs) return
+  const { table, context: ctx, injuries } = inputs
   const lines = [...result.values()].filter((l) => l.weekGames > 0)
-  // This week's game context — Vegas, weather, coaching — only when the table has published one of those levels.
-  const wantsContext = table.levels.some((l) => l.published && (l.factor === 'vegas' || l.factor === 'weather' || l.factor === 'coaching'))
-  const ctx = wantsContext ? await loadNflGameContext(prisma, [at]).catch(() => new Map()) : new Map()
-  // This week's designations, from the same snapshot the learner reads — so a player is matched the same way both times.
-  const wantsInjury = table.levels.some((l) => l.published && l.factor === 'injury')
-  const injuries = wantsInjury ? (await loadInjurySnapshots(prisma, 'NFL', [nflPeriod(at.season, at.week)]).catch(() => new Map())).get(nflPeriod(at.season, at.week)) : undefined
   const adjustments = await liveFactorAdjustments(prisma, {
     sport: 'NFL',
     table,
+    readLines: readNflFactorLines,
     players: lines.map((l) => {
       const code = projectionTeamKey('NFL', l.team)
       const injury = snapshotLevelFor(injuries, l.playerId, code)

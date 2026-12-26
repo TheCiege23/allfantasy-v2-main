@@ -28,6 +28,7 @@ import type { StarterGameState } from './matchupGameState'
 import { isBestBallSettings } from './lineupMode'
 import { startingSlotTemplate } from './rosterSlots'
 import { displayPosition } from './positionLabels'
+import type { RenderTimer } from './renderTiming'
 
 /**
  * Turns stored rosters + projections into the numbers the Matchup screen was
@@ -176,14 +177,22 @@ export async function loadSideProjections(args: {
   liveLineups?: { you: readonly string[] | null; opponent: readonly string[] | null } | null
   /** The viewer's AF Intelligence: false prices both sides — and the win odds — without AF's learned factors. */
   afIntelligence?: boolean
+  /** This league's stored rosters, when the caller has just read them, so the two sides are not read again. */
+  rosters?: ReadonlyArray<{ platformUserId: string; playerData: unknown }>
+  /** The screen's `[render-timing]` line, so a slow matchup says which of the reads below took the time. */
+  timer?: RenderTimer
 }): Promise<SideProjections | null> {
   const { leagueId, season, week } = args
   if (!args.yourPlatformUserId || !args.opponentPlatformUserId) return null
+  const timed = <T>(label: string, read: Promise<T>): Promise<T> => (args.timer ? args.timer.time(label, read) : read)
 
-  const rosters = await prisma.roster.findMany({
-    where: { leagueId, platformUserId: { in: [args.yourPlatformUserId, args.opponentPlatformUserId] } },
-    select: { platformUserId: true, playerData: true },
-  })
+  const bothSides = [args.yourPlatformUserId, args.opponentPlatformUserId]
+  const rosters = args.rosters
+    ? args.rosters.filter((r) => bothSides.includes(r.platformUserId))
+    : await prisma.roster.findMany({
+        where: { leagueId, platformUserId: { in: bothSides } },
+        select: { platformUserId: true, playerData: true },
+      })
   if (rosters.length < 2) return null
 
   // The league's own scoring rules — the SAME extraction playerImpact uses, so
@@ -255,7 +264,21 @@ export async function loadSideProjections(args: {
   const leaguePlatform = String(league?.platform ?? '')
   const lookupOf = (id: string) => sleeperLookupId(leaguePlatform, id, sleeperIdByRosterId, league?.sport)
   const lookupIds = [...new Set(rosterIds.map(lookupOf).filter((x): x is string => x != null))]
-  const metrics = await loadLeaguePlayerMetrics({ leagueId, week, rosterIds, limit: rosterIds.length, includeTradeValues: false, afIntelligence: args.afIntelligence })
+  const readAvailability = () => timed('sideAvailability', readPlayerAvailability({
+    sport: String(league?.sport ?? 'NFL'), season, week,
+    sleeperIds: [...new Set([...lookupIds, ...parkedIds.map(lookupOf).filter((x): x is string => x != null)])],
+  }))
+  /*
+   * Who is out is read BESIDE the prices (2026-12-26), where the league's rules already say it will be needed; the
+   * rare league with no rules of its own still waits to hear whether anything was priced. It never rejects.
+   */
+  const availabilityRead = hasScoringRules(scoring) ? readAvailability() : null
+  /*
+   * 🛑 `rosterOnly`: PRICING ~40 PLAYERS SCORED AND RANKED ABOUT 1,900, for every matchup, on the web server's only
+   * thread (2026-12-26). The season is scored for its ranks, and nothing here reads one; each player's own number is
+   * the same either way. The rail's boards have asked this way since 2026-12-25 (`leagueRosterWeek.ts`).
+   */
+  const metrics = await timed('sidePrices', loadLeaguePlayerMetrics({ leagueId, week, rosterIds, rosterOnly: true, limit: rosterIds.length, includeTradeValues: false, afIntelligence: args.afIntelligence }))
   const pointBoard = metrics?.season === season && metrics.unit === 'fantasy points'
   const byPlayer = new Map((pointBoard ? metrics.rows : []).map((p) => [p.rosterPlayerId, p]))
 
@@ -273,10 +296,7 @@ export async function loadSideProjections(args: {
    */
   const canScore = hasScoringRules(scoring) || (pointBoard && byPlayer.size > 0)
   const { unavailableBySleeperId, atRiskBySleeperId, outBySleeperId, injuryDetails } = canScore
-    ? await readPlayerAvailability({
-        sport: String(league?.sport ?? 'NFL'), season, week,
-        sleeperIds: [...new Set([...lookupIds, ...parkedIds.map(lookupOf).filter((x): x is string => x != null)])],
-      })
+    ? await (availabilityRead ?? readAvailability())
     : { unavailableBySleeperId: new Map<string, Unavailable>(), injuryDetails: {} as Record<string, string>, outBySleeperId: {} as Record<string, string>, atRiskBySleeperId: {} as Record<string, string> }
 
   /*

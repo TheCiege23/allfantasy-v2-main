@@ -857,7 +857,7 @@ async function buildMatchupData(
     },
   }))
   const ranksRead = String(sport ?? 'NFL').toUpperCase() === 'NFL' && latest.week > 1
-    ? loadDefenseVsPositionRanks(prisma, latest.seasonYear, latest.week).catch(() => new Map<string, OpponentRank>())
+    ? timer.time('ranks', loadDefenseVsPositionRanks(prisma, latest.seasonYear, latest.week).catch(() => new Map<string, OpponentRank>()))
     : Promise.resolve(new Map<string, OpponentRank>())
   const gamesRead = timer.time('games', prisma.sportsGame.findMany({
     where: { sport: sport ?? 'NFL', season: latest.seasonYear, week: sportWeek, OR: [{ seasonType: 'regular' }, { seasonType: null }] },
@@ -916,7 +916,7 @@ async function buildMatchupData(
    * breakdown (`loadMatchupSides`) so the two cannot price one week differently. The
    * roster-join and season/week notes live there with the code they describe.
    */
-  const sideProjections = await loadMatchupSides({
+  const sideProjections = await timer.time('sides', loadMatchupSides({
     leagueId: league.id,
     season: latest.seasonYear,
     week: sportWeek,
@@ -928,7 +928,8 @@ async function buildMatchupData(
     // A Sleeper league's live lineups for this week, where Sleeper can vouch for them. Not once the league
     // is official: a switched team's lineup is set here, and AllFantasy's stored lineups cover every team.
     source: official ? null : { platform: league.platform, platformLeagueId },
-  })
+    timer,
+  }))
 
   const anyProjected =
     sideProjections != null &&
@@ -1135,12 +1136,12 @@ async function buildMatchupData(
     if (home && !gameByClub.has(home)) gameByClub.set(home, { kickoff, opponent: away ?? null, home: true })
     if (away && !gameByClub.has(away)) gameByClub.set(away, { kickoff, opponent: home ?? null, home: false })
   }
-  const weatherRead = getGameWeather({
+  const weatherRead = timer.time('weather', getGameWeather({
     sport: sport ?? 'NFL',
     games: new Map([...gameByClub].map(([club, g]) => [club, {
       hostTeam: g.home ? club : g.opponent, kickoff: g.kickoff ? new Date(g.kickoff) : null,
     }])),
-  }).catch(() => new Map<string, GameWeather>())
+  }).catch(() => new Map<string, GameWeather>()))
   const [weather, ranks] = await Promise.all([weatherRead, ranksRead])
   const fixtureOf = (club: string | null | undefined, position?: string | null) => {
     const g = club ? gameByClub.get(club) : undefined
