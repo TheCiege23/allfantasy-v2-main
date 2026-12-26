@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Soccer league intro</title>
+<style>
+  @font-face { font-family: Anton; src: url(/fonts/landing/anton-latin-400-normal.woff2); }
+  @font-face { font-family: Archivo; font-weight: 700; src: url(/fonts/landing/archivo-latin-700-normal.woff2); }
+  body { margin: 0; background: #000; }
+</style>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script src="/kit.js"></script>
+<script src="/sports.js"></script>
+<script>
+/*
+ * The soccer league intro. The pictures are in sports.js.
+ *
+ * WHAT THE WORDS MAY SAY. One film plays for every soccer league, whatever its concept and rules, so it only says
+ * what is always true: it is a soccer league, you draft real players, their games decide your season and there is a
+ * title to win. Nothing about weeks, matchups, lineups or playoffs, which some leagues do not have.
+ */
+const INKED = { ink: 'green' }
+sportFilm({
+  cut: { welcome: 0, draft: 3.0, play: 6.3, title: 9.5, end: 12.6, lights: [0.12, 0.26, 0.4, 0.54], wake: 0.72, card: 0.55, each: 0.26, shot: 0.45, hit: 1.35 },
+  look: {
+    robot: '/art/soccer.webp', eyes: [[189.7, 141], [224.7, 139.7]], x: 1410,
+    accent: '#8fe35a', spark: '#dcffc2', beam: '226,255,214', glow: 'green', floor: 'grass', shirt: 'short',
+  },
+  shoot(t, cut) {
+    shotOnGoal(t, cut, {
+      from: [1180, 1060], into: [1700, 440], size: 172, curl: -330, lift: 130, trail: 'green',
+      frame: { x0: 1010, x1: 1836, y0: 346, y1: 776, deep: 76, tube: 20, round: 6, color: '#ffffff', shade: '#8f9bab' },
+      draw: (x, y, r, spin) => ball('soccer', x, y, r, spin * 0.8, spin * 0.45),
+      behind(since) {
+        // The goal line and the box in front of it.
+        g.save(); g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 6; g.beginPath(); g.moveTo(760, 778); g.lineTo(W, 778); g.stroke(); g.lineWidth = 9; g.beginPath(); g.moveTo(880, 778); g.lineTo(760, 930); g.lineTo(W, 930); g.stroke(); g.restore()
+        glow(HERO, 300, 900, since > 0 ? 0.55 * Math.min(1, since / 0.12) * Math.exp(-since * 1.1) : 0, 'green')
+      },
+    })
+  },
+  say: {
+    welcome(t) { line('Welcome to your', X, 520, t, { at: 0.85 }); headline('SOCCER', X, 742, 206, t, { at: 1.0, ...INKED }); headline('LEAGUE', X, 966, 206, t, { at: 1.24, ...INKED }) },
+    draft(t) { headline('DRAFT', X, 620, 200, t, { at: 0.1, ...INKED }); headline('YOUR TEAM', X, 836, 194, t, { at: 0.36, ...INKED }); line('Real players, your roster', X, 960, t, { at: 0.85, size: 68 }) },
+    play(t) { headline('THEY SCORE', X, 620, 190, t, { at: 0.1, ...INKED }); headline('YOU SCORE', X, 836, 190, t, { at: 1.35, ...INKED }); line('Real games decide', X, 948, t, { at: 1.75 }); line('your season', X, 1026, t, { at: 1.75 }) },
+    title(t) { headline('CHASE', X, 606, 214, t, { at: 0.12, ...INKED }); headline('THE TITLE', X, 838, 214, t, { at: 0.36, ...INKED }) },
+  },
+})
+</script>
