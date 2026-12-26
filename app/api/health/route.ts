@@ -1,11 +1,17 @@
 import { NextResponse } from 'next/server'
 import { hasDatabaseUrl } from '@/lib/env/database-url'
 import { validateProductionEnv, type EnvFeatureStatus } from '@/lib/env/validateProductionEnv'
+import { readyForTraffic } from '@/lib/http/startupRehearsal'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export async function GET() {
+export async function GET(request: Request) {
+  // Railway switches visitors to a new container when this first answers 200. Not until the home page's code is loaded.
+  if (!(await readyForTraffic(request.headers.get('host')))) {
+    return NextResponse.json({ ok: false, status: 'starting' }, { status: 503, headers: { 'retry-after': '1' } })
+  }
+
   const gaMeasurementId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID || 'G-LY788DCM6K'
 
   let database: { configured: boolean; connected: boolean; error?: string } = {
