@@ -408,6 +408,8 @@ export type ImportedLeagueLike = {
   season?: number | string | null
   name?: string | null
   status?: string | null
+  /** `League.settings`: ESPN, Yahoo and Fantrax say when the playoffs start here, never in `status`. */
+  settings?: unknown
 }
 
 /** The provider statuses that mean something; anything else (or nothing) is `unknown`. */
@@ -434,6 +436,8 @@ export function importedFacts(league: ImportedLeagueLike, draftDateIso: string |
   const hostLineupUrl = resolveSourceScreenLink({ ...ctx, screen: 'lineup' })?.href ?? hostLeagueUrl
   const vars = { platform, hostLeagueUrl, hostLineupUrl }
   let phase = IMPORTED_STATUS[String(league.status ?? '').toLowerCase()] ?? 'unknown'
+  // The same rule as the season steps at the top of the page, so the two never disagree.
+  if (phase === 'in_season' && nativeLeaguePhase({ ...league, lifecycleState: null } as never, now) === 'Playoffs') phase = 'playoffs'
   const draftAt = future(draftDateIso, now)
   if (phase === 'pre_draft' && draftAt) phase = 'draft_scheduled'
   return {
