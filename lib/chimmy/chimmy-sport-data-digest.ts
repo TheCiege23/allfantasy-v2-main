@@ -47,8 +47,8 @@ type StandingLine = {
 }
 
 /**
- * Better record first: win percentage, then wins, then point differential. College football is stored
- * with no losses (all 138 teams, 2026-12-25), so its percentages all tie and the wins decide.
+ * Better record first: win percentage, then wins, then point differential. With no losses stored
+ * (college football, until 2026-12-26) the percentages all tie and the wins decide.
  */
 function byRecord(a: StandingLine, b: StandingLine): number {
   const pct = (t: StandingLine) => (t.won ?? 0) / Math.max(1, (t.won ?? 0) + (t.lost ?? 0))

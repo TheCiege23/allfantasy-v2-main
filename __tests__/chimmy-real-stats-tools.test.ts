@@ -327,4 +327,25 @@ describe('get_real_standings', () => {
     const out = await buildRealStandingsContext({ sport: 'college football', group: 'SEC' }, db)
     expect(out).toContain('Georgia Bulldogs 3-0')
   })
+
+  it('a team with no stored losses is never shown as undefeated', async () => {
+    const sec = (abbr: string, teamName: string, won: number, lost: number | null) => ({
+      key: `NCAAF:standings:2026:${abbr}`,
+      data: { teamName, won, lost, pointsFor: 400, pointsAgainst: 300, conference: 'Southeastern Conference' },
+    })
+    const { db } = fakeDb((s) =>
+      s.text.includes('max(split_part')
+        ? [{ season: '2026' }]
+        : [sec('ARK', 'Arkansas', 1, null), sec('UGA', 'Georgia', 12, null), sec('VAN', 'Vanderbilt', 5, 7)],
+    )
+    const out = await buildRealStandingsContext({ sport: 'college football' }, db)
+
+    expect(out).not.toMatch(/\d-0\b/)
+    expect(out).toContain('- Arkansas 1 win, losses unknown (PF 400, PA 300)')
+    expect(out).toMatch(/Do NOT call those teams undefeated/)
+    // The one known record leads; the unknown ones follow by wins, not by a made-up 100%.
+    const at = (name: string) => out.indexOf(name)
+    expect(at('Vanderbilt')).toBeLessThan(at('Georgia'))
+    expect(at('Georgia')).toBeLessThan(at('Arkansas'))
+  })
 })
