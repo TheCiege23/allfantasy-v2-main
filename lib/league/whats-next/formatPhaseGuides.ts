@@ -552,6 +552,14 @@ const IMPORTED: FormatGuide = {
       memberMessage: 'Set your lineup on {platform} before your players lock.',
       action: { href: '{hostLineupUrl}', external: true, label: 'Set my lineup on {platform}' },
     },
+    // Best ball: nobody has a lineup to set, so nobody is asked to.
+    in_season_best_ball: {
+      title: 'The season is on',
+      actor: 'automatic',
+      commissionerMessage: 'This is a best ball league, so {platform} picks everyone’s best lineup each week. League Health here flags anything that needs you.',
+      memberMessage: 'This is a best ball league, so {platform} picks your best lineup each week. There is nothing to set.',
+      action: { href: '{hostLeagueUrl}', external: true, label: 'Open on {platform}' },
+    },
     playoffs: {
       title: 'The playoffs are on',
       actor: 'everyone',

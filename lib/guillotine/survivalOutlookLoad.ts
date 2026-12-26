@@ -16,6 +16,10 @@ import 'server-only'
  * weekly AF projection AND his club, in any roster id space) and the week's slate (`readWeekGames`, every
  * sport). No provider is called. Never throws: a part that cannot be read leaves the outlook null, and the
  * board then shows no odds rather than wrong ones.
+ *
+ * A BEST BALL league has no lineup to read — a stored starter there is only a player who has already played — so both
+ * entry points hand its whole roster to ./bestBallOutlook.ts, with the points each player has scored this week
+ * (`LeaguePlayerWeeklyScore`, the same table for an imported league and a native one).
  */
 import { prisma } from '@/lib/prisma'
 import { readWeekGames } from '@/lib/redraft/weekGames'
@@ -26,6 +30,13 @@ import { projectionTeamKey } from '@/lib/af-projections/leagueProjectionSchedule
 import { loadLeaguePlayerMetrics } from '@/lib/af-projections/leaguePlayerMetrics'
 import { normalizeGameStatus } from '@/lib/sports/gameStatus'
 import { resolveRostersForTeams } from '@/lib/leagues/rosterTeamIdentity'
+import { isBestBallLeagueRow } from '@/lib/core-app/leagueBestBall'
+import { displayPosition } from '@/lib/core-app/positionLabels'
+import { buildBestBallSlots, isBestBallCandidateSlot } from '@/lib/bestball/productionLineup'
+import { loadBestBallWeekRosterRows } from '@/lib/redraft/bestBallWeekRoster'
+import type { LineupSlotSpec } from '@/lib/lineup-optimizer/optimalLineup'
+import { bestBallTeamOutlook, importedBestBallSlots } from './bestBallOutlook'
+import { lineupSetsItself } from './guillotineBestBall'
 import { rosterIdForOwner } from './finishGuillotineSeason'
 import { periodStarterGames, teamOutlook, type StarterGames, type TeamOutlook } from './survivalOutlook'
 import { readPeriodWeeks, weeksInPeriod } from './eliminationPeriods'
@@ -83,6 +94,20 @@ async function readWeek(args: { leagueId: string; sport: string; season: number;
   return { gamesRead: games.length > 0, projection, clubOf, byClub, tonight: todayKey != null }
 }
 
+type WeekRead = Awaited<ReturnType<typeof readWeek>>
+
+/** One player's week: his projection, and his club's games (how many are not over). */
+function playerWeek(sport: string, read: readonly WeekRead[], w: WeekRead, p: Lineup) {
+  const key = projectionTeamKey(sport, p.team ?? w.clubOf.get(p.playerId) ?? read.find((x) => x.clubOf.has(p.playerId))?.clubOf.get(p.playerId) ?? null)
+  const sched = key ? w.byClub.get(key) : undefined
+  return {
+    projection: w.projection.get(p.playerId) ?? null,
+    games: sched?.total ?? 0,
+    left: sched?.left ?? 0,
+    ...(w.tonight ? { leftToday: sched?.leftToday ?? 0 } : {}),
+  }
+}
+
 /**
  * The shared core: each team's lineup → its outlook over `weeks` (one week, or both weeks of a two-week period,
  * ./eliminationPeriods.ts). Null when no week's slate can be read.
@@ -104,21 +129,61 @@ async function outlookForLineups(args: {
 
   const out: Record<string, TeamOutlook> = {}
   for (const [teamId, lineup] of args.lineups) {
-    const starters: StarterGames[] = lineup.map((p) =>
-      periodStarterGames(
-        read.map((w) => {
-          const key = projectionTeamKey(sport, p.team ?? w.clubOf.get(p.playerId) ?? read.find((x) => x.clubOf.has(p.playerId))?.clubOf.get(p.playerId) ?? null)
-          const sched = key ? w.byClub.get(key) : undefined
-          return {
-            projection: w.projection.get(p.playerId) ?? null,
-            games: sched?.total ?? 0,
-            left: sched?.left ?? 0,
-            ...(w.tonight ? { leftToday: sched?.leftToday ?? 0 } : {}),
-          }
-        }),
-      ),
-    )
+    const starters: StarterGames[] = lineup.map((p) => periodStarterGames(read.map((w) => playerWeek(sport, read, w, p))))
     out[teamId] = teamOutlook(starters)
+  }
+  return out
+}
+
+/** A player who can count for a best ball team. `weeks`: the weeks of the period he counts in; absent = all of them. */
+type BestBallCandidate = Lineup & { position: string | null; weeks?: ReadonlySet<number> }
+
+/** The best ball core: every player who can count, what he has scored, and what he has left (./bestBallOutlook.ts). */
+async function outlookForBestBall(args: {
+  leagueId: string
+  /** What `LeaguePlayerWeeklyScore` is keyed by: the provider's league id for an imported league, ours for a native one. */
+  scoreLeagueId: string
+  sport: string
+  season: number
+  weeks: readonly number[]
+  teams: ReadonlyMap<string, readonly BestBallCandidate[]>
+  slots: readonly LineupSlotSpec[]
+  /** Each team's score on the board, when the caller has it. */
+  current?: ReadonlyMap<string, number>
+  now: Date
+  tonight?: boolean
+}): Promise<Record<string, TeamOutlook> | null> {
+  if (args.slots.length === 0) return null
+  const sport = args.sport.toUpperCase()
+  const ids = [...new Set([...args.teams.values()].flat().map((p) => p.playerId))]
+  const [read, scoreRows] = await Promise.all([
+    Promise.all(args.weeks.map((week) => readWeek({ leagueId: args.leagueId, sport, season: args.season, week, ids, now: args.now, tonight: args.tonight }))),
+    prisma.leaguePlayerWeeklyScore.findMany({
+      where: { leagueId: args.scoreLeagueId, seasonYear: args.season, week: { in: [...args.weeks] }, playerId: { in: ids } },
+      select: { week: true, playerId: true, points: true },
+    }),
+  ])
+  if (read.some((w) => !w.gamesRead)) return null
+  const scored = new Map(scoreRows.map((r) => [`${r.week}:${r.playerId}`, r.points]))
+
+  const out: Record<string, TeamOutlook> = {}
+  for (const [teamId, players] of args.teams) {
+    const current = args.current?.get(teamId) ?? null
+    const outlook = bestBallTeamOutlook(
+      players.map((p) => ({
+        playerId: p.playerId,
+        position: p.position,
+        weeks: args.weeks.map((week, i) =>
+          p.weeks && !p.weeks.has(week)
+            ? { banked: 0, projection: null, games: 0, left: 0 }
+            : { banked: scored.get(`${week}:${p.playerId}`) ?? 0, ...playerWeek(sport, read, read[i]!, p) }),
+      })),
+      args.slots,
+      { current, tonight: read.some((w) => w.tonight) },
+    )
+    // Points on the board with no player's points behind them: who scored them is unknown, so is what a finish adds.
+    const unexplained = (current ?? 0) > 0 && !players.some((p) => args.weeks.some((week) => scored.has(`${week}:${p.playerId}`)))
+    out[teamId] = unexplained ? { ...outlook, remainingProjection: null } : outlook
   }
   return out
 }
@@ -138,7 +203,7 @@ export async function loadSurvivalOutlook(
 ): Promise<Record<string, TeamOutlook> | null> {
   try {
     const [league, season, rosters] = await Promise.all([
-      prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, settings: true } }),
+      prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, settings: true, platform: true, bestBallMode: true, leagueVariant: true, leagueType: true, guillotineMode: true } }),
       prisma.redraftSeason.findFirst({ where: { leagueId }, orderBy: { createdAt: 'desc' }, select: { id: true, season: true, currentWeek: true } }),
       prisma.roster.findMany({ where: { leagueId }, select: { id: true, platformUserId: true, redraftRosterId: true } }),
     ])
@@ -152,6 +217,32 @@ export async function loadSurvivalOutlook(
     const redraftIds = [...leagueRosterOf.keys()]
     if (redraftIds.length === 0) return null
     const weeks = weeksInPeriod(week, readPeriodWeeks(league.settings))
+    // Tonight is a daily-lineup league's question only: a weekly lineup has no "tonight" to set.
+    const tonight = opts.tonight === true && isDailyLineupScoringEnabled(league.settings, league.sport)
+    if (lineupSetsItself(league)) {
+      const sport = String(league.sport ?? 'NFL')
+      const teams = new Map<string, Map<string, BestBallCandidate & { weeks: Set<number> }>>()
+      for (const leagueRosterId of leagueRosterOf.values()) teams.set(leagueRosterId, new Map())
+      await Promise.all(weeks.map(async (w) => {
+        // Who counts is scoring's own rule: held at his first game of the week, and not on IR or taxi in it.
+        const [rows, saved] = await Promise.all([
+          loadBestBallWeekRosterRows(prisma, { rosterIds: redraftIds, sport, season: season.season, week: w, platform: league.platform, settings: league.settings }),
+          loadWeekLineups(prisma, { redraftRosterIds: redraftIds, season: season.season, week: w }),
+        ])
+        for (const p of rows) {
+          if (!isBestBallCandidateSlot(weekSlotType(p, saved))) continue
+          const team = teams.get(leagueRosterOf.get(p.rosterId)!)
+          const seen = team?.get(p.playerId)
+          if (seen) seen.weeks.add(w)
+          else team?.set(p.playerId, { playerId: p.playerId, team: p.team, position: p.position, weeks: new Set([w]) })
+        }
+      }))
+      return await outlookForBestBall({
+        leagueId, scoreLeagueId: leagueId, sport, season: season.season, weeks, now, tonight,
+        teams: new Map([...teams].map(([id, players]) => [id, [...players.values()]])),
+        slots: buildBestBallSlots(sport, league.settings),
+      })
+    }
     // The lineup that is set now: the calendar week, held inside the period.
     const lineupWeek = Math.min(Math.max(season.currentWeek ?? week, weeks[0]!), week)
     const [players, weekLineups] = await Promise.all([
@@ -167,10 +258,7 @@ export async function loadSurvivalOutlook(
       if (!isNflRedraftScoringStarterSlot(weekSlotType(p, weekLineups))) continue
       lineups.get(leagueRosterOf.get(p.rosterId)!)?.push({ playerId: p.playerId, team: p.team })
     }
-    return await outlookForLineups({ leagueId, sport: String(league.sport ?? 'NFL'), season: season.season, weeks, lineups, now,
-      // Tonight is a daily-lineup league's question only: a weekly lineup has no "tonight" to set.
-      tonight: opts.tonight === true && isDailyLineupScoringEnabled(league.settings, league.sport),
-    })
+    return await outlookForLineups({ leagueId, sport: String(league.sport ?? 'NFL'), season: season.season, weeks, lineups, now, tonight })
   } catch {
     return null
   }
@@ -183,20 +271,36 @@ function storedStarters(playerData: unknown): string[] {
   return Array.isArray(s) ? s.map(String).filter((id) => id && id !== '0' && !id.startsWith('name:')) : []
 }
 
+/** An imported best ball team's players who can count (not on IR or taxi), with the position and club its sync recorded. */
+function storedBestBallCandidates(playerData: unknown): BestBallCandidate[] {
+  if (!playerData || typeof playerData !== 'object') return []
+  const data = playerData as Record<string, unknown>
+  const list = (key: string) => (Array.isArray(data[key]) ? (data[key] as unknown[]).map(String) : [])
+  const resting = new Set([...list('reserve'), ...list('taxi')])
+  const meta = (data.player_metadata && typeof data.player_metadata === 'object' ? data.player_metadata : {}) as Record<string, { position?: unknown; team?: unknown } | undefined>
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+  return [...new Set(list('players'))]
+    .filter((id) => id && id !== '0' && !id.startsWith('name:') && !resting.has(id))
+    .map((playerId) => ({ playerId, position: displayPosition(text(meta[playerId]?.position)), team: text(meta[playerId]?.team) }))
+}
+
 /**
  * Imported Guilly league: keyed by provider roster id, for the teams in `aliveRosterIds` (the imported
  * view's standings). Null when the league has no season or no team can be joined to a stored roster.
+ *
+ * `opts.current`: each of those teams' score this week, as the board shows it.
  */
 export async function loadImportedSurvivalOutlook(
   leagueId: string,
   week: number | null,
   aliveRosterIds: readonly string[],
   now: Date = new Date(),
+  opts: { current?: ReadonlyMap<string, number> } = {},
 ): Promise<Record<string, TeamOutlook> | null> {
   if (week == null || aliveRosterIds.length === 0) return null
   try {
     const [league, teams, rosters] = await Promise.all([
-      prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, season: true } }),
+      prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, season: true, platformLeagueId: true, settings: true, bestBallMode: true, leagueVariant: true, leagueType: true } }),
       prisma.leagueTeam.findMany({ where: { leagueId }, select: { externalId: true, platformUserId: true } }),
       prisma.roster.findMany({ where: { leagueId }, select: { id: true, platformUserId: true, playerData: true } }),
     ])
@@ -204,6 +308,15 @@ export async function loadImportedSurvivalOutlook(
     const alive = new Set(aliveRosterIds)
     const wanted = teams.filter((t) => alive.has(String(t.externalId))).map((t) => ({ externalId: String(t.externalId), platformUserId: t.platformUserId }))
     const rowOf = resolveRostersForTeams(wanted, rosters)
+    if (isBestBallLeagueRow(league)) {
+      const teams = new Map(wanted.flatMap((t) => {
+        const row = rowOf.get(t.externalId)
+        return row ? [[t.externalId, storedBestBallCandidates(row.playerData)] as const] : []
+      }))
+      const slots = importedBestBallSlots(league.settings, league.sport)
+      if (teams.size === 0 || !slots || !league.platformLeagueId) return null
+      return await outlookForBestBall({ leagueId, scoreLeagueId: league.platformLeagueId, sport: String(league.sport ?? 'NFL'), season: league.season, weeks: [week], teams, slots, current: opts.current, now })
+    }
     const lineups = new Map<string, Lineup[]>()
     for (const t of wanted) {
       const row = rowOf.get(t.externalId)
