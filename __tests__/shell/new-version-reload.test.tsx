@@ -12,6 +12,9 @@ vi.mock('@/lib/core-app/deployGuard', () => ({
   // calls in the real module, so the mock answers from the same `guard.ready` the other exports read.
   primeDeployBaseline: () => Promise.resolve(),
   checkForNewVersionNow: () => Promise.resolve(guard.ready),
+  // Signals to the background refreshes; reopen-after-deploy.test.tsx covers them with the real module.
+  holdRefreshesDuring: () => {},
+  markPageReloading: () => {},
   subscribeNewVersionReady: (fn: () => void) => {
     guard.listeners.add(fn)
     return () => guard.listeners.delete(fn)
