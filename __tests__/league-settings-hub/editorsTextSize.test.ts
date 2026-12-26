@@ -49,6 +49,12 @@ describe('League Settings text size', () => {
     expect([...small].filter(([cls]) => !raisedTo12(`[class~='${cls}']`))).toEqual([])
   })
 
+  it('leaves the Settings page buttons at the larger size they inherit', () => {
+    expect(read('components/league-settings/hub/league-settings-hub.css')).toContain('.af-lsh button { font: inherit; }')
+    const rule = raised.find((r) => r.selector.includes("[class~='text-[11px]']"))
+    expect(rule?.selector.trim()).toMatch(/:not\(\.af-lsh button\)$/)
+  })
+
   it('has no smaller size in the settings sheets', () => {
     const small = SHEETS.flatMap((f) =>
       [...read(f).matchAll(/([^{};]*)\{[^{}]*?font(?:-size)?:[^;{}]*?(?<![\d.])([\d.]+)px/g)].filter((m) => Number(m[2]) < 12).map((m) => `${f}: ${m[1].trim()} ${m[2]}px`),

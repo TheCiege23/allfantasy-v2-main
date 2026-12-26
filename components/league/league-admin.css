@@ -12,8 +12,9 @@
 /* Nothing in League Settings reads smaller than 12px (owner, 2026-12-25). The editors write their small print as
    `text-[11px]` about 650 times, so it is raised here, once, for every editor. `.af-lsh` is the Settings page itself:
    an announcement opened from League operations is not inside `.af-league-admin`. The labels after it belong to
-   the Survivor sheets, which other screens share, so they are raised here and not at their source. */
-:is(.af-lsh, .af-league-admin) :is([class~='text-[11px]'], [class~='sm:text-[11px]']) { font-size: 12px; }
+   the Survivor sheets, which other screens share, so they are raised here and not at their source. Buttons on the
+   Settings page are left out: they already inherit the text size around them, and 12px made them smaller. */
+:is(.af-lsh, .af-league-admin) :is([class~='text-[11px]'], [class~='sm:text-[11px]']):not(.af-lsh button) { font-size: 12px; }
 .af-league-admin :is(.svk-lbl, .svs-lbl, .svi-tag, .svt-wk b) { font-size: 12px; }
 /* The idol setup is a full-page layout in a column that can be 160px wide here, so it stacks. */
 .af-league-admin :is(.svs, .svs-choose, .svs-values) { grid-template-columns: minmax(0, 1fr); }
