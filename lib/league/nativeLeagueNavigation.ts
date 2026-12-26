@@ -194,6 +194,8 @@ export type NativeNavOptions = {
    * there is no Matchup yet. Imported leagues (the host makes the schedule) and callers that omit it keep Matchup.
    */
   scheduleMade?: boolean
+  /** The season has no playoffs (lib/redraft/seasonWithoutPlayoffs.ts), so the standings page does not name them. */
+  noPlayoffs?: boolean
 }
 
 /**
@@ -290,7 +292,7 @@ export function buildNativeLeagueNavigation(tabs: WorkspaceTab[], commissioner: 
    */
   if (options.draftDone) used.add('draft')
   // Survivor and guillotine seasons end with the last team standing: neither has playoffs to name here.
-  const standingsItem = isSurvivor || guilly ? item('league.nav.standings', 'Standings', 'standings', 'standings', 'table') : item('league.nav.standingsPlayoffs', 'Standings & playoffs', 'standings', 'standings', 'table')
+  const standingsItem = isSurvivor || guilly || options.noPlayoffs ? item('league.nav.standings', 'Standings', 'standings', 'standings', 'table') : item('league.nav.standingsPlayoffs', 'Standings & playoffs', 'standings', 'standings', 'table')
   /*
    * A league hosted here: League is ONE page (owner, 2026-11-27: "those 3 things are the only things on the
    * league page") — this week's matchups, the standings and the activity, as Sleeper's League tab. History
