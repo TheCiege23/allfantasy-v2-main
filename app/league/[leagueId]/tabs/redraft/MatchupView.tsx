@@ -66,6 +66,8 @@ export function MatchupView({
   selectedRosterId,
   sport,
   extraMatchup = null,
+  scoresFrom = null,
+  noGame = null,
 }: {
   matchup: RedraftMatchupClient | null
   liveMatchup?: LiveMatchup | null
@@ -73,6 +75,10 @@ export function MatchupView({
   sport: string
   /** An odd-team league's extra game this week (lib/redraft/oddTeamExtraMatchupRules.ts). */
   extraMatchup?: ExtraMatchupView | null
+  /** The platform this game and its score come from, when the league is played there (lib/redraft/platformWeekGame.ts). */
+  scoresFrom?: string | null
+  /** Why there is no game, shown in place of two teams and a score. */
+  noGame?: { week: number; note: string } | null
 }) {
   // Source totals take precedence over native recalculation for an imported result.
   if (matchup?.source === 'fantrax') liveMatchup = null
@@ -114,6 +120,7 @@ export function MatchupView({
   const playsExtra = extraMatchup?.role === 'leftover'
   const shownOpponentName = playsExtra ? extraMatchup!.teamName : opponentName
   const shownOpponentScore = playsExtra ? extraMatchup!.theirScore : opponentScore
+  const unscored = selectedScore == null && shownOpponentScore == null
   const liveMissing = liveMatchup?.missingStarterPlayerIds.length ?? 0
   const finalWinner =
     liveMatchup?.complete && liveMatchup.winnerRosterId
@@ -126,7 +133,7 @@ export function MatchupView({
     <div className="space-y-3">
       <div
         className="rounded-2xl border border-[#ff9ec0]/15 bg-[#0a1220] p-4 shadow-[0_0_32px_rgba(255,61,129,0.08)]"
-        data-testid={liveMatchup ? 'redraft-live-scoring-view' : undefined}
+        data-testid={liveMatchup ? 'redraft-live-scoring-view' : 'redraft-week-matchup'}
       >
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -136,7 +143,9 @@ export function MatchupView({
                 ? `Week ${liveMatchup.week} - ${liveMatchup.status.replace(/_/g, ' ')}`
                 : matchup
                   ? `Week ${matchup.week} - ${matchup.status}`
-                  : 'No matchup scheduled for this week.'}
+                  : noGame
+                    ? `Week ${noGame.week}`
+                    : 'No matchup scheduled for this week.'}
             </p>
           </div>
           <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 text-[11px] font-semibold text-white/55">
@@ -145,20 +154,25 @@ export function MatchupView({
         </div>
 
         {matchup?.scoringEvidence && <p className="mb-3 text-xs text-white/50">{matchup.scoringEvidence.message}</p>}
-        <div className="grid grid-cols-3 gap-3">
+        {noGame ? <p role="status" className="text-[13px] leading-relaxed text-white/80">{noGame.note}</p> : null}
+        {noGame ? null : <div className="grid grid-cols-3 gap-3">
           <div className="text-center">
             <p className="truncate text-[11px] text-white/50">{selectedName}</p>
             <p className="text-2xl font-bold text-white">{selectedScore == null ? '—' : selectedScore.toFixed(2)}</p>
           </div>
           <div className="flex flex-col items-center justify-center text-white/35">
             <span className="text-xs uppercase">vs</span>
-            <span className="text-[11px]">{matchup?.source === 'fantrax' ? 'Fantrax totals' : liveMatchup ? 'live scoring' : 'cached scoring'}</span>
+            {scoresFrom ? (
+              <span className="text-center text-[11px] text-white/70">{unscored ? 'No score yet' : `${scoresFrom} scores`}</span>
+            ) : (
+              <span className="text-[11px]">{matchup?.source === 'fantrax' ? 'Fantrax totals' : liveMatchup ? 'live scoring' : 'cached scoring'}</span>
+            )}
           </div>
           <div className="text-center">
             <p className="truncate text-[11px] text-white/50">{shownOpponentName}</p>
             <p className="text-2xl font-bold text-white">{shownOpponentScore == null ? '—' : shownOpponentScore.toFixed(2)}</p>
           </div>
-        </div>
+        </div>}
         {extraMatchup ? (
           <p className="mt-3 text-[11px] text-white/60" data-testid="redraft-extra-matchup">{extraMatchup.line}</p>
         ) : null}
