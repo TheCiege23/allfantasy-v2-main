@@ -7,6 +7,7 @@ import {
   getRosterEngineRegistry,
   resetLeagueRosterToDefault,
 } from '@/lib/roster-engine'
+import { rosterTemplateTypeOf } from '@/lib/idp/idpLineup'
 import { prisma } from '@/lib/prisma'
 import { invalidateLeagueDraftCaches } from '@/lib/league/invalidateLeagueDraftCaches'
 import { settingsLockedResponse } from '@/lib/league/settingsLockGuard'
@@ -66,12 +67,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ lea
   const poolCheck = league.leagueSize && lineupSetsItself(league)
     ? checkLeagueBestBallPool(league, {
         teamCount: league.leagueSize,
-        rosterSlots: service.resolveDefaultTemplate(league.leagueType ?? 'redraft').slots,
+        rosterSlots: service.resolveDefaultTemplate(rosterTemplateTypeOf(league)).slots,
       })
     : null
   if (poolCheck && poolCheck.refusals.length > 0) return NextResponse.json(bestBallPoolRefusalBody(poolCheck), { status: 400 })
   const limitsRefusal = hasPositionLimits(leaguePositionLimits(league))
-    ? rosterChangeRefusedByLimits(league, service.resolveDefaultTemplate(league.leagueType ?? 'redraft').slots)
+    ? rosterChangeRefusedByLimits(league, service.resolveDefaultTemplate(rosterTemplateTypeOf(league)).slots)
     : null
   if (limitsRefusal) return NextResponse.json({ error: limitsRefusal, code: 'POSITION_LIMITS' }, { status: 400 })
   await resetLeagueRosterToDefault(leagueId, session.user.id)

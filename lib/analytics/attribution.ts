@@ -80,14 +80,42 @@ const PLATFORM_ALIASES: Record<Exclude<AttributionPlatform, "direct" | "other">,
 }
 
 const REFERRER_HOST_ALIASES: Record<Exclude<AttributionPlatform, "direct" | "other">, string[]> = {
-  tiktok: ["tiktok.com"],
-  instagram: ["instagram.com", "l.instagram.com"],
-  facebook: ["facebook.com", "l.facebook.com", "fb.me", "fb.com"],
-  x: ["x.com", "twitter.com", "t.co"],
-  youtube: ["youtube.com", "youtu.be", "m.youtube.com"],
-  discord: ["discord.com", "discord.gg", "discordapp.com"],
-  reddit: ["reddit.com", "old.reddit.com", "out.reddit.com"],
-  email: [],
+  // A link tapped inside an Android app arrives as `android-app://<package>/`, so the package is the host.
+  tiktok: ["tiktok.com", "com.zhiliaoapp.musically"],
+  instagram: ["instagram.com", "l.instagram.com", "com.instagram.android"],
+  facebook: ["facebook.com", "l.facebook.com", "fb.me", "fb.com", "com.facebook.katana"],
+  x: ["x.com", "twitter.com", "t.co", "com.twitter.android"],
+  youtube: ["youtube.com", "youtu.be", "m.youtube.com", "com.google.android.youtube"],
+  discord: ["discord.com", "discord.gg", "discordapp.com", "com.discord"],
+  reddit: ["reddit.com", "old.reddit.com", "out.reddit.com", "com.reddit.frontpage"],
+  email: ["com.google.android.gm"],
+}
+
+/**
+ * Hosts that send people BACK to us, and so never say where someone came from.
+ *
+ *   - Sign-in and payment pages. The browser names them as the referrer on the way back, so anyone with no
+ *     earlier source was filed as having come from "accounts.google.com". `accounts.youtube.com` is a hop
+ *     inside Google sign-in, and read as YouTube traffic.
+ *   - Our own site under another name: the bare Railway address, and the Android app (`ai.allfantasy.app`).
+ */
+const RETURN_HOSTS = [
+  "accounts.google.com",
+  "accounts.youtube.com",
+  "appleid.apple.com",
+  "accounts.spotify.com",
+  "login.yahoo.com",
+  "checkout.stripe.com",
+  "billing.stripe.com",
+  "allfantasy.ai",
+  "ai.allfantasy.app",
+  "allfantasy-v2-main-production-5897.up.railway.app",
+]
+
+/** True for a host that is never a source. Also used to read rows stored before this rule existed. */
+export function isReturnHost(host: string | null | undefined): boolean {
+  const value = canonicalHost(host)
+  return value !== null && (value === "localhost" || RETURN_HOSTS.some((h) => hostMatches(value, h)))
 }
 
 /** Cap every stored field so a hostile or accidental mega-query can't bloat the cookie or a DB row. */
@@ -180,6 +208,7 @@ export function extractReferrerHost(
       .filter((value): value is string => Boolean(value))
     const candidate = canonicalHost(host)
     if (candidate && selves.includes(candidate)) return null
+    if (isReturnHost(host)) return null
     return host.slice(0, MAX_FIELD_LENGTH)
   } catch {
     return null
@@ -314,6 +343,22 @@ export function decodeTouch(raw: string | null | undefined): AttributionTouch | 
   }
 }
 
+/** Does a stored touch say where someone came from, or only that a sign-in page sent them back? */
+export function namesASource(touch: {
+  source?: unknown
+  campaign?: unknown
+  referralCode?: unknown
+  referrerHost?: unknown
+}): boolean {
+  if (touch.source || touch.campaign || touch.referralCode) return true
+  return typeof touch.referrerHost === "string" && touch.referrerHost !== "" && !isReturnHost(touch.referrerHost)
+}
+
+/** The link itself named a campaign, rather than the browser naming a referrer. */
+export function hasCampaign(touch: AttributionTouch): boolean {
+  return Boolean(touch.source || touch.campaign || touch.campaignId)
+}
+
 /**
  * Should a newly parsed touch replace the stored latest-touch?
  *
@@ -327,11 +372,8 @@ export function shouldReplaceLatestTouch(
   incoming: AttributionTouch,
 ): boolean {
   if (!existing) return true
-  const incomingHasCampaign = Boolean(incoming.source || incoming.campaign || incoming.campaignId)
-  const existingHasCampaign = Boolean(existing.source || existing.campaign || existing.campaignId)
-  if (incomingHasCampaign) return true
-  if (existingHasCampaign) return false
-  return true
+  if (hasCampaign(incoming)) return true
+  return !hasCampaign(existing)
 }
 
 /** Flat, DB/analytics-friendly projection. `prefix` distinguishes first vs latest touch. */

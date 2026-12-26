@@ -7,11 +7,14 @@
  * own page, everything that only exists for a signed-in member goes to sign-up, which is what that
  * click means for a visitor ("I want this for my league").
  *
+ * Someone who already has an account goes to the import instead (`joinHref`): a sign-up form is no use
+ * to them, and connecting a league is how they get the page they clicked for.
+ *
  * Returns null for a link that should stay as it is (demo pages, public pages, other sites).
  */
 const SIGNED_IN_PREFIXES = ['/core', '/settings', '/dashboard', '/league/', '/leagues', '/messages', '/notifications', '/account']
 
-export function demoHrefFor(href: string | null | undefined, leagueHome: string): string | null {
+export function demoHrefFor(href: string | null | undefined, leagueHome: string, joinHref = '/signup'): string | null {
   if (!href || !href.startsWith('/') || href.startsWith('//')) return null
   const path = href.split(/[?#]/)[0]!
   if (path === '/demo' || path.startsWith('/demo/')) return null
@@ -23,6 +26,6 @@ export function demoHrefFor(href: string | null | undefined, leagueHome: string)
   if (path === '/core/standings') return `${leagueHome}/standings`
   if (['/core/matchup', '/core/live', '/core/my-team', '/core/schedule'].includes(path)) return leagueHome
   return SIGNED_IN_PREFIXES.some((p) => path === p || path.startsWith(p.endsWith('/') ? p : `${p}/`) || path.startsWith(`${p}?`))
-    ? '/signup'
+    ? joinHref
     : null
 }

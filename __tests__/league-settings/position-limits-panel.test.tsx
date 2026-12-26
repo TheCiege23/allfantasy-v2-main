@@ -12,7 +12,7 @@ import type { PositionLimitsView } from '@/lib/league/positionLimitsView'
 
 /** The Position limits card (components/league-settings/PositionLimitsPanel.tsx): what a commissioner and a member get. */
 const VIEW: Extract<PositionLimitsView, { applies: true }> = {
-  applies: true, sport: 'NFL', canEdit: true, limits: { QB: 3 }, spots: 15, over: [],
+  applies: true, sport: 'NFL', canEdit: true, limits: { QB: 3 }, spots: 15, drafts: 'all', over: [],
   choices: [{ position: 'QB', starters: 1 }, { position: 'RB', starters: 2 }, { position: 'K', starters: 1 }],
 }
 let view: PositionLimitsView
@@ -57,6 +57,15 @@ describe('the Position limits card', () => {
     expect((screen.getByTestId('position-limits-save') as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it('says which drafts the limits reach', async () => {
+    await open()
+    expect(screen.getByTestId('position-limits').textContent).toContain('trades and the draft.')
+    cleanup()
+    view = { ...VIEW, drafts: 'none' }
+    await open()
+    expect(screen.getByTestId('position-limits').textContent).toContain('This league’s drafts have no limit.')
+  })
+
   it('saves what was picked, and sends a position back to no limit by leaving it out', async () => {
     await open()
     fireEvent.change(select('QB'), { target: { value: '' } })
@@ -70,12 +79,12 @@ describe('the Position limits card', () => {
 
   it('keeps the choice on screen when the server refuses it, and says why in the reader’s language', async () => {
     lang.value = 'es'
-    refuse = 'With these position limits a team could not fill every starting spot (FLX). Raise the limit for a position that starts there.'
+    refuse = 'With these position limits a team could not fill every starting spot (FLEX). Raise the limit for a position that starts there.'
     await open()
     expect(screen.getByText('Límites por posición')).toBeTruthy()
     fireEvent.change(select('RB'), { target: { value: '2' } })
     fireEvent.click(screen.getByTestId('position-limits-save'))
-    expect((await screen.findByRole('alert')).textContent).toContain('no podría cubrir todos los puestos titulares (FLX)')
+    expect((await screen.findByRole('alert')).textContent).toContain('no podría cubrir todos los puestos titulares (FLEX)')
     expect(select('RB').value).toBe('2')
   })
 

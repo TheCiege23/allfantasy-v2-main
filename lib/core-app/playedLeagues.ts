@@ -38,3 +38,20 @@ export function toPlayedLeagues<T>(leagues: readonly T[]): T[] {
     .filter((league) => (league as { hasUnifiedRecord?: boolean }).hasUnifiedRecord !== false)
     .sort((a, b) => name(a).localeCompare(name(b), undefined, { sensitivity: 'base', numeric: true }))
 }
+
+/**
+ * The same list for the page INSIDE a league: every league /core lists, in /core's order, with the open league
+ * always in it. /core leaves some leagues out on purpose (a tournament's feeder leagues open from their hub),
+ * and shows one row per league where two members imported the same one; the row you are looking at then stands
+ * in for its twin, so your list never shows the league twice and never loses the one you are in.
+ */
+export function playedLeaguesWithOpen<T extends { id: string }>(leagues: readonly T[], open: T): T[] {
+  const played = toPlayedLeagues(leagues)
+  if (played.some((league) => league.id === open.id)) return played
+  const source = (league: T): string | null => {
+    const row = league as { platform?: unknown; platformLeagueId?: unknown }
+    return row.platformLeagueId ? `${String(row.platform ?? '').toLowerCase()}:${String(row.platformLeagueId)}` : null
+  }
+  const twin = source(open)
+  return toPlayedLeagues([...played.filter((league) => twin == null || source(league) !== twin), open])
+}

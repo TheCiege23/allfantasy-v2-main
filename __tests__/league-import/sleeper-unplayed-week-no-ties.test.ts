@@ -39,3 +39,11 @@ describe('Sleeper schedule: unplayed weeks', () => {
     expect(weeks.map((w) => 'points_1' in w.matchups[0]!)).toEqual([true, false])
   })
 })
+
+it('carries the score the commissioner set by hand', () => {
+  const [week] = map([{ week: 8, matchups: [{ ...m(1, 1, 121.4), custom_points: 0 }, { ...m(2, 1, 90), custom_points: null }] }])
+  expect(week.matchups).toEqual([{ roster_id_1: '1', roster_id_2: '2', points_1: 0, points_2: 90 }])
+  // Entered by hand for the whole week, so it was played.
+  const [byHand] = map([{ week: 9, matchups: [{ ...m(1, 1, 0), custom_points: 80 }, { ...m(2, 1, 0), custom_points: 70 }] }])
+  expect(byHand.matchups).toEqual([{ roster_id_1: '1', roster_id_2: '2', points_1: 80, points_2: 70 }])
+})

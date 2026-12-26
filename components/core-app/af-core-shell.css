@@ -2109,6 +2109,11 @@
     background: transparent;
   }
 
+  /* As in the open rule above: a row that may shrink is squeezed under the next one until scripts start. */
+  .af-shell:not([data-rail-open='false']) .af-rail-scroll .af-rail-tile {
+    flex: none;
+  }
+
   .af-shell:not([data-rail-open='false']) .af-rail-tile:hover {
     background: var(--chip);
   }
@@ -4214,17 +4219,12 @@ html[data-mode='light'] .af-core {
 /*
  * The crest sits at the top of the card rather than centred against it, so the matchup can run
  * the card's full width underneath. `--af-rail-art-offset` is how far left of the text column the
- * matchup reaches back: the 42px crest plus the 10px gap here, the 52px crest column plus its gap
- * on /league.
+ * matchup reaches back: the 42px crest plus the 10px gap.
  */
 .af-core.af-shell[data-rail-open='true'] .af-rail-scroll .af-rail-tile,
 .nl-workspace .nl-rail-tile {
   align-items: flex-start;
 }
-.nl-workspace {
-  --af-rail-art-offset: 62px;
-}
-
 .af-core .af-rail-row-plat {
   align-self: flex-start;
   text-transform: none;
@@ -4740,9 +4740,10 @@ button.af-rail-sport:focus-visible {
 }
 
 /* ── The /league workspace rail, arranged like /core's (2026-10-30) ─────────────────────────────
- * Same headings, chips and star as the /core rail above; the open state there is `data-expanded`.
+ * Same headings, chips and star as the /core rail above; the open state there is `data-expanded`. The rows'
+ * own look, for every league list at once, is in app/league-field.css.
  */
-.nl-workspace .nl-rail[data-expanded='true'] .af-rail-sport {
+.nl-workspace :is(.nl-rail[data-expanded='true'], .nl-switcher-list) .af-rail-sport {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4757,21 +4758,21 @@ button.af-rail-sport:focus-visible {
   text-align: center;
   text-transform: uppercase;
 }
-.nl-workspace .nl-rail[data-expanded='true'] .af-rail-sport::before,
-.nl-workspace .nl-rail[data-expanded='true'] .af-rail-sport::after {
+.nl-workspace :is(.nl-rail[data-expanded='true'], .nl-switcher-list) .af-rail-sport::before,
+.nl-workspace :is(.nl-rail[data-expanded='true'], .nl-switcher-list) .af-rail-sport::after {
   content: '';
   flex: 1 1 0;
   min-width: 12px;
   height: 1px;
   background: var(--line2, var(--line));
 }
-.nl-workspace .nl-rail[data-expanded='true'] .af-rail-sport-icon {
+.nl-workspace :is(.nl-rail[data-expanded='true'], .nl-switcher-list) .af-rail-sport-icon {
   display: inline;
   font-size: 15px;
   letter-spacing: 0;
   line-height: 1;
 }
-.nl-workspace .nl-rail[data-expanded='true'] .af-rail-sport-count {
+.nl-workspace :is(.nl-rail[data-expanded='true'], .nl-switcher-list) .af-rail-sport-count {
   display: inline-block;
   min-width: 20px;
   padding: 0 6px;
@@ -4781,7 +4782,7 @@ button.af-rail-sport:focus-visible {
   font: 700 11px/18px var(--font-jetbrains-mono, 'JetBrains Mono', ui-monospace, monospace);
   letter-spacing: 0;
 }
-.nl-workspace .nl-rail[data-expanded='true'] .af-rail-sport-chevron {
+.nl-workspace :is(.nl-rail[data-expanded='true'], .nl-switcher-list) .af-rail-sport-chevron {
   display: inline;
   color: var(--muted);
   font-size: 11px;

@@ -80,8 +80,8 @@ import {
 } from '@/lib/waivers/dailyWaiverSchedule'
 import { upsertLeagueWaiverSettings } from '@/lib/waiver-wire/settings-service'
 import { LEAGUE_CUSTOM_SKIN_SETTINGS_KEY, isLeagueCustomSkin, readLeagueCustomSkin, type LeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
-import { MAX_POSITION_LIMIT, POSITION_LIMITS_SETTINGS_KEY, parsePositionLimits } from '@/lib/league/positionLimits'
-import { positionLimitsProblem, positionLimitsProblemMessage } from '@/lib/league/positionLimitsFit'
+import { POSITION_LIMITS_SETTINGS_KEY, parsePositionLimits } from '@/lib/league/positionLimits'
+import { positionLimitsInvalidMessage, positionLimitsProblem, positionLimitsProblemMessage } from '@/lib/league/positionLimitsFit'
 import { WAIVER_EXTRAS_SETTINGS_KEY, anyWaiverExtraOn, parseWaiverExtras, readWaiverExtras, type WaiverExtras } from '@/lib/waivers/waiverExtras'
 import { syncTaxiSlotsToDynastyConfig } from '@/lib/taxi/taxiSlotsSync'
 import { syncTaxiEligibilityToDynastyConfig } from '@/lib/taxi/taxiEligibilitySync'
@@ -1048,7 +1048,7 @@ export async function executeLeagueSettingsPatch(
     if (!isNativePlatform(league.platform)) return jsonError('Position limits for this league are set on the site that hosts it.', 400)
     const sport = String(league.sport ?? 'NFL')
     const limits = parsePositionLimits(sport, (merge as Record<string, unknown>)[POSITION_LIMITS_SETTINGS_KEY])
-    if (!limits) return jsonError(`Position limits must be whole numbers from 1 to ${MAX_POSITION_LIMIT} for this sport's positions.`, 400)
+    if (!limits) return jsonError(positionLimitsInvalidMessage(), 400)
     const problem = positionLimitsProblem(sport, league.settings, limits)
     if (problem) return jsonError(positionLimitsProblemMessage(problem), 400)
     ;(merge as Record<string, unknown>)[POSITION_LIMITS_SETTINGS_KEY] = limits

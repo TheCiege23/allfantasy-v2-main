@@ -4,7 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { storedBracketGames, rosterIdOf, type SleeperBracketGame } from '@/lib/league-import/sleeper/bracketPlacements'
 import { isOfficialOnAllFantasy } from '@/lib/league/switching/switchingLeague'
 import { isPointsOnlySeeding } from '@/lib/playoff-defaults/seedingRule'
-import { loadFinishedNflWeeks } from './finishedNflWeeks'
+import { loadFinishedNflWeeks, type FinishedNflWeeks } from './finishedNflWeeks'
 import { leagueContextFor, type LeagueContext } from './leagueContext'
 import { leagueWeekProgress } from './leagueWeekProgress'
 import { rosterLabel } from './managerName'
@@ -46,13 +46,9 @@ import { weeklyFormat } from './weeklyCapabilities'
 export async function getPlayoffBoard(leagueId: string, userId: string, ctx?: LeagueContext | null): Promise<PlayoffBoard | null> {
   const lc = leagueContextFor(leagueId, userId, ctx)
   const league = await lc.league()
-  if (!league?.platformLeagueId || !league.season) return null
-  // An elimination or roto league has no bracket; a league that plays here draws its own.
-  if (eliminationFormat(league) || weeklyFormat(league) === 'roto' || isPointsOnlySeeding(league.playoffSeedingRule)) return null
-  if (isOfficialOnAllFantasy(league.settings)) return null
+  if (!league || !hasImportedBracket(league)) return null
   const season = league.season
   const platform = String(league.platform ?? '').toLowerCase()
-  const platformLeagueId = league.platformLeagueId
 
   const [mine, teamRows, weekly, storedSeason] = await Promise.all([
     lc.claimedTeam().catch(() => null),
@@ -61,7 +57,7 @@ export async function getPlayoffBoard(leagueId: string, userId: string, ctx?: Le
       select: { externalId: true, teamName: true, ownerName: true, avatarUrl: true, wins: true, losses: true, ties: true, pointsFor: true, currentRank: true, divisionId: true },
     }),
     prisma.weeklyMatchup.findMany({
-      where: { leagueId: platformLeagueId, seasonYear: season },
+      where: { leagueId: league.platformLeagueId, seasonYear: season },
       select: { week: true, rosterId: true, matchupId: true, pointsFor: true },
     }),
     platform === 'sleeper'
@@ -73,22 +69,85 @@ export async function getPlayoffBoard(leagueId: string, userId: string, ctx?: Le
           .catch(() => null)
       : Promise.resolve(null),
   ])
-  if (teamRows.length < 4) return null
+  const structure = storedSeason?.platformLeagueId === league.platformLeagueId ? record(record(storedSeason.metadata).playoffStructure) : {}
+  if (!playoffWindow(league, structure, teamRows.length)) return null
+  const currentWeek = leagueWeekProgress(league).currentWeek
+  const finished =
+    String(league.sport ?? '').toUpperCase() === 'NFL' && currentWeek != null
+      ? await loadFinishedNflWeeks([{ season, week: currentWeek }]).catch(() => undefined)
+      : undefined
+  return playoffBoardFrom({ league, mine: mine?.externalId ?? null, teamRows, weekly, structure, finished })
+}
 
-  const structure = storedSeason?.platformLeagueId === platformLeagueId ? record(record(storedSeason.metadata).playoffStructure) : {}
-  const winners = storedBracketGames(structure)
-  const losers = storedBracketGames({ winnersBracket: structure.losersBracket })
+type BoardLeague = {
+  id: string
+  platform: string | null
+  platformLeagueId: string | null
+  sport: string | null
+  season: number | null
+  status: string | null
+  settings: unknown
+  leagueType?: string | null
+  leagueVariant?: string | null
+  guillotineMode?: boolean | null
+  playoffSeedingRule?: string | null
+}
+
+/** Can this league have a bracket to draw at all? A roto or elimination league has none, and a league that plays here draws its own. */
+export function hasImportedBracket<L extends BoardLeague>(league: L): league is L & { platformLeagueId: string; season: number } {
+  if (!league.platformLeagueId || !league.season) return false
+  if (eliminationFormat(league) || weeklyFormat(league) === 'roto' || isPointsOnlySeeding(league.playoffSeedingRule)) return false
+  return !isOfficialOnAllFantasy(league.settings)
+}
+
+/** The first playoff week and the field, or null when the league does not say or the numbers cannot be right. */
+export function playoffWindow(league: Pick<BoardLeague, 'settings'>, structure: Record<string, unknown>, teamCount: number): { startWeek: number; spots: number } | null {
+  if (teamCount < 4) return null
   const startWeek = int(structure.playoffWeekStart) ?? playoffStartWeek(league.settings)
   const spots = int(structure.playoffTeams) ?? playoffSpots(league.settings)
-  if (startWeek == null || spots == null || spots < 2 || spots > teamRows.length) return null
+  if (startWeek == null || spots == null || spots < 2 || spots > teamCount) return null
+  return { startWeek, spots }
+}
+
+export type BoardTeamRow = {
+  externalId: string
+  teamName: string | null
+  ownerName: string | null
+  avatarUrl: string | null
+  wins: number
+  losses: number
+  ties: number
+  pointsFor: number
+  currentRank: number | null
+  divisionId: string | null
+}
+
+/**
+ * The board from rows already read. The league list ranks every league you play from this, so its "still in
+ * it" and "playing for 3rd" can never disagree with the bracket the league page draws.
+ */
+export function playoffBoardFrom(args: {
+  league: BoardLeague & { season: number }
+  /** Your team's id on the platform, or null when no team is yours. */
+  mine: string | null
+  teamRows: readonly BoardTeamRow[]
+  /** Weekly results, at least from the first playoff week on. */
+  weekly: ReadonlyArray<{ week: number; rosterId: string; matchupId: number | null; pointsFor: number }>
+  /** `metadata.playoffStructure` of this season's stored Sleeper row; `{}` elsewhere. */
+  structure: Record<string, unknown>
+  finished?: FinishedNflWeeks
+}): PlayoffBoard | null {
+  const { league, teamRows, weekly, structure, finished } = args
+  const season = league.season
+  const platform = String(league.platform ?? '').toLowerCase()
+  const window = playoffWindow(league, structure, teamRows.length)
+  if (!window) return null
+  const { startWeek, spots } = window
+  const winners = storedBracketGames(structure)
+  const losers = storedBracketGames({ winnersBracket: structure.losersBracket })
 
   /* ── Weeks: what is final, what is being played ── */
-  const base = leagueWeekProgress(league)
-  const finished =
-    String(league.sport ?? '').toUpperCase() === 'NFL' && base.currentWeek != null
-      ? await loadFinishedNflWeeks([{ season, week: base.currentWeek }]).catch(() => undefined)
-      : undefined
-  const progress = finished ? leagueWeekProgress(league, finished) : base
+  const progress = leagueWeekProgress(league, finished)
   const points = new Map<string, number>()
   const scoredWeeks = new Set<number>()
   for (const r of weekly) {
@@ -133,7 +192,7 @@ export async function getPlayoffBoard(leagueId: string, userId: string, ctx?: Le
         avatarUrl: avatar(t.avatarUrl, platform),
         record: t.wins + t.losses + t.ties > 0 ? `${t.wins}-${t.losses}${t.ties ? `-${t.ties}` : ''}` : null,
         seed: divided ? null : i + 1,
-        isYou: t.externalId === mine?.externalId,
+        isYou: t.externalId === args.mine,
       },
     ]),
   )
@@ -179,7 +238,7 @@ export async function getPlayoffBoard(leagueId: string, userId: string, ctx?: Le
   const endWeek = Math.max(...championship.rounds.flatMap((r) => r.weeks))
   // A published bracket whose week we cannot place is still the published bracket.
   const beforeStart = progress.currentWeek != null && progress.currentWeek < startWeek
-  const you = mine?.externalId ? teams.get(mine.externalId) ?? null : null
+  const you = args.mine ? teams.get(args.mine) ?? null : null
   return {
     season,
     currentWeek: progress.currentWeek,

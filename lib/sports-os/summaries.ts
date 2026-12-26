@@ -74,7 +74,12 @@ export type ScreenSummaryDefinition<T = unknown> = {
   ttlMs: number
   /** How long past the TTL the previous summary may be served while the rebuild runs. */
   staleWhileRevalidateMs?: number
-  build: (scope: SummaryScope) => Promise<T>
+  /**
+   * `input` is whatever the caller had already loaded and passed as `ReadSummaryOptions.input`, so a build does
+   * not have to read it again. ⚠ It is NOT part of the cache key: a build must give the same answer without it,
+   * only slower, because a caller may not have it.
+   */
+  build: (scope: SummaryScope, input?: unknown) => Promise<T>
   /**
    * Domain event types that make this summary wrong. `./reactions.ts` turns an event into the set
    * of summaries to drop.
@@ -169,6 +174,8 @@ export type ReadSummaryOptions = {
   durable?: DurableCacheTier | null
   forceRefresh?: boolean
   onRevalidateError?: (error: unknown) => void
+  /** Handed to `build` as its second argument. See `ScreenSummaryDefinition.build`: never part of the key. */
+  input?: unknown
 }
 
 /**
@@ -189,7 +196,7 @@ export async function readScreenSummary<T>(
     key: summaryCacheKey(screen, definition.version, scope),
     ttlMs: definition.ttlMs,
     staleWhileRevalidateMs: definition.staleWhileRevalidateMs,
-    compute: () => definition.build(scope) as Promise<T>,
+    compute: () => definition.build(scope, options.input) as Promise<T>,
     durable: options.durable,
     forceRefresh: options.forceRefresh,
     onRevalidateError: options.onRevalidateError,

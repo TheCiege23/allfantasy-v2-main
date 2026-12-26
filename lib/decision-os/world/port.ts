@@ -38,6 +38,7 @@ import { resolveLeagueConcept } from '@/lib/league/leagueConceptOptions'
 import { espnSportOf, sleeperReadableRosters } from '@/lib/core-app/rosterIdSpace'
 import { applyBridgeKeepingSlots, bridgeColumnFor, isDeclaredBridge, loadBridgedLeagues } from '@/lib/core-app/bridgedRosterIds'
 import { nonSleeperExternalIdWhere } from '@/lib/player-identity/externalIdNamespace'
+import { sharedRead } from '@/lib/af-projections/sharedReadCache'
 
 export interface CanonicalWorldPort {
   loadLeague(leagueId: string): Promise<RawLeagueRow | null>
@@ -413,6 +414,16 @@ function scheduleGameKey(row: Pick<RawScheduleGameRow, 'week' | 'homeTeam' | 'aw
   return `${row.week}|${cleanScheduleTeam(row.homeTeam) ?? ''}|${cleanScheduleTeam(row.awayTeam) ?? ''}`
 }
 
+/** The same reuse as the other whole-season read of these games (`leagueProjectionSchedule.ts`). */
+const SEASON_GAMES_TTL_MS = 5 * 60 * 1000
+
+/** What was read when the `SportsGame` part failed. Thrown, so that `sharedRead` does not keep it. */
+class PartialSeasonGames extends Error {
+  constructor(readonly rows: RawScheduleGameRow[]) {
+    super('SportsGame read failed')
+  }
+}
+
 /**
  * READ-ONLY season-schedule read for the F2.2 schedule/bye enrichment seam.
  *
@@ -422,12 +433,15 @@ function scheduleGameKey(row: Pick<RawScheduleGameRow, 'week' | 'homeTeam' | 'aw
  *
  * The first row per normalized matchup key wins, so fantasy-cache rows shadow generic schedule rows when
  * both exist. NO writes, NO refreshes, NO provider API calls.
+ *
+ * 🛑 A WHOLE SEASON (no `teamKeys`) IS READ ONCE FOR EVERYONE WHO ASKS IN FIVE MINUTES (2026-12-25). Bye weeks need every
+ * team's games, so each request read about 2,400 rows: 205,000 times in 23 days. The array is shared: never change it.
  */
 export async function loadScheduleGameRows(
   sport: string,
   season: number,
   teamKeys?: string[],
-): Promise<RawScheduleGameRow[]> {
+): Promise<readonly RawScheduleGameRow[]> {
   const cleanSport = String(sport ?? '').trim().toUpperCase()
   if (!cleanSport) return []
   const cleanTeams = Array.from(
@@ -437,7 +451,18 @@ export async function loadScheduleGameRows(
         .filter((value): value is string => Boolean(value)),
     ),
   )
+  const read = () => readScheduleGameRows(cleanSport, season, cleanTeams)
+  try {
+    return cleanTeams.length > 0
+      ? await read()
+      : await sharedRead('season-games', `${cleanSport}:${season}`, SEASON_GAMES_TTL_MS, read)
+  } catch (error) {
+    if (error instanceof PartialSeasonGames) return error.rows
+    throw error
+  }
+}
 
+async function readScheduleGameRows(cleanSport: string, season: number, cleanTeams: string[]): Promise<RawScheduleGameRow[]> {
   const fantasyWhere =
     cleanTeams.length > 0
       ? {
@@ -468,6 +493,7 @@ export async function loadScheduleGameRows(
         }
       : { sport: cleanSport, season }
 
+  let partial = false
   const [fantasyRows, gameRows, sportsGameRows] = await Promise.all([
     prisma.fantasyScheduleGame.findMany({
       where: fantasyWhere,
@@ -518,7 +544,10 @@ export async function loadScheduleGameRows(
           updatedAt: true,
         },
       })
-      .catch(() => []),
+      .catch(() => {
+        partial = true
+        return []
+      }),
   ])
 
   const combined: RawScheduleGameRow[] = [
@@ -617,7 +646,9 @@ export async function loadScheduleGameRows(
     }
     if (!deduped.has(key)) deduped.set(key, row)
   }
-  return [...deduped.values()].sort((a, b) => a.week - b.week)
+  const rows = [...deduped.values()].sort((a, b) => a.week - b.week)
+  if (partial) throw new PartialSeasonGames(rows)
+  return rows
 }
 
 /**

@@ -289,6 +289,13 @@ describe('imported leagues', () => {
     expect(view.title).not.toMatch(/Week/) // an imported season's week defaults to 1
   })
 
+  it('says the playoffs are on when Sleeper reports post_season, instead of the no-status message', () => {
+    const view = resolveWhatsNext(importedFacts(sleeper('post_season'), null, NOW), { isCommissioner: false })!
+    expect(view.title).toBe('The playoffs are on')
+    expect(view.message).toBe('If you made the playoffs, set your lineup on Sleeper before your players lock.')
+    expect(view.action).toMatchObject({ external: true, href: 'https://sleeper.com/leagues/1180000000000000000/team', label: 'Set my lineup on Sleeper' })
+  })
+
   it('does not call a league with no reported status "getting ready"', () => {
     const view = resolveWhatsNext(importedFacts({ platform: 'espn', sourceLeagueId: '555', season: 2026, status: null }, null, NOW), { isCommissioner: false })!
     expect(view.phase).toBe('unknown')

@@ -1,7 +1,8 @@
 import { defineMessages, messagesFor } from '@/lib/i18n/messages'
+import type { PositionLimitDrafts } from '@/lib/league/positionLimitsFit'
 
 /**
- * Position limits (lib/league/positionLimits.ts): the League Settings card, the hub's row, and the refusal a manager
+ * Position limits (lib/league/positionLimits.ts): the League Settings card, the create form, the hub's row, and the refusal a manager
  * sees. The refusal is written in English on the server; `positionLimitText` says it in the reader's language.
  */
 const FOOTBALL_EN: Record<string, string> = {
@@ -40,7 +41,11 @@ export const positionLimitsMessages = defineMessages({
   en: {
     title: 'Position limits',
     intro: 'The most players a team can hold at one position. IR and taxi players don’t count.',
-    appliesTo: 'Applies to pickups, waiver claims, trades and the draft.',
+    appliesTo: (drafts: PositionLimitDrafts): string =>
+      drafts === 'none' ? 'Applies to pickups, waiver claims and trades. This league’s drafts have no limit.'
+        : drafts === 'startup' ? 'Applies to pickups, waiver claims, trades and the startup draft. Rookie drafts have no limit.'
+          : 'Applies to pickups, waiver claims, trades and the draft.',
+    changeLater: 'You can change this later in League Settings.',
     noLimit: 'No limit',
     none: 'No limits',
     starts: (n: number) => (n === 1 ? 'Starts 1' : `Starts ${n}`),
@@ -65,7 +70,11 @@ export const positionLimitsMessages = defineMessages({
   es: {
     title: 'Límites por posición',
     intro: 'El máximo de jugadores que un equipo puede tener en una posición. Los de IR y taxi no cuentan.',
-    appliesTo: 'Se aplica a fichajes, reclamos, intercambios y el draft.',
+    appliesTo: (drafts: PositionLimitDrafts): string =>
+      drafts === 'none' ? 'Se aplica a fichajes, reclamos e intercambios. Los drafts de esta liga no tienen límite.'
+        : drafts === 'startup' ? 'Se aplica a fichajes, reclamos, intercambios y el draft inicial. Los drafts de novatos no tienen límite.'
+          : 'Se aplica a fichajes, reclamos, intercambios y el draft.',
+    changeLater: 'Puedes cambiarlo después en la configuración de la liga.',
     noLimit: 'Sin límite',
     none: 'Sin límites',
     starts: (n: number) => (n === 1 ? '1 titular' : `${n} titulares`),

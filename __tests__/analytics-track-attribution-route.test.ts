@@ -165,3 +165,29 @@ describe("/api/analytics/track — attribution", () => {
     expect(mocks.create.mock.calls[0][0].data.sessionId).toBe("client-only")
   })
 })
+
+describe("/api/analytics/track — robots (2026-12-24)", () => {
+  beforeEach(() => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    mocks.create.mockResolvedValue({})
+    mocks.getServerSession.mockResolvedValue(null)
+  })
+
+  async function send(event: string, userAgent: string) {
+    const req = post({ event }, { [ANON_ID_COOKIE]: "anon-9" })
+    req.headers.set("user-agent", userAgent)
+    return (await callRoute(req)).json()
+  }
+
+  it.each(["acquisition.signup_started", "acquisition.landing_viewed"])("%s from Google's ad checker is dropped", async (event) => {
+    const adChecker = "Mozilla/5.0 AppleWebKit/537.36 Chrome/141.0.0.0 Safari/537.36 Google-Ads-Conversions"
+    expect(await send(event, adChecker)).toEqual({ ok: true, dropped: true })
+    expect(mocks.create).not.toHaveBeenCalled()
+  })
+
+  it("the same beacon from a person is stored", async () => {
+    expect(await send("acquisition.signup_started", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36")).toEqual({ ok: true })
+    expect(mocks.create).toHaveBeenCalledTimes(1)
+  })
+})

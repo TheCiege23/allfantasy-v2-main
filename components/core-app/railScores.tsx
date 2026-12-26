@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useEffect } from 'react'
+import { createContext, useContext, useEffect, type Dispatch, type SetStateAction } from 'react'
 import type { RailMatchupSummary } from '@/components/core-app/AfCoreShell'
 
 /**
@@ -24,7 +24,7 @@ export type RailScores = {
   weekLabel: string | null
 }
 
-type PublishScores = (scores: RailScores) => void
+type PublishScores = Dispatch<SetStateAction<RailScores | null>>
 
 export const RailScoresContext = createContext<PublishScores | null>(null)
 
@@ -36,6 +36,15 @@ export function PublishRailScores(scores: RailScores) {
     if (!publish) return
     publish(JSON.parse(serialised) as RailScores)
   }, [publish, serialised])
+  return null
+}
+
+/**
+ * The read failed. Scores already on screen stay; a list that has none stops saying it is loading.
+ */
+export function PublishNoRailScores() {
+  const publish = useContext(RailScoresContext)
+  useEffect(() => { publish?.((prev) => prev ?? { byLeague: {}, weekLabel: null }) }, [publish])
   return null
 }
 

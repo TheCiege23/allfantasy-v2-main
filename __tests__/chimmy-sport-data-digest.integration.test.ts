@@ -237,4 +237,87 @@ describe('buildChimmySportDataDigest seeded fixture scenarios', () => {
     expect(digest.freshness.perSource.standings_NBA).toBe('2026-04-25T18:30:00.000Z')
     expect(digest.freshness.overallLastSyncedAt).toBe('2026-04-25T18:30:00.000Z')
   })
+
+  /*
+   * 🛑 SportsDataCache HOLDS MILLIONS OF ROWS. A `contains` on the key read every unexpired one on
+   * each chat request; only a prefix can use the key's index.
+   */
+  describe('standings lookup', () => {
+    type KeyFilter = { startsWith?: string; contains?: string }
+    type LookupArgs = {
+      where: { OR: Array<{ cacheKey: KeyFilter }>; expiresAt: { gte: Date } }
+      orderBy?: { cacheKey: 'asc' | 'desc' }
+      take: number
+    }
+    type Row = { cacheKey: string; expiresAt: Date; createdAt: Date; data: Record<string, unknown> }
+
+    const LIVE = new Date('2999-01-01T00:00:00.000Z')
+    const row = (cacheKey: string, teamName: string, position: number, expiresAt = LIVE): Row => ({
+      cacheKey,
+      expiresAt,
+      createdAt: new Date('2026-12-25T04:00:00.000Z'),
+      data: { teamName, position, won: 1, lost: 0 },
+    })
+
+    /** Applies the lookup's own filter, order and limit, and records what it returned. */
+    function serveFrom(table: Row[]) {
+      const returned: string[][] = []
+      sportsDataCacheFindManyMock.mockImplementation(async ({ where, orderBy, take }: LookupArgs) => {
+        const hit = (key: string, f: KeyFilter) =>
+          f.startsWith !== undefined ? key.startsWith(f.startsWith) : key.includes(f.contains ?? '')
+        const rows = table.filter(
+          (r) => r.expiresAt >= where.expiresAt.gte && where.OR.some((o) => hit(r.cacheKey, o.cacheKey)),
+        )
+        if (orderBy) rows.sort((a, b) => (a.cacheKey < b.cacheKey ? -1 : 1))
+        const kept = rows.slice(0, take)
+        returned.push(kept.map((r) => r.cacheKey))
+        return kept
+      })
+      return returned
+    }
+
+    async function digestFor(sport: 'NBA' | 'NCAAB' | 'all') {
+      const { buildChimmySportDataDigest } = await import('@/lib/chimmy/chimmy-sport-data-digest')
+      return buildChimmySportDataDigest({ sport, question: 'standings', includeNewsApi: false })
+    }
+
+    it('looks every sport up by key prefix, in key order', async () => {
+      await digestFor('all')
+      const calls = sportsDataCacheFindManyMock.mock.calls.map(([args]) => args as LookupArgs)
+
+      expect(calls.length).toBeGreaterThanOrEqual(7)
+      for (const { where, orderBy } of calls) {
+        expect(where.OR.length).toBeGreaterThan(0)
+        for (const { cacheKey } of where.OR) {
+          expect(cacheKey).toEqual({ startsWith: expect.stringMatching(/^[A-Za-z]+:standings:$/) })
+        }
+        expect(orderBy).toEqual({ cacheKey: 'asc' })
+      }
+    })
+
+    it('finds the keys the writers store, and only that sport, unexpired', async () => {
+      const returned = serveFrom([
+        row('NBA:standings:2026:NYK', 'New York Knicks', 2),
+        row('NBA:standings:2026:BOS', 'Boston Celtics', 1),
+        row('NBA:standings:2025:DAL', 'Dallas Mavericks', 1, new Date('2026-10-21T02:00:07.000Z')),
+        row('WNBA:standings:2026:NYL', 'New York Liberty', 1),
+        row('NCAAB:standings:2026:DUKE', 'Duke Blue Devils', 1),
+      ])
+
+      const { text } = await digestFor('NBA')
+      expect(returned).toEqual([['NBA:standings:2026:BOS', 'NBA:standings:2026:NYK']])
+      expect(text).toContain('#1 Boston Celtics')
+      expect(text).toContain('#2 New York Knicks')
+      expect(text).not.toMatch(/Mavericks|Liberty|Duke/)
+    })
+
+    it('keeps the first 40 by key when a sport has more, whatever order they are stored in', async () => {
+      const keys = Array.from({ length: 60 }, (_, i) => `NCAAB:standings:2026:T${String(i).padStart(2, '0')}`)
+      const shuffled = keys.map((_, i) => keys[(i * 37) % keys.length]!)
+      const returned = serveFrom(shuffled.map((key, i) => row(key, key, i + 1)))
+
+      await digestFor('NCAAB')
+      expect(returned).toEqual([keys.slice(0, 40)])
+    })
+  })
 })

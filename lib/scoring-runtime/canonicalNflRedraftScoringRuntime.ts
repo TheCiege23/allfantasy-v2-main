@@ -5,6 +5,7 @@ import type {
   CanonicalLeagueRuntimeEvent,
   CanonicalLeagueRuntimeEventType,
 } from '@/lib/league-runtime/leagueRuntimeEvents'
+import { withoutDefenderStatsForOffense } from '@/lib/idp/defenderScoring'
 import { toCanonicalLeagueRuntimeEvent } from '@/lib/league-runtime/leagueRuntimeEvents'
 import { bridgeScoringKey } from '@/lib/nfl-scoring/scoringKeyBridge'
 import { expandSportConfigToggles, getScoringCategories } from '@/lib/sportConfig'
@@ -374,7 +375,8 @@ export function calculateNflRedraftFantasyPoints(input: {
   stats: Record<string, number>
   position: string
 }): { points: number; breakdown: Record<string, number> } {
-  const effectiveStats = withTePremiumStat(input.settings, input.stats, input.position)
+  const stats = withoutDefenderStatsForOffense(input.settings.categories, input.stats, input.position)
+  const effectiveStats = withTePremiumStat(input.settings, stats, input.position)
   const breakdown: Record<string, number> = {}
   let total = 0
   for (const cat of input.settings.categories) {

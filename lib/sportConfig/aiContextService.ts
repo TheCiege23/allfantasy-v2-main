@@ -6,6 +6,7 @@ import {
   resolveSportConfigKey,
   tryGetSportConfig,
 } from './index'
+import { leagueStartsDefenders } from '@/lib/idp/defenderScoring'
 import { prisma } from '@/lib/prisma'
 
 type LeagueAIContext = {
@@ -35,9 +36,9 @@ function readSportConfigBlob(league: { settings: unknown }): Record<string, unkn
   return raw && typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
 }
 
-function togglesFromBlob(sc: Record<string, unknown>): string[] {
+function togglesFromBlob(sc: Record<string, unknown>, startsDefenders: boolean): string[] {
   const t: string[] = []
-  if (sc.enableIDP === true) t.push('IDP')
+  if (sc.enableIDP === true || startsDefenders) t.push('IDP')
   if (sc.enableSuperflex === true) t.push('SUPERFLEX')
   if (sc.enableTEPremium === true) t.push('TE_PREMIUM')
   return t
@@ -92,7 +93,7 @@ export async function buildLeagueAIContext(leagueId: string): Promise<LeagueAICo
     throw new Error(`Unknown sport for AI context: ${sport}`)
   }
   const sc = readSportConfigBlob(league)
-  const toggles = togglesFromBlob(sc)
+  const toggles = togglesFromBlob(sc, leagueStartsDefenders(config.sport, league.settings))
   const expanded = expandSportConfigToggles(toggles)
   const scoringPreset = String(sc.scoringPreset ?? 'PPR')
 

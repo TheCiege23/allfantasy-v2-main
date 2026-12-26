@@ -22,6 +22,7 @@ import { parseFrozenDemo, serializeFrozenDemo } from './freezeWeek'
 import {
   gamePhase,
   isWeek,
+  lastLeagueWeek,
   momentToSnapshot,
   parseRecording,
   parseWeekFrame,
@@ -91,11 +92,11 @@ export type StartRecordingResult =
 
 /** Switch recording on for `fromWeek`–`toWeek` of the source league's season. It stops itself after `toWeek`. */
 export async function startRecording(leagueId: string, fromWeek: number, toWeek: number, userId: string, now = new Date()): Promise<StartRecordingResult> {
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, platformLeagueId: true, sport: true, season: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, platformLeagueId: true, sport: true, season: true, settings: true } })
   if (!league) return { ok: false, reason: 'source_missing', recordableWeeks: [] }
   if (!isRecordableLeague(league)) return { ok: false, reason: 'unsupported_league', recordableWeeks: [] }
 
-  const open = recordableWeeks(await loadWeekWindows(league.season), now)
+  const open = recordableWeeks(await loadWeekWindows(league.season), now, lastLeagueWeek(league.settings))
   const wanted: number[] = []
   for (let w = fromWeek; w <= toWeek; w += 1) wanted.push(w)
   if (!isWeek(fromWeek) || !isWeek(toWeek) || wanted.length === 0 || wanted.some((w) => !open.includes(w))) {
@@ -274,7 +275,7 @@ export type RecordingOverview = {
   recording: { fromWeek: number; toWeek: number; startedAt: string } | null
   /** Weeks with at least one recorded moment, newest first. Counts and times only. */
   recorded: Array<{ season: number; week: number; moments: number; firstAt: string; lastAt: string }>
-  /** Weeks that can still be recorded (known to the schedule, not over). Empty when the league cannot be recorded. */
+  /** Weeks that can still be recorded (games left to play, inside the league's own season). Empty when the league cannot be recorded. */
   recordableWeeks: number[]
   /** False for anything but a Sleeper NFL league. */
   supported: boolean
@@ -284,13 +285,13 @@ export type RecordingOverview = {
 export async function recordingOverview(leagueId: string, now = new Date()): Promise<RecordingOverview> {
   const [rec, league, groups] = await Promise.all([
     getRecording().catch(() => null),
-    prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, platformLeagueId: true, sport: true, season: true } }).catch(() => null),
+    prisma.league.findUnique({ where: { id: leagueId }, select: { platform: true, platformLeagueId: true, sport: true, season: true, settings: true } }).catch(() => null),
     prisma.demoWeekFrame
       .groupBy({ by: ['season', 'week'], where: { leagueId, kind: 'frame' }, _count: { _all: true }, _min: { capturedAt: true }, _max: { capturedAt: true } })
       .catch(() => []),
   ])
   const supported = Boolean(league && isRecordableLeague(league))
-  const open = supported && league ? recordableWeeks(await loadWeekWindows(league.season).catch(() => []), now) : []
+  const open = supported && league ? recordableWeeks(await loadWeekWindows(league.season).catch(() => []), now, lastLeagueWeek(league.settings)) : []
   return {
     recording: rec && rec.leagueId === leagueId ? { fromWeek: rec.fromWeek, toWeek: rec.toWeek, startedAt: rec.startedAt } : null,
     recorded: groups

@@ -31,17 +31,22 @@ function cellTag(cell: CalendarCell): { full: string; short: string | null; spok
  * optional on purpose: a caller that does not have them (the legacy Season Hub) gets no playoff cells
  * and no deadline marker rather than a guessed one — lib/league-media/redraftScheduleCalendar.ts.
  *
- * `schedule.readOnly` is a format that sets its own weeks (zombie, tournament): the weeks and their games, without
- * the playoff picture and schedule checks of a standard season.
+ * `schedule.readOnly` is a schedule made elsewhere, by a format that sets its own weeks (zombie, tournament) or by the
+ * platform an imported league is played on: the weeks and their games, without the playoff picture and schedule checks.
+ *
+ * `playoffStartWeek: null` is a season with no playoffs, and nothing here mentions any.
  */
 export function ScheduleView({
   schedule,
   totalWeeks = null,
   tradeDeadlineWeek = null,
+  reason = null,
 }: {
   schedule: RedraftScheduleClient | null
   totalWeeks?: number | null
   tradeDeadlineWeek?: number | null
+  /** With no schedule: why, in the server's words. */
+  reason?: string | null
 }) {
   const currentWeek = schedule?.currentWeek || 1
   // The week the reader picked, until the season moves on. Not an effect that sets the current week after the view
@@ -53,9 +58,9 @@ export function ScheduleView({
     if (!schedule?.weeks.length) return null
     const found = schedule.weeks.find((week) => week.week === selectedWeek)
     if (found) return found
-    // An own-week season ends on its last week, not on a playoff week: past it, stay on that week.
+    // Only regular weeks are listed, and the season's week moves on into the playoffs: past them, stay on the last one.
     const last = schedule.weeks[schedule.weeks.length - 1]!
-    return schedule.readOnly && selectedWeek > last.week ? last : schedule.weeks[0]!
+    return selectedWeek > last.week ? last : schedule.weeks[0]!
   }, [schedule, selectedWeek])
 
   const calendar = useMemo(
@@ -73,7 +78,7 @@ export function ScheduleView({
   if (!schedule) {
     return (
       <section className="rdt rdt-card rdt-muted p-4 text-[12px]" data-testid="redraft-schedule-empty">
-        Schedule runtime is not available yet. Complete the draft or ask the commissioner to generate the schedule.
+        {reason ?? 'Schedule runtime is not available yet. Complete the draft or ask the commissioner to generate the schedule.'}
       </section>
     )
   }
@@ -92,6 +97,10 @@ export function ScheduleView({
   const hasPlayoffCells = calendar.cells.some((c) => c.kind === 'playoff')
   const firstWeek = schedule.weeks[0]!.week
   const lastWeek = schedule.weeks[schedule.weeks.length - 1]!.week
+  const showsPlayoffs = !schedule.readOnly && schedule.playoffStartWeek != null
+  // Opened past the last regular week: say why this one is showing.
+  const pastRegularSeason = schedule.playoffStartWeek != null && selectedWeek > lastWeek && selectedWeek >= schedule.playoffStartWeek
+  const seasonOver = schedule.status === 'complete' || schedule.status === 'completed'
 
   return (
     <section className="rdt rdt-card space-y-4 p-4 md:p-5" data-testid="redraft-schedule-view">
@@ -112,6 +121,12 @@ export function ScheduleView({
           <p className="text-lg font-bold rdt-accent">{schedule.currentWeek || '-'}</p>
         </div>
       </div>
+
+      {pastRegularSeason ? (
+        <p className="text-[12px] rdt-text2" data-testid="redraft-schedule-season-note">
+          {seasonOver ? 'The season is over.' : 'The playoffs have started.'} This is the last week of the regular season.
+        </p>
+      ) : null}
 
       <div className="rdt-cal" data-testid="redraft-schedule-week-picker" role="group" aria-label="Season calendar">
         {calendar.cells.map((cell) => {
@@ -200,8 +215,8 @@ export function ScheduleView({
         })}
       </div>
 
-      {schedule.readOnly ? null : <div className="grid gap-3 lg:grid-cols-[1fr_1fr]">
-        <div className="rdt-well rdt-line2 rounded-xl border p-3">
+      {schedule.readOnly ? null : <div className={`grid gap-3${showsPlayoffs ? ' lg:grid-cols-[1fr_1fr]' : ''}`}>
+        {showsPlayoffs ? <div className="rdt-well rdt-line2 rounded-xl border p-3">
           <p className="rdt-eyebrow">Playoff qualification prep</p>
           {playoffSnapshot.seeds.length ? (
             <div className="mt-2 space-y-1">
@@ -219,7 +234,7 @@ export function ScheduleView({
           ) : (
             <p className="mt-2 text-[11px] rdt-muted">Seeds will populate once teams are available.</p>
           )}
-        </div>
+        </div> : null}
 
         <div className="rdt-well rdt-line2 rounded-xl border p-3">
           <p className="rdt-eyebrow">Schedule health</p>

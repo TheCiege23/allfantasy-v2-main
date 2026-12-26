@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { consumeRateLimit, getClientIp, buildRateLimit429 } from '@/lib/rate-limit';
 import { trackLegacyToolUsage } from '@/lib/analytics-server';
+import { recordUsernameSubmitted } from '@/lib/analytics/recordUsernameSubmitted';
 import { resolveOrCreateLegacyUser } from '@/lib/legacy-user-resolver';
 import { logUserEvent } from '@/lib/user-events';
 import { isMissingDatabaseObjectError } from '@/lib/prisma/schema-drift';
@@ -72,6 +73,8 @@ export const POST = withApiUsage({ endpoint: "/api/legacy/guest-import", tool: "
         { status: 429 },
       );
     }
+
+    recordUsernameSubmitted(request, 'af_legacy');
 
     // resolveOrCreateLegacyUser checks LegacyUser by username first, so
     // repeated guest imports of the same username never re-hit the Sleeper API.

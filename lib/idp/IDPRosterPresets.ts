@@ -54,36 +54,24 @@ const NFL_OFFENSE_STARTER_SLOTS: Record<string, number> = {
 
 const NFL_OFFENSE_FLEX = [{ slotName: 'FLEX', allowedPositions: ['RB', 'WR', 'TE'] }]
 
-/** Beginner IDP: 1 DL, 2 LB, 2 DB, 1 IDP FLEX; modest bench. Grouped positions only. */
-function beginnerSlots(): Record<string, number> {
-  return {
-    DL: 1,
-    LB: 2,
-    DB: 2,
-    IDP_FLEX: 1,
-  }
-}
+type NamedPreset = Exclude<IdpRosterPreset, 'custom'>
 
-/** Standard IDP: 2 DL, 2 LB, 2 DB, 2 IDP FLEX. Grouped. */
-function standardSlots(): Record<string, number> {
-  return {
-    DL: 2,
-    LB: 2,
-    DB: 2,
-    IDP_FLEX: 2,
-  }
+/**
+ * Each preset, in grouped spots (DL / LB / DB) and in split ones (DE / DT / LB / CB / S). A preset starts the same number of
+ * defenders either way, so the position mode changes which defenders fit and never how many.
+ *
+ * 🛑 Until 2026-12-25 half the choices did nothing: "Advanced" in grouped spots was the Standard layout, and in split spots
+ * all three presets were the Advanced one.
+ */
+const GROUPED_PRESETS: Record<NamedPreset, Record<string, number>> = {
+  beginner: { DL: 1, LB: 2, DB: 2, IDP_FLEX: 1 },
+  standard: { DL: 2, LB: 2, DB: 2, IDP_FLEX: 2 },
+  advanced: { DL: 3, LB: 3, DB: 4, IDP_FLEX: 1 },
 }
-
-/** Advanced IDP: 2 DE, 1 DT, 3 LB, 2 CB, 2 S, 1 IDP FLEX. Split positions. */
-function advancedSlots(): Record<string, number> {
-  return {
-    DE: 2,
-    DT: 1,
-    LB: 3,
-    CB: 2,
-    S: 2,
-    IDP_FLEX: 1,
-  }
+const SPLIT_PRESETS: Record<NamedPreset, Record<string, number>> = {
+  beginner: { DE: 1, LB: 2, CB: 1, S: 1, IDP_FLEX: 1 },
+  standard: { DE: 1, DT: 1, LB: 2, CB: 1, S: 1, IDP_FLEX: 2 },
+  advanced: { DE: 2, DT: 1, LB: 3, CB: 2, S: 2, IDP_FLEX: 1 },
 }
 
 function idpFlexDefinitions(positionMode: IdpPositionMode, sportType?: SportType | null): Array<{ slotName: string; allowedPositions: string[] }> {
@@ -107,36 +95,13 @@ export function buildIdpStarterSlots(
   overrides: IdpSlotOverrides | null,
   positionMode: IdpPositionMode
 ): Record<string, number> {
-  let idpSlots: Record<string, number>
-  if (preset === 'custom' && overrides) {
-    idpSlots = {}
-    if (overrides.DL != null && overrides.DL > 0) idpSlots.DL = overrides.DL
-    if (overrides.LB != null && overrides.LB > 0) idpSlots.LB = overrides.LB
-    if (overrides.DB != null && overrides.DB > 0) idpSlots.DB = overrides.DB
-    if (overrides.IDP_FLEX != null && overrides.IDP_FLEX > 0) idpSlots.IDP_FLEX = overrides.IDP_FLEX
-    if (overrides.DE != null && overrides.DE > 0) idpSlots.DE = overrides.DE
-    if (overrides.DT != null && overrides.DT > 0) idpSlots.DT = overrides.DT
-    if (overrides.CB != null && overrides.CB > 0) idpSlots.CB = overrides.CB
-    if (overrides.S != null && overrides.S > 0) idpSlots.S = overrides.S
-  } else if (positionMode === 'advanced' || (positionMode === 'hybrid' && preset === 'advanced')) {
-    idpSlots = advancedSlots()
-    if (preset === 'advanced' && overrides) {
-      if (overrides.DE != null) idpSlots.DE = overrides.DE
-      if (overrides.DT != null) idpSlots.DT = overrides.DT
-      if (overrides.LB != null) idpSlots.LB = overrides.LB
-      if (overrides.CB != null) idpSlots.CB = overrides.CB
-      if (overrides.S != null) idpSlots.S = overrides.S
-      if (overrides.IDP_FLEX != null) idpSlots.IDP_FLEX = overrides.IDP_FLEX
-    }
-  } else {
-    idpSlots = preset === 'beginner' ? beginnerSlots() : standardSlots()
-    if (overrides) {
-      if (overrides.DL != null) idpSlots.DL = overrides.DL
-      if (overrides.LB != null) idpSlots.LB = overrides.LB
-      if (overrides.DB != null) idpSlots.DB = overrides.DB
-      if (overrides.IDP_FLEX != null) idpSlots.IDP_FLEX = overrides.IDP_FLEX
-    }
-  }
+  const counts = Object.entries(overrides ?? {}).filter(([slot]) => slot !== 'bench' && slot !== 'ir')
+  if (preset === 'custom' && overrides) return Object.fromEntries(counts.filter(([, count]) => count > 0))
+  const named = preset === 'custom' ? 'standard' : preset
+  // Hybrid is grouped for the two smaller presets and split for the large one.
+  const split = positionMode === 'advanced' || (positionMode === 'hybrid' && named === 'advanced')
+  const idpSlots = { ...(split ? SPLIT_PRESETS : GROUPED_PRESETS)[named] }
+  for (const [slot, count] of counts) if (slot in idpSlots) idpSlots[slot] = count
   return idpSlots
 }
 

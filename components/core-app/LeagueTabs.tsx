@@ -49,6 +49,8 @@ type LeagueTabsProps = {
   tradeSupported?: boolean
   draftSupported?: boolean
   sleeperKeeperLanding?: SleeperKeeperLanding | null
+  /** A keeper league keeps its Keepers screen all season. */
+  keeperLeague?: boolean
   /**
    * The platform's short name — "Sleeper", "ESPN" — for the absent-view notes.
    *
@@ -144,6 +146,7 @@ export function LeagueTabs({
   tradeSupported = true,
   draftSupported = true,
   sleeperKeeperLanding,
+  keeperLeague = false,
   platform = null,
   compact = false,
   commissionerHref,
@@ -176,7 +179,7 @@ export function LeagueTabs({
       document.removeEventListener('keydown', close)
     }
   }, [])
-  const caps = { hasScoredWeek, trades: tradeSupported, draft: draftSupported, sleeperKeeperLanding }
+  const caps = { hasScoredWeek, trades: tradeSupported, draft: draftSupported, sleeperKeeperLanding, keeperLeague }
   const visibleTabs = TABS.filter((tab) => !leagueDestinationHidden(tab.key, caps))
   const notes = describeHiddenTabs({ hasScoredWeek, tradeSupported, draftSupported, platform }, language)
 

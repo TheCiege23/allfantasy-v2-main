@@ -1,5 +1,6 @@
 import type { PlayoffBracketStatus } from '@/lib/core-app/playoffBracketStatus'
 import { defineMessages } from '@/lib/i18n/messages'
+import type { RankSection } from '@/lib/core-app/railArrange'
 
 /**
  * One league row in the league rail (components/core-app/RailRowBody.tsx).
@@ -16,11 +17,21 @@ function ordinal(n: number): string {
   return `${n}th`
 }
 
+/** A chance as a whole percent, never a false 0 or 100. */
+function chance(pct: number): string {
+  if (pct > 0 && pct < 1) return '<1%'
+  if (pct > 99 && pct < 100) return '>99%'
+  return `${Math.round(pct)}%`
+}
+
 export const railRowMessages = defineMessages({
   en: {
     sideTitle: (pricedFrom: number | null, starterCount: number): string => pricedFrom == null
       ? 'Weekly baseline projection unavailable · live score is shown separately'
       : `Weekly baseline projection from AllFantasy for ${pricedFrom} of ${starterCount} starters under this league’s scoring · live score is shown separately`,
+    /* The same, when the number is the plain projection rather than AllFantasy's own. */
+    sideTitlePlain: (pricedFrom: number | null, starterCount: number): string =>
+      `Projection for ${pricedFrom ?? 0} of ${starterCount} starters this week · live score is shown separately`,
     /* The small label in front of each side's projected total. */
     projShort: 'proj',
     /* RailStanding */
@@ -136,6 +147,28 @@ export const railRowMessages = defineMessages({
     /* The "Needs you" section at the very top: leagues with a lineup to fix or an offer waiting. */
     needsHeading: 'Needs you',
     needsShort: 'Needs you',
+    /* The playoff order's blocks (railArrange.ts `playoffSections`). The short form fits the 42px collapsed list. */
+    rankHeading: (section: RankSection): string =>
+      ({ hunt: 'In the hunt', place: 'Final place', picks: 'Next draft', keepers: 'Keepers', redraft: 'Redraft' })[section],
+    rankShort: (section: RankSection): string =>
+      ({ hunt: 'Hunt', place: 'Place', picks: 'Draft', keepers: 'Keep', redraft: 'Redraft' })[section],
+    /* Which order the list is in, offered only while a playoff order exists. */
+    orderGroup: 'League order',
+    orderPlayoffs: 'Playoff order',
+    orderMine: 'My order',
+    /* The line that says why a league sits where it does (leagueListRank.ts). */
+    factTitle: (pct: number): string => `${chance(pct)} to win the title`,
+    factWins: (n: number): string => `${n} ${n === 1 ? 'win' : 'wins'} from the title`,
+    factAlive: (n: number): string => `1 of ${n} still alive`,
+    factPlayoffs: (pct: number): string => `${chance(pct)} to make the playoffs`,
+    factFinished: (place: number): string => (place === 1 ? 'Champion' : `Finished ${ordinal(place)}`),
+    factPlace: (best: number, worst: number): string =>
+      worst === best ? `Can finish ${ordinal(best)}` : `Can finish ${ordinal(best)}${worst === best + 1 ? ' or ' : ' to '}${ordinal(worst)}`,
+    factPick: (season: number, round: number, slot: number | null): string =>
+      slot != null ? `Best ${season} pick: about ${round}.${String(slot).padStart(2, '0')}` : `Best ${season} pick: round ${round}`,
+    factNoPicks: (season: number): string => `No ${season} picks`,
+    factMissed: 'Missed the playoffs',
+    factKeeper: 'See who to keep',
     /* While the lineup check is still on its way: the block it will fill, so rows do not appear from nowhere. */
     needsChecking: 'Checking what needs you…',
     /* The lineup check failed: an empty "Needs you" would read as "nothing to fix". */
@@ -149,6 +182,10 @@ export const railRowMessages = defineMessages({
     filterLabel: (f: 'all' | 'live' | 'commissioner' | 'needs'): string =>
       f === 'all' ? 'All' : f === 'live' ? 'Live' : f === 'commissioner' ? 'Commissioner' : 'Needs action',
     holdHint: 'Drag a league to reorder it, or press and hold (right-click) it to pin, move or hide it.',
+    /* The same hint while the list is in playoff order, where a drag would not stay. */
+    holdHintRanked: 'Press and hold (right-click) a league to pin or hide it.',
+    /* This week's projections on the league picker's rows. */
+    projectedScore: (you: string, them: string | null): string => (them == null ? `Projected ${you}` : `Projected ${you} to ${them}`),
     /* The Pin and Move sheet. */
     menuTitle: (name: string) => `Options for ${name}`,
     menuClose: 'Close',
@@ -173,11 +210,14 @@ export const railRowMessages = defineMessages({
     opponentNotNamed: 'opponent not named',
     espnUnavailable: 'Matchup unavailable from ESPN',
     matchupNotAvailable: 'Matchup not available yet',
+    loadingWeek: 'Loading this week…',
   },
   es: {
     sideTitle: (pricedFrom, starterCount) => pricedFrom == null
       ? 'Proyección base semanal no disponible · el marcador en vivo se muestra aparte'
       : `Proyección base semanal de AllFantasy con ${pricedFrom} de ${starterCount} titulares según la puntuación de esta liga · el marcador en vivo se muestra aparte`,
+    sideTitlePlain: (pricedFrom, starterCount) =>
+      `Proyección con ${pricedFrom ?? 0} de ${starterCount} titulares esta semana · el marcador en vivo se muestra aparte`,
     projShort: 'proy',
     noHeadToHead: 'sin enfrentamiento directo: posición aún no medible',
     tiedPrefix: 'E-',
@@ -273,6 +313,25 @@ export const railRowMessages = defineMessages({
     favoritesShort: 'Favoritas',
     needsHeading: 'Te necesitan',
     needsShort: 'Te necesitan',
+    rankHeading: (section) =>
+      ({ hunt: 'En la pelea', place: 'Puesto final', picks: 'Próximo draft', keepers: 'Keepers', redraft: 'Redraft' })[section],
+    rankShort: (section) =>
+      ({ hunt: 'Pelea', place: 'Puesto', picks: 'Draft', keepers: 'Keep', redraft: 'Redraft' })[section],
+    orderGroup: 'Orden de las ligas',
+    orderPlayoffs: 'Orden de playoffs',
+    orderMine: 'Mi orden',
+    factTitle: (pct) => `${chance(pct)} de ganar el título`,
+    factWins: (n) => `A ${n} ${n === 1 ? 'victoria' : 'victorias'} del título`,
+    factAlive: (n) => `1 de ${n} con vida`,
+    factPlayoffs: (pct) => `${chance(pct)} de entrar a playoffs`,
+    factFinished: (place) => (place === 1 ? 'Campeón' : `Terminó ${place}.º`),
+    factPlace: (best, worst) =>
+      worst === best ? `Puede terminar ${best}.º` : `Puede terminar ${best}.º ${worst === best + 1 ? 'o' : 'a'} ${worst}.º`,
+    factPick: (season, round, slot) =>
+      slot != null ? `Mejor selección ${season}: cerca de ${round}.${String(slot).padStart(2, '0')}` : `Mejor selección ${season}: ronda ${round}`,
+    factNoPicks: (season) => `Sin selecciones ${season}`,
+    factMissed: 'No entró a playoffs',
+    factKeeper: 'Mira a quién conservar',
     needsChecking: 'Revisando qué te necesita…',
     needsUnknown: 'No pudimos revisar las alineaciones',
     sectionToggleAria: (name, count, folded) =>
@@ -283,6 +342,8 @@ export const railRowMessages = defineMessages({
     filterLabel: (f) =>
       f === 'all' ? 'Todas' : f === 'live' ? 'En vivo' : f === 'commissioner' ? 'Comisionado' : 'Requieren acción',
     holdHint: 'Arrastra una liga para reordenarla, o mantenla pulsada (clic derecho) para fijarla, moverla u ocultarla.',
+    holdHintRanked: 'Mantén pulsada una liga (clic derecho) para fijarla u ocultarla.',
+    projectedScore: (you, them) => (them == null ? `Proyección ${you}` : `Proyección ${you} a ${them}`),
     menuTitle: (name) => `Opciones de ${name}`,
     menuClose: 'Cerrar',
     pin: 'Fijar arriba',
@@ -305,5 +366,6 @@ export const railRowMessages = defineMessages({
     opponentNotNamed: 'rival sin nombre',
     espnUnavailable: 'ESPN no devolvió un calendario de enfrentamientos para esta liga',
     matchupNotAvailable: 'sin enfrentamiento directo registrado esta semana',
+    loadingWeek: 'Cargando esta semana…',
   },
 })

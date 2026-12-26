@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const getSeasonOutlook = vi.fn()
 const getDashboardLeagueListForUser = vi.fn()
 
 vi.mock('@/lib/core-app/seasonOutlook', () => ({
+  ITERATIONS: 10_000,
   getSeasonOutlook: (...a: unknown[]) => getSeasonOutlook(...a),
 }))
 vi.mock('@/lib/dashboard/get-dashboard-league-list', () => ({
@@ -11,29 +12,7 @@ vi.mock('@/lib/dashboard/get-dashboard-league-list', () => ({
 }))
 vi.mock('@/lib/sports-os/durableTier', () => ({ sportsDataCacheTier: () => null }))
 
-const db = vi.hoisted(() => ({
-  matchups: { _max: { updatedAt: new Date('2026-09-17T10:00:00Z') }, _count: { _all: 100 } } as unknown,
-  facts: { _max: { createdAt: null }, _count: { _all: 0 } } as unknown,
-  teams: { _max: { lastUpdatedAt: new Date('2026-09-01T00:00:00Z') }, _count: { _all: 12 } } as unknown,
-  rosters: { _max: { updatedAt: new Date('2026-09-17T09:00:00Z') }, _count: { _all: 12 } } as unknown,
-  sync: [{ sport: 'NFL', lastSuccessAt: new Date('2026-09-17T11:00:00Z') }] as unknown,
-  week: { season: '2026', week: 3 } as unknown,
-  native: [] as unknown,
-}))
-const reject = (v: unknown) => (v instanceof Error ? Promise.reject(v) : Promise.resolve(v))
-vi.mock('@/lib/prisma', () => ({
-  prisma: {
-    weeklyMatchup: { aggregate: () => reject(db.matchups) },
-    matchupFact: { aggregate: () => reject(db.facts) },
-    leagueTeam: { aggregate: () => reject(db.teams) },
-    roster: { aggregate: () => reject(db.rosters) },
-    providerSyncState: { findMany: () => reject(db.sync) },
-    redraftMatchup: { findMany: () => reject(db.native) },
-  },
-}))
-vi.mock('@/lib/core-app/playerProjections', () => ({ latestProjectionWeek: () => reject(db.week) }))
-
-const { readSeasonOutlookSummary, seasonOutlookFingerprint, SEASON_OUTLOOK_SCREEN } = await import(
+const { outlookLeagueInputs, readSeasonOutlookSummary, SEASON_OUTLOOK_SCREEN } = await import(
   '@/lib/core-app/seasonOutlookSummary'
 )
 const { __resetLayeredCacheForTests } = await import('@/lib/sports-os/layeredCache')
@@ -153,59 +132,72 @@ describe('seasonOutlookSummary', () => {
     expect(await readSeasonOutlookSummary('', null)).toBeNull()
     expect(getSeasonOutlook).not.toHaveBeenCalled()
   })
-})
 
-describe('seasonOutlookFingerprint', () => {
-  const LEAGUES = [{ id: 'l1', platformLeagueId: 'p1', settings: { playoff_teams: 6 } }]
-  const baseline = { ...db }
-  beforeEach(() => Object.assign(db, baseline))
-
-  it('is stable for unchanged inputs', async () => {
-    expect(await seasonOutlookFingerprint(LEAGUES, null)).toBe(await seasonOutlookFingerprint(LEAGUES, null))
+  it('🛑 builds from the list the page already loaded, and does not load it again', async () => {
+    const leagues = outlookLeagueInputs([
+      { id: 'l1', name: 'Bravo', sport: 'NFL', leagueType: 'redraft', platform: 'sleeper', platformLeagueId: 'p1', settings: { s: 1 } },
+    ])
+    await readSeasonOutlookSummary('u1', 'l1', 'fp', leagues)
+    expect(getDashboardLeagueListForUser).not.toHaveBeenCalled()
+    expect(getSeasonOutlook).toHaveBeenCalledWith('u1', leagues, 'l1')
   })
 
-  it('moves when a week is scored, a team row changes, or the settings change', async () => {
-    const before = await seasonOutlookFingerprint(LEAGUES, null)
-    db.matchups = { _max: { updatedAt: new Date('2026-09-17T12:00:00Z') }, _count: { _all: 100 } }
-    const scored = await seasonOutlookFingerprint(LEAGUES, null)
-    expect(scored).not.toBe(before)
-    const resettled = await seasonOutlookFingerprint([{ ...LEAGUES[0], settings: { playoff_teams: 4 } }], null)
-    expect(resettled).not.toBe(scored)
+  it('🛑 hands the model the same leagues whether or not the page had them', async () => {
+    const { toPlayedLeagues } = await import('@/lib/core-app/playedLeagues')
+    const payload = (await getDashboardLeagueListForUser('u1')) as { leagues: unknown[] }
+    await readSeasonOutlookSummary('u1', null, 'fp', outlookLeagueInputs(toPlayedLeagues(payload.leagues as never)))
+    await readSeasonOutlookSummary('u1', null, 'other-key')
+    expect(getSeasonOutlook.mock.calls[1]![1]).toEqual(getSeasonOutlook.mock.calls[0]![1])
   })
 
-  it('reads rosters, the injury feed and the projection week only for the league on screen', async () => {
-    const board = await seasonOutlookFingerprint(LEAGUES, null)
-    db.rosters = { _max: { updatedAt: new Date('2026-09-17T13:00:00Z') }, _count: { _all: 12 } }
-    expect(await seasonOutlookFingerprint(LEAGUES, null)).toBe(board)
-
-    const focused = await seasonOutlookFingerprint(LEAGUES, 'l1')
-    db.sync = [{ sport: 'NFL', lastSuccessAt: new Date('2026-09-17T14:00:00Z') }]
-    const injured = await seasonOutlookFingerprint(LEAGUES, 'l1')
-    expect(injured).not.toBe(focused)
-    db.week = { season: '2026', week: 4 }
-    expect(await seasonOutlookFingerprint(LEAGUES, 'l1')).not.toBe(injured)
+  it('keeps the passed list out of the key: the fingerprint is what says the leagues changed', async () => {
+    await readSeasonOutlookSummary('u1', null, 'fp', outlookLeagueInputs([{ id: 'l1' }]))
+    expect((await readSeasonOutlookSummary('u1', null, 'fp', outlookLeagueInputs([{ id: 'l2' }])))!.source).toBe('cache')
+    expect(getSeasonOutlook).toHaveBeenCalledTimes(1)
   })
 
-  it('refreshes the focused sport only when its own injury feed changes', async () => {
-    const leagues = [{ ...LEAGUES[0], sport: 'nba' }]
-    const focused = await seasonOutlookFingerprint(leagues, 'l1')
-    db.sync = [{ sport: 'NFL', lastSuccessAt: new Date('2026-09-17T14:00:00Z') }]
-    expect(await seasonOutlookFingerprint(leagues, 'l1')).toBe(focused)
-    db.sync = [{ sport: 'NBA', lastSuccessAt: new Date('2026-09-17T14:00:00Z') }]
-    expect(await seasonOutlookFingerprint(leagues, 'l1')).not.toBe(focused)
-  })
+  describe('as a saved board ages', () => {
+    const MINUTE = 60_000
+    const board = (iterations: number) => ({ leagues: [{ leagueId: 'p1', assumptions: { iterations } }], basis: String(iterations) })
+    const settle = () => vi.advanceTimersByTimeAsync(0)
+    beforeEach(() => void vi.useFakeTimers({ now: new Date('2026-12-25T20:00:00Z') }))
+    afterEach(() => void vi.useRealTimers())
 
-  it('🛑 a failed stamp never collides with a healthy one', async () => {
-    const healthy = await seasonOutlookFingerprint(LEAGUES, null)
-    db.matchups = new Error('timeout')
-    const failed = await seasonOutlookFingerprint(LEAGUES, null)
-    expect(failed).not.toBe(healthy)
-  })
-  it('changes a native league fingerprint for score, period and ownership changes',async()=>{
-    const leagues=[{id:'native',platform:'allfantasy',platformLeagueId:'external-copy',settings:{}}]
-    db.native=[{homeScore:10,season:{currentWeek:3},homeRoster:{ownerId:'u'}}]
-    const before=await seasonOutlookFingerprint(leagues,null)
-    db.native=[{homeScore:20,season:{currentWeek:4},homeRoster:{ownerId:'v'}}]
-    expect(await seasonOutlookFingerprint(leagues,null)).not.toBe(before)
+    it('🛑 tops up a board whose simulations were cut short, behind the visit that reads it', async () => {
+      getSeasonOutlook.mockResolvedValueOnce(board(1_600)).mockResolvedValueOnce(board(10_000))
+      await readSeasonOutlookSummary('u1', null, 'fp')
+      vi.advanceTimersByTime(2 * MINUTE)
+      await readSeasonOutlookSummary('u1', null, 'fp')
+      await settle()
+      expect(getSeasonOutlook).toHaveBeenCalledTimes(1)
+
+      vi.advanceTimersByTime(4 * MINUTE)
+      const visit = await readSeasonOutlookSummary('u1', null, 'fp')
+      expect(visit!.data!.basis).toBe('1600')
+      await settle()
+      expect(getSeasonOutlook).toHaveBeenCalledTimes(2)
+      expect((await readSeasonOutlookSummary('u1', null, 'fp'))!.data!.basis).toBe('10000')
+    })
+
+    it('leaves a board with full simulations alone until it is half an hour old', async () => {
+      getSeasonOutlook.mockResolvedValue(board(10_000))
+      await readSeasonOutlookSummary('u1', null, 'fp')
+      vi.advanceTimersByTime(29 * MINUTE)
+      expect((await readSeasonOutlookSummary('u1', null, 'fp'))!.source).toBe('cache')
+      await settle()
+      expect(getSeasonOutlook).toHaveBeenCalledTimes(1)
+    })
+
+    it('shows an older board at once and rebuilds behind it, but not one over two and a half hours old', async () => {
+      getSeasonOutlook.mockResolvedValue(board(10_000))
+      await readSeasonOutlookSummary('u1', null, 'fp')
+      vi.advanceTimersByTime(40 * MINUTE)
+      expect((await readSeasonOutlookSummary('u1', null, 'fp'))!.source).toBe('last-known')
+      await settle()
+      expect(getSeasonOutlook).toHaveBeenCalledTimes(2)
+      vi.advanceTimersByTime(151 * MINUTE)
+      expect((await readSeasonOutlookSummary('u1', null, 'fp'))!.source).toBe('live')
+      expect(getSeasonOutlook).toHaveBeenCalledTimes(3)
+    })
   })
 })

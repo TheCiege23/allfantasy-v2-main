@@ -145,8 +145,9 @@ describe('the report', () => {
     vi.doMock('@/lib/prisma', () => ({ prisma: {} }))
   })
 
-  function fakeDb(over: Partial<Record<'events' | 'visitors' | 'subs' | 'retention' | 'visits' | 'latest', () => Promise<unknown>>> = {}) {
+  function fakeDb(over: Partial<Record<'events' | 'visitors' | 'subs' | 'retention' | 'visits' | 'latest' | 'users', () => Promise<unknown>>> = {}) {
     return {
+      appUser: { findMany: vi.fn(async () => (over.users ? over.users() : [])) },
       analyticsEvent: {
         findMany: vi.fn(async (args: { where: { event?: { in: string[] }; userId?: unknown } }) => {
           // The device split reads visits and each person's latest browser user agent through the same table.
@@ -208,6 +209,19 @@ describe('the report', () => {
     expect(r.mrr).toBeNull()
     expect(r.growth).toBeNull()
     expect(r.errors).toEqual(expect.arrayContaining(['Could not read the funnel events', 'Could not read subscriptions for MRR']))
+  })
+
+  it('leaves out robots, and our own and test accounts', async () => {
+    const { getGrowthRevenueReport } = await import('@/lib/admin-dashboard/GrowthRevenueService')
+    const signups = async () => ['a', 'qa'].map((id) => ({ ...e('acquisition.signup_completed', id, 1), userAgent: null }))
+    const db = fakeDb({ events: signups, users: async () => [{ id: 'a', email: 'a@gmail.com', username: 'a' }, { id: 'qa', email: null, username: 'afqa_1' }] })
+    const r = await getGrowthRevenueReport({ db: db as never, now: NOW })
+    expect(r.growth!.funnel[1]!.count).toBe(1)
+    const visitorsSql = (db.$queryRaw.mock.calls as unknown[][]).map((call) => JSON.stringify(call)).join()
+    expect(visitorsSql).toContain('google-ads-conversions')
+
+    const failed = await getGrowthRevenueReport({ db: fakeDb({ events: signups, users: async () => { throw new Error('db') } }) as never, now: NOW })
+    expect(failed.errors).toEqual(['Could not leave out our own and test accounts'])
   })
 
   it('an unknown window falls back to 7 days', async () => {

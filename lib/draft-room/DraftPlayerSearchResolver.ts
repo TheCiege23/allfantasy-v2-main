@@ -58,12 +58,17 @@ export function filterBySearch<T extends SearchRow>(
 
 /** Offensive positions (NFL). */
 const OFFENSE_POSITIONS = new Set(['QB', 'RB', 'WR', 'TE', 'K'])
-/** DL family: DE, DT. */
-const DL_POSITIONS = new Set(['DE', 'DT'])
-/** DB family: CB, S (and SS, FS). */
-const DB_POSITIONS = new Set(['CB', 'S', 'SS', 'FS'])
+/**
+ * Who each defender button takes. The feeds list some defenders by group ("DL", "DB") and some by position, so a button that
+ * took only the positions hid the rest of its own group.
+ */
+export const DEFENDER_GROUPS: Readonly<Record<string, ReadonlySet<string>>> = {
+  DL: new Set(['DL', 'DE', 'DT', 'NT', 'EDGE']),
+  LB: new Set(['LB', 'ILB', 'OLB', 'MLB']),
+  DB: new Set(['DB', 'CB', 'S', 'SS', 'FS', 'SAF']),
+}
 /** IDP FLEX: any IDP position. */
-const IDP_FLEX_POSITIONS = new Set(['DE', 'DT', 'LB', 'CB', 'S', 'SS', 'FS'])
+const IDP_FLEX_POSITIONS = new Set(Object.values(DEFENDER_GROUPS).flatMap((group) => [...group]))
 /** Defense alias group — Sleeper / pool data emits 'DEF' for team defenses,
  * but the standard NFL roster slot uses 'DST', and some legacy/external feeds
  * use 'D/ST'. Treat all three as equivalent for the position pill so clicking
@@ -90,12 +95,8 @@ export function filterByPosition<T extends SearchRow>(
   if (positionFilter === 'Offense') {
     return players.filter((p) => OFFENSE_POSITIONS.has(p.position?.toUpperCase() ?? ''))
   }
-  if (positionFilter === 'DL') {
-    return players.filter((p) => DL_POSITIONS.has(p.position?.toUpperCase() ?? ''))
-  }
-  if (positionFilter === 'DB') {
-    return players.filter((p) => DB_POSITIONS.has(p.position?.toUpperCase() ?? ''))
-  }
+  const defenders = DEFENDER_GROUPS[positionFilter]
+  if (defenders) return players.filter((p) => defenders.has(p.position?.toUpperCase() ?? ''))
   if (positionFilter === 'IDP_FLEX') {
     return players.filter((p) => IDP_FLEX_POSITIONS.has(p.position?.toUpperCase() ?? ''))
   }

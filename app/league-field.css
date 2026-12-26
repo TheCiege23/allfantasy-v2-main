@@ -1,25 +1,31 @@
 /* The switcher uses the same field and type as the landing page. Scope to
-   the expanded state so the compact icon strip retains its original size. */
-.af-core.af-shell .af-rail:has(.af-rail-toggle[aria-expanded=true]) {
+   the expanded state so the compact icon strip retains its original size.
+
+   ONE LOOK FOR EVERY LEAGUE LIST (owner, 2026-12-24: the list inside a league "looks visually different where
+   it should be visually the same"). The list on /core, the rail inside a league and the switcher a phone opens
+   from the league name take their rows, headings and type from this one block. Style a row here, not in
+   native-league.css. */
+:is(.af-core.af-shell .af-rail:has(.af-rail-toggle[aria-expanded=true]), .af-core.nl-workspace .nl-rail[data-expanded=true]) {
   background: linear-gradient(180deg, transparent, var(--rail) 320px),
     var(--af-field-art, none) top right / auto 305px no-repeat,
     radial-gradient(ellipse 130% 340px at 85% 0, var(--accent-soft), transparent), var(--rail);
-
-  .af-rail-toggle-text {
+}
+:is(.af-core.af-shell .af-rail:has(.af-rail-toggle[aria-expanded=true]), .af-core.nl-workspace .nl-rail[data-expanded=true], .af-core.nl-workspace .nl-switcher-list) {
+  :is(.af-rail-toggle-text, .nl-rail-toggle .nl-rail-toggle-text) {
     font: 400 21px/1.25 var(--field-display);
     text-transform: uppercase;
     letter-spacing: .025em;
     color: var(--text);
     white-space: normal;
   }
-  .af-rail-adds {
+  :is(.af-rail-adds, .nl-rail-adds) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0,1fr));
     gap: 4px;
     padding: 0;
     margin: 0;
   }
-  .af-rail-adds .af-rail-add, .af-rail-foot .af-rail-tile {
+  .af-rail-adds .af-rail-add, .nl-rail-adds .nl-add, .af-rail-foot .af-rail-tile {
     background: transparent;
     border: 0;
     border-radius: 0;
@@ -28,7 +34,7 @@
     gap: 6px;
   }
   .af-rail-adds .af-rail-foot-copy small { display: none; }
-  .af-rail-adds .af-rail-foot-copy strong {
+  :is(.af-rail-adds .af-rail-foot-copy strong, .nl-rail-adds .nl-rail-toggle-text) {
     font: 700 13px/1.25 var(--field-body);
     color: var(--accent);
     white-space: normal;
@@ -36,6 +42,8 @@
   }
   .af-rail-adds .af-rail-foot-icon { background: transparent; width: 16px; flex: 0 0 16px; }
   .af-rail-scroll { gap: 0; padding-top: 4px; }
+  &.nl-switcher-list, .nl-rail-leagues { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+  .nl-rail-leagues { padding: 4px 8px 8px; }
   .af-rail-filters {
     flex-wrap: wrap;
     gap: 0 8px;
@@ -63,7 +71,7 @@
     text-transform: none;
     letter-spacing: normal;
   }
-  .af-rail-scroll .af-rail-tile.af-platform {
+  :is(.af-rail-scroll .af-rail-tile.af-platform, .nl-rail-tile) {
     background: transparent;
     border: 0;
     border-bottom: 1px solid var(--line);
@@ -72,13 +80,13 @@
     padding: 14px 4px;
     gap: 10px;
   }
-  .af-rail-scroll .af-rail-tile.af-platform[data-active=true] {
+  :is(.af-rail-scroll .af-rail-tile.af-platform, .nl-rail-tile)[data-active=true] {
     background: linear-gradient(90deg,var(--accent-soft),transparent);
     box-shadow: inset 3px 0 var(--accent);
     padding-left: 10px;
   }
-  .af-rail-tile.af-platform .af-rail-tile-art { border-radius: 50%; }
-  .af-rail-tile .af-rail-row-line[data-vs=true] .af-rail-row-side {
+  :is(.af-rail-tile.af-platform, .nl-rail-tile) .af-rail-tile-art { border-radius: 50%; }
+  :is(.af-rail-tile, .nl-rail-tile) .af-rail-row-line[data-vs=true] .af-rail-row-side {
     grid-template-columns: auto minmax(0,auto);
     justify-content: center;
   }
@@ -267,13 +275,38 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.af-core .af-playoff-position[data-position=outside] { color: var(--text2); }
+.af-core .af-playoff-position:is([data-position=outside], [data-fact=missed], [data-fact=no-picks]) { color: var(--text2); }
 .af-core .af-rail-row .af-playoff-position { margin-top: 4px; }
 
 /* Playoff position stays beside search and inside the switcher's sticky controls. */
-/* Keep every league and direct matchup link available in Focus. */
-:is(.af-core, .nl-workspace) [data-compact-league=true] .af-rail-row-line:not([data-matchup-href]):not([data-testid]),
+/* Focus drops a matchup line with nothing in it. A line with a projection or a score stays: a league hosted
+   here has no matchup link, so it used to lose its numbers in every list of more than ten leagues. */
+:is(.af-core, .nl-workspace) [data-compact-league=true] .af-rail-row-line:not([data-matchup-href]):not([data-testid]):not([data-priced]),
 :is(.af-core, .nl-workspace) [data-compact-league=true] .af-rail-row-career { display: none; }
+/* The rows of the list inside a league: what /core's open rail sets in af-core-shell.css. */
+.nl-workspace :is(.nl-rail[data-expanded=true], .nl-switcher-list) {
+  .nl-rail-tile { margin-block: 2px; }
+  button.af-rail-sport { min-height: 44px; }
+  .af-rail-row { display: flex; flex: 1; }
+  .af-rail-dot[data-flagged=true] { display: none; }
+  .af-rail-exile-link { padding-left: 16px; text-align: left; }
+  .af-rail-delayed-note { display: block; }
+  /* Nothing in the league list reads smaller than 12px. */
+  :is(.af-rail-row-plat, .af-rail-filter-count, .af-rail-sport-count, .af-rail-sport-chevron, .af-rail-hint, .af-rail-row-av,
+    .af-rail-row-record, .af-rail-row-projected, .af-rail-row-proj-label) { font-size: 12px; }
+  .af-rail-row-record { letter-spacing: normal; }
+}
+.nl-workspace .nl-rail .af-rail-sport-label { font-size: max(12px, 1em); }
+@media (pointer: coarse) {
+  .nl-workspace :is(.nl-rail[data-expanded=true], .nl-switcher-list) button.af-rail-sport { margin-block: 6px 0; }
+}
+@media (max-width: 300px) {
+  .nl-workspace .nl-switcher-list .af-rail-row-av { display: none; }
+}
+
+/* The list's order menu, in a list too short to have filters. */
+.af-rail-order { flex: none; }
+
 .af-league-view-toggle {
   display: flex;
   flex: 1 0 100%;
@@ -295,7 +328,8 @@
   color: var(--accent);
   border-bottom-color: currentColor;
 }
-.nl-switcher-filters .af-playoff-filter { grid-column: 1 / -1; justify-content: center; }
+.nl-switcher-filters .af-playoff-filter { flex: 1 1 40%; grid-column: 1 / -1; justify-content: center; }
+.nl-switcher-filters .af-playoff-filter:is(:has(~ .af-playoff-filter), .af-playoff-filter ~ .af-playoff-filter) { grid-column: span 3; }
 .nl-workspace .nl-rail-leagues .af-rail-filters { display: flex; flex-wrap: wrap; gap: 0 8px; }
 :is(.af-core, .nl-rail, .nl-switcher-filters) .af-playoff-filter {
   position: relative;

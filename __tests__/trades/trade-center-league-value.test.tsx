@@ -132,6 +132,49 @@ describe('🛑 the page shows the numbers the grade is taken on', () => {
   })
 
   /*
+   * Seen on the live site 2026-12-25: the letters sat about 2,400px below the top of the result, under
+   * the suggestions and the charts, and were printed a second time as a line of text above the boxes.
+   */
+  it('puts the letters first in the result, once, ahead of the advice and the charts', async () => {
+    fetchMock.mockImplementation(async (url: string) => String(url).includes('/api/trade-value/analyze')
+      ? { ok: true, status: 200, json: async () => ({ ...ANALYSIS, percentDiff: 3, getTotal: 5153,
+          grade: { ...withYourTeamLetter(mcBrideGrade()), standingNotes: { you: 'You are playing for this season, so this counts for more.' } },
+          tradeAdvice: { headline: 'Counter the offer', reasons: ['Ask for a little more.'] } }) }
+      : { ok: false, status: 500, json: async () => ({}) })
+    const { container } = render(<TradeCenter league={{ id: 'grade-letters-first', name: 'L', format: 'Dynasty', teamCount: 12 }} />)
+    await analyze(container)
+    const verdict = container.querySelector('.af-tc-verdict:not(.af-tc-verdict--pending)')!
+    const at = (selector: string) => {
+      const el = verdict.querySelector(selector)
+      expect(el, selector).not.toBeNull()
+      return [...verdict.querySelectorAll('*')].indexOf(el!)
+    }
+    // The heading, then the letters: nothing sits between them.
+    expect(verdict.children[1].className).toContain('af-tc-verdict-row')
+    expect(verdict.children[1].querySelectorAll('.af-tc-grade-letter')).toHaveLength(3)
+    // What moved a letter, and how it was graded, follow it; the advice comes after both.
+    expect(at('.af-tc-verdict-row')).toBeLessThan(at('[data-testid="trade-standing-notes"]'))
+    expect(at('[data-testid="trade-standing-notes"]')).toBeLessThan(at('.af-tc-grade-method'))
+    expect(at('.af-tc-grade-method')).toBeLessThan(at('[data-testid="trade-decision-advice"]'))
+    // One set of letters, not two.
+    expect(verdict.querySelectorAll('[data-testid="trade-grade-row"]')).toHaveLength(1)
+    expect(verdict.textContent).not.toContain('Your grade, for your team B')
+  })
+
+  it('shows a Chimmy reaction in each team\'s letter box, and none on the market letter', async () => {
+    serve(withYourTeamLetter(mcBrideGrade()))
+    const { container } = render(<TradeCenter league={{ id: 'grade-reactions', name: 'L', format: 'Dynasty', teamCount: 12 }} />)
+    await analyze(container)
+    const boxes = [...container.querySelectorAll('.af-tc-grade')]
+    expect(boxes[0].textContent).not.toContain('Nice edge')
+    fireEvent.click(screen.getByRole('checkbox', { name: /Chimmy reactions/, hidden: true }))
+    expect(boxes[0].textContent).toContain('Nice edge')
+    expect(boxes[1].textContent).toBe('CMarket')
+    expect(boxes[2].textContent).toContain('Fair exchange')
+    fireEvent.click(screen.getByRole('checkbox', { name: /Chimmy reactions/, hidden: true }))
+  })
+
+  /*
    * Reported 2026-11-11: the phone bar read Get 8,433 / +1,679 while the counter sentence under the
    * same grade said "reduces the quoted gap from 1,731" — the 52 the grade credits for an open roster
    * spot was in the grade's totals and missing from the page's.
@@ -294,6 +337,9 @@ describe('🛑 the page shows the numbers the grade is taken on', () => {
     const verdict = container.querySelector('.af-tc-verdict:not(.af-tc-verdict--pending)')!
     expect(verdict.textContent).toContain('Grade unavailable')
     expect(verdict.textContent).toContain('One asset has no recorded value.')
+    // The reason takes the letters' place at the top.
+    expect(verdict.children[1].textContent).toContain('Grade unavailable')
+    expect(verdict.children[2].textContent).toContain('One asset has no recorded value.')
     expect(verdict.querySelector('.af-tc-score-num')).toBeNull()
     expect(verdict.querySelector('.af-tc-conf')).toBeNull()
     expect(verdict.querySelector('.af-tc-track-wrap')).toBeNull()

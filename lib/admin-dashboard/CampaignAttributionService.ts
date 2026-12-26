@@ -20,6 +20,7 @@ import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { ACQUISITION, MONETIZATION } from "@/lib/analytics/eventNames"
 import { ATTRIBUTION_LINK_EVENT } from "@/lib/analytics/linkAttributionToUser"
+import { loadInternalUserIds, NOT_A_BOT_SQL } from "@/lib/analytics/realPeople"
 
 /**
  * How a metric's number should be read. These are NOT interchangeable, and the UI must
@@ -187,6 +188,15 @@ export async function getCampaignAttributionReport(
 
   const events = Prisma.join(IMPLEMENTED_EVENTS.map((e) => Prisma.sql`${e}`))
 
+  // Robots, our own accounts and test accounts are not customers.
+  let ours: string[] = []
+  try {
+    ours = await loadInternalUserIds(prisma)
+  } catch {
+    errors.push("could not leave out our own and test accounts")
+  }
+  const realPeople = Prisma.sql`${NOT_A_BOT_SQL} AND ("userId" IS NULL OR "userId" <> ALL(${ours}::text[]))`
+
   // Optional equality filters, parameterized. Never interpolated as raw strings.
   const platformFilter = filters.platform
     ? Prisma.sql`AND meta->>'first_platform' = ${filters.platform}`
@@ -257,6 +267,7 @@ export async function getCampaignAttributionReport(
         AND "createdAt" >= ${from}
         AND "createdAt" <= ${now}
         AND meta->>'first_platform' IS NOT NULL
+        AND ${realPeople}
         ${platformFilter}
         ${campaignFilter}
         ${contentFilter}
@@ -330,6 +341,7 @@ export async function getCampaignAttributionReport(
       WHERE event IN (${events})
         AND "createdAt" >= ${from}
         AND "createdAt" <= ${now}
+        AND ${realPeople}
     `)
     totalsRow = totals[0] ?? null
   } catch (error) {

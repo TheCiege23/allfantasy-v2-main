@@ -2,6 +2,7 @@
  * Position pill counts + filter matching — normalize alias positions (K/PK, DEF/DST).
  */
 
+import { DEFENDER_GROUPS } from '@/lib/draft-room/DraftPlayerSearchResolver'
 import { isLikelyIdpFootballPosition } from '@/lib/draft-room/draftSportStatColumns'
 import { normalizeToSupportedSport } from '@/lib/sport-scope'
 
@@ -77,9 +78,12 @@ export function poolPlayerMatchesPositionPill(
   const canon = normalizeAliasPosition(rawPosition)
   const sport = opts?.sport ? normalizeToSupportedSport(opts.sport) : 'NFL'
   const fmt = String(opts?.formatType ?? '').toUpperCase()
-  const idpMode = sport === 'NFL' && (fmt === 'IDP' || fmt === 'DYNASTY_IDP')
+  const idpMode = (sport === 'NFL' || sport === 'NCAAF') && (fmt === 'IDP' || fmt === 'DYNASTY_IDP')
 
   if (v === 'ALL') return true
+
+  // The count on a defender button is the list the button shows.
+  if (idpMode && DEFENDER_GROUPS[v]) return DEFENDER_GROUPS[v].has(pos)
 
   if (sport === 'SOCCER') return soccerPoolPosition(pos) === soccerPoolPosition(v)
 
