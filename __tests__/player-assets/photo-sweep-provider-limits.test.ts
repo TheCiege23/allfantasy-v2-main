@@ -19,6 +19,9 @@ const h = vi.hoisted(() => ({
   runs: [] as Array<{ status?: string; warnings: string[]; metadata: Record<string, unknown> }>,
   logos: [] as string[],
 }))
+// About what production has and takes: 30 teams, 150ms each. The player passes stop a moment BEFORE the time is
+// up, so with one instant logo the old order (logos last) looked fine here while saving next to none for real.
+const { LOGOS_PER_SPORT, LOGO_WRITE_MS } = vi.hoisted(() => ({ LOGOS_PER_SPORT: 30, LOGO_WRITE_MS: 150 }))
 const row = (id: string) => ({ id, name: id, team: null, sport: 'NHL', position: 'C', providerIds: {} })
 
 vi.mock('@/lib/prisma', () => {
@@ -50,7 +53,7 @@ vi.mock('@/lib/prisma', () => {
     player,
     playerImage,
     sportsPlayer: { findMany: async () => [], updateMany: async () => ({}) },
-    sportsTeam: { findMany: async ({ where }: { where: { sport: string } }) => [{ logo: `${where.sport}.png`, source: 's', externalId: where.sport }] },
+    sportsTeam: { findMany: async ({ where }: { where: { sport: string } }) => Array.from({ length: LOGOS_PER_SPORT }, () => ({ logo: `${where.sport}.png`, source: 's', externalId: where.sport })) },
     teamProviderIdentity: { findMany: async ({ where }: { where: { sportKey: string } }) => [{ teamId: where.sportKey, provider: 's', providerTeamId: where.sportKey }] },
     sportsDataCache: {
       findUnique: async () => h.bookmark,
@@ -64,7 +67,11 @@ vi.mock('@/app/api/cron/_auth', () => ({ requireCronAuth: () => true }))
 vi.mock('@/lib/production-health/syncJobRunTelemetry', () => ({
   recordSyncJobRun: vi.fn(async (_job: unknown, run: never) => { h.runs.push(run) }),
 }))
-vi.mock('@/lib/sport-teams/teamImageStore', () => ({ TEAM_IMAGE_TYPE_LOGO: 'logo', writePrimaryTeamImage: async ({ teamId }: { teamId: string }) => { h.logos.push(teamId); return { written: true } } }))
+vi.mock('@/lib/sport-teams/teamImageStore', () => ({ TEAM_IMAGE_TYPE_LOGO: 'logo', writePrimaryTeamImage: async ({ teamId }: { teamId: string }) => {
+  await new Promise((resolve) => setTimeout(resolve, LOGO_WRITE_MS))
+  h.logos.push(teamId)
+  return { written: true }
+} }))
 vi.mock('@/lib/player-assets/playerImageStore', async (original) => ({
   ...(await original<typeof import('@/lib/player-assets/playerImageStore')>()),
   listDetectablyWrongPlayerImageIds: async () => [],
@@ -212,7 +219,7 @@ describe('nightly photo job: TheSportsDB limits', () => {
     h.missing = Array.from({ length: 500 }, (_, i) => `P${String(i).padStart(3, '0')} Player`)
     const result = await night(500, 'sport=NHL')
     expect(result.bySport[0]!.players.fill.timedOut).toBe(true)
-    expect(h.logos).toEqual(['NHL'])
+    expect(h.logos).toHaveLength(LOGOS_PER_SPORT)
   })
 
   it('spends the every-sport night on sports without a run of their own', async () => {
@@ -220,7 +227,8 @@ describe('nightly photo job: TheSportsDB limits', () => {
     h.missing = Array.from({ length: 500 }, (_, i) => `P${String(i).padStart(3, '0')} Player`)
     const result = await night(500, 'sport=all')
     expect(result.bySport.map((s) => [s.sport, s.players.fill.considered > 0])).toEqual([['NFL', false], ['NCAAF', false], ['NCAAB', true]])
-    expect(h.logos).toEqual(['NFL', 'NCAAF', 'NCAAB'])
+    expect([...new Set(h.logos)]).toEqual(['NFL', 'NCAAF', 'NCAAB'])
+    expect(h.logos).toHaveLength(3 * LOGOS_PER_SPORT)
   })
 
   it('leaves live page lookups unpaced', async () => {

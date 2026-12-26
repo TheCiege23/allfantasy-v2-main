@@ -5,6 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
  * dozen queries a pair, which the scheduled refresh could not afford across 1,150 waiting leagues (2026-12-25).
  * It now reads what is stored once per league. Pinned: the rows written are the same, nothing is duplicated on a
  * second run, and the number of reads does not grow with the league.
+ *
+ * The fake database also answers the one-at-a-time lookups, so every test here but the last passes on the old
+ * writer too. That is what shows the two store the same rows.
  */
 
 type Rec = { id: string; leagueId: string; managerAId: string; managerBId: string; rivalryScore: number }
@@ -15,6 +18,11 @@ vi.mock('@/lib/prisma', () => ({
   prisma: {
     rivalryRecord: {
       findMany: async ({ where }: { where: { leagueId: string } }) => (db.reads++, db.records.filter((r) => r.leagueId === where.leagueId)),
+      findUnique: async ({ where }: { where: { leagueId_managerAId_managerBId: Omit<Rec, 'id' | 'rivalryScore'> } }) => {
+        db.reads++
+        const k = where.leagueId_managerAId_managerBId
+        return db.records.find((r) => r.leagueId === k.leagueId && r.managerAId === k.managerAId && r.managerBId === k.managerBId) ?? null
+      },
       create: async ({ data }: { data: Omit<Rec, 'id'> }) => {
         const row = { id: `r${db.records.length}`, ...data }
         db.records.push(row)
@@ -28,6 +36,11 @@ vi.mock('@/lib/prisma', () => ({
         const ids = db.records.filter((r) => r.leagueId === where.rivalry.leagueId).map((r) => r.id)
         return db.events.filter((e) => ids.includes(e.rivalryId) && e.season === where.season)
       },
+      findFirst: async ({ where }: { where: Ev }) => {
+        db.reads++
+        return db.events.find((e) => e.rivalryId === where.rivalryId && e.eventType === where.eventType && e.season === where.season && e.description === where.description) ?? null
+      },
+      create: async ({ data }: { data: Ev }) => (db.events.push(data), data),
       createMany: async ({ data }: { data: Ev[] }) => (db.events.push(...data), { count: data.length }),
     },
   },
