@@ -17,6 +17,7 @@ STILLS = HERE.parents[2] / "public/media/create-league/sports/thumbnail"
 
 # body: outlines, added together. ball: (x, y, rx, ry). holes: gaps the arena shows through. box: what is kept.
 # marks: (outline, cloth). The fill comes only from cloth of that colour, so a stripe beside the mark cannot bleed in.
+# bands: (outline, (left, join, right), line). A striped band carried on over a mark, mirrored in from its two sides.
 ROBOTS = {
     "hockey": {
         "still": "Hockey.png", "box": (256, 330, 600, 880),
@@ -31,13 +32,13 @@ ROBOTS = {
         ],
         "holes": [[(327, 742), (341, 724), (339, 772), (333, 764)], [(424, 850), (430, 855), (433, 880), (421, 880)]],
         "marks": [
-            ([(399, 483), (418, 483), (421, 497), (409, 504), (398, 499)], "blue"),
+            ([(401, 485), (415, 484), (415, 488), (413, 492), (413, 496), (408, 500), (404, 501), (401, 498)], "gold"),
             ([(342, 540), (347, 525), (373, 517), (374, 523), (368, 537), (345, 542)], "blue"),
             ([(492, 468), (503, 463), (519, 469), (533, 480), (542, 487), (524, 492), (509, 488), (503, 477)], "gold"),
             ([(516, 545), (529, 534), (546, 534), (566, 538), (578, 585), (566, 588), (545, 587), (526, 587), (522, 572)], "blue"),
             ([(318, 572), (329, 562), (328, 600), (319, 606)], "blue"),
             ([(277, 720), (308, 715), (307, 735), (279, 742)], "blue"),
-            ([(492, 702), (562, 710), (561, 733), (540, 731), (492, 720)], "blue"),
+            ([(498, 702), (513, 702), (530, 705), (562, 710), (561, 733), (540, 731), (494, 721), (495, 711)], "blue"),
             ([(306, 769), (326, 767), (326, 778), (309, 781)], "blue"),
             ([(483, 760), (492, 760), (490, 777), (483, 779)], None),
             ([(332, 816), (353, 816), (355, 846), (342, 853), (332, 846)], "blue"),
@@ -68,8 +69,8 @@ ROBOTS = {
         ],
         "marks": [
             ([(346, 542), (358, 524), (362, 520), (367, 522), (372, 538), (348, 545)], "blue"),
-            ([(459, 460), (462, 456), (516, 472), (513, 484), (506, 492), (458, 476)], "blue"),
-            ([(338, 504), (358, 486), (385, 477), (384, 485), (362, 494), (343, 505)], "blue"),
+            ([(455, 475), (466, 462), (463, 456), (516, 472), (513, 484), (506, 492), (458, 476)], "blue"),
+            ([(338, 504), (358, 486), (381, 476), (381, 486), (362, 494), (343, 505)], "blue"),
             ([(450, 743), (479, 745), (478, 755), (450, 755)], "blue"),
             ([(457, 872), (470, 856), (483, 856), (495, 872), (494, 883), (459, 884)], "blue"),
             ([(488, 780), (497, 780), (499, 796), (492, 802), (496, 808), (512, 807), (522, 900), (499, 900), (495, 855), (491, 810)], "blue"),
@@ -96,13 +97,18 @@ ROBOTS = {
             ([(352, 524), (355, 511), (381, 502), (384, 506), (361, 524)], "blue"),
             ([(412, 497), (454, 496), (454, 512), (412, 513)], "blue"),
             ([(526, 552), (540, 547), (553, 551), (567, 592), (556, 598), (538, 596), (532, 580)], None),
-            ([(374, 689), (397, 689), (397, 710), (374, 710)], "blue"),
             ([(436, 742), (438, 727), (471, 720), (474, 726), (446, 745)], "blue"),
             ([(336, 728), (346, 728), (345, 746), (336, 746)], "blue"),
             ([(500, 838), (512, 832), (522, 836), (524, 884), (509, 874)], None),
             ([(239, 780), (290, 778), (290, 797), (239, 796)], None),
             ([(248, 794), (270, 795), (268, 805), (248, 802)], None),
             ([(286, 693), (304, 695), (304, 705), (286, 704)], None),
+        ],
+        "bands": [
+            # The waistband, over the tab that broke it. The line is the top of its gold stripe.
+            ([(370, 686), (386, 686), (397, 685), (403, 684), (403, 712), (370, 713)], (369, 380, 403),
+             [(350, 692.3), (354, 692.8), (358, 693.8), (362, 694.2), (368, 694.5), (377, 694.7), (387, 694.4), (395, 693.8), (402, 693), (406, 691.8),
+              (410, 691), (420, 689.7), (426, 688.7), (432, 687.5), (440, 686)]),
         ],
     },
     "baseball": {
@@ -165,6 +171,20 @@ def spread(img, known, todo, rounds):
     return out
 
 
+def carry(img, todo, left, join, right, line):
+    """Runs a striped band across todo from both of its sides, each column moved to where the line is."""
+    out, rows = img.copy(), np.arange(img.shape[0])
+    for x in range(left + 1, right):
+        sides = []
+        for beside in (2 * left - x, 2 * right - x):
+            y = np.clip(rows + line[beside] - line[x], 0, len(rows) - 2)
+            low, part = y.astype(int), (y % 1)[:, None]
+            sides.append(img[low, beside] * (1 - part) + img[low + 1, beside] * part)
+        share = np.clip((x - join) / 6 + 0.5, 0, 1)
+        out[:, x] = np.where(todo[:, x, None], sides[0] * (1 - share) + sides[1] * share, out[:, x])
+    return out
+
+
 def box(x, r):
     for axis in (0, 1):
         c = np.cumsum(np.pad(x, [(r + 1, r) if a == axis else (0, 0) for a in range(x.ndim)], mode="edge"), axis=axis)
@@ -204,6 +224,11 @@ def cut(name):
         todo = (shape([outline]) > 0.3) & inside
         clean = spread(clean, core & ~marks & cloths[cloth], todo, 260)
         clean[todo] += np.broadcast_to(grain, img.shape)[todo]
+
+    for outline, (left, join, right), line in robot.get("bands", ()):
+        ax, ay = x0 - 12, y0 - 12
+        traced = np.interp(np.arange(img.shape[1]) + ax, [x for x, _ in line], [y - ay for _, y in line])
+        clean = carry(clean, shape([outline]) > 0.5, left - ax, join - ax, right - ax, traced)
 
     alpha = matte(img, mask)
     alpha = np.clip((alpha - 0.12) / 0.76, 0, 1) * (box(mask, 3) > 0.02)
