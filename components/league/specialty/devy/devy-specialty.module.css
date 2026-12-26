@@ -8,7 +8,7 @@
   on and sets pipeline / rules / latest side by side when there is room. Doubled class: beats the shared .rail
   whatever order the two modules load in.
 */
-.railWide.railWide { flex: 1 1 380px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); align-items: start; gap: 16px; }
+.railWide.railWide { flex: 1 1 380px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); align-items: start; gap: 16px; }
 .slotGrid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
 .count { font: 600 15px 'JetBrains Mono', monospace; color: var(--sp-text-strong, #e8eaf2); white-space: nowrap; }
 .rosterLink { align-self: flex-start; font-size: 13px; font-weight: 600; color: var(--sp-acc-text, var(--acc2)); text-decoration: underline; text-underline-offset: 3px; }

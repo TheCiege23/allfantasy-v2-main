@@ -14,6 +14,7 @@ import {
   spStyles,
 } from '@/components/league/specialty/SpecialtyShell'
 import { devyYearTag, type DevyStashItem } from '@/lib/devy/devyHomeView'
+import { devyProLeague } from '@/lib/devy/types'
 import d from './devy-specialty.module.css'
 
 /*
@@ -43,7 +44,7 @@ const devyHomeMessages = defineMessages({
     join: "Join a team to build your devy stash.",
     draft: "Rookie draft order",
     deadline: "Promotion deadline",
-    opens: "Promotions open after the NFL draft",
+    opens: (pro: string) => `Promotions open after the ${pro} draft`,
     rules: "Devy rules",
     declared: (name: string) => `${name} has declared for the draft`,
     slots: (filled: number, total: number) => `${filled} of ${total} devy slots filled`,
@@ -54,7 +55,7 @@ const devyHomeMessages = defineMessages({
     join: "Únete a un equipo para guardar jugadores universitarios.",
     draft: "Orden del draft de novatos",
     deadline: "Fecha límite de ascenso",
-    opens: "Los ascensos abren después del draft de la NFL",
+    opens: (pro: string) => `Los ascensos abren después del draft de la ${pro}`,
     rules: "Reglas de Devy",
     declared: (name: string) => `${name} se inscribió en el draft`,
     slots: (filled: number, total: number) => `${filled} de ${total} plazas Devy ocupadas`,
@@ -77,6 +78,7 @@ export function DevySpecialtyHome({
   draftHref: string
 }) {
   const m = useMessages(devyHomeMessages)
+  const pro = devyProLeague(sport)
   const [win, setWin] = useState<PromotionWindow | null>(null)
   useEffect(() => {
     let alive = true
@@ -130,7 +132,7 @@ export function DevySpecialtyHome({
             target={win?.deadlineIso ?? null}
             // No deadline set: say when promotions happen, not 'Open' (it read 'Open' mid-season and in an empty league).
             fallback={anyEligible ? 'Now' : 'After the draft'}
-            caption={anyEligible ? (win?.timingLabel ?? 'Promote before the rookie draft') : 'Promotions open after the NFL draft'}
+            caption={anyEligible ? (win?.timingLabel ?? 'Promote before the rookie draft') : m.opens(pro)}
           />
         ) : null}
       />
@@ -209,7 +211,7 @@ export function DevySpecialtyHome({
                   <p>
                     {declared.promotionEligible
                       ? 'He is promotion-eligible now. Promote him to your pro roster.'
-                      : 'He becomes promotion-eligible after the NFL draft. You’ll need an open roster spot.'}
+                      : `He becomes promotion-eligible after the ${pro} draft. You’ll need an open roster spot.`}
                   </p>
                 </div>
                 <button type="button" className={`${spStyles.btn} ${spStyles.btnP}`} onClick={() => onOpenPromotion(declared)}>
@@ -246,7 +248,7 @@ export function DevySpecialtyHome({
               <SpecialtyRules
                 rules={[
                   `Draft college players into ${config.devySlotCount} devy slots. They don’t count against your roster.`,
-                  'When one turns pro, promote him after the NFL draft.',
+                  `When one turns pro, promote him after the ${pro} draft.`,
                   'If a player returns to school, he stays in your stash.',
                   `Rookie drafts (${config.rookieDraftRounds} rounds) skip players already held as devy picks.`,
                 ]}
