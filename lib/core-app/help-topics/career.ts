@@ -35,7 +35,7 @@ export const CAREER_TOPICS = {
     },
     es: {
       title: 'Prestigio de GM',
-      body: 'Una puntuación de 0 a 100 con cinco partes con tope: campeonatos 30% (completo con 10), % de victorias 20% (un récord de .500 da la mitad), temporadas jugadas 20% (completo con 20), temporadas de liga terminadas 15% (completo con 15) y clasificaciones a playoffs 15% (completo con 30). Una parte en su tope aparece como MAXED, así que un solo número enorme no puede cargar la puntuación.',
+      body: 'Una puntuación de 0 a 100 con cinco partes con tope: campeonatos 30% (completo con 10), % de victorias 20% (un récord de .500 da la mitad), temporadas jugadas 20% (completo con 20), temporadas de liga terminadas 15% (completo con 15) y clasificaciones a playoffs 15% (completo con 30). Una parte en su tope aparece como MÁX., así que un solo número enorme no puede cargar la puntuación.',
     },
   },
   careerLegacy: {
@@ -85,7 +85,7 @@ export const CAREER_TOPICS = {
     },
     es: {
       title: 'Sincronización por plataforma',
-      body: 'El punto de cada plataforma indica cuándo AllFantasy leyó por última vez tus ligas allí: es nuestra hora de lectura, no cuándo la plataforma cambió algo. Retrasado o requiere atención significa que esa lectura es más antigua de lo esperado para este momento de la temporada, o que el último intento falló; cada plataforma muestra su peor liga. Las ligas que se juegan en AllFantasy están en vivo y no necesitan sincronizarse.',
+      body: 'El punto de cada plataforma indica cuándo AllFantasy leyó por última vez tus ligas allí: es nuestra hora de lectura, no cuándo la plataforma cambió algo. «Con retraso» o «requiere atención» significa que esa lectura es más antigua de lo esperado para este momento de la temporada, o que el último intento falló; cada plataforma muestra su peor liga. Las ligas que se juegan en AllFantasy están en vivo y no necesitan sincronizarse.',
     },
   },
   careerPeersIndex: {
@@ -95,7 +95,7 @@ export const CAREER_TOPICS = {
     },
     es: {
       title: 'Tú frente a tus ligas',
-      body: 'Lo esperado en la liga es lo que tendría un manager promedio en esas mismas ligas: un % de victorias de .500, un título de cada N en una liga de N equipos y clasificaciones a playoffs según el corte de cada liga. Los puntos por partido te comparan con todos los equipos de esas temporadas de liga. El índice de anotación compara tus puntos por partido con el equipo promedio de AllFantasy del mismo formato, mezclado con 14 partidos a 100, así que 100 es el promedio.',
+      body: 'Lo esperado en la liga es lo que tendría un mánager promedio en esas mismas ligas: un % de victorias de .500, un título de cada N en una liga de N equipos y clasificaciones a playoffs según el corte de cada liga. Los puntos por partido te comparan con todos los equipos de esas temporadas de liga. El índice de puntuación compara tus puntos por partido con el equipo promedio de AllFantasy del mismo formato, mezclado con 14 partidos a 100, así que 100 es el promedio.',
     },
   },
   careerTradeGrade: {
@@ -115,7 +115,7 @@ export const CAREER_TOPICS = {
     },
     es: {
       title: 'Trayectoria de intercambios',
-      body: 'Cada paso suma uno de tus intercambios en esta liga, por orden de fecha, a un total acumulado de puntos de fantasy: lo que recibiste anotó mientras estuvo en tu plantilla, menos lo que cediste anotó en su nuevo equipo. El mejor y el más duro son tus resultados individuales más alto y más bajo.',
+      body: 'Cada paso suma uno de tus intercambios en esta liga, por orden de fecha, a un total acumulado de puntos de fantasy: lo que recibiste anotó mientras estuvo en tu plantilla, menos lo que cediste anotó en su nuevo equipo. El mejor y el peor intercambio son tus resultados individuales más alto y más bajo.',
     },
   },
   wrappedRecap: {

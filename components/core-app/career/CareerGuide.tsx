@@ -2,11 +2,13 @@
 
 import type { ReactNode } from 'react'
 import { PageHeader } from '@/components/core-app/primitives/PageHeader'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
 import { careerGuideMessages } from '@/lib/core-app/messages/careerGuide'
 import { careerHeadline, careerSubline, survivalSummary } from '@/lib/core-app/careerGuide'
 import type { CareerData } from '@/lib/core-app/careerModel'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
+import { getIntlLocale } from '@/lib/i18n/constants'
 import '@/components/core-app/career/af-career-guide.css'
 
 /**
@@ -37,10 +39,16 @@ export function careerHeadlineText(data: Parameters<typeof careerHeadline>[0], m
  * "@TheCiege26 · Level 14 All-Pro · 469 league-seasons across 5 sports · totals as of Nov 14, 1:17 AM ET".
  * The time is Eastern, as the stamp it replaces was, so server and client render the same string.
  */
-export function careerSublineText(data: Parameters<typeof careerSubline>[0], builtAt: string | null, m: Copy): string {
+export function careerSublineText(
+  data: Parameters<typeof careerSubline>[0],
+  builtAt: string | null,
+  m: Copy,
+  /** Formats the month: the app-wide locale is still English on the first render. */
+  language: string,
+): string {
   const s = careerSubline(data, builtAt)
   const when = s.builtAt
-    ? new Date(s.builtAt).toLocaleString(getAppIntlLocale(), {
+    ? new Date(s.builtAt).toLocaleString(getIntlLocale(language), {
         month: 'short',
         day: 'numeric',
         hour: 'numeric',
@@ -65,7 +73,8 @@ export function careerSublineText(data: Parameters<typeof careerSubline>[0], bui
  */
 export function CareerHead({ data, builtAt, actions }: { data: CareerData; builtAt: string | null; actions?: ReactNode }) {
   const m = useMessages(careerGuideMessages)
-  const who = careerSublineText(data, builtAt, m)
+  const { language } = useOptionalLanguage()
+  const who = careerSublineText(data, builtAt, m, language)
   return (
     <PageHeader
       className="af-cg-head"

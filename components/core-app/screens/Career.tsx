@@ -57,7 +57,10 @@ import {
 } from '@/components/core-app/career/CareerGuide'
 import type { ReactNode } from 'react'
 import { MoreDetail } from '@/components/core-app/MoreDetail'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useMessages } from '@/components/i18n/useMessages'
+import { careerOverviewMessages } from '@/lib/core-app/messages/careerOverview'
+import { careerSettingsText } from '@/lib/core-app/careerSettingsText'
 import { defineMessages } from '@/lib/i18n/messages'
 import '@/components/core-app/af-career.css'
 import '@/components/core-app/af-career-brief.css'
@@ -185,6 +188,13 @@ function componentTone(c: PrestigeComponent): string {
   return 'var(--accent)'
 }
 
+type OverviewWords = typeof careerOverviewMessages.en
+
+/** The two dimensions imports cannot measure arrive by name (`legacy.unavailable`). */
+function dimensionName(name: string, m: OverviewWords): string {
+  return name === 'Rivalry' ? m.dim_Rivalry : name === 'Awards' ? m.dim_Awards : name
+}
+
 /** Compact arc for the mobile frame — the handoff's 320x96 box at height 72. */
 function MobileArc({ data }: { data: CareerData }) {
   const pts = data.seasons.filter((s) => s.winRate != null)
@@ -246,6 +256,8 @@ function CareerMobile({
 }) {
   const data = screen.data
   const g = useCareerGuideCopy()
+  const m = useMessages(careerOverviewMessages)
+  const { language } = useOptionalLanguage()
   const titles = data.titles.slice(0, 3)
   const peak = data.seasons
     .filter((s) => s.winRate != null)
@@ -270,7 +282,7 @@ function CareerMobile({
           with the handle, level and history on the line under it. The bare handle was the h1 before.
         */}
         <h1 className="af-crm-handle af-cg-mhead">{careerHeadlineText(data, g)}</h1>
-        <p className="af-cg-mwho">{careerSublineText(data, screen.profile.builtAt, g)}</p>
+        <p className="af-cg-mwho">{careerSublineText(data, screen.profile.builtAt, g, language)}</p>
       </header>
 
       <CareerTabs view="overview" filter={data.filter} />
@@ -289,17 +301,15 @@ function CareerMobile({
         {data.isEmpty ? (
           <>
             <p className="af-crm-note">
-              {data.accountIsEmpty
-                ? `No completed seasons yet. The trophy room is built from finished seasons — ${
-                    data.activeLeagues.length > 0
-                      ? `your ${data.activeLeagues.length} live ${data.activeLeagues.length === 1 ? 'league' : 'leagues'} will land here once they finish.`
-                      : 'import past seasons to backfill it.'
-                  }`
-                : 'Nothing matches these filters.'}
+              {!data.accountIsEmpty
+                ? m.noMatch
+                : data.activeLeagues.length > 0
+                  ? m.emptyPhoneLive(data.activeLeagues.length)
+                  : m.emptyPhone}
             </p>
             {data.accountIsEmpty ? (
               <Link className="af-crm-cta" href="/import?returnTo=%2Fcore%2Fcareer">
-                Import past seasons
+                {m.importPast}
               </Link>
             ) : null}
             {data.accountIsEmpty ? <CareerLive data={data} awards={[]} /> : null}
@@ -309,27 +319,27 @@ function CareerMobile({
             {/* 1 — accomplishments first. */}
             <div className="af-crm-tiles af-crx-mtiles">
               <div className="af-crm-tile af-crm-tile--rings">
-                <span className="af-crm-tile-l">RINGS</span>
+                <span className="af-crm-tile-l">{m.tileRings}</span>
                 <span className="af-crm-tile-v af-crm-tile-v--warn">{acc.championships}</span>
               </div>
               <div className="af-crm-tile">
-                <span className="af-crm-tile-l">PLAYOFFS</span>
+                <span className="af-crm-tile-l">{m.tilePlayoffs}</span>
                 <span className="af-crm-tile-v af-crm-tile-v--good">{acc.playoffAppearances}</span>
               </div>
               <div className="af-crm-tile">
-                <span className="af-crm-tile-l">WIN %</span>
+                <span className="af-crm-tile-l">{m.tileWin}</span>
                 <span className={`af-crm-tile-v${data.winRate != null ? ' af-crm-tile-v--good' : ' af-crm-tile-v--none'}`}>
-                  {data.winRate != null ? (data.winRate * 100).toFixed(1) : 'no games'}
+                  {data.winRate != null ? (data.winRate * 100).toFixed(1) : m.noGames}
                 </span>
               </div>
               <div className="af-crm-tile">
-                <span className="af-crm-tile-l">SEASONS</span>
+                <span className="af-crm-tile-l">{m.tileSeasons}</span>
                 <span className="af-crm-tile-v">{data.seasonsPlayed}</span>
               </div>
             </div>
             <p className="af-crx-muted af-crx-mnote">
-              Finals:{' '}
-              {acc.finals == null ? 'not recorded yet' : `${acc.finals} (${acc.championships} won · ${acc.finalsLost} lost)`}{' '}
+              {m.finalsLabel}{' '}
+              {acc.finals == null ? m.finalsNone : m.finalsSplit(acc.finals, acc.championships, acc.finalsLost)}{' '}
               <TopicTip topic="careerFinals" />
             </p>
 
@@ -340,7 +350,7 @@ function CareerMobile({
             {acc.bestSeasons.length > 0 ? (
               <section className="af-crm-card">
                 <div className="af-crm-cardhead">
-                  <h2 className="af-crm-cardtitle">BEST SEASONS</h2>
+                  <h2 className="af-crm-cardtitle">{m.bestSeasons}</h2>
                 </div>
                 {acc.bestSeasons.map((b) => (
                   <div key={`${b.season}-${b.leagueKey}`} className="af-crm-shelfrow">
@@ -360,7 +370,7 @@ function CareerMobile({
               <section className="af-crm-card">
                 <div className="af-crm-cardhead">
                   <h2 className="af-crm-cardtitle">
-                    THE SHELF · {data.championships} {data.championships === 1 ? 'TITLE' : 'TITLES'}
+                    {m.shelf} · {m.titles(data.championships)}
                   </h2>
                 </div>
                 {titles.map((t) => (
@@ -388,15 +398,15 @@ function CareerMobile({
               {data.seasons.filter((s) => s.winRate != null).length >= 2 ? (
                 <section className="af-crm-card">
                   <div className="af-crm-cardhead">
-                    <h2 className="af-crm-cardtitle">CAREER ARC</h2>
-                    <span className="af-crm-titlesflag">◉ TITLES</span>
+                    <h2 className="af-crm-cardtitle">{m.arc}</h2>
+                    <span className="af-crm-titlesflag">◉ {m.titlesFlag}</span>
                   </div>
                   <MobileArc data={data} />
                   <div className="af-crm-arcfoot">
                     <span>
-                      {data.firstSeason} — {data.lastSeason} · win rate, games-weighted
+                      {data.firstSeason} — {data.lastSeason} · {m.arcNote}
                     </span>
-                    {peak ? <span className="af-crm-peak">PEAK {(peak.winRate * 100).toFixed(0)}%</span> : null}
+                    {peak ? <span className="af-crm-peak">{m.peak} {(peak.winRate * 100).toFixed(0)}%</span> : null}
                   </div>
                 </section>
               ) : null}
@@ -404,9 +414,11 @@ function CareerMobile({
               {screen.awards.length > 0 ? (
                 <section className="af-crm-card">
                   <div className="af-crm-cardhead">
-                    <h2 className="af-crm-cardtitle">AWARDS · {screen.awards.length}</h2>
+                    <h2 className="af-crm-cardtitle">
+                      {m.awards} · {screen.awards.length}
+                    </h2>
                     <Link className="af-crx-mlink" href={careerHref(data.filter, { view: 'awards' })}>
-                      All →
+                      {m.all}
                     </Link>
                   </div>
                   <div className="af-crx-award-stack">
@@ -424,7 +436,7 @@ function CareerMobile({
                       <div className="af-crm-scorerow">
                         <span className="af-crm-scoreval af-crm-scoreval--accent">{data.prestige.total.toFixed(1)}</span>
                         <span className="af-crm-scoreof">/ 100</span>
-                        <span className="af-crm-scorelabel">GM PRESTIGE</span>
+                        <span className="af-crm-scorelabel">{m.prestigeCaps}</span>
                         <TopicTip topic="careerPrestige" />
                       </div>
                       <div className="af-crm-bar">
@@ -437,7 +449,7 @@ function CareerMobile({
                       <div className="af-crm-scorerow">
                         <span className="af-crm-scoreval af-crm-scoreval--warn">{data.legacy.total}</span>
                         <span className="af-crm-scoreof">/ 100</span>
-                        <span className="af-crm-scorelabel">LEGACY</span>
+                        <span className="af-crm-scorelabel">{m.legacyCaps}</span>
                         <TopicTip topic="careerLegacy" />
                       </div>
                       <div className="af-crm-bar">
@@ -496,6 +508,7 @@ export function Career({
    * place those views exist.
    */
   const overview = screen.view === 'overview'
+  const { language } = useOptionalLanguage()
 
   /*
    * Phase 6: keep the iOS home-screen widget in step with what this screen shows. A no-op outside
@@ -505,8 +518,10 @@ export function Career({
   // its sources, so it is current as of this read (see `getCareerWidgetSnapshot`).
   const snapshotAt = nowIso ?? null
   useEffect(() => {
-    void syncCareerWidget(buildCareerWidgetSnapshot(screen.data, screen.awards, snapshotAt ? new Date(snapshotAt) : new Date()))
-  }, [screen.data, screen.awards, snapshotAt])
+    void syncCareerWidget(
+      buildCareerWidgetSnapshot(screen.data, screen.awards, snapshotAt ? new Date(snapshotAt) : new Date(), language),
+    )
+  }, [screen.data, screen.awards, snapshotAt, language])
 
   /*
    * Your record in each league, shown under its name in the shell's rail while you are here
@@ -539,17 +554,17 @@ export function Career({
  * that resized would be showing a layout the export will never produce.
  */
 function SharePreview({ share, isEmpty }: { share: ShareCardData | null; isEmpty: boolean }) {
+  const m = useMessages(careerOverviewMessages)
+  const { language } = useOptionalLanguage()
   if (!share) {
     return (
       <div className="af-cr-empty">
-        <p className="af-cr-empty-t">Nothing to put on a card yet.</p>
+        <p className="af-cr-empty-t">{m.shareEmpty}</p>
         <p className="af-cr-empty-b">
-          {isEmpty
-            ? 'The card is built from finished seasons — record, rings, prestige and legacy. Once a league of yours completes a season there is something to share.'
-            : 'We could not build your card just now. This is a read failure on our side.'}
+          {isEmpty ? m.shareEmptyWhy : m.shareFailed}
         </p>
         <Link href="/core/career" className="af-cr-btn af-cr-btn--primary">
-          Back to Overview
+          {m.backToOverview}
         </Link>
       </div>
     )
@@ -559,16 +574,14 @@ function SharePreview({ share, isEmpty }: { share: ShareCardData | null; isEmpty
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ maxWidth: '100%', overflowX: 'auto' }}>
         <div style={{ width: SHARE_CARD_SIZE.width }}>
-          <ShareCard data={share} />
+          <ShareCard data={share} language={language} />
         </div>
       </div>
 
       <div className="af-c13-card" style={{ maxWidth: SHARE_CARD_SIZE.width }}>
-        <p className="af-c13-head">Sharing this</p>
+        <p className="af-c13-head">{m.sharing}</p>
         <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: 'var(--text2)' }}>
-          Every figure on the card is the same one your Overview shows — prestige, legacy, titles,
-          record, win rate and XP all come from the same read, so the card cannot claim something the
-          career page disagrees with.
+          {m.sharingNote}
         </p>
         <p className="af-c13-note">
           {/*
@@ -576,9 +589,7 @@ function SharePreview({ share, isEmpty }: { share: ShareCardData | null; isEmpty
             default sans because the repo ships no font binaries; the card above
             uses the real faces. Nobody should find that out from the image.
           */}
-          The downloadable image is generated server-side at exactly {SHARE_CARD_SIZE.width}×
-          {SHARE_CARD_SIZE.height}. It renders in a default sans rather than Archivo and JetBrains
-          Mono — the layout is identical, the typeface is not.
+          {m.imageNote(SHARE_CARD_SIZE.width, SHARE_CARD_SIZE.height)}
         </p>
         <p style={{ marginTop: 14 }}>
           <a
@@ -587,7 +598,7 @@ function SharePreview({ share, isEmpty }: { share: ShareCardData | null; isEmpty
             target="_blank"
             rel="noreferrer"
           >
-            Open the image →
+            {m.openImage}
           </a>
         </p>
       </div>
@@ -609,6 +620,7 @@ function SharePreview({ share, isEmpty }: { share: ShareCardData | null; isEmpty
  * and awards dashed and unmeasured rather than scored zero.
  */
 function CareerRankingLinks({ data }: { data: CareerData }) {
+  const m = useMessages(careerOverviewMessages)
   const params = new URLSearchParams({ scope: 'portfolio' })
   if (data.filter.platform) params.set('platform', data.filter.platform)
   if (data.filter.sport) params.set('sport', data.filter.sport)
@@ -616,12 +628,12 @@ function CareerRankingLinks({ data }: { data: CareerData }) {
     params.set('season', String(data.filter.fromSeason))
   }
   return (
-    <nav className="af-cr-actions" aria-label="Career rankings">
-      <Link className="af-cr-btn af-cr-btn--ghost" href={`/core/rankings?${params}`}>My Manager Score</Link>
-      <Link className="af-cr-btn af-cr-btn--ghost" href="/core/rankings?view=compare">Compare managers</Link>
-      <Link className="af-cr-btn af-cr-btn--ghost" href="/find-league">Find a League</Link>
+    <nav className="af-cr-actions" aria-label={m.rankingsLabel}>
+      <Link className="af-cr-btn af-cr-btn--ghost" href={`/core/rankings?${params}`}>{m.managerScore}</Link>
+      <Link className="af-cr-btn af-cr-btn--ghost" href="/core/rankings?view=compare">{m.compareManagers}</Link>
+      <Link className="af-cr-btn af-cr-btn--ghost" href="/find-league">{m.findLeague}</Link>
       {/* Was a second share button beside "Share card" in the header (2026-11-14). */}
-      <Link className="af-cr-btn af-cr-btn--ghost" href="/core/share">Share a card</Link>
+      <Link className="af-cr-btn af-cr-btn--ghost" href="/core/share">{m.shareCard}</Link>
     </nav>
   )
 }
@@ -643,6 +655,7 @@ function CareerDesktop({
 }) {
   const { data, view } = screen
   const g = useCareerGuideCopy()
+  const { language } = useOptionalLanguage()
   /*
     Last week's story and the Career Wire are account-wide and about the season being played, so they sit
     under one "This season" heading after what you have won (CareerOverview), rather than leading a page
@@ -712,7 +725,7 @@ function CareerDesktop({
         <div className="af-tw-host" data-layout={screen.hallLayout ?? 'auto'}>
           <HallLayoutToggle filter={data.filter} layout={screen.hallLayout ?? null} />
           <div className="af-tw-wallpane">
-            <TrophyWall wall={buildTrophyWall(data, screen.awards)} />
+            <TrophyWall wall={buildTrophyWall(data, screen.awards, language)} />
           </div>
           <div className="af-tw-listpane">
             <CareerHallView data={data} />
@@ -732,14 +745,15 @@ function CareerDesktop({
  * which was 1,100px on an account with thirty Guillotine seasons and sat above the career itself.
  */
 function SurvivalTable({ results }: { results: CareerData['survivalResults'] }) {
+  const m = useMessages(careerOverviewMessages)
   if (!results?.length) return null
   return (
     <SurvivalFold results={results}>
       <div className="af-crx-tablewrap">
         <table className="af-crx-table">
-          <caption>Completed elimination seasons. Scores require verified elimination results.</caption>
+          <caption>{m.survivalCaption}</caption>
           <thead>
-            <tr><th scope="col">Season</th><th scope="col">League</th><th scope="col">Format</th><th scope="col">Weeks survived</th><th scope="col">Score</th></tr>
+            <tr><th scope="col">{m.colSeason}</th><th scope="col">{m.colLeague}</th><th scope="col">{m.colFormat}</th><th scope="col">{m.colWeeks}</th><th scope="col">{m.colScore}</th></tr>
           </thead>
           <tbody>
             {results.map(result => (
@@ -748,7 +762,7 @@ function SurvivalTable({ results }: { results: CareerData['survivalResults'] }) 
                 <th scope="row">{result.leagueName}</th>
                 <td>{result.format === 'survivor' ? 'Survivor' : 'Guillotine'}</td>
                 <td>{result.survival ? [result.survival.periods, result.survival.totalPeriods].join(' / ') : '—'}</td>
-                <td>{result.score == null ? 'Unavailable' : result.score.toFixed(1) + ' / 100'}</td>
+                <td>{result.score == null ? m.unavailable : result.score.toFixed(1) + ' / 100'}</td>
               </tr>
             ))}
           </tbody>
@@ -759,33 +773,31 @@ function SurvivalTable({ results }: { results: CareerData['survivalResults'] }) 
 }
 
 function EmptyCareer({ data }: { data: CareerData }) {
+  const m = useMessages(careerOverviewMessages)
   if (!data.accountIsEmpty) {
     return (
       <div className="af-cr-empty">
-        <p className="af-cr-empty-t">Nothing matches these filters.</p>
+        <p className="af-cr-empty-t">{m.noMatch}</p>
         <p className="af-cr-empty-b">
-          No finished season fits this combination of league, platform, sport and seasons. Widen the filter to see the rest
-          of your career.
+          {m.noMatchWhy}
         </p>
         <Link
           href={careerHref({ platform: null, sport: null, league: null, fromSeason: null, toSeason: null })}
           className="af-cr-btn af-cr-btn--primary"
         >
-          Clear filters
+          {m.clearFilters}
         </Link>
       </div>
     )
   }
   return (
     <div className="af-cr-empty">
-      <p className="af-cr-empty-t">No completed seasons yet.</p>
+      <p className="af-cr-empty-t">{m.empty}</p>
       <p className="af-cr-empty-b">
-        This page is built from finished seasons. You have {data.activeLeagues.length}{' '}
-        {data.activeLeagues.length === 1 ? 'league' : 'leagues'} in progress — once they finish, your record, rings and
-        career arc land here. Nothing is shown until then rather than a page of zeroes.
+        {m.emptyWhy(data.activeLeagues.length)}
       </p>
       <Link href="/import?returnTo=%2Fcore%2Fcareer" className="af-cr-btn af-cr-btn--primary">
-        Import past seasons
+        {m.importPast}
       </Link>
       <CareerLive data={data} awards={[]} />
     </div>
@@ -804,10 +816,11 @@ function CareerLive({ data, awards }: { data: CareerData; awards: CareerAward[] 
    * would read as "your record in this league" when it is not filtered by league at all.
    */
   const record = useContext(DecisionRecordContext)
+  const { language } = useOptionalLanguage()
   return (
     <div className="af-crl-pair">
-      <LegacyStakes data={buildLegacyStakes(data, awards)} />
-      <CareerAskChimmy prompts={careerChimmyPrompts(data)} />
+      <LegacyStakes data={buildLegacyStakes(data, awards, language)} />
+      <CareerAskChimmy prompts={careerChimmyPrompts(data, language)} />
       {record !== undefined && isUnfiltered(data.filter) ? <DecisionRecordCard record={record} /> : null}
     </div>
   )
@@ -828,6 +841,8 @@ function CareerOverview({
 }) {
   const { prestige, legacy, titles, activeLeagues, leagueCounts, currentSeason } = data
   const openSlot = activeLeagues[0] ?? null
+  const m = useMessages(careerOverviewMessages)
+  const { language } = useOptionalLanguage()
   const leagueHref = (key: string) => careerHref({ ...data.filter, league: key })
   const mm = useMessages(careerMoreMessages)
 
@@ -868,15 +883,13 @@ function CareerOverview({
           <section className="af-c13-card">
             <div className="af-cr-sechead">
               <h2 className="af-cr-sectitle">
-                THE SHELF · {data.championships}{' '}
-                {data.championships === 1 ? 'CHAMPIONSHIP' : 'CHAMPIONSHIPS'}
+                {m.shelf} · {m.championships(data.championships)}
               </h2>
-              <span className="af-cr-sechint">Every ring links to the league it was won in</span>
+              <span className="af-cr-sechint">{m.shelfHint}</span>
             </div>
             {titles.length === 0 ? (
               <p className="af-c13-none">
-                {nf(data.leaguesPlayed)} completed league-seasons and no title so far. The shelf
-                fills the first time you win one.
+                {m.shelfEmpty(nf(data.leaguesPlayed))}
               </p>
             ) : (
               <div className="af-cr-shelf">
@@ -898,26 +911,26 @@ function CareerOverview({
                       {t.record ? <p className="af-cr-ring-detail">{t.record}</p> : null}
                     </div>
                     {t.settingsLabel ? (
-                      <span className="af-cr-ring-set">{t.settingsLabel}</span>
+                      <span className="af-cr-ring-set">{careerSettingsText(t.settingsLabel, language)}</span>
                     ) : null}
                   </div>
                 ))}
                 <div className="af-cr-slot">
                   <span className="af-cr-slot-l">
-                    OPEN SLOT{currentSeason ? ` · ${currentSeason}` : ''}
+                    {m.openSlot}{currentSeason ? ` · ${currentSeason}` : ''}
                   </span>
                   {openSlot ? (
                     <>
                       <p className="af-cr-slot-h">{openSlot.leagueName}</p>
                       <p className="af-cr-slot-p">
                         {openSlot.record
-                          ? `${openSlot.record} this season`
-                          : 'Season has not started'}
-                        {leagueCounts.active > 1 ? ` · ${leagueCounts.active} leagues live` : ''}
+                          ? m.thisSeason(openSlot.record)
+                          : m.notStarted}
+                        {leagueCounts.active > 1 ? ` · ${m.leaguesLive(leagueCounts.active)}` : ''}
                       </p>
                     </>
                   ) : (
-                    <p className="af-cr-slot-p">No leagues in progress this season.</p>
+                    <p className="af-cr-slot-p">{m.noLeagues}</p>
                   )}
                 </div>
               </div>
@@ -927,8 +940,8 @@ function CareerOverview({
         <div className="af-c13-col">
           <section className="af-c13-card">
             <p className="af-c13-head">
-              AF rank <TopicTip topic="careerXp" />
-              {data.level != null ? <span className="sp">LEVEL {data.level} OF 25</span> : null}
+              {m.afRank} <TopicTip topic="careerXp" />
+              {data.level != null ? <span className="sp">{m.levelOf(data.level)}</span> : null}
             </p>
             {data.level != null ? (
               <>
@@ -949,11 +962,11 @@ function CareerOverview({
                 {data.xp ? <CareerXpLine xp={data.xp.total} toNext={data.xp.toNext} next={data.nextLevelName} /> : null}
               </>
             ) : (
-              <p className="af-c13-none">Your career has not been ranked yet.</p>
+              <p className="af-c13-none">{m.notRanked}</p>
             )}
             <p style={{ marginTop: 12 }}>
               <Link className="af-cr-xplink" href="/core/rankings">
-                Rankings →
+                {m.rankings}
               </Link>
             </p>
           </section>
@@ -968,7 +981,7 @@ function CareerOverview({
             {prestige ? (
               <section className="af-c13-card">
                 <p className="af-c13-head">
-                  GM prestige
+                  {m.prestige}
                   <span className="sp" />
                   <TopicTip topic="careerPrestige" />
                 </p>
@@ -977,11 +990,11 @@ function CareerOverview({
                 </div>
                 {prestige.components.map((c) => (
                   <div key={c.key} className="af-c13-row">
-                    <span>{c.label}</span>
+                    <span>{m[`prestige_${c.key}`]}</span>
                     <span className="af-c13-track">
                       <i style={{ width: `${c.ratio * 100}%`, background: componentTone(c) }} />
                     </span>
-                    <span className="v">{c.saturated ? 'MAXED' : c.display}</span>
+                    <span className="v">{c.saturated ? m.maxed : c.display}</span>
                   </div>
                 ))}
               </section>
@@ -998,10 +1011,10 @@ function CareerOverview({
             {/* 6 — progression, one metric at a time. Rank lives on the Progress tab. */}
             <section className="af-c13-card">
               <p className="af-c13-head">
-                Career progression
+                {m.progression}
                 <span className="sp">
                   <Link className="af-cr-xplink" href={careerHref(data.filter, { view: 'progress' })}>
-                    With rank →
+                    {m.withRank}
                   </Link>
                 </span>
               </p>
@@ -1011,7 +1024,7 @@ function CareerOverview({
             {legacy ? (
               <section className="af-c13-card">
                 <p className="af-c13-head">
-                  Legacy score
+                  {m.legacy}
                   <span className="sp" />
                   <span className="af-c13-big warn" style={{ fontSize: 26 }}>
                     {legacy.total}
@@ -1030,7 +1043,7 @@ function CareerOverview({
                   {legacy.dimensions.map((d) => (
                     <div key={d.key} className="af-c13-ldim">
                       <p className="af-c13-ldimhead">
-                        {d.label}
+                        {m[`dim_${d.key}` as keyof typeof m] as string}
                         <b>{d.score}</b>
                       </p>
                       <span className="af-c13-track" style={{ display: 'block', marginTop: 7 }}>
@@ -1045,19 +1058,16 @@ function CareerOverview({
                   {legacy.unavailable.map((label) => (
                     <div key={label} className="af-c13-ldim af-c13-ldim--none">
                       <p className="af-c13-ldimhead">
-                        {label}
+                        {dimensionName(label, m)}
                         <b>—</b>
                       </p>
                       <span className="af-c13-track" style={{ display: 'block', marginTop: 7 }} />
-                      <p className="af-c13-ldimmeta">NOT MEASURED</p>
+                      <p className="af-c13-ldimmeta">{m.notMeasured}</p>
                     </div>
                   ))}
                 </div>
                 <p className="af-c13-note">
-                  The legacy score has six dimensions. Rivalry needs head-to-head results against a named
-                  manager and awards needs an awards record; an imported season carries a record,
-                  not an opponent ledger. Both are shown unweighted rather than scored zero, and the
-                  four above are re-normalised across what can be scored.
+                  {m.legacyNote}
                 </p>
               </section>
             ) : null}
@@ -1070,16 +1080,15 @@ function CareerOverview({
             <CoverageSummaryCard data={data} href={careerHref(data.filter, { view: 'coverage' })} />
             <section className="af-c13-card">
               <p className="af-c13-head">
-                Record book
+                {m.recordBook}
                 <span className="sp">
                   <Link className="af-cr-xplink" href={careerHref(data.filter, { view: 'records' })}>
-                    Open →
+                    {m.open}
                   </Link>
                 </span>
               </p>
               <p className="af-c13-note" style={{ marginTop: 0 }}>
-                Highest scores, streaks, best seasons, biggest trades, best drafts and your rivalry ledger — each record
-                names the week, league and season it came from.
+                {m.recordBookNote}
               </p>
             </section>
           </div>

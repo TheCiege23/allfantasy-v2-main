@@ -1,3 +1,5 @@
+import { messagesFor } from '@/lib/i18n/messages'
+import { weeklyStoryMessages } from './messages/weeklyStory'
 import type { WeekAllData } from './weekAll'
 
 /**
@@ -74,7 +76,8 @@ export function buildWeeklyStory(input: {
   topScorer: StoryTopScorer | null
   awards: readonly StoryAward[]
   upsets: readonly StoryUpset[]
-}): WeeklyStory | null {
+}, language = 'en'): WeeklyStory | null {
+  const m = messagesFor(weeklyStoryMessages, language)
   const week = input.lastWeek
   if (!week || week.season == null || week.week == null) return null
 
@@ -138,12 +141,12 @@ export function buildWeeklyStory(input: {
     kind: 'next',
     key: 'next',
     actions: [
-      { label: 'Set this week’s lineups', href: '/core/my-team' },
-      { label: 'Work the waiver wire', href: '/core/waivers' },
+      { label: m.actionLineups, href: '/core/my-team' },
+      { label: m.actionFreeAgents, href: '/core/waivers' },
     ],
     ask: closest
-      ? `Last week I went ${recordText(wins.length, losses.length, ties)} and lost ${closest.leagueName} by ${closest.margin}. What should I change this week?`
-      : `Last week I went ${recordText(wins.length, losses.length, ties)} across my leagues. What should I focus on this week?`,
+      ? m.closestAsk(recordText(wins.length, losses.length, ties), closest.leagueName, closest.margin)
+      : m.weekAsk(recordText(wins.length, losses.length, ties)),
   })
 
   return {
@@ -151,28 +154,31 @@ export function buildWeeklyStory(input: {
     season,
     week: wk,
     cards,
-    templateHeadline: templateHeadline({ wins, losses, ties }),
+    templateHeadline: templateHeadline({ wins, losses, ties }, m),
   }
 }
 
 /** The cover line with no model involved — also the fallback whenever Chimmy's line is refused. */
-function templateHeadline(input: { wins: readonly StoryResult[]; losses: readonly StoryResult[]; ties: number }): string {
+function templateHeadline(
+  input: { wins: readonly StoryResult[]; losses: readonly StoryResult[]; ties: number },
+  m: typeof weeklyStoryMessages.en,
+): string {
   const w = input.wins.length
   const l = input.losses.length
   const record = recordText(w, l, input.ties)
   const best = [...input.wins].sort((a, b) => b.margin - a.margin)[0]
   const closest = [...input.losses].sort((a, b) => a.margin - b.margin)[0]
   if (w + l + input.ties === 1) {
-    if (best) return `A win in ${best.leagueName}, by ${best.margin}.`
-    if (closest) return `A loss in ${closest.leagueName}, by ${closest.margin}. Next week.`
-    return 'A tie. Nobody blinked.'
+    if (best) return m.headOnlyWin(best.leagueName, best.margin)
+    if (closest) return m.headOnlyLoss(closest.leagueName, closest.margin)
+    return m.headOnlyTie
   }
-  if (l === 0 && w > 0) return `A perfect ${record} week. ${best!.leagueName} led the way, by ${best!.margin}.`
-  if (w === 0 && l > 0) return `A ${record} week. ${closest!.leagueName} came closest, by ${closest!.margin}.`
+  if (l === 0 && w > 0) return m.headPerfect(record, best!.leagueName, best!.margin)
+  if (w === 0 && l > 0) return m.headWinless(record, closest!.leagueName, closest!.margin)
   // A split week leads with the story, not the record — the cover already prints it in 100px type.
-  if (w > l) return `${best!.leagueName} set the tone, by ${best!.margin}.`
-  if (l > w) return `${closest!.leagueName} got away, by just ${closest!.margin}.`
-  return `Dead even. ${best ? `${best.leagueName} was the high point.` : ''}`.trim()
+  if (w > l) return m.headWinning(best!.leagueName, best!.margin)
+  if (l > w) return m.headLosing(closest!.leagueName, closest!.margin)
+  return `${m.headEven} ${best ? m.headHighPoint(best.leagueName) : ''}`.trim()
 }
 
 /** The facts Chimmy may use, as the prompt states them and as the validator checks them. */
@@ -202,12 +208,15 @@ export function headlineFacts(story: WeeklyStory): { lines: string[]; numbers: S
   return { lines, numbers: new Set(nums.filter(Number.isFinite).map((n) => String(round1(n)))) }
 }
 
-export function headlinePrompt(story: WeeklyStory): string {
+/** The rules and facts stay in English for the model; `language` is what it must WRITE in. */
+export function headlinePrompt(story: WeeklyStory, language = 'en'): string {
+  const { writeIn } = messagesFor(weeklyStoryMessages, language)
   const { lines } = headlineFacts(story)
   return [
     'You are Chimmy, the AllFantasy assistant. Write ONE headline for this manager\'s weekly recap story.',
     'Rules: at most 110 characters; second person ("you"); playful but kind about losses; no hashtags, no emoji, no quotation marks;',
     'use ONLY the facts below — every number you write must appear in them exactly; never invent a score, a name or a ranking.',
+    ...(writeIn ? [writeIn] : []),
     '',
     'FACTS',
     ...lines.map((l) => `- ${l}`),

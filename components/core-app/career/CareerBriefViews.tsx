@@ -1,15 +1,21 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { careerHref, type BestSeason, type CareerData, type CareerSeasonRow } from '@/lib/core-app/careerModel'
-import { TIER_LABEL, type CareerAward } from '@/lib/core-app/careerAwards'
-import { TIMELINE_KINDS, TIMELINE_KIND_LABEL, type CareerTimeline } from '@/lib/core-app/careerTimeline'
-import { RECORD_SECTIONS, type CareerRecord } from '@/lib/core-app/careerRecordBook'
+import { awardInitials, tierLabel, type CareerAward } from '@/lib/core-app/careerAwards'
+import { finalsNoteText } from '@/lib/core-app/careerFinals'
+import { careerBriefMessages } from '@/lib/core-app/messages/careerBriefs'
+import { TIMELINE_KINDS, timelineKindLabel, type CareerTimeline } from '@/lib/core-app/careerTimeline'
+import { recordSections, type CareerRecord } from '@/lib/core-app/careerRecordBook'
 import type { CareerPeers } from '@/lib/core-app/careerPeers'
 import type { CareerCoverageExtras, CareerRecordBook } from '@/lib/core-app/careerScreen'
 import { platformLabel } from '@/lib/core-app/rankingsEngine'
+import { scoringFormatText } from '@/lib/core-app/scoringFormatText'
 import { CareerProgressChart } from './CareerProgressChart'
 import { TopicTip } from '@/components/core-app/TopicTip'
 import { getAppIntlLocale } from '@/lib/i18n/appLocale'
+import { getIntlLocale } from '@/lib/i18n/constants'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
 
 /**
  * The career brief's views. Every one renders absence as absence: an empty
@@ -23,37 +29,38 @@ const pct = (n: number | null) => (n == null ? '—' : `${(Math.round(n * 1000) 
 /* ── 1. accomplishments first ───────────────────────────────────────────── */
 
 export function AccomplishmentStrip({ data }: { data: CareerData }) {
+  const m = useMessages(careerBriefMessages)
   const a = data.accomplishments
   const tiles: Array<{ k: string; label: string; value: string; tone?: string; note?: string; muted?: boolean; tip?: ReactNode }> = [
-    { k: 'titles', label: 'Championships', value: nf(a.championships), tone: 'warn' },
+    { k: 'titles', label: m.championships, value: nf(a.championships), tone: 'warn' },
     {
       k: 'finals',
-      label: 'Finals',
-      value: a.finals == null ? 'Not recorded' : nf(a.finals),
+      label: m.finals,
+      value: a.finals == null ? m.notRecorded : nf(a.finals),
       muted: a.finals == null,
-      note: a.finals == null ? 'No stored playoff bracket to check' : `${nf(a.championships)} won · ${nf(a.finalsLost)} lost`,
+      note: a.finals == null ? m.noBracket : m.finalsWonLost(nf(a.championships), nf(a.finalsLost)),
       tip: <TopicTip topic="careerFinals" />,
     },
     {
       k: 'playoffs',
-      label: 'Playoff berths',
+      label: m.playoffBerths,
       value: nf(a.playoffAppearances),
       tone: 'good',
-      note: a.playoffRate != null ? `${pct(a.playoffRate)} of ${nf(a.playoffKnown)} with a known cut` : 'No league recorded its playoff cut',
+      note: a.playoffRate != null ? m.berthRate(pct(a.playoffRate), nf(a.playoffKnown)) : m.noCut,
     },
-    { k: 'win', label: 'Win %', value: pct(a.winRate), tone: 'good', note: a.record ? `${a.record} regular season` : 'No games on record' },
+    { k: 'win', label: m.winPct, value: pct(a.winRate), tone: 'good', note: a.record ? m.regularSeason(a.record) : m.noGames },
     {
       k: 'year',
-      label: 'Best year',
+      label: m.bestYear,
       value: a.bestYear ? String(a.bestYear.season) : '—',
       note: a.bestYear
-        ? `${pct(a.bestYear.winRate)} · ${a.bestYear.record}${a.bestYear.championships ? ` · ${a.bestYear.championships} ${a.bestYear.championships === 1 ? 'title' : 'titles'}` : ''}`
-        : 'Needs a year with 10+ games',
+        ? `${pct(a.bestYear.winRate)} · ${a.bestYear.record}${a.bestYear.championships ? ` · ${m.titles(a.bestYear.championships)}` : ''}`
+        : m.needsGames,
       muted: !a.bestYear,
     },
   ]
   return (
-    <section className="af-crx-acc" aria-label="Accomplishments">
+    <section className="af-crx-acc" aria-label={m.accomplishments}>
       {tiles.map((t) => (
         <div key={t.k} className="af-crx-acc-tile" data-muted={t.muted ? '' : undefined}>
           <span className="af-crx-acc-l">
@@ -69,10 +76,11 @@ export function AccomplishmentStrip({ data }: { data: CareerData }) {
 }
 
 export function BestSeasons({ seasons, filterHref }: { seasons: BestSeason[]; filterHref: (key: string) => string }) {
+  const m = useMessages(careerBriefMessages)
   if (seasons.length === 0) return null
   return (
-    <section className="af-crx-best" aria-label="Best seasons">
-      <p className="af-c13-head">Best seasons</p>
+    <section className="af-crx-best" aria-label={m.bestSeasons}>
+      <p className="af-c13-head">{m.bestSeasons}</p>
       <ol className="af-crx-best-list">
         {seasons.map((b, i) => (
           <li key={`${b.season}-${b.leagueKey}`} className="af-crx-best-card" data-champion={b.champion ? '' : undefined}>
@@ -80,14 +88,14 @@ export function BestSeasons({ seasons, filterHref }: { seasons: BestSeason[]; fi
             <div className="af-crx-best-body">
               <span className="af-crx-best-year">
                 {b.season}
-                {b.champion ? ' · CHAMPION' : b.madePlayoffs ? ' · PLAYOFFS' : ''}
+                {b.champion ? ` · ${m.championTag}` : b.madePlayoffs ? ` · ${m.playoffsTag}` : ''}
               </span>
               <Link className="af-crx-best-name" href={filterHref(b.leagueKey)}>
                 {b.leagueName}
               </Link>
               <span className="af-crx-best-meta">
                 {b.record} · {pct(b.winRate)}
-                {b.pointsPerGame != null ? ` · ${b.pointsPerGame.toFixed(1)} ppg` : ''}
+                {b.pointsPerGame != null ? ` · ${m.ppg(b.pointsPerGame.toFixed(1))}` : ''}
               </span>
             </div>
           </li>
@@ -100,25 +108,28 @@ export function BestSeasons({ seasons, filterHref }: { seasons: BestSeason[]; fi
 /* ── 8. awards ──────────────────────────────────────────────────────────── */
 
 export function AwardBadge({ award, compact }: { award: CareerAward; compact?: boolean }) {
+  const m = useMessages(careerBriefMessages)
+  const { language } = useOptionalLanguage()
   return (
     <div className="af-crx-award" data-tier={award.tier} data-compact={compact ? '' : undefined}>
       <span className="af-crx-award-medal" aria-hidden="true">
-        {award.name
-          .split(' ')
-          .map((w) => w[0])
-          .join('')
-          .slice(0, 2)}
+        {awardInitials(award.name)}
       </span>
       <div className="af-crx-award-body">
         <span className="af-crx-award-tier">
-          {TIER_LABEL[award.tier]} · {award.earnedSeason}
+          {tierLabel(award.tier, language)} · {award.earnedSeason}
         </span>
         <b className="af-crx-award-name">{award.name}</b>
         <span className="af-crx-award-ev">{award.evidence}</span>
         {!compact && award.next ? (
           <span className="af-crx-award-next">
-            {nf(award.next.remaining)} more {award.next.remaining === 1 ? award.unitOne : award.unit} for{' '}
-            {TIER_LABEL[award.next.tier]}
+            {m.moreFor(
+              award.next.remaining,
+              nf(award.next.remaining),
+              award.unitOne,
+              award.unit,
+              tierLabel(award.next.tier, language),
+            )}
           </span>
         ) : null}
       </div>
@@ -127,20 +138,20 @@ export function AwardBadge({ award, compact }: { award: CareerAward; compact?: b
 }
 
 export function AwardsPreview({ awards, href }: { awards: CareerAward[]; href: string }) {
+  const m = useMessages(careerBriefMessages)
   return (
     <section className="af-c13-card">
       <p className="af-c13-head">
-        Awards
+        {m.awards}
         <span className="sp">
           <Link className="af-cr-xplink" href={href}>
-            All {awards.length} →
+            {m.allAwards(awards.length)}
           </Link>
         </span>
       </p>
       {awards.length === 0 ? (
         <p className="af-c13-none">
-          No award earned yet. Awards are thresholds on your recorded results — a first title, five
-          playoff berths, ten trades — and appear the moment a finished season crosses one.
+          {m.noAwardYet}
         </p>
       ) : (
         <div className="af-crx-award-stack">
@@ -154,14 +165,15 @@ export function AwardsPreview({ awards, href }: { awards: CareerAward[]; href: s
 }
 
 export function AwardsView({ awards, isEmpty }: { awards: CareerAward[]; isEmpty: boolean }) {
+  const m = useMessages(careerBriefMessages)
   if (awards.length === 0) {
     return (
       <div className="af-cr-empty">
-        <p className="af-cr-empty-t">No awards yet.</p>
+        <p className="af-cr-empty-t">{m.noAwards}</p>
         <p className="af-cr-empty-b">
           {isEmpty
-            ? 'Awards are earned from finished seasons, and none are on file for this view.'
-            : 'Nothing in these seasons crosses an award threshold yet. Every award is a count of something recorded — titles, berths, trades, wins — never an estimate.'}
+            ? m.noAwardsNoSeasons
+            : m.noAwardsYetWhy}
         </p>
       </div>
     )
@@ -169,10 +181,9 @@ export function AwardsView({ awards, isEmpty }: { awards: CareerAward[]; isEmpty
   return (
     <div className="af-crx-stack">
       <p className="af-crx-lede">
-        {awards.length} {awards.length === 1 ? 'award' : 'awards'} earned. Each one is a threshold on your recorded
-        results, dated to the season you crossed it. Share any of them as an image, or{' '}
+        {m.awardsLede(awards.length)}
         <a href="/api/share/career-card?design=awards" target="_blank" rel="noreferrer">
-          the whole cabinet
+          {m.wholeCabinet}
         </a>
         .
       </p>
@@ -187,7 +198,7 @@ export function AwardsView({ awards, isEmpty }: { awards: CareerAward[]; isEmpty
               target="_blank"
               rel="noreferrer"
             >
-              Share image →
+              {m.shareImage}
             </a>
           </li>
         ))}
@@ -207,11 +218,12 @@ export function AwardsView({ awards, isEmpty }: { awards: CareerAward[]; isEmpty
 const TIMELINE_OPEN_YEARS = 3
 
 function TimelineFold({ fold, count, children }: { fold: boolean; count: number; children: ReactNode }) {
+  const m = useMessages(careerBriefMessages)
   if (!fold) return <>{children}</>
   return (
     <details className="af-crx-tl-fold">
       <summary>
-        Show {count} {count === 1 ? 'event' : 'events'}
+        {m.showEvents(count)}
       </summary>
       {children}
     </details>
@@ -219,32 +231,34 @@ function TimelineFold({ fold, count, children }: { fold: boolean; count: number;
 }
 
 export function TimelineView({ timeline, data }: { timeline: CareerTimeline | null; data: CareerData }) {
+  const m = useMessages(careerBriefMessages)
+  const { language } = useOptionalLanguage()
   if (!timeline) {
     return (
       <div className="af-cr-empty">
-        <p className="af-cr-empty-t">We could not build your timeline just now.</p>
-        <p className="af-cr-empty-b">This is a read failure on our side, not an empty career.</p>
+        <p className="af-cr-empty-t">{m.timelineFailed}</p>
+        <p className="af-cr-empty-b">{m.timelineFailedWhy}</p>
       </div>
     )
   }
   const kindHref = (k: string | null) => careerHref(data.filter, { view: 'timeline', kind: k })
   return (
     <div className="af-crx-stack">
-      <div className="af-cr-filter" role="group" aria-label="Event type">
+      <div className="af-cr-filter" role="group" aria-label={m.eventType}>
         <Link className="af-cr-filter-opt" aria-current={timeline.kind == null ? 'true' : undefined} href={kindHref(null)}>
-          Everything
+          {m.everything}
         </Link>
         {TIMELINE_KINDS.map((k) => (
           <Link key={k} className="af-cr-filter-opt" aria-current={timeline.kind === k ? 'true' : undefined} href={kindHref(k)}>
-            {TIMELINE_KIND_LABEL[k]} · {nf(timeline.counts[k])}
+            {timelineKindLabel(k, language)} · {nf(timeline.counts[k])}
           </Link>
         ))}
       </div>
       {timeline.seasons.length === 0 ? (
         <p className="af-c13-none">
           {timeline.kind
-            ? `No ${TIMELINE_KIND_LABEL[timeline.kind].toLowerCase()} on file for this view.`
-            : 'Nothing on file for this view yet.'}
+            ? m.noneOfKind(timelineKindLabel(timeline.kind, language))
+            : m.nothingYet}
         </p>
       ) : (
         <ol className="af-crx-tl">
@@ -253,13 +267,13 @@ export function TimelineView({ timeline, data }: { timeline: CareerTimeline | nu
               <div className="af-crx-tl-year">
                 <b>{s.season}</b>
                 {s.record ? <span>{s.record}</span> : null}
-                {s.titles ? <span className="warn">{s.titles === 1 ? '1 title' : `${s.titles} titles`}</span> : null}
+                {s.titles ? <span className="warn">{m.titles(s.titles)}</span> : null}
               </div>
               <TimelineFold fold={!timeline.kind && i >= TIMELINE_OPEN_YEARS} count={s.events.length}>
               <ul className="af-crx-tl-events">
                 {s.events.map((e) => (
                   <li key={e.key} className="af-crx-tl-event" data-kind={e.kind} data-tone={e.tone}>
-                    <span className="af-crx-tl-kind">{TIMELINE_KIND_LABEL[e.kind]}</span>
+                    <span className="af-crx-tl-kind">{timelineKindLabel(e.kind, language)}</span>
                     <div className="af-crx-tl-body">
                       <p className="af-crx-tl-title">
                         {e.key.startsWith('trade:more:') ? (
@@ -276,7 +290,7 @@ export function TimelineView({ timeline, data }: { timeline: CareerTimeline | nu
                         )}
                         {e.date ? (
                           <time dateTime={e.date} className="af-crx-tl-date">
-                            {new Date(e.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}
+                            {new Date(e.date).toLocaleDateString(getIntlLocale(language), { month: 'short', day: 'numeric', timeZone: 'UTC' })}
                           </time>
                         ) : null}
                       </p>
@@ -284,13 +298,13 @@ export function TimelineView({ timeline, data }: { timeline: CareerTimeline | nu
                       {e.items && e.items.length > 0 ? (
                         <details className="af-crx-tl-more">
                           <summary>
-                            {e.items.length + (e.more ?? 0)} {e.items.length + (e.more ?? 0) === 1 ? 'entry' : 'entries'}
+                            {m.entries(e.items.length + (e.more ?? 0))}
                           </summary>
                           <ul>
                             {e.items.map((it) => (
                               <li key={it}>{it}</li>
                             ))}
-                            {e.more ? <li className="af-crx-muted">and {e.more} more</li> : null}
+                            {e.more ? <li className="af-crx-muted">{m.andMore(e.more)}</li> : null}
                           </ul>
                         </details>
                       ) : null}
@@ -315,13 +329,14 @@ export function TimelineView({ timeline, data }: { timeline: CareerTimeline | nu
 /* ── 6. progress ────────────────────────────────────────────────────────── */
 
 export function ProgressView({ data, peers }: { data: CareerData; peers: CareerPeers | null }) {
+  const m = useMessages(careerBriefMessages)
   if (data.seasons.length === 0) {
-    return <p className="af-c13-none">No finished seasons in this view, so there is no progression to draw.</p>
+    return <p className="af-c13-none">{m.noProgress}</p>
   }
   return (
     <div className="af-crx-stack">
       <section className="af-c13-card">
-        <p className="af-c13-head">Career progression · {data.firstSeason}–{data.lastSeason}</p>
+        <p className="af-c13-head">{m.progression} · {data.firstSeason}–{data.lastSeason}</p>
         <CareerProgressChart seasons={data.seasons} rank={peers ? peers.rankBySeason : []} />
       </section>
       <SeasonTable seasons={data.seasons} />
@@ -330,21 +345,22 @@ export function ProgressView({ data, peers }: { data: CareerData; peers: CareerP
 }
 
 export function SeasonTable({ seasons }: { seasons: CareerSeasonRow[] }) {
+  const m = useMessages(careerBriefMessages)
   const rows = [...seasons].sort((a, b) => b.season - a.season)
   return (
     <div className="af-crx-tablewrap">
       <table className="af-crx-table">
-        <caption>Every season, most recent first</caption>
+        <caption>{m.seasonTable}</caption>
         <thead>
           <tr>
-            <th scope="col">Season</th>
-            <th scope="col">Leagues</th>
-            <th scope="col">Record</th>
-            <th scope="col">Win %</th>
-            <th scope="col">Pts / g</th>
-            <th scope="col">Playoffs</th>
-            <th scope="col">Titles</th>
-            <th scope="col">Best league</th>
+            <th scope="col">{m.colSeason}</th>
+            <th scope="col">{m.colLeagues}</th>
+            <th scope="col">{m.colRecord}</th>
+            <th scope="col">{m.colWinPct}</th>
+            <th scope="col">{m.colPointsGame}</th>
+            <th scope="col">{m.colPlayoffs}</th>
+            <th scope="col">{m.colTitles}</th>
+            <th scope="col">{m.colBestLeague}</th>
           </tr>
         </thead>
         <tbody>
@@ -361,7 +377,7 @@ export function SeasonTable({ seasons }: { seasons: CareerSeasonRow[] }) {
               <td>{s.playoffKnownCount ? `${s.playoffAppearances} / ${s.playoffKnownCount}` : '—'}</td>
               <td className={s.championships ? 'warn' : undefined}>{s.championships || '—'}</td>
               <td className="af-crx-table-name">
-                {s.best ? `${s.best.leagueName} (${s.best.record}${s.best.champion ? ', champion' : ''})` : '—'}
+                {s.best ? `${s.best.leagueName} (${s.best.record}${s.best.champion ? `, ${m.championWord}` : ''})` : '—'}
               </td>
             </tr>
           ))}
@@ -374,13 +390,14 @@ export function SeasonTable({ seasons }: { seasons: CareerSeasonRow[] }) {
 /* ── 10. mobile story ───────────────────────────────────────────────────── */
 
 export function SeasonStoryRail({ data }: { data: CareerData }) {
+  const m = useMessages(careerBriefMessages)
   const seasons = [...data.seasons].sort((a, b) => b.season - a.season)
   if (seasons.length === 0) return null
   return (
-    <section className="af-crx-story" aria-label="Season stories — swipe for earlier seasons">
+    <section className="af-crx-story" aria-label={m.storyLabel}>
       <div className="af-crx-story-head">
-        <h2 className="af-crm-cardtitle">SEASON BY SEASON</h2>
-        <span className="af-crx-muted">swipe →</span>
+        <h2 className="af-crm-cardtitle">{m.storyTitle}</h2>
+        <span className="af-crx-muted">{m.swipe}</span>
       </div>
       <ol className="af-crx-story-rail">
         {seasons.map((s) => (
@@ -390,26 +407,26 @@ export function SeasonStoryRail({ data }: { data: CareerData }) {
               {s.wins}-{s.losses}
               {s.ties ? `-${s.ties}` : ''}
             </b>
-            <span className="af-crx-story-rate">{pct(s.winRate)} win rate</span>
+            <span className="af-crx-story-rate">{m.winRateOf(pct(s.winRate))}</span>
             <ul className="af-crx-story-facts">
               <li>
-                {s.leagueCount} {s.leagueCount === 1 ? 'league' : 'leagues'} finished
+                {m.leaguesFinished(s.leagueCount)}
               </li>
-              {s.championships ? <li className="warn">{s.championships === 1 ? '1 championship' : `${s.championships} championships`}</li> : null}
+              {s.championships ? <li className="warn">{m.championshipCount(s.championships)}</li> : null}
               {s.playoffKnownCount ? (
                 <li>
-                  {s.playoffAppearances} of {s.playoffKnownCount} made the playoffs
+                  {m.madePlayoffs(s.playoffAppearances, s.playoffKnownCount)}
                 </li>
               ) : null}
-              {s.pointsPerGame != null ? <li>{s.pointsPerGame.toFixed(1)} points a game</li> : null}
+              {s.pointsPerGame != null ? <li>{m.pointsAGame(s.pointsPerGame.toFixed(1))}</li> : null}
             </ul>
             {s.best ? (
               <p className="af-crx-story-best">
-                Best: {s.best.leagueName} · {s.best.record}
+                {m.bestOf(s.best.leagueName, s.best.record)}
               </p>
             ) : null}
             <Link className="af-crx-story-link" href={careerHref({ ...data.filter, fromSeason: s.season, toSeason: s.season })}>
-              Open {s.season}
+              {m.openSeason(s.season)}
             </Link>
           </li>
         ))}
@@ -418,14 +435,21 @@ export function SeasonStoryRail({ data }: { data: CareerData }) {
   )
 }
 
+/** "Dynasty PPR leagues" is built by careerPeers.ts from the rankings' own type and format names. */
+function cohortLabel(c: CareerPeers['cohorts'][number], m: typeof careerBriefMessages.en, language: string): string {
+  return m.cohortLeagues(scoringFormatText(c.label.replace(/ leagues$/, ''), language))
+}
+
 /* ── 7. peers ───────────────────────────────────────────────────────────── */
 
 export function PeersView({ peers }: { peers: CareerPeers | null }) {
+  const m = useMessages(careerBriefMessages)
+  const { language } = useOptionalLanguage()
   if (!peers) {
     return (
       <div className="af-cr-empty">
-        <p className="af-cr-empty-t">We could not read the comparison just now.</p>
-        <p className="af-cr-empty-b">This is a read failure on our side.</p>
+        <p className="af-cr-empty-t">{m.peersFailed}</p>
+        <p className="af-cr-empty-b">{m.readFailure}</p>
       </div>
     )
   }
@@ -435,65 +459,65 @@ export function PeersView({ peers }: { peers: CareerPeers | null }) {
   const leaguePpg = pts.leagueTeamGames > 0 ? pts.leaguePoints / pts.leagueTeamGames : null
   const rows: Array<{ label: string; you: string; them: string; ahead: boolean | null; note: string }> = [
     {
-      label: 'Win rate',
+      label: m.winRate,
       you: pct(v.winRate),
       them: '50.0%',
       ahead: v.winRate == null ? null : v.winRate >= 0.5,
-      note: `${nf(peers.you.sample.games)} games — every league averages .500 by definition`,
+      note: m.winRateBasis(nf(peers.you.sample.games)),
     },
     {
-      label: 'Championships',
+      label: m.championships,
       you: nf(v.titles.won),
       them: v.titles.completed ? v.titles.expected.toFixed(1) : '—',
       ahead: v.titles.completed ? v.titles.won >= v.titles.expected : null,
       note: v.titles.completed
-        ? `expected from one-in-N odds across ${nf(v.titles.completed)} finished league-seasons`
-        : 'no finished league-season to judge',
+        ? m.titlesBasis(nf(v.titles.completed))
+        : m.noFinishedSeason,
     },
     {
-      label: 'Playoff berths',
+      label: m.playoffBerths,
       you: nf(v.playoffs.made),
       them: v.playoffs.judged ? v.playoffs.expected.toFixed(1) : '—',
       ahead: v.playoffs.judged ? v.playoffs.made >= v.playoffs.expected : null,
       note: v.playoffs.judged
-        ? `expected from each league's own cut across ${nf(v.playoffs.judged)} seasons`
-        : 'no league recorded its playoff cut',
+        ? m.playoffsBasis(nf(v.playoffs.judged))
+        : m.noCutLower,
     },
     {
-      label: 'Points per game',
+      label: m.pointsPerGame,
       you: yourPpg == null ? '—' : yourPpg.toFixed(1),
       them: leaguePpg == null ? '—' : leaguePpg.toFixed(1),
       ahead: yourPpg == null || leaguePpg == null ? null : yourPpg >= leaguePpg,
       note:
         leaguePpg == null
-          ? 'no weekly scores on file for your teams'
-          : `every team in the same ${nf(pts.leagueSeasons)} league-seasons, ${nf(pts.yourGames)} of your games`,
+          ? m.noWeeklyScores
+          : m.pointsBasis(nf(pts.leagueSeasons), nf(pts.yourGames)),
     },
     {
-      label: 'Scoring index',
+      label: m.scoringIndex,
       you: v.scoringIndex == null ? '—' : v.scoringIndex.toFixed(1),
       them: '100.0',
       ahead: v.scoringIndex == null ? null : v.scoringIndex >= 100,
       note:
         v.scoringIndex == null
-          ? 'no season with points has a comparable format group yet'
-          : `vs the average AllFantasy team in the same format, over ${nf(v.pricedGames)} games`,
+          ? m.noFormatGroup
+          : m.scoringBasis(nf(v.pricedGames)),
     },
   ]
   return (
     <div className="af-crx-stack">
       <section className="af-c13-card">
         <p className="af-c13-head">
-          You vs your leagues <TopicTip topic="careerPeersIndex" />
+          {m.vsLeagues} <TopicTip topic="careerPeersIndex" />
         </p>
         <div className="af-crx-tablewrap">
           <table className="af-crx-table">
             <thead>
               <tr>
-                <th scope="col">Measure</th>
-                <th scope="col">You</th>
-                <th scope="col">League expectation</th>
-                <th scope="col">Basis</th>
+                <th scope="col">{m.colMeasure}</th>
+                <th scope="col">{m.colYou}</th>
+                <th scope="col">{m.colExpectation}</th>
+                <th scope="col">{m.colBasis}</th>
               </tr>
             </thead>
             <tbody>
@@ -512,44 +536,43 @@ export function PeersView({ peers }: { peers: CareerPeers | null }) {
 
       <section className="af-c13-card">
         <p className="af-c13-head">
-          You vs managers in your formats
-          <span className="sp">{nf(peers.population)} ranked managers</span>
+          {m.vsManagers}
+          <span className="sp">{m.rankedManagers(peers.population, nf(peers.population))}</span>
         </p>
         {!peers.ranked ? (
           <p className="af-c13-note">
-            Your account has not been ranked yet, so it is compared from your own records without a place on the board.
+            {m.notRanked}
           </p>
         ) : null}
         {peers.cohorts.length === 0 ? (
           <p className="af-c13-none">
-            No format has enough other managers to compare against — a comparison needs at least two others with three or
-            more seasons of results in the same kind of league. With {nf(peers.population)} ranked managers today, most
-            formats do not.
+            {m.noCohort(peers.population, nf(peers.population))}
           </p>
         ) : (
           peers.cohorts.map((c) => (
             <div key={c.key} className="af-crx-cohort">
               <p className="af-crx-cohort-h">
-                <b>{c.label}</b>
+                <b>{cohortLabel(c, m, language)}</b>
                 <span>
-                  {c.rank != null ? `#${c.rank} of ${c.of}` : 'not placed'} · {nf(c.peers)} others · your sample {nf(c.yourSample)}
+                  {c.rank != null ? m.cohortRank(c.rank, c.of) : m.notPlaced} · {m.cohortOthers(c.peers, nf(c.peers))} ·{' '}
+                  {m.cohortSample(nf(c.yourSample))}
                 </span>
               </p>
               <div className="af-crx-tablewrap">
                 <table className="af-crx-table">
                   <thead>
                     <tr>
-                      <th scope="col">Measure</th>
-                      <th scope="col">You</th>
-                      <th scope="col">Peer median</th>
+                      <th scope="col">{m.colMeasure}</th>
+                      <th scope="col">{m.colYou}</th>
+                      <th scope="col">{m.colPeerMedian}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {c.metrics.map((m) => (
-                      <tr key={m.key}>
-                        <th scope="row">{m.label}</th>
-                        <td className={m.ahead == null ? undefined : m.ahead ? 'good' : 'bad'}>{m.youLabel}</td>
-                        <td>{m.medianLabel}</td>
+                    {c.metrics.map((x) => (
+                      <tr key={x.key}>
+                        <th scope="row">{m[`metric_${x.key}`]}</th>
+                        <td className={x.ahead == null ? undefined : x.ahead ? 'good' : 'bad'}>{x.youLabel}</td>
+                        <td>{x.medianLabel}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -559,10 +582,9 @@ export function PeersView({ peers }: { peers: CareerPeers | null }) {
           ))
         )}
         <p className="af-c13-note">
-          Both sides are scored from the rankings ledger, which dates and dedupes a few league-seasons differently from
-          the overview — so a game count here can differ slightly from the record there. Scored with the same engine as{' '}
-          <Link href="/core/rankings">Rankings</Link>, over the same platform, sport and seasons you have filtered to.
-          Adjusted win rate blends in 14 games at .500 so a short record cannot top a long one.
+          {m.peersNoteBefore}
+          <Link href="/core/rankings">{m.rankings}</Link>
+          {m.peersNoteAfter}
         </p>
       </section>
     </div>
@@ -572,11 +594,13 @@ export function PeersView({ peers }: { peers: CareerPeers | null }) {
 /* ── 5. record book ─────────────────────────────────────────────────────── */
 
 export function RecordBookView({ book }: { book: CareerRecordBook | null }) {
+  const m = useMessages(careerBriefMessages)
+  const { language } = useOptionalLanguage()
   if (!book) {
     return (
       <div className="af-cr-empty">
-        <p className="af-cr-empty-t">We could not read your records just now.</p>
-        <p className="af-cr-empty-b">This is a read failure on our side, not a career with nothing in it.</p>
+        <p className="af-cr-empty-t">{m.recordsFailed}</p>
+        <p className="af-cr-empty-b">{m.recordsFailedWhy}</p>
       </div>
     )
   }
@@ -586,29 +610,30 @@ export function RecordBookView({ book }: { book: CareerRecordBook | null }) {
     <div className="af-crx-stack">
       {weekly && weekly.weeksCounted > 0 ? (
         <p className="af-crx-lede">
-          Weekly records come from {nf(weekly.weeksCounted)} played games across {nf(weekly.leaguesCounted)}{' '}
-          {weekly.leaguesCounted === 1 ? 'league' : 'leagues'}
-          {weekly.weeklySeasons.length
-            ? `, ${weekly.weeklySeasons[weekly.weeklySeasons.length - 1].season}–${weekly.weeklySeasons[0].season}`
-            : ''}
-          . Season records reach back to your first imported season.
+          {m.recordsLede(
+            nf(weekly.weeksCounted),
+            weekly.leaguesCounted,
+            nf(weekly.leaguesCounted),
+            weekly.weeklySeasons.length
+              ? `${weekly.weeklySeasons[weekly.weeklySeasons.length - 1].season}–${weekly.weeklySeasons[0].season}`
+              : null,
+          )}
         </p>
       ) : (
         <p className="af-crx-lede">
-          No weekly games are on file for your claimed teams, so the single-week, streak and rivalry records are empty.
-          Season, trade and draft records below come from your imported history.
+          {m.recordsNoWeekly}
         </p>
       )}
-      {RECORD_SECTIONS.map((sec) => {
+      {recordSections(language).map((sec) => {
         const list = all.filter((r) => r.section === sec.key)
-        const missing = book.missing.filter((m) => m.section === sec.key)
+        const missing = book.missing.filter((x) => x.section === sec.key)
         if (list.length === 0 && missing.length === 0) {
           return (
             <section key={sec.key} className="af-crx-rsec" aria-labelledby={`af-rsec-${sec.key}`}>
               <h3 id={`af-rsec-${sec.key}`} className="af-crx-rsec-h">
                 {sec.label}
               </h3>
-              <p className="af-c13-none">{EMPTY_SECTION[sec.key]}</p>
+              <p className="af-c13-none">{m[`empty_${sec.key}`]}</p>
             </section>
           )
         }
@@ -630,15 +655,15 @@ export function RecordBookView({ book }: { book: CareerRecordBook | null }) {
                 ))}
               </ul>
             ) : null}
-            {missing.map((m) => (
-              <p key={m.label} className="af-c13-note">
-                <b>{m.label}</b> is not here: {m.reason}.
+            {missing.map((x) => (
+              <p key={x.label} className="af-c13-note">
+                <b>{x.label}</b>
+                {m.notHere(x.reason)}
               </p>
             ))}
             {sec.key === 'trades' && book.ungradedLeagues > 0 ? (
               <p className="af-c13-note">
-                {nf(book.ungradedLeagues)} of your Sleeper leagues have not had their trades graded yet, so their trades
-                count toward volume but not toward best and worst.
+                {m.ungradedTrades(book.ungradedLeagues, nf(book.ungradedLeagues))}
               </p>
             ) : null}
           </section>
@@ -647,17 +672,17 @@ export function RecordBookView({ book }: { book: CareerRecordBook | null }) {
       {weekly && weekly.rivals.length > 0 ? (
         <section className="af-crx-rsec" aria-labelledby="af-rsec-rivals">
           <h3 id="af-rsec-rivals" className="af-crx-rsec-h">
-            Rivalry ledger
+            {m.rivalryLedger}
           </h3>
           <div className="af-crx-tablewrap">
             <table className="af-crx-table">
               <thead>
                 <tr>
-                  <th scope="col">Opponent</th>
-                  <th scope="col">Meetings</th>
-                  <th scope="col">Record</th>
-                  <th scope="col">Points</th>
-                  <th scope="col">Where</th>
+                  <th scope="col">{m.colOpponent}</th>
+                  <th scope="col">{m.colMeetings}</th>
+                  <th scope="col">{m.colRecord}</th>
+                  <th scope="col">{m.colPoints}</th>
+                  <th scope="col">{m.colWhere}</th>
                 </tr>
               </thead>
               <tbody>
@@ -688,18 +713,11 @@ export function RecordBookView({ book }: { book: CareerRecordBook | null }) {
   )
 }
 
-const EMPTY_SECTION: Record<string, string> = {
-  scoring: 'No played week is on file for any team you have claimed, so there is no single-week record to take.',
-  streaks: 'No streak can be measured without weekly games or consecutive recorded seasons.',
-  seasons: 'No finished league-season with games is on file for this view.',
-  trades: 'No trade of yours is on file for this view.',
-  drafts: 'No draft pick of yours is on file for this view.',
-  rivalries: 'No head-to-head game is on file for your claimed teams.',
-}
-
 /* ── 4. completeness ────────────────────────────────────────────────────── */
 
 export function CoverageView({ data, extras }: { data: CareerData; extras: CareerCoverageExtras | null }) {
+  const m = useMessages(careerBriefMessages)
+  const { language } = useOptionalLanguage()
   const c = data.coverage
   const weekly = new Map((extras?.weeklySeasons ?? []).map((w) => [w.season, w]))
   const drafts = new Set(extras?.draftSeasons ?? [])
@@ -711,14 +729,14 @@ export function CoverageView({ data, extras }: { data: CareerData; extras: Caree
   return (
     <div className="af-crx-stack">
       <section className="af-c13-card">
-        <p className="af-c13-head">What is on file</p>
+        <p className="af-c13-head">{m.onFile}</p>
         {c.platforms.length === 0 ? (
-          <p className="af-c13-none">Nothing has been imported for this view yet.</p>
+          <p className="af-c13-none">{m.nothingImported}</p>
         ) : (
           <ul className="af-crx-cov-plats">
             {c.platforms.map((p) => (
               <li key={p.platform}>
-                <b>{platformLabel(p.platform)}</b> · {nf(p.leagueSeasons)} league-seasons ·{' '}
+                <b>{platformLabel(p.platform)}</b> · {m.leagueSeasons(p.leagueSeasons, nf(p.leagueSeasons))} ·{' '}
                 {p.firstSeason === p.lastSeason ? p.firstSeason : `${p.firstSeason}–${p.lastSeason}`}
               </li>
             ))}
@@ -727,34 +745,32 @@ export function CoverageView({ data, extras }: { data: CareerData; extras: Caree
         <ul className="af-crx-cov-notes">
           {c.rosterless > 0 ? (
             <li>
-              {nf(c.rosterless)} Sleeper {c.rosterless === 1 ? 'league was' : 'leagues were'} imported without a roster of
-              yours, so {c.rosterless === 1 ? 'it is' : 'they are'} not counted.
+              {m.rosterless(c.rosterless, nf(c.rosterless))}
             </li>
           ) : null}
           {c.missingPoints > 0 ? (
-            <li>{nf(c.missingPoints)} finished league-seasons have a record but no points, so scoring comparisons skip them.</li>
+            <li>{m.missingPoints(c.missingPoints, nf(c.missingPoints))}</li>
           ) : null}
           {c.missingPlayoffs > 0 ? (
             <li>
-              {nf(c.missingPlayoffs)} finished league-seasons come from a source that cannot say whether you made the
-              playoffs.
+              {m.missingPlayoffs(c.missingPlayoffs, nf(c.missingPlayoffs))}
             </li>
           ) : null}
           {data.activeLeagues.length > 0 ? (
             <li>
-              {nf(data.activeLeagues.length)} league-seasons are still being played and are not in any total until they finish.
+              {m.stillPlaying(data.activeLeagues.length, nf(data.activeLeagues.length))}
             </li>
           ) : null}
           {extras && extras.ungradedLeagues > 0 ? (
-            <li>{nf(extras.ungradedLeagues)} Sleeper leagues have not had their trades graded.</li>
+            <li>{m.ungradedLeagues(extras.ungradedLeagues, nf(extras.ungradedLeagues))}</li>
           ) : null}
-          <li>{data.accomplishments.finalsNote}</li>
+          <li>{finalsNoteText(data.accomplishments.finalsNote, language)}</li>
           {data.accomplishments.finalsUncountedTitles > 0 ? (
             <li>
-              {nf(data.accomplishments.finalsUncountedTitles)} Sleeper playoff{' '}
-              {data.accomplishments.finalsUncountedTitles === 1 ? 'bracket names' : 'brackets name'} you champion in a
-              season whose source does not record the title, so {data.accomplishments.finalsUncountedTitles === 1 ? 'it counts' : 'they count'}{' '}
-              as neither a title nor a final.
+              {m.uncountedTitles(
+                data.accomplishments.finalsUncountedTitles,
+                nf(data.accomplishments.finalsUncountedTitles),
+              )}
             </li>
           ) : null}
         </ul>
@@ -763,18 +779,18 @@ export function CoverageView({ data, extras }: { data: CareerData; extras: Caree
       {seasons.length > 0 ? (
         <div className="af-crx-tablewrap">
           <table className="af-crx-table af-crx-cov">
-            <caption>Season by season — what each part of your history was built from</caption>
+            <caption>{m.coverageTable}</caption>
             <thead>
               <tr>
-                <th scope="col">Season</th>
-                <th scope="col">League-seasons</th>
-                <th scope="col">Finished</th>
-                <th scope="col">Records</th>
-                <th scope="col">Points</th>
-                <th scope="col">Playoff cut</th>
-                <th scope="col">Weekly scores</th>
-                <th scope="col">Drafts</th>
-                <th scope="col">Trades</th>
+                <th scope="col">{m.colSeason}</th>
+                <th scope="col">{m.colLeagueSeasons}</th>
+                <th scope="col">{m.colFinished}</th>
+                <th scope="col">{m.colRecords}</th>
+                <th scope="col">{m.colPoints}</th>
+                <th scope="col">{m.colPlayoffCut}</th>
+                <th scope="col">{m.colWeeklyScores}</th>
+                <th scope="col">{m.colDrafts}</th>
+                <th scope="col">{m.colTrades}</th>
               </tr>
             </thead>
             <tbody>
@@ -785,7 +801,7 @@ export function CoverageView({ data, extras }: { data: CareerData; extras: Caree
                   <tr key={season}>
                     <th scope="row">{season}</th>
                     <td>{s ? `${nf(s.onFile)} · ${s.platforms.map(platformLabel).join(', ')}` : '—'}</td>
-                    <td>{s ? `${nf(s.counted)}${s.inProgress ? ` (+${s.inProgress} live)` : ''}` : '—'}</td>
+                    <td>{s ? `${nf(s.counted)}${s.inProgress ? m.liveMore(s.inProgress) : ''}` : '—'}</td>
                     <td data-cov={s ? mark(s.withRecord > 0, s.withRecord < s.onFile) : 'no'}>
                       {s ? `${nf(s.withRecord)} / ${nf(s.onFile)}` : '—'}
                     </td>
@@ -795,9 +811,9 @@ export function CoverageView({ data, extras }: { data: CareerData; extras: Caree
                     <td data-cov={s ? mark(s.withPlayoffCut > 0, s.withPlayoffCut < s.onFile) : 'no'}>
                       {s ? nf(s.withPlayoffCut) : '—'}
                     </td>
-                    <td data-cov={mark(!!w)}>{extras ? (w ? `${nf(w.weeks)} games · ${w.leagues} lg` : 'none') : '—'}</td>
-                    <td data-cov={mark(drafts.has(season))}>{extras ? (drafts.has(season) ? 'yes' : 'none') : '—'}</td>
-                    <td data-cov={mark(trades.has(season))}>{extras ? (trades.has(season) ? 'yes' : 'none') : '—'}</td>
+                    <td data-cov={mark(!!w)}>{extras ? (w ? m.weeklyCell(nf(w.weeks), w.leagues) : m.none) : '—'}</td>
+                    <td data-cov={mark(drafts.has(season))}>{extras ? (drafts.has(season) ? m.yes : m.none) : '—'}</td>
+                    <td data-cov={mark(trades.has(season))}>{extras ? (trades.has(season) ? m.yes : m.none) : '—'}</td>
                   </tr>
                 )
               })}
@@ -806,37 +822,39 @@ export function CoverageView({ data, extras }: { data: CareerData; extras: Caree
         </div>
       ) : null}
       <p className="af-c13-note">
-        Totals on every tab count finished seasons only. Weekly scores, drafts and trades come from separate imports, so
-        a season can have a record without them — the table says which parts arrived.{' '}
-        <Link href="/import?returnTo=%2Fcore%2Fcareer%3Fview%3Dcoverage">Import more history</Link>.
+        {m.coverageNote}
+        <Link href="/import?returnTo=%2Fcore%2Fcareer%3Fview%3Dcoverage">{m.importMore}</Link>.
       </p>
     </div>
   )
 }
 
 export function CoverageSummaryCard({ data, href }: { data: CareerData; href: string }) {
+  const m = useMessages(careerBriefMessages)
   const c = data.coverage
   const seasons = c.seasons.filter((s) => s.counted > 0)
   const withPoints = seasons.filter((s) => s.withPoints > 0).length
   return (
     <section className="af-c13-card">
       <p className="af-c13-head">
-        Completeness
+        {m.completeness}
         <span className="sp">
           <Link className="af-cr-xplink" href={href}>
-            Details →
+            {m.details}
           </Link>
         </span>
       </p>
       <p className="af-crx-cov-line">
-        {seasons.length} {seasons.length === 1 ? 'season' : 'seasons'} imported
-        {seasons.length ? ` (${seasons[seasons.length - 1].season}–${seasons[0].season})` : ''} from{' '}
-        {c.platforms.map((p) => platformLabel(p.platform)).join(', ') || 'no platform'}.
+        {m.imported(
+          seasons.length,
+          seasons.length ? `${seasons[seasons.length - 1].season}–${seasons[0].season}` : null,
+          c.platforms.map((p) => platformLabel(p.platform)).join(', ') || null,
+        )}
       </p>
       <p className="af-c13-note">
-        Points on file for {withPoints} of {seasons.length} seasons.
-        {c.rosterless ? ` ${c.rosterless} leagues without your roster are left out.` : ''}
-        {data.activeLeagues.length ? ` ${data.activeLeagues.length} live league-seasons wait to finish.` : ''}
+        {m.pointsFor(withPoints, seasons.length)}
+        {c.rosterless ? m.leftOut(c.rosterless) : ''}
+        {data.activeLeagues.length ? m.waiting(data.activeLeagues.length) : ''}
       </p>
     </section>
   )

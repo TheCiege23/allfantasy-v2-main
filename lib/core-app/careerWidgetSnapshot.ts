@@ -30,11 +30,13 @@ export type CareerWidgetSnapshot = {
 
 export function buildCareerWidgetSnapshot(
   data: CareerData,
+  /** In `language` too: a milestone quotes the award's own name. */
   awards: CareerAward[],
   now: Date,
+  language = 'en',
 ): CareerWidgetSnapshot | null {
   if (!isUnfiltered(data.filter)) return null
-  const legacy = buildLegacyStakes(data, awards)
+  const legacy = buildLegacyStakes(data, awards, language)
   const stake = legacy.stakes.at(0) ?? null
   const next = legacy.milestones.at(0) ?? null
   return {

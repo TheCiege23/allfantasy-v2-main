@@ -4,6 +4,8 @@ import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { haptic } from '@/lib/platform/haptics'
 import type { StoryCard, WeeklyStory as WeeklyStoryData } from '@/lib/core-app/weeklyStoryModel'
+import { weeklyStoryMessages } from '@/lib/core-app/messages/weeklyStory'
+import { useMessages } from '@/components/i18n/useMessages'
 import { askChimmyAboutCareer } from './CareerAskChimmy'
 import '@/components/core-app/af-career-story.css'
 
@@ -38,6 +40,7 @@ function markSeen(id: string) {
 }
 
 export function WeeklyStory({ story }: { story: WeeklyStoryData }) {
+  const m = useMessages(weeklyStoryMessages)
   const [open, setOpen] = useState(false)
   // Starts "unseen" on the server and the first client paint; corrected after mount, so hydration matches.
   const [seen, setSeen] = useState(false)
@@ -58,19 +61,19 @@ export function WeeklyStory({ story }: { story: WeeklyStoryData }) {
           markSeen(story.id)
           setSeen(true)
         }}
-        aria-label={`Open your week ${story.week} story`}
+        aria-label={m.openStory(story.week)}
       >
         <span className="af-cst-ring" aria-hidden>
           <span className="af-cst-ring-in">
-            <span className="af-cst-ring-wk">WK</span>
+            <span className="af-cst-ring-wk">{m.weekShort}</span>
             <span className="af-cst-ring-n">{story.week}</span>
           </span>
         </span>
         <span className="af-cst-tile-text">
-          <span className="af-cst-tile-t">Your week {story.week} story</span>
+          <span className="af-cst-tile-t">{m.yourStory(story.week)}</span>
           <span className="af-cst-tile-s">
             {record ? `${record} · ` : ''}
-            {story.cards.length} cards · with Chimmy
+            {m.cardCount(story.cards.length)}
           </span>
         </span>
       </button>
@@ -89,6 +92,7 @@ function StoryViewer({
   /** Which card to open on — the tile always opens the cover; a deep link may name another. */
   initialIndex?: number
 }) {
+  const m = useMessages(weeklyStoryMessages)
   const [index, setIndex] = useState(() => Math.min(Math.max(0, initialIndex), story.cards.length - 1))
   const [paused, setPaused] = useState(false)
   const [headline, setHeadline] = useState<{ text: string; source: string }>({ text: story.templateHeadline, source: 'template' })
@@ -150,7 +154,7 @@ function StoryViewer({
   const card = story.cards[index]
 
   return (
-    <div className="af-cst-scrim" role="dialog" aria-modal="true" aria-label={`Week ${story.week} story`} onClick={onClose}>
+    <div className="af-cst-scrim" role="dialog" aria-modal="true" aria-label={m.storyLabel(story.week)} onClick={onClose}>
       <div
         className="af-cst-frame"
         onClick={(e) => e.stopPropagation()}
@@ -188,9 +192,9 @@ function StoryViewer({
 
         <div className="af-cst-top">
           <span className="af-cst-top-t">
-            Week {story.week} · {story.season}
+            {m.weekSeason(story.week, story.season)}
           </span>
-          <button ref={closeRef} type="button" className="af-cst-close" onClick={onClose} aria-label="Close story">
+          <button ref={closeRef} type="button" className="af-cst-close" onClick={onClose} aria-label={m.close}>
             ×
           </button>
         </div>
@@ -202,8 +206,8 @@ function StoryViewer({
         {/* Tap zones sit under the card's own controls; the next card's buttons stay clickable. */}
         {card.kind !== 'next' ? (
           <>
-            <button type="button" className="af-cst-zone af-cst-zone--prev" onClick={prev} aria-label="Previous card" disabled={index === 0} />
-            <button type="button" className="af-cst-zone af-cst-zone--next" onClick={next} aria-label="Next card" />
+            <button type="button" className="af-cst-zone af-cst-zone--prev" onClick={prev} aria-label={m.previous} disabled={index === 0} />
+            <button type="button" className="af-cst-zone af-cst-zone--next" onClick={next} aria-label={m.next} />
           </>
         ) : null}
 
@@ -211,7 +215,7 @@ function StoryViewer({
           <span>
             {index + 1} / {story.cards.length}
           </span>
-          {paused || reducedMotion ? <span>{reducedMotion ? 'Tap to continue' : 'Paused'}</span> : null}
+          {paused || reducedMotion ? <span>{reducedMotion ? m.tapToContinue : m.paused}</span> : null}
         </div>
       </div>
     </div>
@@ -227,15 +231,16 @@ function CardBody({
   headline: { text: string; source: string }
   onClose: () => void
 }) {
+  const m = useMessages(weeklyStoryMessages)
   switch (card.kind) {
     case 'cover':
       return (
         <>
-          <p className="af-cst-eyebrow">Your week {card.week}</p>
+          <p className="af-cst-eyebrow">{m.yourWeek(card.week)}</p>
           <p className="af-cst-big af-num">{recordText(card.wins, card.losses, card.ties)}</p>
           <p className="af-cst-sub">
-            across {card.leagues} {card.leagues === 1 ? 'league' : 'leagues'}
-            {card.pending > 0 ? ` · ${card.pending} still being played` : ''}
+            {m.acrossLeagues(card.leagues)}
+            {card.pending > 0 ? ` · ${m.stillPlaying(card.pending)}` : ''}
           </p>
           <p className="af-cst-headline">
             <span className="af-cst-mark" aria-hidden>
@@ -253,45 +258,47 @@ function CardBody({
             {card.platform ? <span className="af-cst-plat">{card.platform}</span> : null}
           </p>
           <p className="af-cst-verdict" data-won={card.won ? 'true' : 'false'}>
-            {card.won ? 'Win' : card.pointsFor === card.pointsAgainst ? 'Tie' : 'Loss'}
+            {card.won ? m.win : card.pointsFor === card.pointsAgainst ? m.tie : m.loss}
           </p>
           <p className="af-cst-score af-num">
             {card.pointsFor} <span>–</span> {card.pointsAgainst}
           </p>
-          <p className="af-cst-sub">{card.won ? `by ${card.margin}` : card.pointsFor === card.pointsAgainst ? 'dead level' : `by ${card.margin}`}</p>
+          <p className="af-cst-sub">{!card.won && card.pointsFor === card.pointsAgainst ? m.deadLevel : m.by(card.margin)}</p>
           <Link className="af-cst-link" href={`/core/matchup?league=${encodeURIComponent(card.leagueId)}`}>
-            This week’s matchup →
+            {m.thisMatchup}
           </Link>
         </>
       )
     case 'more':
       return (
         <>
-          <p className="af-cst-eyebrow">And the rest</p>
+          <p className="af-cst-eyebrow">{m.theRest}</p>
           <p className="af-cst-big af-num">{card.count}</p>
           <p className="af-cst-sub">
-            more {card.count === 1 ? 'result' : 'results'} · {card.wins} won, {card.losses} lost
+            {m.moreResults(card.count, card.wins, card.losses)}
           </p>
           <Link className="af-cst-link" href="/core/week?all=1">
-            Every result →
+            {m.everyResult}
           </Link>
         </>
       )
     case 'top-scorer':
       return (
         <>
-          <p className="af-cst-eyebrow">Your top starter</p>
+          <p className="af-cst-eyebrow">{m.topStarter}</p>
           <p className="af-cst-name">{card.name}</p>
           <p className="af-cst-score af-num">{card.points} pts</p>
-          <p className="af-cst-sub">in {card.leagueName}</p>
+          <p className="af-cst-sub">{m.inLeague(card.leagueName)}</p>
         </>
       )
     case 'upset':
       return (
         <>
-          <p className="af-cst-eyebrow">Upset · {card.leagueName}</p>
+          <p className="af-cst-eyebrow">
+            {m.upset} · {card.leagueName}
+          </p>
           <p className="af-cst-big af-num">{card.winChance}</p>
-          <p className="af-cst-sub">your chance before kickoff — and you won</p>
+          <p className="af-cst-sub">{m.upsetNote}</p>
           <p className="af-cst-score af-num">
             {card.pointsFor} <span>–</span> {card.pointsAgainst}
           </p>
@@ -300,18 +307,20 @@ function CardBody({
     case 'award':
       return (
         <>
-          <p className="af-cst-eyebrow">Weekly award · {card.leagueName}</p>
+          <p className="af-cst-eyebrow">
+            {m.weeklyAward} · {card.leagueName}
+          </p>
           <p className="af-cst-name">{card.label}</p>
           <p className="af-cst-score af-num">
-            {card.value} {card.unit === 'pts' ? 'pts' : 'margin'}
+            {card.value} {card.unit === 'pts' ? 'pts' : m.marginWord}
           </p>
         </>
       )
     case 'next':
       return (
         <>
-          <p className="af-cst-eyebrow">This week</p>
-          <p className="af-cst-name">Make it count</p>
+          <p className="af-cst-eyebrow">{m.thisWeek}</p>
+          <p className="af-cst-name">{m.makeItCount}</p>
           <div className="af-cst-actions">
             {card.actions.map((a) => (
               <Link key={a.href} className="af-cst-action" href={a.href}>
@@ -323,7 +332,7 @@ function CardBody({
                 onClose()
                 askChimmyAboutCareer(card.ask)
               }}>
-              ✦ Ask Chimmy about last week
+              ✦ {m.askLastWeek}
             </button>
           </div>
         </>

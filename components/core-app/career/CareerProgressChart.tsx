@@ -3,6 +3,8 @@
 import { useState } from 'react'
 import type { CareerSeasonRow } from '@/lib/core-app/careerModel'
 import type { RankPoint } from '@/lib/core-app/careerPeers'
+import { careerPartMessages } from '@/lib/core-app/messages/careerParts'
+import { useMessages } from '@/components/i18n/useMessages'
 
 /**
  * Career progression (brief item 6): record, points, rank, roster value and
@@ -38,86 +40,88 @@ type MetricDef = {
 
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`
 
-function buildProgressMetrics(seasons: CareerSeasonRow[], rank: RankPoint[] | null): MetricDef[] {
+function buildProgressMetrics(
+  seasons: CareerSeasonRow[],
+  rank: RankPoint[] | null,
+  m: typeof careerPartMessages.en,
+): MetricDef[] {
   const rankBy = new Map((rank ?? []).map((r) => [r.season, r]))
   const title = (s: CareerSeasonRow) => s.championships > 0
   return [
     {
       key: 'winRate',
-      label: 'Win %',
+      label: m.metricWin,
       points: seasons.map((s) => ({
         season: s.season,
         value: s.winRate,
-        label: s.winRate == null ? 'no games' : `${pct(s.winRate)} · ${s.wins}-${s.losses}${s.ties ? `-${s.ties}` : ''}`,
+        label: s.winRate == null ? m.noGames : `${pct(s.winRate)} · ${s.wins}-${s.losses}${s.ties ? `-${s.ties}` : ''}`,
         title: title(s),
       })),
-      caption: 'Regular-season win rate across every league finished that year, weighted by games.',
+      caption: m.metricWinNote,
     },
     {
       key: 'ppg',
-      label: 'Points / game',
+      label: m.metricPoints,
       points: seasons.map((s) => ({
         season: s.season,
         value: s.pointsPerGame,
-        label: s.pointsPerGame == null ? 'no points recorded' : `${s.pointsPerGame.toFixed(1)} per game over ${s.pointsGames} games`,
+        label: s.pointsPerGame == null ? m.noPoints : m.pointsPerGame(s.pointsPerGame.toFixed(1), s.pointsGames),
         title: title(s),
       })),
-      caption: 'Points per game in the league-seasons that recorded points. Scoring settings differ between leagues, so compare a season with its neighbours, not with another manager.',
+      caption: m.metricPointsNote,
     },
     {
       key: 'titles',
-      label: 'Titles',
+      label: m.metricTitles,
       points: seasons.map((s) => ({
         season: s.season,
         value: s.titlesToDate,
-        label: `${s.titlesToDate} by the end of ${s.season}${s.championships ? ` (+${s.championships})` : ''}`,
+        label: `${m.titlesBy(s.titlesToDate, s.season)}${s.championships ? ` (+${s.championships})` : ''}`,
         title: title(s),
       })),
-      caption: 'Championships won, running total.',
+      caption: m.metricTitlesNote,
     },
     {
       key: 'playoffs',
-      label: 'Playoff rate',
+      label: m.metricPlayoffs,
       points: seasons.map((s) => {
         const v = s.playoffKnownCount > 0 ? s.playoffAppearances / s.playoffKnownCount : null
         return {
           season: s.season,
           value: v,
-          label: v == null ? 'no league recorded its cut' : `${pct(v)} · ${s.playoffAppearances} of ${s.playoffKnownCount}`,
+          label: v == null ? m.noCut : m.ofKnown(pct(v), s.playoffAppearances, s.playoffKnownCount),
           title: title(s),
         }
       }),
-      caption: 'Share of finished league-seasons with a known playoff cut where you made the playoffs.',
+      caption: m.metricPlayoffsNote,
     },
     {
       key: 'rank',
-      label: 'AF rank',
+      label: m.metricRank,
       invert: true,
       points: seasons.map((s) => {
         const r = rankBy.get(s.season)
         return {
           season: s.season,
           value: r?.rank ?? null,
-          label: r?.rank != null ? `#${r.rank} of ${r.of}` : 'not ranked with seasons up to here',
+          label: r?.rank != null ? m.rankOf(r.rank, r.of) : m.notRankedYet,
           title: title(s),
         }
       }),
-      caption:
-        'Your Overall rank among AllFantasy managers, using results up to the end of each season. Recomputed from today’s records — daily rank snapshots only began on 2026-09-16.',
+      caption: m.metricRankNote,
       unavailable:
         rank == null
-          ? 'Rank history is on the Progress tab.'
+          ? m.rankOnProgress
           : rank.length === 0
-            ? 'Your career has not been ranked yet, so there is no rank to trace.'
+            ? m.rankNone
             : undefined,
     },
     {
       key: 'value',
-      label: 'Roster value',
+      label: m.metricValue,
       points: [],
       caption: '',
-      unavailable:
-        'Not stored per season. Player values are only kept from mid-2026 and team values are not snapshotted, so a roster-value line would be today’s value drawn backwards.',
+      unavailable: m.metricValueWhy,
     },
   ]
 }
@@ -132,19 +136,20 @@ export function CareerProgressChart({
   initial?: MetricKey
 }) {
   const [active, setActive] = useState<MetricKey>(initial)
-  const metrics = buildProgressMetrics(seasons, rank)
-  const m = metrics.find((x) => x.key === active) ?? metrics[0]
-  const plotted = m.points.filter((p) => p.value != null)
+  const m = useMessages(careerPartMessages)
+  const metrics = buildProgressMetrics(seasons, rank, m)
+  const metric = metrics.find((x) => x.key === active) ?? metrics[0]
+  const plotted = metric.points.filter((p) => p.value != null)
 
   return (
     <div className="af-crx-chart">
-      <div className="af-crx-seg" role="tablist" aria-label="Progression metric">
+      <div className="af-crx-seg" role="tablist" aria-label={m.metricsLabel}>
         {metrics.map((x) => (
           <button
             key={x.key}
             type="button"
             role="tab"
-            aria-selected={x.key === m.key}
+            aria-selected={x.key === metric.key}
             className="af-crx-seg-btn"
             onClick={() => setActive(x.key)}
           >
@@ -152,23 +157,23 @@ export function CareerProgressChart({
           </button>
         ))}
       </div>
-      {m.unavailable ? (
-        <p className="af-c13-none">{m.unavailable}</p>
+      {metric.unavailable ? (
+        <p className="af-c13-none">{metric.unavailable}</p>
       ) : plotted.length < 2 ? (
         <p className="af-cr-caption">
           {plotted.length === 0
-            ? 'Nothing to draw for this metric yet.'
-            : 'One season so far — a line needs at least two to mean anything.'}
+            ? m.nothingToDraw
+            : m.oneSeason}
         </p>
       ) : (
-        <LineChart metric={m} />
+        <LineChart metric={metric} />
       )}
-      {!m.unavailable && m.caption ? <p className="af-cr-caption">{m.caption}</p> : null}
-      {!m.unavailable && plotted.length >= 2 ? (
+      {!metric.unavailable && metric.caption ? <p className="af-cr-caption">{metric.caption}</p> : null}
+      {!metric.unavailable && plotted.length >= 2 ? (
         <table className="af-crx-sr">
-          <caption>{m.label} by season</caption>
+          <caption>{m.bySeason(metric.label)}</caption>
           <tbody>
-            {m.points.map((p) => (
+            {metric.points.map((p) => (
               <tr key={p.season}>
                 <th scope="row">{p.season}</th>
                 <td>{p.label}</td>
@@ -182,6 +187,7 @@ export function CareerProgressChart({
 }
 
 function LineChart({ metric }: { metric: MetricDef }) {
+  const m = useMessages(careerPartMessages)
   const X0 = 44
   const X1 = 684
   const TOP = 16
@@ -234,7 +240,7 @@ function LineChart({ metric }: { metric: MetricDef }) {
   const ticks = [min, (min + max) / 2, max]
 
   return (
-    <svg className="af-cr-arc" viewBox="0 0 700 196" preserveAspectRatio="none" role="img" aria-label={`${metric.label} by season`}>
+    <svg className="af-cr-arc" viewBox="0 0 700 196" preserveAspectRatio="none" role="img" aria-label={m.bySeason(metric.label)}>
       {ticks.map((t) => (
         <g key={t}>
           <line x1={X0} x2={X1} y1={y(t)} y2={y(t)} stroke="var(--line)" strokeWidth="1" />
@@ -258,7 +264,7 @@ function LineChart({ metric }: { metric: MetricDef }) {
               strokeWidth={p.title ? 0 : 2.5}
             />
             <circle cx={X0 + i * step} cy={y(p.value)} r={12} fill="transparent">
-              <title>{`${p.season}: ${p.label}${p.title ? ' · title season' : ''}`}</title>
+              <title>{`${p.season}: ${p.label}${p.title ? ` · ${m.titleSeason}` : ''}`}</title>
             </circle>
           </g>
         ),
