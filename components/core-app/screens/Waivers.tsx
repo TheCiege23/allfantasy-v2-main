@@ -219,9 +219,11 @@ export function Waivers({ onManageClaims, data, comparison, edge = null, edgeAcc
       ) : null}
       <div className="af-wv-actions af-wv-browse-first">
         {onManageClaims && <button type="button" className="af-btn" onClick={onManageClaims}>Claim players · My claims</button>}
-        {!(onManageClaims && claimsHere) && <Link className="af-btn af-wv-browse" href={claimsHere ? `/waiver-wire?leagueId=${encodeURIComponent(data.league.id)}` : "#af-wv-available"}>
-          {copy(claimsHere ? 'Browse every available player' : 'See suggested pickups')}
-        </Link>}
+        {/* A jump on this page is a plain anchor: through `Link`, every later refresh builds the page twice. */}
+        {!claimsHere ? <a className="af-btn af-wv-browse" href="#af-wv-available">{copy('See suggested pickups')}</a>
+          : !onManageClaims ? <Link className="af-btn af-wv-browse" href={`/waiver-wire?leagueId=${encodeURIComponent(data.league.id)}`}>
+            {copy('Browse every available player')}
+          </Link> : null}
         {providerClaim ? <a className="af-btn" href={providerClaim.href} target="_blank" rel="noopener noreferrer">{m.claimOn(platformLabel(data.league.platform))} ↗</a> : null}
       </div>
       <div className="af-wv-layout">

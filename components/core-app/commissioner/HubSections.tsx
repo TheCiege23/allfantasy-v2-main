@@ -6,6 +6,7 @@ import type { HealthFlag } from '@/lib/core-app/commissioner/health'
 import type { CalendarEvent } from '@/lib/core-app/commissioner/calendar'
 import type { HubChart } from '@/lib/core-app/commissioner/charts'
 import type { HubLink } from '@/lib/core-app/commissioner/areas'
+import { hubJump } from '@/lib/core-app/commissioner/hubLinks'
 import { CalendarExportButton } from './CalendarExportButton'
 import { MemberActivityList } from './MemberActivityList'
 import { DynastyHealthPanel } from './DynastyHealthPanel'
@@ -135,7 +136,10 @@ const PHONE_VISIBLE_TASKS = 3
 
 export function TaskCards({ data, language = 'en', recommendations }: { data: CommissionerHubData; language?: string; recommendations?: import('react').ReactNode }) {
   const t = (english: string | null | undefined) => hubCopy(english, language)
-  const { cards, overflow } = data.tasks
+  const onThisPage = (card: TaskCard): TaskCard =>
+    card.action ? { ...card, action: { ...card.action, href: hubJump(card.action.href, data.league.id) } } : card
+  const cards = data.tasks.cards.map(onThisPage)
+  const overflow = data.tasks.overflow.map(onThisPage)
   const taskCount = cards.length + overflow.length
   /*
    * ⚠ CARDS 4–6 ARE RENDERED TWICE, ONE COPY PER WIDTH. Desktop keeps them in the grid; a phone
