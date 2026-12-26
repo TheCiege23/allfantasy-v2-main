@@ -349,6 +349,16 @@ export async function postChallengeBuilderLine(
   messageId: string,
   cardData: Record<string, unknown>,
 ): Promise<boolean> {
+  return postSystemLine(leagueId, content, messageId, cardData)
+}
+
+/** One system line in league chat. The deterministic `messageId` keeps a repeated step from posting twice. */
+export async function postSystemLine(
+  leagueId: string,
+  content: string,
+  messageId: string,
+  cardData: Record<string, unknown>,
+): Promise<boolean> {
   const channelId = await getLeagueChatChannelId(leagueId)
   if (!channelId) return false
   await postToChannel(leagueId, channelId, 'league', content, 'system', cardData, messageId)
