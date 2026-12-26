@@ -577,7 +577,7 @@ describe('loadSportPointsBase', () => {
       soccerBoard()
       db.identities.find((p) => p.id === 'ace')!.fantraxId = 'fx-ace'
       db.identities.find((p) => p.id === 'wing')!.fantraxId = 'fx-wing'
-      db.identities.push({ id: 'another-ace', canonicalName: 'Another Ace', rollingInsightsId: 'ri-another-ace', sleeperId: null, fantraxId: 'fx-ace' })
+      db.identities.push({ id: 'another-ace', rollingInsightsId: 'ri-another-ace', sleeperId: null, fantraxId: 'fx-ace' })
       const league = { id: 'L1', platform: 'fantrax', settings: {}, leagueType: 'redraft', leagueSize: 2 }
       const out = await loadSportPointsBase({ sport: 'SOCCER', league, now: NOW })
       if (!out.ok) throw new Error(out.reason)
