@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useMessages } from '@/components/i18n/useMessages'
 import { defineMessages } from '@/lib/i18n/messages'
@@ -41,6 +42,7 @@ const devyHomeMessages = defineMessages({
   en: {
     promotion: "Review promotion",
     stash: "View devy stash",
+    roster: "See your roster",
     join: "Join a team to build your devy stash.",
     draft: "Rookie draft order",
     deadline: "Promotion deadline",
@@ -52,6 +54,7 @@ const devyHomeMessages = defineMessages({
   es: {
     promotion: "Revisar ascenso",
     stash: "Ver jugadores Devy",
+    roster: "Ver tu plantilla",
     join: "Únete a un equipo para guardar jugadores universitarios.",
     draft: "Orden del draft de novatos",
     deadline: "Fecha límite de ascenso",
@@ -145,8 +148,11 @@ export function DevySpecialtyHome({
                   <p className={spStyles.t2} style={{ margin: 0 }}>
                     Starters score every week.{rosterTotal && rosterTotal > proUsed ? ` ${rosterTotal - proUsed} open ${rosterTotal - proUsed === 1 ? 'spot' : 'spots'}.` : ''}
                   </p>
-                  {/* The 25 identical squares named nobody; the roster itself is one tap away (2026-11-23). */}
-                  <a className={d.rosterLink} href={`/devy/${encodeURIComponent(leagueId)}/roster`}>See your roster</a>
+                  {/*
+                    The 25 identical squares named nobody; the roster itself is one tap away (2026-11-23). It opens My Team:
+                    /devy/[id]/roster reads the old Devy record, which today's leagues don't have, so it only showed an error.
+                  */}
+                  {my ? <Link className={d.rosterLink} href={`/league/${encodeURIComponent(leagueId)}?view=team`}>{m.roster}</Link> : null}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
                     <span className={spStyles.lbl}>Taxi squad</span>
                     <span className={d.count}>{config.taxiSize} spots</span>

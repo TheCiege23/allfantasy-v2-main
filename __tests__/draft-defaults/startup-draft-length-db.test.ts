@@ -150,6 +150,15 @@ describe.runIf(enabled)('Devy and C2C startup drafts are as long as the roster t
       rounds, label: mode === 'merged' ? null : 'startup_pro', collegeOnlyRounds: mode === 'merged' ? range(seats.pro + 1, rounds) : [],
       mode, collegeRounds: seats.college, draftTab: rounds, settingsRow: rounds, collegeLimit: seats.college,
     })
+    // And Chimmy tells a Devy league's chat the same numbers (lib/devy/devyRuleAnswers.ts).
+    if (String(now.league.leagueType).toLowerCase() === 'devy') {
+      const { devyRuleAnswer } = await import('@/lib/devy/devyRuleAnswers')
+      const format = (await devyRuleAnswer(leagueId, 'draft')) ?? ''
+      expect(format, `Chimmy, ${when}`).toMatch(now.draft.draftType === 'auction' ? new RegExp(`Each team buys ${rounds} players`) : new RegExp(`with ${rounds} rounds`))
+      const collegeDraft = `College players have their own draft after it, with ${seats.college} rounds.`
+      expect(format.includes(collegeDraft), `Chimmy, ${when}: ${format}`).toBe(mode === 'separate')
+      expect(await devyRuleAnswer(leagueId, 'devy'), `Chimmy, ${when}`).toContain(`Each team has ${seats.college} devy spots`)
+    }
     return { ...now, seats }
   }
 

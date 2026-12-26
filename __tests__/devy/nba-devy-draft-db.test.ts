@@ -123,6 +123,22 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     expect(collegePlan.collegeRounds).toBe(config.devySlotCount)
     console.info('NBA_DEVY', 'created', { teams: TEAMS, proRounds: proSession.rounds, collegeRounds: collegePlan.collegeRounds, devySlots: config.devySlotCount })
 
+    // Chimmy tells the league chat these same settings (lib/devy/devyRuleAnswers.ts).
+    const { processDevyLeagueChatInput } = await import('@/lib/devy/devyChimmyLeagueChat')
+    const askChimmy = async (command: string, userId = user.id) => {
+      const reply = await processDevyLeagueChatInput(leagueId, userId, `@chimmy ${command}`)
+      if (reply?.outcome !== 'post_user_and_chimmy') throw new Error(`no public reply to "${command}": ${JSON.stringify(reply)}`)
+      return reply.chimmyMessages[0].text
+    }
+    expect(await askChimmy('devy rules')).toContain(`Each team has ${config.devySlotCount} devy spots`)
+    expect(await askChimmy('devy rules')).toContain('After the NBA draft')
+    expect(await askChimmy('taxi rules')).toContain(`up to ${config.taxiSize} young players`)
+    const format = await askChimmy('draft format')
+    expect(format).toContain(`snake draft with ${activeSpots} rounds`)
+    expect(format).toContain(`College players have their own draft after it, with ${config.devySlotCount} rounds.`)
+    expect(format).toContain(`The rookie draft has ${config.rookieDraftRounds} rounds`)
+    console.info('NBA_DEVY', 'Chimmy says', [await askChimmy('devy rules'), await askChimmy('taxi rules'), format].join('\n'))
+
     // ── 2. The pro startup draft, every pick ────────────────────────────────────────────────────────────
     async function runDraft(choose: (overall: number, rosterId: string) => Promise<{ playerId: string; playerName: string; position: string; team?: string }>) {
       const draft = await currentDraft()
@@ -385,6 +401,10 @@ describe.runIf(enabled)('an NBA Devy league, from Create to a graduated prospect
     const heldRight = await prisma.devyRights.findFirstOrThrow({ where: { leagueId, devyPlayerId: held.playerId! } })
     expect(heldRight.state).toBe('DRAFTED_RIGHTS_HELD')
     expect(await prisma.devyRights.count({ where: { leagueId, state: 'NCAA_DEVY_ACTIVE' } })).toBe(collegePicks - 1)
+    // His manager, asking Chimmy who is turning pro, hears about him and nobody else.
+    const holder = await prisma.roster.findUniqueOrThrow({ where: { id: heldRight.rosterId }, select: { platformUserId: true } })
+    const him = await prisma.devyPlayer.findUniqueOrThrow({ where: { id: held.playerId! }, select: { name: true, position: true, school: true } })
+    expect((await askChimmy('rookie transition', holder.platformUserId)).split('\n').slice(1)).toEqual([`• ${him.name} (${him.position}, ${him.school}): Drafted`])
 
     // The undrafted-by-anyone prospect the NBA took is gone from the next devy board.
     const next = await getResolvedDraftPoolForLeague(leagueId, { limit: 500, modeOverride: { draftModeLabel: 'college', playerPool: 'all' } })

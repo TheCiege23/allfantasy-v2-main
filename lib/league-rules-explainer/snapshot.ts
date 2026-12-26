@@ -84,6 +84,37 @@ export type RulesLeagueRow = {
   settings?: unknown
 }
 
+/** The `League` columns to read for a `RulesLeagueRow`. */
+export const RULES_LEAGUE_SELECT = {
+  id: true,
+  platform: true,
+  sport: true,
+  leagueSize: true,
+  scoring: true,
+  leagueType: true,
+  leagueVariant: true,
+  guillotineMode: true,
+  guillotineEndgame: true,
+  isDynasty: true,
+  bestBallMode: true,
+  survivorMode: true,
+  medianGame: true,
+  playoffTeams: true,
+  playoffStartWeek: true,
+  playoffWeeksPerRound: true,
+  tradeDeadlineWeek: true,
+  tradeReviewHours: true,
+  waiverType: true,
+  waiverBudget: true,
+  waiverMinBid: true,
+  waiverHours: true,
+  keeperCount: true,
+  keeperCostSystem: true,
+  keeperMaxYears: true,
+  draftPickTrading: true,
+  settings: true,
+} as const
+
 /** Sports whose lineups the app actually locks (lib/redraft/lineupLock.ts: soccer is not wired yet). */
 const LINEUP_LOCK_SPORTS = new Set(['NFL', 'NCAAF', 'NBA', 'NHL', 'MLB', 'NCAAB'])
 
