@@ -23,6 +23,8 @@ import type {
   DraftPickTradeSuggestion,
   DraftPickTradeSuggestionKind,
   StructuredTradeAnalysis,
+  TradeAnswer,
+  TradeAnswerNote,
 } from './DraftPickTradePanel'
 
 type ManagerEntry = { slot: number; rosterId: string; displayName: string }
@@ -32,7 +34,7 @@ const FIELD_SELECT =
   'mt-2 w-full min-h-[48px] rounded-xl border border-white/[0.14] bg-[linear-gradient(180deg,rgba(0,0,0,0.55),rgba(0,0,0,0.35))] px-4 py-3 text-[15px] font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] outline-none transition ' +
   'placeholder:text-white/35 focus:border-cyan-400/45 focus:ring-2 focus:ring-cyan-400/25 disabled:cursor-not-allowed disabled:opacity-40'
 
-function formatPickLabel(round: number, slot: number): string {
+export function formatPickLabel(round: number, slot: number): string {
   return `${round}.${String(slot).padStart(2, '0')}`
 }
 
@@ -121,10 +123,12 @@ type DraftPickTradePanelRootProps = {
   aiReview: AiReviewState
   setAiReview: (v: AiReviewState) => void
   aiLoading: boolean
-  respondLoading: string | null
+  /** The answer being sent, if any. Every offer's buttons are off until it settles. */
+  respondLoading: { id: string; action: TradeAnswer } | null
+  answerNote: TradeAnswerNote | null
   cancelLoading: string | null
   handleAiReview: (proposalId: string) => void
-  handleRespond: (proposalId: string, action: 'accept' | 'reject' | 'counter') => void
+  handleRespond: (offer: ProposalSummary, action: TradeAnswer) => void
   handleCancelProposal: (proposalId: string) => void
   rounds: number
   teamCount: number
@@ -190,6 +194,7 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
     setAiReview,
     aiLoading,
     respondLoading,
+    answerNote,
     cancelLoading,
     handleAiReview,
     handleRespond,
@@ -289,17 +294,18 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
       />
 
       <div className="relative flex min-h-0 flex-1 flex-col">
+        {/* On a phone held sideways the title, tabs and close share one row, or the offers get no room at all. */}
         <header
-          className={`shrink-0 border-b px-6 py-5 ${
+          className={`shrink-0 border-b px-6 py-5 [@media(max-height:500px)]:flex [@media(max-height:500px)]:flex-wrap [@media(max-height:500px)]:items-center [@media(max-height:500px)]:gap-3 [@media(max-height:500px)]:px-4 [@media(max-height:500px)]:py-2 ${
             rs ? 'border-cyan-500/15 bg-black/30' : 'border-white/[0.08] bg-black/35'
           }`}
         >
           <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/20 to-transparent opacity-80" />
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-4 [@media(max-height:500px)]:contents">
+            <div className="min-w-0 flex-1 [@media(max-height:500px)]:flex-none">
               <div className="flex flex-wrap items-center gap-3">
                 <div
-                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border ${
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border [@media(max-height:500px)]:hidden ${
                     rs
                       ? 'border-cyan-400/35 bg-cyan-500/12 text-cyan-200'
                       : 'border-violet-400/35 bg-violet-500/12 text-violet-200'
@@ -309,14 +315,14 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
                 </div>
                 <div>
                   <h2 className="text-xl font-bold tracking-tight text-white sm:text-[1.35rem]">Draft pick trades</h2>
-                  <p className="mt-1 hidden max-w-xl text-[13px] leading-relaxed text-white/55 sm:block">
+                  <p className="mt-1 hidden max-w-xl text-[13px] leading-relaxed text-white/55 sm:block [@media(max-height:500px)]:!hidden">
                     Create or review pick trade offers during the draft. Swaps use live board ownership — offers your league
                     can actually process.
                   </p>
                 </div>
               </div>
               {leagueName ? (
-                <p className="mt-3 truncate text-sm font-medium text-white/78" title={leagueName}>
+                <p className="mt-3 truncate text-sm font-medium text-white/78 [@media(max-height:500px)]:hidden" title={leagueName}>
                   {leagueName}
                 </p>
               ) : null}
@@ -324,7 +330,7 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
             <button
               type="button"
               onClick={onClose}
-              className="group shrink-0 rounded-2xl border border-white/15 bg-black/45 p-3 text-white/70 shadow-lg transition hover:border-white/25 hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/45"
+              className="group shrink-0 rounded-2xl border border-white/15 bg-black/45 p-3 [@media(max-height:500px)]:order-2 text-white/70 shadow-lg transition hover:border-white/25 hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/45"
               aria-label="Close draft trades"
             >
               <X className="h-5 w-5 transition group-active:scale-95" />
@@ -333,7 +339,7 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
 
           {lockReason ? (
             <div
-              className="mt-4 flex items-start gap-3 rounded-2xl border border-amber-400/35 bg-[linear-gradient(90deg,rgba(251,191,36,0.12),rgba(15,23,42,0.65))] px-4 py-3 text-[13px] leading-snug text-amber-50"
+              className="mt-4 flex items-start gap-3 [@media(max-height:500px)]:order-3 [@media(max-height:500px)]:mt-0 [@media(max-height:500px)]:basis-full [@media(max-height:500px)]:py-2 rounded-2xl border border-amber-400/35 bg-[linear-gradient(90deg,rgba(251,191,36,0.12),rgba(15,23,42,0.65))] px-4 py-3 text-[13px] leading-snug text-amber-50"
               role="status"
             >
               <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-200/90" />
@@ -341,11 +347,11 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
             </div>
           ) : null}
 
-          <div className="mt-5 flex gap-1.5 rounded-2xl border border-white/[0.08] bg-black/40 p-1.5 shadow-inner">
+          <div className="mt-5 flex gap-1.5 rounded-2xl border border-white/[0.08] bg-black/40 p-1.5 shadow-inner [@media(max-height:500px)]:order-1 [@media(max-height:500px)]:mt-0 [@media(max-height:500px)]:min-w-[17rem] [@media(max-height:500px)]:flex-1 [@media(max-height:500px)]:p-0.5">
             <button
               type="button"
               onClick={() => setMainTab('compose')}
-              className={`relative flex-1 rounded-xl px-4 py-3 text-sm font-semibold transition ${
+              className={`relative flex-1 rounded-xl px-1 py-3 text-sm font-semibold transition sm:px-4 ${
                 mainTab === 'compose'
                   ? rs
                     ? 'bg-[linear-gradient(135deg,rgba(34,211,238,0.22),rgba(15,23,42,0.9))] text-cyan-50 shadow-[0_8px_32px_rgba(34,211,238,0.15)]'
@@ -358,7 +364,7 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
             <button
               type="button"
               onClick={() => setMainTab('offers')}
-              className={`relative flex-1 rounded-xl px-4 py-3 text-sm font-semibold transition ${
+              className={`relative flex-1 rounded-xl px-1 py-3 text-sm font-semibold transition sm:px-4 ${
                 mainTab === 'offers'
                   ? rs
                     ? 'bg-[linear-gradient(135deg,rgba(34,211,238,0.22),rgba(15,23,42,0.9))] text-cyan-50 shadow-[0_8px_32px_rgba(34,211,238,0.15)]'
@@ -378,7 +384,8 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
           </div>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-6 sm:px-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div className="px-4 py-6 sm:px-6 [@media(max-height:500px)]:py-3">
           {!currentUserRosterId ? (
             <div className="rounded-3xl border border-white/10 bg-white/[0.04] px-6 py-14 text-center">
               <p className="text-base font-medium text-white/75">No roster in this draft</p>
@@ -945,6 +952,7 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
             <OffersTab
               rs={rs}
               loading={loading}
+              tradesLocked={tradesLocked}
               pendingForMe={pendingForMe}
               pendingFromMe={pendingFromMe}
               reviewId={reviewId}
@@ -953,12 +961,14 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
               setAiReview={setAiReview}
               aiLoading={aiLoading}
               respondLoading={respondLoading}
+              answerNote={answerNote}
               cancelLoading={cancelLoading}
               handleAiReview={handleAiReview}
               handleRespond={handleRespond}
               handleCancelProposal={handleCancelProposal}
             />
           )}
+          </div>
         </div>
       </div>
     </div>
@@ -968,6 +978,7 @@ export function DraftPickTradePanelRoot(props: DraftPickTradePanelRootProps) {
 function OffersTab(props: {
   rs: boolean
   loading: boolean
+  tradesLocked: boolean
   pendingForMe: ProposalSummary[]
   pendingFromMe: ProposalSummary[]
   reviewId: string | null
@@ -975,15 +986,17 @@ function OffersTab(props: {
   aiReview: AiReviewState
   setAiReview: (v: AiReviewState) => void
   aiLoading: boolean
-  respondLoading: string | null
+  respondLoading: { id: string; action: TradeAnswer } | null
+  answerNote: TradeAnswerNote | null
   cancelLoading: string | null
   handleAiReview: (proposalId: string) => void
-  handleRespond: (proposalId: string, action: 'accept' | 'reject' | 'counter') => void
+  handleRespond: (offer: ProposalSummary, action: TradeAnswer) => void
   handleCancelProposal: (proposalId: string) => void
 }) {
   const {
     rs,
     loading,
+    tradesLocked,
     pendingForMe,
     pendingFromMe,
     reviewId,
@@ -992,6 +1005,7 @@ function OffersTab(props: {
     setAiReview,
     aiLoading,
     respondLoading,
+    answerNote,
     cancelLoading,
     handleAiReview,
     handleRespond,
@@ -999,9 +1013,24 @@ function OffersTab(props: {
   } = props
 
   const empty = !loading && pendingForMe.length === 0 && pendingFromMe.length === 0
+  // A refusal belongs on its own card. An answer that went through, or a refusal whose offer is gone, has none.
+  const noteOnCard = answerNote && !answerNote.ok && pendingForMe.some((p) => p.id === answerNote.id) ? answerNote : null
+  const noteAbove = noteOnCard ? null : answerNote
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-10">
+      {noteAbove ? (
+        <p
+          role={noteAbove.ok ? 'status' : 'alert'}
+          data-testid="draft-trade-answer-note"
+          // Pinned, on a solid ground: the offer just answered may have been far down the list.
+          className={`sticky top-2 z-10 rounded-2xl border px-4 py-3 text-[14px] font-medium leading-snug shadow-lg ${
+            noteAbove.ok ? 'border-emerald-400/40 bg-[#0c2f2c] text-emerald-50' : 'border-rose-400/45 bg-[#3a1626] text-rose-50'
+          }`}
+        >
+          {noteAbove.text}
+        </p>
+      ) : null}
       {loading ? (
         <div className="flex flex-col items-center justify-center gap-4 rounded-3xl border border-white/[0.08] bg-black/30 px-8 py-14">
           <Loader2 className="h-8 w-8 animate-spin text-cyan-400/80" />
@@ -1040,9 +1069,12 @@ function OffersTab(props: {
                 aiReview={reviewId === p.id ? aiReview : null}
                 setAiReview={setAiReview}
                 aiLoading={aiLoading && reviewId === p.id}
-                respondLoading={respondLoading}
+                answering={respondLoading?.id === p.id ? respondLoading.action : null}
+                answersOff={respondLoading != null}
+                tradesLocked={tradesLocked}
+                error={noteOnCard?.id === p.id ? noteOnCard.text : null}
                 onAiReview={() => void handleAiReview(p.id)}
-                onRespond={(action) => void handleRespond(p.id, action)}
+                onRespond={(action) => void handleRespond(p, action)}
               />
             ))}
           </div>
@@ -1074,7 +1106,7 @@ function SectionHeading(props: { dotClass: string; title: string; subtitle: stri
         <span className={`h-2.5 w-2.5 rounded-full ${props.dotClass}`} />
         <div>
           <h4 className="text-base font-bold text-white">{props.title}</h4>
-          <p className="text-[12px] font-medium uppercase tracking-[0.14em] text-white/40">{props.subtitle}</p>
+          <p className="text-[12px] font-medium uppercase tracking-[0.14em] text-white/65">{props.subtitle}</p>
         </div>
       </div>
     </div>
@@ -1102,22 +1134,20 @@ function SentOfferCard(props: {
           <p className="mt-4 text-lg font-bold text-white">
             To <span className="text-white/95">{p.receiverName ?? 'Manager'}</span>
           </p>
-          <div className="mt-4 flex flex-wrap items-center gap-3">
+          <div className="mt-4 flex flex-wrap items-center gap-2 sm:gap-3">
             <PickFlowChip label="You give" value={formatPickLabel(p.giveRound, p.giveSlot)} variant="give" />
             <ArrowLeftRight className="h-4 w-4 text-white/25" />
             <PickFlowChip label="They give" value={formatPickLabel(p.receiveRound, p.receiveSlot)} variant="receive" />
           </div>
-          <p className="mt-4 text-[13px] text-white/45">
+          <p className="mt-4 text-[13px] text-white/65" title={new Date(p.createdAt).toLocaleString()}>
             Sent {formatOfferAge(p.createdAt)}
-            <span className="mx-2 text-white/25">·</span>
-            <span className="font-mono text-[12px] text-white/35">{new Date(p.createdAt).toLocaleString()}</span>
           </p>
         </div>
         <button
           type="button"
           disabled={cancelLoading}
           onClick={onWithdraw}
-          className="shrink-0 rounded-2xl border border-white/[0.12] px-5 py-2.5 text-sm font-bold text-white/85 transition hover:bg-white/[0.06] disabled:opacity-45"
+          className="min-h-[44px] shrink-0 rounded-2xl border border-white/[0.12] px-5 text-sm font-bold text-white/85 transition hover:bg-white/[0.06] disabled:opacity-45"
         >
           {cancelLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Withdraw'}
         </button>
@@ -1132,8 +1162,8 @@ function PickFlowChip(props: { label: string; value: string; variant: 'give' | '
       ? 'border-emerald-400/35 bg-emerald-500/[0.1]'
       : 'border-violet-400/35 bg-violet-500/[0.1]'
   return (
-    <div className={`rounded-2xl border px-4 py-3 ${border}`}>
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-white/45">{props.label}</p>
+    <div className={`rounded-2xl border px-3 py-3 sm:px-4 ${border}`}>
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-white/65">{props.label}</p>
       <p className="mt-1 font-mono text-lg font-bold text-white">{props.value}</p>
     </div>
   )
@@ -1148,16 +1178,25 @@ function OfferCard(props: {
   aiReview: AiReviewState
   setAiReview: (v: AiReviewState) => void
   aiLoading: boolean
-  respondLoading: string | null
+  /** This offer's answer being sent, if any. */
+  answering: TradeAnswer | null
+  /** Any offer's answer is being sent. */
+  answersOff: boolean
+  /** The draft is not live, or pick trades are off: the server refuses an accept, and the banner above says why. */
+  tradesLocked: boolean
+  error: string | null
   onAiReview: () => void
-  onRespond: (action: 'accept' | 'reject' | 'counter') => void
+  onRespond: (action: TradeAnswer) => void
 }) {
-  const { rs, proposal: p, reviewId, setReviewId, aiReview, setAiReview, aiLoading, respondLoading, onAiReview, onRespond } =
-    props
+  const {
+    rs, proposal: p, reviewId, setReviewId, aiReview, setAiReview, aiLoading, answering, answersOff, tradesLocked, error, onAiReview,
+    onRespond,
+  } = props
+  const from = p.proposerName ?? 'Manager'
 
   return (
     <div
-      className={`rounded-3xl border p-6 sm:p-8 ${
+      className={`rounded-3xl border p-5 sm:p-8 ${
         rs
           ? 'border-emerald-400/25 bg-[linear-gradient(145deg,rgba(16,185,129,0.09),rgba(0,0,0,0.28))]'
           : 'border-emerald-400/18 bg-emerald-950/10'
@@ -1165,34 +1204,62 @@ function OfferCard(props: {
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <span className="inline-flex rounded-full border border-emerald-400/40 bg-emerald-500/18 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-emerald-100">
-            Incoming
-          </span>
-          <p className="mt-4 text-lg font-bold text-white">
-            From <span className="text-emerald-100/95">{p.proposerName ?? 'Manager'}</span>
+          <p className="text-lg font-bold text-white">
+            From <span className="break-words text-emerald-100/95">{from}</span>
           </p>
-          <div className="mt-4 flex flex-wrap items-center gap-3">
+          <div className="mt-4 flex flex-wrap items-center gap-2 sm:gap-3">
             <PickFlowChip label="They give" value={formatPickLabel(p.giveRound, p.giveSlot)} variant="give" />
             <ArrowLeftRight className="h-4 w-4 text-white/25" />
             <PickFlowChip label="You give" value={formatPickLabel(p.receiveRound, p.receiveSlot)} variant="receive" />
           </div>
-          <p className="mt-4 text-[13px] text-white/45">
+          <p className="mt-3 text-[13px] text-white/65" title={new Date(p.createdAt).toLocaleString()}>
             Received {formatOfferAge(p.createdAt)}
-            <span className="mx-2 text-white/25">·</span>
-            <span className="font-mono text-[12px] text-white/35">{new Date(p.createdAt).toLocaleString()}</span>
           </p>
         </div>
       </div>
 
-      <div className="mt-6 flex flex-wrap gap-3">
+      <div className="mt-5 grid grid-cols-2 gap-3 sm:max-w-md">
+        <button
+          type="button"
+          onClick={() => onRespond('accept')}
+          disabled={answersOff || tradesLocked}
+          aria-label={`Accept the offer from ${from}`}
+          data-testid={`draft-trade-accept-${p.id}`}
+          className="inline-flex min-h-[48px] items-center justify-center rounded-2xl bg-emerald-700 px-3 text-[15px] font-bold text-white shadow-lg transition hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 disabled:opacity-45"
+        >
+          {answering === 'accept' ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : 'Accept'}
+        </button>
+        <button
+          type="button"
+          onClick={() => onRespond('reject')}
+          disabled={answersOff}
+          aria-label={`Reject the offer from ${from}`}
+          data-testid={`draft-trade-reject-${p.id}`}
+          className="inline-flex min-h-[48px] items-center justify-center rounded-2xl border border-rose-400/55 px-3 text-[15px] font-bold text-rose-100 transition hover:bg-rose-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 disabled:opacity-45"
+        >
+          {answering === 'reject' ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : 'Reject'}
+        </button>
+      </div>
+      {error ? (
+        <p
+          role="alert"
+          data-testid={`draft-trade-answer-error-${p.id}`}
+          className="mt-3 rounded-xl border border-rose-400/45 bg-rose-500/15 px-4 py-3 text-[14px] font-medium leading-snug text-rose-50"
+        >
+          {error}
+        </p>
+      ) : null}
+
+      <div className="mt-3 flex flex-wrap gap-3">
         <button
           type="button"
           onClick={() => {
             setReviewId(p.id)
             setAiReview(null)
           }}
+          aria-expanded={reviewId === p.id}
           data-testid={`draft-trade-review-${p.id}`}
-          className="rounded-2xl border border-white/[0.12] px-5 py-2.5 text-sm font-bold text-white/88 transition hover:bg-white/[0.06]"
+          className="min-h-[44px] rounded-2xl border border-white/[0.12] px-5 text-sm font-bold text-white/88 transition hover:bg-white/[0.06]"
         >
           Details
         </button>
@@ -1201,7 +1268,7 @@ function OfferCard(props: {
           onClick={onAiReview}
           disabled={aiLoading}
           data-testid={`draft-trade-ai-review-${p.id}`}
-          className="inline-flex items-center gap-2 rounded-2xl border border-violet-400/45 bg-violet-500/18 px-5 py-2.5 text-sm font-bold text-violet-50 transition hover:bg-violet-500/28 disabled:opacity-45"
+          className="inline-flex min-h-[44px] items-center gap-2 rounded-2xl border border-violet-400/45 bg-violet-500/18 px-5 text-sm font-bold text-violet-50 transition hover:bg-violet-500/28 disabled:opacity-45"
         >
           <Sparkles className="h-4 w-4" />
           {aiLoading ? '…' : 'Chimmy analyze'}
@@ -1266,35 +1333,16 @@ function OfferCard(props: {
             !aiLoading && <p className="mt-3 text-sm text-white/45">Run Chimmy analyze for a structured verdict.</p>
           )}
 
-          <div className="mt-6 flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={() => onRespond('accept')}
-              disabled={respondLoading === p.id}
-              data-testid={`draft-trade-accept-${p.id}`}
-              className="inline-flex min-h-[48px] min-w-[120px] items-center justify-center rounded-2xl bg-emerald-600 px-6 text-sm font-bold text-white shadow-lg transition hover:bg-emerald-500 disabled:opacity-45"
-            >
-              {respondLoading === p.id ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Accept'}
-            </button>
-            <button
-              type="button"
-              onClick={() => onRespond('reject')}
-              disabled={respondLoading === p.id}
-              data-testid={`draft-trade-reject-${p.id}`}
-              className="inline-flex min-h-[48px] items-center justify-center rounded-2xl border border-rose-400/45 px-6 text-sm font-bold text-rose-100 transition hover:bg-rose-500/15 disabled:opacity-45"
-            >
-              Reject
-            </button>
-            <button
-              type="button"
-              onClick={() => onRespond('counter')}
-              disabled={respondLoading === p.id}
-              data-testid={`draft-trade-counter-${p.id}`}
-              className="inline-flex min-h-[48px] items-center justify-center rounded-2xl border border-amber-400/45 px-6 text-sm font-bold text-amber-100 transition hover:bg-amber-500/15 disabled:opacity-45"
-            >
-              Counter
-            </button>
-          </div>
+          {/* Counter stays here, not beside Accept: it closes the offer, and the new one is built under Compose. */}
+          <button
+            type="button"
+            onClick={() => onRespond('counter')}
+            disabled={answersOff}
+            data-testid={`draft-trade-counter-${p.id}`}
+            className="mt-6 inline-flex min-h-[48px] items-center justify-center rounded-2xl border border-amber-400/45 px-6 text-sm font-bold text-amber-100 transition hover:bg-amber-500/15 disabled:opacity-45"
+          >
+            {answering === 'counter' ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : 'Counter'}
+          </button>
         </div>
       ) : null}
     </div>

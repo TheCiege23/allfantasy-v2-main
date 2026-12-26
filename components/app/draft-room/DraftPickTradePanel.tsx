@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
-import { DraftPickTradePanelRoot } from './DraftPickTradePanelRoot'
+import { DraftPickTradePanelRoot, formatPickLabel } from './DraftPickTradePanelRoot'
 import { useEntitlements } from '@/hooks/useEntitlements'
 import { readDraftPickTradeGrade } from './DraftPickTradeGradeLine'
 import type { DraftPickTradeGrade } from '@/lib/live-draft-engine/draftPickTradeGrade'
@@ -43,6 +43,14 @@ export type AiReviewState = {
   tradeGrade?: DraftPickTradeGrade | null
 } | null
 
+export type TradeAnswer = 'accept' | 'reject' | 'counter'
+
+/** How the last answer went: on its own card when it failed, above the list once that card is gone. */
+export type TradeAnswerNote = { id: string; ok: boolean; text: string }
+
+/** How long every answer button stays off after one is used, so a double tap can't answer the next offer. */
+const ANSWER_HOLD_MS = 500
+
 export type InventoryPick = { overall: number; round: number; slot: number }
 
 export type DraftPickTradeSuggestion = {
@@ -76,6 +84,8 @@ export type DraftPickTradePanelProps = {
   currentUserRosterId: string | null
   onClose: () => void
   onTradeAccepted?: (updatedSession?: unknown) => void
+  /** An offer was rejected or countered: no session comes back, but the room's pending count is out of date. */
+  onOfferClosed?: () => void
   tradePanelGeneration?: number
   initialTradeDraft?: {
     giveRound?: number
@@ -105,6 +115,7 @@ export function DraftPickTradePanel({
   currentUserRosterId,
   onClose,
   onTradeAccepted,
+  onOfferClosed,
   tradePanelGeneration = 0,
   initialTradeDraft = null,
   draftStateFingerprint,
@@ -117,7 +128,8 @@ export function DraftPickTradePanel({
   const [reviewId, setReviewId] = useState<string | null>(null)
   const [aiReview, setAiReview] = useState<AiReviewState>(null)
   const [aiLoading, setAiLoading] = useState(false)
-  const [respondLoading, setRespondLoading] = useState<string | null>(null)
+  const [respondLoading, setRespondLoading] = useState<{ id: string; action: TradeAnswer } | null>(null)
+  const [answerNote, setAnswerNote] = useState<TradeAnswerNote | null>(null)
   const [cancelLoading, setCancelLoading] = useState<string | null>(null)
   const [showOfferForm, setShowOfferForm] = useState(false)
   const [offerSending, setOfferSending] = useState(false)
@@ -166,9 +178,10 @@ export function DraftPickTradePanel({
     draftSessionStatus !== 'in_progress' ||
     Boolean(inventory && !inventory.draftInProgress)
 
-  const fetchProposals = useCallback(async () => {
+  /** `quiet` re-reads the list without the loading block, which pushes every offer (and its buttons) down. */
+  const fetchProposals = useCallback(async (quiet = false) => {
     if (!leagueId) return
-    setLoading(true)
+    if (!quiet) setLoading(true)
     try {
       const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/draft/trade-proposals`, { cache: 'no-store' })
       const data = await res.json().catch(() => ({}))
@@ -368,8 +381,13 @@ export function DraftPickTradePanel({
   )
 
   const handleRespond = useCallback(
-    async (proposalId: string, action: 'accept' | 'reject' | 'counter') => {
-      setRespondLoading(proposalId)
+    async (offer: ProposalSummary, action: TradeAnswer) => {
+      const proposalId = offer.id
+      const from = offer.proposerName ?? 'the other manager'
+      setRespondLoading({ id: proposalId, action })
+      setAnswerNote(null)
+      let ok = false
+      let text = "Your answer didn't go through. Check your connection and try again."
       try {
         const res = await fetch(
           `/api/leagues/${encodeURIComponent(leagueId)}/draft/trade-proposals/${encodeURIComponent(proposalId)}/respond`,
@@ -380,19 +398,36 @@ export function DraftPickTradePanel({
           }
         )
         const data = await res.json().catch(() => ({}))
-        if (res.ok && data.ok) {
+        ok = Boolean(res.ok && data.ok)
+        if (ok) {
           setReviewId(null)
           setAiReview(null)
-          await fetchProposals()
-          await fetchInventory()
-          if ((action === 'accept' || data.action === 'accepted') && data.session) onTradeAccepted?.(data.session)
-          else if (action === 'accept') onTradeAccepted?.()
+          if (action === 'accept') {
+            text = `Accepted. You get ${formatPickLabel(offer.giveRound, offer.giveSlot)} and ${from} gets ${formatPickLabel(offer.receiveRound, offer.receiveSlot)}.`
+            onTradeAccepted?.(data.session ?? undefined)
+          } else {
+            text =
+              action === 'reject'
+                ? `You rejected the offer from ${from}.`
+                : `You closed the offer from ${from}. Build your counter under Compose offer.`
+            onOfferClosed?.()
+          }
+        } else if (typeof data.error === 'string') {
+          text = data.error
         }
-      } finally {
-        setRespondLoading(null)
+      } catch {
+        // The request never got an answer: `text` already says so.
       }
+      setAnswerNote({ id: proposalId, ok, text })
+      // Re-read after a refusal too: it often means the offer was withdrawn or already answered.
+      await Promise.allSettled([
+        fetchProposals(true),
+        fetchInventory(),
+        new Promise((resolve) => setTimeout(resolve, ANSWER_HOLD_MS)),
+      ])
+      setRespondLoading(null)
     },
-    [leagueId, fetchProposals, fetchInventory, onTradeAccepted],
+    [leagueId, fetchProposals, fetchInventory, onTradeAccepted, onOfferClosed],
   )
 
   const handleCancelProposal = useCallback(
@@ -701,6 +736,7 @@ export function DraftPickTradePanel({
       setAiReview={setAiReview}
       aiLoading={aiLoading}
       respondLoading={respondLoading}
+      answerNote={answerNote}
       cancelLoading={cancelLoading}
       handleAiReview={handleAiReview}
       handleRespond={handleRespond}
