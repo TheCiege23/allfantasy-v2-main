@@ -24,6 +24,7 @@ export const SETTINGS_SUB_PAGE_IDS: readonly SettingsSubPageId[] = [
   'guillotine-rules',
   'pirate-rules',
   'koth-rules',
+  'idp-roster',
   // The league skin picker (2026-12-24). It sat at the bottom of General, where commissioners did not find it.
   'skin',
   'af-options',
@@ -92,6 +93,8 @@ export const LEGACY_SETTINGS_PANEL_TO_SUB_PAGE: Readonly<Record<string, Settings
   idols: 'survivor-rules',
   'tribe-setup': 'survivor-tribes',
   'league-skin': 'skin',
+  // The id the older settings window uses for the same page.
+  idp_roster: 'idp-roster',
   ...Object.fromEntries(SETTINGS_SUB_PAGE_IDS.map((id) => [id, id])),
 }
 
@@ -100,7 +103,7 @@ export const LEGACY_SETTINGS_PANEL_TO_SUB_PAGE: Readonly<Record<string, Settings
  * - a sub-page id → open that sub-page of the League Settings page
  * - `null` → the League Settings list (no panel, or a panel that means "settings")
  * - `undefined` → NOT a league setting (notifications, draft results, AI
- *   feature cards, IDP panels…): keep opening the old modal panel for it.
+ *   feature cards, the IDP Chimmy panel…): keep opening the old modal panel for it.
  */
 export function resolveLegacySettingsPanel(panel: string | null | undefined): SettingsSubPageId | null | undefined {
   // `<sub-page>:<view>` names a view inside the sub-page (settingsPanelView); the sub-page decides here.

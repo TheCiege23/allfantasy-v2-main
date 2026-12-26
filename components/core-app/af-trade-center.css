@@ -391,7 +391,8 @@ html[data-mode='light'] .af-core .af-tc {
   border-radius: var(--af-radius-inner, 12px);
   border: 1px solid rgba(251, 91, 120, 0.4);
   background: rgba(251, 91, 120, 0.08);
-  color: #ffd7de;
+  /* Was a fixed pale pink, which is unreadable on the light theme (1.2 to 1). */
+  color: var(--text, #ffd7de);
   font-size: 12.5px;
   line-height: 1.5;
 }
@@ -2569,6 +2570,12 @@ html[data-mode='light'] .af-core .af-tc {
 .af-tc-grade-method > summary, .af-tc-analysis-details > summary, .af-tc-analysis-fold > summary { cursor: pointer; color: var(--text); font-weight: 700; min-height: 28px; }
 .af-tc-grade-method p, .af-tc-grade-method li { color: var(--text2); font-size: 13px; line-height: 1.5; }
 .af-tc-grade-method ul { margin: 8px 0 0; padding-left: 20px; }
+/* It sits right under the letters now (2026-12-25), so the whole bar is the tap target, not one 29px line of it. */
+.af-tc-grade-method { padding: 0 12px; }
+.af-tc-grade-method[open] { padding-bottom: 10px; }
+.af-tc-grade-method > summary { padding: 10px 0; }
+/* The notes beside the letters are read first, so they are never under 12px. */
+.af-tc-verdict .af-tc-row-sub { font-size: 12px; }
 .af-tc-analysis-details > *:not(summary), .af-tc-analysis-fold > *:not(summary) { margin-top: 12px; }
 .af-tc-handoff--verdict { padding-top: 0; }
 .af-tc-generic-search { position: relative; min-width: 0; }

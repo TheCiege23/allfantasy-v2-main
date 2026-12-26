@@ -866,7 +866,6 @@ const spanish: Record<string, string> = {
   'Prepared queue': 'Lista preparada',
   'more in your queue': 'más en tu lista',
   Keepers: 'Jugadores conservados',
-  'Choose your keepers in Sleeper.': 'Elige en Sleeper los jugadores que quieres conservar.',
   'Keeper deadline': 'Fecha límite para conservar jugadores',
   'Open in Sleeper': 'Abrir en Sleeper',
   'declared for this draft': 'Declarados para este draft',

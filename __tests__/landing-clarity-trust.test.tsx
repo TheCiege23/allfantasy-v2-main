@@ -14,7 +14,7 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { LandingV4 } from '@/components/core-app/screens/LandingV4'
-import { getLandingCopy, LANDING_LANGS } from '@/lib/i18n/landing-copy'
+import { getLandingCopy, homeMessages, LANDING_LANGS } from '@/lib/i18n/landing-copy'
 import {
   getLandingConnectPlatforms,
   getLandingLivePlatformNames,
@@ -35,14 +35,22 @@ function page(lang: 'en' | 'es') {
 }
 
 describe('what it is, in the first screen', () => {
-  it.each(LANDING_LANGS)('%s: the line under the headline identifies fantasy', (lang) => {
-    // The headline is a question ("Is he playing tonight?"); the line under it says what for.
+  it.each(LANDING_LANGS)('%s: the line under the headline identifies fantasy, and so does the one under the player check', (lang) => {
+    // The headline is a question; the line under it says what for.
+    expect(page(lang).doc.querySelector('.af-lp-hero .af-lp-sub')?.textContent).toMatch(/fantasy/i)
     expect(getLandingCopy(lang, PRICES).hero.sub).toMatch(/fantasy/i)
+  })
+
+  it('asks the one question, in both languages (owner, 2026-12-25)', () => {
+    const headline = (lang: 'en' | 'es') => page(lang).doc.querySelector('[data-testid="landing-hero-headline"]')?.textContent
+    expect(headline('en')).toBe('Will your league survive the offseason?')
+    expect(headline('es')).toBe('¿Sobrevivirá tu liga a la pretemporada?')
+    expect(page('en').doc.querySelectorAll('h1')).toHaveLength(1)
   })
 
   it('the countdown comes after the hero, not before it, before the demo, commissioner tools, plans and FAQ', () => {
     const { doc } = page('en')
-    const order = ['.af-lp-hero', '[data-testid="launch-banner"]', '#demo', '.af-lp-commish', '#pricing', '#faq'].map((sel) => {
+    const order = ['.af-lp-hero', '[data-testid="launch-banner"]', '#tonight', '#demo', '.af-lp-commish', '#pricing', '#faq'].map((sel) => {
       const el = doc.querySelector(sel)
       expect(el, sel).not.toBeNull()
       return [...doc.querySelectorAll('*')].indexOf(el as Element)
@@ -78,12 +86,34 @@ describe('platforms: every sentence reads the live list', () => {
   it.each(LANDING_LANGS)('%s: a username-only promise, wherever it is made, names Sleeper', (lang) => {
     // ESPN private leagues and MFL need more than a username, so the claim may only be Sleeper's.
     const c = getLandingCopy(lang, PRICES)
-    const sentences = [c.meta.description, c.hero.sub, ...c.faq.items.map((f) => f.a)]
+    const sentences = [c.meta.description, c.meta.ogDescription, homeMessages[lang].reportLead, c.hero.sub, ...c.faq.items.map((f) => f.a)]
     for (const text of sentences.filter((t) => /username|usuario/i.test(t))) expect(text).toMatch(/Sleeper/)
   })
 })
 
-describe('the hero: one question, answered before signup', () => {
+describe('the hero: one question and one action', () => {
+  it.each(LANDING_LANGS)('%s: a username form that works without JavaScript, and nothing else to press', (lang) => {
+    const hero = page(lang).doc.querySelector('.af-lp-hero')!
+    const form = hero.querySelector('form')
+    expect(form?.getAttribute('action')).toBe('/league-health')
+    expect(form?.getAttribute('method')).toBe('get')
+    expect(form?.querySelector('input[name="u"]')?.hasAttribute('required')).toBe(true)
+    expect(form?.querySelector('label')?.textContent).toMatch(/Sleeper/)
+    const hidden = Object.fromEntries([...form!.querySelectorAll('input[type="hidden"]')].map((i) => [i.getAttribute('name'), i.getAttribute('value')]))
+    // `from=home` counts the username as typed; Spanish keeps its language on the next page.
+    expect(hidden).toEqual(lang === 'es' ? { from: 'home', lang: 'es' } : { from: 'home' })
+    expect(hero.querySelectorAll('a')).toHaveLength(0)
+    expect(hero.querySelectorAll('button[type="submit"]')).toHaveLength(1)
+  })
+
+  it.each(LANDING_LANGS)('%s: the sample report says it is an example', (lang) => {
+    const sample = page(lang).doc.querySelector('[data-testid="landing-report-example"]')
+    expect(sample?.querySelector('.af-lr-example-tag')?.textContent).toBe(lang === 'es' ? 'Ejemplo' : 'Example')
+    expect(sample?.querySelectorAll('.af-lr-finding')).toHaveLength(3)
+  })
+})
+
+describe('"Who’s starting tonight?": the player check, one section below the hero', () => {
   it('sport chips are only sports an injury feed covers', () => {
     // Control: the coverage verdict really separates sports today.
     expect(injuryCoverageFor('NBA').covered).toBe(true)
@@ -96,11 +126,11 @@ describe('the hero: one question, answered before signup', () => {
     for (const uncovered of ['NCAAB', 'NCAAF', 'SOCCER']) expect(chips).not.toContain(uncovered)
   })
 
-  it('the hero link signs a stranger up tagged for alerts, and takes a member to the player finder', () => {
-    const out = page('en').doc.querySelector('[data-testid="landing-hero-primary"]')
+  it('the link signs a stranger up tagged for alerts, and takes a member to the player finder', () => {
+    const out = page('en').doc.querySelector('#tonight [data-testid="landing-alerts-primary"]')
     expect(out?.getAttribute('href')).toBe('/signup?from=alerts&callbackUrl=%2Fcore%2Fplayers')
     const inDoc = new DOMParser().parseFromString(renderToStaticMarkup(<LandingV4 lang="en" signedIn launch={null} />), 'text/html')
-    expect(inDoc.querySelector('[data-testid="landing-hero-primary"]')?.getAttribute('href')).toBe('/core/players')
+    expect(inDoc.querySelector('[data-testid="landing-alerts-primary"]')?.getAttribute('href')).toBe('/core/players')
   })
 
   it('the player check is in the server HTML, and without JavaScript it still reaches signup tagged', () => {

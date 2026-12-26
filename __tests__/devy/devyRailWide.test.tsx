@@ -45,7 +45,8 @@ describe('Devy rail on desktop', () => {
   })
   it('railWide grows and sets columns when wrapped, and keeps the 380px column beside the main one', () => {
     const css = readFileSync('components/league/specialty/devy/devy-specialty.module.css', 'utf8').replace(/\r\n/g, '\n')
-    expect(css).toMatch(/\.railWide\.railWide \{ flex: 1 1 380px; display: grid; grid-template-columns: repeat\(auto-fit, minmax\(220px, 1fr\)\)/)
+    // min(…, 100%): a folded phone (280px) leaves the cards 212px, and a bare 220px pushed them 8px past the edge.
+    expect(css).toMatch(/\.railWide\.railWide \{ flex: 1 1 380px; display: grid; grid-template-columns: repeat\(auto-fit, minmax\(min\(220px, 100%\), 1fr\)\)/)
     expect(css).toMatch(/@container \(min-width: 1048px\) \{\n {2}\.railWide\.railWide \{ flex: 0 1 380px; display: flex; flex-direction: column; align-items: stretch; \}\n\}/)
   })
   it('other formats keep the shared rail only', () => {

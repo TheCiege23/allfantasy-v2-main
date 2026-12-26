@@ -1,6 +1,9 @@
 # An imported team's record, followed from the platform's sync into what Chimmy and the trade verdict read
 # (__tests__/fantasy-os/season-roster-records-db.test.ts), against a real, disposable PostgreSQL. Modelled on
-# yahoo-paste-live-db.yml. Never production: the spec refuses any DATABASE_URL that is not 127.0.0.1/seasonrecords.
+# yahoo-paste-live-db.yml. The same database then checks where a league's provider ids are saved, and the script
+# that takes the old copy out of its settings (__tests__/league-import/identity-mappings-db.test.ts), and the home
+# page's cut-down reads of the graded-trade ledger (__tests__/trade-intel/trade-grades-slice-db.test.ts).
+# Never production: every spec refuses any DATABASE_URL that is not 127.0.0.1/seasonrecords.
 name: Season roster records integration
 on:
   pull_request:
@@ -18,6 +21,14 @@ on:
       - 'lib/trade-value/captureSnapshot.ts'
       - 'lib/trade-value/teamProfile.ts'
       - 'lib/decision-os/trade/loader.ts'
+      # Where a league's provider ids are saved.
+      - 'lib/league-import/identityMappingStore.ts'
+      - 'lib/league-import/LeagueImportToExistingService.ts'
+      - 'scripts/cleanup-league-settings-identity-mappings.ts'
+      - '__tests__/league-import/identity-mappings-db.test.ts'
+      # The home page's reads of the graded-trade ledger.
+      - 'lib/trade-intel/tradeGradesSlice.ts'
+      - '__tests__/trade-intel/trade-grades-slice-db.test.ts'
       - 'prisma/schema.prisma'
       - '__tests__/fantasy-os/season-roster-records-db.test.ts'
       - '__tests__/fantasy-os/fixtures/sleeperNormalizedFixture.ts'
@@ -49,3 +60,7 @@ jobs:
         run: node scripts/prisma-cli-guard.cjs db push --skip-generate
       - name: Move a record on the platform and follow it to every reader
         run: npx vitest run __tests__/fantasy-os/season-roster-records-db.test.ts
+      - name: Save provider ids to their table, and clean the old copy out of settings
+        run: npx vitest run --hookTimeout=60000 --testTimeout=120000 __tests__/league-import/identity-mappings-db.test.ts
+      - name: Read only the graded trades the home page shows
+        run: npx vitest run --hookTimeout=60000 --testTimeout=120000 __tests__/trade-intel/trade-grades-slice-db.test.ts

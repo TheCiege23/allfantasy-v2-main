@@ -765,13 +765,13 @@ export async function getDraftStrategyAdvice(
   }
 }
 
-export function getDevyChimmyHelpText(): string {
+export function getDevyChimmyHelpText(pro: 'NFL' | 'NBA' = 'NFL'): string {
   return [
     '🤖 Chimmy — Devy commands',
     '• `@chimmy devy rules` — devy rules (free)',
     '• `@chimmy taxi rules` — taxi rules (free)',
     '• `@chimmy draft format` — startup/future draft format (free)',
-    '• `@chimmy rookie transition` — pending devy→NFL transitions for you (free)',
+    `• \`@chimmy rookie transition\` — pending devy→${pro} transitions for you (free)`,
     '• `@chimmy evaluate prospect <name>` — AfSub',
     '• `@chimmy devy rankings [position?]` — AfSub',
     '• `@chimmy import summary` — commissioner, AfSub',

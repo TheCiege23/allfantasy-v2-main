@@ -55,6 +55,9 @@ import { bestBallSettingsHaveNoPlayoffs } from '@/lib/bestball/noPlayoffSeason'
 import { GUILLOTINE_BEST_BALL_KEY } from '@/lib/guillotine/guillotineBestBall'
 import { dynastyBestBallSettings } from '@/lib/dynasty/dynastyBestBall'
 import { LEAGUE_CUSTOM_SKIN_SETTINGS_KEY, isLeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
+import { POSITION_LIMITS_SETTINGS_KEY, hasPositionLimits, parsePositionLimits } from '@/lib/league/positionLimits'
+import { newLeagueStoredType } from '@/lib/league-creation/newLeagueRoster'
+import { syncSavedLayoutCopies } from '@/lib/roster-engine/syncSavedLayoutCopies'
 import { getLeagueDefaults as getFoundationLeagueDefaults } from '@/lib/league-defaults/getLeagueDefaults'
 import { ncaafPlayoffWindow } from '@/lib/league-defaults/ncaafPlayoffWindow'
 import { applyPlayoffShapeToSettings, redraftPlayoffShapeFor } from '@/lib/league-defaults/redraftPlayoffFit'
@@ -234,7 +237,7 @@ export async function createCanonicalLeagueInTransaction(
   const resolution = engine.formatResolution
   const formatId = engine.leagueFormatId as LeagueFormatId
   const pirateBase = formatId === 'pirate' ? pirateBaseFromSetup(body.conceptSetup?.pirate) : null
-  const storedLeagueType = pirateBase && pirateBase !== 'redraft' ? pirateBase : formatId
+  const storedLeagueType = newLeagueStoredType(formatId, body.conceptSetup)
   if (pirateBase) {
     if (!PIRATE_TEAM_COUNT_OPTIONS[sport].includes(body.teamCount)) throw new Error('This team count is outside the Pirate range for the selected sport.')
     const selected = body.conceptSetup?.pirate
@@ -339,7 +342,9 @@ export async function createCanonicalLeagueInTransaction(
    * (`startupCapacity`, lib/draft/computedDraftRounds.ts).
    */
   const twoSided = supportsSeparateStartupDrafts(formatId, sport)
-  const savedSlots = twoSided || (formatId === 'devy' && sport === 'NCAAF') ? newLeagueRosterSlots(sport, formatId) : null
+  // An IDP league drafts its defenders too, so its first draft is as long as the lineup it will save (lib/idp/idpLineup.ts).
+  const idpSlots = resolution.modifiers.includes('idp') && supportsIdpLeagueSport(sport) ? newLeagueRosterSlots(sport, 'idp') : null
+  const savedSlots = idpSlots ?? (twoSided || (formatId === 'devy' && sport === 'NCAAF') ? newLeagueRosterSlots(sport, formatId) : null)
   const startupSeats = savedSlots ? startupDraftSeatsFromSlotMap(savedSlots) : null
   const startupSetup = (body.conceptSetup ?? {}) as Record<string, unknown>
   const mergedStartup = startupSetup.mergedCollegeDraft === true || startupSetup.startupFormat === 'merged'
@@ -356,6 +361,10 @@ export async function createCanonicalLeagueInTransaction(
     readNumber(dynastySetup, 'startupRosterDepth', readNumber(draftSettings, 'rounds', draftDefaults.rounds_default))
   if (startupSeats) foundationDefaults.draftSettings.rounds = draftRounds
   if (startupPlan) Object.assign(foundationDefaults.draftSettings, { devyConfig: startupPlan.first.devyConfig, c2cConfig: startupPlan.first.c2cConfig })
+  if (idpSlots) {
+    const roster = foundationDefaults.rosterSettings
+    foundationDefaults.rosterSettings = syncSavedLayoutCopies(sport, { rosterSettings: roster }, idpSlots).rosterSettings as typeof roster
+  }
   if (formatId === 'dynasty') {
     const roster = resolveDynastyCreationRoster(sport, dynastySetup, body.scoringPreset)
     Object.assign(foundationDefaults.rosterSettings, {
@@ -554,6 +563,12 @@ export async function createCanonicalLeagueInTransaction(
     },
   }
 
+  // Every copy of the lineup the preset wrote says the plain Redraft one; the Team screen reads these first.
+  if (idpSlots) {
+    const seats = Object.entries(idpSlots).reduce((sum, [slot, count]) => (slot === 'IR' ? sum : sum + count), 0)
+    Object.assign(mergedSettings, syncSavedLayoutCopies(sport, mergedSettings, idpSlots), { roster_size: seats, rosterSize: seats })
+  }
+
   if (bestBallNoPlayoffs) {
     mergedSettings.playoff_team_count = 0
     mergedSettings.playoffSettings = { ...foundationDefaults.playoffSettings, playoffTeams: 0, playoff_team_count: 0, playoffStartWeek: null, playoff_start_week: null, ...(bestBallSettings!.matchupFormat === 'cumulative' ? { seedingRule: 'points_only' } : {}) }
@@ -731,6 +746,9 @@ export async function createCanonicalLeagueInTransaction(
   if (kingOfTheHillRules?.bestBall) Object.assign(mergedSettings, kothBestBallSettings(true))
   // League skin picked in the wizard. The plan check is in createLeagueHandler; an unknown value is dropped.
   if (isLeagueCustomSkin(body.conceptSetup?.leagueSkin)) mergedSettings[LEAGUE_CUSTOM_SKIN_SETTINGS_KEY] = body.conceptSetup.leagueSkin
+  // Position limits set on the form, already checked against this league's roster (validateCreateLeague.ts).
+  const positionLimits = parsePositionLimits(sport, body.conceptSetup?.positionLimits)
+  if (positionLimits && hasPositionLimits(positionLimits)) mergedSettings[POSITION_LIMITS_SETTINGS_KEY] = positionLimits
   // Guilly: two-week elimination periods (lib/guillotine/eliminationPeriods.ts), any sport. Anything else is
   // refused by validateCreateLeague; the default (no key) is one week.
   // MLB (lib/guillotine/sportCreationDefaults.ts): two-week periods and roto chops unless the creator chose

@@ -36,7 +36,8 @@ test.describe("@growth landing page click audit", () => {
       await page.goto(path, { waitUntil: "domcontentloaded", timeout: 600_000 })
       await expect(page.getByTestId("landing-mobile-primary")).toHaveAttribute("href", "/core")
       await expect(page.getByTestId("landing-commish-primary")).toHaveAttribute("href", "/import")
-      await expect(page.getByTestId("landing-hero-primary")).toHaveAttribute("href", "/core/players")
+      await expect(page.getByTestId("landing-alerts-primary")).toHaveAttribute("href", "/core/players")
+      await expect(page.getByTestId("landing-hero-primary")).toBeVisible()
       await page.reload({ waitUntil: "domcontentloaded" })
       await expect(page.locator(".af-lp-mobile-actions .aft-exit")).toBeVisible()
     }
@@ -183,7 +184,9 @@ test.describe("@growth landing page click audit", () => {
 
     // Keep the original conversion contract after the full width matrix.
     await page.locator(".af-lp-mobile-menu summary").click()
+    // The hero's one action since 2026-12-25: a Sleeper username opens the League Health page.
+    await page.getByTestId("landing-report-username").fill("af-click-audit")
     await page.getByTestId("landing-hero-primary").click()
-    await expect(page).not.toHaveURL(/\/$/, { timeout: 20_000 })
+    await expect(page).toHaveURL(/\/league-health\?.*u=af-click-audit/, { timeout: 60_000 })
   })
 })

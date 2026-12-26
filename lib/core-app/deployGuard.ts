@@ -39,6 +39,8 @@ import { RELOAD_STAMP_KEY, RELOAD_COOLDOWN_MS } from './reloadCooldown'
 const MARKER_URL = '/api/af-debug/sha'
 /** Several pollers tick together; one marker read serves all of them. */
 const CHECK_TTL_MS = 10_000
+/** A started reload holds refreshes for this long; a page still here after it was never replaced. */
+const RELOAD_HOLD_MS = 60_000
 
 type MarkerRead = { ok: true; marker: string | null; buildId: string | null } | { ok: false }
 
@@ -50,6 +52,9 @@ let refreshWouldReload = false
 let baselineRead: Promise<void> | null = null
 let lastCheck: { at: number; result: Promise<boolean> } | null = null
 let newVersionReady = false
+/** A returning page is deciding whether to reload onto a new deployment; null when nothing is being decided. */
+let reloadDecision: Promise<void> | null = null
+let reloadStartedAt: number | null = null
 const listeners = new Set<() => void>()
 
 async function readMarker(): Promise<MarkerRead> {
@@ -155,9 +160,38 @@ export async function checkForNewVersionNow(opts: { retryDelaysMs?: number[] } =
   return null
 }
 
-/** Run `refresh` only if it is safe to do so without reloading the page. */
+/*
+ * 🛑 A PAGE THAT IS ABOUT TO RELOAD MUST NOT REFRESH TOO. Coming back to a tab after a deploy sets off
+ * both: `NewVersionReload` reloads the page, and the page's own poller refreshes it. The build id is
+ * pinned, so the refresh is "safe" and goes ahead — and the server builds the same page twice at once.
+ * Seen on /admin 2026-12-25: a full page and two refreshes inside 0.3 s took 12.6 s, against 3-8 s
+ * alone. So the reloader says when it is deciding and when it has started, and refreshes wait.
+ */
+
+/** `NewVersionReload` is deciding whether to reload. Background refreshes wait for the answer. */
+export function holdRefreshesDuring(decision: Promise<unknown>): void {
+  const settled = decision.then(
+    () => {},
+    () => {},
+  )
+  const held: Promise<void> = settled.then(() => {
+    if (reloadDecision === held) reloadDecision = null
+  })
+  reloadDecision = held
+}
+
+/** Call immediately before a full page reload: a refresh from here would be thrown away. */
+export function markPageReloading(): void {
+  reloadStartedAt = Date.now()
+}
+
+/** Run `refresh` only if it is safe to do so without reloading the page, and no reload is on its way. */
 export async function refreshInBackground(refresh: () => void): Promise<void> {
-  if (await canRefreshInBackground()) refresh()
+  if (!(await canRefreshInBackground())) return
+  if (reloadDecision) await reloadDecision
+  // Time-limited: a reload the reader stopped leaves this page running, and it must not go stale for good.
+  if (reloadStartedAt !== null && Date.now() - reloadStartedAt < RELOAD_HOLD_MS) return
+  refresh()
 }
 
 export function isNewVersionReady(): boolean {
@@ -209,5 +243,7 @@ export function __resetDeployGuardForTests(): void {
   baselineRead = null
   lastCheck = null
   newVersionReady = false
+  reloadDecision = null
+  reloadStartedAt = null
   listeners.clear()
 }

@@ -6,6 +6,7 @@ import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { positionLimitsMessages, positionLimitText } from '@/lib/core-app/messages/positionLimits'
 import { messagesFor } from '@/lib/i18n/messages'
+import { positionLimitOptions } from '@/lib/league/positionLimitsFit'
 import type { PositionLimitsView } from '@/lib/league/positionLimitsView'
 
 type View = Extract<PositionLimitsView, { applies: true }>
@@ -76,17 +77,14 @@ export function PositionLimitsPanel({ leagueId }: { leagueId: string }) {
     <section className="af-ls-card space-y-3" data-testid="position-limits">
       <div>
         <h3 className="af-ls-card-title">{m.title}</h3>
-        <p className="af-ls-card-sub">{m.intro} {m.appliesTo}</p>
+        <p className="af-ls-card-sub">{m.intro} {m.appliesTo(view.drafts)}</p>
       </div>
 
       <div>
         {view.choices.map(({ position, starters }) => {
           const name = m.name(view.sport, position)
           const limit = draft[position]
-          // From the starters only this position can fill up to every spot a team has: anything lower could never work.
-          const lowest = Math.max(1, starters)
-          const options = Array.from({ length: Math.max(0, view.spots - lowest + 1) }, (_, i) => lowest + i)
-          if (limit != null && !options.includes(limit)) options.unshift(limit)
+          const options = positionLimitOptions({ position, starters }, view.spots, limit)
           return (
             <div key={position} className="af-ls-stepper-row" data-testid={`position-limit-row-${position}`}>
               <label htmlFor={idPart(id, position)} className="flex min-w-0 items-center gap-2">

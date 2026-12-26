@@ -13,6 +13,7 @@
  * here — those are roster-management lists filled after the draft.
  */
 
+import { isCollegeOnlySlot } from '@/lib/draft/draftSettingsPolicy'
 import { matchesStarterPositions } from '@/lib/roster/LineupTemplateValidation'
 import type { RosterTemplateDto, RosterTemplateSlotDto } from '@/lib/multi-sport/RosterTemplateService'
 
@@ -38,9 +39,16 @@ interface LineupSectionsFromPicks {
   devy: Array<Record<string, unknown>>
 }
 
+/**
+ * The template's PRO starting spots, one entry per seat.
+ *
+ * 🛑 A C2C TEMPLATE ALSO LISTS THE COLLEGE LINEUP (`C2C_QB`, `C2C_G`, …), AND ONLY PROS ARE SEATED HERE: college picks go
+ * to the devy section, and a team's campus starters are marked there (lib/c2c/campusLineup.ts). Reading every spot started
+ * 18 pros in a 9-spot football lineup (measured 2026-12-25), and the season scorer counts every starter.
+ */
 function expandStarterSlots(template: RosterTemplateDto): StarterSlotInstance[] {
   const sorted = template.slots
-    .slice()
+    .filter((slot) => !isCollegeOnlySlot(slot.slotName, template.sportType))
     .sort((a, b) => (a.slotOrder ?? 0) - (b.slotOrder ?? 0))
   const instances: StarterSlotInstance[] = []
   for (const slot of sorted) {

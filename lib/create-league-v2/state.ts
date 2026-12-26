@@ -181,6 +181,8 @@ export interface CreateLeagueV2State {
    * `createFaabBudget` (./faabBudget), which also says whether this league bids at all.
    */
   faabBudgetText?: string
+  /** The most players a team may hold at a position. Absent = no limits. Read it through `createPositionLimits` (./positionLimits). */
+  positionLimits?: Record<string, number>
   sport: SupportedSport
   /** Soccer-only: MLS vs European data pipeline. */
   soccerPipeline: SoccerPipeline | null

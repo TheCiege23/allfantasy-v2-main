@@ -308,6 +308,96 @@ function preferred(a: InjuryRow, b: InjuryRow): InjuryRow {
   return a
 }
 
+/** One index per list of rows, so callers sharing a read share this too. The rows are all of one sport. */
+const indexByRows = new WeakMap<readonly InjuryRow[], ReturnType<typeof buildInjuryIndex>>()
+
+function injuryIndex(rows: readonly InjuryRow[], sport: string): ReturnType<typeof buildInjuryIndex> {
+  let index = indexByRows.get(rows)
+  if (!index) indexByRows.set(rows, (index = buildInjuryIndex(rows, sport)))
+  return index
+}
+
+/** One row per player: the freshest claim. */
+function bestRows(rows: readonly InjuryRow[], sport: string): InjuryRow[] {
+  const bestByExact = new Map<string, InjuryRow>()
+  for (const r of rows) {
+    const key = `${normalizeMatchName(r.playerName)}|${foldInjuryTeam(r.team, sport) ?? ''}`
+    const existing = bestByExact.get(key)
+    bestByExact.set(key, existing ? preferred(existing, r) : r)
+  }
+  return [...bestByExact.values()]
+}
+
+function buildInjuryIndex(rows: readonly InjuryRow[], sport: string) {
+  return buildNameIndex(
+    // Collapse to one row per player BEFORE name-matching, so a duplicate across
+    // providers never presents as an ambiguous collision.
+    bestRows(rows, sport).map((r) => ({
+      name: r.playerName,
+      position: r.position,
+      // Folded to a code, as is the lookup below: the feeds write "Minnesota Vikings", rosters
+      // say "MIN", and the matcher compares verbatim — so without it team narrowing never fires
+      // and a shared name (WR vs LB Justin Jefferson) is refused even when the caller knew.
+      team: foldInjuryTeam(r.team, sport),
+      row: r,
+    })),
+  )
+}
+
+async function readInjuryRows(sport: string, now: Date, includeExpired = false): Promise<InjuryRow[]> {
+  return (await prisma.sportsInjury.findMany({
+    where: {
+      sport,
+      ...(includeExpired ? {} : { expiresAt: { gt: now } }),
+    },
+    select: {
+      playerName: true,
+      status: true,
+      type: true,
+      description: true,
+      date: true,
+      week: true,
+      source: true,
+      fetchedAt: true,
+      team: true,
+      position: true,
+    },
+    orderBy: { fetchedAt: 'desc' },
+    take: 5000,
+  })) as InjuryRow[]
+}
+
+/** The rows every caller asking about the present shares for INJURY_ROWS_TTL_MS. Read them, never change them. */
+function sharedInjuryRows(sport: string, now: Date, includeExpired = false): Promise<InjuryRow[]> {
+  return sharedRead('injury-facts-rows', `${sport}:${includeExpired ? 'all' : 'live'}`, INJURY_ROWS_TTL_MS, () =>
+    readInjuryRows(sport, now, includeExpired),
+  )
+}
+
+/**
+ * What `resolveInjuryFacts` would say right now about every player it knows, as text that changes only when an
+ * answer does: a new designation, another source's claim winning, or a claim growing too old to use. A feed
+ * re-stamping its rows does not change it.
+ *
+ * For a caller that saves something built from `resolveInjuryFacts` and needs to know when it is out of date
+ * (`seasonOutlookFingerprint.ts`). ⚠ It reads the SAME shared rows on purpose. Asking the table directly would
+ * see a new "Out" up to two minutes before the build does, and file a board without it as up to date.
+ *
+ * Throws when the rows cannot be read.
+ */
+export async function injuryAnswers(sportInput: string, now: Date = new Date()): Promise<string> {
+  const sport = sportInput.toUpperCase()
+  if (!injuryCoverageFor(sport).covered) return 'no source'
+  const rows = await sharedInjuryRows(sport, now)
+  const newest = Math.max(0, ...rows.map((r) => r.fetchedAt.getTime()))
+  const feedStale = (now.getTime() - newest) / 3_600_000 > INJURY_STALE_AFTER_HOURS
+  const staleAfter = injuryStaleAfterHours(sport)
+  const answers = bestRows(rows, sport).map((r) =>
+    JSON.stringify([r.playerName, r.position, foldInjuryTeam(r.team, sport), r.status, toFact(r, now, staleAfter).stale]),
+  )
+  return `${feedStale}|${answers.sort().join('\n')}`
+}
+
 /**
  * Resolve injuries for a specific set of players.
  *
@@ -343,33 +433,13 @@ export async function resolveInjuryFacts(args: {
   if (!coverage.sourceAvailable) return { ...empty, feedStale: false }
 
   let rows: InjuryRow[] = []
-  const readRows = async (): Promise<InjuryRow[]> =>
-    (await prisma.sportsInjury.findMany({
-      where: {
-        sport,
-        ...(args.includeExpired ? {} : { expiresAt: { gt: now } }),
-      },
-      select: {
-        playerName: true,
-        status: true,
-        type: true,
-        description: true,
-        date: true,
-        week: true,
-        source: true,
-        fetchedAt: true,
-        team: true,
-        position: true,
-      },
-      orderBy: { fetchedAt: 'desc' },
-      take: 5000,
-    })) as InjuryRow[]
   try {
-    // A caller with its own clock gets its own read; everyone else shares one per sport
-    // for INJURY_ROWS_TTL_MS. The rows are only read below, never mutated.
-    rows = args.now
-      ? await readRows()
-      : await sharedRead('injury-facts-rows', `${sport}:${args.includeExpired ? 'all' : 'live'}`, INJURY_ROWS_TTL_MS, readRows)
+    // Everyone asking about the present shares one read per sport for INJURY_ROWS_TTL_MS. Only a caller whose clock is
+    // set to another time gets its own. (Until 2026-12-25 any `now` did, and three busy callers pass the current time.)
+    // The rows are only read below, never mutated.
+    rows = args.now && Math.abs(Date.now() - args.now.getTime()) > INJURY_ROWS_TTL_MS
+      ? await readInjuryRows(sport, now, args.includeExpired)
+      : await sharedInjuryRows(sport, now, args.includeExpired)
   } catch {
     return empty
   }
@@ -382,26 +452,7 @@ export async function resolveInjuryFacts(args: {
   )
   const feedAgeHours = newestFetchedAt ? (now.getTime() - newestFetchedAt.getTime()) / 3_600_000 : Infinity
 
-  // Collapse to one row per player BEFORE name-matching, so a duplicate across
-  // providers never presents as an ambiguous collision.
-  const bestByExact = new Map<string, InjuryRow>()
-  for (const r of rows) {
-    const key = `${normalizeMatchName(r.playerName)}|${foldInjuryTeam(r.team, sport) ?? ''}`
-    const existing = bestByExact.get(key)
-    bestByExact.set(key, existing ? preferred(existing, r) : r)
-  }
-
-  const index = buildNameIndex(
-    [...bestByExact.values()].map((r) => ({
-      name: r.playerName,
-      position: r.position,
-      // Folded to a code, as is the lookup below: the feeds write "Minnesota Vikings", rosters
-      // say "MIN", and the matcher compares verbatim — so without it team narrowing never fires
-      // and a shared name (WR vs LB Justin Jefferson) is refused even when the caller knew.
-      team: foldInjuryTeam(r.team, sport),
-      row: r,
-    })),
-  )
+  const index = injuryIndex(rows, sport)
 
   const byPlayer = new Map<string, InjuryFact>()
   const ambiguous: string[] = []

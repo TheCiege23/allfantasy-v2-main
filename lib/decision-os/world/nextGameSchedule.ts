@@ -79,7 +79,7 @@ function freshnessOf(row: RawScheduleGameRow | null, now: Date): NextGameFreshne
  * game" and are counted as a warning, never guessed.
  */
 export function projectNextGameContext(
-  rows: RawScheduleGameRow[],
+  rows: readonly RawScheduleGameRow[],
   input: { teams: string[]; now: Date },
 ): NextGameScheduleResult {
   const { now } = input
@@ -164,7 +164,7 @@ export function projectNextGameContext(
  */
 export async function resolveNextGameScheduleContext(
   input: { sport: string; season: number; teams: string[]; now?: Date },
-  port: { loadRows: (sport: string, season: number, teams?: string[]) => Promise<RawScheduleGameRow[]> } = {
+  port: { loadRows: (sport: string, season: number, teams?: string[]) => Promise<readonly RawScheduleGameRow[]> } = {
     loadRows: (sport, season, teams) => loadScheduleGameRows(sport, season, teams),
   },
 ): Promise<NextGameScheduleResult> {

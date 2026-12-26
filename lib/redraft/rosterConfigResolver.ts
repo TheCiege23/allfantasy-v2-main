@@ -12,6 +12,7 @@
  * Pure + deterministic so it is unit-tested without a database. Eligibility (which
  * positions fit a flex slot) stays in `lineupValidation` via the sport config.
  */
+import { isCollegeOnlySlot } from '@/lib/draft/draftSettingsPolicy'
 import { getRedraftSportConfig } from '@/lib/redraft/sportConfig'
 import { normalizeToken } from '@/lib/redraft/lineupValidation'
 import { isDailyRedraftSport } from '@/lib/sportConfig/dailySportRedraftRoster'
@@ -22,7 +23,7 @@ export type ResolvedRosterConfig = {
   benchSlots: number
   irSlots: number
   taxiSlots: number
-  /** The devy allocation inside taxiSlots. */
+  /** The college allocation inside taxiSlots: devy seats, and a C2C league's whole college lineup and bench. */
   devySlots?: number
   /** starters + bench + IR + taxi. */
   maxRosterSize: number
@@ -159,10 +160,16 @@ export function resolveRedraftRosterConfig(sport: string, leagueSettings: unknow
     const token = normalizeToken(rawKey)
     if (BENCH_TOKENS.has(token)) benchSlots += count
     else if (IR_TOKENS.has(token)) irSlots += count
-    else if (TAXI_TOKENS.has(token)) {
+    /*
+     * 🛑 A C2C LEAGUE'S `C2C_*` SPOTS ARE NOT PRO STARTING SPOTS (2026-12-25). They hold its college players, who sit in
+     * the devy section. Counted as starters they told every football team that "C2C_BN requires 10 starters", and gave
+     * waivers and trades a limit of 40 pros where the roster has 21 spots for them.
+     */
+    else if (isCollegeOnlySlot(token, sport)) {
       taxiSlots += count
-      if (token === 'DEVY') devySlots = (devySlots ?? 0) + count
+      devySlots = (devySlots ?? 0) + count
     }
+    else if (TAXI_TOKENS.has(token)) taxiSlots += count
     else starterCapacities.set(token, (starterCapacities.get(token) ?? 0) + count)
   }
 

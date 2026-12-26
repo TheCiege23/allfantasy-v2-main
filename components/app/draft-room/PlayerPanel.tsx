@@ -9,6 +9,7 @@ import { Check, Search, Plus, GitCompare, LayoutGrid, Rows3, SlidersHorizontal, 
 import { usePlayerComparisonUIOptional } from '@/components/player-comparison-ui'
 import { useLanguage, useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { applyDraftFilters, getPickConfirmationLabel, getPositionFilterOptionsForSport } from '@/lib/draft-room'
+import { DEFENDER_GROUPS } from '@/lib/draft-room/DraftPlayerSearchResolver'
 import { collegeProspectFactLabels, isCollegeBasketballBoard } from '@/lib/draft-room/collegeProspectFacts'
 import type { DraftStatPlayerSource } from '@/lib/draft-room/draftSportStatColumns'
 import { DRAFT_PHONE_LAYOUT_QUERY } from '@/lib/draft-room/phoneDraftLayout'
@@ -599,7 +600,9 @@ function PlayerPanelInner({
           ? (draftedByPos.K ?? 0) + (draftedByPos.PK ?? 0)
           : k === 'DEF' || k === 'DST' || k === 'D/ST'
             ? (draftedByPos.DEF ?? 0) + (draftedByPos.DST ?? 0) + (draftedByPos['D/ST'] ?? 0)
-            : (draftedByPos[k] ?? 0)
+            : formatType === 'IDP' && DEFENDER_GROUPS[k]
+              ? [...DEFENDER_GROUPS[k]].reduce((sum, position) => sum + (draftedByPos[position] ?? 0), 0)
+              : (draftedByPos[k] ?? 0)
       return {
         value: opt.value,
         label: opt.label,

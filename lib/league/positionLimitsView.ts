@@ -4,7 +4,7 @@ import 'server-only'
 import { prisma } from '@/lib/prisma'
 import { resolveLeagueMembership } from '@/lib/league-access'
 import { countByPositionGroup, hasPositionLimits, leaguePositionLimits, type PositionLimits } from '@/lib/league/positionLimits'
-import { positionLimitChoices, type PositionLimitChoice } from '@/lib/league/positionLimitsFit'
+import { positionLimitChoices, positionLimitDrafts, type PositionLimitChoice, type PositionLimitDrafts } from '@/lib/league/positionLimitsFit'
 import { countedPlayerIds, loadLimitPositions } from '@/lib/league/positionLimitsServer'
 import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import { checkCommissionerPermission } from '@/lib/roster-engine/RosterPermissionsService'
@@ -22,6 +22,8 @@ export type PositionLimitsView =
       choices: PositionLimitChoice[]
       /** Starters and bench: the most any one limit can mean. */
       spots: number
+      /** Which of this league's drafts the limits reach. */
+      drafts: PositionLimitDrafts
       /** Teams already holding more than a limit allows. They keep their players and cannot add more there. */
       over: PositionLimitTeamOver[]
     }
@@ -29,7 +31,7 @@ export type PositionLimitsView =
 export async function readPositionLimitsView(leagueId: string, userId: string): Promise<{ ok: true; view: PositionLimitsView } | { ok: false; status: number }> {
   const membership = await resolveLeagueMembership(leagueId, userId)
   if (!membership.ok) return { ok: false, status: membership.status }
-  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, platform: true, settings: true } })
+  const league = await prisma.league.findUnique({ where: { id: leagueId }, select: { sport: true, platform: true, leagueType: true, settings: true } })
   if (!league) return { ok: false, status: 404 }
   if (!isNativePlatform(league.platform)) return { ok: true, view: { applies: false } }
   const sport = String(league.sport)
@@ -37,7 +39,8 @@ export async function readPositionLimitsView(leagueId: string, userId: string): 
   if (choices.length === 0) return { ok: true, view: { applies: false } }
   const limits = leaguePositionLimits(league)
   const [permission, over] = await Promise.all([checkCommissionerPermission(userId, leagueId), teamsOver(leagueId, sport, limits).catch(() => [])])
-  return { ok: true, view: { applies: true, sport, canEdit: permission.isCommissioner, limits, choices, spots, over } }
+  const drafts = positionLimitDrafts(league.leagueType, (league.settings as { conceptSetup?: unknown } | null)?.conceptSetup)
+  return { ok: true, view: { applies: true, sport, canEdit: permission.isCommissioner, limits, choices, spots, drafts, over } }
 }
 
 async function teamsOver(leagueId: string, sport: string, limits: PositionLimits): Promise<PositionLimitTeamOver[]> {

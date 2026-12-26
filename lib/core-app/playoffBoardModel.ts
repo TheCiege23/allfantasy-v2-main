@@ -279,6 +279,71 @@ export function yourPathIn(args: { championship: Bracket; consolation: Bracket |
   }
 }
 
+/** Where a team can still finish, counting from 1. `final`: nothing left to play can move it. */
+export type FinalPlace = { best: number; worst: number; final: boolean }
+
+/**
+ * The place a team that made the playoffs is playing for once the title is out of reach: "3rd or 4th" while
+ * its placement game is ahead, one number once it is settled. Null while it can still win the title, or
+ * when it is not in this bracket.
+ *
+ * ⚠ CHAMPIONSHIP BRACKET ONLY. A lower bracket may be a toilet bowl, where winning means finishing LAST, and
+ * nothing on file says which one a league plays, so no place is ever read from it.
+ *
+ * With no placement game on file, a team is somewhere among those knocked out in its round: the two
+ * semifinal losers share 3rd and 4th, and a round before that shares the places below, down to the field.
+ */
+export function finalPlaceIn(bracket: Bracket, teamId: string, fieldSize: number): FinalPlace | null {
+  const settled = (place: number): FinalPlace => ({ best: place, worst: place, final: true })
+  if (bracket.winner?.id === teamId) return settled(1)
+  const main = bracket.rounds.flatMap((r) => r.games)
+  const lostAt = bracket.rounds.findIndex((r) => r.games.some((g) => has(g, teamId) && g.winnerId != null && g.winnerId !== teamId))
+  if (lostAt < 0) return null
+  const lastRound = bracket.rounds.length - 1
+  // Several games in the last round: the title game was never named, so losing one of them says nothing.
+  if (lostAt === lastRound) return bracket.rounds[lastRound]!.games.length === 1 ? settled(2) : null
+
+  const mine = bracket.placements.filter((g) => has(g, teamId))
+  const decided = mine.find((g) => g.place != null && g.winnerId != null)
+  if (decided) return settled(decided.winnerId === teamId ? decided.place! : decided.place! + 1)
+  // The placement games still open to this team: its next one, and whatever that one feeds.
+  const open = mine.filter((g) => g.winnerId == null)
+  const reach = new Set(open.length ? open : [])
+  for (let grew = reach.size > 0; grew; ) {
+    grew = false
+    for (const g of bracket.placements) {
+      if (!reach.has(g) && [...reach].some((from) => g.sources.includes(from.key))) {
+        reach.add(g)
+        grew = true
+      }
+    }
+  }
+  const places = [...reach].flatMap((g) => (g.place != null ? [g.place, g.place + 1] : []))
+  if (places.length) return { best: Math.min(...places), worst: Math.max(...places), final: false }
+
+  const best = 2 ** (lastRound - lostAt) + 1
+  const worst = Math.max(best, Math.min(2 ** (lastRound - lostAt + 1), fieldSize))
+  return { best, worst, final: open.length === 0 && (best === worst || main.every((g) => g.winnerId != null)) }
+}
+
+/** Every team that has not lost on the way to the title: the ones who can still win it. */
+export function aliveForTitle(bracket: Bracket): string[] {
+  if (bracket.winner) return [bracket.winner.id]
+  const out = new Set<string>()
+  const seen = new Set<string>()
+  for (const round of bracket.rounds) {
+    for (const team of round.byes) seen.add(team.id)
+    for (const g of round.games) {
+      for (const side of [g.a, g.b]) {
+        if (!side.team) continue
+        seen.add(side.team.id)
+        if (g.winnerId && g.winnerId !== side.team.id) out.add(side.team.id)
+      }
+    }
+  }
+  return [...seen].filter((id) => !out.has(id))
+}
+
 /* ── Where the games come from ────────────────────────────────────────── */
 
 /** The weeks round `round` (1-based) is played in. */

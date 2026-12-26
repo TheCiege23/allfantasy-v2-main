@@ -93,6 +93,10 @@ html[data-mode='light'] .nl-league-heading[data-format=zombie] {
   --nl-win: var(--good); --nl-loss: var(--bad);
 }
 
+/* Settings is light inside this dark scene, and its tabs are the one text it draws straight on the scene: "My Settings"
+   was slate on near-black (1.87:1). In light mode each tab gets the hub's own white card behind it. Phones already
+   draw the whole row on a card. */
+html[data-mode='light'] .nl-workspace[data-format=zombie] .af-lsh-tab:not([aria-selected=true]) { background:var(--lsh-card) }
 /* The in-season screens (`.nls`: matchup, team, standings, trades) carry no padding of their own, because every other
  * league type shows them straight on the page. In here they sit inside a framed scene, so their headings and cards
  * touched the banner and the frame. News, settings and the home cards already pad themselves. */

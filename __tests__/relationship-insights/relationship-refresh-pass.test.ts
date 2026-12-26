@@ -33,10 +33,11 @@ vi.mock('@/lib/rivalry-engine/rivalryEngineInputs', () => ({ buildRivalryEngineS
 vi.mock('@/lib/production-health/syncJobRunTelemetry', () => ({ recordSyncJobRun: mocks.recordSyncJobRun }))
 vi.mock('@/lib/cron/runBudget', () => ({ createRunBudget: () => ({ exhausted: mocks.exhausted, elapsedMs: () => 0, remainingMs: () => 1 }) }))
 
-import { runRelationshipRefreshPass } from '@/lib/relationship-insights/relationshipRefreshPass'
+import { inAgentWindow } from '@/lib/decision-os/trade/tradeAgentRules'
+import { inRelationshipRefreshWindow, runRelationshipRefreshPass } from '@/lib/relationship-insights/relationshipRefreshPass'
 
 const NIGHT = new Date('2026-10-02T05:00:00Z')
-const DAY = new Date('2026-10-02T15:00:00Z')
+const DAY = new Date('2026-10-02T17:00:00Z')
 const t = (iso: string) => new Date(iso)
 
 function facts(rows: Array<[string, number, string]>) {
@@ -62,10 +63,17 @@ beforeEach(() => {
 })
 
 describe('runRelationshipRefreshPass', () => {
-  it('does nothing outside 03:00–10:59 UTC, without reading a row', async () => {
+  it('does nothing outside 03:00–16:59 UTC, without reading a row', async () => {
     const r = await runRelationshipRefreshPass({ now: DAY, budgetMs: 60_000 })
-    expect(r).toEqual({ ran: false, reason: 'outside the nightly window' })
+    expect(r).toEqual({ ran: false, reason: 'outside the refresh window' })
     expect(mocks.groupBy).not.toHaveBeenCalled()
+  })
+
+  // The trade agent goes first in the same request and uses all the time there is, so hours of its own are
+  // the only ones this pass can count on.
+  it('has hours of its own, when the trade agent does not run', () => {
+    const hours = Array.from({ length: 24 }, (_, h) => new Date(Date.UTC(2026, 9, 2, h, 2)))
+    expect(hours.filter((at) => inRelationshipRefreshWindow(at) && !inAgentWindow(at)).length).toBeGreaterThanOrEqual(6)
   })
 
   it('refreshes only leagues whose facts moved past their watermark, never-refreshed first', async () => {
@@ -129,6 +137,21 @@ describe('runRelationshipRefreshPass', () => {
 
     expect(r).toMatchObject({ ran: true, stale: 2, visited: 1, stoppedEarly: true })
     expect(mocks.cacheUpsert).toHaveBeenCalledTimes(1)
+    // Leagues left for the next hour is how it works, not a failure, and the row says how many.
+    expect(mocks.recordSyncJobRun.mock.calls[0]![1]).toMatchObject({
+      status: 'success', errors: [], warnings: ['time budget reached: 1 of 2 leagues left for the next run'],
+    })
+  })
+
+  it('reports a run that reached no league at all', async () => {
+    facts([['a', 2026, '2026-10-01T00:00:00Z']])
+    mocks.exhausted.mockReturnValue(true)
+
+    await runRelationshipRefreshPass({ now: NIGHT, budgetMs: 60_000 })
+
+    expect(mocks.recordSyncJobRun.mock.calls[0]![1]).toMatchObject({
+      status: 'partial', warnings: ['time budget reached: 1 of 1 leagues left for the next run'],
+    })
   })
 
   it('marks but skips an unsupported or vanished league, so it is not retried every hour', async () => {

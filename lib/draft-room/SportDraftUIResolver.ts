@@ -13,7 +13,7 @@ export type DraftSportOption = { value: string; label: string }
 /**
  * Get position filter options for draft room (All + sport positions).
  * FLEX included when sport has RB/WR/TE (e.g. NFL).
- * For NFL IDP (formatType IDP): adds Offense, DL, LB, DB, DE, DT, CB, S, IDP FLEX.
+ * For football IDP, NFL and college (formatType IDP): adds Offense, DL, LB, DB, DE, DT, CB, S, IDP FLEX.
  */
 export function getPositionFilterOptionsForSport(
   sport: string,
@@ -21,7 +21,7 @@ export function getPositionFilterOptionsForSport(
 ): PositionFilterOption[] {
   const normalized = normalizeToSupportedSport(sport)
   const format = String(formatType ?? '').toUpperCase()
-  const isIdp = normalized === 'NFL' && (format === 'IDP' || format === 'DYNASTY_IDP')
+  const isIdp = (normalized === 'NFL' || normalized === 'NCAAF') && (format === 'IDP' || format === 'DYNASTY_IDP')
   const positions = getPositionsForSport(normalized, formatType)
   const options: PositionFilterOption[] = [{ value: 'All', label: 'All' }]
   const addOption = (value: string, label: string = value) => {

@@ -420,10 +420,13 @@ button.af-scope-chip { cursor: pointer; }
 .af-core .af-scope-row { border: 1px solid var(--line); border-radius: 12px; background: var(--surface2); }
 .af-core .af-scope-row[data-current='true'] { border-color: var(--accent); background: var(--accent-soft); }
 .af-core .af-scope-league { display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 10px; min-height: 64px; }
-.af-core .af-scope-league-art { grid-row: span 2; align-self: center; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; overflow: hidden; background: var(--chip); color: var(--accent); }
+.af-core .af-scope-league-art { grid-row: span 3; align-self: center; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; overflow: hidden; background: var(--chip); color: var(--accent); }
 .af-core .af-scope-league-art img { width: 100%; height: 100%; object-fit: cover; }
 .af-core .af-scope-league-name { align-self: end; font-size: 14px; }
 .af-core .af-scope-league-meta { grid-column: 2; font-size: 12px; }
+/* Where you stand (the playoff order) and what you are projected to score this week. */
+.af-core .af-scope-league-fact { grid-column: 2; color: var(--field-ice, var(--accent)); font: 700 12px/1.35 var(--field-body, Archivo, sans-serif); overflow-wrap: anywhere; }
+.af-core .af-scope-league-proj { color: var(--text); font-weight: 700; white-space: nowrap; }
 /* Your record and place, after the platform — brighter than the meta so it reads as yours. */
 .af-core .af-scope-league-record { color: var(--text); font-weight: 800; white-space: nowrap; }
 .af-core .af-scope-league-record[data-state='chopped'] { color: var(--bad, var(--muted)); }
@@ -503,7 +506,7 @@ button.af-scope-chip { cursor: pointer; }
   /* Customize needs the width for its three buttons; the crest is the first thing to give it up. */
   .af-core .af-scope-panel[data-editing='true'] .af-scope-league { grid-template-columns: minmax(0, 1fr); }
   .af-core .af-scope-panel[data-editing='true'] .af-scope-league-art { display: none; }
-  .af-core .af-scope-panel[data-editing='true'] .af-scope-league-meta { grid-column: 1; }
+  .af-core .af-scope-panel[data-editing='true'] :is(.af-scope-league-meta, .af-scope-league-fact) { grid-column: 1; }
   /* …and the star gives its place to the grip. Starring is one tap away the moment Customize closes. */
   .af-core .af-scope-panel[data-editing='true'] .af-scope-star { display: none; }
   .af-core .af-scope-panel { inset: auto 8px calc(76px + env(safe-area-inset-bottom, 0px)); padding: 14px; width: auto; max-height: 76dvh; }

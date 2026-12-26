@@ -20,6 +20,9 @@ import { CommissionerMemberTools, ResetDraftAction } from './CommissionerMemberT
 import { ScheduleToolsCard } from '@/components/league-settings/ScheduleToolsCard'
 import { LeagueOpsList } from './LeagueOpsList'
 import { KingOfTheHillSummary } from './KingOfTheHillCard'
+import { idpRosterMessages, idpSpotsLine } from '@/lib/core-app/messages/idpRoster'
+import { messagesFor } from '@/lib/i18n/messages'
+import { idpStarterSlotsOf } from '@/lib/idp/idpLineup'
 import { useLeagueSkinsHidden } from '@/hooks/useLeagueSkinsHidden'
 import { LEAGUE_CUSTOM_SKIN_COPY, leagueSkinSwatchStyle, type LeagueCustomSkin } from '@/lib/league/leagueCustomSkin'
 import { CommissionerLineupPolicy } from './MyLeaguePreferences'
@@ -90,6 +93,8 @@ export type HubViewData = {
   pirateRules?: HubGroup[]
   /** A Redraft or Keeper league with the King of the Hill crown on top (lib/king-of-the-hill). */
   kingOfTheHill?: boolean
+  /** An IDP league hosted here, of any base type: its defensive starters get a card of their own. */
+  idpRoster?: boolean
   /** The skin the commissioner picked (`current: null` is the standard look), over the league type's own art. */
   leagueSkin?: HubLeagueSkin | null
   leagueName: string
@@ -529,8 +534,8 @@ export function LeagueSettingsHubView({
     <HubInline.Provider value={inlineState}>
     <HubSleeperLayout.Provider value={sleeper}>
     <div
-      // Dark in every page mode. `af-draft-dark` is the app's always-dark opt-out (the draft room, the Survivor island,
-      // Salary Cap use it too): it keeps the light-mode colour remap in app/globals.css off the editors in the cards.
+      // `af-draft-dark` keeps the light-mode colour remap in app/globals.css off the editors in the cards. The hub follows
+      // the theme with its own tokens (2026-12-05), and league-admin.css maps the editors' old colours onto them.
       className="af-lsh af-league-surface af-draft-dark"
       data-league-art={data.leagueArt ?? undefined}
       data-testid="league-settings-hub"
@@ -670,6 +675,7 @@ export function rulesEditorFor(kind: HubKind): string {
   if (kind === 'keeper') return 'af-options'
   if (kind === 'dynasty' || kind === 'devy' || kind === 'c2c') return 'roster'
   if (kind === 'zombie') return 'zombie-rules'
+  if (kind === 'idp') return 'idp-roster'
   return 'format'
 }
 
@@ -1191,7 +1197,7 @@ export function withoutAfDuplicates(links: HubLink[], options: HubAfOption[] | u
   return links.filter((l) => !taken.has((l.panel ?? l.href) as string))
 }
 
-const TASK_DOT: Record<TaskCard['severity'], string> = { bad: '#ef4444', warn: '#f59e0b', info: '#3b82f6' }
+const TASK_DOT: Record<TaskCard['severity'], string> = { bad: 'var(--lsh-tag-bad)', warn: 'var(--lsh-tag-warn)', info: 'var(--lsh-tag-info)' }
 
 /**
  * AllFantasy options as rows: the value, what it means, and the editor that changes it. `canOpen` hides
@@ -1516,7 +1522,9 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
   const recipes = data.opsData?.recipes ?? null
   const automationsLocked = Boolean(data.opsData?.depth && !data.opsData.depth.unlocked)
   const liveTools = Boolean(cb.onRefreshCommissionerQueue)
-  const connectedTools = liveTools ? <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="connected" onUpdated={cb.onRefreshCommissionerQueue} /> : null
+  /** A block starts fresh when the league changes. Named, because two neighbours with one key leave copies on the page. */
+  const fresh = (block: string) => `${block}:${data.leagueId}`
+  const connectedTools = liveTools ? <HubOperations key={fresh('connected')} leagueId={data.leagueId} panel="connected" onUpdated={cb.onRefreshCommissionerQueue} /> : null
 
   useEffect(() => {
     if (!hasHealth) return
@@ -1658,7 +1666,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
           </div>
         )}
         {slots?.weeklyJobs ?? null}
-        {liveTools && <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="parity" onUpdated={cb.onRefreshCommissionerQueue} />}
+        {liveTools && <HubOperations key={fresh('parity')} leagueId={data.leagueId} panel="parity" onUpdated={cb.onRefreshCommissionerQueue} />}
       </Card>
       {data.commissionerAgenda && <CommissionerAgenda events={data.commissionerAgenda} language={lang} />}
       {data.connected ? (
@@ -1666,7 +1674,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
           id="connected"
           title="Connected leagues"
           sub={GROUP_KIND_TEXT[data.connected.kind].banner}
-          action={<button type="button" className="af-lsh-btn" data-variant="primary" data-size="sm" onClick={() => setGroupOpen(true)} data-testid="connected-open">{t('Open connected leagues')}</button>}
+          action={<button type="button" className="af-lsh-btn" data-variant="primary" data-size="sm" onClick={() => setGroupOpen(true)} aria-label={t('Open connected leagues')} data-testid="connected-open">{t('Open')}</button>}
         >
           <p className="af-lsh-empty" style={{ paddingTop: 0 }}>{data.connected.name} · {t(data.connected.leagues.length === 1 ? '1 league' : `${data.connected.leagues.length} leagues`)}</p>
           {connectedTools}
@@ -1678,9 +1686,9 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
       {slots?.joinRequests ?? null}
       {slots?.setupDecisions ?? null}
       {liveTools && <HubFoldOpener />}
-      {data.commissionerSnapshot && <CommissionerSnapshot key={data.leagueId} leagueId={data.leagueId} leagueTab {...data.commissionerSnapshot} />}
+      {data.commissionerSnapshot && <CommissionerSnapshot key={fresh('snapshot')} leagueId={data.leagueId} leagueTab {...data.commissionerSnapshot} />}
 
-      <LeagueFinder mode="tools" key={data.leagueId} onDoor={id => openDoor(id as HubDoorId)} />
+      <LeagueFinder mode="tools" key={fresh('finder')} onDoor={id => openDoor(id as HubDoorId)} />
       {recipes || liveTools || piratePolicy ? (
         <HubDoor
           id="automations"
@@ -1688,19 +1696,19 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
           open={doors.has('automations')}
           onToggle={(o) => setDoor('automations', o)}
         >
-          {piratePolicy && doors.has('automations') && <CommissionerLineupPolicy key={data.leagueId} leagueId={data.leagueId} />}
+          {piratePolicy && doors.has('automations') && <CommissionerLineupPolicy key={fresh('policy')} leagueId={data.leagueId} />}
           {recipes && <Card id="automations" title="What runs each week" sub="Things AllFantasy does for you each week. Turn any of them off.">
             <div className="af-lsh-card-body">
               <LeagueOpsEditor leagueId={data.leagueId} view="automations" native={!imported} data={data.opsData ?? null} plain onOnCount={setAutomationsOn} />
             </div>
           </Card>}
-          {liveTools && <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="automationStatus" />}
+          {liveTools && <HubOperations key={fresh('automationStatus')} leagueId={data.leagueId} panel="automationStatus" />}
         </HubDoor>
       ) : null}
 
       <HubDoor id="managers" title={t('Managers and who can run the league')} open={doors.has('managers')} onToggle={(o) => setDoor('managers', o)}>
         {slots?.leagueHealth ?? null}
-        {liveTools && <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="activity" onUpdated={cb.onRefreshCommissionerQueue} />}
+        {liveTools && <HubOperations key={fresh('activity')} leagueId={data.leagueId} panel="activity" onUpdated={cb.onRefreshCommissionerQueue} />}
         {imported ? null : (
           <Card id="members" title="Member Settings" sub="Pick a team: lock its roster, edit its lineup and record, add or drop players.">
             <CommissionerMemberTools leagueId={data.leagueId} onOpenEditor={cb.onOpenEditor} />
@@ -1735,7 +1743,10 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
               ) : null}
               <Card id="waiverrun" title="Waivers" sub="Run the waiver pass now instead of waiting for the next scheduled run, or pause claims.">
                 <div className="af-lsh-card-body" data-testid="hub-waiver-run">
-                  <CommissionerWaiverControls leagueId={data.leagueId} />
+                  {/* Its pale amber is drawn for a dark page: the editors' own colour bridge makes it follow the theme. */}
+                  <div className="af-core af-lsh-core-host af-league-admin min-w-0">
+                    <CommissionerWaiverControls leagueId={data.leagueId} />
+                  </div>
                 </div>
               </Card>
               <Card id="draftreset" title="Draft">
@@ -1743,7 +1754,7 @@ function CommissionerHubTab({ data, cb, slots }: { data: HubViewData; cb: HubCal
               </Card>
             </>
           )}
-          {liveTools && <HubOperations key={data.leagueId} leagueId={data.leagueId} panel="integrity" onUpdated={cb.onRefreshCommissionerQueue} />}
+          {liveTools && <HubOperations key={fresh('integrity')} leagueId={data.leagueId} panel="integrity" onUpdated={cb.onRefreshCommissionerQueue} />}
           {!data.connected && connectedTools}
           {survivorCard}
           {zombieCard}
@@ -2097,6 +2108,12 @@ function SetupTab({ data, cb, busyField, skinPicker }: { data: HubViewData; cb: 
         </Card>
       ) : null}
 
+      {data.idpRoster ? (
+        <Card id="idproster" fold="open" title="IDP Roster" sub="Defensive starters in every lineup" action={<EditButton show={edit} onClick={() => cb.onOpenEditor('idp-roster')} />}>
+          {data.roster === undefined ? <Loading lines={1} /> : data.roster?.length ? <IdpRosterRow items={data.roster} /> : <p className="af-lsh-empty">{t('Roster positions aren’t available for this league yet.')}</p>}
+        </Card>
+      ) : null}
+
       {data.typeRules === undefined || data.typeRules.length ? (
         <Card id="rules" fold="closed" title={meta.rulesTitle} sub={meta.blurb} action={<EditButton show={edit} onClick={() => cb.onOpenEditor(rulesEditorFor(data.kind))} />}>
           {data.typeRules === undefined ? <Loading /> : <GroupGrid groups={data.typeRules} canEdit={edit} />}
@@ -2385,6 +2402,20 @@ function NotesCard({ note, edit, onSave }: { note: string | null | undefined; ed
 }
 
 type OnSetRosterSlot = NonNullable<HubCallbacks['onSetRosterSlot']>
+
+/** The defenders every lineup starts, from the same roster the Roster card lists, or that the league has no spot for one. */
+function IdpRosterRow({ items }: { items: HubRosterItem[] }) {
+  const { lang } = useT()
+  const m = messagesFor(idpRosterMessages, lang)
+  const spots = idpStarterSlotsOf(Object.fromEntries(items.flatMap((item) => (item.slotKey ? [[item.slotKey, item.count]] : []))))
+  if (Object.keys(spots).length === 0) return <p className="af-lsh-empty" data-testid="hub-idp-roster-none">{m.cardNone}</p>
+  return (
+    <div className="af-lsh-row" data-testid="hub-idp-roster">
+      <div className="af-lsh-row-copy"><span>{m.cardDefenders}</span></div>
+      <span className="af-lsh-value">{idpSpotsLine(lang, spots)}</span>
+    </div>
+  )
+}
 
 function RosterList({ items, onSetSlot }: { items: HubRosterItem[]; onSetSlot?: OnSetRosterSlot }) {
   const { t } = useT()

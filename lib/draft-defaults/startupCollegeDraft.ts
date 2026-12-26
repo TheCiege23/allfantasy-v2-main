@@ -209,6 +209,22 @@ export function draftRoundSide(
   return listed == null ? null : listed.includes(round) ? 'college' : 'pro'
 }
 
+/** Sports whose players are all college players: a Devy league in one has nobody to keep apart by round. */
+const COLLEGE_SPORTS = new Set(['NCAAF', 'NCAAB'])
+
+/**
+ * Whether a league's Devy draft may list no devy rounds AT ALL, so it takes any player in any round (`draftRoundSide`):
+ * a college-sport Devy league, whatever its draft holds now, and any draft already stored that way. The settings screens
+ * show a missing list as an empty one, so a save that names no round has to be told which of the two it means.
+ */
+export function devyDraftMayListNoRounds(
+  league: { format: string | null | undefined; sport: string | null | undefined },
+  devyConfig: unknown,
+): boolean {
+  if (String(league.format ?? '').toLowerCase() === 'devy' && COLLEGE_SPORTS.has(String(league.sport ?? '').toUpperCase())) return true
+  return Boolean(devyConfig && typeof devyConfig === 'object') && collegeRoundsListed('devy', { devyConfig }) == null
+}
+
 /** The pool side a startup draft's label calls for, or null for any other draft. */
 export function poolTypeForStartupDraftLabel(
   label: string | null | undefined,

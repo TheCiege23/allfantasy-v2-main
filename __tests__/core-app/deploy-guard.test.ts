@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   __resetDeployGuardForTests,
   canRefreshInBackground,
+  holdRefreshesDuring,
   isNewVersionReady,
+  markPageReloading,
   primeDeployBaseline,
   refreshInBackground,
   reloadOntoNewVersion,
@@ -99,6 +101,45 @@ describe('deployGuard', () => {
     const results = await Promise.all([canRefreshInBackground(), canRefreshInBackground(), canRefreshInBackground()])
     expect(results).toEqual([true, true, true])
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  describe('while the page decides whether to reload', () => {
+    it('a refresh waits for the answer, then runs if the page stays', async () => {
+      mockMarker([deploy('d-1')])
+      await primeDeployBaseline()
+      let decide = () => {}
+      holdRefreshesDuring(new Promise<void>((resolve) => (decide = resolve)))
+      const refresh = vi.fn()
+      const asked = refreshInBackground(refresh)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(refresh).not.toHaveBeenCalled()
+
+      decide()
+      await asked
+      expect(refresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('a check that fails does not block refreshes', async () => {
+      mockMarker([deploy('d-1')])
+      await primeDeployBaseline()
+      holdRefreshesDuring(Promise.reject(new Error('check failed')))
+      const refresh = vi.fn()
+      await refreshInBackground(refresh)
+      expect(refresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('🛑 a reload that never happened does not stop refreshes for good', async () => {
+      mockMarker([deploy('d-1')])
+      await primeDeployBaseline()
+      markPageReloading()
+      const refresh = vi.fn()
+      await refreshInBackground(refresh)
+      expect(refresh).not.toHaveBeenCalled()
+
+      vi.setSystemTime(new Date('2026-11-14T12:01:01Z'))
+      await refreshInBackground(refresh)
+      expect(refresh).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('a pinned build id', () => {

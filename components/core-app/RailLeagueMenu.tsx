@@ -273,6 +273,7 @@ export function RailLeagueMenu({
   pinned,
   canMoveUp,
   canMoveDown,
+  movable = true,
   onPin,
   onMove,
   onHide,
@@ -283,6 +284,8 @@ export function RailLeagueMenu({
   pinned: boolean
   canMoveUp: boolean
   canMoveDown: boolean
+  /** False while the list is in an order of its own (the playoff order): one step up or down would not stay. */
+  movable?: boolean
   onPin: () => void
   onMove: (direction: -1 | 1) => void
   onHide: () => void
@@ -317,14 +320,18 @@ export function RailLeagueMenu({
           <span aria-hidden>{pinned ? '☆' : '★'}</span>
           {pinned ? msg.unpin : msg.pin}
         </button>
-        <button type="button" className="af-rail-menu-item" disabled={!canMoveUp} onClick={() => onMove(-1)}>
-          <span aria-hidden>↑</span>
-          {msg.moveUp}
-        </button>
-        <button type="button" className="af-rail-menu-item" disabled={!canMoveDown} onClick={() => onMove(1)}>
-          <span aria-hidden>↓</span>
-          {msg.moveDown}
-        </button>
+        {movable ? (
+          <>
+            <button type="button" className="af-rail-menu-item" disabled={!canMoveUp} onClick={() => onMove(-1)}>
+              <span aria-hidden>↑</span>
+              {msg.moveUp}
+            </button>
+            <button type="button" className="af-rail-menu-item" disabled={!canMoveDown} onClick={() => onMove(1)}>
+              <span aria-hidden>↓</span>
+              {msg.moveDown}
+            </button>
+          </>
+        ) : null}
         {onReorder ? (
           <button
             type="button"

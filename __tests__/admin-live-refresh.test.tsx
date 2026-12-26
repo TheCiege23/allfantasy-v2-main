@@ -7,11 +7,16 @@ vi.mock("next/navigation", () => ({
 }))
 /* Background refreshes go through the deploy guard (lib/core-app/deployGuard). A synchronous
    pass-through keeps fake-timer assertions in the same tick; guard.ok=false is "a deploy landed". */
-const guard = vi.hoisted(() => ({ ok: true }))
+const guard = vi.hoisted(() => ({ ok: true, waits: false }))
 vi.mock('@/lib/core-app/deployGuard', () => ({
   primeDeployBaseline: () => Promise.resolve(),
   canRefreshInBackground: () => ({ then: (cb: (ok: boolean) => void) => cb(guard.ok) }),
-  refreshInBackground: (fn: () => void) => { if (guard.ok) fn(); return Promise.resolve() },
+  // guard.waits is the real shape: the refresh runs only after a network check has answered.
+  refreshInBackground: (fn: () => void) => {
+    if (guard.waits) return Promise.resolve().then(() => { if (guard.ok) fn() })
+    if (guard.ok) fn()
+    return Promise.resolve()
+  },
 }))
 
 import { AdminLiveRefresh } from "@/components/admin/AdminLiveRefresh"
@@ -28,6 +33,7 @@ describe("AdminLiveRefresh", () => {
     vi.useFakeTimers()
     vi.setSystemTime(T0)
     refresh.mockClear()
+    guard.waits = false
     setVisibility("visible")
   })
   afterEach(() => {
@@ -54,6 +60,27 @@ describe("AdminLiveRefresh", () => {
       document.dispatchEvent(new Event("visibilitychange"))
     })
     expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("rebuilds the page once when a returning tab fires visibilitychange and focus together", async () => {
+    guard.waits = true
+    setVisibility("hidden")
+    render(<AdminLiveRefresh generatedAt={T0.toISOString()} />)
+    act(() => vi.advanceTimersByTime(180_000))
+
+    setVisibility("visible")
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"))
+      window.dispatchEvent(new Event("focus"))
+    })
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps refreshing every minute after an earlier refresh has landed", () => {
+    render(<AdminLiveRefresh generatedAt={T0.toISOString()} />)
+    act(() => vi.advanceTimersByTime(60_000))
+    act(() => vi.advanceTimersByTime(60_000))
+    expect(refresh).toHaveBeenCalledTimes(2)
   })
 
   it("does not refresh under someone typing into a field", () => {

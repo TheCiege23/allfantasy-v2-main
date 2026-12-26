@@ -72,4 +72,12 @@ describe('LeagueSettingsValidator', () => {
       expect(validateLeagueSettings({ ...league, college_draft_separate: true }).errors).toEqual([])
     }
   })
+
+  it('a Devy draft that takes any player in any round lists no devy round, and that is valid', () => {
+    const devy = { league_type: 'devy', roster_mode: 'dynasty', devy_slots: 6, devyConfig: { enabled: true } }
+    expect(validateLeagueSettings(devy).valid).toBe(false)
+    expect(validateLeagueSettings({ ...devy, devy_any_round: true }).errors).toEqual([])
+    // Only that rule: it still needs a devy seat.
+    expect(validateLeagueSettings({ ...devy, devy_any_round: true, devy_slots: 0 }).valid).toBe(false)
+  })
 })

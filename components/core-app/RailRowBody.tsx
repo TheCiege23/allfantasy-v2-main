@@ -1,6 +1,7 @@
 'use client'
 
 import { ProgressPill, useLeagueProgress } from '@/components/core-app/LeagueProgress'
+import { Crown } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { CommissionerBadge } from '@/components/core-app/CommissionerBadge'
 import { LeagueMark } from '@/components/core-app/LeagueMark'
@@ -11,6 +12,12 @@ import { isNativePlatform } from '@/lib/league/isNativeLeague'
 import type { PlayoffBracketStatus } from '@/lib/core-app/playoffBracketStatus'
 import { PlayoffBracketLabel, PlayoffPositionLabel } from './PlayoffPositionLabel'
 import type { PlayoffPosition } from '@/lib/core-app/playoffPosition'
+import type { LeagueListFact } from '@/lib/core-app/leagueListRank'
+import { LeagueFactLabel, leagueSectionHeading } from './LeagueRankParts'
+import { NEEDS_SECTION } from '@/lib/core-app/railArrange'
+import type { RailAttention } from '@/lib/core-app/railAttention'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import type { RailMatchupSummary, RailSideProjectionSummary, RailStandingSummary } from './AfCoreShell'
 import type { LiveRailScore } from './useLiveRailScores'
 import type { ExileRailStatus } from '@/lib/core-app/survivorExileStatus'
@@ -79,8 +86,8 @@ export function mergeRailMatchup(
  * their team name, and their points underneath — the score once the week is played, and this
  * league's projected total either way. The opponent mirrors it on the other side of the "VS".
  *
- * The league row shows the shared AF weekly total and the number of starters it covers.
- * A legacy row containing only provider estimates has no AF total to display.
+ * The league row shows the shared AF weekly total and the number of starters it covers. Where there is no
+ * AF total, the league's own projection is shown instead of a dash (`shownProjection`).
  *
  * ⚠ THE AVATAR IS THE MANAGER'S, NOT THE LEAGUE'S. The league crest is already the 42px mark at
  * the head of the row; repeating it here would say nothing. The loader resolves both sides'
@@ -92,6 +99,21 @@ export function mergeRailMatchup(
  * trap the profile mark in the rail foot carries a note about, and half this account's league
  * names begin with 🪓.
  */
+/**
+ * The total to print for one side, and how many starters it covers.
+ *
+ * ⚠ AF'S OWN NUMBER, ELSE THE PLAIN ONE — NEVER A DASH WHEN THERE IS A NUMBER (owner, 2026-12-24: "not all leagues
+ * show a projected points"). A plan without AF Intelligence has `afEngine` removed on the server
+ * (afIntelligenceWithhold.ts) and keeps the provider's projection, which this list then drew as "—" in every
+ * league. A starter known to be out is a priced zero, so a side with a number always has starters behind it.
+ */
+export function shownProjection(p: RailSideProjectionSummary | null | undefined): { points: number; from: number; own: boolean } | null {
+  if (!p) return null
+  if (p.afEngine != null) return { points: p.afEngine, from: p.afEngineFrom ?? 0, own: true }
+  const plain = p.afProjected ?? p.projected
+  return plain != null ? { points: plain, from: p.pricedFrom, own: false } : null
+}
+
 function RailSide({
   name,
   avatarUrl,
@@ -118,11 +140,8 @@ function RailSide({
    * that dash as partial read like a third state. Partial means "some of the lineup", which is
    * the only case the mark has anything to add.
    */
-  const projected = projection?.afEngine ?? null
-  const pricedFrom = projection?.afEngineFrom ?? 0
-  const partial =
-    projection != null &&
-    projected != null && pricedFrom > 0 && pricedFrom < projection.starterCount
+  const shown = shownProjection(projection)
+  const partial = projection != null && shown != null && shown.from > 0 && shown.from < projection.starterCount
 
   return (
     <span
@@ -130,7 +149,7 @@ function RailSide({
       data-side={them ? 'them' : undefined}
       data-partial={partial ? 'true' : undefined}
       data-leading={leading ? 'true' : undefined}
-      title={projection ? msg.sideTitle(projected == null ? null : pricedFrom, projection.starterCount) : undefined}
+      title={projection ? (shown && !shown.own ? msg.sideTitlePlain : msg.sideTitle)(shown?.from ?? null, projection.starterCount) : undefined}
     >
       <span className="af-rail-row-av" aria-hidden>
         <LeagueMark src={avatarUrl} letter={initial} />
@@ -141,7 +160,7 @@ function RailSide({
           {score != null ? <span className="af-rail-row-score">{score.toFixed(1)}</span> : null}
           <span className="af-rail-row-projected">
             <span className="af-rail-row-proj-label">{msg.projShort}</span>
-            {projected == null ? '—' : projected.toFixed(1)}
+            {shown == null ? '—' : shown.points.toFixed(1)}
           </span>
         </span>
       </span>
@@ -286,6 +305,86 @@ function RailGuillotine({ line }: { line: RailGuillotineLine }) {
   )
 }
 
+/**
+ * A league's crest at the head of its row: the artwork, a crown on a dynasty league, the "needs you" dot and
+ * the unread count. Shared by the list on /core and the one inside a league, so both mark a league the same way.
+ */
+export function RailCrest({ src, letter, dynasty, alertTone, flagged, unread, platform }: {
+  src: string | null | undefined
+  letter: string
+  dynasty?: boolean
+  /** The dot's colour (railTileFlag.ts), or null for no dot. */
+  alertTone?: string | null
+  /** The open row's pill says it in words, so the open rail hides this dot (CSS). */
+  flagged?: boolean
+  unread?: string | null
+  /** Tints the crest itself, for a shell whose row carries no platform tint. */
+  platform?: string
+}) {
+  const { language } = useOptionalLanguage()
+  return (
+    <span className={`af-rail-tile-art${platform ? ' af-platform' : ''}`} data-platform={platform}>
+      <LeagueMark src={src} letter={letter} />
+      {dynasty ? (
+        <span className="af-rail-crown" data-testid="rail-dynasty-crown" title={coreUiCopy('Dynasty league', language)}>
+          <Crown size={11} strokeWidth={2.4} aria-hidden />
+        </span>
+      ) : null}
+      {alertTone ? <span className="af-rail-dot" data-tone={alertTone} data-flagged={flagged ? 'true' : undefined} /> : null}
+      {unread ? <span className="af-rail-unread" aria-hidden>{unread}</span> : null}
+    </span>
+  )
+}
+
+/**
+ * The heading over a section of the league list, on /core and inside a league. Not a heading element: the
+ * list is a list of links, and seven <h2>s would crowd the page outline every screen shares.
+ *
+ * A tap folds the section away and another brings it back (user call, 2026-10-30), remembered on this device.
+ * "Needs you" never folds: one stray tap used to hide every league that needs you, and those leagues have
+ * left their own sections, so folding it left them nowhere (audit, 2026-12-03).
+ */
+export function RailSectionHeading({ section, count, folded, open, onToggle }: {
+  section: string | null
+  count: number
+  folded: boolean
+  /** The open list prints the section's name; the 42px collapsed one only has room for the short word. */
+  open: boolean
+  onToggle: () => void
+}) {
+  const msg = useMessages(railRowMessages)
+  const heading = leagueSectionHeading(section, msg)
+  const key = section ?? 'other'
+  const label = <span className="af-rail-sport-label">{open ? heading.label : heading.short}</span>
+  const total = <span className="af-rail-sport-count af-num" aria-hidden>{count}</span>
+  if (section === NEEDS_SECTION) {
+    return (
+      <p className="af-rail-sport" title={heading.name} data-testid="rail-sport-heading" data-section={key}>
+        <span className="af-rail-sport-icon af-rail-needs-icon" aria-hidden />
+        {label}
+        {total}
+      </p>
+    )
+  }
+  return (
+    <button
+      type="button"
+      className="af-rail-sport"
+      title={heading.name}
+      aria-expanded={!folded}
+      aria-label={msg.sectionToggleAria(heading.name, count, folded)}
+      data-testid="rail-sport-heading"
+      data-section={key}
+      onClick={onToggle}
+    >
+      {heading.icon ? <span className="af-rail-sport-icon" aria-hidden>{heading.icon}</span> : null}
+      {label}
+      {total}
+      <span className="af-rail-sport-chevron" aria-hidden>{folded ? '▸' : '▾'}</span>
+    </button>
+  )
+}
+
 type RailRowBodyProps = {
   leagueId?: string
   name: string
@@ -310,6 +409,8 @@ type RailRowBodyProps = {
   careerLine?: string | null
   /** Extra headline badges (platform chip, live dot) for shells that want them. */
   badges?: ReactNode
+  /** This week's scores are still on their way (railScores.tsx): the row says so instead of "not available". */
+  loading?: boolean
   /** Scores are moving right now (a fresh live poll on a played week). Draws the LIVE pill. */
   isLive?: boolean
   /** Your win probability this week, strictly between 0 and 1 — the odds bar. Absent draws none. */
@@ -326,16 +427,11 @@ type RailRowBodyProps = {
   record?: RailRecord | null
   playoffBracket?: PlayoffBracketStatus
   playoffPosition?: PlayoffPosition | null
+  /** Why the league sits where it does in the playoff order: takes the place of the two lines above. */
+  fact?: LeagueListFact | null
   /** An Exile Island row: drawn in place of "Matchup not available yet" when there is no matchup. */
   exileStatus?: ExileRailStatus | null
 }
-
-/**
- * What needs you in a league. `lineup` and `offer` are the My team and Trades tab facts; `drafting` and
- * `check` are the rest of what /leagues gives a dot (leagueDot.ts): a draft under way (cyan), and a
- * starter in doubt or a lineup we could not verify (amber).
- */
-export type RailAttention = 'lineup' | 'offer' | 'drafting' | 'check'
 
 /**
  * The href a tap on a league row should open: the Matchup screen when the tap landed on the
@@ -362,6 +458,7 @@ export function RailRowBody({
   swing,
   careerLine,
   badges,
+  loading,
   isLive,
   pWin,
   attention,
@@ -369,6 +466,7 @@ export function RailRowBody({
   record,
   playoffBracket,
   playoffPosition,
+  fact,
   exileStatus,
 }: RailRowBodyProps) {
   const msg = useMessages(railRowMessages)
@@ -382,10 +480,23 @@ export function RailRowBody({
     ? { format: 'guillotine', label: msg.chopped, state: 'out' as const, detail: m.guillotine.choppedWeek ? 'Week ' + m.guillotine.choppedWeek : undefined }
     : knockedOutWeek != null ? saved ?? { format: 'elimination', label: msg.eliminated, state: 'out' as const, detail: 'Week ' + knockedOutWeek }
     : saved
-  const compact = leagueId && result && (preDraft || ['bye', 'out', 'won', 'advanced'].includes(result.state)) && !exileStatus
   const headToHead = knockedOutWeek == null && Boolean(m && !m.guillotine && !m.unpaired)
+  /*
+   * A result does not always end the week. A team that lost on the way to the title can still be playing for 3rd,
+   * and a team on a bye still has a lineup to set, so a row with a projection keeps it: the game when there is one,
+   * your side alone on a bye. A decided week, a title won and a team that is out for good have nothing to project.
+   */
+  const settled = result != null && ['bye', 'out', 'won', 'advanced'].includes(result.state)
+  const alone = settled && result.state === 'bye' && !headToHead && !m?.guillotine
+  const playsOn = settled && result.state !== 'won' && shownProjection(m?.yourProjection) != null &&
+    (alone || (headToHead && !(result.state === 'advanced' && m?.scored)))
+  const compact = leagueId && result && (preDraft || (settled && !playsOn)) && !exileStatus
   /* Only a played week has a leader; a level score has none. */
   const lead = headToHead && m?.scored ? Math.sign((m.yourScore ?? 0) - (m.opponentScore ?? 0)) : 0
+  /* Once per row: the pill or the chop line may have said it already. */
+  const repeated = fact == null || (fact.kind === 'place' && fact.final && (result?.state === 'won' || Boolean(result?.label.endsWith(' Place')))) ||
+    (fact.kind === 'alive' && Boolean(m?.guillotine || m?.standing?.elimination))
+  const factShown = repeated || preDraft || syncPaused || knockedOutWeek != null ? null : fact
   const odds = headToHead && pWin != null && pWin > 0 && pWin < 1 ? Math.round(pWin * 100) : null
   return (
     <span className="af-rail-row">
@@ -438,7 +549,7 @@ export function RailRowBody({
           <span className="af-rail-row-flag" data-tone="warn">{msg.tradeOffer}</span>
         ) : null}
       </span>
-      {preDraft || (result && result.state !== 'active') ? null : playoffBracket && !syncPaused ? <PlayoffBracketLabel status={playoffBracket} /> : playoffPosition && !m?.guillotine && !m?.standing?.elimination && !syncPaused && !knockedOutWeek ? (
+      {factShown ? <LeagueFactLabel fact={factShown} /> : preDraft || (result && result.state !== 'active') ? null : playoffBracket && !syncPaused ? <PlayoffBracketLabel status={playoffBracket} /> : playoffPosition && !m?.guillotine && !m?.standing?.elimination && !syncPaused && !knockedOutWeek ? (
         <PlayoffPositionLabel position={playoffPosition} />
       ) : null}
       {/* An odd-team league's extra game, in place of the bye (lib/redraft/oddTeamExtraMatchupRules.ts). */}
@@ -460,6 +571,7 @@ export function RailRowBody({
         <span
           className="af-rail-row-line"
           data-vs={headToHead ? 'true' : undefined}
+          data-priced={shownProjection(m.yourProjection) != null || m.scored ? 'true' : undefined}
           data-matchup-href={headToHead && matchupHref ? matchupHref : undefined}
           title={headToHead && matchupHref ? msg.openMatchup : undefined}
         >
@@ -480,7 +592,7 @@ export function RailRowBody({
             matchupId — so "v opponent not named" was an honest answer to a question the league
             does not ask. What its manager wants is the distance between them and the cut.
           */}
-          {m.guillotine ? (
+          {alone ? null : m.guillotine ? (
             <RailGuillotine line={m.guillotine} />
           ) : m.unpaired ? (
             <RailStanding standing={m.standing ?? null} />
@@ -526,7 +638,7 @@ export function RailRowBody({
               ? <span data-testid="rail-exile-status">{exileStatus.kind === 'island'
                   ? msg.exileTokens(exileStatus.tokens, exileStatus.tokensToReturn, exileStatus.returnWeek)
                   : msg.exileOnIsland(exileStatus.onIsland)}</span>
-              : String(platform).toLowerCase() === 'espn' ? msg.espnUnavailable : msg.matchupNotAvailable}
+              : loading ? msg.loadingWeek : String(platform).toLowerCase() === 'espn' ? msg.espnUnavailable : msg.matchupNotAvailable}
           </span>
         </span>
       )}

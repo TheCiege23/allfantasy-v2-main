@@ -10,6 +10,7 @@ import { isSurvivorTwistPresetId, SURVIVOR_TWIST_PRESET_DEFAULT } from '@/lib/su
 import type { CreateLeagueV2State } from './state'
 import { getDefaultKeeperSetup } from './state'
 import { createFaabBudget } from './faabBudget'
+import { createPositionLimits } from './positionLimits'
 import { getEffectiveLeagueType, isDynastyConcept, kingOfTheHillRulesFor, resolveBestBallSetupForWizard } from './state'
 import { bestBallCompetitionOf } from './bestBallWizard'
 import { finalizeCanonicalCreatePayload } from '@/lib/league-creation/normalizeCreateLeaguePayload'
@@ -22,6 +23,7 @@ import { getEnabledPremiumAdvancedSettings } from '@/lib/create-league-v2/simple
 import { parseSurvivorDuesUsd } from '@/lib/survivor/survivorCreationAvailability'
 import { sportOffersTePremium } from '@/lib/nfl-scoring/nflScoringSeedForCreate'
 import { guillotineWizardConceptSetup } from '@/lib/guillotine/sportCreationDefaults'
+import { hasPositionLimits } from '@/lib/league/positionLimits'
 import { parseServerFieldErrors } from './serverFieldErrors'
 
 export const CREATE_NETWORK_ERROR = "Couldn't reach AllFantasy, so your league wasn't created. Check your connection and try again."
@@ -200,6 +202,9 @@ function buildCanonicalPayload(state: CreateLeagueV2State): Record<string, unkno
   if (kingOfTheHill) conceptSetup.kingOfTheHill = kingOfTheHill
   const faabBudget = createFaabBudget(state)
   if (faabBudget?.ok) conceptSetup.faabBudget = faabBudget.value
+  // Position limits: sent only when one is set, so every other league's body is unchanged.
+  const positionLimits = createPositionLimits(state)?.limits
+  if (positionLimits && hasPositionLimits(positionLimits)) conceptSetup.positionLimits = positionLimits
 
   if (lt === 'keeper' || (lt === 'pirate' && state.pirateBaseFormat === 'keeper')) {
     const k = state.keeper ?? getDefaultKeeperSetup()

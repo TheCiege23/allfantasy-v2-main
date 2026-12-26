@@ -126,7 +126,7 @@ function dailyEditorSlotEligibility(sport: DailyRedraftSport): Record<string, st
  * listed DL but not a DE or DT. A flex defender takes anyone a grouped seat takes.
  */
 const FOOTBALL_EDITOR_ELIGIBILITY: Record<string, string[]> = (() => {
-  const wanted = new Set(['FLEX_WR_RB', 'FLEX_WR_TE', 'DL', 'LB', 'DB', 'IDP_FLEX'])
+  const wanted = new Set(['FLEX_WR_RB', 'FLEX_WR_TE', 'DL', 'LB', 'DB', 'S', 'IDP_FLEX'])
   const out: Record<string, string[]> = {}
   for (const slot of NFL_ROSTER_SLOTS) if (wanted.has(slot.key)) out[slot.key] = [...slot.eligiblePositions]
   out.IDP_FLEX = [...new Set([...(out.IDP_FLEX ?? []), ...(out.DL ?? []), ...(out.LB ?? []), ...(out.DB ?? [])])]

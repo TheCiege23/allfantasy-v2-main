@@ -11,6 +11,8 @@ type ConceptIntroVideoOverlayProps = {
   onDismiss: () => void
   /** The clip could not load. Defaults to `onDismiss`; the intro gate closes WITHOUT marking seen. */
   onError?: () => void
+  /** The line under the film. A page with no replay button must not promise one. */
+  footnote?: string
 }
 
 export function ConceptIntroVideoOverlay({
@@ -20,6 +22,7 @@ export function ConceptIntroVideoOverlay({
   posterSrc = null,
   onDismiss,
   onError,
+  footnote = 'This intro plays once. Skip or replay it from League Home.',
 }: ConceptIntroVideoOverlayProps) {
   const [reducedMotion, setReducedMotion] = useState(false)
   // Autoplay only works muted, so the clip starts silent; say so and offer sound in one tap.
@@ -63,7 +66,8 @@ export function ConceptIntroVideoOverlay({
       aria-label={`${conceptLabel} intro video`}
       data-testid="concept-intro-overlay"
     >
-      <div className="relative w-full max-w-5xl px-4">
+      {/* Never taller than the screen: on a phone held sideways a full-width film pushed Skip off the top. */}
+      <div className="relative w-full max-w-[min(64rem,calc((100dvh-6rem)*16/9))] px-4">
         {/* Literal colours: the light-mode readable clamp darkens text-white*, and this sits on black. */}
         <div className="flex items-center justify-between pb-2 text-[rgba(255,255,255,0.85)]">
           <p className="text-[11px] uppercase tracking-[0.18em] text-[rgba(103,232,249,0.8)]">
@@ -141,7 +145,7 @@ export function ConceptIntroVideoOverlay({
           </div>
         )}
         <p className="pt-2 text-center text-[11px] text-[rgba(255,255,255,0.45)]">
-          This intro plays once. Skip or replay it from League Home.
+          {footnote}
         </p>
       </div>
     </div>

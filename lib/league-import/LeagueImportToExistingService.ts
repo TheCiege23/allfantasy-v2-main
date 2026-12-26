@@ -13,6 +13,11 @@ import { bootstrapLeagueFromImport } from './LeagueCreationBootstrapService'
 import { mergeCanonicalBundleIntoLeagueSettingsJson } from '@/lib/league-import/ImportedLeagueCommitService'
 import { SETTINGS_SNAPSHOT_VERSION } from '@/lib/league-contract/types'
 import { hasIdpRosterSlot } from './idpRosterSlots'
+import {
+  legacyIdentityMappings,
+  trySaveIdentityMappings,
+  withoutLegacyIdentityMappings,
+} from './identityMappingStore'
 
 export interface ExistingLeagueImportApplyOptions {
   leagueStructure: boolean
@@ -92,7 +97,6 @@ function buildNextLeagueSettings(
     import_batch_id: normalized.source.import_batch_id ?? null,
     imported_at: normalized.source.imported_at,
   }
-  next.identity_mappings = normalized.identity_mappings ?? []
   next.league_import_last_summary = {
     importedAt: normalized.source.imported_at,
     provider,
@@ -304,6 +308,13 @@ export async function applyImportedLeagueToExistingLeague(args: {
       leagueTypeConfident: args.canonicalBundle.leagueTypeConfident,
     })
   }
+  /* These settings start from the stored ones, so an old copy goes to the table before it is dropped. */
+  const mappingsSaved = await trySaveIdentityMappings(league.id, [
+    ...legacyIdentityMappings(currentSettings),
+    ...(args.normalized.identity_mappings ?? []),
+  ])
+  if (mappingsSaved) nextSettings = withoutLegacyIdentityMappings(nextSettings)
+
   const updateData: Record<string, unknown> = {
     settings: nextSettings,
     updatedAt: new Date(),

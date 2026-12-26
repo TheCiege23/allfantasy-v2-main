@@ -15,7 +15,6 @@ import { CoreLanguageChip } from '@/components/core-app/CoreLanguageChip'
 import { groupLeagueHubs, type LeagueHub } from '@/lib/core-app/leagueHubGroups'
 import { distinctLeagueLabels } from '@/lib/core-app/leagueNameCollision'
 import { ConnectedLeagueRailGroup } from './ConnectedLeagueNavigation'
-import { leagueSportIcon, leagueSportLabel } from '@/lib/core-app/leagueSports'
 import { pairExileUnderSurvivor, pairedExileIds } from '@/lib/core-app/survivorExileRail'
 import type { ExileRailStatus } from '@/lib/core-app/survivorExileStatus'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
@@ -30,7 +29,6 @@ import type { ChimmyPlanAllowanceView } from '@/lib/chimmy/planAllowanceView'
 import type { UnreadPlace } from '@/lib/chat-core/unreadPlace'
 import { AfCrest } from '@/components/core-app/AfCrest'
 import { CoreNavIcon } from '@/components/core-app/CoreNavIcon'
-import { Crown } from 'lucide-react'
 import { LeagueMark } from '@/components/core-app/LeagueMark'
 import SyncNowButton from '@/components/core-app/SyncNowButton'
 import LeagueSwipe from '@/components/core-app/LeagueSwipe'
@@ -60,8 +58,9 @@ import { ShellSignalsContext, withPublishedSignals, type ShellSignals } from '@/
 import { RailScoresContext, withRailScores, type RailScores } from '@/components/core-app/railScores'
 import { ScopeResetLink, ScopeSwitcher, type ScopeSwitcherField, type ScopeSwitcherLeague } from '@/components/core-app/ScopeSwitcher'
 import { applyLeagueOrder, withoutHidden } from '@/lib/core-app/leaguePreferences'
+import { leagueListHref, NO_LEAGUE_RANKS, type LeagueListRanks } from '@/lib/core-app/leagueListRank'
+import { LeagueOrderSelect, leagueFactText, sectionIsHeaded } from './LeagueRankParts'
 import {
-  FAVORITES_SECTION,
   NEEDS_SECTION,
   RAIL_FILTERS,
   RAIL_FILTER_MIN_LEAGUES,
@@ -76,7 +75,7 @@ import {
   type RailRowFacts,
 } from '@/lib/core-app/railArrange'
 import type { RailRecord } from '@/lib/core-app/railRecordRank'
-import { parseReason } from '@/lib/core-app/myLeaguesGuide'
+import { railAttentionFor, type RailAttention } from '@/lib/core-app/railAttention'
 import { unreadBadgeText } from '@/lib/league/leagueRailStatus'
 import type { PlatformLink } from '@/lib/core-app/platformLinks'
 import { isLeagueScreen } from '@/lib/core-app/leagueScreens'
@@ -94,7 +93,7 @@ import { messagesFor } from '@/lib/i18n/messages'
 import { coreShellMessages } from '@/lib/core-app/messages/coreShell'
 import { badgeText, careerLineText, platformsPhraseText, scopeLabelText } from '@/lib/core-app/shellCopy'
 import type { LeagueChatPreview } from '@/lib/core-app/leagueChatPreviewPick'
-import { RailRowBody, mergeRailMatchup, railTapTarget, type RailAttention } from '@/components/core-app/RailRowBody'
+import { RailCrest, RailRowBody, RailSectionHeading, mergeRailMatchup, railTapTarget, shownProjection } from '@/components/core-app/RailRowBody'
 import { useRailOdds } from '@/components/core-app/useRailOdds'
 import { hideLeagueForAccount, RailLeagueMenu, saveLeaguePreference, useRailDrag, useRailHold } from '@/components/core-app/RailLeagueMenu'
 import { railRowMessages } from '@/lib/core-app/messages/railRow'
@@ -515,6 +514,8 @@ type AfCoreShellProps = {
   /** Keeps league-scoped nav links pointed at the league in context. */
   selectedLeagueId?: string | null
   sleeperKeeperLanding?: SleeperKeeperLanding | null
+  /** The selected league keeps players: its Keepers screen is in the menu all season. */
+  keeperLeague?: boolean
   /**
    * The selected league's look. 'survivor' renames its tabs after the show, hides Defense Hub and
    * dresses the shell as the island (lib/core-app/survivorTheme.ts, af-survivor-theme.css).
@@ -524,6 +525,8 @@ type AfCoreShellProps = {
   railRecords?: Record<string, RailRecord> | null
   playoffBrackets?: Record<string, PlayoffBracketStatus>
   playoffPositions?: Record<string, PlayoffPosition | null>
+  /** Where each league stands, for the playoff order of the list (lib/core-app/leagueListOrder.ts). */
+  leagueRanks?: LeagueListRanks | null
   /** Unread league-chat messages per league — the chat bubble's own count (getChatBadge `byLeague`). */
   railUnread?: Record<string, number> | null
   /**
@@ -706,6 +709,7 @@ function baseNavItems(props: AfCoreShellProps): NavItem[] {
     trades: props.importCapabilities?.trades,
     draft: props.importCapabilities?.draft,
     sleeperKeeperLanding: props.sleeperKeeperLanding,
+    keeperLeague: props.keeperLeague,
   }
   /* Typed as NavItem rather than generic: a generic erases the literal `key`
      narrowing, so every entry degrades to `string` and stops matching CoreNavKey. */
@@ -1559,7 +1563,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    * links above the screen. Outside a league the rail is unchanged.
    */
   // A themed league (Survivor) keeps its show-named sections in the full rail. The journey nav has no section list, so there it uses the tabs too.
-  const leagueTabs = useMemo(() => (props.selectedLeagueId && (!props.leagueTheme || props.journeyViewerId) ? groupLeagueTabs(navRailSections, props.sleeperKeeperLanding) : null), [props.selectedLeagueId, props.leagueTheme, props.journeyViewerId, props.sleeperKeeperLanding, navRailSections])
+  const leagueTabs = useMemo(() => (props.selectedLeagueId && (!props.leagueTheme || props.journeyViewerId) ? groupLeagueTabs(navRailSections, props.sleeperKeeperLanding, props.keeperLeague) : null), [props.selectedLeagueId, props.leagueTheme, props.journeyViewerId, props.sleeperKeeperLanding, props.keeperLeague, navRailSections])
   const activeLeagueTab = leagueTabs?.find((tab) => tab.children.some((child) => child.key === navActive)) ?? null
 
   /*
@@ -1650,7 +1654,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
     railWarmedRef.current.add(leagueId)
     /* FULL by default — `router.prefetch` is the only path that warms the data. */
     const league = props.leagues.find(row => row.id === leagueId)
-    if (league) router.prefetch(leagueSwitchHref(league, { coreScreen: navActive }))
+    if (league) router.prefetch(leagueListHref(league.id, props.leagueRanks) ?? leagueSwitchHref(league, { coreScreen: navActive }))
   }
   /*
    * A warm needs the pointer (or focus) to REST on a crest for `RAIL_WARM_DWELL_MS`; leaving
@@ -1915,27 +1919,15 @@ function AfCoreShell(incoming: AfCoreShellProps) {
   const progress = useLeagueResults(pausedIds)
   const pendingDraftKey = pausedIds.filter(id => progress.get(id)?.label === 'Pre-Draft').join('|')
   const { railAttention, railMarks } = useMemo(() => {
+    const idsOf = (key: string) => new Set(key ? key.split('|') : [])
+    const [lineup, offer, pendingDraft] = [idsOf(lineupLeagueKey), idsOf(offerLeagueKey), idsOf(pendingDraftKey)]
+    const parsed = (JSON.parse(leagueMarksKey) ?? {}) as Record<string, { dot: 'red' | 'amber' | 'cyan'; reason: string | null }>
     const byLeague = new Map<string, RailAttention[]>()
-    const add = (key: string, kind: RailAttention) => {
-      for (const id of key ? key.split('|') : []) byLeague.set(id, [...(byLeague.get(id) ?? []), kind])
-    }
-    add(lineupLeagueKey, 'lineup')
-    add(offerLeagueKey, 'offer')
     const marks = new Map<string, 'red' | 'amber' | 'cyan'>()
-    const parsed = JSON.parse(leagueMarksKey) as Record<string, { dot: 'red' | 'amber' | 'cyan'; reason: string | null }> | null
-    for (const [id, mark] of Object.entries(parsed ?? {})) {
-      marks.set(id, mark.dot)
-      const kinds = byLeague.get(id) ?? []
-      const reason = parseReason(mark.reason)?.key
-      // A pill only where it can name the thing; "Fix lineup" already says a red lineup's.
-      if (mark.dot === 'cyan') byLeague.set(id, [...kinds, 'drafting'])
-      else if (!kinds.includes('lineup') && (reason === 'startersQuestionable' || reason === 'lineupUnchecked')) byLeague.set(id, [...kinds, 'check'])
-    }
-    // Keep trade offers, but a verified pending draft has no lineup to fix.
-    for (const id of pendingDraftKey ? pendingDraftKey.split('|') : []) {
-      marks.delete(id)
-      if (byLeague.get(id)?.includes('offer')) byLeague.set(id, ['offer'])
-      else byLeague.delete(id)
+    for (const id of new Set([...lineup, ...offer, ...Object.keys(parsed)])) {
+      const { attention, mark } = railAttentionFor({ lineup: lineup.has(id), offer: offer.has(id), mark: parsed[id], pendingDraft: pendingDraft.has(id) })
+      if (attention.length > 0) byLeague.set(id, attention)
+      if (mark) marks.set(id, mark)
     }
     return { railAttention: byLeague, railMarks: marks }
   }, [lineupLeagueKey, offerLeagueKey, leagueMarksKey, pendingDraftKey])
@@ -2114,10 +2106,18 @@ function AfCoreShell(incoming: AfCoreShellProps) {
    */
   /* Every league with something to fix heads the list in its own "Needs you" block (railArrange.ts). */
   const railNeedsIds = useMemo(() => new Set([...railAttention.keys(), ...railMarks.keys()]), [railAttention, railMarks])
-  const groupedSections = useMemo(() => arrangeRailSections(groupedRows, favoriteSet, railNeedsIds),
-    [groupedRows, favoriteSet, railNeedsIds])
-  const railSections = useMemo(() => showManaged ? arrangeRailSections(railRows, favoriteSet, railNeedsIds) : groupedSections,
-    [showManaged, railRows, favoriteSet, railNeedsIds, groupedSections])
+  /*
+   * Once a sport's playoffs start the list is in playoff order: the leagues you can win first, best chance on
+   * top (railArrange.ts `playoffSections`). "My order" puts the account's own order back.
+   */
+  const ranks = props.leagueRanks ?? NO_LEAGUE_RANKS
+  const rankOrder = leagueView.order === 'mine' ? NO_LEAGUE_RANKS : ranks
+  const inPlayoffOrder = rankOrder.started.length > 0
+  const canOrderRail = railOpen && ranks.started.length > 0 && railLeagues.length > 1
+  const groupedSections = useMemo(() => arrangeRailSections(groupedRows, favoriteSet, railNeedsIds, rankOrder),
+    [groupedRows, favoriteSet, railNeedsIds, rankOrder])
+  const railSections = useMemo(() => showManaged ? arrangeRailSections(railRows, favoriteSet, railNeedsIds, rankOrder) : groupedSections,
+    [showManaged, railRows, favoriteSet, railNeedsIds, rankOrder, groupedSections])
   const railLabels = useMemo(() => distinctLeagueLabels(railRows.filter((l) => !l.hub)), [railRows])
   /*
    * The swipe walks the list the swipe opens (audit, 2026-12-03): "Needs you", favorites, then sport,
@@ -2534,6 +2534,9 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           {railOpen && props.viewerId && railCounts.all > 0 && <SavedLeagueViews key={props.viewerId} view={leagueView} update={updateView}
             commissioner={railCounts.commissioner} needs={railCounts.needs}
             contenders={[...railFacts.keys()].filter(id => matchesPlayoffFilter('active', null, props.playoffBrackets?.[id])).length} />}
+          {canOrderRail && !showRailFilters ? (
+            <div className="af-rail-order"><LeagueOrderSelect order={leagueView.order} update={updateView} /></div>
+          ) : null}
           {showRailFilters ? (
             <div className="af-rail-filters" role="group" aria-label={railMsg.filterGroupAria}>
               {RAIL_FILTERS.filter((f) => f === 'all' || railCounts[f] > 0).map((f) => (
@@ -2554,6 +2557,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
               {groupedRows.length > 10 && <LeagueViewToggle full={leagueView.full} chooseView={chooseView} />}
               <LeagueScopeChips view={leagueView} favorites={favoriteSet} update={updateView} />
               <PlayoffFilterSelect value={activePlayoffs} counts={positionCounts} onChange={setRailPlayoffs} />
+              {canOrderRail ? <LeagueOrderSelect order={leagueView.order} update={updateView} /> : null}
             </div>
           ) : null}
           {noRailMatch && (
@@ -2564,7 +2568,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
               {railMsg.delayedNote(railDelayedCount)}
             </p>
           ) : null}
-          {railLayout === 'tray' && needsPending && railLeagues.length > 0 && !railSections.some((sec) => sec.key === NEEDS_SECTION) ? (
+          {railLayout === 'tray' && !inPlayoffOrder && needsPending && railLeagues.length > 0 && !railSections.some((sec) => sec.key === NEEDS_SECTION) ? (
             <p className="af-rail-sport af-rail-needs-pending" role="status" data-testid="rail-needs-pending">
               <span className="af-rail-sport-icon af-rail-needs-icon" aria-hidden />
               <span className="af-rail-sport-label">{railMsg.needsChecking}</span>
@@ -2577,15 +2581,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           ) : null}
           {railSections.map((section) => {
             const sectionKey = section.key ?? 'other'
-            const favorites = section.key === FAVORITES_SECTION
             const needsBlock = section.key === NEEDS_SECTION
-            const sectionName = needsBlock ? railMsg.needsHeading : favorites ? railMsg.favoritesHeading : leagueSportLabel(section.key)
             /* A filter shows every match, folded or not; folding is for browsing the whole list. */
-            /*
-             * "Needs you" never folds. It was a fold button like the sports, remembered forever, so one
-             * stray tap hid every league that needs you on this device — and those leagues have left
-             * their sport sections, so folding it left them nowhere (audit, 2026-12-03).
-             */
             const folded = !needsBlock && !(railOpen && railScope.active) && activeRailFilter === 'all' && activePlayoffs === 'all' && foldedSports.includes(sectionKey)
             const rows = section.rows.filter((r) =>
               (!railOpen || scopedIds.has(r.id)) && passesRailFilter(activeRailFilter, r.hub ? null : filterFacts.get(r.id) ?? null) &&
@@ -2593,50 +2590,10 @@ function AfCoreShell(incoming: AfCoreShellProps) {
             if (rows.length === 0) return null
             // Islands joined to their Survivor league in THIS section: favorites or a filter can part a pair.
             const sectionExile = pairedExileIds(rows)
-            const headed = groupedSections.length > 1 || railSections.length > 1 || favorites || needsBlock
             return [
-            /*
-             * The sport heading. Short form ("NFL", "CBB") so it fits the 42px collapsed rail as well
-             * as the open one, and not a heading element: the rail is a list of links, and seven
-             * <h2>s would crowd the page outline every /core screen shares.
-             *
-             * The open rail adds the sport's ball and its league count, centred between two rules, so
-             * the eye finds where NBA ends and NFL begins (user report, 2026-10-30). The collapsed
-             * rail hides both and keeps the short label alone.
-             */
-            headed && needsBlock ? (
-              <p key={`sport-${sectionKey}`} className="af-rail-sport" title={sectionName} data-testid="rail-sport-heading" data-section={sectionKey}>
-                <span className="af-rail-sport-icon af-rail-needs-icon" aria-hidden />
-                <span className="af-rail-sport-label">{railMsg.needsShort}</span>
-                <span className="af-rail-sport-count af-num" aria-hidden>{rows.length}</span>
-              </p>
-            ) : headed ? (
-              /*
-               * A button: tapping a sport folds its leagues away and tapping again brings them back
-               * (user call, 2026-10-30), remembered on this device.
-               */
-              <button
-                type="button"
-                key={`sport-${sectionKey}`}
-                className="af-rail-sport"
-                title={sectionName}
-                aria-expanded={!folded}
-                aria-label={railMsg.sectionToggleAria(sectionName, rows.length, folded)}
-                data-testid="rail-sport-heading"
-                data-section={sectionKey}
-                onClick={() => toggleSportFold(sectionKey)}
-              >
-                {needsBlock ? (
-                  <span className="af-rail-sport-icon af-rail-needs-icon" aria-hidden />
-                ) : favorites ? (
-                  <span className="af-rail-sport-icon" aria-hidden>★</span>
-                ) : leagueSportIcon(section.key) ? (
-                  <span className="af-rail-sport-icon" aria-hidden>{leagueSportIcon(section.key)}</span>
-                ) : null}
-                <span className="af-rail-sport-label">{needsBlock ? railMsg.needsShort : favorites ? railMsg.favoritesShort : leagueSportLabel(section.key, { short: true })}</span>
-                <span className="af-rail-sport-count af-num" aria-hidden>{rows.length}</span>
-                <span className="af-rail-sport-chevron" aria-hidden>{folded ? '▸' : '▾'}</span>
-              </button>
+            sectionIsHeaded(section.key, Math.max(groupedSections.length, railSections.length)) ? (
+              <RailSectionHeading key={`sport-${sectionKey}`} section={section.key} count={rows.length} folded={folded}
+                open={railOpen} onToggle={() => toggleSportFold(sectionKey)} />
             ) : null,
             ...(folded ? [] : rows).map((l) => {
             if (l.hub) return <ConnectedLeagueRailGroup key={l.hub.id} hub={l.hub} selectedLeagueId={props.selectedLeagueId} expanded={railOpen} onNavigate={(href, event) => { saveRailScroll(railScrollRef.current, railLayout); if (railOpen && typeof window !== 'undefined' && window.innerWidth <= 720 && !event.metaKey && !event.ctrlKey) { event.preventDefault(); setRailChoice('closed'); router.push(href) } }} />
@@ -2656,7 +2613,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
              * A native league's matchup lives inside its own workspace, so it keeps one destination.
              */
             // Switching league keeps the screen (lib/league/leagueSwitchHref.ts): Trades opens the other league's Trades.
-            const leagueHref = leagueSwitchHref(l, { coreScreen: navActive })
+            const leagueHref = leagueListHref(l.id, ranks) ?? leagueSwitchHref(l, { coreScreen: navActive })
             const matchupHref = !isNativePlatform(l.platform) && m && !m.unpaired && !m.guillotine
               ? `/core/matchup?league=${encodeURIComponent(l.id)}`
               : null
@@ -2665,6 +2622,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
             const tileFlag = railTileFlag({ attention, mark })
             const alertTone = tileFlag?.tone ?? (l.hasAlert ? (l.alertTone ?? 'warn') : null)
             const isExile = sectionExile.has(l.id)
+            const rank = ranks.byLeague[l.id]
+            const fact = isExile ? null : rank?.fact ?? null
             const tile = (
               <Link
                 key={l.id}
@@ -2699,14 +2658,14 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                  */
                 data-active={l.id === props.selectedLeagueId}
                 data-compact-league={groupedRows.length > 10 && !leagueView.full && l.id !== props.selectedLeagueId &&
-                  !tileFlag && !filterFacts.get(l.id)?.live && !favoriteSet.has(l.id) &&
+                  !tileFlag && !filterFacts.get(l.id)?.live && !favoriteSet.has(l.id) && rank?.group !== 'hunt' &&
                   !matchesPlayoffFilter('active', null, props.playoffBrackets?.[l.id]) || undefined}
                 data-exile={isExile ? 'true' : undefined}
                 data-score-changed={railSwings[l.id] != null ? 'true' : undefined}
                 aria-current={l.id === props.selectedLeagueId ? 'true' : undefined}
                 /* The status in words too: on the collapsed rail the dot's colour was the only cue. */
                 title={`${msg.railRowTitle(railName, l.platform, careerLine)}${attention?.length ? ` — ${railMsg.attentionTitle(attention)}` : mark ? ` — ${railMsg.needsHeading}` : ''}`}
-                aria-label={`${msg.railRowAria(railName, l.platform, careerLine)}${attention ? railMsg.attentionAria(attention) : ''}${unread ? railMsg.unreadAria(unread) : ''}`}
+                aria-label={`${msg.railRowAria(railName, l.platform, careerLine)}${fact ? `, ${leagueFactText(fact, railMsg)}` : ''}${attention ? railMsg.attentionAria(attention) : ''}${unread ? railMsg.unreadAria(unread) : ''}`}
                 data-favorite={favoriteSet.has(l.id) ? 'true' : undefined}
                 data-flag={tileFlag ? tileFlag.kind : undefined}
                 /*
@@ -2716,7 +2675,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                  */
                 {...(railDrag.reorderMode ? {} : railHold.handlers(l.id))}
                 /* Drag to reorder within this section; see useRailDrag. */
-                {...railDrag.rowProps(l.id, sectionKey)}
+                {...(inPlayoffOrder ? {} : railDrag.rowProps(l.id, sectionKey))}
                 /*
                   ⚠ CLOSES THE TRAY ON SELECTION, ON MOBILE ONLY. The handoff asks
                   for it, and it matters: the tray is full-screen, so navigating
@@ -2746,19 +2705,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                 }}
               >
                 {railDrag.reorderMode ? <span className="af-rail-drag-handle" aria-hidden>⠿</span> : null}
-                <span className="af-rail-tile-art">
-                  <RailMark src={l.imageUrl} letter={l.mark} />
-                  {l.dynasty ? (
-                    <span className="af-rail-crown" data-testid="rail-dynasty-crown" title={copy('Dynasty league')}>
-                      <Crown size={11} strokeWidth={2.4} aria-hidden />
-                    </span>
-                  ) : null}
-                  {alertTone ? (
-                    /* Flagged: the open row's pill says it in words, so the open rail hides this dot (CSS). */
-                    <span className="af-rail-dot" data-tone={alertTone} data-flagged={attention?.length ? 'true' : undefined} />
-                  ) : null}
-                  {unread ? <span className="af-rail-unread" aria-hidden>{unread}</span> : null}
-                </span>
+                <RailCrest src={l.imageUrl} letter={l.mark} dynasty={l.dynasty} alertTone={alertTone} flagged={Boolean(attention?.length)} unread={unread} />
                 {tileFlag ? (
                   /*
                    * The status in a word on the COLLAPSED strip, where the dot's colour was the only cue and the
@@ -2787,6 +2734,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   syncPaused={l.syncPaused}
                   delayed={delayed}
                   delayedShownAbove
+                  loading={!props.railMatchups && !l.syncPaused}
                   showScoreStatus={railOpen}
                   swing={railSwings[l.id]}
                   careerLine={careerLine}
@@ -2797,6 +2745,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                   record={record}
                   playoffBracket={props.playoffBrackets?.[l.id]}
                   playoffPosition={railPositions.get(l.id)}
+                  fact={fact}
                 />
               </Link>
             )
@@ -2817,7 +2766,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           }),
           ]
           })}
-          {railOpen && railRows.length > 1 && !railDrag.reorderMode ? <p className="af-rail-hint">{railMsg.holdHint}</p> : null}
+          {railOpen && railRows.length > 1 && !railDrag.reorderMode ? <p className="af-rail-hint">{inPlayoffOrder ? railMsg.holdHintRanked : railMsg.holdHint}</p> : null}
           {/*
             ⚠ THE WAY BACK TO A HIDDEN LEAGUE. The header counts hidden leagues, but that count sits
             inside the expand/collapse button and cannot be a link of its own. Without this row an
@@ -2892,7 +2841,12 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           onPin={() => pinLeague(railMenuLeague.id)}
           onMove={(direction) => moveLeague(railMenuLeague.id, direction)}
           onHide={() => hideLeague(railMenuLeague.id)}
-          onReorder={() => railDrag.setReorderMode(true)}
+          movable={!inPlayoffOrder}
+          onReorder={() => {
+            // Dragging a league into place is asking for your own order.
+            if (inPlayoffOrder) updateView({ order: 'mine' })
+            railDrag.setReorderMode(true)
+          }}
           onClose={() => setRailMenuId(null)}
         />
       ) : null}
@@ -3125,6 +3079,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
           {props.scope ? (
             <ScopeSwitcher
               viewerId={props.viewerId}
+              ranks={ranks}
               leagues={props.scope.leagues.map((league) => {
                 const row = leagues.find((r) => r.id === league.id)
                 /* The rail row's own rule: a field race's line is its place among the survivors, so no W-L there. */
@@ -3145,6 +3100,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
                 return {
                   ...league, live: liveLeagueIds.has(league.id), needs: railNeedsIds.has(league.id), imageUrl: row?.imageUrl, exileOf: row?.exileOf, record, field,
                   position: railPositions.get(league.id), bracket: props.playoffBrackets?.[league.id],
+                  projection: m && !m.guillotine && !m.unpaired ? [shownProjection(m.yourProjection)?.points ?? null, shownProjection(m.opponentProjection)?.points ?? null]
+                    : m ? [shownProjection(m.yourProjection)?.points ?? null, null] : null,
                 }
               })}
               scopeValue={props.scope.value}

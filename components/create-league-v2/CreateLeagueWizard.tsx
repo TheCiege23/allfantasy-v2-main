@@ -58,6 +58,11 @@ import {
 } from '@/lib/create-league-v2/state'
 import { MIN_CREATE_FAAB_BUDGET, createFaabBudget, defaultCreateFaabBudget } from '@/lib/create-league-v2/faabBudget'
 import { MAX_FAAB_BUDGET, formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
+import { createPositionLimits } from '@/lib/create-league-v2/positionLimits'
+import { hasPositionLimits } from '@/lib/league/positionLimits'
+import { positionLimitOptions } from '@/lib/league/positionLimitsFit'
+import { positionLimitText, positionLimitsMessages, positionLimitsSummary } from '@/lib/core-app/messages/positionLimits'
+import { messagesFor } from '@/lib/i18n/messages'
 import {
   KOTH_BASE_FORMATS,
   KOTH_CROWN_BONUS_MAX,
@@ -372,6 +377,8 @@ export function nextStateForSport(state: CreateLeagueV2State, sport: SupportedSp
   const next: Partial<CreateLeagueV2State> = {
     sport,
     ...(leagueType !== chosen ? { leagueType } : {}),
+    // A limit names a position, and the same letter is another position in another sport.
+    ...(sport !== state.sport ? { positionLimits: undefined } : {}),
     idpSelected,
     kingOfTheHill: kothSelected && state.kingOfTheHill ? kothRulesForNewSport(state.kingOfTheHill, state.sport, sport) : null,
     draftType,
@@ -1360,6 +1367,7 @@ export function LeagueBasicsStep({
       </div>
 
       <FaabBudgetSetup state={state} onChange={onChange} fieldErrors={fieldErrors} />
+      <PositionLimitsSetup state={state} onChange={onChange} fieldErrors={fieldErrors} />
 
       {getEffectiveLeagueType(state) === 'survivor' ? (
         <div className="space-y-4 rounded-2xl border border-violet-500/25 bg-violet-600/5 p-4" data-testid="g30-survivor-setup">
@@ -2473,6 +2481,7 @@ export function ReviewCreateStep({
           ) : null}
           <KingOfTheHillReviewTiles state={state} onEdit={edit('basics')} />
           <FaabBudgetReviewTile state={state} onEdit={edit('basics')} />
+          <PositionLimitsReviewTile state={state} onEdit={edit('basics')} />
           <SummaryTile label={t('createLeague.summary.draft')} value={draftWhenLabel(t, state)} onEdit={edit('draft')} testId="g30-review-edit-draft" />
           <DynastyReviewTiles state={state} />
         </div>
@@ -2886,6 +2895,74 @@ function FaabBudgetReviewTile({ state, onEdit }: { state: CreateLeagueV2State; o
   if (!reading?.ok || getEffectiveLeagueType(state) === 'dynasty') return null
   const copy = FAAB_BUDGET_COPY[language === 'es' ? 'es' : 'en']
   return <SummaryTile label={copy.label} value={copy.perTeam(formatFaab(reading.value))} onEdit={onEdit} testId="g30-review-faab-budget" />
+}
+
+/**
+ * The most players a team may hold at a position (lib/league/positionLimits.ts), for any format. Optional and folded
+ * away: one menu per position the new league's lineup uses, "No limit" until one is picked.
+ */
+export function PositionLimitsSetup({ state, onChange, fieldErrors }: Pick<WizardProps, 'state' | 'onChange' | 'fieldErrors'>) {
+  const { language } = useLanguage()
+  const reading = createPositionLimits(state)
+  if (!reading?.choices.length) return null
+  const m = messagesFor(positionLimitsMessages, language)
+  const message = fieldErrors?.positionLimits
+  const set = (position: string, value: string) => {
+    const { [position]: _old, ...rest } = reading.limits
+    onChange({ positionLimits: value === '' ? rest : { ...rest, [position]: Number(value) } })
+  }
+  return (
+    <CreateOptionsDisclosure
+      label={m.title}
+      summary={positionLimitsSummary(language, reading.limits)}
+      hasError={Boolean(message)}
+      testId="g30-position-limits"
+    >
+      <p className="text-xs leading-5 text-[color:var(--text-secondary)]">{m.intro} {m.appliesTo(reading.drafts)} {m.changeLater}</p>
+      <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+        {reading.choices.map((choice) => {
+          const { position, starters } = choice
+          const id = `g30-position-limit-${position}`
+          const name = m.name(state.sport, position)
+          const limit = reading.limits[position]
+          return (
+            <div key={position} className="flex items-center justify-between gap-3">
+              <label htmlFor={id} className="flex min-w-0 items-center gap-2">
+                <span className="w-8 shrink-0 text-xs font-black">{position}</span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold leading-tight">{name}</span>
+                  {starters > 0 ? <span className="block text-xs text-[color:var(--text-secondary)]">{m.starts(starters)}</span> : null}
+                </span>
+              </label>
+              <span className="relative w-32 shrink-0">
+                <select
+                  id={id}
+                  aria-label={m.limitFor(name)}
+                  value={limit == null ? '' : String(limit)}
+                  onChange={(event) => set(position, event.target.value)}
+                  className={cx(fieldClass(), 'appearance-none pr-8')}
+                  data-testid={id}
+                >
+                  <option value="">{m.noLimit}</option>
+                  {positionLimitOptions(choice, reading.spots, limit).map((n) => <option key={n} value={String(n)}>{n}</option>)}
+                </select>
+                <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[color:var(--text-tertiary)]" />
+              </span>
+            </div>
+          )
+        })}
+      </div>
+      <FieldError message={message ? positionLimitText(language, message) : null} />
+    </CreateOptionsDisclosure>
+  )
+}
+
+/** The limits on Review, shown only when one is set. */
+function PositionLimitsReviewTile({ state, onEdit }: { state: CreateLeagueV2State; onEdit?: () => void }) {
+  const { language } = useLanguage()
+  const limits = createPositionLimits(state)?.limits
+  if (!limits || !hasPositionLimits(limits)) return null
+  return <SummaryTile label={messagesFor(positionLimitsMessages, language).title} value={positionLimitsSummary(language, limits)} onEdit={onEdit} testId="g30-review-position-limits" />
 }
 
 const KOTH_PANEL_COPY = {

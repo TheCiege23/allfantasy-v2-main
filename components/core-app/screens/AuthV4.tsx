@@ -865,12 +865,14 @@ function useReferralClickFromUrl(): void {
  * `/join/…` callback. Anything else gets the plain version. People were leaving on this page
  * because it did not say the thing the ad had just said.
  */
-type SignupVariant = { key: 'alerts' | 'commish' | 'join' | 'plain'; title: string; sub: string; strip: string | null }
+type SignupVariant = { key: 'alerts' | 'commish' | 'join' | 'report' | 'plain'; title: string; sub: string; strip: string | null }
 
 const signupHeadingMessages = defineMessages({
   en: {
     joinTitle: 'Create your account to join',
     joinSubtitle: 'Free. Then claim your team.',
+    reportTitle: 'Save your League Health report',
+    reportSubtitle: 'Free. Your league comes in with you, so there’s nothing to type again.',
     alertsTitle: 'Every lineup alert, one place.',
     alertsSubtitle: 'Free. Takes 10 seconds. Then pick the leagues you want alerts for.',
     alertsStrip: 'When a starter is ruled out, you hear which leagues he starts in and who to swap in.',
@@ -885,6 +887,8 @@ const signupHeadingMessages = defineMessages({
   es: {
     joinTitle: 'Crea tu cuenta para unirte',
     joinSubtitle: 'Es gratis. Luego reclama tu equipo.',
+    reportTitle: 'Guarda tu informe de Salud de la Liga',
+    reportSubtitle: 'Es gratis. Tu liga viene contigo, así que no tienes que escribir nada otra vez.',
     alertsTitle: 'Todas tus alertas de alineación en un solo lugar.',
     alertsSubtitle: 'Es gratis. Luego elige de qué ligas quieres recibir alertas.',
     alertsStrip: 'Si un titular no juega, te avisamos en qué ligas lo tienes y a quién puedes poner en su lugar.',
@@ -902,6 +906,9 @@ export function signupVariant(from: string | null | undefined, callbackUrl: stri
   const copy = messagesFor(signupHeadingMessages, language)
   if (callbackUrl.startsWith('/join/') || callbackUrl.startsWith('/invite/accept') || signupSeatReturnPath(callbackUrl)) {
     return { key: 'join', title: copy.joinTitle, sub: copy.joinSubtitle, strip: null }
+  }
+  if (callbackUrl.startsWith('/league-health/save')) {
+    return { key: 'report', title: copy.reportTitle, sub: copy.reportSubtitle, strip: null }
   }
   if (from === 'alerts') {
     return { key: 'alerts', title: copy.alertsTitle, sub: copy.alertsSubtitle, strip: copy.alertsStrip }

@@ -27,6 +27,7 @@ import { IMPORT_CO_COMMISSIONERS_KEY, importCoCommissionerIds } from '@/lib/leag
 import { notifyCommissionerOfJoin, notifyLeagueMatesOfJoin } from '@/lib/league-join/notifyCommissionerOfJoin'
 import { joinExistingLeagueAsLeagueMate, otherAccountsCopy, type OtherAccountsLeague } from './joinExistingLeagueAsLeagueMate'
 import { equivalentPlatformLeagueIds } from './samePlatformLeague'
+import { trySaveIdentityMappings } from './identityMappingStore'
 import { planOtherPastedYahooCopies } from './yahoo/pastedYahooCopies'
 import { yahooAnsweredForPastedLeague } from './yahoo/pastedLeagueGoesLive'
 import { pastedPagesReadAt } from './yahoo/pastedYahooLeague'
@@ -501,7 +502,6 @@ export function buildImportedLeagueSettings(normalized: NormalizedImportResult):
     source_tracking: {
       ...normalized.source,
     },
-    identity_mappings: normalized.identity_mappings ?? [],
     /*
      * ⚠ COMPUTED BY EVERY ADAPTER SINCE THE BEGINNING AND PERSISTED BY NOBODY.
      *
@@ -1425,6 +1425,13 @@ export async function persistImportedLeagueFromNormalization(
     settingsSnapshotVersion: canonicalBundle ? SETTINGS_SNAPSHOT_VERSION : undefined,
     importBatchId: normalized.source.import_batch_id ?? undefined,
     importedAt: normalized.source.imported_at ? new Date(normalized.source.imported_at) : undefined,
+    /*
+     * The platform named the importer as a commissioner. Their team carries the same flag, but only a
+     * commissioner with a team of their own has one: a co-owner, or a commissioner who does not play,
+     * is recorded here or nowhere. Never written `false`: "not proven" is not "no", and an accepted
+     * attestation (Fantrax, MFL) sets this too.
+     */
+    ...(options.importerIsProvenCommissioner === true ? { isCommissioner: true } : {}),
     ...importStatsPatch,
     ...tier0LeaguePayload,
   }
@@ -1464,6 +1471,9 @@ export async function persistImportedLeagueFromNormalization(
       )
     },
   )
+
+  /* Here, not only in the audit wrapper: the MFL and ESPN import routes call this function directly. */
+  await trySaveIdentityMappings(league.id, normalized.identity_mappings)
 
   /* Collected across every post-create step and returned; see `runBootstrapStep`. */
   const incompleteSteps: ImportWarningRecord[] = []

@@ -18,6 +18,7 @@ import {
   type AttributionTouch,
   decodeTouch,
   encodeTouch,
+  hasCampaign,
   parseAttributionTouch,
   shouldReplaceLatestTouch,
 } from "@/lib/analytics/attribution"
@@ -79,11 +80,11 @@ export function readAttributionState(getCookie: (name: string) => string | undef
 }
 
 /**
- * Read attribution straight off a raw `Cookie` header, for route handlers typed as
- * plain `Request` (which have no `.cookies` accessor). Values are percent-encoded JSON,
- * so a `=` inside a value is preserved by splitting on the FIRST `=` only.
+ * A cookie reader over a raw `Cookie` header, for route handlers typed as plain `Request`
+ * (which have no `.cookies` accessor). Values are percent-encoded JSON, so a `=` inside a
+ * value is preserved by splitting on the FIRST `=` only.
  */
-export function readAttributionFromCookieHeader(header: string | null | undefined): AttributionState {
+export function cookieReader(header: string | null | undefined): (name: string) => string | undefined {
   const jar = new Map<string, string>()
   for (const part of (header ?? "").split(";")) {
     const trimmed = part.trim()
@@ -92,7 +93,23 @@ export function readAttributionFromCookieHeader(header: string | null | undefine
     if (eq <= 0) continue
     jar.set(trimmed.slice(0, eq), trimmed.slice(eq + 1))
   }
-  return readAttributionState((name) => jar.get(name))
+  return (name) => jar.get(name)
+}
+
+/** Attribution straight off a raw `Cookie` header. */
+export function readAttributionFromCookieHeader(header: string | null | undefined): AttributionState {
+  return readAttributionState(cookieReader(header))
+}
+
+/**
+ * Sites people find us on that also sign them in. Coming back from their sign-in page looks exactly like
+ * clicking a link there, except that the visitor already has our id. So a bare referral from one of these
+ * only counts on first contact.
+ */
+const ALSO_SIGNS_IN: ReadonlySet<string> = new Set(["discord", "facebook"])
+
+function mayBeSignInReturn(touch: AttributionTouch): boolean {
+  return ALSO_SIGNS_IN.has(touch.platform) && !hasCampaign(touch) && !touch.referralCode
 }
 
 /**
@@ -111,6 +128,14 @@ export function applyAttributionCapture(
   now: Date = new Date(),
 ): NextResponse {
   try {
+    /*
+     * 🛑 NOTHING IS WRITTEN ON A SIGN-IN PATH. Apple returns with a cross-site POST, which browsers send
+     * without our `lax` cookies. The visitor looked brand new, so this gave them a fresh id and a fresh first
+     * touch, and the browser kept those over the real ones: no web sign-up through Apple had a source. Left
+     * alone, the real cookies are still there on the next page.
+     */
+    if (request.nextUrl.pathname.startsWith("/api/auth/")) return response
+
     const existingAnonId = request.cookies.get(ANON_ID_COOKIE)?.value
     if (!existingAnonId) {
       response.cookies.set(ANON_ID_COOKIE, newAnonId(), cookieOptions(ONE_YEAR_SECONDS))
@@ -133,6 +158,7 @@ export function applyAttributionCapture(
       now,
     })
     if (!touch) return response
+    if (existingAnonId && mayBeSignInReturn(touch)) return response
 
     // First touch is write-once: a later campaign must never overwrite the source that
     // originally earned this visitor. Both touches are kept, per the attribution contract.

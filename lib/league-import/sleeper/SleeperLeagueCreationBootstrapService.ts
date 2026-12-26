@@ -17,6 +17,7 @@ import { loadTeamsRunOnAllFantasy } from '@/lib/league/switching/switchedTeamsSe
 import { planYahooClaimRepair } from '../yahoo/yahooClaimRepair'
 import { rekeyPastedYahooTeams } from '../yahoo/rekeyPastedYahooTeams'
 import { releaseSeasonRosterKeys } from '@/lib/league-runtime/releaseSeasonRosterKeys'
+import { clearLapsedSleeperCommissioner } from './sleeperCommissioner'
 
 interface SleeperLeagueBootstrapResult {
   leagueTeamsCreated: number
@@ -572,6 +573,11 @@ export async function bootstrapLeagueFromNormalizedImport(
       })
     }
     rostersCreated++
+  }
+
+  // Once a league is official here, AllFantasy decides who runs it.
+  if (provider === 'sleeper' && !runOnAllFantasy.official) {
+    await clearLapsedSleeperCommissioner({ leagueId, rosters: normalized.rosters, managerUserIds })
   }
 
   /*

@@ -289,6 +289,24 @@ describe('imported leagues', () => {
     expect(view.title).not.toMatch(/Week/) // an imported season's week defaults to 1
   })
 
+  it('says the playoffs are on when Sleeper reports post_season, instead of the no-status message', () => {
+    const view = resolveWhatsNext(importedFacts(sleeper('post_season'), null, NOW), { isCommissioner: false })!
+    expect(view.title).toBe('The playoffs are on')
+    expect(view.message).toBe('If you made the playoffs, set your lineup on Sleeper before your players lock.')
+    expect(view.action).toMatchObject({ external: true, href: 'https://sleeper.com/leagues/1180000000000000000/team', label: 'Set my lineup on Sleeper' })
+  })
+
+  it('says the playoffs are on for a host that only sends the week, matching the season steps', () => {
+    const espn = (current_week: number) => ({
+      platform: 'espn', sourceLeagueId: '555', sport: 'NFL', season: 2026, status: 'in_season',
+      settings: { current_week, regular_season_length: 14, playoff_team_count: 6 },
+    })
+    expect(resolveWhatsNext(importedFacts(espn(14), null, NOW), { isCommissioner: false })!.title).toBe('The season is on')
+    expect(resolveWhatsNext(importedFacts(espn(15), null, NOW), { isCommissioner: false })!.title).toBe('The playoffs are on')
+    const finished = { ...espn(17), status: 'complete' }
+    expect(resolveWhatsNext(importedFacts(finished, null, NOW), { isCommissioner: false })!.title).toBe('The season is over')
+  })
+
   it('does not call a league with no reported status "getting ready"', () => {
     const view = resolveWhatsNext(importedFacts({ platform: 'espn', sourceLeagueId: '555', season: 2026, status: null }, null, NOW), { isCommissioner: false })!
     expect(view.phase).toBe('unknown')

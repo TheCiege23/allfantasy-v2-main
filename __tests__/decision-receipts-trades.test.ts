@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({ cacheFindMany: vi.fn() }))
 
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/prisma', () => ({ prisma: { sportsDataCache: { findMany: h.cacheFindMany } } }))
+vi.mock('@/lib/prisma', () => ({ prisma: { $queryRaw: h.cacheFindMany } }))
 // The service module is server-only and pulls providers; receipts need only its constant and types.
 vi.mock('@/lib/trade-intel/sleeperTradeGradeService', () => ({ TRADE_GRADES_CACHE_PREFIX: 'trade-grades:v2:' }))
 
@@ -58,7 +58,9 @@ describe('getTradeReceipts', () => {
     ])
     const out = await getTradeReceipts({ leagues: [LEAGUE], ownerSleeperId: ME, currentWeek: 6 })
 
-    expect(h.cacheFindMany.mock.calls[0][0].where.cacheKey.in).toEqual(['trade-grades:v2:998877'])
+    // One read, for this league and for your own trades only — never every trade the league has made.
+    expect(h.cacheFindMany).toHaveBeenCalledTimes(1)
+    expect(h.cacheFindMany.mock.calls[0][0].values).toEqual([['trade-grades:v2:998877'], ME])
     expect(out?.trades).toHaveLength(1)
     expect(out?.trades[0]).toMatchObject({
       leagueName: 'Ice Kings',
