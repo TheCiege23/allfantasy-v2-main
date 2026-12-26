@@ -1425,6 +1425,13 @@ export async function persistImportedLeagueFromNormalization(
     settingsSnapshotVersion: canonicalBundle ? SETTINGS_SNAPSHOT_VERSION : undefined,
     importBatchId: normalized.source.import_batch_id ?? undefined,
     importedAt: normalized.source.imported_at ? new Date(normalized.source.imported_at) : undefined,
+    /*
+     * The platform named the importer as a commissioner. Their team carries the same flag, but only a
+     * commissioner with a team of their own has one: a co-owner, or a commissioner who does not play,
+     * is recorded here or nowhere. Never written `false`: "not proven" is not "no", and an accepted
+     * attestation (Fantrax, MFL) sets this too.
+     */
+    ...(options.importerIsProvenCommissioner === true ? { isCommissioner: true } : {}),
     ...importStatsPatch,
     ...tier0LeaguePayload,
   }

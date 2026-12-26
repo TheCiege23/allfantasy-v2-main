@@ -2,7 +2,8 @@ import { importSleeperSurvival } from '@/lib/league-import/sleeper/importSurviva
 import { findConvertedLeague } from '@/lib/league/nativeConversionLookup'
 import { LeagueSport, type Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { getLeagueRosters } from '@/lib/sleeper-client'
+import { getLeagueRosters, getLeagueUsers } from '@/lib/sleeper-client'
+import { sleeperSaysCommissioner } from '@/lib/league-import/sleeper/sleeperCommissioner'
 import { getSleeperAvatarUrl, type SleeperLeague } from '@/lib/league/sleeper-import-process'
 import { carryAfOwnedLeagueSettings } from '@/lib/league/afOwnedLeagueSettings'
 
@@ -30,7 +31,10 @@ export async function upsertSleeperRankingImportLeague(
   // Switched to AllFantasy in place: never written back as an imported copy (conversion plan, step 5).
   if (await findConvertedLeague({ platform: 'sleeper', platformLeagueIds: [platformLeagueId] })) return null
 
-  const rosters: unknown = await getLeagueRosters(platformLeagueId).catch(() => [] as unknown)
+  const [rosters, users]: [unknown, unknown] = await Promise.all([
+    getLeagueRosters(platformLeagueId).catch(() => [] as unknown),
+    getLeagueUsers(platformLeagueId).catch(() => null),
+  ])
   const mine = Array.isArray(rosters)
     ? rosters.find((r: { owner_id?: string; co_owners?: string[]; settings?: Record<string, unknown> }) => {
         const oid = r?.owner_id != null ? String(r.owner_id) : ''
@@ -77,13 +81,8 @@ export async function upsertSleeperRankingImportLeague(
         ? settings.fpts_decimal
         : null
 
-  const commishId = leagueData.commissioner_id != null ? String(leagueData.commissioner_id) : ''
-  const coComm =
-    Array.isArray(leagueData.metadata?.co_commissioners) ?
-      (leagueData.metadata!.co_commissioners as string[]).map(String)
-    : []
-  const isSleeperCommissioner =
-    commishId === sleeperUserId || coComm.includes(sleeperUserId)
+  const isSleeperCommissioner = sleeperSaysCommissioner(users, sleeperUserId)
+  const commissionerPatch = isSleeperCommissioner === undefined ? {} : { isCommissioner: isSleeperCommissioner }
 
   const baseSettings =
     leagueData.settings && typeof leagueData.settings === 'object'
@@ -91,8 +90,7 @@ export async function upsertSleeperRankingImportLeague(
       : {}
   const rankMeta = {
     rankImportOnly: true,
-    sleeperCommissioner: isSleeperCommissioner,
-    sleeperCommissionerId: commishId || null,
+    sleeperCommissioner: isSleeperCommissioner === true,
     rankingImportAt: new Date().toISOString(),
   }
 
@@ -137,7 +135,7 @@ export async function upsertSleeperRankingImportLeague(
       importWonChampionship: wonChampionship,
       importFinalStanding: finalStanding,
       importPointsFor: fpts,
-      isCommissioner: isSleeperCommissioner,
+      ...commissionerPatch,
       settings: carryAfOwnedLeagueSettings(current?.settings, { ...baseSettings, ...rankMeta }) as Prisma.InputJsonValue,
     },
     create: {
@@ -161,7 +159,7 @@ export async function upsertSleeperRankingImportLeague(
       importWonChampionship: wonChampionship,
       importFinalStanding: finalStanding,
       importPointsFor: fpts,
-      isCommissioner: isSleeperCommissioner,
+      ...commissionerPatch,
       settings: { ...baseSettings, ...rankMeta },
     },
   })
