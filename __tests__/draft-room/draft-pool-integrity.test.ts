@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { checkPoolPin, duplicateSleeperTargets, projectionGaps, uniqueSleeperLinks } from '@/lib/draft-room/draftPoolIntegrity'
+import { harrisonIdCollision, checkPoolPin, duplicateSleeperTargets, projectionGaps, uniqueSleeperLinks } from '@/lib/draft-room/draftPoolIntegrity'
 
 describe('draft pool integrity', () => {
   const check = (rows: Array<{ name: string; sleeperId: string | null }>) =>
@@ -33,5 +33,27 @@ describe('draft pool integrity', () => {
       expect([...links]).toEqual([['c', '789']])
       expect(conflicts).toEqual(new Set(['a', 'b', 'd']))
     }
+  })
+})
+
+describe('Harrison draft pool identities', () => {
+  const jr = { name: 'Marvin Harrison Jr.', playerId: 'jr' }
+  const father = { name: 'Marvin Harrison', playerId: 'father' }
+
+  it('allows either generation to be absent', () => {
+    expect(harrisonIdCollision([])).toBe(false)
+    expect(harrisonIdCollision([jr])).toBe(false)
+    expect(harrisonIdCollision([father])).toBe(false)
+  })
+
+  it('accepts distinct IDs and ignores blank IDs', () => {
+    expect(harrisonIdCollision([jr, father])).toBe(false)
+    expect(harrisonIdCollision([{ ...jr, playerId: null }, { ...father, playerId: null }])).toBe(false)
+    expect(harrisonIdCollision([{ ...jr, playerId: ' ' }, { ...father, playerId: ' ' }])).toBe(false)
+  })
+
+  it('detects a shared ID even on a later row or an explicit Sr. name', () => {
+    expect(harrisonIdCollision([jr, father, { ...father, playerId: 'jr' }])).toBe(true)
+    expect(harrisonIdCollision([{ name: 'Marvin Harrison Sr.', playerId: 'jr' }, jr])).toBe(true)
   })
 })
