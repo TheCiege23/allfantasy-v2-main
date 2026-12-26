@@ -33,6 +33,10 @@ describe('tidyPlayerName', () => {
     expect(tidyPlayerName('Lee Kang-in', 'SOCCER')).toBe('Lee Kang-in')
     expect(tidyPlayerName('Lee Kang-in')).toBe('Lee Kang-in')
   })
+  it('returns a missing name as it is instead of throwing', () => {
+    expect(tidyPlayerName(undefined as unknown as string, 'NFL')).toBeUndefined()
+    expect(tidyPlayerName('', 'NFL')).toBe('')
+  })
 })
 
 describe('betterCasedName / displayPlayName', () => {

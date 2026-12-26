@@ -41,8 +41,11 @@ const HYPHEN_REPAIR_SPORTS = new Set(['NFL', 'NCAAF', 'NCAAB'])
  * names): it differed only where their copy had the same vendor casing. What that check ruled out:
  * "Vi" is a surname ("Pita Vi"), so numerals stop at V, and "Al" is a first name, so initials are two
  * consonants, or a vowel and "j". "Mc" is left alone in a first name, where both spellings exist.
+ *
+ * A missing name comes back as it is: callers match players on the same row, and a spelling fix must never lose a match.
  */
 export function tidyPlayerName(name: string, sport?: string | null): string {
+  if (!name) return name
   const tidied = name
     .replace(/^(?:[B-DF-HJ-NP-TV-XZ][b-df-hj-np-tv-xz]|[AEIOU]j)(?= )/u, (initials) => initials.toUpperCase())
     .replace(/([\s-])Mc(\p{Ll})(?=\p{Ll}{2})/gu, (_, before: string, letter: string) => `${before}Mc${letter.toUpperCase()}`)
