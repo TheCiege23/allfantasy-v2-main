@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 
+import { recordUsernameSubmitted } from '@/lib/analytics/recordUsernameSubmitted'
 import { withApiUsage } from '@/lib/telemetry/usage'
 import { buildRateLimit429, consumeRateLimit, getClientIp } from '@/lib/rate-limit'
 import { normalizeSleeperUsername } from '@/lib/sleeper-check/username'
@@ -80,6 +81,9 @@ export const POST = withApiUsage({ endpoint: '/api/sleeper-check', tool: 'Sleepe
       headers: NO_STORE,
     })
   }
+
+  // Only a typed name: a shared `/check` link runs on load, and opening a link is not submitting a username.
+  if (typeof renderedAt === 'number') recordUsernameSubmitted(request, 'check')
 
   const result = await runSleeperCheck(username)
   if (result.status === 'not_found') return reject(404, 'NOT_FOUND', `No Sleeper account named "${username}".`)

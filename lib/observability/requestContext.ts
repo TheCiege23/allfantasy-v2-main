@@ -87,8 +87,31 @@ const ASSET_EXTENSION = /\.(?:png|jpe?g|gif|svg|ico|webp|avif|css|js|mjs|map|wof
 /** A safe, bounded segment: lowercase letters, digits and dashes, starting with a letter or digit. */
 const SAFE_SEGMENT = /^[a-z0-9][a-z0-9-]{0,39}$/
 
-const BOT_USER_AGENT =
-  /bot\b|bot\/|crawl|spider|slurp|facebookexternalhit|embedly|preview|headless|lighthouse|pingdom|uptime|monitor|curl\/|wget\/|python-requests|python-urllib|axios\/|node-fetch|undici|^node$|go-http-client|okhttp|java\/|libwww|httpclient|allfantasy-cron-/i
+/**
+ * Automated visitors. The second line is what production was counting as people on 2026-12-24, when only
+ * 25 of 184 `signup_started` rows came from a person:
+ *   - a contact URL in the user agent (`+https://…`), which is how a declared crawler signs itself. Meta's
+ *     `meta-webindexer` and `meta-externalads` were most of those rows.
+ *   - Google's ad, store and search fetchers, which carry no "bot" and no URL.
+ *   - assistants fetching a page for someone, and the coding app's built-in browser (`Claude/1.2`).
+ *   - Lighthouse's phone, word for word: newer versions dropped "Lighthouse" from the user agent. A real
+ *     Moto G puts its build number after the model, so it does not match.
+ *
+ * ⚠ KEEP IT VALID IN POSTGRES TOO. `lib/analytics/realPeople.ts` runs this same source over stored rows
+ * with `!~*`, where `\b` means backspace. Use a lookahead instead.
+ */
+const BOT_USER_AGENT = new RegExp(
+  [
+    /bot(?![a-z])|crawl|spider|slurp|facebookexternalhit|embedly|preview|headless|lighthouse|pingdom|uptime|monitor|curl\/|wget\/|python-requests|python-urllib|axios\/|node-fetch|undici|^node$|go-http-client|okhttp|java\/|libwww|httpclient|allfantasy-cron-/,
+    /\+https?:\/\/|meta-webindexer|meta-external|google-ads-conversions|googleother|google-inspectiontool|^google$|playstore-google|pageburst|chatgpt-user|perplexity-user|claude\/\d|android 11; moto g power \(2022\)\) applewebkit/,
+  ]
+    .map((part) => part.source)
+    .join('|'),
+  'i',
+)
+
+/** The same rule as text, for SQL. */
+export const BOT_USER_AGENT_PATTERN = BOT_USER_AGENT.source
 
 const TABLET_USER_AGENT = /ipad|tablet|kindle|silk\/|playbook|nexus (?:7|9|10)|sm-t\d|android(?!.*mobile)/i
 

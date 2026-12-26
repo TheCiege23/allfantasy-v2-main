@@ -12,9 +12,10 @@
  */
 import { prisma } from "@/lib/prisma"
 
-import { touchToMeta } from "@/lib/analytics/attribution"
+import { namesASource, touchToMeta } from "@/lib/analytics/attribution"
 import { readAttributionState } from "@/lib/analytics/attributionCookies"
-import { ANALYTICS_TOOL_PRODUCT } from "@/lib/analytics/eventNames"
+import { ACQUISITION, ANALYTICS_TOOL_PRODUCT } from "@/lib/analytics/eventNames"
+import { ATTRIBUTION_LINK_EVENT } from "@/lib/analytics/linkAttributionToUser"
 
 export type RecordFunnelEventArgs = {
   event: string
@@ -43,6 +44,48 @@ async function requestUserAgent(): Promise<string | null> {
   }
 }
 
+/** Rows written with a person's own cookies, which is where their source is on file. */
+const ACCOUNT_SOURCE_EVENTS = [
+  ACQUISITION.SIGNUP_COMPLETED,
+  ATTRIBUTION_LINK_EVENT,
+  ACQUISITION.DASHBOARD_ACTIVATED,
+  ACQUISITION.IMPORT_COMPLETED,
+]
+
+/**
+ * The source this account already has on file, oldest first, for a request that carries none.
+ *
+ * A payment is confirmed by Stripe's server, not the buyer's browser, so there are no cookies to read and
+ * every payment used to be stored with no source. The same goes for a second device.
+ */
+async function accountSource(userId: string): Promise<Record<string, string>> {
+  try {
+    const rows = await prisma.analyticsEvent.findMany({
+      where: { userId, event: { in: ACCOUNT_SOURCE_EVENTS } },
+      orderBy: { createdAt: "asc" },
+      take: 20,
+      select: { meta: true },
+    })
+    for (const row of rows) {
+      const meta = (row.meta ?? {}) as Record<string, unknown>
+      const touch = {
+        source: meta.first_source,
+        campaign: meta.first_campaign,
+        referralCode: meta.first_referral_code,
+        referrerHost: meta.first_referrer_host,
+      }
+      if (typeof meta.first_platform !== "string" || !namesASource(touch)) continue
+      const kept = Object.entries(meta).filter(
+        (entry): entry is [string, string] => /^(first|latest)_/.test(entry[0]) && typeof entry[1] === "string",
+      )
+      return { ...Object.fromEntries(kept), attribution_from: "account" }
+    }
+  } catch (error) {
+    console.warn("[analytics] could not read the account's source", error)
+  }
+  return {}
+}
+
 /**
  * Best-effort by contract: returns rather than throws on every path, because these calls
  * sit inside signup, import, and dashboard flows that must not fail because analytics did.
@@ -51,6 +94,7 @@ export async function recordFunnelEvent(args: RecordFunnelEventArgs): Promise<bo
   try {
     const { anonId, firstTouch, latestTouch } = readAttributionState(args.getCookie)
     const userAgent = (args.userAgent === undefined ? await requestUserAgent() : args.userAgent)?.slice(0, MAX_USER_AGENT) || null
+    const fromAccount = !firstTouch && !latestTouch && args.userId ? await accountSource(args.userId) : {}
 
     await prisma.analyticsEvent.create({
       data: {
@@ -66,10 +110,11 @@ export async function recordFunnelEvent(args: RecordFunnelEventArgs): Promise<bo
           ...(args.meta ?? {}),
           ...(firstTouch ? touchToMeta(firstTouch, "first") : {}),
           ...(latestTouch ? touchToMeta(latestTouch, "latest") : {}),
+          ...fromAccount,
           // Distinguishes "no campaign" from "campaign unknown". Without this, a stage with
           // cleared cookies is indistinguishable from genuine direct traffic, which would
           // silently inflate direct and understate every campaign.
-          has_attribution: Boolean(firstTouch || latestTouch),
+          has_attribution: Boolean(firstTouch || latestTouch) || "attribution_from" in fromAccount,
         },
       },
     })

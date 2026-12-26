@@ -10,10 +10,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   requireAdmin: vi.fn(),
   queryRaw: vi.fn(),
+  users: vi.fn(async () => [{ id: "qa-1", email: null, username: "afqa_1" }, { id: "u-1", email: "pat@gmail.com", username: "pat" }]),
 }))
 
 vi.mock("@/lib/adminAuth", () => ({ requireAdmin: mocks.requireAdmin }))
-vi.mock("@/lib/prisma", () => ({ prisma: { $queryRaw: mocks.queryRaw } }))
+vi.mock("@/lib/prisma", () => ({ prisma: { $queryRaw: mocks.queryRaw, appUser: { findMany: mocks.users } } }))
 
 function req(qs = "") {
   return new Request(`https://allfantasy.ai/api/admin/visitor-analytics/campaigns${qs}`)
@@ -308,6 +309,20 @@ describe("admin campaign attribution — data truth", () => {
     for (const metric of result.summary) {
       expect(metric.definition).toBeTruthy()
       expect(metric.source).toBeTruthy()
+    }
+  })
+})
+
+describe("admin campaign attribution — real people only (2026-12-24)", () => {
+  it("leaves robots and test accounts out of the campaign rows and the totals", async () => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    mocks.queryRaw.mockResolvedValue([])
+    await report()
+    const [campaigns, totals] = mocks.queryRaw.mock.calls.map(([sql]) => sql as { sql: string; values: unknown[] })
+    for (const query of [campaigns, totals]) {
+      expect(query.sql).toContain('"userAgent" !~*')
+      expect(query.values).toContainEqual(["qa-1"])
     }
   })
 })
