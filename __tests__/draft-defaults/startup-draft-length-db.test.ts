@@ -226,6 +226,12 @@ describe.runIf(enabled)('Devy and C2C startup drafts are as long as the roster t
   const proId = (position: string, i: number) => `len-${tag}-${position.toLowerCase()}-${i}`
 
   /**
+   * The board keeps a sport's player list for five minutes. A list read before these players were added, by an earlier
+   * case or test file, would leave them off it.
+   */
+  const forgetStoredPlayerLists = () => prisma.sportsDataCache.deleteMany({ where: { cacheKey: { startsWith: 'api:' } } })
+
+  /**
    * NFL players, and college football players the way the import job stores them. No ADP on purpose: the board then lists
    * every quarterback first, so only the auto-pick's starter guard gives a team its other starters.
    */
@@ -234,6 +240,7 @@ describe.runIf(enabled)('Devy and C2C startup drafts are as long as the roster t
     const later = new Date('2030-01-01T00:00:00Z')
     await prisma.devyPlayer.deleteMany({ where: { sport: 'NCAAF' } })
     await prisma.sportsPlayer.createMany({ data: pros.map((p) => ({ id: p.id, sport: 'NFL', externalId: p.id, sleeperId: p.id, name: p.name, position: p.position, team: 'KC', source: 'simulation', status: 'ACTIVE', fetchedAt: new Date(), expiresAt: later })) as never })
+    await forgetStoredPlayerLists()
     await prisma.devyPlayer.createMany({
       data: Object.entries(COLLEGE).flatMap(([position, count]) => Array.from({ length: count }, (_, i) => {
         const name = `College ${tag} ${position} ${i}`
@@ -254,6 +261,7 @@ describe.runIf(enabled)('Devy and C2C startup drafts are as long as the roster t
     const later = new Date('2030-01-01T00:00:00Z')
     const pros = ['PG', 'SG', 'SF', 'PF', 'C'].flatMap((position) => Array.from({ length: 40 }, (_, i) => ({ id: proId(`nba-${position}`, i), name: `Pro ${tag} ${position} ${i}`, position })))
     await prisma.sportsPlayer.createMany({ data: pros.map((p) => ({ id: p.id, sport: 'NBA', externalId: p.id, name: p.name, position: p.position, team: 'BOS', source: 'simulation', status: 'ACTIVE', fetchedAt: new Date(), expiresAt: later })) as never })
+    await forgetStoredPlayerLists()
 
     const now = new Date()
     const firstId = Number(BigInt(`0x${randomUUID().replaceAll('-', '').slice(0, 9)}`))
