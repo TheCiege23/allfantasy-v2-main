@@ -1,7 +1,7 @@
 /**
  * Draft room — trading picks during a live draft, end to end through the two routes the trade panel
- * calls (`POST trade-proposals` to propose; `POST trade-proposals/[id]/respond` to accept, decline or
- * counter), against an in-memory draft session.
+ * calls (`POST trade-proposals` to propose or counter; `POST trade-proposals/[id]/respond` to accept or
+ * decline), against an in-memory draft session.
  *
  * What a manager sees is pinned at each step: which roster owns the pick, who is on the clock (the
  * same `resolveCurrentOnTheClock` + `applyTradedOwnerToCurrentPick` pair `buildSessionSnapshot` uses),
@@ -44,7 +44,7 @@ vi.mock('@/lib/commissioner/permissions', () => ({ isCommissioner: vi.fn(async (
 vi.mock('@/lib/notifications/NotificationDispatcher', () => ({ dispatchNotification: vi.fn() }))
 vi.mock('@/lib/trade-ai-dm/TradeAIDMService', () => ({ sendPrivateTradeAIDM: vi.fn() }))
 vi.mock('@/lib/commentary-engine', () => ({ onTradeReaction: vi.fn(async () => undefined) }))
-vi.mock('@/lib/chat-notifications/tradeOfferDm', () => ({ queueTradeStatusInDm: vi.fn(), postTradeOfferToDm: vi.fn() }))
+vi.mock('@/lib/chat-notifications/tradeOfferDm', () => ({ queueTradeStatusInDm: vi.fn(), postTradeOfferToDm: vi.fn(), postTradeStatusToDm: vi.fn(async () => undefined) }))
 vi.mock('@/lib/chat-notifications/tradeOfferSources', () => ({ loadDraftPickTradeOffer: vi.fn() }))
 vi.mock('@/lib/draft-notifications', () => ({
   createDraftNotification: vi.fn(),
@@ -62,6 +62,7 @@ vi.mock('@/lib/commissioner-ai-draft-manager', () => ({
 }))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
+    $transaction: vi.fn(async (work: (tx: unknown) => Promise<unknown>) => work((await import('@/lib/prisma')).prisma)),
     league: { findUnique: vi.fn(async () => ({ name: 'L', sport: 'NFL' })) },
     draftSession: { findFirst: vi.fn(async () => (db.session ? { ...db.session, tradedPicks: [...db.session.tradedPicks] } : null)) },
     draftPickTradeProposal: {
@@ -185,17 +186,18 @@ describe('draft room pick trades', () => {
     expect((await answer('user-b', json.proposal.id, 'accept')).status).toBe(400) // cannot accept after declining
   })
 
-  it('counter: the original offer closes unaccepted, and the counter-offer is what moves picks', async () => {
+  it('counter: sending it closes the original unaccepted, and the counter is what moves picks', async () => {
     const { json } = await offer('user-a', { giveRound: 3, giveSlot: 1, receiveRound: 1, receiveSlot: 2, receiverRosterId: 'rb' })
-    const countered = await answer('user-b', json.proposal.id, 'counter')
-    expect(countered.json.action).toBe('countered')
-    expect(db.proposals[0].status).toBe('countered')
+
+    // B's counter: its 2nd-rounder for A's 2nd-rounder instead.
+    const counter = await offer('user-b', {
+      giveRound: 2, giveSlot: 2, receiveRound: 2, receiveSlot: 1, receiverRosterId: 'ra', counterForProposalId: json.proposal.id,
+    })
+    expect(counter.status).toBe(200)
+    expect(db.proposals.map((p) => p.status)).toEqual(['countered', 'pending'])
     expect(db.session!.tradedPicks).toEqual([])
     expect((await answer('user-b', json.proposal.id, 'accept')).status).toBe(400)
 
-    // B's counter: its 2nd-rounder for A's 2nd-rounder instead.
-    const counter = await offer('user-b', { giveRound: 2, giveSlot: 2, receiveRound: 2, receiveSlot: 1, receiverRosterId: 'ra' })
-    expect(counter.status).toBe(200)
     expect((await answer('user-a', counter.json.proposal.id, 'accept')).status).toBe(200)
     expect(owner(2, 2)?.rosterId).toBe('ra')
     expect(owner(2, 1)?.rosterId).toBe('rb')

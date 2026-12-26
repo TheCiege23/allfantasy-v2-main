@@ -1,6 +1,7 @@
 /**
  * GET: List draft pick trade proposals (member: pending where they are receiver OR proposer; commissioner: session-wide).
- * POST: Create a draft pick trade proposal.
+ * POST: Create a draft pick trade proposal. With `counterForProposalId` it answers that offer: the new offer
+ * is created and the old one closed in one step, so an offer is never closed without a counter behind it.
  */
 
 import { canCommissionerAct } from '@/lib/league/commissionerAccess'
@@ -28,6 +29,11 @@ import { sendPrivateTradeAIDM } from '@/lib/trade-ai-dm/TradeAIDMService'
 import { tradeDeadlineRefusal } from '@/lib/trade-deadline/tradeDeadlineWindow'
 
 export const dynamic = 'force-dynamic'
+
+const COUNTER_TOO_LATE = 'That offer is no longer open, so your counter was not sent.'
+
+/** The offer being countered was withdrawn or answered between the read and the write. */
+class CounteredOfferClosed extends Error {}
 
 export async function GET(
   req: NextRequest,
@@ -146,6 +152,23 @@ export async function POST(
   if (receiverRosterId === myRosterId) {
     return NextResponse.json({ error: 'Cannot send a trade to your own roster.' }, { status: 400 })
   }
+
+  const counterForId = typeof body.counterForProposalId === 'string' ? body.counterForProposalId.trim() : ''
+  if (counterForId) {
+    const answered = await prisma.draftPickTradeProposal.findFirst({
+      where: { id: counterForId, sessionId: draftSession.id, receiverRosterId: myRosterId, proposerRosterId: receiverRosterId },
+      select: { status: true, giveRound: true, giveSlot: true, receiveRound: true, receiveSlot: true },
+    })
+    if (!answered) return NextResponse.json({ error: 'The offer you are countering was not found.' }, { status: 404 })
+    if (answered.status !== 'pending') return NextResponse.json({ error: COUNTER_TOO_LATE }, { status: 409 })
+    if (
+      answered.receiveRound === giveRound && answered.receiveSlot === giveSlot &&
+      answered.giveRound === receiveRound && answered.giveSlot === receiveSlot
+    ) {
+      return NextResponse.json({ error: 'That is the same trade. Change a pick, or accept their offer.' }, { status: 400 })
+    }
+  }
+
   if (giveRound > draftSession.rounds || receiveRound > draftSession.rounds) {
     return NextResponse.json({ error: 'Round out of range for this draft.' }, { status: 400 })
   }
@@ -232,23 +255,40 @@ export async function POST(
   const proposerName = proposerSlotEntry?.displayName ?? giveResolvedOwner.displayName ?? ''
   const resolvedReceiverName = receiverName || receiverSlotEntry?.displayName || receiveResolvedOwner.displayName || null
 
-  const created = await (prisma as any).draftPickTradeProposal.create({
-    data: {
-      sessionId: draftSession.id,
-      proposerRosterId: myRosterId,
-      receiverRosterId,
-      giveRound,
-      giveSlot,
-      // Keep canonical "original owner" stable for correct future ownership resolution.
-      giveOriginalRosterId: giveBaseSlotEntry.rosterId,
-      receiveRound,
-      receiveSlot,
-      receiveOriginalRosterId: receiveBaseSlotEntry.rosterId,
-      proposerName,
-      receiverName: resolvedReceiverName,
-      status: 'pending',
-    },
-  })
+  const newOffer = {
+    sessionId: draftSession.id,
+    proposerRosterId: myRosterId,
+    receiverRosterId,
+    giveRound,
+    giveSlot,
+    // Keep canonical "original owner" stable for correct future ownership resolution.
+    giveOriginalRosterId: giveBaseSlotEntry.rosterId,
+    receiveRound,
+    receiveSlot,
+    receiveOriginalRosterId: receiveBaseSlotEntry.rosterId,
+    proposerName,
+    receiverName: resolvedReceiverName,
+    status: 'pending',
+  }
+  let created: Awaited<ReturnType<typeof prisma.draftPickTradeProposal.create>>
+  if (counterForId) {
+    try {
+      created = await prisma.$transaction(async (tx) => {
+        const counter = await tx.draftPickTradeProposal.create({ data: { ...newOffer, responsePayload: { counterFor: counterForId } } })
+        const closed = await tx.draftPickTradeProposal.updateMany({
+          where: { id: counterForId, sessionId: draftSession.id, receiverRosterId: myRosterId, status: 'pending' },
+          data: { status: 'countered', respondedAt: new Date(), responsePayload: { counterProposalId: counter.id }, updatedAt: new Date() },
+        })
+        if (!closed.count) throw new CounteredOfferClosed()
+        return counter
+      })
+    } catch (e) {
+      if (e instanceof CounteredOfferClosed) return NextResponse.json({ error: COUNTER_TOO_LATE }, { status: 409 })
+      throw e
+    }
+  } else {
+    created = await prisma.draftPickTradeProposal.create({ data: newOffer })
+  }
 
   if (isRosterAiControlled(aiBlob, myRosterId)) {
     try {
@@ -343,8 +383,14 @@ export async function POST(
       import('@/lib/chat-notifications/tradeOfferDm'),
       import('@/lib/chat-notifications/tradeOfferSources'),
     ])
-      .then(([dm, sources]) =>
-        dm.postTradeOfferToDm({
+      .then(async ([dm, sources]) => {
+        // "They countered — the new offer is below", posted first so that it is above the new card.
+        if (counterForId) {
+          await dm
+            .postTradeStatusToDm({ source: 'draft_pick', tradeId: counterForId, status: 'countered', actorUserId: userId })
+            .catch(() => undefined)
+        }
+        return dm.postTradeOfferToDm({
           source: 'draft_pick',
           tradeId: proposalId,
           load: () =>
@@ -354,8 +400,8 @@ export async function POST(
               proposerUserId: userId,
               receiverRosterId,
             }),
-        }),
-      )
+        })
+      })
       .catch(() => undefined)
   } catch {
     /* never reaches the proposal response */
