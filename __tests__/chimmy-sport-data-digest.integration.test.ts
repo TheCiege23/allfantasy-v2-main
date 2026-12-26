@@ -247,7 +247,7 @@ describe('buildChimmySportDataDigest seeded fixture scenarios', () => {
     type LookupArgs = {
       where: { OR: Array<{ cacheKey: KeyFilter }>; expiresAt: { gte: Date } }
       orderBy?: { cacheKey: 'asc' | 'desc' }
-      take: number
+      take?: number
     }
     type Row = { cacheKey: string; expiresAt: Date; createdAt: Date; data: Record<string, unknown> }
 
@@ -276,7 +276,25 @@ describe('buildChimmySportDataDigest seeded fixture scenarios', () => {
       return returned
     }
 
-    async function digestFor(sport: 'NBA' | 'NCAAB' | 'all') {
+    /** A team as the ESPN standings writer stores it; `position` is its place in its own conference. */
+    const team = (
+      sport: string,
+      abbrev: string,
+      position: number,
+      record: { won: number; lost: number | null; pointsFor?: number; pointsAgainst?: number },
+    ): Row => ({
+      ...row(`${sport}:standings:2026:${abbrev}`, `${abbrev} team`, position),
+      data: { teamName: `${abbrev} team`, position, pointsFor: 0, pointsAgainst: 0, ...record },
+    })
+
+    /** The standings section of the summary: its heading, then one line per team. */
+    const standingsSection = (text: string) => {
+      const section = text.split('\n\n').find((part) => part.includes('Standings snapshot')) ?? ''
+      const [heading, ...lines] = section.split('\n')
+      return { heading, lines }
+    }
+
+    async function digestFor(sport: 'NFL' | 'NBA' | 'NCAAF' | 'NCAAB' | 'all') {
       const { buildChimmySportDataDigest } = await import('@/lib/chimmy/chimmy-sport-data-digest')
       return buildChimmySportDataDigest({ sport, question: 'standings', includeNewsApi: false })
     }
@@ -311,13 +329,71 @@ describe('buildChimmySportDataDigest seeded fixture scenarios', () => {
       expect(text).not.toMatch(/Mavericks|Liberty|Duke/)
     })
 
-    it('keeps the first 40 by key when a sport has more, whatever order they are stored in', async () => {
-      const keys = Array.from({ length: 60 }, (_, i) => `NCAAB:standings:2026:T${String(i).padStart(2, '0')}`)
-      const shuffled = keys.map((_, i) => keys[(i * 37) % keys.length]!)
-      const returned = serveFrom(shuffled.map((key, i) => row(key, key, i + 1)))
+    /*
+     * 🛑 THE SUMMARY ONCE READ ONLY A SPORT'S FIRST 40 TEAMS BY KEY. College has far more, so most of
+     * its conference leaders were never considered (2 of 11 in football, 4 of 32 in basketball).
+     */
+    it('considers every team a sport has, not the first 40 by key', async () => {
+      const fillers = Array.from({ length: 80 }, (_, i) =>
+        team('NCAAB', `A${String(i).padStart(2, '0')}`, 2 + (i % 14), { won: 5, lost: 5 }),
+      )
+      const returned = serveFrom([
+        ...fillers,
+        team('NCAAB', 'IU', 1, { won: 14, lost: 0 }),
+        team('NCAAB', 'TEX', 1, { won: 13, lost: 0 }),
+      ])
 
-      await digestFor('NCAAB')
-      expect(returned).toEqual([keys.slice(0, 40)])
+      const { lines } = standingsSection((await digestFor('NCAAB')).text)
+      expect(returned.map((keys) => keys.length)).toEqual([82])
+      expect(lines).toHaveLength(8)
+      expect(lines.slice(0, 2)).toEqual(['- #1 IU team · W-L 14-0', '- #1 TEX team · W-L 13-0'])
+    })
+
+    it('lists the best records when college has more conference leaders than there are lines', async () => {
+      serveFrom([
+        ...['AAA', 'BBB', 'CCC', 'DDD', 'EEE', 'FFF'].map((abbrev) => team('NCAAB', abbrev, 1, { won: 8, lost: 6 })),
+        team('NCAAB', 'HOU', 1, { won: 12, lost: 1, pointsFor: 1153, pointsAgainst: 956 }),
+        team('NCAAB', 'MUR', 1, { won: 13, lost: 1 }),
+        team('NCAAB', 'TEX', 1, { won: 13, lost: 0 }),
+        team('NCAAB', 'TXST', 1, { won: 14, lost: 2 }),
+        team('NCAAB', 'UNCW', 1, { won: 12, lost: 1, pointsFor: 1085, pointsAgainst: 820 }),
+        team('NCAAB', 'ZAG', 2, { won: 14, lost: 0 }),
+      ])
+
+      const { heading, lines } = standingsSection((await digestFor('NCAAB')).text)
+      expect(heading).toBe('### NCAAB — Standings snapshot (DB) (# = place in own conference, not national rank)')
+      // HOU and UNCW have the same record, so the larger point differential goes first.
+      expect(lines.map((line) => line.split(' ')[2])).toEqual(['TEX', 'MUR', 'UNCW', 'HOU', 'TXST', 'AAA', 'BBB', 'CCC'])
+    })
+
+    it('ranks college football leaders by wins, because its losses are not stored', async () => {
+      serveFrom([
+        team('NCAAF', 'BOIS', 1, { won: 11, lost: null, pointsFor: 512, pointsAgainst: 379 }),
+        team('NCAAF', 'ND', 1, { won: 11, lost: null, pointsFor: 471, pointsAgainst: 158 }),
+        team('NCAAF', 'UGA', 1, { won: 12, lost: null, pointsFor: 549, pointsAgainst: 170 }),
+        team('NCAAF', 'UTAH', 1, { won: 13, lost: null, pointsFor: 503, pointsAgainst: 264 }),
+      ])
+
+      const { lines } = standingsSection((await digestFor('NCAAF')).text)
+      expect(lines).toEqual([
+        '- #1 UTAH team · W-L 13-?',
+        '- #1 UGA team · W-L 12-?',
+        '- #1 ND team · W-L 11-?',
+        '- #1 BOIS team · W-L 11-?',
+      ])
+    })
+
+    it('leaves the pro leagues as they were: equal ranks stay in key order', async () => {
+      serveFrom([
+        team('NFL', 'SF', 1, { won: 13, lost: 1 }),
+        team('NFL', 'BUF', 1, { won: 12, lost: 2 }),
+        team('NFL', 'DEN', 2, { won: 11, lost: 3 }),
+      ])
+
+      expect(standingsSection((await digestFor('NFL')).text)).toEqual({
+        heading: '### NFL — Standings snapshot (DB)',
+        lines: ['- #1 BUF team · W-L 12-2', '- #1 SF team · W-L 13-1', '- #2 DEN team · W-L 11-3'],
+      })
     })
   })
 })
