@@ -172,7 +172,7 @@ export function PlayoffBracketFormatCard({ leagueId, playoffTeams, canEdit }: { 
                 )}
               </span>
               {o.natural && <span className="mt-0.5 block text-[11px] text-white/40">{describe(o.plan)}</span>}
-              <span className="mt-2 flex min-w-0 gap-1.5 overflow-x-auto pb-1">
+              <span className="mt-2 flex min-w-0 flex-wrap gap-1.5 pb-1">
                 {o.rounds.map((r) => (
                   <span key={r.round} className="min-w-[88px] shrink-0 rounded-lg border border-white/10 bg-black/20 px-2 py-1.5">
                     <span className="block text-[11px] font-bold uppercase tracking-wide text-white/45">

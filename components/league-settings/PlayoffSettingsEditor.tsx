@@ -197,7 +197,7 @@ export function PlayoffSettingsEditor({ leagueId, playoffStartWeek }: { leagueId
 
               {/* Label and description */}
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="text-sm font-medium text-white/90">{stage.label}</span>
                   {stage.premium && (
                     <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-bold uppercase text-amber-300">
