@@ -157,7 +157,7 @@ describe('🛑 the panels read Spanish in Spanish', () => {
   }
 
   it.each([
-    ['general-info', 'Resumen de la liga', ['Nombre de la liga', 'Deporte', 'Prioridad de reclamo rotativa', 'Presupuesto FAAB', 'Semana límite de trades', 'Abrir todos los ajustes en Sleeper →']],
+    ['general-info', 'Resumen de la liga', ['Nombre de la liga', 'Deporte', 'Prioridad de reclamo rotativa', 'Presupuesto FAAB', 'Semana límite de intercambios', 'Abrir todos los ajustes en Sleeper →']],
     ['roster', 'Puestos de plantilla', ['Mariscal de campo (QB)', 'Corredor (RB)', 'Puestos de plantilla IDP', 'Linieros defensivos (DL)', 'Banca (BN)', 'Puestos de IR', 'Puestos de taxi']],
     ['playoffs', 'Semana de inicio de playoffs', ['Semana 15', 'Final de dos semanas', 'Resembrar en cada ronda', 'Bracket de consolación', 'Activado']],
     ['draft', 'Ver tablero del draft', ['ID del draft', 'Estado', 'Programado', 'Mock draft']],
@@ -171,7 +171,7 @@ describe('🛑 the panels read Spanish in Spanish', () => {
     ['commish-controls', 'Zona de peligro', ['Editar bracket de playoffs', 'Bloquear plantilla', 'Programar matchups', 'Reiniciar liga', 'Eliminar / quitar']],
     // The modal renders the real tracker now (it was a browser-only toggle); its commissioner controls are pinned in league-settings-panels-i18n.
     ['league-dues', 'Seguimiento de Cuotas de Liga', ['Seguimiento del estado de pagos de la liga', 'miembros pagaron']],
-    ['ai-trade', 'Revisión de salud de trades', ['Jugadores que das (separados por comas)', 'Jugadores que recibes', 'Ejecutar']],
+    ['ai-trade', 'Revisión de salud de intercambios', ['Jugadores que das (separados por comas)', 'Jugadores que recibes', 'Ejecutar']],
     ['ai-trash', 'Idea de rivalidad', ['Nombre visible del objetivo', 'Intensidad', 'Brutal']],
     ['my-team', 'Nombre del equipo', ['Esta liga está importada']],
     ['audit-log', 'Registro de auditoría', ['El registro de auditoría está listo para conectarse.']],

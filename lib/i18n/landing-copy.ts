@@ -411,7 +411,7 @@ const ES = (prices: MonthlyPriceRange | null): LandingCopy => {
     ogLocale: 'es_US',
     meta: {
       title: 'Alertas de alineación y herramientas de fantasy | AllFantasy',
-      description: `Importa ligas de ${platforms}. Recibe alertas de fantasy, evalúa cambios y usa el panel del comisionado.`,
+      description: `Importa ligas de ${platforms}. Recibe alertas de fantasy, evalúa intercambios y usa el panel del comisionado.`,
       ogTitle: '¿Sobrevivirá tu liga a la pretemporada? | AllFantasy',
       ogDescription: 'Escribe tu usuario de Sleeper, elige una liga de fantasy y mira su informe de Salud de la Liga. Gratis, sin crear cuenta.',
     },
@@ -726,7 +726,7 @@ export const homeMessages: Record<LandingLang, HomeMessages> = {
         "Chimmy avisa al mánager si deja un puesto vacío o un titular descartado. Recibes un aviso si se repite."
       ],
       [
-        "Evaluación de cambios",
+        "Evaluación de intercambios",
         "Revisa la oferta según las reglas de tu liga y comparte los motivos de la calificación."
       ],
       [
@@ -754,8 +754,8 @@ export const homeMessages: Record<LandingLang, HomeMessages> = {
     "imports": "Importaciones",
     "sample": "Prueba la demo · Datos de ejemplo",
     "skip": "Saltar recorrido",
-    "offer": "¿Aceptarías este cambio?",
-    "tradeBody": "¿Cambiar a Rivers por Cole? Ambos caben en FLEX. Se proyectan seis recepciones para Cole. Prueba medio punto extra por recepción para alas cerradas.",
+    "offer": "¿Aceptarías este intercambio?",
+    "tradeBody": "¿Intercambiar a Rivers por Cole? Ambos caben en FLEX. Se proyectan seis recepciones para Cole. Prueba medio punto extra por recepción para alas cerradas.",
     "points": "puntos esta semana",
     "gradeLimit": "Ejemplo de puntuación, sin calificar toda la oferta.",
     "waiver": "¿Cuánto pagarías por cuatro puntos?",
@@ -766,11 +766,11 @@ export const homeMessages: Record<LandingLang, HomeMessages> = {
     "scheduleBody": "Mantén tus puntos semanales y cambia de rivales con los Foxes.",
     "swap": "Cambiar calendario",
     "same": "Diez semanas con los mismos puntos anotados.",
-    "grade": "¿Cómo se evalúa un cambio?",
+    "grade": "¿Cómo se evalúa un intercambio?",
     "gradeBody": "Decision OS considera la puntuación, las necesidades del equipo y el valor de jugadores y selecciones. Superflex permite un segundo quarterback. Una selección futura puede valer más en reconstrucción. Consulta a Chimmy y revisa los cambios al acabar la temporada.",
     "fullDemo": "Abrir la liga de demostración",
     "steps": [
-      "Cambios",
+      "Intercambios",
       "Waivers",
       "Récord"
     ],

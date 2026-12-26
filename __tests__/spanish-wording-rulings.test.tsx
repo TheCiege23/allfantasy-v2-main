@@ -24,6 +24,12 @@
  *    and the other acronyms / brand-like names stay. ONE term table (lib/core-app/messages/
  *    scoringFormat.ts), ONE reader (`scoringFormatText`); "Half PPR Superflex TEP" translates only its
  *    scoring part. Retires the home dashboard's "scoring stays as written".
+ * 10. A TRADE is «intercambio» (2026-12-26): "make the Spanish word for trade the same everywhere". It
+ *    had five: «intercambio», «traspaso», «canje», «cambio» and the English "trade". So the Trade Center
+ *    is the «centro de intercambios», to trade is «intercambiar», and "y" before it is "e". A Survivor
+ *    tribe SWAP is «cambio de tribus», never «intercambio». The old words stay where they mean something
+ *    else: redeeming a reward («canjear»), handing over a team or its FAAB («traspaso»), and the names
+ *    another site prints on its own buttons.
  *
  * Every changed string is pinned in Spanish AND asserted unchanged in English.
  */
@@ -31,6 +37,7 @@ import React from 'react'
 import { readFileSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
+import ts from 'typescript'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 
@@ -52,6 +59,8 @@ import { analyticsDataText, cosErrorText, reportText, taskText } from '@/lib/com
 import { automationText, composedEventText, toolsText } from '@/lib/commissioner-os/i18n/toolsCopy'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
 import { hubCopy } from '@/lib/core-app/commissionerHubCopy'
+import { hubText } from '@/lib/league-settings-hub/hubI18n'
+import { governanceCopy } from '@/lib/survivor/survivorGovernanceCopy'
 import { alertGroupText } from '@/lib/core-app/homeBandsCopy'
 import { buildLeagueCalendar, type CalendarInput } from '@/lib/core-app/commissioner/calendar'
 import { NO_REVIEW_SIGNALS, reviewSignalCards } from '@/lib/core-app/commissioner/signals'
@@ -688,12 +697,12 @@ describe('a waiver CLAIM is «reclamo», app-wide', () => {
   })
 
   it('the help topics name a claim «reclamo», without the anglicism', () => {
-    expect(HOME_TOPICS.participationTier.es.body).toContain('2+ propuestas de cambio o reclamos, Activo')
-    expect(HOME_TOPICS.commissionerTiles.es.body).toContain('hicieron un cambio, un reclamo o un movimiento de plantilla')
-    expect(HOME_TOPICS.commissionerOverviewStats.es.body).toContain('ningún cambio, reclamo ni movimiento de plantilla')
-    expect(HOME_TOPICS.activeManagers.es.body).toContain('hicieron un cambio, un reclamo o un movimiento de plantilla')
+    expect(HOME_TOPICS.participationTier.es.body).toContain('2+ propuestas de intercambio o reclamos, Activo')
+    expect(HOME_TOPICS.commissionerTiles.es.body).toContain('hicieron un intercambio, un reclamo o un movimiento de plantilla')
+    expect(HOME_TOPICS.commissionerOverviewStats.es.body).toContain('ningún intercambio, reclamo ni movimiento de plantilla')
+    expect(HOME_TOPICS.activeManagers.es.body).toContain('hicieron un intercambio, un reclamo o un movimiento de plantilla')
     expect(HOME_TOPICS.outstandingIssues.es.body).toContain('Aquí no se revisan reclamos, ofertas de intercambio ni votaciones.')
-    expect(CAREER_TOPICS.competitiveEdge.es.body).toContain('sus traspasos completados y los reclamos que ganó esta temporada')
+    expect(CAREER_TOPICS.competitiveEdge.es.body).toContain('sus intercambios completados y los reclamos que ganó esta temporada')
     // English untouched.
     expect(HOME_TOPICS.activeManagers.en.body).toContain('made a trade, waiver claim or roster move')
     expect(CAREER_TOPICS.competitiveEdge.en.body).toContain('the waiver claims they won this season')
@@ -706,7 +715,7 @@ describe('a waiver CLAIM is «reclamo», app-wide', () => {
       ['dashboard.warroom.commissionerHQ.action.pendingWaivers', '{{n}} reclamo(s) esperando tu revisión', '{{n}} waiver claim(s) awaiting your review'],
       [
         'dashboard.warroom.commissionerHQ.health.engagementWhy',
-        'Actividad — proporción de alineaciones enviadas, cambios y reclamos activos en tu liga. Toca para ver el detalle completo.',
+        'Actividad — proporción de alineaciones enviadas, intercambios y reclamos activos en tu liga. Toca para ver el detalle completo.',
         'Activity — share of active lineup submissions, trades, and waiver claims across your league. Tap for the full breakdown.',
       ],
       ['decide.kpi.waiverPriority', 'prioridad de reclamo {{n}}', 'waiver priority {{n}}'],
@@ -904,7 +913,7 @@ describe('no Spanish value says «waiver» (the owner: "fix all")', () => {
       ['dashboard.warroom.actionCenter.waiverDetail', 'Revisa los agentes libres', 'Check the waiver wire'],
       ['landing.previews.leagueDashboard.snippet', 'Semana 6 · Power rankings · Vistas previas de matchups · Prioridad de reclamo', 'Week 6 · Power rankings · Matchup previews · Waiver order'],
       ['createLeague.team.guillotineDaily', ' · período de reclamos de 2 días por defecto', ' · 2-day waiver freeze default'],
-      ['decide.shadow.body', 'Importada de {{source}}. Edita alineaciones, trades y reclamos con libertad: los cambios se quedan en AllFantasy y nunca llegan a {{source}}, que sigue siendo el registro oficial de tu liga.', "Imported from {{source}}. Edit lineups, trades and waivers freely — changes stay inside AllFantasy and never reach {{source}}, which remains your league's system of record."],
+      ['decide.shadow.body', 'Importada de {{source}}. Edita alineaciones, intercambios y reclamos con libertad: los cambios se quedan en AllFantasy y nunca llegan a {{source}}, que sigue siendo el registro oficial de tu liga.', "Imported from {{source}}. Edit lineups, trades and waivers freely — changes stay inside AllFantasy and never reach {{source}}, which remains your league's system of record."],
       ['home.tools.waiver.cta', 'Abrir Asesor de agentes libres', 'Open Waiver Advisor'],
     ]
     for (const [key, spanish, english] of cases) {
@@ -1050,5 +1059,139 @@ describe('scoring-format names: the scoring part of a label is translated, every
     // Positive control: the English side of the same objects does say it, so the walk reads real copy.
     expect(control.length, 'English control').toBeGreaterThan(2)
     expect(hits).toEqual([])
+  })
+})
+
+describe('a trade is «intercambio», app-wide', () => {
+  const OLD_WORD = /traspas|canje|\btrad(?:e|es|ear)\b/iu
+  const SPANISH = /[áéíóúñ¿¡«»]|\b(?:de|del|el|los|las|un|una|tu|tus|con|para|por|en|que|sin|se|su|sus|al|y|esta|este|más)\b/giu
+  const ENGLISH = /\b(?:the|and|your|with|for|this|that|of|to|is|are|from|you|their|its|was|has|have|on|in|at|by|not|or)\b/gi
+  const count = (re: RegExp, text: string): number => (text.match(re) ?? []).length
+  /** Reads as Spanish and still uses one of the old words for a trade. */
+  const saysOldWord = (text: string): boolean => OLD_WORD.test(text) && count(SPANISH, text) > count(ENGLISH, text)
+
+  /** The old word, meaning something other than a trade. File → the text that is allowed to keep it. */
+  const OTHER_MEANINGS: Record<string, RegExp> = {
+    'components/settings/referralSectionMessages.ts': /recompensa|Demasiados canjes seguidos/,
+    'lib/i18n/translations.ts': /[Cc]anjea|canjear|[Cc]anjeada/,
+    'components/core-app/commissioner/CommissionerProductivityMessages.ts': /^Traspasos (?:a nuevos dueños|automáticos)$/,
+    'lib/commissioner/weeklyChecklistService.ts': /traspaso automático/,
+    'lib/guillotine/guillyRulesSpanish.ts': /traspaso del FAAB/,
+    // Fantrax's own menu names, and two labels a share card prints in English.
+    'lib/core-app/commissionerHubCopy.ts': /Fantrax/,
+    'lib/core-app/help-topics/career.ts': /«Trades» y «Drafted»/,
+    // Vietnamese and English lines the word count reads as Spanish.
+    'components/landing/journey/copy.ts': /Chimmy là tùy chọn/,
+    'app/api/share/career-card/route.tsx': /TRADE RÉSUMÉ/,
+    'lib/intelligence/chimmy/portfolioGrounding.ts': /trade résumé net/,
+  }
+
+  /** Every piece of text in a file: strings, templates (as one string) and JSX text. Comments are not text. */
+  const textsIn = (file: string, src: string): Array<[number, string]> => {
+    const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+    const out: Array<[number, string]> = []
+    const visit = (node: ts.Node): void => {
+      const text =
+        ts.isStringLiteralLike(node) || ts.isJsxText(node)
+          ? node.text
+          : ts.isTemplateExpression(node)
+            ? node.head.text + node.templateSpans.map((span) => `…${span.literal.text}`).join('')
+            : null
+      if (text) out.push([sf.getLineAndCharacterOfPosition(node.getStart()).line + 1, text.replace(/\s+/g, ' ').trim()])
+      ts.forEachChild(node, visit)
+    }
+    visit(sf)
+    return out
+  }
+
+  it('the word test catches what it exists for, and nothing else', () => {
+    for (const old of ['Centro de traspasos', 'Más reglas de canjes', 'Oferta de trade', 'puedes draftear, tradear y ganar'])
+      expect(saysOldWord(old), old).toBe(true)
+    for (const fine of ['Centro de intercambios', 'Trade offer', 'Your trade is in the queue', 'Transferencia de FAAB'])
+      expect(saysOldWord(fine), fine).toBe(false)
+  })
+
+  it('no source file has a Spanish string that calls a trade anything else', () => {
+    const hits: string[] = []
+    const allowed = new Set<string>()
+    for (const [path, src] of sources) {
+      if (!OLD_WORD.test(src)) continue
+      const file = relative(ROOT, path)
+      for (const [line, text] of textsIn(path, src)) {
+        if (!saysOldWord(text)) continue
+        if (OTHER_MEANINGS[file]?.test(text)) allowed.add(file)
+        else hits.push(`${file}:${line}: ${text.slice(0, 140)}`)
+      }
+    }
+    expect(hits).toEqual([])
+    // Each exception is still real: one that stops matching is deleted, not left as a hole.
+    expect([...allowed].sort()).toEqual(Object.keys(OTHER_MEANINGS).sort())
+  }, 60_000)
+
+  it('"y" becomes "e" before «intercambio»', () => {
+    const hits: string[] = []
+    for (const [path, src] of sources)
+      src.split('\n').forEach((line, n) => {
+        if (/(?:^|[^\p{L}])y intercambi/iu.test(line)) hits.push(`${relative(ROOT, path)}:${n + 1}: ${line.trim().slice(0, 140)}`)
+      })
+    expect(hits).toEqual([])
+  })
+
+  it('no line that says "trade" in English says only «cambio» in Spanish, in the i18n table or a /core catalog', () => {
+    const TRADE = /\b(?:un)?trad(?:e|es|ed|ing|able)\b(?!-)/i
+    const CHANGE = /(?<!inter)\bcambi(?:o|os|ar|a|ó)(?!\p{L})/iu
+    /** "Cambio" as an ordinary change, or giving up one thing for another: nobody is trading with anybody. */
+    const ORDINARY = ['warRoomBrief.posture']
+    const pairs: Array<[string, string, string]> = []
+    const en = translations.en as Record<string, string>
+    for (const [key, es] of Object.entries(translations.es as Record<string, string>)) if (en[key]) pairs.push([`translations.${key}`, en[key], es])
+    const catalogs = import.meta.glob('../lib/core-app/messages/*.ts', { eager: true }) as Record<string, Record<string, unknown>>
+    const walk = (path: string, a: unknown, b: unknown): void => {
+      if (typeof a === 'string' && typeof b === 'string') pairs.push([path, a, b])
+      else if (typeof a === 'function' && typeof b === 'function') pairs.push([path, String(a), String(b)])
+      else if (a && b && typeof a === 'object' && typeof b === 'object')
+        for (const [k, v] of Object.entries(b as Record<string, unknown>)) walk(`${path}.${k}`, (a as Record<string, unknown>)[k], v)
+    }
+    // A catalog is one { en, es }, or a table whose rows each carry their own.
+    const bilingual = (path: string, value: unknown): void => {
+      if (!value || typeof value !== 'object') return
+      const c = value as Record<string, unknown>
+      if ('en' in c && 'es' in c) walk(path, c.en, c.es)
+      else for (const [k, v] of Object.entries(c)) bilingual(`${path}.${k}`, v)
+    }
+    for (const [file, mod] of Object.entries(catalogs))
+      for (const value of Object.values(mod)) bilingual(file.replace(/^.*\/|\.ts$/g, ''), value)
+    const about = pairs.filter(([, english]) => TRADE.test(english))
+    expect(about.filter(([, , spanish]) => /intercambi/i.test(spanish)).length, 'the walk reads real trade copy').toBeGreaterThan(300)
+    const hits = about.filter(([, , spanish]) => CHANGE.test(spanish) && !/intercambi/i.test(spanish)).map(([path]) => path)
+    expect(hits.sort()).toEqual(ORDINARY)
+  })
+
+  it('a sample, pinned in Spanish with its English unchanged', () => {
+    const es = translations.es as Record<string, string>
+    const en = translations.en as Record<string, string>
+    const table: Array<[string, string, string]> = [
+      ['league.tab.trades', 'Trade Center', 'Centro de intercambios'],
+      ['draftRoom.topBar.trades', 'Trades', 'Intercambios'],
+      ['decide.tradeDeadline', 'Trade deadline', 'Fecha límite de intercambios'],
+      ['decide.trade.offer', 'Trade offer', 'Oferta de intercambio'],
+      ['league.nav.tradeIdeas', 'Trade ideas', 'Ideas de intercambio'],
+      ['trade.page.benefits.title', 'Why use AllFantasy Trade Analyzer', 'Por qué usar el analizador de intercambios de AllFantasy'],
+      ['pickLedger.chip.srTradedTo', 'traded to {{team}}', 'enviado a {{team}} en un intercambio'],
+      ['seasonRecap.bestTrade', 'Best trade by value', 'Mejor intercambio por valor'],
+    ]
+    for (const [key, english, spanish] of table) {
+      expect(en[key], key).toBe(english)
+      expect(es[key], key).toBe(spanish)
+    }
+    expect(hubText('es', 'Trade Deadline')).toBe('Fecha límite de intercambios')
+    expect(hubText('en', 'Trade Deadline')).toBe('Trade Deadline')
+    expect(governanceCopy('es').tradeCrossTribeBanned).toBe('En esta liga no se permiten intercambios entre tribus.')
+  })
+
+  it('a Survivor tribe swap is «cambio de tribus», so «intercambio» there always means a trade', () => {
+    const src = sources.get(join(ROOT, 'lib/survivor/survivorSettingsScreenCopy.ts'))!
+    expect(src).toContain("swap: 'Cambio de tribus'")
+    expect(src).not.toMatch(/intercambi/i)
   })
 })

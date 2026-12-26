@@ -196,12 +196,12 @@ describe('🛑 the Decide home reads Spanish in Spanish', () => {
     const text = r.container.textContent ?? ''
     for (const s of ['Récord', 'Posición', '2.º', 'de 2 equipos', 'Puntos a favor', 'total de la temporada', 'FAAB restante', 'prioridad de reclamo 3',
       'cada veredicto muestra su razonamiento', 'Pulso de la liga', 'actualizado', 'Siguiente: L — D', 'Movimiento recomendado', 'impacto: I · D2',
-      'Sugerido: A · confianza C', 'Oferta de trade', 'Tu decisión', 'de P1', 'Propuesta de trade', 'esperando al comisionado', 'con P2', 'Envías',
-      'Recibes', 'Nada', '◆ puntuación IDP · muchas tacleadas', '☠ ¿pirata? sin confirmar', 'Revisar en el Trade Center', 'Abrir el Trade Center',
-      'Clasificación', 'Tu equipo', 'Puntos en contra', 'Datos de la liga', 'Formato', 'Fecha límite de trades', 'Semana 10', 'Semana 15',
+      'Sugerido: A · confianza C', 'Oferta de intercambio', 'Tu decisión', 'de P1', 'Propuesta de intercambio', 'esperando al comisionado', 'con P2', 'Envías',
+      'Recibes', 'Nada', '◆ puntuación IDP · muchas tacleadas', '☠ ¿pirata? sin confirmar', 'Revisar en el centro de intercambios', 'Abrir el centro de intercambios',
+      'Clasificación', 'Tu equipo', 'Puntos en contra', 'Datos de la liga', 'Formato', 'Fecha límite de intercambios', 'Semana 10', 'Semana 15',
       'Cada número de esta página', 'semana 5 · antes del inicio', 'proy. 140.5', '(2 sin proyección)', 'tu enfrentamiento',
-      '1 sugerencia · ambos lados deben ganar', '↔ 4 trades en su carrera', 'diferencia de valor 3.2%', '· valor 900', '⇄ recibes',
-      'Ármalo en el Trade Center', 'Método:', 'no se pudo sincronizar: X', '1 mánager necesita una revisión', '⚠ 2 señales']) {
+      '1 sugerencia · ambos lados deben ganar', '↔ 4 intercambios en su carrera', 'diferencia de valor 3.2%', '· valor 900', '⇄ recibes',
+      'Ármalo en el centro de intercambios', 'Método:', 'no se pudo sincronizar: X', '1 mánager necesita una revisión', '⚠ 2 señales']) {
       expect(text, s).toContain(s)
     }
     expect(r.container.querySelector('[title="El valor de los jugadores aquí se lee con IDP ADP y la puntuación real (IDP) de tu liga."]')).not.toBeNull()
@@ -213,7 +213,7 @@ describe('🛑 the Decide home reads Spanish in Spanish', () => {
     h.recsReady = false; h.finderLinked = false; h.flagged = false
     stubFetch()
     const r = render(<DecideHome league={LEAGUE} teams={TEAMS} userTeamId={null} isCommissioner onOpenTab={() => {}} />)
-    await r.findByText('Vincula tu cuenta de Sleeper para recibir sugerencias de trades')
+    await r.findByText('Vincula tu cuenta de Sleeper para recibir sugerencias de intercambios')
     await r.findByText('Sin alertas de inactividad esta semana')
     await waitFor(() => expect(r.container.textContent).toContain('Pulso de la liga'))
     const text = r.container.textContent ?? ''

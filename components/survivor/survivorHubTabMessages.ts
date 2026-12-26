@@ -39,7 +39,7 @@ const HUB_TEXT_ES: Record<string, string> = {
   Tribes: 'Tribus',
   'Roster-based tribe assignment runs after the startup draft completes.': 'El reparto de tribus por plantilla se hace cuando termina el draft inicial.',
   'Rules & conduct': 'Reglas y conducta',
-  'Conduct strikes, Rooks vs Vets and tribe swaps.': 'Faltas de conducta, Novatos contra Veteranos e intercambios de tribu.',
+  'Conduct strikes, Rooks vs Vets and tribe swaps.': 'Faltas de conducta, Novatos contra Veteranos y cambios de tribu.',
   'Mini games': 'Minijuegos',
   'Challenges pull real sport schedules for the active week — see Challenges hub.': 'Los retos usan los calendarios reales de la semana activa; mira el centro de Retos.',
   Rewards: 'Recompensas',
