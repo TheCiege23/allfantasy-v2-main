@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { checkPoolPin, duplicateSleeperTargets, projectionGaps, uniqueSleeperLinks } from '@/lib/draft-room/draftPoolIntegrity'
+import { checkNamesakePair, checkPoolPin, duplicateSleeperTargets, projectionGaps, uniqueSleeperLinks } from '@/lib/draft-room/draftPoolIntegrity'
 
 describe('draft pool integrity', () => {
   const check = (rows: Array<{ name: string; sleeperId: string | null }>) =>
@@ -13,6 +13,18 @@ describe('draft pool integrity', () => {
     expect(check([{ ...known, sleeperId: '7373' }])).toBe('conflict')
     expect(check([{ ...known, name: 'Someone Else' }])).toBe('conflict')
     expect(check([known, known])).toBe('conflict')
+  })
+  it('expects the current player of two namesakes, not the retired one', () => {
+    const jr = { name: 'Marvin Harrison Jr.', playerId: 'jr' }
+    const father = { name: 'Marvin Harrison', playerId: 'father' }
+    const pair = (...rows: Array<{ name: string; playerId: string | null }>) =>
+      checkNamesakePair(rows, 'Marvin Harrison Jr.', 'Marvin Harrison')
+    expect(pair(jr)).toBe('ok')
+    expect(pair(jr, father)).toBe('ok')
+    expect(pair(jr, { ...father, playerId: 'jr' })).toBe('shared_id')
+    expect(pair({ ...jr, playerId: null }, { ...father, playerId: null })).toBe('ok')
+    expect(pair(father)).toBe('current_missing')
+    expect(pair()).toBe('current_missing')
   })
   it('retains every coverage gap including unknown positions, without treating zero as missing', () => {
     const rows = ['FB', 'db', 'LB', 'WR', '', 'QB'].map(position => ({ position, fantasyPointsPerGame: null }))

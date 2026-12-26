@@ -11,6 +11,19 @@ export function checkPoolPin(rows: PoolIdentity[], name: string, id: string) {
   return names.length === 1 && ids.length === 1 && names[0] === ids[0] ? 'match' : 'conflict'
 }
 
+/**
+ * A current player and a retired one who differ only by "Jr." must not be merged. The retired one is not in
+ * a current-season pool (0 of 28 leagues on 2026-12-25), so his absence is normal and is not reported.
+ * The current one missing still is: he may have been merged into the other name.
+ */
+export function checkNamesakePair(rows: Array<{ name: string; playerId: string | null }>, current: string, retired: string) {
+  const idsOf = (name: string) => rows.filter(r => canonicalName(r.name) === canonicalName(name))
+  const currentRows = idsOf(current)
+  if (!currentRows.length) return 'current_missing'
+  const ids = new Set(currentRows.map(r => r.playerId).filter(Boolean))
+  return idsOf(retired).some(r => r.playerId && ids.has(r.playerId)) ? 'shared_id' : 'ok'
+}
+
 // Missing specialist lines stay visible. These positions require a verified weekly
 // stat line and league weights instead of an offensive ADP estimate.
 const unmodeled = new Set(['FB', 'DB', 'DL', 'LB', 'CB', 'S', 'DE', 'DT'])
