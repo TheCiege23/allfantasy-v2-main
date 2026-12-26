@@ -1540,6 +1540,7 @@ export function LeagueShell({
         sport: String(league.sport ?? ''),
         name: league.name ?? null,
         status: selectedLeague.status ?? null,
+        settings: league.settings,
       }
   /** Set when the viewer could not switch this import to AllFantasy, so "What's next?" says who can instead. */
   const switchOnlyBy = importedWhatsNext
