@@ -67,7 +67,7 @@ describe('checkSurvivorTradeRules', () => {
     survivorLeague({}, 'es')
     const result = await checkSurvivorTradeRules(input)
     expect(result).toMatchObject({ ok: false, code: 'SURVIVOR_CROSS_TRIBE_CLOSED', status: 409 })
-    expect(!result.ok && result.message).toContain('cambios entre tribus')
+    expect(!result.ok && result.message).toContain('intercambios entre tribus')
   })
 
   it('refuses a within-tribe trade of a player whose game has kicked off, until Tribal', async () => {

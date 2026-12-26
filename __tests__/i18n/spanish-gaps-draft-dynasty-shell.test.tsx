@@ -246,7 +246,7 @@ describe('dynasty home', () => {
     expectNone(text, ['Overview', 'Taxi Squad', 'Draft Picks', 'All Teams’ Picks', 'Standings', 'Schedule', 'Future Picks',
       'Dynasty league hub', 'yr left', 'yrs left', 'Round 1', 'From Bravo', 'another team', 'Own pick', 'Incoming', 'Traded away', 'Week 1'])
     expectAll(text, ['Resumen', 'Plantel taxi', 'Picks futuros', 'Más', 'Queda 1 año', 'Quedan 2 años', '2027 Ronda 1', 'De Bravo',
-      'Para otro equipo', 'Pick propio', 'Recibido', 'Traspasado', 'Equipo', 'Semana 1'])
+      'Para otro equipo', 'Pick propio', 'Recibido', 'Intercambiado', 'Equipo', 'Semana 1'])
   })
 })
 

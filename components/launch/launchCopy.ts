@@ -22,7 +22,7 @@ import { formatLaunchDay, type LaunchLang } from '@/components/launch/launchTime
  * same list.
  */
 export const PRO_DEPTH_EN = 'player deep dives, the full trade breakdown and Competitive Edge'
-export const PRO_DEPTH_ES = 'los análisis a fondo de jugadores, el desglose completo de cambios y Competitive Edge'
+export const PRO_DEPTH_ES = 'los análisis a fondo de jugadores, el desglose completo de intercambios y Competitive Edge'
 
 /*
  * 🛑 NOT "EVERYTHING'S FREE". That was the headline, and it was false: custom scoring tables
@@ -76,7 +76,7 @@ export function landingBannerCopy(args: {
       body: signedIn
         ? founding
           ? 'Ya eres miembro fundador: tu precio está asegurado.'
-          : 'Los análisis a fondo de jugadores, el desglose completo de cambios y Competitive Edge están abiertos para todos hasta entonces. Aprovéchalos.'
+          : 'Los análisis a fondo de jugadores, el desglose completo de intercambios y Competitive Edge están abiertos para todos hasta entonces. Aprovéchalos.'
         : founding
           ? 'Regístrate ahora y asegura el precio de miembro fundador.'
           : `Regístrate ahora: ${PRO_DEPTH_ES} están abiertos para todos hasta entonces, y tus ligas siguen gratis después.`,

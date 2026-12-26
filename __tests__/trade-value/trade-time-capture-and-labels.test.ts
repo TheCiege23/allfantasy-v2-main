@@ -94,13 +94,13 @@ describe('every surface says how a frozen letter was priced — EN and ES', () =
   it('trade_date', () => {
     const g = { frozenAt: FROZEN_AT, frozenBasis: 'trade_date' as const, pricedAsOf: '2026-09-14', tradeAt: TRADE_AT }
     expect(gradeMoment(g)).toBe('at the time of the trade (Sep 14)')
-    expect(gradeMoment(g, 'es')).toBe('en la fecha del traspaso (14 sep)')
+    expect(gradeMoment(g, 'es')).toBe('en la fecha del intercambio (14 sep)')
   })
 
   it('first_graded (Decision 1): the date it was priced, the gap, and that no record covers the trade date', () => {
     const g = { frozenAt: FROZEN_AT, frozenBasis: 'first_graded' as const, pricedAsOf: '2026-09-30T15:00:00.000Z', tradeAt: TRADE_AT }
     expect(gradeMoment(g)).toBe('from Sep 30, 2026, 16 days after the trade (no market record from the trade date)')
-    expect(gradeMoment(g, 'es')).toBe('del 30 sep 2026, 16 días después del traspaso (no hay registro del mercado de la fecha del traspaso)')
+    expect(gradeMoment(g, 'es')).toBe('del 30 sep 2026, 16 días después del intercambio (no hay registro del mercado de la fecha del intercambio)')
     expect(gradeMoment({ ...g, pricedAsOf: '2026-09-15T15:00:00.000Z' })).toBe('from Sep 15, 2026, 1 day after the trade (no market record from the trade date)')
     expect(gradeMoment({ ...g, pricedAsOf: '2026-09-14T23:00:00.000Z' })).toBe('from Sep 14, 2026, the day of the trade (no market record from the trade date)')
   })
@@ -109,12 +109,12 @@ describe('every surface says how a frozen letter was priced — EN and ES', () =
     const g = { frozenAt: FROZEN_AT, frozenBasis: 'first_graded' as const, pricedAsOf: '2026-09-14T23:00:00.000Z', tradeAt: TRADE_AT }
     const lines = [{ valueSource: 'guillotine_points' }, { valueSource: 'guillotine_faab' }]
     expect(gradeMoment({ ...g, lines })).toBe('from Sep 14, 2026, the day of the trade (Guilly lineup and FAAB values)')
-    expect(gradeMoment({ ...g, lines }, 'es')).toBe('del 14 sep 2026, el mismo día del traspaso (valores Guilly: alineación y FAAB)')
+    expect(gradeMoment({ ...g, lines }, 'es')).toBe('del 14 sep 2026, el mismo día del intercambio (valores Guilly: alineación y FAAB)')
     // The compact copy surfaces carry keeps it, and a market line anywhere keeps the market wording.
     expect(gradeMoment(gradeMomentOf({ ...g, lines }))).toBe('from Sep 14, 2026, the day of the trade (Guilly lineup and FAAB values)')
     expect(gradeMoment({ ...g, lines: [...lines, { valueSource: 'faab_formula' }] })).toMatch(/no market record from the trade date\)$/)
     expect(gradeMomentToSpanish('from Sep 14, 2026, the day of the trade (guillotine lineup and FAAB values)'))
-      .toBe('del 14 sep 2026, el mismo día del traspaso (valores Guilly: alineación y FAAB)')
+      .toBe('del 14 sep 2026, el mismo día del intercambio (valores Guilly: alineación y FAAB)')
   })
 
   it('a v1 original (no basis): the old wording, never a claim about the trade-date record', () => {
