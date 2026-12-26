@@ -7,6 +7,7 @@ import { getConceptIntroVideoUrl } from '@/lib/league-creation/concept-intro-vid
 import { getLeagueTypeMedia, resolveLeagueConceptIntroKey } from '@/lib/league-media/leagueTypeMedia'
 import { resolveSportLeagueIntro } from '@/lib/league-media/sportLeagueIntros'
 import { isKingOfTheHillLeague } from '@/lib/king-of-the-hill/rules'
+import { isSurvivorGuillyLeague } from '@/lib/survivor-guillotine/isSurvivorGuillyLeague'
 
 type LeagueConceptIntroGateProps = {
   leagueId: string
@@ -105,18 +106,18 @@ export function LeagueConceptIntroGate({
   const onSettledRef = useRef(onSettled)
   onSettledRef.current = onSettled
   const settle = useCallback(() => onSettledRef.current?.(), [])
-  // The type column of a King of the Hill league says Redraft or Keeper, so the crown is asked about first.
-  const kingOfTheHill = useMemo(
-    () => isKingOfTheHillLeague({ leagueType, leagueVariant, settings }),
-    [leagueType, leagueVariant, settings],
-  )
+  // The type column of a King of the Hill or a Survivor Guilly league holds its base format, so these are asked about first.
+  const themedKey = useMemo(() => {
+    if (isKingOfTheHillLeague({ leagueType, leagueVariant, settings })) return 'king_of_the_hill'
+    return isSurvivorGuillyLeague({ leagueType, leagueVariant, settings }) ? 'survivor_guillotine' : null
+  }, [leagueType, leagueVariant, settings])
   const forceRedraftIntro = useMemo(
-    () => !kingOfTheHill && isRedraftLeagueType(leagueType, settings) && !guillotineMode && !bestBallMode && !isDynasty,
-    [kingOfTheHill, leagueType, settings, guillotineMode, bestBallMode, isDynasty],
+    () => !themedKey && isRedraftLeagueType(leagueType, settings) && !guillotineMode && !bestBallMode && !isDynasty,
+    [themedKey, leagueType, settings, guillotineMode, bestBallMode, isDynasty],
   )
 
   const conceptKey = useMemo(() => {
-    if (kingOfTheHill) return 'king_of_the_hill'
+    if (themedKey) return themedKey
     if (forceRedraftIntro) return 'redraft'
 
     return resolveLeagueConceptIntroKey({
@@ -127,7 +128,7 @@ export function LeagueConceptIntroGate({
       guillotineMode,
       bestBallMode,
     })
-  }, [kingOfTheHill, forceRedraftIntro, leagueType, leagueVariant, settings, isDynasty, guillotineMode, bestBallMode])
+  }, [themedKey, forceRedraftIntro, leagueType, leagueVariant, settings, isDynasty, guillotineMode, bestBallMode])
 
   const seed = useMemo(() => CONCEPT_SEED.get(conceptKey) ?? null, [conceptKey])
   const mediaBundle = useMemo(() => getLeagueTypeMedia(conceptKey), [conceptKey])
