@@ -164,11 +164,12 @@ describe('Season Hub week matchup, league played on another platform', () => {
     expect(text()).not.toMatch(/0\.00|No matchup scheduled|\bAI\b/)
   })
 
-  it('🛑 past the regular season it points to the platform', async () => {
+  // An ESPN import carries a playoff week of 14 that nobody chose, so passing it is not proof the playoffs began.
+  it('🛑 past the last week we have, it says how far the games go and does not claim the playoffs began', async () => {
     h.week.mockResolvedValue(16)
     open()
-    await waitFor(() => expect(text()).toContain("The playoffs have started. You can see this week's game on Sleeper."))
-    expect(text()).not.toContain('0.00')
+    await waitFor(() => expect(text()).toContain("We only have games through week 14. You can see this week's game on Sleeper."))
+    expect(text()).not.toMatch(/0\.00|playoffs have started/)
   })
 
   it('a format with no opponents says what it is, in the schedule’s words', async () => {

@@ -66,10 +66,11 @@ export function platformWeekGame(input: PlatformWeekGameInput): PlatformWeekGame
     }
   }
 
-  // Only the regular weeks are read from the platform, so past them the game is there and not here.
+  // Past the last week we have. Not "the playoffs have started": an ESPN import carries a playoff week of 14 that
+  // nobody chose, so its regular season can run on past the weeks read here.
   if (week > schedule.regularSeasonWeeks) {
     if (schedule.status === 'complete' || schedule.status === 'completed') return none('The season is over.')
-    return none(schedule.playoffStartWeek == null ? 'The regular season is over.' : `The playoffs have started. You can see this week's game on ${host}.`)
+    return none(`We only have games through week ${schedule.regularSeasonWeeks}. You can see this week's game on ${host}.`)
   }
   if (!games.length) return none(`No games in week ${week}.`)
   const team = rosters.find((row) => row.id === rosterId)
