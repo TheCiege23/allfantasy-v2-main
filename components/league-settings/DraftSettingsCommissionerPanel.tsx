@@ -748,24 +748,29 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
         <p className="af-ls-eyebrow">{t('draft.draftOrder')}</p>
         {isCommissioner && (
           <div className="space-y-2">
-            <div className="flex min-w-0 flex-wrap gap-2">
-              <div className="flex min-w-[9rem] flex-1 items-stretch gap-1">
-                <button type="button" onClick={fillEmptySlotsWithCi} disabled={saving}
+            {/*
+              * Each control asks for its room with a flex basis, not a min-width: the page's touch rule sets every button's
+              * min-width to 44px, which let Randomize shrink beside Fill on a phone until both labels were cut. Now they
+              * take a row each when both do not fit, and a label wraps before it is ever cut.
+              */}
+            <div className="flex min-w-0 flex-wrap gap-2" data-testid="draft-order-actions">
+              <div className="flex min-w-0 flex-1 basis-52 items-stretch gap-1">
+                <button type="button" onClick={fillEmptySlotsWithCi} disabled={saving} style={{ minHeight: 44 }}
                   className="flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg bg-violet-600/80 px-3 py-2 text-[13px] font-semibold text-white hover:bg-violet-600 disabled:opacity-50 transition"
                   title={t('lsEd.dr.v2.fillCiTitle')}>
                   <Sparkles className="h-4 w-4 shrink-0" aria-hidden />
-                  <span className="truncate">{t('lsEd.dr.v2.fillCi')}</span>
+                  <span className="min-w-0 leading-tight">{t('lsEd.dr.v2.fillCi')}</span>
                 </button>
                 <button type="button" onClick={() => setFillInfoOpen((o) => !o)}
                   aria-expanded={fillInfoOpen} aria-controls={ids.fillInfo} aria-label={t('lsEd.dr.v2.fillCiInfoLabel')}
-                  className="flex shrink-0 items-center justify-center rounded-lg border border-white/15 text-white/60 hover:text-white transition">
+                  className="flex w-11 shrink-0 items-center justify-center rounded-lg border border-white/15 text-white/60 hover:text-white transition">
                   <Info className="h-4 w-4" aria-hidden />
                 </button>
               </div>
-              <button type="button" onClick={onRandomizeClick} disabled={saving || orderLocked}
-                className="flex min-w-[9rem] flex-1 items-center justify-center gap-1.5 rounded-lg bg-cyan-600/80 px-3 py-2 text-[13px] font-semibold text-white hover:bg-cyan-600 disabled:opacity-50 transition">
+              <button type="button" onClick={onRandomizeClick} disabled={saving || orderLocked} style={{ minHeight: 44 }}
+                className="flex min-w-0 flex-1 basis-40 items-center justify-center gap-1.5 rounded-lg bg-cyan-600/80 px-3 py-2 text-[13px] font-semibold text-white hover:bg-cyan-600 disabled:opacity-50 transition">
                 <Shuffle className="h-4 w-4 shrink-0" aria-hidden />
-                <span className="truncate">
+                <span className="min-w-0 leading-tight">
                   {hasSub && Number(randomizeCount) > 1 ? fill(t('lsEd.dr.v2.randomizeNButton'), { n: randomizeCount }) : t('draft.randomize')}
                 </span>
               </button>

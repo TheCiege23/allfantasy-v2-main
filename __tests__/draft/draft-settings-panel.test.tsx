@@ -208,6 +208,25 @@ describe('DraftSettingsCommissionerPanel', () => {
     expect(titles.join(' ')).not.toMatch(/\bAI\b/)
   })
 
+  /*
+   * jsdom has no layout, so this pins what the layout rests on (measured in a browser at 29 sizes, 2026-12-26). A min-width
+   * asks for room in vain here: the page's touch rule sets every button's to 44px. That is how Randomize came to sit
+   * beside Fill on a phone with both labels cut.
+   */
+  it('the Draft Order buttons take a row each when both do not fit, and never cut their labels', async () => {
+    stub({ ...BASE, hasAfCommissionerSub: false })
+    const r = render(<DraftSettingsCommissionerPanel leagueId="l1" />)
+    const row = await r.findByTestId('draft-order-actions')
+    expect(row.className).toMatch(/\bflex-wrap\b/)
+    const [fill, randomize] = [...row.children]
+    for (const control of [fill, randomize]) {
+      expect(control!.className).toMatch(/\bbasis-\d+\b/)
+      expect(control!.className).not.toMatch(/min-w-\[/)
+    }
+    expect(row.querySelector('.truncate')).toBeNull()
+    expect(r.getByRole('button', { name: 'What does Fill with CI do?' }).className).toMatch(/\bw-11\b/)
+  })
+
   it('after Fill with CI the panel adopts the 30s clock, so Save cannot write the stale one back — even if the reload fails', async () => {
     const calls: Call[] = []
     let filled = false
