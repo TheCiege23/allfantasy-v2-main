@@ -1,5 +1,5 @@
 import type { Finding, HealthLevel, MissingCheck, ReportLevel } from '@/lib/league-report/analyze'
-import { defineMessages } from './messages'
+import { defineMessages, messagesFor } from './messages'
 
 /**
  * Every word on `/league-health`, in English and Spanish, plus the example on the homepage.
@@ -207,6 +207,41 @@ export const leagueReportMessages = defineMessages({
 export type LeagueReportMessages = typeof leagueReportMessages.en
 type Lang = 'en' | 'es'
 
+/** The save step's words for a leaguemate who came from a shared report: they want their team, not a report. */
+const claimTeamMessages = defineMessages({
+  en: {
+    savingTitle: 'Claiming your team',
+    savingBody: 'We’re finding your team on Sleeper. This usually takes less than a minute.',
+    confirmTitle: 'Claim your team?',
+    confirmBody: (username: string) => `We’ll link @${username} to your account and connect you to your team in this league.`,
+    confirmCta: 'Claim my team',
+    savedTitle: 'You’re in',
+    openLeague: 'Open my team',
+    ageBody: 'Confirm your date of birth, then we’ll claim your team.',
+    saveFailedTitle: 'We couldn’t claim your team',
+    verifyTitle: 'Confirm your email to claim your team',
+    verifyResume: 'your team is claimed right after',
+  },
+  es: {
+    savingTitle: 'Reclamando tu equipo',
+    savingBody: 'Estamos buscando tu equipo en Sleeper. Suele tardar menos de un minuto.',
+    confirmTitle: '¿Reclamar tu equipo?',
+    confirmBody: (username) => `Vincularemos @${username} a tu cuenta y te conectaremos con tu equipo en esta liga.`,
+    confirmCta: 'Reclamar mi equipo',
+    savedTitle: 'Ya estás dentro',
+    openLeague: 'Abrir mi equipo',
+    ageBody: 'Confirma tu fecha de nacimiento y luego reclamamos tu equipo.',
+    saveFailedTitle: 'No pudimos reclamar tu equipo',
+    verifyTitle: 'Confirma tu correo para reclamar tu equipo',
+    verifyResume: 'tu equipo se reclama enseguida',
+  },
+})
+
+export function saveMessages(then: 'league' | 'alerts' | 'team', lang: Lang): LeagueReportMessages {
+  const base = messagesFor(leagueReportMessages, lang)
+  return then === 'team' ? { ...base, ...messagesFor(claimTeamMessages, lang) } : base
+}
+
 export const levelLabel = (m: LeagueReportMessages, level: ReportLevel): string =>
   level === 'good' ? m.levelGood : level === 'watch' ? m.levelWatch : level === 'bad' ? m.levelBad : m.levelUnknown
 
@@ -228,7 +263,7 @@ const FINDINGS: Record<Lang, FindingWords> = {
     quiet: (f) => {
       const when = weekRange(f.fromWeek, f.toWeek, 'week', 'weeks')
       return f.quiet === 0
-        ? { title: 'Every team is still making moves', detail: `All ${f.teams} teams put in a claim, pickup or trade in ${when}.`, next: '' }
+        ? { title: 'Every team still playing is making moves', detail: `All ${f.teams} teams put in a claim, pickup or trade in ${when}.`, next: '' }
         : {
             title: `${f.quiet} of ${f.teams} teams ${f.quiet === 1 ? 'has' : 'have'} gone quiet`,
             detail: `No waiver claim, pickup or trade in ${when}.`,
@@ -271,7 +306,7 @@ const FINDINGS: Record<Lang, FindingWords> = {
     quiet: (f) => {
       const when = weekRange(f.fromWeek, f.toWeek, 'la semana', 'las semanas')
       return f.quiet === 0
-        ? { title: 'Todos los equipos siguen activos', detail: `Los ${f.teams} equipos hicieron un reclamo, un alta o un intercambio en ${when}.`, next: '' }
+        ? { title: 'Todos los equipos en juego siguen activos', detail: `Los ${f.teams} equipos hicieron un reclamo, un alta o un intercambio en ${when}.`, next: '' }
         : {
             title: f.quiet === 1 ? `1 de ${f.teams} equipos dejó de moverse` : `${f.quiet} de ${f.teams} equipos dejaron de moverse`,
             detail: `Sin reclamos, altas ni intercambios en ${when}.`,
@@ -338,6 +373,7 @@ const MISSING_REASONS: Record<Lang, Record<MissingCheck['reason'], string>> = {
     no_lineups: 'Sleeper has no lineups for these weeks.',
     first_season: 'This is the league’s first season on Sleeper.',
     cut_teams: 'Teams cut from this league no longer show a manager, so we can’t tell who came back.',
+    trades_off: 'Trading is turned off in this league.',
   },
   es: {
     not_loaded: 'Sleeper no envió todo lo que necesitamos. Inténtalo de nuevo en unos minutos.',
@@ -346,6 +382,7 @@ const MISSING_REASONS: Record<Lang, Record<MissingCheck['reason'], string>> = {
     no_lineups: 'Sleeper no tiene alineaciones de estas semanas.',
     first_season: 'Es la primera temporada de la liga en Sleeper.',
     cut_teams: 'Los equipos eliminados ya no muestran a su mánager, así que no sabemos quién volvió.',
+    trades_off: 'Los intercambios están desactivados en esta liga.',
   },
 }
 

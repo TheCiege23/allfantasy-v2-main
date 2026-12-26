@@ -90,6 +90,7 @@ describe("recordFunnelEvent", () => {
       "acquisition.username_submitted",
       "acquisition.report_viewed",
       "acquisition.report_shared",
+      "acquisition.shared_report_opened",
       "acquisition.signup_started",
       "acquisition.signup_completed",
       "acquisition.email_verified",

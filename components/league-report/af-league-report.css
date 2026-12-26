@@ -425,6 +425,85 @@ html[data-mode] .af-core.af-lr {
   overflow-wrap: anywhere;
 }
 
+/* ── Sharing, and the shared report ────────────────────────────────── */
+
+.af-lr-share {
+  margin-top: 14px;
+}
+.af-core .af-lr-share > .af-btn.af-lr-secondary {
+  margin-top: 0;
+}
+.af-lr-share-link {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+.af-lr-share-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.af-core .af-lr-share-ways .af-btn.af-lr-secondary {
+  flex: 1 1 120px;
+  width: auto;
+  margin-top: 0;
+}
+.af-lr-share-link .af-lr-note {
+  margin: 0;
+}
+.af-lr-share-link .af-lr-note:empty {
+  display: none;
+}
+.af-lr-inline {
+  display: inline-block;
+  padding: 12px 0;
+  margin: -12px 0;
+  color: var(--accent);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.af-lr-own {
+  margin: 24px 0 0;
+  font-size: 15px;
+  text-align: center;
+}
+.af-lr-count {
+  display: block;
+}
+.af-lr-count .af-lr-finding-title {
+  margin: 0;
+}
+.af-lr-bar {
+  display: block;
+  height: 8px;
+  margin-top: 12px;
+  border-radius: 8px;
+  background: var(--line);
+  overflow: hidden;
+}
+.af-lr-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #a78bfa;
+}
+.af-lr-count .af-lr-finding-detail {
+  margin-top: 10px;
+}
+/* The claim form sits in the narrow column, so it stays one field above one button at every width. */
+.af-lr-save .af-lr-form {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 0;
+}
+.af-core .af-lr-save .af-lr-form .af-btn.af-lr-primary {
+  width: 100%;
+}
+.af-lr-save .af-lr-problem p {
+  margin: 0;
+  color: var(--text);
+}
+
 /* ── The homepage: the same form, and an example of the answer ───────── */
 
 .af-lp-hero-text > .af-lr-form,
@@ -494,7 +573,7 @@ html[data-mode] .af-core.af-lr {
   }
 }
 
-.af-core :is(.af-lr-input, .af-lr-league, .af-lr-back, .af-lr-signin, .af-lr-brand, .af-lr-primary, .af-lr-secondary):focus-visible {
+.af-core :is(.af-lr-input, .af-lr-league, .af-lr-back, .af-lr-signin, .af-lr-brand, .af-lr-primary, .af-lr-secondary, .af-lr-inline):focus-visible {
   outline: 3px solid #70ebff;
   outline-offset: 2px;
 }

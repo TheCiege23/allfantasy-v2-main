@@ -8,7 +8,7 @@
  *   - A step that has never been recorded, or was not recorded yet in a given week, is `null` and shown as a
  *     dash. A zero would read as "nobody did it".
  */
-import { namesASource, normalizePlatform } from '@/lib/analytics/attribution'
+import { namesASource, normalizePlatform, SHARED_REPORT_SOURCE } from '@/lib/analytics/attribution'
 
 export const FUNNEL_STEPS = [
   { key: 'landing', label: 'Visited', short: 'Visited' },
@@ -18,6 +18,7 @@ export const FUNNEL_STEPS = [
   { key: 'import', label: 'Imported a league', short: 'Imported' },
   { key: 'returned', label: 'Came back the next week', short: 'Came back' },
   { key: 'shared', label: 'Shared a report', short: 'Shared' },
+  { key: 'opened', label: 'Opened a shared report', short: 'Opened' },
   { key: 'subscribed', label: 'Subscribed', short: 'Subscribed' },
 ] as const
 
@@ -39,7 +40,10 @@ export type StoredTouch = {
 }
 
 /** A step stored as an analytics row. */
-export type StepRow = { step: 'landing' | 'username' | 'report' | 'shared'; sessionId: string | null; userId: string | null; at: Date }
+export const STORED_STEPS = ['landing', 'username', 'report', 'shared', 'opened'] as const
+type StoredStep = (typeof STORED_STEPS)[number]
+const isStored = (key: StepKey): key is StoredStep => (STORED_STEPS as readonly string[]).includes(key)
+export type StepRow = { step: StoredStep; sessionId: string | null; userId: string | null; at: Date }
 export type AccountRow = {
   id: string
   createdAt: Date
@@ -104,6 +108,8 @@ export function sourceGroup(touch: StoredTouch | null, platform: AppPlatform = '
 }
 
 function siteGroup(touch: StoredTouch): { key: string; label: string } {
+  // Before the site it was posted on: a link shared in Discord is a share, whoever hosts the chat.
+  if (touch.source === SHARED_REPORT_SOURCE) return { key: SHARED_REPORT_SOURCE, label: 'Shared report' }
   const platform = normalizePlatform(touch.source, touch.referrerHost)
   const name = PLATFORM_NAMES[platform]
   const paid = PAID_MEDIUM.test(touch.medium ?? '')
@@ -191,7 +197,7 @@ export function buildWeeklyFunnel(input: WeeklyFunnelInput, filter: WeeklyFunnel
   /** The first column with data for a step, or null when the step has none to show. */
   const firstColumn = (key: StepKey): number | null => {
     if (filter.role && BEFORE_ACCOUNT.has(key)) return null
-    if (key !== 'landing' && key !== 'username' && key !== 'report' && key !== 'shared') return 0
+    if (!isStored(key)) return 0
     const since = input.recordedSince[key]
     if (!since) return null
     const week = input.weekOf(since)

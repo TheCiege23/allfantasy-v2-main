@@ -16,10 +16,12 @@ import { ACQUISITION } from "@/lib/analytics/eventNames"
  * dedup window is the authoritative protection (it also covers reloads and duplicate
  * requests from other tabs); this guard just avoids an obviously wasted request.
  *
+ * `event` lets a page fire one of the other views the server gates the same way.
+ *
  * Renders nothing and never blocks the page: a rejected or failed beacon is swallowed,
  * because analytics must not be able to break the landing page.
  */
-export function LandingViewBeacon({ landingPath }: { landingPath?: string }) {
+export function LandingViewBeacon({ landingPath, event = ACQUISITION.LANDING_VIEWED }: { landingPath?: string; event?: string }) {
   const firedRef = useRef(false)
 
   useEffect(() => {
@@ -33,10 +35,10 @@ export function LandingViewBeacon({ landingPath }: { landingPath?: string }) {
     void fetch("/api/analytics/track", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ event: ACQUISITION.LANDING_VIEWED, meta: { landing_path: path } }),
+      body: JSON.stringify({ event, meta: { landing_path: path } }),
       keepalive: true,
     }).catch(() => {})
-  }, [landingPath])
+  }, [landingPath, event])
 
   return null
 }

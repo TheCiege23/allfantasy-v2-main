@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { recordUsernameSubmitted } from '@/lib/analytics/recordUsernameSubmitted'
+import { filledByRobot } from '@/lib/league-report/robotForm'
 import { listReportLeagues } from '@/lib/league-report/report'
 import { buildRateLimit429, consumeRateLimit, getClientIp } from '@/lib/rate-limit'
 import { normalizeSleeperUsername } from '@/lib/sleeper-check/username'
@@ -17,7 +18,6 @@ export const dynamic = 'force-dynamic'
  * The screen words every failure itself, in the reader's language, from `error`.
  */
 
-const MIN_HUMAN_FILL_TIME_MS = 1200
 const NO_STORE = { 'Cache-Control': 'no-store' }
 
 const reject = (status: number, error: string) => NextResponse.json({ ok: false, error }, { status, headers: NO_STORE })
@@ -26,13 +26,7 @@ export const POST = withApiUsage({ endpoint: '/api/league-health/leagues', tool:
   async (request: NextRequest) => {
     const body = ((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>
 
-    // A hidden field a person never fills in, and a form sent faster than a person can type.
-    if (typeof body.website === 'string' && body.website.trim()) return reject(400, 'REJECTED')
-    const renderedAt = body.form_rendered_at
-    if (typeof renderedAt === 'number' && Number.isFinite(renderedAt)) {
-      const elapsed = Date.now() - renderedAt
-      if (elapsed >= 0 && elapsed < MIN_HUMAN_FILL_TIME_MS) return reject(400, 'REJECTED')
-    }
+    if (filledByRobot(body)) return reject(400, 'REJECTED')
 
     const username = normalizeSleeperUsername(body.username)
     if (!username) return reject(400, 'INVALID_USERNAME')
