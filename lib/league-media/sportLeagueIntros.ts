@@ -12,7 +12,10 @@
 
 import type { SupportedSport } from '@/lib/create-league-v2/state'
 
-/** Shipped under /public/media/league-intros/sports/. NBA reuses the packaged create-league basketball clip. */
+/**
+ * Shipped under /public/media/league-intros/sports/. NBA reuses the packaged create-league basketball clip, and
+ * Baseball.mp4 is a copy of the packaged baseball one: the film first shipped at that address was basketball.
+ */
 const SPORT_INTRO_VIDEO: Partial<Record<SupportedSport, string>> = {
   NBA: '/media/create-league/sports/videos/Basketball.mp4',
   NFL: '/media/league-intros/sports/Football.mp4',

@@ -1,0 +1,105 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Dynasty League intro</title>
+<style>
+  @font-face { font-family: Anton; src: url(/fonts/landing/anton-latin-400-normal.woff2); }
+  @font-face { font-family: Archivo; font-weight: 700; src: url(/fonts/landing/archivo-latin-700-normal.woff2); }
+  body { margin: 0; background: #000; }
+</style>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script src="/kit.js"></script>
+<script>
+/*
+ * The Dynasty League intro.
+ *
+ * WHAT THE WORDS MAY SAY. One film plays for every Dynasty League, in every sport, so it names no sport, no
+ * position and no year, and it only says what makes a league a dynasty (lib/league-rules/conceptCatalog.ts):
+ * full rosters carry over, there is a rookie draft, and future picks can be traded. How many rounds and how far
+ * ahead a pick can be dealt are the commissioner's, so no number is given. No web address either: the film this
+ * replaced ended on one that no longer exists.
+ *
+ * The clip's own banners are misspelled from frame 80 on, so nothing here goes past frame 78.
+ */
+const CUT = { welcome: 0, keep: 2.9, rookies: 6.0, trade: 8.7, build: 11.3, end: 14.4 }
+let ART
+
+/** The robot king, frame n of his clip. */
+const king = (t, n, y0, y1, h0, h1, secs) => { const k = inOut(span(t, 0, secs)); portrait(clip(ART.king, n), HERO, lerp(y0, y1, k), lerp(h0, h1, k), { edge: 0.22, back: 0.4 }) }
+
+/** A player card: a figure, no name and no sport. */
+function card(x, y, h, turn, { alpha = 1, star = false } = {}) {
+  if (alpha <= 0) return
+  const w = h * 0.7
+  g.save(); g.globalAlpha *= clamp(alpha); g.translate(x, y); g.rotate(turn); g.shadowColor = 'rgba(0,0,0,.65)'; g.shadowBlur = 34; g.shadowOffsetY = 14
+  const f = g.createLinearGradient(0, -h / 2, 0, h / 2); f.addColorStop(0, star ? '#ffe08a' : '#6a4bc4'); f.addColorStop(1, star ? '#b8730f' : '#24124f'); g.fillStyle = f; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, h * 0.07); g.fill()
+  g.shadowColor = 'transparent'; g.lineWidth = h * 0.022; g.strokeStyle = star ? '#fff4c8' : '#ffcf5e'; g.beginPath(); g.roundRect(-w / 2 + h * 0.03, -h / 2 + h * 0.03, w - h * 0.06, h - h * 0.06, h * 0.05); g.stroke()
+  g.fillStyle = star ? '#4a2b05' : '#e9defc'; g.beginPath(); g.arc(0, -h * 0.13, h * 0.105, 0, TAU); g.fill(); g.beginPath(); g.roundRect(-h * 0.19, h * 0.02, h * 0.38, h * 0.3, [h * 0.16, h * 0.16, h * 0.03, h * 0.03]); g.fill(); g.restore()
+}
+function label(text, x, y, size, a, ink = '#fff') {
+  if (a <= 0) return
+  g.save(); g.globalAlpha *= clamp(a); g.font = `${size}px Anton`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.strokeStyle = 'rgba(12,6,20,.92)'; g.lineWidth = size * 0.2; g.strokeText(text, x, y); g.fillStyle = ink; g.fillText(text, x, y); g.restore()
+}
+
+// ── 1. The throne room ──
+function sceneWelcome(t) {
+  shaken(t, t - 0.5, 10, () => { king(t, 12 + t * 7, -130, -70, 1420, 1230, 2.9); glow(HERO, 160, 520, 0.16 + 0.05 * Math.sin(t * 5), 'gold') })
+  embers(t, 0.8, '#ffd67a'); shade(); headline('WELCOME TO', X, 640, 190, t, { at: 0.5, ink: 'gold' }); headline('YOUR DYNASTY', X, 852, 178, t, { at: 0.78, ink: 'gold' })
+  line('Built to last for years', X, 984, t, { at: 1.15 })
+}
+
+// ── 2. The same five players, season after season ──
+function sceneKeep(t) {
+  g.drawImage(ART.hall, 0, 0); glow(HERO, 520, 860, 0.2, 'gold'); embers(t + 4, 0.6, '#ffd67a'); shade(0.84, 0.45)
+  const year = clamp(Math.floor((t - 0.35) / 0.8), 0, 2), since = t - 0.35 - year * 0.8
+  for (let i = 0; i < 5; i++) {
+    const k = outBack(span(t, 0.05 + i * 0.06, 0.45 + i * 0.06)), a = (i - 2) * 0.13, hop = Math.max(0, Math.sin(clamp((since - i * 0.03) / 0.26) * Math.PI)) * 26
+    card(1450 + (i - 2) * 134, 640 + Math.abs(i - 2) * 24 - hop, 372 * clamp(k, 0, 1.1), a, { alpha: k })
+  }
+  ;['SEASON 1', 'SEASON 2', 'SEASON 3'].forEach((text, i) => { const on = t > 0.35 + i * 0.8; label(text, 1160 + i * 290, 330, 66, span(t, 0.25 + i * 0.8, 0.45 + i * 0.8), i === year && on ? '#ffd65c' : '#cdbdf0') })
+  if (since > 0) burst(1160 + year * 290, 330, since, 36, 420, 31 + year, '#ffd67a')
+  headline('KEEP YOUR', X, 620, 190, t, { at: 0.1, ink: 'gold' }); headline('WHOLE TEAM', X, 836, 186, t, { at: 0.36, ink: 'gold' })
+  line('Your full roster carries', X, 948, t, { at: 0.95 }); line('over every season', X, 1026, t, { at: 0.95 })
+}
+
+// ── 3. The next stars ──
+function sceneRookies(t) {
+  const hit = t - 0.62
+  g.drawImage(ART.hall, 0, 0); glow(HERO, 540, 900, 0.18 + 0.5 * Math.exp(-Math.max(0, hit) * 3) * (hit > 0), 'gold'); embers(t + 8, 0.7, '#ffd67a'); shade(0.84, 0.45)
+  for (const [i, x] of [[0, 1120], [1, 1240], [2, 1590], [3, 1710]]) { const k = outCubic(span(t, 0.05 + i * 0.05, 0.5 + i * 0.05)); card(x, lerp(1300, 610, k), 340, (x - HERO) / 2600, { alpha: 0.9 }) }
+  shaken(t, hit, 12, () => card(HERO, lerp(1500, 570, outBack(span(t, 0.2, 0.62))), 560 + 14 * Math.sin(t * 3), Math.sin(t * 2) * 0.02, { star: true }))
+  burst(HERO, 540, hit, 100, 900, 41, '#ffe08a'); label('ROOKIE', HERO, 930, 110, span(t, 0.62, 0.8), '#ffe9ad')
+  headline('DRAFT THE', X, 620, 194, t, { at: 0.1, ink: 'gold' }); headline('NEXT STARS', X, 836, 192, t, { at: 0.36, ink: 'gold' }); line('A rookie draft of its own', X, 960, t, { at: 0.85 })
+}
+
+// ── 4. Now, or later ──
+function sceneTrade(t) {
+  const k = inOut(span(t, 0.45, 1.25)), hit = t - 1.2, dx = 235 * Math.cos(k * Math.PI), lift = Math.sin(k * Math.PI) * 130
+  g.drawImage(ART.hall, 0, 0); glow(HERO, 540, 860, 0.18, 'gold'); embers(t + 12, 0.7, '#ffd67a'); shade(0.84, 0.45)
+  const come = outBack(span(t, 0.02, 0.4))
+  card(HERO - dx, 560 - lift, 470 * come, -0.06, { alpha: come })
+  g.save(); g.globalAlpha = clamp(come); g.translate(HERO + dx, 560 + lift); g.rotate(0.06); const h = 470 * come, w = h * 0.7 // the pick: a ticket, not a player
+  g.shadowColor = 'rgba(0,0,0,.65)'; g.shadowBlur = 34; const f = g.createLinearGradient(0, -h / 2, 0, h / 2); f.addColorStop(0, '#fff1c2'); f.addColorStop(1, '#d79a2b'); g.fillStyle = f; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, h * 0.07); g.fill(); g.shadowColor = 'transparent'
+  g.setLineDash([h * 0.04, h * 0.03]); g.lineWidth = h * 0.014; g.strokeStyle = '#6b430a'; g.beginPath(); g.moveTo(-w * 0.42, h * 0.2); g.lineTo(w * 0.42, h * 0.2); g.stroke(); g.setLineDash([])
+  g.fillStyle = '#4a2b05'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `${h * 0.19}px Anton`; g.fillText('FUTURE', 0, -h * 0.17); g.fillText('PICK', 0, h * 0.04); g.font = `${h * 0.1}px Anton`; g.fillText('ROOKIE DRAFT', 0, h * 0.33); g.restore()
+  burst(HERO, 540, hit, 60, 700, 53, '#ffe08a')
+  headline('TRADE FOR', X, 620, 194, t, { at: 0.1, ink: 'gold' }); headline('THE FUTURE', X, 836, 192, t, { at: 0.36, ink: 'gold' })
+  line('Players now, or picks', X, 948, t, { at: 0.85 }); line('for the years ahead', X, 1026, t, { at: 0.85 })
+}
+
+// ── 5. The crown ──
+function sceneBuild(t) {
+  shaken(t, t - 0.12, 12, () => { king(t, 46 + t * 10.3, -40, -90, 1300, 1390, 3.1); glow(HERO, 300, 760, 0.12 + 0.04 * Math.sin(t * 6), 'gold') })
+  embers(t + 16, 1, '#ffd67a'); shade(); headline('BUILD A', X, 606, 214, t, { at: 0.12, ink: 'gold' }); headline('DYNASTY', X, 838, 222, t, { at: 0.36, ink: 'gold' }); signature(ART.crest, span(t, 0.85, 1.15))
+}
+
+film({
+  cut: CUT,
+  scenes: [['welcome', sceneWelcome], ['keep', sceneKeep], ['rookies', sceneRookies], ['trade', sceneTrade], ['build', sceneBuild]],
+  async art() {
+    const [clipFrames, crest] = await Promise.all([frames(145), load('/af-crest-transparent.png')])
+    ART = { king: clipFrames, crest }
+    // The throne room with nobody in it: his clip, far out of focus.
+    ART.hall = sprite(W, H, (x) => { x.filter = 'blur(30px) brightness(.7) saturate(1.2)'; const f = clipFrames[30]; x.drawImage(f, 0, 0, f.width, f.height * 0.27, -120, -120, W + 240, H + 240) })
+  },
+})
+</script>
