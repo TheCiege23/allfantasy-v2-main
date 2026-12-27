@@ -67,10 +67,16 @@ describe('rail projections — points only for head-to-head points leagues', () 
 
   /* A Yahoo league's scoring type lives only in the raw `yahoo_settings` the rail already selects. */
   it('🛑 a Yahoo head-to-head categories league is not priced in points; a Yahoo points league is', async () => {
-    const yahoo = (scoring_type: string, id: string) => ({ ...meta(id, {}), yahoo_settings: { scoring_type } })
-    const result = await load([yahoo('head', 'C'), yahoo('headpoint', 'H')])
+    const yahoo = (scoring_type: string, id: string, sport: string) => ({ ...meta(id, {}), sport, yahoo_settings: { scoring_type } })
+    const result = await load([yahoo('head', 'C', 'MLB'), yahoo('headpoint', 'H', 'NFL')])
     expect(result.byLeague.get('C')?.sides.get('team') ?? null).toBeNull()
     expect(result.byLeague.get('H')?.sides.get('team')?.projected).toBe(15)
+  })
+
+  /* Yahoo football has no category leagues, and stores 'head' for its points leagues (production, 2026-12-26). */
+  it('🛑 a Yahoo football league is priced in points', async () => {
+    const result = await load([{ ...meta('F', {}), yahoo_settings: { scoring_type: 'head' } }])
+    expect(result.byLeague.get('F')?.sides.get('team')?.projected).toBe(15)
   })
 
   it('reads the format from a settings subpath, never the whole settings column', async () => {

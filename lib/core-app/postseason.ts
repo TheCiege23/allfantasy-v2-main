@@ -137,7 +137,8 @@ export function postseasonFromBoard(board: PlayoffBoard): Pick<Postseason, 'cham
     championship, consolation, status, projected: null,
     standing: {
       in: you.in, status: you.status,
-      weeks: you.next?.weeks ?? [],
+      // Through to a round nobody is paired in yet: that round's weeks, so the line can still say when.
+      weeks: you.next?.weeks ?? (you.status === 'waiting' ? board.championship.rounds.at(-(you.winsToTitle ?? 1))?.weeks ?? [] : []),
       opponent: you.next ? opponentIn(you.next)?.team?.name ?? null : null,
       winsToTitle: you.winsToTitle, place: you.next?.place ?? null,
       next: you.afterNext?.opponents.map(t => t.name) ?? [],

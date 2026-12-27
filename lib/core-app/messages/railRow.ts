@@ -160,7 +160,9 @@ export const railRowMessages = defineMessages({
     /* The line that says why a league sits where it does (leagueListRank.ts). */
     factTitle: (pct: number): string => `${chance(pct)} to win the title`,
     factWins: (n: number): string => `${n} ${n === 1 ? 'win' : 'wins'} from the title`,
-    factAlive: (n: number): string => `1 of ${n} still alive`,
+    factAlive: (n: number): string => `Still alive · ${n} left`,
+    /* A league with no playoffs, where first place wins it. */
+    factFirst: (behind: number, tied: boolean): string => (behind === 0 ? (tied ? 'Tied for 1st place' : 'In 1st place') : `${behind} ${behind === 1 ? 'win' : 'wins'} behind 1st`),
     factPlayoffs: (pct: number): string => `${chance(pct)} to make the playoffs`,
     factFinished: (place: number): string => (place === 1 ? 'Champion' : `Finished ${ordinal(place)}`),
     factPlace: (best: number, worst: number): string =>
@@ -324,7 +326,8 @@ export const railRowMessages = defineMessages({
     orderMine: 'Mi orden',
     factTitle: (pct) => `${chance(pct)} de ganar el título`,
     factWins: (n) => `A ${n} ${n === 1 ? 'victoria' : 'victorias'} del título`,
-    factAlive: (n) => `1 de ${n} con vida`,
+    factAlive: (n) => `Sigues con vida · quedan ${n}`,
+    factFirst: (behind, tied) => (behind === 0 ? (tied ? 'Empate en el 1.er lugar' : 'En 1.er lugar') : `A ${behind} ${behind === 1 ? 'victoria' : 'victorias'} del 1.º`),
     factPlayoffs: (pct) => `${chance(pct)} de entrar a playoffs`,
     factFinished: (place) => (place === 1 ? 'Campeón' : `Terminó ${place}.º`),
     factPlace: (best, worst) =>

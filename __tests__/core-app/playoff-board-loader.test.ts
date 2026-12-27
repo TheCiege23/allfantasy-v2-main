@@ -13,6 +13,8 @@ vi.mock('@/lib/prisma', () => ({
 vi.mock('@/lib/core-app/finishedNflWeeks', () => ({ loadFinishedNflWeeks: async () => new Set() }))
 
 import { getPlayoffBoard } from '@/lib/core-app/playoffBoard'
+import { aliveForTitle, finalPlaceIn } from '@/lib/core-app/playoffBoardModel'
+import { postseasonFromBoard } from '@/lib/core-app/postseason'
 import type { LeagueContext } from '@/lib/core-app/leagueContext'
 
 const team = (n: number, over: Record<string, unknown> = {}) => ({
@@ -104,5 +106,66 @@ describe('during them', () => {
     expect(b.championship.rounds[0]!.games.map((g) => [g.a.team?.id, g.b.team?.id])).toEqual([['1', '4'], ['2', '3']])
     db.weekly = [wk(15, 1, '1', 60), wk(15, 1, '5', 50), wk(15, 2, '2', 40), wk(15, 2, '3', 30)]
     expect(await read(espn)).toBeNull()
+  })
+})
+
+/** A league that re-seeds each round: Sleeper stores no link from round 1 to round 2 (production, 2026-12-26). */
+describe('during them, in a league that re-seeds', () => {
+  const during = (leg: number, teams: number) => ({ settings: { playoff_week_start: 15, playoff_teams: teams, leg } })
+  const six = [
+    { round: 1, matchup: 1, team1: 4, team2: 5, winner: 4, loser: 5 },
+    { round: 1, matchup: 2, team1: 3, team2: 6, winner: 3, loser: 6 },
+    { round: 2, matchup: 3, team1: 1, team2: null },
+    { round: 2, matchup: 4, team1: 2, team2: null },
+    { round: 2, matchup: 5, team1: null, team2: null, placement: 5 },
+    { round: 3, matchup: 6, placement: 1, team1From: { w: 3 }, team2From: { w: 4 } },
+    { round: 3, matchup: 7, placement: 3, team1From: { l: 3 }, team2From: { l: 4 } },
+  ]
+  const weeks = [wk(15, 1, '4', 110), wk(15, 1, '5', 90), wk(15, 2, '3', 193.5), wk(15, 2, '6', 141.46)]
+
+  it('a team that won round 1 is still in it, with this week’s opponent from the week itself', async () => {
+    db.season = stored(six)
+    db.weekly = [...weeks, wk(16, 1, '1', 50), wk(16, 1, '4', 40), wk(16, 2, '2', 60), wk(16, 2, '3', 45)]
+    const b = (await read(during(16, 6), '3'))!
+    expect(b.championship.rounds.map((r) => r.games.map((g) => g.key))).toEqual([['1', '2'], ['3', '4'], ['6']])
+    expect(b.championship.rounds[0]!.byes.map((t) => t.id)).toEqual(['1', '2'])
+    expect(b.championship.rounds[1]!.games.map((g) => [g.a.team?.id, g.b.team?.id])).toEqual([['1', '4'], ['2', '3']])
+    expect(b.you).toMatchObject({ in: 'championship', status: 'playing', winsToTitle: 2 })
+    expect(aliveForTitle(b.championship).sort()).toEqual(['1', '2', '3', '4'])
+  })
+
+  it('and still in it before the next round is paired', async () => {
+    db.season = stored(six)
+    db.weekly = weeks
+    const b = (await read(during(16, 6), '3'))!
+    expect(b.you).toMatchObject({ in: 'championship', status: 'waiting', winsToTitle: 2 })
+    // The bracket page's own line names the week, with no opponent yet.
+    expect(postseasonFromBoard(b)).toMatchObject({ status: 'clinched', standing: { weeks: [16], opponent: null, winsToTitle: 2 } })
+    expect(finalPlaceIn(b.championship, '3', 6)).toBeNull()
+  })
+
+  it('a team that lost round 1 knows the places it can still finish', async () => {
+    db.season = stored(six)
+    db.weekly = weeks
+    const b = (await read(during(16, 6), '6'))!
+    expect(b.you).toMatchObject({ in: 'championship', status: 'out', lostTo: { name: 'Team 3' } })
+    expect(finalPlaceIn(b.championship, '6', 6)).toEqual({ best: 5, worst: 6, final: false })
+  })
+
+  it('eight teams: the games for fifth to eighth stay out of the title bracket', async () => {
+    db.season = stored([
+      ...[[1, 8], [4, 5], [3, 6], [2, 7]].map(([a, b], i) => ({ round: 1, matchup: i + 1, team1: a, team2: b, winner: a, loser: b })),
+      { round: 2, matchup: 5, team1: 1, team2: 4 }, { round: 2, matchup: 6, team1: 2, team2: 3 },
+      { round: 2, matchup: 7, team1: 5, team2: 8 }, { round: 2, matchup: 8, team1: 6, team2: 7 },
+      { round: 3, matchup: 9, placement: 1, team1From: { w: 5 }, team2From: { w: 6 } },
+      { round: 3, matchup: 10, placement: 3, team1From: { l: 5 }, team2From: { l: 6 } },
+      { round: 3, matchup: 11, placement: 5, team1From: { w: 7 }, team2From: { w: 8 } },
+      { round: 3, matchup: 12, placement: 7, team1From: { l: 7 }, team2From: { l: 8 } },
+    ])
+    const b = (await read(during(16, 8), '7'))!
+    expect(b.championship.rounds.map((r) => r.games.map((g) => g.key))).toEqual([['1', '2', '4', '3'], ['5', '6'], ['9']])
+    expect(b.championship.placements.map((g) => g.place)).toEqual([3, 5, 7, null, null])
+    expect(b.you).toMatchObject({ status: 'placement', lostTo: { name: 'Team 2' } })
+    expect(finalPlaceIn(b.championship, '7', 8)).toEqual({ best: 5, worst: 8, final: false })
   })
 })

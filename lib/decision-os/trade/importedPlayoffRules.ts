@@ -139,7 +139,9 @@ export function readImportedPlayoffRules(league: { platform: string; sport: stri
     teams = integer(yahoo.num_playoff_teams) ?? positive(teams)
     starts = positive(yahoo.playoff_start_week, settings.playoff_start_week)
     firstWeek = positive(yahoo.start_week, settings.start_week) ?? 1
-    scoring = yahooType === 'headpoint' ? 'points' : ['head', 'headone'].includes(yahooType) ? 'categories' : null
+    // In football Yahoo's 'head' is head-to-head points (see `weeklyFormat`).
+    scoring = yahooType === 'headpoint' || (league.sport === 'NFL' && yahooType === 'head') ? 'points'
+      : ['head', 'headone'].includes(yahooType) ? 'categories' : null
     // Yahoo Football uses total points and then reverse-chronological matchup scores.
     if (league.sport === 'NFL' && scoring === 'points' && !hasRawDivisions && !observedDivisions) {
       tiebreakers = ['points_for', 'recent_scores']

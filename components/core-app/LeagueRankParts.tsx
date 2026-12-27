@@ -41,6 +41,7 @@ export function leagueFactText(fact: LeagueListFact, msg: Messages): string {
     case 'title': return msg.factTitle(fact.pct)
     case 'wins': return msg.factWins(fact.wins)
     case 'alive': return msg.factAlive(fact.alive)
+    case 'first': return msg.factFirst(fact.behind, fact.tied)
     case 'playoffs': return msg.factPlayoffs(fact.pct)
     case 'place': return fact.final ? msg.factFinished(fact.best) : msg.factPlace(fact.best, fact.worst)
     case 'pick': return msg.factPick(fact.season, fact.round, fact.slot)

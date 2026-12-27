@@ -179,6 +179,7 @@ import { getRailLineups } from '@/lib/core-app/railLineups'
 import { playoffPosition } from '@/lib/core-app/playoffPosition'
 import type { RailRecord } from '@/lib/core-app/railRecordRank'
 import { getRailPlayoffBrackets } from '@/lib/core-app/railPlayoffBrackets'
+import { bracketsInListOrder } from '@/lib/core-app/playoffFilter'
 import { getRailRecords } from '@/lib/core-app/railRecords'
 import type { WeekLineups } from '@/lib/core-app/weekLineups'
 import {
@@ -1940,7 +1941,7 @@ export default async function AfCorePage({
       /* The rail's scores arrive after the shell paints, published by `RailScoresSlot` below. */
       railMatchups={undefined}
       railRecords={railRecords}
-      playoffBrackets={railPlayoffBrackets}
+      playoffBrackets={bracketsInListOrder(railPlayoffBrackets, leagueRanks)}
       playoffPositions={Object.fromEntries(playedLeagues.map(l => [
         l.id,
         pausedSyncLeagueIds?.has(l.id) ? null : playoffPosition(

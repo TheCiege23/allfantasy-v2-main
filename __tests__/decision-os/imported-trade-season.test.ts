@@ -92,6 +92,9 @@ describe('verified imported playoff forecasts', () => {
     expect(readImportedPlayoffRules({ ...yahoo, sport: 'NHL' }, ids).value?.rules.playoffs.standingsTiebreakers)
       .toEqual(['more_wins', 'points_for', 'recent_results'])
     expect(weeklyFormat({ settings: { yahoo_settings: { scoring_type: 'headone' } } })).toBe('categories')
+    // Yahoo football stores 'head' for its points leagues, so it is ranked by the same rules as 'headpoint'.
+    const football = { ...yahoo, settings: { yahoo_settings: [{ scoring_type: 'head' }, yahoo.settings.yahoo_settings[1]] } }
+    expect(readImportedPlayoffRules(football, ids).value?.rules.playoffs.standingsTiebreakers).toEqual(['points_for', 'recent_scores'])
     expect(weeklyFormat({ settings: { espn_settings: { scoringSettings: { scoringType: 'ROTO' } } } })).toBe('roto')
     expect(weeklyFormat({ settings: { fantrax_settings: { scoringSystem: { type: 'HEAD_TO_HEAD_ROTI_MULTI_WIN' } } } })).toBe('categories')
     expect(expandImportedTradeSlots({ roster_positions: ['QB:1', 'RB:2', 'SUPER_FLEX', 'D/ST:1', 'BN:2'] }, []))
