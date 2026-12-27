@@ -73,7 +73,7 @@ describe('a timer that fell due while the tab was hidden', () => {
     await tick(1) // the timer, while the deploy check is still out
     await tick(1_000)
     expect(refresh).toHaveBeenCalledTimes(1)
-    await tick(period)
+    await tick(period + 1_000) // a refresh restarts the matchup timer, and the check takes a moment
     expect(refresh).toHaveBeenCalledTimes(2)
   })
 })
