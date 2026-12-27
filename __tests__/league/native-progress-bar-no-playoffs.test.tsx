@@ -64,6 +64,14 @@ describe('a league with no playoffs', () => {
   })
 })
 
+it('🛑 Zombie: the line above its Standings page promises no playoff race', () => {
+  const root = mount(
+    { format: 'zombie', leagueType: 'zombie', leagueVariant: 'zombie' },
+    { activeTab: 'standings', tabs: [...TABS, { id: 'standings', label: 'Standings' }] },
+  )
+  expect(root.querySelector('.nl-zombie-scene-detail')?.textContent).toBe('See where every team stands.')
+})
+
 describe('a season that is already in its playoffs keeps the stage it is in', () => {
   it('the bar', () => {
     const root = mount({ ...seasonTotal, lifecycleState: 'playoffs' })
