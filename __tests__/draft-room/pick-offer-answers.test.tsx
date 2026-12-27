@@ -89,6 +89,7 @@ describe('answering an incoming pick offer', () => {
         slotOrder={slotOrder}
         teamCount={3}
         rounds={5}
+        draftOrder={{ draftType: 'snake' }}
         currentUserRosterId="ra"
         onClose={() => {}}
         onTradeAccepted={onTradeAccepted}
@@ -125,7 +126,7 @@ describe('answering an incoming pick offer', () => {
     fireEvent.click(button('draft-trade-accept-tp-1'))
 
     const note = await screen.findByTestId('draft-trade-answer-note')
-    expect(note.textContent).toBe('Accepted. You get 2.02 and Beta gets 4.01.')
+    expect(note.textContent).toBe('Accepted. You get 2.02 and Beta gets 4.03.')
     expect(note.getAttribute('role')).toBe('status')
     expect(sent).toEqual([{ url: '/api/leagues/L1/draft/trade-proposals/tp-1/respond', action: 'accept' }])
     expect(onTradeAccepted).toHaveBeenCalledWith(session)
@@ -222,10 +223,11 @@ describe('answering an incoming pick offer', () => {
 
     it('opens on the card with their trade filled in, and sends nothing yet', async () => {
       await openCounter()
-      expect(select('give').value).toBe('4.01')
+      // Named as on the board: Alpha's pick in round 4, a reversed round, is that round's third.
+      expect(select('give').value).toBe('4.03')
       expect(select('get').value).toBe('2.02')
       // Every pick each side still owns, the traded one included.
-      expect(values('give')).toEqual(['4.01', '5.01', '5.03'])
+      expect(values('give')).toEqual(['4.03', '5.01', '5.03'])
       expect(values('get')).toEqual(['2.02', '3.02'])
       expect(document.activeElement).toBe(select('give'))
       // The same trade back is not a counter.
@@ -292,7 +294,7 @@ describe('answering an incoming pick offer', () => {
       picks!.mine = [{ overall: 13, round: 5, slot: 1 }]
       await openCounter()
       expect(select('give').value).toBe('')
-      expect(screen.getByText("4.01 can't be traded anymore. Choose another pick.")).toBeTruthy()
+      expect(screen.getByText("4.03 can't be traded anymore. Choose another pick.")).toBeTruthy()
       expect(sendButton().disabled).toBe(true)
       fireEvent.change(select('give'), { target: { value: '5.01' } })
       expect(sendButton().disabled).toBe(false)
@@ -304,7 +306,7 @@ describe('answering an incoming pick offer', () => {
       expect(sendButton().disabled).toBe(true)
       picks = { mine: [{ overall: 12, round: 4, slot: 1 }], byRosterId: { rb: [{ overall: 5, round: 2, slot: 2 }] } }
       fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
-      await waitFor(() => expect(select('give').value).toBe('4.01'))
+      await waitFor(() => expect(select('give').value).toBe('4.03'))
     })
 
     it('one tap sends one counter, and every other answer is off meanwhile', async () => {

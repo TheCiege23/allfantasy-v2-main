@@ -88,8 +88,8 @@ type DraftTopBarProps = {
   leagueDraftSettingsHref?: string | null
   /** When set, the gear opens in-room draft settings (modal) instead of navigating away. Takes precedence over `leagueDraftSettingsHref`. */
   onOpenDraftRoomSettings?: () => void
-  /** From session.timer.pauseReason — distinguishes commissioner vs overnight virtual pause. */
-  timerPauseReason?: 'commissioner' | 'overnight_window' | null
+  /** From session.timer.pauseReason — a paused draft, the overnight window, or Soft pause (the clock alone). */
+  timerPauseReason?: 'commissioner' | 'overnight_window' | 'soft_pause' | null
   /** ISO UTC when overnight quiet window ends (session.timer.overnightResumeAt). */
   overnightResumeAtIso?: string | null
   /** Commissioner quiet hours; moves the shown due time past them, since the clock freezes then. */
@@ -518,6 +518,9 @@ export function DraftTopBar({
       ? liveRemaining
       : timerRemainingSeconds
 
+  /** Soft pause: the draft goes on, its clock does not. The time left reads amber with a pause mark. */
+  const clockStopped = timerStatus === 'paused' && timerPauseReason === 'soft_pause' && draftStatus !== 'paused'
+
   const timerDisplay =
     timerStatus === 'none' || (effectiveRemaining == null && timerStatus !== 'paused' && timerStatus !== 'expired')
       ? '-'
@@ -726,8 +729,13 @@ export function DraftTopBar({
             </span>
           ) : null}
           {/* Under 360px (a folded phone's cover) the icon's 28px goes to the team on the clock. */}
-          <Clock className="h-5 w-5 shrink-0 opacity-90 max-[359px]:hidden" />
+          {clockStopped ? (
+            <Pause className="h-5 w-5 shrink-0 opacity-90 max-[359px]:hidden" aria-hidden />
+          ) : (
+            <Clock className="h-5 w-5 shrink-0 opacity-90 max-[359px]:hidden" />
+          )}
           <span data-testid="draft-topbar-timer-value">{timerDisplay}</span>
+          {clockStopped ? <span className="sr-only">{t('draftRoom.topBar.clockStopped')}</span> : null}
           {dueLabel ? (
             // One grid cell holding both: the invisible placeholder sets the width before mount and
             // keeps it after, so the pill does not resize when the real time arrives.
@@ -762,7 +770,7 @@ export function DraftTopBar({
             ? 'animate-pulse border-rose-400/55 bg-gradient-to-br from-rose-500/30 to-amber-500/20 text-rose-50'
             : dangerLowTimer
               ? 'animate-pulse border-amber-400/45 bg-gradient-to-br from-amber-500/25 to-amber-600/15 text-amber-50'
-              : draftStatus === 'paused'
+              : draftStatus === 'paused' || clockStopped
                 ? 'border-amber-400/45 bg-gradient-to-br from-amber-500/20 to-amber-600/10 text-amber-50'
                 : 'border-cyan-400/40 bg-gradient-to-br from-cyan-500/22 to-violet-600/15 text-cyan-50'
       } ${isCriticalOnClock ? 'animate-[shake_0.5s_ease-in-out_infinite]' : ''} ${
@@ -774,6 +782,8 @@ export function DraftTopBar({
         ? t('draftRoom.topBarHint.clockResume')
         : draftStatus === 'paused'
           ? t('draftRoom.topBarHint.clockPaused')
+          : clockStopped
+          ? t('draftRoom.topBarHint.clockStopped')
           : criticalLowTimer
             ? t('draftRoom.topBarHint.clockUnder5')
             : urgentLowTimer
@@ -804,6 +814,7 @@ export function DraftTopBar({
         <div
           data-testid="draft-topbar-clock"
           data-paused={draftStatus === 'paused' ? 'true' : 'false'}
+          data-clock-stopped={clockStopped ? 'true' : undefined}
           data-urgent={urgentLowTimer ? 'true' : 'false'}
           title={pillTooltip}
           className={pillClassName}

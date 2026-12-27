@@ -13,13 +13,13 @@
 import { Loader2 } from 'lucide-react'
 import { DraftPickTradeGradeLine } from './DraftPickTradeGradeLine'
 import type { DraftPickTradeSuggestion } from './DraftPickTradePanel'
+import type { PickLabel } from './DraftPickTradePanelRoot'
 
 export type TradeForPickTarget = { round: number; slot: number; overall: number; ownerName: string | null }
 
-const label = (round: number, slot: number) => `${round}.${String(slot).padStart(2, '0')}`
-
 export function TradeForPickOffers({
   target,
+  pickLabel,
   offers,
   loading,
   emptyReason,
@@ -27,6 +27,7 @@ export function TradeForPickOffers({
   onUse,
 }: {
   target: TradeForPickTarget
+  pickLabel: PickLabel
   offers: DraftPickTradeSuggestion[]
   loading: boolean
   emptyReason: string | null
@@ -44,7 +45,7 @@ export function TradeForPickOffers({
       <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-cyan-200/70">Trade for this pick</p>
       <h3 id="trade-for-pick-heading" className="mt-1 text-lg font-bold text-white">
         {target.ownerName ? `${target.ownerName}'s ` : ''}
-        <span className="font-mono">{label(target.round, target.slot)}</span>
+        <span className="font-mono">{pickLabel(target.round, target.slot)}</span>
         <span className="ml-2 text-sm font-medium text-white/50">pick #{target.overall}</span>
       </h3>
       <p className="mt-1 text-[13px] text-white/55">
@@ -78,7 +79,7 @@ export function TradeForPickOffers({
                   }`}
                 >
                   <span className="text-sm text-white">
-                    Your <span className="font-mono font-bold">{label(o.giveRound, o.giveSlot)}</span>
+                    Your <span className="font-mono font-bold">{pickLabel(o.giveRound, o.giveSlot)}</span>
                   </span>
                   <span className="text-[12px] font-semibold text-white/70">
                     {g?.graded ? `You ${g.letter} · Them ${g.partnerLetter}` : 'Not graded'}

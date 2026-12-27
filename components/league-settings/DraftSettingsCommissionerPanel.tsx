@@ -4,7 +4,7 @@
  * components/league-settings/DraftSettingsCommissionerPanel.tsx
  * Commissioner Draft tab: schedule, draft type, pick clock (+ pace label), overnight auto-pause
  * (slow drafts only), CPU auto-pick, rounds (= draftable roster spots unless an AF Commissioner
- * overrides), draft order (Fill with CI, Randomize ×N), and the rookie order for dynasty-family
+ * overrides), draft order (Fill with CI, Randomize ×N, set by hand), and the rookie order for dynasty-family
  * leagues (plus the live order card, `LiveRookieOrderPanel`). Persists through /api/leagues/[leagueId]/draft/settings and
  * /api/leagues/[leagueId]/draft/randomize-order. Built for a 360–390px phone first.
  *
@@ -15,7 +15,7 @@
 import { getIntlLocale } from '@/lib/i18n/constants'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
-import { Calendar, Clock, Shuffle, Sparkles, Info, ChevronDown, Trophy, TrendingDown, X } from 'lucide-react'
+import { Calendar, Clock, ListOrdered, Shuffle, Sparkles, Info, ChevronDown, Trophy, TrendingDown, X } from 'lucide-react'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 import { SettingsSwitch } from '@/components/league-settings/SettingsSwitch'
 import { RookieLotteryBoard } from '@/components/draft/RookieLotteryBoard'
@@ -24,6 +24,8 @@ import { rookieLotteryPlan } from '@/lib/rookie-order/rookieBallLottery'
 import { lotteryTankCheck } from '@/lib/rookie-order/lotteryTankCheck'
 import { DraftDayKit } from '@/components/draft-day/DraftDayKit'
 import { LiveRookieOrderPanel } from '@/components/league-settings/LiveRookieOrderPanel'
+import { DraftOrderEditor } from '@/components/league-settings/DraftOrderEditor'
+import { draftOrderCanChange } from '@/lib/draft-order/manualDraftOrder'
 import {
   LEGACY_TIMER_SECONDS,
   RANDOMIZE_COUNT_OPTIONS,
@@ -176,6 +178,11 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
   // Draft order
   const [teams, setTeams] = useState<DraftTeamSlot[]>([])
   const [orderLocked, setOrderLocked] = useState(false)
+  const [runsOnSleeper, setRunsOnSleeper] = useState(false)
+  // Setting the order by hand: the editor takes the place of the list until it is saved or cancelled.
+  const [editingOrder, setEditingOrder] = useState(false)
+  const [orderError, setOrderError] = useState<string | null>(null)
+  const setByHandRef = useRef<HTMLButtonElement>(null)
   const [fillInfoOpen, setFillInfoOpen] = useState(false)
   const [randomizeCount, setRandomizeCount] = useState('1')
   // Team whose manager chose the count ('' = the commissioner). Credited in league chat.
@@ -249,6 +256,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
     if (local) { setDraftDate(local.date); setDraftTime(local.time) }
     if (Array.isArray(data.teams)) setTeams(data.teams)
     setOrderLocked(Boolean(data.draftOrderLocked))
+    setRunsOnSleeper(Boolean(data.draftRunsOnSleeper))
     const cr = data.computedRounds
     setComputedRounds(cr && typeof cr.rounds === 'number' ? { rounds: cr.rounds, spots: cr.draftedSpots ?? cr.rosterSpots, taxi: cr.taxi ?? null } : null)
     // A roster with no college spots has one draft whichever way the switch points, so there is no choice to show.
@@ -452,6 +460,31 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
     void runRandomize(hasSub ? Number(randomizeCount) || 1 : 1, hasSub ? chosenBy : '')
   }
 
+  const closeOrderEditor = useCallback(() => {
+    setEditingOrder(false); setOrderError(null)
+    // The button is back on the next frame; put the keyboard where it was.
+    requestAnimationFrame(() => setByHandRef.current?.focus({ preventScroll: true }))
+  }, [])
+
+  const saveOrderByHand = useCallback(async (teamIds: string[]) => {
+    setSaving(true); setOrderError(null); setShuffleLog([])
+    try {
+      const res = await fetch(`/api/leagues/${encodeURIComponent(leagueId)}/draft/order`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ teamIds }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) { setOrderError(d.error ?? t('lsEd.failedToSave')); return }
+      const byId = new Map(teams.map((x) => [x.teamId, x]))
+      let next = 0
+      setTeams(teams.map((x, i) => (x.isEmpty || !x.teamId ? x : { ...byId.get(teamIds[next++])!, position: i + 1 })))
+      closeOrderEditor()
+      flash(t(d.chatPosted === false && d.changed !== false ? 'lsEd.dr.hand.savedNoChat' : 'lsEd.dr.hand.saved'))
+    } catch { setOrderError(t('lsEd.requestFailed')) }
+    finally { setSaving(false) }
+  }, [leagueId, teams, closeOrderEditor, flash, t])
+
   // Fill empty seats with Chimmy Intelligence teams (POST /fill-empty-slots).
   const fillEmptySlotsWithCi = useCallback(async () => {
     setSaving(true); setError(null)
@@ -505,6 +538,8 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
   if (loading) return <div className="py-8 text-center text-sm text-white/50">{t('lsEd.dr.loading')}</div>
 
   const ro = !isCommissioner
+  // Why the order cannot change here, in the order that matters most to the commissioner; null when it can.
+  const orderFixed = runsOnSleeper ? 'lsEd.dr.hand.onSleeper' : !draftOrderCanChange(draftStatus) ? 'lsEd.dr.hand.started' : orderLocked ? 'lsEd.dr.v2.orderLocked' : null
   const shownTeams: DraftTeamSlot[] = replay
     ? replay.steps[replay.index]!.map((i, k) => ({ position: k + 1, ...replay.teams[i]!, isEmpty: false }))
     : teams
@@ -747,7 +782,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
       {/* ===== DRAFT ORDER ===== */}
       <section className="af-ls-card space-y-3">
         <p className="af-ls-eyebrow">{t('draft.draftOrder')}</p>
-        {isCommissioner && (
+        {isCommissioner && !editingOrder && (
           <div className="space-y-2">
             {/*
               * Each control asks for its room with a flex basis, not a min-width: the page's touch rule sets every button's
@@ -768,12 +803,19 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
                   <Info className="h-4 w-4" aria-hidden />
                 </button>
               </div>
-              <button type="button" onClick={onRandomizeClick} disabled={saving || orderLocked} style={{ minHeight: 44 }}
+              <button type="button" onClick={onRandomizeClick} disabled={saving || orderFixed != null} style={{ minHeight: 44 }}
                 className="flex min-w-0 flex-1 basis-40 items-center justify-center gap-1.5 rounded-lg bg-cyan-600/80 px-3 py-2 text-[13px] font-semibold text-white hover:bg-cyan-600 disabled:opacity-50 transition">
                 <Shuffle className="h-4 w-4 shrink-0" aria-hidden />
                 <span className="min-w-0 leading-tight">
                   {hasSub && Number(randomizeCount) > 1 ? fill(t('lsEd.dr.v2.randomizeNButton'), { n: randomizeCount }) : t('draft.randomize')}
                 </span>
+              </button>
+              <button type="button" ref={setByHandRef} data-testid="draft-order-by-hand"
+                onClick={() => { setNotice(null); setOrderError(null); setEditingOrder(true) }}
+                disabled={saving || orderFixed != null || teams.filter((x) => !x.isEmpty && x.teamId).length < 2} style={{ minHeight: 44 }}
+                className="flex min-w-0 flex-1 basis-40 items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-2 text-[13px] font-semibold text-white hover:bg-white/[0.08] disabled:opacity-50 transition">
+                <ListOrdered className="h-4 w-4 shrink-0" aria-hidden />
+                <span className="min-w-0 leading-tight">{t('lsEd.dr.hand.open')}</span>
               </button>
             </div>
             {fillInfoOpen && (
@@ -785,8 +827,8 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
                 </button>
               </div>
             )}
-            {orderLocked && <p className="text-[11px] text-amber-300/80">{t('lsEd.dr.v2.orderLocked')}</p>}
-            {hasSub && !orderLocked && (
+            {orderFixed && <p className="text-[12px] text-amber-300/80" data-testid="draft-order-fixed">{t(orderFixed)}</p>}
+            {hasSub && !orderFixed && (
               <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2" data-testid="draft-randomize-controls">
                 <div className="min-w-0">
                   <label htmlFor={ids.randomizeCount} className="mb-1 block text-[11px] font-semibold text-white/50">{t('lsEd.dr.v2.randomizeCount')}</label>
@@ -823,6 +865,9 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
           </div>
         )}
 
+        {editingOrder && isCommissioner ? (
+          <DraftOrderEditor rows={teams} saving={saving} error={orderError} onSave={saveOrderByHand} onCancel={closeOrderEditor} t={t} />
+        ) : (
         <ol className="min-w-0 space-y-0.5 rounded-xl border border-white/10 bg-white/[0.02] p-1.5" aria-busy={replay ? true : undefined}>
           {shownTeams.length > 0 ? (
             shownTeams.map((slot, idx) => (
@@ -853,6 +898,7 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
             <li className="px-2 py-4 text-center text-[12px] text-white/30">{t('lsEd.dr.noTeams')}</li>
           )}
         </ol>
+        )}
         {shuffleLog.length > 0 && (
           <div className="min-w-0 space-y-1" data-testid="draft-shuffle-log">
             <p id={ids.shuffleLog} className="text-[11px] font-semibold uppercase tracking-wide text-white/40">{t('lsEd.dr.v2.randomizeLog')}</p>

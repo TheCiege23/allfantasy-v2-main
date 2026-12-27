@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { DraftPickTradePanelRoot } from './DraftPickTradePanelRoot'
-import { formatPickLabel } from './formatPickLabel'
+import { pickName, type DraftOrderRules } from '@/lib/draft-order/pickOrder'
 import { useEntitlements } from '@/hooks/useEntitlements'
 import { readDraftPickTradeGrade } from './DraftPickTradeGradeLine'
 import type { DraftPickTradeGrade } from '@/lib/live-draft-engine/draftPickTradeGrade'
@@ -86,6 +86,8 @@ export type DraftPickTradePanelProps = {
   presentationVariant?: 'default' | 'redraft_snake'
   slotOrder: { slot: number; rosterId: string; displayName: string }[]
   teamCount: number
+  /** How this draft's rounds run. Required, so an offer can't name a pick differently from the board. */
+  draftOrder: Omit<DraftOrderRules, 'teamCount'>
   rounds: number
   currentUserRosterId: string | null
   onClose: () => void
@@ -117,6 +119,7 @@ export function DraftPickTradePanel({
   presentationVariant = 'default',
   slotOrder,
   teamCount,
+  draftOrder: { draftType, thirdRoundReversal, reversalRound },
   rounds,
   currentUserRosterId,
   onClose,
@@ -129,6 +132,10 @@ export function DraftPickTradePanel({
 }: DraftPickTradePanelProps) {
   const { canUse } = useEntitlements()
   const tradeAiPremium = canUse('pro_trade_ai')
+  const pickLabel = useCallback(
+    (round: number, slot: number) => pickName({ round, slot }, { teamCount, draftType, thirdRoundReversal, reversalRound }),
+    [teamCount, draftType, thirdRoundReversal, reversalRound],
+  )
   const [proposals, setProposals] = useState<ProposalSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [reviewId, setReviewId] = useState<string | null>(null)
@@ -433,13 +440,13 @@ export function DraftPickTradePanel({
       return answerOffer(offer, action, `/${encodeURIComponent(offer.id)}/respond`, { action }, (data) => {
         if (action === 'accept') {
           onTradeAccepted?.(data.session ?? undefined)
-          return `Accepted. You get ${formatPickLabel(offer.giveRound, offer.giveSlot)} and ${from} gets ${formatPickLabel(offer.receiveRound, offer.receiveSlot)}.`
+          return `Accepted. You get ${pickLabel(offer.giveRound, offer.giveSlot)} and ${from} gets ${pickLabel(offer.receiveRound, offer.receiveSlot)}.`
         }
         onOfferClosed?.()
         return `You rejected the offer from ${from}.`
       })
     },
-    [answerOffer, onTradeAccepted, onOfferClosed],
+    [answerOffer, onTradeAccepted, onOfferClosed, pickLabel],
   )
 
   /** A counter is a new offer that names the one it answers. The server sends it and closes theirs in one step. */
@@ -461,11 +468,11 @@ export function DraftPickTradePanel({
         },
         () => {
           onOfferClosed?.()
-          return `Counter sent to ${to}. You give ${formatPickLabel(give.round, give.slot)} and get ${formatPickLabel(get.round, get.slot)}.`
+          return `Counter sent to ${to}. You give ${pickLabel(give.round, give.slot)} and get ${pickLabel(get.round, get.slot)}.`
         },
       )
     },
-    [answerOffer, onOfferClosed],
+    [answerOffer, onOfferClosed, pickLabel],
   )
 
   const openCounter = useCallback((id: string | null) => {
@@ -727,6 +734,7 @@ export function DraftPickTradePanel({
   const offerHeader = targetPick ? (
     <TradeForPickOffers
       target={{ ...targetPick, ownerName: targetPartnerName }}
+      pickLabel={pickLabel}
       offers={targetOffers}
       loading={targetLoading}
       emptyReason={targetEmptyReason}
@@ -790,6 +798,7 @@ export function DraftPickTradePanel({
       handleCancelProposal={handleCancelProposal}
       rounds={rounds}
       teamCount={teamCount}
+      pickLabel={pickLabel}
       builderAnalysis={builderAnalysis}
       analyzeLoading={analyzeLoading}
       analyzeBuilder={analyzeBuilder}

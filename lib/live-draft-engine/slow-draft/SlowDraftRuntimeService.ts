@@ -312,6 +312,8 @@ export async function runSlowDraftAutomationTick(
         timerSeconds: session.timerSeconds,
         timerEndAt: session.timerEndAt,
         pausedRemainingSeconds: session.pausedRemainingSeconds,
+        overnightFrozenPickSeconds: session.overnightFrozenPickSeconds ?? null,
+        softPause: isSoftTimerEnabled(uiSettings),
       },
       now,
       pauseWindow
@@ -340,7 +342,7 @@ export async function runSlowDraftAutomationTick(
       current != null ? resolvePickOwner(current.round, current.slot, slotOrder, tradedPicks) : null
     const onClockRosterId = resolvedOwner?.rosterId ?? current?.rosterId ?? null
 
-    // Slice 3 — Soft timer ON suppresses the slow-draft tick autopick gate. Same canonical helper as
+    // Soft pause suppresses the slow-draft tick autopick gate. Same canonical helper as
     // processExpiredDraftPickForLeague. Pause/skip/notification side-effects below remain untouched.
     // An autopilot team, or a manager on "Auto-pick me", picks as soon as it is on the clock
     // (./instantAutopick.ts). Asked only when the clock has not already run out.

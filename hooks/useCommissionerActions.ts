@@ -108,6 +108,10 @@ export function useCommissionerActions({
         }
         if (action === 'reset_timer') {
           const sec = prev.timerSeconds ?? liveRemaining ?? null
+          // Soft pause: the clock goes back to full time and stays stopped.
+          if (prev.status === 'in_progress' && prev.timer?.pauseReason === 'soft_pause' && sec != null) {
+            return { ...prev, timer: { ...prev.timer, remainingSeconds: sec } } as DraftSessionSnapshot
+          }
           if (prev.status === 'in_progress' && sec != null && sec > 0) {
             const endAt = new Date(Date.now() + sec * 1000).toISOString()
             return {

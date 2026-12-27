@@ -21,6 +21,7 @@ import { getCanonicalDraftState } from '@/lib/draft/getCanonicalDraftState'
 import type { TradedPickRecord } from '@/lib/live-draft-engine/types'
 import { recordTradeSurfaceShadow } from '@/lib/decision-os/trade/surfaceShadow'
 import {
+  draftPickLabel,
   draftPickTradeGraderSource,
   reviewDraftPickSwap,
 } from '@/lib/live-draft-engine/draftPickTradeCanonicalReview'
@@ -181,7 +182,7 @@ export async function POST(
           {
             role: 'system',
             content:
-              'You analyze live fantasy draft pick trades (snake/redraft). Use only the JSON facts provided. If trade.leagueGrade is present it is THE AllFantasy grade for this trade and it is the verdict: explain it and never contradict it or call the trade better or worse than it says. If trade.gradeWithheld is present the trade is NOT graded: say why and never call it good, bad, fair or unfair. Return strict JSON: { "summary": string (2 short sentences), "confidence": number between 0 and 1 } reflecting how certain your wording is — not player predictions.',
+              'You analyze live fantasy draft pick trades (snake/redraft). Use only the JSON facts provided. Call each pick by its name field, exactly as given. If trade.leagueGrade is present it is THE AllFantasy grade for this trade and it is the verdict: explain it and never contradict it or call the trade better or worse than it says. If trade.gradeWithheld is present the trade is NOT graded: say why and never call it good, bad, fair or unfair. Return strict JSON: { "summary": string (2 short sentences), "confidence": number between 0 and 1 } reflecting how certain your wording is — not player predictions.',
           },
           {
             role: 'user',
@@ -196,23 +197,23 @@ export async function POST(
                 approximateNextOverall: picksMade + 1,
                 currentPick: currentPick
                   ? {
+                      name: draftPickLabel(draftSession, currentPick),
                       overall: currentPick.overall,
                       round: currentPick.round,
-                      slot: currentPick.slot,
                       onClockRosterId: currentPick.rosterId ?? null,
                     }
                   : null,
               },
               trade: {
                 youGive: {
+                  name: draftPickLabel(draftSession, { round: giveRound, slot: giveSlot }),
                   round: giveRound,
-                  slot: giveSlot,
                   overall: giveOverall,
                   ownerLabel: mySlotEntry?.displayName ?? 'You',
                 },
                 youReceive: {
+                  name: draftPickLabel(draftSession, { round: receiveRound, slot: receiveSlot }),
                   round: receiveRound,
-                  slot: receiveSlot,
                   overall: receiveOverall,
                   ownerLabel: partnerSlotEntry?.displayName ?? 'Partner',
                 },

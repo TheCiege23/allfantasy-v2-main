@@ -454,7 +454,7 @@ function DraftBoardInner({
         overall,
         round,
         slot: ownerSlot,
-        pickLabel: `${round}.${pickInRound}`,
+        pickLabel: `${round}.${String(pickInRound).padStart(2, '0')}`,
         playerName: existing?.playerName ?? lock?.playerName ?? null,
         position: existing?.position ?? lock?.position ?? null,
         team: existing?.team ?? lock?.team ?? null,

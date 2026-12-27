@@ -6,7 +6,7 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { getImportedTradeLedger } from '@/lib/trade-intel/importedTradeLedgerService'
 import { getCurrentUserRosterIdForLeague } from '@/lib/live-draft-engine/auth'
-import { draftPickTradeGraderSource, leagueGradeForDraftPickSwap } from '@/lib/live-draft-engine/draftPickTradeCanonicalReview'
+import { draftPickLabel, draftPickTradeGraderSource, leagueGradeForDraftPickSwap } from '@/lib/live-draft-engine/draftPickTradeCanonicalReview'
 import { getReconciledTradeGrades } from '@/lib/core-app/sleeperTradeHistory'
 import { createLeagueTradeGrader, gradeDeal } from '@/lib/decision-os/trade/leagueTradeGrader'
 import { gradeInputsFromRedraftAssets } from '@/lib/decision-os/trade/tradeGradeInputs'
@@ -161,7 +161,7 @@ export async function GET(req: NextRequest) {
         receiveRound: true, receiveSlot: true,
         session: {
           select: {
-            teamCount: true, draftType: true, thirdRoundReversal: true,
+            teamCount: true, draftType: true, thirdRoundReversal: true, reversalRound: true,
             draftModeLabel: true, playerPool: true, c2cConfig: true, startedAt: true, createdAt: true,
           },
         },
@@ -187,8 +187,8 @@ export async function GET(req: NextRequest) {
           title: `${p.proposerName || 'Proposer'} → ${p.receiverName || 'Receiver'}`,
           involvesYou: p.proposerRosterId === viewerRosterId || p.receiverRosterId === viewerRosterId,
           assets: [
-            `${p.proposerName || 'Proposer'} offers pick ${p.giveRound}.${String(p.giveSlot).padStart(2, '0')}`,
-            `${p.receiverName || 'Receiver'} offers pick ${p.receiveRound}.${String(p.receiveSlot).padStart(2, '0')}`,
+            `${p.proposerName || 'Proposer'} offers pick ${draftPickLabel(p.session, { round: p.giveRound, slot: p.giveSlot })}`,
+            `${p.receiverName || 'Receiver'} offers pick ${draftPickLabel(p.session, { round: p.receiveRound, slot: p.receiveSlot })}`,
           ],
           grade: grade.graded ? grade.letter : null,
           explanation: grade.graded

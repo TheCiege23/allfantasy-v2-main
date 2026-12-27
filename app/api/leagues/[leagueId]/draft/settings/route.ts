@@ -31,6 +31,7 @@ import { supportsIdpLeagueSport } from '@/lib/sport-scope'
 import { triggerDraftPoolPrewarmBackground } from '@/lib/draft-room/ensureDraftPoolReady'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
 import { hasAfCommissionerPlan } from '@/lib/entitlements/afCommissionerPlan'
+import { loadDraftOrderTeams } from '@/lib/draft-order/draftOrderTeams'
 import { readLeagueDraftPlaylist } from '@/lib/draft-room/draftPlaylistRead'
 import { getComputedDraftRounds } from '@/lib/draft/computedDraftRounds'
 import { markDraftRoundsManual } from '@/lib/draft/syncDraftRoundsToRoster'
@@ -70,44 +71,6 @@ function hasAfCommissionerSub(userId: string): Promise<boolean> {
 }
 
 const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/
-
-type DraftOrderTeamSlot = { position: number; teamId: string | null; teamName: string | null; ownerName: string | null; avatarUrl: string | null; isEmpty: boolean }
-
-/**
- * The draft order as the settings panel lists it: the saved `LeagueSettings.draftOrderSlots` when
- * present (names refreshed from the live team rows), else the current teams, then empty seats up to
- * the league size.
- */
-async function loadDraftOrderTeams(leagueId: string, savedSlots: unknown, leagueSize: number | null): Promise<DraftOrderTeamSlot[]> {
-  const teams = await prisma.leagueTeam.findMany({
-    where: { leagueId, ...CURRENT_TEAMS },
-    select: { id: true, teamName: true, ownerName: true, avatarUrl: true },
-    orderBy: { externalId: 'asc' },
-  })
-  const byId = new Map(teams.map((t) => [t.id, t]))
-  const out: DraftOrderTeamSlot[] = []
-  const used = new Set<string>()
-  if (Array.isArray(savedSlots)) {
-    const sorted = [...savedSlots]
-      .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
-      .sort((a, b) => Number(a.slot ?? 0) - Number(b.slot ?? 0))
-    for (const row of sorted) {
-      const ownerId = typeof row.ownerId === 'string' ? row.ownerId : null
-      const team = ownerId ? byId.get(ownerId) : undefined
-      if (team && !used.has(team.id)) {
-        used.add(team.id)
-        out.push({ position: out.length + 1, teamId: team.id, teamName: team.teamName ?? null, ownerName: team.ownerName ?? null, avatarUrl: team.avatarUrl ?? null, isEmpty: false })
-      }
-    }
-  }
-  for (const t of teams) {
-    if (used.has(t.id)) continue
-    out.push({ position: out.length + 1, teamId: t.id, teamName: t.teamName ?? null, ownerName: t.ownerName ?? null, avatarUrl: t.avatarUrl ?? null, isEmpty: false })
-  }
-  const size = typeof leagueSize === 'number' && leagueSize > 0 ? leagueSize : out.length
-  while (out.length < size) out.push({ position: out.length + 1, teamId: null, teamName: null, ownerName: null, avatarUrl: null, isEmpty: true })
-  return out
-}
 
 export async function GET(
   _req: NextRequest,
@@ -163,7 +126,7 @@ export async function GET(
         },
       }),
       prisma.league.findUnique({ where: { id: leagueId }, select: { leagueSize: true } }),
-      prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER, select: { status: true } }),
+      prisma.draftSession.findFirst({ where: { leagueId }, orderBy: CURRENT_DRAFT_SESSION_ORDER, select: { status: true, slotOrder: true, sleeperDraftId: true } }),
       getComputedDraftRounds(leagueId).catch(() => null),
       commissioner ? hasAfCommissionerSub(userId) : Promise.resolve(false),
       // The commissioner's draft playlist rides on this poll so a change reaches every member's room (2026-11-17).
@@ -172,7 +135,7 @@ export async function GET(
       // Devy / C2C before the startup draft: two drafts or one, and how long each choice is. No other league reads anything here.
       variant.sessionVariant?.startupDraftMode ? loadStartupDraftChoice(leagueId).catch(() => null) : null,
     ])
-    const teams = await loadDraftOrderTeams(leagueId, lsRow?.draftOrderSlots ?? null, leagueMeta?.leagueSize ?? null).catch(() => [])
+    const teams = await loadDraftOrderTeams(leagueId, lsRow?.draftOrderSlots ?? null, leagueMeta?.leagueSize ?? null, draftSessionStatus).catch(() => [])
 
     let orphanStatus: { orphanRosterIds: string[]; recentActions: Array<{ action: string; createdAt: string; reason: string | null }> } | null = null
     let commissionerAiDraft: ReturnType<typeof buildApiResponse> | null = null
@@ -272,6 +235,8 @@ export async function GET(
       slowDraftPauseTo: lsRow?.slowPauseUntil ?? variant.draftUISettings.slowDraftPauseWindow?.end ?? null,
       cpuAutoPickEnabled: lsRow?.cpuAutoPick ?? (variant.config?.autopick_behavior !== 'skip'),
       draftOrderLocked: lsRow?.draftOrderLocked ?? false,
+      // A draft that runs on Sleeper takes its order from there; the screen says so instead of offering to change it.
+      draftRunsOnSleeper: Boolean(draftSessionStatus?.sleeperDraftId),
       computedRounds,
       startupDrafts,
       hasAfCommissionerSub: viewerHasSub,
@@ -520,6 +485,16 @@ export async function PATCH(
     // hours, so "Overnight pause" chosen there saved, showed as on, and the clock ran all night.
     const saved = (await currentVariant()).draftUISettings
     const wasOvernight = saved.timerMode === 'overnight_pause'
+    // An auction runs on bid clocks, which Soft pause does not reach. Refused rather than saved as on and ignored.
+    if (uiPatch.timerMode === 'soft_pause' && saved.timerMode !== 'soft_pause') {
+      const type = String(configPatch.draft_type ?? (await currentVariant()).config?.draft_type ?? '').toLowerCase()
+      if (type === 'auction') {
+        return NextResponse.json(
+          { error: 'Soft pause is for snake and linear drafts. To stop an auction, use Pause draft.', code: 'SOFT_PAUSE_NOT_FOR_AUCTION' },
+          { status: 400 },
+        )
+      }
+    }
     if (uiPatch.timerMode === 'overnight_pause') {
       const effectiveTimer =
         typeof configPatch.timer_seconds === 'number'
@@ -847,6 +822,16 @@ export async function PATCH(
       ...(hasSessionVariant ? { sessionVariant: sessionVariantPatch as any } : {}),
       ...(hasSessionFlags ? { sessionFlags: sessionFlagsPatch as any } : {}),
     })
+    // Soft pause stops the clock now, and leaving it starts the clock now, with the seconds it had left. Every room's
+    // next poll does the same; this is so the commissioner does not watch it tick on after the save.
+    if (uiPatch.timerMode !== undefined) {
+      try {
+        const { reconcileOvernightDraftTimerForLeague } = await import('@/lib/live-draft-engine/DraftSessionService')
+        await reconcileOvernightDraftTimerForLeague(leagueId)
+      } catch (e) {
+        console.warn('[draft/settings PATCH] pick clock', e instanceof Error ? e.message : 'unknown error')
+      }
+    }
     if (draftTimeToNotify) {
       const { notifyDraftTimeSet } = await import('@/lib/draft-notifications')
       await notifyDraftTimeSet(leagueId, draftTimeToNotify).catch((e) => console.error('[draft/settings] time notification failed', e))

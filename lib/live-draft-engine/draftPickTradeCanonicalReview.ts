@@ -22,6 +22,7 @@
  */
 
 import { createLeagueTradeGrader, gradeDeal, type LeagueTradeGrader } from '@/lib/decision-os/trade/leagueTradeGrader'
+import { pickName } from '@/lib/draft-order/pickOrder'
 import { ANNUAL_C2C_DRAFT, annualC2CDraftSeason } from './annualC2CDraft'
 import { resolveOverallForRoundSlot } from './draftPickTradeInventory'
 import { loadLiveDraftBoard } from './draftBoardProjection'
@@ -222,16 +223,17 @@ async function leagueGradeForBoardPickSwap(
   }
 }
 
-export function draftPickLabel(pick: DraftPickRef): string {
-  return `${pick.round}.${String(pick.slot).padStart(2, '0')}`
+/** The pick as the draft board names it. */
+export function draftPickLabel(session: DraftPickSwapSession, pick: DraftPickRef): string {
+  return pickName(pick, { ...session, draftType: draftTypeOf(session) })
 }
 
 /** The draft-position move — a fact about the board, never a verdict. */
 export function draftPositionFact(session: DraftPickSwapSession, swap: DraftPickSwap): string {
   const g = draftPickOverall(session, swap.give)
   const r = draftPickOverall(session, swap.get)
-  const gl = draftPickLabel(swap.give)
-  const rl = draftPickLabel(swap.get)
+  const gl = draftPickLabel(session, swap.give)
+  const rl = draftPickLabel(session, swap.get)
   if (g == null || r == null) return `You send ${gl} and get ${rl}.`
   if (r === g) return `You send ${gl} (#${g}) and get ${rl} (#${r}).`
   const n = Math.abs(r - g)

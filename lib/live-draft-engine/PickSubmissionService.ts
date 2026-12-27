@@ -15,6 +15,7 @@ import { recordArchiveEvent, json } from '@/lib/draft-archive/events'
 import { prisma } from '@/lib/prisma'
 import { assertDraftSessionBelongsToLeague } from '@/lib/engine-testing/hardening/engineInvariants'
 import { logEngineInvariantOptional } from '@/lib/engine-testing/runtime/invariantRuntime'
+import { formatPickLabel } from './DraftOrderService'
 import { computeTimerEndAt } from './DraftTimerService'
 import { absentClockSeconds, normalizeAbsentManagerRule } from '@/lib/draft-day/absentManager'
 import { ANNUAL_C2C_DRAFT, annualC2CDraftSeason } from './annualC2CDraft'
@@ -835,7 +836,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
     })
   }
 
-  const pickLabel = `${round}.${slot.toString().padStart(2, '0')}`
+  const pickLabel = formatPickLabel(pick.overall, session.teamCount)
 
   // Trend detection signals are best-effort and should never block draft picks.
   try {
@@ -1017,7 +1018,7 @@ async function _submitPickCore(input: SubmitPickInput): Promise<SubmitPickResult
         overall: pick.overall,
         pickLabel,
         round: pick.round ?? round,
-        roundSlot: pick.slot ?? slot,
+        roundSlot: ((pick.overall - 1) % session.teamCount) + 1,
         playerId: pick.playerId ?? input.playerId ?? null,
         nflTeam: pick.team ?? input.team ?? null,
         // D.6.3 — pick chat card metadata (forwarded to LeagueChatMessage.metadata).

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import type { DraftUISettings, TimerMode } from '@/lib/draft-defaults/DraftUISettingsResolver'
 import { CUSTOM_TIMER_MAX_SECONDS } from '@/lib/draft/draftSettingsPolicy'
+import { timerModeChoices, timerModeHelp } from '@/lib/draft-room/timerModeHelp'
 import { DraftInventorySettings } from './DraftInventorySettings'
 import { DEFAULT_TRADE_RULES } from '@/lib/commissioner-ai-draft-manager/types'
 import { DraftImportFlow } from './DraftImportFlow'
@@ -28,13 +29,6 @@ import { TimerPresetSelect } from '@/components/draft/TimerPresetSelect'
 import { DRAFT_ROOM } from '@/lib/analytics/eventNames'
 import { sendProductAnalyticsBeacon } from '@/lib/analytics/client'
 import { draftAiSaveMessage, type ChimmySeasonResult } from '@/lib/commissioner-ai-draft-manager/chimmySeason'
-
-const TIMER_MODE_OPTIONS: Array<{ value: TimerMode; label: string }> = [
-  { value: 'per_pick', label: 'Per pick' },
-  { value: 'soft_pause', label: 'Soft pause' },
-  { value: 'overnight_pause', label: 'Overnight pause' },
-  { value: 'none', label: 'No timer' },
-]
 
 export type CommissionerControlCenterModalProps = {
   onInventorySaved?: () => void
@@ -1053,7 +1047,7 @@ export function CommissionerControlCenterModal({
               />
               <ControlRow
                 label="Timer mode"
-                helper="Per pick: every pick has a clock. Soft or overnight pause: the clock stops overnight. No timer: picks wait."
+                helper={timerModeHelp(isAuctionDraft)}
               >
                 <select
                   value={ui.timerMode ?? 'per_pick'}
@@ -1062,7 +1056,7 @@ export function CommissionerControlCenterModal({
                   onChange={(event) => handleTimerModeChange(event.target.value as TimerMode)}
                   className={`${selectClass} sm:w-44`}
                 >
-                  {TIMER_MODE_OPTIONS.map((option) => (
+                  {timerModeChoices(isAuctionDraft, ui.timerMode).map((option) => (
                     <option key={option.value} value={option.value}>
                       {option.label}
                     </option>

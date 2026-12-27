@@ -1599,8 +1599,8 @@ test.describe('@draft-room click audit', () => {
     }
 
     await desktop.getByTestId('draft-board-round-selector').selectOption('2')
-    // Overall 8 is an empty slot in the mock (no traded-pick chip); UI shows compact pick label (e.g. 2.4).
-    await expect(desktop.getByTestId('draft-board-cell-8')).toContainText(/2\.4|Alpha/)
+    // Overall 8 is an empty slot in the mock (no traded-pick chip); the cell prints the pick's name, as offers do (2.04).
+    await expect(desktop.getByTestId('draft-board-cell-8')).toContainText(/2\.04|Alpha/)
 
     await openDraftTradesPanel(page)
     const tradeOfferToggle = page.getByTestId('draft-trade-offer-toggle')
@@ -1637,12 +1637,13 @@ test.describe('@draft-room click audit', () => {
     // Counter opens their trade already filled in; sending it is a new offer that names theirs.
     await page.getByTestId('draft-trade-counter-tp-2').click()
     const counterGive = page.getByTestId('draft-trade-counter-give-tp-2')
-    await expect(counterGive).toHaveValue('4.02')
-    await expect(page.getByTestId('draft-trade-counter-get-tp-2')).toHaveValue('2.03')
+    // Named by place in the round, like the board: 4 teams, and rounds 2 and 4 of a snake run back.
+    await expect(counterGive).toHaveValue('4.03')
+    await expect(page.getByTestId('draft-trade-counter-get-tp-2')).toHaveValue('2.02')
     await expect(page.getByTestId('draft-trade-counter-send-tp-2')).toBeDisabled()
     await counterGive.selectOption('3.02')
     await page.getByTestId('draft-trade-counter-send-tp-2').click()
-    await expect(page.getByTestId('draft-trade-answer-note')).toContainText('Counter sent to Gamma. You give 3.02 and get 2.03.')
+    await expect(page.getByTestId('draft-trade-answer-note')).toContainText('Counter sent to Gamma. You give 3.02 and get 2.02.')
     expect(mocks.getTradeOfferRequests()).toContainEqual(
       expect.objectContaining({ counterForProposalId: 'tp-2', receiverRosterId: 'roster-3', giveRound: 3, receiveRound: 2 }),
     )

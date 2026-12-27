@@ -73,7 +73,8 @@ export function pickClockLines(input: PickClockInput): string[] {
   const left = secondsLeftOnPick(input)
   if (left == null) {
     if (input.status === 'in_progress' && input.overnightFrozenPickSeconds != null && input.overnightFrozenPickSeconds > 0) {
-      lines.push(`PICK CLOCK: frozen for the league's overnight window; ${formatDuration(input.overnightFrozenPickSeconds)} will be left on the pick when it resumes${perPick}.`)
+      // Stopped by the overnight window or by the commissioner's Soft pause: the stored seconds are the same for both.
+      lines.push(`PICK CLOCK: stopped for now (the league's overnight window, or the commissioner's Soft pause); ${formatDuration(input.overnightFrozenPickSeconds)} will be left on the pick when it starts again${perPick}.`)
     }
     return lines
   }

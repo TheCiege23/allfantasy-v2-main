@@ -7,7 +7,7 @@ import {
   snapshotDraftCountdownSeconds,
 } from '@/lib/draft/computeDraftCountdownSeconds'
 
-type DraftCountdownPauseReason = 'commissioner' | 'overnight_window' | null | undefined
+type DraftCountdownPauseReason = 'commissioner' | 'overnight_window' | 'soft_pause' | null | undefined
 
 type UseDraftCountdownOpts = {
   pauseReason?: DraftCountdownPauseReason

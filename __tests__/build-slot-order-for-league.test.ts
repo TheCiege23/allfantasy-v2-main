@@ -147,6 +147,27 @@ describe('buildSlotOrderForLeague (Slice 5: commissioner in slot 1)', () => {
     ])
   })
 
+  /** 2026-12-27: a saved order counted only once it filled every seat, so a league still missing a team lost it. */
+  it('keeps the saved order for the teams that are in, with the open seats after them', async () => {
+    hm.leagueFindUnique.mockResolvedValue(
+      league({
+        teamCount: 4,
+        rosters: [{ id: 'r-1' }, { id: 'r-2' }, { id: 'r-3' }],
+        teams: [
+          { id: 't-1', externalId: 'r-1', ownerName: 'One' },
+          { id: 't-2', externalId: 'r-2', ownerName: 'Two' },
+          { id: 't-3', externalId: 'r-3', ownerName: 'Three' },
+        ],
+        // Team Three joined after the order was set: it has no saved place yet.
+        leagueSettings: { draftOrderSlots: [{ slot: 1, ownerId: 't-2', ownerName: 'Two' }, { slot: 2, ownerId: 't-1', ownerName: 'One' }] },
+      }),
+    )
+    const { buildSlotOrderForLeague } = await import('@/lib/live-draft-engine/DraftSessionService')
+    const slotOrder = await buildSlotOrderForLeague('league-1')
+    expect(slotOrder.map((s) => s.rosterId)).toEqual(['r-2', 'r-1', 'r-3', 'placeholder-4'])
+    expect(slotOrder.map((s) => s.slot)).toEqual([1, 2, 3, 4])
+  })
+
   /** A slot's id must be a ROSTER id — the pick authority checks `Roster.id`, never a team id. */
   it('never seats a team id, even when a league has more teams than rosters', async () => {
     hm.leagueFindUnique.mockResolvedValue(

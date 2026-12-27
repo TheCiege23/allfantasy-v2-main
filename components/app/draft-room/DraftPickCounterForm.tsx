@@ -3,13 +3,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import type { InventoryPick, ProposalSummary } from './DraftPickTradePanel'
-import { formatPickLabel } from './formatPickLabel'
+import type { PickLabel } from './DraftPickTradePanelRoot'
 
 const SELECT =
   'mt-1.5 min-h-[48px] w-full rounded-xl border border-white/[0.18] bg-[#0b1524] px-3 font-mono text-[16px] font-bold text-white outline-none transition ' +
   'focus:border-cyan-400/60 focus:ring-2 focus:ring-cyan-400/30 disabled:cursor-not-allowed disabled:opacity-60'
-
-const labelOf = (pick: { round: number; slot: number }) => formatPickLabel(pick.round, pick.slot)
 
 /**
  * Countering an offer: the trade they offered, already filled in, with both picks open to change. Nothing is
@@ -17,6 +15,7 @@ const labelOf = (pick: { round: number; slot: number }) => formatPickLabel(pick.
  */
 export function DraftPickCounterForm(props: {
   offer: ProposalSummary
+  pickLabel: PickLabel
   from: string
   /** Picks each side still owns, or null when they have not loaded. */
   mine: InventoryPick[] | null
@@ -30,9 +29,10 @@ export function DraftPickCounterForm(props: {
   onCancel: () => void
   onReload: () => void
 }) {
-  const { offer, from, mine, theirs, loading, sending, off, error, onSend, onCancel, onReload } = props
-  const theyWant = formatPickLabel(offer.receiveRound, offer.receiveSlot)
-  const theyOffer = formatPickLabel(offer.giveRound, offer.giveSlot)
+  const { offer, pickLabel, from, mine, theirs, loading, sending, off, error, onSend, onCancel, onReload } = props
+  const labelOf = (pick: { round: number; slot: number }) => pickLabel(pick.round, pick.slot)
+  const theyWant = pickLabel(offer.receiveRound, offer.receiveSlot)
+  const theyOffer = pickLabel(offer.giveRound, offer.giveSlot)
   const [giveLabel, setGiveLabel] = useState(theyWant)
   const [getLabel, setGetLabel] = useState(theyOffer)
   const form = useRef<HTMLFormElement>(null)

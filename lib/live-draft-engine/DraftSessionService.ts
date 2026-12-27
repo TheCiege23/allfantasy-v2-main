@@ -132,9 +132,8 @@ export function computeEffectivePickTimerSeconds(
     (configuredBase != null ? Math.max(3600, configuredBase) : null)
 
   let timerSeconds: number | null =
-    uiSettings.timerMode === 'soft_pause' || uiSettings.timerMode === 'overnight_pause'
-      ? slowTimerSeconds
-      : configuredBase
+    // Soft pause stops the clock; it does not change its length.
+    uiSettings.timerMode === 'overnight_pause' ? slowTimerSeconds : configuredBase
 
   if (leagueSettings) {
     timerSeconds = pickTimerSecondsFromLeagueSettings(
@@ -150,7 +149,9 @@ export function computeEffectivePickTimerSeconds(
 }
 
 /**
- * Reconcile overnight freeze: persist frozen pick seconds while inside the window; restore timerEndAt after exit.
+ * Reconcile a stopped clock: persist frozen pick seconds while inside the overnight window or while Soft pause is
+ * on; restore timerEndAt after. The room's snapshot runs this on every read, so the clock a pick just armed is
+ * frozen again within a second.
  */
 export async function reconcileOvernightDraftTimerForLeague(leagueId: string, now: Date = new Date()): Promise<void> {
   if (await isSeasonTournamentDraft(leagueId)) return
@@ -166,9 +167,15 @@ export async function reconcileOvernightDraftTimerForLeague(leagueId: string, no
       ? ui.slowDraftPauseWindow
       : null
 
-  // One rule for all three cases (no window any more, outside it, inside it): resolveOvernightClockWrite.
+  /*
+   * 🛑 SOFT PAUSE NEVER STOPPED THE CLOCK (2026-12-27). It only kept an expired clock from auto-picking, so the
+   * room counted down to 0:00 and sat there reading "expired" at a manager who had been told the draft was paused.
+   * It freezes now, exactly as the overnight window does: resolveOvernightClockWrite is the one rule for both.
+   */
+  const softPause = ui.timerMode === 'soft_pause'
   const write = resolveOvernightClockWrite({
-    insideWindow: window ? isInsidePauseWindow(now, window) : false,
+    clockStopped: softPause || (window ? isInsidePauseWindow(now, window) : false),
+    noTimer: ui.timerMode === 'none',
     frozenSeconds: session.overnightFrozenPickSeconds,
     timerEndAt: session.timerEndAt,
     now,
@@ -178,7 +185,7 @@ export async function reconcileOvernightDraftTimerForLeague(leagueId: string, no
       overnightFrozenPickSeconds: write.overnightFrozenPickSeconds,
       timerEndAt: write.timerEndAt,
       version: { increment: 1 },
-  }, write.event, { overnight: true })
+  }, write.event, softPause ? { softPause: true } : { overnight: true })
 }
 
 function isCompleteSlotOrder(order: unknown, teamCount: number): boolean {
@@ -229,8 +236,13 @@ export async function buildSlotOrderForLeague(leagueId: string): Promise<SlotOrd
   for (const entry of league.leagueEntrySlots ?? []) {
     if (entry.rosterId) seatOf.set(entry.rosterId, entry.slotNumber)
   }
+  const fromSettings = ls ? draftOrderSlotsToSlotOrder(ls.draftOrderSlots, teamCount, resolveRosterId) : []
+  // The commissioner's saved order first, set by hand or drawn. It used to count only when it filled every seat, so in
+  // a league still missing a team it was saved, shown on the settings screen, and then replaced by the seat order.
+  const savedSlotOf = new Map(fromSettings.map((s) => [s.rosterId, s.slot]))
+  const place = (of: ReadonlyMap<string, number>, rosterId: string) => of.get(rosterId) ?? Number.MAX_SAFE_INTEGER
   const rosters = [...(league.rosters ?? [])].sort(
-    (a, b) => (seatOf.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (seatOf.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+    (a, b) => place(savedSlotOf, a.id) - place(savedSlotOf, b.id) || place(seatOf, a.id) - place(seatOf, b.id),
   )
   const labelFor = (rosterId: string, index: number) => {
     const team = teamForRoster.get(rosterId)
@@ -271,12 +283,9 @@ export async function buildSlotOrderForLeague(leagueId: string): Promise<SlotOrd
   }
 
   let manualSlotOrderApplied = false
-  if (ls) {
-    const fromSettings = draftOrderSlotsToSlotOrder(ls.draftOrderSlots, teamCount, resolveRosterId)
-    if (fromSettings.length >= teamCount && isCompleteSlotOrder(fromSettings, teamCount)) {
-      slotOrder = fromSettings as SlotOrderEntry[]
-      manualSlotOrderApplied = true
-    }
+  if (fromSettings.length >= teamCount && isCompleteSlotOrder(fromSettings, teamCount)) {
+    slotOrder = fromSettings as SlotOrderEntry[]
+    manualSlotOrderApplied = true
   }
 
   // Auto rookie-draft order (worst-to-first / reverse-max-PF), when a
@@ -558,6 +567,8 @@ export async function buildSessionSnapshot(
       timerEndAt: session.timerEndAt,
       pausedRemainingSeconds: session.pausedRemainingSeconds,
       overnightFrozenPickSeconds: session.overnightFrozenPickSeconds ?? null,
+      // An auction's clock is a bid clock and the reconciler leaves it alone, so it is never shown as stopped.
+      softPause: uiSettings.timerMode === 'soft_pause' && session.draftType !== 'auction',
     },
     now,
     pauseWindow
@@ -1226,6 +1237,8 @@ export async function setTimerSeconds(
       // Live (in_progress) — restart the current pick's countdown immediately, at this round's clock.
       data.timerEndAt = new Date(Date.now() + ((await clockForCurrentPick(session, sec)) ?? sec) * 1000)
       data.pausedRemainingSeconds = null
+      // A clock that is stopped (Soft pause, overnight) held the OLD length; the reconciler freezes the new one.
+      data.overnightFrozenPickSeconds = null
       if (
         session.draftType === 'auction' &&
         session.auctionState &&
@@ -1257,7 +1270,7 @@ async function persistPickTimerToLeague(leagueId: string, seconds: number): Prom
     const { preset, customSeconds } = classifySeconds(seconds)
     await prisma.leagueSettings.updateMany({ where: { leagueId }, data: { pickTimerPreset: preset, pickTimerCustomValue: customSeconds } })
     const ui = await getDraftUISettingsForLeague(leagueId)
-    const slow = ui.timerMode === 'soft_pause' || ui.timerMode === 'overnight_pause'
+    const slow = ui.timerMode === 'overnight_pause'
     const { updateDraftConfigForLeague } = await import('@/lib/draft-defaults/DraftVariantSettingsHub')
     await updateDraftConfigForLeague(leagueId, { timer_seconds: seconds, ...(slow && seconds >= 300 ? { slow_timer_seconds: seconds } : {}) })
   } catch (error) {

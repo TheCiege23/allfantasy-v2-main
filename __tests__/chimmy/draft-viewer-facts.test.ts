@@ -59,9 +59,9 @@ describe('the pick clock', () => {
       .toBe('PICK CLOCK: 3h 2m left on this pick (8h per pick — a slow draft).')
   })
 
-  it('reports a paused clock, the overnight freeze, and a run-out clock without inventing a deadline', () => {
+  it('reports a paused clock, a clock stopped overnight or by Soft pause, and a run-out clock without inventing a deadline', () => {
     expect(pickClockLines({ ...base, status: 'paused', timerEndAt: null, pausedRemainingSeconds: 40, viewerOnClock: true })).toEqual(['PICK CLOCK: stopped while paused, with 40s left on the pick (1m 30s per pick).'])
-    expect(pickClockLines({ ...base, timerEndAt: null, overnightFrozenPickSeconds: 5400, viewerOnClock: false })[0]).toMatch(/frozen for the league's overnight window; 1h 30m will be left/)
+    expect(pickClockLines({ ...base, timerEndAt: null, overnightFrozenPickSeconds: 5400, viewerOnClock: false })[0]).toMatch(/stopped for now \(the league's overnight window, or the commissioner's Soft pause\); 1h 30m will be left/)
     expect(pickClockLines({ ...base, timerEndAt: inSeconds(-30), viewerOnClock: true })[0]).toBe('PICK CLOCK: time has run out on this pick (1m 30s per pick).')
     expect(pickClockLines({ ...base, timerEndAt: null, viewerOnClock: true })).toEqual([])
   })

@@ -16,6 +16,7 @@ vi.mock('@/hooks/useEntitlements', () => ({ useEntitlements: () => ({ canUse: ()
 import { DraftBoard } from '@/components/app/draft-room/DraftBoard'
 import { DraftPickTradePanel } from '@/components/app/draft-room/DraftPickTradePanel'
 import type { DraftPickSnapshot, SlotOrderEntry } from '@/lib/live-draft-engine/types'
+import { pickName } from '@/lib/draft-order/pickOrder'
 
 const slotOrder: SlotOrderEntry[] = [
   { slot: 1, rosterId: 'ra', displayName: 'Alpha' },
@@ -61,6 +62,16 @@ describe('the board', () => {
     expect(spy).toHaveBeenCalledWith({ round: 2, slot: 2, overall: 5, ownerRosterId: 'rb' })
   })
 
+  it('prints every pick with the exact name an offer gives it, in both directions of the snake', () => {
+    renderBoard(() => {})
+    const order: Array<[round: number, slot: number]> = [[1, 1], [1, 2], [1, 3], [2, 3], [2, 2], [2, 1]]
+    const names = order.map(([round, slot]) => pickName({ round, slot }, { teamCount: 3, draftType: 'snake' }))
+    expect(names).toEqual(['1.01', '1.02', '1.03', '2.01', '2.02', '2.03'])
+    for (const name of names) expect(screen.getAllByText(name).length).toBeGreaterThan(0)
+    // Gamma, slot 3, opens round 2.
+    expect(screen.getByTestId('draft-board-cell-trade-for-pick-4').getAttribute('aria-label')).toBe('Trade for this pick (2.01, pick 4)')
+  })
+
   it('without the caller’s go-ahead (fast draft, auction, trades off) no tile carries it', () => {
     renderBoard(undefined)
     expect(document.querySelector('[data-testid^="draft-board-cell-trade-for-pick-"]')).toBeNull()
@@ -101,6 +112,7 @@ describe('the composer, opened for their pick', () => {
         slotOrder={slotOrder}
         teamCount={3}
         rounds={3}
+        draftOrder={{ draftType: 'snake' }}
         currentUserRosterId="ra"
         onClose={() => {}}
         tradePanelGeneration={1}

@@ -60,3 +60,34 @@ describe('mergeDraftSessionSnapshot — viewerAutopick', () => {
     expect(mergeDraftSessionSnapshot(prev, session({ ...moved, viewerAutopick: undefined }))!.viewerAutopick).toEqual(on)
   })
 })
+
+/**
+ * Soft pause (2026-12-27). The server answers "stopped, 47 seconds left, no deadline". The room took "no deadline" for
+ * a missing clock, put the old one back, and went on counting down.
+ */
+describe('mergeDraftSessionSnapshot — a clock the commissioner stopped', () => {
+  const deadline = '2026-01-01T00:01:00.000Z'
+  const running = { timerEndAt: deadline, timer: { status: 'running' as const, remainingSeconds: 47, timerEndAt: deadline } }
+  const stopped = { timerEndAt: null, version: 2, updatedAt: '2026-01-01T00:00:10Z', timer: { status: 'paused' as const, remainingSeconds: 47, timerEndAt: null, pauseReason: 'soft_pause' as const } }
+
+  it('replaces the running clock, and the old deadline does not come back', () => {
+    const merged = mergeDraftSessionSnapshot(session(running), session(stopped))!
+    expect(merged.timerEndAt).toBeNull()
+    expect(merged.timer).toMatchObject({ status: 'paused', remainingSeconds: 47, pauseReason: 'soft_pause' })
+    // Nor on the poll after it, which brings nothing new.
+    const again = mergeDraftSessionSnapshot(merged, session(stopped))!
+    expect(again.timerEndAt).toBeNull()
+    expect(again.timer?.status).toBe('paused')
+  })
+
+  it('starts again when the server sends a deadline', () => {
+    const merged = mergeDraftSessionSnapshot(session(stopped), session({ ...running, version: 3, updatedAt: '2026-01-01T00:00:20Z' }))!
+    expect(merged.timer?.status).toBe('running')
+    expect(merged.timerEndAt).toBe(deadline)
+  })
+
+  it('[control] a snapshot with no clock at all still keeps the one the room has', () => {
+    const merged = mergeDraftSessionSnapshot(session(running), session({ version: 2, updatedAt: '2026-01-01T00:00:10Z', timerEndAt: null, timer: { status: 'none', remainingSeconds: null, timerEndAt: null } }))!
+    expect(merged.timerEndAt).toBe(deadline)
+  })
+})

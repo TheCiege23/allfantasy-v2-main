@@ -187,10 +187,6 @@ function highlightClass(tone: PickHighlightTone | undefined): string {
   return ''
 }
 
-function compactPickLabel(value: string): string {
-  return value.replace(/\.0(?=\d$)/, '.')
-}
-
 function StatusBadge({
   label,
   className,
@@ -301,13 +297,11 @@ function DraftBoardCellInner({
    * position colour; the trade tint only ever colours EMPTY cells.
    */
   const viaOwner = !isEmpty ? pick.tradedPickMeta?.previousOwnerName?.trim() || null : null
-  const compactLabel = compactPickLabel(pick.pickLabel)
-
   const ariaLabel = isEmpty
-    ? `Draft pick ${compactLabel}, empty slot`
+    ? `Draft pick ${pick.pickLabel}, empty slot`
     : isKept
-      ? `${pick.isViewerKeeper ? 'Your kept player' : 'Kept player'} ${pick.playerName ?? ''}, ${pick.position ?? ''}, ${pick.team ?? ''}, uses pick ${compactLabel}`
-      : `${pick.playerName ?? 'Player'}, ${pick.position ?? ''}, ${pick.team ?? ''}, pick ${compactLabel}`
+      ? `${pick.isViewerKeeper ? 'Your kept player' : 'Kept player'} ${pick.playerName ?? ''}, ${pick.position ?? ''}, ${pick.team ?? ''}, uses pick ${pick.pickLabel}`
+      : `${pick.playerName ?? 'Player'}, ${pick.position ?? ''}, ${pick.team ?? ''}, pick ${pick.pickLabel}`
 
   const hasRealHeadshot = classifyAvatarSource(headshotSrc) === 'headshot'
   const hasStatusBadges = Boolean(
@@ -416,7 +410,7 @@ function DraftBoardCellInner({
             tradeForPick()
           }}
           data-testid={`draft-board-cell-trade-for-pick-${pick.overall}`}
-          aria-label={`Trade for this pick (${pick.round}.${String(pick.slot ?? '').padStart(2, '0')}, pick ${pick.overall})`}
+          aria-label={`Trade for this pick (${pick.pickLabel}, pick ${pick.overall})`}
           title="Trade for this pick"
           /* Centred, clear of the pick number (top) and the draft-direction arrow (bottom). On a phone the label
              is always shown (no hover there); on md+ it appears on hover/focus, so a 12-team board is not a wall
@@ -471,7 +465,7 @@ function DraftBoardCellInner({
         className={`pointer-events-none absolute right-1.5 top-1 tabular-nums text-[11px] font-bold leading-none ${onFill ? 'text-[#14172a]/85' : 'text-white/65'}`}
         aria-hidden
       >
-        {compactLabel}
+        {pick.pickLabel}
       </span>
 
       {hasStatusBadges ? (

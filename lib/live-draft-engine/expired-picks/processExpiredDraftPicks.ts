@@ -115,7 +115,7 @@ export async function processExpiredDraftPickForLeague(
     if (!uiSettings.autoPickEnabled) {
       return { leagueId, outcome: 'skipped', reason: 'auto_pick_disabled' }
     }
-    // Slice 3 — Soft timer ON: expired clock does nothing. Draft waits for human / commissioner / NPC trigger.
+    // Soft pause: the clock is stopped, so nobody is auto-picked. The draft waits for a manager or the commissioner.
     if (isSoftTimerEnabled(uiSettings)) {
       return { leagueId, outcome: 'skipped', reason: 'soft_timer_enabled' }
     }

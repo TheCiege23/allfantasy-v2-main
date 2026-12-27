@@ -2,6 +2,7 @@ import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import 'server-only'
 
 import { isSeatPlaceholderUserId } from '@/lib/orphan-ai-manager/orphan-platform-ids'
+import { pickName } from '@/lib/draft-order/pickOrder'
 import { prisma } from '@/lib/prisma'
 import { resolveRecipients } from '@/lib/notifications/resolveAppUserIds'
 import type { PendingProviderTrade, PendingTradeAsset } from '@/lib/provider-trades/scanPendingSleeperTrades'
@@ -260,7 +261,10 @@ export async function loadDraftPickTradeOffer(input: {
   proposerUserId: string
   receiverRosterId: string
 }): Promise<Loaded | null> {
-  const proposal = await prisma.draftPickTradeProposal.findUnique({ where: { id: input.proposalId } })
+  const proposal = await prisma.draftPickTradeProposal.findUnique({
+    where: { id: input.proposalId },
+    include: { session: { select: { teamCount: true, draftType: true, thirdRoundReversal: true, reversalRound: true } } },
+  })
   if (!proposal) return null
   const roster = await prisma.roster
     .findUnique({ where: { id: input.receiverRosterId }, select: { platformUserId: true } })
@@ -271,7 +275,7 @@ export async function loadDraftPickTradeOffer(input: {
     namesFor([input.proposerUserId, receiverUserId]),
     leagueNameOf(input.leagueId),
   ])
-  const pick = (round: number, slot: number): TradeOfferAsset => ({ label: `Round ${round}, pick ${slot}` })
+  const pick = (round: number, slot: number): TradeOfferAsset => ({ label: `Pick ${pickName({ round, slot }, proposal.session)}` })
   const card: TradeOfferCard = {
     v: 1,
     source: 'draft_pick',

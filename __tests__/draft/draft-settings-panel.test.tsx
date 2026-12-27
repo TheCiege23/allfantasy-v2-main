@@ -218,8 +218,8 @@ describe('DraftSettingsCommissionerPanel', () => {
     const r = render(<DraftSettingsCommissionerPanel leagueId="l1" />)
     const row = await r.findByTestId('draft-order-actions')
     expect(row.className).toMatch(/\bflex-wrap\b/)
-    const [fill, randomize] = [...row.children]
-    for (const control of [fill, randomize]) {
+    expect(row.children).toHaveLength(3)
+    for (const control of [...row.children]) {
       expect(control!.className).toMatch(/\bbasis-\d+\b/)
       expect(control!.className).not.toMatch(/min-w-\[/)
     }

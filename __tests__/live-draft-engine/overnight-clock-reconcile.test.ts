@@ -25,7 +25,7 @@ vi.mock('@/lib/draft-defaults/DraftUISettingsResolver', () => ({ getDraftUISetti
 vi.mock('@/lib/draft-defaults/DraftVariantSettingsHub', () => ({ updateDraftConfigForLeague: vi.fn() }))
 
 import { reconcileOvernightDraftTimerForLeague } from '@/lib/live-draft-engine/DraftSessionService'
-import { isInsidePauseWindow, resolveOvernightClockWrite } from '@/lib/live-draft-engine/DraftTimerService'
+import { computeTimerStateWithPauseWindow, isInsidePauseWindow, resolveOvernightClockWrite } from '@/lib/live-draft-engine/DraftTimerService'
 
 const WINDOW = { start: '22:00', end: '08:00', timezone: 'America/New_York' }
 /** 11:00 PM Eastern on 23 December: inside the window. */
@@ -61,38 +61,38 @@ describe('the test clock is where the comments say it is', () => {
 describe('resolveOvernightClockWrite', () => {
   it('freezes a running clock inside the window with the seconds it had left', () => {
     const timerEndAt = new Date(NIGHT.getTime() + 300_000)
-    expect(resolveOvernightClockWrite({ insideWindow: true, frozenSeconds: null, timerEndAt, now: NIGHT })).toEqual({
+    expect(resolveOvernightClockWrite({ clockStopped: true, frozenSeconds: null, timerEndAt, now: NIGHT })).toEqual({
       event: 'pause', overnightFrozenPickSeconds: 300, timerEndAt: null,
     })
   })
 
   it('freezes a clock that already ran out at zero', () => {
     const timerEndAt = new Date(NIGHT.getTime() - 40_000)
-    expect(resolveOvernightClockWrite({ insideWindow: true, frozenSeconds: null, timerEndAt, now: NIGHT })).toMatchObject({
+    expect(resolveOvernightClockWrite({ clockStopped: true, frozenSeconds: null, timerEndAt, now: NIGHT })).toMatchObject({
       event: 'pause', overnightFrozenPickSeconds: 0,
     })
   })
 
   it('changes nothing for a clock already frozen, an untimed draft, or a running clock outside the window', () => {
     const timerEndAt = new Date(NIGHT.getTime() + 300_000)
-    expect(resolveOvernightClockWrite({ insideWindow: true, frozenSeconds: 120, timerEndAt: null, now: NIGHT })).toBeNull()
-    expect(resolveOvernightClockWrite({ insideWindow: true, frozenSeconds: 120, timerEndAt, now: NIGHT })).toBeNull()
-    expect(resolveOvernightClockWrite({ insideWindow: true, frozenSeconds: null, timerEndAt: null, now: NIGHT })).toBeNull()
-    expect(resolveOvernightClockWrite({ insideWindow: false, frozenSeconds: null, timerEndAt, now: MORNING })).toBeNull()
-    expect(resolveOvernightClockWrite({ insideWindow: false, frozenSeconds: undefined, timerEndAt: null, now: MORNING })).toBeNull()
+    expect(resolveOvernightClockWrite({ clockStopped: true, frozenSeconds: 120, timerEndAt: null, now: NIGHT })).toBeNull()
+    expect(resolveOvernightClockWrite({ clockStopped: true, frozenSeconds: 120, timerEndAt, now: NIGHT })).toBeNull()
+    expect(resolveOvernightClockWrite({ clockStopped: true, frozenSeconds: null, timerEndAt: null, now: NIGHT })).toBeNull()
+    expect(resolveOvernightClockWrite({ clockStopped: false, frozenSeconds: null, timerEndAt, now: MORNING })).toBeNull()
+    expect(resolveOvernightClockWrite({ clockStopped: false, frozenSeconds: undefined, timerEndAt: null, now: MORNING })).toBeNull()
   })
 
   it('puts a frozen clock back when the window ends, counting from now', () => {
-    expect(resolveOvernightClockWrite({ insideWindow: false, frozenSeconds: 300, timerEndAt: null, now: MORNING })).toEqual({
+    expect(resolveOvernightClockWrite({ clockStopped: false, frozenSeconds: 300, timerEndAt: null, now: MORNING })).toEqual({
       event: 'resume', overnightFrozenPickSeconds: null, timerEndAt: new Date(MORNING.getTime() + 300_000),
     })
   })
 
   it('brings a clock frozen at zero back EXPIRED, not untimed: a deadline of now, never null', () => {
-    const write = resolveOvernightClockWrite({ insideWindow: false, frozenSeconds: 0, timerEndAt: null, now: MORNING })
+    const write = resolveOvernightClockWrite({ clockStopped: false, frozenSeconds: 0, timerEndAt: null, now: MORNING })
     expect(write).toEqual({ event: 'resume', overnightFrozenPickSeconds: null, timerEndAt: MORNING })
     // A negative value (a bad row) is read as zero, not as a deadline in the past by that many seconds.
-    expect(resolveOvernightClockWrite({ insideWindow: false, frozenSeconds: -5, timerEndAt: null, now: MORNING })?.timerEndAt).toEqual(MORNING)
+    expect(resolveOvernightClockWrite({ clockStopped: false, frozenSeconds: -5, timerEndAt: null, now: MORNING })?.timerEndAt).toEqual(MORNING)
   })
 })
 
@@ -162,6 +162,68 @@ describe('reconcileOvernightDraftTimerForLeague', () => {
     hm.sessionFindFirst.mockResolvedValue(session({ timerEndAt: new Date(NIGHT.getTime() + 300_000), ...over }))
     await reconcileOvernightDraftTimerForLeague('L', NIGHT)
     expect(hm.updateSessionWithArchive).not.toHaveBeenCalled()
+  })
+
+  /*
+   * Soft pause (2026-12-27). It only kept an expired clock from auto-picking: the clock itself counted down to
+   * zero in front of a room that had been told it was paused.
+   */
+  describe('Soft pause stops the clock at any hour, until the commissioner starts it again', () => {
+    const NOON = new Date('2026-12-24T17:00:00.000Z')
+    beforeEach(() => hm.ui.mockResolvedValue({ timerMode: 'soft_pause', slowDraftPauseWindow: null }))
+
+    it('freezes a running clock with the seconds it had left', async () => {
+      hm.sessionFindFirst.mockResolvedValue(session({ timerEndAt: new Date(NOON.getTime() + 47_000) }))
+      await reconcileOvernightDraftTimerForLeague('L', NOON)
+      const w = written()
+      expect(w.data).toMatchObject({ overnightFrozenPickSeconds: 47, timerEndAt: null })
+      expect(w.event).toBe('pause')
+      expect(w.details).toEqual({ softPause: true })
+    })
+
+    it('stays stopped an hour later', async () => {
+      hm.sessionFindFirst.mockResolvedValue(session({ overnightFrozenPickSeconds: 47 }))
+      await reconcileOvernightDraftTimerForLeague('L', new Date(NOON.getTime() + 3_600_000))
+      expect(hm.updateSessionWithArchive).not.toHaveBeenCalled()
+    })
+
+    it('starts again from those seconds when the commissioner goes back to a clock per pick', async () => {
+      hm.ui.mockResolvedValue({ timerMode: 'per_pick', slowDraftPauseWindow: null })
+      hm.sessionFindFirst.mockResolvedValue(session({ overnightFrozenPickSeconds: 47 }))
+      await reconcileOvernightDraftTimerForLeague('L', NOON)
+      const w = written()
+      expect(w.data.timerEndAt).toEqual(new Date(NOON.getTime() + 47_000))
+      expect(w.data.overnightFrozenPickSeconds).toBeNull()
+      expect(w.event).toBe('resume')
+    })
+
+    it('does not start a clock when the commissioner goes to No timer', async () => {
+      hm.ui.mockResolvedValue({ timerMode: 'none', slowDraftPauseWindow: null })
+      hm.sessionFindFirst.mockResolvedValue(session({ overnightFrozenPickSeconds: 47 }))
+      await reconcileOvernightDraftTimerForLeague('L', NOON)
+      expect(written().data).toMatchObject({ timerEndAt: null, overnightFrozenPickSeconds: null })
+    })
+
+    it('leaves an auction and a paused draft alone', async () => {
+      hm.sessionFindFirst.mockResolvedValue(session({ draftType: 'auction', timerEndAt: new Date(NOON.getTime() + 47_000) }))
+      await reconcileOvernightDraftTimerForLeague('L', NOON)
+      hm.sessionFindFirst.mockResolvedValue(session({ status: 'paused' }))
+      await reconcileOvernightDraftTimerForLeague('L', NOON)
+      expect(hm.updateSessionWithArchive).not.toHaveBeenCalled()
+    })
+
+    it('the room reads a stopped clock, before and after the freeze is stored, and never an expired one', () => {
+      const base = { status: 'in_progress', timerSeconds: 90, pausedRemainingSeconds: null, softPause: true }
+      const stopped = { status: 'paused', remainingSeconds: 47, timerEndAt: null, pauseReason: 'soft_pause', overnightResumeAt: null }
+      expect(computeTimerStateWithPauseWindow({ ...base, timerEndAt: new Date(NOON.getTime() + 47_000) }, NOON, null)).toEqual(stopped)
+      expect(computeTimerStateWithPauseWindow({ ...base, timerEndAt: null, overnightFrozenPickSeconds: 47 }, NOON, null)).toEqual(stopped)
+      expect(computeTimerStateWithPauseWindow({ ...base, timerEndAt: new Date(NOON.getTime() - 5_000) }, NOON, null)).toMatchObject({ status: 'paused', remainingSeconds: 0 })
+      // A draft with no clock (offline, untimed) still has none, and a paused draft is the commissioner's pause.
+      expect(computeTimerStateWithPauseWindow({ ...base, timerEndAt: null }, NOON, null).status).toBe('none')
+      expect(computeTimerStateWithPauseWindow({ ...base, status: 'paused', timerEndAt: null, pausedRemainingSeconds: 12 }, NOON, null)).toMatchObject({
+        status: 'paused', remainingSeconds: 12, pauseReason: 'commissioner',
+      })
+    })
   })
 
   it('never touches a tournament season draft or a league with no draft', async () => {

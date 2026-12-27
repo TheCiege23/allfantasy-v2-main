@@ -2,14 +2,21 @@ import { canCommissionerAct } from '@/lib/league/commissionerAccess'
 import { isSeasonTournamentDraft, SEASON_DRAFT_MUTATION_BLOCKED } from '@/lib/tournament/seasonDraftMutationGate'
 /**
  * GET: Current draft order (slotOrder from session).
- * PATCH: Set draft order (commissioner only, pre_draft only).
+ * PATCH: Set the draft order by hand. Body: { teamIds: string[] } — every current team once, first pick first.
+ * Commissioner only, before the draft starts. Posts the new order in league chat.
+ *
+ * 🛑 PATCH used to take `slotOrder` and store it unread: no check that the rosters were in the league, or that every
+ * team had a slot. It wrote the board only, so the order was lost with the next board built. No screen called it. The
+ * rules are in lib/draft-order/saveManualDraftOrder.ts now.
  */
 
 import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { canAccessLeagueDraft } from '@/lib/live-draft-engine/auth'
-import { SLEEPER_MIRRORED_DRAFT_CODE, SLEEPER_MIRRORED_DRAFT_ERROR, recordCommissionerDraftAction } from '@/lib/draft-room/commissionerDraftActions'
+import { recordCommissionerDraftAction } from '@/lib/draft-room/commissionerDraftActions'
+import { createLeagueChatMessage } from '@/lib/league-chat/LeagueChatMessageService'
+import { saveManualDraftOrder } from '@/lib/draft-order/saveManualDraftOrder'
 import { prisma } from '@/lib/prisma'
 import type { SlotOrderEntry } from '@/lib/live-draft-engine/types'
 import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSession'
@@ -62,40 +69,32 @@ export async function PATCH(
   if (await isSeasonTournamentDraft(leagueId)) return NextResponse.json({ error: SEASON_DRAFT_MUTATION_BLOCKED, code: 'TOURNAMENT_RULES_FROZEN' }, { status: 409 })
 
   const body = await req.json().catch(() => ({}))
-  const slotOrder = body.slotOrder as { slot: number; rosterId: string; displayName: string }[] | undefined
-  if (!Array.isArray(slotOrder) || slotOrder.length === 0) {
-    return NextResponse.json({ error: 'slotOrder must be a non-empty array of { slot, rosterId, displayName }' }, { status: 400 })
+  const teamIds: unknown = body.teamIds
+  if (!Array.isArray(teamIds) || teamIds.length === 0 || !teamIds.every((id): id is string => typeof id === 'string' && id !== '')) {
+    return NextResponse.json({ error: 'teamIds must list every team once, first pick first' }, { status: 400 })
   }
 
-  const draftSession = await prisma.draftSession.findFirst({
-    where: { leagueId },
-    orderBy: CURRENT_DRAFT_SESSION_ORDER,
-    select: { id: true, status: true, teamCount: true, sleeperDraftId: true },
-  })
-  if (!draftSession) return NextResponse.json({ error: 'No draft session' }, { status: 404 })
-  // Sleeper rewrites a mirrored draft's order on every sync; an order set here would be undone.
-  if (draftSession.sleeperDraftId) {
-    return NextResponse.json({ error: SLEEPER_MIRRORED_DRAFT_ERROR, code: SLEEPER_MIRRORED_DRAFT_CODE }, { status: 409 })
+  try {
+    const result = await saveManualDraftOrder(leagueId, userId, teamIds)
+    if (!result.ok) return NextResponse.json({ error: result.error, code: result.code }, { status: result.status })
+
+    let chatPosted = false
+    if (result.changed) {
+      // Non-fatal: the order is saved whether or not chat accepts the notice.
+      chatPosted = await createLeagueChatMessage(leagueId, userId, result.chatMessage, {
+        type: 'text',
+        source: null,
+        messageSubtype: 'commissioner_change',
+        metadata: { category: 'Draft order', isSystemMessage: true },
+      }).then(Boolean, (e) => {
+        console.warn('[draft/order] league chat notice failed', e instanceof Error ? e.message : 'unknown error')
+        return false
+      })
+      await recordCommissionerDraftAction(leagueId, userId, 'order', { source: 'draft/order' })
+    }
+    return NextResponse.json({ ok: true, changed: result.changed, slotOrder: result.seats, chatPosted })
+  } catch (e) {
+    console.error('[draft/order PATCH]', e)
+    return NextResponse.json({ error: 'The draft order could not be saved. Try again.' }, { status: 500 })
   }
-  if (draftSession.status !== 'pre_draft') {
-    return NextResponse.json({ error: 'Draft order can only be set when status is pre_draft' }, { status: 400 })
-  }
-
-  const normalized = slotOrder.map((e, i) => ({
-    slot: typeof e.slot === 'number' ? e.slot : i + 1,
-    rosterId: String(e.rosterId ?? ''),
-    displayName: String(e.displayName ?? `Team ${i + 1}`),
-  }))
-
-  await prisma.draftSession.update({
-    where: { id: draftSession.id },
-    data: {
-      slotOrder: normalized as any,
-      version: { increment: 1 },
-      updatedAt: new Date(),
-    },
-  })
-
-  await recordCommissionerDraftAction(leagueId, userId, 'order', { source: 'draft/order' })
-  return NextResponse.json({ ok: true, slotOrder: normalized })
 }

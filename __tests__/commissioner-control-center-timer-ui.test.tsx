@@ -136,3 +136,35 @@ describe('CommissionerControlCenterModal — timer UI (Slice B.1)', () => {
     expect(onAction).toHaveBeenCalledWith('set_timer_seconds', { seconds: 10, resetCurrentTimer: true })
   })
 })
+
+/** 2026-12-27: the note said Soft pause stops the clock "overnight". It never stopped it at all; it does now. */
+describe('CommissionerControlCenterModal — what the timer modes say', () => {
+  const open = (draftType: string, timerMode = 'per_pick') => {
+    const onSettingsPatch = vi.fn().mockResolvedValue(undefined)
+    render(
+      <CommissionerControlCenterModal
+        leagueId="league-1"
+        draftStatus="in_progress"
+        draftType={draftType as any}
+        draftUISettings={{ timerMode } as any}
+        timerSeconds={90}
+        onClose={vi.fn()}
+        onAction={vi.fn().mockResolvedValue({ ok: true })}
+        onSettingsPatch={onSettingsPatch}
+        onResync={vi.fn()}
+      />,
+    )
+    const select = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'per_pick'))!
+    return { select, onSettingsPatch, options: [...select.options].map((o) => o.textContent) }
+  }
+
+  it('a snake draft offers Soft pause and says what it does', () => {
+    expect(open('snake').options).toEqual(['Per pick', 'Soft pause', 'Overnight pause', 'No timer'])
+    expect(screen.getByText(/Soft pause: the clock stops now\. Managers can still pick, and nobody is auto-picked\./)).toBeTruthy()
+  })
+
+  it('an auction, which runs on bid clocks, does not offer it or describe it', () => {
+    expect(open('auction').options).toEqual(['Per pick', 'Overnight pause', 'No timer'])
+    expect(screen.queryByText(/Soft pause/)).toBeNull()
+  })
+})
