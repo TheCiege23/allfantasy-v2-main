@@ -104,7 +104,7 @@ export const CAREER_TOPICS = {
       body: 'Fantasy points your trades in this league actually produced: what you received scored while it stayed on your roster, minus what you sent scored on its new team, including picks once they are drafted. That net is averaged over the seasons graded — A is +100 or more a season, B +40, C between −40 and +40, D down to −100, F below. It is points scored, not trade-chart value.',
     },
     es: {
-      title: 'Nota de intercambios de carrera',
+      title: 'Nota de los intercambios de tu trayectoria',
       body: 'Puntos de fantasy que tus intercambios en esta liga produjeron de verdad: lo que recibiste anotó mientras siguió en tu plantilla, menos lo que enviaste anotó en su nuevo equipo, incluidas las selecciones una vez elegidas. Ese neto se promedia entre las temporadas evaluadas: A es +100 o más por temporada, B +40, C entre −40 y +40, D hasta −100, F por debajo. Son puntos anotados, no valor de una tabla de intercambios.',
     },
   },

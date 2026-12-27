@@ -1,7 +1,9 @@
-import { computeCareerAwards, TIER_LABEL, type AwardTier } from './careerAwards'
-import { nextMark, ordinal } from './careerMilestones'
+import { messagesFor } from '@/lib/i18n/messages'
+import { computeCareerAwards, tierLabel, type AwardTier } from './careerAwards'
+import { nextMark } from './careerMilestones'
 import type { CareerRow } from './careerModel'
 import type { CareerTradeCount } from './careerProfile'
+import { careerAlertMessages } from './messages/careerAlerts'
 
 /**
  * Career milestones worth a notification — what a profile rebuild CHANGED, not what it contains.
@@ -15,6 +17,8 @@ import type { CareerTradeCount } from './careerProfile'
  * Awards and win marks are attributed the same way: they are scored on the new rows and on the
  * new rows with ONLY the just-finished seasons reverted, so a tier that a backfill reached does
  * not ride along with a real one.
+ *
+ * Written in the `language` of the person who gets it. Keys never depend on it: they are the dedupe.
  *
  * Pure: two profiles in, events out. `careerMilestoneNotify.ts` does the I/O.
  */
@@ -35,7 +39,8 @@ function countedWins(rows: readonly CareerRow[]): number {
   return rows.filter((r) => r.counted).reduce((n, r) => n + r.wins, 0)
 }
 
-export function detectCareerMilestones(prev: ProfileSlice, next: ProfileSlice): CareerMilestoneEvent[] {
+export function detectCareerMilestones(prev: ProfileSlice, next: ProfileSlice, language = 'en'): CareerMilestoneEvent[] {
+  const m = messagesFor(careerAlertMessages, language)
   const before = new Map(prev.rows.map((r) => [r.key, r]))
   const finished = next.rows.filter((r) => {
     const was = before.get(r.key)
@@ -54,24 +59,24 @@ export function detectCareerMilestones(prev: ProfileSlice, next: ProfileSlice): 
   let rings = reverted.filter((r) => r.counted && r.isChampion).length
   for (const r of finished.filter((x) => x.isChampion).sort((a, b) => a.season - b.season)) {
     rings += 1
-    const record = r.wins + r.losses + r.ties > 0 ? ` at ${r.wins}-${r.losses}${r.ties ? `-${r.ties}` : ''}` : ''
+    const record = r.wins + r.losses + r.ties > 0 ? `${r.wins}-${r.losses}${r.ties ? `-${r.ties}` : ''}` : null
     events.push({
       key: `title:${r.key}`,
       kind: 'title',
-      title: `You won ${r.leagueName}`,
-      body: `${r.season} champion${record}. That's the ${ordinal(rings)} title of your career.`,
+      title: m.titleWon(r.leagueName),
+      body: m.titleBody(r.season, record, rings),
     })
   }
 
   // 2. Award tiers the finished seasons — and only they — pushed over a threshold.
   const was = new Map(computeCareerAwards({ rows: reverted, trades: [...next.trades] }).map((a) => [a.key, a]))
-  for (const a of computeCareerAwards({ rows: next.rows as CareerRow[], trades: [...next.trades] })) {
+  for (const a of computeCareerAwards({ rows: next.rows as CareerRow[], trades: [...next.trades] }, language)) {
     const old = was.get(a.key)
     if (old && TIER_RANK[old.tier] >= TIER_RANK[a.tier]) continue
     events.push({
       key: `award:${a.key}:${a.tier}`,
       kind: 'award',
-      title: `New award: ${a.name} ${TIER_LABEL[a.tier]}`,
+      title: m.awardTitle(a.name, tierLabel(a.tier, language)),
       body: `${a.evidence}.`,
     })
   }
@@ -86,8 +91,8 @@ export function detectCareerMilestones(prev: ProfileSlice, next: ProfileSlice): 
     events.push({
       key: `wins:${crossed}`,
       kind: 'wins',
-      title: `${crossed.toLocaleString('en-US')} career wins`,
-      body: `You're at ${winsAfter.toLocaleString('en-US')} wins across every finished season you've played.`,
+      title: m.winsTitle(crossed),
+      body: m.winsBody(winsAfter),
     })
   }
 
