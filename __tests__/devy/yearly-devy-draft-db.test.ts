@@ -41,6 +41,8 @@ type Obj = Record<string, any>
 type Slots = Record<string, number>
 
 const NOW = new Date('2026-11-02T15:00:00Z')
+/** The next spring, when a rookie draft is held. A day apart, so neither league reads a player list the other loaded. */
+const SPRING = { devy: new Date('2027-06-01T15:00:00Z'), c2c: new Date('2027-06-03T15:00:00Z') }
 const LATER = new Date('2030-01-01T00:00:00Z')
 /** The fewest the wizard offers. */
 const TEAMS = 8
@@ -79,15 +81,19 @@ describe.runIf(enabled)('the devy or college draft that follows a rookie draft',
     await prisma?.$disconnect()
   })
 
-  const pro = (id: string, name: string, position: string, yearsExp: number) =>
-    ({ id, sport: 'NFL', externalId: id, sleeperId: id, name, position, team: 'KC', yearsExp, source: 'sleeper', status: 'ACTIVE', fetchedAt: NOW, expiresAt: LATER })
+  /** Sleeper's player ids are digits only; a rookie with any other id is not recognised as one. */
+  let nextSleeperId = 90_000_000_000 + numericTag * 10
+  const pro = (name: string, position: string, yearsExp: number) => {
+    const id = String(nextSleeperId++)
+    return { id, sport: 'NFL', externalId: id, sleeperId: id, name, position, team: 'KC', yearsExp, source: 'sleeper', status: 'ACTIVE', fetchedAt: NOW, expiresAt: LATER }
+  }
   const forgetStoredPlayerLists = () => prisma.sportsDataCache.deleteMany({ where: { cacheKey: { startsWith: 'api:' } } })
 
   async function seedPlayers() {
     await prisma.devyRights.deleteMany({ where: { league: { sport: 'NFL' } } })
     await prisma.devyPlayer.deleteMany({ where: { sport: 'NCAAF' } })
     await prisma.sportsPlayer.createMany({
-      data: ['QB', 'RB', 'WR', 'TE'].flatMap((position) => Array.from({ length: 30 }, (_, i) => pro(`yearly-${tag}-${position}-${i}`, `Pro ${tag} ${position} ${i}`, position, 4))) as never,
+      data: ['QB', 'RB', 'WR', 'TE'].flatMap((position) => Array.from({ length: 30 }, (_, i) => pro(`Pro ${tag} ${position} ${i}`, position, 4))) as never,
     })
     let n = 0
     await prisma.devyPlayer.createMany({
@@ -102,11 +108,12 @@ describe.runIf(enabled)('the devy or college draft that follows a rookie draft',
   /** The year's rookies, as the Sleeper import stores them. A rookie draft takes nobody else. */
   async function seedRookieClass(key: string, year: number) {
     const { NFL_CLASS_KEY } = await import('@/lib/draft-room/nflDraftClass')
-    const rookies = ['QB', 'RB', 'WR', 'TE'].flatMap((position) => Array.from({ length: 6 }, (_, i) => pro(`rookie-${key}-${position}-${i}`, `Rookie ${key} ${position} ${i}`, position, 0)))
+    const rookies = ['QB', 'RB', 'WR', 'TE'].flatMap((position) => Array.from({ length: 6 }, (_, i) => pro(`Rookie ${key} ${position} ${i}`, position, 0)))
     await prisma.sportsPlayer.createMany({ data: rookies as never })
     const stored = { data: rookies.map((p) => ({ id: p.id, name: p.name, year })), expiresAt: LATER }
     await prisma.sportsDataCache.upsert({ where: { cacheKey: NFL_CLASS_KEY }, create: { cacheKey: NFL_CLASS_KEY, ...stored }, update: stored })
     await forgetStoredPlayerLists()
+    return new Set(rookies.map((p) => p.id))
   }
 
   async function createLeague(concept: 'devy' | 'c2c', seats: Slots) {
@@ -186,6 +193,7 @@ describe.runIf(enabled)('the devy or college draft that follows a rookie draft',
   ] as const)('%s: opens after the rookie draft, offers only free prospects, and starts the season', async (concept, seats, assetType) => {
     const { submitPick } = await import('@/lib/live-draft-engine/PickSubmissionService')
     const { getResolvedDraftPoolForLeague } = await import('@/lib/draft-room/getResolvedDraftPoolForLeague')
+    vi.setSystemTime(NOW)
     const { leagueId, key, userId, year } = await createLeague(concept, seats)
 
     await runDraft(leagueId)
@@ -196,12 +204,13 @@ describe.runIf(enabled)('the devy or college draft that follows a rookie draft',
     expect([...startup.values()].map((ids) => ids.length)).toEqual(Array(TEAMS).fill(3))
 
     // ── Year two: the rookie draft ──────────────────────────────────────────────────────────────────────
-    await seedRookieClass(key, year + 1)
+    vi.setSystemTime(SPRING[concept])
+    const rookieClass = await seedRookieClass(key, year + 1)
     expect(await openRookieDraft(leagueId, userId, first.id)).toMatchObject({ ok: true, kind: 'rookie', season: year + 1 })
     // A date the commissioner set for the rookie draft must not start the next one.
-    await prisma.leagueSettings.updateMany({ where: { leagueId }, data: { draftDateUtc: new Date(NOW.getTime() + 60_000) } })
+    await prisma.leagueSettings.updateMany({ where: { leagueId }, data: { draftDateUtc: new Date(SPRING[concept].getTime() + 60_000) } })
     const rookieDraft = await runDraft(leagueId)
-    expect(rookieDraft.picks.map((p) => p.playerId!.startsWith(`rookie-${key}-`))).toEqual(Array(TEAMS).fill(true))
+    expect(rookieDraft.picks.map((p) => rookieClass.has(p.playerId!))).toEqual(Array(TEAMS).fill(true))
 
     // ── It opens the devy draft ─────────────────────────────────────────────────────────────────────────
     const opened = await newestDraft(leagueId)

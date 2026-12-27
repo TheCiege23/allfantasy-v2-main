@@ -118,3 +118,8 @@
      clamped, costs the board ~32px; one round per row would double it. (__tests__/dynasty/dynastyDraftHqBoard.test.ts) */
   .af-dh-dy-cell-team{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:break-word}
 }
+
+@media (max-width:340px){
+  /* A folded phone's cover: "universitario" (the Spanish college draft) is wider than the text column at 28px. */
+  .af-dh-dy-title{font-size:22px}
+}
