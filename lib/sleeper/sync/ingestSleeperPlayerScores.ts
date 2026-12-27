@@ -148,8 +148,14 @@ function scoreNumber(value: unknown): number | null {
   return Number.isFinite(number) ? number : null
 }
 
-function hasRealScoring(points: unknown, startersPoints: unknown[]): boolean {
-  return [points, ...startersPoints].some(value => {
+/**
+ * 🛑 EVERY PLAYER IS EVIDENCE, NOT ONLY THE STARTERS. In best ball Sleeper leaves the starter slots empty until the week
+ * closes, so a team whose best five had 81 points showed 0 for the team and 0 for every starter. Its week was filed as
+ * unplayed and none of its players' points were stored (a real Guilly final, 2026-12-27). An unplayed week is still all
+ * zeros, players included.
+ */
+function hasRealScoring(points: unknown, startersPoints: unknown[], pointsByPlayer: object): boolean {
+  return [points, ...startersPoints, ...Object.values(pointsByPlayer)].some(value => {
     const score = scoreNumber(value)
     return score !== null && score !== 0
   })
@@ -298,7 +304,7 @@ export async function ingestSleeperPlayerScoresForWeek(
       continue
     }
 
-    if (!hasRealScoring(m.points, startersPoints)) {
+    if (!hasRealScoring(m.points, startersPoints, pointsByPlayer)) {
       // A previously scored roster can legitimately be corrected back to zero.
       // Unknown/future roster-weeks still have no evidence of actual scoring.
       const rosterId = scoreNumber(m.roster_id)
@@ -486,7 +492,7 @@ async function ingestSleeperPlayerScoresForWeekLegacy(
       continue
     }
 
-    if (!hasRealScoring(m.points, startersPoints)) {
+    if (!hasRealScoring(m.points, startersPoints, pointsByPlayer)) {
       // A previously scored roster can legitimately be corrected back to zero.
       // Unknown/future roster-weeks still have no evidence of actual scoring.
       const rosterId = scoreNumber(m.roster_id)

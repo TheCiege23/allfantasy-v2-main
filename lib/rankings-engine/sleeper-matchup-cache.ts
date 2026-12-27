@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { getLeagueMatchups } from '@/lib/sleeper-client'
+import { openBestBallWeekScorer } from '@/lib/sleeper/openWeekBestBall'
 import { readLeagueWeekMetadata } from '@/lib/core-app/leagueWeekMetadata'
 import { leagueWeekFromSettings } from '@/lib/core-app/seasonTimeline'
 import { changeAwareWritesEnabled } from '@/lib/league-import/changeAwareWrites'
@@ -96,6 +97,9 @@ export async function ensureMatchupsCached(
   )
   const results = await Promise.all(fetchPromises)
 
+  // Best ball: until Sleeper closes a week, its team totals are not best ball scores (lib/sleeper/openWeekBestBall.ts).
+  const openWeekPoints = league?.bestBall && results.some((r) => r.matchups.length > 0) ? await openBestBallWeekScorer(leagueId) : null
+
   /*
    * The stored rows of every refetched week that is already cached, read once, so an unchanged week
    * can be recognised as unchanged. A week that is not cached yet has nothing to compare against.
@@ -125,6 +129,7 @@ export async function ensureMatchupsCached(
       matchupMap.set(m.matchup_id, group)
     }
 
+    const earned = (m: (typeof matchups)[number]) => (openWeekPoints ? openWeekPoints(week, m) : m.points)
     const rows = matchups.map(m => {
       let oppPoints = 0
       /*
@@ -138,11 +143,11 @@ export async function ensureMatchupsCached(
       if (m.matchup_id) {
         const group = matchupMap.get(m.matchup_id) || []
         const opp = group.length === 2 ? group.find(x => x.roster_id !== m.roster_id) : undefined
-        oppPoints = opp?.custom_points ?? opp?.points ?? 0
+        oppPoints = opp ? opp.custom_points ?? earned(opp) ?? 0 : 0
         hasOpponent = opp != null
       }
       // A score the commissioner set by hand replaces the one the players earned, as Sleeper's standings do.
-      const pts = m.custom_points ?? m.points ?? 0
+      const pts = m.custom_points ?? earned(m) ?? 0
       return {
         leagueId,
         seasonYear,
