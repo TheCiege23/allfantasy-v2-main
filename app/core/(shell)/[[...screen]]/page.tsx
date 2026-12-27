@@ -75,6 +75,7 @@ import { getFollowingCard } from '@/lib/core-app/followingCard'
 import { getDecisionReceipts } from '@/lib/core-app/decisionReceipts'
 import { getDash34Data, imageOf, type Dash34LeagueRow } from '@/lib/core-app/dash34'
 import {
+  openHomePortfolio,
   readHomeExposure,
   readHomePortfolio,
   readHomeRivals,
@@ -4396,10 +4397,17 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
          * The whole-portfolio home reads its prebuilt summary (lib/core-app/homePortfolioSummary.ts)
          * for users on screen summaries; a scoped home always joins live, because a subset's result
          * is not a filter of the whole one. Both reject the same way, so the fallback is unchanged.
+         * The stored one opens in two answers: `saved` for the headline to show at once, and the
+         * current portfolio, which every other reader below waits for.
          */
+        let saved: HomeLoads['saved']
         const summary = traceCard('dash34', () =>
           portfolioOnSummary && !homeScoped
-            ? readHomePortfolio(userId, homeLeagueRows as unknown as Dash34LeagueRow[], now)
+            ? (() => {
+                const opened = openHomePortfolio(userId, homeLeagueRows as unknown as Dash34LeagueRow[], now)
+                saved = opened.saved
+                return opened.current
+              })()
             : getDash34Data(userId, homeLeagueRows as unknown as Dash34LeagueRow[], now),
         ).catch(() => null)
         const mergedIssues = summary.then((data) => mergeDash34Issues(homeDerivedIssues, data))
@@ -4723,6 +4731,7 @@ async function CoreScreenBodyRender({ ctx, timer }: { ctx: CoreScreenContext; ti
 
         return {
           dash34: summary,
+          saved,
           issues: mergedIssues,
           career: traceCard('career', () => getCareerData(userId)).catch(() => null),
           week: weekAll,

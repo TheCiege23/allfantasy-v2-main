@@ -343,6 +343,131 @@ describe('readHomePortfolio', () => {
   })
 })
 
+/*
+ * The home shows the last lineups it holds while today's are checked (owner, 2026-12-27). The saved copy
+ * is a placeholder: it may never become the page's answer, and it may never describe other leagues.
+ */
+describe('openHomePortfolio — saved lineups first', () => {
+  const MIN = 60_000
+  const saved = (ids: string[], extra: Partial<Dash34Result> = {}): Dash34Result =>
+    ({ ...EMPTY_RESULT, allLeagues: ids.map((id) => ({ id, name: `League ${id}` })), ...extra }) as unknown as Dash34Result
+
+  /** A tier already holding this user's record, built `ageMs` ago for `rows`. */
+  function tierHolding(userId: string, rows: Dash34LeagueRow[], ageMs: number, data: Dash34Result) {
+    const tier = memoryTier()
+    tier.store.set(mod.homePortfolioKey(userId), {
+      data: { fingerprint: mod.portfolioFingerprint(rows), data },
+      fetchedAt: Date.now() - ageMs,
+      source: 'live',
+      staleAfterMs: mod.HOME_PORTFOLIO_TTL_MS,
+    })
+    return tier
+  }
+  /** A check that finishes only when told to. */
+  function held() {
+    let finish!: (value: Dash34Result) => void
+    let fail!: (error: Error) => void
+    const promise = new Promise<Dash34Result>((resolve, reject) => { finish = resolve; fail = reject })
+    return { compute: vi.fn(() => promise), finish, fail }
+  }
+
+  it('offers the saved lineups while the check is still running, from one database read', async () => {
+    const before = [row('A', { lastSyncedAt: at(-60 * MIN) }), row('B')]
+    // A sync finished since: the same leagues, a different fingerprint. The usual reason for the wait.
+    const rows = [row('A', { lastSyncedAt: NOW }), row('B')]
+    const tier = tierHolding('u-saved', before, 20 * MIN, saved(['B', 'A']))
+    const check = held()
+    const log = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    const opened = mod.openHomePortfolio('u-saved', rows, new Date(), { durable: tier, compute: check.compute })
+    const first = await opened.saved
+    expect(first?.data.allLeagues?.map((l) => l.id)).toEqual(['B', 'A'])
+    expect(Date.now() - Date.parse(first!.savedAt)).toBeGreaterThanOrEqual(20 * MIN)
+    expect(check.compute, 'the check runs beside it').toHaveBeenCalledTimes(1)
+    expect(tier.read).toHaveBeenCalledTimes(1)
+    // The timing line says how soon and how old, and names nobody.
+    const line = log.mock.calls.find(([tag]) => tag === '[core-home-saved]')
+    log.mockRestore()
+    expect(Object.keys(JSON.parse(String(line?.[1])))).toEqual(['readyMs', 'ageMin', 'leagues'])
+    check.finish(saved(['A', 'B'], { totalLeagues: 2 }))
+    const current = await opened.current
+    expect(current.totalLeagues).toBe(2)
+    expect(current.summary.source).toBe('live')
+  })
+
+  it('never answers the page with a record past its window, even one built for this exact list', async () => {
+    const rows = [row('A')]
+    const tier = tierHolding('u-old', rows, 6 * 60 * MIN, saved(['A'], { totalLeagues: 99 }))
+    const opened = mod.openHomePortfolio('u-old', rows, new Date(), {
+      durable: tier, compute: async () => saved(['A'], { totalLeagues: 1 }),
+    })
+    expect((await opened.current).totalLeagues, 'six-hour-old lineups were served as current').toBe(1)
+  })
+
+  it('still answers at once from a record inside its window, and then shows nothing saved', async () => {
+    const rows = [row('A')]
+    const tier = tierHolding('u-fresh', rows, 1 * MIN, saved(['A'], { totalLeagues: 42 }))
+    const compute = vi.fn(async () => saved(['A']))
+    const opened = mod.openHomePortfolio('u-fresh', rows, new Date(), { durable: tier, compute })
+    expect((await opened.current).totalLeagues).toBe(42)
+    expect(await opened.saved).toBeNull()
+    expect(compute).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a league joined since', ['A'], 20 * MIN],
+    ['a league left since', ['A', 'B', 'C'], 20 * MIN],
+    ['one was swapped for another', ['A', 'C'], 20 * MIN],
+    ['it holds no leagues', [], 20 * MIN],
+    ['it is a day old', ['A', 'B'], 24 * 60 * MIN],
+  ])('shows nothing saved when %s', async (_why, ids, age) => {
+    const rows = [row('A'), row('B'), row('LEG', { hasUnifiedRecord: false })]
+    const tier = tierHolding('u-no', rows, age, saved(ids))
+    const check = held()
+    const opened = mod.openHomePortfolio('u-no', rows, new Date(), { durable: tier, compute: check.compute })
+    expect(await opened.saved).toBeNull()
+    check.finish(saved(['A', 'B']))
+    await opened.current
+  })
+
+  // The control for the cases above: the same rows, an old-enough record, the right leagues.
+  it('ignores legacy board rows when it compares the leagues', async () => {
+    const rows = [row('A'), row('B'), row('LEG', { hasUnifiedRecord: false })]
+    const entry = { data: { fingerprint: 'x', data: saved(['B', 'A']) }, fetchedAt: Date.now() - 20 * MIN }
+    expect(mod.savedHomePortfolio(entry, rows, new Date())).not.toBeNull()
+  })
+
+  it('keeps the saved lineups on offer when the check fails', async () => {
+    const rows = [row('A')]
+    const tier = tierHolding('u-failed', rows, 30 * MIN, saved(['A']))
+    const opened = mod.openHomePortfolio('u-failed', rows, new Date(), {
+      durable: tier, compute: async () => { throw new Error('db down') },
+    })
+    await expect(opened.current).rejects.toThrow('db down')
+    expect((await opened.saved)?.data.allLeagues).toHaveLength(1)
+  })
+
+  it('a failed or missing saved read is nothing saved, never an error', async () => {
+    const broken: DurableCacheTier = { read: async () => Promise.reject(new Error('P2024')), write: async () => undefined }
+    const check = held()
+    const opened = mod.openHomePortfolio('u-broken', [row('A')], new Date(), { durable: broken, compute: check.compute })
+    expect(await opened.saved).toBeNull()
+    check.finish(saved(['A']))
+    await opened.current
+    const none = mod.openHomePortfolio('u-none', [row('A')], new Date(), { durable: null, compute: async () => saved(['A']) })
+    expect(await none.saved).toBeNull()
+    await none.current
+  })
+
+  it('counts time from now in the saved lineups too, never from when they were built', async () => {
+    const now = new Date()
+    const entry = {
+      data: { fingerprint: 'x', data: saved(['A'], { book: [{ name: 'Josh Allen', reportedAt: new Date(now.getTime() - 45 * MIN).toISOString(), reportedAgo: 'FROZEN' }] as never }) },
+      fetchedAt: now.getTime() - 20 * MIN,
+    }
+    expect(mod.savedHomePortfolio(entry, [row('A')], now)?.data.book?.[0].reportedAgo).toBe('45 min ago')
+  })
+})
+
 describe('the exposure and rivalry records', () => {
   it('read the played leagues only — legacy board rows out, in the page’s name order', async () => {
     const rows = [row('B', { name: 'Zeta' }), row('LEG', { hasUnifiedRecord: false }), row('A', { name: 'Alpha' })]

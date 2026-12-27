@@ -58,7 +58,13 @@ export function HomeGlance({
   streakDays,
   briefing,
   viewerId,
+  saved,
 }: {
+  /**
+   * Set when these are the last lineups we hold, not today's (`openHomePortfolio`): `checking` while
+   * today's load, false when that check failed. The kicker says which, and how old they are.
+   */
+  saved?: { at: string; checking: boolean }
   viewerId?: string | null
   briefing?: ReactNode
   glance: HomeGlanceData
@@ -155,7 +161,8 @@ export function HomeGlance({
     </Link>
   )
   const sub = leagueCount === 0 ? m.noLeaguesSub : null
-  return (
+  const savedMinutes = saved ? Math.max(0, Math.floor((now - Date.parse(saved.at)) / 60_000)) : 0
+  const body = (
     <HomeReviewContext.Provider value={{ rows: matches, now }}>
     <section className="af-hgl" aria-labelledby="af-hgl-title" data-testid="home-glance" data-focus={focused || undefined}>
       {viewerId && rows.length > 0 && <SavedLeagueViews key={viewerId} view={view} update={update}
@@ -179,7 +186,12 @@ export function HomeGlance({
       >
         <header className="af-hgl-head">
           <div className="af-hgl-kicker">
-            <span>{rows.length ? m.teamScope(rows.length) : m.headquarters}</span>
+            {/* In the scope line's place, so nothing moves when the checked lineups land. */}
+            {saved ? (
+              <span className="af-hgl-saved" role="status" data-checking={saved.checking || undefined} data-testid="home-glance-saved">
+                {saved.checking ? m.savedChecking(savedMinutes) : m.savedUnchecked(savedMinutes)}
+              </span>
+            ) : <span>{rows.length ? m.teamScope(rows.length) : m.headquarters}</span>}
             {streakDays != null ? (
               <Suspense fallback={null}><StreakPill days={streakDays} /></Suspense>
             ) : null}
@@ -274,6 +286,12 @@ export function HomeGlance({
     </section>
     </HomeReviewContext.Provider>
   )
+  /*
+   * ⚠ LINKS WORK, BUTTONS WAIT. While the check runs this is a Suspense fallback streamed as plain
+   * HTML: React does not attach to it, so a button here would look alive and do nothing. A disabled
+   * fieldset turns every button off with no script, and leaves the links (the lineup to fix) alone.
+   */
+  return saved?.checking ? <fieldset disabled className="af-hgl-hold">{body}</fieldset> : body
 }
 
 /**

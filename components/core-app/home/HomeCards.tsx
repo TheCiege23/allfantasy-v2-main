@@ -42,7 +42,7 @@ import { DashUserOs } from '@/components/core-app/screens/DashUserOs'
 import type { Dash34Result } from '@/lib/core-app/dash34'
 import type { CoreDepthAccess } from '@/lib/core-app/coreDepthAccess'
 import type { StreakSummary } from '@/lib/core-app/dailyStreak'
-import type { PortfolioSummaryMeta } from '@/lib/core-app/homePortfolioSummary'
+import type { PortfolioSummaryMeta, SavedHomePortfolio } from '@/lib/core-app/homePortfolioSummary'
 import { platformCountsOf } from '@/components/core-app/screens/dash3aPortfolio'
 import { HomeSeasonPulse } from '@/components/core-app/home/HomeSeasonPulse'
 import { HomeCommishCard } from '@/components/core-app/home/HomeCommishCard'
@@ -109,6 +109,12 @@ export type HomeLoads = ActivityFeed & {
    * (lib/core-app/homePortfolioSummary.ts) rather than joined for this render.
    */
   dash34: Promise<(Dash34Result & { summary?: PortfolioSummaryMeta }) | null>
+  /**
+   * The last portfolio we hold, for the headline to show while `dash34` checks today's lineups
+   * (`openHomePortfolio`). Never rejects; null when there is none. Absent on a filtered home, which
+   * has no stored portfolio. ⚠ For the headline only: nothing may count, store or act on it.
+   */
+  saved?: Promise<SavedHomePortfolio | null>
   issues: Promise<ComponentProps<typeof DecisionQueue>['issues']>
   career: Promise<ComponentProps<typeof Dash3ACareer>['career']>
   week: Promise<ComponentProps<typeof Dash3AMatchups>['week']>
@@ -429,7 +435,11 @@ async function GlanceCard({
 }) {
   // Only the league summary gates the headline. Stream the optional count separately.
   const data = await loads.dash34.catch(() => null)
-  if (!data) return <HomeReadFailure />
+  if (!data) {
+    // The check failed. Lineups we already showed stay, marked unchecked, rather than vanish.
+    const kept = await savedGlance({ saved: loads.saved, scope, viewerId, now, checking: false })
+    return kept ?? <HomeReadFailure />
+  }
   const glance = buildHomeGlance(data.allLeagues ?? data.leagues ?? [], now.getTime())
   return (
     <HomeGlance
@@ -450,6 +460,46 @@ async function GlanceCard({
       streakDays={showStreak ? loads.streak.then(value => value?.current ?? null).catch(() => null) : null}
     />
   )
+}
+
+/** The headline drawn from the last portfolio we hold, or null when there is none to draw. */
+async function savedGlance({
+  saved,
+  scope,
+  viewerId,
+  now,
+  checking,
+}: {
+  saved: HomeLoads['saved']
+  scope: HomeScopeInfo
+  viewerId?: string | null
+  now: Date
+  checking: boolean
+}): Promise<ReactNode> {
+  const record = await (saved ?? Promise.resolve(null)).catch(() => null)
+  if (!record) return null
+  return (
+    <HomeGlance
+      viewerId={viewerId}
+      nowMs={now.getTime()}
+      glance={buildHomeGlance(record.data.allLeagues ?? [], now.getTime())}
+      leagueCount={scope.count}
+      streakDays={null}
+      saved={{ at: record.savedAt, checking }}
+    />
+  )
+}
+
+/**
+ * What the top of the home shows while today's lineups are checked: the last ones we hold, dated
+ * (owner, 2026-12-27). It is the headline's Suspense FALLBACK, so the checked headline replaces it in
+ * place the moment it lands, on the same visit, and a headline that is ready at once never shows it.
+ */
+async function SavedGlanceCard({
+  pending,
+  ...props
+}: Omit<Parameters<typeof savedGlance>[0], 'checking'> & { pending: ReactNode }) {
+  return (await savedGlance({ ...props, checking: true })) ?? pending
 }
 
 /** "How your season is going" — HomeSeasonPulse.tsx. Renders nothing when the read failed or is empty. */
@@ -685,6 +735,10 @@ export function CoreHomeCards({
   const pinned = pinnedSections ? hiddenHomeCards(pinnedSections) : null
   const isPinned = (name: string) => !isHidden(name) && (pinned?.has(name) ?? false)
   const leagueStamp = leagueDataStamp(leagueData, now)
+  const headlinePending = (
+    <HomeLoading count={scope.count} scoped={scope.scoped} managed={scope.managed}
+      stale={leagueStamp.stale} paused={Boolean(leagueData.paused)} />
+  )
   const card = (name: HomeCardName, content: ReactNode, placeholderHeight?: number) => {
     if (isHidden(name)) return null
     return (
@@ -695,8 +749,11 @@ export function CoreHomeCards({
     <div key={name} data-home-card={name} style={{ display: 'contents' }}>
       <CoreCardBoundary card={name} resetKey={resetKey}>
         <Suspense fallback={name === 'headline' ? (
-          <HomeLoading count={scope.count} scoped={scope.scoped} managed={scope.managed}
-            stale={leagueStamp.stale} paused={Boolean(leagueData.paused)} />
+          loads.saved ? (
+            <Suspense fallback={headlinePending}>
+              <SavedGlanceCard saved={loads.saved} scope={scope} viewerId={viewerId} now={now} pending={headlinePending} />
+            </Suspense>
+          ) : headlinePending
         ) : placeholderHeight ? <CardSkeleton height={placeholderHeight} /> : null}>
           {content}
         </Suspense>
