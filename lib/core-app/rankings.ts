@@ -53,6 +53,9 @@ import {
   type SortKey,
   type TrendPoint,
 } from '@/lib/core-app/rankingsEngine'
+import { rankCardBoard, rankCardFilters, rankCardParts, type RankCardPart } from '@/lib/core-app/rankCardText'
+import { rankShareCardMessages } from '@/lib/core-app/messages/rankShareCard'
+import { messagesFor } from '@/lib/i18n/messages'
 import { firstSnapshotDate, readRankSnapshots } from '@/lib/core-app/rankingsSnapshots'
 import { communityEntries, handleOf, levelOf, loadCommunity } from '@/lib/core-app/rankingsCommunity'
 import { getClassView, getDivisionsForUsers, type ClassView } from '@/lib/class-rating/classView'
@@ -910,7 +913,7 @@ export type RankCardData = {
   metricLabel: string
   metric: string
   score: number | null
-  components: Array<{ label: string; points: number; value: string; credit: number | null; available: boolean }>
+  components: RankCardPart[]
   filtersLabel: string
   sample: string
   confidence: ManagerScore['confidence']
@@ -922,38 +925,43 @@ export type RankCardData = {
 }
 
 /**
- * The share card's numbers, from the same engine call the page makes.
+ * The share card's numbers, from the same engine call the page makes, worded in `language`.
  *
  * ⚠ NEVER FROM THE CLIENT. The card route takes only the board and filters from
  * the query; every figure is recomputed server-side for the signed-in viewer.
  */
-export async function getRankCardData(userId: string, sp: Params): Promise<RankCardData | null> {
+export async function getRankCardData(userId: string, sp: Params, language = 'en'): Promise<RankCardData | null> {
   const scope = one(sp, 'scope') === 'portfolio' ? 'portfolio' : 'global'
   const data = await getRankingsData(userId, null, { ...sp, scope })
   if (!data.you) return null
-  const handle = data.you.handle ?? 'Manager'
+  const m = messagesFor(rankShareCardMessages, language)
+  const handle = data.you.handle ?? m.unnamed
+  const league = data.options.leagues?.find((l) => l.value === data.filters.league)?.label ?? null
+  const shared = {
+    handle,
+    filtersLabel: rankCardFilters(data.filters, league, language),
+    level: data.you.level,
+    levelName: data.you.levelName,
+    tier: data.you.tier,
+    computedAt: data.computedAt,
+  }
 
   if (scope === 'portfolio') {
     const p = data.portfolio
     if (!p || p.score.score == null) return null
     return {
-      handle,
+      ...shared,
       avatarUrl: null,
-      scopeLabel: 'Across my imported leagues',
+      scopeLabel: m.scopePortfolio,
       // The community rank is for the unfiltered board, so it only rides along on an unfiltered card.
       rank: isDefaultFilters(data.filters) ? p.globalRank : null,
-      boardLabel: 'AF manager score',
-      metricLabel: BOARD_META.overall.metricLabel,
+      boardLabel: m.managerScore,
+      metricLabel: rankCardBoard('overall', language).metric,
       metric: p.score.score.toFixed(1),
       score: p.score.score,
-      components: p.score.components.map((c) => ({ label: c.label, points: c.points, value: c.short, credit: c.credit, available: c.available })),
-      filtersLabel: data.filtersLabel,
-      sample: `${p.score.sample.resultSeasons} league-seasons · ${p.score.sample.games.toLocaleString()} games`,
+      components: rankCardParts(p.score, language),
+      sample: m.sample(p.score.sample.resultSeasons, p.score.sample.games),
       confidence: p.score.confidence,
-      level: data.you.level,
-      levelName: data.you.levelName,
-      tier: data.you.tier,
-      computedAt: data.computedAt,
       newestImport: p.freshness.newestImport,
     }
   }
@@ -964,23 +972,19 @@ export async function getRankCardData(userId: string, sp: Params): Promise<RankC
   const base = await loadCommunity()
   const entry = communityEntries(base, data.filters).find((e) => e.userId === userId)
   if (!entry) return null
+  const board = rankCardBoard(g.board, language)
   return {
-    handle,
+    ...shared,
     avatarUrl: row.avatarUrl,
-    scopeLabel: 'AllFantasy community',
+    scopeLabel: m.scopeGlobal,
     rank: { rank: g.you.rank, of: g.you.of },
-    boardLabel: g.label,
-    metricLabel: g.metricLabel,
+    boardLabel: board.label,
+    metricLabel: board.metric,
     metric: g.you.display,
     score: entry.score.score,
-    components: entry.score.components.map((c) => ({ label: c.label, points: c.points, value: c.short, credit: c.credit, available: c.available })),
-    filtersLabel: data.filtersLabel,
-    sample: `${entry.score.sample.resultSeasons} league-seasons · ${entry.score.sample.games.toLocaleString()} games`,
+    components: rankCardParts(entry.score, language),
+    sample: m.sample(entry.score.sample.resultSeasons, entry.score.sample.games),
     confidence: entry.score.confidence,
-    level: data.you.level,
-    levelName: data.you.levelName,
-    tier: data.you.tier,
-    computedAt: data.computedAt,
     newestImport: entry.score.newestUpdate,
   }
 }

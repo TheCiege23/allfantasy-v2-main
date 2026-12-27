@@ -51,14 +51,14 @@ export async function GET(req: NextRequest) {
   const m = messagesFor(managerCareerCardMessages, language)
 
   if (params.get('design') === 'rank') {
-    const card = await getRankCardData(userId, Object.fromEntries(params.entries())).catch(() => null)
+    const card = await getRankCardData(userId, Object.fromEntries(params.entries()), language).catch(() => null)
     if (!card) {
       return NextResponse.json(
         { error: m.noRank },
         { status: 404 },
       )
     }
-    return new ImageResponse(<RankShareCard data={card} />, {
+    return new ImageResponse(<RankShareCard data={card} language={language} />, {
       ...await shareFontOptions(),
       width: RANK_CARD_SIZE.width,
       height: RANK_CARD_SIZE.height,
