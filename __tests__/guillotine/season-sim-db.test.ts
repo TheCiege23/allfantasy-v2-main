@@ -235,7 +235,10 @@ async function runSeason(leagueId: string, sport: Sport, opts: { byeDayTrap?: bo
     if (!star.has(r.id)) unpaid.push(r.id)
   }
   const name = (id: string) => `team${rosters.findIndex((r) => r.id === id) + 1}`
-  const strength = new Map(rosters.map((r, i) => [r.id, 100 + i * 10]))
+  // In best ball a set starter may also make the best lineup, adding up to one point per team in the league. The gap
+  // between two teams has to be wider than that, or a 12-team league can rightly chop the second weakest.
+  const gap = opts.bestBall ? 2 * rosters.length : 10
+  const strength = new Map(rosters.map((r, i) => [r.id, 100 + i * gap]))
   const log: WeekLog[] = []
   let stuck = 0
   // A league drafted mid-season: the app's own rule says which week it may first chop, and the season starts there.
