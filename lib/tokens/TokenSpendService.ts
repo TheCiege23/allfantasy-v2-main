@@ -174,6 +174,47 @@ function toLedgerView(row: LedgerRow): TokenLedgerEntryView {
   }
 }
 
+type SeedValue = string | number | boolean | null | undefined | SeedValue[] | { [key: string]: SeedValue }
+
+/** Equal as stored: `undefined` is null, and object key order does not count (Postgres jsonb does not keep it). */
+function sameSeedValue(a: SeedValue, b: SeedValue): boolean {
+  if (a == null || b == null) return a == null && b == null
+  if (typeof a !== "object" || typeof b !== "object") return a === b
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  const left = a as Record<string, SeedValue>
+  const right = b as Record<string, SeedValue>
+  return [...new Set([...Object.keys(left), ...Object.keys(right)])].every((key) => sameSeedValue(left[key], right[key]))
+}
+
+/**
+ * Bring one price list table in line with the code: read it once, then write only the rows that differ.
+ *
+ * It used to write every row every time: 68 writes that the first visitor after each deploy waited for, on a pool
+ * of five connections, to store what was already there. An unreadable table is written in full, as before.
+ */
+async function syncSeedTable(
+  model: { findMany: (args: unknown) => Promise<Array<Record<string, SeedValue>>>; upsert: (args: unknown) => Promise<unknown> },
+  key: "code" | "sku",
+  rows: ReadonlyArray<Record<string, SeedValue>>,
+): Promise<void> {
+  const columns = Object.fromEntries([...new Set(rows.flatMap((row) => Object.keys(row)))].map((column) => [column, true]))
+  let stored = new Map<SeedValue, Record<string, SeedValue>>()
+  try {
+    const found = await model.findMany({ where: { [key]: { in: rows.map((row) => row[key]) } }, select: columns })
+    stored = new Map(found.map((row) => [row[key], row]))
+  } catch {
+    // Nothing known to be stored: every row below is written.
+  }
+  await Promise.all(
+    rows
+      .filter((row) => !sameSeedValue(row, stored.get(row[key])))
+      .map((row) => {
+        const { [key]: id, ...update } = row
+        return model.upsert({ where: { [key]: id }, update, create: row })
+      }),
+  )
+}
+
 async function syncSeedDataIfNeeded(): Promise<void> {
   const now = Date.now()
   if (now - lastSeedSyncAtMs < SEED_SYNC_TTL_MS) return
@@ -183,68 +224,31 @@ async function syncSeedDataIfNeeded(): Promise<void> {
       const db = prisma as any
 
       await Promise.all([
-        ...TOKEN_PACKAGE_SEEDS.map((pack) =>
-          db.tokenPackage.upsert({
-            where: { sku: pack.sku },
-            update: {
-              title: pack.title,
-              description: pack.description,
-              tokenAmount: pack.tokenAmount,
-              priceUsdCents: pack.priceUsdCents,
-              isActive: pack.isActive,
-            },
-            create: {
-              sku: pack.sku,
-              title: pack.title,
-              description: pack.description,
-              tokenAmount: pack.tokenAmount,
-              priceUsdCents: pack.priceUsdCents,
-              isActive: pack.isActive,
-            },
-          })
-        ),
-        ...TOKEN_SPEND_RULE_SEEDS.map((rule) =>
-          db.tokenSpendRule.upsert({
-            where: { code: rule.code },
-            update: {
-              category: rule.category,
-              featureLabel: rule.featureLabel,
-              description: rule.description,
-              tokenCost: rule.tokenCost,
-              requiresConfirmation: rule.requiresConfirmation,
-              isActive: rule.isActive,
-              metadata: rule.metadata ?? null,
-            },
-            create: {
-              code: rule.code,
-              category: rule.category,
-              featureLabel: rule.featureLabel,
-              description: rule.description,
-              tokenCost: rule.tokenCost,
-              requiresConfirmation: rule.requiresConfirmation,
-              isActive: rule.isActive,
-              metadata: rule.metadata ?? null,
-            },
-          })
-        ),
-        ...TOKEN_REFUND_RULE_SEEDS.map((rule) =>
-          db.tokenRefundRule.upsert({
-            where: { code: rule.code },
-            update: {
-              description: rule.description,
-              maxAgeMinutes: rule.maxAgeMinutes,
-              isActive: rule.isActive,
-              metadata: rule.metadata ?? null,
-            },
-            create: {
-              code: rule.code,
-              description: rule.description,
-              maxAgeMinutes: rule.maxAgeMinutes,
-              isActive: rule.isActive,
-              metadata: rule.metadata ?? null,
-            },
-          })
-        ),
+        syncSeedTable(db.tokenPackage, "sku", TOKEN_PACKAGE_SEEDS.map((pack) => ({
+          sku: pack.sku,
+          title: pack.title,
+          description: pack.description,
+          tokenAmount: pack.tokenAmount,
+          priceUsdCents: pack.priceUsdCents,
+          isActive: pack.isActive,
+        }))),
+        syncSeedTable(db.tokenSpendRule, "code", TOKEN_SPEND_RULE_SEEDS.map((rule) => ({
+          code: rule.code,
+          category: rule.category,
+          featureLabel: rule.featureLabel,
+          description: rule.description,
+          tokenCost: rule.tokenCost,
+          requiresConfirmation: rule.requiresConfirmation,
+          isActive: rule.isActive,
+          metadata: (rule.metadata as SeedValue) ?? null,
+        }))),
+        syncSeedTable(db.tokenRefundRule, "code", TOKEN_REFUND_RULE_SEEDS.map((rule) => ({
+          code: rule.code,
+          description: rule.description,
+          maxAgeMinutes: rule.maxAgeMinutes,
+          isActive: rule.isActive,
+          metadata: (rule.metadata as SeedValue) ?? null,
+        }))),
       ])
 
       lastSeedSyncAtMs = Date.now()
