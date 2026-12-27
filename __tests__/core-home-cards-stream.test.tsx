@@ -693,6 +693,9 @@ describe('/core home cards stream independently', () => {
   /*
    * The saved lineups are the headline's Suspense FALLBACK, with their own Suspense inside it. So this runs
    * the real streaming renderer over the real page's headline, and reads what a browser would be sent.
+   *
+   * ⚠ THE <div> IS LOAD-BEARING. A Suspense at the very root may still turn out to hold the document's own
+   * <html>, so React sends NOTHING until it settles. On the page the headline is inside <body>.
    */
   it('sends the saved lineups first, then the checked ones, on the same response', { timeout: 180_000 }, async () => {
     summaries.on = true
@@ -709,7 +712,7 @@ describe('/core home cards stream independently', () => {
     sink.on('data', (chunk) => { html += String(chunk) })
     const ended = new Promise((resolve) => sink.on('end', resolve))
     const failures: unknown[] = []
-    const stream = renderToPipeableStream(headline, { onError: (error) => { failures.push(error) } })
+    const stream = renderToPipeableStream(<div>{headline}</div>, { onError: (error) => { failures.push(error) } })
     stream.pipe(sink)
 
     await vi.waitFor(() => expect(html).toContain('Checking which teams need attention'), { timeout: 20_000 })
