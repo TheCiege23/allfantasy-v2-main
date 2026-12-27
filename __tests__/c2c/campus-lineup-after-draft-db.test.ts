@@ -192,6 +192,32 @@ describe.runIf(enabled)('college players drafted on AllFantasy start on campus a
     expect(await look(partner.id)).toEqual({ ...before.theirs, college: [...before.theirs.college, playerId] })
   }
 
+  /** The league's second season: the team is on its new roster, and a saved lineup changes that season only. */
+  async function secondSeason(leagueId: string, team: { rosterId: string; redraftRosterId: string; seasonId: string }) {
+    const { startDynastyNewSeason } = await import('@/lib/redraft/offseason/startDynastyNewSeason')
+    const { persistRosterLineupWithEngine } = await import('@/lib/roster-lineup-engine/lineupService')
+    const { loadCampusLineupView } = await import('@/lib/c2c/campusLineupView')
+    const rows = (rosterId: string) => prisma.redraftRosterPlayer.findMany({ where: { rosterId, droppedAt: null }, select: { playerId: true, slotType: true }, orderBy: { playerId: 'asc' } })
+    await prisma.redraftSeason.update({ where: { id: team.seasonId }, data: { status: 'complete' } })
+    await prisma.league.update({ where: { id: leagueId }, data: { lifecycleState: 'offseason' } })
+    const started = await startDynastyNewSeason(leagueId, session.user!.id, { skipRookieDraft: true })
+    expect(started, JSON.stringify(started)).toMatchObject({ ok: true })
+    const mine = await prisma.roster.findUniqueOrThrow({ where: { id: team.rosterId }, include: { redraftRoster: { include: { season: true } } } })
+    expect(mine.redraftRoster!.season.season, 'the team is on its new season\'s roster').toBe(SEASON + 1)
+    const players = (await rows(team.redraftRosterId)).map((r) => r.playerId)
+    expect((await rows(mine.redraftRosterId!)).map((r) => r.playerId)).toEqual(players)
+
+    // Everyone sits in both seasons, so a save that starts them shows which season it wrote to.
+    await prisma.redraftRosterPlayer.updateMany({ where: { rosterId: { in: [team.redraftRosterId, mine.redraftRosterId!] } }, data: { slotType: 'bench' } })
+    const saved = await persistRosterLineupWithEngine({ leagueId, rosterId: team.rosterId, actorUserId: session.user!.id, nextPlayerData: mine.playerData as Obj, season: SEASON + 1, week: 1, source: 'commissioner_override', skipLockCheck: true })
+    expect(saved, JSON.stringify(saved)).toMatchObject({ ok: true })
+    expect((await rows(mine.redraftRosterId!)).filter((r) => r.slotType !== 'bench').length, 'the new season has the saved starters').toBeGreaterThan(0)
+    expect((await rows(team.redraftRosterId)).filter((r) => r.slotType !== 'bench'), 'last season is untouched').toEqual([])
+    const league = await prisma.league.findUniqueOrThrow({ where: { id: leagueId } })
+    const panel = await loadCampusLineupView(prisma, { league, playerData: mine.playerData, redraftRosterId: mine.redraftRosterId })
+    expect(panel!.players.length, 'the college players come along').toBeGreaterThan(0)
+  }
+
   const forgetStoredPlayerLists = () => prisma.sportsDataCache.deleteMany({ where: { cacheKey: { startsWith: 'api:' } } })
 
   // ── Football ──────────────────────────────────────────────────────────────────────────────────────────
@@ -272,6 +298,7 @@ describe.runIf(enabled)('college players drafted on AllFantasy start on campus a
         expect(game.homeRosterId === team.redraftRosterId ? scored.homeScore : scored.awayScore, 'the combined matchup counts them too').toBe(starters.length * FOOTBALL_LINE)
       }
       await tradeAway(leagueId, team.rosterId, starters[0]!)
+      await secondSeason(leagueId, team)
     }, 1_800_000)
   })
 

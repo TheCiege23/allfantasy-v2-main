@@ -52,6 +52,7 @@ on:
       - '__tests__/league-health/imported-health-points-db.test.ts'
       - 'app/api/leagues/**/king-of-the-hill/**'
       - 'lib/redraft/offseason/**'
+      - 'lib/redraft/finishedSeasonRosters.ts'
       - 'lib/redraft/rosterConfigResolver.ts'
       - 'lib/post-draft/**'
       - 'lib/devy/**'

@@ -78,6 +78,9 @@ describe.runIf(enabled)('dynasty next-season shell in PostgreSQL', () => {
     const { POST } = await import('@/app/api/leagues/[leagueId]/season/start-new/route')
     const { NextRequest } = await import('next/server')
     const { readRolloverView } = await import('@/lib/season-rollover/rolloverService')
+    const { loadWeekLineups } = await import('@/lib/redraft/weekLineupSlots')
+    const { loadRookieOrderInput } = await import('@/lib/rookie-order/loadRookieOrderInput')
+    const { enqueueFinalization, prepareLeague } = await import('@/lib/live-draft-engine/finalizationJob')
     const leagueId = randomUUID()
     const users = Array.from({ length: 4 }, () => randomUUID())
     const head = users[0]!
@@ -98,6 +101,7 @@ describe.runIf(enabled)('dynasty next-season shell in PostgreSQL', () => {
         leagueId, season: 2026, sport: 'NFL', status: 'complete', totalWeeks: 17, playoffStartWeek: 15,
       } })
       const ids: string[] = []
+      const lastSeason: string[] = []
       const players: string[] = []
       for (const [i, ownerId] of users.entries()) {
         const teamName = 'Team ' + i
@@ -111,6 +115,7 @@ describe.runIf(enabled)('dynasty next-season shell in PostgreSQL', () => {
         } })
         const generic = await prisma.roster.create({ data: { leagueId, platformUserId: ownerId, playerData: { players: [playerId] }, redraftRosterId: roster.id } })
         ids.push(generic.id)
+        lastSeason.push(roster.id)
         const team = await prisma.leagueTeam.create({ data: {
           leagueId, externalId: generic.id, platformUserId: ownerId, claimedByUserId: ownerId, teamName, ownerName: teamName,
           isCommissioner: i === 0, isCoCommissioner: i === 1,
@@ -135,6 +140,24 @@ describe.runIf(enabled)('dynasty next-season shell in PostgreSQL', () => {
       expect(next).toMatchObject({ playersCarried: 4, season: 2027 })
       const incoming = await prisma.redraftRoster.findMany({ where: { seasonId: next!.id } })
       const team = (i: number) => incoming.find(r => r.ownerId === users[i])!.id
+
+      // Every team is on its new season's roster from the moment the offseason opens, and stays there when an
+      // older transition is repaired.
+      const links = async () => {
+        const rows = await prisma.roster.findMany({ where: { leagueId }, select: { id: true, redraftRosterId: true } })
+        return ids.map(id => rows.find(r => r.id === id)!.redraftRosterId)
+      }
+      expect(await links()).toEqual(users.map((_, i) => team(i)))
+      await prisma.roster.update({ where: { id: ids[3] }, data: { redraftRosterId: lastSeason[3] } })
+      await ensureDynastyNextSeason(leagueId, season.id)
+      expect(await links()).toEqual(users.map((_, i) => team(i)))
+
+      // Last season is still found: the lineup it was scored on, and the team behind each place in its standings.
+      await prisma.afRosterLineupAssignment.create({ data: { leagueId, rosterId: ids[0]!, season: 2026, week: 3, slotIndex: 0, section: 'starters', playerId: players[0]! } })
+      const lineups = await loadWeekLineups(prisma, { redraftRosterIds: lastSeason, season: 2026, week: 3 })
+      expect([...lineups.get(lastSeason[0]!) ?? []]).toEqual([[players[0], 'starters']])
+      const standings = await loadRookieOrderInput(leagueId, { skipMaxPf: true })
+      expect(lastSeason.map(id => standings!.rosterIdForTeam.get(id))).toEqual(ids)
       await prisma.redraftRosterPlayer.updateMany({ where: { rosterId: team(0), playerId: players[0] }, data: { rosterId: team(1) } })
       await prisma.redraftRosterPlayer.updateMany({ where: { rosterId: team(2), playerId: players[2] }, data: { droppedAt: new Date() } })
       const co = await prisma.leagueTeam.findFirstOrThrow({ where: { leagueId, isCoCommissioner: true } })
@@ -166,6 +189,29 @@ describe.runIf(enabled)('dynasty next-season shell in PostgreSQL', () => {
       const active = await prisma.redraftRosterPlayer.findMany({ where: { roster: { seasonId: next!.id }, droppedAt: null }, select: { rosterId: true, playerId: true } })
       expect(active).toHaveLength(3)
       expect(active).toEqual(expect.arrayContaining([0, 1, 3].map(i => ({ rosterId: team(i === 0 ? 1 : i), playerId: players[i] }))))
+      if (mode === 'draft') {
+        // The rookie draft finishes: its players join this season's rosters and the season starts.
+        const draft = await prisma.draftSession.findFirstOrThrow({ where: { leagueId, status: { not: 'completed' } } })
+        const order = draft.slotOrder as Array<{ slot: number; rosterId: string }>
+        const picks = Array.from({ length: draft.rounds * draft.teamCount }, (_, i) => {
+          const round = Math.floor(i / draft.teamCount) + 1
+          const slot = (i % draft.teamCount) + 1
+          const original = order.find(s => s.slot === slot)!.rosterId
+          const rosterId = round === 1 && original === ids[0] ? ids[2]! : original
+          return { sessionId: draft.id, overall: i + 1, round, slot, rosterId, originalRosterId: original, playerId: 'rookie-' + leagueId + '-' + i, playerName: 'Rookie ' + i, position: 'RB' }
+        })
+        await prisma.draftPick.createMany({ data: picks })
+        await prisma.draftSession.update({ where: { id: draft.id }, data: { status: 'completed', completedAt: new Date() } })
+        // As it was for a season opened before the carry moved the links: every team still on last season's roster.
+        for (const [i, id] of ids.entries()) await prisma.roster.update({ where: { id }, data: { redraftRosterId: lastSeason[i] } })
+        await prisma.$transaction(tx => enqueueFinalization(tx, leagueId, draft.id))
+        expect(await prepareLeague(leagueId, draft.id)).toMatchObject({ state: 'ready', issue: null })
+        expect((await prisma.redraftSeason.findUniqueOrThrow({ where: { id: next!.id } })).status).toBe('active')
+        const drafted = await prisma.redraftRosterPlayer.findMany({ where: { playerId: { startsWith: 'rookie-' + leagueId } }, select: { playerId: true, rosterId: true } })
+        expect(drafted).toHaveLength(picks.length)
+        for (const pick of picks) expect(drafted.find(d => d.playerId === pick.playerId)!.rosterId).toBe(team(ids.indexOf(pick.rosterId)))
+      }
+      expect(await links()).toEqual(users.map((_, i) => team(i)))
       expect(await history()).toEqual(before)
       expect(await prisma.redraftSeason.count({ where: { leagueId } })).toBe(2)
     } finally {
@@ -173,5 +219,5 @@ describe.runIf(enabled)('dynasty next-season shell in PostgreSQL', () => {
       await prisma.league.deleteMany({ where: { id: leagueId } })
       await prisma.appUser.deleteMany({ where: { id: { in: users } } })
     }
-  }, 300_000)
+  }, 600_000)
 })
