@@ -145,6 +145,20 @@ async function mockKeeperDraftRoomApis(page: Page, leagueId: string) {
     orphanDrafterMode: 'cpu',
   })
 
+  /*
+   * ANYTHING UNDER THIS LEAGUE THAT NOTHING BELOW MOCKS GETS THE SERVER'S OWN ANSWER, AT ONCE.
+   *
+   * The catch-all at the end passes every `/api/leagues/<id>/` call on, so one without a mock reached the dev server.
+   * It answers 401 (the league does not exist), but only after compiling the route. In the nightly run of 2026-12-27
+   * six such calls (roster-config twice, intro-status, draft-day, draft/playlist, draft/manager-history) took 52 seconds
+   * each. A browser opens six connections to a host, so the keeper panel's own chunk was never even requested, and the
+   * test reported a panel that does not exist.
+   *
+   * Registered first, so every mock below still wins.
+   */
+  await page.route(`**/api/leagues/${leagueId}/**`, async (route) => {
+    await route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: 'Unauthorized' }) })
+  })
   await page.route('**/api/auth/session', async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(null) })
   })
@@ -172,6 +186,13 @@ async function mockKeeperDraftRoomApis(page: Page, leagueId: string) {
         updatedAt: state.updatedAt,
         session: buildSession(),
       }),
+    })
+  })
+  await page.route(`**/api/leagues/${leagueId}/draft/live-sync**`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ leagueId, updated: false, updatedAt: state.updatedAt, session: buildSession() }),
     })
   })
   await page.route(`**/api/leagues/${leagueId}/draft/settings`, async (route) => {
