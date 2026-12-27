@@ -34,12 +34,13 @@ vi.mock('@/lib/season-week/effectiveRedraftWeek', () => ({ resolveEffectiveRedra
 
 import { resolveNflRedraftScheduleRuntime } from '@/lib/schedule-runtime/resolveNflRedraftScheduleRuntime'
 import { scheduleRefusalMessage } from '@/lib/schedule-runtime/ownWeekSchedule'
+import { loadFantraxNativePresentation } from '@/lib/redraft/fantraxNativePresentation'
 
-const rules = (format = 'redraft') =>
+const rules = (format = 'redraft', sport = 'NFL') =>
   ({
     leagueId: 'league-1',
     version: 'v1',
-    general: { sport: 'NFL', format, variant: null, season: 2026, status: 'active' },
+    general: { sport, format, variant: null, season: 2026, status: 'active' },
     playoffs: { teamCount: 2, startWeek: null, standingsTiebreakers: [] },
     schedule: { regularSeasonLength: null },
   }) as never
@@ -61,8 +62,8 @@ const season = (over: Record<string, unknown> = {}, league: Record<string, unkno
   ...over,
 })
 
-const read = (input: Record<string, unknown> = { includeOwnWeekFormats: true }, format?: string) =>
-  resolveNflRedraftScheduleRuntime({ seasonId: 'season-1', ...input } as never, { loadRules: async () => rules(format) })
+const read = (input: Record<string, unknown> = { includeOwnWeekFormats: true }, format?: string, sport?: string) =>
+  resolveNflRedraftScheduleRuntime({ seasonId: 'season-1', ...input } as never, { loadRules: async () => rules(format, sport) })
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -70,6 +71,24 @@ beforeEach(() => {
   h.weekly.mockResolvedValue([])
   h.links.mockResolvedValue([])
   h.week.mockResolvedValue(2)
+})
+
+// Fantrax college football brings its own weeks through another reader, and falls back to the season's default 14.
+describe('a Fantrax college football league', () => {
+  const readCollege = async (platform: string, playoffs: Record<string, unknown>, playoffStartWeek: number | null) => {
+    h.season.mockResolvedValue(season({ sport: 'NCAAF', playoffStartWeek: 14, totalWeeks: 13 }, { platform, settings: { fantrax_playoffs: playoffs } }))
+    vi.mocked(loadFantraxNativePresentation).mockResolvedValueOnce({ matchups: season().schedule, currentWeek: 2, playoffStartWeek } as never)
+    const out = await read(undefined, 'redraft', 'NCAAF')
+    return out.ok ? out.state.playoffStartWeek : out.reason
+  }
+
+  it('🛑 names no playoff week when Fantrax says there are no playoffs', async () => {
+    expect(await readCollege('fantrax', { used: false }, null)).toBeNull()
+  })
+
+  it('keeps the week Fantrax gives', async () => {
+    expect(await readCollege('fantrax', { used: true, firstPlayoffPeriod: 11 }, 11)).toBe(11)
+  })
 })
 
 describe('a league with no playoffs has no playoff week on its schedule', () => {
@@ -151,6 +170,49 @@ describe('an imported season shows the platform’s games, never a made-up sched
     h.season.mockResolvedValue(imported({ playoffStartWeek: 0, totalWeeks: 1 }, { playoffStartWeek: 0 }))
     const out = await read()
     expect(out).toMatchObject({ ok: true, state: { playoffStartWeek: null, regularSeasonWeeks: 15 } })
+  })
+
+  /*
+   * The `playoffStartWeek` column defaults to 14, and only Sleeper and Yahoo send a week to put in it. Every other
+   * import read that 14 as its own, so a long NBA or NHL season stopped at week 13 (2026-12-27).
+   */
+  describe('the playoff week an imported league really has', () => {
+    const upTo = (last: number) => Array.from({ length: last }, (_, i) => i + 1)
+    const longSeason = upTo(22).flatMap((week) => [row(week, '1', 1), row(week, '2', 1), row(week, '3', 2), row(week, '4', 2)])
+    const readLong = async (platform: string, settings: unknown, week = 14, sport = 'NBA') => {
+      h.season.mockResolvedValue(imported({ sport, playoffStartWeek: week, totalWeeks: 13 }, { platform, settings, playoffStartWeek: week, playoffTeams: 4 }))
+      h.weekly.mockResolvedValue(longSeason)
+      const out = await read(undefined, undefined, sport)
+      if (!out.ok) throw new Error(out.reason)
+      const { playoffStartWeek, regularSeasonWeeks, weeks } = out.state
+      return { playoffStartWeek, regularSeasonWeeks, shown: weeks.filter((w) => w.matchups.length > 0).map((w) => w.week) }
+    }
+
+    it.each([
+      ['ESPN', 'espn', { regular_season_length: 19, playoff_team_count: 6 }, 20],
+      ['Fantrax', 'fantrax', { fantrax_settings: { firstPlayoffPeriod: 17 } }, 17],
+      ['MFL', 'mfl', { regular_season_length: 14 }, 15],
+    ])('🛑 %s: shows every week up to the one the league set', async (_name, platform, settings, starts) => {
+      expect(await readLong(platform, settings)).toEqual({ playoffStartWeek: starts, regularSeasonWeeks: starts - 1, shown: upTo(starts - 1) })
+    })
+
+    it.each([
+      ['ESPN did not send its settings', 'espn', null],
+      ['ESPN says the league has no playoffs', 'espn', { regular_season_length: 22, playoff_team_count: 0 }],
+      ['Fleaflicker never says', 'fleaflicker', { fleaflicker: { leagueId: 1 } }],
+    ])('🛑 %s: shows every week we have and names no playoff week', async (_name, platform, settings) => {
+      expect(await readLong(platform, settings)).toEqual({ playoffStartWeek: null, regularSeasonWeeks: 22, shown: upTo(22) })
+    })
+
+    // Settings that would say 20 if they were read: these leagues keep the week they already have.
+    const says20 = { regular_season_length: 19, playoff_team_count: 6 }
+    it.each([
+      ['Sleeper', 'sleeper', says20],
+      ['Yahoo', 'yahoo', says20],
+      ['an ESPN league made official on AllFantasy', 'espn', { ...says20, switching: { official: { at: '2026-12-01T00:00:00Z', byUserId: 'u1' } } }],
+    ])('[control] %s keeps its own playoff week', async (_name, platform, settings) => {
+      expect(await readLong(platform, settings, 16)).toEqual({ playoffStartWeek: 16, regularSeasonWeeks: 15, shown: upTo(15) })
+    })
   })
 
   it.each([
