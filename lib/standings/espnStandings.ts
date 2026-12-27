@@ -315,6 +315,9 @@ export async function syncEspnStandingsToDb(opts: {
     const data = {
       team: abbrev,
       teamName,
+      // The school or city on its own ("Georgia"). A playoff pool knows a team only by this, and
+      // `teamName` starts with the same word for Georgia Tech, Georgia Southern and Georgia State.
+      location: row.team?.location ?? null,
       logo: row.team?.logos?.[0]?.href ?? null,
       position: stat(row.stats, 'playoffSeed', 'rank'),
       won: stat(row.stats, 'wins'),
