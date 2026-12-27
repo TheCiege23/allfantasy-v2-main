@@ -70,6 +70,15 @@ describe('injury alerts', () => {
   })
 })
 
+it('reads only the columns it uses, and they are enough to alert', async () => {
+  const stored: Record<string, unknown> = { id: 'row', playerName: 'Player', team: 'Team', status: 'Out', source: 'espn', externalId: '9', date: new Date(), raw: { big: 'feed' } }
+  h.injuries.mockImplementation(async ({ select }: { select: Record<string, boolean> }) =>
+    [Object.fromEntries(Object.keys(select).map((column) => [column, stored[column]]))])
+  await notifySyncedInjuries('NFL')
+  expect(h.dispatch.mock.calls[0][0].body).toContain('Player')
+  expect(Object.keys(h.injuries.mock.calls[0][0].select)).not.toContain('raw')
+})
+
 describe('injury snapshot freshness', () => {
  it('does not fan out old reports merely because a sync refreshed them', async () => {
   h.injuries.mockResolvedValue([{ playerName: 'Player', team: 'Team', status: 'Active', source: 'espn', date: new Date('2026-10-19T06:05:00Z') }])

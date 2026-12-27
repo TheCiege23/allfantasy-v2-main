@@ -194,6 +194,8 @@ export async function syncEspnInjuriesToDb(opts: {
           where: { sport_externalId_source: { sport, externalId, source: ESPN_SOURCE } },
           update: data,
           create: { sport, externalId, source: ESPN_SOURCE, ...data },
+          // Without this the database sends the saved row straight back, `raw` included.
+          select: { id: true },
         })
         result.written += 1
       } catch (e) {

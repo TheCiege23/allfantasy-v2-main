@@ -81,6 +81,17 @@ describe('Fantrax snapshot refresh', () => {
     expect(h.rosters).not.toHaveBeenCalled()
     expect(h.updateMany).not.toHaveBeenCalled()
   })
+  it('does not load the stored rosters when Fantrax refuses the league', async () => {
+    h.info.mockResolvedValue({ ok: false, failure: { kind: 'unavailable', message: 'Access needed' } })
+    expect(await importFantraxLeague(args)).toMatchObject({ ok: false, kind: 'unavailable' })
+    expect(h.findUnique).toHaveBeenCalledTimes(1)
+    expect(Object.keys(h.findUnique.mock.calls[0][0].select).sort()).toEqual(['appUserId', 'id', 'season', 'sourceLeagueId', 'sport', 'userTeam'])
+  })
+  it('stops when the snapshot is deleted while Fantrax is answering', async () => {
+    h.findUnique.mockResolvedValueOnce({ id: 'stable-uuid', appUserId: 'owner', sourceLeagueId: 'vendor-id', season: 2026 }).mockResolvedValueOnce(null)
+    expect(await importFantraxLeague(args)).toMatchObject({ ok: false })
+    expect(h.updateMany).not.toHaveBeenCalled()
+  })
   it('fails without writing when the provider is unavailable', async () => {
     h.rosters.mockResolvedValue({ ok: false, failure: { kind: 'unavailable', message: 'Try later' } })
     expect(await importFantraxLeague(args)).toMatchObject({ ok: false, kind: 'unavailable' })
