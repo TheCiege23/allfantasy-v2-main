@@ -1,3 +1,4 @@
+import { isDeadlineError, leagueTurn } from "@/lib/cron/leagueTurn"
 import { NextResponse } from "next/server"
 
 import { prisma } from "@/lib/prisma"
@@ -696,15 +697,20 @@ export async function GET(request: Request) {
           platform.skippedForTime += 1
           continue
         }
-        const leagueDeadline = Math.min(Date.now() + LEAGUE_DEADLINE_MS, platformDeadline)
+        const turn = leagueTurn(Date.now(), LEAGUE_DEADLINE_MS, platformDeadline, platform.processed + platform.failed + platform.refused === 0)
         attemptedLeagueIds.push(league.id)
         try {
-          const r = await withDeadline(ingestOnePlatformLeague(league, store), leagueDeadline, "platform_league_ingest")
+          const r = await withDeadline(ingestOnePlatformLeague(league, store), turn.deadline, "platform_league_ingest")
           platform.processed += 1
           platform.created += r.created
           platform.updated += r.updated
           if (!r.fetched) platform.unfetched += 1
         } catch (error) {
+          if (turn.cutShort && isDeadlineError(error)) {
+            platform.skippedForTime += 1
+            attemptedLeagueIds.pop()
+            continue
+          }
           // Fantrax refusing the whole integration is a known gap, not this league failing.
           if (league.platform === "fantrax" && error instanceof Error && isFantraxAccessRefusal(error.message)) {
             platform.refused += 1
@@ -722,14 +728,21 @@ export async function GET(request: Request) {
         }
         // Clamped to whatever budget is actually left, so no single league can carry the ingest
         // phase past `ingestDeadline`. That keeps the phase's overshoot at zero.
-        const leagueDeadline = Math.min(Date.now() + LEAGUE_DEADLINE_MS, ingestDeadline)
+        const turn = leagueTurn(Date.now(), LEAGUE_DEADLINE_MS, ingestDeadline, processed + failed === 0)
         attemptedLeagueIds.push(league.id)
         try {
-          const r = await withDeadline(ingestOneLeague(league, store), leagueDeadline, "league_ingest")
+          const r = await withDeadline(ingestOneLeague(league, store), turn.deadline, "league_ingest")
           processed += 1
           created += r.created
           updated += r.updated
         } catch (error) {
+          // The phase ended before this league had its own time: it was deferred, it did not fail. It keeps
+          // its place, so the next fire starts with it and gives it the full deadline.
+          if (turn.cutShort && isDeadlineError(error)) {
+            skippedForTime += 1
+            attemptedLeagueIds.pop()
+            continue
+          }
           failed += 1
           if (errors.length < 5) errors.push(`${league.id}: ${error instanceof Error ? error.message : "unknown_error"}`)
         }
