@@ -33,6 +33,8 @@ on:
       - 'lib/c2c/**'
       - 'lib/league/collegePro/**'
       - 'lib/league-runtime/redraftRosterMoveSync.ts'
+      - 'lib/league-trade-engine/tradeProcessor.ts'
+      - 'lib/league-trade-engine/tradeReversal.ts'
       - 'lib/redraft/ncaafGameLogIdBridge.ts'
       - 'lib/roster-lineup-engine/lineupService.ts'
       - 'app/api/league/roster/route.ts'

@@ -190,6 +190,7 @@ describe.runIf(enabled)('college players drafted on AllFantasy start on campus a
     const gone = (ids: string[]) => ids.filter((id) => id !== playerId)
     expect(await look(rosterId)).toEqual({ ...before.mine, college: gone(before.mine.college), starters: gone(before.mine.starters) })
     expect(await look(partner.id)).toEqual({ ...before.theirs, college: [...before.theirs.college, playerId] })
+    expect(await prisma.devyRights.findMany({ where: { leagueId, devyPlayerId: playerId }, select: { rosterId: true } }), 'the right to promote him goes too').toEqual([{ rosterId: partner.id }])
   }
 
   const forgetStoredPlayerLists = () => prisma.sportsDataCache.deleteMany({ where: { cacheKey: { startsWith: 'api:' } } })

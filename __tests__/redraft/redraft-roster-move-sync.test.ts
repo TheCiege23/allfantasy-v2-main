@@ -8,6 +8,7 @@ const db = vi.hoisted(() => ({
   redraftRosterPlayer: { findFirst: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
   redraftSeason: { findFirst: vi.fn() },
   redraftRoster: { findMany: vi.fn() },
+  devyRights: { findMany: vi.fn(), deleteMany: vi.fn(), updateMany: vi.fn() },
   $transaction: vi.fn(),
 }))
 vi.mock('server-only', () => ({}))
@@ -137,6 +138,44 @@ describe('planRedraftRosterMoveWrites', () => {
     expect(db.redraftRosterPlayer.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ playerId: 'mystery', playerName: 'mystery', position: 'UNK' }),
     })
+  })
+})
+
+describe('a college player and the right to promote him', () => {
+  const trade = {
+    leagueId: 'L1',
+    acquisitionType: 'trade',
+    moves: [{ playerId: 'cfb-1', fromRosterId: 'r1', toRosterId: 'r2' as string | null }],
+    playerDataByRoster: new Map([['r2', { lineup_sections: { devy: [{ id: 'cfb-1' }] } }]]),
+  }
+  beforeEach(() => {
+    db.devyRights.findMany.mockResolvedValue([{ id: 'right-1', devyPlayerId: 'cfb-1', rosterId: 'r1' }])
+    db.devyRights.deleteMany.mockImplementation((args: unknown) => ({ op: 'deleteRights', args }))
+    db.devyRights.updateMany.mockImplementation((args: unknown) => ({ op: 'moveRight', args }))
+  })
+
+  it.each([
+    { leagueType: 'devy', leagueVariant: null },
+    { leagueType: 'dynasty', leagueVariant: 'devy_dynasty' },
+    { leagueType: 'c2c', leagueVariant: 'merged_devy_c2c' },
+  ])('go to his new team together ($leagueType, $leagueVariant)', async (shape) => {
+    db.league.findUnique.mockResolvedValue({ platform: 'allfantasy', sport: 'NFL', ...shape })
+    const writes = await planRedraftRosterMoveWrites(db as never, trade)
+    // He has no season row, so his right is all there is to write.
+    expect(writes).toEqual([expect.objectContaining({ op: 'deleteRights' }), expect.objectContaining({ op: 'moveRight' })])
+    expect(db.devyRights.updateMany).toHaveBeenCalledWith({ where: { id: 'right-1', rosterId: 'r1' }, data: { rosterId: 'r2' } })
+  })
+
+  it('a team that drops him, a right already there, and any other league write nothing', async () => {
+    db.league.findUnique.mockResolvedValue({ platform: 'allfantasy', sport: 'NFL', leagueType: 'devy' })
+    await planRedraftRosterMoveWrites(db as never, { ...trade, moves: [{ playerId: 'cfb-1', fromRosterId: 'r1', toRosterId: null }] })
+    expect(db.devyRights.findMany).not.toHaveBeenCalled()
+    db.devyRights.findMany.mockResolvedValue([{ id: 'right-1', devyPlayerId: 'cfb-1', rosterId: 'r2' }])
+    await planRedraftRosterMoveWrites(db as never, trade)
+    db.league.findUnique.mockResolvedValue({ platform: 'allfantasy', sport: 'NFL', leagueType: 'dynasty' })
+    db.devyRights.findMany.mockResolvedValue([{ id: 'right-1', devyPlayerId: 'cfb-1', rosterId: 'r1' }])
+    await planRedraftRosterMoveWrites(db as never, trade)
+    expect(db.devyRights.updateMany).not.toHaveBeenCalled()
   })
 })
 

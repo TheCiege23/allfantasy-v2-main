@@ -8,6 +8,7 @@ import { resolveWriteAuthority } from '@/lib/league/write-authority'
 import { findSportsPlayerByLeagueId } from '@/lib/player-identity/findSportsPlayerByLeagueId'
 import { isDynastyFamilyLeague } from '@/lib/redraft/offseason/carryDynastyRosters'
 import { collegePlayerIds } from '@/lib/c2c/campusLineup'
+import { planRightsMoves } from '@/lib/devy/rightsFollowPlayer'
 import { slotTypeFor } from './redraftSlotType'
 import { isFantraxProspectId, nhlProspectRosterMeta } from '@/lib/waiver-wire/nhlProspectFreeAgency'
 import { isSoccerYouthFreeAgentId, soccerYouthRosterMeta } from '@/lib/waiver-wire/soccerYouthFreeAgency'
@@ -173,7 +174,8 @@ export async function planRedraftRosterMoveWrites(
     }
   }
 
-  const writes: Prisma.PrismaPromise<unknown>[] = []
+  // A college player's right to be promoted goes to the team he joins, whether or not he has a season row.
+  const writes = await planRightsMoves(db, league, { leagueId: input.leagueId, moves })
   for (const move of moves) {
     const fromRedraft = link(move.fromRosterId)
     const toRedraft = link(move.toRosterId)

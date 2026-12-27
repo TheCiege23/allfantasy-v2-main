@@ -210,5 +210,26 @@ describe.runIf(enabled)('Campus to Canton promotions', () => {
     expect(await seasonIds()).toEqual([`pro-a-${tag}`, dante.college, omar.pro, reggie.college].sort())
     expect(await prisma.redraftRosterPlayer.findFirst({ where: { rosterId: annRoster.redraftRosterId!, playerId: reggie.college, droppedAt: null } }))
       .toMatchObject({ playerName: 'Reggie Miles', position: 'WR' })
+
+    // Traded to Bob, Dante is Bob's to promote: Bob sees him ready, and Ann no longer sees him or can press the button.
+    const { applyTradeAssetsInTransaction } = await import('@/lib/league-trade-engine/tradeProcessor')
+    const send = (fromRosterId: string, toRosterId: string, playerId: string) => prisma.$transaction((tx) => applyTradeAssetsInTransaction(tx, {
+      leagueId, proposerRosterId: fromRosterId, receiverRosterId: toRosterId,
+      assets: [{ fromRosterId, toRosterId, itemType: 'player', itemReference: playerId }],
+    }), { timeout: 30_000 })
+    const readyFor = async (user: string) => (await as(user, 'GET')).body.eligible.map((e: any) => e.college.name)
+    // Bob held him once before. That right ran out, and it does not block this trade.
+    await prisma.devyRights.create({ data: { leagueId, rosterId: bobRoster.id, devyPlayerId: dante.college, state: 'RIGHTS_EXPIRED', seasonYear: 2024 } })
+    await send(annRoster.id, bobRoster.id, dante.college)
+    expect(await prisma.devyRights.findMany({ where: { leagueId, devyPlayerId: dante.college } }))
+      .toMatchObject([{ id: danteRights, rosterId: bobRoster.id, state: 'PROMOTION_ELIGIBLE', promotedProPlayerId: dante.pro }])
+    expect(await readyFor(bob)).toEqual(['Dante Cole'])
+    expect(await readyFor(ann)).toEqual(['Reggie Miles'])
+    expect((await as(ann, 'POST', { rightsId: danteRights, promotedProPlayerId: dante.pro })).status).toBe(403)
+    expect((await as(bob, 'POST', { rightsId: danteRights, promotedProPlayerId: dante.pro })).status).toBe(200)
+    expect((await rosterIds(bobRoster.id)).players).toEqual([`pro-b-${tag}`, dante.pro])
+    // Promoted, he is a pro: trading him leaves the record of who promoted him where it is.
+    await send(bobRoster.id, annRoster.id, dante.pro)
+    expect(await rightOf(dante)).toMatchObject({ rosterId: bobRoster.id, state: 'PROMOTED_TO_PRO' })
   })
 })
