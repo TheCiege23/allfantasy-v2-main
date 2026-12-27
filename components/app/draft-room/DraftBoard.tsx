@@ -26,6 +26,7 @@ import { draftRoomHeaderMessages } from '@/lib/core-app/messages/draftRoomHeader
 import { findVerticalScroller, pinnedBarHeight, useStickyBoardHeader } from './useStickyBoardHeader'
 import { OPEN_SEAT_LABEL, seatDisplayName } from '@/lib/draft-room/seatLabel'
 import { tradeForPickTileEligible } from '@/lib/draft-room/tradeForPick'
+import { pickIsCollege } from '@/lib/draft-room/draftSides'
 import { isRoundReversed as pickOrderRoundReversed } from '@/lib/draft-order/pickOrder'
 
 /**
@@ -102,7 +103,7 @@ type DraftBoardProps = {
   /** Tap a filled tile to open that player's card. */
   onOpenPlayer?: (overall: number) => void
   /** Auction only: each team's money left, max bid and open spots, for the column headers. */
-  auctionTeamLines?: ReadonlyArray<{ rosterId: string; left: number; max: number | null; spots: number | null }> | null
+  auctionTeamLines?: ReadonlyArray<{ rosterId: string; left: number; max: number | null; spots: number | null; sides?: { pro: number; college: number } | null }> | null
   /** Auction only: the team nominating now, marked in its column header. */
   auctionOnClockRosterId?: string | null
   /** Live draft pool rows by player id — enriches tiles only; does not change stored picks */
@@ -434,8 +435,9 @@ function DraftBoardInner({
           }
         : null
       const source = String((existing as { source?: string | null } | undefined)?.source ?? '').toLowerCase()
-      const isDevyRound = devyRounds.includes(round)
-      const isCollegeRound = c2cCollegeRounds.includes(round)
+      // An auction's pick says which side he was won on; its place on the board does not (lib/draft-room/draftSides.ts).
+      const isDevyRound = pickIsCollege({ round, assetType: existing?.assetType }, devyRounds, draftType)
+      const isCollegeRound = pickIsCollege({ round, assetType: existing?.assetType }, c2cCollegeRounds, draftType)
       const c2cEnabled = c2cCollegeRounds.length > 0
       const isCollegePick = c2cEnabled && !!existing && (source === 'college' || isCollegeRound)
       const isProPick = c2cEnabled && !!existing && !isCollegePick
@@ -808,11 +810,16 @@ function DraftBoardInner({
                     const line = auctionLineByRoster.get(column.rosterId)
                     if (!line) return null
                     return (
-                      <p className="mt-1 flex items-baseline justify-between gap-2 text-[11px] text-white/60" data-testid="auction-board-team-money">
+                      <p className={`mt-1 flex items-baseline justify-between gap-2 text-[11px] text-white/60${line.sides ? ' flex-wrap gap-y-0.5' : ''}`} data-testid="auction-board-team-money">
                         <span>
                           <b className="text-[14px] font-extrabold text-emerald-300">${line.left}</b> left
                         </span>
                         {line.max != null ? <span>max ${line.max}</span> : null}
+                        {line.sides ? (
+                          <span className="basis-full text-[12px] text-white/75" data-testid="auction-board-team-sides">
+                            Pro {line.sides.pro} · College {line.sides.college} left
+                          </span>
+                        ) : null}
                       </p>
                     )
                   })()}

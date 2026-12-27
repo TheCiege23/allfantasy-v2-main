@@ -74,12 +74,30 @@ export function auctionSideRefusal(sides: AuctionSeatSides, side: AuctionSide, r
   return side === 'college' ? 'Your college seats are full.' : 'Your pro spots are full.'
 }
 
+/** Why a side may not be put up: the auction never takes it, the nominator is full there, or every team is. */
+export type AuctionNominationBlock = 'closed' | 'own_full' | 'all_full'
+
 /**
- * Why this player may not be put up now, or null when he may.
+ * Whether the team on the clock may put up a player of this side now, and if not, why.
  *
  * A nomination opens with the nominator's own bid, so a team that can still buy names a player it could keep. A team with
  * nothing left to buy still takes its turn, for a side some other team has room on: a lot nobody may win stalls the room.
  */
+export function auctionNominationBlock(
+  sides: AuctionSeatSides,
+  board: AuctionBoard,
+  rosterIds: readonly string[],
+  nominatorRosterId: string,
+  side: AuctionSide,
+): AuctionNominationBlock | null {
+  if (sides.limits[side] === 0) return 'closed'
+  const own = auctionSideRoom(sides, board, nominatorRosterId)
+  if (own[side] > 0) return null
+  if (own.total > 0) return 'own_full'
+  return rosterIds.some((id) => auctionSideRoom(sides, board, id)[side] > 0) ? null : 'all_full'
+}
+
+/** The same, as the sentence the engine refuses with, or null when the player may be put up. */
 export function auctionNominationRefusal(
   sides: AuctionSeatSides,
   board: AuctionBoard,
@@ -87,12 +105,12 @@ export function auctionNominationRefusal(
   nominatorRosterId: string,
   side: AuctionSide,
 ): string | null {
-  const own = auctionSideRoom(sides, board, nominatorRosterId)
-  const refusal = auctionSideRefusal(sides, side, own[side])
-  if (!refusal || sides.limits[side] === 0) return refusal
+  const block = auctionNominationBlock(sides, board, rosterIds, nominatorRosterId, side)
+  if (!block) return null
+  const refusal = auctionSideRefusal(sides, side, 0)
+  if (block === 'closed') return refusal
   const instead = side === 'college' ? 'Nominate a pro player.' : 'Nominate a college player.'
-  if (own.total > 0) return `${refusal} ${instead}`
-  if (rosterIds.some((id) => auctionSideRoom(sides, board, id)[side] > 0)) return null
+  if (block === 'own_full') return `${refusal} ${instead}`
   return `${side === 'college' ? 'Every college seat is full.' : 'Every pro spot is full.'} ${instead}`
 }
 
@@ -117,6 +135,36 @@ export function auctionSidesToNominate(sides: AuctionSeatSides, board: AuctionBo
   return (['pro', 'college'] as const)
     .filter((side) => !auctionNominationRefusal(sides, board, rosterIds, nominatorRosterId, side))
     .sort((a, b) => Number(b === first) - Number(a === first))
+}
+
+/** What the draft room shows of these rules, worked out here so the room keeps no second copy of them. */
+export type AuctionSeatSidesView = {
+  /** How many more players each team may win on each side, and the side it fills next (null when it is done). */
+  teams: Record<string, Record<AuctionSide, number> & { next: AuctionSide | null }>
+  /** The side of the player on the block. Null when nobody is, or when he was put up before the engine saved his side. */
+  lot: AuctionSide | null
+  /** Why the team whose turn it is may not put up a player of this side, or null when it may. */
+  nominate: Record<AuctionSide, AuctionNominationBlock | null>
+}
+
+/** Null unless the auction fills BOTH sides: one that takes only pros, or only college players, has nothing to tell apart. */
+export function auctionSeatSidesView(
+  sides: AuctionSeatSides | null,
+  board: AuctionBoard,
+  rosterIds: readonly string[],
+  nominatorRosterId: string,
+  lot: { assetType?: string | null } | null,
+): AuctionSeatSidesView | null {
+  if (!sides || sides.limits.pro === 0 || sides.limits.college === 0) return null
+  const block = (side: AuctionSide) => auctionNominationBlock(sides, board, rosterIds, nominatorRosterId, side)
+  return {
+    teams: Object.fromEntries(rosterIds.map((id) => {
+      const room = auctionSideRoom(sides, board, id)
+      return [id, { pro: room.pro, college: room.college, next: nextAuctionSide(room) }]
+    })),
+    lot: lot?.assetType ? auctionSideOf(lot) : null,
+    nominate: { pro: block('pro'), college: block('college') },
+  }
 }
 
 /** The players of the first of these sides that has any left: a side with nobody to offer gives way to the other. */
