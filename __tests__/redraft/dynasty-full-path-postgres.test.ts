@@ -180,6 +180,7 @@ describe.runIf(enabled)('native NFL dynasty from an invite through year-two scor
         if (!rookiesOnly) takenVeterans.set(chosen!.id, manager!.id)
       }
       expect((await currentDraft()).status).toBe('completed')
+      expect(await prisma.draftFinalization.findUnique({ where: { sessionId: session.id }, select: { state: true, step: true, issue: true } }), 'the draft was finished off').toEqual({ state: 'ready', step: 'done', issue: null })
       expect(await prisma.draftPick.count({ where: { sessionId: session.id } })).toBe(picks)
       console.info('DYNASTY_PATH', rookiesOnly ? 'rookie draft' : 'startup draft', picks)
     }
@@ -272,7 +273,47 @@ describe.runIf(enabled)('native NFL dynasty from an invite through year-two scor
     expect(closed.offseasonEntered).toBe(true)
     expect(await prisma.franchiseSeason.count({ where: { leagueId } })).toBe(managers.length)
     const yearTwo = await prisma.redraftSeason.findFirstOrThrow({ where: { leagueId, season: yearOne.season + 1, status: 'setup' } })
+    const finishedSeason = () => prisma.redraftRosterPlayer.findMany({ where: { roster: { seasonId: yearOne.id } }, orderBy: { id: 'asc' }, select: { id: true, slotType: true, droppedAt: true } })
+    const lastYear = await finishedSeason()
     console.info('DYNASTY_PATH playoffs scored', completedPlayoffGames, 'offseason archived', yearOne.season)
+
+    /** The seasons the league's teams point at. Lineups, trades and scoring reach a team's season through that link. */
+    const linkedSeasons = async () => {
+      const teams = await prisma.roster.findMany({ where: { leagueId }, select: { redraftRoster: { select: { season: { select: { season: true } } } } } })
+      return [...new Set(teams.map((team) => team.redraftRoster?.season.season ?? null))]
+    }
+    /** Whether a player is a starter, by season. */
+    const startsIn = async (playerId: string) => {
+      const rows = await prisma.redraftRosterPlayer.findMany({ where: { playerId, droppedAt: null, roster: { leagueId } }, select: { slotType: true, roster: { select: { season: { select: { season: true } } } } } })
+      return Object.fromEntries(rows.map((row) => [row.roster.season.season, isScoringStarterSlot(row.slotType)]))
+    }
+    /** What the Team tab saves when a starter and a bench player at his position trade places. */
+    async function swapOneStarter() {
+      const { POST } = await import('@/app/api/leagues/roster/save/route')
+      fixture.user = commissioner
+      const mine = await prisma.roster.findFirstOrThrow({ where: { leagueId, platformUserId: commissioner.id } })
+      type Entry = { id: string; position: string; slotIndex?: number }
+      const sections = (mine.playerData as unknown as { lineup_sections: Record<string, Entry[]> }).lineup_sections
+      const out = sections.starters!.find((s) => sections.bench!.some((b) => b.position === s.position))!
+      const into = sections.bench!.find((b) => b.position === out.position)!
+      const roster = {
+        ...sections,
+        starters: sections.starters!.map((s) => (s.id === out.id ? { ...into, slotIndex: s.slotIndex } : s)),
+        bench: sections.bench!.map((b) => (b.id === into.id ? { ...out, slotIndex: undefined } : b)),
+      }
+      const response = await POST(new NextRequest('http://dynasty.audit.invalid/api/leagues/roster/save', {
+        method: 'POST', body: JSON.stringify({ leagueId, rosterId: mine.id, week: 1, roster }),
+      }))
+      expect(response.status, await response.clone().text()).toBe(200)
+      return { out: out.id, into: into.id }
+    }
+
+    // In the offseason a saved lineup is next season's. The finished season keeps the lineups it was played with.
+    const offseason = await swapOneStarter()
+    expect(await startsIn(offseason.out)).toEqual({ [yearOne.season]: true, [yearTwo.season]: false })
+    expect(await startsIn(offseason.into)).toEqual({ [yearOne.season]: false, [yearTwo.season]: true })
+    // The rookie order is worked out from the finished season's teams, so the link waits for the new season to start.
+    expect(await linkedSeasons()).toEqual([yearOne.season])
 
     const rookie = await createNextLeagueDraft(leagueId, commissioner.id)
     expect(rookie.ok, JSON.stringify(rookie)).toBe(true)
@@ -286,8 +327,13 @@ describe.runIf(enabled)('native NFL dynasty from an invite through year-two scor
       expect(r.players.filter(p => !takenVeterans.has(p.playerId) && p.slotType === 'taxi')).toHaveLength(2)
     }
     expect((await prisma.redraftSeason.findUniqueOrThrow({ where: { id: yearTwo.id } })).status).toBe('active')
+    expect(await linkedSeasons(), 'every team moved into the new season').toEqual([yearTwo.season])
+    const inSeason = await swapOneStarter()
+    expect(await startsIn(inSeason.out)).toMatchObject({ [yearTwo.season]: false })
+    expect(await startsIn(inSeason.into)).toMatchObject({ [yearTwo.season]: true })
+    expect(await finishedSeason(), 'the finished season is untouched').toEqual(lastYear)
     await scoreRegular(yearTwo, 1)
     expect(await prisma.redraftMatchup.count({ where: { seasonId: yearTwo.id, week: 1, status: 'final' } })).toBe(2)
     console.info('DYNASTY_PATH year two scored and final', yearTwo.season)
-  }, 600_000)
+  }, 1_200_000)
 })
