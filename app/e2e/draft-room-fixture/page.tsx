@@ -4,6 +4,7 @@ import { SAMPLE_PLAYER_PORTRAIT } from '../playerPresentationFixtures'
 import { getRequestNonce } from '@/lib/security/requestNonce'
 import DraftRoomFixtureHarnessClient from './DraftRoomFixtureHarnessClient'
 import { FIXTURE_LEAGUE_ID, fixtureApiResponses, fixtureSportFrom } from './fixtures'
+import { auctionSidesSampleFrom, withAuctionSides } from './auctionSidesFixture'
 
 /**
  * DB-free render of the REAL live draft room (`DraftBoard kind="live"` → `DraftRoomPageClient`), a
@@ -16,6 +17,7 @@ import { FIXTURE_LEAGUE_ID, fixtureApiResponses, fixtureSportFrom } from './fixt
  *
  * `?clock=long` shows the long-clock extras. `?leagueType=dynasty` shows a startup;
  * add `&phase=rookie` to see the rookie room on the same sport's dynasty roster.
+ * `?draft=auction&sides=devy|c2c` shows a startup auction that fills pro spots and college seats (./auctionSidesFixture.ts).
  */
 export const dynamic = 'force-dynamic'
 
@@ -39,7 +41,10 @@ export default async function DraftRoomFixturePage(props?: {
   const host = requestHeaders?.get('host')
   const protocol = requestHeaders?.get('x-forwarded-proto') === 'https' ? 'https' : 'http'
   const headshotUrl = host && /^[a-z0-9.\[\]:-]+$/i.test(host) ? `${protocol}://${host}${SAMPLE_PLAYER_PORTRAIT}` : undefined
-  const fx = fixtureApiResponses(Date.now(), { longClock: params.clock === 'long', auction, linear, reversalRound, mode, sport, dynastyPhase, headshotUrl })
+  const now = Date.now()
+  const fx = fixtureApiResponses(now, { longClock: params.clock === 'long', auction, linear, reversalRound, mode, sport, dynastyPhase, headshotUrl })
+  const sides = auctionSidesSampleFrom(params)
+  if (sides) withAuctionSides(fx, sides, now)
   // `?draft=auction&leagueType=salary_cap`: a startup auction whose bids also offer a contract length.
   const salaryCap = auction && params.leagueType === 'salary_cap'
   if (salaryCap) {
@@ -97,6 +102,7 @@ export default async function DraftRoomFixturePage(props?: {
         sport={sport}
         auction={auction}
         salaryCap={salaryCap}
+        collegeLeague={sides?.league}
         linear={linear}
         isCommissioner={commish}
         dynastyPhase={dynastyPhase}

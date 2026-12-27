@@ -777,10 +777,10 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
               </button>
             </div>
             {fillInfoOpen && (
-              <div id={ids.fillInfo} role="note" className="relative rounded-xl border border-violet-400/30 bg-violet-950/30 p-3 pr-10 text-[12px] leading-relaxed text-white/80">
+              <div id={ids.fillInfo} role="note" className="relative rounded-xl border border-violet-400/30 bg-violet-950/30 p-3 pr-12 text-[12px] leading-relaxed text-white/80">
                 {t('lsEd.dr.v2.fillCiInfo')}
                 <button type="button" onClick={() => setFillInfoOpen(false)} aria-label={t('lsEd.dr.v2.cancel')}
-                  className="absolute right-1 top-1 flex items-center justify-center text-white/50 hover:text-white" style={{ minWidth: 36, minHeight: 36 }}>
+                  className="absolute right-1 top-1 flex items-center justify-center text-white/50 hover:text-white" style={{ minWidth: 44, minHeight: 44 }}>
                   <X className="h-4 w-4" aria-hidden />
                 </button>
               </div>
@@ -1414,7 +1414,7 @@ function RoundRulesFields({
             {!ro && rules.length < MAX_PICK_TIMER_RULES && roundChoices.length > rules.length && (
               <button type="button" onClick={addRule} data-testid="draft-timer-rule-add"
                 className="w-full rounded-lg border border-dashed border-white/20 px-4 py-2 text-sm font-semibold text-cyan-300 hover:bg-white/[0.04]"
-                style={{ minHeight: 40 }}>
+                style={{ minHeight: 44 }}>
                 {t('lsEd.dr.tr.add')}
               </button>
             )}

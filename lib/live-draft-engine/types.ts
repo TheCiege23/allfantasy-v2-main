@@ -2,6 +2,7 @@
  * Live draft engine types.
  * Supports NFL, NHL, NBA, MLB, NCAAB, NCAAF, SOCCER.
  */
+import type { AuctionSeatSidesView } from './auction/auctionSeatSides'
 
 export type DraftSessionStatus = 'pre_draft' | 'in_progress' | 'paused' | 'completed'
 
@@ -327,4 +328,6 @@ export interface AuctionSessionSnapshot {
   nominationOrder: SlotOrderEntry[]
   /** Roster spots each team's auction keepers fill (they hold no pick). Absent: none. */
   keeperSpots?: Record<string, number>
+  /** A Devy or C2C auction that fills pro spots AND college seats: what each team has left of each. Absent in every other auction. */
+  seatSides?: AuctionSeatSidesView
 }

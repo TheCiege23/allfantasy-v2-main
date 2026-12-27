@@ -200,6 +200,16 @@ describe('playoffStakeForWeek — a bracket Sleeper sent without its round-2 lin
     expect(stake(11, 16, after)).toBe('out')
   })
 
+  it('🛑 round 2, round 1 decided but nobody seated yet: the winners are playing, never silenced', () => {
+    const decided = storedBracketGames({ winnersBracket: NO_LINKS.map((g) =>
+      g.matchup === 1 ? { ...g, winner: 12, loser: 2 } : g.matchup === 2 ? { ...g, winner: 3, loser: 4 } : g) })
+    expect(stake(12, 16, decided)).toBe('playing')
+    expect(stake(3, 16, decided)).toBe('playing')
+    expect(stake(7, 16, decided)).toBe('playing')
+    expect(stake(2, 16, decided)).toBe('out')
+    expect(stake(4, 16, decided)).toBe('out')
+  })
+
   it('round 2, one round-1 game decided and seated: its loser is out, the undecided game still plays', () => {
     const half = storedBracketGames({ winnersBracket: NO_LINKS.map((g) =>
       g.matchup === 1 ? { ...g, winner: 12, loser: 2 } : g.matchup === 3 ? { ...g, team2: 12 } : g) })

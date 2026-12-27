@@ -86,7 +86,7 @@ const LEAGUE_SELECT = {
   bigBrotherConfig: { select: { id: true } }, survivorConfig: { select: { id: true } }, zombieConfig: { select: { id: true } },
 } satisfies Prisma.LeagueSelect
 
-type TeamRow = {
+export type TeamRow = {
   leagueId: string; externalId: string; claimedByUserId: string | null; wins: number; losses: number; ties: number
   pointsFor: number; currentRank: number | null; divisionId: string | null; eliminatedAt: Date | null
 }
@@ -203,6 +203,8 @@ function importedStanding(args: {
   const seasonTable = weeklyFormat(l) === 'roto' || weeklyFormat(l) === 'season-points'
   if (seasonTable) return furthest(mine.map((me) => tableStanding(teams, me, over)))
 
+  if (playoffsOff(l, args.structure)) return furthest(mine.map((me) => firstPlaceStanding(teams, me, over, leagueSportKey(l.sport) === 'NFL' ? week : null)))
+
   const window = hasImportedBracket(l) ? playoffWindow(l, args.structure, teams.length) : null
   const started = window != null && week != null && week >= window.startWeek
   const titleOdds = new Map(args.odds.map((o) => [o.team, o.title]))
@@ -230,6 +232,46 @@ function importedStanding(args: {
       ...bracketStanding(championship, me.externalId, board.teamCount, you.winsToTitle, titleOdds),
     }
   }))
+}
+
+/**
+ * Sleeper's "no playoffs": it states week 0 for their start. A league that says nothing about it is not one.
+ * Its season odds are run with a bracket it will never play, so they said "100% to make the playoffs" of a
+ * league that has none (production, 2026-12-26).
+ */
+export function playoffsOff(l: { platform: string; settings: unknown }, structure: Record<string, unknown>): boolean {
+  if (l.platform.toLowerCase() !== 'sleeper') return false
+  const s = record(l.settings)
+  const stated = [structure.playoffWeekStart, s.playoff_start_week, s.playoff_week_start].filter((v) => v != null && v !== '')
+  return stated.length > 0 && stated.every((v) => Number(v) === 0)
+}
+
+/** The last week an NFL league can still play. */
+const LAST_NFL_WEEK = 18
+
+/**
+ * A league with no playoffs: whoever is first when the season ends wins it. You are in the hunt while first can
+ * still be caught in the games left. The chance only orders the list and is never shown: every win behind halves
+ * a team's share.
+ */
+export function firstPlaceStanding(teams: readonly TeamRow[], me: TeamRow, over: boolean, week: number | null): Facts {
+  const won = (t: TeamRow) => t.wins + t.ties / 2
+  const games = (t: TeamRow) => t.wins + t.losses + t.ties
+  const table = [...teams].sort((a, b) => won(b) - won(a) || b.pointsFor - a.pointsFor)
+  const rank = table.indexOf(me) + 1
+  if (over) return { stage: 'over', alive: false, qualified: true, place: { best: rank, worst: rank, final: true } }
+  const best = won(table[0]!)
+  const behind = (t: TeamRow) => best - won(t)
+  // Some leagues play two games a week (one of them against the league's middle score).
+  const perWeek = week != null && week > 1 ? Math.max(1, Math.round(Math.max(...teams.map(games)) / week)) : 1
+  const left = week == null ? Infinity : Math.max(0, LAST_NFL_WEEK - week + 1) * perWeek
+  if (behind(me) > left) return { stage: 'season', alive: false }
+  const share = (t: TeamRow) => (behind(t) > left ? 0 : 2 ** -behind(t))
+  return {
+    stage: 'season', alive: true,
+    first: { behind: Math.ceil(behind(me)), tied: behind(me) === 0 && rank > 1 },
+    titlePct: (share(me) / teams.reduce((sum, t) => sum + share(t), 0)) * 100,
+  }
 }
 
 /** You are in the championship bracket: still alive with a chance, or out of it with a place. */
@@ -317,6 +359,8 @@ function nativeStanding(args: {
   const { league: l, season: s, userId } = args
   const format = formatOf(l)
   if (format === 'survivor') {
+    // Nobody can be voted out of a season that has not started: "1 of 16 still alive" said nothing.
+    if (NOT_STARTED.test(l.status ?? '') || (s && (s.status === 'setup' || s.currentWeek < 1))) return { stage: 'before' }
     const players = args.survivors.filter((p) => p.leagueId === l.id)
     const out = (p: { playerState: string }) => /^(eliminated|jury|voted_out|exile)$/i.test(p.playerState)
     if (players.some((p) => p.userId === userId && /winner/i.test(p.playerState))) return { stage: 'over', qualified: true, place: { best: 1, worst: 1, final: true } }

@@ -363,6 +363,17 @@ describe('the run that could award nothing (its only due claim waits on a droppe
   })
 })
 
+// The last two sports to get blind bids (2026-12-27); before that they went to the next weekly run.
+it.each(['NCAAB', 'SOCCER'])('a %s Guilly league comes back when the hold ends, like every other sport', async (sport) => {
+  h.league = { ...NFL_GUILLY, sport }
+  vi.useFakeTimers({ now: FIRST_TICK_AFTER_CHOP, toFake: ['Date'] })
+  await cronRun(WEEKLY_RUN)
+  const release = blindWaiverReleaseAt({ sport, guillotineMode: true, leagueVariant: null }, CHOP_AT, FIRST_TICK_AFTER_CHOP)
+  expect(release).not.toBeNull()
+  expect(nextRunAt()).toBe(release!.toISOString())
+  expect(release! < new Date(NEXT_WEEKLY_RUN)).toBe(true)
+})
+
 describe('CONTROL: leagues with no Guilly hold keep exactly the schedule they had', () => {
   it('a league that is not Guilly: the same run moves nextRunAt to the next weekly run and reads nothing new', async () => {
     h.league = { ...NFL_GUILLY, leagueType: 'redraft', guillotineMode: false }
@@ -372,14 +383,6 @@ describe('CONTROL: leagues with no Guilly hold keep exactly the schedule they ha
     expect(results.map((r) => r.claimId).sort()).toEqual(['bid', 'old']) // nothing is held
     expect(nextRunAt()).toBe(NEXT_WEEKLY_RUN)
     expect(h.lastChopRead).not.toHaveBeenCalled()
-    expect(h.jobRead).not.toHaveBeenCalled()
-  })
-
-  it('an NCAAB Guilly league (no blind hold for that sport): nextRunAt is the next weekly run', async () => {
-    h.league = { ...NFL_GUILLY, sport: 'NCAAB' }
-    vi.useFakeTimers({ now: FIRST_TICK_AFTER_CHOP, toFake: ['Date'] })
-    await cronRun(WEEKLY_RUN)
-    expect(nextRunAt()).toBe(NEXT_WEEKLY_RUN)
     expect(h.jobRead).not.toHaveBeenCalled()
   })
 
@@ -504,7 +507,7 @@ describe('holds the wake-up is not for', () => {
     expect(await byeDayAwardPending('L', at('2026-12-04T11:55:00Z'), league)).toBe(true)
     expect(await byeDayAwardPending('L', at('2026-12-04T12:00:00Z'), league)).toBe(false)
     expect(await guillotineClaimsCutoff('L', at('2026-12-04T12:00:00Z'), league)).toBeNull()
-    // College basketball has a bye day and no blind window: held just the same.
+    // The bye-day hold is a rule of its own, for every sport that has bye days.
     expect(await byeDayAwardPending('L', at('2026-12-04T00:05:00Z'), { ...league, sport: 'NCAAB' })).toBe(true)
   })
 
@@ -520,7 +523,7 @@ describe('holds the wake-up is not for', () => {
     expect(blindWaiverReleaseAt(league, at('2026-12-08T13:00:00Z'), at('2026-12-08T13:05:00Z'))?.toISOString()).toBe('2026-12-10T22:00:00.000Z')
     // Nothing held: nothing to release.
     expect(blindWaiverReleaseAt(league, null, at('2026-12-05T15:00:00Z'))).toBeNull()
-    expect(blindWaiverReleaseAt({ sport: 'NCAAB', guillotineMode: true, leagueVariant: null }, CHOP_AT, FIRST_TICK_AFTER_CHOP)).toBeNull()
+    expect(blindWaiverReleaseAt({ sport: 'NCAAB', guillotineMode: false, leagueVariant: 'redraft' }, CHOP_AT, FIRST_TICK_AFTER_CHOP)).toBeNull()
   })
 })
 

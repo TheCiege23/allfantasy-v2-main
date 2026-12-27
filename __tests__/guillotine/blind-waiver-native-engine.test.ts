@@ -45,6 +45,7 @@ import { processWaiverClaimsForLeague } from '@/lib/waiver-wire/process-engine'
 import { discoverDueWaiverLeagues } from '@/lib/automation/jobs/waivers/discoverDueWaiverLeagues'
 import { BLIND_WAIVER_GUILLOTINE_SPORTS, blindWaiverCutoff } from '@/lib/guillotine/blindWaiverCutoff'
 import { getGuillotineSportConfig, getWaiverBlindWindowStart, getNextChopTime, getNextWaiverTime } from '@/lib/guillotine/sportConfig'
+import { resolveDailySportWeekWindow } from '@/lib/season-week/dailySportSeasonStarts'
 
 const INSIDE = new Date('2026-10-28T03:00:00Z') // window opened 2026-10-28T00:00Z
 const OUTSIDE = new Date('2026-10-27T15:00:00Z')
@@ -55,7 +56,7 @@ const claim = (id: string, createdAt: string, faabBid: number) => ({
 const settledIds = (results: Array<{ claimId: string }>) => results.map((r) => r.claimId).sort()
 
 describe('blindWaiverCutoff', () => {
-  it('holds only for an NFL/NBA/MLB/NHL/NCAAF Guilly league, from when the window opened', () => {
+  it('holds only for a Guilly league, in every sport, from when the window opened', () => {
     const guilly = { sport: 'NBA', guillotineMode: true, leagueVariant: null }
     expect(blindWaiverCutoff(guilly, null, INSIDE)?.toISOString()).toBe('2026-10-28T00:00:00.000Z')
     expect(blindWaiverCutoff(guilly, null, OUTSIDE)).toBeNull()
@@ -65,10 +66,53 @@ describe('blindWaiverCutoff', () => {
     const ncaafInside = new Date('2026-10-27T15:00:00Z')
     expect(blindWaiverCutoff({ sport: 'NCAAF', guillotineMode: true, leagueVariant: null }, null, ncaafInside)?.toISOString()).toBe('2026-10-27T00:00:00.000Z')
     expect(blindWaiverCutoff({ sport: 'NCAAF', guillotineMode: false, leagueVariant: 'redraft' }, null, ncaafInside)).toBeNull()
-    // Monday is inside NCAAB's own window (its run is Tuesday 12:00 UTC), so only the sport list can refuse it.
+    // NCAAB (2026-12-27): its run is Tuesday 12:00 UTC, so the window opens Monday 00:00 UTC, Sunday night ET.
     const ncaabInside = new Date('2026-11-30T15:00:00Z')
-    expect(getWaiverBlindWindowStart('NCAAB', ncaabInside)).not.toBeNull()
-    expect(blindWaiverCutoff({ sport: 'NCAAB', guillotineMode: true, leagueVariant: 'guillotine' }, null, ncaabInside)).toBeNull()
+    expect(blindWaiverCutoff({ sport: 'NCAAB', guillotineMode: true, leagueVariant: 'guillotine' }, null, ncaabInside)?.toISOString()).toBe('2026-11-30T00:00:00.000Z')
+    expect(blindWaiverCutoff({ sport: 'NCAAB', guillotineMode: false, leagueVariant: 'redraft' }, null, ncaabInside)).toBeNull()
+    // Soccer (2026-12-27): its run is Saturday 11:00 UTC, so the window opens Thursday 23:00 UTC, Thursday evening ET.
+    const soccerInside = new Date('2026-12-04T15:00:00Z')
+    expect(blindWaiverCutoff({ sport: 'SOCCER', guillotineMode: true, leagueVariant: null }, null, soccerInside)?.toISOString()).toBe('2026-12-03T23:00:00.000Z')
+    expect(blindWaiverCutoff({ sport: 'SOCCER', guillotineMode: false, leagueVariant: 'redraft' }, null, soccerInside)).toBeNull()
+  })
+
+  /** When a week can be chopped: its last day is over in Eastern time, and the wait since its last game has passed. */
+  const chopTime = (sport: 'NCAAB' | 'SOCCER', week: number, lastGame: string) => {
+    const window = resolveDailySportWeekWindow(sport, 2026, week)!
+    // The window's end is a date key; midnight in New York is 5 hours later in winter and 4 in summer.
+    const over = [4, 5].map((h) => new Date(window.end.getTime() + h * 3_600_000)).find((d) => d.toLocaleString('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }) === '00')
+    expect(over, 'midnight in New York').toBeDefined()
+    expect(new Date(lastGame) < over!, `${lastGame} is in ${sport} week ${week}`).toBe(true)
+    const waited = new Date(lastGame).getTime() + getGuillotineSportConfig(sport)!.correctionWindowHours * 3_600_000
+    return new Date(Math.max(over!.getTime(), waited))
+  }
+
+  it.each([
+    // College basketball: the last tip of a Saturday night.
+    ['NCAAB', 1, '2026-11-08T03:00:00Z'],
+    ['NCAAB', 9, '2027-01-03T04:00:00Z'],
+    // Soccer: a weekend-only gameweek, whose last match is on Sunday or Monday.
+    ['SOCCER', 3, '2026-08-31T19:00:00Z'],
+    ['SOCCER', 15, '2026-12-13T16:30:00Z'],
+  ] as const)("%s week %i: the window covers the chop its own schedule produces, a day before the players are awarded", (sport, week, lastGame) => {
+    const chopAt = chopTime(sport, week, lastGame)
+    const advertised = getNextChopTime(sport, new Date(chopAt.getTime() - 60_000))
+    expect(chopAt <= advertised, 'by the advertised time').toBe(true)
+    expect(advertised.getTime() - chopAt.getTime()).toBeLessThan(12 * 3_600_000)
+    expect(getWaiverBlindWindowStart(sport, chopAt)).not.toBeNull()
+    expect(getNextWaiverTime(sport, chopAt).getTime() - chopAt.getTime()).toBeGreaterThan(24 * 3_600_000)
+  })
+
+  it('🛑 a soccer midweek round chops after the award run, and its bids are still held together', () => {
+    // Thursday's last match: the 48h wait ends on Saturday, hours after the weekly run.
+    const guilly = { sport: 'SOCCER', guillotineMode: true, leagueVariant: null }
+    const chopAt = new Date('2026-12-05T19:00:00Z')
+    const anHourOn = new Date('2026-12-05T20:00:00Z')
+    expect(getWaiverBlindWindowStart('SOCCER', anHourOn), '[control] the calendar window is shut').toBeNull()
+    expect(blindWaiverCutoff(guilly, null, anHourOn)).toBeNull()
+    const held = blindWaiverCutoff(guilly, chopAt, anHourOn)
+    expect(held).not.toBeNull()
+    expect(held! <= chopAt).toBe(true)
   })
 
   it("college football's window covers the chop its own schedule produces", () => {

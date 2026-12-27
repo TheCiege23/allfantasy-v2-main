@@ -10,6 +10,7 @@
  */
 import { prisma } from '@/lib/prisma'
 import { isImportedPlatform } from '@/lib/league/isNativeLeague'
+import { importedPlayoffStartWeek } from '@/lib/league/nativeLeagueNavigation'
 import { buildRosterIdMap } from '@/lib/core-app/rosterIdMatch'
 import { pairPlatformWeeks } from '@/lib/league/switching/takeOverSchedule'
 import { resolveEffectiveRedraftWeek } from '@/lib/season-week/effectiveRedraftWeek'
@@ -31,7 +32,7 @@ export type ImportedLeagueWeeks = {
   matchups: ScheduleRuntimeMatchupInput[]
   currentWeek: number
   regularSeasonWeeks: number
-  /** Null when the league says it has no playoffs. */
+  /** Null when the league says it has no playoffs, or never said when they start. */
   playoffStartWeek: number | null
 }
 
@@ -40,9 +41,16 @@ const sourceTeamId = (playerData: unknown): string => {
   return String(data.source_team_id ?? '')
 }
 
-/** A start week or team count of 0 is how a platform says "no playoffs" (`leagueHasNoPlayoffs` in playoffShape.ts). */
+/**
+ * A start week or team count of 0 is how a platform says "no playoffs" (`leagueHasNoPlayoffs` in playoffShape.ts).
+ *
+ * 🛑 The season's own week is only real for a Sleeper or Yahoo import. For the rest it is a default of 14 that nobody
+ * chose, and it stopped every long NBA and NHL season at week 13 (2026-12-27).
+ */
 function firstPlayoffWeek(season: ImportedSeason, league: ImportedLeague): number | null {
   if (league.playoffStartWeek === 0 || league.playoffTeams === 0) return null
+  const host = importedPlayoffStartWeek(league)
+  if (host !== undefined) return host != null && host >= 2 ? host : null
   return season.playoffStartWeek >= 2 ? season.playoffStartWeek : null
 }
 

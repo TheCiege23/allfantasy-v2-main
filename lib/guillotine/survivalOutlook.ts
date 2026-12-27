@@ -26,6 +26,12 @@ export type StarterGames = {
    * loader was asked for tonight (a daily-lineup league); `teamOutlook` then adds the tonight fields.
    */
   gamesLeftToday?: number
+  /**
+   * How much of the projection for `gamesLeft` he has already scored, in a game being played now. It is on the team's
+   * score too, so it comes off what is still to come (2026-12-27: a player with 25 points in the third quarter was
+   * counted at 25 plus his whole projection, all Sunday afternoon).
+   */
+  scoredInLiveGame?: number
 }
 
 export type TeamOutlook = {
@@ -75,7 +81,7 @@ export function teamOutlook(starters: readonly StarterGames[]): TeamOutlook {
       missing += 1
       continue
     }
-    remaining += (s.weekProjection * left) / s.gamesThisWeek
+    remaining += Math.max(0, (s.weekProjection * left) / s.gamesThisWeek - (s.scoredInLiveGame ?? 0))
     projected += 1
   }
   return {
@@ -100,21 +106,40 @@ export function teamOutlook(starters: readonly StarterGames[]): TeamOutlook {
  * of a two-week period, while the first is played) borrows the player's projection from another week of the
  * period, scaled by games; with none anywhere the projection stays unknown.
  */
-export function periodStarterGames(weeks: ReadonlyArray<{ projection: number | null; games: number; left: number; leftToday?: number }>): StarterGames {
+export function periodStarterGames(
+  weeks: ReadonlyArray<{
+    projection: number | null
+    games: number
+    left: number
+    leftToday?: number
+    /** Points he has this week. Read only when he has one game and it is not over: then they came from that game. */
+    scored?: number
+  }>,
+): StarterGames {
   const known = weeks.find((w) => w.projection != null && Number.isFinite(w.projection) && w.games > 0)
   let projection: number | null = null
   let games = 0
   let left = 0
   let leftToday: number | undefined
+  let live = 0
   for (const w of weeks) {
     games += w.games
     left += w.left
     if (w.leftToday != null) leftToday = (leftToday ?? 0) + w.leftToday
     if (w.games <= 0) continue
     const p = w.projection != null && Number.isFinite(w.projection) ? w.projection : known ? (known.projection! * w.games) / known.games : null
-    if (p != null) projection = (projection ?? 0) + p
+    if (p == null) continue
+    projection = (projection ?? 0) + p
+    // Past his projection he adds nothing more; that extra must not eat into another week's.
+    if (w.games === 1 && w.left === 1) live += Math.min(Math.max(0, p), Math.max(0, w.scored ?? 0))
   }
-  return { weekProjection: projection, gamesThisWeek: games, gamesLeft: left, ...(leftToday != null ? { gamesLeftToday: leftToday } : {}) }
+  return {
+    weekProjection: projection,
+    gamesThisWeek: games,
+    gamesLeft: left,
+    ...(leftToday != null ? { gamesLeftToday: leftToday } : {}),
+    ...(live > 0 ? { scoredInLiveGame: live } : {}),
+  }
 }
 
 /** Remaining points spread as a share of what is projected (a fantasy week's usual swing, about ±40%). */

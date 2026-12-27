@@ -18,6 +18,8 @@ export type NflRedraftPlayoffRulesInput = {
   playoffs: {
     teamCount?: number | null
     startWeek?: number | null
+    /** The host never said when the playoffs start (canonicalLeagueRules.ts). */
+    startWeekUnknown?: true
     firstRoundByes?: number | null
     bracketType?: string | null
     totalRounds?: number | null
@@ -122,6 +124,8 @@ type NflRedraftPlayoffSettings = {
   playoffTeamCount: number
   regularSeasonEndWeek: number
   playoffStartWeek: number
+  /** `playoffStartWeek` is a stand-in here, for the maths only: the league never said. Never print it. */
+  playoffStartWeekUnknown?: true
   bracketSize: number
   firstRoundByes: number
   roundCount: number
@@ -468,6 +472,7 @@ function resolveSettings(input: {
     playoffTeamCount,
     regularSeasonEndWeek,
     playoffStartWeek,
+    ...(input.rules.playoffs.startWeekUnknown ? { playoffStartWeekUnknown: true as const } : {}),
     bracketSize,
     firstRoundByes: planCheck?.ok ? planCheck.byeSeeds.length : firstRoundByes,
     roundCount,

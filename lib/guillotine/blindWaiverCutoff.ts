@@ -16,10 +16,9 @@ import { guillotineByeDayKey } from './byeDayLoad'
 /**
  * NBA and NFL (owner's decision, 2026-10-17); MLB and NHL added 2026-10-27, once their Guilly schedules
  * were re-timed to their real week windows (lib/guillotine/sportConfig.ts) so the window covers the
- * chop; NCAAF added 2026-12-15 (owner's decision) the same way. NCAAB and soccer settle every run until
- * their schedules are checked.
+ * chop; NCAAF added 2026-12-15 (owner's decision) the same way, and NCAAB and soccer 2026-12-27. That is every sport.
  */
-export const BLIND_WAIVER_GUILLOTINE_SPORTS: ReadonlySet<string> = new Set(['NBA', 'NFL', 'MLB', 'NHL', 'NCAAF'])
+export const BLIND_WAIVER_GUILLOTINE_SPORTS: ReadonlySet<string> = new Set(['NBA', 'NFL', 'MLB', 'NHL', 'NCAAF', 'NCAAB', 'SOCCER'])
 
 export type BlindWaiverLeague = { sport: string | null; guillotineMode: boolean | null; leagueVariant: string | null }
 

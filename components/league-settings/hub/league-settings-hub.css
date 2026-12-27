@@ -471,6 +471,10 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
 .af-lsh-who small.af-lsh-titles-inline { font-size: 12px; font-weight: 700; color: var(--lsh-accent-ink); }
 @container (min-width: 700px) { .af-lsh-who small.af-lsh-titles-inline { display: none; } }
 .af-lsh-order { grid-template-columns: 40px minmax(0, 1fr) auto; }
+/* "Selección" is twice as wide as "Pick": the heading takes the room it needs, and the rows keep theirs for the name. */
+.af-lsh-order[data-head=true] { grid-template-columns: minmax(40px, max-content) minmax(0, 1fr); }
+.af-lsh-order[data-head=true] > :empty { display: none; }
+@container (max-width: 320px) { .af-lsh-order[data-head=true] { gap: 8px; letter-spacing: 0; } }
 
 /* two-up layouts */
 .af-lsh-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
@@ -612,8 +616,8 @@ html[data-mode="light"] .af-lsh-sheet-backdrop {
   .af-lsh-fold:not([open]) > summary.af-lsh-card-head p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
   .af-lsh-fold > summary::after { content: '›'; font-size: 22px; rotate: 0deg; }
   .af-lsh-fold[open] > summary::after { rotate: 90deg; }
-  /* An open section's Edit button stays beside its title, compact. */
-  .af-lsh-fold > summary.af-lsh-card-head .af-lsh-btn { min-height: 32px; padding: 0 12px; }
+  /* An open section's Edit button stays beside its title: narrow, but a full 44px to tap. */
+  .af-lsh-fold > summary.af-lsh-card-head .af-lsh-btn { min-height: 44px; padding: 0 12px; }
   .af-lsh-card-head { padding: 14px 16px 10px; }
   .af-lsh-card-head h2 { font-size: 18px; }
   .af-lsh-row { padding: 8px 16px; }
@@ -897,5 +901,6 @@ html[data-mode="light"] .af-lsh-pos { color: color-mix(in srgb, var(--lsh-pos) 4
 @media (pointer: coarse) {
   .af-lsh.af-lsh .af-lsh-btn.af-lsh-btn { min-height: 44px; }
   .af-lsh.af-lsh .af-lsh-tab.af-lsh-tab { min-height: 44px; }
+  .af-lsh.af-lsh :is(.af-lsh-pill, .af-lsh-chips a, .af-lsh-jump a) { min-height: 44px; }
   .af-lsh.af-lsh .af-lsh-sheet-actions .af-lsh-btn.af-lsh-btn, .af-lsh.af-lsh .af-lsh-sheet-confirm .af-lsh-btn.af-lsh-btn { min-height: 48px; }
 }

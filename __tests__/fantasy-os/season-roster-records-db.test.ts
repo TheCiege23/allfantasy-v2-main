@@ -201,6 +201,52 @@ describe.skipIf(!enabled)('season roster records follow the platform (real Postg
     expect(await records(id)).toEqual(recut)
   })
 
+  describe('a season roster called "Unknown"', () => {
+    const names = async (leagueId: string) =>
+      (await prisma.redraftRoster.findMany({ where: { leagueId }, orderBy: { teamName: 'asc' } })).map((r) => [r.teamName, r.ownerName])
+    /** The season as it was written while a manager was missing: the last team has no name. */
+    const withUnknown = async (sourceId: string, over: { settings?: object } = {}) => {
+      const id = await imported(sourceId, PLAYED, over)
+      await prisma.redraftRoster.updateMany({ where: { leagueId: id, teamName: 'Team 4' }, data: { teamName: 'Unknown', ownerName: 'Unknown' } })
+      return id
+    }
+
+    it("🛑 takes its team's name at the next sync, and only that row changes", async () => {
+      const id = await withUnknown('unnamed')
+      await prisma.redraftRoster.updateMany({ where: { leagueId: id, teamName: 'Team 1' }, data: { teamName: 'Renamed by its manager' } })
+      expect((await afterSync()).seasonRostersNamed).toBe(1)
+      expect(await names(id)).toEqual([['Renamed by its manager', 'Owner 1'], ['Team 2', 'Owner 2'], ['Team 3', 'Owner 3'], ['Team 4', 'Owner 4']])
+      expect((await afterSync()).seasonRostersNamed).toBe(0)
+    })
+
+    it('a team known only by its name lends that name to the owner; a team with no name is left for later', async () => {
+      const id = await withUnknown('no-owner')
+      await prisma.leagueTeam.updateMany({ where: { leagueId: id, externalId: '4' }, data: { teamName: 'JPtrk', ownerName: '' } })
+      const later = await withUnknown('still-missing')
+      await prisma.leagueTeam.updateMany({ where: { leagueId: later, externalId: '4' }, data: { teamName: 'Unknown' } })
+      expect((await afterSync()).seasonRostersNamed).toBe(1)
+      expect((await names(id))[0]).toEqual(['JPtrk', 'JPtrk'])
+      expect((await names(later)).at(-1)).toEqual(['Unknown', 'Unknown'])
+    })
+
+    it('an owner name the season already has is kept', async () => {
+      const id = await withUnknown('owner-known')
+      await prisma.redraftRoster.updateMany({ where: { leagueId: id, teamName: 'Unknown' }, data: { ownerName: 'Set by the commissioner' } })
+      await afterSync()
+      expect((await names(id)).at(-1)).toEqual(['Team 4', 'Set by the commissioner'])
+    })
+
+    it('a native league and one official on AllFantasy are not touched', async () => {
+      const native = await withUnknown('native')
+      await prisma.league.update({ where: { id: native }, data: { platform: 'allfantasy' } })
+      const official = await withUnknown('official', { settings: { switching: { official: { at: '2026-10-01T00:00:00Z', byUserId: 'importer' }, teams: {} } } })
+      const due = await withUnknown('due')
+      expect((await afterSync()).seasonRostersNamed).toBe(1)
+      expect((await names(due)).at(-1)).toEqual(['Team 4', 'Owner 4'])
+      for (const id of [native, official]) expect((await names(id)).at(-1)).toEqual(['Unknown', 'Unknown'])
+    })
+  })
+
   it('keeps points against and streak the platform does not report', async () => {
     const id = await imported('no-pa', UNPLAYED)
     await prisma.redraftRoster.updateMany({ where: { leagueId: id }, data: { pointsAgainst: 77, streak: 'W2' } })

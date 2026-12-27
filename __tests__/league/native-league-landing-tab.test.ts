@@ -71,16 +71,24 @@ describe('fresh league entry', () => {
     expect(yahoo(undefined, 16)).toBe('Regular season')
   })
 
-  // The `playoffStartWeek` column is 14 on every ESPN and Fantrax import, whatever the league plays.
-  it('prints the playoff week the ESPN or Fantrax league set, never the column default', () => {
+  // The `playoffStartWeek` column is 14 on every import but Sleeper's and Yahoo's, whatever the league plays.
+  it('prints the playoff week the imported league set, never the column default', () => {
     const espn = (settings: unknown) => importedPlayoffStartWeek({ platform: 'espn', settings })
     expect(espn({ regular_season_length: 14, playoff_team_count: 6 })).toBe(15)
     expect(espn({ regular_season_length: 17, playoff_team_count: 0 })).toBeNull()
     expect(espn({})).toBeNull()
     expect(importedPlayoffStartWeek({ platform: 'Fantrax', settings: { fantrax_settings: { firstPlayoffPeriod: 20 } } })).toBe(20)
     expect(importedPlayoffStartWeek({ platform: 'fantrax', settings: null })).toBeNull()
+    // College football keeps Fantrax's latest answer under a second name.
+    expect(importedPlayoffStartWeek({ platform: 'fantrax', settings: { fantrax_playoffs: { used: true, firstPlayoffPeriod: 11 } } })).toBe(11)
+    expect(importedPlayoffStartWeek({ platform: 'fantrax', settings: { fantrax_playoffs: { used: false }, fantrax_settings: { firstPlayoffPeriod: 11 } } })).toBeNull()
+    // MFL sends the last week of its regular season, and usually no playoff team count. Fleaflicker sends neither.
+    expect(importedPlayoffStartWeek({ platform: 'mfl', settings: { regular_season_length: 14 } })).toBe(15)
+    expect(importedPlayoffStartWeek({ platform: 'mfl', settings: { regular_season_length: 17, playoff_team_count: 0 } })).toBeNull()
+    expect(importedPlayoffStartWeek({ platform: 'mfl', settings: {} })).toBeNull()
+    expect(importedPlayoffStartWeek({ platform: 'fleaflicker', settings: {} })).toBeNull()
     // Sleeper, Yahoo and hosted leagues keep their own column, which is real.
-    for (const platform of ['sleeper', 'yahoo', 'allfantasy', null]) expect(importedPlayoffStartWeek({ platform, settings: { regular_season_length: 14, playoff_team_count: 6 } })).toBeUndefined()
+    for (const platform of ['sleeper', 'yahoo', 'allfantasy', 'manual', 'allfantasy_test_adp_seed', null]) expect(importedPlayoffStartWeek({ platform, settings: { regular_season_length: 14, playoff_team_count: 6 } })).toBeUndefined()
   })
 
   // An import's season row holds its regular season (13 by default, 1 with no playoffs). The header read "Week 16 of 13".
