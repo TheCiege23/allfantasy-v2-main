@@ -79,6 +79,9 @@ describe('fresh league entry', () => {
     expect(espn({})).toBeNull()
     expect(importedPlayoffStartWeek({ platform: 'Fantrax', settings: { fantrax_settings: { firstPlayoffPeriod: 20 } } })).toBe(20)
     expect(importedPlayoffStartWeek({ platform: 'fantrax', settings: null })).toBeNull()
+    // College football keeps Fantrax's latest answer under a second name.
+    expect(importedPlayoffStartWeek({ platform: 'fantrax', settings: { fantrax_playoffs: { used: true, firstPlayoffPeriod: 11 } } })).toBe(11)
+    expect(importedPlayoffStartWeek({ platform: 'fantrax', settings: { fantrax_playoffs: { used: false }, fantrax_settings: { firstPlayoffPeriod: 11 } } })).toBeNull()
     // MFL sends the last week of its regular season, and usually no playoff team count. Fleaflicker sends neither.
     expect(importedPlayoffStartWeek({ platform: 'mfl', settings: { regular_season_length: 14 } })).toBe(15)
     expect(importedPlayoffStartWeek({ platform: 'mfl', settings: { regular_season_length: 17, playoff_team_count: 0 } })).toBeNull()

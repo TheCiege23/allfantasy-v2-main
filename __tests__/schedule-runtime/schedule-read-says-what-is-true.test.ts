@@ -34,6 +34,7 @@ vi.mock('@/lib/season-week/effectiveRedraftWeek', () => ({ resolveEffectiveRedra
 
 import { resolveNflRedraftScheduleRuntime } from '@/lib/schedule-runtime/resolveNflRedraftScheduleRuntime'
 import { scheduleRefusalMessage } from '@/lib/schedule-runtime/ownWeekSchedule'
+import { loadFantraxNativePresentation } from '@/lib/redraft/fantraxNativePresentation'
 
 const rules = (format = 'redraft', sport = 'NFL') =>
   ({
@@ -70,6 +71,24 @@ beforeEach(() => {
   h.weekly.mockResolvedValue([])
   h.links.mockResolvedValue([])
   h.week.mockResolvedValue(2)
+})
+
+// Fantrax college football brings its own weeks through another reader, and falls back to the season's default 14.
+describe('a Fantrax college football league', () => {
+  const readCollege = async (platform: string, playoffs: Record<string, unknown>, playoffStartWeek: number | null) => {
+    h.season.mockResolvedValue(season({ sport: 'NCAAF', playoffStartWeek: 14, totalWeeks: 13 }, { platform, settings: { fantrax_playoffs: playoffs } }))
+    vi.mocked(loadFantraxNativePresentation).mockResolvedValueOnce({ matchups: season().schedule, currentWeek: 2, playoffStartWeek } as never)
+    const out = await read(undefined, 'redraft', 'NCAAF')
+    return out.ok ? out.state.playoffStartWeek : out.reason
+  }
+
+  it('🛑 names no playoff week when Fantrax says there are no playoffs', async () => {
+    expect(await readCollege('fantrax', { used: false }, null)).toBeNull()
+  })
+
+  it('keeps the week Fantrax gives', async () => {
+    expect(await readCollege('fantrax', { used: true, firstPlayoffPeriod: 11 }, 11)).toBe(11)
+  })
 })
 
 describe('a league with no playoffs has no playoff week on its schedule', () => {

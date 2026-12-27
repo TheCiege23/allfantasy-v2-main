@@ -21,12 +21,19 @@ const record = (value: unknown): Record<string, unknown> =>
 const fantraxTime = (value: unknown): number =>
   typeof value === 'string' ? Date.parse(value.replace(/\.\d+(?=[+-])/, '').replace(/([+-]\d{2})(\d{2})$/, '$1:$2')) : Number.NaN
 
+/** Fantrax's first playoff period, or 0. College football refreshes its answer in `fantrax_playoffs`; the rest keep the import's. */
+function fantraxPlayoffPeriod(settings: Record<string, unknown>): number {
+  const refreshed = record(settings.fantrax_playoffs)
+  if (refreshed.used === false) return 0
+  return Number(refreshed.firstPlayoffPeriod ?? record(settings.fantrax_settings).firstPlayoffPeriod)
+}
+
 /** The week (Fantrax: scoring period) the host's own settings say the playoffs start, or null. See `reachedHostPlayoffs`. */
 function hostPlayoffWeek(platform: string, settings: Record<string, unknown>): number | null {
   const regularSeason = Number(settings.regular_season_length)
   // MFL usually leaves the team count out, so only a stated 0 means no playoffs there.
   const hasPlayoffs = platform === 'mfl' ? settings.playoff_team_count !== 0 : Number(settings.playoff_team_count) > 0
-  const start = platform === 'fantrax' ? Number(record(settings.fantrax_settings).firstPlayoffPeriod)
+  const start = platform === 'fantrax' ? fantraxPlayoffPeriod(settings)
     : platform !== 'espn' && platform !== 'mfl' ? Number(settings.playoff_start_week)
       : hasPlayoffs && regularSeason > 0 ? regularSeason + 1 : 0
   return start > 0 ? start : null
