@@ -710,7 +710,6 @@ describe('/core home cards stream independently', () => {
     let html = ''
     const sink = new PassThrough()
     sink.on('data', (chunk) => { html += String(chunk) })
-    const ended = new Promise((resolve) => sink.on('end', resolve))
     const failures: unknown[] = []
     const stream = renderToPipeableStream(<div>{headline}</div>, { onError: (error) => { failures.push(error) } })
     stream.pipe(sink)
@@ -728,9 +727,9 @@ describe('/core home cards stream independently', () => {
     g.gate('portfolio').open({ ...SUMMARY, allLeagues: list(0), summary: { builtAt: 'x', source: 'live' } })
     await vi.waitFor(() => expect(html.slice(sentWhileChecking)).toContain('No lineup or draft alerts'), { timeout: 20_000 })
     expect(html.slice(sentWhileChecking)).not.toContain('Checking lineups…')
-    for (const gate of g.gates.values()) gate.open(null)
-    await ended
     expect(failures).toEqual([])
+    // Not `await` the end: later reads (the briefing's) start only once these settle, and stay held here.
+    stream.abort()
   })
 
   it('keeps the saved lineups, marked unchecked, when the check fails', { timeout: 180_000 }, async () => {
