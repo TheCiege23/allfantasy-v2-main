@@ -44,6 +44,17 @@ describe('League Settings tap targets', () => {
     expect(short.filter((s) => !touch.some((r) => r.selector.includes(control(s))))).toEqual([])
   })
 
+  it('gives a checkbox or radio a 44px label to be tapped through', () => {
+    const boxes = "label:has(input:is([type='checkbox'], [type='radio']))"
+    const touch = [...HUB.matchAll(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/g)].flatMap((m) => heights(m[1]!))
+    for (const rules of [heights(ADMIN), touch]) expect(rules.some((r) => r.px >= 44 && r.selector.endsWith(boxes))).toBe(true)
+    // The rule is about labels, so a box outside one stays as small as the browser draws it.
+    const files = [...sources('components/league-settings'), ...sources('app/league/[leagueId]/components'), ...sources('app/zombie/components/commissioner'), 'components/draft-day/DraftDayKit.tsx']
+    const all = files.flatMap((f) => { const s = read(f); return [...s.matchAll(/type=(?:"|\{')(?:checkbox|radio)/g)].map((m) => ({ f, before: s.slice(0, m.index) })) })
+    expect(all.length).toBeGreaterThan(30) // the reader found them
+    expect(all.filter(({ before }) => before.lastIndexOf('<label') <= before.lastIndexOf('</label>')).map(({ f }) => f)).toEqual([])
+  })
+
   it('writes no smaller height on a button, where no sheet can raise it', () => {
     const files = [...sources('components/league-settings'), 'components/draft-day/DraftDayKit.tsx']
     const low = files.flatMap((f) =>

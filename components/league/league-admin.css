@@ -26,6 +26,8 @@
    a sentence is left alone. */
 .af-league-admin a:is([class~='inline-block'], [class~='inline-flex']) { display: inline-flex; align-items: center; min-height: 44px; }
 .af-league-admin summary { min-height: 44px; align-content: center; }
+/* A checkbox or radio is tapped through its label, so the label is what has to be 44px, as in the draft room. */
+.af-league-admin label:has(input:is([type='checkbox'], [type='radio'])) { min-height: 44px; align-content: center; }
 .af-league-admin :is(input, select, textarea) { max-width: 100%; color-scheme: dark; }
 html[data-mode='light'] .af-league-admin :is(input, select, textarea) { color-scheme: light; }
 .af-league-admin :is(button, a, input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

@@ -4,6 +4,15 @@ import { useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { SettingsSection, SettingsRow, Input } from '@/app/league/[leagueId]/tabs/settings/components'
 
+/** The row's words are not a label, so the box names itself and carries its own 44px target. */
+function SectionCheck({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (on: boolean) => void; disabled: boolean }) {
+  return (
+    <label className="inline-flex min-h-11 min-w-11 items-center justify-center">
+      <input type="checkbox" aria-label={label} checked={checked} onChange={(e) => onChange(e.target.checked)} disabled={disabled} />
+    </label>
+  )
+}
+
 export function ZombieUpdatesPanel({ leagueId, canEdit }: { leagueId: string; canEdit: boolean }) {
   const d = !canEdit
   const [isPaid, setIsPaid] = useState(false)
@@ -181,23 +190,23 @@ export function ZombieUpdatesPanel({ leagueId, canEdit }: { leagueId: string; ca
             <SettingsSection id="zm-upd-content" title="Update content sections">
               <SettingsRow
                 label="Universe movement projections"
-                control={<input type="checkbox" checked={incProj} onChange={(e) => setIncProj(e.target.checked)} disabled={d} />}
+                control={<SectionCheck label="Universe movement projections" checked={incProj} onChange={setIncProj} disabled={d} />}
               />
               {isPaid && <SettingsRow
                 label="External weekly prize"
-                control={<input type="checkbox" checked={incMoney} onChange={(e) => setIncMoney(e.target.checked)} disabled={d} />}
+                control={<SectionCheck label="External weekly prize" checked={incMoney} onChange={setIncMoney} disabled={d} />}
               />}
               <SettingsRow
                 label="Inventory snapshot"
-                control={<input type="checkbox" checked={incInv} onChange={(e) => setIncInv(e.target.checked)} disabled={d} />}
+                control={<SectionCheck label="Inventory snapshot" checked={incInv} onChange={setIncInv} disabled={d} />}
               />
               <SettingsRow
                 label="Universe standings"
-                control={<input type="checkbox" checked={incUni} onChange={(e) => setIncUni(e.target.checked)} disabled={d} />}
+                control={<SectionCheck label="Universe standings" checked={incUni} onChange={setIncUni} disabled={d} />}
               />
               <SettingsRow
                 label="Danger matchups (next week)"
-                control={<input type="checkbox" checked={incDanger} onChange={(e) => setIncDanger(e.target.checked)} disabled={d} />}
+                control={<SectionCheck label="Danger matchups (next week)" checked={incDanger} onChange={setIncDanger} disabled={d} />}
               />
             </SettingsSection>
 
