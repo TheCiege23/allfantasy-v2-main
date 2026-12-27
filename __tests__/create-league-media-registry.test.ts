@@ -9,9 +9,10 @@ describe('Create League packaged media registry', () => {
     expect(SPORT_MEDIA.NFL?.fallback).toBe('/Football.mp4')
   })
 
-  it('NBA uses packaged Basketball.mp4 with legacy root fallback', () => {
-    expect(SPORT_MEDIA.NBA?.video).toBe('/media/create-league/sports/videos/Basketball.mp4')
-    expect(SPORT_MEDIA.NBA?.fallback).toBe('/Basketball.mp4')
+  // The packaged clip is the league intro, whose big words would sit behind the tile's own title and description.
+  it.each(['NBA', 'NCAAB'])('%s plays the wordless Basketball.mp4, with the league intro as its fallback', (sport) => {
+    expect(SPORT_MEDIA[sport]?.video).toBe('/Basketball.mp4')
+    expect(SPORT_MEDIA[sport]?.fallback).toBe('/media/create-league/sports/videos/Basketball.mp4')
   })
 
   it('Snake draft maps to packaged Snake Draft.mp4', () => {

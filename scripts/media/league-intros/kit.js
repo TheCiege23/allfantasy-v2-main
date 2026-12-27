@@ -26,7 +26,7 @@ function sprite(w, h, paint) {
 const stops = (gradient, list, color) => { for (const [k, a] of list) gradient.addColorStop(k, `rgba(${color},${a})`); return gradient }
 
 // ── Light, sparks and smoke. Closed form, so any frame can be drawn on its own. ──
-const GLOW = Object.fromEntries(Object.entries({ fire: '255,140,50', gold: '255,205,110', cool: '120,190,255' }).map(([name, color]) => [name, sprite(512, 512, (x) => {
+const GLOW = Object.fromEntries(Object.entries({ fire: '255,140,50', gold: '255,205,110', cool: '120,190,255', green: '120,235,110', red: '255,60,44' }).map(([name, color]) => [name, sprite(512, 512, (x) => {
   x.fillStyle = stops(x.createRadialGradient(256, 256, 0, 256, 256, 256), [[0, 1], [0.25, 0.45], [0.6, 0.1], [1, 0]], color); x.fillRect(0, 0, 512, 512)
 })]))
 function glow(x, y, r, a = 1, kind = 'fire') {
@@ -85,7 +85,7 @@ function prop(img, x, y, h, { alpha = 1, turn = 0 } = {}) {
 }
 
 // ── Words ──
-const INK = { fire: ['#fff3d6', '#ffc15a', '#f2701c', '#ffad4d'], gold: ['#fffbe2', '#ffd65c', '#f0a51f', '#ffdf83'], red: ['#ffe9e4', '#ff7a5c', '#d02a1a', '#ff6a4c'] }
+const INK = { fire: ['#fff3d6', '#ffc15a', '#f2701c', '#ffad4d'], gold: ['#fffbe2', '#ffd65c', '#f0a51f', '#ffdf83'], red: ['#ffe9e4', '#ff7a5c', '#d02a1a', '#ff6a4c'], ice: ['#ffffff', '#c9edff', '#4fa9ea', '#a5dcff'], green: ['#fbffe9', '#d3f77c', '#52b733', '#a6e660'] }
 function headline(text, x, y, size, t, { at = 0, ink = 'fire' } = {}) {
   const k = span(t, at, at + 0.2); if (k <= 0) return
   const z = lerp(1.22, 1, outCubic(k)), c = INK[ink]
