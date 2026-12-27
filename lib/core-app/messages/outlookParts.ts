@@ -199,7 +199,7 @@ export const outlookPartsMessages = defineMessages({
     lastRun: 'Última ejecución',
     reused: ': reutilizada, porque nada de lo que lee ha cambiado desde entonces',
     notModelled: 'No modelado o faltante',
-    numberLocale: 'es-ES',
+    numberLocale: 'es-US',
     seedOrdinal: (n) => ordinalEs(n),
     lastRunAge: (computedAt, nowMs) => {
       const age = ageLabel(computedAt, nowMs)

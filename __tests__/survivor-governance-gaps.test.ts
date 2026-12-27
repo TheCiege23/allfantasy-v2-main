@@ -112,7 +112,7 @@ describe('cross-tribe windows: the clock', () => {
 describe('copy built from the windows', () => {
   it('names every window, in English and Spanish', () => {
     expect(crossTribeWindowsLabel('en', SURVIVOR_ORIGINAL_NFL_TRADE_WINDOWS)).toBe('after Tribal Council until Thursday 8:15 PM ET and from Friday 12:00 AM until Sunday 1:00 PM ET')
-    expect(crossTribeWindowsLabel('es', SURVIVOR_ORIGINAL_NFL_TRADE_WINDOWS)).toBe('después del Consejo Tribal hasta el jueves 20:15 ET y desde el viernes 00:00 hasta el domingo 13:00 ET')
+    expect(crossTribeWindowsLabel('es', SURVIVOR_ORIGINAL_NFL_TRADE_WINDOWS)).toBe('después del Consejo Tribal hasta el jueves 8:15 p.m. ET y desde el viernes 12:00 a.m. hasta el domingo 1:00 p.m. ET')
   })
 
   it('Chimmy is grounded with the windows, which one is open, and the failure mode', () => {
@@ -190,7 +190,7 @@ describe('Chimmy rules answers (G4)', () => {
     expect(answer).not.toContain('held for the commissioner')
     expect(answerSurvivorRules('trades', { ...ctx, governance: { ...twoWindows, tradeCheckFailureMode: 'hold' } })).toContain('held for the commissioner to approve or veto')
     const es = answerSurvivorRules('trades', { ...ctx, language: 'es' })
-    expect(es).toContain('abren cada semana después del Consejo Tribal hasta el jueves 20:15 ET')
+    expect(es).toContain('abren cada semana después del Consejo Tribal hasta el jueves 8:15 p.m. ET')
     expect(es).toContain('En una semana sin Consejo Tribal')
   })
 

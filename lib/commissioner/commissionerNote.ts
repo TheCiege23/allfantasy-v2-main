@@ -198,7 +198,7 @@ const VALUE_ES: Record<string, string> = {
 const TYPED_FIELDS = new Set(['Division Names', 'Tribe Names'])
 
 function dayInSpanish(day: string): string {
-  return new Date(`${day}T12:00:00Z`).toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+  return new Date(`${day}T12:00:00Z`).toLocaleDateString('es-US', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 }
 
 function valueInSpanish(field: string, value: string): string {

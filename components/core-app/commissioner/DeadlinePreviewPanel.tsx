@@ -29,7 +29,7 @@ const messages = defineMessages({
     note: 'Eligibility reflects saved preferences, quiet hours and available delivery methods. Times are in your time zone.',
   },
   es: {
-    locale: 'es-ES', open: 'Vista previa de avisos', close: 'Cerrar vista previa', refresh: 'Actualizar vista previa',
+    locale: 'es-US', open: 'Vista previa de avisos', close: 'Cerrar vista previa', refresh: 'Actualizar vista previa',
     title: 'Vista previa de avisos', readOnly: 'No se envió nada. Los requisitos se vuelven a comprobar al enviar.',
     loading: 'Comprobando el plazo y los destinatarios…', dirty: 'Guarda los cambios de plazo para ver la vista previa.',
     failed: 'No se pudo comprobar el aviso. Inténtalo de nuevo.', denied: 'Necesitas permiso para gestionar los ajustes de la liga y ver los destinatarios.',

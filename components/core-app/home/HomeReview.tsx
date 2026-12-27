@@ -18,7 +18,7 @@ const copy = defineMessages({
     link: 'Open My Week across leagues',
   },
   es: {
-    locale: 'es', draft: 'Draft programado', stale: 'Datos de liga desactualizados', unknown: 'Sin sincronización registrada',
+    locale: 'es-US', draft: 'Draft programado', stale: 'Datos de liga desactualizados', unknown: 'Sin sincronización registrada',
     sync: 'Revisar sincronización', review: 'Revisar liga', unavailable: 'Titulares semanales sin datos', week: 'Semana', old: 'Más de 24 h', checked: 'Lectura',
     heading: 'Titulares semanales', recent: 'en 24 h', older: 'más de 24 h', missing: 'sin datos',
     detail: 'Última lectura de titulares semanales de Sleeper en esta vista. No evalúa la alineación ni confirma su envío. Otros proveedores, lecturas ausentes o semanas sin datos se cuentan como desconocidos.',

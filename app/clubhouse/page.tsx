@@ -50,7 +50,7 @@ export const metadata: Metadata = {
 function Stat({ value, label, es }: { value: number; label: string; es: boolean }) {
   return (
     <div className="ch-stat">
-      <div className="ch-stat-num">{value.toLocaleString(es ? 'es' : 'en-US')}</div>
+      <div className="ch-stat-num">{value.toLocaleString(es ? 'es-US' : 'en-US')}</div>
       <div className="ch-stat-label">{label}</div>
     </div>
   )

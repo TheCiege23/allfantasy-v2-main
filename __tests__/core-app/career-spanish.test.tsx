@@ -204,7 +204,7 @@ describe('what the stored English becomes', () => {
 
   it('reads the finals note back with its counts', () => {
     const note = careerBriefMessages.en.finalsPartly('12,345', '20,000')
-    expect(finalsNoteText(note, 'es')).toContain('12.345 de 20.000')
+    expect(finalsNoteText(note, 'es')).toContain('12,345 de 20,000')
     expect(finalsNoteText(note, 'es')).toMatch(/^Las finales perdidas/)
     expect(finalsNoteText(note, 'en')).toBe(note)
     expect(finalsNoteText('A note from a newer version.', 'es')).toBe('A note from a newer version.')

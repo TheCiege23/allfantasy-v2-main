@@ -1,5 +1,7 @@
 "use client"
 
+import { readerLocale } from "@/lib/i18n/appLocale"
+import { getIntlLocale } from "@/lib/i18n/constants"
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
@@ -82,9 +84,9 @@ export function BillingSettingsSection() {
     const date = new Date(iso)
     if (Number.isNaN(date.getTime())) return null
     try {
-      return date.toLocaleDateString(language, { year: "numeric", month: "short", day: "numeric" })
+      return date.toLocaleDateString(getIntlLocale(language), { year: "numeric", month: "short", day: "numeric" })
     } catch {
-      return date.toLocaleDateString()
+      return date.toLocaleDateString(readerLocale())
     }
   }
   const lineName = (line: BillingLine): string => planDisplayNameForSku(line.planFamily) ?? t("settings.billing.currentPlan")

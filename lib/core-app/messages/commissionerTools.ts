@@ -286,7 +286,7 @@ export const commissionerToolsMessages = defineMessages({
     healthVotesNoneDetail:
       'Todas las encuestas del chat de la liga se han cerrado. Las votaciones hechas en la propia plataforma no se importan.',
     healthVoteCloses: (question, closesAt) =>
-      `“${question}” cierra el ${new Date(closesAt).toLocaleDateString('es', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })}`,
+      `“${question}” cierra el ${new Date(closesAt).toLocaleDateString('es-US', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })}`,
     healthVoteNoDeadline: (question) => `“${question}” no tiene fecha límite`,
     healthVotesMore: (n) => `; y ${n} más.`,
 

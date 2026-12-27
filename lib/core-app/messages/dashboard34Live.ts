@@ -17,7 +17,7 @@ export const dashboard34LiveMessages = defineMessages({
     utcWeekday: (day: string): string => day,
   },
   es: {
-    whenLocale: 'es',
+    whenLocale: 'es-US',
     utcWeekday: (day) => weekdayEs(day),
   },
 })

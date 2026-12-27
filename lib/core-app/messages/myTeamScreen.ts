@@ -302,7 +302,7 @@ export const myTeamScreenMessages = defineMessages({
   es: {
     ordinal: ordinalEs,
     of: 'de',
-    lockTimeLocale: 'es',
+    lockTimeLocale: 'es-US',
     statusFull: (short, provider) => STATUS_ES[short] ?? provider,
 
     unidentifiedNote: (count) =>
@@ -321,7 +321,7 @@ export const myTeamScreenMessages = defineMessages({
 
     rightOnMedian: 'justo en la mediana de la liga',
     vsMedian: (amount, above) => `${amount} ${above ? 'por encima' : 'por debajo'} de la mediana`,
-    vsMedianAmount: (amount) => amount.toLocaleString('es'),
+    vsMedianAmount: (amount) => amount.toLocaleString('es-US'),
     bestPosition: (position, rank) => `${position} es tu mejor posición (${ordinalEs(rank)})`,
     thinnestPosition: (position, rank) => `${position} la más débil (${ordinalEs(rank)})`,
     pricedOf: (priced, total) => `valorados ${priced} de tus ${total}`,

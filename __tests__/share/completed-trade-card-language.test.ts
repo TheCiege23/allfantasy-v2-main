@@ -21,7 +21,7 @@ it('draws Spanish, then English result images with original manager and player i
   expect(spanish).toContain('¿QUIÉN GANÓ EL INTERCAMBIO?')
   expect(spanish).toContain('GANÓ')
   expect(spanish).toContain('resultado hasta ahora · mejorando')
-  expect(spanish).toContain('100,0')
+  expect(spanish).toContain('100.0')
   expect(spanish).toContain('Casey Smith')
   expect(spanish).toContain('Josh Allen')
   const english=texts((await GET(request('en','es') as never) as unknown as {node:unknown}).node).join(' | ')

@@ -131,7 +131,7 @@ export default function ToolLandingClient({ config }: { config: ToolConfig }) {
           )}
 
           <section className="mt-10">
-            <RelatedToolsSection slugs={relatedSlugs} title={m.related} names={text.relatedNames} />
+            <RelatedToolsSection slugs={relatedSlugs} title={m.related} language={text.language} />
           </section>
 
           <section className="mt-10 rounded-2xl border p-5" style={{ borderColor: 'var(--border)', background: 'color-mix(in srgb, var(--panel) 50%, transparent)' }}>

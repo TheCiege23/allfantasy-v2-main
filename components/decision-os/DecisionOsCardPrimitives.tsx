@@ -57,7 +57,7 @@ const UPDATED_TIME = new Intl.DateTimeFormat('en-US', {
   timeZoneName: 'short',
 })
 /** Spanish clock, same pin and zone name: "21:00 GMT-4". The day reuses UPDATED_DATE via kickoffText. */
-const UPDATED_TIME_ES = new Intl.DateTimeFormat('es', {
+const UPDATED_TIME_ES = new Intl.DateTimeFormat('es-US', {
   hour: 'numeric',
   minute: '2-digit',
   timeZone: UPDATED_ZONE,

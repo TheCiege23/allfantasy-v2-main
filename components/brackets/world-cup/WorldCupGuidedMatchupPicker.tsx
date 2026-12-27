@@ -1,4 +1,5 @@
 "use client"
+import { readerLocale } from "@/lib/i18n/appLocale"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   AlertTriangle,
@@ -68,7 +69,7 @@ type T = (key: string, params?: Record<string, string | number>) => string
 function formatMatchDate(iso: string | null, t: T): string {
   if (!iso) return t("wc.guided.timeTbd")
   try {
-    return new Date(iso).toLocaleString(undefined, {
+    return new Date(iso).toLocaleString(readerLocale(), {
       weekday: "short",
       month: "short",
       day: "numeric",

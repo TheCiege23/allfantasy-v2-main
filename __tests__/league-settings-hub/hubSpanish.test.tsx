@@ -171,7 +171,7 @@ describe('the hub in Spanish', () => {
     expect(hubText('es', '12 Teams')).toBe('12 equipos')
     expect(hubText('es', '1 day')).toBe('1 día')
     expect(hubText('es', 'Week 15')).toBe('Semana 15')
-    expect(hubText('es', 'Nov 13, 2026, 3:00 PM')).toBe('13 nov 2026, 3:00 p. m.')
+    expect(hubText('es', 'Nov 13, 2026, 3:00 PM')).toBe('13 nov 2026, 3:00 p.m.')
   })
 
   it('every dictionary entry is a real translation (no blank or identical-by-typo values)', () => {

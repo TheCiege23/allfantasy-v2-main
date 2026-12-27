@@ -379,7 +379,7 @@ describe('Reports in Spanish', () => {
     for (const [i, button] of screen.getAllByRole('button', { name: 'Ver' }).entries()) {
       fireEvent.click(button)
       const dialog = screen.getByRole('dialog')
-      expect(dialog.textContent).toMatch(/Generado el \d{1,2} [a-z]{3} \d{4}, \d{1,2}:\d{2} [ap]\. m\. E[SD]T por (Programado|Ana Ruiz)/)
+      expect(dialog.textContent).toMatch(/Generado el \d{1,2} [a-z]{3} \d{4}, \d{1,2}:\d{2} [ap]\.m\. E[SD]T por (Programado|Ana Ruiz)/)
       if (i === 0) expect(dialog.textContent).toContain('Resumen de 3 mánagers y 2 semanas de transacciones, 12 filas.')
       expectNoEnglish(document.body)
       fireEvent.keyDown(dialog, { key: 'Escape' })

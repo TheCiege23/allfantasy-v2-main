@@ -52,7 +52,7 @@ export function DevyImportPanel({ leagueId }: { leagueId: string }) {
   const wizardHref = `/devy/${encodeURIComponent(leagueId)}/import`
   const fmtDate = (iso: string) => {
     const d = new Date(iso)
-    return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString(language === 'es' ? 'es' : 'en', { dateStyle: 'medium' } as Intl.DateTimeFormatOptions)
+    return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString(language === 'es' ? 'es-US' : 'en', { dateStyle: 'medium' } as Intl.DateTimeFormatOptions)
   }
 
   return (

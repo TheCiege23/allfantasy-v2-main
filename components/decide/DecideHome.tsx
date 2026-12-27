@@ -338,7 +338,7 @@ export function DecideHome({
               <div className="bdx-head">
                 <span className="bdx-kind">{pulse.eyebrow || t('decide.pulse.fallbackEyebrow')}</span>
                 <SevChip sev={pulseSev(pulse.status)}>{pulse.statusLabel}</SevChip>
-                <span className="bdx-when">{t('decide.pulse.updated').replace('{{when}}', new Date(pulse.lastUpdatedIso).toLocaleString(language === 'es' ? 'es' : undefined))}</span>
+                <span className="bdx-when">{t('decide.pulse.updated').replace('{{when}}', new Date(pulse.lastUpdatedIso).toLocaleString(language === 'es' ? 'es-US' : undefined))}</span>
               </div>
               {pulse.insufficientData ? (
                 <div className="bdx-empty" style={{ border: 'none', padding: '4px 0 0' }}>
@@ -548,7 +548,7 @@ function TradeCard({
         <SevChip sev={sev}>{isYourCall ? t('decide.trade.yourCall') : statusText}</SevChip>
         <span className="bdx-when">
           {t(trade.direction === 'incoming' ? 'decide.trade.from' : 'decide.trade.with').replace('{{name}}', trade.partnerName)} ·{' '}
-          {Number.isFinite(when.getTime()) ? when.toLocaleDateString(language === 'es' ? 'es' : undefined) : ''}
+          {Number.isFinite(when.getTime()) ? when.toLocaleDateString(language === 'es' ? 'es-US' : undefined) : ''}
         </span>
       </div>
       <div className="bdx-trade">

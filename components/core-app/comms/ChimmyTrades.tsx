@@ -1,5 +1,6 @@
 'use client'
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import { useEffect, useState } from 'react'
 import type { TradeGradesPayload } from '@/lib/trade-intel/sleeperTradeGradeService'
 import type { ImportedTradeLedgerPayload } from '@/lib/trade-intel/importedTradeLedgerService'
@@ -80,7 +81,7 @@ function TradeCenterCard({ trade, active, onAsk }: { trade: LeagueTradeHistoryIt
     </>}
     <p>{active && trade.decisionRecommendation
       ? recommendationText(trade.decisionRecommendation, language)
-      : one ? m.valueLine(one.getValue.toLocaleString(), one.giveValue.toLocaleString(), gradeMoment(one, language))
+      : one ? m.valueLine(one.getValue.toLocaleString(readerLocale()), one.giveValue.toLocaleString(readerLocale()), gradeMoment(one, language))
       : grade ? m.repriced : m.coverage}</p>
     {!active && trade.currentUnresolvedAssets?.length ? <p>{m.unpriced(trade.currentUnresolvedAssets.join(', '))}</p> : null}
     <button type="button" className="af-cm-quickbtn" onClick={() => onAsk(`Explain ${trade.status || 'recorded'} trade ${trade.id}: ${title}. ${active ? `Recorded sent assets: ${sent}. Recorded received assets: ${received}.` : `I received: ${received}. ${trade.partnerName || 'My trade partner'} received: ${sent}.`}${gradeFact('my side', trade.partnerName, one)} Verify which side is mine, then explain the grade and whether it fits my roster and this league's rules.${m.answerIn}`)}>{m.askChimmy}</button>
@@ -104,9 +105,9 @@ function GradedHistoryCard({ row, realized, onAsk }: { row: GradedHistoryRow; re
   const sentValues = g ? assetValues(row.sent, g.lines, 'give') : []
   const receivedValues = g ? assetValues(row.received, g.lines, 'get') : []
   const list = (assets: GradedHistoryRow['sent'], values: Array<number | null>, none = m.noAssets) =>
-    assets.map((asset, i) => `${asset.label}${values[i] != null ? ` (${Math.round(values[i]!).toLocaleString()})` : ''}`).join(', ') || none
+    assets.map((asset, i) => `${asset.label}${values[i] != null ? ` (${Math.round(values[i]!).toLocaleString(readerLocale())})` : ''}`).join(', ') || none
   const net = (name: string) => realized.get(name)
-  const when = row.timestamp ? new Date(row.timestamp).toLocaleDateString() : 'Date unavailable'
+  const when = row.timestamp ? new Date(row.timestamp).toLocaleDateString(readerLocale()) : 'Date unavailable'
   const none = 'No recorded assets'
   return <article>
     <strong>{row.timestamp ? when : m.noDate} · {shownA} ↔ {shownB}</strong>

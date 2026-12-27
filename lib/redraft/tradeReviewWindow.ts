@@ -64,7 +64,7 @@ export type TradeReviewExplainer = {
 const toDate = (v: Date | string | null): Date | null => (v == null ? null : v instanceof Date ? v : new Date(v))
 
 function when(d: Date, lang: 'en' | 'es'): string {
-  return d.toLocaleString(lang === 'es' ? 'es' : 'en-US', {
+  return d.toLocaleString(lang === 'es' ? 'es-US' : 'en-US', {
     weekday: 'short',
     month: 'short',
     day: 'numeric',

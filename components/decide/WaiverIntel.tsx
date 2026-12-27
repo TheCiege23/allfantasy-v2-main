@@ -6,6 +6,7 @@
  * players, needs-tagged. Every formula renders verbatim from the payload.
  */
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import { sleeperPlayerHeadshot } from '@/lib/sports-data/headshots'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { coreUiCopy } from '@/lib/core-app/coreUiCopy'
@@ -105,7 +106,7 @@ export function WaiverIntel({ leagueId, remaining, surface = 'deck' }: { leagueI
                           {' '}
                           {t.position ?? ''}
                           {t.team ? ` · ${t.team}` : ''}
-                          {t.marketValue != null ? ` · ${es ? 'valor' : 'value'} ${t.marketValue.toLocaleString()}` : ''}
+                          {t.marketValue != null ? ` · ${es ? 'valor' : 'value'} ${t.marketValue.toLocaleString(readerLocale())}` : ''}
                         </span>{' '}
                         {t.fillsSlots.length > 0 ? (
                           <span className="bdx-sev ok">▲ {es ? 'ocupa' : 'fills'} {t.fillsSlots.join(' / ')}</span>

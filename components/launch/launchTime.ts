@@ -29,7 +29,7 @@ export function formatLaunchDay(startsAtIso: string, lang: LaunchLang = 'en'): s
   if (lang === 'en') return formatPaywallDay(startsAtIso)
   const d = new Date(startsAtIso)
   if (Number.isNaN(d.getTime())) return ''
-  return new Intl.DateTimeFormat('es', { day: 'numeric', month: 'long', timeZone: 'America/New_York' }).format(d)
+  return new Intl.DateTimeFormat('es-US', { day: 'numeric', month: 'long', timeZone: 'America/New_York' }).format(d)
 }
 
 const UNIT_WORDS: Record<LaunchLang, Record<'day' | 'hour' | 'minute', [string, string]>> = {

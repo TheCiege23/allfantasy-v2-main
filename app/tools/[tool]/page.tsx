@@ -12,7 +12,7 @@ import ToolLandingClient from './ToolLandingClient'
 import { buildMetadata } from '@/lib/seo'
 import { getPublicSiteOrigin } from '@/lib/site-public-origin'
 import { LANG_COOKIE_KEY } from '@/lib/i18n/constants'
-import { isToolTranslated, toolLandingText } from '@/lib/seo-landing/toolLandingCopy'
+import { toolLandingText } from '@/lib/seo-landing/toolLandingCopy'
 
 export async function generateStaticParams() {
   return TOOL_SLUGS.map((tool) => ({ tool }))
@@ -34,7 +34,7 @@ export async function generateMetadata({
   }
 
   // A crawler sends no language cookie, so search results keep the English title.
-  const language = isToolTranslated(config.slug) ? (await cookies()).get(LANG_COOKIE_KEY)?.value : null
+  const language = (await cookies()).get(LANG_COOKIE_KEY)?.value
   const text = toolLandingText(config, language)
   const canonical = getToolCanonical(config.slug)
   return buildMetadata({

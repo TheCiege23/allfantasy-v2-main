@@ -83,7 +83,7 @@ describe('Settings › Referrals', () => {
 describe('Settings › Imports “last updated”', () => {
   it.each([
     ['en', /1\/5\/27/, /9:30/],
-    ['es', /0?5\/0?1\/27/, /9:30/],
+    ['es', /0?5\/0?1\/2027/, /9:30.a\.\s?m\./],
   ] as const)('is this device’s own time, written in %s', async (language, date, time) => {
     h.language = language
     process.env.TZ = 'Europe/Madrid'

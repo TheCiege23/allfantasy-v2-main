@@ -1,5 +1,6 @@
 'use client'
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import {
@@ -370,7 +371,7 @@ function DevyExchangeRateCard({
       {preview != null ? (
         <p className="mt-2 text-[12px] text-cyan-100/80">
           {t('lsRules.xr.previewBefore')}{' '}
-          <span className="font-bold">{preview.toLocaleString()}</span> {t('lsRules.xr.previewAfter')}
+          <span className="font-bold">{preview.toLocaleString(readerLocale())}</span> {t('lsRules.xr.previewAfter')}
         </p>
       ) : null}
 

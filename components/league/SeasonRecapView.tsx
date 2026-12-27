@@ -18,6 +18,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { getIntlLocale } from '@/lib/i18n/constants'
 import { enEsLanguage } from '@/lib/i18n/bilingual'
 import type { SeasonRecap, RecapGameAward, RecapTeamLine } from '@/lib/season-recap/computeSeasonRecap'
 import type { SeasonRecapWriteupView } from '@/lib/season-recap/seasonRecapAiService'
@@ -286,7 +287,7 @@ export function SeasonRecapView({ leagueId, season }: Props) {
 
       {chatPostedAt ? <p className="flex flex-wrap items-center gap-2 text-sm text-white/80">
         <span>{t('seasonRecap.chat.posted')}</span>
-        <time dateTime={chatPostedAt}>{new Date(chatPostedAt).toLocaleString(lang)}</time>
+        <time dateTime={chatPostedAt}>{new Date(chatPostedAt).toLocaleString(getIntlLocale(lang))}</time>
         <Link className="text-cyan-300" href={'/league/' + encodeURIComponent(leagueId) + '?view=league_chat'}>{t('Open league chat')}</Link>
       </p> : canPostToChat ? (
         <div className="flex flex-wrap items-center gap-2">

@@ -1,5 +1,6 @@
 'use client'
 
+import { getIntlLocale } from '@/lib/i18n/constants'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
@@ -194,11 +195,11 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
       {preview && <article className="af-ch-agenda" aria-label="Storyline preview">
         <strong>{t(delivery)}</strong>
         <p>{preview.text}</p>
-        {preview.event && <time dateTime={new Date(preview.event.at).toISOString()}>{new Date(preview.event.at).toLocaleDateString(lang)}</time>}
+        {preview.event && <time dateTime={new Date(preview.event.at).toISOString()}>{new Date(preview.event.at).toLocaleDateString(getIntlLocale(lang))}</time>}
         {!offseason && delivery === 'Weekly auto-post scheduled' && <p>
           {WEEKDAY_NAMES[lang][s.weekday]} · {String(s.hour).padStart(2, '0')}:00 · {s.timeZone.replaceAll('_', ' ')}
         </p>}
-        {posted && <time dateTime={posted.at}>{new Date(posted.at).toLocaleString(lang)}</time>}
+        {posted && <time dateTime={posted.at}>{new Date(posted.at).toLocaleString(getIntlLocale(lang))}</time>}
         {delivery === 'Posted to league chat' && <Link href={'/league/' + encodeURIComponent(leagueId) + '?view=league_chat'}>{t('Open league chat')}</Link>}
       </article>}
       <p><Link href={'/league/' + encodeURIComponent(leagueId) + '?view=history'}>{t('View season recaps')}</Link></p>
@@ -215,7 +216,7 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
               </p>
               {lastAuto ? (
                 <p className="af-ch-recipe-meta">
-                  {t('Last auto-post:')} {new Date(lastAuto.at).toLocaleString(lang)}
+                  {t('Last auto-post:')} {new Date(lastAuto.at).toLocaleString(getIntlLocale(lang))}
                 </p>
               ) : null}
             </div>
@@ -267,7 +268,7 @@ export function StorylineStudio({ leagueId, upsell = 'button' }: { leagueId: str
                   <select value={s.hour} disabled={busy} onChange={(e) => saveSettings({ hour: Number(e.target.value) })}>
                     {Array.from({ length: 24 }, (_, h) => (
                       <option key={h} value={h}>
-                        {new Date(2020, 0, 1, h).toLocaleTimeString(lang, { hour: 'numeric' })}
+                        {new Date(2020, 0, 1, h).toLocaleTimeString(getIntlLocale(lang), { hour: 'numeric' })}
                       </option>
                     ))}
                   </select>

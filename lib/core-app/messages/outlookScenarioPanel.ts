@@ -83,7 +83,7 @@ export const outlookScenarioPanelMessages = defineMessages({
     tradeChip: (who) => `Intercambio con ${who}`,
     waiverChip: (add, drop) => `Añade a ${add}${drop != null ? ` y suelta a ${drop}` : ''}`,
     intro: (iterations, basisWeek) =>
-      `Arma un escenario y la temporada se vuelve a simular aquí, ${iterations.toLocaleString('es-ES')} veces, frente a una base calculada igual.${
+      `Arma un escenario y la temporada se vuelve a simular aquí, ${iterations.toLocaleString('es-US')} veces, frente a una base calculada igual.${
         basisWeek
           ? ` Los cambios de jugadores se valoran con las proyecciones de la semana ${basisWeek.week} según la puntuación de esta liga, aplicadas a cada semana que cubren.`
           : ''

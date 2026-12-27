@@ -1,5 +1,6 @@
 "use client"
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import { paidToolFetch } from '@/lib/tokens/paidToolClient'
 
 import { useCallback, useEffect, useMemo, useState } from "react"
@@ -369,7 +370,7 @@ export default function WorldCupCommissionerBrainPanel({
 
   const lockLocal =
     snapshot.effectiveLockAt != null
-      ? new Date(snapshot.effectiveLockAt).toLocaleString(undefined, {
+      ? new Date(snapshot.effectiveLockAt).toLocaleString(readerLocale(), {
           dateStyle: "medium",
           timeStyle: "short",
         })

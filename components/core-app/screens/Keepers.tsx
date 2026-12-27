@@ -1,3 +1,4 @@
+import { getIntlLocale } from '@/lib/i18n/constants'
 import { Suspense } from 'react'
 import Link from 'next/link'
 import type { KeeperAdvice, KeeperPick } from '@/lib/keeper/keeperAdvice'
@@ -27,7 +28,7 @@ export function Keepers({ league, deadlineAt, open, language, advice }: Props) {
   const native = isNativePlatform(league.platform)
   const handoff = open ? handoffFor({ id: league.id, platform: 'sleeper', sport: null, platformLeagueId: league.sourceLeagueId }, 'league') : null
   const deadline = deadlineAt
-    ? new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone: 'UTC' }).format(new Date(deadlineAt))
+    ? new Intl.DateTimeFormat(getIntlLocale(language), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone: 'UTC' }).format(new Date(deadlineAt))
     : null
 
   return (

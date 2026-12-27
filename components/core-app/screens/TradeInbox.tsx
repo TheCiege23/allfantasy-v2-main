@@ -1,4 +1,5 @@
 'use client'
+import { readerLocale } from '@/lib/i18n/appLocale'
 import type { TradeRecord } from '@/lib/core-app/trades'
 import { assetValues, gradeReasons, importedTradeTimelineRows, mergeImportedTradeTimelineRows, type TimelineAsset } from '@/lib/core-app/importedTradeTimeline'
 
@@ -836,7 +837,7 @@ export function TradeInbox(props: {
           {pending.scanned && checkedAt ? (
             <span className="af-tc-row-sub">
               {copy('Accepted trades last checked at')}{' '}
-              {checkedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+              {checkedAt.toLocaleTimeString(readerLocale(), { hour: 'numeric', minute: '2-digit' })}
               {pending.weeksRequested
                 ? ` · ${copy('Sleeper answered')} ${pending.weeksAnswered ?? pending.weeksRequested - pending.weeksUnanswered} ${copy('of')} ${pending.weeksRequested} ${copy('weeks')}`
                 : ''}

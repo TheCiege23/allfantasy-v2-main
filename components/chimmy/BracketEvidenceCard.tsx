@@ -1,10 +1,11 @@
 'use client'
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import { useMessages } from '@/components/i18n/useMessages'
 import { chimmyBracketMessages } from '@/lib/core-app/messages/chimmyInlineCards'
 import type { BracketEvidence } from '@/lib/chimmy/bracketEvidence'
 
-const time = (value: string) => new Date(value).toLocaleString(undefined, {
+const time = (value: string) => new Date(value).toLocaleString(readerLocale(), {
   dateStyle: 'medium', timeStyle: 'short',
 })
 

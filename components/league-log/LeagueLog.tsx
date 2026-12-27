@@ -203,7 +203,7 @@ export function LeagueLog({ leagueId, refreshSignal = 0 }: { leagueId: string; r
               <p className="text-[13px] text-white/90">{e.title}</p>
               {e.detail ? <p className="mt-0.5 text-[12px] text-white/60">“{e.detail}”</p> : null}
               <p className="mt-1 text-[11px] text-white/40">
-                {new Date(e.at).toLocaleString(lang === 'es' ? 'es' : 'en')} · {c.by} {e.actor}
+                {new Date(e.at).toLocaleString(lang === 'es' ? 'es-US' : 'en')} · {c.by} {e.actor}
                 {e.category ? ` · ${LOG_CATEGORY_LABELS[e.category][lang]}` : ''}
               </p>
               {e.undo?.available ? (

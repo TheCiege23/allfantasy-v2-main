@@ -1,5 +1,7 @@
 'use client'
 
+import { intlLocaleOrBrowserDefault } from '@/lib/i18n/bilingual'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { useEffect, useState } from 'react'
 import { useMessages } from '@/components/i18n/useMessages'
 import { liveGuideMessages } from '@/lib/core-app/messages/liveGuide'
@@ -18,6 +20,8 @@ import '@/components/core-app/live/af-live-guide.css'
 
 /** Weekday and clock time in the reader's own zone — only after hydration, as the rest of /core does. */
 function useLocalWhen(iso: string | null): string | null {
+  // This effect runs before the app's language is recorded for readerLocale().
+  const locale = intlLocaleOrBrowserDefault(useOptionalLanguage().language)
   const [text, setText] = useState<string | null>(null)
   useEffect(() => {
     if (!iso) {
@@ -25,11 +29,11 @@ function useLocalWhen(iso: string | null): string | null {
       return
     }
     try {
-      setText(new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)))
+      setText(new Intl.DateTimeFormat(locale, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)))
     } catch {
       setText(null)
     }
-  }, [iso])
+  }, [iso, locale])
   return text
 }
 

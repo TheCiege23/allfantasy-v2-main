@@ -1,5 +1,7 @@
 'use client'
 
+import { intlLocaleOrBrowserDefault } from '@/lib/i18n/bilingual'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { LeagueProgress } from '@/components/core-app/LeagueProgress'
 
 import Link from 'next/link'
@@ -46,17 +48,19 @@ const CLOSE_LIMIT = 5
 
 /** Weekday and clock time in the reader's own zone — only after hydration, as the rest of /core does. */
 function useLocalWhen(iso: string | null): string | null {
+  // This effect runs before the app's language is recorded for readerLocale().
+  const locale = intlLocaleOrBrowserDefault(useOptionalLanguage().language)
   const [text, setText] = useState<string | null>(null)
   useEffect(() => {
     if (!iso) return
     try {
       setText(
-        new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)),
+        new Intl.DateTimeFormat(locale, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)),
       )
     } catch {
       setText(null)
     }
-  }, [iso])
+  }, [iso, locale])
   return text
 }
 

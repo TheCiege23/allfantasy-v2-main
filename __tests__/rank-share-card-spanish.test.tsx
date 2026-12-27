@@ -116,7 +116,7 @@ describe('Rankings share image', () => {
       'de 19 mánagers clasificados · Títulos',
       'TÍTULOS',
       'Puntuación AF: 61.3 / 100',
-      '42 temporadas de liga · 1234\u00a0partidos',
+      '42 temporadas de liga · 1,234\u00a0partidos',
       'Confianza alta · Medio PPR',
       'DE DÓNDE SALE LA PUNTUACIÓN',
       'Títulos frente a lo esperado',

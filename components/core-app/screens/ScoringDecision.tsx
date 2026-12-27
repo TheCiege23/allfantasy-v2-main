@@ -56,7 +56,7 @@ const messages = defineMessages({
     stale: 'Esta revisión está desactualizada. Vuelve a cargarla antes de decidir.',
     premium: 'Proponer puntuación personalizada requiere una suscripción AF Commissioner.',
     denied: 'Necesitas permiso para modificar la puntuación.', unavailableGate: 'La liga no permite propuestas en este momento.',
-    locale: 'es-ES',
+    locale: 'es-US',
   },
 })
 

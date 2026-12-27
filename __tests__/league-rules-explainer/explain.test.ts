@@ -185,7 +185,7 @@ describe('full rules — NFL redraft', () => {
 
   it('half PPR and standard come from the stored reception value, not a label', () => {
     const half = render(explainLeagueRules({ ...snapshot, scoringValues: { ...snapshot.scoringValues, receptions: 0.5 } }), 'es')
-    expect(half).toContain('Medio PPR: cada recepción vale 0,5 puntos.')
+    expect(half).toContain('Medio PPR: cada recepción vale 0.5 puntos.')
     const std = render(explainLeagueRules({ ...snapshot, scoringValues: { passing_td: 4 } , scoringPreset: 'standard' }), 'en')
     expect(std).toContain('Standard scoring: a catch is not worth points by itself.')
   })
@@ -212,7 +212,7 @@ describe('full rules — NBA redraft (daily lineups, series, daily claim schedul
     expectClean(lines)
     expect(lines).toContain('Las rondas de playoffs son series: ronda 1 al mejor de 3 y ronda 2 al mejor de 5.')
     expect(lines).toContain('Los reclamos se procesan los miércoles y sábados a las 3:00, hora de la liga.')
-    expect(lines).toContain('Valores clave: punto anotado 1 pts, rebote 1,2 pts y asistencia 1,5 pts.')
+    expect(lines).toContain('Valores clave: punto anotado 1 pts, rebote 1.2 pts y asistencia 1.5 pts.')
     expect(lines.join(' ')).not.toMatch(/waiver/i)
   })
 

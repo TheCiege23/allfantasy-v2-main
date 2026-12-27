@@ -1,5 +1,6 @@
 'use client'
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useMemo, useState } from 'react'
@@ -190,7 +191,7 @@ export function MiniCommissionerHub({
                     <p className="text-[11px] text-white/55">
                       {tInterpolate('tournament.miniComm.fromLine', {
                         name: req.requesterDisplayName,
-                        when: new Date(req.createdAt).toLocaleString(),
+                        when: new Date(req.createdAt).toLocaleString(readerLocale()),
                       })}
                     </p>
                     {req.proposedPatchKeys.length > 0 ? (

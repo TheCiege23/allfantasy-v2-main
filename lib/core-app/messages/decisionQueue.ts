@@ -42,7 +42,7 @@ export const decisionQueueMessages = defineMessages({
     topUrgentLabel: (n) => `Las ${n} más urgentes`,
     now: 'AHORA',
     inWhen: (when) => `EN ${when}`,
-    clockLocale: 'es',
+    clockLocale: 'es-US',
     showFewer: 'Mostrar menos',
     showMore: (n) => `Mostrar ${n} más`,
     acrossYourLeagues: 'En todas tus ligas',
