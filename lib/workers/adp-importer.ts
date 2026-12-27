@@ -3,13 +3,9 @@ import { ffcObservationDate, ffcObservationIsFresh } from '@/lib/adp/ffcObservat
 
 import { fetchAllFFCFormats } from '@/lib/adp-data'
 import { confidenceForConsensus } from '@/lib/adp/consensusConfidence'
-import {
-  measureStaticAdpCoverage,
-  staticSourceWeightFactor,
-  type StaticAdpCoverage,
-} from '@/lib/adp/staticAdpCoverage'
+import { measureAdpClassCoverage, type AdpClassCoverage } from '@/lib/adp/adpClassCoverage'
+import { loadNflMarketBoard, marketPlayerKey } from '@/lib/adp/nflMarketBoard'
 import { isAiAdpConsumerEnabled } from '@/lib/ai-adp-engine/aiAdpConsumerFlag'
-import { loadMultiPlatformADP } from '@/lib/multi-platform-adp'
 import { prisma } from '@/lib/prisma'
 import { SUPPORTED_SPORTS, normalizeToSupportedSport } from '@/lib/sport-scope'
 import { normalizePlayerName, normalizePosition, normalizeTeamAbbrev } from '@/lib/team-abbrev'
@@ -51,19 +47,10 @@ type AdpRow = {
 }
 
 /*
- * 🛑 FOUR OF THESE NAMES ARE NOT PROVIDERS. `fantrax`, `sleeper`, `espn` and `mfl` are COLUMNS
- * of one committed file, `data/nfl-adp-multiplatform.csv` - see the block comment at the CSV read
- * below. `ffc` is the only NFL source here that performs a live fetch.
- *
- * The weights used to say the opposite: `fantrax` 1.0 and `sleeper` 0.95 outranked `ffc` at 0.9,
- * so a hand-placed export last refreshed in March outvoted the one source fetched that morning on
- * every player it listed. `ffc` now leads on the ground that it is live, and the static columns
- * are additionally decayed by `staticSourceWeightFactor` whenever the file has aged out of the
- * draft class it should cover.
- *
- * `nffc`, `rolling_insights` and `ai_adp` are left where they were: the first is a CSV column the
- * NFL branch does not currently emit, and the other two are not produced by this importer's NFL
- * path at all, so moving them would be tuning on no evidence.
+ * `ffc` and `sleeper` are the two NFL sources, and both are live: FFC's mock drafts and the Sleeper
+ * market board. FFC leads because it measures real drafts at a known league size. `fantrax` prices the
+ * NBA, MLB and NHL. `nffc`, `espn`, `mfl` and `rolling_insights` are no longer written by this importer
+ * and stay only so older rows still weigh something.
  */
 const SOURCE_WEIGHTS: Record<string, number> = {
   ffc: 1.0,
@@ -76,13 +63,9 @@ const SOURCE_WEIGHTS: Record<string, number> = {
   ai_adp: 0.85,
 }
 
-/** Sources whose values come from `data/nfl-adp-multiplatform.csv` rather than a live call. */
-export const STATIC_CSV_SOURCES = new Set(['fantrax', 'sleeper', 'espn', 'mfl', 'nffc'])
-
-/** Exported for the weight-ordering test - the ordering is the bug, so it needs an assertion. */
-export function sourceWeight(source: string, staticFactor = 1): number {
-  const base = SOURCE_WEIGHTS[source] ?? 0.8
-  return STATIC_CSV_SOURCES.has(source) ? base * staticFactor : base
+/** Exported for the weight-ordering test. */
+export function sourceWeight(source: string): number {
+  return SOURCE_WEIGHTS[source] ?? 0.8
 }
 
 function buildConsensusRows(input: {
@@ -91,11 +74,8 @@ function buildConsensusRows(input: {
   week: number
   rows: AdpRow[]
   previousMap: Map<string, number>
-  /** 1 when the static export is current; < 1 when it has aged out. */
-  staticFactor?: number
 }): AdpRow[] {
   const { sport, season, week, rows, previousMap } = input
-  const staticFactor = input.staticFactor ?? 1
   const grouped = new Map<string, AdpRow[]>()
 
   for (const row of rows) {
@@ -112,7 +92,7 @@ function buildConsensusRows(input: {
     if (!bucket.length) continue
     const weighted = bucket.map((row) => ({
       row,
-      weight: sourceWeight(row.source, staticFactor),
+      weight: sourceWeight(row.source),
     }))
     const weightSum = weighted.reduce((sum, item) => sum + item.weight, 0)
     if (weightSum <= 0) continue
@@ -171,6 +151,8 @@ async function loadPreviousMap(sport: string): Promise<Map<string, number>> {
   return map
 }
 
+export type NflMarketBoardRunStats = { season: number; players: number; coverage: AdpClassCoverage }
+
 export type FantraxNbaAdpRunStats =
   | { ok: true; priced: number; matched: number; ambiguous: number; unmatched: number; duplicates: number; unmatchedSample: string[] }
   | { ok: false; reason: string }
@@ -198,7 +180,8 @@ export async function runAdpImporter(options?: {
   providerRowsWrittenBySport: Record<string, number>
   consensusRowsAttemptedBySport: Record<string, number>
   consensusRowsBySport: Record<string, number>
-  staticAdpCoverage: StaticAdpCoverage | null
+  /** The NFL market board this run read. `null` when the NFL ran and no board was available. */
+  nflMarketBoard?: NflMarketBoardRunStats | null
   ffcByFormat: Record<string, { rows: number; observedThrough: string | null; fresh: boolean; answered: boolean }>
   /** Null when the NBA Fantrax fetch did not run (sport not requested, or no `allowProviderFetch`). */
   fantraxNba: FantraxNbaAdpRunStats | null
@@ -221,7 +204,7 @@ export async function runAdpImporter(options?: {
   const providerRowsWrittenBySport: Record<string, number> = {}
   const consensusRowsAttemptedBySport: Record<string, number> = {}
   const consensusRowsBySport: Record<string, number> = {}
-  let staticAdpCoverage: StaticAdpCoverage | null = null
+  let nflMarketBoard: NflMarketBoardRunStats | null | undefined
   let fantraxNba: FantraxNbaAdpRunStats | null = null
   const fantraxBySport: Record<string, FantraxNbaAdpRunStats> = {}
 
@@ -231,61 +214,51 @@ export async function runAdpImporter(options?: {
 
     if (sport === 'NFL') {
       /*
-       * ð `fantrax` / `sleeper` / `espn` / `mfl` / `nffc` BELOW ARE NOT PROVIDER CALLS. They are
-       * COLUMNS of one committed CSV â `data/nfl-adp-multiplatform.csv`, read here through
-       * `loadMultiPlatformADP()` (fs.readFileSync, cached in-process). A row landing in
-       * `AdpDataRecord` with `source: 'espn'` did not come from ESPN; it came from the ESPN
-       * column of that file, whenever that file was last hand-updated.
-       *
-       * â  THIS CRON THEREFORE REPUBLISHES A STATIC FILE DAILY AND LOOKS HEALTHY DOING IT.
-       * Measured 2026-08-28: the CSV was last changed 2026-03-08, before the April draft, so
-       * every 2026 draft entrant is absent â yet `AdpDataRecord` held 93,622 rows for season
-       * 2026 with `createdAt` of that morning. Freshness monitors key on `createdAt` and see
-       * green. Rookies present by source made the split unmistakable:
-       *
-       *     ffc 28 (a LIVE fetch)   espn 1   sleeper 4   fantrax 0   mfl 0
-       *
-       * `scripts/check-static-data-freshness.mjs` dates the CSV against the newest class in
-       * `data/nfl-draft-capital.json` for exactly this reason. It is not guarding a legacy
-       * fallback â this file is the primary source for most of the NFL ADP stack.
+       * Until 2026-12-27 this read `data/nfl-adp-multiplatform.csv` and wrote its columns as if Sleeper,
+       * ESPN, MFL and Fantrax had just answered. It now reads the live Sleeper board we save. No board
+       * means no `sleeper` rows and a failed heartbeat (app/api/cron/adp-refresh), never an old file.
        */
-      const multi = loadMultiPlatformADP()
-      /*
-       * Measured from the file's CONTENT, never its mtime - a checkout restamps every file, so
-       * mtime would call a years-old export minutes old. See lib/adp/staticAdpCoverage.ts.
-       */
-      staticAdpCoverage = measureStaticAdpCoverage(multi.map((p) => p.name))
-      for (const player of multi) {
-        const shared = {
-          sport,
-          playerId: buildPlayerId(sport, player.name, player.position, player.team),
-          playerName: player.name,
-          position: normalizePosition(player.position) ?? 'FLEX',
-          team: normalizeTeamAbbrev(player.team) ?? player.team ?? 'FA',
-          week,
-          season,
-        }
-
-        const candidates: Array<{ format: string; scoring: string; source: string; adp: number | null }> = [
-          { format: 'redraft', scoring: 'standard', source: 'fantrax', adp: player.redraft.fantrax },
-          { format: 'redraft', scoring: 'standard', source: 'sleeper', adp: player.redraft.sleeper },
-          { format: 'redraft', scoring: 'standard', source: 'espn', adp: player.redraft.espn },
-          { format: 'redraft', scoring: 'standard', source: 'mfl', adp: player.redraft.mfl },
-          { format: 'redraft', scoring: '2qb', source: 'sleeper', adp: player.twoQB.sleeper },
-          { format: 'dynasty', scoring: 'standard', source: 'sleeper', adp: player.dynasty.sleeper },
-          { format: 'dynasty', scoring: 'superflex', source: 'sleeper', adp: player.dynasty2QB.sleeper },
+      const board = await loadNflMarketBoard({ refresh: options?.allowProviderFetch === true }).catch((err: unknown) => {
+        console.error('[adp-importer] NFL market board not loaded:', err instanceof Error ? err.message : err)
+        return null
+      })
+      nflMarketBoard = board && {
+        season: board.season,
+        players: board.players.length,
+        coverage: measureAdpClassCoverage(board.listedNames),
+      }
+      const marketIds = new Map<string, string | null>()
+      for (const player of board?.players ?? []) {
+        const playerId = buildPlayerId(sport, player.name, player.position, player.team)
+        const person = marketPlayerKey(player.name, normalizePosition(player.position))
+        // Two players share this name and position: neither may lend his id to another feed's row.
+        marketIds.set(person, marketIds.has(person) ? null : playerId)
+        const candidates: Array<{ format: string; scoring: string; adp: number | null }> = [
+          // The feed stops pricing standard near pick 300. Past that the half-PPR price keeps the order,
+          // or a deep mock draft, which reads the standard board, would run out of players.
+          { format: 'redraft', scoring: 'standard', adp: player.adp.standard ?? player.adp.halfPPR },
+          { format: 'redraft', scoring: 'halfPPR', adp: player.adp.halfPPR },
+          { format: 'redraft', scoring: 'ppr', adp: player.adp.ppr },
+          { format: 'redraft', scoring: '2qb', adp: player.adp.twoQB },
+          { format: 'dynasty', scoring: 'standard', adp: player.adp.dynastyPPR ?? player.adp.dynastyStandard },
+          { format: 'dynasty', scoring: 'superflex', adp: player.adp.dynasty2QB },
         ]
-
-        for (const candidate of candidates) {
-          if (candidate.adp == null || !Number.isFinite(candidate.adp)) continue
-          const key = `${sport}:${candidate.format}:${candidate.scoring}:${shared.playerId}:${candidate.source}`
+        for (const { format, scoring, adp } of candidates) {
+          if (adp === null) continue
+          const key = `${sport}:${format}:${scoring}:${playerId}:sleeper`
           rows.push({
-            ...shared,
-            format: candidate.format,
-            scoring: candidate.scoring,
-            source: candidate.source,
-            adp: Number(candidate.adp),
-            adpChange: previousMap.has(key) ? Number((Number(candidate.adp) - Number(previousMap.get(key))).toFixed(2)) : null,
+            sport,
+            format,
+            scoring,
+            playerId,
+            playerName: player.name,
+            position: normalizePosition(player.position) ?? 'FLEX',
+            team: normalizeTeamAbbrev(player.team) ?? player.team,
+            adp,
+            adpChange: previousMap.has(key) ? Number((adp - Number(previousMap.get(key))).toFixed(2)) : null,
+            week,
+            season,
+            source: 'sleeper',
           })
         }
       }
@@ -304,7 +277,9 @@ export async function runAdpImporter(options?: {
         const observed = ffcObservationDate(payload?.meta)
         ffcByFormat[ffcKey] = { rows: payload?.players?.length ?? 0, observedThrough: observed?.toISOString() ?? null, fresh: ffcObservationIsFresh(payload?.meta), answered: payload?.meta != null }
         for (const player of payload?.players ?? []) {
-          const playerId = buildPlayerId(sport, player.name, player.position, player.team)
+          // The live board knows a traded player's team; one id per person keeps his two prices together.
+          const playerId = marketIds.get(marketPlayerKey(player.name, normalizePosition(player.position)))
+            ?? buildPlayerId(sport, player.name, player.position, player.team)
           const key = `${sport}:${format}:${scoring}:${playerId}:ffc`
           rows.push({
             sport,
@@ -430,11 +405,6 @@ export async function runAdpImporter(options?: {
       week,
       rows,
       previousMap,
-      /*
-       * Only the NFL branch reads the CSV, so every other sport keeps a factor of 1 rather than
-       * inheriting a penalty measured against a file it never touched.
-       */
-      staticFactor: staticAdpCoverage ? staticSourceWeightFactor(staticAdpCoverage) : 1,
     })
     consensusRowsAttempted += consensusRows.length
     consensusRowsAttemptedBySport[sport] = (consensusRowsAttemptedBySport[sport] ?? 0) + consensusRows.length
@@ -469,11 +439,7 @@ export async function runAdpImporter(options?: {
     consensusRowsBySport,
     skippedRows:
       providerRowsRead + consensusRowsAttempted - providerRowsWritten - consensusRowsWritten,
-    /*
-     * Reported so a run that silently republished a stale export is legible in the response
-     * rather than only in a row count that looks identical either way. Null when no NFL branch ran.
-     */
-    staticAdpCoverage,
+    nflMarketBoard,
     ffcByFormat,
     fantraxNba,
     fantraxBySport,

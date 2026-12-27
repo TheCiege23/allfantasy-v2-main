@@ -93,6 +93,12 @@ async function recordAdpHeartbeat(
       errors: [
         ...(result.providerRowsRead > 0 ? [] : ["ADP import read 0 provider rows"]),
         ...ffc.errors,
+        // `undefined` means the NFL did not run. A missing board, or one without the newest draft class,
+        // is what `scripts/check-static-data-freshness.mjs` used to watch for in the old committed file.
+        ...(result.nflMarketBoard === null ? ["NFL market board (Sleeper) unavailable"] : []),
+        ...(result.nflMarketBoard && !result.nflMarketBoard.coverage.coversExpectedClass
+          ? [`NFL market board lists only ${result.nflMarketBoard.coverage.presentPct}% of the ${result.nflMarketBoard.coverage.expectedClass} draft class`]
+          : []),
         // A failed Fantrax feed must be visible here: the rest of the run still writes NFL rows, so the
         // row counts alone would read healthy while those boards quietly went back to name order.
         // Same for MLB and NHL, which read the same Fantrax board.
@@ -104,6 +110,7 @@ async function recordAdpHeartbeat(
       metadata: {
         week: result.week,
         season: result.season,
+        nflMarketBoard: result.nflMarketBoard ?? null,
         fantraxNba: result.fantraxNba,
         fantraxBySport: result.fantraxBySport,
         ffcByFormat: result.ffcByFormat,

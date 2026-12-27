@@ -2,14 +2,17 @@
 /**
  * Fails when a committed `data/` artifact has aged out of the period it describes.
  *
- * Two kinds of check, because there are two kinds of artifact:
- *   PERIOD   — the file carries the year it covers, so it can date itself.
- *   COVERAGE — the file carries NO date, so it is dated against one that does.
+ * Every artifact here carries the year it covers, so it can date itself.
+ *
+ * The multi-platform ADP export left this list on 2026-12-27: the app no longer reads it. The nightly
+ * ADP job reads the live Sleeper board and fails its own heartbeat when that board is missing or lacks
+ * the newest draft class (`lib/adp/adpClassCoverage.ts`). `data/nfl-adp-multiplatform.csv` stays only as
+ * the 2025 preseason market the draft backtests replay, where being a year old is the point.
  *
  * ⚠ A CRON CANNOT REFRESH THESE, WHICH IS WHY A CHECK EXISTS INSTEAD. The period artifacts are
- * STATICALLY IMPORTED (`draftCapital.ts`, `teamTendencies.ts`) and so are bundled at build time;
- * the ADP export has no generator in this repo at all. A scheduled job would write to an
- * ephemeral filesystem and change nothing that is running. Only a human updates these.
+ * STATICALLY IMPORTED (`draftCapital.ts`, `teamTendencies.ts`) and so are bundled at build time. A
+ * scheduled job would write to an ephemeral filesystem and change nothing that is running. Only a human
+ * updates these.
  *
  * So the job is not to refresh, it is to REFUSE TO BE QUIET. `ingestCFBDStats` sat unscheduled
  * for months while a surface served stale columns and looked correct doing it. An artifact that
@@ -46,13 +49,6 @@ function latestCompletedSeason(now) {
   const y = now.getUTCFullYear()
   return now.getUTCMonth() >= 2 ? y - 1 : y - 2
 }
-
-const normName = (s) =>
-  String(s)
-    .toLowerCase()
-    .replace(/[^a-z ]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
 
 let failed = 0
 
@@ -149,113 +145,7 @@ for (const a of PERIOD) {
   console.error(`  Until then, ${a.consequence}`)
 }
 
-/* =========================================================================================
- * COVERAGE CHECKS — the artifact carries no date of its own.
- *
- * `nfl-adp-multiplatform.csv` is a hand-placed export: no season column, no generator in this
- * repo, nothing in it saying which year it describes. It can still be dated, because an ADP
- * board for season Y lists the players who entered the league in Y.
- *
- * Measured 2026-08-28, rounds 1-2 defenders present by class:
- *     2023: 93%   2024: 86%   2025: 90%   2026: 0%
- *
- * A clean break, not a name-matching artifact — the file predates the 2026 draft. So the newest
- * class in `nfl-draft-capital.json` dates it, and the two artifacts check each other.
- * ====================================================================================== */
-
-const COVERAGE = [
-  {
-    label: 'multi-platform ADP',
-    file: 'data/nfl-adp-multiplatform.csv',
-    reference: 'data/nfl-draft-capital.json',
-    /*
-     * Real classes land at 86-93%; a missing class is 0%. 40% sits far below the observed floor
-     * and far above zero, so ordinary variation — a deep pick with no ADP, a name spelled
-     * differently — cannot trip it.
-     */
-    minPresentPct: 40,
-    regenerate: [
-      '# NO GENERATOR EXISTS IN THIS REPO — this file is a hand-placed export.',
-      '# Drop a fresh multi-platform ADP export at data/nfl-adp-multiplatform.csv',
-    ],
-    consequence:
-      'every player who entered the league that year is missing from the four static sources\n' +
-      '  this file supplies (fantrax, sleeper, espn, mfl). Measured on production at week 35:\n' +
-      '  skill-position rookies reach consensus 29, ffc 24, sleeper 4, espn 1, fantrax 0, mfl 0 —\n' +
-      '  so `ffc` prices that whole class ALONE, at provider_count 1.\n' +
-      '\n' +
-      '  unified-player-service and chat enrichment now fall back to lib/adp/liveAdpFallback.ts,\n' +
-      '  which reads those ffc-backed rows out of adp_data and reports the provider count so one\n' +
-      '  source is not rendered as five agreeing. STILL UNCOVERED: the comparison lab\n' +
-      '  (PlayerStatsResolver) reads the CSV directly, and the mock-draft pool takes its ADP from\n' +
-      '  getLiveADP but still sources injury/health here, so rookies carry no health line.\n' +
-      '\n' +
-      '  The fallback narrows the blast radius; it does not refresh this file. A real export is\n' +
-      '  still the only thing that restores multi-platform corroboration for the 2026 class.',
-  },
-]
-
-for (const c of COVERAGE) {
-  console.log(`\n[${c.label}] ${c.file}`)
-
-  let capital
-  try {
-    capital = JSON.parse(readFileSync(join(ROOT, c.reference), 'utf8'))
-  } catch (err) {
-    console.error(`  cannot read reference ${c.reference}: ${err.message}`)
-    failed++
-    continue
-  }
-
-  const newestClass = Math.max(...capital.map((r) => Number(r?.draftYear)).filter(Number.isFinite))
-  const expected = latestCompletedDraft(new Date())
-
-  /*
-   * If the REFERENCE is itself behind, it cannot date anything. Say so and move on rather than
-   * raising a second confusing failure — the reference's own check above already reports it.
-   */
-  if (!Number.isFinite(newestClass) || newestClass < expected) {
-    console.log(`  SKIPPED — the reference is itself stale (${newestClass} < ${expected}).`)
-    console.log('  Fix that first; its own check above reports it.')
-    continue
-  }
-
-  let haystack
-  try {
-    haystack = readFileSync(join(ROOT, c.file), 'utf8').toLowerCase()
-  } catch (err) {
-    console.error(`  cannot read ${c.file}: ${err.message}`)
-    failed++
-    continue
-  }
-
-  const cohort = capital.filter((r) => r.draftYear === newestClass && r.draftRound <= 2)
-  if (cohort.length === 0) {
-    console.log(`  SKIPPED — the reference carries no rounds 1-2 cohort for ${newestClass}.`)
-    continue
-  }
-
-  const present = cohort.filter((r) => haystack.includes(normName(r.name))).length
-  const pct = (present / cohort.length) * 100
-
-  console.log(`  dated against the ${newestClass} class: ${present}/${cohort.length} present (${pct.toFixed(0)}%)`)
-  console.log(`  threshold: ${c.minPresentPct}%`)
-
-  if (pct >= c.minPresentPct) {
-    console.log(`  OK — covers the ${newestClass} class.`)
-    continue
-  }
-
-  failed++
-  console.error(`  STALE: only ${pct.toFixed(0)}% of the ${newestClass} class appears — this file predates that draft.`)
-  console.error('')
-  for (const line of c.regenerate) console.error(`      ${line}`)
-  console.error(`      git add ${c.file} && git commit`)
-  console.error('')
-  console.error(`  Until then, ${c.consequence}`)
-}
-
-const TOTAL = PERIOD.length + COVERAGE.length
+const TOTAL = PERIOD.length
 
 if (failed > 0 && !REPORT_ONLY) {
   console.error(`\n${failed} of ${TOTAL} artifacts are stale or unreadable.`)

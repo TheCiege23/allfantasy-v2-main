@@ -4,34 +4,16 @@ import { prisma } from '@/lib/prisma'
 import { normalizePlayerName } from '@/lib/team-abbrev'
 
 /**
- * liveAdpFallback — ADP for the players the static CSV cannot see.
+ * liveAdpFallback — ADP for the players the market board does not price.
  *
- * WHY THIS EXISTS. `data/nfl-adp-multiplatform.csv` is a hand-placed export dated
- * 2026-03-08 — BEFORE the April 2026 draft — and no generator for it exists in this
- * repo, so it cannot be refreshed from here. It supplies four of the six ADP sources
- * (fantrax, sleeper, espn, mfl); only `ffc` is a live fetch. The consequence, measured
- * against production at season week 35:
+ * `lib/multi-platform-adp.ts` answers from Sleeper's live board. A player it does not carry would come
+ * back as nothing at all: in chat a veteran's line says `ConsensusADP: 4.2` and his says nothing, which
+ * reads as a player with no draft cost. `adp_data` also holds FFC's prices, written by the nightly
+ * importer, so this reads Postgres and never a provider.
  *
- *   2026 draft class present, by source
- *     defenders (data/nfl-draft-capital.json, n=123)   espn 1   consensus 1
- *       — the same file scores 2023 at 125/127, 2024 at 116/119, 2025 at 124/126
- *     skill-position rookies (SportsPlayer.yearsExp=0)
- *       consensus 29   ffc 24   sleeper 4   espn 1   fantrax 0   mfl 0
- *
- * So the CSV contributes essentially NO 2026 rookie, and every rookie that does reach
- * `adp_data` arrives from `ffc` alone. `lib/multi-platform-adp.ts` reads the CSV and
- * nothing else, so its lookups return null for those players — and a null is not
- * rendered as "unknown", it is rendered as nothing at all. In chat enrichment a veteran
- * gets `ConsensusADP: 4.2 (5 platforms)` appended to their line and a rookie gets
- * silence, which reads as a player with no draft cost.
- *
- * This module is the DB-first half: `adp_data` already holds those rookies, written by
- * the ingestion worker. It reads Postgres, never a provider.
- *
- * ⚠ IT REPORTS THE PROVIDER COUNT, AND THAT IS HALF THE POINT. A rookie priced here is
- * priced by one source. Surfacing the number is what stops a single-source figure from
- * being read as the agreement of five platforms — see the confidence note in
- * lib/workers/adp-importer.ts, where a lone provider was scored as perfect consensus.
+ * ⚠ IT REPORTS THE PROVIDER COUNT, AND THAT IS HALF THE POINT. A player priced here is often priced by
+ * one source. Surfacing the number is what stops a single-source figure from being read as the
+ * agreement of several.
  */
 
 export interface LiveAdpEntry {
@@ -73,10 +55,8 @@ export interface LiveAdpQuery {
 }
 
 /**
- * `redraft`/`standard` is the blended board (2,935 consensus rows at week 35, drawing on
- * espn, fantrax, mfl, sleeper and ffc). `redraft`/`ppr` is pure ffc. The blended board is
- * the right default because it is a superset: it carries the CSV's veterans AND ffc's
- * rookies.
+ * Since 2026-12-27 every redraft scoring blends the same two live sources, Sleeper's board and FFC.
+ * `standard` stays the default because callers print the scoring beside the number.
  */
 const DEFAULTS = { sport: 'NFL', format: 'redraft', scoring: 'standard' } as const
 
