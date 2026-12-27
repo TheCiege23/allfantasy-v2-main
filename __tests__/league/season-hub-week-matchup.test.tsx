@@ -175,7 +175,9 @@ describe('Season Hub week matchup, league played on another platform', () => {
 
   it('🛑 shows no score while it waits, and none when the schedule cannot be read', async () => {
     let answer: (r: Response) => void = () => {}
-    scheduleOverride = () => new Promise<Response>((resolve) => { answer = resolve })
+    // Made before the page opens: the card says it is waiting a moment before it asks, and a reply sent in between was lost.
+    const reply = new Promise<Response>((resolve) => { answer = resolve })
+    scheduleOverride = () => reply
     open()
     await waitFor(() => expect(text()).toContain("Getting this week's game"))
     expect(text()).not.toContain('0.00')
