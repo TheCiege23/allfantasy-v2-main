@@ -4,6 +4,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { useRedraftStream } from '@/lib/hooks/useRedraftStream'
 import { MatchupView } from './redraft/MatchupView'
 import { extraMatchupForRoster } from '@/lib/redraft/oddTeamExtraMatchupRules'
+import { platformWeekGame } from '@/lib/redraft/platformWeekGame'
+import { isImportedPlatform } from '@/lib/league/isNativeLeague'
+import { importedPlatformLabel } from '@/lib/dashboard/platform-label'
 import { RosterManager } from './redraft/RosterManager'
 import { ScheduleView } from './redraft/ScheduleView'
 import { StandingsView } from './redraft/StandingsView'
@@ -36,13 +39,24 @@ import {
   type RedraftSeasonClient,
 } from '@/lib/redraft/client'
 
-export function RedraftTab({ leagueId, idpLeagueUi = false }: { leagueId: string; idpLeagueUi?: boolean }) {
+export function RedraftTab({
+  leagueId,
+  idpLeagueUi = false,
+  platform = null,
+}: {
+  leagueId: string
+  idpLeagueUi?: boolean
+  /** `League.platform`. A league played on another platform has its games there, not in our matchup table. */
+  platform?: string | null
+}) {
+  const imported = isImportedPlatform(platform)
   const [season, setSeason] = useState<RedraftSeasonClient | null>(null)
   const [standings, setStandings] = useState<RedraftRosterRow[]>([])
   const [matchups, setMatchups] = useState<RedraftMatchupClient[]>([])
   const [liveScoring, setLiveScoring] = useState<RedraftLiveScoringClient | null>(null)
   const [schedule, setSchedule] = useState<RedraftScheduleClient | null>(null)
-  const [scheduleReason, setScheduleReason] = useState<string | null>(null)
+  const [scheduleRefusal, setScheduleRefusal] = useState<{ code: string; message: string } | null>(null)
+  const [scheduleSettled, setScheduleSettled] = useState(false)
   const [selectedRosterId, setSelectedRosterId] = useState<string | null>(null)
   const [selectedRoster, setSelectedRoster] = useState<RedraftRosterClient | null>(null)
   const [loading, setLoading] = useState(true)
@@ -60,10 +74,10 @@ export function RedraftTab({ leagueId, idpLeagueUi = false }: { leagueId: string
       setLoading(true)
       setError(null)
       try {
-        const nextSeason = await fetchRedraftSeason(leagueId)
+        const nextSeason = await fetchRedraftSeason(leagueId, { viewer: imported })
         if (cancelled) return
         setSeason(nextSeason)
-        setSelectedRosterId((prev) => prev ?? nextSeason?.rosters?.[0]?.id ?? null)
+        setSelectedRosterId((prev) => prev ?? nextSeason?.viewerRosterId ?? nextSeason?.rosters?.[0]?.id ?? null)
       } catch (err) {
         if (!cancelled) {
           setSeason(null)
@@ -77,7 +91,7 @@ export function RedraftTab({ leagueId, idpLeagueUi = false }: { leagueId: string
     return () => {
       cancelled = true
     }
-  }, [leagueId])
+  }, [leagueId, imported])
 
   useEffect(() => {
     if (!seasonId) return
@@ -135,7 +149,8 @@ export function RedraftTab({ leagueId, idpLeagueUi = false }: { leagueId: string
       return
     }
     let cancelled = false
-    setScheduleReason(null)
+    setScheduleRefusal(null)
+    setScheduleSettled(false)
     ;(async () => {
       try {
         // Shown here, never edited: the same answer the Schedule tab gets (weeks a format or a platform sets itself).
@@ -145,8 +160,9 @@ export function RedraftTab({ leagueId, idpLeagueUi = false }: { leagueId: string
         if (cancelled) return
         setSchedule(null)
         const { status, code } = cause as Partial<RedraftRequestError>
-        if (status === 409 && code) setScheduleReason((cause as Error).message)
+        if (status === 409 && code) setScheduleRefusal({ code, message: (cause as Error).message })
       }
+      if (!cancelled) setScheduleSettled(true)
     })()
     return () => {
       cancelled = true
@@ -220,6 +236,20 @@ export function RedraftTab({ leagueId, idpLeagueUi = false }: { leagueId: string
       null
     )
   }, [liveScoring, selectedRosterId, visibleMatchup, myWeekGames.length])
+
+  // Nothing in our matchup table for a league played on another platform: show that platform's game, from the same
+  // answer the schedule below is drawn from.
+  const hostWeek = imported && !matchups.length
+    ? platformWeekGame({
+        schedule,
+        refusal: scheduleRefusal,
+        settled: scheduleSettled,
+        week: currentWeek,
+        rosterId: selectedRosterId,
+        rosters: season?.rosters ?? [],
+        platform,
+      })
+    : null
 
   return (
     <div className="space-y-4 px-4 py-4">
@@ -321,11 +351,13 @@ export function RedraftTab({ leagueId, idpLeagueUi = false }: { leagueId: string
           ) : null}
 
           <MatchupView
-            matchup={visibleMatchup}
-            liveMatchup={visibleLiveMatchup}
+            matchup={hostWeek ? hostWeek.game : visibleMatchup}
+            liveMatchup={hostWeek ? null : visibleLiveMatchup}
             selectedRosterId={selectedRosterId}
             sport={sport}
             extraMatchup={extraMatchup}
+            scoresFrom={hostWeek ? importedPlatformLabel(platform) : null}
+            noGame={hostWeek?.note ? { week: hostWeek.week, note: hostWeek.note } : null}
           />
 
           <MatchupPremiumShells
@@ -337,7 +369,7 @@ export function RedraftTab({ leagueId, idpLeagueUi = false }: { leagueId: string
             compact
           />
 
-          <ScheduleView schedule={schedule} reason={scheduleReason} />
+          <ScheduleView schedule={schedule} reason={scheduleRefusal?.message ?? null} />
 
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="space-y-3">
