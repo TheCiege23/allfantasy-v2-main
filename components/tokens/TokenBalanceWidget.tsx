@@ -1,5 +1,6 @@
 'use client'
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { Coins, Loader2 } from 'lucide-react'
@@ -50,7 +51,7 @@ export function TokenBalanceWidget({ variant = 'default', footer }: { variant?: 
             </>
           ) : (
             <>
-              <span className="nsx-token-count">{balance.toLocaleString()}</span>
+              <span className="nsx-token-count">{balance.toLocaleString(readerLocale())}</span>
               <span className="nsx-token-unit">{m.available}</span>
             </>
           )}

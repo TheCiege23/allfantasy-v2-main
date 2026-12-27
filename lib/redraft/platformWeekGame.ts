@@ -66,8 +66,8 @@ export function platformWeekGame(input: PlatformWeekGameInput): PlatformWeekGame
     }
   }
 
-  // Past the last week we have. Not "the playoffs have started": an ESPN import carries a playoff week of 14 that
-  // nobody chose, so its regular season can run on past the weeks read here.
+  // Past the last week we have. Not "the playoffs have started": a host that never says when they start (Fleaflicker)
+  // can still be in its regular season here.
   if (week > schedule.regularSeasonWeeks) {
     if (schedule.status === 'complete' || schedule.status === 'completed') return none('The season is over.')
     return none(`We only have games through week ${schedule.regularSeasonWeeks}. You can see this week's game on ${host}.`)

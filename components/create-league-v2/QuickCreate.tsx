@@ -83,7 +83,7 @@ function seasonLabel(sport: string, season: number): string {
 }
 
 function dayLabel(day: string, language: string): string {
-  return new Intl.DateTimeFormat(language === 'es' ? 'es' : 'en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  return new Intl.DateTimeFormat(language === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
     .format(new Date(`${day}T12:00:00Z`))
 }
 

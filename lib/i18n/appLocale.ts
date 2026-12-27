@@ -31,3 +31,14 @@ export function setAppIntlLanguage(language: string | null | undefined): void {
   if (typeof window === 'undefined') return
   current = getIntlLocale(language)
 }
+
+/**
+ * For screens where English has always used the device's own locale (an en-GB phone keeps en-GB dates).
+ * Any other app language names its own days and months, so a Spanish reader on an English phone does not
+ * get "Mon". Call it while rendering: a component's own mount effect runs before the language is recorded
+ * here — there, use `intlLocaleOrBrowserDefault(language)` (lib/i18n/bilingual).
+ */
+export function readerLocale(): string | undefined {
+  const locale = getAppIntlLocale()
+  return locale === getIntlLocale(DEFAULT_LANG) ? undefined : locale
+}

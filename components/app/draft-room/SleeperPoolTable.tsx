@@ -20,7 +20,8 @@ import { AlertTriangle, Check, Flame, GitCompare, Plus, Sparkles, TrendingUp } f
 import { PlayerAvatar } from './PlayerAvatar'
 import { positionTintHex } from '@/lib/draft-room/positionTint'
 import { SKIN_DRAFT_BUTTON, SKIN_ON_FILL } from '@/lib/draft-room/sleeperSkin'
-import type { DraftAiOverlaySignal, PlayerEntry } from './PlayerPanel'
+import type { AuctionPoolSides, DraftAiOverlaySignal, PlayerEntry } from './PlayerPanel'
+import { poolPlayerSide } from '@/lib/draft-room/draftSides'
 import { formatNbaDraftChance, formatRecruitRank, hasCollegeProspectFacts, nbaDraftChanceTitle } from '@/lib/draft-room/collegeProspectFacts'
 import { normalizePlayer } from '@/lib/players/normalizePlayer'
 import { getPlayerImage } from '@/lib/players/getPlayerImage'
@@ -76,6 +77,8 @@ interface SleeperPoolTableProps {
   statColumnOptions?: DraftStatColumnOptions
   onDraftRequest: (player: PlayerEntry) => void
   onNominateRequest?: (player: PlayerEntry) => void
+  /** A Devy or C2C auction: the sides the manager may not nominate now, each with its reason. */
+  auctionSides?: AuctionPoolSides | null
   onAddToQueue: (player: PlayerEntry) => void
   onPlayerSelect: (player: PlayerEntry) => void
   /** Omitted in the simple redraft room (2026-11-28): no per-row Compare there, on a phone or a PC. */
@@ -167,6 +170,8 @@ interface SleeperRowProps {
   onAddToQueue: () => void
   onDraftRequest: () => void
   onNominateRequest?: () => void
+  /** Why this player's side may not be nominated now. */
+  sideFull?: { label: string; reason: string } | null
   testIdBase: string
   aiOverlaySignal?: DraftAiOverlaySignal
   survivalAt: SurvivalEstimator | null
@@ -194,6 +199,7 @@ function SleeperRow(props: SleeperRowProps) {
     onAddToQueue,
     onDraftRequest,
     onNominateRequest,
+    sideFull,
     testIdBase,
     aiOverlaySignal,
     survivalAt,
@@ -578,7 +584,17 @@ function SleeperRow(props: SleeperRowProps) {
       case 'actions':
         return (
           <Cell key={col.key} width={col.width} align={col.align} className="gap-1">
-            {canNominate && onNominateRequest ? (
+            {canNominate && sideFull ? (
+              <button
+                type="button"
+                disabled
+                title={sideFull.reason}
+                data-testid={`${testIdBase}-nominate-full`}
+                className="draft-live-action-btn inline-flex h-[40px] cursor-not-allowed items-center rounded-md border border-transparent bg-[#1d2236] px-2 text-[11px] font-semibold text-white/70"
+              >
+                {sideFull.label}
+              </button>
+            ) : canNominate && onNominateRequest ? (
               <button
                 type="button"
                 onClick={(e) => {
@@ -741,6 +757,7 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
     statColumnOptions,
     onDraftRequest,
     onNominateRequest,
+    auctionSides,
     onAddToQueue,
     onPlayerSelect,
     onCompareTap,
@@ -931,6 +948,7 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
                 onAddToQueue={() => onAddToQueue(p)}
                 onDraftRequest={() => onDraftRequest(p)}
                 onNominateRequest={onNominateRequest ? () => onNominateRequest(p) : undefined}
+                sideFull={auctionSides?.blocked[poolPlayerSide(p)] ?? null}
                 testIdBase={`sleeper-pool-row-${idx}`}
                 aiOverlaySignal={aiOverlaySignals?.[k]}
                 survivalAt={survivalAt}
@@ -977,6 +995,7 @@ export function SleeperPoolTable(props: SleeperPoolTableProps) {
                   onAddToQueue={() => onAddToQueue(p)}
                   onDraftRequest={() => onDraftRequest(p)}
                   onNominateRequest={onNominateRequest ? () => onNominateRequest(p) : undefined}
+                  sideFull={auctionSides?.blocked[poolPlayerSide(p)] ?? null}
                   testIdBase={`sleeper-pool-row-${virtualRow.index}`}
                   survivalAt={survivalAt}
                   aiOverlaySignal={aiOverlaySignals?.[k]}

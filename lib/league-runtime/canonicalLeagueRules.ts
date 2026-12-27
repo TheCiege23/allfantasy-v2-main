@@ -29,6 +29,7 @@ import { readTiebreakerOrder } from '@/lib/standings/tiebreakerOrder'
 import { isNflRedraftCoreDashboardLeague } from '@/lib/league/is-nfl-redraft-core-dashboard'
 import { readSavedRosterLayout } from '@/lib/redraft-core-contract/savedRosterLayout'
 import { readPlayoffSeriesLengths } from '@/lib/playoff-runtime/playoffSeries'
+import { importedPlayoffStartWeek } from '@/lib/league/nativeLeagueNavigation'
 
 type JsonRecord = Record<string, unknown>
 
@@ -65,6 +66,7 @@ type CanonicalLeagueSettingsRow = {
 export type CanonicalLeagueRow = {
   id: string
   name?: string | null
+  platform?: string | null
   sport?: string | null
   season?: number | null
   leagueType?: string | null
@@ -228,6 +230,8 @@ export type CanonicalLeagueRules = {
     teamCount: number | null
     startWeek: number | null
     startPoint: number | null
+    /** An imported league whose host never said when its playoffs start: name no week. Absent for every other league. */
+    startWeekUnknown?: true
     weeksPerRound: number | null
     firstRoundByes: number
     bracketType: string | null
@@ -453,6 +457,8 @@ export function buildCanonicalLeagueRulesFromResolved({
   const rosterSize = numberOrNull(league.rosterSize)
   const sport = stringOrNull(league.sport) ?? draftConfig?.sport ?? scoringConfig?.sport ?? 'NFL'
   const format = deriveLeagueFormat(league)
+  // The column behind both start fields is a default of 14 on most imports, so theirs comes from the host.
+  const hostPlayoffStart = importedPlayoffStartWeek(league)
   const activeRules = (scoringConfig?.rules ?? [])
     .filter((rule) => rule.enabled && Math.abs(Number(rule.pointsValue)) > 1e-9)
     .map((rule) => ({
@@ -554,8 +560,9 @@ export function buildCanonicalLeagueRulesFromResolved({
     },
     playoffs: {
       teamCount: playoffConfig?.playoff_team_count ?? numberOrNull(league.playoffTeams),
-      startWeek: playoffConfig?.playoff_start_week ?? numberOrNull(league.playoffStartWeek),
-      startPoint: playoffConfig?.playoff_start_point ?? null,
+      startWeek: hostPlayoffStart !== undefined ? hostPlayoffStart : playoffConfig?.playoff_start_week ?? numberOrNull(league.playoffStartWeek),
+      startPoint: hostPlayoffStart !== undefined ? hostPlayoffStart : playoffConfig?.playoff_start_point ?? null,
+      ...(hostPlayoffStart === null ? { startWeekUnknown: true as const } : {}),
       weeksPerRound: playoffConfig?.playoff_weeks ?? numberOrNull(league.playoffWeeksPerRound),
       firstRoundByes: playoffConfig?.first_round_byes ?? 0,
       bracketType: playoffConfig?.bracket_type ?? null,

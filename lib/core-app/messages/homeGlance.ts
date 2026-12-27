@@ -1,11 +1,17 @@
 import { defineMessages } from '@/lib/i18n/messages'
 
+const savedAgoEn = (min: number) => min < 1 ? 'Saved just now' : min < 60 ? `Saved ${min} min ago` : `Saved ${Math.floor(min / 60)} hr ago`
+const savedAgoEs = (min: number) => min < 1 ? 'Guardado ahora' : min < 60 ? `Guardado hace ${min} min` : `Guardado hace ${Math.floor(min / 60)} h`
+
 /**
  * The /core home at a glance (2026-12-03): the headline, the one button, the "Needs you" and "All set"
  * lists, the single upgrade card and the "Around your leagues" fold. See lib/core-app/homeGlance.ts.
  */
 export const homeGlanceMessages = defineMessages({
   en: {
+    /* The last lineups we hold, shown while today's are checked (2026-12-27). One line on a phone. */
+    savedChecking: (min: number) => `${savedAgoEn(min)} · Checking lineups…`,
+    savedUnchecked: (min: number) => `${savedAgoEn(min)} · Could not check lineups`,
     homeView: 'Home view',
     focusView: 'Focus',
     fullView: 'Full view',
@@ -96,6 +102,8 @@ export const homeGlanceMessages = defineMessages({
     perMonth: (price: string) => `${price}/mo`,
   },
   es: {
+    savedChecking: (min) => `${savedAgoEs(min)} · Revisando…`,
+    savedUnchecked: (min) => `${savedAgoEs(min)} · No se pudo revisar`,
     homeView: 'Vista de inicio',
     focusView: 'Enfoque',
     fullView: 'Vista completa',
@@ -149,7 +157,7 @@ export const homeGlanceMessages = defineMessages({
     waiverIn: (name) => `Revisar reclamos en ${name}`,
     waiverGap: (positions) => `Best ball · Falta cobertura en ${positions}`,
     firstUp: 'Primero',
-    clockLocale: 'es',
+    clockLocale: 'es-US',
     lineupImpact: (n) => n === 1 ? 'Revisa un puesto titular.' : `Revisa ${n} puestos titulares.`,
     nextGame: (time) => `Primer partido afectado · ${time}. Verifica los bloqueos de la liga.`,
     noGame: 'Revisa los horarios y bloqueos de la liga.',

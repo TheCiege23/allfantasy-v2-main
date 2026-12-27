@@ -116,6 +116,14 @@ export const draftRoomRedesignMessages = defineMessages({
     orUsePool: 'Or choose Nominate on any player in the pool.',
     teamsTab: 'Teams',
     teamsFold: 'Teams & budgets',
+
+    // A Devy or Campus to Canton auction: pro spots and college seats fill separately.
+    viewerSides: (pro: number, college: number): string => `Pro ${pro} left, College ${college} left`,
+    sidesLeft: (pro: number, college: number): string => `Pro ${pro} · College ${college}`,
+    sideFull: (side: 'pro' | 'college'): string => (side === 'pro' ? 'Your pro spots are full.' : 'Your college seats are full.'),
+    everySideFull: (side: 'pro' | 'college'): string => (side === 'pro' ? 'Every pro spot is full.' : 'Every college seat is full.'),
+    nominateOther: (full: 'pro' | 'college'): string => (full === 'pro' ? 'Nominate a college player.' : 'Nominate a pro player.'),
+    sideFullShort: (side: 'pro' | 'college'): string => (side === 'pro' ? 'Pro full' : 'College full'),
   },
   es: {
     modeOfflineLabel: 'Draft presencial',
@@ -220,5 +228,12 @@ export const draftRoomRedesignMessages = defineMessages({
     orUsePool: 'O elige Nominar en cualquier jugador de la lista.',
     teamsTab: 'Equipos',
     teamsFold: 'Equipos y presupuestos',
+
+    viewerSides: (pro: number, college: number): string => `Pro: quedan ${pro}, Universidad: quedan ${college}`,
+    sidesLeft: (pro: number, college: number): string => `Pro ${pro} · Univ. ${college}`,
+    sideFull: (side: 'pro' | 'college'): string => (side === 'pro' ? 'Tus lugares pro están llenos.' : 'Tus lugares universitarios están llenos.'),
+    everySideFull: (side: 'pro' | 'college'): string => (side === 'pro' ? 'Todos los lugares pro están llenos.' : 'Todos los lugares universitarios están llenos.'),
+    nominateOther: (full: 'pro' | 'college'): string => (full === 'pro' ? 'Nomina a un jugador universitario.' : 'Nomina a un jugador pro.'),
+    sideFullShort: (side: 'pro' | 'college'): string => (side === 'pro' ? 'Pro lleno' : 'Univ. llena'),
   },
 })

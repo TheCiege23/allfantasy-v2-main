@@ -74,6 +74,12 @@ describe('light mode: the Zombie scene stays dark', () => {
     expect(pads.length).toBe(2)
     for (const [y, x] of pads) { expect(y).toBeGreaterThanOrEqual(16); expect(x).toBeGreaterThanOrEqual(10) }
   })
+  it('prints nothing smaller than 12px (the line above each scene title was 11px until 2026-12-27)', () => {
+    const css = strip('components/league/native/zombie-workspace.css')
+    const sizes = [...css.matchAll(/font(?:-size)?\s*:\s*[^;}]*?(\d+(?:\.\d+)?)px/g)].map((m) => Number(m[1]))
+    expect(sizes.length).toBeGreaterThanOrEqual(5)
+    expect(sizes.filter((px) => px < 12)).toEqual([])
+  })
 })
 
 describe('plain words on player screens', () => {

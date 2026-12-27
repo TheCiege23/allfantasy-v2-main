@@ -85,6 +85,14 @@ export function isCrossFamilyMismatch(a: string | null | undefined, b: string | 
   return fa != null && fb != null && fa !== fb
 }
 
+const YEAR_MS = 366 * 24 * 60 * 60 * 1000
+
+/** Both dates known and over a year apart. Closer than that is as likely a typo as a namesake. */
+export function isDifferentBirthDate(a: string | null | undefined, b: string | null | undefined): boolean {
+  const [ta, tb] = [a, b].map((d) => (d ? Date.parse(d) : NaN))
+  return Number.isFinite(ta) && Number.isFinite(tb) && Math.abs(ta - tb) > YEAR_MS
+}
+
 interface SleeperPlayer {
   player_id: string
   full_name?: string | null
@@ -93,6 +101,7 @@ interface SleeperPlayer {
   position?: string | null
   team?: string | null
   active?: boolean | null
+  birth_date?: string | null
 }
 
 /** Candidate shape the verified matcher needs, carrying the id we want. */
@@ -102,6 +111,7 @@ interface SleeperCandidate {
   team: string | null
   sleeperId: string
   active: boolean
+  birthDate?: string | null
 }
 
 export interface BackfillSleeperIdsResult {
@@ -117,6 +127,8 @@ export interface BackfillSleeperIdsResult {
   /** Unique-name matches refused because the positions cross families (possible namesake). */
   crossFamilyRefused: number
   crossFamilySamples: string[]
+  /** Name matches refused because the two birth dates are over a year apart: a namesake. */
+  birthDateRefused: number
   coverageBefore: string
   coverageAfter: string
   samples: Array<{ name: string; position: string | null; team: string | null; sleeperId: string; reason: string }>
@@ -285,6 +297,7 @@ export async function backfillSleeperIds(opts: { sport?: string; dryRun?: boolea
       team: p.team ?? null,
       sleeperId: String(p.player_id ?? id),
       active: p.active !== false,
+      birthDate: p.birth_date ?? null,
     })
   }
   const index = buildNameIndex(candidates)
@@ -295,8 +308,19 @@ export async function backfillSleeperIds(opts: { sport?: string; dryRun?: boolea
   ])
   const unmapped = await prisma.playerIdentityMap.findMany({
     where: { sport, sleeperId: null },
-    select: { id: true, canonicalName: true, position: true, currentTeam: true },
+    select: { id: true, canonicalName: true, position: true, currentTeam: true, rollingInsightsId: true },
   })
+  // Birth dates by stats id. A missing one, or a failed read, refuses nothing.
+  const birthDates = new Map<string, string>()
+  try {
+    const dated = await prisma.sportsPlayer.findMany({
+      where: { sport, source: 'rolling_insights', dob: { not: null } },
+      select: { externalId: true, dob: true },
+    })
+    for (const p of dated) if (p.dob) birthDates.set(p.externalId, p.dob)
+  } catch {
+    /* the name, position and team checks below still apply */
+  }
 
   // sleeperId is @unique on PlayerIdentityMap, so a second row resolving to an already-bound
   // id must be refused rather than allowed to throw mid-run. Seed from what is already bound.
@@ -331,6 +355,7 @@ export async function backfillSleeperIds(opts: { sport?: string; dryRun?: boolea
     collisionsSkipped: 0,
     crossFamilyRefused: 0,
     crossFamilySamples: [],
+    birthDateRefused: 0,
     coverageBefore: `${mappedBefore}/${total} (${((mappedBefore / total) * 100).toFixed(1)}%)`,
     coverageAfter: '',
     samples: [],
@@ -355,6 +380,12 @@ export async function backfillSleeperIds(opts: { sport?: string; dryRun?: boolea
           `${row.canonicalName}: ours=${row.position} sleeper=${outcome.match.position}`,
         )
       }
+      continue
+    }
+
+    // Same name, different man: this is how Kaleb Johnson the back was joined to a guard born in 1993.
+    if (row.rollingInsightsId && isDifferentBirthDate(birthDates.get(row.rollingInsightsId), outcome.match.birthDate)) {
+      result.birthDateRefused++
       continue
     }
 

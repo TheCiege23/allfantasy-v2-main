@@ -13,7 +13,7 @@ type View = LockView & { canEdit: boolean }
 function when(iso: string, lang: LockLang): string {
   const d = new Date(iso)
   return Number.isFinite(d.getTime())
-    ? d.toLocaleString(lang === 'es' ? 'es' : undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+    ? d.toLocaleString(lang === 'es' ? 'es-US' : undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
     : iso
 }
 

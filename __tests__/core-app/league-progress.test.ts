@@ -110,6 +110,30 @@ describe('league list results', () => {
       label: 'Final · 2 Teams', detail: 'East 9-2-1 · West 9-2-1',
     })
   })
+  it('🛑 a Fantrax league is on the week its own dates say, not the week it last synced in', async () => {
+    const day = 86_400_000
+    // Period 9 is being played today. The last sync was in period 8.
+    const scoringPeriods = Array.from({ length: 12 }, (_, i) => {
+      const start = Date.now() + ((i - 8) * 7 - 3) * day
+      return { number: i + 1, startDate: new Date(start).toISOString(), endDate: new Date(start + 7 * day - 1000).toISOString() }
+    })
+    const fixtures = [8, 9].map(week => ({ leagueId: 'fx', seasonYear: 2026, week, rosterId: '1' }))
+    db.weeklyMatchup.findMany.mockImplementation((async ({ where }: { where: { OR: Array<{ week: number }> } }) =>
+      fixtures.filter(f => where.OR.some(key => key.week === f.week))) as never)
+    const team = { externalId: '1', teamName: 'East', wins: 5, losses: 2, ties: 0 }
+    const league = { id: 'f', status: 'in_season', platform: 'fantrax', platformLeagueId: 'fx', sport: 'NBA', season: 2026,
+      settings: { current_week: 8, fantrax_settings: { scoringPeriods } } as Record<string, unknown>, redraftSeasons: [], teams: [team] }
+    db.league.findMany.mockResolvedValue([league])
+    const label = async () => (await loadLeagueProgress('user', ['f'])).f.label
+    expect(await label()).toBe('Week 9')
+    league.teams = [team, { ...team, teamName: 'West', externalId: '2' }]
+    expect(await label()).toBe('W9 · 2 Teams')
+    // [control] With no dates stored, the last sync is all there is.
+    league.teams = [team]
+    league.settings = { current_week: 8 }
+    expect(await label()).toBe('Week 8')
+    db.weeklyMatchup.findMany.mockImplementation(async () => [])
+  })
   it('rejects a missing week, tied bottom score and unfinished scoring period as chop evidence', () => {
     const field = [{ week: 1, rosterId: 'a', pointsFor: 10 }, { week: 1, rosterId: 'b', pointsFor: 10 }]
     expect(scoreCutoff(field, 'a', 1)).toBeNull()

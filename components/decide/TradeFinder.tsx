@@ -12,6 +12,7 @@
  * unlinked accounts and no-match rosters.
  */
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import { useEffect, useState } from 'react'
 import type { TradeFinderPayload } from '@/lib/trade-intel/tradeFinderService'
 import type { FinderTasteLock } from '@/lib/trade-finder/finderTaste'
@@ -59,7 +60,7 @@ function PlayerChip({
       <span style={{ color: 'var(--bdx-ink-ghost)', fontSize: 11 }}>
         {position ?? ''}
         {team ? ` · ${team}` : ''}
-        {marketValue != null ? t('decide.finder.val').replace('{{value}}', marketValue.toLocaleString()) : ''} · ADP {adp.toFixed(1)}
+        {marketValue != null ? t('decide.finder.val').replace('{{value}}', marketValue.toLocaleString(readerLocale())) : ''} · ADP {adp.toFixed(1)}
       </span>
     </span>
   )

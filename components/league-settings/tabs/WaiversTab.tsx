@@ -792,7 +792,7 @@ function DynastyOffseasonWaiverControl({
   const copy = DYNASTY_OFFSEASON_WAIVER_COPY[lang]
   const [mm, dd] = (openDate ?? '08-01').split('-').map(Number) as [number, number]
   const monthName = (m: number) =>
-    new Date(Date.UTC(2024, m - 1, 1)).toLocaleDateString(lang === 'es' ? 'es' : 'en-US', { month: 'long', timeZone: 'UTC' })
+    new Date(Date.UTC(2024, m - 1, 1)).toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { month: 'long', timeZone: 'UTC' })
   const setDate = (month: number, day: number) =>
     onDate(`${String(month).padStart(2, '0')}-${String(Math.min(day, MONTH_DAYS[month - 1]!)).padStart(2, '0')}`)
   return (

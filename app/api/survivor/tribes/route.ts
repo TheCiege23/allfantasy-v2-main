@@ -53,6 +53,7 @@ export async function POST(req: NextRequest) {
         break
       case 'reveal_swap': {
         const revealed = await revealDueTribeSwap(body.leagueId, { force: true, actorUserId: userId })
+        if (revealed.waitsForVote) return NextResponse.json({ error: "Finish this week's Tribal Council before revealing the new tribes." }, { status: 409 })
         if (!revealed.revealed) return NextResponse.json({ error: 'There is no sealed tribe swap to reveal.' }, { status: 409 })
         break
       }

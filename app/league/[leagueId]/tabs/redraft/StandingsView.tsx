@@ -347,7 +347,7 @@ function PlayoffRuntimePanel({
         <div className="grid grid-cols-2 gap-2">
           <RuntimeMetric label="Teams" value={runtime.settings.playoffTeamCount} />
           <RuntimeMetric label="Rounds" value={runtime.settings.roundCount} />
-          <RuntimeMetric label="Start" value={`Week ${runtime.settings.playoffStartWeek}`} />
+          <RuntimeMetric label="Start" value={runtime.settings.playoffStartWeekUnknown ? 'Not set' : `Week ${runtime.settings.playoffStartWeek}`} />
           <RuntimeMetric label="Byes" value={runtime.settings.firstRoundByes} />
         </div>
 

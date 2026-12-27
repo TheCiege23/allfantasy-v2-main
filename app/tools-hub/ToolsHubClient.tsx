@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation'
 import HomeTopNav from '@/components/navigation/HomeTopNav'
 import SeoLandingFooter from '@/components/landing/SeoLandingFooter'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
+import { useMessages } from '@/components/i18n/useMessages'
 import { AppWindow, Trophy, Zap, Bot, ArrowRight, Flame, Sparkles } from 'lucide-react'
 import {
   getFeaturedToolSlugs,
@@ -23,7 +24,9 @@ import {
   type ToolCategoryId,
 } from '@/lib/tool-hub'
 import { AIProductLayer } from '@/lib/ai-product-layer'
-import type { SportSlug, ToolSlug } from '@/lib/seo-landing/config'
+import { toolsHubMessages } from '@/lib/tool-hub/toolsHubMessages'
+import { TOOL_CONFIG, type SportSlug, type ToolSlug } from '@/lib/seo-landing/config'
+import { toolLandingText } from '@/lib/seo-landing/toolLandingCopy'
 
 interface ToolsHubClientProps {
   sports: { slug: SportSlug; headline: string }[]
@@ -32,7 +35,8 @@ interface ToolsHubClientProps {
 
 export default function ToolsHubClient({ sports, tools }: ToolsHubClientProps) {
   const searchParams = useSearchParams()
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
+  const m = useMessages(toolsHubMessages)
   const validSports = useMemo(() => new Set(sports.map((sport) => sport.slug)), [sports])
   const [sportFilter, setSportFilter] = useState<SportSlug | ''>(() => {
     const sport = searchParams?.get('sport')
@@ -57,7 +61,10 @@ export default function ToolsHubClient({ sports, tools }: ToolsHubClientProps) {
     return value === key ? getCategoryLabel(id) : value
   }
 
+  /** The name on the tool's own intro page, so a card and the page it opens agree. */
   const getLocalizedToolHeadline = (slug: ToolSlug, fallback: string) => {
+    const page = toolLandingText(TOOL_CONFIG[slug], language)
+    if (page.language !== 'en') return page.headline
     const key = `toolsHub.tool.${slug}.headline`
     const value = t(key)
     return value === key ? fallback : value
@@ -66,7 +73,9 @@ export default function ToolsHubClient({ sports, tools }: ToolsHubClientProps) {
   const getLocalizedToolDescription = (slug: ToolSlug, fallback: string) => {
     const key = `toolsHub.tool.${slug}.description`
     const value = t(key)
-    return value === key ? fallback : value
+    if (value !== key) return value
+    const page = toolLandingText(TOOL_CONFIG[slug], language)
+    return page.language === 'en' ? fallback : page.description
   }
 
   const renderBadge = (badge?: string) => {
@@ -78,7 +87,7 @@ export default function ToolsHubClient({ sports, tools }: ToolsHubClientProps) {
 
     return (
       <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.18em] ${badgeClassName}`}>
-        {badge}
+        {m.badge(badge)}
       </span>
     )
   }
@@ -208,8 +217,8 @@ export default function ToolsHubClient({ sports, tools }: ToolsHubClientProps) {
 
           {/* Trending tools */}
           {trendingCards.length > 0 && (
-            <section className="mt-10" aria-label="Trending tools" data-testid="tools-hub-trending-section">
-              <h2 className="text-xl font-semibold mb-4">Trending tools</h2>
+            <section className="mt-10" aria-label={m.trending} data-testid="tools-hub-trending-section">
+              <h2 className="text-xl font-semibold mb-4">{m.trending}</h2>
               <ul className="grid gap-3 sm:grid-cols-2">
                 {trendingCards.map((card) => (
                   <li key={card.slug} data-testid={`tools-hub-trending-card-${card.slug}`}>
@@ -227,7 +236,7 @@ export default function ToolsHubClient({ sports, tools }: ToolsHubClientProps) {
                         </Link>
                         <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]" style={{ borderColor: 'var(--border)', color: 'var(--muted)' }}>
                           <Flame className="h-3.5 w-3.5" />
-                          Trending
+                          {m.trendingBadge}
                         </span>
                       </div>
                       <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
@@ -259,7 +268,7 @@ export default function ToolsHubClient({ sports, tools }: ToolsHubClientProps) {
                 id="hub-sport-filter"
                 value={sportFilter}
                 onChange={(e) => setSportFilter(e.target.value as SportSlug | '')}
-                className="rounded-lg border px-3 py-2 text-sm"
+                className="max-w-full rounded-lg border px-3 py-2 text-sm"
                 style={{ borderColor: 'var(--border)', background: 'var(--panel)', color: 'var(--text)' }}
                 data-testid="tools-hub-sport-filter"
               >
@@ -417,7 +426,7 @@ export default function ToolsHubClient({ sports, tools }: ToolsHubClientProps) {
           </section>
 
           <section className="mt-10" data-testid="tools-hub-quick-launch-section">
-            <h2 className="text-xl font-semibold mb-4">Quick launch</h2>
+            <h2 className="text-xl font-semibold mb-4">{m.quickLaunch}</h2>
             <div className="flex gap-2 overflow-x-auto pb-1">
               {quickLaunchCards.map((tool) => (
                 <Link
@@ -488,9 +497,9 @@ export default function ToolsHubClient({ sports, tools }: ToolsHubClientProps) {
             >
               <Sparkles className="h-8 w-8 text-cyan-300" />
               <div>
-                <span className="font-semibold">Best tool for me</span>
+                <span className="font-semibold">{m.bestTool}</span>
                 <p className="text-sm mt-0.5" style={{ color: 'var(--muted)' }}>
-                  Ask Chimmy which tool to use next based on your context.
+                  {m.bestToolHint}
                 </p>
               </div>
               <ArrowRight className="h-5 w-5 ml-auto shrink-0" style={{ color: 'var(--muted)' }} />

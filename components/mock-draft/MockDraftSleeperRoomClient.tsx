@@ -2192,11 +2192,11 @@ export default function MockDraftSleeperRoomClient({
                   <div className="space-y-2 pb-3 text-white/70">
                     <p>{mockCopy.weeklyExplain}</p>
                     {setupHistory.weekly.checkedAt ? (
-                      <p>{mockCopy.weeklyChecked(new Date(setupHistory.weekly.checkedAt).toLocaleDateString(language === 'es' ? 'es' : 'en'))}</p>
+                      <p>{mockCopy.weeklyChecked(new Date(setupHistory.weekly.checkedAt).toLocaleDateString(language === 'es' ? 'es-US' : 'en'))}</p>
                     ) : null}
                     {setupHistory.weekly.changedAt && setupHistory.weekly.changes.length ? (
                       <p>
-                        {mockCopy.weeklyChanged(new Date(setupHistory.weekly.changedAt).toLocaleDateString(language === 'es' ? 'es' : 'en'))}
+                        {mockCopy.weeklyChanged(new Date(setupHistory.weekly.changedAt).toLocaleDateString(language === 'es' ? 'es-US' : 'en'))}
                         {' · '}{setupHistory.weekly.changes.map((change) => mockCopy[change]).join(', ')}
                       </p>
                     ) : null}

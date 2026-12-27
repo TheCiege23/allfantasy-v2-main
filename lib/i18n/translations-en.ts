@@ -2782,6 +2782,7 @@ export const translationsEn: Record<string, string> = {
   "toolsHub.category.simulate": "Simulate",
   "toolsHub.category.bracket": "Bracket",
   "toolsHub.category.rankings": "Rankings",
+  "toolsHub.category.transfer": "Transfer",
   "toolsHub.category.legacy": "Legacy & Dynasty",
   "toolsHub.category.ai": "Chimmy & Assistant",
   "toolsHub.sport.fantasy-football": "Fantasy Football Tools",

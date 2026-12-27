@@ -30,19 +30,12 @@ vi.mock('@/lib/redraft/standingsEngine', () => ({ updateStandings: vi.fn() }))
 vi.mock('@/lib/playoff-runtime', () => ({ generateNflRedraftPlayoffRuntimeBracket: vi.fn() }))
 vi.mock('@/lib/season-week/effectiveRedraftWeek', () => ({ resolveEffectiveRedraftWeek: h.week }))
 vi.mock('@/lib/hooks/useRedraftStream', () => ({ useRedraftStream: () => undefined }))
-vi.mock('@/app/league/[leagueId]/tabs/redraft/RosterManager', () => ({ RosterManager: h.nothing }))
+vi.mock('@/app/league/[leagueId]/tabs/redraft/RosterManager', () => ({ RosterManager: ({ week }: { week: number }) => `Roster, week ${week}.` }))
 vi.mock('@/app/league/[leagueId]/tabs/redraft/StandingsView', () => ({ StandingsView: h.nothing }))
 vi.mock('@/app/league/[leagueId]/tabs/redraft/TradeCenter', () => ({ TradeCenter: h.nothing }))
 vi.mock('@/app/league/[leagueId]/tabs/redraft/WaiverCenter', () => ({ WaiverCenter: h.nothing }))
 vi.mock('@/components/idp/IDPWaiverSection', () => ({ IDPWaiverSection: h.nothing }))
 vi.mock('@/components/league/PlayoffSeriesStrip', () => ({ PlayoffSeriesStrip: h.nothing }))
-vi.mock('@/components/redraft-premium', () => ({
-  LeagueDashboardPremiumShells: h.nothing,
-  MatchupPremiumShells: h.nothing,
-  TeamPagePremiumShells: h.nothing,
-  TradePremiumShells: h.nothing,
-  WaiverPremiumShells: h.nothing,
-}))
 
 import { RedraftTab } from '@/app/league/[leagueId]/tabs/RedraftTab'
 import { resolveNflRedraftScheduleRuntime } from '@/lib/schedule-runtime/resolveNflRedraftScheduleRuntime'
@@ -66,7 +59,7 @@ const rules = (format = 'redraft') => ({
   schedule: { regularSeasonLength: null },
 }) as never
 
-let league: { platform: string; platformLeagueId: string | null }
+let league: { platform: string; platformLeagueId: string | null; season?: number; settings?: unknown }
 let format: string
 /** What `RedraftMatchup` holds, as the matchup route returns it. */
 let storedMatchups: unknown[]
@@ -117,7 +110,8 @@ afterEach(() => {
 
 const card = () => screen.getByTestId('redraft-week-matchup')
 const text = () => card().textContent!.replace(/\s+/g, ' ')
-const open = (platform: string | null = league.platform) => render(<RedraftTab leagueId="lg" platform={platform} />)
+const open = (platform: string | null = league.platform, calendarWeek: number | null = null) =>
+  render(<RedraftTab leagueId="lg" platform={platform} calendarWeek={calendarWeek} />)
 const settled = () => waitFor(() => expect(text()).not.toContain('Getting'), { timeout: 5000 })
 
 describe('Season Hub week matchup, league played on another platform', () => {
@@ -191,6 +185,46 @@ describe('Season Hub week matchup, league played on another platform', () => {
     expect(text()).not.toMatch(/10\.0\.0\.1|0\.00/)
   })
 
+  /*
+   * A Fantrax league counts its own periods. Measured on production 2026-12-27, in NBA week 10: a league that started late
+   * was in its period 9, so the hub named next week's opponent under a header that said week 9.
+   */
+  describe('a Fantrax league that started after its sport did', () => {
+    const DAY = 86_400_000
+    /** Period 2 is being played today. */
+    const scoringPeriods = Array.from({ length: 14 }, (_, i) => {
+      const start = Date.now() + ((i - 1) * 7 - 3) * DAY
+      return { number: i + 1, startDate: new Date(start).toISOString(), endDate: new Date(start + 7 * DAY - 1000).toISOString() }
+    })
+    beforeEach(() => {
+      league = { platform: 'fantrax', platformLeagueId: 'fx1', season: 2026, settings: { fantrax_settings: { scoringPeriods } } }
+      h.week.mockResolvedValue(3) // the sport's week
+    })
+
+    it('🛑 shows the game of its own week, not next week’s', async () => {
+      open('fantrax', 2)
+      await waitFor(() => expect(text()).toContain('Week 2 - in progress'))
+      expect(text()).toMatch(/Last Lunch48\.25.*Fantrax scores.*Brain Trust12\.50/)
+      expect(document.body.textContent).toContain('Roster, week 2.')
+      expect(document.body.textContent).not.toContain('Roster, week 3.')
+    })
+
+    it('🛑 says its own week when we have none of its games', async () => {
+      h.weekly.mockResolvedValue([])
+      open('fantrax', 2)
+      await waitFor(() => expect(text()).toContain('You can see it on Fantrax.'))
+      expect(text()).toContain('Week 2')
+      expect(text()).not.toContain('Week 3')
+    })
+
+    it('[control] with no dates stored it is on the sport’s week, as before', async () => {
+      league.settings = null
+      open('fantrax')
+      await waitFor(() => expect(text()).toContain('Last Lunch has no game in week 3.'))
+      expect(document.body.textContent).toContain('Roster, week 3.')
+    })
+  })
+
   it('[control] an imported league with games stored here keeps showing those', async () => {
     storedMatchups = [{ id: 'm1', week: 2, status: 'live', homeRosterId: 'r2', awayRosterId: 'r3', homeRoster: roster(2), awayRoster: roster(3), homeScore: 30, awayScore: 20 }]
     open()
@@ -198,18 +232,50 @@ describe('Season Hub week matchup, league played on another platform', () => {
   })
 })
 
-describe('[control] Season Hub week matchup, league run on AllFantasy', () => {
+/*
+ * The hub drew ten boxes of our own bookkeeping for every manager: "Basic Runtime Facts", "Evidence Count", "Freshness",
+ * "Eligible Surfaces". None held anything a manager could use.
+ */
+describe('Season Hub shows no internal panels', () => {
+  it.each([['sleeper'], ['allfantasy']])('🛑 %s', async (platform) => {
+    league = { platform, platformLeagueId: platform === 'sleeper' ? '998877' : null }
+    open()
+    await waitFor(() => expect(screen.getByTestId('redraft-schedule-view')).toBeTruthy())
+    expect(asked.filter((u) => u.includes('premium-services'))).toEqual([])
+    expect(screen.queryAllByTestId(/^premium-service/)).toHaveLength(0)
+    expect(document.body.textContent).not.toMatch(/Basic Runtime Facts|Evidence Count|Freshness|Eligible Surfaces|service packet/i)
+  })
+})
+
+describe('Season Hub week matchup, league run on AllFantasy', () => {
   const game = { id: 'm1', week: 2, status: 'live', homeRosterId: 'r0', awayRosterId: 'r3', homeRoster: roster(0), awayRoster: roster(3), homeScore: 30, awayScore: 0 }
 
-  it.each([['allfantasy'], [null]])('platform %s: its own game, its own words, and the same request', async (platform) => {
+  const mine = { id: 'm2', week: 2, status: 'live', homeRosterId: 'r1', awayRosterId: 'r2', homeRoster: roster(1), awayRoster: roster(2), homeScore: 11, awayScore: 22 }
+
+  it.each([['allfantasy'], [null]])('🛑 platform %s: opens on the signed-in manager’s own team, not the first in the list', async (platform) => {
     league = { platform: 'allfantasy', platformLeagueId: null }
-    storedMatchups = [game]
+    storedMatchups = [game, mine]
     open(platform)
-    await waitFor(() => expect(text()).toMatch(/Week 2 - live.*Brain Trust30\.00.*cached scoring.*Slow Walkers0\.00/))
-    expect(asked.filter((u) => u.startsWith('/api/redraft/season'))).toEqual(['/api/redraft/season?leagueId=lg'])
+    await waitFor(() => expect(text()).toMatch(/Week 2 - live.*Night Shift.*Last Lunch|Week 2 - live.*Last Lunch.*Night Shift/))
+    expect(text()).toContain('Last Lunch22.00')
+    expect(text()).toContain('Night Shift11.00')
+    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('r2')
+    // The lineup, waivers and trades under the card are given the same team, never the first one's.
+    const lineups = asked.filter((u) => u.startsWith('/api/redraft/roster'))
+    expect(lineups.length).toBeGreaterThan(0)
+    expect(lineups.every((u) => u.includes('rosterId=r2'))).toBe(true)
   })
 
-  it('a week with no game reads as it did', async () => {
+  it('[control] a reader with no team here sees the first one, its own game and its own words', async () => {
+    league = { platform: 'allfantasy', platformLeagueId: null }
+    viewerRosterId = null
+    storedMatchups = [game, mine]
+    open()
+    await waitFor(() => expect(text()).toMatch(/Week 2 - live.*Brain Trust30\.00.*cached scoring.*Slow Walkers0\.00/))
+    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('r0')
+  })
+
+  it('[control] a week with no game reads as it did', async () => {
     league = { platform: 'allfantasy', platformLeagueId: null }
     open()
     await waitFor(() => expect(screen.getByTestId('redraft-schedule-view')).toBeTruthy())

@@ -16,6 +16,6 @@ export const auctionBidLadderMessages = defineMessages({
     title: 'Historial de pujas',
     aria: (player: string) => `Historial de pujas por ${player}`,
     show: (n: number) => `${n} ${n === 1 ? 'puja' : 'pujas'}`,
-    timeLocale: 'es',
+    timeLocale: 'es-US',
   },
 })

@@ -237,7 +237,7 @@ describe('Spanish', () => {
       row('a', { meta: { delivery: { push: { status: 'accepted' }, email: { status: 'suppressed' } } } }),
     ]
     render(<NotificationsCenter data={data({ unread: 2108, rest: rows, listed: 60, olderNotListed: 9 })} />)
-    expect(screen.getByTestId('notifications-count').textContent).toBe('2108 sin leer')
+    expect(screen.getByTestId('notifications-count').textContent).toBe('2,108 sin leer')
     expect(screen.getByTestId('notification-news-group').textContent).toContain('Noticias de NCAAB')
     expect(screen.getByTestId('notification-news-group').textContent).toContain('2 noticias de ESPN')
     expect(screen.getByText('Noticias de NHL')).toBeTruthy()

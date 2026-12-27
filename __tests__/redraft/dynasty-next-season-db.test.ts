@@ -139,9 +139,16 @@ describe.runIf(enabled)('dynasty next-season shell in PostgreSQL', () => {
       await prisma.redraftRosterPlayer.updateMany({ where: { rosterId: team(2), playerId: players[2] }, data: { droppedAt: new Date() } })
       const co = await prisma.leagueTeam.findFirstOrThrow({ where: { leagueId, isCoCommissioner: true } })
       await prisma.league.update({ where: { id: leagueId }, data: { settings: { co_commissioner_scopes: { [co.id]: ['league'] } } } })
+      const linkedTo = async () => {
+        const rows = await prisma.roster.findMany({ where: { id: { in: ids } }, select: { id: true, redraftRosterId: true } })
+        return ids.map(id => rows.find(r => r.id === id)!.redraftRosterId)
+      }
+      const lastYear = await linkedTo()
       if (mode === 'skip') {
         const response = await start(users[1]!)
         expect(await response.json()).toMatchObject({ ok: true, seasonId: next!.id, via: 'skipped_rookie_draft' })
+        // Lineups, trades and scoring reach a team's season through this link.
+        expect(await linkedTo()).toEqual(users.map((_, i) => team(i)))
         expect(await (await start(head)).json()).toMatchObject({ ok: true, seasonId: next!.id, via: 'already_active', playersCarried: 0 })
         expect(await prisma.futureDraftPick.count({ where: { leagueId, status: 'active' } })).toBe(2)
       } else {
@@ -149,6 +156,7 @@ describe.runIf(enabled)('dynasty next-season shell in PostgreSQL', () => {
         expect(created).toMatchObject({ ok: true, kind: 'rookie', season: 2027, tradedPicksApplied: 1 })
         if (!created.ok) throw Error(created.message)
         expect(await createNextLeagueDraft(leagueId, head)).toMatchObject({ ok: false, code: 'DRAFT_STILL_OPEN' })
+        expect(await linkedTo(), 'the link waits for the new season to start').toEqual(lastYear)
         for (const user of [head, users[1]!]) {
           const response = await start(user)
           expect(response.status).toBe(409)

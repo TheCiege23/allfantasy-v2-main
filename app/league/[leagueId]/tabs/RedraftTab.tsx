@@ -13,13 +13,6 @@ import { StandingsView } from './redraft/StandingsView'
 import { TradeCenter } from './redraft/TradeCenter'
 import { WaiverCenter } from './redraft/WaiverCenter'
 import { IDPWaiverSection } from '@/components/idp/IDPWaiverSection'
-import {
-  LeagueDashboardPremiumShells,
-  MatchupPremiumShells,
-  TeamPagePremiumShells,
-  TradePremiumShells,
-  WaiverPremiumShells,
-} from '@/components/redraft-premium'
 import { PlayoffSeriesStrip } from '@/components/league/PlayoffSeriesStrip'
 import {
   fetchRedraftLiveScoring,
@@ -43,11 +36,14 @@ export function RedraftTab({
   leagueId,
   idpLeagueUi = false,
   platform = null,
+  calendarWeek = null,
 }: {
   leagueId: string
   idpLeagueUi?: boolean
   /** `League.platform`. A league played on another platform has its games there, not in our matchup table. */
   platform?: string | null
+  /** The week the page's header names, where the league counts its own (see `LeagueShellProps.calendarWeek`). */
+  calendarWeek?: number | null
 }) {
   const imported = isImportedPlatform(platform)
   const [season, setSeason] = useState<RedraftSeasonClient | null>(null)
@@ -63,7 +59,10 @@ export function RedraftTab({
   const [error, setError] = useState<string | null>(null)
 
   const seasonId = season?.id ?? null
+  /** The sport's week: what scores and projections are stored by. */
   const currentWeek = Math.max(1, season?.currentWeek || 1)
+  /** The league's own week: what the page says. They differ in a Fantrax league that started after its sport did. */
+  const leagueWeek = calendarWeek ?? currentWeek
   const sport = season?.sport ?? 'NFL'
 
   useRedraftStream(seasonId)
@@ -74,7 +73,7 @@ export function RedraftTab({
       setLoading(true)
       setError(null)
       try {
-        const nextSeason = await fetchRedraftSeason(leagueId, { viewer: imported })
+        const nextSeason = await fetchRedraftSeason(leagueId, { viewer: true })
         if (cancelled) return
         setSeason(nextSeason)
         setSelectedRosterId((prev) => prev ?? nextSeason?.viewerRosterId ?? nextSeason?.rosters?.[0]?.id ?? null)
@@ -91,7 +90,7 @@ export function RedraftTab({
     return () => {
       cancelled = true
     }
-  }, [leagueId, imported])
+  }, [leagueId])
 
   useEffect(() => {
     if (!seasonId) return
@@ -244,7 +243,7 @@ export function RedraftTab({
         schedule,
         refusal: scheduleRefusal,
         settled: scheduleSettled,
-        week: currentWeek,
+        week: leagueWeek,
         rosterId: selectedRosterId,
         rosters: season?.rosters ?? [],
         platform,
@@ -294,14 +293,6 @@ export function RedraftTab({
 
       {loading || error || !season ? null : (
         <>
-          <LeagueDashboardPremiumShells
-            leagueId={leagueId}
-            teamId={selectedRosterId}
-            week={currentWeek}
-            season={season.season}
-            compact
-          />
-
           {playoffRuntime?.settings?.seriesLengths ? (
             <PlayoffSeriesStrip
               seriesLengths={playoffRuntime.settings.seriesLengths}
@@ -360,41 +351,16 @@ export function RedraftTab({
             noGame={hostWeek?.note ? { week: hostWeek.week, note: hostWeek.note } : null}
           />
 
-          <MatchupPremiumShells
-            leagueId={leagueId}
-            teamId={selectedRosterId}
-            matchupId={visibleMatchup?.id ?? null}
-            week={currentWeek}
-            season={season.season}
-            compact
-          />
-
           <ScheduleView schedule={schedule} reason={scheduleRefusal?.message ?? null} />
 
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="space-y-3">
-              <RosterManager roster={selectedRoster} week={currentWeek} />
-              <TeamPagePremiumShells
-                leagueId={leagueId}
-                teamId={selectedRosterId}
-                week={currentWeek}
-                season={season.season}
-                compact
-              />
-            </div>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <RosterManager roster={selectedRoster} week={leagueWeek} />
             <div className="space-y-3">
               <WaiverCenter
                 seasonId={seasonId}
                 leagueId={leagueId}
                 rosterId={selectedRosterId}
                 sport={sport}
-              />
-              <WaiverPremiumShells
-                leagueId={leagueId}
-                teamId={selectedRosterId}
-                week={currentWeek}
-                season={season.season}
-                compact
               />
               {idpLeagueUi ? <IDPWaiverSection leagueId={leagueId} week={currentWeek} /> : null}
             </div>
@@ -406,13 +372,6 @@ export function RedraftTab({
             standings={standings}
             currentWeek={currentWeek}
             myRosterId={selectedRosterId}
-          />
-          <TradePremiumShells
-            leagueId={leagueId}
-            teamId={selectedRosterId}
-            week={currentWeek}
-            season={season.season}
-            compact
           />
 
           <StandingsView rows={standings} seasonId={seasonId} />

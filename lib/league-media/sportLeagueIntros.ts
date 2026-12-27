@@ -22,7 +22,7 @@ const SPORT_INTRO_VIDEO: Partial<Record<SupportedSport, string>> = {
   SOCCER: '/media/league-intros/sports/Soccer.mp4',
 }
 
-/** Shown until the film loads, and instead of it for a viewer with reduced motion: each is a still of its own film. */
+/** Shown until the film loads, and instead of it for a viewer with reduced motion: a still of the film itself. */
 const SPORT_INTRO_POSTER: Partial<Record<SupportedSport, string>> = {
   NBA: '/media/league-intros/basketball-poster.jpg',
   NFL: '/media/league-intros/football-poster.jpg',

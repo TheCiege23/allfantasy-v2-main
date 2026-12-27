@@ -12,6 +12,7 @@
  * server, which re-applies them on save.
  */
 
+import { getIntlLocale } from '@/lib/i18n/constants'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { idPart, useHydrationSafeId } from '@/hooks/useHydrationSafeId'
 import { Calendar, Clock, Shuffle, Sparkles, Info, ChevronDown, Trophy, TrendingDown, X } from 'lucide-react'
@@ -776,10 +777,10 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
               </button>
             </div>
             {fillInfoOpen && (
-              <div id={ids.fillInfo} role="note" className="relative rounded-xl border border-violet-400/30 bg-violet-950/30 p-3 pr-10 text-[12px] leading-relaxed text-white/80">
+              <div id={ids.fillInfo} role="note" className="relative rounded-xl border border-violet-400/30 bg-violet-950/30 p-3 pr-12 text-[12px] leading-relaxed text-white/80">
                 {t('lsEd.dr.v2.fillCiInfo')}
                 <button type="button" onClick={() => setFillInfoOpen(false)} aria-label={t('lsEd.dr.v2.cancel')}
-                  className="absolute right-1 top-1 flex items-center justify-center text-white/50 hover:text-white" style={{ minWidth: 36, minHeight: 36 }}>
+                  className="absolute right-1 top-1 flex items-center justify-center text-white/50 hover:text-white" style={{ minWidth: 44, minHeight: 44 }}>
                   <X className="h-4 w-4" aria-hidden />
                 </button>
               </div>
@@ -1107,7 +1108,7 @@ function DateField({ label, value, onChange, disabled, language, t }: {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
     if (!m) return ''
     try {
-      return new Date(+m[1]!, +m[2]! - 1, +m[3]!).toLocaleDateString(language || undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+      return new Date(+m[1]!, +m[2]! - 1, +m[3]!).toLocaleDateString(getIntlLocale(language), { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
     } catch { return '' }
   }, [value, language])
   const commit = (raw: string) => {
@@ -1171,7 +1172,7 @@ function TimeField({ label, placeholder, value, onChange, disabled, language }: 
     try {
       const [h, mi] = value.split(':').map(Number)
       const dt = new Date(); dt.setHours(h ?? 0, mi ?? 0, 0, 0)
-      return dt.toLocaleTimeString(language || undefined, { hour: 'numeric', minute: '2-digit' })
+      return dt.toLocaleTimeString(getIntlLocale(language), { hour: 'numeric', minute: '2-digit' })
     } catch { return value }
   }, [value, language])
   return (
@@ -1413,7 +1414,7 @@ function RoundRulesFields({
             {!ro && rules.length < MAX_PICK_TIMER_RULES && roundChoices.length > rules.length && (
               <button type="button" onClick={addRule} data-testid="draft-timer-rule-add"
                 className="w-full rounded-lg border border-dashed border-white/20 px-4 py-2 text-sm font-semibold text-cyan-300 hover:bg-white/[0.04]"
-                style={{ minHeight: 40 }}>
+                style={{ minHeight: 44 }}>
                 {t('lsEd.dr.tr.add')}
               </button>
             )}

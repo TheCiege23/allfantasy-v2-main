@@ -50,6 +50,8 @@ const h = vi.hoisted(() => {
   const prisma = {
     league: { findUnique: async () => state.league },
     roster: { findFirst: async () => state.roster },
+    // A league in its only season: the team's linked roster is this season's.
+    redraftSeason: { findFirst: async () => null },
     $transaction: async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
   }
   return { state, prisma }

@@ -100,7 +100,7 @@ function PreparationStatus({ leagueId, sessionId, commissioner }: PreparationPro
       <p>{es ? 'Draft completo' : 'Board complete'} · {rosters ? (es ? 'Plantillas verificadas' : 'Rosters verified') :
         (es ? 'Plantillas pendientes' : 'Rosters pending')} · {es ? 'Temporada pendiente' : 'Season pending'}</p>
       {job.issue && <p>{correction(job, es)} {job.roster}</p>}
-      {job.lastAttempt && <p>{es ? 'Último intento' : 'Last attempt'} {new Date(job.lastAttempt).toLocaleString(es ? 'es' : 'en')}</p>}
+      {job.lastAttempt && <p>{es ? 'Último intento' : 'Last attempt'} {new Date(job.lastAttempt).toLocaleString(es ? 'es-US' : 'en')}</p>}
       {['blocked','retry'].includes(job.state) && <button type="button" className="min-h-11 underline" disabled={busy}
         onClick={() => { setBusy(true); setRetry(n => n + 1) }}>{es ? 'Reintentar' : 'Retry preparation'}</button>}
     </>}

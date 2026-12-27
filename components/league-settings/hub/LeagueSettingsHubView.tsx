@@ -1378,7 +1378,7 @@ export function ConnectedLeaguesDialog({ group, cb, onClose }: { group: Connecte
   const fmt = (v: string | null) => {
     if (!v) return null
     const d = new Date(v)
-    return Number.isNaN(d.getTime()) ? null : d.toLocaleString(lang === 'es' ? 'es' : 'en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+    return Number.isNaN(d.getTime()) ? null : d.toLocaleString(lang === 'es' ? 'es-US' : 'en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
   }
   const schedule = async () => {
     if (!when || !cb.onScheduleConnectedDrafts) return
@@ -2159,7 +2159,7 @@ function SetupTab({ data, cb, busyField, skinPicker }: { data: HubViewData; cb: 
             <>
               <div className="af-lsh-row" style={{ borderTop: '1px solid var(--lsh-rule)' }}>
                 <div className="af-lsh-row-copy"><span>{t('Scoring Preset')}</span></div>
-                <span className="af-lsh-value">{scoring.preset ?? t('Custom')}</span>
+                <span className="af-lsh-value">{t(scoring.preset ?? 'Custom')}</span>
               </div>
               <div className="af-lsh-pills" role="group" aria-label={t('Scoring categories')}>
                 {scoring.categories.map((c) => (

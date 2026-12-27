@@ -108,7 +108,7 @@ export function CommissionerTiebreakDesk({ leagueId }: { leagueId: string }) {
   }
 
   const fmt = (iso: string) =>
-    new Date(iso).toLocaleString(language === "es" ? "es" : "en", { weekday: "short", hour: "numeric", minute: "2-digit" })
+    new Date(iso).toLocaleString(language === "es" ? "es-US" : "en", { weekday: "short", hour: "numeric", minute: "2-digit" })
 
   return (
     <>

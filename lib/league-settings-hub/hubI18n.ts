@@ -428,6 +428,10 @@ const ES: Record<string, string> = {
   Sport: 'Deporte',
   Season: 'Temporada',
   'Scoring Format': 'Formato de puntuación',
+  'Half PPR': 'Medio PPR',
+  'TE premium': 'Prima para TE',
+  '6-point passing TD': 'TD de pase de 6 puntos',
+  Categories: 'Categorías',
   'League Median Game': 'Partido contra la mediana',
   'Every team also plays the weekly median score': 'Cada equipo también juega contra la mediana semanal',
   'Count Weeks Before the Draft': 'Contar las semanas antes del draft',
@@ -1449,6 +1453,10 @@ const PATTERNS: Array<[RegExp, (m: RegExpExecArray, tr: Tr) => string]> = [
   [/^Time shown in league time$/, () => 'Hora mostrada en la hora de la liga'],
   [/^Time shown in (.+)$/, (m) => `Hora mostrada en ${m[1]}`],
   [/^1 point every (\d+) yards$/, (m) => `1 punto cada ${m[1]} yardas`],
+  // The scoring names lib/league/scoring-defaults.ts builds from a base format.
+  [/^(PPR|Half PPR|Standard) College$/, (m, tr) => `${tr(m[1]!)} universitario`],
+  [/^Best Ball (Half PPR|PPR|Standard|Points|IDP|Half PPR College)$/i, (m, tr) => `Best Ball: ${tr(m[1]!)}`],
+  [/^(.+) \+ contracts$/, (m, tr) => `${tr(m[1]!)} + contratos`],
   [/^Imported from (.+)$/, (m) => `Importada de ${m[1]}`],
   [/^Only the commissioner on (.+) can switch this league to AllFantasy\.$/, (m) => `Solo el comisionado en ${m[1]} puede pasar esta liga a AllFantasy.`],
   [/^Only (.+) can switch this league to AllFantasy, because they run it on (.+)\.$/, (m) => `Solo quien dirige la liga en ${m[2]} puede pasarla a AllFantasy: ${m[1]}.`],
@@ -1486,7 +1494,7 @@ const PATTERNS: Array<[RegExp, (m: RegExpExecArray, tr: Tr) => string]> = [
   [/^An average (defense|pitching staff)\. Expect close to the projection\.$/, (m) => `${m[1] === 'defense' ? 'Una defensa promedio' : 'Un cuerpo de lanzadores promedio'}. Espera algo cercano a la proyección.`],
   [/^A strong (defense|pitching staff)\. Your player is more likely to fall short\.$/, (m) => `${m[1] === 'defense' ? 'Una defensa fuerte' : 'Un cuerpo de lanzadores fuerte'}. Es más probable que tu jugador se quede corto.`],
   // formatDate in hubModel: "Nov 13, 2026, 3:00 PM"
-  [/^([A-Z][a-z]{2}) (\d{1,2}), (\d{4}), (\d{1,2}):(\d{2}) (AM|PM)$/, (m) => `${m[2]} ${MONTHS_ES[m[1]!] ?? m[1]} ${m[3]}, ${m[4]}:${m[5]} ${m[6] === 'AM' ? 'a. m.' : 'p. m.'}`],
+  [/^([A-Z][a-z]{2}) (\d{1,2}), (\d{4}), (\d{1,2}):(\d{2}) (AM|PM)$/, (m) => `${m[2]} ${MONTHS_ES[m[1]!] ?? m[1]} ${m[3]}, ${m[4]}:${m[5]} ${m[6] === 'AM' ? 'a.m.' : 'p.m.'}`],
 ]
 
 function isSpanish(lang: string | null | undefined): boolean {

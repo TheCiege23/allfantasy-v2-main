@@ -19,7 +19,6 @@ import { isNflRedraftCoreDashboardFromUserLeague } from '@/lib/league/is-nfl-red
 import { openDraftFromEmbeddedLeague } from '@/lib/dashboard/dashboard-draft-overlay-bridge'
 import { getNcaafBetaStatus, getNcaafBetaBannerInfo } from '@/lib/league/ncaaf-beta-guard'
 import { NcaafBetaDataBanner } from '@/components/NcaafBetaDataBanner'
-import { DraftPremiumShells } from '@/components/redraft-premium'
 import { resolveRedraftIdentity } from '@/lib/league-media/redraftIdentity'
 import { RedraftDraftBoard } from '@/components/league/native/redraft/RedraftDraftBoard'
 import { RedraftDraftGrades } from '@/components/league/native/redraft/RedraftDraftGrades'
@@ -801,7 +800,6 @@ export function DraftTab({
             onOpenDraftSettings={() => openSettingsDraft()}
             onGenerateDraftOrder={() => void handleGenerateDraftOrder()}
           />
-          <DraftPremiumShells leagueId={league.id} compact />
         </div>
       ) : null}
 

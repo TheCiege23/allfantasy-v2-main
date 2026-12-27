@@ -90,7 +90,7 @@ describe('Chimmy briefing', () => {
   it('uses Spanish copy with the simulation week and a league-specific link', async () => {
     const loads = { titleOdds: Promise.resolve([{ id: 'C', pct: 14.5, week: 11 }]) } as HomeLoads
     render(await SeasonNote({ ...props, language: 'es', loads }))
-    expect(screen.getByRole('link', { name: /semana 11.*14,5%/ })).toHaveAttribute('href', '/core/season-outlook?league=C')
+    expect(screen.getByRole('link', { name: /semana 11.*14\.5%/ })).toHaveAttribute('href', '/core/season-outlook?league=C')
   })
 
   it('does not mount notes from hidden sections', () => {

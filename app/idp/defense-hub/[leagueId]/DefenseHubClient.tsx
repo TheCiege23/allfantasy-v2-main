@@ -1,5 +1,6 @@
 'use client'
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
@@ -286,7 +287,7 @@ function Kickers({ data }: { data: DefenseHubPayload }) {
       <div className="af-dh-card rounded-[13px] border border-[var(--line)] bg-[var(--surface)] p-[13px]">
         <div className="flex items-baseline gap-2.5">
           <div className="font-mono text-[17px] font-black text-[var(--text)]">
-            {data.kickerValue.value?.toLocaleString()}
+            {data.kickerValue.value?.toLocaleString(readerLocale())}
           </div>
           <div className="text-[12px] text-[var(--muted)]">{m.kickerEach}</div>
         </div>
@@ -425,11 +426,11 @@ function DefenderTable({ data }: { data: DefenseHubPayload }) {
                          * marked instead, with the explanation on hover.
                          */
                         <span className="text-[var(--muted)]" title={m.floorTip}>
-                          {d.value.toLocaleString()}
+                          {d.value.toLocaleString(readerLocale())}
                           <span className="ml-1 text-[11px]"> {m.floor}</span>
                         </span>
                       ) : (
-                        d.value.toLocaleString()
+                        d.value.toLocaleString(readerLocale())
                       )}
                     </td>
                   </>
@@ -556,7 +557,7 @@ function Tendencies({ data }: { data: DefenseHubPayload }) {
                 what THIS defence does — which is the half a defender's own sack chances rest on.
               */}
               <Stat label={m.blitzRate} value={t.blitzRate != null ? pct(t.blitzRate) : null} />
-              <Stat label={m.playsFaced} value={t.playsFacedSeason != null ? t.playsFacedSeason.toLocaleString() : null} />
+              <Stat label={m.playsFaced} value={t.playsFacedSeason != null ? t.playsFacedSeason.toLocaleString(readerLocale()) : null} />
               <Stat label={m.thirdDownFaced} value={t.thirdDownRateFaced != null ? pct(t.thirdDownRateFaced) : null} />
             </div>
           </div>

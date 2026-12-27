@@ -61,8 +61,8 @@ describe('rookie lottery room', () => {
     setAppIntlLanguage('es')
     try {
       const page = render(<RookieLotteryBoard leagueId="league" />)
-      expect((await page.findAllByText('37,5%')).length).toBeGreaterThan(0)
-      expect(page.container.textContent).not.toContain('37.5%')
+      expect((await page.findAllByText('37.5%')).length).toBeGreaterThan(0)
+      expect(page.container.textContent).not.toContain('37,5%')
     } finally {
       setAppIntlLanguage('en')
     }

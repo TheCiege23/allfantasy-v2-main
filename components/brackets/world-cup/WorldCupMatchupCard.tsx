@@ -1,4 +1,5 @@
 "use client"
+import { readerLocale } from "@/lib/i18n/appLocale"
 import { useEffect, useMemo, useState } from "react"
 import { Check, Clock, Lock, Radio, Sparkles, Trophy, X } from "lucide-react"
 import type { WorldCupMatchView, WorldCupPickView } from "@/lib/world-cup/types"
@@ -25,7 +26,7 @@ import { makeWcT } from "@/lib/world-cup/worldCupI18n"
 
 function formatLockTime(iso: string): string {
   try {
-    return new Date(iso).toLocaleString(undefined, {
+    return new Date(iso).toLocaleString(readerLocale(), {
       month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
     })
   } catch {

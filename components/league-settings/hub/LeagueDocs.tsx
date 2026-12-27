@@ -100,7 +100,7 @@ export function LeagueDocs({ leagueId, preload }: { leagueId: string; preload?: 
   const { docs, canEdit, remaining } = state.view
   const dateOf = (iso: string) => {
     const d = new Date(iso)
-    return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(language === 'es' ? 'es' : 'en', { year: 'numeric', month: 'short', day: 'numeric' })
+    return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(language === 'es' ? 'es-US' : 'en', { year: 'numeric', month: 'short', day: 'numeric' })
   }
 
   const open = (next: Draft) => {

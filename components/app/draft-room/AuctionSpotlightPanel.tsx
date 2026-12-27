@@ -5,6 +5,7 @@ import './af-draft-room.css'
 import { useState, useEffect, useMemo } from 'react'
 import { Pencil } from 'lucide-react'
 import type { AuctionSessionSnapshot, AuctionState, DraftPickSnapshot } from '@/lib/live-draft-engine/types'
+import type { AuctionSide } from '@/lib/live-draft-engine/auction/auctionSeatSides'
 import { useMessages } from '@/components/i18n/useMessages'
 import { draftRoomRedesignMessages } from '@/lib/core-app/messages/draftRoomRedesign'
 import { auctionBidLadderMessages } from '@/lib/core-app/messages/auctionBidLadder'
@@ -15,7 +16,15 @@ import { DraftPlayerFace } from './DraftPlayerFace'
 import { ContractBidNote, ContractYearsPicker, type ContractTerms } from '@/components/salary-cap/ContractYearsPicker'
 import { defaultAuctionYears } from '@/lib/salary-cap/contractTerms'
 
-export type AuctionQueuePick = { playerName: string; position: string; team?: string | null; playerId?: string | null; byeWeek?: number | null }
+export type AuctionQueuePick = {
+  playerName: string
+  position: string
+  team?: string | null
+  playerId?: string | null
+  byeWeek?: number | null
+  /** Pro or college, in an auction that fills both. Absent: not such an auction, or a player the pool no longer lists. */
+  side?: AuctionSide | null
+}
 
 export type AuctionSpotlightPanelProps = {
   auction: AuctionSessionSnapshot
@@ -116,11 +125,14 @@ export function useAuctionBidding(props: Pick<AuctionSpotlightPanelProps, 'aucti
   const mine = teamLines.find((line) => line.rosterId === currentUserRosterId) ?? null
   const myMax = mine?.max ?? null
   const leading = nomination != null && currentUserRosterId != null && state.currentBidderRosterId === currentUserRosterId
-  const canBid = !rosterGateBlocksAuctionActions && nomination != null && currentUserRosterId != null && myBudget >= minNextBid
+  // The side of the player on the block, when the viewer has no seat left for it: the engine refuses that bid.
+  const lotSide = auction.seatSides?.lot ?? null
+  const fullSide = !rosterGateBlocksAuctionActions && nomination != null && lotSide != null && mine?.sides != null && mine.sides[lotSide] <= 0 ? lotSide : null
+  const canBid = !rosterGateBlocksAuctionActions && nomination != null && currentUserRosterId != null && myBudget >= minNextBid && fullSide == null
   const nextOne = Math.max(minNextBid, state.currentBid + 1)
   const nextFive = Math.max(minNextBid, state.currentBid + 5)
   const withinMax = (amount: number) => myMax == null || amount <= myMax
-  return { state, nomination, minNextBid, myBudget, teamLines, mine, myMax, leading, canBid, nextOne, nextFive, withinMax }
+  return { state, nomination, minNextBid, myBudget, teamLines, mine, myMax, leading, canBid, fullSide, nextOne, nextFive, withinMax }
 }
 
 /**
@@ -148,7 +160,7 @@ export function AuctionSpotlightPanel(props: AuctionSpotlightPanelProps) {
   } = props
   const m = useMessages(draftRoomRedesignMessages)
   const bidding = useAuctionBidding(props)
-  const { state, nomination, minNextBid, myBudget, mine, myMax, leading, canBid, nextOne, nextFive, withinMax } = bidding
+  const { state, nomination, minNextBid, myBudget, mine, myMax, leading, canBid, fullSide, nextOne, nextFive, withinMax } = bidding
   const [bidAmount, setBidAmount] = useState(() => String(minNextBid))
   const currentNominator = auction.nominationOrder[state.nominationOrderIndex]
   const isMyTurnToNominate = currentUserRosterId != null && currentNominator?.rosterId === currentUserRosterId
@@ -190,7 +202,10 @@ export function AuctionSpotlightPanel(props: AuctionSpotlightPanelProps) {
   const showResolve = (timerExpired || isCommissioner) && nomination != null
   const call = goingCall(timerRemainingSeconds, timerStatus, props.bidClockSeconds)
   const upcoming = props.simple ? [] : upcomingNominators(auction.nominationOrder, state.nominationOrderIndex, 5)
-  const queuePicks = (queue ?? []).slice(0, 3)
+  // The side the viewer may not put up now, and why. The queue offers only players the engine will take.
+  const nominateBlocks = auction.seatSides?.nominate ?? null
+  const blockedSide: AuctionSide | null = nominateBlocks?.pro ? 'pro' : nominateBlocks?.college ? 'college' : null
+  const queuePicks = (queue ?? []).filter((p) => !(p.side && nominateBlocks?.[p.side])).slice(0, 3)
   const stageState = nomination ? (leading ? 'leading' : 'bidding') : isMyTurnToNominate ? 'nominate' : 'waiting'
 
   return (
@@ -206,7 +221,13 @@ export function AuctionSpotlightPanel(props: AuctionSpotlightPanelProps) {
               · <span data-testid="auction-viewer-max-bid">{m.viewerMax(myMax)}</span>
             </span>
           ) : null}
-          {mine?.spots != null ? <span>· {m.viewerSpots(mine.spots)}</span> : null}
+          {mine?.sides ? (
+            <span>
+              · <span data-testid="auction-viewer-sides">{m.viewerSides(mine.sides.pro, mine.sides.college)}</span>
+            </span>
+          ) : null}
+          {/* The two counts add up to the spots, unless the draft is shorter than the roster: then the total is said too. */}
+          {mine?.spots != null && (!mine.sides || mine.sides.pro + mine.sides.college !== mine.spots) ? <span>· {m.viewerSpots(mine.spots)}</span> : null}
           {turns != null ? (
             <span className={turns === 0 ? 'font-bold text-cyan-300' : ''}>
               · <span data-testid="auction-viewer-nominate-in">{m.viewerNominate(turns)}</span>
@@ -373,6 +394,16 @@ export function AuctionSpotlightPanel(props: AuctionSpotlightPanelProps) {
                   </div>
                 </div>
                 </>
+              ) : fullSide ? (
+                /* On phone the bid dock says it. */
+                <div className="hidden flex-col items-end gap-1.5 md:flex" data-testid="auction-bid-side-full">
+                  <button type="button" disabled className="min-h-[56px] min-w-[132px] rounded-2xl border border-[#2c3a57] bg-[#111c31] px-6 text-[17px] font-extrabold text-white/60">
+                    {m.bid}
+                  </button>
+                  <span className="text-[13px] font-semibold text-amber-300" role="status">
+                    {m.sideFull(fullSide)}
+                  </span>
+                </div>
               ) : null}
               {showResolve ? (
                 <div className="flex items-center gap-1.5 md:justify-end">
@@ -409,6 +440,11 @@ export function AuctionSpotlightPanel(props: AuctionSpotlightPanelProps) {
                     </span>
                   ) : null}
                 </div>
+                {blockedSide ? (
+                  <span className="text-[13px] font-semibold text-amber-300" role="status" data-testid="auction-nominate-side-full">
+                    {nominateBlocks?.[blockedSide] === 'all_full' ? m.everySideFull(blockedSide) : m.sideFull(blockedSide)} {m.nominateOther(blockedSide)}
+                  </span>
+                ) : null}
                 {queuePicks.length > 0 ? (
                   <>
                     <span className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-white/50">{m.fromYourQueue}</span>
@@ -519,7 +555,7 @@ export function AuctionTeamsPanel(props: AuctionSpotlightPanelProps) {
               <span className="af-dr-budget-nums">
                 <strong>${line.left}</strong>
                 {line.max != null ? <span>${line.max}</span> : null}
-                {line.spots != null ? <span>{m.spotsLeft(line.spots)}</span> : null}
+                {line.sides ? <span>{m.sidesLeft(line.sides.pro, line.sides.college)}</span> : line.spots != null ? <span>{m.spotsLeft(line.spots)}</span> : null}
               </span>
             </div>
             <div className="af-dr-track" aria-hidden>
@@ -574,9 +610,9 @@ export function AuctionTeamsPanel(props: AuctionSpotlightPanelProps) {
 export function AuctionBidDock(props: AuctionSpotlightPanelProps) {
   const { onBid, bidLoading = false, timerRemainingSeconds, timerStatus } = props
   const m = useMessages(draftRoomRedesignMessages)
-  const { nomination, minNextBid, myMax, leading, canBid, nextOne, nextFive, withinMax, state } = useAuctionBidding(props)
+  const { nomination, minNextBid, myMax, leading, canBid, fullSide, nextOne, nextFive, withinMax, state } = useAuctionBidding(props)
   const [custom, setCustom] = useState<string | null>(null)
-  if (!nomination || (!canBid && !leading)) return null
+  if (!nomination || (!canBid && !leading && !fullSide)) return null
   const call = goingCall(timerRemainingSeconds, timerStatus, props.bidClockSeconds)
   if (leading) {
     return (
@@ -585,6 +621,18 @@ export function AuctionBidDock(props: AuctionSpotlightPanelProps) {
           {m.youLead} · ${state.currentBid}
         </span>
         {call ? <span className="text-xs font-extrabold uppercase text-amber-300">{call === 'twice' ? m.goingTwice : m.goingOnce}</span> : null}
+      </div>
+    )
+  }
+  if (fullSide) {
+    return (
+      <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-[#0d1628] p-2 pl-4 shadow-[0_-8px_24px_rgba(0,0,0,0.35)]" data-testid="auction-dock-side-full">
+        <span className="min-w-0 flex-1 text-[15px] font-semibold text-amber-300" role="status">
+          {m.sideFull(fullSide)}
+        </span>
+        <button type="button" disabled className="min-h-[52px] rounded-xl border border-[#2c3a57] bg-[#111c31] px-5 text-base font-extrabold text-white/60">
+          {m.bid}
+        </button>
       </div>
     )
   }

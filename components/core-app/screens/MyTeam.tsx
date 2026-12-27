@@ -1,5 +1,6 @@
 'use client'
 
+import { getIntlLocale } from '@/lib/i18n/constants'
 import { formatFaab } from '@/lib/waiver-wire/faabBudgetLimit'
 import { ComparisonArrival } from '../ComparisonArrival'
 import type { ComparisonIntent } from '@/lib/core-app/comparisonMove'
@@ -1311,7 +1312,7 @@ function useLocalWhen(iso: string | null, language?: string | null): string | nu
     if (!iso) return setText(null)
     try {
       /* In the page's language (it read "Sun 12:00 PM" on the Spanish page); the reader's own zone. */
-      setText(new Intl.DateTimeFormat(language || undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)))
+      setText(new Intl.DateTimeFormat(getIntlLocale(language), { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)))
     } catch {
       setText(null)
     }

@@ -388,6 +388,7 @@ export async function syncRollingInsightsInjuriesToDb(opts?: {
         where: { sport_externalId_source: { sport, externalId: row.externalId, source: RI_SOURCE } },
         update: data,
         create: { sport, externalId: row.externalId, source: RI_SOURCE, ...data },
+        select: { id: true },
       })
       result.written += 1
     } catch (e) {

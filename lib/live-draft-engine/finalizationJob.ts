@@ -7,8 +7,10 @@ import { CURRENT_DRAFT_SESSION_ORDER } from '@/lib/draft-room/currentDraftSessio
 import { DraftBlocker, nativeBoard, validateFinalBoard } from './validateFinalBoard'
 
 export async function enqueueFinalization(tx: Prisma.TransactionClient, leagueId: string, sessionId: string) {
+  // Due by the app's own clock, which is what `claimFinalization` compares it with. An auction relied on the
+  // column's default instead, so a run whose clock is not the database's never started the season.
   await tx.draftFinalization.upsert({
-    where: { sessionId }, create: { sessionId, leagueId }, update: {},
+    where: { sessionId }, create: { sessionId, leagueId, nextAttempt: new Date() }, update: {},
   })
 }
 

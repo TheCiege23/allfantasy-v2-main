@@ -1,5 +1,6 @@
 'use client'
 
+import { getIntlLocale } from '@/lib/i18n/constants'
 import { useEffect, useState } from 'react'
 import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
 import { messagesFor, defineMessages } from '@/lib/i18n/messages'
@@ -48,7 +49,7 @@ export function OffseasonCalendar({ leagueId }: { leagueId: string }) {
   }, [leagueId])
 
   if (!view) return null
-  const when = (at: string) => new Date(at).toLocaleDateString(language || 'en', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' })
+  const when = (at: string) => new Date(at).toLocaleDateString(getIntlLocale(language), { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' })
   return (
     <section id="ch-offseason-calendar" className="af-tw af-tw-panel" data-testid="offseason-calendar">
       <h2>{m.title(view.season)}</h2>

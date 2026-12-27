@@ -188,7 +188,7 @@ export function LegacyImportSettingsSection() {
               {tInterpolate("settings.legacy.lastUpdated", {
                 /* When THIS screen last checked, so the device's own clock. formatInTimezone showed US
                    Eastern: it was given no zone, and it knows only North American ones. */
-                time: new Intl.DateTimeFormat(language === "es" ? "es-MX" : "en-US", {
+                time: new Intl.DateTimeFormat(language === "es" ? "es-US" : "en-US", {
                   dateStyle: "short",
                   timeStyle: "short",
                 }).format(lastUpdatedAt),

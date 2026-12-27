@@ -141,7 +141,7 @@ export function sideGameCopy(language: string | null | undefined): SurvivorSideG
   return messagesFor(survivorSideGameCopy, String(language ?? '').toLowerCase().startsWith('es') ? 'es' : 'en')
 }
 
-/** "Wed 9:00 PM ET" / "mié 21:00 ET". */
+/** "Wed 9:00 PM ET" / "mié, 9:00 p.m. ET". */
 export function easternWhen(at: Date, language: string | null | undefined): string {
   const es = String(language ?? '').toLowerCase().startsWith('es')
   const text = new Intl.DateTimeFormat(es ? 'es-US' : 'en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(at)

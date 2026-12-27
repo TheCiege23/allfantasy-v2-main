@@ -7,6 +7,7 @@
  * wait for the first notice, then say which team each LeagueSafe payer is. From there a payer who has
  * paid in full has their team(s) marked paid in the dues tracker. LeagueSafe keeps the money.
  */
+import { readerLocale } from '@/lib/i18n/appLocale'
 import { useCallback, useEffect, useState } from 'react'
 import { useLanguage } from '@/components/i18n/LanguageProviderClient'
 
@@ -151,7 +152,7 @@ export function LeagueSafeConnectCard({ leagueId, onTrackerChanged }: { leagueId
             <p className="text-[12px] font-semibold text-white/80">{t('ls.step3')}</p>
             <p className={`text-[12px] ${connected ? 'text-emerald-300' : 'text-white/55'}`} role="status" data-testid="leaguesafe-status">
               {connected
-                ? t('ls.connected').replace('{{date}}', connection.lastEmailAt ? new Date(connection.lastEmailAt).toLocaleDateString() : '—')
+                ? t('ls.connected').replace('{{date}}', connection.lastEmailAt ? new Date(connection.lastEmailAt).toLocaleDateString(readerLocale()) : '—')
                 : t('ls.waiting')}
             </p>
           </div>

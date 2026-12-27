@@ -1,5 +1,6 @@
 "use client"
 
+import { getIntlLocale } from "@/lib/i18n/constants"
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { ArrowRight, Check, Plus, Share2, Trophy, Users } from "lucide-react"
@@ -126,7 +127,7 @@ export default function BracketExperienceHub({ language, season: seasonOverride,
         points: (round) => points.find((item) => item.round === round)?.points ?? null,
         sideLabel: sideName,
       })
-  const opensLabel = (t: HubTournamentProp) => `${copy.opens} ${new Intl.DateTimeFormat(language, { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(t.opensAt))}`
+  const opensLabel = (t: HubTournamentProp) => `${copy.opens} ${new Intl.DateTimeFormat(getIntlLocale(language), { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(t.opensAt))}`
   const standings = (limit?: number) => <>
     {(limit ? ranked.slice(0, limit) : ranked).map((row) => <div className="af-bx-leader" key={row.id}>
       <span className="af-bx-rank">{row.rank ?? "—"}</span><strong>{row.name}<small>{row.potentialTotal ?? 0} {copy.potential}</small></strong><span className="af-bx-points">{row.totalScore ?? 0}<small>{copy.earned}</small></span>

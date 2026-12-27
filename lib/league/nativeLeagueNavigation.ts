@@ -2,7 +2,8 @@ import type { UserLeague } from '@/app/dashboard/types'
 import type { LeagueStageInput } from '@/lib/league-stage/leagueStage'
 import { resolveLeagueHomeHrefFromListRow } from '@/lib/dashboard/league-list-destination'
 import { leagueSwitchHref } from '@/lib/league/leagueSwitchHref'
-import { isOfficialOnAllFantasy } from '@/lib/league/switching/switchingLeague'
+import { isNativePlatform } from '@/lib/league/isNativeLeague'
+import { isOfficialOnAllFantasy, runsOnAllFantasy } from '@/lib/league/switching/switchingLeague'
 
 export type WorkspaceTab = { id: string; label: string }
 type WorkspaceNavItem = WorkspaceTab & { icon: string }
@@ -20,23 +21,53 @@ const record = (value: unknown): Record<string, unknown> =>
 const fantraxTime = (value: unknown): number =>
   typeof value === 'string' ? Date.parse(value.replace(/\.\d+(?=[+-])/, '').replace(/([+-]\d{2})(\d{2})$/, '$1:$2')) : Number.NaN
 
+/** Fantrax's first playoff period, or 0. College football refreshes its answer in `fantrax_playoffs`; the rest keep the import's. */
+function fantraxPlayoffPeriod(settings: Record<string, unknown>): number {
+  const refreshed = record(settings.fantrax_playoffs)
+  if (refreshed.used === false) return 0
+  return Number(refreshed.firstPlayoffPeriod ?? record(settings.fantrax_settings).firstPlayoffPeriod)
+}
+
 /** The week (Fantrax: scoring period) the host's own settings say the playoffs start, or null. See `reachedHostPlayoffs`. */
 function hostPlayoffWeek(platform: string, settings: Record<string, unknown>): number | null {
   const regularSeason = Number(settings.regular_season_length)
-  const start = platform === 'fantrax' ? Number(record(settings.fantrax_settings).firstPlayoffPeriod)
-    : platform !== 'espn' ? Number(settings.playoff_start_week)
-      : Number(settings.playoff_team_count) > 0 && regularSeason > 0 ? regularSeason + 1 : 0
+  // MFL usually leaves the team count out, so only a stated 0 means no playoffs there.
+  const hasPlayoffs = platform === 'mfl' ? settings.playoff_team_count !== 0 : Number(settings.playoff_team_count) > 0
+  const start = platform === 'fantrax' ? fantraxPlayoffPeriod(settings)
+    : platform !== 'espn' && platform !== 'mfl' ? Number(settings.playoff_start_week)
+      : hasPlayoffs && regularSeason > 0 ? regularSeason + 1 : 0
   return start > 0 ? start : null
 }
 
+/** The only imports that write the `playoffStartWeek` column. On every other one it is the default, 14. */
+const WRITES_PLAYOFF_WEEK = new Set(['sleeper', 'yahoo'])
+
 /**
- * The playoff week to print for an imported ESPN or Fantrax league: the host's own, or null when it has no playoffs or
- * never said. `undefined` for every other league, whose `playoffStartWeek` column is real.
+ * The playoff week of an imported league whose host does not write the column (ESPN, Fantrax, MFL, Fleaflicker): the
+ * host's own, or null when it has no playoffs or never said. `undefined` for every other league, whose column is real.
  */
 export function importedPlayoffStartWeek(league: { platform?: string | null; settings?: unknown }): number | null | undefined {
   const platform = String(league.platform ?? '').trim().toLowerCase()
-  if ((platform !== 'espn' && platform !== 'fantrax') || isOfficialOnAllFantasy(league.settings)) return undefined
+  if (isNativePlatform(platform) || WRITES_PLAYOFF_WEEK.has(platform) || isOfficialOnAllFantasy(league.settings)) return undefined
   return hostPlayoffWeek(platform, record(league.settings))
+}
+
+/**
+ * The two numbers behind the header's "Week 9 of 17" and its playoff marker.
+ *
+ * A league AllFantasy runs has a real season row. An import's row is not one: `totalWeeks` there is the length of the
+ * REGULAR season (often a default 13, or 1 with no playoffs) and its playoff week can be a default 14. Read as facts,
+ * they printed "Week 16 of 13" and dropped the marker (2026-12-27). So an import takes the playoff week its host sent and
+ * has no total: nothing stores the week its playoffs end.
+ */
+export function seasonRaceWeeks(
+  league: { platform?: string | null; settings?: unknown },
+  season: { totalWeeks?: number | null; playoffStartWeek?: number | null } | null | undefined,
+  chosenPlayoffWeek: number | null,
+): { totalWeeks: number | null; playoffStartWeek: number | null } {
+  if (runsOnAllFantasy(league)) return { totalWeeks: season?.totalWeeks ?? null, playoffStartWeek: season?.playoffStartWeek ?? chosenPlayoffWeek }
+  const own = importedPlayoffStartWeek(league)
+  return { totalWeeks: null, playoffStartWeek: own !== undefined ? own : chosenPlayoffWeek }
 }
 
 /**
@@ -48,8 +79,10 @@ export function importedPlayoffStartWeek(league: { platform?: string | null; set
  *   Fantrax  the period the playoffs start, by that period's own date when it is stored. The stored current week stops
  *            moving whenever Fantrax refuses our reads, as it did for every league from 2026-12-15.
  *
- * The `playoffStartWeek` column is NOT used: it defaults to 14, so every ESPN and Fantrax league holds a 14 that nobody
- * chose.
+ * MFL never says which week it is on, so its playoffs cannot be placed here.
+ *
+ * The `playoffStartWeek` column is NOT used: it defaults to 14, so an import that does not write it holds a 14 that
+ * nobody chose.
  */
 function reachedHostPlayoffs(platform: string, rawSettings: unknown, now: number): boolean {
   const settings = record(rawSettings)

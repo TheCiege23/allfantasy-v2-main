@@ -4,15 +4,16 @@ import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import type { ToolSlug } from '@/lib/seo-landing/config'
 import { TOOL_CONFIG } from '@/lib/seo-landing/config'
+import { toolLandingText } from '@/lib/seo-landing/toolLandingCopy'
 
 interface RelatedToolsSectionProps {
   slugs: ToolSlug[]
   title?: string
-  /** Names to show instead of the tools' English headlines. */
-  names?: Partial<Record<ToolSlug, string>>
+  /** The language of the page this sits on. English when the page has no translation. */
+  language?: string
 }
 
-export function RelatedToolsSection({ slugs, title = 'Related tools', names }: RelatedToolsSectionProps) {
+export function RelatedToolsSection({ slugs, title = 'Related tools', language = 'en' }: RelatedToolsSectionProps) {
   const tools = slugs
     .slice(0, 6)
     .map((slug) => TOOL_CONFIG[slug])
@@ -42,7 +43,7 @@ export function RelatedToolsSection({ slugs, title = 'Related tools', names }: R
               }}
               data-testid={`tool-landing-related-link-${tool.slug}`}
             >
-              <span className="font-medium">{names?.[tool.slug] ?? tool.headline}</span>
+              <span className="font-medium">{toolLandingText(tool, language).headline}</span>
               <ArrowRight className="h-4 w-4 shrink-0" style={{ color: 'var(--muted)' }} />
             </Link>
           </li>

@@ -51,7 +51,7 @@ export const OUTLOOK_TOPICS = {
     },
     es: {
       title: 'Ligas que te necesitan',
-      body: 'Una liga aparece por un draft en vivo (o aún no celebrado), puestos titulares vacíos, titulares descartados, en descanso o en duda, posiciones sin un suplente sano, o jugadores clave (valor 1.500+) que bajaron un 15% o más. Los problemas mayores van primero; las favoritas cuentan ×1,5, las ligas de pago ×1,3 y las que administras ×1,1. La importancia solo reordena: nunca añade una liga.',
+      body: 'Una liga aparece por un draft en vivo (o aún no celebrado), puestos titulares vacíos, titulares descartados, en descanso o en duda, posiciones sin un suplente sano, o jugadores clave (valor 1,500+) que bajaron un 15% o más. Los problemas mayores van primero; las favoritas cuentan ×1,5, las ligas de pago ×1,3 y las que administras ×1,1. La importancia solo reordena: nunca añade una liga.',
     },
   },
   ppr: {
@@ -62,7 +62,7 @@ export const OUTLOOK_TOPICS = {
     es: {
       title: 'Formato de puntuación',
       // The bucket names from the one scoring-format table, as the board's bars print them (ruling §9).
-      body: `Se lee de los puntos por recepción de cada liga: menos de 0,25 es ${scoringEs.standard}, menos de 0,75 es ${scoringEs.halfPpr} y cualquier valor mayor es PPR. «Rulebook not stored» significa que no tenemos ese ajuste de puntos por recepción para esa liga.`,
+      body: `Se lee de los puntos por recepción de cada liga: menos de 0.25 es ${scoringEs.standard}, menos de 0.75 es ${scoringEs.halfPpr} y cualquier valor mayor es PPR. «Rulebook not stored» significa que no tenemos ese ajuste de puntos por recepción para esa liga.`,
     },
   },
   diversification: {
@@ -112,7 +112,7 @@ export const OUTLOOK_TOPICS = {
     },
     es: {
       title: 'Partido decisivo',
-      body: 'Tu próximo partido sin jugar, simulado 2.000 veces como victoria y 2.000 como derrota. La diferencia entre ambas probabilidades de playoffs, en puntos porcentuales, es lo que está en juego; la cifra «±» de la lista de todas las ligas es la mitad.',
+      body: 'Tu próximo partido sin jugar, simulado 2,000 veces como victoria y 2,000 como derrota. La diferencia entre ambas probabilidades de playoffs, en puntos porcentuales, es lo que está en juego; la cifra «±» de la lista de todas las ligas es la mitad.',
     },
   },
   clinchHelp: {
@@ -122,7 +122,7 @@ export const OUTLOOK_TOPICS = {
     },
     es: {
       title: 'La ayuda que necesitas',
-      body: 'En las 2.000 simulaciones en que pierdes, comparamos tus probabilidades cuando cada rival se queda fuera de playoffs con tus probabilidades en general. Solo se nombra a un rival si su eliminación sube tus probabilidades 4 puntos o más en al menos 200 simulaciones, y como máximo se nombran dos.',
+      body: 'En las 2,000 simulaciones en que pierdes, comparamos tus probabilidades cuando cada rival se queda fuera de playoffs con tus probabilidades en general. Solo se nombra a un rival si su eliminación sube tus probabilidades 4 puntos o más en al menos 200 simulaciones, y como máximo se nombran dos.',
     },
   },
   outlookPlayoffOdds: {
@@ -132,7 +132,7 @@ export const OUTLOOK_TOPICS = {
     },
     es: {
       title: 'Probabilidad de playoffs',
-      body: 'La proporción de temporadas simuladas (hasta 10.000 por liga) en las que terminas dentro de playoffs. El rango pequeño va del percentil 10 al 90 al volver a sortear el promedio de anotación de cada equipo. Verde es 75% o más, ámbar 25–74% y rojo menos de 25%.',
+      body: 'La proporción de temporadas simuladas (hasta 10,000 por liga) en las que terminas dentro de playoffs. El rango pequeño va del percentil 10 al 90 al volver a sortear el promedio de anotación de cada equipo. Verde es 75% o más, ámbar 25–74% y rojo menos de 25%.',
     },
   },
   strengthOfSchedule: {
@@ -162,7 +162,7 @@ export const OUTLOOK_TOPICS = {
     },
     es: {
       title: 'Puntos de playoffs',
-      body: 'Cuántos puntos porcentuales suma un movimiento a tu probabilidad de playoffs: la temporada se simula 2.000 veces con el movimiento y 2.000 sin él, desde el mismo punto de partida. Un movimiento debe valer al menos 1 punto de alineación por semana para aparecer, y se muestran como máximo dos fichajes.',
+      body: 'Cuántos puntos porcentuales suma un movimiento a tu probabilidad de playoffs: la temporada se simula 2,000 veces con el movimiento y 2,000 sin él, desde el mismo punto de partida. Un movimiento debe valer al menos 1 punto de alineación por semana para aparecer, y se muestran como máximo dos fichajes.',
     },
   },
   whatDecidesIt: {

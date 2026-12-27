@@ -23,7 +23,7 @@ const messages = defineMessages({
     note: 'This preview cannot change rules, scores or lineups.',
   },
   es: {
-    locale: 'es-ES', title: 'Comparar reglas de puntuación',
+    locale: 'es-US', title: 'Comparar reglas de puntuación',
     body: 'Los puntos de los partidos difieren de la configuración de la liga. Prueba otras cantidades para ver el efecto solo de estas reglas.',
     rule: 'Categoría', active: 'Partidos', setup: 'Ajustes', count: 'Cant.', unit: 'Puntos por unidad',
     entry: name => `Cantidad de ejemplo para ${name}`,

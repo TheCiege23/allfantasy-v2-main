@@ -7,7 +7,7 @@ import { draftScreensMessages } from '@/lib/core-app/messages/draftScreens';
 import { InfoTip } from '../InfoTip';
 import { refreshHistoricalResults } from '@/lib/draft-archive/historyActions';
 
-const DATE_LOCALE: Record<string, string> = { en: 'en-US', es: 'es' };
+const DATE_LOCALE: Record<string, string> = { en: 'en-US', es: 'es-US' };
 
 /** "Nov 1, 2026, 8:01 AM" in the reader's language and zone — never the raw ISO instant. */
 export function readableWhen(iso: string, language: string): string {

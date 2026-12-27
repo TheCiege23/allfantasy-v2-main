@@ -148,6 +148,18 @@ describe('league AF boards share one season read', () => {
     expect([...weeks.get('ppr')!].map(([id, player]) => [id, player.points])).toEqual(whole.map((row) => [row.rosterPlayerId, row.weekly]))
   })
 
+  it('college basketball: one season read for two leagues, each still scored by its own rules', async () => {
+    findLeague.mockImplementation(async ({ where }: { where: { id: string } }) => ({
+      ...league(where.id, 1), sport: 'NCAAB', settings: { sportConfig: { categoryPoints: { reb: where.id === 'boards' ? 2 : 0 } } },
+    }))
+    findSnapshots.mockResolvedValue([{ playerId: 'c', playerName: 'Center', position: 'C', adjustmentFactors: { sourceSeason: 2026, perGameRates: { points: 20, rebounds: 10 } } }])
+    const perGame = async (leagueId: string) => (await loadLeaguePlayerMetrics({ leagueId, week: null, includeTradeValues: false }))?.rows.map((r) => r.perGame)
+    expect(await perGame('points')).toEqual([20])
+    expect(await perGame('boards')).toEqual([40])
+    expect(await perGame('points')).toEqual([20])
+    expect(findSnapshots).toHaveBeenCalledTimes(1)
+  })
+
   it('reads per league when the cache is off — the control for the test above', async () => {
     setSharedReadCacheForTests(false)
     await loadLeaguePlayerMetrics({ leagueId: 'ppr', week: 11, includeTradeValues: false })

@@ -54,7 +54,7 @@ function scheduleInSpanish(body: string): string | null {
   if (waiting) return `El sorteo del draft de novatos ${waiting[1]} está pendiente de una nueva hora. Sala del sorteo: ${waiting[2]}`
   const set = /^The (\d+) rookie draft lottery is scheduled for (\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC\. .*lottery room: (\S+)$/.exec(body)
   if (!set) return null
-  const day = new Date(`${set[2]}T12:00:00Z`).toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+  const day = new Date(`${set[2]}T12:00:00Z`).toLocaleDateString('es-US', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
   return `El sorteo del draft de novatos ${set[1]} es el ${day} a las ${set[3]} UTC. Mira tu hora local, tus bolas y tus probabilidades en la sala del sorteo: ${set[4]}`
 }
 

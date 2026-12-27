@@ -320,7 +320,7 @@ export const commissionerScreensMessages = defineMessages({
     autopilotKeeperDeadline: 'Fecha límite de keepers',
     autopilotStillToSubmit: (n) => `${n} sin enviar`,
     autopilotManagers: (n) => `${n} mánagers`,
-    autopilotLastReminder: (lastSent) => ` · último recordatorio ${new Date(lastSent).toLocaleString('es')}`,
+    autopilotLastReminder: (lastSent) => ` · último recordatorio ${new Date(lastSent).toLocaleString('es-US')}`,
     autopilotRemindNow: 'Recordar ahora',
     autopilotYourDeadlines: 'Tus fechas límite',
     autopilotYourDeadlinesDesc:

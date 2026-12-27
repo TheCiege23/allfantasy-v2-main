@@ -15,7 +15,7 @@ export function WeekDateRange() {
   useEffect(() => {
     const update = () => {
       const { start, end } = localWeekRange(new Date())
-      const format = new Intl.DateTimeFormat(coreLocale(language).code, { month: 'short', day: 'numeric', year: 'numeric' })
+      const format = new Intl.DateTimeFormat(coreLocale(language).intlLocale, { month: 'short', day: 'numeric', year: 'numeric' })
       setRange({ label: format.formatRange(start, end), timezone: format.resolvedOptions().timeZone })
     }
     update()

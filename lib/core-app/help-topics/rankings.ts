@@ -104,7 +104,7 @@ export const RANKINGS_TOPICS = {
     },
     es: {
       title: 'Probabilidad de playoffs',
-      body: '“Gana N / pierde N más” es seguro según la propia aritmética de esta tabla. Los porcentajes vienen de Season Outlook, que simula el resto de la temporada hasta 10.000 veces.',
+      body: '“Gana N / pierde N más” es seguro según la propia aritmética de esta tabla. Los porcentajes vienen de Season Outlook, que simula el resto de la temporada hasta 10,000 veces.',
     },
   },
   standingsColumns: {

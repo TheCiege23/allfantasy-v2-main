@@ -1,5 +1,6 @@
 'use client'
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import { TeamCoOwnerPanel } from './settings/TeamCoOwnerPanel'
 
 import {
@@ -1115,7 +1116,7 @@ function DraftSubPanel({
 }) {
   const { t } = useLanguage()
   const status = String(bundle.status ?? '—')
-  const start = draftDateIso ? new Date(draftDateIso).toLocaleString() : '—'
+  const start = draftDateIso ? new Date(draftDateIso).toLocaleString(readerLocale()) : '—'
   return (
     <div className="space-y-3">
       <Row label={t('lsPanel.draft.draftId')} value={draftId ?? '—'} />

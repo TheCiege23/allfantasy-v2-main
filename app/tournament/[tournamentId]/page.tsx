@@ -1,5 +1,6 @@
 'use client'
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -274,7 +275,7 @@ export default function TournamentHomePage() {
         <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-[12px] text-amber-50">
           {tInterpolate('tournament.hub.draftSoon', {
             league: tlFromCtx?.name ?? t('tournament.hub.draftSoonYourLeague'),
-            when: state.nextDraftAt.toLocaleString(),
+            when: state.nextDraftAt.toLocaleString(readerLocale()),
           })}
           <Link href={`${base}/drafts`} className="ml-2 font-bold underline">
             {t('tournament.hub.draftsLink')}
@@ -588,7 +589,7 @@ export default function TournamentHomePage() {
           }
           conferenceName={conference?.name ?? t('tournament.advancement.conferenceFallback')}
           newLeagueName={tlFromCtx.name}
-          draftAt={tlFromCtx.draftScheduledAt ? new Date(tlFromCtx.draftScheduledAt).toLocaleString() : null}
+          draftAt={tlFromCtx.draftScheduledAt ? new Date(tlFromCtx.draftScheduledAt).toLocaleString(readerLocale()) : null}
           basePath={base}
           onDismiss={state.markAdvancementSeen}
         />

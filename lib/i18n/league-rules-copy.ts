@@ -700,7 +700,7 @@ export const leagueRulesCopyEs: Record<string, string> = {
   'leagueRules.scoring.categories.one': 'Cuenta {{n}} categoría: {{list}}.',
   'leagueRules.scoring.categories.other': 'Cuentan {{n}} categorías: {{list}}.',
   'leagueRules.scoring.ppr.full': 'PPR completo: cada recepción vale 1 punto.',
-  'leagueRules.scoring.ppr.half': 'Medio PPR: cada recepción vale 0,5 puntos.',
+  'leagueRules.scoring.ppr.half': 'Medio PPR: cada recepción vale 0.5 puntos.',
   'leagueRules.scoring.ppr.none': 'Puntuación estándar: una recepción no vale puntos por sí sola.',
   'leagueRules.scoring.ppr.custom': 'Cada recepción vale {{pts}} puntos.',
   'leagueRules.scoring.keyValues': 'Valores clave: {{list}}.',

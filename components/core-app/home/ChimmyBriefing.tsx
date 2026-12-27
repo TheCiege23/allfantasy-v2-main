@@ -27,7 +27,7 @@ const copy = defineMessages({
     cover: (player) => `Busca un agente libre para sustituir a ${player}`,
     odds: (pct, week) => `El modelo de la semana ${week} estima un ${pct}% de probabilidad de ganar el título`,
     rank: (rank, teams, record) => `Puesto ${rank} de ${teams} (${record}) · Consulta tu camino a playoffs`,
-    locale: 'es',
+    locale: 'es-US',
   },
 })
 
@@ -91,7 +91,7 @@ export async function WaiverNote({ loads, names, language, now }: Props) {
         baseHref={href}
         injuredId={lead.injuredId}
         auto
-        es={m.locale === 'es'}
+        es={m.locale !== 'en'}
         compact
       />
     </div>

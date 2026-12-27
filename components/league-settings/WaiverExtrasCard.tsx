@@ -62,7 +62,7 @@ export function WaiverExtrasCard({
       <div className="flex items-center justify-between gap-3">
         <h4 className="text-[12px] font-bold uppercase tracking-wide text-amber-200">Waiver extras · AF Commissioner</h4>
         {locked ? (
-          <a href={upgradePathForPlan('af_commissioner', { feature: 'waiver_extras' })} className="text-[12px] font-bold text-amber-200 underline" data-testid="waiver-extras-upgrade">
+          <a href={upgradePathForPlan('af_commissioner', { feature: 'waiver_extras' })} className="inline-flex min-h-11 items-center text-[12px] font-bold text-amber-200 underline" data-testid="waiver-extras-upgrade">
             Upgrade
           </a>
         ) : null}

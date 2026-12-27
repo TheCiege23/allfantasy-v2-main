@@ -98,6 +98,22 @@ def crack():
     return highpass(rng.standard_normal(len(t)), 1700) * np.exp(-t * 210) * 1.1 + sum(np.sin(2 * np.pi * f * t) * np.exp(-t * d) * a for f, d, a in ((410, 34, 0.55), (930, 46, 0.7), (1730, 70, 0.45), (2900, 110, 0.25)))
 
 
+def whistle(seconds):
+    """The referee: a high note with the pea rattling in it."""
+    t = t_(seconds)
+    pea = 0.62 + 0.38 * np.sign(np.sin(2 * np.pi * 34 * t))
+    note = np.sin(2 * np.pi * 2560 * t + 1.6 * np.sin(2 * np.pi * 34 * t)) + 0.4 * np.sin(2 * np.pi * 2710 * t)
+    return (note + 0.25 * highpass(lowpass(rng.standard_normal(len(t)), 5200), 2200)) * lowpass(pea, 300) * np.minimum(1, t / 0.015) * np.minimum(1, (seconds - t) / 0.05)
+
+
+def thunder(seconds):
+    """A strike close by: one crack, then the roll going away."""
+    t = t_(seconds)
+    noise = rng.standard_normal(len(t))
+    roll = lowpass(noise, 150) * (0.65 + 0.35 * np.sin(2 * np.pi * 2.3 * t + 1)) * np.exp(-t * 1.7) * 5
+    return (highpass(noise, 1500) * np.exp(-t * 26) * 0.7 + lowpass(noise, 600) * np.exp(-t * 7) * 1.6 + roll) * np.minimum(1, (seconds - t) / 0.3)
+
+
 def firework(seconds=1.1):
     """A shell over the park: the thump, then the crackle coming down."""
     t = t_(seconds)
@@ -109,11 +125,11 @@ def firework(seconds=1.1):
 def drums(kind, start, end, step, gain):
     """Each sport has its own beat. Sixteenths: k is the low drum, c the hands, s a shaker, l a log."""
     beat = {
-        "football": "k.sskk.ck.ssk.cs",
         "hockey": "k.s.c.s.k.k.c.s.",
         "soccer": "k.sl.lk.l.sk.ls.",
         "basketball": "k.ssc.sk.sk.c.sk",
         "baseball": "k..sc.skk..sc.ss",
+        "football": "k.scs.k.k.scs.cc",
     }[kind]
     for i in range(int((end - start) / step)):
         at, hit = start + i * step, beat[i % 16]
@@ -129,11 +145,6 @@ def drums(kind, start, end, step, gain):
 
 # The four chords of each sport film, one a scene, and the scale its six picks climb.
 SPORTS = {
-    "football": {
-        "chords": (["A1", "E2", "A2", "C#3"], ["F#1", "C#2", "F#2", "A2"], ["D2", "A2", "D3", "F#3"], ["A1", "E2", "A2", "C#3", "E3"]),
-        "hits": (["A2", "E3", "A3", "C#4"], ["E3", "B3", "E4", "G#4"], ["A2", "E3", "A3", "C#4", "E4", "A4"]),
-        "climb": ["A4", "B4", "C#5", "E5", "F#5", "A5"], "step": 0.118,
-    },
     "hockey": {
         "chords": (["D2", "A2", "D3", "F#3"], ["B1", "F#2", "B2", "D3"], ["G1", "D2", "G2", "B2"], ["D2", "A2", "D3", "F#3", "A3"]),
         "hits": (["D3", "A3", "D4", "F#4"], ["A2", "E3", "A3", "C#4"], ["D3", "A3", "D4", "F#4", "A4"]),
@@ -153,6 +164,11 @@ SPORTS = {
         "chords": (["C2", "G2", "C3", "E3"], ["A1", "E2", "A2", "C3"], ["F1", "C2", "F2", "A2"], ["C2", "G2", "C3", "E3", "G3"]),
         "hits": (["C3", "G3", "C4", "E4"], ["G2", "D3", "G3", "B3"], ["C3", "G3", "C4", "E4", "G4"]),
         "climb": ["C5", "D5", "E5", "G5", "A5", "C6"], "step": 0.124,
+    },
+    "football": {
+        "chords": (["A#1", "F2", "A#2", "D3"], ["G1", "D2", "G2", "A#2"], ["D#2", "A#2", "D#3", "G3"], ["A#1", "F2", "A#2", "D3", "F3"]),
+        "hits": (["A#2", "F3", "A#3", "D4"], ["F2", "C3", "F3", "A3"], ["A#2", "F3", "A#3", "D4", "F4"]),
+        "climb": ["A#4", "C5", "D5", "F5", "G5", "A#5"], "step": 0.118,
     },
 }
 
@@ -185,14 +201,7 @@ if sport in SPORTS:
     m.add(shot, log_drum(118, 1.3), 0.8, 0, 0.3)
     m.add(shot, clap(1.2), 0.45, 0, 0.3)
     m.add(shot + 0.05, sweep(hit - shot - 0.05), 0.3, 0.2, 0.3)
-    if sport == "football":
-        m.add(shot, drum(1.1), 0.9, 0, 0.2)
-        for side in (-0.6, 0.6):
-            m.add(hit + 0.05, fire(1.5), 0.34, side, 0.3)
-        # The band behind the end zone.
-        for i, (chord, long) in enumerate(((["E3", "A3", "C#4"], 0.24), (["E3", "A3", "C#4"], 0.24), (["A3", "C#4", "E4"], 0.24), (["C#4", "E4", "A4"], 0.9))):
-            m.add(hit + 0.6 + i * 0.236, brass(chord, long), 0.4, -0.2, 0.5)
-    elif sport == "hockey":
+    if sport == "hockey":
         m.add(hit, goal_horn(1.7), 0.42, 0, 0.5)
         for i, chord in enumerate((["D4", "F#4"], ["D4", "F#4"], ["G4", "B4"], ["A4", "D5"])):
             m.add(hit + 0.62 + i * 0.224, organ(chord, 0.19 if i < 3 else 0.7), 0.24, 0.3, 0.6)
@@ -204,6 +213,12 @@ if sport in SPORTS:
             m.add(hit + wait, firework(), 0.4, side, 0.4)
         for i, chord in enumerate((["C4", "E4"], ["F4", "A4"], ["E4", "G4"], ["G4", "C5"])):
             m.add(hit + 0.66 + i * 0.248, organ(chord, 0.2 if i < 3 else 0.62), 0.24, 0.3, 0.6)
+    elif sport == "football":
+        m.add(shot, lowpass(rng.standard_normal(int(0.16 * SR)), 900) * np.exp(-t_(0.16) * 34), 1.1, 0, 0.3)
+        for wait, long in ((0.16, 0.16), (0.4, 0.42)):
+            m.add(hit + wait, whistle(long), 0.1, 0.35, 0.35)
+        for i, chord in enumerate((["F3", "A#3"], ["F3", "A#3"], ["A#3", "D#4"], ["A#3", "D4", "F4"])):
+            m.add(hit + 0.94 + i * 0.236, brass(chord, 0.2 if i < 3 else 0.7), 0.36, 0.2, 0.5)
     else:
         m.add(hit + 0.02, highpass(lowpass(rng.standard_normal(int(0.34 * SR)), 7500), 2200) * np.sin(np.pi * t_(0.34) / 0.34) ** 1.4, 0.7, 0, 0.35)
     m.add(hit, drum(1.25), 0.95, 0, 0.45)
@@ -216,6 +231,53 @@ if sport in SPORTS:
     m.add(title + 0.36, drum(), 0.75, 0, 0.4)
     chord_run(m, title + 0.5, song["climb"], 0.12, 0.09)
     drums(sport, title + 0.36 + 4 * step, cut["end"] - 0.7, step, 0.32)
+elif film in ("c2c", "idp"):
+    c2c = film == "c2c"
+    beds([(scene, chord, bright) for scene, chord, bright in zip(("welcome", "two", "three", "title"), (
+        (["F2", "C3", "F3", "A3"], ["D2", "A2", "D3", "F3"], ["A#1", "F2", "A#2", "D3"], ["F2", "C3", "F3", "A3", "C4"]) if c2c else
+        (["E2", "B2", "E3", "G3"], ["C2", "G2", "C3", "E3"], ["A1", "E2", "A2", "C3"], ["E2", "B2", "E3", "G3", "B3"])), (1000, 1050, 1200, 1700))], 0.38)
+    hits = (["F2", "C3", "F3", "A3"], ["A#2", "F3", "A#3", "D4"], ["F3", "C4", "F4", "A4"]) if c2c else (["E2", "B2", "E3", "G3"], ["A2", "E3", "A3", "C4"], ["E3", "B3", "E4", "G4"])
+    climb = ["F4", "G4", "A4", "C5", "D5", "F5"] if c2c else ["E4", "G4", "A4", "B4", "D5", "E5"]
+    two, three, title, step = cut["two"], cut["three"], cut["title"], 0.122
+    # 1. Lightning, and the king is standing in it.
+    m.add(cut["strike"] - 0.45, sweep(0.45), 0.3, 0.3, 0.4)
+    m.add(cut["strike"], thunder(2.4), 0.8, 0.25, 0.5)
+    m.add(cut["strike"], drum(1.3), 0.95, 0, 0.45)
+    m.add(cut["strike"], brass(hits[0], 1.5), 0.8, 0, 0.45)
+    m.add(cut["strike"] + 0.28, drum(), 0.7, 0, 0.4)
+    drums("football", 1.24, two - 0.1, step, 0.36)
+    # 2. College and pro in turn, one step higher each time; or a tackle, a sack and an interception.
+    drums("football", two + 0.06, two + cut["card"] + 5 * cut["each"], step, 0.28)
+    for i, note in enumerate(climb):
+        at = two + cut["card"] + i * cut["each"]
+        if not c2c and i % 2:
+            continue
+        m.add(at, drum(0.7 if c2c else 1.0), 0.6, 0, 0.3)
+        m.add(at, clap(0.9), 0.34, -0.4 if c2c and i % 2 == 0 else 0.4, 0.3)
+        m.add(at, bell(note), 0.17, -0.5 if c2c and i % 2 == 0 else 0.5, 0.6)
+    m.add(two + 2.0, brass(hits[0], 1.1), 0.62, 0, 0.45)
+    # 3. The strike that turns the card, or brings the third line of the defense.
+    turn = three + cut["turn"]
+    m.add(three + 0.1, sweep(cut["turn"] - 0.1), 0.34, 0, 0.4)
+    m.add(turn, thunder(1.9), 0.75, -0.2, 0.5)
+    m.add(turn, drum(1.3), 0.95, 0, 0.45)
+    m.add(turn, brass(hits[1], 1.5), 0.85, 0, 0.45)
+    chord_run(m, turn + 0.08, climb[1:], 0.14, 0.08)
+    drums("football", turn + 3 * step, title - 0.1, step, 0.34)
+    # 4. The king again.
+    m.add(title + 0.12, thunder(2.6), 0.7, 0.2, 0.5)
+    m.add(title + 0.12, drum(1.3), 0.95, 0, 0.5)
+    m.add(title + 0.12, brass(hits[2], 2.4), 0.92, 0, 0.5)
+    m.add(title + 0.36, drum(), 0.75, 0, 0.4)
+    chord_run(m, title + 0.5, climb, 0.12, 0.09)
+    drums("football", title + 0.36 + 4 * step, cut["end"] - 0.7, step, 0.3)
+elif film in ("c2c-tile", "idp-tile"):
+    root = ["F2", "C3", "F3", "A3"] if film == "c2c-tile" else ["E2", "B2", "E3", "G3"]
+    m.add(0, saws([hz(n) for n in root], cut["end"] + 0.2, 0.5, 0.6, 900), 0.4, 0, 0.5)
+    m.add(cut["strike"] - 0.5, sweep(0.5), 0.26, 0.3, 0.4)
+    m.add(cut["strike"], thunder(2.8), 0.85, 0.2, 0.5)
+    m.add(cut["strike"], drum(1.3), 0.9, 0, 0.5)
+    m.add(cut["strike"], brass(root, 1.7), 0.6, 0, 0.5)
 elif film == "survivor":
     beds([
         ("island", ["D2", "A2", "D3", "F3"], 900), ("tribe", ["D2", "A2", "D3", "E3"], 1100), ("council", ["C#2", "G2", "C#3", "E3"], 700),
@@ -314,19 +376,6 @@ elif film == "survivor-guilly-tile":
     m.add(fall, brass(["C#2", "G2", "C#3"], 1.6), 0.6, 0, 0.5)
     for i in range(7):  # the ratchet that winds the blade back up
         m.add(cut["wind"] + 0.1 + i * 0.25, log_drum(420 + 18 * i, 0.5), 0.22, 0.2, 0.25)
-elif film in ("idp-tile", "c2c-tile"):
-    # A storm over the field. Each strike in the picture is heard, and the low chord holds until the clip starts again.
-    root, top = (["D2", "A2", "D3"], ["D4", "F4", "A4"]) if film == "idp-tile" else (["G2", "D3", "G3"], ["G4", "B4", "D5"])
-    m.add(0, saws([hz(n) for n in root], cut["end"], 0.5, 0.6, 900), 0.42, 0, 0.45)
-    m.add(0, lowpass(rng.standard_normal(int(cut["end"] * SR)), 700), 0.035, 0, 0.3)
-    drums("football" if film == "idp-tile" else "hockey", 0.7, cut["end"] - 0.4, 0.15, 0.3)
-    for i, at in enumerate(cut["strikes"]):
-        t = t_(1.5)
-        m.add(at - 0.4, sweep(0.4), 0.2, 0, 0.3)
-        m.add(at, highpass(rng.standard_normal(len(t)), 1800) * np.exp(-t * 26), 0.3, (-0.4, 0.4)[i % 2], 0.4)
-        m.add(at + 0.03, lowpass(rng.standard_normal(len(t)), 150) * np.exp(-t * 2.4) * (1 + 0.5 * np.sin(2 * np.pi * 6 * t)), 2.2, 0, 0.5)
-        m.add(at, drum(1.1), 0.8, 0, 0.4)
-        m.add(at, bell(top[i % 3], 1.6), 0.09, 0, 0.6)
 elif film.startswith("draft-"):
     # One room, one chord under it. Each team has a note, so the picks play the order they are made in: a linear draft
     # repeats its tune, and a snake's comes back down.

@@ -2,21 +2,19 @@
 /**
  * Renders a league intro film from its page here, kit.js and score.py:
  *
- *   football   public/media/league-intros/sports/Football.mp4, which pro and college leagues both play
- *   hockey     public/media/league-intros/sports/Hockey.mp4
- *   soccer     public/media/league-intros/sports/Soccer.mp4
- *   football-tile, hockey-tile, soccer-tile   public/media/create-league/sports/videos/<Sport>.mp4 and public/<Sport>.mp4:
- *              the same films with no words, for the create page's tiles, which have their own
+ *   hockey, soccer, football   public/media/league-intros/sports/<Sport>.mp4
+ *   hockey-tile, soccer-tile, football-tile   public/media/create-league/sports/videos/<Sport>.mp4 and public/<Sport>.mp4:
+ *              the same films with no words, for the create page's tiles, which lay their own over them
  *   basketball public/media/create-league/sports/videos/Basketball.mp4
- *   basketball-tile   public/Basketball.mp4: the same film with no words, for the create page's tile, which has its own
+ *   basketball-tile   public/Basketball.mp4, no words again
  *   baseball   public/media/league-intros/sports/Baseball.mp4
  *   baseball-tile     public/media/create-league/sports/videos/Baseball.mp4 and public/Baseball.mp4, no words again
  *   survivor   public/survivor/Survivor League Intro.mp4 and public/league-type-survivor-intro.mp4 (one film, two addresses)
  *   dynasty    public/league-type-dynasty-intro.mp4
+ *   c2c, idp   public/league-type-<c2c or idp>-intro.mp4, both from concept.html
+ *   c2c-tile, idp-tile   the wordless loops behind their cards on the create page, at both of their addresses
  *   survivor-guilly   public/league-type-survivor-guilly-intro.mp4
  *   survivor-guilly-tile   the wordless loop behind its card on the create page
- *   idp-tile, c2c-tile   public/media/create-league/concept/videos/<IDP or C2C>.mp4 and public/league-type-<idp or c2c>.mp4,
- *              made from the picture beside them, which must already be free of league and team marks
  *   draft-snake, draft-linear, draft-auto, draft-offline   public/media/create-league/drafts/videos/<name>.mp4
  *
  * and each one's still, which is all a viewer with reduced motion sees: public/media/league-intros/<film>-poster.jpg,
@@ -40,27 +38,34 @@ const draft = (label, ...more) => ({
   page: 'draft', size: [832, 1248], out: [`media/create-league/drafts/videos/${label}.mp4`, ...more],
   poster: `media/create-league/drafts/thumbnails/${label}.png`, posterAt: 6.1,
 })
+const tile = (sport) => ({ page: sport.toLowerCase(), out: [`media/create-league/sports/videos/${sport}.mp4`, `${sport}.mp4`], poster: false })
+const loop = (label) => ({
+  page: 'concept', size: [640, 960], poster: false,
+  out: [`media/create-league/concept/videos/${label}.mp4`, `league-type-${label.toLowerCase()}.mp4`],
+})
 const FILMS = {
   // The sport films use no clip: sports.js draws them, round the robots in art/.
-  football: { out: ['media/league-intros/sports/Football.mp4'], posterAt: 2.6 },
-  'football-tile': { page: 'football', out: ['media/create-league/sports/videos/Football.mp4', 'Football.mp4'], poster: false },
   hockey: { out: ['media/league-intros/sports/Hockey.mp4'], posterAt: 2.6 },
-  'hockey-tile': { page: 'hockey', out: ['media/create-league/sports/videos/Hockey.mp4', 'Hockey.mp4'], poster: false },
+  'hockey-tile': tile('Hockey'),
   soccer: { out: ['media/league-intros/sports/Soccer.mp4'], posterAt: 2.6 },
-  'soccer-tile': { page: 'soccer', out: ['media/create-league/sports/videos/Soccer.mp4', 'Soccer.mp4'], poster: false },
+  'soccer-tile': tile('Soccer'),
+  football: { out: ['media/league-intros/sports/Football.mp4'], posterAt: 2.6 },
+  'football-tile': tile('Football'),
   basketball: { out: ['media/create-league/sports/videos/Basketball.mp4'], posterAt: 2.6 },
   'basketball-tile': { page: 'basketball', out: ['Basketball.mp4'], poster: false },
   baseball: { out: ['media/league-intros/sports/Baseball.mp4'], posterAt: 2.6 },
-  'baseball-tile': { page: 'baseball', out: ['media/create-league/sports/videos/Baseball.mp4', 'Baseball.mp4'], poster: false },
+  'baseball-tile': tile('Baseball'),
   survivor: { clip: 'Survivor.mp4', out: ['survivor/Survivor League Intro.mp4', 'league-type-survivor-intro.mp4'], posterAt: 14.4 },
   dynasty: { clip: 'Dynasty.mp4', out: ['league-type-dynasty-intro.mp4'], posterAt: 13.4 },
+  c2c: { page: 'concept', out: ['league-type-c2c-intro.mp4'], posterAt: 2.6 },
+  'c2c-tile': loop('C2C'),
+  idp: { page: 'concept', out: ['league-type-idp-intro.mp4'], posterAt: 2.6 },
+  'idp-tile': loop('IDP'),
   'survivor-guilly': { clip: 'Guillotine.mp4', out: ['league-type-survivor-guilly-intro.mp4'], posterAt: 1.95 },
   'survivor-guilly-tile': {
     page: 'survivor-guilly', clip: 'Guillotine.mp4', size: [960, 540], out: ['media/create-league/concept/videos/Survivor Guilly.mp4'],
     poster: 'media/create-league/concept/thumbnails/Survivor Guilly.jpg', posterAt: 1,
   },
-  'idp-tile': { page: 'league-type', size: [832, 1248], out: ['media/create-league/concept/videos/IDP.mp4', 'league-type-idp.mp4'], poster: false },
-  'c2c-tile': { page: 'league-type', size: [832, 1248], out: ['media/create-league/concept/videos/C2C.mp4', 'league-type-c2c.mp4'], poster: false },
   'draft-snake': draft('Snake Draft', 'media/create-league/drafts/videos/Snake Draft Intro.mp4'),
   'draft-linear': draft('Linear Draft'),
   'draft-auto': draft('Auto Draft'),

@@ -31,7 +31,7 @@
 .nl-workspace[data-format=zombie] .nl-tab-content[data-view=legacy] { --z-scene:url('/zombie/workspace/legacy-archive.webp'); --z-glow:rgba(171,153,99,.18) }
 .nl-workspace[data-format=zombie] .nl-tab-content[data-view=native_home] { --z-scene:url('/zombie/workspace/home-safehaven.webp'); --z-glow:rgba(153,201,60,.2) }
 .nl-workspace[data-format=zombie] .nl-zombie-scene { position:relative; display:flex; flex-direction:column; align-items:flex-start; justify-content:center; gap:6px; min-height:164px; padding:24px 28px; overflow:hidden; color:#f2fff5; border-bottom:1px solid rgba(158,221,123,.23); background:linear-gradient(90deg,rgba(4,15,12,.96) 2%,rgba(5,19,15,.79) 48%,rgba(5,18,14,.32)), radial-gradient(ellipse at 85% 30%,var(--z-glow),transparent 55%), var(--z-scene) center 48% / cover no-repeat }
-.nl-workspace[data-format=zombie] .nl-zombie-scene-kicker { color:#b9f08d; font:800 11px/1.4 var(--font-jetbrains-mono,monospace); text-transform:uppercase; letter-spacing:.16em }
+.nl-workspace[data-format=zombie] .nl-zombie-scene-kicker { color:#b9f08d; font:800 12px/1.4 var(--font-jetbrains-mono,monospace); text-transform:uppercase; letter-spacing:.16em }
 .nl-workspace[data-format=zombie] .nl-zombie-scene strong { font-size:clamp(22px,3vw,34px); letter-spacing:-.035em; line-height:1.12; text-wrap:balance }
 .nl-workspace[data-format=zombie] .nl-zombie-scene-detail { color:#d3e7d6; font-size:13px; line-height:1.5; max-width:44ch }
 .nl-workspace[data-format=zombie] [data-testid=league-command-center-surface] { background:transparent }

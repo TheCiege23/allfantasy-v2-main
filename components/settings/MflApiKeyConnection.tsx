@@ -1,5 +1,6 @@
 "use client"
 
+import { readerLocale } from "@/lib/i18n/appLocale"
 import { useEffect, useState } from "react"
 import { useLanguage } from "@/components/i18n/LanguageProviderClient"
 
@@ -148,7 +149,7 @@ export function MflApiKeyConnection({
           <p className="mt-2" style={{ color: "var(--text)" }}>
             {t("settings.connected.connectedLabel")}
             {status.updatedAt
-              ? tInterpolate("settings.mfl.savedOn", { date: new Date(status.updatedAt).toLocaleDateString() })
+              ? tInterpolate("settings.mfl.savedOn", { date: new Date(status.updatedAt).toLocaleDateString(readerLocale()) })
               : ""}
           </p>
           <button

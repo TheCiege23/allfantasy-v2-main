@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react'
 import { WhyFold } from '@/components/core-app/home/WhyFold'
 import { useMessages } from '@/components/i18n/useMessages'
+import { useOptionalLanguage } from '@/components/i18n/LanguageProviderClient'
+import { intlLocaleOrBrowserDefault } from '@/lib/i18n/bilingual'
 import { homeLearnMessages } from '@/lib/core-app/messages/homeLearn'
 import { homeGuideMessages } from '@/lib/core-app/messages/homeGuide'
 import type { PlatformCalendarRow } from '@/lib/core-app/platformCalendar'
@@ -20,7 +22,7 @@ import '@/components/core-app/home/af-home-guide.css'
 
 const DAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
-function localWhen(iso: string, locale: string, daily: boolean, dailyLabel: string): string | null {
+function localWhen(iso: string, locale: string | undefined, daily: boolean, dailyLabel: string): string | null {
   try {
     const d = new Date(iso)
     const time = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(d)
@@ -51,7 +53,8 @@ export function HomePlatformCalendar({
   const g = useMessages(homeGuideMessages)
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
-  const locale = typeof navigator !== 'undefined' ? navigator.language : 'en-US'
+  // Spanish in the app's Spanish; English stays the reader's own browser style.
+  const locale = intlLocaleOrBrowserDefault(useOptionalLanguage().language)
   const kickoff = mounted && nextKickoffIso ? localWhen(nextKickoffIso, locale, false, t.calDaily) : null
 
   return (

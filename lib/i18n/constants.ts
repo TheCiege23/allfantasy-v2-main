@@ -69,9 +69,15 @@ const LANGUAGE_TEXT_DIRECTION: Record<LanguageCode, TextDirection> = {
   ar: 'rtl',
 }
 
+/**
+ * ⚠ Spanish is 'es-US', NOT 'es'. Plain 'es' formats for Spain: "46.956", "14,5 %", "12,50 US$", "13:05".
+ * Our Spanish readers are in the US and Latin America, and every score on screen already comes from
+ * `toFixed`, with a point — so one row read "46.956 XP" beside "77.6". 'es-US' gives "46,956", "14.5%",
+ * "$12.50" and "1:05 p.m.". (__tests__/i18n/spanish-number-style.test.ts keeps 'es' out of formatters.)
+ */
 const LANGUAGE_INTL_LOCALE: Record<LanguageCode, string> = {
   en: 'en-US',
-  es: 'es',
+  es: 'es-US',
   zh: 'zh-CN',
   fil: 'fil-PH',
   vi: 'vi-VN',

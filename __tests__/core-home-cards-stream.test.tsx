@@ -203,11 +203,17 @@ vi.mock('@/lib/sports-os/rollout', async (importOriginal) => ({
   isEnabled: vi.fn(() => summaries.on),
 }))
 vi.mock('@/lib/core-app/weekAllSummary', () => ({ readWeekAllSummary: held('weekSummary') }))
-vi.mock('@/lib/core-app/homePortfolioSummary', () => ({
-  readHomePortfolio: held('portfolio'),
-  readHomeExposure: held('exposureSummary'),
-  readHomeRivals: held('rivalsSummary'),
-}))
+vi.mock('@/lib/core-app/homePortfolioSummary', () => {
+  const portfolio = held('portfolio') as (...args: unknown[]) => Promise<unknown>
+  const saved = held('savedPortfolio')
+  return {
+    readHomePortfolio: portfolio,
+    // The home opens the same record in two answers: the current portfolio, and the last one stored.
+    openHomePortfolio: (...args: unknown[]) => ({ current: portfolio(...args), saved: saved() }),
+    readHomeExposure: held('exposureSummary'),
+    readHomeRivals: held('rivalsSummary'),
+  }
+})
 vi.mock('@/lib/http/speculativeRequest', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/lib/http/speculativeRequest')>()
   return { ...real, isSpeculativeRequestHeaders: vi.fn(real.isSpeculativeRequestHeaders) }
@@ -682,6 +688,71 @@ describe('/core home cards stream independently', () => {
     const [userId, rows] = g.fns.get('portfolio')!.mock.calls[0] as [string, Array<{ id: string }>]
     expect(userId).toBe('u1')
     expect(rows.map((l) => l.id)).toEqual(['L1'])
+  })
+
+  /*
+   * The saved lineups are the headline's Suspense FALLBACK, with their own Suspense inside it. So this runs
+   * the real streaming renderer over the real page's headline, and reads what a browser would be sent.
+   *
+   * ⚠ THE <div> IS LOAD-BEARING. A Suspense at the very root may still turn out to hold the document's own
+   * <html>, so React sends NOTHING until it settles. On the page the headline is inside <body>.
+   */
+  it('sends the saved lineups first, then the checked ones, on the same response', { timeout: 180_000 }, async () => {
+    summaries.on = true
+    const { renderToPipeableStream } = await import('react-dom/server')
+    const { PassThrough } = await import('node:stream')
+    const bodyTree = await render(await homeBody())
+    const home = findAll(bodyTree, (el) => typeof el.props?.loads === 'object' && el.props?.resetKey !== undefined)[0]
+    const tree = (home.type as (props: unknown) => AnyElement)(home.props)
+    const headline = findAll(tree, (el) => el.props?.card === 'headline')[0]!.props.children as AnyElement
+    const list = (hurtStarters: number) => [{ id: 'L1', name: 'Ice Kings', platform: 'sleeper', sport: 'NFL', href: '/core?league=L1', hurtStarters }]
+
+    let html = ''
+    const sink = new PassThrough()
+    sink.on('data', (chunk) => { html += String(chunk) })
+    const failures: unknown[] = []
+    const stream = renderToPipeableStream(<div>{headline}</div>, { onError: (error) => { failures.push(error) } })
+    stream.pipe(sink)
+
+    await vi.waitFor(() => expect(html).toContain('Checking which teams need attention'), { timeout: 20_000 })
+    expect(html, 'nothing is claimed before either answer').not.toContain('Ice Kings')
+
+    g.gate('savedPortfolio').open({ data: { ...SUMMARY, allLeagues: list(1) }, savedAt: new Date(Date.now() - 20 * 60_000).toISOString() })
+    await vi.waitFor(() => expect(html).toContain('Checking lineups…'), { timeout: 20_000 })
+    expect(html).toContain('1 league needs you')
+    expect(called('dash34')).toBe(0)
+    const sentWhileChecking = html.length
+
+    // The check comes back with that starter healthy again.
+    g.gate('portfolio').open({ ...SUMMARY, allLeagues: list(0), summary: { builtAt: 'x', source: 'live' } })
+    await vi.waitFor(() => expect(html.slice(sentWhileChecking)).toContain('No lineup or draft alerts'), { timeout: 20_000 })
+    expect(html.slice(sentWhileChecking)).not.toContain('Checking lineups…')
+    expect(failures).toEqual([])
+    // Not `await` the end: later reads (the briefing's) start only once these settle, and stay held here.
+    stream.abort()
+  })
+
+  it('keeps the saved lineups, marked unchecked, when the check fails', { timeout: 180_000 }, async () => {
+    summaries.on = true
+    const { cards } = await homeCards()
+    const headline = render(cards.get('headline')!)
+    g.gate('savedPortfolio').open({ data: { ...SUMMARY, allLeagues: [{ id: 'L1', name: 'Ice Kings', platform: 'sleeper' }] }, savedAt: new Date().toISOString() })
+    expect(await within(headline, 100), 'only the check decides').toBe('pending')
+    g.gate('portfolio').fail(new Error('sleeper down'))
+    const kept = (await within(headline)) as AnyElement
+    expect(kept.type).not.toBe(HomeReadFailure)
+    expect(kept.props.saved).toMatchObject({ checking: false })
+    // And it is for the headline alone: a card that acts on lineups still says it could not read them.
+    expect(((await within(render(cards.get('issues')!))) as AnyElement).type).toBe(HomeReadFailure)
+  })
+
+  it('has nothing saved to show on a filtered home', { timeout: 180_000 }, async () => {
+    summaries.on = true
+    g.account.leagues = [LEAGUE, { ...LEAGUE, id: 'L2', name: 'Hoops', platform: 'espn', sport: 'NBA', platformLeagueId: 'p2' }]
+    const body = await render(await screenBody([], { scope: 'platform:espn' }, '|'))
+    const home = findAll(body, (el) => typeof el.props.loads === 'object' && el.props.resetKey !== undefined)[0]!
+    expect((home.props.loads as { saved?: unknown }).saved).toBeUndefined()
+    expect(called('savedPortfolio')).toBe(0)
   })
 
   it('serves exposure and rivals from their own records — so each card still streams on its own', { timeout: 180_000 }, async () => {

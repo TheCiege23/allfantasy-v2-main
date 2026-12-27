@@ -193,14 +193,18 @@ const BASE: Record<LeagueSport, GuillotineSportProfile> = {
     defaultTeamCount: 19,     // 20 - 1 = 19 teams
     minTeams: GUILLOTINE_MIN_TEAMS,
     maxTeams: GUILLOTINE_MAX_TEAMS,
-    scoringWindowStartDay: 1, // Monday
-    scoringWindowEndDay: 0,   // Sunday
+    // NCAAB periods are 7 days from the opener (lib/season-week/dailySportSeasonStarts.ts), and the 2026-27 opener is a
+    // Sunday, so a week runs Sunday–Saturday. The chop lands like the NBA's: once the week is sealed and 24h have
+    // passed since its last tip, which is Sunday night ET. These labels said "Monday noon" (checked 2026-12-27).
+    // A year that opens on another weekday is still covered by the hold anchored on the chop (getChopHoldStart below).
+    scoringWindowStartDay: 0, // Sunday
+    scoringWindowEndDay: 6,   // Saturday
     dailyGames: true,
     primaryGameDays: [1, 2, 3, 4, 5, 6, 0],
-    chopDay: 1,               // Monday
-    chopHourUtc: 16,          // Monday noon ET
-    chopLabel: 'Monday 12:00 PM ET',
-    waiverDay: 2,             // Tuesday
+    chopDay: 1,               // Monday (UTC) — the chop lands Sunday night ET
+    chopHourUtc: 12,          // by Monday 7am ET (EST, the season's clock)
+    chopLabel: 'By Monday 7:00 AM ET',
+    waiverDay: 2,             // Tuesday — a full day to bid on the chopped team's players
     waiverHourUtc: 12,        // Tuesday 7am ET
     waiverLabel: 'Tuesday 7:00 AM ET',
     correctionWindowHours: 24,
@@ -213,16 +217,21 @@ const BASE: Record<LeagueSport, GuillotineSportProfile> = {
     defaultTeamCount: 20,     // Cap at 20 (38 would be too many)
     minTeams: GUILLOTINE_MIN_TEAMS,
     maxTeams: GUILLOTINE_MAX_TEAMS,
-    scoringWindowStartDay: 5, // Friday (some matches)
-    scoringWindowEndDay: 1,   // Monday (occasional)
+    // A gameweek runs Friday–Thursday and folds the midweek round in (lib/season-week/dailySportSeasonStarts.ts), and a
+    // week is sealed only once its last day is over: Friday, just after midnight ET. The 48h correction wait has passed
+    // by then in 27 of the 38 2026-27 gameweeks, whose last match is on Sunday or Monday. A midweek round chops later,
+    // on Friday or Saturday, and the hold anchored on the chop (getChopHoldStart below) covers it. These labels
+    // said "Tuesday 10am" and "Wednesday 6am", days before the week could end (checked 2026-12-27).
+    scoringWindowStartDay: 5, // Friday
+    scoringWindowEndDay: 4,   // Thursday
     dailyGames: false,
     primaryGameDays: [6, 0],  // Sat, Sun
-    chopDay: 2,               // Tuesday
-    chopHourUtc: 14,          // Tuesday 10am ET
-    chopLabel: 'Tuesday 10:00 AM ET',
-    waiverDay: 3,             // Wednesday
-    waiverHourUtc: 10,        // Wednesday 6am ET
-    waiverLabel: 'Wednesday 6:00 AM ET',
+    chopDay: 5,               // Friday
+    chopHourUtc: 11,          // by Friday 7am ET (EDT; 6am EST)
+    chopLabel: 'By Friday 7:00 AM ET',
+    waiverDay: 6,             // Saturday — a full day to bid, and the players are awarded before the first Saturday match
+    waiverHourUtc: 11,        // Saturday 7am ET (EDT; 6am EST)
+    waiverLabel: 'Saturday 7:00 AM ET',
     correctionWindowHours: 48,
     rosterSize: 15,
     notes: 'Soccer: 1 match per team per matchweek. Low scoring environment — tie-breaking by bench points is critical. Formation legality must be enforced.',

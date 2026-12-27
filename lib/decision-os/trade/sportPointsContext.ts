@@ -24,8 +24,9 @@ import { collegePlayerIds } from '@/lib/c2c/campusLineup'
 import { planProFantraxIdentityLinks, proTeamCode, type ProFantraxSport } from '@/lib/player-identity/proFantraxIdentityPlan'
 
 import { loadCompletedSportDeals, sportMarketAdjustments } from '@/lib/trade-market/sportCompletedMarket'
-import { loadNcaabGameRates, loadPriorNcaabBoxRates } from '@/lib/af-projections/ncaabGameRates'
+import { loadNcaabGameRates, loadNcaabSeasonPlayers, loadPriorNcaabBoxRates } from '@/lib/af-projections/ncaabGameRates'
 import { blendWeight } from '@/lib/af-projections/seasonBlend'
+import { sharedRead } from '@/lib/af-projections/sharedReadCache'
 import { prisma } from '@/lib/prisma'
 import { buildLeagueStatScorer, type LeagueStatScorer } from '@/lib/redraft/scoringEngine'
 import { resolveLeagueScoringRules } from '@/lib/redraft/leagueScoringRules'
@@ -781,6 +782,19 @@ async function loadSoccerLines(now: Date, column: RosterIdColumn, claims: Roster
   return { ok: true, season, games, lines, ...(ownGoals ? { verifiedSoccerOwnGoals: true } : {}) }
 }
 
+/**
+ * A sport's season projections, up to 8,000 rows with their full detail. Written once a day and shared here,
+ * because every league a job grades used to read them all again. Read the rows, never change them.
+ */
+const SEASON_PROJECTION_ROWS_TTL_MS = 15 * 60_000
+const seasonProjectionRows = (sport: PointsGradedSport, season: number) =>
+  sharedRead('trade-season-projection-rows', `${sport}:${season}`, SEASON_PROJECTION_ROWS_TTL_MS, () =>
+    prisma.aFProjectionSnapshot.findMany({
+      where: { sport: { equals: sport, mode: 'insensitive' }, season, week: null },
+      select: { playerId: true, playerName: true, position: true, adjustmentFactors: true },
+    }),
+  )
+
 /** Every other sport reads its stored projections (`AFProjectionSnapshot`), one row per player. */
 async function loadSnapshotLines(
   sport: PointsGradedSport,
@@ -811,12 +825,7 @@ async function loadSnapshotLines(
   const season = latest.season
 
   const [rows, games] = await Promise.all([
-    prisma.aFProjectionSnapshot
-      .findMany({
-        where: { sport: { equals: sport, mode: 'insensitive' }, season, week: null },
-        select: { playerId: true, playerName: true, position: true, adjustmentFactors: true },
-      })
-      .catch(() => null),
+    seasonProjectionRows(sport, season).catch(() => null),
     seasonGamesLeft(sport, season, now),
   ])
   if (!rows) return { ok: false, reason: `The ${sport} projections could not be read just now.`, valuationGap: 'missing_projections' }
@@ -878,11 +887,7 @@ async function loadSnapshotLines(
   if (sport === 'NCAAB') {
     // A prior-season rate can price a returner once current-season box scores
     // establish that the same athlete is still playing college basketball.
-    const played = await prisma.fantasyStatLine.findMany({
-      where: { sport, season: String(season), week: 0, source: 'rolling_insights' },
-      select: { playerId: true, stats: true },
-    })
-    const current = new Set(played.filter((row) => extractSeasonAggregate(row.stats)).map((row) => row.playerId))
+    const current = new Set(await loadNcaabSeasonPlayers(season))
     for (const id of collegeGames!.keys()) current.add(id)
     const active = lines.filter((line) => line.sourceSeason === season || current.has(line.id))
     const byId = new Map(active.map((line) => [line.id, line]))

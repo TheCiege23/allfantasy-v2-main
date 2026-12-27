@@ -90,7 +90,7 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
       title: 'IDP',
       subtitle: 'Individual defensive players',
       introVideoUrl: '/league-type-idp-intro.mp4',
-      introPosterUrl: '/league-type-idp.png',
+      introPosterUrl: '/media/league-intros/idp-poster.jpg',
     },
     {
       id: 'salary_cap',
@@ -111,7 +111,7 @@ const LEAGUE_CREATE_OPTIONS_CATALOG_UNCAPPED: LeagueCreateOptionsCatalog = {
       title: 'C2C',
       subtitle: 'College to pros',
       introVideoUrl: '/league-type-c2c-intro.mp4',
-      introPosterUrl: '/league-type-c2c.png',
+      introPosterUrl: '/media/league-intros/c2c-poster.jpg',
     },
     {
       id: 'guillotine',

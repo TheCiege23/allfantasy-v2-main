@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildNativeLeagueNavigation, importedPlayoffStartWeek, nativeLeagueLandingTab, nativeLeaguePhase, type WorkspaceTab } from '@/lib/league/nativeLeagueNavigation'
+import { buildNativeLeagueNavigation, importedPlayoffStartWeek, nativeLeagueLandingTab, nativeLeaguePhase, seasonRaceWeeks, type WorkspaceTab } from '@/lib/league/nativeLeagueNavigation'
+import { buildRedraftSeasonTrack } from '@/lib/league-media/redraftSeasonTrack'
 
 const tab = (id: string): WorkspaceTab => ({ id, label: id })
 const mainTabs = ['native_home', 'draft', 'roster', 'matchups', 'waivers', 'trades', 'standings', 'legacy', 'news', 'settings'].map(tab)
@@ -70,16 +71,42 @@ describe('fresh league entry', () => {
     expect(yahoo(undefined, 16)).toBe('Regular season')
   })
 
-  // The `playoffStartWeek` column is 14 on every ESPN and Fantrax import, whatever the league plays.
-  it('prints the playoff week the ESPN or Fantrax league set, never the column default', () => {
+  // The `playoffStartWeek` column is 14 on every import but Sleeper's and Yahoo's, whatever the league plays.
+  it('prints the playoff week the imported league set, never the column default', () => {
     const espn = (settings: unknown) => importedPlayoffStartWeek({ platform: 'espn', settings })
     expect(espn({ regular_season_length: 14, playoff_team_count: 6 })).toBe(15)
     expect(espn({ regular_season_length: 17, playoff_team_count: 0 })).toBeNull()
     expect(espn({})).toBeNull()
     expect(importedPlayoffStartWeek({ platform: 'Fantrax', settings: { fantrax_settings: { firstPlayoffPeriod: 20 } } })).toBe(20)
     expect(importedPlayoffStartWeek({ platform: 'fantrax', settings: null })).toBeNull()
+    // College football keeps Fantrax's latest answer under a second name.
+    expect(importedPlayoffStartWeek({ platform: 'fantrax', settings: { fantrax_playoffs: { used: true, firstPlayoffPeriod: 11 } } })).toBe(11)
+    expect(importedPlayoffStartWeek({ platform: 'fantrax', settings: { fantrax_playoffs: { used: false }, fantrax_settings: { firstPlayoffPeriod: 11 } } })).toBeNull()
+    // MFL sends the last week of its regular season, and usually no playoff team count. Fleaflicker sends neither.
+    expect(importedPlayoffStartWeek({ platform: 'mfl', settings: { regular_season_length: 14 } })).toBe(15)
+    expect(importedPlayoffStartWeek({ platform: 'mfl', settings: { regular_season_length: 17, playoff_team_count: 0 } })).toBeNull()
+    expect(importedPlayoffStartWeek({ platform: 'mfl', settings: {} })).toBeNull()
+    expect(importedPlayoffStartWeek({ platform: 'fleaflicker', settings: {} })).toBeNull()
     // Sleeper, Yahoo and hosted leagues keep their own column, which is real.
-    for (const platform of ['sleeper', 'yahoo', 'allfantasy', null]) expect(importedPlayoffStartWeek({ platform, settings: { regular_season_length: 14, playoff_team_count: 6 } })).toBeUndefined()
+    for (const platform of ['sleeper', 'yahoo', 'allfantasy', 'manual', 'allfantasy_test_adp_seed', null]) expect(importedPlayoffStartWeek({ platform, settings: { regular_season_length: 14, playoff_team_count: 6 } })).toBeUndefined()
+  })
+
+  // An import's season row holds its regular season (13 by default, 1 with no playoffs). The header read "Week 16 of 13".
+  it('never counts an imported league’s weeks against its season row', () => {
+    const row = { totalWeeks: 13, playoffStartWeek: 14 }
+    const espn = { platform: 'espn', settings: { regular_season_length: 14, playoff_team_count: 6 } }
+    const track = buildRedraftSeasonTrack({ ...seasonRaceWeeks(espn, row, 14), currentWeek: 16, draftComplete: true })
+    expect(track.weekLabel).toBe('Week 16')
+    expect(track.markers.map(m => m.label)).toEqual(['Draft ✓', 'Playoffs · Wk 15', 'Week 16 · now'])
+    // Sleeper and Yahoo: the league's own week, not the row's.
+    expect(seasonRaceWeeks({ platform: 'sleeper' }, row, 15)).toEqual({ totalWeeks: null, playoffStartWeek: 15 })
+    expect(seasonRaceWeeks({ platform: 'yahoo' }, row, null)).toEqual({ totalWeeks: null, playoffStartWeek: null })
+  })
+
+  it('keeps the season row of a league AllFantasy runs', () => {
+    const row = { totalWeeks: 17, playoffStartWeek: 15 }
+    expect(seasonRaceWeeks({ platform: 'allfantasy' }, row, 14)).toEqual(row)
+    expect(seasonRaceWeeks({ platform: 'allfantasy' }, null, 14)).toEqual({ totalWeeks: null, playoffStartWeek: 14 })
   })
 
   // ESPN never names the playoffs. It sends the length of its regular season: 14 weeks here, or 13 with two-week rounds.

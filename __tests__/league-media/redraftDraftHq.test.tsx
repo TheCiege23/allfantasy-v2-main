@@ -11,7 +11,6 @@ import type { UserLeague, UserLeagueTeam } from '@/app/dashboard/types'
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }), usePathname: () => '/league/L1', useSearchParams: () => new URLSearchParams() }))
 vi.mock('@/app/league/[leagueId]/components/LeagueManagersStandingsSection', () => ({ LeagueManagersStandingsSection: () => null }))
 vi.mock('@/app/league/[leagueId]/components/LeagueRecentActivity', () => ({ LeagueRecentActivity: () => null }))
-vi.mock('@/components/redraft-premium', () => ({ DraftPremiumShells: () => null }))
 
 import { DraftTab } from '@/app/league/[leagueId]/tabs/DraftTab'
 
@@ -67,6 +66,17 @@ describe('Draft HQ for a native redraft league', () => {
     render(<DraftTab league={league({ draftDate: new Date(Date.now() + 86_400_000 * 3).toISOString() })} teams={teams} isOwner isCommissioner />)
     expect(await screen.findByTestId('redraft-draft-countdown')).toBeTruthy()
     expect(urls.some((u) => u.includes('/draft-grades'))).toBe(false)
+  })
+})
+
+describe('an NFL league waiting for its draft', () => {
+  it('🛑 shows the draft order, and none of our internal panels', async () => {
+    mockFetch('scheduled', [])
+    render(<DraftTab league={league({ sport: 'NFL', status: 'pre_draft' })} teams={teams} isOwner isCommissioner />)
+    // The panels sat under the draft order, so its being here is what makes their absence mean something.
+    expect(await screen.findByTestId('nfl-redraft-draft-order')).toBeTruthy()
+    expect(urls.filter((u) => u.includes('premium-services'))).toEqual([])
+    expect(screen.queryAllByTestId(/^premium-service/)).toHaveLength(0)
   })
 })
 

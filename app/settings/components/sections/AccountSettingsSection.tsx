@@ -1,5 +1,6 @@
 "use client"
 
+import { getIntlLocale } from "@/lib/i18n/constants"
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { CreditCard, Download, LogOut, Trash2 } from "lucide-react"
@@ -96,7 +97,7 @@ export function AccountSettingsSection({
   }, [deleteOpen, deleteBusy])
 
   const createdLabel = accountCreatedAt
-    ? new Date(accountCreatedAt).toLocaleDateString(language, {
+    ? new Date(accountCreatedAt).toLocaleDateString(getIntlLocale(language), {
         year: "numeric",
         month: "long",
         day: "numeric",

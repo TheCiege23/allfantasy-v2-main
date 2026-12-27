@@ -891,7 +891,7 @@ type RailProjections = {
 
 /** A category or roto league. `yahoo_settings` is selected whole for the scoring bridge; its `scoring_type` is read here. */
 function isCategoryScored(l: LeagueMetaRow): boolean {
-  const format = weeklyFormat({ leagueType: l.leagueType, settings: { ...(l.formatSettings && typeof l.formatSettings === 'object' ? (l.formatSettings as Record<string, unknown>) : {}), yahoo_settings: l.yahoo_settings } })
+  const format = weeklyFormat({ sport: l.sport, leagueType: l.leagueType, settings: { ...(l.formatSettings && typeof l.formatSettings === 'object' ? (l.formatSettings as Record<string, unknown>) : {}), yahoo_settings: l.yahoo_settings } })
   return format === 'categories' || format === 'roto'
 }
 

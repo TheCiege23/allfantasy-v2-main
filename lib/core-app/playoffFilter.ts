@@ -1,3 +1,4 @@
+import type { LeagueListRanks } from './leagueListRank'
 import type { PlayoffPosition } from './playoffPosition'
 import type { MyLeaguesLeague } from './myLeagues'
 import type { PlayoffBracketStatus } from './playoffBracketStatus'
@@ -9,6 +10,25 @@ export function matchesPlayoffFilter(filter: PlayoffFilter, position?: PlayoffPo
   if (filter === 'all') return true
   if (filter === 'active') return bracket === 'clinched' || bracket === 'competing' || bracket === 'contention'
   return filter === 'inside' || filter === 'outside' ? playoffSide(position) === filter : bracket === filter
+}
+
+/**
+ * One answer to "can you still win it": the league list's. Brackets alone miss every league whose host publishes
+ * none, and every elimination race, so Home counted 12 leagues in play beside a list that named 16 (2026-12-26).
+ * Without a playoff order the brackets stand as they are.
+ */
+export function bracketsInListOrder(
+  brackets: Readonly<Record<string, PlayoffBracketStatus>>, ranks: LeagueListRanks | null | undefined,
+): Record<string, PlayoffBracketStatus> {
+  const out = { ...brackets }
+  if (!ranks?.started.length) return out
+  for (const [id, { group }] of Object.entries(ranks.byLeague)) {
+    const active = matchesPlayoffFilter('active', null, out[id])
+    if (group === 'hunt' && !active) out[id] = 'competing'
+    else if (active && group === 'place') out[id] = 'eliminated'
+    else if (active && group !== 'hunt' && group !== 'season') delete out[id]
+  }
+  return out
 }
 
 export function playoffSide(position?: PlayoffPosition | null) {

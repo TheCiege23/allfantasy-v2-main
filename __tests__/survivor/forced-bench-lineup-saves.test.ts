@@ -59,7 +59,9 @@ vi.mock('@/lib/sport-defaults/LeagueVariantRegistry', () => ({ getFormatTypeForV
 vi.mock('@/lib/roster-lineup-engine/rosterValidationService', () => ({ validateCanonicalRosterPayload: vi.fn(() => ({ ok: true, issues: [] })) }))
 vi.mock('@/lib/roster-lineup-engine/lineupAssignmentSync', () => ({ syncAfRosterLineupAssignments: vi.fn(async () => {}) }))
 vi.mock('@/lib/roster-lineup-engine/rosterMoveHistory', () => ({ recordAfRosterMoveHistory: vi.fn(async () => {}) }))
+// The hosted league is on week 3 and its settings carry no week, so "the current week" arrives as 1.
 vi.mock('@/lib/roster-lineup-engine/lineupLockService', () => ({
+  resolveLineupSaveWeek: vi.fn(async (a: { week: number; leagueWeek: number }) => (a.week === a.leagueWeek ? 3 : a.week)),
   resolveFullLineupLockContext: vi.fn(async () => ({ locked: false, lockedPlayerIds: [], policy: 'per_player', perPlayerReasons: {} })),
   upsertAfLineupLockState: vi.fn(async () => {}),
 }))
@@ -90,9 +92,9 @@ import { persistRosterLineupWithEngine } from '@/lib/roster-lineup-engine/lineup
 import { PATCH } from '@/app/api/redraft/roster/route'
 
 const P = (id: string) => ({ id, name: id.toUpperCase() })
-const engineSave = (sections: Record<string, Array<{ id: string; name: string }>>, source = 'user_save') =>
+const engineSave = (sections: Record<string, Array<{ id: string; name: string }>>, source = 'user_save', week = 3) =>
   persistRosterLineupWithEngine({
-    leagueId: 'L', rosterId: 'af-1', season: 2026, week: 3,
+    leagueId: 'L', rosterId: 'af-1', season: 2026, week,
     nextPlayerData: { lineup_sections: sections }, actorUserId: 'user-1', source, skipLockCheck: true,
   } as never)
 const routeSave = (moves: Array<{ playerId: string; toSlot: string }>) =>
@@ -111,6 +113,12 @@ beforeEach(() => {
 describe('the lineup screen save (persistRosterLineupWithEngine)', () => {
   it('refuses to start the forced-bench player that week, in English, and writes nothing', async () => {
     const r = await engineSave({ starters: [P('p2')], bench: [P('p1')], ir: [P('p3')] })
+    expect(r).toEqual({ ok: false, status: 409, error: 'P2 is forced to the bench by a Survivor disadvantage and cannot start in week 3.' })
+    expect(h.tx.roster.update).not.toHaveBeenCalled()
+  })
+
+  it('refuses it as a hosted league really saves: "the current week" sent as week 1', async () => {
+    const r = await engineSave({ starters: [P('p2')], bench: [P('p1')], ir: [P('p3')] }, 'user_save', 1)
     expect(r).toEqual({ ok: false, status: 409, error: 'P2 is forced to the bench by a Survivor disadvantage and cannot start in week 3.' })
     expect(h.tx.roster.update).not.toHaveBeenCalled()
   })

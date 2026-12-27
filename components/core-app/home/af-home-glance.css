@@ -6,6 +6,25 @@
 
 .af-hgl { margin: 0 0 18px; }
 
+/* The last lineups we hold, while today's are checked. The fieldset only switches buttons off. */
+.af-hgl-hold { display: contents; min-width: 0; margin: 0; padding: 0; border: 0; }
+.af-hgl-hold :disabled { cursor: default; }
+.af-hgl-saved[data-checking]::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 1px;
+  animation: af-hgl-checking 1.1s ease-in-out infinite alternate;
+}
+@keyframes af-hgl-checking { to { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) {
+  .af-hgl-saved[data-checking]::before { animation: none; }
+}
+
 /* ── Headline + the one button ─────────────────────────────────────────── */
 .af-hgl-head { margin: 4px 0 22px; }
 .af-hgl-streak {

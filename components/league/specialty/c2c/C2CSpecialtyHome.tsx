@@ -1,5 +1,6 @@
 'use client'
 
+import { readerLocale } from '@/lib/i18n/appLocale'
 import { useMessages } from '@/components/i18n/useMessages'
 import { defineMessages } from '@/lib/i18n/messages'
 import {
@@ -235,7 +236,7 @@ export function C2CSpecialtyHome({
                   id: f.id,
                   icon: specialtyAsset('c2c', f.kind.includes('promot') ? 'icon-promote.svg' : 'icon-class.svg'),
                   title: f.title,
-                  sub: new Date(f.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+                  sub: new Date(f.at).toLocaleDateString(readerLocale(), { month: 'short', day: 'numeric' }),
                 }))}
               />
             </SpecialtyCard>

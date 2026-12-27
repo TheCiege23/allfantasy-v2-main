@@ -39,7 +39,7 @@ import PlayerCardProvider from '@/components/core-app/player-card/PlayerCardProv
 import { COMMS_OPEN_EVENT, SUPPORT_OPEN_EVENT } from '@/components/core-app/comms/commsEvents'
 import { isCoreSurfaceKey } from '@/lib/core-app/coreSurface'
 import { coreRefreshIntervalMs, decideCoreRefresh, shellRouteRefreshMs } from '@/lib/core-app/coreRefreshPolicy'
-import { canRefreshInBackground, primeDeployBaseline } from '@/lib/core-app/deployGuard'
+import { primeDeployBaseline, refreshInBackground } from '@/lib/core-app/deployGuard'
 import MiniPlayerImg from '@/components/MiniPlayerImg'
 import { useLiveRailScores } from './useLiveRailScores'
 import type { RailGuillotineLine } from '@/lib/core-app/railGuillotineLine'
@@ -1786,9 +1786,10 @@ function AfCoreShell(incoming: AfCoreShellProps) {
     const rebuild=(askedAt:number)=>{
       lastRefreshAt=Date.now()
       // 🛑 After a deploy this refresh would be a FULL PAGE RELOAD under the reader — see
-      // lib/core-app/deployGuard. The guard skips it; NewVersionReload picks the build up unseen.
-      void canRefreshInBackground().then((ok)=>{
-        if (!ok || !alive || navPendingRef.current || shellRefreshPendingRef.current) return
+      // lib/core-app/deployGuard. The guard skips it; NewVersionReload picks the build up unseen. The guard
+      // also waits while that reload is being decided, or coming back after a deploy builds the page twice.
+      void refreshInBackground(()=>{
+        if (!alive || navPendingRef.current || shellRefreshPendingRef.current) return
         // Another check on this page noticed the same change first (routeRefreshClaim.ts).
         if (routeRebuiltSince(askedAt)) return
         noteRouteRebuild()
@@ -2315,6 +2316,8 @@ function AfCoreShell(incoming: AfCoreShellProps) {
     />
   const selectedResult = useLeagueProgress(props.selectedLeagueId ?? undefined)
   const selectedBracket = props.selectedLeagueId ? props.playoffBrackets?.[props.selectedLeagueId] : undefined
+  /* A chop league's own pill ("Safe", teams left) says more than "Still competing". */
+  const selectedInRace = props.selectedLeagueId != null && props.leagueRanks?.byLeague[props.selectedLeagueId]?.fact?.kind === 'alive'
   const selectedLeagueName = selectedLeague ? (railLabels.get(selectedLeague.id) ?? selectedLeague.name) : null
   const chatBar = props.leagueFirst && props.selectedLeagueId ? (
     <LeagueChatBar leagueId={props.selectedLeagueId} leagueName={selectedLeagueName} preview={props.leagueChatPreview ?? null} />
@@ -3328,7 +3331,7 @@ function AfCoreShell(incoming: AfCoreShellProps) {
         </header>
 
         <main className="af-content" id="af-content" tabIndex={-1}>
-          {selectedResult && (!selectedBracket || selectedResult.state !== 'active') ? <ProgressPill value={selectedResult} /> : selectedBracket ? <div className="af-league-bracket-status"><PlayoffBracketLabel status={selectedBracket} /></div> : null}
+          {selectedResult && (!selectedBracket || selectedResult.state !== 'active' || selectedInRace) ? <ProgressPill value={selectedResult} /> : selectedBracket ? <div className="af-league-bracket-status"><PlayoffBracketLabel status={selectedBracket} /></div> : null}
           {/*
             ⚠ COMPLIANCE, NOT CHROME — AND IT SITS IN THE SHELL SO NO SCREEN CAN
             FORGET IT. /dashboard carried this and /core did not, which made it a

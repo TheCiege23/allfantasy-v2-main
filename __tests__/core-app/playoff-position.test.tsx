@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { render } from '@testing-library/react'
+import { bracketsInListOrder, playoffCounts } from '@/lib/core-app/playoffFilter'
 import { playoffPosition } from '@/lib/core-app/playoffPosition'
 import { RailRowBody } from '@/components/core-app/RailRowBody'
 
@@ -24,5 +25,24 @@ describe('League list playoff position', () => {
     }
     expect(playoffPosition(league, 'guillotine', record)).toBeNull()
     expect(playoffPosition(league, 'keeper')).toBeNull()
+  })
+})
+
+describe('the "still in play" count and the league list', () => {
+  const rank = (group: 'hunt' | 'season' | 'place' | 'picks' | 'redraft') => ({ group, score: 0, fact: null })
+  const ranks = { started: ['NFL'], byLeague: {
+    espn: rank('hunt'), sleeper: rank('hunt'), final: rank('hunt'), drafting: rank('picks'), fifth: rank('place'), nba: rank('season'), won: rank('place'), out: rank('redraft'),
+  } }
+  const brackets = { sleeper: 'clinched', final: 'contention', drafting: 'clinched', fifth: 'competing', nba: 'competing', won: 'champion', out: 'eliminated' } as const
+
+  it('🛑 count the same leagues: every league in the hunt, and none the list puts out of it', () => {
+    const one = bracketsInListOrder(brackets, ranks)
+    expect(one).toEqual({ espn: 'competing', sleeper: 'clinched', final: 'contention', fifth: 'eliminated', nba: 'competing', won: 'champion', out: 'eliminated' })
+    expect(playoffCounts(Object.values(one).map((bracket) => ({ bracket }))).active).toBe(4)
+  })
+
+  it('leave the brackets alone while there is no playoff order', () => {
+    expect(bracketsInListOrder(brackets, { started: [], byLeague: {} })).toEqual(brackets)
+    expect(bracketsInListOrder(brackets, null)).toEqual(brackets)
   })
 })

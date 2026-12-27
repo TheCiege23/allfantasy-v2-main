@@ -30,7 +30,7 @@ export default function LeagueWeekCheck({ leagueId }: { leagueId: string }) {
         result?.kind === 'period' ? <>
           <p>{es ? 'Período' : 'Period'} {result.period} · {result.started
             ? (es ? 'Ceremonia iniciada' : 'Ceremony started') : (es ? 'Ceremonia pendiente' : 'Ceremony pending')}</p>
-          {result.next && <p>{es ? 'Próximo inicio programado' : 'Next scheduled start'} · {new Date(result.next).toLocaleString(es ? 'es' : 'en')}</p>}
+          {result.next && <p>{es ? 'Próximo inicio programado' : 'Next scheduled start'} · {new Date(result.next).toLocaleString(es ? 'es-US' : 'en')}</p>}
           {result.hosted && <p>{es ? 'El anfitrión debe verificar la ceremonia y abrir el próximo período desde Survivor Guillotine.' :
             'Hosted league. Review the ceremony and open the next period in Survivor Guillotine when ready.'}</p>}
         </> : result?.kind === 'weekly' && <>

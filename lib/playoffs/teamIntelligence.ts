@@ -11,18 +11,25 @@ function normalize(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
 }
 
-/** Match conservative aliases only when one cached team fits; ambiguous names stay unavailable. */
+/**
+ * The one cached team a bracket name means; ambiguous names stay unavailable.
+ *
+ * A college pool lists schools ("Georgia"), and three other schools' names start with that word. So
+ * the school or city is matched whole first. The looser match is for what that cannot settle: a full
+ * name, a nickname, or a city two teams share.
+ */
 function findTeamProfile(
   name: string,
   rows: Array<{ data: unknown }>,
 ): BracketTeamProfile | null {
   const target = normalize(name)
   if (!target) return null
-  const candidates = rows.map((row) => row.data as Record<string, unknown>)
-    .filter((data) => {
-      const cached = normalize(String(data?.teamName ?? ""))
-      return cached === target || cached.startsWith(target + " ") || cached.endsWith(" " + target)
-    })
+  const teams = rows.map((row) => row.data as Record<string, unknown>)
+  const byLocation = teams.filter((data) => normalize(String(data?.location ?? "")) === target)
+  const candidates = byLocation.length === 1 ? byLocation : teams.filter((data) => {
+    const cached = normalize(String(data?.teamName ?? ""))
+    return cached === target || cached.startsWith(target + " ") || cached.endsWith(" " + target)
+  })
   if (candidates.length !== 1) return null
   const data = candidates[0]
   const won = numberOrNull(data.won)

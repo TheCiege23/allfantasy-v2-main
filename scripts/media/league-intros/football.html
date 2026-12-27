@@ -11,103 +11,53 @@
 <script src="/sports.js"></script>
 <script>
 /*
- * The football league intro, for pro and college leagues both. The pictures are in sports.js. The create page's
- * football tiles play it too, as the wordless cut render.mjs makes, because a tile lays its own words over the film.
+ * The football league intro. The pictures are in sports.js. It plays for pro and college football leagues alike.
  *
  * WHAT THE WORDS MAY SAY. One film plays for every football league, whatever its concept and rules, so it only says
  * what is always true: it is a football league, you draft real players, their games decide your season and there is a
  * title to win. Nothing about weeks, matchups, lineups or playoffs, which some leagues do not have.
  */
-const INKED = { ink: 'gold' }
-// The posts stand on the end line of the field in sports.js, at its scale there: 16.2 pixels to a foot.
-const FOOT = 16.2, POST = { x0: HERO - 9.25 * FOOT, x1: HERO + 9.25 * FOOT, top: 166, bar: 660 - 10 * FOOT, ground: 662 }
-const TEE = [1168, 962], OVER = [HERO + 16, 352], LONG = 112
-
-const leather = sprite(300, 300, () => {})
-/** A football, r from its middle to a tip. along is the way its long axis points, roll turns it round that axis. */
-function pigskin(x, y, r, along, roll, alpha = 1) {
-  const n = clamp(Math.ceil(r * 2.6), 40, 300), c = leather.getContext('2d'), px = c.createImageData(n, n), d = px.data, a = unit(along)
-  const side = unit(Math.abs(a[1]) < 0.9 ? [a[2], 0, -a[0]] : [0, -a[2], a[1]]), third = [a[1] * side[2] - a[2] * side[1], a[2] * side[0] - a[0] * side[2], a[0] * side[1] - a[1] * side[0]]
-  const laces = side.map((v, i) => v * Math.cos(roll) + third[i] * Math.sin(roll)), cross = side.map((v, i) => -v * Math.sin(roll) + third[i] * Math.cos(roll))
-  const fat = (z) => 0.6 * Math.max(0, 1 - z * z) ** 0.74
-  const deep = (u, v, w) => { const z = u * a[0] + v * a[1] + w * a[2]; return z * z >= 1 ? -1 : fat(z) ** 2 - (u * u + v * v + w * w - z * z) }
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const u = ((i + 0.5) / n * 2 - 1) * 1.02, v = ((j + 0.5) / n * 2 - 1) * 1.02, reach = 1 - u * u - v * v, at = (j * n + i) * 4
-    if (reach <= 0) continue
-    // Walk in towards the ball from our side until we are inside it, then close in on its skin.
-    let near = Math.sqrt(reach), step = near / 14, w = near, found = false
-    for (let k = 0; k <= 28 && !found; k++, w -= step) if (deep(u, v, w) > 0) found = true
-    if (!found) continue
-    let inn = w + step, out = Math.min(near, inn + step)
-    for (let k = 0; k < 6; k++) { const mid = (inn + out) / 2; if (deep(u, v, mid) > 0) inn = mid; else out = mid }
-    const p = [u, v, inn], e = 0.012, normal = unit([deep(u - e, v, inn) - deep(u + e, v, inn), deep(u, v - e, inn) - deep(u, v + e, inn), deep(u, v, inn - e) - deep(u, v, inn + e)])
-    const dot = (q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2], z = dot(a), up = dot(laces), over = dot(cross)
-    const grain = 1 + 0.09 * Math.sin(z * 70) * Math.sin(over * 78) * Math.sin(up * 74), seam = Math.min(Math.abs(over), Math.abs(up)) < 0.013 ? 0.45 : 1
-    let R = 146 * grain * seam, G = 74 * grain * seam, B = 36 * grain * seam
-    const stripe = Math.abs(Math.abs(z) - 0.62) < 0.052, lace = up > 0 && Math.abs(z) < 0.35 && (Math.abs(over) < 0.02 || (Math.abs(over) < 0.1 && ((z + 0.35) % 0.1) < 0.042))
-    if (stripe || lace) { R = 244; G = 241; B = 232 }
-    const light = clamp(-0.42 * normal[0] - 0.62 * normal[1] + 0.66 * normal[2]), shine = clamp(-0.3 * normal[0] - 0.5 * normal[1] + 0.81 * normal[2]) ** 22 * 74, lit = 0.24 + 0.9 * light
-    d[at] = R * lit + shine; d[at + 1] = G * lit + shine; d[at + 2] = B * lit + shine * 0.9; d[at + 3] = 255 * clamp(normal[2] * 5)
-  }
-  c.clearRect(0, 0, 300, 300); c.putImageData(px, 0, 0)
-  g.save(); g.globalAlpha *= clamp(alpha); g.drawImage(leather, 0, 0, n, n, x - r * 1.02, y - r * 1.02, r * 2.04, r * 2.04); g.restore()
-}
-/** The posts: a pad at the foot, the neck, the bar and two uprights with a ribbon on each. */
+const INKED = { ink: 'violet' }
+/** The posts. They stand on the end line of the gridiron floor, to its scale. lit is how much they shine. */
 function posts(t, lit) {
-  const { x0, x1, top, bar, ground } = POST
-  const pipe = (points, wide) => { for (const [ink, w, off] of [['#7a5206', wide, 0], ['#f3b81f', wide * 0.74, 0], ['#fff0b4', wide * 0.2, -wide * 0.15]]) { g.strokeStyle = ink; g.lineWidth = w; g.beginPath(); points.forEach(([x, y], i) => (i ? g.lineTo(x + off, y + off) : g.moveTo(x + off, y + off))); g.stroke() } }
-  g.save(); g.lineCap = 'round'; g.lineJoin = 'round'; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 16
-  const pad = g.createLinearGradient(HERO - 24, 0, HERO + 24, 0); pad.addColorStop(0, '#0b1a3e'); pad.addColorStop(0.4, '#2f56ad'); pad.addColorStop(1, '#0b1a3e'); g.fillStyle = pad; g.beginPath(); g.roundRect(HERO - 23, ground - 100, 46, 104, 7); g.fill()
-  pipe([[HERO, ground - 98], [HERO, bar]], 17); pipe([[x0, bar], [x1, bar]], 17); for (const x of [x0, x1]) pipe([[x, bar], [x, top]], 13); g.shadowColor = 'transparent'
-  for (const x of [x0, x1]) { g.fillStyle = '#ff5a3c'; g.beginPath(); g.moveTo(x, top - 4); for (let i = 1; i <= 8; i++) g.lineTo(x + i * 6, top - 4 + Math.sin(t * 7 + i * 0.7 + x) * i * 0.8); for (let i = 8; i >= 1; i--) g.lineTo(x + i * 6, top + 5 + Math.sin(t * 7 + i * 0.7 + x) * i * 0.8); g.lineTo(x, top + 5); g.fill() }
-  g.restore(); for (const x of [x0, x1]) glow(x, (top + bar) / 2, 210, 0.34 * lit, 'gold')
+  const bar = 580, wide = 190, top = 128
+  const pipes = () => { g.beginPath(); g.moveTo(HERO, 700); g.lineTo(HERO, bar); g.moveTo(HERO - wide, top); g.lineTo(HERO - wide, bar); g.lineTo(HERO + wide, bar); g.lineTo(HERO + wide, top); g.stroke() }
+  g.save(); g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.ellipse(HERO, 796, 74, 11, 0, 0, TAU); g.fill()
+  g.lineCap = 'round'; g.lineJoin = 'round'; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = 18; g.strokeStyle = '#7d4f05'; g.lineWidth = 21; pipes(); g.shadowColor = 'transparent'
+  g.strokeStyle = '#ffc62e'; g.lineWidth = 15; pipes(); g.translate(-3, -2); g.strokeStyle = 'rgba(255,250,220,.75)'; g.lineWidth = 4; pipes(); g.translate(3, 2)
+  const pad = g.createLinearGradient(HERO - 30, 0, HERO + 30, 0); pad.addColorStop(0, '#23104f'); pad.addColorStop(0.35, '#7b4ad6'); pad.addColorStop(1, '#23104f'); g.fillStyle = pad; g.beginPath(); g.roundRect(HERO - 29, 664, 58, 134, 9); g.fill()
+  // A ribbon on each, blowing in the wind.
+  g.strokeStyle = '#ff8a3d'; g.lineWidth = 7; g.lineCap = 'butt'; for (const s of [-1, 1]) { g.beginPath(); for (let i = 0; i <= 10; i++) g.lineTo(HERO + s * wide + i * 5.4, top + 4 + i * 1.5 + Math.sin(t * 8 + i * 0.8 + s) * i * 0.8); g.stroke() }
+  g.restore()
+  if (lit > 0) for (const s of [-1, 1]) glow(HERO + s * wide, 330, 300, 0.6 * lit, 'gold')
 }
-/** A column of stage fire at (x, y), dt seconds after it is lit. It climbs and dies away; it never flashes. */
-function flames(x, y, dt, seed) {
-  if (dt <= 0) return
-  const r = rng(seed)
-  for (let i = 0; i < 150; i++) {
-    const born = i * 0.0085 + r() * 0.03, age = (dt - born) / (0.4 + r() * 0.24), sway = r() - 0.5, tall = 300 + r() * 150, fat = 34 + r() * 26
-    if (age > 0 && age < 1) glow(x + sway * (20 + 84 * age) + Math.sin(age * 5 + i) * 9 * age, y - tall * age, fat * (0.75 + 0.9 * age), 0.42 * Math.min(1, age * 9) * (1 - age) ** 0.7 * Math.min(1, dt / 0.16), age < 0.3 ? 'gold' : 'fire')
+/** The kick: off the ground, up, and between the posts. It passes in front of them on its way and behind them after. */
+function kick(t, { shot, hit }) {
+  const since = t - hit, over = [HERO + 34, 330], p = Math.max(0, (t - shot) / (hit - shot)), lit = since > 0 ? Math.min(1, since / 0.12) * Math.exp(-since * 0.9) : 0
+  const at = (q) => flight(q, [1610, 940], over, { curl: 150, lift: 250 })
+  const fly = () => {
+    for (let i = 9; i > 0; i--) { const q = p - i * 0.032; if (q > 0) { const o = at(q); glow(o.x, o.y, 250 * o.size, 0.26 * (1 - i / 10), 'violet') } }
+    const o = at(p); football(o.x, o.y, 190 * o.size, 0.2 + p * 11, Math.PI / 2 + 0.25)
   }
-  glow(x, y - 60, 230, 0.4 * Math.min(1, dt / 0.16) * Math.exp(-Math.max(0, dt - 1.1) * 4), 'fire')
-}
-/** Off the tee, end over end, and down between the posts. */
-function fieldGoal(t, { shot, hit }) {
-  const kick = t - shot, since = t - hit, go = { curl: 40, lift: 430 }
-  const lit = since > 0 ? Math.min(1, since / 0.16) * Math.exp(-since * 0.8) : 0
-  shaken(t, since > 0 ? since : kick, since > 0 ? 9 : 10, () => {
-    glow(HERO, 330, 760, 0.45 * lit, 'gold')
-    const turn = (k) => { const spin = Math.max(0, k) * 11.5 - 0.2; return [0.24, -Math.cos(spin), Math.sin(spin)] }
-    const p = span(t, shot, hit), at = since > 0
-      ? { x: OVER[0] + 26 * since, y: OVER[1] + 116 * since + 190 * since * since, size: 1 / (FAR + 2.1 * since) }
-      : flight(p, TEE, OVER, go)
-    const throwIt = (a = 1) => pigskin(at.x, at.y, LONG * at.size, turn(kick), 0.5, a)
-    if (since > 0 && since < 1.1) throwIt(clamp((1.1 - since) / 0.35)) // it is past them now
+  shaken(t, since, 9, () => {
+    glow(HERO, 380, 900, 0.1 + 0.5 * lit, 'violet')
+    if (p > 1 && p < 1.8) fly()
     posts(t, lit)
-    for (const s of [-1, 1]) flames(HERO + s * 292, 668, since - 0.05, 40 + s)
-    // The tee, and the ball waiting on it.
-    g.fillStyle = 'rgba(0,0,0,.4)'; g.beginPath(); g.ellipse(TEE[0] + 14, TEE[1] + LONG - 3, 74, 13, 0, 0, TAU); g.fill()
-    const tee = g.createLinearGradient(0, TEE[1] + LONG - 40, 0, TEE[1] + LONG); tee.addColorStop(0, '#ffb13d'); tee.addColorStop(1, '#a34708'); g.fillStyle = tee; g.beginPath(); g.moveTo(TEE[0] - 20, TEE[1] + LONG - 36); g.lineTo(TEE[0] + 20, TEE[1] + LONG - 36); g.lineTo(TEE[0] + 42, TEE[1] + LONG); g.lineTo(TEE[0] - 42, TEE[1] + LONG); g.fill()
-    if (since <= 0) {
-      for (let i = 11; i > 0; i--) { const q = p - i * 0.026; if (q > 0) { const o = flight(q, TEE, OVER, go); glow(o.x, o.y, LONG * o.size * 1.25, 0.24 * (1 - i / 12), 'gold') } }
-      throwIt()
-    }
+    if (p <= 1) fly()
   })
-  burst(TEE[0], TEE[1] + LONG - 20, kick, 46, 560, 17, '#8fdc7c'); burst(...OVER, since, 70, 760, 91, LOOK.spark); burst(...OVER, since, 34, 430, 23, GOLD)
-  if (since > 0) confetti(since + 0.55, span(since, 0.1, 0.5))
+  burst(over[0], over[1], since, 90, 900, 91, LOOK.spark); burst(over[0], over[1], since, 40, 520, 23, GOLD)
 }
 sportFilm({
-  cut: { welcome: 0, draft: 3.0, play: 6.3, title: 9.5, end: 12.6, lights: [0.12, 0.26, 0.4, 0.54], wake: 0.72, card: 0.55, each: 0.26, shot: 0.5, hit: 1.44 },
+  cut: { welcome: 0, draft: 3.0, play: 6.3, title: 9.5, end: 12.6, lights: [0.12, 0.26, 0.4, 0.54], wake: 0.72, card: 0.55, each: 0.26, shot: 0.45, hit: 1.35 },
   look: {
-    robot: '/art/football.webp', eyes: [[149, 103], [192, 101]], x: 1424,
-    accent: '#ffc845', spark: '#fff0c2', beam: '255,240,212', glow: 'gold', floor: 'gridiron', shirt: 'pads',
+    robot: '/art/football.webp', eyes: [[145.5, 101.5], [189, 99.5]], x: 1415,
+    accent: '#b98cff', spark: '#ecdcff', beam: '232,220,255', glow: 'violet', floor: 'gridiron', shirt: 'pads',
   },
-  shoot: fieldGoal,
+  shoot: kick,
   say: {
     welcome(t) { line('Welcome to your', X, 520, t, { at: 0.85 }); headline('FOOTBALL', X, 742, 206, t, { at: 1.0, ...INKED }); headline('LEAGUE', X, 966, 206, t, { at: 1.24, ...INKED }) },
     draft(t) { headline('DRAFT', X, 620, 200, t, { at: 0.1, ...INKED }); headline('YOUR TEAM', X, 836, 194, t, { at: 0.36, ...INKED }); line('Real players, your roster', X, 960, t, { at: 0.85, size: 68 }) },
-    play(t) { headline('THEY SCORE', X, 620, 190, t, { at: 0.1, ...INKED }); headline('YOU SCORE', X, 836, 190, t, { at: 1.44, ...INKED }); line('Real games decide', X, 948, t, { at: 1.84 }); line('your season', X, 1026, t, { at: 1.84 }) },
+    play(t) { headline('THEY SCORE', X, 620, 190, t, { at: 0.1, ...INKED }); headline('YOU SCORE', X, 836, 190, t, { at: 1.35, ...INKED }); line('Real games decide', X, 948, t, { at: 1.75 }); line('your season', X, 1026, t, { at: 1.75 }) },
     title(t) { headline('CHASE', X, 606, 214, t, { at: 0.12, ...INKED }); headline('THE TITLE', X, 838, 214, t, { at: 0.36, ...INKED }) },
   },
 })

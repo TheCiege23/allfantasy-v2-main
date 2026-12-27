@@ -416,4 +416,23 @@ describe('season records are refreshed on every pass', () => {
     expect(materialize).toHaveBeenCalledWith('L1')
     expect(out).toMatchObject({ refreshed: 1, seasonRecords: null, seasonRecordsError: 'statement timeout' })
   })
+
+  it('🛑 season rosters called "Unknown" are named on every pass too, whatever happened to the records', async () => {
+    const nameRosters = vi.fn(async () => 9)
+    const out = await pass({ nameRosters, maxLeagues: 0, budgetMs: 0, refreshRecords: async () => { throw new Error('statement timeout') } })
+    expect(nameRosters).toHaveBeenCalledTimes(1)
+    expect(out.seasonRostersNamed).toBe(9)
+  })
+
+  it('a failed naming step is not a naming of nobody, and costs the leagues nothing', async () => {
+    const materialize = vi.fn(async (_leagueId: string) => counts)
+    const out = await pass({
+      materialize,
+      findLeaguesNeedingWork: needsWithUnlinked({ leagueId: 'L1', stale: 1 }),
+      refreshRecords: async () => ({ rosters: 24, leagues: 2 }),
+      nameRosters: async () => { throw new Error('statement timeout') },
+    })
+    expect(materialize).toHaveBeenCalledWith('L1')
+    expect(out).toMatchObject({ refreshed: 1, seasonRecords: { rosters: 24, leagues: 2 }, seasonRostersNamed: null })
+  })
 })

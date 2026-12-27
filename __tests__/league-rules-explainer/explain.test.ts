@@ -185,7 +185,7 @@ describe('full rules — NFL redraft', () => {
 
   it('half PPR and standard come from the stored reception value, not a label', () => {
     const half = render(explainLeagueRules({ ...snapshot, scoringValues: { ...snapshot.scoringValues, receptions: 0.5 } }), 'es')
-    expect(half).toContain('Medio PPR: cada recepción vale 0,5 puntos.')
+    expect(half).toContain('Medio PPR: cada recepción vale 0.5 puntos.')
     const std = render(explainLeagueRules({ ...snapshot, scoringValues: { passing_td: 4 } , scoringPreset: 'standard' }), 'en')
     expect(std).toContain('Standard scoring: a catch is not worth points by itself.')
   })
@@ -212,7 +212,7 @@ describe('full rules — NBA redraft (daily lineups, series, daily claim schedul
     expectClean(lines)
     expect(lines).toContain('Las rondas de playoffs son series: ronda 1 al mejor de 3 y ronda 2 al mejor de 5.')
     expect(lines).toContain('Los reclamos se procesan los miércoles y sábados a las 3:00, hora de la liga.')
-    expect(lines).toContain('Valores clave: punto anotado 1 pts, rebote 1,2 pts y asistencia 1,5 pts.')
+    expect(lines).toContain('Valores clave: punto anotado 1 pts, rebote 1.2 pts y asistencia 1.5 pts.')
     expect(lines.join(' ')).not.toMatch(/waiver/i)
   })
 
@@ -284,8 +284,8 @@ describe('the lineup lock', () => {
  */
 describe('the blind FAAB auction', () => {
   const BLIND = 'Waiver claims are blind: in the hours before each waiver run, bids are hidden and held, then settled together, highest bid first. A chopped team’s players go to the highest bidder, not the fastest.'
-  // NCAAF joined on 2026-12-15 (lib/guillotine/blindWaiverCutoff.ts): a college league gets the bid hold too.
-  it.each(['NFL', 'NCAAF', 'NBA', 'MLB', 'NHL'])('a %s Guilly league explains it, in English and Spanish', (sport) => {
+  // Every sport since 2026-12-27, when NCAAB and soccer joined (lib/guillotine/blindWaiverCutoff.ts).
+  it.each(['NFL', 'NCAAF', 'NBA', 'NCAAB', 'MLB', 'NHL', 'SOCCER'])('a %s Guilly league explains it, in English and Spanish', (sport) => {
     const snapshot = withGuillotineConfig(guillotineRow(sport))
     expect(snapshot.blindAuction).toBe(true)
     const sections = explainLeagueRules(snapshot)
@@ -296,12 +296,7 @@ describe('the blind FAAB auction', () => {
     expect(es.join(' ')).not.toMatch(/waiver/i)
   })
 
-  it('a Guilly league in a sport without it, and a redraft league, say nothing about it', () => {
-    for (const sport of ['NCAAB', 'SOCCER']) {
-      const without = withGuillotineConfig(guillotineRow(sport))
-      expect(without.blindAuction, sport).toBe(false)
-      expect(render(explainLeagueRules(without), 'en'), sport).not.toContain(BLIND)
-    }
+  it('a redraft league says nothing about it', () => {
     const redraft = ruleSnapshotFromLeague({ ...guillotineRow('NFL'), leagueType: 'redraft', leagueVariant: 'redraft', guillotineMode: false })
     expect(redraft.blindAuction).toBeUndefined()
     expect(render(explainLeagueRules(redraft), 'en')).not.toContain(BLIND)

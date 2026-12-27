@@ -123,7 +123,7 @@ export function ConstitutionBuilder({ leagueId }: { leagueId: string }) {
       ) : view.current ? (
         <article className="space-y-4">
           <p className="text-xs text-white/50">
-            {t(`Version ${view.current.version}`, `Versión ${view.current.version}`)} · {new Date(view.current.publishedAt).toLocaleDateString(es ? 'es' : 'en')}
+            {t(`Version ${view.current.version}`, `Versión ${view.current.version}`)} · {new Date(view.current.publishedAt).toLocaleDateString(es ? 'es-US' : 'en')}
           </p>
           {view.current.sections.map((s) => (
             <section key={s.id}>
@@ -228,7 +228,7 @@ export function ConstitutionBuilder({ leagueId }: { leagueId: string }) {
           <ol className="mt-2 space-y-1 text-white/70">
             {view.log.map((e, i) => (
               <li key={`${e.at}-${i}`}>
-                <span className="text-white/45">{new Date(e.at).toLocaleDateString(es ? 'es' : 'en')}</span> · {e.text}
+                <span className="text-white/45">{new Date(e.at).toLocaleDateString(es ? 'es-US' : 'en')}</span> · {e.text}
               </li>
             ))}
           </ol>
@@ -241,7 +241,7 @@ export function ConstitutionBuilder({ leagueId }: { leagueId: string }) {
           <ul className="mt-2 space-y-1 text-white/60">
             {view.history.map((h) => (
               <li key={h.id}>
-                {t(`Version ${h.version}`, `Versión ${h.version}`)} · {new Date(h.publishedAt).toLocaleDateString(es ? 'es' : 'en')} · {h.source === 'builder' ? t('built from settings', 'creada desde la configuración') : t('written by hand', 'escrita a mano')}
+                {t(`Version ${h.version}`, `Versión ${h.version}`)} · {new Date(h.publishedAt).toLocaleDateString(es ? 'es-US' : 'en')} · {h.source === 'builder' ? t('built from settings', 'creada desde la configuración') : t('written by hand', 'escrita a mano')}
               </li>
             ))}
           </ul>
@@ -353,7 +353,7 @@ function AmendmentRow({
         {t(...STATUS_LABEL[a.status])}
         {a.proposedByRole === 'member' ? ` · ${t('proposed by a member', 'propuesta por un miembro')}` : ''}
         {a.yes != null ? ` · ${a.yes} ${t('yes', 'sí')} / ${a.no} ${t('no', 'no')}` : ''}
-        {a.status === 'voting' ? ` · ${t('closes', 'cierra')} ${new Date(a.closesAt).toLocaleString(es ? 'es' : 'en')}` : ''}
+        {a.status === 'voting' ? ` · ${t('closes', 'cierra')} ${new Date(a.closesAt).toLocaleString(es ? 'es-US' : 'en')}` : ''}
         {a.applyError ? ` · ${a.applyError}` : ''}
         {a.status === 'declined' && a.declineReason ? ` · ${a.declineReason}` : ''}
       </p>

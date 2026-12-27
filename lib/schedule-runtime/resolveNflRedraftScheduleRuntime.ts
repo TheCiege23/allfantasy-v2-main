@@ -27,6 +27,7 @@ import { logAction } from '@/server/services/auditService'
 import { applyCustomWeeks, inOrder, readCustomWeeks } from './customWeeks'
 import { asOwnWeekSchedule, ownWeekShape, withoutPlayoffs } from './ownWeekSchedule'
 import { loadImportedLeagueWeeks } from './importedLeagueWeeks'
+import { importedPlayoffStartWeek } from '@/lib/league/nativeLeagueNavigation'
 import { isImportedPlatform } from '@/lib/league/isNativeLeague'
 import { seasonHasNoPlayoffs } from '@/lib/redraft/seasonWithoutPlayoffs'
 import {
@@ -260,7 +261,7 @@ export async function resolveNflRedraftScheduleRuntime(input: {
       league: {
         select: {
           medianGame: true, settings: true, leagueType: true, leagueVariant: true, bbContestId: true, bestBallMode: true,
-          platform: true, platformLeagueId: true, playoffTeams: true, playoffStartWeek: true,
+          platform: true, platformLeagueId: true, playoffTeams: true, playoffStartWeek: true, season: true,
         },
       },
     },
@@ -323,7 +324,10 @@ export async function resolveNflRedraftScheduleRuntime(input: {
         }
       : {}),
   })
-  const noPlayoffs = platformWeeks ? platformWeeks.playoffStartWeek == null : seasonHasNoPlayoffs(season.league ?? {})
+  // Fantrax's own weeks (college football, soccer) fall back to the season's week above, a default of 14 nobody chose.
+  const noPlayoffs = platformWeeks
+    ? platformWeeks.playoffStartWeek == null
+    : seasonHasNoPlayoffs(season.league ?? {}) || (imported != null && importedPlayoffStartWeek(season.league ?? {}) === null)
   const shown = !standard ? asOwnWeekSchedule(built) : noPlayoffs ? withoutPlayoffs(built) : built
   // The platform makes and moves these weeks, so nothing here may edit them.
   const state: CanonicalScheduleRuntimeState = platformWeeks ? { ...shown, readOnly: true, validationIssues: [] } : shown

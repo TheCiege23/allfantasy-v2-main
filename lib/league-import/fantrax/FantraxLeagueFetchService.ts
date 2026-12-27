@@ -581,29 +581,26 @@ export async function fetchFantraxLeagueForImport(
     },
   } as const
 
-  let leagueRecord:
-    | (Awaited<ReturnType<typeof prisma.fantraxLeague.findUnique>> & {
-        user: { id: string; fantraxUsername: string }
-        appUserId: string | null
-      })
-    | null = null
-
-  if (lookup.leagueRecordId) {
-    leagueRecord = await prisma.fantraxLeague.findUnique({
-      where: { id: lookup.leagueRecordId },
-      include: includeConfig,
-    }) as any
-  } else if (lookup.username) {
-    leagueRecord = await prisma.fantraxLeague.findFirst({
-      where: {
-        user: { fantraxUsername: lookup.username },
-        leagueName: lookup.leagueName ?? undefined,
-        season: lookup.season ?? undefined,
-      },
-      orderBy: [{ season: 'desc' }, { updatedAt: 'desc' }],
-      include: includeConfig,
-    }) as any
-  }
+  /*
+   * Who owns the snapshot and where it came from, and nothing else. A whole snapshot is about 2 MB, and
+   * this used to read it before asking Fantrax, so every refused refresh loaded it for nothing.
+   */
+  const identitySelect = {
+    id: true, appUserId: true, sourceLeagueId: true, userTeam: true, user: includeConfig.user,
+  } as const
+  const identity = lookup.leagueRecordId
+    ? await prisma.fantraxLeague.findUnique({ where: { id: lookup.leagueRecordId }, select: identitySelect })
+    : lookup.username
+      ? await prisma.fantraxLeague.findFirst({
+          where: {
+            user: { fantraxUsername: lookup.username },
+            leagueName: lookup.leagueName ?? undefined,
+            season: lookup.season ?? undefined,
+          },
+          orderBy: [{ season: 'desc' }, { updatedAt: 'desc' }],
+          select: identitySelect,
+        })
+      : null
 
   // Import Security Closure phase — real ownership enforcement. A snapshot
   // ID or username|season|leagueName lookup is not authorization. Reject
@@ -613,37 +610,38 @@ export async function fetchFantraxLeagueForImport(
   // (a legacy/unattributed row from before this phase) is not importable by
   // anyone until it is re-uploaded by its real owner — fails closed rather
   // than fabricating ownership.
-  if (!leagueRecord || leagueRecord.appUserId !== userId) {
+  if (!identity || identity.appUserId !== userId) {
     throw new FantraxImportLeagueNotFoundError(
       'Fantrax league not found. Use a Fantrax legacy league ID (UUID), or username|season|leagueName.'
     )
   }
 
+  let snapshotId = identity.id
   // A stored UUID is a lookup handle, not a fresh provider read. Collector
   // refreshes and native carryover both enter here using that UUID.
-  if (!lookup.nativeLeague && leagueRecord.sourceLeagueId) {
+  if (!lookup.nativeLeague && identity.sourceLeagueId) {
     const { importFantraxLeague } = await import('./importFantraxLeague')
     const outcome = await importFantraxLeague({
-      leagueId: leagueRecord.sourceLeagueId,
-      teamName: leagueRecord.userTeam?.trim() || leagueRecord.user.fantraxUsername,
+      leagueId: identity.sourceLeagueId,
+      teamName: identity.userTeam?.trim() || identity.user.fantraxUsername,
       appUserId: userId,
-      refreshSnapshotId: leagueRecord.id,
+      refreshSnapshotId: identity.id,
     })
     if (!outcome.ok) {
       // A failed refresh must not republish the old snapshot as current.
       throw new FantraxImportUnavailableError(outcome.error)
     }
-    leagueRecord = await prisma.fantraxLeague.findUnique({
-      where: { id: outcome.fantraxLeagueId }, include: includeConfig,
-    }) as any
-    if (!leagueRecord || leagueRecord.appUserId !== userId) {
-      throw new FantraxImportLeagueNotFoundError('Fantrax league snapshot not found')
-    }
+    snapshotId = outcome.fantraxLeagueId
     liveScoringRules = outcome.scoringRules
     liveScoringGaps = outcome.scoringGaps
     sourceSettings = outcome.sourceSettings
     sourceSeasonState = outcome.seasonState
     sourceCurrentPeriod = outcome.currentPeriod
+  }
+
+  const leagueRecord = await prisma.fantraxLeague.findUnique({ where: { id: snapshotId }, include: includeConfig })
+  if (!leagueRecord || leagueRecord.appUserId !== userId) {
+    throw new FantraxImportLeagueNotFoundError('Fantrax league snapshot not found')
   }
 
   const username = leagueRecord.user?.fantraxUsername ?? lookup.username ?? 'fantrax-user'
