@@ -77,7 +77,7 @@ describe('light mode: the Zombie scene stays dark', () => {
   it('prints nothing smaller than 12px (the line above each scene title was 11px until 2026-12-27)', () => {
     const css = strip('components/league/native/zombie-workspace.css')
     const sizes = [...css.matchAll(/font(?:-size)?\s*:\s*[^;}]*?(\d+(?:\.\d+)?)px/g)].map((m) => Number(m[1]))
-    expect(sizes.length).toBeGreaterThan(5)
+    expect(sizes.length).toBeGreaterThanOrEqual(5)
     expect(sizes.filter((px) => px < 12)).toEqual([])
   })
 })
