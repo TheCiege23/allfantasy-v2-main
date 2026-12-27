@@ -85,6 +85,17 @@ export type ChimmyDataDigest = {
 }
 
 /**
+ * The rows of a sport's newest stored season. Rows are kept for six hours, so when a season changes
+ * over, last season's sit beside the new ones and one list could name a team twice or rank last
+ * season's leaders. Keys are `{SPORT}:standings:{season}:{TEAM}`.
+ */
+function latestSeasonRows<T extends { cacheKey: string }>(rows: T[]): T[] {
+  const seasonOf = (row: T) => row.cacheKey.split(':')[2] ?? ''
+  const latest = rows.reduce((max, row) => (seasonOf(row) > max ? seasonOf(row) : max), '')
+  return rows.filter((row) => seasonOf(row) === latest)
+}
+
+/**
  * Deterministic injury + player-news rows (fed by Rolling Insights / API chain / importers) plus optional NewsAPI lines.
  */
 export async function buildChimmySportDataDigest(args: {
@@ -297,7 +308,8 @@ ${gameRows
        * the number means.
        */
       const isCollege = isCollegeScopeSport(sp)
-      const parsed = standingsRows
+      const seasonRows = latestSeasonRows(standingsRows)
+      const parsed = seasonRows
         .map((row): StandingLine | null => {
           const data = row.data as Record<string, unknown>
           const teamName = String(data.teamName ?? data.team ?? '')
@@ -319,7 +331,7 @@ ${gameRows
         sources.push(sourceKey)
         setSourceFreshness(
           sourceKey,
-          standingsRows.map((row) => {
+          seasonRows.map((row) => {
             const cacheRow = row as typeof row & { updatedAt?: Date | string | null }
             return cacheRow.updatedAt ?? row.createdAt ?? row.expiresAt
           })
