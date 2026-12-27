@@ -150,14 +150,13 @@ describe('league AF boards share one season read', () => {
 
   it('college basketball: one season read for two leagues, each still scored by its own rules', async () => {
     findLeague.mockImplementation(async ({ where }: { where: { id: string } }) => ({
-      ...league(where.id, 1), sport: 'NCAAB', settings: { scoringSettings: { rules: where.id === 'boards' ? { points: 1, rebounds: 2 } : { points: 1 } } },
+      ...league(where.id, 1), sport: 'NCAAB', settings: { sportConfig: { categoryPoints: { reb: where.id === 'boards' ? 2 : 0 } } },
     }))
     findSnapshots.mockResolvedValue([{ playerId: 'c', playerName: 'Center', position: 'C', adjustmentFactors: { sourceSeason: 2026, perGameRates: { points: 20, rebounds: 10 } } }])
     const perGame = async (leagueId: string) => (await loadLeaguePlayerMetrics({ leagueId, week: null, includeTradeValues: false }))?.rows.map((r) => r.perGame)
-    // A league that does not set rebounds scores them at the default 1.2.
-    expect(await perGame('points')).toEqual([32])
+    expect(await perGame('points')).toEqual([20])
     expect(await perGame('boards')).toEqual([40])
-    expect(await perGame('points')).toEqual([32])
+    expect(await perGame('points')).toEqual([20])
     expect(findSnapshots).toHaveBeenCalledTimes(1)
   })
 
