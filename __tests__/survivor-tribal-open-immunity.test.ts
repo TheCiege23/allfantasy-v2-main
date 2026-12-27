@@ -111,6 +111,20 @@ describe('triggerTribalOpen', () => {
     expect(m.reminders).toHaveBeenCalledWith('L1', expect.any(Date))
   })
 
+  it('counts the vote reminders back from when ballots are due, not from the ceremony', async () => {
+    const { plan, week } = plannedSettings()
+    arrange({ survivor_full_season_plan: plan, tribalCouncilDay: 'Tuesday', tribalCouncilTime: '20:00', votesDueHoursBeforeCeremony: 3 }, { currentWeek: week })
+    await triggerTribalOpen('L1')
+    const ceremony = m.verifiedOpen.mock.calls[0]![1].voteDeadlineAt as Date
+    expect(m.reminders).toHaveBeenCalledWith('L1', new Date(ceremony.getTime() - 3 * 3_600_000))
+
+    arrange({ votesDueHoursBeforeCeremony: 3 })
+    m.reminders.mockClear()
+    await triggerTribalOpen('L1')
+    const legacyCeremony = m.legacyOpen.mock.calls[0]![3] as Date
+    expect(m.reminders).toHaveBeenCalledWith('L1', new Date(legacyCeremony.getTime() - 3 * 3_600_000))
+  })
+
   describe('a season behind the games', () => {
     afterEach(() => { vi.useRealTimers() })
     const council = { tribalCouncilDay: 'Tuesday', tribalCouncilTime: '20:00' }

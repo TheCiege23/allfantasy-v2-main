@@ -9,6 +9,7 @@ const db = vi.hoisted(() => ({
   survivorChatChannel: { findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
   survivorChatMessage: { create: vi.fn() },
   survivorAuditEntry: { create: vi.fn() },
+  survivorGameState: { findUnique: vi.fn() },
   league: { findUnique: vi.fn() },
 }))
 vi.mock('@/lib/prisma', () => ({ prisma: db }))
