@@ -23,8 +23,16 @@ describe('tidyPlayerName', () => {
     expect(tidyPlayerName("Ja'Shonte Wright-Mcleish", 'NCAAB')).toBe("Ja'Shonte Wright-McLeish")
     expect(tidyPlayerName('Stantley Thomas-oliver Iii', 'NFL')).toBe('Stantley Thomas-Oliver III')
   })
+  it('repairs dotted initials and the letter after "O\'"', () => {
+    expect(tidyPlayerName('C.j. Stroud', 'NFL')).toBe('C.J. Stroud')
+    expect(tidyPlayerName('J.j. Mccarthy', 'NFL')).toBe('J.J. McCarthy')
+    expect(tidyPlayerName('A.j. Green III', 'NFL')).toBe('A.J. Green III')
+    expect(tidyPlayerName("Aidan O'connell", 'NFL')).toBe("Aidan O'Connell")
+    expect(tidyPlayerName("O'cyrus Torrence", 'NFL')).toBe("O'Cyrus Torrence")
+    expect(tidyPlayerName('Mark O’mahony', 'SOCCER')).toBe('Mark O’Mahony')
+  })
   it('control: leaves names that are already right alone', () => {
-    for (const name of ['James Cook III', 'DJ Moore', 'Al Horford', 'Bo Nix', 'Ty Johnson', 'Pita Vi', 'Mckinley Jackson', 'Patrick Mahomes II', 'Archie Roseman V', 'Christian McCaffrey', 'Amon-Ra St. Brown']) {
+    for (const name of ['James Cook III', 'DJ Moore', 'Al Horford', 'Bo Nix', 'Ty Johnson', 'Pita Vi', 'Mckinley Jackson', 'Patrick Mahomes II', 'Archie Roseman V', 'Christian McCaffrey', 'Amon-Ra St. Brown', 'C.J. Stroud', 'Jr. Clay', "Henry To'oto'o", "D'angelo Ponds", "De'Von Achane"]) {
       expect(tidyPlayerName(name, 'NFL')).toBe(name)
     }
   })
