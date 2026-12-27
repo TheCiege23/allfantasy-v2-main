@@ -111,3 +111,15 @@ it('the basketball picture has lost its marks too, at both of its addresses', ()
   expect(print(SPORT_MEDIA.NBA.poster!)).toBe(print('/Basketball.png'))
   expect(print('/Basketball.png')).not.toBe('236fde4961a558265f36b7973b280fd595b2d5e5deaec5285d858738df857038')
 })
+
+it.each([
+  // The first clean-up of each picture missed a mark or two: a board that named a league, a team crest, the tick on a glove.
+  ['/Football.png', 'ba87c51eee4bb45c4a7ab5fa2fbf722fee62a2d462a4e3e9b2acf4f2b448602b'],
+  ['/Hockey.png', '41ba7c885b1a99c2ccdb71abf1632a5744c3850b6b060c0041e5709c155cef2c'],
+  ['/Soccer.png', '49e905f68d95d6d153ef1356edb66341af36ff5552e12e4f59dd5c15d85aadff'],
+  ['/Basketball.png', '450f8a4536e722a94ea8fd0825b5bf8670c3acabb9532b413ab85ad00dc8eb45'],
+  ['/league-type-c2c.png', 'ea736ca0ee4b4d4aaf6a98a11b97bfbf41e2722c137865889bcc338bb6dac74e'],
+  ['/league-type-idp.png', '50b8a70653b2b7d90cb3cc780883951bc1b519e85aa0f7c764c93424dcabdf47'],
+])('%s is the picture from the second look, with the last marks gone', (picture, firstLook) => {
+  expect(print(picture)).not.toBe(firstLook)
+})
