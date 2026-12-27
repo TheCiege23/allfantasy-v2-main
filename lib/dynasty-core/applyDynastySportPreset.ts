@@ -19,7 +19,7 @@ import { toPrismaJsonInput } from '@/lib/prisma-json'
 import { getRosterEngineRegistry, updateLeagueRosterConfig } from '@/lib/roster-engine'
 import { resolveLeagueStage } from '@/lib/league-stage/leagueStage'
 import { upsertDynastyConfig } from './DynastySettingsService'
-import { syncTaxiSlotsToLeague } from '@/lib/taxi/taxiSlotsSync'
+import { syncTaxiSize } from '@/lib/taxi/taxiSlotsSync'
 import { syncTaxiEligibilityToLeague } from '@/lib/taxi/taxiEligibilitySync'
 import { getEffectiveTaxiSettings } from '@/lib/taxi/TaxiSettingsService'
 import { diffRuleSnapshots } from '@/lib/league-rules-explainer/changeKeys'
@@ -80,12 +80,10 @@ export async function applyDynastySportPresetToLeague(
    * 🛑 AND THE LEAGUE COLUMNS THE TAXI CHECKS READ. The squad size and the eligibility each have two stores
    * (lib/taxi/taxiSlotsSync.ts, lib/taxi/taxiEligibilitySync.ts); every other save writes both, and a preset wrote
    * only the config — so an NBA "Rookies + 2nd year, 4 spots" preset left the league enforcing whatever it had
-   * before (dynasty walkthrough, 2026-12-02). Plain dynasty only: devy and C2C keep their own taxi rules.
+   * before (dynasty walkthrough, 2026-12-02). Every league a preset can be applied to: the preset sets its layout's taxi spots.
    */
-  if (String(league.leagueType ?? '').toLowerCase() === 'dynasty') {
-    await syncTaxiSlotsToLeague(leagueId, taxiSlots)
-    await syncTaxiEligibilityToLeague(leagueId, preset.taxiEligibilityYears)
-  }
+  await syncTaxiSize(leagueId, taxiSlots)
+  await syncTaxiEligibilityToLeague(leagueId, preset.taxiEligibilityYears)
 
   // Re-read: updateLeagueRosterConfig rewrote League.settings, and spreading the copy read above
   // would put its old roster block back.

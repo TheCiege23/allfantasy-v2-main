@@ -34,7 +34,7 @@ import {
   ROOKIE_DRAFT_TYPES,
   rookieRoundsReductionRefusal,
 } from '@/lib/dynasty-core/rookieDraftSettings'
-import { syncTaxiSlotsToLeague } from '@/lib/taxi/taxiSlotsSync'
+import { applyTaxiSizeToRosterLayout, syncTaxiSize } from '@/lib/taxi/taxiSlotsSync'
 import { syncTaxiEligibilityToLeague } from '@/lib/taxi/taxiEligibilitySync'
 import { toPrismaJsonInput } from '@/lib/prisma-json'
 import {
@@ -293,12 +293,22 @@ export async function PUT(
     }
   }
 
+  // The roster layout is what lineups are checked against. First, so a size it refuses leaves everything unchanged.
+  if (body.taxiSlots != null) {
+    const refused = await applyTaxiSizeToRosterLayout(leagueId, body.taxiSlots, userId)
+    if (refused) return NextResponse.json({ error: refused }, { status: 400 })
+  }
+
   if (tradeDeadlineWeek !== undefined && tradeDeadlineWeek !== (league.tradeDeadlineWeek ?? null)) {
     await prisma.league.update({ where: { id: leagueId }, data: { tradeDeadlineWeek } })
   }
 
   if (Object.keys(settingsPatch).length > 0) {
-    const current = (league.settings as Record<string, unknown>) ?? {}
+    // Re-read after a taxi change: the layout lives in these settings, and the earlier copy would put the old one back.
+    const latest = body.taxiSlots != null
+      ? await prisma.league.findUnique({ where: { id: leagueId }, select: { settings: true } })
+      : league
+    const current = ((latest ?? league).settings as Record<string, unknown>) ?? {}
     await prisma.league.update({
       where: { id: leagueId },
       data: { settings: toPrismaJsonInput({ ...current, ...settingsPatch }) },
@@ -348,10 +358,10 @@ export async function PUT(
   const taxiBefore = touchesTaxi ? await getEffectiveTaxiSettings(leagueId).catch(() => null) : null
 
   const config = await upsertDynastyConfig(leagueId, dynastyPayload)
-  if (dynastyPayload.taxiSlots != null) await syncTaxiSlotsToLeague(leagueId, dynastyPayload.taxiSlots)
+  if (dynastyPayload.taxiSlots != null) await syncTaxiSize(leagueId, dynastyPayload.taxiSlots)
   // The eligibility too: the taxi checks read the league's columns, not this config (lib/taxi/taxiEligibilitySync.ts).
-  // Plain dynasty only: devy and C2C set their taxi rules on their own config.
-  if (dynastyPayload.taxiEligibilityYears != null && String(league.leagueType ?? '').toLowerCase() === 'dynasty') {
+  // Devy and C2C leagues too: their own settings hold only a size.
+  if (dynastyPayload.taxiEligibilityYears != null) {
     await syncTaxiEligibilityToLeague(leagueId, dynastyPayload.taxiEligibilityYears)
   }
 

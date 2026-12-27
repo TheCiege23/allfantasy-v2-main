@@ -16,7 +16,7 @@ const m = vi.hoisted(() => ({
   syncSlots: vi.fn(async (_l: string, _n: unknown) => undefined),
   syncEligibility: vi.fn(async (_l: string, _n: unknown) => undefined),
 }))
-vi.mock('@/lib/taxi/taxiSlotsSync', () => ({ syncTaxiSlotsToLeague: m.syncSlots }))
+vi.mock('@/lib/taxi/taxiSlotsSync', () => ({ syncTaxiSize: m.syncSlots }))
 vi.mock('@/lib/taxi/taxiEligibilitySync', () => ({ syncTaxiEligibilityToLeague: m.syncEligibility }))
 
 vi.mock('@/lib/prisma', () => ({ prisma: { league: { findUnique: m.leagueFindUnique, update: m.leagueUpdate } } }))
@@ -225,10 +225,12 @@ describe('the league columns the taxi checks read (dynasty walkthrough, 2026-12-
     expect(m.syncEligibility).toHaveBeenCalledWith('L1', 2)
   })
 
-  it('a devy or C2C league keeps its own taxi rules', async () => {
+  // The preset sets the taxi spots in a Devy or C2C league's roster too, so every copy has to follow (2026-12-27).
+  it('a devy or C2C league gets them too: the preset changed its roster', async () => {
     m.leagueFindUnique.mockResolvedValue({ sport: 'NBA', status: null, lifecycleState: 'setup', settings: {}, leagueType: 'devy' })
     await applyDynastySportPresetToLeague('L1', 'nba_dynasty_points_taxi', 'commish')
-    expect(m.syncSlots).not.toHaveBeenCalled()
-    expect(m.syncEligibility).not.toHaveBeenCalled()
+    expect(m.updateRoster.mock.calls[0]![1].slots.TAXI).toBe(4)
+    expect(m.syncSlots).toHaveBeenCalledWith('L1', 4)
+    expect(m.syncEligibility).toHaveBeenCalledWith('L1', 2)
   })
 })
