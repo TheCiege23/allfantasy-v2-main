@@ -1,9 +1,9 @@
-"""Takes the league, team, sponsor and kit-maker marks off the create page's stills.
+"""Takes the league, team, sponsor and kit-maker marks off the create page's stills and the robot king.
 
     python scripts/media/league-intros/clean_stills.py football --from <dir>              (from the repo root)
     python scripts/media/league-intros/clean_stills.py football --from <dir> --to <dir>   write there, to look at first
 
-Every mark is traced by hand, in the still's own pixels (832 x 1248), and painted over with what is beside it. Nothing
+Every mark is traced by hand, in the still's own pixels, and painted over with what is beside it. Nothing
 outside a traced outline changes. --from holds the stills as they were before this: they are in git, at ba82ba59.
 Needs numpy and Pillow. The stills are JPEGs named .png, as they always were.
 """
@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, JpegImagePlugin
 
 from cut_robots import ROBOTS, carry, filled, spread
 
@@ -34,6 +34,8 @@ CLOTH = {
     "yellow": lambda r, g, b: (r > 0.75) & (r - b > 0.3),
     "violet": lambda r, g, b: (b - g > 0.1) & (r < 0.45),
     "white": lambda r, g, b: r + g + b > 2.1,
+    "green": lambda r, g, b: (g - r > 0.07) & (g - b > 0.03),
+    "red": lambda r, g, b: (r - b > 0.25) & (r - g > 0.25),
 }
 
 
@@ -60,8 +62,13 @@ def sample(of, x, y):
 
 class Still:
     def __init__(self, path):
+        global W, H, GRAIN
         file = Image.open(path)
-        self.tables, self.img = file.quantization, np.asarray(file.convert("RGB"), float) / 255
+        if file.size != (W, H):
+            W, H = file.size
+            GRAIN = np.random.default_rng(7).normal(0, 0.006, (H, W))[..., None]
+        self.tables, self.sampling = file.quantization, JpegImagePlugin.get_sampling(file)
+        self.img = np.asarray(file.convert("RGB"), float) / 255
         self.first = self.img.copy()
 
     def mask(self, outlines, at=0.3):
@@ -162,6 +169,16 @@ class Still:
         a, tall, d, half = np.asarray(art, float) / 255, width * 1.15, lean * width / 2, width / 2
         self.stamp(a[..., 3:], a[..., :3] * light, [(x - half, y - tall / 2 - d), (x + half, y - tall / 2 + d)], [(x - half, y + tall / 2 - d), (x + half, y + tall / 2 + d)], blur, alpha, keep)
 
+    def laces(self, a, b, stitches, tall, color=(0.93, 0.91, 0.89)):
+        """A football's laces: a seam from a to b with stitches across it."""
+        a, b = np.array(a, float), np.array(b, float)
+        along = (b - a) / np.hypot(*(b - a))
+        over = np.array([-along[1], along[0]])
+        bar = lambda p, q, half, side: [tuple(p - side * half), tuple(q - side * half), tuple(q + side * half), tuple(p + side * half)]  # noqa: E731
+        spots = [a + (b - a) * (i + 0.5) / stitches for i in range(stitches)]
+        marks = [bar(a, b, 0.9, over), *[bar(m - over * tall / 2, m + over * tall / 2, 1.1, along) for m in spots]]
+        self.put(self.mask(marks, 0.5), np.ones((H, W, 1)) * np.array(color), 0.5)
+
     def stamp(self, cover, paint, top, bottom, blur, alpha, keep, color=None):
         n, x0, x1 = 3, top[0][0], top[-1][0]  # drawn at three times the size, and shrunk
         a, z = max(int(x0) - 3, 0), min(int(x1) + 4, W)
@@ -195,7 +212,7 @@ class Still:
         out = Image.fromarray((self.img * 255 + 0.5).astype(np.uint8))
         for p in paths:
             p.parent.mkdir(parents=True, exist_ok=True)
-            out.save(p, "JPEG", qtables=self.tables, subsampling=0)
+            out.save(p, "JPEG", qtables=self.tables, subsampling=self.sampling)
         print(f"{paths[0].name}: {(np.abs(self.img - self.first).max(2) > 0.004).mean():.1%} of the picture painted")
 
 
@@ -372,6 +389,19 @@ def idp(s):
     s.fill([(764, 752), (774, 756), (777, 748), (783, 756), (788, 760), (786, 772), (777, 774), (766, 770), (768, 762)], within=[(758, 744), (792, 744), (796, 776), (762, 776)])
 
 
+def king(s):
+    # Two wrestling companies' belts: our crest goes on the plates.
+    s.fill([(149, 189), (152.5, 163.5), (177, 156.5), (203, 151), (204.5, 179.5), (181, 185)], cloth="black", within=[(141, 160), (204, 145), (212, 178), (150, 199)])
+    s.crest(177.5, 170.5, 22, blur=0.45, lean=-0.27)
+    s.wash([(571.5, 383), (617, 383.5), (618, 419.5), (572, 419)], (606, 391), (575, 399))
+    s.crest(594.5, 401.5, 28, blur=0.45)
+    # The green ball's badge and letters, and the red one's lettering.
+    s.fill([(82, 505), (88, 488), (99, 483), (119, 491), (121, 507), (109, 513), (87, 512.5)], [(86.5, 517), (107, 514.5), (122.5, 514), (123.5, 525), (109, 528), (88, 529)], cloth="green")
+    s.crest(101, 502, 20, blur=0.5, alpha=0.95)
+    s.fill([(553.5, 262), (573, 251), (599, 243.5), (604.5, 258), (584, 268), (561, 276)], cloth="red")
+    s.laces((558, 267), (599, 252.5), 6, 9)
+
+
 STILLS = {
     "football": (football, "Football.png", SPORT + "Football.png"),
     "hockey": (hockey, "Hockey.png", SPORT + "Hockey.png"),
@@ -379,6 +409,7 @@ STILLS = {
     "basketball": (basketball, "Basketball.png", SPORT + "Basketball.png"),
     "c2c": (c2c, "league-type-c2c.png", CONCEPT + "C2C.png"),
     "idp": (idp, "league-type-idp.png", CONCEPT + "IDP.png"),
+    "king": (king, "af-robot-king.png", "branding/allfantasy-robot-king.png"),
 }
 
 if __name__ == "__main__":
