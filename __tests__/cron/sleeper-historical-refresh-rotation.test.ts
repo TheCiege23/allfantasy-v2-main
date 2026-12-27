@@ -55,6 +55,25 @@ beforeEach(() => {
 })
 
 describe('sleeper-historical-refresh rotation', () => {
+  it('keeps time back for the trade-context step when the leagues could use it all', async () => {
+    const live = ids('L', 60)
+    seed({ live, viewed: live, statuses: live.map((leagueId) => ({ leagueId, updatedAt: day(1) })) })
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      backfill.syncSleeperHistoricalBackfillAfterImport.mockImplementation(async () => {
+        vi.setSystemTime(Date.now() + 10_000)
+        return { attempted: true, skipped: false }
+      })
+      const body = await fire()
+      // 240s of budget, 35s held back: leagues start until less than that is left.
+      expect(refreshed()).toHaveLength(21)
+      expect(body.metadata.skippedForTime).toBe(39)
+      expect(body.metadata.tradeContexts).not.toEqual({ skipped: 'no budget left' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('retries overdue source gaps once and keeps the reserved tail intact', async () => {
     const live = ids('L', 100)
     seed({

@@ -28,6 +28,13 @@ describe('stored Fantrax IDs must refresh before normalization', () => {
     h.refresh.mockResolvedValue({ ok: false, error: 'Provider unavailable' })
     await expect(fetchFantraxLeagueForImport('owner', 'id:snapshot')).rejects.toBeInstanceOf(FantraxImportUnavailableError)
     expect(h.findUnique).toHaveBeenCalledTimes(1)
+    // A whole snapshot is about 2 MB: a refused refresh must not have loaded it.
+    expect(Object.keys(h.findUnique.mock.calls[0][0].select).sort()).toEqual(['appUserId', 'id', 'sourceLeagueId', 'user', 'userTeam'])
+  })
+  it('refuses a snapshot that changed hands during the refresh', async () => {
+    h.findUnique.mockResolvedValueOnce(snapshot).mockResolvedValueOnce({ ...snapshot, appUserId: 'other' })
+    h.refresh.mockResolvedValue({ ok: true, fantraxLeagueId: 'snapshot', scoringRules: [], scoringGaps: [] })
+    await expect(fetchFantraxLeagueForImport('owner', 'id:snapshot')).rejects.toBeInstanceOf(FantraxImportLeagueNotFoundError)
   })
   it('leaves a CSV snapshot readable without a vendor request', async () => {
     h.findUnique.mockResolvedValue({ ...snapshot, sourceLeagueId: null })

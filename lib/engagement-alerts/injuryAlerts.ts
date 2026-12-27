@@ -51,7 +51,12 @@ export function lineupAlertTitle(changes: Array<{ playerName: string; status: st
 
 /** Run after a successful injury sync, including unchanged rows so failed sends can retry. */
 export async function notifySyncedInjuries(sport: string, now = new Date()): Promise<{ delivered: number; errors: number }> {
-  const rows = await prisma.sportsInjury.findMany({ where: { sport, expiresAt: { gt: now }, fetchedAt: { gte: new Date(now.getTime() - 10 * 60_000) } }, orderBy: { fetchedAt: 'desc' } })
+  const rows = await prisma.sportsInjury.findMany({
+    where: { sport, expiresAt: { gt: now }, fetchedAt: { gte: new Date(now.getTime() - 10 * 60_000) } },
+    orderBy: { fetchedAt: 'desc' },
+    // Not `raw`: about 12 KB a row from ESPN, and this runs every two minutes.
+    select: { playerName: true, team: true, status: true, date: true, source: true, externalId: true },
+  })
   // A refreshed snapshot is not a new injury. Prefer the newest provider event
   // per player and never bootstrap old reports into a notification flood.
   rows.sort((a, b) => (b.date?.getTime() ?? 0) - (a.date?.getTime() ?? 0))

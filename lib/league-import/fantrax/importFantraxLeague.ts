@@ -150,18 +150,15 @@ export async function importFantraxLeague(args: {
    */
   teamId?: string | null
 }): Promise<FantraxImportOutcome> {
-  const refreshTarget = args.refreshSnapshotId
+  const refreshIdentity = args.refreshSnapshotId
     ? await prisma.fantraxLeague.findUnique({
         where: { id: args.refreshSnapshotId },
-        select: {
-          id: true, appUserId: true, sourceLeagueId: true, season: true, sport: true, roster: true,
-          userTeam: true, standings: true, transactions: true,
-        },
+        select: { id: true, appUserId: true, sourceLeagueId: true, season: true, sport: true, userTeam: true },
       })
     : null
   if (args.refreshSnapshotId && (
-    !refreshTarget || refreshTarget.appUserId !== args.appUserId ||
-    refreshTarget.sourceLeagueId !== args.leagueId
+    !refreshIdentity || refreshIdentity.appUserId !== args.appUserId ||
+    refreshIdentity.sourceLeagueId !== args.leagueId
   )) {
     return { ok: false, error: 'Fantrax league snapshot not found' }
   }
@@ -169,7 +166,7 @@ export async function importFantraxLeague(args: {
   if (!info.ok) return { ok: false, error: info.failure.message, kind: info.failure.kind }
   // The EPL capture identifies the sport in its scoring groups.
   const soccer = isFantraxSoccerScoring(info.data.scoringSystem)
-  if (refreshTarget?.sport?.toLowerCase() === 'soccer' && !soccer) {
+  if (refreshIdentity?.sport?.toLowerCase() === 'soccer' && !soccer) {
     return { ok: false, error: 'The source no longer confirms this is a Fantrax Soccer league', kind: 'unavailable' }
   }
   /* Shared between imports for a short while: the directories are the same for every league, and
@@ -181,8 +178,8 @@ export async function importFantraxLeague(args: {
    * imported and a league does not change sport, so its own directory is asked for first and the
    * other five only if that one turns out not to fit (see `knownDirectoryFits` below).
    */
-  const knownSport: FantraxSport | null = refreshTarget
-    ? (KNOWN_SPORT_DIRECTORY[String(refreshTarget.sport ?? '').trim().toLowerCase()] ?? null)
+  const knownSport: FantraxSport | null = refreshIdentity
+    ? (KNOWN_SPORT_DIRECTORY[String(refreshIdentity.sport ?? '').trim().toLowerCase()] ?? null)
     : null
   const loadDirectory = (sport: FantraxSport) => soccer ? Promise.resolve(null) : getCachedFantraxPlayerIds(sport)
   const directoryFor = (sport: FantraxSport) =>
@@ -191,12 +188,21 @@ export async function importFantraxLeague(args: {
   // or stamp its old roster as freshly fetched when that happens.
   // NBA/NHL seasons are keyed by the year they begin, so compare in that key;
   // every other sport keeps the exact comparison it always had.
-  const liveSeasonForRefresh = refreshTarget && (soccer || isFantraxSplitSeasonSport(refreshTarget.sport))
-    ? fantraxImportSeason(info.data, refreshTarget.sport)
+  const liveSeasonForRefresh = refreshIdentity && (soccer || isFantraxSplitSeasonSport(refreshIdentity.sport))
+    ? fantraxImportSeason(info.data, refreshIdentity.sport)
     : Number(info.data.seasonYear)
-  if (refreshTarget && liveSeasonForRefresh !== refreshTarget.season) {
+  if (refreshIdentity && liveSeasonForRefresh !== refreshIdentity.season) {
     return { ok: false, error: 'Fantrax source season differs from the stored snapshot', kind: 'unavailable' }
   }
+  // Megabytes, so read only once Fantrax has answered: a refused refresh has no use for them.
+  const refreshContent = refreshIdentity
+    ? await prisma.fantraxLeague.findUnique({
+        where: { id: refreshIdentity.id },
+        select: { roster: true, standings: true, transactions: true },
+      })
+    : null
+  if (refreshIdentity && !refreshContent) return { ok: false, error: 'Fantrax league snapshot not found' }
+  const refreshTarget = refreshIdentity && refreshContent ? { ...refreshIdentity, ...refreshContent } : null
 
   /*
    * ⚠ THE SCHEDULE READ IS NOW TWO ENDPOINTS, NOT ONE. `getLeagueInfo` carries

@@ -73,7 +73,7 @@ export function RedraftTab({
       setLoading(true)
       setError(null)
       try {
-        const nextSeason = await fetchRedraftSeason(leagueId, { viewer: imported })
+        const nextSeason = await fetchRedraftSeason(leagueId, { viewer: true })
         if (cancelled) return
         setSeason(nextSeason)
         setSelectedRosterId((prev) => prev ?? nextSeason?.viewerRosterId ?? nextSeason?.rosters?.[0]?.id ?? null)
@@ -90,7 +90,7 @@ export function RedraftTab({
     return () => {
       cancelled = true
     }
-  }, [leagueId, imported])
+  }, [leagueId])
 
   useEffect(() => {
     if (!seasonId) return

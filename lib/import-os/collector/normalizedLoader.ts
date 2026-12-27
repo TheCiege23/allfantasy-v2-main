@@ -185,15 +185,31 @@ export async function resolveCredentialCandidates(
 }
 
 /**
- * True when this connection can be read with NO stored credential: an ESPN league owned by the
- * AllFantasy system account, which only ever owns PUBLIC leagues (it is created by the no-cookie
- * member import, which runs only after the gate read the league without cookies). The pipeline run
- * as the system account falls back to an uncredentialed read, so the preflight must not skip it.
+ * True when this connection can be read with NO stored credential. Two cases, both ESPN:
+ *
+ *   - a league owned by the AllFantasy system account, which only ever owns PUBLIC leagues (it is
+ *     created by the no-cookie member import, after the gate read the league without cookies);
+ *   - a league ESPN itself marked public when we imported it. Its owner never needed to save a login,
+ *     so asking for one left the league frozen at its import: "League of Buds 2026" was imported
+ *     2026-12-10 and had not synced once by 2026-12-27.
+ *
+ * The ESPN reader falls back to an uncredentialed read, so the preflight must not skip either. A league
+ * made private later fails the read and is reported as a failure, which is right: someone can fix it.
  */
 export async function connectionReadableWithoutCredential(connection: LeagueSyncConnection): Promise<boolean> {
   if (connection.provider !== 'espn') return false
   const candidates = await resolveCredentialCandidates(connection)
-  return candidates.some((userId) => isSystemLeagueOwner(userId))
+  if (candidates.some((userId) => isSystemLeagueOwner(userId))) return true
+  const rows = await prisma.league
+    .findMany({
+      where: { platform: 'espn', platformLeagueId: connection.externalLeagueId, season: connection.season },
+      select: { settings: true },
+    })
+    .catch(() => [] as { settings: unknown }[])
+  return rows.some((row) => {
+    const espn = (row.settings as { espn_settings?: { isPublic?: unknown } } | null)?.espn_settings
+    return espn?.isPublic === true
+  })
 }
 
 /**

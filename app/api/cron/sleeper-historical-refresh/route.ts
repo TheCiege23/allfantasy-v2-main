@@ -94,6 +94,15 @@ const STARVED_SLOTS = 36
 const REFRESH_BUDGET_MS = 240_000
 
 /**
+ * Kept back from the leagues for the trade-context step that runs after them.
+ *
+ * That step took "whatever the leagues left", which was nothing useful on 63 of the 72 fires to 2026-12-27,
+ * with about 15,800 trades waiting. It stops starting work 15s from the end, so 35s gives it the 20s that
+ * one full draw of 200 trades takes. A league not reached is first in line on the next fire.
+ */
+const TRADE_CONTEXT_RESERVE_MS = 35_000
+
+/**
  * A league not refreshed within this window is STARVED and gets a reserved slot regardless of
  * whether anyone has opened it.
  *
@@ -267,7 +276,7 @@ export async function GET(request: Request) {
       const matchupSeasons = emptyMatchupSeasonCounters()
 
       for (const league of ordered) {
-        if (budget.exhausted()) {
+        if (budget.remainingMs() <= TRADE_CONTEXT_RESERVE_MS) {
           skippedForTime += 1
           continue
         }
@@ -339,8 +348,8 @@ export async function GET(request: Request) {
 
       /*
        * TRADE CONTEXT FOR WHAT THE LIVE SYNC NEVER SAW (2026-11-22). The trades this rotation just wrote — and every
-       * other history writer's — arrive with no situation attached; rebuild it from stored weekly rows on whatever
-       * budget the leagues left. Database only, no provider call. See lib/trade-market/tradeContextBackfill.ts.
+       * other history writer's — arrive with no situation attached; rebuild it from stored weekly rows on the time
+       * held back for it (TRADE_CONTEXT_RESERVE_MS). Database only, no provider call. See lib/trade-market/tradeContextBackfill.ts.
        */
       const tradeContexts =
         budget.remainingMs() > TRADE_CONTEXT_BACKFILL_MIN_RUNWAY_MS

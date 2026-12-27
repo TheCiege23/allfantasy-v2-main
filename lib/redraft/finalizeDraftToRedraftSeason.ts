@@ -33,6 +33,7 @@ import { getGuillotineConfig, isGuillotineLeague } from '@/lib/guillotine/Guillo
 import { resolveSeasonStartWeek } from '@/lib/redraft/seasonStartWeek'
 import { STANDARD_WEEKLY_SEASON_FORMATS } from '@/lib/season-week/standardSeasonScope'
 import { afterDynastyNewSeasonActivated } from '@/lib/redraft/offseason/dynastyRolloverHousekeeping'
+import { moveLinksFromFinishedSeason } from '@/lib/league-runtime/seasonRosterLink'
 import { reconcileRosterRedraftLinks } from '@/lib/league-runtime/reconcileRosterRedraftLinks'
 import { isExtraTeamOwnerKey } from '@/lib/league/rosterManager'
 import { matchStarterSlots } from '@/lib/redraft/nativeDraftRosterTemplate'
@@ -612,6 +613,17 @@ export async function syncCompletedDraftToRedraftSeason(
       where: { sessionId: job.sessionId, attempt: job.attempt, state: 'processing' }, data: { seasonId: season.id },
     })
   }
+
+  // A rookie draft fills the league's NEXT season while its teams still point at the finished one. They move first:
+  // the mapping below refuses a team that is linked to any other season.
+  await moveLinksFromFinishedSeason(leagueId, season.id).catch((err) => {
+    if (job) throw err
+    console.warn('[syncCompletedDraftToRedraftSeason] teams not moved into the new season', {
+      leagueId,
+      seasonId: season.id,
+      error: err instanceof Error ? err.message : String(err),
+    })
+  })
 
   /*
    * 🛑 THE PICK'S OWN `byeWeek` IS NOT A SOURCE, IT IS PASSTHROUGH. `PickSubmissionService` writes
