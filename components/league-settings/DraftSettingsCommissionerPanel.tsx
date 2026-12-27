@@ -779,8 +779,8 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
         )}
       </section>
 
-      {/* ===== DRAFT ORDER ===== */}
-      <section className="af-ls-card space-y-3">
+      {/* ===== DRAFT ORDER ===== The order's own save bar is clipped to this card, or its ground runs over the card's edge. */}
+      <section className={`af-ls-card space-y-3${editingOrder ? ' overflow-clip' : ''}`}>
         <p className="af-ls-eyebrow">{t('draft.draftOrder')}</p>
         {isCommissioner && !editingOrder && (
           <div className="space-y-2">
@@ -1062,12 +1062,13 @@ export function DraftSettingsCommissionerPanel({ leagueId, hasAfCommissionerSub 
       {isDynastyLike && isCommissioner && !activeSpecialMode && <LiveRookieOrderPanel leagueId={leagueId} />}
 
       {/* ===== MESSAGES + SAVE ===== */}
-      <SettingsSaveRow className="space-y-2" active={isCommissioner}>
+      <SettingsSaveRow className="space-y-2" active={isCommissioner && !editingOrder}>
         <div className="space-y-2" aria-live="polite">
           {error && <div role="alert" className="rounded-lg border border-red-500/20 bg-red-950/20 px-3 py-2 text-xs text-red-300">{error}</div>}
           {notice && <div className="rounded-lg border border-emerald-500/20 bg-emerald-950/20 px-3 py-2 text-xs text-emerald-300">{notice}</div>}
         </div>
-        {isCommissioner && (
+        {isCommissioner && editingOrder && <p className="text-[13px] text-white/70">{t('lsEd.dr.hand.first')}</p>}
+        {isCommissioner && !editingOrder && (
           <button type="button" disabled={saving} onClick={saveSettings}
             className="w-full rounded-lg bg-cyan-600/80 px-4 py-2.5 text-sm font-semibold text-white hover:bg-cyan-600 disabled:opacity-50 transition">
             {saving ? t('scoring.saving') : t('draft.saveDraftSettings')}

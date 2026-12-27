@@ -3581,6 +3581,7 @@ export const translationsEsParity: Record<string, string> = {
   "lsEd.dr.hand.down": "Bajar a {{team}}",
   "lsEd.dr.hand.moved": "{{team}} ahora es {{place}} de {{total}}.",
   "lsEd.dr.hand.save": "Guardar orden",
+  "lsEd.dr.hand.first": "Primero guarda o cancela el orden del draft. Luego podrás guardar estos ajustes.",
   "lsEd.dr.hand.saved": "Orden del draft guardado y publicado en el chat de la liga.",
   "lsEd.dr.hand.savedNoChat": "Orden del draft guardado. No se pudo publicar en el chat de la liga.",
   "lsEd.dr.hand.started": "El draft ya empezó, así que su orden no puede cambiar.",

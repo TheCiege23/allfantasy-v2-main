@@ -1204,6 +1204,7 @@ export const translationsEn: Record<string, string> = {
   "lsEd.dr.hand.down": "Move {{team}} down",
   "lsEd.dr.hand.moved": "{{team}} is now {{place}} of {{total}}.",
   "lsEd.dr.hand.save": "Save order",
+  "lsEd.dr.hand.first": "Save or cancel the draft order first. Then you can save these settings.",
   "lsEd.dr.hand.saved": "Draft order saved and posted in league chat.",
   "lsEd.dr.hand.savedNoChat": "Draft order saved. The league chat post did not go through.",
   "lsEd.dr.hand.started": "The draft has started, so its order can't change.",
